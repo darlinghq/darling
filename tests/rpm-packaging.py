@@ -193,6 +193,7 @@ add_executable(darling darling.c)
 install(TARGETS darling DESTINATION bin PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
 	GROUP_EXECUTE WORLD_READ WORLD_EXECUTE SETUID)
 install(PROGRAMS host-script DESTINATION bin)
+install(FILES Host.pm DESTINATION share/stub)
 if (DARLING_BUILD_MACHO)
 	foreach (c core system cli ffi cli_gui_common iokitd cli_dev_gui_common cli_extra gui python
 			cli_python_common pyobjc ruby perl jsc_webkit_common jsc iosurface cli_dev_gui_stubs_common
@@ -206,10 +207,33 @@ if (DARLING_BUILD_MACHO)
 	# guest scripts name interpreters that no host package has
 	foreach (c perl python cli_dev)
 		install(PROGRAMS ${CMAKE_SOURCE_DIR}/${c}-script DESTINATION libexec/darling/usr/bin COMPONENT ${c})
+		install(FILES ${CMAKE_SOURCE_DIR}/Guest.pm DESTINATION libexec/darling/usr/share/${c} COMPONENT ${c})
+		install(PROGRAMS ${CMAKE_SOURCE_DIR}/guest.pl DESTINATION libexec/darling/usr/share/${c} COMPONENT ${c})
 	endforeach()
 	file(COPY ${CMAKE_SOURCE_DIR}/elfdep DESTINATION ${CMAKE_BINARY_DIR}/src/buildtools)
 endif()
 """
+
+
+# The generators that perl-generators 1.16 adds, with their real magic, path and flags; the stand-in generator names the generator and the file
+GENERATORS = {
+    'perl': ('requires', r'%__perl_magic ^.*[Pp]erl .*$', '%__perl_flags exeonly'),
+    'perllib': ('requires provides', r'%__perllib_magic ^Perl[[:digit:]] module source.*',
+                r'%__perllib_path \\.pm$', '%__perllib_flags magic_and_path'),
+    'perltest': ('requires', r'%__perltest_magic ^.*[Pp]erl[[:digit:]]* .*$',
+                 r'%__perltest_path /usr/libexec/.*\\.(pl|pm|t)$', '%__perltest_flags magic_and_path'),
+}
+
+
+def add_generators(directory):
+    stand_in = directory / 'stub-generator'
+    stand_in.write_text('#!/bin/sh\nwhile read f; do echo "stub($1-${f##*/})"; done\n')
+    stand_in.chmod(0o755)
+    for name, (kinds, *lines) in GENERATORS.items():
+        lines += ['%%__%s_%s %s %s' % (name, kind, stand_in, name) for kind in kinds.split()]
+        attr = directory / 'fileattrs' / (name + '.attr')
+        attr.unlink(missing_ok=True)
+        attr.write_text('\n'.join(lines) + '\n')
 
 
 def add_tree(tar, directory, prefix):
@@ -235,6 +259,10 @@ class SpecBuiltWithStub(unittest.TestCase):
                                   ('cli_dev-script', '/opt/guest/bin/tool'), ('host-script', '/usr/bin/python3')):
             (stub / name).write_text('#!%s\n' % interpreter)
             (stub / name).chmod(0o755)
+        for name in ('Guest.pm', 'Host.pm'):
+            (stub / name).write_text('package %s;\nuse strict;\n1;\n' % name[:-3])
+        (stub / 'guest.pl').write_text('#!/usr/bin/perl\nuse strict;\n')
+        (stub / 'guest.pl').chmod(0o755)
         # A Mach-O header, then the soname the wrappers hold in __elfname (the elfdep stand-in prints the last line)
         (stub / 'wrapper.dylib').write_bytes(bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
                                              + b'\n' + SONAME.encode() + b'\n')
@@ -252,6 +280,7 @@ class SpecBuiltWithStub(unittest.TestCase):
             (cls.configdir / 'fileattrs' / entry.name).symlink_to(entry)
         (cls.configdir / 'fileattrs/darling.attr').symlink_to(ROOT / 'tools/rpm/darling.attr')
         (cls.configdir / 'darling-deps.req').symlink_to(ROOT / 'tools/rpm/darling-deps.req')
+        add_generators(cls.configdir)
         cls.rpms = {}
         for target in ('x86_64', 'aarch64'):
             top = tmp / ('top-' + target)
@@ -301,7 +330,8 @@ class SpecBuiltWithStub(unittest.TestCase):
 
     def test_slices_and_launcher_are_in_the_right_packages(self):
         self.assertEqual([Path(f).name for f in self.files('x86_64', 'darling-core')], ['core-i386+x86_64+arm64.txt'])
-        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling', '/usr/bin/host-script'])
+        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling', '/usr/bin/host-script',
+                                                                        '/usr/share/stub/Host.pm'])
 
     def test_every_dependency_resolves_on_both_architectures(self):
         # the aarch64 repository is its own build plus the noarch packages of the x86-64 build
@@ -331,6 +361,20 @@ class SpecBuiltWithStub(unittest.TestCase):
             for rpm in self.rpms[target]:
                 paths = [d for d in self.dependencies(rpm, 'REQUIRE') if d.startswith('/')]
                 self.assertEqual(paths, host.get(self.query(rpm, '%{name}'), []), rpm.name)
+
+    def assert_only_host_perl_dependencies(self, kind):
+        # the host module of core_native shows that the generators run
+        for target in ('x86_64', 'aarch64'):
+            for rpm in self.rpms[target]:
+                host = ['stub(perllib-Host.pm)'] if self.query(rpm, '%{name}') == 'darling-core-native' else []
+                found = [d for d in self.dependencies(rpm, kind) if d.startswith('stub(')]
+                self.assertEqual(found, host, rpm.name)
+
+    def test_guest_perl_files_give_no_requirements(self):
+        self.assert_only_host_perl_dependencies('REQUIRE')
+
+    def test_guest_perl_files_give_no_provides(self):
+        self.assert_only_host_perl_dependencies('PROVIDE')
 
     def test_generated_dependencies_are_satisfiable_on_aarch64(self):
         # Only 32-bit packages provide a bare soname, so as a requirement it makes the package uninstallable

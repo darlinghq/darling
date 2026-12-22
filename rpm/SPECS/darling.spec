@@ -34,6 +34,10 @@
 # The scripts under libexec/darling run in the guest, so their interpreters are not host requirements. Only
 # the script generator skips that tree: the Mach-O scanner has to see it (__requires_exclude_from stops both).
 %global __script_exclude_path ^%{_prefix}/libexec/darling/
+# Nor are the guest's Perl modules anything the host can use: no requirements or provides from them
+%global __perl_exclude_path ^%{_prefix}/libexec/darling/
+%global __perllib_exclude_path ^%{_prefix}/libexec/darling/
+%global __perltest_exclude_path ^%{_prefix}/libexec/darling/
 
 Name:           darling
 Version:        0.1.%{commit_date}

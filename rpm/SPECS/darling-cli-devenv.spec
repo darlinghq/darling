@@ -11,6 +11,9 @@
 %global _buildshell /bin/bash
 # the interpreters of guest scripts are not host requirements (see darling.spec)
 %global __script_exclude_path ^%{_prefix}/libexec/darling/
+%global __perl_exclude_path ^%{_prefix}/libexec/darling/
+%global __perllib_exclude_path ^%{_prefix}/libexec/darling/
+%global __perltest_exclude_path ^%{_prefix}/libexec/darling/
 
 Name:           darling-cli-devenv
 Version:        0.1.%{commit_date}
