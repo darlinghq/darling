@@ -1,0 +1,44 @@
+#!/bin/sh
+# Takes the commpage constants from an xnu tree's headers, compiled for Darwin arm64, x86_64 and i386 with clang, and
+# runs mldr's commpage writer against them. On x86_64 only the native writer runs (the i386 one needs a 32-bit build);
+# on aarch64 the arm64 writer and the emulated x86_64 and i386 ones do.
+#
+#   tests/mldr/run-commpage-layout-test.sh [XNU_DIR]
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+xnu=$(cd "${1:-$root/src/external/xnu}" && pwd)
+cc=${CC:-clang}
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+mkdir -p "$out/stub/mach" "$out/stub/sys"
+echo 'typedef unsigned long vm_address_t;' > "$out/stub/mach/vm_types.h"
+cp "$xnu/bsd/sys/commpage.h" "$out/stub/sys/commpage.h"
+for arch in arm64 x86_64 i386; do
+	upper=$(echo "$arch" | tr a-z A-Z)
+	"$cc" -target "$arch-apple-macos11" -ffreestanding -D__BEGIN_DECLS= -D__END_DECLS= -I"$out/stub" -I"$xnu/osfmk" \
+		-DGUEST="$upper" -S -emit-llvm -o "$out/$arch.ll" "$root/tests/mldr/commpage_layout_probe.c"
+	sed -nE 's/^@(G_[A-Z0-9_]+) = .*constant i64 (-?[0-9]+).*/#define \1 ((uint64_t) \2LL)/p' "$out/$arch.ll" \
+		>> "$out/guest_layout.h"
+done
+
+sources="$root/tests/mldr/commpage_layout.c $root/src/startup/mldr/commpage.c"
+case $(uname -m) in
+x86_64)
+	sources="$sources $root/src/startup/mldr/cpu_caps_x86.c"
+	includes="-I$xnu/osfmk -I$xnu/darling/include"
+	defines=
+	;;
+aarch64 | arm64)
+	includes=
+	defines="-DDARLING_EMU=1 -DDARLING_EMU_GUEST_X86_64=1 -DDARLING_EMU_GUEST_I386=1"
+	;;
+*)
+	echo "run-commpage-layout-test.sh: no commpage writer for $(uname -m)" >&2
+	exit 2
+	;;
+esac
+# shellcheck disable=SC2086 # word splitting intended
+"$cc" -std=gnu11 -g -O2 -Wall -D_GNU_SOURCE $defines -I"$out" $includes -I"$root/src/startup/mldr" \
+	-I"$root/src/startup/mldr/include" -o "$out/commpage_layout" $sources
+"$out/commpage_layout"
