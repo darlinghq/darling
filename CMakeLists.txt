@@ -318,6 +318,8 @@ if (Python3_Interpreter_FOUND)
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/swift-toolchain.py)
 	add_test(NAME ppc_sanitize_objc_symlinks
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-symlinks.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
+	add_test(NAME darling_stub_gen
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME android_layout
