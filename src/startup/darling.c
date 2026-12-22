@@ -1567,6 +1567,11 @@ void setupShellspawnEnv(int sockfd)
 	};
 
 	char buffer2[4096];
+	const bool cleanEnv = launcherSettingEnabled(getenv("DARLING_CLEAN_ENV"));
+
+	// shellspawn's own environment is that of whoever started the container
+	if (cleanEnv)
+		pushShellspawnCommand(sockfd, SHELLSPAWN_CLEARENV, NULL);
 
 	// Push environment variables
 	pushShellspawnCommand(sockfd, SHELLSPAWN_SETENV, 
@@ -1605,7 +1610,7 @@ void setupShellspawnEnv(int sockfd)
 			}
 		}
 
-		if (skip_it || !launcherGuestMayGet(var)) {
+		if (skip_it || !launcherGuestMayGet(var) || (cleanEnv && !launcherCleanEnvKeeps(var))) {
 			continue;
 		}
 
@@ -1743,7 +1748,10 @@ void showHelp(const char* argv0)
 	fprintf(stderr, "'remove-workdir' removes the prefix's overlay work directory (<prefix>.workdir), also after the prefix was deleted.\n\n");
 	fprintf(stderr, "Environment variables:\n"
 		"DPREFIX - specifies the location of Darling prefix as an absolute path, defaults to ~/.darling\n"
-		"DARLING_PROFILE - selects an isolated named prefix at ~/.darling.<name>\n");
+		"DARLING_PROFILE - selects an isolated named prefix at ~/.darling.<name>\n"
+		"DARLING_CLEAN_ENV=1 - passes a command only the terminal, locale, user, display, sound, GPU and DARLING_\n"
+		"  variables; add others with 'darling shell env NAME=value <command>'.\n"
+		"  Applications opened through launchd ('open') are not covered.\n");
 }
 
 void showVersion(const char* argv0) {
