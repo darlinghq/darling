@@ -200,17 +200,8 @@ def queued_output_at_exit(launcher):
 
 
 def writer_left_behind(launcher):
-    stop = threading.Event()
-    os.set_blocking(launcher.slave, False)
-
-    def keep_writing():
-        while not stop.is_set():
-            if select.select([], [launcher.slave], [], 0.1)[1]:
-                try:
-                    os.write(launcher.slave, b"y" * 4096)
-                except BlockingIOError:
-                    pass
-    writer = background(keep_writing)
+    # faster than the launcher can pass it on, so the pty never runs empty
+    writer = subprocess.Popen(["yes"], stdin=subprocess.DEVNULL, stdout=launcher.slave)
     try:
         time.sleep(0.2)
         launcher.exit_guest()
@@ -218,8 +209,8 @@ def writer_left_behind(launcher):
         launcher.output(seconds=20)
         ended(launcher)
     finally:
-        stop.set()
-        writer.join()
+        writer.kill()
+        writer.wait()
 
 
 failed = 0
