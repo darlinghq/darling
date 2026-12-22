@@ -343,5 +343,33 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCSupplementalCategory API_AV
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCTimeCreated API_AVAILABLE(macos(10.4));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCUrgency API_AVAILABLE(macos(10.4));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCWriterEditor API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSAltitude API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSAltitudeRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSAreaInformation API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDOP API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDateStamp API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestBearing API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestBearingRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestDistance API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestDistanceRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestLatitude API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestLatitudeRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestLongitude API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDestLongitudeRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSDifferental API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSHPositioningError API_AVAILABLE(macos(10.10));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSImgDirection API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSImgDirectionRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSMapDatum API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSMeasureMode API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSProcessingMethod API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSSatellites API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSSpeed API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSSpeedRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSStatus API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSTimeStamp API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSTrack API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSTrackRef API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGPSVersion API_AVAILABLE(macos(10.4));
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
