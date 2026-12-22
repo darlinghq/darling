@@ -63,7 +63,7 @@ add_framework(AppleSRP
         ${libsrp_sources}
 
     LINK_FLAGS
-        "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/AppleSRP.exp"
+        "\"-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/AppleSRP.exp\""
 
     DEPENDENCIES
         system
