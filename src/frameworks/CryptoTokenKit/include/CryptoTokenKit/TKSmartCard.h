@@ -52,12 +52,14 @@ API_AVAILABLE(macos(10.10))
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCardSlotManager : NSObject
 
+// Darling has no smart card service and lists no slots. It also differs from the documentation, which gives nil
+// to a process without the com.apple.security.smartcard entitlement: here every process gets a manager.
 @property (class, readonly, nullable) TKSmartCardSlotManager *defaultManager;
 @property (readonly, copy) NSArray<NSString *> *slotNames;
 
 - (void)getSlotWithName:(NSString *)name reply:(void (^)(TKSmartCardSlot *_Nullable slot))reply
     NS_SWIFT_NAME(getSlot(withName:reply:));
-- (nullable TKSmartCardSlot *)slotNamed:(NSString *)name;
+- (nullable TKSmartCardSlot *)slotNamed:(NSString *)name API_AVAILABLE(macos(10.13));
 
 @end
 
