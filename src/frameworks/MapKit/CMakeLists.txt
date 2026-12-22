@@ -22,6 +22,7 @@ add_framework(MapKit
         src/MapKit.m
         src/MKGeometry.m
         src/MKMapConfiguration.m
+        src/MKPointOfInterestFilter.m
         src/MKLookAroundViewController.m
         src/MKMouseOverLabelRecognizer.m
         src/MKURLParser.m
