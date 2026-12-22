@@ -3874,6 +3874,7 @@ void* DisposeImageCodecTimeTriggerUPP(void)
     return NULL;
 }
 
+#if __LP64__
 void* DisposeMCActionFilterUPP(void)
 {
     if (verbose) puts("STUB: DisposeMCActionFilterUPP called");
@@ -3885,6 +3886,7 @@ void* DisposeMCActionFilterWithRefConUPP(void)
     if (verbose) puts("STUB: DisposeMCActionFilterWithRefConUPP called");
     return NULL;
 }
+#endif
 
 void* DisposeMCActionNotificationUPP(void)
 {
@@ -3911,11 +3913,13 @@ void DisposeMovie(Movie theMovie)
     movies_error = noErr;
 }
 
+#if __LP64__
 void* DisposeMovieController(void)
 {
     if (verbose) puts("STUB: DisposeMovieController called");
     return NULL;
 }
+#endif
 
 void* DisposeMovieDrawingCompleteUPP(void)
 {
@@ -10475,11 +10479,13 @@ void* LockRemapTable(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCActivate(void)
 {
     if (verbose) puts("STUB: MCActivate called");
     return NULL;
 }
+#endif
 
 void* MCAddMovieSegment(void)
 {
@@ -10499,11 +10505,13 @@ void* MCClear(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCClick(void)
 {
     if (verbose) puts("STUB: MCClick called");
     return NULL;
 }
+#endif
 
 void* MCCopy(void)
 {
@@ -10523,6 +10531,7 @@ void* MCCut(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCDoAction(void)
 {
     if (verbose) puts("STUB: MCDoAction called");
@@ -10534,6 +10543,7 @@ void* MCDraw(void)
     if (verbose) puts("STUB: MCDraw called");
     return NULL;
 }
+#endif
 
 void* MCDrawBadge(void)
 {
@@ -10547,11 +10557,13 @@ void* MCDrawControllerWithCGContext(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCEnableEditing(void)
 {
     if (verbose) puts("STUB: MCEnableEditing called");
     return NULL;
 }
+#endif
 
 void* MCGetClip(void)
 {
@@ -10559,6 +10571,7 @@ void* MCGetClip(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCGetControllerBoundsRect(void)
 {
     if (verbose) puts("STUB: MCGetControllerBoundsRect called");
@@ -10582,6 +10595,7 @@ void* MCGetControllerPort(void)
     if (verbose) puts("STUB: MCGetControllerPort called");
     return NULL;
 }
+#endif
 
 void* MCGetCurrentTime(void)
 {
@@ -10595,11 +10609,13 @@ void* MCGetDoActionsProc(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCGetIndMovie(void)
 {
     if (verbose) puts("STUB: MCGetIndMovie called");
     return NULL;
 }
+#endif
 
 void* MCGetInterfaceElement(void)
 {
@@ -10613,6 +10629,7 @@ void* MCGetMenuString(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCGetVisible(void)
 {
     if (verbose) puts("STUB: MCGetVisible called");
@@ -10624,6 +10641,7 @@ void* MCGetWindowRgn(void)
     if (verbose) puts("STUB: MCGetWindowRgn called");
     return NULL;
 }
+#endif
 
 void* MCHandleEvent(void)
 {
@@ -10631,11 +10649,13 @@ void* MCHandleEvent(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCIdle(void)
 {
     if (verbose) puts("STUB: MCIdle called");
     return NULL;
 }
+#endif
 
 void* MCInvalidate(void)
 {
@@ -10643,6 +10663,7 @@ void* MCInvalidate(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCIsControllerAttached(void)
 {
     if (verbose) puts("STUB: MCIsControllerAttached called");
@@ -10672,6 +10693,7 @@ void* MCMovieChanged(void)
     if (verbose) puts("STUB: MCMovieChanged called");
     return NULL;
 }
+#endif
 
 void* MCNewAttachedController(void)
 {
@@ -10691,11 +10713,13 @@ void* MCPaste(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCPositionController(void)
 {
     if (verbose) puts("STUB: MCPositionController called");
     return NULL;
 }
+#endif
 
 void* MCPtInController(void)
 {
@@ -10715,6 +10739,7 @@ void* MCRemoveAllMovies(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCRemoveMovie(void)
 {
     if (verbose) puts("STUB: MCRemoveMovie called");
@@ -10732,6 +10757,7 @@ void* MCSetActionFilterWithRefCon(void)
     if (verbose) puts("STUB: MCSetActionFilterWithRefCon called");
     return NULL;
 }
+#endif
 
 void* MCSetBadgePict(void)
 {
@@ -10745,6 +10771,7 @@ void* MCSetClip(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCSetControllerAttached(void)
 {
     if (verbose) puts("STUB: MCSetControllerAttached called");
@@ -10756,6 +10783,7 @@ void* MCSetControllerBoundsRect(void)
     if (verbose) puts("STUB: MCSetControllerBoundsRect called");
     return NULL;
 }
+#endif
 
 void* MCSetControllerCapabilities(void)
 {
@@ -10769,11 +10797,13 @@ void* MCSetControllerNeedsDisplayCallback(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCSetControllerPort(void)
 {
     if (verbose) puts("STUB: MCSetControllerPort called");
     return NULL;
 }
+#endif
 
 void* MCSetDuration(void)
 {
@@ -10793,11 +10823,13 @@ void* MCSetMouseStateCallback(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCSetMovie(void)
 {
     if (verbose) puts("STUB: MCSetMovie called");
     return NULL;
 }
+#endif
 
 void* MCSetUpEditMenu(void)
 {
@@ -10811,11 +10843,13 @@ void* MCSetViewTranslationCallback(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCSetVisible(void)
 {
     if (verbose) puts("STUB: MCSetVisible called");
     return NULL;
 }
+#endif
 
 void* MCTranslatePointInView(void)
 {
@@ -14653,6 +14687,7 @@ void* NewImageGWorld(void)
     return NULL;
 }
 
+#if __LP64__
 void* NewMCActionFilterUPP(void)
 {
     if (verbose) puts("STUB: NewMCActionFilterUPP called");
@@ -14664,6 +14699,7 @@ void* NewMCActionFilterWithRefConUPP(void)
     if (verbose) puts("STUB: NewMCActionFilterWithRefConUPP called");
     return NULL;
 }
+#endif
 
 void* NewMCActionNotificationUPP(void)
 {
@@ -14685,11 +14721,13 @@ Movie NewMovie(SInt32 flags)
     return movie_new(600, 0);
 }
 
+#if __LP64__
 void* NewMovieController(void)
 {
     if (verbose) puts("STUB: NewMovieController called");
     return NULL;
 }
+#endif
 
 void* NewMovieDrawingCompleteUPP(void)
 {
@@ -15017,11 +15055,13 @@ void* NewMovieFromFile(void)
 }
 #endif
 
+#if __LP64__
 void* NewMovieFromHandle(void)
 {
     if (verbose) puts("STUB: NewMovieFromHandle called");
     return NULL;
 }
+#endif
 
 void* NewMovieFromProperties(void)
 {
@@ -15976,11 +16016,13 @@ void* PreflightMovie(void)
     return NULL;
 }
 
+#if __LP64__
 void* PrerollMovie(void)
 {
     if (verbose) puts("STUB: PrerollMovie called");
     return NULL;
 }
+#endif
 
 void* PreviewEvent(void)
 {
