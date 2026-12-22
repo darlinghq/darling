@@ -38,6 +38,10 @@ NSNotificationName const PDFViewScaleChangedNotification = @"PDFViewScaleChanged
 NSNotificationName const PDFViewDocumentChangedNotification = @"PDFViewChangedDocument";
 NSNotificationName const PDFViewPageChangedNotification = @"PDFViewChangedPage";
 NSNotificationName const PDFViewSelectionChangedNotification = @"PDFViewSelectionChanged";
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts it yet.
+// Test: tests/src/pdfkit_constants.m
+NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisiblePagesChanged";
 
 @implementation PDFView
 
