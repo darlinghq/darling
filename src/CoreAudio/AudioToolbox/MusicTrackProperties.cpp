@@ -21,8 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Property values are read and written by reference and have a fixed size (which macOS does not check against the one
 // the caller passes, and neither does this). The properties are
-// stored on the track; nothing plays yet, so they have no effect other than being read back
-// (and the track length, which follows the events).
+// stored on the track, where MusicPlayer.cpp reads them while playing (the track length also
+// follows the events).
 
 #include <AudioToolbox/MusicPlayer.h>
 #include <CarbonCore/MacErrors.h>

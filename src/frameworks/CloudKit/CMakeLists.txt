@@ -89,6 +89,7 @@ add_framework(CloudKit
         src/CKFetchArchivedRecordsOptions.m
         src/CKFetchArchivedRecordsOperationInfo.m
         src/CKDPStreamingAssetFooter.m
+        src/CKRecordValue.m
         src/CKRecordValueStore.m
         src/CKEncryptedRecordValueStore.m
         src/CKRecord.m

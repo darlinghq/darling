@@ -10,15 +10,31 @@ add_framework(vImage
     PARENT "Accelerate"
 
     SOURCES
+        src/vImageAlpha.c
+        src/vImage10Bit.c
         src/vImageConvertCore.c
+        src/vImageConvolve.c
         src/vImageConverter.c
         src/vImageUtilities.c
         src/vImageLegacy.c
+        src/vImageMatrix.c
+        src/vImageAlphaBlend.c
         src/vImageResampling.c
         src/vImageOps.c
+        src/vImageRotate90.c
+        src/vImageMorphology.c
         src/vImageYpCbCr.c
+        src/vImageRGBToYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
+        src/vImagePacked.c
+        src/vImageFlatten.c
+        src/vImageHistogram.c
+        src/vImageDepth.c
+        src/vImageChannels.c
+        src/vImageLookupTable.c
+        src/vImageFloodFill.c
+        src/vImagePackedPlanar.c
 
     DEPENDENCIES
         system

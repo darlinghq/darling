@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// <simd/simd.h>: element-wise functions, geometry, matrix products, inverse
+// <simd/simd.h>: element-wise functions, rounding, geometry, matrix products, inverse
 // and determinant, identity constants and quaternions, checked against
 // values worked out by hand from the documented definitions.
 // Prints PASS, or one FAIL line per failed check; the exit code is the
@@ -55,6 +55,29 @@ static void test_elementwise(void)
 	CHECK(near_d(simd_fract(2.75), 0.75) && near_d(simd_clamp(5.0, 0.0, 1.0), 1.0));
 }
 
+#define CHECK_ROUNDING(V, N)                                                  \
+	do {                                                                  \
+		const double in[4] = {-1.5, 0.5, 2.25, -2.75};                \
+		const double up[4] = {-1, 1, 3, -2};                          \
+		const double down[4] = {-2, 0, 2, -3};                        \
+		const double zero[4] = {-1, 0, 2, -2};                        \
+		V v;                                                          \
+		for (int i = 0; i < N; i++) v[i] = in[i];                     \
+		V c = __tg_ceil(v), f = __tg_floor(v), t = __tg_trunc(v);     \
+		for (int i = 0; i < N; i++)                                   \
+			CHECK(c[i] == up[i] && f[i] == down[i] && t[i] == zero[i]); \
+	} while (0)
+
+static void test_rounding(void)
+{
+	CHECK_ROUNDING(simd_float2, 2);
+	CHECK_ROUNDING(simd_float3, 3);
+	CHECK_ROUNDING(simd_float4, 4);
+	CHECK_ROUNDING(simd_double2, 2);
+	CHECK_ROUNDING(simd_double3, 3);
+	CHECK_ROUNDING(simd_double4, 4);
+}
+
 static void test_geometry(void)
 {
 	simd_float3 x = {1, 0, 0}, y = {0, 1, 0}, d = {3, 4, 12};
@@ -62,7 +85,14 @@ static void test_geometry(void)
 	CHECK(near_f(simd_length(d), 13) && near_f(simd_length_squared(d), 169));
 	CHECK(near_f(simd_distance(x, y), sqrtf(2)));
 	CHECK(near3(simd_cross(x, y), ((simd_float3){0, 0, 1})));
-	CHECK(near_f(simd_cross((simd_float2){1, 0}, (simd_float2){0, 1}), 1));
+	// 2-element operands give the 3-element product, with only z nonzero
+	simd_float2 a2 = {1, 2}, b2 = {3, 5};
+	CHECK(near3(simd_cross(a2, b2), ((simd_float3){0, 0, -1})));
+	CHECK(near3(vector_cross(b2, a2), ((simd_float3){0, 0, 1})));
+	simd_double2 c2 = {1, 2}, e2 = {3, 5};
+	simd_double3 cd = simd_cross(c2, e2), cv = vector_cross(e2, c2);
+	CHECK(near_d(cd.x, 0) && near_d(cd.y, 0) && near_d(cd.z, -1));
+	CHECK(near_d(cv.x, 0) && near_d(cv.y, 0) && near_d(cv.z, 1));
 	CHECK(near3(simd_normalize((simd_float3){0, 3, 4}), ((simd_float3){0, 0.6f, 0.8f})));
 	CHECK(near3(simd_project((simd_float3){2, 3, 0}, x), ((simd_float3){2, 0, 0})));
 	CHECK(near3(simd_reflect((simd_float3){1, -1, 0}, y), ((simd_float3){1, 1, 0})));
@@ -202,6 +232,7 @@ static void test_quaternion(void)
 int main(void)
 {
 	test_elementwise();
+	test_rounding();
 	test_geometry();
 	test_matrix();
 	test_quaternion();

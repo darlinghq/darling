@@ -1,6 +1,11 @@
 # Every MIG output depends on this file, so changing how stubs are generated regenerates them.
 set(MIG_CMAKE_FILE "${CMAKE_CURRENT_LIST_FILE}")
 
+# Ninja needs the depfile target spelled as the output is: CMake rewrites the depfile (absent before CMake 3.20)
+if (POLICY CMP0116)
+	cmake_policy(SET CMP0116 NEW)
+endif ()
+
 function(mig defFileName)
         set(MIG_EXECUTABLE "${CMAKE_BINARY_DIR}/build-mig")
 
@@ -25,14 +30,13 @@ function(mig defFileName)
 
         set(MIG_FLAGS "")
         foreach (def ${DirDefs})
-                set(MIG_FLAGS "${MIG_FLAGS} -D${def}")
+                list(APPEND MIG_FLAGS "-D${def}")
         endforeach()
         foreach (dir ${InclDirs})
-                set(MIG_FLAGS "${MIG_FLAGS} -I${dir}")
+                list(APPEND MIG_FLAGS "-I${dir}")
         endforeach()
 
         # message(STATUS "MIG flags: ${MIG_FLAGS}")
-        separate_arguments(MIG_FLAGS)
 
         string(REPLACE ".defs" "" relativeName "${defFileName}")
         get_filename_component(bareName "${relativeName}" NAME)
@@ -106,7 +110,7 @@ function(mig defFileName)
 				${MIG_FLAGS}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}
 			COMMAND
-				${MIG_CPP_COMPILER} -x c -M -MT ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
+				${MIG_CPP_COMPILER} -x c -M -MQ ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
 				${MIG_CPP_ARCH_ARGS} -D__MACH30__
 				${MIG_FLAGS} -I ${MIG_SOURCE_DIR}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}

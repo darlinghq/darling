@@ -2,15 +2,48 @@
  * Copyright (C) 2026 Lubos Dolezel
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-// The color model conversions of the Color Picker Manager: HSV2RGB, RGB2HSV, HSL2RGB and RGB2HSL. All components are 16 bit
-// (SmallFract). The types are declared here with the layout of RGBColor, HSVColor and HSLColor of the public headers, so
-// that this file needs no other header.
+// The color model conversions of the Color Picker Manager: HSV2RGB, RGB2HSV, HSL2RGB, RGB2HSL, CMY2RGB, RGB2CMY and the
+// Fixed to SmallFract ones. All components are 16 bit (SmallFract). The types are declared here with the layout of RGBColor,
+// HSVColor, HSLColor and CMYColor of the public headers, so that this file needs no other header.
 
 typedef unsigned short UInt16;
 
 typedef struct { UInt16 red, green, blue; } ConvRGBColor;
 typedef struct { UInt16 hue, saturation, value; } ConvHSVColor;
 typedef struct { UInt16 hue, saturation, lightness; } ConvHSLColor;
+typedef struct { UInt16 cyan, magenta, yellow; } ConvCMYColor;
+typedef int ConvFixed; // 16.16
+
+// A SmallFract is the fraction part of a Fixed (0 to 65535 of 65536): a value outside of 0 ... 1 is limited to it
+// (Inside Macintosh: Advanced Color Imaging, "Color Picker Manager").
+UInt16 Fix2SmallFract(ConvFixed f)
+{
+	return (UInt16) (f < 0 ? 0 : (f > 0xFFFF ? 0xFFFF : f));
+}
+
+ConvFixed SmallFract2Fix(UInt16 s)
+{
+	return (ConvFixed) s;
+}
+
+// Each of cyan, magenta and yellow is the complement of red, green and blue.
+void CMY2RGB(const ConvCMYColor *cColor, ConvRGBColor *rColor)
+{
+	if (!cColor || !rColor)
+		return;
+	rColor->red = (UInt16) (0xFFFF - cColor->cyan);
+	rColor->green = (UInt16) (0xFFFF - cColor->magenta);
+	rColor->blue = (UInt16) (0xFFFF - cColor->yellow);
+}
+
+void RGB2CMY(const ConvRGBColor *rColor, ConvCMYColor *cColor)
+{
+	if (!cColor || !rColor)
+		return;
+	cColor->cyan = (UInt16) (0xFFFF - rColor->red);
+	cColor->magenta = (UInt16) (0xFFFF - rColor->green);
+	cColor->yellow = (UInt16) (0xFFFF - rColor->blue);
+}
 
 static UInt16 toComponent(double v)
 {
