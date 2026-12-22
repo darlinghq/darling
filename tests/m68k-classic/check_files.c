@@ -57,6 +57,7 @@ MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVol
 MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBFlushVolSync)
 MOCK(PBUnmountVol) MOCK(PBHOpenDenySync) MOCK(PBHCopyFileSync) MOCK(PBHMoveRenameSync) MOCK(PBHGetDirAccessSync) MOCK(PBHSetDirAccessSync)
 MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync) MOCK(PBGetFCBInfoSync)
+MOCK(PBHOpenRFDenySync) MOCK(PBAllocContigSync) MOCK(PBSetFPosSync)
 
 /* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
 static int cat_answers;
@@ -203,6 +204,7 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
 		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync), E(PBGetFCBInfoSync),
+		E(PBHOpenRFDenySync), E(PBAllocContigSync), E(PBSetFPosSync),
 		E(FSpOpenDF), E(GetEOF), E(SetFPos), E(FSRead), E(FSClose) };
 	size_t i;
 
@@ -638,6 +640,32 @@ int main(void)
 		CHECK("fork read: a SetFPos error comes back and the fork is closed", classic_fork_read(spec, 0, 0, &buf, &got) == -40 && fk.closes == 1 && fk.reads == 0);
 		#undef NOCALLS
 	}
+
+	/* the calls that only the PowerPC bridge reaches: PBSetFVers, PBMakeFSSpec, PBHOpenRFDeny and the calls on an open file */
+	fresh(pb, wd, file, 0x33u);
+	CHECK("PBSetFVers: the file is only looked up", classic_PBSetFVersSync(pb) == 0 && seen.calls == 1 && !strcmp(seen.fn, "PBHGetFInfoSync")
+		&& seen.vref == BOOT && seen.dir == 100);
+	CHECK("PBSetFVers: the block is not changed but for ioResult", classic_get16(pb + RESULT) == 0 && classic_get32(pb + SLOT) == 0x33u
+		&& classic_get32(pb + NAME) == file && (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, wd, file, 0);
+	mock_result = FNF;
+	CHECK("PBSetFVers: a file that is not there is fnfErr", classic_PBSetFVersSync(pb) == FNF && (int16_t)classic_get16(pb + RESULT) == FNF);
+	fresh(pb, wd + 11, file, 0);
+	CHECK("PBSetFVers: a working directory number that is not open is nsvErr", classic_PBSetFVersSync(pb) == NSV && seen.calls == 0);
+	fresh(pb, wd, file, 0);
+	classic_put32(pb + MISC, (uint32_t)(uintptr_t)(low + 256));
+	spec_result = FNF;
+	CHECK("PBMakeFSSpec: FSMakeFSSpec of the working directory's directory", classic_PBMakeFSSpecSync(pb) == FNF && seen.vref == BOOT && seen.dir == 100
+		&& (int16_t)classic_get16(pb + RESULT) == FNF);
+	spec_result = 0;
+	fresh(pb, wd, file, 0);
+	classic_put32(pb + MISC, 0);
+	CHECK("PBMakeFSSpec with no place for the specification is paramErr", classic_PBMakeFSSpecSync(pb) == PARAM);
+	fresh(pb, wd, file, 0);
+	CHECK("PBHOpenRFDeny takes a working directory number", classic_PBHOpenRFDenySync(pb) == 0 && seen.vref == BOOT && seen.dir == 100);
+	fresh(pb, wd, file, 0x44u);
+	CHECK("a call on an open file passes its block as it is", classic_PBAllocContigSync(pb) == 0 && !strcmp(seen.fn, "PBAllocContigSync")
+		&& seen.dir == 0x44 && classic_PBSetFPosSync(pb) == 0 && !strcmp(seen.fn, "PBSetFPosSync"));
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
