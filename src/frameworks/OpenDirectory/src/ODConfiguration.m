@@ -22,6 +22,13 @@
 
 @implementation ODConfiguration
 
+@synthesize nodeName, comment, defaultMappings, templateName, virtualSubnodes, hideRegistration,
+    preferredDestinationHostName, preferredDestinationHostPort, trustAccount, trustMetaAccount,
+    trustKerberosPrincipal, trustType, trustUsesMutualAuthentication, trustUsesKerberosKeytab,
+    trustUsesSystemKeychain, packetSigning, packetEncryption, manInTheMiddleProtection,
+    queryTimeoutInSeconds, connectionSetupTimeoutInSeconds, connectionIdleTimeoutInSeconds,
+    defaultModuleEntries, authenticationModuleEntries, discoveryModuleEntries, generalModuleEntries;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

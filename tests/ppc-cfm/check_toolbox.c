@@ -14,10 +14,10 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
-	"SetControlData", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -915,19 +915,18 @@ static void test_title_dialog_control(void)
 		return;
 	rig_init(&g);
 	g.f.returns = 0xFFFF8A7Bu;  /* -30597 */
-	CHECK("SetControlFontStyle is SetControlData of the whole control with the 'font' tag, 24 bytes and the guest's record",
+	CHECK("SetControlFontStyle is Darling's, with the control and the guest's record",
 		sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result) == NULL && g.f.call_count == 1
-		&& g.f.calls[0].code == CODE_BASE + 16 * I_SET_CTL_DATA && g.f.calls[0].args[0] == CONTROL && g.f.calls[0].args[1] == 0
-		&& g.f.calls[0].args[2] == 0x666F6E74u && g.f.calls[0].args[3] == 24 && g.f.calls[0].args[4] == STYLE && g.f.calls[0].args[5] == 0);
+		&& g.f.calls[0].code == CODE_BASE + 16 * I_SET_CTL_STYLE && g.f.calls[0].args[0] == CONTROL && g.f.calls[0].args[1] == STYLE
+		&& g.f.calls[0].args[2] == 0);
 	CHECK("and the OSErr is the short of the status, sign extended", result == 0xFFFF8A7Bu);
 	rig_init(&g);
 	g.f.returns = 0xABCD0000u;
 	CHECK("a status whose short is 0 is noErr", sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result) == NULL && result == 0);
 	rig_init(&g);
-	g.f.hidden = I_SET_CTL_DATA;
+	g.f.hidden = I_SET_CTL_STYLE;
 	m = sc->fn(&g.env, (uint32_t[CFM_BRIDGE_ARGS]){ CONTROL, STYLE }, &result);
-	CHECK("SetControlFontStyle without SetControlData is refused by name", m != NULL && strstr(m, "SetControlFontStyle") != NULL
-		&& strstr(m, "SetControlData") != NULL);
+	CHECK("SetControlFontStyle without Darling's is refused by name", m != NULL && strstr(m, "SetControlFontStyle") != NULL);
 }
 
 static void test_desktop_manager(void)

@@ -824,7 +824,7 @@ static void check_navigation_file(const char *name, unsigned which, int16_t err)
 	struct classic_glue_env env = { .base = mem, .call68k = mock_call68k_log };
 	const uint32_t args[8] = { 0x100, 0x200, 0x300, 0x400, 0x500, 0x600, 0x800, 0x900 };
 	uint32_t result;
-	char what[160];
+	char what[256];
 
 	mem[0x802] = 0x08, mem[0x803] = 0x20;                              /* the handle at 0x800 holds the master pointer 0x820 */
 	mem[0x820 + 7] = 2, mem[0x820 + 8] = 'T', mem[0x820 + 9] = 'E', mem[0x820 + 10] = 'X', mem[0x820 + 11] = 'T';   /* osTypeCount 2, 'TEXT' first */

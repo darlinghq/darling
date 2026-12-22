@@ -19,7 +19,6 @@
 */
 
 #import <CoreLocation/CLLocation.h>
-#import <CoreLocation/CLErrorDomain.h>
 #import <darling-stub-forwarding.h>
 #include <float.h>
 #include <math.h>
@@ -36,7 +35,36 @@ const CLLocationDistance CLLocationDistanceMax = DBL_MAX;
 const NSTimeInterval CLTimeIntervalMax = DBL_MAX;
 const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid = { -180.0, -180.0 };
 
-NSString *const kCLErrorDomain = @"kCLErrorDomain";
+// Private names from _LocationEssentials.tbd; the values were read on macOS 26.1 (probe X118). The
+// integrity values are 32-bit integers, the others doubles.
+const CLLocationAccuracy kCLLocationAccuracyAggressivePrecisionReduction = 6380001.0;
+const CLLocationAccuracy kCLLocationAccuracyPrecisionLimitation = 6380000.0;
+const CLLocationAccuracy kCLLocationAccuracyLeech = 2147483647.0;
+const CLLocationAccuracy kCLLocationAccuracyBystander = 2147483646.0;
+const CLLocationAccuracy kCLLocationAccuracyBystanderPreLoiOverride = 2147483643.0;
+const CLLocationAccuracy kCLLocationAccuracyRhythmicNonWaking = 2147483642.0;
+const CLLocationAccuracy kCLLocationAccuracyRhythmicWaking = 2147483641.0;
+const CLLocationAccuracy kCLLocationAccuracyE911CallInviteHigh = 65.0;
+const CLLocationAccuracy kCLLocationAccuracyE911CallInviteLow = 150.0;
+const CLLocationDistance kCLClientDistanceFilterNone = -1.0;
+const CLLocationDirection kCLClientHeadingFilterNone = -1.0;
+const int kCLLocationIntegrityNone = 0;
+const int kCLLocationIntegrityLow = 25;
+const int kCLLocationIntegrityMedium = 50;
+const int kCLLocationIntegrityHigh = 75;
+
+CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude)
+{
+    CLLocationCoordinate2D coordinate = { latitude, longitude };
+    return coordinate;
+}
+
+BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D coord)
+{
+    // Comparisons with NaN are false, so a NaN component is invalid, as is an infinite one.
+    return coord.latitude >= -90.0 && coord.latitude <= 90.0 &&
+           coord.longitude >= -180.0 && coord.longitude <= 180.0;
+}
 
 #define WGS84_A 6378137.0
 #define WGS84_F (1.0 / 298.257223563)
@@ -119,6 +147,18 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
     return WGS84_B * A * (sigma - deltaSigma);
 }
 
+// Private; probe X119 found that it takes pointers and returns what -distanceFromLocation: returns.
+double CLLocationCoordinate2DGetDistanceFrom(const CLLocationCoordinate2D *from, const CLLocationCoordinate2D *to)
+{
+    return vincentyDistance(from->latitude, from->longitude, to->latitude, to->longitude);
+}
+
+// Private; probe X118 found this signature and results equal to -distanceFromLocation: on macOS 26.1.
+double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoordinate2D to)
+{
+    return vincentyDistance(from.latitude, from.longitude, to.latitude, to.longitude);
+}
+
 @implementation CLFloor
 
 + (BOOL)supportsSecureCoding
@@ -162,8 +202,66 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
 
 @end
 
+@implementation CLLocationSourceInformation
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (instancetype)initWithSoftwareSimulationState:(BOOL)isSoftware
+                      andExternalAccessoryState:(BOOL)isAccessory
+{
+    self = [super init];
+    if (self)
+    {
+        _isSimulatedBySoftware = isSoftware;
+        _isProducedByAccessory = isAccessory;
+    }
+    return self;
+}
+
+- (BOOL)isSimulatedBySoftware
+{
+    return _isSimulatedBySoftware;
+}
+
+- (BOOL)isProducedByAccessory
+{
+    return _isProducedByAccessory;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
+// No -isEqual:/-hash: on macOS two instances with the same states compare unequal (probe X119).
+
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
+// The archive keys are those macOS writes (probe X118).
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeBool:_isSimulatedBySoftware forKey:@"kCLLocationCodingKeyFromSoftwareSimulator"];
+    [coder encodeBool:_isProducedByAccessory forKey:@"kCLLocationCodingKeyFromExternalAccessory"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [self initWithSoftwareSimulationState:[coder decodeBoolForKey:@"kCLLocationCodingKeyFromSoftwareSimulator"]
+                       andExternalAccessoryState:[coder decodeBoolForKey:@"kCLLocationCodingKeyFromExternalAccessory"]];
+}
+
+@end
+
 @implementation CLLocation
 
+@synthesize ellipsoidalAltitude = _ellipsoidalAltitude;
+@synthesize courseAccuracy = _courseAccuracy;
+@synthesize speedAccuracy = _speedAccuracy;
 @synthesize coordinate = _coordinate;
 @synthesize altitude = _altitude;
 @synthesize horizontalAccuracy = _horizontalAccuracy;
@@ -206,16 +304,67 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
                              speed:(CLLocationSpeed)speed
                          timestamp:(NSDate *)timestamp
 {
+    // A negative accuracy means the value is invalid (CLLocationEssentials.h).
+    return [self initWithCoordinate:coordinate
+                           altitude:altitude
+                 horizontalAccuracy:hAccuracy
+                   verticalAccuracy:vAccuracy
+                             course:course
+                     courseAccuracy:-1.0
+                              speed:speed
+                      speedAccuracy:-1.0
+                          timestamp:timestamp];
+}
+
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+{
+    return [self initWithCoordinate:coordinate
+                           altitude:altitude
+                 horizontalAccuracy:hAccuracy
+                   verticalAccuracy:vAccuracy
+                             course:course
+                     courseAccuracy:courseAccuracy
+                              speed:speed
+                      speedAccuracy:speedAccuracy
+                          timestamp:timestamp
+                         sourceInfo:nil];
+}
+
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+                        sourceInfo:(CLLocationSourceInformation *)sourceInfo
+{
     self = [super init];
     if (self)
     {
         _coordinate = coordinate;
         _altitude = altitude;
+        // None of these initializers takes one, and macOS reports 0 for all of them (probe X119).
+        _ellipsoidalAltitude = 0.0;
         _horizontalAccuracy = hAccuracy;
         _verticalAccuracy = vAccuracy;
         _course = course;
+        _courseAccuracy = courseAccuracy;
         _speed = speed;
+        _speedAccuracy = speedAccuracy;
         _timestamp = timestamp ? [timestamp copy] : [[NSDate alloc] init];
+        _sourceIsSimulatedBySoftware = sourceInfo.isSimulatedBySoftware;
+        _sourceIsProducedByAccessory = sourceInfo.isProducedByAccessory;
     }
     return self;
 }
@@ -235,6 +384,16 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
                             location.coordinate.latitude, location.coordinate.longitude);
 }
 
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
+// Never nil, and a new object on every call, as on macOS (probe X119); without source information
+// both states are NO.
+- (CLLocationSourceInformation *)sourceInformation
+{
+    return [[[CLLocationSourceInformation alloc] initWithSoftwareSimulationState:_sourceIsSimulatedBySoftware
+                                                       andExternalAccessoryState:_sourceIsProducedByAccessory] autorelease];
+}
+
 - (CLFloor *)floor
 {
     // Darling has no indoor positioning, so the floor is never known.
@@ -246,30 +405,7 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
     return [self retain];
 }
 
-- (BOOL)isEqual:(id)object
-{
-    if (self == object)
-        return YES;
-    if (![object isKindOfClass:[CLLocation class]])
-        return NO;
-
-    CLLocation *other = (CLLocation *)object;
-    return _coordinate.latitude == other.coordinate.latitude &&
-           _coordinate.longitude == other.coordinate.longitude &&
-           _altitude == other.altitude &&
-           _horizontalAccuracy == other.horizontalAccuracy &&
-           _verticalAccuracy == other.verticalAccuracy &&
-           _course == other.course &&
-           _speed == other.speed &&
-           [_timestamp isEqualToDate:other.timestamp];
-}
-
-- (NSUInteger)hash
-{
-    return (NSUInteger)(_coordinate.latitude * 1000.0) ^
-           (NSUInteger)(_coordinate.longitude * 1000.0) ^
-           [_timestamp hash];
-}
+// No -isEqual: or -hash: on macOS, distinct locations with equal values are not equal.
 
 - (NSString *)description
 {
@@ -288,9 +424,11 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    // QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+    // black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
     // The key names and the representation of the timestamp (seconds since the
-    // reference date, as a double) are those of the archives macOS writes. The
-    // "Raw" keys carry the same values since no filtering is applied here.
+    // reference date, as a double) are those of the archives macOS writes. The Raw entries are written from
+    // the same state as the filtered ones; whether macOS differs for other locations is still unprobed (X160).
     [coder encodeDouble:_coordinate.latitude forKey:@"kCLLocationCodingKeyCoordinateLatitude"];
     [coder encodeDouble:_coordinate.longitude forKey:@"kCLLocationCodingKeyCoordinateLongitude"];
     [coder encodeDouble:_coordinate.latitude forKey:@"kCLLocationCodingKeyRawCoordinateLatitude"];
@@ -305,6 +443,33 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
     [coder encodeDouble:_course forKey:@"kCLLocationCodingKeyRawCourse"];
     [coder encodeDouble:_speed forKey:@"kCLLocationCodingKeySpeed"];
     [coder encodeDouble:[_timestamp timeIntervalSinceReferenceDate] forKey:@"kCLLocationCodingKeyTimestamp"];
+    // QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+    // black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
+    // Key names as macOS writes them (probe X118); macOS stores the source information under
+    // "SimulationParams".
+    [coder encodeDouble:_ellipsoidalAltitude forKey:@"kCLLocationCodingKeyEllipsoidalAltitude"];
+    [coder encodeDouble:_courseAccuracy forKey:@"kCLLocationCodingKeyCourseAccuracy"];
+    [coder encodeDouble:_speedAccuracy forKey:@"kCLLocationCodingKeySpeedAccuracy"];
+    // macOS writes this entry even for a location created without source information (X118).
+    [coder encodeObject:self.sourceInformation forKey:@"kCLLocationCodingKeySimulationParams"];
+    // Constants for entries Darling has no state for; probe: X118 (one 7-arg-init location only).
+    [coder encodeInt32:INT32_MAX forKey:@"kCLLocationCodingKeyFloor"];
+    [coder encodeInt32:0 forKey:@"kCLLocationCodingKeyIntegrity"];
+    [coder encodeDouble:-1 forKey:@"kCLLocationCodingKeyLifespan"];
+    [coder encodeInt32:0 forKey:@"kCLLocationCodingKeyPositionContextState"];
+    [coder encodeDouble:0 forKey:@"kCLLocationCodingKeyProbabilityPositionContextStateIndoor"];
+    [coder encodeDouble:0 forKey:@"kCLLocationCodingKeyProbabilityPositionContextStateOutdoor"];
+    [coder encodeDouble:-1 forKey:@"kCLLocationCodingKeyRawCourseAccuracy"];
+    [coder encodeInt32:0 forKey:@"kCLLocationCodingKeyRawReferenceFrame"];
+    [coder encodeInt32:0 forKey:@"kCLLocationCodingKeySignalEnvironmentType"];
+    [coder encodeInt32:0 forKey:@"kCLLocationCodingKeyType"];
+    [coder encodeInt32:0 forKey:@"reserved"];
+    // macOS also writes these six entries as $null; the classes behind them are not implemented here, so
+    // they stay nil and the decoder does not read them (X118).
+    for (NSString *key in @[ @"kCLLocationCodingKeyCoarseMetaData", @"kCLLocationCodingKeyFusionInfo",
+                             @"kCLLocationCodingKeyGnssOdometerInfo", @"kCLLocationCodingKeyGroundAltitude",
+                             @"kCLLocationCodingKeyMatchInfo", @"kCLLocationCodingKeyTrackRunInfo" ])
+        [coder encodeObject:nil forKey:key];
 }
 
 static double decodeDoubleWithFallback(NSCoder *coder, NSString *key, NSString *rawKey, double defaultValue)
@@ -338,6 +503,16 @@ static double decodeDoubleWithFallback(NSCoder *coder, NSString *key, NSString *
         _timestamp = [coder containsValueForKey:@"kCLLocationCodingKeyTimestamp"]
                      ? [[NSDate alloc] initWithTimeIntervalSinceReferenceDate:[coder decodeDoubleForKey:@"kCLLocationCodingKeyTimestamp"]]
                      : [[NSDate alloc] init];
+        _ellipsoidalAltitude = [coder containsValueForKey:@"kCLLocationCodingKeyEllipsoidalAltitude"]
+                               ? [coder decodeDoubleForKey:@"kCLLocationCodingKeyEllipsoidalAltitude"] : 0.0;
+        _courseAccuracy = [coder containsValueForKey:@"kCLLocationCodingKeyCourseAccuracy"]
+                          ? [coder decodeDoubleForKey:@"kCLLocationCodingKeyCourseAccuracy"] : -1.0;
+        _speedAccuracy = [coder containsValueForKey:@"kCLLocationCodingKeySpeedAccuracy"]
+                         ? [coder decodeDoubleForKey:@"kCLLocationCodingKeySpeedAccuracy"] : -1.0;
+        CLLocationSourceInformation *source = [coder decodeObjectOfClass:[CLLocationSourceInformation class]
+                                                                  forKey:@"kCLLocationCodingKeySimulationParams"];
+        _sourceIsSimulatedBySoftware = source.isSimulatedBySoftware;
+        _sourceIsProducedByAccessory = source.isProducedByAccessory;
     }
     return self;
 }

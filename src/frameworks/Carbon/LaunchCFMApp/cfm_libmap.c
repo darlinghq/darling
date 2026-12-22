@@ -86,8 +86,8 @@ static const struct cfm_library_group opengl = GROUP(opengl_images);
 static const struct cfm_library_group opengl_memory = GROUP(opengl_memory_images);
 static const struct cfm_library_group opengl_utility = GROUP(opengl_utility_images);
 
-/* NameRegistryLib and the Internet Config library have no
-   row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
+/* The Internet Config library has no row: no framework of the tree that has a PowerPC slice provides it, and a name with no row is a missing
+   library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
 	{ "MathLib", &math },
@@ -98,6 +98,11 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "DisplayLib", &toolbox },
 	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
 	{ "NetSprocketLib", &carboncore },
+	/* DriverServicesLib: CarbonCore has its time and atomic calls, cfm_classic_absent.c the rest */
+	{ "DriverServicesLib", &carboncore },
+	/* The Name Registry and the PCI Expansion Manager: no devices, the bridge routines of cfm_classic_absent.c */
+	{ "NameRegistryLib", &carboncore },
+	{ "PCILib", &carboncore },
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
