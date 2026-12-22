@@ -22,12 +22,15 @@
 	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
 #define COMMONPANELS FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels"
 
+#define SPEECHSYNTHESIS \
+	FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis"
+
 #define N(a) (sizeof a / sizeof a[0])
 
 static const char *const libc[] = { LIBSYSTEM };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
 static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
-	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS };
+	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS, SPEECHSYNTHESIS };
 static const char *const carboncore[] = { CARBONCORE };
 static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };
@@ -58,6 +61,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "WindowsLib", toolbox, N(toolbox) },
 	{ "DragLib", toolbox, N(toolbox) },
 	{ "SoundLib", toolbox, N(toolbox) },
+	{ "SpeechLib", toolbox, N(toolbox) },
 	{ "ContextualMenu", toolbox, N(toolbox) },
 	{ "UnicodeConverter", carboncore, N(carboncore) },
 	{ "TextCommon", carboncore, N(carboncore) },
