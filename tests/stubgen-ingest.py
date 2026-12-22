@@ -146,6 +146,12 @@ def main():
     assert classify.classify("_fooVersionNumber", "Foo")[0] == "func" and classify.classify("_FooVersion", "Foo") == ("func", True)
     assert classify.classify("_kFooKey", "Foo") == ("string", False) and classify.classify("_gFoo", "Foo") == ("ptr", False)
     assert classify.classify("_FooSetKey", "Foo")[0] == "func" and classify.classify("_FooFlag", "Foo") == ("func", True)
+    # a leading verb makes a name ending in Key a function, doubtful (AMFI's Copy...SigningKey); data names stay data
+    assert classify.classify("_AMFICopySwiftPlaygroundsSigningKey", "AMFI") == ("func", True)
+    assert classify.classify("_CopySigningKey", "Foo") == ("func", True) and classify.classify("_FOOGetSigningKey", "Foo") == ("func", True)
+    assert classify.classify("_FOOCopyContextKey", "Foo") == ("func", True) and classify.classify("_FooSigningKey", "Foo") == ("string", False)
+    assert classify.classify("_SMCopyEngineFileCopierErrorDomain", "Foo") == ("string", False)
+    assert classify.classify("_GKSetMatchRequestRecipientsNotification", "Foo") == ("string", False)
     # code under a data name is doubtful, whatever the data kind
     for kind in ("string", "ptr", "vnum", "vstr"):
         assert classify.apply_probe_kind(kind, False, "exec-mapped") == (kind, True), kind

@@ -37,9 +37,14 @@ def classify(name, framework):
     # a double-underscore name or one ending WithKey/FromKey is a function that merely ends in Key
     if kind == "string" and (n.startswith("_") or re.search(r"(?:With|From)Key$", n)):
         kind = "func"
+    # a name ending Key whose first word after a short uppercase prefix is a verb (AMFICopyFooSigningKey) is a function;
+    # Notification and ErrorDomain names stay data whatever they start with
+    verb_key = kind == "string" and n.endswith("Key") and bool(re.match(r"(?:[A-Z]{1,6})?(?:Copy|Create|Get|Set)[A-Z]", n))
+    if verb_key:
+        kind = "func"
     # k-names may be integers or flags rather than strings; flag-like function names may be integers too
     doubtful = (kind == "string" and not re.search(r"(?:Key|Domain|Notification|Name|Identifier|Path)$", n)) or \
-        (kind == "func" and bool(re.search(r"(?:Flag|Flags|Mask|Max|Min|Version)$", n)))
+        (kind == "func" and (verb_key or bool(re.search(r"(?:Flag|Flags|Mask|Max|Min|Version)$", n))))
     return kind, doubtful
 
 
