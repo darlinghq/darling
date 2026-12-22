@@ -181,6 +181,18 @@ static int test_place_when_every_slot_is_held(void)
 		goto out;
 	}
 
+	// a slot the limit no longer allows cannot be used either, and is given back
+	socket_bitmap_t beyond = {
+		.mutex = PTHREAD_MUTEX_INITIALIZER,
+		.highest = 100,
+	};
+	placed = socket_bitmap_place(&beyond, ours);
+	if (placed != ours || socket_bitmap_get(&beyond) != 100)
+	{
+		printf("FAIL: with the slot above the limit, placement gave %d, expected %d\n", placed, ours);
+		goto out;
+	}
+
 	// slots that become free are not lost once their number is given back
 	close(63);
 	socket_bitmap_put(&placing, 63);
