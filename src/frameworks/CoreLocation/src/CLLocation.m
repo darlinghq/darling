@@ -246,30 +246,7 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
     return [self retain];
 }
 
-- (BOOL)isEqual:(id)object
-{
-    if (self == object)
-        return YES;
-    if (![object isKindOfClass:[CLLocation class]])
-        return NO;
-
-    CLLocation *other = (CLLocation *)object;
-    return _coordinate.latitude == other.coordinate.latitude &&
-           _coordinate.longitude == other.coordinate.longitude &&
-           _altitude == other.altitude &&
-           _horizontalAccuracy == other.horizontalAccuracy &&
-           _verticalAccuracy == other.verticalAccuracy &&
-           _course == other.course &&
-           _speed == other.speed &&
-           [_timestamp isEqualToDate:other.timestamp];
-}
-
-- (NSUInteger)hash
-{
-    return (NSUInteger)(_coordinate.latitude * 1000.0) ^
-           (NSUInteger)(_coordinate.longitude * 1000.0) ^
-           [_timestamp hash];
-}
+// No -isEqual: or -hash: on macOS, distinct locations with equal values are not equal.
 
 - (NSString *)description
 {
