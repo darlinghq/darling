@@ -683,4 +683,6 @@ void* mt_log_maps_usemapkitmap(void);
 void* mt_log_usedirections(void);
 void* mt_signature_for_map_type(void);
 
+FOUNDATION_EXPORT NSString *MKErrorDomain;
+
 #endif
