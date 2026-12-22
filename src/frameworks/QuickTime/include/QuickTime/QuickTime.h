@@ -253,6 +253,7 @@ OSErr OpenMovieFile(const FSSpec *fileSpec, short *resRefNum, SInt8 permission);
 OSErr CloseMovieFile(short resRefNum);
 #endif
 
+#include <QuickTime/QuickTimeMusic.h>
 
 #if !__LP64__
 /* The movie controller (Inside Macintosh: QuickTime Components). */
@@ -939,8 +940,10 @@ void* DisposeTimeBase(void);
 void* DisposeTrackEditState(void);
 void* DisposeTrackMedia(void);
 void* DisposeTrackTransferUPP(void);
+#if __LP64__
 void* DisposeTuneCallBackUPP(void);
 void* DisposeTunePlayCallBackUPP(void);
+#endif
 void* DisposeTweenerDataUPP(void);
 void* DisposeUpdaterAppHandleMenuEventUPP(void);
 void* DisposeUseThisTrackForTimeTableUPP(void);
@@ -1091,11 +1094,7 @@ void* GetMediaSample(void);
 void* GetMediaSample2(void);
 #if __LP64__
 void* GetMediaSampleCount(void);
-#endif
-#if __LP64__
 void* GetMediaSampleDescription(void);
-#endif
-#if __LP64__
 void* GetMediaSampleDescriptionCount(void);
 #endif
 void* GetMediaSampleReference(void);
@@ -1141,8 +1140,6 @@ void* GetMovieIdleManager(void);
 void* GetMovieImporterForDataRef(void);
 #if __LP64__
 void* GetMovieIndTrack(void);
-#endif
-#if __LP64__
 void* GetMovieIndTrackType(void);
 #endif
 void* GetMovieLoadState(void);
@@ -1726,8 +1723,6 @@ void* InsertEmptyMovieSegment(void);
 OSErr InsertEmptyTrackSegment(Track track, TimeValue dstIn, TimeValue dstDuration);
 #else
 void* InsertEmptyTrackSegment(void);
-#endif
-#if __LP64__
 void* InsertMediaIntoTrack(void);
 #endif
 void* InsertMovieSegment(void);
@@ -1871,8 +1866,10 @@ void* InvokeStartElementHandlerUPP(void);
 void* InvokeStdPixUPP(void);
 void* InvokeTextMediaUPP(void);
 void* InvokeTrackTransferUPP(void);
+#if __LP64__
 void* InvokeTuneCallBackUPP(void);
 void* InvokeTunePlayCallBackUPP(void);
+#endif
 void* InvokeTweenerDataUPP(void);
 void* InvokeUpdaterAppHandleMenuEventUPP(void);
 void* InvokeUseThisTrackForTimeTableUPP(void);
@@ -2526,15 +2523,21 @@ void* MusicTask(void);
 void* MusicUseDeviceConnection(void);
 void* NACopyrightDialog(void);
 void* NADisengageNoteChannel(void);
+#if __LP64__
 void* NADisposeNoteChannel(void);
+#endif
 void* NAEngageNoteChannel(void);
 void* NAFindNoteChannelTone(void);
+#if __LP64__
 void* NAGetController(void);
 void* NAGetDefaultMIDIInput(void);
+#endif
 void* NAGetIndNoteChannel(void);
 void* NAGetKnob(void);
 void* NAGetMIDIPorts(void);
+#if __LP64__
 void* NAGetNoteChannelInfo(void);
+#endif
 void* NAGetNoteChannelState(void);
 void* NAGetNoteRequest(void);
 void* NAGetPreferredMusicDevice(void);
@@ -2545,34 +2548,50 @@ void* NAILGetInstrument(void);
 void* NAILGetInstrumentCounts(void);
 void* NAILGetInstrumentList(void);
 void* NALoseDefaultMIDIInput(void);
+#if __LP64__
 void* NANewNoteChannel(void);
+#endif
 void* NANewNoteChannelFromAtomicInstrument(void);
 void* NAPickArrangement(void);
 void* NAPickEditInstrument(void);
+#if __LP64__
 void* NAPickInstrument(void);
 void* NAPlayNote(void);
+#endif
 void* NAPlayNote2(void);
+#if __LP64__
 void* NAPrerollNoteChannel(void);
 void* NARegisterMusicDevice(void);
 void* NAResetNoteChannel(void);
+#endif
 void* NASaveMusicConfiguration(void);
 void* NASendMIDI(void);
 void* NASetAtomicInstrument(void);
+#if __LP64__
 void* NASetController(void);
+#endif
 void* NASetDefaultMIDIInput(void);
+#if __LP64__
 void* NASetInstrumentNumber(void);
+#endif
 void* NASetInstrumentNumberInterruptSafe(void);
 void* NASetKnob(void);
 void* NASetNoteChannelBalance(void);
 void* NASetNoteChannelSoundLocalization(void);
 void* NASetNoteChannelState(void);
+#if __LP64__
 void* NASetNoteChannelVolume(void);
+#endif
 void* NASetPreferredMusicDevice(void);
 void* NASetSofter(void);
+#if __LP64__
 void* NAStuffToneDescription(void);
+#endif
 void* NATask(void);
 void* NAUnregisterMusicDevice(void);
+#if __LP64__
 void* NAUnrollNoteChannel(void);
+#endif
 void* NAUseDefaultMIDIInput(void);
 void* NetworkStatusGetCurrent(void);
 void* NetworkStatusGetCurrentConnectionInfo(void);
@@ -2628,8 +2647,6 @@ void* NewMovieFromDataFork(void);
 void* NewMovieFromDataFork64(void);
 #if __LP64__
 void* NewMovieFromDataRef(void);
-#endif
-#if __LP64__
 void* NewMovieFromFile(void);
 #endif
 #if __LP64__
@@ -2734,8 +2751,10 @@ void* NewTrackEditState(void);
 void* NewTrackMedia(void);
 #endif
 void* NewTrackTransferUPP(void);
+#if __LP64__
 void* NewTuneCallBackUPP(void);
 void* NewTunePlayCallBackUPP(void);
+#endif
 void* NewTweenerDataUPP(void);
 void* NewTypedHandleClear(void);
 void* NewUpdaterAppHandleMenuEventUPP(void);
@@ -4825,10 +4844,13 @@ void* TransformRgn(void);
 void* TranslateMatrixTo(void);
 void* TrimImage(void);
 void* TuneFlush(void);
+#if __LP64__
 void* TuneGetIndexedNoteChannel(void);
 void* TuneGetNoteAllocator(void);
+#endif
 void* TuneGetPartMix(void);
 void* TuneGetState(void);
+#if __LP64__
 void* TuneGetStatus(void);
 void* TuneGetTimeBase(void);
 void* TuneGetTimeScale(void);
@@ -4836,21 +4858,28 @@ void* TuneGetVolume(void);
 void* TuneInstant(void);
 void* TunePreroll(void);
 void* TuneQueue(void);
+#endif
 void* TuneQueueWithSize(void);
 void* TuneResume(void);
 void* TuneSetBalance(void);
+#if __LP64__
 void* TuneSetHeader(void);
 void* TuneSetHeaderWithSize(void);
 void* TuneSetNoteChannels(void);
+#endif
 void* TuneSetPartMix(void);
 void* TuneSetPartTranspose(void);
 void* TuneSetSofter(void);
+#if __LP64__
 void* TuneSetSoundLocalization(void);
 void* TuneSetTimeScale(void);
 void* TuneSetVolume(void);
 void* TuneStop(void);
+#endif
 void* TuneTask(void);
+#if __LP64__
 void* TuneUnroll(void);
+#endif
 void* TweenerDoTween(void);
 void* TweenerInitialize(void);
 void* TweenerReset(void);
