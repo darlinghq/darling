@@ -41,13 +41,17 @@ set(component_sources
 	GraphicEQUnit.cpp
 )
 
-add_darling_bundle(CoreAudioComponent "" ${component_sources})
+# DLSSynth is not in the ppc slice, which has no FluidSynth
+add_darling_bundle(CoreAudioComponent "" ${component_sources} DLSSynth.cpp)
+target_include_directories(CoreAudioComponent PRIVATE ${FLUIDSYNTH_INCLUDE_DIRS})
 target_link_libraries(CoreAudioComponent
 	AudioToolbox
 	CoreAudio
 	cxx
 	system
 	CoreFoundation
+	CoreServices
+	fluidsynth
 )
 set_target_properties(CoreAudioComponent PROPERTIES OUTPUT_NAME "CoreAudio" PREFIX "" SUFFIX "")
 install(TARGETS CoreAudioComponent DESTINATION libexec/darling/System/Library/Components/CoreAudio.component/Contents/MacOS)

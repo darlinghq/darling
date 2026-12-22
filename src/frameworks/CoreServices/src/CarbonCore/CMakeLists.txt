@@ -82,6 +82,23 @@ if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	target_link_libraries(carboncore_classic_alias_test CarbonCore)
 endif()
 
+# The parameter block of component requests, on every Intel slice that is built
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		set(component_test carboncore_component_parameters_${arch})
+		add_darling_executable(${component_test} ARCHS ${arch} SOURCES
+			${CMAKE_SOURCE_DIR}/tests/src/carboncore_component_parameters.c)
+		target_link_libraries(${component_test} CarbonCore)
+		add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
+		set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+	endforeach ()
+endif ()
+
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")

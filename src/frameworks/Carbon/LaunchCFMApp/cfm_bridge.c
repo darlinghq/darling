@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_classic_files.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -529,6 +530,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CRMSearch", cfm_tb_return_zero },
 	{ "InterfaceLib", "BuildBDS", cfm_tb_return_zero },
 	{ "InterfaceLib", "PCloseSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "POpenSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "GetZoneList", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "GetMyZone", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "IsMPPOpen", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMIdle", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMReset", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMIOKill", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetUserData", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMSetUserData", cfm_tb_return_zero },
+	{ "InterfaceLib", "SerStatus", cfm_tb_close_driver },
 	{ "InterfaceLib", "PGetRequest", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "PKillGetReq", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "PKillSendReq", cfm_tb_appletalk_no_driver },
@@ -574,6 +585,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
 	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
+	{ "InterfaceLib", "PBControlAsync", cfm_tb_pb_control_async },
+	{ "InterfaceLib", "PBOpenSync", cfm_tb_pb_open },
 	{ "InterfaceLib", "OpenWD", cfm_tb_open_wd },
 	{ "InterfaceLib", "CloseWD", cfm_tb_close_wd },
 	{ "InterfaceLib", "GetVol", cfm_tb_get_vol },
@@ -599,6 +612,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "Rename", cfm_tb_rename },
 	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
 	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
+	/* the File Manager calls that Darling's Carbon does not export (cfm_classic_files.h) */
+#define PB_BOTH_ENTRIES(n) { "InterfaceLib", #n "Sync", cfm_tb_##n##Sync }, { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_ASYNC_ENTRY(n) { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_PLAIN_ENTRY(n) { "InterfaceLib", #n, cfm_tb_##n },
+#define FILE_ENTRY(n, fn) { "InterfaceLib", #n, fn },
+	CFM_CLASSIC_PB_BOTH(PB_BOTH_ENTRIES)
+	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
+	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
@@ -616,6 +639,7 @@ static const struct cfm_bridge_routine routines[] = {
 	/* the debugger calls: no debugger is installed, so they return at once (GUESS C80, as DebugStr does) */
 	{ "InterfaceLib", "SysBreak", nothing_to_do },
 	{ "InterfaceLib", "SysBreakStr", nothing_to_do },
+	{ "StdCLib", "_BreakPoint", nothing_to_do },  /* the debugger call of the C runtime: no debugger is installed, as for SysBreakStr */
 	{ "InterfaceLib", "SysBreakFunc", nothing_to_do },
 	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
 	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },

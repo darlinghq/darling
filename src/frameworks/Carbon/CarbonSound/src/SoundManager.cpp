@@ -73,7 +73,8 @@ enum class Kind
 	Audio,    // samples to play
 	Callback, // a callBackCmd waiting for the sound before it
 	Volume,   // a volumeCmd waiting for the sound before it
-	Flush     // a flushCmd waiting for the sound before it
+	Flush,    // a flushCmd waiting for the sound before it
+	Quiet     // a quietCmd waiting for the sound before it
 };
 
 struct Item
@@ -234,6 +235,8 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 	return produced;
 }
 
+void markQueueQuieted(Channel* ch);
+
 OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32, UInt32 frames, AudioBufferList* data)
 {
 	Channel* ch = (Channel*) refCon;
@@ -284,6 +287,12 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				ch->volumeLeft = std::min(1.0f, (item.command.param2 & 0xFFFF) / 256.0f);
 				ch->volumeRight = std::min(1.0f, ((item.command.param2 >> 16) & 0xFFFF) / 256.0f);
 				ch->items.pop_front();
+				consumed = true;
+				break;
+			case Kind::Quiet:
+				ch->items.pop_front();
+				if (ch->items.empty())
+					markQueueQuieted(ch);
 				consumed = true;
 				break;
 			case Kind::Flush:
@@ -494,6 +503,17 @@ void recordEnqueue(Channel* ch, const SndCommand& cmd)
 	c->queue[c->qTail] = cmd;
 	c->qTail = (short) ((c->qTail + 1) % c->qLength);
 	c->qHead = c->qTail;
+}
+
+// QUIRK: once a queued quietCmd has been reached and nothing waits behind it, the record's qHead reads -1. Inside Macintosh:
+// Sound calls the queue indexes "used internally" and does not say what they hold. Observed behaviour: a classic program queues
+// a quietCmd with SndDoCommand and then reads the record until qHead is -1; with any other value (qHead equal to qTail
+// included) it waits for ever, and it goes on as soon as -1 is there. Evidence: tier 4 (inference from what a program written
+// for the Sound Managers of its time waits for; needs maintainer approval). The next command starts the queue again at slot 0
+// (normalizeQueueIndexes). Test: sound_manager_quiet_queue. Called with the channel's mutex held.
+void markQueueQuieted(Channel* ch)
+{
+	ch->chan->qHead = -1;
 }
 
 // The commands a callback left in the record's queue (qHead up to qTail) are taken in order.
@@ -733,7 +753,9 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 		else if (ch->items.empty() && !ch->paused)
 		{
 			// Nothing is playing for the command to wait for: act on it now.
-			if (item.kind == Kind::Callback)
+			if (item.kind == Kind::Quiet)
+				markQueueQuieted(ch);
+			else if (item.kind == Kind::Callback)
 				ch->due.push_back(item.command);
 			else if (item.kind == Kind::Volume)
 			{
@@ -785,7 +807,11 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		{
 			// A quiet command that waits its turn finds nothing playing.
 			if (!immediate)
-				return noErr;
+			{
+				Item item;
+				item.kind = Kind::Quiet;
+				return enqueue(ch, std::move(item), noWait, false);
+			}
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
 				ch->items.pop_front();

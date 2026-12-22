@@ -202,6 +202,9 @@ struct ScreenPixels
 // window and its scale): the pixels of the screen are the same while it is the same
 extern uint32_t _CGSDisplayFramebufferGeneration(void);
 
+// (CoreGraphics) the screen's block was written into: what shows it looks at it now, not at its next idle pass
+extern void _CGSDisplayFramebufferTouched(void);
+
 // The pixels of the screen. Asking CoreGraphics for them builds the display's mode each time, which costs more than the work that
 // wants them, so the answer is kept for as long as CoreGraphics says nothing changed.
 static bool screenPixels(struct ScreenPixels* s)
@@ -992,6 +995,7 @@ static void acceptScreen(const struct ScreenPixels* s, const Rect* r)
 {
 	Rect area;
 
+	_CGSDisplayFramebufferTouched();
 	if (!shadowEnsure(s) || !intersect(r, &(Rect) { 0, 0, (short) s->height, (short) s->width }, &area))
 		return;
 
@@ -1108,6 +1112,8 @@ static bool syncDirect(void)
 		memcpy(then, now, s.rowBytes);
 	}
 	free(list);
+	if (changed)
+		_CGSDisplayFramebufferTouched();
 	return changed;
 }
 

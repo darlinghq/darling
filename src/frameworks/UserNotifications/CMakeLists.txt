@@ -33,6 +33,7 @@ add_framework(UserNotifications
 		src/UNTimeIntervalNotificationTrigger.m
 		src/_UNNotificationServiceExtensionRemoteContext.m
 		src/UNNotificationAction.m
+		src/UNNotificationActionIcon.m
 		src/UNTextInputNotificationAction.m
 		src/UNNotificationSettings.m
 		src/UNMutableNotificationSettings.m

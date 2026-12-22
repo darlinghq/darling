@@ -1,0 +1,209 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* See cfm_classic_files.h. A guest address is a host address in this process; env->guest only says whether it is guest memory. */
+#include <string.h>
+
+#include "cfm_bridge.h"
+#include "cfm_classic_files.h"
+#include "classic_be.h"
+#include "classic_files.h"
+#include "classic_toolbox.h"
+
+enum {
+	PB_COMPLETION = 12, PB_RESULT = 16, PB_NAMEPTR = 18, PB_VREFNUM = 22, PB_REFNUM = 24, PB_WDPROCID = 28, PB_WDVREFNUM = 32, PB_REQCOUNT = 36,
+	PB_ACTCOUNT = 40, PB_WDDIRID = 48, PB_VALBLKSIZ = 48, PB_VFRBLK = 62,
+	PB_HEADER = 24,        /* qLink to ioVRefNum, which every parameter block starts with */
+	PB_LOCAL = 128,        /* room for the longest block that a high-level call makes */
+	IN_PROGRESS = 1,
+};
+
+/* PBxxxSync(paramBlock) */
+static const char *pb_sync(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, int16_t (*call)(void *))
+{
+	uint8_t *pb = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], PB_HEADER) : NULL;
+
+	*result = (uint32_t)(int32_t)(pb != NULL ? call(pb) : CLASSIC_TB_PARAMERR);
+	return NULL;
+}
+
+/* PBxxxAsync(paramBlock): Darling's File Manager queues nothing, so the call is made at once. ioResult is inProgress while it runs and then
+   holds the result, and the completion routine (ioCompletion), if there is one, runs before the call returns, with the block as its
+   parameter (Inside Macintosh: Files, "Using the File Manager"). begin answers the block, NULL for one that is not in guest memory, and
+   keeps the completion routine; finish sets the result and runs that routine */
+static uint8_t *async_begin(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, uint32_t *proc)
+{
+	uint8_t *pb = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], PB_HEADER) : NULL;
+
+	if (pb == NULL) {
+		*result = (uint32_t)(int32_t)CLASSIC_TB_PARAMERR;
+		return NULL;
+	}
+	*proc = classic_get32(pb + PB_COMPLETION);
+	classic_put16(pb + PB_RESULT, IN_PROGRESS);
+	return pb;
+}
+
+static const char *async_finish(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *routine,
+	uint8_t *pb, uint32_t proc, int16_t err)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
+	const char *why;
+
+	classic_put16(pb + PB_RESULT, (uint16_t)err);
+	*result = (uint32_t)(int32_t)err;
+	if (proc == 0)
+		return NULL;
+	if ((why = cfm_tb_upp_to_thunk(env, routine, &proc)) != NULL)
+		return why;
+	env->call(env->ctx, proc, a);
+	return NULL;
+}
+
+#define PB_SYNC(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Sync) { return pb_sync(env, args, result, classic_##name##Sync); }
+#define PB_ASYNC(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async) \
+	{ \
+		uint32_t proc; \
+		uint8_t *pb = async_begin(env, args, result, &proc); \
+		return pb == NULL ? NULL : async_finish(env, args, result, #name "Async", pb, proc, classic_##name##Sync(pb)); \
+	}
+#define PB_PLAIN(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name) { return pb_sync(env, args, result, classic_##name); }
+#define PB_BOTH(name) PB_SYNC(name) PB_ASYNC(name)
+
+/* PBOpenAsync: a name that starts with a period is a driver's, and there is no driver to open (classic_tb_open_driver,
+   Inside Macintosh: Devices); any other name is a file */
+static int16_t open_file_or_driver(const struct cfm_bridge_env *env, uint32_t address, uint8_t *pb)
+{
+	uint32_t name = classic_get32(pb + PB_NAMEPTR);
+	const uint8_t *n = name != 0 ? env->guest(env->ctx, name, 2) : NULL;
+	struct classic_tb_env ce;
+	int32_t err = 0;
+
+	if (n == NULL || n[0] == 0 || n[1] != '.' || env->classic == NULL)
+		return classic_PBOpenSync(pb);
+	cfm_tb_classic_env(env, &ce);
+	if (classic_tb_open_driver(env->classic, &ce, name, address + PB_REFNUM, &err) != NULL)
+		err = CLASSIC_TB_PARAMERR;
+	return (int16_t)err;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_PBOpenAsync)
+{
+	uint32_t proc;
+	uint8_t *pb = async_begin(env, args, result, &proc);
+
+	return pb == NULL ? NULL : async_finish(env, args, result, "PBOpenAsync", pb, proc, open_file_or_driver(env, args[0], pb));
+}
+
+CFM_CLASSIC_PB_BOTH(PB_BOTH)
+CFM_CLASSIC_PB_ASYNC(PB_ASYNC)
+CFM_CLASSIC_PB_PLAIN(PB_PLAIN)
+
+/* ---- the high-level calls: each makes the parameter block of the low-level call that it is ---- */
+
+/* The host address of the length bytes of a VAR parameter, NULL if they are not guest memory */
+static uint8_t *var_parameter(const struct cfm_bridge_env *env, uint32_t address, uint32_t length)
+{
+	return address != 0 && env->guest != NULL ? env->guest(env->ctx, address, length) : NULL;
+}
+
+static void os_result(uint32_t *result, int32_t err)
+{
+	*result = (uint32_t)err;
+}
+
+/* OpenRF(fileName, vRefNum, VAR refNum) and OpenDF: the resource or data fork, with the permission fsCurPerm (0) */
+static const char *open_fork(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, int16_t (*call)(void *))
+{
+	uint8_t pb[PB_LOCAL] = { 0 }, *ref = var_parameter(env, args[2], 2);
+	int16_t err;
+
+	if (ref == NULL) {
+		os_result(result, CLASSIC_TB_PARAMERR);
+		return NULL;
+	}
+	classic_put32(pb + PB_NAMEPTR, args[0]);
+	classic_put16(pb + PB_VREFNUM, (uint16_t)args[1]);
+	if ((err = call(pb)) == 0)
+		classic_put16(ref, classic_get16(pb + PB_REFNUM));
+	os_result(result, err);
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_rf) { return open_fork(env, args, result, classic_PBOpenRFSync); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_df) { return open_fork(env, args, result, classic_PBOpenDFSync); }
+
+/* GetVInfo(drvNum, volName, VAR vRefNum, VAR freeBytes): PBGetVInfo of the drive (0: the default volume) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vinfo)
+{
+	uint8_t pb[PB_LOCAL] = { 0 }, *vref = var_parameter(env, args[2], 2), *free_bytes = var_parameter(env, args[3], 4);
+	int16_t err;
+
+	if (vref == NULL || free_bytes == NULL) {
+		os_result(result, CLASSIC_TB_PARAMERR);
+		return NULL;
+	}
+	classic_put32(pb + PB_NAMEPTR, args[1]);
+	classic_put16(pb + PB_VREFNUM, (uint16_t)args[0]);
+	if ((err = classic_PBGetVInfoSync(pb)) == 0) {
+		classic_put16(vref, classic_get16(pb + PB_VREFNUM));
+		classic_put32(free_bytes, (uint32_t)classic_get16(pb + PB_VFRBLK) * classic_get32(pb + PB_VALBLKSIZ));
+	}
+	os_result(result, err);
+	return NULL;
+}
+
+/* GetWDInfo(wdRefNum, VAR vRefNum, VAR dirID, VAR procID) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_wd_info_fields)
+{
+	uint8_t pb[PB_LOCAL] = { 0 }, *vref = var_parameter(env, args[1], 2), *dir = var_parameter(env, args[2], 4),
+		*proc = var_parameter(env, args[3], 4);
+	int16_t err;
+
+	if (vref == NULL || dir == NULL || proc == NULL) {
+		os_result(result, CLASSIC_TB_PARAMERR);
+		return NULL;
+	}
+	classic_put16(pb + PB_VREFNUM, (uint16_t)args[0]);
+	if ((err = classic_PBGetWDInfoSync(pb)) == 0) {
+		classic_put16(vref, classic_get16(pb + PB_WDVREFNUM));
+		classic_put32(dir, classic_get32(pb + PB_WDDIRID));
+		classic_put32(proc, classic_get32(pb + PB_WDPROCID));
+	}
+	os_result(result, err);
+	return NULL;
+}
+
+/* AllocContig(refNum, VAR count): count is the number of bytes asked for, and then the number allocated */
+CFM_TOOLBOX_ROUTINE(cfm_tb_alloc_contig)
+{
+	uint8_t pb[PB_LOCAL] = { 0 }, *count = var_parameter(env, args[1], 4);
+	int16_t err;
+
+	if (count == NULL) {
+		os_result(result, CLASSIC_TB_PARAMERR);
+		return NULL;
+	}
+	classic_put16(pb + PB_REFNUM, (uint16_t)args[0]);
+	classic_put32(pb + PB_REQCOUNT, classic_get32(count));
+	err = classic_PBAllocContigSync(pb);
+	classic_put32(count, classic_get32(pb + PB_ACTCOUNT));
+	os_result(result, err);
+	return NULL;
+}
+
+/* UnmountVol(volName, vRefNum) and Eject(volName, vRefNum), which also ejects the media: PBUnmountVol ejects a disk image */
+CFM_TOOLBOX_ROUTINE(cfm_tb_unmount_vol)
+{
+	uint8_t pb[PB_LOCAL] = { 0 };
+
+	(void)env;
+	classic_put32(pb + PB_NAMEPTR, args[0]);
+	classic_put16(pb + PB_VREFNUM, (uint16_t)args[1]);
+	os_result(result, classic_PBEject(pb));
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_eject) { return cfm_tb_unmount_vol(env, args, result); }

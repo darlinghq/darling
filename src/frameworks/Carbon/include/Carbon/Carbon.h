@@ -47,9 +47,13 @@
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/TextInputSources.h>
 #include <HIToolbox/TextServices.h>
-// Only OpenScripting's registry of AppleScript constants: the rest of
-// Darling's OpenScripting.h declares its functions with placeholder types.
+// OpenScripting's C headers; OpenScripting.h itself also imports Foundation.
 #include <OpenScripting/ASRegistry.h>
+#include <OpenScripting/OSA.h>
+#include <OpenScripting/OSAComp.h>
+#include <OpenScripting/OSAGeneric.h>
+#include <OpenScripting/AppleScript.h>
+#include <OpenScripting/ASDebugging.h>
 
 #include <CarbonSound/CarbonSound.h>
 #include <CommonPanels/CommonPanels.h>

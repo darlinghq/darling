@@ -134,6 +134,10 @@ walk(json.load(sys.stdin))' "$WID")
 		grim -g "$rect" "$work/$1.png" 2>/dev/null
 	fi
 }
+keep() { # <name>: keeps $work/<name>.png in $SHOT_DIR (when set) as <name>-$display.png, for the record
+	[ -n "${SHOT_DIR:-}" ] && [ -f "$work/$1.png" ] && cp "$work/$1.png" "$SHOT_DIR/$1-$display.png"
+	true
+}
 differ() { # <name> <name>: 0 if the two images differ
 	local n
 	n=$(compare -metric AE "$work/$1.png" "$work/$2.png" null: 2>&1 | cut -d' ' -f1)
@@ -192,6 +196,32 @@ place() { # <x> <y>: moves the window window() found so that its top left is at 
 press() { # <x> <y>: a click at that point of the screen
 	if [ $display = x11 ]; then xdotool mousemove "$1" "$2" click 1; else pointer "$1 $2"; fi
 	sleep 1
+}
+rpress() { # <x> <y>: a click of the right button at that point of the screen
+	if [ $display = x11 ]; then
+		xdotool mousemove "$1" "$2" click 3
+	else
+		pointer "move $1 $2"
+		pointer "button 273 1"
+		pointer "button 273 0"
+	fi
+	sleep 1
+}
+dpress() { # <x> <y>: a double click at that point of the screen
+	if [ $display = x11 ]; then
+		xdotool mousemove "$1" "$2" click --repeat 2 --delay 120 1
+	else
+		pointer "move $1 $2"
+		pointer "button 272 1"
+		pointer "button 272 0"
+		pointer "gap 100"
+		pointer "button 272 1"
+		pointer "button 272 0"
+	fi
+	sleep 1
+}
+screen() { # <name>: an image of the whole screen (menus are windows of their own), in $work/<name>.png
+	if [ $display = x11 ]; then import -silent -window root "$work/$1.png" 2>/dev/null; else grim "$work/$1.png" 2>/dev/null; fi
 }
 drag() { # <x> <y> <x> <y> [option]: a drag between two points of the screen, holding Option if asked
 	local held=

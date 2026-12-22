@@ -142,7 +142,7 @@ static void test_names(void)
 static void test_install(void)
 {
 	struct rig g;
-	uint32_t sj = 0, lj = 0, ph = 0, tg = 0, vec;
+	uint32_t sj = 0, lj = 0, ph = 0, tg = 0, vec, ie = 0, es = 0, nb = 0;
 	unsigned i;
 	int zero = 1;
 
@@ -150,7 +150,7 @@ static void test_install(void)
 	CHECK("__setjmp (class 2) is found", find_sym(&g, "StdCLib", "__setjmp", PEF_SYMBOL_TVECT, 0, &sj) == 1);
 	CHECK("libSystem was not asked", g.f.lookups == 0);
 	CHECK("the code page and the data region were mapped, once", g.f.maps == 2 && g.f.length[0] == 4096
-		&& g.f.length[1] == 4096 + 4 * 4096);
+		&& g.f.length[1] == 4096 + 4 * 4096 + 4096);
 	CHECK("the code, and only the code, was flushed once", g.f.flushes == 1 && g.f.flushed_at == g.f.address[0]
 		&& g.f.flushed_length == 4 * cfm_stdclib_code_words);
 	CHECK("the flush came after the words were stored: a guest told to run them must see them", g.f.flushed_after_stores);
@@ -168,6 +168,13 @@ static void test_install(void)
 		&& ph == g.f.address[1]);
 	CHECK("__target_for_exit (class 1) follows it", find_sym(&g, "StdCLib", "__target_for_exit", PEF_SYMBOL_DATA, 0, &tg) == 1
 		&& tg == ph + 256);
+	CHECK("_IntEnv, _exit_status and __NubAt3 (class 1) are data in the data region after the slots, apart from each other",
+		cfm_stdclib_kind("_IntEnv") == CFM_STDCLIB_DATA && cfm_stdclib_kind("_exit_status") == CFM_STDCLIB_DATA
+		&& cfm_stdclib_kind("__NubAt3") == CFM_STDCLIB_DATA
+		&& find_sym(&g, "StdCLib", "_IntEnv", PEF_SYMBOL_DATA, 0, &ie) == 1
+		&& find_sym(&g, "StdCLib", "_exit_status", PEF_SYMBOL_DATA, 0, &es) == 1
+		&& find_sym(&g, "StdCLib", "__NubAt3", PEF_SYMBOL_DATA, 0, &nb) == 1
+		&& ie >= tg + 3840 && es >= ie + 4 && nb >= es + 4 && nb + 1024 <= g.f.address[1] + g.f.length[1]);
 	CHECK("a name asked for twice is at the same place", find_sym(&g, "StdCLib", "__C_phase", PEF_SYMBOL_DATA, 0, &vec) == 1 && vec == ph);
 	CHECK("all four were served by one install", g.f.maps == 2 && g.f.protects == 1 && g.r.miss.reason == CFM_MISS_NONE);
 	for (i = 0; i < g.f.length[1]; i++)

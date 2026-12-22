@@ -346,16 +346,21 @@ else
 fi
 
 # the guest programs through a built shim (mldr_emu_guest in the WITH_FEXCORE block of CMake; needs a 4 KiB-page host).
-# A SKIP (exit 77: no 4 KiB pages, no lld) counts as passed here, as in ctest; the last line of its log says which.
+# A SKIP (exit 77) names its reason in the last line of the log. Whoever sets EMU_REQUIRE_GUEST=1 wants it to fail.
 if [ -n "${EMU_BACKEND_LIB:-}" ]; then
 	echo "== mldr_emu_guest"
 	"$root/tests/mldr/run-emu-guest-tests.sh" "$EMU_BACKEND_LIB" > "$out/mldr_emu_guest.log" 2>&1
 	case $? in
-	0 | 77) passed=$((passed + 1)); tail -3 "$out/mldr_emu_guest.log" ;;
+	0) passed=$((passed + 1)); tail -3 "$out/mldr_emu_guest.log" ;;
+	77)
+		tail -1 "$out/mldr_emu_guest.log"
+		if [ "${EMU_REQUIRE_GUEST:-}" = 1 ]; then failed+=(mldr_emu_guest); else skipped=$((skipped + 1)); fi
+		;;
 	*) cat "$out/mldr_emu_guest.log"; echo "FAIL mldr_emu_guest"; failed+=(mldr_emu_guest) ;;
 	esac
 else
 	echo "== mldr_emu_guest: skipped (set EMU_BACKEND_LIB to a built libdarling-fexcore.so to run it)"
+	if [ "${EMU_REQUIRE_GUEST:-}" = 1 ]; then failed+=(mldr_emu_guest); fi
 fi
 
 # the validation of tests/mldr/build-fexcore-shim.py (needs python3, not FEX)

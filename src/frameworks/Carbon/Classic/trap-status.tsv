@@ -131,10 +131,10 @@ SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through
 # because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
 # line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
 GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
-Button	darling		fn=ClassicButton
-StillDown	darling		fn=ClassicStillDown
+Button	darling		fn=ClassicButton screen=none
+StillDown	darling		fn=ClassicStillDown screen=none
 WaitMouseUp	darling		fn=ClassicWaitMouseUp
-GetMouse	darling		fn=ClassicGetMouse
+GetMouse	darling		fn=ClassicGetMouse screen=none
 SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
 SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
 SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
@@ -207,7 +207,7 @@ SectRect	darling
 UnionRect	darling
 EqualRect	darling
 EmptyRect	darling
-PtInRect	darling
+PtInRect	darling		screen=none
 NewRgn	darling
 OpenRgn	darling
 CloseRgn	darling
@@ -257,6 +257,7 @@ TextFace	darling
 TextMode	darling
 TextSize	darling
 TextWidth	darling
+MeasureText	darling
 StringWidth	darling
 CharWidth	darling
 DrawChar	darling
@@ -314,7 +315,7 @@ StdPutPic	darling
 SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* traps' stubs (classic_qdprocs.c)	fn=classic_SetStdProcs ptrs=none
 SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
-SetCursor	darling
+SetCursor	darling		screen=none
 HideCursor	darling
 ShowCursor	darling
 ObscureCursor	darling
@@ -456,7 +457,7 @@ SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 # FMSwapFont also answers through the JSwapFont vector in low memory (classic_lowmem.c, GUESS FM2).
 FMSwapFont	darling	classic_init.c: the font for a request, the FMOutput record copied where the 68k reaches it (GUESS FM2)	fn=classic_FMSwapFont ptrs=none
 FontMetrics	darling	QD: the metrics of the current port's font (GUESS FM2)	ptrs=none
-GetFNum	darling
+GetFNum	darling		screen=none
 GetFontName	darling
 RealFont	darling
 # The File Manager's low-level OS traps on a parameter block (A0 the block, D0 the result). ptrs= names the pointer fields of the record the call
@@ -710,7 +711,7 @@ ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
 ShowHide	darling		ptrs=none
 SelectWindow	darling		ptrs=none
-FrontWindow	darling		fn=classic_FrontWindow ptrs=none
+FrontWindow	darling		fn=classic_FrontWindow ptrs=none screen=none
 DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
 CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
@@ -730,6 +731,7 @@ GetWRefCon	darling		ptrs=none
 SetWRefCon	darling		ptrs=none
 SetWindowPic	darling		ptrs=none
 GetWindowPic	darling		ptrs=none
+GetWVariant	darling		ptrs=none
 TrackGoAway	darling		ptrs=none
 GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
@@ -809,7 +811,7 @@ DialogSelect	darling
 DrawDialog	darling		ptrs=none
 FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
-ParamText	darling	
+ParamText	darling	classic_init.c: the Dialog Manager's strings, also in the low-memory global DAStrings	fn=classic_ParamText ptrs=none
 ErrorSound	darling		ptrs=none procs=sp
 GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	

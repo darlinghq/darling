@@ -18,6 +18,7 @@
  */
 
 #import "FinderWindowController.h"
+#import "FinderContextMenu.h"
 #import "FinderDirectory.h"
 #import "FinderFolderStyle.h"
 #import "FinderIconViewController.h"
@@ -84,6 +85,11 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         _list.openItem = open;
         _list.renameItem = rename;
         _list.dropItems = drop;
+        NSMenu * (^contextMenu)(NSURL *) = ^NSMenu *(NSURL *clicked) {
+            return [weakSelf contextMenuForClickedItem:clicked];
+        };
+        _icons.contextMenu = contextMenu;
+        _list.contextMenu = contextMenu;
         _sidebar = [[FinderSidebarController alloc] init];
         _sidebar.showFolder = open;
         _sidebar.dropItems = drop;
@@ -621,6 +627,82 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         [FinderInfoPanelController showInfoForItem:item];
 }
 
+- (IBAction)getInfoForFolder:(id)sender
+{
+    [FinderInfoPanelController showInfoForItem:_folderURL];
+}
+
+// File > Duplicate (Command-D): a copy of each selected item beside it, named "<name> copy"
+- (IBAction)duplicate:(id)sender
+{
+    NSMutableArray<NSString *> *parents = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray<NSURL *> *> *byParent = [NSMutableDictionary dictionary];
+    for (NSURL *item in self.selectedItems) {
+        NSURL *parent = [item URLByDeletingLastPathComponent];
+        NSString *key = [[parent URLByStandardizingPath] path];
+        if (byParent[key] == nil) {
+            byParent[key] = [NSMutableArray array];
+            [parents addObject:key];
+        }
+        [byParent[key] addObject:item];
+    }
+    for (NSString *key in parents)
+        [[FinderOperationQueue sharedQueue] transferItems:byParent[key]
+                                                       to:[NSURL fileURLWithPath:key isDirectory:YES]
+                                                     kind:FinderTransferCopy
+                                                   window:self.window];
+}
+
+// Open With in the context menu: the selected items with the application the menu item stands for
+- (void)openWithApplication:(NSMenuItem *)sender
+{
+    [self openItems:self.selectedItems withApplication:sender.representedObject];
+}
+
+// The Open With item of the context menu; choosing it opens its submenu, where the applications are
+- (void)showOpenWithMenu:(id)sender
+{
+}
+
+- (void)openWithOtherApplication:(id)sender
+{
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.directoryURL = [NSURL fileURLWithPath:@"/Applications" isDirectory:YES];
+    panel.allowedFileTypes = @[ @"app" ];
+    panel.message = @"Choose an application to open the selected items.";
+    NSArray<NSURL *> *items = self.selectedItems;
+    if ([panel runModal] == NSModalResponseOK && panel.URL != nil)
+        [self openItems:items withApplication:panel.URL];
+}
+
+- (void)openItems:(NSArray<NSURL *> *)items withApplication:(NSURL *)application
+{
+    for (NSURL *item in items)
+        [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[application path]];
+}
+
+// Show in Enclosing Folder: the folder holding the first selected item, with the selection kept
+- (IBAction)showInEnclosingFolder:(id)sender
+{
+    NSArray<NSURL *> *items = self.selectedItems;
+    if ([items count] == 0)
+        return;
+    NSURL *parent = [items[0] URLByDeletingLastPathComponent];
+    [self showFolder:parent];
+    [self selectItems:items];
+}
+
+#pragma mark Context menus
+
+// The menu of a right-click on item, or on the background for nil (the view has selected the item by then)
+- (NSMenu *)contextMenuForClickedItem:(NSURL *)item
+{
+    NSArray<NSURL *> *selected = self.selectedItems;
+    if (item == nil || [selected count] == 0)
+        return [FinderContextMenu backgroundMenuForFolder:_folderURL target:self];
+    return [FinderContextMenu menuForItems:selected inFolder:_folderURL target:self];
+}
+
 #pragma mark Eject
 
 // The volume this window's folder is on, if it can be ejected
@@ -661,10 +743,20 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         return self.canGoForward;
     if (item.action == @selector(goToEnclosingFolder:))
         return ![[_folderURL path] isEqual:@"/"];
-    if (item.action == @selector(openSelection:) || item.action == @selector(copy:) || item.action == @selector(getInfo:))
+    if (item.action == @selector(getInfoForFolder:))
+        return YES;
+    if (item.action == @selector(openSelection:) || item.action == @selector(copy:) || item.action == @selector(getInfo:)
+        || item.action == @selector(openWithApplication:) || item.action == @selector(showOpenWithMenu:) || item.action == @selector(openWithOtherApplication:)
+        || item.action == @selector(showInEnclosingFolder:))
         return [self.selectedItems count] > 0;
-    if (item.action == @selector(paste:) || item.action == @selector(moveItemHere:))
-        return ![self folderIsReadOnly] && [[self pasteboardItems] count] > 0;
+    if (item.action == @selector(duplicate:))
+        return [self.selectedItems count] > 0 && ![self folderIsReadOnly];
+    if (item.action == @selector(paste:) || item.action == @selector(moveItemHere:)) {
+        NSUInteger count = [[self pasteboardItems] count];
+        if (item.action == @selector(paste:) && [item.title hasPrefix:@"Paste Item"])
+            item.title = count == 1 ? @"Paste Item" : [NSString stringWithFormat:@"Paste %lu Items", (unsigned long) count];
+        return ![self folderIsReadOnly] && count > 0;
+    }
     if (item.action == @selector(newFolder:))
         return ![self folderIsReadOnly];
     if (item.action == @selector(rename:))
