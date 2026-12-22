@@ -419,11 +419,14 @@ static ComponentResult doSetDefaultTarget(Generic* g, const AEAddressDesc* targe
 	return err != noErr ? err : OSASetDefaultTarget(ci, target);
 }
 
+// QUIRK: the generic component answers with its own name, the text "Applet" (typeChar),
+// whatever the default scripting component is. Not documented. Evidence: black-box
+// observation through OSAScriptingComponentName on macOS 26.7.3 (tier 2).
+// Test: tests/src/openscripting_generic_component.c
 static ComponentResult doScriptingComponentName(Generic* g, AEDesc* result)
 {
-	ComponentInstance ci;
-	OSAError err = defaultComponent(g, &ci);
-	return err != noErr ? err : OSAScriptingComponentName(ci, result);
+	static const char name[] = "Applet";
+	return AECreateDesc(typeChar, name, sizeof(name) - 1, result);
 }
 
 static ComponentResult doCompile(Generic* g, const AEDesc* source, SInt32 mode, OSAID* id)

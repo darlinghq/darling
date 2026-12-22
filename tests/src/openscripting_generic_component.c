@@ -49,6 +49,13 @@ int main(void)
 	CHECK(OSASetDefaultScriptingComponent(generic, 'zzzz') == errOSACantOpenComponent);
 	CHECK(OSASetDefaultScriptingComponent(generic, kAppleScriptSubtype) == noErr);
 
+	// quirk: the generic component has a name of its own, not the default component's
+	AEDesc name = { typeNull, NULL };
+	char bytes[6];
+	CHECK(OSAScriptingComponentName(generic, &name) == noErr && name.descriptorType == typeChar);
+	CHECK(AEGetDescDataSize(&name) == 6 && AEGetDescData(&name, bytes, 6) == noErr && memcmp(bytes, "Applet", 6) == 0);
+	AEDisposeDesc(&name);
+
 	ComponentInstance apple = NULL, again = NULL, none = NULL;
 	CHECK(OSAGetScriptingComponent(generic, kAppleScriptSubtype, &apple) == noErr && apple != NULL);
 	CHECK(OSAGetScriptingComponent(generic, kAppleScriptSubtype, &again) == noErr && again == apple);
