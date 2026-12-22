@@ -759,12 +759,13 @@ static OSErr specOfMissingItem(const std::string& path, FSSpec* spec)
 	FSCatalogInfo info;
 	Str255 name;
 
-	if (leaf.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
+	const std::string hfsName = utf8ToHFSName(leaf);
+	if (hfsName.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
 		return paramErr;
 	if (FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL) != noErr)
 		return paramErr;
-	name[0] = (unsigned char) leaf.size();
-	memcpy(name + 1, leaf.data(), leaf.size());
+	name[0] = (unsigned char) hfsName.size();
+	memcpy(name + 1, hfsName.data(), hfsName.size());
 	return FSMakeFSSpec(info.volume, info.nodeID, name, spec);
 }
 
