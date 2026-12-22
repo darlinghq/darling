@@ -54,8 +54,13 @@ int main(void)
 			CHECK(drawing.kind == QLPreviewReplyKindDrawing);
 			CHECK(drawing.isBitmap);
 			CHECK(CGSizeEqualToSize(drawing.contentSize, CGSizeMake(20, 10)));
+			CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+			CGContextRef bitmap = CGBitmapContextCreate(NULL, 4, 4, 8, 0, space, kCGImageAlphaPremultipliedLast);
+			CGColorSpaceRelease(space);
+			CHECK(bitmap != NULL);
 			NSError *error = nil;
-			CHECK(![drawing drawIntoContext:NULL error:&error]);
+			CHECK(![drawing drawIntoContext:bitmap error:&error]);
+			CGContextRelease(bitmap);
 			CHECK(seen == drawing);
 			CHECK([error.domain isEqualToString:@"test"] && error.code == 7);
 
