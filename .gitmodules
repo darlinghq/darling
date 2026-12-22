@@ -560,3 +560,12 @@
 [submodule "src/external/fluidsynth"]
 	path = src/external/fluidsynth
 	url = ../fluidsynth.git
+[submodule "src/external/highway"]
+	path = src/external/highway
+	url = https://github.com/cristim/darling-highway.git
+[submodule "src/external/libjxl"]
+	path = src/external/libjxl
+	url = https://github.com/cristim/darling-libjxl.git
+[submodule "src/external/skcms"]
+	path = src/external/skcms
+	url = https://github.com/cristim/darling-skcms.git
