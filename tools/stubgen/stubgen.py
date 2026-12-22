@@ -20,7 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import classify  # noqa: E402
 import tbd  # noqa: E402
-from emit import generate, presence_source  # noqa: E402
+from emit import generate, presence_source, target_name  # noqa: E402
 from tbd import Fail  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -188,9 +188,59 @@ def ingest(tbd_path, kinds_path=None):
     }
 
 
+TARGET_RE = re.compile(r"\b(?:add_darling_static_library|add_darling_library|add_darling_object_library|add_darling_bundle|"
+                       r"add_darling_swift_library|add_darling_executable|add_framework|add_circular|add_library|"
+                       r"darling_ppc_framework)\s*\(\s*(\w+)")
+
+
+def json_paths(json_dir):
+    return sorted(glob.glob(os.path.join(json_dir, "*.json")))
+
+
+def unpopulated(root):
+    """Submodule directories of src/ that are empty or missing: their CMake targets are invisible to the scan."""
+    path = os.path.join(root, ".gitmodules")
+    if not os.path.exists(path):
+        return []
+    dirs = re.findall(r"^\s*path\s*=\s*(src/\S+)\s*$", open(path).read(), re.M)
+    return [d for d in dirs if not os.path.isdir(os.path.join(root, d)) or not os.listdir(os.path.join(root, d))]
+
+
+def foreign_collisions(j, root, json_dir):
+    """Targets and install names of src/ CMake files that stubgen does not generate (every out_dir of a committed
+    json is generated, this framework's included only once its json is committed): a second target of the same
+    name fails the CMake configure, and a second install path shadows the first at run time."""
+    generated = {json.load(open(p))["out_dir"] for p in json_paths(json_dir)}
+    out = []
+    for dirpath, _, names in os.walk(os.path.join(root, "src")):
+        rel = os.path.relpath(dirpath, root)
+        if "CMakeLists.txt" not in names or rel in generated:
+            continue
+        text = re.sub(r"#.*", "", open(os.path.join(dirpath, "CMakeLists.txt")).read())
+        if target_name(j) in TARGET_RE.findall(text):
+            out.append("%s: target %s already defined in %s/CMakeLists.txt" % (j["name"], target_name(j), rel))
+        if '"%s"' % j["install_name"] in text:
+            out.append("%s: install name %s already used in %s/CMakeLists.txt" % (j["name"], j["install_name"], rel))
+    return out
+
+
+def guard(j, root, json_dir, allow_unpopulated):
+    """Fails before anything is written when the framework would land on a tree stubgen does not own."""
+    problems = foreign_collisions(j, root, json_dir)
+    committed = {json.load(open(p))["out_dir"] for p in json_paths(json_dir)}
+    if os.path.exists(os.path.join(root, j["out_dir"])) and j["out_dir"] not in committed:
+        problems.append("%s: %s exists and no committed json owns it" % (j["name"], j["out_dir"]))
+    empty = unpopulated(root)
+    if empty and not allow_unpopulated:
+        problems.append("unpopulated submodules, whose targets cannot be scanned (--allow-unpopulated to go on): %s"
+                        % " ".join(empty))
+    if problems:
+        raise Fail("; ".join(problems))
+
+
 def check(root, json_dir):
     problems = []
-    for path in sorted(glob.glob(os.path.join(json_dir, "*.json"))):
+    for path in json_paths(json_dir):
         j = json.load(open(path))
         try:
             files = generate(j)
@@ -220,11 +270,14 @@ def main():
     p = sub.add_parser("ingest")
     p.add_argument("--tbd", required=True)
     p.add_argument("--kinds")
+    p.add_argument("--root", default=REPO)
     p.add_argument("--json-dir", default=HERE)
+    p.add_argument("--allow-unpopulated", action="store_true")
     p = sub.add_parser("gen")
     p.add_argument("name")
     p.add_argument("--root", default=REPO)
     p.add_argument("--json-dir", default=HERE)
+    p.add_argument("--allow-unpopulated", action="store_true")
     p = sub.add_parser("check")
     p.add_argument("--root", default=REPO)
     p.add_argument("--json-dir", default=HERE)
@@ -236,6 +289,7 @@ def main():
     try:
         if a.cmd == "ingest":
             j = ingest(a.tbd, a.kinds)
+            guard(j, a.root, a.json_dir, a.allow_unpopulated)
             with open(os.path.join(a.json_dir, j["name"] + ".json"), "w") as f:
                 f.write(json.dumps(j, indent=1) + "\n")
         elif a.cmd == "check":
@@ -248,7 +302,13 @@ def main():
             if a.cmd == "presence":
                 open(a.out, "w").write(presence_source(j))
             else:
-                for rel, content in generate(j).items():
+                guard(j, a.root, a.json_dir, a.allow_unpopulated)
+                files = generate(j)
+                stale = [os.path.relpath(os.path.join(d, n), a.root) for d, _, ns in os.walk(os.path.join(a.root, j["out_dir"]))
+                         for n in ns if os.path.relpath(os.path.join(d, n), a.root) not in files]
+                if stale:
+                    raise Fail("%s: %s holds files stubgen does not generate: %s" % (j["name"], j["out_dir"], " ".join(sorted(stale))))
+                for rel, content in files.items():
                     os.makedirs(os.path.dirname(os.path.join(a.root, rel)), exist_ok=True)
                     open(os.path.join(a.root, rel), "w").write(content)
     except Fail as e:

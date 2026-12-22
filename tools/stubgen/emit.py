@@ -54,8 +54,12 @@ add_framework({n}
            parent=parent, src="\n".join("\t\t" + s for s in sources), deps="\n".join("\t\t" + d for d in deps))
 
 
+def target_name(j):
+    return j["name"][3:] if j["kind"] == "dylib" and j["name"].startswith("lib") else j["name"]
+
+
 def cmake_dylib(j, sources, deps):
-    target = j["name"][3:] if j["name"].startswith("lib") else j["name"]
+    target = target_name(j)
     install_dir = os.path.dirname(j["install_name"])
     return LICENSE_CMAKE + """project({n})
 

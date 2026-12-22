@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Darling Developers
 """stubgen ingest: .tbd reading, symbol kinds, the G-17 kinds TSV and what must fail loudly. Exit 77 without PyYAML."""
+import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -131,6 +134,99 @@ def main():
     fails("no '# columns:' line", kinds="library\ttbd_name\tkind\n")
     fails("needs this file", kinds=tsv([]), libs=None)
     fails("needs this file", kinds="")  # no kinds file at all
+
+    # a framework whose target or install name another CMake file under src/ defines is refused
+    tool = os.path.join(root, "tools", "stubgen", "stubgen.py")
+    j = tbd_ingest()
+    with tempfile.TemporaryDirectory() as d:
+        def cmake(rel, text):
+            os.makedirs(os.path.join(d, os.path.dirname(rel)), exist_ok=True)
+            open(os.path.join(d, rel), "w").write(text)
+
+        def guard(**kw):
+            try:
+                stubgen.guard(j, d, d, kw.get("allow", False))
+            except Fail as e:
+                return str(e)
+
+        # its own out_dir is refused too unless a committed json owns it
+        cmake("src/private-frameworks/Synth/CMakeLists.txt", "add_framework(Synth\n)\n")
+        assert "no committed json owns it" in guard() and "target Synth already defined" in guard()
+        open(os.path.join(d, "Synth.json"), "w").write(json.dumps(j))
+        assert guard() is None
+        os.remove(os.path.join(d, "Synth.json"))
+        # an existing json of another framework does not own this out_dir
+        open(os.path.join(d, "Other.json"), "w").write(json.dumps(dict(j, out_dir="src/other-owned")))
+        assert "no committed json owns it" in guard()
+        os.remove(os.path.join(d, "Other.json"))
+        shutil.rmtree(os.path.join(d, "src", "private-frameworks"))
+        # every definition form is seen, a CMake comment is not
+        for form in ("add_darling_static_library", "add_darling_library", "add_darling_object_library",
+                     "add_darling_bundle", "add_darling_swift_library", "add_darling_executable", "add_framework",
+                     "add_circular", "add_library", "darling_ppc_framework"):
+            cmake("src/other/CMakeLists.txt", "%s(Synth\n)\n" % form)
+            assert "src/other/CMakeLists.txt" in guard(), form
+        cmake("src/other/CMakeLists.txt", "# add_library(Synth)\nadd_library(Synthetic)\nadd_darling_library(Synth)  # x\n")
+        assert "target Synth already defined" in guard()
+        cmake("src/other/CMakeLists.txt", "# add_library(Synth)\n# set(X \"%s\")\n" % j["install_name"])
+        assert guard() is None
+        cmake("src/other/CMakeLists.txt", "add_darling_static_library(Synth\n)\n")
+        cmake("src/elsewhere/CMakeLists.txt", 'set(DYLIB_INSTALL_NAME "%s")\n' % j["install_name"])
+        got = stubgen.foreign_collisions(j, d, d)
+        assert len(got) == 2 and any("target Synth" in g for g in got) and any("install name" in g for g in got), got
+        assert "src/other/CMakeLists.txt" in guard()
+        # unpopulated submodules hide targets: loud unless allowed
+        shutil.rmtree(os.path.join(d, "src", "other"))
+        shutil.rmtree(os.path.join(d, "src", "elsewhere"))
+        open(os.path.join(d, ".gitmodules"), "w").write('[submodule "x"]\n\tpath = src/external/x\n\turl = ../x.git\n'
+                                                       '[submodule "y"]\n\tpath = src/external/y\n\turl = ../y.git\n')
+        os.makedirs(os.path.join(d, "src", "external", "x"))
+        cmake("src/external/y/CMakeLists.txt", "project(y)\n")
+        assert stubgen.unpopulated(d) == ["src/external/x"]
+        assert "src/external/x" in guard() and "src/external/y" not in guard()
+        assert guard(allow=True) is None
+    # the real tree: src/MobileKeyBag defines a static target of that name
+    mkb = dict(j, name="MobileKeyBag", out_dir="src/private-frameworks/MobileKeyBag")
+    assert any("target MobileKeyBag already defined in src/MobileKeyBag" in g
+               for g in stubgen.foreign_collisions(mkb, root, os.path.join(root, "tools", "stubgen")))
+
+    def run(*args):
+        return subprocess.run([sys.executable, "-I", tool, *args], capture_output=True, text=True)
+
+    def snapshot(top):
+        return sorted((os.path.join(dp, n), os.stat(os.path.join(dp, n)).st_mtime_ns)
+                      for dp, _, ns in os.walk(top) for n in ns)
+
+    # an out_dir the tree already has, hand-written (src/private-frameworks/CoreSymbolication): ingest and gen fail and write nothing
+    with tempfile.TemporaryDirectory() as d:
+        before = snapshot(os.path.join(root, "src", "private-frameworks", "CoreSymbolication"))
+        assert before
+        open(os.path.join(d, "CoreSymbolication.tbd"), "w").write(TBD.replace("Synth", "CoreSymbolication") % "")
+        os.makedirs(os.path.join(d, "json"))
+        r = run("ingest", "--tbd", os.path.join(d, "CoreSymbolication.tbd"), "--json-dir", os.path.join(d, "json"),
+                "--allow-unpopulated")
+        assert r.returncode == 2 and "no committed json owns it" in r.stderr, r
+        assert os.listdir(os.path.join(d, "json")) == []
+        assert snapshot(os.path.join(root, "src", "private-frameworks", "CoreSymbolication")) == before
+        # gen from a json of its own: the tree it would write into holds files stubgen does not generate
+        cs = tbd_ingest(text=TBD.replace("Synth", "CoreSymbolication"))
+        open(os.path.join(d, "json", "CoreSymbolication.json"), "w").write(json.dumps(cs))
+        copy = os.path.join(d, "tree")
+        shutil.copytree(os.path.join(root, "src", "private-frameworks", "CoreSymbolication"),
+                        os.path.join(copy, "src", "private-frameworks", "CoreSymbolication"))
+        before = snapshot(copy)
+        r = run("gen", "CoreSymbolication", "--root", copy, "--json-dir", os.path.join(d, "json"), "--allow-unpopulated")
+        assert r.returncode == 2 and "holds files stubgen does not generate" in r.stderr, r
+        assert snapshot(copy) == before
+    # gen refuses a foreign target before writing anything
+    with tempfile.TemporaryDirectory() as d:
+        stub = dict(mkb, kind="dylib", register={}, functions=[], pointers=[], strings=[], classes=[], weak=[])
+        open(os.path.join(d, "MobileKeyBag.json"), "w").write(json.dumps(stub))
+        os.makedirs(os.path.join(d, "src", "MobileKeyBag"))
+        open(os.path.join(d, "src", "MobileKeyBag", "CMakeLists.txt"), "w").write("add_darling_static_library(MobileKeyBag)\n")
+        r = run("gen", "MobileKeyBag", "--root", d, "--json-dir", d)
+        assert r.returncode == 2 and "already defined" in r.stderr, r
+        assert not os.path.exists(os.path.join(d, stub["out_dir"])), "gen wrote files"
     print("PASS")
 
 
