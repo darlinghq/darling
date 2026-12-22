@@ -28,7 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Sound data: integer PCM (AIFF, and AIFF-C 'NONE', 'twos', 'sowt', 'raw ', 'in24', 'in32') and MACE 3:1 and 6:1 (through
 // Exp1to3 and Exp1to6). Other compression types fail with siInvalidCompression.
 //
-// Choices the documentation leaves open are in Classic/GUESS.tsv (SF101 to SF104).
+// Choices the documentation leaves open are in Classic/GUESS.tsv (SF101 to SF103).
 // Test: tests/src/sound_manager_file_play.c
 
 #include <CarbonSound/Sound.h>

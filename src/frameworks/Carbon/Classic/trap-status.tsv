@@ -104,7 +104,7 @@ SndChannelStatus	darling		ptrs=none
 SndPlay	darling		ptrs=none
 SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
 SndSoundManagerVersion	darling	the Sound Manager version, a 4-byte record that the PowerPC ABI returns through a hidden pointer	retrec=4
-# Play from disk, SndControl, SndAddModifier and the sound input device list (CarbonSound SoundFilePlay.cpp, SoundInput.cpp)
+# Play from disk, SndControl, SndAddModifier and the sound input device calls (CarbonSound SoundFilePlay.cpp, SoundInput.cpp)
 SndStartFilePlay	darling	the completion routine is a 68k routine called from the sound's thread (classic_sound.c)	fn=classic_SndStartFilePlay ptrs=none procs=completionp
 SndPauseFilePlay	darling		ptrs=none
 SndStopFilePlay	darling		ptrs=none

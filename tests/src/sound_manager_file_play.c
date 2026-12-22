@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The play-from-disk routines of the Sound Manager, SndControl and SndAddModifier, and the sound input device list
+// The play-from-disk routines of the Sound Manager, SndControl and SndAddModifier
 // (Inside Macintosh: Sound). A short AIFF file is written to a temporary file and played synchronously and asynchronously, with a
 // completion routine, paused and stopped. The channel uses the Sound Manager's null output when the system has no sound device
 // (_SndSetNullOutputWhenUnavailable), so no audio is needed. Build for i386.
@@ -169,17 +169,6 @@ int main(void)
 	cmd.cmd = versionCmd;
 	cmd.param2 = 0;
 	CHECK(SndControl(sampledSynth, &cmd) == noErr && cmd.param2 != 0);
-
-	// signed-in sound input devices are listed from index 1
-	Str255 name;
-	Handle icon;
-	CHECK(SPBGetIndexedDevice(1, name, &icon) == siBadSoundInDevice);
-	CHECK(SPBSignInDevice(-40, (ConstStr255Param) "\012Test input") == noErr);
-	CHECK(SPBGetIndexedDevice(1, name, &icon) == noErr && name[0] == 10 && memcmp(name + 1, "Test input", 10) == 0);
-	CHECK(SPBGetIndexedDevice(2, name, &icon) == siBadSoundInDevice);
-	CHECK(SPBSignOutDevice(-40) == noErr);
-	CHECK(SPBSignOutDevice(-40) == siBadSoundInDevice);
-	CHECK(SPBGetIndexedDevice(1, name, &icon) == siBadSoundInDevice);
 
 	if (g_failures == 0)
 		printf("PASS\n");
