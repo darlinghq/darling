@@ -21,6 +21,7 @@ add_framework(vImage
         src/vImageCVConverter.c
         src/vImageLookupTable.c
         src/vImageFloodFill.c
+        src/vImagePackedPlanar.c
 
     DEPENDENCIES
         system

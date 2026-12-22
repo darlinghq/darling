@@ -242,6 +242,28 @@ VIMAGE_PF vImage_Error vImageLookupTable_Planar16(const vImage_Buffer *src, cons
 VIMAGE_PF vImage_Error vImageInterpolatedLookupTable_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_F *table,
                                                              vImagePixelCount tableEntries, float maxFloat, float minFloat, vImage_Flags flags);
 
+// ---- 1, 2 and 4 bit planar (Conversion.h)
+enum {
+    kvImageConvert_DitherNone = 0,
+    kvImageConvert_DitherOrdered = 1,
+    kvImageConvert_DitherOrderedReproducible = 2,
+    kvImageConvert_DitherFloydSteinberg = 3,
+    kvImageConvert_DitherAtkinson = 4
+};
+
+// The shape of an ordered dither's noise, OR-ed with its method. Which dithers a function takes is its own business.
+enum {
+    kvImageConvert_OrderedGaussianBlue = 0,
+    kvImageConvert_OrderedUniformBlue = 1 << 28,
+    kvImageConvert_OrderedNoiseShapeMask = 0xfU << 28
+};
+
+VIMAGE_PF vImage_Error vImageConvert_Planar1toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar2toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar1(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar2(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar4(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+
 // ---- flood fill (Transform.h)
 VIMAGE_PF vImage_Error vImageFloodFill_Planar8(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_8 newValue, int connectivity, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageFloodFill_Planar16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_16U newValue, int connectivity, vImage_Flags flags);
