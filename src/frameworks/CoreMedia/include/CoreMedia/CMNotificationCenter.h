@@ -43,7 +43,9 @@ CM_EXPORT OSStatus CMNotificationCenterAddListener(CMNotificationCenterRef cente
 CM_EXPORT OSStatus CMNotificationCenterRemoveListener(CMNotificationCenterRef center, const void *listener,
 	CMNotificationCallback callback, CFStringRef name, const void *object);
 
-// Calls every matching callback on the calling thread before it returns.
+// Calls every matching callback on the calling thread before it returns. After RemoveListener returns, no other
+// thread is still inside that listener's callback and it is not called again. Barrier returns once posts running
+// on other threads have finished.
 CM_EXPORT OSStatus CMNotificationCenterPostNotification(CMNotificationCenterRef center, CFStringRef name,
 	const void *object, CFTypeRef payload);
 

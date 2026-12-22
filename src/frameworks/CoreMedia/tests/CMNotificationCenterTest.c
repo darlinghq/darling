@@ -18,7 +18,9 @@
 */
 
 #include <CoreMedia/CoreMedia.h>
+#include <pthread.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL: cmnotificationcenter line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
@@ -43,14 +45,129 @@ static void onAny(CMNotificationCenterRef center, const void *listener, CFString
 	CMNotificationCenterAddListener(center, &countB, onB, CFSTR("Other"), NULL);
 }
 
+static int victimCalls, killerCalls;
+static void onVictim(CMNotificationCenterRef center, const void *listener, CFStringRef name, const void *object, CFTypeRef payload)
+{
+	victimCalls++;
+}
+// Removes the victim, which has not been called yet in this post, from inside a callback.
+static void onKiller(CMNotificationCenterRef center, const void *listener, CFStringRef name, const void *object, CFTypeRef payload)
+{
+	killerCalls++;
+	CMNotificationCenterRemoveListener(center, &victimCalls, onVictim, NULL, NULL);
+}
+
+static CMNotificationCenterRef sharedCenter;
+static int slowListener;
+static volatile int inSlow, releaseSlow, removeReturned, usedAfterRemove;
+static void onSlow(CMNotificationCenterRef center, const void *listener, CFStringRef name, const void *object, CFTypeRef payload)
+{
+	inSlow = 1;
+	while (!releaseSlow)
+		usleep(200);
+	// the callback is still running when Remove would let the owner free the listener
+	usleep(20000);
+	if (removeReturned)
+		usedAfterRemove = 1;
+}
+static void *postFromThread(void *unused)
+{
+	CMNotificationCenterPostNotification(sharedCenter, CFSTR("Slow"), NULL, NULL);
+	return NULL;
+}
+static void *removeFromThread(void *unused)
+{
+	CMNotificationCenterRemoveListener(sharedCenter, &slowListener, onSlow, NULL, NULL);
+	removeReturned = 1;
+	return NULL;
+}
+
+static int testNamesDuplicatesAndLifetimes(void)
+{
+	CMNotificationCenterRef c = NULL;
+	CHECK(CMNotificationCenterCreate(kCFAllocatorDefault, &c) == 0);
+	int L = 0;
+
+	// Remove matches the name: removing for one name leaves the listener registered for another.
+	victimCalls = 0;
+	CHECK(CMNotificationCenterAddListener(c, &L, onVictim, CFSTR("B"), NULL) == 0);
+	CHECK(CMNotificationCenterAddListener(c, &L, onVictim, CFSTR("A"), NULL) == 0);
+	CHECK(CMNotificationCenterRemoveListener(c, &L, onVictim, CFSTR("A"), NULL) == 0);
+	CMNotificationCenterPostNotification(c, CFSTR("A"), NULL, NULL);
+	CHECK(victimCalls == 0);
+	CMNotificationCenterPostNotification(c, CFSTR("B"), NULL, NULL);
+	CHECK(victimCalls == 1);
+	CHECK(CMNotificationCenterRemoveListener(c, &L, onVictim, CFSTR("B"), NULL) == 0);
+
+	// A duplicate Add is two entries (here with another listener between them) and one Remove takes away one.
+	victimCalls = 0;
+	int other = 0;
+	CMNotificationCenterAddListener(c, &L, onVictim, NULL, NULL);
+	CMNotificationCenterAddListener(c, &other, onVictim, NULL, NULL);
+	CMNotificationCenterAddListener(c, &L, onVictim, NULL, NULL);
+	CMNotificationCenterPostNotification(c, CFSTR("D"), NULL, NULL);
+	CHECK(victimCalls == 3);
+	CMNotificationCenterRemoveListener(c, &L, onVictim, NULL, NULL);
+	CMNotificationCenterPostNotification(c, CFSTR("D"), NULL, NULL);
+	CHECK(victimCalls == 5);
+	CMNotificationCenterRemoveListener(c, &L, onVictim, NULL, NULL);
+	CMNotificationCenterRemoveListener(c, &other, onVictim, NULL, NULL);
+	CMNotificationCenterPostNotification(c, CFSTR("D"), NULL, NULL);
+	CHECK(victimCalls == 5);
+
+	// A listener removed by an earlier callback of the same post is not called.
+	victimCalls = killerCalls = 0;
+	CMNotificationCenterAddListener(c, &killerCalls, onKiller, NULL, NULL);
+	CMNotificationCenterAddListener(c, &victimCalls, onVictim, NULL, NULL);
+	CMNotificationCenterPostNotification(c, CFSTR("K"), NULL, NULL);
+	CHECK(killerCalls == 1 && victimCalls == 0);
+	CMNotificationCenterRemoveListener(c, &killerCalls, onKiller, NULL, NULL);
+
+	// The center keeps its own reference to the name: none leaks on Remove or on release of the center.
+	CFStringRef name = CFStringCreateWithCString(kCFAllocatorDefault, "Retained", kCFStringEncodingUTF8);
+	CFIndex before = CFGetRetainCount(name);
+	CMNotificationCenterAddListener(c, &L, onVictim, name, NULL);
+	CHECK(CFGetRetainCount(name) == before + 1);
+	CMNotificationCenterRemoveListener(c, &L, onVictim, name, NULL);
+	CHECK(CFGetRetainCount(name) == before);
+	CMNotificationCenterAddListener(c, &L, onVictim, name, NULL);
+	CFRelease(c);
+	CHECK(CFGetRetainCount(name) == before);
+	CFRelease(name);
+	return 0;
+}
+
+// Remove from another thread waits for a callback running on a third one, so the listener is safe to free after it.
+static int testRemoveWaitsForDelivery(void)
+{
+	CMNotificationCenterCreate(kCFAllocatorDefault, &sharedCenter);
+	CMNotificationCenterAddListener(sharedCenter, &slowListener, onSlow, NULL, NULL);
+	pthread_t poster, remover;
+	pthread_create(&poster, NULL, postFromThread, NULL);
+	while (!inSlow)
+		usleep(200);
+	pthread_create(&remover, NULL, removeFromThread, NULL);
+	usleep(50000);
+	CHECK(!removeReturned);
+	releaseSlow = 1;
+	pthread_join(poster, NULL);
+	pthread_join(remover, NULL);
+	CHECK(removeReturned && !usedAfterRemove);
+	CHECK(CMNotificationCenterBarrier(sharedCenter) == 0);
+	CFRelease(sharedCenter);
+	return 0;
+}
+
 int main(void)
 {
+	if (testNamesDuplicatesAndLifetimes() || testRemoveWaitsForDelivery())
+		return 1;
 	CMNotificationCenterRef c = CMNotificationCenterGetDefaultLocalCenter();
 	CHECK(c != NULL);
 	CHECK(c == CMNotificationCenterGetDefaultLocalCenter());
 	CHECK(CFGetTypeID(c) == CMNotificationCenterGetTypeID());
 
-	int obj;
+	int obj = 0;
 	CHECK(CMNotificationCenterAddListener(c, &countA, onA, CFSTR("Ping"), &obj) == 0);
 	CHECK(CMNotificationCenterAddListener(c, &countB, onB, CFSTR("Ping"), NULL) == 0);
 	CHECK(CMNotificationCenterPostNotification(c, CFSTR("Ping"), &obj, NULL) == 0);
