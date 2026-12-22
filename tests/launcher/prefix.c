@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -243,6 +244,22 @@ static void test_connect_before_listen(void)
 	rmdir(dir);
 }
 
+// fork() for children that are signalled later: a failed one must not leave -1 behind, which kill()
+// takes as every process of the user. The child does not outlive the test.
+static pid_t checkedFork(void)
+{
+	pid_t pid = fork();
+
+	if (pid < 0)
+	{
+		perror("fork");
+		exit(1);
+	}
+	if (pid == 0)
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+	return pid;
+}
+
 // The launcher waits for shellspawn's socket file while darlingserver, its
 // child, runs. A server that exits first (a prefix it could not assemble, a
 // crash) means the socket never comes: the wait has to end then, not after the
@@ -272,8 +289,7 @@ static void test_wait_for_server_socket(void)
 	CHECK(elapsedMs(&start) < 5000);
 
 	// The server is killed by a signal.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		pause();
@@ -284,8 +300,7 @@ static void test_wait_for_server_socket(void)
 	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
 
 	// The socket file appears while the server keeps running.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		usleep(200 * 1000);
@@ -301,8 +316,7 @@ static void test_wait_for_server_socket(void)
 	unlink(path);
 
 	// Neither: the wait ends after its time.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		pause();

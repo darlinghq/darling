@@ -165,6 +165,7 @@ int16_t classic_PBSetVInfoAsync(void *pb);
 int16_t classic_PBHRenameAsync(void *pb);
 int16_t classic_PBGetVolAsync(void *pb);
 int16_t classic_PBHGetVolAsync(void *pb);
+int16_t classic_PBCatSearchAsync(void *pb);
 int16_t classic_PBSetVolAsync(void *pb);
 int16_t classic_PBHSetVolAsync(void *pb);
 int16_t classic_PBSetFLockAsync(void *pb);
