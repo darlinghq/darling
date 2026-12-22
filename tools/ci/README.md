@@ -232,6 +232,7 @@ modes) as the artifact `native-<distro>-<X64|ARM64>`.
 
 `.github/workflows/nightly-packages.yaml` packages a commit for these distributions, installs
 each set in a clean container, starts Darling twice, and publishes what passed, one tar per distribution and CPU, to
-the pre-release `nightly`. Its Mach-O job is still a stub, so it publishes nothing yet, and it is only run by hand
-until then. A second publish on the same day carries the same package version, so package managers don't upgrade to it. The project also publishes a
+the pre-release `nightly`, every night or by hand. The Mach-O files name the sonames of the host's FFmpeg, libjpeg
+and LLVM, so `nightly-macho.sh` builds them once on Ubuntu 26.04, then for each other distribution puts that one's
+development files in place, rebuilds what depends on them and checks the FFmpeg, libjpeg and LLVM names. A second publish on the same day carries the same package version, so package managers don't upgrade to it. The project also publishes a
 daily archive for Ubuntu 26.04 at https://downloads.darlinghq.org/#/nightly/.

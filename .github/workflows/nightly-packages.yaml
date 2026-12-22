@@ -1,9 +1,10 @@
 name: Nightly packages
 
-# Publishes installable packages to the rolling pre-release "nightly". Run by hand: the nightly schedule
-# comes with the job that builds the Mach-O part.
+# Publishes installable packages to the rolling pre-release "nightly".
 
 on:
+  schedule:
+    - cron: '17 2 * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -45,15 +46,118 @@ jobs:
         FORCE: ${{ inputs.force }}
       run: tools/ci/nightly-prepare.sh
 
-  # STUB, to be filled in: the Mach-O part, the same for both CPUs. Interface: for each distribution
-  # an artifact macho-<distro> holding trees.tar.zst, with one directory per install component
-  # except core_native and the files' modes kept.
+  # The Mach-O part, the same for both CPUs: for each distribution an artifact macho-<distro> holding
+  # trees.tar.zst, with one directory per install component except core_native and the files' modes kept.
   macho:
     needs: prepare
     if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
+    # a cold build takes about 3 h 45 min, each further distribution about 11 min
+    timeout-minutes: 358
     steps:
-    - run: echo "the Mach-O job is not implemented"; exit 1
+    # as build-deb in actions.yaml up to the build, at its path, so that its ccache entries hit
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
+      run: |
+        # the URLs in .gitmodules are relative, and a fork has no copies of the submodules
+        git remote set-url origin https://github.com/darlinghq/darling.git
+        git submodule update --init --recursive --depth 1 --jobs 8
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
+    - name: Install dependencies
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+        sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper ccache
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+        # for debian-13
+        sudo apt-get install -y --no-install-recommends llvm-19-dev
+    - name: Configure ccache
+      run: |
+        sudo tee /etc/ccache.conf > /dev/null <<EOF
+        cache_dir = ${HOME}/.ccache
+        max_size = 10G
+        compiler_check = content
+        sloppiness = time_macros,include_file_mtime,include_file_ctime
+        EOF
+    # Restored only: build-deb already saves these objects, and the repository's cache storage is nearly full.
+    - name: Restore ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.ccache
+        key: ccache-deb-amd64-${{ github.event.repository.default_branch || github.ref_name }}-
+    # Ends before the job's limit, to leave time for the uploads. The environment is scrubbed as debuild
+    # does it for build-deb: the runner's own CMake in /usr/local/bin would rewrite every flags.make of
+    # the build and so rebuild everything, and CMake writes PATH into some commands. debuild passes the
+    # locale on (ccache hashes it), and debhelper at compat 10 sets PERL_USE_UNSAFE_INC.
+    - name: Build the trees of every distribution
+      timeout-minutes: 315
+      run: |
+        ccache --zero-stats
+        env -i HOME="$HOME" CI="$CI" PATH=/usr/sbin:/usr/bin:/sbin:/bin PERL_USE_UNSAFE_INC=1 \
+          ${LANG+"LANG=$LANG"} ${LC_ALL+"LC_ALL=$LC_ALL"} \
+          ${LC_CTYPE+"LC_CTYPE=$LC_CTYPE"} ${LC_MESSAGES+"LC_MESSAGES=$LC_MESSAGES"} \
+          bash tools/ci/nightly-macho.sh "$RUNNER_TEMP/macho"
+    - if: always()
+      run: ccache --show-stats; df -h /
+    # one for each of nightly-image.sh --list; what was finished is uploaded even if the build step failed
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: macho-ubuntu-26.04
+        path: ${{ runner.temp }}/macho/ubuntu-26.04/trees.tar.zst
+        compression-level: 0
+        retention-days: 2
+        overwrite: true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: macho-debian-13
+        path: ${{ runner.temp }}/macho/debian-13/trees.tar.zst
+        compression-level: 0
+        retention-days: 2
+        overwrite: true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: macho-fedora-44
+        path: ${{ runner.temp }}/macho/fedora-44/trees.tar.zst
+        compression-level: 0
+        retention-days: 2
+        overwrite: true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: macho-fedora-45
+        path: ${{ runner.temp }}/macho/fedora-45/trees.tar.zst
+        compression-level: 0
+        retention-days: 2
+        overwrite: true
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: macho-arch
+        path: ${{ runner.temp }}/macho/arch/trees.tar.zst
+        compression-level: 0
+        retention-days: 2
+        overwrite: true
 
   native:
     needs: [prepare, macho]
