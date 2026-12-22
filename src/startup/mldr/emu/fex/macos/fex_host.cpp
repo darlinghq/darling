@@ -192,8 +192,17 @@ public:
     case kSysMprotect: {
       if (g_gmem) {
         // gmem keeps 4 KiB protections inside the 16 KiB host pages; a raw host mprotect would bypass its tracking.
-        long r = gmem_protect(reinterpret_cast<uint64_t>(guest_ptr(a0, a1)), a1, static_cast<unsigned>(a2));
-        if (r < 0) err = static_cast<int>(-r);
+        // Darwin mprotect: length 0 succeeds, other lengths round up to the 4 KiB page.
+        if (a1 == 0) break;
+        if (a1 > UINT64_MAX - 0xfff) {
+          err = EINVAL;
+          break;
+        }
+        uint64_t len = (a1 + 0xfff) & ~uint64_t{0xfff};
+        long r = gmem_protect(reinterpret_cast<uint64_t>(guest_ptr(a0, len)), len, static_cast<unsigned>(a2));
+        // gmem's private W+X refusal has no errno; Darwin refuses W+X with EACCES.
+        if (r == GMEM_EWXUNION) err = EACCES;
+        else if (r < 0) err = static_cast<int>(-r);
         break;
       }
       // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
