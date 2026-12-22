@@ -103,7 +103,7 @@ enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_mo
 /* Nonzero and *v set when the classic environment answers the selector itself. */
 static int serves(uint32_t sel, int32_t *v)
 {
-	int appearance = env.cfm68k;  /* CFM-68K programs see Mac OS 8.1; classic 68k stays 7.6.1 (Q11), with the Appearance Manager of _AppearanceDispatch (GUESS AP1) */
+	int appearance = env.cfm68k;  /* CFM-68K programs see Mac OS 8.1 with the 30 Appearance 1.0.1 routines served; classic 68k stays 7.6.1 (Q11) */
 
 	switch (sel) {
 	case SEL('s', 'y', 's', 'v'): *v = appearance ? SYSV_81 : SYSV_761; return 1;
@@ -119,8 +119,8 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('s', 'y', 's', 'a'): *v = SYSA_68K; return 1;
 	case SEL('r', 's', 'r', 'c'): *v = RSRC_NO_PARTIAL_RESOURCES; return 1;
 	case SEL('k', 'b', 'd', ' '): *v = KBD_EXT_ADB; return 1;
-	case SEL('a', 'p', 'p', 'r'): *v = APPEARANCE_EXISTS; return 1;
-	case SEL('a', 'p', 'v', 'r'): *v = APPEARANCE_101; return 1;
+	case SEL('a', 'p', 'p', 'r'): *v = APPEARANCE_EXISTS; return appearance;
+	case SEL('a', 'p', 'v', 'r'): *v = APPEARANCE_101; return appearance;
 	case SEL('s', 't', 'd', 'f'): *v = STD_FILE_58; return 1;  /* classic_stdfile.c serves the enhanced calls too (Operating System Utilities, Gestalt Manager: 'stdf') */
 	case SEL('v', 'e', 'r', 's'): *v = GESTALT_MGR_VERSION; return 1;  /* programs call it to find out that Gestalt itself works */
 	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return 1;  /* every classic kind: _CodeFragmentDispatch is served (C7, GUESS C35) */
