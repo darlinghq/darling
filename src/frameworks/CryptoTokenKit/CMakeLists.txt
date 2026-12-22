@@ -33,6 +33,7 @@ add_framework(CryptoTokenKit
 		src/ctkcodec.c
 		src/ctkloginhelper.c
 		src/TKError.m
+		src/TKSmartCard.m
 		src/TKSmartCardATR.m
 		src/TKSmartCardSlot.m
 		src/TKTLVRecord.m

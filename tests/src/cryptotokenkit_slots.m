@@ -1,4 +1,4 @@
-// CryptoTokenKit TKErrorDomain and the smart card slot classes.
+// CryptoTokenKit TKErrorDomain, the smart card slot classes and TKSmartCard.
 // The first part is what should hold on a Mac: the documented answers for a slot name that does not exist, and
 // the value of TKErrorDomain, which the documentation does not give. It is inferred, and a Mac run is meant to
 // confirm it. Build with -DCONTRACT_ONLY to run only that part there, and sign the tool with the
@@ -13,6 +13,8 @@
 #include <pthread.h>
 #include <string.h>
 #include <unistd.h>
+
+#pragma clang diagnostic ignored "-Wnonnull" // some replies are nil on purpose
 
 static int failures;
 static int skipped;
@@ -107,6 +109,144 @@ static void slots(Class managerClass, Class slotClass)
 	CHECK([slot makeSmartCard] == nil);
 	[slot release];
 }
+
+static BOOL contextReleased;
+
+@interface Context : NSObject
+@end
+
+@implementation Context
+- (void)dealloc
+{
+	contextReleased = YES;
+	[super dealloc];
+}
+@end
+
+static BOOL no_card(NSError *error)
+{
+	return [error.domain isEqualToString:@"CryptoTokenKit"] && error.code == TKErrorCodeCommunicationError;
+}
+
+static void card_properties(TKSmartCard *card)
+{
+	CHECK(!card.valid);
+	CHECK(card.slot == nil);
+	CHECK(card.currentProtocol == TKSmartCardProtocolNone);
+
+	CHECK(card.allowedProtocols == TKSmartCardProtocolAny);
+	CHECK(!card.sensitive);
+	CHECK(card.cla == 0);
+	CHECK(!card.useExtendedLength);
+	CHECK(!card.useCommandChaining);
+	CHECK(card.context == nil);
+	card.allowedProtocols = TKSmartCardProtocolT1;
+	card.sensitive = YES;
+	card.cla = 0x80;
+	card.useExtendedLength = YES;
+	card.useCommandChaining = YES;
+	CHECK(card.allowedProtocols == TKSmartCardProtocolT1);
+	CHECK(card.sensitive);
+	CHECK(card.cla == 0x80);
+	CHECK(card.useExtendedLength);
+	CHECK(card.useCommandChaining);
+}
+
+static void card_operations(TKSmartCard *card)
+{
+	NSData *apdu = [NSData dataWithBytes:"\0\xa4\4\0" length:4];
+
+	check_reply(__LINE__, ^(void (^replied)(BOOL)) {
+		[card beginSessionWithReply:^(BOOL success, NSError *error) { replied(!success && no_card(error)); }];
+	});
+	check_reply(__LINE__, ^(void (^replied)(BOOL)) {
+		[card transmitRequest:apdu reply:^(NSData *response, NSError *error) { replied(response == nil && no_card(error)); }];
+	});
+	check_reply(__LINE__, ^(void (^replied)(BOOL)) {
+		[card sendIns:0xa4 p1:4 p2:0 data:nil le:nil reply:^(NSData *data, UInt16 sw, NSError *error) {
+			replied(data == nil && sw == 0 && no_card(error));
+		}];
+	});
+	[card beginSessionWithReply:nil];
+	[card transmitRequest:apdu reply:nil];
+	[card sendIns:0xa4 p1:4 p2:0 data:nil le:nil reply:nil];
+	usleep(500000);
+	[card endSession];
+
+	UInt16 sw = 0x9000;
+	NSError *error = nil;
+	CHECK([card sendIns:0xa4 p1:4 p2:0 data:nil le:nil sw:&sw error:&error] == nil);
+	CHECK(sw == 0);
+	CHECK(no_card(error));
+	CHECK([card sendIns:0xa4 p1:4 p2:0 data:nil le:nil sw:NULL error:NULL] == nil);
+
+	__block BOOL ran = NO;
+	error = nil;
+	CHECK(![card inSessionWithError:&error executeBlock:^BOOL(NSError **e) { ran = YES; return YES; }]);
+	CHECK(no_card(error));
+	CHECK(![card inSessionWithError:NULL executeBlock:^BOOL(NSError **e) { ran = YES; return YES; }]);
+	CHECK(!ran);
+
+	TKSmartCardPINFormat *noFormat = nil;
+	CHECK([card userInteractionForSecurePINVerificationWithPINFormat:noFormat APDU:apdu PINByteOffset:0] == nil);
+	CHECK([card userInteractionForSecurePINChangeWithPINFormat:noFormat APDU:apdu currentPINByteOffset:0 newPINByteOffset:8] == nil);
+
+	// No operation made the card valid, put it in a slot or started a session.
+	CHECK(!card.valid);
+	CHECK(card.slot == nil);
+	CHECK(card.currentProtocol == TKSmartCardProtocolNone);
+}
+
+static void cards(Class cardClass)
+{
+	static const char *const members[] = {
+		"slot", "valid", "allowedProtocols", "setAllowedProtocols:", "currentProtocol", "sensitive", "setSensitive:",
+		"context", "setContext:", "cla", "setCla:", "useExtendedLength", "setUseExtendedLength:", "useCommandChaining",
+		"setUseCommandChaining:", "beginSessionWithReply:", "endSession", "transmitRequest:reply:",
+		"sendIns:p1:p2:data:le:reply:", "sendIns:p1:p2:data:le:sw:error:", "inSessionWithError:executeBlock:",
+		"userInteractionForSecurePINVerificationWithPINFormat:APDU:PINByteOffset:",
+		"userInteractionForSecurePINChangeWithPINFormat:APDU:currentPINByteOffset:newPINByteOffset:",
+	};
+	TKSmartCard *card = [[cardClass alloc] init];
+	int i, missing = 0;
+
+	CHECK(card != nil);
+	if (card == nil)
+		return;
+	for (i = 0; i < (int)(sizeof(members) / sizeof(members[0])); i++) {
+		if (![card respondsToSelector:sel_registerName(members[i])]) {
+			printf("FAIL: TKSmartCard does not respond to %s\n", members[i]);
+			missing++;
+		}
+	}
+	failures += missing;
+	if (missing == 0) {
+		card_properties(card);
+		card_operations(card);
+		atomic_properties(cardClass, @"valid allowedProtocols currentProtocol sensitive context cla useExtendedLength useCommandChaining");
+
+		Context *first = [[Context alloc] init];
+		card.context = first;
+		[first release];
+		card.context = first;
+		CHECK(!contextReleased);
+		// The getter keeps the object alive for its caller, so it outlives being cleared until this pool drains.
+		NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+		CHECK(card.context == first);
+		card.context = nil;
+		CHECK(!contextReleased);
+		[pool drain];
+		CHECK(contextReleased);
+
+		contextReleased = NO;
+		Context *second = [[Context alloc] init];
+		card.context = second;
+		[second release];
+		CHECK(!contextReleased);
+		[card release];
+		CHECK(contextReleased);
+	}
+}
 #endif
 
 int main(void)
@@ -118,13 +258,15 @@ int main(void)
 
 	Class managerClass = NSClassFromString(@"TKSmartCardSlotManager");
 	Class slotClass = NSClassFromString(@"TKSmartCardSlot");
-	CHECK(managerClass != Nil && slotClass != Nil);
-	if (managerClass == Nil || slotClass == Nil)
+	Class cardClass = NSClassFromString(@"TKSmartCard");
+	CHECK(managerClass != Nil && slotClass != Nil && cardClass != Nil);
+	if (managerClass == Nil || slotClass == Nil || cardClass == Nil)
 		return failures;
 
 	contract(managerClass);
 #ifndef CONTRACT_ONLY
 	slots(managerClass, slotClass);
+	cards(cardClass);
 #endif
 
 	[pool drain];

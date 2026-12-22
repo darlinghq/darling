@@ -18,7 +18,7 @@
 */
 
 // CryptoTokenKit headers: they parse as one umbrella, the enums have the documented values and the class
-// graph and method signatures match the public API. Most classes have no implementation in Darling yet,
+// graph and method signatures match the public API. Some classes have no implementation in Darling yet,
 // so use_api() is only compiled, never called: it exercises every declared method with its documented
 // argument types, which is the contract check (the same file compiles against the real SDK).
 // Prints nothing on success; the exit code is the number of failed checks.
@@ -63,6 +63,13 @@ __attribute__((unused)) static void use_api(void)
     BOOL ok = [card inSessionWithError:&error executeBlock:^BOOL(NSError **blockError) { (void)blockError; return YES; }];
     [card endSession];
     (void)response; (void)ok;
+
+    TKSmartCardPINFormat *format = nil;
+    TKSmartCardUserInteractionForSecurePINVerification *verification =
+        [card userInteractionForSecurePINVerificationWithPINFormat:format APDU:[NSData data] PINByteOffset:0];
+    TKSmartCardUserInteractionForSecurePINChange *change =
+        [card userInteractionForSecurePINChangeWithPINFormat:format APDU:[NSData data] currentPINByteOffset:0 newPINByteOffset:8];
+    (void)verification; (void)change;
 
     NSData *bytes = atr.bytes, *historical = atr.historicalBytes;
     NSArray<TKCompactTLVRecord *> *records = atr.historicalRecords;

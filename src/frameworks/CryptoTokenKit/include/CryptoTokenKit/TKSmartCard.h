@@ -23,6 +23,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class TKSmartCard, TKSmartCardSlot;
+@class TKSmartCardPINFormat, TKSmartCardUserInteractionForSecurePINChange, TKSmartCardUserInteractionForSecurePINVerification;
 
 typedef NS_ENUM(NSInteger, TKSmartCardSlotState) {
     TKSmartCardSlotStateMissing = 0,
@@ -66,6 +67,11 @@ API_AVAILABLE(macos(10.10))
 // A smart card in a slot. Commands are exchanged inside a session.
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCard : NSObject
+{
+    // One pointer for all private state: on the i386 slice the ivar layout is part of the binary interface.
+    @private
+    void *_private;
+}
 
 @property (nonatomic, readonly) TKSmartCardSlot *slot;
 // NO once the card was removed or reset, after which the object is no longer usable.
@@ -84,6 +90,15 @@ API_AVAILABLE(macos(10.10))
 
 - (void)beginSessionWithReply:(void (^)(BOOL success, NSError *_Nullable error))reply;
 - (void)endSession;
+
+// An object for PIN entry on the reader; nil if the reader does not support it, as here, where there is none.
+- (nullable TKSmartCardUserInteractionForSecurePINVerification *)userInteractionForSecurePINVerificationWithPINFormat:(TKSmartCardPINFormat *)PINFormat
+    APDU:(NSData *)APDU PINByteOffset:(NSInteger)PINByteOffset
+    NS_SWIFT_NAME(userInteractionForSecurePINVerification(_:apdu:pinByteOffset:)) API_AVAILABLE(macos(10.11));
+- (nullable TKSmartCardUserInteractionForSecurePINChange *)userInteractionForSecurePINChangeWithPINFormat:(TKSmartCardPINFormat *)PINFormat
+    APDU:(NSData *)APDU currentPINByteOffset:(NSInteger)currentPINByteOffset newPINByteOffset:(NSInteger)newPINByteOffset
+    NS_SWIFT_NAME(userInteractionForSecurePINChange(_:apdu:currentPINByteOffset:newPINByteOffset:))
+    API_AVAILABLE(macos(10.11));
 
 // Sends a raw APDU.
 - (void)transmitRequest:(NSData *)request reply:(void (^)(NSData *_Nullable response, NSError *_Nullable error))reply
