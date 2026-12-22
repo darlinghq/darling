@@ -5,9 +5,11 @@
 
 #include <dlfcn.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /*
  * The declarations of the SANE 1.x interface used here, written from the SANE standard. They replace
@@ -73,6 +75,46 @@ static int loaded;
 static int init_count;
 static SANE_Handle handles[MAX_HANDLES];
 static const SANE_Device **devices;
+
+/*
+ * Backends read from scanners and from their own reader threads through pipes and sockets. Cancelling a scan closes
+ * the reading end while the writer may still be at work, and SIGPIPE would then end the application. It is blocked
+ * around the calls into libsane; threads that a backend starts meanwhile inherit the mask and get EPIPE instead.
+ */
+typedef struct {
+    sigset_t mask;
+    int was_pending;
+} PipeShield;
+
+static void shield_pipe(PipeShield *shield)
+{
+    sigset_t pipe, pending;
+    sigemptyset(&pipe);
+    sigaddset(&pipe, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe, &shield->mask);
+    shield->was_pending = sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
+}
+
+static void unshield_pipe(PipeShield *shield)
+{
+    if (!shield->was_pending) {
+        sigset_t pipe;
+        const struct timespec now = { 0, 0 };
+        sigemptyset(&pipe);
+        sigaddset(&pipe, SIGPIPE);
+        sigtimedwait(&pipe, NULL, &now);
+    }
+    pthread_sigmask(SIG_SETMASK, &shield->mask, NULL);
+}
+
+/* Makes a call into libsane with the shield up. */
+#define SHIELDED(statement) \
+    do { \
+        PipeShield shield; \
+        shield_pipe(&shield); \
+        statement; \
+        unshield_pipe(&shield); \
+    } while (0)
 
 static void load_library(void)
 {
@@ -145,7 +187,7 @@ int32_t darling_sane_init(void)
     pthread_mutex_lock(&lock);
     if (init_count == 0) {
         SANE_Int version = 0;
-        status = sane.init(&version, NULL);
+        SHIELDED(status = sane.init(&version, NULL));
     }
     if (status == DARLING_SANE_GOOD) {
         init_count++;
@@ -158,7 +200,7 @@ void darling_sane_exit(void)
 {
     pthread_mutex_lock(&lock);
     if (init_count > 0 && --init_count == 0) {
-        sane.exit();
+        SHIELDED(sane.exit());
         memset(handles, 0, sizeof(handles));
         devices = NULL;
     }
@@ -172,7 +214,8 @@ int32_t darling_sane_get_devices(int32_t *count)
     }
     *count = 0;
     pthread_mutex_lock(&lock);
-    int status = sane.get_devices(&devices, 0);
+    int status;
+    SHIELDED(status = sane.get_devices(&devices, 0));
     if (status != DARLING_SANE_GOOD) {
         devices = NULL;
     }
@@ -210,7 +253,7 @@ int32_t darling_sane_open(const char *name, int32_t *handle)
     pthread_mutex_lock(&lock);
     for (int i = 0; i < MAX_HANDLES; i++) {
         if (!handles[i]) {
-            status = sane.open(name, &handles[i]);
+            SHIELDED(status = sane.open(name, &handles[i]));
             if (status == DARLING_SANE_GOOD) {
                 *handle = i + 1;
             } else {
@@ -228,7 +271,7 @@ void darling_sane_close(int32_t handle)
     pthread_mutex_lock(&lock);
     SANE_Handle device = lookup(handle);
     if (device) {
-        sane.close(device);
+        SHIELDED(sane.close(device));
         handles[handle - 1] = NULL;
     }
     pthread_mutex_unlock(&lock);
@@ -293,7 +336,9 @@ int32_t darling_sane_get_value(int32_t handle, int32_t option, int32_t *value)
     if (!found || !value || found->type == DARLING_SANE_TYPE_STRING || found->size != sizeof(SANE_Word)) {
         return DARLING_SANE_INVAL;
     }
-    return sane.control_option(lookup(handle), option, SANE_ACTION_GET_VALUE, value, NULL);
+    int status;
+    SHIELDED(status = sane.control_option(lookup(handle), option, SANE_ACTION_GET_VALUE, value, NULL));
+    return status;
 }
 
 int32_t darling_sane_set_value(int32_t handle, int32_t option, int32_t value, int32_t *info)
@@ -302,7 +347,9 @@ int32_t darling_sane_set_value(int32_t handle, int32_t option, int32_t value, in
     if (!found || found->type == DARLING_SANE_TYPE_STRING || found->size != sizeof(SANE_Word)) {
         return DARLING_SANE_INVAL;
     }
-    return sane.control_option(lookup(handle), option, SANE_ACTION_SET_VALUE, &value, info);
+    int status;
+    SHIELDED(status = sane.control_option(lookup(handle), option, SANE_ACTION_SET_VALUE, &value, info));
+    return status;
 }
 
 int32_t darling_sane_get_string(int32_t handle, int32_t option, char *value, uint32_t size)
@@ -315,7 +362,8 @@ int32_t darling_sane_get_string(int32_t handle, int32_t option, char *value, uin
     if (!buffer) {
         return DARLING_SANE_NO_MEM;
     }
-    int status = sane.control_option(lookup(handle), option, SANE_ACTION_GET_VALUE, buffer, NULL);
+    int status;
+    SHIELDED(status = sane.control_option(lookup(handle), option, SANE_ACTION_GET_VALUE, buffer, NULL));
     if (status == DARLING_SANE_GOOD) {
         copy_string(value, size, buffer);
     }
@@ -336,7 +384,8 @@ int32_t darling_sane_set_string(int32_t handle, int32_t option, const char *valu
         return DARLING_SANE_NO_MEM;
     }
     strcpy(buffer, value);
-    int status = sane.control_option(lookup(handle), option, SANE_ACTION_SET_VALUE, buffer, info);
+    int status;
+    SHIELDED(status = sane.control_option(lookup(handle), option, SANE_ACTION_SET_VALUE, buffer, info));
     free(buffer);
     return status;
 }
@@ -344,13 +393,21 @@ int32_t darling_sane_set_string(int32_t handle, int32_t option, const char *valu
 int32_t darling_sane_start(int32_t handle)
 {
     SANE_Handle device = lookup(handle);
-    return device ? sane.start(device) : DARLING_SANE_INVAL;
+    int status = DARLING_SANE_INVAL;
+    if (device) {
+        SHIELDED(status = sane.start(device));
+    }
+    return status;
 }
 
 int32_t darling_sane_get_parameters(int32_t handle, DarlingSANEParameters *parameters)
 {
     SANE_Handle device = lookup(handle);
-    return device && parameters ? sane.get_parameters(device, parameters) : DARLING_SANE_INVAL;
+    int status = DARLING_SANE_INVAL;
+    if (device && parameters) {
+        SHIELDED(status = sane.get_parameters(device, parameters));
+    }
+    return status;
 }
 
 int32_t darling_sane_read(int32_t handle, uint8_t *data, int32_t max_length, int32_t *length)
@@ -360,14 +417,16 @@ int32_t darling_sane_read(int32_t handle, uint8_t *data, int32_t max_length, int
         return DARLING_SANE_INVAL;
     }
     *length = 0;
-    return sane.read(device, data, max_length, length);
+    int status;
+    SHIELDED(status = sane.read(device, data, max_length, length));
+    return status;
 }
 
 void darling_sane_cancel(int32_t handle)
 {
     SANE_Handle device = lookup(handle);
     if (device) {
-        sane.cancel(device);
+        SHIELDED(sane.cancel(device));
     }
 }
 
