@@ -1046,6 +1046,15 @@ short PixelToChar(Ptr textBuf, long textLength, Fixed slop, Fixed pixelWidth, Bo
 	JustStyleCode styleRunPosition, Point numer, Point denom);
 short CharToPixel(Ptr textBuf, long textLength, Fixed slop, long offset, short direction, JustStyleCode styleRunPosition,
 	Point numer, Point denom);
+// The older forms, with whole-pixel slop. HiliteText's offsets are an OffsetTable (CarbonCore/TextUtils.h).
+short Pixel2Char(Ptr textBuf, short textLen, short slop, short pixelWidth, Boolean* leftSide);
+short Char2Pixel(Ptr textBuf, short textLen, short slop, short offset, SInt8 direction);
+void DrawJust(Ptr textPtr, short textLength, short slop);
+void MeasureJust(Ptr textPtr, short textLength, short slop, Ptr charLocs);
+struct OffPair;
+void HiliteText(Ptr textPtr, short textLength, short firstOffset, short secondOffset, struct OffPair* offsets);
+Fixed PortionLine(Ptr textPtr, long textLen, JustStyleCode styleRunPosition, Point numer, Point denom);
+
 long VisibleLength(Ptr textPtr, long textLength);
 short TruncString(short width, Str255 theString, TruncCode truncWhere);
 short TruncText(short width, Ptr textPtr, short* length, TruncCode truncWhere);
