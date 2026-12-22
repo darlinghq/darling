@@ -14,7 +14,7 @@ endif ()
 set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 set(classic_dir ${CMAKE_CURRENT_SOURCE_DIR}/../Classic)
 set(classic_defs ${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
-set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c cfm_classic_trapcall_stub.c cfm_trap_export_stub.c)
+set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c cfm_classic_trapcall_stub.c cfm_trap_export_stub.c cfm_classic_files_stub.c)
 set(classic_includes ${classic_dir})
 set(classic_depends "")
 
@@ -56,7 +56,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c ${classic_dir}/classic_rfork.c
 				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
-				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_nav.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c
+				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_nav.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c
 				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c ${classic_dir}/classic_time.c
 				${classic_dir}/classic_adb.c ${classic_dir}/classic_vbl.c ${classic_dir}/classic_callable.c ${classic_dir}/classic_tmgr.c ${classic_dir}/classic_notify.c ${classic_dir}/classic_sound.c ${classic_dir}/classic_sounddrv.c ${classic_dir}/classic_run.c ${classic_dir}/classic_mm.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_lists.c ${classic_dir}/classic_controls.c ${classic_dir}/classic_fstables.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c ${classic_dir}/classic_fixconv.c ${classic_dir}/classic_toolutil.c
 				${classic_gen_dir}/classic_glue_gen.c)

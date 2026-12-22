@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_classic_files.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -611,6 +612,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "Rename", cfm_tb_rename },
 	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
 	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
+	/* the File Manager calls that Darling's Carbon does not export (cfm_classic_files.h) */
+#define PB_BOTH_ENTRIES(n) { "InterfaceLib", #n "Sync", cfm_tb_##n##Sync }, { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_ASYNC_ENTRY(n) { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_PLAIN_ENTRY(n) { "InterfaceLib", #n, cfm_tb_##n },
+#define FILE_ENTRY(n, fn) { "InterfaceLib", #n, fn },
+	CFM_CLASSIC_PB_BOTH(PB_BOTH_ENTRIES)
+	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
+	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },

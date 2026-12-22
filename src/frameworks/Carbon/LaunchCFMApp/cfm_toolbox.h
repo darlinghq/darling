@@ -53,6 +53,10 @@ extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 #define CFM_TOOLBOX_ROUTINE(fn) \
 	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
 
+/* The reverse thunk of a procedure pointer that guest code gave (a routine descriptor or a transition vector), in *proc: NULL, or why there
+   is none, with routine in the message */
+const char *cfm_tb_upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc);
+
 /* Sound Manager, Sound Input Manager (results that are structures) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
 CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
