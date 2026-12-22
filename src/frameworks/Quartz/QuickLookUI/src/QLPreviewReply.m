@@ -21,10 +21,7 @@
 #import "QLPreviewReplyHost.h"
 
 // probe: P5 (no NSSecureCoding or NSCopying here).
-@implementation QLPreviewReplyAttachment {
-    NSData *_data;
-    UTType *_contentType;
-}
+@implementation QLPreviewReplyAttachment
 
 - (instancetype)initWithData:(NSData *)data contentType:(UTType *)contentType
 {
@@ -47,17 +44,7 @@
 
 @end
 
-@implementation QLPreviewReply {
-    QLPreviewReplyKind _kind;
-    CGSize _contentSize;
-    BOOL _isBitmap;
-    NSURL *_fileURL;
-    UTType *_contentType;
-    id _block;
-    NSStringEncoding _stringEncoding;
-    NSDictionary *_attachments;
-    NSString *_title;
-}
+@implementation QLPreviewReply
 
 // probe: P2 (copy semantics), P4 (nil arguments): the properties are synthesized as declared (atomic, copy) and nothing
 // else is checked.

@@ -32,7 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// An attachment of an HTML preview: data that the HTML refers to as cid:<identifier>.
 API_AVAILABLE(ios(15.0), macos(12.0)) API_UNAVAILABLE(watchos,tvos) __attribute__((visibility("default")))
-@interface QLPreviewReplyAttachment : NSObject
+@interface QLPreviewReplyAttachment : NSObject {
+@private
+    // Declared here: the i386 slice's fragile Objective-C ABI has no instance variables in an @implementation block.
+    NSData *_data;
+    UTType *_contentType;
+}
 
 @property (readonly) NSData *data;
 @property (readonly) UTType *contentType;
@@ -43,7 +48,19 @@ API_AVAILABLE(ios(15.0), macos(12.0)) API_UNAVAILABLE(watchos,tvos) __attribute_
 
 /// The answer of a data-based preview provider: a drawing, a file, data of a supported type or a PDF document.
 API_AVAILABLE(ios(15.0), macos(12.0)) API_UNAVAILABLE(watchos,tvos) __attribute__((visibility("default")))
-@interface QLPreviewReply : NSObject
+@interface QLPreviewReply : NSObject {
+@private
+    // _kind holds a QLPreviewReplyKind, which is declared in the private QLPreviewReplyHost.h.
+    NSInteger _kind;
+    CGSize _contentSize;
+    BOOL _isBitmap;
+    NSURL *_fileURL;
+    UTType *_contentType;
+    id _block;
+    NSStringEncoding _stringEncoding;
+    NSDictionary *_attachments;
+    NSString *_title;
+}
 
 /// The encoding of text and HTML previews. NSUTF8StringEncoding until set.
 @property NSStringEncoding stringEncoding;
