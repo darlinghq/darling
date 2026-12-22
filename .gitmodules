@@ -550,7 +550,16 @@
 [submodule "src/external/protobuf/protobuf"]
 	path = src/external/protobuf/protobuf
 	url = https://github.com/cristim/darling-protobuf.git
+[submodule "src/external/swift-atomics"]
+	path = src/external/swift-atomics
+	url = ../swift-atomics.git
+[submodule "src/external/swift-async-algorithms"]
+	path = src/external/swift-async-algorithms
+	url = ../swift-async-algorithms.git
 [submodule "src/external/darling-ascript"]
 	path = src/external/darling-ascript
 	url = ../darling-ascript.git
 	branch = main
+[submodule "src/external/fluidsynth"]
+	path = src/external/fluidsynth
+	url = ../fluidsynth.git

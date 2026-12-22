@@ -67,6 +67,7 @@ CLASSIC_LATE(int16_t, PBGetFPosSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBGetEOFSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBSetEOFSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBAllocateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBAllocContigSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
@@ -85,6 +86,7 @@ CLASSIC_LATE(int16_t, FSpSetFInfo, (const void *spec, const void *info), (spec, 
 CLASSIC_LATE(int16_t, PBHGetVolParmsSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBGetFCBInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHOpenDenySync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHOpenRFDenySync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBExchangeFilesSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHCopyFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHMoveRenameSync, (void *pb), (pb))
@@ -322,6 +324,7 @@ HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
 HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
 HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
 HFS_STYLE(PBHOpenDenySync, PBHOpenDenySync)
+HFS_STYLE(PBHOpenRFDenySync, PBHOpenRFDenySync)
 HFS_STYLE(PBHGetDirAccessSync, PBHGetDirAccessSync)
 HFS_STYLE(PBHSetDirAccessSync, PBHSetDirAccessSync)
 
@@ -555,6 +558,40 @@ static int16_t serve_PBSetVolSync(void *block)
 	return err;
 }
 int16_t classic_PBSetVolSync(void *block) { return old_record(serve_PBSetVolSync, block, PB_IOPARAM_END); }
+
+/* PBSetFVers (the trap _SetFilType) changes the version number of a file of a flat (MFS) volume and "has no effect on hierarchical volumes"
+   (Inside Macintosh volume II, "The File Manager"), which every volume of Darling is: ioVersNum and ioMisc are not read and nothing changes.
+   GUESS F8: the file is still looked up, so that a missing file or volume is the result code the book lists for it (fnfErr, nsvErr). The
+   look-up runs on a copy, so that the caller's block and name stay as they are. */
+int16_t classic_PBSetFVersSync(void *block)
+{
+	static uint8_t name[NAME_BUFFER];
+	uint8_t *pb = block, copy[PB_FILEPARAM_END];
+	const uint8_t *given;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	memset(copy, 0, sizeof copy);
+	given = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
+	if (given != NULL) {
+		memcpy(name, given, 1u + given[0]);
+		classic_put32(copy + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
+	}
+	classic_put16(copy + PB_IOVREFNUM, classic_get16(pb + PB_IOVREFNUM));
+	return finish(pb, classic_PBGetFInfoSync(copy));
+}
+
+/* The calls on an open file, whose blocks need no translation: Darling's File Manager does them */
+#define AS_IT_IS(name) int16_t classic_##name##Sync(void *pb) { return name##Sync(pb); }
+AS_IT_IS(PBSetFPos)
+AS_IT_IS(PBGetFPos)
+AS_IT_IS(PBGetEOF)
+AS_IT_IS(PBSetEOF)
+AS_IT_IS(PBAllocate)
+AS_IT_IS(PBAllocContig)
+AS_IT_IS(PBFlushFile)
+AS_IT_IS(PBLockRange)
+AS_IT_IS(PBUnlockRange)
 
 /* The directory ID of the directory that the pathname name names, relative to the directory dir of the volume vol (a bare name or a partial
    pathname, as every HFS call takes it; Inside Macintosh: Files, "Specifying a File or a Directory"). fnfErr when there is no such item or it is not a
@@ -861,6 +898,22 @@ ASYNC(PBResolveFileIDRef, classic_PBResolveFileIDRefSync)
 ASYNC(PBDeleteFileIDRef, classic_PBDeleteFileIDRefSync)
 
 /* ---- file specifications ---- */
+
+/* PBMakeFSSpec: FSMakeFSSpec with the arguments of a parameter block (ioVRefNum, ioDirID, ioNamePtr) and the specification at ioMisc */
+int16_t classic_PBMakeFSSpecSync(void *block)
+{
+	enum { PB_IOMISC = 28 };
+	uint8_t *pb = block;
+	void *spec;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	spec = (void *)(uintptr_t)classic_get32(pb + PB_IOMISC);
+	if (spec == NULL)
+		return finish(pb, PARAM_ERR);
+	return finish(pb, classic_FSMakeFSSpec((int16_t)classic_get16(pb + PB_IOVREFNUM), (int32_t)classic_get32(pb + PB_IODIRID),
+		(const void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), spec));
+}
 
 /* FSMakeFSSpec(vRefNum, dirID, fileName, spec): a working directory reference number with a dirID of 0 stands for the working directory's
    directory (the same rule as an HFS parameter block's). */

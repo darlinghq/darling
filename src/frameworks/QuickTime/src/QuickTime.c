@@ -79,6 +79,8 @@ struct MovieStorage {
     struct MovieType value;
     CGrafPtr port;
     GDHandle device;
+    Boolean active;
+    short volume;
 #if !__LP64__
     struct MovieTrackStorage **tracks;
     SInt32 track_count;
@@ -129,6 +131,7 @@ static Movie movie_new(TimeScale time_scale, TimeValue duration)
         return NULL;
     }
     storage->handle_value = &storage->value;
+    storage->volume = 0x100; /* kFullVolume */
     storage->next = movie_list;
     movie_list = storage;
     movies_error = noErr;
@@ -151,6 +154,9 @@ static void free_tracks(struct MovieTrackStorage **tracks, SInt32 count)
     free(tracks);
 }
 #endif
+
+#define QT_NEW_MOVIE_FLAGS (newMovieActive | newMovieDontResolveDataRefs | \
+    newMovieDontAskUnresolvedDataRefs | newMovieDontAutoAlternates)
 
 static void movie_free(struct MovieStorage *storage)
 {
@@ -345,6 +351,7 @@ static OSErr build_tracks(const void *data,size_t length,
 /* PCM remains owned by its track until DisposeMovie or ExitMovies.
  * No reference to the caller's MOV buffer is retained. */
 static OSErr attach_pcm(const void *data, size_t length,
+                        const void *samples, size_t samples_length,
                         struct MovieTrackStorage **tracks, SInt32 count)
 {
     struct MovieTrackStorage *sound = NULL;
@@ -363,7 +370,10 @@ static OSErr attach_pcm(const void *data, size_t length,
     struct qt_mov_pcm_info info;
     void *pcm = NULL;
 
-    int status = qt_mov_load_pcm(data, length, &pcm, &info);
+    int status = samples ?
+        qt_mov_load_split_pcm(data, length, samples, samples_length,
+                              &pcm, &info) :
+        qt_mov_load_pcm(data, length, &pcm, &info);
 
     if (status == QT_MOV_PCM_NO_MEMORY)
         return memFullErr;
@@ -726,6 +736,59 @@ void SetMoviePreferredRate(Movie theMovie, Fixed rate)
         return;
     storage->value.timeline.preferred_rate = rate;
     movies_error = noErr;
+}
+
+/* A movie is serviced by the clock alone, so the active state changes
+ * nothing but what GetMovieActive reports. */
+void SetMovieActive(Movie theMovie, Boolean active)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    storage->active = active != 0;
+    movies_error = noErr;
+}
+
+Boolean GetMovieActive(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return false;
+    movies_error = noErr;
+    return storage->active;
+}
+
+void SetMovieVolume(Movie theMovie, short volume)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    storage->volume = volume;
+    movies_error = noErr;
+}
+
+short GetMovieVolume(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return 0;
+    movies_error = noErr;
+    return storage->volume;
+}
+
+/* Everything that can be played is read into memory when the movie is
+ * loaded and stays there until DisposeMovie, so a valid request has nothing
+ * left to do. */
+OSErr LoadMovieIntoRam(Movie theMovie, TimeValue time, TimeValue duration,
+                       SInt32 flags)
+{
+    if (!movie_lookup(theMovie))
+        return movies_error;
+    if (time < 0 || duration < 0 ||
+        (flags & ~(keepInRam | unkeepInRam | flushFromRam |
+                   loadForwardTrackEdits | loadBackwardTrackEdits)))
+        return movies_error = paramErr;
+    return movies_error = noErr;
 }
 
 void SetMovieTimeValue(Movie theMovie, TimeValue newtime)
@@ -2522,6 +2585,8 @@ OSErr CreateMovieFile(const FSSpec *fileSpec, OSType creator,
         FSpDelete(fileSpec);
         return movies_error = err;
     }
+    (*movie_slot(movie))->active =
+        (createMovieFileFlags & newMovieActive) != 0;
     *resRefNum = fork;
     *newmovie = movie;
     return movies_error = noErr;
@@ -5430,11 +5495,6 @@ void* GetMediaUserData(void)
     return NULL;
 }
 
-void* GetMovieActive(void)
-{
-    if (verbose) puts("STUB: GetMovieActive called");
-    return NULL;
-}
 
 void* GetMovieActiveSegment(void)
 {
@@ -5943,11 +6003,6 @@ void* GetMovieVisualSaturation(void)
     return NULL;
 }
 
-void* GetMovieVolume(void)
-{
-    if (verbose) puts("STUB: GetMovieVolume called");
-    return NULL;
-}
 
 OSErr GetMoviesError(void)
 {
@@ -10235,11 +10290,6 @@ void* LoadMediaIntoRam(void)
     return NULL;
 }
 
-void* LoadMovieIntoRam(void)
-{
-    if (verbose) puts("STUB: LoadMovieIntoRam called");
-    return NULL;
-}
 
 void* LoadTrackIntoRam(void)
 {
@@ -14524,12 +14574,57 @@ void* NewMovieFromDataFork64(void)
 }
 
 #if !__LP64__
+/* Build a movie from the movie atom in data. Sample data is in the same
+ * buffer (samples is NULL) or in samples, the data fork of a movie stored
+ * apart from it. Nothing is retained of either buffer. */
+static OSErr load_movie(Movie *m, short flags, const void *data, size_t length,
+                        const void *samples, size_t samples_length)
+{
+    struct qt_mov_header header;
+    int status;
+
+    status = qt_mov_probe(data, length, &header);
+    if (status == QT_MOV_NO_MOVIE_HEADER)
+        return noMovieFound;
+    if (status != QT_MOV_OK)
+        return badPublicMovieAtom;
+    if (header.duration > INT32_MAX)
+        return invalidDuration;
+    if (header.has_unsupported)
+        return unimpErr;
+
+    struct MovieTrackStorage **tracks=NULL;
+    SInt32 count=0;
+    OSErr error=build_tracks(data, length, (TimeScale)header.timescale,
+                             &tracks,&count);
+    if (error!=noErr)
+        return error;
+
+    error=attach_pcm(data, length, samples, samples_length, tracks, count);
+    if (error!=noErr) {
+        free_tracks(tracks,count);
+        return error;
+    }
+
+    *m = movie_new((TimeScale)header.timescale,
+                   (TimeValue)header.duration);
+    if (!*m) {
+        free_tracks(tracks,count);
+        return movies_error;
+    }
+
+    struct MovieStorage *storage=*movie_slot(*m);
+    storage->tracks=tracks;
+    storage->track_count=count;
+    storage->active=(flags & newMovieActive) != 0;
+    storage->volume=header.preferred_volume;
+    return noErr;
+}
+
 OSErr NewMovieFromDataRef(Movie *m, short flags, short *id,
                           Handle dataRef, OSType dataRefType)
 {
     const PointerDataRefRecord *record;
-    struct qt_mov_header header;
-    int status;
 
     if (m)
         *m = NULL;
@@ -14548,46 +14643,10 @@ OSErr NewMovieFromDataRef(Movie *m, short flags, short *id,
     if (!record->data || record->dataLength <= 0)
         return movies_error = invalidDataRef;
 
-    status = qt_mov_probe(record->data,
-                              (size_t)record->dataLength, &header);
-    if (status == QT_MOV_NO_MOVIE_HEADER)
-        return movies_error = noMovieFound;
-    if (status != QT_MOV_OK)
-        return movies_error = badPublicMovieAtom;
-    if (header.duration > INT32_MAX)
-        return movies_error = invalidDuration;
-    if (header.has_unsupported)
-        return movies_error = unimpErr;
-
-    struct MovieTrackStorage **tracks=NULL;
-    SInt32 count=0;
-    OSErr error=build_tracks(record->data,
-                             (size_t)record->dataLength,
-                             (TimeScale)header.timescale,
-                             &tracks,&count);
-    if (error!=noErr)
-        return movies_error=error;
-
-    error=attach_pcm(record->data,
-                     (size_t)record->dataLength,tracks,count);
-    if (error!=noErr) {
-        free_tracks(tracks,count);
-        return movies_error=error;
-    }
-
     /* No movie-resource ID is supplied by a pointer data reference. */
     (void)id;
-    *m = movie_new((TimeScale)header.timescale,
-                   (TimeValue)header.duration);
-    if (!*m) {
-        free_tracks(tracks,count);
-        return movies_error;
-    }
-
-    struct MovieStorage *storage=*movie_slot(*m);
-    storage->tracks=tracks;
-    storage->track_count=count;
-    return movies_error=noErr;
+    return movies_error = load_movie(m, flags, record->data,
+                                     (size_t)record->dataLength, NULL, 0);
 }
 #else
 void* NewMovieFromDataRef(void)
@@ -14599,16 +14658,142 @@ void* NewMovieFromDataRef(void)
 
 
 #if !__LP64__
+/* Bound temporary memory in this in-memory importer. A streaming importer is
+ * needed for larger files. */
+#define QT_FORK_MAX (64 * 1024 * 1024)
+
+/* The whole of a data fork, in a buffer the caller frees. The mark is left
+ * where it was. */
+static OSErr read_data_fork(FSIORefNum fork, void **data, size_t *size)
+{
+    SInt64 length, mark;
+    ByteCount actual = 0;
+    OSErr err, restore;
+
+    err = FSGetForkSize(fork, &length);
+    if (err != noErr)
+        return err;
+    if (length <= 0)
+        return noMovieFound;
+    if (length > QT_FORK_MAX)
+        return memFullErr;
+    err = FSGetForkPosition(fork, &mark);
+    if (err != noErr)
+        return err;
+
+    void *buffer = malloc((size_t)length);
+    if (!buffer)
+        return memFullErr;
+
+    err = FSReadFork(fork, fsFromStart, 0, (ByteCount)length, buffer, &actual);
+    restore = FSSetForkPosition(fork, fsFromStart, mark);
+    if (err == noErr && actual != (ByteCount)length)
+        err = eofErr;
+    if (err == noErr)
+        err = restore;
+    if (err != noErr) {
+        free(buffer);
+        return err;
+    }
+    *data = buffer;
+    *size = (size_t)length;
+    return noErr;
+}
+
+/* The data fork of the file behind an open resource file. */
+static OSErr read_resource_file_data(short resRefNum, void **data,
+                                     size_t *size)
+{
+    FSRef ref;
+    FSIORefNum fork;
+    OSErr err = FSGetForkCBInfo(resRefNum, 0, NULL, NULL, NULL, &ref, NULL);
+
+    if (err == noErr)
+        err = FSOpenFork(&ref, 0, NULL, fsRdPerm, &fork);
+    if (err != noErr)
+        return err;
+    err = read_data_fork(fork, data, size);
+    FSCloseFork(fork);
+    return err;
+}
+
+/* A movie stored in the data fork. */
+static OSErr load_data_fork_movie(Movie *m, short flags, void *data,
+                                  size_t size, short *resId, Str255 resName)
+{
+    OSErr err = load_movie(m, flags, data, size, NULL, 0);
+
+    if (err == noErr) {
+        if (resId)
+            *resId = movieInDataForkResID;
+        if (resName)
+            resName[0] = 0;
+    }
+    return err;
+}
+
+/* A movie resource ('moov') of a resource file, whose sample data is in the
+ * data fork of the same file. wanted is 0 for the first one. found is false,
+ * with noErr, when the file has no movie resource at all. */
+static OSErr load_resource_movie(Movie *m, short flags, short resRefNum,
+                                 short wanted, short *resId, Str255 resName,
+                                 Boolean *found)
+{
+    ResID id = 0;
+    ResType type = 0;
+    Str255 name = { 0 };
+    void *movie = NULL, *data = NULL;
+    size_t length = 0, data_length = 0;
+    OSErr err = noErr;
+
+    *found = false;
+    Handle resource = wanted ? Get1Resource('moov', wanted) :
+                               Get1IndResource('moov', 1);
+    if (!resource) {
+        err = ResError();
+        /* CarbonCore reports an index of a type that the file lacks as not
+         * found. */
+        return wanted ? (err != noErr ? err : resNotFound) : noErr;
+    }
+    *found = true;
+    LoadResource(resource);
+    GetResInfo(resource, &id, &type, name);
+    if (!*resource || GetHandleSize(resource) <= 0)
+        return noMovieFound;
+    length = (size_t)GetHandleSize(resource);
+    movie = malloc(length);
+    if (!movie)
+        return memFullErr;
+    memcpy(movie, *resource, length);
+
+    /* A data fork that is missing or too large to read leaves the tracks
+     * without sample data. */
+    err = read_resource_file_data(resRefNum, &data, &data_length);
+    if (err == noMovieFound || err == memFullErr)
+        err = noErr;
+    if (err == noErr)
+        err = load_movie(m, flags, movie, length, data, data_length);
+    if (err == noErr) {
+        if (resId)
+            *resId = id;
+        if (resName)
+            memcpy(resName, name, (size_t)name[0] + 1);
+    }
+    free(movie);
+    free(data);
+    return err;
+}
+
 OSErr NewMovieFromFile(Movie *theMovie, short resRefNum,
                       short *resId, Str255 resName,
                       short newMovieFlags,
                       Boolean *dataRefWasChanged)
 {
-    SInt64 length, mark;
-    ByteCount actual = 0;
-    PointerDataRefRecord record;
-    PointerDataRefPtr dataRef = &record;
-    OSErr err, restore;
+    short wanted = resId ? *resId : 0;
+    Boolean found = false;
+    void *data = NULL;
+    size_t size = 0;
+    OSErr err;
 
     if (theMovie)
         *theMovie = NULL;
@@ -14616,56 +14801,37 @@ OSErr NewMovieFromFile(Movie *theMovie, short resRefNum,
         return movies_error = movieToolboxUninitialized;
     if (!theMovie)
         return movies_error = paramErr;
-
-    /* This importer supports data-fork movies only. */
-    if (newMovieFlags != 0 ||
-        (resId && *resId != 0 && *resId != movieInDataForkResID))
+    if (newMovieFlags & ~QT_NEW_MOVIE_FLAGS)
         return movies_error = unimpErr;
 
-    err = FSGetForkSize(resRefNum, &length);
-    if (err != noErr)
-        return movies_error = err;
-    if (length <= 0)
-        return movies_error = noMovieFound;
-
-    /* Bound temporary memory in this initial in-memory importer.
-     * A streaming importer is needed for larger files. */
-    if (length > 64 * 1024 * 1024)
-        return movies_error = memFullErr;
-
-    err = FSGetForkPosition(resRefNum, &mark);
-    if (err != noErr)
-        return movies_error = err;
-
-    record.data = malloc((size_t)length);
-    if (!record.data)
-        return movies_error = memFullErr;
-    record.dataLength = (Size)length;
-
-    err = FSReadFork(resRefNum, fsFromStart, 0,
-                     (ByteCount)length, record.data, &actual);
-    restore = FSSetForkPosition(resRefNum, fsFromStart, mark);
-
-    if (err == noErr && actual != (ByteCount)length)
-        err = eofErr;
-    if (err == noErr && restore != noErr)
-        err = restore;
-
-    if (err == noErr)
-        err = NewMovieFromDataRef(theMovie, newMovieFlags,
-                                 NULL, (Handle)&dataRef,
-                                 PointerDataHandlerSubType);
-
-    free(record.data);
-
-    if (err == noErr) {
-        if (resId)
-            *resId = movieInDataForkResID;
-        if (resName)
-            resName[0] = 0;
-        if (dataRefWasChanged)
-            *dataRefWasChanged = 0;
+    /* resRefNum is a resource file, or the data fork of a file without
+     * one. */
+    ResFileRefNum previous = CurResFile();
+    UseResFile(resRefNum);
+    if (ResError() == noErr) {
+        if (wanted != movieInDataForkResID)
+            err = load_resource_movie(theMovie, newMovieFlags, resRefNum,
+                                      wanted, resId, resName, &found);
+        else
+            err = noErr;
+        UseResFile(previous);
+        if (err == noErr && !found) {
+            err = read_resource_file_data(resRefNum, &data, &size);
+            if (err == noErr)
+                err = load_data_fork_movie(theMovie, newMovieFlags, data, size,
+                                           resId, resName);
+        }
+    } else if (wanted != 0 && wanted != movieInDataForkResID) {
+        err = unimpErr;
+    } else {
+        err = read_data_fork(resRefNum, &data, &size);
+        if (err == noErr)
+            err = load_data_fork_movie(theMovie, newMovieFlags, data, size,
+                                       resId, resName);
     }
+    free(data);
+    if (err == noErr && dataRefWasChanged)
+        *dataRefWasChanged = 0;
     return movies_error = err;
 }
 #else
@@ -15392,6 +15558,26 @@ void* OpenADataHandler2(void)
 }
 
 #if !__LP64__
+/* fsCurPerm asks for what access is available: read and write, else read. */
+static OSErr open_resource_fork(const FSRef *ref,
+                                const HFSUniStr255 *name, SInt8 permission,
+                                ResFileRefNum *refNum)
+{
+    OSErr err;
+
+    /* A write-only resource file is opened without its resource map, so
+     * every writing permission reads and writes. */
+    if (permission == fsWrPerm || permission == fsRdWrShPerm)
+        permission = fsRdWrPerm;
+    err = FSOpenResourceFile(ref, name->length, name->unicode,
+                             permission == fsCurPerm ? fsRdWrPerm : permission,
+                             refNum);
+    if (permission == fsCurPerm && err != noErr && err != eofErr)
+        err = FSOpenResourceFile(ref, name->length, name->unicode,
+                                 fsRdPerm, refNum);
+    return err;
+}
+
 OSErr OpenMovieFile(const FSSpec *fileSpec,
                     short *resRefNum, SInt8 permission)
 {
@@ -15403,12 +15589,9 @@ OSErr OpenMovieFile(const FSSpec *fileSpec,
 
     if (!movies_entered)
         return movies_error = movieToolboxUninitialized;
-    if (!fileSpec || !resRefNum)
+    if (!fileSpec || !resRefNum ||
+        permission < fsCurPerm || permission > fsRdWrShPerm)
         return movies_error = paramErr;
-
-    /* This initial implementation opens movies read-only. */
-    if (permission != fsRdPerm)
-        return movies_error = unimpErr;
 
     err = FSpMakeFSRef(fileSpec, &ref);
     if (err != noErr)
@@ -15423,9 +15606,7 @@ OSErr OpenMovieFile(const FSSpec *fileSpec,
      * for resource-fork movies, or the data-fork reference
      * for single-fork movies.
      */
-    err = FSOpenResourceFile(&ref, resourceName.length,
-                             resourceName.unicode,
-                             permission, &resource);
+    err = open_resource_fork(&ref, &resourceName, permission, &resource);
     if (err == noErr) {
         *resRefNum = resource;
         return movies_error = noErr;
@@ -15435,7 +15616,10 @@ OSErr OpenMovieFile(const FSSpec *fileSpec,
     if (err != eofErr)
         return movies_error = err;
 
-    err = FSOpenFork(&ref, 0, NULL, permission, &data);
+    err = FSOpenFork(&ref, 0, NULL,
+                     permission == fsCurPerm ? fsRdWrPerm : permission, &data);
+    if (err != noErr && permission == fsCurPerm)
+        err = FSOpenFork(&ref, 0, NULL, fsRdPerm, &data);
     if (err == noErr)
         *resRefNum = data;
 
@@ -26694,11 +26878,6 @@ void* SetMediaTimeScale(void)
     return NULL;
 }
 
-void* SetMovieActive(void)
-{
-    if (verbose) puts("STUB: SetMovieActive called");
-    return NULL;
-}
 
 void* SetMovieActiveSegment(void)
 {
@@ -27008,11 +27187,6 @@ void* SetMovieVisualSaturation(void)
     return NULL;
 }
 
-void* SetMovieVolume(void)
-{
-    if (verbose) puts("STUB: SetMovieVolume called");
-    return NULL;
-}
 
 void* SetMoviesErrorProc(void)
 {
