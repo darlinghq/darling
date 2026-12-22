@@ -48,6 +48,11 @@ IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeHDRGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeISOGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoData;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoDataDescription;
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoMetadata;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequestOptions;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToHDR;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToSDR;
 
 IMAGEIO_EXTERN CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc, size_t index, CFStringRef auxiliaryImageDataType);
 

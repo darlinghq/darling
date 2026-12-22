@@ -115,5 +115,18 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyExifISOSpeedRatings;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGADictionary;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTGACompression;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFCompression;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCBlockSize;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCEncoder;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAuxiliaryData;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAuxiliaryDataType;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyBytesPerRow;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyColorModelLab;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyEncoder;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyFileContentsDictionary;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyImages;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCFixtureIdentifier;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsFloat;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsIndexed;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGCompressionFilter;
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
