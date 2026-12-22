@@ -35,6 +35,24 @@ const CLLocationDistance CLLocationDistanceMax = DBL_MAX;
 const NSTimeInterval CLTimeIntervalMax = DBL_MAX;
 const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid = { -180.0, -180.0 };
 
+// Private names from _LocationEssentials.tbd; the values were read on macOS 26.1 (probe X118). The
+// integrity values are 32-bit integers, the others doubles.
+const CLLocationAccuracy kCLLocationAccuracyAggressivePrecisionReduction = 6380001.0;
+const CLLocationAccuracy kCLLocationAccuracyPrecisionLimitation = 6380000.0;
+const CLLocationAccuracy kCLLocationAccuracyLeech = 2147483647.0;
+const CLLocationAccuracy kCLLocationAccuracyBystander = 2147483646.0;
+const CLLocationAccuracy kCLLocationAccuracyBystanderPreLoiOverride = 2147483643.0;
+const CLLocationAccuracy kCLLocationAccuracyRhythmicNonWaking = 2147483642.0;
+const CLLocationAccuracy kCLLocationAccuracyRhythmicWaking = 2147483641.0;
+const CLLocationAccuracy kCLLocationAccuracyE911CallInviteHigh = 65.0;
+const CLLocationAccuracy kCLLocationAccuracyE911CallInviteLow = 150.0;
+const CLLocationDistance kCLClientDistanceFilterNone = -1.0;
+const CLLocationDirection kCLClientHeadingFilterNone = -1.0;
+const int kCLLocationIntegrityNone = 0;
+const int kCLLocationIntegrityLow = 25;
+const int kCLLocationIntegrityMedium = 50;
+const int kCLLocationIntegrityHigh = 75;
+
 CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude)
 {
     CLLocationCoordinate2D coordinate = { latitude, longitude };
@@ -127,6 +145,18 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
                         (-3.0 + 4.0 * cos2SigmaM * cos2SigmaM)));
 
     return WGS84_B * A * (sigma - deltaSigma);
+}
+
+// Private; probe X119 found that it takes pointers and returns what -distanceFromLocation: returns.
+double CLLocationCoordinate2DGetDistanceFrom(const CLLocationCoordinate2D *from, const CLLocationCoordinate2D *to)
+{
+    return vincentyDistance(from->latitude, from->longitude, to->latitude, to->longitude);
+}
+
+// Private; probe X118 found this signature and results equal to -distanceFromLocation: on macOS 26.1.
+double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoordinate2D to)
+{
+    return vincentyDistance(from.latitude, from.longitude, to.latitude, to.longitude);
 }
 
 @implementation CLFloor

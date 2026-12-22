@@ -62,12 +62,6 @@ void* CLClientGetAuthorizationStatus(void)
     return NULL;
 }
 
-void* CLClientGetDistanceCoordinates(void)
-{
-    if (verbose) puts("STUB: CLClientGetDistanceCoordinates called");
-    return NULL;
-}
-
 void* CLClientGetDistanceHighPrecision(void)
 {
     if (verbose) puts("STUB: CLClientGetDistanceHighPrecision called");
@@ -287,12 +281,6 @@ void* CLGetStatusBarIconState(void)
 void* CLInternalPerformMigration(void)
 {
     if (verbose) puts("STUB: CLInternalPerformMigration called");
-    return NULL;
-}
-
-void* CLLocationCoordinate2DGetDistanceFrom(void)
-{
-    if (verbose) puts("STUB: CLLocationCoordinate2DGetDistanceFrom called");
     return NULL;
 }
 

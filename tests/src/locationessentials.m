@@ -70,6 +70,51 @@ int main(void)
 		CHECK(kCLLocationAccuracyBestForNavigation == -2.0 && kCLLocationAccuracyBest == -1.0);
 		CHECK(kCLLocationAccuracyNearestTenMeters == 10.0 && kCLLocationAccuracyThreeKilometers == 3000.0);
 
+		static const struct { const char *name; double value; } privateDoubles[] = {
+			{ "kCLLocationAccuracyAggressivePrecisionReduction", 6380001 },
+			{ "kCLLocationAccuracyPrecisionLimitation", 6380000 }, { "kCLLocationAccuracyReduced", 6380000 },
+			{ "kCLLocationAccuracyLeech", 2147483647 }, { "kCLLocationAccuracyBystander", 2147483646 },
+			{ "kCLLocationAccuracyBystanderPreLoiOverride", 2147483643 },
+			{ "kCLLocationAccuracyRhythmicNonWaking", 2147483642 }, { "kCLLocationAccuracyRhythmicWaking", 2147483641 },
+			{ "kCLLocationAccuracyE911CallInviteHigh", 65 }, { "kCLLocationAccuracyE911CallInviteLow", 150 },
+			{ "kCLClientDistanceFilterNone", -1 }, { "kCLClientHeadingFilterNone", -1 },
+		};
+		for (size_t i = 0; essentials && i < sizeof privateDoubles / sizeof *privateDoubles; i++) {
+			const double *v = dlsym(essentials, privateDoubles[i].name);
+			if (!v || *v != privateDoubles[i].value) {
+				printf("FAIL: %s is missing or not %g\n", privateDoubles[i].name, privateDoubles[i].value);
+				g_failures++;
+			}
+		}
+		// X118: 32-bit integers, not doubles.
+		static const struct { const char *name; int value; } integrity[] = {
+			{ "kCLLocationIntegrityNone", 0 }, { "kCLLocationIntegrityLow", 25 },
+			{ "kCLLocationIntegrityMedium", 50 }, { "kCLLocationIntegrityHigh", 75 },
+		};
+		for (size_t i = 0; essentials && i < sizeof integrity / sizeof *integrity; i++) {
+			const int *v = dlsym(essentials, integrity[i].name);
+			if (!v || *v != integrity[i].value) {
+				printf("FAIL: %s is missing or not %d\n", integrity[i].name, integrity[i].value);
+				g_failures++;
+			}
+		}
+
+		// X118 and X119: both equal -distanceFromLocation: ((0,0)-(0,1) is 111319.49079327357,
+		// (51.5,-0.12)-(48.85,2.35) is 343492.81516344531, equal points give 0). The first takes
+		// coordinates by value, the second pointers to them. They live in _LocationEssentials, not CoreLocation.
+		double (*getDistance)(CLLocationCoordinate2D, CLLocationCoordinate2D) =
+			essentials ? dlsym(essentials, "CLClientGetDistanceCoordinates") : NULL;
+		double (*getDistanceFrom)(const CLLocationCoordinate2D *, const CLLocationCoordinate2D *) =
+			essentials ? dlsym(essentials, "CLLocationCoordinate2DGetDistanceFrom") : NULL;
+		CHECK(getDistance != NULL && getDistanceFrom != NULL);
+		CLLocationCoordinate2D origin = CLLocationCoordinate2DMake(0, 0), east = CLLocationCoordinate2DMake(0, 1);
+		CLLocationCoordinate2D london = CLLocationCoordinate2DMake(51.5, -0.12), paris = CLLocationCoordinate2DMake(48.85, 2.35);
+		CHECK(getDistance && fabs(getDistance(origin, east) - 111319.49079327357) < 0.01);
+		CHECK(getDistance && fabs(getDistance(london, paris) - 343492.81516344531) < 0.01);
+		CHECK(getDistance && getDistance(origin, origin) == 0);
+		CHECK(getDistanceFrom && fabs(getDistanceFrom(&origin, &east) - 111319.49079327357) < 0.01);
+		CHECK(getDistanceFrom && fabs(getDistanceFrom(&london, &paris) - 343492.81516344531) < 0.01);
+
 		NSDate *when = [NSDate dateWithTimeIntervalSinceReferenceDate:8];
 		CLLocation *legacy = [[CLLocation alloc] initWithCoordinate:c altitude:3 horizontalAccuracy:4
 		                                           verticalAccuracy:5 course:6 speed:7 timestamp:when];
