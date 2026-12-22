@@ -90,10 +90,23 @@ static void checkPinAnnotationView(void)
     checkViewInHierarchy(pin);
 }
 
+static void checkUserLocationView(void)
+{
+    MKUserLocationView *view = [[[MKUserLocationView alloc] initWithAnnotation:nil reuseIdentifier:@"user"] autorelease];
+    CHECK([view isKindOfClass:[MKAnnotationView class]]);
+    CHECK([view.reuseIdentifier isEqualToString:@"user"]);
+    CHECK(view.annotation == nil);
+    CHECK(view.image == nil);
+    CHECK(view.isEnabled);
+
+    checkViewInHierarchy(view);
+}
+
 int main(void)
 {
     @autoreleasepool {
         checkPinAnnotationView();
+        checkUserLocationView();
     }
     if (failures == 0) {
         printf("PASS\n");
