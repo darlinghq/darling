@@ -25,6 +25,9 @@ DARLING_STUB_FUNCTION(stub_args, "_darling_test_args", "iiiiiiii")
 static char log_path[512], log_text[1 << 20];
 static int failures;
 
+// The size at which a non-final line stops being written: LOG_CAP - LOG_RESERVE (stubs.c:27-28, 118).
+#define CAP_LIMIT (256 * 1024 - 8 * 1024)
+
 static void check(int ok, const char *what)
 {
 	if (!ok) {
@@ -75,6 +78,12 @@ static long run(const char *self, const char *scenario, const char *switch_value
 	return run_keep(self, scenario, switch_value, capture_stderr, 0);
 }
 
+static long log_size(void)
+{
+	struct stat sb;
+	return stat(log_path, &sb) == 0 ? (long)sb.st_size : 0;
+}
+
 static void child(const char *scenario)
 {
 	static char names[1600][96];
@@ -104,17 +113,39 @@ static void child(const char *scenario)
 			snprintf(names[i], sizeof(names[i]), "ClassNameThatIsRatherLong%04d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", i);
 			for (int c = 0; c < calls; c++) darling_stub_objc_hit(names[i], names[i] + 8, &names, 0);
 		}
+	} else if (!strcmp(scenario, "pad")) {
+		// Long ObjC lines come close to the limit, short ones leave a gap between a long line less one short line and
+		// a long line, and a last long line crosses it. The gap then exceeds the cap note (45 B plus the pid digits) and
+		// stays under 511, so the note is padded to the limit (stubs.c:123-127) on any host, not left short of it.
+		int k = 0;
+		long size = 0, prev = 0, line, gap;
+		char pid[16];
+		for (; k < 1600 && (size = log_size()) + 1500 <= CAP_LIMIT; k++) {
+			prev = size;
+			snprintf(names[k], sizeof(names[k]), "ClassNameThatIsRatherLong%04d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", k);
+			for (int c = 0; c < 3; c++) darling_stub_objc_hit(names[k], names[k] + 8, &names, 0);
+		}
+		line = (log_size() - prev) / 3;
+		for (; k < 1599 && CAP_LIMIT - log_size() >= line; k++) {
+			snprintf(names[k], sizeof(names[k]), "k%d", k);
+			darling_stub_objc_hit(names[k], names[k], &names, 0);
+		}
+		gap = CAP_LIMIT - log_size();
+		snprintf(pid, sizeof(pid), "%ld", (long)getpid());
+		if (k >= 1599 || gap <= 45 + (long)strlen(pid) || gap >= line) _exit(2);
+		snprintf(names[k], sizeof(names[k]), "ClassNameThatIsRatherLong%04d_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", k);
+		darling_stub_objc_hit(names[k], names[k] + 8, &names, 0);
 	}
 }
 
 int main(int argc, char **argv)
 {
+	const char *base = strrchr(argv[0], '/');
+	snprintf(log_path, sizeof(log_path), DARLING_STUBS_LOG_DIR "%s.log", base ? base + 1 : argv[0]);
 	if (argc == 3 && !strcmp(argv[1], "child")) {
 		child(argv[2]);
 		return 0;
 	}
-	const char *base = strrchr(argv[0], '/');
-	snprintf(log_path, sizeof(log_path), DARLING_STUBS_LOG_DIR "%s.log", base ? base + 1 : argv[0]);
 	mkdir(DARLING_STUBS_ROOT "/private/var/log/darling-stubs", 0755);
 
 	long n = run(argv[0], "calls", "1", 0);
@@ -141,10 +172,14 @@ int main(int argc, char **argv)
 	n = run(argv[0], "cap", "1", 0);
 	check(n <= 256 * 1024 && n >= 240 * 1024, "300 KB of events stop at the cap");
 	check(count(log_text, "cap reached") == 1 && strstr(log_text, "pid=") == log_text, "one pid-tagged cap line");
+	check(count(log_text, "pid=") == count(log_text, "\n"), "the cap note is pid-tagged like every line");
 	for (int i = 0; i < 5; i++) {
 		long after = run_keep(argv[0], "few", "1", 0, 1);
 		check(after == n && count(log_text, "cap reached") == 1, "processes after the cap add no bytes");
 	}
+
+	n = run(argv[0], "pad", "1", 0);
+	check(n == CAP_LIMIT && count(log_text, "cap reached") == 1, "a cap note over a wide gap is padded to exactly the limit");
 
 	run(argv[0], "fork", "1", 0);
 	{
