@@ -35,6 +35,7 @@ add_framework(vImage
         src/vImageLookupTable.c
         src/vImageFloodFill.c
         src/vImagePackedPlanar.c
+        src/vImageCurves.c
 
     DEPENDENCIES
         system

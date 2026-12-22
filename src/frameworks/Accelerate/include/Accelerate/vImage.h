@@ -1031,6 +1031,73 @@ VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToXRGB2101010(const vImage_Buffer 
 VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
                                                             int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
                                                             const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseRational_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **topCoefficients, const float **bottomCoefficients, const float *boundaries, uint32_t topOrder,
+    uint32_t bottomOrder, uint32_t log2segments, vImage_Flags flags);
+
+typedef int16_t Pixel_16S;
+
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+
+typedef void *GammaFunction;
+
+enum {
+    kvImageGamma_UseGammaValue = 0,
+    kvImageGamma_UseGammaValue_half_precision = 1,
+    kvImageGamma_5_over_9_half_precision = 2,
+    kvImageGamma_9_over_5_half_precision = 3,
+    kvImageGamma_5_over_11_half_precision = 4,
+    kvImageGamma_11_over_5_half_precision = 5,
+    kvImageGamma_sRGB_forward_half_precision = 6,
+    kvImageGamma_sRGB_reverse_half_precision = 7,
+    kvImageGamma_11_over_9_half_precision = 8,
+    kvImageGamma_9_over_11_half_precision = 9,
+    kvImageGamma_BT709_forward_half_precision = 10,
+    kvImageGamma_BT709_reverse_half_precision = 11,
+};
+
+VIMAGE_PF GammaFunction vImageCreateGammaFunction(float gamma, int gamma_type, vImage_Flags flags);
+VIMAGE_PF void vImageDestroyGammaFunction(GammaFunction f);
+VIMAGE_PF vImage_Error vImageGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
 
 // ---- Depth and layout conversions (vImageDepth.c) ----
 
