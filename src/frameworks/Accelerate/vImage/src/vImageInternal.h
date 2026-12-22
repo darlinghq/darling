@@ -45,6 +45,14 @@ VI_PRIVATE uint16_t float_to_half(float value);
 // The ordered dithers' noise at a pixel (vImagePacked.c).
 VI_PRIVATE unsigned dither_noise(int dither, unsigned long x, unsigned long y);
 
+// The bits of a YpCbCr type's samples, 0 for a type that does not exist (vImageYpCbCr.c).
+VI_PRIVATE int ypcbcr_depth(int type);
+
+// x / 2^bits, to nearest with ties upwards.
+static inline int64_t shift_round(int64_t x, int bits) {
+    return (x + ((int64_t)1 << (bits - 1))) >> bits;
+}
+
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
     VISpaceInvalid = 0,

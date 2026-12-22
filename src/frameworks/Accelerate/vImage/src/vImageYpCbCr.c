@@ -150,7 +150,7 @@ static bool is_supported_conversion(vImageYpCbCrType in_type, vImageARGBType out
 }
 
 // 0 for a type that does not exist.
-static int ypcbcr_depth(vImageYpCbCrType t) {
+VI_PRIVATE int ypcbcr_depth(int t) {
     if (is_yuv8_type(t))
         return 8;
     if (t == kvImage444CrYpCb10 || t == kvImage422CrYpCbYpCbYpCbYpCrYpCrYp10)
@@ -536,11 +536,6 @@ static int fraction_bits(const YpCbCrKernel *k) {
         while (bits > 1 && isfinite(values[i]) && fabsf(rintf(ldexpf(values[i], bits))) > INT16_MAX)
             bits--;
     return bits;
-}
-
-// x / 2^bits, to nearest with ties upwards.
-static inline int64_t shift_round(int64_t x, int bits) {
-    return (x + ((int64_t)1 << (bits - 1))) >> bits;
 }
 
 static inline int32_t clamp_u8(int64_t value) {
