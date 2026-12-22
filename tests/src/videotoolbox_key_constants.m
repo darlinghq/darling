@@ -180,6 +180,17 @@ static const struct {
 	{CF_ROW(kVTRAWProcessingPropertyKey_MetadataForSidecarFile, "MetadataForSidecarFile")},
 	{CF_ROW(kVTRAWProcessingPropertyKey_MetalDeviceRegistryID, "MetalDevice")},
 	{CF_ROW(kVTRAWProcessingPropertyKey_OutputColorAttachments, "OutputColorAttachments")},
+	{CF_ROW(kVTPropertyDocumentationKey, "Documentation")},
+	{CF_ROW(kVTPropertyReadWriteStatusKey, "ReadWriteStatus")},
+	{CF_ROW(kVTPropertyReadWriteStatus_ReadOnly, "ReadOnly")},
+	{CF_ROW(kVTPropertyReadWriteStatus_ReadWrite, "ReadWrite")},
+	{CF_ROW(kVTPropertyShouldBeSerializedKey, "ShouldBeSerialized")},
+	{CF_ROW(kVTPropertySupportedValueMaximumKey, "SupportedValueMaximum")},
+	{CF_ROW(kVTPropertySupportedValueMinimumKey, "SupportedValueMinimum")},
+	{CF_ROW(kVTPropertyTypeKey, "PropertyType")},
+	{CF_ROW(kVTPropertyType_Boolean, "Boolean")},
+	{CF_ROW(kVTPropertyType_Enumeration, "Enumeration")},
+	{CF_ROW(kVTPropertyType_Number, "Number")},
 };
 
 int main(void)
