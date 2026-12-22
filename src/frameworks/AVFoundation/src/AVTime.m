@@ -45,4 +45,16 @@
     return range;
 }
 
++ (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)timeMapping
+{
+    return [NSValue valueWithBytes:&timeMapping objCType:@encode(CMTimeMapping)];
+}
+
+- (CMTimeMapping)CMTimeMappingValue
+{
+    CMTimeMapping mapping;
+    [self getValue:&mapping];
+    return mapping;
+}
+
 @end
