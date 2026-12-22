@@ -84,7 +84,7 @@
   "fw-JavaVM": {"dirs": ["src/frameworks/JavaVM"], "deps": []},
   "fw-LinkPresentation": {"dirs": ["src/frameworks/LinkPresentation"], "deps": ["gui-cluster"]},
   "fw-LocalAuthentication": {"dirs": ["src/frameworks/LocalAuthentication"], "deps": []},
-  "fw-MapKit": {"dirs": ["src/frameworks/MapKit"], "deps": []},
+  "fw-MapKit": {"dirs": ["src/frameworks/MapKit"], "deps": ["gui-cluster"]},
   "fw-MediaAccessibility": {"dirs": ["src/frameworks/MediaAccessibility"], "deps": []},
   "fw-MediaLibrary": {"dirs": ["src/frameworks/MediaLibrary"], "deps": []},
   "fw-MediaPlayer": {"dirs": ["src/frameworks/MediaPlayer"], "deps": []},
