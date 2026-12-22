@@ -214,5 +214,21 @@ IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixTIFF API_AVAILABLE(macos(
 IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixXMPBasic API_AVAILABLE(macos(10.8));
 IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixXMPRights API_AVAILABLE(macos(10.8));
 IMAGEIO_EXTERN const CFStringRef kCGImageMetadataShouldExcludeXMP API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraExtrinsics_CoordinateSystemID API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraExtrinsics_Position API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraExtrinsics_Rotation API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraModelType_GenericPinhole API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraModelType_SimplifiedPinhole API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraModel_Intrinsics API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOCameraModel_ModelType API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMetadata_CameraExtrinsicsKey API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMetadata_CameraModelKey API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMonoscopicImageLocation_Center API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMonoscopicImageLocation_Left API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMonoscopicImageLocation_Right API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOMonoscopicImageLocation_Unspecified API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOStereoAggressors_Severity API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOStereoAggressors_SubTypeURI API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kIIOStereoAggressors_Type API_AVAILABLE(macos(15.0));
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */

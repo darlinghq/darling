@@ -116,6 +116,22 @@ static const struct {
 	{CF_ROW(kCGImageMetadataPrefixXMPBasic, "xmp")},
 	{CF_ROW(kCGImageMetadataPrefixXMPRights, "xmpRights")},
 	{CF_ROW(kCGImageMetadataShouldExcludeXMP, "kCGImageMetadataShouldExcludeXMP")},
+	{CF_ROW(kIIOCameraExtrinsics_CoordinateSystemID, "CoordinateSystemID")},
+	{CF_ROW(kIIOCameraExtrinsics_Position, "Position")},
+	{CF_ROW(kIIOCameraExtrinsics_Rotation, "Rotation")},
+	{CF_ROW(kIIOCameraModelType_GenericPinhole, "GenericPinhole")},
+	{CF_ROW(kIIOCameraModelType_SimplifiedPinhole, "SimplifiedPinhole")},
+	{CF_ROW(kIIOCameraModel_Intrinsics, "Intrinsics")},
+	{CF_ROW(kIIOCameraModel_ModelType, "ModelType")},
+	{CF_ROW(kIIOMetadata_CameraExtrinsicsKey, "CameraExtrinsics")},
+	{CF_ROW(kIIOMetadata_CameraModelKey, "CameraModel")},
+	{CF_ROW(kIIOMonoscopicImageLocation_Center, "Center")},
+	{CF_ROW(kIIOMonoscopicImageLocation_Left, "Left")},
+	{CF_ROW(kIIOMonoscopicImageLocation_Right, "Right")},
+	{CF_ROW(kIIOMonoscopicImageLocation_Unspecified, "Unspecified")},
+	{CF_ROW(kIIOStereoAggressors_Severity, "Severity")},
+	{CF_ROW(kIIOStereoAggressors_SubTypeURI, "SubTypeURI")},
+	{CF_ROW(kIIOStereoAggressors_Type, "Type")},
 };
 
 int main(void)
