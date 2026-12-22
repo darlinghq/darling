@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM50). Tests of this file: tests/src/vimage_packed_formats.c.
 // Conversions between planar, interleaved and 16-bit packed pixels, as described in the SDK's vImage Conversion.h.
 // What the header leaves open follows guest probe G-XM50 (Apple's library called in a Darling guest, arm64 only;
 // x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is kvImageNullPointerArgument.
@@ -153,6 +156,9 @@ static unsigned planes(const Format *const format[]) {
     return n;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM50). Tests of this file: tests/src/vimage_packed_formats.c.
 // Channel values are rescaled as (v * newMax + oldMax / 2) / oldMax. A dither replaces the rounding term with noise,
 // which gives the value below or above and keeps exact values. Apple's noise pattern is not reproduced. A pixel is
 // read from every source before any destination is written.
@@ -367,6 +373,9 @@ DITHERED(vImageConvert_RGBA8888toRGBA5551_dithered, rgba8888, rgba5551)
 
 // ---- indexed
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM50). Tests of this file: tests/src/vimage_packed_formats.c.
 // Sub-byte pixels start at the high bits of a byte. A row is expanded from its end, a source byte read once, which
 // also works for the small in-place cases that Apple's library handles.
 static vImage_Error from_indexed(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 *colors,
@@ -414,6 +423,9 @@ static unsigned ordered(const Pixel_8 *colors, unsigned count, int value, unsign
     return (value - colors[below]) * 128 > (int)noise * (colors[above] - colors[below]) ? above : below;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM50). Tests of this file: tests/src/vimage_packed_formats.c.
 // Fills an all-zero table from the image with the centres of equal ranges between its lowest and highest value. A
 // dither then pins the end colours to those two and three times moves each other colour to the mean, rounded down, of
 // the pixels nearest to it. That gives Apple's dithered tables for a full ramp; other images were not probed.
@@ -496,6 +508,9 @@ static vImage_Error to_indexed(const vImage_Buffer *src, const vImage_Buffer *de
             int value = in[x];
             unsigned index;
             if (kernel) {
+                // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+                // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+                // only (guest probe G-XM50). Tests of this file: tests/src/vimage_packed_formats.c.
                 // value + error / 16, rounded half up and not clamped to a pixel's range: this gives Apple's Atkinson
                 // results. The wide limit only keeps the error sums of a huge image in an int.
                 value += (errors[y % 3 * stride + x + 2] + 8) >> 4;
