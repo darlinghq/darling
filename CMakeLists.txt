@@ -289,6 +289,11 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# launchctl leaves the host's loopback interface alone
+add_test(NAME launchctl_loopback
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
