@@ -10,6 +10,7 @@
 #import <Foundation/NSString.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
+#include <os/log.h>
 #include <sys/proc_info.h>
 #include <unistd.h>
 #include <vproc_priv.h>
@@ -216,6 +217,27 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 		if (![self acquireWithError:&error] && handler)
 			handler(self, error);
 	});
+}
+
+// The interface does not say when observers are called or whether they are
+// retained; that waits for probe data P25/P26.
+static void observersUnsupported(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		os_log_error(OS_LOG_DEFAULT, "RBSAssertion observers: registration is ignored and callbacks are "
+		             "not delivered (contract pending probes P25, P26)");
+	});
+}
+
+- (void)addObserver:(id<RBSAssertionObserving>)observer
+{
+	observersUnsupported();
+}
+
+- (void)removeObserver:(id<RBSAssertionObserving>)observer
+{
+	observersUnsupported();
 }
 
 - (void)invalidate

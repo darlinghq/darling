@@ -119,6 +119,7 @@ typedef uint16_t Pixel_16F;
 typedef uint16_t Pixel_ARGB_16U[4];
 typedef int16_t Pixel_ARGB_16S[4];
 typedef float Pixel_FFFF[4];
+typedef uint16_t Pixel_16U;
 
 // A pixel format that CoreGraphics can describe. colorSpace NULL means the device RGB colour space (the sRGB
 // primaries and curve); version must be 0; decode is NULL or two values per colour component.
@@ -298,6 +299,32 @@ VIMAGE_PF vImage_Error vImageEndsInContrastStretch_Planar8(const vImage_Buffer *
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, unsigned int percent_low, unsigned int percent_high, unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const unsigned int percent_low[4], const unsigned int percent_high[4], vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, const unsigned int percent_low[4], const unsigned int percent_high[4], unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
+// ---- lookup tables (Transform.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar16(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_16U table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar24(const vImage_Buffer *src, const vImage_Buffer *dest, const uint32_t table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar48(const vImage_Buffer *src, const vImage_Buffer *dest, const uint64_t table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar96(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar128(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_F table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 table[4096], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_8to64U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint64_t LUT[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar16(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_16U table[0x10000], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageInterpolatedLookupTable_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_F *table,
+                                                             vImagePixelCount tableEntries, float maxFloat, float minFloat, vImage_Flags flags);
+
+// ---- 1, 2 and 4 bit planar (Conversion.h)
+VIMAGE_PF vImage_Error vImageConvert_Planar1toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar2toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar1(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar2(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar4(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+
+// ---- flood fill (Transform.h)
+VIMAGE_PF vImage_Error vImageFloodFill_Planar8(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_8 newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_Planar16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_16U newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_ARGB8888(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, const Pixel_8888 newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_ARGB16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, const Pixel_ARGB_16U newValue, int connectivity, vImage_Flags flags);
 
 // ---- resampling filters and single-axis transforms
 
@@ -508,6 +535,60 @@ VIMAGE_PF vImage_Error vImageClipToAlpha_RGBAFFFF(const vImage_Buffer *src, cons
 #define vImageUnpremultiplyData_BGRA16U(src, dest, flags) vImageUnpremultiplyData_RGBA16U((src), (dest), (flags))
 #define vImageClipToAlpha_BGRA8888(src, dest, flags) vImageClipToAlpha_RGBA8888((src), (dest), (flags))
 #define vImageClipToAlpha_BGRAFFFF(src, dest, flags) vImageClipToAlpha_RGBAFFFF((src), (dest), (flags))
+
+// ---- Channel permutation, insertion, extraction and table lookup (vImageChannels.c)
+typedef uint16_t Pixel_16U;
+typedef int16_t  Pixel_16S;
+typedef uint8_t  Pixel_88[2];
+typedef uint16_t Pixel_16U16U[2];
+typedef int16_t  Pixel_16S16S[2];
+typedef uint16_t Pixel_ARGB_16F[4];
+
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_RGB888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[3], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_ARGB_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_FFFF backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_ARGB8888(Pixel_8 scalar, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                        uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_ARGBFFFF(Pixel_F scalar, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                        uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGB8888(const Pixel_8888 the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGB16U(const Pixel_ARGB_16U the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGBFFFF(const Pixel_FFFF the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannels_ARGBFFFF(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                             const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSelectChannels_ARGBFFFF(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                             const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageByteSwap_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageTableLookUp_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 alphaTable[256],
+                                                const Pixel_8 redTable[256], const Pixel_8 greenTable[256],
+                                                const Pixel_8 blueTable[256], vImage_Flags flags);
+
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16U(const vImage_Buffer *dest, const Pixel_ARGB_16U color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16S(const vImage_Buffer *dest, const Pixel_ARGB_16S color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16F(const vImage_Buffer *dest, const Pixel_ARGB_16F color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGBFFFF(const vImage_Buffer *dest, const Pixel_FFFF color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr8(const vImage_Buffer *dest, const Pixel_88 color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr16U(const vImage_Buffer *dest, const Pixel_16U16U color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr16S(const vImage_Buffer *dest, const Pixel_16S16S color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar8(Pixel_8 scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16U(Pixel_16U scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16S(Pixel_16S scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16F(Pixel_16F scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_PlanarF(Pixel_F scalar, const vImage_Buffer *dest, vImage_Flags flags);
 
 // ---- YpCbCr conversion
 

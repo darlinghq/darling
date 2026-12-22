@@ -17,8 +17,27 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKAnnotation_H_
+#define _MKAnnotation_H_
 
-@protocol MKAnnotation
+#import <Foundation/Foundation.h>
+#import <MapKit/MKGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@protocol MKAnnotation <NSObject>
+
+@property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
+
+@optional
+
+@property (nonatomic, copy, readonly, nullable) NSString *title;
+@property (nonatomic, copy, readonly, nullable) NSString *subtitle;
+
+- (void)setCoordinate:(CLLocationCoordinate2D)newCoordinate;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

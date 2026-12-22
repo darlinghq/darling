@@ -19,6 +19,10 @@
 
 @class NSError, NSString;
 
+// Only the WebKit-declared nullable parameters are annotated; the rest predates them.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-completeness"
+
 FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 
 @interface RBSAttribute : NSObject <NSCopying>
@@ -38,6 +42,20 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 @interface RBSAcquisitionCompletionAttribute : RBSAttribute
 @end
 
+@interface RBSGrant : RBSAttribute
+@end
+
+@interface RBSHereditaryGrant : RBSGrant {
+@private
+	NSString *_endowmentNamespace;
+	NSString *_sourceEnvironment;
+	NSArray<RBSAttribute *> *_attributes;
+}
++ (instancetype)grantWithNamespace:(NSString *)endowmentNamespace
+                 sourceEnvironment:(NSString *)sourceEnvironment
+                        attributes:(nullable NSArray<RBSAttribute *> *)attributes;
+@end
+
 @interface RBSTarget : NSObject <NSCopying> {
 @private
 	pid_t _pid;
@@ -54,6 +72,11 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 @class RBSAssertion;
 typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 
+@protocol RBSAssertionObserving <NSObject>
+- (void)assertionWillInvalidate:(RBSAssertion *)assertion;
+- (void)assertion:(RBSAssertion *)assertion didInvalidateWithError:(NSError *)error;
+@end
+
 @interface RBSAssertion : NSObject {
 @private
 	NSString *_explanation;
@@ -69,8 +92,11 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 - (instancetype)initWithExplanation:(NSString *)explanation target:(RBSTarget *)target
                          attributes:(NSArray<RBSAttribute *> *)attributes;
 - (BOOL)acquireWithError:(NSError **)error;
-- (void)acquireWithInvalidationHandler:(RBSAssertionInvalidationHandler)handler;
+- (void)acquireWithInvalidationHandler:(nullable RBSAssertionInvalidationHandler)handler;
+- (void)addObserver:(id<RBSAssertionObserving>)observer;
+- (void)removeObserver:(id<RBSAssertionObserving>)observer;
 - (void)invalidate;
+#pragma clang diagnostic pop
 @end
 
 // Process model. Only what WebKit's RunningBoardServicesSPI.h declares.
