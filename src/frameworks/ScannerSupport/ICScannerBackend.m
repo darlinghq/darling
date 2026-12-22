@@ -18,6 +18,7 @@
 */
 
 #import "ICScannerBackend.h"
+#include <libkern/OSAtomic.h>
 #include <math.h>
 
 @implementation ICScannerRange
@@ -42,14 +43,17 @@
 @end
 
 static int users;
-static int openDevices;
+// The open devices, handle to SANE name.
+static NSMutableDictionary *openDevices;
+static NSArray *knownDevices;
+static volatile int32_t scanning;
 
 dispatch_queue_t ICScannerBackendQueue(void)
 {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        queue = dispatch_queue_create("org.darlinghq.ImageCaptureCore.scanner", NULL);
+        queue = dispatch_queue_create("org.darlinghq.scanner", NULL);
     });
     return queue;
 }
@@ -76,6 +80,9 @@ NSArray *ICScannerBackendDevices(void)
     const SANEHost *host = SANEHostLibrary();
     NSMutableArray *devices = [NSMutableArray array];
     int32_t count = 0;
+    if ([openDevices count] && knownDevices) {
+        return knownDevices;
+    }
     if (!host || host->get_devices(&count) != DARLING_SANE_GOOD) {
         return devices;
     }
@@ -88,14 +95,22 @@ NSArray *ICScannerBackendDevices(void)
             @"vendor": [NSString stringWithUTF8String:vendor] ?: @"",
             @"model": [NSString stringWithUTF8String:model] ?: @"" }];
     }
+    [knownDevices release];
+    knownDevices = [devices copy];
     return devices;
 }
 
 int32_t ICScannerBackendOpen(NSString *name, int32_t *handle)
 {
+    if ([[openDevices allValues] containsObject:name]) {
+        return DARLING_SANE_DEVICE_BUSY;
+    }
     int32_t status = SANEHostLibrary()->open([name UTF8String], handle);
     if (status == DARLING_SANE_GOOD) {
-        openDevices++;
+        if (!openDevices) {
+            openDevices = [[NSMutableDictionary alloc] init];
+        }
+        [openDevices setObject:name forKey:@(*handle)];
     }
     return status;
 }
@@ -103,12 +118,17 @@ int32_t ICScannerBackendOpen(NSString *name, int32_t *handle)
 void ICScannerBackendClose(int32_t handle)
 {
     SANEHostLibrary()->close(handle);
-    openDevices--;
+    [openDevices removeObjectForKey:@(handle)];
 }
 
 BOOL ICScannerBackendHasOpenDevice(void)
 {
-    return openDevices > 0;
+    return [openDevices count] > 0;
+}
+
+BOOL ICScannerBackendIsScanning(void)
+{
+    return scanning != 0;
 }
 
 static NSString *modeNamed(NSArray *modes, NSArray *names)
@@ -198,7 +218,7 @@ static ICScannerRange *rangeNamed(int32_t handle, const char *name)
     return range;
 }
 
-static ICScannerUnitDescription *describeSource(int32_t handle, ICScannerFunctionalUnitType type, NSString *source)
+static ICScannerUnitDescription *describeSource(int32_t handle, ICScannerBackendUnitType type, NSString *source)
 {
     if (source) {
         SANESetString(handle, "source", source);
@@ -216,9 +236,9 @@ static ICScannerUnitDescription *describeSource(int32_t handle, ICScannerFunctio
         unit->lineartByDepth = YES;
     }
     NSString *mode = SANEGetString(handle, "mode");
-    unit->pixelDataType = [mode isEqualToString:unit->colorMode] ? ICScannerPixelDataTypeRGB
-        : [mode isEqualToString:unit->lineartMode] && !unit->lineartByDepth ? ICScannerPixelDataTypeBW
-        : ICScannerPixelDataTypeGray;
+    unit->pixelDataType = [mode isEqualToString:unit->colorMode] ? ICScannerBackendPixelRGB
+        : [mode isEqualToString:unit->lineartMode] && !unit->lineartByDepth ? ICScannerBackendPixelBW
+        : ICScannerBackendPixelGray;
 
     unit->resolution = (NSUInteger)lround(SANEGetValue(handle, resolutionOption(handle), 75));
     unit->resolutions = [resolutionsOf(handle, unit->resolution) copy];
@@ -258,23 +278,23 @@ NSArray *ICScannerBackendDescribe(int32_t handle)
 
     NSMutableArray *units = [NSMutableArray array];
     if (flatbed) {
-        [units addObject:describeSource(handle, ICScannerFunctionalUnitTypeFlatbed, flatbed)];
+        [units addObject:describeSource(handle, ICScannerBackendUnitFlatbed, flatbed)];
     }
     if (positive) {
-        [units addObject:describeSource(handle, ICScannerFunctionalUnitTypePositiveTransparency, positive)];
+        [units addObject:describeSource(handle, ICScannerBackendUnitPositiveTransparency, positive)];
     }
     if (negative) {
-        [units addObject:describeSource(handle, ICScannerFunctionalUnitTypeNegativeTransparency, negative)];
+        [units addObject:describeSource(handle, ICScannerBackendUnitNegativeTransparency, negative)];
     }
     if (feeder || duplex) {
-        ICScannerUnitDescription *unit = describeSource(handle, ICScannerFunctionalUnitTypeDocumentFeeder,
+        ICScannerUnitDescription *unit = describeSource(handle, ICScannerBackendUnitDocumentFeeder,
             feeder ?: duplex);
         unit->duplexSource = [duplex copy];
         [units addObject:unit];
     }
     if (![units count]) {
         // A device without a source option, or with names we do not know: one flatbed, using what is selected.
-        [units addObject:describeSource(handle, ICScannerFunctionalUnitTypeFlatbed, nil)];
+        [units addObject:describeSource(handle, ICScannerBackendUnitFlatbed, nil)];
     } else if (initial) {
         SANESetString(handle, "source", initial);
     }
@@ -324,7 +344,11 @@ int32_t ICScannerBackendStart(int32_t handle, const ICScanSettings *settings)
     if (!isnan(settings->threshold)) {
         SANESetValue(handle, "threshold", settings->threshold);
     }
-    return SANEHostLibrary()->start(handle);
+    int32_t status = SANEHostLibrary()->start(handle);
+    if (status == DARLING_SANE_GOOD) {
+        OSAtomicCompareAndSwap32Barrier(0, 1, &scanning);
+    }
+    return status;
 }
 
 int32_t ICScannerBackendStartNext(int32_t handle)
@@ -340,4 +364,5 @@ int32_t ICScannerBackendRead(int32_t handle, SANEImage *image, SANEProgress prog
 void ICScannerBackendStop(int32_t handle)
 {
     SANEHostLibrary()->cancel(handle);
+    OSAtomicCompareAndSwap32Barrier(1, 0, &scanning);
 }

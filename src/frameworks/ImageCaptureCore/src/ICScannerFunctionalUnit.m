@@ -55,10 +55,10 @@
     }
     ICScannerFunctionalUnit *unit = [[[class alloc] init] autorelease];
     unit->_description = [description retain];
-    unit->_type = description->type;
+    unit->_type = (ICScannerFunctionalUnitType)description->type;
     unit->_measurementUnit = ICScannerMeasurementUnitInches;
-    unit->_pixelDataType = description->pixelDataType;
-    unit->_bitDepth = description->pixelDataType == ICScannerPixelDataTypeBW
+    unit->_pixelDataType = (ICScannerPixelDataType)description->pixelDataType;
+    unit->_bitDepth = description->pixelDataType == ICScannerBackendPixelBW
         ? ICScannerBitDepth1Bit : ICScannerBitDepth8Bits;
     unit->_resolution = description->resolution;
     NSUInteger low = [description->resolutions indexGreaterThanOrEqualToIndex:50];

@@ -18,6 +18,7 @@
 */
 
 #import "ICScannerPrivate.h"
+#import "ScannerImage.h"
 #import <darling-stub-forwarding.h>
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
@@ -55,80 +56,6 @@ static BOOL progressed(void *context, size_t received, size_t expected)
         }
     }
     return !*progress->cancelled;
-}
-
-static void releasePixels(void *info, const void *data, size_t size)
-{
-    free(info);
-}
-
-// One bit images become gray ones and color gets a fourth byte: forms that every encoder takes.
-static CGImageRef createImage(const SANEImage *image)
-{
-    BOOL color = image->bitsPerPixel == 24;
-    size_t rowBytes = (size_t)image->width * (color ? 4 : 1);
-    uint8_t *pixels = malloc(rowBytes * image->height);
-    if (!pixels) {
-        return NULL;
-    }
-    for (int y = 0; y < image->height; y++) {
-        const uint8_t *in = image->pixels + (size_t)y * image->bytesPerRow;
-        uint8_t *out = pixels + (size_t)y * rowBytes;
-        if (color) {
-            for (int x = 0; x < image->width; x++) {
-                memcpy(out + x * 4, in + x * 3, 3);
-                out[x * 4 + 3] = 255;
-            }
-        } else if (image->bitsPerPixel == 1) {
-            for (int x = 0; x < image->width; x++) {
-                out[x] = (in[x / 8] & (0x80 >> (x % 8))) ? 255 : 0;
-            }
-        } else {
-            memcpy(out, in, rowBytes);
-        }
-    }
-    CGColorSpaceRef space = color ? CGColorSpaceCreateDeviceRGB() : CGColorSpaceCreateDeviceGray();
-    CGDataProviderRef provider = CGDataProviderCreateWithData(pixels, pixels, rowBytes * image->height, releasePixels);
-    CGImageRef result = CGImageCreate(image->width, image->height, 8, color ? 32 : 8, rowBytes, space,
-        color ? (CGBitmapInfo)kCGImageAlphaNoneSkipLast : (CGBitmapInfo)kCGImageAlphaNone, provider, NULL, NO,
-        kCGRenderingIntentDefault);
-    CGDataProviderRelease(provider);
-    CGColorSpaceRelease(space);
-    return result;
-}
-
-// The formats ImageIO can write here.
-static NSString *extensionFor(NSString *uti)
-{
-    return [@{ @"public.tiff": @"tiff", @"public.jpeg": @"jpeg", @"public.png": @"png" } objectForKey:uti];
-}
-
-// Never replaces a file that is there.
-static NSURL *writeImage(const SANEImage *image, NSURL *directory, NSString *name, NSString *uti, NSUInteger dpi)
-{
-    NSString *extension = extensionFor(uti);
-    if ([[name pathExtension] caseInsensitiveCompare:extension] == NSOrderedSame) {
-        name = [name stringByDeletingPathExtension];
-    }
-    NSURL *url = [directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:extension]];
-    for (int i = 1; [[NSFileManager defaultManager] fileExistsAtPath:[url path]]; i++) {
-        url = [directory URLByAppendingPathComponent:
-            [[NSString stringWithFormat:@"%@ %d", name, i] stringByAppendingPathExtension:extension]];
-    }
-    CGImageRef cgImage = createImage(image);
-    CGImageDestinationRef destination = cgImage
-        ? CGImageDestinationCreateWithURL((CFURLRef)url, (CFStringRef)uti, 1, NULL) : NULL;
-    BOOL written = NO;
-    if (destination) {
-        NSDictionary *properties = @{ (NSString *)kCGImagePropertyDPIWidth: @(dpi),
-            (NSString *)kCGImagePropertyDPIHeight: @(dpi) };
-        CGImageDestinationAddImage(destination, cgImage, (CFDictionaryRef)properties);
-        written = CGImageDestinationFinalize(destination)
-            && [[NSFileManager defaultManager] fileExistsAtPath:[url path]];
-        CFRelease(destination);
-    }
-    CGImageRelease(cgImage);
-    return written ? url : nil;
 }
 
 @implementation ICScannerDevice
@@ -359,7 +286,7 @@ static NSURL *writeImage(const SANEImage *image, NSURL *directory, NSString *nam
     bandBytes:(size_t)bandBytes resolution:(NSUInteger)resolution
 {
     if (overview) {
-        CGImageRef picture = createImage(image);
+        CGImageRef picture = ScannerImageCreate(image);
         if (!picture) {
             return NO;
         }
@@ -381,7 +308,7 @@ static NSURL *writeImage(const SANEImage *image, NSURL *directory, NSString *nam
             });
         }
     } else {
-        NSURL *url = writeImage(image, directory, name, uti, resolution);
+        NSURL *url = ScannerImageWrite(image, directory, name, uti, resolution);
         if (!url) {
             return NO;
         }
@@ -405,7 +332,7 @@ static NSURL *writeImage(const SANEImage *image, NSURL *directory, NSString *nam
         refusal = ICError(ICReturnSessionNotOpened, @"The device has no session.");
     } else if (_busy || (overview && ![unit canPerformOverviewScan])) {
         refusal = ICError(failure, @"The scanner cannot scan now.");
-    } else if (!overview && mode == ICScannerTransferModeFileBased && !extensionFor(_documentUTI)) {
+    } else if (!overview && mode == ICScannerTransferModeFileBased && !ScannerImageExtension(_documentUTI)) {
         refusal = ICError(ICReturnInvalidParam, @"Images of this type cannot be written.");
     }
     if (refusal) {

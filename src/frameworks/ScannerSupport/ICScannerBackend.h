@@ -17,14 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The scanners as ImageCaptureCore sees them, without any of its classes: the boundary behind which a device daemon
-// could replace the in-process SANE code.
+// The scanners as ImageCaptureCore and Carbon's ImageCapture see them, without any of their classes: the boundary
+// behind which a device daemon could replace the in-process SANE code. It is one private library, so that both share
+// the queue and the table of open devices.
 
 #import <Foundation/Foundation.h>
-#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
 #import "SANEScanner.h"
 
-// A numeric option of a device that ImageCaptureCore presents as a range.
+// The values are those both frameworks use for the unit and pixel types.
+typedef NS_ENUM(NSUInteger, ICScannerBackendUnitType) {
+    ICScannerBackendUnitFlatbed = 0,
+    ICScannerBackendUnitPositiveTransparency = 1,
+    ICScannerBackendUnitNegativeTransparency = 2,
+    ICScannerBackendUnitDocumentFeeder = 3,
+};
+
+typedef NS_ENUM(NSUInteger, ICScannerBackendPixelType) {
+    ICScannerBackendPixelBW = 0,
+    ICScannerBackendPixelGray = 1,
+    ICScannerBackendPixelRGB = 2,
+};
+
+// A numeric option of a device that is presented as a range.
 @interface ICScannerRange : NSObject {
 @public
     double current, minimum, maximum, step;
@@ -34,7 +48,7 @@
 // One functional unit of an open scanner. Lengths are in inches.
 @interface ICScannerUnitDescription : NSObject {
 @public
-    ICScannerFunctionalUnitType type;
+    ICScannerBackendUnitType type;
     NSString *source;           // the SANE source, nil when the device has no such option
     NSString *duplexSource;     // of a document feeder that scans both sides
     NSString *lineartMode, *grayMode, *colorMode;   // nil when the device cannot do it
@@ -42,7 +56,7 @@
     NSIndexSet *resolutions;
     NSUInteger resolution;      // the device's default
     double width, height;
-    ICScannerPixelDataType pixelDataType;
+    ICScannerBackendPixelType pixelDataType;
     ICScannerRange *brightness, *contrast, *threshold;  // nil when the device has none
 }
 @end
@@ -62,11 +76,16 @@ dispatch_queue_t ICScannerBackendQueue(void);
 BOOL ICScannerBackendAcquire(void);
 void ICScannerBackendRelease(void);
 
-// Dictionaries with the keys "name", "vendor" and "model".
+// Dictionaries with the keys "name", "vendor" and "model". While a device is open the list that was read before is
+// returned, as some SANE backends do not stand a new search then.
 NSArray *ICScannerBackendDevices(void);
+// A device can be open once in the process: DARLING_SANE_DEVICE_BUSY for the second user, whichever framework it
+// comes through.
 int32_t ICScannerBackendOpen(NSString *name, int32_t *handle);
 void ICScannerBackendClose(int32_t handle);
 BOOL ICScannerBackendHasOpenDevice(void);
+// YES from the start of a scan to its end, while the queue is occupied with reading. May be called from any thread.
+BOOL ICScannerBackendIsScanning(void);
 NSArray *ICScannerBackendDescribe(int32_t handle);
 
 // Applies the settings and starts the first page. Returns a SANE_Status.
