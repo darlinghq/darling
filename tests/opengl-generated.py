@@ -12,7 +12,8 @@ outputs = {
 stale = []
 with tempfile.TemporaryDirectory() as scratch:
     copy = os.path.join(scratch, 'OpenGL')
-    shutil.copytree(framework, copy)
+    # the modes of a read-only source tree are not copied: the generators write here
+    shutil.copytree(framework, copy, copy_function=shutil.copyfile)
     for generator, files in outputs.items():
         script = os.path.join(copy, 'gen', generator)
         subprocess.run([sys.executable, '-I', '-B', script, copy], check=True)

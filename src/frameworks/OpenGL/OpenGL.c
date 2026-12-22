@@ -2718,6 +2718,7 @@ void glSwapAPPLE(void) {
 #define CGL_HOST_GL_FUNCTIONS(X) \
     X(glFlush) \
     X(glFinish) \
+    X(glHint) \
     X(glFenceSync) \
     X(glDeleteTextures) \
     X(glTexImage2D) \
@@ -2766,6 +2767,7 @@ static void ensure_host_gl(void) {
     }
 CGL_HOST_GL_CALL_VOID(glFlush, (void), ())
 CGL_HOST_GL_CALL_VOID(glFinish, (void), ())
+CGL_HOST_GL_CALL_VOID(glHint, (GLenum target, GLenum mode), (target, mode))
 CGL_HOST_GL_CALL(GLsync, glFenceSync, (GLenum condition, GLbitfield flags), (condition, flags))
 CGL_HOST_GL_CALL_VOID(glDeleteTextures, (GLsizei n, const GLuint *textures), (n, textures))
 CGL_HOST_GL_CALL_VOID(glTexImage2D, (GLenum target, GLint level, GLint internalFormat, GLsizei width,
@@ -3399,9 +3401,7 @@ void override_glHint(GLenum target, GLenum mode) {
         // rendering state.
         return;
     }
-    void (*hostHint)(GLenum, GLenum) = (void (*)(GLenum, GLenum)) gl_native_symbol("glHint");
-    if (hostHint)
-        hostHint(target, mode);
+    host_glHint(target, mode);
 }
 
 static const char *const legacy_extensions[] = {
