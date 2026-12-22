@@ -299,6 +299,11 @@ add_test(NAME launchctl_empty_dir_mounts
 # empty_dir.c exits with 77 without user namespaces or unprivileged overlayfs
 set_tests_properties(launchctl_empty_dir_mounts PROPERTIES SKIP_RETURN_CODE 77)
 
+# launchctl leaves the host's loopback interface alone
+add_test(NAME launchctl_loopback
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -316,6 +321,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/architecture.cmake)
 	add_test(NAME darling_unit
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-unit.cmake)
+	add_test(NAME uttype_newer_constants
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/debian-packaging.py)
 	# debian-packaging.py exits with 77 when debhelper is not installed

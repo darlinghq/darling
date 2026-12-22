@@ -298,3 +298,18 @@ void* PLTalkToPowerlogHelper(void)
     if (verbose) puts("STUB: PLTalkToPowerlogHelper called");
     return NULL;
 }
+
+// Presence stubs for the telemetry functions that Xcode imports. Parameters are not established; they exist so the
+// loader binds the name instead of installing a trap.
+
+void* PPSCreateTelemetryIdentifier(void)
+{
+    if (verbose) puts("STUB: PPSCreateTelemetryIdentifier called");
+    return NULL;
+}
+
+void* PPSSendTelemetry(void)
+{
+    if (verbose) puts("STUB: PPSSendTelemetry called");
+    return NULL;
+}

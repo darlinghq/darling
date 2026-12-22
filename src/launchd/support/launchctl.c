@@ -4072,6 +4072,9 @@ asuser_cmd(int argc, char * const argv[])
 void
 loopback_setup_ipv4(void)
 {
+	// The loopback interface belongs to the Linux host (or its network namespace),
+	// which sets it up; Darling does not reconfigure it.
+#ifndef DARLING
 	struct ifaliasreq ifra;
 	struct ifreq ifr;
 	int s;
@@ -4098,11 +4101,13 @@ loopback_setup_ipv4(void)
 
 	(void)posix_assumes_zero(ioctl(s, SIOCAIFADDR, &ifra));
 	(void)close(s);
+#endif // DARLING
 }
 
 void
 loopback_setup_ipv6(void)
 {
+#ifndef DARLING
 	struct in6_aliasreq ifra6;
 	struct ifreq ifr;
 	int s6;
@@ -4138,6 +4143,7 @@ loopback_setup_ipv6(void)
 	}
 
 	(void)close(s6);
+#endif // DARLING
 }
 
 pid_t

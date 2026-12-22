@@ -177,6 +177,24 @@
 			<key>version</key>
 			<integer>1</integer>
 		</dict>
+		<dict>
+			<key>description</key>
+			<string>General MIDI software synthesizer</string>
+			<key>factoryFunction</key>
+			<string>DLSSynthFactory</string>
+			<key>manufacturer</key>
+			<string>appl</string>
+			<key>name</key>
+			<string>Darling: DLSMusicDevice</string>
+			<key>sandboxSafe</key>
+			<true/>
+			<key>subtype</key>
+			<string>dls </string>
+			<key>type</key>
+			<string>aumu</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>CoreAudio</string>
