@@ -13,6 +13,7 @@ tool = os.path.join(root, "tools", "stubgen")
 sys.dont_write_bytecode = True
 sys.path.insert(0, tool)
 import emit  # noqa: E402
+import stubgen  # noqa: E402
 from tbd import Fail  # noqa: E402
 
 
@@ -38,16 +39,65 @@ def main():
     # a generated tree checks clean; the register line must be a whole uncommented line of its file
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "json"))
-        json.dump(j, open(os.path.join(d, "json", "Synth.json"), "w"))
+        open(os.path.join(d, "json", "Synth.jsonl"), "w").write(stubgen.dump_json(j))
         for rel, content in emit.generate(j).items():
             os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
             open(os.path.join(d, rel), "w").write(content)
-        for text, ok in (("%s\n" % line, True), ("#%s\n" % line, False), ("# x\n  # %s\n" % line, False),
-                         ("%s)\n" % line, False)):
+        # the register line must be a whole uncommented line of its file; a framework with a CMakeLists.txt that
+        # lacks it fails (a registration line deleted from a complete framework), one without is pending
+        cmakelists = os.path.join(d, j["out_dir"], "CMakeLists.txt")
+        for text, registered in (("%s\n" % line, True), ("#%s\n" % line, False), ("# x\n  # %s\n" % line, False),
+                                 ("%s)\n" % line, False), ("", False)):
             open(os.path.join(d, "reg.txt"), "w").write(text)
             r = check(d, os.path.join(d, "json"))
-            assert (r.returncode == 0) == ok, (text, r.stderr)
-            assert ok or "lacks" in r.stderr, r.stderr
+            assert (r.returncode == 0) == registered and "pending" not in r.stderr, (text, r.stderr)
+            assert registered or "CMakeLists.txt but reg.txt lacks" in r.stderr, (text, r.stderr)
+        saved = open(cmakelists).read()
+        os.remove(cmakelists)
+        open(os.path.join(d, "reg.txt"), "w").write("%s\n" % line)
+        r = check(d, os.path.join(d, "json"))
+        assert r.returncode == 1 and "missing src/private-frameworks/Synth/CMakeLists.txt" in r.stderr, r.stderr
+        open(os.path.join(d, "reg.txt"), "w").write("# x\n")
+        r = check(d, os.path.join(d, "json"))
+        assert r.returncode == 0 and "pending Synth" in r.stderr, r.stderr
+        open(cmakelists, "w").write(saved)
+
+        # a truncated json (a chunk of a large library) is pending until its sources are complete and registered
+        path = os.path.join(d, "json", "Synth.jsonl")
+        lines = open(path).read().splitlines(True)
+        assert len(lines) > 3 and json.loads(lines[0])["name"] == "Synth", lines
+        open(path, "w").write("".join(lines[:3]))
+        os.remove(cmakelists)
+        r = check(d, os.path.join(d, "json"))
+        assert r.returncode == 0 and "pending Synth" in r.stderr, r.stderr
+        open(os.path.join(d, "reg.txt"), "w").write("%s\n" % line)
+        r = check(d, os.path.join(d, "json"))
+        assert r.returncode == 1 and "differs" in r.stderr, r.stderr
+        open(path, "w").write("".join(lines))
+        open(cmakelists, "w").write(saved)
+        assert check(d, os.path.join(d, "json")).returncode == 0
+
+        # the json is read strictly and must be in canonical form: what dump_json writes, byte for byte
+        good = "".join(lines)
+        for bad, why in (("", "empty"), (good + "\n", "not JSON"), (good.replace("\n", "\n\n", 1), "not JSON"),
+                         (good.splitlines()[0] + '\n["f"]\n', "has 1 fields"), (good + '["c", "A", null]\n', "has 3 fields"),
+                         (good + '["q", "x"]\n', "not a stubgen line"), (good + "{\n", "not JSON"),
+                         ("[]\n", "not a stubgen header"), (good.rstrip("\n"), "canonical"),
+                         (good.replace('["f", "_a"]', '["f",  "_a"]'), "canonical"),
+                         (good.replace('"name": "Synth"', '"name":"Synth"'), "canonical")):
+            open(path, "w").write(bad)
+            r = check(d, os.path.join(d, "json"))
+            assert r.returncode in (1, 2) and why in r.stderr, (why, r.returncode, r.stderr)
+            try:
+                stubgen.load_json(path)
+            except Fail:
+                assert why != "canonical"
+            except Exception as e:
+                raise AssertionError((why, repr(e)))
+            else:
+                assert why == "canonical", why
+        open(path, "w").write(good)
+        assert check(d, os.path.join(d, "json")).returncode == 0
 
     j["out_dir"] = "o"
     files = emit.generate(j)

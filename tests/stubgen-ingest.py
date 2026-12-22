@@ -134,6 +134,23 @@ def main():
     fails("no '# columns:' line", kinds="library\ttbd_name\tkind\n")
     fails("needs this file", kinds=tsv([]), libs=None)
     fails("needs this file", kinds="")  # no kinds file at all
+    # the json is JSON Lines (a header, then one symbol or class per line), reads back unchanged, and every prefix parses
+    j = tbd_ingest(text=TBD.replace("objc-classes:    [ Foo", "objc-ivars:      [ Foo.x ]\n    objc-classes:    [ Foo"))
+    text = stubgen.dump_json(j)
+    lines = text.splitlines()
+    assert '["f", "_synthFunction"]' in lines and '["c", "Foo", "NSObject", ["x"]]' in lines, text
+    assert json.loads(lines[0])["name"] == "Synth" and "functions" not in json.loads(lines[0]), lines[0]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "Synth.jsonl")
+        open(path, "w").write(text)
+        assert stubgen.load_json(path) == j and stubgen.dump_json(stubgen.load_json(path)) == text
+        open(path, "w").write("\n".join(lines[:4]) + "\n")
+        assert stubgen.load_json(path)["functions"] == ["_synthFunction", "_synthWeak"]
+        # ingest writes the .jsonl and gen reads it back
+        open(os.path.join(d, "Synth.tbd"), "w").write(TBD % "")
+        r = subprocess.run([sys.executable, "-I", os.path.join(root, "tools", "stubgen", "stubgen.py"), "ingest", "--tbd",
+                            os.path.join(d, "Synth.tbd"), "--root", d, "--json-dir", d], capture_output=True, text=True)
+        assert r.returncode == 0 and stubgen.load_json(os.path.join(d, "Synth.jsonl"))["name"] == "Synth", r
 
     # a framework whose target or install name another CMake file under src/ defines is refused
     tool = os.path.join(root, "tools", "stubgen", "stubgen.py")
