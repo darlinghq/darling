@@ -191,6 +191,17 @@ static const struct {
 	{CF_ROW(kVTPropertyType_Boolean, "Boolean")},
 	{CF_ROW(kVTPropertyType_Enumeration, "Enumeration")},
 	{CF_ROW(kVTPropertyType_Number, "Number")},
+	{CF_ROW(kVTVideoEncoderListOption_IncludeStandardDefinitionDVEncoders, "IncludeStandardDefinitionDVEncoders")},
+	{CF_ROW(kVTVideoEncoderList_CodecName, "CodecName")},
+	{CF_ROW(kVTVideoEncoderList_DisplayName, "DisplayName")},
+	{CF_ROW(kVTVideoEncoderList_EncoderID, "EncoderID")},
+	{CF_ROW(kVTVideoEncoderList_GPURegistryID, "GPURegistryID")},
+	{CF_ROW(kVTVideoEncoderList_InstanceLimit, "InstanceLimit")},
+	{CF_ROW(kVTVideoEncoderList_IsHardwareAccelerated, "IsHardwareAccelerated")},
+	{CF_ROW(kVTVideoEncoderList_PerformanceRating, "PerformanceRating")},
+	{CF_ROW(kVTVideoEncoderList_QualityRating, "QualityRating")},
+	{CF_ROW(kVTVideoEncoderList_SupportedSelectionProperties, "SupportedSelectionProperties")},
+	{CF_ROW(kVTVideoEncoderList_SupportsFrameReordering, "SupportsFrameReordering")},
 };
 
 int main(void)
