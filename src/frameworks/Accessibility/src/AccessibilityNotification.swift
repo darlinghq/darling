@@ -136,6 +136,10 @@ public enum AccessibilityNotification {
 // post() returns without delivering anything (AppKit's NSAccessibilityPostNotificationWithUserInfo is also still a stub).
 private typealias PostNotificationFunction = @convention(c) (AnyObject, NSString, NSDictionary?) -> Void
 
+// dlfcn.h defines RTLD_DEFAULT as ((void *) -2), a cast macro Swift does not import; Apple's Darwin overlay
+// supplies it, and Darling's does not.
+private let RTLD_DEFAULT = UnsafeMutableRawPointer(bitPattern: -2)
+
 private func appKitSymbol(_ name: String) -> UnsafeMutableRawPointer? { dlsym(RTLD_DEFAULT, name) }
 
 private func appKitString(_ name: String) -> NSString? {

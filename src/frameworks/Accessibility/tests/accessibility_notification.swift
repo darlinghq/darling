@@ -37,6 +37,10 @@ let fromAttributed = AccessibilityNotification.Announcement(text)
 check(announcementText(fromString) == "3.14", "String announcement text")
 check(announcementText(fromAttributed) == announcementText(fromString), "AttributedString announcement holds the same text")
 
+// dlfcn.h defines RTLD_DEFAULT as ((void *) -2), a cast macro Swift does not import; Apple's Darwin overlay
+// supplies it, and Darling's does not.
+let RTLD_DEFAULT = UnsafeMutableRawPointer(bitPattern: -2)
+
 // This program does not load AppKit, so there is no NSApp: post() must return and deliver nothing.
 check(dlsym(RTLD_DEFAULT, "NSApp") == nil, "AppKit is not loaded")
 fromString.post()
