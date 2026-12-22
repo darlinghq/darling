@@ -910,6 +910,36 @@ VIMAGE_PF vImage_Error vImagePiecewiseRational_PlanarF(const vImage_Buffer *src,
     const float **topCoefficients, const float **bottomCoefficients, const float *boundaries, uint32_t topOrder,
     uint32_t bottomOrder, uint32_t log2segments, vImage_Flags flags);
 
+typedef int16_t Pixel_16S;
+
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+
 #ifdef __cplusplus
 }
 #endif

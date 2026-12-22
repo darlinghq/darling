@@ -17,9 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// vImage piecewise polynomials and rationals (Transform.h). The rounding and the order of the checks are inferred from
-// the results of Apple's functions. One row tail rule is not copied: in the last width % 16 elements of a row, Apple's
-// symmetric polynomial of order 2 with 8 segments does not fold a negative input to |x|.
+// vImage piecewise gamma, polynomials and rationals (Transform.h). The rounding and the order of the checks are
+// inferred from the results of Apple's functions.
+//
+// The power function is not Apple's: float input uses exp2f(y * log2f(x)), integer input pow(). For piecewise gamma,
+// float output differs from Apple's by at most 2 ulp on every value that could be compared, 8 bit and Q12 output not at
+// all except in 2 of 65536 elements of one Q12 to Q12 image, by 1 unit. Elements known only through a hash could not be
+// measured; for 8 bit input and float output, every element of the sampled inputs is within 9 ulp.
+// Apple's power also reads inf as 2^128 and 0 as 2^-127, gives inf or NaN from 2^128 on and 0 below 2^-126; that is
+// not copied.
+// Nor is one row tail rule: in the last width % 16 elements of a row, Apple's symmetric polynomial of order 2 with 8
+// segments does not fold a negative input to |x|.
 
 #include <Accelerate/Accelerate.h>
 #include <math.h>
@@ -40,6 +48,9 @@ struct Op {
     const float *bounds;
     uint32_t order, bottomOrder, log2segments;
     bool symmetric;
+    const float *exponential, *linear;
+    float gamma, boundary;
+    int intBoundary;
 };
 
 static float load(Type type, uint32_t bits)
@@ -62,14 +73,27 @@ static uint32_t float_bits(float x)
 
 static void apply(const Op *op, const vImage_Buffer *src, const vImage_Buffer *dest)
 {
+    // results that are wider than 8 bit input are made from blocks of 8, 4 or 1 pixels read first; this shows in place
+    bool blocks = op->in == U8 && op->out != U8 && !op->top;
+    // 8 bit input has only 256 results, which do not depend on the position
+    uint32_t table[256];
+    bool lut = op->in == U8 && dest->width >= 256 / dest->height;
+    for (uint32_t i = 0; lut && i < 256; i++)
+        table[i] = op->eval(op, i, false);
     for (size_t y = 0; y < dest->height; y++) {
         const uint8_t *s = (const uint8_t *)src->data + y * src->rowBytes;
         uint8_t *d = (uint8_t *)dest->data + y * dest->rowBytes;
-        for (size_t x = 0; x < dest->width; x++) {
-            uint32_t in = 0;
-            memcpy(&in, s + x * SIZE[op->in], SIZE[op->in]);
-            uint32_t out = op->eval(op, in, x >= dest->width - dest->width % 16);
-            memcpy(d + x * SIZE[op->out], &out, SIZE[op->out]);
+        for (size_t x = 0, n; x < dest->width; x += n) {
+            size_t left = dest->width - x;
+            n = !blocks ? 1 : left >= 8 ? 8 : left >= 4 ? 4 : 1;
+            uint8_t block[8 * sizeof(float)];
+            memcpy(block, s + x * SIZE[op->in], n * SIZE[op->in]);
+            for (size_t i = 0; i < n; i++) {
+                uint32_t in = 0;
+                memcpy(&in, block + i * SIZE[op->in], SIZE[op->in]);
+                uint32_t out = lut ? table[in] : op->eval(op, in, x + i >= dest->width - dest->width % 16);
+                memcpy(d + (x + i) * SIZE[op->out], &out, SIZE[op->out]);
+            }
         }
     }
 }
@@ -158,3 +182,96 @@ vImage_Error vImagePiecewiseRational_PlanarF(const vImage_Buffer *src, const vIm
               .bounds = boundaries, .order = topOrder, .bottomOrder = bottomOrder, .log2segments = log2segments };
     return polynomial(src, dest, &op, true, flags);
 }
+
+static float power(float x, float y)
+{
+    return (float)pow(x, y);
+}
+
+// float input: Apple's results follow single precision exp2(y * log2(x)), not a correctly rounded power
+static float power_float(float x, float y)
+{
+    if (y == 0)
+        return 1;
+    if (x < 0 && y == y)
+        return 0;
+    return exp2f(y * log2f(x));
+}
+
+// v scaled and clamped to the integer range, or nan for NaN
+static float clamp_scaled(float v, float scale, float lo, float hi, float nan)
+{
+    v *= scale;
+    return v != v ? nan : v < lo ? lo : v > hi ? hi : v;
+}
+
+static uint32_t eval_piecewise(const Op *op, uint32_t in, bool tail)
+{
+    (void)tail;
+    float y = load(op->in, in), sign = 1.0f;
+    int value = op->in == Q12 ? (int16_t)in : (int)in;
+    if (op->symmetric) {
+        sign = copysignf(1.0f, y);
+        y = fabsf(y);
+        value = value < 0 ? -value : value;
+    }
+    bool upper = op->in == F32 ? y >= op->boundary : value >= op->intBoundary;
+    float a = upper ? op->exponential[0] : op->linear[0];
+    float b = upper ? op->exponential[1] : op->linear[1];
+    float t;
+    if (op->in == U8 && op->out == F32)
+        t = a * (float)in / 255.0f + b;
+    else if (op->in == F32 || (op->in == Q12 && op->out == Q12))
+        t = fmaf(a, y, b);
+    else
+        t = a * y + b;
+    float r = t;
+    if (upper)
+        r = (op->in == F32 ? power_float : power)(t, op->gamma) + op->exponential[2];
+    if (op->symmetric)
+        r = (r <= 0 ? 0 : r) * sign;
+    if (op->out == F32)
+        return float_bits(r);
+    if (op->out == Q12)
+        return (uint16_t)lrintf(clamp_scaled(r, 4096.0f, -32768, 32767, op->in == U8 ? 32767 : 0));
+    return (uint32_t)floorf(clamp_scaled(r, 255.0f, 0, 255, op->in == F32 ? 0 : 255) + 0.5f);
+}
+
+static vImage_Error piecewise(const vImage_Buffer *src, const vImage_Buffer *dest, const Op *op, vImage_Flags flags)
+{
+    if (!src || !dest || !op->exponential || !op->linear)
+        return kvImageNullPointerArgument;
+    if (src->height < dest->height || src->width < dest->width)
+        return kvImageRoiLargerThanInputBuffer;
+    bool empty = !dest->width || !dest->height;
+    // only the float input forms accept an empty destination before looking at the flags
+    if (empty && op->in == F32)
+        return kvImageNoError;
+    if (flags & ~(vImage_Flags)kvImageDoNotTile)
+        return kvImageUnknownFlagsBit;
+    if (empty)
+        return kvImageNoError;
+    if (!src->data || !dest->data)
+        return kvImageNullPointerArgument;
+    apply(op, src, dest);
+    return kvImageNoError;
+}
+
+#define PIECEWISE(name, inType, outType, Boundary, field, isSymmetric) \
+    vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, const float exponentialCoeffs[3], \
+                      const float gamma, const float linearCoeffs[2], const Boundary boundary, vImage_Flags flags) \
+    { \
+        Op op = { .eval = eval_piecewise, .in = inType, .out = outType, .symmetric = isSymmetric, \
+                  .exponential = exponentialCoeffs, .linear = linearCoeffs, .gamma = gamma, .field = boundary }; \
+        return piecewise(src, dest, &op, flags); \
+    }
+
+PIECEWISE(vImagePiecewiseGamma_Planar8, U8, U8, Pixel_8, intBoundary, false)
+PIECEWISE(vImagePiecewiseGamma_Planar8toPlanar16Q12, U8, Q12, Pixel_8, intBoundary, false)
+PIECEWISE(vImagePiecewiseGamma_Planar16Q12, Q12, Q12, Pixel_16S, intBoundary, false)
+PIECEWISE(vImagePiecewiseGamma_Planar16Q12toPlanar8, Q12, U8, Pixel_16S, intBoundary, false)
+PIECEWISE(vImagePiecewiseGamma_Planar8toPlanarF, U8, F32, Pixel_8, intBoundary, false)
+PIECEWISE(vImagePiecewiseGamma_PlanarF, F32, F32, float, boundary, false)
+PIECEWISE(vImagePiecewiseGamma_PlanarFtoPlanar8, F32, U8, float, boundary, false)
+PIECEWISE(vImageSymmetricPiecewiseGamma_Planar16Q12, Q12, Q12, Pixel_16S, intBoundary, true)
+PIECEWISE(vImageSymmetricPiecewiseGamma_PlanarF, F32, F32, float, boundary, true)
