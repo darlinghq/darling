@@ -89,7 +89,7 @@ static bool dimensions_supported(const vImage_Buffer *src, const vImage_Buffer *
 }
 
 // dest sets the size of the region processed (the top left of src), and a larger dest is an error. The horizontal
-// reflection ignores every flag bit. The vertical one refuses all but DoNotTile and GetTempBufferSize, after the size.
+// reflection ignores every flag bit. The vertical one refuses all but DoNotTile, unless GetTempBufferSize is set.
 static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags, size_t bpp,
                             bool horizontal) {
     if (!src || !dest)
@@ -103,10 +103,10 @@ static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest,
         m.ix0 = (int64_t)dest->width - 1;
         m.ixStepX = -1;
     } else {
-        if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
-            return kvImageUnknownFlagsBit;
         if (flags & kvImageGetTempBufferSize)
-            return 0;   // no temporary buffer
+            return 0;   // no temporary buffer, and no complaint about other flags
+        if (flags & ~(vImage_Flags)kvImageDoNotTile)
+            return kvImageUnknownFlagsBit;
         m.iy0 = (int64_t)dest->height - 1;
         m.iyStepY = -1;
     }

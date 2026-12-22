@@ -160,12 +160,13 @@ static void test_errors(const Format *f) {
 		CHECK(r(null, &d, 0) == kvImageNullPointerArgument);
 		CHECK(r(&s, null, 0) == kvImageNullPointerArgument);
 	}
-	// Horizontal ignores every flag bit. Vertical refuses all but DoNotTile and GetTempBufferSize, after the sizes.
+	// Horizontal ignores every flag bit. After the sizes, vertical refuses all but DoNotTile, unless GetTempBufferSize is set.
 	memset(b, UNTOUCHED, sizeof(b));
 	memset(before, UNTOUCHED, sizeof(before));
 	CHECK(f->vertical(&s, &d, 0x2000u) == kvImageUnknownFlagsBit);
 	CHECK(f->vertical(&s, &d, kvImageLeaveAlphaUnchanged) == kvImageUnknownFlagsBit);
 	CHECK(f->vertical(&s, &d, kvImageGetTempBufferSize) == 0);
+	CHECK(f->vertical(&s, &d, kvImageGetTempBufferSize | 0x2000u) == 0);
 	CHECK(memcmp(b, before, sizeof(b)) == 0);
 	vImage_Buffer larger = { b, 3, 3, 3 * f->bpp };
 	CHECK(f->vertical(&s, &larger, 0x2000u) == kvImageRoiLargerThanInputBuffer);
