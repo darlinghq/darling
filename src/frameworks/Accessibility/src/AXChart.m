@@ -44,14 +44,16 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 
 + (instancetype)valueWithNumber:(double)number
 {
-    AXDataPointValue *value = [[[self alloc] init] autorelease];
+    // The cast: -init is unavailable to callers of this class, not to its own factory methods.
+    AXDataPointValue *value = (id)[[(NSObject *)[self alloc] init] autorelease];
     value.number = number;
     return value;
 }
 
 + (instancetype)valueWithCategory:(NSString *)category
 {
-    AXDataPointValue *value = [[[self alloc] init] autorelease];
+    // The cast: -init is unavailable to callers of this class, not to its own factory methods.
+    AXDataPointValue *value = (id)[[(NSObject *)[self alloc] init] autorelease];
     value.category = category;
     return value;
 }

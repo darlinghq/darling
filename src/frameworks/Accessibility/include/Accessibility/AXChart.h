@@ -38,6 +38,9 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, assign) double number;
 @property (nonatomic, copy) NSString *category;
 
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+
 @end
 
 API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
@@ -52,7 +55,6 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 }
 
 - (instancetype)initWithX:(AXDataPointValue *)xValue y:(nullable AXDataPointValue *)yValue;
-// GUESS: no page says that additionalValues may be nil in the two initialisers below.
 - (instancetype)initWithX:(AXDataPointValue *)xValue
                         y:(nullable AXDataPointValue *)yValue
          additionalValues:(nullable NSArray<AXDataPointValue *> *)additionalValues;
@@ -66,6 +68,9 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, copy) NSArray<AXDataPointValue *> *additionalValues;
 @property (nonatomic, copy, nullable) NSString *label;
 @property (nonatomic, copy, nullable) NSAttributedString *attributedLabel;
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
 
 @end
 
@@ -91,6 +96,9 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, assign) BOOL isContinuous;
 @property (nonatomic, copy) NSArray<AXDataPoint *> *dataPoints;
 
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+
 @end
 
 API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
@@ -99,12 +107,11 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, copy) NSAttributedString *attributedTitle;
 @end
 
-// GUESS: the numbers follow the documented case order; the documentation gives none.
-// Not to be merged before they are confirmed on macOS.
+// Numbers: macOS SDK, Accessibility/AXAudiograph.h.
 typedef NS_ENUM(NSInteger, AXNumericDataAxisDescriptorScale) {
     AXScaleTypeLinear NS_SWIFT_NAME(linear),
-    AXScaleTypeLn NS_SWIFT_NAME(ln),
     AXScaleTypeLog10 NS_SWIFT_NAME(log10),
+    AXScaleTypeLn NS_SWIFT_NAME(ln),
 } NS_SWIFT_NAME(AXNumericDataAxisDescriptor.ScaleType) API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0));
 
 API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
@@ -123,12 +130,12 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 - (instancetype)initWithTitle:(NSString *)title
                    lowerBound:(double)lowerBound
                    upperBound:(double)upperBound
-            gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+            gridlinePositions:(nullable NSArray<NSNumber *> *)gridlinePositions
      valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
 - (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
                              lowerBound:(double)lowerBound
                              upperBound:(double)upperBound
-                      gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+                      gridlinePositions:(nullable NSArray<NSNumber *> *)gridlinePositions
                valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
 
 @property (nonatomic, copy) NSString *(^valueDescriptionProvider)(double);
@@ -137,6 +144,9 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, assign) double upperBound;
 @property (nonatomic, copy) NSArray<NSNumber *> *gridlinePositions;
 @property (nonatomic, assign) AXNumericDataAxisDescriptorScale scaleType;
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
 
 @end
 
@@ -155,15 +165,17 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 
 @property (nonatomic, copy) NSArray<NSString *> *categoryOrder;
 
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+
 @end
 
-// GUESS: the numbers follow the documented case order; the documentation gives none.
-// Not to be merged before they are confirmed on macOS.
+// Numbers: macOS SDK, Accessibility/AXAudiograph.h.
 typedef NS_ENUM(NSInteger, AXChartDescriptorContentDirection) {
     AXChartContentDirectionLeftToRight NS_SWIFT_NAME(leftToRight),
     AXChartContentDirectionRightToLeft NS_SWIFT_NAME(rightToLeft),
-    AXChartContentDirectionBottomToTop NS_SWIFT_NAME(bottomToTop),
     AXChartContentDirectionTopToBottom NS_SWIFT_NAME(topToBottom),
+    AXChartContentDirectionBottomToTop NS_SWIFT_NAME(bottomToTop),
     AXChartContentDirectionRadialClockwise NS_SWIFT_NAME(radialClockwise),
     AXChartContentDirectionRadialCounterClockwise NS_SWIFT_NAME(radialCounterClockwise),
 } NS_SWIFT_NAME(AXChartDescriptor.ContentDirection) API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0));
@@ -191,9 +203,8 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 - (instancetype)initWithAttributedTitle:(nullable NSAttributedString *)attributedTitle
                                 summary:(nullable NSString *)summary
                         xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
-                        yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
+                        yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
                                  series:(NSArray<AXDataSeriesDescriptor *> *)series;
-// GUESS: the initialiser pages give no nullability for additionalAxes; it follows the property.
 - (instancetype)initWithTitle:(nullable NSString *)title
                       summary:(nullable NSString *)summary
               xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
@@ -216,6 +227,9 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 @property (nonatomic, copy) NSArray<AXDataSeriesDescriptor *> *series;
 @property (nonatomic, assign) AXChartDescriptorContentDirection contentDirection;
 @property (nonatomic, assign) CGRect contentFrame;
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
 
 @end
 
