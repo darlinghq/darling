@@ -23,6 +23,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include "vImageInternal.h"
 
 #define KVIMAGE_ALL_VALID_FLAGS ( \
     kvImageLeaveAlphaUnchanged | \
@@ -126,7 +127,7 @@ static float half_to_float(uint16_t half) {
 // binary32 to binary16, rounding to nearest with ties to even (the default IEEE 754 rounding).
 // Magnitudes that round past the largest finite half become infinity, magnitudes below half of the
 // smallest subnormal become a signed zero, and a NaN stays a NaN (quiet bit set, top payload bits kept).
-static uint16_t float_to_half(float value) {
+uint16_t float_to_half(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     uint32_t sign = (bits >> 16) & 0x8000u;

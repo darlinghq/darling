@@ -10,6 +10,7 @@ add_framework(vImage
     PARENT "Accelerate"
 
     SOURCES
+        src/vImage10Bit.c
         src/vImageConvertCore.c
         src/vImageConverter.c
         src/vImageUtilities.c

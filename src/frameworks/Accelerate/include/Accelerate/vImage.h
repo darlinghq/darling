@@ -442,6 +442,82 @@ VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
     vImage_Flags flags,
     vImage_Error *error) VIMAGE_NON_NULL(1, 2);
 
+// ---- 10-bit RGB conversions (Conversion.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+
+VIMAGE_PF vImage_Error vImageConvert_RGBA1010102ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA1010102ToARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA1010102ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB2101010ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB2101010ToARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB2101010ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB2101010ToARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB2101010ToARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB2101010ToARGB8888(const vImage_Buffer *src, Pixel_8 alpha, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB2101010ToARGB16Q12(const vImage_Buffer *src, int16_t alpha, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB2101010ToARGB16U(const vImage_Buffer *src, uint16_t alpha, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB2101010ToARGBFFFF(const vImage_Buffer *src, Pixel_F alpha, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB2101010ToARGB16F(const vImage_Buffer *src, Pixel_F alpha, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888ToRGBA1010102(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888ToXRGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888ToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UToRGBA1010102(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UToXRGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                          int32_t rangeMin, int32_t rangeMax,
+                                                          const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFToXRGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                           int32_t rangeMin, int32_t rangeMax,
+                                                           const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToRGBA1010102(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToXRGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                            int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
+                                                            const uint8_t permuteMap[4], vImage_Flags flags);
+
 #ifdef __cplusplus
 }
 #endif
