@@ -46,6 +46,7 @@ if (COMPONENT_dev_gui_common)
 	darling_add_unit(pfw-RemoteXPC RemoteXPC)
 	darling_add_unit(pfw-RunningBoardServices RunningBoardServices)
 	darling_add_unit(pfw-UniversalAccess UniversalAccess)
+	darling_add_unit(pfw-AppleJPEGXL AppleJPEGXL)
 endif()
 
 # same here, except this is for stubs that Xcode needs
