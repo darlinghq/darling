@@ -42,6 +42,7 @@
 #include <HIToolbox/Lists.h>
 #include <HIToolbox/MacApplication.h>
 #include <HIToolbox/MacHelp.h>
+#include <HIToolbox/MacTextEditor.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/IBCarbonRuntime.h>
 #include <HIToolbox/Notification.h>
