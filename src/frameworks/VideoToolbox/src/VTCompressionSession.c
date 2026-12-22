@@ -914,16 +914,16 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFNumberRef n0 = CFNumberCreate(NULL, kCFNumberSInt32Type, &zero);
 	CFNumberRef nd = CFNumberCreate(NULL, kCFNumberSInt32Type, &depth);
 	CFNumberRef nq = CFNumberCreate(NULL, kCFNumberSInt32Type, &q);
-	CFDictionarySetValue(ext, CFSTR("CVFieldCount"), n1);
-	CFDictionarySetValue(ext, CFSTR("CVImageBufferChromaLocationBottomField"), CFSTR("Left"));
-	CFDictionarySetValue(ext, CFSTR("CVImageBufferChromaLocationTopField"), CFSTR("Left"));
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FieldCount, n1);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationBottomField, CFSTR("Left"));
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationTopField, CFSTR("Left"));
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Depth, nd);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FormatName, s->codecId == AV_CODEC_ID_HEVC ? CFSTR("HEVC") : CFSTR("H.264"));
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FullRangeVideo, s->fullRange ? kCFBooleanTrue : kCFBooleanFalse);
-	CFDictionarySetValue(ext, CFSTR("RevisionLevel"), n0);
-	CFDictionarySetValue(ext, CFSTR("SpatialQuality"), nq);
-	CFDictionarySetValue(ext, CFSTR("TemporalQuality"), nq);
-	CFDictionarySetValue(ext, CFSTR("Version"), n0);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_RevisionLevel, n0);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_SpatialQuality, nq);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_TemporalQuality, nq);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Version, n0);
 	if (s->codecId == AV_CODEC_ID_HEVC) {
 		CFNumberRef n8 = CFNumberCreate(NULL, kCFNumberSInt32Type, &eight);
 		CFDictionarySetValue(ext, CFSTR("BitsPerComponent"), n8);
@@ -934,7 +934,7 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 		const void *k[] = { CFSTR("HorizontalSpacing"), CFSTR("VerticalSpacing") };
 		const void *v[] = { sp, sp };
 		CFDictionaryRef par = CFDictionaryCreate(NULL, k, v, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-		CFDictionarySetValue(ext, CFSTR("CVPixelAspectRatio"), par);
+		CFDictionarySetValue(ext, kCMFormatDescriptionExtension_PixelAspectRatio, par);
 		CFRelease(par);
 		CFRelease(sp);
 	}
