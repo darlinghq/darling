@@ -593,18 +593,11 @@ int main(int argc, char ** argv)
 		// this is where we ask it to shut down nicely
 
 		char path_buf[128];
-		FILE* file;
 		pid_t launchd_pid;
-		snprintf(path_buf, sizeof(path_buf), "/proc/%d/task/%d/children", pidInit, pidInit);
-		file = fopen(path_buf, "r");
-		if (!file || fscanf(file, "%d", &launchd_pid) != 1) {
+		if (launcherFindFirstChild("/proc", pidInit, &launchd_pid) != 1) {
 			fprintf(stderr, "Failed to shutdown Darling container\n");
-			if (file) {
-				fclose(file);
-			}
 			return 1;
 		}
-		fclose(file);
 
 		// Handles on both processes, taken before the signals so that a pid
 		// reused in between cannot be mistaken for them.
