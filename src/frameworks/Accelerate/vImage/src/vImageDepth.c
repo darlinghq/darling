@@ -644,6 +644,9 @@ typedef struct { float offset, scale; } Affine;
 EACH_CHANNEL(u16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].u16 * a->scale + a->offset)
 EACH_CHANNEL(s16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].s16 * a->scale + a->offset)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // SATURATED_CLIP((v - offset) / scale), rounded to nearest with ties to even. NaN gives 0.
 static long unscale(float v, const Affine *a, float low, float high) {
     float r = rintf((v - a->offset) / a->scale);
