@@ -41,6 +41,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
+	"GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
 	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "NewHandleClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
@@ -243,16 +244,35 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems)
 	return m;
 }
 
-/* GetMCInfo(): the Menu Manager's copy of the menu color table, or NIL "if the copy fails" (Inside Macintosh:
-   Macintosh Toolbox Essentials, Menu Manager). Darling's menus take their colors from the Appearance Manager and keep
-   no table, which the Carbon Menu Manager reference also says of these calls (GetMCInfo, SetMCInfo and DisposeMCInfo no
-   longer have an effect), so there is nothing to copy: NIL. SetMCInfo and DisposeMCInfo of such a handle or of
-   NIL then have nothing to do (GUESS T7). */
+/* GetMCInfo(), SetMCInfo(menuCTbl) and DisposeMCInfo(menuCTbl): the menu color information table of Darling's Menu
+   Manager (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager). The handles are Darling's, and the records in
+   them are in the byte order of the program. */
+static const char *menu_color_call(const struct cfm_bridge_env *env, const uint32_t *args, const char *name, uint32_t *r3)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
+
+	return carbon(env, name, name, a, r3);
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo)
 {
-	(void)env; (void)args;
-	*result = 0;
-	return NULL;
+	return menu_color_call(env, args, "GetMCInfo", result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_mcinfo)
+{
+	uint32_t ignored;
+
+	(void)result;
+	return menu_color_call(env, args, "SetMCInfo", &ignored);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_dispose_mcinfo)
+{
+	uint32_t ignored;
+
+	(void)result;
+	return menu_color_call(env, args, "DisposeMCInfo", &ignored);
 }
 
 /* ---- Window Manager ---- */

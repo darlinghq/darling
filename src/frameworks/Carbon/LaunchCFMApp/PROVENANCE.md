@@ -81,8 +81,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   public archive; no binary was read.
 - `cfm_toolbox.c`, the menu color, memory, font and text calls (GetMCInfo, SetMCInfo, DisposeMCInfo, ApplicationZone,
   LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
-  information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
-  longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
+  information table and the three calls that copy, set and dispose of it; they are Darling's Menu Manager's), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
   and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
   (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for

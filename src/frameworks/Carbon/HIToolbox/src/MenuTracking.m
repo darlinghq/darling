@@ -61,6 +61,7 @@
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
+#include "MenuColorTable.h"
 
 // ---------------------------------------------------------------------------------------
 // Windows
@@ -523,14 +524,11 @@ static void drawLogo(CGContextRef ctx, CGFloat x, CGFloat baseline)
 
 // Draws the text with its left edge at x and the vertical middle of the line at midY, in the context
 // with the origin at the top-left
-static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+static void drawTextColor(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
-	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, gray, alpha, rightAligned))
+	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, color, rightAligned))
 		return;
 
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
-	CGFloat components[2] = { gray, alpha };
-	CGColorRef color = CGColorCreate(space, components);
 	CGFloat pen = rightAligned ? x - textWidth(text) : x;
 	CGFloat baseline = midY + (CTFontGetAscent(menuFont()) - CTFontGetDescent(menuFont())) / 2;
 
@@ -564,6 +562,15 @@ static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY
 		CFRelease(part);
 		pen += width;
 	}
+}
+
+static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+{
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+	CGFloat components[2] = { gray, alpha };
+	CGColorRef color = CGColorCreate(space, components);
+
+	drawTextColor(ctx, text, x, midY, color, rightAligned);
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 }
@@ -717,20 +724,56 @@ static uint8_t* bitmapPixel(struct MenuWindow* win, size_t x, size_t y)
 }
 
 // The text of a disabled item of the classic screen is dimmed as the Menu Manager of the classic Mac OS dims it: every other pixel
-// is white, in a checkerboard (Inside Macintosh volume I, Menu Manager: a disabled item is dimmed)
-static void dimRect(struct MenuWindow* win, CGRect rect)
+// takes the background color (white), in a checkerboard (Inside Macintosh volume I, Menu Manager: a disabled item is dimmed)
+static void dimRect(struct MenuWindow* win, CGRect rect, CGFloat red, CGFloat green, CGFloat blue)
 {
+	// (the bitmap's bytes are B, G, R, A)
+	const uint8_t pixel[4] = { (uint8_t) (blue * 255), (uint8_t) (green * 255), (uint8_t) (red * 255), 0xFF };
+
 	CGContextFlush(win->bitmap);
 	for (size_t y = (size_t) MAX(rect.origin.y, 0); y < (size_t) MIN(rect.origin.y + rect.size.height, win->height); y++)
 		for (size_t x = (size_t) MAX(rect.origin.x, 0); x < (size_t) MIN(rect.origin.x + rect.size.width, win->width); x++)
 			if ((x + y) & 1)
-				memset(bitmapPixel(win, x, y), 0xFF, 4);
+				memcpy(bitmapPixel(win, x, y), pixel, 4);
 }
 
 static void fillGray(CGContextRef ctx, CGRect rect, CGFloat gray)
 {
 	CGContextSetGrayFillColor(ctx, gray, 1);
 	CGContextFillRect(ctx, rect);
+}
+
+// A color of the classic screen: the one of the menu color information table, or the standard black or white
+struct MenuInk
+{
+	CGFloat red, green, blue;
+};
+
+static struct MenuInk menuInk(MenuRef menu, MenuItemIndex item, enum MCTablePart part, CGFloat standard)
+{
+	struct MenuInk ink = { standard, standard, standard };
+
+#if !__LP64__
+	RGBColor color;
+
+	if (_HIMenuColor(menu ? GetMenuID(menu) : 0, item, part, &color))
+		ink = (struct MenuInk) { color.red / 65535.0, color.green / 65535.0, color.blue / 65535.0 };
+#endif
+	return ink;
+}
+
+static void fillInk(CGContextRef ctx, CGRect rect, struct MenuInk ink)
+{
+	CGContextSetRGBFillColor(ctx, ink.red, ink.green, ink.blue, 1);
+	CGContextFillRect(ctx, rect);
+}
+
+static void drawInkText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, struct MenuInk ink, CGFloat alpha, bool rightAligned)
+{
+	CGColorRef color = CGColorCreateGenericRGB(ink.red, ink.green, ink.blue, alpha);
+
+	drawTextColor(ctx, text, x, midY, color, rightAligned);
+	CGColorRelease(color);
 }
 
 // A menu of the classic screen (Inside Macintosh volume I, Menu Manager): white, a one-pixel black outline and a one-pixel shadow
@@ -743,7 +786,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 	CGContextClearRect(ctx, CGRectMake(0, 0, win->width, win->height));
 	fillGray(ctx, CGRectMake(1, 1, w - 1, h - 1), 0);	// the shadow
 	fillGray(ctx, CGRectMake(0, 0, w - 1, h - 1), 0);	// the outline
-	fillGray(ctx, CGRectMake(1, 1, w - 3, h - 3), 1);
+	struct MenuInk background = menuInk(menu, 0, kMCPartMenu, 1);
+
+	fillInk(ctx, CGRectMake(1, 1, w - 3, h - 3), background);
 	for (ItemCount i = 0; i < layout->count; i++)
 	{
 		struct HIMenuItemInfo info;
@@ -765,29 +810,36 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 		}
 
 		bool selected = !disabled && hilited == i + 1;
-		CGFloat ink = selected ? 1 : 0;
+		MenuItemIndex index = (MenuItemIndex) (i + 1);
+		struct MenuInk markInk = menuInk(menu, index, kMCPartMark, 0);
+		struct MenuInk textInk = menuInk(menu, index, kMCPartText, 0);
+		struct MenuInk keyInk = menuInk(menu, index, kMCPartKey, 0);
 
+		// The chosen item is inverted: the background color on the color of its text
 		if (selected)
-			fillGray(ctx, itemRect, 0);
+		{
+			fillInk(ctx, itemRect, textInk);
+			markInk = textInk = keyInk = background;
+		}
 		if (info.mark)
 		{
 			UniChar mark = info.mark == checkMark ? 0x2713 : (UniChar) info.mark;
 			CFStringRef text = CFStringCreateWithCharacters(NULL, &mark, 1);
 
-			drawText(ctx, text, 4, mid, ink, 1, false);
+			drawInkText(ctx, text, 4, mid, markInk, 1, false);
 			CFRelease(text);
 		}
-		drawText(ctx, info.title, 14 + info.indent * 12, mid, ink, 1, false);
+		drawInkText(ctx, info.title, 14 + info.indent * 12, mid, textInk, 1, false);
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
 		{
-			drawText(ctx, key, w - (info.submenu ? 30 : 8), mid, ink, 1, true);
+			drawInkText(ctx, key, w - (info.submenu ? 30 : 8), mid, keyInk, 1, true);
 			CFRelease(key);
 		}
 		if (disabled)
-			dimRect(win, itemRect);
+			dimRect(win, itemRect, background.red, background.green, background.blue);
 	}
 }
 
@@ -912,16 +964,23 @@ static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titl
 	CGFloat height = barHeight();
 
 	CGContextClearRect(ctx, CGRectMake(0, 0, width, height));
-	fillGray(ctx, CGRectMake(0, 0, width, height), 1);
+	struct MenuInk background = menuInk(NULL, 0, kMCPartBar, 1);
+
+	fillInk(ctx, CGRectMake(0, 0, width, height), background);
 	fillGray(ctx, CGRectMake(0, height - 1, width, 1), 0);
 	for (ItemCount i = 0; i < count; i++)
 	{
 		bool isSelected = titles[i].menu == selected || (!selected && _HIHilitedMenuID() != 0 && GetMenuID(titles[i].menu) == _HIHilitedMenuID());
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
+		struct MenuInk ink = menuInk(titles[i].menu, 0, kMCPartTitle, 0);
+
 		if (isSelected)
-			fillGray(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), 0);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, isSelected ? 1 : 0, disabled ? 0.5 : 1, false);
+		{
+			fillInk(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), ink);
+			ink = background;
+		}
+		drawInkText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, ink, disabled ? 0.5 : 1, false);
 	}
 }
 
@@ -1605,6 +1664,14 @@ static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
 
 // The pointer is over the point (or the keyboard moved to an item): updates the highlight, and
 // opens or closes the submenus
+// MenuChoice(): the menu and item under the pointer, a disabled item too; item 0 in the menu bar and outside the menus
+static void noteChoice(MenuRef menu, MenuItemIndex item)
+{
+#if !__LP64__
+	_HISetMenuChoice(menu ? GetMenuID(menu) : 0, item);
+#endif
+}
+
 static void trackPoint(struct Tracking* tracking, CGPoint point)
 {
 	tracking->pointer = point;
@@ -1612,6 +1679,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 
 	if (title != (ItemCount) -1)
 	{
+		noteChoice(tracking->titles[title].menu, 0);
 		if (tracking->titles[title].menu != tracking->barSelected)
 			openBarMenu(tracking, title);
 		else if (tracking->depth > 0)
@@ -1631,6 +1699,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 			chooseDefined(level, point);
 			if (level->hilited == 0)
 				continue;
+			noteChoice(level->menu, level->hilited);
 			closeLevels(tracking, depth + 1);
 			if (level->hilited != before)
 				_HISendMenuEvent(kEventMenuTargetItem, level->menu, level->hilited, false, false);
@@ -1641,6 +1710,8 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 
 		if (item == 0)
 			continue;
+
+		noteChoice(level->menu, item);
 
 		struct HIMenuItemInfo info;
 
@@ -1666,6 +1737,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 	}
 
 	// Outside every menu: nothing is highlighted in the deepest level
+	noteChoice(tracking->depth > 0 ? tracking->levels[tracking->depth - 1].menu : NULL, 0);
 	if (tracking->depth > 0)
 		setHilite(tracking, tracking->depth - 1, 0);
 }
@@ -1824,6 +1896,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 	}
 
 	_HISendMenuEvent(kEventMenuBeginTracking, tracking->root, 0, false, false);
+	noteChoice(NULL, 0);
 	trackPoint(tracking, start);
 
 	while (!tracking->done)

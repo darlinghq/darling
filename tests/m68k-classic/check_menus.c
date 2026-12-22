@@ -42,6 +42,8 @@ int main(void)
 
 	CHECK("the Menu Manager's traps", classic_menus_trap(0xA930) && classic_menus_trap(0xA93C) && classic_menus_trap(0xA94D)
 		&& classic_menus_trap(0xA95F) && classic_menus_trap(0xAA66));
+	CHECK("the menu color table's traps (their table is mirrored in MenuCInfo)", classic_menus_trap(0xAA60) && classic_menus_trap(0xAA61)
+		&& classic_menus_trap(0xAA62) && classic_menus_trap(0xAA63) && classic_menus_trap(0xAA64) && classic_menus_trap(0xAA65));
 	CHECK("the event calls", classic_menus_trap(0xA860) && classic_menus_trap(0xA970) && classic_menus_trap(0xA971));
 	CHECK("not QuickDraw, not the Memory Manager (an OS trap), not the Window Manager", !classic_menus_trap(0xA893) && !classic_menus_trap(0xA122)
 		&& !classic_menus_trap(0xA913) && !classic_menus_trap(0xA960));

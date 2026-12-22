@@ -435,8 +435,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "StandardGetFile", cfm_tb_standard_get_file },
 	{ "InterfaceLib", "StandardPutFile", cfm_tb_standard_put_file },
 	{ "InterfaceLib", "GetMCInfo", cfm_tb_get_mcinfo },
-	{ "InterfaceLib", "SetMCInfo", nothing_to_do },  /* the menu color table does not exist (GUESS T7) */
-	{ "InterfaceLib", "DisposeMCInfo", nothing_to_do },
+	{ "InterfaceLib", "SetMCInfo", cfm_tb_set_mcinfo },
+	{ "InterfaceLib", "DisposeMCInfo", cfm_tb_dispose_mcinfo },
 	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
