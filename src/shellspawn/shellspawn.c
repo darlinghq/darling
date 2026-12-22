@@ -64,6 +64,8 @@ static const char* const sessionVariables[] = {
 	"PULSE_RUNTIME_PATH",
 	"PULSE_COOKIE",
 };
+extern char** environ;
+
 void setupSigchild(void);
 void restoreSigchild(void);
 void reapAll(void);
@@ -302,6 +304,12 @@ void spawnShell(int fd)
 						free(param);
 					}
 				}
+				break;
+			}
+			case SHELLSPAWN_CLEARENV:
+			{
+				environ[0] = NULL;
+				free(param);
 				break;
 			}
 			case SHELLSPAWN_CHDIR:
