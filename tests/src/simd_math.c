@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// <simd/simd.h>: element-wise functions, geometry, matrix products, inverse
+// <simd/simd.h>: element-wise functions, rounding, geometry, matrix products, inverse
 // and determinant, identity constants and quaternions, checked against
 // values worked out by hand from the documented definitions.
 // Prints PASS, or one FAIL line per failed check; the exit code is the
@@ -53,6 +53,29 @@ static void test_elementwise(void)
 		CHECK(near_f(simd_clamp(n, lo, hi).x, 0.0f) && near_f(simd_clamp(n, lo, hi).y, 1.0f));
 	}
 	CHECK(near_d(simd_fract(2.75), 0.75) && near_d(simd_clamp(5.0, 0.0, 1.0), 1.0));
+}
+
+#define CHECK_ROUNDING(V, N)                                                  \
+	do {                                                                  \
+		const double in[4] = {-1.5, 0.5, 2.25, -2.75};                \
+		const double up[4] = {-1, 1, 3, -2};                          \
+		const double down[4] = {-2, 0, 2, -3};                        \
+		const double zero[4] = {-1, 0, 2, -2};                        \
+		V v;                                                          \
+		for (int i = 0; i < N; i++) v[i] = in[i];                     \
+		V c = __tg_ceil(v), f = __tg_floor(v), t = __tg_trunc(v);     \
+		for (int i = 0; i < N; i++)                                   \
+			CHECK(c[i] == up[i] && f[i] == down[i] && t[i] == zero[i]); \
+	} while (0)
+
+static void test_rounding(void)
+{
+	CHECK_ROUNDING(simd_float2, 2);
+	CHECK_ROUNDING(simd_float3, 3);
+	CHECK_ROUNDING(simd_float4, 4);
+	CHECK_ROUNDING(simd_double2, 2);
+	CHECK_ROUNDING(simd_double3, 3);
+	CHECK_ROUNDING(simd_double4, 4);
 }
 
 static void test_geometry(void)
@@ -209,6 +232,7 @@ static void test_quaternion(void)
 int main(void)
 {
 	test_elementwise();
+	test_rounding();
 	test_geometry();
 	test_matrix();
 	test_quaternion();
