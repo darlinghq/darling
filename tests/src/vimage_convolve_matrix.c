@@ -554,6 +554,254 @@ static void test_in_place(void) {
     free(dest.data);
 }
 
+// ---- matrix multiply ----
+
+#define MATRIX_FUNCS(X) \
+    X(MatrixMultiply_Planar16S, S16) X(MatrixMultiply_Planar8, U8) X(MatrixMultiply_PlanarF, F32) \
+    X(MatrixMultiply_ARGB8888, U8) X(MatrixMultiply_ARGBFFFF, F32) X(MatrixMultiply_ARGB8888ToPlanar8, U8) \
+    X(MatrixMultiply_ARGBFFFFToPlanarF, F32)
+#define AS_MATRIX_ENUM(name, type) F_##name,
+typedef enum { MATRIX_FUNCS(AS_MATRIX_ENUM) } Matrix;
+#define AS_MATRIX_INFO(name, type) { #name, type },
+static const struct { const char *name; Type type; } matrix_info[] = { MATRIX_FUNCS(AS_MATRIX_INFO) };
+
+static const struct { Matrix fn; uint32_t ns, nd; int kind; int32_t div; int pre, post; Image img; uint64_t hash; }
+matrix_cases[] = {
+    {F_MatrixMultiply_Planar16S, 3, 3, 2, 16, 1, 0, IMG_noise, 0x1c9d8de6b7b3ebe0ULL},
+    {F_MatrixMultiply_Planar16S, 1, 3, 2, 16, 0, 0, IMG_noise, 0x58dfd80a8fc09d8cULL},
+    {F_MatrixMultiply_Planar16S, 3, 3, 4, 7, 1, 1, IMG_noise, 0x6472c673ceef140aULL},
+    {F_MatrixMultiply_Planar16S, 4, 4, 5, 256, 1, 1, IMG_wide, 0x6332c3993bfcb5dbULL},
+    {F_MatrixMultiply_Planar8, 3, 2, 2, 16, 0, 0, IMG_noise, 0xd569bf5f2ae48267ULL},
+    {F_MatrixMultiply_Planar8, 1, 4, 2, 16, 0, 0, IMG_noise, 0x02928191393db10dULL},
+    {F_MatrixMultiply_Planar8, 3, 3, 4, -4, 1, 0, IMG_noise, 0x33730309afe57fa0ULL},
+    {F_MatrixMultiply_Planar8, 3, 3, 4, 0, 1, 1, IMG_noise, 0x384df9646b4bca76ULL},
+    {F_MatrixMultiply_PlanarF, 1, 1, 2, 0, 0, 0, IMG_noise, 0x25d637ba235a6430ULL},
+    {F_MatrixMultiply_PlanarF, 3, 3, 2, 0, 1, 0, IMG_noise, 0x6037305f27f18c1eULL},
+    {F_MatrixMultiply_PlanarF, 4, 4, 2, 0, 0, 0, IMG_noise, 0x6d143dd714ab3564ULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 4, 256, 1, 1, IMG_noise, 0x7b5b04d1adc6192dULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 5, 256, 1, 1, IMG_wide, 0x2f198a061949cf9bULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 4, 7, 1, 1, IMG_noise, 0xaa96a7a02d255034ULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 2, 7, 0, 0, IMG_noise, 0x58858446c8b14d21ULL},
+    // Divisors of 0, 1 and others whose results depend on how the end of a row is computed.
+    {F_MatrixMultiply_Planar8, 3, 3, 2, 1, 0, 1, IMG_noise, 0xcdf0bbe8ece12c45ULL},
+    {F_MatrixMultiply_Planar8, 3, 3, 2, 7, 0, 0, IMG_noise, 0x2aea9b73a61e001aULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 2, 0, 0, 0, IMG_noise, 0x9c0951012ef1109eULL},
+    {F_MatrixMultiply_ARGB8888, 4, 4, 2, -1, 0, 1, IMG_noise, 0x7c2e0e4308002565ULL},
+    {F_MatrixMultiply_ARGBFFFF, 4, 4, 2, 0, 1, 1, IMG_noise, 0xb2ee58b1319080c8ULL},
+    {F_MatrixMultiply_ARGBFFFF, 4, 4, 2, 0, 0, 0, IMG_noise, 0x5b8563d747986ddfULL},
+    {F_MatrixMultiply_ARGBFFFF, 4, 4, 2, 0, 1, 0, IMG_noise, 0x77047fe0a3068be2ULL},
+    {F_MatrixMultiply_ARGBFFFF, 4, 4, 4, 0, 1, 1, IMG_noise, 0x2b987f74e8c87f64ULL},
+    {F_MatrixMultiply_ARGB8888ToPlanar8, 4, 1, 4, 256, 1, 1, IMG_noise, 0x2bbd3c3c27a6502dULL},
+    {F_MatrixMultiply_ARGB8888ToPlanar8, 4, 1, 4, 1, 1, 0, IMG_noise, 0x1a693bd41a9cb7e3ULL},
+    {F_MatrixMultiply_ARGBFFFFToPlanarF, 4, 1, 4, 0, 1, 1, IMG_noise, 0x740da78a2ccd0f9eULL},
+};
+
+// The probe's matrices: kind 2 is "mixed", 4 is "random", 5 is "max".
+static void test_matrices(void) {
+    for (size_t n = 0; n < sizeof(matrix_cases) / sizeof(matrix_cases[0]); n++) {
+        Matrix fn = matrix_cases[n].fn;
+        Type t = matrix_info[fn].type;
+        uint32_t ns = matrix_cases[n].ns, nd = matrix_cases[n].nd;
+        int kind = matrix_cases[n].kind, top = fn >= F_MatrixMultiply_ARGB8888ToPlanar8;
+        int argb = fn == F_MatrixMultiply_ARGB8888 || fn == F_MatrixMultiply_ARGBFFFF;
+        int planar = fn < F_MatrixMultiply_ARGB8888;
+        int16_t m[25] = { 0 }, pre[5];
+        int32_t post[5];
+        float fm[25] = { 0 }, fpre[5], fpost[5];
+        g_name = matrix_info[fn].name;
+        seed(900 + kind);
+        for (int s = 0; s < 5; s++) {
+            for (int d = 0; d < 5; d++) {
+                int i = top ? s : s * (int)nd + d, dd = top ? 0 : d, v;
+                if (i >= 25 || (top && d))
+                    continue;
+                if (kind == 2)
+                    v = (s * 7 + dd * 3 + 1) % 11 * 19 - 77;
+                else if (kind == 4)
+                    v = (int)(rnd() % 601) - 250;
+                else
+                    v = 32767;
+                m[i] = (int16_t)v;
+                fm[i] = kind == 5 ? (i % 2 ? -1e7f : 1e7f) + 0.1f * i : m[i] / 197.0f;
+            }
+        }
+        for (int i = 0; i < 5; i++) {
+            pre[i] = kind == 5 ? 32767 : -16 * (i + 1) + (i == 2 ? 200 : 0);
+            post[i] = kind == 5 ? 100000 : 1000 * (i + 1) - 2500 + 3 * i;
+            fpre[i] = -0.1f * (i + 1) + (i == 2 ? 1.3f : 0);
+            fpost[i] = 0.25f * i - 0.3f;
+        }
+
+        size_t sc = planar ? 1 : 4, dc = argb ? 4 : 1;
+        vImage_Buffer src[5], dest[5];
+        const vImage_Buffer *srcs[5], *dests[5];
+        for (int i = 0; i < 5; i++) {
+            src[i] = image(t, sc, 67, 37);
+            dest[i] = image(t, dc, 67, 37);
+            fill(src[i], matrix_cases[n].img, t, sc, 55 + 11 * i);
+            srcs[i] = &src[i];
+            dests[i] = &dest[i];
+        }
+        const int16_t *p = matrix_cases[n].pre ? pre : NULL;
+        const int32_t *q = matrix_cases[n].post ? post : NULL;
+        const float *fp = matrix_cases[n].pre ? fpre : NULL, *fq = matrix_cases[n].post ? fpost : NULL;
+        int32_t div = matrix_cases[n].div;
+        vImage_Error error = -1;
+        switch (fn) {
+        case F_MatrixMultiply_Planar16S:
+            error = vImageMatrixMultiply_Planar16S(srcs, dests, ns, nd, m, div, p, q, 0);
+            break;
+        case F_MatrixMultiply_Planar8:
+            error = vImageMatrixMultiply_Planar8(srcs, dests, ns, nd, m, div, p, q, 0);
+            break;
+        case F_MatrixMultiply_PlanarF:
+            error = vImageMatrixMultiply_PlanarF(srcs, dests, ns, nd, fm, fp, fq, 0);
+            break;
+        case F_MatrixMultiply_ARGB8888:
+            error = vImageMatrixMultiply_ARGB8888(&src[0], &dest[0], m, div, p, q, 0);
+            break;
+        case F_MatrixMultiply_ARGBFFFF:
+            error = vImageMatrixMultiply_ARGBFFFF(&src[0], &dest[0], fm, fp, fq, 0);
+            break;
+        case F_MatrixMultiply_ARGB8888ToPlanar8:
+            error = vImageMatrixMultiply_ARGB8888ToPlanar8(&src[0], &dest[0], m, div, p, q ? q[0] : 0, 0);
+            break;
+        case F_MatrixMultiply_ARGBFFFFToPlanarF:
+            error = vImageMatrixMultiply_ARGBFFFFToPlanarF(&src[0], &dest[0], fm, fp, fq ? fq[0] : 0, 0);
+            break;
+        }
+        CHECK(error == kvImageNoError);
+        uint64_t h = HASH_START;
+        size_t used = 67 * dc * SIZES[t];
+        for (uint32_t d = 0; d < (planar ? nd : 1); d++) {
+            h = hash_rows(h, dest[d], used);
+            check_guards(dest[d], used);
+        }
+        int before = g_failures;
+        CHECK(h == matrix_cases[n].hash);
+        if (g_failures != before)
+            printf("  matrix case %zu\n", n);
+        for (int i = 0; i < 5; i++) {
+            free(src[i].data);
+            free(dest[i].data);
+        }
+    }
+}
+
+static void test_matrix_values(void) {
+    g_name = "matrix values";
+    // ARGBFFFF with small integers, where no order of additions can matter; in place.
+    float pixel[4] = { 1, 2, 3, 4 };
+    const float matrix[16] = { 1, 0, 0, 2,  0, 1, 0, 0,  0, 1, 1, 0,  0, 0, 0, 1 };
+    const float pre[4] = { 1, 0, 0, 0 }, post[4] = { 0, 0, 0, 10 };
+    vImage_Buffer f = { pixel, 1, 1, sizeof(pixel) };
+    CHECK(vImageMatrixMultiply_ARGBFFFF(&f, &f, matrix, pre, post, 0) == 0);
+    CHECK(pixel[0] == 2 && pixel[1] == 5 && pixel[2] == 3 && pixel[3] == 18);
+
+    // One rule for every pixel where Apple's has special cases: PlanarF bias stride and Planar16S negative divisor.
+    float in[3] = { 0 }, out = 0;
+    vImage_Buffer fs[3] = { { &in[0], 1, 1, 4 }, { &in[1], 1, 1, 4 }, { &in[2], 1, 1, 4 } }, fd = { &out, 1, 1, 4 };
+    const vImage_Buffer *fsrcs[3] = { &fs[0], &fs[1], &fs[2] }, *fdests[1] = { &fd };
+    const float column[3] = { 3, 5, 7 }, fbias[3] = { 1, 10, 100 };
+    CHECK(vImageMatrixMultiply_PlanarF(fsrcs, fdests, 3, 1, column, fbias, NULL, 0) == 0);
+    CHECK(out == 753);
+    int16_t s16 = 100, r16 = 0;
+    const int16_t unit[1] = { 1 };
+    vImage_Buffer ss = { &s16, 1, 1, 2 }, sd = { &r16, 1, 1, 2 };
+    const vImage_Buffer *ssrcs[1] = { &ss }, *sdests[1] = { &sd };
+    CHECK(vImageMatrixMultiply_Planar16S(ssrcs, sdests, 1, 1, unit, -2, NULL, NULL, 0) == 0);
+    CHECK(r16 == -49);
+    uint8_t b = 100, r = 0;
+    vImage_Buffer bs = { &b, 1, 1, 1 }, bd = { &r, 1, 1, 1 };
+    const vImage_Buffer *bsrcs[1] = { &bs }, *bdests[1] = { &bd };
+    CHECK(vImageMatrixMultiply_Planar8(bsrcs, bdests, 1, 1, unit, 1, NULL, NULL, 0) == 0);
+    CHECK(r == 100);
+}
+
+// The reciprocal estimate of 1 gives 99 for 100 / 1; the end of a row divides exactly. That the end starts at the last
+// multiple of 16, and for each Planar8 destination at its own width, is our choice: the probe does not settle it.
+static void test_matrix_row_end(void) {
+    g_name = "matrix row end";
+    uint8_t in[76], out[76];
+    memset(in, 100, sizeof(in));
+    const int16_t unit[1] = { 1 };
+    const size_t widths[] = { 15, 19 };
+    for (size_t n = 0; n < 2; n++) {
+        size_t width = widths[n], vectorPart = width & ~(size_t)15;
+        vImage_Buffer src = { in, 1, width, width }, dest = { out, 1, width, width };
+        const vImage_Buffer *srcs[1] = { &src }, *dests[1] = { &dest };
+        CHECK(vImageMatrixMultiply_Planar8(srcs, dests, 1, 1, unit, 1, NULL, NULL, 0) == 0);
+        for (size_t x = 0; x < width; x++)
+            CHECK(out[x] == (x < vectorPart ? 99 : 100));
+    }
+
+    // Two destinations of 5 and 16 pixels: the first is all row end, the second has none.
+    const int16_t both[2] = { 1, 1 };
+    vImage_Buffer wide = { in, 1, 16, 16 }, narrow = { out, 1, 5, 5 }, full = { out + 5, 1, 16, 16 };
+    const vImage_Buffer *one_src[1] = { &wide }, *two_dests[2] = { &narrow, &full };
+    CHECK(vImageMatrixMultiply_Planar8(one_src, two_dests, 1, 2, both, 1, NULL, NULL, 0) == 0);
+    for (size_t x = 0; x < 21; x++)
+        CHECK(out[x] == (x < 5 ? 100 : 99));
+
+    // Three ARGB pixels: the last one is exact for a divisor of 1, and 0 for a divisor of 0 or below.
+    const int16_t identity[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    const int16_t negated[16] = { -1, 0, 0, 0,  0, -1, 0, 0,  0, 0, -1, 0,  0, 0, 0, -1 };
+    const struct { const int16_t *matrix; int32_t divisor; uint8_t first, last; } rows[] = {
+        { identity, 1, 99, 100 }, { identity, 0, 99, 0 }, { negated, -1, 99, 0 },
+    };
+    vImage_Buffer src = { in, 1, 3, 12 }, dest = { out, 1, 3, 12 };
+    for (size_t n = 0; n < sizeof(rows) / sizeof(rows[0]); n++) {
+        CHECK(vImageMatrixMultiply_ARGB8888(&src, &dest, rows[n].matrix, rows[n].divisor, NULL, NULL, 0) == 0);
+        for (size_t i = 0; i < 12; i++)
+            CHECK(out[i] == (i < 8 ? rows[n].first : rows[n].last));
+    }
+
+    // ARGBFFFF: 1e8 - 1e8 with a bias of 1 gives 0 when the bias is added first, as in the first four of seven
+    // pixels, and 1 when it is added last, as in the other three.
+    const float cancel[16] = { 1e8f, 0, 0, 0,  -1e8f, 0, 0, 0 }, one[4] = { 1, 0, 0, 0 };
+    float fin[28], fout[28];
+    for (size_t i = 0; i < 28; i++)
+        fin[i] = i % 4 < 2;
+    vImage_Buffer fsrc = { fin, 1, 7, sizeof(fin) }, fdest = { fout, 1, 7, sizeof(fout) };
+    CHECK(vImageMatrixMultiply_ARGBFFFF(&fsrc, &fdest, cancel, NULL, one, 0) == 0);
+    for (size_t x = 0; x < 7; x++)
+        CHECK(fout[4 * x] == (x < 4 ? 0 : 1));
+}
+
+// A dest smaller than its sources, and the errors.
+static void test_matrix_geometry(void) {
+    g_name = "matrix geometry";
+    const int16_t m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    const float fm[4] = { 1, 1, 1, 1 };
+    vImage_Buffer src = image(U8, 4, 8, 6), dest = image(U8, 4, 5, 3), big = dest, none = dest;
+    big.width = 9;
+    none.width = 0;
+    fill(src, IMG_noise, U8, 4, 55);
+    const vImage_Buffer *srcs[2] = { &src, &src }, *dests[2] = { &dest, &none };
+
+    CHECK(vImageMatrixMultiply_ARGB8888(&src, &big, m, 2, NULL, NULL, 0) == kvImageRoiLargerThanInputBuffer);
+    CHECK(vImageMatrixMultiply_ARGB8888(&src, NULL, m, 2, NULL, NULL, 0) == kvImageNullPointerArgument);
+    CHECK(vImageMatrixMultiply_ARGB8888(&src, &dest, NULL, 2, NULL, NULL, 0) == kvImageNullPointerArgument);
+    CHECK(vImageMatrixMultiply_ARGB8888(&src, &none, NULL, 2, NULL, NULL, 0) == kvImageNoError);
+    CHECK(vImageMatrixMultiply_Planar8(NULL, NULL, 0, 1, m, 1, NULL, NULL, 0) == kvImageInvalidKernelSize);
+    CHECK(vImageMatrixMultiply_Planar16S(srcs, dests, 2, 2, m, 1, NULL, NULL, 0) == kvImageBufferSizeMismatch);
+    CHECK(vImageMatrixMultiply_PlanarF(srcs, dests, 2, 1, fm, NULL, NULL, kvImageLeaveAlphaUnchanged) ==
+          kvImageUnknownFlagsBit);
+    CHECK(vImageMatrixMultiply_ARGB8888ToPlanar8(&src, &dest, m, 1, NULL, 0, kvImageEdgeExtend) ==
+          kvImageUnknownFlagsBit);
+    CHECK(vImageMatrixMultiply_ARGB8888ToPlanar8(&src, &dest, m, 1, NULL, 0, kvImageGetTempBufferSize) == 0);
+    check_guards(dest, 0);
+
+    // A divisor of 256 and a matrix of 256s copy the top left 5x3 pixels.
+    const int16_t identity[16] = { 256, 0, 0, 0,  0, 256, 0, 0,  0, 0, 256, 0,  0, 0, 0, 256 };
+    CHECK(vImageMatrixMultiply_ARGB8888(&src, &dest, identity, 256, NULL, NULL, 0) == 0);
+    for (size_t y = 0; y < 3; y++)
+        CHECK(memcmp((uint8_t *)dest.data + y * dest.rowBytes, (uint8_t *)src.data + y * src.rowBytes, 20) == 0);
+    check_guards(dest, 20);
+    free(src.data);
+    free(dest.data);
+}
+
 int main(void) {
     test_integer_convolutions();
     test_float_convolutions();
@@ -563,6 +811,10 @@ int main(void) {
     test_corners();
     test_convolution_errors();
     test_in_place();
+    test_matrices();
+    test_matrix_values();
+    test_matrix_row_end();
+    test_matrix_geometry();
     printf("vimage_convolve_matrix_7c41: %s (%d failures)\n", g_failures ? "FAILED" : "PASS", g_failures);
     return g_failures != 0;
 }
