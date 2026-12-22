@@ -1244,6 +1244,20 @@ ParseTable	darling	classic_init.c: FillParseTable of the font script (GUESS SM1)
 LongSecondsToDate	darling	CarbonCore: the date of 64-bit seconds (GUESS SM1)	ptrs=none
 InitDateCache	darling	CarbonCore: the 512-byte date cache of the parsing calls (GUESS SM1)	ptrs=none
 FillParseTable	darling	CarbonCore: the Roman script has an all-zero table (GUESS SM1)	ptrs=none
+StringToDate	darling	CarbonCore: dates from text by itl0 and itl1 (GUESS ST1)	ptrs=none,none
+StringToTime	darling	CarbonCore: times from text by itl0 (GUESS ST1)	ptrs=none,none
+ToggleDate	darling	CarbonCore: one field of a date stepped or typed (GUESS ST1)	ptrs=none sign=ok
+StringToFormatRec	darling	CarbonCore: the canonical form of a number format (GUESS ST1)	ptrs=none
+StringToExtended	darling	CarbonCore: a number from text in a format (GUESS ST1)	ptrs=none
+ExtendedToString	darling	CarbonCore: a number as text in a format (GUESS ST1)	ptrs=none
+FindWord	darling	CarbonCore: FindWordBreaks of the system script (GUESS ST1)	ptrs=none
+Transliterate	darling	CarbonCore: TransliterateText of the system script (GUESS ST1)
+ReplaceText	darling	CarbonCore: the matches of a key replaced in a handle (GUESS ST1)
+Pixel2Char	darling	QuickDraw: PixelToChar with whole-pixel slop (GUESS ST1)
+Char2Pixel	darling	QuickDraw: CharToPixel with whole-pixel slop (GUESS ST1)
+DrawJust	darling	QuickDraw: DrawJustified with whole-pixel slop (GUESS ST1)
+MeasureJust	darling	QuickDraw: MeasureJustified with whole-pixel slop (GUESS ST1)
+PortionLine	darling	QuickDraw: the style run's share of the justification slop (GUESS ST1)
 CharacterType	darling
 GetScriptVariable	darling
 FontToScript	darling
