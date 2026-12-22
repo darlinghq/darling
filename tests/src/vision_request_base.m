@@ -125,7 +125,7 @@ int main(void)
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     testRequests();
     testObservations();
-    CHECK([VNErrorDomain isEqualToString: @"com.apple.vis"]);
+    CHECK([VNErrorDomain isEqualToString: @"com.apple.Vision"]);
     [pool drain];
     printf(failures ? "FAILED\n" : "OK\n");
     return failures ? 1 : 0;
