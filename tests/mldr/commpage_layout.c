@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/sysinfo.h>
 #include <sys/wait.h>
 #if defined(__aarch64__)
 #include <sys/auxv.h>
@@ -32,15 +33,15 @@ struct layout {
 	const char* arch;
 	uint64_t base, this_version;
 	uint64_t version, caps64, caps32, ncpus, active, physical, logical, clusters, cpu_to_cluster, memory, kernel_shift,
-		user_shift, cache64;
+		user_shift, cache64, up, cpus_shift;
 };
 
 #define LAYOUT(arch, A, user) { arch, G_##A##_BASE, G_##A##_THIS_VERSION, G_##A##_VERSION, G_##A##_CPU_CAPABILITIES64, \
 	G_##A##_CPU_CAPABILITIES, G_##A##_NCPUS, G_##A##_ACTIVE_CPUS, G_##A##_PHYSICAL_CPUS, G_##A##_LOGICAL_CPUS, \
 	G_##A##_CPU_CLUSTERS, G_##A##_CPU_TO_CLUSTER, G_##A##_MEMORY_SIZE, G_##A##_KERNEL_PAGE_SHIFT, G_##A##_##user, \
-	G_##A##_CAP_CACHE64 }
+	G_##A##_CAP_CACHE64, G_##A##_CAP_UP, G_##A##_CPUS_SHIFT }
 
-// Fills the page as mldr does and returns the guest's view of the capabilities, 0 if the layout cannot be read.
+// Fills the page as mldr does and returns the guest's view of the CPU's features, 0 if the layout cannot be read.
 static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 {
 	const uint64_t offsets[] = { l->version, l->caps64, l->caps32, l->ncpus, l->active, l->physical, l->logical,
@@ -69,15 +70,18 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 	check(caps64 & l->cache64, l->arch, "64-byte cache lines");
 	const long configured = sysconf(_SC_NPROCESSORS_CONF);
 	const uint8_t cpus = configured > UINT8_MAX ? UINT8_MAX : configured;
-	// _NumCPUs() reads bits 16-23 of the capabilities, the byte at _COMM_PAGE_NCPUS
-	check(page[l->ncpus] == cpus && (uint8_t)(caps64 >> 16) == cpus, l->arch, "number of CPUs");
-	check(page[l->active] && page[l->physical] && page[l->logical], l->arch, "CPU counts");
+	// _NumCPUs() reads the count from the capabilities, the byte at _COMM_PAGE_NCPUS
+	check(page[l->ncpus] == cpus && (uint8_t)(caps64 >> l->cpus_shift) == cpus, l->arch, "number of CPUs");
+	check(!(caps64 & l->up) == (cpus != 1), l->arch, "single CPU bit");
+	check(page[l->active] && page[l->active] <= cpus, l->arch, "active CPUs");
+	check(page[l->physical] == cpus && page[l->logical] == cpus, l->arch, "physical and logical CPUs");
 	check(page[l->clusters] == 1, l->arch, "one CPU cluster");
 	static const uint8_t zero[256];
 	check(memcmp(page + l->cpu_to_cluster, zero, sizeof(zero)) == 0, l->arch, "every CPU is in cluster 0");
-	check(memory != 0, l->arch, "memory size");
+	struct sysinfo si;
+	check(sysinfo(&si) == 0 && memory == (uint64_t) si.totalram * si.mem_unit, l->arch, "memory size");
 	check(page[l->kernel_shift] == shift && page[l->user_shift] == shift, l->arch, "page shifts");
-	return caps64;
+	return caps64 & ~(l->cache64 | l->up | (0xFFULL << l->cpus_shift));
 }
 
 // The page an emulated arm64 guest gets on any host: one CPU and 16 KiB pages. Returns the number of failures.
@@ -132,25 +136,31 @@ int main(void)
 	const uint64_t caps = fill(&arm64, true, false);
 	const unsigned long hwcap = getauxval(AT_HWCAP);
 	const struct { uint64_t cap; unsigned long host; const char* name; } bits[] = {
-		{ G_ARM64_CAP_NEON, HWCAP_FP, "AdvSIMD" },
 		{ G_ARM64_CAP_EVENT, HWCAP_EVTSTRM, "event stream" },
 		{ G_ARM64_CAP_FP16, HWCAP_FPHP, "FP16" },
+		{ G_ARM64_CAP_HPFP, HWCAP_ASIMDHP, "AdvSIMD half precision" },
 		{ G_ARM64_CAP_LSE, HWCAP_ATOMICS, "LSE" },
 		{ G_ARM64_CAP_CRC32, HWCAP_CRC32, "CRC32" },
-		{ G_ARM64_CAP_CRYPTO, HWCAP_AES, "AES" },
+		{ G_ARM64_CAP_CRYPTO, HWCAP_AES | HWCAP_SHA2, "AES and SHA2" },
 		{ G_ARM64_CAP_SHA512, HWCAP_SHA512, "SHA512" },
 		{ G_ARM64_CAP_SHA3, HWCAP_SHA3, "SHA3" },
 		{ G_ARM64_CAP_DIT, HWCAP_DIT, "DIT" },
 		{ G_ARM64_CAP_SB, HWCAP_SB, "SB" },
 	};
-	for (size_t i = 0; i < sizeof(bits) / sizeof(bits[0]); i++)
+	uint64_t known = G_ARM64_CAP_NEON | G_ARM64_CAP_VFP | G_ARM64_CAP_FMA;
+	check((caps & known) == known, arm64.arch, "AdvSIMD, VFP and FMA");
+	for (size_t i = 0; i < sizeof(bits) / sizeof(bits[0]); i++) {
+		known |= bits[i].cap;
 		check(!(caps & bits[i].cap) == !(hwcap & bits[i].host), "arm64 capability follows the host", bits[i].name);
+	}
+	check((caps & ~known) == 0, arm64.arch, "no other capability");
 
 	const struct layout x86_64 = LAYOUT("x86_64 (emulated)", X86_64, USER_PAGE_SHIFT_64);
-	const uint64_t caps64 = fill(&x86_64, true, true);
-	check((caps64 & G_X86_64_CAP_64BIT) && (caps64 & G_X86_64_CAP_TRANSLATED), x86_64.arch, "64-bit, translated");
+	const uint64_t translated = G_X86_64_CAP_SSE4_2_AND_OLDER | G_X86_64_CAP_FAST_TLS | G_X86_64_CAP_64BIT
+		| G_X86_64_CAP_TRANSLATED;
+	check(fill(&x86_64, true, true) == translated, x86_64.arch, "capabilities");
 	const struct layout i386 = LAYOUT("i386 (emulated)", I386, USER_PAGE_SHIFT_32);
-	fill(&i386, false, true);
+	check(fill(&i386, false, true) == translated, i386.arch, "capabilities");
 #else
 	const struct layout x86_64 = LAYOUT("x86_64", X86_64, USER_PAGE_SHIFT_64);
 	fill(&x86_64, true, false);

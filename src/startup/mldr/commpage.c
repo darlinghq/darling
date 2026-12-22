@@ -27,10 +27,6 @@
 #else
 #include <i386/cpu_capabilities.h>
 #include <darling/commpage_caps.h>
-// xnu headers before 12377 call this byte unused
-#ifndef _COMM_PAGE_CPU_CLUSTERS
-#define _COMM_PAGE_CPU_CLUSTERS (_COMM_PAGE_START_ADDRESS+0x037)
-#endif
 #endif
 
 static const char* SIGNATURE32 = "commpage 32-bit";

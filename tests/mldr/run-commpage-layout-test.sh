@@ -11,12 +11,14 @@ cc=${CC:-clang}
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
-mkdir -p "$out/stub/mach" "$out/stub/sys"
+mkdir -p "$out/stub/mach" "$out/stub/sys" "$out/probe/sys"
+# only for the probe: a Darwin target does not find the host's copy everywhere, and the host's own programs need theirs
+: > "$out/probe/sys/cdefs.h"
 echo 'typedef unsigned long vm_address_t;' > "$out/stub/mach/vm_types.h"
 cp "$xnu/bsd/sys/commpage.h" "$out/stub/sys/commpage.h"
 for arch in arm64 x86_64 i386; do
 	upper=$(echo "$arch" | tr a-z A-Z)
-	"$cc" -target "$arch-apple-macos11" -ffreestanding -D__BEGIN_DECLS= -D__END_DECLS= -I"$out/stub" -I"$xnu/osfmk" \
+	"$cc" -target "$arch-apple-macos11" -ffreestanding -D__BEGIN_DECLS= -D__END_DECLS= -I"$out/probe" -I"$out/stub" -I"$xnu/osfmk" \
 		-DGUEST="$upper" -S -emit-llvm -o "$out/$arch.ll" "$root/tests/mldr/commpage_layout_probe.c"
 	sed -nE 's/^@(G_[A-Z0-9_]+) = .*constant i64 (-?[0-9]+).*/#define \1 ((uint64_t) \2LL)/p' "$out/$arch.ll" \
 		>> "$out/guest_layout.h"
@@ -24,7 +26,6 @@ done
 
 {
 	cat <<'END'
-#define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
