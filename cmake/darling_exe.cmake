@@ -42,7 +42,7 @@ FUNCTION(add_darling_executable exe)
 
 	add_executable(${exe} ${files})
 	set_property(TARGET ${exe} APPEND_STRING PROPERTY
-		LINK_FLAGS " ${CMAKE_EXE_LINKER_FLAGS} -nostdlib ${CMAKE_BINARY_DIR}/src/external/csu/CMakeFiles/crt1.10.6.dir/start.S.o ")
+		LINK_FLAGS " ${CMAKE_EXE_LINKER_FLAGS} -nostdlib \"${CMAKE_BINARY_DIR}/src/external/csu/CMakeFiles/crt1.10.6.dir/start.S.o\" ")
 
 	foreach (arch IN LISTS exe_archs)
 		target_compile_options(${exe} PRIVATE "SHELL:-arch ${arch}")
@@ -52,7 +52,7 @@ FUNCTION(add_darling_executable exe)
 	list(LENGTH exe_archs exe_arch_count)
 	if (exe_arch_count GREATER 1)
 		# The driver joins the slices with lipo
-		target_compile_options(${exe} PRIVATE "SHELL:-B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/")
+		target_compile_options(${exe} PRIVATE "SHELL:-B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\"")
 		add_dependencies(${exe} lipo)
 	endif ()
 

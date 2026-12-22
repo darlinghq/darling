@@ -25,6 +25,10 @@ void classic_menus_bind(const struct classic_glue_env *env, uint8_t *lowmem);
 void classic_menus_before(void);
 void classic_menus_after(void);
 
+/* The menu color information table is Darling's Menu Manager's. The low-memory global MenuCInfo holds a handle of the 68k's heap with a
+   copy of it in the 68k's byte order, which follows the table around the same traps (and what the program writes through it goes to the
+   table), and MenuDisable holds what MenuChoice returns. */
+
 /* The Menu Manager traps trap-status.tsv serves with fn=classic_menu_*. A MenuHandle is the Memory Manager handle of the MenuInfo
    record; the prototypes are visible to the ppc check of the generated glue, which compares them with the traps' result types. */
 void *classic_menu_NewMenu(int16_t id, const uint8_t *title);
@@ -54,5 +58,10 @@ int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t
 void classic_menu_SetItemIcon(void *h, int16_t item, uint8_t icon);
 void classic_menu_GetItemIcon(void *h, int16_t item, void *icon);
 void classic_menu_SetMenuFlash(int16_t count);
+void *classic_menu_GetMCInfo(void);
+void classic_menu_SetMCInfo(void *table);
+void classic_menu_DisposeMCInfo(void *table);
+void *classic_menu_GetMCEntry(int16_t id, int16_t item);
+void classic_menu_SetMCEntries(int16_t count, void *entries);
 
 #endif

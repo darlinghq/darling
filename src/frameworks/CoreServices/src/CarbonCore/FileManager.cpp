@@ -2348,7 +2348,7 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
 	FSVolume vol;
-	if (!name || name[0] == 0 || !fsVolumeByName(std::string((const char*) name + 1, name[0]), vol))
+	if (!name || name[0] == 0 || !fsVolumeByName(hfsNameToUTF8(name + 1, name[0]), vol))
 		return false;
 	if (volume)
 		*volume = vol;
@@ -2358,13 +2358,14 @@ bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const size_t length = std::min<size_t>(volume.name.size(), sizeof(spec->name) - 1);
+	const std::string name = utf8ToHFSName(volume.name);
+	const size_t length = std::min<size_t>(name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));
 	spec->vRefNum = volume.vRefNum;
 	spec->parID = fsRtParID;
 	spec->name[0] = (unsigned char) length;
-	memcpy(spec->name + 1, volume.name.data(), length);
+	memcpy(spec->name + 1, name.data(), length);
 }
 
 // The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
@@ -2396,7 +2397,7 @@ bool fsSpecPath(const FSSpec* spec, std::string& path)
 		return false;
 	if (path.empty() || path.back() != '/')
 		path += '/';
-	path.append((const char*) spec->name + 1, spec->name[0]);
+	path += hfsNameToUTF8(spec->name + 1, spec->name[0]);
 	return true;
 }
 
@@ -2418,15 +2419,16 @@ OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 			return noErr;
 		}
 	}
-	if (leaf.empty() || leaf.size() > sizeof(spec->name) - 1)
+	const std::string name = utf8ToHFSName(leaf);
+	if (name.empty() || name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
 	spec->vRefNum = fsVolumeRefNumForPath(parent);
 	spec->parID = (SInt32) nodeID;
-	spec->name[0] = (unsigned char) leaf.size();
-	memcpy(spec->name + 1, leaf.data(), leaf.size());
+	spec->name[0] = (unsigned char) name.size();
+	memcpy(spec->name + 1, name.data(), name.size());
 	return noErr;
 }
 
@@ -2442,6 +2444,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	memset(spec, 0, sizeof(*spec));
 	// A name with colons is an HFS path, which starts with the volume's name or with a colon
 	unsigned char converted[256];
+	bool utf8Name = false;	// the name is the resolved UTF-8 path, not the caller's Mac OS Roman
 	if (fileName && nameLength > 0 && fileName[1] != '/' && memchr(fileName + 1, ':', nameLength) && dirID != fsRtParID)
 	{
 		std::string resolved;
@@ -2455,6 +2458,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		fileName = converted;
 		nameLength = converted[0];
 		dirID = fsRtDirID;
+		utf8Name = true;
 	}
 	if (dirID == fsRtParID)
 	{
@@ -2481,8 +2485,10 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		if (!ok)
 			return fnfErr;
 	}
+	const std::string leafName = nameLength == 0 ? std::string()
+		: utf8Name ? std::string((const char*) fileName + 1, nameLength) : hfsNameToUTF8(fileName + 1, nameLength);
 	if (fullPath)
-		path.assign((const char*) fileName + 1, nameLength);	// a full path
+		path = leafName;	// a full path
 	else
 	{
 		path = dir;
@@ -2490,7 +2496,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
-			path.append((const char*) fileName + 1, nameLength);
+			path += leafName;
 		}
 	}
 	while (path.size() > 1 && path.back() == '/')
@@ -2514,7 +2520,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	}
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
-	if (leaf.size() > sizeof(spec->name) - 1)
+	const std::string name = utf8ToHFSName(leaf);
+	if (name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 
 	// Registers the node ID of the directory
@@ -2522,8 +2529,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
 	spec->vRefNum = fsVolumeRefNumForPath(parent);
 	spec->parID = (SInt32) nodeID;
-	spec->name[0] = (unsigned char) leaf.size();
-	memcpy(spec->name + 1, leaf.data(), leaf.size());
+	spec->name[0] = (unsigned char) name.size();
+	memcpy(spec->name + 1, name.data(), name.size());
 	return (::lstat(path.c_str(), &st) == 0 || fsSidecarOnly(path, nullptr)) ? noErr : fnfErr;
 }
 

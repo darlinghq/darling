@@ -7,6 +7,7 @@
 #include "classic_be.h"
 #include "classic_callback.h"
 #include "classic_gestalt.h"
+#include "classic_internal.h"
 
 enum {
 	noErr = 0, paramErr = -50,

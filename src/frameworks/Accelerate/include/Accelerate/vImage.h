@@ -119,6 +119,7 @@ typedef uint16_t Pixel_16F;
 typedef uint16_t Pixel_ARGB_16U[4];
 typedef int16_t Pixel_ARGB_16S[4];
 typedef float Pixel_FFFF[4];
+typedef uint16_t Pixel_16U;
 
 // A pixel format that CoreGraphics can describe. colorSpace NULL means the device RGB colour space (the sRGB
 // primaries and curve); version must be 0; decode is NULL or two values per colour component.
@@ -298,6 +299,32 @@ VIMAGE_PF vImage_Error vImageEndsInContrastStretch_Planar8(const vImage_Buffer *
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, unsigned int percent_low, unsigned int percent_high, unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const unsigned int percent_low[4], const unsigned int percent_high[4], vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageEndsInContrastStretch_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, const unsigned int percent_low[4], const unsigned int percent_high[4], unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
+// ---- lookup tables (Transform.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar16(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_16U table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar24(const vImage_Buffer *src, const vImage_Buffer *dest, const uint32_t table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar48(const vImage_Buffer *src, const vImage_Buffer *dest, const uint64_t table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar96(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanar128(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_F table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 table[4096], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_8to64U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint64_t LUT[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageLookupTable_Planar16(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_16U table[0x10000], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageInterpolatedLookupTable_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_F *table,
+                                                             vImagePixelCount tableEntries, float maxFloat, float minFloat, vImage_Flags flags);
+
+// ---- 1, 2 and 4 bit planar (Conversion.h)
+VIMAGE_PF vImage_Error vImageConvert_Planar1toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar2toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar1(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar2(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar4(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, vImage_Flags flags);
+
+// ---- flood fill (Transform.h)
+VIMAGE_PF vImage_Error vImageFloodFill_Planar8(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_8 newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_Planar16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, Pixel_16U newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_ARGB8888(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, const Pixel_8888 newValue, int connectivity, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFloodFill_ARGB16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX, vImagePixelCount seedY, const Pixel_ARGB_16U newValue, int connectivity, vImage_Flags flags);
 
 // ---- resampling filters and single-axis transforms
 
@@ -394,6 +421,58 @@ VIMAGE_PF vImage_Error vImageMatrixMultiply_ARGBFFFFToPlanarF(const vImage_Buffe
 // Fills every pixel of dest with color (the four channel bytes in memory order).
 vImage_Error vImageBufferFill_ARGB8888(const vImage_Buffer *dest, const Pixel_8888 color, vImage_Flags flags);
 
+// ---- Reflection and rotation by multiples of 90 degrees
+typedef uint16_t Pixel_16U;
+typedef uint16_t Pixel_16F16F[2];
+typedef uint16_t Pixel_ARGB_16F[4];
+
+enum {
+    kRotate0DegreesClockwise = 0, kRotate90DegreesClockwise = 3, kRotate180DegreesClockwise = 2, kRotate270DegreesClockwise = 1,
+    kRotate0DegreesCounterClockwise = 0, kRotate90DegreesCounterClockwise = 1, kRotate180DegreesCounterClockwise = 2,
+    kRotate270DegreesCounterClockwise = 3
+};
+
+VIMAGE_PF vImage_Error vImageHorizontalReflect_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalReflect_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalReflect_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              Pixel_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate90_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant,
+                                              const Pixel_FFFF backColor, vImage_Flags flags);
+
 vImage_Error vImageConvert_ARGB1555toARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImageConvert_ARGB8888toARGB1555(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 vImage_Error vImageConvert_BGRA8888toRGB565(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
@@ -456,6 +535,60 @@ VIMAGE_PF vImage_Error vImageClipToAlpha_RGBAFFFF(const vImage_Buffer *src, cons
 #define vImageUnpremultiplyData_BGRA16U(src, dest, flags) vImageUnpremultiplyData_RGBA16U((src), (dest), (flags))
 #define vImageClipToAlpha_BGRA8888(src, dest, flags) vImageClipToAlpha_RGBA8888((src), (dest), (flags))
 #define vImageClipToAlpha_BGRAFFFF(src, dest, flags) vImageClipToAlpha_RGBAFFFF((src), (dest), (flags))
+
+// ---- Channel permutation, insertion, extraction and table lookup (vImageChannels.c)
+typedef uint16_t Pixel_16U;
+typedef int16_t  Pixel_16S;
+typedef uint8_t  Pixel_88[2];
+typedef uint16_t Pixel_16U16U[2];
+typedef int16_t  Pixel_16S16S[2];
+typedef uint16_t Pixel_ARGB_16F[4];
+
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannels_RGB888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[3], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_ARGB_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePermuteChannelsWithMaskedInsert_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                                            uint8_t copyMask, const Pixel_FFFF backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_ARGB8888(Pixel_8 scalar, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                        uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_ARGBFFFF(Pixel_F scalar, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                        uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGB8888(const Pixel_8888 the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGB16U(const Pixel_ARGB_16U the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithPixel_ARGBFFFF(const Pixel_FFFF the_pixel, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                       uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannels_ARGBFFFF(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                             const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSelectChannels_ARGBFFFF(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                             const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageExtractChannel_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, long channelIndex, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageByteSwap_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageTableLookUp_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 table[256], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 alphaTable[256],
+                                                const Pixel_8 redTable[256], const Pixel_8 greenTable[256],
+                                                const Pixel_8 blueTable[256], vImage_Flags flags);
+
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16U(const vImage_Buffer *dest, const Pixel_ARGB_16U color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16S(const vImage_Buffer *dest, const Pixel_ARGB_16S color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGB16F(const vImage_Buffer *dest, const Pixel_ARGB_16F color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_ARGBFFFF(const vImage_Buffer *dest, const Pixel_FFFF color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr8(const vImage_Buffer *dest, const Pixel_88 color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr16U(const vImage_Buffer *dest, const Pixel_16U16U color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBufferFill_CbCr16S(const vImage_Buffer *dest, const Pixel_16S16S color, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar8(Pixel_8 scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16U(Pixel_16U scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16S(Pixel_16S scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_Planar16F(Pixel_16F scalar, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageOverwriteChannelsWithScalar_PlanarF(Pixel_F scalar, const vImage_Buffer *dest, vImage_Flags flags);
 
 // ---- YpCbCr conversion
 
@@ -898,6 +1031,151 @@ VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToXRGB2101010(const vImage_Buffer 
 VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
                                                             int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
                                                             const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseRational_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **topCoefficients, const float **bottomCoefficients, const float *boundaries, uint32_t topOrder,
+    uint32_t bottomOrder, uint32_t log2segments, vImage_Flags flags);
+
+typedef int16_t Pixel_16S;
+
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar16Q12toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_8 boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_Planar16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const Pixel_16S boundary,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewiseGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float exponentialCoeffs[3], const float gamma, const float linearCoeffs[2], const float boundary,
+    vImage_Flags flags);
+
+typedef void *GammaFunction;
+
+enum {
+    kvImageGamma_UseGammaValue = 0,
+    kvImageGamma_UseGammaValue_half_precision = 1,
+    kvImageGamma_5_over_9_half_precision = 2,
+    kvImageGamma_9_over_5_half_precision = 3,
+    kvImageGamma_5_over_11_half_precision = 4,
+    kvImageGamma_11_over_5_half_precision = 5,
+    kvImageGamma_sRGB_forward_half_precision = 6,
+    kvImageGamma_sRGB_reverse_half_precision = 7,
+    kvImageGamma_11_over_9_half_precision = 8,
+    kvImageGamma_9_over_11_half_precision = 9,
+    kvImageGamma_BT709_forward_half_precision = 10,
+    kvImageGamma_BT709_reverse_half_precision = 11,
+};
+
+VIMAGE_PF GammaFunction vImageCreateGammaFunction(float gamma, int gamma_type, vImage_Flags flags);
+VIMAGE_PF void vImageDestroyGammaFunction(GammaFunction f);
+VIMAGE_PF vImage_Error vImageGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags);
+
+// ---- Depth and layout conversions (vImageDepth.c) ----
+
+typedef uint16_t Pixel_16U;
+
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFtoPlanarF(const vImage_Buffer *srcARGB, const vImage_Buffer *destA, const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFtoARGBFFFF(const vImage_Buffer *srcA, const vImage_Buffer *srcR, const vImage_Buffer *srcG, const vImage_Buffer *srcB, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGBFFFFToPlanarF(const vImage_Buffer *src, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRXFFFFToPlanarF(const vImage_Buffer *src, const vImage_Buffer *blue, const vImage_Buffer *green, const vImage_Buffer *red, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFToXRGBFFFF(Pixel_F alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFToBGRXFFFF(const vImage_Buffer *blue, const vImage_Buffer *green, const vImage_Buffer *red, Pixel_F alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFtoRGBFFF(const vImage_Buffer *planarRed, const vImage_Buffer *planarGreen, const vImage_Buffer *planarBlue, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBFFFtoPlanarF(const vImage_Buffer *rgbSrc, const vImage_Buffer *redDest, const vImage_Buffer *greenDest, const vImage_Buffer *blueDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFtoRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBAFFFFtoRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRAFFFFtoRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBFFFtoARGBFFFF(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_F alpha, const vImage_Buffer *argbDest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBFFFtoRGBAFFFF(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_F alpha, const vImage_Buffer *rgbaDest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBFFFtoBGRAFFFF(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_F alpha, const vImage_Buffer *bgraDest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ChunkyToPlanarF(const void *srcChannels[], const vImage_Buffer *destPlanarBuffers[], unsigned int channelCount, size_t srcStrideBytes, vImagePixelCount srcWidth, vImagePixelCount srcHeight, size_t srcRowBytes, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UtoPlanar16U(const vImage_Buffer *argbSrc, const vImage_Buffer *aDest, const vImage_Buffer *rDest, const vImage_Buffer *gDest, const vImage_Buffer *bDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16UtoARGB16U(const vImage_Buffer *aSrc, const vImage_Buffer *rSrc, const vImage_Buffer *gSrc, const vImage_Buffer *bSrc, const vImage_Buffer *argbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UtoPlanar16U(const vImage_Buffer *rgbSrc, const vImage_Buffer *rDest, const vImage_Buffer *gDest, const vImage_Buffer *bDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16UtoRGB16U(const vImage_Buffer *rSrc, const vImage_Buffer *gSrc, const vImage_Buffer *bSrc, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UtoRGB16U(const vImage_Buffer *argbSrc, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA16UtoRGB16U(const vImage_Buffer *rgbaSrc, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRA16UtoRGB16U(const vImage_Buffer *bgraSrc, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UtoARGB16U(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_16U alpha, const vImage_Buffer *argbDest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UtoRGBA16U(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_16U alpha, const vImage_Buffer *rgbaDest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UtoBGRA16U(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_16U alpha, const vImage_Buffer *bgraDest, bool premultiply, vImage_Flags flags);
+
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat, Pixel_F minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat, Pixel_F minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFtoPlanar8_dithered(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat, Pixel_F minFloat, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, int dither, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanarF(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGBFFFFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8ToARGBFFFF(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8ToXRGBFFFF(Pixel_F alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8ToBGRXFFFF(const vImage_Buffer *blue, const vImage_Buffer *green, const vImage_Buffer *red, Pixel_F alpha, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFToARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFToXRGB8888(Pixel_8 alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarFToBGRX8888(const vImage_Buffer *blue, const vImage_Buffer *green, const vImage_Buffer *red, Pixel_8 alpha, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, vImage_Flags flags);
+
+VIMAGE_PF vImage_Error vImageConvert_16UToF(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16SToF(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_FTo16U(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_FTo16S(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8To16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16UToPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16UtoPlanar8_dithered(const vImage_Buffer *src, const vImage_Buffer *dest, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UtoRGB888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest, int dither, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB16UToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_ARGB_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888ToRGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[3], uint8_t copyMask, const Pixel_16U backgroundColor[3], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB16UtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest, int dither, const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_12UTo16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+
+VIMAGE_PF vImage_Error vImageConvert_Planar8toPlanar16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16FtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Uto16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Fto16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Fto16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_8to16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Q12to8(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Q12to16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Uto16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Q12toF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Fto16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_16Q12to16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toRGB888(const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toRGB16F(const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB16F(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
 
 #ifdef __cplusplus
 }

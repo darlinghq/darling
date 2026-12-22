@@ -733,3 +733,20 @@ const CFStringRef kCGImagePropertyPNGYPixelsPerMeter = CFSTR("YPixelsPerMeter");
 const CFStringRef kCGImagePropertyTGADictionary = CFSTR("{TGA}");
 const CFStringRef kCGImagePropertyTGACompression = CFSTR("Compression");
 const CFStringRef kCGImagePropertyTIFFCompression = CFSTR("Compression");
+
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImagePropertyASTCBlockSize = CFSTR("kCGImagePropertyASTCBlockSize");
+const CFStringRef kCGImagePropertyASTCEncoder = CFSTR("kCGImagePropertyASTCEncoder");
+const CFStringRef kCGImagePropertyAuxiliaryData = CFSTR("AuxiliaryData");
+const CFStringRef kCGImagePropertyAuxiliaryDataType = CFSTR("AuxiliaryDataType");
+const CFStringRef kCGImagePropertyBytesPerRow = CFSTR("BytesPerRow");
+const CFStringRef kCGImagePropertyColorModelLab = CFSTR("Lab");
+const CFStringRef kCGImagePropertyEncoder = CFSTR("kCGImagePropertyEncoder");
+const CFStringRef kCGImagePropertyFileContentsDictionary = CFSTR("{FileContents}");
+const CFStringRef kCGImagePropertyImages = CFSTR("Images");
+const CFStringRef kCGImagePropertyIPTCFixtureIdentifier = CFSTR("FixtureIdentifier");
+const CFStringRef kCGImagePropertyIsFloat = CFSTR("IsFloat");
+const CFStringRef kCGImagePropertyIsIndexed = CFSTR("IsIndexed");
+const CFStringRef kCGImagePropertyPNGCompressionFilter = CFSTR("kCGImagePropertyPNGCompressionFilter");

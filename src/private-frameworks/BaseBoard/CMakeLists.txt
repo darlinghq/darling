@@ -24,8 +24,10 @@ add_framework(BaseBoard
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/BSAction.m
 		src/BSAuditToken.m
 		src/BSObjCProtocol.m
+		src/BSSettings.m
 
 	DEPENDENCIES
 		system
@@ -42,6 +44,11 @@ if(ENABLE_TESTS)
 	add_darling_executable(BaseBoard_test "${CMAKE_SOURCE_DIR}/tests/src/baseboard.m")
 	target_include_directories(BaseBoard_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 	target_link_libraries(BaseBoard_test system objc Foundation BaseBoard)
+	add_darling_executable(BaseBoardActions_test "${CMAKE_SOURCE_DIR}/tests/src/baseboard-actions.m")
+	target_include_directories(BaseBoardActions_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+	target_link_libraries(BaseBoardActions_test system objc Foundation BaseBoard)
+	add_test(NAME BaseBoardActions COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:BaseBoardActions_test>)
+	set_tests_properties(BaseBoardActions PROPERTIES TIMEOUT 60)
 	add_test(NAME BaseBoard COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:BaseBoard_test>)
 	set_tests_properties(BaseBoard PROPERTIES TIMEOUT 60)
 endif()

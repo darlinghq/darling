@@ -1710,6 +1710,9 @@ static void destroyWindow(WindowRef window)
 	if (window->defProc)
 		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
 	_HIControlsWindowDisposing(window);
+#ifndef __LP64__
+	_HIHelpForget(window);
+#endif
 	detachAttached(window);
 	freeProxy(window);
 	pthread_mutex_lock(&g_lock);
@@ -5844,6 +5847,20 @@ OSStatus GetWindowContentColor(WindowRef window, RGBColor* color)
 	return noErr;
 }
 
+Boolean _HIEventIsInForeignWindow(EventRef event)
+{
+	CGEventRef cgEvent = CopyEventCGEvent(event);
+
+	if (!cgEvent)
+		return false;
+
+	CGSWindowID wid = (CGSWindowID) CGEventGetIntegerValueField(cgEvent, kCGMouseEventWindowUnderMousePointer);
+
+	CFRelease(cgEvent);
+	// (no window: a synthetic event, or the windows of the classic screen, which have none)
+	return wid != 0 && !windowForCGSWindow(wid) && !_HIClassicScreenIsSurface(wid) && !_HIMenuIsBarWindow(wid);
+}
+
 #pragma mark Classic Window Manager (32-bit)
 
 // The position words of the resources of dialogs, alerts and windows: where the Window Manager puts the window
@@ -5933,6 +5950,9 @@ Boolean _HIEventIsForClassicWindow(EventRef event)
 		}
 		if (g_mouseGrab && IsValidWindowPtr(g_mouseGrab) && GetEventKind(event) != kEventMouseDown)
 			window = g_mouseGrab;
+		// A click in another window of the application is that window's
+		if (!window && _HIEventIsInForeignWindow(event))
+			return false;
 	}
 	return window == NULL || window->classic;
 }

@@ -31,6 +31,12 @@ extern NSString *const OSAScriptErrorAppAddressKey;
 extern NSString *const OSAScriptErrorAppNameKey;
 extern NSString *const OSAScriptErrorRangeKey;
 
+extern NSString *const OSAScriptErrorMessage;
+extern NSString *const OSAScriptErrorNumber;
+extern NSString *const OSAScriptErrorAppName;
+extern NSString *const OSAScriptErrorBriefMessage;
+extern NSString *const OSAScriptErrorRange;
+
 extern NSString *const OSAStorageScriptType;
 extern NSString *const OSAStorageScriptBundleType;
 extern NSString *const OSAStorageApplicationType;
