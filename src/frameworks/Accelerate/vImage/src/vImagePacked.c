@@ -124,9 +124,25 @@ typedef struct {
     const Format *out[CHANNELS];
     uint8_t alpha;     // the alpha of a source without one
     bool premultiply;
-    bool dither;       // ordered dither instead of rounding to nearest
+    int dither;        // the caller's ordered dither, or 0 to round to nearest
     bool bad_dither;
 } Conversion;
+
+// Gaussian noise with a standard deviation of 1/8 step, in 128ths, by Bayer rank: ranks 0 to 31, the others mirror them.
+// It leaves round-to-nearest -11% to +8% as often as Apple's default noise does in G-XM50, depending on the function.
+static const uint8_t gaussian[32] = {
+    25, 32, 36, 38, 40, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
+    54, 54, 55, 56, 57, 57, 58, 59, 59, 60, 61, 61, 62, 62, 63, 64,
+};
+
+// The noise an ordered dither adds to a pixel before rounding down, in 128ths of a step. Uniform noise leaves
+// round-to-nearest 8% to 13% more often than Apple's does.
+static unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
+    unsigned rank = bayer[y & 7][x & 7];
+    if ((dither & kvImageConvert_OrderedNoiseShapeMask) == kvImageConvert_OrderedUniformBlue)
+        return 2 * rank + 1;
+    return rank < 32 ? gaussian[rank] : 128 - gaussian[63 - rank];
+}
 
 static unsigned planes(const Format *const format[]) {
     unsigned n = 0;
@@ -136,8 +152,8 @@ static unsigned planes(const Format *const format[]) {
 }
 
 // Channel values are rescaled as (v * newMax + oldMax / 2) / oldMax. A dither replaces the rounding term with noise,
-// which gives the value below or above and keeps exact values. Apple's noise is not reproduced. A pixel is read from
-// every source before any destination is written.
+// which gives the value below or above and keeps exact values. Apple's noise pattern is not reproduced. A pixel is
+// read from every source before any destination is written.
 static void convert_pixels(const Conversion *c, const vImage_Buffer *region, unsigned nsrc, unsigned ndst) {
     uint8_t width[CHANNELS] = { 8, 8, 8, 8 };
     for (unsigned s = 0; s < nsrc; s++) {
@@ -176,7 +192,7 @@ static void convert_pixels(const Conversion *c, const vImage_Buffer *region, uns
                     uint32_t value = v[ch];
                     if (f->width[ch] != width[ch]) {
                         uint32_t from = (1u << width[ch]) - 1, to = (1u << f->width[ch]) - 1;
-                        uint32_t noise = c->dither ? (2 * bayer[y & 7][x & 7] + 1) * from / 128 : from / 2;
+                        uint32_t noise = c->dither ? dither_noise(c->dither, x, y) * from / 128 : from / 2;
                         value = (value * to + noise) / from;
                     }
                     word |= value << f->shift[ch];
@@ -288,3 +304,61 @@ RGB888_TO_8888(vImageConvert_RGB888toBGRA8888, bgra8888)
 ONE_TO_ONE(vImageConvert_ARGB8888toRGB888, argb8888, rgb888, 0)
 ONE_TO_ONE(vImageConvert_RGBA8888toRGB888, rgba8888, rgb888, 0)
 ONE_TO_ONE(vImageConvert_BGRA8888toRGB888, bgra8888, rgb888, 0)
+
+// ---- 16-bit packed
+
+// The low 28 bits of a dither name the method; the high four shape the noise.
+static int dither_method(int dither) {
+    return dither & 0x0fffffff;
+}
+
+static const Format argb1555 = { 2, { 15, 10, 5, 0 }, { 1, 5, 5, 5 } };
+static const Format rgba5551 = { 2, { 0, 11, 6, 1 }, { 1, 5, 5, 5 } };
+static const Format rgb565   = { 2, { 0, 11, 5, 0 }, { 0, 5, 6, 5 } };
+
+TO_FOUR_PLANES(vImageConvert_ARGB1555toPlanar8, argb1555, SAME_SIZE_DESTS)
+TO_THREE_PLANES(vImageConvert_RGB565toPlanar8, rgb565, planeR, planeG, planeB, SAME_SIZE_DESTS)
+FOUR_PLANES_TO_ONE(vImageConvert_Planar8toARGB1555, argb1555, 0)
+THREE_PLANES_TO_ONE(vImageConvert_Planar8toRGB565, planeR, planeG, planeB, rgb565)
+
+ONE_TO_ONE(vImageConvert_ARGB8888toRGB565, argb8888, rgb565, 0)
+ONE_TO_ONE(vImageConvert_RGBA8888toRGBA5551, rgba8888, rgba5551, 0)
+ONE_TO_ONE(vImageConvert_ARGB1555toRGB565, argb1555, rgb565, FLAGS_CHECKED)
+ONE_TO_ONE(vImageConvert_RGBA5551toRGB565, rgba5551, rgb565, FLAGS_CHECKED)
+ONE_TO_ONE(vImageConvert_RGB565toRGB888, rgb565, rgb888, FLAGS_CHECKED)
+ONE_TO_ONE(vImageConvert_RGBA5551toRGBA8888, rgba5551, rgba8888, FLAGS_CHECKED)
+
+vImage_Error vImageConvert_RGB565toRGBA8888(Pixel_8 alpha, const vImage_Buffer *src, const vImage_Buffer *dest,
+                                            vImage_Flags flags) {
+    return CONVERT(FLAGS_CHECKED, flags, LIST(src), LIST(&rgb565), LIST(dest), LIST(&rgba8888),
+                   .alpha = alpha);
+}
+
+// kvImageConvert_DitherNone or one of the two ordered methods.
+#define RGB565_TO_5551(name, out) \
+    vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, int dither, vImage_Flags flags) { \
+        int method = dither_method(dither); \
+        return CONVERT(FLAGS_CHECKED | DIAGNOSTICS_FLAG | DITHER_FIRST, flags, LIST(src), LIST(&rgb565), LIST(dest), \
+                       LIST(&out), .alpha = 255, .dither = method != kvImageConvert_DitherNone ? dither : 0, \
+                       .bad_dither = method < 0 || method > kvImageConvert_DitherOrderedReproducible); \
+    }
+
+RGB565_TO_5551(vImageConvert_RGB565toARGB1555, argb1555)
+RGB565_TO_5551(vImageConvert_RGB565toRGBA5551, rgba5551)
+
+// Only the ordered methods, no temp buffer (the size asked for is 0). Both methods give the same, repeatable, noise.
+#define DITHERED(name, in, out) \
+    vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, int dither, \
+                      const vImage_Flags flags) { \
+        int method = dither_method(dither); \
+        return CONVERT(FLAGS_CHECKED, flags, LIST(src), LIST(&in), LIST(dest), LIST(&out), .alpha = 255, \
+                       .dither = dither, .bad_dither = method != kvImageConvert_DitherOrdered && \
+                                                     method != kvImageConvert_DitherOrderedReproducible); \
+    }
+
+DITHERED(vImageConvert_ARGB8888toRGB565_dithered, argb8888, rgb565)
+DITHERED(vImageConvert_RGBA8888toRGB565_dithered, rgba8888, rgb565)
+DITHERED(vImageConvert_BGRA8888toRGB565_dithered, bgra8888, rgb565)
+DITHERED(vImageConvert_RGB888toRGB565_dithered, rgb888, rgb565)
+DITHERED(vImageConvert_ARGB8888toARGB1555_dithered, argb8888, argb1555)
+DITHERED(vImageConvert_RGBA8888toRGBA5551_dithered, rgba8888, rgba5551)

@@ -473,6 +473,62 @@ VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *src, 
 VIMAGE_PF vImage_Error vImageConvert_BGRA8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest,
     vImage_Flags flags);
 
+// ---- 16-bit packed pixels (host-endian words)
+
+enum {
+    kvImageConvert_DitherNone = 0,
+    kvImageConvert_DitherOrdered = 1,
+    kvImageConvert_DitherOrderedReproducible = 2,
+    kvImageConvert_DitherFloydSteinberg = 3,
+    kvImageConvert_DitherAtkinson = 4
+};
+
+// The shape of an ordered dither's noise, OR-ed with its method. Which dithers a function takes is its own business.
+enum {
+    kvImageConvert_OrderedGaussianBlue = 0,
+    kvImageConvert_OrderedUniformBlue = 1 << 28,
+    kvImageConvert_OrderedNoiseShapeMask = 0xfU << 28
+};
+
+VIMAGE_PF vImage_Error vImageConvert_ARGB1555toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
+    const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB565toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destR,
+    const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toARGB1555(const vImage_Buffer *srcA, const vImage_Buffer *srcR,
+    const vImage_Buffer *srcG, const vImage_Buffer *srcB, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toRGB565(const vImage_Buffer *srcR, const vImage_Buffer *srcG,
+    const vImage_Buffer *srcB, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toRGB565(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGBA5551(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB1555toRGB565(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA5551toRGB565(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB565toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA5551toRGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB565toRGBA8888(Pixel_8 alpha, const vImage_Buffer *src,
+    const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB565toARGB1555(const vImage_Buffer *src, const vImage_Buffer *dest, int dither,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB565toRGBA5551(const vImage_Buffer *src, const vImage_Buffer *dest, int dither,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toRGB565_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGB565_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRA8888toRGB565_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toRGB565_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toARGB1555_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGBA5551_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, int dither, const vImage_Flags flags);
+
 #ifdef __cplusplus
 }
 #endif
