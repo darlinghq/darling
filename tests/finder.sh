@@ -556,9 +556,24 @@ if [ "$(rc open-c)" = 0 ] && window C 30; then
 	screen menu-open-with
 	keep menu-open-with
 	if differ menu-item menu-open-with; then pass "context menu: Open With opens its submenu"; else fail "context menu: Open With shows no submenu"; fi
-	# Duplicate, the seventh row
-	press $((ax + 40)) $((ay + 133))
+	# Duplicate, the eighth row
+	press $((ax + 40)) $((ay + 152))
 	if waitfor 15 "$work/C/a copy.txt"; then pass "context menu: Duplicate"; else fail "context menu: Duplicate: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+
+	# Compress, the seventh row
+	WID=$cwid
+	rpress "$ax" "$ay"
+	press $((ax + 40)) $((ay + 133))
+	if waitfor 60 "$work/C/a.txt.zip"; then pass "context menu: Compress makes a.txt.zip"; else fail "context menu: Compress: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+
+	# Make Alias, the ninth row
+	WID=$cwid
+	rpress "$ax" "$ay"
+	press $((ax + 40)) $((ay + 171))
+	if waitfor 15 "$work/C/a.txt alias"; then pass "context menu: Make Alias"; else fail "context menu: Make Alias: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 2
 
 	# the window background: New Folder, the first row
 	WID=$cwid

@@ -27,6 +27,7 @@
 extern CFTypeID ColorSyncProfileGetTypeID(void);
 extern CFTypeRef ColorSyncProfileCreate(CFDataRef data, CFErrorRef* error);
 extern CFTypeRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* error);
+extern CFTypeRef ColorSyncProfileCreateWithDisplayID(UInt32 displayID);
 
 static int verbose = 0;
 
@@ -225,12 +226,6 @@ void* CMGetPS2ColorSpace(void)
 void* CMGetPartialProfileElement(void)
 {
     if (verbose) puts("STUB: CMGetPartialProfileElement called");
-    return NULL;
-}
-
-void* CMGetProfileByAVID(void)
-{
-    if (verbose) puts("STUB: CMGetProfileByAVID called");
     return NULL;
 }
 
@@ -819,4 +814,18 @@ void CMCloneProfileRef(CMProfileRef prof)
 {
     if (isProfile(prof))
         CFRetain(prof);
+}
+
+// The current profile of a display is the ColorSync profile that ColorSync has for it. The reference documents the
+// result as a CMError and says nothing of a display that has no profile; cmNoCurrentProfile (no current profile) is
+// the documented code that says it, and the reference is set to NULL whenever the call fails, as in CMOpenProfile.
+OSErr CMGetProfileByAVID(CMDisplayIDType theID, CMProfileRef* prof)
+{
+    if (prof == NULL)
+        return paramErr;
+
+    CFTypeRef profile = ColorSyncProfileCreateWithDisplayID(theID);
+
+    *prof = (CMProfileRef) profile;
+    return profile != NULL ? noErr : cmNoCurrentProfile;
 }

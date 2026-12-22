@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
 | 'CODE' 1 of the sound fixture: a pure 68k application that plays a double-buffered tone through the Sound Manager's traps. It asks for
-| the Sound Manager's version (_SoundDispatch, SndSoundManagerVersion), opens a sampled-synth channel (SndNewChannel) and plays a square wave
+| the Sound Manager's version (_SoundDispatch, SndSoundManagerVersion), opens and disposes of a channel of no data type, opens a sampled-synth channel (SndNewChannel) and plays a square wave
 | with SndPlayDoubleBuffer: the double-back procedure is 68k code that the Sound Manager calls from the thread of the channel, while this
 | program is in its own loop of traps. After about two and a half seconds it checks that the procedure ran several times, silences the
 | channel (SndDoImmediate, quietCmd), disposes of it (SndDisposeChannel, which waits for the channel's thread) and writes the result record
@@ -31,7 +31,24 @@ main:
 	bcc 1f
 	moveq #1,d0
 	bra fail
-1:	| SndNewChannel(@chan, sampledSynth, initMono + noDrop + noInterp, NIL)
+1:	| SndNewChannel(@chan, 0, 0, NIL): no data type yet, the sound played on the channel says it (Inside Macintosh: Sound 2-127)
+	clr.l G_CHAN(a5)
+	subq.l #2,sp
+	pea G_CHAN(a5)
+	clr.w -(sp)
+	clr.l -(sp)
+	clr.l -(sp)
+	.word _SndNewChannel
+	tst.w (sp)+
+	beq 1f
+	moveq #8,d0
+	bra fail
+1:	subq.l #2,sp
+	move.l G_CHAN(a5),-(sp)
+	move.w #0x0100,-(sp)		| quietNow
+	.word _SndDisposeChannel
+	addq.l #2,sp
+	| SndNewChannel(@chan, sampledSynth, initMono + noDrop + noInterp, NIL)
 	clr.l G_CHAN(a5)
 	subq.l #2,sp
 	pea G_CHAN(a5)

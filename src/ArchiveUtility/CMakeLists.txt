@@ -1,6 +1,6 @@
 project(ArchiveUtility)
 
-# Archive Utility.app expands the archives LaunchServices hands it (it declares their types in its Info.plist): a
+# Archive Utility.app compresses the items the Finder hands it (with ditto) and expands the archives LaunchServices hands it (it declares their types in its Info.plist): a
 # double-click on an archive in a file manager opens it here, as on macOS. It uses XADMaster, the library behind unar,
 # and needs AppKit, so it is built with the GUI.
 if (NOT COMPONENT_gui)
@@ -12,6 +12,7 @@ add_compile_options(-nostdinc)
 set(ArchiveUtility_sources
 	main.m
 	AUAppDelegate.m
+	AUCompressor.m
 	AUExpander.m
 	AUProgressWindowController.m
 )

@@ -223,7 +223,12 @@ set(CMAKE_OBJC_OUTPUT_EXTENSION ".m.o")
 if(CMAKE_POSITION_INDEPENDENT_CODE)
 	SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIC")
 	SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
-	SET(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")
+	set(_pie_flag "-pie")
+	# ELF needs -pie. For Mach-O clang ignores it and warns; ld64 makes those programs PIE by default
+	if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "14")
+		set(_pie_flag "--start-no-unused-arguments -pie --end-no-unused-arguments")
+	endif()
+	SET(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${_pie_flag}")
 endif(CMAKE_POSITION_INDEPENDENT_CODE)
 
 enable_language(ASM-ATT)
@@ -289,6 +294,11 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# launchctl leaves the host's loopback interface alone
+add_test(NAME launchctl_loopback
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -306,6 +316,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/architecture.cmake)
 	add_test(NAME darling_unit
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-unit.cmake)
+	add_test(NAME uttype_newer_constants
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/debian-packaging.py)
 	# debian-packaging.py exits with 77 when debhelper is not installed
