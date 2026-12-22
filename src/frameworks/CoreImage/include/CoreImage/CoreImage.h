@@ -396,6 +396,8 @@
 #import <CoreImage/CIBlendWithBlueMask.h>
 #import <CoreImage/CIBlendWithAlphaMask.h>
 #import <CoreImage/CIImage.h>
+#import <CoreImage/CIImageProvider.h>
+#import <CoreImage/CIRAWFilter_Deprecated.h>
 #import <CoreImage/CIReedSolomon.h>
 #import <CoreImage/CIStretch.h>
 #import <CoreImage/CIGammaAdjust.h>

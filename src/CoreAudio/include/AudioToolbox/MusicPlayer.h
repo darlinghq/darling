@@ -7,11 +7,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/MusicDevice.h>
 #include <AudioToolbox/AUGraph.h>
+#include <CoreMIDI/MIDIServices.h>
 #include <float.h>
 
-// A MIDI endpoint is a number. CoreMIDI declares the same type; Darling's MIDIServices.h does not
-// declare it yet, and a second typedef of the same type is allowed.
-typedef UInt32 MIDIEndpointRef;
 
 #ifdef __cplusplus
 extern "C" {

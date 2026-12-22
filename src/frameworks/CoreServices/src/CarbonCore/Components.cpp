@@ -124,9 +124,9 @@ ComponentResult InvokeComponentRoutineUPP(ComponentParameters* cp, Handle compon
 	return userUPP(cp, componentStorage);
 }
 
-// The arguments of a request in the order of the routine's parameters. On 32-bit machines params holds paramSize bytes of
-// arguments, a long each, the last argument first (Components.h); on 64-bit ones params[0] is the instance and the arguments
-// follow in order.
+// The arguments of a request in the order of the routine's parameters. paramSize counts their bytes, a long each, without the
+// instance (Inside Macintosh: More Macintosh Toolbox, chapter 6). On 32-bit machines params holds them last first, followed by the
+// instance; on 64-bit ones params[0] is the instance and the arguments follow in order.
 static int requestArguments(const ComponentParameters* params, long* args, int max)
 {
 	int count = params->paramSize / (int) sizeof(long);
@@ -241,9 +241,10 @@ ComponentResult CallComponentCanDo(ComponentInstance ci, SInt16 ftnNumber)
 {
 	ComponentParameters* params = (ComponentParameters*) alloca(sizeof(ComponentParameters) + sizeof(long));
 
+	// one parameter, the request code (paramSize does not count the instance)
 	params->flags = 0;
 	params->what = kComponentCanDoSelect;
-	params->paramSize = sizeof(long) * 2;
+	params->paramSize = sizeof(long);
 
 #if __LP64__
 	params->params[0] = long(ci);

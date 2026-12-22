@@ -77,9 +77,24 @@ static const CGFloat FinderListIconSize = 16;
 
 // Return (without modifier keys) asks for Rename, as in the Finder
 @interface FinderOutlineView : NSOutlineView
+@property (copy) NSMenu *(^menuProvider)(NSInteger row);
 @end
 
 @implementation FinderOutlineView
+
+// A right-click acts on the row under it: a row outside the selection becomes the selection, the background clears it
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+    if (_menuProvider == nil)
+        return nil;
+    NSInteger row = [self rowAtPoint:[self convertPoint:[event locationInWindow] fromView:nil]];
+    if (row < 0)
+        [self deselectAll:nil];
+    else if (![[self selectedRowIndexes] containsIndex:row])
+        [self selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
+    [[self window] makeFirstResponder:self];
+    return _menuProvider(row);
+}
 
 - (void)keyDown:(NSEvent *)event
 {
@@ -160,6 +175,14 @@ static const CGFloat FinderListIconSize = 16;
     _outlineView.allowsMultipleSelection = YES;
     _outlineView.usesAlternatingRowBackgroundColors = YES;
     _outlineView.sortDescriptors = @[ name.sortDescriptorPrototype ];
+    __weak FinderListViewController *weakSelf = self;
+    ((FinderOutlineView *) _outlineView).menuProvider = ^NSMenu *(NSInteger row) {
+        FinderListViewController *controller = weakSelf;
+        if (controller.contextMenu == nil)
+            return nil;
+        NSURL *item = row >= 0 ? [controller.outlineView itemAtRow:row] : nil;
+        return controller.contextMenu(item);
+    };
     _outlineView.target = self;
     _outlineView.doubleAction = @selector(openClickedRow:);
     _outlineView.dataSource = self;
