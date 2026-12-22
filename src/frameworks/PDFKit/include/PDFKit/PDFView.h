@@ -23,6 +23,7 @@
 PDFKIT_EXPORT NSNotificationName const PDFViewDocumentChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewPageChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewSelectionChangedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFViewVisiblePagesChangedNotification;
 
 // How a PDF view lays out the pages of its document.
 typedef NS_ENUM(NSInteger, PDFDisplayMode) {
