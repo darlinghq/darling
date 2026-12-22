@@ -143,7 +143,7 @@
 
 - (BOOL)requireKind:(QLPreviewReplyKind)kind error:(NSError **)error
 {
-    if (_kind == kind && (_block != nil || kind == QLPreviewReplyKindFile)) {
+    if (_kind == kind && _block != nil) {
         return YES;
     }
     if (error) {

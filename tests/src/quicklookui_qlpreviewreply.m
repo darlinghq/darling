@@ -14,6 +14,29 @@ static int g_failures = 0;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
+// Copies itself, so the reply holds the very object that the test made, and says when it is freed.
+@interface Tracked : NSObject {
+	BOOL *_freed;
+}
+- (instancetype)initWithFlag:(BOOL *)flag;
+@end
+
+@implementation Tracked
+- (instancetype)initWithFlag:(BOOL *)flag
+{
+	if ((self = [super init])) {
+		_freed = flag;
+	}
+	return self;
+}
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+- (void)dealloc
+{
+	*_freed = YES;
+	[super dealloc];
+}
+@end
+
 int main(void)
 {
 	@autoreleasepool {
@@ -39,13 +62,23 @@ int main(void)
 		[title appendString:@"b"];
 		CHECK([drawing.title isEqualToString:@"a"]);
 
-		// A value read from a copy property outlives its replacement (the getter retains and autoreleases it).
-		NSString *oldTitle = drawing.title;
-		NSDictionary *oldAttachments = drawing.attachments;
-		drawing.title = @"x";
-		drawing.attachments = @{};
-		CHECK([oldTitle isEqualToString:@"a"]);
-		CHECK([oldAttachments count] == 0);
+		// A value read from a copy property outlives its replacement: the getter retains and autoreleases it. The
+		// tracked objects are only ever copied (to themselves), stored and compared by address.
+		{
+			BOOL titleFreed = NO, attachmentsFreed = NO;
+			Tracked *trackedTitle = [[Tracked alloc] initWithFlag:&titleFreed];
+			Tracked *trackedAttachments = [[Tracked alloc] initWithFlag:&attachmentsFreed];
+			drawing.title = (NSString *)(id)trackedTitle;
+			drawing.attachments = (NSDictionary *)(id)trackedAttachments;
+			[trackedTitle release];
+			[trackedAttachments release];
+			NSString *oldTitle = drawing.title;
+			NSDictionary *oldAttachments = drawing.attachments;
+			drawing.title = @"x";
+			drawing.attachments = @{};
+			CHECK(oldTitle != nil && oldAttachments != nil);
+			CHECK(!titleFreed && !attachmentsFreed);
+		}
 
 		UTType *text = [UTType typeWithIdentifier:@"public.plain-text"];
 		QLPreviewReplyAttachment *attachment = [[[QLPreviewReplyAttachment alloc] initWithData:[NSData dataWithBytes:"x" length:1]
