@@ -149,10 +149,12 @@ def generate(j):
         return "__attribute__((weak)) " if sym in weak else ""
 
     funcs = j["functions"]
+    spec = dict(j.get("swift_argspecs", []))
     for i in range(0, len(funcs), FUNCS_PER_FILE):
         part = funcs[i:i + FUNCS_PER_FILE]
         fn = "src/Functions.c" if len(funcs) <= FUNCS_PER_FILE else "src/Functions%d.c" % (i // FUNCS_PER_FILE + 1)
-        body = "".join('%sDARLING_STUB_FUNCTION(stub_f%04d, "%s", "")\n' % (attr(s), i + k, s) for k, s in enumerate(part))
+        body = "".join('%sDARLING_STUB_FUNCTION(stub_f%04d, "%s", "%s")\n' % (attr(s), i + k, s, spec.get(s, ""))
+                       for k, s in enumerate(part))
         files[base + "/" + fn] = LICENSE_C + "#include <darling-stubs.h>\n\n" + body
         sources.append(fn)
     if j["pointers"] or j["strings"] or j.get("version_numbers", []) or j.get("version_strings", []):

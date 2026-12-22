@@ -58,6 +58,33 @@ def fails(want, *args, **kw):
     raise AssertionError("no failure for " + want)
 
 
+FAKE_DEMANGLE = """#!/bin/sh
+while read -r l; do
+	case "$l" in
+	*yySi_SdtF) echo "Synth.f(Swift.Int, Swift.Double) -> ()" ;;
+	*) echo "$l" ;;
+	esac
+done
+"""
+SWIFT = "_$s5Synth1fyySi_SdtF, _$s5Synth3FooVMn, _$s5Synth1fyySi_SdtFTu, _$s5Synth1fyySi_SdtFTQ0_"
+
+
+def swift_ingest(demangler, json_dir=None, names=SWIFT):
+    """ingest with PATH holding only a swift-demangle stub (or nothing)."""
+    with tempfile.TemporaryDirectory() as bindir, tempfile.TemporaryDirectory() as d:
+        if demangler:
+            exe = os.path.join(bindir, "swift-demangle")
+            open(exe, "w").write(FAKE_DEMANGLE)
+            os.chmod(exe, 0o755)
+        path = os.path.join(d, "Synth.tbd")
+        open(path, "w").write((TBD % "").replace("_kSynthKey,", names + ","))
+        saved, os.environ["PATH"] = os.environ["PATH"], bindir
+        try:
+            return stubgen.ingest(path, None, json_dir)
+        finally:
+            os.environ["PATH"] = saved
+
+
 def main():
     j = tbd_ingest()
     assert j["current_version"] == "12.5" and j["compat_version"] == "1", j  # versions stay strings
@@ -71,9 +98,36 @@ def main():
     assert "_SynthVersionNumber" not in j["functions"] + j["pointers"] + j["strings"], j
     assert "_AMSupportGetLibraryVersionString" in j["functions"], j
 
+    # Swift names: data and async pointer records are zero data, functions (and resume parts) keep an argspec
+    j = swift_ingest(True)
+    assert j["pointers"] == ["_$s5Synth1fyySi_SdtFTu", "_$s5Synth3FooVMn"], j
+    assert j["swift_argspecs"] == [["_$s5Synth1fyySi_SdtF", "id"], ["_$s5Synth1fyySi_SdtFTQ0_", ""]], j
+    assert swift_ingest(True, names="_synthFunction")["swift_argspecs"] == []
+    # without swift-demangle the committed json must already carry every argspec
+    with tempfile.TemporaryDirectory() as jd:
+        open(os.path.join(jd, "Synth.jsonl"), "w").write(stubgen.dump_json(j))
+        assert swift_ingest(False, jd)["swift_argspecs"] == j["swift_argspecs"]
+        try:
+            swift_ingest(False, jd, names=SWIFT + ", _$s5Synth1gyyF")
+        except Fail as e:
+            assert "swift-demangle is not on PATH" in str(e) and "_$s5Synth1gyyF" in str(e), e
+        else:
+            raise AssertionError("no failure for a Swift name without an argspec")
+    try:
+        swift_ingest(False)
+    except Fail as e:
+        assert "swift-demangle is not on PATH" in str(e), e
+    else:
+        raise AssertionError("no failure without swift-demangle")
+    assert classify.classify("_$s5Synth1fyyF", "Synth") == ("func", False) and classify.classify("$S5Synth3FooVMn", "Synth") == ("ptr", False)
+    try:
+        classify.classify("_$s3Mod1xXX", "Synth")
+    except Fail as e:
+        assert "swiftkind cannot place" in str(e), e
+    else:
+        raise AssertionError("an unknown Swift kind passed")
+
     fails("thread-local-symbols", extra="    thread-local-symbols: [ _tls ]\n")
-    fails("Swift names need tools/stubgen/swiftkind.py", text=TBD.replace("_kSynthKey,", "_$s5Synth3FooCMa,"))
-    fails("Swift names", text=TBD.replace("_kSynthKey,", "_$S5Synth3FooCMa,"))
     fails("documents", text=TBD + "--- !tapi-tbd\ntbd-version: 4\n...\n")
     fails("unsupported YAML tag", text=TBD.replace("!tapi-tbd", "!tapi-tbd-v3"))
     fails("reexported-libraries", text=TBD.replace("exports:", "reexported-libraries:\n  - libraries: [ /usr/lib/libz.dylib ]\nexports:"))

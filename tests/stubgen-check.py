@@ -113,6 +113,10 @@ def main():
     del j["version_numbers"], j["version_strings"]  # jsons written before the rule still generate
     assert "stub_n0000" not in emit.generate(j)["o/src/Data.c"]
 
+    j["swift_argspecs"] = [["_w", "id"]]
+    funcs = emit.generate(j)["o/src/Functions.c"]
+    assert 'DARLING_STUB_FUNCTION(stub_f0001, "_w", "id")' in funcs and 'stub_f0000, "_a", "")' in funcs, funcs
+
     # a superclass of the same framework comes first, whatever the name order; the rest keeps its order
     j["classes"] = [cls("A", "C"), cls("B", "NSObject"), cls("C", "B", ["x"]), cls("D", "A")]
     src = emit.generate(j)["o/src/Classes.m"]

@@ -15,10 +15,13 @@ import glob
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import classify  # noqa: E402
+import swiftkind  # noqa: E402
 import tbd  # noqa: E402
 from emit import generate, presence_source, target_name  # noqa: E402
 from tbd import Fail  # noqa: E402
@@ -74,7 +77,27 @@ def read_kinds(path, name):
     return state, header, rows
 
 
-def ingest(tbd_path, kinds_path=None):
+def swift_argspecs(names, prior):
+    """[[name, argspec]] of the Swift functions. Argspecs come from swift-demangle's typed signatures; without it on
+    PATH the committed json must already have one for every name (so ingest still works where the toolchain is not)."""
+    if not names:
+        return []
+    exe = shutil.which("swift-demangle")
+    if exe is None:
+        have = dict(prior)
+        missing = [n for n in names if n not in have]
+        if missing:
+            raise Fail("swift-demangle is not on PATH and the committed json has no argspec for %d Swift names (%s)"
+                       % (len(missing), missing[0]))
+        return [[n, have[n]] for n in names]
+    out = subprocess.run([exe], input="\n".join(names) + "\n", capture_output=True, text=True, check=True).stdout
+    lines = out.splitlines()
+    if len(lines) != len(names):
+        raise Fail("swift-demangle printed %d lines for %d names" % (len(lines), len(names)))
+    return [[n, swiftkind.argspec(d)] for n, d in zip(names, lines)]
+
+
+def ingest(tbd_path, kinds_path=None, json_dir=None):
     docs = tbd.parse(open(tbd_path).read())
     if len(docs) != 1:
         raise Fail("%s: %d documents; multi-document dylibs are not handled yet" % (tbd_path, len(docs)))
@@ -127,8 +150,6 @@ def ingest(tbd_path, kinds_path=None):
                 if sym.startswith("$ld$"):
                     ld_dropped += 1
                     continue
-                if sym.startswith(("_$s", "_$S")):
-                    raise Fail("%s: %s: Swift names need tools/stubgen/swiftkind.py; not in this batch" % (tbd_path, sym))
                 if sym.startswith("_OBJC_") or sym.startswith(".objc"):
                     raise Fail("%s: special symbol %s is not handled yet" % (tbd_path, sym))
                 kind, dbt = classify.classify(sym, name)
@@ -177,12 +198,16 @@ def ingest(tbd_path, kinds_path=None):
         probe["superclass_fallback"] = fallback
         probe["other_image"] = sorted([r["tbd_name"], r["other_image"]] for r in by_name.values() if r["other_image"])
         probe["secondary"] = sorted(r["tbd_name"] for r in by_name.values() if r["document"] == "secondary")
+    prior = os.path.join(json_dir or "", name + ".jsonl")
+    prior = load_json(prior)["swift_argspecs"] if json_dir and os.path.exists(prior) else []
+    swift = [s for s in sorted(kinds["func"]) if s.startswith(("_$s", "_$S"))]
     return {
         "stubgen": 1, "name": name, "install_name": install, "out_dir": out_dir, "register": reg, **info,
         "current_version": doc.get("current-version"), "compat_version": doc.get("compatibility-version"),
         "ld_directives_dropped": ld_dropped,
         "functions": sorted(kinds["func"]), "pointers": sorted(kinds["ptr"]), "strings": sorted(kinds["string"]),
         "version_numbers": sorted(kinds["vnum"]), "version_strings": sorted(kinds["vstr"]),
+        "swift_argspecs": swift_argspecs(swift, prior),
         "weak": sorted(weak), "reexported": sorted(reexported), "doubtful": sorted(doubtful),
         "probe": probe, "classes": class_rows,
     }
@@ -196,7 +221,7 @@ TARGET_RE = re.compile(r"\b(?:add_darling_static_library|add_darling_library|add
 # json line tag -> (list key in the framework dict, form); the file is the header line, then these in this order
 LINES = (("f", "functions", "name"), ("p", "pointers", "name"), ("s", "strings", "name"),
          ("n", "version_numbers", "name"), ("v", "version_strings", "name"), ("w", "weak", "name"),
-         ("r", "reexported", "name"), ("d", "doubtful", "name"), ("c", "classes", "class"))
+         ("r", "reexported", "name"), ("d", "doubtful", "name"), ("a", "swift_argspecs", "pair"), ("c", "classes", "class"))
 
 
 def dump_json(j):
@@ -209,7 +234,8 @@ def dump_json(j):
     out = [one({k: v for k, v in j.items() if k not in lists})]
     for tag, key, form in LINES:
         for x in j.get(key, []):
-            out.append(one([tag, x["name"], x["superclass"], x["ivars"]] if form == "class" else [tag, x]))
+            out.append(one([tag, x["name"], x["superclass"], x["ivars"]] if form == "class"
+                           else [tag, *x] if form == "pair" else [tag, x]))
     return "\n".join(out) + "\n"
 
 
@@ -235,9 +261,10 @@ def load_json(path):
         if not isinstance(row, list) or not row or row[0] not in by_tag:
             raise Fail("%s:%d: not a stubgen line" % (path, n))
         key, form = by_tag[row[0]]
-        if len(row) != (4 if form == "class" else 2):
+        if len(row) != {"class": 4, "pair": 3}.get(form, 2):
             raise Fail("%s:%d: a %r line has %d fields" % (path, n, row[0], len(row)))
-        j[key].append({"name": row[1], "superclass": row[2], "ivars": row[3]} if form == "class" else row[1])
+        j[key].append({"name": row[1], "superclass": row[2], "ivars": row[3]} if form == "class"
+                      else row[1:] if form == "pair" else row[1])
     return j
 
 
@@ -345,7 +372,7 @@ def main():
     a = ap.parse_args()
     try:
         if a.cmd == "ingest":
-            j = ingest(a.tbd, a.kinds)
+            j = ingest(a.tbd, a.kinds, a.json_dir)
             guard(j, a.root, a.json_dir, a.allow_unpopulated)
             with open(os.path.join(a.json_dir, j["name"] + ".jsonl"), "w") as f:
                 f.write(dump_json(j))
