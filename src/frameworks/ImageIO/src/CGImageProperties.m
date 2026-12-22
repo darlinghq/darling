@@ -9,6 +9,35 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <CoreFoundation/CoreFoundation.h>
 #include <ImageIO/CGImageProperties.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/imageio_format_constants.m
+const CFStringRef kCGImagePropertyPNGChromaticities = CFSTR("Chromaticities");
+const CFStringRef kCGImagePropertyPNGComment = CFSTR("Comment");
+const CFStringRef kCGImagePropertyPNGCopyright = CFSTR("Copyright");
+const CFStringRef kCGImagePropertyPNGCreationTime = CFSTR("Creation Time");
+const CFStringRef kCGImagePropertyPNGDisclaimer = CFSTR("Disclaimer");
+const CFStringRef kCGImagePropertyPNGInterlaceType = CFSTR("InterlaceType");
+const CFStringRef kCGImagePropertyPNGModificationTime = CFSTR("ModificationTime");
+const CFStringRef kCGImagePropertyPNGPixelsAspectRatio = CFSTR("PixelAspectRatio");
+const CFStringRef kCGImagePropertyPNGSoftware = CFSTR("Software");
+const CFStringRef kCGImagePropertyPNGSource = CFSTR("Source");
+const CFStringRef kCGImagePropertyPNGTitle = CFSTR("Title");
+const CFStringRef kCGImagePropertyPNGTransparency = CFSTR("kCGImagePropertyPNGTransparency");
+const CFStringRef kCGImagePropertyPNGWarning = CFSTR("Warning");
+const CFStringRef kCGImagePropertyPNGsRGBIntent = CFSTR("sRGBIntent");
+const CFStringRef kCGImagePropertyTIFFHostComputer = CFSTR("HostComputer");
+const CFStringRef kCGImagePropertyTIFFMake = CFSTR("Make");
+const CFStringRef kCGImagePropertyTIFFModel = CFSTR("Model");
+const CFStringRef kCGImagePropertyTIFFPhotometricInterpretation = CFSTR("PhotometricInterpretation");
+const CFStringRef kCGImagePropertyTIFFPrimaryChromaticities = CFSTR("PrimaryChromaticities");
+const CFStringRef kCGImagePropertyTIFFSoftware = CFSTR("Software");
+const CFStringRef kCGImagePropertyTIFFTileLength = CFSTR("TileLength");
+const CFStringRef kCGImagePropertyTIFFTileWidth = CFSTR("TileWidth");
+const CFStringRef kCGImagePropertyTIFFTransferFunction = CFSTR("TransferFunction");
+const CFStringRef kCGImagePropertyTIFFWhitePoint = CFSTR("WhitePoint");
+const CFStringRef kCGImagePropertyTIFFXPosition = CFSTR("XPosition");
+const CFStringRef kCGImagePropertyTIFFYPosition = CFSTR("YPosition");
+
 const CFStringRef kCGImagePropertyPixelHeight=(CFStringRef)@"PixelHeight";
 const CFStringRef kCGImagePropertyOrientation=(CFStringRef)@"Orientation";
 

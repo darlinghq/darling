@@ -1,0 +1,66 @@
+// CFLAGS: -framework Foundation -framework ImageIO
+// Copyright (C) 2026 Darling developers
+//
+// ImageIO string constants: the strings are the ones Apple's library holds.
+// Prints OK, or the failures with a non-zero exit status.
+#import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
+#include <stdio.h>
+
+// The test reads every constant, whatever its availability.
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
+#define CF_ROW(constant, expected) #constant, &constant, CFSTR(expected)
+
+static const struct {
+	const char *name;
+	const CFStringRef *constant;
+	CFStringRef expected;
+} cfRows[] = {
+	{CF_ROW(kCGImagePropertyPNGChromaticities, "Chromaticities")},
+	{CF_ROW(kCGImagePropertyPNGComment, "Comment")},
+	{CF_ROW(kCGImagePropertyPNGCopyright, "Copyright")},
+	{CF_ROW(kCGImagePropertyPNGCreationTime, "Creation Time")},
+	{CF_ROW(kCGImagePropertyPNGDisclaimer, "Disclaimer")},
+	{CF_ROW(kCGImagePropertyPNGInterlaceType, "InterlaceType")},
+	{CF_ROW(kCGImagePropertyPNGModificationTime, "ModificationTime")},
+	{CF_ROW(kCGImagePropertyPNGPixelsAspectRatio, "PixelAspectRatio")},
+	{CF_ROW(kCGImagePropertyPNGSoftware, "Software")},
+	{CF_ROW(kCGImagePropertyPNGSource, "Source")},
+	{CF_ROW(kCGImagePropertyPNGTitle, "Title")},
+	{CF_ROW(kCGImagePropertyPNGTransparency, "kCGImagePropertyPNGTransparency")},
+	{CF_ROW(kCGImagePropertyPNGWarning, "Warning")},
+	{CF_ROW(kCGImagePropertyPNGsRGBIntent, "sRGBIntent")},
+	{CF_ROW(kCGImagePropertyTIFFHostComputer, "HostComputer")},
+	{CF_ROW(kCGImagePropertyTIFFMake, "Make")},
+	{CF_ROW(kCGImagePropertyTIFFModel, "Model")},
+	{CF_ROW(kCGImagePropertyTIFFPhotometricInterpretation, "PhotometricInterpretation")},
+	{CF_ROW(kCGImagePropertyTIFFPrimaryChromaticities, "PrimaryChromaticities")},
+	{CF_ROW(kCGImagePropertyTIFFSoftware, "Software")},
+	{CF_ROW(kCGImagePropertyTIFFTileLength, "TileLength")},
+	{CF_ROW(kCGImagePropertyTIFFTileWidth, "TileWidth")},
+	{CF_ROW(kCGImagePropertyTIFFTransferFunction, "TransferFunction")},
+	{CF_ROW(kCGImagePropertyTIFFWhitePoint, "WhitePoint")},
+	{CF_ROW(kCGImagePropertyTIFFXPosition, "XPosition")},
+	{CF_ROW(kCGImagePropertyTIFFYPosition, "YPosition")},
+};
+
+int main(void)
+{
+	int failures = 0;
+
+	@autoreleasepool {
+		for (size_t i = 0; i < sizeof(cfRows) / sizeof(cfRows[0]); i++) {
+			CFStringRef value = *cfRows[i].constant;
+			if (value == NULL || !CFEqual(value, cfRows[i].expected)) {
+				printf("FAIL: %s is \"%s\", expected \"%s\"\n", cfRows[i].name,
+				    value ? [(NSString *)value UTF8String] : "(null)", [(NSString *)cfRows[i].expected UTF8String]);
+				failures++;
+			}
+		}
+	}
+	if (failures == 0) {
+		printf("OK\n");
+	}
+	return failures ? 1 : 0;
+}
