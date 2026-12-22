@@ -158,9 +158,37 @@ static int testRemoveWaitsForDelivery(void)
 	return 0;
 }
 
+// Barrier must wait for a post running on another thread, and its result must not depend on it having finished.
+static volatile int barrierReturned;
+static void *barrierFromThread(void *unused)
+{
+	CMNotificationCenterBarrier(sharedCenter);
+	barrierReturned = 1;
+	return NULL;
+}
+static int testBarrierWaitsForPost(void)
+{
+	inSlow = releaseSlow = removeReturned = 0;
+	CMNotificationCenterCreate(kCFAllocatorDefault, &sharedCenter);
+	CMNotificationCenterAddListener(sharedCenter, &slowListener, onSlow, NULL, NULL);
+	pthread_t poster, barrier;
+	pthread_create(&poster, NULL, postFromThread, NULL);
+	while (!inSlow)
+		usleep(200);
+	pthread_create(&barrier, NULL, barrierFromThread, NULL);
+	usleep(50000);
+	CHECK(!barrierReturned);
+	releaseSlow = 1;
+	pthread_join(poster, NULL);
+	pthread_join(barrier, NULL);
+	CHECK(barrierReturned);
+	CFRelease(sharedCenter);
+	return 0;
+}
+
 int main(void)
 {
-	if (testNamesDuplicatesAndLifetimes() || testRemoveWaitsForDelivery())
+	if (testNamesDuplicatesAndLifetimes() || testRemoveWaitsForDelivery() || testBarrierWaitsForPost())
 		return 1;
 	CMNotificationCenterRef c = CMNotificationCenterGetDefaultLocalCenter();
 	CHECK(c != NULL);

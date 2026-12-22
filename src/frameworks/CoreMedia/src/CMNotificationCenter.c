@@ -24,6 +24,13 @@
  * that a post skips an entry removed since the post began, and RemoveListener does not return while another thread
  * is still delivering to that entry (the caller may free the listener as soon as it returns). A thread never waits
  * for its own deliveries, so a callback can remove itself or its own listener without deadlocking.
+ *
+ * Waiting for in-flight deliveries can deadlock, and callers must avoid these cases:
+ *  - thread A, inside the callback of X, removes Y while thread B, inside the callback of Y, removes X;
+ *  - a Barrier called from a callback, while another thread's callback is in a Remove or Barrier that waits on it;
+ *  - Remove or Barrier called while holding a lock that a callback running on another thread needs.
+ * What the real framework does in these cases is unknown. A callback must not unwind out of Post (an exception
+ * or longjmp), as that leaves the delivery bookkeeping inconsistent.
  */
 
 #include <CoreMedia/CoreMedia.h>
@@ -40,7 +47,6 @@
 struct OpaqueCMNotificationCenter;
 
 struct entry {
-	struct OpaqueCMNotificationCenter *center;
 	const void *listener;
 	CMNotificationCallback callback;
 	CFStringRef name; // retained, or NULL for any
@@ -56,34 +62,27 @@ struct OpaqueCMNotificationCenter {
 	pthread_cond_t idle; // signalled whenever a delivery ends
 	struct entry **entries;
 	size_t count, capacity;
-	int posts; // posts running now, on any thread
+	unsigned long started; // posts begun so far; numbers the posts
+	struct postFrame *active; // posts running now, on any thread
 };
 
-// The deliveries and posts the current thread is inside, innermost first, so waits can leave them out.
+// The deliveries the current thread is inside, innermost first, so Remove can leave them out.
 struct frame {
 	struct entry *entry;
 	struct frame *next;
 };
 struct postFrame {
-	const struct OpaqueCMNotificationCenter *center;
-	struct postFrame *next;
+	unsigned long sequence;
+	pthread_t thread;
+	struct postFrame *next; // the center's list of running posts
 };
 static __thread struct frame *deliveries;
-static __thread struct postFrame *posting;
 
 static int ownDeliveries(const struct entry *entry)
 {
 	int n = 0;
 	for (const struct frame *f = deliveries; f; f = f->next)
 		n += f->entry == entry;
-	return n;
-}
-
-static int ownPosts(const struct OpaqueCMNotificationCenter *center)
-{
-	int n = 0;
-	for (const struct postFrame *f = posting; f; f = f->next)
-		n += f->center == center;
 	return n;
 }
 
@@ -142,7 +141,7 @@ OSStatus CMNotificationCenterAddListener(CMNotificationCenterRef c, const void *
 	struct entry *entry = calloc(1, sizeof(*entry));
 	if (entry == NULL)
 		return kNoMemory;
-	*entry = (struct entry){ center, listener, callback, name ? CFRetain(name) : NULL, object, 1, 0, 0 };
+	*entry = (struct entry){ listener, callback, name ? CFRetain(name) : NULL, object, 1, 0, 0 };
 	pthread_mutex_lock(&center->lock);
 	if (center->count == center->capacity) {
 		size_t capacity = center->capacity ? center->capacity * 2 : 8;
@@ -199,7 +198,8 @@ OSStatus CMNotificationCenterPostNotification(CMNotificationCenterRef c, CFStrin
 	struct OpaqueCMNotificationCenter *center = (struct OpaqueCMNotificationCenter *)c;
 	if (center == NULL || name == NULL)
 		return kBadArgument;
-	struct postFrame postFrame = { center, posting };
+	CFRetain(c); // a callback may drop the last reference to the center
+	struct postFrame postFrame = { 0, pthread_self(), NULL };
 	pthread_mutex_lock(&center->lock);
 	struct entry **snapshot = malloc((center->count ? center->count : 1) * sizeof(*snapshot));
 	size_t matched = 0;
@@ -210,12 +210,16 @@ OSStatus CMNotificationCenterPostNotification(CMNotificationCenterRef c, CFStrin
 			snapshot[matched++] = e;
 		}
 	}
-	if (snapshot)
-		center->posts++;
+	if (snapshot) {
+		postFrame.sequence = ++center->started;
+		postFrame.next = center->active;
+		center->active = &postFrame;
+	}
 	pthread_mutex_unlock(&center->lock);
-	if (snapshot == NULL)
+	if (snapshot == NULL) {
+		CFRelease(c);
 		return kNoMemory;
-	posting = &postFrame;
+	}
 	for (size_t i = 0; i < matched; ++i) {
 		struct entry *e = snapshot[i];
 		pthread_mutex_lock(&center->lock);
@@ -241,25 +245,36 @@ OSStatus CMNotificationCenterPostNotification(CMNotificationCenterRef c, CFStrin
 			freeEntry(e);
 	}
 	free(snapshot);
-	posting = postFrame.next;
 	pthread_mutex_lock(&center->lock);
-	center->posts--;
+	for (struct postFrame **link = &center->active; *link; link = &(*link)->next)
+		if (*link == &postFrame) {
+			*link = postFrame.next;
+			break;
+		}
 	pthread_cond_broadcast(&center->idle);
 	pthread_mutex_unlock(&center->lock);
+	CFRelease(c);
 	return 0;
 }
 
-// Returns once every post running on other threads has finished; this thread's own posts (a barrier called from a
-// callback) are left out, and two threads that barrier from inside callbacks wait on each other.
+// Returns once every post that began before the call and runs on another thread has finished. Posts that begin
+// later cannot starve it, and this thread's own posts (a barrier called from a callback) are left out.
 OSStatus CMNotificationCenterBarrier(CMNotificationCenterRef c)
 {
 	struct OpaqueCMNotificationCenter *center = (struct OpaqueCMNotificationCenter *)c;
 	if (center == NULL)
 		return kBadArgument;
-	int own = ownPosts(center);
+	pthread_t self = pthread_self();
 	pthread_mutex_lock(&center->lock);
-	while (center->posts > own)
+	unsigned long target = center->started;
+	for (;;) {
+		Boolean waiting = 0;
+		for (const struct postFrame *f = center->active; f; f = f->next)
+			waiting |= f->sequence <= target && !pthread_equal(f->thread, self);
+		if (!waiting)
+			break;
 		pthread_cond_wait(&center->idle, &center->lock);
+	}
 	pthread_mutex_unlock(&center->lock);
 	return 0;
 }

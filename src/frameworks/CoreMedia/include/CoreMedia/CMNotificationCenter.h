@@ -46,6 +46,9 @@ CM_EXPORT OSStatus CMNotificationCenterRemoveListener(CMNotificationCenterRef ce
 // Calls every matching callback on the calling thread before it returns. After RemoveListener returns, no other
 // thread is still inside that listener's callback and it is not called again. Barrier returns once posts running
 // on other threads have finished.
+// Remove and Barrier wait on other threads' callbacks, so two threads that each call them from inside a callback the
+// other waits on, or that call them while holding a lock a callback needs, deadlock; the real framework's
+// behaviour here is unknown. A callback must not unwind out of Post.
 CM_EXPORT OSStatus CMNotificationCenterPostNotification(CMNotificationCenterRef center, CFStringRef name,
 	const void *object, CFTypeRef payload);
 
