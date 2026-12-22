@@ -52,6 +52,18 @@ class SpecText(unittest.TestCase):
         self.assertRegex(self.text, r'(?s)%package core-native\n.*?\n%if %\{with macho\}\n%package core\n')
         self.assertIn('-DDARLING_BUILD_MACHO=OFF', self.text)
 
+    def test_cli_requires_the_interpreter_of_the_clt_installer(self):
+        # xcode-select and softwareupdate run clt_install.py, which darling-cli ships
+        xcselect = ROOT / 'src/xcselect'
+        if not ('install(PROGRAMS clt_install.py ' in (xcselect / 'CMakeLists.txt').read_text()
+                and (xcselect / 'clt_install.py').read_text().startswith('#!/usr/bin/python2.7\n')):
+            self.skipTest('xcselect no longer installs a Python 2 script')
+        control = (ROOT / 'debian/control').read_text()
+        depends = re.search(r'^Package: darling-cli\n(?:.+\n)*?Depends: (.*)$', control, re.M).group(1)
+        self.assertIn('darling-python2', [d.strip() for d in depends.split(',')])
+        requires = re.search(r'^%package cli\n(?:.+\n)*?Requires:(.*)$', self.text, re.M).group(1)
+        self.assertIn('darling-python2', requires.split())
+
     def test_repo_file_has_the_noarch_directory(self):
         repo = (ROOT / 'rpm/darling.repo').read_text()
         self.assertRegex(repo, r'(?m)^baseurl=.*/RPMS/\$basearch$')
