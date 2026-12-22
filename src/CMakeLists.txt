@@ -615,6 +615,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(libmrc libmrc)
 	darling_add_unit(libgermantok libgermantok)
 	darling_add_unit(libdscsym libdscsym)
+	darling_add_unit(libbootpolicy libbootpolicy)
 	# Foundation links and re-exports CoreAutoLayout (the Auto Layout classes, a cocotron framework), so it is built with
 	# Foundation even when the GUI components are not
 	darling_add_unit(gui-cluster external/cocotron/CoreAutoLayout)
