@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
 // The one-dimensional lookup tables of the SDK's vImage Transform.h. The arithmetic, the flags and the order of the errors
 // follow guest probe G-XM69 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to match). Where
 // Apple's library crashes on NULL, the error is kvImageNullPointerArgument.
@@ -32,6 +35,9 @@
 
 #pragma STDC FP_CONTRACT OFF
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
 // An integer lookup: the source element indexes entries of `stride` bytes, of which `size` bytes from `skip` on are copied.
 typedef struct {
     uint8_t srcSize, stride, skip, size;
@@ -74,6 +80,10 @@ vImage_Error vImageLookupTable_Planar8toPlanar16(const vImage_Buffer *src, const
     return lookup(src, dest, table, flags, (Form){ 1, 2, 0, 2, true, kvImageGetTempBufferSize });
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
+// Planar8toPlanar24, 48 and 96 copy the bytes after the low ones of each entry.
 vImage_Error vImageLookupTable_Planar8toPlanar24(const vImage_Buffer *src, const vImage_Buffer *dest, const uint32_t table[256], vImage_Flags flags) {
     return lookup(src, dest, table, flags, (Form){ 1, 4, 1, 3, false, 0 });
 }
@@ -97,6 +107,9 @@ vImage_Error vImageLookupTable_Planar8toPlanarF(const vImage_Buffer *src, const 
 vImage_Error vImageLookupTable_8to64U(const vImage_Buffer *src, const vImage_Buffer *dest, const uint64_t LUT[256], vImage_Flags flags) {
     if (!src || !dest || !LUT)
         return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
     // unlike its siblings it wants equal sizes, and accepts any flag for an empty image
     if (src->width != dest->width || src->height != dest->height)
         return kvImageRoiLargerThanInputBuffer;
@@ -109,6 +122,9 @@ vImage_Error vImageLookupTable_Planar16(const vImage_Buffer *src, const vImage_B
     return lookup(src, dest, table, flags, (Form){ 2, 2, 0, 2, false, kvImageGetTempBufferSize });
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
 // The two functions of float sources check the table after the sizes.
 static vImage_Error check_float(const vImage_Buffer *src, const vImage_Buffer *dest, const void *table) {
     if (!src || !dest)
@@ -133,6 +149,9 @@ vImage_Error vImageLookupTable_PlanarFtoPlanar8(const vImage_Buffer *src, const 
             float v;
             memcpy(&v, s + 4 * x, 4);
             v *= 4096.0f;
+            // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+            // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+            // only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
             d[x] = table[v > 0 ? (v < 4095 ? (int)v : 4095) : 0];     // NaN gives entry 0
         }
     }
@@ -160,6 +179,9 @@ vImage_Error vImageInterpolatedLookupTable_PlanarF(const vImage_Buffer *src, con
         for (vImagePixelCount x = 0; x < dest->width; x++) {
             float v, result;
             memcpy(&v, s + 4 * x, 4);
+            // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+            // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+            // only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
             if (isnan(v) && x < (dest->width & ~(vImagePixelCount)3)) {
                 result = v + v;     // groups of four pass the NaN on, the pixels after them read maxFloat
             } else {

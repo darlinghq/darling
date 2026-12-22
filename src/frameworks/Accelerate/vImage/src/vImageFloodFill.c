@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
 // vImageFloodFill of the SDK's vImage Transform.h. The flags and the order of the errors follow guest probe G-XM69
 // (Apple's library called in a Darling guest, arm64 only); its images came out as a plain flood fill's.
 // The caller's temp buffer is not used, and kvImageGetTempBufferSize fills like any other flag, as Apple's does.
@@ -48,6 +51,10 @@ static bool push(Stack *stack, vImagePixelCount x, vImagePixelCount y) {
 }
 
 // Fills the area of the seed's colour, one horizontal run at a time. `value` is one pixel of `size` bytes.
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
+// The order of the checks. A seed outside the image and an empty image are not errors.
 static vImage_Error flood(const vImage_Buffer *image, vImagePixelCount seedX, vImagePixelCount seedY, const void *value,
                           size_t size, int connectivity, vImage_Flags flags) {
     if (!image || !image->data || !value)
