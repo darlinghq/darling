@@ -756,11 +756,21 @@ RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task tha
 VRemove	darling		fn=classic_VRemove ptrs=none
 SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
 SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
-# The Help Manager (HIToolbox HelpManager.c): balloon help can be switched on and asked about; no balloon is ever shown
+# The Help Manager (HIToolbox HelpManager.c). HMShowBalloon and HMBalloonRect are not served: the glue generator does not translate the union
+# of an HMMessageRecord (GUESS HM3)
 HMGetBalloons	darling
 HMSetBalloons	darling
 HMIsBalloon	darling
 HMRemoveBalloon	darling
+HMGetBalloonWindow	darling	
+HMGetHelpMenuHandle	darling	
+HMGetFont	darling	
+HMGetFontSize	darling	
+HMSetFont	darling	
+HMSetFontSize	darling	
+HMSetDialogResID	darling	
+HMGetDialogResID	darling	
+HMSetMenuResID	darling	
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
 # The Process Manager (HIServices Processes.cpp; the application file of the process is the program the launcher loaded)
 GetCurrentProcess	darling		ptrs=none

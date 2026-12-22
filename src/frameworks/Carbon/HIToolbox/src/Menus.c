@@ -177,6 +177,9 @@ static void menuFinalize(CFTypeRef cf)
 		CFRelease(menu->title);
 	if (menu->target)
 		_HIDestroyEventTarget(menu->target);
+#ifndef __LP64__
+	_HIHelpForget(menu);
+#endif
 }
 
 static CFStringRef menuCopyDescription(CFTypeRef cf)
