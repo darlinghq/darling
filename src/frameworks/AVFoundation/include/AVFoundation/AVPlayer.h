@@ -47,6 +47,8 @@ extern NSString *const AVPlayerWaitingToMinimizeStallsReason;
 extern NSString *const AVPlayerWaitingWhileEvaluatingBufferingRateReason;
 extern NSString *const AVPlayerWaitingWithNoItemToPlayReason;
 
+extern NSNotificationName const AVPlayerEligibleForHDRPlaybackDidChangeNotification;
+
 @interface AVPlayer : NSObject {
 @private
     AVPlayerInternal *_player;
