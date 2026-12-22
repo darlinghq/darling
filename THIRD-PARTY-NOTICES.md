@@ -222,6 +222,7 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
 - Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
 - Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
+
 ## SANE, optional host dependency of TWAIN.framework
 
 - Upstream: [SANE Project](https://sane-project.gitlab.io/website/).
