@@ -127,7 +127,7 @@ void LGetCellDataLocation(short* offset, short* len, Cell theCell, ListHandle lH
 Boolean LGetSelect(Boolean next, Cell* theCell, ListHandle lHandle);
 void LSetSelect(Boolean setIt, Cell theCell, ListHandle lHandle);
 Boolean LNextCell(Boolean hNext, Boolean vNext, Cell* theCell, ListHandle lHandle);
-Cell* LLastClick(ListHandle lHandle);
+Cell LLastClick(ListHandle lHandle);
 Boolean LSearch(const void* dataPtr, short dataLen, ListSearchUPP searchProc, Cell* theCell, ListHandle lHandle);
 
 void LActivate(Boolean act, ListHandle lHandle);
