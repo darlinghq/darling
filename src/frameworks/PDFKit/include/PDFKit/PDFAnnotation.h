@@ -116,6 +116,33 @@ PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetOptions API_DEPRECATED("U
 PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetTextLabelUI API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
 PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetValue API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
 
+typedef NSString * const PDFAnnotationHighlightingMode;
+typedef NSString * const PDFAnnotationLineEndingStyle;
+typedef NSString * const PDFAnnotationTextIconType;
+typedef NSString * const PDFAnnotationWidgetSubtype;
+
+PDFKIT_EXPORT PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeInvert API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeNone API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeOutline API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationHighlightingMode PDFAnnotationHighlightingModePush API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleCircle API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleClosedArrow API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleDiamond API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleNone API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleOpenArrow API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleSquare API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeComment API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeHelp API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeInsert API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeKey API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeNewParagraph API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeNote API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationTextIconType PDFAnnotationTextIconTypeParagraph API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeButton API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeChoice API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeSignature API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeText API_AVAILABLE(macos(10.13));
+
 @interface PDFAnnotation : NSObject
 
 @end

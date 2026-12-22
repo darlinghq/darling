@@ -93,6 +93,27 @@ PDFAnnotationKey kPDFAnnotationKey_WidgetMaxLen = @"/MaxLen";
 PDFAnnotationKey kPDFAnnotationKey_WidgetOptions = @"/Opt";
 PDFAnnotationKey kPDFAnnotationKey_WidgetTextLabelUI = @"/TU";
 PDFAnnotationKey kPDFAnnotationKey_WidgetValue = @"/V";
+PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeInvert = @"/I";
+PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeNone = @"/N";
+PDFAnnotationHighlightingMode PDFAnnotationHighlightingModeOutline = @"/O";
+PDFAnnotationHighlightingMode PDFAnnotationHighlightingModePush = @"/P";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleCircle = @"/Circle";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleClosedArrow = @"/ClosedArrow";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleDiamond = @"/Diamond";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleNone = @"/None";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleOpenArrow = @"/OpenArrow";
+PDFAnnotationLineEndingStyle PDFAnnotationLineEndingStyleSquare = @"/Square";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeComment = @"/Comment";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeHelp = @"/Help";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeInsert = @"/Insert";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeKey = @"/Key";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeNewParagraph = @"/NewParagraph";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeNote = @"/Note";
+PDFAnnotationTextIconType PDFAnnotationTextIconTypeParagraph = @"/Paragraph";
+PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeButton = @"/Btn";
+PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeChoice = @"/Ch";
+PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeSignature = @"/Sig";
+PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeText = @"/Tx";
 
 // The documentation gives no string values for these annotation keys and subtypes. The values are
 // the ISO 32000-1 annotation dictionary key names (Border, C, DA, P, Parent, Popup, Subtype) and
