@@ -149,15 +149,15 @@ OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideo
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 		CFStringRef name = i == 0 ? CFSTR("H.264") : CFSTR("HEVC");
 		CFDictionarySetValue(d, kVTVideoEncoderList_CodecType, typeNum);
-		CFDictionarySetValue(d, CFSTR("CodecName"), name);
-		CFDictionarySetValue(d, CFSTR("DisplayName"), name);
-		CFDictionarySetValue(d, CFSTR("EncoderID"), i == 0 ? kVTEncoderID_H264 : kVTEncoderID_HEVC);
+		CFDictionarySetValue(d, kVTVideoEncoderList_CodecName, name);
+		CFDictionarySetValue(d, kVTVideoEncoderList_DisplayName, name);
+		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderID, i == 0 ? kVTEncoderID_H264 : kVTEncoderID_HEVC);
 		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderName, i == 0 ? CFSTR("Apple H.264 (SW)") : CFSTR("Apple HEVC (SW)"));
-		CFDictionarySetValue(d, CFSTR("PerformanceRating"), ratingNum);
+		CFDictionarySetValue(d, kVTVideoEncoderList_PerformanceRating, ratingNum);
 		if (i == 1) {
 			int32_t q = 100;
 			CFNumberRef qn = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &q);
-			CFDictionarySetValue(d, CFSTR("QualityRating"), qn);
+			CFDictionarySetValue(d, kVTVideoEncoderList_QualityRating, qn);
 			CFRelease(qn);
 		}
 		CFArrayAppendValue(list, d);
@@ -732,7 +732,7 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 		CFTypeRef req = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
 		if (req != NULL && CFGetTypeID(req) == CFBooleanGetTypeID() && CFBooleanGetValue(req))
 			return kVTCouldNotFindVideoEncoderErr;
-		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTCompressionPropertyKey_EncoderID);
+		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_EncoderID);
 		if (eid != NULL && !CFEqual(eid, codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264))
 			return kVTCouldNotFindVideoEncoderErr;
 	}
