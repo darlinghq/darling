@@ -419,6 +419,110 @@ static const struct { int error, writes; } ORDER[] = {
     { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21773, 0 },
 };
 
+// Error and, from call 85 on, what the info does afterwards. Apple's but for the differences in the header.
+static const struct { int error; uint64_t sample; } GENERATOR[132] = {
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 },
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 },
+    { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 },
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 },
+    { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21783, 0 }, { 0, 0 }, { 0, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { 0, 0 }, { 0, 0 }, { -21783, 0 },
+    { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 }, { -21783, 0 },
+    { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL },
+    { -21775, 0xd54f9b5391f63febULL }, { 0, 0xdef255a74afbf1ffULL }, { -21775, 0xd54f9b5391f63febULL },
+    { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL }, { 0, 0xdef255a74afbf1ffULL },
+    { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL }, { 0, 0xdef255a74afbf1ffULL },
+    { 0, 0x87ecfc1bad6a09b4ULL }, { 0, 0x04efacc7cd6911a9ULL }, { -21773, 0xd54f9b5391f63febULL },
+    { -21773, 0xd54f9b5391f63febULL }, { 0, 0x9d11b102f37ea15eULL }, { 0, 0xc5a89a1896e6d8e7ULL },
+    { -21773, 0xd54f9b5391f63febULL }, { -21773, 0xd54f9b5391f63febULL }, { -21773, 0xd54f9b5391f63febULL },
+    { 0, 0xf3c299d8ef273dfeULL }, { 0, 0x911e63f772eaeafcULL }, { 0, 0xf2cb3c90000f2f3dULL },
+    { 0, 0x88fb4d53c5b9dd69ULL }, { 0, 0x6613dd5fcf86eb5bULL }, { -21773, 0xd54f9b5391f63febULL },
+    { -21773, 0xd54f9b5391f63febULL }, { 0, 0x911e63f772eaeafcULL }, { 0, 0xf2cb3c90000f2f3dULL },
+    { -21773, 0xd54f9b5391f63febULL }, { -21773, 0xd54f9b5391f63febULL }, { 0, 0x911e63f772eaeafcULL },
+    { 0, 0xf2cb3c90000f2f3dULL }, { -21773, 0xd54f9b5391f63febULL }, { -21773, 0xd54f9b5391f63febULL },
+    { -21772, 0xd54f9b5391f63febULL }, { -21772, 0xd54f9b5391f63febULL }, { -21772, 0xd54f9b5391f63febULL },
+    { -21772, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL },
+    { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL }, { -21783, 0xd54f9b5391f63febULL },
+    { -21775, 0xd54f9b5391f63febULL }, { -21775, 0xd54f9b5391f63febULL },
+};
+
+// G-XM68: function, input, full range, the hash of Apple's bytes and the matrix's bits.
+typedef struct { int function, p2, full; uint64_t hash; uint32_t matrix[8]; } Xm68;
+static const Xm68 XM68[] = {
+    { 14, 0, 0, 0x1fff8e993ca5c17fULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P1.v216.601.video
+    { 14, 0, 1, 0x7029162e748db34fULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P1.v216.601.full
+    { 14, 0, 0, 0x7b53f37a39ac0959ULL,
+      { 0x3e59b3d0, 0x3f371759, 0x3d93dd98, 0xbdeaa4c8, 0xbec556ce, 0x3f000000, 0xbee886bb, 0xbd3bca29 } }, // P1.v216.709.video
+    { 14, 0, 1, 0x33c6a14d91a6ddb2ULL,
+      { 0x3e59b3d0, 0x3f371759, 0x3d93dd98, 0xbdeaa4c8, 0xbec556ce, 0x3f000000, 0xbee886bb, 0xbd3bca29 } }, // P1.v216.709.full
+    { 8, 0, 0, 0x2505a4d4c468a99aULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P1.y416.601.video
+    { 8, 0, 1, 0xf9fe53f885965fd7ULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P1.y416.601.full
+    { 8, 0, 0, 0x64943eef02d7e8afULL,
+      { 0x3e59b3d0, 0x3f371759, 0x3d93dd98, 0xbdeaa4c8, 0xbec556ce, 0x3f000000, 0xbee886bb, 0xbd3bca29 } }, // P1.y416.709.video
+    { 8, 0, 1, 0x93d21bbc51eabf21ULL,
+      { 0x3e59b3d0, 0x3f371759, 0x3d93dd98, 0xbdeaa4c8, 0xbec556ce, 0x3f000000, 0xbee886bb, 0xbd3bca29 } }, // P1.y416.709.full
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.601
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f16464a, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Yp+1e-5
+    { 5, 1, 1, 0x0dfa9e0f15e832baULL,
+      { 0x3e991687, 0x3f164c30, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Yp+1e-4
+    { 5, 1, 1, 0x608ae51f2d1baf32ULL,
+      { 0x3e991687, 0x3f16872b, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Yp+1e-3
+    { 5, 1, 1, 0xff4636896ad68603ULL,
+      { 0x3e991687, 0x3f18d4fe, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Yp+1e-2
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc67b, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.R_Cb+1e-5
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2caee3, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.R_Cb+1e-4
+    { 5, 1, 1, 0xd2ef574c33171336ULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2bc2f5, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.R_Cb+1e-3
+    { 5, 1, 1, 0x3078c4ec8e3419fdULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe228ba9, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.R_Cb+1e-2
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99a23, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Cb+1e-5
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea98e58, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Cb+1e-4
+    { 5, 1, 1, 0x0ee8dcc960723262ULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea91861, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Cb+1e-3
+    { 5, 1, 1, 0xf6ee01121637a0fdULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea47cbb, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.v308.G_Cb+1e-2
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65ce8, 0xbda6871f } }, // P2.v308.G_Cr+1e-5
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed6511d, 0xbda6871f } }, // P2.v308.G_Cr+1e-4
+    { 5, 1, 1, 0x53373bff47ac0fc4ULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed5db26, 0xbda6871f } }, // P2.v308.G_Cr+1e-3
+    { 5, 1, 1, 0xb1e2634abd48178fULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed13f80, 0xbda6871f } }, // P2.v308.G_Cr+1e-2
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda681e1 } }, // P2.v308.B_Cr+1e-5
+    { 5, 1, 1, 0xa047b756f2e1c9daULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda652b1 } }, // P2.v308.B_Cr+1e-4
+    { 5, 1, 1, 0x2ecf3820ed797052ULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda47ad5 } }, // P2.v308.B_Cr+1e-3
+    { 5, 1, 1, 0xe81b47214d5ea29fULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbd920c3e } }, // P2.v308.B_Cr+1e-2
+    { 5, 1, 1, 0xa9b47eb5fe5609a8ULL,
+      { 0x3f000000, 0x3ec00000, 0x3e000000, 0xbedb6db7, 0xbea49249, 0x3f400000, 0xbf100000, 0xbe400000 } }, // P2.v308.cons1
+    { 5, 1, 1, 0xb46b4c54a726153bULL,
+      { 0x3ee00000, 0x3ee00000, 0x3e000000, 0xbea00000, 0xbea00000, 0x3f200000, 0xbef8e38e, 0xbe0e38e4 } }, // P2.v308.cons2
+    { 0, 1, 1, 0x683c8267a011cfafULL,
+      { 0x3e991687, 0x3f1645a2, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.2vuy.601
+    { 0, 1, 1, 0x9c7583cbce434c38ULL,
+      { 0x3e991687, 0x3f18d4fe, 0x3de978d5, 0xbe2cc91a, 0xbea99b73, 0x3f000000, 0xbed65e38, 0xbda6871f } }, // P2.2vuy.G_Yp+1e-2
+    { 0, 1, 1, 0x8c9c5f4fffaf2660ULL,
+      { 0x3f000000, 0x3ec00000, 0x3e000000, 0xbedb6db7, 0xbea49249, 0x3f400000, 0xbf100000, 0xbe400000 } }, // P2.2vuy.cons1
+};
+
 // ---- the probes' generators and hash ----
 static uint64_t g_state;
 
@@ -942,6 +1046,178 @@ static void test_info(int n) {
     }
 }
 
+// ---- the generator ----
+// 6 pixels converted to 444AYpCbCr8, to see what an info does.
+static uint64_t sample_info(const vImage_ARGBToYpCbCr *info) {
+    static const uint8_t PIXELS[24] = { 255, 0, 128, 128, 200, 16, 16, 240, 10, 235, 240, 16,
+                                        0, 126, 90, 200, 128, 255, 255, 255, 64, 1, 1, 1 };
+    uint8_t source[24], destination[24];
+    memcpy(source, PIXELS, sizeof(source));
+    memset(destination, 0xAA, sizeof(destination));
+    const vImage_Buffer s = { source, 1, 6, 24 }, d = { destination, 1, 6, 24 };
+    CHECK(vImageConvert_ARGB8888To444AYpCbCr8(&s, &d, info, NULL, kvImageNoFlags) == kvImageNoError);
+    uint64_t h = FNV_START;
+    for (int i = 0; i < 24; i++)
+        h = fnv(h, destination[i], 1);
+    return h;
+}
+
+// The probe's generator calls, each on an info that holds 601 full range.
+static void test_generator(void) {
+    static const vImage_YpCbCrPixelRange ODD_RANGE[11] = {
+        { 16, 128, 235, 240, 255, 0, 255, 1 }, { 16, 128, 16, 240, 255, 0, 255, 0 },
+        { 16, 128, 235, 128, 255, 0, 255, 0 }, { 235, 128, 16, 240, 255, 0, 255, 0 },
+        { 16, 240, 235, 128, 255, 0, 255, 0 }, { 16, 128, 235, 240, 50, 200, 255, 0 },
+        { 16, 128, 235, 240, 255, 0, 50, 200 }, { -100, -50, 400, 300, 500, -500, 500, -500 },
+        { 0, 128, 1023, 960, 2000, -2000, 2000, -2000 },
+        { INT32_MIN, 0, INT32_MAX, INT32_MAX, INT32_MAX, INT32_MIN, INT32_MAX, INT32_MIN }, { 0 } };
+    static const uint32_t FLAGS[11] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 0x40000000 };
+    static const float ENTRY[7] = { 0, -1, 1e20f, 1e-20f, INFINITY, NAN, 100 };
+    for (int i = 0; i < 132; i++) {
+        vImage_ARGBToYpCbCrMatrix matrix = MATRIX[0];
+        vImage_YpCbCrPixelRange range = RANGE[0][0];
+        int yuv = 5, argb = 0, null = -1;
+        vImage_Flags flags = 0;
+        int j = i;
+        if (j < 85) {
+            yuv = j / 5 - 1;
+            argb = j % 5 - 1;
+        } else if (j < 96) {
+            flags = FLAGS[j - 85];
+        } else if (j < 107) {
+            range = ODD_RANGE[j - 96];
+        } else if (j < 121) {
+            j -= 107;
+            *(j & 1 ? &matrix.G_Cr : &matrix.R_Yp) = ENTRY[j / 2];
+        } else if (j < 129) {
+            j -= 121;
+            null = j % 4;       // matrix, range, info, matrix and range
+            if (j >= 4) {
+                yuv = 10;
+                flags = 0x40000000;
+            }
+        } else {
+            j -= 129;
+            yuv = j == 2 ? 5 : 10;
+            argb = j == 1 ? 0 : 3;
+            flags = j ? 0x40000000 : 0;
+        }
+        vImage_ARGBToYpCbCr info;
+        CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&MATRIX[0], &RANGE[0][2], &info, kvImageARGB8888,
+                kvImage444AYpCbCr8, kvImageNoFlags) == kvImageNoError);
+        const vImage_ARGBToYpCbCr before = info;
+        const vImage_Error error = vImageConvert_ARGBToYpCbCr_GenerateConversion(
+                null == 0 || null == 3 ? NULL : &matrix, null == 1 || null == 3 ? NULL : &range,
+                null >= 2 ? NULL : &info, (vImageARGBType)argb, (vImageYpCbCrType)yuv, flags);
+        CHECK(error == GENERATOR[i].error);
+        if (error)
+            CHECK(memcmp(&info, &before, sizeof(info)) == 0);       // ours
+        if (i >= 85)
+            CHECK(sample_info(&info) == GENERATOR[i].sample);
+    }
+}
+
+// ---- G-XM68: ARGB8888 to the 16-bit forms, and which kernel the 8-bit 4:4:4 forms take ----
+static uint32_t g_linear;
+
+static uint8_t random8(void) {
+    g_linear = g_linear * 1664525u + 1013904223u;
+    return (uint8_t)(g_linear >> 24);
+}
+
+// One tight image of width x height pixels; the hash of the destination's bytes.
+static uint64_t hash_case(int n, const uint8_t *source, size_t width, size_t height, const uint32_t bits[8], int full) {
+    const Function *f = &FUNCTIONS[n];
+    vImage_ARGBToYpCbCrMatrix matrix;
+    memcpy(&matrix, bits, sizeof(matrix));
+    vImage_ARGBToYpCbCr info;
+    CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&matrix, &RANGE[depth_index(f->format->bits)][full ? 2 : 0],
+            &info, kvImageARGB8888, (vImageYpCbCrType)f->yuvType, kvImageNoFlags) == kvImageNoError);
+    Buffers l = layout(f, width, height, 0);
+    l.b[0].data = (void *)source;
+    const size_t size = l.b[1].rowBytes * height;
+    l.b[1].data = malloc(size);
+    CHECK(convert(f, &l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+    uint64_t h = FNV_START;
+    for (size_t o = 0; o < size; o++)
+        h = fnv(h, ((const uint8_t *)l.b[1].data)[o], 1);
+    free(l.b[1].data);
+    return h;
+}
+
+static void test_xm68(void) {
+    static uint8_t p1[1024 * 16], p2[1024 * 5];
+    g_name = "G-XM68";
+    g_linear = 21;
+    for (size_t i = 0; i < sizeof(p1); i++)
+        p1[i] = random8();
+    // Rows of red, green, blue and grey ramps, then random pixels.
+    g_linear = 22;
+    for (int y = 0; y < 5; y++)
+        for (int v = 0; v < 256; v++) {
+            uint8_t *p = p2 + 4 * (y * 256 + v);
+            for (int c = 0; c < 4; c++)
+                p[c] = y == 4 ? random8() : c == 0 ? 255 : (y == c - 1 || y == 3 ? v : 0);
+        }
+    for (size_t i = 0; i < sizeof(XM68) / sizeof(XM68[0]); i++) {
+        const Xm68 *x = &XM68[i];
+        CHECK(hash_case(x->function, x->p2 ? p2 : p1, 256, x->p2 ? 5 : 16, x->matrix, x->full) == x->hash);
+    }
+    // Inferred: the other 4:4:4 forms take the same kernel as 444CrYpCb8, for a matrix of either.
+    static const vImage_ARGBToYpCbCrMatrix direct = {
+        0.5f, 0.375f, 0.125f, -0.428571429f, -0.321428571f, 0.75f, -0.5625f, -0.1875f };
+    for (int m = 0; m < 2; m++) {
+        vImage_ARGBToYpCbCr info;
+        CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(m ? &direct : &MATRIX[0], &RANGE[0][2], &info,
+                kvImageARGB8888, kvImage444CrYpCb8, kvImageNoFlags) == kvImageNoError);
+        static uint8_t v308[1024 * 3], r408[1024 * 4], v408[1024 * 4];
+        const vImage_Buffer s = { p2, 1, 1024, 4096 }, a = { v308, 1, 1024, 3072 }, b = { r408, 1, 1024, 4096 },
+                            c = { v408, 1, 1024, 4096 };
+        CHECK(vImageConvert_ARGB8888To444CrYpCb8(&s, &a, &info, NULL, 0) == kvImageNoError);
+        CHECK(vImageConvert_ARGB8888To444AYpCbCr8(&s, &b, &info, NULL, 0) == kvImageNoError);
+        CHECK(vImageConvert_ARGB8888To444CbYpCrA8(&s, &c, &info, NULL, 0) == kvImageNoError);
+        for (int i = 0; i < 1024; i++) {        // Cr Y Cb; A Y Cb Cr; Cb Y Cr A
+            const uint8_t cr = v308[3 * i], y = v308[3 * i + 1], cb = v308[3 * i + 2];
+            CHECK(r408[4 * i + 1] == y && r408[4 * i + 2] == cb && r408[4 * i + 3] == cr);
+            CHECK(v408[4 * i] == cb && v408[4 * i + 1] == y && v408[4 * i + 2] == cr);
+        }
+    }
+}
+
+// ---- rules that no probe line needs ----
+static void convert_v308(const vImage_ARGBToYpCbCr *info, uint8_t *source, size_t width, uint8_t *destination) {
+    const vImage_Buffer s = { source, 1, width, 4 * width }, d = { destination, 1, width, 3 * width };
+    CHECK(vImageConvert_ARGB8888To444CrYpCb8(&s, &d, info, NULL, kvImageNoFlags) == kvImageNoError);
+}
+
+static void test_own_choices(void) {
+    g_name = "own choices";
+    vImage_ARGBToYpCbCr info;
+    // Inferred: a negative Yp_bias or CbCr_bias is refused.
+    static const vImage_YpCbCrPixelRange NEGATIVE[2] = {
+        { -1, 128, 235, 240, 255, 0, 255, 1 }, { 16, -1, 235, 240, 255, 0, 255, 1 } };
+    for (int i = 0; i < 2; i++)
+        CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&MATRIX[0], &NEGATIVE[i], &info, kvImageARGB8888,
+                kvImage444CrYpCb8, kvImageNoFlags) == kvImageInvalidParameter);
+    // Ours: consistent chroma with a luma sum of 0.75 takes the direct kernel.
+    static const vImage_ARGBToYpCbCrMatrix sum = {
+        0.25f, 0.25f, 0.25f, -0.166666667f, -0.166666667f, 0.5f, -0.166666667f, -0.166666667f };
+    uint8_t three[12] = { 255, 0, 5, 95, 255, 0, 5, 245, 255, 0, 20, 200 }, got[9];
+    static const uint8_t DIRECT[9] = { 111, 25, 174, 86, 63, 249, 92, 55, 224 };        // Cr Y Cb
+    CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&sum, &RANGE[0][2], &info, kvImageARGB8888,
+            kvImage444CrYpCb8, kvImageNoFlags) == kvImageNoError);
+    convert_v308(&info, three, 3, got);
+    CHECK(memcmp(got, DIRECT, sizeof(DIRECT)) == 0);
+    // Ours: the difference kernel's luma scale saturates, here for an info made for a 16-bit type.
+    static const vImage_YpCbCrPixelRange deep = { 0, 32768, 65535, 32880, 65535, 0, 65535, 0 };
+    uint8_t two[8] = { 255, 200, 100, 50, 255, 10, 20, 30 };
+    static const uint8_t SATURATED[6] = { 255, 124, 255, 255, 18, 255 };
+    CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&MATRIX[0], &deep, &info, kvImageARGB8888,
+            kvImage444AYpCbCr16, kvImageNoFlags) == kvImageNoError);
+    convert_v308(&info, two, 2, got);
+    CHECK(memcmp(got, SATURATED, sizeof(SATURATED)) == 0);
+}
+
 int main(void) {
     for (int n = 0; n < COUNT; n++) {
         g_name = FUNCTIONS[n].name;
@@ -956,6 +1232,10 @@ int main(void) {
         test_permute(n);
         test_info(n);
     }
+    g_name = "GenerateConversion";
+    test_generator();
+    test_xm68();
+    test_own_choices();
     if (g_failures) {
         printf("FAIL vimage_rgb_to_ycbcr: %d failed checks\n", g_failures);
         return 1;
