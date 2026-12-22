@@ -23,6 +23,7 @@ add_framework(CarbonSound
 		src/SoundConverter.cpp
 		src/SoundCompression.cpp
 		src/SoundInput.cpp
+		src/SoundFilePlay.cpp
 
 	DEPENDENCIES
 		CoreAudio
@@ -36,7 +37,7 @@ add_framework(CarbonSound
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake)
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
-	set(carbonsound_ppc_sources src/SoundManager.cpp src/SoundHeaders.cpp src/SoundConverter.cpp src/SoundCompression.cpp src/SoundInput.cpp)
+	set(carbonsound_ppc_sources src/SoundManager.cpp src/SoundHeaders.cpp src/SoundConverter.cpp src/SoundCompression.cpp src/SoundInput.cpp src/SoundFilePlay.cpp)
 	list(TRANSFORM carbonsound_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 	darling_ppc_library(CarbonSound
 		SOURCES ${carbonsound_ppc_sources}

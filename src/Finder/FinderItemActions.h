@@ -39,6 +39,20 @@
 // The item's new URL, or nil and the error. A case-only change works on case-insensitive volumes too.
 + (NSURL *)renameItem:(NSURL *)item to:(NSString *)name error:(NSError **)error;
 
+// Compress: Archive Utility makes "<name>.zip" of one item, "Archive.zip" of several, next to them. NO and the error
+// when Archive Utility can't be started.
++ (BOOL)compressItems:(NSArray<NSURL *> *)items error:(NSError **)error;
+
+// Make Alias: an alias file "<name> alias" (then "<name> alias 2", …) next to the item, holding bookmark data.
++ (NSURL *)makeAliasOf:(NSURL *)item error:(NSError **)error;
+
+// The item an alias file names, or the item itself when it is not an alias file. nil and the error when the original
+// can't be found.
++ (NSURL *)originalOfItem:(NSURL *)item error:(NSError **)error;
+
+// The alert for an alias whose original can't be found
++ (NSAlert *)alertForMissingOriginalOf:(NSURL *)alias;
+
 // The alert for an item that no application is set to open, as macOS shows it when Finder is asked to open one: the
 // name of the item in the message, and the buttons Search App Store, Cancel and Choose Application…, in that order.
 // Without an App Store, Search App Store is disabled and Choose Application… is the default (Return).

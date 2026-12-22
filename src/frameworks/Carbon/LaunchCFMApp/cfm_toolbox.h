@@ -46,12 +46,16 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 74 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 75 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \
 	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
+
+/* The reverse thunk of a procedure pointer that guest code gave (a routine descriptor or a transition vector), in *proc: NULL, or why there
+   is none, with routine in the message */
+const char *cfm_tb_upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc);
 
 /* Sound Manager, Sound Input Manager (results that are structures) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
@@ -165,6 +169,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);

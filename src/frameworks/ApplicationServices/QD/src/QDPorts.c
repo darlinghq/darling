@@ -95,7 +95,7 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	// the layout is for a window at the display's origin.
 	if (window && gWindowPortsOnScreen) {
 		size_t screenWidth = CGDisplayPixelsWide(CGMainDisplayID()), screenHeight = CGDisplayPixelsHigh(CGMainDisplayID());
-		size_t screenRowBytes = QDPortRowBytes(screenWidth, pixelSize);
+		size_t screenRowBytes = QDScreenRowBytes(screenWidth, pixelSize);
 
 		if (screenWidth > 0 && screenHeight > 0) {
 			pixelBounds = (Rect) { boundsRect->top, boundsRect->left, (short) (boundsRect->top + (short) screenHeight),
@@ -927,7 +927,7 @@ static void updateScreenMapping(struct QDPort *p) {
 	// The pixels of a window are the screen's: whatever its size or place (also one that is partly or wholly off the display, or larger
 	// than it), the display's memory is laid out for the window, and its pixels are the part of it that is on the display.
 	if (gWindowPortsOnScreen && screenWidth > 0 && screenHeight > 0) {
-		size_t rowBytes = QDPortRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
+		size_t rowBytes = QDScreenRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
 		Rect bounds;
 
 		bounds.left = (short) (p->portRect.left - p->globalOrigin.h);

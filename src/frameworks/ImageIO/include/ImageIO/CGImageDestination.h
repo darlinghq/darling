@@ -19,6 +19,12 @@ IMAGEIO_EXTERN const CFStringRef kCGImageDestinationImageMaxPixelSize;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationOptimizeColorForSharing;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationPreserveGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEmbedThumbnail;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationDateTime API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeBaseIsSDR API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToISOHDR API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToSDR API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeTonemapMode API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationOrientation API_AVAILABLE(macos(10.8));
 
 IMAGEIO_EXTERN CFTypeID CGImageDestinationGetTypeID(void);
 

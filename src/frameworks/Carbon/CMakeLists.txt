@@ -17,6 +17,8 @@ add_subdirectory(ImageCapture)
 add_subdirectory(NavigationServices)
 add_subdirectory(Ink)
 add_subdirectory(OpenScripting)
+# AppleScript.component, the AppleScript scripting component that OpenScripting's calls reach through the Component Manager
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/external/darling-ascript/darling ${CMAKE_CURRENT_BINARY_DIR}/AppleScriptComponent)
 add_subdirectory(Print)
 add_subdirectory(SecurityHI)
 add_subdirectory(SpeechRecognition)
