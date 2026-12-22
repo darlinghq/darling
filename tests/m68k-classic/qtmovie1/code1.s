@@ -45,7 +45,7 @@ main:
 	clr.w -(sp)
 	pea G_SPEC(a5)
 	pea G_REF(a5)
-	move.b #FS_RD_PERM,-(sp)
+	move.w #FS_RD_PERM,-(sp)	| a SignedByte is the low byte of its word (IM I-90)
 	QT 0x0192			| OpenMovieFile
 	move.w (sp)+,G_RECORD + R_OPEN(a5)
 	bne finish
