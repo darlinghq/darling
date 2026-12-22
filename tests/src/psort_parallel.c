@@ -3,14 +3,21 @@
 //
 //   xcrun clang -fblocks tests/src/psort_parallel.c -o psort_parallel && ./psort_parallel
 #include <dispatch/dispatch.h>
+#include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+// set when a comparison runs on another thread than the main one
+static volatile bool off_main;
+
 static int compare(const void* a, const void* b)
 {
+	if (!pthread_main_np())
+		off_main = true;
 	const uint32_t x = *(const uint32_t*) a, y = *(const uint32_t*) b;
 	return (x > y) - (x < y);
 }
@@ -22,7 +29,7 @@ static int compare_r(void* context, const void* a, const void* b)
 }
 
 // 1 if every variant matches qsort on `count` elements, many of them equal
-static int sorts(size_t count, uint32_t seed)
+static int sorts(size_t count, uint32_t seed, bool expect_workers)
 {
 	const size_t bytes = count * sizeof(uint32_t);
 	uint32_t* input = malloc(bytes);
@@ -44,6 +51,8 @@ static int sorts(size_t count, uint32_t seed)
 	int ok = 1;
 	for (int variant = 0; variant < 3; variant++) {
 		memcpy(result, input, bytes);
+		if (expect_workers)
+			off_main = false;
 		if (variant == 0)
 			psort(result, count, sizeof(uint32_t), compare);
 		else if (variant == 1)
@@ -53,6 +62,10 @@ static int sorts(size_t count, uint32_t seed)
 		if (memcmp(result, expected, bytes) != 0) {
 			printf("FAIL: %s, %zu elements, seed %u\n", variant == 0 ? "psort" : variant == 1 ? "psort_b" : "psort_r",
 				count, seed);
+			ok = 0;
+		}
+		if (expect_workers && !off_main) {
+			printf("FAIL: variant %d sorted %zu elements on the calling thread only\n", variant, count);
 			ok = 0;
 		}
 	}
@@ -65,13 +78,14 @@ static int sorts(size_t count, uint32_t seed)
 
 int main(void)
 {
-	printf("%ld CPUs\n", sysconf(_SC_NPROCESSORS_ONLN));
+	const long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+	printf("%ld CPUs\n", cpus);
 	__block int failures = 0;
-	failures += !sorts(5000, 1);
-	failures += !sorts(200000, 2);
+	failures += !sorts(5000, 1, cpus > 1);
+	failures += !sorts(200000, 2, cpus > 1);
 
 	dispatch_apply(16, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t i) {
-		if (!sorts(i % 2 ? 200000 : 5000, (uint32_t) i + 3))
+		if (!sorts(i % 2 ? 200000 : 5000, (uint32_t) i + 3, false))
 			__sync_fetch_and_add(&failures, 1);
 	});
 
