@@ -130,6 +130,16 @@ static const struct {
 	{ROW(AVOutputSettingsPresetMVHEVC4320x4320, @"AVOutputSettingsPresetMVHEVC4320x4320")},
 	{ROW(AVOutputSettingsPresetMVHEVC7680x7680, @"AVOutputSettingsPresetMVHEVC7680x7680")},
 	{ROW(AVOutputSettingsPresetMVHEVC960x960, @"AVOutputSettingsPresetMVHEVC960x960")},
+	{ROW(AVAssetImageGeneratorDynamicRangePolicyForceSDR, @"ForceSDR")},
+	{ROW(AVAssetWriterInputMediaDataLocationBeforeMainMediaDataNotInterleaved, @"AVAssetWriterInputMediaDataLocationBeforeMainMediaDataNotInterleaved")},
+	{ROW(AVAssetWriterInputMediaDataLocationInterleavedWithMainMediaData, @"AVAssetWriterInputMediaDataLocationInterleavedWithMainMediaData")},
+	{ROW(AVAssetWriterInputMediaDataLocationSparselyInterleavedWithMainMediaData, @"AVAssetWriterInputMediaDataLocationSparselyInterleavedWithMainMediaData")},
+	{ROW(AVCaptionConversionAdjustmentTypeTimeRange, @"AVCaptionConversionAdjustmentTypeTimeRange")},
+	{ROW(AVCaptionConversionWarningTypeExcessMediaData, @"AVCaptionConversionWarningTypeExcessMediaData")},
+	{ROW(AVCaptionMediaSubTypeKey, @"AVCaptionMediaSubTypeKey")},
+	{ROW(AVCaptionMediaTypeKey, @"AVCaptionMediaTypeKey")},
+	{ROW(AVCaptionTimeCodeFrameDurationKey, @"AVCaptionTimeCodeFrameDurationKey")},
+	{ROW(AVCaptionUseDropFrameTimeCodeKey, @"AVCaptionUseDropFrameTimeCodeKey")},
 };
 
 int main(void)
