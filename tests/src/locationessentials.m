@@ -157,8 +157,8 @@ int main(void)
 		CHECK(decoded.sourceInformation.isSimulatedBySoftware && !decoded.sourceInformation.isProducedByAccessory);
 		CHECK([decoded.timestamp isEqualToDate:when]);
 
-		// The archive uses the key names macOS writes (X118): every key written is one of the 37 in the
-		// macOS dump, and the six nil entries are present, all pointing at $null.
+		// The archive uses the key names macOS writes (X118): the key set equals the 36 in the macOS
+		// dump ($class and 35 data keys), the constants match it, and the six nil entries all point at $null.
 		NSData *sourceArchive = [NSKeyedArchiver archivedDataWithRootObject:source requiringSecureCoding:YES error:&error];
 		NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:archive options:0 format:NULL error:&error];
 		NSDictionary *sourcePlist = [NSPropertyListSerialization propertyListWithData:sourceArchive options:0 format:NULL error:&error];
@@ -177,9 +177,23 @@ int main(void)
 			@"kCLLocationCodingKeySimulationParams", @"kCLLocationCodingKeySpeed", @"kCLLocationCodingKeySpeedAccuracy",
 			@"kCLLocationCodingKeyTimestamp", @"kCLLocationCodingKeyTrackRunInfo", @"kCLLocationCodingKeyType",
 			@"kCLLocationCodingKeyVerticalAccuracy", @"reserved", nil];
-		for (NSString *key in locationEntry) {
-			if (![macKeys containsObject:key]) {
-				printf("FAIL: the CLLocation archive has %s, which macOS does not write\n", key.UTF8String);
+		CHECK([[NSSet setWithArray:locationEntry.allKeys] isEqualToSet:macKeys]);
+		// X118 values (that one location: lat 1.5, lon 2.5, alt 3, hacc 4, vacc 5, course 6, speed 7).
+		static const struct { const char *key; double value; } archived[] = {
+			{ "kCLLocationCodingKeyFloor", 2147483647 }, { "kCLLocationCodingKeyIntegrity", 0 },
+			{ "kCLLocationCodingKeyLifespan", -1 }, { "kCLLocationCodingKeyPositionContextState", 0 },
+			{ "kCLLocationCodingKeyProbabilityPositionContextStateIndoor", 0 },
+			{ "kCLLocationCodingKeyProbabilityPositionContextStateOutdoor", 0 },
+			{ "kCLLocationCodingKeyRawCourseAccuracy", -1 }, { "kCLLocationCodingKeyRawReferenceFrame", 0 },
+			{ "kCLLocationCodingKeySignalEnvironmentType", 0 }, { "kCLLocationCodingKeyType", 0 }, { "reserved", 0 },
+			{ "kCLLocationCodingKeyRawCoordinateLatitude", 0 }, { "kCLLocationCodingKeyRawCoordinateLongitude", 0 },
+			{ "kCLLocationCodingKeyRawCourse", -1 }, { "kCLLocationCodingKeyRawAltitude", 3 },
+			{ "kCLLocationCodingKeyRawHorizontalAccuracy", 4 }, { "kCLLocationCodingKeyRawVerticalAccuracy", 5 },
+		};
+		for (size_t i = 0; i < sizeof archived / sizeof *archived; i++) {
+			NSNumber *v = locationEntry[@(archived[i].key)];
+			if (![v isKindOfClass:[NSNumber class]] || v.doubleValue != archived[i].value) {
+				printf("FAIL: the CLLocation archive entry %s is %s, not %g\n", archived[i].key, v.description.UTF8String, archived[i].value);
 				g_failures++;
 			}
 		}
