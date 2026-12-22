@@ -80,10 +80,6 @@ vImage_Error vImageLookupTable_Planar8toPlanar16(const vImage_Buffer *src, const
     return lookup(src, dest, table, flags, (Form){ 1, 2, 0, 2, true, kvImageGetTempBufferSize });
 }
 
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-// Planar8toPlanar24, 48 and 96 copy the bytes after the low ones of each entry.
 vImage_Error vImageLookupTable_Planar8toPlanar24(const vImage_Buffer *src, const vImage_Buffer *dest, const uint32_t table[256], vImage_Flags flags) {
     return lookup(src, dest, table, flags, (Form){ 1, 4, 1, 3, false, 0 });
 }
