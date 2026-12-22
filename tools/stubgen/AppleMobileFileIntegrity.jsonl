@@ -1,6 +1,7 @@
 {"stubgen": 1, "name": "AppleMobileFileIntegrity", "install_name": "/System/Library/PrivateFrameworks/AppleMobileFileIntegrity.framework/Versions/A/AppleMobileFileIntegrity", "out_dir": "src/private-frameworks/AppleMobileFileIntegrity", "register": {"file": "src/private-frameworks/CMakeLists.txt", "line": "darling_add_unit(pfw-AppleMobileFileIntegrity AppleMobileFileIntegrity)"}, "kind": "framework", "parent": null, "framework_version": "A", "current_version": null, "compat_version": null, "ld_directives_dropped": 0, "probe": {}}
 ["f", "_AMFIArmSecurityBootMode"]
 ["f", "_AMFICompleteSecurityBootMode"]
+["f", "_AMFICopySwiftPlaygroundsSigningKey"]
 ["f", "_AMFIDemoModeSetState"]
 ["f", "_AMFIDeveloperModeCommit"]
 ["f", "_AMFIExecutionPreflight"]
@@ -63,7 +64,6 @@
 ["f", "_tccForceHardeningEntitlements"]
 ["f", "_unrestrictedEntitlements"]
 ["f", "_unrestrictedWhenSIPisOff"]
-["s", "_AMFICopySwiftPlaygroundsSigningKey"]
 ["s", "_kAMFILockdownErrHasPasscode"]
 ["s", "_kAMFILockdownErrKey"]
 ["s", "_kAMFILockdownErrNotADict"]
@@ -88,6 +88,7 @@
 ["s", "_kKnownQueryFactsSize"]
 ["n", "_AppleMobileFileIntegrityVersionNumber"]
 ["v", "_AppleMobileFileIntegrityVersionString"]
+["d", "_AMFICopySwiftPlaygroundsSigningKey"]
 ["d", "_kAMFILockdownErrHasPasscode"]
 ["d", "_kAMFILockdownErrNotADict"]
 ["d", "_kAMFILockdownErrUnknown"]
