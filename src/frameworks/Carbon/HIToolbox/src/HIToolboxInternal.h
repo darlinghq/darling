@@ -147,6 +147,12 @@ void _HIWindowUpdateReported(WindowRef window);
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
+// Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
+// (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
+Boolean _HIEventIsInForeignWindow(EventRef event);
+// Whether the CoreGraphics window is that of the menu bar along the top of the display (MenuTracking.m)
+bool _HIMenuIsBarWindow(CGSWindowID window);
+
 // The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
 // (Menus.c)
 UniChar _HICharacterOfKey(UInt32 keyCode, bool shift);

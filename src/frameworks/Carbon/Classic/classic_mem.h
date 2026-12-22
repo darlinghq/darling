@@ -139,6 +139,9 @@ void *classic_NewPtrClear(int32_t size);
 void *classic_NewPtrSys(int32_t size);
 void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
+/* A function that classic_DisposeHandle tells of the handle before it goes, for a manager that keeps something for a handle of the
+   application (the Menu Manager's menus); NULL for none */
+void classic_mem_set_dispose_notify(void (*notify)(void *handle));
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
 void classic_ReallocateHandle(void *h, int32_t size);

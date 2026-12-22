@@ -2091,6 +2091,11 @@ OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueCo
 
 // Whether a global point is in the menu bar window that lies along the top of the display (no window carries the
 // menu bar as a strip): FindWindow reports it as inMenuBar, as for the bar along the top of the classic screen.
+bool _HIMenuIsBarWindow(CGSWindowID window)
+{
+	return g_barWindow && g_barWindow->window == window;
+}
+
 bool _HIMenuBarWindowAtPoint(Point point)
 {
 	if (!g_barWindow || g_barWindow->screen)
@@ -2112,6 +2117,9 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event)
 		return eventNotHandledErr;
 	GetEventParameter(event, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
 	if (button != kEventMouseButtonPrimary)
+		return eventNotHandledErr;
+	// Another window of the application that covers the menu bar, such as a file panel, gets its own clicks
+	if (_HIEventIsInForeignWindow(event))
 		return eventNotHandledErr;
 
 	CGRect display = mainDisplayBounds();

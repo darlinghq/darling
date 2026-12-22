@@ -205,6 +205,8 @@ protected bits. The launcher must not rely on any of them.
 - **WDEF-1 (own, GUESS)**: `'WDEF'` 0 and 1 are stubs of Darling's own that pop the parameters and answer 0; no System file or ROM byte was
   used. Darling draws its standard windows itself. A program that calls a standard definition for a message gets nothing drawn and `wNoHit`; the
   regions that `wCalcRgns` would set are not set by it.
+- **MDEF-1 (own, GUESS)**: `'MDEF'` 0 is a stub of Darling's own that pops the parameters and returns; no System file or ROM byte was used. Darling
+  draws its standard menus itself. A program's menu definition that calls the standard one for a message gets nothing done.
 - **LDEF-1 (own)**: the code of `'LDEF'` 0 is a five-instruction 68k stub, not Apple's definition (no System file or ROM byte was used or opened). It
   hands the call to Darling's standard list definition (the text of the cell, hilited when selected, outlined when the list is inactive;
   HIToolbox ListManager.c) through `_Pack0` with the selector $7FFF, which is not a selector of the List Manager package (GUESS: nothing a real System serves is shadowed). A program's own list definition that calls `LDEF` 0 for the messages it
@@ -217,4 +219,4 @@ protected bits. The launcher must not rely on any of them.
   meaning for a System file string list, so any ID here would be invented; a string an application reads through
   an ID of its own (its resources come first in the chain) is unaffected. Add rows here when a traced application
   asks for one (the R1 trap log, rung 4).
-- `ICN#`, `SICN` (see ICON-1), fonts other than the 12-point system font (FONT-1), `WDEF` other than 0 and 1, `MDEF`/`CDEF`/`PACK` code resources and `LDEF` other than 0, `snd ` sounds other than ID 65 (SND-1), `itlb`, `itlc`, `itlm`, `kcs#`: not in this batch; Darling's Carbon supplies the code behind most of them.
+- `ICN#`, `SICN` (see ICON-1), fonts other than the 12-point system font (FONT-1), `WDEF` other than 0 and 1, `MDEF` other than 0 (see MDEF-1), `CDEF`/`PACK` code resources and `LDEF` other than 0, `snd ` sounds other than ID 65 (SND-1), `itlb`, `itlc`, `itlm`, `kcs#`: not in this batch; Darling's Carbon supplies the code behind most of them.
