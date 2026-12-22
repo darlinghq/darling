@@ -529,6 +529,31 @@ VIMAGE_PF vImage_Error vImageConvert_ARGB8888toARGB1555_dithered(const vImage_Bu
 VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGBA5551_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
     void *tempBuffer, int dither, const vImage_Flags flags);
 
+// ---- Indexed, chunky and float
+VIMAGE_PF vImage_Error vImageConvert_Indexed1toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const Pixel_8 colors[2], const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toIndexed1(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, Pixel_8 colors[2], int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Indexed2toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const Pixel_8 colors[4], const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toIndexed2(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, Pixel_8 colors[4], int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Indexed4toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const Pixel_8 colors[16], const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toIndexed4(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, Pixel_8 colors[16], int dither, const vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ChunkyToPlanar8(const void *srcChannels[],
+    const vImage_Buffer *destPlanarBuffers[], unsigned int channelCount, size_t srcStrideBytes,
+    vImagePixelCount srcWidth, vImagePixelCount srcHeight, size_t srcRowBytes, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarToChunky8(const vImage_Buffer *srcPlanarBuffers[], void *destChannels[],
+    unsigned int channelCount, size_t destStrideBytes, vImagePixelCount destWidth, vImagePixelCount destHeight,
+    size_t destRowBytes, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_PlanarToChunkyF(const vImage_Buffer *srcPlanarBuffers[], void *destChannels[],
+    unsigned int channelCount, size_t destStrideBytes, vImagePixelCount destWidth, vImagePixelCount destHeight,
+    size_t destRowBytes, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBFFFtoRGB888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const Pixel_F maxFloat[3], const Pixel_F minFloat[3], int dither, vImage_Flags flags);
+
 #ifdef __cplusplus
 }
 #endif

@@ -25,7 +25,9 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 // ---- argument checks
@@ -362,3 +364,288 @@ DITHERED(vImageConvert_BGRA8888toRGB565_dithered, bgra8888, rgb565)
 DITHERED(vImageConvert_RGB888toRGB565_dithered, rgb888, rgb565)
 DITHERED(vImageConvert_ARGB8888toARGB1555_dithered, argb8888, argb1555)
 DITHERED(vImageConvert_RGBA8888toRGBA5551_dithered, rgba8888, rgba5551)
+
+// ---- indexed
+
+// Sub-byte pixels start at the high bits of a byte. A row is expanded from its end, a source byte read once, which
+// also works for the small in-place cases that Apple's library handles.
+static vImage_Error from_indexed(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8 *colors,
+                                 unsigned bits, vImage_Flags flags) {
+    vImage_Error error = check(&src, 1, &dest, 1, FLAGS_CHECKED, flags);
+    if (error || (flags & kvImageGetTempBufferSize) || is_empty(dest))
+        return error;
+    if (!src->data || !dest->data || !colors)
+        return kvImageNullPointerArgument;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (vImagePixelCount x = dest->width; x > 0;) {
+            unsigned packed = in[(x - 1) * bits / 8];
+            do {
+                --x;
+                out[x] = colors[(packed >> (8 - bits - x * bits % 8)) & ((1u << bits) - 1)];
+            } while (x % (8 / bits));
+        }
+    }
+    return kvImageNoError;
+}
+
+// The colour closest to value, the lowest index on a tie.
+static unsigned nearest(const Pixel_8 *colors, unsigned count, int value) {
+    unsigned best = 0;
+    for (unsigned i = 1; i < count; i++) {
+        if (abs(value - colors[i]) < abs(value - colors[best]))
+            best = i;
+    }
+    return best;
+}
+
+// Ordered dither: the closest colour below or the closest one above, by the noise (see dither_noise).
+static unsigned ordered(const Pixel_8 *colors, unsigned count, int value, unsigned noise) {
+    int below = -1, above = -1;
+    for (unsigned i = 0; i < count; i++) {
+        if (colors[i] <= value && (below < 0 || colors[i] > colors[below]))
+            below = (int)i;
+        if (colors[i] >= value && (above < 0 || colors[i] < colors[above]))
+            above = (int)i;
+    }
+    if (below < 0 || above < 0 || colors[below] == colors[above])
+        return nearest(colors, count, value);
+    return (value - colors[below]) * 128 > (int)noise * (colors[above] - colors[below]) ? above : below;
+}
+
+// Fills an all-zero table from the image with the centres of equal ranges between its lowest and highest value. A
+// dither then pins the end colours to those two and three times moves each other colour to the mean, rounded down, of
+// the pixels nearest to it. That gives Apple's dithered tables for a full ramp; other images were not probed.
+static void compute_colors(const vImage_Buffer *src, vImagePixelCount width, vImagePixelCount height,
+                           Pixel_8 *colors, unsigned count, bool dithered) {
+    size_t histogram[256] = { 0 };
+    int low = 255, high = 0;
+    for (vImagePixelCount y = 0; y < height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        for (vImagePixelCount x = 0; x < width; x++) {
+            histogram[in[x]]++;
+            low = in[x] < low ? in[x] : low;
+            high = in[x] > high ? in[x] : high;
+        }
+    }
+    for (unsigned i = 0; i < count; i++)
+        colors[i] = (Pixel_8)(low + (high - low) * (2 * i + 1) / (2 * count));
+    if (!dithered)
+        return;
+    colors[0] = (Pixel_8)low;
+    colors[count - 1] = (Pixel_8)high;
+    for (int pass = 0; pass < 3; pass++) {
+        size_t sum[16] = { 0 }, pixels[16] = { 0 };
+        for (int value = low; value <= high; value++) {
+            unsigned i = nearest(colors, count, value);
+            sum[i] += value * histogram[value];
+            pixels[i] += histogram[value];
+        }
+        for (unsigned i = 1; i + 1 < count; i++) {
+            if (pixels[i])
+                colors[i] = (Pixel_8)(sum[i] / pixels[i]);
+        }
+    }
+}
+
+// Where an error diffusion dither sends a pixel's error, in sixteenths, dx pixels right and dy rows down.
+typedef struct { int8_t dx, dy, share; } Diffusion;
+static const Diffusion floydSteinberg[] = { { 1, 0, 7 }, { -1, 1, 3 }, { 0, 1, 5 }, { 1, 1, 1 } };
+static const Diffusion atkinson[] = { { 1, 0, 2 }, { 2, 0, 2 }, { -1, 1, 2 }, { 0, 1, 2 }, { 1, 1, 2 }, { 0, 2, 2 } };
+
+static vImage_Error to_indexed(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_8 *colors, unsigned bits,
+                               int dither, vImage_Flags flags) {
+    vImage_Error error = check(&src, 1, &dest, 1, FLAGS_CHECKED, flags);
+    if (error || is_empty(dest))
+        return error;
+    int method = dither_method(dither);
+    if (method < kvImageConvert_DitherNone || method > kvImageConvert_DitherAtkinson)
+        return kvImageInvalidParameter;
+    if (flags & kvImageGetTempBufferSize)
+        return 0;
+    if (!src->data || !dest->data || !colors)
+        return kvImageNullPointerArgument;
+
+    const Diffusion *kernel = NULL;
+    unsigned taps = 0;
+    if (method == kvImageConvert_DitherFloydSteinberg)
+        kernel = floydSteinberg, taps = sizeof(floydSteinberg) / sizeof(*kernel);
+    else if (method == kvImageConvert_DitherAtkinson)
+        kernel = atkinson, taps = sizeof(atkinson) / sizeof(*kernel);
+
+    // Errors of this row and the next two, with two spare pixels at each end.
+    size_t stride = dest->width + 4;
+    int *errors = NULL;
+    if (kernel) {
+        errors = calloc(3 * stride, sizeof(*errors));
+        if (!errors)
+            return kvImageMemoryAllocationError;
+    }
+
+    unsigned count = 1u << bits;
+    static const Pixel_8 zeros[16];
+    if (!memcmp(colors, zeros, count))
+        compute_colors(src, dest->width, dest->height, colors, count, method != kvImageConvert_DitherNone);
+
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        unsigned byte = 0;
+        for (vImagePixelCount x = 0; x < dest->width; x++) {
+            int value = in[x];
+            unsigned index;
+            if (kernel) {
+                // value + error / 16, rounded half up and not clamped to a pixel's range: this gives Apple's Atkinson
+                // results. The wide limit only keeps the error sums of a huge image in an int.
+                value += (errors[y % 3 * stride + x + 2] + 8) >> 4;
+                value = value < -0x10000 ? -0x10000 : value > 0x10000 ? 0x10000 : value;
+                index = nearest(colors, count, value);
+                for (unsigned t = 0; t < taps; t++)
+                    errors[(y + kernel[t].dy) % 3 * stride + x + 2 + kernel[t].dx] +=
+                        (value - colors[index]) * kernel[t].share;
+            } else if (method != kvImageConvert_DitherNone) {
+                index = ordered(colors, count, value, dither_noise(dither, x, y));
+            } else {
+                index = nearest(colors, count, value);
+            }
+            // Unused bits of a last, partial byte are 0.
+            byte |= index << (8 - bits - x * bits % 8);
+            if ((x + 1) * bits % 8 == 0 || x + 1 == dest->width) {
+                out[x * bits / 8] = (uint8_t)byte;
+                byte = 0;
+            }
+        }
+        if (errors)
+            memset(errors + y % 3 * stride, 0, stride * sizeof(*errors));
+    }
+    free(errors);
+    return kvImageNoError;
+}
+
+#define INDEXED(bits, count) \
+    vImage_Error vImageConvert_Indexed##bits##toPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, \
+                                                        const Pixel_8 colors[count], const vImage_Flags flags) { \
+        return from_indexed(src, dest, colors, bits, flags); \
+    } \
+    vImage_Error vImageConvert_Planar8toIndexed##bits(const vImage_Buffer *src, const vImage_Buffer *dest, \
+                                                      void *tempBuffer, Pixel_8 colors[count], int dither, \
+                                                      const vImage_Flags flags) { \
+        return to_indexed(src, dest, colors, bits, dither, flags); \
+    }
+
+INDEXED(1, 2)
+INDEXED(2, 4)
+INDEXED(4, 16)
+
+// ---- chunky
+
+// Flags are ignored and the planar buffers' sizes are not looked at: width and height say what is converted.
+vImage_Error vImageConvert_ChunkyToPlanar8(const void *srcChannels[], const vImage_Buffer *destPlanarBuffers[],
+                                           unsigned int channelCount, size_t srcStrideBytes, vImagePixelCount srcWidth,
+                                           vImagePixelCount srcHeight, size_t srcRowBytes, vImage_Flags flags) {
+    if (!srcWidth || !srcHeight || !channelCount)
+        return kvImageNoError;
+    if (!srcChannels || !destPlanarBuffers)
+        return kvImageNullPointerArgument;
+    for (unsigned c = 0; c < channelCount; c++) {
+        if (!srcChannels[c] || !destPlanarBuffers[c] || !destPlanarBuffers[c]->data)
+            return kvImageNullPointerArgument;
+    }
+    // A pixel's channels are read before any is written, so a plane may share the chunky memory. More than
+    // GROUP channels are done in several passes.
+    enum { GROUP = 16 };
+    for (unsigned first = 0; first < channelCount; first += GROUP) {
+        unsigned n = channelCount - first < GROUP ? channelCount - first : GROUP;
+        for (vImagePixelCount y = 0; y < srcHeight; y++) {
+            for (vImagePixelCount x = 0; x < srcWidth; x++) {
+                uint8_t pixel[GROUP];
+                for (unsigned c = 0; c < n; c++)
+                    pixel[c] = ((const uint8_t *)srcChannels[first + c])[y * srcRowBytes + x * srcStrideBytes];
+                for (unsigned c = 0; c < n; c++) {
+                    const vImage_Buffer *plane = destPlanarBuffers[first + c];
+                    ((uint8_t *)plane->data)[y * plane->rowBytes + x] = pixel[c];
+                }
+            }
+        }
+    }
+    return kvImageNoError;
+}
+
+// One channel after the other, which decides the result when the channels of a pixel overlap.
+static inline __attribute__((always_inline)) vImage_Error to_chunky(
+    const vImage_Buffer *srcPlanarBuffers[], void *destChannels[], unsigned channelCount, size_t destStrideBytes,
+    vImagePixelCount width, vImagePixelCount height, size_t destRowBytes, size_t size) {
+    if (!width || !height || !channelCount)
+        return kvImageNoError;
+    if (!srcPlanarBuffers || !destChannels)
+        return kvImageNullPointerArgument;
+    for (unsigned c = 0; c < channelCount; c++) {
+        if (!destChannels[c] || !srcPlanarBuffers[c] || !srcPlanarBuffers[c]->data)
+            return kvImageNullPointerArgument;
+    }
+    for (unsigned c = 0; c < channelCount; c++) {
+        const vImage_Buffer *plane = srcPlanarBuffers[c];
+        for (vImagePixelCount y = 0; y < height; y++) {
+            const uint8_t *in = (const uint8_t *)plane->data + y * plane->rowBytes;
+            uint8_t *out = (uint8_t *)destChannels[c] + y * destRowBytes;
+            for (vImagePixelCount x = 0; x < width; x++)
+                memcpy(out + x * destStrideBytes, in + x * size, size);
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageConvert_PlanarToChunky8(const vImage_Buffer *srcPlanarBuffers[], void *destChannels[],
+                                           unsigned int channelCount, size_t destStrideBytes,
+                                           vImagePixelCount destWidth, vImagePixelCount destHeight,
+                                           size_t destRowBytes, vImage_Flags flags) {
+    return to_chunky(srcPlanarBuffers, destChannels, channelCount, destStrideBytes, destWidth, destHeight,
+                     destRowBytes, sizeof(Pixel_8));
+}
+
+vImage_Error vImageConvert_PlanarToChunkyF(const vImage_Buffer *srcPlanarBuffers[], void *destChannels[],
+                                           unsigned int channelCount, size_t destStrideBytes,
+                                           vImagePixelCount destWidth, vImagePixelCount destHeight,
+                                           size_t destRowBytes, vImage_Flags flags) {
+    return to_chunky(srcPlanarBuffers, destChannels, channelCount, destStrideBytes, destWidth, destHeight,
+                     destRowBytes, sizeof(Pixel_F));
+}
+
+// ---- float to 888
+
+// 255 * (x - min) / (max - min), rounded to nearest or, dithered, rounded down after adding the noise.
+// NaN gives 0, and so does max == min. A bad dither is reported before anything else.
+vImage_Error vImageConvert_RGBFFFtoRGB888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                                   const Pixel_F maxFloat[3], const Pixel_F minFloat[3], int dither,
+                                                   vImage_Flags flags) {
+    int method = dither_method(dither);
+    if (method < kvImageConvert_DitherNone || method > kvImageConvert_DitherOrderedReproducible)
+        return kvImageInvalidParameter;
+    vImage_Error error = check(&src, 1, &dest, 1, FLAGS_CHECKED, flags);
+    if (error || (flags & kvImageGetTempBufferSize) || is_empty(dest))
+        return error;
+    if (!src->data || !dest->data || !maxFloat || !minFloat)
+        return kvImageNullPointerArgument;
+
+    float scale[3], minimum[3];
+    for (unsigned c = 0; c < 3; c++) {
+        minimum[c] = minFloat[c];
+        scale[c] = maxFloat[c] != minFloat[c] ? 255.0f / (maxFloat[c] - minFloat[c]) : 0.0f;
+    }
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (vImagePixelCount x = 0; x < dest->width; x++) {
+            float pixel[3];
+            memcpy(pixel, in + x * sizeof(pixel), sizeof(pixel));
+            float noise = method ? dither_noise(dither, x, y) / 128.0f : 0.5f;
+            for (unsigned c = 0; c < 3; c++) {
+                float scaled = (pixel[c] - minimum[c]) * scale[c];
+                float value = floorf(scaled + noise);
+                out[x * 3 + c] = value >= 255 ? 255 : value > 0 ? (uint8_t)value : 0;
+            }
+        }
+    }
+    return kvImageNoError;
+}
