@@ -20,6 +20,25 @@
 #import <Calculate/CalculateObjC.h>
 #import "CalculateInternal.h"
 
+// The state and the serializer property live here: Swift cannot import a protocol-qualified dispatch queue type
+// from the public header.
+@interface CalculateCurrencyCache () {
+@protected
+    unsigned long long _uuid;
+    NSDate *_lastRefreshDate;
+    double _refreshInterval, _timeout;
+    NSDictionary *_currencyData;
+    NSString *_currentCurrency;
+    NSNumber *_currentRate;
+    NSMutableString *_currentString;
+    NSMutableDictionary *_mutableCurrencyCache;
+    NSObject<OS_dispatch_queue> *_serializer;
+    double _lastRefreshTimeInternal;
+    NSLock *_lock;
+}
+@property (nonatomic, strong) NSObject<OS_dispatch_queue> *serializer;
+@end
+
 @implementation CalculateCurrencyCache
 
 @synthesize serializer = _serializer, lastRefreshTimeInternal = _lastRefreshTimeInternal, lock = _lock;

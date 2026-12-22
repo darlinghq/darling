@@ -286,20 +286,7 @@ typedef struct { unsigned long long formats[17]; } CalculateUnitFormats;
 - (id)initWithLocales:(NSArray *)locales;
 @end
 
-@interface CalculateCurrencyCache : NSObject <NSXMLParserDelegate> {
-    unsigned long long _uuid;
-    NSDate *_lastRefreshDate;
-    double _refreshInterval, _timeout;
-    NSDictionary *_currencyData;
-    NSString *_currentCurrency;
-    NSNumber *_currentRate;
-    NSMutableString *_currentString;
-    NSMutableDictionary *_mutableCurrencyCache;
-    NSObject<OS_dispatch_queue> *_serializer;
-    double _lastRefreshTimeInternal;
-    NSLock *_lock;
-}
-@property (nonatomic, strong) NSObject<OS_dispatch_queue> *serializer;
+@interface CalculateCurrencyCache : NSObject <NSXMLParserDelegate>
 @property (nonatomic) double lastRefreshTimeInternal;
 @property (nonatomic, strong) NSLock *lock;
 @property (nonatomic) double refreshInterval;
