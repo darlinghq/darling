@@ -332,4 +332,5 @@ add_framework(Vision
         system
         objc
         Foundation
+        CoreMedia
 )

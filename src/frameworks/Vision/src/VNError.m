@@ -20,6 +20,8 @@
 #import <Vision/VNError.h>
 #import <darling-stub-forwarding.h>
 
+NSString * const VNErrorDomain = @"com.apple.vis";
+
 @implementation VNError
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

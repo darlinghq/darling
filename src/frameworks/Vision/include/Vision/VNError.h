@@ -17,7 +17,23 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+
+FOUNDATION_EXPORT NSString * const VNErrorDomain;
+
+// Apple documents the names without values. The domain and the numbers from 3 on, except 8, come from error
+// messages that developers quote in public issue trackers, matched to the names by their text. The other documented codes are left out until
+// their numbers are known.
+typedef NS_ENUM(NSInteger, VNErrorCode) {
+    VNErrorOK = 0, // GUESS
+    VNErrorRequestCancelled = 1, // GUESS
+    VNErrorOperationFailed = 3,
+    VNErrorNotImplemented = 8, // GUESS
+    VNErrorInternalError = 9,
+    VNErrorUnknownError = 11,
+    VNErrorInvalidImage = 13,
+    VNErrorInvalidModel = 15,
+};
 
 @interface VNError : NSObject
 
