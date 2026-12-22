@@ -32,12 +32,13 @@ struct layout {
 	const char* arch;
 	uint64_t base, this_version;
 	uint64_t version, caps64, caps32, ncpus, active, physical, logical, clusters, cpu_to_cluster, memory, kernel_shift,
-		user_shift;
+		user_shift, cache64;
 };
 
 #define LAYOUT(arch, A, user) { arch, G_##A##_BASE, G_##A##_THIS_VERSION, G_##A##_VERSION, G_##A##_CPU_CAPABILITIES64, \
 	G_##A##_CPU_CAPABILITIES, G_##A##_NCPUS, G_##A##_ACTIVE_CPUS, G_##A##_PHYSICAL_CPUS, G_##A##_LOGICAL_CPUS, \
-	G_##A##_CPU_CLUSTERS, G_##A##_CPU_TO_CLUSTER, G_##A##_MEMORY_SIZE, G_##A##_KERNEL_PAGE_SHIFT, G_##A##_##user }
+	G_##A##_CPU_CLUSTERS, G_##A##_CPU_TO_CLUSTER, G_##A##_MEMORY_SIZE, G_##A##_KERNEL_PAGE_SHIFT, G_##A##_##user, \
+	G_##A##_CAP_CACHE64 }
 
 // Fills the page as mldr does and returns the guest's view of the capabilities, 0 if the layout cannot be read.
 static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
@@ -65,7 +66,9 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 
 	check(version == l->this_version, l->arch, "version");
 	check(caps32 == (uint32_t) caps64, l->arch, "both capability words agree");
-	const uint8_t cpus = (uint8_t) sysconf(_SC_NPROCESSORS_CONF);
+	check(caps64 & l->cache64, l->arch, "64-byte cache lines");
+	const long configured = sysconf(_SC_NPROCESSORS_CONF);
+	const uint8_t cpus = configured > UINT8_MAX ? UINT8_MAX : configured;
 	// _NumCPUs() reads bits 16-23 of the capabilities, the byte at _COMM_PAGE_NCPUS
 	check(page[l->ncpus] == cpus && (uint8_t)(caps64 >> 16) == cpus, l->arch, "number of CPUs");
 	check(page[l->active] && page[l->physical] && page[l->logical], l->arch, "CPU counts");
@@ -96,6 +99,9 @@ static int check_emulated_arm64(void)
 
 	check(version == G_ARM64_THIS_VERSION, arch, "version");
 	check(caps32 == (uint32_t) caps64, arch, "both capability words agree");
+	// the translator's baseline instruction set and one CPU, nothing taken from the host
+	check(caps64 == (G_ARM64_CAP_NEON | G_ARM64_CAP_VFP | G_ARM64_CAP_FMA | G_ARM64_CAP_CACHE64 | G_ARM64_CAP_UP
+		| (1ULL << G_ARM64_CPUS_SHIFT)), arch, "capabilities");
 	check(page[G_ARM64_NCPUS] == 1, arch, "number of CPUs");
 	check(page[G_ARM64_ACTIVE_CPUS] == 1 && page[G_ARM64_PHYSICAL_CPUS] == 1 && page[G_ARM64_LOGICAL_CPUS] == 1, arch,
 		"CPU counts");
