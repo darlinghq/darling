@@ -68,6 +68,13 @@ static const struct {
 	{CF_ROW(kCMSampleBufferNotificationParameter_OSStatus, "OSStatus")},
 	{CF_ROW(kCMSampleBufferNotification_DataBecameReady, "FigSampleBufferDataBecameReady")},
 	{CF_ROW(kCMSampleBufferNotification_DataFailed, "CMSampleBufferDataFailed")},
+	{CF_ROW(kCMTimeMappingSourceKey, "source")},
+	{CF_ROW(kCMTimeMappingTargetKey, "target")},
+	{CF_ROW(kCMTimeRangeDurationKey, "duration")},
+	{CF_ROW(kCMTimeRangeStartKey, "start")},
+	{CF_ROW(kCMTimebaseNotificationKey_EventTime, "CMTimebaseEventTime")},
+	{CF_ROW(kCMTimebaseNotification_EffectiveRateChanged, "CMTimebaseEffectiveRateChanged")},
+	{CF_ROW(kCMTimebaseNotification_TimeJumped, "CMTimebaseTimeJumped")},
 };
 
 int main(void)
