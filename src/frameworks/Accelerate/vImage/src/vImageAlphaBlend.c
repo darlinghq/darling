@@ -27,6 +27,9 @@
 // - PremultipliedConstAlphaBlend_ARGB8888 rounds down, except in the last width % 4 pixels of a row;
 // - PremultipliedConstAlphaBlend_PlanarF and ARGBFFFF are fused, except in the last width % 4 pixels of a row;
 // - the 8-bit AlphaBlend divides by multiplying with Arm's reciprocal estimate after two Newton steps;
+// - PremultipliedAlphaBlendWithPermute_RGBA8888 takes destination channel c from top channel permuteMap[(c + 1) % 4],
+//   and both forms copy the bottom pixel when a group of 4 pixels, or a pixel of the row's tail, has top alpha 0;
+// - the SVG blend modes first limit each colour to its own alpha;
 // - a zero composite alpha gives 0 in the 8-bit AlphaBlend;
 // - AlphaBlend_PlanarF and ARGBFFFF multiply by the same estimate in groups of 4 pixels, but divide in the last
 //   width % 4 pixels of a row, and the two round differently. A zero composite alpha gives, in a group, 0 times the
@@ -50,6 +53,8 @@
 #pragma STDC FP_CONTRACT OFF
 
 #define IGNORES_FLAGS (~(vImage_Flags)0)
+#define PERMUTE_FLAGS ((vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
+#define MODE_FLAGS (PERMUTE_FLAGS | kvImagePrintDiagnosticsToConsole)
 
 // Errors in Apple's order. *work is set when there are pixels to write.
 static vImage_Error check(const vImage_Buffer *const src[], int sources, const vImage_Buffer *dest,
@@ -448,4 +453,113 @@ vImage_Error vImageAlphaBlend_NonpremultipliedToPremultiplied_ARGBFFFF(const vIm
         }
     }
     return kvImageNoError;
+}
+
+// ---- premultiplied over, with the top channels reordered
+
+// alphaIndex is the destination's: 0 for ARGB, 3 for RGBA.
+static vImage_Error blend_with_permute(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                       const vImage_Buffer *dest, const uint8_t permuteMap[4],
+                                       bool makeDestAlphaOpaque, vImage_Flags flags, int alphaIndex) {
+    if (!permuteMap)
+        return kvImageNullPointerArgument;
+    CHECK_SOURCES(PERMUTE_FLAGS, srcTop, srcBottom);
+    uint8_t from[4];
+    for (int c = 0; c < 4; c++) {
+        if (permuteMap[c] > 3)
+            return kvImageInvalidParameter;
+        from[c] = permuteMap[alphaIndex ? (c + 1) % 4 : c];
+    }
+    vImagePixelCount width = dest->width, body = width - width % 4;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *b = row(srcBottom, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < width;) {
+            int count = x < body ? 4 : 1;
+            uint32_t anyAlpha = 0;
+            for (int i = 0; i < count; i++)
+                anyAlpha |= t[4 * i + permuteMap[0]];
+            for (int i = 0; i < count; i++, x++, t += 4, b += 4, d += 4) {
+                uint32_t a = t[permuteMap[0]];
+                uint8_t out[4];
+                for (int c = 0; c < 4; c++)
+                    out[c] = anyAlpha ? min_u32(t[from[c]] + div255((255 - a) * b[c]), 255) : b[c];
+                if (makeDestAlphaOpaque)
+                    out[alphaIndex] = 255;
+                memcpy(d, out, 4);
+            }
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImagePremultipliedAlphaBlendWithPermute_ARGB8888(const vImage_Buffer *srcTop,
+                                                               const vImage_Buffer *srcBottom,
+                                                               const vImage_Buffer *dest,
+                                                               const uint8_t permuteMap[4],
+                                                               bool makeDestAlphaOpaque, vImage_Flags flags) {
+    return blend_with_permute(srcTop, srcBottom, dest, permuteMap, makeDestAlphaOpaque, flags, 0);
+}
+
+vImage_Error vImagePremultipliedAlphaBlendWithPermute_RGBA8888(const vImage_Buffer *srcTop,
+                                                               const vImage_Buffer *srcBottom,
+                                                               const vImage_Buffer *dest,
+                                                               const uint8_t permuteMap[4],
+                                                               bool makeDestAlphaOpaque, vImage_Flags flags) {
+    return blend_with_permute(srcTop, srcBottom, dest, permuteMap, makeDestAlphaOpaque, flags, 3);
+}
+
+// ---- premultiplied RGBA with the SVG feBlend modes
+
+typedef enum { MULTIPLY, SCREEN, DARKEN, LIGHTEN } Mode;
+
+static inline uint32_t max_u32(uint32_t a, uint32_t b) {
+    return a > b ? a : b;
+}
+
+static vImage_Error blend_mode(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom, const vImage_Buffer *dest,
+                               vImage_Flags flags, Mode mode) {
+    CHECK_SOURCES(MODE_FLAGS, srcTop, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *b = row(srcBottom, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++, t += 4, b += 4, d += 4) {
+            uint32_t a = t[3], ba = b[3];
+            for (int c = 0; c < 3; c++) {
+                uint32_t ct = min_u32(t[c], a), cb = min_u32(b[c], ba), v;
+                if (mode == MULTIPLY) {
+                    v = div255((255 - a) * cb + (255 - ba) * ct + ct * cb);
+                } else if (mode == SCREEN) {
+                    v = ct + cb - div255(ct * cb);
+                } else {
+                    uint32_t over = ct + div255((255 - a) * cb), under = cb + div255((255 - ba) * ct);
+                    v = mode == DARKEN ? min_u32(over, under) : max_u32(over, under);
+                }
+                d[c] = min_u32(v, 255);
+            }
+            d[3] = min_u32(a + div255((255 - a) * ba), 255);
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImagePremultipliedAlphaBlendMultiply_RGBA8888(const vImage_Buffer *srcTop,
+                                                            const vImage_Buffer *srcBottom,
+                                                            const vImage_Buffer *dest, vImage_Flags flags) {
+    return blend_mode(srcTop, srcBottom, dest, flags, MULTIPLY);
+}
+
+vImage_Error vImagePremultipliedAlphaBlendScreen_RGBA8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                                          const vImage_Buffer *dest, vImage_Flags flags) {
+    return blend_mode(srcTop, srcBottom, dest, flags, SCREEN);
+}
+
+vImage_Error vImagePremultipliedAlphaBlendDarken_RGBA8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                                          const vImage_Buffer *dest, vImage_Flags flags) {
+    return blend_mode(srcTop, srcBottom, dest, flags, DARKEN);
+}
+
+vImage_Error vImagePremultipliedAlphaBlendLighten_RGBA8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                                           const vImage_Buffer *dest, vImage_Flags flags) {
+    return blend_mode(srcTop, srcBottom, dest, flags, LIGHTEN);
 }
