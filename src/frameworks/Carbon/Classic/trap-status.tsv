@@ -730,6 +730,7 @@ GetWRefCon	darling		ptrs=none
 SetWRefCon	darling		ptrs=none
 SetWindowPic	darling		ptrs=none
 GetWindowPic	darling		ptrs=none
+GetWVariant	darling		ptrs=none
 TrackGoAway	darling		ptrs=none
 GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
