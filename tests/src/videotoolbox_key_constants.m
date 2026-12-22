@@ -146,6 +146,16 @@ static const struct {
 	{CF_ROW(kVTDecompressionResolutionKey_Width, "Width")},
 	{CF_ROW(kVTVideoDecoderSpecification_PreferredDecoderGPURegistryID, "PreferredDecoderGPURegistryID")},
 	{CF_ROW(kVTVideoDecoderSpecification_RequiredDecoderGPURegistryID, "RequiredDecoderGPURegistryID")},
+	{CF_ROW(kVTDecompressionProperty_DeinterlaceMode_VerticalFilter, "VerticalFilter")},
+	{CF_ROW(kVTDecompressionProperty_FieldMode_BothFields, "BothFields")},
+	{CF_ROW(kVTDecompressionProperty_FieldMode_BottomFieldOnly, "BottomFieldOnly")},
+	{CF_ROW(kVTDecompressionProperty_FieldMode_SingleField, "SingleField")},
+	{CF_ROW(kVTDecompressionProperty_FieldMode_TopFieldOnly, "TopFieldOnly")},
+	{CF_ROW(kVTDecompressionProperty_OnlyTheseFrames_AllFrames, "AllFrames")},
+	{CF_ROW(kVTDecompressionProperty_OnlyTheseFrames_IFrames, "IFrames")},
+	{CF_ROW(kVTDecompressionProperty_OnlyTheseFrames_KeyFrames, "KeyFrames")},
+	{CF_ROW(kVTDecompressionProperty_OnlyTheseFrames_NonDroppableFrames, "NonDroppableFrames")},
+	{CF_ROW(kVTDecompressionProperty_TemporalLevelLimit, "TemporalLevelLimit")},
 };
 
 int main(void)

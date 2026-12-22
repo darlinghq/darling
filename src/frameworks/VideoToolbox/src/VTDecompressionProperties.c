@@ -45,6 +45,16 @@ const CFStringRef kVTDecompressionResolutionKey_Height = CFSTR("Height");
 const CFStringRef kVTDecompressionResolutionKey_Width = CFSTR("Width");
 const CFStringRef kVTVideoDecoderSpecification_PreferredDecoderGPURegistryID = CFSTR("PreferredDecoderGPURegistryID");
 const CFStringRef kVTVideoDecoderSpecification_RequiredDecoderGPURegistryID = CFSTR("RequiredDecoderGPURegistryID");
+const CFStringRef kVTDecompressionProperty_DeinterlaceMode_VerticalFilter = CFSTR("VerticalFilter");
+const CFStringRef kVTDecompressionProperty_FieldMode_BothFields = CFSTR("BothFields");
+const CFStringRef kVTDecompressionProperty_FieldMode_BottomFieldOnly = CFSTR("BottomFieldOnly");
+const CFStringRef kVTDecompressionProperty_FieldMode_SingleField = CFSTR("SingleField");
+const CFStringRef kVTDecompressionProperty_FieldMode_TopFieldOnly = CFSTR("TopFieldOnly");
+const CFStringRef kVTDecompressionProperty_OnlyTheseFrames_AllFrames = CFSTR("AllFrames");
+const CFStringRef kVTDecompressionProperty_OnlyTheseFrames_IFrames = CFSTR("IFrames");
+const CFStringRef kVTDecompressionProperty_OnlyTheseFrames_KeyFrames = CFSTR("KeyFrames");
+const CFStringRef kVTDecompressionProperty_OnlyTheseFrames_NonDroppableFrames = CFSTR("NonDroppableFrames");
+const CFStringRef kVTDecompressionProperty_TemporalLevelLimit = CFSTR("TemporalLevelLimit");
 
 const CFStringRef kVTDecompressionPropertyKey_DeinterlaceMode = CFSTR("DeinterlaceMode");
 const CFStringRef kVTDecompressionPropertyKey_FieldMode = CFSTR("FieldMode");
