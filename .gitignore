@@ -87,6 +87,7 @@ Module.symvers
 !/tests/subrepo-ci.py
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
+!/tests/uifoundation-typesetter-uifont.sh
 
 # The suggested build folder
 build
