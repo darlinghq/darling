@@ -1005,6 +1005,19 @@ AERemoveEventHandler	darling		procs=hdlr
 AEInstallSpecialHandler	darling		procs=hdlr
 AERemoveSpecialHandler	darling		procs=hdlr
 AEProcessAppleEvent	darling		ptrs=none
+AEGetTheCurrentEvent	darling	the current Apple event of the Apple Event Manager	ptrs=dataHandle
+AESetTheCurrentEvent	darling		ptrs=dataHandle
+AESuspendTheCurrentEvent	darling		ptrs=dataHandle
+AEResumeTheCurrentEvent	darling	kAENoDispatch and kAEUseStandardDispatch pass through the thunk binding unchanged	procs=dispatcher ptrs=dataHandle,dataHandle
+AEResetTimer	darling		ptrs=dataHandle
+AEGetInteractionAllowed	darling		sign=ok
+AESetInteractionAllowed	darling		sign=ok
+AEManagerInfo	darling
+AEDisposeToken	darling		ptrs=dataHandle
+AEInteractWithUser	todo	the glue has no marshalling for the untyped IdleUPP argument
+AEGetArray	todo	descriptor and handle arrays hold handles inside the array, which the glue does not translate
+AEPutArray	todo	as AEGetArray
+AEInstallCoercionHandler	todo	a 68k handler takes one of two forms, which the glue cannot tell apart
 ReadDateTime	darling
 LongDateToSeconds	darling
 DateToSeconds	classic	_Date2Secs: Darling's DateToSeconds on the record at A0 (classic_run.c serve_date)
