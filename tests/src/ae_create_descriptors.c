@@ -86,6 +86,44 @@ int main(void)
 	CHECK(CreateRangeDescriptor(&first, NULL, true, &range) == paramErr);
 	CHECK(first.descriptorType == typeNull && range.descriptorType == typeNull);
 
+	// missing arguments
+	first = number(6);
+	second = number(7);
+	CHECK(CreateOffsetDescriptor(1, NULL) == paramErr);
+	CHECK(CreateCompDescriptor(kAEEquals, NULL, &second, false, &comparison) == paramErr);
+	CHECK(CreateCompDescriptor(kAEEquals, &first, NULL, false, &comparison) == paramErr);
+	CHECK(CreateCompDescriptor(kAEEquals, &first, &second, false, NULL) == paramErr);
+	CHECK(CreateRangeDescriptor(&first, &second, false, NULL) == paramErr);
+	CHECK(CreateLogicalDescriptor(NULL, kAEAND, false, &logical) == paramErr && logical.descriptorType == typeNull);
+	CHECK(first.descriptorType == typeSInt32 && second.descriptorType == typeSInt32);
+	CHECK(CreateCompDescriptor(kAEEquals, &first, &second, true, NULL) == paramErr);
+	CHECK(first.descriptorType == typeNull && second.descriptorType == typeNull);
+
+	// the result may be one of the inputs
+	first = number(8);
+	second = number(9);
+	CHECK(CreateRangeDescriptor(&first, &second, true, &first) == noErr);
+	CHECK(first.descriptorType == typeRangeDescriptor && second.descriptorType == typeNull);
+	CHECK(paramIs(&first, keyAERangeStart, typeSInt32, 8) && paramIs(&first, keyAERangeStop, typeSInt32, 9));
+	AEDisposeDesc(&first);
+	CHECK(AECreateList(NULL, 0, false, &terms) == noErr);
+	CHECK(CreateLogicalDescriptor(&terms, kAEOR, true, &terms) == noErr);
+	CHECK(terms.descriptorType == typeLogicalDescriptor && items(&terms) == 2);
+	AEDisposeDesc(&terms);
+
+	// logical terms that are not a list
+	first = number(10);
+	CHECK(CreateLogicalDescriptor(&first, kAEAND, false, &logical) == errAEWrongDataType);
+	CHECK(logical.descriptorType == typeNull && first.descriptorType == typeSInt32);
+	CHECK(CreateLogicalDescriptor(&first, kAEAND, false, &first) == errAEWrongDataType);
+	CHECK(first.descriptorType == typeSInt32);
+	AEDisposeDesc(&first);
+
+#if __LP64__
+	// an offset that 32 bits cannot hold
+	CHECK(CreateOffsetDescriptor(0x80000000L, &offset) == paramErr && offset.descriptorType == typeNull);
+#endif
+
 	printf("%s\n", g_failures ? "FAILED" : "PASSED");
 	return g_failures != 0;
 }

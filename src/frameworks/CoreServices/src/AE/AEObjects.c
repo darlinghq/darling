@@ -239,15 +239,21 @@ OSErr AEDisposeToken(AEDesc* theToken)
 
 // --- Creating the parts of object specifiers ---
 
-// Turns a filled record into a descriptor of the given type, or disposes of it on error
-static OSErr finishRecord(OSErr err, AEDesc* record, DescType type, AEDesc* result)
+// Ends a factory. The result may be one of the inputs, so it is written after they were read and disposed of; a
+// failure leaves a kept input alone.
+static OSErr finishParts(OSErr err, AEDesc* record, DescType type, AEDesc* first, AEDesc* second, Boolean disposeInputs,
+	AEDesc* result)
 {
-	if (err == noErr) {
+	if (err == noErr)
 		record->descriptorType = type;
-		*result = *record;
-	} else {
+	else
 		AEDisposeDesc(record);
+	if (disposeInputs) {
+		AEDisposeDesc(first);
+		AEDisposeDesc(second);
 	}
+	if (result != NULL && (err == noErr || (result != first && result != second)))
+		*result = *record;
 	return err;
 }
 
@@ -257,6 +263,7 @@ OSErr CreateOffsetDescriptor(long theOffset, AEDesc* theDescriptor)
 		return paramErr;
 	AEInitializeDesc(theDescriptor);
 	SInt32 offset = (SInt32) theOffset;
+	// our choice: the documentation names no error for an offset that 32 bits cannot hold
 	if (offset != theOffset)
 		return paramErr;
 	return AECreateDesc(typeSInt32, &offset, sizeof(offset), theDescriptor);
@@ -267,10 +274,9 @@ static OSErr createPair(AEKeyword firstKey, AEDesc* first, AEKeyword secondKey, 
 	const DescType* comparisonOperator, DescType type, Boolean disposeInputs, AEDesc* result)
 {
 	OSErr err = paramErr;
-	if (result != NULL)
-		AEInitializeDesc(result);
+	AEDesc record;
+	AEInitializeDesc(&record);
 	if (first != NULL && second != NULL && result != NULL) {
-		AEDesc record;
 		err = AECreateList(NULL, 0, true, &record);
 		if (err == noErr && comparisonOperator != NULL)
 			err = AEPutParamPtr(&record, keyAECompOperator, typeType, comparisonOperator, sizeof(*comparisonOperator));
@@ -278,13 +284,8 @@ static OSErr createPair(AEKeyword firstKey, AEDesc* first, AEKeyword secondKey, 
 			err = AEPutParamDesc(&record, firstKey, first);
 		if (err == noErr)
 			err = AEPutParamDesc(&record, secondKey, second);
-		err = finishRecord(err, &record, type, result);
 	}
-	if (disposeInputs) {
-		AEDisposeDesc(first);
-		AEDisposeDesc(second);
-	}
-	return err;
+	return finishParts(err, &record, type, first, second, disposeInputs, result);
 }
 
 OSErr CreateCompDescriptor(DescType comparisonOperator, AEDesc* operand1, AEDesc* operand2, Boolean disposeInputs,
@@ -304,20 +305,21 @@ OSErr CreateLogicalDescriptor(AEDescList* theLogicalTerms, DescType theLogicOper
 	AEDesc* theDescriptor)
 {
 	OSErr err = paramErr;
-	if (theDescriptor != NULL)
-		AEInitializeDesc(theDescriptor);
+	AEDesc record;
+	AEInitializeDesc(&record);
 	if (theLogicalTerms != NULL && theDescriptor != NULL) {
-		AEDesc record;
-		err = AECreateList(NULL, 0, true, &record);
+		long count;
+		err = AECountItems(theLogicalTerms, &count);
+		if (err == noErr && AECheckIsRecord(theLogicalTerms))
+			err = errAEWrongDataType;
+		if (err == noErr)
+			err = AECreateList(NULL, 0, true, &record);
 		if (err == noErr)
 			err = AEPutParamPtr(&record, keyAELogicalOperator, typeEnumerated, &theLogicOperator, sizeof(theLogicOperator));
 		if (err == noErr)
 			err = AEPutParamDesc(&record, keyAELogicalTerms, theLogicalTerms);
-		err = finishRecord(err, &record, typeLogicalDescriptor, theDescriptor);
 	}
-	if (disposeInputs)
-		AEDisposeDesc(theLogicalTerms);
-	return err;
+	return finishParts(err, &record, typeLogicalDescriptor, theLogicalTerms, NULL, disposeInputs, theDescriptor);
 }
 
 // --- Resolution ---

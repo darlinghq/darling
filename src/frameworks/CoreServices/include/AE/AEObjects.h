@@ -99,7 +99,8 @@ OSErr AECallObjectAccessor(DescType desiredClass, const AEDesc *containerToken, 
 	DescType keyForm, const AEDesc *keyData, AEDesc *token);
 OSErr AEDisposeToken(AEDesc *theToken);
 
-// The parts of object specifiers. disposeInputs disposes of the descriptors passed in, whether or not it succeeds.
+// The parts of object specifiers. disposeInputs disposes of the descriptors passed in; the documentation does not say
+// what happens on failure, and they are disposed of then too. The result may be one of the inputs.
 OSErr CreateOffsetDescriptor(long theOffset, AEDesc *theDescriptor);
 OSErr CreateCompDescriptor(DescType comparisonOperator, AEDesc *operand1, AEDesc *operand2, Boolean disposeInputs,
 	AEDesc *theDescriptor);

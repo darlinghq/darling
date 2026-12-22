@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreServices
 // Copyright (C) 2026 Lubos Dolezel
 //
 // AE: the Object Support Library on a small object model of documents that contain named paragraphs. Contract: Apple
