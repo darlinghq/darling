@@ -16,6 +16,7 @@ add_framework(vImage
         src/vImageLegacy.c
         src/vImageResampling.c
         src/vImageOps.c
+        src/vImageMorphology.c
         src/vImageYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
