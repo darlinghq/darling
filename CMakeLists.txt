@@ -294,6 +294,16 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# What launchctl deletes at boot, run on a scratch directory
+add_test(NAME launchctl_empty_dir
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" fake "${HOST_CC}")
+add_test(NAME launchctl_empty_dir_mounts
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" mounts "${HOST_CC}")
+# empty_dir.c exits with 77 without user namespaces or unprivileged overlayfs
+set_tests_properties(launchctl_empty_dir_mounts PROPERTIES SKIP_RETURN_CODE 77)
+
 # launchctl leaves the host's loopback interface alone
 add_test(NAME launchctl_loopback
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
