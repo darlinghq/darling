@@ -40,6 +40,8 @@ VI_PRIVATE ssize_t vImageBoxConvolveChannels(const struct vImage_Buffer *src, co
     unsigned long srcOffsetToROI_X, unsigned long srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
     const uint8_t *backgroundColor, uint32_t flags, size_t channels);
 
+VI_PRIVATE uint16_t float_to_half(float value);
+
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
     VISpaceInvalid = 0,

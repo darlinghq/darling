@@ -11,6 +11,7 @@ add_framework(vImage
 
     SOURCES
         src/vImageAlpha.c
+        src/vImage10Bit.c
         src/vImageConvertCore.c
         src/vImageConvolve.c
         src/vImageConverter.c
