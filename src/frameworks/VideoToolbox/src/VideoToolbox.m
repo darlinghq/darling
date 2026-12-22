@@ -241,12 +241,6 @@ void* VTCopyTemporalFilterList(void)
     return NULL;
 }
 
-void* VTCreateCGImageFromCVPixelBuffer(void)
-{
-    if (verbose) puts("STUB: VTCreateCGImageFromCVPixelBuffer called");
-    return NULL;
-}
-
 void* VTCreateCGImageFromIOSurfaceAndAttributes(void)
 {
     if (verbose) puts("STUB: VTCreateCGImageFromIOSurfaceAndAttributes called");
