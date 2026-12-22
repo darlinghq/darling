@@ -320,6 +320,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-symlinks.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
 	add_test(NAME darling_stub_gen
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
+	add_test(NAME xip_extract_cpio
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME android_layout
