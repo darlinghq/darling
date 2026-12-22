@@ -233,55 +233,30 @@
     return [[outputs copy] autorelease];
 }
 
+- (NSError *)_executionNotImplementedError
+{
+    return [NSError errorWithDomain:@"MPSGraphErrorDomain"
+                               code:-1
+                           userInfo:@{NSLocalizedDescriptionKey:
+                                          @"MPSGraphExecutable execution is not implemented in Darling"}];
+}
+
 - (NSArray<MPSGraphTensorData *> *)_executeWithResultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
                                         executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
 {
-    NSArray<MPSGraphTensorData *> *results = nil;
-    if (resultsArray != nil) {
-        results = [[resultsArray copy] autorelease];
-    } else {
-        NSArray<MPSGraphTensor *> *targets = self.targetTensors;
-        if (targets != nil && [targets count] > 0) {
-            MPSGraphDevice *dev = nil;
-            @synchronized(self) {
-                dev = [[_specializedDevice retain] autorelease];
-            }
-            if (dev == nil) {
-                dev = [MPSGraphDevice deviceWithMTLDevice:nil];
-            }
-            NSMutableArray<MPSGraphTensorData *> *generated = [NSMutableArray arrayWithCapacity:[targets count]];
-            for (MPSGraphTensor *tensor in targets) {
-                MPSShape *shape = tensor.shape ?: [NSArray array];
-                NSUInteger byteCount = 0;
-                if (!MPSGraphByteSizeForShapeAndDataType(shape, tensor.dataType, &byteCount)) {
-                    continue;
-                }
-                NSMutableData *bufferData = [NSMutableData dataWithLength:byteCount];
-                MPSGraphTensorData *td = [[[MPSGraphTensorData alloc] initWithDevice:dev
-                                                                                data:bufferData
-                                                                               shape:shape
-                                                                            dataType:tensor.dataType] autorelease];
-                if (td != nil) {
-                    [generated addObject:td];
-                }
-            }
-            results = [[generated copy] autorelease];
-        } else {
-            results = [NSArray array];
-        }
-    }
-
+    (void)resultsArray;
+    NSError *error = [self _executionNotImplementedError];
     if (executionDescriptor != nil) {
         MPSGraphExecutableScheduledHandler sched = executionDescriptor.scheduledHandler;
         if (sched != nil) {
-            sched(results, nil);
+            sched(nil, error);
         }
         MPSGraphExecutableCompletionHandler comp = executionDescriptor.completionHandler;
         if (comp != nil) {
-            comp(results, nil);
+            comp(nil, error);
         }
     }
-    return results;
+    return nil;
 }
 
 - (NSArray<MPSGraphTensorData *> *)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue

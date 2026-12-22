@@ -62,8 +62,6 @@
 #endif
 #endif
 
-#ifndef MPSCoreTypes_h
-#define MPSCoreTypes_h
 #ifndef _MPSGRAPH_CORE_MPS_TYPES_
 #define _MPSGRAPH_CORE_MPS_TYPES_
 
@@ -107,7 +105,6 @@ typedef NS_ENUM(uint32_t, MPSDataType) {
 };
 
 #endif /* _MPSGRAPH_CORE_MPS_TYPES_ */
-#endif /* MPSCoreTypes_h */
 
 NS_ASSUME_NONNULL_BEGIN
 
