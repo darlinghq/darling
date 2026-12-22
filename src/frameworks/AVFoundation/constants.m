@@ -36,6 +36,56 @@ NSString *const AVCaptureDeviceWasDisconnectedNotification = @"AVCaptureDeviceWa
 NSString *const AVCaptureSessionDidStartRunningNotification = @"AVCaptureSessionDidStartRunningNotification";
 NSString *const AVCaptureSessionDidStopRunningNotification = @"AVCaptureSessionDidStopRunningNotification";
 NSString *const AVCaptureSessionErrorKey = @"AVCaptureSessionErrorKey";
+
+// The strings are the ones Apple's library holds (macOS 26.6.2, 25G83),
+// read with dlsym inside Darling.
+// Test: tests/src/avfoundation_capture_constants.m
+// A number, read the same way.
+const CFTimeInterval AVCoreAnimationBeginTimeAtZero = 1e-100;
+
+NSString * const AVAssetChapterMetadataGroupsDidChangeNotification = @"AVAssetChapterMetadataGroupsDidChangeNotification";
+NSString * const AVAssetContainsFragmentsDidChangeNotification = @"AVAssetContainsFragmentsDidChangeNotification";
+NSString * const AVAssetDurationDidChangeNotification = @"AVAssetDurationDidChangeNotification";
+NSString * const AVAssetMediaSelectionGroupsDidChangeNotification = @"AVAssetMediaSelectionGroupsDidChangeNotification";
+NSString * const AVAssetTrackSegmentsDidChangeNotification = @"AVAssetTrackSegmentsDidChangeNotification";
+NSString * const AVAssetTrackTimeRangeDidChangeNotification = @"AVAssetTrackTimeRangeDidChangeNotification";
+NSString * const AVAssetTrackTrackAssociationsDidChangeNotification = @"AVAssetTrackTrackAssociationsDidChangeNotification";
+NSString * const AVAssetWasDefragmentedNotification = @"AVAssetWasDefragmentedNotification";
+NSString * const AVAssetDownloadTaskMediaSelectionKey = @"AVAssetDownloadTaskMediaSelectionKey";
+NSString * const AVAssetDownloadTaskMediaSelectionPrefersMultichannelKey = @"AVAssetDownloadTaskMediaSelectionPrefersMultichannelKey";
+NSString * const AVAssetDownloadTaskMinimumRequiredMediaBitrateKey = @"AVAssetDownloadTaskMinimumRequiredMediaBitrateKey";
+NSString * const AVAssetDownloadTaskMinimumRequiredPresentationSizeKey = @"AVAssetDownloadTaskMinimumRequiredPresentationSizeKey";
+NSString * const AVAssetDownloadTaskPrefersHDRKey = @"AVAssetDownloadTaskPrefersHDRKey";
+NSString * const AVAssetDownloadTaskPrefersLosslessAudioKey = @"AVAssetDownloadTaskPrefersLosslessAudioKey";
+AVAssetDownloadedAssetEvictionPriority const AVAssetDownloadedAssetEvictionPriorityDefault = @"default";
+AVAssetDownloadedAssetEvictionPriority const AVAssetDownloadedAssetEvictionPriorityImportant = @"important";
+NSString * const AVAssetResourceLoadingRequestStreamingContentKeyRequestRequiresPersistentKey = @"StreamingContentKeyRequestRequiresPersistentKey";
+NSString * const AVFragmentedMovieContainsMovieFragmentsDidChangeNotification = @"AVFragmentedMovieContainsMovieFragmentsDidChangeNotification";
+NSString * const AVFragmentedMovieDurationDidChangeNotification = @"AVFragmentedMovieDurationDidChangeNotification";
+NSString * const AVFragmentedMovieWasDefragmentedNotification = @"AVFragmentedMovieWasDefragmentedNotification";
+NSString * const AVFragmentedMovieTrackSegmentsDidChangeNotification = @"AVFragmentedMovieTrackSegmentsDidChangeNotification";
+NSString * const AVFragmentedMovieTrackTimeRangeDidChangeNotification = @"AVFragmentedMovieTrackTimeRangeDidChangeNotification";
+NSString * const AVFragmentedMovieTrackTotalSampleDataLengthDidChangeNotification = @"AVFragmentedMovieTrackTotalSampleDataLengthDidChangeNotification";
+NSString * const AVMovieReferenceRestrictionsKey = @"AVMovieReferenceRestrictionsKey";
+NSString * const AVMovieShouldSupportAliasDataReferencesKey = @"AVMovieShouldSupportAliasDataReferencesKey";
+AVTrackAssociationType const AVTrackAssociationTypeAudioFallback = @"fall";
+AVTrackAssociationType const AVTrackAssociationTypeChapterList = @"chap";
+AVTrackAssociationType const AVTrackAssociationTypeForcedSubtitlesOnly = @"forc";
+AVTrackAssociationType const AVTrackAssociationTypeMetadataReferent = @"cdsc";
+AVTrackAssociationType const AVTrackAssociationTypeRenderMetadataSource = @"rndr";
+AVTrackAssociationType const AVTrackAssociationTypeSelectionFollower = @"folw";
+AVTrackAssociationType const AVTrackAssociationTypeTimecode = @"tmcd";
+NSString * const AVURLAssetAllowsCellularAccessKey = @"AVURLAssetAllowsCellularAccessKey";
+NSString * const AVURLAssetAllowsConstrainedNetworkAccessKey = @"AVURLAssetAllowsConstrainedNetworkAccessKey";
+NSString * const AVURLAssetAllowsExpensiveNetworkAccessKey = @"AVURLAssetAllowsExpensiveNetworkAccessKey";
+NSString * const AVURLAssetHTTPCookiesKey = @"AVURLAssetHTTPCookiesKey";
+NSString * const AVURLAssetHTTPUserAgentKey = @"AVURLAssetHTTPUserAgentKey";
+NSString * const AVURLAssetOverrideMIMETypeKey = @"AVURLAssetOutOfBandMIMETypeKey";
+NSString * const AVURLAssetPrimarySessionIdentifierKey = @"AVURLAssetPrimarySessionIdentifierKey";
+NSString * const AVURLAssetReferenceRestrictionsKey = @"AVURLAssetReferenceRestrictionsKey";
+NSString * const AVURLAssetShouldSupportAliasDataReferencesKey = @"AVURLAssetShouldSupportAliasDataReferencesKey";
+NSString * const AVURLAssetURLRequestAttributionKey = @"AVURLAssetURLRequestAttributionKey";
+
 NSString *const AVCaptureSessionRuntimeErrorNotification = @"AVCaptureSessionRuntimeErrorNotification";
 NSString *const AVChannelLayoutKey = @"AVChannelLayoutKey";
 NSString *const AVErrorDeviceKey = @"AVErrorDeviceKey";

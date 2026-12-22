@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const AVAssetResourceLoadingRequestStreamingContentKeyRequestRequiresPersistentKey API_DEPRECATED("Use AVPersistableContentKeyRequest", macos(10.14, 15.0));
+
 @interface AVAssetResourceLoader : NSObject
 
 @end
