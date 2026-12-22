@@ -165,5 +165,33 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPDelayTime API_AVAILABLE(mac
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPFrameInfoArray API_AVAILABLE(macos(11.0));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPLoopCount API_AVAILABLE(macos(11.0));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPUnclampedDelayTime API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCBlockSize4x4 API_AVAILABLE(macos(26.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCBlockSize8x8 API_AVAILABLE(macos(26.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyBCEncoder API_AVAILABLE(macos(10.14));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyBCFormat API_AVAILABLE(macos(10.14));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyFileSize API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageBaseline API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageDisparityAdjustment API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIndexLeft API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIndexMonoscopic API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIndexRight API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIsAlternateImage API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIsLeftImage API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIsMonoscopicImage API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageIsRightImage API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImageStereoAggressors API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupImagesAlternate API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupIndex API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupMonoscopicImageLocation API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupType API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupTypeAlternate API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroupTypeStereoPair API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGroups API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyImageCount API_AVAILABLE(macos(10.13));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyImageIndex API_AVAILABLE(macos(12.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyNamedColorSpace API_AVAILABLE(macos(10.13));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPVREncoder API_AVAILABLE(macos(10.12));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPrimaryImage API_AVAILABLE(macos(10.13));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyThumbnailImages API_AVAILABLE(macos(10.13));
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
