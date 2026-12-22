@@ -134,6 +134,19 @@ static BOOL FinderIsDirectory(NSURL *url)
     return [fm moveItemAtURL: item toURL: target error: error] ? target : nil;
 }
 
++ (BOOL)compressItems:(NSArray<NSURL *> *)items error:(NSError **)error
+{
+    NSURL *application = [NSURL fileURLWithPath: @"/System/Library/CoreServices/Archive Utility.app" isDirectory: YES];
+    NSMutableArray<NSString *> *arguments = [NSMutableArray arrayWithObject: @"--compress"];
+    for (NSURL *item in items)
+        [arguments addObject: [item path]];
+    // A new instance each time: arguments only reach an application as it launches
+    return [[NSWorkspace sharedWorkspace] launchApplicationAtURL: application
+                                                         options: NSWorkspaceLaunchNewInstance
+                                                   configuration: @{ NSWorkspaceLaunchConfigurationArguments: arguments }
+                                                           error: error] != nil;
+}
+
 + (void)trashItems:(NSArray<NSURL *> *)items
         completion:(void (^)(NSDictionary<NSURL *, NSURL *> *trashed, NSError *error))completion
 {
