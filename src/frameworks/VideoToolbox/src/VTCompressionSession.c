@@ -1047,8 +1047,8 @@ static void emit_packet(VTCS s, AVPacket *pkt)
 				while (i + 3 < (size_t)pkt->size && !(p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1)) i++;
 				nonRef = i + 3 < (size_t)pkt->size && ((p[i + 3] >> 5) & 3) == 0 && (p[i + 3] & 0x1f) == 1;
 			}
-			CFDictionarySetValue(a, CFSTR("DependsOnOthers"), key ? kCFBooleanFalse : kCFBooleanTrue);
-			CFDictionarySetValue(a, CFSTR("EarlierDisplayTimesAllowed"), CMTimeCompare(it->pts, dts) > 0 ? kCFBooleanTrue : kCFBooleanFalse);
+			CFDictionarySetValue(a, kCMSampleAttachmentKey_DependsOnOthers, key ? kCFBooleanFalse : kCFBooleanTrue);
+			CFDictionarySetValue(a, kCMSampleAttachmentKey_EarlierDisplayTimesAllowed, CMTimeCompare(it->pts, dts) > 0 ? kCFBooleanTrue : kCFBooleanFalse);
 			if (!key)
 				CFDictionarySetValue(a, kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
 			else if (s->codecId == AV_CODEC_ID_HEVC)
