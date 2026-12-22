@@ -329,11 +329,143 @@ static void test_hashes(const Function *f) {
     CHECK(hash == f->width);
 }
 
+// A call that must return rc and leave the destination alone.
+#define UNTOUCHED(c, rc) do { memset(g_dst, 0xaa, 64); CHECK((c) == (rc)); \
+        for (int u = 0; u < 64; u++) CHECK(g_dst[u] == 0xaa); } while (0)
+
+static void test_errors(const Function *f) {
+    const size_t pixel = (f->isFloat ? 4 : 1) * f->channels;
+    // only the Planar8 forms of dilate and erode, and max and min, look at the kernel of an empty destination
+    const bool emptyFirst = !f->extremum && (f->isFloat || f->channels == 4);
+    memset(g_src, 0, sizeof(g_src));
+    make_kernel(16, 5, 0);
+    vImage_Buffer src = { g_src, 4, 12, 12 * pixel }, dst = { g_dst, 4, 4, 12 * pixel };
+    vImage_Buffer noSrc = src, noDst = dst, empty = dst, wide = dst, tall = dst;
+    noSrc.data = noDst.data = NULL;
+    empty.height = 0;
+    wide.width = 13;
+    tall.height = 5;
+
+    UNTOUCHED(call(f, NULL, &dst, NULL, 0, 0, 3, 3, 0), kvImageNullPointerArgument);
+    UNTOUCHED(call(f, &src, NULL, NULL, 0, 0, 3, 3, 0), kvImageNullPointerArgument);
+    UNTOUCHED(call(f, &noSrc, &dst, NULL, 0, 0, 3, 3, 0), kvImageNullPointerArgument);
+    UNTOUCHED(call(f, &src, &noDst, NULL, 0, 0, 3, 3, 0), kvImageNullPointerArgument);
+    if (f->dilate8)
+        UNTOUCHED(f->dilate8(&src, &dst, 0, 0, NULL, 3, 3, 0), kvImageNullPointerArgument);
+    if (f->dilateF)
+        UNTOUCHED(f->dilateF(&src, &dst, 0, 0, NULL, 3, 3, 0), kvImageNullPointerArgument);
+
+    UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, 4, 3, 0), kvImageInvalidKernelSize);
+    UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, 3, 4, 0), kvImageInvalidKernelSize);
+    UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, 0, 3, 0), kvImageInvalidKernelSize);
+    // the kernel size before the region of interest
+    UNTOUCHED(call(f, &src, &wide, NULL, 100, 0, 4, 4, 0), kvImageInvalidKernelSize);
+    UNTOUCHED(call(f, &src, &empty, NULL, 100, 0, 4, 4, 0),
+              emptyFirst ? kvImageNoError : kvImageInvalidKernelSize);
+    UNTOUCHED(call(f, &src, &empty, NULL, 100, 0, 3, 3, 0), kvImageNoError);
+    UNTOUCHED(call(f, &src, &wide, NULL, 0, 0, 3, 3, 0), kvImageRoiLargerThanInputBuffer);
+    UNTOUCHED(call(f, &src, &tall, NULL, 0, 0, 3, 3, 0), kvImageRoiLargerThanInputBuffer);
+    UNTOUCHED(call(f, &src, &wide, NULL, (vImagePixelCount)-1, 0, 3, 3, 0), kvImageRoiLargerThanInputBuffer);
+    UNTOUCHED(call(f, &src, &dst, NULL, 9, 0, 3, 3, 0), kvImageRoiLargerThanInputBuffer);
+    UNTOUCHED(call(f, &src, &dst, NULL, 0, 1, 3, 3, 0), kvImageRoiLargerThanInputBuffer);
+    // no flag is refused, and an offset of -1 is accepted
+    CHECK(call(f, &src, &dst, NULL, 0, 0, 3, 3, 0x40000000) == kvImageNoError);
+    CHECK(call(f, &src, &dst, NULL, (vImagePixelCount)-1, (vImagePixelCount)-1, 3, 3, 0) == kvImageNoError);
+    if (!f->extremum) {
+        UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, 3, 3, kvImageGetTempBufferSize), 0);
+        // kernels that cannot exist
+        UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, 1, SIZE_MAX, 0), kvImageInvalidKernelSize);
+        UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, SIZE_MAX, 3, 0), kvImageInvalidKernelSize);
+    }
+}
+
+// The sizes of the probe for one 8-bit channel; a wider pixel multiplies all but the 16 bytes at the end.
+static void test_temp(const Function *f) {
+    static const struct { int w, h, kh, kw; size_t bytes; } SIZES[] = {
+        { 37, 19, 3, 3, 1736 }, { 37, 19, 1, 1, 1042 }, { 131, 5, 9, 9, 10796 }, { 5, 131, 9, 9, 2858 },
+        { 37, 19, 23, 41, 15850 }, { 1024, 768, 31, 31, 1071896 },
+    };
+    static uint8_t temp[63352 * 4 + GUARD], first[MAX_BYTES];
+    const size_t pixel = (f->isFloat ? 4 : 1) * f->channels;
+    for (int i = 0; i < 6; i++) {
+        vImage_Buffer src = { g_src, SIZES[i].h, SIZES[i].w, SIZES[i].w * pixel }, dst = src;
+        dst.data = g_dst;
+        const vImage_Error need = call(f, &src, &dst, NULL, 0, 0, SIZES[i].kh, SIZES[i].kw, kvImageGetTempBufferSize);
+        CHECK(need == (vImage_Error)((SIZES[i].bytes - 16) * pixel + 16));
+        if (i == 5 || need < 0 || (size_t)need + GUARD > sizeof(temp) || SIZES[i].h * src.rowBytes > MAX_BYTES)
+            continue;
+        for (size_t k = 0; k < SIZES[i].h * src.rowBytes; k++)
+            g_src[k] = (uint8_t)(k * 37 % 61);
+        CHECK(call(f, &src, &dst, NULL, 0, 0, SIZES[i].kh, SIZES[i].kw, 0) == kvImageNoError);
+        memcpy(first, g_dst, SIZES[i].h * src.rowBytes);
+        memset(temp, 0x5a, sizeof(temp));
+        CHECK(call(f, &src, &dst, temp, 0, 0, SIZES[i].kh, SIZES[i].kw, 0) == kvImageNoError);
+        CHECK(memcmp(first, g_dst, SIZES[i].h * src.rowBytes) == 0);
+        for (size_t k = need; k < (size_t)need + GUARD; k++)
+            CHECK(temp[k] == 0x5a);
+    }
+    vImage_Buffer src = { g_src, 3, 5, 5 * pixel }, dst = { g_dst, 3, 5, 5 * pixel };
+    UNTOUCHED(call(f, &src, &dst, NULL, 0, 0, SIZE_MAX, 3, kvImageGetTempBufferSize), kvImageMemoryAllocationError);
+    // a kernel far larger than the image gives one value per channel everywhere
+    memset(g_src, 7, sizeof(g_src));
+    CHECK(call(f, &src, &dst, NULL, 0, 0, SIZE_MAX, SIZE_MAX, 0) == kvImageNoError);
+    CHECK(memcmp(g_src, g_dst, 3 * dst.rowBytes) == 0);
+}
+
+// In place, Max and Min give what they give out of place.
+static void test_in_place(const Function *f) {
+    static uint8_t expected[MAX_BYTES];
+    const Case c = { 37, 19, 37, 19, 0, 0, 5, 7, 0, 6004 };
+    const size_t pixel = (f->isFloat ? 4 : 1) * f->channels;
+    make_image(f, &c, c.sw * pixel);
+    vImage_Buffer src = { g_src, c.sh, c.sw, c.sw * pixel }, dst = src;
+    dst.data = expected;
+    CHECK(call(f, &src, &dst, NULL, 0, 0, c.kh, c.kw, 0) == kvImageNoError);
+    CHECK(call(f, &src, &src, NULL, 0, 0, c.kh, c.kw, 0) == kvImageNoError);
+    CHECK(memcmp(g_src, expected, c.sh * src.rowBytes) == 0);
+}
+
+// Float Max and Min order -0 below +0 and keep every NaN of a window.
+static void test_float_order(void) {
+    float in[5] = { -0.0f, 0.0f, -0.0f, 1.0f, NAN }, out[5];
+    vImage_Buffer src = { in, 1, 5, sizeof(in) }, dst = { out, 1, 5, sizeof(out) };
+    g_name = "float order";
+    CHECK(vImageMax_PlanarF(&src, &dst, NULL, 0, 0, 1, 3, 0) == kvImageNoError);
+    CHECK(bits_of(out[0]) == 0 && bits_of(out[1]) == 0 && out[2] == 1 && isnan(out[3]) && isnan(out[4]));
+    CHECK(vImageMin_PlanarF(&src, &dst, NULL, 0, 0, 1, 3, 0) == kvImageNoError);
+    CHECK(bits_of(out[0]) == 0x80000000 && bits_of(out[1]) == 0x80000000 && bits_of(out[2]) == 0x80000000);
+    CHECK(isnan(out[3]) && isnan(out[4]));
+}
+
+// Which columns use FMAX depends on the offset and on the source's width. Inferred: the probe has no NaN with an
+// offset. A column that used the header's MAX would drop the NaN, as two numbers follow it.
+static void test_fmax_columns(void) {
+    float in[8] = { 0, NAN }, out[4];
+    const float kernel[3] = { 0 };
+    vImage_Buffer src = { in, 1, 8, sizeof(in) }, dst = { out, 1, 4, sizeof(out) };
+    g_name = "FMAX columns";
+    CHECK(vImageDilate_PlanarF(&src, &dst, 2, 0, kernel, 1, 3, 0) == kvImageNoError);
+    CHECK(isnan(out[0]) && out[1] == 0 && out[2] == 0 && out[3] == 0);
+    CHECK(vImageErode_PlanarF(&src, &dst, 2, 0, kernel, 1, 3, 0) == kvImageNoError);
+    CHECK(isnan(out[0]) && out[1] == 0 && out[2] == 0 && out[3] == 0);
+    // the range also ends earlier: with 3 columns left of the source's edge no group of 4 fits
+    in[3] = NAN;
+    CHECK(vImageDilate_PlanarF(&src, &dst, 4, 0, kernel, 1, 3, 0) == kvImageNoError);
+    CHECK(out[0] == 0);
+}
+
 int main(void) {
     for (size_t i = 0; i < FUNCTION_COUNT; i++) {
         g_name = FUNCTIONS[i].name;
         test_hashes(&FUNCTIONS[i]);
+        test_errors(&FUNCTIONS[i]);
+        if (FUNCTIONS[i].extremum) {
+            test_temp(&FUNCTIONS[i]);
+            test_in_place(&FUNCTIONS[i]);
+        }
     }
+    test_float_order();
+    test_fmax_columns();
     if (g_failures) {
         printf("vimage_morphology: %d checks failed\n", g_failures);
         return 1;
