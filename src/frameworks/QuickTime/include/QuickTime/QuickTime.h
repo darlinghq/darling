@@ -37,6 +37,24 @@ extern "C" {
  * width on x86_64. */
 typedef struct MovieType **Movie;
 
+/* newMovieFlags. Movies never resolve external data references and have no
+ * alternate tracks to select, so all but newMovieActive change nothing. */
+enum {
+    newMovieActive = 1 << 0,
+    newMovieDontResolveDataRefs = 1 << 1,
+    newMovieDontAskUnresolvedDataRefs = 1 << 2,
+    newMovieDontAutoAlternates = 1 << 3
+};
+
+/* LoadMovieIntoRam flags. */
+enum {
+    keepInRam = 1 << 0,
+    unkeepInRam = 1 << 1,
+    flushFromRam = 1 << 2,
+    loadForwardTrackEdits = 1 << 3,
+    loadBackwardTrackEdits = 1 << 4
+};
+
 #if !__LP64__
 typedef struct PointerDataRefRecord {
     void *data;
@@ -167,8 +185,7 @@ OSErr GetSoundDescriptionExtension(SoundDescriptionHandle desc,
 /* Creating and saving movies: single-fork files, sound tracks with
  * uncompressed 16-bit samples, media placed whole in its track. */
 enum {
-    MovieFileType = 0x4d6f6f56,            /* 'MooV' */
-    newMovieActive = 1 << 0
+    MovieFileType = 0x4d6f6f56             /* 'MooV' */
 };
 
 enum {
@@ -210,6 +227,13 @@ OSErr NewMovieFromDataRef(Movie *m, short flags, short *id,
 OSErr EnterMovies(void);
 void ExitMovies(void);
 OSErr GetMoviesError(void);
+OSErr LoadMovieIntoRam(Movie theMovie, TimeValue time, TimeValue duration,
+                       SInt32 flags);
+void SetMovieActive(Movie theMovie, Boolean active);
+Boolean GetMovieActive(Movie theMovie);
+/* 8.8 fixed point; a negative volume is silent and keeps its magnitude. */
+void SetMovieVolume(Movie theMovie, short volume);
+short GetMovieVolume(Movie theMovie);
 /* Only flags == 0 is supported. */
 Movie NewMovie(SInt32 flags);
 void DisposeMovie(Movie theMovie);
@@ -221,7 +245,7 @@ TimeValue GetMovieDuration(Movie theMovie);
 TimeValue GetMovieTime(Movie theMovie, TimeRecord *currentTime);
 
 #if !__LP64__
-/* Read-only movie file access. */
+/* Movie file access. */
 OSErr OpenMovieFile(const FSSpec *fileSpec, short *resRefNum, SInt8 permission);
 OSErr CloseMovieFile(short resRefNum);
 #endif
@@ -961,7 +985,6 @@ void* GetMediaTimeScale(void);
 #endif
 void* GetMediaTrack(void);
 void* GetMediaUserData(void);
-void* GetMovieActive(void);
 void* GetMovieActiveSegment(void);
 void* GetMovieAnchorDataRef(void);
 void* GetMovieAudioBalance(void);
@@ -1033,7 +1056,6 @@ void* GetMovieVisualContext(void);
 void* GetMovieVisualContrast(void);
 void* GetMovieVisualHue(void);
 void* GetMovieVisualSaturation(void);
-void* GetMovieVolume(void);
 void* GetMoviesStickyError(void);
 void* GetNamedComponentMessageParameter(void);
 void* GetNamedComponentMessageParameterInfo(void);
@@ -1737,7 +1759,6 @@ void* IsQuickTimeRegistered(void);
 void* IsQuickTimeVersionRegistered(void);
 void* IsScrapMovie(void);
 void* LoadMediaIntoRam(void);
-void* LoadMovieIntoRam(void);
 void* LoadTrackIntoRam(void);
 void* LockRemapTable(void);
 void* MCActivate(void);
@@ -4440,7 +4461,6 @@ void* SetMediaQuality(void);
 void* SetMediaSampleDescription(void);
 void* SetMediaShadowSync(void);
 void* SetMediaTimeScale(void);
-void* SetMovieActive(void);
 void* SetMovieActiveSegment(void);
 void* SetMovieAnchorDataRef(void);
 void* SetMovieAudioBalance(void);
@@ -4485,7 +4505,6 @@ void* SetMovieVisualContext(void);
 void* SetMovieVisualContrast(void);
 void* SetMovieVisualHue(void);
 void* SetMovieVisualSaturation(void);
-void* SetMovieVolume(void);
 void* SetMoviesErrorProc(void);
 void* SetNamedComponentMessageParameter(void);
 void* SetNamedComponentMessageParameters(void);

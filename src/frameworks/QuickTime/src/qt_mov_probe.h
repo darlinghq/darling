@@ -24,6 +24,7 @@ struct qt_mov_header {
     int has_tracks;
     int has_unsupported;
     uint8_t version;          /* mvhd version: 0 or 1 */
+    int16_t preferred_volume; /* mvhd preferred volume, 8.8 fixed point */
 };
 
 /*
@@ -130,6 +131,14 @@ int qt_mov_extract_pcm(const void *data, size_t length,
 __attribute__((visibility("hidden")))
 int qt_mov_load_pcm(const void *data, size_t length,
                     void **pcm, struct qt_mov_pcm_info *info);
+
+/* As qt_mov_load_pcm, for a movie atom that is stored apart from its sample
+ * data, such as a movie resource: chunk offsets are offsets into data (the
+ * file's data fork), which need not be made of atoms. */
+__attribute__((visibility("hidden")))
+int qt_mov_load_split_pcm(const void *movie, size_t movie_length,
+                          const void *data, size_t data_length,
+                          void **pcm, struct qt_mov_pcm_info *info);
 
 enum qt_sound_extension_status {
     QT_SOUND_EXTENSION_OK = 0,
