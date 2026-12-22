@@ -1016,12 +1016,10 @@ fail:
 	while (impl->stopping)
 	{
 		// As in start: the own worker must not wait. The other stop finishes the work.
-		if (AEOnOwnWorker(impl))
+		if (own)
 		{
 			pthread_mutex_unlock(&impl->engineLock);
 			((AEWorkerState *)pthread_getspecific(AEWorkerKey))->stopped = true;
-			if (!own)
-				pthread_mutex_unlock(&impl->manualLock);
 			return;
 		}
 		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
@@ -1107,6 +1105,13 @@ fail:
 	maximumFrameCount:(AVAudioFrameCount)maximumFrameCount error:(NSError **)outError
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// The engine's own worker: another stop may hold manualLock while it joins it. A device session is
+	// never in manual mode.
+	if (AEOnOwnWorker(impl))
+	{
+		AESetError(outError, AVAudioEngineManualRenderingErrorInitialized);
+		return NO;
+	}
 	pthread_mutex_lock(&impl->manualLock);
 	pthread_mutex_lock(&impl->engineLock);
 	OSStatus err = noErr;
@@ -1142,6 +1147,9 @@ fail:
 - (void)disableManualRenderingMode
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// As in enable: there is nothing to disable on the engine's own worker.
+	if (AEOnOwnWorker(impl))
+		return;
 	pthread_mutex_lock(&impl->manualLock);
 	if ([self isInManualRenderingMode])
 	{
@@ -1171,6 +1179,13 @@ fail:
 	toBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)outError
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// As in enable.
+	if (AEOnOwnWorker(impl))
+	{
+		buffer.frameLength = 0;
+		AESetError(outError, AVAudioEngineManualRenderingErrorInvalidMode);
+		return AVAudioEngineManualRenderingStatusError;
+	}
 	pthread_mutex_lock(&impl->manualLock);
 	// The lock is recursive: rendering is only seen set by a source block of the render in progress.
 	// GUESS: such a call is answered with CannotDoInCurrentContext.
