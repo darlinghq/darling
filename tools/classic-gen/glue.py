@@ -683,7 +683,9 @@ class Glue:
 
     def absorb(self, other):
         """Takes over the checks and signatures of another Glue, so that the ppc check and the mocks cover its functions too."""
-        self.checks += other.checks
+        # a function served both as a trap and as an import is checked twice: the second check function needs its own name
+        names = {c["name"] for c in self.checks}
+        self.checks += [dict(c, tag="import_") if c["name"] in names else c for c in other.checks]
         self.import_upps |= other.import_upps
         for fn, sig in other.sigs.items():
             self.sigs.setdefault(fn, sig)
@@ -795,6 +797,6 @@ class Glue:
                 ret, args = c["proto"]
                 out.append('_Static_assert(__builtin_types_compatible_p(__typeof__(%s), %s(%s)), "%s differs from its HIToolbox prototype");'
                            % (c["fn"], ret, ", ".join(args) or "void", c["fn"]))
-            out.append("static void __attribute__((unused)) chk_%s(%s)\n{\n\t%s\n}\n" % (
-                c["name"], ", ".join(c["params"]) or "void", "\n\t".join(body)))
+            out.append("static void __attribute__((unused)) chk_%s%s(%s)\n{\n\t%s\n}\n" % (
+                c.get("tag", ""), c["name"], ", ".join(c["params"]) or "void", "\n\t".join(body)))
         return "\n".join(out)
