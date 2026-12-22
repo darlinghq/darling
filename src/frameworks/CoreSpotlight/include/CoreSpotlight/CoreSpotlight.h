@@ -35,5 +35,6 @@ FOUNDATION_EXPORT const unsigned char CoreSpotlightVersionString[];
 #import <CoreSpotlight/CSSearchableItemAttributeSet.h>
 #import <CoreSpotlight/CSSearchableItemAttributeSet_General.h>
 #import <CoreSpotlight/CSSearchableItemAttributeSet_Documents.h>
+#import <CoreSpotlight/CSSuggestion.h>
 
 #endif /* _CORESPOTLIGHT_H_ */
