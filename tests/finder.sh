@@ -568,6 +568,13 @@ if [ "$(rc open-c)" = 0 ] && window C 30; then
 	if waitfor 60 "$work/C/a.txt.zip"; then pass "context menu: Compress makes a.txt.zip"; else fail "context menu: Compress: C has: $(ls "$work/C" | tr '\n' '|')"; fi
 	sleep 3
 
+	# Make Alias, the ninth row
+	WID=$cwid
+	rpress "$ax" "$ay"
+	press $((ax + 40)) $((ay + 171))
+	if waitfor 15 "$work/C/a.txt alias"; then pass "context menu: Make Alias"; else fail "context menu: Make Alias: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 2
+
 	# the window background: New Folder, the first row
 	WID=$cwid
 	rpress $((ax + 400)) $((ay + 250))
