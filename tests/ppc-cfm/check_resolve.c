@@ -19,6 +19,7 @@
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
 #define NAVIGATIONSERVICES \
 	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
+#define SPEECHSYNTHESIS FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis"
 #define COMMONPANELS FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels"
 #define TVECT_BASE 0x30000000u
 #define BRIDGE_ENTRY 0x40001000u
@@ -221,12 +222,13 @@ static void test_find_library(void)
 
 	rig_init(&g);
 	CHECK("a library is found by opening every image of its group, in walk order", find_lib(&g, "CarbonLib", 0) == 1
-		&& g.f.open_calls == 11 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
+		&& g.f.open_calls == 12 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
 		&& streq(g.f.opened[6], OSSERVICES) && streq(g.f.opened[7], CARBONSOUND)
 		&& streq(g.f.opened[8], COREFOUNDATION) && streq(g.f.opened[9], NAVIGATIONSERVICES)
-		&& streq(g.f.opened[10], COMMONPANELS) && g.r.miss.reason == CFM_MISS_NONE);
+		&& streq(g.f.opened[10], COMMONPANELS)
+		&& streq(g.f.opened[11], SPEECHSYNTHESIS) && g.r.miss.reason == CFM_MISS_NONE);
 	CHECK("two records of CarbonLib (strong, weak) are both found", find_lib(&g, "CarbonLib", 1) == 1
-		&& g.f.open_calls == 22 && g.r.miss.reason == CFM_MISS_NONE);
+		&& g.f.open_calls == 24 && g.r.miss.reason == CFM_MISS_NONE);
 
 	rig_init(&g); g.f.fail_path = LIBSYSTEM;
 	CHECK("a library whose image cannot be opened is not found", find_lib(&g, "StdCLib", 0) == 0 && g.f.open_calls == 1);
@@ -321,7 +323,7 @@ static void test_walk(void)
 	CHECK("a symbol in no image is a miss", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "CarbonLib")
 		&& streq(g.r.miss.symbol, "nosuch"));
-	CHECK("after every image was asked", g.f.lookup_calls == 11 && streq(g.f.lookup_path, COMMONPANELS)
+	CHECK("after every image was asked", g.f.lookup_calls == 12 && streq(g.f.lookup_path, SPEECHSYNTHESIS)
 		&& g.f.tvect_calls == 0);
 	rig_init(&g);
 	CHECK("a weak symbol in no image is 0, unrecorded", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 1, &a) == 0
@@ -422,7 +424,7 @@ static void test_bridge(void)
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("and one that no image has is a miss", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a)
 		== 0 && g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "InterfaceLib")
-		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 11);
+		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 12);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("SetPortWindowPort in CarbonLib is bridged, ahead of the images", find_sym(&g, "CarbonLib", "SetPortWindowPort",
@@ -430,7 +432,7 @@ static void test_bridge(void)
 		&& g.f.bridged == cfm_bridge_find("CarbonLib", "SetPortWindowPort") && g.f.bridged != NULL);
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("but not in InterfaceLib, which has no such call: the images answer", find_sym(&g, "InterfaceLib",
-		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 11);
+		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 12);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("the same name in another library is not bridged", find_sym(&g, "StdCLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a)
