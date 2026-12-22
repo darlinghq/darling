@@ -72,7 +72,7 @@ static BSAuditToken *decodeToken(NSData *bytes, NSData **reencoded)
 	[a setClassName:@"BSAuditToken" forClass:[FakeToken class]];
 	[a encodeObject:[[[FakeToken alloc] initWithData:bytes] autorelease] forKey:@"root"];
 	[a finishEncoding];
-	NSData *archive = [a encodedData];
+	NSData *archive = [[[a encodedData] retain] autorelease];
 	[a release];
 	NSError *err = nil;
 	NSKeyedUnarchiver *u = [[NSKeyedUnarchiver alloc] initForReadingFromData:archive error:&err];
