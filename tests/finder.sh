@@ -7,6 +7,9 @@
 # DARLING_APPKIT_BACKEND=wayland (and swaymsg, wtype). The test types keys into Finder's windows and drags its items
 # with the pointer: on Wayland, set VIRTUAL_POINTER to a build of src/external/cocotron/tests/wayland-virtual-pointer.c
 # (the drags are skipped without it).
+# The Option drags need a window manager that leaves Alt drags to the window. xfwm4 takes them by default
+# (easy_click=Alt): the test sets easy_click to none while it runs, through xfconf-query, which needs the session bus
+# that xfwm4 is on (DBUS_SESSION_BUS_ADDRESS). Turn the like off yourself in other window managers.
 # Prints PASS/FAIL lines and exits non-zero if anything failed.
 set -u
 
