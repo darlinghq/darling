@@ -1097,6 +1097,7 @@ LAutoScroll	darling
 LUpdate	darling
 LActivate	darling
 LClick	darling
+LLastClick	darling		fn=classic_LLastClick ptrs=none
 LSetSelect	darling
 LAddToCell	darling
 LClrCell	darling
