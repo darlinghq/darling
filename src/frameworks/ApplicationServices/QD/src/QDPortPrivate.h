@@ -211,6 +211,18 @@ QD_HIDDEN void QDRecordComment(struct QDPort *p, short kind, short size, const v
 QD_HIDDEN void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
+// What Picture Utilities (QDPictInfo.c) gather while a picture is played (QDPictures.c)
+struct QDPictStats;
+enum { kQDPictLine, kQDPictRect, kQDPictRRect, kQDPictOval, kQDPictArc, kQDPictBitMap, kQDPictPixMap };
+QD_HIDDEN void QDPictStatsColor(struct QDPictStats *s, RGBColor c);
+QD_HIDDEN void QDPictStatsShape(struct QDPictStats *s, int kind);
+QD_HIDDEN void QDPictStatsDepth(struct QDPictStats *s, short depth);
+QD_HIDDEN void QDPictStatsComment(struct QDPictStats *s, short kind);
+QD_HIDDEN void QDPictStatsText(struct QDPictStats *s, short font, Style face, short size);
+QD_HIDDEN void QDPictStatsFontName(struct QDPictStats *s, short font, const unsigned char *name);
+QD_HIDDEN void QDPictStatsHeader(struct QDPictStats *s, Fixed hRes, Fixed vRes, const Rect *source);
+// Plays the picture into a scratch world, telling s what it holds; returns pictureDataErr for one that cannot be played
+QD_HIDDEN QDErr QDPictPlayForStats(PicHandle pic, struct QDPictStats *s);
 QD_HIDDEN QDPixPatHandle QDPixPatNew(void);
 QD_HIDDEN QDPixPatHandle QDPixPatClone(QDPixPatHandle pp);
 QD_HIDDEN void QDPixPatDispose(QDPixPatHandle pp);

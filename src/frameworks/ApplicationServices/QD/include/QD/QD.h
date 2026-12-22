@@ -637,6 +637,82 @@ void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab);
 void RestoreDeviceClut(GDHandle gd);
 void PmForeColor(short dstEntry);
 void PmBackColor(short dstEntry);
+void InitPalettes(void);
+void ResizePalette(PaletteHandle p, short size);
+short PMgrVersion(void);
+void SetPaletteUpdates(PaletteHandle p, short updates);
+short GetPaletteUpdates(PaletteHandle p);
+void SaveFore(ColorSpec *c);
+void SaveBack(ColorSpec *c);
+void RestoreFore(const ColorSpec *c);
+void RestoreBack(const ColorSpec *c);
+
+/* Picture Utilities: what a picture or a pixel map is made of (32-bit only). */
+enum {
+	returnColorTable = 0x0001, returnPalette = 0x0002, recordComments = 0x0004,
+	recordFontInfo = 0x0008, suppressBlackAndWhite = 0x0010
+};
+enum { systemMethod = 0, popularMethod = 1, medianMethod = 2 };
+#pragma pack(push, 2)
+struct CommentSpec {
+	short count;
+	short ID;
+};
+typedef struct CommentSpec CommentSpec;
+typedef CommentSpec *CommentSpecPtr;
+typedef CommentSpecPtr *CommentSpecHandle;
+struct FontSpec {
+	short pictFontID;
+	short sysFontID;
+	SInt32 size[4];
+	short style;
+	SInt32 nameOffset;
+};
+typedef struct FontSpec FontSpec;
+typedef FontSpec *FontSpecPtr;
+typedef FontSpecPtr *FontSpecHandle;
+struct PictInfo {
+	short version;
+	SInt32 uniqueColors;
+	PaletteHandle thePalette;
+	CTabHandle theColorTable;
+	Fixed hRes;
+	Fixed vRes;
+	short depth;
+	Rect sourceRect;
+	SInt32 textCount;
+	SInt32 lineCount;
+	SInt32 rectCount;
+	SInt32 rRectCount;
+	SInt32 ovalCount;
+	SInt32 arcCount;
+	SInt32 polyCount;
+	SInt32 regionCount;
+	SInt32 bitMapCount;
+	SInt32 pixMapCount;
+	SInt32 commentCount;
+	SInt32 uniqueComments;
+	CommentSpecHandle commentHandle;
+	SInt32 uniqueFonts;
+	FontSpecHandle fontHandle;
+	Handle fontNamesHandle;
+	SInt32 reserved1;
+	SInt32 reserved2;
+};
+#pragma pack(pop)
+typedef struct PictInfo PictInfo;
+typedef PictInfo *PictInfoPtr;
+typedef PictInfoPtr *PictInfoHandle;
+typedef SInt32 PictInfoID;
+OSErr GetPictInfo(PicHandle thePictHandle, PictInfo *thePictInfo, short verb, short colorsRequested,
+	short colorPickMethod, short version);
+OSErr GetPixMapInfo(PixMapHandle thePixMapHandle, PictInfo *thePictInfo, short verb, short colorsRequested,
+	short colorPickMethod, short version);
+OSErr NewPictInfo(PictInfoID *thePictInfoID, short verb, short colorsRequested, short colorPickMethod, short version);
+OSErr RecordPictInfo(PictInfoID thePictInfoID, PicHandle thePictHandle);
+OSErr RecordPixMapInfo(PictInfoID thePictInfoID, PixMapHandle thePixMapHandle);
+OSErr RetrievePictInfo(PictInfoID thePictInfoID, PictInfo *thePictInfo, short colorsRequested);
+OSErr DisposePictInfo(PictInfoID thePictInfoID);
 
 /* The fields of a port, through accessors (the port record itself is opaque here). */
 RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);

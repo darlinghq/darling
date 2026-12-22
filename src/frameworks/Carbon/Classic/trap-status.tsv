@@ -599,6 +599,23 @@ GetEntryUsage	darling		ptrs=none screen=none
 SetEntryUsage	darling		ptrs=none screen=none
 CTab2Palette	darling		ptrs=none
 Palette2CTab	darling		ptrs=none
+InitPalettes	darling		screen=none
+ResizePalette	darling		ptrs=none screen=none
+PMgrVersion	darling		screen=none
+SaveFore	darling		ptrs=none screen=none
+RestoreFore	darling		ptrs=none screen=none
+SaveBack	darling		ptrs=none screen=none
+RestoreBack	darling		ptrs=none screen=none
+SetPaletteUpdates	darling		ptrs=none screen=none
+GetPaletteUpdates	darling		ptrs=none screen=none
+# Picture Utilities (Pack15, QDPictInfo.c): the PictInfo record is filled by the call, so its pointer fields are not translated.
+GetPictInfo	darling		ptrs=none screen=none
+GetPixMapInfo	darling		ptrs=none,none screen=none
+NewPictInfo	darling		screen=none
+RecordPictInfo	darling		ptrs=none screen=none
+RecordPixMapInfo	darling		ptrs=none screen=none
+RetrievePictInfo	darling		ptrs=none screen=none
+DisposePictInfo	darling		screen=none
 SetEntries	darling
 SaveEntries	darling
 OpenCPicture	darling
@@ -924,6 +941,11 @@ RGB2HSV	darling
 HSV2RGB	darling
 RGB2HSL	darling
 HSL2RGB	darling
+CMY2RGB	darling
+RGB2CMY	darling
+Fix2SmallFract	darling
+SmallFract2Fix	darling
+GetColor	darling
 SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok
