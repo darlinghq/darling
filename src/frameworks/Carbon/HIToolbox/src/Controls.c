@@ -73,6 +73,7 @@ enum {
 	kClassEditText,
 	kClassPicture,
 	kClassIcon,
+	kClassDataBrowser,  // DataBrowser.c keeps its state and handles its events
 	kClassCustom,      // a control of a definition function of the classic environment ('CDEF', _HISetClassicControlDefinitions)
 	kClassTabs,
 	kClassLittleArrows,
@@ -1769,7 +1770,7 @@ static const struct { int cls; OSType kind; } kKinds[] = {
 	{ kClassRadioButton, 'rdio' }, { kClassBevelButton, 'bevl' }, { kClassSlider, 'sldr' }, { kClassScrollBar, 'sbar' },
 	{ kClassStaticText, 'stxt' }, { kClassGroupBox, 'grpb' }, { kClassSeparator, 'sepa' }, { kClassPopupButton, 'popb' },
 	{ kClassProgressBar, 'prgb' }, { kClassDisclosureTriangle, 'dist' }, { kClassEditText, 'etxt' }, { kClassPicture, 'pict' },
-	{ kClassIcon, 'icon' }, { kClassTabs, 'tabs' }, { kClassLittleArrows, 'larr' }, { kClassChasingArrows, 'carr' },
+	{ kClassIcon, 'icon' }, { kClassDataBrowser, 'datb' }, { kClassTabs, 'tabs' }, { kClassLittleArrows, 'larr' }, { kClassChasingArrows, 'carr' },
 	{ kClassPlacard, 'plac' }, { kClassWindowHeader, 'whed' }, { kClassClock, 'clck' }, { kClassImageWell, 'well' },
 	{ kClassRoundButton, 'rndb' }, { kClassListBox, 'lbox' },
 };
@@ -1814,6 +1815,7 @@ static UInt32 featuresOf(ControlRef c)
 		case kClassSlider:
 		case kClassScrollBar: return 0x00820641;
 		case kClassStaticText: return 0x00020240;
+		case kClassDataBrowser: return kControlSupportsFocus | kControlSupportsDataAccess;
 		default: return kControlSupportsDataAccess;
 	}
 }
@@ -4935,6 +4937,21 @@ static OSStatus finishControl(WindowRef window, ControlRef c, const Rect* bounds
 		*out = c;
 	return status;
 }
+
+#ifndef __LP64__
+OSStatus _HIControlsCreateDataBrowser(WindowRef window, const Rect* boundsRect, ControlRef* outControl)
+{
+	ControlRef c;
+	OSStatus status;
+
+	if (!outControl)
+		return paramErr;
+	status = makeControl(window, boundsRect, kClassDataBrowser, outControl, &c);
+	if (status != noErr)
+		return status;
+	return finishControl(window, c, boundsRect, outControl);
+}
+#endif
 
 static void setTitle(ControlRef c, CFStringRef title)
 {
