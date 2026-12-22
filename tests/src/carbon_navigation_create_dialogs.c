@@ -167,7 +167,9 @@ int main(void)
 	{
 		EventLoopTimerRef timer;
 
-		InstallEventLoopTimer(GetMainEventLoop(), 0.1, 0, NewEventLoopTimerUPP(quitTimer), NULL, &timer);
+		// the timer repeats: the dialog runs from a timer of this loop, and a quit asked for while its panel is up
+		// does not end this loop
+		InstallEventLoopTimer(GetMainEventLoop(), 0.1, 0.1, NewEventLoopTimerUPP(quitTimer), NULL, &timer);
 		RunApplicationEventLoop();
 		RemoveEventLoopTimer(timer);
 	}
