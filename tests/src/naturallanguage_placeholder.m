@@ -7,7 +7,8 @@
 // paragraph boundaries: the classes, the constants, the document unit, empty and nil strings, ranges that need
 // no tokenizing, and the placeholder results. The boundary expectations are in naturallanguage_tokenizer.m.
 // The constant and enum values are not documented; they are pinned to what macOS 26.7.3 and 10.14.4 report
-// (black-box observation). Prints OK, or the failures with a non-zero exit status.
+// (black-box observation), except the 56 language constants other than English and Undetermined: their values are
+// inferred, so they are only checked to be non-empty and distinct. Prints OK, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <stdio.h>
