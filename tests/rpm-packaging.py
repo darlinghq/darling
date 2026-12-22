@@ -161,6 +161,12 @@ class BuildScript(unittest.TestCase):
             result, calls, _ = self.run_script('--target', target)
             self.assertEqual((result.returncode, calls), (0, built), result.stderr)
 
+    def test_macho_deps_are_installed_without_a_signature_check(self):
+        # the script has just built the package itself; rpm 6 rejects unsigned packages by default
+        result, _, calls = self.run_script('--target', 'x86_64')
+        install, = [c for c in calls if c.startswith('sudo')]
+        self.assertRegex(install, r'^sudo rpm -U --force --nosignature \S+/darling-macho-deps\*\.rpm$')
+
     def test_rpmbuild_only_options_do_not_turn_the_macho_part_off(self):
         # rpmspec rejects --nodeps; it used to make the script skip macho-deps and darling-cli-devenv silently
         result, built, calls = self.run_script('--nodeps', '--target', 'x86_64')
