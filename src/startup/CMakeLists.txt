@@ -88,7 +88,7 @@ if (DARLING_EMU_GUESTS)
 	endforeach()
 endif()
 
-add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-status.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
+add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-splitcache.c launcher-status.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
 # The launcher hands emulated programs to muvm on hosts whose pages are too large for the backend; the
 # compatibility-mode backend runs on the host's own pages and needs none of it.
 if (NOT DARLING_EMU_COMPAT32)
@@ -218,6 +218,11 @@ add_test(NAME launcher_openargs COMMAND launcher_openargs_test)
 add_executable(launcher_tmp_test ${CMAKE_SOURCE_DIR}/tests/launcher/tmp.c launcher-tmp.c)
 target_include_directories(launcher_tmp_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_tmp COMMAND launcher_tmp_test)
+
+# the split shared cache export decision and the pre-rebased directory
+add_executable(launcher_splitcache_test ${CMAKE_SOURCE_DIR}/tests/launcher/splitcache.c launcher-splitcache.c)
+target_include_directories(launcher_splitcache_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_splitcache COMMAND launcher_splitcache_test)
 
 # the prefix's tmp and var directories become links to private/tmp and private/var
 add_executable(launcher_prefix_links_test ${CMAKE_SOURCE_DIR}/tests/launcher/prefix-links.c launcher-tmp.c)

@@ -64,6 +64,8 @@ static char* g_userEnv[] = {
 	"VK_DRIVER_FILES=/opt/vk/a_icd.json",
 	"VK_ICD_FILENAMES=/opt/vk/b_icd.json",
 	"VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json",
+	"DYLD_SHARED_CACHE_SPLIT_DIR=/System/Library/dyld",
+	"DYLD_INSERT_LIBRARIES=/home/user/evil.dylib",
 	"VK_LAYER_PATH=/home/user/layers",
 	"PULSE_SINK=evil",
 	"DISPLAYS=:1",
@@ -128,9 +130,11 @@ static void test_restricted(void)
 	CHECK(indexOf(env, "VK_DRIVER_FILES=/opt/vk/a_icd.json") == 19);
 	CHECK(indexOf(env, "VK_ICD_FILENAMES=/opt/vk/b_icd.json") == 20);
 	CHECK(indexOf(env, "VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json") == 21);
+	CHECK(indexOf(env, "DYLD_SHARED_CACHE_SPLIT_DIR=/System/Library/dyld") == 22);
+	CHECK(!hasName(env, "DYLD_INSERT_LIBRARIES"));
 	CHECK(!hasName(env, "VK_LAYER_PATH"));
 	CHECK(!hasName(env, "PULSE_SINK"));
-	CHECK(countOf(env) == 22);
+	CHECK(countOf(env) == 23);
 	CHECK(!hasName(env, "DISPLAYS"));
 
 	// In particular, none of these.

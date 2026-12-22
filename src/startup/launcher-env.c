@@ -82,6 +82,10 @@ static const char* const serverEnvAllowlist[] = {
 	"VK_DRIVER_FILES",
 	"VK_ICD_FILENAMES",
 	"VK_ADD_DRIVER_FILES",
+	// The split shared cache directory, as a guest path: either the user's own choice or the one the
+	// launcher selected for a prefix that holds a cache. Only launchd and its jobs read it, in the
+	// container with the user's ids; dyld ignores it for set-user-ID programs. darlingserver does not.
+	"DYLD_SHARED_CACHE_SPLIT_DIR",
 };
 
 bool launcherEnvEntryIs(const char* entry, const char* name)
