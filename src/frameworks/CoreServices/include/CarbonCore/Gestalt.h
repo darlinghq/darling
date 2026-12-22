@@ -20,6 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef GESTALT_H
 #define GESTALT_H
 
+// As in the macOS SDK, the header declares the types it uses (OSErr, OSType, SInt32) itself
+#include <MacTypes.h>
+
 #define gestaltSystemVersion 'sysv'
 #define gestaltSystemVersionMajor 'sys1'
 #define gestaltSystemVersionMinor 'sys2'

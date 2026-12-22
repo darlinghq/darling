@@ -19,6 +19,11 @@
 
 #include <CoreMedia/CMTimeRange.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/coremedia_key_constants.m
+const CFStringRef kCMTimeRangeDurationKey = CFSTR("duration");
+const CFStringRef kCMTimeRangeStartKey = CFSTR("start");
+
 const CMTimeRange kCMTimeRangeZero = {
 	.start = { .value = 0, .timescale = 1, .flags = kCMTimeFlags_Valid, .epoch = 0 },
 	.duration = { .value = 0, .timescale = 1, .flags = kCMTimeFlags_Valid, .epoch = 0 },

@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# Component Manager declarations: Multiversal has only the types. _ComponentDispatch ($A82A) takes the routine's selector in D0;
+# the selectors are those of the 68K inline definitions in the public Universal Interfaces header Components.h
+# (MOVEQ #selector,D0 followed by $A82A), and the routines those of Inside Macintosh: More Macintosh Toolbox, chapter 6,
+# "Component Manager". D0 = 0 is a call of a component's function: see classic_components.h.
+#
+# A Component and a ComponentInstance are opaque 4-byte identifiers and not addresses, so they are declared LONGINT (nothing is
+# translated in them).
+
+- dispatcher:
+    name: ComponentDispatch
+    trap: 0xA82A
+    selector-location: D0W
+
+- struct:
+    name: ComponentDescription
+    members:
+      - name: componentType
+        type: OSType
+      - name: componentSubType
+        type: OSType
+      - name: componentManufacturer
+        type: OSType
+      - name: componentFlags
+        type: LONGINT
+      - name: componentFlagsMask
+        type: LONGINT
+    size: 20
+
+- function:
+    name: ComponentDispatchCall
+    dispatcher: ComponentDispatch
+    selector: 0x0000
+
+- function:
+    name: RegisterComponent
+    return: LONGINT
+    args:
+      - name: cd
+        type: ComponentDescription*
+      - name: componentEntryPoint
+        type: LONGINT
+      - name: global
+        type: INTEGER
+      - name: componentName
+        type: Handle
+      - name: componentInfo
+        type: Handle
+      - name: componentIcon
+        type: Handle
+    dispatcher: ComponentDispatch
+    selector: 0x0001
+
+- function:
+    name: UnregisterComponent
+    return: OSErr
+    args:
+      - name: aComponent
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0002
+
+- function:
+    name: CountComponents
+    return: LONGINT
+    args:
+      - name: looking
+        type: ComponentDescription*
+    dispatcher: ComponentDispatch
+    selector: 0x0003
+
+- function:
+    name: FindNextComponent
+    return: LONGINT
+    args:
+      - name: aComponent
+        type: LONGINT
+      - name: looking
+        type: ComponentDescription*
+    dispatcher: ComponentDispatch
+    selector: 0x0004
+
+- function:
+    name: GetComponentInfo
+    return: OSErr
+    args:
+      - name: aComponent
+        type: LONGINT
+      - name: cd
+        type: ComponentDescription*
+      - name: componentName
+        type: Handle
+      - name: componentInfo
+        type: Handle
+      - name: componentIcon
+        type: Handle
+    dispatcher: ComponentDispatch
+    selector: 0x0005
+
+- function:
+    name: OpenComponent
+    return: LONGINT
+    args:
+      - name: aComponent
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0007
+
+- function:
+    name: CloseComponent
+    return: OSErr
+    args:
+      - name: aComponentInstance
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0008
+
+- function:
+    name: GetComponentInstanceStorage
+    return: Handle
+    args:
+      - name: aComponentInstance
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x000C
+
+- function:
+    name: SetComponentInstanceStorage
+    args:
+      - name: aComponentInstance
+        type: LONGINT
+      - name: theStorage
+        type: Handle
+    dispatcher: ComponentDispatch
+    selector: 0x000D
+
+- function:
+    name: GetComponentRefcon
+    return: LONGINT
+    args:
+      - name: aComponent
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0010
+
+- function:
+    name: SetComponentRefcon
+    args:
+      - name: aComponent
+        type: LONGINT
+      - name: theRefcon
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0011
+
+- function:
+    name: RegisterComponentResource
+    return: LONGINT
+    args:
+      - name: cr
+        type: Handle
+      - name: global
+        type: INTEGER
+    dispatcher: ComponentDispatch
+    selector: 0x0012
+
+- function:
+    name: CountComponentInstances
+    return: LONGINT
+    args:
+      - name: aComponent
+        type: LONGINT
+    dispatcher: ComponentDispatch
+    selector: 0x0013
+
+- function:
+    name: OpenDefaultComponent
+    return: LONGINT
+    args:
+      - name: componentType
+        type: OSType
+      - name: componentSubType
+        type: OSType
+    dispatcher: ComponentDispatch
+    selector: 0x0021
+
+- function:
+    name: OpenAComponent
+    return: OSErr
+    args:
+      - name: aComponent
+        type: LONGINT
+      - name: ci
+        type: LONGINT*
+    dispatcher: ComponentDispatch
+    selector: 0x002D
+
+- function:
+    name: OpenADefaultComponent
+    return: OSErr
+    args:
+      - name: componentType
+        type: OSType
+      - name: componentSubType
+        type: OSType
+      - name: ci
+        type: LONGINT*
+    dispatcher: ComponentDispatch
+    selector: 0x002E

@@ -29,6 +29,7 @@
 #define kHIEventRawSystemDefined 14
 
 #include <HIToolbox/CarbonEventsCore.h>
+#include <HIToolbox/HIObject.h>   // ControlRef
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <CoreGraphics/CGEvent.h>
@@ -265,5 +266,10 @@ struct HIScreenWindow
 void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
+
+// Whether the reference is a live control (Controls.c)
+bool _HIIsControl(ControlRef control);
+// The Help Manager (HelpManager.c, 32-bit only) drops what it keeps for a control, window or menu that goes away
+void _HIHelpForget(void* object);
 
 #endif

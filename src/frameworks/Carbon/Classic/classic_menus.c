@@ -69,6 +69,9 @@ CLASSIC_LATE(size_t, _HIMenuColorsCopy, (void *entries, size_t capacity), (entri
 CLASSIC_LATE_VOID(_HIMenuColorsReplace, (const void *entries, size_t count), (entries, count))
 CLASSIC_LATE_VOID(SetMCEntries, (int16_t count, void *entries), (count, entries))
 CLASSIC_LATE(int32_t, MenuChoice, (void), ())
+CLASSIC_LATE(unsigned long, _HICopyMenuBarMenus, (void ***menus), (menus))
+CLASSIC_LATE(unsigned long, _HICopyHierarchicalMenus, (void ***menus), (menus))
+CLASSIC_LATE_VOID(CFRelease, (const void *object), (object))
 #endif
 
 /* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
@@ -386,6 +389,61 @@ void classic_menu_SetMCEntries(int16_t count, void *entries)
 	}
 }
 
+static void *handle_of(void *menu);
+
+static uint8_t *menu_list;  /* the handle in MenuList */
+static size_t menu_list_size;
+
+/* The current menu list of the application is made from the menus that are inserted in Darling's Menu Manager */
+static void write_menu_list(void)
+{
+	void **bar = NULL, **hier = NULL;
+	unsigned long nbar, nhier, i;
+	uint32_t at, *handles;
+	uint8_t *titles, *image;
+	struct classic_error err;
+	size_t size;
+
+	if (menus_env == NULL || lowmem == NULL || classic_lowmem_address("MenuList", 4, &at, &err) != CLASSIC_OK)
+		return;
+	nbar = _HICopyMenuBarMenus(&bar);
+	nhier = _HICopyHierarchicalMenus(&hier);
+	size = CLASSIC_MENULIST_SIZE(nbar, nhier);
+	handles = calloc(nbar + nhier + 1, sizeof *handles);
+	titles = calloc(nbar + 1, 1);
+	image = malloc(size);
+	if (menu_list == NULL)
+		menu_list = classic_NewHandleClear((int32_t)(menu_list_size = CLASSIC_MENULIST_SIZE(0, 0)));
+	if (handles != NULL && titles != NULL && image != NULL && menu_list != NULL) {
+		for (i = 0; i < nbar + nhier; i++) {
+			void *menu = i < nbar ? bar[i] : hier[i - nbar], *h = handle_of(menu);
+			struct entry *e = find_menu(menu);
+
+			handles[i] = h ? cg_guest(menus_env, h) : 0;
+			if (i < nbar && e != NULL)
+				titles[i] = e->last.title[0];
+		}
+		classic_menu_list_write(image, handles, titles, (unsigned)nbar, handles + nbar, (unsigned)nhier);
+		if (menu_list_size != size) {
+			classic_SetHandleSize(menu_list, (int32_t)size);
+			menu_list_size = size;
+		}
+		if (classic_get32(menu_list) != 0) {
+			memcpy((void *)(uintptr_t)classic_get32(menu_list), image, size);
+			classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
+		}
+	}
+	for (i = 0; i < nbar; i++)
+		CFRelease(bar[i]);
+	for (i = 0; i < nhier; i++)
+		CFRelease(hier[i]);
+	free(bar);
+	free(hier);
+	free(handles);
+	free(titles);
+	free(image);
+}
+
 void classic_menus_before(void)
 {
 	size_t i;
@@ -406,6 +464,7 @@ void classic_menus_after(void)
 		choice_stored = MenuChoice();
 		mc_store_global("MenuDisable", (uint32_t)choice_stored);
 	}
+	write_menu_list();
 }
 
 /* ---- The menu definition functions of the application ----

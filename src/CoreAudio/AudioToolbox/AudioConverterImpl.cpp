@@ -308,6 +308,10 @@ OSStatus AudioConverter::create(const AudioStreamBasicDescription* inSourceForma
 		return paramErr;
 	}
 
+	// IMA 4:1 is only decoded: its encoder takes blocks of 64 samples, not those that are encoded here
+	if (idOut == AV_CODEC_ID_ADPCM_IMA_QT)
+		return paramErr;
+
 	codecIn = avcodec_find_decoder(idIn);
 	codecOut = avcodec_find_encoder(idOut);
 
@@ -321,9 +325,10 @@ OSStatus AudioConverter::create(const AudioStreamBasicDescription* inSourceForma
 
 	(*out)->m_decoder = cIn = avcodec_alloc_context3(codecIn);
 	
-	// Raw samples, and the MACE packets, have no header of their own to tell the decoder how many channels there are
+	// Raw samples, and the MACE and IMA 4:1 packets, have no header of their own to tell the decoder how many channels there are
 	if (inSourceFormat->mFormatID == kAudioFormatLinearPCM || inSourceFormat->mFormatID == kAudioFormatULaw || inSourceFormat->mFormatID == kAudioFormatALaw
-		|| inSourceFormat->mFormatID == kAudioFormatMACE3 || inSourceFormat->mFormatID == kAudioFormatMACE6)
+		|| inSourceFormat->mFormatID == kAudioFormatMACE3 || inSourceFormat->mFormatID == kAudioFormatMACE6
+		|| inSourceFormat->mFormatID == kAudioFormatAppleIMA4)
 	{
 #warning "TODO: Remove deprecated 'channels' once we no longer support older distros" 
 #if LIBAVCODEC_VERSION_MAJOR >= 61
@@ -1239,7 +1244,7 @@ enum AVCodecID AudioConverter::CACodecToAV(const AudioStreamBasicDescription* de
 		case kAudioFormatOpus:
 			return AV_CODEC_ID_OPUS;
 		case kAudioFormatAppleIMA4:
-			return AV_CODEC_ID_ADPCM_IMA_DK4; // TODO: is this correct?
+			return AV_CODEC_ID_ADPCM_IMA_QT; // 34-byte packets of 64 samples per channel
 		case kAudioFormatMPEG4AAC:
 		case kAudioFormatMPEG4AAC_HE:
 		case kAudioFormatMPEG4AAC_LD:

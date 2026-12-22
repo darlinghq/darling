@@ -28,6 +28,17 @@ struct classic_menu_state {
 	uint8_t title[256];  /* a Pascal string */
 };
 
+/* The current menu list, the handle in the low-memory global MenuList (Macintosh Toolbox Essentials, Menu Manager, "The Menu List"):
+   lastMenu (the offset of the record of the last pull-down menu), lastRight (the right edge of the rightmost title), mbResID; a record
+   (MenuHandle, menuLeft) for each menu of the menu bar, the first at offset 6; lastHMenu (the offset from lastHMenu to the record of the
+   last submenu or pop-up menu), menuTitleSave; and a record (MenuHandle, reserved) for each submenu and pop-up menu (GUESS M2). */
+#define CLASSIC_MENULIST_HEADER 6u
+#define CLASSIC_MENULIST_RECORD 6u
+#define CLASSIC_MENULIST_SIZE(bar, hier) (CLASSIC_MENULIST_HEADER + CLASSIC_MENULIST_RECORD * (bar) + 6u + CLASSIC_MENULIST_RECORD * (hier))
+/* Writes CLASSIC_MENULIST_SIZE(nbar, nhier) bytes; bar and hier hold the MenuHandles (guest addresses), titles the length of each
+   title of the menu bar */
+void classic_menu_list_write(uint8_t *list, const uint32_t *bar, const uint8_t *titles, unsigned nbar, const uint32_t *hier, unsigned nhier);
+
 /* The bit of enableFlags for the menu (item 0) or item n (1 to 31): an item beyond the 31st has none and is always enabled */
 #define CLASSIC_MENU_FLAG(n) (1u << (n))
 /* The flags of a menu whose items (1 to count) are enabled where enabled[i] is true: item bits beyond the count are set (a

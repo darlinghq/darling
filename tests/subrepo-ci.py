@@ -3,6 +3,7 @@
 
 usage: tests/subrepo-ci.py
 """
+import argparse
 import json
 import os
 import re
@@ -142,20 +143,33 @@ class Expand(unittest.TestCase):
 class UnitsMatchCmake(unittest.TestCase):
     """units.json and frameworks.json on one side, the darling_add_unit() calls of the tree on the other"""
     ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    FILES = (("src/CMakeLists.txt", "src"), ("src/frameworks/CMakeLists.txt", "src/frameworks"),
-             ("src/private-frameworks/CMakeLists.txt", "src/private-frameworks"))
 
     @classmethod
     def setUpClass(cls):
         cls.cfg = ci.load_units(os.path.join(cls.ROOT, "tools", "ci", "units.json"))
-        cls.added = {}
-        for rel, base in cls.FILES:
-            for name, d in re.findall(r"darling_add_unit\(([\w.+-]+)\s+([^)\s]+)", open(os.path.join(cls.ROOT, rel)).read()):
-                cls.added.setdefault(name, set()).add(os.path.normpath(os.path.join(base, d)))
+        cls.added = ci.added_units(cls.ROOT)
 
-    def test_every_darling_add_unit_names_a_unit(self):
-        known = {u.get("cmake_unit", n) for n, u in self.cfg["units"].items()} | set(self.cfg["units"])
-        self.assertEqual(sorted(set(self.added) - known), [])
+    def test_every_added_directory_is_in_a_key(self):
+        keyed = {p for u in self.cfg["units"].values() if u.get("darwin", True) for p in u.get("paths", [])}
+        added = {d for dirs in self.added.values() for d in dirs} - {"src/frameworks", "src/private-frameworks"}
+        self.assertEqual([d for d in sorted(added) if not ci.inside(d, keyed)], [])
+        self.assertLessEqual({"src/libmis", "tools/macfork"}, set(self.cfg["units"]["rest"]["paths"]))
+
+    def test_both_units_of_the_core_have_its_directories_in_their_key(self):
+        paths = self.cfg["units"]["sysroot"]["paths"]
+        self.assertEqual(paths, self.cfg["units"]["core-install"]["paths"])
+        self.assertEqual([d for d in sorted(self.added["core"]) if not ci.inside(d, paths)], [])
+
+    def test_a_directory_without_a_unit_in_the_tables_is_in_the_key_of_the_rest(self):
+        units = {"rest": {"paths": ["src/a"]}, "sysroot": {"cmake_unit": "core", "paths": ["src/c"]}, "fw-B": {"paths": ["src/fw/B"]}}
+        ci.key_unlisted_dirs(units, {"core": {"src/c"}, "fw-B": {"src/fw/B"}, "new": {"src/fw/New"}, "": {"src/plain", "src/fw", "src/c/tests"}})
+        self.assertEqual(units["rest"]["paths"], sorted(["src/a", "src/fw/New", "src/plain", *ci.UNIT_LISTS]))
+
+    def test_a_change_in_the_unit_of_a_framework_does_not_build_the_rest_for_its_directory(self):
+        rest = self.cfg["units"]["rest"]["paths"]
+        units = {d for u in self.cfg["units"].values() if u.get("mode") == "unit" for d in u["dirs"] if "frameworks/" in d}
+        self.assertGreater(len(units), 200)
+        self.assertEqual([d for d in sorted(units) if ci.inside(d, rest)], [])
 
     def test_every_unit_of_directories_has_exactly_its_directories_added_under_its_name(self):
         for name, u in self.cfg["units"].items():
@@ -242,20 +256,174 @@ class Shards(unittest.TestCase):
 
     def test_the_shard_of_a_unit_does_not_depend_on_the_units_that_are_built(self):
         table = ci.make_shard_table(self.CFG, self.COSTS)
-        everything = dict(ci.shards_of(self.CFG, "g", list("abcdefgh"), table))
-        one = dict(ci.shards_of(self.CFG, "g", ["c"], table))
+        everything = dict(ci.shards_of(self.CFG, "g", 0, list("abcdefgh"), table))
+        one = dict(ci.shards_of(self.CFG, "g", 0, ["c"], table))
         self.assertEqual(list(one), [table["c"]])
         self.assertIn("c", everything[table["c"]])
-        self.assertEqual(ci.shards_of(self.CFG, "g", [], table), [])  # nothing to build: no job at all
+        self.assertEqual(ci.shards_of(self.CFG, "g", 0, [], table), [])  # nothing to build: no job at all
 
     def test_a_unit_that_is_not_in_the_table_has_a_stable_shard_from_its_name(self):
-        first = ci.shard_of(self.CFG, "g", "newcomer", {})
-        self.assertEqual(first, ci.shard_of(self.CFG, "g", "newcomer", {"a": 1}))
+        first = ci.shard_of(self.CFG, "g", 0, "newcomer", {})
+        self.assertEqual(first, ci.shard_of(self.CFG, "g", 0, "newcomer", {"a": 1}))
         self.assertIn(first, (0, 1, 2))
-        self.assertEqual(ci.shard_of(self.CFG, "other", "newcomer", {}), 0)  # a group with no shards: one job
+        self.assertEqual(ci.shard_of(self.CFG, "other", 0, "newcomer", {}), 0)  # a group with no shards: one job
+
+    def test_a_layer_with_a_count_of_its_own_folds_the_shards_of_the_table(self):
+        cfg = dict(self.CFG, shards={"g": 3, "g/3": 2, "h/3": 2})
+        table = {"a": 0, "b": 1, "c": 2}
+        self.assertEqual(ci.shards_of(cfg, "g", 2, list("abc"), table), [(0, ["a"]), (1, ["b"]), (2, ["c"])])
+        self.assertEqual(ci.shards_of(cfg, "g", 3, list("abc"), table), [(0, ["a", "c"]), (1, ["b"])])
+        self.assertEqual(ci.shard_count(cfg, "h", 2), 1)
+        self.assertEqual(set(ci.make_shard_table(dict(self.CFG, shards={"g": 3, "g/0": 2}), self.COSTS).values()), {0, 1})
+
+    def test_the_plan_cuts_each_layer_into_its_own_count_of_shards(self):
+        import contextlib
+        import io
+        import unittest.mock
+        units = {"base": {"group": "base", "arches": ["x86_64"], "hard": []}}
+        units.update({n: {"group": "g", "arches": ["x86_64"], "hard": ["base"]} for n in "abc"})
+        cfg = {"shards": {"g": 3, "g/1": 1}, "units": units, "pipeline_arches": ["x86_64"]}
+        out = io.StringIO()
+        with unittest.mock.patch.object(ci, "load_units", return_value=cfg), \
+             unittest.mock.patch.object(ci, "load_table", return_value={"a": 0, "b": 1, "c": 2}), \
+             unittest.mock.patch.object(ci, "env_id", return_value="e"), \
+             unittest.mock.patch.object(ci, "unit_key", side_effect=lambda cfg, unit, arch, env, memo: {"unit": unit, "arch": arch, "key": unit * 64}), \
+             contextlib.redirect_stdout(out):
+            ci.cmd_plan(argparse.Namespace(units="units.json", no_store=True, store_repo="o/r"))
+        self.assertEqual([[json.loads(j["units"]) for j in layer] for layer in json.loads(out.getvalue())["pipelines"]["x86_64"][:3]],
+                         [[["base"]], [["a", "b", "c"]], []])
 
     def test_shards_do_not_enter_a_unit_key(self):
         self.assertNotIn("shard", json.dumps(ci.expand_dirs_unit("x", {"dirs": ["d"]})))
+
+
+class SharedBase(unittest.TestCase):
+    """the units that one job per slice builds for the later ones, on the real config (git ids stubbed)"""
+    UNITS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "ci", "units.json")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cfg = ci.load_units(cls.UNITS)
+        cls.base = ci.base_units(cls.cfg)
+
+    @classmethod
+    def run_cmd(cls, fn, cfg, stored=None, **args):
+        import contextlib
+        import io
+        import unittest.mock
+        out = io.StringIO()
+        with unittest.mock.patch.object(ci, "load_units", return_value=cfg), \
+             unittest.mock.patch.object(ci, "git_id", return_value="0" * 40), \
+             unittest.mock.patch.dict(os.environ, {"GH_TOKEN": "t"}), \
+             unittest.mock.patch.object(ci, "release_assets", side_effect=lambda repo, tag: (stored or {}).get(tag)), \
+             contextlib.redirect_stdout(out):
+            fn(argparse.Namespace(units=cls.UNITS, **args))
+        return out.getvalue()
+
+    @classmethod
+    def plan(cls, cfg, stored=None):
+        return json.loads(cls.run_cmd(ci.cmd_plan, cfg, stored, no_store=stored is None, store_repo="o/r"))
+
+    def plan_without(self, unit):
+        stored = {}
+        for e in self.plan(self.cfg)["entries"]:
+            if e["unit"] != unit:
+                stored.setdefault(e["tag"], set()).add(e["base"] + ".tar.zst")
+        return self.plan(self.cfg, stored)
+
+    def prebuilt(self, unit):
+        args = self.run_cmd(ci.cmd_configure_args, self.cfg, job_units=json.dumps([unit]), arch="x86_64", tools_dir="/t")
+        return next(x for x in args.splitlines() if x.startswith("-DDARLING_PREBUILT_UNITS=")).split("=")[1].split(";")
+
+    def base_jobs(self, plan):
+        return {arch: [(j["layer"], json.loads(j["units"])) for layer in layers for j in layer if j["group"] == "base"]
+                for arch, layers in plan["pipelines"].items()}
+
+    def other_framework(self):
+        return next(n for n, u in sorted(self.cfg["units"].items())
+                    if u.get("group") == "fw" and n not in self.base and not set(u["hard"]) & self.base)
+
+    def test_the_base_holds_the_gui_cluster_and_is_one_job_of_bounded_cost(self):
+        self.assertIn("gui-cluster", self.base)
+        costs = ci.load_costs(self.UNITS)
+        self.assertLessEqual(sum(costs.get(u, ci.DEFAULT_COST) for u in self.base), 60)
+
+    def test_a_cold_plan_has_15_jobs_per_slice(self):
+        jobs = {arch: sum(map(len, layers)) for arch, layers in self.plan(self.cfg)["pipelines"].items()}
+        self.assertEqual(jobs, {"x86_64": 15, "arm64": 15, "i386": 15})
+
+    def test_no_unit_of_the_base_has_a_place_in_the_shards_of_its_own_group(self):
+        table = ci.make_shard_table(self.cfg, ci.load_costs(self.UNITS))
+        self.assertTrue(table)
+        self.assertEqual(set(table) & self.base, set())
+
+    def test_the_base_changes_no_key_and_no_tag(self):
+        without = {k: v for k, v in self.cfg.items() if k not in ("base", "base_units")}
+        stored = lambda p: [(e["unit"], e["arch"], e["key"], e["base"], e["tag"]) for e in p["entries"]]
+        self.assertEqual(stored(self.plan(self.cfg)), stored(self.plan(without)))
+
+    def test_one_job_per_slice_builds_the_base_before_the_frameworks(self):
+        cold = self.plan(self.cfg)
+        self.assertEqual(self.base_jobs(cold),
+                         {arch: [(2, sorted(self.base))] for arch in ("x86_64", "arm64", "i386")})
+        for e in cold["entries"]:
+            if e["unit"] in self.base:
+                self.assertEqual(e["layer"], 2, e["unit"])
+            elif self.cfg["units"][e["unit"]].get("group") == "fw":
+                self.assertGreaterEqual(e["layer"], 3, e["unit"])
+
+    def test_a_framework_restores_the_whole_base(self):
+        self.assertLessEqual({"foundation", "security", "gui-cluster"}, set(self.prebuilt(self.other_framework())))
+
+    def test_a_missing_base_unit_is_built_with_the_others_restored(self):
+        plan = self.plan_without("foundation")
+        self.assertEqual(self.base_jobs(plan), {arch: [(2, ["foundation"])] for arch in ("x86_64", "arm64", "i386")})
+        prebuilt = self.prebuilt("foundation")
+        self.assertLessEqual({"security", "gui-cluster"}, set(prebuilt))
+        self.assertNotIn("foundation", prebuilt)
+        # bzip2 is of group cli and depends on no other unit of the base
+        self.assertLessEqual({"foundation", "security", "gui-cluster"}, set(self.prebuilt("bzip2")))
+
+    def test_a_missing_framework_makes_no_base_job(self):
+        plan = self.plan_without(self.other_framework())
+        self.assertEqual(self.base_jobs(plan), {arch: [] for arch in ("x86_64", "arm64", "i386")})
+        self.assertTrue(any(plan["pipelines"]["x86_64"]))
+
+    def small(self, hard=()):
+        unit = {"mode": "unit", "group": "fw", "arches": ["a", "b"], "hard": [], "paths": []}
+        return {"base": ["x", "y"], "units": {"x": unit, "y": dict(unit, hard=list(hard)), "z": unit,
+                                              "narrow": dict(unit, arches=["a"])}}
+
+    def test_a_base_unit_without_the_slice_is_not_restored(self):
+        cfg = self.small()
+        cfg["base"] = ["x", "narrow"]
+        self.assertEqual(ci.imported_closure(cfg, ["z"], "b"), {"x"})
+        self.assertEqual(ci.imported_closure(cfg, ["x"], "b"), set())
+        self.assertEqual(ci.imported_closure(cfg, ["x"], "a"), {"narrow"})
+        cfg["units"]["tool"] = dict(cfg["units"]["x"], group="cli", hard=["x"])
+        self.assertEqual(ci.imported_closure(cfg, ["tool"], "a"), {"x", "narrow"})
+
+    def test_the_base_names_units_of_directories_only(self):
+        cfg = self.small()
+        cfg["units"]["leafy"] = {"mode": "install", "leaf": True}
+        cfg["base"] = ["x", "leafy"]
+        with self.assertRaisesRegex(SystemExit, "leafy"):
+            ci.base_units(cfg)
+
+    def test_only_the_base_may_need_a_unit_of_its_own_layer(self):
+        cfg = self.small()
+        cfg["units"]["tool"] = dict(cfg["units"]["x"], group="cli", hard=["x"])
+        entries = [{"unit": u, "arch": "a", "layer": 2, "hit": u == "y"} for u in ("x", "y", "tool")]
+        with self.assertRaisesRegex(SystemExit, "tool a .layer 2. needs x"):
+            ci.check_plan(cfg, entries, [])
+
+    def test_the_missing_base_units_of_a_slice_are_in_one_job(self):
+        cfg = self.small(hard=["x"])
+        entries = [{"unit": u, "arch": "a", "layer": 2, "hit": False} for u in "xy"]
+        job = lambda shard, units: {"group": "base", "arch": "a", "layer": 2, "shard": shard, "units": json.dumps(units)}
+        ci.check_plan(cfg, entries, [[job(0, ["x", "y"])]])
+        with self.assertRaises(SystemExit):
+            ci.check_plan(cfg, entries, [[job(0, ["x"]), job(1, ["y"])]])
 
 
 class UnitPack(unittest.TestCase):
@@ -384,7 +552,7 @@ class CheckPlan(unittest.TestCase):
             ci.check_plan(cfg, [self.entry("wide", "a", 0, True), self.entry("rest", "a", 1, False)], [])
 
     def test_two_jobs_with_one_artifact_name_are_refused(self):
-        job = {"arch": "x86_64", "layer": 0, "group": "g", "shard": 0}
+        job = {"arch": "x86_64", "layer": 0, "group": "g", "shard": 0, "units": "[]"}
         with self.assertRaises(SystemExit):
             ci.check_plan(self.CFG, [], [[job, dict(job)]])
         ci.check_plan(self.CFG, [], [[job, dict(job, group="h")]])

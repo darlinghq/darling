@@ -56,6 +56,7 @@ PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, sh
 	if (!p)
 		return NULL;
 	(*p)->pmEntries = entries;
+	(*p)->pmDataFields[0] = (short) pmNoUpdates; // the update attribute (SetPaletteUpdates)
 	// every entry has the usage and tolerance given (Inside Macintosh: Advanced Color Imaging, "Palette Manager", NewPalette), with the colors of the
 	// table, or black where there is none
 	for (short i = 0; i < entries; i++) {
@@ -111,6 +112,59 @@ void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEn
 	if (count > dstLeft)
 		count = dstLeft;
 	memmove(&(*dstPalette)->pmInfo[dstEntry], &(*srcPalette)->pmInfo[srcEntry], (size_t) count * sizeof(ColorInfo));
+}
+
+// New entries are black, courteous and of tolerance 0 (Inside Macintosh: Advanced Color Imaging, "Palette Manager", ResizePalette).
+void ResizePalette(PaletteHandle p, short size)
+{
+	if (!p || !*p || size < 1)
+		return;
+	short old = (*p)->pmEntries;
+	if (_RecordSetMMHandleSize((Handle) p, (size_t) (offsetof(Palette, pmInfo) + (size_t) size * sizeof(ColorInfo))) != 0)
+		return;
+	if (size > old)
+		memset(&(*p)->pmInfo[old], 0, (size_t) (size - old) * sizeof(ColorInfo));
+	(*p)->pmEntries = size;
+}
+
+// The Palette Manager that came with System 7 (version 2.2 of 32-bit QuickDraw).
+short PMgrVersion(void)
+{
+	return 0x0202;
+}
+
+// The Palette Manager needs no setup: the call is part of the classic startup sequence.
+void InitPalettes(void)
+{
+}
+
+// The current colors of the port are saved in and restored from a ColorSpec. The value field is not used.
+void SaveFore(ColorSpec *c)
+{
+	if (!c)
+		return;
+	c->value = 0;
+	GetForeColor(&c->rgb);
+}
+
+void SaveBack(ColorSpec *c)
+{
+	if (!c)
+		return;
+	c->value = 0;
+	GetBackColor(&c->rgb);
+}
+
+void RestoreFore(const ColorSpec *c)
+{
+	if (c)
+		RGBForeColor(&c->rgb);
+}
+
+void RestoreBack(const ColorSpec *c)
+{
+	if (c)
+		RGBBackColor(&c->rgb);
 }
 
 void DisposePalette(PaletteHandle srcPalette)
@@ -196,6 +250,19 @@ void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates)
 		w->updates = nCUpdates;
 	}
 	pthread_mutex_unlock(&gLock);
+	SetPaletteUpdates(srcPalette, nCUpdates);
+}
+
+// The update attribute is kept in the private data of the palette record.
+void SetPaletteUpdates(PaletteHandle p, short updates)
+{
+	if (p && *p)
+		(*p)->pmDataFields[0] = updates;
+}
+
+short GetPaletteUpdates(PaletteHandle p)
+{
+	return p && *p ? (*p)->pmDataFields[0] : (short) pmNoUpdates;
 }
 
 PaletteHandle GetPalette(WindowRef srcWindow)
@@ -304,6 +371,28 @@ static Boolean entryColor(short entry, RGBColor *color)
 		return false;
 	*color = (*table)->ctTable[entry].rgb;
 	return true;
+}
+
+// The index of the current device's color table that the entry of the current port's palette is drawn with: an explicit entry
+// is its own number (within the size of the table), any other is the match of its color (Inside Macintosh: Imaging With
+// QuickDraw, "Palette Manager", Entry2Index).
+// GUESS: a port without a palette, and an entry that the palette does not have, give 0.
+long Entry2Index(short entry)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return 0;
+	if ((*palette)->pmInfo[entry].ciUsage & pmExplicit) {
+		GDHandle gd = GetGDevice();
+		if (!gd || !*gd || !(*gd)->gdPMap || !*(*gd)->gdPMap)
+			return 0;
+		short depth = (*(*gd)->gdPMap)->pixelSize;
+		return depth >= 1 && depth <= 8 ? entry & ((1 << depth) - 1) : entry;
+	}
+	RGBColor c = (*palette)->pmInfo[entry].ciRGB;
+	return Color2Index(&c);
 }
 
 void PmForeColor(short dstEntry)

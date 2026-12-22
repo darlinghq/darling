@@ -5,11 +5,14 @@
    unit table (empty), the Disk Initialization Package and the Edition Manager (not present), the Color Window Manager's window color tables
    (windows have none), and a few utilities and low-memory accessors that need no subsystem (Inside Macintosh: Networking, Devices, Files,
    Operating System Utilities, Imaging With QuickDraw). The bridge routine's contract is cfm_bridge.h's; a short is the low half of a register. */
+#include <errno.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 #include "cfm_bridge.h"
+#include "cfm_host.h"
 #include "cfm_native.h"
 #include "cfm_toolbox.h"
 
@@ -20,7 +23,12 @@ enum {
 	PARAM_ERR = -50,
 	UNIMP_ERR = -4,         /* unimpErr: unimplemented core routine */
 	HM_HELP_MANAGER_NOT_INITED = -855,  /* the Help menu is not set up (Inside Macintosh: More Macintosh Toolbox, "Help Manager") */
-	SLOT_OOB_ERR = -300     /* smSlotOOBErr: the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
+	SLOT_OOB_ERR = -300,    /* smSlotOOBErr: the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
+	Q_ERR = -1,             /* qErr: the element is not in the queue (Inside Macintosh: Operating System Utilities) */
+	OPEN_ERR = -23,         /* openErr: the driver cannot be opened (Inside Macintosh: Devices) */
+	NS_DRV_ERR = -56,       /* nsDrvErr: no such drive (Inside Macintosh: Files) */
+	ADB_FAILED = -1,        /* ADBOp's result when it cannot queue the command (Inside Macintosh: Devices, "ADB Manager") */
+	NR_NOT_FOUND_ERR = -2539  /* nrNotFoundErr: the Name Registry has no such entry or property (MacErrors.h) */
 };
 
 /* ---- AppleTalk Manager: there is no MPP driver, so every call that needs it fails with noMPPErr ---- */
@@ -307,4 +315,311 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds)
 	(void)env; (void)args;
 	*result = (uint32_t)(int32_t)SLOT_OOB_ERR;
 	return NULL;
+}
+
+/* ---- Communications Resource Manager, Disk Initialization, Start Manager, shutdown, ADB, disk drivers, Display Manager ---- */
+
+/* The header of an OS queue with nothing in it (qFlags, qHead, qTail: 10 bytes), which a program may walk */
+static uint32_t empty_queue(uint8_t header[10])
+{
+	memset(header, 0, 10);
+	return (uint32_t)(uintptr_t)header;
+}
+
+/* CRMGetHeader: the queue of communications resources; no tool or port registers one here */
+CFM_TOOLBOX_ROUTINE(cfm_tb_crm_get_header)
+{
+	static uint8_t header[10] __attribute__((aligned(4)));
+
+	(void)env; (void)args;
+	*result = empty_queue(header);
+	return NULL;
+}
+
+/* CRMRemove(crmReqPtr): the record is not in the (empty) queue */
+CFM_TOOLBOX_ROUTINE(cfm_tb_crm_remove)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)Q_ERR;
+	return NULL;
+}
+
+/* DIFormat, DIVerify and DIZero(drvNum, ...): no drive here can be initialized; DiskEject and DriveStatus likewise name no drive */
+CFM_TOOLBOX_ROUTINE(cfm_tb_no_such_drive)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)NS_DRV_ERR;
+	return NULL;
+}
+
+/* SetTagBuffer, DMRegisterNotifyProc: there are no tagged disks, and the display configuration does not change, so there is nothing to do and no
+   procedure to call */
+CFM_TOOLBOX_ROUTINE(cfm_tb_no_error)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+/* RAMSDOpen(whichPort): there is no serial port to open the RAM serial driver for */
+CFM_TOOLBOX_ROUTINE(cfm_tb_ram_sd_open)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)OPEN_ERR;
+	return NULL;
+}
+
+/* ADBOp(data, compRout, buffer, commandNum): the command cannot be queued, so the completion routine is not awaited */
+CFM_TOOLBOX_ROUTINE(cfm_tb_adb_op)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)ADB_FAILED;
+	return NULL;
+}
+
+/* GetDefaultStartup(paramBlock): the default startup device record, 4 bytes; none has been chosen */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_default_startup)
+{
+	uint8_t *record = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 4) : NULL;
+
+	(void)result;
+	if (record != NULL)
+		memset(record, 0, 4);
+	return NULL;
+}
+
+/* GetOSDefault(paramBlock): a reserved byte and the operating system type, 1 for the Macintosh system (Inside Macintosh: Devices, "Start Manager") */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default)
+{
+	uint8_t *record = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 2) : NULL;
+
+	(void)result;
+	if (record != NULL) {
+		record[0] = 0;
+		record[1] = 1;
+	}
+	return NULL;
+}
+
+/* ---- Segment Loader: a PowerPC program was opened with no document files ---- */
+
+/* CountAppFiles(VAR message, VAR count): appOpen (0) and no files */
+CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files)
+{
+	unsigned i;
+
+	(void)result;
+	for (i = 0; i < 2; i++) {
+		uint8_t *p = args[i] != 0 && env->guest != NULL ? env->guest(env->ctx, args[i], 2) : NULL;
+
+		if (p != NULL)
+			memset(p, 0, 2);
+	}
+	return NULL;
+}
+
+/* ---- Operating System Utilities ---- */
+
+/* MakeDataExecutable(baseAddress, length): the instruction cache is brought up to date with what was stored there */
+CFM_TOOLBOX_ROUTINE(cfm_tb_make_data_executable)
+{
+	(void)result;
+	if (env->host != NULL && env->host->flush != NULL && args[1] != 0)
+		env->host->flush(env->host->ctx, args[0], args[1]);
+	return NULL;
+}
+
+/* Environs(VAR rom, VAR machine): ROM version $75, that of the Macintosh Plus ROM, and machine 1, a Macintosh and not a Macintosh XL
+   (Inside Macintosh volume II, "Operating System Utilities"; volume IV for the version) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_environs)
+{
+	static const uint16_t values[2] = { 0x75, 1 };
+	unsigned i;
+
+	(void)result;
+	for (i = 0; i < 2; i++) {
+		uint8_t *p = args[i] != 0 && env->guest != NULL ? env->guest(env->ctx, args[i], 2) : NULL;
+
+		if (p != NULL) {
+			p[0] = (uint8_t)(values[i] >> 8);
+			p[1] = (uint8_t)values[i];
+		}
+	}
+	return NULL;
+}
+
+/* GetMMUMode: true32b (1), the addresses are 32 bits wide */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode)
+{
+	(void)env; (void)args;
+	*result = 1;
+	return NULL;
+}
+
+/* GetVBLQHdr and GetFSQHdr: the vertical retrace queue of this routine's callers and the file system queue; the tasks of VInstall are not held in a
+   guest queue, and every file call completes before it returns, so both are empty */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
+{
+	static uint8_t header[10] __attribute__((aligned(4)));
+
+	(void)env; (void)args;
+	*result = empty_queue(header);
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_fs_q_hdr)
+{
+	static uint8_t header[10] __attribute__((aligned(4)));
+
+	(void)env; (void)args;
+	*result = empty_queue(header);
+	return NULL;
+}
+
+/* ---- DriverServicesLib: what CarbonCore does not export (Designing PCI Cards and Drivers for Power Macintosh Computers) ---- */
+
+/* DelayForHardware(duration) and DelayFor(duration): a positive Duration is in milliseconds, a negative one in microseconds */
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay_duration)
+{
+	int32_t duration = (int32_t)args[0];
+	uint64_t ns = duration >= 0 ? (uint64_t)duration * 1000000u : (uint64_t)-(int64_t)duration * 1000u;
+	struct timespec left = { (time_t)(ns / 1000000000u), (long)(ns % 1000000000u) };
+
+	(void)env;
+	while (nanosleep(&left, &left) != 0 && errno == EINTR)
+		;
+	*result = 0;
+	return NULL;
+}
+
+/* SynchronizeIO: the stores made so far are complete before the ones that follow */
+CFM_TOOLBOX_ROUTINE(cfm_tb_synchronize_io)
+{
+	(void)env; (void)args; (void)result;
+	__sync_synchronize();
+	return NULL;
+}
+
+/* BlockCopy(source, destination, byteCount): the ranges may overlap, as for BlockMoveData */
+CFM_TOOLBOX_ROUTINE(cfm_tb_block_copy)
+{
+	uint8_t *from, *to;
+
+	(void)result;
+	if (args[2] == 0 || env->guest == NULL)
+		return NULL;
+	from = env->guest(env->ctx, args[0], args[2]);
+	to = env->guest(env->ctx, args[1], args[2]);
+	if (from == NULL || to == NULL)
+		return "BlockCopy: a range is not guest memory";
+	memmove(to, from, args[2]);
+	return NULL;
+}
+
+/* GetLogicalPageSize: the 4096-byte page of a PowerPC */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_logical_page_size)
+{
+	(void)env; (void)args;
+	*result = 4096;
+	return NULL;
+}
+
+/* ---- NameRegistryLib: a registry with no entries (the machine has no expansion devices to describe). A RegistryEntryID is 16 bytes ---- */
+
+enum { ENTRY_ID_SIZE = 16 };
+
+static uint8_t *entry_id(const struct cfm_bridge_env *env, uint32_t address)
+{
+	return address != 0 && env->guest != NULL ? env->guest(env->ctx, address, ENTRY_ID_SIZE) : NULL;
+}
+
+/* RegistryEntryIDInit(id) and RegistryEntryIDDispose(id): the invalid ID, all zero */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_init)
+{
+	uint8_t *id = entry_id(env, args[0]);
+
+	if (id != NULL)
+		memset(id, 0, ENTRY_ID_SIZE);
+	*result = 0;
+	return NULL;
+}
+
+/* RegistryEntryIDCopy(source, destination) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_copy)
+{
+	uint8_t *from = entry_id(env, args[0]), *to = entry_id(env, args[1]);
+
+	if (from != NULL && to != NULL)
+		memmove(to, from, ENTRY_ID_SIZE);
+	*result = 0;
+	return NULL;
+}
+
+/* RegistryEntryIDCompare(a, b): a Boolean; a NIL pointer stands for the invalid ID */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_compare)
+{
+	static const uint8_t invalid[ENTRY_ID_SIZE];
+	const uint8_t *a = entry_id(env, args[0]), *b = entry_id(env, args[1]);
+
+	*result = memcmp(a != NULL ? a : invalid, b != NULL ? b : invalid, ENTRY_ID_SIZE) == 0;
+	return NULL;
+}
+
+/* RegistryEntryIterateCreate(cookie): an iterator over no entries; RegistryEntryIterateDispose(cookie) has nothing to free */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_iterate_create)
+{
+	uint8_t *cookie = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 4) : NULL;
+
+	if (cookie != NULL)
+		memset(cookie, 0, 4);
+	*result = 0;
+	return NULL;
+}
+
+/* RegistryEntryIterate(cookie, relationship, foundEntry, done) and RegistryEntrySearch(cookie, relationship, foundEntry, done, ...): done at once */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_iterate)
+{
+	uint8_t *done = args[3] != 0 && env->guest != NULL ? env->guest(env->ctx, args[3], 1) : NULL;
+
+	if (done != NULL)
+		*done = 1;
+	*result = 0;
+	return NULL;
+}
+
+/* RegistryCStrEntryLookup, RegistryPropertyGet and RegistryPropertyGetSize: there is no such entry or property */
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_not_found)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)NR_NOT_FOUND_ERR;
+	return NULL;
+}
+
+/* ---- PCILib: the Expansion Manager's configuration space calls with no PCI bus ---- */
+
+/* A read of a device that is not there returns all ones (PCI Local Bus Specification, master abort), with unimpErr */
+static const char *config_read(const struct cfm_bridge_env *env, uint32_t address, uint32_t size, uint32_t *result)
+{
+	uint8_t *value = address != 0 && env->guest != NULL ? env->guest(env->ctx, address, size) : NULL;
+
+	if (value != NULL)
+		memset(value, 0xFF, size);
+	*result = (uint32_t)(int32_t)UNIMP_ERR;
+	return NULL;
+}
+
+/* ExpMgrConfigReadByte, ...Word and ...Long(node, configAddr, valuePtr) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_byte)
+{
+	return config_read(env, args[2], 1, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_word)
+{
+	return config_read(env, args[2], 2, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_long)
+{
+	return config_read(env, args[2], 4, result);
 }

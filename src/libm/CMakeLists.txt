@@ -357,10 +357,10 @@ endforeach ()
 set(DYLIB_INSTALL_NAME "/usr/lib/system/libsystem_m.dylib")
 # The export aliases of each family
 darling_xarch_flags(LIBM_INTEL_ALIAS_FLAGS ARCHS ${libm_intel_archs} OPTIONS
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_Intel.a.alias"
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libmathCommonIntel.alias")
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_Intel.a.alias\""
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libmathCommonIntel.alias\"")
 darling_xarch_flags(LIBM_ARM_ALIAS_FLAGS ARCHS ${libm_arm_archs} OPTIONS
-	"-Wl,-alias_list,${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_arm_vfp.a.alias")
+	"-Wl,-alias_list,\"${CMAKE_CURRENT_SOURCE_DIR}/Exports/libm_arm_vfp.a.alias\"")
 set(LIBM_LINK_FLAGS "${LIBM_INTEL_ALIAS_FLAGS} ${LIBM_ARM_ALIAS_FLAGS}")
 list(LENGTH DARLING_ARCHS libm_arch_count)
 if (libm_arch_count GREATER 1)

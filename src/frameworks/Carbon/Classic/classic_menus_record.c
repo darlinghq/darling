@@ -37,6 +37,24 @@ void classic_menu_record_read(const uint8_t *record, struct classic_menu_state *
 	memcpy(s->title, record + CLASSIC_MENUINFO_DATA, n + 1u);
 }
 
+void classic_menu_list_write(uint8_t *list, const uint32_t *bar, const uint8_t *titles, unsigned nbar, const uint32_t *hier, unsigned nhier)
+{
+	unsigned i, left = 10;
+	uint8_t *p = list + CLASSIC_MENULIST_HEADER;
+
+	memset(list, 0, CLASSIC_MENULIST_SIZE(nbar, nhier));
+	classic_put16(list, (uint16_t)(CLASSIC_MENULIST_RECORD * nbar));
+	for (i = 0; i < nbar; i++, p += CLASSIC_MENULIST_RECORD) {
+		classic_put32(p, bar[i]);
+		classic_put16(p + 4, (uint16_t)left);
+		left += 13u + 7u * titles[i];
+	}
+	classic_put16(list + 2, (uint16_t)(nbar ? left : 0));
+	classic_put16(p, (uint16_t)(CLASSIC_MENULIST_RECORD * nhier));
+	for (i = 0, p += 6; i < nhier; i++, p += CLASSIC_MENULIST_RECORD)
+		classic_put32(p, hier[i]);
+}
+
 bool classic_menus_trap(uint16_t trap_word)
 {
 	unsigned n = trap_word & 0x3FFu;

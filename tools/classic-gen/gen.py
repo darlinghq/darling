@@ -69,6 +69,10 @@ def guess_reason(kind, body):
     return "; ".join(why) or None
 
 
+# libyaml's parser, where PyYAML was built with it: the same safe subset, several times faster than the Python one
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load(defs, strict=False):
     """Return (entries, guessed): entries are dicts {kind, body, file, filt}. strict (an in-tree declaration file): an entry that
     names no kind, or that the guess rules would drop, is an error, not skipped."""
@@ -76,7 +80,9 @@ def load(defs, strict=False):
     if strict and not os.path.isfile(defs):
         sys.exit("classic-gen: %s: import declaration file not found" % defs)
     for path in [defs] if os.path.isfile(defs) else sorted(glob.glob(os.path.join(defs, "*.yaml"))):
-        for e in yaml.safe_load(open(path)) or []:
+        with open(path) as f:
+            doc = yaml.load(f, Loader=YAML_LOADER)
+        for e in doc or []:
             kind = next((k for k in KINDS if k in e), None)
             if kind is None or not isinstance(e[kind], dict):
                 if strict:
@@ -311,7 +317,9 @@ def procinfo(f, ty):
 # the argument registers of a trap that only an opaque Executor stub defines (the result is in D0); sign=ok: the Darling function spells an
 # integer of the same width with the other signedness (a Carbon item index is unsigned where INTEGER is signed), which keeps the bits
 # procs=<argument>,...: the arguments that are procedure pointers to 68k routines (ProcPtr, a UPP): the native function gets a thunk that calls
-# the routine back (classic_callback.h); the thunk's signature and procInfo come from the Multiversal funptr the argument's type names
+# the routine back (classic_callback.h); the thunk's signature and procInfo come from the Multiversal funptr the argument's type names.
+# A bare ProcPtr argument has no funptr: it is named too, only on a classic_* function, which gets the 68k routine's address as a uint32_t
+# and calls the routine itself
 # procrec=<argument>:<member>: the argument points at a record (SndDoubleBufferHeader) with a member that is a procedure pointer to a 68k
 # routine (dbhDoubleBack): for the call the member holds a native thunk, as with procs=, and has the 68k routine again afterwards; the
 # record's data pointers are not translated
@@ -320,12 +328,16 @@ def procinfo(f, ty):
 # userItem, a handle otherwise (SetDialogItem)
 # procout=<argument>:<type argument>:<UPP>,...: the argument points at the handle that the function stores (GetDialogItem); when the item type
 # that it stored through the pointer <type argument> is userItem, the handle is a thunk and the 68k side gets the routine behind it
+# procref=<argument>: the argument points at a procedure pointer that the function stores; the thunk is turned back into the 68k routine
 # procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
 # screen=none: the call does not draw and does not read or write the pixels of the screen or of a port, so the classic screen is not synchronised
 # around it (comparing the whole screen before a call and copying it after costs far more than such a call does)
+# raw=<function>: the glue only calls this function of the classic layer with the environment and the registers; it reads its own arguments
+# (their number varies from call to call) and returns from the trap itself
+# (a trap with a fixed frame uses the other hints instead, also for its procedure arguments: procs=)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
-HINTS = ("fn", "fn24", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "retrec", "status")
+HINTS = ("fn", "fn24", "raw", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "procref", "retrec", "status")
 
 
 def read_mapping(path, traps):

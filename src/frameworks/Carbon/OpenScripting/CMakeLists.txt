@@ -32,6 +32,28 @@ add_framework(OpenScripting
 # the request codes that OpenScripting and Darling's AppleScript component share
 target_include_directories(OpenScripting PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/private-include)
 
+# The generic scripting component: a component bundle like the AppleScript one, and a client of the OSA calls
+include(darling_bundle)
+set(generic_component_dir libexec/darling/System/Library/Components/GenericScripting.component/Contents)
+add_darling_bundle(GenericScriptingComponent "" generic/GenericScripting.c)
+target_include_directories(GenericScriptingComponent PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/private-include)
+target_compile_options(GenericScriptingComponent PRIVATE -fvisibility=hidden)
+target_link_libraries(GenericScriptingComponent system OpenScripting CoreServices CoreFoundation)
+set_target_properties(GenericScriptingComponent PROPERTIES OUTPUT_NAME "GenericScripting" PREFIX "" SUFFIX "")
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(generic_rsrc "${CMAKE_CURRENT_BINARY_DIR}/GenericScripting.rsrc")
+add_custom_command(OUTPUT "${generic_rsrc}"
+	COMMAND ${Python3_EXECUTABLE} -I "${CMAKE_CURRENT_SOURCE_DIR}/generic/component_rsrc.py" "${generic_rsrc}"
+	DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generic/component_rsrc.py"
+	COMMENT "Writing GenericScripting.rsrc")
+add_custom_target(GenericScriptingComponentResources ALL DEPENDS "${generic_rsrc}")
+add_dependencies(GenericScriptingComponent GenericScriptingComponentResources)
+
+install(TARGETS GenericScriptingComponent DESTINATION ${generic_component_dir}/MacOS)
+install(FILES generic/Info.plist DESTINATION ${generic_component_dir})
+install(FILES "${generic_rsrc}" DESTINATION ${generic_component_dir}/Resources)
+
 # osascript and osacompile, on the OSA calls
 include(darling_exe)
 foreach (tool osascript osacompile)
