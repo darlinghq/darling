@@ -24,6 +24,7 @@ add_framework(vImage
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
         src/vImagePacked.c
+        src/vImageFlatten.c
 
     DEPENDENCIES
         system
