@@ -154,6 +154,7 @@ typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefP
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
+void _HIWindowClearClassic(WindowRef window);
 
 // The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
 // not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID

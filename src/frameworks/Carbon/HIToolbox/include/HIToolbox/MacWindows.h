@@ -21,6 +21,9 @@
 #define MACWINDOWS_H
 
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Aliases.h>
+#include <CarbonCore/Files.h>
+#include <LaunchServices/IconsCore.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"
@@ -202,6 +205,70 @@ enum {
 	kWindowDefProcType = 'WDEF'
 };
 
+// CreateCustomWindow()
+typedef long (*WindowDefProcPtr)(short varCode, WindowRef window, short message, long param);
+typedef WindowDefProcPtr WindowDefUPP;
+typedef UInt32 WindowDefType;
+enum {
+	kWindowDefProcPtr = 0,
+	kWindowDefObjectClass = 1,
+	kWindowDefProcID = 2
+};
+typedef struct WindowDefSpec {
+	WindowDefType defType;
+	union {
+		WindowDefUPP defProc;
+		void* classRef;
+		short procID;
+		void* rootView;
+	} u;
+} WindowDefSpec;
+typedef WindowDefSpec* WindowDefSpecPtr;
+
+// ConstrainWindowToScreen()
+typedef UInt32 WindowConstrainOptions;
+enum {
+	kWindowConstrainMayResize = 1 << 0,
+	kWindowConstrainMoveRegardlessOfFit = 1 << 1,
+	kWindowConstrainAllowPartial = 1 << 2,
+	kWindowConstrainCalcOnly = 1 << 3,
+	kWindowConstrainUseTransitionWindow = 1 << 4,
+	kWindowConstrainStandardOptions = kWindowConstrainMoveRegardlessOfFit
+};
+
+// TransitionWindow()
+enum {
+	kWindowZoomTransitionEffect = 1,
+	kWindowSheetTransitionEffect = 2,
+	kWindowSlideTransitionEffect = 3,
+	kWindowFadeTransitionEffect = 4,
+	kWindowGenieTransitionEffect = 5
+};
+enum {
+	kWindowShowTransitionAction = 1,
+	kWindowHideTransitionAction = 2,
+	kWindowMoveTransitionAction = 3,
+	kWindowResizeTransitionAction = 4
+};
+
+// Drawers
+enum {
+	kWindowEdgeDefault = 0,
+	kWindowEdgeTop = 1 << 0,
+	kWindowEdgeLeft = 1 << 1,
+	kWindowEdgeBottom = 1 << 2,
+	kWindowEdgeRight = 1 << 3
+};
+// SetDrawerOffsets()
+#define kWindowOffsetUnchanged ((CGFloat) -1)
+typedef UInt32 WindowDrawerState;
+enum {
+	kWindowDrawerOpening = 1,
+	kWindowDrawerOpen = 2,
+	kWindowDrawerClosing = 3,
+	kWindowDrawerClosed = 4
+};
+
 // Windows and their properties
 OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rect, WindowRef* newWindow);
 void DisposeWindow(WindowRef wnd);
@@ -324,6 +391,54 @@ void LMSetGhostWindow(WindowRef value);
 long PinRect(const Rect* theRect, Point thePt);
 #endif
 OSStatus HIWindowFlush(WindowRef inWindow);
+OSStatus TransitionWindow(WindowRef inWindow, WindowTransitionEffect inEffect, WindowTransitionAction inAction, const Rect* inRect);
+
+// Zoom and geometry
+OSStatus ZoomWindowIdeal(WindowRef inWindow, WindowPartCode inPartCode, Point* ioIdealSize);
+Boolean IsWindowInStandardState(WindowRef inWindow, const Point* inIdealSize, Rect* outIdealStandardState);
+OSStatus ConstrainWindowToScreen(WindowRef inWindowRef, WindowRegionCode inRegionCode, WindowConstrainOptions inOptions,
+	const Rect* inScreenRect, Rect* outStructure);
+
+// State
+OSStatus SetWindowAlpha(WindowRef inWindow, CGFloat inAlpha);
+OSStatus GetWindowAlpha(WindowRef inWindow, CGFloat* outAlpha);
+OSStatus SetWindowModified(WindowRef window, Boolean modified);
+Boolean IsWindowModified(WindowRef window);
+
+// Proxy icons
+OSStatus SetWindowProxyCreatorAndType(WindowRef window, OSType fileCreator, OSType fileType, SInt16 vRefNum);
+#ifndef __LP64__
+OSStatus SetWindowProxyFSSpec(WindowRef window, const FSSpec* inFile);
+OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile);
+#endif
+OSStatus HIWindowSetProxyFSRef(WindowRef window, const FSRef* inRef);
+OSStatus HIWindowGetProxyFSRef(WindowRef window, FSRef* outRef);
+OSStatus SetWindowProxyAlias(WindowRef inWindow, AliasHandle inAlias);
+OSStatus GetWindowProxyAlias(WindowRef window, AliasHandle* alias);
+OSStatus SetWindowProxyIcon(WindowRef window, IconRef icon);
+OSStatus GetWindowProxyIcon(WindowRef window, IconRef* outIcon);
+OSStatus RemoveWindowProxy(WindowRef window);
+
+// Sheets
+OSStatus ShowSheetWindow(WindowRef inSheet, WindowRef inParentWindow);
+OSStatus HideSheetWindow(WindowRef inSheet);
+OSStatus DetachSheetWindow(WindowRef inSheet);
+OSStatus GetSheetWindowParent(WindowRef inSheet, WindowRef* outParentWindow);
+
+// Drawers
+OSStatus SetDrawerParent(WindowRef inDrawerWindow, WindowRef inParent);
+WindowRef GetDrawerParent(WindowRef inDrawerWindow);
+OSStatus SetDrawerPreferredEdge(WindowRef inDrawerWindow, OptionBits inEdge);
+OptionBits GetDrawerPreferredEdge(WindowRef inDrawerWindow);
+OptionBits GetDrawerCurrentEdge(WindowRef inDrawerWindow);
+WindowDrawerState GetDrawerState(WindowRef inDrawerWindow);
+OSStatus SetDrawerOffsets(WindowRef inDrawerWindow, CGFloat inLeadingOffset, CGFloat inTrailingOffset);
+OSStatus OpenDrawer(WindowRef inDrawerWindow, OptionBits inEdge, Boolean inAsync);
+OSStatus CloseDrawer(WindowRef inDrawerWindow, Boolean inAsync);
+OSStatus ToggleDrawer(WindowRef inDrawerWindow);
+
+OSStatus CreateCustomWindow(const WindowDefSpec* def, WindowClass windowClass, WindowAttributes attributes,
+	const Rect* contentBounds, WindowRef* outWindow);
 OSStatus TransitionWindowWithOptions(WindowRef a, WindowTransitionEffect b, WindowTransitionAction c, const HIRect * d, Boolean e, TransitionWindowOptions * f);
 
 // Invalidation. The window's update region collects what must be redrawn; the redraw is requested
