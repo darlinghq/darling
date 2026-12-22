@@ -138,6 +138,14 @@ static int16_t mock_SetupSndHeader(void *sound, int16_t channels, int32_t rate, 
 	return sound == NULL ? -109 : answer;
 }
 
+static void *seen_filter;
+
+static int16_t mock_SndRecord(void *filter, uint32_t corner, uint32_t quality, void *sound)
+{
+	seen_filter = filter;
+	return corner == 0x00100020u && quality == 0x62657374u && sound != NULL ? -2004 : -50;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
 	static const struct {
@@ -146,7 +154,7 @@ void (*classic_glue_import(const char *name))(void)
 	} table[] = {
 #define ENTRY(f) { #f, (void (*)(void))mock_##f }
 		ENTRY(NewHandle), ENTRY(GetHandleSize), ENTRY(DisposeHandle), ENTRY(GetSoundHeaderOffset), ENTRY(SetSoundPreference),
-		ENTRY(GetSoundPreference), ENTRY(SetupSndHeader),
+		ENTRY(GetSoundPreference), ENTRY(SetupSndHeader), ENTRY(SndRecord),
 	};
 	size_t i;
 
@@ -209,6 +217,9 @@ int main(void)
 	classic_put32(arena + MASTER_AT, 0);
 	CHECK("an empty handle is nilHandleErr", classic_SetupSndHeader(h, 1, 0, 8, 0, 60, 0, NULL) == -109);
 	CHECK("every copy is disposed", darling_handles == 0);
+	seen_filter = arena;
+	CHECK("SndRecord answers as CarbonSound does, without the 68k filter",
+		classic_SndRecord(0x1000, 0x00100020u, 0x62657374u, arena) == -2004 && seen_filter == NULL);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

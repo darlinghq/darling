@@ -23,4 +23,7 @@ int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings);
 int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
 	int32_t bytes, void *header_length);
 
+/* SndRecord with a 68k filter procedure (its address) and the Point as the integer with its memory image */
+int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound);
+
 #endif

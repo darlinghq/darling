@@ -22,6 +22,7 @@ CLASSIC_LATE(int16_t, SetSoundPreference, (int32_t type, void *name, void *setti
 CLASSIC_LATE(int16_t, GetSoundPreference, (int32_t type, void *name, void *settings), (type, name, settings))
 CLASSIC_LATE(int16_t, SetupSndHeader, (void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression,
 	int16_t base_note, long bytes, void *header_length), (sound, channels, rate, sample_size, compression, base_note, bytes, header_length))
+CLASSIC_LATE(int16_t, SndRecord, (void *filter, uint32_t corner, uint32_t quality, void *sound), (filter, corner, quality, sound))
 CLASSIC_LATE(void *, NewHandle, (long size), (size))
 CLASSIC_LATE(long, GetHandleSize, (void *h), (h))
 CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
@@ -270,4 +271,11 @@ int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int1
 		err = copy_back(m, copy, sound);
 	DisposeHandle(copy);
 	return err;
+}
+
+int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound)
+{
+	/* CarbonSound shows no dialog, as it cannot record, so the program's filter is not handed to it */
+	(void)filter;
+	return SndRecord(NULL, corner, quality, sound);
 }
