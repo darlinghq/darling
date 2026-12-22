@@ -459,6 +459,8 @@ Stop and ask a maintainer instead of proceeding when:
 - [ ] No debugging/probe code left in the diff
 - [ ] Tests added from contract/standards/observation; vectors cited
 - [ ] Provenance note included
+- [ ] Not already on current master or in another pull request; rebased; no
+      unexplained submodule pin changes; one concern only (Section 15)
 - [ ] New dependencies' licenses checked
 - [ ] Required packages installed during this task are covered by the
       installation/build documentation for the relevant OS; missing entries
@@ -576,3 +578,28 @@ runtime:
   instead of adding instance variables.
 - Check this by building the i386 slice, and the ppc slice as well when the
   library has one.
+
+## 15. Before you open a pull request
+
+Darling is spread over many repositories and master moves quickly.
+
+- **Check that it is still missing.** Update to current master, including the
+  submodules, and search all of it for the symbol, class or behavior, not only
+  the framework you are working in. A class may be provided by another
+  framework or by the Swift overlays in `src/external/swift`. Do not add a
+  second copy. If it is in the wrong library, move or re-export it.
+- **Check the open and closed pull requests** of the repository that owns the
+  code. If one already covers the change, build on it. If one was closed, read
+  why.
+- **Rebase before you submit,** and read the diff against current master. It
+  must not undo work that was merged while you were developing.
+- **Leave the submodule pins alone** unless a maintainer asks. Send the change
+  to the submodule's own repository. The maintainer's "Update submodules"
+  action moves the pin after the change is merged. Exceptions are a submodule
+  that the action skips and a pin that breaks master. Then move only that pin,
+  to a commit that is already merged in the submodule's repository, on the
+  branch that `.gitmodules` names (the default branch if it names none), and
+  explain why.
+- **One concern per pull request.** Unrelated fixes go into separate pull
+  requests, so that a finished one does not wait for one that needs work.
+  Documentation required by Section 13 stays with the change.
