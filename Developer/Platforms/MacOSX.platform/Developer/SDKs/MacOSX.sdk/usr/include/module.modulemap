@@ -2281,6 +2281,7 @@ module Darwin [system] [extern_c] {
   exclude header "pthread/stack_np.h"
   exclude header "pthread/tsd_private.h"
   exclude header "pthread_workqueue.h"
+  exclude header "pthread/workgroup_private.h"
   exclude header "pthread/workqueue_internal.h"
   exclude header "pthread/workqueue_private.h"
   exclude header "pthread/workqueue_syscalls.h"
