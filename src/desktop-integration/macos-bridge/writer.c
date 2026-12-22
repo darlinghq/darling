@@ -19,6 +19,7 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f) {
 #define SYS_select 93
 #define SYS_ftruncate 201
 #define SYS_mmap 197
+#define SYS_munmap 73
 
 static void say(const char *s) {
 	long n = 0;
@@ -99,6 +100,7 @@ int main(int argc, char **argv) {
 	uint64_t map_bytes = hd->map_bytes;
 	uint32_t W = hd->max_width, Hh = hd->max_height;
 	if (map_bytes < DMFB_HEADER_BYTES + (uint64_t)W * Hh * 4) die("mapping smaller than the frame", 3);
+	sc6(SYS_munmap, (long)hd, DMFB_HEADER_BYTES, 0, 0, 0, 0); // the header-only mapping is not used again
 	m = sc6(SYS_mmap, 0, (long)map_bytes, 3, 1, fd, 0);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap failed", 3);
 	H = (dmfb_header *)m;

@@ -169,6 +169,7 @@ static bridge_t *create_shm(const char *path, uint32_t w, uint32_t hgt) {
 	map_lo = (uintptr_t)res;
 	map_hi = (uintptr_t)res + map;
 	bridge_t *b = calloc(1, sizeof *b);
+	if (b == NULL) { perror("calloc bridge"); unlink(path); exit(2); }
 	struct stat st;
 	if (fstat(fd, &st) != 0) { perror("fstat shm"); unlink(path); exit(2); }
 	b->fd = fd;
@@ -182,6 +183,7 @@ static bridge_t *create_shm(const char *path, uint32_t w, uint32_t hgt) {
 	h->max_width = w; h->max_height = hgt; h->fb_offset = b->cfg.fb_offset; h->ring_offset = b->cfg.ring_offset;
 	h->map_bytes = map; h->ring_capacity = b->cfg.ring_capacity; h->ring_entry_bytes = b->cfg.ring_entry_bytes;
 	b->buf = calloc(1, fb);
+	if (b->buf == NULL) { perror("calloc frame buffer"); unlink(path); exit(2); }
 	return b;
 }
 

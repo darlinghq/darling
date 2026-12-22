@@ -171,8 +171,10 @@ QuartzCore (`CALayer`, layer `contents`, `renderInContext:`), CoreGraphics (`CGI
 `CGBitmapContext`) and ImageIO (`CGImageDestination`, PNG), plus POSIX `open`/`mmap`/`posix_spawn`. It uses
 no private WindowServer or CoreAnimation interface. `writer.c` makes raw BSD syscalls (open 5, mmap 197,
 select 93, write 4, exit 1) with numbers and the `svc #0x80` convention (carry flag set on error) as in `src/startup/mldr/macos/libsystem/libsystem.s`, and links
-only the libSystem load command host dyld requires; it does not link the private libSystem because that
-has no open/mmap yet.
+only the libSystem load command host dyld requires. It does not call the private libSystem
+(`libsystem.s` has `STUBV open, 5` and `_mmap`) because it is a raw-trap guest by design: it imports no
+symbols (`run.sh` checks `nm -u`), so the protocol runs the same under any guest ABI and does not depend on a
+libSystem wrapper.
 
 Protocol v1 (`dmfb.h`): a file created by the bridge (`O_EXCL`, mode 0600), mapped `MAP_SHARED` on both
 sides. 16 KiB header (config written by the bridge, frame fields by the guest), then the BGRA8
