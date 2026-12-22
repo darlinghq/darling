@@ -44,6 +44,7 @@ HEADER = r"""
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/poll.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
 #include "shellspawn.h"
@@ -193,8 +194,8 @@ def guest_blocked_on_output(launcher):
     ended(launcher)
 
 
-def queued_output_at_exit(launcher):
-    # as much as the pty takes while nobody reads it, which differs between kernels
+def fill_pty(launcher):
+    """As much as the pty takes while nobody reads it, which differs between kernels."""
     data = pattern(1 << 20)
     queued = 0
     os.set_blocking(launcher.slave, False)
@@ -204,14 +205,34 @@ def queued_output_at_exit(launcher):
     except BlockingIOError:
         pass
     assert queued > 8192, f"the pty took only {queued} bytes"
+    return data[:queued]
+
+
+def queued_output_at_exit(launcher):
+    data = fill_pty(launcher)
     launcher.exit_guest()  # both are there when the launcher first looks; the slave stays open
     launcher.start()
-    same(launcher.output(), data[:queued], "output queued at exit")
+    same(launcher.output(), data, "output queued at exit")
+    ended(launcher)
+
+
+def signals_after_exit(launcher):
+    data = fill_pty(launcher)
+    launcher.exit_guest()
+    launcher.shellspawn.close()  # as shellspawn does right after it sent the status
+    launcher.start()
+    time.sleep(0.5)  # let stdout fill up
+
+    def forwarded_signal():
+        if launcher.proc.poll() is None:
+            launcher.proc.send_signal(signal.SIGCONT)
+        time.sleep(0.01)
+    same(launcher.output(forwarded_signal), data, "output with signals after the guest's exit")
     ended(launcher)
 
 
 def writer_left_behind(launcher):
-    # faster than the launcher can pass it on, so the pty never runs empty
+    # keeps the pty open and writes on after the guest's exit
     writer = subprocess.Popen(["yes"], stdin=subprocess.DEVNULL, stdout=launcher.slave)
     try:
         time.sleep(0.2)
@@ -247,7 +268,7 @@ with tempfile.TemporaryDirectory() as work:
     # each case in its own process, so that one that hangs cannot hide the others
     context = multiprocessing.get_context("fork")
     for case in (nonblocking_stdout, interrupted_write, busy_guest_input, guest_blocked_on_output,
-                 queued_output_at_exit, writer_left_behind):
+                 queued_output_at_exit, signals_after_exit, writer_left_behind):
         print(f"RUN {case.__name__}", flush=True)
         process = context.Process(target=run, args=(case,))
         process.start()

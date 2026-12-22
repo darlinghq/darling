@@ -1282,8 +1282,14 @@ static void signalHandler(int signo)
 	if (pty_master == -1 && signo == SIGINT)
 		forwarded = SIGTERM;
 
-	// The guest gets the signal even when the launcher goes away.
-	pushShellspawnCommandData(_shSockfd, SHELLSPAWN_SIGNAL, &forwarded, sizeof(forwarded));
+	// The guest gets the signal even when the launcher goes away. shellspawn closes the socket once the
+	// guest has ended; that is no error here, as shellLoop() may still be passing on the last output.
+	char command[sizeof(struct shellspawn_cmd) + sizeof(forwarded)];
+	struct shellspawn_cmd header = { .cmd = SHELLSPAWN_SIGNAL, .data_length = sizeof(forwarded) };
+
+	memcpy(command, &header, sizeof(header));
+	memcpy(command + sizeof(header), &forwarded, sizeof(forwarded));
+	send(_shSockfd, command, sizeof(command), MSG_NOSIGNAL);
 
 	if (terminate)
 	{
