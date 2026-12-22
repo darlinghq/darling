@@ -57,9 +57,24 @@ add_framework(ImageCaptureCore
         src/ICScannerFunctionalUnitProps.m
         src/ICScannerProperties.m
         src/ICScannerDevice.m
+        # All use of SANE, on one queue of its own
+        src/ICScannerBackend.m
+        ../ScannerSupport/SANEScanner.m
 
     DEPENDENCIES
         system
         objc
+        CoreFoundation
+        CoreServices
         Foundation
+        CoreGraphics
+        ImageIO
 )
+
+# The SANE glue of the backend: the host adapter's header and the loader's calls. Its functions stay private.
+target_include_directories(ImageCaptureCore PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/host-sane
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ScannerSupport
+)
+set_source_files_properties(../ScannerSupport/SANEScanner.m src/ICScannerBackend.m PROPERTIES COMPILE_OPTIONS -fvisibility=hidden)

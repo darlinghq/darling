@@ -77,7 +77,7 @@
   "fw-IOBluetooth": {"dirs": ["src/frameworks/IOBluetooth"], "deps": []},
   "fw-IOBluetoothUI": {"dirs": ["src/frameworks/IOBluetoothUI"], "deps": []},
   "fw-IOSurface": {"dirs": ["src/frameworks/IOSurface"], "deps": ["IOKitUser"]},
-  "fw-ImageCaptureCore": {"dirs": ["src/frameworks/ImageCaptureCore"], "deps": []},
+  "fw-ImageCaptureCore": {"dirs": ["src/frameworks/ImageCaptureCore"], "deps": ["gui-cluster"]},
   "fw-InputMethodKit": {"dirs": ["src/frameworks/InputMethodKit"], "deps": []},
   "fw-InstantMessage": {"dirs": ["src/frameworks/InstantMessage"], "deps": []},
   "fw-JavaRuntimeSupport": {"dirs": ["src/frameworks/JavaRuntimeSupport"], "deps": []},
