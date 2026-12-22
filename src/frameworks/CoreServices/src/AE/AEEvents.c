@@ -596,12 +596,6 @@ OSErr AEManagerInfo(AEKeyword keyword, long* result)
 	}
 }
 
-// There is no object resolution here, so no token disposal function either: a token is a descriptor.
-OSErr AEDisposeToken(AEDesc* theToken)
-{
-	return AEDisposeDesc(theToken);
-}
-
 // --- Connection to launchservicesd ---
 
 #if LSD_USE_MACH_TRANSPORT
