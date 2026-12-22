@@ -27,6 +27,7 @@ add_framework(DesktopServicesPriv
 		src/Classes.m
 		src/Data.m
 		src/FunctionsA.m
+		src/FunctionsB.m
 
 	DEPENDENCIES
 		system
