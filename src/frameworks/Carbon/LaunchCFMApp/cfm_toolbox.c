@@ -36,7 +36,7 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 const char *const cfm_toolbox_carbon_names[] = {
 	"EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "CopyWindowTitleAsCFString",
-	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlData", "PBGetFCBInfoSync", "TextWidth",
+	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlFontStyle", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
@@ -350,15 +350,13 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_update_dialog)
 	return carbon(env, "UpdateDialog", "DrawDialog", a, &ignored);
 }
 
-/* SetControlFontStyle(control, style): SetControlData of the whole control with the font style tag and the 24 bytes of
-   the ControlFontStyleRec, as the Appearance Manager's call became (GUESS T20). The OSErr is the short of the status. */
-enum { CONTROL_ENTIRE = 0, CONTROL_FONT_STYLE_TAG = 0x666F6E74u /* 'font' */, CONTROL_FONT_STYLE_SIZE = 24 };
-
+/* SetControlFontStyle(control, style): Darling's own, which takes the guest's ControlFontStyleRec as it is (GUESS
+   T20). The OSErr is the short of the status. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_control_font_style)
 {
-	uint32_t a[CFM_INVOKE_ARGS] = { args[0], CONTROL_ENTIRE, CONTROL_FONT_STYLE_TAG, CONTROL_FONT_STYLE_SIZE, args[1] };
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1] };
 	uint32_t status;
-	const char *m = carbon(env, "SetControlFontStyle", "SetControlData", a, &status);
+	const char *m = carbon(env, "SetControlFontStyle", "SetControlFontStyle", a, &status);
 
 	if (m == NULL)
 		*result = (uint32_t)(int32_t)(int16_t)low16(status);
