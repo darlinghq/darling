@@ -7,6 +7,9 @@
 #import <PDFKit/PDFKit.h>
 #include <stdio.h>
 
+// The test reads every constant, whatever its availability.
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
 #define ROW(constant, expected) #constant, &constant, expected
 
 static const struct {
@@ -49,6 +52,42 @@ static const struct {
 	{ROW(PDFAnnotationKeyWidgetRotation, @"/R")},
 	{ROW(PDFAnnotationKeyWidgetTextLabelUI, @"/TU")},
 	{ROW(PDFAnnotationKeyWidgetValue, @"/V")},
+	{ROW(kPDFAnnotationKey_Action, @"/A")},
+	{ROW(kPDFAnnotationKey_AdditionalActions, @"/AA")},
+	{ROW(kPDFAnnotationKey_AppearanceDictionary, @"/AP")},
+	{ROW(kPDFAnnotationKey_AppearanceState, @"/AS")},
+	{ROW(kPDFAnnotationKey_Border, @"/Border")},
+	{ROW(kPDFAnnotationKey_BorderStyle, @"/BS")},
+	{ROW(kPDFAnnotationKey_Color, @"/C")},
+	{ROW(kPDFAnnotationKey_Contents, @"/Contents")},
+	{ROW(kPDFAnnotationKey_Date, @"/M")},
+	{ROW(kPDFAnnotationKey_DefaultAppearance, @"/DA")},
+	{ROW(kPDFAnnotationKey_Destination, @"/Dest")},
+	{ROW(kPDFAnnotationKey_Flags, @"/F")},
+	{ROW(kPDFAnnotationKey_HighlightingMode, @"/H")},
+	{ROW(kPDFAnnotationKey_IconName, @"/Name")},
+	{ROW(kPDFAnnotationKey_Inklist, @"/Inklist")},
+	{ROW(kPDFAnnotationKey_InteriorColor, @"/IC")},
+	{ROW(kPDFAnnotationKey_LineEndingStyles, @"/LE")},
+	{ROW(kPDFAnnotationKey_LinePoints, @"/L")},
+	{ROW(kPDFAnnotationKey_Name, @"/NM")},
+	{ROW(kPDFAnnotationKey_Open, @"/Open")},
+	{ROW(kPDFAnnotationKey_Page, @"/P")},
+	{ROW(kPDFAnnotationKey_Parent, @"/Parent")},
+	{ROW(kPDFAnnotationKey_Popup, @"/Popup")},
+	{ROW(kPDFAnnotationKey_QuadPoints, @"/QuadPoints")},
+	{ROW(kPDFAnnotationKey_Quadding, @"/Q")},
+	{ROW(kPDFAnnotationKey_Rect, @"/Rect")},
+	{ROW(kPDFAnnotationKey_Subtype, @"/Subtype")},
+	{ROW(kPDFAnnotationKey_TextLabel, @"/T")},
+	{ROW(kPDFAnnotationKey_WidgetAppearanceDictionary, @"/MK")},
+	{ROW(kPDFAnnotationKey_WidgetDefaultValue, @"/DV")},
+	{ROW(kPDFAnnotationKey_WidgetFieldFlags, @"/Ff")},
+	{ROW(kPDFAnnotationKey_WidgetFieldType, @"/FT")},
+	{ROW(kPDFAnnotationKey_WidgetMaxLen, @"/MaxLen")},
+	{ROW(kPDFAnnotationKey_WidgetOptions, @"/Opt")},
+	{ROW(kPDFAnnotationKey_WidgetTextLabelUI, @"/TU")},
+	{ROW(kPDFAnnotationKey_WidgetValue, @"/V")},
 };
 
 int main(void)

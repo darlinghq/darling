@@ -79,6 +79,42 @@ PDFKIT_EXPORT PDFAnnotationKey PDFAnnotationKeyWidgetRolloverCaption API_AVAILAB
 PDFKIT_EXPORT PDFAnnotationKey PDFAnnotationKeyWidgetRotation API_AVAILABLE(macos(10.13));
 PDFKIT_EXPORT PDFAnnotationKey PDFAnnotationKeyWidgetTextLabelUI API_AVAILABLE(macos(10.13));
 PDFKIT_EXPORT PDFAnnotationKey PDFAnnotationKeyWidgetValue API_AVAILABLE(macos(10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Action API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_AdditionalActions API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_AppearanceDictionary API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_AppearanceState API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Border API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_BorderStyle API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Color API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Contents API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Date API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_DefaultAppearance API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Destination API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Flags API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_HighlightingMode API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_IconName API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Inklist API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_InteriorColor API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_LineEndingStyles API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_LinePoints API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Name API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Open API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Page API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Parent API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Popup API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_QuadPoints API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Quadding API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Rect API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_Subtype API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_TextLabel API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetAppearanceDictionary API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetDefaultValue API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetFieldFlags API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetFieldType API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetMaxLen API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetOptions API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetTextLabelUI API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
+PDFKIT_EXPORT PDFAnnotationKey kPDFAnnotationKey_WidgetValue API_DEPRECATED("Use PDFAnnotationKey constant instead.", macos(10.12, 10.13));
 
 @interface PDFAnnotation : NSObject
 
