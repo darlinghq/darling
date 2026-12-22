@@ -24,6 +24,7 @@
 #ifndef _Accelerate_vImage_H_
 #define _Accelerate_vImage_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -113,6 +114,9 @@ enum {
 typedef uint8_t Pixel_8;
 typedef float Pixel_F;
 typedef uint8_t Pixel_8888[4];
+typedef uint16_t Pixel_ARGB_16U[4];
+typedef int16_t Pixel_ARGB_16S[4];
+typedef float Pixel_FFFF[4];
 
 // A pixel format that CoreGraphics can describe. colorSpace NULL means the device RGB colour space (the sRGB
 // primaries and curve); version must be 0; decode is NULL or two values per colour component.
@@ -367,6 +371,28 @@ VIMAGE_PF vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
     const uint8_t permuteMap[4],
     const uint8_t alpha,
     vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+
+// ---- flatten and clip (Conversion.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImageFlatten_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8888 backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8888 backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_ARGB_16U backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBA16U(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_ARGB_16U backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_ARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_ARGB_16S backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBA16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_ARGB_16S backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBAFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_ARGB8888ToRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8888 backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBA8888ToRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8888 backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_BGRA8888ToRGB888(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_8888 backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_ARGBFFFFToRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_RGBAFFFFToRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageFlatten_BGRAFFFFToRGBFFF(const vImage_Buffer *src, const vImage_Buffer *dest, const Pixel_FFFF backgroundColor, bool isImagePremultiplied, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClip_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat, Pixel_F minFloat, vImage_Flags flags);
+#define vImageFlatten_BGRA8888ToBGR888(src, dest, color, premultiplied, flags) vImageFlatten_RGBA8888ToRGB888((src), (dest), (color), (premultiplied), (flags))
+#define vImageFlatten_RGBA8888ToBGR888(src, dest, color, premultiplied, flags) vImageFlatten_BGRA8888ToRGB888((src), (dest), (color), (premultiplied), (flags))
+#define vImageFlatten_BGRAFFFFToBGRFFF(src, dest, color, premultiplied, flags) vImageFlatten_RGBAFFFFToRGBFFF((src), (dest), (color), (premultiplied), (flags))
+#define vImageFlatten_RGBAFFFFToBGRFFF(src, dest, color, premultiplied, flags) vImageFlatten_BGRAFFFFToRGBFFF((src), (dest), (color), (premultiplied), (flags))
 
 // ---- CoreVideo image format and converter utilities
 
