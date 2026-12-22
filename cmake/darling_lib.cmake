@@ -246,7 +246,7 @@ FUNCTION(add_circular name)
 	foreach(dep ${CIRCULAR_UPWARD})
 		#get_property(lib_location TARGET ${dep} PROPERTY LOCATION_${CMAKE_BUILD_TYPE})
 		#set_property(TARGET "${name}" APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-upward_library,${lib_location}")
-		target_link_libraries("${name}" PRIVATE -Wl,-upward_library,$<TARGET_FILE:${dep}_firstpass>)
+		target_link_libraries("${name}" PRIVATE "-Wl,-upward_library,\"$<TARGET_FILE:${dep}_firstpass>\"")
 		add_dependencies("${name}" "${dep}_firstpass")
 	endforeach(dep)
 	

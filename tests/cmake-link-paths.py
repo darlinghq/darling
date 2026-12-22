@@ -41,6 +41,8 @@ add_darling_object_library(objects a.c)
 add_library(fat SHARED a.c)
 make_fat(fat)
 add_darling_executable(both ARCHS i386 x86_64 SOURCES a.c)
+add_circular(below SOURCES a.c)
+add_circular(above SOURCES a.c UPWARD below)
 '''
 
 def record(modules, source, generator):
@@ -76,6 +78,8 @@ def check(calls, source, generator):
             sys.exit('[%s] missing argument %r' % (generator, wanted))
     if sum(a.startswith('-Wl,-dylib_file,') and source in a for a in args) < 160:
         sys.exit('[%s] the -dylib_file arguments are missing' % generator)
+    if not any(a.startswith('-Wl,-upward_library,' + build) for a in args):
+        sys.exit('[%s] the upward library is missing' % generator)
     # the object library, make_fat() and the two-slice executable each name the directory of lipo
     for target in ('objects.dir', 'fat.dir', 'both.dir'):
         if not any(c[0] == 'compile' and target in c[1] and misc in c for c in calls):
