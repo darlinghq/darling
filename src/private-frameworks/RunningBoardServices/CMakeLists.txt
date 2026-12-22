@@ -17,7 +17,7 @@ add_framework(RunningBoardServices
 	CURRENT_VERSION
 	PRIVATE
 	VERSION A
-	SOURCES src/RunningBoardServices.m
+	SOURCES src/RunningBoardServices.m src/RBSProcessHandle.m src/RBSProcessMonitor.m
 	DEPENDENCIES system objc Foundation
 )
 

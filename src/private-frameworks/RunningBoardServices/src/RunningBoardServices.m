@@ -3,6 +3,7 @@
  */
 
 #import <RunningBoardServices/RunningBoardServices.h>
+#import "RBSInternal.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
@@ -61,7 +62,7 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 }
 @end
 
-static uint64_t processIdentity(pid_t pid)
+uint64_t RBSProcessUniqueIdentity(pid_t pid)
 {
 	struct proc_uniqidentifierinfo info;
 	return proc_pidinfo(pid, PROC_PIDUNIQIDENTIFIERINFO, 0, &info, sizeof(info)) == sizeof(info)
@@ -83,7 +84,7 @@ static uint64_t processIdentity(pid_t pid)
 
 	RBSTarget *target = [[[self alloc] init] autorelease];
 	target->_pid = pid;
-	target->_identity = processIdentity(pid);
+	target->_identity = RBSProcessUniqueIdentity(pid);
 	target->_environmentIdentifier = [environment copy];
 	return target;
 }
@@ -100,7 +101,7 @@ static uint64_t processIdentity(pid_t pid)
 
 - (BOOL)identifiesLiveProcess
 {
-	return _identity != 0 && _identity == processIdentity(_pid);
+	return _identity != 0 && _identity == RBSProcessUniqueIdentity(_pid);
 }
 
 - (BOOL)isEqual:(id)object
