@@ -326,6 +326,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/architecture.cmake)
+	add_test(NAME darling_vulkan
+		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-vulkan.cmake)
 	add_test(NAME darling_unit
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-unit.cmake)
 	add_test(NAME uttype_newer_constants
@@ -397,19 +399,8 @@ set_property(CACHE ENABLE_METAL PROPERTY STRINGS AUTO ON OFF)
 
 string(TOLOWER "${ENABLE_METAL}" BUILD_METAL)
 
-if(BUILD_METAL STREQUAL "auto")
-	# check if Vulkan and LLVM are available
-	find_program(LLVM_CONFIG_PROGRAM llvm-config)
-	find_package(Vulkan)
-
-	if(LLVM_CONFIG_PROGRAM AND Vulkan_FOUND)
-		set(BUILD_METAL ON)
-		message("Found required libraries; building with Metal support")
-	else()
-		set(BUILD_METAL OFF)
-		message("Did not find required libraries (Vulkan and LLVM); building without Metal support")
-	endif()
-endif()
+include(darling_vulkan)
+darling_select_metal("${BUILD_METAL}" BUILD_METAL)
 
 FindDsymutil()
 find_package(Setcap REQUIRED)
