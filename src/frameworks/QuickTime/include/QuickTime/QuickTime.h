@@ -24,7 +24,10 @@
 #include <MacTypes.h>
 #include <QuickTime/ImageCompression.h>
 #if !__LP64__
+#include <CarbonCore/Components.h>
 #include <CarbonCore/Files.h>
+#include <HIToolbox/Events.h>
+#include <QD/QD.h>
 #endif
 
 #ifdef __cplusplus
@@ -250,6 +253,123 @@ OSErr OpenMovieFile(const FSSpec *fileSpec, short *resRefNum, SInt8 permission);
 OSErr CloseMovieFile(short resRefNum);
 #endif
 
+
+#if !__LP64__
+/* The movie controller (Inside Macintosh: QuickTime Components). */
+typedef ComponentInstance MovieController;
+
+typedef Boolean (*MCActionFilterProcPtr)(MovieController mc, short *action,
+                                         void *params);
+typedef Boolean (*MCActionFilterWithRefConProcPtr)(MovieController mc,
+    short action, void *params, long refCon);
+typedef MCActionFilterProcPtr MCActionFilterUPP;
+typedef MCActionFilterWithRefConProcPtr MCActionFilterWithRefConUPP;
+
+/* NewMovieController and MCPositionController flags. */
+enum {
+    mcTopLeftMovie = 1 << 0,
+    mcScaleMovieToFit = 1 << 1,
+    mcWithBadge = 1 << 2,
+    mcNotVisible = 1 << 3,
+    mcWithFrame = 1 << 4,
+    mcPositionDontInvalidate = 1 << 5
+};
+
+/* MCGetControllerInfo flags. */
+enum {
+    mcInfoUndoAvailable = 1 << 0,
+    mcInfoCutAvailable = 1 << 1,
+    mcInfoCopyAvailable = 1 << 2,
+    mcInfoPasteAvailable = 1 << 3,
+    mcInfoClearAvailable = 1 << 4,
+    mcInfoHasSound = 1 << 5,
+    mcInfoIsPlaying = 1 << 6,
+    mcInfoIsLooping = 1 << 7,
+    mcInfoIsInPalindrome = 1 << 8,
+    mcInfoEditingEnabled = 1 << 9
+};
+
+/* Movie controller actions. */
+enum {
+    mcActionIdle = 1,
+    mcActionDraw = 2,
+    mcActionActivate = 3,
+    mcActionDeactivate = 4,
+    mcActionMouseDown = 5,
+    mcActionKey = 6,
+    mcActionPlay = 8,
+    mcActionGoToTime = 12,
+    mcActionSetVolume = 14,
+    mcActionGetVolume = 15,
+    mcActionStep = 18,
+    mcActionSetLooping = 21,
+    mcActionGetLooping = 22,
+    mcActionSetLoopIsPalindrome = 23,
+    mcActionGetLoopIsPalindrome = 24,
+    mcActionSetGrowBoxBounds = 25,
+    mcActionControllerSizeChanged = 26,
+    mcActionSetKeysEnabled = 32,
+    mcActionGetKeysEnabled = 33,
+    mcActionSetPlaySelection = 34,
+    mcActionGetPlaySelection = 35,
+    mcActionSetFlags = 38,
+    mcActionGetFlags = 39,
+    mcActionGetPlayRate = 42,
+    mcActionMovieClick = 45,
+    mcActionSuspend = 46,
+    mcActionResume = 47
+};
+
+#define MCGetMovie(mc) MCGetIndMovie(mc, 0)
+
+MovieController NewMovieController(Movie theMovie, const Rect *movieRect,
+                                   SInt32 someFlags);
+void DisposeMovieController(MovieController mc);
+ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
+                           WindowRef movieWindow, Point where);
+ComponentResult MCRemoveMovie(MovieController mc);
+Movie MCGetIndMovie(MovieController mc, short index);
+ComponentResult MCMovieChanged(MovieController mc, Movie theMovie);
+ComponentResult MCIsPlayerEvent(MovieController mc, const EventRecord *e);
+ComponentResult MCDoAction(MovieController mc, short action, void *params);
+ComponentResult MCIdle(MovieController mc);
+ComponentResult MCDraw(MovieController mc, WindowRef window);
+ComponentResult MCActivate(MovieController mc, WindowRef window,
+                           Boolean activate);
+ComponentResult MCKey(MovieController mc, SInt8 key, SInt32 modifiers);
+ComponentResult MCClick(MovieController mc, WindowRef window, Point where,
+                        SInt32 when, SInt32 modifiers);
+ComponentResult MCSetActionFilter(MovieController mc,
+                                  MCActionFilterUPP filter);
+ComponentResult MCSetActionFilterWithRefCon(MovieController mc,
+    MCActionFilterWithRefConUPP filter, long refCon);
+MCActionFilterUPP NewMCActionFilterUPP(MCActionFilterProcPtr proc);
+MCActionFilterWithRefConUPP NewMCActionFilterWithRefConUPP(
+    MCActionFilterWithRefConProcPtr proc);
+void DisposeMCActionFilterUPP(MCActionFilterUPP upp);
+void DisposeMCActionFilterWithRefConUPP(MCActionFilterWithRefConUPP upp);
+ComponentResult MCSetControllerBoundsRect(MovieController mc,
+                                          const Rect *bounds);
+ComponentResult MCGetControllerBoundsRect(MovieController mc, Rect *bounds);
+RgnHandle MCGetControllerBoundsRgn(MovieController mc);
+RgnHandle MCGetWindowRgn(MovieController mc, WindowRef window);
+ComponentResult MCPositionController(MovieController mc, const Rect *movieRect,
+                                     const Rect *controllerRect,
+                                     SInt32 someFlags);
+ComponentResult MCSetControllerPort(MovieController mc, CGrafPtr port);
+CGrafPtr MCGetControllerPort(MovieController mc);
+ComponentResult MCSetVisible(MovieController mc, Boolean visible);
+ComponentResult MCGetVisible(MovieController mc);
+ComponentResult MCSetControllerAttached(MovieController mc, Boolean attach);
+ComponentResult MCIsControllerAttached(MovieController mc);
+ComponentResult MCGetControllerInfo(MovieController mc, SInt32 *someFlags);
+ComponentResult MCEnableEditing(MovieController mc, Boolean enabled);
+ComponentResult MCIsEditingEnabled(MovieController mc);
+
+OSErr PrerollMovie(Movie theMovie, TimeValue time, Fixed rate);
+OSErr NewMovieFromHandle(Movie *theMovie, Handle h, short newMovieFlags,
+                         Boolean *dataRefWasChanged);
+#endif
 
 #ifdef __cplusplus
 }
@@ -712,11 +832,15 @@ void* DisposeICMProgressUPP(void);
 void* DisposeImageCodecDrawBandCompleteUPP(void);
 void* DisposeImageCodecMPDrawBandUPP(void);
 void* DisposeImageCodecTimeTriggerUPP(void);
+#if __LP64__
 void* DisposeMCActionFilterUPP(void);
 void* DisposeMCActionFilterWithRefConUPP(void);
+#endif
 void* DisposeMCActionNotificationUPP(void);
 void* DisposeMatte(void);
+#if __LP64__
 void* DisposeMovieController(void);
+#endif
 void* DisposeMovieDrawingCompleteUPP(void);
 void* DisposeMovieEditState(void);
 void* DisposeMovieExecuteWiredActionsUPP(void);
@@ -1761,63 +1885,93 @@ void* IsScrapMovie(void);
 void* LoadMediaIntoRam(void);
 void* LoadTrackIntoRam(void);
 void* LockRemapTable(void);
+#if __LP64__
 void* MCActivate(void);
+#endif
 void* MCAddMovieSegment(void);
 void* MCAdjustCursor(void);
 void* MCClear(void);
+#if __LP64__
 void* MCClick(void);
+#endif
 void* MCCopy(void);
 void* MCCountMovies(void);
 void* MCCut(void);
+#if __LP64__
 void* MCDoAction(void);
 void* MCDraw(void);
+#endif
 void* MCDrawBadge(void);
 void* MCDrawControllerWithCGContext(void);
+#if __LP64__
 void* MCEnableEditing(void);
+#endif
 void* MCGetClip(void);
+#if __LP64__
 void* MCGetControllerBoundsRect(void);
 void* MCGetControllerBoundsRgn(void);
 void* MCGetControllerInfo(void);
 void* MCGetControllerPort(void);
+#endif
 void* MCGetCurrentTime(void);
 void* MCGetDoActionsProc(void);
+#if __LP64__
 void* MCGetIndMovie(void);
+#endif
 void* MCGetInterfaceElement(void);
 void* MCGetMenuString(void);
+#if __LP64__
 void* MCGetVisible(void);
 void* MCGetWindowRgn(void);
+#endif
 void* MCHandleEvent(void);
+#if __LP64__
 void* MCIdle(void);
+#endif
 void* MCInvalidate(void);
+#if __LP64__
 void* MCIsControllerAttached(void);
 void* MCIsEditingEnabled(void);
 void* MCIsPlayerEvent(void);
 void* MCKey(void);
 void* MCMovieChanged(void);
+#endif
 void* MCNewAttachedController(void);
 void* MCNewControllerFromFile(void);
 void* MCPaste(void);
+#if __LP64__
 void* MCPositionController(void);
+#endif
 void* MCPtInController(void);
 void* MCRemoveAMovie(void);
 void* MCRemoveAllMovies(void);
+#if __LP64__
 void* MCRemoveMovie(void);
 void* MCSetActionFilter(void);
 void* MCSetActionFilterWithRefCon(void);
+#endif
 void* MCSetBadgePict(void);
 void* MCSetClip(void);
+#if __LP64__
 void* MCSetControllerAttached(void);
 void* MCSetControllerBoundsRect(void);
+#endif
 void* MCSetControllerCapabilities(void);
 void* MCSetControllerNeedsDisplayCallback(void);
+#if __LP64__
 void* MCSetControllerPort(void);
+#endif
 void* MCSetDuration(void);
 void* MCSetIdleManager(void);
 void* MCSetMouseStateCallback(void);
+#if __LP64__
 void* MCSetMovie(void);
+#endif
 void* MCSetUpEditMenu(void);
 void* MCSetViewTranslationCallback(void);
+#if __LP64__
 void* MCSetVisible(void);
+#endif
 void* MCTranslatePointInView(void);
 void* MCTrimMovieSegment(void);
 void* MCUndo(void);
@@ -2455,10 +2609,14 @@ void* NewImageCodecDrawBandCompleteUPP(void);
 void* NewImageCodecMPDrawBandUPP(void);
 void* NewImageCodecTimeTriggerUPP(void);
 void* NewImageGWorld(void);
+#if __LP64__
 void* NewMCActionFilterUPP(void);
 void* NewMCActionFilterWithRefConUPP(void);
+#endif
 void* NewMCActionNotificationUPP(void);
+#if __LP64__
 void* NewMovieController(void);
+#endif
 void* NewMovieDrawingCompleteUPP(void);
 void* NewMovieEditState(void);
 void* NewMovieExecuteWiredActionsUPP(void);
@@ -2474,7 +2632,9 @@ void* NewMovieFromDataRef(void);
 #if __LP64__
 void* NewMovieFromFile(void);
 #endif
+#if __LP64__
 void* NewMovieFromHandle(void);
+#endif
 void* NewMovieFromProperties(void);
 void* NewMovieFromScrap(void);
 void* NewMovieFromStorage(void);
@@ -2617,9 +2777,7 @@ void* PluginHelperTarget(void);
 void* PluginHelperVersion(void);
 void* PrePrerollMovie(void);
 void* PreflightMovie(void);
-#if !__LP64__
-OSErr PrerollMovie(Movie theMovie, TimeValue time, Fixed rate);
-#else
+#if __LP64__
 void* PrerollMovie(void);
 #endif
 void* PreviewEvent(void);
