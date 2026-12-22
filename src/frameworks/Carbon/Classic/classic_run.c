@@ -944,7 +944,11 @@ static int pump(struct run *r, struct tstate *t)
 		case M68K_EVENT_RETURN:
 			return PUMP_RETURN;
 		case M68K_EVENT_POLL:
+			/* the refresh runs Darling's run loop and flushes the windows' ports, which read the program's handles: a 24-bit program's
+			   master pointers carry their flag bytes here, as they do around a trap, so they are the zone's for the duration */
+			classic_mirror_before_screen(&r->l->mirror, 0);
 			classic_events_refresh_keymap();
+			classic_mirror_after_screen(&r->l->mirror, 0);
 			engine_yield(r);
 			continue;
 		case M68K_EVENT_HALT:

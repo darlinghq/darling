@@ -288,6 +288,7 @@ static NSString *FinderFolderKey(NSURL *url)
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Get Info" action:@selector(getInfo:) keyEquivalent:@"i"];
     [file addItemWithTitle:@"Rename" action:@selector(rename:) keyEquivalent:@""];
+    [file addItemWithTitle:@"Duplicate" action:@selector(duplicate:) keyEquivalent:@"d"];
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Move to Trash" action:@selector(moveToTrash:)
              keyEquivalent:[NSString stringWithFormat:@"%C", (unichar) NSBackspaceCharacter]];

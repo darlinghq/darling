@@ -383,12 +383,19 @@ static void put_global(const char *name, void *value)
 		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
 }
 
-/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
-   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
-   WMgrPort names it from then on. */
+/* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
+   Toolbox Essentials, Window Manager, "Initializing the Window Manager"; MacWindows.c). The port takes memory of the
+   application's heap, so it is made here, during the application's initial heap setup. */
 void classic_windows_init(void)
 {
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
+	/* The Window Manager creates its port through QuickDraw port initialization, which makes the new port current. */
+	classic_SetPort(port);
 }
 
 void classic_GetWMgrPort(void *port_out)

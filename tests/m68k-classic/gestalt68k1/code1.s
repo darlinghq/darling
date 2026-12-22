@@ -63,6 +63,11 @@ main:
 	.word _Gestalt
 	move.l a0,G_RECORD + R_SYSV_RESP(a5)
 
+	move.l #0x76657273,d0		| 'vers': the Gestalt Manager's own version
+	.word _Gestalt
+	move.w d0,G_RECORD + R_E_VERS(a5)
+	move.l a0,G_RECORD + R_VERS_RESP(a5)
+
 	bsr write_result
 	.word _ExitToShell
 

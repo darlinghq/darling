@@ -494,4 +494,83 @@ else
 fi
 quit_finder
 
+# archives, context menus and Get Info. Window C holds a.txt, an archive, b.txt and a folder, at the first four icon places
+# The item menu opens at the pointer, its rows about 19 points apart, the first 14 points below the pointer.
+mkdir -p "$work/C/dir"
+echo a >"$work/C/a.txt"
+echo b >"$work/C/b.txt"
+python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("inside.txt", "inside\n"); z.close()' "$work/C/arch.zip"
+quit_finder
+guest open-c "open '$gw/C'"
+if [ "$(rc open-c)" = 0 ] && window C 30; then
+	place 100 100
+	cwid=$WID
+	read -r ax ay <<<"$(at "$(item_x 0)" $item_up)"
+	# double click on an archive: Archive Utility expands it next to the archive
+	WID=$cwid
+	read -r bx by <<<"$(at "$(item_x 1)" $item_up)"
+	dpress "$bx" "$by"
+	if waitfor 60 "$work/C/inside.txt"; then pass "double click on an archive expands it"; else fail "double click on an archive: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+	screen after-archive
+	keep after-archive
+
+	# Get Info: Command-I on the selected item opens a window titled with its name
+	WID=$cwid
+	press "$ax" "$ay"
+	if [ $display = x11 ]; then
+		key cmd+i
+		if window "a.txt Info" 15; then
+			shot get-info
+			keep get-info
+			pass "get info: the window opens"
+			key cmd+w
+			if window_gone "a.txt Info" 10; then pass "get info: the window closes"; else fail "get info: the window stays"; fi
+		else
+			fail "get info: no window titled a.txt Info"
+		fi
+	else
+		# the panel is not a window of the compositor's tree on Wayland: it is seen on the screen, and closed with the
+		# keys it gets directly (key would give the keyboard to the folder window)
+		screen before-info
+		key cmd+i
+		sleep 2
+		screen get-info
+		keep get-info
+		if differ before-info get-info; then pass "get info: the window opens"; else fail "get info: nothing opened"; fi
+		wtype -M logo -k w -m logo
+		sleep 2
+		screen after-info
+		if differ get-info after-info; then pass "get info: the window closes"; else fail "get info: the window stays"; fi
+	fi
+
+	# the item menu
+	WID=$cwid
+	screen before-menu
+	rpress "$ax" "$ay"
+	screen menu-item
+	keep menu-item
+	if differ before-menu menu-item; then pass "context menu: the item menu opens"; else fail "context menu: the screen is the same after the right click"; fi
+	# Open With, the second row, opens its submenu of applications
+	press $((ax + 40)) $((ay + 33))
+	screen menu-open-with
+	keep menu-open-with
+	if differ menu-item menu-open-with; then pass "context menu: Open With opens its submenu"; else fail "context menu: Open With shows no submenu"; fi
+	# Duplicate, the seventh row
+	press $((ax + 40)) $((ay + 133))
+	if waitfor 15 "$work/C/a copy.txt"; then pass "context menu: Duplicate"; else fail "context menu: Duplicate: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+
+	# the window background: New Folder, the first row
+	WID=$cwid
+	rpress $((ax + 400)) $((ay + 250))
+	screen menu-background
+	keep menu-background
+	press $((ax + 440)) $((ay + 264))
+	if waitfor 15 "$work/C/untitled folder"; then pass "context menu: New Folder in the background menu"; else fail "context menu: New Folder: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	key Escape
+else
+	fail "context menu: no window C: $(outputs open-c)"
+fi
+quit_finder
+
 [ $failures = 0 ]

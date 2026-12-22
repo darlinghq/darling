@@ -14,6 +14,9 @@
 #include "classic_glue.h"
 #include "classic_sounddrv.h"
 
+/* fixed addresses below 4 GiB, since MAP_32BIT exists only on x86-64 */
+enum { LOW_AT = 0x30000000, LOW2_AT = 0x30100000 };
+
 static int checks, failures;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("FAIL: %s\n", name); failures++; } } while (0)
 
@@ -207,11 +210,11 @@ int main(void)
 
 	/* the calls: parameter blocks in low memory (the record's address is a 32-bit field) */
 	{
-		uint8_t *low = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+		uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 		uint8_t *pb = low, *pc = low + 128, *srec = low + 256;
 		unsigned t, loud = 0;
 
-		if (low == MAP_FAILED) {
+		if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
 			printf("SKIP: no low memory\n");
 			return 77;
 		}
@@ -297,13 +300,13 @@ int main(void)
 	/* the hardware reads the main sound buffer that SoundBase points to, whoever wrote it: a program that fills it itself (a 440 Hz square wave, the
 	   high byte of each of the 370 words, a new run every tick) is heard at the sink, scaled by SdVolume, and a program with SoundBase 0 cannot hurt low memory */
 	{
-		uint8_t *low = mmap(NULL, 65536 * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+		uint8_t *low = mmap((void *)(uintptr_t)LOW2_AT, 65536 * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 		struct classic_glue_env e;
 		uint8_t *buffer;
 		unsigned t, hi = 0, lo = 255;
 		size_t phase = 0;
 
-		if (low == MAP_FAILED) {
+		if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW2_AT) {
 			printf("SKIP: no low memory\n");
 			return 77;
 		}

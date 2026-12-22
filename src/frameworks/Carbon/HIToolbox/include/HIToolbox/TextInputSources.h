@@ -54,6 +54,7 @@ extern TISInputSourceRef TISCopyCurrentKeyboardLayoutInputSource(void);
 extern TISInputSourceRef TISCopyCurrentKeyboardInputSource(void);
 extern TISInputSourceRef TISCopyCurrentASCIICapableKeyboardInputSource(void);
 extern TISInputSourceRef TISCopyCurrentASCIICapableKeyboardLayoutInputSource(void);
+extern TISInputSourceRef TISCopyInputMethodKeyboardLayoutOverride(void);
 extern TISInputSourceRef TISCopyInputSourceForLanguage(CFStringRef language);
 
 extern OSStatus TISSelectInputSource(TISInputSourceRef inputSource);

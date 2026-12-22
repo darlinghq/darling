@@ -63,7 +63,10 @@ void* _MGWriteCache(void);
 @class NSString;
 
 id MobileGestalt_get_current_device(void);
+NSString *MobileGestalt_copy_hardwarePlatform_obj(id device);
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device);
+NSString *MobileGestalt_copy_marketingSOCNameString_obj(id device);
+NSString *MobileGestalt_copy_physicalHardwareNameString_obj(id device);
 NSString *MobileGestalt_copy_productType_obj(id device);
 NSString *MobileGestalt_copy_supplementalBuildVersion_obj(id device);
 NSString *MobileGestalt_copy_uniqueDeviceID_obj(id device);

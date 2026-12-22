@@ -142,6 +142,8 @@ Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
+// Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
+Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
 // The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none

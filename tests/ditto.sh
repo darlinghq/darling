@@ -164,6 +164,13 @@ if command -v zip >/dev/null 2>&1; then
 	(cd lz && zip -qr ../lz.zip __MACOSX); rm -rf lx; mkdir lx; $DITTO -x -k lz.zip lx >/dev/null 2>&1
 	eq "an AppleDouble entry without its file is dropped without error" "$?" 0
 	[ ! -e lx/__MACOSX/lone/._nofile ] && [ ! -e lx/lone/nofile ] && pass "a lone AppleDouble entry creates no file" || fail "a lone AppleDouble entry creates no file"
+	# AppleDouble data with the Finder information alone (no resource fork entry) is applied, as Apple ditto does
+	rm -rf fz; mkdir -p fz/q fz/__MACOSX/q; echo hi > fz/q/f
+	{ printf '\000\005\026\007\000\002\000\000Mac OS X        \000\001\000\000\000\011\000\000\000\046\000\000\000\040'; printf 'TEXTttxt'; head -c 24 /dev/zero; } > fz/__MACOSX/q/._f
+	(cd fz && zip -qr ../fz.zip q __MACOSX); rm -rf fx; mkdir fx; $DITTO -x -k fz.zip fx >/dev/null 2>&1
+	eq "a Finder-information-only AppleDouble entry is extracted without error" "$?" 0
+	eq "the file with Finder-information-only data is extracted" "$(cat fx/q/f)" hi
+	eq "the Finder information of such an entry is applied" "$(xattr -px com.apple.FinderInfo fx/q/f | tr -d ' \n' | cut -c1-16)" 5445585474747874
 else
 	echo "SKIP invalid AppleDouble zip tests (no zip tool)"
 fi
@@ -236,6 +243,39 @@ $DITTO --arch x86_64 sl-x64 thinplain; cmp -s thinplain sl-x64 && pass "--arch l
 $DITTO --arch arm64 sl-x64 thinother >/dev/null 2>&1; [ ! -e thinother ] && pass "a thin file of another architecture is skipped" || fail "a thin file of another architecture is skipped"
 $DITTO --arch arm64 fat.bin thinnone >/dev/null 2>&1; [ ! -e thinnone ] && pass "a fat file without a requested architecture is skipped" || fail "a fat file without a requested architecture is skipped"
 $DITTO --arch x86_64 z/s/f thintext; eq "--arch leaves other files alone" "$(cat thintext)" data
+
+# ---- AppleDouble files in a source tree ---------------------------------------------------------
+# A regular file named ._* is never copied (observed on macOS 27.3, APFS), whether it holds AppleDouble data
+# of a neighbour, a large resource fork, or anything else, and a ._ file named as the operand creates nothing.
+# Where the file system presents the AppleDouble data as the attributes of the neighbour (Darling's sidecar
+# files, FAT, NFS), those attributes are what arrives in the destination.
+be32() { printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $(($1 >> 24 & 255)) $(($1 >> 16 & 255)) $(($1 >> 8 & 255)) $(($1 & 255)))"; }
+# appledouble FILE FORKSIZE: AppleDouble data with Finder information and a resource fork of FORKSIZE bytes
+appledouble() {
+	{ printf '\000\005\026\007\000\002\000\000Mac OS X        \000\002'
+	  be32 9; be32 50; be32 32; be32 2; be32 82; be32 "$2"
+	  printf 'TEXTttxt'; head -c 24 /dev/zero; head -c "$2" /dev/zero | tr '\000' 'r'; } > "$1"
+}
+rm -rf ad; mkdir -p ad/s/sub ad/s/._dir
+echo text > ad/s/note; : > ad/s/small; : > ad/s/big; : > ad/s/sub/deep
+appledouble ad/s/._small 300
+appledouble ad/s/._big 600000
+appledouble ad/s/sub/._deep 700
+echo junk > ad/s/._junk; echo junk > ad/s/._lone; echo in > ad/s/._dir/f
+cp ad/s/._big ad/big.src; cp ad/s/._small ad/small.src
+t "a tree with AppleDouble files copies" $DITTO --rsrc --extattr ad/s ad/d
+eq "the files are copied" "$(cat ad/d/note)" text
+[ -d ad/d/._dir ] && [ -f ad/d/._dir/f ] && pass "a ._ directory is copied" || fail "a ._ directory is copied"
+[ ! -e ad/d/._junk ] && [ ! -e ad/d/._lone ] && pass "._ files that hold no AppleDouble data are not copied" || fail "._ files that hold no AppleDouble data are not copied"
+cmp -s ad/d/._big ad/big.src && fail "the ._ file of a large resource fork is not copied as it is" || pass "the ._ file of a large resource fork is not copied as it is"
+cmp -s ad/d/._small ad/small.src && fail "the ._ file of a small resource fork is not copied as it is" || pass "the ._ file of a small resource fork is not copied as it is"
+cmp -s ad/d/sub/._deep ad/s/sub/._deep && fail "the ._ file in a subdirectory is not copied as it is" || pass "the ._ file in a subdirectory is not copied as it is"
+if [ -n "$(xattr ad/s/big 2>/dev/null)" ]; then
+	eq "a large resource fork arrives" "$(xattr -px com.apple.ResourceFork ad/d/big | tr -d ' \n' | wc -c | tr -d ' ')" 1200000
+	eq "a small resource fork arrives" "$(xattr -px com.apple.ResourceFork ad/d/small | tr -d ' \n' | wc -c | tr -d ' ')" 600
+fi
+$DITTO ad/s ad/d2; [ ! -e ad/d2/._junk ] && pass "._ files are not copied without options either" || fail "._ files are not copied without options either"
+mkdir ad/d3; $DITTO ad/s/._junk ad/d3; [ -z "$(ls -A ad/d3)" ] && pass "a ._ file given as the source operand creates nothing" || fail "a ._ file given as the source operand creates nothing"
 
 # ---- BOM mode -------------------------------------------------------------------------------
 if command -v mkbom >/dev/null 2>&1 && command -v lsbom >/dev/null 2>&1; then

@@ -50,6 +50,65 @@ NSString *const kABTitleProperty=@"Title";
 NSString *const kABURLsProperty=@"URLs";
 NSString *const kABSuffixProperty = @"Suffix";
 
+// Label strings from a black-box probe on macOS 26.1 (public symbols, dlsym/NSLog).
+// Test: tests/src/addressbook_label_constants.m
+NSString *const kABHomeLabel=@"_$!<Home>!$_";
+NSString *const kABWorkLabel=@"_$!<Work>!$_";
+NSString *const kABOtherLabel=@"_$!<Other>!$_";
+NSString *const kABHomePageLabel=@"_$!<HomePage>!$_";
+NSString *const kABAnniversaryLabel=@"_$!<Anniversary>!$_";
+NSString *const kABAssistantLabel=@"_$!<Assistant>!$_";
+NSString *const kABFatherLabel=@"_$!<Father>!$_";
+NSString *const kABMotherLabel=@"_$!<Mother>!$_";
+NSString *const kABParentLabel=@"_$!<Parent>!$_";
+NSString *const kABBrotherLabel=@"_$!<Brother>!$_";
+NSString *const kABSisterLabel=@"_$!<Sister>!$_";
+NSString *const kABChildLabel=@"_$!<Child>!$_";
+NSString *const kABFriendLabel=@"_$!<Friend>!$_";
+NSString *const kABSpouseLabel=@"_$!<Spouse>!$_";
+NSString *const kABPartnerLabel=@"_$!<Partner>!$_";
+NSString *const kABManagerLabel=@"_$!<Manager>!$_";
+NSString *const kABEmailHomeLabel=@"_$!<Home>!$_";
+NSString *const kABEmailWorkLabel=@"_$!<Work>!$_";
+NSString *const kABAddressHomeLabel=@"_$!<Home>!$_";
+NSString *const kABAddressWorkLabel=@"_$!<Work>!$_";
+NSString *const kABPhoneHomeLabel=@"_$!<Home>!$_";
+NSString *const kABPhoneWorkLabel=@"_$!<Work>!$_";
+NSString *const kABPhoneMobileLabel=@"_$!<Mobile>!$_";
+NSString *const kABPhoneMainLabel=@"_$!<Main>!$_";
+NSString *const kABPhoneiPhoneLabel=@"iPhone";
+
+// Values from a black-box probe on macOS 26.1 (arm64 and x86_64 under Rosetta identical), read with dlsym through AddressBook.
+// Test: tests/addressbook-instant-message-constants.m
+NSString *const kABAIMInstantProperty=@"AIMInstant";
+NSString *const kABICQInstantProperty=@"ICQInstant";
+NSString *const kABJabberInstantProperty=@"JabberInstant";
+NSString *const kABMSNInstantProperty=@"MSNInstant";
+NSString *const kABYahooInstantProperty=@"YahooInstant";
+NSString *const kABAIMHomeLabel=@"_$!<Home>!$_";
+NSString *const kABAIMWorkLabel=@"_$!<Work>!$_";
+NSString *const kABICQHomeLabel=@"_$!<Home>!$_";
+NSString *const kABICQWorkLabel=@"_$!<Work>!$_";
+NSString *const kABJabberHomeLabel=@"_$!<Home>!$_";
+NSString *const kABJabberWorkLabel=@"_$!<Work>!$_";
+NSString *const kABMSNHomeLabel=@"_$!<Home>!$_";
+NSString *const kABMSNWorkLabel=@"_$!<Work>!$_";
+NSString *const kABYahooHomeLabel=@"_$!<Home>!$_";
+NSString *const kABYahooWorkLabel=@"_$!<Work>!$_";
+NSString *const kABAIMMobileMeLabel=@"MobileMe";
+NSString *const kABInstantMessageUsernameKey=@"InstantMessageUsername";
+NSString *const kABInstantMessageServiceKey=@"InstantMessageService";
+NSString *const kABInstantMessageServiceAIM=@"AIMInstant";
+NSString *const kABInstantMessageServiceFacebook=@"FacebookInstant";
+NSString *const kABInstantMessageServiceGaduGadu=@"GaduGaduInstant";
+NSString *const kABInstantMessageServiceGoogleTalk=@"GoogleTalkInstant";
+NSString *const kABInstantMessageServiceICQ=@"ICQInstant";
+NSString *const kABInstantMessageServiceJabber=@"JabberInstant";
+NSString *const kABInstantMessageServiceMSN=@"MSNInstant";
+NSString *const kABInstantMessageServiceQQ=@"QQInstant";
+NSString *const kABInstantMessageServiceSkype=@"SkypeInstant";
+NSString *const kABInstantMessageServiceYahoo=@"YahooInstant";
+
 NSString *const kABPersonFlags=@"ABPersonFlags";
 
 NSString *const kABDeletedRecords=@"ABDeletedRecords";
