@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM55). Tests of this file: tests/src/vimage_convolve_matrix.c.
 // Convolutions of the SDK's vImage Convolution.h. Arithmetic, edge styles and errors follow guest probe G-XM55
 // (Apple's library called in a Darling guest, arm64 only).
 //
@@ -57,6 +60,9 @@
 #define HALF_FLAGS (FLOAT_KERNEL_FLAGS | kvImageLeaveAlphaUnchanged | 0x1000)
 
 typedef enum { SAMPLE_8, SAMPLE_16F, SAMPLE_F } Sample;
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM55). Tests of this file: tests/src/vimage_convolve_matrix.c.
 // The order of the argument checks differs between Apple's functions.
 typedef enum { CHECK_PLANAR, CHECK_ARGB8888, CHECK_SIZED, CHECK_FLOAT_KERNEL, CHECK_16F } Checks;
 typedef enum { BOX, TENT, KERNEL_16, KERNEL_F } Weights;

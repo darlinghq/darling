@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM55). Tests of this file: tests/src/vimage_convolve_matrix.c.
 // Matrix multiplication (the SDK's vImage Transform.h). Arithmetic and errors follow guest probe G-XM55 (Apple's
 // library called in a Darling guest, arm64 only).
 //
@@ -79,6 +82,9 @@ static float reciprocal_of(int32_t divisor) {
     return result * fmaf(-value, result, 2.0f);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM55). Tests of this file: tests/src/vimage_convolve_matrix.c.
 // The pixels after the last full vector of a row. Apple's library computes them differently.
 static bool at_row_end(Form form, vImagePixelCount x, vImagePixelCount width) {
     vImagePixelCount step = form == PLANAR_8 ? 16 : form == ARGB_FFFF ? 4 : form == ARGB_8888 ? 2 : 1;
