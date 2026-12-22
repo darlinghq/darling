@@ -1,0 +1,85 @@
+// CFLAGS: -framework Foundation -framework VideoToolbox
+// Copyright (C) 2026 Darling developers
+//
+// VideoToolbox string constants: the strings are the ones Apple's library holds.
+// Prints OK, or the failures with a non-zero exit status.
+#import <Foundation/Foundation.h>
+#import <VideoToolbox/VideoToolbox.h>
+#include <stdio.h>
+
+// The test reads every constant, whatever its availability.
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
+#define CF_ROW(constant, expected) #constant, &constant, CFSTR(expected)
+
+static const struct {
+	const char *name;
+	const CFStringRef *constant;
+	CFStringRef expected;
+} cfRows[] = {
+	{CF_ROW(kVTCompressionPreset_Balanced, "Balanced")},
+	{CF_ROW(kVTCompressionPreset_HighQuality, "HighQuality")},
+	{CF_ROW(kVTCompressionPreset_HighSpeed, "HighSpeed")},
+	{CF_ROW(kVTCompressionPreset_VideoConferencing, "VideoConferencing")},
+	{CF_ROW(kVTCompressionPropertyKey_AllowOpenGOP, "AllowOpenGOP")},
+	{CF_ROW(kVTCompressionPropertyKey_AlphaChannelMode, "AlphaChannelMode")},
+	{CF_ROW(kVTCompressionPropertyKey_AspectRatio16x9, "AspectRatio16x9")},
+	{CF_ROW(kVTCompressionPropertyKey_BaseLayerBitRateFraction, "BaseLayerBitRateFraction")},
+	{CF_ROW(kVTCompressionPropertyKey_BaseLayerFrameRate, "BaseLayerFrameRate")},
+	{CF_ROW(kVTCompressionPropertyKey_CalculateMeanSquaredError, "CalculateMeanSquaredError")},
+	{CF_ROW(kVTCompressionPropertyKey_CleanAperture, "CleanAperture")},
+	{CF_ROW(kVTCompressionPropertyKey_ConstantQualityFactor, "ConstantQualityFactor")},
+	{CF_ROW(kVTCompressionPropertyKey_Depth, "Depth")},
+	{CF_ROW(kVTCompressionPropertyKey_EnableLTR, "EnableLTR")},
+	{CF_ROW(kVTCompressionPropertyKey_EstimatedAverageBytesPerFrame, "kVTProCodecPropertyKey_AverageBytesPerFrame")},
+	{CF_ROW(kVTCompressionPropertyKey_ExpectedDuration, "ExpectedDuration")},
+	{CF_ROW(kVTCompressionPropertyKey_GammaLevel, "GammaLevel")},
+	{CF_ROW(kVTCompressionPropertyKey_HasLeftStereoEyeView, "HasLeftStereoEyeView")},
+	{CF_ROW(kVTCompressionPropertyKey_HasRightStereoEyeView, "HasRightStereoEyeView")},
+	{CF_ROW(kVTCompressionPropertyKey_HeroEye, "HeroEye")},
+	{CF_ROW(kVTCompressionPropertyKey_HorizontalDisparityAdjustment, "HorizontalDisparityAdjustment")},
+	{CF_ROW(kVTCompressionPropertyKey_ICCProfile, "ICCProfile")},
+	{CF_ROW(kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs, "MVHEVCLeftAndRightViewIDs")},
+	{CF_ROW(kVTCompressionPropertyKey_MVHEVCVideoLayerIDs, "MVHEVCVideoLayerIDs")},
+	{CF_ROW(kVTCompressionPropertyKey_MVHEVCViewIDs, "MVHEVCViewIDs")},
+	{CF_ROW(kVTCompressionPropertyKey_MaximizePowerEfficiency, "MaximizePowerEfficiency")},
+	{CF_ROW(kVTCompressionPropertyKey_MaximumRealTimeFrameRate, "MaximumRealTimeFrameRate")},
+	{CF_ROW(kVTCompressionPropertyKey_MultiPassStorage, "MultiPassStorage")},
+	{CF_ROW(kVTCompressionPropertyKey_NumberOfPendingFrames, "NumberOfPendingFrames")},
+	{CF_ROW(kVTCompressionPropertyKey_OutputBitDepth, "OutputBitDepth")},
+	{CF_ROW(kVTCompressionPropertyKey_PixelBufferPoolIsShared, "PixelBufferPoolIsShared")},
+	{CF_ROW(kVTCompressionPropertyKey_PixelTransferProperties, "PixelTransferProperties")},
+	{CF_ROW(kVTCompressionPropertyKey_PreserveAlphaChannel, "kVTCodecPropertyKey_PreserveAlphaChannel")},
+	{CF_ROW(kVTCompressionPropertyKey_ProgressiveScan, "ProgressiveScan")},
+	{CF_ROW(kVTCompressionPropertyKey_RecommendedParallelizationLimit, "RecommendedParallelizationLimit")},
+	{CF_ROW(kVTCompressionPropertyKey_RecommendedParallelizedSubdivisionMinimumDuration, "RecommendedParallelizedSubdivisionMinimumDuration")},
+	{CF_ROW(kVTCompressionPropertyKey_RecommendedParallelizedSubdivisionMinimumFrameCount, "RecommendedParallelizedSubdivisionMinimumFrameCount")},
+	{CF_ROW(kVTCompressionPropertyKey_SourceFrameCount, "SourceFrameCount")},
+	{CF_ROW(kVTCompressionPropertyKey_StereoCameraBaseline, "StereoCameraBaseline")},
+	{CF_ROW(kVTCompressionPropertyKey_SupportedPresetDictionaries, "SupportedPresetDictionaries")},
+	{CF_ROW(kVTCompressionPropertyKey_SupportsBaseFrameQP, "SupportsBaseFrameQP")},
+	{CF_ROW(kVTCompressionPropertyKey_TargetQualityForAlpha, "TargetQualityForAlpha")},
+	{CF_ROW(kVTCompressionPropertyKey_UsingGPURegistryID, "UsingMetalRegistryID")},
+	{CF_ROW(kVTCompressionPropertyKey_VideoEncoderPixelBufferAttributes, "VideoEncoderPixelBufferAttributes")},
+	{CF_ROW(kVTCompressionPropertyKey_ViewPackingKind, "ViewPackingKind")},
+};
+
+int main(void)
+{
+	int failures = 0;
+
+	@autoreleasepool {
+		for (size_t i = 0; i < sizeof(cfRows) / sizeof(cfRows[0]); i++) {
+			CFStringRef value = *cfRows[i].constant;
+			if (value == NULL || !CFEqual(value, cfRows[i].expected)) {
+				printf("FAIL: %s is \"%s\", expected \"%s\"\n", cfRows[i].name,
+				    value ? [(NSString *)value UTF8String] : "(null)", [(NSString *)cfRows[i].expected UTF8String]);
+				failures++;
+			}
+		}
+	}
+	if (failures == 0) {
+		printf("OK\n");
+	}
+	return failures ? 1 : 0;
+}

@@ -19,6 +19,54 @@
 
 #include <VideoToolbox/VTCompressionProperties.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/videotoolbox_key_constants.m
+const CFStringRef kVTCompressionPreset_Balanced = CFSTR("Balanced");
+const CFStringRef kVTCompressionPreset_HighQuality = CFSTR("HighQuality");
+const CFStringRef kVTCompressionPreset_HighSpeed = CFSTR("HighSpeed");
+const CFStringRef kVTCompressionPreset_VideoConferencing = CFSTR("VideoConferencing");
+const CFStringRef kVTCompressionPropertyKey_AllowOpenGOP = CFSTR("AllowOpenGOP");
+const CFStringRef kVTCompressionPropertyKey_AlphaChannelMode = CFSTR("AlphaChannelMode");
+const CFStringRef kVTCompressionPropertyKey_AspectRatio16x9 = CFSTR("AspectRatio16x9");
+const CFStringRef kVTCompressionPropertyKey_BaseLayerBitRateFraction = CFSTR("BaseLayerBitRateFraction");
+const CFStringRef kVTCompressionPropertyKey_BaseLayerFrameRate = CFSTR("BaseLayerFrameRate");
+const CFStringRef kVTCompressionPropertyKey_CalculateMeanSquaredError = CFSTR("CalculateMeanSquaredError");
+const CFStringRef kVTCompressionPropertyKey_CleanAperture = CFSTR("CleanAperture");
+const CFStringRef kVTCompressionPropertyKey_ConstantQualityFactor = CFSTR("ConstantQualityFactor");
+const CFStringRef kVTCompressionPropertyKey_Depth = CFSTR("Depth");
+const CFStringRef kVTCompressionPropertyKey_EnableLTR = CFSTR("EnableLTR");
+const CFStringRef kVTCompressionPropertyKey_EstimatedAverageBytesPerFrame = CFSTR("kVTProCodecPropertyKey_AverageBytesPerFrame");
+const CFStringRef kVTCompressionPropertyKey_ExpectedDuration = CFSTR("ExpectedDuration");
+const CFStringRef kVTCompressionPropertyKey_GammaLevel = CFSTR("GammaLevel");
+const CFStringRef kVTCompressionPropertyKey_HasLeftStereoEyeView = CFSTR("HasLeftStereoEyeView");
+const CFStringRef kVTCompressionPropertyKey_HasRightStereoEyeView = CFSTR("HasRightStereoEyeView");
+const CFStringRef kVTCompressionPropertyKey_HeroEye = CFSTR("HeroEye");
+const CFStringRef kVTCompressionPropertyKey_HorizontalDisparityAdjustment = CFSTR("HorizontalDisparityAdjustment");
+const CFStringRef kVTCompressionPropertyKey_ICCProfile = CFSTR("ICCProfile");
+const CFStringRef kVTCompressionPropertyKey_MVHEVCLeftAndRightViewIDs = CFSTR("MVHEVCLeftAndRightViewIDs");
+const CFStringRef kVTCompressionPropertyKey_MVHEVCVideoLayerIDs = CFSTR("MVHEVCVideoLayerIDs");
+const CFStringRef kVTCompressionPropertyKey_MVHEVCViewIDs = CFSTR("MVHEVCViewIDs");
+const CFStringRef kVTCompressionPropertyKey_MaximizePowerEfficiency = CFSTR("MaximizePowerEfficiency");
+const CFStringRef kVTCompressionPropertyKey_MaximumRealTimeFrameRate = CFSTR("MaximumRealTimeFrameRate");
+const CFStringRef kVTCompressionPropertyKey_MultiPassStorage = CFSTR("MultiPassStorage");
+const CFStringRef kVTCompressionPropertyKey_NumberOfPendingFrames = CFSTR("NumberOfPendingFrames");
+const CFStringRef kVTCompressionPropertyKey_OutputBitDepth = CFSTR("OutputBitDepth");
+const CFStringRef kVTCompressionPropertyKey_PixelBufferPoolIsShared = CFSTR("PixelBufferPoolIsShared");
+const CFStringRef kVTCompressionPropertyKey_PixelTransferProperties = CFSTR("PixelTransferProperties");
+const CFStringRef kVTCompressionPropertyKey_PreserveAlphaChannel = CFSTR("kVTCodecPropertyKey_PreserveAlphaChannel");
+const CFStringRef kVTCompressionPropertyKey_ProgressiveScan = CFSTR("ProgressiveScan");
+const CFStringRef kVTCompressionPropertyKey_RecommendedParallelizationLimit = CFSTR("RecommendedParallelizationLimit");
+const CFStringRef kVTCompressionPropertyKey_RecommendedParallelizedSubdivisionMinimumDuration = CFSTR("RecommendedParallelizedSubdivisionMinimumDuration");
+const CFStringRef kVTCompressionPropertyKey_RecommendedParallelizedSubdivisionMinimumFrameCount = CFSTR("RecommendedParallelizedSubdivisionMinimumFrameCount");
+const CFStringRef kVTCompressionPropertyKey_SourceFrameCount = CFSTR("SourceFrameCount");
+const CFStringRef kVTCompressionPropertyKey_StereoCameraBaseline = CFSTR("StereoCameraBaseline");
+const CFStringRef kVTCompressionPropertyKey_SupportedPresetDictionaries = CFSTR("SupportedPresetDictionaries");
+const CFStringRef kVTCompressionPropertyKey_SupportsBaseFrameQP = CFSTR("SupportsBaseFrameQP");
+const CFStringRef kVTCompressionPropertyKey_TargetQualityForAlpha = CFSTR("TargetQualityForAlpha");
+const CFStringRef kVTCompressionPropertyKey_UsingGPURegistryID = CFSTR("UsingMetalRegistryID");
+const CFStringRef kVTCompressionPropertyKey_VideoEncoderPixelBufferAttributes = CFSTR("VideoEncoderPixelBufferAttributes");
+const CFStringRef kVTCompressionPropertyKey_ViewPackingKind = CFSTR("ViewPackingKind");
+
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 
 const CFStringRef kVTCompressionPropertyKey_DataRateLimits = CFSTR("DataRateLimits");
