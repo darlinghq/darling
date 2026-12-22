@@ -1257,7 +1257,7 @@ LClrCell	darling
 LGetCell	darling
 LSetCell	darling
 LSearch	darling	classic_procs.c: the search procedure is a 68k routine	fn=classic_LSearch ptrs=none
-LLastClick	darling	classic_procs.c: the cell as a value, where Darling's function returns its address	fn=classic_LLastClick ptrs=none
+LLastClick	darling	classic_procs.c: the cell as the long the caller takes	fn=classic_LLastClick ptrs=none
 LCellSize	darling
 LGetSelect	darling
 # The Apple Desktop Bus Manager (classic_adb.c): a keyboard and a mouse (GUESS C81)
