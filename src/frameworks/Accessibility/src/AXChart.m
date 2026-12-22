@@ -25,6 +25,16 @@ static NSAttributedString *AXCopyAttributed(NSAttributedString *text)
     return text != nil ? [[NSAttributedString alloc] initWithAttributedString:text] : nil;
 }
 
+// GUESS: a nonnull attributed string that was never set mirrors the plain string.
+// GUESS: setting the plain or the attributed string leaves the other one as it was.
+static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSString *plain)
+{
+    if (text != nil) {
+        return [[text retain] autorelease];
+    }
+    return [[[NSAttributedString alloc] initWithString:plain != nil ? plain : @""] autorelease];
+}
+
 // GUESS: -copyWithZone: applies each property's documented attribute, so it is not a deep copy.
 
 @implementation AXDataPointValue
@@ -132,6 +142,70 @@ static NSAttributedString *AXCopyAttributed(NSAttributedString *text)
     [_additionalValues release];
     [_label release];
     [_attributedLabel release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXDataSeriesDescriptor
+
+@synthesize name = _name;
+@synthesize isContinuous = _isContinuous;
+@synthesize dataPoints = _dataPoints;
+
+- (instancetype)initWithName:(NSString *)name
+                isContinuous:(BOOL)isContinuous
+                  dataPoints:(NSArray<AXDataPoint *> *)dataPoints
+{
+    self = [super init];
+    if (self != nil) {
+        _name = [name copy];
+        _isContinuous = isContinuous;
+        _dataPoints = [dataPoints copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedName:(NSAttributedString *)attributedName
+                          isContinuous:(BOOL)isContinuous
+                            dataPoints:(NSArray<AXDataPoint *> *)dataPoints
+{
+    // GUESS: the plain name is the text of the attributed one.
+    self = [self initWithName:[attributedName string] isContinuous:isContinuous dataPoints:dataPoints];
+    if (self != nil) {
+        _attributedName = AXCopyAttributed(attributedName);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedName
+{
+    return AXAttributedOrPlain(_attributedName, _name);
+}
+
+- (void)setAttributedName:(NSAttributedString *)attributedName
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedName);
+    [_attributedName release];
+    _attributedName = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataSeriesDescriptor *copy = [[[self class] allocWithZone:zone] initWithName:_name
+                                                                      isContinuous:_isContinuous
+                                                                        dataPoints:_dataPoints];
+    if (_attributedName != nil) {
+        copy.attributedName = _attributedName;
+    }
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    [_attributedName release];
+    [_dataPoints release];
     [super dealloc];
 }
 

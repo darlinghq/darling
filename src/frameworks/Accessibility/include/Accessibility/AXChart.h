@@ -69,6 +69,30 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 
 @end
 
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@interface AXDataSeriesDescriptor : NSObject <NSCopying>
+{
+@private
+    NSString *_name;
+    NSAttributedString *_attributedName;
+    BOOL _isContinuous;
+    NSArray<AXDataPoint *> *_dataPoints;
+}
+
+- (instancetype)initWithName:(NSString *)name
+                isContinuous:(BOOL)isContinuous
+                  dataPoints:(NSArray<AXDataPoint *> *)dataPoints;
+- (instancetype)initWithAttributedName:(NSAttributedString *)attributedName
+                          isContinuous:(BOOL)isContinuous
+                            dataPoints:(NSArray<AXDataPoint *> *)dataPoints;
+
+@property (nonatomic, copy, nullable) NSString *name;
+@property (nonatomic, copy) NSAttributedString *attributedName;
+@property (nonatomic, assign) BOOL isContinuous;
+@property (nonatomic, copy) NSArray<AXDataPoint *> *dataPoints;
+
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* _ACCESSIBILITY_AXCHART_H_ */
