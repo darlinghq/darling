@@ -18,6 +18,7 @@
 */
 
 #import <QuickLookUI/QLPreviewReply.h>
+#import "QLPreviewReplyHost.h"
 
 // probe: P5 (no NSSecureCoding or NSCopying here).
 @implementation QLPreviewReplyAttachment {

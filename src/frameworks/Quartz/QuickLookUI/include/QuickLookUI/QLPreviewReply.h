@@ -79,32 +79,6 @@ API_AVAILABLE(ios(15.0), macos(12.0)) API_UNAVAILABLE(watchos,tvos) __attribute_
 
 @end
 
-/// How a QLPreviewReply was made. Darling only: the part of the Quick Look host that consumes a reply reads this and
-/// runs the block; none of it is in the macOS header.
-typedef NS_ENUM(NSInteger, QLPreviewReplyKind) {
-    QLPreviewReplyKindDrawing,
-    QLPreviewReplyKindFile,
-    QLPreviewReplyKindData,
-    QLPreviewReplyKindPDF,
-};
-
-@interface QLPreviewReply (DarlingHost)
-
-@property (readonly) QLPreviewReplyKind kind;
-/// The context size of a drawing, the content size of data or the page size of a PDF; CGSizeZero for a file.
-@property (readonly) CGSize contentSize;
-@property (readonly) BOOL isBitmap;
-@property (readonly, nullable) NSURL *fileURL;
-@property (readonly, nullable) UTType *contentType;
-
-/// Runs the block of the kind. They fail with NSCocoaErrorDomain NSFeatureUnsupportedError when the reply is of
-/// another kind, and with the block's own error otherwise.
-- (BOOL)drawIntoContext:(CGContextRef)context error:(NSError **)error;
-- (nullable NSData *)createDataAndReturnError:(NSError **)error;
-- (nullable PDFDocument *)createDocumentAndReturnError:(NSError **)error;
-
-@end
-
 NS_ASSUME_NONNULL_END
 
 #endif

@@ -3,11 +3,11 @@
 //
 // QLPreviewReply (QuickLookUI, macOS 12.0+): the four initializers keep what they are given, the properties start
 // as documented and copy, and the host category runs the stored block of the reply's kind. The DarlingHost category
-// is Darling's own; it is looked up with respondsToSelector so the file also builds on a Mac, where only the
-// public part runs.
+// is Darling's own, declared in the framework's private source header; it is not in the installed header.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuickLookUI/QLPreviewReply.h>
+#import "../../src/frameworks/Quartz/QuickLookUI/src/QLPreviewReplyHost.h"
 #include <stdio.h>
 
 static int g_failures = 0;
@@ -50,7 +50,7 @@ int main(void)
 		CHECK([drawing.attachments count] == 1);
 		CHECK(drawing.attachments[@"id"] == attachment);
 
-		if ([drawing respondsToSelector:@selector(drawIntoContext:error:)]) {
+		{
 			CHECK(drawing.kind == QLPreviewReplyKindDrawing);
 			CHECK(drawing.isBitmap);
 			CHECK(CGSizeEqualToSize(drawing.contentSize, CGSizeMake(20, 10)));
