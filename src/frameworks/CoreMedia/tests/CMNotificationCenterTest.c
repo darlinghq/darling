@@ -186,9 +186,32 @@ static int testBarrierWaitsForPost(void)
 	return 0;
 }
 
+// A callback drops the last outside reference to the center; the post holds its own, so later callbacks still
+// see a live center and it is freed only after the post.
+static int aliveInLaterCallback;
+static void onReleaser(CMNotificationCenterRef center, const void *listener, CFStringRef name, const void *object, CFTypeRef payload)
+{
+	CFRelease(center);
+}
+static void onAfterRelease(CMNotificationCenterRef center, const void *listener, CFStringRef name, const void *object, CFTypeRef payload)
+{
+	aliveInLaterCallback = CFGetTypeID(center) == CMNotificationCenterGetTypeID();
+}
+static int testCenterOutlivesPost(void)
+{
+	CMNotificationCenterRef c = NULL;
+	CMNotificationCenterCreate(kCFAllocatorDefault, &c);
+	int L = 0;
+	CMNotificationCenterAddListener(c, &L, onReleaser, NULL, NULL);
+	CMNotificationCenterAddListener(c, &L, onAfterRelease, NULL, NULL);
+	CHECK(CMNotificationCenterPostNotification(c, CFSTR("R"), NULL, NULL) == 0);
+	CHECK(aliveInLaterCallback);
+	return 0;
+}
+
 int main(void)
 {
-	if (testNamesDuplicatesAndLifetimes() || testRemoveWaitsForDelivery() || testBarrierWaitsForPost())
+	if (testNamesDuplicatesAndLifetimes() || testRemoveWaitsForDelivery() || testBarrierWaitsForPost() || testCenterOutlivesPost())
 		return 1;
 	CMNotificationCenterRef c = CMNotificationCenterGetDefaultLocalCenter();
 	CHECK(c != NULL);
