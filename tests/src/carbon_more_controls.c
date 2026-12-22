@@ -223,7 +223,6 @@ static void testListBox(WindowRef window)
 	ControlRef box = NULL;
 	ListHandle list = NULL;
 	ListBounds cells;
-	UInt16 children = 0;
 
 	CHECK(CreateListBoxControl(window, &bounds, false, 3, 1, false, true, 0, 0, false, NULL, &box) == noErr);
 	checkKind(box, kControlKindListBox);
@@ -233,7 +232,8 @@ static void testListBox(WindowRef window)
 		GetListDataBounds(list, &cells);
 		CHECK(cells.bottom - cells.top == 3 && cells.right - cells.left == 1);
 		LSetCell("a", 1, (Cell) { 0, 0 }, list);
-		CHECK(CountSubControls(box, &children) == noErr && children == 1);
+		// the scroll bar of the list is a view of the list box
+		CHECK(GetListVerticalScrollBar(list) != NULL && HIViewGetSuperview(GetListVerticalScrollBar(list)) == box);
 	}
 	DrawControls(window);
 	// disposes of the list and its scroll bar
