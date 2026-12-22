@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <limits>
 #include <set>
 #include <algorithm>
+#include "FileManagerInternal.h"
 #include "ResourcesImpl.h"
 
 // Documentation:
@@ -261,6 +262,9 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		OSErr rv = FSRefMakePath(ref, (UInt8*) path, sizeof(path) - 1);
 		if (rv != noErr)
 			throw rv;
+		// Asking to write a file that may not be written fails at the open
+		if (permissions >= fsWrPerm && ::access(path, W_OK) != 0)
+			throw fsSpecError(errno);
 
 		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
 		std::unique_lock<std::mutex> l(g_resourcesLock);
@@ -560,7 +564,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 			case ENOENT:
 			case ENOTDIR: g_lastError = dirNFErr; break;
 			case EACCES:
-			case EPERM: g_lastError = permErr; break;
+			case EPERM: g_lastError = afpAccessDenied; break; // as fsSpecError() (FileManager.cpp)
 			case ENAMETOOLONG: g_lastError = bdNamErr; break;
 			default: g_lastError = ioErr; break;
 		}
