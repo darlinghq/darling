@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM45). Tests of this file: tests/src/vimage_premultiply.c.
 // Premultiply, unpremultiply and clip-to-alpha, as declared in the SDK's vImage Alpha.h. The arithmetic, the NaN
 // operand orders and the errors follow guest probe G-XM45 (Apple's library called in a Darling guest, arm64 only;
 // x86_64 is assumed to match). Flags are accepted and ignored, kvImageGetTempBufferSize included. Where Apple's
@@ -79,6 +82,9 @@ static inline float minimum(float x, float y) {
 #endif
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM45). Tests of this file: tests/src/vimage_premultiply.c.
 // Apple computes the pixels after the last whole group of a row another way (`tail`): groups of 4, of 8 for 16F.
 static inline float unpremultiply_float(float c, float a, bool tail) {
 #if defined(__arm64__)
@@ -110,6 +116,9 @@ static inline __attribute__((always_inline)) uint32_t colour(Type type, Op op, L
             uint32_t clipped = c < a ? c : a;
             if (op == CLIP)
                 return clipped;
+            // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+            // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+            // only (guest probe G-XM45). Tests of this file: tests/src/vimage_premultiply.c.
             // Apple's vector code for Planar8 gives 0x7f for this one pair.
             if (type == TYPE_8 && layout == PLANAR && !tail && c == 0x81 && a == 1)
                 return 0x7f;
@@ -163,6 +172,9 @@ static inline __attribute__((always_inline)) uint32_t alpha_out(Type type, Op op
     return a;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM45). Tests of this file: tests/src/vimage_premultiply.c.
 // Errors in Apple's order. *work is set when there are pixels to write.
 static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest,
                           Layout layout, vImage_Error nullData, bool *work) {
@@ -245,6 +257,9 @@ INTERLEAVED(vImagePremultiplyData_RGBA16F, TYPE_16F, PREMULTIPLY, ALPHA_LAST, kv
 
 PLANAR_FUNCTION(vImageUnpremultiplyData_Planar8, TYPE_8, UNPREMULTIPLY)
 PLANAR_FUNCTION(vImageUnpremultiplyData_PlanarF, TYPE_F, UNPREMULTIPLY)
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM45). Tests of this file: tests/src/vimage_premultiply.c.
 // Only these two report NULL data instead of crashing on Apple's side.
 INTERLEAVED(vImageUnpremultiplyData_ARGB8888, TYPE_8, UNPREMULTIPLY, ALPHA_FIRST, kvImageInternalError)
 INTERLEAVED(vImageUnpremultiplyData_RGBA8888, TYPE_8, UNPREMULTIPLY, ALPHA_LAST, kvImageInternalError)
