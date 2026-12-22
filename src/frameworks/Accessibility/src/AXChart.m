@@ -350,3 +350,106 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 }
 
 @end
+
+@implementation AXChartDescriptor
+
+@synthesize title = _title;
+@synthesize summary = _summary;
+@synthesize xAxis = _xAxis;
+@synthesize yAxis = _yAxis;
+@synthesize additionalAxes = _additionalAxes;
+@synthesize series = _series;
+@synthesize attributedTitle = _attributedTitle;
+@synthesize contentDirection = _contentDirection;
+@synthesize contentFrame = _contentFrame;
+
+- (instancetype)initWithTitle:(NSString *)title
+                      summary:(NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    return [self initWithTitle:title summary:summary xAxisDescriptor:xAxis
+               yAxisDescriptor:yAxis additionalAxes:nil series:series];
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                                summary:(NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    return [self initWithAttributedTitle:attributedTitle summary:summary xAxisDescriptor:xAxis
+                         yAxisDescriptor:yAxis additionalAxes:nil series:series];
+}
+
+- (instancetype)initWithTitle:(NSString *)title
+                      summary:(NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+               additionalAxes:(NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _summary = [summary copy];
+        _xAxis = [(id)xAxis retain];
+        _yAxis = [yAxis retain];
+        _additionalAxes = [additionalAxes copy];
+        _series = [series copy];
+        // GUESS: an unset contentDirection is the first case and an unset contentFrame is zero.
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                                summary:(NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                         additionalAxes:(NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string] summary:summary xAxisDescriptor:xAxis
+               yAxisDescriptor:yAxis additionalAxes:additionalAxes series:series];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXChartDescriptor *copy = [[[self class] allocWithZone:zone] initWithTitle:_title
+                                                                       summary:_summary
+                                                               xAxisDescriptor:_xAxis
+                                                               yAxisDescriptor:_yAxis
+                                                                additionalAxes:_additionalAxes
+                                                                        series:_series];
+    copy.attributedTitle = _attributedTitle;
+    copy.contentDirection = _contentDirection;
+    copy.contentFrame = _contentFrame;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_summary release];
+    [(id)_xAxis release];
+    [_yAxis release];
+    [_additionalAxes release];
+    [_series release];
+    [super dealloc];
+}
+
+@end
