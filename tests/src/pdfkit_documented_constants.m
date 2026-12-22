@@ -9,6 +9,7 @@
 
 // The test reads every constant, whatever its availability.
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
 #define ROW(constant, expected) #constant, &constant, expected
 
@@ -118,6 +119,25 @@ static const struct {
 	{ROW(PDFBorderKeyDashPattern, @"D")},
 	{ROW(PDFBorderKeyLineWidth, @"W")},
 	{ROW(PDFBorderKeyStyle, @"S")},
+	{ROW(PDFDocumentAccessPermissionsOption, @"PDFDocumentAccessPermissionsOption")},
+	{ROW(PDFDocumentDidBeginPageWriteNotification, @"PDFDidBeginPageWrite")},
+	{ROW(PDFDocumentDidBeginWriteNotification, @"PDFDidBeginDocumentWrite")},
+	{ROW(PDFDocumentDidEndPageWriteNotification, @"PDFDidEndPageWrite")},
+	{ROW(PDFDocumentDidEndWriteNotification, @"PDFDidEndDocumentWrite")},
+	{ROW(PDFDocumentDidFindMatchNotification, @"PDFDidFindMatch")},
+	{ROW(PDFDocumentFoundSelectionKey, @"PDFDocumentFoundSelection")},
+	{ROW(PDFDocumentOwnerPasswordOption, @"PDFDocumentOwnerPasswordOption")},
+	{ROW(PDFDocumentPageIndexKey, @"PDFDocumentPageIndex")},
+	{ROW(PDFDocumentProducerAttribute, @"Producer")},
+	{ROW(PDFDocumentUserPasswordOption, @"PDFDocumentUserPasswordOption")},
+	{ROW(PDFViewAnnotationHitNotification, @"PDFViewAnnotationHit")},
+	{ROW(PDFViewAnnotationWillHitNotification, @"PDFViewAnnotationWillHit")},
+	{ROW(PDFViewChangedHistoryNotification, @"PDFViewChangedHistory")},
+	{ROW(PDFViewCopyPermissionNotification, @"PDFViewCopyPermission")},
+	{ROW(PDFViewDisplayBoxChangedNotification, @"PDFViewDisplayBoxChanged")},
+	{ROW(PDFViewDisplayModeChangedNotification, @"PDFViewDisplayModeChanged")},
+	{ROW(PDFViewPrintPermissionNotification, @"PDFViewPrintPermission")},
+	{ROW(PDFViewScaleChangedNotification, @"PDFViewScaleChanged")},
 };
 
 int main(void)
