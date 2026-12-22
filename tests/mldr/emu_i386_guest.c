@@ -422,7 +422,8 @@ void _start_c(u32* sp)
 	check(v0 == 0x12345678 && v1 == 0x9abcdef0, "%gs addresses from the base set_thread_area was given");
 
 	/* The sequence of Darwin's i386 thread_set_tsd_base: the entry the first call returned again, with the new
-	 * base, then a load of %fs (not %gs) with its selector, then get_thread_area to read the descriptor back. */
+	 * base. %gs still holds its selector, as Darwin loads it; %fs is loaded here to test that register as well.
+	 * Then get_thread_area reads the descriptor back. */
 	u32 desc2[4] = { desc[0], (u32)g_tls2, 0xfffff, 0x51 };
 	check(sys3(NR_SET_THREAD_AREA, desc2, 0, 0) == 0 && desc2[0] == desc[0], "set_thread_area with the entry it returned before");
 	u32 f0, g2;
