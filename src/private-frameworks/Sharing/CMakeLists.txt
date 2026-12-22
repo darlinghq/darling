@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Darling Developers
+
+project(Sharing)
+
+remove_sdk_framework(Sharing
+	PRIVATE
+)
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "2094.30.41")
+set(FRAMEWORK_VERSION "A")
+
+generate_sdk_framework(Sharing
+	VERSION ${FRAMEWORK_VERSION}
+	HEADER "include/Sharing"
+	PRIVATE
+)
+
+add_framework(Sharing
+	FAT
+	CURRENT_VERSION
+	PRIVATE
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/Classes.m
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+)
