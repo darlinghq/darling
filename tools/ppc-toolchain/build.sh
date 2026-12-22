@@ -10,8 +10,8 @@
 #                        toolchain must be restored to the same path.
 #   PPC_TC_WORK          source and build trees, default $HOME/ppc-toolchain-work
 #   PPC_TC_JOBS          make parallelism, default nproc
-#   PPC_TC_CCTOOLS_PORT  the cctools-port checkout, default <repo>/src/external/cctools-port
-#   PPC_TC_REPO          the Darling checkout that supplies the SDK headers, cmake/ppc and the cctools-port
+#   PPC_TC_CCTOOLS_PORT  the cctools-port checkout, default <repo>/src/external/cctools-port-ppc
+#   PPC_TC_REPO          the Darling checkout that supplies the SDK headers, cmake/ppc and the cctools-port-ppc
 #                        pin, default the one this script is in
 set -euo pipefail
 
@@ -25,7 +25,7 @@ repo=${PPC_TC_REPO:-$(cd "$here/../.." && pwd)}
 PREFIX=${PPC_TC_PREFIX:-$HOME/ppc-toolchain}
 WORK=${PPC_TC_WORK:-$HOME/ppc-toolchain-work}
 JOBS=${PPC_TC_JOBS:-$(nproc)}
-CCTOOLS_PORT=${PPC_TC_CCTOOLS_PORT:-$repo/src/external/cctools-port}
+CCTOOLS_PORT=${PPC_TC_CCTOOLS_PORT:-$repo/src/external/cctools-port-ppc}
 SYSROOT=$PREFIX/sysroot
 SDK_INCLUDE=Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include
 
@@ -58,9 +58,9 @@ stage_fetch() {
 # The superproject gitlink is the only pin: the checkout must be exactly that commit.
 check_cctools_pin() {
 	local want have top
-	want=$(git -C "$repo" ls-files -s -- src/external/cctools-port | awk '$1 == "160000" { print $2 }')
-	[[ -n $want ]] || die "$repo has no src/external/cctools-port gitlink"
-	top=$(git -C "$CCTOOLS_PORT" rev-parse --show-toplevel 2>/dev/null) || die "$CCTOOLS_PORT is not a git checkout (git submodule update --init src/external/cctools-port)"
+	want=$(git -C "$repo" ls-files -s -- src/external/cctools-port-ppc | awk '$1 == "160000" { print $2 }')
+	[[ -n $want ]] || die "$repo has no src/external/cctools-port-ppc gitlink"
+	top=$(git -C "$CCTOOLS_PORT" rev-parse --show-toplevel 2>/dev/null) || die "$CCTOOLS_PORT is not a git checkout (git submodule update --init src/external/cctools-port-ppc)"
 	[[ $top == "$(cd "$CCTOOLS_PORT" && pwd -P)" ]] || die "$CCTOOLS_PORT is not the top of its own git checkout, the submodule is not initialised"
 	have=$(git -C "$CCTOOLS_PORT" rev-parse HEAD)
 	[[ $have == "$want" ]] || die "cctools-port is at $have but the superproject pins $want"
@@ -289,7 +289,7 @@ stage_normalise() {
 	done < <(find "$PREFIX/bin" "$PREFIX/libexec" -type f -print0)
 	{
 		echo "# ppc-toolchain manifest: $TARGET, GCC $GCC_VERSION (tarball sha256 $GCC_SHA256)"
-		echo "# cctools-port $(git -C "$repo" ls-files -s -- src/external/cctools-port | awk '{ print $2 }')"
+		echo "# cctools-port $(git -C "$repo" ls-files -s -- src/external/cctools-port-ppc | awk '{ print $2 }')"
 		(cd "$PREFIX" && find . -type f ! -name manifest.txt -print0 | sort -z | xargs -0 sha256sum)
 		(cd "$PREFIX" && find . -type l -printf 'link %p -> %l\n' | sort)
 	} >"$PREFIX/manifest.txt"

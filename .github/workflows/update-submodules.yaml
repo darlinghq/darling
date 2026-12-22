@@ -42,9 +42,10 @@ jobs:
         git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
         # libressl-* submodules are intentionally pinned to fixed historical
-        # tags (not moving branches), so they must not be auto-updated.
+        # tags (not moving branches), so they must not be auto-updated, and
+        # cctools-port-ppc keeps an ld64 that still links PowerPC.
         # Paths are relative to the top of the darling checkout.
-        pinned='src/external/libressl-2.2.9 src/external/libressl-2.5.5 src/external/libressl-2.6.5 src/external/libressl-2.8.3 src/external/libressl-3.3.6'
+        pinned='src/external/libressl-2.2.9 src/external/libressl-2.5.5 src/external/libressl-2.6.5 src/external/libressl-2.8.3 src/external/libressl-3.3.6 src/external/cctools-port-ppc'
 
         branch=update-submodules
         nested_prs=""

@@ -105,7 +105,7 @@ jobs:
       run: tests/mldr/hostlib-media.sh
 
     # GCC bakes its install prefix in, so the toolchain is restored to the path it was built in. The key is what the
-    # build reads: the recipe, the cctools-port gitlink, the SDK headers and ppc headers as the sysroot stage copies them
+    # build reads: the recipe, the cctools-port-ppc gitlink, the SDK headers and ppc headers as the sysroot stage copies them
     # (dereferenced, most are links into submodules), and the host that compiles it (image, compilers, and the GMP, MPFR
     # and MPC packages the host binaries link against). The selftest (smoke.sh) is not in it: it runs on every use.
     - name: Identify the toolchain inputs
@@ -128,7 +128,7 @@ jobs:
         libs=$(cd /usr/lib/x86_64-linux-gnu && ls libgmp.so.* libmpfr.so.* libmpc.so.* | grep -E '\.so\.[0-9]+$' | sort)
         [[ -n $gcc_major && -n $clang_major && $(wc -l <<<"$libs") -ge 3 ]]
         host=$(printf '%s\n' "$ImageOS" "gcc $gcc_major" "clang $clang_major" "$libs" | sha256sum | cut -c1-12)
-        cctools=$(git rev-parse HEAD:src/external/cctools-port)
+        cctools=$(git rev-parse HEAD:src/external/cctools-port-ppc)
         echo "headers: $(wc -l <"$RUNNER_TEMP/sdk.sha") SDK files, digest $headers; host $host; cctools $cctools"
         echo "inputs=$host-${cctools:0:12}-$headers" >> "$GITHUB_OUTPUT"
 
