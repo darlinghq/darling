@@ -20,7 +20,8 @@
 // vImage Horizontal/VerticalReflect and Rotate90, from the descriptions in the SDK's vImage Geometry.h.
 // Every function is one call into transform(): dest pixel (x, y) is a copy of source pixel
 // (ix0 + x * ixStepX + y * ixStepY, iy0 + x * iyStepX + y * iyStepY), or of backColor outside the source.
-// Marked GUESS where the header leaves the result open; Mac probe XM2-30 is to settle each of those.
+// What the header leaves open follows guest probe G-XM30 (the exported functions called in a Darling guest, results
+// only). It called the Planar8 reflections and Planar8 and ARGB8888 rotation; the other pixel types are assumed to agree.
 
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
@@ -51,33 +52,18 @@ static inline __attribute__((always_inline)) void copy_pixels(const uint8_t *src
     }
 }
 
-// The checks shared by every function. *done is set when there is nothing left to do.
-// GUESS (XM2-30): the order of the checks, hence which error wins, and GetTempBufferSize returning before the rest.
-static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags,
-                          vImage_Flags validFlags, bool *done) {
-    *done = true;
-    if (!src || !dest)
-        return kvImageNullPointerArgument;
-    if (flags & ~validFlags)
-        return kvImageUnknownFlagsBit;
-    if (flags & kvImageGetTempBufferSize)
-        return 0;   // no temporary buffer
-    *done = false;
-    return kvImageNoError;
-}
-
 static vImage_Error transform(const vImage_Buffer *src, const vImage_Buffer *dest, const PixelMap *m,
                               const void *backColor, size_t bpp) {
-    // GUESS (XM2-30): short rowBytes, empty buffers and NULL data.
-    if (!valid_buffer_bounds(src, bpp) || !valid_buffer_bounds(dest, bpp))
-        return kvImageInvalidRowBytes;
+    // rowBytes is not checked: the probe got 0 for short rows, and for rowBytes 0. The return code and the stride
+    // match macOS; bytes of overlapping rows can differ, because macOS writes rows in another order.
     if (dest->width == 0 || dest->height == 0)
         return kvImageNoError;
     bool srcEmpty = src->width == 0 || src->height == 0;
     if (!dest->data || (!srcEmpty && !src->data))
         return kvImageNullPointerArgument;
 
-    // The header says these functions do not work in place. GUESS (XM2-30): overlapping buffers are read from a copy.
+    // The header says these functions do not work in place. The probe's overlapping results depended on the order in
+    // which macOS walks the buffers, so overlapping buffers are read from a copy instead.
     const uint8_t *base = (const uint8_t *)src->data;
     size_t stride = src->rowBytes;
     uint8_t *copy = NULL;
@@ -102,19 +88,12 @@ static bool dimensions_supported(const vImage_Buffer *src, const vImage_Buffer *
     return src->width <= INT_MAX && src->height <= INT_MAX && dest->width <= INT_MAX && dest->height <= INT_MAX;
 }
 
-// GUESS (XM2-30): the header lists kvImageDoNotTile and kvImageNoFlags as acceptable and says LeaveAlphaUnchanged is ignored.
-#define REFLECT_FLAGS (kvImageDoNotTile | kvImageGetTempBufferSize | kvImageLeaveAlphaUnchanged)
-// GUESS (XM2-30): callers commonly pass BackgroundColorFill along with backColor, so it is accepted and changes nothing.
-#define ROTATE_FLAGS (REFLECT_FLAGS | kvImageBackgroundColorFill)
-
-// GUESS (XM2-30): dest sets the size of the region processed (the top left of src), as with other vImage ROI functions,
-// and a larger dest is an error.
+// dest sets the size of the region processed (the top left of src), and a larger dest is an error. The horizontal
+// reflection ignores every flag bit. The vertical one refuses all but DoNotTile and GetTempBufferSize, after the size.
 static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags, size_t bpp,
                             bool horizontal) {
-    bool done;
-    vImage_Error error = check(src, dest, flags, REFLECT_FLAGS, &done);
-    if (done)
-        return error;
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
     if (!dimensions_supported(src, dest))
         return kvImageInvalidParameter;
     if (dest->width > src->width || dest->height > src->height)
@@ -124,25 +103,33 @@ static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest,
         m.ix0 = (int64_t)dest->width - 1;
         m.ixStepX = -1;
     } else {
+        if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
+            return kvImageUnknownFlagsBit;
+        if (flags & kvImageGetTempBufferSize)
+            return 0;   // no temporary buffer
         m.iy0 = (int64_t)dest->height - 1;
         m.iyStepY = -1;
     }
+    // macOS crashes on NULL data here; transform() returns an error.
     return transform(src, dest, &m, NULL, bpp);
 }
 
+static bool covered(const PixelMap *m, const vImage_Buffer *src, int64_t x, int64_t y) {
+    int64_t ix = m->ix0 + x * m->ixStepX + y * m->ixStepY, iy = m->iy0 + x * m->iyStepX + y * m->iyStepY;
+    return ix >= 0 && ix < (int64_t)src->width && iy >= 0 && iy < (int64_t)src->height;
+}
+
 // Rotation about the common centre, counterclockwise by rotation * 90 degrees. Offsets from a centre are doubled so
-// that they stay integers. GUESS (XM2-30): when the parities do not allow exact centring, the source index rounds down.
+// that they stay integers. When the parities do not allow exact centring, the rotated image is placed with its offset
+// rounded down in dest coordinates. Every flag bit is ignored, GetTempBufferSize included.
+// defaultColor is used when backColor is NULL, and is itself NULL for the types the header declares nonnull.
 static vImage_Error rotate90(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotation,
-                             const void *backColor, vImage_Flags flags, size_t bpp) {
-    bool done;
-    vImage_Error error = check(src, dest, flags, ROTATE_FLAGS, &done);
-    if (done)
-        return error;
-    // The header marks backColor nonnull for ARGB8888, 16U, 16S and FFFF. GUESS (XM2-30): rejecting NULL for CbCr16F
-    // and ARGB16F too, whose declarations do not.
-    if (!backColor)
+                             const void *backColor, const void *defaultColor, size_t bpp) {
+    if (!src || !dest)
         return kvImageNullPointerArgument;
-    // GUESS (XM2-30): constants above 3 are rejected.
+    // Checked even when dest is empty. Assumption, not probed: an empty src needs no data.
+    if (!dest->data || (!src->data && src->width != 0 && src->height != 0))
+        return kvImageNullPointerArgument;
     if (rotation > 3 || !dimensions_supported(src, dest))
         return kvImageInvalidParameter;
 
@@ -154,11 +141,25 @@ static vImage_Error rotate90(const vImage_Buffer *src, const vImage_Buffer *dest
         {  0,  1, -1,  0 },     // 270 counterclockwise
     };
     const int8_t *r = matrix[rotation];
-    int64_t dx = 1 - (int64_t)dest->width, dy = 1 - (int64_t)dest->height;   // twice the offset of pixel (0, 0)
+    // The size of the rotated image. Its parity against dest decides the rounding of each offset.
+    int64_t rw = (int64_t)(rotation & 1 ? src->height : src->width);
+    int64_t rh = (int64_t)(rotation & 1 ? src->width : src->height);
+    int64_t ox = (rw - (int64_t)dest->width) & 1, oy = (rh - (int64_t)dest->height) & 1;
+    int64_t dx = rw - (int64_t)dest->width - ox, dy = rh - (int64_t)dest->height - oy;    // twice the offsets
+    // Source position of rotated pixel (0, 0).
     PixelMap m = {
-        (r[0] * dx + r[1] * dy + (int64_t)src->width - 1) >> 1, r[0], r[1],
-        (r[2] * dx + r[3] * dy + (int64_t)src->height - 1) >> 1, r[2], r[3],
+        rotation == 1 || rotation == 2 ? (int64_t)src->width - 1 : 0, r[0], r[1],
+        rotation >= 2 ? (int64_t)src->height - 1 : 0, r[2], r[3],
     };
+    m.ix0 += (r[0] * dx + r[1] * dy) / 2;
+    m.iy0 += (r[2] * dx + r[3] * dy) / 2;
+    if (!backColor) {
+        backColor = defaultColor;
+        // macOS returns 0 when the source covers dest, the only case probed for the nonnull types.
+        if (!backColor && dest->width != 0 && dest->height != 0 &&
+            !(covered(&m, src, 0, 0) && covered(&m, src, (int64_t)dest->width - 1, (int64_t)dest->height - 1)))
+            return kvImageNullPointerArgument;
+    }
     return transform(src, dest, &m, backColor, bpp);
 }
 
@@ -171,10 +172,11 @@ static vImage_Error rotate90(const vImage_Buffer *src, const vImage_Buffer *dest
     }
 
 // backColor is a value for the planar functions and an array (passed as a pointer) for the others.
-#define ROTATE(format, type, pointer, bpp) \
+#define ROTATE(format, type, pointer, fallback, bpp) \
     vImage_Error vImageRotate90_##format(const vImage_Buffer *src, const vImage_Buffer *dest, uint8_t rotationConstant, \
                                          type backColor, vImage_Flags flags) { \
-        return rotate90(src, dest, rotationConstant, pointer, flags, bpp); \
+        (void)flags; \
+        return rotate90(src, dest, rotationConstant, pointer, fallback, bpp); \
     }
 
 REFLECT(Planar8, 1)
@@ -188,13 +190,18 @@ REFLECT(ARGB16S, 8)
 REFLECT(ARGB16F, 8)
 REFLECT(ARGBFFFF, 16)
 
-ROTATE(Planar8, Pixel_8, &backColor, 1)
-ROTATE(Planar16U, Pixel_16U, &backColor, 2)
-ROTATE(PlanarF, Pixel_F, &backColor, 4)
-ROTATE(Planar16F, const Pixel_16F, &backColor, 2)
-ROTATE(CbCr16F, const Pixel_16F16F, backColor, 4)
-ROTATE(ARGB8888, const Pixel_8888, backColor, 4)
-ROTATE(ARGB16U, const Pixel_ARGB_16U, backColor, 8)
-ROTATE(ARGB16S, const Pixel_ARGB_16S, backColor, 8)
-ROTATE(ARGB16F, const Pixel_ARGB_16F, backColor, 8)
-ROTATE(ARGBFFFF, const Pixel_FFFF, backColor, 16)
+// The NULL backColor values the probe saw for the two array types that are not declared nonnull. The CbCr16F one
+// reads like a byte swapped 1.0, but it is what macOS writes.
+static const uint16_t default_cbcr16f[2] = { 0x003c, 0x003c };
+static const uint16_t default_argb16f[4] = { 0x3c00, 0x3c00, 0x3c00, 0x3c00 };
+
+ROTATE(Planar8, Pixel_8, &backColor, NULL, 1)
+ROTATE(Planar16U, Pixel_16U, &backColor, NULL, 2)
+ROTATE(PlanarF, Pixel_F, &backColor, NULL, 4)
+ROTATE(Planar16F, const Pixel_16F, &backColor, NULL, 2)
+ROTATE(CbCr16F, const Pixel_16F16F, backColor, default_cbcr16f, 4)
+ROTATE(ARGB8888, const Pixel_8888, backColor, NULL, 4)
+ROTATE(ARGB16U, const Pixel_ARGB_16U, backColor, NULL, 8)
+ROTATE(ARGB16S, const Pixel_ARGB_16S, backColor, NULL, 8)
+ROTATE(ARGB16F, const Pixel_ARGB_16F, backColor, default_argb16f, 8)
+ROTATE(ARGBFFFF, const Pixel_FFFF, backColor, NULL, 16)

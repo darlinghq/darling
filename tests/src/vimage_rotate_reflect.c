@@ -5,7 +5,7 @@
 // by hand from the SDK's vImage Geometry.h: horizontal reflection is left to right, vertical is upside down, rotation
 // constants 0..3 turn counterclockwise by 0, 90, 180 and 270 degrees about the centre, and uncovered pixels take
 // backColor. A pixel is identified by a number; all of its bytes derive from it, so any channel mix-up fails.
-// Only behaviour the SDK headers state is checked. What they leave open (XM2-30) is not tested.
+// What they leave open is checked against the results of guest probe G-XM30.
 #include <Accelerate/Accelerate.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -106,6 +106,11 @@ static const Case cases[] = {
 	{ 3, 3, 3, 3, 3, { 7, 4, 1,  8, 5, 2,  9, 6, 3 } },
 	{ 1, 4, 2, 2, 4, { 4, 8,  3, 7,  2, 6,  1, 5 } },
 	{ 3, 4, 2, 2, 4, { 5, 1,  6, 2,  7, 3,  8, 4 } },
+	// Parities that do not allow exact centring: the offset into the rotated image is rounded down (G-XM30).
+	{ 1, 3, 3, 2, 2, { 3, 6,  2, 5 } },
+	{ 1, 3, 3, 4, 2, { 0, 3, 6, 9,  0, 2, 5, 8 } },
+	{ 2, 3, 3, 2, 2, { 9, 8,  6, 5 } },
+	{ 3, 3, 3, 4, 2, { 0, 7, 4, 1,  0, 8, 5, 2 } },
 	// Sizes differ with matching parity: background around the image, or the image cut off.
 	{ 1, 4, 2, 4, 4, { 0, 4, 8, 0,  0, 3, 7, 0,  0, 2, 6, 0,  0, 1, 5, 0 } },
 	{ 2, 3, 1, 5, 3, { 0, 0, 0, 0, 0,  0, 3, 2, 1, 0,  0, 0, 0, 0, 0 } },
@@ -154,17 +159,37 @@ static void test_errors(const Format *f) {
 		Reflect r = reflects[i];
 		CHECK(r(null, &d, 0) == kvImageNullPointerArgument);
 		CHECK(r(&s, null, 0) == kvImageNullPointerArgument);
-		CHECK(r(&s, &d, 0x10000u) == kvImageUnknownFlagsBit);
-		memset(b, UNTOUCHED, sizeof(b));
-		memset(before, UNTOUCHED, sizeof(before));
-		CHECK(r(&s, &d, kvImageGetTempBufferSize) == 0);
-		CHECK(memcmp(b, before, sizeof(b)) == 0);
 	}
+	// Horizontal ignores every flag bit. Vertical refuses all but DoNotTile and GetTempBufferSize, after the sizes.
+	memset(b, UNTOUCHED, sizeof(b));
+	memset(before, UNTOUCHED, sizeof(before));
+	CHECK(f->vertical(&s, &d, 0x2000u) == kvImageUnknownFlagsBit);
+	CHECK(f->vertical(&s, &d, kvImageLeaveAlphaUnchanged) == kvImageUnknownFlagsBit);
+	CHECK(f->vertical(&s, &d, kvImageGetTempBufferSize) == 0);
+	CHECK(memcmp(b, before, sizeof(b)) == 0);
+	vImage_Buffer larger = { b, 3, 3, 3 * f->bpp };
+	CHECK(f->vertical(&s, &larger, 0x2000u) == kvImageRoiLargerThanInputBuffer);
+	CHECK(f->vertical(&s, &larger, kvImageGetTempBufferSize) == kvImageRoiLargerThanInputBuffer);
+	CHECK(f->horizontal(&s, &larger, 0x2000u) == kvImageRoiLargerThanInputBuffer);
+	CHECK(f->horizontal(&s, &d, 0x2000u) == kvImageNoError);
+	memset(b, UNTOUCHED, sizeof(b));
+	CHECK(f->horizontal(&s, &d, kvImageGetTempBufferSize) == kvImageNoError && memcmp(b, before, sizeof(b)) != 0);
+	// Short rowBytes is not an error.
+	vImage_Buffer shortRows = { a, 2, 2, 2 * f->bpp - 1 };
+	CHECK(f->horizontal(&shortRows, &d, 0) == kvImageNoError);
+	CHECK(f->vertical(&shortRows, &d, 0) == kvImageNoError);
+	CHECK(f->rotate(&shortRows, &d, 1, back, 0) == kvImageNoError);
 
 	CHECK(f->rotate(null, &d, 0, back, 0) == kvImageNullPointerArgument);
 	CHECK(f->rotate(&s, null, 0, back, 0) == kvImageNullPointerArgument);
-	CHECK(f->rotate(&s, &d, 1, back, 0x10000u) == kvImageUnknownFlagsBit);
-	CHECK(f->rotate(&s, &d, 1, back, kvImageGetTempBufferSize) == 0);
+	// Rotation ignores every flag bit: GetTempBufferSize still writes dest.
+	CHECK(f->rotate(&s, &d, 1, back, 0x2000u) == kvImageNoError);
+	memset(b, UNTOUCHED, sizeof(b));
+	CHECK(f->rotate(&s, &d, 1, back, kvImageGetTempBufferSize) == 0 && memcmp(b, before, sizeof(b)) != 0);
+	// NULL data is reported even when dest is empty, and before a bad rotation constant.
+	vImage_Buffer noData = { NULL, 2, 2, 2 * f->bpp }, empty = { NULL, 0, 0, 0 };
+	CHECK(f->rotate(&s, &empty, 0, back, 0) == kvImageNullPointerArgument);
+	CHECK(f->rotate(&noData, &d, 4, back, 0) == kvImageNullPointerArgument);
 }
 
 int main(void) {
@@ -174,13 +199,24 @@ int main(void) {
 			test_case(&formats[i], &cases[j]);
 		test_errors(&formats[i]);
 	}
-	// The rotation constants, and a NULL backColor array.
+	// The rotation constants, and a NULL backColor array: accepted when src covers dest.
 	g_name = "constants";
 	CHECK(kRotate90DegreesCounterClockwise == 1 && kRotate90DegreesClockwise == 3);
 	uint8_t pixel[4] = { 0 };
 	vImage_Buffer one = { pixel, 1, 1, 4 };
 	const uint8_t *volatile noColor = NULL;
-	CHECK(vImageRotate90_ARGB8888(&one, &one, 0, noColor, 0) == kvImageNullPointerArgument);
+	CHECK(vImageRotate90_ARGB8888(&one, &one, 0, noColor, 0) == kvImageNoError);
+	uint8_t three[12] = { 0 };
+	vImage_Buffer wider = { three, 1, 3, 12 };
+	CHECK(vImageRotate90_ARGB8888(&one, &wider, 0, noColor, 0) == kvImageNullPointerArgument);
+	// The two types not declared nonnull have a background of their own.
+	uint16_t in16[4] = { 0x5555, 0x5555, 0x5555, 0x5555 }, out16[12];
+	const uint16_t *volatile noColor16 = NULL;
+	vImage_Buffer src16 = { in16, 1, 1, 8 }, cbcr = { out16, 1, 3, 12 }, argb = { out16, 1, 3, 24 };
+	CHECK(vImageRotate90_CbCr16F(&src16, &cbcr, 0, noColor16, 0) == kvImageNoError);
+	CHECK(out16[0] == 0x003c && out16[1] == 0x003c && out16[2] == 0x5555 && out16[4] == 0x003c);
+	CHECK(vImageRotate90_ARGB16F(&src16, &argb, 0, noColor16, 0) == kvImageNoError);
+	CHECK(out16[0] == 0x3c00 && out16[3] == 0x3c00 && out16[4] == 0x5555 && out16[8] == 0x3c00);
 
 	if (g_failures) {
 		printf(MARKER " FAIL (%d)\n", g_failures);

@@ -81,7 +81,7 @@ static inline void compute_scale_sample(vImagePixelCount dst_idx, double scale, 
     out->one_minus_w = 1.0f - (float)w;
 }
 
-VI_PRIVATE bool valid_buffer_bounds(const vImage_Buffer *buf, size_t bpp) {
+static bool valid_buffer_bounds(const vImage_Buffer *buf, size_t bpp) {
     if (buf->width == 0 || buf->height == 0)
         return true;
     if (buf->width > SIZE_MAX / bpp)
