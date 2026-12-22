@@ -29,3 +29,8 @@ NSString * const CSSearchableItemActionType = @"com.apple.corespotlightitem";
 NSString * const CSSearchableItemActivityIdentifier = @"CSSearchableItemActivityIdentifier";
 NSString * const CSQueryContinuationActionType = @"CSQueryContinuationActionType";
 NSString * const CSSearchQueryString = @"CSSearchQueryString";
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/corespotlight_suggestion_attribute.m
+NSAttributedStringKey const CSSuggestionHighlightAttributeName = @"CSSuggestionHighlightAttribute";
