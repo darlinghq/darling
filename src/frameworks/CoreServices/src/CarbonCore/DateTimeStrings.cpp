@@ -324,6 +324,18 @@ void TimeString(long dateTime, Boolean wantSeconds, Str255 result, Handle intlHa
 	formatTime((unsigned long) (UInt32) dateTime, wantSeconds, result, intlHandle);
 }
 
+// IUDateString and IUTimeString (Inside Macintosh: Text, "International Utilities"): DateString and TimeString with the current
+// international resources
+void IUDateString(long dateTime, DateForm longFlag, Str255 result)
+{
+	DateString(dateTime, longFlag, result, NULL);
+}
+
+void IUTimeString(long dateTime, Boolean wantSeconds, Str255 result)
+{
+	TimeString(dateTime, wantSeconds, result, NULL);
+}
+
 void LongDateString(const LongDateTime* dateTime, DateForm longFlag, Str255 result, Handle intlHandle)
 {
 	if (!dateTime)

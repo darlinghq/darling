@@ -8,6 +8,7 @@
    is back. The Mixed Mode procInfo of each type is the one Inside Macintosh: PowerPC System Software describes. */
 #include <string.h>
 
+#include "classic_callable.h"
 #include "classic_callback.h"
 #include "classic_grafport.h"
 #include "classic_qdprocs.h"
@@ -76,6 +77,7 @@ int main(void)
 
 	cenv = env;
 	cenv.call68k = call68k;
+	classic_callable_begin(&cenv);
 	gp.env = &cenv;
 	classic_grafport_install(&gp);
 	for (k = 0; k < CLASSIC_QDPROC_COUNT; k++)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The CarbonLib fixture: a PEF application that imports, from CarbonLib, Toolbox calls of the Drag Manager, the Notification
-   Manager, the text utilities and the operating-system utilities (the import table lists them all, so that the launch stops
+   Manager, Appearance Manager, Dialog Manager, text utilities and operating-system utilities (the import table lists them
+   all, so that the launch stops
    if any of them is missing from the images of the CarbonLib group), and calls five of them with arguments whose results the
    documentation gives:
      VisibleLength("ab  ", 4)                                 2 (the trailing spaces are not visible)
@@ -28,6 +29,7 @@ static const char *const fxcl_names[] = {
 	/* the rest */
 	"NMInstall", "Enqueue", "ReadLocation", "LMGetSysMap", "LMSetResLoad", "LMGetTheMenu", "Debugger", "FollowFinderAlias",
 	"UnregisterComponent", "GetCCursor", "SetCCursor", "DisposeCCursor", "CreateNewPort", "DisposePort",
+	"DrawThemeButton", "AutoSizeDialog", "AutoSleepControl",
 	"GetQDGlobalsThePort", "CalcVisBehind", "PaintOne", "GetColor",
 	"write",
 };

@@ -23,6 +23,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextView.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import "NSTypesetter_concrete.h"
+#import <objc/runtime.h>
+#import "NSTextContainer-Private.h"
 
 static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
 
@@ -132,6 +135,23 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 - (void) _darlingDetachFromLayoutManager: (NSLayoutManager *) layoutManager {
     if (_layoutManager == layoutManager)
         _layoutManager = nil;
+}
+
+static const char textLayoutManagerKey;
+
+// A client built TextKit 2 stack's container answers the layout manager it was given to. Unretained like _layoutManager:
+// the manager clears it when it goes away or moves to another container (Darling's choice, not probed).
+- (NSTextLayoutManager *) textLayoutManager {
+    return objc_getAssociatedObject(self, &textLayoutManagerKey);
+}
+
+- (void) _darlingSetTextLayoutManager: (NSTextLayoutManager *) textLayoutManager {
+    objc_setAssociatedObject(self, &textLayoutManagerKey, textLayoutManager, OBJC_ASSOCIATION_ASSIGN);
+}
+
+- (void) _darlingDetachFromTextLayoutManager: (NSTextLayoutManager *) textLayoutManager {
+    if ([self textLayoutManager] == textLayoutManager)
+        [self _darlingSetTextLayoutManager: nil];
 }
 
 - (CGFloat) lineFragmentPadding {
@@ -296,7 +316,11 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 }
 
 - (BOOL) isSimpleRectangularTextContainer {
-    return YES;
+    SEL modernSel = @selector(lineFragmentRectForProposedRect:atIndex:writingDirection:remainingRect:);
+    SEL legacySel = @selector(lineFragmentRectForProposedRect:sweepDirection:movementDirection:remainingRect:);
+    Class base = [NSTextContainer class];
+    return [self methodForSelector: modernSel] == [base instanceMethodForSelector: modernSel] &&
+           [self methodForSelector: legacySel] == [base instanceMethodForSelector: legacySel];
 }
 
 - (BOOL) containsPoint: (NSPoint) point {
@@ -324,8 +348,24 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     if (result.size.height <= 0)
         result = NSZeroRect;
 
-    *remaining = NSZeroRect;
+    if (remaining != NULL)
+        *remaining = NSZeroRect;
 
+    return result;
+}
+
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                                   atIndex: (NSUInteger) characterIndex
+                          writingDirection: (NSWritingDirection) baseWritingDirection
+                             remainingRect: (NSRect *) remainingRect
+{
+    NSRect localRem = NSZeroRect;
+    NSRect result = [self lineFragmentRectForProposedRect: proposedRect
+                                           sweepDirection: NSLineSweepRight
+                                        movementDirection: NSLineMovesDown
+                                            remainingRect: &localRem];
+    if (remainingRect != NULL)
+        *remainingRect = localRem;
     return result;
 }
 

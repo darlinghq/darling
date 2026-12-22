@@ -147,6 +147,12 @@ static int fake_open(void *ctx, const char *path)
 	return refused_image == NULL || strcmp(path, refused_image) != 0;
 }
 
+static const char *fake_library_error(void *ctx)
+{
+	(void)ctx;
+	return "no matching architecture in the universal file";
+}
+
 static struct cfm_host fake_host(void)
 {
 	struct cfm_host h;
@@ -172,7 +178,7 @@ static void test_init(void)
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
-	CHECK("the Gestalt answers of a classic program are installed", gestalt_installs == 1);
+	CHECK("the Gestalt answers of a classic program are installed (cput, appr and proc)", gestalt_installs == 3);
 	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors
 		&& n.vectors.used == 0);
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
@@ -251,6 +257,11 @@ static void test_missing(void)
 		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 
 		CHECK("an image that does not load is named, with its path", why != NULL && strstr(why, refused_image) != NULL);
+		h.library_error = fake_library_error;
+		why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+		CHECK("and with the host's reason when the host has one", why != NULL && strstr(why, refused_image) != NULL
+			&& strstr(why, ": no matching architecture in the universal file") != NULL);
+		h.library_error = NULL;
 	}
 	refused_image = NULL;
 	h.flush = NULL;
@@ -290,6 +301,11 @@ static void test_toolbox_source(void)
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
 	CHECK("a name that is not in the list is not Carbon's", !n.tb.carbon(n.tb.ctx, "GetPort", &address)
 		&& !n.tb.carbon(n.tb.ctx, "", &address));
+	{
+		const uint8_t *f = in_block(&n, n.tb.finder_name(n.tb.ctx));
+
+		CHECK("FinderName is the Pascal string Finder", f != NULL && f[0] == 6 && memcmp(f + 1, "Finder", 6) == 0);
+	}
 	zone = n.tb.application_zone(n.tb.ctx);
 	name = n.tb.application_name(n.tb.ctx);
 	scratch = n.tb.scratch(n.tb.ctx, 62);

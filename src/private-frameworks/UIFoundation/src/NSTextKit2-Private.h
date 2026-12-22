@@ -18,10 +18,15 @@
 */
 
 #import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextSelection.h>
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <UIFoundation/NSTextElement.h>
 #import <UIFoundation/NSTextLayoutFragment.h>
+#import <UIFoundation/NSTextViewportLayoutController.h>
+#import "NSTextContainer-Private.h"
+
+@class NSTextAttachment, NSTextAttachmentViewProvider, NSView;
 
 // A character offset into an NSTextContentStorage.
 @interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
@@ -61,6 +66,9 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     id _viewportLayoutController;
     void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
+    id _delegate;                    // weak: objc_storeWeak / objc_loadWeak only
+    NSMutableArray *_cachedAttachments;         // NSTextAttachment * (pointer identity)
+    NSMutableArray *_cachedAttachmentProviders; // parallel NSTextAttachmentViewProvider *
 }
 @end
 
@@ -78,6 +86,12 @@ typedef struct TextLayoutFragmentWalk {
 - (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta;
 // Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
+- (NSTextAttachmentViewProvider *) _cachedAttachmentViewProviderForAttachment: (NSTextAttachment *) attachment
+                                                                   parentView: (NSView *) parentView
+                                                                     location: (id<NSTextLocation>) location
+                                                                textContainer: (NSTextContainer *) textContainer
+                                                           excludingProviders: (NSArray *) excludingProviders;
+- (void) _pruneCachedAttachmentProvidersInStorage: (NSTextStorage *) storage;
 @end
 
 @interface NSTextLayoutFragment (UIFoundationPrivate)
@@ -114,4 +128,118 @@ typedef struct TextLayoutFragmentWalk {
 - (void) _ensureFragmentsForRange: (NSTextRange *) range;
 // The union of the lines of the fragments laid out so far, in container coordinates; zero when there are none.
 - (NSRect) _usageBoundsOfLaidOutFragments;
+@end
+
+@interface NSTextLayoutManager (UIFoundationClientStack)
+// The TextKit 1 layout manager this one lays out with.
+- (NSLayoutManager *) _textKit1LayoutManager;
+@end
+
+@interface NSTextViewportLayoutController (UIFoundationRenderingSurfaceUpdater)
+// macOS calls the block from -layoutViewport (probe P38); Darling only stores it. P38 shows that a heap block comes back as
+// the same object; copying the block is Darling's choice.
+- (void) setRenderingSurfaceUpdater: (void (^)(void)) updater;
+- (void (^)(void)) renderingSurfaceUpdater;
+@end
+
+// The delegate of NSTextLayoutManager (public API, macOS 12), written from the public documentation. All methods are optional.
+@protocol NSTextLayoutManagerDelegate <NSObject>
+@optional
+// The layout fragment to use for the text element; the layout manager makes the default fragment when this is not implemented.
+- (NSTextLayoutFragment *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+               textLayoutFragmentForLocation: (id<NSTextLocation>) location
+                               inTextElement: (NSTextElement *) textElement;
+// Not used by Darling's layout yet: the typesetter decides where lines break.
+- (BOOL) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        shouldBreakLineBeforeLocation: (id<NSTextLocation>) location
+                          hyphenating: (BOOL) hyphenating;
+// Not used by Darling's layout yet: links get the rendering attributes they were given.
+- (NSDictionary *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        renderingAttributesForLink: (id) link
+                        atLocation: (id<NSTextLocation>) location
+                 defaultAttributes: (NSDictionary *) renderingAttributes;
+@end
+
+@interface NSTextLayoutManager (UIFoundationDelegate)
+// Weak, as documented (the runtime's objc_storeWeak, since this is MRR code).
+- (id<NSTextLayoutManagerDelegate>) delegate;
+- (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate;
+@end
+
+// The delegates of NSTextContentManager and NSTextContentStorage (public API, macOS 12), written from the public
+// documentation. All methods are optional.
+@protocol NSTextContentManagerDelegate <NSObject>
+@optional
+// Not used by Darling yet: elements are made from the text only.
+- (NSTextElement *) textContentManager: (NSTextContentManager *) textContentManager
+                 textElementAtLocation: (id<NSTextLocation>) location;
+// An element it answers NO for is skipped by the content storage's -enumerateTextElementsFromLocation:options:usingBlock:.
+// Layout makes a fragment for every paragraph whatever this says (Darling's choice, not probed).
+- (BOOL) textContentManager: (NSTextContentManager *) textContentManager
+        shouldEnumerateTextElement: (NSTextElement *) textElement
+                           options: (NSTextContentManagerEnumerationOptions) options;
+@end
+
+@protocol NSTextContentStorageDelegate <NSTextContentManagerDelegate>
+@optional
+// The paragraph element for the characters in the range, or nil for the default one. The content storage sets the element's
+// content manager and range; its text must be the characters of the range.
+- (NSTextParagraph *) textContentStorage: (NSTextContentStorage *) textContentStorage
+                  textParagraphWithRange: (NSRange) range;
+@end
+
+// The delegate lives in an object of its own, since the class's variables are declared in AppKit's header. The box is
+// released with the content manager; the weak reference is cleared with it.
+@interface _NSTextContentManagerDelegateBox : NSObject {
+@public
+    id _delegate; // weak: objc_storeWeak / objc_loadWeak only
+}
+@end
+
+@interface NSTextContentManager (UIFoundationDelegate)
+// Weak, as documented (the runtime's objc_storeWeak, since this is MRR code).
+- (id<NSTextContentManagerDelegate>) delegate;
+- (void) setDelegate: (id<NSTextContentManagerDelegate>) delegate;
+@end
+
+@interface NSTextContentStorage (UIFoundationDelegate)
+- (id<NSTextContentStorageDelegate>) delegate;
+- (void) setDelegate: (id<NSTextContentStorageDelegate>) delegate;
+@end
+
+// The data source of text selection navigation (public API, macOS 12), written from the public documentation.
+typedef NS_ENUM(NSInteger, NSTextSelectionNavigationWritingDirection) {
+    NSTextSelectionNavigationWritingDirectionLeftToRight = 0,
+    NSTextSelectionNavigationWritingDirectionRightToLeft = 1,
+};
+
+typedef NS_ENUM(NSInteger, NSTextSelectionNavigationLayoutOrientation) {
+    NSTextSelectionNavigationLayoutOrientationHorizontal = 0,
+    NSTextSelectionNavigationLayoutOrientationVertical = 1,
+};
+
+@protocol NSTextSelectionDataSource <NSObject>
+- (NSTextRange *) documentRange;
+- (void) enumerateSubstringsFromLocation: (id<NSTextLocation>) location
+                                 options: (NSStringEnumerationOptions) options
+                              usingBlock: (void (^)(NSString *substring, NSTextRange *substringRange,
+                                                    NSTextRange *enclosingRange, BOOL *stop)) block;
+- (NSTextRange *) textRangeForSelectionGranularity: (NSTextSelectionGranularity) selectionGranularity
+                                 enclosingLocation: (id<NSTextLocation>) location;
+- (id<NSTextLocation>) locationFromLocation: (id<NSTextLocation>) location withOffset: (NSInteger) offset;
+- (NSInteger) offsetFromLocation: (id<NSTextLocation>) from toLocation: (id<NSTextLocation>) to;
+- (NSTextSelectionNavigationWritingDirection) baseWritingDirectionAtLocation: (id<NSTextLocation>) location;
+- (void) enumerateCaretOffsetsInLineFragmentAtLocation: (id<NSTextLocation>) location
+                                            usingBlock: (void (^)(CGFloat caretOffset, id<NSTextLocation> location,
+                                                                  BOOL leadingEdge, BOOL *stop)) block;
+- (NSTextRange *) lineFragmentRangeForPoint: (CGPoint) point inContainerAtLocation: (id<NSTextLocation>) location;
+@optional
+- (void) enumerateContainerBoundariesFromLocation: (id<NSTextLocation>) location
+                                          reverse: (BOOL) reverse
+                                       usingBlock: (void (^)(id<NSTextLocation> boundaryLocation, BOOL *stop)) block;
+- (NSTextSelectionNavigationLayoutOrientation) textLayoutOrientationAtLocation: (id<NSTextLocation>) location;
+@end
+
+// The layout manager is its own data source (NSTextLayoutManagerSelection.m).
+@interface NSTextLayoutManager (UIFoundationSelectionDataSource) <NSTextSelectionDataSource>
 @end

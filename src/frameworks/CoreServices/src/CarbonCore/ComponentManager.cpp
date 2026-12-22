@@ -647,6 +647,28 @@ OSStatus ComponentManager::componentData(Component c, ComponentData* out)
 	return noErr;
 }
 
+OSStatus ComponentManager::refcon(Component c, long* value)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+	auto itMap = m_componentsMap.find(c);
+	if (itMap == m_componentsMap.end())
+		return invalidComponentID;
+	*value = itMap->second->refcon;
+	return noErr;
+}
+
+OSStatus ComponentManager::setRefcon(Component c, long value)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+	auto itMap = m_componentsMap.find(c);
+	if (itMap == m_componentsMap.end())
+		return invalidComponentID;
+	itMap->second->refcon = value;
+	return noErr;
+}
+
 uint32_t ComponentManager::componentInstances(Component c)
 {
 	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);

@@ -30,6 +30,7 @@
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include "MenusInternal.h"
@@ -341,6 +342,63 @@ OSStatus ContextualMenuSelect(MenuRef inMenu, Point inGlobalLocation, Boolean in
 // Menu bars made of resources
 // ---------------------------------------------------------------------------------------
 
+#ifndef __LP64__
+// RegisterMenuDefinition() binds the ID of an 'MDEF' resource to a menu definition function, for the menus that GetMenu() makes from a
+// 'MENU' resource naming that ID (the reference: Mac OS X does not keep custom definitions in resources)
+static struct { SInt16 resourceID; MenuDefUPP proc; } *g_definitions;
+static size_t g_definitionCount;
+static pthread_mutex_t g_definitionLock = PTHREAD_MUTEX_INITIALIZER;
+
+OSStatus RegisterMenuDefinition(SInt16 inResID, MenuDefSpecPtr inDefSpec)
+{
+	OSStatus status = noErr;
+
+	if (inDefSpec && inDefSpec->defType != kMenuDefProcPtr)
+		return unimpErr;
+	pthread_mutex_lock(&g_definitionLock);
+	size_t at = 0;
+
+	while (at < g_definitionCount && g_definitions[at].resourceID != inResID)
+		at++;
+	if (!inDefSpec || !inDefSpec->u.defProc)
+	{
+		if (at < g_definitionCount)
+			g_definitions[at] = g_definitions[--g_definitionCount];
+	}
+	else if (at < g_definitionCount)
+		g_definitions[at].proc = inDefSpec->u.defProc;
+	else
+	{
+		void* grown = realloc(g_definitions, (g_definitionCount + 1) * sizeof(*g_definitions));
+
+		if (!grown)
+			status = memFullErr;
+		else
+		{
+			g_definitions = grown;
+			g_definitions[g_definitionCount].resourceID = inResID;
+			g_definitions[g_definitionCount++].proc = inDefSpec->u.defProc;
+		}
+	}
+	pthread_mutex_unlock(&g_definitionLock);
+	return status;
+}
+
+static MenuDefUPP registeredDefinition(SInt16 resourceID)
+{
+	MenuDefUPP proc = NULL;
+
+	pthread_mutex_lock(&g_definitionLock);
+	for (size_t i = 0; i < g_definitionCount; i++)
+	{
+		if (g_definitions[i].resourceID == resourceID)
+			proc = g_definitions[i].proc;
+	}
+	pthread_mutex_unlock(&g_definitionLock);
+	return proc;
+}
+#endif
+
 static bool readInt16(const UInt8* data, size_t size, size_t offset, SInt16* out)
 {
 	if (offset + 2 > size)
@@ -374,6 +432,21 @@ static MenuRef menuFromResourceData(const UInt8* data, size_t size)
 
 	if (!menu)
 		return NULL;
+#ifndef __LP64__
+	SInt16 definitionID;
+
+	if (readInt16(data, size, 6, &definitionID) && definitionID != 0)
+	{
+		MenuDefUPP proc = registeredDefinition(definitionID);
+
+		if (proc)
+		{
+			MenuDefSpec spec = { kMenuDefProcPtr, { proc } };
+
+			SetMenuDefinition(menu, &spec);
+		}
+	}
+#endif
 	position += 1 + titleLength;
 	if (!(enableFlags & 1))
 		DisableMenuItem(menu, 0);

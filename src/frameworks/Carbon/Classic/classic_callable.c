@@ -106,13 +106,19 @@ static void *callable(void *ctx, void *proc)
 	return proc;
 }
 
-void classic_callable_install(const struct classic_glue_env *env)
+void classic_callable_install(void)
 {
 	static const struct callable_hook hook = { NULL, callable };
 
+	set_hook(&hook);
+}
+
+void classic_callable_begin(const struct classic_glue_env *env)
+{
+	pthread_mutex_lock(&reg.lock);
 	reg.env = env;
 	reg.ending = 0;
-	set_hook(&hook);
+	pthread_mutex_unlock(&reg.lock);
 }
 
 void classic_callable_register_or_end(uint32_t proc, void *native)

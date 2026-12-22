@@ -14,11 +14,17 @@ add_framework(vImage
         src/vImageConverter.c
         src/vImageUtilities.c
         src/vImageLegacy.c
+        src/vImageResampling.c
+        src/vImageOps.c
+        src/vImageYpCbCr.c
+        src/vImageCVImageFormat.c
+        src/vImageCVConverter.c
 
     DEPENDENCIES
         system
         CoreFoundation
         CoreGraphics
+        CoreVideo
 )
 
 target_include_directories(vImage PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)

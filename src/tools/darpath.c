@@ -21,6 +21,7 @@
 // built twice: for Darling (run inside the container) and for the Linux host.
 
 #include <darling-config.h>
+#include <getopt.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -28,6 +29,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "darpath-map.h"
 
 // Returns the prefix's path on the host
 static const char* hostPrefixPath(void)
@@ -59,15 +62,40 @@ static const char* hostPrefixPath(void)
 #define HOST_ROOT ""
 #endif
 
+// The prefix's directory as this process opens it: the mappings are links in the prefix, so a guest
+// process reaches them through the host's root, as it reaches every other host file.
+static const char* prefixForFiles(void)
+{
+	static char path[PATH_MAX * 2];
+	const char* prefix = hostPrefixPath();
+
+	if (prefix == NULL)
+		return NULL;
+	snprintf(path, sizeof(path), "%s%s", HOST_ROOT, prefix);
+	return path;
+}
+
 static void usage(FILE* out)
 {
 	fprintf(out,
 		"Usage: darpath [-d | -l] PATH...\n"
-		"Convert paths between the Linux host and Darling.\n"
+		"       darpath --map NAME HOST-DIRECTORY [--force] [--json]\n"
+		"       darpath --unmap NAME\n"
+		"       darpath --maps [--json]\n"
+		"Convert paths between the Linux host and Darling, and give the guest a host directory of its\n"
+		"own under /Volumes/<name>, the way Wine maps a drive letter.\n"
 		"\n"
-		"  -d  convert Linux host paths to Darling paths (default)\n"
-		"  -l  convert Darling paths to Linux host paths\n"
-		"  -h  show this help\n");
+		"  -d, --to-darling  convert Linux host paths to Darling paths (default)\n"
+		"  -l, --to-linux    convert Darling paths to Linux host paths\n"
+		"      --map NAME HOST-DIRECTORY\n"
+		"                    map a host directory as /Volumes/NAME, so that the guest reaches it\n"
+		"                    under a name of its own; the host's root is refused (the\n"
+		"                    guest has it as /Volumes/SystemRoot)\n"
+		"      --unmap NAME  remove that mapping (only one of darpath's own links is removed)\n"
+		"      --maps        list the mappings of the prefix\n"
+		"      --json        report --map and --maps as JSON\n"
+		"      --force       replace an existing mapping\n"
+		"  -h, --help        show this help\n");
 }
 
 // Makes path absolute (relative to the working directory) and removes ".", ".." and repeated slashes
@@ -160,6 +188,7 @@ static void printPath(const char* rest)
 static bool toDarling(const char* path)
 {
 	char norm[PATH_MAX];
+	char mapped[PATH_MAX];
 	const char* hostPrefix = hostPrefixPath();
 	const char* rest;
 
@@ -178,6 +207,10 @@ static bool toDarling(const char* path)
 		printPath(rest);
 	else if (inLinkedHostDirectory(norm))
 		puts(norm);
+	// A host directory the user mapped under a name of its own is named by that mapping: that is the
+	// whole point of making one.
+	else if (hostPrefix != NULL && darpathMapHostToGuest(prefixForFiles(), SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
+		puts(mapped);
 	else
 		printf("%s%s\n", SYSTEM_ROOT, strcmp(norm, "/") == 0 ? "" : norm);
 	return true;
@@ -186,6 +219,7 @@ static bool toDarling(const char* path)
 static bool toLinux(const char* path)
 {
 	char norm[PATH_MAX];
+	char mapped[PATH_MAX];
 	char installed[PATH_MAX * 2];
 	char installedHere[PATH_MAX * 3];
 	const char* hostPrefix;
@@ -218,6 +252,13 @@ static bool toLinux(const char* path)
 		return false;
 	}
 
+	// A guest path under a mapped name is the host directory that name stands for.
+	if (darpathMapGuestToHost(prefixForFiles(), SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
+	{
+		puts(mapped);
+		return true;
+	}
+
 	// The prefix is an overlay of the user's changes (the prefix directory on the host) on the
 	// installed files. A path maps to the prefix if the user changed or created it there, otherwise to
 	// the installed files.
@@ -244,13 +285,41 @@ static bool toLinux(const char* path)
 	return true;
 }
 
+// What the command line asked for. Conversions are the tool's original work; the mappings are what
+// makes a converted path useful, so they live in the same tool: it knows both spellings of a path
+// and therefore can keep them consistent.
+enum darpath_action
+{
+	ACTION_CONVERT,
+	ACTION_MAP,
+	ACTION_UNMAP,
+	ACTION_MAPS,
+};
+
 int main(int argc, char** argv)
 {
+	static struct option longOptions[] =
+	{
+		{"to-darling", no_argument, 0, 'd'},
+		{"to-linux", no_argument, 0, 'l'},
+		{"map", required_argument, 0, 'm'},
+		{"unmap", required_argument, 0, 'u'},
+		{"maps", no_argument, 0, 'M'},
+		{"json", no_argument, 0, 'j'},
+		{"force", no_argument, 0, 'f'},
+		{"help", no_argument, 0, 'h'},
+		{0, 0, 0, 0}
+	};
 	bool toLinuxPaths = false;
+	bool json = false;
+	bool force = false;
+	enum darpath_action action = ACTION_CONVERT;
+	const char* mapName = NULL;
+	const char* mapPath = NULL;
 	int opt;
 	int status = 0;
 
-	while ((opt = getopt(argc, argv, "dlh")) != -1)
+	while ((opt = getopt_long(argc, argv, "dlh", longOptions, NULL)) != -1)
 	{
 		switch (opt)
 		{
@@ -260,6 +329,29 @@ int main(int argc, char** argv)
 			case 'l':
 				toLinuxPaths = true;
 				break;
+			case 'm':
+				action = ACTION_MAP;
+				mapName = optarg;
+				if (optind >= argc)
+				{
+					fprintf(stderr, "darpath: --map needs a host directory after the name\n");
+					return 1;
+				}
+				mapPath = argv[optind++];
+				break;
+			case 'u':
+				action = ACTION_UNMAP;
+				mapName = optarg;
+				break;
+			case 'M':
+				action = ACTION_MAPS;
+				break;
+			case 'j':
+				json = true;
+				break;
+			case 'f':
+				force = true;
+				break;
 			case 'h':
 				usage(stdout);
 				return 0;
@@ -267,6 +359,60 @@ int main(int argc, char** argv)
 				usage(stderr);
 				return 1;
 		}
+	}
+
+	if (action != ACTION_CONVERT)
+	{
+		enum darpath_map_error error = DARPATH_MAP_OK;
+		const char* prefix = prefixForFiles();
+
+		if (prefix == NULL)
+		{
+#ifdef __APPLE__
+			fprintf(stderr, "darpath: DARLING_PREFIX is not set\n");
+#else
+			fprintf(stderr, "darpath: cannot determine the prefix; set DPREFIX or HOME\n");
+#endif
+			return 1;
+		}
+
+		if (optind < argc)
+		{
+			fprintf(stderr, "darpath: that option takes no path arguments\n");
+			return 1;
+		}
+
+		switch (action)
+		{
+			case ACTION_MAP:
+				error = darpathMapAdd(prefix, SYSTEM_ROOT, mapName, mapPath, force);
+				if (error == DARPATH_MAP_OK)
+				{
+					// With --json, the mappings of the prefix after the change, in the same shape --maps
+					// prints: one array for a caller to read either way.
+					if (json)
+						error = darpathMapList(stdout, prefix, SYSTEM_ROOT, true);
+					else
+						printf("%s -> %s%s\n", mapName, SYSTEM_ROOT, mapPath);
+				}
+				break;
+			case ACTION_UNMAP:
+				error = darpathMapRemove(prefix, SYSTEM_ROOT, mapName);
+				break;
+			case ACTION_MAPS:
+				error = darpathMapList(stdout, prefix, SYSTEM_ROOT, json);
+				break;
+			default:
+				break;
+		}
+
+		if (error != DARPATH_MAP_OK)
+		{
+			fprintf(stderr, "darpath: %s: %s\n", mapName != NULL ? mapName : "the mappings", darpathMapErrorMessage(error));
+			return 1;
+		}
+
+		return 0;
 	}
 
 	if (optind >= argc)

@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "cfm_file.h"
 #include "cfm_host_posix.h"
+#include "cfm_low_probe.h"
 #include "cfm_test.h"
 #include "cfm_tmp.h"
 
@@ -186,6 +187,8 @@ static void test_resource_fork(void)
 
 int main(void)
 {
+	if (!cfm_test_has_low_space(HINT))
+		return 77;
 	tmp_init("cfm_file");
 	test_refusals();
 	test_contents();

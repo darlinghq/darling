@@ -1,8 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Runs the CarbonLib fixture (fixture_carbonlib.h) through the installed LaunchCFMApp on both ppc cores (the interpreter and
-# the JIT) and checks the 20 bytes it writes. The application imports Drag Manager, Notification Manager, text utility and
-# operating-system utility calls from CarbonLib, so without any one of the names the launch fails before main runs. Needs a
+# the JIT) and checks the 20 bytes it writes. The application imports Drag Manager, Notification Manager, Appearance
+# Manager, Dialog Manager, text utility and operating-system utility calls from CarbonLib, so without any one of the names
+# the launch fails before main runs. Needs a
 # Darling with DARLING_PPC and the `darling` command on PATH (DPREFIX set).
 #
 #   check_carbonlib_pef.sh <make_fixture, built from make_fixture.c> <output directory>

@@ -45,6 +45,7 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 
 // Seconds since 1.1.1904
 void GetDateTime(unsigned long* secs);
+UInt32 LMGetTime(void);
 
 #ifndef __LP64__
 // A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
@@ -93,12 +94,24 @@ typedef union LongDateRec LongDateRec;
 typedef SInt8 DateForm;
 enum { shortDate = 0, longDate = 1, abbrevDate = 2 };
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
+void IUDateString(long dateTime, DateForm longFlag, Str255 result);
+void IUTimeString(long dateTime, Boolean wantSeconds, Str255 result);
 void TimeString(long dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
 void LongDateString(const LongDateTime* dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
 void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
 
 // Fields beyond their range carry into the next unit, like DateToSeconds; the era is not used.
 void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs);
+// The date of a number of seconds since 1 January 1904, with a negative number for the years before: the day of the week is 1 for
+// Sunday, weekOfYear counts the weeks that begin on a Sunday with week 1 the one that holds 1 January, and pm is 1 from noon
+void LongSecondsToDate(const LongDateTime* lSecs, LongDateRec* lDate);
+// The cache of the date and time parsing calls: 512 bytes that the Script Manager keeps for the caller
+struct DateCacheRecord {
+	short hidden[256];
+};
+typedef struct DateCacheRecord DateCacheRecord;
+typedef DateCacheRecord* DateCachePtr;
+OSErr InitDateCache(DateCachePtr theCache);
 #endif
 
 #ifdef __cplusplus

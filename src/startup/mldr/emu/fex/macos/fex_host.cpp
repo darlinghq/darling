@@ -52,6 +52,7 @@ FEXCore::Core::InternalThreadState* g_thread;
 uint8_t* g_win;
 uint64_t g_win_size = kWindowSize;
 bool g_is32; // i386 guest
+bool g_gmem; // the window is owned by gmem (Mach-O mode), so protections go through gmem_protect
 uint64_t g_blocks; // block compilations the JIT ran
 uint64_t g_syscalls;
 
@@ -189,6 +190,12 @@ public:
       break;
     }
     case kSysMprotect: {
+      if (g_gmem) {
+        // gmem keeps 4 KiB protections inside the 16 KiB host pages; a raw host mprotect would bypass its tracking.
+        long r = gmem_protect(reinterpret_cast<uint64_t>(guest_ptr(a0, a1)), a1, static_cast<unsigned>(a2));
+        if (r < 0) err = static_cast<int>(-r);
+        break;
+      }
       // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
       if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
         err = errno;
@@ -334,6 +341,7 @@ uint64_t load_macho(const char* path) {
   if (munmap(g_win, size) != 0) die("release guest window: %s", strerror(errno));
   long r = gmem_init(reinterpret_cast<uint64_t>(g_win), size);
   if (r < 0) die("gmem_init failed (%ld)", r);
+  g_gmem = true;
   static struct macho_image img;
   macho_die_status = 70; // a refused image is a harness failure, not a guest exit status
   macho_map_image_as(g_is32 ? &macho_arch_i386 : &macho_arch_x86_64_fex, reinterpret_cast<uint64_t>(g_win), path, &img);

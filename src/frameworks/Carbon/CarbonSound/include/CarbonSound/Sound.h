@@ -851,6 +851,9 @@ NumVersion SndSoundManagerVersion(void);
 OSErr SndManagerStatus(short theLength, SMStatusPtr theStatus);
 void SndGetSysBeepState(short* sysBeepState);
 OSErr SndSetSysBeepState(short sysBeepState);
+// The speaker volume of the Sound Driver's interface, 0 (softest) to 7 (loudest) (Inside Macintosh volume II, the Sound Driver)
+void GetSoundVol(short* level);
+void SetSoundVol(short level);
 OSErr GetSysBeepVolume(long* level);
 OSErr SetSysBeepVolume(long level);
 OSErr GetDefaultOutputVolume(long* level);
@@ -866,6 +869,11 @@ OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
 // Expansion of MACE 3:1 and 6:1 packets to 8-bit offset binary samples (cnt packets of the chosen channel give cnt * 6 bytes);
 // the 128-byte state blocks are zeroed to start, may be NULL and inState may equal outState.
 void Exp1to3(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
+// Compression of 8-bit offset binary samples to MACE 3:1 and 6:1 packets (cnt samples of the chosen channel). The host has no MACE encoder:
+// these leave the output and the state blocks untouched, so that a program that imports them loads and a program that compresses gets no data
+// (see SoundCompression.cpp).
+void Comp3to1(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
+void Comp6to1(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
 void Exp1to6(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState, unsigned long numChannels, unsigned long whichChannel);
 OSErr GetCompressionInfo(short compressionID, OSType format, short numChannels, short sampleSize, CompressionInfoPtr cp);
 OSErr GetCompressionName(OSType compressionType, Str255 compressionName);

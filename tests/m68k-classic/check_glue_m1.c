@@ -84,8 +84,8 @@ static int16_t pb_call(const char *fn, void *pb)
 /* the File Manager traps with a working directory translation are the classic layer's own functions (classic_files.c), which call Darling's */
 int16_t classic_PBHOpenSync(void *pb) { return pb_call("PBHOpenSync", pb); }
 int16_t classic_PBHCreateSync(void *pb) { return pb_call("PBHCreateSync", pb); }
-int16_t PBWriteSync(void *pb) { return pb_call("PBWriteSync", pb); }
-int16_t PBCloseSync(void *pb) { return pb_call("PBCloseSync", pb); }
+int16_t classic_PBWriteSync(void *pb) { return pb_call("PBWriteSync", pb); }
+int16_t classic_PBCloseSync(void *pb) { return pb_call("PBCloseSync", pb); }
 
 /* ---- helpers ---- */
 static void reset(void) { memset(&last, 0, sizeof last); mem_err = 0; ret_ptr = NULL; ret_int = 0; pb_set_buffer = 0; }
@@ -137,8 +137,17 @@ int main(void)
 	reset();
 	reg_trap(0xA522, 8, 0, 0);
 	CHECK("the SYS flag selects NewHandleSys", !strcmp(last.fn, "NewHandleSys"));
-	CHECK("an async flag on NewHandle is a variant nothing serves", classic_glue_find(0xA222) == NULL);
+	CHECK("bit 8 clear with the CLEAR flag is still NewHandleClear", classic_glue_find(0xA222) != NULL && !strcmp(classic_glue_find(0xA222)->name, "NewHandleClear"));
 	CHECK("an Unimplemented trap word has no glue", classic_glue_find(0xA89F) == NULL);
+
+	/* Bit 8 of an Operating System trap word only says whether the caller gets A0 back from the routine (Inside Macintosh: Operating System
+	   Utilities, Trap Manager); it does not pick another routine, so a program that issues _PurgeSpace as 0xA162 (the universal headers) and
+	   one that issues 0xA062 (Multiversal) call the same one, and the Sys flag still selects the system zone's variant. */
+	CHECK("find: PurgeSpace as 0xA162 (bit 8 set)", classic_glue_find(0xA162) != NULL && !strcmp(classic_glue_find(0xA162)->name, "PurgeSpace"));
+	CHECK("find: PurgeSpace as 0xA062 (bit 8 clear)", classic_glue_find(0xA062) != NULL && !strcmp(classic_glue_find(0xA062)->name, "PurgeSpace"));
+	CHECK("find: the Sys flag with bit 8 set selects PurgeSpaceSys", classic_glue_find(0xA562) != NULL && !strcmp(classic_glue_find(0xA562)->name, "PurgeSpaceSys"));
+	CHECK("find: NewPtr with bit 8 clear is NewPtr", classic_glue_find(0xA01E) != NULL && !strcmp(classic_glue_find(0xA01E)->name, "NewPtr"));
+	CHECK("find: MaxMem with bit 8 clear is MaxMem", classic_glue_find(0xA01D) != NULL && !strcmp(classic_glue_find(0xA01D)->name, "MaxMem"));
 
 	/* Handles and pointers in A0; NIL stays NIL */
 	reset();

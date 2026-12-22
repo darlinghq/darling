@@ -29,12 +29,24 @@ typedef NS_ENUM(NSInteger, MAQueryResult) {
 	MAQuerySuccessful = 0,
 };
 
-@interface MAAssetQuery : NSObject
+@interface MAAssetQuery : NSObject {
+	NSString *_assetType;
+	NSArray<MAAsset *> *_results;
+}
 
-- (MAQueryResult) queryMetaDataSync;
+- (instancetype)initWithType:(NSString *)assetType;
 
-// guessing it's readonly, since it wouldn't really make sense for clients to be able to
-// write results to a query
-@property (readonly) NSArray<MAAsset*>* results;
+@property (readonly, copy) NSString *assetType;
+@property (readonly, retain) NSArray<MAAsset *> *results;
+
+- (void)returnTypes:(NSInteger)returnTypes;
+- (void)augmentResultsWithState:(BOOL)augment;
+- (NSInteger)addKeyValuePair:(NSString *)key with:(NSString *)value;
+- (NSInteger)addKeyValueArray:(NSString *)key with:(NSMutableArray *)values;
+- (NSInteger)addKeyValueNull:(NSString *)key;
+
+- (MAQueryResult)queryMetaDataSync;
+- (void)queryMetaData:(void (^)(MAQueryResult result))completion;
+- (void)queryMetaDataWithError:(void (^)(MAQueryResult result, NSError *error))completion;
 
 @end

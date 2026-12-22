@@ -86,3 +86,69 @@ const CFStringRef kCVImageBufferCleanApertureVerticalOffsetKey = CFSTR("Vertical
 const CFStringRef kCVImageBufferDisplayDimensionsKey = CFSTR("CVDisplayDimensions");
 const CFStringRef kCVImageBufferDisplayWidthKey = CFSTR("Width");
 const CFStringRef kCVImageBufferDisplayHeightKey = CFSTR("Height");
+
+// Values printed from the constants of macOS's own CoreVideo; names from the public SDK headers.
+
+// CVBuffer.h
+const CFStringRef kCVBufferMovieTimeKey = CFSTR("QTMovieTime");
+const CFStringRef kCVBufferNonPropagatedAttachmentsKey = CFSTR("NonPropagatedAttachments");
+const CFStringRef kCVBufferTimeScaleKey = CFSTR("TimeScale");
+const CFStringRef kCVBufferTimeValueKey = CFSTR("TimeValue");
+
+// CVImageBuffer.h
+const CFStringRef kCVImageBufferAlphaChannelIsOpaque = CFSTR("AlphaChannelIsOpaque");
+const CFStringRef kCVImageBufferAlphaChannelModeKey = CFSTR("AlphaChannelMode");
+const CFStringRef kCVImageBufferAlphaChannelMode_PremultipliedAlpha = CFSTR("PremultipliedAlpha");
+const CFStringRef kCVImageBufferAlphaChannelMode_StraightAlpha = CFSTR("StraightAlpha");
+const CFStringRef kCVImageBufferChromaSubsamplingKey = CFSTR("CVImageBufferChromaSubsampling");
+const CFStringRef kCVImageBufferChromaSubsampling_420 = CFSTR("4:2:0");
+const CFStringRef kCVImageBufferChromaSubsampling_422 = CFSTR("4:2:2");
+const CFStringRef kCVImageBufferFieldCountKey = CFSTR("CVFieldCount");
+const CFStringRef kCVImageBufferFieldDetailKey = CFSTR("CVFieldDetail");
+const CFStringRef kCVImageBufferFieldDetailSpatialFirstLineEarly = CFSTR("SpatialFirstLineEarly");
+const CFStringRef kCVImageBufferFieldDetailSpatialFirstLineLate = CFSTR("SpatialFirstLineLate");
+const CFStringRef kCVImageBufferFieldDetailTemporalBottomFirst = CFSTR("TemporalBottomFirst");
+const CFStringRef kCVImageBufferFieldDetailTemporalTopFirst = CFSTR("TemporalTopFirst");
+const CFStringRef kCVImageBufferICCProfileKey = CFSTR("CVImageBufferICCProfile");
+const CFStringRef kCVImageBufferLogTransferFunctionKey = CFSTR("LogTransferFunction");
+const CFStringRef kCVImageBufferPreferredCleanApertureKey = CFSTR("CVPreferredCleanAperture");
+const CFStringRef kCVImageBufferRegionOfInterestKey = CFSTR("RegionOfInterest");
+const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3 = CFSTR("DCI_P3");
+const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65 = CFSTR("P3_D65");
+
+// CVPixelBuffer.h
+const CFStringRef kCVPixelBufferExtendedPixelsLeftKey = CFSTR("ExtendedPixelsLeft");
+const CFStringRef kCVPixelBufferExtendedPixelsTopKey = CFSTR("ExtendedPixelsTop");
+const CFStringRef kCVPixelBufferIOSurfacePurgeableKey = CFSTR("IOSurfacePurgeable");
+const CFStringRef kCVPixelBufferMemoryAllocatorKey = CFSTR("MemoryAllocator");
+const CFStringRef kCVPixelBufferProResRAWKey_BlackLevel = CFSTR("ProResRAW_BlackLevel");
+const CFStringRef kCVPixelBufferProResRAWKey_ColorMatrix = CFSTR("ProResRAW_ColorMatrix");
+const CFStringRef kCVPixelBufferProResRAWKey_GainFactor = CFSTR("ProResRAW_GainFactor");
+const CFStringRef kCVPixelBufferProResRAWKey_MetadataExtension = CFSTR("ProResRAW_MetadataExtension");
+const CFStringRef kCVPixelBufferProResRAWKey_RecommendedCrop = CFSTR("ProResRAW_RecommendedCrop");
+const CFStringRef kCVPixelBufferProResRAWKey_SenselSitingOffsets = CFSTR("ProResRAW_SenselSitingOffsets");
+const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceBlueFactor = CFSTR("ProResRAW_WhiteBalanceBlueFactor");
+const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceCCT = CFSTR("ProResRAW_WhiteBalanceCCT");
+const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceRedFactor = CFSTR("ProResRAW_WhiteBalanceRedFactor");
+const CFStringRef kCVPixelBufferProResRAWKey_WhiteLevel = CFSTR("ProResRAW_WhiteLevel");
+const CFStringRef kCVPixelBufferVersatileBayerKey_BayerPattern = CFSTR("ProResRAW_BayerPattern");
+
+// CVPixelBufferIOSurface.h
+const CFStringRef kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey = CFSTR("IOSurfaceCoreAnimationCompatibility");
+
+// CVPixelFormatDescription.h
+const CFStringRef kCVPixelFormatBitsPerBlock = CFSTR("BitsPerBlock");
+const CFStringRef kCVPixelFormatBitsPerComponent = CFSTR("BitsPerComponent");
+const CFStringRef kCVPixelFormatBlackBlock = CFSTR("BlackBlock");
+const CFStringRef kCVPixelFormatBlockHeight = CFSTR("BlockHeight");
+const CFStringRef kCVPixelFormatBlockWidth = CFSTR("BlockWidth");
+const CFStringRef kCVPixelFormatCodecType = CFSTR("CodecType");
+const CFStringRef kCVPixelFormatConstant = CFSTR("PixelFormat");
+const CFStringRef kCVPixelFormatContainsAlpha = CFSTR("ContainsAlpha");
+const CFStringRef kCVPixelFormatContainsGrayscale = CFSTR("ContainsGrayscale");
+const CFStringRef kCVPixelFormatContainsRGB = CFSTR("ContainsRGB");
+const CFStringRef kCVPixelFormatContainsSenselArray = CFSTR("ContainsSenselArray");
+const CFStringRef kCVPixelFormatContainsYCbCr = CFSTR("ContainsYCbCr");
+const CFStringRef kCVPixelFormatHorizontalSubsampling = CFSTR("HorizontalSubsampling");
+const CFStringRef kCVPixelFormatPlanes = CFSTR("Planes");
+const CFStringRef kCVPixelFormatVerticalSubsampling = CFSTR("VerticalSubsampling");

@@ -76,7 +76,10 @@ static bool try_backend(const char* path)
 	emu_ppc_invalidate_fn invalidate = (emu_ppc_invalidate_fn)dlsym(handle, "darling_ppc_invalidate");
 	emu_ppc_protect_fn protect = (emu_ppc_protect_fn)dlsym(handle, "darling_ppc_protect");
 	emu_ppc_interrupt_fn interrupt = (emu_ppc_interrupt_fn)dlsym(handle, "darling_ppc_interrupt");
+	emu_ppc_thread_id_fn thread_id = (emu_ppc_thread_id_fn)dlsym(handle, "darling_ppc_thread_id");
+	emu_ppc_interrupt_thread_fn interrupt_thread = (emu_ppc_interrupt_thread_fn)dlsym(handle, "darling_ppc_interrupt_thread");
 	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL || interrupt == NULL ||
+		thread_id == NULL || interrupt_thread == NULL ||
 		version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
@@ -87,6 +90,7 @@ static bool try_backend(const char* path)
 	g_invalidate = invalidate;
 	g_protect = protect;
 	g_interrupt = interrupt;
+	emu_ppc_tick_set_backend(thread_id, interrupt_thread);
 	emu_signals_set_protect_hook(g_protect);
 	emu_signals_set_invalidate_hook(invalidate_code);
 	return true;
@@ -378,6 +382,16 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 		cpu->gpr[3] = 0;
 		return EMU_PPC_CONTINUE;
 	}
+	if (lev == 1 && cpu->gpr[0] == DARLING_EMU_PPC_TICK_SYSCALL) {
+		// r3: the guest function the tick calls (0 stops the tick), r4: the guest address of the counter, r5: the period in ns
+		if (cpu->gpr[3] == 0) {
+			emu_ppc_tick_stop();
+			cpu->gpr[3] = 0;
+		} else {
+			cpu->gpr[3] = emu_ppc_tick_start(cpu->gpr[3], cpu->gpr[4], cpu->gpr[5]) ? 0 : (uint32_t)-EINVAL;
+		}
+		return EMU_PPC_CONTINUE;
+	}
 	if (lev == 1 && cpu->gpr[0] == DARLING_EMU_PPC_TRACE_SYSCALL) {
 		// r3 to r5: a region of guest memory and its name, for the program counter dump
 		emu_ppc_trace_region(cpu);
@@ -562,7 +576,18 @@ static uint64_t ppc_time_base(void)
 static enum emu_ppc_next ppc_interrupt(struct emu_ppc_cpu* cpu)
 {
 	// a program counter dump asked for this thread's registers (the backend's interrupt is its safe point)
-	emu_ppc_trace_safe_point(&current_thread()->trace, cpu);
+	struct ppc_thread* t = current_thread();
+	emu_ppc_trace_safe_point(&t->trace, cpu);
+	// a tick of the vertical retrace clock: the guest's function runs on the interrupted code's stack, as a signal handler does, but
+	// ahead of the handlers of the signals that wait (it takes the interrupted program counter, which a handler would have moved)
+	const uint32_t tick_fn = emu_ppc_tick_take();
+	if (tick_fn != 0) {
+		const uint32_t pc = cpu->pc;
+		const uint32_t outer_sp = t->guest_sp;
+		t->guest_sp = cpu->gpr[1];
+		emu_ppc_call_guest(tick_fn, &pc, 1, NULL, 0, NULL, 0, NULL);
+		t->guest_sp = outer_sp;
+	}
 	if (!emu_ppc_signals_poll(cpu)) {
 		fprintf(stderr, "mldr: the PowerPC program has no stack for its signal handler\n");
 		die_with_signal(SIGSEGV);

@@ -587,7 +587,8 @@ static int locate(const void *data, size_t length,
         return QT_MOV_PCM_BAD_MOVIE;
     if (entry.p[0] | entry.p[1] | entry.p[2] | entry.p[3] | entry.p[4] | entry.p[5])
         return QT_MOV_PCM_BAD_MOVIE; /* six reserved bytes must be 0 */
-    if (memcmp(format, "twos", 4) != 0 && memcmp(format, "sowt", 4) != 0)
+    if (memcmp(format, "twos", 4) != 0 && memcmp(format, "sowt", 4) != 0 &&
+        memcmp(format, "raw ", 4) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
     if (entry.n != 28 || total != 36 ||
         read_be16(entry.p + 6) != 1 ||
@@ -601,11 +602,11 @@ static int locate(const void *data, size_t length,
     found.bits_per_sample = read_be16(entry.p + 18);
     rate = read_be32(entry.p + 24);
     if (read_be16(entry.p + 8) != 0 || read_be16(entry.p + 20) != 0 ||
-        found.bits_per_sample != 16 || found.channels < 1 ||
+        found.bits_per_sample != (memcmp(format, "raw ", 4) == 0 ? 8 : 16) || found.channels < 1 ||
         found.channels > 2 || (rate & 0xFFFF) != 0 || rate == 0)
         return QT_MOV_PCM_UNSUPPORTED;
     found.sample_rate = rate >> 16;
-    frame_bytes = (uint32_t)found.channels * 2;
+    frame_bytes = (uint32_t)found.channels * (found.bits_per_sample / 8);
     PCM_TRY(check_local_reference(minf, read_be16(entry.p + 6)));
 
 
@@ -720,7 +721,7 @@ static int build_pcm_plan(struct span file,
                           struct pcm_chunk **result)
 {
     size_t n = layout->chunks;
-    size_t frame_bytes = (size_t)layout->info.channels * 2;
+    size_t frame_bytes = (size_t)layout->info.channels * (layout->info.bits_per_sample / 8);
 
     if (n > SIZE_MAX / sizeof(struct pcm_chunk))
         return QT_MOV_PCM_UNSUPPORTED;

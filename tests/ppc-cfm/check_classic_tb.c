@@ -110,6 +110,33 @@ static void put_pstr(uint32_t at, const char *s)
 	memcpy(p + 1, s, strlen(s));
 }
 
+/* ---- Color Window Manager ---- */
+
+/* GetAuxWin answers FALSE and the default auxiliary window record (Imaging With QuickDraw, "Color Window Manager"): 28 bytes, no owner and no
+   next record, awCTable the handle of a window color table of five entries (ctSize 4) whose part codes are 0 to 4. The same handle is answered
+   for every window and every call, and the record is made once (GUESS WC1 for the colors). */
+static void test_aux_win(void)
+{
+	uint32_t answer = 7, awhndl, master, table_handle, table;
+	unsigned i;
+
+	reset();
+	CHECK("GetAuxWin answers FALSE", classic_tb_get_aux_win(&tb, &env, AT(0x2000), AT(0x3000), &answer) == NULL && answer == 0);
+	awhndl = rd32(AT(0x3000));
+	CHECK("GetAuxWin gives a handle", awhndl != 0 && called(0, "NewHandleClear") && called(1, "NewHandleClear"));
+	master = rd32(awhndl);
+	CHECK("the record has no owner and no next record", rd32(master) == 0 && rd32(master + 4) == 0);
+	table_handle = rd32(master + 8);
+	CHECK("awCTable is a handle", table_handle != 0);
+	table = rd32(table_handle);
+	CHECK("the color table has five entries (ctSize 4)", rd16(table + 6) == 4);
+	for (i = 0; i < 5; i++)
+		CHECK("an entry carries its part code", rd16(table + 8 + i * 8) == i);
+	CHECK("the same handle is answered for another window, and nothing is allocated again", (ncalls = 0, classic_tb_get_aux_win(&tb, &env, AT(0x2100), AT(0x3010), &answer)) == NULL
+		&& rd32(AT(0x3010)) == awhndl && answer == 0 && ncalls == 0);
+	CHECK("with no way to reach Carbon the call says so", classic_tb_get_aux_win(&(struct classic_tb){ 0 }, &(struct classic_tb_env){ NULL, g_guest, NULL, NULL, NULL }, 0, AT(0x3020), &answer) != NULL);
+}
+
 /* ---- Memory Manager ---- */
 
 static void test_memory(void)
@@ -354,6 +381,23 @@ static void test_files(void)
 	CHECK("SetFInfo of one is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_SETFINFO, name, (int16_t)wd, info, &err) == NULL && err == -43);
 	CHECK("GetFInfo with no record is paramErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_GETFINFO, name, (int16_t)wd, 0, &err) == NULL && err == -50);
 	CHECK("FSDelete of a file that is not there is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == -43);
+	put_pstr(name, "Data");
+	CHECK("SetFLock locks the file (FSpSetFLock)", classic_tb_file_call(&tb, &env, CLASSIC_TB_SETFLOCK, name, (int16_t)wd, 0, &err) == NULL && err == 0
+		&& files[0].locked);
+	CHECK("RstFLock unlocks it (FSpRstFLock)", classic_tb_file_call(&tb, &env, CLASSIC_TB_RSTFLOCK, name, (int16_t)wd, 0, &err) == NULL && err == 0
+		&& !files[0].locked);
+	put_pstr(name, "Missing");
+	CHECK("RstFLock of a file that is not there is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_RSTFLOCK, name, (int16_t)wd, 0, &err) == NULL
+		&& err == -43);
+	put_pstr(name, "Data");
+	put_pstr(info, "Renamed");
+	CHECK("Rename gives the file the new name (FSpRename)", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL
+		&& err == 0 && strcmp(files[0].name, "Renamed") == 0);
+	CHECK("and the old name is gone", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL && err == -43);
+	CHECK("Rename with no new name is paramErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, 0, &err) == NULL && err == -50);
+	put_pstr(name, "Renamed");
+	put_pstr(info, "Data");
+	CHECK("Rename back", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL && err == 0);
 	put_pstr(name, "Data");
 	CHECK("FSDelete deletes it (FSpDelete)", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == 0 && !files[0].present);
 	CHECK("and a second FSDelete is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == -43);
@@ -606,6 +650,7 @@ int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	test_memory();
+	test_aux_win();
 	test_zones();
 	test_lowmem();
 	test_wd();
