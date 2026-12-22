@@ -352,6 +352,13 @@ typedef struct vImage_YpCbCrPixelRange {
     int32_t CbCrMin;
 } vImage_YpCbCrPixelRange;
 
+typedef struct vImage_ARGBToYpCbCr {
+    uint8_t __attribute__((__aligned__(16))) opaque[128];
+} vImage_ARGBToYpCbCr;
+
+VIMAGE_PF vImage_Error vImageConvert_ARGBToYpCbCr_GenerateConversion(const vImage_ARGBToYpCbCrMatrix *matrix,
+    const vImage_YpCbCrPixelRange *pixelRange, vImage_ARGBToYpCbCr *outInfo, vImageARGBType inARGBType,
+    vImageYpCbCrType outYpCbCrType, vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
 VIMAGE_PF vImage_Error vImageConvert_YpCbCrToARGB_GenerateConversion(
     const vImage_YpCbCrToARGBMatrix *matrix,
     const vImage_YpCbCrPixelRange *pixelRange,
