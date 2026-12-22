@@ -33,6 +33,12 @@ int main(void)
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 	done = dispatch_semaphore_create(0);
+	CHECK(SKCloudServiceAuthorizationStatusNotDetermined == 0 && SKCloudServiceAuthorizationStatusDenied == 1);
+	CHECK(SKCloudServiceAuthorizationStatusRestricted == 2 && SKCloudServiceAuthorizationStatusAuthorized == 3);
+	CHECK(SKCloudServiceCapabilityNone == 0 && SKCloudServiceCapabilityMusicCatalogPlayback == 1);
+	CHECK(SKCloudServiceCapabilityMusicCatalogSubscriptionEligible == 2);
+	CHECK(SKCloudServiceCapabilityAddToCloudMusicLibrary == 256);
+	CHECK(SKErrorCloudServicePermissionDenied == 6);
 	CHECK([SKStorefrontIdentifierDidChangeNotification isEqualToString: @"SKStorefrontIdentifierDidChangeNotification"]);
 	CHECK([SKCloudServiceCapabilitiesDidChangeNotification isEqualToString: @"SKCloudServiceCapabilitiesDidChangeNotification"]);
 	CHECK([SKStorefrontCountryCodeDidChangeNotification isEqualToString: @"SKStorefrontCountryCodeDidChangeNotification"]);
@@ -60,11 +66,14 @@ int main(void)
 	CHECK(waitForAnswer());
 
 	// A missing handler is ignored.
-	[SKCloudServiceController requestAuthorization: nil];
-	[controller requestCapabilitiesWithCompletionHandler: nil];
-	[controller requestStorefrontIdentifierWithCompletionHandler: nil];
-	[controller requestStorefrontCountryCodeWithCompletionHandler: nil];
-	[controller requestUserTokenForDeveloperToken: @"token" completionHandler: nil];
+	void (^noStatus)(SKCloudServiceAuthorizationStatus) = nil;
+	void (^noCapabilities)(SKCloudServiceCapability, NSError *) = nil;
+	void (^noString)(NSString *, NSError *) = nil;
+	[SKCloudServiceController requestAuthorization: noStatus];
+	[controller requestCapabilitiesWithCompletionHandler: noCapabilities];
+	[controller requestStorefrontIdentifierWithCompletionHandler: noString];
+	[controller requestStorefrontCountryCodeWithCompletionHandler: noString];
+	[controller requestUserTokenForDeveloperToken: @"token" completionHandler: noString];
 
 	usleep(200000); // room for a second, wrong call
 	CHECK(calls == 5);

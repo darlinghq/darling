@@ -20,8 +20,9 @@
 
 #import <Foundation/Foundation.h>
 
-// The page lists the cases but no numbers. GUESS: counted from 0 in the listed order.
-// NOT TO BE MERGED before these numbers are confirmed on macOS.
+NS_ASSUME_NONNULL_BEGIN
+
+// Numbers: macOS SDK, StoreKit/SKCloudServiceController.h.
 typedef NS_ENUM(NSInteger, SKCloudServiceAuthorizationStatus) {
     SKCloudServiceAuthorizationStatusNotDetermined = 0,
     SKCloudServiceAuthorizationStatusDenied = 1,
@@ -29,10 +30,12 @@ typedef NS_ENUM(NSInteger, SKCloudServiceAuthorizationStatus) {
     SKCloudServiceAuthorizationStatusAuthorized = 3,
 };
 
-// Only the empty set is declared: the bit values of the three capabilities are not published.
-// GUESS: 0 for None, which the page lists without a number.
+// Bits: macOS SDK, StoreKit/SKCloudServiceController.h.
 typedef NS_OPTIONS(NSUInteger, SKCloudServiceCapability) {
     SKCloudServiceCapabilityNone = 0,
+    SKCloudServiceCapabilityMusicCatalogPlayback = 1 << 0,
+    SKCloudServiceCapabilityMusicCatalogSubscriptionEligible = 1 << 1,
+    SKCloudServiceCapabilityAddToCloudMusicLibrary = 1 << 8,
 };
 
 FOUNDATION_EXPORT NSNotificationName const SKStorefrontIdentifierDidChangeNotification
@@ -48,12 +51,14 @@ FOUNDATION_EXPORT NSNotificationName const SKStorefrontCountryCodeDidChangeNotif
 + (SKCloudServiceAuthorizationStatus)authorizationStatus;
 + (void)requestAuthorization:(void (^)(SKCloudServiceAuthorizationStatus authorizationStatus))completionHandler;
 
-- (void)requestCapabilitiesWithCompletionHandler:(void (^)(SKCloudServiceCapability capabilities, NSError *error))completionHandler;
-- (void)requestStorefrontIdentifierWithCompletionHandler:(void (^)(NSString *storefrontIdentifier, NSError *error))completionHandler;
-- (void)requestStorefrontCountryCodeWithCompletionHandler:(void (^)(NSString *storefrontCountryCode, NSError *error))completionHandler;
+- (void)requestCapabilitiesWithCompletionHandler:(void (^)(SKCloudServiceCapability capabilities, NSError * _Nullable error))completionHandler;
+- (void)requestStorefrontIdentifierWithCompletionHandler:(void (^)(NSString * _Nullable storefrontIdentifier, NSError * _Nullable error))completionHandler;
+- (void)requestStorefrontCountryCodeWithCompletionHandler:(void (^)(NSString * _Nullable storefrontCountryCode, NSError * _Nullable error))completionHandler;
 - (void)requestUserTokenForDeveloperToken:(NSString *)developerToken
-                        completionHandler:(void (^)(NSString *userToken, NSError *error))completionHandler;
+                        completionHandler:(void (^)(NSString * _Nullable userToken, NSError * _Nullable error))completionHandler;
 
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif
