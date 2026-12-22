@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
-/* The File Manager calls of cfm_classic_files.h for a build that does not have the classic layer's File Manager calls: each says so. Kept apart
-   from the other stand-ins, so that a test that links the real ones does not pull these from the archive. */
+/* The File Manager calls of cfm_classic_files.h for a build that does not have the classic layer's File Manager calls: each says so. The host
+   tests of the launcher link it, the tests of the classic layer through cfm_front too: LaunchCFMApp with the classic layer links
+   cfm_classic_files.c instead. */
 #include <stddef.h>
 
 #include "cfm_classic_files.h"
