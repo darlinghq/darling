@@ -266,7 +266,8 @@ static int memoryTransfer(int type, const TW_IMAGEINFO *info, Image *image)
     TW_UINT32 size = setup.Preferred;
     uint8_t *buffer = malloc(size);
 
-    // A buffer that does not hold one row is refused without losing the image.
+    // A buffer that does not hold one row is refused without losing the image. The first call reads the image.
+    double start = CFAbsoluteTimeGetCurrent();
     TW_IMAGEMEMXFER transfer;
     memset(&transfer, 0, sizeof(transfer));
     transfer.Memory.Flags = TWMF_APPOWNS | TWMF_POINTER;
@@ -277,7 +278,6 @@ static int memoryTransfer(int type, const TW_IMAGEINFO *info, Image *image)
 
     int rows = 0, strips = 0;
     TW_UINT16 result;
-    double start = CFAbsoluteTimeGetCurrent();
     do {
         transfer.Memory.Length = size;
         result = call(DG_IMAGE, DAT_IMAGEMEMXFER, MSG_GET, &transfer);

@@ -830,6 +830,7 @@ static BOOL showSettings(void)
     NSView *view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 96)] autorelease];
     NSPopUpButton *scanner = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 68, 320, 26)
                                                          pullsDown:NO] autorelease];
+    [[scanner menu] setAutoenablesItems:NO];    // the items have no action of their own
     for (NSString *title in titles) {
         [[scanner menu] addItem:[[[NSMenuItem alloc] initWithTitle:title action:NULL keyEquivalent:@""] autorelease]];
     }
@@ -852,10 +853,15 @@ static BOOL showSettings(void)
 
     static const int choices[] = { 75, 100, 150, 200, 300, 600, 1200 };
     NSPopUpButton *dpi = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 4, 320, 26) pullsDown:NO] autorelease];
+    // The resolution in use first; each item's tag is its resolution, 0 to keep what is in effect.
     [dpi addItemWithTitle:[NSString stringWithFormat:@"%.0f dpi", settings.xResolution]];
     for (size_t i = 0; i < sizeof(choices) / sizeof(choices[0]); i++) {
-        [dpi addItemWithTitle:[NSString stringWithFormat:@"%d dpi", choices[i]]];
+        if (choices[i] != lround(settings.xResolution)) {
+            [dpi addItemWithTitle:[NSString stringWithFormat:@"%d dpi", choices[i]]];
+            [[dpi lastItem] setTag:choices[i]];
+        }
     }
+    [dpi selectItemAtIndex:0];
     [view addSubview:dpi];
 
     NSAlert *alert = [[[NSAlert alloc] init] autorelease];
@@ -887,10 +893,10 @@ static BOOL showSettings(void)
     if (type >= 0 && type < typeCount) {
         settings.pixelType = (int)types[type];
     }
-    NSInteger selected = [dpi indexOfSelectedItem];
+    NSInteger selected = [[dpi selectedItem] tag];
     if (selected > 0) {
-        setResolution(choices[selected - 1], YES);
-        setResolution(choices[selected - 1], NO);
+        setResolution(selected, YES);
+        setResolution(selected, NO);
     }
     return YES;
 }

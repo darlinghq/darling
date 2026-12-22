@@ -171,6 +171,7 @@ static TW_UINT16 selectSource(pTW_IDENTITY result)
     }
     [NSApplication sharedApplication];
     NSPopUpButton *popup = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 260, 26) pullsDown:NO] autorelease];
+    [[popup menu] setAutoenablesItems:NO];    // the items have no action of their own
     for (int i = 0; i < sourceCount; i++) {
         // Added through the menu: addItemWithTitle: would merge sources with the same name.
         NSMenuItem *item = [[[NSMenuItem alloc] initWithTitle:nameString(sources[i].identity.ProductName) action:NULL
