@@ -561,14 +561,6 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 			AVAudioNodeSetFormat(node1, NO, bus1, resolved);
 		AVAudioNodeSetFormat(node2, YES, bus2, resolved);
 	}
-	AVAudioNodeImpl *dstImpl = AVAudioNodeGetImpl(node2);
-	if (dstImpl)
-	{
-		pthread_mutex_lock(&dstImpl->lock);
-		if (bus2 >= dstImpl->nextInputBus)
-			dstImpl->nextInputBus = bus2 + 1;
-		pthread_mutex_unlock(&dstImpl->lock);
-	}
 }
 
 @implementation AVAudioEngine
@@ -729,7 +721,10 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 format:(AVAudioFormat *)format
 {
-	[self connect:node1 to:node2 fromBus:0 toBus:0 format:format];
+	AVAudioNodeBus bus2 = 0;
+	if ([node2 isKindOfClass:[AVAudioMixerNode class]] || [node2 isKindOfClass:[AVAudioEnvironmentNode class]])
+		bus2 = [(id)node2 nextAvailableInputBus];
+	[self connect:node1 to:node2 fromBus:0 toBus:bus2 format:format];
 }
 
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 fromBus:(AVAudioNodeBus)bus1 toBus:(AVAudioNodeBus)bus2 format:(AVAudioFormat *)format
@@ -739,6 +734,25 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 	AEConnectLocked(impl, self, node1, node2, bus1, bus2, format, YES);
 	AERefreshSnapshotLocked(impl);
 	pthread_mutex_unlock(&impl->engineLock);
+}
+
+- (AVAudioNodeBus)_freeInputBusOfNode:(AVAudioNode *)node
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	pthread_mutex_lock(&impl->engineLock);
+	AVAudioNodeBus bus = 0;
+	for (size_t i = 0; i < impl->connCount;)
+	{
+		if (impl->connections[i].dst == node && impl->connections[i].dstBus == bus)
+		{
+			bus++;
+			i = 0;
+		}
+		else
+			i++;
+	}
+	pthread_mutex_unlock(&impl->engineLock);
+	return bus;
 }
 
 - (void)disconnectNodeInput:(AVAudioNode *)node
