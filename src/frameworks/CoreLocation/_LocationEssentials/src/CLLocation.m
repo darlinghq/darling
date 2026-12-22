@@ -236,8 +236,12 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
     return [self retain];
 }
 
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
 // No -isEqual:/-hash: on macOS two instances with the same states compare unequal (probe X119).
 
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
 // The archive keys are those macOS writes (probe X118).
 - (void)encodeWithCoder:(NSCoder *)coder
 {
@@ -380,6 +384,8 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
                             location.coordinate.latitude, location.coordinate.longitude);
 }
 
+// QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+// black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
 // Never nil, and a new object on every call, as on macOS (probe X119); without source information
 // both states are NO.
 - (CLLocationSourceInformation *)sourceInformation
@@ -441,6 +447,8 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    // QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+    // black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
     // The key names and the representation of the timestamp (seconds since the
     // reference date, as a double) are those of the archives macOS writes. The Raw entries are written from
     // the same state as the filtered ones; whether macOS differs for other locations is still unprobed (X160).
@@ -458,6 +466,8 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
     [coder encodeDouble:_course forKey:@"kCLLocationCodingKeyRawCourse"];
     [coder encodeDouble:_speed forKey:@"kCLLocationCodingKeySpeed"];
     [coder encodeDouble:[_timestamp timeIntervalSinceReferenceDate] forKey:@"kCLLocationCodingKeyTimestamp"];
+    // QUIRK: behaviour of macOS that the public documentation does not give, described below. Evidence:
+    // black-box observation (tier 2) on macOS 26.1. Test: tests/src/locationessentials.m.
     // Key names as macOS writes them (probe X118); macOS stores the source information under
     // "SimulationParams".
     [coder encodeDouble:_ellipsoidalAltitude forKey:@"kCLLocationCodingKeyEllipsoidalAltitude"];
