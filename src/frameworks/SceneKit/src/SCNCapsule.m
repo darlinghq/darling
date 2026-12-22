@@ -19,6 +19,8 @@
 
 #import <SceneKit/SCNCapsule.h>
 #import <darling-stub-forwarding.h>
+#import <SceneKit/SceneKitTypes.h>
+#include <math.h>
 
 @implementation SCNCapsule
 
@@ -31,6 +33,32 @@
     capsule.capRadius = capRadius;
     capsule.height = height;
     return capsule;
+}
+
+// Centred, its axis along y; height includes the caps. Empty unless 0 < 2 * capRadius <= height.
+// https://developer.apple.com/documentation/scenekit/scncapsule
+- (BOOL)getBoundingBoxMin:(SCNVector3 *)min max:(SCNVector3 *)max
+{
+    if (_hasBoundingBoxOverride)
+        return [super getBoundingBoxMin:min max:max];
+    BOOL found = _capRadius > 0 && _height >= 2 * _capRadius;
+    if (min)
+        *min = found ? ((SCNVector3){ -_capRadius, -_height / 2, -_capRadius }) : SCNVector3Zero;
+    if (max)
+        *max = found ? ((SCNVector3){ _capRadius, _height / 2, _capRadius }) : SCNVector3Zero;
+    return found;
+}
+
+- (BOOL)getBoundingSphereCenter:(SCNVector3 *)center radius:(CGFloat *)radius
+{
+    if (_hasBoundingBoxOverride)
+        return [super getBoundingSphereCenter:center radius:radius];
+    BOOL found = [self getBoundingBoxMin:NULL max:NULL];
+    if (center)
+        *center = SCNVector3Zero;
+    if (radius)
+        *radius = found ? _height / 2 : 0;
+    return found;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

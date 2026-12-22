@@ -97,6 +97,23 @@ def write_objc_source_file_locs(cmake_file, classes, num_spaces):
         cmake_file.write(" " * num_spaces + "src/%s.m\n" % cls)
 
 
+# The names declared by the "@interface" or "@protocol" lines of class-dump's
+# output. Only that line is read, so a name cannot run into the lines below it,
+# and it is an identifier, so it cannot lead out of the output directory.
+def declared_names(kind, class_dump_output):
+    ends = r":|\{|$" if kind == "interface" else r"$"
+    for line in re.finditer(r"^@" + kind + r"[ \t]+(.*?)[ \t]*$", class_dump_output, re.MULTILINE):
+        declaration = line.group(1)
+        name = re.match(r"([A-Za-z_$][\w$]*)[ \t]*(?:<[^>]*>)?[ \t]*(?=%s)" % ends, declaration)
+        if name:
+            yield name.group(1)
+            continue
+        category = kind == "interface" and re.match(r"[^:{]*\(", declaration)
+        forward = kind == "protocol" and declaration.endswith(";")
+        if not category and not forward:
+            print("warning: no stub for: " + line.group(0), file=sys.stderr)
+
+
 # Main program start
 if len(sys.argv) != 3:
     usage()
@@ -232,14 +249,10 @@ if uses_objc:
 
     classes = []
 
-    protocols_regex = re.compile("(@protocol (.+?)[\n ].+?@end)", re.DOTALL | re.MULTILINE)
-    classes_regex = re.compile("(@interface (.+?) :.+?@end)", re.DOTALL | re.MULTILINE)
-
     blacklisted_protocols = ["NSObject", "NSSecureCoding", "NSCoding", "NSCopying", "NSFastEnumeration", "NSMutableCopying",
                 "NSURLConnectionDataDelegate", "NSURLSessionTaskDelegate", "NSURLConnectionDelegate", "NSLocking"
             ]
-    for protocol_def in protocols_regex.finditer(class_dump_output):
-        protocol_contents, protocol_name = protocol_def.groups()
+    for protocol_name in declared_names("protocol", class_dump_output):
         if protocol_name in blacklisted_protocols:
             continue
         proto_header = open(header_dir + protocol_name + ".h", "w")
@@ -250,8 +263,10 @@ if uses_objc:
         proto_header.close()
         c_header.write("#import <%s/%s.h>\n" % (target_name, protocol_name))
 
-    for class_def in classes_regex.finditer(class_dump_output):
-        class_contents, class_name = class_def.groups()
+    for class_name in declared_names("interface", class_dump_output):
+        # the stub classes derive from NSObject, which cannot derive from itself
+        if class_name == "NSObject":
+            continue
         classes.append(class_name)
         class_header = open(header_dir + class_name + ".h", "w")
         class_header.write(copyright)

@@ -57,6 +57,9 @@ const CFStringRef _kLSExecutableFormatMachOKey = CFSTR("LSExecutableMachOFormat"
 const CFStringRef _kLSExecutableFormatCFMKey = CFSTR("LSExecutableCFMFormat");
 
 const CFStringRef _kLSASNKey = CFSTR("LSASN");
+// Value read from the macOS 26.6.2 (25G83) shared cache by a program run in a Darling guest.
+// Only the key: no item is returned for it.
+const CFStringRef _kLSParentASNKey = CFSTR("LSParentASN");
 
 const CFStringRef kLSItemContentType = CFSTR("LSItemContentType");
 

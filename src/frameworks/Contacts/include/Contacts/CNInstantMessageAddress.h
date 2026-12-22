@@ -19,6 +19,19 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const CNInstantMessageAddressServiceKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageAddressUsernameKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceAIM API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceFacebook API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceGaduGadu API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceGoogleTalk API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceICQ API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceJabber API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceMSN API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceQQ API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceSkype API_AVAILABLE(macos(10.11));
+extern NSString * const CNInstantMessageServiceYahoo API_AVAILABLE(macos(10.11));
+
 @interface CNInstantMessageAddress : NSObject
 
 @end
