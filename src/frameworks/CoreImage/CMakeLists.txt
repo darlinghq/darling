@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(CoreImage
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/CoreImage"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(CoreImage
