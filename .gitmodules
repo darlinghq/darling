@@ -550,3 +550,7 @@
 [submodule "src/external/tidy/tidy"]
 	path = src/external/tidy/tidy
 	url = https://github.com/cristim/darling-tidy-html5.git
+[submodule "src/external/darling-ascript"]
+	path = src/external/darling-ascript
+	url = ../darling-ascript.git
+	branch = main

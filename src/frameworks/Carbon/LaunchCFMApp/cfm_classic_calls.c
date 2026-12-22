@@ -409,6 +409,64 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 	return m;
 }
 
+/* PBControlAsync(paramBlock): no driver queues a call, so it is done at once and the completion routine (ioCompletion, offset 12 of the
+   parameter block) runs before the call returns, with the block as its parameter (Inside Macintosh: Devices, "Completion Routines") */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async)
+{
+	uint8_t *p;
+	uint32_t proc, a[CFM_INVOKE_ARGS] = { 0 };
+	const char *why;
+	NEED_CLASSIC("PBControlAsync");
+
+	m = NULL;
+	if (!video_driver_pb(args[0], 0, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	os_err(result, err);
+	if (m != NULL || args[0] == 0 || env->guest == NULL || (p = env->guest(env->ctx, args[0], 16)) == NULL
+		|| (proc = classic_get32(p + 12)) == 0)
+		return m;
+	if ((why = upp_to_thunk(env, "PBControlAsync", &proc)) != NULL)
+		return why;
+	a[0] = args[0];
+	env->call(env->ctx, proc, a);
+	return NULL;
+}
+
+/* PBOpenSync(paramBlock): a name that starts with a period is a driver's, and there is no driver to open (classic_tb_open_driver, Inside
+   Macintosh: Devices); any other name is a file, opened as PBHOpenSync opens it with directory 0, which is what the old-style call does
+   (Inside Macintosh: Files). The parameter block is the shorter old one, so PBHOpenSync gets a copy with its fields up to ioMisc. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open)
+{
+	enum { PB_RESULT = 16, PB_NAMEPTR = 18, PB_REFNUM = 24, PB_COPIED = 32, HPB_SIZE = 122 };
+	uint8_t *p, *n, *h;
+	uint32_t name, copy, r3 = 0, a[8] = { 0 };
+	NEED_CLASSIC("PBOpenSync");
+
+	if (args[0] == 0 || env->guest == NULL || (p = env->guest(env->ctx, args[0], PB_COPIED)) == NULL) {
+		os_err(result, CLASSIC_TB_PARAMERR);
+		return NULL;
+	}
+	name = classic_get32(p + PB_NAMEPTR);
+	if (name != 0 && (n = env->guest(env->ctx, name, 2)) != NULL && n[0] != 0 && n[1] == '.') {
+		m = classic_tb_open_driver(tb, &ce, name, args[0] + PB_REFNUM, &err);
+		classic_put16(p + PB_RESULT, (uint16_t)err);
+		os_err(result, err);
+		return m;
+	}
+	copy = ce.scratch(ce.ctx, HPB_SIZE);
+	if (copy == 0 || (h = env->guest(env->ctx, copy, HPB_SIZE)) == NULL)
+		return refusal("PBOpenSync", "there is no guest memory for the parameter block of PBHOpenSync");
+	memset(h, 0, HPB_SIZE);
+	memcpy(h, p, PB_COPIED);
+	a[0] = copy;
+	if (!ce.carbon(ce.ctx, "PBHOpenSync", a, &r3))
+		return refusal("PBOpenSync", "Darling's Carbon has no PBHOpenSync");
+	memcpy(p + PB_RESULT, h + PB_RESULT, 2);
+	memcpy(p + PB_REFNUM, h + PB_REFNUM, 2);
+	os_err(result, (int16_t)r3);
+	return NULL;
+}
+
 /* PBStatusSync(paramBlock): the Device Manager's Status call (the same units as PBControlSync) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
 {

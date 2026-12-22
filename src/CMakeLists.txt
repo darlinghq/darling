@@ -526,6 +526,7 @@ if (COMPONENT_cli)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli")
 
 	darling_add_unit(darling-dmg external/darling-dmg)
+	add_subdirectory(ArchiveUtility)
 	add_subdirectory(DiskImageMounter)
 	add_subdirectory(Finder)
 	darling_add_unit(bomutils external/bomutils)

@@ -133,6 +133,14 @@ static inline size_t QDPortRowBytes(size_t width, int pixelSize) {
 	return ((width * (size_t) pixelSize + 7) / 8 + 16) & ~(size_t) 15;
 }
 
+// The bytes of a row of the display's memory, `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32), as the screen device's pixel map
+// describes it: rows of less than 8 bits a pixel are whole 16-bit words, the others are not padded. A window port that has the display's
+// memory as its pixels has the same row size (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"), so that a program may use the
+// row size of the main device for a window's pixels.
+static inline size_t QDScreenRowBytes(size_t width, int pixelSize) {
+	return pixelSize < 8 ? (width * (size_t) pixelSize + 15) / 16 * 2 : width * (size_t) (pixelSize / 8);
+}
+
 #define QD_HIDDEN __attribute__((visibility("hidden")))
 
 // A port record that a program made in its own storage (OpenPort, OpenCPort: QDCallerPorts.c) stands for a port of this framework: the

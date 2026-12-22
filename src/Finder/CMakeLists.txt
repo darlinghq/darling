@@ -11,6 +11,7 @@ add_compile_options(-nostdinc)
 set(Finder_sources
 	main.m
 	FinderAppDelegate.m
+	FinderContextMenu.m
 	FinderDirectory.m
 	FinderDrop.m
 	FinderDSStore.m

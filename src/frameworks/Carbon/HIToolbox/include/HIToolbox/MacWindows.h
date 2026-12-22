@@ -318,6 +318,7 @@ Boolean IsWindowUpdatePending(WindowRef window);
 Boolean IsWindowHilited(WindowRef window);
 RgnHandle GetGrayRgn(void);
 RgnHandle LMGetGrayRgn(void);
+void LMSetGrayRgn(RgnHandle value);
 WindowRef LMGetGhostWindow(void);
 void LMSetGhostWindow(WindowRef value);
 long PinRect(const Rect* theRect, Point thePt);
