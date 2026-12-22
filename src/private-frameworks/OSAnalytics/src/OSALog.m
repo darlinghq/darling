@@ -7,7 +7,8 @@
 // Placeholder: the class is in OSAnalytics with superclass NSObject and no
 // protocols (seen by a program run in a Darling guest against the shared cache of
 // macOS 26.6.2, 25G83). Its methods and behaviour are unknown, so every message
-// it does not inherit is logged and answered with zero.
+// it does not inherit is logged. The answer is zero only for integer and pointer
+// results; see darling-stub-forwarding.h for float and struct results.
 @implementation OSALog
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
