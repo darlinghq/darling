@@ -225,9 +225,7 @@ class Glue:
             if aname in procs and not is_proc:
                 raise GlueError("%s: procs= names %s, which is not a procedure pointer" % (name, aname))
             byref = pascal and ty.by_reference(typ)
-            # a ProcPtr has no signature to make a thunk from: the classic layer's own functions take the 68k address and call the routine themselves
-            raw_proc = is_own(fn) and ty.resolve(typ)[0] == "ProcPtr"
-            c = "void *" if is_proc or byref else "uint32_t" if raw_proc else ty.ctype(typ)
+            c = "void *" if is_proc or byref else ty.ctype(typ)
             v = "arg%d" % i
             if byref:  # a record or array of more than 4 bytes: the 4-byte pointer to the caller's copy is on the stack (IM I-90)
                 value = "classic_get32(sp + %d)" % offs[i]

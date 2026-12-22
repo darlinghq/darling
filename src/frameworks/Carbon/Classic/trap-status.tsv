@@ -869,7 +869,7 @@ PrDrvrDCE	darling	there is no driver: NIL	fn=classic_pr_DrvrDCE
 PrCtlCall	darling	classic_print.c: device control has nothing to act on, output is refused (GUESS PM103)	fn=classic_pr_CtlCall
 PrStlInit	darling	a Dialog Manager dialog for the page setup, as a TPrDlg	fn=classic_pr_StlInit ptrs=none
 PrJobInit	darling	a Dialog Manager dialog for the job, as a TPrDlg	fn=classic_pr_JobInit ptrs=none
-PrDlgMain	darling	runs the dialog of the initialization function, calling pItemProc and pFltrProc	fn=classic_pr_DlgMain ptrs=none
+PrDlgMain	darling	runs the dialog of the initialization function, calling pItemProc and pFltrProc	fn=classic_pr_DlgMain ptrs=none procs=initfptr
 # The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
 # the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
 # (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.
