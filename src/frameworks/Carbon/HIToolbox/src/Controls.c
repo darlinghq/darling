@@ -169,6 +169,11 @@ static bool isControl(ControlRef c)
 	return c && c->magic == kControlMagic;
 }
 
+bool _HIIsControl(ControlRef control)
+{
+	return isControl(control);
+}
+
 static bool isView(ControlRef c)
 {
 	return isControl(c);
@@ -778,6 +783,7 @@ static void disposeTree(ControlRef c)
 	}
 	sendNotification(c, kEventControlDispose);
 #ifndef __LP64__
+	_HIHelpForget(c);
 	if (c->cls == kClassCustom)
 	{
 		callDefinition(c, dispCntl, 0);
