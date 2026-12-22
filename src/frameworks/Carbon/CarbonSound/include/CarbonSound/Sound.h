@@ -865,6 +865,18 @@ OSErr SoundManagerSetInfo(OSType selector, const void* infoPtr);
 OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr);
 OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr);
 OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async);
+
+// Play from disk (Inside Macintosh: Sound, "Playing From Disk")
+typedef void (*FilePlayCompletionProcPtr)(SndChannelPtr chan);
+typedef FilePlayCompletionProcPtr FilePlayCompletionUPP;
+FilePlayCompletionUPP NewFilePlayCompletionUPP(FilePlayCompletionProcPtr userRoutine);
+void DisposeFilePlayCompletionUPP(FilePlayCompletionUPP userUPP);
+void InvokeFilePlayCompletionUPP(SndChannelPtr chan, FilePlayCompletionUPP userUPP);
+OSErr SndStartFilePlay(SndChannelPtr chan, short fRefNum, short resNum, long bufferSize, void* theBuffer, AudioSelectionPtr theSelection, FilePlayCompletionUPP theCompletion, Boolean async);
+OSErr SndPauseFilePlay(SndChannelPtr chan);
+OSErr SndStopFilePlay(SndChannelPtr chan, Boolean quietNow);
+OSErr SndControl(short id, SndCommand* cmd);
+OSErr SndAddModifier(SndChannelPtr chan, void* modifier, short id, long init);
 OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset);
 // Expansion of MACE 3:1 and 6:1 packets to 8-bit offset binary samples (cnt packets of the chosen channel give cnt * 6 bytes);
 // the 128-byte state blocks are zeroed to start, may be NULL and inState may equal outState.

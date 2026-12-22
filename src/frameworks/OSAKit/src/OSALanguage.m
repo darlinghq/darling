@@ -19,13 +19,11 @@
 
 #import <OSAKit/OSALanguage.h>
 #include <dispatch/dispatch.h>
+#include <OpenScripting/OpenScripting.h>
 #import <darling-stub-forwarding.h>
 
-// Darling has no OSA components. OSAKit reports a single AppleScript language so script editors can
-// describe documents; its component calls stay stubs. The features mask is
-// empty because nothing can compile, run or record scripts here.
+// OSAKit reports the AppleScript language; its features are the OSA feature flags of Darling's AppleScript component.
 static const OSType kOSAScriptingComponentType = 'osa ';
-static const OSType kAppleScriptSubtype = 'ascr';
 
 @implementation OSALanguage
 
@@ -105,7 +103,8 @@ static const OSType kAppleScriptSubtype = 'ascr';
 
 - (NSUInteger)features
 {
-    return 0;
+    return kOSASupportsCompiling | kOSASupportsGetSource | kOSASupportsAECoercion | kOSASupportsAESending |
+        kOSASupportsConvenience | kOSASupportsEventHandling;
 }
 
 - (BOOL)isThreadSafe

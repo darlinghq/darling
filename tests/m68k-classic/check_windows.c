@@ -15,10 +15,12 @@
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
+#include "classic_mem.h"
+#include "classic_zone.h"
 #include "classic_test.h"
 #include "classic_windows.h"
 
-enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, NEXT = 144, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
+enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, DEF_PROC = 126, NEXT = 144, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
 
 static uint8_t *low;
 static size_t low_used;
@@ -165,9 +167,28 @@ static void *mock_GetNewCWindow(int16_t id, void *storage, void *behind)
 }
 
 static void mock_SetClassicWindowDefinitions(void *r) { resolver = (resolver_fn)r; }
-static void *mock_GetResource(uint32_t type, int16_t id) { static uint8_t master[4]; (void)type; (void)id; classic_put32(master, 0x00100000u); return master; }
+/* a 'WIND' resource is a record whose definition ID is wind_proc, any other resource is code at 1 MB */
+static uint8_t *wind_record;
+static uint32_t wdef_handle;  /* the handle of the last 'WDEF' asked for */
+static void *mock_GetResource(uint32_t type, int16_t id)
+{
+	static uint8_t master[4], wind_master[4];
+
+	(void)id;
+	if (type == 0x57494E44 && wind_record) {
+		classic_put32(wind_master, (uint32_t)(uintptr_t)wind_record);
+		return wind_master;
+	}
+	classic_put32(master, 0x00100000u);
+	if (type == 0x57444546)
+		wdef_handle = (uint32_t)(uintptr_t)master;
+	return master;
+}
 static void mock_HLock(void *h) { (void)h; }
 static void mock_HNoPurge(void *h) { (void)h; }
+/* the program of this test has no zone of its own: resource handles are Darling's */
+struct classic_mem *classic_mem_peek(void) { return NULL; }
+uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h) { (void)z; (void)h; return 0; }
 
 static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
 	uint32_t *result)
@@ -201,6 +222,10 @@ static void mock_SetWRefCon(void *window, int32_t ref_con)
 }
 
 /* Carbon has no CloseWindow: a name the Toolbox images do not have gives a routine that does nothing, after saying so (cfm_native_m68k.c) */
+/* The window list observer that classic_windows_bind gives to HIToolbox */
+static void *list_observer;
+static void mock_SetWindowListObserver(void *observer) { list_observer = observer; }
+
 static unsigned unresolved;
 static void unresolved_import(void) { unresolved++; }
 
@@ -257,7 +282,8 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
-		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
+		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
+		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -452,6 +478,7 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	fake_clock = 0;
 	event_got = 0;
 	CHECK("idle-wait: no unresolved screen or event imports", unresolved == 0);
+	CHECK("classic_windows_bind registers the window list observer", list_observer != NULL);
 }
 
 int main(void)
@@ -597,6 +624,11 @@ int main(void)
 	s1[HILITED] ^= 1;
 	classic_alias_before();
 	CHECK("before: the other fields are not written back", seen.kind_calls == 1 && seen.ref_con_calls == 1);
+	classic_put32(s1 + DEF_PROC, 0x00ABCDE0u);
+	classic_alias_before();
+	classic_alias_sync();
+	CHECK("before: windowDefProc written into the storage reaches the window and stays", classic_get32(w1 + DEF_PROC) == 0x00ABCDE0u
+		&& classic_get32(s1 + DEF_PROC) == 0x00ABCDE0u);
 	classic_put32(w1 + REF_CON, 0x12345678u);
 	classic_alias_sync();
 	classic_alias_before();
@@ -713,6 +745,9 @@ int main(void)
 		wdef_proc = (wdef_fn)proc;
 		for (i = 0; i < 4; i++)
 			storage_of_call[i] = carve(RECORD);
+		wind_record = carve(20);
+		memset(wind_record, 0, 20);
+		classic_put16(wind_record + 8, 2 << 4);  /* the definition ID of a 'WIND' resource */
 		for (i = 0; i < 4; i++) {
 			char what[128];
 			uint8_t *st = storage_of_call[i];
@@ -730,6 +765,7 @@ int main(void)
 				classic_GetNewCWindow(129, st, NULL);
 			snprintf(what, sizeof what, "%s: the definition function's wNew message names the application's storage", name[i]);
 			CHECK(what, wdef_calls == 1 && wdef_arg == g(st));
+			CHECK("windowDefProc of the window is the handle of its 'WDEF'", wdef_handle != 0 && classic_get32(st + DEF_PROC) == wdef_handle);
 			classic_alias_remove(ww);
 		}
 		wdef_proc = NULL;

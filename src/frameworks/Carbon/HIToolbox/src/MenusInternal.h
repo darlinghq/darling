@@ -68,6 +68,8 @@ MenuDefUPP _HIMenuDefinition(MenuRef menu);
 
 // The menu bar menus, retained; the caller releases every one and frees the array
 ItemCount _HICopyMenuBarMenus(MenuRef** outMenus);
+// The inserted menus that are not in the menu bar (submenus and pop-up menus), retained in the same way
+ItemCount _HICopyHierarchicalMenus(MenuRef** outMenus);
 
 // The menu events and the command of an item
 OSStatus _HISendMenuEvent(UInt32 kind, MenuRef menu, MenuItemIndex item, bool forKeyEvent, bool firstOpen);

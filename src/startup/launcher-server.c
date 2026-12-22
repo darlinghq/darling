@@ -23,10 +23,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/nsfs.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 #include "launcher-server.h"
@@ -280,22 +283,29 @@ bool launcherServerCommandLineMatchesPrefix(const char* cmdline, size_t length,
 	return argument != NULL && argumentLength == prefixLength && memcmp(argument, prefix, prefixLength) == 0;
 }
 
-bool launcherServerCommandLineMatchesWorkdir(const char* cmdline, size_t length,
-	const struct stat* workdir)
+// Whether the work directory of the prefix named by argument is the one workdir describes.
+static bool argumentNamesWorkdir(const char* argument, size_t argumentLength, const struct stat* workdir)
 {
 	static const char suffix[] = ".workdir";
 	char path[PATH_MAX + sizeof(suffix)];
-	size_t argumentLength;
-	const char* argument = serverPrefixArgument(cmdline, length, &argumentLength);
 	struct stat st;
 
-	if (argument == NULL || argumentLength == 0 || argumentLength >= PATH_MAX)
+	if (argumentLength == 0 || argumentLength >= PATH_MAX)
 		return false;
 	while (argumentLength > 1 && argument[argumentLength - 1] == '/')
 		argumentLength--;
 	memcpy(path, argument, argumentLength);
 	memcpy(path + argumentLength, suffix, sizeof(suffix));
 	return lstat(path, &st) == 0 && sameFile(&st, workdir);
+}
+
+bool launcherServerCommandLineMatchesWorkdir(const char* cmdline, size_t length,
+	const struct stat* workdir)
+{
+	size_t argumentLength;
+	const char* argument = serverPrefixArgument(cmdline, length, &argumentLength);
+
+	return argument != NULL && argumentNamesWorkdir(argument, argumentLength, workdir);
 }
 
 static bool matchesPrefix(const char* cmdline, size_t length, const void* context)
@@ -745,6 +755,324 @@ int launcherFindOrphanedInit(const char* procPath, const char* prefix, uid_t uid
 	closedir(procDir);
 	close(procfd);
 	return result;
+}
+
+// What a failed look at a process means: 0 when it is gone or is not ours to look at, -1 (errno
+// kept) when the answer is unknown, as when descriptors or memory run out.
+static int notReadable(void)
+{
+	return errno == ENOENT || errno == ESRCH || errno == EACCES || errno == EPERM ? 0 : -1;
+}
+
+// 1 if the process is one a dead server of this prefix left behind, 0 if not, -1 if unknown.
+static int isOrphan(int processfd, const struct stat* mldr, const struct stat* mntNs, uid_t uid,
+	const char* socketPath)
+{
+	struct stat st;
+	char* data;
+	size_t length;
+	uid_t realUid;
+	bool matches;
+
+	// An executable can sit on a mount that fails in ways of its own (a dead FUSE or a stale NFS one).
+	// Only running out of resources leaves it open whether it is the mldr.
+	if (fstatat(processfd, "exe", &st, 0) != 0)
+		return errno == EMFILE || errno == ENFILE || errno == ENOMEM ? -1 : 0;
+	if (!sameFile(&st, mldr))
+		return 0;
+	if (fstatat(processfd, "ns/mnt", &st, 0) != 0)
+		return notReadable();
+	if (!sameFile(&st, mntNs))
+		return 0;
+	if (!readProcFile(processfd, "status", 8192, &data, &length))
+		return notReadable();
+	matches = launcherServerStatusRealUid(data, length, &realUid) && realUid == uid;
+	free(data);
+	if (!matches)
+		return 0;
+	if (!readProcFile(processfd, "environ", 1024 * 1024, &data, &length))
+		return notReadable();
+	matches = launcherEnvironmentHas(data, length, "__mldr_sockpath", socketPath);
+	free(data);
+	return matches;
+}
+
+// Pins a process that looked like a leftover and looks again: what can still be read through
+// processfd has not given up its pid, so the handle is its own. Returns as isOrphan() does.
+static int pinOrphan(int processfd, pid_t pid, const struct stat* mldr, const struct stat* mntNs,
+	uid_t uid, const char* socketPath, int (*openHandle)(pid_t), int* handle)
+{
+	struct pollfd pfd = { .events = POLLIN };
+	int found = 0, error;
+
+	*handle = pfd.fd = openHandle(pid);
+	if (*handle < 0)
+		return errno == ESRCH ? 0 : -1;
+	// a handle that is readable names a process that has exited
+	if (poll(&pfd, 1, 0) == 0)
+		found = isOrphan(processfd, mldr, mntNs, uid, socketPath);
+	if (found != 1)
+	{
+		error = errno;
+		close(*handle);
+		errno = error;
+	}
+	return found;
+}
+
+static bool serverNamesPrefix(const char* argument, size_t length, const char* prefix)
+{
+	char path[PATH_MAX + sizeof(".workdir")];
+	struct stat named, own;
+
+	if (length == strlen(prefix) && memcmp(argument, prefix, length) == 0)
+		return true;
+	// the argument is NUL-terminated inside the command line
+	if (stat(argument, &named) == 0 && stat(prefix, &own) == 0 && sameFile(&named, &own))
+		return true;
+	snprintf(path, sizeof(path), "%s.workdir", prefix);
+	return lstat(path, &own) == 0 && argumentNamesWorkdir(argument, length, &own);
+}
+
+// Whether the process of the /proc entry name belongs to uid. A process whose status cannot be read
+// is judged by the owner of its directory.
+static bool ownedBy(int procfd, const char* name, uid_t uid)
+{
+	char path[NAME_MAX + sizeof("/status")];
+	struct stat st;
+	char* data;
+	size_t length;
+	uid_t realUid;
+
+	snprintf(path, sizeof(path), "%s/status", name);
+	if (readProcFile(procfd, path, 8192, &data, &length))
+	{
+		bool known = launcherServerStatusRealUid(data, length, &realUid);
+		free(data);
+		if (known)
+			return realUid == uid;
+	}
+	return fstatat(procfd, name, &st, 0) == 0 && st.st_uid == uid;
+}
+
+// A file of the /proc entry name could not be read: 0 to pass over the process, -1 (errno kept) when
+// it may be a server of uid's.
+static int unreadableServer(int procfd, const char* name, uid_t uid)
+{
+	int error = errno;
+
+	if (error == ENOENT || error == ESRCH)
+		return 0;
+	if (error != EMFILE && error != ENFILE && error != ENOMEM && !ownedBy(procfd, name, uid))
+		return 0;
+	errno = error;
+	return -1;
+}
+
+// 1 if the process is a darlingserver naming the prefix, however it was started, 0 if not, -1 if unknown.
+static int isServerOf(int procfd, const char* name, const char* prefix, uid_t uid)
+{
+	char path[NAME_MAX + sizeof("/cmdline")];
+	char* data;
+	char* comm;
+	size_t length, commLength;
+	const char* first;
+	const char* second = NULL;
+	const char* end = NULL;
+	int result = 0;
+
+	snprintf(path, sizeof(path), "%s/cmdline", name);
+	if (!readProcFile(procfd, path, 3 * PATH_MAX, &data, &length))
+		return unreadableServer(procfd, name, uid);
+	first = memchr(data, '\0', length);
+	if (first != NULL && first + 1 < data + length)
+	{
+		second = first + 1;
+		end = memchr(second, '\0', (size_t)(data + length - second));
+	}
+	if (end != NULL)
+	{
+		const char* slash = strrchr(data, '/');
+		bool server = strcmp(slash ? slash + 1 : data, "darlingserver") == 0;
+
+		if (!server)
+		{
+			snprintf(path, sizeof(path), "%s/comm", name);
+			if (readProcFile(procfd, path, 64, &comm, &commLength))
+			{
+				server = strcmp(comm, "darlingserver\n") == 0;
+				free(comm);
+			}
+			else
+				result = unreadableServer(procfd, name, uid);
+		}
+		if (server)
+			result = serverNamesPrefix(second, (size_t)(end - second), prefix);
+	}
+	free(data);
+	return result;
+}
+
+// Looks through every process, whoever's it is and whatever it runs, for a darlingserver that
+// names the prefix. Returns 0, with *serverPid set if there is one, or -1 with errno set.
+static int findAnyServer(DIR* procDir, const char* prefix, uid_t uid, pid_t* serverPid)
+{
+	struct dirent* entry;
+
+	rewinddir(procDir);
+	while (errno = 0, (entry = readdir(procDir)) != NULL)
+	{
+		pid_t candidate;
+
+		if (!parsePid(entry->d_name, &candidate))
+			continue;
+		int found = isServerOf(dirfd(procDir), entry->d_name, prefix, uid);
+		if (found < 0)
+			return -1;
+		if (found)
+		{
+			*serverPid = candidate;
+			return 0;
+		}
+	}
+	return errno == 0 ? 0 : -1;
+}
+
+int launcherFindOrphans(const char* procPath, const char* prefix, uid_t uid, const char* mldrPath,
+	int (*openHandle)(pid_t), int* handles, size_t max, pid_t* liveServer)
+{
+	char socketPath[PATH_MAX + 32];
+	struct stat mldr, mntNs;
+	struct dirent* entry;
+	size_t count = 0;
+	DIR* procDir;
+	int error = 0;
+
+	*liveServer = 0;
+	if (snprintf(socketPath, sizeof(socketPath), "%s/.darlingserver.sock", prefix) >= (int)sizeof(socketPath))
+	{
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	if (stat(mldrPath, &mldr) != 0 || stat("/proc/self/ns/mnt", &mntNs) != 0
+		|| (procDir = opendir(procPath)) == NULL)
+		return -1;
+
+	while (openHandle == NULL || count < max)
+	{
+		pid_t candidate;
+		int processfd, found;
+
+		errno = 0;
+		if ((entry = readdir(procDir)) == NULL)
+		{
+			error = errno;
+			break;
+		}
+		if (!parsePid(entry->d_name, &candidate) || candidate == getpid())
+			continue;
+		processfd = openat(dirfd(procDir), entry->d_name, O_PATH | O_DIRECTORY | O_CLOEXEC);
+		if (processfd < 0)
+		{
+			if (notReadable() == 0)
+				continue;
+			error = errno;
+			break;
+		}
+		// only a process that looks like a leftover is pinned
+		found = isOrphan(processfd, &mldr, &mntNs, uid, socketPath);
+		if (found == 1 && openHandle != NULL)
+			found = pinOrphan(processfd, candidate, &mldr, &mntNs, uid, socketPath, openHandle,
+				&handles[count]);
+		if (found < 0)
+			error = errno;
+		close(processfd);
+		if (error != 0)
+			break;
+		count += found;
+	}
+	// After the candidates: a server that started meanwhile owns none of them.
+	if (error == 0 && count > 0 && findAnyServer(procDir, prefix, uid, liveServer) != 0)
+		error = errno;
+	closedir(procDir);
+	if (error != 0 || *liveServer != 0)
+	{
+		while (count > 0)
+		{
+			count--;
+			if (openHandle != NULL)
+				close(handles[count]);
+		}
+	}
+	if (error != 0)
+	{
+		errno = error;
+		return -1;
+	}
+	return (int) count;
+}
+
+int launcherStopOrphans(const int* handles, size_t count)
+{
+	int error = 0;
+
+#ifdef SYS_pidfd_send_signal
+	struct timespec start, now;
+
+	// All of them first: one left running could start another while its turn is waited for.
+	for (size_t i = 0; i < count; i++)
+		if (syscall(SYS_pidfd_send_signal, handles[i], SIGKILL, NULL, 0) != 0 && errno != ESRCH)
+			error = errno;
+	if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+		error = errno;
+	for (size_t i = 0; error == 0 && i < count; i++)
+	{
+		struct pollfd pfd = { .fd = handles[i], .events = POLLIN };
+		long long left;
+		int ready;
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		left = 10000 - (now.tv_sec - start.tv_sec) * 1000LL - (now.tv_nsec - start.tv_nsec) / 1000000;
+		while ((ready = poll(&pfd, 1, left > 0 ? (int) left : 0)) < 0 && errno == EINTR)
+			;
+		if (ready <= 0)
+			error = ready == 0 ? ETIMEDOUT : errno;
+	}
+#else
+	error = ENOSYS;
+#endif
+	for (size_t i = 0; i < count; i++)
+		close(handles[i]);
+	errno = error;
+	return error == 0 ? 0 : -1;
+}
+
+int launcherStopAllOrphans(const char* procPath, const char* prefix, uid_t uid, const char* mldrPath,
+	int (*openHandle)(pid_t), int* handles, size_t max, pid_t* liveServer)
+{
+	// a process forked while one round was under way is found by the next
+	enum { ROUNDS = 64 };
+	int stopped = 0;
+
+	for (int round = 0; ; round++)
+	{
+		int count = launcherFindOrphans(procPath, prefix, uid, mldrPath, openHandle, handles, max, liveServer);
+
+		if (count < 0)
+			return -1;
+		if (count == 0)
+			return stopped;
+		if (round == ROUNDS)
+		{
+			while (count > 0)
+				close(handles[--count]);
+			errno = EAGAIN;
+			return -1;
+		}
+		if (launcherStopOrphans(handles, count) != 0)
+			return -1;
+		stopped += count;
+	}
 }
 
 // The state and the parent of the process whose /proc/PID/stat contents are given. The name field is

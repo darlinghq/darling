@@ -979,6 +979,25 @@ class GenTest(unittest.TestCase):
         rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
         self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
 
+    def test_procref_hint_turns_a_stored_thunk_back_into_the_68k_routine(self):
+        """procref=<arg>: AEGetEventHandler stores the thunk AEInstallEventHandler bound; the 68k side gets the routine."""
+        rc, text, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=hdlr\nAEInstallEventHandler\tdarling\t\tprocs=hdlr\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_AEGetEventHandler("):].split("\n}\n")[0]
+        self.assertIn("if (arg2 && res == 0)", body)
+        self.assertIn("classic_put32(arg2, cb_unbind_AEEventHandlerUPP(e, ", body)
+        rc, _, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=refcon\n")
+        self.assertIn("procref=refcon is not a pointer to a procedure pointer", str(rc) + err)
+
+    def test_a_bare_procptr_reaches_a_classic_function_as_an_integer(self):
+        rc, text, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn procs=proc\n")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(text, r"extern int32_t classic_DragGrayRgn\(.*, uint32_t\);")
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn\n")
+        self.assertIn("argument proc is a procedure pointer (ProcPtr): name it in procs=", str(rc) + err)
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tprocs=proc\n")
+        self.assertIn("only a function of the classic layer can be given the 68k routine", str(rc) + err)
+
     def test_procs_hint_is_required_and_checked(self):
         rc, _, err = self.glue("ModalDialog\tdarling\n")
         self.assertIn("ModalDialog: argument fp is a procedure pointer (ModalFilterUPP): name it in procs=", str(rc) + err)

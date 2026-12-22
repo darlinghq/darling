@@ -61,6 +61,13 @@ static const char* SIGNATURE64 = "commpage 64-bit";
 
 static uint64_t get_cpu_caps(void);
 
+uint8_t commpage_cpu_count(long count)
+{
+	if (count <= 0)
+		return 1;
+	return count > UINT8_MAX ? UINT8_MAX : (uint8_t) count;
+}
+
 static uint8_t active_cpu_count(void)
 {
 	cpu_set_t allowed;
@@ -69,9 +76,7 @@ static uint8_t active_cpu_count(void)
 		count = CPU_COUNT(&allowed);
 	if (count <= 0)
 		count = sysconf(_SC_NPROCESSORS_ONLN);
-	if (count <= 0)
-		return 1;
-	return count > UINT8_MAX ? UINT8_MAX : (uint8_t) count;
+	return commpage_cpu_count(count);
 }
 
 #define CGET(p) (commpage + ((p)-_COMM_PAGE_START_ADDRESS))
@@ -138,7 +143,7 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 #endif
 
 	ncpus = (uint8_t*)CGET(_COMM_PAGE_NCPUS);
-	*ncpus = sysconf(_SC_NPROCESSORS_CONF);
+	*ncpus = commpage_cpu_count(sysconf(_SC_NPROCESSORS_CONF));
 
 	nactivecpus = (uint8_t*)CGET(_COMM_PAGE_ACTIVE_CPUS);
 	*nactivecpus = active_cpu_count();
@@ -181,11 +186,9 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 		// the cache line size bit: libraries such as vImage align row sizes to twice the line size read from here,
 		// and with no bit set every aligned size comes out 0. x86-64 lines are 64 bytes.
 		my_caps |= kCache64;
-#if defined(__x86_64__)
-		// The CPU count is a field of the x86 capabilities (_NumCPUs() reads it there), and the byte
+		// The CPU count is a field of the capabilities (_NumCPUs() reads it there), and the byte
 		// _COMM_PAGE_NCPUS names is part of that word, so the word must carry it.
 		my_caps |= ((uint64_t)(*ncpus) << kNumCPUsShift) & kNumCPUs;
-#endif
 	}
 	if (*ncpus == 1)
 		my_caps |= kUP;

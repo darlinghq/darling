@@ -19,6 +19,17 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVAssetDownloadedAssetEvictionPriority;
+
+extern NSString * const AVAssetDownloadTaskMediaSelectionKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(10.15, 27.0));
+extern NSString * const AVAssetDownloadTaskMediaSelectionPrefersMultichannelKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(10.15, 27.0));
+extern NSString * const AVAssetDownloadTaskMinimumRequiredMediaBitrateKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(10.15, 27.0));
+extern NSString * const AVAssetDownloadTaskMinimumRequiredPresentationSizeKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(11.0, 27.0));
+extern NSString * const AVAssetDownloadTaskPrefersHDRKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(11.0, 27.0));
+extern NSString * const AVAssetDownloadTaskPrefersLosslessAudioKey API_DEPRECATED("Use AVAssetDownloadConfiguration", macos(11.3, 27.0));
+extern AVAssetDownloadedAssetEvictionPriority const AVAssetDownloadedAssetEvictionPriorityDefault API_AVAILABLE(macos(10.15));
+extern AVAssetDownloadedAssetEvictionPriority const AVAssetDownloadedAssetEvictionPriorityImportant API_AVAILABLE(macos(10.15));
+
 @interface AVAssetDownloadSession : NSObject
 
 @end

@@ -94,7 +94,74 @@ typedef uint32_t MIDIObjectRef;
 typedef MIDIObjectRef MIDIClientRef;
 typedef MIDIObjectRef MIDIPortRef;
 typedef MIDIObjectRef MIDIEndpointRef;
+typedef MIDIObjectRef MIDIDeviceRef;
+typedef MIDIObjectRef MIDIEntityRef;
 typedef uint64_t MIDITimeStamp;
+
+/* MIDI 1.0 packet lists. */
+
+#pragma pack(push, 4)
+struct MIDIPacket
+{
+    MIDITimeStamp timeStamp;
+    UInt16 length;
+    Byte data[256];
+};
+typedef struct MIDIPacket MIDIPacket;
+
+struct MIDIPacketList
+{
+    UInt32 numPackets;
+    MIDIPacket packet[1];
+};
+typedef struct MIDIPacketList MIDIPacketList;
+#pragma pack(pop)
+
+#if defined(__arm__) || defined(__aarch64__)
+#define MIDIPacketNext(pkt) ((MIDIPacket *)(((uintptr_t)(&(pkt)->data[(pkt)->length]) + 3) & ~3))
+#else
+#define MIDIPacketNext(pkt) ((MIDIPacket *)&(pkt)->data[(pkt)->length])
+#endif
+
+/* Clients */
+
+typedef SInt32 MIDINotificationMessageID;
+
+typedef struct MIDINotification
+{
+    MIDINotificationMessageID messageID;
+    UInt32 messageSize;
+} MIDINotification;
+
+typedef void (*MIDINotifyProc)(const MIDINotification *message, void *refCon);
+#if __BLOCKS__
+typedef void (^MIDINotifyBlock)(const MIDINotification *message);
+#endif
+
+extern OSStatus MIDIClientCreate(CFStringRef name, MIDINotifyProc notifyProc, void *notifyRefCon,
+    MIDIClientRef *outClient);
+#if __BLOCKS__
+extern OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef *outClient,
+    MIDINotifyBlock notifyBlock);
+#endif
+extern OSStatus MIDIClientDispose(MIDIClientRef client);
+
+/* Devices, entities and endpoints: there are none yet. */
+
+extern ItemCount MIDIGetNumberOfDevices(void);
+extern MIDIDeviceRef MIDIGetDevice(ItemCount deviceIndex0);
+extern ItemCount MIDIGetNumberOfExternalDevices(void);
+extern MIDIDeviceRef MIDIGetExternalDevice(ItemCount deviceIndex0);
+extern ItemCount MIDIGetNumberOfSources(void);
+extern MIDIEndpointRef MIDIGetSource(ItemCount sourceIndex0);
+extern ItemCount MIDIGetNumberOfDestinations(void);
+extern MIDIEndpointRef MIDIGetDestination(ItemCount destIndex0);
+extern ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity);
+extern ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
+
+extern MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist);
+extern MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize,
+    MIDIPacket *curPacket, MIDITimeStamp time, ByteCount nData, const Byte *data);
 
 typedef enum MIDIProtocolID {
     kMIDIProtocol_1_0 = 1,
