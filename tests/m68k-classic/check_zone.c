@@ -168,6 +168,7 @@ int main(void)
 	CHECK("a grown handle (it had to move) keeps its first bytes", z.err == 0 && classic_zone_handle_size(&z, h1) == 3000
 		&& at(classic_zone_deref(&z, h1))[0] == 0x5A && at(classic_zone_deref(&z, h1))[39] == 0x5A);
 	classic_zone_set_state(&z, h2, CLASSIC_FLAG_LOCKED);
+	classic_zone_set_state(&z, h1, CLASSIC_FLAG_LOCKED);  /* h1 is the block above h2 */
 	p1 = classic_zone_deref(&z, h2);
 	classic_zone_set_handle_size(&z, h2, 5000);
 	CHECK("a locked handle that cannot grow in place is memLockedErr and untouched", z.err == CLASSIC_ERR_MEMLOCKED
@@ -181,6 +182,50 @@ int main(void)
 	CHECK("SetPtrSize that cannot grow in place is memFullErr", z.err == CLASSIC_ERR_MEMFULL && classic_zone_ptr_size(&z, p2) == 32);
 	CHECK("RecoverHandle finds a handle by its block", classic_zone_recover_handle(&z, classic_zone_deref(&z, h1)) == h1);
 	CHECK("RecoverHandle of a pointer is memWZErr", classic_zone_recover_handle(&z, p2) == 0 && z.err == CLASSIC_ERR_MEMWZ);
+	classic_zone_set_state(&z, h1, 0);
+
+	/* a locked handle or a pointer grows where it is when the blocks above it can move (Inside Macintosh: Memory, SetHandleSize and
+	   SetPtrSize fail only for a nonrelocatable or a locked block above) */
+	fresh();
+	h2 = classic_zone_new_handle(&z, 100, 0);
+	h3 = classic_zone_new_handle(&z, 200, 0);
+	p2 = classic_zone_new_ptr(&z, 16, 0);
+	memset(at(classic_zone_deref(&z, h2)), 0x11, 100);
+	memset(at(classic_zone_deref(&z, h3)), 0x33, 200);
+	classic_zone_set_state(&z, h2, CLASSIC_FLAG_LOCKED);
+	p1 = classic_zone_deref(&z, h2);
+	classic_zone_set_handle_size(&z, h2, 106);
+	CHECK("a locked handle grows when the block above can move", z.err == 0 && classic_zone_deref(&z, h2) == p1
+		&& classic_zone_handle_size(&z, h2) == 106 && at(p1)[99] == 0x11);
+	CHECK("the block above moved out of the way with its bytes", (classic_zone_deref(&z, h3) >= p1 + 106 || classic_zone_deref(&z, h3) + 200 <= p1)
+		&& classic_zone_handle_size(&z, h3) == 200 && at(classic_zone_deref(&z, h3))[0] == 0x33 && at(classic_zone_deref(&z, h3))[199] == 0x33
+		&& (master_word(h3) & 0x00FFFFFFu) == classic_zone_deref(&z, h3));
+	classic_zone_set_handle_size(&z, h2, 2000);
+	CHECK("a pointer above still stops it", z.err == CLASSIC_ERR_MEMLOCKED && classic_zone_handle_size(&z, h2) == 106);
+
+	fresh();
+	CHECK("the master pointers are made first, below the blocks", classic_zone_new_empty_handle(&z) != 0);
+	p2 = classic_zone_new_ptr(&z, 40, 0);
+	h3 = classic_zone_new_handle(&z, 200, 0);
+	memset(at(classic_zone_deref(&z, h3)), 0x33, 200);
+	classic_zone_set_ptr_size(&z, p2, 1000);
+	CHECK("SetPtrSize grows when the block above can move", z.err == 0 && classic_zone_ptr_size(&z, p2) == 1000
+		&& (classic_zone_deref(&z, h3) >= p2 + 1000 || classic_zone_deref(&z, h3) + 200 <= p2)
+		&& at(classic_zone_deref(&z, h3))[199] == 0x33);
+	classic_zone_set_ptr_size(&z, p2, (int32_t)ZSIZE);
+	CHECK("SetPtrSize past the zone is memFullErr and moves nothing", z.err == CLASSIC_ERR_MEMFULL && classic_zone_ptr_size(&z, p2) == 1000);
+
+	/* with no room to move the block above, a purgeable block is purged to make some */
+	fresh();
+	h1 = classic_zone_new_handle(&z, 4000, 0);
+	p2 = classic_zone_new_ptr(&z, 40, 0);
+	h3 = classic_zone_new_handle(&z, 1000, 0);
+	p1 = classic_zone_new_ptr(&z, (int32_t)(classic_zone_max_block(&z) - 16), 0);
+	CHECK("the zone is filled", p1 != 0 && z.err == 0);
+	classic_zone_set_state(&z, h1, CLASSIC_FLAG_PURGEABLE);
+	classic_zone_set_ptr_size(&z, p2, 500);
+	CHECK("SetPtrSize purges to make room for the block above", z.err == 0 && classic_zone_ptr_size(&z, p2) == 500
+		&& classic_zone_deref(&z, h1) == 0 && classic_zone_handle_size(&z, h3) == 1000);
 
 	/* disposing */
 	before = (uint32_t)classic_zone_free_mem(&z);

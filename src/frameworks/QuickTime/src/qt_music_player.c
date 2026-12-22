@@ -52,22 +52,16 @@ enum {
     CONTROLLER_CHORUS = 93
 };
 
-/* A synthesizer and its output: 16 parts. */
-struct engine {
+struct qt_music_engine {
     AUGraph graph;
     AudioUnit synth;
     Boolean running;
     volatile UInt32 rendered;  /* frames the output has asked for */
-    struct engine *next;       /* in the free list */
-};
-
-struct channel {
-    uint8_t expression;
-    float bend, transpose;     /* semitones */
+    struct qt_music_engine *next;  /* in the free list */
 };
 
 struct note {
-    NoteInstanceID id;
+    uint32_t id;
     uint16_t channel;          /* engine * CHANNELS + channel */
     double end;
 };
@@ -76,9 +70,9 @@ struct qt_music {
     struct qt_music_part parts[QT_MUSIC_MAX_PARTS];
     size_t part_count;
     struct qt_music_events events;
-    struct engine *engines[MAX_ENGINES];
+    struct qt_music_engine *engines[MAX_ENGINES];
     size_t engine_count;
-    struct channel channels[QT_MUSIC_MAX_PARTS];
+    struct qt_music_voice voices[QT_MUSIC_MAX_PARTS];
     struct note notes[MAX_NOTES];
     size_t note_count;
     double rate, position, end;
@@ -93,7 +87,7 @@ struct qt_music {
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static struct qt_music *songs;
-static struct engine *free_engines;
+static struct qt_music_engine *free_engines;
 static Boolean thread_started;
 
 static uint64_t now_ns(void)
@@ -107,7 +101,7 @@ static OSStatus rendering(void *context, AudioUnitRenderActionFlags *flags,
                           const AudioTimeStamp *time, UInt32 bus, UInt32 frames,
                           AudioBufferList *data)
 {
-    struct engine *e = context;
+    struct qt_music_engine *e = context;
 
     if (e->rendered < STARTED_FRAMES)
         e->rendered += frames;
@@ -117,7 +111,7 @@ static OSStatus rendering(void *context, AudioUnitRenderActionFlags *flags,
 /* Start the output and wait until it is playing. An output first fills its
  * buffer and only then takes a while to start; a note sent before it asks for
  * more than that would be cut short or not heard at all. */
-static void engine_start(struct engine *e)
+void qt_music_engine_start(struct qt_music_engine *e)
 {
     if (e->running)
         return;
@@ -128,7 +122,7 @@ static void engine_start(struct engine *e)
 }
 
 /* Engines are kept for the next movie: a sound bank takes long to load. */
-static struct engine *engine_new(void)
+static struct qt_music_engine *engine_new(void)
 {
     const AudioComponentDescription synth = {
         kAudioUnitType_MusicDevice, kAudioUnitSubType_DLSSynth,
@@ -139,7 +133,7 @@ static struct engine *engine_new(void)
         kAudioUnitManufacturer_Apple, 0, 0
     };
     AUNode synth_node, output_node;
-    struct engine *e = free_engines;
+    struct qt_music_engine *e = free_engines;
 
     if (e) {
         free_engines = e->next;
@@ -167,70 +161,158 @@ static struct engine *engine_new(void)
     return e;
 }
 
-static struct engine *engine_of(struct qt_music *m, size_t channel)
+struct qt_music_engine *qt_music_engine_acquire(void)
 {
-    size_t index = channel / CHANNELS;
-    return index < m->engine_count ? m->engines[index] : NULL;
+    pthread_mutex_lock(&lock);
+    struct qt_music_engine *e = engine_new();
+    pthread_mutex_unlock(&lock);
+    return e;
 }
 
-static void midi(struct qt_music *m, size_t channel, UInt32 status,
-                 UInt32 data1, UInt32 data2)
+/* Called with the lock held. */
+static void release_locked(struct qt_music_engine *e)
 {
-    struct engine *e = engine_of(m, channel);
-    if (e)
-        MusicDeviceMIDIEvent(e->synth, status | (channel % CHANNELS), data1,
+    if (e->running)
+        AUGraphStop(e->graph);
+    e->running = 0;
+    e->next = free_engines;
+    free_engines = e;
+}
+
+void qt_music_engine_release(struct qt_music_engine *e)
+{
+    pthread_mutex_lock(&lock);
+    release_locked(e);
+    pthread_mutex_unlock(&lock);
+}
+
+static void midi(const struct qt_music_voice *v, UInt32 status, UInt32 data1,
+                 UInt32 data2)
+{
+    if (v->engine)
+        MusicDeviceMIDIEvent(v->engine->synth, status | v->channel, data1,
                              data2, 0);
 }
 
-static void control(struct qt_music *m, size_t channel, UInt32 number,
+static void control(const struct qt_music_voice *v, UInt32 number,
                     UInt32 value)
 {
-    midi(m, channel, 0xb0, number, value);
+    midi(v, 0xb0, number, value);
 }
 
-/* The movie's volume scales each channel's expression. The synthesizer's
- * loudness grows with the square of a controller value. */
-static void send_expression(struct qt_music *m, size_t channel)
+/* The volume scales the channel's expression. The synthesizer's loudness
+ * grows with the square of a controller value. */
+static void send_expression(const struct qt_music_voice *v)
 {
-    double value = m->channels[channel].expression * sqrt(m->volume);
-    control(m, channel, 11, value >= 127 ? 127 : (UInt32)(value + 0.5));
+    double value = v->expression * sqrt(v->volume);
+    control(v, 11, value >= 127 ? 127 : (UInt32)(value + 0.5));
 }
 
-static void send_bend(struct qt_music *m, size_t channel)
+static void send_bend(const struct qt_music_voice *v)
 {
-    double semitones = m->channels[channel].bend +
-                       m->channels[channel].transpose;
+    double semitones = v->bend + v->transpose;
     long wheel = lround(8192 + semitones * 8192 / BEND_RANGE);
 
     wheel = wheel < 0 ? 0 : wheel > 16383 ? 16383 : wheel;
-    midi(m, channel, 0xe0, wheel & 0x7f, wheel >> 7);
+    midi(v, 0xe0, wheel & 0x7f, wheel >> 7);
 }
 
-/* The part's instrument and the controllers' starting values. */
-static void set_up_channel(struct qt_music *m, size_t channel)
+void qt_music_voice_instrument(const struct qt_music_voice *v, int32_t number)
 {
-    int32_t number = m->parts[channel].gm_number;
     Boolean drums = number >= FIRST_DRUM_KIT && number <= LAST_DRUM_KIT;
     /* General MIDI instruments are 1..128; the GS variations above them use
      * the instrument they are a variation of. */
     UInt32 program = drums ? (number - FIRST_DRUM_KIT - 1) & 0x7f
                            : number > 0 ? (number - 1) & 0x7f : 0;
 
-    control(m, channel, 121, 0);             /* reset all controllers */
-    control(m, channel, 0, drums ? PERCUSSION_BANK : MELODIC_BANK);
-    control(m, channel, 32, 0);
-    midi(m, channel, 0xc0, program, 0);
-    control(m, channel, 101, 0);             /* registered parameter 0: */
-    control(m, channel, 100, 0);             /* pitch bend sensitivity */
-    control(m, channel, 6, BEND_RANGE);
-    control(m, channel, 38, 0);
-    control(m, channel, 7, 127);
-    control(m, channel, 10, 64);
-    m->channels[channel].expression = 127;
-    m->channels[channel].bend = 0;
-    m->channels[channel].transpose = 0;
-    send_expression(m, channel);
-    send_bend(m, channel);
+    control(v, 0, drums ? PERCUSSION_BANK : MELODIC_BANK);
+    control(v, 32, 0);
+    midi(v, 0xc0, program, 0);
+}
+
+void qt_music_voice_setup(struct qt_music_voice *v, int32_t number)
+{
+    control(v, 121, 0);                      /* reset all controllers */
+    qt_music_voice_instrument(v, number);
+    control(v, 101, 0);                      /* registered parameter 0: */
+    control(v, 100, 0);                      /* pitch bend sensitivity */
+    control(v, 6, BEND_RANGE);
+    control(v, 38, 0);
+    control(v, 7, 127);
+    control(v, 10, 64);
+    v->expression = 127;
+    v->bend = 0;
+    v->transpose = 0;
+    send_expression(v);
+    send_bend(v);
+}
+
+void qt_music_voice_volume(struct qt_music_voice *v, double volume)
+{
+    v->volume = volume;
+    send_expression(v);
+}
+
+void qt_music_voice_control(struct qt_music_voice *v, int controller,
+                            int32_t value)
+{
+    /* Values are 8.8 fixed point; most controllers have MIDI's range. */
+    UInt32 whole = value <= 0 ? 0 : value >= 127 * 256 ? 127 : value >> 8;
+
+    switch (controller) {
+    case CONTROLLER_MODULATION:
+    case CONTROLLER_VOLUME:
+    case CONTROLLER_REVERB:
+    case CONTROLLER_CHORUS:
+        control(v, controller, whole);
+        break;
+    case CONTROLLER_EXPRESSION:
+        v->expression = whole;
+        send_expression(v);
+        break;
+    case CONTROLLER_PAN:
+        control(v, 10, qt_music_midi_pan(value));
+        break;
+    case CONTROLLER_PITCH_BEND:
+        v->bend = value / 256.0f;
+        send_bend(v);
+        break;
+    case CONTROLLER_PART_TRANSPOSE:
+        v->transpose = value / 256.0f;
+        send_bend(v);
+        break;
+    case CONTROLLER_SUSTAIN:
+    case CONTROLLER_PORTAMENTO:
+    case CONTROLLER_SOSTENUTO:
+    case CONTROLLER_SOFT_PEDAL:
+        /* Switches: on when positive. */
+        control(v, controller, value > 0 ? 127 : 0);
+        break;
+    default:
+        break;
+    }
+}
+
+int qt_music_voice_note_on(const struct qt_music_voice *v, float pitch,
+                           int velocity, uint32_t *id)
+{
+    MusicDeviceNoteParams params = { 2, pitch, (Float32)velocity };
+
+    NoteInstanceID instance;
+
+    if (!v->engine ||
+        MusicDeviceStartNote(v->engine->synth,
+                             kMusicNoteEvent_UseGroupInstrument, v->channel,
+                             &instance, 0, &params) != noErr)
+        return 0;
+    *id = (uint32_t)instance;
+    return 1;
+}
+
+void qt_music_voice_note_off(const struct qt_music_voice *v, uint32_t id)
+{
+    if (v->engine)
+        MusicDeviceStopNote(v->engine->synth, v->channel, id, 0);
 }
 
 static int channel_of(const struct qt_music *m, uint16_t part)
@@ -241,54 +323,11 @@ static int channel_of(const struct qt_music *m, uint16_t part)
     return -1;
 }
 
-static void apply_control(struct qt_music *m, size_t channel,
-                          const struct qt_music_event *event)
-{
-    /* Values are 8.8 fixed point; most controllers have MIDI's range. */
-    int32_t value = event->value;
-    UInt32 whole = value <= 0 ? 0 : value >= 127 * 256 ? 127 : value >> 8;
-
-    switch (event->controller) {
-    case CONTROLLER_MODULATION:
-    case CONTROLLER_VOLUME:
-    case CONTROLLER_REVERB:
-    case CONTROLLER_CHORUS:
-        control(m, channel, event->controller, whole);
-        break;
-    case CONTROLLER_EXPRESSION:
-        m->channels[channel].expression = whole;
-        send_expression(m, channel);
-        break;
-    case CONTROLLER_PAN:
-        control(m, channel, 10, qt_music_midi_pan(value));
-        break;
-    case CONTROLLER_PITCH_BEND:
-        m->channels[channel].bend = value / 256.0f;
-        send_bend(m, channel);
-        break;
-    case CONTROLLER_PART_TRANSPOSE:
-        m->channels[channel].transpose = value / 256.0f;
-        send_bend(m, channel);
-        break;
-    case CONTROLLER_SUSTAIN:
-    case CONTROLLER_PORTAMENTO:
-    case CONTROLLER_SOSTENUTO:
-    case CONTROLLER_SOFT_PEDAL:
-        /* Switches: on when positive. */
-        control(m, channel, event->controller, value > 0 ? 127 : 0);
-        break;
-    default:
-        break;
-    }
-}
-
 static void stop_note(struct qt_music *m, size_t index)
 {
     const struct note *n = &m->notes[index];
-    struct engine *e = engine_of(m, n->channel);
 
-    if (e)
-        MusicDeviceStopNote(e->synth, n->channel % CHANNELS, n->id, 0);
+    qt_music_voice_note_off(&m->voices[n->channel], n->id);
     m->notes[index] = m->notes[--m->note_count];
 }
 
@@ -296,7 +335,7 @@ static void stop_note(struct qt_music *m, size_t index)
 static void silence(struct qt_music *m)
 {
     for (size_t i = 0; i < m->part_count; ++i)
-        control(m, i, 64, 0);
+        control(&m->voices[i], 64, 0);
     while (m->note_count)
         stop_note(m, m->note_count - 1);
 }
@@ -304,19 +343,17 @@ static void silence(struct qt_music *m)
 static void play_note(struct qt_music *m, size_t channel,
                       const struct qt_music_event *event)
 {
-    struct engine *e = engine_of(m, channel);
-    MusicDeviceNoteParams params = { 2, event->pitch,
-                                     (Float32)event->velocity };
-    NoteInstanceID id;
+    uint32_t id;
 
-    if (!e || m->parts[channel].gm_number == FIRST_DRUM_KIT)
+    if (m->parts[channel].gm_number == FIRST_DRUM_KIT)
         return;
     if (m->note_count == MAX_NOTES)
         stop_note(m, 0);
-    if (MusicDeviceStartNote(e->synth, kMusicNoteEvent_UseGroupInstrument,
-                             channel % CHANNELS, &id, 0, &params) == noErr)
+    if (qt_music_voice_note_on(&m->voices[channel], event->pitch,
+                               event->velocity, &id))
         m->notes[m->note_count++] =
-            (struct note){ id, (uint16_t)channel, event->time + event->duration };
+            (struct note){ id, (uint16_t)channel,
+                           event->time + event->duration };
 }
 
 static double position_at(const struct qt_music *m, uint64_t now)
@@ -349,7 +386,8 @@ static void advance(struct qt_music *m, uint64_t now)
         if (channel < 0)
             continue;
         if (event->kind == QT_MUSIC_CONTROL)
-            apply_control(m, channel, event);
+            qt_music_voice_control(&m->voices[channel], event->controller,
+                                   event->value);
         else
             play_note(m, channel, event);
     }
@@ -365,7 +403,7 @@ static void place(struct qt_music *m, double position)
 {
     silence(m);
     for (size_t i = 0; i < m->part_count; ++i)
-        set_up_channel(m, i);
+        qt_music_voice_setup(&m->voices[i], m->parts[i].gm_number);
     for (m->cursor = 0; m->cursor < m->events.count; ++m->cursor) {
         const struct qt_music_event *event = &m->events.items[m->cursor];
 
@@ -375,7 +413,8 @@ static void place(struct qt_music *m, double position)
             break;
         int channel = channel_of(m, event->part);
         if (channel >= 0 && event->kind == QT_MUSIC_CONTROL)
-            apply_control(m, channel, event);
+            qt_music_voice_control(&m->voices[channel], event->controller,
+                                   event->value);
     }
     m->placed = 1;
 }
@@ -429,6 +468,10 @@ struct qt_music *qt_music_new(const struct qt_music_part *parts,
         m->parts[i] = parts[i];
     m->events = *events;
     m->volume = 1;
+    for (size_t i = 0; i < m->part_count; ++i) {
+        m->voices[i].channel = i % CHANNELS;
+        m->voices[i].volume = 1;
+    }
 
     pthread_mutex_lock(&lock);
     m->next = songs;
@@ -442,15 +485,18 @@ static void prepare_locked(struct qt_music *m)
     size_t wanted = (m->part_count + CHANNELS - 1) / CHANNELS;
 
     while (m->engine_count < wanted) {
-        struct engine *e = engine_new();
+        struct qt_music_engine *e = engine_new();
 
         if (!e)
             break;
+        for (size_t i = m->engine_count * CHANNELS;
+             i < (m->engine_count + 1) * CHANNELS && i < m->part_count; ++i)
+            m->voices[i].engine = e;
         m->engines[m->engine_count++] = e;
         m->placed = 0;
     }
     for (size_t i = 0; i < m->engine_count; ++i)
-        engine_start(m->engines[i]);
+        qt_music_engine_start(m->engines[i]);
 }
 
 void qt_music_prepare(struct qt_music *m)
@@ -477,7 +523,7 @@ void qt_music_update(struct qt_music *m, double rate, double position,
     if (level != m->volume) {
         m->volume = level;
         for (size_t i = 0; i < m->part_count; ++i)
-            send_expression(m, i);
+            qt_music_voice_volume(&m->voices[i], level);
     }
     if (rate <= 0)
         silence(m);
@@ -507,14 +553,8 @@ void qt_music_free(struct qt_music *m)
         return;
     pthread_mutex_lock(&lock);
     silence(m);
-    for (size_t i = 0; i < m->engine_count; ++i) {
-        struct engine *e = m->engines[i];
-        if (e->running)
-            AUGraphStop(e->graph);
-        e->running = 0;
-        e->next = free_engines;
-        free_engines = e;
-    }
+    for (size_t i = 0; i < m->engine_count; ++i)
+        release_locked(m->engines[i]);
     for (struct qt_music **slot = &songs; *slot; slot = &(*slot)->next) {
         if (*slot == m) {
             *slot = m->next;

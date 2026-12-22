@@ -1,0 +1,457 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <Accessibility/AXChart.h>
+
+// -[NSAttributedString copy] can return a mutable object here, so build an immutable one.
+static NSAttributedString *AXCopyAttributed(NSAttributedString *text)
+{
+    return text != nil ? [[NSAttributedString alloc] initWithAttributedString:text] : nil;
+}
+
+// GUESS: a nonnull attributed string that was never set mirrors the plain string.
+// GUESS: setting the plain or the attributed string leaves the other one as it was.
+static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSString *plain)
+{
+    if (text != nil) {
+        return [[text retain] autorelease];
+    }
+    return [[[NSAttributedString alloc] initWithString:plain != nil ? plain : @""] autorelease];
+}
+
+// GUESS: -copyWithZone: applies each property's documented attribute, so it is not a deep copy.
+
+@implementation AXDataPointValue
+
+@synthesize number = _number;
+@synthesize category = _category;
+
++ (instancetype)valueWithNumber:(double)number
+{
+    // The cast: -init is unavailable to callers of this class, not to its own factory methods.
+    AXDataPointValue *value = (id)[[(NSObject *)[self alloc] init] autorelease];
+    value.number = number;
+    return value;
+}
+
++ (instancetype)valueWithCategory:(NSString *)category
+{
+    // The cast: -init is unavailable to callers of this class, not to its own factory methods.
+    AXDataPointValue *value = (id)[[(NSObject *)[self alloc] init] autorelease];
+    value.category = category;
+    return value;
+}
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        // GUESS: the unused half of a value is 0 or the empty string.
+        _category = @"";
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataPointValue *copy = [[[self class] allocWithZone:zone] init];
+    copy.number = _number;
+    copy.category = _category;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_category release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXDataPoint
+
+@synthesize xValue = _xValue;
+@synthesize yValue = _yValue;
+@synthesize additionalValues = _additionalValues;
+@synthesize label = _label;
+@synthesize attributedLabel = _attributedLabel;
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue y:(AXDataPointValue *)yValue
+{
+    return [self initWithX:xValue y:yValue additionalValues:nil label:nil];
+}
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue
+                        y:(AXDataPointValue *)yValue
+         additionalValues:(NSArray<AXDataPointValue *> *)additionalValues
+{
+    return [self initWithX:xValue y:yValue additionalValues:additionalValues label:nil];
+}
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue
+                        y:(AXDataPointValue *)yValue
+         additionalValues:(NSArray<AXDataPointValue *> *)additionalValues
+                    label:(NSString *)label
+{
+    self = [super init];
+    if (self != nil) {
+        _xValue = [xValue copy];
+        _yValue = [yValue copy];
+        // GUESS: nil means no additional values, as the property is nonnull.
+        _additionalValues = additionalValues != nil ? [additionalValues copy] : [[NSArray alloc] init];
+        _label = [label copy];
+    }
+    return self;
+}
+
+- (void)setAttributedLabel:(NSAttributedString *)attributedLabel
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedLabel);
+    [_attributedLabel release];
+    _attributedLabel = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataPoint *copy = [[[self class] allocWithZone:zone] initWithX:_xValue
+                                                                  y:_yValue
+                                                   additionalValues:_additionalValues
+                                                              label:_label];
+    copy.attributedLabel = _attributedLabel;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_xValue release];
+    [_yValue release];
+    [_additionalValues release];
+    [_label release];
+    [_attributedLabel release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXDataSeriesDescriptor
+
+@synthesize name = _name;
+@synthesize isContinuous = _isContinuous;
+@synthesize dataPoints = _dataPoints;
+
+- (instancetype)initWithName:(NSString *)name
+                isContinuous:(BOOL)isContinuous
+                  dataPoints:(NSArray<AXDataPoint *> *)dataPoints
+{
+    self = [super init];
+    if (self != nil) {
+        _name = [name copy];
+        _isContinuous = isContinuous;
+        _dataPoints = [dataPoints copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedName:(NSAttributedString *)attributedName
+                          isContinuous:(BOOL)isContinuous
+                            dataPoints:(NSArray<AXDataPoint *> *)dataPoints
+{
+    // GUESS: the plain name is the text of the attributed one.
+    self = [self initWithName:[attributedName string] isContinuous:isContinuous dataPoints:dataPoints];
+    if (self != nil) {
+        _attributedName = AXCopyAttributed(attributedName);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedName
+{
+    return AXAttributedOrPlain(_attributedName, _name);
+}
+
+- (void)setAttributedName:(NSAttributedString *)attributedName
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedName);
+    [_attributedName release];
+    _attributedName = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataSeriesDescriptor *copy = [[[self class] allocWithZone:zone] initWithName:_name
+                                                                      isContinuous:_isContinuous
+                                                                        dataPoints:_dataPoints];
+    if (_attributedName != nil) {
+        copy.attributedName = _attributedName;
+    }
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    [_attributedName release];
+    [_dataPoints release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXNumericDataAxisDescriptor
+
+@synthesize title = _title;
+@synthesize lowerBound = _lowerBound;
+@synthesize upperBound = _upperBound;
+@synthesize gridlinePositions = _gridlinePositions;
+@synthesize scaleType = _scaleType;
+@synthesize valueDescriptionProvider = _valueDescriptionProvider;
+
+- (instancetype)initWithTitle:(NSString *)title
+                   lowerBound:(double)lowerBound
+                   upperBound:(double)upperBound
+            gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+     valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _lowerBound = lowerBound;
+        _upperBound = upperBound;
+        _gridlinePositions = [gridlinePositions copy];
+        _valueDescriptionProvider = [valueDescriptionProvider copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                             lowerBound:(double)lowerBound
+                             upperBound:(double)upperBound
+                      gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+               valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string]
+                    lowerBound:lowerBound
+                    upperBound:upperBound
+             gridlinePositions:gridlinePositions
+      valueDescriptionProvider:valueDescriptionProvider];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedTitle
+{
+    return AXAttributedOrPlain(_attributedTitle, _title);
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXNumericDataAxisDescriptor *copy = [[[self class] allocWithZone:zone] init];
+    copy.title = _title;
+    if (_attributedTitle != nil) {
+        copy.attributedTitle = _attributedTitle;
+    }
+    copy.lowerBound = _lowerBound;
+    copy.upperBound = _upperBound;
+    copy.gridlinePositions = _gridlinePositions;
+    copy.scaleType = _scaleType;
+    copy->_valueDescriptionProvider = [_valueDescriptionProvider copy];
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_gridlinePositions release];
+    [_valueDescriptionProvider release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXCategoricalDataAxisDescriptor
+
+@synthesize title = _title;
+@synthesize categoryOrder = _categoryOrder;
+
+- (instancetype)initWithTitle:(NSString *)title categoryOrder:(NSArray<NSString *> *)categoryOrder
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _categoryOrder = [categoryOrder copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                          categoryOrder:(NSArray<NSString *> *)categoryOrder
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string] categoryOrder:categoryOrder];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedTitle
+{
+    return AXAttributedOrPlain(_attributedTitle, _title);
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXCategoricalDataAxisDescriptor *copy =
+        [[[self class] allocWithZone:zone] initWithTitle:_title categoryOrder:_categoryOrder];
+    if (_attributedTitle != nil) {
+        copy.attributedTitle = _attributedTitle;
+    }
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_categoryOrder release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXChartDescriptor
+
+@synthesize title = _title;
+@synthesize summary = _summary;
+@synthesize xAxis = _xAxis;
+@synthesize yAxis = _yAxis;
+@synthesize additionalAxes = _additionalAxes;
+@synthesize series = _series;
+@synthesize attributedTitle = _attributedTitle;
+@synthesize contentDirection = _contentDirection;
+@synthesize contentFrame = _contentFrame;
+
+- (instancetype)initWithTitle:(NSString *)title
+                      summary:(NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    return [self initWithTitle:title summary:summary xAxisDescriptor:xAxis
+               yAxisDescriptor:yAxis additionalAxes:nil series:series];
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                                summary:(NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    return [self initWithAttributedTitle:attributedTitle summary:summary xAxisDescriptor:xAxis
+                         yAxisDescriptor:yAxis additionalAxes:nil series:series];
+}
+
+- (instancetype)initWithTitle:(NSString *)title
+                      summary:(NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+               additionalAxes:(NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _summary = [summary copy];
+        _xAxis = [(id)xAxis retain];
+        _yAxis = [yAxis retain];
+        _additionalAxes = [additionalAxes copy];
+        _series = [series copy];
+        // GUESS: an unset contentDirection is the first case and an unset contentFrame is zero.
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                                summary:(NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(AXNumericDataAxisDescriptor *)yAxis
+                         additionalAxes:(NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string] summary:summary xAxisDescriptor:xAxis
+               yAxisDescriptor:yAxis additionalAxes:additionalAxes series:series];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXChartDescriptor *copy = [[[self class] allocWithZone:zone] initWithTitle:_title
+                                                                       summary:_summary
+                                                               xAxisDescriptor:_xAxis
+                                                               yAxisDescriptor:_yAxis
+                                                                additionalAxes:_additionalAxes
+                                                                        series:_series];
+    copy.attributedTitle = _attributedTitle;
+    copy.contentDirection = _contentDirection;
+    copy.contentFrame = _contentFrame;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_summary release];
+    [(id)_xAxis release];
+    [_yAxis release];
+    [_additionalAxes release];
+    [_series release];
+    [super dealloc];
+}
+
+@end

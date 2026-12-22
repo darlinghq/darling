@@ -20,8 +20,8 @@ function(add_darling_static_library name)
 	set(CMAKE_RANLIB "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib")
 	add_library(${name} STATIC ${STATIC_LIB_SOURCES})
 
-	set_property(TARGET ${name} APPEND_STRING PROPERTY COMPILE_FLAGS " -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/")
-	set_property(TARGET ${name} APPEND_STRING PROPERTY LINK_FLAGS " -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/")
+	set_property(TARGET ${name} APPEND_STRING PROPERTY COMPILE_FLAGS " -B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\"")
+	set_property(TARGET ${name} APPEND_STRING PROPERTY LINK_FLAGS " -B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\"")
 	add_dependencies(${name} lipo)
 
 	darling_arch_flags(static_arch_flags ${static_archs})
