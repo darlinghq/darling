@@ -40,6 +40,16 @@ extern NSString *const AVPlayerItemFailedToPlayToEndTimeNotification;
 extern NSString *const AVPlayerItemPlaybackStalledNotification;
 extern NSString *const AVPlayerItemTimeJumpedNotification;
 
+typedef NSString * AVPlayerIntegratedTimelineSnapshotsOutOfSyncReason;
+
+extern NSNotificationName const AVPlayerIntegratedTimelineSnapshotsOutOfSyncNotification API_AVAILABLE(macos(15.0));
+extern AVPlayerIntegratedTimelineSnapshotsOutOfSyncReason const AVPlayerIntegratedTimelineSnapshotsOutOfSyncReasonCurrentSegmentChanged API_AVAILABLE(macos(15.0));
+extern NSString * const AVPlayerIntegratedTimelineSnapshotsOutOfSyncReasonKey API_AVAILABLE(macos(15.0));
+extern AVPlayerIntegratedTimelineSnapshotsOutOfSyncReason const AVPlayerIntegratedTimelineSnapshotsOutOfSyncReasonLoadedTimeRangesChanged API_AVAILABLE(macos(15.0));
+extern AVPlayerIntegratedTimelineSnapshotsOutOfSyncReason const AVPlayerIntegratedTimelineSnapshotsOutOfSyncReasonSegmentsChanged API_AVAILABLE(macos(15.0));
+extern NSNotificationName const AVPlayerItemRecommendedTimeOffsetFromLiveDidChangeNotification API_AVAILABLE(macos(10.15));
+extern NSString * const AVPlayerItemTimeJumpedOriginatingParticipantKey API_AVAILABLE(macos(12.0));
+
 @interface AVPlayerItem : NSObject <AVAsynchronousKeyValueLoading> {
 @private
     AVPlayerItemInternal *_playerItem;
