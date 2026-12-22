@@ -305,3 +305,54 @@ vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_B
     const Pixel_8 *const tables[4] = { alphaTable, redTable, greenTable, blueTable };
     return look_up(src, dest, 4, tables, flags);
 }
+
+// ---- fills
+
+// The fills ignore their flags. vImageBufferFill_ARGB8888 alone refuses a short rowBytes (QUIRK, black-box
+// observation on macOS 26.7: kvImageLeaveAlphaUnchanged and unknown bits are accepted and ignored too); the others
+// write their rows at whatever stride they are given.
+static vImage_Error fill(const vImage_Buffer *dest, const void *color, unsigned channels, size_t size,
+                         bool checkRowBytes) {
+    if (!dest || !color)
+        return kvImageNullPointerArgument;
+    // An empty buffer has no pixels to write, so it is not an error and its data pointer is unused.
+    if (dest->width == 0 || dest->height == 0)
+        return kvImageNoError;
+    if (!dest->data)
+        return kvImageNullPointerArgument;
+    size_t pixel = channels * size;
+    if (checkRowBytes && (dest->width > SIZE_MAX / pixel || dest->rowBytes < dest->width * pixel ||
+                          dest->rowBytes > SIZE_MAX / dest->height))
+        return kvImageInvalidRowBytes;
+
+    Channel in[4];
+    for (unsigned c = 0; c < channels; c++)
+        in[c] = constant_channel((const uint8_t *)color + c * size);
+    copy_channels(dest, in, channels, size);
+    return kvImageNoError;
+}
+
+#define BUFFER_FILL(name, type, channels, checkRowBytes) \
+    vImage_Error name(const vImage_Buffer *dest, const type color, vImage_Flags flags) { \
+        return fill(dest, color, channels, sizeof(type) / (channels), checkRowBytes); \
+    }
+
+BUFFER_FILL(vImageBufferFill_ARGB8888, Pixel_8888, 4, true)
+BUFFER_FILL(vImageBufferFill_ARGB16U, Pixel_ARGB_16U, 4, false)
+BUFFER_FILL(vImageBufferFill_ARGB16S, Pixel_ARGB_16S, 4, false)
+BUFFER_FILL(vImageBufferFill_ARGB16F, Pixel_ARGB_16F, 4, false)
+BUFFER_FILL(vImageBufferFill_ARGBFFFF, Pixel_FFFF, 4, false)
+BUFFER_FILL(vImageBufferFill_CbCr8, Pixel_88, 2, false)
+BUFFER_FILL(vImageBufferFill_CbCr16U, Pixel_16U16U, 2, false)
+BUFFER_FILL(vImageBufferFill_CbCr16S, Pixel_16S16S, 2, false)
+
+#define PLANAR_FILL(name, type) \
+    vImage_Error name(type scalar, const vImage_Buffer *dest, vImage_Flags flags) { \
+        return fill(dest, &scalar, 1, sizeof(type), false); \
+    }
+
+PLANAR_FILL(vImageOverwriteChannelsWithScalar_Planar8, Pixel_8)
+PLANAR_FILL(vImageOverwriteChannelsWithScalar_Planar16U, Pixel_16U)
+PLANAR_FILL(vImageOverwriteChannelsWithScalar_Planar16S, Pixel_16S)
+PLANAR_FILL(vImageOverwriteChannelsWithScalar_Planar16F, Pixel_16F)
+PLANAR_FILL(vImageOverwriteChannelsWithScalar_PlanarF, Pixel_F)
