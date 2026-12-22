@@ -19,6 +19,4 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol OS_xpc_object
-
-@end
+@protocol OS_xpc_object;

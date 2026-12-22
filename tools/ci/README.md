@@ -11,7 +11,7 @@ be compared with `debs` of the legacy workflow.
 
 | File | What it is |
 |---|---|
-| `units.json` | the units, the CMake flags of every job, the number of shards of each group |
+| `units.json` | the units, the base, the CMake flags of every job, the number of shards of each group (or of a group at one layer) |
 | `frameworks.json` | the units of `src/frameworks`, `src/private-frameworks`, the clusters, what each links against, and what the rest of the tree builds (made by `gen_frameworks.py` from a target dump) |
 | `costs.json`, `shards.json` | the measured cost of a unit and its shard (see Shards) |
 | `subrepo_ci.py` | the helper every step calls (plan, build, pack, restore, merge, publish) |
@@ -56,9 +56,12 @@ The key of a unit and slice is a hash of
 * for units built with the CMake files of the tree: the git ids of `cmake`, `CMakeLists.txt`, `src/CMakeLists.txt`,
   `src/include`, the SDK header directories and `debian/control` (`global_paths`).
 
-Not in the key: the shard and the job a unit is built in, the layer, the run, the helper script. A fix to the way
-a unit is packed or merged must bump `pack_version` (that invalidates every stored unit); an edit of the script that
-does not change what is stored (a message, the plan) must not.
+Not in the key: the shard and the job a unit is built in, the layer, the base, the run, the helper script. A fix to
+the way a unit is packed or merged must bump `pack_version` (that invalidates every stored unit); an edit of the script
+that does not change what is stored (a message, the plan) must not.
+
+No unit of group `fw` outside the base is keyed on `foundation`, directly or through others, so none is rebuilt when
+`foundation` changes, though many link against it. That was so before the base too.
 
 What invalidates every key: a change under `global_paths`, a new runner image (the image version is part of the
 environment), a change of `cmake_args`, `salt`, `pack_version`, and the format of the unit definitions
@@ -69,63 +72,76 @@ What is reused: per unit, never per layer. The plan asks the store (one release 
 packs exist; a unit that hits is not built, a shard whose units all hit is no job, and a layer without jobs is
 skipped, so a run with everything stored pays no setup. A change in one framework changes its key and those of the
 units that list it as a dependency, and nothing else; `rest` is keyed by the directories it builds and the units it
-links against, not by `src` as a whole.
+links against, not by `src` as a whole. The script adds to its key the directories that `src/CMakeLists.txt` and
+the lists of the frameworks add without a unit, or with one that is not in `frameworks.json` yet. What such a directory
+links against is not in the key until `frameworks.json` is made again.
 
 ## Layers, shards, slices
 
 The layer of a unit is one more than the deepest unit it depends on, capped (`MAX_LAYERS`): the units at the cap
-build what they link against that is at their own layer. A job restores the units of earlier layers it needs and
-nothing else. `rest` is the last layer.
+build what they link against that is at their own layer. A job restores the units of earlier layers it needs.
+`rest` and the leaf units are the last layer.
+
+Many frameworks link against `foundation`, but `frameworks.json` does not list it for those outside the base. Only the
+units that `foundation` itself depends on could not list it, as that would make a cycle. So `base` in `units.json`
+names units (`foundation`, `security`) that are built before the rest. The base is the named units and the units of
+mode `unit` that they depend on, directly or through others (not `toolchain` or `sysroot`).
+One job per slice, of group `base`, builds what is missing of it at layer 2 and restores
+the other units of the base. A unit of group `fw` outside the base is at layer 3 or later. It restores the whole base,
+and so does any other unit that depends on a unit of the base. The store release of a unit does not change: it is the
+one of its own group.
 
 Each slice is a pipeline of its own (`subrepo-arch.yaml`): a layer waits for the layers before it of its slice only,
 and stops when one of them failed. No unit imports the output of another slice. Only the collect job joins them.
 
-The units of a group and layer are cut into shards, one job per shard. The shard of a unit is fixed in
-`shards.json` (computed once from `costs.json` by `subrepo_ci.py shards`, the dearest unit into the lightest shard,
-and committed): adding, removing or rebuilding other units never moves a unit to another shard, so a change costs
-at most the setup of the shard jobs that have a missing unit. A unit that is not in the file gets a shard from a hash
-of its name. `costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost
-of the tree has changed enough to unbalance the shards.
+The units of a group and layer are cut into shards, one job per shard: as many as `shards` in `units.json` gives
+for `<group>/<layer>`, or else for the group. A job has about 3 minutes of setup, so units that build in less than
+that are better off in one job. The shard of a unit is fixed in `shards.json` (computed once from `costs.json` by
+`subrepo_ci.py shards`, the dearest unit into the lightest shard, and committed), modulo the number of shards:
+adding, removing or rebuilding other units never moves a unit to another shard, so a change costs at most the setup
+of the shard jobs that have a missing unit. A unit that is not in the file gets a shard from a hash of its name.
+`costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost of the tree
+has changed enough to unbalance the shards.
 
-### Hierarchy (326 units, 944 `(unit, slice)` entries, 59 cold build jobs)
+### Hierarchy (371 units, 1073 `(unit, slice)` entries, 47 cold build jobs)
 
 ```mermaid
 flowchart TD
     A["approval"] --> IMG["image: .github/workflows/build-image.yaml (amd64 + arm64 GHCR tags)"]
-    IMG --> PLAN["plan: 326 units / 944 (unit, slice) keys vs store releases"]
+    IMG --> PLAN["plan: 371 units / 1073 (unit, slice) keys vs store releases"]
 
     PLAN --> X_L0
     PLAN --> A_L0
     PLAN --> I_L0
     PLAN --> NAT
 
-    subgraph X86 ["Slice x86_64 pipeline (19 jobs cold)"]
+    subgraph X86 ["Slice x86_64 pipeline (15 jobs cold)"]
         X_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         X_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
-        X_L2["Layer 2: cli shards 0-1 (46 units) + fw shards 0-3 (211 units)"]
-        X_L3["Layer 3: cli shards 0-1 (9 units) + fw shards 2-3 (9 units)"]
-        X_L4["Layer 4 (cap): cli shards 0-1 (16 units) + fw shards 0-3 (30 units: fw-CoreServices, security, gui-cluster, ...)"]
-        X_L5["Layer 5: rest 0 (remaining dirs, imports all units)"]
+        X_L2["Layer 2: base 0 (49 units: foundation, security, gui-cluster, ...) + cli shards 0-1 (38 units)"]
+        X_L3["Layer 3: cli shard 0 (17 units) + fw shards 0-3 (231 units)"]
+        X_L4["Layer 4 (cap): cli shard 0 (8 units) + fw shard 0 (10 units)"]
+        X_L5["Layer 5: jsc 0 + rest 0 (remaining dirs, imports all units) + runtime 0"]
         X_L0 --> X_L1 --> X_L2 --> X_L3 --> X_L4 --> X_L5
     end
 
-    subgraph ARM ["Slice arm64 pipeline (19 jobs cold)"]
+    subgraph ARM ["Slice arm64 pipeline (15 jobs cold)"]
         A_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         A_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
-        A_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
-        A_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
-        A_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
-        A_L5["Layer 5: rest 0"]
+        A_L2["Layer 2: base 0 (49 units: foundation, security, gui-cluster, ...) + cli shards 0-1"]
+        A_L3["Layer 3: cli shard 0 + fw shards 0-3"]
+        A_L4["Layer 4 (cap): cli shard 0 + fw shard 0"]
+        A_L5["Layer 5: jsc 0 + rest 0 + runtime 0"]
         A_L0 --> A_L1 --> A_L2 --> A_L3 --> A_L4 --> A_L5
     end
 
-    subgraph I386 ["Slice i386 pipeline (19 jobs cold)"]
+    subgraph I386 ["Slice i386 pipeline (15 jobs cold)"]
         I_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         I_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
-        I_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
-        I_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
-        I_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
-        I_L5["Layer 5: rest 0 (libs + fat exes only)"]
+        I_L2["Layer 2: base 0 (49 units: foundation, security, gui-cluster, ...) + cli shards 0-1"]
+        I_L3["Layer 3: cli shard 0 + fw shards 0-3"]
+        I_L4["Layer 4 (cap): cli shard 0 + fw shard 0"]
+        I_L5["Layer 5: jsc 0 + rest 0 (libs + fat exes only) + runtime 0"]
         I_L0 --> I_L1 --> I_L2 --> I_L3 --> I_L4 --> I_L5
     end
 
@@ -136,7 +152,7 @@ flowchart TD
     NAT_PKG["collect-native-arm64: restore 1 native arm64 pack -> package darling-core-native_arm64.deb"]
     NAT --> NAT_PKG
 
-    STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-{amd64,arm64}, ci--cli-*, ci--fw-*, ci--rest-*")]
+    STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-{amd64,arm64}, ci--cli-*, ci--fw-*, ci--jsc-*, ci--runtime-*, ci--rest-*")]
 
     PLAN -. "list existing packs" .-> STORE
     X86 -. "read hits / publish misses" .-> STORE
@@ -151,7 +167,7 @@ flowchart TD
     NAT_PKG --> COL
     STORE -. "restore cached packs" .-> COL
 
-    COL["collect: restore 940 packs (excludes 3 sysroot buildtree + 1 native arm64) -> lipo merge -> packaging test -> make-deb --prebuilt -> amd64 + arm64 overlap tests -> 23 DEBs"]
+    COL["collect: restore 1069 packs (excludes 3 sysroot buildtree + 1 native arm64) -> lipo merge -> packaging test -> make-deb --prebuilt -> amd64 + arm64 overlap tests -> 23 DEBs"]
 ```
 
 | Layer | Group(s) | Units | Cold jobs | Key examples |
@@ -159,10 +175,12 @@ flowchart TD
 | Native | `native` | 1 (2 host arches) | 2 (`amd64`, `arm64`) | `native` (`darling-core-native` for Linux `amd64` and `arm64`, parallel with slices) |
 | 0 | `leaf-bootstrap` | 1 | 1 / slice | `toolchain` |
 | 1 | `leaf-bootstrap` | 2 | 1 / slice | `sysroot` (`buildtree`), `core-install` |
-| 2 | `cli` (2 shards), `fw` (4 shards) | 46 + 211 | 6 / slice | leaf CLI tools/libs and 211 public/private frameworks (`fw-AVFAudio`, `fw-Accelerate`, `fw-DiskArbitration`, ...) |
-| 3 | `cli` (2 shards), `fw` (2 active shards) | 9 + 9 | 4 / slice | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
-| 4 (cap) | `cli` (2 shards), `fw` (4 shards) | 16 + 30 | 6 / slice | `IOKitUser`, `fw-CoreServices`, `security` cycle cluster, `gui-cluster` (Cocotron/Metal/AppKit cycle) |
-| 5 | `rest` | 1 | 1 / slice | WebKit/Swift/Perl/Python/Ruby/xnu/darlingserver/tests and remaining directories |
+| 2 | `base` (1 job), `cli` (2 shards) | 49 + 38 | 3 / slice | the base (`foundation`, `security`, `gui-cluster`, `IOKitUser`, `fw-CoreServices`, ...), CLI tools and libs (`bash`, `awk`, `expat`) |
+| 3 | `cli` (1 shard), `fw` (4 shards) | 17 + 231 | 5 / slice | `libarchive`, `file`, `libxslt`, `fw-AVFAudio`, `fw-Accelerate`, `fw-AddressBook` |
+| 4 (cap) | `cli` (1 shard), `fw` (1 shard) | 8 + 10 | 2 / slice | `OpenLDAP`, `bind9`, `fw-AVFoundation`, `fw-SceneKit`, `pfw-PackageKit` |
+| 5 | `jsc`, `rest`, `runtime` | 1 + 1 + 12 | 3 / slice | `jsc`, the remaining directories, leaf units (`curl`, `ruby`, `openssh`, `openjdk`) |
+
+Unit counts are those of x86_64; i386 has fewer `cli` and `runtime` units.
 
 ## Store
 
@@ -185,7 +203,7 @@ Compare it with the packages of the legacy workflow by package names, file lists
 
 ## Measured
 
-Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` (and `ubuntu-24.04-arm` for `arm64` native/image) runners.
+Measured before the base existed. Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` (and `ubuntu-24.04-arm` for `arm64` native/image) runners.
 
 | What | Wall clock |
 |---|---|
@@ -199,7 +217,7 @@ Numbers of a fork of this repository on GitHub-hosted `ubuntu-latest` (and `ubun
 | One comment in a leaf framework with dependents (`fw-AVFAudio`, publishing off) | 42 min 36 s (933 hits, 10 misses: `fw-AVFAudio`, `fw-AVFoundation`, `fw-QTKit`, `native`; layers 1, 3, 5 skipped; collect 13 min 07 s) |
 | One comment in a low-layer framework near the root (`fw-DiskArbitration`, publishing off) | 1 h 31 min 03 s (871 hits, 72 misses: 25 units incl. `gui-cluster`, `security`, `rest`, `native`; layers 0-4 20-24 min, `rest` 36-50 min, collect 17 min 31 s) |
 
-Of a cold run, the layers before `rest` take about 1 h 30 min of the slowest slice and `rest` (one job per slice) 22 to 52
+Before the base existed, the layers before `rest` took about 1 h 30 min of a cold run in the slowest slice, and `rest` (one job per slice) 22 to 52
 minutes after them; the collect job takes 9 to 19 minutes (longer when restoring all 940 non-buildtree packs from the store). Setting up
 a job in the build image takes 25 s on average; the apt step it replaces took 3 to 4 min on average and up to 29 min.
 
@@ -217,6 +235,7 @@ before. The `plan` job and the main `collect` job stay on the runner.
 ## Known limits
 
 * Setup of a job (submodule checkout, restoring the dependencies) is several minutes and dominates the small shards.
+* A unit of the base that fails to build stops layers 3 to 5 of its slice.
 * The Linux part and the Swift overlays of arm64 lack dependencies between their targets and sometimes need a
   second run of ninja in a job.
 * `rest` imports every unit: the packs of all units are downloaded by its job.

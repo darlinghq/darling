@@ -25,6 +25,16 @@
 #import <Contacts/CNSocialProfile.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNLabelDateAnniversary = @"_$!<Anniversary>!$_";
+NSString * const CNLabelEmailiCloud = @"iCloud";
+NSString * const CNLabelHome = @"_$!<Home>!$_";
+NSString * const CNLabelOther = @"_$!<Other>!$_";
+NSString * const CNLabelSchool = @"_$!<School>!$_";
+NSString * const CNLabelURLAddressHomePage = @"_$!<HomePage>!$_";
+NSString * const CNLabelWork = @"_$!<Work>!$_";
+
 // The implementation is 64-bit only: the instance variables are declared in the @implementation, which the
 // legacy runtime of the 32-bit slice cannot do (same as ASWebAuthenticationSessionRequest). The 32-bit slice
 // keeps the forwarding stub, and the public header declares no instance variables.
@@ -117,9 +127,9 @@ static CNLabeledValue *makeLabeledValue(Class cls, NSString *identifier, NSStrin
 
 + (NSString *)localizedStringForLabel:(NSString *)label
 {
-	// A custom label comes back as it is. The label constants of the framework (CNLabelHome and the others) are not defined
-	// yet, so none can be recognised; macOS turns them into a localized word ("_$!<Home>!$_" is "home"), here every label
-	// comes back as it is.
+	// A custom label comes back as it is. The label constants of the framework (CNLabelHome and the others) are not
+	// recognised yet: macOS turns them into a localized word ("_$!<Home>!$_" is "home"), here every label comes back as it
+	// is.
 	return label;
 }
 
