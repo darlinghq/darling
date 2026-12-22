@@ -7,6 +7,7 @@
 #import <Onyx2D/O2Image.h>
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <dispatch/dispatch.h>
 #include <math.h>
 #include <objc/runtime.h>
 #include <stdint.h>
@@ -176,6 +177,16 @@ bool CGImageDestinationFinalize(CGImageDestinationRef self) {
 // AddImageAndMetadata adds the image and drops the metadata.
 void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRef image, CGImageMetadataRef metadata, CFDictionaryRef properties) {
    CGImageDestinationAddImage(self, image, properties);
+}
+
+// No encoder here can write depth, mattes or gain maps (that takes HEIC auxiliary images or JPEG MPF), so the data is
+// dropped and the image added before it is written without it. The function has no result to report that with.
+// Test: tests/src/imageio_auxiliary_data.c
+void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) {
+   static dispatch_once_t once;
+   dispatch_once(&once, ^{
+      NSLog(@"ImageIO: auxiliary data is not written, dropping %@", auxiliaryImageDataType);
+   });
 }
 
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {
