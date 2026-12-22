@@ -112,6 +112,11 @@ int main(void)
 	if (!window)
 		return 1;
 	ShowWindow(window);
+
+	ControlRef root = NULL;
+
+	// controls are only made in a window with a root control here
+	CHECK_EQ(CreateRootControl(window, &root), noErr);
 	CHECK_EQ(CreateDataBrowserControl(window, &bounds, kDataBrowserListView, &browser), noErr);
 	if (!browser)
 		return 1;
