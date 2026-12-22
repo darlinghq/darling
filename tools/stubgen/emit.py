@@ -157,7 +157,8 @@ def generate(j):
                        for k, s in enumerate(part))
         files[base + "/" + fn] = LICENSE_C + "#include <darling-stubs.h>\n\n" + body
         sources.append(fn)
-    if j["pointers"] or j["strings"] or j.get("version_numbers", []) or j.get("version_strings", []):
+    if j["pointers"] or j["strings"] or j.get("version_numbers", []) or j.get("version_strings", []) \
+            or j.get("zero_blobs", []):
         out = LICENSE_C + "#include <stddef.h>\n"
         if j["strings"]:
             out += "#include <CoreFoundation/CoreFoundation.h>\n"
@@ -172,6 +173,11 @@ def generate(j):
             out += '%sconst double stub_n%04d __asm__("%s") = 0;\n' % (attr(s), k, s)
         for k, s in enumerate(j.get("version_strings", [])):
             out += '%sconst unsigned char stub_v%04d[] __asm__("%s") = "";\n' % (attr(s), k, s)
+        if j.get("zero_blobs"):
+            out += "// Swift data other than async function pointers: 64 zero bytes, so a reader of a small metadata header stays\n"
+            out += "// inside the object. A real use of a Swift type still fails.\n"
+        for k, s in enumerate(j.get("zero_blobs", [])):
+            out += '%sunsigned char stub_z%04d[64] __asm__("%s") __attribute__((aligned(16))) = {0};\n' % (attr(s), k, s)
         files[base + "/src/Data.c"] = out
         sources.append("src/Data.c")
     if j["classes"]:
@@ -186,7 +192,8 @@ def generate(j):
 
 
 def presence_source(j):
-    data = j["pointers"] + j["strings"] + j.get("version_numbers", []) + j.get("version_strings", [])
+    data = (j["pointers"] + j["strings"] + j.get("version_numbers", []) + j.get("version_strings", [])
+            + j.get("zero_blobs", []))
     syms = [s[1:] for s in j["functions"] + data] + ["OBJC_CLASS_$_" + c["name"] for c in j["classes"]]
     names = "".join('\t"%s",\n' % s for s in syms)
     strs = "".join('\t"%s",\n' % s[1:] for s in j["strings"])

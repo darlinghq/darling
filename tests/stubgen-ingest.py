@@ -98,10 +98,12 @@ def main():
     assert "_SynthVersionNumber" not in j["functions"] + j["pointers"] + j["strings"], j
     assert "_AMSupportGetLibraryVersionString" in j["functions"], j
 
-    # Swift names: data and async pointer records are zero data, functions (and resume parts) keep an argspec
+    # Swift names: async pointer records are pointer data, other data is a 64-byte blob, functions (and resume parts) keep an argspec
     j = swift_ingest(True)
-    assert j["pointers"] == ["_$s5Synth1fyySi_SdtFTu", "_$s5Synth3FooVMn"], j
+    assert j["pointers"] == ["_$s5Synth1fyySi_SdtFTu"] and j["zero_blobs"] == ["_$s5Synth3FooVMn"], j
     assert j["swift_argspecs"] == [["_$s5Synth1fyySi_SdtF", "id"], ["_$s5Synth1fyySi_SdtFTQ0_", ""]], j
+    text = stubgen.dump_json(j)
+    assert '["z", "_$s5Synth3FooVMn"]' in text and '["a", "_$s5Synth1fyySi_SdtF", "id"]' in text, text
     assert swift_ingest(True, names="_synthFunction")["swift_argspecs"] == []
     # without swift-demangle the committed json must already carry every argspec
     with tempfile.TemporaryDirectory() as jd:
@@ -119,7 +121,7 @@ def main():
         assert "swift-demangle is not on PATH" in str(e), e
     else:
         raise AssertionError("no failure without swift-demangle")
-    assert classify.classify("_$s5Synth1fyyF", "Synth") == ("func", False) and classify.classify("$S5Synth3FooVMn", "Synth") == ("ptr", False)
+    assert classify.classify("_$s5Synth1fyyF", "Synth") == ("func", False) and classify.classify("$S5Synth3FooVMn", "Synth") == ("blob", False)
     try:
         classify.classify("_$s3Mod1xXX", "Synth")
     except Fail as e:

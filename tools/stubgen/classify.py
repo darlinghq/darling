@@ -5,15 +5,13 @@
 Data read as a function reads code bytes as a pointer and a function emitted as data jumps into zeroes, so the
 default is a function and data needs a rule. classify() returns (kind, doubtful); doubtful names are listed in
 each PR body. kind: func, ptr (zero pointer-size data), string (self-named CFString), vnum (zero double),
-vstr (empty char array).
+vstr (empty char array), blob (64 zero bytes of Swift data).
 """
 import re
 
 from swiftkind import swift_kind
 from tbd import Fail
 
-# swift_kind() results that are data; async function pointer records are 8 bytes, the others are zero data of a guessed size
-SWIFT_DATA = ("data", "async_ptr")
 
 
 def classify(name, framework):
@@ -23,7 +21,9 @@ def classify(name, framework):
         kind = swift_kind(name)
         if kind == "unknown":
             raise Fail("%s: swiftkind cannot place this Swift name" % name)
-        return ("ptr" if kind in SWIFT_DATA else "func"), False
+        # async function pointer records are 8 bytes; other Swift data (descriptors, metadata, witness tables) is 64
+        # zero bytes, so a reader of a small header stays inside the object. A real use of a Swift type still fails.
+        return {"async_ptr": "ptr", "data": "blob"}.get(kind, "func"), False
     if re.match(r"(?:[a-z][a-z0-9_]*_log)$", n) or re.match(r"g[A-Z]", n):
         return "ptr", False
     # the <Framework>VersionNumber/<Framework>VersionString pair of a framework's version stamp; any other name that

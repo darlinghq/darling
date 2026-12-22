@@ -113,6 +113,9 @@ def main():
     del j["version_numbers"], j["version_strings"]  # jsons written before the rule still generate
     assert "stub_n0000" not in emit.generate(j)["o/src/Data.c"]
 
+    j["zero_blobs"] = ["_$s1x1yVMn"]
+    blob = emit.generate(j)["o/src/Data.c"]
+    assert 'unsigned char stub_z0000[64] __asm__("_$s1x1yVMn") __attribute__((aligned(16))) = {0};' in blob, blob
     j["swift_argspecs"] = [["_w", "id"]]
     funcs = emit.generate(j)["o/src/Functions.c"]
     assert 'DARLING_STUB_FUNCTION(stub_f0001, "_w", "id")' in funcs and 'stub_f0000, "_a", "")' in funcs, funcs

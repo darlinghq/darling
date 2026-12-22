@@ -134,7 +134,7 @@ def ingest(tbd_path, kinds_path=None, json_dir=None):
         judged = state == "complete"
         by_name = {r["tbd_name"]: r for r in rows}
     targets = doc["targets"]
-    kinds = {"func": [], "ptr": [], "string": [], "vnum": [], "vstr": []}
+    kinds = {"func": [], "ptr": [], "string": [], "vnum": [], "vstr": [], "blob": []}
     weak, reexported, doubtful, classes, ivars, ld_dropped = [], [], [], [], {}, 0
     listed = {"missing": [], "no-region": [], "not-judged": []}
     for section in ("exports", "reexports"):
@@ -207,6 +207,7 @@ def ingest(tbd_path, kinds_path=None, json_dir=None):
         "ld_directives_dropped": ld_dropped,
         "functions": sorted(kinds["func"]), "pointers": sorted(kinds["ptr"]), "strings": sorted(kinds["string"]),
         "version_numbers": sorted(kinds["vnum"]), "version_strings": sorted(kinds["vstr"]),
+        "zero_blobs": sorted(kinds["blob"]),
         "swift_argspecs": swift_argspecs(swift, prior),
         "weak": sorted(weak), "reexported": sorted(reexported), "doubtful": sorted(doubtful),
         "probe": probe, "classes": class_rows,
@@ -220,7 +221,8 @@ TARGET_RE = re.compile(r"\b(?:add_darling_static_library|add_darling_library|add
 
 # json line tag -> (list key in the framework dict, form); the file is the header line, then these in this order
 LINES = (("f", "functions", "name"), ("p", "pointers", "name"), ("s", "strings", "name"),
-         ("n", "version_numbers", "name"), ("v", "version_strings", "name"), ("w", "weak", "name"),
+         ("n", "version_numbers", "name"), ("v", "version_strings", "name"), ("z", "zero_blobs", "name"),
+         ("w", "weak", "name"),
          ("r", "reexported", "name"), ("d", "doubtful", "name"), ("a", "swift_argspecs", "pair"), ("c", "classes", "class"))
 
 
