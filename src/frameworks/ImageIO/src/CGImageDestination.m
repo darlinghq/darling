@@ -7,7 +7,6 @@
 #import <Onyx2D/O2Image.h>
 
 #include <CoreFoundation/CoreFoundation.h>
-#include <dispatch/dispatch.h>
 #include <math.h>
 #include <objc/runtime.h>
 #include <stdint.h>
@@ -183,10 +182,12 @@ void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRe
 // dropped and the image added before it is written without it. The function has no result to report that with.
 // Test: tests/src/imageio_auxiliary_data.c
 void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) {
-   static dispatch_once_t once;
-   dispatch_once(&once, ^{
-      NSLog(@"ImageIO: auxiliary data is not written, dropping %@", auxiliaryImageDataType);
-   });
+   // not dispatch_once: the ppc slice is built without Blocks and libdispatch
+   static int logged;
+   if (!__sync_lock_test_and_set(&logged, 1)) {
+      // %@ prints a NULL type as (null)
+      NSLog(@"ImageIO: auxiliary data (depth, mattes, gain maps) is not written; first type: %@", auxiliaryImageDataType);
+   }
 }
 
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {

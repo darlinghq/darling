@@ -25,6 +25,8 @@ int main(void) {
     CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
     CHECK(destination != NULL);
     CGImageDestinationAddImage(destination, image, NULL);
+    // the first call is the one that logs: a NULL type must not crash there
+    CGImageDestinationAddAuxiliaryDataInfo(destination, NULL, info);
     CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeDepth, info);
     CGImageDestinationAddAuxiliaryDataInfo(destination, CFSTR("org.darlinghq.unknown"), info);
     CHECK(CGImageDestinationFinalize(destination));
