@@ -45,6 +45,22 @@ extern NSString *const AVCaptureDeviceTypeDeskViewCamera;
 
 typedef NSString *AVCaptureDeviceType;
 
+typedef NSString * AVCaptureReactionType;
+typedef NSString * AVCaptureSceneMonitoringStatus;
+typedef NSString * AVSpatialCaptureDiscomfortReason;
+
+extern AVCaptureReactionType const AVCaptureReactionTypeBalloons API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeConfetti API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeFireworks API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeHeart API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeLasers API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeRain API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeThumbsDown API_AVAILABLE(macos(14.0));
+extern AVCaptureReactionType const AVCaptureReactionTypeThumbsUp API_AVAILABLE(macos(14.0));
+extern AVCaptureSceneMonitoringStatus const AVCaptureSceneMonitoringStatusNotEnoughLight API_AVAILABLE(macos(26.0));
+extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonNotEnoughLight API_AVAILABLE(macos(15.0));
+extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonSubjectTooClose API_AVAILABLE(macos(15.0));
+
 @interface AVCaptureDevice : NSObject
 
 + (NSArray*)devices;

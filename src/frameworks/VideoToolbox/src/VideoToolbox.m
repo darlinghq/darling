@@ -24,6 +24,26 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/videotoolbox_key_constants.m
+const CFStringRef kVTVideoEncoderListOption_IncludeStandardDefinitionDVEncoders = CFSTR("IncludeStandardDefinitionDVEncoders");
+const CFStringRef kVTVideoEncoderList_CodecName = CFSTR("CodecName");
+const CFStringRef kVTVideoEncoderList_DisplayName = CFSTR("DisplayName");
+const CFStringRef kVTVideoEncoderList_EncoderID = CFSTR("EncoderID");
+const CFStringRef kVTVideoEncoderList_GPURegistryID = CFSTR("GPURegistryID");
+const CFStringRef kVTVideoEncoderList_InstanceLimit = CFSTR("InstanceLimit");
+const CFStringRef kVTVideoEncoderList_IsHardwareAccelerated = CFSTR("IsHardwareAccelerated");
+const CFStringRef kVTVideoEncoderList_PerformanceRating = CFSTR("PerformanceRating");
+const CFStringRef kVTVideoEncoderList_QualityRating = CFSTR("QualityRating");
+const CFStringRef kVTVideoEncoderList_SupportedSelectionProperties = CFSTR("SupportedSelectionProperties");
+const CFStringRef kVTVideoEncoderList_SupportsFrameReordering = CFSTR("SupportsFrameReordering");
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/videotoolbox_constants.c
+const CFStringRef kVTExtensionProperties_ExtensionIdentifierKey = CFSTR("MediaExtensionIdentifier");
+const CFStringRef kVTExtensionProperties_ExtensionNameKey = CFSTR("MediaExtensionName");
+
 const CFStringRef kVTCompressionPropertyKey_AllowFrameReordering = CFSTR("AllowFrameReordering");
 const CFStringRef kVTCompressionPropertyKey_AverageBitRate = CFSTR("AverageBitRate");
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameInterval = CFSTR("MaxKeyFrameInterval");

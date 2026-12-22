@@ -550,6 +550,17 @@ enum
     kAudioChannelLayoutTag_DTS_8_1_B = (181U<<16) | 9,
     kAudioChannelLayoutTag_DTS_6_1_D = (182U<<16) | 7,
 
+    kAudioChannelLayoutTag_WAVE_2_1 = kAudioChannelLayoutTag_DVD_4,
+    kAudioChannelLayoutTag_WAVE_3_0 = kAudioChannelLayoutTag_MPEG_3_0_A,
+    kAudioChannelLayoutTag_WAVE_4_0_A = kAudioChannelLayoutTag_ITU_2_2,
+    kAudioChannelLayoutTag_WAVE_4_0_B = (185U<<16) | 4,
+    kAudioChannelLayoutTag_WAVE_5_0_A = kAudioChannelLayoutTag_MPEG_5_0_A,
+    kAudioChannelLayoutTag_WAVE_5_0_B = (186U<<16) | 5,
+    kAudioChannelLayoutTag_WAVE_5_1_A = kAudioChannelLayoutTag_MPEG_5_1_A,
+    kAudioChannelLayoutTag_WAVE_5_1_B = (187U<<16) | 6,
+    kAudioChannelLayoutTag_WAVE_6_1 = (188U<<16) | 7,
+    kAudioChannelLayoutTag_WAVE_7_1 = (189U<<16) | 8,
+
     kAudioChannelLayoutTag_HOA_ACN_SN3D = (190U<<16) | 0,
 
     kAudioChannelLayoutTag_HOA_ACN_N3D = (191U<<16) | 0,

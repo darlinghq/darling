@@ -21,10 +21,14 @@
 #include <CoreFoundation/CFRuntime.h>
 #include <pthread.h>
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pwd.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "ICCBuilder.h"
@@ -277,10 +281,10 @@ CFStringRef ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef prof)
 
 	ICCTag descriptionTag;
 	if (!ICCProfileFindTag(CFDataGetBytePtr(profile->data), SIG('d', 'e', 's', 'c'), &descriptionTag))
-		return CFSTR("This profile has no description tag");
+		return kColorSyncMissingDescription;
 	ICCText text;
 	if (!ICCProfileFindDescription(CFDataGetBytePtr(profile->data), hasLanguage ? language : NULL, hasCountry ? country : NULL, &text) || text.length == 0)
-		return CFSTR("This profile has a bad description tag");
+		return kColorSyncBadDescription;
 	return CFStringCreateWithBytes(kCFAllocatorDefault, text.bytes, (CFIndex) text.length,
 		text.isUTF16BE ? kCFStringEncodingUTF16BE : kCFStringEncodingISOLatin1, false);
 }
@@ -337,7 +341,7 @@ static CFDataRef copyFileData(CFURLRef url)
 	if (!isFile || !CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof path))
 		return NULL;
 
-	const int fd = open(path, O_RDONLY);
+	const int fd = open(path, O_RDONLY | O_NONBLOCK); // a named pipe must not block; fstat below rejects it
 	if (fd < 0)
 		return NULL;
 
@@ -467,4 +471,193 @@ void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header
 		return;
 	CFRelease(profile->data);
 	profile->data = frozen;
+}
+
+// The folders of ColorSync profiles, searched in this order: the system's, the computer's (shared) and the user's
+// (kColorSyncProfileComputerDomain and kColorSyncProfileUserDomain of ColorSyncProfileInstall describe the last two as
+// /Library/ColorSync/Profiles and ~/Library/ColorSync/Profiles). The public header names no others.
+// GUESS: the home directory is $HOME when set, else the passwd entry; subfolders are searched (symbolic links to folders are not followed); files
+// whose name ends in .icc or .icm (any case) are taken, and hidden files are skipped. The header does not say.
+struct profileList
+{
+	char** paths;
+	size_t count, capacity;
+	uint32_t seed;
+};
+
+static void seedMix(struct profileList* list, const void* bytes, size_t length)
+{
+	const uint8_t* p = bytes;
+	for (size_t i = 0; i < length; i++)
+		list->seed = (list->seed ^ p[i]) * 16777619u; // FNV-1a
+}
+
+static bool hasProfileExtension(const char* name)
+{
+	const size_t length = strlen(name);
+	if (length < 4 || name[0] == '.')
+		return false;
+	return strcasecmp(name + length - 4, ".icc") == 0 || strcasecmp(name + length - 4, ".icm") == 0;
+}
+
+static int comparePaths(const void* a, const void* b)
+{
+	return strcmp(*(char* const*) a, *(char* const*) b);
+}
+
+static void collectProfileFiles(struct profileList* list, const char* folder)
+{
+	DIR* dir = opendir(folder);
+	if (!dir)
+		return; // a folder that does not exist is normal
+	const size_t folderLength = strlen(folder);
+	struct dirent* entry;
+	while ((entry = readdir(dir)))
+	{
+		if (entry->d_name[0] == '.')
+			continue;
+		char path[PATH_MAX];
+		if (folderLength + 1 + strlen(entry->d_name) >= sizeof path)
+			continue;
+		snprintf(path, sizeof path, "%s/%s", folder, entry->d_name);
+		struct stat st;
+		if (lstat(path, &st) < 0)
+			continue;
+		if (S_ISDIR(st.st_mode))
+		{
+			collectProfileFiles(list, path);
+			continue;
+		}
+		if (S_ISLNK(st.st_mode) && stat(path, &st) < 0)
+			continue; // a link to a file is read like the file; a link to a folder is not entered
+		if (!S_ISREG(st.st_mode) || !hasProfileExtension(entry->d_name))
+			continue;
+		if (list->count == list->capacity)
+		{
+			const size_t capacity = list->capacity ? list->capacity * 2 : 16;
+			char** grown = realloc(list->paths, capacity * sizeof(char*));
+			if (!grown)
+				break; // out of memory: the walk stops
+			list->paths = grown;
+			list->capacity = capacity;
+		}
+		char* copy = strdup(path);
+		if (!copy)
+			break;
+		list->paths[list->count++] = copy;
+	}
+	closedir(dir);
+}
+
+// The dictionary of one validated profile. GUESS: the class, colour space and PCS are the four characters of the header's
+// signature words (bytes 12, 16 and 20) as CFStrings, like the tag signatures; the MD5 digest is 16 bytes of CFData; the
+// public header lists the keys without their value types.
+static CFDictionaryRef createProfileInfo(ColorSyncProfileRef prof)
+{
+	const struct __ColorSyncProfile* profile = (const struct __ColorSyncProfile*) prof;
+	const uint8_t* bytes = CFDataGetBytePtr(profile->data);
+	const uint32_t offsets[3] = { 12, 16, 20 };
+	CFStringRef signatures[3] = { NULL, NULL, NULL };
+	for (int i = 0; i < 3; i++)
+	{
+		const uint8_t* p = bytes + offsets[i];
+		signatures[i] = stringFromSignature(SIG(p[0], p[1], p[2], p[3]));
+	}
+	CFDataRef header = ColorSyncProfileCopyHeader(prof);
+	CFStringRef description = ColorSyncProfileCopyDescriptionString(prof);
+	const ColorSyncMD5 md5 = ColorSyncProfileGetMD5(prof);
+	CFDataRef digest = CFDataCreate(kCFAllocatorDefault, md5.digest, sizeof md5.digest);
+
+	const void* keys[9] = { kColorSyncProfile, kColorSyncProfileURL, kColorSyncProfileHeader, kColorSyncProfileClass,
+		kColorSyncProfileColorSpace, kColorSyncProfilePCS, kColorSyncProfileDescription, kColorSyncProfileMD5Digest, kColorSyncProfileIsValid };
+	const void* values[9] = { prof, profile->url, header, signatures[0], signatures[1], signatures[2], description, digest, kCFBooleanTrue };
+	CFDictionaryRef info = NULL;
+	bool complete = true;
+	for (int i = 0; i < 9; i++)
+		complete = complete && values[i];
+	if (complete)
+		info = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 9, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	for (int i = 0; i < 3; i++)
+		if (signatures[i])
+			CFRelease(signatures[i]);
+	if (header)
+		CFRelease(header);
+	if (description)
+		CFRelease(description);
+	if (digest)
+		CFRelease(digest);
+	return info;
+}
+
+// Iterates the profiles of the folders above, in the order of the folders and by path within a folder, and calls the callback
+// with a dictionary for each profile that validates (the header says only validated profiles are passed); a callback that
+// returns false stops the iteration. A seed is written when the pointer is not NULL: it changes when the set of profile files,
+// their sizes or their modification times change (GUESS: the original's seed is a counter of its cache, not a hash). Every call lists
+// all profiles, so kColorSyncWaitForCacheReply, the only option the header names, changes nothing. The error is cleared.
+void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFDictionaryRef options, CFErrorRef* error)
+{
+	(void) options;
+	if (error)
+		*error = NULL;
+
+	struct profileList list = { .seed = 2166136261u };
+	const char* home = getenv("HOME");
+	struct passwd pwEntry, *pw = NULL;
+	char pwBuffer[4096];
+	if (!(home && home[0]) && getpwuid_r(getuid(), &pwEntry, pwBuffer, sizeof pwBuffer, &pw) == 0 && pw)
+		home = pw->pw_dir;
+	char userFolder[PATH_MAX] = "";
+	if (home && home[0])
+	{
+		const int written = snprintf(userFolder, sizeof userFolder, "%s/Library/ColorSync/Profiles", home);
+		if (written < 0 || (size_t) written >= sizeof userFolder)
+			userFolder[0] = '\0'; // truncated: skip the user folder
+	}
+	const char* folders[3] = { "/System/Library/ColorSync/Profiles", "/Library/ColorSync/Profiles", userFolder };
+	for (int i = 0; i < 3; i++)
+	{
+		if (!folders[i][0])
+			continue;
+		const size_t first = list.count;
+		collectProfileFiles(&list, folders[i]);
+		qsort(list.paths + first, list.count - first, sizeof(char*), comparePaths);
+	}
+	for (size_t i = 0; i < list.count; i++)
+	{
+		struct stat st;
+		seedMix(&list, list.paths[i], strlen(list.paths[i]));
+		if (stat(list.paths[i], &st) == 0) // a link: its target
+		{
+			seedMix(&list, &st.st_mtime, sizeof st.st_mtime);
+			seedMix(&list, &st.st_size, sizeof st.st_size);
+		}
+	}
+	if (seed)
+		*seed = list.seed;
+
+	for (size_t i = 0; callBack && i < list.count; i++)
+	{
+		CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8*) list.paths[i], (CFIndex) strlen(list.paths[i]), false);
+		ColorSyncProfileRef prof = url ? ColorSyncProfileCreateWithURL(url, NULL) : NULL;
+		if (url)
+			CFRelease(url);
+		if (!prof)
+			continue; // not a valid profile
+		CFDictionaryRef info = createProfileInfo(prof);
+		CFRelease(prof);
+		if (!info)
+			continue;
+		const bool goOn = callBack(info, userInfo);
+		CFRelease(info);
+		if (!goOn)
+			break;
+	}
+	for (size_t i = 0; i < list.count; i++)
+		free(list.paths[i]);
+	free(list.paths);
+}
+
+void ColorSyncIterateInstalledProfiles(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFErrorRef* error)
+{
+	ColorSyncIterateInstalledProfilesWithOptions(callBack, seed, userInfo, NULL, error);
 }

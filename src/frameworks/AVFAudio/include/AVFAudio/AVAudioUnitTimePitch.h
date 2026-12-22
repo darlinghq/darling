@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnitTimeEffect.h>
 
-@interface AVAudioUnitTimePitch : NSObject
+@interface AVAudioUnitTimePitch : AVAudioUnitTimeEffect
 
 @end
