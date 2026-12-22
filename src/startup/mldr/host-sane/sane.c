@@ -116,6 +116,24 @@ static void unshield_pipe(PipeShield *shield)
         unshield_pipe(&shield); \
     } while (0)
 
+/*
+ * Backends with reader threads cancel them asynchronously. The first pthread_exit() or pthread_cancel() of a process
+ * has glibc load the unwinder under the dynamic loader's lock; a reader cancelled in there leaves the lock held, and
+ * the next dlclose() hangs. A thread that just exits gets this done while there is no backend.
+ */
+static void *leave_thread(void *argument)
+{
+    pthread_exit(argument);
+}
+
+static void load_unwinder(void)
+{
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, leave_thread, NULL) == 0) {
+        pthread_join(thread, NULL);
+    }
+}
+
 static void load_library(void)
 {
     void *library = dlopen("libsane.so.1", RTLD_LAZY | RTLD_LOCAL);
@@ -143,6 +161,7 @@ static void load_library(void)
     LOAD(cancel);
     LOAD(strstatus);
 #undef LOAD
+    load_unwinder();
     loaded = 1;
 }
 
