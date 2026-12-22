@@ -17,6 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The YpCbCr to ARGB conversions of the SDK's vImage Conversion.h. Arithmetic, errors, flags, geometry and the info
+// generator follow guest probe G-XM60 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to
+// match). Not covered by these rules: vImageConvert_422YpCbYpCr8ToARGB8888, which was not probed. Where Apple's
+// library crashes on NULL, the error is kvImageNullPointerArgument.
+//
+// The generator's differences from Apple:
+// - ARGB types that are not in vImageARGBType (-1, 3) and the YpCbCr type 15 are unsupported; Apple accepts them;
+// - which pixel ranges and matrices Apple refuses is only known from samples. Here the biases and range maxima must lie
+//   within the codes of the source depth, with no negative span (16-bit sources: range maxima above 255), Yp, Cr_R and
+//   Cb_B in 0...4 and Cr_G and Cb_G in -4...0. NaN entries pass and count as 0, and zero spans pass, as on Apple. That
+//   negative biases are refused is an inference: the probe had them only together with range maxima above 255;
+// - a refused call leaves outInfo as it was; Apple writes to it in some of them.
+
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
@@ -130,6 +143,37 @@ static bool is_supported_conversion(vImageYpCbCrType in_type, vImageARGBType out
     }
 }
 
+// 0 for a type that does not exist.
+static int ypcbcr_depth(vImageYpCbCrType t) {
+    if (is_yuv8_type(t))
+        return 8;
+    if (t == kvImage444CrYpCb10 || t == kvImage422CrYpCbYpCbYpCbYpCrYpCrYp10)
+        return 10;
+    return t == kvImage422CbYpCrYp16 || t == kvImage444AYpCbCr16 ? 16 : 0;
+}
+
+static bool is_valid_range(const vImage_YpCbCrPixelRange *r, int depth) {
+    const int32_t top = (1 << depth) - 1;
+    if (r->Yp_bias < 0 || r->CbCr_bias < 0 || r->YpRangeMax > top || r->CbCrRangeMax > top ||
+        r->YpRangeMax < r->Yp_bias || r->CbCrRangeMax < r->CbCr_bias)
+        return false;
+    return depth < 16 || (r->YpRangeMax > 255 && r->CbCrRangeMax > 255);
+}
+
+// NaN is within every range.
+static bool is_within(float value, float low, float high) {
+    return !(value < low || value > high);
+}
+
+static bool is_valid_matrix(const vImage_YpCbCrToARGBMatrix *m) {
+    return is_within(m->Yp, 0, 4) && is_within(m->Cr_R, 0, 4) && is_within(m->Cb_B, 0, 4) &&
+           is_within(m->Cr_G, -4, 0) && is_within(m->Cb_G, -4, 0);
+}
+
+static float nan_to_zero(float value) {
+    return isnan(value) ? 0.0f : value;
+}
+
 static inline int32_t clamp_i32(int32_t val, int32_t lo, int32_t hi) {
     if (val < lo)
         return lo;
@@ -188,31 +232,25 @@ vImage_Error vImageConvert_YpCbCrToARGB_GenerateConversion(
     vImageARGBType outARGBType,
     vImage_Flags flags
 ) {
+    if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImagePrintDiagnosticsToConsole))
+        return kvImageUnknownFlagsBit;
     if (!matrix || !pixelRange || !outInfo)
         return kvImageNullPointerArgument;
 
-    memset(outInfo->opaque, 0, sizeof(outInfo->opaque));
-
-    if (flags & ~(vImage_Flags)kvImagePrintDiagnosticsToConsole)
-        return kvImageUnknownFlagsBit;
+    // Apple's order: the source type, then the range and matrix, then the pair of types.
+    const int depth = ypcbcr_depth(inYpCbCrType);
+    if (!depth)
+        return kvImageUnsupportedConversion;
+    if (!is_valid_range(pixelRange, depth) || !is_valid_matrix(matrix))
+        return kvImageInvalidParameter;
 
     float out_max = 0.0f;
     if (!is_supported_conversion(inYpCbCrType, outARGBType, &out_max))
         return kvImageUnsupportedConversion;
 
-    if (!isfinite(matrix->Yp) || !isfinite(matrix->Cr_R) || !isfinite(matrix->Cr_G) ||
-        !isfinite(matrix->Cb_G) || !isfinite(matrix->Cb_B))
-        return kvImageInvalidParameter;
-
-    if (pixelRange->YpRangeMax <= pixelRange->Yp_bias ||
-        pixelRange->CbCrRangeMax <= pixelRange->CbCr_bias ||
-        pixelRange->YpMin > pixelRange->YpMax ||
-        pixelRange->CbCrMin > pixelRange->CbCrMax)
-        return kvImageInvalidParameter;
-
     double yp_span = (double)pixelRange->YpRangeMax - (double)pixelRange->Yp_bias;
     double cbcr_span = 2.0 * ((double)pixelRange->CbCrRangeMax - (double)pixelRange->CbCr_bias);
-    float yp_scale = (float)((double)out_max / yp_span) * matrix->Yp;
+    float yp_scale = (float)((double)out_max / yp_span) * nan_to_zero(matrix->Yp);
     float cbcr_scale = (float)((double)out_max / cbcr_span);
 
     vImageYpCbCrToARGBInternal internal = {
@@ -227,12 +265,13 @@ vImage_Error vImageConvert_YpCbCrToARGB_GenerateConversion(
         .cbcr_min = pixelRange->CbCrMin,
         .cbcr_max = pixelRange->CbCrMax,
         .yp_scale = yp_scale,
-        .cr_r = cbcr_scale * matrix->Cr_R,
-        .cr_g = cbcr_scale * matrix->Cr_G,
-        .cb_g = cbcr_scale * matrix->Cb_G,
-        .cb_b = cbcr_scale * matrix->Cb_B,
+        .cr_r = cbcr_scale * nan_to_zero(matrix->Cr_R),
+        .cr_g = cbcr_scale * nan_to_zero(matrix->Cr_G),
+        .cb_g = cbcr_scale * nan_to_zero(matrix->Cb_G),
+        .cb_b = cbcr_scale * nan_to_zero(matrix->Cb_B),
     };
 
+    memset(outInfo->opaque, 0, sizeof(outInfo->opaque));
     memcpy(outInfo->opaque, &internal, sizeof(internal));
     return kvImageNoError;
 }

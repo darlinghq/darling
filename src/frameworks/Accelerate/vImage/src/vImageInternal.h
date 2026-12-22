@@ -69,7 +69,7 @@ static inline bool VIFormatHasAlpha(const VIFormat *f) {
 static inline bool VIFormatIsGray(const VIFormat *f) { return f->space == VISpaceGray22 || f->space == VISpaceGray18 || f->space == VISpaceLinearGray; }
 
 static inline uint8_t clamp_round_u8(float val) {
-    if (val <= 0.0f)
+    if (!(val > 0.0f))     // also NaN
         return 0;
     if (val >= 255.0f)
         return 255;
