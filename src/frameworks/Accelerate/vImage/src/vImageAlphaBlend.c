@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_alpha_blend.c.
 // Alpha blending, as declared in the SDK's vImage Alpha.h. The arithmetic, the flags and the errors follow guest probe
 // G-XM65 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to match). Where Apple's library
 // crashes on NULL, the error is kvImageNullPointerArgument.
@@ -56,6 +59,9 @@
 #define PERMUTE_FLAGS ((vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
 #define MODE_FLAGS (PERMUTE_FLAGS | kvImagePrintDiagnosticsToConsole)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_alpha_blend.c.
 // Errors in Apple's order. *work is set when there are pixels to write.
 static vImage_Error check(const vImage_Buffer *const src[], int sources, const vImage_Buffer *dest,
                           vImage_Flags flags, vImage_Flags allowed, bool *work) {
@@ -151,6 +157,9 @@ static inline float reciprocal(float d) {
     return r;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_alpha_blend.c.
 // num / den rounded to nearest, the way Apple's vector code gets it
 static inline uint32_t estimated_quotient(uint32_t num, uint32_t den) {
     return (uint32_t)((float)(num + den / 2) * reciprocal(den));
