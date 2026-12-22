@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // Functions that move channels around without changing their depth, as described in the SDK's vImage Conversion.h.
 // Values are copied bit for bit. What the header leaves open follows guest probe G-XM40 (Apple's library called in a
 // Darling guest, arm64 only; x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is
@@ -70,6 +73,9 @@ static void copy_channels(const vImage_Buffer *dest, const Channel *in, unsigned
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // Where a bad argument and a bad flag are reported, around the temp buffer query and the empty destination.
 typedef enum {
     ARGUMENT_FIRST,  // argument, flags, query, empty
@@ -77,6 +83,9 @@ typedef enum {
     EMPTY_FIRST,     // query, empty, flags
 } Order;
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // NULL structures and then sizes come first, NULL data last. A short rowBytes is not an error. *work is set when there
 // are pixels to write.
 static vImage_Error check(const vImage_Buffer *dest, const vImage_Buffer *src, const vImage_Buffer *other,
@@ -149,6 +158,9 @@ vImage_Error vImagePermuteChannels_RGB888(const vImage_Buffer *src, const vImage
     return permute_insert(src, dest, 3, 1, permuteMap ? permuteMap : identity, 0, NULL, 0, false, flags, STRICT_FLAGS, ARGUMENT_LAST);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // copyMask bits above 0xf are ignored.
 #define MASKED_INSERT(name, type, size) \
     vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], \
@@ -163,6 +175,9 @@ MASKED_INSERT(vImagePermuteChannelsWithMaskedInsert_ARGB8888, Pixel_8888, 1)
 MASKED_INSERT(vImagePermuteChannelsWithMaskedInsert_ARGB16U, Pixel_ARGB_16U, 2)
 MASKED_INSERT(vImagePermuteChannelsWithMaskedInsert_ARGBFFFF, Pixel_FFFF, 4)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // The overwrites below ignore their flags, kvImageGetTempBufferSize included. A copyMask above 0xf is refused only if
 // it selects no channel (seen for 0x10 and 0x80 against 0x1f and 0xff).
 static bool selects_nothing(uint8_t copyMask) {
@@ -179,6 +194,9 @@ static bool selects_nothing(uint8_t copyMask) {
 OVERWRITE_SCALAR(vImageOverwriteChannelsWithScalar_ARGB8888, Pixel_8)
 OVERWRITE_SCALAR(vImageOverwriteChannelsWithScalar_ARGBFFFF, Pixel_F)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // The header's pseudocode ORs the_pixel into the row; only its selected channels are taken, as for scalars. The 16-bit
 // function takes any copyMask.
 #define OVERWRITE_PIXEL(name, type, size) \
@@ -202,6 +220,9 @@ vImage_Error vImageByteSwap_Planar16U(const vImage_Buffer *src, const vImage_Buf
 
 // ---- overwrite from a second buffer
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
 // dest[c] = newSrc[c] where copyMask selects channel c, else origSrc[c]. A planar newSrc (newChannels 1) is used for
 // every selected channel. The flags are ignored.
 static vImage_Error replace_float(const vImage_Buffer *newSrc, unsigned newChannels, const vImage_Buffer *origSrc,
@@ -301,6 +322,9 @@ vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_B
                                         const Pixel_8 alphaTable[256], const Pixel_8 redTable[256],
                                         const Pixel_8 greenTable[256], const Pixel_8 blueTable[256],
                                         vImage_Flags flags) {
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
     // A NULL table leaves its channel unchanged.
     const Pixel_8 *const tables[4] = { alphaTable, redTable, greenTable, blueTable };
     return look_up(src, dest, 4, tables, flags);
@@ -308,9 +332,11 @@ vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_B
 
 // ---- fills
 
-// The fills ignore their flags. vImageBufferFill_ARGB8888 alone refuses a short rowBytes (QUIRK, black-box
-// observation on macOS 26.7: kvImageLeaveAlphaUnchanged and unknown bits are accepted and ignored too); the others
-// write their rows at whatever stride they are given.
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
+// The fills ignore their flags. vImageBufferFill_ARGB8888 alone refuses a short rowBytes; the others write their rows
+// at whatever stride they are given.
 static vImage_Error fill(const vImage_Buffer *dest, const void *color, unsigned channels, size_t size,
                          bool checkRowBytes) {
     if (!dest || !color)
@@ -337,6 +363,10 @@ static vImage_Error fill(const vImage_Buffer *dest, const void *color, unsigned 
         return fill(dest, color, channels, sizeof(type) / (channels), checkRowBytes); \
     }
 
+// QUIRK: the flags are not validated. kvImageNoFlags and kvImageDoNotTile are the documented
+// values, but unknown bits and the other kvImage flags are accepted and ignored (alpha is never
+// preserved) instead of returning kvImageUnknownFlagsBit. Evidence: black-box observation on
+// macOS 26.7 (tier 2). Test: vimage_buffer_fill_argb8888 (unknown flags, "quirk" checks).
 BUFFER_FILL(vImageBufferFill_ARGB8888, Pixel_8888, 4, true)
 BUFFER_FILL(vImageBufferFill_ARGB16U, Pixel_ARGB_16U, 4, false)
 BUFFER_FILL(vImageBufferFill_ARGB16S, Pixel_ARGB_16S, 4, false)
