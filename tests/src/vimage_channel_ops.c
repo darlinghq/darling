@@ -343,6 +343,12 @@ static void test_probed(void) {
     REFUSES(kvImageInvalidParameter, vImagePermuteChannelsWithMaskedInsert_ARGB8888(b, b, bad, 0, c8, TEMP));
     REFUSES(kvImageInvalidParameter, vImageExtractChannel_ARGB8888(b, b, 4, UNKNOWN));
 
+    // PermuteChannels_RGB888 reports a bad map last
+    REFUSES(kvImageInvalidParameter, vImagePermuteChannels_RGB888(b, b, bad + 1, 0));
+    REFUSES(kvImageUnknownFlagsBit, vImagePermuteChannels_RGB888(b, b, bad + 1, UNKNOWN));
+    REFUSES(kvImageNoError, vImagePermuteChannels_RGB888(b, b, bad + 1, TEMP));
+    REFUSES(kvImageNoError, vImagePermuteChannels_RGB888(&empty, &empty, bad + 1, 0));
+
     // ByteSwap and TableLookUp let an empty destination pass before the flags
     REFUSES(kvImageNoError, vImageByteSwap_Planar16U(b, b, TEMP | UNKNOWN));
     REFUSES(kvImageNoError, vImageByteSwap_Planar16U(&empty, &empty, UNKNOWN));
@@ -381,6 +387,65 @@ static void test_probed(void) {
     }
 }
 
+// Darling's choice, not Apple's behaviour: its library crashes on most of these.
+#define NULL_BUFFERS(CALL) do { \
+        REFUSES(kvImageNullPointerArgument, CALL(NULL, b)); \
+        REFUSES(kvImageNullPointerArgument, CALL(b, NULL)); \
+        REFUSES(kvImageNullPointerArgument, CALL(&noData, b)); \
+        REFUSES(kvImageNullPointerArgument, CALL(b, &noData)); \
+    } while (0)
+
+static void test_null(void) {
+    const Pixel_8888 c8 = COLOR8;
+    const Pixel_ARGB_16U c16 = COLOR16;
+    const Pixel_8 t[256] = { 0 };
+    Image im, was;
+    init(&im, W, H, 16, 1);
+    vImage_Buffer *b = &im.b, noData = im.b;
+    noData.data = NULL;
+
+#define PERMUTE(s, d) vImagePermuteChannels_ARGB8888(s, d, maps[1], 0)
+#define PERMUTE3(s, d) vImagePermuteChannels_RGB888(s, d, NULL, 0)
+#define INSERT(s, d) vImagePermuteChannelsWithMaskedInsert_ARGB8888(s, d, maps[1], 5, c8, 0)
+#define SCALAR(s, d) vImageOverwriteChannelsWithScalar_ARGB8888(9, s, d, 5, 0)
+#define PIXEL(s, d) vImageOverwriteChannelsWithPixel_ARGB8888(c8, s, d, 5, 0)
+#define EXTRACT(s, d) vImageExtractChannel_ARGB8888(s, d, 1, 0)
+#define SWAP(s, d) vImageByteSwap_Planar16U(s, d, 0)
+#define LOOKUP(s, d) vImageTableLookUp_Planar8(s, d, t, 0)
+#define LOOKUP4(s, d) vImageTableLookUp_ARGB8888(s, d, t, t, t, t, 0)
+#define PLANE(s, d) vImageOverwriteChannels_ARGBFFFF(s, b, d, 5, 0)
+#define PLANE_ORIG(s, d) vImageOverwriteChannels_ARGBFFFF(b, s, d, 5, 0)
+#define SELECT(s, d) vImageSelectChannels_ARGBFFFF(s, b, d, 5, 0)
+#define SELECT_ORIG(s, d) vImageSelectChannels_ARGBFFFF(b, s, d, 5, 0)
+    NULL_BUFFERS(PERMUTE);
+    NULL_BUFFERS(PERMUTE3);
+    NULL_BUFFERS(INSERT);
+    NULL_BUFFERS(SCALAR);
+    NULL_BUFFERS(PIXEL);
+    NULL_BUFFERS(EXTRACT);
+    NULL_BUFFERS(SWAP);
+    NULL_BUFFERS(LOOKUP);
+    NULL_BUFFERS(LOOKUP4);
+    NULL_BUFFERS(PLANE);
+    NULL_BUFFERS(PLANE_ORIG);
+    NULL_BUFFERS(SELECT);
+    NULL_BUFFERS(SELECT_ORIG);
+
+    REFUSES(kvImageNullPointerArgument, vImagePermuteChannels_ARGB8888(b, b, NULL, 0));
+    REFUSES(kvImageNullPointerArgument, vImagePermuteChannelsWithMaskedInsert_ARGB8888(b, b, NULL, 5, c8, 0));
+    REFUSES(kvImageNullPointerArgument, vImagePermuteChannelsWithMaskedInsert_ARGB8888(b, b, maps[1], 5, NULL, 0));
+    REFUSES(kvImageNullPointerArgument, vImageOverwriteChannelsWithPixel_ARGB8888(NULL, b, b, 5, 0));
+    REFUSES(kvImageNullPointerArgument, vImageTableLookUp_Planar8(b, b, NULL, 0));
+    REFUSES(kvImageNullPointerArgument, vImageBufferFill_ARGB16U(NULL, c16, 0));
+    REFUSES(kvImageNullPointerArgument, vImageBufferFill_ARGB16U(b, NULL, 0));
+    REFUSES(kvImageNullPointerArgument, vImageBufferFill_ARGB16U(&noData, c16, 0));
+    REFUSES(kvImageNullPointerArgument, vImageOverwriteChannelsWithScalar_Planar8(9, NULL, 0));
+    REFUSES(kvImageNullPointerArgument, vImageOverwriteChannelsWithScalar_Planar8(9, &noData, 0));
+
+    // Apple accepts NULL tables: the channel stays as it is
+    REFUSES(kvImageNoError, vImageTableLookUp_ARGB8888(b, b, NULL, NULL, NULL, NULL, 0));
+}
+
 int main(void) {
     test_permute_and_insert();
     test_rgb888();
@@ -392,6 +457,7 @@ int main(void) {
     test_lookup();
     test_fills();
     test_probed();
+    test_null();
     printf("vimage_channel_ops_4d2b: %s (%d failures)\n", g_failures ? "FAILED" : "PASS", g_failures);
     return g_failures ? 1 : 0;
 }
