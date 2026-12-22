@@ -31,6 +31,7 @@ add_framework(vImage
         src/vImageFlatten.c
         src/vImageHistogram.c
         src/vImageDepth.c
+        src/vImageChannels.c
 
     DEPENDENCIES
         system
