@@ -1,7 +1,7 @@
 # PowerPC cross toolchain for `DARLING_PPC`
 
 `cmake/darling_ppc.cmake` compiles the ppc slice with a GCC cross toolchain
-(`powerpc-apple-darwin8-*`) and links it with Darling's own ld64. This directory builds that
+(`powerpc-apple-darwin8-*`) and links it with its own ld64. This directory builds that
 toolchain from source, so CI does not need a prebuilt one.
 
 Provenance: own scripts; GNU GCC and the cctools-port-ppc submodule (`src/external/cctools-port-ppc`,

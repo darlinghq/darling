@@ -2,7 +2,7 @@ name: PowerPC slice build
 
 # Builds Darling's PowerPC slice (DARLING_PPC) with the toolchain of tools/ppc-toolchain and runs the PowerPC tests:
 #
-#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
+#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with the toolchain's ld64,
 #   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
 #   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
 #   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
