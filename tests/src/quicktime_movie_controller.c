@@ -82,6 +82,14 @@ static void fixture(void)
     memcpy(bytes + pos + 8, "soun", 4);
     pos += 24;
     close_atom(h);
+    /* The importer wants a sample table: one with no samples in it. */
+    unsigned minf = atom("minf");
+    unsigned stbl = atom("stbl");
+    h = atom("stsz");
+    pos += 12;
+    close_atom(h);
+    close_atom(stbl);
+    close_atom(minf);
     close_atom(md);
     close_atom(t);
     close_atom(m);
