@@ -39,4 +39,9 @@ VT_EXPORT CFStringRef const kVTDecompressionPropertyKey_PixelBufferPool;
 VT_EXPORT CFStringRef const kVTDecompressionPropertyKey_OutputPoolRequestedMinimumBufferCount;
 VT_EXPORT CFStringRef const kVTDecompressionPropertyKey_ContentHasInterframeDependencies;
 
+// Keys of the extension properties dictionary of a Media Extension.
+typedef CFStringRef VTExtensionPropertiesKey;
+VT_EXPORT VTExtensionPropertiesKey const kVTExtensionProperties_ExtensionIdentifierKey;
+VT_EXPORT VTExtensionPropertiesKey const kVTExtensionProperties_ExtensionNameKey;
+
 #endif
