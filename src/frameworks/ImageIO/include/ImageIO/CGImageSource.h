@@ -62,6 +62,11 @@ IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationTe
 IMAGEIO_EXTERN const CFStringRef kCGImageProviderPreferredTileHeight API_AVAILABLE(macos(26.0));
 IMAGEIO_EXTERN const CFStringRef kCGImageProviderPreferredTileWidth API_AVAILABLE(macos(26.0));
 IMAGEIO_EXTERN const CFStringRef kCGImageSourceGenerateImageSpecificLumaScaling API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoMetadata;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequestOptions;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToHDR;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToSDR;
 
 IMAGEIO_EXTERN CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc, size_t index, CFStringRef auxiliaryImageDataType);
 

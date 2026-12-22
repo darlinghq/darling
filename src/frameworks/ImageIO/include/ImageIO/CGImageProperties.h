@@ -711,5 +711,18 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyMakerNikonShutterCount API_AVAI
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyMakerNikonWhiteBalanceMode API_AVAILABLE(macos(10.5));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyMakerOlympusDictionary API_AVAILABLE(macos(10.5));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyMakerPentaxDictionary API_AVAILABLE(macos(10.5));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCBlockSize;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCEncoder;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAuxiliaryData;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAuxiliaryDataType;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyBytesPerRow;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyColorModelLab;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyEncoder;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyFileContentsDictionary;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyImages;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCFixtureIdentifier;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsFloat;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsIndexed;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGCompressionFilter;
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
