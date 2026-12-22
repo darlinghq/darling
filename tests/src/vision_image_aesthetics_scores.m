@@ -5,7 +5,9 @@
 // The failing request and its error code are Darling's own behaviour, not expected on macOS.
 #import <Foundation/Foundation.h>
 #import <Vision/Vision.h>
+#include <objc/runtime.h>
 #include <stdio.h>
+#include <string.h>
 
 static int failures = 0;
 #define CHECK(cond) do { int ok_ = (cond) ? 1 : 0; printf("%s: %s\n", ok_ ? "PASS" : "FAIL", #cond); if (!ok_) failures++; } while (0)
@@ -16,6 +18,9 @@ static void testRequest(void)
     VNCalculateImageAestheticsScoresRequest *request = [[VNCalculateImageAestheticsScoresRequest alloc]
         initWithCompletionHandler: ^(VNRequest *r, NSError *e) { calls++; }];
     CHECK([request isKindOfClass: [VNImageBasedRequest class]]);
+    // results is atomic, as in the SDK header: no N among the attributes.
+    objc_property_t results = class_getProperty([VNCalculateImageAestheticsScoresRequest class], "results");
+    CHECK(results != NULL && strstr(property_getAttributes(results), ",N") == NULL);
     VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithData: [NSData data] options: @{}];
     NSError *error = nil;
     CHECK(![handler performRequests: @[ request ] error: &error]);

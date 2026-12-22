@@ -22,10 +22,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// VNCalculateImageAestheticsScoresRequestRevision1 is not declared: its value is not documented.
+// VNCalculateImageAestheticsScoresRequestRevision1 is not declared: this class reports no revision.
 @interface VNCalculateImageAestheticsScoresRequest : VNImageBasedRequest
 
-@property (nonatomic, copy, readonly, nullable) NSArray<VNImageAestheticsScoresObservation *> *results;
+// Atomic: macOS SDK, Vision/VNCalculateImageAestheticsScoresRequest.h.
+@property (copy, readonly, nullable) NSArray<VNImageAestheticsScoresObservation *> *results;
 
 @end
 

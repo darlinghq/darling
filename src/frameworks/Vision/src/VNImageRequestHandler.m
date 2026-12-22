@@ -112,7 +112,7 @@ static BOOL regionIsInUnitSquare(CGRect r)
         NSInteger code = VNErrorNotImplemented;
         if ([request isKindOfClass: [VNImageBasedRequest class]]
                 && !regionIsInUnitSquare([(VNImageBasedRequest *)request regionOfInterest])) {
-            // GUESS: the code. The documented out-of-bounds code has no known number.
+            // GUESS: the code. Which one macOS gives here is not known.
             code = VNErrorOperationFailed;
         }
         NSError *requestError = [NSError errorWithDomain: VNErrorDomain code: code userInfo: nil];

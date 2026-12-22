@@ -22,6 +22,7 @@
 // There is no scoring model, so performing this request fails like every request does.
 @implementation VNCalculateImageAestheticsScoresRequest
 
+// The inherited getter returns a constant nil, so it is as atomic as the property says.
 @dynamic results;
 
 @end
