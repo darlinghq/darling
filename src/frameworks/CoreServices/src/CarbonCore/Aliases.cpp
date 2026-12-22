@@ -616,6 +616,58 @@ OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* tar
 	return FSResolveAliasFileWithMountFlags(theRef, resolveAliasChains, targetIsFolder, wasAliased, 0);
 }
 
+// --- Matching ---
+
+namespace {
+
+// A minimal alias never needs an update. A classic record is not compared, so it always does.
+bool matchNeedsUpdate(AliasHandle alias, const FSRef* found, unsigned long rulesMask)
+{
+	AliasBody body;
+	std::string name, volume, path;
+	if (!parseAlias(alias, &body, &name, &volume, &path))
+		return true;
+	if (!(body.flags & kAliasHasInfo))
+		return false;
+	// Documented: a match found by the absolute search when the relative one was to come first
+	if (rulesMask & kARMSearchRelFirst)
+		return true;
+	std::string foundPath;
+	char resolved[PATH_MAX];
+	if (!pathOfRef(found, &foundPath) || realpath(foundPath.c_str(), resolved) == NULL)
+		return true;
+	return path != resolved || refIsFolder(found) != ((body.flags & kAliasIsDirectory) != 0);
+}
+
+}
+
+// The only search is FSResolveAlias's: the recorded path, and the relative one of a classic record. There is no
+// exhaustive, relative-only or multiple-volume search and no mounting, so there is at most one match.
+OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr)
+{
+	if (inAlias == NULL || aliasCount == NULL || *aliasCount < 1 || aliasList == NULL || needsUpdate == NULL)
+		return paramErr;
+	*aliasCount = 0;
+	*needsUpdate = false;
+	if (!(rulesMask & kARMSearch))
+		return unimpErr;
+
+	FSRef match;
+	Boolean changed;
+	OSErr err = FSResolveAlias(fromFile, inAlias, &match, &changed);
+	if (err != noErr)
+		return err;
+	// With one candidate there is no further search for quitFlag to end
+	Boolean quit = false;
+	if (aliasFilter != NULL && aliasFilter(&match, &quit, (Ptr) yourDataPtr))
+		return fnfErr;
+	aliasList[0] = match;
+	*aliasCount = 1;
+	*needsUpdate = matchNeedsUpdate(inAlias, &match, rulesMask);
+	return noErr;
+}
+
 #ifndef __LP64__
 #include <CarbonCore/Aliases.h>
 
