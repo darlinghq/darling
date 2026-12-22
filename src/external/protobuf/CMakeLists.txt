@@ -74,7 +74,23 @@ add_darling_library(protobuf-lite SHARED ${protobuf_lite_sources})
 make_fat(protobuf-lite)
 target_link_libraries(protobuf-lite system cxx)
 # Export exactly the names of the library being replaced (also guards against template-instantiation drift).
-target_link_options(protobuf-lite PRIVATE -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports)
+# The list holds the spelling of the i386 and arm64 slices; there va_list is `char *` (mangled `Pc`), while
+# x86_64's is `__va_list_tag[1]` (mangled `P13__va_list_tag`), so StringAppendV has another name in that slice.
+# ld64 fails on a listed symbol a slice lacks, so the x86_64 slice gets a list with that name rewritten.
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports protobuf_lite_exports)
+string(REPLACE "13StringAppendVEPNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEPKcPc"
+	"13StringAppendVEPNSt3__112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEPKcP13__va_list_tag"
+	protobuf_lite_exports_x86_64 "${protobuf_lite_exports}")
+if (protobuf_lite_exports_x86_64 STREQUAL protobuf_lite_exports)
+	message(FATAL_ERROR "tests/libprotobuf-lite.exports has no StringAppendV with a char * va_list to respell for x86_64")
+endif()
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/libprotobuf-lite-x86_64.exports CONTENT "${protobuf_lite_exports_x86_64}")
+target_link_options(protobuf-lite PRIVATE
+	"SHELL:-Xarch_i386 -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports"
+	"SHELL:-Xarch_arm64 -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports"
+	"SHELL:-Xarch_x86_64 -Wl,-exported_symbols_list,${CMAKE_CURRENT_BINARY_DIR}/libprotobuf-lite-x86_64.exports")
+set_property(TARGET protobuf-lite APPEND PROPERTY LINK_DEPENDS
+	${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports)
 set_target_properties(protobuf-lite PROPERTIES OUTPUT_NAME "protobuf-lite")
 
 set(DYLIB_INSTALL_NAME "${protobuf_install_prefix}/libprotobuf.dylib")
