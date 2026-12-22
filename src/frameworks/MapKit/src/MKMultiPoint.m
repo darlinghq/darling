@@ -17,29 +17,68 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <MapKit/MKMultiPoint.h>
-#import <darling-stub-forwarding.h>
+#import "MKMultiPointInternal.h"
+#include <stdlib.h>
+#include <string.h>
 
 @implementation MKMultiPoint
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)_initWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init]) && count > 0)
+    {
+        _coordinates = calloc(count, sizeof(*_coordinates));
+        if (_coordinates == NULL)
+        {
+            [self release];
+            return nil;
+        }
+        memcpy(_coordinates, coords, count * sizeof(*_coordinates));
+        _pointCount = count;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    free(_coordinates);
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSUInteger)pointCount
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _pointCount;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+// GUESS: a range past the end raises, as -[NSArray getObjects:range:] does.
+- (void)getCoordinates:(CLLocationCoordinate2D *)coords range:(NSRange)range
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (range.location > _pointCount || range.length > _pointCount - range.location)
+    {
+        [NSException raise:NSRangeException
+                    format:@"%@: range %@ is outside the %lu points", NSStringFromSelector(_cmd),
+                           NSStringFromRange(range), (unsigned long)_pointCount];
+    }
+    if (range.length > 0)
+        memcpy(coords, _coordinates + range.location, range.length * sizeof(*coords));
+}
+
+- (void)_extendBounds:(DarlingMKBounds *)bounds
+{
+    for (NSUInteger i = 0; i < _pointCount; i++)
+    {
+        bounds->minLatitude = fmin(bounds->minLatitude, _coordinates[i].latitude);
+        bounds->maxLatitude = fmax(bounds->maxLatitude, _coordinates[i].latitude);
+        bounds->minLongitude = fmin(bounds->minLongitude, _coordinates[i].longitude);
+        bounds->maxLongitude = fmax(bounds->maxLongitude, _coordinates[i].longitude);
+    }
+}
+
+- (CLLocationCoordinate2D)coordinate
+{
+    DarlingMKBounds bounds = DarlingMKEmptyBounds();
+    [self _extendBounds:&bounds];
+    return DarlingMKBoundsCenter(bounds);
 }
 
 @end
