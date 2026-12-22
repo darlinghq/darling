@@ -123,7 +123,7 @@ static void make_kernels(Kernels *ks, int shape, uint32_t height, uint32_t width
             if (shape >= 0 && c == 3)
                 v = i == 0 ? 3 : i == n - 1 ? 1 : 0;
             ks->k[c][i] = v;
-            ks->f[c][i] = v / 397.0f;
+            ks->f[c][i] = v / (shape == 1 ? 45.0f : 397.0f);
         }
     }
 }
@@ -290,8 +290,279 @@ static void test_integer_convolutions(void) {
     }
 }
 
+// 6x5 source, 3x2 dest at offset (1, 2), 3x5 kernel; our results were Apple's exactly in these cases.
+static const struct { Conv fn; vImage_Flags flags; float bias; uint32_t apple[24]; } float_cases[] = {
+    {F_ConvolveWithBias_PlanarF, 0x2U, 0.0f,
+     {0xbf33be40, 0x3d3218ab, 0x3d942767, 0x3b557100, 0x3d4f49f5, 0x3d92de0d}},
+    {F_ConvolveWithBias_PlanarF, 0x4U, 0.0f,
+     {0xbbc39eae, 0x3d3218ab, 0x3d942767, 0xbb91f3ff, 0x3d4f49f5, 0x3d92de0d}},
+    {F_ConvolveWithBias_PlanarF, 0x8U, 0.0f,
+     {0x3c4f5179, 0x3d3218ab, 0x3d942767, 0x3b4cd324, 0x3d4f49f5, 0x3d92de0d}},
+    {F_Convolve_Planar16F, 0x2U, 0.0f,
+     {0xb99e, 0x2991, 0x2ca1, 0x1aac, 0x2a7a, 0x2c97}},
+    {F_Convolve_Planar16F, 0x4U, 0.0f,
+     {0x9e1e, 0x2991, 0x2ca1, 0x9c91, 0x2a7a, 0x2c97}},
+    {F_Convolve_Planar16F, 0x8U, 0.0f,
+     {0x227a, 0x2991, 0x2ca1, 0x1a63, 0x2a7a, 0x2c97}},
+    {F_ConvolveWithBias_Planar16F, 0x2U, 0.0f,
+     {0xb99e, 0x2991, 0x2ca1, 0x1aac, 0x2a7a, 0x2c97}},
+    {F_ConvolveWithBias_Planar16F, 0x4U, 0.0f,
+     {0x9e1e, 0x2991, 0x2ca1, 0x9c91, 0x2a7a, 0x2c97}},
+    {F_ConvolveWithBias_Planar16F, 0x8U, 0.0f,
+     {0x227a, 0x2991, 0x2ca1, 0x1a63, 0x2a7a, 0x2c97}},
+    {F_Convolve_ARGBFFFF, 0x2U, 0.0f,
+     {0x3cb95840, 0xbf070ed1, 0x3f8f3646, 0x3fe47724, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbf1c42a9, 0x3dfc51b8, 0x3fe3cedb, 0xbf32304b, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_Convolve_ARGBFFFF, 0x4U, 0.0f,
+     {0xbc8ad2e1, 0x3d5d196f, 0x3e18505f, 0x3e11efcc, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbc0a708d, 0x3d50155b, 0x3ddb1e17, 0x3e4772bc, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_Convolve_ARGBFFFF, 0x8U, 0.0f,
+     {0x3c1f425b, 0x3dad82ef, 0x3df41767, 0x3d85bcc8, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbb02a13c, 0x3d822cd4, 0x3da9f566, 0x3dfd0bbc, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_ConvolveWithBias_ARGBFFFF, 0x2U, 0.0f,
+     {0x3cb95840, 0xbf070ed1, 0x3f8f3646, 0x3fe47724, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbf1c42a9, 0x3dfc51b8, 0x3fe3cedb, 0xbf32304b, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_ConvolveWithBias_ARGBFFFF, 0x4U, 0.0f,
+     {0xbc8ad2e1, 0x3d5d196f, 0x3e18505f, 0x3e11efcc, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbc0a708d, 0x3d50155b, 0x3ddb1e17, 0x3e4772bc, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_ConvolveWithBias_ARGBFFFF, 0x8U, 0.0f,
+     {0x3c1f425b, 0x3dad82ef, 0x3df41767, 0x3d85bcc8, 0x3cc057c9, 0x3d1cce4e, 0x3df02436, 0x3de17875, 0x3cc5b8aa,
+      0x3c3d6bf4, 0x3daed636, 0x3d8aff03, 0xbb02a13c, 0x3d822cd4, 0x3da9f566, 0x3dfd0bbc, 0xbac805f2, 0x3d816035,
+      0x3dbdea88, 0x3da4ed0b, 0x3cd48e9e, 0x3d8733f9, 0x3d7bfc48, 0x3a926fcb}},
+    {F_ConvolveMultiKernel_ARGBFFFF, 0x2U, 0.0f,
+     {0x3cb95840, 0xbf070ed1, 0x3f8f3646, 0x3fe47724, 0x3cc057c9, 0x3f0d4335, 0xbd8f7b3a, 0x3ee0926a, 0x3cc5b8aa,
+      0x3f05ace4, 0xbe0db892, 0x3ebfd9f6, 0xbf1c42a9, 0x3dfc51b8, 0x3fe3cedb, 0xbf32304b, 0xbac805f2, 0x3f13c5b8,
+      0xbe17c412, 0x3ed4b6ae, 0x3cd48e9e, 0x3f0e1f6b, 0xbe316a17, 0x3ecc3398}},
+    {F_ConvolveMultiKernel_ARGBFFFF, 0x4U, 0.0f,
+     {0xbc8ad2e1, 0x3f0974a4, 0xbd8fa6f8, 0x3f097178, 0x3cc057c9, 0x3f0d4335, 0xbd8f7b3a, 0x3ee0926a, 0x3cc5b8aa,
+      0x3f05ace4, 0xbe0db892, 0x3ebfd9f6, 0xbc0a708d, 0x3f0681b1, 0xbdda3b04, 0x3f0cf9ec, 0xbac805f2, 0x3f13c5b8,
+      0xbe17c412, 0x3ed4b6ae, 0x3cd48e9e, 0x3f0e1f6b, 0xbe316a17, 0x3ecc3398}},
+    {F_ConvolveMultiKernel_ARGBFFFF, 0x8U, 0.0f,
+     {0x3c1f425b, 0x3f1267f0, 0xbdc10530, 0x3ee69c57, 0x3cc057c9, 0x3f0d4335, 0xbd8f7b3a, 0x3ee0926a, 0x3cc5b8aa,
+      0x3f05ace4, 0xbe0db892, 0x3ebfd9f6, 0xbb02a13c, 0x3f0b1529, 0xbdf71a1e, 0x3ee95570, 0xbac805f2, 0x3f13c5b8,
+      0xbe17c412, 0x3ed4b6ae, 0x3cd48e9e, 0x3f0e1f6b, 0xbe316a17, 0x3ecc3398}},
+    {F_ConvolveFloatKernel_ARGB8888, 0x2U, 0.0f,
+     {0x96, 0x65, 0xd9, 0xc3, 0x14, 0x12, 0x15, 0x16, 0x12, 0x11, 0x15, 0x17, 0x1d, 0xbd, 0x92, 0xe7, 0x11, 0x14,
+      0x16, 0x18, 0x0e, 0x14, 0x14, 0x18}},
+    {F_ConvolveFloatKernel_ARGB8888, 0x4U, 0.0f,
+     {0x12, 0x12, 0x16, 0x17, 0x14, 0x12, 0x15, 0x16, 0x12, 0x11, 0x15, 0x17, 0x10, 0x11, 0x15, 0x1a, 0x11, 0x14,
+      0x16, 0x18, 0x0e, 0x14, 0x14, 0x18}},
+    {F_ConvolveFloatKernel_ARGB8888, 0x8U, 0.0f,
+     {0x18, 0x13, 0x16, 0x14, 0x14, 0x12, 0x15, 0x16, 0x12, 0x11, 0x15, 0x17, 0x15, 0x12, 0x16, 0x16, 0x11, 0x14,
+      0x16, 0x18, 0x0e, 0x14, 0x14, 0x18}},
+};
+
+static void test_float_convolutions(void) {
+    Kernels ks;
+    make_kernels(&ks, -1, 3, 5);
+    for (size_t i = 0; i < sizeof(float_cases) / sizeof(float_cases[0]); i++) {
+        Conv fn = float_cases[i].fn;
+        Type t = conv_info[fn].type;
+        size_t channels = conv_info[fn].channels;
+        g_name = conv_info[fn].name;
+        vImage_Buffer src = image(t, channels, 6, 5), dest = image(t, channels, 3, 2);
+        fill(src, IMG_noise, t, channels, 55);
+        CHECK(convolve(fn, &src, &dest, NULL, 1, 2, &ks, NULL, NULL, float_cases[i].bias, float_cases[i].flags) ==
+              kvImageNoError);
+        for (size_t n = 0; n < 6 * channels; n++) {
+            const uint8_t *row = (const uint8_t *)dest.data + n / (3 * channels) * dest.rowBytes;
+            size_t x = n % (3 * channels);
+            uint32_t want = float_cases[i].apple[n];
+            if (t == F32) {
+                float apple;
+                memcpy(&apple, &want, sizeof(apple));
+                CHECK(fabsf(((const float *)row)[x] - apple) <= 1e-6f);
+            } else {
+                int got = t == F16 ? ((const uint16_t *)row)[x] : row[x];
+                CHECK(t == F16 ? abs(got - (int)want) <= 1 : got == (int)want);
+            }
+        }
+        check_guards(dest, 3 * channels * SIZES[t]);
+        free(src.data);
+        free(dest.data);
+    }
+}
+
+// Apple's hashes: a nonzero bias, and kvImageTruncateKernel with ARGBFFFF. Shape 1 is the probe's 3x3asym.
+static const struct {
+    Conv fn;
+    int shape;
+    uint32_t kh, kw, sw, sh, dw, dh, x, y;
+    vImage_Flags flags;
+    float bias;
+    uint64_t hash;
+} float_hash_cases[] = {
+    {F_ConvolveWithBias_Planar16F, 1, 3, 3, 67, 37, 67, 37, 0, 0, 0x8, 128.0f, 0x45811787ca8b88b4ULL},
+    {F_ConvolveWithBias_ARGBFFFF, 1, 3, 3, 67, 37, 67, 37, 0, 0, 0x8, 0.5f, 0xdecc803bb25b259fULL},
+    {F_ConvolveWithBias_ARGBFFFF, 1, 3, 3, 67, 37, 67, 37, 0, 0, 0x8, -0.3f, 0x944100ed9120540eULL},
+    {F_ConvolveFloatKernel_ARGB8888, 1, 3, 3, 67, 37, 67, 37, 0, 0, 0x8, 0.5f, 0x0b4586b9c23854ddULL},
+    {F_ConvolveFloatKernel_ARGB8888, 1, 3, 3, 67, 37, 67, 37, 0, 0, 0x8, 128.0f, 0x6b8c3884a490055aULL},
+    {F_Convolve_ARGBFFFF, -1, 3, 5, 6, 5, 3, 2, 0, 0, 0x40, 0.0f, 0xd25e716ba32d1225ULL},
+    {F_Convolve_ARGBFFFF, -1, 3, 5, 6, 5, 3, 2, 1, 2, 0x40, 0.0f, 0x31695c2478b1ec68ULL},
+    {F_ConvolveWithBias_ARGBFFFF, -1, 3, 5, 6, 5, 3, 2, 3, 3, 0x40, 0.0f, 0x5386cf142d415e24ULL},
+};
+
+static void test_float_hashes(void) {
+    for (size_t i = 0; i < sizeof(float_hash_cases) / sizeof(float_hash_cases[0]); i++) {
+        Conv fn = float_hash_cases[i].fn;
+        Type t = conv_info[fn].type;
+        size_t channels = conv_info[fn].channels;
+        Kernels ks;
+        g_name = conv_info[fn].name;
+        make_kernels(&ks, float_hash_cases[i].shape, float_hash_cases[i].kh, float_hash_cases[i].kw);
+        vImage_Buffer src = image(t, channels, float_hash_cases[i].sw, float_hash_cases[i].sh);
+        vImage_Buffer dest = image(t, channels, float_hash_cases[i].dw, float_hash_cases[i].dh);
+        fill(src, IMG_noise, t, channels, 55);
+        CHECK(convolve(fn, &src, &dest, NULL, float_hash_cases[i].x, float_hash_cases[i].y, &ks, NULL, NULL,
+                       float_hash_cases[i].bias, float_hash_cases[i].flags) == kvImageNoError);
+        size_t used = dest.width * channels * SIZES[t];
+        int before = g_failures;
+        CHECK(hash_rows(HASH_START, dest, used) == float_hash_cases[i].hash);
+        if (g_failures != before)
+            printf("  float case %zu\n", i);
+        check_guards(dest, used);
+        free(src.data);
+        free(dest.data);
+    }
+}
+
+// Truncation and bias with a float kernel, by hand: {1, 2, 3} against {1, 1, 2}, bias 0.5.
+static void test_float_truncate(void) {
+    float in[3] = { 1, 2, 3 }, out[3] = { 0 };
+    const float kernel[3] = { 1, 1, 2 };
+    vImage_Buffer src = { in, 1, 3, sizeof(in) }, dest = { out, 1, 3, sizeof(out) };
+    g_name = "float truncate";
+    CHECK(vImageConvolveWithBias_PlanarF(&src, &dest, NULL, 0, 0, kernel, 1, 3, 0.5f, 0, kvImageTruncateKernel) == 0);
+    CHECK(fabsf(out[0] - (5 * 4.0f / 3 + 0.5f)) < 1e-6f);
+    CHECK(out[1] == 9.5f);
+    CHECK(out[2] == 5 * 4.0f / 2 + 0.5f);
+}
+
+// A divisor of 0 stands for 1, also for each channel of MultiKernel.
+static void test_zero_divisor(void) {
+    uint8_t in[4] = { 1, 2, 3, 200 }, out[4] = { 0 };
+    const int16_t two[1] = { 2 }, *kernels[4] = { two, two, two, two };
+    const int32_t zero[4] = { 0 }, none[4] = { 0 };
+    vImage_Buffer src = { in, 1, 1, 4 }, dest = { out, 1, 1, 4 };
+    g_name = "zero divisor";
+    CHECK(vImageConvolveMultiKernel_ARGB8888(&src, &dest, NULL, 0, 0, kernels, 1, 1, zero, none, bg8,
+                                             kvImageEdgeExtend) == 0);
+    CHECK(out[0] == 2 && out[1] == 4 && out[2] == 6 && out[3] == 255);
+}
+
+// A negative divisor, and a truncated kernel whose weights inside the image add up to 0. The probe shows neither
+// clearly (its few nonzero results for negative divisors are nearly all clamped to 255): these are our rules (C
+// division, toward zero; such a sum of weights stands for 1 in integers and leaves a float sum unscaled), worked out
+// by hand.
+static void test_corners(void) {
+    uint8_t in[3] = { 7, 50, 200 }, out[3] = { 0 };
+    const int16_t minus[1] = { -1 }, partial[3] = { 1, 1, -1 };
+    vImage_Buffer src = { in, 1, 1, 3 }, dest = { out, 1, 1, 3 };
+    g_name = "corners";
+    // (-7 + -2 / 2) / -2 = 4, and without the half divisor -7 / -2 = 3.
+    CHECK(vImageConvolve_Planar8(&src, &dest, NULL, 0, 0, minus, 1, 1, -2, 0, kvImageEdgeExtend) == 0);
+    CHECK(out[0] == 4);
+    CHECK(vImageConvolveWithBias_Planar8(&src, &dest, NULL, 0, 0, minus, 1, 1, -2, 0, 0, kvImageEdgeExtend) == 0);
+    CHECK(out[0] == 3);
+    // -3 / 2 = -1, so (-7 - 1) / -3 = 2.
+    CHECK(vImageConvolve_Planar8(&src, &dest, NULL, 0, 0, minus, 1, 1, -3, 0, kvImageEdgeExtend) == 0);
+    CHECK(out[0] == 2);
+
+    in[0] = 200;
+    vImage_Buffer three = { in, 1, 3, 3 };
+    CHECK(vImageConvolveWithBias_Planar8(&three, &dest, NULL, 0, 0, partial, 1, 3, 1, 0, 0, kvImageTruncateKernel) == 0);
+    CHECK(out[0] == 150);
+
+    float fin[3] = { 8, 2, 1 }, fout = 0;
+    const float fpartial[3] = { 1, 1, -1 };
+    vImage_Buffer fsrc = { fin, 1, 3, sizeof(fin) }, fdest = { &fout, 1, 1, sizeof(fout) };
+    CHECK(vImageConvolveWithBias_PlanarF(&fsrc, &fdest, NULL, 0, 0, fpartial, 1, 3, 0.5f, 0, kvImageTruncateKernel) == 0);
+    CHECK(fout == 6.5f);
+}
+
+static void test_convolution_errors(void) {
+    Kernels ks;
+    make_kernels(&ks, -1, 3, 3);
+    const int32_t one[4] = { 1, 1, 1, 1 }, zero[4] = { 0 };
+    const int16_t *k = ks.k[0];
+    const float *f = ks.f[0];
+    vImage_Buffer src = image(U8, 4, 6, 5), dest = image(U8, 4, 3, 2), wide = dest, none = dest;
+    wide.width = 7;
+    none.width = 0;
+    fill(src, IMG_noise, U8, 4, 55);
+    g_name = "errors";
+
+#define P8(d, x, y, kernel, h, flags) \
+    vImageConvolve_Planar8(&src, d, NULL, x, y, kernel, h, 3, 1, 0, flags)
+    CHECK(P8(NULL, 0, 0, k, 3, kvImageEdgeExtend) == kvImageNullPointerArgument);
+    CHECK(P8(&wide, 9, 0, k, 2, 0) == kvImageRoiLargerThanInputBuffer);
+    CHECK(P8(&dest, 4, 0, k, 2, 0) == kvImageInvalidOffset_X);
+    CHECK(P8(&dest, 0, 4, k, 2, 0) == kvImageInvalidOffset_Y);
+    CHECK(P8(&dest, SIZE_MAX, 0, k, 3, kvImageEdgeExtend) == kvImageInvalidOffset_X);
+    CHECK(P8(&dest, 0, 0, NULL, 2, 0) == kvImageInvalidKernelSize);
+    CHECK(P8(&dest, 0, 0, k, 0, kvImageEdgeExtend) == kvImageInvalidKernelSize);
+    CHECK(P8(&dest, 0, 0, NULL, 3, 0) == kvImageNullPointerArgument);
+    CHECK(P8(&dest, 0, 0, k, 3, 0) == kvImageInvalidEdgeStyle);
+    CHECK(P8(&dest, 0, 0, k, 3, kvImageEdgeExtend | kvImageCopyInPlace) == kvImageInvalidEdgeStyle);
+    CHECK(P8(&none, 9, 9, NULL, 2, 0) == kvImageNoError);
+    CHECK(vImageConvolve_Planar8(NULL, &dest, NULL, 0, 0, k, 3, 3, 1, 0, kvImageEdgeExtend) ==
+          kvImageNullPointerArgument);
+
+    // GetTempBufferSize: before anything for planes, after the edge style for ARGB8888.
+    CHECK(P8(&wide, 0, 0, NULL, 2, kvImageGetTempBufferSize) == 0);
+    CHECK(vImageConvolveWithBias_ARGB8888(&src, &dest, NULL, 0, 0, NULL, 3, 3, 1, 0, bg8,
+                                          kvImageGetTempBufferSize | kvImageEdgeExtend) == 0);
+    CHECK(vImageConvolveWithBias_ARGB8888(&src, &dest, NULL, 0, 0, k, 3, 3, 1, 0, bg8, kvImageGetTempBufferSize) ==
+          kvImageInvalidEdgeStyle);
+    CHECK(vImageConvolveMultiKernel_ARGB8888(&src, &dest, NULL, 0, 0, NULL, 3, 3, one, zero, bg8,
+                                             kvImageEdgeExtend) == kvImageNullPointerArgument);
+    CHECK(vImageBoxConvolve_Planar8(&src, &wide, NULL, 0, 0, 2, 3, 0, 0) == kvImageBufferSizeMismatch);
+    CHECK(vImageTentConvolve_Planar8(&src, &dest, NULL, 4, 0, 3, 3, 0, kvImageEdgeExtend) ==
+          kvImageBufferSizeMismatch);
+    CHECK(vImageTentConvolve_ARGB8888(&src, &dest, NULL, 0, 0, 3, 2, bg8, kvImageEdgeExtend) ==
+          kvImageInvalidKernelSize);
+    CHECK(vImageConvolveFloatKernel_ARGB8888(&src, &dest, NULL, 0, 0, f, 3, 3, 0, bg8,
+                                             kvImageEdgeExtend | kvImageLeaveAlphaUnchanged) ==
+          kvImageUnknownFlagsBit);
+    CHECK(vImageConvolveFloatKernel_ARGB8888(&src, &dest, NULL, 0, 0, f, 3, 3, 0, bg8,
+                                             kvImageLeaveAlphaUnchanged) == kvImageInvalidEdgeStyle);
+    CHECK(vImageConvolve_Planar16F(&src, &dest, NULL, 9, 0, f, 3, 3, 0, kvImageEdgeExtend) ==
+          kvImageRoiLargerThanInputBuffer);
+    CHECK(vImageConvolve_Planar16F(&src, &none, NULL, 0, 0, f, 2, 3, 0, kvImageEdgeExtend) == kvImageInvalidKernelSize);
+    CHECK(vImageConvolve_Planar16F(&src, &none, NULL, 0, 0, NULL, 3, 3, 0, 0) == kvImageNoError);
+    check_guards(dest, 0); // none of the calls above wrote anything
+    free(src.data);
+    free(dest.data);
+}
+
+static void test_in_place(void) {
+    Kernels ks;
+    make_kernels(&ks, -1, 3, 5);
+    const int32_t div[4] = { 57 }, bias[4] = { 0 };
+    vImage_Buffer src = image(U8, 4, 9, 7), dest = image(U8, 4, 9, 7);
+    fill(src, IMG_noise, U8, 4, 55);
+    g_name = "in place";
+    CHECK(convolve(F_ConvolveWithBias_ARGB8888, &src, &dest, NULL, 0, 0, &ks, div, bias, 0, kvImageEdgeExtend) == 0);
+    CHECK(convolve(F_ConvolveWithBias_ARGB8888, &src, &src, NULL, 0, 0, &ks, div, bias, 0, kvImageEdgeExtend) == 0);
+    CHECK(hash_rows(HASH_START, src, 36) == hash_rows(HASH_START, dest, 36));
+    free(src.data);
+    free(dest.data);
+}
+
 int main(void) {
     test_integer_convolutions();
+    test_float_convolutions();
+    test_float_hashes();
+    test_float_truncate();
+    test_zero_divisor();
+    test_corners();
+    test_convolution_errors();
+    test_in_place();
     printf("vimage_convolve_matrix_7c41: %s (%d failures)\n", g_failures ? "FAILED" : "PASS", g_failures);
     return g_failures != 0;
 }
