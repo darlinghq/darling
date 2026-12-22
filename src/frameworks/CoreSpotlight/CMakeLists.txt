@@ -31,6 +31,7 @@ add_framework(CoreSpotlight
         src/CSSearchableIndex.m
         src/CSSearchQuery.m
         src/CSSuggestion.m
+        src/CSUserQueryContext.m
 
     DEPENDENCIES
         system
