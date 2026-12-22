@@ -422,6 +422,21 @@ guest detach-styled3 "hdiutil detach -quiet '$styled'; true"
 # progress: copying a large file shows a Copy window; its Stop ends the copy and leaves no file. The file (4 GiB,
 # written past the page cache) is read from the disk, so the copy outlasts the window's delay (1 s); where the copy is
 # over before the window could show, the case is skipped
+# The Copy panel is a window of its own on X11. On Wayland it is not a window of the compositor's tree: it is seen on
+# the screen, grey over the white of the folder window placed at (60, 60)
+copy_panel() { # <seconds>: waits for the panel; on X11 its id is in WID
+	if [ $display = x11 ]; then window Copy "$1"; return; fi
+	local i
+	for ((i = 0; i < $1; i++)); do
+		screen panel
+		near "$(pixel panel 600 300)" "236 236 236" 6 && return 0
+		sleep 1
+	done
+	return 1
+}
+copy_panel_there() { # 0 if the panel is on the screen
+	if [ $display = x11 ]; then [ "$(windows Copy)" != 0 ]; else screen panel; near "$(pixel panel 600 300)" "236 236 236" 6; fi
+}
 mkdir -p "$work/Big/T"
 dd if=/dev/zero of="$work/Big/huge" bs=8M count=512 oflag=direct status=none
 guest open-big "open '$gw/Big'"
@@ -430,14 +445,15 @@ if window Big 30; then
 	read -r sx sy <<<"$(at "$(item_x 0)" $item_up)"
 	read -r tx ty <<<"$(at "$(item_x 1)" $item_up)"
 	drag $sx $sy $tx $ty option
-	if window Copy 3; then
-		read -r bx by <<<"$(at 385 54)"
+	if copy_panel 3; then
+		# the panel's Stop button
+		if [ $display = x11 ]; then read -r bx by <<<"$(at 385 54)"; else bx=626 by=263; fi
 		press $bx $by
-		window_gone Copy 15
+		for ((i = 0; i < 15; i++)); do copy_panel_there || break; sleep 1; done
 		sleep 3
 		if [ -e "$work/Big/T/huge" ]; then
 			fail "progress: after Stop, T/huge is there ($(stat -c %s "$work/Big/T/huge") bytes)"
-		elif [ "$(windows Copy)" != 0 ]; then
+		elif copy_panel_there; then
 			fail "progress: the Copy window stays after Stop"
 		else
 			pass "progress"

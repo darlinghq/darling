@@ -295,7 +295,7 @@ import json, sys
 want = int(sys.argv[1])
 def walk(n):
     if n.get("id") == want:
-        print(n["rect"]["width"], n["rect"]["height"])
+        print(n["window_rect"]["width"], n["window_rect"]["height"])
     for c in n.get("nodes", []) + n.get("floating_nodes", []):
         walk(c)
 walk(json.load(sys.stdin))' "$WID"
