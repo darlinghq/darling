@@ -626,6 +626,7 @@ static const struct cfm_bridge_routine routines[] = {
 	/* the debugger calls: no debugger is installed, so they return at once (GUESS C80, as DebugStr does) */
 	{ "InterfaceLib", "SysBreak", nothing_to_do },
 	{ "InterfaceLib", "SysBreakStr", nothing_to_do },
+	{ "StdCLib", "_BreakPoint", nothing_to_do },  /* the debugger call of the C runtime: no debugger is installed, as for SysBreakStr */
 	{ "InterfaceLib", "SysBreakFunc", nothing_to_do },
 	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
 	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },
