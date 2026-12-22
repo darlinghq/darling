@@ -823,6 +823,9 @@ static BOOL showSettings(void)
     NSMutableArray *titles = [NSMutableArray array];
     NSArray *names = deviceNames(titles);
     NSString *chosen = [(id)CFPreferencesCopyAppValue(kDeviceKey, kPreferences) autorelease];
+    if (!chosen || ![names containsObject:chosen]) {
+        chosen = [names count] ? [names objectAtIndex:0] : nil;    // the one openSource() took
+    }
 
     NSView *view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 96)] autorelease];
     NSPopUpButton *scanner = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 68, 320, 26)
@@ -830,7 +833,7 @@ static BOOL showSettings(void)
     for (NSString *title in titles) {
         [[scanner menu] addItem:[[[NSMenuItem alloc] initWithTitle:title action:NULL keyEquivalent:@""] autorelease]];
     }
-    if (chosen && [names containsObject:chosen]) {
+    if (chosen) {
         [scanner selectItemAtIndex:[names indexOfObject:chosen]];
     }
     [view addSubview:scanner];
