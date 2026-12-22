@@ -130,6 +130,13 @@ class Glue:
         fn24= names (and is in the second table, classic_glue_table24, that a 24-bit application's traps are looked up in first)."""
         ty, h = self.ty, self.hints.get(t["name"], {})
         name = t["name"]
+        if "raw" in h:  # a function of the classic layer that reads the registers and the stack itself and returns from the trap
+            fn = h["raw"]
+            if not (IDENT.fullmatch(fn) and is_own(fn)) or len(h) != 1:
+                raise GlueError("%s: raw= names a function of the classic layer, with no other hint" % name)
+            self.own_rows.add(name)
+            self.protos[fn] = "extern void %s(const struct classic_glue_env *, struct classic_regs *);" % fn
+            return "static void cg_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s(e, r);\n}\n" % (name, fn)
         if "regs" in h and not t["xonly"]:
             raise GlueError("%s: regs= is for a trap whose registers Multiversal does not give" % name)
         if t["xonly"] and "regs" in h:  # the registers come from the mapping: one per argument, the result in D0
@@ -219,13 +226,18 @@ class Glue:
                 body.append("uint8_t *sp = cg_stack(e, r);")
         for i, (aname, typ, reg) in enumerate(t["args"]):
             is_proc = ty.resolve(typ)[0] in ty.ptrs
-            if is_proc and aname not in procs:
+            # a ProcPtr has no signature to build a thunk from: a function of the classic layer takes the 68k routine's address and calls it
+            raw_proc = ty.resolve(typ)[0] == "ProcPtr"
+            if raw_proc and aname in procs and not is_own(fn):
+                raise GlueError("%s: argument %s is a ProcPtr: only a function of the classic layer can be given the 68k routine" % (name, aname))
+            raw_proc = raw_proc and is_own(fn)
+            if (is_proc or raw_proc) and aname not in procs:
                 raise GlueError("%s: argument %s is a procedure pointer (%s): name it in procs= so that the 68k routine can be called back"
                                 % (name, aname, typ))
-            if aname in procs and not is_proc:
+            if aname in procs and not (is_proc or raw_proc):
                 raise GlueError("%s: procs= names %s, which is not a procedure pointer" % (name, aname))
             byref = pascal and ty.by_reference(typ)
-            c = "void *" if is_proc or byref else ty.ctype(typ)
+            c = "uint32_t" if raw_proc else "void *" if is_proc or byref else ty.ctype(typ)
             v = "arg%d" % i
             if byref:  # a record or array of more than 4 bytes: the 4-byte pointer to the caller's copy is on the stack (IM I-90)
                 value = "classic_get32(sp + %d)" % offs[i]
@@ -276,6 +288,8 @@ class Glue:
                 continue
             protos.append(c)
             base = ty.resolve(typ)[0]
+            if raw_proc:
+                used_procs.add(aname)
             if base in ty.records and not is_own(fn):  # a 4-byte record by value: the check declares one of the record's own type
                 # (the classic layer's own functions take it as the integer with its memory image, as the glue passes it)
                 chk["recs"].append((v, base, ty.size(base)))
@@ -341,6 +355,21 @@ class Glue:
             else:
                 body.append("%s %s = (%s)%s;" % (c, v, c, value))
             call.append(v)
+        # procref=<arg>: <arg> points at a procedure pointer that a function stores (AEGetEventHandler): the thunk the application's routine
+        # was bound to becomes the 68k routine again
+        refs = [n for n in h.get("procref", "").split(",") if n]
+        if "procref" in h and not refs:
+            raise GlueError("%s: procref= names no argument" % name)
+        for aname in refs:
+            typ = next((a[1] for a in t["args"] if a[0] == aname), None)
+            base = ty.resolve(typ)[0] if typ else ""
+            upp = ty.resolve(base[:-1])[0] if base.endswith("*") else ""
+            if upp not in ty.ptrs or not t["ret"]:
+                raise GlueError("%s: procref=%s is not a pointer to a procedure pointer of a function with a result" % (name, aname))
+            self.callback(name, upp)
+            self.unbind.add(upp)
+            v = argvar[aname]
+            post.append("if (%s && res == 0)\n\t\tclassic_put32(%s, cb_unbind_%s(e, (void *)(uintptr_t)classic_get32(%s)));" % (v, v, upp, v))
         if opaque is not None and len(opaque) > 1 and len(opaque) != len(nones):
             raise GlueError("%s: ptrs=none is ambiguous, %d arguments point at records with data pointers (%s): name the fields"
                             % (name, len(opaque), ", ".join(opaque)))
@@ -654,7 +683,9 @@ class Glue:
 
     def absorb(self, other):
         """Takes over the checks and signatures of another Glue, so that the ppc check and the mocks cover its functions too."""
-        self.checks += other.checks
+        # a function served both as a trap and as an import is checked twice: the second check function needs its own name
+        names = {c["name"] for c in self.checks}
+        self.checks += [dict(c, tag="import_") if c["name"] in names else c for c in other.checks]
         self.import_upps |= other.import_upps
         for fn, sig in other.sigs.items():
             self.sigs.setdefault(fn, sig)
@@ -766,6 +797,6 @@ class Glue:
                 ret, args = c["proto"]
                 out.append('_Static_assert(__builtin_types_compatible_p(__typeof__(%s), %s(%s)), "%s differs from its HIToolbox prototype");'
                            % (c["fn"], ret, ", ".join(args) or "void", c["fn"]))
-            out.append("static void __attribute__((unused)) chk_%s(%s)\n{\n\t%s\n}\n" % (
-                c["name"], ", ".join(c["params"]) or "void", "\n\t".join(body)))
+            out.append("static void __attribute__((unused)) chk_%s%s(%s)\n{\n\t%s\n}\n" % (
+                c.get("tag", ""), c["name"], ", ".join(c["params"]) or "void", "\n\t".join(body)))
         return "\n".join(out)

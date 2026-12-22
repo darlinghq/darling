@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const CNContactStoreDidChangeNotification;
+
 @interface CNContactStore : NSObject
 
 @end

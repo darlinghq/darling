@@ -103,6 +103,9 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	# AudioToolbox (MusicPlayer) links it
+	darling_add_unit(fw-CoreMIDI CoreMIDI)
+
 	darling_add_unit(fw-OpenGL OpenGL)
 	# QuickDraw 3D RAVE (PowerPC programs of the classic Mac OS), on OpenGL
 	darling_add_unit(fw-RAVE RAVE)
@@ -138,7 +141,6 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-CoreBluetooth CoreBluetooth)
 	darling_add_unit(fw-CoreHaptics CoreHaptics)
 	darling_add_unit(fw-CoreML CoreML)
-	darling_add_unit(fw-CoreMIDI CoreMIDI)
 	darling_add_unit(fw-CoreMediaIO CoreMediaIO)
 	add_subdirectory(CoreSpotlight)
 	darling_add_unit(fw-CoreTelephony CoreTelephony)

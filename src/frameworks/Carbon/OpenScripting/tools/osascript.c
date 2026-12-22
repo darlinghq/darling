@@ -41,7 +41,8 @@ static void usage(void)
 	exit(1);
 }
 
-// The run event that gives the script its arguments: the direct parameter is the list of the argument strings
+// The run event, which gives the script its arguments: the direct parameter is the list of the argument strings, empty when there
+// are none
 static OSAError run_with_arguments(ComponentInstance ci, OSAID script, int argc, char** argv, OSAID* result)
 {
 	AEAddressDesc target;
@@ -155,7 +156,7 @@ int main(int argc, char** argv)
 		AEDisposeDesc(&data);
 		err = AECreateDesc(typeUTF8Text, source, sourceLength, &data);
 		if (err == noErr)
-			err = OSACompile(ci, &data, kOSAModeNull, &script);
+			err = OSACompile(ci, &data, kOSAModeCompileIntoContext, &script);
 	}
 	AEDisposeDesc(&data);
 	free(source);
@@ -173,10 +174,8 @@ int main(int argc, char** argv)
 	}
 
 	OSAID result = kOSANullScript;
-	if (scriptArgc > 0)
-		err = run_with_arguments(ci, script, scriptArgc, scriptArgv, &result);
-	else
-		err = OSAExecute(ci, script, kOSANullScript, kOSAModeNull, &result);
+	// The script is a context, and the run event gives its run handler the arguments
+	err = run_with_arguments(ci, script, scriptArgc, scriptArgv, &result);
 	if (err == errOSAScriptError) {
 		osatool_report_error(ci, errors, label, "execution");
 		CloseComponent(ci);
