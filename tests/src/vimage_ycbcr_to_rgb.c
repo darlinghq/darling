@@ -656,6 +656,244 @@ static void test_permute(const Function *f) {
         CHECK(twice(f, &l, &info, BAD[i], f->alpha, kvImageDoNotTile) == kvImageInvalidParameter);
 }
 
+// Widths and heights that are not multiples of the block: bytes written per row, and the first row.
+// This implementation's, not Apple's, for the 5 x 2 case of v210 to ARGB16Q12. The 11 x 2 case differs from Apple
+// too, past the 64 bytes hashed here.
+static const uint64_t ODD[15][12] = {
+    { 0xa8181e12fe6247efULL, 0x8ac52052e65feb06ULL, 0xdad1fa005aa9aaecULL, 0x79e9df08ad5b2f8aULL },
+    { 0xfa9d948cea1a9d01ULL, 0x51cc0982211b9be6ULL, 0xb503ce1ec9a69adbULL, 0x0356c1a51bdaf278ULL },
+    { 0 },
+    { 0 },
+    { 0 },
+    { 0xebd48400362b4d92ULL, 0xdb2f4cd5192e7320ULL, 0x32ad9715e687e903ULL, 0x8602c588c08efceeULL,
+      0x2bcfaf32d121a8a8ULL, 0x62f560d832516e16ULL, 0xb8cd4df32453eb35ULL, 0x2987562f9672c93eULL,
+      0x0bdfd074dc6c6ddfULL, 0xffb69f742597652fULL, 0xdda68ba54287d09bULL, 0x00b1b8ca3d12522fULL },
+    { 0x56d46c076cb65a30ULL, 0x2ee67bec309c1d4aULL, 0x161f28b70436ec5fULL, 0x369fb54b011236edULL,
+      0x499da9ccf66e2a9fULL, 0xff24eecf6d75448bULL, 0x513954c3b46333c2ULL, 0xcc607ea7a1c26346ULL,
+      0xce3f6e874f17b59fULL, 0x3355e4f111b90be9ULL, 0xdb718665dd01e312ULL, 0xc2c4c826fcde775aULL },
+    { 0 },
+    { 0 },
+    { 0 },
+    { 0 },
+    { 0xbf104e74794fad56ULL, 0xd6204d75769583f7ULL, 0x6ab3fa16cabd87d5ULL, 0x4fac94528164cc50ULL,
+      0x2af0293966080019ULL, 0x6c4622c76dcc81f4ULL, 0xd15d18b33c6337c8ULL, 0xf5f9b1bb9aa80f58ULL },
+    { 0x2121ddc041d5b233ULL, 0x68ffb307666272d7ULL, 0xa8f835d5e02f50d8ULL, 0xfa0038a18b35bc88ULL,
+      0x2514a00453b0bb43ULL, 0x6d94866ceb0252ffULL, 0x40fed5dfbb0d8686ULL, 0xc63c33ee10a8ab3dULL },
+    { 0x1ac1f22c4e77b6c1ULL, 0xb22dace807bf5652ULL, 0x15127a84ac558867ULL, 0x3cf04e99de2479f9ULL },
+    { 0x62050a8eb47cbd7aULL, 0x692e164fd4f30e35ULL, 0xa3912aecadc15199ULL, 0x028d16a6a32bacc8ULL },
+};
+
+static void test_odd(int index) {
+    const Function *f = &FUNCTIONS[index];
+    const size_t bw = f->format->bw, bh = f->format->bh;
+    if (bw == 1 && bh == 1)
+        return;
+    const size_t widths[8] = { 1, 2, 3, bw - 1, bw, bw + 1, 2 * bw - 1, 2 * bw + 1 };
+    const size_t count = (bw == 6 ? 8 : 4) * (bh == 2 ? 3 : 1);
+    for (size_t i = 0; i < count; i++) {
+        const size_t width = bw == 6 ? widths[i] : 2 * (i / (bh == 2 ? 3 : 1)) + 1;
+        const size_t height = bh == 2 ? i % 3 + 1 : 2;
+        Buffers l = layout(f, width, height, 64);
+        random_sources(&l, 64 + i, 0);
+        vImage_YpCbCrToARGB info;
+        make_info(f, 0, &info);
+        CHECK(twice(f, &l, &info, NULL, f->alpha, kvImageDoNotTile) == kvImageNoError);
+        const vImage_Buffer d = l.b[l.sources];
+        const size_t size = fill_size(&l, l.sources), length = row_length(l.plane[l.sources], d.width) + 4;
+        uint64_t h = FNV_START;
+        for (size_t y = 0; y < d.height + 1 && y < 5; y++) {
+            uint32_t bytes = 0, end = 0;
+            for (size_t o = y * d.rowBytes; o < (y + 1) * d.rowBytes && o < size; o++)
+                if (written(o)) {
+                    bytes++;
+                    end = o - y * d.rowBytes + 1;
+                }
+            h = fnv(fnv(h, bytes, 4), end, 4);
+        }
+        size_t first = d.rowBytes < 64 ? d.rowBytes : 64;
+        h = rows_hash(h, 1, 0, first < length ? first : length);
+        CHECK(h == ODD[index][i]);
+    }
+}
+
+// ---- geometry, flags, in place and another type's info, on 12 x 4 images ----
+static Buffers small(const Function *f) {
+    Buffers l = layout(f, 12, 4, 8);
+    random_sources(&l, 65, 1);
+    return l;
+}
+
+// The result, the bytes written inside and outside the destination's rows, and every written byte with its offset.
+static uint64_t outcome(const Function *f, Buffers *l, const vImage_YpCbCrToARGB *info, vImage_Flags flags) {
+    const vImage_Error error = twice(f, l, info, NULL, f->alpha, flags);
+    const vImage_Buffer d = l->b[l->sources];
+    const size_t length = row_length(l->plane[l->sources], d.width);
+    uint32_t inside = 0, outside = 0;
+    uint64_t h = FNV_START;
+    for (size_t o = 0; o < SLOT; o++) {
+        if (!written(o))
+            continue;
+        if (d.rowBytes && o / d.rowBytes < d.height && o % d.rowBytes < length)
+            inside++;
+        else
+            outside++;
+        h = fnv(fnv(h, o, 2), g_first[o], 1);
+    }
+    return fnv(fnv(fnv(h, (uint32_t)error, 4), inside, 4), outside, 4);
+}
+
+// This implementation's, not Apple's, for the narrower destination of v210 to ARGB16Q12.
+static const uint64_t GEOMETRY[15][34] = {
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x614ba5e212752976ULL, 0xef8da2f6ce806bbdULL,
+      0x783ce0212fe3ae6bULL, 0x6827f483e847e3cbULL, 0x97f12d3223780d62ULL, 0xdaee39e6ff854e37ULL,
+      0x2c4b73913944cf80ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xd1eef1a7c3fb5a13ULL,
+      0xeef54d323424fbdeULL, 0xf0bf9b05d2c63565ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x226b16362083315bULL, 0x6ed316686831fe6eULL, 0x66dfdaa8c1b2d11dULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x3b58bb3c74e112ebULL, 0xf720b5611922dde8ULL,
+      0xe0b6abcee73e7f06ULL, 0x810dd9d06df3c94aULL, 0x154d8e521c68c8cbULL, 0xe65c79cf4cfcd651ULL,
+      0xe65c79cf4cfcd651ULL, 0xa098f9e09e351422ULL, 0xf720b5611922dde8ULL, 0x43a802a28bbfad6cULL,
+      0x3ceae15a054bfe81ULL, 0xa098f9e09e351422ULL, 0x6d7f800181b22543ULL, 0xd7f333ad0b396f58ULL,
+      0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x730fdda43051199dULL, 0xc9caf05efb257783ULL,
+      0x5ae07b57f0ebe688ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0x27ad6f80eee817beULL, 0x0bd40af9edb7d657ULL, 0xc62e196d58b2ca4aULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x711def808878bdb0ULL, 0x7087e4e4a74ac1c5ULL,
+      0xf9707dc9045e8092ULL, 0x64e946e4804db113ULL, 0x4fefeb39c4e7f264ULL, 0xc2ffa393aa6eae9dULL,
+      0x45614078a119a1c3ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x19dbb4786149e675ULL,
+      0xbb54058b1a583075ULL, 0x5d2539afd2dda665ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x7874294d5e26b648ULL, 0x2014e5e163ff6206ULL, 0x93c9348836c45d3cULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xe19ad4ab4ba8d332ULL, 0x1a9867e5fd1d5e0cULL,
+      0x404109b3478dd2e1ULL, 0x8cc21a829d922d83ULL, 0xbe332b3f50a3e534ULL, 0xd70c5178c7282a35ULL,
+      0x7dea9ed3275e8ca5ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x1ebb4d47f8b1591eULL,
+      0xb8a7936b3c3401c6ULL, 0x1b6223ebeef31e50ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x9f404cb01e7cc6ecULL, 0x6679c6fc888faa3cULL, 0x691e8f4a482c5764ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x161985a7770a80a0ULL, 0x670665b950a6e1c9ULL,
+      0x426cb6b97f2dd846ULL, 0x10204052a8a7be4bULL, 0x737bee552eaeeafaULL, 0x7c69a31194285df6ULL,
+      0xe32e13e9285fcfa6ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x34e6215a77f07f50ULL,
+      0xce206826cb11e57cULL, 0xbcee90fbba80a3b1ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0xbe76c6b82ed7a908ULL, 0x171e3c32071d5f33ULL, 0x4ce65853be72a040ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xd7891ee534626b50ULL, 0x0193b8c95baf2c63ULL,
+      0x0b7dab3dffb566ceULL, 0x62545b0d6b2714b7ULL, 0xd7891ee534626b50ULL, 0x0193b8c95baf2c63ULL,
+      0x0193b8c95baf2c63ULL, 0xb4723b240eb84005ULL, 0x0193b8c95baf2c63ULL, 0x9b3a68b5c0aac226ULL,
+      0x278f237d326b0124ULL, 0xb4723b240eb84005ULL, 0x0193b8c95baf2c63ULL, 0x0193b8c95baf2c63ULL,
+      0x97e276cb5571d1f7ULL, 0x0193b8c95baf2c63ULL, 0x77efd1b6fd89da06ULL, 0x13515f490b9a19c2ULL,
+      0x97e276cb5571d1f7ULL, 0x094ef772e9d34460ULL, 0x2db31bcaf37604f7ULL, 0xe65c79cf4cfcd651ULL,
+      0xe65c79cf4cfcd651ULL, 0x7de5162787b255b2ULL, 0x0240095f9f8bdfccULL, 0xed63e8bb18d96a97ULL,
+      0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL, 0xc4cc0e9a236b59cfULL,
+      0x94a3169ff930ea9bULL, 0x604dd6b34a637afcULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xdb78d97ab90b4f9fULL, 0x90cfca4aec860fc0ULL,
+      0x3cf1d6081e88da44ULL, 0x5c58b98211a9ab7fULL, 0xdb78d97ab90b4f9fULL, 0x90cfca4aec860fc0ULL,
+      0x90cfca4aec860fc0ULL, 0x6a7ff224f4c40ae1ULL, 0x90cfca4aec860fc0ULL, 0x7c3e3e2dde26de27ULL,
+      0x1962c92a6f238c6cULL, 0x2d5649953d7bac91ULL, 0x5debd25302d2df4eULL, 0x5c319d079e7b511bULL,
+      0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x0fa7c0cf0a778bfcULL, 0xfd6fcdaa3b449a08ULL,
+      0x7bf97745805b6510ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0x1db94c68787b33a8ULL, 0x9db7d6881793ff1dULL, 0x2465be4e1a3a4829ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x4daca39353394f4bULL, 0x0bf5607809e29485ULL,
+      0x3efce23984c6f869ULL, 0x3661da2e8a361ec3ULL, 0x8a9552e28bb7612dULL, 0x53a8078f6e33bc25ULL,
+      0x37f556169f4d5dbfULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x9aa09f3977f371cbULL,
+      0xe03740fb8025c869ULL, 0x8c416e9ed4cb9051ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x87f35b2e05ef7b6bULL, 0xcdbf8c39e4f4e35dULL, 0x7b86f9a753cb7ba8ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x76a87c2a69decbf0ULL, 0x7ecb6a83135e847eULL,
+      0x81ec1da970fa7038ULL, 0x06e7272437e2f4e0ULL, 0x02f2f82fd005d6b1ULL, 0x2128c0b4ccc15356ULL,
+      0xa09ce25139ee3068ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x7776c4975ece85bdULL,
+      0xe6cece26b742fc21ULL, 0x824383979c36d348ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0xba83d07b72884d84ULL, 0x6d8ebf70513dfe3cULL, 0xc6bd97d391dffa05ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x9aea450397e522caULL, 0x215e168df0271e0fULL,
+      0x971d2d8074886604ULL, 0x93c42c2eb3876ac3ULL, 0x67c79e93196672a0ULL, 0xac6f6b0064f26579ULL,
+      0x07a634a1cfcfb768ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xdbf876290fa5d4a8ULL,
+      0x0772bcc289f77818ULL, 0xd8ce9a971dcfdf9bULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x4230c0fecb2c8a13ULL, 0x7956aef63f7e4bdcULL, 0x7333a1bfc4373534ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x8f963587302cf320ULL, 0x1c8a528a40eccd9cULL,
+      0x401fcd0c9a655255ULL, 0x7dc2d2d4ccd17724ULL, 0xaedfbb745111f175ULL, 0x8c0a9957421707b4ULL,
+      0x61cdfc65bcade8b7ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x5612c4343913e935ULL,
+      0x5f5fc7d2cc59f538ULL, 0x72b48691e6ce9162ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x009e7b2304f0af7cULL, 0x487bb0f0cc7bc35fULL, 0x35f658ba73218163ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x27f3710c7b6a29b0ULL, 0x7fbbf521e9a38474ULL,
+      0xa6e005b05baaceb4ULL, 0x0e3ca583b2269aabULL, 0x8c4c90a21abe68ffULL, 0x34a1dee6da5d8a91ULL,
+      0x69fb49dbe9395b9cULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xe208ecc150942609ULL,
+      0x671d831ce35a7e53ULL, 0x52325fb535b69020ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0xc5b51d1c16217fa4ULL, 0x16f916528e058613ULL, 0x27f3710c7b6a29b0ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xd96c2fca34c14fd7ULL, 0xd4eae8a3a9255c7eULL,
+      0x819643d910e958e6ULL, 0x176c0a7e4d9b55ccULL, 0xaf0fc7b1cdd5a5f6ULL, 0xe9afdd004abda2e9ULL,
+      0x3ec2fe2c89f0a38dULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0xc06e0beb870bd619ULL,
+      0x665a3d3eab5e3fe8ULL, 0xb14215e695d3aa48ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x2d86191a1c910fdfULL, 0x10a176e9d4b41929ULL, 0xd96c2fca34c14fd7ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x51f9e1d2399591d2ULL, 0xd8667229a985aaf2ULL,
+      0x3fd422dafff63c9bULL, 0x528c1475bd3b96c3ULL, 0xc1b656389127ad46ULL, 0x6b3fa757465c8bdfULL,
+      0xdb1ff13764e80e30ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x7251c462942dc1d7ULL,
+      0x56409ddbf1310f39ULL, 0xccf3ed5d6f2d16deULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x1075b641ad238baaULL, 0xb0cd035cf7deddb3ULL, 0xb07face57e18b836ULL },
+    { 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x2ae9e79019c9c258ULL, 0x79691326bab33a66ULL,
+      0x0858278ee28c7ef7ULL, 0x1eaa7371b1f68c30ULL, 0x56ead26dc4cbe3d5ULL, 0xd13dc14fe1eeacc4ULL,
+      0xf969f014da646fc8ULL, 0xe65c79cf4cfcd651ULL, 0xe65c79cf4cfcd651ULL, 0x6ee9a6b8b3f18abcULL,
+      0x21229386c0382c05ULL, 0xb052fecac0bcaf60ULL, 0xc327e8bf29be1593ULL, 0xc327e8bf29be1593ULL,
+      0xc327e8bf29be1593ULL, 0x65c20fd43adc0ec4ULL, 0x52ab6b5cf7e238c2ULL, 0x963de886ecd68892ULL },
+};
+
+// Each buffer narrower, shorter, wider, taller and with other row lengths; then empty, padded and unequal images.
+static void test_geometry(int index) {
+    const Function *f = &FUNCTIONS[index];
+    const int buffers = f->format->planes + 1;
+    for (int i = 0; i < 7 * buffers + 6; i++) {
+        Buffers l = small(f);
+        if (i < 7 * buffers) {
+            vImage_Buffer *b = &l.b[i / 7];
+            const Plane p = l.plane[i / 7];
+            switch (i % 7) {
+                case 0: b->width--; break;
+                case 1: b->height--; break;
+                case 2: b->width++; b->rowBytes = row_length(p, b->width) + 8; break;
+                case 3: b->height++; break;
+                case 4: b->rowBytes = row_length(p, b->width) - p.ub; break;
+                case 5: b->rowBytes = 0; break;
+                default: b->rowBytes++; break;
+            }
+        } else {
+            const int what = i - 7 * buffers;
+            for (int k = 0; k < buffers; k++) {
+                vImage_Buffer *b = &l.b[k];
+                const Plane p = l.plane[k];
+                if (what == 0 || what == 2)
+                    b->width = 0;
+                if (what == 1 || what == 2)
+                    b->height = 0;
+                if (what == 3)
+                    b->rowBytes += 8 + 8 * k;
+                if (what == 4 && k == l.sources) {
+                    b->width = (6 + p.xdiv - 1) / p.xdiv;
+                    b->height = (2 + p.ydiv - 1) / p.ydiv;
+                }
+                if (what == 5 && k < l.sources) {
+                    b->width += 6;
+                    b->height += 2;
+                    b->rowBytes = row_length(p, b->width) + 8;
+                }
+            }
+        }
+        vImage_YpCbCrToARGB info;
+        make_info(f, 0, &info);
+        const uint64_t got = outcome(f, &l, &info, kvImageDoNotTile);
+        if (got != GEOMETRY[index][i] && g_failures < 100)
+            printf("geometry %s %d\n", f->name, i);
+        CHECK(got == GEOMETRY[index][i]);
+    }
+}
+
+static const char FLAGS[] = "wffffwff0wffffff0ff";
+
+static void test_flags(int index) {
+    static const uint32_t FLAG[19] = { 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 0x40000000,
+                                       128 | 16, 128 | 0x40000000, 0x80000000 };
+    const Function *f = &FUNCTIONS[index];
+    for (int i = 0; i < 19; i++) {
+        Buffers l = small(f);
+        vImage_YpCbCrToARGB info;
+        make_info(f, 0, &info);
+        const vImage_Error error = twice(f, &l, &info, NULL, f->alpha, FLAG[i]);
+        CHECK(error == code_of(FLAGS[i]));
+        CHECK(written(0) == (FLAGS[i] == 'w'));
+    }
+}
+
 
 int main(void) {
     for (int i = 0; i < COUNT; i++) {
@@ -663,6 +901,9 @@ int main(void) {
         test_data(i);
         test_blocks(i);
         test_permute(&FUNCTIONS[i]);
+        test_odd(i);
+        test_geometry(i);
+        test_flags(i);
     }
     test_generator();
     if (g_failures) {
