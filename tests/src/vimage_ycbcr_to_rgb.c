@@ -894,6 +894,208 @@ static void test_flags(int index) {
     }
 }
 
+// In place over each source: the bytes that differ from the separate buffers' result (column 2 * source + tight
+// destination rows), where Apple's count and this implementation's are equal; else -1.
+static const int IN_PLACE[15][6] = {
+    { 121, 121, -1, -1, -1, -1 },
+    { 133, 122, 103, 45, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { -1, -1, -1, -1, -1, -1 },
+    { -1, -1, 124, -1, 131, -1 },
+    { 123, -1, 121, -1, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { -1, -1, -1, -1, -1, -1 },
+    { 82, 99, -1, -1, -1, -1 },
+    { 253, 245, -1, -1, -1, -1 },
+    { 0, 0, -1, -1, -1, -1 },
+    { 248, 240, -1, -1, -1, -1 },
+};
+
+static void test_in_place(int index) {
+    static uint8_t separate[SLOT];
+    const Function *f = &FUNCTIONS[index];
+    for (int i = 0; i < 2 * f->format->planes; i++) {
+        if (IN_PLACE[index][i] < 0)
+            continue;
+        Buffers l = small(f);
+        vImage_YpCbCrToARGB info;
+        make_info(f, 0, &info);
+        CHECK(twice(f, &l, &info, NULL, f->alpha, kvImageDoNotTile) == kvImageNoError);
+        memcpy(separate, g_first, SLOT);
+        vImage_Buffer *d = &l.b[l.sources];
+        const size_t rowBytes = d->rowBytes, length = row_length(l.plane[l.sources], d->width);
+        d->data = g_source[i / 2];
+        d->rowBytes = i & 1 ? length : l.b[i / 2].rowBytes;
+        CHECK(convert(f, &l, &info, NULL, f->alpha, kvImageDoNotTile) == kvImageNoError);
+        int differing = 0;
+        for (size_t y = 0; y < d->height; y++)
+            for (size_t o = 0; o < length; o++)
+                differing += g_source[i / 2][y * d->rowBytes + o] != separate[y * rowBytes + o];
+        CHECK(differing == IN_PLACE[index][i]);
+    }
+}
+
+// Info generated for other YpCbCr types of the same depth, or other ARGB types, where Apple's result is the same
+// as this implementation's: function, the probe's call number, hash.
+static const struct { uint8_t function, call; uint64_t hash; } OTHER[80] = {
+    { 0, 0, 0xef8da2f6ce806bbdULL }, { 0, 1, 0xef8da2f6ce806bbdULL }, { 0, 2, 0xef8da2f6ce806bbdULL },
+    { 0, 3, 0xef8da2f6ce806bbdULL }, { 0, 4, 0xef8da2f6ce806bbdULL }, { 0, 5, 0xef8da2f6ce806bbdULL },
+    { 0, 6, 0xef8da2f6ce806bbdULL }, { 0, 7, 0xef8da2f6ce806bbdULL }, { 1, 0, 0xf720b5611922dde8ULL },
+    { 1, 1, 0xf720b5611922dde8ULL }, { 1, 2, 0xf720b5611922dde8ULL }, { 1, 3, 0xf720b5611922dde8ULL },
+    { 1, 4, 0xf720b5611922dde8ULL }, { 1, 5, 0xf720b5611922dde8ULL }, { 1, 6, 0xf720b5611922dde8ULL },
+    { 1, 7, 0xf720b5611922dde8ULL }, { 2, 0, 0x7087e4e4a74ac1c5ULL }, { 2, 1, 0x7087e4e4a74ac1c5ULL },
+    { 2, 2, 0x7087e4e4a74ac1c5ULL }, { 2, 3, 0x7087e4e4a74ac1c5ULL }, { 2, 4, 0x7087e4e4a74ac1c5ULL },
+    { 2, 5, 0x7087e4e4a74ac1c5ULL }, { 2, 6, 0x7087e4e4a74ac1c5ULL }, { 2, 7, 0x7087e4e4a74ac1c5ULL },
+    { 3, 0, 0x1a9867e5fd1d5e0cULL }, { 3, 1, 0x1a9867e5fd1d5e0cULL }, { 3, 2, 0x1a9867e5fd1d5e0cULL },
+    { 3, 3, 0x1a9867e5fd1d5e0cULL }, { 3, 4, 0x1a9867e5fd1d5e0cULL }, { 3, 5, 0x1a9867e5fd1d5e0cULL },
+    { 3, 6, 0x1a9867e5fd1d5e0cULL }, { 3, 7, 0x1a9867e5fd1d5e0cULL }, { 4, 0, 0x670665b950a6e1c9ULL },
+    { 4, 1, 0x670665b950a6e1c9ULL }, { 4, 2, 0x670665b950a6e1c9ULL }, { 4, 3, 0x670665b950a6e1c9ULL },
+    { 4, 4, 0x670665b950a6e1c9ULL }, { 4, 5, 0x670665b950a6e1c9ULL }, { 4, 6, 0x670665b950a6e1c9ULL },
+    { 4, 7, 0x670665b950a6e1c9ULL }, { 5, 0, 0x0193b8c95baf2c63ULL }, { 5, 1, 0x0193b8c95baf2c63ULL },
+    { 5, 2, 0x0193b8c95baf2c63ULL }, { 5, 3, 0x0193b8c95baf2c63ULL }, { 5, 4, 0x0193b8c95baf2c63ULL },
+    { 5, 5, 0x0193b8c95baf2c63ULL }, { 5, 6, 0x0193b8c95baf2c63ULL }, { 5, 7, 0x0193b8c95baf2c63ULL },
+    { 6, 0, 0x90cfca4aec860fc0ULL }, { 6, 1, 0x90cfca4aec860fc0ULL }, { 6, 2, 0x90cfca4aec860fc0ULL },
+    { 6, 3, 0x90cfca4aec860fc0ULL }, { 6, 4, 0x90cfca4aec860fc0ULL }, { 6, 5, 0x90cfca4aec860fc0ULL },
+    { 6, 6, 0x90cfca4aec860fc0ULL }, { 6, 7, 0x90cfca4aec860fc0ULL }, { 7, 10, 0x0bf5607809e29485ULL },
+    { 7, 11, 0x0bf5607809e29485ULL }, { 8, 10, 0x7ecb6a83135e847eULL }, { 8, 11, 0x7ecb6a83135e847eULL },
+    { 8, 20, 0xde2e6fe47a614e02ULL }, { 8, 21, 0xde2e6fe47a614e02ULL }, { 9, 8, 0x215e168df0271e0fULL },
+    { 9, 9, 0x215e168df0271e0fULL }, { 10, 8, 0x1c8a528a40eccd9cULL }, { 10, 9, 0x1c8a528a40eccd9cULL },
+    { 10, 34, 0x443798cd26f51188ULL }, { 10, 35, 0x443798cd26f51188ULL }, { 11, 8, 0x7fbbf521e9a38474ULL },
+    { 11, 9, 0x7fbbf521e9a38474ULL }, { 12, 8, 0xd4eae8a3a9255c7eULL }, { 12, 9, 0xd4eae8a3a9255c7eULL },
+    { 12, 34, 0x443798cd26f51188ULL }, { 12, 35, 0x443798cd26f51188ULL }, { 13, 10, 0xd8667229a985aaf2ULL },
+    { 13, 11, 0xd8667229a985aaf2ULL }, { 14, 10, 0x79691326bab33a66ULL }, { 14, 11, 0x79691326bab33a66ULL },
+    { 14, 20, 0x333b1991588b8c17ULL }, { 14, 21, 0x333b1991588b8c17ULL } };
+
+static void test_other_info(int index) {
+    static const int TYPE[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14 };
+    const Function *f = &FUNCTIONS[index];
+    for (size_t k = 0; k < sizeof(OTHER) / sizeof(OTHER[0]); k++) {
+        if (OTHER[k].function != index)
+            continue;
+        const int i = OTHER[k].call, type = TYPE[i % 12], argb = (f->argbType + i / 12) % 3;
+        const int depth = type >= 13 ? 2 : type >= 8 ? 1 : 0;
+        Buffers l = small(f);
+        vImage_YpCbCrToARGB info;
+        CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&MATRIX[0], &RANGE[depth][0], &info, (vImageYpCbCrType)type,
+                (vImageARGBType)argb, kvImageNoFlags) == kvImageNoError);
+        CHECK(outcome(f, &l, &info, kvImageDoNotTile) == OTHER[k].hash);
+    }
+}
+
+// ---- errors alone and in pairs, in the probe's order: the singles, then each with every later one ----
+enum { ROI, FLAG, TEMP, EMPTY, SOURCE_DATA, DEST_DATA, SOURCE_ROW_BYTES, DEST_ROW_BYTES, NULL_SOURCE, NULL_DEST,
+       NULL_INFO, ZERO_INFO, BAD_MAP, ERRORS };
+
+typedef struct {
+    Buffers l;
+    const vImage_Buffer *s[3], *d;
+    const vImage_YpCbCrToARGB *info;
+    const uint8_t *map;
+    vImage_Flags flags;
+} Call;
+
+static void inject(Call *c, int e) {
+    static const vImage_YpCbCrToARGB zero;
+    static const uint8_t badMap[4] = { 9, 0, 0, 0 };
+    vImage_Buffer *d = &c->l.b[c->l.sources];
+    switch (e) {
+        case ROI: d->width += 7; d->height += 3; break;
+        case FLAG: c->flags |= 0x40000000; break;
+        case TEMP: c->flags |= kvImageGetTempBufferSize; break;
+        case EMPTY:
+            for (int i = 0; i <= c->l.sources; i++)
+                c->l.b[i].width = c->l.b[i].height = 0;
+            break;
+        case SOURCE_DATA: c->l.b[0].data = NULL; break;
+        case DEST_DATA: d->data = NULL; break;
+        case SOURCE_ROW_BYTES: c->l.b[0].rowBytes = row_length(c->l.plane[0], 2) - 1; break;
+        case DEST_ROW_BYTES: d->rowBytes = row_length(c->l.plane[c->l.sources], 2) - 1; break;
+        case NULL_SOURCE: c->s[0] = NULL; break;
+        case NULL_DEST: c->d = NULL; break;
+        case NULL_INFO: c->info = NULL; break;
+        case ZERO_INFO: c->info = &zero; break;
+        default: c->map = badMap; break;
+    }
+}
+
+// One character per call: 0 or w (written) for success, else the error. 'n' where Apple crashes.
+static const char ORDER[15][92] = {
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnnif00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnfff00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnnif00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+    "rf00nnwwnnniirr0rrrrnnrrrffffffnnnif00000nnnii0000nnniinnnnnniinnnnniiwnnniinnniinnnnnnnini",
+};
+
+static void test_order(int index) {
+    const Function *f = &FUNCTIONS[index];
+    vImage_YpCbCrToARGB info;
+    make_info(f, 0, &info);
+    int n = 0;
+    for (int a = 0; a < ERRORS; a++) {
+        for (int b = a; b < ERRORS; b++, n++) {
+            const int at = b == a ? a : ERRORS + n - a - 1;     // the singles come first
+            Call c = { small(f), { NULL }, NULL, &info, NULL, kvImageDoNotTile };
+            memset(g_first, 0xAA, SLOT);
+            c.l.b[c.l.sources].data = g_first;
+            for (int i = 0; i < 3; i++)
+                c.s[i] = &c.l.b[i];
+            c.d = &c.l.b[c.l.sources];
+            if (a != EMPTY)
+                inject(&c, a);
+            if (b != a)
+                inject(&c, b);
+            if (a == EMPTY)
+                inject(&c, a);
+            const vImage_Error error = f->call(c.s, c.d, c.info, c.map, f->alpha, c.flags);
+            int touched = 0;
+            for (size_t o = 0; o < SLOT; o++)
+                touched |= g_first[o] != 0xAA;
+            if (error != code_of(ORDER[index][at]) && g_failures < 100)
+                printf("order %s %d+%d: %ld\n", f->name, a, b, (long)error);
+            CHECK(error == code_of(ORDER[index][at]));
+            CHECK(touched == (ORDER[index][at] == 'w'));
+        }
+    }
+}
+
+// Apple crashes on a NULL buffer, data pointer or info.
+static void test_null(const Function *f) {
+    vImage_YpCbCrToARGB info;
+    make_info(f, 0, &info);
+    const int buffers = f->format->planes + 1;
+    for (int i = 0; i < 2 * buffers + 2; i++) {
+        Buffers l = small(f);
+        l.b[l.sources].data = g_first;
+        const vImage_Buffer *s[3] = { &l.b[0], &l.b[1], &l.b[2] }, *d = &l.b[l.sources];
+        if (i >= buffers && i < 2 * buffers)
+            l.b[i - buffers].data = NULL;
+        for (int k = 0; k < buffers; k++) {
+            if (i != k && i != 2 * buffers + 1)
+                continue;
+            if (k < l.sources)
+                s[k] = NULL;
+            else
+                d = NULL;
+        }
+        CHECK(f->call(s, d, i >= 2 * buffers ? NULL : &info, NULL, f->alpha, kvImageDoNotTile) ==
+              kvImageNullPointerArgument);
+    }
+}
+
 
 int main(void) {
     for (int i = 0; i < COUNT; i++) {
@@ -904,6 +1106,10 @@ int main(void) {
         test_odd(i);
         test_geometry(i);
         test_flags(i);
+        test_in_place(i);
+        test_other_info(i);
+        test_order(i);
+        test_null(&FUNCTIONS[i]);
     }
     test_generator();
     if (g_failures) {
