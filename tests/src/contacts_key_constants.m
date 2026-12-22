@@ -7,6 +7,9 @@
 #import <Contacts/Contacts.h>
 #include <stdio.h>
 
+// The test reads every constant, whatever its availability.
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
 #define ROW(constant, expected) #constant, &constant, expected
 
 static const struct {
@@ -56,6 +59,21 @@ static const struct {
 	{ROW(CNSocialProfileURLStringKey, @"urlString")},
 	{ROW(CNSocialProfileUserIdentifierKey, @"userIdentifier")},
 	{ROW(CNSocialProfileUsernameKey, @"username")},
+	{ROW(CNLabelDateAnniversary, @"_$!<Anniversary>!$_")},
+	{ROW(CNLabelEmailiCloud, @"iCloud")},
+	{ROW(CNLabelHome, @"_$!<Home>!$_")},
+	{ROW(CNLabelOther, @"_$!<Other>!$_")},
+	{ROW(CNLabelPhoneNumberAppleWatch, @"Apple Watch")},
+	{ROW(CNLabelPhoneNumberHomeFax, @"_$!<HomeFAX>!$_")},
+	{ROW(CNLabelPhoneNumberMain, @"_$!<Main>!$_")},
+	{ROW(CNLabelPhoneNumberMobile, @"_$!<Mobile>!$_")},
+	{ROW(CNLabelPhoneNumberOtherFax, @"_$!<OtherFAX>!$_")},
+	{ROW(CNLabelPhoneNumberPager, @"_$!<Pager>!$_")},
+	{ROW(CNLabelPhoneNumberWorkFax, @"_$!<WorkFAX>!$_")},
+	{ROW(CNLabelPhoneNumberiPhone, @"iPhone")},
+	{ROW(CNLabelSchool, @"_$!<School>!$_")},
+	{ROW(CNLabelURLAddressHomePage, @"_$!<HomePage>!$_")},
+	{ROW(CNLabelWork, @"_$!<Work>!$_")},
 };
 
 int main(void)
