@@ -107,7 +107,7 @@ loader (mldr) and the binfmt_misc configuration.
 Summary:    Darling core components
 Group:      Utility
 BuildArch:  noarch
-Requires:   darling-core-native = %{version}-%{release} xdg-user-dirs
+Requires:   darling-core-native = %{version}-%{release} xdg-user-dirs darling-ffi
 
 %description core
 Core components of Darling
