@@ -51,6 +51,8 @@ CLASSIC_LATE(int16_t, PBHRstFLockSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHGetVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHSetVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int32_t, FSPathMakeRef, (const uint8_t *path, void *ref, uint8_t *is_directory), (path, ref, is_directory))
+CLASSIC_LATE(int16_t, FSGetCatalogInfo, (const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent), (ref, which, info, name, spec, parent))
 CLASSIC_LATE(int16_t, PBSetCatInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBDirCreateSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBCatMoveSync, (void *pb), (pb))
@@ -390,8 +392,10 @@ static int32_t classic_system_folder_id(void)
 	static const char *const subfolders[] = { "Preferences", "Extensions", "Control Panels", "Fonts", "Startup Items", "Apple Menu Items" };
 	const char *home = getenv("HOME");
 	char path[1024], sub[1100];
-	uint8_t pb[128], name[256];
-	size_t i, len;
+	/* kFSCatInfoNodeID; an FSRef is 80 bytes, the nodeID of an FSCatalogInfo (144 bytes) is at offset 8 */
+	enum { CATINFO_NODE_ID = 0x10, CATINFO_NODE_ID_OFFSET = 8, FSREF_SIZE = 80, CATINFO_SIZE = 144 };
+	uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE];
+	size_t i;
 
 	if (done)
 		return id;
@@ -409,15 +413,9 @@ static int32_t classic_system_folder_id(void)
 		snprintf(sub, sizeof sub, "%s/%s", path, subfolders[i]);
 		mkdir(sub, 0755);
 	}
-	len = strlen(path);
-	if (len > 255)
-		return 0;
-	name[0] = (uint8_t)len;
-	memcpy(name + 1, path, len);
-	memset(pb, 0, sizeof pb);
-	classic_put32(pb + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
-	if (PBGetCatInfoSync(pb) == 0)
-		id = (int32_t)classic_get32(pb + PB_IODIRID);
+	/* the directory ID by way of the path: a pathname of a parameter block is in Mac OS Roman, the home directory's is not */
+	if (FSPathMakeRef((const uint8_t *)path, ref, NULL) == 0 && FSGetCatalogInfo(ref, CATINFO_NODE_ID, info, NULL, NULL, NULL) == 0)
+		memcpy(&id, info + CATINFO_NODE_ID_OFFSET, sizeof id);
 	return id;
 }
 
