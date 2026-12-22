@@ -159,6 +159,11 @@ extern MIDIEndpointRef MIDIGetDestination(ItemCount destIndex0);
 extern ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity);
 extern ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
 
+/* Sending: there is nowhere to send to yet. */
+
+extern OSStatus MIDIOutputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIPortRef *outPort);
+extern OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList *pktlist);
+
 extern MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist);
 extern MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize,
     MIDIPacket *curPacket, MIDITimeStamp time, ByteCount nData, const Byte *data);

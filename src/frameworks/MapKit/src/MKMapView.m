@@ -20,6 +20,12 @@
 #import <MapKit/MKMapView.h>
 #import <darling-stub-forwarding.h>
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/mapkit_constants.m
+NSString *const MKMapViewDefaultAnnotationViewReuseIdentifier = @"MKMapViewDefaultAnnotationViewReuseIdentifier";
+NSString *const MKMapViewDefaultClusterAnnotationViewReuseIdentifier = @"MKMapViewDefaultClusterAnnotationViewReuseIdentifier";
+
 @implementation MKMapView
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

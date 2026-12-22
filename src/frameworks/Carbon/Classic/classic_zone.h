@@ -59,6 +59,7 @@ struct classic_zone_block {
 struct classic_zone_master {
 	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
 	uint8_t flags, used;
+	uint8_t pinned;  /* compaction leaves the block where it is (classic_zone_pin); the program does not see it */
 };
 
 struct classic_zone_chunk {
@@ -102,6 +103,10 @@ void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t 
 /* RecoverHandle: the handle of a relocatable block's address, 0 if it is none */
 uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p);
 
+/* Keeps compaction from moving the block of the handle h, for a handle whose block Darling's own code holds a pointer to while it works.
+   It is not the lock flag: HGetState says the handle is unlocked, and the program's SetHandleSize may move it, as on a Mac, where such
+   records (a TERec and its text, for one) are ordinary unlocked handles. */
+void classic_zone_pin(struct classic_zone *z, uint32_t h);
 /* The flags byte (-1 with z->err set for a bad handle), and sets it whole, or the bits of mask to value */
 int classic_zone_get_state(struct classic_zone *z, uint32_t h);
 void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags);

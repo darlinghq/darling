@@ -19,6 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const CNGroupIdentifierKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNGroupNameKey API_AVAILABLE(macos(10.11));
+
 @interface CNGroup : NSObject
 
 @end
