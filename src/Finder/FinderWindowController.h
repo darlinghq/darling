@@ -95,6 +95,15 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 - (IBAction)moveToTrash:(id)sender;
 // File > Get Info (Command-I): a Get Info panel for each selected item
 - (IBAction)getInfo:(id)sender;
+// The background menu's Get Info: a Get Info panel for the window's folder
+- (IBAction)getInfoForFolder:(id)sender;
+// File > Duplicate (Command-D): a copy of each selected item next to it, named "<name> copy"
+- (IBAction)duplicate:(id)sender;
+// The context menu's Show in Enclosing Folder: the folder holding the first selected item, with the selection kept
+- (IBAction)showInEnclosingFolder:(id)sender;
+
+// The menu a right-click shows: for the item clicked (which the view has selected), or for the background with nil
+- (NSMenu *)contextMenuForClickedItem:(NSURL *)item;
 
 // Starts renaming the item in place, in the view shown. A name the Finder doesn't allow is refused with an alert;
 // changing a file's extension asks first.
