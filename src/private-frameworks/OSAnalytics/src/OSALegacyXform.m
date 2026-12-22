@@ -15,6 +15,9 @@ NSString *const OSATransformOptionSymbolicate = @"xform-trace";
 NSString *const OSATransformResultError = @"xform-error";
 NSString *const OSATransformResultReport = @"symbolicated_log";
 
+// Value read from the macOS 26.6.2 (25G83) shared cache by a program run in a Darling guest.
+NSString *const kOSALogMetadataAppName = @"name";
+
 static NSDictionary *DictionaryValue(id value)
 {
 	return [value isKindOfClass:[NSDictionary class]] ? value : nil;

@@ -119,6 +119,28 @@ void qt_music_events_free(struct qt_music_events *list)
     list->count = list->capacity = 0;
 }
 
+size_t qt_music_sequence_length(const uint8_t *data, size_t limit,
+                                double *duration)
+{
+    size_t off = 0, size;
+    double total = 0;
+
+    while ((size = event_length(data + off, limit - off)) != 0) {
+        uint32_t w = word_at(data + off);
+
+        off += size;
+        if (type_of(w) == EVENT_REST)
+            total += w & 0xffffff;
+        else if (type_of(w) == EVENT_MARKER &&
+                 ((w >> 16) & 0xff) == MARKER_END && (w & 0xffff) == 0) {
+            if (duration)
+                *duration = total;
+            return off;
+        }
+    }
+    return 0;
+}
+
 size_t qt_music_parse_header(const uint8_t *data, size_t length,
                              struct qt_music_part *parts)
 {
@@ -155,6 +177,7 @@ int qt_music_parse_sample(const uint8_t *data, size_t length, double start,
         uint32_t w2 = size > 4 ? word_at(data + off + 4) : 0;
         struct qt_music_event e = { 0 };
 
+        e.offset = (uint32_t)off;
         off += size;
         e.time = now;
         switch (type_of(w)) {

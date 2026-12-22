@@ -60,8 +60,15 @@ int launcherFindOrphanedInit(const char *proc, const char *p, uid_t uid,
     *init = 8003;
     return orphan_result;
 }
+enum { LAUNCHER_MODE_NONROOT = 1 };
+static int g_mode;
+static int count_result;
+static pid_t count_server;
+static int countOrphans(pid_t *server) { *server = count_server; return count_result; }
 static void useInvokingIds(void) {}
 static void restoreRootIds(void) {}
+static bool g_prefixWasUsed;
+static bool launcherPrefixWasUsed(const char *p) { (void)p; return false; }
 int unlink(const char *path) { (void)path; ++unlinks; return 0; }
 static void setupWorkdir(void) { ++setups; }
 static pid_t spawnInitProcess(void) { ++spawns; return 8002; }
@@ -126,6 +133,17 @@ int main(void) {
     printf("%s orphaned-container rc=%d mutations=%d\n",
         rc == expected_rc && mutations == 0 ? "PASS" : "FAIL", rc, mutations);
     failed += !(rc == expected_rc && mutations == 0);
+    // non-root: leftovers of a dead darlingserver, a server without .init.pid, or no way to tell
+    g_mode = LAUNCHER_MODE_NONROOT;
+    count_result = 2;
+    failed += check("nonroot-leftovers", 0, 0, 1, 0);
+    count_result = 0; count_server = 8004;
+    failed += check("nonroot-server", 0, 0, 1, 0);
+    count_result = -1; count_server = 0;
+    failed += check("nonroot-inspection-error", 0, 0, 1, 0);
+    count_result = 0;
+    failed += check("nonroot-nothing-left", 0, 0, 0, 4);
+    g_mode = 0;
     failed += check_wait("server-exited-before-socket", LAUNCHER_SOCKET_SERVER_EXITED, 1, "darling shutdown");
     failed += check_wait("socket-timed-out", LAUNCHER_SOCKET_TIMED_OUT, 0, "Timed out waiting for shellspawn");
     failed += check_wait("server-wait-failed", LAUNCHER_SOCKET_WAIT_FAILED, 0, "Cannot wait for darlingserver");

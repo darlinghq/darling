@@ -400,6 +400,10 @@ launcher_test prefix_state prefix-state.c
 launcher_test profile_prefix profile-prefix.c
 launcher_test marker marker.c launcher-marker.c
 launcher_test status status.c launcher-status.c launcher-mode.c
+mkdir -p "$out/include"
+sh "$root/tests/launcher/extract-fallback.sh" "$root/src/startup/darling.c" "$out/include/fallback.inc"
+run_test launcher_fallback_test "$cc" "${cflags[@]}" "-I$out/include" "$root/tests/launcher/fallback.c" "$root/src/startup/launcher-mode.c"
+covered+=(tests/launcher/fallback.c)
 
 # launcher-path.c includes darling-config.h, which CMake's configure_file makes from
 # src/include/darling-config.h.in; fill in the same values the package build does (prefix /usr)
