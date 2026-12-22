@@ -639,14 +639,52 @@ static void test_alpha_argument(void) {
     CHECK((uint16_t)pixel[0] == 65534);
 }
 
+// Apple rounds the pixels after the last whole vector of a row another way. The values are from guest probe G-XM67.
+static void test_row_tails(void) {
+    g_name = "row tails";
+    enum { WIDTH = 15 };
+    uint32_t in[WIDTH];
+    int16_t q[WIDTH * 4];
+    float f[WIDTH * 4];
+    const vImage_Buffer s = { in, 1, WIDTH, sizeof(in) };
+    const vImage_Buffer qd = { q, 1, WIDTH, sizeof(q) }, fd = { f, 1, WIDTH, sizeof(f) };
+
+    // black below the video range, from RGBA1010102: exact in the last width % 8 pixels
+    memset(in, 0, sizeof(in));
+    CHECK(vImageConvert_RGBA1010102ToARGB16Q12(&s, &qd, 64, 940, NULL, 0) == kvImageNoError);
+    for (int x = 0; x < WIDTH; x++)
+        CHECK(q[x * 4] == 0 && q[x * 4 + 1] == (x < 8 ? -299 : -298) && q[x * 4 + 3] == q[x * 4 + 1]);
+    CHECK(vImageConvert_ARGB2101010ToARGB16Q12(&s, &qd, 64, 940, NULL, 0) == kvImageNoError);
+    CHECK(q[1] == -299 && q[14 * 4 + 1] == -299);
+
+    // white above the video range: exactly 1 in the last width % 4 pixels only
+    memset(in, 0xff, sizeof(in));
+    CHECK(vImageConvert_ARGB2101010ToARGBFFFF(&s, &fd, 64, 940, NULL, 0) == kvImageNoError);
+    for (int x = 0; x < WIDTH; x++)
+        CHECK(f[x * 4] == 1.0f && bits_of(f[x * 4 + 1]) == (x < 12 ? 0x3f7fffff : 0x3f800000));
+    // unclamped, the last pixels stay above 1 too
+    CHECK(vImageConvert_ARGB2101010ToARGBFFFF(&s, &fd, 64, 940, NULL, kvImageDoNotClamp) == kvImageNoError);
+    CHECK(f[1] > 1.09f && f[14 * 4 + 1] == f[1]);
+
+    // the factor for 8 bits is rounded up: 3 of 18 is 42.5
+    const uint32_t narrow = 103u << 20 | 100u << 10 | 118;
+    const vImage_Buffer ns = { (void *)&narrow, 1, 1, 4 };
+    uint8_t b[4];
+    const vImage_Buffer bd = { b, 1, 1, 4 };
+    CHECK(vImageConvert_ARGB2101010ToARGB8888(&ns, &bd, 100, 118, NULL, 0) == kvImageNoError);
+    CHECK(b[1] == 43 && b[2] == 0 && b[3] == 255);
+}
+
 // Where Apple's results are not copied.
 static void test_differences(void) {
     g_name = "differences";
-    // opaque alpha with the video range: Apple gives 4095
-    const uint32_t opaque = 3u << 30;
-    const vImage_Buffer s = { (void *)&opaque, 1, 1, 4 };
-    int16_t q[4];
-    const vImage_Buffer qd = { q, 1, 1, 8 };
+    // opaque alpha with the video range: Apple gives 4095 in whole vectors of 8 pixels
+    uint32_t opaque[8];
+    for (int i = 0; i < 8; i++)
+        opaque[i] = 3u << 30;
+    const vImage_Buffer s = { opaque, 1, 8, sizeof(opaque) };
+    int16_t q[8 * 4];
+    const vImage_Buffer qd = { q, 1, 8, sizeof(q) };
     CHECK(vImageConvert_ARGB2101010ToARGB16Q12(&s, &qd, 64, 940, NULL, 0) == kvImageNoError);
     CHECK(q[0] == 4096);
 
@@ -685,6 +723,7 @@ int main(void) {
         test_in_place(f);
     }
     test_alpha_argument();
+    test_row_tails();
     test_differences();
     printf("vimage_10bit_c41e: %s (%d failures)\n", g_failures ? "FAILED" : "PASS", g_failures);
     return g_failures ? 1 : 0;

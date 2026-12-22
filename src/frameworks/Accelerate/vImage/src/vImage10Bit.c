@@ -18,19 +18,20 @@
 */
 
 // The conversions between 10-bit RGB pixels and ARGB pixels, as declared in the SDK's vImage Conversion.h. The
-// rounding, the accepted ranges and flags and the errors follow guest probe G-XM60 (Apple's library called in a Darling
-// guest, arm64 only; x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is
+// rounding, the accepted ranges and flags and the errors follow guest probes G-XM60 and G-XM67 (Apple's library called
+// in a Darling guest, arm64 only; x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is
 // kvImageNullPointerArgument.
 //
 // Not copied:
-// - ARGB2101010 to ARGB16Q12 with range 64...940 gives an opaque alpha of 4095; here it is 4096, as for the other ranges;
+// - ARGB2101010 to ARGB16Q12 with ranges 64...940 and 100...118 gives an opaque alpha of 4095, except in the last
+//   width % 8 pixels (seen with 64...940); here it is 4096, as for 0...1023;
 // - ARGB16Q12 to ARGB/XRGB2101010 lets an outputMin or outputMax outside 0...1023 spill into the neighbouring fields;
 //   here both are limited to 0...1023, as Apple limits them for RGBA1010102;
 // - from floats with rangeMin > 0, a scaled float that overflows int32 once rangeMin is added (about 2^31/range and up,
 //   +inf) wraps negative on Apple, giving rangeMin, or 0 with kvImageDoNotClamp; here it gives the maximum;
 // - to ARGB16Q12, the saturation Conversion.h specifies applies to every range. Apple differs for narrow ranges,
-//   wrapping modulo 65536 (seen with 100...103, possible for widths of 127 or less; a non-negative 32768 modulo 65536
-//   gives 32767), and from RGBA1010102 with -70000...70000, where x - rangeMin is truncated to int16;
+//   mostly wrapping modulo 65536 (seen with 100...103 and 100...118, possible for widths of 127 or less),
+//   and from RGBA1010102 with -70000...70000, where x - rangeMin is truncated to int16;
 // - from ARGB16Q12 to the three 10-bit formats with -70000...70000: Apple's results are unexplained.
 //
 // Widening conversions do not work in place; Apple's in-place results also differ from its separate-buffer ones.
@@ -70,20 +71,26 @@ static inline float float_alpha(float alpha, vImage_Flags flags) {
     return alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
 }
 
-// One colour of an ARGB pixel, as the bits of its element, from a 10-bit field.
+// One colour of an ARGB pixel, as the bits of its element, from a 10-bit field. Apple rounds some conversions another
+// way in the pixels after the last whole vector of a row; tail is set for them.
 static inline __attribute__((always_inline)) uint32_t from_field(Type type, uint32_t field, const Range *range,
-                                                                 bool noClamp) {
+                                                                 bool noClamp, bool tail) {
     const int64_t value = (int64_t)field - range->min;
     switch (type) {
         case TYPE_8:
             return (uint32_t)clamp((value * range->scale + 16384) >> 15, 0, 255);
         case TYPE_16Q12:
+            if (tail)
+                return (uint16_t)clamp((value * 4096 + range->size / 2) / range->size, INT16_MIN, INT16_MAX);
             return (uint16_t)clamp((value * range->scale + 16384) >> 15, INT16_MIN, INT16_MAX);
         case TYPE_16U:
             return (uint32_t)clamp((value * 65535 + (range->size >> 1)) / range->size, 0, 65535);
         default: {
             int64_t t = noClamp ? field : clamp(field, range->min, range->min + range->size);
             float result = (float)(t - range->min) * (1.0f / (float)range->size);
+            // The product can be just below 1 for the top of the range. A tail field equal to rangeMax was not probed.
+            if (tail && !noClamp && value > range->size)
+                result = 1.0f;
             return type == TYPE_F ? float_bits(result) : float_to_half(result);
         }
     }
@@ -194,7 +201,8 @@ static inline __attribute__((always_inline)) vImage_Error convert(
     }
     const int64_t size = (int64_t)rangeMax - rangeMin;
     const int64_t one = type == TYPE_8 ? 255 : 4096;
-    const Range range = { rangeMin, size, ((one << 15) + size / 2) / size,
+    // The factor is rounded up for 8 bits.
+    const Range range = { rangeMin, size, ((one << 15) + (type == TYPE_8 ? size - 1 : size / 2)) / size,
                           (int32_t)clamp(outMin, 0, 1023), (int32_t)clamp(outMax, 0, 1023) };
 
     static const uint8_t identity[4] = { 0, 1, 2, 3 };
@@ -202,6 +210,12 @@ static inline __attribute__((always_inline)) vImage_Error convert(
     const bool noClamp = flags & kvImageDoNotClamp;
     const size_t bytes = type == TYPE_8 ? 1 : type == TYPE_F ? 4 : 2;
     const size_t srcPixel = toARGB ? 4 : 4 * bytes, destPixel = toARGB ? 4 * bytes : 4;
+
+    vImagePixelCount tailStart = dest->width;
+    if (type == TYPE_F)
+        tailStart -= dest->width % 4;
+    else if (type == TYPE_16Q12 && packed == RGBA1010102)
+        tailStart -= dest->width % 8;
 
     for (vImagePixelCount y = 0; y < dest->height; y++) {
         const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
@@ -216,7 +230,7 @@ static inline __attribute__((always_inline)) vImage_Error convert(
                          : from_alpha(type, packed == RGBA1010102 ? word & 3 : word >> 30);
                 for (unsigned c = 1; c < 4; c++) {
                     unsigned shift = (packed == RGBA1010102 ? 32 : 30) - 10 * c;
-                    value[c] = from_field(type, (word >> shift) & 1023, &range, noClamp);
+                    value[c] = from_field(type, (word >> shift) & 1023, &range, noClamp, x >= tailStart);
                 }
                 // Both architectures are little endian: the element is the low bytes of the value.
                 for (unsigned c = 0; c < 4; c++)
