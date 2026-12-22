@@ -309,7 +309,6 @@ static int map_x86_64_nr_to_arm64(uint64_t x86_nr)
 		case 60:  return 93;
 		case 61:  return 260;
 		case 62:  return 129;
-		case 63:  return 160;
 		case 64:  return 190;
 		case 65:  return 193;
 		case 72:  return 25;
@@ -1557,6 +1556,16 @@ static long dispatch_syscall(struct emu_x86_64_state* state)
 					ret = open_flags_host_to_x86(ret);
 			}
 			break;
+		case 63: { // uname: the guest is an x86_64 program, so it is told so (`uname -m` comes from here)
+			struct utsname host_name;
+			ret = raw_host_syscall(160, (long)(uintptr_t)&host_name, 0, 0, 0, 0, 0);
+			if (ret == 0) {
+				memset(host_name.machine, 0, sizeof(host_name.machine));
+				strcpy(host_name.machine, "x86_64");
+				ret = emu_copy_to_guest((void*)(uintptr_t)a1, &host_name, sizeof(host_name));
+			}
+			break;
+		}
 		case 66: { // semctl(semid, semnum, cmd, arg)
 			if ((int)a3 != IPC_STAT) {
 				ret = guest_host_syscall(191, a1, a2, a3, a4, 0, 0);

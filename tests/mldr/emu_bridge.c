@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/uio.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -3529,6 +3530,12 @@ static void test_x86_64_host_calls(void)
 static void test_x86_64_syscall_effects(void)
 {
 	check(guest_call(111, 0, 0, 0, 0) == getpgid(0), "getpgrp is getpgid(0)");
+
+	struct utsname host_name, guest_name;
+	check(uname(&host_name) == 0 && guest_call(63, (long)&guest_name, 0, 0, 0) == 0 &&
+		strcmp(guest_name.machine, "x86_64") == 0 && strcmp(guest_name.release, host_name.release) == 0,
+		"uname names the guest's machine");
+	check(guest_call(63, 1, 0, 0, 0) == -EFAULT, "uname rejects a bad pointer");
 
 	int fd = (int)guest_call(284, 3, 0, 0, 0);
 	uint64_t count = 0;
