@@ -289,9 +289,280 @@ static void test_errors(void) {
     CHECK(vImageConvert_Indexed1toPlanar8(&s, &d, NULL, 0) == kvImageNullPointerArgument); // NULL
 }
 
+// ---- ordered dithers: our noise is not Apple's, so only the promise of the header and of the probe is checked
+
+enum { DW = 67, DH = 5 };
+
+// A field of a destination pixel. The exact value lies between low and low + 1, or is low.
+typedef struct { uint8_t shift, width, low, exact; } Field;
+
+static const struct {
+    vImage_Error (*call)(Args *);
+    uint8_t in[12], inBytes, outBytes;
+    Field field[4];  // unused ones are of width 0
+} dithered[] = {
+    { call_ARGB8888toRGB565_dithered, { 0x64, 0x40, 0x80, 0xd0 }, 4, 2, { { 11, 5, 7 }, { 5, 6, 31 }, { 0, 5, 25 } } },
+    { call_RGBA8888toRGB565_dithered, { 0x40, 0x80, 0xd0, 0x64 }, 4, 2, { { 11, 5, 7 }, { 5, 6, 31 }, { 0, 5, 25 } } },
+    { call_BGRA8888toRGB565_dithered, { 0xd0, 0x80, 0x40, 0x64 }, 4, 2, { { 11, 5, 7 }, { 5, 6, 31 }, { 0, 5, 25 } } },
+    { call_RGB888toRGB565_dithered, { 0x40, 0x80, 0xd0 }, 3, 2, { { 11, 5, 7 }, { 5, 6, 31 }, { 0, 5, 25 } } },
+    { call_ARGB8888toARGB1555_dithered, { 0x64, 0x40, 0x80, 0xd0 }, 4, 2,
+        { { 15, 1, 0 }, { 10, 5, 7 }, { 5, 5, 15 }, { 0, 5, 25 } } },
+    { call_RGBA8888toRGBA5551_dithered, { 0x40, 0x80, 0xd0, 0x64 }, 4, 2,
+        { { 11, 5, 7 }, { 6, 5, 15 }, { 1, 5, 25 }, { 0, 1, 0 } } },
+    // r = 5, g = 25, b = 20; only green is not exact
+    { call_RGB565toARGB1555, { 0x34, 0x2b }, 2, 2, { { 15, 1, 1, 1 }, { 10, 5, 5, 1 }, { 5, 5, 12 }, { 0, 5, 20, 1 } } },
+    { call_RGB565toRGBA5551, { 0x34, 0x2b }, 2, 2, { { 11, 5, 5, 1 }, { 6, 5, 12 }, { 1, 5, 20, 1 }, { 0, 1, 1, 1 } } },
+    // 0.1, 0.25 and 0.35
+    { call_RGBFFFtoRGB888_dithered, { 0xcd, 0xcc, 0xcc, 0x3d, 0, 0, 0x80, 0x3e, 0x33, 0x33, 0xb3, 0x3e }, 12, 3,
+        { { 0, 8, 25 }, { 8, 8, 63 }, { 16, 8, 89 } } },
+};
+
+// Converts a flat image and returns, for each field, how many pixels got low + 1. -1 if a pixel got another value.
+static void dither_flat(size_t n, int dither, int ups[4]) {
+    static uint8_t in[DH][DW * 12], out[DH][DW * 3], again[DH][DW * 3];
+    for (int i = 0; i < DH * DW; i++)
+        memcpy(&in[0][0] + i / DW * sizeof(in[0]) + i % DW * dithered[n].inBytes, dithered[n].in, dithered[n].inBytes);
+    Args a = { .s = { { in, DH, DW, sizeof(in[0]) } }, .d = { { out, DH, DW, sizeof(out[0]) } }, .dither = dither };
+    CHECK(dithered[n].call(&a) == kvImageNoError);
+    a.d[0].data = again;
+    CHECK(dithered[n].call(&a) == kvImageNoError);
+    CHECK(memcmp(out, again, sizeof(out)) == 0);
+    memset(ups, 0, 4 * sizeof(*ups));
+    for (int y = 0; y < DH; y++) {
+        for (int x = 0; x < DW; x++) {
+            uint32_t word = 0;
+            memcpy(&word, out[y] + x * dithered[n].outBytes, dithered[n].outBytes);
+            for (int c = 0; c < 4; c++) {
+                const Field *f = &dithered[n].field[c];
+                int got = (int)(word >> f->shift & ((1u << f->width) - 1));
+                if (!f->width || ups[c] < 0)
+                    continue;
+                ups[c] = got == f->low ? ups[c] : !f->exact && got == f->low + 1 ? ups[c] + 1 : -1;
+            }
+        }
+    }
+}
+
+static void test_dithers(void) {
+    static const int shapes[] = { kvImageConvert_DitherOrderedReproducible,
+        kvImageConvert_DitherOrderedReproducible | kvImageConvert_OrderedUniformBlue };
+    for (size_t n = 0; n < sizeof(dithered) / sizeof(*dithered); n++) {
+        for (int shape = 0; shape < 2; shape++) {
+            int ups[4];
+            dither_flat(n, shapes[shape], ups);
+            for (int c = 0; c < 4; c++) {
+                const Field *f = &dithered[n].field[c];
+                if (f->width && (f->exact ? ups[c] != 0 : ups[c] <= 0 || ups[c] >= DW * DH)) {
+                    printf("FAIL dithered row %zu shape %d field %d: %d\n", n, shape, c, ups[c]);
+                    g_failures++;
+                }
+            }
+        }
+    }
+
+    // Close to the value below, only uniform noise reaches the value above: 1 of 255 is 0.12 of a red or blue step, 9 is 0.11 of 85.
+    uint8_t ones8[8 * 32], out[8 * 16], zero[8 * 16] = { 0 };
+    for (size_t n = 0; n < sizeof(ones8); n++)
+        ones8[n] = n % 4 != 2; // ARGB 1, 1, 0, 1: green stays exact
+    vImage_Buffer s = { ones8, 8, 8, 32 }, d = { out, 8, 8, 16 };
+    Pixel_8 table[4] = { 0, 85, 170, 255 };
+    uint8_t nines[64], packed[16];
+    memset(nines, 9, sizeof(nines));
+    vImage_Buffer f = { nines, 8, 8, 8 }, i = { packed, 8, 8, 2 };
+    for (int shape = 0; shape < 2; shape++) {
+        memset(out, 0xAA, sizeof(out));
+        CHECK(vImageConvert_ARGB8888toRGB565_dithered(&s, &d, NULL, shapes[shape], 0) == 0);
+        CHECK(vImageConvert_Planar8toIndexed2(&f, &i, NULL, table, shapes[shape], 0) == 0);
+        CHECK((memcmp(out, zero, sizeof(out)) == 0) == (shape == 0));
+        CHECK((memcmp(packed, zero, sizeof(packed)) == 0) == (shape == 0));
+    }
+}
+
+// Planes smaller than the source get only their own pixels.
+static void test_smaller_dests(void) {
+    uint8_t in[2][16], out[4][2][8];
+    memset(in, 7, sizeof(in));
+    memset(out, 0xAA, sizeof(out));
+    vImage_Buffer s = { in, 2, 4, 16 }, d[4];
+    for (int c = 0; c < 4; c++)
+        d[c] = (vImage_Buffer){ out[c], 1, 2, 8 };
+    CHECK(vImageConvert_ARGB8888toPlanar8(&s, &d[0], &d[1], &d[2], &d[3], 0) == 0);
+    for (int c = 0; c < 4; c++)
+        CHECK(out[c][0][0] == 7 && out[c][0][1] == 7 && out[c][0][2] == 0xAA && out[c][1][0] == 0xAA);
+}
+
+// ---- indexed
+
+// FNV-1a, with the starting value of the probe.
+static uint64_t fnv(const uint8_t *p, size_t n) {
+    uint64_t h = 1469598103934665603u;
+    while (n--)
+        h = (h ^ *p++) * 1099511628211u;
+    return h;
+}
+
+// Error diffusion of the probe's flat 67x5 image, against the hashes of Apple's output.
+static void test_diffusion(void) {
+    static const struct { int bits, dither; uint8_t value; uint64_t hash; } flat[] = {
+        { 1, 4, 0x9d, 0x6d933cbdd13c27feu },
+        { 2, 4, 0x9d, 0xe1822013163429a1u },
+        { 4, 4, 0x9d, 0x84044287ede45c3cu },
+        { 4, 3, 0x9d, 0x9f864eb331236ebau },
+    };
+    for (size_t n = 0; n < sizeof(flat) / sizeof(*flat); n++) {
+        uint8_t in[5][67], out[5 * 34];
+        memset(in, flat[n].value, sizeof(in));
+        size_t rowBytes = (67 * flat[n].bits + 7) / 8;
+        vImage_Buffer s = { in, 5, 67, 67 }, d = { out, 5, 67, rowBytes };
+        Pixel_8 table[16];
+        for (int i = 0; i < 1 << flat[n].bits; i++)
+            table[i] = (Pixel_8)(i * 255 / ((1 << flat[n].bits) - 1));
+        vImage_Error rc = flat[n].bits == 1 ? vImageConvert_Planar8toIndexed1(&s, &d, NULL, table, flat[n].dither, 0)
+            : flat[n].bits == 2 ? vImageConvert_Planar8toIndexed2(&s, &d, NULL, table, flat[n].dither, 0)
+            : vImageConvert_Planar8toIndexed4(&s, &d, NULL, table, flat[n].dither, 0);
+        CHECK(rc == kvImageNoError && fnv(out, 5 * rowBytes) == flat[n].hash);
+    }
+}
+
+static void test_indexed(void) {
+    uint8_t ramp[256], packed[64];
+    for (int i = 0; i < 256; i++)
+        ramp[i] = (uint8_t)i;
+    vImage_Buffer s = { ramp, 1, 256, 256 }, d = { packed, 1, 256, 64 };
+
+    Pixel_8 two[2] = { 0, 0 }, four[4] = { 0 }, sixteen[16] = { 0 };
+     static const uint8_t zero1[] = { 0x3f, 0xbf }, zero2[] = { 0x1f, 0x5f, 0x9f, 0xdf }, zero4[] = { 0x07, 0x17, 0x27,
+        0x37, 0x47, 0x57, 0x67, 0x77, 0x87, 0x97, 0xa7, 0xb7, 0xc7, 0xd7, 0xe7, 0xf7 };
+    CHECK(vImageConvert_Planar8toIndexed1(&s, &d, NULL, two, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, four, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(vImageConvert_Planar8toIndexed4(&s, &d, NULL, sixteen, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(memcmp(two, zero1, 2) == 0 && memcmp(four, zero2, 4) == 0 && memcmp(sixteen, zero4, 16) == 0);
+
+    Pixel_8 uneven[4] = { 0x0a, 0x1f, 0x5e, 0xc8 }, descending[2] = { 0xfa, 0xed };
+     static const uint8_t wantUneven[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x15, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55,
+        0x55, 0x55, 0x56, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+        0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+     static const uint8_t wantDescending[] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xf0, 0x00 };
+    CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, uneven, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(memcmp(packed, wantUneven, sizeof(wantUneven)) == 0);
+    CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, uneven, kvImageConvert_DitherFloydSteinberg, 0) == 0);
+    CHECK(fnv(packed, sizeof(packed)) == 0x5ab99fbfdff2e4b6u); // the hash of Apple's bytes
+    CHECK(vImageConvert_Planar8toIndexed1(&s, &d, NULL, descending, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(memcmp(packed, wantDescending, sizeof(wantDescending)) == 0);
+
+    // every dither keeps a value that is in the table
+    static const int dithers[] = { 1, 2, 3, 4, 0x10000001, 0x20000002 };
+    for (size_t n = 0; n < sizeof(dithers) / sizeof(*dithers); n++) {
+        uint8_t flat[16], out[4];
+        memset(flat, 170, sizeof(flat));
+        vImage_Buffer f = { flat, 1, 16, 16 }, o = { out, 1, 16, 4 };
+        Pixel_8 table[4] = { 0, 85, 170, 255 };
+        CHECK(vImageConvert_Planar8toIndexed2(&f, &o, NULL, table, dithers[n], 0) == 0);
+        CHECK(out[0] == 0xaa && out[1] == 0xaa && out[2] == 0xaa && out[3] == 0xaa);
+    }
+
+    // A dither fills an all-zero table for a full ramp as Apple does.
+    static const uint8_t dithered4[] = { 0x00, 0x14, 0x26, 0x37, 0x47, 0x57, 0x67, 0x77, 0x87, 0x97, 0xa7, 0xb7, 0xc7,
+        0xd8, 0xeb, 0xff };
+    for (int dither = kvImageConvert_DitherOrderedReproducible; dither <= kvImageConvert_DitherFloydSteinberg; dither++) {
+        Pixel_8 a[2] = { 0 }, b[4] = { 0 }, c[16] = { 0 };
+        CHECK(vImageConvert_Planar8toIndexed1(&s, &d, NULL, a, dither, 0) == 0);
+        CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, b, dither, 0) == 0);
+        CHECK(vImageConvert_Planar8toIndexed4(&s, &d, NULL, c, dither, 0) == 0);
+        CHECK(memcmp(a, (const Pixel_8[]){ 0x00, 0xff }, 2) == 0);
+        CHECK(memcmp(b, (const Pixel_8[]){ 0x00, 0x55, 0xaa, 0xff }, 4) == 0);
+        CHECK(memcmp(c, dithered4, 16) == 0);
+    }
+
+    test_diffusion();
+
+    // in place, both ways
+    uint8_t buf[8] = { 200, 10, 200, 10, 10 };
+    Pixel_8 ends[2] = { 10, 200 };
+    vImage_Buffer wide = { buf, 1, 5, 8 }, narrow = { buf, 1, 5, 8 };
+    CHECK(vImageConvert_Planar8toIndexed1(&wide, &narrow, NULL, ends, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(buf[0] == 0xa0);
+    CHECK(vImageConvert_Indexed1toPlanar8(&narrow, &wide, ends, 0) == 0);
+    CHECK(memcmp(buf, (const uint8_t[]){ 200, 10, 200, 10, 10 }, 5) == 0);
+}
+
+// ---- chunky
+
+static void test_chunky(void) {
+    uint8_t chunky[64], plane[4][16];
+    for (int i = 0; i < 64; i++)
+        chunky[i] = (uint8_t)(0x10 + i);
+    memset(plane, 0xAA, sizeof(plane));
+    vImage_Buffer p[4];
+    const vImage_Buffer *planes[4];
+    const void *sources[4];
+    void *dests[4];
+    for (int c = 0; c < 4; c++) {
+        p[c] = (vImage_Buffer){ plane[c], 1, 1, 8 }; // the sizes of the planes are not looked at
+        planes[c] = &p[c];
+        sources[c] = chunky + c;
+    }
+    CHECK(vImageConvert_ChunkyToPlanar8(sources, planes, 4, 7, 3, 2, 21, 0x40000000) == 0);
+    static const uint8_t want[4][3] = { { 0x10, 0x17, 0x1e }, { 0x11, 0x18, 0x1f }, { 0x12, 0x19, 0x20 },
+                                        { 0x13, 0x1a, 0x21 } };
+    for (int c = 0; c < 4; c++)
+        CHECK(memcmp(plane[c], want[c], 3) == 0 && plane[c][3] == 0xAA);
+
+    memset(chunky, 0, sizeof(chunky));
+    for (int c = 0; c < 4; c++)
+        dests[c] = chunky + c;
+    CHECK(vImageConvert_PlanarToChunky8(planes, dests, 4, 7, 3, 2, 21, 0) == 0);
+    CHECK(chunky[0] == 0x10 && chunky[1] == 0x11 && chunky[3] == 0x13 && chunky[7] == 0x17 && chunky[11] == 0);
+
+    Pixel_F floats[2][2] = { { 1.5f, 2.5f }, { -1.0f, 4.0f } }, mixed[4] = { 0 };
+    vImage_Buffer fp[2] = { { floats[0], 1, 2, 8 }, { floats[1], 1, 2, 8 } };
+    const vImage_Buffer *fplanes[2] = { &fp[0], &fp[1] };
+    void *fdests[2] = { &mixed[0], &mixed[1] };
+    CHECK(vImageConvert_PlanarToChunkyF(fplanes, fdests, 2, 8, 2, 1, 16, 0) == 0);
+    CHECK(mixed[0] == 1.5f && mixed[1] == -1.0f && mixed[2] == 2.5f && mixed[3] == 4.0f);
+
+    CHECK(vImageConvert_ChunkyToPlanar8(NULL, NULL, 4, 4, 0, 2, 16, 0) == 0);
+    sources[2] = NULL; // Apple's library crashes on this NULL
+    plane[0][0] = 0xAA;
+    CHECK(vImageConvert_ChunkyToPlanar8(sources, planes, 4, 4, 3, 1, 16, 0) == kvImageNullPointerArgument);
+    CHECK(plane[0][0] == 0xAA);
+}
+
+// ---- float to RGB888
+
+static void test_float(void) {
+    static const float x[16] = { -2, -1, -.5, -.25, 0, .25, .5, .75, 1, 2, 3, 100, 32767.5, 65535, __builtin_nanf(""),
+                                 __builtin_inff() };
+    Pixel_F in[16][3];
+    uint8_t out[48];
+    for (int i = 0; i < 16; i++)
+        in[i][0] = in[i][1] = in[i][2] = x[i];
+    vImage_Buffer s = { in, 1, 16, sizeof(in) }, d = { out, 1, 16, sizeof(out) };
+     static const uint8_t half[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x40, 0x80, 0x80,
+        0x80, 0xbf, 0xbf, 0xbf, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff };
+     static const uint8_t u16[] = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x80, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff };
+    Pixel_F low[3] = { -.5f, -.5f, -.5f }, high[3] = { .5f, .5f, .5f };
+    CHECK(vImageConvert_RGBFFFtoRGB888_dithered(&s, &d, high, low, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(memcmp(out, half, sizeof(half)) == 0);
+    Pixel_F big[3] = { 65535, 65535, 65535 };
+    CHECK(vImageConvert_RGBFFFtoRGB888_dithered(&s, &d, big, zeros, kvImageConvert_DitherNone, 0) == 0);
+    CHECK(memcmp(out, u16, sizeof(u16)) == 0);
+}
+
 int main(void) {
     test_pixels();
     test_errors();
+    test_dithers();
+    test_smaller_dests();
+    test_indexed();
+    test_chunky();
+    test_float();
     printf("vimage_packed_formats_7c1e: %s (%d failures)\n", g_failures ? "FAILED" : "PASS", g_failures);
     return g_failures != 0;
 }
