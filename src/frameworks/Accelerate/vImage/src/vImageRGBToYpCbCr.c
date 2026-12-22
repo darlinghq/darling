@@ -28,6 +28,15 @@
 //   pass and count as 0 (Apple's results show that only through 444AYpCbCr8), and zero spans pass, as on Apple. That
 //   negative biases are refused is an inference;
 // - a refused call leaves outInfo as it was; Apple writes to it in some of them.
+//
+// The conversions' differences from Apple:
+// - Apple writes whole blocks past the pixels that the destination buffers describe, for some odd sizes and where a
+//   further plane is too small for the image. Here nothing past them is written, except that v210 and V410 are written
+//   in whole words, and that an odd width of 2vuy, yuvs, AA8's first plane or v216 gets the last Cr, which lies past
+//   2 (v216: 4) bytes per pixel;
+// - the info may have been generated for any ARGB and YpCbCr type, as Apple's converters do not check it either; with
+//   another depth or ARGB type the pixels then differ from Apple's;
+// - with a matrix that is no YpCbCr matrix, some 10-bit results differ. The probe used one such matrix.
 
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
@@ -336,4 +345,295 @@ static void convert_v216_from8(const float c[9], const vImage_YpCbCrPixelRange *
     const float cr = fmaf(red, c[6], fmaf(blue, c[8], green * c[7]));
     out[0].cb = finish_v216_from8(cb, r->CbCr_bias, r->CbCrMin, r->CbCrMax);
     out[0].cr = finish_v216_from8(cr, r->CbCr_bias, r->CbCrMin, r->CbCrMax);
+}
+
+// ---- formats ----
+
+typedef enum {
+    YUV_2VUY, YUV_YUVS, YUV_A2VY, YUV_Y420_PLANAR, YUV_Y420_BIPLANAR, YUV_R408, YUV_V308, YUV_V408,
+    YUV_V410, YUV_V210,
+    YUV_Y416, YUV_V216
+} Layout;
+
+typedef enum { SRC_8888, SRC_16U, SRC_Q12 } Source;
+
+// A group is the block of pixels that is read before any of it is written. In place, Apple's 444AYpCbCr16 shows 8
+// pixels. Its 4:2:0 shows only that it reads more than 2 ahead; 8 is taken for it too.
+#define READ_AHEAD 8
+#define GROUP_MAX (2 * READ_AHEAD)          // two rows of them
+
+static int group_width(Layout layout) {
+    switch (layout) {
+        case YUV_R408:
+        case YUV_V308:
+        case YUV_V408:
+        case YUV_V410:
+            return 1;
+        case YUV_V210:
+            return 6;
+        case YUV_Y420_PLANAR:
+        case YUV_Y420_BIPLANAR:
+        case YUV_Y416:
+            return READ_AHEAD;
+        default:
+            return 2;
+    }
+}
+
+static inline void store16(uint8_t *p, int32_t value) {
+    const uint16_t v = (uint16_t)value;
+    memcpy(p, &v, sizeof(v));
+}
+
+static inline void store32(uint8_t *p, uint32_t value) {
+    memcpy(p, &value, sizeof(value));
+}
+
+static inline uint8_t *row_of(const vImage_Buffer *buffer, size_t y) {
+    return (uint8_t *)buffer->data + y * buffer->rowBytes;
+}
+
+// Writes the group at x, y. dst[0] gives the size of the image; no luma or alpha past it is written, and a sample of
+// another plane only where that plane has room for it. Packing units are not split further: v210 writes each word that
+// holds a field of a pixel of the image, and an odd width of 4:2:2 gets the last Cr, which lies past 2 (v216: 4) bytes
+// per pixel.
+static void store_group(Layout layout, const vImage_Buffer *const dst[], size_t x, size_t y, const Sample s[]) {
+    const size_t width = dst[0]->width, height = dst[0]->height;
+    const size_t left = width - x;                  // pixels of the image from x on, at least 1
+    uint8_t *row = row_of(dst[0], y);
+    switch (layout) {
+        case YUV_2VUY:                              // Cb Y0 Cr Y1
+        case YUV_A2VY:
+        case YUV_YUVS: {                            // Y0 Cb Y1 Cr
+            uint8_t *p = row + x * 2;
+            const int luma = layout == YUV_YUVS ? 0 : 1, chroma = 1 - luma;
+            p[chroma] = (uint8_t)s[0].cb;
+            p[luma] = (uint8_t)s[0].y;
+            p[chroma + 2] = (uint8_t)s[0].cr;
+            if (left > 1)
+                p[luma + 2] = (uint8_t)s[1].y;
+            if (layout == YUV_A2VY && y < dst[1]->height)
+                for (size_t i = 0; i < 2 && i < left && x + i < dst[1]->width; i++)
+                    row_of(dst[1], y)[x + i] = (uint8_t)s[i].a;
+            break;
+        }
+        case YUV_Y420_PLANAR:                       // 2 x 2 blocks, each with its chroma in its first sample
+        case YUV_Y420_BIPLANAR: {
+            // Apple writes the lower row of a pair first, which shows when destination rows overlap.
+            for (size_t j = 2; j-- > 0;)
+                for (size_t i = 0; y + j < height && i < READ_AHEAD && i < left; i++)
+                    row_of(dst[0], y + j)[x + i] = (uint8_t)s[i / 2 * 4 + 2 * j + i % 2].y;
+            const size_t cy = y / 2;
+            for (size_t i = 0; i < READ_AHEAD && i < left; i += 2) {
+                const size_t cx = (x + i) / 2;
+                const Sample *block = &s[2 * i];
+                if (layout == YUV_Y420_PLANAR) {
+                    if (cx < dst[1]->width && cy < dst[1]->height)
+                        row_of(dst[1], cy)[cx] = (uint8_t)block->cb;
+                    if (cx < dst[2]->width && cy < dst[2]->height)
+                        row_of(dst[2], cy)[cx] = (uint8_t)block->cr;
+                } else if (cx < dst[1]->width && cy < dst[1]->height) {
+                    row_of(dst[1], cy)[2 * cx] = (uint8_t)block->cb;
+                    row_of(dst[1], cy)[2 * cx + 1] = (uint8_t)block->cr;
+                }
+            }
+            break;
+        }
+        case YUV_R408: {                            // A Y Cb Cr
+            const uint8_t p[4] = { (uint8_t)s[0].a, (uint8_t)s[0].y, (uint8_t)s[0].cb, (uint8_t)s[0].cr };
+            memcpy(row + x * 4, p, sizeof(p));
+            break;
+        }
+        case YUV_V308: {                            // Cr Y Cb
+            const uint8_t p[3] = { (uint8_t)s[0].cr, (uint8_t)s[0].y, (uint8_t)s[0].cb };
+            memcpy(row + x * 3, p, sizeof(p));
+            break;
+        }
+        case YUV_V408: {                            // Cb Y Cr A
+            const uint8_t p[4] = { (uint8_t)s[0].cb, (uint8_t)s[0].y, (uint8_t)s[0].cr, (uint8_t)s[0].a };
+            memcpy(row + x * 4, p, sizeof(p));
+            break;
+        }
+        case YUV_V410:
+            store32(row + x * 4, (uint32_t)s[0].cb << 2 | (uint32_t)s[0].y << 12 | (uint32_t)s[0].cr << 22);
+            break;
+        case YUV_V210: {                            // 6 pixels in 4 words, one chroma pair in s[0], s[2], s[4]
+            const uint32_t words[4] = {
+                (uint32_t)s[0].cb | (uint32_t)s[0].y << 10 | (uint32_t)s[0].cr << 20,
+                (uint32_t)s[1].y | (uint32_t)s[2].cb << 10 | (uint32_t)s[2].y << 20,
+                (uint32_t)s[2].cr | (uint32_t)s[3].y << 10 | (uint32_t)s[4].cb << 20,
+                (uint32_t)s[4].y | (uint32_t)s[4].cr << 10 | (uint32_t)s[5].y << 20,
+            };
+            static const uint8_t first_pixel[4] = { 0, 1, 2, 4 };
+            for (int w = 0; w < 4; w++)
+                if (left > first_pixel[w])
+                    store32(row + x / 6 * 16 + 4 * w, words[w]);
+            break;
+        }
+        case YUV_Y416:                              // A Y Cb Cr
+            for (size_t i = 0; i < READ_AHEAD && i < left; i++) {
+                uint8_t *p = row + (x + i) * 8;
+                store16(p, s[i].a);
+                store16(p + 2, s[i].y);
+                store16(p + 4, s[i].cb);
+                store16(p + 6, s[i].cr);
+            }
+            break;
+        case YUV_V216: {                            // Cb Y0 Cr Y1
+            uint8_t *p = row + x * 4;
+            store16(p, s[0].cb);
+            store16(p + 2, s[0].y);
+            store16(p + 4, s[0].cr);
+            if (left > 1)
+                store16(p + 6, s[1].y);
+            break;
+        }
+    }
+}
+
+// The pixel at x, y in ARGB order. A pixel beyond the image repeats the last column or row.
+static inline void fetch(Source source, const vImage_Buffer *src, const uint8_t map[4], size_t x, size_t y,
+                         size_t width, size_t height, int32_t argb[4]) {
+    x = x < width ? x : width - 1;
+    y = y < height ? y : height - 1;
+    const uint8_t *p = row_of(src, y) + x * (source == SRC_8888 ? 4 : 8);
+    for (int i = 0; i < 4; i++) {
+        if (source == SRC_8888) {
+            argb[i] = p[map[i]];
+        } else {
+            uint16_t value;
+            memcpy(&value, p + 2 * map[i], sizeof(value));
+            argb[i] = source == SRC_Q12 ? (int16_t)value : value;
+        }
+    }
+}
+
+// Errors in Apple's order, then the pixels. dst[0] is the plane whose size is converted.
+static vImage_Error argb_to_ypcbcr(Layout layout, Source source, const vImage_Buffer *src,
+        const vImage_Buffer *const dst[], int planes, const vImage_ARGBToYpCbCr *info, const uint8_t permuteMap[4],
+        vImage_Flags flags) {
+    if (!src)
+        return kvImageNullPointerArgument;
+    for (int i = 0; i < planes; i++)
+        if (!dst[i])
+            return kvImageNullPointerArgument;
+    // As on Apple, neither rowBytes nor the sizes of the further planes are checked.
+    if (dst[0]->width > src->width || dst[0]->height > src->height)
+        return kvImageRoiLargerThanInputBuffer;
+    if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize | kvImagePrintDiagnosticsToConsole))
+        return kvImageUnknownFlagsBit;
+    // The map is looked at first: 420Yp8_CbCr8 refuses a bad one without an info, where the others crash on Apple.
+    uint8_t map[4] = { 0, 1, 2, 3 };
+    if (permuteMap) {
+        for (int i = 0; i < 4; i++) {
+            if (permuteMap[i] >= 4)
+                return kvImageInvalidParameter;
+            map[i] = permuteMap[i];
+        }
+    }
+    if (!info)
+        return kvImageNullPointerArgument;
+    Info in;
+    memcpy(&in, info->opaque, sizeof(in));
+    if (in.magic != RGB_TO_YPCBCR_MAGIC || !is_valid_info(in.range, &in.matrix, 65535))
+        return kvImageInvalidParameter;
+    const size_t width = dst[0]->width, height = dst[0]->height;
+    if ((flags & kvImageGetTempBufferSize) || width == 0 || height == 0)
+        return kvImageNoError;
+    if (!src->data)
+        return kvImageNullPointerArgument;
+    for (int i = 0; i < planes; i++)
+        if (!dst[i]->data)
+            return kvImageNullPointerArgument;
+
+    const vImage_YpCbCrPixelRange *range = &in.range;
+    const bool deep = layout >= YUV_Y416, ten = layout == YUV_V410 || layout == YUV_V210, q12 = source == SRC_Q12;
+    Kernel8 k8;
+    int64_t k10[9];
+    float k16[9];
+    if (deep)
+        setup16(k16, &in, source == SRC_8888 ? 255 : 65535);
+    else if (ten)
+        setup10(k10, &in, q12);
+    else
+        setup8(&k8, &in);
+
+    const size_t bw = group_width(layout);
+    const size_t bh = layout == YUV_Y420_PLANAR || layout == YUV_Y420_BIPLANAR ? 2 : 1;
+    for (size_t y = 0; y < height; y += bh) {
+        for (size_t x = 0; x < width; x += bw) {
+            int32_t argb[GROUP_MAX][4];
+            Sample s[GROUP_MAX];
+            for (size_t j = 0; j < bh; j++)
+                for (size_t i = 0; i < bw; i++)
+                    fetch(source, src, map, x + i, y + j, width, height,
+                          argb[bh == 1 ? i : i / 2 * 4 + 2 * j + i % 2]);        // 4:2:0 in 2 x 2 blocks
+            if (layout == YUV_Y416) {
+                for (size_t i = 0; i < bw; i++) {
+                    s[i].a = source == SRC_8888 ? argb[i][0] * 257 : argb[i][0];
+                    s[i].y = luma16(k16, range, argb[i][1], argb[i][2], argb[i][3]);
+                    chroma16(k16, range, argb[i][1], argb[i][2], argb[i][3], &s[i]);
+                }
+            } else if (layout == YUV_V216) {
+                if (source == SRC_8888)
+                    convert_v216_from8(k16, range, argb, s);
+                else
+                    convert_v216_from16(k16, range, argb, s);
+            } else if (layout == YUV_V210) {
+                for (int i = 0; i < 6; i += 2)
+                    convert10(k10, range, q12, 2, true, argb + i, s + i);
+            } else if (layout == YUV_V410) {
+                // Of ARGB16Q12, the pixels past the last full 8 of a row are rounded like v210.
+                convert10(k10, range, q12, 1, x >= (width & ~(size_t)7), argb, s);
+            } else {
+                // 422YpCbYpCr8 ignores the range's clamping limits.
+                const size_t count = bh == 2 ? 4 : bw;
+                for (size_t i = 0; i < bw * bh; i += count)
+                    convert8(&k8, range, layout != YUV_YUVS, (int)count, argb + i, s + i);
+            }
+            store_group(layout, dst, x, y, s);
+        }
+    }
+    return kvImageNoError;
+}
+
+#define ONE_PLANE(name, layout, source) \
+    vImage_Error vImageConvert_##name(const vImage_Buffer *src, const vImage_Buffer *dest, \
+            const vImage_ARGBToYpCbCr *info, const uint8_t permuteMap[4], vImage_Flags flags) { \
+        const vImage_Buffer *const planes[] = { dest }; \
+        return argb_to_ypcbcr(layout, source, src, planes, 1, info, permuteMap, flags); \
+    }
+
+ONE_PLANE(ARGB8888To422CbYpCrYp8, YUV_2VUY, SRC_8888)
+ONE_PLANE(ARGB8888To422YpCbYpCr8, YUV_YUVS, SRC_8888)
+ONE_PLANE(ARGB8888To444AYpCbCr8, YUV_R408, SRC_8888)
+ONE_PLANE(ARGB8888To444CrYpCb8, YUV_V308, SRC_8888)
+ONE_PLANE(ARGB8888To444CbYpCrA8, YUV_V408, SRC_8888)
+ONE_PLANE(ARGB8888To444CrYpCb10, YUV_V410, SRC_8888)
+ONE_PLANE(ARGB16Q12To444CrYpCb10, YUV_V410, SRC_Q12)
+ONE_PLANE(ARGB8888To422CrYpCbYpCbYpCbYpCrYpCrYp10, YUV_V210, SRC_8888)
+ONE_PLANE(ARGB16Q12To422CrYpCbYpCbYpCbYpCrYpCrYp10, YUV_V210, SRC_Q12)
+ONE_PLANE(ARGB8888To444AYpCbCr16, YUV_Y416, SRC_8888)
+ONE_PLANE(ARGB16UTo444AYpCbCr16, YUV_Y416, SRC_16U)
+ONE_PLANE(ARGB8888To422CbYpCrYp16, YUV_V216, SRC_8888)
+ONE_PLANE(ARGB16UTo422CbYpCrYp16, YUV_V216, SRC_16U)
+
+vImage_Error vImageConvert_ARGB8888To422CbYpCrYp8_AA8(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const vImage_Buffer *destA, const vImage_ARGBToYpCbCr *info, const uint8_t permuteMap[4], vImage_Flags flags) {
+    const vImage_Buffer *const planes[] = { dest, destA };
+    return argb_to_ypcbcr(YUV_A2VY, SRC_8888, src, planes, 2, info, permuteMap, flags);
+}
+
+vImage_Error vImageConvert_ARGB8888To420Yp8_Cb8_Cr8(const vImage_Buffer *src, const vImage_Buffer *destYp,
+        const vImage_Buffer *destCb, const vImage_Buffer *destCr, const vImage_ARGBToYpCbCr *info,
+        const uint8_t permuteMap[4], vImage_Flags flags) {
+    const vImage_Buffer *const planes[] = { destYp, destCb, destCr };
+    return argb_to_ypcbcr(YUV_Y420_PLANAR, SRC_8888, src, planes, 3, info, permuteMap, flags);
+}
+
+vImage_Error vImageConvert_ARGB8888To420Yp8_CbCr8(const vImage_Buffer *src, const vImage_Buffer *destYp,
+        const vImage_Buffer *destCbCr, const vImage_ARGBToYpCbCr *info, const uint8_t permuteMap[4],
+        vImage_Flags flags) {
+    const vImage_Buffer *const planes[] = { destYp, destCbCr };
+    return argb_to_ypcbcr(YUV_Y420_BIPLANAR, SRC_8888, src, planes, 2, info, permuteMap, flags);
 }
