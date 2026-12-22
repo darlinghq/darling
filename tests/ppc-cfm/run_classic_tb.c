@@ -29,6 +29,10 @@
 
 static int checks, failures, mutate_skip_lock, mutate_zone_swap, mutate_trap_same, mutate_skip_wd;
 
+/* What fake_call saw of a guest routine that a call ran: the parameter it got, and ioResult of the parameter block at that moment */
+static uint32_t guest_routine_arg;
+static int guest_routine_runs, guest_routine_io_result;
+
 #define FK_GUEST(address, length) pefrun_host(address)
 #define SCRATCH_AT 0x30080000u
 #define SCRATCH_SIZE 0x400u
@@ -121,6 +125,10 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVO
 		g_carbon(NULL, carbon_names[(code - CODE_BASE) / 16], args, &r3);
 		return r3;
 	}
+	guest_routine_runs++;
+	guest_routine_arg = args[0];
+	if (args[0] >= 0x1000 && pefrun_host(args[0] + 16) != NULL)
+		guest_routine_io_result = (int16_t)classic_get16(pefrun_host(args[0] + 16));
 	return pefrun_invoke(ctx, code, args);
 }
 
@@ -146,6 +154,9 @@ static void fake_reset(void)
 	next_rgn = 0x7000;
 	memerr_set = 0;
 	timer_state = 0;
+	guest_routine_runs = 0;
+	guest_routine_arg = 0;
+	guest_routine_io_result = 0;
 	files[0].present = files[1].present = 1;
 	memcpy(files[0].finfo, "TEXTxxxx\0\0\0\0\0\0\0\0", 16);
 	for (i = 0; i < sizeof traps / sizeof traps[0]; i++)
@@ -497,6 +508,59 @@ static void scenario_misc(void)
 	CHECK("SysEnvirons(0) and (-1) are envBadVers, SysEnvirons(2, NIL) paramErr", res(13) == OSERR(-5501) && res(14) == OSERR(-5501) && res(15) == OSERR(-50));
 }
 
+/* PBControlAsync with a completion routine (ioCompletion, offset 12 of the parameter block): the routine, here NewPtrSysClear (a NewPtrClear of the block's address in Carbon), runs before
+   the call returns, with the parameter block as its parameter and ioResult already set (Inside Macintosh: Devices, "Completion
+   Routines"). One block holds the transition vector itself and one a static routine descriptor of it, the two forms of a
+   ProcPtr that a PowerPC application passes. */
+enum { PB_CMPL_VECTOR = 600, PB_CMPL_DESCRIPTOR = 680, CMPL_DESCRIPTOR = 760, CMPL_SLOT = FS_SLOTS_AT + 4 };
+
+static void fill_async(uint8_t *data)
+{
+	uint8_t *d = data + FS_USER_AT + CMPL_DESCRIPTOR;
+
+	classic_put16(data + FS_USER_AT + PB_CMPL_VECTOR + 24, (uint16_t)-5);
+	classic_put16(data + FS_USER_AT + PB_CMPL_VECTOR + 16, 1);
+	classic_put16(data + FS_USER_AT + PB_CMPL_DESCRIPTOR + 24, 3);
+	classic_put16(data + FS_USER_AT + PB_CMPL_DESCRIPTOR + 16, 1);
+	memset(d, 0, 32);
+	classic_put16(d, 0xAAFE);      /* goMixedModeTrap */
+	d[2] = 7;                      /* version */
+	d[17] = 1;                     /* the routine record's ISA: PowerPC */
+}
+
+static void fix_async(uint32_t t)
+{
+	uint8_t *d = pefrun_host(t + FS_USER_AT);
+	uint32_t vector = pefrun_be32(pefrun_host(t + CMPL_SLOT));  /* the second import's slot: NewPtrSysClear's transition vector */
+
+	classic_put32(d + CMPL_DESCRIPTOR + 20, vector);
+	classic_put32(d + PB_CMPL_VECTOR + 12, vector);
+	classic_put32(d + PB_CMPL_DESCRIPTOR + 12, t + FS_USER_AT + CMPL_DESCRIPTOR);
+}
+
+static void scenario_pb_async(void)
+{
+	static const struct fs_call one[] = {
+		{ "PBControlAsync", { PTR(PB_CMPL_VECTOR) } },                                          /* 0: an empty unit */
+		{ "NewPtrSysClear", { IMM(8) } },                                                          /* 1: a call after it */
+	};
+	static const struct fs_call two[] = {
+		{ "PBControlAsync", { PTR(PB_CMPL_DESCRIPTOR) } },                                      /* 0: a number that is no unit's */
+		{ "NewPtrSysClear", { IMM(8) } },
+	};
+
+	if (ran_or_report("completion routine", RUN(one, fill_async, fix_async, -1))) {
+		CHECK("PBControlAsync runs the completion routine once, before it returns, with the parameter block", res(0) == OSERR(-22)
+			&& guest_routine_runs == 1 && guest_routine_arg == toc + FS_USER_AT + PB_CMPL_VECTOR && ncalls == 2
+			&& called(0, "NewPtrClear") && calls[0].args[0] == toc + FS_USER_AT + PB_CMPL_VECTOR && calls[1].args[0] == 8);
+		CHECK("ioResult of the block is set when the completion routine runs", guest_routine_io_result == -22
+			&& u16(PB_CMPL_VECTOR + 16) == 0xFFEA);
+	}
+	if (ran_or_report("completion routine descriptor", RUN(two, fill_async, fix_async, -1)))
+		CHECK("a completion routine given as a routine descriptor runs the same way", res(0) == OSERR(-21) && guest_routine_runs == 1
+			&& guest_routine_arg == toc + FS_USER_AT + PB_CMPL_DESCRIPTOR && guest_routine_io_result == -21);
+}
+
 /* ---- Trap Manager ---- */
 
 static void scenario_traps(void)
@@ -696,6 +760,7 @@ int main(int argc, char **argv)
 	scenario_file_flags();
 	scenario_pb();
 	scenario_misc();
+	scenario_pb_async();
 	scenario_traps();
 	scenario_trap_refusals();
 	scenario_vbl();
