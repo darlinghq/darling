@@ -24,3 +24,7 @@ import SafariServices
 func linkType() -> SFUniversalLink.Type {
     return SFUniversalLink.self
 }
+
+func versions() -> [SafariServices.SFSafariServicesVersion] {
+    return [.version10_0, .version10_1, .version11_0, .version12_0, .version12_1, .version13_0]
+}
