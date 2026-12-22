@@ -65,7 +65,7 @@ NOTES
 		[[ -f darling-$distro-$cpu.tar ]] || continue
 		case $distro in
 		ubuntu-* | debian-*) command='sudo apt install ./*.deb' ;;
-		fedora-*) command='sudo dnf install ./*.rpm' ;;
+		fedora-*) command='sudo dnf upgrade && sudo dnf install ./*.rpm' ;;
 		arch) command='sudo pacman -U ./*.pkg.tar.zst' ;;
 		*) echo "no install command for $distro" >&2; exit 1 ;;
 		esac
