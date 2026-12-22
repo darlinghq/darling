@@ -21,6 +21,7 @@ add_framework(vImage
         src/vImageResampling.c
         src/vImageOps.c
         src/vImageYpCbCr.c
+        src/vImageRGBToYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
         src/vImagePacked.c
