@@ -5,11 +5,11 @@
 //
 // Supported opcodes: the header and no-op records, comments (given to the comment procedure of the port), clip, colors, pen and
 // pattern state, rectangle, oval, round rectangle, arc and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
+// the four text-drawing opcodes LongText, DHText, DVText and DHDVText,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
 // the region of the *Rgn forms is skipped), the unpacked BitsRect and BitsRgn, and the QuickTime opcodes CompressedQuickTime and
 // UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
-// is taken as the identity, the matte and the mask are skipped). Text opcodes are skipped (playback draws no
-// text). Any other opcode stops the playback with QDError set to
+// is taken as the identity, the matte and the mask are skipped). Any other opcode stops the playback with QDError set to
 // pictureDataErr; what was drawn before it stays drawn. A version 1 picture has the same opcodes and operands, but its opcodes
 // are single bytes and nothing pads its operands to even offsets.
 // Reference: Imaging With QuickDraw, Appendix A; Inside Macintosh volume I, QuickDraw, "Pictures" (the version 1 format).
@@ -26,6 +26,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The unused byte of a 32-bit pixel (the high byte, which no color component uses) of the images that picture drawing creates. Inside
+// Macintosh Volume VI (17-5), as Apple's technical Q&A on QuickDraw and alpha channels quotes it: "8 bits in the pixel are not part
+// of any component. These bits are unused: Color QuickDraw sets them to 0 in any image it creates. If presented with a 32-bit image,
+// for example in the CopyBits procedure, it passes whatever bits are there." A classic program is written for that QuickDraw, and a
+// program that makes a texture of such an image takes the byte for the alpha value (an additive glow is an image whose bytes are 0),
+// so the launcher of classic programs asks for 0 (_QDSetUnusedPixelByteZero). A Mac OS X program gets 0xFF, as observed on macOS
+// 10.14.4 (see the QUIRK in pixels() below). Test: tests/src/qd_classic_pixel_byte.c
+static Boolean gUnusedByteZero;
+
+void _QDSetUnusedPixelByteZero(Boolean on) {
+	gUnusedByteZero = on;
+}
+
+static uint8_t imageUnusedByte(void) {
+	return gUnusedByteZero ? 0x00 : 0xFF;
+}
+
 enum { kQDPictUnsupportedOpcode = -11005 /* pictureDataErr */ };
 
 typedef PicHandle QDPicHandle;
@@ -37,6 +54,7 @@ void RGBForeColor(const RGBColor *);
 void RGBBackColor(const RGBColor *);
 void MoveTo(short, short);
 void LineTo(short, short);
+void DrawText(const void *, short, short);
 void FrameRect(const Rect *);
 void PaintRect(const Rect *);
 void EraseRect(const Rect *);
@@ -221,6 +239,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		uint8_t *out = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
 		for (int x = 0; x < width; x++) {
 			RGBColor c;
+			uint8_t alpha = imageUnusedByte();
 			if (!isPixMap) {
 				Boolean bit = (row[x >> 3] >> (7 - (x & 7))) & 1;
 				c = bit ? port->fgColor : port->bkColor;
@@ -237,9 +256,15 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				c.red = row[4 * x + 1] * 0x101; c.green = row[4 * x + 2] * 0x101; c.blue = row[4 * x + 3] * 0x101;
 			} else { // component planes, alpha first when there are four
 				unsigned base = cmpCount == 4 ? (unsigned) width : 0;
+				// QUIRK: the fourth component of packed 32-bit pixels is kept as the high byte of the pixel (it is not
+				// opaque by default as the 3 component ones are); the drawing into a 32-bit pixel map keeps it
+				// (see copy_core). Observed on macOS 10.14.4 (i386, tier 2): a picture whose DirectBitsRect has cmpCount 4
+				// leaves its alpha plane in the high byte of the 32-bit world it is drawn in, cmpCount 3 leaves 0xFF.
+				// Test: tests/src/qd_alpha_byte.c
+				if (cmpCount == 4) alpha = row[x];
 				c.red = row[base + x] * 0x101; c.green = row[base + width + x] * 0x101; c.blue = row[base + 2 * width + x] * 0x101;
 			}
-			out[0] = 0xFF; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
+			out[0] = alpha; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
 			out += 4;
 		}
 	}
@@ -309,6 +334,15 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 		CGContextFillRect(context, CGRectMake(0, 0, width, height));
 		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
 		CGContextRelease(context);
+		// the unused byte of the pixels (see gUnusedByteZero): Quartz has made it 0xFF
+		const uint8_t unused = imageUnusedByte();
+		if (unused != 0xFF) {
+			for (int y = 0; y < height; y++) {
+				uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+				for (int x = 0; x < width; x++)
+					p[4 * x] = unused;
+			}
+		}
 		Rect target = map_rect(m, src), from = bounds;
 		CopyBits((const BitMap *) &t->pixMap, (const BitMap *) &port->pixMap, &from, &target, 0, NULL);
 	}
@@ -329,6 +363,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	if (version1) skip(&r, 2);
 	else if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode;
 	Point pen = {0, 0};
+	Point textAt = {0, 0};  // the initial PICT text location; DHText, DVText and DHDVText offset it
 	CQDProcsPtr procs = port->grafProcs;
 	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
@@ -345,7 +380,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 		switch (op) {
 			case 0x0000: case 0x001E: break;                        // NOP, DefHilite
 			case 0x001F: skip(&r, 6); break;                        // OpColor: the color of the blend modes
-			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of the text, which is skipped
+			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of text (not yet implemented)
 			case 0x000B: ovalH = (short) u16(&r); ovalW = (short) u16(&r); break;   // OvSize
 			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
@@ -410,10 +445,40 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				}
 				break;
 			}
-			case 0x0028: skip(&r, 4); skip(&r, u8(&r)); break;  // LongText
-			case 0x0029: case 0x002A: skip(&r, 1); skip(&r, u8(&r)); break; // DHText, DVText
-			case 0x002B: skip(&r, 2); skip(&r, u8(&r)); break;  // DHDVText
-			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }        // fontName
+			case 0x0028: {                                                   // LongText
+				textAt = point(&r);
+				unsigned n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x0029: {                                                   // DHText
+				unsigned dh = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002A: {                                                   // DVText
+				unsigned dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002B: {                                                   // DHDVText
+				unsigned dh = u8(&r), dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }       // fontName
 			case 0x00A0: {                                                    // ShortComment
 				short kind = (short) u16(&r);
 				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);

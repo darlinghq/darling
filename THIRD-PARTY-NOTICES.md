@@ -180,6 +180,18 @@ is Darling's own sources built for ppc.
   > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
 
+## Workgroup callback ABI, `src/external/libpthread/private/pthread/workgroup_private.h`
+
+- Source: <https://github.com/apple-oss-distributions/libpthread>, commit
+  `42d026df5b07825070f60134b980a1ec2552dfee`, `private/pthread/workgroup_private.h`.
+- Copyright (c) 2021 Apple Inc. Apple Public Source License 2.0. The original source notice is retained.
+## Swift NaturalLanguage overlay, `src/external/swift` (submodule)
+
+`overlays/NaturalLanguage/NLLanguageRecognizer.swift`, `NLTagger.swift` and `NLTokenizer.swift`
+adapt the corresponding files from [Swift 5.2.2](https://github.com/swiftlang/swift/tree/d66af16429153d81a8f5791a6da9d9b3d4b61bc7/stdlib/public/Darwin/NaturalLanguage),
+commit `d66af16429153d81a8f5791a6da9d9b3d4b61bc7`. Copyright (c) 2014–2018 Apple Inc. and the Swift project authors.
+The original file headers and Apache License 2.0 with Runtime Library Exception are retained in the Swift submodule.
+
 ## Swift System, `src/external/swift-system` (submodule)
 
 - Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
@@ -205,6 +217,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
   (`LICENSE.txt`).
 
+## libheif, host dependency of ImageIO
+
+- Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
+- Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
+- Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
@@ -232,3 +249,15 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+
+## Quesa, `src/external/Quesa` (submodule)
+
+- Source: <https://github.com/jwwalker/Quesa>, the open-source implementation of the QuickDraw 3D API by Dair Grant,
+  James W. Walker and others (`darlinghq/Quesa` is a fork with a `darling` branch that starts at the upstream
+  commit d0b54800, 2019-09-24, the last one with the Mac OS (Carbon) platform layer and an OpenGL 2 renderer).
+  Copyright 1999-2019 Quesa Developers.
+- Licence: BSD 3-clause (`src/external/Quesa/LICENSE`); the copyright notice of every Quesa source file is kept.
+- Use: `src/frameworks/Quesa` builds its core, 3DMF file format code, renderers and Mac OS platform layer as the
+  32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
+  QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
+  the other platforms in the Quesa repository are not built.

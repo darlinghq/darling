@@ -103,7 +103,7 @@ static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
 static const uint32_t g_translated[] = {
 	1, 3, 4, 6, 252,
 	5, 295,
-	19, 140, 180, 181, 183, 193, 194, 333, 334,
+	19, 140, 180, 181, 183, 193, 194, 333, 334, 347, 348,
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
@@ -250,6 +250,45 @@ static void test_io(void)
 	pv[1].len = 3;
 	check(SYS(333, hf, guest(pv), 2, 16, 1, 0) == 6 && !memcmp(in, "vec64!", 6), "preadv reads at 64-bit (lo, hi) offset");
 	check(SYS(333, hf, guest(pv), 2, 0, 0xffffffffu, 0) == -EINVAL, "preadv with negative 64-bit offset returns EINVAL");
+	{
+		// process_vm_readv/writev take 32-bit iovec arrays for both the local and the remote side
+		uint8_t* src = gbuf(8);
+		uint8_t* dst = gbuf(8);
+		memcpy(src, "pvmrw!", 6);
+		memset(dst, 0, 8);
+		struct { uint32_t base, len; }* li = (void*)gbuf(16);
+		struct { uint32_t base, len; }* ri = (void*)gbuf(16);
+		li[0].base = guest(dst);
+		li[0].len = 2;
+		li[1].base = guest(dst + 2);
+		li[1].len = 4;
+		ri[0].base = guest(src);
+		ri[0].len = 6;
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(dst, "pvmrw!", 6), "process_vm_readv copies through 32-bit iovecs");
+		memset(src, 0, 8);
+		li[0].base = guest(dst);
+		li[0].len = 3;
+		li[1].base = guest(dst + 3);
+		li[1].len = 3;
+		ri[0].base = guest(src);
+		ri[0].len = 6;
+		check(SYS(348, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(src, "pvmrw!", 6), "process_vm_writev copies through 32-bit iovecs");
+		check(SYS(347, getpid(), guest(li), 2000, guest(ri), 1, 0) == -EINVAL, "process_vm_readv with more than 1024 local iovecs returns EINVAL");
+		check(SYS(348, getpid(), guest(li), 2, guest(ri), 2000, 0) == -EINVAL, "process_vm_writev with more than 1024 remote iovecs returns EINVAL");
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv with nonzero flags returns EINVAL");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv checks flags before reading the iovecs");
+		li[0].len = 0;
+		li[1].len = 0;
+		check(SYS(347, getpid(), guest(li), 2, 0xfffffff0u, 1, 0) == 0, "process_vm_readv with zero local bytes returns 0 without reading the remote iovecs");
+		memset(dst, 0, 8);
+		li[0].base = guest(dst);
+		li[0].len = 0;
+		li[1].base = guest(dst);
+		li[1].len = 6;
+		ri[0].len = 6;
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(dst, "pvmrw!", 6), "process_vm_readv sums every local iovec, not only the first");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
+	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
 	close(hf);
 	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");

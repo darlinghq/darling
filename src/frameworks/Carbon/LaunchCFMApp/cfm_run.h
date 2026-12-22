@@ -14,7 +14,7 @@ int cfm_init_error(uint32_t r3);
 
 /* Runs the fragment: its init routine with init_block (the guest address of the fragment initialization
    block) if it has one, then registers its term routine with the host (GUESS L4: it runs once at exit, it
-   is never called here) and calls main with 0 (GUESS L3). The main routine's result is stored in
+   is never called here) and calls main with r3 = 0, or with no argument pushed if it is CFM-68K (GUESS L3). The main routine's result is stored in
    *main_result, and the caller turns it into an exit status. f is a fragment that cfm_prepare returned, so
    main is present. An init routine that fails stops the run with CFM_ERR_INIT: err->value is the error
    code, term was not registered and main was not called. */

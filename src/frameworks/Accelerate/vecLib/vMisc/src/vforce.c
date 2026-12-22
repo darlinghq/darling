@@ -30,6 +30,7 @@
 
 #include <libvMisc/libvMisc.h>
 
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -276,3 +277,161 @@ void vvtanhf(float* z, const float* x, const int* n)
 void vvtanhf_(float* z, const float* x, const int* n) { vvtanhf(z, x, n); }
 void VVTANHF(float* z, const float* x, const int* n)  { vvtanhf(z, x, n); }
 void VVTANHF_(float* z, const float* x, const int* n) { vvtanhf(z, x, n); }
+
+/*
+ * The remaining scalar-backed vForce routines. The public C entry points
+ * and historical aliases use the same typed arguments.
+ */
+
+#define VFORCE_ALIASES(name, upper, signature, arguments) \
+	void name##_ signature { name arguments; } \
+	void upper signature { name arguments; } \
+	void upper##_ signature { name arguments; }
+
+#define VFORCE_UNARY(name, upper, type, expression) \
+	void name(type *output, const type *input, const int *count) \
+	{ \
+		const int n = count ? *count : 0; \
+		for (int i = 0; i < n; ++i) \
+			output[i] = (expression); \
+	} \
+	VFORCE_ALIASES(name, upper, (type *output, const type *input, const int *count), \
+			(output, input, count))
+
+#define VFORCE_BINARY(name, upper, type, first, second, expression) \
+	void name(type *output, const type *first, const type *second, const int *count) \
+	{ \
+		const int n = count ? *count : 0; \
+		for (int i = 0; i < n; ++i) \
+			output[i] = (expression); \
+	} \
+	VFORCE_ALIASES(name, upper, (type *output, const type *first, const type *second, const int *count), \
+			(output, first, second, count))
+
+#define VFORCE_SINCOS(name, upper, type, sine, cosine) \
+	void name(type *sines, type *cosines, const type *input, const int *count) \
+	{ \
+		const int n = count ? *count : 0; \
+		for (int i = 0; i < n; ++i) \
+		{ \
+			const type value = input[i]; \
+			sines[i] = sine(value); \
+			cosines[i] = cosine(value); \
+		} \
+	} \
+	VFORCE_ALIASES(name, upper, (type *sines, type *cosines, const type *input, const int *count), \
+			(sines, cosines, input, count))
+
+/*
+ * The scalar pair reduces exactly at integer and half-integer arguments.
+ * The public vector routines have their own conventions for signed zeros.
+ */
+static double vforce_sinpi(double value)
+{
+	const struct __double2 pair = __sincospi_stret(value);
+	if (pair.__sinval == 0.0)
+		return pair.__sinval * pair.__cosval;
+	return pair.__sinval;
+}
+
+static float vforce_sinpif(float value)
+{
+	const float sine = __sincospif_stret(value).__sinval;
+	return sine == 0.0f ? 0.0f : sine;
+}
+
+static double vforce_cospi(double value)
+{
+	/* Avoid underflow from the unused sine of a subnormal input. */
+	if (isfinite(value) && fabs(value) < DBL_MIN)
+		return 1.0;
+	return __sincospi_stret(value).__cosval;
+}
+
+static float vforce_cospif(float value)
+{
+	if (isfinite(value) && fabsf(value) < FLT_MIN)
+		return 1.0f;
+	return __sincospif_stret(value).__cosval;
+}
+
+static double vforce_tanpi(double value)
+{
+	const struct __double2 pair = __sincospi_stret(value);
+	if (pair.__sinval == 0.0)
+		return 0.0;
+	/* An exact half-integer gives a signed unit divided by positive zero. */
+	return pair.__sinval / pair.__cosval;
+}
+
+VFORCE_UNARY(vvacos, VVACOS, double, acos(input[i]))
+VFORCE_UNARY(vvacosf, VVACOSF, float, acosf(input[i]))
+VFORCE_UNARY(vvacosh, VVACOSH, double, acosh(input[i]))
+VFORCE_UNARY(vvacoshf, VVACOSHF, float, acoshf(input[i]))
+VFORCE_UNARY(vvasin, VVASIN, double, asin(input[i]))
+VFORCE_UNARY(vvasinf, VVASINF, float, asinf(input[i]))
+VFORCE_UNARY(vvasinh, VVASINH, double, asinh(input[i]))
+VFORCE_UNARY(vvasinhf, VVASINHF, float, asinhf(input[i]))
+VFORCE_UNARY(vvatan, VVATAN, double, atan(input[i]))
+VFORCE_UNARY(vvatanf, VVATANF, float, atanf(input[i]))
+VFORCE_UNARY(vvatanh, VVATANH, double, atanh(input[i]))
+VFORCE_UNARY(vvatanhf, VVATANHF, float, atanhf(input[i]))
+VFORCE_UNARY(vvceil, VVCEIL, double, ceil(input[i]))
+VFORCE_UNARY(vvceilf, VVCEILF, float, ceilf(input[i]))
+VFORCE_UNARY(vvcos, VVCOS, double, cos(input[i]))
+VFORCE_UNARY(vvcosf, VVCOSF, float, cosf(input[i]))
+VFORCE_UNARY(vvcosh, VVCOSH, double, cosh(input[i]))
+VFORCE_UNARY(vvcoshf, VVCOSHF, float, coshf(input[i]))
+VFORCE_UNARY(vvcospi, VVCOSPI, double, vforce_cospi(input[i]))
+VFORCE_UNARY(vvcospif, VVCOSPIF, float, vforce_cospif(input[i]))
+VFORCE_UNARY(vvexp, VVEXP, double, exp(input[i]))
+VFORCE_UNARY(vvexp2, VVEXP2, double, exp2(input[i]))
+VFORCE_UNARY(vvexp2f, VVEXP2F, float, exp2f(input[i]))
+VFORCE_UNARY(vvexpm1, VVEXPM1, double, expm1(input[i]))
+VFORCE_UNARY(vvexpm1f, VVEXPM1F, float, expm1f(input[i]))
+VFORCE_UNARY(vvfloor, VVFLOOR, double, floor(input[i]))
+VFORCE_UNARY(vvfloorf, VVFLOORF, float, floorf(input[i]))
+VFORCE_UNARY(vvint, VVINT, double, trunc(input[i]))
+VFORCE_UNARY(vvintf, VVINTF, float, truncf(input[i]))
+VFORCE_UNARY(vvlog10, VVLOG10, double, log10(input[i]))
+VFORCE_UNARY(vvlog2, VVLOG2, double, log2(input[i]))
+VFORCE_UNARY(vvlogb, VVLOGB, double, logb(input[i]))
+VFORCE_UNARY(vvlogbf, VVLOGBF, float, logbf(input[i]))
+VFORCE_UNARY(vvnint, VVNINT, double, roundeven(input[i]))
+VFORCE_UNARY(vvnintf, VVNINTF, float, roundevenf(input[i]))
+VFORCE_UNARY(vvrec, VVREC, double, 1.0 / input[i])
+VFORCE_UNARY(vvrecf, VVRECF, float, 1.0f / input[i])
+VFORCE_UNARY(vvrsqrt, VVRSQRT, double, 1.0 / sqrt(input[i]))
+VFORCE_UNARY(vvrsqrtf, VVRSQRTF, float, 1.0f / sqrtf(input[i]))
+VFORCE_UNARY(vvsin, VVSIN, double, sin(input[i]))
+VFORCE_UNARY(vvsinf, VVSINF, float, sinf(input[i]))
+VFORCE_UNARY(vvsinh, VVSINH, double, sinh(input[i]))
+VFORCE_UNARY(vvsinhf, VVSINHF, float, sinhf(input[i]))
+VFORCE_UNARY(vvsinpi, VVSINPI, double, vforce_sinpi(input[i]))
+VFORCE_UNARY(vvsinpif, VVSINPIF, float, vforce_sinpif(input[i]))
+VFORCE_UNARY(vvsqrt, VVSQRT, double, sqrt(input[i]))
+VFORCE_UNARY(vvsqrtf, VVSQRTF, float, sqrtf(input[i]))
+VFORCE_UNARY(vvtan, VVTAN, double, tan(input[i]))
+VFORCE_UNARY(vvtanf, VVTANF, float, tanf(input[i]))
+VFORCE_UNARY(vvtanh, VVTANH, double, tanh(input[i]))
+VFORCE_UNARY(vvtanpi, VVTANPI, double, vforce_tanpi(input[i]))
+/* Keep the pair and division in double precision for one final float rounding. */
+VFORCE_UNARY(vvtanpif, VVTANPIF, float, (float)vforce_tanpi(input[i]))
+
+/* vForce places the exponent before the base for vvpow and vvpowf. */
+VFORCE_BINARY(vvcopysign, VVCOPYSIGN, double, magnitude, sign, copysign(magnitude[i], sign[i]))
+VFORCE_BINARY(vvcopysignf, VVCOPYSIGNF, float, magnitude, sign, copysignf(magnitude[i], sign[i]))
+VFORCE_BINARY(vvfmod, VVFMOD, double, numerator, denominator, fmod(numerator[i], denominator[i]))
+VFORCE_BINARY(vvfmodf, VVFMODF, float, numerator, denominator, fmodf(numerator[i], denominator[i]))
+VFORCE_BINARY(vvpow, VVPOW, double, exponent, base, pow(base[i], exponent[i]))
+VFORCE_BINARY(vvpowf, VVPOWF, float, exponent, base, powf(base[i], exponent[i]))
+VFORCE_BINARY(vvremainder, VVREMAINDER, double, numerator, denominator, remainder(numerator[i], denominator[i]))
+VFORCE_BINARY(vvremainderf, VVREMAINDERF, float, numerator, denominator, remainderf(numerator[i], denominator[i]))
+
+VFORCE_SINCOS(vvsincos, VVSINCOS, double, sin, cos)
+VFORCE_SINCOS(vvsincosf, VVSINCOSF, float, sinf, cosf)
+
+#undef VFORCE_SINCOS
+#undef VFORCE_BINARY
+#undef VFORCE_UNARY
+#undef VFORCE_ALIASES

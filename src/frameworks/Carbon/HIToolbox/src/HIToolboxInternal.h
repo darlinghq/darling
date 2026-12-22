@@ -140,7 +140,10 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
+// Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
+Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
 // The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
@@ -165,6 +168,8 @@ void _HIWindowsForEachStrip(void (*callback)(WindowRef window, CGRect strip, voi
 // The visible window that has a strip at the global point, and the rectangle of the strip. The windows are
 // searched from the front, and one that covers the point with something else does not have the strip there.
 bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
+// Whether the global point is in the menu bar window along the top of the display (the bar when no window carries a strip)
+bool _HIMenuBarWindowAtPoint(Point point);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
@@ -188,6 +193,13 @@ Boolean _HIClassicScreenCheck(void);
 // program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
 // to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.
 Boolean _HIClassicScreenRepaintChanged(void);
+// Whether the window system's window is the classic screen's, and a close request for it (the window system's close button)
+Boolean _HIClassicScreenIsSurface(CGSWindowID window);
+void _HIClassicScreenCloseRequested(void);
+// Has the window system's events of the windows go to this layer (done once a window exists)
+void _HIWindowsObserveWindowSystem(void);
+// Sends the program the quit Apple event (kCoreEventClass, kAEQuitApplication), as the Finder asks a program to quit
+OSStatus _HISendQuitAppleEvent(Boolean fromOutside);
 void _HIClassicScreenAcceptBlock(void);
 // The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
 // Macintosh volume I (Window Manager, "Window Definition IDs")

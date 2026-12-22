@@ -19,10 +19,10 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 46:
-    bad.append("the result record is %d bytes, not 46 (the application did not reach its end)" % len(data))
+if len(data) != 48:
+    bad.append("the result record is %d bytes, not 48 (the application did not reach its end)" % len(data))
 else:
-    magic, ref, flnm, eof, vptr, qhead, defvcb, dirid, name, length, vsig, after, table = struct.unpack(">4sHLLLLLLLHHLL", data)
+    magic, ref, flnm, eof, vptr, qhead, defvcb, dirid, name, length, vsig, after, table, fcblen = struct.unpack(">4sHLLLLLLLHHLLH", data)
     if magic != b"FCB1":
         bad.append("bad magic %r" % magic)
     if ref < 2:
@@ -41,6 +41,8 @@ else:
         bad.append("fcbCName starts with 0x%08x, not the length 11 and 'fcb'" % name)
     if length != 0x1880:
         bad.append("the first word of the table is 0x%04x, not its length 0x1880 (FCBSPtr is 0x%08x)" % (length, table))
+    if fcblen != 94:
+        bad.append("FSFCBLen is %d, not 94, the size of a file control block of the table" % fcblen)
     if after != 0:
         bad.append("fcbFlNm is 0x%08x after Close, not 0" % after)
 if bad:

@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdint.h>
 
 #ifdef __OBJC__
 
@@ -30,13 +31,17 @@ CF_IMPLICIT_BRIDGING_ENABLED
 CF_EXTERN_C_BEGIN
 
 typedef struct {
-	char *fUDIFSignature;
-	int fUDIFVersion;
-	int fUDIFCodeSignOffset;
-	int fUDIFCodeSignLength;
+	uint32_t fUDIFSignature;
+	uint32_t fUDIFVersion;
+	uint32_t fUDIFHeaderSize;
+	uint8_t fUDIFReservedBeforeCodeSign[296 - 12];
+	uint64_t fUDIFCodeSignOffset;
+	uint64_t fUDIFCodeSignLength;
+	uint8_t fUDIFReservedAfterCodeSign[512 - 312];
 } UDIFFileHeader;
 
-#define kUDIFSignature "UDIFSignature"
+/* The UDIF trailer is stored in network byte order. */
+#define kUDIFSignature UINT32_C(0x6b6f6c79)
 
 void* DIADCCompressorCalculateBufferSize(void);
 void* DIADCCompressorCompressData(void);

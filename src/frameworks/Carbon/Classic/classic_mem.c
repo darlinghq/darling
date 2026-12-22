@@ -226,6 +226,7 @@ static void release(struct classic_mem *m, void *block)
 #define HS_PURGEABLE 0x40
 #define HS_CARBON_BITS 0xA0  /* locked and resource: the bits CarbonCore keeps */
 #define NIL_HANDLE_ERR (-109)
+#define CLASSIC_UNIMP_ERR (-4)  /* unimpErr */
 
 static size_t purge_find(const struct classic_mem *m, const void *h)
 {
@@ -420,6 +421,88 @@ void classic_SetHandleSize(void *h, int32_t size)
 	sync_zone(m);
 }
 
+/* The charge accounting of SetHandleSize for the calls that change a handle's block as a whole: ReallocateHandle gives an empty handle
+   a block of `size` bytes, EmptyHandle frees the block (size 0). change runs CarbonCore's routine; nothing is charged if it failed. */
+static void change_block(void *h, int32_t size, void (*change)(const struct classic_carbon *, void *, int32_t))
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
+	struct classic_mem_block cur;
+	struct classic_mem_block next;
+
+	if (b) {
+		cur = *b;
+	} else {  /* a handle Carbon made for itself: charged for what it grows past its size now */
+		int32_t old = c->handle_size(c->ctx, h);
+
+		cur = (struct classic_mem_block){ .block = h, .size = old < 0 ? 0 : old, .base = old < 0 ? 0 : old };
+	}
+	next = cur;
+	next.size = size;
+	if (charge(&next) > charge(&cur) && charge(&next) - charge(&cur) > m->limit - m->used) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return;
+	}
+	change(c, h, size);
+	if (c->mem_error(c->ctx) != 0)
+		return;
+	m->used = m->used - charge(&cur) + charge(&next);
+	if (b)
+		*b = next;
+	else if (charge(&next))
+		classic_blocks_insert(&m->blocks, next);
+	sync_zone(m);
+}
+
+static void carbon_reallocate(const struct classic_carbon *c, void *h, int32_t size)
+{
+	c->reallocate_handle(c->ctx, h, size);
+}
+
+static void carbon_empty(const struct classic_carbon *c, void *h, int32_t size)
+{
+	(void)size;
+	c->empty_handle(c->ctx, h);
+}
+
+/* ReallocateHandle and EmptyHandle (Inside Macintosh: Memory, Memory Manager, "Allocating and Releasing Relocatable Blocks"): an empty handle
+   gets a block of the size, and a block is freed and its handle left empty. A resource handle of a 24-bit application keeps its Carbon
+   handle behind it (classic_reshandle.h): the zone handle is the program's, so the Carbon one is not touched. */
+void classic_ReallocateHandle(void *h, int32_t size)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_reallocate_handle(m->zone, guest(m, h), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->reallocate_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, size, carbon_reallocate);
+}
+
+void classic_EmptyHandle(void *h)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_empty_handle(m->zone, guest(m, h));
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->empty_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, 0, carbon_empty);
+}
+
 /* ---- zones and reports ---- */
 
 void *classic_GetZone(void)
@@ -542,6 +625,174 @@ int32_t classic_CompactMemSys(int32_t needed)
 		return zone_op(classic_zone_compact, needed);
 	(void)needed;
 	return room(1);
+}
+
+
+/* ---- the rest of the Memory Manager's reports and blocks ---- */
+
+#define HS_LOCKED 0x80
+
+static int32_t max_block(int sys)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		int32_t r = classic_zone_max_block(m->zone);
+
+		set_err(m, m->zone->err);
+		return r;
+	}
+	return room(sys);
+}
+
+int32_t classic_MaxBlock(void) { return max_block(0); }
+int32_t classic_MaxBlockSys(void) { return max_block(1); }
+
+static void purge_space(int sys, int32_t *total, int32_t *contig)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_purge_space(m->zone, total, contig);
+		set_err(m, m->zone->err);
+		return;
+	}
+	/* nothing is purgeable here, so a purge frees nothing more than what is free: the room under the cap, in one block */
+	*total = *contig = room(sys);
+}
+
+void classic_PurgeSpace(int32_t *total, int32_t *contig) { purge_space(0, total, contig); }
+void classic_PurgeSpaceSys(int32_t *total, int32_t *contig) { purge_space(1, total, contig); }
+
+/* The zone of a block: the system zone for a block made as the system's (32-bit addressing keeps that), else the application zone. A NIL or
+   invalid block gives NIL and the Memory Manager error. */
+static void *zone_of(void *block, int handle)
+{
+	struct classic_mem *m = heap();
+	const struct classic_mem_block *b;
+
+	if (m->zone) {
+		int ok = handle ? classic_zone_get_state(m->zone, guest(m, block)) >= 0 : classic_zone_ptr_size(m->zone, guest(m, block)) >= 0;
+
+		set_err(m, m->zone->err);
+		return ok ? m->app_zone : NULL;
+	}
+	if (block == NULL) {
+		set_err(m, NIL_HANDLE_ERR);
+		return NULL;
+	}
+	b = classic_blocks_find(&m->blocks, block);
+	set_err(m, 0);
+	return b && b->sys ? m->sys_zone : m->app_zone;
+}
+
+void *classic_HandleZone(void *h) { return zone_of(h, 1); }
+void *classic_PtrZone(void *p) { return zone_of(p, 0); }
+
+void classic_SetPtrSize(void *p, int32_t size)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b;
+	struct classic_mem_block next;
+
+	if (m->zone) {
+		classic_zone_set_ptr_size(m->zone, guest(m, p), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!c->set_ptr_size) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	b = classic_blocks_find(&m->blocks, p);
+	if (b) {
+		next = *b;
+		next.size = size;
+		if (charge(&next) > charge(b) && charge(&next) - charge(b) > m->limit - m->used) {
+			set_err(m, CLASSIC_MEM_FULL);
+			return;
+		}
+	}
+	c->set_ptr_size(c->ctx, p, size);
+	if (c->mem_error(c->ctx) != 0 || !b)
+		return;
+	m->used = m->used - charge(b) + charge(&next);
+	*b = next;
+	sync_zone(m);
+}
+
+void *classic_NewEmptyHandle(void)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+
+	if (m->zone) {
+		uint32_t at = classic_zone_new_empty_handle(m->zone);
+
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return at ? cg_host(m->env, at) : NULL;
+	}
+	if (!c->new_empty_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return NULL;
+	}
+	return c->new_empty_handle(c->ctx);
+}
+
+/* Temporary memory: the system heap's blocks, so that the partition is not charged for them */
+void *classic_TempNewHandle(int32_t size, int16_t *err)
+{
+	void *h = make(size, 0, 1, 1);
+
+	*err = heap()->carbon->mem_error(heap()->carbon->ctx);
+	return h;
+}
+
+void classic_TempDisposeHandle(void *h, int16_t *err)
+{
+	classic_DisposeHandle(h);
+	*err = heap()->carbon->mem_error(heap()->carbon->ctx);
+}
+
+void classic_TempHLock(void *h, int16_t *err)
+{
+	struct classic_mem *m = heap();
+	int8_t state = classic_HGetState(h);
+
+	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
+		classic_HSetState(h, (int8_t)((uint8_t)state | HS_LOCKED));
+		*err = m->carbon->mem_error(m->carbon->ctx);
+	}
+}
+
+void classic_TempHUnlock(void *h, int16_t *err)
+{
+	struct classic_mem *m = heap();
+	int8_t state = classic_HGetState(h);
+
+	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
+		classic_HSetState(h, (int8_t)((uint8_t)state & ~HS_LOCKED));
+		*err = m->carbon->mem_error(m->carbon->ctx);
+	}
+}
+
+int32_t classic_TempFreeMem(void) { return room(1); }
+
+int32_t classic_TempMaxMem(int32_t *grow)
+{
+	*grow = 0;
+	return max_block(1);
+}
+
+void *classic_TempTopMem(void)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, 0);
+	return cg_host(m->env, classic_LMGetApplLimit(m->lm));
 }
 
 /* 32-bit addressing: nothing is purged, as blocks are never purgeable here and the heap does not fill before the cap. In a zone,

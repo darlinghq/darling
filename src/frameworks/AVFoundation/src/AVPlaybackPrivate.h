@@ -27,6 +27,7 @@
 #import <AVFoundation/AVAssetInternal.h>
 #import <AVFoundation/AVAssetTrack.h>
 #import <AVFoundation/AVAssetTrackInternal.h>
+#import <AVFoundation/AVMetadataItem.h>
 #import <AVFoundation/AVPlayer.h>
 #import <AVFoundation/AVPlayerInternal.h>
 #import <AVFoundation/AVPlayerItem.h>
@@ -50,6 +51,15 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
 @interface AVAsset (AVPlaybackPrivate)
 - (AVAssetInternal *)_internal;
+@end
+
+@interface AVAsset (AVMetadataPrivate)
+// The items of the ISO user data format (the children of moov/udta), in file order; empty if none.
+- (NSArray *)_isoUserDataItems;
+@end
+
+@interface AVMetadataItem (AVMetadataPrivate)
+- (instancetype)_initWithUserDataType:(uint32_t)type payload:(NSData *)payload;
 @end
 
 @interface AVAssetTrack (AVPlaybackPrivate)

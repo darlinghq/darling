@@ -238,6 +238,23 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height)
 	return lm_from_carbon(env, args, result, "LMGetMBarHeight", "GetMBarHeight");
 }
 
+/* LMGetKeyThresh and LMGetKeyRepThresh: the low-memory globals KeyThresh and KeyRepThresh, the keyboard repeat delay and the repeat interval in
+   ticks. Darling has no key repeat setting of this form, so they are the values Mac OS X 10.14.4 (i386) answers on a default account: 30 and 5
+   (observed by calling the Carbon accessors; the user's key repeat settings change them on a Mac). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_thresh)
+{
+	(void)env; (void)args;
+	*result = 30;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_rep_thresh)
+{
+	(void)env; (void)args;
+	*result = 5;
+	return NULL;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device)
 {
 	return lm_from_carbon(env, args, result, "LMGetMainDevice", "GetMainDevice");
@@ -315,10 +332,31 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
 	return os_event(env, args, result, "OSEventAvail", 0);
 }
 
+/* GetAuxWin(theWindow, VAR awHndl): Boolean. A Boolean is the low byte of r3 (Color Window Manager; the answer is the classic layer's) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_aux_win)
+{
+	uint32_t answer = 0;
+	NEED_CLASSIC("GetAuxWin");
+
+	m = classic_tb_get_aux_win(tb, &ce, args[0], args[1], &answer);
+	*result = answer & 0xFFu;
+	return m;
+}
+
 /* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
 CFM_TOOLBOX_ROUTINE(cfm_tb_handle_zone)
 {
 	NEED_CLASSIC("HandleZone");
+
+	(void)args;
+	*result = classic_tb_get_zone(tb);
+	return NULL;
+}
+
+/* PtrZone(p): the zone of a pointer; the process has the one zone of the classic layer, as for HandleZone */
+CFM_TOOLBOX_ROUTINE(cfm_tb_ptr_zone)
+{
+	NEED_CLASSIC("PtrZone");
 
 	(void)args;
 	*result = classic_tb_get_zone(tb);
@@ -442,6 +480,9 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open) { return file_call(env, args, result, "FSOpe
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete) { return file_call(env, args, result, "FSDelete", CLASSIC_TB_FSDELETE); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo) { return file_call(env, args, result, "GetFInfo", CLASSIC_TB_GETFINFO); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo) { return file_call(env, args, result, "SetFInfo", CLASSIC_TB_SETFINFO); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_rename) { return file_call(env, args, result, "Rename", CLASSIC_TB_RENAME); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_flock) { return file_call(env, args, result, "SetFLock", CLASSIC_TB_SETFLOCK); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_rst_flock) { return file_call(env, args, result, "RstFLock", CLASSIC_TB_RSTFLOCK); }
 
 /* ---- Standard File Package (Classic/classic_stdfile.h) ----
    The records and strings are in guest memory, which is host memory in a PowerPC process (the routines that call a procedure pointer need
@@ -539,6 +580,48 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file)
 	return sf_put(env, args, "SFPPutFile", 1);
 }
 
+/* CustomGetFile(fileFilter, numTypes, typeList, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr) and
+   CustomPutFile(prompt, defaultName, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr): the parameters past the
+   eighth are on the stack (cfm_bridge_stack_args); a caller that has none to give (a host without the gate) is refused by name. yourDataPtr is a
+   value for the program's own procedures and goes through as it is. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_get_file)
+{
+	void *types, *reply, *filter, *hook, *modal, *active, *activate;
+	const uint32_t *stack = cfm_bridge_stack_args(args);
+	const char *m;
+
+	(void)result;
+	if (stack == NULL)
+		return refusal("CustomGetFile", "the parameters on the stack are not available to this caller");
+	if ((m = sf_pointer(env, "CustomGetFile", args[2], 16, 1, &types)) != NULL
+		|| (m = sf_pointer(env, "CustomGetFile", args[3], 74, 0, &reply)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", args[0], &filter)) != NULL || (m = sf_proc(env, "CustomGetFile", args[6], &hook)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", args[7], &modal)) != NULL || (m = sf_pointer(env, "CustomGetFile", stack[0], 2, 1, &active)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", stack[1], &activate)) != NULL)
+		return m;
+	classic_sf_CustomGetFile(filter, (int16_t)low16(args[1]), types, reply, (int16_t)low16(args[4]), args[5], hook, modal, active, activate,
+		(void *)(uintptr_t)stack[2]);
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_put_file)
+{
+	void *prompt, *name, *reply, *hook, *modal, *active, *activate;
+	const uint32_t *stack = cfm_bridge_stack_args(args);
+	const char *m;
+
+	(void)result;
+	if (stack == NULL)
+		return refusal("CustomPutFile", "the parameters on the stack are not available to this caller");
+	if ((m = sf_pointer(env, "CustomPutFile", args[0], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, "CustomPutFile", args[1], 1, 1, &name)) != NULL
+		|| (m = sf_pointer(env, "CustomPutFile", args[2], 74, 0, &reply)) != NULL || (m = sf_proc(env, "CustomPutFile", args[5], &hook)) != NULL
+		|| (m = sf_proc(env, "CustomPutFile", args[6], &modal)) != NULL || (m = sf_pointer(env, "CustomPutFile", args[7], 2, 1, &active)) != NULL
+		|| (m = sf_proc(env, "CustomPutFile", stack[0], &activate)) != NULL)
+		return m;
+	classic_sf_CustomPutFile(prompt, name, reply, (int16_t)low16(args[3]), args[4], hook, modal, active, activate, (void *)(uintptr_t)stack[1]);
+	return NULL;
+}
+
 /* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
 {
@@ -602,6 +685,25 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 CFM_TOOLBOX_ROUTINE(cfm_tb_vremove)
 {
 	NEED_CLASSIC("VRemove");
+
+	m = classic_tb_vremove(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vinstall)
+{
+	NEED_CLASSIC("SlotVInstall");
+
+	/* the slot VBL queue is the system VBL queue, whatever the slot (GUESS C108, as for 68K code) */
+	m = classic_tb_vinstall(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vremove)
+{
+	NEED_CLASSIC("SlotVRemove");
 
 	m = classic_tb_vremove(tb, &ce, args[0], &err);
 	os_err(result, err);

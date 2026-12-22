@@ -30,6 +30,10 @@ struct UINibEncoderState;
 // An encode message this class does not implement raises NSInvalidArchiveOperationException; any
 // other selector it does not implement goes to the stub handler (it does nothing and answers zero).
 @interface UINibEncoder : NSCoder {
+@public
+    // The data the archive is written to, as set by -initForWritingWithMutableData:. Xcode reads it directly (the
+    // instance variable symbol is imported); macOS 26.1 types it NSMutableData (probe X83b).
+    NSMutableData *data;
 @private
     // Private state; declared here because the i386 legacy ABI has no @implementation ivars.
     struct UINibEncoderState *_s;

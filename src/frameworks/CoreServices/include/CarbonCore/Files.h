@@ -215,7 +215,8 @@ enum {
 	kFSVolFlagDefaultVolumeMask = 0x0020,
 	kFSVolFlagFilesOpenMask = 0x0040,
 	kFSVolFlagHardwareLockedMask = 0x0080,
-	kFSVolFlagJournalingActiveMask = 0x4000
+	kFSVolFlagJournalingActiveMask = 0x4000,
+	kFSVolFlagSoftwareLockedMask = 0x8000
 };
 
 enum {
@@ -934,6 +935,7 @@ OSErr PBDeleteFileIDRefSync(HParmBlkPtr paramBlock);
 OSErr PBDTGetPath(DTPBPtr paramBlock);
 OSErr PBDTOpenInform(DTPBPtr paramBlock);
 OSErr PBDTGetIconSync(DTPBPtr paramBlock);
+OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock);
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock);
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock);
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock);

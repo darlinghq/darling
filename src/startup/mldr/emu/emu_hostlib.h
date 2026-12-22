@@ -85,6 +85,7 @@ enum emu_hl_field_ann {
 	EMU_HL_FA_NONE,
 	EMU_HL_FA_COUNT_FIELD,  // a pointer to an array whose length is the field with index `count` of the same struct
 	EMU_HL_FA_COUNT_CONST,  // ... whose length is `count`
+	EMU_HL_FA_COUNT_PRODUCT, // ... whose length is the product of two sibling fields: the indexes are in the low and the high 16 bits of `count`
 	EMU_HL_FA_STRING,       // a char pointer to a NUL-terminated string
 	EMU_HL_FA_GUEST_WRITES, // a field of a hostowned struct that the guest may set (client data): carried over to the host
 };

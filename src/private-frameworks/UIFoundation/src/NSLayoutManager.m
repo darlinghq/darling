@@ -30,6 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSShadow.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSRaise.h>
@@ -219,6 +220,26 @@ static BOOL typesetterLaysOutParts(NSTypesetter *typesetter) {
            imp == [NSTypesetter_concrete instanceMethodForSelector: layout];
 }
 
+// Custom typesetter subclasses overriding line-fragment geometry or spacing hooks may adjust
+// later paragraphs based on line count or row geometry, so incremental fragment shifting skips them.
+static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
+    Class base = [typesetter isKindOfClass: [NSATSTypesetter class]] ? [NSATSTypesetter class]
+            : ([typesetter isKindOfClass: [NSTypesetter_concrete class]] ? [NSTypesetter_concrete class]
+                                                                          : [NSTypesetter class]);
+    SEL sels[4] = {
+        @selector(getLineFragmentRect:usedRect:remainingRect:forStartingGlyphAtIndex:proposedRect:lineSpacing:paragraphSpacingBefore:paragraphSpacingAfter:),
+        @selector(paragraphSpacingBeforeGlyphAtIndex:withProposedLineFragmentRect:),
+        @selector(paragraphSpacingAfterGlyphAtIndex:withProposedLineFragmentRect:),
+        @selector(lineSpacingAfterGlyphAtIndex:withProposedLineFragmentRect:),
+    };
+    int i;
+    for (i = 0; i < 4; i++) {
+        if ([typesetter methodForSelector: sels[i]] != [base instanceMethodForSelector: sels[i]])
+            return YES;
+    }
+    return NO;
+}
+
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
@@ -391,21 +412,27 @@ static BOOL typesetterLaysOutParts(NSTypesetter *typesetter) {
     if ([layoutManagers indexOfObjectIdenticalTo: self] == NSNotFound)
         [layoutManagers addObject: self];
 
-    NSUInteger length = [textStorage length];
     for (NSLayoutManager *layoutManager in layoutManagers) {
         [textStorage addLayoutManager: layoutManager];
         [oldStorage removeLayoutManager: layoutManager];
-        for (NSTextContainer *container in [layoutManager textContainers]) {
-            NSTextView *textView = [container textView];
-            [textView _setTextStorage: textStorage];
-            NSRange selection = [textView selectedRange];
-            if (textView && NSMaxRange(selection) > length)
-                [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
-        }
-        [layoutManager invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
-        [layoutManager _sizeTextViews];
+        [layoutManager _updateTextViewsForTextStorage: textStorage];
     }
     [oldStorage release];
+}
+
+- (void) _updateTextViewsForTextStorage: (NSTextStorage *) textStorage {
+    NSUInteger length = [textStorage length];
+    for (NSTextContainer *container in [self textContainers]) {
+        NSTextView *textView = [container textView];
+        [textView _setTextStorage: textStorage];
+        NSRange selection = [textView selectedRange];
+        if (textView && NSMaxRange(selection) > length)
+            [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
+    }
+    [self invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
+    // sizeToFit measures the text: with no storage there is none to measure.
+    if (textStorage != nil)
+        [self _sizeTextViews];
 }
 
 - (void) setGlyphGenerator: (NSGlyphGenerator *) generator {
@@ -1537,6 +1564,7 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     NSTextContainer *container = [_textContainers count] > 0 ? [_textContainers objectAtIndex: 0] : nil;
     BOOL patchable = oldEnd > (NSInteger) start && (NSUInteger) oldEnd < laidEnd && end - start <= MAX_EAGER_RELAYOUT_GLYPHS &&
             last < NSCountRangeEntries(_glyphFragments) && typesetterLaysOutParts(_typesetter) &&
+            !typesetterOverridesGeometryOrSpacing(_typesetter) &&
             ![_typesetter _hasPerGlyphData] && container != nil && [container class] == [NSTextContainer class] &&
             [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0;
     if (patchable) {
@@ -2914,6 +2942,14 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                    // size is at max length*2 on Cocotron
     NSInteger packedGlyphsLength = NSConvertGlyphsToPackedGlyphs(
             glyphs, length, NSNativeShortGlyphPacking, packedGlyphs);
+
+    // The run's NSShadowAttributeName shadow is in effect while its glyphs are shown, and only then.
+    NSShadow *shadow = [attributes objectForKey: NSShadowAttributeName];
+    CGContextRef shadowContext = shadow != nil ? _UIFoundationCurrentCGContext() : NULL;
+    if (shadowContext != NULL) {
+        CGContextSaveGState(shadowContext);
+        [shadow set];
+    }
     [self showPackedGlyphs: packedGlyphs
                         length: packedGlyphsLength
                     glyphRange: range
@@ -2921,6 +2957,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                           font: font
                          color: color
             printingAdjustment: NSZeroSize];
+    if (shadowContext != NULL)
+        CGContextRestoreGState(shadowContext);
 
     NSRange glyphRange = range;
 
@@ -2982,9 +3020,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     frame.size = [cell cellSize];
     frame.origin.x = point.x + baselineOffset.x;
 
-    NSTextView *textView = [self textViewForBeginningOfSelection];
-    if ([textView isFlipped])
-        frame.origin.y = point.y + baselineOffset.y - frame.size.height;
+    // _drawGlyphsForSubGlyphRange: computes `point` using _UIFoundationCurrentContextIsFlipped()
+    // (including NSStringDrawer / NSTextField, where textView is nil). Positive baselineOffset.y
+    // raises the cell above the baseline, which decreases y in a flipped context.
+    if (_UIFoundationCurrentContextIsFlipped())
+        frame.origin.y = point.y - baselineOffset.y - frame.size.height;
     else
         frame.origin.y = point.y + baselineOffset.y;
 
@@ -3070,28 +3110,28 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     NSFont *runFont = NSFontAttributeInDictionary(attributes);
     if (runFont != nil) {
         NSRange fragmentGlyphs;
-        NSRect lineFragment =
-            [self lineFragmentRectForGlyphAtIndex: range.location effectiveRange: &fragmentGlyphs];
+        NSRect lineUsed =
+            [self lineFragmentUsedRectForGlyphAtIndex: range.location effectiveRange: &fragmentGlyphs];
         CGFloat fontHeight = ceilf([runFont defaultLineHeightForFont]);
-        // The typesetter creates one fragment per run of one font, so widen the range to every
-        // fragment of the same line: the same container, the same top and the same height.
+        // Widen across every fragment of the same line using usedRect (last fragment's
+        // lineFragmentRect includes paragraphSpacingBefore/After while usedRect shares origin.y/height).
         NSUInteger glyphCount = [self numberOfGlyphs];
         NSTextContainer *lineContainer = [self textContainerForGlyphAtIndex: range.location
                                                              effectiveRange: NULL];
         while (fragmentGlyphs.location > 0) {
             NSRange previous;
-            NSRect rect = [self lineFragmentRectForGlyphAtIndex: fragmentGlyphs.location - 1
-                                                 effectiveRange: &previous];
-            if (rect.origin.y != lineFragment.origin.y || rect.size.height != lineFragment.size.height ||
+            NSRect rect = [self lineFragmentUsedRectForGlyphAtIndex: fragmentGlyphs.location - 1
+                                                     effectiveRange: &previous];
+            if (rect.origin.y != lineUsed.origin.y || rect.size.height != lineUsed.size.height ||
                 [self textContainerForGlyphAtIndex: previous.location effectiveRange: NULL] != lineContainer)
                 break;
             fragmentGlyphs = NSUnionRange(fragmentGlyphs, previous);
         }
         while (NSMaxRange(fragmentGlyphs) < glyphCount) {
             NSRange next;
-            NSRect rect = [self lineFragmentRectForGlyphAtIndex: NSMaxRange(fragmentGlyphs)
-                                                 effectiveRange: &next];
-            if (rect.origin.y != lineFragment.origin.y || rect.size.height != lineFragment.size.height ||
+            NSRect rect = [self lineFragmentUsedRectForGlyphAtIndex: NSMaxRange(fragmentGlyphs)
+                                                     effectiveRange: &next];
+            if (rect.origin.y != lineUsed.origin.y || rect.size.height != lineUsed.size.height ||
                 [self textContainerForGlyphAtIndex: next.location effectiveRange: NULL] != lineContainer)
                 break;
             fragmentGlyphs = NSUnionRange(fragmentGlyphs, next);
@@ -3099,21 +3139,37 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSRange fragmentChars = [self characterRangeForGlyphRange: fragmentGlyphs
                                                  actualGlyphRange: NULL];
         NSTextStorage *storage = [self textStorage];
+        BOOL hasAttachment = (attachment != nil);
+        CGFloat attachmentMaxHeight = fontHeight;
         NSUInteger charIndex = fragmentChars.location;
         while (storage != nil && charIndex < NSMaxRange(fragmentChars) &&
                charIndex < [storage length]) {
-            NSRange fontRange;
-            NSFont *lineFont = [storage attribute: NSFontAttributeName
-                                          atIndex: charIndex
-                            longestEffectiveRange: &fontRange
-                                          inRange: fragmentChars];
+            NSRange attrRange;
+            NSDictionary *charAttrs = [storage attributesAtIndex: charIndex
+                                           longestEffectiveRange: &attrRange
+                                                         inRange: fragmentChars];
+            NSFont *lineFont = [charAttrs objectForKey: NSFontAttributeName];
             if (lineFont != nil)
                 fontHeight = MAX(fontHeight, ceilf([lineFont defaultLineHeightForFont]));
-            charIndex = NSMaxRange(fontRange);
+            NSTextAttachment *lineAtt = [charAttrs objectForKey: NSAttachmentAttributeName];
+            if (lineAtt != nil) {
+                hasAttachment = YES;
+                CGFloat cellH = [[lineAtt attachmentCell] cellSize].height;
+                if (cellH > attachmentMaxHeight)
+                    attachmentMaxHeight = cellH;
+            }
+            charIndex = NSMaxRange(attrRange);
         }
-        CGFloat extra = lineFragment.size.height - fontHeight;
-        if (extra > 0)
-            point.y += isFlipped ? extra : -extra;
+        if (hasAttachment) {
+            for (NSUInteger g = fragmentGlyphs.location; g < NSMaxRange(fragmentGlyphs); g++) {
+                NSSize attSize = [self attachmentSizeForGlyphAtIndex: g];
+                if (attSize.height > attachmentMaxHeight)
+                    attachmentMaxHeight = attSize.height;
+            }
+            CGFloat extra = MIN(attachmentMaxHeight, lineUsed.size.height) - fontHeight;
+            if (extra > 0)
+                point.y += isFlipped ? extra : -extra;
+        }
     }
 
     if (attachment != nil) {

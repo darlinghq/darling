@@ -214,6 +214,29 @@ static UTType *UTRuntimeDeclaredType(NSString *identifier)
 	return UTRuntimeDeclaredType(identifier);
 }
 
+// QUIRK: +[UTType _typeWithDeviceModelCode:] is a private class method called by Xcode
+// (+[DVTDevice modelUTIFromModelCode:]). Not documented. Evidence (black-box observation on
+// macOS 26.1, arm64, tier 2, probe x42-device-model-uttype.m): resolves declared device types
+// matching tag class "com.apple.device-model-code", falls back to the declared "com.apple.device"
+// type (never nil and never dynamic) for unknown or empty model codes, and raises
+// NSInternalInconsistencyException ("Invalid parameter not satisfying: modelCode != nil") for nil.
+// Test: tests/src/uttype_conformance_and_tags.m (quirk_device_model_code section).
++ (UTType *)_typeWithDeviceModelCode:(NSString *)modelCode
+{
+	if (modelCode == nil)
+		[NSException raise: NSInternalInconsistencyException
+		            format: @"Invalid parameter not satisfying: modelCode != nil"];
+	if ([modelCode isKindOfClass: [NSString class]] && [modelCode length] > 0) {
+		UTType *device = UTTypeLookup(@"public.device", YES);
+		UTType *found = [self typeWithTag: modelCode
+		                         tagClass: @"com.apple.device-model-code"
+		                 conformingToType: device];
+		if (found != nil && [found isDeclared])
+			return found;
+	}
+	return UTRuntimeDeclaredType(@"com.apple.device");
+}
+
 - (NSString *)identifier
 {
 	return _identifier;

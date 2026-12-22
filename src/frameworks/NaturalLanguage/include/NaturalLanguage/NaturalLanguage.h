@@ -20,10 +20,12 @@
 #ifndef _NATURALLANGUAGE_H_
 #define _NATURALLANGUAGE_H_
 
-#import <NaturalLanguage/NLLanguage.h>
-#import <NaturalLanguage/NLTokenizer.h>
-#import <NaturalLanguage/NLTagger.h>
-#import <NaturalLanguage/NLLanguageRecognizer.h>
+#import <NaturalLanguage/NLContextualEmbedding.h>
 #import <NaturalLanguage/NLEmbedding.h>
+#import <NaturalLanguage/NLLanguage.h>
+#import <NaturalLanguage/NLLanguageRecognizer.h>
+#import <NaturalLanguage/NLScript.h>
+#import <NaturalLanguage/NLTagger.h>
+#import <NaturalLanguage/NLTokenizer.h>
 
 #endif

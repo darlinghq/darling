@@ -50,6 +50,7 @@
 #include <sys/param.h>
 #include <sys/uio.h>
 #include <syslog.h>
+#include <sysexits.h>
 #include <setjmp.h>
 #include <pwd.h>
 #include <grp.h>

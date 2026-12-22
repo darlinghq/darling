@@ -17,12 +17,21 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface MADownloadOptions : NSObject
+@interface MADownloadOptions : NSObject {
+@private
+	BOOL _discretionary;
+	BOOL _allowsCellularAccess;
+	BOOL _allowsExpensiveAccess;
+	NSInteger _timeoutIntervalForResource;
+	NSMutableDictionary<NSString *, id> *_additionalServerParams;
+}
 
-// i know `readwrite` isn't necessary, but i hate seeing the empty parentheses
-@property (readwrite) BOOL discretionary;
-@property (readwrite) BOOL allowsCellularAccess;
+@property (nonatomic, assign) BOOL discretionary;
+@property (nonatomic, assign) BOOL allowsCellularAccess;
+@property (nonatomic, assign) BOOL allowsExpensiveAccess;
+@property (nonatomic, assign) NSInteger timeoutIntervalForResource;
+@property (nonatomic, retain) NSMutableDictionary<NSString *, id> *additionalServerParams;
 
 @end

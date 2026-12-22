@@ -14,14 +14,16 @@ seg1_start:
 	.long 3				| number of transition vectors: main, callback, selector function
 	.long 0, 0, 0, 0, 0		| reserved
 
-| main, the fragment's main entry (CG20: through a vector). Checks fifteen things and returns PASS_ALL in D0 when all hold.
+| main, the fragment's main entry (CG20: through a vector). Checks nineteen things and returns PASS_ALL in D0 when all hold.
 main:
 	.if main - seg1_start != SEG1_MAIN
 	.err
 	.endif
 	movea.l (a1),a5			| external entry
-	link a6,#-52			| -12 the caller's A5, -16 the window, -20 and -24 the Appearance results, -32 the window's Rect, -34 its title,
-					| -38 the menu bar's height, -42 IsThemeInColor's result slot, -46 and -50 the results of the two other routines
+	link a6,#-1652			| -12 the caller's A5, -16 the window, -20 and -24 the Appearance results, -32 the window's Rect, -34 its title,
+					| -38 the menu bar's height, -42 IsThemeInColor's result slot, -46 and -50 the results of the two other routines,
+					| -56, -60 and -64 the results of the three Navigation routines, -84 the NavReplyRecord (20 bytes), -1640 the options (1556),
+					| -1644, -1648 and -1652 the stack pointer's change across each Navigation call
 	move.l a5,-12(a6)
 
 	| 1. An A-line trap: FUNCTION BitXor(a, b: LONGINT): LONGINT, a Toolbox trap with a Pascal frame.
@@ -153,6 +155,49 @@ main:
 	movea.l -12(a6),a5
 	move.l (sp)+,-50(a6)
 
+	| 8. The three NavigationLib imports, all with the C frame (RT 5-5: the parameters pushed right to left, a fixed-argument callee pops
+	| them, the result in D0; A5 is cleared across each call): UInt32 NavLibraryVersion(void), OSErr NavGetDefaultDialogOptions(NavDialogOptions *)
+	| and OSErr NavDisposeReply(NavReplyRecord *) on a reply of zeros (nothing was chosen).
+	move.l sp,-1644(a6)
+	movea.l G_IMPORT_NVER(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.l d0,-56(a6)
+	move.l sp,d1
+	sub.l -1644(a6),d1
+	move.l d1,-1644(a6)		| the callee popped nothing: no argument
+	clr.l -1640(a6)
+	clr.l -1636(a6)			| the options' version and flags start as zeros
+	move.l sp,-1648(a6)
+	pea -1640(a6)
+	movea.l G_IMPORT_NOPT(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.l d0,-60(a6)
+	move.l sp,d1
+	sub.l -1648(a6),d1
+	move.l d1,-1648(a6)		| the callee popped its one long, so sp is where it was
+	clr.l -84(a6)
+	clr.l -80(a6)
+	clr.l -76(a6)
+	clr.l -72(a6)
+	clr.l -68(a6)
+	move.l sp,-1652(a6)
+	pea -84(a6)
+	movea.l G_IMPORT_NDISP(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.l d0,-64(a6)
+	move.l sp,d1
+	sub.l -1652(a6),d1
+	move.l d1,-1652(a6)
+
 	moveq #0,d2
 	cmpi.l #XOR_RESULT,G_R_XOR(a5)
 	bne.s 1f
@@ -207,7 +252,25 @@ main:
 14:	tst.l -50(a6)			| DrawThemeFocusRect returned noErr
 	bne.s 15f
 	bset #14,d2
-15:	move.l d2,d0
+15:	cmpi.l #NAV_VERSION,-56(a6)	| NavLibraryVersion gave the version the classic layer claims
+	bne.s 16f
+	bset #15,d2
+16:	tst.w -58(a6)			| NavGetDefaultDialogOptions returned noErr and wrote the default flags
+	bne.s 17f
+	cmpi.l #NAV_DEFAULT_FLAGS,-1638(a6)
+	bne.s 17f
+	bset #16,d2
+17:	tst.w -62(a6)			| NavDisposeReply of a zero reply returned noErr
+	bne.s 18f
+	bset #17,d2
+18:	tst.l -1644(a6)			| the stack is where it was after each of the three C calls: the callee popped what it must
+	bne.s 19f
+	tst.l -1648(a6)
+	bne.s 19f
+	tst.l -1652(a6)
+	bne.s 19f
+	bset #18,d2
+19:	move.l d2,d0
 	unlk a6
 	rts
 

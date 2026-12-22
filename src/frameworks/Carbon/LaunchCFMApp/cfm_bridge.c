@@ -3,13 +3,27 @@
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "cfm_adapt.h"
+#include "cfm_fragments.h"
 #include "cfm_libmap.h"
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
+
+static _Thread_local const uint32_t *gate_args;
+
+void cfm_bridge_set_stack_args(const uint32_t *args)
+{
+	gate_args = args;
+}
+
+const uint32_t *cfm_bridge_stack_args(const uint32_t *args)
+{
+	return args != NULL && args == gate_args ? args + 24 : NULL;
+}
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -140,6 +154,112 @@ static const char *call_trap(const struct cfm_bridge_env *env, const struct clas
 	return NULL;
 }
 
+static int guest_read(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	const struct cfm_bridge_env *env = ctx;
+	const uint8_t *p = env->guest(env->ctx, address, size);
+	uint32_t v = 0;
+	unsigned i;
+
+	if (p == NULL)
+		return 0;
+	for (i = 0; i < size; i++)
+		v = v << 8 | p[i];
+	*value = v;
+	return 1;
+}
+
+/* The fragments that static descriptors prepared (kFragmentNeedsPreparing), by the place of the container: a descriptor is called
+   again and again, and a container is prepared once. The headers of the container (up to 512 bytes: its header and section table)
+   are kept with the entry, so a container that a code resource's memory was reused for is prepared afresh. */
+enum { PREPARED_MAX = 32, PREPARED_KEY = 512 };
+static struct prepared {
+	uint32_t at, length, main_vector;
+	uint8_t key[PREPARED_KEY];
+} prepared[PREPARED_MAX];
+static unsigned prepared_count, prepared_next;
+static pthread_mutex_t prepared_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t prepared_main(uint32_t at, uint32_t length, const uint8_t *container)
+{
+	unsigned i, key = length < PREPARED_KEY ? length : PREPARED_KEY;
+	uint32_t vector = 0;
+
+	pthread_mutex_lock(&prepared_lock);
+	for (i = 0; i < prepared_count && vector == 0; i++)
+		if (prepared[i].at == at && prepared[i].length == length && memcmp(prepared[i].key, container, key) == 0)
+			vector = prepared[i].main_vector;
+	pthread_mutex_unlock(&prepared_lock);
+	return vector;
+}
+
+static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container, uint32_t vector)
+{
+	struct prepared *p;
+
+	pthread_mutex_lock(&prepared_lock);
+	if (prepared_count < PREPARED_MAX)
+		p = &prepared[prepared_count++];
+	else {
+		p = &prepared[prepared_next];
+		prepared_next = (prepared_next + 1) % PREPARED_MAX;
+	}
+	memset(p, 0, sizeof *p);
+	p->at = at; p->length = length; p->main_vector = vector;
+	memcpy(p->key, container, length < PREPARED_KEY ? length : PREPARED_KEY);
+	pthread_mutex_unlock(&prepared_lock);
+}
+
+/* CallUniversalProc of a static RoutineDescriptor: a descriptor that is data in a code resource or a fragment's data section and not one
+   that NewRoutineDescriptor made ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager, "Routine Descriptors" and "Routine
+   Flags"). The PowerPC record is the routine (the descriptor of a 68K routine alone was served earlier, by the 68K engine); its
+   procDescriptor, an offset from the descriptor when kProcDescriptorIsRelative is set, is the transition vector of the routine, or, when
+   kFragmentNeedsPreparing is set, a PEF container to prepare first, as GetMemFragment does, whose main symbol is the routine. The routine
+   is called with the record's procedure information. *handled is zero when upp is no descriptor at all. */
+static const char *call_static_descriptor(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, int *handled)
+{
+	static _Thread_local char message[240];
+	struct cfm_rd_record r;
+	uint32_t proc, vector, thunk, length, at;
+	const uint8_t *container;
+	enum cfm_mm_status st;
+
+	*handled = 0;
+	if (env->guest == NULL || !cfm_rd_parse(guest_read, (void *)env, args[0], CFM_ISA_POWERPC, &r))
+		return NULL;
+	*handled = 1;
+	if (r.isa != CFM_ISA_POWERPC)
+		return "CallUniversalProc: the descriptor holds a 68K routine only, and there is no 68K emulator here";
+	proc = cfm_rd_proc_address(args[0], &r);
+	vector = proc;
+	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING) {
+		struct cfm_connection *connection = NULL;
+		int16_t err;
+
+		length = cfm_pef_container_length(guest_read, (void *)env, proc);
+		container = length != 0 ? env->guest(env->ctx, proc, length) : NULL;
+		if (container == NULL)
+			return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
+		if ((vector = prepared_main(proc, length, container)) == 0) {
+			if (env->fragments == NULL)
+				return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
+			err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
+			if (err != CFM_FRAG_OK || at == 0) {
+				snprintf(message, sizeof message, err != CFM_FRAG_OK
+					? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
+					: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
+				return message;
+			}
+			vector = at;
+			prepared_add(proc, length, container, vector);
+		}
+	}
+	if (!cfm_upp_thunk(env->upp, vector, &thunk))
+		return "CallUniversalProc: out of memory for a routine descriptor";
+	st = cfm_call_universal(env->upp, env->call, env->ctx, thunk, r.proc_info, args + 2, result);
+	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
+}
+
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
@@ -155,6 +275,13 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
 		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
+	if (!cfm_upp_is_thunk(env->upp, args[0])) {
+		int handled;
+		const char *why = call_static_descriptor(env, args, result, &handled);
+
+		if (handled)
+			return why;
+	}
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
@@ -223,6 +350,24 @@ static const char *bundle_function_pointer(const struct cfm_bridge_env *env, con
 	return NULL;
 }
 
+/* A CFM PowerPC indirect call expects a transition vector, while CGL's Mach-O
+   dispatch table contains code addresses. AGL keeps a separate creation entry
+   point that presents its public CGLMacro.h prefix in the CFM ABI. */
+static const char *agl_create_context(const struct cfm_bridge_env *env,
+	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	static const char name[] = "_AGLCreateContextForCFM";
+	const struct cfm_library_group *group = cfm_library_group("OpenGLLibrary");
+	uint32_t function;
+
+	if (env->call == NULL || env->host == NULL)
+		return "aglCreateContext: this environment has no way to call AGL";
+	if (group == NULL || !cfm_lookup_in_group(env->host, group, name, &function))
+		return "aglCreateContext: AGL has no CFM context creator";
+	*result = env->call(env->ctx, function, args);
+	return NULL;
+}
+
 /* New<X>UPP(userRoutine) of the Carbon managers: Mach-O code calls the UPP it returns as a function, so the UPP of a PEF procedure
    is its reverse thunk (cfm_upp.h), the same one each time; a UPP that is already a thunk, and NULL, are returned as they are.
    Dispose<X>UPP does nothing with it (GUESS U2), as Darling's own UPP functions do nothing. */
@@ -237,8 +382,10 @@ static const char *new_upp(const struct cfm_bridge_env *env, const uint32_t args
 	return cfm_upp_thunk(env->upp, args[0], result) ? NULL : "New...UPP: no memory for the thunk of a procedure";
 }
 
-/* The library name of the routine that serves every New<X>UPP name, matched by cfm_bridge_find and by no import */
+/* The library names of the routines that serve every New<X>UPP and Dispose<X>UPP name, matched by
+   cfm_bridge_find and by no import. */
 #define NEW_UPP_LIBRARY "*"
+#define DISPOSE_UPP_LIBRARY "**"
 
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
@@ -256,12 +403,18 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
+	{ "OpenGLLibrary", "aglCreateContext", agl_create_context },
 	{ "CarbonLib", "SetPort", set_port },
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
 	{ "CarbonLib", "SetPortDialogPort", set_port_dialog_port },
 	{ "InterfaceLib", "SndSoundManagerVersion", cfm_tb_snd_sound_manager_version },
 	{ "InterfaceLib", "SPBVersion", cfm_tb_spb_version },
+	{ "InterfaceLib", "IUCompString", cfm_tb_iu_comp_string },
+	{ "InterfaceLib", "IUCompPString", cfm_tb_iu_comp_string },
+	{ "InterfaceLib", "IUEqualString", cfm_tb_iu_equal_string },
+	{ "InterfaceLib", "IUEqualPString", cfm_tb_iu_equal_string },
+	{ "InterfaceLib", "CloseDialog", cfm_tb_close_dialog },
 	{ "InterfaceLib", "EnableItem", cfm_tb_enable_item },
 	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
 	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
@@ -271,6 +424,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetWTitle", cfm_tb_get_wtitle },
 	{ "InterfaceLib", "UpdateDialog", cfm_tb_update_dialog },
 	{ "AppearanceLib", "SetControlFontStyle", cfm_tb_set_control_font_style },
+	{ "CarbonLib", "SetControlFontStyle", cfm_tb_set_control_font_style },
 	{ "InterfaceLib", "GetVRefNum", cfm_tb_get_vrefnum },
 	{ "InterfaceLib", "PBDTAddAPPLSync", cfm_tb_dt_add_appl },
 	{ "InterfaceLib", "PBDTAddIconSync", cfm_tb_dt_add_icon },
@@ -285,6 +439,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
+	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
 	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
@@ -336,8 +491,10 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DIBadMount", cfm_tb_di_bad_mount },
 	{ "InterfaceLib", "InitEditionPackVersion", cfm_tb_init_edition_pack_version },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
+	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
 	{ "InterfaceLib", "DeltaPoint", cfm_tb_delta_point },
+	{ "InterfaceLib", "HMGetHelpMenuHandle", cfm_tb_hm_get_help_menu_handle },
 	{ "InterfaceLib", "LMGetTEScrpHandle", cfm_tb_lm_get_te_scrp_handle },
 	{ "InterfaceLib", "LMSetTEScrpHandle", cfm_tb_lm_set_te_scrp_handle },
 	{ "InterfaceLib", "LMGetTEScrpLength", cfm_tb_lm_get_te_scrp_length },
@@ -348,6 +505,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetFCBSPtr", cfm_tb_lm_get_fcbs_ptr },
 	{ "InterfaceLib", "LMGetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetVCBQHdr", cfm_tb_get_vcb_q_hdr },
+	{ "InterfaceLib", "GetDrvQHdr", cfm_tb_get_drv_q_hdr },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
@@ -362,6 +520,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CRMGetIndToolName", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SndStartFilePlay", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SndStopFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndPauseFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndControl", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMGetProcID", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMChoose", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMNew", cfm_tb_return_zero },
@@ -404,7 +564,12 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "NetSprocketLib", "NSpReleaseAddressReference", cfm_tb_return_zero },
 	{ "InterfaceLib", "DeviceLoop", cfm_tb_device_loop },
 	{ "InterfaceLib", "LMGetMBarHeight", cfm_tb_lm_get_mbar_height },
+	{ "InterfaceLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
+	{ "InterfaceLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
+	{ "CarbonLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
+	{ "CarbonLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
+	{ "InterfaceLib", "LMGetApplZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
@@ -422,13 +587,22 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SFPutFile", cfm_tb_sf_put_file },
 	{ "InterfaceLib", "SFPGetFile", cfm_tb_sfp_get_file },
 	{ "InterfaceLib", "SFPPutFile", cfm_tb_sfp_put_file },
+	{ "InterfaceLib", "CustomGetFile", cfm_tb_custom_get_file },
+	{ "InterfaceLib", "CustomPutFile", cfm_tb_custom_put_file },
 	{ "InterfaceLib", "OpenDriver", cfm_tb_open_driver },
 	{ "InterfaceLib", "CloseDriver", cfm_tb_close_driver },
 	{ "InterfaceLib", "VInstall", cfm_tb_vinstall },
 	{ "InterfaceLib", "VRemove", cfm_tb_vremove },
+	{ "InterfaceLib", "SlotVInstall", cfm_tb_slot_vinstall },
+	{ "InterfaceLib", "SlotVRemove", cfm_tb_slot_vremove },
+	{ "InterfaceLib", "PtrZone", cfm_tb_ptr_zone },
+	{ "InterfaceLib", "Rename", cfm_tb_rename },
+	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
+	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
+	{ "InterfaceLib", "GetToolboxTrapAddress", cfm_tb_get_tool_trap_address },
 	{ "InterfaceLib", "GetOSTrapAddress", cfm_tb_get_os_trap_address },
 	{ "InterfaceLib", "SetToolTrapAddress", cfm_tb_set_tool_trap_address },
 	{ "InterfaceLib", "SetOSTrapAddress", cfm_tb_set_os_trap_address },
@@ -438,6 +612,11 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PaintOne", cfm_tb_paint_one },
 	{ "InterfaceLib", "PaintBehind", cfm_tb_paint_behind },
 	{ "InterfaceLib", "GetWMgrPort", cfm_tb_get_wmgr_port },
+	{ "InterfaceLib", "GetCWMgrPort", cfm_tb_get_wmgr_port },  /* the port is a CGrafPort on a system with Color QuickDraw (classic_windows.c) */
+	/* the debugger calls: no debugger is installed, so they return at once (GUESS C80, as DebugStr does) */
+	{ "InterfaceLib", "SysBreak", nothing_to_do },
+	{ "InterfaceLib", "SysBreakStr", nothing_to_do },
+	{ "InterfaceLib", "SysBreakFunc", nothing_to_do },
 	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
 	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },
 	{ "InterfaceLib", "MIDISignOut", cfm_tb_midi_nothing },
@@ -450,14 +629,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
+	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
 };
 
-/* Whether name is New<X>UPP */
-static int is_new_upp(const char *name)
+/* Whether name is prefix<X>UPP. */
+static int is_upp_name(const char *name, const char *prefix)
 {
 	size_t len = strlen(name);
+	size_t prefix_len = strlen(prefix);
 
-	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
+	return len >= prefix_len + 4 && strncmp(name, prefix, prefix_len) == 0 && strcmp(name + len - 3, "UPP") == 0;
 }
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
@@ -473,10 +654,11 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	/* the UPP constructors of the Toolbox libraries (the libraries whose images are CarbonLib's), of the Open Transport
 	   libraries (NewOTNotifyUPP and the others, whose procedures Open Transport calls back) and of QuickTime. A constructor
 	   that the images do not have is bridged too: its UPP is the thunk all the same. */
-	group = is_new_upp(name) ? cfm_library_group(library) : NULL;
+	group = (is_upp_name(name, "New") || is_upp_name(name, "Dispose")) ? cfm_library_group(library) : NULL;
 	if (group != NULL && (group == toolbox || group == ot || group == quicktime))
 		for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
-			if (strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+			if ((is_upp_name(name, "New") && strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+				|| (is_upp_name(name, "Dispose") && strcmp(routines[i].library, DISPOSE_UPP_LIBRARY) == 0))
 				return &routines[i];
 	return NULL;
 }

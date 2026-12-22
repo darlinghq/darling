@@ -260,6 +260,12 @@ OSStatus UnregisterAppearanceClient(void);
 // Sets the current port's background, pen or text color to a brush or text color, in the port's depth on a device
 // that is color or not; appearanceBadBrushIndexErr or appearanceBadTextColorIndexErr for an index not in the set
 OSStatus SetThemeBackground(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
+
+typedef struct OpaqueThemeDrawingState *ThemeDrawingState;
+OSStatus GetThemeDrawingState(ThemeDrawingState *outState);
+OSStatus SetThemeDrawingState(ThemeDrawingState inState, Boolean inDisposeNow);
+OSStatus DisposeThemeDrawingState(ThemeDrawingState inState);
+OSStatus NormalizeThemeDrawingState(void);
 OSStatus SetThemePen(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
 OSStatus SetThemeTextColor(ThemeTextColor inColor, SInt16 inDepth, Boolean inIsColorDevice);
 // Gives appearanceThemeHasNoAccents: only the platinum theme has accent colors
@@ -700,6 +706,17 @@ struct ThemeButtonDrawInfo {
 };
 typedef struct ThemeButtonDrawInfo      ThemeButtonDrawInfo;
 typedef ThemeButtonDrawInfo *           ThemeButtonDrawInfoPtr;
+#ifndef __LP64__
+typedef void (*ThemeEraseProcPtr)(const Rect *bounds, UInt32 eraseData, SInt16 depth, Boolean isColorDev);
+typedef ThemeEraseProcPtr ThemeEraseUPP;
+typedef void (*ThemeButtonDrawProcPtr)(const Rect *bounds, ThemeButtonKind kind,
+  const ThemeButtonDrawInfo *info, UInt32 userData, SInt16 depth, Boolean isColorDev);
+typedef ThemeButtonDrawProcPtr ThemeButtonDrawUPP;
+
+OSStatus DrawThemeButton(const Rect *inBounds, ThemeButtonKind inKind,
+  const ThemeButtonDrawInfo *inNewInfo, const ThemeButtonDrawInfo *inPrevInfo,
+  ThemeEraseUPP inEraseProc, ThemeButtonDrawUPP inLabelProc, UInt32 inUserData);
+#endif
 
 #pragma pack(pop)
 

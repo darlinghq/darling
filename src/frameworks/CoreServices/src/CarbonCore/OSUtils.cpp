@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <time.h>
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Timer.h>
 #include <stdint.h>
 #include <pthread.h>
@@ -113,13 +114,14 @@ void* deferredTaskThread(void*)
 		}
 		DeferredTask* task = q.tasks.front();
 		q.tasks.pop_front();
+		// a program's UPP: converted at the call (MixedModeCallable.h)
 		DeferredTaskUPP routine = task->dtAddr;
 		long param = task->dtParam;
 		// The task is out of the queue before it runs: it may install itself again
 		task->qType = 0;
 		lk.unlock();
 		if (routine)
-			routine(param);
+			(*_MixedModeCallableProc(routine))(param);
 		lk.lock();
 	}
 	return nullptr;
@@ -180,10 +182,9 @@ extern "C" void DisposeDeferredTaskUPP(DeferredTaskUPP userUPP)
 
 extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 {
-	(*userUPP)(dtParam);
+	(*_MixedModeCallableProc(userUPP))(dtParam);
 }
 
-#if !__LP64__
 // The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
 // with interrupts disabled)
 static std::mutex& queueLock()
@@ -192,7 +193,7 @@ static std::mutex& queueLock()
 	return lock;
 }
 
-void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
+extern "C" void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
 {
 	if (!qElement || !qHeader)
 		return;
@@ -206,7 +207,7 @@ void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
 	qHeader->qTail = element;
 }
 
-OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
+extern "C" OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 {
 	if (!qElement || !qHeader)
 		return qErr;
@@ -227,7 +228,6 @@ OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 	}
 	return qErr;
 }
-#endif
 
 // The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
 void ReadLocation(MachineLocation* loc)
@@ -244,3 +244,21 @@ void ReadLocation(MachineLocation* loc)
 	loc->longitude = 0;
 	loc->u.gmtDelta = (int32_t) delta;
 }
+
+#if !__LP64__
+// The Start Manager keeps the default video device in parameter RAM, which Darling does not have: the choice lives for the process,
+// and starts as "no default video device" (sdSlot 0, so that the first video device that is there is the one that is used).
+static DefVideoRec g_defaultVideo = { 0, 0 };
+
+void GetVideoDefault(DefVideoPtr paramBlock)
+{
+	if (paramBlock)
+		*paramBlock = g_defaultVideo;
+}
+
+void SetVideoDefault(DefVideoPtr paramBlock)
+{
+	if (paramBlock)
+		g_defaultVideo = *paramBlock;
+}
+#endif

@@ -41,6 +41,7 @@ typedef NS_ENUM(NSInteger, MADownLoadResult) {
 	MADownloadSuccessful = 0, // same here; success = 0
 	MADownloadDaemonNotReady = -1, // errors are usually negative
 };
+typedef MADownLoadResult MADownloadResult;
 
 // i'm not even sure if this is supposed to exist
 typedef NS_ENUM(NSInteger, MAAssetState) {
@@ -56,5 +57,9 @@ typedef NS_ENUM(NSInteger, MAAssetState) {
 
 @property () NSDictionary* attributes;
 @property () MAAssetState state;
+
++ (void)startCatalogDownload:(NSString *)assetType
+                     options:(MADownloadOptions *)options
+         completionWithError:(void (^)(MADownloadResult result, NSError *error))completion;
 
 @end

@@ -25,6 +25,7 @@ CONVERTED_NAMES = {"float", "double", "comp", "comp_t"}
 IM_ENUMS = {
     "GrafVerb": "IM I-153: (frame, paint, erase, invert, fill)",
     "DateForm": "IM I-504: (shortDate, longDate, abbrevDate)",
+    "TrapType": "IM: Operating System Utilities, Summary of the Trap Manager: (OSTrap, ToolTrap)",
     "LongDateField": "IM: Operating System Utilities 4-29 and 4-51",
     "StyledLineBreakCode": "IM: Text 5-27 and 5-81",
     "EditionOpenerVerb": "IM: Interapplication Communication 2-111 (Summary of the Edition Manager)",
@@ -33,11 +34,16 @@ IM_ENUMS = {
     "AEInteractionAllowed": "IM: Interapplication Communication 4-49 and 4-113 (AEInteractAllowed)",
 }
 # Pascal BOOLEAN is the predefined enumeration (false, true), one byte in storage (IM I-85), and its stack
-# slot holds the value in the high-order byte (IM I-91). The other one-byte ordinals are assumed to follow it:
-# a working assumption, listed in GUESS.tsv as pascal-enum1.
+# slot holds the value in the high-order byte (IM I-91). An enumeration of fewer than 128 elements is passed as a
+# byte too (IM: Operating System Utilities, Trap Manager, "About the Trap Manager"). Listed in GUESS.tsv as pascal-enum1.
 PASCAL_ENUM1_OFFSET = 0
-# A one-byte type that is neither named by IM's table nor an IM enumeration (ISAType, ...): low-order byte, as
-# for Byte, listed in GUESS.tsv as pascal-byte1.
+# A one-byte type that is neither Boolean, nor an IM enumeration, nor named by IM's table (ISAType, UInt8, SInt8, ...):
+# a word with the value in the low-order byte, as for Byte and SignedByte. IM: Operating System Utilities, Trap
+# Manager, "About the Trap Manager": Boolean, enumerations of fewer than 128 elements and subranges within -128..127
+# "are passed as signed byte values" (high-order byte), "Integer and, Char and all other enumerations and subranges
+# are passed as signed word values", so an unsigned byte (0..255) is a word. For a -128..127 subrange that page
+# contradicts itself: its Table 8-1 gives the row 16 bits. The table and IM I-91 (which names SignedByte) say word,
+# so every signed byte is a word here, SInt8 as SignedByte. Listed in GUESS.tsv as pascal-byte1.
 PASCAL_BYTE1_OFFSET = 1
 
 

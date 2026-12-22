@@ -19,6 +19,7 @@
 #import <IOSurface/IOSurfaceRef.h>
 #import <IOSurface/IOSurfaceObjC.h>
 
+const CFStringRef kIOSurfaceCreationProperties = CFSTR("CreationProperties");
 const CFStringRef kIOSurfaceAllocSize = CFSTR("IOSurfaceAllocSize");
 const CFStringRef kIOSurfaceWidth = CFSTR("IOSurfaceWidth");
 const CFStringRef kIOSurfaceHeight = CFSTR("IOSurfaceHeight");
@@ -80,3 +81,7 @@ IOSurfacePropertyKey IOSurfacePropertyKeyPixelFormat = @"IOSurfacePixelFormat";
 IOSurfacePropertyKey IOSurfacePropertyKeyPixelSizeCastingAllowed = @"IOSurfacePixelSizeCastingAllowed";
 IOSurfacePropertyKey IOSurfacePropertyAllocSizeKey = @"IOSurfaceAllocSize";
 
+
+// Values printed from the constants of macOS's own IOSurface; names from the public SDK headers.
+const CFStringRef kIOSurfaceContentHeadroom = CFSTR("IOSurfaceContentHeadroom");
+const CFStringRef kIOSurfaceICCProfile = CFSTR("IOSurfaceICCProfile");

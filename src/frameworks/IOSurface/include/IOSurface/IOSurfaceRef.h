@@ -6,7 +6,13 @@
 
 __BEGIN_DECLS
 
+// The guard is shared with <CoreGraphics/CGBase.h>, which declares the same opaque
+// pointer as the macOS SDK does, so that either include order works: an unguarded
+// second typedef is an error under -std=c99, where redefining one is not yet allowed.
+#ifndef __IOSURFACE_REF_DECLARED
+#define __IOSURFACE_REF_DECLARED
 typedef struct  __IOSurface *IOSurfaceRef;
+#endif
 
 
 extern const CFStringRef kIOSurfaceAllocSize;
@@ -81,6 +87,8 @@ typedef int32_t IOSurfaceSubsampling; enum {
 
 
 extern const CFStringRef kIOSurfaceSubsampling;
+extern const CFStringRef kIOSurfaceContentHeadroom;
+extern const CFStringRef kIOSurfaceICCProfile;
 
 CFTypeID IOSurfaceGetTypeID(void);
 

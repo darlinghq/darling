@@ -37,6 +37,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // libsystem_kernel fills with the Darwin TSD base. Both rewritten words keep
 // their position, so no branch or relocation in the image changes.
 //
+// Compilers also emit the AND into a different register, `and Xd, Xt, #~7`
+// (Xd != Xt, for example Bun on arm64). That form is rewritten as well, to
+//
+//     mrs Xt, TPIDR_EL0
+//     ldr Xd, [Xt, #slot]
+//
+// Xd gets the TSD base as on macOS. Xt is left holding the native thread
+// pointer instead of the raw TPIDRRO_EL0 value; the pointer is 8-byte aligned
+// so its low 3 bits are 0, and a later CPU number mask of Xt still yields the
+// valid CPU 0, the same as a lone TPIDRRO_EL0 read does today.
+//
 // A lone TPIDRRO_EL0 read (for example an older CPU number read, which masks
 // with #7) is left alone: it already yields zero, which is a valid CPU number.
 // CPU number reads from TPIDR_EL0 are handled further below.
@@ -54,6 +65,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define MLDR_A64_MRS_TPIDRRO_EL0     0xD53BD060u
 #define MLDR_A64_MRS_TPIDR_EL0       0xD53BD040u
 #define MLDR_A64_MRS_MASK            0xFFFFFFE0u // all but Rt
+#define MLDR_A64_MRS_TPIDR_ANY_MASK  0xFFFFFFC0u // matches both TPIDR_EL0 and TPIDRRO_EL0 (differ only in op2 bit 0)
+#define MLDR_A64_MRS_TPIDR_ANY_VAL   0xD53BD040u
 #define MLDR_A64_AND_X_CLEAR_LOW3    0x927DF000u // AND Xd, Xn, #~7
 #define MLDR_A64_AND_X_MASK          0xFFFFFC00u // all but Rn and Rd
 #define MLDR_A64_LDR_X_UOFFSET       0xF9400000u // LDR Xt, [Xn, #imm]
@@ -68,8 +81,9 @@ static inline bool mldr_tsd_slot_offset_valid(uintptr_t offset)
 	return offset >= 16 && offset <= MLDR_TSD_SLOT_OFFSET_MAX && (offset & 7) == 0;
 }
 
-// Returns true when `first` and `second` are the TSD base read pair for the
-// same register (never XZR/SP), and stores that register in `*reg`.
+// Returns true when `first` is `mrs Xt, TPIDRRO_EL0` and `second` is
+// `and Xd, Xt, #~7` (Xd may equal Xt; neither is XZR/SP), and stores Xd, the
+// register that receives the TSD base, in `*reg`. Xt is `first & 0x1F`.
 static inline bool mldr_tsd_read_pair(uint32_t first, uint32_t second, uint32_t* reg)
 {
 	if ((first & MLDR_A64_MRS_MASK) != MLDR_A64_MRS_TPIDRRO_EL0)
@@ -79,10 +93,19 @@ static inline bool mldr_tsd_read_pair(uint32_t first, uint32_t second, uint32_t*
 		return false;
 	if ((second & MLDR_A64_AND_X_MASK) != MLDR_A64_AND_X_CLEAR_LOW3)
 		return false;
-	if ((second & 0x1F) != rt || ((second >> 5) & 0x1F) != rt)
+	uint32_t rd = second & 0x1F;
+	if (rd == 31 || ((second >> 5) & 0x1F) != rt)
 		return false;
-	*reg = rt;
+	*reg = rd;
 	return true;
+}
+
+// Rewrites a validated TSD pair; `dest` is what mldr_tsd_read_pair() reported.
+static inline void mldr_tsd_patch_pair(uint32_t* pair, uint32_t dest, uintptr_t slot_offset)
+{
+	uint32_t base = pair[0] & 0x1F;
+	pair[0] = MLDR_A64_MRS_TPIDR_EL0 | base;
+	pair[1] = MLDR_A64_LDR_X_UOFFSET | (uint32_t)((slot_offset / 8) << 10) | (base << 5) | dest;
 }
 
 // Number of TSD base read pairs in `insns`; changes nothing.
@@ -114,8 +137,7 @@ static inline size_t mldr_tsd_rewrite_reads(uint32_t* insns, size_t count, uintp
 	{
 		if (mldr_tsd_read_pair(insns[i], insns[i + 1], &rt))
 		{
-			insns[i] = MLDR_A64_MRS_TPIDR_EL0 | rt;
-			insns[i + 1] = MLDR_A64_LDR_X_UOFFSET | (uint32_t)((slot_offset / 8) << 10) | (rt << 5) | rt;
+			mldr_tsd_patch_pair(insns + i, rt, slot_offset);
 			rewritten++;
 			i++;
 		}
@@ -239,6 +261,45 @@ static inline size_t mldr_cpu_rewrite_reads(uint32_t* insns, size_t count, struc
 		}
 	}
 	return rewritten;
+}
+
+enum mldr_thread_reg_kind
+{
+	MLDR_THREAD_REG_TSD = 1,
+	MLDR_THREAD_REG_CPU = 2,
+};
+
+struct mldr_thread_reg_hit
+{
+	size_t index;
+	uint32_t reg;
+	uint8_t kind;
+};
+
+typedef bool (*mldr_thread_reg_hit_fn)(size_t index, uint8_t kind, uint32_t reg, void* ctx);
+
+// Scans `insns[0..count)` in one pass for both TSD base read pairs (when
+// `scan_tsd` is true) and CPU number read pairs, invoking `on_hit` with
+// instruction index `base_index + i`. When `has_prev` is true, also checks the
+// boundary pair `(prev_insn, insns[0])` at `base_index - 1`. Stops early if
+// `on_hit` returns false; returns the number of hits reported.
+size_t mldr_thread_reg_scan_chunk(const uint32_t* insns, size_t count, size_t base_index,
+	bool has_prev, uint32_t prev_insn, bool scan_tsd, mldr_thread_reg_hit_fn on_hit, void* ctx);
+
+// Rewrites one already-validated TSD or CPU read pair in writable memory.
+static inline void mldr_thread_reg_patch_pair(uint32_t* pair, uint8_t kind, uint32_t reg,
+	uintptr_t slot_offset, struct mldr_cpu_number_source cpu_source)
+{
+	if (kind == MLDR_THREAD_REG_TSD)
+	{
+		if (!mldr_tsd_slot_offset_valid(slot_offset))
+			return;
+		mldr_tsd_patch_pair(pair, reg, slot_offset);
+	}
+	else if (kind == MLDR_THREAD_REG_CPU)
+	{
+		pair[1] = mldr_cpu_number_load(cpu_source, pair[0] & 0x1F, reg);
+	}
 }
 
 #endif // _MLDR_TSD_REWRITE_H_

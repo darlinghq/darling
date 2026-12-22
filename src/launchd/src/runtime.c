@@ -20,6 +20,7 @@
 
 #include "config.h"
 #include "runtime.h"
+#include "service_stats.h"
 
 #include <mach/mach.h>
 #include <mach/mach_error.h>
@@ -1051,6 +1052,7 @@ launchd_runtime2(mach_msg_size_t msg_size)
 			if (reply) {
 				launchd_syslog(LOG_DEBUG, "Sending reply.");
 				result = xpc_pipe_routine_reply(reply);
+				launch_service_stats_finish_reply(reply, result == 0);
 				if (result == 0) {
 					launchd_syslog(LOG_DEBUG, "Reply sent successfully.");
 				} else if (result != EPIPE) {

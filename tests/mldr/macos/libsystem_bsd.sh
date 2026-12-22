@@ -69,8 +69,9 @@ run_libsystem_bsd() {
 	# gap: the kill POSIX constant (x2 = 1) has no observable effect with signal 0, so no probe
 	bsd_probe mmap_number libsystem.s 's/mov x16, #197/mov x16, #999/'
 	bsd_probe mmap_len0 libsystem.s 's/cbnz x1, 1f/nop/'
-	bsd_probe mmap_offset libsystem.s 's/^1:\tmov x16, #197/1:\tmov x5, #0\n\tmov x16, #197/'
-	bsd_probe mmap_len32 libsystem.s 's/^1:\tmov x16, #197/1:\tmov w1, w1\n\tmov x16, #197/'
+	bsd_probe mmap_offset libsystem.s 's/^\tmov x16, #197/\tmov x5, #0\n\tmov x16, #197/'
+	bsd_probe mmap_unix03 libsystem.s 's/^1:\torr w3, w3, #0x40000/1:\tnop/'
+	bsd_probe mmap_len32 libsystem.s 's/^\tmov x16, #197/\tmov w1, w1\n\tmov x16, #197/'
 	bsd_probe sched_yield_ret libsystem.s '/^_sched_yield:/,/ret/ { /svc/,/ret/ s/mov x0, #0/mov x0, #1/; }'
 	bsd_probe getcwd_null libsystem.s '/^_getcwd:/ { n; s/cbz x0, Lgetcwd_inval/nop/; }'
 	bsd_probe pipe_number libsystem.s 's/mov x16, #42/mov x16, #999/'

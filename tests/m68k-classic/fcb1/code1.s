@@ -44,6 +44,7 @@ main:
 	bsr read_block
 	move.l d1,G_RECORD + R_AFTER(a5)
 	move.l LM_FCBSPTR,G_RECORD + R_TABLE(a5)
+	move.w LM_FSFCBLEN,G_RECORD + R_FCBLEN(a5)
 9:
 	| the result file
 	bsr clear_pb

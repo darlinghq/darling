@@ -17,7 +17,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/p1-asm.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 "$mc" -triple=powerpc-unknown-linux-gnu -filetype=obj "$source" -o "$dir/s.o"
 "$objcopy" -O binary -j .text "$dir/s.o" "$dir/s.bin"
-od -An -v -tx1 -w4 "$dir/s.bin" | tr -d ' ' > "$dir/want"
+od -An -v -tx1 "$dir/s.bin" | tr -s ' \n' '\n' | awk 'NF { buf = buf $0; if (++n == 4) { print buf; buf = ""; n = 0 } } END { if (n) print buf }' > "$dir/want"
 "$checker" --dump > "$dir/have"
 if ! diff "$dir/want" "$dir/have" > "$dir/diff"; then
 	echo "FAIL: the words of cfm_stdclib.c differ from the assembly of cfm_setjmp.s:"

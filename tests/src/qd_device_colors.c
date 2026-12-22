@@ -148,6 +148,12 @@ static void testIndexedDevices(void)
 	expect("green", Color2Index(&green) == 185);
 	expect("a gray between two entries gives the nearer", Color2Index(&gray) == 249);
 
+	// A device that the program made for itself (a handle to a GDevice) is not one of QuickDraw's: the entries of its table cannot be
+	// reserved or protected (QuickDraw keeps those marks only for its own devices and does not read past the record of the program's)
+	ReserveEntry(0, 1);
+	ProtectEntry(0, 1);
+	expect("a mark on an entry of such a device changes nothing", Color2Index(&white) == 0);
+
 	long seed = (*table)->ctSeed;
 	short size = (*table)->ctSize;
 	// count is one less than the number of entries; the positions are start, start + 1 ...; the value fields are not used
@@ -262,6 +268,29 @@ static void testIndexedDevices(void)
 
 #endif
 
+// GetGray (Imaging With QuickDraw, Color QuickDraw Reference): the best color between two on a device, FALSE and no change when the
+// device has none that differs from both
+static void testGetGray(void)
+{
+	RGBColor white = {0xFFFF, 0xFFFF, 0xFFFF}, black = {0, 0, 0}, c;
+	GDHandle gd8 = makeIndexedDevice(8, 8), gd1 = makeIndexedDevice(1, 33), direct = GetMainDevice();
+
+	c = black;
+	expect("GetGray on an 8 bit device between white and black is TRUE", GetGray(gd8, &white, &c));
+	expect("GetGray on an 8 bit device gives a gray of the table", c.red == c.green && c.green == c.blue && c.red != 0 && c.red != 0xFFFF);
+	c = black;
+	expect("GetGray on a 1 bit device has no third color", !GetGray(gd1, &white, &c));
+	expect("GetGray leaves foreGround alone when it gives FALSE", c.red == 0 && c.green == 0 && c.blue == 0);
+	c = black;
+	expect("GetGray on a direct device gives the midpoint", GetGray(direct, &white, &c));
+	expect("the midpoint is a mid gray", c.red >= 0x7F00 && c.red <= 0x8100 && c.red == c.green && c.green == c.blue);
+	c = white;
+	expect("GetGray of a color with itself is FALSE (no distinguishable color)", !GetGray(direct, &white, &c));
+	c = black;
+	expect("GetGray with a NIL device is FALSE", !GetGray(NULL, &white, &c));
+	expect("GetGray with a NIL color is FALSE", !GetGray(direct, NULL, &c) && !GetGray(direct, &white, NULL));
+}
+
 int main(void)
 {
 #ifdef __LP64__
@@ -270,6 +299,7 @@ int main(void)
 #else
 	testDirectDevices();
 	testIndexedDevices();
+	testGetGray();
 	if (failures == 0)
 		printf("PASS\n");
 	return failures ? 1 : 0;

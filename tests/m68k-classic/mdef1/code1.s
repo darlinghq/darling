@@ -7,6 +7,7 @@
 |   2. GetMenu(129): menuProc is the handle of 'MDEF' 128, and the definition sized the menu;
 |   3. InsertMenu of the first menu, DrawMenuBar, and a document window "mdef1w" (top left (100, 100)), which carries the menu bar when
 |      the menus are in the windows of the window system; the record goes to MDEF1.m1;
+|      (with DISABLE_MENU defined, DisableItem(menu, 0) comes after InsertMenu: a disabled menu is pulled down all the same);
 |   4. for HOLD_PASSES passes of 6 ticks or until one, a mouse-down in the menu bar and MenuSelect for it (the definition draws the menu
 |      and finds the items); the record goes to MDEF1.m2.
 	.include "mdef1.inc"
@@ -72,6 +73,11 @@ main:
 	move.l G_M(a5),-(sp)
 	clr.w -(sp)
 	.word _InsertMenu
+	.ifdef DISABLE_MENU
+	move.l G_M(a5),-(sp)		| the whole menu is disabled (item 0): its title is dimmed, and it can still be pulled down
+	clr.w -(sp)
+	.word _DisableItem
+	.endif
 	.word _DrawMenuBar
 	move.l #0x00640064,G_RECT(a5)
 	move.l #0x00C8012C,G_RECT + 4(a5)

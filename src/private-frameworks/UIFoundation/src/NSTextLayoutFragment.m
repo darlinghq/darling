@@ -23,12 +23,23 @@
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSTextAttachment.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextLayoutManager.h>
+#import <AppKit/NSView.h>
 #import <CoreText/CoreText.h>
+#import <UIFoundation/NSTextAttachmentViewProvider.h>
 #import <UIFoundation/NSTextLineFragment.h>
 #import "NSTextKit2-Private.h"
 #import <darling-stub-forwarding.h>
+#include <math.h>
+
+static CGRect sanitizeAttachmentRect(CGRect r) {
+    if (CGRectIsNull(r) || !isfinite(r.origin.x) || !isfinite(r.origin.y) ||
+        !isfinite(r.size.width) || !isfinite(r.size.height))
+        return CGRectZero;
+    return r;
+}
 
 @implementation NSTextLayoutFragment
 
@@ -41,6 +52,7 @@
     _textElement = [textElement retain];
     _rangeInElement = [(rangeInElement ?: [textElement elementRange]) retain];
     _textLineFragments = [[NSArray alloc] init];
+    _textAttachmentViewProviders = [[NSArray alloc] init];
     return self;
 }
 
@@ -50,6 +62,8 @@
     [_textLineFragments release];
     [_layoutQueue release];
     [_displayText release];
+    [_textAttachmentViewProviders release];
+    [_attachmentFrames release];
     [super dealloc];
 }
 
@@ -101,11 +115,29 @@
     return _bottomMargin;
 }
 
+- (NSArray *) textAttachmentViewProviders {
+    return [[_textAttachmentViewProviders copy] autorelease];
+}
+
+- (CGRect) frameForTextAttachmentAtLocation: (id<NSTextLocation>) location {
+    if (_attachmentFrames == nil || location == nil)
+        return CGRectZero;
+    NSUInteger offset = _NSTextOffsetOfLocation(location);
+    if (offset == NSNotFound)
+        return CGRectZero;
+    NSValue *val = [_attachmentFrames objectForKey: [NSNumber numberWithUnsignedInteger: offset]];
+    return val != nil ? NSRectToCGRect([val rectValue]) : CGRectZero;
+}
+
 - (void) invalidateLayout {
     [_textLineFragments release];
     _textLineFragments = [[NSArray alloc] init];
     [_displayText release];
     _displayText = nil;
+    [_textAttachmentViewProviders release];
+    _textAttachmentViewProviders = [[NSArray alloc] init];
+    [_attachmentFrames release];
+    _attachmentFrames = nil;
     _state = NSTextLayoutFragmentStateNone;
     // The fragments after this one move with it, so the manager lays them out again.
     NSUInteger start = _NSTextOffsetOfLocation([_rangeInElement location]);
@@ -169,6 +201,83 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
     return MIN(end, NSMaxRange(range));
 }
 
+// Segment-by-segment line breaking when a paragraph contains attachments: walks alternating text segments and
+// 1-char attachment slots tracking remaining width, always consuming at least one character.
+static NSUInteger lineEndWithAttachments(NSAttributedString *text, NSString *string, NSRange range,
+                                         NSUInteger start, CGFloat available, BOOL wrapsByCharacter,
+                                         NSDictionary *attachmentBounds)
+{
+    NSUInteger rangeEnd = NSMaxRange(range);
+    NSUInteger pos = start;
+    CGFloat remaining = available;
+    while (pos < rangeEnd) {
+        NSValue *attVal = [attachmentBounds objectForKey: [NSNumber numberWithUnsignedInteger: pos]];
+        if (attVal != nil) {
+            CGFloat attW = MAX(0, NSRectToCGRect([attVal rectValue]).size.width);
+            if (pos > start && attW > remaining)
+                break;
+            pos += 1;
+            remaining -= attW;
+            if (remaining <= 0) {
+                if (pos < rangeEnd) {
+                    unichar ch = [string characterAtIndex: pos];
+                    if (ch == '\r' && pos + 1 < rangeEnd && [string characterAtIndex: pos + 1] == '\n')
+                        pos += 2;
+                    else if (ch == '\n' || ch == '\r' || ch == 0x2029 || [lineBreakCharacters() characterIsMember: ch])
+                        pos += 1;
+                }
+                break;
+            }
+            continue;
+        }
+
+        NSUInteger segEnd = pos + 1;
+        while (segEnd < rangeEnd &&
+               [attachmentBounds objectForKey: [NSNumber numberWithUnsignedInteger: segEnd]] == nil)
+            segEnd++;
+        BOOL hasHardBreak = NO;
+        NSRange hardBreak = [string rangeOfCharacterFromSet: lineBreakCharacters()
+                                                    options: 0
+                                                      range: NSMakeRange(pos, segEnd - pos)];
+        if (hardBreak.location != NSNotFound) {
+            segEnd = NSMaxRange(hardBreak);
+            hasHardBreak = YES;
+        }
+        NSAttributedString *sub = [text attributedSubstringFromRange: NSMakeRange(pos, segEnd - pos)];
+        CTLineRef segLine = CTLineCreateWithAttributedString((CFAttributedStringRef) sub);
+        CGFloat segWidth = CTLineGetTypographicBounds(segLine, NULL, NULL, NULL);
+        CFRelease(segLine);
+        if (segWidth <= remaining) {
+            pos = segEnd;
+            remaining -= segWidth;
+            if (hasHardBreak)
+                break;
+            continue;
+        }
+
+        CTTypesetterRef segTS = CTTypesetterCreateWithAttributedString((CFAttributedStringRef) sub);
+        CFIndex count = wrapsByCharacter ? CTTypesetterSuggestClusterBreak(segTS, 0, remaining)
+                                         : CTTypesetterSuggestLineBreak(segTS, 0, remaining);
+        CFRelease(segTS);
+        if (count > 0 && pos > start) {
+            NSAttributedString *prefix = [sub attributedSubstringFromRange: NSMakeRange(0, (NSUInteger) count)];
+            CTLineRef prefixLine = CTLineCreateWithAttributedString((CFAttributedStringRef) prefix);
+            CGFloat prefixWidth = CTLineGetTypographicBounds(prefixLine, NULL, NULL, NULL);
+            CFRelease(prefixLine);
+            if (prefixWidth > remaining)
+                break;
+        }
+        if (count > 0)
+            pos += (NSUInteger) count;
+        else if (pos == start)
+            pos += [string rangeOfComposedCharacterSequenceAtIndex: pos].length;
+        break;
+    }
+    if (pos <= start && start < rangeEnd)
+        pos = MIN(start + [string rangeOfComposedCharacterSequenceAtIndex: start].length, rangeEnd);
+    return MIN(pos, rangeEnd);
+}
+
 - (void) _layoutForContainerWidth: (CGFloat) width padding: (CGFloat) padding originY: (CGFloat) originY {
     NSRange range;
     NSAttributedString *text = [self _text: &range];
@@ -188,8 +297,89 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
     BOOL wraps = mode == NSLineBreakByWordWrapping || mode == NSLineBreakByCharWrapping;
     CGFloat lineSpacing = [style lineSpacing];
 
+    NSTextContainer *textContainer = [_textLayoutManager textContainer];
+    NSView *parentView = (NSView *) [textContainer textView];
+    NSUInteger elementStart = _NSTextOffsetOfLocation([[_textElement elementRange] location]);
+    if (elementStart == NSNotFound)
+        elementStart = 0;
+
+    __block NSMutableDictionary *attachmentBounds = nil;
+    __block NSMutableArray *providers = nil;
+    if (range.length > 0) {
+        CGFloat proposedWidth = MAX(0, rightEdge - [style firstLineHeadIndent]);
+        CGRect proposedRect = CGRectMake(0, 0, proposedWidth, 0);
+        [text enumerateAttribute: NSAttachmentAttributeName
+                         inRange: range
+                         options: 0
+                      usingBlock: ^(id value, NSRange run, BOOL *stop) {
+            if (value == nil || ![value isKindOfClass: [NSTextAttachment class]])
+                return;
+            NSTextAttachment *attachment = (NSTextAttachment *) value;
+            BOOL allowsView = ![attachment respondsToSelector: @selector(allowsTextAttachmentView)] ||
+                              [attachment allowsTextAttachmentView];
+            NSUInteger runEnd = NSMaxRange(run);
+            for (NSUInteger idx = run.location; idx < runEnd; idx++) {
+                if ([string characterAtIndex: idx] != NSAttachmentCharacter)
+                    continue;
+                id<NSTextLocation> loc = [_NSTextOffsetLocation locationWithOffset: elementStart + idx];
+                NSDictionary *attrs = [text attributesAtIndex: idx effectiveRange: NULL];
+                NSTextAttachmentViewProvider *provider = nil;
+                if (allowsView && _textLayoutManager != nil) {
+                    provider = [_textLayoutManager _cachedAttachmentViewProviderForAttachment: attachment
+                                                                                   parentView: parentView
+                                                                                     location: loc
+                                                                                textContainer: textContainer
+                                                                           excludingProviders: providers];
+                } else if (allowsView && [attachment respondsToSelector: @selector(viewProviderForParentView:location:textContainer:)]) {
+                    provider = [attachment viewProviderForParentView: parentView
+                                                            location: loc
+                                                       textContainer: textContainer];
+                }
+                CGRect attBounds = CGRectZero;
+                if (provider != nil && [provider tracksTextAttachmentViewBounds]) {
+                    attBounds = sanitizeAttachmentRect([provider attachmentBoundsForAttributes: attrs
+                                                                                      location: loc
+                                                                                 textContainer: textContainer
+                                                                          proposedLineFragment: proposedRect
+                                                                                      position: CGPointZero]);
+                    if (attBounds.size.width < 0 || attBounds.size.height < 0) {
+                        NSView *v = [provider view];
+                        if (v != nil) {
+                            CGRect vb = sanitizeAttachmentRect(NSRectToCGRect([v bounds]));
+                            if (attBounds.size.width < 0)
+                                attBounds.size.width = vb.size.width;
+                            if (attBounds.size.height < 0)
+                                attBounds.size.height = vb.size.height;
+                        }
+                    }
+                } else if ([attachment respondsToSelector: @selector(attachmentBoundsForAttributes:location:textContainer:proposedLineFragment:position:)]) {
+                    attBounds = sanitizeAttachmentRect([attachment attachmentBoundsForAttributes: attrs
+                                                                                        location: loc
+                                                                                   textContainer: textContainer
+                                                                            proposedLineFragment: proposedRect
+                                                                                        position: CGPointZero]);
+                }
+                attBounds = sanitizeAttachmentRect(attBounds);
+                attBounds.size.width = MAX(0, attBounds.size.width);
+                attBounds.size.height = MAX(0, attBounds.size.height);
+                if (attachmentBounds == nil)
+                    attachmentBounds = [NSMutableDictionary dictionary];
+                [attachmentBounds setObject: [NSValue valueWithRect: NSRectFromCGRect(attBounds)]
+                                     forKey: [NSNumber numberWithUnsignedInteger: idx]];
+                if (provider != nil) {
+                    if (providers == nil)
+                        providers = [NSMutableArray array];
+                    [providers addObject: provider];
+                }
+            }
+        }];
+    }
+
     NSMutableArray *lines = [NSMutableArray array];
-    CTTypesetterRef typesetter = range.length > 0 ? CTTypesetterCreateWithAttributedString((CFAttributedStringRef) text) : NULL;
+    NSMutableDictionary *frames = nil;
+    CTTypesetterRef typesetter = (range.length > 0 && attachmentBounds == nil)
+            ? CTTypesetterCreateWithAttributedString((CFAttributedStringRef) text)
+            : NULL;
     NSUInteger start = range.location;
     CGFloat y = 0;
     CGRect surface = CGRectNull;
@@ -197,25 +387,36 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
         CGFloat left = lines.count == 0 ? [style firstLineHeadIndent] : [style headIndent];
         CGFloat available = MAX(0, rightEdge - left);
         NSUInteger end = NSMaxRange(range);
+        NSTextLineFragment *line = nil;
         if (wraps && start < end) {
             // One measure of the whole paragraph settles the common case of a line that fits; later lines only exist because
             // it did not, so they go straight to the typesetter (measuring the rest for each line would be quadratic).
             BOOL fits = NO;
             if (lines.count == 0) {
-                NSTextLineFragment *rest = [[[NSTextLineFragment alloc] initWithAttributedString: text
-                                                                                           range: NSMakeRange(start, end - start)]
+                NSTextLineFragment *rest = [[[NSTextLineFragment alloc] _initWithAttributedString: text
+                                                                                            range: NSMakeRange(start, end - start)
+                                                                                 attachmentBounds: attachmentBounds]
                         autorelease];
                 fits = [rest typographicBounds].size.width <= available &&
                        [string rangeOfCharacterFromSet: lineBreakCharacters()
                                                options: 0
                                                  range: NSMakeRange(start, end - start)].location == NSNotFound;
+                if (fits)
+                    line = rest;
             }
-            if (!fits)
-                end = lineEnd(typesetter, string, range, start, available, mode == NSLineBreakByCharWrapping);
+            if (!fits) {
+                if (attachmentBounds != nil)
+                    end = lineEndWithAttachments(text, string, range, start, available, mode == NSLineBreakByCharWrapping, attachmentBounds);
+                else
+                    end = lineEnd(typesetter, string, range, start, available, mode == NSLineBreakByCharWrapping);
+            }
         }
-        NSTextLineFragment *line = [[[NSTextLineFragment alloc] initWithAttributedString: text
-                                                                                   range: NSMakeRange(start, end - start)]
-                autorelease];
+        if (line == nil) {
+            line = [[[NSTextLineFragment alloc] _initWithAttributedString: text
+                                                                    range: NSMakeRange(start, end - start)
+                                                         attachmentBounds: attachmentBounds]
+                    autorelease];
+        }
         CGRect bounds = [line typographicBounds];
         CGFloat height = [style lineHeightMultiple] > 0 ? bounds.size.height * [style lineHeightMultiple] : bounds.size.height;
         height = MAX(height, [style minimumLineHeight]);
@@ -229,6 +430,23 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
         else if (alignment == NSTextAlignmentCenter)
             x += (available - bounds.size.width) / 2;
         [line _setTypographicOrigin: CGPointMake(x, y)];
+        if (attachmentBounds != nil) {
+            NSRange lr = [line characterRange];
+            NSUInteger lrEnd = NSMaxRange(lr);
+            for (NSNumber *key in attachmentBounds) {
+                NSUInteger localIdx = [key unsignedIntegerValue];
+                if (localIdx < lr.location || localIdx >= lrEnd)
+                    continue;
+                CGRect ab = NSRectToCGRect([[attachmentBounds objectForKey: key] rectValue]);
+                CGFloat fx = x + [line locationForCharacterAtIndex: (NSInteger) localIdx].x + ab.origin.x;
+                CGFloat fy = y + [line glyphOrigin].y - (ab.size.height + ab.origin.y);
+                CGRect frame = CGRectMake(fx, fy, ab.size.width, ab.size.height);
+                if (frames == nil)
+                    frames = [NSMutableDictionary dictionary];
+                [frames setObject: [NSValue valueWithRect: NSRectFromCGRect(frame)]
+                           forKey: [NSNumber numberWithUnsignedInteger: elementStart + localIdx]];
+            }
+        }
         [lines addObject: line];
         surface = CGRectUnion(surface, CGRectMake(x, y, bounds.size.width, height));
         y += height + lineSpacing;
@@ -239,6 +457,10 @@ static NSUInteger lineEnd(CTTypesetterRef typesetter, NSString *string, NSRange 
 
     [_textLineFragments release];
     _textLineFragments = [lines copy];
+    [_textAttachmentViewProviders release];
+    _textAttachmentViewProviders = providers != nil ? [providers copy] : [[NSArray alloc] init];
+    [_attachmentFrames release];
+    _attachmentFrames = [frames copy];
     _leadingPadding = padding;
     _trailingPadding = padding;
     _topMargin = [style paragraphSpacingBefore];
@@ -384,7 +606,9 @@ static BOOL isDrawingKey(NSString *key) {
         }
         NSAttributedString *shownText = shown ?: text;
         NSTextLineFragment *drawn = shown != nil
-                ? [[[NSTextLineFragment alloc] initWithAttributedString: shown range: lineRange] autorelease]
+                ? [[[NSTextLineFragment alloc] _initWithAttributedString: shown
+                                                                   range: lineRange
+                                                        attachmentBounds: [line _attachmentBounds]] autorelease]
                 : line;
         [shownText enumerateAttribute: NSBackgroundColorAttributeName
                               inRange: lineRange

@@ -264,4 +264,41 @@ typedef NS_ENUM(NSInteger, SCScreenshotDynamicRange) {
 + (void)captureScreenshotWithRect:(CGRect)rect configuration:(SCScreenshotConfiguration *)config completionHandler:(void (^)(id output, NSError *error))completionHandler;
 @end
 
+typedef NS_OPTIONS(NSUInteger, SCContentSharingPickerMode) {
+	SCContentSharingPickerModeSingleWindow = 1 << 0,
+	SCContentSharingPickerModeMultipleWindows = 1 << 1,
+	SCContentSharingPickerModeSingleApplication = 1 << 2,
+	SCContentSharingPickerModeMultipleApplications = 1 << 3,
+	SCContentSharingPickerModeSingleDisplay = 1 << 4,
+};
+
+@interface SCContentSharingPickerConfiguration : NSObject <NSCopying>
+@property (nonatomic) SCContentSharingPickerMode allowedPickerModes;
+@property (nonatomic, copy) NSArray<NSNumber *> *excludedWindowIDs;
+@property (nonatomic, copy) NSArray<NSString *> *excludedBundleIDs;
+@property (nonatomic) BOOL allowsChangingSelectedContent;
+@end
+
+@class SCContentSharingPicker;
+
+@protocol SCContentSharingPickerObserver <NSObject>
+- (void)contentSharingPicker:(SCContentSharingPicker *)picker didCancelForStream:(SCStream *)stream;
+- (void)contentSharingPicker:(SCContentSharingPicker *)picker didUpdateWithFilter:(SCContentFilter *)filter forStream:(SCStream *)stream;
+- (void)contentSharingPickerStartDidFailWithError:(NSError *)error;
+@end
+
+@interface SCContentSharingPicker : NSObject
+@property (class, readonly, strong) SCContentSharingPicker *sharedPicker;
+@property (nonatomic, copy) SCContentSharingPickerConfiguration *defaultConfiguration;
+@property (nonatomic, copy) NSNumber *maximumStreamCount;
+@property (nonatomic, getter=isActive) BOOL active;
+- (void)addObserver:(id<SCContentSharingPickerObserver>)observer;
+- (void)removeObserver:(id<SCContentSharingPickerObserver>)observer;
+- (void)setConfiguration:(SCContentSharingPickerConfiguration *)pickerConfig forStream:(SCStream *)stream;
+- (void)present;
+- (void)presentPickerUsingContentStyle:(SCShareableContentStyle)contentStyle;
+- (void)presentPickerForStream:(SCStream *)stream;
+- (void)presentPickerForStream:(SCStream *)stream usingContentStyle:(SCShareableContentStyle)contentStyle;
+@end
+
 #endif
