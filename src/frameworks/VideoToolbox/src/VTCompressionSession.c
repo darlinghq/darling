@@ -914,16 +914,16 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFNumberRef n0 = CFNumberCreate(NULL, kCFNumberSInt32Type, &zero);
 	CFNumberRef nd = CFNumberCreate(NULL, kCFNumberSInt32Type, &depth);
 	CFNumberRef nq = CFNumberCreate(NULL, kCFNumberSInt32Type, &q);
-	CFDictionarySetValue(ext, CFSTR("CVFieldCount"), n1);
-	CFDictionarySetValue(ext, CFSTR("CVImageBufferChromaLocationBottomField"), CFSTR("Left"));
-	CFDictionarySetValue(ext, CFSTR("CVImageBufferChromaLocationTopField"), CFSTR("Left"));
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FieldCount, n1);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationBottomField, kCMFormatDescriptionChromaLocation_Left);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationTopField, kCMFormatDescriptionChromaLocation_Left);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Depth, nd);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FormatName, s->codecId == AV_CODEC_ID_HEVC ? CFSTR("HEVC") : CFSTR("H.264"));
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FullRangeVideo, s->fullRange ? kCFBooleanTrue : kCFBooleanFalse);
-	CFDictionarySetValue(ext, CFSTR("RevisionLevel"), n0);
-	CFDictionarySetValue(ext, CFSTR("SpatialQuality"), nq);
-	CFDictionarySetValue(ext, CFSTR("TemporalQuality"), nq);
-	CFDictionarySetValue(ext, CFSTR("Version"), n0);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_RevisionLevel, n0);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_SpatialQuality, nq);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_TemporalQuality, nq);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Version, n0);
 	if (s->codecId == AV_CODEC_ID_HEVC) {
 		CFNumberRef n8 = CFNumberCreate(NULL, kCFNumberSInt32Type, &eight);
 		CFDictionarySetValue(ext, CFSTR("BitsPerComponent"), n8);
@@ -934,7 +934,7 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 		const void *k[] = { CFSTR("HorizontalSpacing"), CFSTR("VerticalSpacing") };
 		const void *v[] = { sp, sp };
 		CFDictionaryRef par = CFDictionaryCreate(NULL, k, v, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-		CFDictionarySetValue(ext, CFSTR("CVPixelAspectRatio"), par);
+		CFDictionarySetValue(ext, kCMFormatDescriptionExtension_PixelAspectRatio, par);
 		CFRelease(par);
 		CFRelease(sp);
 	}
@@ -1047,8 +1047,8 @@ static void emit_packet(VTCS s, AVPacket *pkt)
 				while (i + 3 < (size_t)pkt->size && !(p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1)) i++;
 				nonRef = i + 3 < (size_t)pkt->size && ((p[i + 3] >> 5) & 3) == 0 && (p[i + 3] & 0x1f) == 1;
 			}
-			CFDictionarySetValue(a, CFSTR("DependsOnOthers"), key ? kCFBooleanFalse : kCFBooleanTrue);
-			CFDictionarySetValue(a, CFSTR("EarlierDisplayTimesAllowed"), CMTimeCompare(it->pts, dts) > 0 ? kCFBooleanTrue : kCFBooleanFalse);
+			CFDictionarySetValue(a, kCMSampleAttachmentKey_DependsOnOthers, key ? kCFBooleanFalse : kCFBooleanTrue);
+			CFDictionarySetValue(a, kCMSampleAttachmentKey_EarlierDisplayTimesAllowed, CMTimeCompare(it->pts, dts) > 0 ? kCFBooleanTrue : kCFBooleanFalse);
 			if (!key)
 				CFDictionarySetValue(a, kCMSampleAttachmentKey_NotSync, kCFBooleanTrue);
 			else if (s->codecId == AV_CODEC_ID_HEVC)
