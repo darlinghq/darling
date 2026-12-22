@@ -2,7 +2,8 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The Printing Manager of the classic layer (classic_print.c) over a mock of PrintCore, Core Graphics and the classic QuickDraw's port calls:
    the TPrint record that PrintDefault and PrValidate write (Inside Macintosh volume II, "The Printing Manager": TPrint, TPrInfo, TPrStl,
-   TPrJob), the two dialogs, a document of pages and what reaches the document, and the calls made out of order (PrError). The mock's papers
+   TPrJob), the two dialogs, PrGeneral, the driver calls, the TPrDlg of PrStlInit and PrJobInit (over a mock of the Dialog Manager),
+   a document of pages and what reaches the document, and the calls made out of order (PrError). The mock's papers
    are US Letter and A4 with a quarter inch of unprintable area on three sides and 40 points at the bottom, as PrintCore's generic printer has. */
 #include <math.h>
 #include <stdint.h>
@@ -226,6 +227,41 @@ void DisposeRgn(void *r) { (void)r; }
 void ClipRect(const int16_t *rect) { clip_set++; memcpy(clip_rect, rect, sizeof clip_rect); }
 void classic_ClosePort(void *p) { (void)p; port_closed++; }
 
+/* the Dialog Manager: one window at a time, whose edit texts and radio values are kept by item number */
+static uint8_t dlg_window[256], ditl[512], *ditl_master = ditl;
+static char dlg_text[16][32];
+static int16_t dlg_value[16];
+static int dialogs_made, dialogs_disposed, dialog_visible;
+void *NewHandle(int32_t size) { return size <= (int32_t)sizeof ditl ? &ditl_master : NULL; }
+void DisposeHandle(void *h) { (void)h; }
+void *NewDialog(void *s, const void *b, const uint8_t *t, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con, void *items)
+{
+	(void)s; (void)b; (void)t; (void)proc; (void)behind; (void)go_away; (void)ref_con; (void)items;
+	dialogs_made++;
+	dialog_visible = visible;
+	memset(dlg_text, 0, sizeof dlg_text);
+	memset(dlg_value, 0, sizeof dlg_value);
+	return dlg_window;
+}
+void DisposeDialog(void *d) { (void)d; dialogs_disposed++; }
+void ModalDialog(void *f, int16_t *item) { (void)f; *item = 1; }
+void GetDialogItem(void *d, int16_t item, int16_t *type, void **handle, void *box)
+{
+	(void)d;
+	*type = 0;
+	*handle = (void *)(uintptr_t)item;
+	memset(box, 0, 8);
+}
+void GetDialogItemText(void *h, uint8_t *text) { const char *s = dlg_text[(uintptr_t)h]; text[0] = (uint8_t)strlen(s); memcpy(text + 1, s, text[0]); }
+void SetDialogItemText(void *h, const uint8_t *text) { memcpy(dlg_text[(uintptr_t)h], text + 1, text[0]); dlg_text[(uintptr_t)h][text[0]] = 0; }
+int16_t GetControlValue(void *c) { return dlg_value[(uintptr_t)c]; }
+void SetControlValue(void *c, int16_t v) { dlg_value[(uintptr_t)c] = v; }
+int32_t SetDialogDefaultItem(void *d, int16_t i) { (void)d; (void)i; return 0; }
+int32_t SetDialogCancelItem(void *d, int16_t i) { (void)d; (void)i; return 0; }
+void *GetDialogWindow(void *d) { return d; }
+void ShowWindow(void *w) { (void)w; }
+void SelectWindow(void *w) { (void)w; }
+
 /* the record the program has: a handle to 120 bytes, in a low-memory block big enough for PrintErr */
 static uint8_t lowmem[0x10000];
 static uint8_t record[120];
@@ -415,6 +451,71 @@ int main(void)
 	CHECK("PrintDefault of a NIL handle sets memFullErr", classic_pr_Error() == -108);
 	CHECK("PrStlDialog and PrJobDialog of a NIL handle are FALSE", classic_pr_StlDialog(NULL) == 0 && classic_pr_JobDialog(NULL) == 0);
 	CHECK("PrOpenDoc of a NIL handle is NIL", classic_pr_OpenDoc(NULL, NULL, NULL) == NULL);
+
+	/* PrGeneral: its records hold the print handle as a 4-byte address, so the handle is in the low page */
+	{
+		uint8_t data[128];
+		uint8_t **low_master = (uint8_t **)(pname + 64);
+
+		*low_master = record;
+		classic_pr_SetError(0);
+		classic_pr_PrintDefault(hprint);
+
+		memset(data, 0xEE, sizeof data);
+		classic_put16(data, 4);  /* getRslDataOp */
+		classic_pr_General(data);
+		CHECK("getRslDataOp: noErr, one 72 by 72 resolution and no range", classic_pr_Error() == 0 && classic_get16(data + 2) == 0 && classic_get16(data + 18) == 1
+			&& classic_get16(data + 20) == 72 && classic_get16(data + 22) == 72 && classic_get32(data + 10) == 0 && classic_get32(data + 14) == 0);
+		memset(data, 0, sizeof data);
+		classic_put16(data, 99);
+		classic_pr_General(data);
+		CHECK("an unknown opcode gives opNotImpl in iError", classic_get16(data + 2) == 2 && classic_pr_Error() == 0);
+		classic_put16(data, 5);  /* setRslOp */
+		classic_put32(data + 8, (uint32_t)(uintptr_t)low_master);
+		classic_put16(data + 12, 300);
+		classic_put16(data + 14, 300);
+		classic_pr_General(data);
+		CHECK("setRslOp of a resolution there is not gives noSuchRsl", classic_get16(data + 2) == 1);
+		classic_put16(data + 12, 72);
+		classic_put16(data + 14, 72);
+		classic_pr_General(data);
+		CHECK("setRslOp of 72 by 72 is accepted", classic_get16(data + 2) == 0);
+		classic_put16(data, 8);  /* getRotnOp */
+		classic_put16(record + 82, 1);
+		classic_pr_General(data);
+		CHECK("getRotnOp says the record is landscape", classic_get16(data + 2) == 0 && data[12] == 1);
+		classic_put16(record + 82, 0);
+	}
+
+	/* the driver calls */
+	CHECK("PrDrvrVers is the version of the records", classic_pr_DrvrVers() == 7);
+	CHECK("PrDrvrDCE is NIL", classic_pr_DrvrDCE() == NULL);
+	classic_pr_CtlCall(7, 0x10000, 0, 0);
+	CHECK("PrCtlCall accepts a reset", classic_pr_Error() == 0);
+	classic_pr_CtlCall(5, 0, 0, 0);
+	CHECK("PrCtlCall refuses output", classic_pr_Error() == -17);
+
+	/* PrJobInit and PrStlInit: a TPrDlg */
+	{
+		uint8_t *dlg;
+
+		classic_pr_PrintDefault(hprint);
+		classic_put16(record + 66, 2);
+		dlg = classic_pr_JobInit(hprint);
+		CHECK("PrJobInit returns a TPrDlg of a hidden dialog with noErr", dlg != NULL && classic_pr_Error() == 0 && dialogs_made == 1 && !dialog_visible);
+		CHECK("its default item is 1 and fDoIt and fDone are clear", classic_get16(dlg + 168) == 1 && dlg[182] == 0 && dlg[183] == 0);
+		CHECK("pItemProc, pFltrProc and hPrintUsr are set", classic_get32(dlg + 174) != 0 && classic_get32(dlg + 170) != 0
+			&& classic_get32(dlg + 174) != classic_get32(dlg + 170) && classic_get32(dlg + 178) == (uint32_t)(uintptr_t)hprint);
+		CHECK("iNumFst and iNumLst are the record's page range", classic_get16(dlg + 200) == 1 && classic_get16(dlg + 202) == 9999);
+		CHECK("the copies are in the dialog", !strcmp(dlg_text[4], "2") && dlg_text[6][0] == 0);
+		classic_put16(record + 82, 1);
+		dlg = classic_pr_StlInit(hprint);
+		CHECK("PrStlInit returns a TPrDlg with the orientation and scale shown", dlg != NULL && dialogs_made == 2 && dlg_value[5] == 1 && dlg_value[4] == 0
+			&& !strcmp(dlg_text[7], "100"));
+		CHECK("a second PrStlInit disposes of the first dialog", classic_pr_StlInit(hprint) != NULL && dialogs_disposed == 1);
+		CHECK("PrJobInit of a NIL handle is NIL with memFullErr", classic_pr_JobInit(NULL) == NULL && classic_pr_Error() == -108);
+		CHECK("PrDlgMain with no 68k engine to run the initialization is FALSE", classic_pr_DlgMain(hprint, 1) == 0 && classic_pr_Error() != 0);
+	}
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

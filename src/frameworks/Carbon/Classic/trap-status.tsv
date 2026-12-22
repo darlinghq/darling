@@ -856,9 +856,9 @@ HideDialogItem	darling		ptrs=none
 ShowDialogItem	darling		ptrs=none
 # The Printing Manager (_PrGlue, 0xA8FD, the selector a long on top of the stack): the classic layer's own classic_print.c over PrintCore's session,
 # page format and print settings (the Carbon Printing Manager) and its page setup and print dialogs, writing PDF documents; the pages the program
-# draws in the printing port are 1-bit images of the page that go to the document. PrCtlCall (raw device control), PrGeneral, PrDrvrDCE,
-# PrDrvrVers and the dialog extension calls (PrJobInit, PrStlInit, PrDlgMain) stay todo: they ask for a printer driver that Darling does not have
-# (Inside Macintosh: Imaging With QuickDraw, Printing; Devices). Rows with no line here are todo.
+# draws in the printing port are 1-bit images of the page that go to the document. PrCtlCall, PrGeneral, PrDrvrDCE and PrDrvrVers answer as
+# for a printer with no driver, and the dialog extension calls (PrJobInit, PrStlInit, PrDlgMain) use dialogs of the Dialog Manager, which a program
+# can add items to (Inside Macintosh: Imaging With QuickDraw, Printing). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
@@ -898,6 +898,13 @@ PrOpenPage	darling		fn=classic_pr_OpenPage ptrs=none,none
 PrClosePage	darling		fn=classic_pr_ClosePage ptrs=none
 PrCloseDoc	darling		fn=classic_pr_CloseDoc ptrs=none
 PrPicFile	darling	pages are imaged as they are drawn, so there is no spool file to print	fn=classic_pr_PicFile ptrs=none,none
+PrGeneral	darling	resolution list, resolution setting, draft bit maps and rotation; other opcodes give opNotImpl	fn=classic_pr_General ptrs=none
+PrDrvrVers	darling		fn=classic_pr_DrvrVers
+PrDrvrDCE	darling	there is no driver: NIL	fn=classic_pr_DrvrDCE
+PrCtlCall	darling	classic_print.c: device control has nothing to act on, output is refused (GUESS PM103)	fn=classic_pr_CtlCall
+PrStlInit	darling	a Dialog Manager dialog for the page setup, as a TPrDlg	fn=classic_pr_StlInit ptrs=none
+PrJobInit	darling	a Dialog Manager dialog for the job, as a TPrDlg	fn=classic_pr_JobInit ptrs=none
+PrDlgMain	darling	runs the dialog of the initialization function, calling pItemProc and pFltrProc	fn=classic_pr_DlgMain ptrs=none procs=initfptr
 # The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
 # the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
 # (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.
