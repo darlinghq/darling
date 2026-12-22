@@ -130,6 +130,13 @@ class Glue:
         fn24= names (and is in the second table, classic_glue_table24, that a 24-bit application's traps are looked up in first)."""
         ty, h = self.ty, self.hints.get(t["name"], {})
         name = t["name"]
+        if "raw" in h:  # a function of the classic layer that reads the registers and the stack itself and returns from the trap
+            fn = h["raw"]
+            if not (IDENT.fullmatch(fn) and is_own(fn)) or len(h) != 1:
+                raise GlueError("%s: raw= names a function of the classic layer, with no other hint" % name)
+            self.own_rows.add(name)
+            self.protos[fn] = "extern void %s(const struct classic_glue_env *, struct classic_regs *);" % fn
+            return "static void cg_%s(const struct classic_glue_env *e, struct classic_regs *r)\n{\n\t%s(e, r);\n}\n" % (name, fn)
         if "regs" in h and not t["xonly"]:
             raise GlueError("%s: regs= is for a trap whose registers Multiversal does not give" % name)
         if t["xonly"] and "regs" in h:  # the registers come from the mapping: one per argument, the result in D0
