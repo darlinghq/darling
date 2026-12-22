@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_flatten.c.
 // Flatten against a background colour and clip, as declared in the SDK's vImage Conversion.h. The arithmetic, the
 // flags and the errors follow guest probe G-XM65 (Apple's library called in a Darling guest, arm64 only; x86_64 is
 // assumed to match). Where Apple's library crashes on NULL, the error is kvImageNullPointerArgument.
@@ -51,6 +54,9 @@ typedef enum { KEEP_ALPHA_FIRST, KEEP_ALPHA_LAST, RGB_OF_ARGB, RGB_OF_RGBA, RGB_
 // Which of the three float formulas a pixel takes: x + t rounded twice, x + t fused, or as compiled from the header.
 typedef enum { PLAIN, FUSED, SCALAR } Rounding;
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_flatten.c.
 // Errors in Apple's order. *work is set when there are pixels to write.
 static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags,
                           vImage_Flags allowed, bool flagsBeforeEmpty, bool *work) {
