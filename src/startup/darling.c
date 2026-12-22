@@ -3097,6 +3097,25 @@ void ensureSharedTmpModes()
 	restoreRootIds();
 }
 
+// Removes .init.pid if the process it names is gone. A process that runs but cannot be inspected (hidepid,
+// for one, which can also report it as missing) may be the server: keep the file and give up.
+static void forgetExitedInit(pid_t pid, const char* pidPath, const char* procFile)
+{
+	const int error = errno;
+
+	// the open's own error does not tell: ask again whether the process exists
+	if (kill(pid, 0) == -1 && errno == ESRCH)
+	{
+		unlink(pidPath);
+		return;
+	}
+	fprintf(stderr, "Cannot read %s: %s\n"
+		"Process %d, named in %s, cannot be checked. If it is not this prefix's darlingserver, remove that file. "
+		"If it is, stop it with `kill %d`.\n",
+		procFile, strerror(error), (int)pid, pidPath, (int)pid);
+	exit(1);
+}
+
 static pid_t findInitProcess(void)
 {
 	const char pidFile[] = "/.init.pid";
@@ -3124,6 +3143,13 @@ static pid_t findInitProcess(void)
 	}
 	fclose(fp);
 	pid = (pid_t) pid_i;
+
+	// kill() takes 0 and negative numbers as process groups.
+	if (pid <= 0)
+	{
+		unlink(pidPath);
+		return 0;
+	}
 
 	// Does the process exist?
 	if (kill(pid, 0) == -1)
@@ -3157,7 +3183,7 @@ static pid_t findInitProcess(void)
 	fp = fopen(procBuf, "r");
 	if (fp == NULL)
 	{
-		unlink(pidPath);
+		forgetExitedInit(pid, pidPath, procBuf);
 		return 0;
 	}
 
@@ -3226,7 +3252,7 @@ static pid_t findInitProcess(void)
 		fp = fopen(procBuf, "r");
 		if (fp == NULL)
 		{
-			unlink(pidPath);
+			forgetExitedInit(pid, pidPath, procBuf);
 			return 0;
 		}
 
