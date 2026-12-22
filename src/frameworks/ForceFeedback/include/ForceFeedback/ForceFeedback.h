@@ -127,25 +127,62 @@ typedef struct FFCAPABILITIES
 typedef struct __FFDHIDDEN *FFDeviceObjectReference;
 typedef struct __FFEHIDDEN *FFEffectObjectReference;
 
-void* FFCreateDevice(void);
-void* FFDeviceCreateEffect(void);
-void* FFDeviceEscape(void);
-void* FFDeviceGetForceFeedbackCapabilities(void);
-void* FFDeviceGetForceFeedbackProperty(void);
-void* FFDeviceGetForceFeedbackState(void);
-void* FFDeviceReleaseEffect(void);
-void* FFDeviceSendForceFeedbackCommand(void);
-void* FFDeviceSetCooperativeLevel(void);
-void* FFDeviceSetForceFeedbackProperty(void);
-void* FFEffectDownload(void);
-void* FFEffectEscape(void);
-void* FFEffectGetEffectStatus(void);
-void* FFEffectGetParameters(void);
-void* FFEffectSetParameters(void);
-void* FFEffectStart(void);
-void* FFEffectStop(void);
-void* FFEffectUnload(void);
-void* FFIsForceFeedback(void);
-void* FFReleaseDevice(void);
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+HRESULT FFCreateDevice(io_service_t hidDevice, FFDeviceObjectReference *pDeviceReference);
+HRESULT FFReleaseDevice(FFDeviceObjectReference deviceReference);
+HRESULT FFIsForceFeedback(io_service_t hidDevice);
+HRESULT FFDeviceCreateEffect(
+	FFDeviceObjectReference deviceReference,
+	CFUUIDRef uuidRef,
+	FFEFFECT *pEffectDefinition,
+	FFEffectObjectReference *pEffectReference);
+HRESULT FFDeviceReleaseEffect(
+	FFDeviceObjectReference deviceReference,
+	FFEffectObjectReference effectReference);
+HRESULT FFDeviceEscape(FFDeviceObjectReference deviceReference, FFEFFESCAPE *pFFEffectEscape);
+HRESULT FFDeviceGetForceFeedbackState(FFDeviceObjectReference deviceReference, FFState *pFFState);
+HRESULT FFDeviceSendForceFeedbackCommand(
+	FFDeviceObjectReference deviceReference,
+	FFCommandFlag flags);
+HRESULT FFDeviceSetForceFeedbackProperty(
+	FFDeviceObjectReference deviceReference,
+	FFProperty property,
+	void *pValue);
+HRESULT FFDeviceGetForceFeedbackProperty(
+	FFDeviceObjectReference deviceReference,
+	FFProperty property,
+	void *pValue,
+	IOByteCount valueSize);
+HRESULT FFDeviceSetCooperativeLevel(
+	FFDeviceObjectReference deviceReference,
+	void *taskIdentifier,
+	FFCooperativeLevelFlag flags);
+HRESULT FFDeviceGetForceFeedbackCapabilities(
+	FFDeviceObjectReference deviceReference,
+	FFCAPABILITIES *pFFCapabilities);
+HRESULT FFEffectDownload(FFEffectObjectReference effectReference);
+HRESULT FFEffectEscape(FFEffectObjectReference effectReference, FFEFFESCAPE *pFFEffectEscape);
+HRESULT FFEffectGetEffectStatus(FFEffectObjectReference effectReference, FFEffectStatusFlag *pFlags);
+HRESULT FFEffectGetParameters(
+	FFEffectObjectReference effectReference,
+	FFEFFECT *pFFEffect,
+	FFEffectParameterFlag flags);
+HRESULT FFEffectSetParameters(
+	FFEffectObjectReference effectReference,
+	FFEFFECT *pFFEffect,
+	FFEffectParameterFlag flags);
+HRESULT FFEffectStart(
+	FFEffectObjectReference effectReference,
+	UInt32 iterations,
+	FFEffectStartFlag flags);
+HRESULT FFEffectStop(FFEffectObjectReference effectReference);
+HRESULT FFEffectUnload(FFEffectObjectReference effectReference);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
