@@ -615,8 +615,8 @@ OpenCPicture	darling
 SetPortPix	darling
 BitMapToRegion	darling		ptrs=baseAddr
 CopyDeepMask	darling		ptrs=baseAddr
-SeedCFill	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_SeedCFill ptrs=baseAddr
-CalcCMask	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_CalcCMask ptrs=baseAddr
+SeedCFill	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_SeedCFill ptrs=baseAddr procs=matchprocp
+CalcCMask	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_CalcCMask ptrs=baseAddr procs=matchprocp
 GetMaskTable	darling
 # The offscreen graphics world calls (QDExtensions, the selector in D0 and the parameters on the stack, Inside Macintosh: Imaging With
 # QuickDraw, "Offscreen Graphics Worlds"); the buffer-management selectors Darling has no counterpart for stay todo.
@@ -1033,7 +1033,7 @@ AERemoveEventHandler	darling		procs=hdlr
 AEInstallSpecialHandler	darling		procs=hdlr
 AERemoveSpecialHandler	darling		procs=hdlr
 AEProcessAppleEvent	darling		ptrs=none
-AESend	darling	classic_procs.c: Darling calls neither the idle nor the filter procedure	fn=classic_AESend ptrs=dataHandle,dataHandle
+AESend	darling	classic_procs.c: Darling calls neither the idle nor the filter procedure	fn=classic_AESend ptrs=dataHandle,dataHandle procs=idle_proc,filter_proc
 AEGetEventHandler	darling		procref=hdlr
 AEGetSpecialHandler	darling		procref=hdlr_out
 ReadDateTime	darling
