@@ -256,6 +256,8 @@ TextFont	darling
 TextFace	darling
 TextMode	darling
 TextSize	darling
+CharExtra	darling
+SpaceExtra	darling
 TextWidth	darling
 MeasureText	darling
 StringWidth	darling
@@ -457,6 +459,13 @@ SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 # FMSwapFont also answers through the JSwapFont vector in low memory (classic_lowmem.c, GUESS FM2).
 FMSwapFont	darling	classic_init.c: the font for a request, the FMOutput record copied where the 68k reaches it (GUESS FM2)	fn=classic_FMSwapFont ptrs=none
 FontMetrics	darling	QD: the metrics of the current port's font (GUESS FM2)	ptrs=none
+SetOutlinePreferred	darling
+GetOutlinePreferred	darling
+IsOutline	darling
+OutlineMetrics	darling
+SetPreserveGlyph	darling
+GetPreserveGlyph	darling
+FlushFonts	darling
 GetFNum	darling		screen=none
 GetFontName	darling
 RealFont	darling

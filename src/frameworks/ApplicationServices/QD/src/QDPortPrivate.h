@@ -40,7 +40,7 @@ struct QDPort {
 		PixMapHandle portPixMap;     // 2: the pixel map (the master pointer of pixMapPtr, or what SetPortPix gave)
 		short portVersion;           // 6: 0xC000 for a color port
 		Handle grafVars;             // 8
-		short chExtra;               // 12: extra space after each character, in whole pixels
+		short chExtra;               // 12: CharExtra's extra width of a character other than a space, over txSize, 4.12 fixed point
 		short fracHPen;              // 14: the fraction of the pen location, as an unsigned fixed-point 0..65535 stored signed
 		Rect portRect;               // 16
 		RgnHandle visRgn;            // 24: what of the port is visible: drawing is limited to it and to the clip
@@ -200,6 +200,12 @@ QD_HIDDEN void QDBitmapFontClose(struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g);
 QD_HIDDEN Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row);
 QD_HIDDEN short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count);
+// Whether the port is a color port (CGrafPort): a GrafPort made by OpenPort or NewWindow is not.
+QD_HIDDEN Boolean QDPortIsColor(const struct QDPort *port);
+// Whether SetOutlinePreferred is on and the family has an outline font, which is then used instead of a bitmap font (QDFonts.c)
+QD_HIDDEN Boolean QDOutlineChosenFor(short familyID);
+// Forgets the table of font families, so that it is built again (QDFonts.c)
+QD_HIDDEN void QDFontFamiliesFlush(void);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
