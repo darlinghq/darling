@@ -168,6 +168,11 @@ AVContentKeySystem const AVContentKeySystemClearKey = @"ClearKeySystem";
 AVContentKeySystem const AVContentKeySystemFairPlayStreaming = @"FairPlayStreaming";
 NSString * const AVStreamingKeyDeliveryContentKeyType = @"com.apple.streamingkeydelivery.contentkey";
 NSString * const AVStreamingKeyDeliveryPersistentContentKeyType = @"com.apple.streamingkeydelivery.persistentcontentkey";
+NSNotificationName const AVSampleBufferDisplayLayerOutputObscuredDueToInsufficientExternalProtectionDidChangeNotification = @"AVSampleBufferDisplayLayerOutputObscuredDueToInsufficientExternalProtectionDidChangeNotification";
+NSNotificationName const AVSampleBufferDisplayLayerReadyForDisplayDidChangeNotification = @"AVSampleBufferDisplayLayerReadyForDisplayDidChangeNotification";
+NSNotificationName const AVSampleBufferVideoRendererDidFailToDecodeNotification = @"AVSampleBufferVideoRendererDidFailToDecodeNotification";
+NSString * const AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey = @"AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey";
+NSNotificationName const AVSampleBufferVideoRendererRequiresFlushToResumeDecodingDidChangeNotification = @"AVSampleBufferVideoRendererRequiresFlushToResumeDecodingDidChangeNotification";
 
 NSString *const AVCaptureSessionRuntimeErrorNotification = @"AVCaptureSessionRuntimeErrorNotification";
 NSString *const AVChannelLayoutKey = @"AVChannelLayoutKey";

@@ -144,6 +144,11 @@ static const struct {
 	{ROW(AVContentKeySystemFairPlayStreaming, @"FairPlayStreaming")},
 	{ROW(AVStreamingKeyDeliveryContentKeyType, @"com.apple.streamingkeydelivery.contentkey")},
 	{ROW(AVStreamingKeyDeliveryPersistentContentKeyType, @"com.apple.streamingkeydelivery.persistentcontentkey")},
+	{ROW(AVSampleBufferDisplayLayerOutputObscuredDueToInsufficientExternalProtectionDidChangeNotification, @"AVSampleBufferDisplayLayerOutputObscuredDueToInsufficientExternalProtectionDidChangeNotification")},
+	{ROW(AVSampleBufferDisplayLayerReadyForDisplayDidChangeNotification, @"AVSampleBufferDisplayLayerReadyForDisplayDidChangeNotification")},
+	{ROW(AVSampleBufferVideoRendererDidFailToDecodeNotification, @"AVSampleBufferVideoRendererDidFailToDecodeNotification")},
+	{ROW(AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey, @"AVSampleBufferVideoRendererDidFailToDecodeNotificationErrorKey")},
+	{ROW(AVSampleBufferVideoRendererRequiresFlushToResumeDecodingDidChangeNotification, @"AVSampleBufferVideoRendererRequiresFlushToResumeDecodingDidChangeNotification")},
 };
 
 #define NUMBER_ROW(constant, expected) #constant, &constant, expected
