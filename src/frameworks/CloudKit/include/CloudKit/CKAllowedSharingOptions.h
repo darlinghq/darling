@@ -21,8 +21,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// GUESS: the documentation gives no numbers for either set of options; one bit per case, "Any" being both.
-// Not to be merged before they are confirmed on macOS.
+// Numbers: macOS SDK, CloudKit/CKAllowedSharingOptions.h.
 typedef NS_OPTIONS(NSUInteger, CKSharingParticipantPermissionOption) {
     CKSharingParticipantPermissionOptionReadOnly = 1 << 0,
     CKSharingParticipantPermissionOptionReadWrite = 1 << 1,

@@ -34,7 +34,9 @@ NS_ASSUME_NONNULL_BEGIN
     void (^_systemSharingUIDidStopSharingBlock)(CKRecordID *, NSError * _Nullable);
 }
 
-- (instancetype)initWithContainer:(CKContainer *)container;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
+- (instancetype)initWithContainer:(CKContainer *)container NS_DESIGNATED_INITIALIZER;
 
 @property (copy, nullable) void (^systemSharingUIDidSaveShareBlock)(CKRecordID *recordID, CKShare * _Nullable share, NSError * _Nullable error) NS_REFINED_FOR_SWIFT;
 @property (copy, nullable) void (^systemSharingUIDidStopSharingBlock)(CKRecordID *recordID, NSError * _Nullable error) NS_REFINED_FOR_SWIFT;
