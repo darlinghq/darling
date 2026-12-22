@@ -342,8 +342,7 @@ static void unloadseg_from_inside(struct sc *s)
 {
 	classic_put32(s->f.seg[7] + CODE8_ENTRY_AT, entry(s, E_SELF) + 2);  /* the routine unloads its own segment */
 	call_entry(s, E_SELF);
-	CHECK("UnloadSeg called from inside the segment it unloads is refused, saying so", s->last == CLASSIC_NATIVE_FAILED
-		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "called from inside segment 8"));
+	CHECK("UnloadSeg called from inside the segment it unloads returns and leaves it loaded", s->last == CLASSIC_NATIVE_DONE);
 	CHECK("the segment stays loaded and locked", rd16(s, entry(s, E_SELF) + 2) == 0x4EF9 && s->loads == 1 && s->releases == 0);
 }
 
@@ -771,8 +770,8 @@ static void far_unload_reload_and_edges(struct sc *s, enum classic_model model)
 		classic_put16(c4 + 0x30, RTS);
 		res_add(&s->f.x.res, CLASSIC_RES_CODE, 4, c4, 0x40);
 		call_entry(s, FE_SEG4);
-		CHECK("UnloadSeg from inside a far segment is refused",
-			s->last == CLASSIC_NATIVE_FAILED && strstr(s->err.message, "called from inside segment 4"));
+		CHECK("UnloadSeg from inside a far segment returns and leaves it loaded",
+			s->last == CLASSIC_NATIVE_DONE && far_entry_jumps_to(s, FE_SEG4, 4, s->seg_at[4] + 0x28));
 	}
 }
 

@@ -27,13 +27,15 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
   the views' `menuForEvent:` (what a right-click or Control-click reaches) in the icon view and the list view: the
   click selects an unselected item, keeps a selection it is inside, and clears the selection on the background. The
   item menu is Open, Open With (files only; the applications LaunchServices offers, the default first with
-  "(default)", then Other…), Move to Trash, Get Info, Rename (one item), Duplicate, Copy "name" (or "Copy n Items") and,
+  "(default)", then Other…), Move to Trash, Get Info, Rename (one item), Compress "name" (or "Compress n Items"), Duplicate, Make Alias, Copy "name" (or "Copy n Items") and,
   for an item that is not in the window's folder (an expanded folder's item in the list), Show in Enclosing Folder.
   The background menu is New Folder, Get Info (of the folder), Paste Item (enabled when the pasteboard has files) and
   the view styles, the current one checked. The test also performs Duplicate, Copy, Get Info, New Folder, as List and
   Show in Enclosing Folder through the menu items.
-  Not in the menus: Compress (XADMaster only reads archives) and Make Alias (alias files, `NSURL` bookmark files,
-  are not supported by Foundation here).
+  Compress is done by Archive Utility (see `archive-utility.md`).
+- `tests/src/finder_alias.m <new directory>` (needs a display): Make Alias ("name alias", then "name alias 2", of a
+  file and a folder, resolved with `CFURLCreateByResolvingBookmarkData`), opening an alias (the original opens; an alias
+  whose original is gone is refused) and `FSResolveAliasFile` on it.
 - `tests/src/finder_get_info.m <new directory>` (needs a display): the Get Info panel (`FinderInfoPanelController`).
   Name (editable: renaming in the panel renames the file, a name with a colon is refused with an alert and the old name
   comes back), kind, size ("<on disk> on disk (<n> bytes)", for a folder "… for <n> items"), where, created,

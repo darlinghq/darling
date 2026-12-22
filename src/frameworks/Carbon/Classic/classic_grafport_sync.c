@@ -4,6 +4,8 @@
 #include "classic_grafport_internal.h"
 #include "classic_qdprocs.h"
 
+#include <string.h>
+
 static struct classic_qd_point get_pt(const uint8_t *p)
 {
 	return (struct classic_qd_point){ (int16_t)classic_get16(p), (int16_t)classic_get16(p + 2) };
@@ -78,6 +80,73 @@ static int rgb_eq(struct classic_qd_rgb a, struct classic_qd_rgb b)
 	} \
 } while (0)
 
+/* A color port draws into the pixel map that its portPixMap leads to (Inside Macintosh: Imaging With QuickDraw, ch. 4, "The Color Graphics
+   Port" and "SetPortPix"): a program may edit the map's fields (its way to an offscreen image before offscreen worlds: baseAddr, rowBytes,
+   bounds) or store a handle to a map of its own. The Carbon port takes the map over when it differs from what it was last given. A map that
+   cannot hold its rows is left alone, as one the program has not finished filling in. */
+static void take_pixmap(struct classic_grafport *gp, struct classic_grafport_entry *e)
+{
+	uint8_t map[CLASSIC_PIXMAP_SIZE];
+	struct classic_qd_rect b;
+	uint32_t mask = gp->env->addr_mask ? gp->env->addr_mask : 0xFFFFFFFFu;
+	uint32_t handle = classic_get32(e->shadow_host + CLASSIC_CGP_PORTPIXMAP) & mask;
+	uint32_t address, base;
+	uint16_t row_bytes, depth;
+
+	if (!gp->qd->set_port_pixmap || !handle)
+		return;
+	address = classic_get32(cg_host(gp->env, handle)) & mask;
+	if (!address)
+		return;
+	memcpy(map, cg_host(gp->env, address), sizeof map);
+	base = classic_get32(map) & mask;
+	classic_put32(map, base);
+	if (memcmp(map, e->aux + CLASSIC_AUX_CGRAF_TAKEN, sizeof map) == 0)
+		return;
+	row_bytes = classic_get16(map + CLASSIC_PM_ROWBYTES) & 0x3FFFu;
+	depth = classic_get16(map + CLASSIC_PM_PIXELSIZE);
+	b = classic_gp_get_rect(map + CLASSIC_PM_BOUNDS);
+	if (!base || !(depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32) || b.right <= b.left
+		|| b.bottom <= b.top || (int32_t)(b.right - b.left) * depth > (int32_t)row_bytes * 8)
+		return;
+	memcpy(e->aux + CLASSIC_AUX_CGRAF_TAKEN, map, sizeof map);
+	classic_put32(e->aux + CLASSIC_AUX_CGRAF_HANDLE, cg_guest(gp->env, e->aux + CLASSIC_AUX_CGRAF_TAKEN));
+	gp->qd->set_port_pixmap(gp->qd->ctx, e->carbon_port, e->aux + CLASSIC_AUX_CGRAF_HANDLE);
+}
+
+/* A GrafPort draws into the BitMap of its portBits field, which SetPortBits sets and a program may also write (Inside Macintosh: Imaging
+   With QuickDraw, ch. 2, "The GrafPort Record" and "SetPortBits"). The Carbon port takes it over when it differs from what it was last
+   given: the screen's BitMap gives the port the screen's pixels again, any other one bit a pixel. A BitMap without a base address or that
+   cannot hold its rows is left alone, as one the program has not finished filling in. */
+void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_grafport_entry *e)
+{
+	const struct classic_qd_host *q = gp->qd;
+	const uint8_t *bits = e->shadow_host + CLASSIC_GP_PORTBITS;
+	struct classic_qd_screen screen;
+	struct classic_qd_rect b;
+	uint32_t base;
+	uint16_t row_bytes;
+
+	if (memcmp(bits, e->bits_taken, CLASSIC_BITMAP_SIZE) == 0)
+		return;
+	base = classic_get32(bits);
+	if (gp->env->addr_mask)
+		base &= gp->env->addr_mask;
+	row_bytes = classic_get16(bits + 4);
+	b = classic_gp_get_rect(bits + 6);
+	if (!base || (row_bytes & 0xC000u) != 0 || b.right <= b.left || b.bottom <= b.top || (b.right - b.left + 7) / 8 > row_bytes)
+		return;
+	if (q->screen_view && q->use_screen && q->screen_view(q->ctx, &screen) && base == classic_get32(screen.pixmap)) {
+		if (!q->use_screen(q->ctx, e->carbon_port))
+			return;
+	} else if (!q->set_port_pixels
+		|| !q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &b)) {
+		return;
+	}
+	memcpy(e->bits_taken, bits, CLASSIC_BITMAP_SIZE);
+	e->base.pix_bounds = b;
+}
+
 void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull)
 {
 	const struct classic_qd_host *q = gp->qd;
@@ -89,6 +158,10 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 	uint32_t u32;
 	int32_t v32;
 
+	if (!e->is_color)
+		classic_grafport_take_bits(gp, e);
+	else if (e->aux)
+		take_pixmap(gp, e);
 	if (!rect_eq(r, e->base.port_rect)) {
 		if (q->set_port_bounds) q->set_port_bounds(q->ctx, cp, &r);
 		e->base.port_rect = r;
@@ -100,9 +173,13 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 	if (pull && q->get_pix_bounds) {
 		q->get_pix_bounds(q->ctx, cp, &r);
 		if (e->is_color) {
-			if (e->aux) classic_gp_put_rect(e->aux + 32 + CLASSIC_PM_BOUNDS, r);
+			if (e->aux) {
+				classic_gp_put_rect(e->aux + CLASSIC_AUX_CGRAF_PIXMAP + CLASSIC_PM_BOUNDS, r);
+				classic_gp_put_rect(e->aux + CLASSIC_AUX_CGRAF_TAKEN + CLASSIC_PM_BOUNDS, r);
+			}
 		} else {
 			classic_gp_put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, r);
+			classic_gp_put_rect(e->bits_taken + 6, r);
 		}
 		e->base.pix_bounds = r;
 		if (e->aux && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)

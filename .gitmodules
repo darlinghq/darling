@@ -550,7 +550,16 @@
 [submodule "src/external/tidy/tidy"]
 	path = src/external/tidy/tidy
 	url = https://github.com/cristim/darling-tidy-html5.git
+[submodule "src/external/swift-atomics"]
+	path = src/external/swift-atomics
+	url = ../swift-atomics.git
+[submodule "src/external/swift-async-algorithms"]
+	path = src/external/swift-async-algorithms
+	url = ../swift-async-algorithms.git
 [submodule "src/external/darling-ascript"]
 	path = src/external/darling-ascript
 	url = ../darling-ascript.git
 	branch = main
+[submodule "src/external/fluidsynth"]
+	path = src/external/fluidsynth
+	url = ../fluidsynth.git

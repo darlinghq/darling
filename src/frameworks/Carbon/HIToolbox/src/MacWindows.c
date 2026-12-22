@@ -4250,6 +4250,13 @@ void SetWindowPic(WindowRef window, PicHandle pic)
 		classicFields(window)->windowPic = (Handle) pic;
 }
 
+// The variation code of the window definition ID that the window was made with (Inside Macintosh: Macintosh Toolbox Essentials,
+// Window Manager, "GetWVariant")
+SInt16 GetWVariant(WindowRef window)
+{
+	return IsValidWindowPtr(window) ? window->defVariation : 0;
+}
+
 PicHandle GetWindowPic(WindowRef window)
 {
 	return IsValidWindowPtr(window) && window->port ? (PicHandle) classicFields(window)->windowPic : NULL;
