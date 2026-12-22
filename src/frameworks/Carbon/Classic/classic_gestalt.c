@@ -7,6 +7,7 @@
 #include "classic_be.h"
 #include "classic_callback.h"
 #include "classic_gestalt.h"
+#include "classic_internal.h"
 
 enum {
 	noErr = 0, paramErr = -50,
@@ -29,6 +30,8 @@ enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revis
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
 enum { SYSV_761 = 0x0761, SYSV_81 = 0x0810, APPEARANCE_EXISTS = 1u << 0, APPEARANCE_101 = 0x0101, CFM_PRESENT = 1u << 0 };
 enum { STD_FILE_58 = 1u << 0 };  /* gestaltStandardFileAttr: bit 0 is gestaltStandardFile58, the enhanced Standard File calls (StandardGetFile, CustomGetFile) */
+/* 'qtim', a NumVersion: QuickTime 7.7.3, what CarbonCore's Gestalt.cpp answers a Mach-O program */
+enum { QUICKTIME_VERSION = 0x07738000 };
 enum { RSRC_NO_PARTIAL_RESOURCES = 0 };  /* gestaltResourceMgrAttr: bit 0 is gestaltPartialRsrcs; GUESS C48 */
 enum { KBD_EXT_ADB = 4 };  /* gestaltExtADBKbd, the same number as SysEnvirons' envAExtendKbd; GUESS C49 */
 
@@ -115,6 +118,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('a', 'd', 'd', 'r'): *v = MODELS[env.model].addr; return 1;
 	case SEL('q', 'd', ' ', ' '): *v = QD_32_BIT_13; return 1;
 	case SEL('q', 'd', 'r', 'w'): *v = QDRW_COLOR_DEEP_DIRECT; return 1;
+	case SEL('q', 't', 'i', 'm'): *v = QUICKTIME_VERSION; return 1;  /* the Movie Toolbox traps are served */
 	case SEL('r', 'o', 'm', 'v'): *v = classic_rom_version(MODELS[env.model].model); return 1;
 	case SEL('s', 'y', 's', 'a'): *v = SYSA_68K; return 1;
 	case SEL('r', 's', 'r', 'c'): *v = RSRC_NO_PARTIAL_RESOURCES; return 1;

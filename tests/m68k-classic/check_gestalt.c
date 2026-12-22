@@ -45,6 +45,7 @@ static void check_default(void)
 	CHECK("'mmu ' is gestalt68030MMU", is("mmu ", 3));
 	CHECK("'addr' is 32-bit addressing, system zone and capable", is("addr", 7));
 	CHECK("'qd  ' is 32-Bit QuickDraw 1.3", is("qd  ", 0x0230));
+	CHECK("'qtim' is QuickTime 7.7.3, as for a Mach-O program", is("qtim", 0x07738000));
 	CHECK("'qdrw' has color, deep GWorlds and direct pixmaps", is("qdrw", 7));
 	CHECK("'romv' is the ROM version of the Macintosh IIci", is("romv", 0x067C));
 	CHECK("'sysa' is gestalt68k", is("sysa", 1));
