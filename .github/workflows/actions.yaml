@@ -1,6 +1,13 @@
 name: Darling CI
 
-on: [push, pull_request]
+# A branch of this repository gets its run from its pull request; a push trigger for
+# every branch would build the same commit twice. In a fork, start a run
+# of a branch with workflow_dispatch.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 # Supersede in-flight runs for the same branch/PR, but never cancel a build of
 # the default branch -- those runs publish the daily packages.

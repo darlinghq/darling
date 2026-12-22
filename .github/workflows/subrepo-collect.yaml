@@ -5,7 +5,14 @@ name: Darling subrepo CI
 # assembles from the stored units. Its package artifact is named debs-subrepo, never debs, and
 # it publishes nothing but store entries, so the two ways of building can be compared.
 
-on: [push, pull_request]
+# A branch of this repository gets its run from its pull request; a push trigger for
+# every branch would build the same commit twice. In a fork, start a run
+# of a branch with workflow_dispatch.
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 # A group of its own: it neither cancels nor waits for a run of actions.yaml. As there, a build
 # of the default branch is never cancelled.
