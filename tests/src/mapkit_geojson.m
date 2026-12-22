@@ -18,7 +18,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// MKGeoJSONDecoder with the geometry examples of RFC 7946 appendix A, and malformed input.
+// MKGeoJSONDecoder with the geometry examples of RFC 7946 appendix A, malformed input and lifetimes.
 // Prints PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -99,6 +99,31 @@ static void test_points_and_lines(void)
     CHECK(pointIs([[lines polylines] lastObject], 1, 103.0, 3.0));
 }
 
+static void test_polygons(void)
+{
+    MKPolygon *polygon = only(@"{'type': 'Polygon', 'coordinates':"
+                              "[[[100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0]]]}", [MKPolygon class]);
+    CHECK([polygon pointCount] == 5);
+    CHECK(pointIs(polygon, 1, 101.0, 0.0));
+    CHECK([polygon interiorPolygons] == nil);
+
+    polygon = only(@"{'type': 'Polygon', 'coordinates':"
+                   "[[[100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0]],"
+                   " [[100.8, 0.8], [100.8, 0.2], [100.2, 0.2], [100.2, 0.8], [100.8, 0.8]]]}", [MKPolygon class]);
+    CHECK([polygon pointCount] == 5);
+    CHECK([[polygon interiorPolygons] count] == 1);
+    CHECK(pointIs([[polygon interiorPolygons] firstObject], 1, 100.8, 0.2));
+
+    MKMultiPolygon *multi = only(@"{'type': 'MultiPolygon', 'coordinates': ["
+                                 "[[[102.0, 2.0], [103.0, 2.0], [103.0, 3.0], [102.0, 3.0], [102.0, 2.0]]],"
+                                 "[[[100.0, 0.0], [101.0, 0.0], [101.0, 1.0], [100.0, 1.0], [100.0, 0.0]],"
+                                 " [[100.2, 0.2], [100.2, 0.8], [100.8, 0.8], [100.8, 0.2], [100.2, 0.2]]]]}",
+                                 [MKMultiPolygon class]);
+    CHECK([[multi polygons] count] == 2);
+    CHECK(pointIs([[multi polygons] firstObject], 0, 102.0, 2.0));
+    CHECK([[[[multi polygons] lastObject] interiorPolygons] count] == 1);
+}
+
 static void test_collections(void)
 {
     NSArray *shapes = decode(@"{'type': 'GeometryCollection', 'geometries': ["
@@ -111,7 +136,7 @@ static void test_collections(void)
 
     NSArray *empty = decode(@"{'type': 'GeometryCollection', 'geometries': []}");
     CHECK(empty != nil && [empty count] == 0);
-    empty = decode(@"{'type': 'LineString', 'coordinates': []}");
+    empty = decode(@"{'type': 'Polygon', 'coordinates': []}");
     CHECK(empty != nil && [empty count] == 0);
 }
 
@@ -130,17 +155,37 @@ static void test_bad_input(void)
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1, '2']}")));
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [true, 2]}")));
     CHECK(fails(json(@"{'type': 'LineString', 'coordinates': [[1, 2]]}")));
+    CHECK(fails(json(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [0, 0]]]}")));
+    CHECK(fails(json(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 1]]]}")));
+    CHECK(fails(json(@"{'type': 'MultiPolygon', 'coordinates': [[]]}")));
     CHECK(fails(json(@"{'type': 'MultiLineString', 'coordinates': [[[0, 0], [1, 1]], 3]}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': {}}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': [null]}")));
+}
+
+static void test_lifetime(void)
+{
+    NSArray *objects;
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    objects = [decode(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [9, 0], [9, 9], [0, 0]],"
+                      "[[1, 1], [2, 1], [2, 2], [1, 1]]]}") retain];
+    [pool drain];
+
+    CHECK([objects count] == 1);
+    CHECK(pointIs([objects firstObject], 1, 9.0, 0.0));
+    CHECK(pointIs([[[objects firstObject] interiorPolygons] firstObject], 2, 2.0, 2.0));
+    CHECK([[objects firstObject] conformsToProtocol:@protocol(MKGeoJSONObject)]);
+    [objects release];
 }
 
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     test_points_and_lines();
+    test_polygons();
     test_collections();
     test_bad_input();
+    test_lifetime();
     [pool drain];
     if (failures == 0)
         printf("PASS\n");

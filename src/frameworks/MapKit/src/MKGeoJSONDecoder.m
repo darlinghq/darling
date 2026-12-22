@@ -68,7 +68,35 @@ static id DarlingMKPolylineFromArray(id value)
     return [MKPolyline polylineWithCoordinates:[data bytes] count:count];
 }
 
-// The parts of a MultiLineString, or nil when any of them is malformed.
+// Section 3.1.6: the exterior ring, then the holes. A ring is closed and has four or more positions.
+// GUESS: a ring that is not fails the decoding; the closing position is kept; winding order is not checked.
+static id DarlingMKPolygonFromRings(id value)
+{
+    if (![value isKindOfClass:[NSArray class]] || [value count] == 0)
+        return nil;
+    NSMutableArray *interiors = [NSMutableArray array];
+    NSData *exterior = nil;
+    for (id ring in value)
+    {
+        NSData *data = DarlingMKPositions(ring);
+        NSUInteger count = [data length] / sizeof(CLLocationCoordinate2D);
+        if (count < 4)
+            return nil;
+        const CLLocationCoordinate2D *coordinates = [data bytes];
+        if (coordinates[0].latitude != coordinates[count - 1].latitude
+            || coordinates[0].longitude != coordinates[count - 1].longitude)
+            return nil;
+        if (exterior == nil)
+            exterior = data;
+        else
+            [interiors addObject:[MKPolygon polygonWithCoordinates:coordinates count:count]];
+    }
+    return [MKPolygon polygonWithCoordinates:[exterior bytes]
+                                       count:[exterior length] / sizeof(CLLocationCoordinate2D)
+                            interiorPolygons:interiors];
+}
+
+// The parts of a MultiLineString or MultiPolygon, or nil when any of them is malformed.
 static NSArray *DarlingMKParts(NSArray *values, id (*part)(id))
 {
     NSMutableArray *parts = [NSMutableArray array];
@@ -107,8 +135,10 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
     BOOL multiPoint = [@"MultiPoint" isEqual:type];
     BOOL lineString = [@"LineString" isEqual:type];
     BOOL multiLineString = [@"MultiLineString" isEqual:type];
+    BOOL polygon = [@"Polygon" isEqual:type];
+    BOOL multiPolygon = [@"MultiPolygon" isEqual:type];
     id coordinates = [geometry objectForKey:@"coordinates"];
-    if (!(point || multiPoint || lineString || multiLineString)
+    if (!(point || multiPoint || lineString || multiLineString || polygon || multiPolygon)
         || ![coordinates isKindOfClass:[NSArray class]])
         return NO;
 
@@ -131,11 +161,19 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
     id shape = nil;
     if (lineString)
         shape = DarlingMKPolylineFromArray(coordinates);
-    else
+    else if (polygon)
+        shape = DarlingMKPolygonFromRings(coordinates);
+    else if (multiLineString)
     {
         NSArray *lines = DarlingMKParts(coordinates, DarlingMKPolylineFromArray);
         if (lines != nil)
             shape = [[[MKMultiPolyline alloc] initWithPolylines:lines] autorelease];
+    }
+    else
+    {
+        NSArray *polygons = DarlingMKParts(coordinates, DarlingMKPolygonFromRings);
+        if (polygons != nil)
+            shape = [[[MKMultiPolygon alloc] initWithPolygons:polygons] autorelease];
     }
     if (shape == nil)
         return NO;
