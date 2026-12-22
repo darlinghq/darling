@@ -39,6 +39,7 @@ set(component_sources
 	DefaultOutputAU.cpp
 	GenericOutputAU.cpp
 	GraphicEQUnit.cpp
+	DynamicsProcessorUnit.cpp
 )
 
 # DLSSynth is not in the ppc slice, which has no FluidSynth
