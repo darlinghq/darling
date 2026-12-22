@@ -340,9 +340,19 @@ void classic_HSetState(void *h, int8_t state)
 	set_err(m, 0);
 }
 
+static void (*dispose_notify)(void *handle);
+
+void classic_mem_set_dispose_notify(void (*notify)(void *handle))
+{
+	dispose_notify = notify;
+}
+
 void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
+
+	if (dispose_notify != NULL && h != NULL)
+		dispose_notify(h);
 
 	if (m->zone) {
 		classic_reshandles_forget(&m->rh, guest(m, h));
