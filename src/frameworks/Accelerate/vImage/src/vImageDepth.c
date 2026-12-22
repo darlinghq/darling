@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // Depth and layout conversions. The formulae are those of the SDK's vImage Conversion.h. What neither the header
 // nor the documentation specifies follows guest probe G-XM35 (the exported functions called in a Darling guest,
 // results only, arm64).
@@ -45,6 +48,9 @@ typedef struct {
 // Computes one output pixel from one input pixel; every input channel is read before any output is written.
 typedef void (*Kernel)(const Sample in[4], Sample out[4], const void *ctx);
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // The flags macOS accepts, per function (G-XM35); every other bit gives kvImageUnknownFlagsBit. STRICT is the most
 // common set. DIAG adds kvImagePrintDiagnosticsToConsole, NO_TEMP has that instead of GetTempBufferSize, and the
 // functions with ANY ignore unknown bits. kvImageGetTempBufferSize returns 0 wherever it is accepted.
@@ -54,6 +60,9 @@ typedef void (*Kernel)(const Sample in[4], Sample out[4], const void *ctx);
 #define TILE_FLAGS    ((vImage_Flags)kvImageDoNotTile)
 #define ANY_FLAGS     (~(vImage_Flags)0)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // *work is set when there are pixels to convert. The destinations must agree in size and no source may be
 // smaller than them. rowBytes is not validated: macOS accepts a short one (see also vImageLegacy.c), which
 // valid_buffer_bounds of vImageOps.c would refuse. A wrong size wins over a bad flag and over
@@ -287,6 +296,9 @@ vImage_Error vImageConvert_ChunkyToPlanarF(const void *srcChannels[], const vIma
 
 vImage_Error vImageConvert_ARGB16UtoPlanar16U(const vImage_Buffer *argbSrc, const vImage_Buffer *aDest,
         const vImage_Buffer *rDest, const vImage_Buffer *gDest, const vImage_Buffer *bDest, vImage_Flags flags) {
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
     // macOS takes the width from aDest alone. A wider colour plane is accepted like that; a narrower one, which it
     // would write past, is left to the size check.
     const vImage_Buffer *colour[3] = { rDest, gDest, bDest };
@@ -409,6 +421,9 @@ static void u8_to_f_kernel(const Sample in[4], Sample out[4], const void *ctx) {
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // SATURATED_CLIP_0_to_255(255 * (v - min) / (max - min) + 0.5). NaN gives 0, and so does max == min (which only
 // the ARGB form gets to; the planar ones refuse it).
 static uint8_t scaled_u8(float v, float min, float max) {
@@ -420,6 +435,9 @@ static uint8_t scaled_u8(float v, float min, float max) {
 
 EACH_CHANNEL(f_to_u8_kernel, const Range *r = ctx; out[c].u8 = scaled_u8(in[c].f, r->min[c], r->max[c]))
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // ROUND_TO_INTEGER (lrintf) of the value clamped to 0...255. NaN gives 0, also where the header does not say so
 // (ARGBFFFFtoPlanar8), and so does 0 / 0 when max == min.
 static uint8_t rint_u8(float v) {
@@ -472,6 +490,9 @@ vImage_Error vImageConvert_PlanarFtoPlanar8(const vImage_Buffer *src, const vIma
     return error;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // The ordered dither patterns are not specified, so only kvImageConvert_DitherNone is implemented. macOS returns 0
 // for the two ordered modes. A value outside the enum is refused before anything else is looked at; the top four
 // bits, where the noise shape goes, do not count. invalid stands for a refused argument of the caller.
@@ -511,6 +532,9 @@ static void f_to_u8_permute_kernel(const Sample in[4], Sample out[4], const void
 vImage_Error vImageConvert_ARGBFFFFtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
         const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, int dither, const uint8_t permuteMap[4],
         vImage_Flags flags) {
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
     // macOS accepts a NULL permuteMap here. The probe's input was all zero, so the order it then uses is not known;
     // the channels are kept in place.
     if (!maxFloat || !minFloat)
@@ -644,6 +668,9 @@ static vImage_Error planar_convert(const vImage_Buffer *src, size_t srcSize, con
         return planar_convert(src, srcSize, dest, dstSize, flags, DIAG_FLAGS, kernel, &a); \
     }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // The float to integer direction refuses a zero scale.
 #define UNSCALED_CONVERTER(name, kernel) \
     vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, \
@@ -711,6 +738,9 @@ static void select_u8_to_u16_kernel(const Sample in[4], Sample out[4], const voi
         out[c].u16 = (s->mask & (s->top >> c)) ? s->background[c] : widen8(in[s->permute[c] & 3].u8);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // n is the number of entries in permuteMap, which is checked after the sizes and flags.
 static vImage_Error select_channels(const Port *src, int nsrc, size_t srcSize, const Port *dst, int ndst,
         size_t dstSize, vImage_Flags flags, vImage_Flags allowed, const uint8_t *permuteMap, int n,
@@ -837,12 +867,18 @@ vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffe
 // ---- half precision (IEEE 754 default rounding) ----
 
 EACH_CHANNEL(u8_to_half_kernel, out[c].u16 = float_to_half((float)in[c].u8 / 255.0f))
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // 0 maps to 0.0 and 65535 to 1.0. u / 65535 is rounded to float and then to half, as macOS does: for 65455 and
 // 65519 that differs from rounding once.
 EACH_CHANNEL(u16_to_half_kernel, out[c].u16 = float_to_half((float)in[c].u16 / 65535.0f))
 
 EACH_CHANNEL(half_to_u8_kernel, out[c].u8 = rint_u8(255.0f * half_to_float(in[c].u16)))
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM35). Tests of this file: tests/src/vimage_depth_w03.c.
 // The header gives 0.0 -> 0 and 1.0 -> 65535. Values outside 0...1 saturate, NaN gives 0 and ties of the float
 // product go to even. The probe shows the float product's result at 0x3801 (32800; exact rounding gives 32799).
 // 0x3802 to 0x3804, where the two also differ, are inferred.
