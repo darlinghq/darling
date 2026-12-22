@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
 // vImage Horizontal/VerticalReflect and Rotate90, from the descriptions in the SDK's vImage Geometry.h.
 // Every function is one call into transform(): dest pixel (x, y) is a copy of source pixel
 // (ix0 + x * ixStepX + y * ixStepY, iy0 + x * iyStepX + y * iyStepY), or of backColor outside the source.
@@ -54,6 +57,9 @@ static inline __attribute__((always_inline)) void copy_pixels(const uint8_t *src
 
 static vImage_Error transform(const vImage_Buffer *src, const vImage_Buffer *dest, const PixelMap *m,
                               const void *backColor, size_t bpp) {
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
     // rowBytes is not checked: the probe got 0 for short rows, and for rowBytes 0. The return code and the stride
     // match macOS; bytes of overlapping rows can differ, because macOS writes rows in another order.
     if (dest->width == 0 || dest->height == 0)
@@ -88,6 +94,9 @@ static bool dimensions_supported(const vImage_Buffer *src, const vImage_Buffer *
     return src->width <= INT_MAX && src->height <= INT_MAX && dest->width <= INT_MAX && dest->height <= INT_MAX;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
 // dest sets the size of the region processed (the top left of src), and a larger dest is an error. The horizontal
 // reflection ignores every flag bit. The vertical one refuses all but DoNotTile, unless GetTempBufferSize is set.
 static vImage_Error reflect(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags, size_t bpp,
@@ -119,6 +128,9 @@ static bool covered(const PixelMap *m, const vImage_Buffer *src, int64_t x, int6
     return ix >= 0 && ix < (int64_t)src->width && iy >= 0 && iy < (int64_t)src->height;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
 // Rotation about the common centre, counterclockwise by rotation * 90 degrees. Offsets from a centre are doubled so
 // that they stay integers. When the parities do not allow exact centring, the rotated image is placed with its offset
 // rounded down in dest coordinates. Every flag bit is ignored, GetTempBufferSize included.
@@ -127,6 +139,10 @@ static vImage_Error rotate90(const vImage_Buffer *src, const vImage_Buffer *dest
                              const void *backColor, const void *defaultColor, size_t bpp) {
     if (!src || !dest)
         return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
+    // NULL data is reported before a bad rotationConstant.
     // Checked even when dest is empty. Assumption, not probed: an empty src needs no data.
     if (!dest->data || (!src->data && src->width != 0 && src->height != 0))
         return kvImageNullPointerArgument;
@@ -155,6 +171,9 @@ static vImage_Error rotate90(const vImage_Buffer *src, const vImage_Buffer *dest
     m.iy0 += (r[2] * dx + r[3] * dy) / 2;
     if (!backColor) {
         backColor = defaultColor;
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+        // only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
         // macOS returns 0 when the source covers dest, the only case probed for the nonnull types.
         if (!backColor && dest->width != 0 && dest->height != 0 &&
             !(covered(&m, src, 0, 0) && covered(&m, src, (int64_t)dest->width - 1, (int64_t)dest->height - 1)))
@@ -190,6 +209,9 @@ REFLECT(ARGB16S, 8)
 REFLECT(ARGB16F, 8)
 REFLECT(ARGBFFFF, 16)
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM30). Tests of this file: tests/src/vimage_rotate_reflect.c.
 // The NULL backColor values the probe saw for the two array types that are not declared nonnull. The CbCr16F one
 // reads like a byte swapped 1.0, but it is what macOS writes.
 static const uint16_t default_cbcr16f[2] = { 0x003c, 0x003c };
