@@ -308,6 +308,17 @@ static int q_use_screen(void *ctx, void *port)
 	return 1;
 }
 
+static void q_set_port_pixmap(void *ctx, void *port, void *pm)
+{
+	void *cur = NULL;
+
+	(void)ctx;
+	GetPort(&cur);
+	SetPort(port);
+	SetPortPix(pm);
+	SetPort(cur);
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie)
 {
 	(void)ctx;
@@ -327,6 +338,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
+	.set_port_pixmap = q_set_port_pixmap,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)
