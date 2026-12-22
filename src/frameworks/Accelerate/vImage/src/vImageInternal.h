@@ -42,6 +42,9 @@ VI_PRIVATE ssize_t vImageBoxConvolveChannels(const struct vImage_Buffer *src, co
 
 VI_PRIVATE uint16_t float_to_half(float value);
 
+// The ordered dithers' noise at a pixel (vImagePacked.c).
+VI_PRIVATE unsigned dither_noise(int dither, unsigned long x, unsigned long y);
+
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
     VISpaceInvalid = 0,
