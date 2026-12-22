@@ -7,8 +7,11 @@
 #include <stdio.h>
 
 static const char *const functions[] = {
+    "AMDeviceCopyBonjourFullServiceName",
     "AMDeviceCreateWithRemoteDeviceWithError",
     "AMDeviceRemoteCopyMountedDevicesList",
+    "AMDeviceRemoteImageMounted",
+    "AMDeviceRemoteMountImage",
     "AMDeviceRemoteMountPersonalizedBundle",
     "AMDeviceRemoteUnmountImage",
     "AMRestorableDeviceCopyProperties",

@@ -3606,6 +3606,12 @@ void* _writeDictionary(void)
 // Stubs for the device functions that the CoreDevice frameworks of Xcode import. They return NULL and do nothing:
 // no device is ever attached, so none of them has anything to act on; behaviour not established.
 
+void* AMDeviceCopyBonjourFullServiceName(void)
+{
+    if (verbose) puts("STUB: AMDeviceCopyBonjourFullServiceName called");
+    return NULL;
+}
+
 void* AMDeviceCreateWithRemoteDeviceWithError(void)
 {
     if (verbose) puts("STUB: AMDeviceCreateWithRemoteDeviceWithError called");
@@ -3615,6 +3621,18 @@ void* AMDeviceCreateWithRemoteDeviceWithError(void)
 void* AMDeviceRemoteCopyMountedDevicesList(void)
 {
     if (verbose) puts("STUB: AMDeviceRemoteCopyMountedDevicesList called");
+    return NULL;
+}
+
+void* AMDeviceRemoteImageMounted(void)
+{
+    if (verbose) puts("STUB: AMDeviceRemoteImageMounted called");
+    return NULL;
+}
+
+void* AMDeviceRemoteMountImage(void)
+{
+    if (verbose) puts("STUB: AMDeviceRemoteMountImage called");
     return NULL;
 }
 

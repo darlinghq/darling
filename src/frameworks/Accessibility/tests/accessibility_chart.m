@@ -121,6 +121,18 @@ static void test_series(void)
 
 static void test_axes(void)
 {
+    // The numbers a program built with the macOS SDK passes.
+    CHECK(AXScaleTypeLinear == 0 && AXScaleTypeLog10 == 1 && AXScaleTypeLn == 2);
+    CHECK(AXChartContentDirectionLeftToRight == 0 && AXChartContentDirectionRightToLeft == 1);
+    CHECK(AXChartContentDirectionTopToBottom == 2 && AXChartContentDirectionBottomToTop == 3);
+    CHECK(AXChartContentDirectionRadialClockwise == 4 && AXChartContentDirectionRadialCounterClockwise == 5);
+
+    // gridlinePositions may be nil.
+    AXNumericDataAxisDescriptor *bare = [[[AXNumericDataAxisDescriptor alloc] initWithTitle:@"bare"
+        lowerBound:0 upperBound:1 gridlinePositions:nil
+        valueDescriptionProvider:^NSString *(double value) { return @""; }] autorelease];
+    CHECK(bare != nil && bare.gridlinePositions.count == 0);
+
     AXNumericDataAxisDescriptor *numeric = [[[AXNumericDataAxisDescriptor alloc] initWithTitle:@"speed"
         lowerBound:0 upperBound:10 gridlinePositions:@[ @5 ]
         valueDescriptionProvider:^NSString *(double value) {
@@ -164,7 +176,7 @@ static void test_chart(void)
     NSMutableArray *series = [NSMutableArray arrayWithObject:[[[AXDataSeriesDescriptor alloc]
         initWithName:@"2024" isContinuous:NO dataPoints:@[]] autorelease]];
     AXChartDescriptor *chart = [[[AXChartDescriptor alloc] initWithAttributedTitle:styled summary:nil
-        xAxisDescriptor:x yAxisDescriptor:nil series:series] autorelease];
+        xAxisDescriptor:x yAxisDescriptor:nil additionalAxes:nil series:series] autorelease];
     [series removeAllObjects];
     CHECK([chart.title isEqualToString:@"donors"]);
     CHECK([chart.attributedTitle isEqualToAttributedString:styled]);
