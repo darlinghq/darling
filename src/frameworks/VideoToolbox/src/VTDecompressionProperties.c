@@ -19,6 +19,33 @@
 
 #include <VideoToolbox/VTDecompressionProperties.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/videotoolbox_key_constants.m
+const CFStringRef kVTDecodeFrameOptionKey_ContentAnalyzerCropRectangle = CFSTR("ContentAnalyzerCropRectangle");
+const CFStringRef kVTDecodeFrameOptionKey_ContentAnalyzerRotation = CFSTR("ContentAnalyzerRotation");
+const CFStringRef kVTDecompressionPropertyKey_AllowBitstreamToChangeFrameDimensions = CFSTR("AllowBitstreamToChangeFrameDimensions");
+const CFStringRef kVTDecompressionPropertyKey_DecoderProducesRAWOutput = CFSTR("DecoderProducesRAWOutput");
+const CFStringRef kVTDecompressionPropertyKey_GeneratePerFrameHDRDisplayMetadata = CFSTR("GeneratePerFrameHDRDisplayMetadata");
+const CFStringRef kVTDecompressionPropertyKey_MaximizePowerEfficiency = CFSTR("MaximizePowerEfficiency");
+const CFStringRef kVTDecompressionPropertyKey_OnlyTheseFrames = CFSTR("OnlyTheseFrames");
+const CFStringRef kVTDecompressionPropertyKey_PixelBufferPoolIsShared = CFSTR("PixelBufferPoolIsShared");
+const CFStringRef kVTDecompressionPropertyKey_PixelFormatsWithReducedResolutionSupport = CFSTR("PixelFormatsWithReducedResolutionSupport");
+const CFStringRef kVTDecompressionPropertyKey_PixelTransferProperties = CFSTR("PixelTransferProperties");
+const CFStringRef kVTDecompressionPropertyKey_PropagatePerFrameHDRDisplayMetadata = CFSTR("PropagatePerFrameHDRDisplayMetadata");
+const CFStringRef kVTDecompressionPropertyKey_ReducedCoefficientDecode = CFSTR("ReducedCoefficientDecode");
+const CFStringRef kVTDecompressionPropertyKey_ReducedFrameDelivery = CFSTR("ReducedFrameDelivery");
+const CFStringRef kVTDecompressionPropertyKey_ReducedResolutionDecode = CFSTR("ReducedResolutionDecode");
+const CFStringRef kVTDecompressionPropertyKey_RequestRAWOutput = CFSTR("RequestRAWOutput");
+const CFStringRef kVTDecompressionPropertyKey_RequestedMVHEVCVideoLayerIDs = CFSTR("RequestedMVHEVCVideoLayerIDs");
+const CFStringRef kVTDecompressionPropertyKey_SuggestedQualityOfServiceTiers = CFSTR("SuggestedQualityOfServiceTiers");
+const CFStringRef kVTDecompressionPropertyKey_SupportedPixelFormatsOrderedByPerformance = CFSTR("SupportedPixelFormatsOrderedByPerformance");
+const CFStringRef kVTDecompressionPropertyKey_SupportedPixelFormatsOrderedByQuality = CFSTR("SupportedPixelFormatsOrderedByQuality");
+const CFStringRef kVTDecompressionPropertyKey_UsingGPURegistryID = CFSTR("UsingMetalRegistryID");
+const CFStringRef kVTDecompressionResolutionKey_Height = CFSTR("Height");
+const CFStringRef kVTDecompressionResolutionKey_Width = CFSTR("Width");
+const CFStringRef kVTVideoDecoderSpecification_PreferredDecoderGPURegistryID = CFSTR("PreferredDecoderGPURegistryID");
+const CFStringRef kVTVideoDecoderSpecification_RequiredDecoderGPURegistryID = CFSTR("RequiredDecoderGPURegistryID");
+
 const CFStringRef kVTDecompressionPropertyKey_DeinterlaceMode = CFSTR("DeinterlaceMode");
 const CFStringRef kVTDecompressionPropertyKey_FieldMode = CFSTR("FieldMode");
 const CFStringRef kVTDecompressionProperty_DeinterlaceMode_Temporal = CFSTR("Temporal");
