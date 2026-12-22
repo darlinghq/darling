@@ -74,7 +74,7 @@
     return copy;
 }
 
-// Nothing performs requests yet, so there are never results or work to cancel.
+// Every request fails, so there are never results or work to cancel.
 - (NSArray<__kindof VNObservation *> *)results
 {
     return nil;
