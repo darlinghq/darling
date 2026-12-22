@@ -524,6 +524,20 @@ struct SndDoubleBufferHeader {
 typedef struct SndDoubleBufferHeader SndDoubleBufferHeader;
 typedef SndDoubleBufferHeader* SndDoubleBufferHeaderPtr;
 
+// The header of Sound Manager 3.0 and later for a dbhCompressionID of fixedCompression (or variableCompression)
+struct SndDoubleBufferHeader2 {
+	short dbhNumChannels;
+	short dbhSampleSize;
+	short dbhCompressionID;
+	short dbhPacketSize;
+	UnsignedFixed dbhSampleRate;
+	SndDoubleBufferPtr dbhBufferPtr[2];
+	SndDoubleBackUPP dbhDoubleBack;
+	OSType dbhFormat;
+};
+typedef struct SndDoubleBufferHeader2 SndDoubleBufferHeader2;
+typedef SndDoubleBufferHeader2* SndDoubleBufferHeader2Ptr;
+
 struct SndCommand {
 	unsigned short cmd;
 	short param1;
