@@ -177,9 +177,11 @@ jobs:
     # Stopped at 320 minutes rather than left to the 6h ceiling: a kill leaves no
     # time to upload the cache, so the objects are lost and the next run starts
     # cold again. Stopping cleanly banks the progress for the next run. timeout
-    # stops the whole build; timeout-minutes leaves the compilers running, and the
-    # save then fails because the cache changes while tar reads it.
+    # stops the whole build; timeout-minutes, here only as a backstop, leaves the
+    # compilers running, and the save then fails because the cache changes while
+    # tar reads it.
     - name: Build DEBs with WebKit
+      timeout-minutes: 330
       env:
         DARLING_BUILD_COMPONENTS: stock,jsc,webkit,gui_stubs,cli_extra,cli_dev_gui_stubs
         DARLING_BUILD_TYPE: Release

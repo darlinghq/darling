@@ -142,8 +142,10 @@ jobs:
         key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     # A failed save is only a warning, so the older caches go once the new one is there.
+    # Failing to delete one costs quota, not the build.
     - name: Delete the superseded ccaches
-      if: always() && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      continue-on-error: true
+      if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       env:
         GH_TOKEN: ${{ github.token }}
         PREFIX: ccache-deb-amd64-${{ github.ref_name }}-
