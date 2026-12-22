@@ -297,11 +297,13 @@ static void AEFillBuffer(AESnapshot *snap, AudioQueueBufferRef buf, uint32_t fra
 static void *AEWorker(void *arg)
 {
 	AVEngineImpl *impl = arg;
+	bool first = true;
 
 	for (;;)
 	{
 		pthread_mutex_lock(&impl->bufLock);
-		if (!impl->exitWorker)
+		// No wait before the first fill: the queue has already started and has nothing to play.
+		if (!first && !impl->exitWorker)
 		{
 			struct timespec until;
 			clock_gettime(CLOCK_REALTIME, &until);
@@ -313,6 +315,7 @@ static void *AEWorker(void *arg)
 			}
 			pthread_cond_timedwait(&impl->bufCond, &impl->bufLock, &until);
 		}
+		first = false;
 		if (impl->exitWorker)
 		{
 			pthread_mutex_unlock(&impl->bufLock);
@@ -839,17 +842,8 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 	impl->queue = queue;
 	impl->sampleRate = sr;
 
-	for (int i = 0; i < AEBufferCount; i++)
-	{
-		AEFillBuffer(impl->snapshot, impl->buffers[i], AEBufferFrames);
-		pthread_mutex_lock(&impl->bufLock);
-		impl->busy[i] = true;
-		pthread_mutex_unlock(&impl->bufLock);
-		err = AudioQueueEnqueueBuffer(queue, impl->buffers[i], 0, NULL);
-		if (err != noErr)
-			goto fail;
-	}
-
+	// The queue starts empty and the worker fills every buffer: a source block may call back into
+	// the engine, so it must not run while engineLock is held.
 	err = AudioQueueStart(queue, NULL);
 	if (err == noErr && pthread_create(&impl->worker, NULL, AEWorker, impl) == 0)
 	{
