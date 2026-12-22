@@ -120,10 +120,11 @@ typedef struct AVEngineImpl {
 	int64_t manualSampleTime;
 } AVEngineImpl;
 
-// On a worker thread's stack. orphaned: stopped by its own thread, so no longer the engine's worker.
+// On a worker thread's stack.
 typedef struct AEWorkerState {
 	AVEngineImpl *impl;
-	bool orphaned;
+	bool stopped; // stop has returned on this thread: no further source block is called
+	bool orphaned; // stopped by its own thread, so no longer the engine's worker
 } AEWorkerState;
 
 static pthread_key_t AEWorkerKey;
@@ -524,7 +525,7 @@ static void *AEWorker(void *arg)
 				if (exiting)
 					break;
 
-				AEFillBuffer(snap, freeBufs[k], AEBufferFrames, &state.orphaned);
+				AEFillBuffer(snap, freeBufs[k], AEBufferFrames, &state.stopped);
 				if (state.orphaned)
 					break;
 				if (AudioQueueEnqueueBuffer(queue, freeBufs[k], 0, NULL) != noErr)
@@ -1164,11 +1165,10 @@ fail:
 	while (impl->stopping)
 	{
 		// As in start: the own worker must not wait. The other stop finishes the work.
-		if (AEOnOwnWorker(impl))
+		if (own)
 		{
 			pthread_mutex_unlock(&impl->engineLock);
-			if (!own)
-				pthread_mutex_unlock(&impl->manualLock);
+			((AEWorkerState *)pthread_getspecific(AEWorkerKey))->stopped = true;
 			return;
 		}
 		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
@@ -1207,7 +1207,9 @@ fail:
 	const bool onOwnWorker = hasWorker && pthread_equal(worker, pthread_self());
 	if (onOwnWorker)
 	{
-		((AEWorkerState *)pthread_getspecific(AEWorkerKey))->orphaned = true;
+		AEWorkerState *state = pthread_getspecific(AEWorkerKey);
+		state->stopped = true;
+		state->orphaned = true;
 		pthread_detach(worker);
 	}
 	else if (hasWorker)
@@ -1252,6 +1254,13 @@ fail:
 	maximumFrameCount:(AVAudioFrameCount)maximumFrameCount error:(NSError **)outError
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// The engine's own worker: another stop may hold manualLock while it joins it. A device session is
+	// never in manual mode.
+	if (AEOnOwnWorker(impl))
+	{
+		AESetError(outError, AVAudioEngineManualRenderingErrorInitialized);
+		return NO;
+	}
 	pthread_mutex_lock(&impl->manualLock);
 	pthread_mutex_lock(&impl->engineLock);
 	OSStatus err = noErr;
@@ -1287,6 +1296,9 @@ fail:
 - (void)disableManualRenderingMode
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// As in enable: there is nothing to disable on the engine's own worker.
+	if (AEOnOwnWorker(impl))
+		return;
 	pthread_mutex_lock(&impl->manualLock);
 	if ([self isInManualRenderingMode])
 	{
@@ -1316,6 +1328,13 @@ fail:
 	toBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)outError
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// As in enable.
+	if (AEOnOwnWorker(impl))
+	{
+		buffer.frameLength = 0;
+		AESetError(outError, AVAudioEngineManualRenderingErrorInvalidMode);
+		return AVAudioEngineManualRenderingStatusError;
+	}
 	pthread_mutex_lock(&impl->manualLock);
 	// The lock is recursive: rendering is only seen set by a source block of the render in progress.
 	// GUESS: such a call is answered with CannotDoInCurrentContext.
