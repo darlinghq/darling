@@ -113,6 +113,7 @@ enum {
 
 typedef uint8_t Pixel_8;
 typedef float Pixel_F;
+typedef int16_t Pixel_16Q12;
 typedef uint8_t Pixel_8888[4];
 typedef uint16_t Pixel_16F;
 typedef float Pixel_FFFF[4];
@@ -464,6 +465,48 @@ VIMAGE_PF vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
     const uint8_t permuteMap[4],
     const uint8_t alpha,
     vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+
+VIMAGE_PF vImage_Error vImageConvert_422CbYpCrYp8ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_422CbYpCrYp8_AA8ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *srcA,
+    const vImage_Buffer *dest, const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4],
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3, 4);
+VIMAGE_PF vImage_Error vImageConvert_444AYpCbCr8ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_444CbYpCrA8ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_444CrYpCb8ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_420Yp8_Cb8_Cr8ToARGB8888(const vImage_Buffer *srcYp, const vImage_Buffer *srcCb,
+    const vImage_Buffer *srcCr, const vImage_Buffer *dest, const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4],
+    const uint8_t alpha, vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3, 4, 5);
+VIMAGE_PF vImage_Error vImageConvert_420Yp8_CbCr8ToARGB8888(const vImage_Buffer *srcYp, const vImage_Buffer *srcCbCr,
+    const vImage_Buffer *dest, const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3, 4);
+VIMAGE_PF vImage_Error vImageConvert_444CrYpCb10ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_422CrYpCbYpCbYpCbYpCrYpCrYp10ToARGB8888(const vImage_Buffer *src,
+    const vImage_Buffer *dest, const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_422CbYpCrYp16ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_444AYpCbCr16ToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_444CrYpCb10ToARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const Pixel_16Q12 alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_422CrYpCbYpCbYpCbYpCrYpCrYp10ToARGB16Q12(const vImage_Buffer *src,
+    const vImage_Buffer *dest, const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const Pixel_16Q12 alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_422CbYpCrYp16ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint16_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+VIMAGE_PF vImage_Error vImageConvert_444AYpCbCr16ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
 
 // ---- CoreVideo image format and converter utilities
 
