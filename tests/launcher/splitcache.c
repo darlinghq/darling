@@ -45,31 +45,42 @@ static void writeFile(const char* prefix, const char* rel, const unsigned char* 
 // dyld_cache_header in darling-dyld's dyld_cache_format.h.
 static void setLe32(unsigned char* b, size_t off, uint32_t v) { for (int i = 0; i < 4; i++) b[off + i] = v >> (8 * i); }
 
-static void writeSub(const char* prefix, const char* rel, unsigned char uuid)
-{
-	unsigned char b[0x200] = { 0 };
+#define SUBLEN 0x260
+#define FULL 0x2d8
 
+// A sub-cache: the header, one mapping that spans the file, cut to `size` bytes.
+static void writeSub(const char* prefix, const char* rel, unsigned char uuid, size_t size)
+{
+	unsigned char b[SUBLEN] = { 0 };
+
+	memcpy(b, "dyld_v1   arm64e", 16);
 	memset(b + 0x58, uuid, 16);
-	writeFile(prefix, rel, b, sizeof(b));
+	setLe32(b, 0x138, 0x228);
+	setLe32(b, 0x13c, 1);
+	setLe32(b, 0x228 + 8, SUBLEN);
+	writeFile(prefix, rel, b, size < sizeof(b) ? size : sizeof(b));
 }
 
-// A main file listing the sub-caches ".01" and ".02.dylddata"; `mutate` damages it.
-enum { VALID, NOT_SPLIT, NO_SUBS, TOO_MANY, TABLE_OUTSIDE };
+// A main file listing the sub-caches ".01" and ".02.dylddata", cut to `size` bytes; `kind` damages it.
+enum { VALID, NOT_SPLIT, NO_SUBS, TOO_MANY, TABLE_OUTSIDE, BAD_MAGIC, MAP_PAST_EOF };
 
 static void writeMain(const char* prefix, const char* rel, int kind, size_t size)
 {
-	unsigned char b[0x200 + 2 * 56] = { 0 };
+	unsigned char b[FULL] = { 0 };
 	const char* suffix[2] = { ".01", ".02.dylddata" };
 
-	memcpy(b, "dyld_v1   arm64e", 16);
+	memcpy(b, kind == BAD_MAGIC ? "dyld_v0   arm64e" : "dyld_v1   arm64e", 16);
 	setLe32(b, 0x10, kind == NOT_SPLIT ? 0x138 : 0x1c8);
 	setLe32(b, 0x1c4, kind == NOT_SPLIT ? 0 : 1);
-	setLe32(b, 0x188, kind == TABLE_OUTSIDE ? 0x7ffffff0 : 0x200);
+	setLe32(b, 0x188, kind == TABLE_OUTSIDE ? 0x7ffffff0 : 0x230);
 	setLe32(b, 0x18c, kind == NO_SUBS ? 0 : kind == TOO_MANY ? 0xffffffffu : 2);
+	setLe32(b, 0x138, 0x2a0);
+	setLe32(b, 0x13c, 1);
+	setLe32(b, 0x2a0 + 8, kind == MAP_PAST_EOF ? FULL + 1 : FULL);
 	for (int i = 0; i < 2; i++)
 	{
-		memset(b + 0x200 + 56 * i, 0xa1 + i, 16);
-		strcpy((char*) b + 0x200 + 56 * i + 24, suffix[i]);
+		memset(b + 0x230 + 56 * i, 0xa1 + i, 16);
+		strcpy((char*) b + 0x230 + 56 * i + 24, suffix[i]);
 	}
 	writeFile(prefix, rel, b, size < sizeof(b) ? size : sizeof(b));
 }
@@ -96,7 +107,6 @@ int main(void)
 	snprintf(other, sizeof(other), "%s-b", prefix);
 	mkdir(other, 0755);
 	const char* C = "/System/Library/dyld/dyld_shared_cache_arm64e";
-	const size_t FULL = 0x200 + 2 * 56;
 	// No cache: no change.
 	CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 	put(prefix, "/System", "dir");
@@ -114,17 +124,25 @@ int main(void)
 
 	// A well-formed main file whose sub-caches are missing, or whose header is not the split layout.
 	writeMain(prefix, C, VALID, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
-	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.01", 0xa1); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
-	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xee); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);   // wrong uuid
+	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.01", 0xa1, SUBLEN); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
+	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xee, SUBLEN); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);   // wrong uuid
 	writeMain(prefix, C, NOT_SPLIT, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 	writeMain(prefix, C, NO_SUBS, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 	writeMain(prefix, C, TOO_MANY, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 	writeMain(prefix, C, TABLE_OUTSIDE, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 	writeMain(prefix, C, VALID, FULL - 1); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
 
-	// Valid: exported, unless the user chose a value, empty included.
+	// Damaged files with the sub-caches in order.
 	writeMain(prefix, C, VALID, FULL);
-	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xa2);
+	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xa2, SUBLEN);
+	writeMain(prefix, C, BAD_MAGIC, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
+	writeMain(prefix, C, MAP_PAST_EOF, FULL); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
+	writeMain(prefix, C, VALID, 0x1c8); CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
+	writeMain(prefix, C, VALID, FULL);
+	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xa2, 0x228 + 10);
+	CHECK(launcherSplitCacheDir(prefix, NULL) == NULL);
+	writeSub(prefix, "/System/Library/dyld/dyld_shared_cache_arm64e.02.dylddata", 0xa2, SUBLEN);
+	// Valid: exported, unless the user chose a value, empty included.
 	CHECK(launcherSplitCacheDir(prefix, NULL) != NULL);
 	CHECK(launcherSplitCacheDir(prefix, NULL) && strcmp(launcherSplitCacheDir(prefix, NULL), "/System/Library/dyld") == 0);
 	CHECK(launcherSplitCacheDir(prefix, "") == NULL);
