@@ -281,10 +281,10 @@ CFStringRef ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef prof)
 
 	ICCTag descriptionTag;
 	if (!ICCProfileFindTag(CFDataGetBytePtr(profile->data), SIG('d', 'e', 's', 'c'), &descriptionTag))
-		return CFSTR("This profile has no description tag");
+		return kColorSyncMissingDescription;
 	ICCText text;
 	if (!ICCProfileFindDescription(CFDataGetBytePtr(profile->data), hasLanguage ? language : NULL, hasCountry ? country : NULL, &text) || text.length == 0)
-		return CFSTR("This profile has a bad description tag");
+		return kColorSyncBadDescription;
 	return CFStringCreateWithBytes(kCFAllocatorDefault, text.bytes, (CFIndex) text.length,
 		text.isUTF16BE ? kCFStringEncodingUTF16BE : kCFStringEncodingISOLatin1, false);
 }
