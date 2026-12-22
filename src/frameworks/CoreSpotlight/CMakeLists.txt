@@ -25,6 +25,7 @@ add_framework(CoreSpotlight
         src/CSConstants.m
         src/CSCustomAttributeKey.m
         src/CSLocalizedString.m
+        src/CSPerson.m
         src/CSSearchableItemAttributeSet.m
         src/CSSearchableItem.m
         src/CSSearchableIndex.m
