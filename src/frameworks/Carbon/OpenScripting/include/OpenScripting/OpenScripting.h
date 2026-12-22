@@ -21,13 +21,16 @@
 #ifndef _OpenScripting_H_
 #define _OpenScripting_H_
 
-#import <Foundation/Foundation.h>
 #include <OpenScripting/ASRegistry.h>
 #include <OpenScripting/OSA.h>
 #include <OpenScripting/OSAComp.h>
 #include <OpenScripting/OSAGeneric.h>
 #include <OpenScripting/AppleScript.h>
 #include <OpenScripting/ASDebugging.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Still declared with placeholder types: functions without public documentation,
 // and ASGetSourceStyles/ASSetSourceStyles (deprecated in Mac OS X 10.5), whose
@@ -81,8 +84,15 @@ void* _OSALoadURL(void);
 void* _OSAStoreScriptDataToURL(void);
 void* _OSAStoreURL(void);
 
-// Applet Info.plist keys
+#ifdef __cplusplus
+}
+#endif
+
+// Applet Info.plist keys (Objective-C only, so that C code can include this header as it includes the others)
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
 extern NSString* const OSAAppletShowStartupScreenKey;
 extern NSString* const OSAAppletStayOpenKey;
+#endif
 
 #endif
