@@ -27,8 +27,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// GUESS: the numbers follow the order in which the constants are documented.
-// NOT TO BE MERGED before they are confirmed on macOS.
+// Numbers: macOS SDK, MapKit/MKPinAnnotationView.h.
 // Deprecated in macOS 10.11: use pinTintColor.
 typedef NS_ENUM(NSUInteger, MKPinAnnotationColor) {
     MKPinAnnotationColorRed = 0,
@@ -38,7 +37,7 @@ typedef NS_ENUM(NSUInteger, MKPinAnnotationColor) {
 
 // Holds the pin's configuration. It does not draw or animate a pin.
 // Deprecated in macOS 13.0, with the members below except pinColor, which was
-// deprecated in 10.11: use MKAnnotationView for a custom annotation.
+// deprecated in 10.11: use MKMarkerAnnotationView.
 @interface MKPinAnnotationView : MKAnnotationView
 {
 @private
