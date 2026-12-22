@@ -84,6 +84,6 @@ int main(void)
 		}
 	}
 
-	printf(g_failures == 0 ? "PASS\n" : "FAIL\n");
+	printf(g_failures == 0 ? "PASS: QLPREVIEWREPLY-OBJC-7C41\n" : "FAIL\n");
 	return g_failures != 0;
 }
