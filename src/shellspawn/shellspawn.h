@@ -36,6 +36,7 @@ enum {
 	SHELLSPAWN_SIGNAL, // pass a signal from client
 	SHELLSPAWN_SETUIDGID, // set virtual uid and gid
 	SHELLSPAWN_SETEXEC, // set the executable to spawn (instead of a shell). must be given before any ADDARG commands.
+	SHELLSPAWN_CLEARENV, // drop the environment inherited by shellspawn. must be given before any SETENV commands.
 };
 
 struct __attribute__((packed)) shellspawn_cmd

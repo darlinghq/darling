@@ -52,6 +52,8 @@ typedef NS_OPTIONS(NSUInteger, OSAStorageOptions) {
     NSURL *_url;
     OSALanguageInstance *_languageInstance;
     NSDate *_date;
+    // the script in the language instance's component, 0 until compiled or loaded
+    unsigned long _scriptID;
 }
 
 + (instancetype)scriptWithSource:(NSString *)source language:(OSALanguage *)language;

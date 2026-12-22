@@ -1243,8 +1243,9 @@ void TESetAlignment(SInt16 just, TEHandle hTE)
 	if (!hTE)
 		return;
 	(*hTE)->just = just;
+	// nothing is drawn: the program invalidates the view rectangle (Inside Macintosh: Text, chapter 2, TESetAlignment), and may
+	// call this before TECalText has seen the new text
 	updateSelRect(hTE);
-	redraw(hTE, &(*hTE)->viewRect, true);
 }
 
 void TESetWordBreak(WordBreakUPP wBrkProc, TEHandle hTE)

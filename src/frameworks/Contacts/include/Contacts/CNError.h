@@ -52,5 +52,6 @@ typedef NS_ERROR_ENUM(CNErrorDomain, CNErrorCode) {
 extern NSString * const CNErrorUserInfoAffectedRecordsKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNErrorUserInfoAffectedRecordIdentifiersKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNErrorUserInfoKeyPathsKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNErrorUserInfoValidationErrorsKey API_AVAILABLE(macos(10.11));
 
 NS_ASSUME_NONNULL_END
