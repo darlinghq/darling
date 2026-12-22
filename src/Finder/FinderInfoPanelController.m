@@ -16,27 +16,21 @@
  * You should have received a copy of the GNU General Public License
  * along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  */
+
 #import "FinderInfoPanelController.h"
+#import "FinderContextMenu.h"
+#import "FinderItemActions.h"
+#import "FinderOperationQueue.h"
+#import <CoreServices/CoreServices.h>
+#include <grp.h>
+#include <pwd.h>
 #include <stdatomic.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
 
-// The rows, top to bottom, with their labels
-static NSArray<NSString *> *FinderInfoRows(void)
-{
-    return @[ @"name", @"kind", @"size", @"where", @"created", @"modified" ];
-}
-
-static NSString *FinderInfoLabel(NSString *row)
-{
-    NSDictionary<NSString *, NSString *> *labels = @{
-        @"name" : @"Name:",
-        @"kind" : @"Kind:",
-        @"size" : @"Size:",
-        @"where" : @"Where:",
-        @"created" : @"Created:",
-        @"modified" : @"Modified:",
-    };
-    return labels[row];
-}
+static NSString *const FinderCommentAttribute = @"com.apple.metadata:kMDItemFinderComment";
+static NSString *const FinderInfoAttribute = @"com.apple.FinderInfo";
 
 static NSTextField *FinderInfoText(NSString *text, NSRect frame, NSTextAlignment alignment)
 {
@@ -67,6 +61,19 @@ static NSString *FinderInfoBytes(int64_t bytes)
     return [NSByteCountFormatter stringFromByteCount:bytes countStyle:NSByteCountFormatterCountStyleFile];
 }
 
+static NSString *FinderInfoGrouped(int64_t number)
+{
+    NSNumberFormatter *grouping = [[NSNumberFormatter alloc] init];
+    grouping.numberStyle = NSNumberFormatterDecimalStyle;
+    return [grouping stringFromNumber:@(number)];
+}
+
+// "4 KB on disk (1,234 bytes)"
+static NSString *FinderInfoSize(int64_t onDisk, int64_t bytes)
+{
+    return [NSString stringWithFormat:@"%@ on disk (%@ bytes)", FinderInfoBytes(onDisk), FinderInfoGrouped(bytes)];
+}
+
 // Open panels by the standardized path of their item
 static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoPanels(void)
 {
@@ -76,6 +83,97 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
         panels = [NSMutableDictionary dictionary];
     });
     return panels;
+}
+
+static NSString *FinderInfoKey(NSURL *item)
+{
+    return [[[item URLByStandardizingPath] path] stringByStandardizingPath];
+}
+
+// The file type or creator code in the Finder info (bytes of offset to offset + 4), nil if it is empty
+static NSString *FinderInfoCode(NSData *finderInfo, NSUInteger offset)
+{
+    if ([finderInfo length] < offset + 4)
+        return nil;
+    const uint8_t *bytes = [finderInfo bytes] + offset;
+    if (bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 0)
+        return nil;
+    return [[NSString alloc] initWithBytes:bytes length:4 encoding:NSMacOSRomanStringEncoding];
+}
+
+static NSData *FinderInfoReadAttribute(NSURL *item, NSString *name)
+{
+    const char *path = [item fileSystemRepresentation];
+    ssize_t size = getxattr(path, [name UTF8String], NULL, 0, 0, XATTR_NOFOLLOW);
+    if (size <= 0)
+        return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:size];
+    ssize_t read = getxattr(path, [name UTF8String], [data mutableBytes], size, 0, XATTR_NOFOLLOW);
+    if (read < 0)
+        return nil;
+    [data setLength:read];
+    return data;
+}
+
+static NSString *FinderInfoReadComment(NSURL *item)
+{
+    NSData *data = FinderInfoReadAttribute(item, FinderCommentAttribute);
+    if (data == nil)
+        return nil;
+    id value = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    return [value isKindOfClass:[NSString class]] ? value : nil;
+}
+
+static BOOL FinderInfoWriteComment(NSURL *item, NSString *comment)
+{
+    const char *path = [item fileSystemRepresentation];
+    if ([comment length] == 0)
+        return removexattr(path, [FinderCommentAttribute UTF8String], XATTR_NOFOLLOW) == 0 || errno == ENOATTR;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:comment
+                                                              format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0
+                                                               error:NULL];
+    return data != nil && setxattr(path, [FinderCommentAttribute UTF8String], [data bytes], [data length], 0, XATTR_NOFOLLOW) == 0;
+}
+
+static NSString *FinderInfoUserName(uid_t uid)
+{
+    struct passwd *entry = getpwuid(uid);
+    return entry != NULL ? [NSString stringWithUTF8String:entry->pw_name] : [NSString stringWithFormat:@"%u", uid];
+}
+
+static NSString *FinderInfoGroupName(gid_t gid)
+{
+    struct group *entry = getgrgid(gid);
+    return entry != NULL ? [NSString stringWithUTF8String:entry->gr_name] : [NSString stringWithFormat:@"%u", gid];
+}
+
+// An id given by name or by number
+static BOOL FinderInfoParseID(NSString *text, BOOL user, uint32_t *id)
+{
+    NSString *trimmed = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+    if ([trimmed length] == 0)
+        return NO;
+    if (user) {
+        struct passwd *entry = getpwnam([trimmed UTF8String]);
+        if (entry != NULL) {
+            *id = entry->pw_uid;
+            return YES;
+        }
+    } else {
+        struct group *entry = getgrnam([trimmed UTF8String]);
+        if (entry != NULL) {
+            *id = entry->gr_gid;
+            return YES;
+        }
+    }
+    NSScanner *scanner = [NSScanner scannerWithString:trimmed];
+    long long number = 0;
+    if ([scanner scanLongLong:&number] && [scanner isAtEnd] && number >= 0 && number <= UINT32_MAX) {
+        *id = (uint32_t) number;
+        return YES;
+    }
+    return NO;
 }
 
 // Set when the panel closes, so a count still running stops
@@ -91,15 +189,28 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
 @interface FinderInfoPanelController () <NSWindowDelegate>
 @end
 
+// The same application, whichever way Launch Services spelled its location
+static BOOL FinderSameApplication(NSURL *a, NSURL *b)
+{
+    return a != nil && b != nil && [[[a URLByStandardizingPath] path] isEqual:[[b URLByStandardizingPath] path]];
+}
+
 @implementation FinderInfoPanelController {
     NSMutableDictionary<NSString *, NSTextField *> *_values;
     FinderInfoCancellation *_cancellation;
     NSString *_key;
+    NSImageView *_icon;
+    NSTextField *_nameField, *_commentsField, *_ownerField, *_groupField;
+    NSButton *_lockedButton, *_changeAllButton;
+    NSArray<NSButton *> *_permissionButtons;
+    NSPopUpButton *_openWithPopUp;
+    NSURL *_defaultApplication;
+    BOOL _isFolder;
 }
 
 + (FinderInfoPanelController *)showInfoForItem:(NSURL *)item
 {
-    NSString *key = [[[item URLByStandardizingPath] path] stringByStandardizingPath];
+    NSString *key = FinderInfoKey(item);
     FinderInfoPanelController *controller = FinderInfoPanels()[key];
     if (controller == nil) {
         controller = [[FinderInfoPanelController alloc] initWithItem:item key:key];
@@ -109,12 +220,48 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
     return controller;
 }
 
+- (NSTextField *)nameField { return _nameField; }
+- (NSTextField *)commentsField { return _commentsField; }
+- (NSTextField *)ownerField { return _ownerField; }
+- (NSTextField *)groupField { return _groupField; }
+- (NSButton *)lockedButton { return _lockedButton; }
+- (NSArray<NSButton *> *)permissionButtons { return _permissionButtons; }
+- (NSPopUpButton *)openWithPopUp { return _openWithPopUp; }
+- (NSButton *)changeAllButton { return _changeAllButton; }
+
+// A row of the panel: a label on the left, and a value
+- (NSTextField *)addRow:(NSString *)row label:(NSString *)label at:(CGFloat *)y in:(NSView *)content
+{
+    const CGFloat margin = 16, labelWidth = 84, rowHeight = 20;
+    NSRect bounds = content.bounds;
+    *y -= rowHeight;
+    [content addSubview:FinderInfoText(label, NSMakeRect(margin, *y, labelWidth, rowHeight - 4), NSTextAlignmentRight)];
+    NSTextField *value = FinderInfoText(@"", NSMakeRect(margin + labelWidth + 6, *y, NSWidth(bounds) - labelWidth - margin * 2 - 6, rowHeight - 4),
+                                        NSTextAlignmentLeft);
+    [content addSubview:value];
+    _values[row] = value;
+    return value;
+}
+
+- (NSTextField *)addEditableRow:(NSString *)row label:(NSString *)label at:(CGFloat *)y in:(NSView *)content action:(SEL)action
+{
+    NSTextField *field = [self addRow:row label:label at:y in:content];
+    field.editable = YES;
+    field.selectable = YES;
+    field.bezeled = YES;
+    field.bezelStyle = NSTextFieldSquareBezel;
+    field.drawsBackground = YES;
+    field.backgroundColor = [NSColor textBackgroundColor];
+    field.frame = NSMakeRect(NSMinX(field.frame), NSMinY(field.frame) - 2, NSWidth(field.frame), 20);
+    field.target = self;
+    field.action = action;
+    return field;
+}
+
 - (instancetype)initWithItem:(NSURL *)item key:(NSString *)key
 {
-    const CGFloat width = 300, rowHeight = 20, margin = 16, labelWidth = 72;
-    NSArray<NSString *> *rows = FinderInfoRows();
-    CGFloat height = margin * 2 + rowHeight * [rows count];
-    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
+    const CGFloat width = 360, margin = 16;
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, 700)
                                                 styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
@@ -125,47 +272,181 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
         panel.releasedWhenClosed = NO;
         panel.hidesOnDeactivate = NO;
         panel.delegate = self;
-        NSString *name = [[NSFileManager defaultManager] displayNameAtPath:[item path]];
-        panel.title = [NSString stringWithFormat:@"%@ Info", name];
+
+        struct stat st;
+        BOOL exists = lstat([item fileSystemRepresentation], &st) == 0;
+        _isFolder = exists && S_ISDIR(st.st_mode) && ![[NSWorkspace sharedWorkspace] isFilePackageAtPath:[item path]];
+        BOOL isRegular = exists && S_ISREG(st.st_mode);
 
         NSView *content = panel.contentView;
-        CGFloat y = height - margin - rowHeight;
-        for (NSString *row in rows) {
-            [content addSubview:FinderInfoText(FinderInfoLabel(row), NSMakeRect(margin, y, labelWidth, rowHeight - 4), NSTextAlignmentRight)];
-            NSTextField *value = FinderInfoText(@"", NSMakeRect(margin + labelWidth + 6, y, width - labelWidth - margin * 2 - 6, rowHeight - 4),
-                                                NSTextAlignmentLeft);
-            [content addSubview:value];
-            _values[row] = value;
-            y -= rowHeight;
+        // Laid out from the top of a tall content view, which is then cut to what it holds
+        CGFloat y = NSHeight(content.bounds) - margin;
+
+        _icon = [[NSImageView alloc] initWithFrame:NSMakeRect(margin, y - 32, 32, 32)];
+        _icon.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [content addSubview:_icon];
+        _nameField = [[NSTextField alloc] initWithFrame:NSMakeRect(margin + 40, y - 26, width - margin * 2 - 40, 22)];
+        _nameField.bezelStyle = NSTextFieldSquareBezel;
+        _nameField.bezeled = YES;
+        _nameField.target = self;
+        _nameField.action = @selector(nameCommitted:);
+        [content addSubview:_nameField];
+        _values[@"name"] = _nameField;
+        y -= 40;
+
+        [self addRow:@"kind" label:@"Kind:" at:&y in:content];
+        [self addRow:@"size" label:@"Size:" at:&y in:content];
+        [self addRow:@"where" label:@"Where:" at:&y in:content];
+        [self addRow:@"created" label:@"Created:" at:&y in:content];
+        [self addRow:@"modified" label:@"Modified:" at:&y in:content];
+        [self addRow:@"opened" label:@"Last opened:" at:&y in:content];
+
+        NSData *finderInfo = isRegular ? FinderInfoReadAttribute(item, FinderInfoAttribute) : nil;
+        NSString *type = FinderInfoCode(finderInfo, 0), *creator = FinderInfoCode(finderInfo, 4);
+        if (type != nil) {
+            [self addRow:@"type" label:@"File type:" at:&y in:content];
+            [self setValue:type forRow:@"type"];
         }
+        if (creator != nil) {
+            [self addRow:@"creator" label:@"Creator:" at:&y in:content];
+            [self setValue:creator forRow:@"creator"];
+        }
+        y -= 6;
+
+        if (!_isFolder)
+            [self addOpenWithAt:&y in:content];
+        _commentsField = [self addEditableRow:@"comments" label:@"Comments:" at:&y in:content action:@selector(commentCommitted:)];
+        y -= 6;
+
+        // Offered where the file system takes the flag: setting the flags an item has already shows whether it does
+        if (exists && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)) && chflags([item fileSystemRepresentation], st.st_flags) == 0) {
+            y -= 22;
+            _lockedButton = [NSButton checkboxWithTitle:@"Locked" target:self action:@selector(lockedChanged:)];
+            _lockedButton.frame = NSMakeRect(margin + 90, y, 200, 18);
+            [content addSubview:_lockedButton];
+        }
+
+        _ownerField = [self addEditableRow:@"owner" label:@"Owner:" at:&y in:content action:@selector(ownerCommitted:)];
+        _groupField = [self addEditableRow:@"group" label:@"Group:" at:&y in:content action:@selector(groupCommitted:)];
+        [self addPermissionsAt:&y in:content];
+
+        CGFloat height = NSHeight(content.bounds) - y + margin;
+        // Everything was placed from the top: moving the origin down by the cut keeps it where it is
+        CGFloat cut = NSHeight(content.bounds) - height;
+        [panel setContentSize:NSMakeSize(width, height)];
+        for (NSView *view in content.subviews)
+            [view setFrameOrigin:NSMakePoint(NSMinX(view.frame), NSMinY(view.frame) - cut)];
+
         [self fillValues];
         [panel center];
     }
     return self;
 }
 
+- (void)addOpenWithAt:(CGFloat *)y in:(NSView *)content
+{
+    const CGFloat margin = 16, labelWidth = 84;
+    *y -= 26;
+    [content addSubview:FinderInfoText(@"Open with:", NSMakeRect(margin, *y + 2, labelWidth, 16), NSTextAlignmentRight)];
+    _openWithPopUp = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6, *y, 150, 24) pullsDown:NO];
+    [content addSubview:_openWithPopUp];
+    _changeAllButton = [[NSButton alloc] initWithFrame:NSMakeRect(margin + labelWidth + 6 + 156, *y, 100, 24)];
+    _changeAllButton.title = @"Change All…";
+    _changeAllButton.bezelStyle = NSBezelStyleRounded;
+    _changeAllButton.target = self;
+    _changeAllButton.action = @selector(changeAll:);
+    [content addSubview:_changeAllButton];
+
+    NSURL *preferred = nil;
+    NSArray<NSURL *> *applications = [FinderContextMenu applicationsForItem:_item defaultApplication:&preferred];
+    _defaultApplication = preferred;
+    for (NSURL *application in applications) {
+        NSString *title = [FinderContextMenu nameForApplication:application];
+        if (FinderSameApplication(application, _defaultApplication))
+            title = [title stringByAppendingString:@" (default)"];
+        [_openWithPopUp addItemWithTitle:title];
+        NSMenuItem *entry = [_openWithPopUp lastItem];
+        entry.representedObject = application;
+        NSImage *icon = [[[NSWorkspace sharedWorkspace] iconForFile:[application path]] copy];
+        [icon setSize:NSMakeSize(16, 16)];
+        entry.image = icon;
+        if (FinderSameApplication(application, _defaultApplication))
+            [_openWithPopUp selectItem:entry];
+    }
+    if ([applications count] == 0) {
+        [_openWithPopUp addItemWithTitle:@"None"];
+        _openWithPopUp.enabled = NO;
+    }
+    _openWithPopUp.target = self;
+    _openWithPopUp.action = @selector(openWithChosen:);
+    _changeAllButton.enabled = NO;
+}
+
+- (void)addPermissionsAt:(CGFloat *)y in:(NSView *)content
+{
+    const CGFloat margin = 16, labelWidth = 84, column = 70;
+    *y -= 22;
+    NSArray<NSString *> *columns = @[ @"Read", @"Write", @"Execute" ];
+    for (NSUInteger c = 0; c < 3; c++)
+        [content addSubview:FinderInfoText(columns[c], NSMakeRect(margin + labelWidth + 6 + 66 + c * column, *y, column, 16), NSTextAlignmentLeft)];
+    NSMutableArray<NSButton *> *buttons = [NSMutableArray array];
+    NSArray<NSString *> *rows = @[ @"Owner", @"Group", @"Others" ];
+    for (NSUInteger r = 0; r < 3; r++) {
+        *y -= 20;
+        [content addSubview:FinderInfoText(r == 0 ? @"Permissions:" : @"", NSMakeRect(margin, *y, labelWidth, 16), NSTextAlignmentRight)];
+        [content addSubview:FinderInfoText(rows[r], NSMakeRect(margin + labelWidth + 6, *y, 60, 16), NSTextAlignmentLeft)];
+        for (NSUInteger c = 0; c < 3; c++) {
+            NSButton *box = [NSButton checkboxWithTitle:@"" target:self action:@selector(permissionChanged:)];
+            box.frame = NSMakeRect(margin + labelWidth + 6 + 66 + c * column, *y, 24, 18);
+            box.tag = (NSInteger) (r * 3 + c);
+            [content addSubview:box];
+            [buttons addObject:box];
+        }
+    }
+    _permissionButtons = buttons;
+}
+
 - (void)fillValues
 {
     NSDictionary<NSURLResourceKey, id> *values = [_item resourceValuesForKeys:@[
         NSURLLocalizedTypeDescriptionKey, NSURLIsDirectoryKey, NSURLIsPackageKey, NSURLFileSizeKey,
-        NSURLCreationDateKey, NSURLContentModificationDateKey
+        NSURLCreationDateKey, NSURLContentModificationDateKey, NSURLContentAccessDateKey
     ] error:NULL];
+    NSString *name = [[NSFileManager defaultManager] displayNameAtPath:[_item path]];
+    self.window.title = [NSString stringWithFormat:@"%@ Info", name];
+    _icon.image = [[NSWorkspace sharedWorkspace] iconForFile:[_item path]];
     [self setValue:[_item lastPathComponent] forRow:@"name"];
     [self setValue:values[NSURLLocalizedTypeDescriptionKey] ?: @"--" forRow:@"kind"];
     [self setValue:[[_item URLByDeletingLastPathComponent] path] forRow:@"where"];
     [self setValue:FinderInfoDate(values[NSURLCreationDateKey]) forRow:@"created"];
     [self setValue:FinderInfoDate(values[NSURLContentModificationDateKey]) forRow:@"modified"];
+    [self setValue:FinderInfoDate(values[NSURLContentAccessDateKey]) forRow:@"opened"];
+    [self setValue:FinderInfoReadComment(_item) ?: @"" forRow:@"comments"];
+    [self refreshAttributes];
 
     if ([values[NSURLIsDirectoryKey] boolValue]) {
         [self setValue:@"Calculating…" forRow:@"size"];
         [self countFolder];
     } else {
+        struct stat st;
         int64_t bytes = [values[NSURLFileSizeKey] longLongValue];
-        NSNumberFormatter *grouping = [[NSNumberFormatter alloc] init];
-        grouping.numberStyle = NSNumberFormatterDecimalStyle;
-        [self setValue:[NSString stringWithFormat:@"%@ (%@ bytes)", FinderInfoBytes(bytes), [grouping stringFromNumber:@(bytes)]]
-                forRow:@"size"];
+        int64_t onDisk = lstat([_item fileSystemRepresentation], &st) == 0 ? (int64_t) st.st_blocks * 512 : bytes;
+        [self setValue:FinderInfoSize(onDisk, bytes) forRow:@"size"];
     }
+}
+
+- (void)refreshAttributes
+{
+    struct stat st;
+    if (lstat([_item fileSystemRepresentation], &st) != 0)
+        return;
+    [self setValue:FinderInfoUserName(st.st_uid) forRow:@"owner"];
+    [self setValue:FinderInfoGroupName(st.st_gid) forRow:@"group"];
+    for (NSButton *box in _permissionButtons) {
+        NSInteger bit = 8 - box.tag; // owner read is bit 8 of the mode (0400)
+        box.state = (st.st_mode >> bit) & 1 ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    _lockedButton.state = (st.st_flags & UF_IMMUTABLE) ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 // Every file and folder inside counts as an item; the size is the files' sizes added up
@@ -177,7 +458,10 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
     NSURL *folder = _item;
     __weak FinderInfoPanelController *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        int64_t bytes = 0, items = 0;
+        int64_t bytes = 0, onDisk = 0, items = 0;
+        struct stat own;
+        if (lstat([folder fileSystemRepresentation], &own) == 0)
+            onDisk += (int64_t) own.st_blocks * 512;
         NSDirectoryEnumerator *enumerator =
             [[NSFileManager defaultManager] enumeratorAtURL:folder
                                  includingPropertiesForKeys:@[ NSURLIsRegularFileKey, NSURLFileSizeKey ]
@@ -189,6 +473,9 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
             if (atomic_load(&cancellation->cancelled))
                 return;
             items++;
+            struct stat st;
+            if (lstat([url fileSystemRepresentation], &st) == 0)
+                onDisk += (int64_t) st.st_blocks * 512;
             NSNumber *regular = nil, *size = nil;
             [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL];
             if ([regular boolValue]) {
@@ -201,7 +488,7 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
             if (controller == nil || atomic_load(&cancellation->cancelled))
                 return;
             NSString *count = items == 1 ? @"1 item" : [NSString stringWithFormat:@"%lld items", (long long) items];
-            [controller setValue:[NSString stringWithFormat:@"%@ for %@", FinderInfoBytes(bytes), count] forRow:@"size"];
+            [controller setValue:[NSString stringWithFormat:@"%@ for %@", FinderInfoSize(onDisk, bytes), count] forRow:@"size"];
             controller->_counting = NO;
         });
     });
@@ -216,6 +503,123 @@ static NSMutableDictionary<NSString *, FinderInfoPanelController *> *FinderInfoP
 {
     return _values[row].stringValue;
 }
+
+#pragma mark Changing the item
+
+// Renames the item to what the name field says; a name that can't be used, or a rename that fails, is told in a
+// sheet and the old name comes back
+- (void)nameCommitted:(id)sender
+{
+    NSString *name = _nameField.stringValue;
+    if ([name isEqual:[_item lastPathComponent]])
+        return;
+    NSError *error = [FinderItemActions problemWithName:name forItem:_item];
+    NSURL *renamed = nil;
+    if (error == nil)
+        renamed = [FinderItemActions renameItem:_item to:name error:&error];
+    if (renamed == nil) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = [error localizedDescription] ?: @"";
+        alert.informativeText = [error localizedRecoverySuggestion] ?: @"";
+        [alert addButtonWithTitle:@"OK"];
+        [[FinderOperationQueue sharedQueue] runAlert:alert];
+        _nameField.stringValue = [_item lastPathComponent];
+        return;
+    }
+    [FinderInfoPanels() removeObjectForKey:_key];
+    _item = renamed;
+    _key = FinderInfoKey(renamed);
+    FinderInfoPanels()[_key] = self;
+    [self fillValues];
+}
+
+- (void)commentCommitted:(id)sender
+{
+    if (!FinderInfoWriteComment(_item, _commentsField.stringValue))
+        _commentsField.stringValue = FinderInfoReadComment(_item) ?: @"";
+}
+
+- (void)lockedChanged:(id)sender
+{
+    struct stat st;
+    if (lstat([_item fileSystemRepresentation], &st) == 0) {
+        unsigned flags = _lockedButton.state == NSControlStateValueOn ? (st.st_flags | UF_IMMUTABLE) : (st.st_flags & ~UF_IMMUTABLE);
+        chflags([_item fileSystemRepresentation], flags);
+    }
+    [self refreshAttributes];
+}
+
+- (void)permissionChanged:(id)sender
+{
+    struct stat st;
+    if (lstat([_item fileSystemRepresentation], &st) == 0) {
+        mode_t mode = st.st_mode & 07777;
+        for (NSButton *box in _permissionButtons) {
+            mode_t bit = (mode_t) 1 << (8 - box.tag);
+            mode = box.state == NSControlStateValueOn ? (mode | bit) : (mode & ~bit);
+        }
+        chmod([_item fileSystemRepresentation], mode);
+    }
+    [self refreshAttributes];
+}
+
+- (void)ownerCommitted:(id)sender
+{
+    uint32_t uid = 0;
+    if (FinderInfoParseID(_ownerField.stringValue, YES, &uid))
+        chown([_item fileSystemRepresentation], uid, (gid_t) -1);
+    [self refreshAttributes];
+}
+
+- (void)groupCommitted:(id)sender
+{
+    uint32_t gid = 0;
+    if (FinderInfoParseID(_groupField.stringValue, NO, &gid))
+        chown([_item fileSystemRepresentation], (uid_t) -1, gid);
+    [self refreshAttributes];
+}
+
+#pragma mark Open with
+
+- (void)openWithChosen:(id)sender
+{
+    NSURL *chosen = _openWithPopUp.selectedItem.representedObject;
+    _changeAllButton.enabled = chosen != nil && !FinderSameApplication(chosen, _defaultApplication);
+}
+
+// Every file of this one's type opens with the chosen application, once the user agrees
+- (void)changeAll:(id)sender
+{
+    NSURL *application = _openWithPopUp.selectedItem.representedObject;
+    NSString *contentType = nil;
+    [_item getResourceValue:&contentType forKey:NSURLTypeIdentifierKey error:NULL];
+    NSString *identifier = application != nil ? [NSBundle bundleWithURL:application].bundleIdentifier : nil;
+    if (identifier == nil || contentType == nil)
+        return;
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"Are you sure you want to change all documents like this one to open with “%@”?",
+                                                   [FinderContextMenu nameForApplication:application]];
+    alert.informativeText = @"This change will be applied to all documents of this kind.";
+    [alert addButtonWithTitle:@"Continue"];
+    [alert addButtonWithTitle:@"Cancel"];
+    if ([[FinderOperationQueue sharedQueue] runAlert:alert] != 0)
+        return;
+    if (LSSetDefaultRoleHandlerForContentType((__bridge CFStringRef) contentType, kLSRolesAll, (__bridge CFStringRef) identifier) != noErr)
+        return;
+    NSURL *preferred = nil;
+    [FinderContextMenu applicationsForItem:_item defaultApplication:&preferred];
+    _defaultApplication = preferred;
+    for (NSMenuItem *entry in _openWithPopUp.itemArray) {
+        NSURL *url = entry.representedObject;
+        NSString *title = [FinderContextMenu nameForApplication:url];
+        entry.title = FinderSameApplication(url, _defaultApplication) ? [title stringByAppendingString:@" (default)"] : title;
+    }
+    _changeAllButton.enabled = NO;
+}
+
+#pragma mark NSWindowDelegate
 
 - (void)windowWillClose:(NSNotification *)notification
 {
