@@ -29,6 +29,7 @@ add_framework(vImage
         src/vImagePacked.c
         src/vImageFlatten.c
         src/vImageHistogram.c
+        src/vImageCurves.c
 
     DEPENDENCIES
         system

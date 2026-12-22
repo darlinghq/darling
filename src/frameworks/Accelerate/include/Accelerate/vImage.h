@@ -898,6 +898,17 @@ VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToXRGB2101010(const vImage_Buffer 
 VIMAGE_PF vImage_Error vImageConvert_ARGB16Q12ToARGB2101010(const vImage_Buffer *src, const vImage_Buffer *dest,
                                                             int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
                                                             const uint8_t permuteMap[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewisePolynomial_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSymmetricPiecewisePolynomial_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **coefficients, const float *boundaries, uint32_t order, uint32_t log2segments, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePiecewiseRational_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const float **topCoefficients, const float **bottomCoefficients, const float *boundaries, uint32_t topOrder,
+    uint32_t bottomOrder, uint32_t log2segments, vImage_Flags flags);
 
 #ifdef __cplusplus
 }
