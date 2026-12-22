@@ -620,16 +620,16 @@ OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* tar
 
 namespace {
 
-// A minimal alias never needs an update. A classic record is not compared, so it always does.
+// A minimal alias never needs an update. A classic record is not compared and counts as unchanged.
 bool matchNeedsUpdate(AliasHandle alias, const FSRef* found, unsigned long rulesMask)
 {
 	AliasBody body;
 	std::string name, volume, path;
 	if (!parseAlias(alias, &body, &name, &volume, &path))
-		return true;
+		return false;
 	if (!(body.flags & kAliasHasInfo))
 		return false;
-	// Documented: a match found by the absolute search when the relative one was to come first
+	// Documented: set when the relative search was asked for first and did not find the match
 	if (rulesMask & kARMSearchRelFirst)
 		return true;
 	std::string foundPath;
@@ -641,8 +641,8 @@ bool matchNeedsUpdate(AliasHandle alias, const FSRef* found, unsigned long rules
 
 }
 
-// The only search is FSResolveAlias's: the recorded path, and the relative one of a classic record. There is no
-// exhaustive, relative-only or multiple-volume search and no mounting, so there is at most one match.
+// Whichever search rule is given, the only search is FSResolveAlias's: the recorded path, and the relative one of a
+// classic record. Nothing exhaustive or multiple-volume is searched and nothing mounted: at most one match.
 OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
 	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr)
 {
@@ -650,8 +650,8 @@ OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasH
 		return paramErr;
 	*aliasCount = 0;
 	*needsUpdate = false;
-	if (!(rulesMask & kARMSearch))
-		return unimpErr;
+	if (!(rulesMask & (kARMSearch | kARMSearchMore | kARMSearchRelFirst)))
+		return paramErr;
 
 	FSRef match;
 	Boolean changed;

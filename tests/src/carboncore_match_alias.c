@@ -1,6 +1,6 @@
 // CFLAGS: -framework CoreServices
 // FSMatchAliasBulk (Aliases.h) on temporary files: the match, the maximum count, needsUpdate and the filter.
-// The unimpErr checks pin searches Darling does not make, which macOS has. Not run on macOS.
+// Every search rule finds an item that is at its recorded path. Not run on macOS.
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +55,11 @@ int main(void)
 	CHECK(FSNewAlias(NULL, &target, &alias) == noErr);
 	CHECK(FSNewAliasMinimal(&target, &minimal) == noErr);
 	if (g_failures)
+	{
+		rmdir(path);
+		rmdir(dir);
 		return 1;
+	}
 
 	CHECK(match(alias, kARMSearch, &count, list, &update, &state) == noErr);
 	CHECK(count == 1 && !update && state.calls == 1);
@@ -78,9 +82,18 @@ int main(void)
 	CHECK(match(alias, kARMSearch, NULL, list, &update, NULL) == paramErr);
 	CHECK(match(alias, kARMSearch, &count, NULL, &update, NULL) == paramErr);
 	CHECK(match(alias, kARMSearch, &count, list, NULL, NULL) == paramErr);
-	CHECK(match(alias, kARMSearchMore, &count, list, &update, NULL) == unimpErr && count == 0);
 	count = 4;
-	CHECK(match(alias, kARMSearchRelFirst, &count, list, &update, NULL) == unimpErr && count == 0);
+	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == noErr && count == 1 && !update);
+	count = 4;
+	CHECK(match(alias, kARMSearchMore, &count, list, &update, NULL) == noErr && count == 1 && !update);
+	count = 4;
+	CHECK(match(alias, kARMSearchRelFirst, &count, list, &update, NULL) == noErr && count == 1 && update);
+	count = 4;
+	CHECK(match(minimal, kARMSearchRelFirst, &count, list, &update, NULL) == noErr && count == 1 && !update);
+	count = 4;
+	CHECK(match(alias, 0, &count, list, &update, NULL) == paramErr && count == 0);
+	count = 4;
+	CHECK(match(alias, kARMMountVol | kARMNoUI, &count, list, &update, NULL) == paramErr && count == 0);
 
 	// A file where the folder was: still found by its path, and the record is out of date
 	CHECK(rmdir(path) == 0);
