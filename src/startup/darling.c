@@ -75,6 +75,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 char *prefix;
 uid_t g_originalUid, g_originalGid;
 bool g_fixPermissions = false;
+// launcherPrefixWasUsed(), asked before this launcher first starts a server on the prefix
+static bool g_prefixWasUsed = false;
 char g_workingDirectory[4096];
 static struct launcher_ids g_invokingIds;
 static enum launcher_mode g_mode = LAUNCHER_MODE_ROOT;
@@ -682,6 +684,10 @@ int main(int argc, char ** argv)
 		unlink(socketPath);
 		restoreRootIds();
 		
+		useInvokingIds();
+		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
+		restoreRootIds();
+
 		setupWorkdir();
 		pidInit = spawnInitProcess();
 		putInitPid(pidInit);
@@ -2317,6 +2323,11 @@ int chooseFsMode(void)
 	fprintf(stderr, "\nDarling could not set up the prefix %s with the current filesystem mode.\n", prefix);
 	fprintf(stderr, "The kernel's overlayfs cannot be used if the prefix is on a network or similar filesystem, such as NFS.\n");
 
+	// for a prefix that has been used
+	const char* const copyWarning = "Copy mode cannot be undone on this used prefix: its files and links that are older than the Darling\n"
+		"image's, also system files that you or an installer changed, are replaced, and files you deleted\n"
+		"show up as device files.\n";
+
 	if (!isatty(STDIN_FILENO))
 	{
 		// Nobody to ask: go on to the next mode that can work here, unless the mode was chosen in the
@@ -2327,6 +2338,15 @@ int chooseFsMode(void)
 			bool fuseUsable = commandInPath("fuse-overlayfs") && access("/dev/fuse", R_OK | W_OK) == 0;
 			const char* next = launcherNextFsMode(readFsMode(recorded, sizeof(recorded)) ? recorded : NULL, fuseUsable);
 
+			// fuse-overlayfs keeps a used prefix as it is; copy mode does not, so the user has to ask for it
+			if (g_prefixWasUsed && next != NULL && strcmp(next, "copy") == 0)
+			{
+				fprintf(stderr, "This prefix has been used, so it is not switched to copy mode by itself. Start it where it\n"
+					"last worked, or use another DPREFIX here. If %s%s holds 'fuse-overlayfs' that the\n"
+					"launcher wrote, removing the file returns to the kernel's overlayfs.\n", prefix, FSMODE_FILE);
+				next = NULL;
+			}
+
 			if (next != NULL && recordFsMode(next))
 			{
 				fprintf(stderr, "Trying the '%s' mode instead (recorded in %s%s).\n\n", next, prefix, FSMODE_FILE);
@@ -2334,6 +2354,8 @@ int chooseFsMode(void)
 			}
 		}
 		fprintf(stderr, "To select a different mode, write one of 'overlayfs', 'fuse-overlayfs' or 'copy' into %s%s\n", prefix, FSMODE_FILE);
+		if (g_prefixWasUsed)
+			fputs(copyWarning, stderr);
 		exit(1);
 	}
 
@@ -2342,6 +2364,8 @@ int chooseFsMode(void)
 	fprintf(stderr, "  2) fuse-overlayfs  userspace overlay filesystem; works on more filesystems, but needs the fuse-overlayfs tool%s\n",
 		commandInPath("fuse-overlayfs") ? "" : " (NOT FOUND in PATH)");
 	fprintf(stderr, "  3) copy            copy the system into the prefix; works anywhere, but uses more disk space\n");
+	if (g_prefixWasUsed)
+		fputs(copyWarning, stderr);
 	fprintf(stderr, "Choice [1-3]: ");
 
 	if (fgets(answer, sizeof(answer), stdin) == NULL)
