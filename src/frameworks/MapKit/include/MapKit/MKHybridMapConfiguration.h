@@ -33,7 +33,6 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
-+ (instancetype)new;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithElevationStyle:(MKMapElevationStyle)elevationStyle;
 

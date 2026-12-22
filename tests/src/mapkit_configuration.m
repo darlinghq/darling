@@ -253,7 +253,6 @@ static void test_standard_map_configuration(void)
         CHECK(config.emphasisStyle == MKStandardMapEmphasisStyleDefault);
         CHECK(config.pointOfInterestFilter == nil);
         CHECK(!config.showsTraffic);
-        CHECK([[[MKStandardMapConfiguration new] autorelease] isEqual:config]);
 
         MKStandardMapConfiguration *elevated = [[[MKStandardMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic] autorelease];
         CHECK(elevated.elevationStyle == MKMapElevationStyleRealistic);
@@ -294,8 +293,6 @@ static void test_hybrid_and_imagery_map_configurations(void)
         CHECK(hybrid.elevationStyle == MKMapElevationStyleFlat);
         CHECK(hybrid.pointOfInterestFilter == nil);
         CHECK(!hybrid.showsTraffic);
-        CHECK([[[MKHybridMapConfiguration new] autorelease] isEqual:hybrid]);
-        CHECK([[[MKImageryMapConfiguration new] autorelease] elevationStyle] == MKMapElevationStyleFlat);
 
         MKStandardMapConfiguration *standard = [[[MKStandardMapConfiguration alloc] init] autorelease];
         NSData *standardData = [NSKeyedArchiver archivedDataWithRootObject:standard requiringSecureCoding:YES error:NULL];

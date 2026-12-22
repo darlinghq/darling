@@ -121,11 +121,6 @@ static NSString *const kMKMapConfigurationShowsTrafficKey = @"showsTraffic";
     return YES;
 }
 
-+ (instancetype)new
-{
-    return [[self alloc] init];
-}
-
 // GUESS: flat elevation, default emphasis, no filter and no traffic. The
 // defaults are not documented.
 - (instancetype)init
@@ -224,11 +219,6 @@ static NSString *const kMKMapConfigurationShowsTrafficKey = @"showsTraffic";
     return YES;
 }
 
-+ (instancetype)new
-{
-    return [[self alloc] init];
-}
-
 // GUESS: flat elevation, no filter and no traffic. The defaults are not
 // documented.
 - (instancetype)init
@@ -307,11 +297,6 @@ static NSString *const kMKMapConfigurationShowsTrafficKey = @"showsTraffic";
 + (BOOL)supportsSecureCoding
 {
     return YES;
-}
-
-+ (instancetype)new
-{
-    return [[self alloc] init];
 }
 
 // GUESS: flat elevation. The default is not documented.

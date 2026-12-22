@@ -27,7 +27,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface MKImageryMapConfiguration : MKMapConfiguration
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
-+ (instancetype)new;
 - (instancetype)initWithElevationStyle:(MKMapElevationStyle)elevationStyle;
 
 @end

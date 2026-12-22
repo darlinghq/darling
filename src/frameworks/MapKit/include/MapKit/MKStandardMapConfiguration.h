@@ -23,7 +23,7 @@
 #import <MapKit/MKMapConfiguration.h>
 #import <MapKit/MKPointOfInterestFilter.h>
 
-// GUESS: the numbers follow the order in which the cases are documented.
+// Numbers: macOS SDK, MapKit/MKStandardMapConfiguration.h.
 typedef NS_ENUM(NSInteger, MKStandardMapEmphasisStyle) {
     MKStandardMapEmphasisStyleDefault = 0,
     MKStandardMapEmphasisStyleMuted,
@@ -40,7 +40,6 @@ NS_ASSUME_NONNULL_BEGIN
 }
 
 - (instancetype)init NS_DESIGNATED_INITIALIZER;
-+ (instancetype)new;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithElevationStyle:(MKMapElevationStyle)elevationStyle;
 - (instancetype)initWithEmphasisStyle:(MKStandardMapEmphasisStyle)emphasisStyle;
