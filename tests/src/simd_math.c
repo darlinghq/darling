@@ -62,7 +62,14 @@ static void test_geometry(void)
 	CHECK(near_f(simd_length(d), 13) && near_f(simd_length_squared(d), 169));
 	CHECK(near_f(simd_distance(x, y), sqrtf(2)));
 	CHECK(near3(simd_cross(x, y), ((simd_float3){0, 0, 1})));
-	CHECK(near_f(simd_cross((simd_float2){1, 0}, (simd_float2){0, 1}), 1));
+	// 2-element operands give the 3-element product, with only z nonzero
+	simd_float2 a2 = {1, 2}, b2 = {3, 5};
+	CHECK(near3(simd_cross(a2, b2), ((simd_float3){0, 0, -1})));
+	CHECK(near3(vector_cross(b2, a2), ((simd_float3){0, 0, 1})));
+	simd_double2 c2 = {1, 2}, e2 = {3, 5};
+	simd_double3 cd = simd_cross(c2, e2), cv = vector_cross(e2, c2);
+	CHECK(near_d(cd.x, 0) && near_d(cd.y, 0) && near_d(cd.z, -1));
+	CHECK(near_d(cv.x, 0) && near_d(cv.y, 0) && near_d(cv.z, 1));
 	CHECK(near3(simd_normalize((simd_float3){0, 3, 4}), ((simd_float3){0, 0.6f, 0.8f})));
 	CHECK(near3(simd_project((simd_float3){2, 3, 0}, x), ((simd_float3){2, 0, 0})));
 	CHECK(near3(simd_reflect((simd_float3){1, -1, 0}, y), ((simd_float3){1, 1, 0})));
