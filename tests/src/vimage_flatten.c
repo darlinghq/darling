@@ -302,6 +302,111 @@ static void test_smaller(const Function *f) {
     CHECK(h == f->smaller);
 }
 
+// The same pixels in place (the source's row bytes, also for three channels) and out of place.
+static void test_in_place(const Function *f) {
+    static uint8_t separate[67 * 3 * 16];
+    size_t size = ELEMENT[f->type], srcRow = 67 * 4 * size, row = 67 * f->channels * size;
+    uint8_t bg[16] __attribute__((aligned(16)));
+    background(f->type, 1, bg);
+    seed(77);
+    fill(f, 67 * 3, 4, UNIT);
+    vImage_Buffer src = { g_src, 3, 67, srcRow }, out = { separate, 3, 67, row }, same = { g_src, 3, 67, srcRow };
+    CHECK(f->call(&src, &out, bg, false, kvImageNoFlags) == kvImageNoError);
+    CHECK(f->call(&src, &same, bg, false, kvImageNoFlags) == kvImageNoError);
+    for (size_t y = 0; y < 3; y++)
+        CHECK(memcmp(g_src + y * srcRow, separate + y * row, row) == 0);
+}
+
+#define UNTOUCHED(call, error) do { CHECK((call) == (error)); CHECK(memcmp(g_dst, clean, sizeof(clean)) == 0); } while (0)
+
+static void test_errors(const Function *f) {
+    static uint8_t clean[256];
+    size_t size = ELEMENT[f->type];
+    bool rgb = f->channels == 3, q12 = f->type == TQ;
+    uint8_t bg[16] __attribute__((aligned(16))) = { 0 };
+    vImage_Buffer s = { g_src, 4, 8, 8 * 4 * size }, d = { g_dst, 4, 8, 8 * f->channels * size };
+    memset(clean, 0xaa, sizeof(clean));
+    memset(g_dst, 0xaa, sizeof(clean));
+    const vImage_Flags bad = 0x40000000;
+    for (int bit = 0; bit < 13; bit++) {
+        vImage_Flags flag = (vImage_Flags)1 << bit;
+        if (flag != kvImageDoNotTile && flag != kvImageGetTempBufferSize)
+            UNTOUCHED(f->call(&s, &d, bg, false, flag), kvImageUnknownFlagsBit);
+    }
+    UNTOUCHED(f->call(&s, &d, bg, false, kvImageGetTempBufferSize), rgb ? kvImageUnknownFlagsBit : kvImageNoError);
+    UNTOUCHED(f->call(NULL, &d, bg, false, 0), kvImageNullPointerArgument);
+    UNTOUCHED(f->call(&s, NULL, bg, false, 0), kvImageNullPointerArgument);
+    UNTOUCHED(f->call(&s, &d, NULL, false, 0), kvImageNullPointerArgument);
+    vImage_Buffer noData = { NULL, 4, 8, s.rowBytes }, small = { g_src, 3, 8, s.rowBytes };
+    UNTOUCHED(f->call(&noData, &d, bg, false, 0), kvImageNullPointerArgument);
+    UNTOUCHED(f->call(&s, &noData, bg, false, 0), kvImageNullPointerArgument);
+    UNTOUCHED(f->call(&noData, &d, bg, false, bad), kvImageUnknownFlagsBit);
+    UNTOUCHED(f->call(&small, &d, bg, false, bad), kvImageRoiLargerThanInputBuffer);
+    // an empty destination hides an unknown flag, except from the 16Q12 functions
+    vImage_Buffer empty = { g_dst, 0, 8, d.rowBytes }, narrow = { g_dst, 4, 0, d.rowBytes };
+    UNTOUCHED(f->call(&s, &empty, bg, false, bad), q12 ? kvImageUnknownFlagsBit : kvImageNoError);
+    UNTOUCHED(f->call(&s, &narrow, bg, false, bad), q12 ? kvImageUnknownFlagsBit : kvImageNoError);
+    UNTOUCHED(f->call(&s, &empty, bg, false, 0), kvImageNoError);
+}
+
+// The probe's data cases of Clip_PlanarF and their bounds.
+static void test_clip(void) {
+    static const int CASES[7] = { 1, 4, 5, 8, 9, 11, 12 };
+    static const uint32_t BOUNDS[7][2] = { { 0x3f800000, 0 }, { 0x3f400000, 0x3e800000 }, { 0x3e800000, 0x3f400000 },
+        { 0x7f800000, 0xff800000 }, { 0x7fc00000, 0 }, { 0x3f800000, 0x7fc00000 }, { 0, 0x80000000 } };
+    static const uint64_t DATA_HASH[7] = { 0x976bafa18b212a89ULL, 0x808e653f59075b03ULL, 0x325c0aee212b2540ULL,
+        0xf27bc34d44887903ULL, 0xf27bc34d44887903ULL, 0xf27bc34d44887903ULL,
+        0xdb97fd7e55740c83ULL };
+    static const uint64_t WIDTH_HASH[2] = { 0x3b6daaf2672da770ULL, 0x37338fc24f035dd0ULL };
+    const Function planar = { "Clip_PlanarF", NULL, TF, 1, 0, { 0 }, { 0 }, { 0 }, { 0 }, 0, 0 };
+    float *in = (float *)g_src, *out = (float *)g_dst;
+    g_name = planar.name;
+    for (int k = 0; k < 7; k++) {
+        int i = CASES[k], mode = i % 2 ? WILD : UNIT;
+        seed(1000 + i);
+        fill(&planar, 67 * 16, 1, mode);
+        vImage_Buffer src = { in, 16, 67, 67 * 4 }, dst = { out, 16, 67, 67 * 4 };
+        CHECK(vImageClip_PlanarF(&src, &dst, float_of(BOUNDS[i / 2][0]), float_of(BOUNDS[i / 2][1]), 0)
+              == kvImageNoError);
+        uint64_t h = FNV_START;
+        for (size_t x = 0; x < 67 * 16; x++)
+            h = fnv(h, i == 9 || i == 11 ? one_nan(bits_of(out[x])) : bits_of(out[x]));
+        CHECK(h == DATA_HASH[k]);
+    }
+    // From 8 pixels a row on, -0 is raised to a limit of 0 and a NaN comes back quiet
+    for (int i = 0; i < 2; i++) {
+        uint64_t h = FNV_START;
+        for (int k = 0; k < 21; k++) {
+            size_t w = k < 20 ? (size_t)k + 1 : 131;
+            seed(4000 + i * 100 + k);
+            fill(&planar, w * 3, 1, i ? WILD : PREM);
+            vImage_Buffer src = { in, 3, w, w * 4 }, dst = { out, 3, w, w * 4 };
+            CHECK(vImageClip_PlanarF(&src, &dst, 1, 0, kvImageDoNotTile) == kvImageNoError);
+            for (size_t x = 0; x < w * 3; x++)
+                h = fnv(h, bits_of(out[x]));
+        }
+        CHECK(h == WIDTH_HASH[i]);
+    }
+
+    vImage_Buffer s = { in, 2, 9, 36 }, d = { out, 2, 9, 36 }, noData = { NULL, 2, 9, 36 };
+    vImage_Buffer small = { in, 1, 9, 36 }, empty = { out, 0, 9, 36 };
+    CHECK(vImageClip_PlanarF(NULL, &d, 1, 0, 0) == kvImageNullPointerArgument);
+    CHECK(vImageClip_PlanarF(&s, NULL, 1, 0, 0) == kvImageNullPointerArgument);
+    CHECK(vImageClip_PlanarF(&noData, &d, 1, 0, 0) == kvImageNullPointerArgument);
+    CHECK(vImageClip_PlanarF(&s, &noData, 1, 0, 0) == kvImageNullPointerArgument);
+    CHECK(vImageClip_PlanarF(&small, &d, 1, 0, 0x40000000) == kvImageRoiLargerThanInputBuffer);
+    CHECK(vImageClip_PlanarF(&s, &empty, 1, 0, 0x40000000) == kvImageUnknownFlagsBit);
+    CHECK(vImageClip_PlanarF(&s, &empty, 1, 0, 0) == kvImageNoError);
+    CHECK(vImageClip_PlanarF(&s, &d, 1, 0, kvImagePrintDiagnosticsToConsole) == kvImageNoError);
+    memset(out, 0xaa, 72);
+    CHECK(vImageClip_PlanarF(&s, &d, 1, 0, kvImageGetTempBufferSize) == kvImageNoError);
+    CHECK(g_dst[0] == 0xaa);
+    for (int x = 0; x < 18; x++)
+        in[x] = (float)x - 4;
+    CHECK(vImageClip_PlanarF(&s, &s, 3, 0, 0) == kvImageNoError);
+    CHECK(in[0] == 0 && in[5] == 1 && in[17] == 3);
+}
+
 int main(void) {
     for (size_t i = 0; i < sizeof(FUNCTIONS) / sizeof(FUNCTIONS[0]); i++) {
         const Function *f = &FUNCTIONS[i];
@@ -309,7 +414,10 @@ int main(void) {
         test_data(f);
         test_widths(f);
         test_smaller(f);
+        test_in_place(f);
+        test_errors(f);
     }
+    test_clip();
     if (g_failures) {
         printf("vimage_flatten: %d checks failed\n", g_failures);
         return 1;
