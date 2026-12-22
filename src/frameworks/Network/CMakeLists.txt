@@ -117,6 +117,7 @@ add_framework(Network
         system
         objc
         Foundation
+        CoreFoundation
 )
 
 reexport(Network libnetwork ${CMAKE_BINARY_DIR}/src/external/libnetwork/libnetwork.dylib)
