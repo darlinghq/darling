@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
 // vImage gamma functions, piecewise gamma, polynomials and rationals (Transform.h). The rounding and the order of the
 // checks are inferred from the results of Apple's functions.
 //
@@ -85,6 +88,9 @@ static uint32_t float_bits(float x)
 
 static void apply(const Op *op, const vImage_Buffer *src, const vImage_Buffer *dest)
 {
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // results that are wider than 8 bit input are made from blocks of 8, 4 or 1 pixels read first; this shows in place
     bool blocks = op->in == U8 && op->out != U8 && !op->top;
     // 8 bit input has only 256 results, which do not depend on the position
@@ -127,6 +133,9 @@ static uint32_t eval_polynomial(const Op *op, uint32_t in, bool tail)
     }
     size_t segments = (size_t)1 << op->log2segments;
     float lo = op->bounds[0], hi = op->bounds[segments];
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // the two orders differ only for reversed bounds; the row tail of the symmetric form is like the 8 bit input
     if (op->in == F32 && !(op->symmetric && tail)) {
         if (x < lo) x = lo;
@@ -135,6 +144,9 @@ static uint32_t eval_polynomial(const Op *op, uint32_t in, bool tail)
         if (x > hi) x = hi;
         if (x < lo) x = lo;
     }
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // binary search, so that unsorted and NaN bounds give the segment they give Apple
     size_t i = 0;
     for (size_t step = segments / 2; step; step /= 2)
@@ -149,6 +161,10 @@ static uint32_t eval_polynomial(const Op *op, uint32_t in, bool tail)
     return r > 0 ? (uint32_t)(r < 255 ? r : 255) : 0;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
+// The order of the checks.
 static vImage_Error polynomial(const vImage_Buffer *src, const vImage_Buffer *dest, const Op *op, bool rational,
                                vImage_Flags flags)
 {
@@ -200,6 +216,9 @@ static float power(float x, float y)
     return (float)pow(x, y);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
 // float input: Apple's results follow single precision exp2(y * log2(x)), not a correctly rounded power
 static float power_float(float x, float y)
 {
@@ -231,6 +250,10 @@ static uint32_t eval_piecewise(const Op *op, uint32_t in, bool tail)
     float a = upper ? op->exponential[0] : op->linear[0];
     float b = upper ? op->exponential[1] : op->linear[1];
     float t;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
+    // Which forms fuse the multiply and add.
     if (op->in == U8 && op->out == F32)
         t = a * (float)in / 255.0f + b;
     else if (op->in == F32 || (op->in == Q12 && op->out == Q12))
@@ -256,6 +279,9 @@ static vImage_Error piecewise(const vImage_Buffer *src, const vImage_Buffer *des
     if (src->height < dest->height || src->width < dest->width)
         return kvImageRoiLargerThanInputBuffer;
     bool empty = !dest->width || !dest->height;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // only the float input forms accept an empty destination before looking at the flags
     if (empty && op->in == F32)
         return kvImageNoError;
@@ -332,6 +358,9 @@ static uint32_t eval_gamma(const Op *op, uint32_t in, bool tail)
     (void)tail;
     const Gamma *g = op->curve;
     float x = load(op->in, in);
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // the half precision types work on 0 ... 1; for float output the user exponent type does not
     bool half = g->type >= (op->out == F32 ? kvImageGamma_5_over_9_half_precision
                                            : kvImageGamma_UseGammaValue_half_precision);
@@ -345,6 +374,9 @@ static uint32_t eval_gamma(const Op *op, uint32_t in, bool tail)
     if (user && !isfinite(g->gamma) && (op->in == U8 || (half && op->out == U8))) {
         r = x == 0 ? 0 : NAN;
     } else if (user && op->in == U8 && fabsf(g->gamma) == 12) {
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+        // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
         // Apple multiplies for these exponents; only 1, -1, 12 and -12 were sampled
         float x4 = x * x * (x * x), x12 = x4 * x4 * x4;
         r = g->gamma > 0 ? x12 : 1 / x12;
@@ -365,6 +397,9 @@ static vImage_Error apply_gamma(const vImage_Buffer *src, const vImage_Buffer *d
         return kvImageRoiLargerThanInputBuffer;
     if (!gamma)
         return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
     // only the 8 bit input form looks at the flags
     if (in == U8 && (flags & ~(vImage_Flags)kvImageDoNotTile))
         return kvImageUnknownFlagsBit;
