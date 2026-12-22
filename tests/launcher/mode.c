@@ -134,11 +134,19 @@ static void testDescendants(void)
 	CHECK(launcherCollectDescendants("/proc", other, pids, 16) == 0);
 	CHECK(launcherCollectDescendants("/nonexistent-proc", 1, pids, 16) == -1);
 
-	kill(grandchild, SIGKILL);
-	kill(child, SIGKILL);
-	kill(other, SIGKILL);
-	waitpid(child, NULL, 0);
-	waitpid(other, NULL, 0);
+	// a failed fork() is -1, which kill() takes as every process of the user
+	if (grandchild > 1)
+		kill(grandchild, SIGKILL);
+	if (child > 1)
+	{
+		kill(child, SIGKILL);
+		waitpid(child, NULL, 0);
+	}
+	if (other > 1)
+	{
+		kill(other, SIGKILL);
+		waitpid(other, NULL, 0);
+	}
 }
 
 static int openProc(pid_t pid)
