@@ -452,6 +452,22 @@ class GenTest(unittest.TestCase):
             self.assertEqual(rc, 0, err)
             self.assertIn(sel, text)
 
+    def test_appearance_dispatch_selectors(self):
+        """_AppearanceDispatch ($AA74) takes its selector as a word in D0; the numbers are those of the 68K inlines of Universal Interfaces."""
+        extra = os.path.join(HERE, "appearance-dispatch.yaml")
+        m = os.path.join(self.tmp, "appearance-map.tsv")
+        write(m, "SetThemePen\tdarling\nDrawThemePrimaryGroup\tdarling\nRegisterAppearanceClient\tdarling\n"
+              "DrawThemeMenuTitle\tdarling\t\tprocs=inTitleProc\nPlayThemeSound\ttodo\n")
+        g = os.path.join(self.tmp, "appearance-glue.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "appearance-out"), "--extra-defs", extra, "--mapping", m, "--glue", g)
+        self.assertEqual(rc, 0, err)
+        with open(g) as f:
+            text = f.read()
+        for name, sel in (("SetThemePen", 0x01), ("DrawThemePrimaryGroup", 0x0C), ("RegisterAppearanceClient", 0x15),
+                          ("DrawThemeMenuTitle", 0x19)):
+            self.assertIn('{"%s", 0xAA74, 0x0BFF, cg_%s, 0, 1, 0, 0xFFFFU, 0x%XU, 0},' % (name, name, sel), text)
+        self.assertNotIn("cg_PlayThemeSound", text)
+
     def test_glue_screen_hint_marks_a_trap_that_leaves_the_screen_alone(self):
         """screen=none sets the last field of the trap's row, and any other value is refused."""
         rc, text, err = self.glue("ReserveEntry\tdarling\t\tscreen=none\nGetResource\tdarling\n")
