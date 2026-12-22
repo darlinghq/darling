@@ -116,7 +116,7 @@ int main(int argc, char **argv)
         expect([names(controller.selectedItems) isEqual: @[ @"a.txt" ]],
                [NSString stringWithFormat: @"icons: the click selects the item (%@)", names(controller.selectedItems)]);
         NSArray *expected = @[ @"Open", @"Open With", @"-", @"Move to Trash", @"-", @"Get Info", @"Rename", @"Compress “a.txt”",
-                               @"Duplicate", @"-",
+                               @"Duplicate", @"Make Alias", @"-",
                                @"Copy “a.txt”" ];
         expect(menu != nil && [titles(menu) isEqual: expected], [NSString stringWithFormat: @"icons: the item menu (%@)", titles(menu)]);
 

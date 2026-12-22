@@ -642,6 +642,27 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         [self showAlertWithError:error];
 }
 
+- (IBAction)makeAlias:(id)sender
+{
+    if ([self folderIsReadOnly])
+        return;
+    NSMutableArray<NSURL *> *aliases = [NSMutableArray array];
+    NSError *failure = nil;
+    for (NSURL *item in self.selectedItems) {
+        NSError *error = nil;
+        NSURL *alias = [FinderItemActions makeAliasOf:item error:&error];
+        if (alias != nil)
+            [aliases addObject:alias];
+        else
+            failure = error;
+    }
+    [self reloadFolder];
+    if ([aliases count] > 0)
+        [self selectItems:aliases];
+    if (failure != nil)
+        [self showAlertWithError:failure];
+}
+
 // File > Duplicate (Command-D): a copy of each selected item beside it, named "<name> copy"
 - (IBAction)duplicate:(id)sender
 {
@@ -759,7 +780,7 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
         || item.action == @selector(openWithApplication:) || item.action == @selector(showOpenWithMenu:) || item.action == @selector(openWithOtherApplication:)
         || item.action == @selector(showInEnclosingFolder:))
         return [self.selectedItems count] > 0;
-    if (item.action == @selector(duplicate:) || item.action == @selector(compress:))
+    if (item.action == @selector(duplicate:) || item.action == @selector(compress:) || item.action == @selector(makeAlias:))
         return [self.selectedItems count] > 0 && ![self folderIsReadOnly];
     if (item.action == @selector(paste:) || item.action == @selector(moveItemHere:)) {
         NSUInteger count = [[self pasteboardItems] count];
