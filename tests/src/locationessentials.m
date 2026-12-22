@@ -178,7 +178,8 @@ int main(void)
 			@"kCLLocationCodingKeyTimestamp", @"kCLLocationCodingKeyTrackRunInfo", @"kCLLocationCodingKeyType",
 			@"kCLLocationCodingKeyVerticalAccuracy", @"reserved", nil];
 		CHECK([[NSSet setWithArray:locationEntry.allKeys] isEqualToSet:macKeys]);
-		// X118 values (that one location: lat 1.5, lon 2.5, alt 3, hacc 4, vacc 5, course 6, speed 7).
+		// X118 constants, plus the Raw* entries, which carry the location's own values (lat 12.5, lon -45.25,
+		// alt 3, hacc 4, vacc 5, course 6); X160 asks for more archives to confirm macOS does the same.
 		static const struct { const char *key; double value; } archived[] = {
 			{ "kCLLocationCodingKeyFloor", 2147483647 }, { "kCLLocationCodingKeyIntegrity", 0 },
 			{ "kCLLocationCodingKeyLifespan", -1 }, { "kCLLocationCodingKeyPositionContextState", 0 },
@@ -186,8 +187,8 @@ int main(void)
 			{ "kCLLocationCodingKeyProbabilityPositionContextStateOutdoor", 0 },
 			{ "kCLLocationCodingKeyRawCourseAccuracy", -1 }, { "kCLLocationCodingKeyRawReferenceFrame", 0 },
 			{ "kCLLocationCodingKeySignalEnvironmentType", 0 }, { "kCLLocationCodingKeyType", 0 }, { "reserved", 0 },
-			{ "kCLLocationCodingKeyRawCoordinateLatitude", 0 }, { "kCLLocationCodingKeyRawCoordinateLongitude", 0 },
-			{ "kCLLocationCodingKeyRawCourse", -1 }, { "kCLLocationCodingKeyRawAltitude", 3 },
+			{ "kCLLocationCodingKeyRawCoordinateLatitude", 12.5 }, { "kCLLocationCodingKeyRawCoordinateLongitude", -45.25 },
+			{ "kCLLocationCodingKeyRawCourse", 6 }, { "kCLLocationCodingKeyRawAltitude", 3 },
 			{ "kCLLocationCodingKeyRawHorizontalAccuracy", 4 }, { "kCLLocationCodingKeyRawVerticalAccuracy", 5 },
 		};
 		for (size_t i = 0; i < sizeof archived / sizeof *archived; i++) {

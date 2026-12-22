@@ -442,12 +442,12 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     // The key names and the representation of the timestamp (seconds since the
-    // reference date, as a double) are those of the archives macOS writes. Raw altitude and accuracies
-    // equal the filtered ones in the X118 location; the other Raw entries are constants from it.
+    // reference date, as a double) are those of the archives macOS writes. The Raw entries are written from
+    // the same state as the filtered ones; whether macOS differs for other locations is still unprobed (X160).
     [coder encodeDouble:_coordinate.latitude forKey:@"kCLLocationCodingKeyCoordinateLatitude"];
     [coder encodeDouble:_coordinate.longitude forKey:@"kCLLocationCodingKeyCoordinateLongitude"];
-    [coder encodeDouble:0 forKey:@"kCLLocationCodingKeyRawCoordinateLatitude"]; // probe: X118 (one 7-arg-init location)
-    [coder encodeDouble:0 forKey:@"kCLLocationCodingKeyRawCoordinateLongitude"]; // probe: X118 (one 7-arg-init location)
+    [coder encodeDouble:_coordinate.latitude forKey:@"kCLLocationCodingKeyRawCoordinateLatitude"];
+    [coder encodeDouble:_coordinate.longitude forKey:@"kCLLocationCodingKeyRawCoordinateLongitude"];
     [coder encodeDouble:_altitude forKey:@"kCLLocationCodingKeyAltitude"];
     [coder encodeDouble:_altitude forKey:@"kCLLocationCodingKeyRawAltitude"];
     [coder encodeDouble:_horizontalAccuracy forKey:@"kCLLocationCodingKeyHorizontalAccuracy"];
@@ -455,7 +455,7 @@ double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoo
     [coder encodeDouble:_verticalAccuracy forKey:@"kCLLocationCodingKeyVerticalAccuracy"];
     [coder encodeDouble:_verticalAccuracy forKey:@"kCLLocationCodingKeyRawVerticalAccuracy"];
     [coder encodeDouble:_course forKey:@"kCLLocationCodingKeyCourse"];
-    [coder encodeDouble:-1 forKey:@"kCLLocationCodingKeyRawCourse"]; // probe: X118 (course 6 there)
+    [coder encodeDouble:_course forKey:@"kCLLocationCodingKeyRawCourse"];
     [coder encodeDouble:_speed forKey:@"kCLLocationCodingKeySpeed"];
     [coder encodeDouble:[_timestamp timeIntervalSinceReferenceDate] forKey:@"kCLLocationCodingKeyTimestamp"];
     // Key names as macOS writes them (probe X118); macOS stores the source information under
