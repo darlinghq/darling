@@ -19,6 +19,4 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol NSAccessibilityStaticText
-
-@end
+@protocol NSAccessibilityStaticText;

@@ -126,6 +126,9 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
 
         [self displayFolder:folder];
         [self applyWindowStyle];
+        // The folder's items have the keyboard, so that Command-A, Command-V and the rest act on them
+        window.initialFirstResponder = _viewStyle == FinderViewStyleList ? (NSView *) _list.outlineView
+                                                                         : (NSView *) _icons.collectionView;
     }
     return self;
 }

@@ -83,6 +83,7 @@
         "src/external/libtrace",
         "src/external/libunwind",
         "src/external/libxpc",
+        "src/external/mDNSResponder",
         "src/external/ncurses",
         "src/external/objc4",
         "src/external/removefile",
@@ -101,6 +102,7 @@
         "src/libpipewire",
         "src/libsimple",
         "src/libsystem_coreservices",
+        "src/libsystem_eligibility",
         "src/libsystem_featureflags",
         "src/libtexturecodec",
         "src/networkextension",
@@ -170,6 +172,7 @@
         "src/external/libtrace",
         "src/external/libunwind",
         "src/external/libxpc",
+        "src/external/mDNSResponder",
         "src/external/ncurses",
         "src/external/objc4",
         "src/external/removefile",
@@ -188,6 +191,7 @@
         "src/libpipewire",
         "src/libsimple",
         "src/libsystem_coreservices",
+        "src/libsystem_eligibility",
         "src/libsystem_featureflags",
         "src/libtexturecodec",
         "src/networkextension",
@@ -897,9 +901,12 @@
     }
   },
   "pack_version": "2",
+  "base": ["foundation", "security"],
   "shards": {
     "fw": 4,
+    "fw/4": 1,
     "cli": 2,
-    "runtime": 2
+    "cli/3": 1,
+    "cli/4": 1
   }
 }

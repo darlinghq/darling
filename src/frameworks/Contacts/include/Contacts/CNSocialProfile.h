@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const CNSocialProfileServiceFacebook API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceFlickr API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceGameCenter API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceLinkedIn API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceMySpace API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceSinaWeibo API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceTencentWeibo API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceTwitter API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileServiceYelp API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileURLStringKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileUserIdentifierKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNSocialProfileUsernameKey API_AVAILABLE(macos(10.11));
+
 @interface CNSocialProfile : NSObject
 
 @end

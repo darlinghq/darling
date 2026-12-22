@@ -548,8 +548,7 @@ void ClearMenuBar(void)
 		_HIMenuBarChanged();
 }
 
-// The menu bar menus, retained. The caller releases them and frees the array.
-ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
+static ItemCount copyInserted(MenuRef** outMenus, bool inBar)
 {
 	lockMenus();
 	MenuRef* menus = malloc((g_insertedCount + 1) * sizeof(MenuRef));
@@ -557,12 +556,23 @@ ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
 
 	for (ItemCount i = 0; menus && i < g_insertedCount; i++)
 	{
-		if (g_inserted[i].inBar)
+		if (g_inserted[i].inBar == inBar)
 			menus[count++] = (MenuRef) CFRetain((CFTypeRef) g_inserted[i].menu);
 	}
 	unlockMenus();
 	*outMenus = menus;
 	return count;
+}
+
+// The menu bar menus, retained. The caller releases them and frees the array.
+ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
+{
+	return copyInserted(outMenus, true);
+}
+
+ItemCount _HICopyHierarchicalMenus(MenuRef** outMenus)
+{
+	return copyInserted(outMenus, false);
 }
 
 static void rebuildRootMenu(void)

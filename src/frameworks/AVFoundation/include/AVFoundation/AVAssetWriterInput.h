@@ -22,6 +22,12 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <AVFoundation/AVMediaFormat.h>
 
+typedef NSString * AVAssetWriterInputMediaDataLocation;
+
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationBeforeMainMediaDataNotInterleaved API_AVAILABLE(macos(10.13));
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationInterleavedWithMainMediaData API_AVAILABLE(macos(10.13));
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationSparselyInterleavedWithMainMediaData API_AVAILABLE(macos(26.0));
+
 // An input takes the media of one track. For video, outputSettings holds AVVideoCodecKey (AVVideoCodecTypeH264
 // or AVVideoCodecTypeHEVC), AVVideoWidthKey, AVVideoHeightKey and optionally AVVideoCompressionPropertiesKey
 // (AVVideoAverageBitRateKey, AVVideoMaxKeyFrameIntervalKey, AVVideoAllowFrameReorderingKey); samples with an image

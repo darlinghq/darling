@@ -1,0 +1,18 @@
+# The host SANE adapter of TWAIN.framework's data source. Its types are 32-bit integers, strings and bytes.
+library sane
+soname libdarling-sane.so
+cflags -I../../host-sane
+include <darling-native-sane.h>
+
+fn darling_sane_get_devices 1:out
+fn darling_sane_get_device 2:out 2:count=5 3:out 3:count=5 4:out 4:count=5
+fn darling_sane_open 1:string 2:out
+fn darling_sane_find_option 2:string 3:out
+fn darling_sane_option_string 4:out 4:count=5
+fn darling_sane_get_value 3:out
+fn darling_sane_set_value 4:out
+fn darling_sane_get_string 3:out 3:count=4
+fn darling_sane_set_string 3:string 4:out
+fn darling_sane_get_parameters 2:out
+fn darling_sane_read 2:out 2:count=3 4:out
+fn darling_sane_strstatus 2:out 2:count=3

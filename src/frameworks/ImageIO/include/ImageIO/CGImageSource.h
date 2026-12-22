@@ -48,6 +48,25 @@ IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeHDRGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeISOGainMap;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoData;
 IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoDataDescription;
+IMAGEIO_EXTERN const CFStringRef kCGComputeHDRStats API_AVAILABLE(macos(26.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAnimationDelayTime API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageAnimationLoopCount API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageAnimationStartIndex API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoColorSpace API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypePortraitEffectsMatte API_AVAILABLE(macos(10.14));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImageProviderPreferredTileHeight API_AVAILABLE(macos(26.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageProviderPreferredTileWidth API_AVAILABLE(macos(26.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceGenerateImageSpecificLumaScaling API_AVAILABLE(macos(15.0));
+IMAGEIO_EXTERN const CFStringRef kCGImageAuxiliaryDataInfoMetadata;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeRequestOptions;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToHDR;
+IMAGEIO_EXTERN const CFStringRef kCGImageSourceDecodeToSDR;
 
 IMAGEIO_EXTERN CFDictionaryRef CGImageSourceCopyAuxiliaryDataInfoAtIndex(CGImageSourceRef isrc, size_t index, CFStringRef auxiliaryImageDataType);
 
