@@ -24,6 +24,7 @@
 #ifndef _Accelerate_vImage_H_
 #define _Accelerate_vImage_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -441,6 +442,36 @@ VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
     const CGFloat *backgroundColor,
     vImage_Flags flags,
     vImage_Error *error) VIMAGE_NON_NULL(1, 2);
+
+// ---- Planar, 888 and 8888 reordering (vImagePacked.c)
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
+    const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRX8888ToPlanar8(const vImage_Buffer *src, const vImage_Buffer *blue,
+    const vImage_Buffer *green, const vImage_Buffer *red, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_XRGB8888ToPlanar8(const vImage_Buffer *src, const vImage_Buffer *red,
+    const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toPlanar8(const vImage_Buffer *rgbSrc, const vImage_Buffer *redDest,
+    const vImage_Buffer *greenDest, const vImage_Buffer *blueDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toARGB8888(const vImage_Buffer *srcA, const vImage_Buffer *srcR,
+    const vImage_Buffer *srcG, const vImage_Buffer *srcB, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8toRGB888(const vImage_Buffer *planarRed, const vImage_Buffer *planarGreen,
+    const vImage_Buffer *planarBlue, const vImage_Buffer *rgbDest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8ToXRGB8888(Pixel_8 alpha, const vImage_Buffer *red,
+    const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_Planar8ToBGRX8888(const vImage_Buffer *blue, const vImage_Buffer *green,
+    const vImage_Buffer *red, Pixel_8 alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toARGB8888(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc,
+    Pixel_8 alpha, const vImage_Buffer *dest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toRGBA8888(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc,
+    Pixel_8 alpha, const vImage_Buffer *dest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGB888toBGRA8888(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc,
+    Pixel_8 alpha, const vImage_Buffer *dest, bool premultiply, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_ARGB8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_RGBA8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvert_BGRA8888toRGB888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImage_Flags flags);
 
 #ifdef __cplusplus
 }
