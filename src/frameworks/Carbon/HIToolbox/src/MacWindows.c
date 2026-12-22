@@ -6182,9 +6182,18 @@ RgnHandle GetGrayRgn(void)
 }
 
 // The GrayRgn low-memory global (Carbon's LowMem.h spelling): the region of the desktop, which GetGrayRgn() answers
+static RgnHandle g_grayRgnOverride;
+
 RgnHandle LMGetGrayRgn(void)
 {
-	return GetGrayRgn();
+	return g_grayRgnOverride ? g_grayRgnOverride : GetGrayRgn();
+}
+
+// A program may store its own desktop region in the global; the Window Manager does not read it back, so the region is only given back to the
+// program by LMGetGrayRgn until it stores NULL
+void LMSetGrayRgn(RgnHandle value)
+{
+	g_grayRgnOverride = value;
 }
 
 // The GhostWindow low-memory global: the window that the Window Manager hides and brings back as the front window, with no effect of its own

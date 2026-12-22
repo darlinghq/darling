@@ -108,6 +108,18 @@ int main(void)
 	CHECK("CMNew gives NIL", call("CMNew", 1, 2, 3, 4) == 0);
 	CHECK("SGetSRsrc: smSlotOOBErr", as_short(call("SGetSRsrc", 0, 0, 0, 0)) == -300);
 	CHECK("POpenATPSkt: noMPPErr", as_short(call("POpenATPSkt", 0, 0, 0, 0)) == -94);
+	/* the AppleTalk driver is not installed: the socket and zone calls say noMPPErr, and IsMPPOpen says false */
+	CHECK("POpenSkt: noMPPErr", as_short(call("POpenSkt", 0, 0, 0, 0)) == -94);
+	CHECK("GetZoneList: noMPPErr", as_short(call("GetZoneList", 0, 0, 0, 0)) == -94);
+	CHECK("GetMyZone: noMPPErr", as_short(call("GetMyZone", 0, 0, 0, 0)) == -94);
+	CHECK("IsMPPOpen: false", (call("IsMPPOpen", 0, 0, 0, 0) & 0xFFu) == 0);
+	/* the Communications Toolbox is not there, so no connection exists to act on */
+	CHECK("CMReset: unimpErr", as_short(call("CMReset", 0, 0, 0, 0)) == -4);
+	CHECK("CMIOKill: unimpErr", as_short(call("CMIOKill", 0, 0, 0, 0)) == -4);
+	CHECK("CMGetUserData gives 0", call("CMGetUserData", 0, 0, 0, 0) == 0);
+	CHECK("CMSetUserData is served", call("CMSetUserData", 0, 5, 0, 0) != 0xDEADBEEFu);
+	CHECK("CMIdle is served", call("CMIdle", 0, 0, 0, 0) != 0xDEADBEEFu);
+	CHECK("SerStatus of a number that names no unit: badUnitErr", as_short(call("SerStatus", 5, 0, 0, 0)) == -21);
 	CHECK("Control of a driver number in the unit table: unitEmptyErr", as_short(call("Control", (uint32_t)(int16_t)-6, 1, 0, 0)) == -22);
 	CHECK("SerReset of a number that names no unit: badUnitErr", as_short(call("SerReset", 5, 0, 0, 0)) == -21);
 	CHECK("NSpInitialize: unimpErr", as_short(call_in("NetSprocketLib", "NSpInitialize", 0, 0, 0, 0)) == -4);
