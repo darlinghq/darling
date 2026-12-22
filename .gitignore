@@ -88,6 +88,7 @@ Module.symvers
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
 !/tests/uninstall.sh
+!/tests/install-bindir.sh
 
 # The suggested build folder
 build
