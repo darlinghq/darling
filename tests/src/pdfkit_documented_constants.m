@@ -109,6 +109,15 @@ static const struct {
 	{ROW(PDFAnnotationWidgetSubtypeChoice, @"/Ch")},
 	{ROW(PDFAnnotationWidgetSubtypeSignature, @"/Sig")},
 	{ROW(PDFAnnotationWidgetSubtypeText, @"/Tx")},
+	{ROW(PDFAppearanceCharacteristicsKeyBackgroundColor, @"BG")},
+	{ROW(PDFAppearanceCharacteristicsKeyBorderColor, @"BC")},
+	{ROW(PDFAppearanceCharacteristicsKeyCaption, @"CA")},
+	{ROW(PDFAppearanceCharacteristicsKeyDownCaption, @"AC")},
+	{ROW(PDFAppearanceCharacteristicsKeyRolloverCaption, @"RC")},
+	{ROW(PDFAppearanceCharacteristicsKeyRotation, @"R")},
+	{ROW(PDFBorderKeyDashPattern, @"D")},
+	{ROW(PDFBorderKeyLineWidth, @"W")},
+	{ROW(PDFBorderKeyStyle, @"S")},
 };
 
 int main(void)
