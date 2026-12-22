@@ -53,6 +53,25 @@ const CFStringRef kCMSampleBufferAttachmentKey_SpeedMultiplier = CFSTR("SpeedMul
 const CFStringRef kCMSampleBufferAttachmentKey_StillImageLensStabilizationInfo = CFSTR("StillImageLensStabilizationInfo");
 const CFStringRef kCMSampleBufferAttachmentKey_TransitionID = CFSTR("TransitionID");
 const CFStringRef kCMSampleBufferAttachmentKey_TrimDurationAtEnd = CFSTR("TrimDurationAtEnd");
+const CFStringRef kCMSampleBufferConduitNotificationParameter_MaxUpcomingOutputPTS = CFSTR("MaxUpcomingOutputPTS");
+const CFStringRef kCMSampleBufferConduitNotificationParameter_MinUpcomingOutputPTS = CFSTR("MinUpcomingOutputPTS");
+const CFStringRef kCMSampleBufferConduitNotificationParameter_ResumeTag = CFSTR("ResumeTag");
+const CFStringRef kCMSampleBufferConduitNotificationParameter_UpcomingOutputPTSRangeMayOverlapQueuedOutputPTSRange = CFSTR("UpcomingOutputPTSRangeMayOverlapQueuedOutputPTSRange");
+const CFStringRef kCMSampleBufferConduitNotification_InhibitOutputUntil = CFSTR("InhibitOutputUntil");
+const CFStringRef kCMSampleBufferConduitNotification_ResetOutput = CFSTR("ResetOutput");
+const CFStringRef kCMSampleBufferConduitNotification_UpcomingOutputPTSRangeChanged = CFSTR("UpcomingOutputPTSRangeChanged");
+const CFStringRef kCMSampleBufferConsumerNotification_BufferConsumed = CFSTR("BufferConsumed");
+const CFStringRef kCMSampleBufferDroppedFrameReasonInfo_CameraModeSwitch = CFSTR("CameraModeSwitch");
+const CFStringRef kCMSampleBufferDroppedFrameReason_Discontinuity = CFSTR("Discontinuity");
+const CFStringRef kCMSampleBufferDroppedFrameReason_FrameWasLate = CFSTR("FrameWasLate");
+const CFStringRef kCMSampleBufferDroppedFrameReason_OutOfBuffers = CFSTR("OutOfBuffers");
+const CFStringRef kCMSampleBufferLensStabilizationInfo_Active = CFSTR("Active");
+const CFStringRef kCMSampleBufferLensStabilizationInfo_Off = CFSTR("Off");
+const CFStringRef kCMSampleBufferLensStabilizationInfo_OutOfRange = CFSTR("OutOfRange");
+const CFStringRef kCMSampleBufferLensStabilizationInfo_Unavailable = CFSTR("Unavailable");
+const CFStringRef kCMSampleBufferNotificationParameter_OSStatus = CFSTR("OSStatus");
+const CFStringRef kCMSampleBufferNotification_DataBecameReady = CFSTR("FigSampleBufferDataBecameReady");
+const CFStringRef kCMSampleBufferNotification_DataFailed = CFSTR("CMSampleBufferDataFailed");
 
 const CMSampleTimingInfo kCMTimingInfoInvalid = {
     .duration = { .value = 0, .timescale = 0, .flags = 0, .epoch = 0 },

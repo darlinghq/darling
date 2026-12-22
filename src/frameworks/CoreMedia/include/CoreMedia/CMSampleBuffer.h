@@ -99,6 +99,25 @@ CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_SpeedMultiplier API_AVA
 CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_StillImageLensStabilizationInfo API_AVAILABLE(macos(10.11));
 CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_TransitionID API_AVAILABLE(macos(10.7));
 CM_EXPORT const CFStringRef kCMSampleBufferAttachmentKey_TrimDurationAtEnd API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotificationParameter_MaxUpcomingOutputPTS API_AVAILABLE(macos(10.8));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotificationParameter_MinUpcomingOutputPTS API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotificationParameter_ResumeTag API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotificationParameter_UpcomingOutputPTSRangeMayOverlapQueuedOutputPTSRange API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotification_InhibitOutputUntil API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotification_ResetOutput API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConduitNotification_UpcomingOutputPTSRangeChanged API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferConsumerNotification_BufferConsumed API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferDroppedFrameReasonInfo_CameraModeSwitch API_AVAILABLE(macos(10.10));
+CM_EXPORT const CFStringRef kCMSampleBufferDroppedFrameReason_Discontinuity API_AVAILABLE(macos(10.9));
+CM_EXPORT const CFStringRef kCMSampleBufferDroppedFrameReason_FrameWasLate API_AVAILABLE(macos(10.9));
+CM_EXPORT const CFStringRef kCMSampleBufferDroppedFrameReason_OutOfBuffers API_AVAILABLE(macos(10.9));
+CM_EXPORT const CFStringRef kCMSampleBufferLensStabilizationInfo_Active API_AVAILABLE(macos(10.11));
+CM_EXPORT const CFStringRef kCMSampleBufferLensStabilizationInfo_Off API_AVAILABLE(macos(10.11));
+CM_EXPORT const CFStringRef kCMSampleBufferLensStabilizationInfo_OutOfRange API_AVAILABLE(macos(10.11));
+CM_EXPORT const CFStringRef kCMSampleBufferLensStabilizationInfo_Unavailable API_AVAILABLE(macos(10.11));
+CM_EXPORT const CFStringRef kCMSampleBufferNotificationParameter_OSStatus API_AVAILABLE(macos(10.10));
+CM_EXPORT const CFStringRef kCMSampleBufferNotification_DataBecameReady API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMSampleBufferNotification_DataFailed API_AVAILABLE(macos(10.10));
 
 CM_EXPORT CFTypeID CMSampleBufferGetTypeID(void);
 CM_EXPORT OSStatus CMSampleBufferCreate(CFAllocatorRef allocator, CMBlockBufferRef dataBuffer, Boolean dataReady,
