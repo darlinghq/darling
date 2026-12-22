@@ -261,6 +261,8 @@ add_framework(MapKit
         src/MKPinAnnotationView.m
         src/_MKStackingViewControllerHeaderView.m
         src/MKMultiPoint.m
+        src/MKMultiPolygon.m
+        src/MKMultiPolyline.m
         src/MKAttributeUtils.m
         src/MKPolygon.m
         src/MKWalletMerchantLookupRequest.m

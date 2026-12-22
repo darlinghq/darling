@@ -18,7 +18,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// MapKit shapes: titles, point storage, coordinate copies, interior polygons and lifetimes.
+// MapKit shapes: titles, point storage, coordinate copies, interior polygons, multi shapes and lifetimes.
 // Prints PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -124,12 +124,40 @@ static void test_polygon(void)
     CHECK(polygonDeallocCount == 2);
 }
 
+static void test_multi_shapes(void)
+{
+    static const CLLocationCoordinate2D far[] = { { 10.0, 110.0 }, { 12.0, 112.0 }, { 10.0, 112.0 } };
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    int before = polygonDeallocCount;
+    NSMutableArray *source = [NSMutableArray arrayWithObjects:[TestPolygon polygonWithCoordinates:square count:4],
+                                                              [TestPolygon polygonWithCoordinates:far count:3], nil];
+    MKMultiPolygon *multiPolygon = [[MKMultiPolygon alloc] initWithPolygons:source];
+    [source removeAllObjects];
+
+    MKMultiPolyline *multiPolyline = [[MKMultiPolyline alloc] initWithPolylines:
+        @[ [MKPolyline polylineWithCoordinates:square count:2], [MKPolyline polylineWithCoordinates:far count:2] ]];
+    [pool drain];
+
+    CHECK([multiPolygon isKindOfClass:[MKShape class]]);
+    CHECK([[multiPolygon polygons] count] == 2);
+    CHECK([[[multiPolygon polygons] objectAtIndex:1] pointCount] == 3);
+    CHECK([multiPolygon coordinate].latitude == 6.0 && [multiPolygon coordinate].longitude == 106.0);
+    CHECK([[multiPolyline polylines] count] == 2);
+    CHECK([multiPolyline coordinate].latitude == 6.0 && [multiPolyline coordinate].longitude == 106.0);
+
+    CHECK(polygonDeallocCount == before);
+    [multiPolygon release];
+    CHECK(polygonDeallocCount == before + 2);
+    [multiPolyline release];
+}
+
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     test_point_annotation();
     test_polyline();
     test_polygon();
+    test_multi_shapes();
     [pool drain];
     if (failures == 0)
         printf("PASS\n");
