@@ -36,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
     MKMapView *_mapView;
 }
 
-+ (instancetype)zoomControlWithMapView:(MKMapView *)mapView;
++ (instancetype)zoomControlWithMapView:(nullable MKMapView *)mapView;
 
 @property (nonatomic, weak, nullable) MKMapView *mapView;
 

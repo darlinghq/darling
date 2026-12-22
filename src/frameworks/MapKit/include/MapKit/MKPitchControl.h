@@ -36,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
     MKMapView *_mapView;
 }
 
-+ (instancetype)pitchControlWithMapView:(MKMapView *)mapView;
++ (instancetype)pitchControlWithMapView:(nullable MKMapView *)mapView;
 
 @property (nonatomic, weak, nullable) MKMapView *mapView;
 

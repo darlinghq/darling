@@ -38,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
     MKFeatureVisibility _compassVisibility;
 }
 
-+ (instancetype)compassButtonWithMapView:(MKMapView *)mapView;
++ (instancetype)compassButtonWithMapView:(nullable MKMapView *)mapView;
 
 @property (nonatomic, weak, nullable) MKMapView *mapView;
 // GUESS: the default is adaptive.

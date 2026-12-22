@@ -25,7 +25,7 @@
 #import <MapKit/MKIconStyle.h>
 #import <MapKit/MKPointOfInterestCategory.h>
 
-// GUESS: the numbers follow the order in which the class page names the kinds.
+// Numbers: macOS SDK, MapKit/MKMapFeatureAnnotation.h under System/iOSSupport.
 typedef NS_ENUM(NSInteger, MKMapFeatureType) {
     MKMapFeatureTypePointOfInterest = 0,
     MKMapFeatureTypeTerritory,

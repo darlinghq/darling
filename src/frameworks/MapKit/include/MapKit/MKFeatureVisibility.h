@@ -22,7 +22,7 @@
 
 #import <Foundation/Foundation.h>
 
-// GUESS: the numbers follow the order in which the cases are documented.
+// Numbers: macOS SDK, MapKit/MKTypes.h.
 typedef NS_ENUM(NSInteger, MKFeatureVisibility) {
     MKFeatureVisibilityAdaptive = 0,
     MKFeatureVisibilityHidden,

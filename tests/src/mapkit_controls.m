@@ -63,6 +63,12 @@ int main(void)
         CHECK(compass.mapView == nil);
         CHECK([[MKZoomControl zoomControlWithMapView:map] mapView] == map);
         CHECK([[MKPitchControl pitchControlWithMapView:map] mapView] == map);
+
+        // The map view may be nil.
+        CHECK([MKCompassButton compassButtonWithMapView:nil] != nil);
+        CHECK([[MKZoomControl zoomControlWithMapView:nil] mapView] == nil);
+        CHECK([[MKPitchControl pitchControlWithMapView:nil] mapView] == nil);
+        CHECK(MKFeatureVisibilityAdaptive == 0 && MKFeatureVisibilityHidden == 1 && MKFeatureVisibilityVisible == 2);
     }
     if (failures == 0) {
         printf("PASS\n");
