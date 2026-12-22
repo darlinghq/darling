@@ -189,6 +189,41 @@ const AVMediaType AVMediaTypeVideo = @"vide";
 const AVMediaType AVMediaTypeTimecode = @"tmcd";
 const AVMediaType AVMediaTypeMetadata = @"meta";
 
+// The strings are the ones Apple's library holds (macOS 26.6.2, 25G83),
+// read with dlsym inside Darling.
+// Test: tests/src/avfoundation_media_constants.m
+AVFileTypeProfile const AVFileTypeProfileMPEG4AppleHLS = @"MPEG4AppleHLS";
+AVFileTypeProfile const AVFileTypeProfileMPEG4CMAFCompliant = @"MPEG4CMAFCompliant";
+AVMediaCharacteristic const AVMediaCharacteristicCarriesVideoStereoMetadata = @"com.apple.quicktime.video.stereo-metadata";
+AVMediaCharacteristic const AVMediaCharacteristicContainsAlphaChannel = @"public.contains-alpha-channel";
+AVMediaCharacteristic const AVMediaCharacteristicContainsHDRVideo = @"public.contains-hdr-video";
+AVMediaCharacteristic const AVMediaCharacteristicContainsOnlyForcedSubtitles = @"public.subtitles.forced-only";
+AVMediaCharacteristic const AVMediaCharacteristicContainsStereoMultiviewVideo = @"public.contains-stereo-multiview-video";
+AVMediaCharacteristic const AVMediaCharacteristicDescribesMusicAndSoundForAccessibility = @"public.accessibility.describes-music-and-sound";
+AVMediaCharacteristic const AVMediaCharacteristicDescribesVideoForAccessibility = @"public.accessibility.describes-video";
+AVMediaCharacteristic const AVMediaCharacteristicDubbedTranslation = @"public.translation.dubbed";
+AVMediaCharacteristic const AVMediaCharacteristicEasyToRead = @"public.easy-to-read";
+AVMediaCharacteristic const AVMediaCharacteristicEnhancesSpeechIntelligibility = @"public.accessibility.enhances-speech-intelligibility";
+AVMediaCharacteristic const AVMediaCharacteristicFrameBased = @"AVMediaCharacteristicFrameBased";
+AVMediaCharacteristic const AVMediaCharacteristicIndicatesHorizontalFieldOfView = @"public.indicates-horizontal-field-of-view";
+AVMediaCharacteristic const AVMediaCharacteristicIndicatesNonRectilinearProjection = @"public.indicates-non-rectilinear-projection";
+AVMediaCharacteristic const AVMediaCharacteristicIsAuxiliaryContent = @"public.auxiliary-content";
+AVMediaCharacteristic const AVMediaCharacteristicIsMainProgramContent = @"public.main-program-content";
+AVMediaCharacteristic const AVMediaCharacteristicIsOriginalContent = @"public.original-content";
+AVMediaCharacteristic const AVMediaCharacteristicLanguageTranslation = @"public.translation";
+AVMediaCharacteristic const AVMediaCharacteristicLegible = @"AVMediaCharacteristicLegible";
+AVMediaCharacteristic const AVMediaCharacteristicMachineGenerated = @"public.machine-generated";
+AVMediaCharacteristic const AVMediaCharacteristicTactileMinimal = @"public.haptics.minimal";
+AVMediaCharacteristic const AVMediaCharacteristicTranscribesSpokenDialogForAccessibility = @"public.accessibility.transcribes-spoken-dialog";
+AVMediaCharacteristic const AVMediaCharacteristicUsesWideGamutColorSpace = @"public.uses-wide-gamut-color-space";
+AVMediaCharacteristic const AVMediaCharacteristicVoiceOverTranslation = @"public.translation.voice-over";
+AVMediaType const AVMediaTypeAuxiliaryPicture = @"auxv";
+AVMediaType const AVMediaTypeClosedCaption = @"clcp";
+AVMediaType const AVMediaTypeDepthData = @"dpth";
+AVMediaType const AVMediaTypeHaptic = @"hapt";
+AVMediaType const AVMediaTypeSubtitle = @"sbtl";
+AVMediaType const AVMediaTypeText = @"text";
+
 NSString *const AVMediaCharacteristicVisual = @"AVMediaCharacteristicVisual";
 NSString *const AVMediaCharacteristicAudible = @"AVMediaCharacteristicAudible";
 
