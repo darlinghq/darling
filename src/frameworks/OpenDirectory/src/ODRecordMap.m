@@ -22,6 +22,8 @@
 
 @implementation ODRecordMap
 
+@synthesize native, odPredicate, attributes;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

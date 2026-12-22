@@ -1,1 +1,0 @@
-../../../../../../../../../src/external/libplatform/private/os/log_simple_private.h
