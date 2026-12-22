@@ -99,4 +99,10 @@ VI_PRIVATE void VIPlanDestroy(VIColorPlan *plan);
 // Converts width x height pixels. The rows of src and dst may alias exactly.
 VI_PRIVATE void VIPlanRun(const VIColorPlan *plan, const void *src, size_t srcRowBytes, void *dst, size_t dstRowBytes, size_t width, size_t height);
 
+// Buffer checks shared by the pixel functions (vImageOps.c).
+struct vImage_Buffer;
+VI_PRIVATE bool buffers_overlap(const struct vImage_Buffer *a, size_t a_bpp, const struct vImage_Buffer *b, size_t b_bpp);
+VI_PRIVATE bool stage_buffer_copy(const struct vImage_Buffer *src, unsigned long rows, unsigned long cols, size_t bpp,
+                                  uint8_t **alloc_out, const uint8_t **base_out, size_t *stride_out);
+
 #endif
