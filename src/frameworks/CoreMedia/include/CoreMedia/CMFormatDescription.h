@@ -231,6 +231,32 @@ CM_EXPORT const CFStringRef kCMMetadataFormatDescriptionMetadataSpecificationKey
 CM_EXPORT const CFStringRef kCMMetadataFormatDescriptionMetadataSpecificationKey_StructuralDependency API_AVAILABLE(macos(10.11));
 CM_EXPORT const CFStringRef kCMMetadataFormatDescription_StructuralDependencyKey_DependencyIsInvalidFlag API_AVAILABLE(macos(10.11));
 
+typedef CFStringRef CMImageDescriptionFlavor;
+typedef CFStringRef CMSoundDescriptionFlavor;
+
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_ConstraintIndicatorFlags API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_LevelIndex API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_ProfileCompatibilityFlags API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_ProfileIndex API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_ProfileSpace API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_TemporalLevel API_AVAILABLE(macos(10.13));
+CM_EXPORT const CFStringRef kCMHEVCTemporalLevelInfoKey_TierFlag API_AVAILABLE(macos(10.13));
+CM_EXPORT CMImageDescriptionFlavor const kCMImageDescriptionFlavor_3GPFamily API_AVAILABLE(macos(10.10));
+CM_EXPORT CMImageDescriptionFlavor const kCMImageDescriptionFlavor_ISOFamily API_AVAILABLE(macos(10.10));
+CM_EXPORT CMImageDescriptionFlavor const kCMImageDescriptionFlavor_ISOFamilyWithAppleExtensions API_AVAILABLE(macos(13.0));
+CM_EXPORT CMImageDescriptionFlavor const kCMImageDescriptionFlavor_QuickTimeMovie API_AVAILABLE(macos(10.10));
+CM_EXPORT CMSoundDescriptionFlavor const kCMSoundDescriptionFlavor_3GPFamily API_AVAILABLE(macos(10.10));
+CM_EXPORT CMSoundDescriptionFlavor const kCMSoundDescriptionFlavor_ISOFamily API_AVAILABLE(macos(10.10));
+CM_EXPORT CMSoundDescriptionFlavor const kCMSoundDescriptionFlavor_QuickTimeMovie API_AVAILABLE(macos(10.10));
+CM_EXPORT CMSoundDescriptionFlavor const kCMSoundDescriptionFlavor_QuickTimeMovieV2 API_AVAILABLE(macos(10.10));
+CM_EXPORT const CFStringRef kCMTagCategoryKey API_AVAILABLE(macos(14.0));
+CM_EXPORT const CFStringRef kCMTagCollectionTagsArrayKey API_AVAILABLE(macos(14.0));
+CM_EXPORT const CFStringRef kCMTagDataTypeKey API_AVAILABLE(macos(14.0));
+CM_EXPORT const CFStringRef kCMTagValueKey API_AVAILABLE(macos(14.0));
+CM_EXPORT const CFStringRef kCMTimeCodeFormatDescriptionExtension_SourceReferenceName API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMTimeCodeFormatDescriptionKey_LangCode API_AVAILABLE(macos(10.7));
+CM_EXPORT const CFStringRef kCMTimeCodeFormatDescriptionKey_Value API_AVAILABLE(macos(10.7));
+
 CM_EXPORT CFTypeID CMFormatDescriptionGetTypeID(void);
 CM_EXPORT Boolean CMFormatDescriptionEqual(CMFormatDescriptionRef desc, CMFormatDescriptionRef otherDesc);
 CM_EXPORT CMMediaType CMFormatDescriptionGetMediaType(CMFormatDescriptionRef desc);
