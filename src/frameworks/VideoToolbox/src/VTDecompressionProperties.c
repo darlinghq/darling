@@ -79,6 +79,10 @@ const CFStringRef kVTRAWProcessingParameter_ValueType = CFSTR("ValueType");
 const CFStringRef kVTRAWProcessingPropertyKey_MetadataForSidecarFile = CFSTR("MetadataForSidecarFile");
 const CFStringRef kVTRAWProcessingPropertyKey_MetalDeviceRegistryID = CFSTR("MetalDevice");
 const CFStringRef kVTRAWProcessingPropertyKey_OutputColorAttachments = CFSTR("OutputColorAttachments");
+VTExtensionPropertiesKey const kVTExtensionProperties_CodecNameKey = CFSTR("MediaExtensionCodecName");
+VTExtensionPropertiesKey const kVTExtensionProperties_ContainingBundleNameKey = CFSTR("MediaExtensionContainingBundleName");
+VTExtensionPropertiesKey const kVTExtensionProperties_ContainingBundleURLKey = CFSTR("MediaExtensionContainingBundleURL");
+VTExtensionPropertiesKey const kVTExtensionProperties_ExtensionURLKey = CFSTR("MediaExtensionURL");
 
 const CFStringRef kVTDecompressionPropertyKey_DeinterlaceMode = CFSTR("DeinterlaceMode");
 const CFStringRef kVTDecompressionPropertyKey_FieldMode = CFSTR("FieldMode");

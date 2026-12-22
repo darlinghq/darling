@@ -208,6 +208,10 @@ static const struct {
 	{CF_ROW(kVTMotionEstimationSessionCreationOption_MotionVectorSize, "MotionVectorSize")},
 	{CF_ROW(kVTMotionEstimationSessionCreationOption_UseMultiPassSearch, "UseMultiPassSearch")},
 	{CF_ROW(kVTMultiPassStorageCreationOption_DoNotDelete, "DoNotDelete")},
+	{CF_ROW(kVTExtensionProperties_CodecNameKey, "MediaExtensionCodecName")},
+	{CF_ROW(kVTExtensionProperties_ContainingBundleNameKey, "MediaExtensionContainingBundleName")},
+	{CF_ROW(kVTExtensionProperties_ContainingBundleURLKey, "MediaExtensionContainingBundleURL")},
+	{CF_ROW(kVTExtensionProperties_ExtensionURLKey, "MediaExtensionURL")},
 };
 
 int main(void)
