@@ -40,7 +40,7 @@ int main(void)
 				g_failures++;
 			}
 		}
-		const char *classes[] = { "CLLocation", "CLFloor" };
+		const char *classes[] = { "CLLocation", "CLFloor", "CLLocationSourceInformation" };
 		for (size_t i = 0; i < sizeof classes / sizeof *classes; i++) {
 			Class cls = objc_getClass(classes[i]);
 			const char *image = cls ? class_getImageName(cls) : NULL;
@@ -69,6 +69,94 @@ int main(void)
 		CHECK(!CLLocationCoordinate2DIsValid(kCLLocationCoordinate2DInvalid));
 		CHECK(kCLLocationAccuracyBestForNavigation == -2.0 && kCLLocationAccuracyBest == -1.0);
 		CHECK(kCLLocationAccuracyNearestTenMeters == 10.0 && kCLLocationAccuracyThreeKilometers == 3000.0);
+
+		NSDate *when = [NSDate dateWithTimeIntervalSinceReferenceDate:8];
+		CLLocation *legacy = [[CLLocation alloc] initWithCoordinate:c altitude:3 horizontalAccuracy:4
+		                                           verticalAccuracy:5 course:6 speed:7 timestamp:when];
+		CHECK(legacy.courseAccuracy == -1 && legacy.speedAccuracy == -1);
+		// X119: never nil, NO/NO without source information, and a new, unequal object per call.
+		CLLocationSourceInformation *first = legacy.sourceInformation, *second = legacy.sourceInformation;
+		CHECK(first != nil && !first.isSimulatedBySoftware && !first.isProducedByAccessory);
+		CHECK(first != second && ![first isEqual:second]);
+		CHECK(legacy.course == 6 && legacy.speed == 7 && legacy.altitude == 3);
+		CHECK(legacy.ellipsoidalAltitude == 0); // X119: 0 from every initializer
+
+		CLLocationSourceInformation *source =
+			[[CLLocationSourceInformation alloc] initWithSoftwareSimulationState:YES andExternalAccessoryState:NO];
+		CHECK(source.isSimulatedBySoftware && !source.isProducedByAccessory);
+		CLLocation *full = [[CLLocation alloc] initWithCoordinate:c altitude:3 horizontalAccuracy:4
+		                                         verticalAccuracy:5 course:6 courseAccuracy:9 speed:7
+		                                            speedAccuracy:10 timestamp:when sourceInfo:source];
+		CHECK(full.courseAccuracy == 9 && full.speedAccuracy == 10 && full.ellipsoidalAltitude == 0);
+		CLLocation *nineArg = [[CLLocation alloc] initWithCoordinate:c altitude:3 horizontalAccuracy:4
+		                                            verticalAccuracy:5 course:6 courseAccuracy:9 speed:7
+		                                               speedAccuracy:10 timestamp:when];
+		CHECK(nineArg.courseAccuracy == 9 && nineArg.speedAccuracy == 10);
+		CLLocation *nilSource = [[CLLocation alloc] initWithCoordinate:c altitude:3 horizontalAccuracy:4
+		                                              verticalAccuracy:5 course:6 courseAccuracy:9 speed:7
+		                                                 speedAccuracy:10 timestamp:when sourceInfo:nil];
+		CHECK(nilSource.sourceInformation != nil && !nilSource.sourceInformation.isSimulatedBySoftware);
+		CLLocation *plain = [[CLLocation alloc] initWithLatitude:1 longitude:2];
+		CHECK(plain.horizontalAccuracy == 0 && plain.verticalAccuracy == -1 && plain.altitude == 0);
+		CHECK(plain.course == -1 && plain.speed == -1 && plain.ellipsoidalAltitude == 0 && plain.floor == nil);
+		CHECK(full.sourceInformation.isSimulatedBySoftware && !full.sourceInformation.isProducedByAccessory);
+		CHECK([full.timestamp isEqualToDate:when]);
+
+		NSError *error = nil;
+		NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:full requiringSecureCoding:YES error:&error];
+		CHECK(archive != nil);
+		CLLocation *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[CLLocation class] fromData:archive error:&error];
+		CHECK(decoded != nil);
+		CHECK(decoded.coordinate.latitude == 12.5 && decoded.coordinate.longitude == -45.25);
+		CHECK(decoded.courseAccuracy == 9 && decoded.speedAccuracy == 10);
+		CHECK(decoded.sourceInformation.isSimulatedBySoftware && !decoded.sourceInformation.isProducedByAccessory);
+		CHECK([decoded.timestamp isEqualToDate:when]);
+
+		// The archive uses the key names macOS writes (X118): every key written is one of the 37 in the
+		// macOS dump, and the six nil entries are present, all pointing at $null.
+		NSData *sourceArchive = [NSKeyedArchiver archivedDataWithRootObject:source requiringSecureCoding:YES error:&error];
+		NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:archive options:0 format:NULL error:&error];
+		NSDictionary *sourcePlist = [NSPropertyListSerialization propertyListWithData:sourceArchive options:0 format:NULL error:&error];
+		NSDictionary *locationEntry = plist[@"$objects"][1];
+		NSDictionary *sourceEntry = sourcePlist[@"$objects"][1];
+		NSSet *macKeys = [NSSet setWithObjects:@"$class", @"kCLLocationCodingKeyAltitude", @"kCLLocationCodingKeyCoarseMetaData",
+			@"kCLLocationCodingKeyCoordinateLatitude", @"kCLLocationCodingKeyCoordinateLongitude", @"kCLLocationCodingKeyCourse",
+			@"kCLLocationCodingKeyCourseAccuracy", @"kCLLocationCodingKeyEllipsoidalAltitude", @"kCLLocationCodingKeyFloor",
+			@"kCLLocationCodingKeyFusionInfo", @"kCLLocationCodingKeyGnssOdometerInfo", @"kCLLocationCodingKeyGroundAltitude",
+			@"kCLLocationCodingKeyHorizontalAccuracy", @"kCLLocationCodingKeyIntegrity", @"kCLLocationCodingKeyLifespan",
+			@"kCLLocationCodingKeyMatchInfo", @"kCLLocationCodingKeyPositionContextState",
+			@"kCLLocationCodingKeyProbabilityPositionContextStateIndoor", @"kCLLocationCodingKeyProbabilityPositionContextStateOutdoor",
+			@"kCLLocationCodingKeyRawAltitude", @"kCLLocationCodingKeyRawCoordinateLatitude", @"kCLLocationCodingKeyRawCoordinateLongitude",
+			@"kCLLocationCodingKeyRawCourse", @"kCLLocationCodingKeyRawCourseAccuracy", @"kCLLocationCodingKeyRawHorizontalAccuracy",
+			@"kCLLocationCodingKeyRawReferenceFrame", @"kCLLocationCodingKeyRawVerticalAccuracy", @"kCLLocationCodingKeySignalEnvironmentType",
+			@"kCLLocationCodingKeySimulationParams", @"kCLLocationCodingKeySpeed", @"kCLLocationCodingKeySpeedAccuracy",
+			@"kCLLocationCodingKeyTimestamp", @"kCLLocationCodingKeyTrackRunInfo", @"kCLLocationCodingKeyType",
+			@"kCLLocationCodingKeyVerticalAccuracy", @"reserved", nil];
+		for (NSString *key in locationEntry) {
+			if (![macKeys containsObject:key]) {
+				printf("FAIL: the CLLocation archive has %s, which macOS does not write\n", key.UTF8String);
+				g_failures++;
+			}
+		}
+		for (NSString *key in @[ @"kCLLocationCodingKeyCourseAccuracy", @"kCLLocationCodingKeySpeedAccuracy",
+		                         @"kCLLocationCodingKeyEllipsoidalAltitude", @"kCLLocationCodingKeySimulationParams" ]) {
+			if (!locationEntry[key]) {
+				printf("FAIL: the CLLocation archive has no %s\n", key.UTF8String);
+				g_failures++;
+			}
+		}
+		CHECK([plist[@"$objects"][0] isEqual:@"$null"]);
+		id nullRef = locationEntry[@"kCLLocationCodingKeyCoarseMetaData"];
+		for (NSString *key in @[ @"kCLLocationCodingKeyCoarseMetaData", @"kCLLocationCodingKeyFusionInfo",
+		                         @"kCLLocationCodingKeyGnssOdometerInfo", @"kCLLocationCodingKeyGroundAltitude",
+		                         @"kCLLocationCodingKeyMatchInfo", @"kCLLocationCodingKeyTrackRunInfo" ]) {
+			if (!locationEntry[key] || ![locationEntry[key] isEqual:nullRef] || [locationEntry[key] isEqual:locationEntry[@"$class"]]) {
+				printf("FAIL: the CLLocation archive entry %s is not a reference to $null\n", key.UTF8String);
+				g_failures++;
+			}
+		}
+		CHECK([sourceEntry[@"kCLLocationCodingKeyFromSoftwareSimulator"] boolValue]);
+		CHECK(sourceEntry[@"kCLLocationCodingKeyFromExternalAccessory"] && ![sourceEntry[@"kCLLocationCodingKeyFromExternalAccessory"] boolValue]);
 
 		// About 111.2 km per degree of longitude at the equator (WGS 84).
 		CLLocation *a = [[CLLocation alloc] initWithLatitude:0 longitude:0];

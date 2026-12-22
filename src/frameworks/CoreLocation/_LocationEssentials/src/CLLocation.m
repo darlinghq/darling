@@ -172,8 +172,62 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
 
 @end
 
+@implementation CLLocationSourceInformation
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (instancetype)initWithSoftwareSimulationState:(BOOL)isSoftware
+                      andExternalAccessoryState:(BOOL)isAccessory
+{
+    self = [super init];
+    if (self)
+    {
+        _isSimulatedBySoftware = isSoftware;
+        _isProducedByAccessory = isAccessory;
+    }
+    return self;
+}
+
+- (BOOL)isSimulatedBySoftware
+{
+    return _isSimulatedBySoftware;
+}
+
+- (BOOL)isProducedByAccessory
+{
+    return _isProducedByAccessory;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
+// No -isEqual:/-hash: on macOS two instances with the same states compare unequal (probe X119).
+
+// The archive keys are those macOS writes (probe X118).
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeBool:_isSimulatedBySoftware forKey:@"kCLLocationCodingKeyFromSoftwareSimulator"];
+    [coder encodeBool:_isProducedByAccessory forKey:@"kCLLocationCodingKeyFromExternalAccessory"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    return [self initWithSoftwareSimulationState:[coder decodeBoolForKey:@"kCLLocationCodingKeyFromSoftwareSimulator"]
+                       andExternalAccessoryState:[coder decodeBoolForKey:@"kCLLocationCodingKeyFromExternalAccessory"]];
+}
+
+@end
+
 @implementation CLLocation
 
+@synthesize ellipsoidalAltitude = _ellipsoidalAltitude;
+@synthesize courseAccuracy = _courseAccuracy;
+@synthesize speedAccuracy = _speedAccuracy;
 @synthesize coordinate = _coordinate;
 @synthesize altitude = _altitude;
 @synthesize horizontalAccuracy = _horizontalAccuracy;
@@ -216,16 +270,67 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
                              speed:(CLLocationSpeed)speed
                          timestamp:(NSDate *)timestamp
 {
+    // A negative accuracy means the value is invalid (CLLocationEssentials.h).
+    return [self initWithCoordinate:coordinate
+                           altitude:altitude
+                 horizontalAccuracy:hAccuracy
+                   verticalAccuracy:vAccuracy
+                             course:course
+                     courseAccuracy:-1.0
+                              speed:speed
+                      speedAccuracy:-1.0
+                          timestamp:timestamp];
+}
+
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+{
+    return [self initWithCoordinate:coordinate
+                           altitude:altitude
+                 horizontalAccuracy:hAccuracy
+                   verticalAccuracy:vAccuracy
+                             course:course
+                     courseAccuracy:courseAccuracy
+                              speed:speed
+                      speedAccuracy:speedAccuracy
+                          timestamp:timestamp
+                         sourceInfo:nil];
+}
+
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                          altitude:(CLLocationDistance)altitude
+                horizontalAccuracy:(CLLocationAccuracy)hAccuracy
+                  verticalAccuracy:(CLLocationAccuracy)vAccuracy
+                            course:(CLLocationDirection)course
+                    courseAccuracy:(CLLocationDirectionAccuracy)courseAccuracy
+                             speed:(CLLocationSpeed)speed
+                     speedAccuracy:(CLLocationSpeedAccuracy)speedAccuracy
+                         timestamp:(NSDate *)timestamp
+                        sourceInfo:(CLLocationSourceInformation *)sourceInfo
+{
     self = [super init];
     if (self)
     {
         _coordinate = coordinate;
         _altitude = altitude;
+        // None of these initializers takes one, and macOS reports 0 for all of them (probe X119).
+        _ellipsoidalAltitude = 0.0;
         _horizontalAccuracy = hAccuracy;
         _verticalAccuracy = vAccuracy;
         _course = course;
+        _courseAccuracy = courseAccuracy;
         _speed = speed;
+        _speedAccuracy = speedAccuracy;
         _timestamp = timestamp ? [timestamp copy] : [[NSDate alloc] init];
+        _sourceIsSimulatedBySoftware = sourceInfo.isSimulatedBySoftware;
+        _sourceIsProducedByAccessory = sourceInfo.isProducedByAccessory;
     }
     return self;
 }
@@ -243,6 +348,14 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
 
     return vincentyDistance(_coordinate.latitude, _coordinate.longitude,
                             location.coordinate.latitude, location.coordinate.longitude);
+}
+
+// Never nil, and a new object on every call, as on macOS (probe X119); without source information
+// both states are NO.
+- (CLLocationSourceInformation *)sourceInformation
+{
+    return [[[CLLocationSourceInformation alloc] initWithSoftwareSimulationState:_sourceIsSimulatedBySoftware
+                                                       andExternalAccessoryState:_sourceIsProducedByAccessory] autorelease];
 }
 
 - (CLFloor *)floor
@@ -315,6 +428,19 @@ static double vincentyDistance(double lat1, double lon1, double lat2, double lon
     [coder encodeDouble:_course forKey:@"kCLLocationCodingKeyRawCourse"];
     [coder encodeDouble:_speed forKey:@"kCLLocationCodingKeySpeed"];
     [coder encodeDouble:[_timestamp timeIntervalSinceReferenceDate] forKey:@"kCLLocationCodingKeyTimestamp"];
+    // Key names as macOS writes them (probe X118); macOS stores the source information under
+    // "SimulationParams".
+    [coder encodeDouble:_ellipsoidalAltitude forKey:@"kCLLocationCodingKeyEllipsoidalAltitude"];
+    [coder encodeDouble:_courseAccuracy forKey:@"kCLLocationCodingKeyCourseAccuracy"];
+    [coder encodeDouble:_speedAccuracy forKey:@"kCLLocationCodingKeySpeedAccuracy"];
+    // macOS writes this entry even for a location created without source information (X118).
+    [coder encodeObject:self.sourceInformation forKey:@"kCLLocationCodingKeySimulationParams"];
+    // macOS also writes these six entries as $null; the classes behind them are not implemented here, so
+    // they stay nil and the decoder does not read them (X118).
+    for (NSString *key in @[ @"kCLLocationCodingKeyCoarseMetaData", @"kCLLocationCodingKeyFusionInfo",
+                             @"kCLLocationCodingKeyGnssOdometerInfo", @"kCLLocationCodingKeyGroundAltitude",
+                             @"kCLLocationCodingKeyMatchInfo", @"kCLLocationCodingKeyTrackRunInfo" ])
+        [coder encodeObject:nil forKey:key];
 }
 
 static double decodeDoubleWithFallback(NSCoder *coder, NSString *key, NSString *rawKey, double defaultValue)
@@ -348,6 +474,16 @@ static double decodeDoubleWithFallback(NSCoder *coder, NSString *key, NSString *
         _timestamp = [coder containsValueForKey:@"kCLLocationCodingKeyTimestamp"]
                      ? [[NSDate alloc] initWithTimeIntervalSinceReferenceDate:[coder decodeDoubleForKey:@"kCLLocationCodingKeyTimestamp"]]
                      : [[NSDate alloc] init];
+        _ellipsoidalAltitude = [coder containsValueForKey:@"kCLLocationCodingKeyEllipsoidalAltitude"]
+                               ? [coder decodeDoubleForKey:@"kCLLocationCodingKeyEllipsoidalAltitude"] : 0.0;
+        _courseAccuracy = [coder containsValueForKey:@"kCLLocationCodingKeyCourseAccuracy"]
+                          ? [coder decodeDoubleForKey:@"kCLLocationCodingKeyCourseAccuracy"] : -1.0;
+        _speedAccuracy = [coder containsValueForKey:@"kCLLocationCodingKeySpeedAccuracy"]
+                         ? [coder decodeDoubleForKey:@"kCLLocationCodingKeySpeedAccuracy"] : -1.0;
+        CLLocationSourceInformation *source = [coder decodeObjectOfClass:[CLLocationSourceInformation class]
+                                                                  forKey:@"kCLLocationCodingKeySimulationParams"];
+        _sourceIsSimulatedBySoftware = source.isSimulatedBySoftware;
+        _sourceIsProducedByAccessory = source.isProducedByAccessory;
     }
     return self;
 }
