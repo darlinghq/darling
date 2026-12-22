@@ -26,6 +26,7 @@ add_framework(Sharing
 	SOURCES
 		src/Classes.m
 		src/Data.m
+		src/Functions1.c
 
 	DEPENDENCIES
 		system
