@@ -17,7 +17,7 @@ defaults:
 
 jobs:
   native:
-    name: ${{ matrix.distro.name }} ${{ matrix.runner }}
+    name: ${{ matrix.distro }} ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -25,12 +25,8 @@ jobs:
       max-parallel: 4
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
-        distro:
-        - { name: ubuntu-26.04, image: "ubuntu:26.04" }
-        - { name: debian-13, image: "debian:13" }
-        - { name: fedora-44, image: "fedora:44" }
-        - { name: fedora-45, image: "fedora:45" }
-        - { name: arch, image: "archlinux:base-devel" }
+        # the same as nightly-image.sh --list
+        distro: [ubuntu-26.04, debian-13, fedora-44, fedora-45, arch]
     steps:
     - uses: actions/checkout@v4
       with:
@@ -45,35 +41,16 @@ jobs:
         git submodule update --init --depth 1 -- \
           src/external/{darlingserver,bootstrap_cmds,cctools-port,cctools,xnu,architecture,libpthread}
 
-    # Docker Hub has no official Arch Linux ARM image, so it is made from the project's root file system
-    - name: Import the Arch Linux ARM image
-      id: alarm
-      if: matrix.distro.name == 'arch' && matrix.runner == 'ubuntu-24.04-arm'
-      env:
-        KEY: 68B3537F39A313B3E574D06777193F152BDBE6A6 # Arch Linux ARM Build System
-        TARBALL: ArchLinuxARM-aarch64-latest.tar.gz
-      run: |
-        cd "$RUNNER_TEMP"
-        export GNUPGHOME=$PWD/gnupg
-        mkdir -m700 gnupg
-        for f in "$TARBALL" "$TARBALL.sig"; do curl -fsSL --retry 3 -O "http://os.archlinuxarm.org/os/$f"; done
-        gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$KEY"
-        gpg --batch --status-fd 1 --verify "$TARBALL.sig" "$TARBALL" | tee status
-        grep -Eq "^\[GNUPG:\] VALIDSIG .*$KEY" status
-        sha256sum "$TARBALL"
-        docker import "$TARBALL" alarm
-        echo image=alarm >> "$GITHUB_OUTPUT"
-
     - name: Build
       env:
-        IMAGE: ${{ steps.alarm.outputs.image || matrix.distro.image }}
+        DISTRO: ${{ matrix.distro }}
       run: |
-        docker run --rm -v "$PWD:/w" \
-          "$IMAGE" bash /w/darling/tools/ci/nightly-native.sh /w/darling /w/out
+        image=$(darling/tools/ci/nightly-image.sh "$DISTRO")
+        docker run --rm -v "$PWD:/w" "$image" bash /w/darling/tools/ci/nightly-native.sh /w/darling /w/out
 
     - uses: actions/upload-artifact@v4
       with:
-        name: native-${{ matrix.distro.name }}-${{ runner.arch }}
+        name: native-${{ matrix.distro }}-${{ runner.arch }}
         overwrite: true
         path: out/core_native.tar
         if-no-files-found: error

@@ -1,0 +1,143 @@
+name: Nightly packages
+
+# Builds installable packages, then installs and starts them. Run by hand: the nightly schedule comes with
+# the job that builds the Mach-O part.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if the last nightly is complete and from this commit
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-packages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# No two matrices run at the same time and each has max-parallel 4.
+jobs:
+  prepare:
+    if: github.repository == 'darlinghq/darling' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      distros: ${{ steps.changes.outputs.distros }}
+      build: ${{ steps.changes.outputs.build }}
+      date: ${{ steps.changes.outputs.date }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - id: changes
+      env:
+        GH_TOKEN: ${{ github.token }}
+        FORCE: ${{ inputs.force }}
+      run: tools/ci/nightly-prepare.sh
+
+  # STUB, to be filled in: the Mach-O part, the same for both CPUs. Interface: for each distribution
+  # an artifact macho-<distro> holding trees.tar.zst, with one directory per install component
+  # except core_native and the files' modes kept.
+  macho:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - run: echo "the Mach-O job is not implemented"; exit 1
+
+  native:
+    needs: [prepare, macho]
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
+    uses: ./.github/workflows/nightly-native.yaml
+
+  package:
+    name: Package ${{ matrix.distro }} ${{ matrix.runner }}
+    needs: [prepare, native]
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        distro: ${{ fromJSON(needs.prepare.outputs.distros) }}
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: darling
+        persist-credentials: false
+    - name: Get the headers elfdep is built with
+      working-directory: darling
+      run: |
+        # the URLs in .gitmodules are relative, and a fork has no copy of the submodules
+        git remote set-url origin https://github.com/darlinghq/darling.git
+        git submodule update --init --depth 1 -- src/external/cctools-port
+    - uses: actions/download-artifact@v4
+      with:
+        name: macho-${{ matrix.distro }}
+    - uses: actions/download-artifact@v4
+      with:
+        name: native-${{ matrix.distro }}-${{ runner.arch }}
+    - name: Package
+      env:
+        DISTRO: ${{ matrix.distro }}
+        DATE: ${{ needs.prepare.outputs.date }}
+      run: |
+        mkdir trees
+        sudo tar -C trees --zstd -xpf trees.tar.zst
+        sudo tar -C trees -xpf core_native.tar
+        image=$(darling/tools/ci/nightly-image.sh "$DISTRO")
+        docker run --rm -v "$PWD:/w" -e DATE "$image" bash /w/darling/tools/ci/nightly-package.sh /w
+    - uses: actions/upload-artifact@v4
+      with:
+        name: pkg-${{ matrix.distro }}-${{ runner.arch }}
+        path: out/
+        if-no-files-found: error
+        retention-days: 7
+        overwrite: true
+
+  check:
+    name: Install and boot ${{ matrix.distro }} ${{ matrix.runner }}
+    needs: [prepare, package]
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        distro: ${{ fromJSON(needs.prepare.outputs.distros) }}
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    # both CPUs' artifacts: the arch-independent packages are built on x86_64 only
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: pkg-${{ matrix.distro }}-*
+        merge-multiple: true
+        path: pkg
+    - name: Install and start Darling twice
+      env:
+        DISTRO: ${{ matrix.distro }}
+      run: |
+        image=$(tools/ci/nightly-image.sh "$DISTRO")
+        docker run --rm --privileged -v "$PWD:/w" -v /mnt/prefix:/prefix -e DISTRO "$image" \
+          bash /w/tools/ci/nightly-check.sh /w/pkg /w/bundle
+    # only a bundle that passed gets here
+    - uses: actions/upload-artifact@v4
+      with:
+        name: bundle-${{ matrix.distro }}-${{ runner.arch }}
+        path: bundle/*.tar
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 7
+        overwrite: true

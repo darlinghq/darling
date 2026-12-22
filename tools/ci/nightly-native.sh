@@ -27,16 +27,8 @@ fedora)
 	options=(-DCMAKE_INSTALL_PREFIX=/usr -DOpenGL_GL_PREFERENCE=GLVND -DDEBIAN_PACKAGING=ON)
 	;;
 arch | archarm)
-	pacman_options=(-Syu --noconfirm --needed)
-	if [[ $ID = archarm ]]; then
-		pacman-key --init
-		pacman-key --populate archlinuxarm
-		# a container has no use for the kernel of the root file system, and pacman's download
-		# sandbox and free space check do not work in one
-		pacman_options+=(--disable-sandbox --ignore 'linux-aarch64,linux-firmware*')
-		sed -i 's/^CheckSpace/#CheckSpace/' /etc/pacman.conf
-	fi
-	pacman "${pacman_options[@]}" base-devel clang llvm cmake git file python pkgconf libcap \
+	. "$(dirname "${BASH_SOURCE[0]}")/nightly-pacman.sh"
+	pacman_sync base-devel clang llvm cmake git file python pkgconf libcap \
 		libbsd openssl libxml2 dbus cairo gdk-pixbuf2 glib2 librsvg libjpeg-turbo libpng libtiff giflib \
 		freetype2 fontconfig libx11 libxext libxrandr libxi libxcursor xorgproto linux-api-headers
 	;;
