@@ -88,6 +88,7 @@ Module.symvers
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
 !/tests/stubgen-ingest.py
+!/tests/stubgen-check.py
 
 # The suggested build folder
 build

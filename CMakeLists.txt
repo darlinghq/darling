@@ -302,6 +302,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/stubgen-ingest.py)
 	# stubgen-ingest.py exits with 77 when PyYAML is missing
 	set_tests_properties(stubgen_ingest PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME stubgen_check
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/stubgen-check.py)
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME android_layout

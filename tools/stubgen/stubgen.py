@@ -4,8 +4,14 @@
 """Placeholder frameworks from SDK .tbd files (names, versions and install names only; no binary is read).
 
   ingest   read a .tbd, write tools/stubgen/<name>.json
+  gen      write the sources of a framework from its json
+  check    regenerate from every json and diff against the committed sources (a CMake test; needs no SDK)
+  presence write the guest test that dlsyms every symbol of a framework
+
+Sources are written by emit.py.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -14,9 +20,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import classify  # noqa: E402
 import tbd  # noqa: E402
+from emit import generate, presence_source  # noqa: E402
 from tbd import Fail  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 # Keys of a .tbd v4 document and of an exports/reexports entry. Anything else fails loudly: it may need emitting.
 TOP_KEYS = {"tbd-version", "targets", "uuids", "flags", "install-name", "current-version", "compatibility-version",
             "swift-abi-version", "parent-umbrella", "allowable-clients", "reexported-libraries", "exports",
@@ -179,6 +187,32 @@ def ingest(tbd_path, kinds_path=None):
     }
 
 
+def check(root, json_dir):
+    problems = []
+    for path in sorted(glob.glob(os.path.join(json_dir, "*.json"))):
+        j = json.load(open(path))
+        try:
+            files = generate(j)
+        except Fail as e:
+            problems.append(str(e))
+            continue
+        for rel, want in files.items():
+            if not os.path.exists(os.path.join(root, rel)):
+                problems.append("missing " + rel)
+            elif open(os.path.join(root, rel)).read() != want:
+                problems.append("differs " + rel)
+        for dirpath, _, names in os.walk(os.path.join(root, j["out_dir"])):
+            for n in names:
+                rel = os.path.relpath(os.path.join(dirpath, n), root)
+                if rel not in files:
+                    problems.append("not generated " + rel)
+        reg = j["register"]
+        # a whole line, so a commented-out registration does not count
+        if reg["line"] not in [l.strip() for l in open(os.path.join(root, reg["file"])).read().splitlines()]:
+            problems.append("%s lacks '%s'" % (reg["file"], reg["line"]))
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -186,12 +220,36 @@ def main():
     p.add_argument("--tbd", required=True)
     p.add_argument("--kinds")
     p.add_argument("--json-dir", default=HERE)
+    p = sub.add_parser("gen")
+    p.add_argument("name")
+    p.add_argument("--root", default=REPO)
+    p.add_argument("--json-dir", default=HERE)
+    p = sub.add_parser("check")
+    p.add_argument("--root", default=REPO)
+    p.add_argument("--json-dir", default=HERE)
+    p = sub.add_parser("presence")
+    p.add_argument("name")
+    p.add_argument("--out", required=True)
+    p.add_argument("--json-dir", default=HERE)
     a = ap.parse_args()
     try:
         if a.cmd == "ingest":
             j = ingest(a.tbd, a.kinds)
             with open(os.path.join(a.json_dir, j["name"] + ".json"), "w") as f:
                 f.write(json.dumps(j, indent=1) + "\n")
+        elif a.cmd == "check":
+            problems = check(a.root, a.json_dir)
+            for p in problems:
+                print("stubgen check:", p, file=sys.stderr)
+            return 1 if problems else 0
+        else:
+            j = json.load(open(os.path.join(a.json_dir, a.name + ".json")))
+            if a.cmd == "presence":
+                open(a.out, "w").write(presence_source(j))
+            else:
+                for rel, content in generate(j).items():
+                    os.makedirs(os.path.dirname(os.path.join(a.root, rel)), exist_ok=True)
+                    open(os.path.join(a.root, rel), "w").write(content)
     except Fail as e:
         print("stubgen: %s" % e, file=sys.stderr)
         return 2
