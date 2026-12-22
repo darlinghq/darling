@@ -29,6 +29,10 @@
 // The functions shared between the files of the library are not exported.
 #define VI_PRIVATE __attribute__((visibility("hidden")))
 
+// binary16 (vImageLegacy.c): nearest, ties to even; a NaN comes out quiet with its top payload bits.
+VI_PRIVATE float half_to_float(uint16_t half);
+VI_PRIVATE uint16_t float_to_half(float value);
+
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
     VISpaceInvalid = 0,

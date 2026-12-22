@@ -127,7 +127,6 @@ static void testUnimplemented(void)
 
 	// Entry points that do no work must not report success
 	CHECK(vImagePermuteChannels_ARGB8888(&b, &b, map, 0) == kvImageUnsupportedConversion);
-	CHECK(vImageUnpremultiplyData_ARGB8888(&b, &b, 0) == kvImageUnsupportedConversion);
 
 	// vImageBuffer_InitWithCGImage is implemented (see vImageConverterTest.c); without a format or an image it has nothing to read
 	vImage_Buffer out = makeBuffer(pixels, 5, 5, 20);

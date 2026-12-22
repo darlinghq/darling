@@ -288,7 +288,46 @@ VIMAGE_PF vImage_Error vImageOverwriteChannels_ARGB8888(const vImage_Buffer *new
                                                         const vImage_Buffer *dest, uint8_t copyMask,
                                                         vImage_Flags flags) VIMAGE_NON_NULL(1,2,3);
 
-vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+// Premultiply, unpremultiply and clip to alpha (Alpha.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImagePremultiplyData_Planar8(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_PlanarF(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_RGBAFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_RGBA16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_RGBA16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_ARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePremultiplyData_RGBA16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_Planar8(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_PlanarF(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_RGBAFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_RGBA16F(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_RGBA16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_ARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageUnpremultiplyData_RGBA16Q12(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_Planar8(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_PlanarF(const vImage_Buffer *src, const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_RGBA8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageClipToAlpha_RGBAFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+#define vImagePremultiplyData_BGRA8888(src, dest, flags) vImagePremultiplyData_RGBA8888((src), (dest), (flags))
+#define vImagePremultiplyData_BGRAFFFF(src, dest, flags) vImagePremultiplyData_RGBAFFFF((src), (dest), (flags))
+#define vImagePremultiplyData_BGRA16F(src, dest, flags) vImagePremultiplyData_RGBA16F((src), (dest), (flags))
+#define vImagePremultiplyData_BGRA16U(src, dest, flags) vImagePremultiplyData_RGBA16U((src), (dest), (flags))
+#define vImageUnpremultiplyData_BGRA8888(src, dest, flags) vImageUnpremultiplyData_RGBA8888((src), (dest), (flags))
+#define vImageUnpremultiplyData_BGRAFFFF(src, dest, flags) vImageUnpremultiplyData_RGBAFFFF((src), (dest), (flags))
+#define vImageUnpremultiplyData_BGRA16F(src, dest, flags) vImageUnpremultiplyData_RGBA16F((src), (dest), (flags))
+#define vImageUnpremultiplyData_BGRA16U(src, dest, flags) vImageUnpremultiplyData_RGBA16U((src), (dest), (flags))
+#define vImageClipToAlpha_BGRA8888(src, dest, flags) vImageClipToAlpha_RGBA8888((src), (dest), (flags))
+#define vImageClipToAlpha_BGRAFFFF(src, dest, flags) vImageClipToAlpha_RGBAFFFF((src), (dest), (flags))
 
 // ---- YpCbCr conversion
 
