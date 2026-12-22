@@ -32,7 +32,8 @@ def main():
     j = {"name": "Synth", "kind": "framework", "parent": None, "framework_version": "A", "install_name": "/x",
          "out_dir": "src/private-frameworks/Synth", "current_version": "1", "compat_version": "1",
          "register": {"file": "reg.txt", "line": line},
-         "functions": ["_a", "_w"], "pointers": ["_p"], "strings": ["_kS"], "weak": ["_w", "_p"], "classes": []}
+         "functions": ["_a", "_w"], "pointers": ["_p"], "strings": ["_kS"],
+         "version_numbers": ["_SVersionNumber"], "version_strings": ["_SVersionString"], "weak": ["_w", "_p"], "classes": []}
 
     # a generated tree checks clean; the register line must be a whole uncommented line of its file
     with tempfile.TemporaryDirectory() as d:
@@ -54,6 +55,13 @@ def main():
     assert '\nDARLING_STUB_FUNCTION(stub_f0000' in files["o/src/Functions.c"]
     assert '__attribute__((weak)) void *stub_p0000' in files["o/src/Data.c"]
     assert "const CFStringRef stub_s0000" in files["o/src/Data.c"] and "weak)) const" not in files["o/src/Data.c"]
+
+    data = files["o/src/Data.c"]
+    assert 'const double stub_n0000 __asm__("_SVersionNumber") = 0;' in data, data
+    assert 'const unsigned char stub_v0000[] __asm__("_SVersionString") = "";' in data, data
+    assert '"SVersionNumber",' in emit.presence_source(j) and '"SVersionString",' in emit.presence_source(j)
+    del j["version_numbers"], j["version_strings"]  # jsons written before the rule still generate
+    assert "stub_n0000" not in emit.generate(j)["o/src/Data.c"]
 
     # a superclass of the same framework comes first, whatever the name order; the rest keeps its order
     j["classes"] = [cls("A", "C"), cls("B", "NSObject"), cls("C", "B", ["x"]), cls("D", "A")]

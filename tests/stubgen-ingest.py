@@ -63,6 +63,11 @@ def main():
     assert j["ld_directives_dropped"] == 2 and j["probe"] == {}
     assert [c["superclass"] for c in j["classes"]] == ["NSObject"] * 6
 
+    j = tbd_ingest(text=TBD.replace("_kSynthKey,", "_SynthVersionNumber, _SynthVersionString, _AMSupportGetLibraryVersionString,"))
+    assert j["version_numbers"] == ["_SynthVersionNumber"] and j["version_strings"] == ["_SynthVersionString"], j
+    assert "_SynthVersionNumber" not in j["functions"] + j["pointers"] + j["strings"], j
+    assert "_AMSupportGetLibraryVersionString" in j["functions"], j
+
     fails("thread-local-symbols", extra="    thread-local-symbols: [ _tls ]\n")
     fails("Swift names need tools/stubgen/swiftkind.py", text=TBD.replace("_kSynthKey,", "_$s5Synth3FooCMa,"))
     fails("Swift names", text=TBD.replace("_kSynthKey,", "_$S5Synth3FooCMa,"))
@@ -71,8 +76,21 @@ def main():
     fails("reexported-libraries", text=TBD.replace("exports:", "reexported-libraries:\n  - libraries: [ /usr/lib/libz.dylib ]\nexports:"))
     fails("tbd-version 3", text=TBD.replace("version:     4", "version:     3"))
 
-    assert classify.classify("_kFooKey") == ("string", False) and classify.classify("_gFoo") == ("ptr", False)
-    assert classify.classify("_FooSetKey")[0] == "func" and classify.classify("_FooFlag") == ("func", True)
+    # <Framework>VersionNumber is a zero double, <Framework>VersionString an empty char array; a name merely ending
+    # in Version, or another library's stamp, is a function
+    assert classify.classify("_SynthVersionNumber", "Synth") == ("vnum", False)
+    assert classify.classify("_SynthVersionString", "Synth") == ("vstr", False)
+    assert classify.classify("_HIDVersionNumber", "HID") == ("vnum", False)
+    assert classify.classify("_AMSupportGetLibraryVersionString", "HID") == ("func", False)
+    assert classify.classify("_AMSupportGetLibraryVersionString", "AMSupport") == ("func", False)
+    assert classify.classify("_HIDVersionNumber", "Synth")[0] == "func"
+    assert classify.classify("_fooVersionNumber", "Foo")[0] == "func" and classify.classify("_FooVersion", "Foo") == ("func", True)
+    assert classify.classify("_kFooKey", "Foo") == ("string", False) and classify.classify("_gFoo", "Foo") == ("ptr", False)
+    assert classify.classify("_FooSetKey", "Foo")[0] == "func" and classify.classify("_FooFlag", "Foo") == ("func", True)
+    # code under a data name is doubtful, whatever the data kind
+    for kind in ("string", "ptr", "vnum", "vstr"):
+        assert classify.apply_probe_kind(kind, False, "exec-mapped") == (kind, True), kind
+    assert classify.apply_probe_kind("func", False, "exec-mapped") == ("func", False)
 
     # kinds: columns are read by name; `.dylib` is dropped from the library name; the superclass cases
     rows = [("Synth.dylib", "_synthFunction", "data-ro", "", "", ""),

@@ -111,7 +111,7 @@ def ingest(tbd_path, kinds_path=None):
         judged = state == "complete"
         by_name = {r["tbd_name"]: r for r in rows}
     targets = doc["targets"]
-    kinds = {"func": [], "ptr": [], "string": []}
+    kinds = {"func": [], "ptr": [], "string": [], "vnum": [], "vstr": []}
     weak, reexported, doubtful, classes, ivars, ld_dropped = [], [], [], [], {}, 0
     listed = {"missing": [], "no-region": [], "not-judged": []}
     for section in ("exports", "reexports"):
@@ -131,7 +131,7 @@ def ingest(tbd_path, kinds_path=None):
                     raise Fail("%s: %s: Swift names need tools/stubgen/swiftkind.py; not in this batch" % (tbd_path, sym))
                 if sym.startswith("_OBJC_") or sym.startswith(".objc"):
                     raise Fail("%s: special symbol %s is not handled yet" % (tbd_path, sym))
-                kind, dbt = classify.classify(sym)
+                kind, dbt = classify.classify(sym, name)
                 if section == "reexports" and kind == "func":
                     kind = "ptr"
                 row = by_name.get(sym)
@@ -182,6 +182,7 @@ def ingest(tbd_path, kinds_path=None):
         "current_version": doc.get("current-version"), "compat_version": doc.get("compatibility-version"),
         "ld_directives_dropped": ld_dropped,
         "functions": sorted(kinds["func"]), "pointers": sorted(kinds["ptr"]), "strings": sorted(kinds["string"]),
+        "version_numbers": sorted(kinds["vnum"]), "version_strings": sorted(kinds["vstr"]),
         "weak": sorted(weak), "reexported": sorted(reexported), "doubtful": sorted(doubtful),
         "probe": probe, "classes": class_rows,
     }
