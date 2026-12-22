@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Darling developers
 //
 // Depth and layout conversions of vImage. Marker: VIMAGE_DEPTH_W03. The expected values are worked out
-// from the formulae of the SDK's vImage Conversion.h, not taken from the implementation. Only documented
-// results are asserted; the unspecified ones wait for the Mac probe XM2-35.
+// from the formulae of the SDK's vImage Conversion.h, not taken from the implementation. What the header
+// leaves open is asserted as guest probe G-XM35 reported it (testProbed and the lines that name it).
 #include <Accelerate/Accelerate.h>
 #include <math.h>
 #include <stdio.h>
@@ -57,7 +57,7 @@ static void testEightAndFloat(void)
 	const uint8_t inverted[8] = { 254, 254, 252, 253, 0, 255, 0, 0 };
 	for (int i = 0; i < 8; i++) {
 		CHECK(argb[i][0] == even[i] && argb[i][1] == inverted[i] && argb[i][3] == even[i]);
-		CHECK(i == 7 || argb[i][2] == 128);
+		CHECK(argb[i][2] == (i == 7 ? 0 : 128));	// G-XM35: NaN gives 0 also when max == min
 	}
 	OK(vImageConvert_PlanarFToBGRX8888(&fs, &fs, &fs, 7, &packed, maxes, mins, kvImageNoFlags));
 	CHECK(argb[2][0] == 2 && argb[2][3] == 7);
@@ -116,10 +116,10 @@ static void testSixteenBit(void)
 	uint16_t uv[4];
 	vImage_Buffer vs = ROW(v, 4), sd = ROW(sv, 4), ud = ROW(uv, 4);
 	OK(vImageConvert_FTo16S(&vs, &sd, 0, 1, kvImageNoFlags));
-	const int16_t sexp[4] = { 1, 1, 32767, -32768 };
+	const int16_t sexp[4] = { 0, 1, 32767, -32768 };
 	SAME(sv, sexp);
 	OK(vImageConvert_FTo16U(&vs, &ud, 0, 1, kvImageNoFlags));
-	const uint16_t uexp[4] = { 1, 1, 65535, 0 };
+	const uint16_t uexp[4] = { 0, 1, 65535, 0 };
 	SAME(uv, uexp);
 
 	uint8_t b[5] = { 0, 255, 1, 128, 2 };
@@ -202,7 +202,7 @@ static void testHalfAndQ12(void)
 	vImage_Buffer es16 = ROW(ends, 2), ud16 = ROW(u, 2);
 	OK(vImageConvert_16Fto16U(&es16, &ud16, kvImageNoFlags));
 	CHECK(u[0] == 0 && u[1] == 65535);
-	CHECK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImagePrintDiagnosticsToConsole) == kvImageUnknownFlagsBit);
+	CHECK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImageLeaveAlphaUnchanged) == kvImageUnknownFlagsBit);
 	b[0] = 9;
 	CHECK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImageGetTempBufferSize) == 0 && b[0] == 9);
 	OK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImageNoFlags));
@@ -360,6 +360,92 @@ static void testReturnAndBounds(void)
 		kvImageNoFlags));
 }
 
+// Rows taken from the results of guest probe G-XM35, except where noted.
+static void testProbed(void)
+{
+	// 16Fto16Q12 rounds to the nearest with ties to even, saturates, and turns NaN into 0.
+	uint16_t h[8] = { 0x0800, 0x0802, 0x1100, 0x9100, 0x3800, 0x7bff, 0xfc00, 0x7e00 };
+	int16_t q[8];
+	vImage_Buffer hs = ROW(h, 8), qd = ROW(q, 8);
+	OK(vImageConvert_16Fto16Q12(&hs, &qd, kvImageNoFlags));
+	const int16_t qexp[8] = { 0, 1, 2, -2, 2048, 32767, -32768, 0 };
+	SAME(q, qexp);
+
+	// 16Fto16U rounds the float product: 32800 here, where exact rounding would give 32799.
+	uint16_t above[1] = { 0x3801 }, scaled[1] = { 0 };
+	vImage_Buffer aboveSrc = ROW(above, 1), scaledDst = ROW(scaled, 1);
+	OK(vImageConvert_16Fto16U(&aboveSrc, &scaledDst, kvImageNoFlags));
+	CHECK(scaled[0] == 32800);
+
+	uint16_t u[2] = { 65455, 65519 }, uh[2];
+	vImage_Buffer us = ROW(u, 2), uhd = ROW(uh, 2);
+	OK(vImageConvert_16Uto16F(&us, &uhd, kvImageNoFlags));
+	CHECK(uh[0] == 0x3bfe && uh[1] == 0x3c00);
+
+	float f[6] = { -0.5f, -1.5f, -2.5f, 2.5f, 3.5f, NAN };
+	int16_t s[6];
+	vImage_Buffer fs = ROW(f, 6), sd = ROW(s, 6);
+	OK(vImageConvert_FTo16S(&fs, &sd, 0, 1, kvImagePrintDiagnosticsToConsole));
+	const int16_t sexp[6] = { 0, -2, -2, 2, 4, 0 };
+	SAME(s, sexp);
+	CHECK(vImageConvert_FTo16S(&fs, &sd, 0, 0, kvImageNoFlags) == kvImageInvalidParameter);
+	CHECK(vImageConvert_FTo16U(&fs, &sd, 0, 0, kvImageNoFlags) == kvImageInvalidParameter);
+	SAME(s, sexp);
+
+	// max == min: the planar forms refuse it, the four channel dithered form writes 0.
+	float quad[4] = { 0.5f, 1.0f, 2.0f, -1.0f };
+	uint8_t b[4] = { 9, 9, 9, 9 };
+	vImage_Buffer qs = ROW(quad, 4), bd = ROW(b, 4), one = ROW(quad, 1), oneOut = ROW(b, 1);
+	CHECK(vImageConvert_PlanarFtoPlanar8(&qs, &bd, 0.5f, 0.5f, kvImageNoFlags) == kvImageInvalidParameter);
+	CHECK(vImageConvert_PlanarFtoPlanar8_dithered(&qs, &bd, 0.5f, 0.5f, kvImageConvert_DitherNone,
+		kvImageNoFlags) == kvImageInvalidParameter);
+	CHECK(b[0] == 9 && b[3] == 9);
+	const float half[4] = { 0.5f, 0.5f, 0.5f, 0.5f };
+	const uint8_t zeros[4] = { 0, 0, 0, 0 };
+	OK(vImageConvert_ARGBFFFFtoARGB8888_dithered(&one, &oneOut, half, half, kvImageConvert_DitherNone, NULL,
+		kvImageNoFlags));
+	SAME(b, zeros);
+	// Our choice (identity), not a probe row: a NULL permuteMap keeps the channels in place.
+	const float max255[4] = { 255, 255, 255, 255 }, zero[4] = { 0, 0, 0, 0 };
+	float px[4] = { 1, 2, 3, 4 };
+	vImage_Buffer ps = ROW(px, 1);
+	OK(vImageConvert_ARGBFFFFtoARGB8888_dithered(&ps, &oneOut, max255, zero, kvImageConvert_DitherNone, NULL,
+		kvImageNoFlags));
+	const uint8_t inPlace[4] = { 1, 2, 3, 4 };
+	SAME(b, inPlace);
+
+	// A dither value outside the enum wins over everything; then the size, then the flags, then the temp size query.
+	vImage_Buffer wide = { b, 1, 8, 8 }, empty = { NULL, 0, 0, 0 };
+	CHECK(vImageConvert_PlanarFtoPlanar8_dithered(&qs, &wide, 1, 0, 99, 0x40000000u) == kvImageInvalidParameter);
+	CHECK(vImageConvert_PlanarFtoPlanar8_dithered(&qs, &bd, 1, 0, 99, kvImageGetTempBufferSize)
+		== kvImageInvalidParameter);
+	CHECK(vImageConvert_PlanarFtoPlanar8_dithered(&empty, &empty, 1, 0, 99, 0) == kvImageInvalidParameter);
+	CHECK(vImageConvert_Planar8toPlanar16F(&bd, &wide, 0x40000000u) == kvImageRoiLargerThanInputBuffer);
+	CHECK(vImageConvert_Planar8toPlanar16F(&bd, &wide, kvImageGetTempBufferSize) == kvImageRoiLargerThanInputBuffer);
+	CHECK(vImageConvert_Planar8toPlanar16F(&bd, &bd, 0x40000000u | kvImageGetTempBufferSize)
+		== kvImageUnknownFlagsBit);
+
+	// The accepted flags differ between functions.
+	uint16_t h16[4];
+	float four[4];
+	vImage_Buffer h16d = ROW(h16, 1), fd = ROW(four, 1), u1 = ROW(u, 1);
+	CHECK(vImageConvert_16Fto16U(&u1, &h16d, kvImageGetTempBufferSize) == kvImageUnknownFlagsBit);
+	CHECK(vImageConvert_16Uto16F(&u1, &h16d, kvImageGetTempBufferSize) == kvImageUnknownFlagsBit);
+	OK(vImageConvert_16Fto16U(&u1, &h16d, kvImagePrintDiagnosticsToConsole));
+	CHECK(vImageConvert_RGBFFFtoARGBFFFF(&ps, NULL, 1, &fd, false, kvImageGetTempBufferSize)
+		== kvImageUnknownFlagsBit);
+	CHECK(vImageConvert_ARGBFFFFtoPlanarF(&ps, &fd, &fd, &fd, &fd, kvImagePrintDiagnosticsToConsole)
+		== kvImageUnknownFlagsBit);
+	OK(vImageConvert_PlanarFtoARGBFFFF(&one, &one, &one, &one, &fd, 0x40000000u));
+
+	// ARGB16UtoPlanar16U takes its width from the alpha plane.
+	uint16_t argb[8] = { 1, 2, 3, 4, 5, 6, 7, 8 }, plane[4][2] = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } };
+	vImage_Buffer as = ROW(argb, 2), a = ROW(plane[0], 1), r = ROW(plane[1], 2), g = ROW(plane[2], 2),
+		bl = ROW(plane[3], 2);
+	OK(vImageConvert_ARGB16UtoPlanar16U(&as, &a, &r, &g, &bl, kvImageNoFlags));
+	CHECK(plane[0][0] == 1 && plane[1][0] == 2 && plane[3][0] == 4 && plane[1][1] == 0 && plane[3][1] == 0);
+}
+
 int main(void)
 {
 	testEightAndFloat();
@@ -367,6 +453,7 @@ int main(void)
 	testHalfAndQ12();
 	testLayouts();
 	testReturnAndBounds();
+	testProbed();
 	printf("VIMAGE_DEPTH_W03 %s (%d failures)\n", g_failures ? "FAILED" : "PASSED", g_failures);
 	return g_failures != 0;
 }
