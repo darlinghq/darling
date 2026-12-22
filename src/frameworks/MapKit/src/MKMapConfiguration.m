@@ -17,6 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <MapKit/MKHybridMapConfiguration.h>
+#import <MapKit/MKImageryMapConfiguration.h>
 #import <MapKit/MKStandardMapConfiguration.h>
 #import <objc/message.h>
 
@@ -208,6 +210,122 @@ static NSString *const kMKMapConfigurationShowsTrafficKey = @"showsTraffic";
 {
     return [super hash] ^ ((NSUInteger)_emphasisStyle << 1) ^ ((NSUInteger)_showsTraffic << 2)
         ^ ([_pointOfInterestFilter hash] << 3);
+}
+
+@end
+
+@implementation MKHybridMapConfiguration
+
+@synthesize pointOfInterestFilter = _pointOfInterestFilter;
+@synthesize showsTraffic = _showsTraffic;
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
++ (instancetype)new
+{
+    return [[self alloc] init];
+}
+
+// GUESS: flat elevation, no filter and no traffic. The defaults are not
+// documented.
+- (instancetype)init
+{
+    return [super _initConfiguration];
+}
+
+- (instancetype)initWithElevationStyle:(MKMapElevationStyle)elevationStyle
+{
+    if ((self = [self init])) {
+        self.elevationStyle = elevationStyle;
+    }
+    return self;
+}
+
+- (nullable instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder]) && [coder allowsKeyedCoding]) {
+        _showsTraffic = [coder decodeBoolForKey:kMKMapConfigurationShowsTrafficKey];
+        id filter = [coder decodeObjectOfClass:[MKPointOfInterestFilter class] forKey:kMKMapConfigurationFilterKey];
+        if (filter != nil && ![filter isKindOfClass:[MKPointOfInterestFilter class]]) {
+            [self release];
+            return nil;
+        }
+        _pointOfInterestFilter = [filter copy];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if ([coder allowsKeyedCoding]) {
+        [coder encodeBool:_showsTraffic forKey:kMKMapConfigurationShowsTrafficKey];
+        [coder encodeObject:_pointOfInterestFilter forKey:kMKMapConfigurationFilterKey];
+    }
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    MKHybridMapConfiguration *copy = [super copyWithZone:zone];
+    if (copy != nil) {
+        copy.pointOfInterestFilter = _pointOfInterestFilter;
+        copy.showsTraffic = _showsTraffic;
+    }
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_pointOfInterestFilter release];
+    [super dealloc];
+}
+
+// GUESS: isEqual: and hash are not documented.
+- (BOOL)isEqual:(id)object
+{
+    if (![super isEqual:object]) {
+        return NO;
+    }
+    MKHybridMapConfiguration *other = (MKHybridMapConfiguration *)object;
+    return _showsTraffic == other->_showsTraffic
+        && (_pointOfInterestFilter == other->_pointOfInterestFilter
+            || [_pointOfInterestFilter isEqual:other->_pointOfInterestFilter]);
+}
+
+- (NSUInteger)hash
+{
+    return [super hash] ^ ((NSUInteger)_showsTraffic << 2) ^ ([_pointOfInterestFilter hash] << 3);
+}
+
+@end
+
+@implementation MKImageryMapConfiguration
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
++ (instancetype)new
+{
+    return [[self alloc] init];
+}
+
+// GUESS: flat elevation. The default is not documented.
+- (instancetype)init
+{
+    return [super _initConfiguration];
+}
+
+- (instancetype)initWithElevationStyle:(MKMapElevationStyle)elevationStyle
+{
+    if ((self = [self init])) {
+        self.elevationStyle = elevationStyle;
+    }
+    return self;
 }
 
 @end

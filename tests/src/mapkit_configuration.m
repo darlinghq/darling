@@ -287,6 +287,45 @@ static void test_standard_map_configuration(void)
     }
 }
 
+static void test_hybrid_and_imagery_map_configurations(void)
+{
+    @autoreleasepool {
+        MKHybridMapConfiguration *hybrid = [[[MKHybridMapConfiguration alloc] init] autorelease];
+        CHECK(hybrid.elevationStyle == MKMapElevationStyleFlat);
+        CHECK(hybrid.pointOfInterestFilter == nil);
+        CHECK(!hybrid.showsTraffic);
+        CHECK([[[MKHybridMapConfiguration new] autorelease] isEqual:hybrid]);
+        CHECK([[[MKImageryMapConfiguration new] autorelease] elevationStyle] == MKMapElevationStyleFlat);
+
+        MKStandardMapConfiguration *standard = [[[MKStandardMapConfiguration alloc] init] autorelease];
+        NSData *standardData = [NSKeyedArchiver archivedDataWithRootObject:standard requiringSecureCoding:YES error:NULL];
+        CHECK(standardData != nil);
+        NSError *wrongClass = nil;
+        CHECK([NSKeyedUnarchiver unarchivedObjectOfClass:[MKHybridMapConfiguration class] fromData:standardData error:&wrongClass] == nil);
+        CHECK(wrongClass != nil);
+
+        hybrid = [[[MKHybridMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic] autorelease];
+        CHECK(hybrid.elevationStyle == MKMapElevationStyleRealistic);
+        hybrid.showsTraffic = YES;
+        hybrid.pointOfInterestFilter = MKPointOfInterestFilter.filterExcludingAllCategories;
+
+        MKHybridMapConfiguration *copy = [[hybrid copy] autorelease];
+        CHECK([copy isEqual:hybrid] && [copy hash] == [hybrid hash]);
+        copy.showsTraffic = NO;
+        CHECK(![copy isEqual:hybrid]);
+        CHECK([archive_round_trip(hybrid, [MKHybridMapConfiguration class]) isEqual:hybrid]);
+
+        MKImageryMapConfiguration *flat = [[[MKImageryMapConfiguration alloc] init] autorelease];
+        MKImageryMapConfiguration *imagery = [[[MKImageryMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic] autorelease];
+        CHECK(flat.elevationStyle == MKMapElevationStyleFlat);
+        CHECK(imagery.elevationStyle == MKMapElevationStyleRealistic);
+        CHECK(![imagery isEqual:flat]);
+        CHECK(![imagery isEqual:hybrid]);
+        CHECK([[[imagery copy] autorelease] isEqual:imagery]);
+        CHECK([archive_round_trip(imagery, [MKImageryMapConfiguration class]) isEqual:imagery]);
+    }
+}
+
 static void test_lookaround_view_controller(void)
 {
     @autoreleasepool {
@@ -397,6 +436,7 @@ int main(void)
     test_map_configuration();
     test_point_of_interest_filter();
     test_standard_map_configuration();
+    test_hybrid_and_imagery_map_configurations();
     test_lookaround_view_controller();
     if (failures == 0) {
         printf("PASS\n");
