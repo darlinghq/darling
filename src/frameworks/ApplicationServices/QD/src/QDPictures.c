@@ -384,11 +384,24 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x000B: ovalH = (short) u16(&r); ovalW = (short) u16(&r); break;   // OvSize
 			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
-			case 0x0C00:                                            // HeaderOp
-				skip(&r, 24);
+			case 0x0C00: {                                          // HeaderOp
+				// The extended version 2 header (version -2, OpenCPicture and OpenPicture): resolutions and the optimal
+				// source rectangle, in whose coordinates the operations that follow are.
+				short headerVersion = (short) u16(&r);
+				skip(&r, 10);
+				Rect source = rect(&r);
+				skip(&r, 4);
+				// QUIRK: the source rectangle fills the destination rectangle; picFrame (that rectangle at 72 dpi, as
+				// recorded) plays no part, not even when the application has changed it. Not said in Inside Macintosh,
+				// which has DrawPicture scale picFrame into the destination. Evidence: black-box observation on Mac OS X
+				// 10.14.4 (tier 2) with OpenCPicture at 144 and 72 dpi and OpenPicture.
+				// Test: tests/src/qd_picture_source_rect.c
+				if (headerVersion == -2 && !r.bad && source.right > source.left && source.bottom > source.top)
+					m.frame = source;
 				if (procs && procs->opcodeProc) procs->opcodeProc(&m.frame, &m.dst, 0x0C00, 0x02FF);
 				else StdOpcode(&m.frame, &m.dst, 0x0C00, 0x02FF);
 				break;
+			}
 			case 0x0001: { unsigned n = u16(&r); skip(&r, n - 2); break; } // Clip: the frame clips
 			case 0x0003: TextFont((short) u16(&r)); break;
 			case 0x0004: TextFace((StyleParameter) u8(&r)); break;
