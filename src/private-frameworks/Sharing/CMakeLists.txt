@@ -28,6 +28,7 @@ add_framework(Sharing
 		src/Data.m
 		src/Functions1.c
 		src/Functions2.c
+		src/SwiftData1.c
 
 	DEPENDENCIES
 		system
