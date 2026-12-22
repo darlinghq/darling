@@ -23,6 +23,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include "vImageInternal.h"
 
 #define KVIMAGE_ALL_VALID_FLAGS ( \
     kvImageLeaveAlphaUnchanged | \
@@ -92,7 +93,7 @@ vImage_Error vImageBufferFill_ARGB8888(
 
 // IEEE 754-2008 binary16 (1 sign, 5 exponent with bias 15, 10 fraction bits) to binary32
 // (1, 8 with bias 127, 23). Every finite binary16 value is exactly representable in binary32.
-static float half_to_float(uint16_t half) {
+float half_to_float(uint16_t half) {
     uint32_t sign = (uint32_t)(half & 0x8000) << 16;
     uint32_t exponent = (half >> 10) & 0x1f;
     uint32_t fraction = half & 0x3ff;
@@ -126,7 +127,7 @@ static float half_to_float(uint16_t half) {
 // binary32 to binary16, rounding to nearest with ties to even (the default IEEE 754 rounding).
 // Magnitudes that round past the largest finite half become infinity, magnitudes below half of the
 // smallest subnormal become a signed zero, and a NaN stays a NaN (quiet bit set, top payload bits kept).
-static uint16_t float_to_half(float value) {
+uint16_t float_to_half(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     uint32_t sign = (bits >> 16) & 0x8000u;
@@ -533,15 +534,6 @@ vImage_Error vImageScale_ARGB8888(
     return kvImageNoError;
 }
 
-vImage_Error vImageUnpremultiplyData_ARGB8888(
-    const vImage_Buffer *src,
-    const vImage_Buffer *dest,
-    vImage_Flags flags
-) {
-    // Not implemented. Report that instead of claiming the pixels were converted.
-    return kvImageUnsupportedConversion;
-}
-
 /* The sum of the `size` samples centred on sample `center` of a line of `count` samples, given its
    prefix sums. Samples outside the line follow the edge style: kvImageEdgeExtend repeats the nearest
    end sample, kvImageBackgroundColorFill uses `outside`; the other styles leave them out. */
@@ -591,9 +583,9 @@ static void boxPrefix(const uint32_t *line, size_t count, uint64_t *prefix)
    copies the source pixel where the window leaves the image. With kvImageLeaveAlphaUnchanged the
    first channel (alpha) is copied from the source instead of being averaged. No scratch memory is needed, so the
    temporary buffer size reported is 0. */
-vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+ssize_t vImageBoxConvolveChannels(const vImage_Buffer *src, const vImage_Buffer *dest,
     vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
-    const uint8_t *backgroundColor, vImage_Flags flags)
+    const uint8_t *backgroundColor, vImage_Flags flags, size_t channels)
 {
     if (flags & kvImageGetTempBufferSize)
         return 0;
@@ -621,7 +613,7 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
     /* Output pixels are written after the source may have been overwritten (in place), so what is
        copied from the source (copy in place, an unchanged alpha channel) comes from a copy of the ROI. */
     int needsROI = edge == kvImageCopyInPlace || (flags & kvImageLeaveAlphaUnchanged);
-    uint8_t *roi = needsROI ? malloc(width * height * 4) : NULL;
+    uint8_t *roi = needsROI ? malloc(width * height * channels) : NULL;
     if (rows == NULL || line == NULL || prefix == NULL || (needsROI && roi == NULL)) {
         free(rows);
         free(line);
@@ -630,21 +622,21 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
         return kvImageMemoryAllocationError;
     }
     for (size_t y = 0; roi != NULL && y < height; y++)
-        memcpy(roi + y * width * 4, (const uint8_t *)src->data + (srcOffsetToROI_Y + y) * src->rowBytes +
-               srcOffsetToROI_X * 4, width * 4);
+        memcpy(roi + y * width * channels, (const uint8_t *)src->data + (srcOffsetToROI_Y + y) * src->rowBytes +
+               srcOffsetToROI_X * channels, width * channels);
 
-    for (size_t channel = 0; channel < 4; channel++) {
+    for (size_t channel = 0; channel < channels; channel++) {
         if (channel == 0 && (flags & kvImageLeaveAlphaUnchanged)) {
             for (size_t y = 0; y < height; y++)
                 for (size_t x = 0; x < width; x++)
-                    ((uint8_t *)dest->data)[y * dest->rowBytes + x * 4] = roi[(y * width + x) * 4];
+                    ((uint8_t *)dest->data)[y * dest->rowBytes + x * channels] = roi[(y * width + x) * channels];
             continue;
         }
         uint64_t background = backgroundColor != NULL ? backgroundColor[channel] : 0;
         for (size_t y = 0; y < srcHeight; y++) {
             const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes + channel;
             for (size_t x = 0; x < srcWidth; x++)
-                line[x] = in[x * 4];
+                line[x] = in[x * channels];
             boxPrefix(line, srcWidth, prefix);
             for (size_t x = 0; x < width; x++)
                 rows[y * width + x] = (uint32_t)boxWindowSum(line, prefix, srcWidth,
@@ -656,10 +648,10 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
             boxPrefix(line, srcHeight, prefix);
             for (size_t y = 0; y < height; y++) {
                 int64_t cx = (int64_t)(srcOffsetToROI_X + x), cy = (int64_t)(srcOffsetToROI_Y + y);
-                uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes + x * 4 + channel;
+                uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes + x * channels + channel;
                 if (edge == kvImageCopyInPlace && (boxWindowLeaves(cx, srcWidth, kernel_width) ||
                                                    boxWindowLeaves(cy, srcHeight, kernel_height))) {
-                    *out = roi[(y * width + x) * 4 + channel];
+                    *out = roi[(y * width + x) * channels + channel];
                     continue;
                 }
                 uint64_t sum = boxWindowSum(line, prefix, srcHeight, cy, kernel_height, edge,
@@ -675,8 +667,16 @@ vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_B
     free(line);
     free(prefix);
     free(roi);
-    (void)tempBuffer;
     return kvImageNoError;
+}
+
+vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
+    const uint8_t *backgroundColor, vImage_Flags flags)
+{
+    (void)tempBuffer;
+    return vImageBoxConvolveChannels(src, dest, srcOffsetToROI_X, srcOffsetToROI_Y, kernel_height, kernel_width,
+                                     backgroundColor, flags, 4);
 }
 
 static inline uint8_t expand5to8(uint16_t v) {

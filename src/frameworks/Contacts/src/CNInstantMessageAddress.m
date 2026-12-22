@@ -20,6 +20,21 @@
 #import <Contacts/CNInstantMessageAddress.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNInstantMessageAddressServiceKey = @"service";
+NSString * const CNInstantMessageAddressUsernameKey = @"username";
+NSString * const CNInstantMessageServiceAIM = @"AIM";
+NSString * const CNInstantMessageServiceFacebook = @"Facebook";
+NSString * const CNInstantMessageServiceGaduGadu = @"GaduGadu";
+NSString * const CNInstantMessageServiceGoogleTalk = @"GoogleTalk";
+NSString * const CNInstantMessageServiceICQ = @"ICQ";
+NSString * const CNInstantMessageServiceJabber = @"Jabber";
+NSString * const CNInstantMessageServiceMSN = @"MSN";
+NSString * const CNInstantMessageServiceQQ = @"QQ";
+NSString * const CNInstantMessageServiceSkype = @"Skype";
+NSString * const CNInstantMessageServiceYahoo = @"Yahoo";
+
 @implementation CNInstantMessageAddress
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

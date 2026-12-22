@@ -33,6 +33,7 @@
 #include "qt_mov_probe.h"
 #include "qt_mov_writer.h"
 #include "qt_edits.h"
+#include "qt_music_player.h"
 
 static int verbose = 0;
 
@@ -71,6 +72,11 @@ struct MovieTrackStorage {
     struct qt_edit_list edits;
     OSErr edits_error;
     SInt32 media_duration;   /* media time units */
+    /* A music ('musi') track: the parts of its tune header and its events,
+     * in media time. */
+    struct qt_music_part *music_parts;
+    size_t music_part_count;
+    struct qt_music_events music_events;
 };
 #endif
 
@@ -87,6 +93,7 @@ struct MovieStorage {
     Boolean saved;           /* stored by AddMovieResource */
     short saved_refnum;
     Boolean edited;          /* a track edit changed the movie */
+    struct qt_music *music;  /* what plays the music tracks, once needed */
 #endif
     struct MovieStorage *next;
 };
@@ -147,6 +154,8 @@ static void free_tracks(struct MovieTrackStorage **tracks, SInt32 count)
     for (SInt32 i=0;i<count;++i) {
         if (tracks[i]) {
             free(tracks[i]->pcm);
+            free(tracks[i]->music_parts);
+            qt_music_events_free(&tracks[i]->music_events);
             qt_edits_free(&tracks[i]->edits);
         }
         free(tracks[i]);
@@ -161,6 +170,7 @@ static void free_tracks(struct MovieTrackStorage **tracks, SInt32 count)
 static void movie_free(struct MovieStorage *storage)
 {
 #if !__LP64__
+    qt_music_free(storage->music);
     free_tracks(storage->tracks,storage->track_count);
 #endif
     free(storage);
@@ -392,6 +402,112 @@ static OSErr attach_pcm(const void *data, size_t length,
     return noErr;
 }
 
+/* The tune headers and events of the music tracks. data holds the samples.
+ * A track whose tables or samples cannot be read stays silent. */
+static OSErr attach_music(const void *movie, size_t length,
+                          const void *data, size_t data_length,
+                          struct MovieTrackStorage **tracks, SInt32 count)
+{
+    for (SInt32 i = 0; i < count; ++i) {
+        struct MovieTrackStorage *t = tracks[i];
+        struct qt_mov_samples samples;
+
+        if (t->track.handler != 'musi' ||
+            qt_mov_track_samples(movie, length, (size_t)i, &samples) !=
+                QT_MOV_LIST_OK)
+            continue;
+
+        /* The music sample description: the common 16 bytes, a flags word,
+         * then the tune header. */
+        struct qt_music_part parts[QT_MUSIC_MAX_PARTS];
+        size_t part_count = 0;
+        if (samples.description_length > 20 &&
+            memcmp(samples.description + 4, "musi", 4) == 0)
+            part_count = qt_music_parse_header(samples.description + 20,
+                samples.description_length - 20, parts);
+
+        OSErr err = noErr;
+        for (size_t k = 0; k < samples.count && part_count && err == noErr; ++k) {
+            const struct qt_mov_sample *sample = &samples.items[k];
+
+            if (sample->offset > data_length ||
+                sample->size > data_length - sample->offset)
+                continue;
+            if (qt_music_parse_sample((const uint8_t *)data + sample->offset,
+                                      sample->size, (double)sample->time,
+                                      &t->music_events) != 0)
+                err = memFullErr;
+        }
+        free(samples.items);
+        if (err == noErr && part_count) {
+            t->music_parts = malloc(part_count * sizeof(*parts));
+            if (t->music_parts) {
+                memcpy(t->music_parts, parts, part_count * sizeof(*parts));
+                t->music_part_count = part_count;
+            } else {
+                err = memFullErr;
+            }
+        }
+        if (err != noErr)
+            return err;
+    }
+    return noErr;
+}
+
+/* The events of all enabled music tracks where their edits put them in the
+ * movie, in seconds of movie time. Parts of different tracks are kept apart:
+ * the track's number is put above the 12 bits of a part number. */
+static struct qt_music *movie_music(const struct MovieStorage *s)
+{
+    struct qt_music_part parts[QT_MUSIC_MAX_PARTS];
+    struct qt_music_events events = { 0 };
+    size_t part_count = 0;
+    double movie_scale = s->value.timeline.scale;
+
+    for (SInt32 i = 0; i < s->track_count && i < 16; ++i) {
+        const struct MovieTrackStorage *t = s->tracks[i];
+
+        if (!t->enabled || !t->music_part_count || t->edits_error != noErr ||
+            t->media.scale <= 0)
+            continue;
+        for (size_t k = 0; k < t->music_part_count &&
+             part_count < QT_MUSIC_MAX_PARTS; ++k) {
+            parts[part_count] = t->music_parts[k];
+            parts[part_count++].number |= (uint16_t)(i << 12);
+        }
+
+        double segment_start = 0;
+        for (uint32_t k = 0; k < t->edits.count; ++k) {
+            const struct qt_edit *edit = &t->edits.edits[k];
+            double seconds = edit->duration / movie_scale;
+
+            if (edit->media_time >= 0 && edit->rate == QT_EDITS_RATE_ONE) {
+                double first = edit->media_time;
+                double last = first + seconds * t->media.scale;
+
+                for (size_t e = 0; e < t->music_events.count; ++e) {
+                    struct qt_music_event event = t->music_events.items[e];
+
+                    if (event.time < first || event.time >= last)
+                        continue;
+                    event.time = segment_start +
+                                 (event.time - first) / t->media.scale;
+                    event.duration /= t->media.scale;
+                    event.part |= (uint16_t)(i << 12);
+                    if (qt_music_events_add(&events, &event) != 0) {
+                        qt_music_events_free(&events);
+                        return NULL;
+                    }
+                }
+            }
+            segment_start += seconds;
+        }
+    }
+    if (!part_count)
+        return NULL;
+    return qt_music_new(parts, part_count, &events);
+}
+
 /* The PCM importer has already established a constant sample duration
  * of one media tick and a frame count representable as TimeValue.
  * Metadata-only tracks do not provide this sample timing contract. */
@@ -618,6 +734,9 @@ static OSErr track_edited(struct MovieStorage *s, int status)
     if (status==QT_EDITS_OK) {
         s->edited=1;
         movie_follow_tracks(s);
+        /* The music is rebuilt from the new segments. */
+        qt_music_free(s->music);
+        s->music=NULL;
     }
     return movies_error=edits_error(status);
 }
@@ -651,13 +770,54 @@ static void playback_sync(struct MovieStorage *storage)
     qt_timeline_advance(&storage->value.timeline, playback_clock());
 }
 
+/* Get the music ready before the movie's time starts to move. */
+static void music_prepare(struct MovieStorage *storage)
+{
+#if !__LP64__
+    if (!storage->active)
+        return;
+    if (!storage->music)
+        storage->music = movie_music(storage);
+    if (storage->music)
+        qt_music_prepare(storage->music);
+#else
+    (void)storage;
+#endif
+}
+
+/* Tell the music what the movie's time does; called after every change of
+ * the rate, time, volume or active state. An inactive movie is not serviced,
+ * so it makes no sound. */
+static void music_sync(struct MovieStorage *storage)
+{
+#if !__LP64__
+    struct qt_timeline *t;
+    double rate;
+
+    playback_sync(storage);
+    t = &storage->value.timeline;
+    rate = storage->active ? t->rate / 65536.0 : 0;
+    if (!storage->music && rate > 0)
+        storage->music = movie_music(storage);
+    if (storage->music)
+        qt_music_update(storage->music, rate,
+                        (t->position + t->fraction) / t->scale,
+                        (double)t->end / t->scale, storage->volume);
+#else
+    (void)storage;
+#endif
+}
+
 void StartMovie(Movie theMovie)
 {
     struct MovieStorage *storage = movie_lookup(theMovie);
     if (!storage)
         return;
+    if (storage->value.timeline.preferred_rate > 0)
+        music_prepare(storage);
     qt_timeline_set_rate(&storage->value.timeline,
                          storage->value.timeline.preferred_rate, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -667,6 +827,7 @@ void StopMovie(Movie theMovie)
     if (!storage)
         return;
     qt_timeline_set_rate(&storage->value.timeline, 0, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -716,7 +877,10 @@ void SetMovieRate(Movie theMovie, Fixed rate)
     struct MovieStorage *storage = movie_lookup(theMovie);
     if (!storage)
         return;
+    if (rate > 0)
+        music_prepare(storage);
     qt_timeline_set_rate(&storage->value.timeline, rate, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -746,6 +910,7 @@ void SetMovieActive(Movie theMovie, Boolean active)
     if (!storage)
         return;
     storage->active = active != 0;
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -764,6 +929,7 @@ void SetMovieVolume(Movie theMovie, short volume)
     if (!storage)
         return;
     storage->volume = volume;
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -788,6 +954,9 @@ OSErr LoadMovieIntoRam(Movie theMovie, TimeValue time, TimeValue duration,
         (flags & ~(keepInRam | unkeepInRam | flushFromRam |
                    loadForwardTrackEdits | loadBackwardTrackEdits)))
         return movies_error = paramErr;
+    /* Loading the synthesizer's sound bank takes a while: do it here rather
+     * than when the movie starts. */
+    music_prepare(*movie_slot(theMovie));
     return movies_error = noErr;
 }
 
@@ -797,6 +966,7 @@ void SetMovieTimeValue(Movie theMovie, TimeValue newtime)
     if (!storage)
         return;
     qt_timeline_seek(&storage->value.timeline, newtime, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -806,6 +976,7 @@ void GoToBeginningOfMovie(Movie theMovie)
     if (!storage)
         return;
     qt_timeline_seek(&storage->value.timeline, 0, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -816,6 +987,7 @@ void GoToEndOfMovie(Movie theMovie)
         return;
     qt_timeline_seek(&storage->value.timeline,
                      storage->value.timeline.duration, playback_clock());
+    music_sync(storage);
     movies_error = noErr;
 }
 
@@ -14601,6 +14773,9 @@ static OSErr load_movie(Movie *m, short flags, const void *data, size_t length,
         return error;
 
     error=attach_pcm(data, length, samples, samples_length, tracks, count);
+    if (error==noErr)
+        error=attach_music(data, length, samples ? samples : data,
+                           samples ? samples_length : length, tracks, count);
     if (error!=noErr) {
         free_tracks(tracks,count);
         return error;
