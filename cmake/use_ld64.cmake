@@ -5,9 +5,12 @@ FUNCTION(use_ld64 target)
 	set_property(TARGET ${target} PROPERTY SKIP_BUILD_RPATH TRUE)
 
 	set_property(TARGET ${target} APPEND_STRING PROPERTY
-		LINK_FLAGS " -fuse-ld=${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld ")
+		LINK_FLAGS " \"-fuse-ld=${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld\" ")
 
 	add_swift_dylib_map(${target})
+
+	# The flags below are one command line string: escape the spaces of the build directory in it
+	string(REPLACE " " "\\ " CMAKE_BINARY_DIR "${CMAKE_BINARY_DIR}")
 
 	if (COMPONENT_gui)
 		set(COCOTRON_FW_PATH "${CMAKE_BINARY_DIR}/src/external/cocotron")
@@ -22,6 +25,7 @@ FUNCTION(use_ld64 target)
 -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/ \
 -target ${APPLE_TARGET_TRIPLET_PRIMARY} -Wl,-Z \
 -Wl,-sdk_version,${CMAKE_OSX_DEPLOYMENT_TARGET} \
+-Wl,-no_warn_inits \
 -Wl,-dylib_file,/usr/lib/system/libsystem_c.dylib:${CMAKE_BINARY_DIR}/src/external/libc/libsystem_c_firstpass.dylib \
 -Wl,-dylib_file,/usr/lib/system/libsystem_darwin.dylib:${CMAKE_BINARY_DIR}/src/external/libc/libdarwin/libsystem_darwin.dylib \
 -Wl,-dylib_file,/usr/lib/system/libsystem_kernel.dylib:${CMAKE_BINARY_DIR}/src/external/xnu/darling/src/libsystem_kernel/libsystem_kernel_firstpass.dylib \
@@ -88,6 +92,7 @@ FUNCTION(use_ld64 target)
 -Wl,-dylib_file,/usr/lib/native/libGL.dylib:${CMAKE_BINARY_DIR}/src/native/libGL.dylib \
 -Wl,-dylib_file,/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib:${CMAKE_BINARY_DIR}/src/native/libGLU.dylib \
 -Wl,-dylib_file,/System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage:${CMAKE_BINARY_DIR}/src/frameworks/CoreImage/CoreImage \
+-Wl,-dylib_file,/System/Library/Frameworks/_LocationEssentials.framework/Versions/A/_LocationEssentials:${CMAKE_BINARY_DIR}/src/frameworks/CoreLocation/_LocationEssentials/_LocationEssentials \
 -Wl,-dylib_file,/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents:${CMAKE_BINARY_DIR}/src/frameworks/CoreServices/src/FSEvents/FSEvents \
 -Wl,-dylib_file,/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices:${CMAKE_BINARY_DIR}/src/frameworks/CoreServices/src/LaunchServices/LaunchServices \
 -Wl,-dylib_file,/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore:${CMAKE_BINARY_DIR}/src/frameworks/CoreServices/src/CarbonCore/CarbonCore \
@@ -221,5 +226,5 @@ ENDFUNCTION(use_ld64)
 
 function(reexport reexporter reexportee reexportee_output)
 	add_dependencies(${reexporter} ${reexportee})
-	set_property(TARGET ${reexporter} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-reexport_library,${reexportee_output} ")
+	set_property(TARGET ${reexporter} APPEND_STRING PROPERTY LINK_FLAGS " \"-Wl,-reexport_library,${reexportee_output}\" ")
 endfunction(reexport)

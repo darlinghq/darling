@@ -1604,6 +1604,96 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>public.heics</string>
+			<key>UTTypeDescription</key>
+			<string>HEIF image sequence</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.heif-standard</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>heics</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>image/heic-sequence</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.adobe.raw-image</string>
+			<key>UTTypeDescription</key>
+			<string>Adobe digital negative image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>dng</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>public.jpeg-xl</string>
+			<key>UTTypeDescription</key>
+			<string>JPEG XL image</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.image</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>jxl</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>image/jxl</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>public.geojson</string>
+			<key>UTTypeDescription</key>
+			<string>GeoJSON file</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>geojson</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/geo+json</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.linkpresentation.metadata</string>
+			<key>UTTypeDescription</key>
+			<string>LinkPresentation metadata</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>public.camera-raw-image</string>
 			<key>UTTypeDescription</key>
 			<string>camera raw image</string>

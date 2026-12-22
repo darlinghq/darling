@@ -39,6 +39,8 @@ Module.symvers
 !/tests/coreaudio/**
 !/tests/launcher/
 !/tests/launcher/**
+!/tests/launchd/
+!/tests/launchd/**
 !/tests/libm/
 !/tests/libm/**
 !/tests/m68k-classic/
@@ -84,9 +86,11 @@ Module.symvers
 !/tests/binfmt-launcher.py
 !/tests/binfmt-stub.c
 !/tests/darling-desktop.py
+!/tests/darling-stub-gen.py
 !/tests/subrepo-ci.py
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
+!/tests/uninstall.sh
 !/tests/stubgen-ingest.py
 !/tests/stubgen-check.py
 

@@ -2689,9 +2689,9 @@ static CFAttributedStringRef createAttributedString(CFTypeRef string, CTFontRef 
 		plain = (CFStringRef) CFRetain(CFAttributedStringGetString((CFAttributedStringRef) string));
 	if (plain == NULL)
 		return NULL;
-	const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	const void *values[2] = { font, color };
-	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, color != NULL ? 2 : 1,
+	const void *keys[2] = { kCTFontAttributeName, color != NULL ? kCTForegroundColorAttributeName : kCTForegroundColorFromContextAttributeName };
+	const void *values[2] = { font, color != NULL ? (const void *) color : (const void *) kCFBooleanTrue };
+	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 2,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFAttributedStringRef result = CFAttributedStringCreate(kCFAllocatorDefault, plain, attrs);
 	CFRelease(attrs);
@@ -2806,24 +2806,23 @@ OSStatus HIThemeGetTextDimensions(CFTypeRef inString, CGFloat inWidth, HIThemeTe
 	return noErr;
 }
 
-OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+// inColor NULL draws with the context's fill color; inWrapWidth 0 draws one unwrapped line
+OSStatus _HIThemeDrawTextBoxWithColor(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo,
+	CGContextRef inContext, HIThemeOrientation inOrientation, CGColorRef inColor, CGFloat inWrapWidth)
 {
 	if (inString == NULL || inBounds == NULL || inTextInfo == NULL || inContext == NULL)
 		return paramErr;
 	CTFontRef font = createTextFont(inTextInfo);
 	if (font == NULL)
 		return paramErr;
-	Color col = textColorForState(inTextInfo->state);
-	CGColorRef cgcol = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
-	CFAttributedStringRef astr = createAttributedString(inString, font, cgcol);
+	CFAttributedStringRef astr = createAttributedString(inString, font, inColor);
 	if (astr == NULL)
 	{
-		CGColorRelease(cgcol);
 		CFRelease(font);
 		return paramErr;
 	}
 	TextLayout t;
-	layoutText(astr, inBounds->size.width, inTextInfo, &t);
+	layoutText(astr, inWrapWidth, inTextInfo, &t);
 	CGFloat height = 0;
 	for (CFIndex i = 0; i < t.count; i++)
 		height += lineHeight(&t, i);
@@ -2861,9 +2860,20 @@ OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeT
 	inTextInfo->truncationHappened = t.truncated;
 	releaseLayout(&t);
 	CFRelease(astr);
-	CGColorRelease(cgcol);
 	CFRelease(font);
 	return noErr;
+}
+
+OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+{
+	if (inBounds == NULL || inTextInfo == NULL)
+		return paramErr;
+	Color col = textColorForState(inTextInfo->state);
+	CGColorRef color = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
+	OSStatus status = _HIThemeDrawTextBoxWithColor(inString, inBounds, inTextInfo, inContext, inOrientation, color,
+		inBounds->size.width);
+	CGColorRelease(color);
+	return status;
 }
 
 // The cursor shapes of the theme (kThemeArrowCursor and the others) have no counterpart in CoreGraphics
