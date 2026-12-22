@@ -1135,3 +1135,14 @@ NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskVie
     return [[[self alloc] init] autorelease];
 }
 @end
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts these notifications yet.
+// Test: tests/src/avfoundation_constants.m
+NSString *const AVPlayerItemFailedToPlayToEndTimeErrorKey = @"AVPlayerItemFailedToPlayToEndTimeErrorKey";
+NSString *const AVRouteDetectorMultipleRoutesDetectedDidChangeNotification = @"AVRouteDetectorMultipleRoutesDetectedDidChangeNotification";
+NSString *const AVMetadataCommonKeyIdentifier = @"identifier";
+NSString *const AVPlayerEligibleForHDRPlaybackDidChangeNotification = @"AVPlayerEligibleForHDRPlaybackDidChangeNotification";
+NSString *const AVPlayerItemMediaSelectionDidChangeNotification = @"AVPlayerItemMediaSelectionDidChangeNotification";
+NSString *const AVPlayerItemNewAccessLogEntryNotification = @"AVPlayerItemNewAccessLogEntry";
+NSString *const AVPlayerItemNewErrorLogEntryNotification = @"AVPlayerItemNewErrorLogEntry";

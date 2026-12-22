@@ -300,6 +300,7 @@ extern const AVMetadataKey AVMetadataCommonKeyAlbumName;
 extern const AVMetadataKey AVMetadataCommonKeyArtist;
 extern const AVMetadataKey AVMetadataCommonKeyArtwork;
 extern const AVMetadataKey AVMetadataCommonKeyDescription;
+extern const AVMetadataKey AVMetadataCommonKeyIdentifier;
 extern const AVMetadataKey AVMetadataCommonKeyTitle;
 
 extern const AVMetadataKey AVMetadataID3MetadataKeyUserURL;
