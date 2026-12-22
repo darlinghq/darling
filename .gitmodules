@@ -557,3 +557,6 @@
 	path = src/external/darling-ascript
 	url = ../darling-ascript.git
 	branch = main
+[submodule "src/external/fluidsynth"]
+	path = src/external/fluidsynth
+	url = ../fluidsynth.git
