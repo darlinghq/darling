@@ -365,7 +365,7 @@ fi
 
 # the pty forwarding of the launcher (needs python3 and a pty)
 echo "== launcher_shell_loop_test"
-if timeout -k 10 120 python3 "$root/tests/launcher/shell-loop.py" "$root/src/startup/darling.c" --cc "$cc" \
+if timeout -k 10 300 python3 "$root/tests/launcher/shell-loop.py" "$root/src/startup/darling.c" --cc "$cc" \
 	> "$out/launcher_shell_loop.log" 2>&1; then
 	passed=$((passed + 1))
 else

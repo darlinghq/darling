@@ -7,6 +7,7 @@ shellspawn (a socket that sends the exit status). Linux only, no Darling needed.
 usage: shell-loop.py <path/to/darling.c> [--cc cc]"""
 import argparse
 import fcntl
+import multiprocessing
 import os
 import pathlib
 import select
@@ -14,6 +15,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -52,6 +54,7 @@ program = (HEADER
            + "int main(int argc, char** argv) { shellLoop(atoi(argv[1]), atoi(argv[2])); return 99; }\n")
 
 STATUS = 7
+CASE_SECONDS = 40
 
 
 def pattern(length):
@@ -191,11 +194,19 @@ def guest_blocked_on_output(launcher):
 
 
 def queued_output_at_exit(launcher):
-    data = pattern(20000)
-    write_all(launcher.slave, data)  # fits in the pty
+    # as much as the pty takes while nobody reads it, which differs between kernels
+    data = pattern(1 << 20)
+    queued = 0
+    os.set_blocking(launcher.slave, False)
+    try:
+        while queued < len(data):
+            queued += os.write(launcher.slave, data[queued:queued + 4096])
+    except BlockingIOError:
+        pass
+    assert queued > 8192, f"the pty took only {queued} bytes"
     launcher.exit_guest()  # both are there when the launcher first looks; the slave stays open
     launcher.start()
-    same(launcher.output(), data, "output queued at exit")
+    same(launcher.output(), data[:queued], "output queued at exit")
     ended(launcher)
 
 
@@ -213,6 +224,19 @@ def writer_left_behind(launcher):
         writer.wait()
 
 
+def run(case):
+    os.setpgid(0, 0)  # the launcher and the guest's processes go with the case
+    launcher = Launcher(stdout_blocking=case is not nonblocking_stdout)
+    try:
+        case(launcher)
+        print(f"PASS {case.__name__}", flush=True)
+    except Exception as error:
+        print(f"FAIL {case.__name__}: {error}", flush=True)
+        sys.exit(1)
+    finally:
+        launcher.close()
+
+
 failed = 0
 with tempfile.TemporaryDirectory() as work:
     source = pathlib.Path(work, "shell-loop.c")
@@ -220,15 +244,20 @@ with tempfile.TemporaryDirectory() as work:
     binary = str(pathlib.Path(work, "shell-loop"))
     subprocess.run([args.cc, "-std=gnu11", "-O2", "-D_GNU_SOURCE", f"-I{args.source.resolve().parent.parent / 'shellspawn'}",
                     str(source), "-o", binary], check=True)
+    # each case in its own process, so that one that hangs cannot hide the others
+    context = multiprocessing.get_context("fork")
     for case in (nonblocking_stdout, interrupted_write, busy_guest_input, guest_blocked_on_output,
                  queued_output_at_exit, writer_left_behind):
-        launcher = Launcher(stdout_blocking=case is not nonblocking_stdout)
+        print(f"RUN {case.__name__}", flush=True)
+        process = context.Process(target=run, args=(case,))
+        process.start()
+        process.join(CASE_SECONDS)
+        if process.is_alive():
+            print(f"FAIL {case.__name__}: still running after {CASE_SECONDS} s", flush=True)
         try:
-            case(launcher)
-            print(f"PASS {case.__name__}")
-        except (AssertionError, IndexError, subprocess.TimeoutExpired) as error:
-            print(f"FAIL {case.__name__}: {error}")
-            failed += 1
-        finally:
-            launcher.close()
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.join(5)
+        failed += process.exitcode != 0
 raise SystemExit(1 if failed else 0)
