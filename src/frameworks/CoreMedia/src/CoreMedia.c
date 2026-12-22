@@ -23,6 +23,59 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/coremedia_key_constants.m
+const CFStringRef kCMMetadataBaseDataType_AffineTransformF64 = CFSTR("com.apple.metadata.affine-transform-float64");
+const CFStringRef kCMMetadataBaseDataType_BMP = CFSTR("com.apple.metadata.datatype.BMP");
+const CFStringRef kCMMetadataBaseDataType_DimensionsF32 = CFSTR("com.apple.metadata.datatype.dimensions-float32");
+const CFStringRef kCMMetadataBaseDataType_ExtendedRasterRectangleValue = CFSTR("com.apple.metadata.datatype.extended-raster-rectangle-value");
+const CFStringRef kCMMetadataBaseDataType_Float32 = CFSTR("com.apple.metadata.datatype.float32");
+const CFStringRef kCMMetadataBaseDataType_Float64 = CFSTR("com.apple.metadata.datatype.float64");
+const CFStringRef kCMMetadataBaseDataType_GIF = CFSTR("com.apple.metadata.datatype.GIF");
+const CFStringRef kCMMetadataBaseDataType_JPEG = CFSTR("com.apple.metadata.datatype.JPEG");
+const CFStringRef kCMMetadataBaseDataType_JSON = CFSTR("com.apple.metadata.datatype.JSON");
+const CFStringRef kCMMetadataBaseDataType_PNG = CFSTR("com.apple.metadata.datatype.PNG");
+const CFStringRef kCMMetadataBaseDataType_PerspectiveTransformF64 = CFSTR("com.apple.metadata.perspective-transform-float64");
+const CFStringRef kCMMetadataBaseDataType_PointF32 = CFSTR("com.apple.metadata.datatype.point-float32");
+const CFStringRef kCMMetadataBaseDataType_PolygonF32 = CFSTR("com.apple.metadata.datatype.polygon-float32");
+const CFStringRef kCMMetadataBaseDataType_PolylineF32 = CFSTR("com.apple.metadata.datatype.polyline-float32");
+const CFStringRef kCMMetadataBaseDataType_RasterRectangleValue = CFSTR("com.apple.metadata.datatype.raster-rectangle-value");
+const CFStringRef kCMMetadataBaseDataType_RawData = CFSTR("com.apple.metadata.datatype.raw-data");
+const CFStringRef kCMMetadataBaseDataType_RectF32 = CFSTR("com.apple.metadata.datatype.rectangle-float32");
+const CFStringRef kCMMetadataBaseDataType_SInt16 = CFSTR("com.apple.metadata.datatype.int16");
+const CFStringRef kCMMetadataBaseDataType_SInt32 = CFSTR("com.apple.metadata.datatype.int32");
+const CFStringRef kCMMetadataBaseDataType_SInt64 = CFSTR("com.apple.metadata.datatype.int64");
+const CFStringRef kCMMetadataBaseDataType_SInt8 = CFSTR("com.apple.metadata.datatype.int8");
+const CFStringRef kCMMetadataBaseDataType_UInt16 = CFSTR("com.apple.metadata.datatype.uint16");
+const CFStringRef kCMMetadataBaseDataType_UInt32 = CFSTR("com.apple.metadata.datatype.uint32");
+const CFStringRef kCMMetadataBaseDataType_UInt64 = CFSTR("com.apple.metadata.datatype.uint64");
+const CFStringRef kCMMetadataBaseDataType_UInt8 = CFSTR("com.apple.metadata.datatype.uint8");
+const CFStringRef kCMMetadataBaseDataType_UTF16 = CFSTR("com.apple.metadata.datatype.UTF-16");
+const CFStringRef kCMMetadataDataType_QuickTimeMetadataDirection = CFSTR("com.apple.quicktime.direction");
+const CFStringRef kCMMetadataDataType_QuickTimeMetadataLocation_ISO6709 = CFSTR("com.apple.quicktime.location.ISO6709");
+const CFStringRef kCMMetadataDataType_QuickTimeMetadataMilliLux = CFSTR("com.apple.quicktime.milli-lux");
+const CFStringRef kCMMetadataDataType_QuickTimeMetadataUUID = CFSTR("com.apple.quicktime.uuid");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataDirection_Facing = CFSTR("mdta/com.apple.quicktime.direction.facing");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataDisplayMaskRectangleMono = CFSTR("mdta/com.apple.quicktime.video.display-mask-rect.mono");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataDisplayMaskRectangleStereoLeft = CFSTR("mdta/com.apple.quicktime.video.display-mask-rect.stereo-left");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataDisplayMaskRectangleStereoRight = CFSTR("mdta/com.apple.quicktime.video.display-mask-rect.stereo-right");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataLivePhotoStillImageTransform = CFSTR("mdta/com.apple.quicktime.live-photo-still-image-transform");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataLivePhotoStillImageTransformReferenceDimensions = CFSTR("mdta/com.apple.quicktime.live-photo-still-image-transform-reference-dimensions");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataLocation_ISO6709 = CFSTR("mdta/com.apple.quicktime.location.ISO6709");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataPreferredAffineTransform = CFSTR("mdta/com.apple.quicktime.preferred-affine-transform");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataPresentationImmersiveMedia = CFSTR("mdta/com.apple.quicktime.video.presentation.immersive-media");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataSceneIlluminance = CFSTR("mdta/com.apple.quicktime.scene-illuminance");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataSegmentIdentifier = CFSTR("mdta/com.apple.quicktime.segment-identifier");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataSpatialAudioMix = CFSTR("mdta/com.apple.quicktime.cinematic-audio");
+const CFStringRef kCMMetadataIdentifier_QuickTimeMetadataVideoOrientation = CFSTR("mdta/com.apple.quicktime.video-orientation");
+const CFStringRef kCMMetadataKeySpace_HLSDateRange = CFSTR("lsdr");
+const CFStringRef kCMMetadataKeySpace_ID3 = CFSTR("org.id3");
+const CFStringRef kCMMetadataKeySpace_ISOUserData = CFSTR("uiso");
+const CFStringRef kCMMetadataKeySpace_Icy = CFSTR("icy");
+const CFStringRef kCMMetadataKeySpace_QuickTimeMetadata = CFSTR("mdta");
+const CFStringRef kCMMetadataKeySpace_QuickTimeUserData = CFSTR("udta");
+const CFStringRef kCMMetadataKeySpace_iTunes = CFSTR("itsk");
+
 const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms = CFSTR("SampleDescriptionExtensionAtoms");
 const CFStringRef kCMFormatDescriptionExtension_VerbatimSampleDescription = CFSTR("VerbatimSampleDescription");
 const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync");
