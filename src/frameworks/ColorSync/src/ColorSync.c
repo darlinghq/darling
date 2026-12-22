@@ -82,10 +82,27 @@ CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t display)
     return CFUUIDCreateFromUUIDBytes(kCFAllocatorDefault, bytes);
 }
 
-void* CGDisplayGetDisplayIDFromUUID(void)
+// The inverse of CGDisplayCreateUUIDFromDisplayID: the online display whose UUID equals the argument, or 0.
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid)
 {
-    if (verbose) puts("STUB: CGDisplayGetDisplayIDFromUUID called");
-    return NULL;
+    int32_t (*get_online)(uint32_t, uint32_t*, uint32_t*) = coregraphics_symbol("CGGetOnlineDisplayList");
+    if (!get_online || !uuid)
+        return 0;
+
+    uint32_t online[32];
+    uint32_t count = 0;
+    if (get_online(32, online, &count) != 0)
+        return 0;
+    for (uint32_t i = 0; i < count && i < 32; i++) {
+        CFUUIDRef candidate = CGDisplayCreateUUIDFromDisplayID(online[i]);
+        if (!candidate)
+            continue;
+        bool match = CFEqual(candidate, uuid);
+        CFRelease(candidate);
+        if (match)
+            return online[i];
+    }
+    return 0;
 }
 
 void* CMProfileFromColorSyncProfile(void)
