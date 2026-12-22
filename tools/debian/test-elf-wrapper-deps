@@ -31,6 +31,15 @@ for kind in required optional; do
     done
 done
 
+# Dylibs that open a host library themselves declare it with a plain marker.
+for entry in IOSurface/src/gpubuffer.c:libgbm.so.1 OpenCL/src/OpenCLHost.c:libOpenCL.so.1; do
+    grep '__TEXT,__elfoptional' "$root/src/frameworks/${entry%:*}" > "$tmp/marker.c"
+    for arch in x86_64 i386 arm64; do
+        "$cc" -O2 -target "$arch-apple-macos11" -c "$tmp/marker.c" -o "$tmp/marker-$arch.o"
+        [[ $("$tmp/debbuild/src/buildtools/elfdep" --classify "$tmp/marker-$arch.o") = "optional ${entry#*:}" ]]
+    done
+done
+
 cd "$tmp"
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args required-x86_64.o
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args optional-i386.o

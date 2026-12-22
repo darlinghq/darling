@@ -29,6 +29,56 @@
  * QuickTime.framework. */
 struct qt_music;
 
+/* A synthesizer and its output: 16 parts. */
+struct qt_music_engine;
+
+/* One part of a synthesizer, with the state that the music controllers
+ * change. Also what a note channel of the Note Allocator plays on. */
+struct qt_music_voice {
+    struct qt_music_engine *engine;   /* NULL: silent */
+    uint8_t channel;                  /* MIDI channel, 0..15 */
+    uint8_t expression;
+    float bend, transpose;            /* semitones */
+    double volume;                    /* linear, 0..1 */
+};
+
+/* An engine for the caller alone, or NULL when there is no synthesizer or
+ * output. Release gives it back for the next user. */
+__attribute__((visibility("hidden")))
+struct qt_music_engine *qt_music_engine_acquire(void);
+
+__attribute__((visibility("hidden")))
+void qt_music_engine_release(struct qt_music_engine *engine);
+
+/* Start the output, unless it runs already. */
+__attribute__((visibility("hidden")))
+void qt_music_engine_start(struct qt_music_engine *engine);
+
+/* Reset the controllers and select the instrument. */
+__attribute__((visibility("hidden")))
+void qt_music_voice_setup(struct qt_music_voice *voice, int32_t gm_number);
+
+__attribute__((visibility("hidden")))
+void qt_music_voice_instrument(const struct qt_music_voice *voice,
+                               int32_t gm_number);
+
+/* A music event controller and its 8.8 fixed point value. */
+__attribute__((visibility("hidden")))
+void qt_music_voice_control(struct qt_music_voice *voice, int controller,
+                            int32_t value);
+
+__attribute__((visibility("hidden")))
+void qt_music_voice_volume(struct qt_music_voice *voice, double volume);
+
+/* Start a note; the pitch is a MIDI note number with a fraction. *id names
+ * it for note_off. Returns 0 when nothing was started. */
+__attribute__((visibility("hidden")))
+int qt_music_voice_note_on(const struct qt_music_voice *voice, float pitch,
+                           int velocity, uint32_t *id);
+
+__attribute__((visibility("hidden")))
+void qt_music_voice_note_off(const struct qt_music_voice *voice, uint32_t id);
+
 /* Takes the events (their times in seconds of movie time), also on failure.
  * Returns NULL when memory runs out. */
 __attribute__((visibility("hidden")))

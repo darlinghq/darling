@@ -22,6 +22,19 @@
 #import <darling-stub-forwarding.h>
 #import "CNPostalAddressInternal.h"
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNPostalAddressCityKey = @"city";
+NSString * const CNPostalAddressCountryKey = @"country";
+NSString * const CNPostalAddressISOCountryCodeKey = @"ISOCountryCode";
+NSString * const CNPostalAddressLocalizedPropertyNameAttribute = @"postalAddressLocalizedPropertyName";
+NSString * const CNPostalAddressPostalCodeKey = @"postalCode";
+NSString * const CNPostalAddressPropertyAttribute = @"postalAddressProperty";
+NSString * const CNPostalAddressStateKey = @"state";
+NSString * const CNPostalAddressStreetKey = @"street";
+NSString * const CNPostalAddressSubAdministrativeAreaKey = @"subAdministrativeArea";
+NSString * const CNPostalAddressSubLocalityKey = @"subLocality";
+
 // The implementation is 64-bit only: the instance variables are declared in a private class extension
 // (CNPostalAddressInternal.h), which the legacy runtime of the 32-bit slice cannot do (same as
 // ASWebAuthenticationSessionRequest). The 32-bit slice keeps the forwarding stub, and the public headers
