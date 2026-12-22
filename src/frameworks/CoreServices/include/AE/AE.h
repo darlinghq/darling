@@ -79,6 +79,13 @@ OSErr AEProcessAppleEvent(const struct EventRecord *theEventRecord);
 
 OSStatus AEPrintDescToHandle(const AEDesc *desc, Handle *result);
 
+// The resumeDispatchProc of AEResumeTheCurrentEvent: the event needs no further
+// dispatching, or goes to the handler the dispatch table names.
+enum {
+	kAENoDispatch = 0,
+	kAEUseStandardDispatch = 0xFFFFFFFF,
+};
+
 // Why parsing a format string failed.
 enum {
 	aeBuildSyntaxNoErr = 0,

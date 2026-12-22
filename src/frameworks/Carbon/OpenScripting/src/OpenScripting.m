@@ -29,16 +29,16 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* ASCopySourceAttributes(void)
+OSAError ASCopySourceAttributes(ComponentInstance scriptingComponent, CFArrayRef* resultingSourceAttributes)
 {
     if (verbose) puts("STUB: ASCopySourceAttributes called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* ASGetSourceStyleNames(void)
+OSAError ASGetSourceStyleNames(ComponentInstance scriptingComponent, SInt32 modeFlags, AEDescList* resultingSourceStyleNamesList)
 {
     if (verbose) puts("STUB: ASGetSourceStyleNames called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* ASGetSourceStyles(void)
@@ -47,16 +47,16 @@ void* ASGetSourceStyles(void)
     return NULL;
 }
 
-void* ASInit(void)
+OSAError ASInit(ComponentInstance scriptingComponent, SInt32 modeFlags, UInt32 minStackSize, UInt32 preferredStackSize, UInt32 maxStackSize, UInt32 minHeapSize, UInt32 preferredHeapSize, UInt32 maxHeapSize)
 {
     if (verbose) puts("STUB: ASInit called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* ASSetSourceAttributes(void)
+OSAError ASSetSourceAttributes(ComponentInstance scriptingComponent, CFArrayRef sourceAttributes)
 {
     if (verbose) puts("STUB: ASSetSourceAttributes called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* ASSetSourceStyles(void)
@@ -65,10 +65,10 @@ void* ASSetSourceStyles(void)
     return NULL;
 }
 
-void* OSAAddStorageType(void)
+OSErr OSAAddStorageType(AEDataStorage scriptData, DescType dscType)
 {
     if (verbose) puts("STUB: OSAAddStorageType called");
-    return NULL;
+    return errOSASystemError;
 }
 
 void* OSAAuthorizeEvent(void)
@@ -77,52 +77,52 @@ void* OSAAuthorizeEvent(void)
     return NULL;
 }
 
-void* OSAAvailableDialectCodeList(void)
+OSAError OSAAvailableDialectCodeList(ComponentInstance scriptingComponent, AEDesc* resultingDialectCodeList)
 {
     if (verbose) puts("STUB: OSAAvailableDialectCodeList called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAAvailableDialects(void)
+OSAError OSAAvailableDialects(ComponentInstance scriptingComponent, AEDesc* resultingDialectInfoList)
 {
     if (verbose) puts("STUB: OSAAvailableDialects called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACoerceFromDesc(void)
+OSAError OSACoerceFromDesc(ComponentInstance scriptingComponent, const AEDesc* scriptData, SInt32 modeFlags, OSAID* resultingScriptID)
 {
     if (verbose) puts("STUB: OSACoerceFromDesc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACoerceToDesc(void)
+OSAError OSACoerceToDesc(ComponentInstance scriptingComponent, OSAID scriptID, DescType desiredType, SInt32 modeFlags, AEDesc* result)
 {
     if (verbose) puts("STUB: OSACoerceToDesc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACompile(void)
+OSAError OSACompile(ComponentInstance scriptingComponent, const AEDesc* sourceData, SInt32 modeFlags, OSAID* previousAndResultingScriptID)
 {
     if (verbose) puts("STUB: OSACompile called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACompileExecute(void)
+OSAError OSACompileExecute(ComponentInstance scriptingComponent, const AEDesc* sourceData, OSAID contextID, SInt32 modeFlags, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSACompileExecute called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACopyDisplayString(void)
+OSAError OSACopyDisplayString(ComponentInstance scriptingComponent, OSAID scriptID, SInt32 modeFlags, CFAttributedStringRef* result)
 {
     if (verbose) puts("STUB: OSACopyDisplayString called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSACopyID(void)
+OSAError OSACopyID(ComponentInstance scriptingComponent, OSAID fromID, OSAID* toID)
 {
     if (verbose) puts("STUB: OSACopyID called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSACopyScript(void)
@@ -131,10 +131,10 @@ void* OSACopyScript(void)
     return NULL;
 }
 
-void* OSACopyScriptingDefinition(void)
+OSAError OSACopyScriptingDefinition(const FSRef* ref, SInt32 modeFlags, CFDataRef* sdef)
 {
     if (verbose) puts("STUB: OSACopyScriptingDefinition called");
-    return NULL;
+    return errOSASystemError;
 }
 
 void* OSACopyScriptingDefinitionFromFile(void)
@@ -149,10 +149,10 @@ void* OSACopyScriptingDefinitionFromURL(void)
     return NULL;
 }
 
-void* OSACopySourceString(void)
+OSAError OSACopySourceString(ComponentInstance scriptingComponent, OSAID scriptID, SInt32 modeFlags, CFAttributedStringRef* result)
 {
     if (verbose) puts("STUB: OSACopySourceString called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSACopyURLForLibraryInDomainURL(void)
@@ -185,130 +185,130 @@ void* OSACreateFile(void)
     return NULL;
 }
 
-void* OSADebuggerCreateSession(void)
+OSAError OSADebuggerCreateSession(ComponentInstance scriptingComponent, OSAID inScript, OSAID inContext, OSADebugSessionRef* outSession)
 {
     if (verbose) puts("STUB: OSADebuggerCreateSession called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerDisposeCallFrame(void)
+OSAError OSADebuggerDisposeCallFrame(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame)
 {
     if (verbose) puts("STUB: OSADebuggerDisposeCallFrame called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerDisposeSession(void)
+OSAError OSADebuggerDisposeSession(ComponentInstance scriptingComponent, OSADebugSessionRef inSession)
 {
     if (verbose) puts("STUB: OSADebuggerDisposeSession called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetBreakpoint(void)
+OSAError OSADebuggerGetBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, UInt32 inSrcOffset, OSAID* outBreakpoint)
 {
     if (verbose) puts("STUB: OSADebuggerGetBreakpoint called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetCallFrameState(void)
+OSAError OSADebuggerGetCallFrameState(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, AERecord* outState)
 {
     if (verbose) puts("STUB: OSADebuggerGetCallFrameState called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetCurrentCallFrame(void)
+OSAError OSADebuggerGetCurrentCallFrame(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSADebugCallFrameRef* outCallFrame)
 {
     if (verbose) puts("STUB: OSADebuggerGetCurrentCallFrame called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetDefaultBreakpoint(void)
+OSAError OSADebuggerGetDefaultBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSAID* outBreakpoint)
 {
     if (verbose) puts("STUB: OSADebuggerGetDefaultBreakpoint called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetPreviousCallFrame(void)
+OSAError OSADebuggerGetPreviousCallFrame(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCurrentFrame, OSADebugCallFrameRef* outPrevFrame)
 {
     if (verbose) puts("STUB: OSADebuggerGetPreviousCallFrame called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetSessionState(void)
+OSAError OSADebuggerGetSessionState(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, AERecord* outState)
 {
     if (verbose) puts("STUB: OSADebuggerGetSessionState called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetStatementRanges(void)
+OSAError OSADebuggerGetStatementRanges(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, AEDescList* outStatementRangeArray)
 {
     if (verbose) puts("STUB: OSADebuggerGetStatementRanges called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerGetVariable(void)
+OSAError OSADebuggerGetVariable(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, const AEDesc* inVariableName, OSAID* outVariable)
 {
     if (verbose) puts("STUB: OSADebuggerGetVariable called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerSessionStep(void)
+OSAError OSADebuggerSessionStep(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, OSADebugStepKind inKind)
 {
     if (verbose) puts("STUB: OSADebuggerSessionStep called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerSetBreakpoint(void)
+OSAError OSADebuggerSetBreakpoint(ComponentInstance scriptingComponent, OSADebugSessionRef inSession, UInt32 inSrcOffset, OSAID inBreakpoint)
 {
     if (verbose) puts("STUB: OSADebuggerSetBreakpoint called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADebuggerSetVariable(void)
+OSAError OSADebuggerSetVariable(ComponentInstance scriptingComponent, OSADebugCallFrameRef inCallFrame, const AEDesc* inVariableName, OSAID inVariable)
 {
     if (verbose) puts("STUB: OSADebuggerSetVariable called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADisplay(void)
+OSAError OSADisplay(ComponentInstance scriptingComponent, OSAID scriptValueID, DescType desiredType, SInt32 modeFlags, AEDesc* resultingText)
 {
     if (verbose) puts("STUB: OSADisplay called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADispose(void)
+OSAError OSADispose(ComponentInstance scriptingComponent, OSAID scriptID)
 {
     if (verbose) puts("STUB: OSADispose called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADoEvent(void)
+OSAError OSADoEvent(ComponentInstance scriptingComponent, const AppleEvent* theAppleEvent, OSAID contextID, SInt32 modeFlags, AppleEvent* reply)
 {
     if (verbose) puts("STUB: OSADoEvent called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADoScript(void)
+OSAError OSADoScript(ComponentInstance scriptingComponent, const AEDesc* sourceData, OSAID contextID, DescType desiredType, SInt32 modeFlags, AEDesc* resultingText)
 {
     if (verbose) puts("STUB: OSADoScript called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSADoScriptFile(void)
+OSAError OSADoScriptFile(ComponentInstance scriptingComponent, const FSRef* scriptFile, OSAID contextID, DescType desiredType, SInt32 modeFlags, AEDesc* resultingText)
 {
     if (verbose) puts("STUB: OSADoScriptFile called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAExecute(void)
+OSAError OSAExecute(ComponentInstance scriptingComponent, OSAID compiledScriptID, OSAID contextID, SInt32 modeFlags, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSAExecute called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAExecuteEvent(void)
+OSAError OSAExecuteEvent(ComponentInstance scriptingComponent, const AppleEvent* theAppleEvent, OSAID contextID, SInt32 modeFlags, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSAExecuteEvent called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAFindEventHandler(void)
@@ -317,22 +317,22 @@ void* OSAFindEventHandler(void)
     return NULL;
 }
 
-void* OSAGenericToRealID(void)
+OSAError OSAGenericToRealID(ComponentInstance genericScriptingComponent, OSAID* theScriptID, ComponentInstance* theExactComponent)
 {
     if (verbose) puts("STUB: OSAGenericToRealID called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetActiveProc(void)
+OSAError OSAGetActiveProc(ComponentInstance scriptingComponent, OSAActiveUPP* activeProc, SRefCon* refCon)
 {
     if (verbose) puts("STUB: OSAGetActiveProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetCreateProc(void)
+OSAError OSAGetCreateProc(ComponentInstance scriptingComponent, OSACreateAppleEventUPP* createProc, SRefCon* refCon)
 {
     if (verbose) puts("STUB: OSAGetCreateProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAGetCreateProgressProc(void)
@@ -341,22 +341,22 @@ void* OSAGetCreateProgressProc(void)
     return NULL;
 }
 
-void* OSAGetCurrentDialect(void)
+OSAError OSAGetCurrentDialect(ComponentInstance scriptingComponent, short* resultingDialectCode)
 {
     if (verbose) puts("STUB: OSAGetCurrentDialect called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetDefaultScriptingComponent(void)
+OSAError OSAGetDefaultScriptingComponent(ComponentInstance genericScriptingComponent, ScriptingComponentSelector* scriptingSubType)
 {
     if (verbose) puts("STUB: OSAGetDefaultScriptingComponent called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetDialectInfo(void)
+OSAError OSAGetDialectInfo(ComponentInstance scriptingComponent, short dialectCode, OSType selector, AEDesc* resultingDialectInfo)
 {
     if (verbose) puts("STUB: OSAGetDialectInfo called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAGetEventHandler(void)
@@ -365,28 +365,28 @@ void* OSAGetEventHandler(void)
     return NULL;
 }
 
-void* OSAGetHandler(void)
+OSAError OSAGetHandler(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, const AEDesc* handlerName, OSAID* resultingCompiledScriptID)
 {
     if (verbose) puts("STUB: OSAGetHandler called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetHandlerNames(void)
+OSAError OSAGetHandlerNames(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, AEDescList* resultingHandlerNames)
 {
     if (verbose) puts("STUB: OSAGetHandlerNames called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetProperty(void)
+OSAError OSAGetProperty(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, const AEDesc* variableName, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSAGetProperty called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetPropertyNames(void)
+OSAError OSAGetPropertyNames(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, AEDescList* resultingPropertyNames)
 {
     if (verbose) puts("STUB: OSAGetPropertyNames called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAGetReleaseProgressProc(void)
@@ -395,10 +395,10 @@ void* OSAGetReleaseProgressProc(void)
     return NULL;
 }
 
-void* OSAGetResumeDispatchProc(void)
+OSAError OSAGetResumeDispatchProc(ComponentInstance scriptingComponent, AEEventHandlerUPP* resumeDispatchProc, SRefCon* refCon)
 {
     if (verbose) puts("STUB: OSAGetResumeDispatchProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
 #ifndef __ppc__ // Mac OS X 10.6 and later API (OSA.h)
@@ -409,46 +409,46 @@ void* OSAGetScriptDataFromURL(void)
 }
 #endif
 
-void* OSAGetScriptInfo(void)
+OSAError OSAGetScriptInfo(ComponentInstance scriptingComponent, OSAID scriptID, OSType selector, long* result)
 {
     if (verbose) puts("STUB: OSAGetScriptInfo called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetScriptingComponent(void)
+OSAError OSAGetScriptingComponent(ComponentInstance genericScriptingComponent, ScriptingComponentSelector scriptingSubType, ComponentInstance* scriptingInstance)
 {
     if (verbose) puts("STUB: OSAGetScriptingComponent called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetScriptingComponentFromStored(void)
+OSAError OSAGetScriptingComponentFromStored(ComponentInstance genericScriptingComponent, const AEDesc* scriptData, ScriptingComponentSelector* scriptingSubType)
 {
     if (verbose) puts("STUB: OSAGetScriptingComponentFromStored called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetSendProc(void)
+OSAError OSAGetSendProc(ComponentInstance scriptingComponent, OSASendUPP* sendProc, SRefCon* refCon)
 {
     if (verbose) puts("STUB: OSAGetSendProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetSource(void)
+OSAError OSAGetSource(ComponentInstance scriptingComponent, OSAID scriptID, DescType desiredType, AEDesc* resultingSourceData)
 {
     if (verbose) puts("STUB: OSAGetSource called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAGetStorageType(void)
+OSErr OSAGetStorageType(AEDataStorage scriptData, DescType* dscType)
 {
     if (verbose) puts("STUB: OSAGetStorageType called");
-    return NULL;
+    return errOSASystemError;
 }
 
-void* OSAGetSysTerminology(void)
+OSAError OSAGetSysTerminology(ComponentInstance scriptingComponent, SInt32 modeFlags, short terminologyID, AEDesc* terminologyList)
 {
     if (verbose) puts("STUB: OSAGetSysTerminology called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAInstallEventHandler(void)
@@ -529,28 +529,28 @@ void* OSAIsScriptableURL(void)
     return NULL;
 }
 
-void* OSALoad(void)
+OSAError OSALoad(ComponentInstance scriptingComponent, const AEDesc* scriptData, SInt32 modeFlags, OSAID* resultingScriptID)
 {
     if (verbose) puts("STUB: OSALoad called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSALoadExecute(void)
+OSAError OSALoadExecute(ComponentInstance scriptingComponent, const AEDesc* scriptData, OSAID contextID, SInt32 modeFlags, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSALoadExecute called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSALoadExecuteFile(void)
+OSAError OSALoadExecuteFile(ComponentInstance scriptingComponent, const FSRef* scriptFile, OSAID contextID, SInt32 modeFlags, OSAID* resultingScriptValueID)
 {
     if (verbose) puts("STUB: OSALoadExecuteFile called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSALoadFile(void)
+OSAError OSALoadFile(ComponentInstance scriptingComponent, const FSRef* scriptFile, Boolean* storable, SInt32 modeFlags, OSAID* resultingScriptID)
 {
     if (verbose) puts("STUB: OSALoadFile called");
-    return NULL;
+    return badComponentInstance;
 }
 
 #ifndef __ppc__ // Mac OS X 10.6 and later API (OSA.h)
@@ -567,16 +567,16 @@ void* OSALoadScriptDataFromFile(void)
     return NULL;
 }
 
-void* OSAMakeContext(void)
+OSAError OSAMakeContext(ComponentInstance scriptingComponent, const AEDesc* contextName, OSAID parentContext, OSAID* resultingContextID)
 {
     if (verbose) puts("STUB: OSAMakeContext called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSARealToGenericID(void)
+OSAError OSARealToGenericID(ComponentInstance genericScriptingComponent, OSAID* theScriptID, ComponentInstance theExactComponent)
 {
     if (verbose) puts("STUB: OSARealToGenericID called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSARecordEvent(void)
@@ -591,10 +591,10 @@ void* OSARemoveEventHandler(void)
     return NULL;
 }
 
-void* OSARemoveStorageType(void)
+OSErr OSARemoveStorageType(AEDataStorage scriptData)
 {
     if (verbose) puts("STUB: OSARemoveStorageType called");
-    return NULL;
+    return errOSASystemError;
 }
 
 void* OSARequestEventAuthorization(void)
@@ -603,28 +603,28 @@ void* OSARequestEventAuthorization(void)
     return NULL;
 }
 
-void* OSAScriptError(void)
+OSAError OSAScriptError(ComponentInstance scriptingComponent, OSType selector, DescType desiredType, AEDesc* resultingErrorDescription)
 {
     if (verbose) puts("STUB: OSAScriptError called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAScriptingComponentName(void)
+OSAError OSAScriptingComponentName(ComponentInstance scriptingComponent, AEDesc* resultingScriptingComponentName)
 {
     if (verbose) puts("STUB: OSAScriptingComponentName called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetActiveProc(void)
+OSAError OSASetActiveProc(ComponentInstance scriptingComponent, OSAActiveUPP activeProc, SRefCon refCon)
 {
     if (verbose) puts("STUB: OSASetActiveProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetCreateProc(void)
+OSAError OSASetCreateProc(ComponentInstance scriptingComponent, OSACreateAppleEventUPP createProc, SRefCon refCon)
 {
     if (verbose) puts("STUB: OSASetCreateProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSASetCreateProgressProc(void)
@@ -633,34 +633,34 @@ void* OSASetCreateProgressProc(void)
     return NULL;
 }
 
-void* OSASetCurrentDialect(void)
+OSAError OSASetCurrentDialect(ComponentInstance scriptingComponent, short dialectCode)
 {
     if (verbose) puts("STUB: OSASetCurrentDialect called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetDefaultScriptingComponent(void)
+OSAError OSASetDefaultScriptingComponent(ComponentInstance genericScriptingComponent, ScriptingComponentSelector scriptingSubType)
 {
     if (verbose) puts("STUB: OSASetDefaultScriptingComponent called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetDefaultTarget(void)
+OSAError OSASetDefaultTarget(ComponentInstance scriptingComponent, const AEAddressDesc* target)
 {
     if (verbose) puts("STUB: OSASetDefaultTarget called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetHandler(void)
+OSAError OSASetHandler(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, const AEDesc* handlerName, OSAID compiledScriptID)
 {
     if (verbose) puts("STUB: OSASetHandler called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetProperty(void)
+OSAError OSASetProperty(ComponentInstance scriptingComponent, SInt32 modeFlags, OSAID contextID, const AEDesc* variableName, OSAID scriptValueID)
 {
     if (verbose) puts("STUB: OSASetProperty called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSASetReleaseProgressProc(void)
@@ -669,46 +669,46 @@ void* OSASetReleaseProgressProc(void)
     return NULL;
 }
 
-void* OSASetResumeDispatchProc(void)
+OSAError OSASetResumeDispatchProc(ComponentInstance scriptingComponent, AEEventHandlerUPP resumeDispatchProc, SRefCon refCon)
 {
     if (verbose) puts("STUB: OSASetResumeDispatchProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetScriptInfo(void)
+OSAError OSASetScriptInfo(ComponentInstance scriptingComponent, OSAID scriptID, OSType selector, long value)
 {
     if (verbose) puts("STUB: OSASetScriptInfo called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSASetSendProc(void)
+OSAError OSASetSendProc(ComponentInstance scriptingComponent, OSASendUPP sendProc, SRefCon refCon)
 {
     if (verbose) puts("STUB: OSASetSendProc called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAStartRecording(void)
+OSAError OSAStartRecording(ComponentInstance scriptingComponent, OSAID* compiledScriptToModifyID)
 {
     if (verbose) puts("STUB: OSAStartRecording called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAStopRecording(void)
+OSAError OSAStopRecording(ComponentInstance scriptingComponent, OSAID compiledScriptID)
 {
     if (verbose) puts("STUB: OSAStopRecording called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAStore(void)
+OSAError OSAStore(ComponentInstance scriptingComponent, OSAID scriptID, DescType desiredType, SInt32 modeFlags, AEDesc* resultingScriptData)
 {
     if (verbose) puts("STUB: OSAStore called");
-    return NULL;
+    return badComponentInstance;
 }
 
-void* OSAStoreFile(void)
+OSAError OSAStoreFile(ComponentInstance scriptingComponent, OSAID scriptID, DescType desiredType, SInt32 modeFlags, const FSRef* scriptFile)
 {
     if (verbose) puts("STUB: OSAStoreFile called");
-    return NULL;
+    return badComponentInstance;
 }
 
 void* OSAStoreScriptDataToFile(void)
