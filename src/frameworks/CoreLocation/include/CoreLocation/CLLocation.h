@@ -41,13 +41,9 @@ typedef struct CLLocationCoordinate2D
 extern "C" {
 #endif
 
-static inline CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude)
-{
-    CLLocationCoordinate2D coordinate;
-    coordinate.latitude = latitude;
-    coordinate.longitude = longitude;
-    return coordinate;
-}
+// An exported function, as in the SDK (macOS 10.7), not an inline one: images bind
+// _CLLocationCoordinate2DMake in _LocationEssentials.
+extern CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude);
 
 // YES when the latitude is within -90...90 and the longitude within -180...180 (both ends included).
 extern BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D coord);

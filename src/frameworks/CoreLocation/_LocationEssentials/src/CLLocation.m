@@ -19,7 +19,6 @@
 */
 
 #import <CoreLocation/CLLocation.h>
-#import <CoreLocation/CLErrorDomain.h>
 #import <darling-stub-forwarding.h>
 #include <float.h>
 #include <math.h>
@@ -36,7 +35,18 @@ const CLLocationDistance CLLocationDistanceMax = DBL_MAX;
 const NSTimeInterval CLTimeIntervalMax = DBL_MAX;
 const CLLocationCoordinate2D kCLLocationCoordinate2DInvalid = { -180.0, -180.0 };
 
-NSString *const kCLErrorDomain = @"kCLErrorDomain";
+CLLocationCoordinate2D CLLocationCoordinate2DMake(CLLocationDegrees latitude, CLLocationDegrees longitude)
+{
+    CLLocationCoordinate2D coordinate = { latitude, longitude };
+    return coordinate;
+}
+
+BOOL CLLocationCoordinate2DIsValid(CLLocationCoordinate2D coord)
+{
+    // Comparisons with NaN are false, so a NaN component is invalid, as is an infinite one.
+    return coord.latitude >= -90.0 && coord.latitude <= 90.0 &&
+           coord.longitude >= -180.0 && coord.longitude <= 180.0;
+}
 
 #define WGS84_A 6378137.0
 #define WGS84_F (1.0 / 298.257223563)
