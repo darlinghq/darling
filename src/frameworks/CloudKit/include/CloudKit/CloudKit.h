@@ -133,6 +133,7 @@
 #import <CloudKit/CKDeviceToDeviceShareInvitationToken.h>
 #import <CloudKit/CKShare.h>
 #import <CloudKit/CKAllowedSharingOptions.h>
+#import <CloudKit/CKSystemSharingUIObserver.h>
 #import <CloudKit/CKBehaviorOptions.h>
 #import <CloudKit/CKPlaceholderOperation.h>
 #import <CloudKit/CKOperation.h>

@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The CloudKit objects that configure the system sharing UI, checked against the public documentation: defaults,
-// copying and NSSecureCoding. Prints PASS when everything holds; the exit code is the number of failed checks.
+// The CloudKit objects that serve the system sharing UI, checked against the public documentation: defaults,
+// copying, NSSecureCoding and the observer's blocks. Prints PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
 #import <CloudKit/CloudKit.h>
@@ -130,10 +130,26 @@ static void testAllowedSharingOptions(void)
     checkCopyAndCoding(YES, NO);
 }
 
+// Setting up the observer works; no sharing UI exists to call its blocks.
+static void testSystemSharingUIObserver(void)
+{
+    CKContainer *container = [CKContainer containerWithIdentifier:@"iCloud.org.darlinghq.tests"];
+    CKSystemSharingUIObserver *observer = [[CKSystemSharingUIObserver alloc] initWithContainer:container];
+    CHECK(observer != nil);
+    CHECK(observer.systemSharingUIDidSaveShareBlock == nil);
+    CHECK(observer.systemSharingUIDidStopSharingBlock == nil);
+
+    observer.systemSharingUIDidSaveShareBlock = ^(CKRecordID *recordID, CKShare *share, NSError *error) {};
+    observer.systemSharingUIDidStopSharingBlock = ^(CKRecordID *recordID, NSError *error) {};
+    CHECK(observer.systemSharingUIDidSaveShareBlock != nil);
+    CHECK(observer.systemSharingUIDidStopSharingBlock != nil);
+}
+
 int main(void)
 {
     @autoreleasepool {
         testAllowedSharingOptions();
+        testSystemSharingUIObserver();
         testBadArchives();
         if (failures == 0)
             printf("PASS\n");
