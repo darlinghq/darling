@@ -98,10 +98,11 @@ typedef struct AVEngineImpl {
 	AESnapshot *snapshot;
 } AVEngineImpl;
 
-// On a worker thread's stack. orphaned: stopped by its own thread, so no longer the engine's worker.
+// On a worker thread's stack.
 typedef struct AEWorkerState {
 	AVEngineImpl *impl;
-	bool orphaned;
+	bool stopped; // stop has returned on this thread: no further source block is called
+	bool orphaned; // stopped by its own thread, so no longer the engine's worker
 } AEWorkerState;
 
 static pthread_key_t AEWorkerKey;
@@ -185,7 +186,7 @@ static void AEFillBuffer(AESnapshot *snap, AudioQueueBufferRef buf, uint32_t fra
 
 		const AEWorkerState *worker = pthread_getspecific(AEWorkerKey);
 		// No further source block is called once one of them has stopped the engine.
-		for (size_t i = 0; i < snap->count && !(worker && worker->orphaned); i++)
+		for (size_t i = 0; i < snap->count && !(worker && worker->stopped); i++)
 		{
 			AESourceItem *item = &snap->items[i];
 			const uint32_t ch = item->channels;
@@ -949,6 +950,7 @@ fail:
 		if (AEOnOwnWorker(impl))
 		{
 			pthread_mutex_unlock(&impl->engineLock);
+			((AEWorkerState *)pthread_getspecific(AEWorkerKey))->stopped = true;
 			return;
 		}
 		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
@@ -985,7 +987,9 @@ fail:
 	const bool onOwnWorker = hasWorker && pthread_equal(worker, pthread_self());
 	if (onOwnWorker)
 	{
-		((AEWorkerState *)pthread_getspecific(AEWorkerKey))->orphaned = true;
+		AEWorkerState *state = pthread_getspecific(AEWorkerKey);
+		state->stopped = true;
+		state->orphaned = true;
 		pthread_detach(worker);
 	}
 	else if (hasWorker)
