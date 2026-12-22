@@ -314,13 +314,12 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
     if (appNum == nil && [effApp isEqualToString:@"NSAppearanceNameDarkAqua"])
         return NULL;
     uint16_t targetApp = (appNum != nil) ? [appNum unsignedShortValue] : 0;
-    if (matchedAppearance != NULL)
-        *matchedAppearance = (appNum != nil) ? effApp : @"NSAppearanceNameAqua";
 
     const CUICarFacetAttr *attrs = (const CUICarFacetAttr *)[facetData bytes];
     size_t attrCount = [facetData length] / sizeof(CUICarFacetAttr);
 
     int bestScore = -1;
+    uint16_t bestApp = 0;
     CGColorRef bestColor = NULL;
     CUIBomReader reader;
     BOOL readerOpen = NO;
@@ -337,12 +336,21 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
             if (cg != NULL) {
                 if (bestColor != NULL) CGColorRelease(bestColor);
                 bestColor = cg; bestScore = score;
+                bestApp = (_slotAppearance >= 0) ? _renditions[i].tokens[_slotAppearance] : 0;
             }
         }
         free(buf);
     }
     if (readerOpen)
         cui_bom_close(&reader);
+    if (matchedAppearance != NULL && bestColor != NULL) {
+        // Report the appearance of the rendition used, so an appearance-0 fallback is not DarkAqua.
+        NSString *matched = @"NSAppearanceNameAqua";
+        for (NSString *key in _appearanceKeys) {
+            if ([[_appearanceKeys objectForKey:key] unsignedShortValue] == bestApp) { matched = key; break; }
+        }
+        *matchedAppearance = matched;
+    }
     return bestColor;
 }
 
