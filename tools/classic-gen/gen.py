@@ -69,6 +69,10 @@ def guess_reason(kind, body):
     return "; ".join(why) or None
 
 
+# libyaml's parser, where PyYAML was built with it: the same safe subset, several times faster than the Python one
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load(defs, strict=False):
     """Return (entries, guessed): entries are dicts {kind, body, file, filt}. strict (an in-tree declaration file): an entry that
     names no kind, or that the guess rules would drop, is an error, not skipped."""
@@ -76,7 +80,9 @@ def load(defs, strict=False):
     if strict and not os.path.isfile(defs):
         sys.exit("classic-gen: %s: import declaration file not found" % defs)
     for path in [defs] if os.path.isfile(defs) else sorted(glob.glob(os.path.join(defs, "*.yaml"))):
-        for e in yaml.safe_load(open(path)) or []:
+        with open(path) as f:
+            doc = yaml.load(f, Loader=YAML_LOADER)
+        for e in doc or []:
             kind = next((k for k in KINDS if k in e), None)
             if kind is None or not isinstance(e[kind], dict):
                 if strict:
