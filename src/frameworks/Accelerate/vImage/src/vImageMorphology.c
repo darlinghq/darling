@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_morphology.c.
 // Dilate, erode, max and min, as declared in the SDK's vImage Morphology.h. The arithmetic, edges, flags and errors
 // follow guest probe G-XM65 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to match).
 // Only pixels inside the source take part. Where Apple's library crashes on NULL, the error is
@@ -86,6 +89,9 @@ static inline void store_float(uint8_t *p, float value) {
     memcpy(p, &value, sizeof(value));
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_morphology.c.
 // Errors in Apple's order. *work is set when there is something to filter or to size. An offset is added without a
 // range check of its own, so a "negative" one that wraps around is accepted, as Apple's library accepts -1.
 static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *dest, vImagePixelCount offsetX,
@@ -166,6 +172,9 @@ morphology(const vImage_Buffer *src, const vImage_Buffer *dest, vImagePixelCount
             ptrdiff_t x0, x1;
             window(cx, radiusX, srcWidth, &x0, &x1);
             const bool arm = x >= fused && x < scalar;
+            // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+            // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+            // only (guest probe G-XM65). Tests of this file: tests/src/vimage_morphology.c.
             // Apple's right edge of the ARGBFFFF forms
             const bool rightEdge = isFloat && channels == 4 && cx >= (ptrdiff_t)radiusX &&
                                    (ptrdiff_t)radiusX >= srcWidth - cx;
@@ -250,6 +259,9 @@ extrema(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, v
         return error;
     const size_t pixel = channels * (isFloat ? sizeof(float) : 1), size = isFloat ? sizeof(float) : 1;
     if (flags & kvImageGetTempBufferSize) {
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+        // only (guest probe G-XM65). Tests of this file: tests/src/vimage_morphology.c.
         // Apple's size: (height + 8 * kernel height) rows of (width + kernel width) pixels, and 16 bytes.
         size_t rows, columns, bytes;
         if (__builtin_mul_overflow(kernelHeight, 8, &rows) || __builtin_add_overflow(rows, dest->height, &rows) ||
