@@ -202,6 +202,12 @@ static const struct {
 	{CF_ROW(kVTVideoEncoderList_QualityRating, "QualityRating")},
 	{CF_ROW(kVTVideoEncoderList_SupportedSelectionProperties, "SupportedSelectionProperties")},
 	{CF_ROW(kVTVideoEncoderList_SupportsFrameReordering, "SupportsFrameReordering")},
+	{CF_ROW(kVTHDRPerFrameMetadataGenerationHDRFormatType_DolbyVision, "DolbyVision")},
+	{CF_ROW(kVTHDRPerFrameMetadataGenerationOptionsKey_HDRFormats, "HDRFormats")},
+	{CF_ROW(kVTMotionEstimationSessionCreationOption_Label, "Label")},
+	{CF_ROW(kVTMotionEstimationSessionCreationOption_MotionVectorSize, "MotionVectorSize")},
+	{CF_ROW(kVTMotionEstimationSessionCreationOption_UseMultiPassSearch, "UseMultiPassSearch")},
+	{CF_ROW(kVTMultiPassStorageCreationOption_DoNotDelete, "DoNotDelete")},
 };
 
 int main(void)

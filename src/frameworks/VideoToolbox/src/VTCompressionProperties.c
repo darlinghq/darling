@@ -126,6 +126,12 @@ const CFStringRef kVTSampleAttachmentQualityMetricsKey_ChromaRedMeanSquaredError
 const CFStringRef kVTSampleAttachmentQualityMetricsKey_LumaMeanSquaredError = CFSTR("LumaMeanSquaredError");
 const CFStringRef kVTVideoEncoderSpecification_EncoderID = CFSTR("EncoderID");
 const CFStringRef kVTVideoEncoderSpecification_PreferredEncoderGPURegistryID = CFSTR("PreferredEncoderGPURegistryID");
+VTHDRPerFrameMetadataGenerationHDRFormatType const kVTHDRPerFrameMetadataGenerationHDRFormatType_DolbyVision = CFSTR("DolbyVision");
+const CFStringRef kVTHDRPerFrameMetadataGenerationOptionsKey_HDRFormats = CFSTR("HDRFormats");
+const CFStringRef kVTMotionEstimationSessionCreationOption_Label = CFSTR("Label");
+const CFStringRef kVTMotionEstimationSessionCreationOption_MotionVectorSize = CFSTR("MotionVectorSize");
+const CFStringRef kVTMotionEstimationSessionCreationOption_UseMultiPassSearch = CFSTR("UseMultiPassSearch");
+const CFStringRef kVTMultiPassStorageCreationOption_DoNotDelete = CFSTR("DoNotDelete");
 
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 
