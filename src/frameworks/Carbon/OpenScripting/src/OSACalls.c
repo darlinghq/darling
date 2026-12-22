@@ -32,8 +32,8 @@
 #include <OSAPrivateSelectors.h>
 #include <alloca.h>
 
-// The block is laid out the way Darling's Component Manager reads it (CallComponentCanDo in CarbonCore does the same): paramSize covers
-// the instance and the arguments; on 64-bit machines the instance comes first and the arguments follow in order, on 32-bit ones the
+// The block is laid out as Inside Macintosh: More Macintosh Toolbox, chapter 6, describes it: paramSize counts the bytes of the
+// arguments, without the instance; on 64-bit machines the instance comes first and the arguments follow in order, on 32-bit ones the
 // arguments come last first and the instance follows them.
 static OSAError request(ComponentInstance ci, SInt16 what, const long* args, int count)
 {
@@ -41,7 +41,7 @@ static OSAError request(ComponentInstance ci, SInt16 what, const long* args, int
 
 	params->flags = 0;
 	params->what = what;
-	params->paramSize = (count + 1) * sizeof(long);
+	params->paramSize = count * sizeof(long);
 #if __LP64__
 	params->params[0] = (long) ci;
 	for (int i = 0; i < count; i++)
