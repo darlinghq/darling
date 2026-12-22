@@ -32,6 +32,7 @@ set(libm_sources
 	Source/roundeven.c
 	Source/simd_invert.c
 	Source/simd_identity.c
+	Source/simd_orient.c
 	#Source/nan.c
 	#Source/nanl.c
 	#Source/version_info.c
@@ -449,7 +450,8 @@ set_source_files_properties(Source/PowerPC/floating.c PROPERTIES COMPILE_FLAGS "
 # The same for sincos, made of a sin and a cos of the same argument: GCC turns the pair into a call of sincos
 set_source_files_properties(Source/PowerPC/sincos.c PROPERTIES COMPILE_FLAGS "-fno-builtin-sin -fno-builtin-cos")
 # the simd functions use vector extensions of clang
-list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c)
+list(REMOVE_ITEM libm_ppc_sources Source/simd_invert.c Source/simd_identity.c
+	Source/simd_orient.c)
 
 add_circular(system_m FAT PPC PPC_STRICT
 	PPC_SOURCES ${libm_ppc_sources}
