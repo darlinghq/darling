@@ -96,6 +96,27 @@ const CFStringRef kVTProjectionKind_ParametricImmersive = CFSTR("ParametricImmer
 const CFStringRef kVTProjectionKind_Rectilinear = CFSTR("Rectilinear");
 const CFStringRef kVTViewPackingKind_OverUnder = CFSTR("OverUnder");
 const CFStringRef kVTViewPackingKind_SideBySide = CFSTR("SideBySide");
+const CFStringRef kVTProfileLevel_H263_Profile0_Level10 = CFSTR("H263_Profile0_Level10");
+const CFStringRef kVTProfileLevel_H263_Profile0_Level45 = CFSTR("H263_Profile0_Level45");
+const CFStringRef kVTProfileLevel_H263_Profile3_Level45 = CFSTR("H263_Profile3_Level45");
+const CFStringRef kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel = CFSTR("H264_ConstrainedBaseline_AutoLevel");
+const CFStringRef kVTProfileLevel_H264_ConstrainedHigh_AutoLevel = CFSTR("H264_ConstrainedHigh_AutoLevel");
+const CFStringRef kVTProfileLevel_H264_Extended_AutoLevel = CFSTR("H264_Extended_AutoLevel");
+const CFStringRef kVTProfileLevel_HEVC_Main42210_AutoLevel = CFSTR("HEVC_Main42210_AutoLevel");
+const CFStringRef kVTProfileLevel_HEVC_Monochrome10_AutoLevel = CFSTR("HEVC_Monochrome10_AutoLevel");
+const CFStringRef kVTProfileLevel_HEVC_Monochrome_AutoLevel = CFSTR("HEVC_Monochrome_AutoLevel");
+const CFStringRef kVTProfileLevel_MP4V_AdvancedSimple_L0 = CFSTR("MP4V_AdvancedSimple_L0");
+const CFStringRef kVTProfileLevel_MP4V_AdvancedSimple_L1 = CFSTR("MP4V_AdvancedSimple_L1");
+const CFStringRef kVTProfileLevel_MP4V_AdvancedSimple_L2 = CFSTR("MP4V_AdvancedSimple_L2");
+const CFStringRef kVTProfileLevel_MP4V_AdvancedSimple_L3 = CFSTR("MP4V_AdvancedSimple_L3");
+const CFStringRef kVTProfileLevel_MP4V_AdvancedSimple_L4 = CFSTR("MP4V_AdvancedSimple_L4");
+const CFStringRef kVTProfileLevel_MP4V_Main_L2 = CFSTR("MP4V_Main_L2");
+const CFStringRef kVTProfileLevel_MP4V_Main_L3 = CFSTR("MP4V_Main_L3");
+const CFStringRef kVTProfileLevel_MP4V_Main_L4 = CFSTR("MP4V_Main_L4");
+const CFStringRef kVTProfileLevel_MP4V_Simple_L0 = CFSTR("MP4V_Simple_L0");
+const CFStringRef kVTProfileLevel_MP4V_Simple_L1 = CFSTR("MP4V_Simple_L1");
+const CFStringRef kVTProfileLevel_MP4V_Simple_L2 = CFSTR("MP4V_Simple_L2");
+const CFStringRef kVTProfileLevel_MP4V_Simple_L3 = CFSTR("_MP4V_Simple_L3");
 
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 
