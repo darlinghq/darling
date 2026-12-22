@@ -116,6 +116,20 @@ static const struct {
 	{ROW(AVPlayerRateDidChangeReasonSetRateFailed, @"AVPlayerRateDidChangeReasonSetRateFailed")},
 	{ROW(AVPlayerWaitingDuringInterstitialEventReason, @"AVPlayerWaitingDuringInterstitialEventReason")},
 	{ROW(AVPlayerWaitingForCoordinatedPlaybackReason, @"AVPlayerWaitingForCoordinatedPlaybackReason")},
+	{ROW(AVCaptureInputPortFormatDescriptionDidChangeNotification, @"AVCaptureInputPortFormatDescriptionDidChangeNotification")},
+	{ROW(AVCaptureReactionTypeBalloons, @"ReactionBalloons")},
+	{ROW(AVCaptureReactionTypeConfetti, @"ReactionConfetti")},
+	{ROW(AVCaptureReactionTypeFireworks, @"ReactionFireworks")},
+	{ROW(AVCaptureReactionTypeHeart, @"ReactionHeart")},
+	{ROW(AVCaptureReactionTypeLasers, @"ReactionLasers")},
+	{ROW(AVCaptureReactionTypeRain, @"ReactionRain")},
+	{ROW(AVCaptureReactionTypeThumbsDown, @"ReactionThumbsDown")},
+	{ROW(AVCaptureReactionTypeThumbsUp, @"ReactionThumbsUp")},
+	{ROW(AVCaptureSceneMonitoringStatusNotEnoughLight, @"AVCaptureSceneMonitoringStatusNotEnoughLight")},
+	{ROW(AVCaptureSessionInterruptionEndedNotification, @"AVCaptureSessionInterruptionEndedNotification")},
+	{ROW(AVCaptureSessionWasInterruptedNotification, @"AVCaptureSessionWasInterruptedNotification")},
+	{ROW(AVSpatialCaptureDiscomfortReasonNotEnoughLight, @"AVSpatialCaptureDiscomfortReasonNotEnoughLight")},
+	{ROW(AVSpatialCaptureDiscomfortReasonSubjectTooClose, @"AVSpatialCaptureDiscomfortReasonSubjectTooClose")},
 };
 
 #define NUMBER_ROW(constant, expected) #constant, &constant, expected
