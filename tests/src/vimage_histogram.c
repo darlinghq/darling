@@ -1,8 +1,8 @@
 // CFLAGS: -framework Accelerate
 // Copyright (C) 2026 Darling developers
 //
-// The histogram functions of vImage. Flags, errors and the order of the checks are those guest
-// probe G-XM65 saw in Apple's library (arm64).
+// The histogram functions of vImage. The pinned hashes are those of guest probe G-XM65: what Apple's library (arm64)
+// gives for the inputs this file rebuilds.
 // Marker: vimage_histogram_7c3e.
 #include <Accelerate/Accelerate.h>
 #include <math.h>
@@ -160,12 +160,72 @@ static void fill(const Image *m, uint64_t seed, bool wild) {
                 put(m, x, y, c, random_value(ISF(m->fn), wild));
 }
 
+// The designed images: each pixel holds one of a short list of levels.
+static size_t design_levels(int design, int *levels) {
+    static const int lists[9][7][2] = { [1] = { { 10, 1 }, { 20, 2 }, { 30, 3 }, { 200, 10 } },
+                                        [2] = { { 77, 12 } },
+                                        [3] = { { 100, 5 }, { 101, 5 } },
+                                        [4] = { { 0, 50 }, { 255, 50 } },
+                                        [5] = { { 5, 900 }, { 6, 50 }, { 7, 49 }, { 250, 1 } },
+                                        [6] = { { 3, 1 }, { 40, 1 }, { 41, 1 }, { 90, 1 }, { 128, 1 }, { 129, 1 },
+                                                { 254, 1 } } };
+    size_t n = 0;
+    if (design == 0 || design == 7) {
+        for (n = 0; n < (design ? 256 : 100); n++)
+            levels[n] = (int)n;
+    } else if (design < 7) {
+        for (int i = 0; i < 7; i++)
+            for (int k = 0; k < lists[design][i][1]; k++)
+                levels[n++] = lists[design][i][0];
+    } else {
+        rnd_seed(8100);
+        for (n = 0; n < 1000; n++)
+            levels[n] = design == 9 ? (int)(n % 9) : (int)(rnd() % 256);
+    }
+    return n;
+}
+
+static Image design_image(int fn, int design, float lo, float hi) {
+    static const float edges[9] = { -0.5f, 0.0f, 0.25f, 1.0f, 1.5f, NAN, -0.0f, 0.5f, 1.0f };
+    int levels[1000];
+    const size_t n = design_levels(design, levels);
+    const size_t w = n <= 100 ? n : n == 256 ? 64 : 100;
+    Image m = image(fn, w, (n + w - 1) / w, 0);
+    for (size_t y = 0; y < m.b.height; y++)
+        for (size_t x = 0; x < w; x++)
+            for (int c = 0; c < CHANNELS(fn); c++) {
+                const int level = levels[(y * w + x + 7 * c) % n];
+                uint32_t v = (uint32_t)level;
+                if (ISF(fn) && design == 9)
+                    v = isnan(edges[level]) ? 0x7fc00000 : bits_of(lo + edges[level] * (hi - lo));
+                else if (ISF(fn))
+                    v = bits_of(lo + (float)level / 255.0f * (hi - lo));
+                put(&m, x, y, c, v);
+            }
+    return m;
+}
+
 // ---- the probe's hashes
 
 #define FNV_START 1469598103934665603ULL
 static uint64_t fnv(uint64_t h, uint32_t v) {
     for (int i = 0; i < 4; i++)
         h = (h ^ ((v >> (8 * i)) & 255)) * 1099511628211ULL;
+    return h;
+}
+
+// Every byte of the destination's area, one outside the region written as 256; those must still hold the sentinel.
+static uint64_t area_hash(const Image *d, bool written) {
+    const size_t used = d->b.width * CHANNELS(d->fn) * ESZ(d->fn);
+    uint64_t h = FNV_START;
+    int spoiled = 0;
+    for (size_t i = 0; i < d->b.rowBytes * d->b.height + TAIL; i++) {
+        const uint8_t byte = ((const uint8_t *)d->b.data)[i];
+        const bool inside = i < d->b.rowBytes * d->b.height && i % d->b.rowBytes < used;
+        spoiled += !(inside && written) && byte != SENTINEL;
+        h = fnv(h, inside && written ? byte : 256);
+    }
+    CHECK(!spoiled, "%d bytes written outside the destination region", spoiled);
     return h;
 }
 
@@ -179,6 +239,132 @@ static uint64_t values_hash(const Image *d, bool alpha) {
                     h = fnv(h, get(d, x, y, c));
     return h;
 }
+
+// ---- the pinned cases
+
+enum { GEOM, DATA, MAP };
+typedef struct {
+    int fn, kind, index, w, h, design, desired, percent, n;
+    uint32_t lo, hi;
+    uint64_t colour, alpha;
+} Pin;
+
+static const Pin pins[] = {
+    {  0, DATA,  1,    1, 1, 0, 0, 0,  256, 0x00000000, 0x3f800000, 0x5a40d204ddf883f2ULL, 0x0000000000000000ULL },
+    {  0, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xdd37cd60c158d982ULL, 0x0000000000000000ULL },
+    {  0, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xe8de750cabeec600ULL, 0x0000000000000000ULL },
+    {  0, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xdce007c163b99482ULL, 0x0000000000000000ULL },
+    {  1, DATA,  1,  131, 33, 0, 0, 0,    1, 0xbf800000, 0x40400000, 0xdca6717d0bc95410ULL, 0x0000000000000000ULL },
+    {  1, DATA,  5,  131, 33, 0, 0, 0,    2, 0x3dcccccd, 0x3f333333, 0xc8db829392124ed5ULL, 0x0000000000000000ULL },
+    {  1, DATA,  8,  131, 33, 0, 0, 0,  256, 0x3dcccccd, 0x3f333333, 0xae28733f4ae8652fULL, 0x0000000000000000ULL },
+    {  1, DATA, 12,  131, 33, 1, 0, 0,    4, 0x00000000, 0x3f800000, 0x032fed24cd9b0eefULL, 0x0000000000000000ULL },
+    {  1, DATA, 13,  131, 33, 1, 0, 0,  256, 0x00000000, 0x3f800000, 0x029d11eef876e92fULL, 0x0000000000000000ULL },
+    {  1, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x120d2f7c76daa400ULL, 0x0000000000000000ULL },
+    {  1, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x1f04645474446000ULL, 0x0000000000000000ULL },
+    {  1, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x4f97a177733b2482ULL, 0x0000000000000000ULL },
+    {  2, DATA,  1,    1, 1, 0, 0, 0,  256, 0x00000000, 0x3f800000, 0xab5878fda0114613ULL, 0x0000000000000000ULL },
+    {  2, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xb9e4f7b6e6ecd60dULL, 0x0000000000000000ULL },
+    {  2, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x6edef4c011686803ULL, 0x0000000000000000ULL },
+    {  2, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xbf3abd7a75a0ae03ULL, 0x0000000000000000ULL },
+    {  3, DATA,  1,  131, 33, 0, 0, 0,    1, 0xbf800000, 0x40400000, 0xb7ca17530bce0ee3ULL, 0x0000000000000000ULL },
+    {  3, DATA,  5,  131, 33, 0, 0, 0,    2, 0x3dcccccd, 0x3f333333, 0xb3c4de43b892077aULL, 0x0000000000000000ULL },
+    {  3, DATA,  8,  131, 33, 0, 0, 0,  256, 0x3dcccccd, 0x3f333333, 0xb78c8d7754098c6fULL, 0x0000000000000000ULL },
+    {  3, DATA, 12,  131, 33, 1, 0, 0,    4, 0x00000000, 0x3f800000, 0xc362495dd3df9f8fULL, 0x0000000000000000ULL },
+    {  3, DATA, 13,  131, 33, 1, 0, 0,  256, 0x00000000, 0x3f800000, 0xb5b4eeee3bdbce72ULL, 0x0000000000000000ULL },
+    {  3, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xff19614435c0d30bULL, 0x0000000000000000ULL },
+    {  3, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xe8dcad113beb148dULL, 0x0000000000000000ULL },
+    {  3, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc4fa7d7b8bb8a003ULL, 0x0000000000000000ULL },
+    {  4, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x69dd50daf8ab1891ULL, 0x0000000000000000ULL },
+    {  4, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x8304e003d5504cdcULL, 0x0000000000000000ULL },
+    {  4, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x0db9efb288a5c845ULL, 0x0000000000000000ULL },
+    {  4, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x6e31294d16a4c73dULL, 0x0000000000000000ULL },
+    {  4, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x2103cb6e959e050cULL, 0x0000000000000000ULL },
+    {  5, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xb09febad3a3c33cdULL, 0x0000000000000000ULL },
+    {  5, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x05a0bcecd3daefecULL, 0x0000000000000000ULL },
+    {  5, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x777e10af43fb13d6ULL, 0x0000000000000000ULL },
+    {  5, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x569222a047aec51aULL, 0x0000000000000000ULL },
+    {  5, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x3076b27e479c90a4ULL, 0x0000000000000000ULL },
+    {  6, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xa8f867cebb04e383ULL, 0x5ad1f979f7f3fab4ULL },
+    {  6, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x4dddfa32ce8ee99aULL, 0x14df9c0605468023ULL },
+    {  6, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xb2fd53ba5dd454c2ULL, 0x0000000000000000ULL },
+    {  6, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x90f34afc652ae23cULL, 0x0000000000000000ULL },
+    {  6, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc275b33b4f17222bULL, 0x0000000000000000ULL },
+    {  7, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x1a19fe846e57f83eULL, 0xe52b4a4a387ea2b5ULL },
+    {  7, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xfaed3637ed127389ULL, 0x3a5e6090363ffd0fULL },
+    {  7, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xf5a41cbc684cad96ULL, 0x0000000000000000ULL },
+    {  7, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x3c123876c0770c0fULL, 0x0000000000000000ULL },
+    {  7, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xe880ab429d74e1c3ULL, 0x0000000000000000ULL },
+    {  7, MAP, 13,    0, 0, 9, 0, 0,  256, 0xbf800000, 0x40400000, 0x54cd1dcaffecf5a4ULL, 0x6c665899d49bc7d8ULL },
+    {  8, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x916eacc8555b76f8ULL, 0x0000000000000000ULL },
+    {  8, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xebbc7514c95ed0c7ULL, 0x0000000000000000ULL },
+    {  8, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xf675d2413da26384ULL, 0x0000000000000000ULL },
+    {  8, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xed32ff246e65ea7bULL, 0x0000000000000000ULL },
+    {  8, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x4df907f6b4856ba8ULL, 0x0000000000000000ULL },
+    {  9, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x7896bfdd93975c88ULL, 0x0000000000000000ULL },
+    {  9, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x7189cd216fd7ff4aULL, 0x0000000000000000ULL },
+    {  9, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x6db39723e881d136ULL, 0x0000000000000000ULL },
+    {  9, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x3ced17002934fc05ULL, 0x0000000000000000ULL },
+    {  9, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x41a70861d7c8518bULL, 0x0000000000000000ULL },
+    { 10, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x954ef322e8d24d8aULL, 0xad78b368f0c73996ULL },
+    { 10, DATA,  1,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x3f0e9395589389f9ULL, 0x41312fc66b80bb55ULL },
+    { 10, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc7c0482331de8810ULL, 0x3e83d556a8848cf7ULL },
+    { 10, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x0e7854b6dd540cddULL, 0x0000000000000000ULL },
+    { 10, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x948956e51f38ae9eULL, 0x0000000000000000ULL },
+    { 10, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xd405a6e1c56b79faULL, 0x0000000000000000ULL },
+    { 11, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x86e6b02f0b3cccb0ULL, 0x7da995cf26169d5cULL },
+    { 11, DATA,  1,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc0769887c9b2d811ULL, 0x227580c838ec1526ULL },
+    { 11, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x32076ffb80d57fdeULL, 0xb9670c6b3f5f4cacULL },
+    { 11, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xa68e1b5fdfca6c28ULL, 0x0000000000000000ULL },
+    { 11, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xab9e09a022ec7a2dULL, 0x0000000000000000ULL },
+    { 11, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xe9c5b736bf191c83ULL, 0x0000000000000000ULL },
+    { 12, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xfbea1478d844c260ULL, 0x0000000000000000ULL },
+    { 12, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xa0ecf2f56e327379ULL, 0x0000000000000000ULL },
+    { 12, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x3e9e2dac0114ce8bULL, 0x0000000000000000ULL },
+    { 12, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x8cd4e79f5661f186ULL, 0x0000000000000000ULL },
+    { 12, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x12f135bcc2ab23d8ULL, 0x0000000000000000ULL },
+    { 13, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x00673e5190cd23ccULL, 0x0000000000000000ULL },
+    { 13, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x9ccfcb82306faee3ULL, 0x0000000000000000ULL },
+    { 13, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x5f83a3e4239694f3ULL, 0x0000000000000000ULL },
+    { 13, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x50361d2d72c71996ULL, 0x0000000000000000ULL },
+    { 13, MAP,  2,    0, 0, 2, 0, 0,  256, 0x00000000, 0x3f800000, 0x8c4f71b464693d03ULL, 0x0000000000000000ULL },
+    { 14, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xcd820f558437a17aULL, 0x4ac8a7754fa2af96ULL },
+    { 14, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x77aeb8f4fccfe62cULL, 0x350ce78f697f0270ULL },
+    { 14, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xf129d966f75a40baULL, 0x0000000000000000ULL },
+    { 14, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x02a1799c598a70e6ULL, 0x0000000000000000ULL },
+    { 14, GEOM,  4,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x832cb29853cd1be3ULL, 0x0000000000000000ULL },
+    { 14, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x0eb0ce041c6f8d6cULL, 0x0000000000000000ULL },
+    { 15, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x830e1c59d0b0587aULL, 0x074240a361b5a51fULL },
+    { 15, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x9bc7225a1fcd7123ULL, 0x0000000000000000ULL },
+    { 15, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xdccef164481ec134ULL, 0x0000000000000000ULL },
+    { 15, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x67e0f8489d0e73a5ULL, 0x0000000000000000ULL },
+    { 15, MAP,  2,    0, 0, 2, 0, 0,  256, 0x00000000, 0x3f800000, 0xe975d0a0d89bd803ULL, 0x8c4f71b464693d03ULL },
+    { 16, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xaafe80c0e47cc5c7ULL, 0x0000000000000000ULL },
+    { 16, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x82c401ad3ee34e8fULL, 0x0000000000000000ULL },
+    { 16, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x0a0c907943d4cbb4ULL, 0x0000000000000000ULL },
+    { 16, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x8cd4e79f5661f186ULL, 0x0000000000000000ULL },
+    { 16, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x12f135bcc2ab23d8ULL, 0x0000000000000000ULL },
+    { 17, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x4b7e2c1a9b8fe0edULL, 0x0000000000000000ULL },
+    { 17, DATA,  1,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x9fca281ea0cbdaceULL, 0x0000000000000000ULL },
+    { 17, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x233685184074a013ULL, 0x0000000000000000ULL },
+    { 17, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xfa90b9ecfb744b92ULL, 0x0000000000000000ULL },
+    { 17, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc239bdc95df1852fULL, 0x0000000000000000ULL },
+    { 17, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x37238e75b12367caULL, 0x0000000000000000ULL },
+    { 17, MAP, 33,    0, 0, 0, 0, 2, 1024, 0x00000000, 0x3f800000, 0x29a6e109887a0411ULL, 0x0000000000000000ULL },
+    { 18, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xfe90cf337f505dbbULL, 0xc875e8d9eeb9e483ULL },
+    { 18, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x9d3cc156a4dd5563ULL, 0x684a9789c3b7f93fULL },
+    { 18, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x339f2eb270a16cc5ULL, 0x0000000000000000ULL },
+    { 18, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x02a1799c598a70e6ULL, 0x0000000000000000ULL },
+    { 18, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x4d430a836a48115cULL, 0x0000000000000000ULL },
+    { 19, DATA,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x5c02624dc5690bf4ULL, 0x3c3344d43c73e330ULL },
+    { 19, DATA,  1,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x76acdcd0064a77d8ULL, 0x430edf29ae3f5fb3ULL },
+    { 19, DATA,  2,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x646fb3f1bfd7fb64ULL, 0xcaeab83b466679f9ULL },
+    { 19, GEOM,  0,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0x7124f419274dc31dULL, 0x0000000000000000ULL },
+    { 19, GEOM,  3,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xfa773c7d2f0ad625ULL, 0x0000000000000000ULL },
+    { 19, GEOM,  9,    0, 0, 0, 0, 0,    0, 0x00000000, 0x3f800000, 0xc056df10300cd945ULL, 0x0000000000000000ULL },
+};
+
+static const unsigned PERCENT[12][2] = { { 0, 0 },   { 1, 1 },   { 10, 10 }, { 0, 50 },  { 50, 0 },  { 25, 75 },
+                                         { 50, 50 }, { 60, 60 }, { 99, 0 },  { 100, 0 }, { 101, 0 }, { 33, 33 } };
 
 static vImagePixelCount desired_counts[4][1024], counts[4][1100];
 
@@ -221,6 +407,89 @@ static Args arguments(vImage_Buffer *src, vImage_Buffer *dest) {
     a.countsArray = countsArray;
     a.desiredArray = desiredArray;
     return a;
+}
+
+static uint64_t counts_area_hash(int channels, unsigned n) {
+    uint64_t h = FNV_START;
+    for (int c = 0; c < 4; c++)
+        for (unsigned i = 0; i < 1100 * 8; i++) {
+            const uint64_t v = c < channels && i / 8 < n ? counts[c][i / 8] : 0;
+            h = fnv(h, c < channels && i / 8 < n ? (uint32_t)(v >> (8 * (i % 8))) & 255 : 256);
+        }
+    return h;
+}
+
+static void check_pin(const Pin *p) {
+    const int fn = p->fn, channels = CHANNELS(fn);
+    const float lo = float_of(p->lo), hi = float_of(p->hi);
+    static const int geom[10][5] = { { 13, 5, 13, 5, 0 }, { 13, 5, 13, 5, 48 }, { 13, 5, 13, 5, 3 },
+                                     { 9, 3, 21, 7, 0 },  { 13, 5, 12, 5, 0 },  { 13, 5, 13, 4, 0 },
+                                     { 0, 0, 13, 5, 0 },  { 13, 0, 13, 5, 0 },  { 1, 1, 1, 1, 0 },
+                                     { 1, 9, 1, 9, 0 } };
+    Image src, dest;
+    vImage_Error want = kvImageNoError;
+    int desired = p->desired;
+    unsigned n = 256;
+    if (p->kind == GEOM) {
+        const int *g = geom[p->index];
+        src = image(fn, g[2], g[3], 0);
+        dest = image(fn, g[0], g[1], g[4] == 3 ? 3 * ESZ(fn) : g[4]);
+        fill(&src, 9000 + g[0] + 131 * g[1], false);
+        if (OP(fn) != CALC && (g[0] > g[2] || g[1] > g[3]))
+            want = kvImageRoiLargerThanInputBuffer;
+        desired = 0;
+    } else if (p->kind == DATA) {
+        const bool calc = OP(fn) == CALC;
+        src = image(fn, calc ? p->w : 131, calc ? p->h : 17, 0);
+        dest = image(fn, src.b.width, src.b.height, 0);
+        fill(&src, (calc ? 8000 : 8200) + p->index, calc ? p->design : p->index == 2);
+        desired = 4;
+        if (calc)
+            n = p->n;
+    } else {
+        src = design_image(fn, p->design, lo, hi);
+        dest = image(fn, src.b.width, src.b.height, 0);
+        n = p->n;
+    }
+    set_desired(desired, n, &src, lo, hi);
+    Args a = arguments(&src.b, &dest.b);
+    a.n = n;
+    a.lo = lo;
+    a.hi = hi;
+    unsigned low[4] = { 10, 10, 10, 10 }, high[4] = { 10, 10, 10, 10 };
+    if (p->kind == MAP && OP(fn) == ENDS)
+        for (int c = 0; c < 4; c++) {
+            low[c] = PERCENT[(p->percent + c) % 12][0];
+            high[c] = PERCENT[(p->percent + c) % 12][1];
+        }
+    a.low = low;
+    a.high = high;
+
+    const vImage_Error rc = call(fn, &a);
+    CHECK(rc == want, "%s_%s: %zd", OPS[OP(fn)], TYPES[TYPE(fn)], rc);
+    uint64_t colour, alpha = 0;
+    if (OP(fn) == CALC) {
+        const unsigned bins = ISF(fn) ? n : 256;
+        if (p->kind == DATA) {
+            colour = FNV_START;
+            for (int c = 0; c < channels; c++)
+                for (unsigned b = 0; b < bins; b++)
+                    colour = fnv(colour, (uint32_t)counts[c][b]);
+        } else {
+            colour = counts_area_hash(channels, bins);
+        }
+    } else if (p->kind == GEOM) {
+        colour = area_hash(&dest, rc == kvImageNoError);
+    } else {
+        area_hash(&dest, true);
+        colour = values_hash(&dest, false);
+        if (channels == 4)
+            alpha = values_hash(&dest, true);
+    }
+    CHECK(colour == p->colour && alpha == p->alpha, "%s_%s kind %d case %d: %016llx %016llx", OPS[OP(fn)],
+          TYPES[TYPE(fn)], p->kind, p->index, (unsigned long long)colour, (unsigned long long)alpha);
+    free(src.b.data);
+    free(dest.b.data);
 }
 
 // ---- flags, errors, temp buffers and in place
@@ -487,6 +756,8 @@ static void check_ends_in_levels(void) {
 }
 
 int main(void) {
+    for (unsigned i = 0; i < sizeof(pins) / sizeof(pins[0]); i++)
+        check_pin(&pins[i]);
     for (int fn = 0; fn < NFN; fn++) {
         check_errors(fn);
         if (OP(fn) == CALC) {
