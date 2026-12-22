@@ -82,6 +82,11 @@ static int parse_mvhd(const uint8_t *data, size_t length,
     }
     if (timescale == 0 || timescale > INT32_MAX)
         return QT_MOV_BAD_TIMESCALE;
+    /* The preferred volume follows the preferred rate (QTFF, Movie Header
+     * Atoms). */
+    size_t volume = version == 0 ? 24 : 36;
+    found.preferred_volume =
+        (int16_t)(((uint16_t)data[volume] << 8) | data[volume + 1]);
     found.timescale = timescale;
     found.version = version;
     *info = found;
@@ -718,6 +723,7 @@ static int chunk_order(const void *a, const void *b)
  */
 static int build_pcm_plan(struct span file,
                           const struct pcm_layout *layout,
+                          int in_mdat,
                           struct pcm_chunk **result)
 {
     size_t n = layout->chunks;
@@ -786,9 +792,9 @@ static int build_pcm_plan(struct span file,
             break;
         }
 
-        int found = 0;
+        int found = !in_mdat;
 
-        while (atom_offset < file.n) {
+        while (in_mdat && atom_offset < file.n) {
             const uint8_t *type;
             struct span body;
             size_t total;
@@ -851,7 +857,7 @@ static int prepare_pcm(const void *data, size_t length,
 
     struct span file = { data, length };
 
-    return build_pcm_plan(file, layout, chunks);
+    return build_pcm_plan(file, layout, 1, chunks);
 }
 
 /* Preserve the private contiguous-region query's original meaning. */
@@ -923,6 +929,39 @@ int qt_mov_load_pcm(const void *data, size_t length,
         return QT_MOV_PCM_INVALID_ARGUMENT;
 
     PCM_TRY(prepare_pcm(data, length, &layout, &chunks));
+
+    void *buffer = malloc(layout.info.byte_count);
+
+    if (!buffer) {
+        free(chunks);
+        return QT_MOV_PCM_NO_MEMORY;
+    }
+
+    copy_pcm_plan(data, buffer, chunks, layout.chunks);
+
+    free(chunks);
+
+    *pcm = buffer;
+    *info = layout.info;
+
+    return QT_MOV_PCM_OK;
+}
+
+int qt_mov_load_split_pcm(const void *movie, size_t movie_length,
+                          const void *data, size_t data_length,
+                          void **pcm, struct qt_mov_pcm_info *info)
+{
+    struct pcm_layout layout;
+    struct pcm_chunk *chunks;
+
+    if (!movie || !data || !pcm || !info)
+        return QT_MOV_PCM_INVALID_ARGUMENT;
+
+    PCM_TRY(locate(movie, movie_length, &layout));
+
+    struct span file = { data, data_length };
+
+    PCM_TRY(build_pcm_plan(file, &layout, 0, &chunks));
 
     void *buffer = malloc(layout.info.byte_count);
 
