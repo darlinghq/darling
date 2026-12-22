@@ -352,6 +352,10 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 endif()
 
+# tools/uninstall on fake installations
+add_test(NAME uninstall_script
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
+
 if (DEBIAN_PACKAGING)
 	set(COMPONENTS_DEFAULT "all")
 else()
@@ -518,5 +522,6 @@ if(NOT DEBIAN_PACKAGING)
 endif(NOT DEBIAN_PACKAGING)
 
 add_custom_target(uninstall
-	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall
-	COMMENT "Uninstall Darling and kernel module")
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall "${CMAKE_INSTALL_PREFIX}"
+	COMMENT "Uninstall Darling and kernel module"
+	VERBATIM)
