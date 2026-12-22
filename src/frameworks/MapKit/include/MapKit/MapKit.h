@@ -26,6 +26,7 @@
 #import <MapKit/MKMapConfiguration.h>
 #import <MapKit/MKPointOfInterestCategory.h>
 #import <MapKit/MKPointOfInterestFilter.h>
+#import <MapKit/MKStandardMapConfiguration.h>
 #import <MapKit/MKLookAroundViewController.h>
 
 #import <MapKit/CAAnimationDelegate.h>

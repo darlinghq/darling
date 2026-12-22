@@ -231,6 +231,62 @@ static void test_point_of_interest_filter(void)
     }
 }
 
+static id archive_round_trip(id object, Class cls)
+{
+    NSError *err = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:object requiringSecureCoding:YES error:&err];
+    CHECK(data != nil && err == nil);
+    id decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:cls fromData:data error:&err];
+    CHECK(decoded != nil && err == nil);
+    return decoded;
+}
+
+static void test_standard_map_configuration(void)
+{
+    @autoreleasepool {
+        CHECK(MKStandardMapEmphasisStyleDefault == 0);
+        CHECK(MKStandardMapEmphasisStyleMuted == 1);
+
+        MKStandardMapConfiguration *config = [[[MKStandardMapConfiguration alloc] init] autorelease];
+        CHECK([config isKindOfClass:[MKMapConfiguration class]]);
+        CHECK(config.elevationStyle == MKMapElevationStyleFlat);
+        CHECK(config.emphasisStyle == MKStandardMapEmphasisStyleDefault);
+        CHECK(config.pointOfInterestFilter == nil);
+        CHECK(!config.showsTraffic);
+        CHECK([[[MKStandardMapConfiguration new] autorelease] isEqual:config]);
+
+        MKStandardMapConfiguration *elevated = [[[MKStandardMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic] autorelease];
+        CHECK(elevated.elevationStyle == MKMapElevationStyleRealistic);
+        CHECK(elevated.emphasisStyle == MKStandardMapEmphasisStyleDefault);
+        MKStandardMapConfiguration *muted = [[[MKStandardMapConfiguration alloc] initWithEmphasisStyle:MKStandardMapEmphasisStyleMuted] autorelease];
+        CHECK(muted.elevationStyle == MKMapElevationStyleFlat);
+        CHECK(muted.emphasisStyle == MKStandardMapEmphasisStyleMuted);
+        MKStandardMapConfiguration *both = [[[MKStandardMapConfiguration alloc] initWithElevationStyle:MKMapElevationStyleRealistic emphasisStyle:MKStandardMapEmphasisStyleMuted] autorelease];
+        CHECK(both.elevationStyle == MKMapElevationStyleRealistic);
+        CHECK(both.emphasisStyle == MKStandardMapEmphasisStyleMuted);
+        CHECK(![config isEqual:elevated]);
+        CHECK(![config isEqual:muted]);
+
+        both.showsTraffic = YES;
+        both.pointOfInterestFilter = MKPointOfInterestFilter.filterExcludingAllCategories;
+        MKStandardMapConfiguration *copy = [[both copy] autorelease];
+        CHECK(copy != both);
+        CHECK([copy isMemberOfClass:[MKStandardMapConfiguration class]]);
+        CHECK([copy isEqual:both] && [copy hash] == [both hash]);
+        copy.showsTraffic = NO;
+        CHECK(![copy isEqual:both]);
+        copy.showsTraffic = YES;
+        copy.pointOfInterestFilter = nil;
+        CHECK(![copy isEqual:both]);
+        CHECK(![both isEqual:copy]);
+
+        MKStandardMapConfiguration *decoded = archive_round_trip(both, [MKStandardMapConfiguration class]);
+        CHECK([decoded isEqual:both]);
+        CHECK(decoded.showsTraffic);
+        CHECK([decoded.pointOfInterestFilter isEqual:MKPointOfInterestFilter.filterExcludingAllCategories]);
+    }
+}
+
 static void test_lookaround_view_controller(void)
 {
     @autoreleasepool {
@@ -340,6 +396,7 @@ int main(void)
 {
     test_map_configuration();
     test_point_of_interest_filter();
+    test_standard_map_configuration();
     test_lookaround_view_controller();
     if (failures == 0) {
         printf("PASS\n");
