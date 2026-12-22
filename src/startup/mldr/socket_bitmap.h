@@ -41,10 +41,11 @@ typedef struct socket_bitmap {
 int socket_bitmap_get(socket_bitmap_t* bitmap);
 void socket_bitmap_put(socket_bitmap_t* bitmap, int socket);
 
-// Duplicates `fd` onto a descriptor number from the bitmap and returns it, or -1 on
-// failure. `fd` itself is left open. A number that is already in use, for example by
+// Duplicates `fd` onto a descriptor number from the bitmap and returns it. `fd` itself
+// is left open. A number that is already in use, for example by
 // a native library, is never replaced. If `fd` already is on the slot, `fd` itself is
 // returned, so callers close the original only when the result differs from it.
+// When the bitmap has no number left, the result is one above its range, or `fd` itself.
 int socket_bitmap_place(socket_bitmap_t* bitmap, int fd);
 
 // Called around fork() so that the child gets a consistent copy of the bitmap
