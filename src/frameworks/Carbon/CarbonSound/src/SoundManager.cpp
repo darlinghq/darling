@@ -1069,8 +1069,9 @@ OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP 
 
 	if (!chan)
 		return paramErr;
-	// Only sampled sound is played; the square-wave and wave-table synthesizers are not available.
-	if (synth != sampledSynth)
+	// Only sampled sound is played; the square-wave and wave-table synthesizers are not available. 0 names no data type: the sound
+	// played on the channel says it (Inside Macintosh: Sound, SndNewChannel).
+	if (synth != sampledSynth && synth != 0)
 		return notEnoughHardwareErr;
 
 	std::shared_ptr<Channel> ch(new Channel);
