@@ -14,7 +14,14 @@ add_framework(Calculate
 
     SOURCES
         src/Calculate.c
+        src/CalculateKeys.m
 
     DEPENDENCIES
         system
+        objc
+        Foundation
 )
+
+# The implementations are written for ARC.
+target_compile_options(Calculate PRIVATE -fobjc-arc)
+target_include_directories(Calculate PRIVATE include)
