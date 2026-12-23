@@ -338,6 +338,8 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME cmake_link_paths
 		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-link-paths.py)
+	add_test(NAME opengl_generated
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/opengl-generated.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME uttype_newer_constants
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
