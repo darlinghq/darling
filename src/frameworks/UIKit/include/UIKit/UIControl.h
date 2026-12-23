@@ -125,5 +125,8 @@ typedef NS_ENUM(NSInteger, UIControlContentVerticalAlignment) {
 	UIControlContentVerticalAlignmentBottom = 2,
 	UIControlContentVerticalAlignmentFill = 3,
 };
+@interface UIControl (UIControlTargets)
+- (nullable NSArray<NSString *> *)actionsForTarget:(nullable id)target forControlEvent:(UIControlEvents)controlEvent;
+@end
 
 NS_ASSUME_NONNULL_END

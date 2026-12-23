@@ -28,6 +28,9 @@ REG = re.compile(r"[DA][0-7]")
 DISPATCHER_EXTRAS = {"SaveA1D1D2", "CCFromD0"}
 
 
+# Types that are pointers to nothing the program may look into: Darling's function gives a native pointer and takes it back as it is. It must
+# not go through cg_ptr, which with 24-bit addressing keeps only the low 24 bits.
+OPAQUE_REFS = {"Movie"}
 CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of that type in use at once
 # Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
 # window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
@@ -333,6 +336,8 @@ class Glue:
                     self.callback(name, upp)
                     used_procif.add(aname)
                     body.append("void *%s = (%s & 0x7F) == 0 ? cb_bind_%s(e, %s) : cg_ptr(e, %s);" % (v, argvar[tname], upp, value, value))
+                elif typ in OPAQUE_REFS:
+                    body.append("void *%s = (void *)(uintptr_t)%s;" % (v, value))
                 else:
                     body.append("void *%s = cg_ptr(e, %s);" % (v, value))
                 if aname in procout:  # the handle of a userItem is the thunk of the routine the application gave: back to the routine
@@ -614,6 +619,8 @@ class Glue:
             elif ty.is_data_pointer(base) and native:
                 v, c = "args[%d]" % i, "uint32_t"
                 chk["proto"][1][i] = c
+            elif a["type"] in OPAQUE_REFS:
+                v, c = "(void *)(uintptr_t)args[%d]" % i, "void *"
             elif ty.is_data_pointer(base):
                 v, c = "cg_ptr(e, args[%d])" % i, "void *"
             else:
