@@ -138,7 +138,16 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 
 - (void)_hostDidResize:(CGSize)size
 {
-	[self setFrame:CGRectMake(0, 0, size.width, size.height)];
+	if (!CGSizeEqualToSize(size, [self frame].size)) {
+		/* Sizes change at once, so the coordinator is not an animated one. */
+		_UITransition *transition = [[_UITransition alloc] initWithContainer:self from:nil to:nil
+		                                                               style:UIModalPresentationNone animated:NO];
+		[_rootViewController viewWillTransitionToSize:size withTransitionCoordinator:transition];
+		[self setFrame:CGRectMake(0, 0, size.width, size.height)];
+		[self layoutIfNeeded];
+		[transition finishCoordinating];
+		return;
+	}
 	[self layoutIfNeeded];
 }
 

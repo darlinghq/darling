@@ -121,6 +121,8 @@
 		[self viewWillAppear:animated];
 	else
 		[self viewWillDisappear:animated];
+	if (![self shouldAutomaticallyForwardAppearanceMethods])
+		return;
 	for (UIViewController *child in [_childViewControllers copy])
 		if ([[child viewIfLoaded] isDescendantOfView:_view])
 			[child _beginAppearance:appearing animated:animated];
@@ -128,10 +130,15 @@
 
 - (void)_endAppearance:(BOOL)appearing animated:(BOOL)animated
 {
-	if (appearing)
+	if (appearing) {
+		/* The view is in its window and laid out by now. */
+		[self viewIsAppearing:animated];
 		[self viewDidAppear:animated];
-	else
+	} else {
 		[self viewDidDisappear:animated];
+	}
+	if (![self shouldAutomaticallyForwardAppearanceMethods])
+		return;
 	for (UIViewController *child in [_childViewControllers copy])
 		if ([[child viewIfLoaded] isDescendantOfView:_view])
 			[child _endAppearance:appearing animated:animated];
@@ -156,7 +163,13 @@
 	[self _titleChanged];
 }
 - (CGSize)preferredContentSize { return _preferredContentSize; }
-- (void)setPreferredContentSize:(CGSize)size { _preferredContentSize = size; }
+- (void)setPreferredContentSize:(CGSize)size
+{
+	if (CGSizeEqualToSize(size, _preferredContentSize))
+		return;
+	_preferredContentSize = size;
+	[_parentViewController preferredContentSizeDidChangeForChildContentContainer:self];
+}
 
 #pragma mark - Containment
 

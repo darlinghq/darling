@@ -334,8 +334,15 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	UIView *superview = [self superview];
 	UITraitCollection *traits = superview != nil ? [superview traitCollection] : _UIKitSystemTraits();
 	UIViewController *controller = [self _viewController];
-	if (controller != nil)
+	if (controller != nil) {
+		/* The parent's override for this child, then the child's own style. */
+		UITraitCollection *override = [controller _parentOverrideTraits];
+		if (override != nil) {
+			traits = [traits _mutableTraits];
+			[traits _overlay:override];
+		}
 		traits = traitsWithStyle(traits, [controller overrideUserInterfaceStyle]);
+	}
 	return traitsWithStyle(traits, [self overrideUserInterfaceStyle]);
 }
 

@@ -48,6 +48,7 @@ add_framework(UIKitCore
         src/UIBarItems.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIViewControllerAdditions.m
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
