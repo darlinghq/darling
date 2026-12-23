@@ -196,47 +196,10 @@
 	return image;
 }
 
-/* ImageIO's PNG encoder writes only straight-alpha RGBA, so the drawing is
- * copied into such a bitmap first. */
 - (NSData *)PNGDataWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions
 {
 	UIImage *image = [self imageWithActions:actions];
-	CGImageRef source = [image CGImage];
-	if (source == NULL)
-		return nil;
-	size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
-	                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-	CGColorSpaceRelease(space);
-	if (context == NULL)
-		return nil;
-	CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
-	uint8_t *pixels = CGBitmapContextGetData(context);
-	for (size_t i = 0; i < width * height; i++) {
-		uint8_t *p = pixels + i * 4;
-		if (p[3] != 0 && p[3] != 255) {
-			p[0] = (uint8_t)MIN(255, p[0] * 255 / p[3]);
-			p[1] = (uint8_t)MIN(255, p[1] * 255 / p[3]);
-			p[2] = (uint8_t)MIN(255, p[2] * 255 / p[3]);
-		}
-	}
-	CGImageRef straight = NULL;
-	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, width * height * 4, NULL);
-	if (provider != NULL) {
-		CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-		straight = CGImageCreate(width, height, 8, 32, width * 4, rgb, kCGImageAlphaLast | kCGBitmapByteOrder32Big,
-		                         provider, NULL, false, kCGRenderingIntentDefault);
-		CGColorSpaceRelease(rgb);
-		CGDataProviderRelease(provider);
-	}
-	NSData *data = nil;
-	if (straight != NULL) {
-		data = UIImagePNGRepresentation([UIImage imageWithCGImage:straight]);
-		CGImageRelease(straight);
-	}
-	CGContextRelease(context);
-	return data;
+	return image != nil ? UIImagePNGRepresentation(image) : nil;
 }
 
 @end
