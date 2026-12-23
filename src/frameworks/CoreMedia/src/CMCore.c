@@ -28,6 +28,7 @@
 #include <CoreVideo/CoreVideo.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach_time.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -281,14 +282,25 @@ const void *CMAudioFormatDescriptionGetMagicCookie(CMAudioFormatDescriptionRef d
 
 #pragma mark - Block buffers
 
-struct OpaqueCMBlockBuffer {
-	CFRuntimeBase base;
+/* A buffer is a list of segments: a memory block it owns, or a range of a retained buffer (target).
+   Segments are only ever appended, so the offset of a byte in a buffer never changes. */
+struct blockSegment {
+	size_t start;	// offset of the segment in the data of the buffer
+	size_t offset;	// of the data in the memory block or in the target
+	size_t length;
+	CMBlockBufferRef target;
 	void *memory;
 	size_t blockLength;
 	CFAllocatorRef blockAllocator;
 	CMBlockBufferCustomBlockSource source;
 	Boolean hasSource;
-	size_t offset;
+};
+
+struct OpaqueCMBlockBuffer {
+	CFRuntimeBase base;
+	struct blockSegment *segments;
+	size_t count;
+	size_t capacity;
 	size_t dataLength;
 	CMAttachmentStore bearerAttachments;
 };
@@ -296,16 +308,22 @@ struct OpaqueCMBlockBuffer {
 static void blockBufferFinalize(CFTypeRef cf)
 {
 	struct OpaqueCMBlockBuffer *buffer = (struct OpaqueCMBlockBuffer *)cf;
-	if (buffer->memory != NULL) {
-		if (buffer->hasSource) {
-			if (buffer->source.FreeBlock != NULL)
-				buffer->source.FreeBlock(buffer->source.refCon, buffer->memory, buffer->blockLength);
-		} else if (buffer->blockAllocator != kCFAllocatorNull) {
-			CFAllocatorDeallocate(buffer->blockAllocator, buffer->memory);
+	for (size_t i = 0; i < buffer->count; i++) {
+		struct blockSegment *segment = &buffer->segments[i];
+		if (segment->target != NULL)
+			CFRelease(segment->target);
+		if (segment->memory != NULL) {
+			if (segment->hasSource) {
+				if (segment->source.FreeBlock != NULL)
+					segment->source.FreeBlock(segment->source.refCon, segment->memory, segment->blockLength);
+			} else if (segment->blockAllocator != kCFAllocatorNull) {
+				CFAllocatorDeallocate(segment->blockAllocator, segment->memory);
+			}
 		}
+		if (segment->blockAllocator != NULL)
+			CFRelease(segment->blockAllocator);
 	}
-	if (buffer->blockAllocator != NULL)
-		CFRelease(buffer->blockAllocator);
+	free(buffer->segments);
 	CMAttachmentStoreRelease(&buffer->bearerAttachments);
 }
 
@@ -313,55 +331,169 @@ CM_CLASS(CMBlockBuffer_, "CMBlockBuffer", .finalize = blockBufferFinalize)
 
 CFTypeID CMBlockBufferGetTypeID(void) { return CMBlockBuffer_GetTypeID(); }
 
-/* Memory is taken from the custom source, or the block allocator (the default one when NULL), and freed
-   the same way; kCFAllocatorNull frees nothing. Without a memory block, the block is only allocated
-   when asked for (kCMBlockBufferAssureMemoryNowFlag or CMBlockBufferAssureBlockMemory), and one cannot
-   be described without a length. */
+static Boolean reserveSegments(struct OpaqueCMBlockBuffer *buffer, size_t more)
+{
+	if (more <= buffer->capacity - buffer->count)
+		return true;
+	size_t limit = SIZE_MAX / sizeof(*buffer->segments);
+	if (more > limit - buffer->count)
+		return false;
+	size_t needed = buffer->count + more;
+	size_t capacity = buffer->capacity > needed / 2 && buffer->capacity <= limit / 2 ? buffer->capacity * 2 : needed;
+	struct blockSegment *segments = realloc(buffer->segments, capacity * sizeof(*segments));
+	if (segments == NULL)
+		return false;
+	buffer->segments = segments;
+	buffer->capacity = capacity;
+	return true;
+}
+
+/* The caller has reserved the room and checked that the total length does not overflow. */
+static void addSegment(struct OpaqueCMBlockBuffer *buffer, struct blockSegment segment)
+{
+	segment.start = buffer->dataLength;
+	buffer->segments[buffer->count++] = segment;
+	buffer->dataLength += segment.length;
+	if (segment.target != NULL)
+		CFRetain(segment.target);
+}
+
+/* The longest run from an offset that stays in one memory block, found by following references. */
+struct blockPiece {
+	CMBlockBufferRef buffer;	// the last buffer reached, and the offset in its data
+	size_t offset;
+	size_t length;
+	struct blockSegment *block;	// NULL where a reference reaches past the data of its target
+	char *bytes;			// NULL there, and in a block that is not allocated yet
+};
+
+static struct blockPiece pieceAt(CMBlockBufferRef buffer, size_t offset, size_t limit)
+{
+	struct blockSegment *block = NULL;
+	size_t within = 0;
+	while (offset < buffer->dataLength) {
+		/* the last segment that starts at or before the offset */
+		size_t low = 0, high = buffer->count;
+		while (high - low > 1) {
+			size_t middle = low + (high - low) / 2;
+			if (buffer->segments[middle].start <= offset)
+				low = middle;
+			else
+				high = middle;
+		}
+		struct blockSegment *segment = &buffer->segments[low];
+		within = offset - segment->start;
+		if (segment->length - within < limit)
+			limit = segment->length - within;
+		if (segment->target == NULL) {
+			block = segment;
+			break;
+		}
+		offset = segment->offset + within;
+		buffer = segment->target;
+	}
+	char *bytes = block != NULL && block->memory != NULL ? (char *)block->memory + block->offset + within : NULL;
+	return (struct blockPiece){ buffer, offset, limit, block, bytes };
+}
+
+/* Memory is taken from the custom source, or the block allocator, and freed the same way;
+   kCFAllocatorNull frees nothing. A block given without memory is only allocated when asked for. */
+static OSStatus assureSegment(struct blockSegment *segment)
+{
+	if (segment->memory != NULL)
+		return kCMBlockBufferNoErr;
+	if (segment->hasSource)
+		segment->memory = segment->source.AllocateBlock != NULL
+			? segment->source.AllocateBlock(segment->source.refCon, segment->blockLength) : NULL;
+	else
+		segment->memory = CFAllocatorAllocate(segment->blockAllocator, segment->blockLength, 0);
+	return segment->memory != NULL ? kCMBlockBufferNoErr : kCMBlockBufferBlockAllocationFailedErr;
+}
+
 static OSStatus assureMemory(struct OpaqueCMBlockBuffer *buffer)
 {
-	if (buffer->memory != NULL || buffer->blockLength == 0)
-		return kCMBlockBufferNoErr;
-	if (buffer->hasSource)
-		buffer->memory = buffer->source.AllocateBlock != NULL
-			? buffer->source.AllocateBlock(buffer->source.refCon, buffer->blockLength) : NULL;
-	else
-		buffer->memory = CFAllocatorAllocate(buffer->blockAllocator, buffer->blockLength, 0);
-	return buffer->memory != NULL ? kCMBlockBufferNoErr : kCMBlockBufferBlockAllocationFailedErr;
+	OSStatus status = kCMBlockBufferNoErr;
+	for (size_t i = 0; i < buffer->count && status == kCMBlockBufferNoErr; i++) {
+		struct blockSegment *segment = &buffer->segments[i];
+		if (segment->target == NULL) {
+			status = assureSegment(segment);
+			continue;
+		}
+		for (size_t done = 0; done < segment->length && status == kCMBlockBufferNoErr;) {
+			struct blockPiece piece = pieceAt(segment->target, segment->offset + done, segment->length - done);
+			if (piece.block != NULL)
+				status = assureSegment(piece.block);
+			done += piece.length;
+		}
+	}
+	return status;
+}
+
+/* A new buffer without segments; capacity is the number to make room for. */
+static OSStatus newBlockBuffer(CFAllocatorRef structureAllocator, size_t capacity, CMBlockBufferRef *blockBufferOut)
+{
+	if (blockBufferOut == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	*blockBufferOut = NULL;
+	struct OpaqueCMBlockBuffer *buffer = CM_NEW(struct OpaqueCMBlockBuffer *, CMBlockBuffer_, structureAllocator);
+	if (buffer == NULL)
+		return kCMBlockBufferStructureAllocationFailedErr;
+	if (!reserveSegments(buffer, capacity)) {
+		CFRelease(buffer);
+		return kCMBlockBufferStructureAllocationFailedErr;
+	}
+	*blockBufferOut = buffer;
+	return kCMBlockBufferNoErr;
+}
+
+/* On failure the buffer is unchanged and the memory block still belongs to the caller. */
+static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
+	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
+	size_t dataLength, CMBlockBufferFlags flags)
+{
+	if (theBuffer == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	if (blockLength == 0 || offsetToData > blockLength || dataLength > blockLength - offsetToData
+		|| dataLength > SIZE_MAX - theBuffer->dataLength)
+		return kCMBlockBufferBadLengthParameterErr;
+	if (customBlockSource != NULL && customBlockSource->version != kCMBlockBufferCustomBlockSourceVersion)
+		return kCMBlockBufferBadCustomBlockSourceErr;
+	if (!reserveSegments(theBuffer, 1))
+		return kCMBlockBufferStructureAllocationFailedErr;
+	struct blockSegment segment = { .offset = offsetToData, .length = dataLength, .memory = memoryBlock,
+		.blockLength = blockLength };
+	if (customBlockSource != NULL) {
+		segment.source = *customBlockSource;
+		segment.hasSource = true;
+	} else {
+		segment.blockAllocator = CFRetain(blockAllocator != NULL ? blockAllocator : CFAllocatorGetDefault());
+	}
+	if ((flags & kCMBlockBufferAssureMemoryNowFlag) != 0) {
+		OSStatus status = assureSegment(&segment);
+		if (status != kCMBlockBufferNoErr) {
+			if (segment.blockAllocator != NULL)
+				CFRelease(segment.blockAllocator);
+			return status;
+		}
+	}
+	addSegment(theBuffer, segment);
+	return kCMBlockBufferNoErr;
 }
 
 OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
 {
-	if (blockBufferOut == NULL)
-		return kCMBlockBufferBadPointerParameterErr;
-	*blockBufferOut = NULL;
-	if ((memoryBlock == NULL && blockLength == 0) || offsetToData > blockLength || dataLength > blockLength - offsetToData)
-		return kCMBlockBufferBadLengthParameterErr;
-	if (customBlockSource != NULL && customBlockSource->version != kCMBlockBufferCustomBlockSourceVersion)
-		return kCMBlockBufferBadCustomBlockSourceErr;
-	struct OpaqueCMBlockBuffer *buffer = CM_NEW(struct OpaqueCMBlockBuffer *, CMBlockBuffer_, structureAllocator);
-	if (buffer == NULL)
-		return kCMBlockBufferStructureAllocationFailedErr;
-	buffer->memory = memoryBlock;
-	buffer->blockLength = blockLength;
-	buffer->offset = offsetToData;
-	buffer->dataLength = dataLength;
-	if (customBlockSource != NULL) {
-		buffer->source = *customBlockSource;
-		buffer->hasSource = true;
-	} else {
-		buffer->blockAllocator = CFRetain(blockAllocator != NULL ? blockAllocator : CFAllocatorGetDefault());
+	OSStatus status = newBlockBuffer(structureAllocator, 1, blockBufferOut);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	status = appendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
+		customBlockSource, offsetToData, dataLength, flags);
+	if (status != kCMBlockBufferNoErr) {
+		CFRelease(*blockBufferOut);
+		*blockBufferOut = NULL;
 	}
-	if ((flags & kCMBlockBufferAssureMemoryNowFlag) != 0) {
-		OSStatus status = assureMemory(buffer);
-		if (status != kCMBlockBufferNoErr) {
-			CFRelease(buffer);
-			return status;
-		}
-	}
-	*blockBufferOut = buffer;
-	return kCMBlockBufferNoErr;
+	return status;
 }
 
 OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer)
@@ -371,13 +503,19 @@ OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer)
 
 size_t CMBlockBufferGetDataLength(CMBlockBufferRef theBuffer) { return theBuffer ? theBuffer->dataLength : 0; }
 
-Boolean CMBlockBufferIsEmpty(CMBlockBufferRef theBuffer) { return theBuffer == NULL || theBuffer->dataLength == 0; }
+/* Empty means without any memory block or reference; NULL is documented as not empty. */
+Boolean CMBlockBufferIsEmpty(CMBlockBufferRef theBuffer) { return theBuffer != NULL && theBuffer->count == 0; }
 
-/* The data of one memory block is contiguous when it is allocated and the range lies inside it. */
+/* A length of 0 means the rest of the data. GUESS: blocks that happen to be adjacent in memory are
+   not treated as one. */
 Boolean CMBlockBufferIsRangeContiguous(CMBlockBufferRef theBuffer, size_t offset, size_t length)
 {
-	return theBuffer != NULL && theBuffer->memory != NULL && offset <= theBuffer->dataLength
-		&& length <= theBuffer->dataLength - offset;
+	if (theBuffer == NULL || offset >= theBuffer->dataLength || length > theBuffer->dataLength - offset)
+		return false;
+	if (length == 0)
+		length = theBuffer->dataLength - offset;
+	struct blockPiece piece = pieceAt(theBuffer, offset, length);
+	return piece.bytes != NULL && piece.length == length;
 }
 
 OSStatus CMBlockBufferGetDataPointer(CMBlockBufferRef theBuffer, size_t offset, size_t *lengthAtOffsetOut,
@@ -393,12 +531,13 @@ OSStatus CMBlockBufferGetDataPointer(CMBlockBufferRef theBuffer, size_t offset, 
 		*dataPointerOut = NULL;
 	if (offset >= theBuffer->dataLength)
 		return theBuffer->dataLength == 0 ? kCMBlockBufferEmptyBBufErr : kCMBlockBufferBadOffsetParameterErr;
-	if (theBuffer->memory == NULL)
+	struct blockPiece piece = pieceAt(theBuffer, offset, theBuffer->dataLength - offset);
+	if (piece.bytes == NULL)
 		return kCMBlockBufferUnallocatedBlockErr;
 	if (lengthAtOffsetOut != NULL)
-		*lengthAtOffsetOut = theBuffer->dataLength - offset;
+		*lengthAtOffsetOut = piece.length;
 	if (dataPointerOut != NULL)
-		*dataPointerOut = (char *)theBuffer->memory + theBuffer->offset + offset;
+		*dataPointerOut = piece.bytes;
 	return kCMBlockBufferNoErr;
 }
 
@@ -409,11 +548,29 @@ OSStatus CMBlockBufferCopyDataBytes(CMBlockBufferRef theSourceBuffer, size_t off
 		return kCMBlockBufferBadPointerParameterErr;
 	if (offsetToData > theSourceBuffer->dataLength || dataLength > theSourceBuffer->dataLength - offsetToData)
 		return kCMBlockBufferBadLengthParameterErr;
-	if (dataLength == 0)
-		return kCMBlockBufferNoErr;
-	if (theSourceBuffer->memory == NULL)
-		return kCMBlockBufferUnallocatedBlockErr;
-	memcpy(destination, (const char *)theSourceBuffer->memory + theSourceBuffer->offset + offsetToData, dataLength);
+	for (size_t done = 0; done < dataLength;) {
+		struct blockPiece piece = pieceAt(theSourceBuffer, offsetToData + done, dataLength - done);
+		if (piece.bytes == NULL)
+			return kCMBlockBufferUnallocatedBlockErr;
+		memcpy((char *)destination + done, piece.bytes, piece.length);
+		done += piece.length;
+	}
+	return kCMBlockBufferNoErr;
+}
+
+/* Allocates what is not yet allocated, then makes sure that all of the range can be written, so that
+   a failure leaves the data as it was. */
+static OSStatus prepareWrite(CMBlockBufferRef buffer, size_t offset, size_t length)
+{
+	OSStatus status = assureMemory(buffer);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	for (size_t done = 0; done < length;) {
+		struct blockPiece piece = pieceAt(buffer, offset + done, length - done);
+		if (piece.bytes == NULL)
+			return kCMBlockBufferUnallocatedBlockErr;
+		done += piece.length;
+	}
 	return kCMBlockBufferNoErr;
 }
 
@@ -427,10 +584,14 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 		return kCMBlockBufferBadLengthParameterErr;
 	if (dataLength == 0)
 		return kCMBlockBufferNoErr;
-	OSStatus status = assureMemory(destinationBuffer);
+	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
-	memset((char *)destinationBuffer->memory + destinationBuffer->offset + offsetIntoDestination, fillByte, dataLength);
+	for (size_t done = 0; done < dataLength;) {
+		struct blockPiece piece = pieceAt(destinationBuffer, offsetIntoDestination + done, dataLength - done);
+		memset(piece.bytes, fillByte, piece.length);
+		done += piece.length;
+	}
 	return kCMBlockBufferNoErr;
 }
 
@@ -661,7 +822,10 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 		char *data = NULL;
 		CMBlockBufferRef block = NULL;
 		OSStatus status = noErr;
-		if (sbuf->dataBuffer != NULL && CMBlockBufferGetDataPointer(sbuf->dataBuffer, offset, NULL, NULL, &data) == noErr) {
+		size_t dataLength = CMBlockBufferGetDataLength(sbuf->dataBuffer);
+		if (size == 0 && offset < dataLength)
+			status = newBlockBuffer(NULL, 0, &block);	// a sample without bytes gets an empty data buffer
+		else if (sbuf->dataBuffer != NULL && CMBlockBufferGetDataPointer(sbuf->dataBuffer, offset, NULL, NULL, &data) == noErr) {
 			CMBlockBufferCustomBlockSource source = { kCMBlockBufferCustomBlockSourceVersion, NULL, releaseParentBlock,
 				(void *)CFRetain(sbuf->dataBuffer) };
 			status = CMBlockBufferCreateWithMemoryBlock(NULL, data, size, NULL, &source, 0, size, 0, &block);
