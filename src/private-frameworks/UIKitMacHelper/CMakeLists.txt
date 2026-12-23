@@ -19,6 +19,7 @@ add_framework(UIKitMacHelper
         src/UIMHAppearance.m
         src/UIMHPanels.m
         src/UIMHPrinting.m
+        src/UIMHMenu.m
     DEPENDENCIES
         AppKit
         QuartzCore
