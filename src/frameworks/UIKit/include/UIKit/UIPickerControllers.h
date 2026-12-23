@@ -39,12 +39,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, weak) id<UIColorPickerViewControllerDelegate> delegate;
 @property (nonatomic, strong) UIColor *selectedColor;
 @property (nonatomic) BOOL supportsAlpha;
+/* The colour panel has no eyedropper and no extended range; the values are kept. */
+@property (nonatomic) BOOL supportsEyedropper;
+@property (nonatomic) CGFloat maximumLinearExposure;
 @end
 
 @interface UIColorWell : UIControl
 @property (nullable, nonatomic, copy) NSString *title;
 @property (nonatomic) BOOL supportsAlpha;
 @property (nullable, nonatomic, strong) UIColor *selectedColor;
+@property (nonatomic) BOOL supportsEyedropper;
+@property (nonatomic) CGFloat maximumLinearExposure;
 @end
 
 @interface UIFontPickerViewControllerConfiguration : NSObject <NSCopying>

@@ -50,6 +50,29 @@
 
 - (NSArray *)itemProvidersForActivityItemsConfiguration { return _itemProviders; }
 
+/* The optional parts of UIActivityItemsConfigurationReading, answered by the
+ * provider blocks. */
+- (id)activityItemsConfigurationMetadataForKey:(NSString *)key
+{
+	return _metadataProvider != nil ? _metadataProvider(key) : nil;
+}
+
+- (id)activityItemsConfigurationMetadataForItemAtIndex:(NSInteger)index key:(NSString *)key
+{
+	return _perItemMetadataProvider != nil ? _perItemMetadataProvider(index, key) : nil;
+}
+
+- (NSItemProvider *)activityItemsConfigurationPreviewForItemAtIndex:(NSInteger)index intent:(NSString *)intent
+                                                      suggestedSize:(CGSize)suggestedSize
+{
+	return _previewProvider != nil ? _previewProvider(index, intent, suggestedSize) : nil;
+}
+
+- (NSArray<UIActivity *> *)applicationActivitiesForActivityItemsConfiguration
+{
+	return _applicationActivitiesProvider != nil ? _applicationActivitiesProvider() : nil;
+}
+
 - (BOOL)activityItemsConfigurationSupportsInteraction:(NSString *)interaction
 {
 	return _supportedInteractions == nil || [_supportedInteractions containsObject:interaction];

@@ -25,6 +25,9 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 NSNotificationName const UIDocumentStateChangedNotification = @"UIDocumentStateChangedNotification";
+NSNotificationName const UIDocumentDidMoveToWritableLocationNotification = @"UIDocumentDidMoveToWritableLocationNotification";
+NSString *const UIDocumentDidMoveToWritableLocationOldURLKey = @"UIDocumentDidMoveToWritableLocationOldURLKey";
+UIDocumentCreationIntent const UIDocumentCreationIntentDefault = @"UIDocumentCreationIntentDefault";
 
 /* UIKit documents periodic autosaving but no interval; this one is Darling's
  * choice. */
@@ -43,6 +46,7 @@ static const NSTimeInterval autosaveInterval = 15;
 	NSTimer *_autosaveTimer;
 	NSUInteger _editingDisabled;
 	BOOL _presenting;
+	NSUserActivity *_userActivity;
 }
 
 - (instancetype)initWithFileURL:(NSURL *)url
@@ -330,6 +334,27 @@ static const NSTimeInterval autosaveInterval = 15;
 		[self handleError:error userInteractionPermitted:YES];
 }
 
+#pragma mark - User activity
+
+- (NSUserActivity *)userActivity { return _userActivity; }
+
+- (void)setUserActivity:(NSUserActivity *)activity
+{
+	_userActivity = activity;
+	if (activity != nil)
+		[self updateUserActivityState:activity];
+}
+
+/* The document puts its URL into the activity, under Foundation's
+ * NSUserActivityDocumentURLKey (Darling's Foundation lacks the constant). */
+- (void)updateUserActivityState:(NSUserActivity *)userActivity
+{
+	[userActivity addUserInfoEntriesFromDictionary:
+		[NSDictionary dictionaryWithObject:[self fileURL] forKey:@"NSUserActivityDocumentURL"]];
+}
+
+- (void)restoreUserActivityState:(NSUserActivity *)userActivity {}
+
 #pragma mark - Opening, saving, closing
 
 - (void)performAsynchronousFileAccessUsingBlock:(void (^)(void))block
@@ -410,6 +435,8 @@ static NSOperationQueue *callerQueue(void)
 			[self _setFileURL:url];
 			NSDictionary *written = [[NSFileManager defaultManager] attributesOfItemAtPath:[url path] error:NULL];
 			[self setFileModificationDate:[written fileModificationDate]];
+			if (self->_userActivity != nil)
+				[self updateUserActivityState:self->_userActivity];
 			[self _becomeOpen];
 		} else {
 			[self _setState:UIDocumentStateSavingError clear:0];

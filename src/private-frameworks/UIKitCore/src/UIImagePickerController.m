@@ -80,6 +80,9 @@ static NSString *const movieType = @"public.movie";
 		_mediaTypes = [NSArray arrayWithObject:imageType];
 		_showsCameraControls = YES;
 		_cameraViewTransform = CGAffineTransformIdentity;
+		_videoMaximumDuration = 600;
+		_videoQuality = UIImagePickerControllerQualityTypeMedium;
+		_cameraFlashMode = UIImagePickerControllerCameraFlashModeAuto;
 	}
 	return self;
 }
@@ -97,6 +100,8 @@ static NSString *const movieType = @"public.movie";
 - (void)setMediaTypes:(NSArray<NSString *> *)types { _mediaTypes = [types copy]; }
 - (BOOL)allowsEditing { return _allowsEditing; }
 - (void)setAllowsEditing:(BOOL)allows { _allowsEditing = allows; }
+- (BOOL)allowsImageEditing { return _allowsEditing; }
+- (void)setAllowsImageEditing:(BOOL)allows { _allowsEditing = allows; }
 - (BOOL)showsCameraControls { return _showsCameraControls; }
 - (void)setShowsCameraControls:(BOOL)shows { _showsCameraControls = shows; }
 - (UIView *)cameraOverlayView { return _cameraOverlayView; }
