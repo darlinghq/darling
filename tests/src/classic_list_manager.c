@@ -357,6 +357,9 @@ static void test_clicks(void)
 	cell.v++;
 	CHECK(!LGetSelect(true, &cell, list));
 	CHECK((*list)->clikTime != 0 && (*list)->clikLoc.v == third.v);
+	// LLastClick gives the cell itself
+	Cell last = LLastClick(list);
+	CHECK(last.v == 2 && last.h == 0);
 
 	// Command toggles a cell without touching the others, Shift extends from the cell clicked before
 	click(fourth, cmdKey, list);

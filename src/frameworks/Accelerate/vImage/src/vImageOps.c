@@ -92,7 +92,7 @@ static bool valid_buffer_bounds(const vImage_Buffer *buf, size_t bpp) {
     return buf->height - 1 <= (SIZE_MAX - min_row) / buf->rowBytes;
 }
 
-static bool buffers_overlap(const vImage_Buffer *a, size_t a_bpp, const vImage_Buffer *b, size_t b_bpp) {
+VI_PRIVATE bool buffers_overlap(const vImage_Buffer *a, size_t a_bpp, const vImage_Buffer *b, size_t b_bpp) {
     if (a->width == 0 || a->height == 0 || b->width == 0 || b->height == 0)
         return false;
     uintptr_t a_start = (uintptr_t)a->data;
@@ -102,7 +102,7 @@ static bool buffers_overlap(const vImage_Buffer *a, size_t a_bpp, const vImage_B
     return a_start < b_end && b_start < a_end;
 }
 
-static bool stage_buffer_copy(const vImage_Buffer *src, vImagePixelCount rows, vImagePixelCount cols,
+VI_PRIVATE bool stage_buffer_copy(const vImage_Buffer *src, vImagePixelCount rows, vImagePixelCount cols,
                               size_t bpp, uint8_t **alloc_out, const uint8_t **base_out,
                               size_t *stride_out) {
     if (cols > SIZE_MAX / bpp)

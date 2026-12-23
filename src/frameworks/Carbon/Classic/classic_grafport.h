@@ -150,6 +150,9 @@ struct classic_grafport_entry {
 	uint32_t shadow_guest;
 	uint8_t *shadow_host, *aux;
 	void *carbon_port;
+	/* The shadow's visRgn and clipRgn: region handles of the application's heap, as OpenPort makes them (Inside Macintosh: Imaging With
+	   QuickDraw, "OpenPort"), so that the program can give them to the region routines and they can be resized */
+	void *vis_rgn, *clip_rgn;
 	uint8_t is_color, owns_shadow, owns_carbon;
 	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
