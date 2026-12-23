@@ -41,6 +41,8 @@ add_framework(UIKitCore
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
         src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

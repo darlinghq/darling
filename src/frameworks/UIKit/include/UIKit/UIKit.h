@@ -57,5 +57,7 @@
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
 #import <UIKit/UIScrollView.h>
+#import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UITableView.h>
 
 #endif /* UIKIT_UIKIT_H */
