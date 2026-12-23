@@ -114,6 +114,32 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
                 at:(CGPoint)location phase:(UIMHPointerPhase)phase;
 @end
 
+/* One item of a native menu. */
+@interface UIMHMenuItem : NSObject
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, nullable) CGImageRef image;
+/* The character of the key equivalent, or empty. */
+@property (nonatomic, copy, nullable) NSString *keyEquivalent;
+@property (nonatomic) UIMHModifierFlags keyModifiers;
+@property (nonatomic, getter=isSeparator) BOOL separator;
+@property (nonatomic, getter=isDisabled) BOOL disabled;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+/* 0 off, 1 on, 2 mixed. */
+@property (nonatomic) NSInteger state;
+@property (nonatomic, copy, nullable) NSArray<UIMHMenuItem *> *submenu;
+/* A standard AppKit action sent up the native responder chain ("terminate:"),
+ * used instead of the handler. */
+@property (nonatomic, copy, nullable) NSString *nativeAction;
+@property (nonatomic, copy, nullable) void (^handler)(void);
+/* Called before the menu shows, to update the item. */
+@property (nonatomic, copy, nullable) void (^validator)(UIMHMenuItem *item);
+@end
+
+@interface UIMHMenu : NSObject
+/* The titled submenus of the menu bar, in order. */
++ (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
+@end
+
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
  * root layer's geometry is flipped (origin at the top-left) and its bounds
  * follow the window's content size. */
