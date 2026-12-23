@@ -37,6 +37,7 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -1156,7 +1157,8 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		Point mouse;
 		int at, newStart, newEnd;
 
-		if (t->clickLoop && !t->clickLoop(t))
+		// the program's routine: a CFM program's is a transition vector and a 68k program's a 68k address
+		if (t->clickLoop && !(*_MixedModeCallableProc(t->clickLoop))(t))
 			break;
 		GetMouse(&mouse);
 		at = TEGetOffset(mouse, hTE);
