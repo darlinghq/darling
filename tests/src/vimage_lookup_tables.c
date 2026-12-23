@@ -303,6 +303,21 @@ static void testConstants(void) {
     }
 }
 
+// 1 bit ordered dithers of a flat 100: a bit is set where the pixel's noise is at least 78 of 128, which by the 8x8
+// Bayer matrix is rank 39 up for uniform noise and rank 51 up for Gaussian noise (our pattern, not Apple's).
+static void testOrdered(void) {
+    static const uint8_t wanted[2][8] = { { 0x00, 0x22, 0x00, 0xaa, 0x00, 0xa2, 0x00, 0xaa },
+                                          { 0x11, 0xaa, 0x44, 0xaa, 0x11, 0xaa, 0x54, 0xaa } };
+    for (int shape = 0; shape < 2; shape++) {
+        uint8_t in[64], out[8];
+        memset(in, 100, sizeof(in));
+        const vImage_Buffer src = { in, 8, 8, 8 }, dest = { out, 8, 8, 1 };
+        const int dither = kvImageConvert_DitherOrderedReproducible | (shape ? kvImageConvert_OrderedUniformBlue : 0);
+        const vImage_Error err = vImageConvert_Planar8toPlanar1(&src, &dest, NULL, dither, 0);
+        CHECK(err == kvImageNoError && !memcmp(out, wanted[shape], 8), "ordered shape %d: %ld", shape, (long)err);
+    }
+}
+
 // In place, which the headers rule out for these, a row is read in blocks before they are written: of 8, 4 and 1
 // pixels by the lookups, of 64 by the 2 bit unpacking. `wanted` does the same on a copy. x86_64 macOS differs for the
 // 16 bit lookup, so that case is arm64 only.
@@ -438,6 +453,7 @@ int main(void) {
     testErrorEdges();
     testRawRow();
     testConstants();
+    testOrdered();
     testInPlace();
     testInterpolation();
     printf("vimage_lookup_tables: %d failures\n", failures);

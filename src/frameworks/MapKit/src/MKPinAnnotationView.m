@@ -19,27 +19,36 @@
 
 #import <MapKit/MKPinAnnotationView.h>
 
-// GUESS: the three standard colors are the NSColor colors of the same name, the
-// tint color starts red, pinColor starts red, animatesDrop starts NO, and
-// pinColor and pinTintColor do not change each other.
+// Colors, offsets and size: what macOS 26.7.3 answers to a program using the
+// public API. pinColor is another view of pinTintColor, not a second setting.
+// GUESS: animatesDrop starts NO.
 @implementation MKPinAnnotationView
 
 @synthesize animatesDrop = _animatesDrop;
-@synthesize pinColor = _pinColor;
 
 + (NSColor *)redPinColor
 {
-    return [NSColor redColor];
+    return [NSColor colorWithSRGBRed:1.0 green:56 / 255.0 blue:60 / 255.0 alpha:1.0];
 }
 
 + (NSColor *)greenPinColor
 {
-    return [NSColor greenColor];
+    return [NSColor colorWithSRGBRed:52 / 255.0 green:199 / 255.0 blue:89 / 255.0 alpha:1.0];
 }
 
 + (NSColor *)purplePinColor
 {
-    return [NSColor purpleColor];
+    return [NSColor colorWithSRGBRed:203 / 255.0 green:48 / 255.0 blue:224 / 255.0 alpha:1.0];
+}
+
+- (instancetype)initWithAnnotation:(id<MKAnnotation>)annotation reuseIdentifier:(NSString *)reuseIdentifier
+{
+    if ((self = [super initWithAnnotation:annotation reuseIdentifier:reuseIdentifier])) {
+        [self setFrameSize:NSMakeSize(32, 39)];
+        self.centerOffset = CGPointMake(8, -15);
+        self.calloutOffset = CGPointMake(-8, 0);
+    }
+    return self;
 }
 
 - (NSColor *)pinTintColor
@@ -55,6 +64,34 @@
         [pinTintColor retain];
         [_pinTintColor release];
         _pinTintColor = pinTintColor;
+    }
+}
+
+// A tint that is none of the three colors reads as red.
+- (MKPinAnnotationColor)pinColor
+{
+    NSColor *tint = self.pinTintColor;
+    if ([tint isEqual:[MKPinAnnotationView greenPinColor]]) {
+        return MKPinAnnotationColorGreen;
+    }
+    if ([tint isEqual:[MKPinAnnotationView purplePinColor]]) {
+        return MKPinAnnotationColorPurple;
+    }
+    return MKPinAnnotationColorRed;
+}
+
+- (void)setPinColor:(MKPinAnnotationColor)pinColor
+{
+    switch (pinColor) {
+    case MKPinAnnotationColorGreen:
+        self.pinTintColor = [MKPinAnnotationView greenPinColor];
+        break;
+    case MKPinAnnotationColorPurple:
+        self.pinTintColor = [MKPinAnnotationView purplePinColor];
+        break;
+    default:
+        self.pinTintColor = [MKPinAnnotationView redPinColor];
+        break;
     }
 }
 

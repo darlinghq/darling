@@ -8,8 +8,13 @@
 //
 //   classic_window_placement
 //
+// Two more windows lie inside both the first window and d, which the compositor keeps in front of the first window and of what is
+// attached to it: e, shown last, is in front of d (attached to d); f, made behind d, is behind it (attached to the first window,
+// covered by d). They are closed before the first window.
+//
 // Lines the harness reads:
-//   WINDOWS_READY a=L,T,R,B b=L,T,R,B c=L,T,R,B d=L,T,R,B   the windows are shown (content rectangles)
+//   WINDOWS_READY a=L,T,R,B b=L,T,R,B c=L,T,R,B d=L,T,R,B e=L,T,R,B f=L,T,R,B   the windows are shown (content rectangles)
+//   FRONT_CLOSED                                  e and f were closed
 //   ANCHOR_CLOSED                                 the first window was closed
 //   PASS classic_window_placement / FAIL ...
 //
@@ -46,7 +51,8 @@ int main(void)
 	// The windows overlap: b over a, c over both. Each lies within the one it is attached to (a compositor may show only what
 	// is inside the window the others are attached to), and c within b, which becomes the first window when a is closed.
 	// d reaches past a: it cannot be attached, and stays a window of its own, related to a.
-	Rect a = { 100, 100, 500, 600 }, b = { 160, 200, 460, 560 }, c = { 240, 260, 420, 460 }, d = { 140, 560, 200, 660 };
+	Rect a = { 100, 100, 500, 600 }, b = { 160, 200, 460, 560 }, c = { 240, 260, 420, 460 }, d = { 140, 490, 260, 610 };
+	Rect e = { 170, 495, 200, 595 }, f = { 225, 495, 255, 595 };
 	WindowRef wa = NewWindow(NULL, &a, (ConstStr255Param) "\6ClassA", true, documentProc, (WindowRef) -1, true, 0);
 	idle(30);
 	WindowRef wb = NewWindow(NULL, &b, (ConstStr255Param) "\6ClassB", true, documentProc, (WindowRef) -1, true, 0);
@@ -55,9 +61,13 @@ int main(void)
 
 	idle(30);
 	WindowRef wd = NewWindow(NULL, &d, (ConstStr255Param) "\6ClassD", true, documentProc, (WindowRef) -1, true, 0);
+	idle(30);
+	WindowRef we = NewWindow(NULL, &e, (ConstStr255Param) "\6ClassE", true, documentProc, (WindowRef) -1, true, 0);
+	idle(30);
+	WindowRef wf = NewWindow(NULL, &f, (ConstStr255Param) "\6ClassF", true, documentProc, wd, true, 0);
 
-	CHECK(wa && wb && wc && wd);
-	if (!wa || !wb || !wc || !wd)
+	CHECK(wa && wb && wc && wd && we && wf);
+	if (!wa || !wb || !wc || !wd || !we || !wf)
 	{
 		printf("FAIL: no windows\n");
 		return 1;
@@ -67,8 +77,16 @@ int main(void)
 	print_rect("a", a, 0);
 	print_rect("b", b, 0);
 	print_rect("c", c, 0);
-	print_rect("d", d, 1);
+	print_rect("d", d, 0);
+	print_rect("e", e, 0);
+	print_rect("f", f, 1);
 	idle(360);
+
+	DisposeWindow(we);
+	DisposeWindow(wf);
+	idle(60);
+	printf("FRONT_CLOSED\n");
+	idle(120);
 
 	DisposeWindow(wa);
 	idle(60);
