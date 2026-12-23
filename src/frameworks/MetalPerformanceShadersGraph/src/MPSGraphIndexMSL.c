@@ -120,6 +120,9 @@ static const char *extremeLiteral(uint32_t type, int largest)
 
 static const char *scatterIdentity(uint32_t type, unsigned mode)
 {
+    // floating-point minimum and maximum start at infinity, integers at the end of their range
+    if ((mode == MPSGraphScatterMin || mode == MPSGraphScatterMax) && MPSGraphTypeClassOf(type) == MPSGraphTypeClassFloat)
+        return mode == MPSGraphScatterMin ? "INFINITY" : "-INFINITY";
     switch (mode) {
         case MPSGraphScatterMul:
         case MPSGraphScatterDiv: return "1";
@@ -154,15 +157,14 @@ char *MPSGraphMSLScatter(int nd, uint32_t dataType, unsigned mode, uint32_t inde
         "typedef %s CT;\n\n"
         "struct Params {\n"
         "    uint count; uint inner; uint updateCount; uint tuplesPerBatch; uint regionCount;\n"
-        "    uint length; uint depth; uint perElement; uint mark;\n"
+        "    uint length; uint depth; uint perElement;\n"
         "    uint dims[%d];\n"
         "};\n\n"
         "kernel void mpsgraph_scatter_%s(\n"
         "    device %s *out [[buffer(0)]],\n"
         "    device const %s *up [[buffer(1)]],\n"
         "    device const %s *idx [[buffer(2)]],\n"
-        "    device uchar *touched [[buffer(3)]],\n"
-        "    constant Params &p [[buffer(4)]],\n"
+        "    constant Params &p [[buffer(3)]],\n"
         "    uint gid [[thread_position_in_grid]])\n"
         "{\n"
         "    if (gid >= p.count) return;\n",
@@ -201,7 +203,6 @@ char *MPSGraphMSLScatter(int nd, uint32_t dataType, unsigned mode, uint32_t inde
     MPSGraphMSLAppendStore(&t, dataType, expr);
     MPSGraphMSLAppend(&t,
         ";\n"
-        "        if (p.mark != 0) touched[d] = 1;\n"
         "    }\n"
         "}\n");
     return MPSGraphMSLFinish(&t);
@@ -227,27 +228,6 @@ char *MPSGraphMSLScatterFill(uint32_t dataType, unsigned mode)
         storage);
     MPSGraphMSLAppendStore(&t, dataType, identity);
     MPSGraphMSLAppend(&t, ";\n}\n");
-    return MPSGraphMSLFinish(&t);
-}
-
-char *MPSGraphMSLScatterUntouched(size_t elementSize)
-{
-    const char *raw = rawType(elementSize);
-    if (raw == NULL)
-        return NULL;
-    MPSGraphMSLText t;
-    MPSGraphMSLInit(&t);
-    MPSGraphMSLPrologue(&t);
-    MPSGraphMSLAppend(&t,
-        "kernel void mpsgraph_untouched(\n"
-        "    device %s *out [[buffer(0)]],\n"
-        "    device const uchar *touched [[buffer(1)]],\n"
-        "    constant uint &count [[buffer(2)]],\n"
-        "    uint gid [[thread_position_in_grid]])\n"
-        "{\n"
-        "    if (gid < count && touched[gid] == 0) out[gid] = 0;\n"
-        "}\n",
-        raw);
     return MPSGraphMSLFinish(&t);
 }
 

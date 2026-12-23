@@ -349,6 +349,36 @@ static void testOtherGradients(void)
     EXPECT(r, both[unused], none, 2);
 }
 
+static void testFloat16Activations(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *x = [graph placeholderWithShape:@[ @2, @3 ] dataType:MPSDataTypeFloat16 name:nil];
+    MPSGraphTensor *relu = [graph reLUWithTensor:x name:nil];
+    MPSGraphTensor *sig = [graph sigmoidWithTensor:x name:nil];
+    MPSGraphTensor *soft = [graph softMaxWithTensor:x axis:1 name:nil];
+    _Float16 xv[6] = { -2.0f16, 0.0f16, 1.5f16, 3.0f16, -0.5f16, 0.25f16 };
+    MPSGraphTensorData *data = [[[MPSGraphTensorData alloc] initWithDevice:g_device
+                                                                      data:[NSData dataWithBytes:xv length:sizeof(xv)]
+                                                                     shape:@[ @2, @3 ]
+                                                                  dataType:MPSDataTypeFloat16] autorelease];
+    NSDictionary *r = run(graph, @{ x: data }, @[ relu, sig, soft ]);
+    if (r == nil)
+        return;
+    _Float16 rv[6], sv[6], mv[6];
+    CHECK(((MPSGraphTensorData *)r[soft]).dataType == MPSDataTypeFloat16);
+    [[r[relu] mpsndarray] readBytes:rv strideBytes:NULL];
+    [[r[sig] mpsndarray] readBytes:sv strideBytes:NULL];
+    [[r[soft] mpsndarray] readBytes:mv strideBytes:NULL];
+    for (int i = 0; i < 6; i++) {
+        double v = (float)xv[i], sum = 0;
+        for (int k = 0; k < 3; k++)
+            sum += exp((float)xv[i / 3 * 3 + k]);
+        CHECK((float)rv[i] == (v > 0 ? v : 0));
+        CHECK(fabs((float)sv[i] - 1.0 / (1.0 + exp(-v))) < 2e-3);
+        CHECK(fabs((float)mv[i] - exp(v) / sum) < 2e-3);
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -362,6 +392,7 @@ int main(void)
         testLossAndOptimizers();
         testNetworkGradients();
         testOtherGradients();
+        testFloat16Activations();
         [(id)device release];
     }
     if (g_failures == 0)
