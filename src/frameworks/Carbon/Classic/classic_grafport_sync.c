@@ -170,7 +170,9 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 		classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, r);
 		e->base.port_rect = r;
 	}
-	if (pull && q->get_pix_bounds) {
+	/* A BitMap the program gave the port that it has not finished filling in (no base address yet) is not the port's yet: its bounds stay
+	   as the program set them, not those of the pixels the port still draws into */
+	if (pull && q->get_pix_bounds && (e->is_color || memcmp(s + CLASSIC_GP_PORTBITS, e->bits_taken, CLASSIC_BITMAP_SIZE) == 0)) {
 		q->get_pix_bounds(q->ctx, cp, &r);
 		if (e->is_color) {
 			if (e->aux) {
