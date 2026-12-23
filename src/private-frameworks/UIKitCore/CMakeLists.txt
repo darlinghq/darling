@@ -51,6 +51,10 @@ add_framework(UIKitCore
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UIDynamicAnimator.m
+        src/UIDynamicBehaviors.m
+        src/UIFieldBehavior.m
+        src/UIMotionEffect.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
