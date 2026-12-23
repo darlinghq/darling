@@ -113,6 +113,17 @@ Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
 
+## Files, descriptors and sockets
+
+Compile `dynarmic-file-syscalls-guest.c` for ARM64 with the macOS SDK headers,
+link it against the ARM64 libSystem as in the dynamic smoke test, sign it, and
+run it from a writable directory such as `/tmp`. It creates, renames, links,
+truncates, changes the mode, owner and times of, and removes files and
+directories, makes a FIFO, reads file system statistics, changes directory,
+sleeps, polls, and exchanges data over a bound and accepted UNIX stream socket
+with socket options. Expect `PASS` and status 0. The same source built for
+x86_64 passes too.
+
 ## Mach RPC replies
 
 Assemble and link `dynarmic-sendto-guest.S` using the static smoke commands.
