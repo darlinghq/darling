@@ -146,6 +146,32 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (nullable UIColor *)_dimmingColor;
 @property (nonatomic, readonly, nullable) _UITransition *_transition;
 
+/* The view a bar shows for a bar button item; nil for spaces. */
+@interface UIBarButtonItem (UIKitCorePrivate)
+- (nullable UIView *)_makeView;
+- (nullable UIView *)_view;
+- (CGFloat)_spaceWidth;
+- (BOOL)_isFlexibleSpace;
+@end
+
+/* A bar is told when an item it shows changes. */
+@protocol _UIBarItemOwner <NSObject>
+- (void)_itemsChanged;
+@end
+
+@interface UIBarItem (UIKitCorePrivate)
+- (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
+@end
+
+@interface UINavigationItem (UIKitCorePrivate)
+- (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
+@end
+
+@interface UIViewController (UIKitCoreContainers)
+- (void)_titleChanged;
+- (nullable _UITransition *)_containerTransition;
+@end
+
 @interface UIViewController (UIKitCorePresentation)
 /* Ends a presentation: forgets the relation between the two controllers. */
 - (void)_didEndPresentation;

@@ -150,7 +150,11 @@
 #pragma mark - Properties
 
 - (NSString *)title { return _title; }
-- (void)setTitle:(NSString *)title { _title = [title copy]; }
+- (void)setTitle:(NSString *)title
+{
+	_title = [title copy];
+	[self _titleChanged];
+}
 - (CGSize)preferredContentSize { return _preferredContentSize; }
 - (void)setPreferredContentSize:(CGSize)size { _preferredContentSize = size; }
 
