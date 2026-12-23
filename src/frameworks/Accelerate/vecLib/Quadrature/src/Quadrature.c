@@ -18,7 +18,7 @@
 */
 
 // The integrators of QUADPACK (public domain; R. Piessens, E. de Doncker, C. Ueberhuber, D. Kahaner, 1983), rewritten
-// from netlib's dqng and dqag. The tables are in QuadratureTables.h.
+// from netlib's dqng, dqag and dqags/dqagi. The tables are in QuadratureTables.h.
 #include <Quadrature/Quadrature.h>
 #include <float.h>
 #include <math.h>
@@ -175,6 +175,14 @@ typedef struct {
     bool hopeless; // too small to bisect, or values that are not finite
 } Bisection;
 
+static Interval *next_interval(const Adaptive *s) {
+    return &s->intervals[s->intervals[s->rank].ranked];
+}
+
+static double width_of(const Interval *interval) {
+    return fabs(interval->b - interval->a);
+}
+
 static double error_at(const Adaptive *s, size_t rank) {
     return s->intervals[s->intervals[rank].ranked].error;
 }
@@ -266,9 +274,166 @@ static quadrature_status qag(Adaptive *s, const quadrature_integrate_options *op
     return status;
 }
 
+// Wynn's epsilon algorithm (dqelg)
+#define TABLE_LIMIT 50
+typedef struct {
+    double table[TABLE_LIMIT + 2];
+    size_t count;
+    double last[3]; // results
+    size_t calls;
+} Extrapolation;
+
+static double extrapolate(Extrapolation *e, double value, double *error) {
+    double *t = e->table;
+    size_t n = e->count; // index of the new element
+    t[n] = value;
+    e->count++;
+    e->calls++;
+    double result = value;
+    *error = DBL_MAX;
+    if (n < 2)
+        return result;
+    t[n + 2] = t[n];
+    t[n] = DBL_MAX;
+    const size_t steps = n / 2;
+    for (size_t i = 0, k = n; i < steps; i++, k -= 2) {
+        const double e0 = t[k - 2], e1 = t[k - 1], e2 = t[k + 2], e3 = t[k];
+        const double delta1 = e1 - e3, delta2 = e2 - e1, delta3 = e1 - e0;
+        const bool same2 = fabs(delta2) <= larger(fabs(e2), fabs(e1)) * DBL_EPSILON;
+        const bool same3 = fabs(delta3) <= larger(fabs(e1), fabs(e0)) * DBL_EPSILON;
+        if (same2 && same3) { // converged
+            *error = larger(fabs(delta2) + fabs(delta3), 5 * DBL_EPSILON * fabs(e2));
+            if (e->count == TABLE_LIMIT)
+                e->count = TABLE_LIMIT - 1;
+            return e2;
+        }
+        t[k] = e1;
+        const double sum = 1 / delta1 + 1 / delta2 - 1 / delta3;
+        if (fabs(delta1) <= larger(fabs(e1), fabs(e3)) * DBL_EPSILON || same2 || same3 || !(fabs(sum * e1) > 1e-4)) {
+            e->count = 2 * i + 1; // irregular: drop the rest of the table
+            break;
+        }
+        const double next = e1 + 1 / sum, next_error = fabs(delta2) + fabs(next - e2) + fabs(delta3);
+        t[k] = next;
+        if (next_error <= *error) {
+            *error = next_error;
+            result = next;
+        }
+    }
+    if (e->count == TABLE_LIMIT)
+        e->count = TABLE_LIMIT - 1;
+    for (size_t i = 0, k = n % 2; i <= steps; i++, k += 2)
+        t[k] = t[k + 2];
+    for (size_t i = 0; e->count != n + 1 && i < e->count; i++)
+        t[i] = t[n + 1 - e->count + i];
+    if (e->calls < 4) {
+        e->last[e->calls - 1] = result;
+        *error = DBL_MAX;
+    } else {
+        *error = fabs(result - e->last[2]) + fabs(result - e->last[1]) + fabs(result - e->last[0]);
+        e->last[0] = e->last[1];
+        e->last[1] = e->last[2];
+        e->last[2] = result;
+    }
+    *error = larger(*error, 5 * DBL_EPSILON * fabs(result));
+    return result;
+}
+
+static quadrature_status qags(Adaptive *s, const quadrature_integrate_options *options, double half,
+                              double magnitude, double *result, double *error) {
+    const bool one_sign = fabs(s->area) >= (1 - 50 * DBL_EPSILON) * magnitude;
+    Extrapolation table = { .table = { s->area }, .count = 1 };
+    double small = 0, large_error = 0, wanted = 0, correction = 0, best = s->area, best_error = DBL_MAX;
+    int failures = 0, stalled_small = 0;
+    bool extrapolating = false, disabled = false, noisy = false;
+    quadrature_status status = QUADRATURE_SUCCESS;
+
+    while (status == QUADRATURE_SUCCESS) {
+        const Bisection split = bisect(s);
+        const double bound = tolerance(options, s->area);
+        stalled_small += extrapolating && split.stalled;
+        noisy |= stalled_small >= 5;
+        if (accurate(s, bound))
+            goto sum;
+        status = stop_reason(s, &split, 10);
+        if (status != QUADRATURE_SUCCESS)
+            break;
+        if (s->count == 2) {
+            small = 0.75 * half;
+            large_error = s->error;
+            wanted = bound;
+            table.table[1] = s->area;
+            table.count = 2;
+            continue;
+        }
+        if (disabled)
+            continue;
+        large_error += (split.width > small ? split.error : 0) - split.before;
+        if (!extrapolating) {
+            if (width_of(next_interval(s)) > small)
+                continue;
+            extrapolating = true;
+            s->rank = 1;
+        }
+        if (!noisy && large_error > wanted) {
+            // First bisect the larger intervals that are left.
+            const size_t end = ranked_count(s);
+            while (s->rank < end && width_of(next_interval(s)) <= small)
+                s->rank++;
+            if (s->rank < end)
+                continue;
+        }
+        double value_error;
+        const double value = extrapolate(&table, s->area, &value_error);
+        failures++;
+        if (failures > 5 && best_error < 1e-3 * s->error)
+            status = QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
+        if (value_error < best_error) {
+            failures = 0;
+            best_error = value_error;
+            best = value;
+            correction = large_error;
+            wanted = tolerance(options, value);
+            if (best_error <= wanted)
+                break;
+        }
+        disabled |= table.count == 1;
+        s->rank = 0;
+        extrapolating = false;
+        small *= 0.5;
+        large_error = s->error;
+    }
+
+    if (best_error == DBL_MAX)
+        goto sum;
+    const bool troubled = status != QUADRATURE_SUCCESS || noisy;
+    if (troubled) {
+        if (noisy)
+            best_error += correction;
+        if (status == QUADRATURE_SUCCESS)
+            status = QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
+        if (best != 0 && s->area != 0 ? best_error / fabs(best) > s->error / fabs(s->area) : best_error > s->error)
+            goto sum;
+    }
+    if (!(troubled && s->area == 0) && (one_sign || larger(fabs(best), fabs(s->area)) > 0.01 * magnitude)) {
+        const double ratio = best / s->area;
+        if (ratio < 0.01 || ratio > 100 || s->error > fabs(s->area)) // divergent
+            status = QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
+    }
+    *result = best;
+    *error = best_error;
+    return status;
+sum:
+    *result = sum_results(s);
+    *error = s->error;
+    return status;
+}
+
 static quadrature_status adaptive(const Integrand *f, double a, double b, const quadrature_integrate_options *options,
                                   size_t limit, double *result, double *error) {
-    const size_t points = options->qag_points_per_interval ? options->qag_points_per_interval : 21;
+    const bool qags_rules = options->integrator == QUADRATURE_INTEGRATE_QAGS;
+    const size_t points = f->infinite ? 15 : qags_rules || !options->qag_points_per_interval ? 21 :
+        options->qag_points_per_interval;
     const Rule *rule = NULL;
     for (size_t i = 0; i < sizeof(RULES) / sizeof(RULES[0]); i++)
         if (2 * RULES[i].pairs + 1 == points)
@@ -286,14 +451,16 @@ static quadrature_status adaptive(const Integrand *f, double a, double b, const 
         return QUADRATURE_SUCCESS;
     if (limit == 1)
         return QUADRATURE_INTEGRATE_MAX_EVAL_ERROR;
-    if (whole.error > wanted && whole.error <= 50 * DBL_EPSILON * whole.magnitude)
+    if (whole.error > wanted && whole.error <= (qags_rules ? 100 : 50) * DBL_EPSILON * whole.magnitude)
         return QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
 
     Adaptive state = { f, rule, calloc(limit, sizeof(Interval)), 1, limit, 0, whole.result, whole.error, 0, 0 };
     if (!state.intervals)
         return QUADRATURE_ALLOC_ERROR;
     state.intervals[0] = (Interval){ a, b, whole.result, whole.error, 0 };
-    const quadrature_status status = qag(&state, options, result, error);
+    const quadrature_status status = qags_rules ?
+        qags(&state, options, fabs(0.5 * b - 0.5 * a), whole.magnitude, result, error) :
+        qag(&state, options, result, error);
     free(state.intervals);
     return status;
 }
@@ -316,7 +483,21 @@ static quadrature_status integrate(const quadrature_integrate_function *function
         return isinf(a) || isinf(b) ? QUADRATURE_INVALID_ARG_ERROR :
             adaptive(&f, a, b, options, limit, result, error);
     }
-    return QUADRATURE_INVALID_ARG_ERROR; // QAGS is not there yet
+    if (options->integrator != QUADRATURE_INTEGRATE_QAGS)
+        return QUADRATURE_INVALID_ARG_ERROR;
+    if (workspace)
+        limit = workspace_size / QUADRATURE_INTEGRATE_QAGS_WORKSPACE_PER_INTERVAL;
+    if (!isinf(a) && !isinf(b))
+        return adaptive(&f, a, b, options, limit, result, error);
+    if (a == b)
+        return QUADRATURE_SUCCESS;
+    const double low = fmin(a, b), high = fmax(a, b);
+    f.infinite = isinf(low) && isinf(high) ? 2 : isinf(high) ? 1 : -1;
+    f.bound = f.infinite == 2 ? 0 : f.infinite == 1 ? low : high;
+    const quadrature_status status = adaptive(&f, 0, 1, options, limit, result, error);
+    if (a > b)
+        *result = -*result;
+    return status;
 }
 
 double quadrature_integrate(const quadrature_integrate_function *__f, double __a, double __b,
