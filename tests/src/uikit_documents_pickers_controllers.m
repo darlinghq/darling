@@ -40,6 +40,8 @@ int main(void)
         UISearchController *search = [[UISearchController alloc] initWithSearchResultsController:nil];
         search.searchResultsUpdater = updater;
         expect(search.searchBar != nil && !search.active, "a search controller starts inactive");
+        expect(!search.obscuresBackgroundDuringPresentation && !search.hidesNavigationBarDuringPresentation,
+               "the Catalyst search controller defaults");
         search.active = YES;
         expect(search.searchBar.showsCancelButton && updater.updates == 1, "activating updates the results");
         search.active = NO;

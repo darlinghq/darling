@@ -119,9 +119,9 @@
 - (instancetype)initWithSearchResultsController:(UIViewController *)searchResultsController
 {
 	if ((self = [super initWithNibName:nil bundle:nil])) {
+		/* Under Mac Catalyst the background is not obscured and the
+		 * navigation bar stays (observed on macOS 27.3): both NO. */
 		_results = searchResultsController;
-		_hidesNavigationBar = YES;
-		_obscures = searchResultsController == nil;
 	}
 	return self;
 }
