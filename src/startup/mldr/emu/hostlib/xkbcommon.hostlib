@@ -1,5 +1,6 @@
 # libxkbcommon, through libxkbcommon.dylib (src/native)
 library xkbcommon
+darwin-arm64
 soname libxkbcommon.so.0
 include <xkbcommon/xkbcommon.h>
 include <xkbcommon/xkbcommon-compose.h>

@@ -6,6 +6,7 @@
 #include "emu_arm64.h"
 #include "emu_arm64_backend.h"
 #include "emu_arm64_hostlib.h"
+#include "emu_arm64_hostcall.h"
 #include "emu_arm64_signals.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
@@ -1867,8 +1868,7 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 	return info->si_signo;
 }
 
-static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
-	const uint64_t args[3], uint64_t* result);
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, struct darling_emu_arm64_state* call);
 
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
@@ -1899,6 +1899,10 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			stop.reason == DARLING_EMU_ARM64_ILLEGAL ||
 			stop.reason == DARLING_EMU_ARM64_FETCH_FAULT)
 			state->pc = stop.address;
+		// A branch to a host function the guest holds a pointer to (one a host library gave it)
+		if (stop.reason == DARLING_EMU_ARM64_FETCH_FAULT &&
+			emu_arm64_hostcall_enter_host(&guest_vm, state, run_hostlib_callback, stop.address))
+			continue;
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
 			deliver_signal(thread, state, &action, &info, thread->signals.mask))
@@ -1942,23 +1946,15 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 	}
 }
 
-static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
-	const uint64_t args[3], uint64_t* result)
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, struct darling_emu_arm64_state* call)
 {
-	// A synchronous callback enters below the interrupted function's red zone.
-	if (caller->sp < 128 || (caller->sp & 15) ||
-		!emu_arm64_vm_access(&guest_vm, entry, sizeof(uint32_t), PROT_EXEC))
+	// The bridge puts the callback's stack below the caller's red zone.
+	if (call->sp >= caller->sp || (call->sp & 15) ||
+		!emu_arm64_vm_access(&guest_vm, call->pc, sizeof(uint32_t), PROT_EXEC))
 		return false;
-	struct darling_emu_arm64_state state = *caller;
-	memcpy(state.x, args, 3 * sizeof(*args));
-	state.x[30] = (uintptr_t)&elfcalls->callback_return;
-	state.sp -= 128;
-	state.pc = entry;
-	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
-	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return)
-		return false;
-	*result = state.x[0];
-	return true;
+	call->x[30] = (uintptr_t)&elfcalls->callback_return;
+	const struct darling_emu_arm64_exit stop = run_guest(call, true);
+	return stop.reason == DARLING_EMU_ARM64_SVC && stop.address == (uintptr_t)&elfcalls->callback_return;
 }
 
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)
