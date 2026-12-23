@@ -32,11 +32,13 @@ int main(void)
         view.layer.opacity = 0.5f;
         CHECK(view.alpha == 0.5);
 
-        // transform is stored and leaves the frame alone.
+        // transform is stored; center and bounds stay, and the frame is the transformed bounds' box.
         CGAffineTransform scale = CGAffineTransformMakeScale(2, 0.5);
         view.transform = scale;
         CHECK(CGAffineTransformEqualToTransform(view.transform, scale));
-        CHECK(CGRectEqualToRect(view.frame, CGRectMake(5, 6, 20, 30)));
+        CHECK(NEAR(view.center.x, 15) && NEAR(view.center.y, 21));
+        CHECK(CGRectEqualToRect(view.bounds, CGRectMake(0, 0, 20, 30)));
+        CHECK(CGRectEqualToRect(view.frame, CGRectMake(-5, 13.5, 40, 15)));
 
         view.clipsToBounds = YES;
         CHECK(view.clipsToBounds);
