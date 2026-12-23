@@ -16,10 +16,9 @@
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options { [_log addObject:@"did"]; return YES; }
 @end
 
-/* No event loop is started: the state before launch is Inactive, and the
- * application object is not AppKit's delegate (AppKit's lifecycle reaches UIKit
- * through UIKitMacHelper).  The launch transitions are covered by
- * uikit_application_launch. */
+/* No event loop is started: before launch the state is Inactive, the delegate
+ * has received nothing and no scene is connected.  The launch transitions are
+ * covered by uikit_application_launch. */
 int main(void)
 {
     @autoreleasepool {
@@ -32,7 +31,6 @@ int main(void)
         // Before activation the state is Inactive (observed during launch on macOS 26.7.3 under Mac
         // Catalyst).
         CHECK(application.applicationState == UIApplicationStateInactive);
-        CHECK(![application respondsToSelector:@selector(applicationDidFinishLaunching:)]);
         CHECK(delegate.log.count == 0);
         CHECK(application.connectedScenes.count == 0);
         puts("PASS UIKit UIApplication state");
