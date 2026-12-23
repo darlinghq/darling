@@ -1,6 +1,8 @@
 project(buildtools)
 
-include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../external/cctools-port/cctools/include)
+include(cctools_host_headers.cmake)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
+link_libraries(cctools_host_headers)
 
 add_executable(getuuid getuuid.c)
 add_executable(elfdep elfdep.c)

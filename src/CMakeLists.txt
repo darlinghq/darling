@@ -136,6 +136,8 @@ if (NOT DARLING_CROSS_BUILD)
 	add_subdirectory(libelfloader/wrapgen)
 else()
 	add_subdirectory(hosttools)
+	# for the host tests below; buildtools is not added here
+	include(buildtools/cctools_host_headers.cmake)
 
 	if (DARLING_PREBUILT_TOOLS_DIR)
 		# The tools were built by an earlier configure and build with the same DARLING_ARCHS (a restored

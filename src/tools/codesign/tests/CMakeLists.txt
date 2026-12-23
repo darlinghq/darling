@@ -8,8 +8,7 @@ add_executable(codesign-signature-check check_signature.c
 	${CMAKE_CURRENT_SOURCE_DIR}/../signature.c
 	${CMAKE_SOURCE_DIR}/src/buildtools/adhoc-sign.c)
 target_compile_definitions(codesign-signature-check PRIVATE ADHOC_SIGN_LIBRARY)
-target_include_directories(codesign-signature-check PRIVATE ${CMAKE_SOURCE_DIR}/src/external/cctools-port/cctools/include)
-target_link_libraries(codesign-signature-check PRIVATE OpenSSL::Crypto)
+target_link_libraries(codesign-signature-check PRIVATE cctools_host_headers OpenSSL::Crypto)
 add_test(NAME codesign_signature
 	COMMAND codesign-signature-check ${CMAKE_SOURCE_DIR}/src/external/darlingserver/tests/fixtures/codesign)
 
