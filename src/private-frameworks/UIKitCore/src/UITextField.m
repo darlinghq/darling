@@ -18,6 +18,8 @@
 */
 #import "UITextEditor.h"
 #import <UIKit/UITextField.h>
+#import <UIKit/UITextSelectionDisplayInteraction.h>
+#import "UITextSupport.h"
 
 NSNotificationName const UITextFieldTextDidBeginEditingNotification = @"UITextFieldTextDidBeginEditingNotification";
 NSNotificationName const UITextFieldTextDidEndEditingNotification = @"UITextFieldTextDidEndEditingNotification";
@@ -30,6 +32,10 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 @implementation UITextField {
 	_UITextEditor *_editor;
 	__weak id<UITextInputDelegate> _inputDelegate;
+	id<UITextInputTokenizer> _tokenizer;
+	UIStandardTextCursorView *_cursor;
+	NSDictionary *_typingAttributes;
+	NSDictionary *_defaultAttributes;
 	NSDictionary *_markedTextStyle;
 	UITextAutocapitalizationType _autocapitalizationType;
 	UITextAutocorrectionType _autocorrectionType;
@@ -82,9 +88,44 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	[_editor invalidateLayout];
 	[self invalidateIntrinsicContentSize];
 	[self setNeedsDisplay];
+	[self _updateCursor];
 }
 
 #pragma mark - Content
+
+/* Font and colour set here; other attributes apply to all of the text. */
+- (NSDictionary *)defaultTextAttributes { return [self _defaultTextAttributes]; }
+
+- (void)setDefaultTextAttributes:(NSDictionary *)attributes
+{
+	_defaultAttributes = [attributes copy];
+	_font = attributes[NSFontAttributeName] ?: _font;
+	_textColor = attributes[NSForegroundColorAttributeName] ?: _textColor;
+	_typingAttributes = nil;
+	[_editor setAttributedText:[[NSAttributedString alloc] initWithString:[_editor string]
+								   attributes:attributes]];
+	[self _changed];
+}
+
+- (NSDictionary *)typingAttributes
+{
+	return _editing ? (_typingAttributes ?: [_editor attributesAtIndex:[_editor selectedRange].location]) : nil;
+}
+
+- (void)setTypingAttributes:(NSDictionary *)attributes { _typingAttributes = [attributes copy]; }
+- (NSDictionary *)_typingAttributesOverride { return _typingAttributes; }
+- (void)setBackground:(UIImage *)image { _background = image; [self setNeedsDisplay]; }
+- (void)setDisabledBackground:(UIImage *)image { _disabledBackground = image; [self setNeedsDisplay]; }
+
+- (id)interactionState { return @{ @"selection" : [NSValue valueWithRange:[_editor selectedRange]] }; }
+
+- (void)setInteractionState:(id)state
+{
+	if ([state isKindOfClass:[NSDictionary class]])
+		[_editor setSelectedRange:[state[@"selection"] rangeValue]];
+}
+
+- (BOOL)_showsCursor { return _editing; }
 
 - (NSString *)text { return [[_editor string] copy]; }
 
@@ -228,13 +269,17 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	[_leftView setHidden:![self _shows:_leftViewMode]];
 	[_rightView setFrame:[self rightViewRectForBounds:[self bounds]]];
 	[_rightView setHidden:![self _shows:_rightViewMode]];
+	[self _updateCursor];
 }
 
 #pragma mark - Editor host
 
 - (NSDictionary *)_defaultTextAttributes
 {
-	return @{ NSFontAttributeName : [self font], NSForegroundColorAttributeName : [self textColor] };
+	NSMutableDictionary *attributes = [_defaultAttributes mutableCopy] ?: [NSMutableDictionary dictionary];
+	attributes[NSFontAttributeName] = [self font];
+	attributes[NSForegroundColorAttributeName] = [self textColor];
+	return attributes;
 }
 
 - (BOOL)_isSecureText { return _secureTextEntry; }
@@ -280,7 +325,9 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 
 - (void)_selectionDidChange
 {
+	_typingAttributes = nil;
 	[self setNeedsDisplay];
+	[self _updateCursor];
 	[_inputDelegate selectionDidChange:self];
 	if ([_delegate respondsToSelector:@selector(textFieldDidChangeSelection:)])
 		[_delegate textFieldDidChangeSelection:self];
@@ -312,7 +359,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 
 - (BOOL)canResignFirstResponder
 {
-	if (_editing && [_delegate respondsToSelector:@selector(textFieldShouldEndEditing:)])
+	if (_editing && !_UIKitForcingEndEditing
+	    && [_delegate respondsToSelector:@selector(textFieldShouldEndEditing:)])
 		return [_delegate textFieldShouldEndEditing:self];
 	return YES;
 }
@@ -326,6 +374,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_editing = YES;
 	if (_clearsOnBeginEditing || _secureTextEntry)
 		[self setText:@""];
+	if (_clearsOnInsertion)
+		[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
 	[self setNeedsDisplay];
 	[self setNeedsLayout];
 	if ([_delegate respondsToSelector:@selector(textFieldDidBeginEditing:)])
@@ -417,7 +467,11 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	CGContextRef context = UIGraphicsGetCurrentContext();
 	CGRect bounds = [self bounds];
 	CGContextSaveGState(context);
-	if (_borderStyle == UITextBorderStyleRoundedRect) {
+	UIImage *image = ![self isEnabled] && _disabledBackground != nil ? _disabledBackground : _background;
+	/* A background image replaces the border, except for the rounded style. */
+	if (_borderStyle != UITextBorderStyleRoundedRect && image != nil) {
+		[image drawInRect:[self borderRectForBounds:bounds]];
+	} else if (_borderStyle == UITextBorderStyleRoundedRect) {
 		CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(bounds, 0.5, 0.5), 6, 6, NULL);
 		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
 		CGContextSetRGBStrokeColor(context, 0.8, 0.8, 0.8, 1);

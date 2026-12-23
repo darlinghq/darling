@@ -18,6 +18,7 @@
 */
 #import "UITextEditor.h"
 #import <UIKit/UIPasteboard.h>
+#import "UITextSupport.h"
 
 @implementation UITextPosition
 @end
@@ -83,22 +84,66 @@
 	/* The end of the selection that stays put while it is extended. */
 	NSUInteger _anchor;
 	BOOL _layoutValid;
+	/* Set while the editor itself writes the text storage. */
+	BOOL _writing;
 }
 
 - (instancetype)initWithHost:(id<_UITextEditorHost>)host
+{
+	return [self initWithHost:host textContainer:nil];
+}
+
+- (instancetype)initWithHost:(id<_UITextEditorHost>)host textContainer:(NSTextContainer *)container
 {
 	if ((self = [super init])) {
 		_host = host;
 		_text = [[NSMutableAttributedString alloc] init];
 		_marked = NSMakeRange(NSNotFound, 0);
-		_textStorage = [[NSTextStorage alloc] init];
-		_layoutManager = [[NSLayoutManager alloc] init];
-		_textContainer = [[NSTextContainer alloc] initWithContainerSize:CGSizeMake(1.0e7, 1.0e7)];
-		[_layoutManager addTextContainer:_textContainer];
-		[_textStorage addLayoutManager:_layoutManager];
+		_textContainer = container
+			?: [[NSTextContainer alloc] initWithContainerSize:CGSizeMake(1.0e7, 1.0e7)];
+		_layoutManager = [_textContainer layoutManager];
+		if (_layoutManager == nil) {
+			_layoutManager = [[NSLayoutManager alloc] init];
+			[_layoutManager addTextContainer:_textContainer];
+		}
+		_textStorage = [_layoutManager textStorage];
+		if (_textStorage == nil) {
+			_textStorage = [[NSTextStorage alloc] init];
+			[_textStorage addLayoutManager:_layoutManager];
+		} else if ([_textStorage length] > 0) {
+			[_text setAttributedString:_textStorage];
+			_selected = NSMakeRange([_text length], 0);
+			_anchor = [_text length];
+		}
+		[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_storageEdited:)
+			name:NSTextStorageDidProcessEditingNotification object:_textStorage];
 	}
 	return self;
 }
+
+- (void)dealloc
+{
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+/* An app that edits textStorage directly changes the view's text. */
+- (void)_storageEdited:(NSNotification *)notification
+{
+	if (_writing)
+		return;
+	[_text setAttributedString:_textStorage];
+	NSUInteger length = [_text length];
+	_selected.location = MIN(_selected.location, length);
+	_selected.length = MIN(_selected.length, length - _selected.location);
+	_anchor = _selected.location;
+	_marked = NSMakeRange(NSNotFound, 0);
+	_layoutValid = NO;
+	id<_UITextEditorHost> host = _host;
+	if ([host respondsToSelector:@selector(_textStorageDidChangeExternally)])
+		[host _textStorageDidChangeExternally];
+}
+
+- (void)ensureLayout { [self _layout]; }
 
 - (NSString *)string { return [_text string]; }
 - (NSAttributedString *)attributedText { return [_text copy]; }
@@ -161,8 +206,13 @@
 		if ([font isKindOfClass:[UIFont class]])
 			[shown addAttribute:NSFontAttributeName value:[(UIFont *)font _wrappedFont] range:range];
 	}];
+	id<_UITextEditorHost> host = _host;
+	if ([host respondsToSelector:@selector(_decorateShownText:)])
+		[host _decorateShownText:shown];
 	[_textContainer setContainerSize:CGSizeMake(MAX(1, [_host _layoutWidth]), 1.0e7)];
+	_writing = YES;
 	[_textStorage setAttributedString:shown];
+	_writing = NO;
 }
 
 - (CGFloat)_lineHeight
@@ -246,25 +296,51 @@
 		for (NSValue *value in [self rectsForRange:_selected])
 			CGContextFillRect(context, CGRectOffset(NSRectToCGRect([value rectValue]), origin.x, origin.y));
 	}
+	id<_UITextEditorHost> host = _host;
+	if ([host respondsToSelector:@selector(_textHighlights)]) {
+		for (NSDictionary *highlight in [host _textHighlights]) {
+			CGContextSetFillColorWithColor(context, [(UIColor *)highlight[@"color"] CGColor]);
+			for (NSValue *value in [self rectsForRange:[highlight[@"range"] rangeValue]])
+				CGContextFillRect(context, CGRectOffset(NSRectToCGRect([value rectValue]), origin.x, origin.y));
+		}
+	}
 	if ([_text length] > 0) {
 		NSRange glyphs = [_layoutManager glyphRangeForTextContainer:_textContainer];
 		[_layoutManager drawBackgroundForGlyphRange:glyphs atPoint:origin];
 		[_layoutManager drawGlyphsForGlyphRange:glyphs atPoint:origin];
 	}
-	if (caret && _selected.length == 0) {
-		CGRect rect = CGRectOffset([self caretRectForIndex:_selected.location], origin.x, origin.y);
-		CGContextSetRGBFillColor(context, 0, 0.48, 1, 1);
-		CGContextFillRect(context, rect);
-	}
 }
 
 #pragma mark - Editing
 
-- (NSDictionary *)_typingAttributesAtIndex:(NSUInteger)index
+- (NSDictionary *)attributesAtIndex:(NSUInteger)index
 {
 	if ([_text length] == 0)
 		return [_host _defaultTextAttributes];
 	return [_text attributesAtIndex:index > 0 ? MIN(index, [_text length]) - 1 : 0 effectiveRange:NULL];
+}
+
+- (NSDictionary *)_typingAttributesAtIndex:(NSUInteger)index
+{
+	id<_UITextEditorHost> host = _host;
+	if ([host respondsToSelector:@selector(_typingAttributesOverride)]) {
+		NSDictionary *override = [host _typingAttributesOverride];
+		if (override != nil)
+			return override;
+	}
+	return [self attributesAtIndex:index];
+}
+
+- (void)addAttribute:(NSAttributedStringKey)key value:(id)value range:(NSRange)range
+{
+	if (range.length == 0 || NSMaxRange(range) > [_text length])
+		return;
+	if (value != nil)
+		[_text addAttribute:key value:value range:range];
+	else
+		[_text removeAttribute:key range:range];
+	[self invalidateLayout];
+	[_host _textDidChangeByUser];
 }
 
 - (void)_replace:(NSRange)range with:(NSString *)text

@@ -17,18 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UITextEditor.h"
+#import "UITextSupport.h"
 #import <UIKit/UITextView.h>
+#import <UIKit/UITextSelectionDisplayInteraction.h>
+#import <UIKit/UIApplication.h>
 
 NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextViewTextDidBeginEditingNotification";
 NSNotificationName const UITextViewTextDidEndEditingNotification = @"UITextViewTextDidEndEditingNotification";
 NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextDidChangeNotification";
 
-@interface UITextView () <_UITextEditorHost>
+@interface UITextView () <_UITextEditorHost, UIFindInteractionDelegate>
+@end
+
+/* Declared by the application services part of UIKit. */
+@interface UIApplication (UITextViewOpenURL)
+- (void)openURL:(NSURL *)url options:(NSDictionary *)options completionHandler:(void (^ _Nullable)(BOOL))completion;
 @end
 
 @implementation UITextView {
 	_UITextEditor *_editor;
 	__weak id<UITextInputDelegate> _inputDelegate;
+	id<UITextInputTokenizer> _tokenizer;
+	UIStandardTextCursorView *_cursor;
 	NSDictionary *_markedTextStyle;
 	UITextAutocapitalizationType _autocapitalizationType;
 	UITextAutocorrectionType _autocorrectionType;
@@ -46,16 +56,28 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;
 	BOOL _editing;
+	NSDictionary *_typingAttributes;
+	NSDictionary *_linkTextAttributes;
+	UIFindInteraction *_findInteraction;
+	/* Found text to decorate, by range. */
+	NSMutableDictionary<NSValue *, NSNumber *> *_found;
+	CGFloat _laidOutWidth;
 }
 
-- (void)_textViewInit
+@dynamic delegate;
+@synthesize textContainerInset = _textContainerInset;
+@synthesize editable = _editable;
+@synthesize selectable = _selectable;
+
+- (void)_textViewInitWithContainer:(NSTextContainer *)container
 {
-	_editor = [[_UITextEditor alloc] initWithHost:self];
+	_editor = [[_UITextEditor alloc] initWithHost:self textContainer:container];
 	_textAlignment = NSTextAlignmentNatural;
 	_autocapitalizationType = UITextAutocapitalizationTypeSentences;
 	_textContainerInset = UIEdgeInsetsMake(8, 0, 8, 0);
 	_editable = YES;
 	_selectable = YES;
+	_found = [NSMutableDictionary dictionary];
 	[self setOpaque:NO];
 	[self setClipsToBounds:YES];
 	[self setContentMode:UIViewContentModeRedraw];
@@ -63,34 +85,52 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(NSTextContainer *)textContainer
 {
-	/* A caller-built text system is not adopted yet. */
-	return [self initWithFrame:frame];
+	if ((self = [super initWithFrame:frame]))
+		[self _textViewInitWithContainer:textContainer];
+	return self;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
-	if ((self = [super initWithFrame:frame]))
-		[self _textViewInit];
-	return self;
+	return [self initWithFrame:frame textContainer:nil];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	if ((self = [super initWithCoder:coder]))
-		[self _textViewInit];
+		[self _textViewInitWithContainer:nil];
 	return self;
+}
+
++ (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager
+{
+	return [[self alloc] initWithFrame:CGRectZero textContainer:nil];
+}
+
+- (id<UITextViewDelegate>)_textDelegate { return (id<UITextViewDelegate>)[super delegate]; }
+
+- (void)_updateContentSize
+{
+	CGFloat width = [self bounds].size.width;
+	if (width <= 0)
+		return;
+	CGSize used = [_editor usedSize];
+	[self setContentSize:CGSizeMake(width, used.height + _textContainerInset.top + _textContainerInset.bottom)];
 }
 
 - (void)_changed
 {
 	[_editor invalidateLayout];
 	[self invalidateIntrinsicContentSize];
+	[self _updateContentSize];
 	[self setNeedsDisplay];
+	[self _updateCursor];
 }
 
 - (NSTextContainer *)textContainer { return [_editor textContainer]; }
-- (NSLayoutManager *)layoutManager { return [_editor layoutManager]; }
-- (NSTextStorage *)textStorage { return [_editor textStorage]; }
+- (NSLayoutManager *)layoutManager { [_editor ensureLayout]; return [_editor layoutManager]; }
+- (NSTextStorage *)textStorage { [_editor ensureLayout]; return [_editor textStorage]; }
+- (NSTextLayoutManager *)textLayoutManager { return nil; }
 - (NSString *)text { return [[_editor string] copy]; }
 
 - (void)setText:(NSString *)text
@@ -115,20 +155,99 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 - (void)setTextAlignment:(NSTextAlignment)alignment { _textAlignment = alignment; [self _changed]; }
 - (NSRange)selectedRange { return [_editor selectedRange]; }
 - (void)setSelectedRange:(NSRange)range { [_editor setSelectedRange:range]; }
+- (NSArray<NSValue *> *)selectedRanges { return @[ [NSValue valueWithRange:[_editor selectedRange]] ]; }
+
+/* One selection only: the first range. */
+- (void)setSelectedRanges:(NSArray<NSValue *> *)ranges
+{
+	if ([ranges count] > 0)
+		[_editor setSelectedRange:[ranges[0] rangeValue]];
+}
+
 - (void)setTextContainerInset:(UIEdgeInsets)inset { _textContainerInset = inset; [self _changed]; }
-- (NSDictionary *)typingAttributes { return _typingAttributes ?: [self _defaultTextAttributes]; }
-- (void)scrollRangeToVisible:(NSRange)range {}
+
+- (NSDictionary *)typingAttributes
+{
+	return _typingAttributes ?: [_editor attributesAtIndex:[_editor selectedRange].location];
+}
+
+- (void)setTypingAttributes:(NSDictionary *)attributes { _typingAttributes = [attributes copy]; }
+- (NSDictionary *)_typingAttributesOverride { return _typingAttributes; }
+
+- (NSDictionary *)linkTextAttributes
+{
+	return _linkTextAttributes ?: @{ NSForegroundColorAttributeName :
+		[UIColor colorWithRed:0 green:0.48 blue:1 alpha:1] };
+}
+
+- (void)setLinkTextAttributes:(NSDictionary *)attributes { _linkTextAttributes = [attributes copy]; [self _changed]; }
+- (void)setDataDetectorTypes:(UIDataDetectorTypes)types { _dataDetectorTypes = types; [self _changed]; }
+- (void)setEditable:(BOOL)editable { _editable = editable; [self _changed]; }
+- (void)setBorderStyle:(UITextViewBorderStyle)style { _borderStyle = style; [self setNeedsDisplay]; }
+- (BOOL)isWritingToolsActive { return NO; }
+- (UIWritingToolsCoordinator *)writingToolsCoordinator { return nil; }
+
+/* The saved selection and scroll position. */
+- (id)interactionState
+{
+	return @{ @"selection" : [NSValue valueWithRange:[_editor selectedRange]],
+		  @"offset" : [NSValue valueWithPoint:NSPointFromCGPoint([self contentOffset])] };
+}
+
+- (void)setInteractionState:(id)state
+{
+	if (![state isKindOfClass:[NSDictionary class]])
+		return;
+	[_editor setSelectedRange:[state[@"selection"] rangeValue]];
+	[self setContentOffset:NSPointToCGPoint([state[@"offset"] pointValue])];
+}
+
+- (void)drawTextHighlightBackgroundForTextRange:(NSTextRange *)textRange origin:(CGPoint)origin {}
+
+- (void)scrollRangeToVisible:(NSRange)range
+{
+	if (range.location == NSNotFound)
+		return;
+	CGRect rect = [_editor caretRectForIndex:range.location];
+	if (range.length > 0)
+		rect = CGRectUnion(rect, [_editor caretRectForIndex:NSMaxRange(range)]);
+	CGPoint origin = [self _textOrigin];
+	[self scrollRectToVisible:CGRectOffset(rect, origin.x, origin.y) animated:NO];
+}
 
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
-	[self _changed];
+	CGFloat width = [self bounds].size.width;
+	if (width != _laidOutWidth) {
+		_laidOutWidth = width;
+		[_editor invalidateLayout];
+		[self _updateContentSize];
+		[self setNeedsDisplay];
+	}
+	[self _updateCursor];
+}
+
+- (void)setBounds:(CGRect)bounds
+{
+	CGRect old = [self bounds];
+	[super setBounds:bounds];
+	if (!CGPointEqualToPoint(old.origin, bounds.origin))
+		[self setNeedsDisplay];
 }
 
 - (CGSize)sizeThatFits:(CGSize)size
 {
 	CGSize used = [_editor usedSize];
 	return CGSizeMake(size.width, used.height + _textContainerInset.top + _textContainerInset.bottom);
+}
+
+/* Without scrolling, the view is as tall as its text. */
+- (CGSize)intrinsicContentSize
+{
+	if ([self isScrollEnabled])
+		return CGSizeMake(UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric);
+	return CGSizeMake(UIViewNoIntrinsicMetric, [self sizeThatFits:[self bounds].size].height);
 }
 
 - (NSDictionary *)_defaultTextAttributes
@@ -149,23 +268,15 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 
 - (CGPoint)_textOrigin
 {
-	CGPoint origin = CGPointMake(_textContainerInset.left, _textContainerInset.top);
-	/* Without scrolling views, keep the caret's line in sight. */
-	if (_editing) {
-		CGRect caret = [_editor caretRectForIndex:NSMaxRange([_editor selectedRange])];
-		CGFloat overflow = CGRectGetMaxY(caret) + origin.y - [self bounds].size.height;
-		if (overflow > 0)
-			origin.y -= overflow;
-	}
-	return origin;
+	return CGPointMake(_textContainerInset.left, _textContainerInset.top);
 }
 
 - (BOOL)_shouldChangeTextInRange:(NSRange)range replacement:(NSString *)text
 {
 	if (!_editable)
 		return NO;
-	if ([_delegate respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)])
-		return [_delegate textView:self shouldChangeTextInRange:range replacementText:text];
+	if ([[self _textDelegate] respondsToSelector:@selector(textView:shouldChangeTextInRange:replacementText:)])
+		return [[self _textDelegate] textView:self shouldChangeTextInRange:range replacementText:text];
 	return YES;
 }
 
@@ -173,35 +284,51 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 {
 	[_inputDelegate textDidChange:self];
 	[self invalidateIntrinsicContentSize];
+	[self _updateContentSize];
 	[self setNeedsDisplay];
-	if ([_delegate respondsToSelector:@selector(textViewDidChange:)])
-		[_delegate textViewDidChange:self];
+	if ([[self _textDelegate] respondsToSelector:@selector(textViewDidChange:)])
+		[[self _textDelegate] textViewDidChange:self];
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidChangeNotification object:self];
+}
+
+- (void)_textStorageDidChangeExternally
+{
+	[self invalidateIntrinsicContentSize];
+	[self _updateContentSize];
+	[self setNeedsDisplay];
+	[self setNeedsLayout];
 }
 
 - (void)_selectionDidChange
 {
+	/* Typing attributes last until the selection moves. */
+	_typingAttributes = nil;
 	[self setNeedsDisplay];
+	[self _updateCursor];
+	if (_editing)
+		[self scrollRangeToVisible:NSMakeRange(NSMaxRange([_editor selectedRange]), 0)];
 	[_inputDelegate selectionDidChange:self];
-	if ([_delegate respondsToSelector:@selector(textViewDidChangeSelection:)])
-		[_delegate textViewDidChangeSelection:self];
+	if ([[self _textDelegate] respondsToSelector:@selector(textViewDidChangeSelection:)])
+		[[self _textDelegate] textViewDidChangeSelection:self];
 }
 
 - (void)_insertNewline { [_editor insertText:@"\n"]; }
+- (BOOL)_showsCursor { return _editing; }
 
 - (BOOL)canBecomeFirstResponder
 {
 	if (!_editable && !_selectable)
 		return NO;
-	if (_editable && [_delegate respondsToSelector:@selector(textViewShouldBeginEditing:)])
-		return [_delegate textViewShouldBeginEditing:self];
+	if (_editable && [[self _textDelegate] respondsToSelector:@selector(textViewShouldBeginEditing:)])
+		return [[self _textDelegate] textViewShouldBeginEditing:self];
 	return YES;
 }
 
 - (BOOL)canResignFirstResponder
 {
-	if (_editing && [_delegate respondsToSelector:@selector(textViewShouldEndEditing:)])
-		return [_delegate textViewShouldEndEditing:self];
+	if (_editing && !_UIKitForcingEndEditing
+	    && [[self _textDelegate] respondsToSelector:@selector(textViewShouldEndEditing:)])
+		return [[self _textDelegate] textViewShouldEndEditing:self];
 	return YES;
 }
 
@@ -214,9 +341,12 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	if (!_editable)
 		return YES;
 	_editing = YES;
+	if (_clearsOnInsertion)
+		[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
 	[self setNeedsDisplay];
-	if ([_delegate respondsToSelector:@selector(textViewDidBeginEditing:)])
-		[_delegate textViewDidBeginEditing:self];
+	[self _updateCursor];
+	if ([[self _textDelegate] respondsToSelector:@selector(textViewDidBeginEditing:)])
+		[[self _textDelegate] textViewDidBeginEditing:self];
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidBeginEditingNotification object:self];
 	return YES;
 }
@@ -233,11 +363,275 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	_editing = NO;
 	[_editor unmarkText];
 	[self setNeedsDisplay];
-	if ([_delegate respondsToSelector:@selector(textViewDidEndEditing:)])
-		[_delegate textViewDidEndEditing:self];
+	[self _updateCursor];
+	if ([[self _textDelegate] respondsToSelector:@selector(textViewDidEndEditing:)])
+		[[self _textDelegate] textViewDidEndEditing:self];
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidEndEditingNotification object:self];
 	return YES;
 }
+
+#pragma mark - Links and detected data
+
+- (void)_decorateShownText:(NSMutableAttributedString *)shown
+{
+	NSRange all = NSMakeRange(0, [shown length]);
+	/* Detection applies only to text that cannot be edited. */
+	if (!_editable && _dataDetectorTypes != UIDataDetectorTypeNone && all.length > 0) {
+		NSTextCheckingTypes types = 0;
+		if (_dataDetectorTypes & UIDataDetectorTypeLink)
+			types |= NSTextCheckingTypeLink;
+		if (_dataDetectorTypes & UIDataDetectorTypePhoneNumber)
+			types |= NSTextCheckingTypePhoneNumber;
+		if (_dataDetectorTypes & UIDataDetectorTypeAddress)
+			types |= NSTextCheckingTypeAddress;
+		if (_dataDetectorTypes & UIDataDetectorTypeCalendarEvent)
+			types |= NSTextCheckingTypeDate;
+		NSDataDetector *detector = types != 0 ? [NSDataDetector dataDetectorWithTypes:types error:NULL] : nil;
+		for (NSTextCheckingResult *match in [detector matchesInString:[shown string] options:0 range:all]) {
+			NSURL *url = [match resultType] == NSTextCheckingTypeLink ? [match URL] : nil;
+			if ([match resultType] == NSTextCheckingTypePhoneNumber)
+				url = [NSURL URLWithString:[@"tel:" stringByAppendingString:
+					[[match phoneNumber] stringByReplacingOccurrencesOfString:@" " withString:@""]]];
+			if (url != nil && [shown attribute:NSLinkAttributeName atIndex:[match range].location effectiveRange:NULL] == nil)
+				[shown addAttribute:NSLinkAttributeName value:url range:[match range]];
+		}
+	}
+	[shown enumerateAttribute:NSLinkAttributeName inRange:all options:0
+			usingBlock:^(id link, NSRange range, BOOL *stop) {
+		if (link != nil)
+			[shown addAttributes:[self linkTextAttributes] range:range];
+	}];
+}
+
+/* The link, attachment or tag under point, in the view's coordinates. */
+- (UITextItem *)_textItemAtPoint:(CGPoint)point
+{
+	[_editor ensureLayout];
+	NSTextStorage *shown = [_editor textStorage];
+	if ([shown length] == 0)
+		return nil;
+	CGPoint origin = [self _textOrigin];
+	NSLayoutManager *manager = [_editor layoutManager];
+	NSPoint in = NSMakePoint(point.x - origin.x, point.y - origin.y);
+	NSUInteger glyph = [manager glyphIndexForPoint:in inTextContainer:[_editor textContainer]];
+	CGRect box = NSRectToCGRect([manager boundingRectForGlyphRange:NSMakeRange(glyph, 1)
+							inTextContainer:[_editor textContainer]]);
+	if (!CGRectContainsPoint(box, NSPointToCGPoint(in)))
+		return nil;
+	NSUInteger index = [manager characterIndexForGlyphAtIndex:glyph];
+	if (index >= [shown length])
+		return nil;
+	NSRange range;
+	id link = [shown attribute:NSLinkAttributeName atIndex:index effectiveRange:&range];
+	if (link != nil) {
+		NSURL *url = [link isKindOfClass:[NSURL class]] ? link : [NSURL URLWithString:[link description]];
+		return [[UITextItem alloc] _initWithType:UITextItemContentTypeLink range:range link:url
+					      attachment:nil tag:nil];
+	}
+	id attachment = [shown attribute:NSAttachmentAttributeName atIndex:index effectiveRange:&range];
+	if (attachment != nil)
+		return [[UITextItem alloc] _initWithType:UITextItemContentTypeTextAttachment range:range link:nil
+					      attachment:attachment tag:nil];
+	id tag = [shown attribute:UITextItemTagAttributeName atIndex:index effectiveRange:&range];
+	if (tag != nil)
+		return [[UITextItem alloc] _initWithType:UITextItemContentTypeTag range:range link:nil
+					      attachment:nil tag:tag];
+	return nil;
+}
+
+/* A tap on an item of text that is not being edited runs its primary action. */
+- (BOOL)_activateTextItemAtPoint:(CGPoint)point
+{
+	UITextItem *item = [self _textItemAtPoint:point];
+	if (item == nil)
+		return NO;
+	id<UITextViewDelegate> delegate = [self _textDelegate];
+	NSURL *url = [item link];
+	UIAction *action = [UIAction actionWithHandler:^(UIAction *ignored) {
+		UIApplication *application = [UIApplication sharedApplication];
+		if (url != nil && [application respondsToSelector:@selector(openURL:options:completionHandler:)])
+			[application openURL:url options:@{} completionHandler:nil];
+	}];
+	if ([delegate respondsToSelector:@selector(textView:primaryActionForTextItem:defaultAction:)]) {
+		action = [delegate textView:self primaryActionForTextItem:item defaultAction:action];
+	} else if (url != nil && [delegate respondsToSelector:@selector(textView:shouldInteractWithURL:inRange:interaction:)]) {
+		if (![delegate textView:self shouldInteractWithURL:url inRange:[item range]
+			    interaction:UITextItemInteractionInvokeDefaultAction])
+			action = nil;
+	} else if ([item textAttachment] != nil
+		   && [delegate respondsToSelector:@selector(textView:shouldInteractWithTextAttachment:inRange:interaction:)]) {
+		if (![delegate textView:self shouldInteractWithTextAttachment:[item textAttachment] inRange:[item range]
+			    interaction:UITextItemInteractionInvokeDefaultAction])
+			action = nil;
+	}
+	[action performWithSender:self target:nil];
+	return YES;
+}
+
+#pragma mark - Text attributes
+
+- (void)_toggleTrait:(UIFontDescriptorSymbolicTraits)trait
+{
+	if (!_allowsEditingTextAttributes || !_editable)
+		return;
+	NSRange range = [_editor selectedRange];
+	NSMutableDictionary *attributes = [[self typingAttributes] mutableCopy];
+	UIFont *font = attributes[NSFontAttributeName];
+	if ([font respondsToSelector:@selector(_wrappedFont)] == NO && font != nil)
+		return;
+	font = font ?: [UIFont systemFontOfSize:12];
+	UIFontDescriptorSymbolicTraits traits = [[font fontDescriptor] symbolicTraits] ^ trait;
+	UIFontDescriptor *descriptor = (UIFontDescriptor *)[[font fontDescriptor] fontDescriptorWithSymbolicTraits:traits];
+	UIFont *changed = descriptor != nil ? [UIFont fontWithDescriptor:descriptor size:[font pointSize]] : nil;
+	if (changed == nil)
+		return;
+	if (range.length > 0)
+		[_editor addAttribute:NSFontAttributeName value:changed range:range];
+	else {
+		attributes[NSFontAttributeName] = changed;
+		[self setTypingAttributes:attributes];
+	}
+	[self setNeedsDisplay];
+}
+
+- (void)toggleBoldface:(id)sender { [self _toggleTrait:UIFontDescriptorTraitBold]; }
+- (void)toggleItalics:(id)sender { [self _toggleTrait:UIFontDescriptorTraitItalic]; }
+
+- (void)toggleUnderline:(id)sender
+{
+	if (!_allowsEditingTextAttributes || !_editable)
+		return;
+	NSRange range = [_editor selectedRange];
+	NSMutableDictionary *attributes = [[self typingAttributes] mutableCopy];
+	BOOL on = [attributes[NSUnderlineStyleAttributeName] integerValue] == 0;
+	if (range.length > 0) {
+		[_editor addAttribute:NSUnderlineStyleAttributeName value:on ? @1 : @0 range:range];
+	} else {
+		attributes[NSUnderlineStyleAttributeName] = on ? @1 : @0;
+		[self setTypingAttributes:attributes];
+	}
+	[self setNeedsDisplay];
+}
+
+- (void)updateTextAttributesWithConversionHandler:(NS_NOESCAPE UITextAttributesConversionHandler)handler
+{
+	NSRange range = [_editor selectedRange];
+	NSDictionary *changed = handler([self typingAttributes]);
+	if (range.length == 0) {
+		[self setTypingAttributes:changed];
+		return;
+	}
+	[changed enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
+		[_editor addAttribute:key value:value range:range];
+	}];
+	[self setNeedsDisplay];
+}
+
+#pragma mark - Find and replace
+
+- (void)setFindInteractionEnabled:(BOOL)enabled
+{
+	_findInteractionEnabled = enabled;
+	if (enabled && _findInteraction == nil) {
+		_findInteraction = [[UIFindInteraction alloc] initWithSessionDelegate:self];
+		[self addInteraction:_findInteraction];
+	} else if (!enabled && _findInteraction != nil) {
+		[self removeInteraction:_findInteraction];
+		_findInteraction = nil;
+	}
+}
+
+- (UIFindInteraction *)findInteraction { return _findInteraction; }
+
+- (UIFindSession *)findInteraction:(UIFindInteraction *)interaction sessionForView:(UIView *)view
+{
+	return [[UITextSearchingFindSession alloc] initWithSearchableObject:self];
+}
+
+- (void)find:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:NO]; }
+- (void)findAndReplace:(id)sender { [_findInteraction presentFindNavigatorShowingReplace:YES]; }
+- (void)findNext:(id)sender { [_findInteraction findNext]; }
+- (void)findPrevious:(id)sender { [_findInteraction findPrevious]; }
+
+- (BOOL)supportsTextReplacement { return _editable; }
+
+- (NSComparisonResult)compareFoundRange:(UITextRange *)foundRange toRange:(UITextRange *)toRange
+			     inDocument:(UITextSearchDocumentIdentifier)document
+{
+	return [self comparePosition:[foundRange start] toPosition:[toRange start]];
+}
+
+- (void)performTextSearchWithQueryString:(NSString *)query usingOptions:(UITextSearchOptions *)options
+			resultAggregator:(id<UITextSearchAggregator>)aggregator
+{
+	NSString *string = [_editor string];
+	NSCharacterSet *word = [NSCharacterSet alphanumericCharacterSet];
+	NSRange rest = NSMakeRange(0, [string length]);
+	while ([query length] > 0) {
+		NSRange found = [string rangeOfString:query options:[options stringCompareOptions] & ~NSBackwardsSearch
+						range:rest];
+		if (found.location == NSNotFound || found.length == 0)
+			break;
+		rest = NSMakeRange(NSMaxRange(found), [string length] - NSMaxRange(found));
+		BOOL startsWord = found.location == 0
+			|| ![word characterIsMember:[string characterAtIndex:found.location - 1]];
+		BOOL endsWord = NSMaxRange(found) == [string length]
+			|| ![word characterIsMember:[string characterAtIndex:NSMaxRange(found)]];
+		if ([options wordMatchMethod] == UITextSearchMatchMethodStartsWith && !startsWord)
+			continue;
+		if ([options wordMatchMethod] == UITextSearchMatchMethodFullWord && !(startsWord && endsWord))
+			continue;
+		[aggregator foundRange:[_UITextRange rangeWithRange:found] forSearchString:query inDocument:nil];
+	}
+	[aggregator finishedSearching];
+}
+
+- (void)decorateFoundTextRange:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document
+		    usingStyle:(UITextSearchFoundTextStyle)style
+{
+	NSValue *key = [NSValue valueWithRange:[(_UITextRange *)range range]];
+	if (style == UITextSearchFoundTextStyleNormal)
+		[_found removeObjectForKey:key];
+	else
+		_found[key] = @(style);
+	[self setNeedsDisplay];
+}
+
+- (void)clearAllDecoratedFoundText
+{
+	[_found removeAllObjects];
+	[self setNeedsDisplay];
+}
+
+- (NSArray<NSDictionary *> *)_textHighlights
+{
+	NSMutableArray *highlights = [NSMutableArray array];
+	[_found enumerateKeysAndObjectsUsingBlock:^(NSValue *range, NSNumber *style, BOOL *stop) {
+		BOOL current = [style integerValue] == UITextSearchFoundTextStyleHighlighted;
+		[highlights addObject:@{ @"range" : range, @"color" :
+			current ? [UIColor colorWithRed:1 green:0.8 blue:0 alpha:1]
+				: [UIColor colorWithRed:1 green:0.95 blue:0.6 alpha:1] }];
+	}];
+	return highlights;
+}
+
+- (void)replaceFoundTextInRange:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document
+		       withText:(NSString *)replacementText
+{
+	NSRange r = [(_UITextRange *)range range];
+	if (![self _shouldChangeTextInRange:r replacement:replacementText])
+		return;
+	[_editor replaceRange:r withString:replacementText];
+	[_found removeAllObjects];
+	[self _textDidChangeByUser];
+}
+
+- (void)scrollRangeToVisible:(UITextRange *)range inDocument:(UITextSearchDocumentIdentifier)document
+{
+	[self scrollRangeToVisible:[(_UITextRange *)range range]];
+}
+
+#pragma mark - Touches
 
 - (NSUInteger)_indexForTouch:(UITouch *)touch
 {
@@ -248,8 +642,11 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
+	UITouch *touch = [touches anyObject];
+	if (!_editable && [self _activateTextItemAtPoint:[touch locationInView:self]])
+		return;
 	if ([self becomeFirstResponder])
-		[_editor setSelectedRange:NSMakeRange([self _indexForTouch:[touches anyObject]], 0)];
+		[_editor setSelectedRange:NSMakeRange([self _indexForTouch:touch], 0)];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
@@ -264,6 +661,14 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 
 - (void)drawRect:(CGRect)rect
 {
+	if (_borderStyle == UITextViewBorderStyleRoundedRect) {
+		CGContextRef context = UIGraphicsGetCurrentContext();
+		CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset([self bounds], 0.5, 0.5), 6, 6, NULL);
+		CGContextSetRGBStrokeColor(context, 0.8, 0.8, 0.8, 1);
+		CGContextAddPath(context, path);
+		CGContextStrokePath(context);
+		CGPathRelease(path);
+	}
 	[_editor drawWithCaret:_editing];
 }
 
