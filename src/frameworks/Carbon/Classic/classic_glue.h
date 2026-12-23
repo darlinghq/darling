@@ -120,6 +120,8 @@ void *classic_alias_add(void *storage, void *window);  /* registers, copies the 
                                                           no storage or no window), or NULL when the table cannot grow */
 void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
+void *classic_alias_pointer(const void *host);      /* what a data pointer into a storage names: the window for the storage, the window's
+                                                      portBits for its portBits; NULL for any other pointer */
 void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */
 void classic_alias_sync(void);                       /* copies each window record to its storage */
 /* What the application writes into its storage that reaches Darling's window: the fields it writes (windowKind and refCon, the two a program
@@ -150,7 +152,7 @@ static inline void *cg_ptr(const struct classic_glue_env *e, uint32_t guest)
 	{
 		void *host = cg_host(e, guest < CLASSIC_GLUE_LOWMEM_SIZE ? guest + e->lowmem : guest), *window;
 
-		if (classic_alias_count && (window = classic_alias_window(host)) != NULL)
+		if (classic_alias_count && (window = classic_alias_pointer(host)) != NULL)
 			return window;
 		return host;
 	}
