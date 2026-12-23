@@ -335,4 +335,5 @@ add_framework(Vision
         objc
         Foundation
         CoreMedia
+        CoreGraphics
 )
