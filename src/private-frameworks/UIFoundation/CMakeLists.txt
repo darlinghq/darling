@@ -142,6 +142,9 @@ set(UIFoundation_sources
         src/NSTextGraphicsContextProvider.m
         src/NSTextSelection.m
         src/NSTextSelectionNavigation.m
+        src/NSTextListElement.m
+        src/NSTextKit2Additions.m
+        src/NSLayoutManagerAdditions.m
 )
 
 add_framework(UIFoundation
@@ -178,7 +181,7 @@ if (DARLING_PPC)
 	set(ct_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreText/ppc-mirror/coretext")
 	set(uifoundation_ppc_sources "")
 	foreach (source IN LISTS UIFoundation_sources)
-		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment|NSTextSelection|NSTextSelectionNavigation)\\.m$")
+		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment|NSTextSelection|NSTextSelectionNavigation|NSTextListElement|NSTextKit2Additions|NSLayoutManagerAdditions)\\.m$")
 			continue ()
 		endif ()
 		list(APPEND uifoundation_ppc_sources "${uif_ppc_mirror}/${source}")
