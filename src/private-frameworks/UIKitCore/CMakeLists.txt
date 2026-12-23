@@ -46,6 +46,12 @@ add_framework(UIKitCore
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
