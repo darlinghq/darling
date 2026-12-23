@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework Vision -framework CoreMedia
+// CFLAGS: -DDARLING=1 -framework Foundation -framework Vision -framework CoreMedia
 // Copyright (C) 2026 Darling developers
 //
 // The Vision base classes: request defaults and copying, and observations through a secure archive.
@@ -59,15 +59,13 @@ static void testRequests(void)
     VNImageBasedRequest *fresh = [[VNImageBasedRequest alloc] init];
     CHECK(fresh.revision == 1);
     [fresh release];
-#ifdef DARLING
-    // Darling's choice for the requests whose revisions were not measured.
-    NSString *const unmeasured[] = { @"VNCalculateImageAestheticsScoresRequest",
+    NSString *const subclasses[] = { @"VNCalculateImageAestheticsScoresRequest",
         @"VNGenerateForegroundInstanceMaskRequest", @"VNGeneratePersonInstanceMaskRequest" };
-    for (size_t i = 0; i < sizeof(unmeasured) / sizeof(unmeasured[0]); i++) {
-        Class cls = NSClassFromString(unmeasured[i]);
-        CHECK(cls != Nil && [cls defaultRevision] == 0 && [[cls supportedRevisions] count] == 0);
+    for (size_t i = 0; i < sizeof(subclasses) / sizeof(subclasses[0]); i++) {
+        Class cls = NSClassFromString(subclasses[i]);
+        CHECK(cls != Nil && [cls currentRevision] == 1 && [cls defaultRevision] == 1);
+        CHECK([[cls supportedRevisions] isEqualToIndexSet: [NSIndexSet indexSetWithIndex: 1]]);
     }
-#endif
 
     request.regionOfInterest = CGRectMake(0.25, 0.25, 0.5, 0.5);
     request.preferBackgroundProcessing = YES;

@@ -25,15 +25,4 @@
 // The inherited getter returns nil.
 @dynamic results;
 
-// Not measured on macOS: this class still reports no revision.
-+ (NSUInteger)currentRevision
-{
-    return 0;
-}
-
-+ (NSIndexSet *)supportedRevisions
-{
-    return [NSIndexSet indexSet];
-}
-
 @end
