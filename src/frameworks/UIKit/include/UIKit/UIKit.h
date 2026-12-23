@@ -80,5 +80,12 @@
 #import <UIKit/UIDragDropSession.h>
 #import <UIKit/UIDragInteraction.h>
 #import <UIKit/UIDropInteraction.h>
+#import <UIKit/UIScreenEdgePanGestureRecognizer.h>
+#import <UIKit/UIToolTipInteraction.h>
+#import <UIKit/UIMenuController.h>
+#import <UIKit/UIEditMenuInteraction.h>
+#import <UIKit/UITargetedPreview.h>
+#import <UIKit/UIPreviewInteraction.h>
+#import <UIKit/UILargeContentViewerInteraction.h>
 
 #endif /* UIKIT_UIKIT_H */

@@ -154,6 +154,9 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
  * closes.  The chosen item's handler runs before this returns. */
 - (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location;
 
+/* The tooltip of the whole content, or nil. */
+- (void)setToolTip:(nullable NSString *)toolTip;
+
 - (void)orderFront;
 - (void)makeKeyAndOrderFront;
 - (void)orderOut;
