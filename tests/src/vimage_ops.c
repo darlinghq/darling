@@ -41,7 +41,8 @@ static void test_scale_planar8(void) {
     vImage_Buffer bad_rb = { dummy, 4, 4, 3 };
 
     // The codes for empty images, row bytes and unknown flags are macOS's (guest probe G-XM70); its results are
-    // pinned in vimage_scale.c.
+    // pinned in vimage_scale.c. An empty destination was probed with both sides 0; with one side 0 only for CbCr8
+    // (G-XM74).
     CHECK(vImageScale_Planar8(null_buf(), &valid, NULL, kvImageNoFlags) == kvImageNullPointerArgument);
     CHECK(vImageScale_Planar8(&valid, null_buf(), NULL, kvImageNoFlags) == kvImageNullPointerArgument);
     CHECK(vImageScale_Planar8(&no_data, &valid, NULL, kvImageNoFlags) == kvImageNullPointerArgument);
