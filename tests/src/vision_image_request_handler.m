@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework Vision
+// CFLAGS: -framework Foundation -framework Vision -framework CoreGraphics
 // Copyright (C) 2026 Darling developers
 //
 // VNImageRequestHandler: every request is completed before performRequests:error: returns.
