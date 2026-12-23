@@ -1,4 +1,4 @@
-// CFLAGS: -framework CoreSpotlight -framework Foundation
+// CFLAGS: -DDARLING=1 -framework CoreSpotlight -framework Foundation
 // Copyright (C) 2026 Darling developers
 //
 // CoreSpotlight.framework CSUserQueryContext: defaults, copying and secure coding (MRC).

@@ -1,4 +1,4 @@
-// CFLAGS: -framework CoreSpotlight -framework UniformTypeIdentifiers -framework Foundation
+// CFLAGS: -DDARLING=1 -framework CoreSpotlight -framework UniformTypeIdentifiers -framework Foundation
 // Copyright (C) 2026 Darling developers
 //
 // CoreSpotlight.framework CSUserQuery against the in-process index (MRC).

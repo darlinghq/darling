@@ -33,7 +33,9 @@
 + (CSUserQueryContext *)userQueryContext
 {
     CSUserQueryContext *context = [[[self alloc] init] autorelease];
-    // macOS 26.7.3 answers 100 here and 0 for a context made with -init.
+    // QUIRK: 100 only from this constructor; -init leaves 0, although the SDK header gives 100 as
+    // the property's default. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: tests/src/test_corespotlight_userquerycontext.m
     context->_maxRankedResultCount = 100;
     return context;
 }
