@@ -121,5 +121,7 @@
 #import <UIKit/UITableView.h>
 #import <UIKit/UICollectionView.h>
 #import <UIKit/UIViewPropertyAnimator.h>
+#import <UIKit/UIViewControllerTransitioning.h>
+#import <UIKit/UIPresentationController.h>
 
 #endif /* UIKIT_UIKIT_H */

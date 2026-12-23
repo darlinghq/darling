@@ -119,6 +119,42 @@ NS_ASSUME_NONNULL_BEGIN
 /* Scrolls the innermost scroll view at or above view that can move in the
  * event's direction. */
 FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
+/* A transition's coordinator and the context handed to animators
+ * (UITransitionCoordinator.m). */
+@interface _UITransition : NSObject <UIViewControllerTransitionCoordinator, UIViewControllerContextTransitioning>
+- (instancetype)initWithContainer:(UIView *)container from:(nullable UIViewController *)from
+                               to:(nullable UIViewController *)to style:(UIModalPresentationStyle)style
+                         animated:(BOOL)animated;
+- (void)setView:(nullable UIView *)view forKey:(UITransitionContextViewKey)key initialFrame:(CGRect)initial finalFrame:(CGRect)final;
+/* Runs the transition: with the animator when there is one, else with the
+ * animations block; alongside animations run with either.  completion is
+ * called once. */
+- (void)runWithAnimator:(nullable id<UIViewControllerAnimatedTransitioning>)animator
+               duration:(NSTimeInterval)duration animations:(nullable void (^)(void))animations
+             completion:(void (^)(BOOL completed))completion;
+/* Calls the coordinator's completion blocks. */
+- (void)finishCoordinating;
+
+@interface UIPresentationController (UIKitCorePrivate)
+- (void)_dismissByUser;
+- (void)_setPresentingViewController:(UIViewController *)presenting;
+- (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(nullable void (^)(void))completion;
+- (void)_dismissAnimated:(BOOL)animated completion:(nullable void (^)(void))completion;
+/* The user asked to dismiss, by clicking outside. */
+- (void)_userDismiss;
+/* The area dimmed behind the presented view; nil when nothing is dimmed. */
+- (nullable UIColor *)_dimmingColor;
+@property (nonatomic, readonly, nullable) _UITransition *_transition;
+
+@interface UIViewController (UIKitCorePresentation)
+/* Ends a presentation: forgets the relation between the two controllers. */
+- (void)_didEndPresentation;
+- (BOOL)_isDismissing;
+- (void)_setDismissing:(BOOL)dismissing;
+- (void)_setPresenting:(BOOL)presenting;
+/* For controllers that always bring their own presentation controller. */
+- (nullable UIPresentationController *)_builtInPresentationController;
+
 /* View animation blocks (UIViewAnimation.m). */
 FOUNDATION_EXPORT id<CAAction> _UIViewAnimationAction(UIView *view, CALayer *layer, NSString *key) __attribute__((visibility("hidden")));
 FOUNDATION_EXPORT void _UIViewWillSetAnimatableProperty(UIView *view, NSString *key) __attribute__((visibility("hidden")));
