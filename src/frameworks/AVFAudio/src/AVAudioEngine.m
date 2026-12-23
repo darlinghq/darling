@@ -673,6 +673,8 @@ static void AEAttachLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNod
 		return;
 	}
 	nImpl->engine = engine;
+	// A callback may attach a node while the engine is being deallocated; objc_storeWeak would abort.
+	objc_storeWeakOrNil(&nImpl->weakEngine, engine);
 	pthread_mutex_unlock(&nImpl->lock);
 	[impl->nodes addObject:node];
 }
@@ -788,6 +790,18 @@ static void AEResetTimelineLocked(AVEngineImpl *impl)
 	impl->manualSampleTime = 0;
 	for (AVAudioNode *n in impl->nodes)
 		[n reset];
+}
+
+// QUIRK: engine stop and reset drop what the players have queued and call the handlers; pause does
+// not. isPlaying stays. Black-box observation of macOS 26.7.3, offline rendering. Test: loop() in
+// avfaudio_player_node_playback.m.
+static void AEDropPlayersLocked(AVEngineImpl *impl)
+{
+	for (AVAudioNode *n in impl->nodes)
+	{
+		if ([n isKindOfClass:[AVAudioPlayerNode class]])
+			[(AVAudioPlayerNode *)n _dropScheduledBuffers];
+	}
 }
 
 @implementation AVAudioEngine
@@ -947,6 +961,7 @@ static void AEResetTimelineLocked(AVEngineImpl *impl)
 		{
 			pthread_mutex_lock(&nImpl->lock);
 			nImpl->engine = nil;
+			objc_storeWeak(&nImpl->weakEngine, nil);
 			pthread_mutex_unlock(&nImpl->lock);
 		}
 		AERemoveConnectionsMatching(impl, node, YES, YES, NO, 0);
@@ -1231,6 +1246,7 @@ fail:
 	}
 
 	pthread_mutex_lock(&impl->engineLock);
+	AEDropPlayersLocked(impl);
 	impl->stopping = false;
 	pthread_cond_broadcast(&impl->stopCond);
 	pthread_mutex_unlock(&impl->engineLock);
@@ -1252,6 +1268,9 @@ fail:
 		[self stop];
 	pthread_mutex_lock(&impl->engineLock);
 	AEResetTimelineLocked(impl);
+	// There was no stop above in manual rendering mode, and it did nothing if the engine was not running.
+	// GUESS for a stopped engine: only the reset of a running one in manual mode was seen on macOS.
+	AEDropPlayersLocked(impl);
 	AERefreshSnapshotLocked(impl, NULL);
 	pthread_mutex_unlock(&impl->engineLock);
 	if (!own)

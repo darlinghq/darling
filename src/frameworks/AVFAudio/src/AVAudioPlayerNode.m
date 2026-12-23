@@ -99,12 +99,12 @@ static AEPlayerItem *AEPlayerPop(AEPlayerCore *core)
 	return item;
 }
 
-// Lock held. GUESS: the handlers of the dropped buffers are called in the order they were scheduled.
+// Lock held. macOS calls the handlers of dropped buffers in no fixed order; here it is the scheduling
+// order.
 static void AEPlayerClear(AEPlayerCore *core)
 {
 	while (core->head)
 		AEPlayerFinish(core, AEPlayerPop(core));
-	core->playing = false;
 }
 
 // The player's source block. The engine has zeroed the buffers, so what is not written is silent.
@@ -132,7 +132,8 @@ static OSStatus AEPlayerRender(AEPlayerCore *core, BOOL *isSilence, AVAudioFrame
 		{
 			AEPlayerItem *item = core->head;
 			// GUESS: a buffer with another channel count is dropped, and its handler called.
-			// GUESS: a buffer of zero frames is consumed at once, also with Loops.
+			// GUESS: a buffer of zero frames is consumed at once. With Loops macOS 26.7.3 crashes at
+			// the next render; here it is consumed too.
 			if (item->frames == 0 || item->channels != channels)
 			{
 				item->refused = item->channels != channels;
@@ -232,8 +233,10 @@ static float clampValue(float value, float low, float high)
 	[self scheduleBuffer:buffer atTime:nil options:0 completionHandler:completionHandler];
 }
 
-// GUESS: a buffer is taken whether or not the node is connected and the engine runs.
-// GUESS: a buffer scheduled behind a looping one waits, and the loop goes on until stop.
+// QUIRK: a buffer is taken before the engine runs, and one behind a looping buffer waits until
+// stop. Black-box observation of macOS 26.7.3, offline rendering. Test: order() and loop() in
+// avfaudio_player_node_playback.m.
+// GUESS: a buffer is also taken while the node is not connected.
 - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(AVAudioTime *)when
 	options:(AVAudioPlayerNodeBufferOptions)options completionHandler:(AVAudioNodeCompletionHandler)completionHandler
 {
@@ -282,15 +285,22 @@ static float clampValue(float value, float low, float high)
 	pthread_mutex_unlock(&core->lock);
 }
 
-// GUESS: play is taken without a running engine or a connection; sound starts with the first render.
+// QUIRK: play does nothing while the engine is not running (not started, or paused), also once it
+// starts later; the queue is kept. Black-box observation of macOS 26.7.3, offline rendering. Test:
+// order() and loop() in avfaudio_player_node_playback.m.
 - (void)play
 {
-	if (![self engine])
-		AE_LOG_ONCE(@"AVAudioPlayerNode: play on a node without an engine, nothing is heard until it has one");
-	AEPlayerCore *core = _private;
-	pthread_mutex_lock(&core->lock);
-	core->playing = true;
-	pthread_mutex_unlock(&core->lock);
+	// A handler can call this while the engine is being deallocated: the load then gives nil.
+	AVAudioEngine *engine = objc_loadWeakRetained(&AVAudioNodeGetImpl(self)->weakEngine);
+	const BOOL accepted = [engine isRunning]; // NO also while paused
+	if (accepted)
+	{
+		AEPlayerCore *core = _private;
+		pthread_mutex_lock(&core->lock);
+		core->playing = true;
+		pthread_mutex_unlock(&core->lock);
+	}
+	[engine release]; // last, with no lock held: this can deallocate the engine and its nodes
 }
 
 - (void)pause
@@ -301,8 +311,20 @@ static float clampValue(float value, float low, float high)
 	pthread_mutex_unlock(&core->lock);
 }
 
-// Once this returns, no sample of a scheduled buffer is read any more. The handlers may run later.
+// Once this returns, no sample of a scheduled buffer is read any more. The handlers may run later:
+// macOS may call them on the calling thread, before this returns. Here they stay on the player's
+// queue, so that a handler can take a lock that the caller holds.
 - (void)stop
+{
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	AEPlayerClear(core);
+	core->playing = false;
+	pthread_mutex_unlock(&core->lock);
+}
+
+// For the engine's stop and reset. isPlaying is left as it is.
+- (void)_dropScheduledBuffers
 {
 	AEPlayerCore *core = _private;
 	pthread_mutex_lock(&core->lock);
@@ -310,8 +332,10 @@ static float clampValue(float value, float low, float high)
 	pthread_mutex_unlock(&core->lock);
 }
 
-// GUESS: stays YES when the queue runs empty, when the node is detached, and when the engine
-// pauses, stops or is reset. None of these drops the queue either.
+// QUIRK: stays YES when the queue runs empty and when the engine pauses, stops or is reset.
+// Black-box observation of macOS 26.7.3, offline rendering. Test: order() and loop() in
+// avfaudio_player_node_playback.m.
+// GUESS: stays YES also when the node is detached, which keeps the queue.
 - (BOOL)isPlaying
 {
 	AEPlayerCore *core = _private;
