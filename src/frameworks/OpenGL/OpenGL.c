@@ -2711,6 +2711,17 @@ void glSwapAPPLE(void) {
         CGLFlushDrawable(context);
 }
 
+// GL_APPLE_flush_render: glFlush and glFinish without the copy to the screen
+// that they make when single buffered. Window surfaces here are double
+// buffered, so there is no such copy to leave out.
+void glFlushRenderAPPLE(void) {
+    glFlush();
+}
+
+void glFinishRenderAPPLE(void) {
+    glFinish();
+}
+
 // GL functions this framework exports in place of the host's, so that
 // rendering into IOSurface-backed textures reaches the surfaces (see
 // "Writing GL rendering back into surfaces" below). The framework's own
