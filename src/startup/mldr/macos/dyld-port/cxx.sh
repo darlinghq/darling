@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Tests private libc++abi.dylib under the ported dyld: host differential, cross-image catch/RTTI, and 3 mutation probes.
+# Tests private libc++abi.dylib under the ported dyld: host differential, cross-image catch/RTTI, threaded races, and 7 mutation probes.
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "cxx PASS".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,8 +33,11 @@ cp "$D/cxxabi/libc++abi.dylib" "$R/usr/lib/libc++abi.dylib"
 CXXF=(-arch arm64 -O2 -std=c++17 -fexceptions -frtti -Wall -Wextra -nostdinc -nostdinc++ -isystem "$EXT/libcxx/include" -isystem "$LS/libc/include" -isystem "$RES" -D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION=1)
 LDF=(-nostdlib -Wl,-no_fixup_chains -L"$D/cxxabi" -lc++abi -L"$D/ls" -lSystem)
 clang++ "${CXXF[@]}" -dynamiclib -install_name /app/lib/libcxx_lib.dylib "${LDF[@]}" "$HERE/cxx_lib.cpp" -o "$R/app/lib/libcxx_lib.dylib"
+clang++ "${CXXF[@]}" -fasynchronous-unwind-tables -dynamiclib -install_name /app/lib/libcxx_dwarf.dylib "${LDF[@]}" "$HERE/cxx_dwarf_lib.cpp" -o "$R/app/lib/libcxx_dwarf.dylib"
+otool -l "$R/app/lib/libcxx_dwarf.dylib" | grep -q 'sectname __eh_frame' || { echo "FAIL: libcxx_dwarf.dylib lacks __eh_frame"; exit 1; }
 clang++ "${CXXF[@]}" -Wl,-e,_main "${LDF[@]}" "$HERE/cxx_main.cpp" -o "$R/app/cxx_main"
-sign "$R/app/lib/libcxx_lib.dylib" "$R/app/cxx_main"
+clang++ "${CXXF[@]}" -Wl,-e,_main "${LDF[@]}" "$HERE/cxx_threads_main.cpp" -o "$R/app/cxx_threads_main"
+sign "$R/app/lib/libcxx_lib.dylib" "$R/app/lib/libcxx_dwarf.dylib" "$R/app/cxx_main" "$R/app/cxx_threads_main"
 
 # D0 host differential from the exact same sources.
 clang++ -arch arm64 -O2 -std=c++17 -fexceptions -frtti -dynamiclib -install_name "$D/ref/libcxx_lib.dylib" "$HERE/cxx_lib.cpp" -o "$D/ref/libcxx_lib.dylib"
@@ -96,4 +99,80 @@ mut_cxxabi() {
 }
 mut_cxxabi no_personality cxa_personality.cpp 's/return _URC_INSTALL_CONTEXT;/return _URC_CONTINUE_UNWIND;/g' 'unwind_phase2'
 mut_cxxabi typeinfo_ptr_only private_typeinfo.cpp 's/return \*x == \*y;/return x == y;/g;s/return x == y || strcmp(x->name(), y->name()) == 0;/return x == y;/g' '8CrossErr'
+
+# T6: threaded exceptions, fresh-dlopen concurrent throw, dynamic DwarfFDECache resize/iteration (wrlock), TLV dtor on thread exit, slow static guard race.
+TH_WANT="threads: exc 1 dl 1 dwarf 1 tls 8 slow 1/1"
+run_t6() {
+	local root="$1" rc=0
+	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/cxx_threads_main" /app/lib/libcxx_lib.dylib /app/lib/libcxx_dwarf.dylib < /dev/null > "$D/t6.out" 2> "$D/t6.err") || rc=$?
+	[ "$rc" = 0 ] && [ "$(cat "$D/t6.out")" = "$TH_WANT" ] || { echo "cxx_threads rc=$rc: $(tr '\n' '|' < "$D/t6.out") $(head -c 150 "$D/t6.err")"; return 1; }
+}
+run_t6 "$R" || { echo "FAIL: baseline cxx_threads"; exit 1; }
+echo "ok: 8x2000 throws, concurrent fresh-dlopen throw, dynamic DwarfFDECache resize/iterate, TLV dtor + active exception, slow 50ms static guard race"
+
+# T6 mutation helper for libSystem.B.dylib.
+mut_ls_t6() {
+	local name="$1" file="$2" expr="$3" want_pat="$4" tries="${5:-1}" M="$D/mut/$1"
+	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app/lib"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp -R "$LS/libc/." "$M/src/libc/"
+	cp "$M/src/$file" "$M/src/$file.orig"
+	sed -i '' -e "$expr" "$M/src/$file"
+	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	"$M/src/build.sh" "$M/src" "$M/out" > /dev/null
+	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	cp "$D/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
+	cp -R "$R/app/." "$M/root/app/"
+	local mroot i
+	mroot="$(cd "$M/root" && pwd -P)"
+	for i in $(seq 1 "$tries"); do
+		if ! run_t6 "$mroot" > "$D/mut/$name.log" 2>&1; then
+			if grep -Eq "$want_pat" "$D/mut/$name.log"; then
+				echo "ok: mutation '$name' caught on run $i/$tries ($(head -1 "$D/mut/$name.log" | cut -c1-100))"
+				return 0
+			fi
+			echo "FAIL: mutation '$name' failed unexpectedly on run $i/$tries:"; cat "$D/mut/$name.log"
+			return 1
+		fi
+	done
+	echo "FAIL: mutation '$name' survived $tries runs"
+	return 1
+}
+mut_ls_t6 guard_mach_zero libsystem_pthread.c 's/return libsystem_thread_mach_port(t);/return 0;/' 'recursive initialization' 1
+
+# T6 mutation 2/3: mutate libc++abi sources and run cxx_threads up to N tries.
+mut_cxxabi_t6() {
+	local name="$1" file="$2" expr="$3" want_pat="$4" tries="$5" M="$D/mut/$1"
+	mkdir -p "$M/ext/libcxxabi/include" "$M/ext/libcxxabi/src" "$M/cxxabi" "$M/root/usr/lib" "$M/root/app/lib"
+	ln -sfn "$EXT/libcxx" "$M/ext/libcxx"
+	ln -sfn "$EXT/libunwind" "$M/ext/libunwind"
+	cp -R "$EXT/libcxxabi/include/." "$M/ext/libcxxabi/include/"
+	cp -R "$EXT/libcxxabi/src/." "$M/ext/libcxxabi/src/"
+	cp "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig"
+	sed -i '' -e "$expr" "$M/ext/libcxxabi/src/$file"
+	cmp -s "$M/ext/libcxxabi/src/$file" "$M/ext/libcxxabi/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	OUT="$M/cxxabi" EXT="$M/ext" SKIP_FETCH=1 "$CXXABI_DIR/build.sh" > /dev/null
+	cp "$D/ls/libSystem.B.dylib" "$M/root/usr/lib/"
+	cp "$M/cxxabi/libc++abi.dylib" "$M/root/usr/lib/"
+	cp -R "$R/app/." "$M/root/app/"
+	local mroot i
+	mroot="$(cd "$M/root" && pwd -P)"
+	for i in $(seq 1 "$tries"); do
+		if ! run_t6 "$mroot" > "$D/mut/$name.log" 2>&1; then
+			if grep -Eq "$want_pat" "$D/mut/$name.log"; then
+				echo "ok: mutation '$name' caught on run $i/$tries ($(head -1 "$D/mut/$name.log" | cut -c1-100))"
+				return 0
+			fi
+			echo "FAIL: mutation '$name' failed unexpectedly on run $i/$tries:"; cat "$D/mut/$name.log"
+			return 1
+		fi
+	done
+	echo "FAIL: mutation '$name' survived $tries runs"
+	return 1
+}
+mut_cxxabi_t6 exc_globals_shared cxa_exception_storage.cpp 's/static thread_local __cxa_eh_globals eh_globals;/static __cxa_eh_globals eh_globals;/' 'exc 0|rc=134|rc=139' 10
+mut_cxxabi_t6 guard_nolock cxa_guard_impl.h 's/LockGuard g("__cxa_guard_acquire");/(void)0;/' 'slow ([^1]|1[^/]|1/[^1])|rc=134|rc=142' 5
+
+# T6 mutation 4: rwlock no-op across up to 20 runs (catches concurrent DwarfFDECache wrlock race).
+mut_ls_t6 rwlock_noop libsystem_pthread.c 's/libsystem_lock(&rw->word);/return 0;/g' 'dwarf 0|rc=134|rc=139' 20
 echo "cxx PASS"
