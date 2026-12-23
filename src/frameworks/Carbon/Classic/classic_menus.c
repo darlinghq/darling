@@ -64,6 +64,14 @@ CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
+CLASSIC_LATE(uint32_t, _HIMenuColorsSeed, (void), ())
+CLASSIC_LATE(size_t, _HIMenuColorsCopy, (void *entries, size_t capacity), (entries, capacity))
+CLASSIC_LATE_VOID(_HIMenuColorsReplace, (const void *entries, size_t count), (entries, count))
+CLASSIC_LATE_VOID(SetMCEntries, (int16_t count, void *entries), (count, entries))
+CLASSIC_LATE(int32_t, MenuChoice, (void), ())
+CLASSIC_LATE(unsigned long, _HICopyMenuBarMenus, (void ***menus), (menus))
+CLASSIC_LATE(unsigned long, _HICopyHierarchicalMenus, (void ***menus), (menus))
+CLASSIC_LATE_VOID(CFRelease, (const void *object), (object))
 #endif
 
 /* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
@@ -73,8 +81,11 @@ struct entry {
 	void *menu;           /* the Carbon menu, retained here */
 	uint8_t *handle;      /* the master pointer of the MenuHandle: the application's handle */
 	struct classic_menu_state last;  /* what the record and the menu agreed on at the last synchronisation */
-	uint32_t proc;        /* the record's menuProc that the menu's definition was set from (0: the standard one) */
+	uint32_t proc;        /* the record's menuProc that the menu's definition was set from */
+	int32_t size;         /* the size of the record's handle */
 };
+
+enum { MDEF_TYPE = 0x4D444546 };
 
 static struct entry *entries;
 static size_t nentries, capentries;
@@ -83,9 +94,13 @@ static const struct classic_glue_env *menus_env;
 /* the Menu Manager's property that holds an item's icon number (SetItemIcon); a Carbon menu has no icon of its own to draw */
 enum { ICON_CREATOR = 0x636C7363 /* 'clsc' */, ICON_TAG = 0x69636F6E /* 'icon' */ };
 
+static void handle_disposed(void *handle);
+static const uint8_t *menu_bytes;  /* menuData as menu_data() made it */
+
 void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	menus_env = env;
+	classic_mem_set_dispose_notify(handle_disposed);
 	lowmem = low;
 	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
 	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
@@ -132,7 +147,82 @@ static struct entry *find_handle(const void *handle)
 	return NULL;
 }
 
+/* menuProc of a menu record holds the handle of the menu definition procedure, also for the standard one, which is the 'MDEF' resource with ID 0
+   of the System file (Inside Macintosh volume I, Menu Manager, "Menus in Memory"): a program may test the field, keep it and call through it.
+   Darling draws its standard menus itself and never calls it. 0 when the resource is not there. */
+static uint32_t standard_definition(void)
+{
+	static uint32_t proc;
+	void *h;
+
+	if (proc != 0 || menus_env == NULL)
+		return proc;
+	/* the handle that GetResource gives the program: with a zone (24-bit addressing, or a 32-bit program that has one) it is a handle of the zone
+	   that holds a copy (classic_reshandle.h) */
+	if (classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL) {
+		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, 0)) == NULL)
+			return 0;
+	} else {
+		if ((h = GetResource(MDEF_TYPE, 0)) == NULL)
+			return 0;
+		HNoPurge(h);
+	}
+	proc = cg_guest(menus_env, h);
+	return proc;
+}
+
 /* The MenuHandle of a Carbon menu: made (and retained) at the first time the application sees the menu */
+/* The icon number of an item (SetItemIcon), 0 for none */
+static uint8_t item_icon(void *menu, uint16_t item)
+{
+	uint8_t v = 0;
+	uint32_t actual = 0;
+
+	return GetMenuItemProperty(menu, item, ICON_CREATOR, ICON_TAG, 1, &actual, &v) == 0 && actual == 1 ? v : 0;
+}
+
+/* The bytes of menuData: the title, the items and the closing zero. A record stays within a handle of 32 KiB. */
+static size_t menu_data(void *menu, const uint8_t *title)
+{
+	static uint8_t data[0x7F00];
+	unsigned i, count = CountMenuItems(menu);
+	size_t n = (size_t)title[0] + 1u;
+
+	memcpy(data, title, n);
+	for (i = 1; i <= count && n + 256u + 5u < sizeof data; i++) {
+		uint8_t text[256] = { 0 }, style = 0;
+		int16_t cmd = 0, mark = 0;
+
+		GetMenuItemText(menu, (uint16_t)i, text);
+		GetItemCmd(menu, (uint16_t)i, &cmd);
+		GetItemMark(menu, (uint16_t)i, &mark);
+		GetItemStyle(menu, (uint16_t)i, &style);
+		n += classic_menu_item_write(data + n, text, item_icon(menu, (uint16_t)i), (uint8_t)cmd, (uint8_t)mark, style);
+	}
+	data[n++] = 0;
+	menu_bytes = data;
+	return n;
+}
+
+/* Writes the items of the menu into the record of its handle, which takes the size they need */
+static void write_items(struct entry *e)
+{
+	size_t n = menu_data(e->menu, e->last.title);
+	int32_t size = (int32_t)(CLASSIC_MENUINFO_DATA + n);
+
+	if (size != e->size) {
+		uint32_t at;
+		struct classic_error err;
+
+		classic_SetHandleSize(e->handle, size);
+		/* a failed SetHandleSize leaves MemErr set and the handle as it was: it keeps the record it has */
+		if (size > e->size && lowmem != NULL && classic_lowmem_address("MemErr", 2, &at, &err) == CLASSIC_OK && classic_get16(lowmem + at) != 0)
+			return;
+		e->size = size;
+	}
+	memcpy(record_of(e) + CLASSIC_MENUINFO_DATA, menu_bytes, n);
+}
+
 static void *handle_of(void *menu)
 {
 	struct entry *e = find_menu(menu);
@@ -158,8 +248,12 @@ static void *handle_of(void *menu)
 	e = &entries[nentries++];
 	e->menu = menu;
 	e->handle = (uint8_t *)h;
+	e->size = CLASSIC_MENUINFO_SIZE;
 	read_menu(menu, &e->last);
 	classic_menu_record_write(*h, &e->last);
+	write_items(e);
+	e->proc = standard_definition();
+	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, e->proc);
 	return h;
 }
 
@@ -203,13 +297,245 @@ static void push(struct entry *e)
 static void pull(struct entry *e)
 {
 	read_menu(e->menu, &e->last);
+	write_items(e);
 	classic_menu_record_write(record_of(e), &e->last);
+}
+
+/* ---- The menu color information table ----
+
+   An entry is 15 words (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "The Menu Color Information Table Record"):
+   the menu ID, the item, four RGBColors and a reserved word; the menu ID of the last entry is -99. */
+enum { MC_WORDS = 15, MC_ENTRY = 2 * MC_WORDS, MC_MAX = 8192, MC_LAST = -99 };
+
+static uint8_t *mc_handle;   /* the handle in MenuCInfo */
+static uint8_t *mc_agreed;   /* the bytes it and the table agreed on at the last synchronisation */
+static size_t mc_size;       /* their number */
+static uint32_t mc_seed;
+static int32_t choice_stored;
+
+/* The bytes of a table of the 68k, the last entry included */
+static size_t mc_bytes(const uint8_t *data)
+{
+	size_t n = 0;
+
+	while (n < MC_MAX - 1 && (int16_t)classic_get16(data + n * MC_ENTRY) != MC_LAST)
+		n++;
+	return (n + 1) * MC_ENTRY;
+}
+
+/* A copy of size bytes of 68k entries in the host's byte order, NULL if there is no memory */
+static uint16_t *mc_to_host(const uint8_t *data, size_t size)
+{
+	uint16_t *words = malloc(size);
+	size_t i;
+
+	for (i = 0; words != NULL && i < size / 2; i++)
+		words[i] = classic_get16(data + 2 * i);
+	return words;
+}
+
+static void mc_store_global(const char *name, uint32_t value)
+{
+	uint32_t at;
+	struct classic_error err;
+
+	if (lowmem != NULL && classic_lowmem_address(name, 4, &at, &err) == CLASSIC_OK)
+		classic_put32(lowmem + at, value);
+}
+
+/* What the program wrote through MenuCInfo goes to the table */
+static void mc_push(void)
+{
+	const uint8_t *data;
+	uint16_t *words;
+	size_t size;
+
+	if (mc_handle == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(mc_handle)) == NULL)
+		return;
+	size = mc_bytes(data);
+	if (size == mc_size && memcmp(data, mc_agreed, size) == 0)
+		return;
+	if ((words = mc_to_host(data, size)) != NULL) {
+		_HIMenuColorsReplace(words, size / MC_ENTRY - 1);
+		free(words);
+	}
+}
+
+/* The table's state is written to the handle of MenuCInfo, which is made at the first call */
+static void mc_pull(void)
+{
+	uint32_t seed = _HIMenuColorsSeed();
+	size_t count, size, i;
+	uint16_t *words;
+	uint8_t *data, *agreed;
+
+	if (mc_handle != NULL && seed == mc_seed)
+		return;
+	count = _HIMenuColorsCopy(NULL, 0);
+	if (count == 0)
+		return;
+	size = count * MC_ENTRY;
+	words = malloc(size);
+	agreed = realloc(mc_agreed, size > mc_size ? size : mc_size);
+	if (agreed != NULL)
+		mc_agreed = agreed;
+	if (words == NULL || agreed == NULL) {
+		free(words);
+		return;
+	}
+	_HIMenuColorsCopy(words, count);
+	if (mc_handle == NULL)
+		mc_handle = classic_NewHandleClear((int32_t)size);
+	else if (size != mc_size)
+		classic_SetHandleSize(mc_handle, (int32_t)size);
+	data = mc_handle ? (uint8_t *)(uintptr_t)classic_get32(mc_handle) : NULL;
+	if (data != NULL) {
+		uint32_t at;
+		struct classic_error err;
+
+		/* a failed SetHandleSize leaves MemErr set and the handle as it was */
+		if (size > mc_size && lowmem != NULL && classic_lowmem_address("MemErr", 2, &at, &err) == CLASSIC_OK && classic_get16(lowmem + at) != 0) {
+			free(words);
+			return;
+		}
+		for (i = 0; i < size / 2; i++)
+			classic_put16(data + 2 * i, words[i]);
+		memcpy(mc_agreed, data, size);
+		mc_size = size;
+		mc_seed = seed;
+		if (menus_env != NULL)
+			mc_store_global("MenuCInfo", cg_guest(menus_env, mc_handle));
+	}
+	free(words);
+}
+
+void *classic_menu_GetMCInfo(void)
+{
+	uint8_t *copy;
+
+	mc_pull();
+	if (mc_handle == NULL || (copy = classic_NewHandle((int32_t)mc_size)) == NULL)
+		return NULL;
+	memcpy((uint8_t *)(uintptr_t)classic_get32(copy), mc_agreed, mc_size);
+	return copy;
+}
+
+void classic_menu_SetMCInfo(void *table)
+{
+	const uint8_t *data;
+	uint16_t *words;
+	size_t size;
+
+	if (table == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(table)) == NULL)
+		return;
+	size = mc_bytes(data);
+	if ((words = mc_to_host(data, size)) != NULL) {
+		_HIMenuColorsReplace(words, size / MC_ENTRY - 1);
+		free(words);
+		mc_pull();
+	}
+}
+
+void classic_menu_DisposeMCInfo(void *table)
+{
+	if (table == NULL)
+		return;
+	/* the program disposed of the handle of MenuCInfo: another one is made */
+	if (table == mc_handle) {
+		mc_handle = NULL;
+		mc_size = 0;
+		mc_store_global("MenuCInfo", 0);
+	}
+	classic_DisposeHandle(table);
+}
+
+/* A pointer into the table that MenuCInfo holds */
+void *classic_menu_GetMCEntry(int16_t id, int16_t item)
+{
+	uint8_t *data;
+	size_t at;
+
+	mc_pull();
+	if (mc_handle == NULL || (data = (uint8_t *)(uintptr_t)classic_get32(mc_handle)) == NULL)
+		return NULL;
+	for (at = 0; at + MC_ENTRY < mc_size; at += MC_ENTRY)
+		if ((int16_t)classic_get16(data + at) == id && (int16_t)classic_get16(data + at + 2) == item)
+			return data + at;
+	return NULL;
+}
+
+void classic_menu_SetMCEntries(int16_t count, void *entries)
+{
+	uint16_t *words;
+
+	if (entries == NULL || count <= 0)
+		return;
+	if ((words = mc_to_host(entries, (size_t)count * MC_ENTRY)) != NULL) {
+		SetMCEntries(count, words);
+		free(words);
+	}
+}
+
+static void *handle_of(void *menu);
+
+static uint8_t *menu_list;  /* the handle in MenuList */
+static size_t menu_list_size;
+
+/* The current menu list of the application is made from the menus that are inserted in Darling's Menu Manager */
+static void write_menu_list(void)
+{
+	void **bar = NULL, **hier = NULL;
+	unsigned long nbar, nhier, i;
+	uint32_t at, *handles;
+	uint8_t *titles, *image;
+	struct classic_error err;
+	size_t size;
+
+	if (menus_env == NULL || lowmem == NULL || classic_lowmem_address("MenuList", 4, &at, &err) != CLASSIC_OK)
+		return;
+	nbar = _HICopyMenuBarMenus(&bar);
+	nhier = _HICopyHierarchicalMenus(&hier);
+	size = CLASSIC_MENULIST_SIZE(nbar, nhier);
+	handles = calloc(nbar + nhier + 1, sizeof *handles);
+	titles = calloc(nbar + 1, 1);
+	image = malloc(size);
+	if (menu_list == NULL)
+		menu_list = classic_NewHandleClear((int32_t)(menu_list_size = CLASSIC_MENULIST_SIZE(0, 0)));
+	if (handles != NULL && titles != NULL && image != NULL && menu_list != NULL) {
+		for (i = 0; i < nbar + nhier; i++) {
+			void *menu = i < nbar ? bar[i] : hier[i - nbar], *h = handle_of(menu);
+			struct entry *e = find_menu(menu);
+
+			handles[i] = h ? cg_guest(menus_env, h) : 0;
+			if (i < nbar && e != NULL)
+				titles[i] = e->last.title[0];
+		}
+		classic_menu_list_write(image, handles, titles, (unsigned)nbar, handles + nbar, (unsigned)nhier);
+		if (menu_list_size != size) {
+			classic_SetHandleSize(menu_list, (int32_t)size);
+			menu_list_size = size;
+		}
+		if (classic_get32(menu_list) != 0) {
+			memcpy((void *)(uintptr_t)classic_get32(menu_list), image, size);
+			classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
+		}
+	}
+	for (i = 0; i < nbar; i++)
+		CFRelease(bar[i]);
+	for (i = 0; i < nhier; i++)
+		CFRelease(hier[i]);
+	free(bar);
+	free(hier);
+	free(handles);
+	free(titles);
+	free(image);
 }
 
 void classic_menus_before(void)
 {
 	size_t i;
 
+	mc_push();
 	for (i = 0; i < nentries; i++)
 		push(&entries[i]);
 }
@@ -220,6 +546,12 @@ void classic_menus_after(void)
 
 	for (i = 0; i < nentries; i++)
 		pull(&entries[i]);
+	mc_pull();
+	if (MenuChoice() != choice_stored) {
+		choice_stored = MenuChoice();
+		mc_store_global("MenuDisable", (uint32_t)choice_stored);
+	}
+	write_menu_list();
 }
 
 /* ---- The menu definition functions of the application ----
@@ -230,7 +562,7 @@ void classic_menus_after(void)
    calls the 68k code in the handle with the messages mDrawMsg, mChooseMsg, mSizeMsg and mPopUpMsg. Darling's Menu Manager has the
    definition as the menu's (SetMenuDefinition), a native function per handle that calls the 68k code with the MenuHandle, and with
    thePort the port HIToolbox gives the definition to draw in. */
-enum { MENU_TYPE = 0x4D454E55, MDEF_TYPE = 0x4D444546, MDEF_POOL = 8, MDEF_PROC_INFO = 0xFF80, MENU_PROC_ID = 6 };
+enum { MENU_TYPE = 0x4D454E55, MDEF_POOL = 8, MDEF_PROC_INFO = 0xFF80, MENU_PROC_ID = 6 };
 /* (the procInfo of a menu definition function, by the rules of Inside Macintosh: PowerPC System Software, Mixed Mode Manager,
    "Procedure Information": Pascal stack, no result, then 2-, 4-, 4-, 4- and 4-byte parameters: the message, the MenuHandle, VAR
    menuRect, hitPt and VAR whichItem) */
@@ -304,14 +636,15 @@ MDEF_THUNK(0) MDEF_THUNK(1) MDEF_THUNK(2) MDEF_THUNK(3) MDEF_THUNK(4) MDEF_THUNK
 static void *const mdef_thunks[MDEF_POOL] = { (void *)mdef_thunk_0, (void *)mdef_thunk_1, (void *)mdef_thunk_2, (void *)mdef_thunk_3,
 	(void *)mdef_thunk_4, (void *)mdef_thunk_5, (void *)mdef_thunk_6, (void *)mdef_thunk_7 };
 
-/* The menu's definition becomes the function of the handle proc (the record's menuProc), or the standard one for 0 */
+/* The menu's definition becomes the function of the handle proc (the record's menuProc), or the standard one for the standard definition's handle
+   and for 0 */
 static void set_definition(struct entry *e, uint32_t proc)
 {
 	struct mdef_spec spec = { 0, NULL, NULL };
 	unsigned i;
 
 	e->proc = proc;
-	if (proc != 0) {
+	if (proc != 0 && proc != standard_definition()) {
 		for (i = 0; i < MDEF_POOL && mdef_handle[i] != proc; i++)
 			;
 		if (i == MDEF_POOL)
@@ -379,16 +712,36 @@ void *classic_menu_GetMenu(int16_t res_id)
 	return h;
 }
 
-void classic_menu_DisposeMenu(void *handle)
+/* The application's reference to the menu goes, and ours with it (the menu list keeps its own for a menu that is in it) */
+static void forget(struct entry *e)
+{
+	void *menu = e->menu;
+
+	*e = entries[--nentries];
+	DisposeMenu(menu);
+	ReleaseMenu(menu);
+}
+
+/* A program disposes of the menus it has made with DisposeHandle too: the MenuHandle is a handle. The record is gone then, and the address
+   may be given to something else, so nothing may be written into it afterwards. */
+static void handle_disposed(void *handle)
 {
 	struct entry *e = find_handle(handle);
 
+	if (e != NULL)
+		forget(e);
+}
+
+void classic_menu_DisposeMenu(void *handle)
+{
+	struct entry *e = find_handle(handle);
+	void *record;
+
 	if (e == NULL)
 		return;
-	DisposeMenu(e->menu);
-	ReleaseMenu(e->menu);
-	classic_DisposeHandle(e->handle);
-	*e = entries[--nentries];
+	record = e->handle;
+	forget(e);
+	classic_DisposeHandle(record);
 }
 
 #define MENU(h) void *m = menu_of(h); if (m == NULL) return
@@ -510,6 +863,11 @@ STUB_VOID(CheckItem, (void *h, int16_t item, uint8_t checked))
 STUB_VOID(SetItemIcon, (void *h, int16_t item, uint8_t icon))
 STUB_VOID(GetItemIcon, (void *h, int16_t item, void *icon))
 STUB_VOID(SetMenuFlash, (int16_t count))
+STUB_VOID(SetMCInfo, (void *table))
+STUB_VOID(DisposeMCInfo, (void *table))
+STUB_VOID(SetMCEntries, (int16_t count, void *entries))
+void *classic_menu_GetMCInfo(void) { return NULL; }
+void *classic_menu_GetMCEntry(int16_t id, int16_t item) { (void)id; (void)item; return NULL; }
 int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
 int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
 

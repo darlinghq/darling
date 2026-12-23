@@ -384,7 +384,7 @@ static void *make_items(struct sfdlg *s, int *height)
 		memset(raw, 0, 4);
 		memcpy(raw + 4, items[i].box, 8);
 		raw[12] = items[i].type;
-		raw[13] = (uint8_t)padded;
+		raw[13] = (uint8_t)len;  /* the text's own length; the pad byte is not part of it */
 		memset(raw + 14, 0, (size_t)padded);
 		memcpy(raw + 14, items[i].text, (size_t)len);
 		raw += 14 + padded;

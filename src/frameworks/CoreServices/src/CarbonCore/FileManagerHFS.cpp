@@ -69,9 +69,65 @@ std::string hfsDefaultDirectory()
 	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
 }
 
+std::string utf8ToHFSName(const std::string& name);
+
+static std::string convertName(const char* bytes, size_t length, CFStringEncoding from, CFStringEncoding to, bool precompose)
+{
+	const std::string given(bytes, length);
+	// ASCII is the same in both
+	if (std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; }))
+		return given;
+
+	CFStringRef string = CFStringCreateWithBytes(nullptr, (const UInt8*) bytes, (CFIndex) length, from, false);
+	if (!string)
+		return given;
+	CFMutableStringRef copy = CFStringCreateMutableCopy(nullptr, 0, string);
+	CFRelease(string);
+	if (!copy)
+		return given;
+	// a name may be stored decomposed; Mac OS Roman has the composed characters only
+	if (precompose)
+		CFStringNormalize(copy, kCFStringNormalizationFormC);
+
+	const CFRange all = CFRangeMake(0, CFStringGetLength(copy));
+	CFIndex size = 0;
+	std::string result = given;
+	if (CFStringGetBytes(copy, all, to, 0, false, nullptr, 0, &size) == all.length)
+	{
+		result.resize((size_t) size);
+		CFStringGetBytes(copy, all, to, 0, false, (UInt8*) &result[0], size, &size);
+	}
+	CFRelease(copy);
+	return result;
+}
+
+std::string hfsNameToUTF8(const unsigned char* bytes, size_t length)
+{
+	// the bytes of a name that utf8ToHFSName could not convert are its UTF-8 still
+	const std::string given((const char*) bytes, length);
+	if (length > 0)
+	{
+		CFStringRef string = CFStringCreateWithBytes(nullptr, bytes, (CFIndex) length, kCFStringEncodingUTF8, false);
+		if (string)
+		{
+			const bool ascii = std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; });
+			const bool unconverted = !ascii && utf8ToHFSName(given) == given;
+			CFRelease(string);
+			if (unconverted)
+				return given;
+		}
+	}
+	return convertName(given.data(), given.size(), kCFStringEncodingMacRoman, kCFStringEncodingUTF8, false);
+}
+
+std::string utf8ToHFSName(const std::string& name)
+{
+	return convertName(name.data(), name.size(), kCFStringEncodingUTF8, kCFStringEncodingMacRoman, true);
+}
+
 static std::string pascalToString(ConstStr255Param name)
 {
-	return name ? std::string((const char*) name + 1, name[0]) : std::string();
+	return name ? hfsNameToUTF8(name + 1, name[0]) : std::string();
 }
 
 // The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
@@ -88,6 +144,7 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 	std::string s = s0;
 
 	std::replace(s.begin(), s.end(), ':', '/');
+	s = utf8ToHFSName(s);
 	if (s.size() > 255)
 		return false;
 	out[0] = (unsigned char) s.size();
@@ -103,7 +160,7 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 // 40-character file name came back as 28 characters and "#17" for the ID 0x17, names of 31 characters unchanged, 32 characters mangled, IDs
 // with the digits A to F in upper case ("#1A"), the same form from PBGetCatInfo, PBHGetFInfo and PBGetFCBInfo, a 40-character volume name as 25
 // characters and "#2"; no byte after the 32-byte buffer was written (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). The cut is
-// made on a character boundary of the UTF-8 name, as the buffer holds the host's name.
+// made on a character boundary: the buffer holds Mac OS Roman, or the host's UTF-8 for a name that Mac OS Roman cannot spell.
 // Test: tests/src/file_manager_long_names.c (quirk_long_names_are_shortened_with_the_id)
 static const size_t kOldItemNameMax = 31;
 static const size_t kOldVolumeNameMax = 27;
@@ -113,12 +170,16 @@ static bool stringToOldPascal(const std::string& s0, uint32_t id, size_t limit, 
 	std::string s = s0;
 
 	std::replace(s.begin(), s.end(), ':', '/');
+	const std::string hfs = utf8ToHFSName(s);
+	// a name that stays in UTF-8 is cut on a character boundary; in Mac OS Roman a byte is a character
+	const bool utf8 = hfs == s;
+	s = hfs;
 	if (s.size() > limit)
 	{
 		char suffix[16];
 		snprintf(suffix, sizeof(suffix), "#%X", (unsigned) id);
 		size_t keep = limit - strlen(suffix);
-		while (keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
+		while (utf8 && keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
 			keep--;
 		s = s.substr(0, keep) + suffix;
 	}
@@ -200,6 +261,19 @@ OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 // forks (an FSRef names a file that is there).
 static const uint32_t kADMagic = 0x00051607;
 
+// Whether a file starts with the AppleDouble magic number (RFC 1740)
+bool fsIsAppleDouble(const std::string& path)
+{
+	const int in = ::open(path.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	unsigned char magic[4];
+	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
+		&& magic[2] == 0x16 && magic[3] == 0x07;
+	::close(in);
+	return appleDouble;
+}
+
 bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 {
 	struct stat st;
@@ -209,13 +283,7 @@ bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 	if (slash == std::string::npos || slash + 1 >= path.size() || path.compare(slash + 1, 2, "._") == 0)
 		return false;
 	const std::string sidecar = path.substr(0, slash + 1) + "._" + path.substr(slash + 1);
-	const int in = ::open(sidecar.c_str(), O_RDONLY);
-	if (in < 0)
-		return false;
-	unsigned char magic[4];
-	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
-		&& magic[2] == 0x16 && magic[3] == 0x07;
-	::close(in);
+	const bool appleDouble = fsIsAppleDouble(sidecar);
 	if (appleDouble && sidecarOut)
 		*sidecarOut = sidecar;
 	return appleDouble;
@@ -673,6 +741,31 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 		names.push_back(e->d_name);
 	}
 	closedir(d);
+	// The AppleDouble sidecar "._name" of a file holds the resource fork and the Finder information of that file (RFC 1740),
+	// which the classic calls show as parts of the file itself, so the sidecar is no item of the directory: the sidecar of an
+	// existing item is left out, and one that is all there is of its file (fsSidecarOnly) is listed under the name of that
+	// file. A file whose name starts with "._" and that is no AppleDouble file is an ordinary item.
+	std::set<std::string> present(names.begin(), names.end());
+	std::vector<std::string> items;
+	for (const std::string& name : names)
+	{
+		if (name.size() > 2 && name.compare(0, 2, "._") == 0)
+		{
+			const std::string base = name.substr(2);
+			if (present.count(base))
+			{
+				if (fsIsAppleDouble(dir + "/" + name))
+					continue;
+			}
+			else if (fsSidecarOnly(dir + "/" + base, nullptr))
+			{
+				items.push_back(base);
+				continue;
+			}
+		}
+		items.push_back(name);
+	}
+	names.swap(items);
 	// QUIRK: the items of a directory are indexed in the order of their node IDs (inode numbers), not by
 	// name. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, one directory of
 	// two items on APFS), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
@@ -681,7 +774,7 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 	for (const std::string& name : names)
 	{
 		struct stat st;
-		byNode.push_back({::lstat((dir + "/" + name).c_str(), &st) == 0 ? st.st_ino : 0, name});
+		byNode.push_back({fsStatOrSidecar(dir + "/" + name, &st) ? st.st_ino : 0, name});
 	}
 	std::sort(byNode.begin(), byNode.end());
 	names.clear();
@@ -1211,7 +1304,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 			{
 				struct stat st;
 				std::string candidate = normalizePath(dir + "/" + name);
-				if (::lstat(candidate.c_str(), &st) != 0 || S_ISDIR(st.st_mode))
+				if (!fsStatOrSidecar(candidate, &st) || S_ISDIR(st.st_mode))
 					continue;
 				if (++seen == p->ioFDirIndex)
 				{
@@ -1228,7 +1321,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 		return p->ioResult = err;
 
 	struct stat st;
-	if (::stat(path.c_str(), &st) != 0)
+	if (::stat(path.c_str(), &st) != 0 && !fsStatOrSidecar(path, &st))
 		return p->ioResult = osErrFromErrno(errno);
 	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
 	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for

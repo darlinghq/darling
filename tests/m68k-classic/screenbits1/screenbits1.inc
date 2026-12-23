@@ -51,6 +51,7 @@
 	.set R_BLOCK_AFTER, 24		| word: the bit at the global point (100, 100) in the screen's memory after the window was hidden and shown (0x0100)
 	.set R_DESK_AFTER, 26		| word: the bit at the global point (10, 300), on the desk, which the program set in the screen's memory, after the same (0x0100)
 	.set R_WIN_AFTER, 28		| word: GetPixel at the window's local point after the same (0x0100)
+	.set R_WIN_AGAIN, 30		| word: GetPixel at the window's local point (70, 40) after the program set that pixel later, when all the above was done (0x0100)
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x53425431
 

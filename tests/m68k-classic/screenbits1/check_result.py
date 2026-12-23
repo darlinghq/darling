@@ -18,7 +18,7 @@ if len(data) != 32:
     bad.append("the result record is %d bytes, not 32 (the application did not reach its end; exit status %d)" % (len(data), rc))
 else:
     magic, stage, _pad, base, rowbytes = struct.unpack(">4sHHIH", data[:14])
-    top, left, bottom, right, winbefore, blockafter, deskafter, winafter = struct.unpack(">8H", data[14:30])
+    top, left, bottom, right, winbefore, blockafter, deskafter, winafter, winagain = struct.unpack(">9H", data[14:32])
     if magic != b"SBT1":
         bad.append("bad magic %r" % magic)
     if stage != 5:
@@ -35,6 +35,8 @@ else:
         bad.append("the pixel on the desk is 0x%04x after the window was hidden and shown, not 0x0100 (it was lost)" % deskafter)
     if winafter != 0x0100:
         bad.append("the window reads 0x%04x for GetPixel after it was hidden and shown, not 0x0100" % winafter)
+    if winagain != 0x0100:
+        bad.append("the window reads 0x%04x for GetPixel at a pixel the program wrote later, not 0x0100 (the write was not found)" % winagain)
 if bad:
     print("FAIL: screenbits1")
     for line in bad:

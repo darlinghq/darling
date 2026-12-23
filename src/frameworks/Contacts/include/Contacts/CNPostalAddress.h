@@ -24,6 +24,17 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+extern NSString * const CNPostalAddressCityKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressCountryKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressISOCountryCodeKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressLocalizedPropertyNameAttribute API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressPostalCodeKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressPropertyAttribute API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressStateKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressStreetKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNPostalAddressSubAdministrativeAreaKey API_AVAILABLE(macos(10.12.4));
+extern NSString * const CNPostalAddressSubLocalityKey API_AVAILABLE(macos(10.12.4));
+
 // An immutable postal address. The parts that an address does not have read as empty strings.
 API_AVAILABLE(macos(10.11))
 @interface CNPostalAddress : NSObject <NSCopying, NSMutableCopying, NSSecureCoding>

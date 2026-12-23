@@ -10,6 +10,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND COMPONENT_system)
         FRAMEWORK
         SOURCES src/LaunchCodeRequirement.swift
         MODULES Foundation ObjectiveC
-        LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
+        LINK_FLAGS "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
     )
 endif()
