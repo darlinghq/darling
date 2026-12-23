@@ -5968,6 +5968,16 @@ void _HIWindowUpdateReported(WindowRef window)
 		window->updatePending = false;
 }
 
+static bool isMenuBarClick(EventRef event)
+{
+	HIPoint location;
+
+	if (GetEventParameter(event, kEventParamMouseLocation, typeHIPoint, NULL, sizeof(location), NULL, &location) != noErr)
+		return false;
+	Point point = { (short) location.y, (short) location.x };
+	return _HIMenuBarWindowAtPoint(point) || _HIWindowsStripAtPoint(CGPointMake(location.x, location.y), NULL);
+}
+
 // For the classic Event Manager: whether an event is one for a window of the program that is classic, or for no
 // window of the program that has handlers of its own. A mouse event goes to the window under the pointer (or the one
 // that had the mouse down), a key event to the user focus window.
@@ -5979,6 +5989,11 @@ Boolean _HIEventIsForClassicWindow(EventRef event)
 		window = GetUserFocusWindow();
 	else
 	{
+		// A mouse down in the menu bar, on the screen or carried by a window, is for no window: the program finds it
+		// with FindWindow() and tracks it with MenuSelect()
+		if (GetEventKind(event) == kEventMouseDown && isMenuBarClick(event))
+			return true;
+
 		CGEventRef cgEvent = CopyEventCGEvent(event);
 
 		if (cgEvent)
