@@ -232,7 +232,10 @@ loop:
 	cmp.l G_DEADLINE(a5),d0
 	blt loop
 
-4:	move.w #6,G_RECORD + R_STAGE(a5)
+4:	MCBEGIN				| the movie may have ended after the controller last ran:
+	MCEND 0, 26			| MCIdle, so that it sees the end and stops the movie
+	addq.l #4,sp
+	move.w #6,G_RECORD + R_STAGE(a5)
 	PIXEL 8, 8, R_LAST
 	clr.l G_TIMEREC(a5)
 	clr.l G_TIMEREC + 4(a5)
