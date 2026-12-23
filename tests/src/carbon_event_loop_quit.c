@@ -50,6 +50,12 @@ static void endOuter(EventLoopTimerRef timer, void* userData)
 	CHECK_EQ(g_outerReturned, 0);
 	post(kEndOuter);
 }
+static void endAfterPreviousQuit(EventLoopTimerRef timer, void* userData)
+{
+	// the loop still runs, although a quit was requested before it started
+	g_step = 3;
+	QuitApplicationEventLoop();
+}
 static void sendEndModal(EventLoopTimerRef timer, void* userData) { post(kEndModal); }
 static void quitFromTest(EventLoopTimerRef timer, void* userData)
 {
@@ -116,6 +122,19 @@ int main(void)
 	CHECK_EQ(CreateNewWindow(kDocumentWindowClass, kWindowStandardHandlerAttribute, &bounds, &g_window), noErr);
 	ShowWindow(g_window);
 	InstallApplicationEventHandler(NewEventHandlerUPP(handler), 2, types, NULL, NULL);
+
+	// A quit requested before the loop starts does not end it
+	QuitApplicationEventLoop();
+	runApplicationLoop(endAfterPreviousQuit);
+	CHECK_EQ(g_step, 3);
+	CHECK_EQ(QuitEventLoop(GetMainEventLoop()), noErr);
+	runApplicationLoop(endAfterPreviousQuit);
+	CHECK_EQ(g_step, 3);
+
+	// ...but a wait that is not the application loop sees it, once
+	QuitApplicationEventLoop();
+	CHECK_EQ(RunCurrentEventLoop(0.1), eventLoopQuitErr);
+	CHECK_EQ(RunCurrentEventLoop(0.1), eventLoopTimedOutErr);
 
 	runApplicationLoop(nestedWait);
 	CHECK_EQ(g_nestedStatus, eventLoopQuitErr);
