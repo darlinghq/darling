@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <cstring>
 #include "ComponentManager.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
@@ -475,12 +476,39 @@ std::vector<Component> ComponentManager::findMatching(const ComponentDescription
 	return rv;
 }
 
+// The open and close requests have one parameter, the instance itself, which also routes them: on either layout the block holds
+// the instance twice
+namespace
+{
+struct InstanceRequest
+{
+	ComponentParameters cp;
+	long more; // params[1]
+};
+
+ComponentParameters* instanceRequest(InstanceRequest* r, SInt16 what, ComponentInstance ci)
+{
+	r->cp.flags = 0;
+	r->cp.paramSize = sizeof(long);
+	r->cp.what = what;
+	r->cp.params[0] = long(ci);
+	r->more = long(ci);
+	return &r->cp;
+}
+}
+
 ComponentInstance ComponentManager::getComponentInstance(ComponentParameters* desc)
 {
+	// paramSize counts the bytes of the request's parameters without the instance (Inside Macintosh: More Macintosh Toolbox,
+	// chapter 6, "Defining a Component's Interfaces"). On 64-bit machines the instance comes first; on 32-bit ones the parameters
+	// are stored last first, as the Pascal calling convention pushed them, and the instance follows them.
 #if __LP64__
 	return (ComponentInstance) desc->params[0];
 #else
-	return (ComponentInstance) desc->params[(desc->paramSize / sizeof(long)) - 1];
+	// the instance follows the paramSize bytes of parameters (which a 16-bit parameter can leave unaligned)
+	ComponentInstance ci;
+	memcpy(&ci, (const char*) desc->params + desc->paramSize, sizeof(ci));
+	return ci;
 #endif
 }
 
@@ -544,13 +572,8 @@ OSStatus ComponentManager::instantiate(Component c, ComponentInstance* out)
 	m_componentInstances.insert(std::make_pair(inst, cid));
 	l2.unlock();
 
-	ComponentParameters cp;
-	cp.flags = 0;
-	cp.paramSize = sizeof(void*);
-	cp.what = kComponentOpenSelect;
-	cp.params[0] = uintptr_t(inst);
-
-	OSStatus status = dispatch(&cp);
+	InstanceRequest request;
+	OSStatus status = dispatch(instanceRequest(&request, kComponentOpenSelect, inst));
 	if (status != noErr)
 	{
 		// "Note that whenever an open request fails, the Component Manager always issues the close request."
@@ -570,13 +593,8 @@ OSStatus ComponentManager::dispose(ComponentInstance c)
 	if (it == m_componentInstances.end())
 		return badComponentInstance;
 
-	ComponentParameters cp;
-	cp.flags = 0;
-	cp.paramSize = sizeof(void*);
-	cp.what = kComponentCloseSelect;
-	cp.params[0] = uintptr_t(c);
-
-	OSStatus status = dispatch(&cp);
+	InstanceRequest request;
+	OSStatus status = dispatch(instanceRequest(&request, kComponentCloseSelect, c));
 
 	Component component = it->second.component;
 	auto itMap = m_componentsMap.find(component);

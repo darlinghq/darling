@@ -44,6 +44,10 @@
 // Shows other items, in that style, at once
 - (void)setItems:(NSArray<NSURL *> *)items style:(FinderFolderStyle *)style;
 
+// The menu for a right-click: with the item clicked, or nil for the background. A click on an item that isn't selected
+// selects it first; one on the background clears the selection. nil shows no menu.
+@property (copy) NSMenu *(^contextMenu)(NSURL *clickedItem);
+
 // Called with the item when one is double-clicked.
 @property (copy) void (^openItem)(NSURL *item);
 

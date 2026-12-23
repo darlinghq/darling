@@ -21,6 +21,7 @@
 #define _USERNOTIFICATIONS_UNNOTIFICATIONACTION_H_
 
 #import <Foundation/Foundation.h>
+#import <UserNotifications/UNNotificationActionIcon.h>
 
 typedef NS_OPTIONS(NSUInteger, UNNotificationActionOptions) {
     UNNotificationActionOptionNone = 0,
@@ -33,15 +34,22 @@ typedef NS_OPTIONS(NSUInteger, UNNotificationActionOptions) {
     NSString *_identifier;
     NSString *_title;
     UNNotificationActionOptions _options;
+    UNNotificationActionIcon *_icon;
 }
 
 + (instancetype) actionWithIdentifier: (NSString *) identifier
                                 title: (NSString *) title
                               options: (UNNotificationActionOptions) options;
 
++ (instancetype) actionWithIdentifier: (NSString *) identifier
+                                title: (NSString *) title
+                              options: (UNNotificationActionOptions) options
+                                 icon: (UNNotificationActionIcon *) icon;
+
 @property(readonly, copy) NSString *identifier;
 @property(readonly, copy) NSString *title;
 @property(readonly) UNNotificationActionOptions options;
+@property(readonly, copy) UNNotificationActionIcon *icon;
 
 @end
 

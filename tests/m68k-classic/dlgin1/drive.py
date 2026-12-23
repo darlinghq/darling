@@ -83,7 +83,11 @@ class X11User:
 class WaylandUser:
     def __init__(self):
         # the pointer is one virtual pointer that lives for the whole test (a pointer made for one click is gone before the next; a headless sway has no other)
-        self.pointer = subprocess.Popen([os.environ.get("WAYLAND_POINTER", "wp")], stdin=subprocess.PIPE, text=True)
+        # the helper takes positions in an output of the size WIDTH x HEIGHT (1920x1080 unless told): tell it the size of the sway's output
+        outputs = json.loads(subprocess.run(["swaymsg", "-t", "get_outputs"], capture_output=True, text=True, timeout=30).stdout)
+        rect = next(o["rect"] for o in outputs if o.get("active"))
+        self.pointer = subprocess.Popen([os.environ.get("WAYLAND_POINTER", "wp")], stdin=subprocess.PIPE, text=True,
+                                        env=dict(os.environ, WIDTH=str(rect["width"]), HEIGHT=str(rect["height"])))
         time.sleep(1)
 
     def close(self):

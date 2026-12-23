@@ -340,9 +340,19 @@ void classic_HSetState(void *h, int8_t state)
 	set_err(m, 0);
 }
 
+static void (*dispose_notify)(void *handle);
+
+void classic_mem_set_dispose_notify(void (*notify)(void *handle))
+{
+	dispose_notify = notify;
+}
+
 void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
+
+	if (dispose_notify != NULL && h != NULL)
+		dispose_notify(h);
 
 	if (m->zone) {
 		classic_reshandles_forget(&m->rh, guest(m, h));
@@ -566,6 +576,18 @@ void classic_MoreMasters(void)
 		return;
 	}
 	set_err(m, 0);
+}
+
+void classic_InitApplZone(void)
+{
+	set_err(heap(), 0);
+}
+
+void classic_SetApplBase(void *start)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, guest(m, start) == guest(m, m->app_zone) ? 0 : CLASSIC_MEM_FULL);
 }
 
 /* What the zone has: the system figure for the system zone, else the room under the cap. */
@@ -981,7 +1003,8 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	pthread_mutex_unlock(&record_lock);
 }
 
-/* A handle of the records is locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it. */
+/* A handle of the records is pinned, not locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it,
+   but the program may resize it (a TERec and its text are unlocked handles to it). */
 static void **rh_new_handle(void *ctx, long size)
 {
 	struct classic_mem *m = ctx;
@@ -990,7 +1013,7 @@ static void **rh_new_handle(void *ctx, long size)
 	pthread_mutex_lock(&record_lock);
 	h = classic_zone_new_handle(m->zone, (int32_t)size, 1);
 	if (h)
-		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+		classic_zone_pin(m->zone, h);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
 	return h ? (void **)cg_host(m->env, h) : NULL;
@@ -1002,15 +1025,17 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 	uint32_t z = guest(m, h);
 	int32_t old;
 	long err;
+	int state;
 
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
-	/* The lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
+	state = classic_zone_get_state(m->zone, z);
+	/* A lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
 	   dereferences the handle again afterwards, so the block may move to where it fits (a locked block could not). */
 	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_handle_size(m->zone, z, (int32_t)size);
 	err = m->zone->err;
-	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, state < 0 ? 0 : (uint8_t)state);
 	if (!err && old >= 0 && size > old && classic_zone_deref(m->zone, z))
 		memset((uint8_t *)cg_host(m->env, classic_zone_deref(m->zone, z)) + old, 0, (size_t)(size - old));
 	sync_zone(m);

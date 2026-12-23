@@ -82,6 +82,10 @@ struct classic_glue_env {
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
 	void (*host_leave)(void *ctx);
 	void (*host_enter)(void *ctx);
+	/* Optional: reads size bytes (1, 2 or 4, big-endian) of guest memory at address into *value and returns 1, or returns 0 when any of them is
+	   not mapped, instead of faulting. Passed the environment itself as ctx. A pointer the Toolbox finds in a record of the program, rather than
+	   one the program passes, may be stale: memory the program has given to something else. NULL where there is no engine. */
+	int (*read_guest)(void *ctx, uint32_t address, unsigned size, uint32_t *value);
 };
 
 static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)

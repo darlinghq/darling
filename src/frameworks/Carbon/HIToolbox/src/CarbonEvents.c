@@ -313,3 +313,17 @@ OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HIS
 		*outDistance = distance;
 	return noErr;
 }
+
+// A user cancel event is the Escape key or Command-period being pressed (Carbon Event Manager Reference)
+Boolean IsUserCancelEventRef(EventRef event)
+{
+	char character = 0;
+	UInt32 modifiers = 0;
+
+	if (!event || GetEventClass(event) != kEventClassKeyboard ||
+		(GetEventKind(event) != kEventRawKeyDown && GetEventKind(event) != kEventRawKeyRepeat))
+		return false;
+	GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(character), NULL, &character);
+	GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+	return character == 27 || (character == '.' && (modifiers & cmdKey));
+}

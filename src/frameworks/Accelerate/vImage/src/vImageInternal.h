@@ -25,9 +25,33 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <sys/types.h>
 
 // The functions shared between the files of the library are not exported.
 #define VI_PRIVATE __attribute__((visibility("hidden")))
+
+// binary16 (vImageLegacy.c): nearest, ties to even; a NaN comes out quiet with its top payload bits.
+VI_PRIVATE float half_to_float(uint16_t half);
+VI_PRIVATE uint16_t float_to_half(float value);
+
+// The body of vImageBoxConvolve_ARGB8888 (vImageLegacy.c) for 1 or 4 channels; returns a vImage_Error.
+struct vImage_Buffer;
+VI_PRIVATE ssize_t vImageBoxConvolveChannels(const struct vImage_Buffer *src, const struct vImage_Buffer *dest,
+    unsigned long srcOffsetToROI_X, unsigned long srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
+    const uint8_t *backgroundColor, uint32_t flags, size_t channels);
+
+VI_PRIVATE uint16_t float_to_half(float value);
+
+// The ordered dithers' noise at a pixel (vImagePacked.c).
+VI_PRIVATE unsigned dither_noise(int dither, unsigned long x, unsigned long y);
+
+// The bits of a YpCbCr type's samples, 0 for a type that does not exist (vImageYpCbCr.c).
+VI_PRIVATE int ypcbcr_depth(int type);
+
+// x / 2^bits, to nearest with ties upwards.
+static inline int64_t shift_round(int64_t x, int bits) {
+    return (x + ((int64_t)1 << (bits - 1))) >> bits;
+}
 
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
@@ -69,7 +93,7 @@ static inline bool VIFormatHasAlpha(const VIFormat *f) {
 static inline bool VIFormatIsGray(const VIFormat *f) { return f->space == VISpaceGray22 || f->space == VISpaceGray18 || f->space == VISpaceLinearGray; }
 
 static inline uint8_t clamp_round_u8(float val) {
-    if (val <= 0.0f)
+    if (!(val > 0.0f))     // also NaN
         return 0;
     if (val >= 255.0f)
         return 255;
@@ -85,5 +109,11 @@ VI_PRIVATE VIColorPlan *VIPlanCreate(const VIFormat *src, const VIFormat *dst, c
 VI_PRIVATE void VIPlanDestroy(VIColorPlan *plan);
 // Converts width x height pixels. The rows of src and dst may alias exactly.
 VI_PRIVATE void VIPlanRun(const VIColorPlan *plan, const void *src, size_t srcRowBytes, void *dst, size_t dstRowBytes, size_t width, size_t height);
+
+// Buffer checks shared by the pixel functions (vImageOps.c).
+struct vImage_Buffer;
+VI_PRIVATE bool buffers_overlap(const struct vImage_Buffer *a, size_t a_bpp, const struct vImage_Buffer *b, size_t b_bpp);
+VI_PRIVATE bool stage_buffer_copy(const struct vImage_Buffer *src, unsigned long rows, unsigned long cols, size_t bpp,
+                                  uint8_t **alloc_out, const uint8_t **base_out, size_t *stride_out);
 
 #endif

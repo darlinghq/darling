@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <limits>
 #include <set>
 #include <algorithm>
+#include "FileManagerInternal.h"
 #include "ResourcesImpl.h"
 
 // Documentation:
@@ -261,6 +262,9 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		OSErr rv = FSRefMakePath(ref, (UInt8*) path, sizeof(path) - 1);
 		if (rv != noErr)
 			throw rv;
+		// Asking to write a file that may not be written fails at the open
+		if (permissions >= fsWrPerm && ::access(path, W_OK) != 0)
+			throw fsSpecError(errno);
 
 		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
 		std::unique_lock<std::mutex> l(g_resourcesLock);
@@ -560,7 +564,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 			case ENOENT:
 			case ENOTDIR: g_lastError = dirNFErr; break;
 			case EACCES:
-			case EPERM: g_lastError = permErr; break;
+			case EPERM: g_lastError = afpAccessDenied; break; // as fsSpecError() (FileManager.cpp)
 			case ENAMETOOLONG: g_lastError = bdNamErr; break;
 			default: g_lastError = ioErr; break;
 		}
@@ -875,6 +879,31 @@ long GetResourceSizeOnDisk(Handle res)
 	g_lastError = noErr;
 	return (long) data->dataBacking.size();
 }
+
+// The data is not stored compressed here, so the size on disk is the largest the resource can be in memory.
+long GetMaxResourceSize(Handle res)
+{
+	return GetResourceSizeOnDisk(res);
+}
+
+// The heap never purges a resource block, so there is no purge warning procedure to install.
+void SetResPurge(Boolean install)
+{
+	(void) install;
+	g_lastError = noErr;
+}
+
+#if !__LP64__
+long RsrcMapEntry(Handle res)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return 0;
+	g_lastError = noErr;
+	return (long) data->mapEntry;
+}
+#endif
 
 #if !__LP64__
 // The resource fork that a call of FSpOpenResFile, HOpenResFile, OpenRFPerm or OpenResFile finds open already (Inside Macintosh: More Macintosh

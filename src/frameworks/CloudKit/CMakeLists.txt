@@ -89,6 +89,7 @@ add_framework(CloudKit
         src/CKFetchArchivedRecordsOptions.m
         src/CKFetchArchivedRecordsOperationInfo.m
         src/CKDPStreamingAssetFooter.m
+        src/CKRecordValue.m
         src/CKRecordValueStore.m
         src/CKEncryptedRecordValueStore.m
         src/CKRecord.m
@@ -108,6 +109,8 @@ add_framework(CloudKit
         src/CKUserIdentityLookupInfo.m
         src/CKDeviceToDeviceShareInvitationToken.m
         src/CKShare.m
+        src/CKAllowedSharingOptions.m
+        src/CKSystemSharingUIObserver.m
         src/CKBehaviorOptions.m
         src/CKPlaceholderOperation.m
         src/CKOperation.m

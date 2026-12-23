@@ -21,11 +21,21 @@ CLASSIC_LATE_VOID(GetQDGlobalsDarkGray, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsArrow, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsScreenBits, (void *buf), (buf))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(int16_t, MemError, (void), ())
+CLASSIC_LATE_VOID(ParamText, (const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3), (p0, p1, p2, p3))
 CLASSIC_LATE(int16_t, FontScript, (void), ())
 CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(uint8_t, FillParseTable, (void *table, int16_t script), (table, script))
 CLASSIC_LATE(void *, FMSwapFont, (const void *in), (in))
+CLASSIC_LATE_VOID(GetPort, (void **port), (port))
+CLASSIC_LATE(int16_t, GetPortTextFont, (void *port), (port))
+CLASSIC_LATE(int16_t, GetPortTextSize, (void *port), (port))
+CLASSIC_LATE(uint8_t, GetPortTextFace, (void *port), (port))
+CLASSIC_LATE_VOID(TextFont, (int16_t font), (font))
+CLASSIC_LATE_VOID(TextSize, (int16_t size), (size))
+CLASSIC_LATE_VOID(TextFace, (int16_t face), (face))
+CLASSIC_LATE(int16_t, CharWidth, (int16_t ch), (ch))
 CLASSIC_LATE(int16_t, SetDepth, (void *device, int16_t depth, int16_t which_flags, int16_t flags), (device, depth, which_flags, flags))
 #else
 void GetQDGlobalsWhite(void *p);
@@ -36,11 +46,21 @@ void GetQDGlobalsDarkGray(void *p);
 void GetQDGlobalsArrow(void *p);
 void GetQDGlobalsScreenBits(void *p);
 void *GetMainDevice(void);
+int16_t MemError(void);
+void ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3);
 int16_t FontScript(void);
 int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
 int16_t CharacterType(void *text, int16_t offset, int16_t script);
 uint8_t FillParseTable(void *table, int16_t script);
 void *FMSwapFont(const void *in);
+void GetPort(void **port);
+int16_t GetPortTextFont(void *port);
+int16_t GetPortTextSize(void *port);
+uint8_t GetPortTextFace(void *port);
+void TextFont(int16_t font);
+void TextSize(int16_t size);
+void TextFace(int16_t face);
+int16_t CharWidth(int16_t ch);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
@@ -187,6 +207,11 @@ void classic_DebugStr(const uint8_t *message)
 	(void)message;
 }
 
+/* Debugger: a Macintosh without a debugger installed ignores it, as DebugStr (GUESS C80) */
+void classic_Debugger(void)
+{
+}
+
 void classic_SetFontLock(uint8_t lock)
 {
 	(void)lock;
@@ -237,6 +262,87 @@ uint8_t classic_ParseTable(void *table)
    cannot reach, so the answer is copied to a record in the system heap, which every call overwrites as the Font Manager's does (GUESS FM2). */
 enum { FM_OUTPUT_SIZE = 26 };
 
+/* The global width table (Inside Macintosh: Text, "The Global Width Table"): the widths of the 256 characters of the font of the last
+   request in Fixed, followed by what the Font Manager recorded of the request. A program that lays out text itself reads it through the
+   low-memory globals WidthTabHandle and WidthPtr, which every FMSwapFont sets (WidthPtr is the table's address right after the call).
+   The handles in the record (the font and family resources) are NIL, as in the FMOutput record. */
+enum {
+	WT_TABDATA = 0, WT_FID = 1036, WT_FSIZE = 1038, WT_FACE = 1040, WT_DEVICE = 1042, WT_INNUMER = 1044, WT_INDENOM = 1048,
+	WT_AFID = 1052, WT_AFACE = 1059, WT_VOUTPUT = 1060, WT_HOUTPUT = 1062, WT_VFACTOR = 1064, WT_HFACTOR = 1066, WT_ASIZE = 1068,
+	WT_TABSIZE = 1070, WT_SIZE = 1072, FM_INPUT_SIZE = 16
+};
+
+/* numer/denom as the 8.8 fixed-point factor of the table; 1 when either is not positive */
+static uint16_t width_scale(int16_t numer, int16_t denom)
+{
+	int32_t v = numer > 0 && denom > 0 ? (int32_t)numer * 256 / denom : 256;
+
+	return (uint16_t)(v > 0x7FFF ? 0x7FFF : v);
+}
+
+static void set_low_memory_pointer(const char *name, uint32_t value)
+{
+	struct classic_error err;
+	uint32_t at;
+
+	if (classic_lowmem_address(name, 4, &at, &err) == CLASSIC_OK)
+		classic_put32(bound_lowmem + at, value);
+}
+
+/* Makes the global width table of the request in_rec, which the current port measures */
+static void make_width_table(const uint8_t *in)
+{
+	static void *table;                   /* the handle of the table, in the system heap */
+	static uint8_t made_for[FM_INPUT_SIZE];  /* the request the table is of */
+	int16_t family = (int16_t)classic_get16(in), size = (int16_t)classic_get16(in + 2);
+	uint8_t face = in[4], *t;
+	void *port = NULL;
+	int c;
+
+	if (bound_lowmem == NULL)
+		return;
+	if (table == NULL || memcmp(made_for, in, sizeof made_for) != 0) {
+		uint8_t widths[WT_SIZE];
+		int16_t old_font, old_size;
+		uint8_t old_face;
+
+		GetPort(&port);
+		if (port == NULL || (table == NULL && (table = classic_NewHandleSysClear(WT_SIZE)) == NULL))
+			return;
+		old_font = GetPortTextFont(port);
+		old_size = GetPortTextSize(port);
+		old_face = GetPortTextFace(port);
+		TextFont(family);
+		TextSize(size);
+		TextFace(face);
+		memset(widths, 0, sizeof widths);
+		for (c = 0; c < 256; c++)
+			classic_put32(widths + WT_TABDATA + 4 * c, (uint32_t)(uint16_t)CharWidth((int16_t)c) << 16);
+		TextFont(old_font);
+		TextSize(old_size);
+		TextFace(old_face);
+		classic_put16(widths + WT_FID, (uint16_t)family);
+		classic_put16(widths + WT_FSIZE, (uint16_t)size);
+		classic_put16(widths + WT_FACE, face);
+		memcpy(widths + WT_DEVICE, in + 6, 2);
+		memcpy(widths + WT_INNUMER, in + 8, 4);
+		memcpy(widths + WT_INDENOM, in + 12, 4);
+		classic_put16(widths + WT_AFID, (uint16_t)family);
+		widths[WT_AFACE] = face;
+		classic_put16(widths + WT_VOUTPUT, width_scale((int16_t)classic_get16(in + 8), (int16_t)classic_get16(in + 12)));
+		classic_put16(widths + WT_HOUTPUT, width_scale((int16_t)classic_get16(in + 10), (int16_t)classic_get16(in + 14)));
+		classic_put16(widths + WT_VFACTOR, 256);
+		classic_put16(widths + WT_HFACTOR, 256);
+		classic_put16(widths + WT_ASIZE, (uint16_t)(size ? size : 12));
+		classic_put16(widths + WT_TABSIZE, WT_SIZE);
+		memcpy(*(void **)table, widths, WT_SIZE);
+		memcpy(made_for, in, sizeof made_for);
+	}
+	t = *(uint8_t **)table;
+	set_low_memory_pointer("WidthTabHandle", (uint32_t)(uintptr_t)table);
+	set_low_memory_pointer("WidthPtr", (uint32_t)(uintptr_t)t);
+}
+
 void *classic_FMSwapFont(const void *in_rec)
 {
 	static void *record;
@@ -246,6 +352,8 @@ void *classic_FMSwapFont(const void *in_rec)
 		record = classic_NewPtrSysClear(FM_OUTPUT_SIZE);
 	if (record != NULL && answer != NULL)
 		memcpy(record, answer, FM_OUTPUT_SIZE);
+	if (answer != NULL && ((const uint8_t *)answer)[0] == 0 && ((const uint8_t *)answer)[1] == 0)  /* errNum noErr */
+		make_width_table(in_rec);
 	return record;
 }
 
@@ -270,4 +378,41 @@ void classic_CouldDialog(int16_t id)
 void classic_FreeDialog(int16_t id)
 {
 	(void)id;
+}
+
+/* ParamText, and DAStrings, the low-memory global at 0xAA0 that holds four handles to the strings (Inside Macintosh volume I, Dialog
+   Manager, "ParamText", and the global variables list): a program may read them there to replace ^0 to ^3 in text of its own. The Dialog
+   Manager keeps its own copy, which is what dialogs show; a NIL parameter is the empty string there too. */
+void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3)
+{
+	const uint8_t *params[4] = { p0, p1, p2, p3 };
+	struct classic_error err;
+	uint32_t at;
+	int i;
+
+	ParamText(p0, p1, p2, p3);
+	if (!bound_lowmem || classic_lowmem_address("DAStrings", 16, &at, &err) != CLASSIC_OK)
+		return;
+	for (i = 0; i < 4; i++) {
+		uint8_t *slot = bound_lowmem + at + 4 * i;
+		void *h = (void *)(uintptr_t)classic_get32(slot);
+		int32_t size = params[i] ? params[i][0] + 1 : 1;
+
+		/* a StringHandle, as NewString makes and SetString changes it: as long as the string (a program may take the length from the
+		   handle) */
+		if (!h) {
+			h = classic_NewHandle(size);
+			if (!h)
+				continue;
+			classic_put32(slot, (uint32_t)(uintptr_t)h);
+		} else {
+			classic_SetHandleSize(h, size);
+			if (MemError() != 0)
+				continue;
+		}
+		if (params[i])
+			memcpy(*(void **)h, params[i], (size_t)size);
+		else
+			**(uint8_t **)h = 0;
+	}
 }

@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSNotificationName const AVRouteDetectorMultipleRoutesDetectedDidChangeNotification;
+
 @interface AVRouteDetector : NSObject
 
 @end

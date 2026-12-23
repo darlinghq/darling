@@ -71,3 +71,7 @@ typedef void (^AVAssetImageGeneratorCompletionHandler)(CMTime requestedTime, CGI
 @end
 
 extern NSString *const AVAssetImageGeneratorDynamicRangePolicyMatchSource;
+
+typedef NSString * AVAssetImageGeneratorDynamicRangePolicy;
+
+extern AVAssetImageGeneratorDynamicRangePolicy const AVAssetImageGeneratorDynamicRangePolicyForceSDR API_AVAILABLE(macos(15.0));

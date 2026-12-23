@@ -16,10 +16,13 @@
 //   PHASE6  the display at 8 bits (SetDepth, the window port follows): indices 1 to 4 written to the pixel map, with the colors
 //           red, green, blue, yellow set by SetEntries, then only WaitNextEvent calls: red, green, blue, yellow
 //   PHASE7  the colors changed by SetEntries and the pixels not written again: yellow, blue, green, red
+//   PHASE8  a window port of the classic launcher (_QDSetWindowPortsOnScreen), its pixel map read from the port's record with no
+//           call that gives the address, written, then only GetKeys calls: green, red, yellow, blue
 // i386 and ppc only (QuickDraw is 32-bit). Build:
 //   guest-cc.sh -a i386 -t 10.9 -o t qd_window_direct_pixels.c -framework Carbon -Wl,-sdk_version,10.5
 // Needs a window system.
 #include <Carbon/Carbon.h>
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
@@ -195,6 +198,30 @@ int main(void)
 	expect("SetDepth(32)", SetDepth(main, 32, 0, 0) == noErr);
 
 	DisposeWindow(window);
+
+	void (*request)(int) = (void (*)(int)) dlsym(RTLD_DEFAULT, "_QDSetWindowPortsOnScreen");
+	expect("_QDSetWindowPortsOnScreen is served", request != NULL);
+	if (request) {
+		request(1);
+		window = NewCWindow(NULL, &bounds, title, true, noGrowDocProc, (WindowPtr) -1, false, 0);
+		pump(ViaGetNextEvent, 1.0);
+		// Inside Macintosh: Imaging With QuickDraw, "CGrafPort": the handle of the port's pixel map is at offset 2 of the record
+		PixMapHandle direct = *(PixMapHandle*) ((char*) window + 2);
+		char* base = (*direct)->baseAddr;
+		long rowBytes = (*direct)->rowBytes & 0x3FFF;
+		uint32_t values[4] = {Green, Red, Yellow, Blue};
+		for (int y = 0; y < WindowHeight; y++)
+			for (int x = 0; x < WindowWidth; x++)
+				((uint32_t*) (base + (long) (y - (*direct)->bounds.top) * rowBytes))[x - (*direct)->bounds.left] =
+					y >= 50 && y < 50 + BarHeight ? (0xFF000000u | values[x / BarWidth]) : 0xFFFFFFFFu;
+		printf("PHASE8\n");
+		for (double end = now() + 3.0; now() < end; usleep(8000)) {
+			KeyMap keys;
+			GetKeys(keys);
+		}
+		DisposeWindow(window);
+		request(0);
+	}
 	printf(failures ? "FAIL qd_window_direct_pixels\n" : "PASS qd_window_direct_pixels\n");
 	return failures != 0;
 #endif

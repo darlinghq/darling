@@ -3547,11 +3547,12 @@ void glFlush(void) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glHint(GLenum a0, GLenum a1);
 void glHint(GLenum a0, GLenum a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum)) GL_REAL(42))(a0, a1);
+    override_glHint(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
