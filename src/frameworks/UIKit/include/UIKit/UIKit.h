@@ -56,5 +56,6 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/UIViewPropertyAnimator.h>
 
 #endif /* UIKIT_UIKIT_H */
