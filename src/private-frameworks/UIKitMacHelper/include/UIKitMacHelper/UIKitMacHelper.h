@@ -163,6 +163,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 @interface UIMHMenu : NSObject
 /* The titled submenus of the menu bar, in order. */
 + (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
+/* An NSMenu showing the items, for AppKit objects that take one. */
++ (id)nativeMenuWithTitle:(nullable NSString *)title items:(NSArray<UIMHMenuItem *> *)items;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
