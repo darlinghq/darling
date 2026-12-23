@@ -192,6 +192,9 @@ FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInter
 @interface NSObject (UIKitCoreTextCommands)
 - (void)_performTextCommand:(NSString *)command;
 @end
+/* Scrolls the innermost scroll view at or above view that can move in the
+ * event's direction. */
+FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
 
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
