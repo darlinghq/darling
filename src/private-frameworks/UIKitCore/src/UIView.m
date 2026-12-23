@@ -152,6 +152,7 @@ static BOOL overridesDrawRect(Class cls)
 	CGRect old = [_layer bounds];
 	if (CGRectEqualToRect(old, bounds))
 		return;
+	_UIViewWillSetAnimatableProperty(self, @"bounds");
 	[_layer setBounds:bounds];
 	_UIViewLayoutInputsDidChange(self);
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
@@ -172,6 +173,7 @@ static BOOL overridesDrawRect(Class cls)
 {
 	if (CGPointEqualToPoint(center, [_layer position]))
 		return;
+	_UIViewWillSetAnimatableProperty(self, @"position");
 	[_layer setPosition:center];
 	_UIViewLayoutInputsDidChange(self);
 }
@@ -634,7 +636,11 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (BOOL)clipsToBounds { return [_layer masksToBounds]; }
 - (void)setClipsToBounds:(BOOL)clips { [_layer setMasksToBounds:clips]; }
 - (CGFloat)alpha { return [_layer opacity]; }
-- (void)setAlpha:(CGFloat)alpha { [_layer setOpacity:(float)alpha]; }
+- (void)setAlpha:(CGFloat)alpha
+{
+	_UIViewWillSetAnimatableProperty(self, @"opacity");
+	[_layer setOpacity:(float)alpha];
+}
 /* opaque is a drawing hint (YES by default, as observed); it is not passed to
  * the layer, whose opaque flag would make the renderer skip blending. */
 - (BOOL)isOpaque { return _opaque; }
@@ -750,39 +756,10 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	[UITraitCollection setCurrentTraitCollection:previousTraits];
 }
 
-/* A view's own property changes are not animated implicitly. */
+/* A view's property changes are animated inside animation blocks only. */
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)event
 {
-	return (id<CAAction>)[NSNull null];
-}
-
-@end
-
-@implementation UIView (UIViewAnimationWithBlocks)
-
-+ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options
-                 animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	if (animations != nil)
-		animations();
-	if (completion != nil)
-		dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:completion];
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:nil];
-}
-
-+ (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actions
-{
-	if (actions != nil)
-		actions();
+	return _UIViewAnimationAction(self, layer, event);
 }
 
 @end

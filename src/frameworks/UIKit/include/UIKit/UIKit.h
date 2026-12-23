@@ -120,5 +120,6 @@
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
 #import <UIKit/UITableView.h>
 #import <UIKit/UICollectionView.h>
+#import <UIKit/UIViewPropertyAnimator.h>
 
 #endif /* UIKIT_UIKIT_H */

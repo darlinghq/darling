@@ -27,6 +27,7 @@
 
 #import <UIKit/UIKit.h>
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <QuartzCore/QuartzCore.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -36,6 +37,14 @@ NS_ASSUME_NONNULL_BEGIN
 /* Called on every view of a subtree when its window changes. */
 - (void)_propagateWillMoveToWindow:(nullable UIWindow *)window;
 - (void)_propagateDidMoveToWindow;
+@end
+
+@interface UICubicTimingParameters (UIKitCorePrivate)
+- (CAMediaTimingFunction *)_timingFunction;
+@end
+
+@interface UISpringTimingParameters (UIKitCorePrivate)
+- (void)_configureSpring:(CASpringAnimation *)spring duration:(NSTimeInterval)duration;
 @end
 
 @interface UIViewController (UIKitCorePrivate)
@@ -110,6 +119,16 @@ NS_ASSUME_NONNULL_BEGIN
 /* Scrolls the innermost scroll view at or above view that can move in the
  * event's direction. */
 FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
+/* View animation blocks (UIViewAnimation.m). */
+FOUNDATION_EXPORT id<CAAction> _UIViewAnimationAction(UIView *view, CALayer *layer, NSString *key) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIViewWillSetAnimatableProperty(UIView *view, NSString *key) __attribute__((visibility("hidden")));
+/* Runs animations with an explicit timing function or spring, as the public
+ * block methods do. */
+FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInterval delay,
+                                            CAMediaTimingFunction * _Nullable timing,
+                                            UISpringTimingParameters * _Nullable spring,
+                                            void (^ _Nullable animations)(void),
+                                            void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
 
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
