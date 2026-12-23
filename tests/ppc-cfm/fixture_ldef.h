@@ -6,12 +6,13 @@
    Manager: the 68K code runs on the 68K emulator, called from PowerPC code). Its main calls, from InterfaceLib, InitGraf(&qd.thePort),
    InitWindows, NewCWindow, LNew (view 10,10 to 90,160, data bounds 0,0 to 0,1, cell size 0, theProc 128, drawn, a vertical scroll bar),
    LAddRow(1, 0), LSetCell of 5 bytes into the cell (0, 0), LDispose and GetResource('LDEF', 128), reads the list record through the ListHandle
-   and the counters the definition keeps in its own resource, and writes the 40 bytes of results to file 1 with StdCLib's write (words of the
+   and the counters the definition keeps in its own resource, and writes the 48 bytes of results to file 1 with StdCLib's write (words of the
    guest's big-endian order):
      0 the WindowPtr          1 the list               2 rView top, left        3 rView bottom, right
      4 LAddRow's result       5 dataBounds bottom, right after LAddRow          6 the 'LDEF' resource's handle
      7 to 9 the counters of the definition function: lInitMsg and lDrawMsg counts, lCloseMsg count and the count of the other messages, the
         list that lInitMsg came with
+     10, 11 the cell rectangle the definition got with its first lDrawMsg: top, left, then bottom, right
    It returns 0 if write wrote all of it. Built like fixture_cdef.h, with fx_import_app's container, loader and relocations. */
 #ifndef FIXTURE_LDEF_H
 #define FIXTURE_LDEF_H
@@ -25,7 +26,7 @@ enum {
 	FXL_QD_AT = 48,        /* the QuickDraw globals record, 206 bytes, thePort in its last four */
 	FXL_THEPORT_AT = FXL_QD_AT + 206 - 4,
 	FXL_WRECT_AT = 256, FXL_VIEW_AT = 264, FXL_BOUNDS_AT = 272, FXL_WTITLE_AT = 280, FXL_CELL_AT = 288,
-	FXL_OUT_AT = 296, FXL_OUT_LEN = 40,
+	FXL_OUT_AT = 296, FXL_OUT_LEN = 48,
 	FXL_DATA_LEN = FXL_OUT_AT + FXL_OUT_LEN,
 	FXL_COUNTERS_IN_LDEF = 4,  /* where ldef_count.s keeps its counters, from the start of the resource */
 	FXL_BEQ = 0x41820000,      /* bc 12, 2 (beq in cr0), the displacement set by fx_branch_to */
@@ -132,8 +133,10 @@ static size_t fx_ldef(uint8_t *b)
 	fxl_field(&a, 30, FXL_COUNTERS_IN_LDEF, 7);
 	fxl_field(&a, 30, FXL_COUNTERS_IN_LDEF + 4, 8);
 	fxl_field(&a, 30, FXL_COUNTERS_IN_LDEF + 8, 9);
+	fxl_field(&a, 30, FXL_COUNTERS_IN_LDEF + 12, 10);
+	fxl_field(&a, 30, FXL_COUNTERS_IN_LDEF + 16, 11);
 	fx_branch_to(&a, no_resource, a.n, 0xFFFC);
-	fxl_li(&a, 3, 1);                                       /* write(1, out, 40) */
+	fxl_li(&a, 3, 1);                                       /* write(1, out, 48) */
 	fx_emit(&a, fx_d(FX_OP_ADDI, 4, 2, FXL_OUT_AT));
 	fxl_li(&a, 5, FXL_OUT_LEN);
 	fxl_call(&a, FXL_I_WRITE);

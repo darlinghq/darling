@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
 #include "classic_controls.h"
 #include "classic_lists.h"
@@ -92,9 +93,24 @@ void *classic_glue_import_data(const char *name)
 static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs, uint32_t *result)
 {
-	(void)bufs;  /* 32-bit addressing: the native routine's blocks are reachable as they are */
-	(void)nbufs;
-	return cfm_mm68k_call_code(ctx, proc, proc_info, args, result);
+	struct cfm_procinfo info;
+	uint32_t words[CFM_MM_MAX_PARAMS] = { 0 };
+	unsigned i;
+
+	/* With 32-bit addressing the native routine's blocks are reachable as they are, so no copy is made: the argument of each block is its own
+	   address, which the caller leaves for call68k to fill in (classic_glue.h) */
+	if (nbufs == 0)
+		return cfm_mm68k_call_code(ctx, proc, proc_info, args, result);
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return "the procedure information of the routine is not one that is served";
+	for (i = 0; i < info.count && i < CFM_MM_MAX_PARAMS; i++)
+		words[i] = args[i];
+	for (i = 0; i < nbufs; i++) {
+		if (bufs[i].arg >= CFM_MM_MAX_PARAMS)
+			return "a block is passed in a parameter that the procedure information does not have";
+		words[bufs[i].arg] = (uint32_t)(uintptr_t)bufs[i].host;
+	}
+	return cfm_mm68k_call_code(ctx, proc, proc_info, words, result);
 }
 
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves

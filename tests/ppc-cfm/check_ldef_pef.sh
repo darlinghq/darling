@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 # Runs the list definition fixture (fixture_ldef.h) through the installed LaunchCFMApp on both ppc cores (the interpreter and the JIT) and checks
-# the 40 bytes it writes: a PowerPC application makes a list with LNew whose theProc names an 'LDEF' resource of its own, which is 68K code
+# the 48 bytes it writes: a PowerPC application makes a list with LNew whose theProc names an 'LDEF' resource of its own, which is 68K code
 # (ldef_count.s, assembled here and put into the application's sidecar resource file), adds a row, sets a cell and disposes of the list, and the
 # definition function, called by the List Manager through Mixed Mode, counts what it was asked. Needs a Darling with DARLING_PPC, the `darling`
 # command on PATH (DPREFIX set), a window system (pass its environment, for example DISPLAY=:93) and the m68k-elf binutils (M68K_TC_PREFIX,
@@ -35,9 +35,10 @@ for core in interpreter jit; do
 	if python3 -I - "$OUT/ldef_$core.bin" <<'PY'
 import struct, sys
 d = open(sys.argv[1], "rb").read()
-if len(d) != 40:
-    print("expected 40 bytes, got %d" % len(d)); sys.exit(1)
-w = struct.unpack(">10I", d)
+if len(d) != 48:
+    print("expected 48 bytes, got %d" % len(d)); sys.exit(1)
+w = struct.unpack(">12I", d)
+top, left, bottom, right = struct.unpack(">4h", d[40:48])
 init, draws, closes, others = struct.unpack(">4H", d[28:36])
 checks = [
     ("LNew gave a list for theProc 128, the application's 'LDEF' resource", w[1] != 0),
@@ -48,6 +49,8 @@ checks = [
     ("one lInitMsg, which came with the list LNew gave", init == 1 and w[9] == w[1]),
     ("at least one lDrawMsg (LSetCell of a visible cell in a drawn list)", draws >= 1),
     ("one lCloseMsg (LDispose)", closes == 1),
+    ("the first lDrawMsg had the rectangle of the cell (0, 0): the top left of the view, as wide as it", (top, left, right) == (10, 10, 160)
+        and bottom > top),
 ]
 bad = 0
 for what, ok in checks:
