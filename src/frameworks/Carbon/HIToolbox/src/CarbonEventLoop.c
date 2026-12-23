@@ -132,6 +132,11 @@ OSStatus QuitEventLoop(EventLoopRef inEventLoop)
 	return noErr;
 }
 
+void _HIClearEventLoopQuit(void)
+{
+	atomic_store(&_HIEventLoopForCurrentThread()->quitRequested, false);
+}
+
 // Event poll functions
 
 struct PollProc

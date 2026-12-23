@@ -2518,14 +2518,18 @@ OSStatus RunAppModalLoopForWindow(WindowRef inWindow)
 		EventRef event;
 		OSStatus received = ReceiveNextEvent(0, NULL, kEventDurationForever, true, &event);
 
+		// QUIRK: quitting the application event loop, or the thread's event loop, does not end a modal loop;
+		// only QuitAppModalLoopForWindow() does. The application loop ends afterwards, at its next event. Not
+		// documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+		// Test: tests/src/carbon_event_loop_quit.c
 		if (received == noErr)
 		{
 			SendEventToEventTarget(event, GetEventDispatcherTarget());
 			ReleaseEvent(event);
 		}
-		else if (received == eventLoopQuitErr && !inWindow->appModalQuit)
-			break; // the application's event loop was quit: this one ends with it
 	}
+	// The wake of QuitAppModalLoopForWindow() is spent with this loop: left pending, it would end the loop outside
+	_HIClearEventLoopQuit();
 	if (IsValidWindowPtr(inWindow))
 	{
 		inWindow->appModalRunning = false;
