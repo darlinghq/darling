@@ -195,3 +195,22 @@
         type: SignedByte
     dispatcher: QuickTime
     selector: 0x0192
+
+- function:
+    name: GetMoviePreferredVolume
+    return: INTEGER
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x00F5
+
+- function:
+    name: SetMoviePreferredVolume
+    args:
+      - name: movie
+        type: Movie
+      - name: volume
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x00F6

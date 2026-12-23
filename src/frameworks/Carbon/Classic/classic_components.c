@@ -97,6 +97,20 @@ int32_t classic_RegisterComponentResource(void *resource, int16_t global)
 	return 0;
 }
 
+/* On Mac OS QuickTime's components are registered when the system starts, so a program can look for one (a movie controller)
+   before its first call into QuickTime. Here the framework registers them when it is loaded: load it before a search. */
+static void load_component_libraries(void)
+{
+#ifdef CLASSIC_LATE_BIND
+	static int loaded;
+
+	if (!loaded) {
+		loaded = 1;
+		(void)classic_glue_import("GetMoviesError");
+	}
+#endif
+}
+
 int16_t classic_UnregisterComponent(int32_t component)
 {
 	return UnregisterComponent(identifier(component));
@@ -106,6 +120,7 @@ int32_t classic_CountComponents(void *looking)
 {
 	struct native_description d = description_in(looking);
 
+	load_component_libraries();
 	return CountComponents(&d);
 }
 
@@ -113,6 +128,7 @@ int32_t classic_FindNextComponent(int32_t previous, void *looking)
 {
 	struct native_description d = description_in(looking);
 
+	load_component_libraries();
 	return value_of(FindNextComponent(identifier(previous), &d));
 }
 
@@ -192,6 +208,7 @@ int16_t classic_OpenADefaultComponent(int32_t type, int32_t subtype, void *insta
 	void *opened = NULL;
 	const int16_t err = OpenADefaultComponent((uint32_t)type, (uint32_t)subtype, &opened);
 
+	load_component_libraries();
 	classic_put32(instance, (uint32_t)value_of(opened));
 	return err;
 }
@@ -200,6 +217,7 @@ int32_t classic_OpenDefaultComponent(int32_t type, int32_t subtype)
 {
 	void *opened = NULL;
 
+	load_component_libraries();
 	return OpenADefaultComponent((uint32_t)type, (uint32_t)subtype, &opened) == 0 ? value_of(opened) : 0;
 }
 
@@ -261,37 +279,97 @@ static int is_movie_controller(uint32_t instance)
 	return component != NULL && GetComponentInfo(component, &d, NULL, NULL, NULL) == 0 && d.type == 0x706C6179u /* 'play' */;
 }
 
-/* The Movie Controller requests with an address among the parameters (GUESS CD11). from points at the bytes on the stack;
-   returns 0 when the request is not one of them. */
+/* The event MCIsPlayerEvent is given. The window of an update or activate event is, to the program, the address of its own window
+   storage; the component gets Darling's window (classic_windows.h). The record is laid out the same for both (big-endian, 16 bytes). */
+static uint32_t player_event(const struct classic_glue_env *e, uint32_t event)
+{
+	static uint8_t copy[16];
+	const uint8_t *from = cg_host(e, event);
+	const uint16_t what = classic_get16(from);
+
+	if (what != 6 /* updateEvt */ && what != 8 /* activateEvt */)
+		return event;
+	memcpy(copy, from, sizeof copy);
+	classic_put32(copy + 2, cg_guest(e, cg_ptr(e, classic_get32(from + 2))));
+	return cg_guest(e, copy);
+}
+
+/* The parameters of the Movie Controller requests after the controller (Inside Macintosh: QuickTime Components, chapter 2, "Movie
+   Controller Components Reference"), in the order of the declaration: L a long or a value the program only passes on (a Movie), P an
+   address, Y a Point, S a short, B a Boolean (a word with the value in its high byte), C a SignedByte (the same, as in the Toolbox glue),
+   A the parameter of mcAction..., an address for some actions. NULL: not a request that needs more than the generic handling. */
+static const char *movie_controller_signature(int16_t what)
+{
+	switch (what) {
+	case 2: case 23: return "LPY";  /* MCSetMovie, MCNewAttachedController */
+	case 7: case 12: case 16: case 17: case 19: case 22: case 24: case 37: return "P";
+	case 8: return "P";  /* MCSetActionFilter(NULL) */
+	case 9: return "SA";  /* MCDoAction */
+	case 10: case 15: case 29: return "B";
+	case 25: return "PB";  /* MCActivate */
+	case 27: return "CL";  /* MCKey */
+	case 28: return "PYLL";  /* MCClick */
+	case 36: return "PPL";  /* MCPositionController */
+	case 40: return "PP";  /* MCSetClip */
+	case 45: return "PL";  /* MCSetActionFilterWithRefCon(NULL) */
+	default: return NULL;
+	}
+}
+
+static unsigned signature_size(const char *signature)
+{
+	unsigned size = 0;
+
+	for (; *signature != 0; signature++)
+		size += strchr("SBC", *signature) != NULL ? 2 : 4;
+	return size;
+}
+
 static int movie_controller_parameters(const struct classic_glue_env *e, int16_t what, const uint8_t *from, unsigned size,
 	uint32_t instance, struct native_parameters *p)
 {
-	unsigned words;
+	const char *signature;
+	unsigned i, words;
+	int16_t action = 0;
 
-	switch (what) {
-	case 0x0007:  /* MCIsPlayerEvent(mc, const EventRecord *) */
-	case 0x0010:  /* MCGetControllerBoundsRect(mc, Rect *) */
-	case 0x0011:  /* MCSetControllerBoundsRect(mc, const Rect *) */
-	case 0x0018:  /* MCDraw(mc, WindowRef) */
-		if (size != 4 || !is_movie_controller(instance))
-			return 0;
-		p->params[0] = pointer_argument(e, classic_get32(from));
-		words = 1;
-		break;
-	case 0x0009: {  /* MCDoAction(mc, short action, void *params) */
-		int16_t action;
-
-		if (size != 6 || !is_movie_controller(instance))
-			return 0;
-		action = (int16_t)classic_get16(from + 4);
-		p->params[0] = action_takes_pointer(action) ? pointer_argument(e, classic_get32(from)) : classic_get32(from);
-		p->params[1] = (uint32_t)(int32_t)action;
-		words = 2;
-		break;
-	}
-	default:
+	/* the action filter procedures are 68k code, which the component cannot call (GUESS CD12); removing the filter is passed on.
+	   The procedure is the first argument, so the farthest from the top of the stack */
+	if (is_movie_controller(instance) && ((what == 8 && size == 4 && classic_get32(from) != 0)
+		|| (what == 45 && size == 8 && classic_get32(from + 4) != 0)))
+		return -1;
+	signature = movie_controller_signature(what);
+	if (signature == NULL || size != signature_size(signature) || !is_movie_controller(instance))
 		return 0;
+	words = (unsigned)strlen(signature);
+	/* the last argument is nearest the top of the stack, and first in the parameter block */
+	for (i = 0; i < words; i++) {
+		const char kind = signature[words - 1 - i];
+
+		if (kind == 'S' || kind == 'B' || kind == 'C') {
+			const uint16_t word = classic_get16(from);
+
+			if (kind == 'B')
+				p->params[i] = word >> 8 != 0;
+			else if (kind == 'C')
+				p->params[i] = (uint32_t)(int32_t)(int8_t)(word >> 8);
+			else
+				p->params[i] = (uint32_t)(int32_t)(int16_t)word;
+			from += 2;
+		} else {
+			p->params[i] = classic_get32(from);
+			if (kind == 'P')
+				p->params[i] = pointer_argument(e, p->params[i]);
+			from += 4;
+		}
 	}
+	for (i = 0; i < words; i++)
+		if (signature[words - 1 - i] == 'S')
+			action = (int16_t)p->params[i];
+	for (i = 0; i < words; i++)
+		if (signature[words - 1 - i] == 'A' && action_takes_pointer(action))
+			p->params[i] = pointer_argument(e, p->params[i]);
+	if (what == 7 && p->params[0] != 0)
+		p->params[0] = player_event(e, p->params[0]);
 	p->params[words] = instance;
 	p->param_size = (uint8_t)(words * 4);
 	return 1;
@@ -331,8 +409,12 @@ void classic_ComponentCall(const struct classic_glue_env *e, struct classic_regs
 	memset(&p, 0, sizeof p);
 	p.flags = block[0];
 	p.what = (int16_t)classic_get16(block + 2);
-	if (movie_controller_parameters(e, p.what, arguments, size, instance, &p) || generic_parameters(arguments, size, instance, &p))
-		result = CallComponentDispatch(&p);
+	{
+		const int movie = movie_controller_parameters(e, p.what, arguments, size, instance, &p);
+
+		if (movie > 0 || (movie == 0 && generic_parameters(arguments, size, instance, &p)))
+			result = CallComponentDispatch(&p);
+	}
 	classic_put32(sp + 12 + size, (uint32_t)result);
 	cg_rts(e, r, 8 + size);
 }
