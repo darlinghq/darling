@@ -1243,6 +1243,42 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 	return noErr;
 }
 
+// Physical allocation is left to the host file system: no space is set aside, and the logical size and the mark
+// stay as they are.
+// QUIRK: actualCount is the number of requested bytes that lie past the end of the fork, a start before the start of
+// the fork is not an error and a fork open for reading only is accepted. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2); macOS 26.7.3 x86_64 differs.
+// Test: tests/src/file_manager_allocate_fork.c
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(forkRefNum);
+	if (it == g_openForks.end())
+		return fnOpnErr;
+
+	const SInt64 size = forkSize(it->second);
+	if (size < 0)
+		return ioErr;
+
+	SInt64 start;
+	switch (positionMode & 3)
+	{
+		case fsFromStart:
+			start = 0;
+			break;
+		case fsFromLEOF:
+			start = size;
+			break;
+		default:
+			start = forkMark(it->second);
+	}
+
+	const SInt64 end = start + positionOffset + (SInt64) requestCount;
+	if (actualCount)
+		*actualCount = end > size ? (UInt64) (end - size) : 0;
+	return noErr;
+}
+
 // QUIRK: a read that begins before the start of the fork fails with posErr and moves the mark to
 // 0 (also for fsFromMark), one that begins after the end fails with eofErr and moves the mark to the
 // end; a read that reaches the end before requestCount bytes were read returns what was available
