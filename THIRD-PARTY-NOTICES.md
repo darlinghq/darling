@@ -222,6 +222,13 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
 - Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
 - Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
+
+## SANE, optional host dependency of TWAIN.framework
+
+- Upstream: [SANE Project](https://sane-project.gitlab.io/website/).
+- Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
+- Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
+
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
@@ -261,3 +268,16 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
+
+## FluidSynth, `src/external/fluidsynth`
+
+- Copyright 2003-2026 Peter Hanappe and others.
+- Source: <https://github.com/FluidSynth/fluidsynth> release 2.6.4, mirrored unmodified at
+  <https://github.com/darlinghq/fluidsynth>.
+- Licence: GNU Lesser General Public License version 2.1 or later (`src/external/fluidsynth/LICENSE`).
+- Use: built by `src/CoreAudio/FluidSynth` into a separate dynamic library,
+  `/usr/lib/darling/libfluidsynth.dylib`, which the DLSSynth music device of the CoreAudio component
+  links; it can be replaced by another build of FluidSynth 2.
+- Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
+  is compiled into it.
+

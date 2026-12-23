@@ -829,8 +829,69 @@ static void test_quirk_insert_menu_item_reverses_items(void)
 	DisposeMenu(menu);
 }
 
+static void test_menu_colors(void)
+{
+	MCEntry entry, *found;
+	MCTableHandle copy, saved;
+	Str255 title;
+
+	// ClearMenuBar empties the table
+	ClearMenuBar();
+	CHECK(GetMCEntry(0, 0) == NULL);
+	CHECK(GetMCEntry(mctLastIDIndic, 0) == NULL);
+
+	memset(&entry, 0, sizeof(entry));
+	entry.mctID = 5200;
+	entry.mctRGB1.red = 0x1111;
+	entry.mctRGB4.blue = 0x4444;
+	SetMCEntries(1, &entry);
+	found = GetMCEntry(5200, 0);
+	CHECK(found != NULL && found->mctRGB1.red == 0x1111 && found->mctRGB4.blue == 0x4444);
+
+	// GetMCInfo gives a copy that ends with the entry of the menu ID -99
+	copy = GetMCInfo();
+	CHECK(copy != NULL && GetHandleSize((Handle) copy) == 2 * sizeof(MCEntry));
+	CHECK((*copy)[0].mctID == 5200 && (*copy)[1].mctID == mctLastIDIndic);
+	(*copy)[0].mctRGB1.red = 0x2222;
+	CHECK_EQ(GetMCEntry(5200, 0)->mctRGB1.red, 0x1111);
+	SetMCInfo(copy);
+	CHECK_EQ(MemError(), noErr);
+	CHECK_EQ(GetMCEntry(5200, 0)->mctRGB1.red, 0x2222);
+
+	// An item entry takes the menu background of its title entry
+	entry.mctItem = 1;
+	entry.mctRGB4.blue = 0;
+	SetMCEntries(1, &entry);
+	CHECK(GetMCEntry(5200, 1) != NULL && GetMCEntry(5200, 1)->mctRGB4.blue == 0x4444);
+	DeleteMCEntries(5200, mctAllItems);
+	CHECK(GetMCEntry(5200, 1) == NULL && GetMCEntry(5200, 0) != NULL);
+	DeleteMCEntries(5200, 0);
+	CHECK(GetMCEntry(5200, 0) == NULL);
+	DisposeMCInfo(copy);
+
+	// DeleteMenu removes the menu's entries
+	pstr(title, "Color");
+	MenuRef menu = NewMenu(5200, title);
+
+	InsertMenu(menu, 0);
+	entry.mctItem = 0;
+	SetMCEntries(1, &entry);
+	saved = GetMCInfo();
+	DeleteMenu(5200);
+	CHECK(GetMCEntry(5200, 0) == NULL);
+	SetMCInfo(saved);
+	CHECK(GetMCEntry(5200, 0) != NULL);
+	DisposeMCInfo(saved);
+	DisposeMenu(menu);
+	ClearMenuBar();
+
+	InitProcMenu(0x1010);
+	CHECK_EQ(MenuChoice(), 0);
+}
+
 static void test_classic_calls(void)
 {
+	test_menu_colors();
 	test_quirk_insert_menu_item_reverses_items();
 
 	Str255 title, text;

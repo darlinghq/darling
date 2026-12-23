@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(SafariServices
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/SafariServices"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(SafariServices

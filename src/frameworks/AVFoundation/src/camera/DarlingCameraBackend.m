@@ -95,6 +95,27 @@ const char kDarlingCameraEnabledKey;
 const char kDarlingCameraDeviceInputDeviceKey;
 const char kDarlingCameraMediaTypeKey;
 
+NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
+{
+	static NSArray<NSNumber *> *formats;
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^{
+		formats = [@[
+			@(kCVPixelFormatType_32BGRA),
+			@(kCVPixelFormatType_32RGBA),
+			@(kCVPixelFormatType_32ARGB),
+			@(kCVPixelFormatType_32ABGR),
+			@(kCVPixelFormatType_24RGB),
+			@(kCVPixelFormatType_24BGR),
+			@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+			@(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+			@(kCVPixelFormatType_420YpCbCr8Planar),
+		] retain];
+	});
+	return formats;
+}
+
 static char kCameraConnectionOutputKey;
 static char kCameraFormatWidthKey, kCameraFormatHeightKey, kCameraFormatRateKey;
 
@@ -509,21 +530,7 @@ static OSType DarlingCameraOutputFormatFromSettings(NSDictionary *videoSettings)
 	OSType requested = number && [number isKindOfClass: [NSNumber class]]
 		? (OSType) [number unsignedIntValue] : kCVPixelFormatType_32BGRA;
 
-	switch (requested)
-	{
-		case kCVPixelFormatType_32BGRA:
-		case kCVPixelFormatType_32RGBA:
-		case kCVPixelFormatType_32ARGB:
-		case kCVPixelFormatType_32ABGR:
-		case kCVPixelFormatType_24RGB:
-		case kCVPixelFormatType_24BGR:
-		case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-		case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-		case kCVPixelFormatType_420YpCbCr8Planar:
-			return requested;
-		default:
-			return kCVPixelFormatType_32BGRA;
-	}
+	return [DarlingCameraOutputPixelFormats() containsObject: @(requested)] ? requested : kCVPixelFormatType_32BGRA;
 }
 
 static enum darling_camera_output_layout DarlingCameraOutputForPixelFormat(OSType format)

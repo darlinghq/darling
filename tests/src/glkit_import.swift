@@ -7,6 +7,7 @@
 // from Swift with the signatures the framework header imports.
 // Build: swiftc -typecheck glkit_import.swift -target x86_64-apple-macosx26.0 -sdk <SDK>
 
+import Foundation
 import GLKit
 
 @inline(__always)
@@ -49,3 +50,10 @@ func useMath() -> Float {
   return sum
 }
 _ = useMath()
+
+// GLKit must not redeclare Foundation's NSXMLParserDelegate.
+func parse(_ data: Data, _ delegate: NSXMLParserDelegate) -> Bool {
+  let parser: NSXMLParser! = NSXMLParser(data: data)
+  parser.setDelegate(delegate)
+  return parser.parse()
+}

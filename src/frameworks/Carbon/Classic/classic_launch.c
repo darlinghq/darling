@@ -24,6 +24,7 @@
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
 #include "classic_lists.h"
+#include "classic_procs.h"
 #include "classic_controls.h"
 #include "classic_callable.h"
 #endif
@@ -604,6 +605,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_files_bind(&l->env);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
+	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();

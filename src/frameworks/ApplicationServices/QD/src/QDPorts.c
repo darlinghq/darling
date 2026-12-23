@@ -95,7 +95,7 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	// the layout is for a window at the display's origin.
 	if (window && gWindowPortsOnScreen) {
 		size_t screenWidth = CGDisplayPixelsWide(CGMainDisplayID()), screenHeight = CGDisplayPixelsHigh(CGMainDisplayID());
-		size_t screenRowBytes = QDPortRowBytes(screenWidth, pixelSize);
+		size_t screenRowBytes = QDScreenRowBytes(screenWidth, pixelSize);
 
 		if (screenWidth > 0 && screenHeight > 0) {
 			pixelBounds = (Rect) { boundsRect->top, boundsRect->left, (short) (boundsRect->top + (short) screenHeight),
@@ -301,6 +301,38 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 		return;
 	portRelease(port);
 	_RecordDisposePtr(port);
+}
+
+// NewScreenBuffer (Inside Macintosh: Imaging With QuickDraw, "Offscreen Graphics Worlds"): a pixel map with pixels for the
+// rectangle in global coordinates, at the depth of the screen, and the screen device with the largest part of it. The pixel map
+// is that of a graphics world of its own, so that LockPixels, GetPixBaseAddr and the copying calls work on it, and
+// DisposeScreenBuffer disposes of the world.
+QDErr NewScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap) {
+	(void) purgeable; // the pixels are never purged
+	if (!globalRect || !offscreenPixMap)
+		return gQDError = paramErr;
+	*offscreenPixMap = NULL;
+	if (gdh)
+		*gdh = NULL;
+	GWorldPtr world = NULL;
+	QDErr err = NewGWorld(&world, 0, globalRect, NULL, NULL, 0);
+	if (err != noErr)
+		return err;
+	*offscreenPixMap = GetPortPixMap((CGrafPtr) world);
+	if (gdh)
+		*gdh = GetMaxDevice(globalRect);
+	return gQDError = noErr;
+}
+
+// There is no temporary memory apart from the program's own here.
+QDErr NewTempScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap) {
+	return NewScreenBuffer(globalRect, purgeable, gdh, offscreenPixMap);
+}
+
+void DisposeScreenBuffer(PixMapHandle offscreenPixMap) {
+	struct QDPort *port = offscreenPixMap ? QDPortFromPixMapHandle(offscreenPixMap) : NULL;
+	if (port && !port->isWindowPort)
+		DisposeGWorld((GWorldPtr) port);
 }
 
 // Takes down the port of _QDPortInitInStorage; the storage stays the caller's.
@@ -927,7 +959,7 @@ static void updateScreenMapping(struct QDPort *p) {
 	// The pixels of a window are the screen's: whatever its size or place (also one that is partly or wholly off the display, or larger
 	// than it), the display's memory is laid out for the window, and its pixels are the part of it that is on the display.
 	if (gWindowPortsOnScreen && screenWidth > 0 && screenHeight > 0) {
-		size_t rowBytes = QDPortRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
+		size_t rowBytes = QDScreenRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
 		Rect bounds;
 
 		bounds.left = (short) (p->portRect.left - p->globalOrigin.h);

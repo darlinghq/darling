@@ -163,9 +163,9 @@ jobs:
         export FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_BUILD_DIR=$FEX_BUILD_DIR
         tests/mldr/build-fexcore-shim.py "$RUNNER_TEMP/shim"
 
-    # With FEXCORE_SHIM the script also runs the guest programs (an i386 ELF, an i386 Mach-O started by mldr's loader and
+    # With EMU_BACKEND_LIB the script also runs the guest programs (an i386 ELF, an i386 Mach-O started by mldr's loader and
     # stack code, and an x86_64 ELF) through the shim just built; they need 4 KiB pages and lld (to link the i386 guests).
-    # The script exits 77 and says so when the runner's page size is not 4096, which this job reports as a pass.
+    # EMU_REQUIRE_GUEST turns a skip (another page size, a missing tool) into a failure: nothing else in CI runs them.
     # The shim links the shared libfmt that build-fex-for-shim.sh installs into $FEX_BUILD_DIR/fmt-prefix, and carries no
     # rpath (a CI path must not be baked into it), so the loader is told where that library is. The directory is found, not
     # assumed: its name (lib, lib64, a multiarch subdirectory) depends on the install layout.
@@ -177,4 +177,4 @@ jobs:
           exit 1
         fi
         export LD_LIBRARY_PATH=$(dirname "$fmt_lib")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-        FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR FEXCORE_SHIM=$RUNNER_TEMP/shim/libdarling-fexcore.so tests/mldr/run-emu-unit-tests.sh
+        FEXCORE_SOURCE_DIR=$FEX_SOURCE_DIR EMU_BACKEND_LIB=$RUNNER_TEMP/shim/libdarling-fexcore.so EMU_REQUIRE_GUEST=1 tests/mldr/run-emu-unit-tests.sh

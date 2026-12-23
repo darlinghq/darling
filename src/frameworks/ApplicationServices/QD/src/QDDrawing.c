@@ -1638,7 +1638,7 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 	// than the display (that has no pixels of its own) could not be given at the size of its own rectangle
 	int width = wasMapped ? p->pixMap.bounds.right - p->pixMap.bounds.left : p->portRect.right - p->portRect.left;
 	int height = wasMapped ? p->pixMap.bounds.bottom - p->pixMap.bounds.top : p->portRect.bottom - p->portRect.top;
-	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
+	size_t rowBytes = wasMapped ? QDScreenRowBytes((size_t) width, format->pixelSize) : QDPortRowBytes((size_t) width, format->pixelSize);
 	Boolean byMmap = false;
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (!pixels && wasMapped) {
@@ -1750,8 +1750,10 @@ static void portRememberPixels(struct QDPort *p)
 // The back buffers of the window ports are flushed each time through the event loop (the documentation of QDFlushPortBuffer):
 // the Event Manager calls this when the program asks for events. Flushed are the ports that QuickDraw drew into, the
 // ones with a dirty region (PortChanged, QDSetDirtyRegion, UnlockPortBits after LockPortBits), and the ones whose pixels the
-// program was given the address of (GetPortPixMap, LockPixels), which it may write without any call that says so: those
-// are flushed at most once in a sixtieth of a second, which is as often as a display shows a picture.
+// program was given the address of (GetPortPixMap, LockPixels), which it may write without any call that says so, and the
+// ones whose pixels are laid out as the display's memory (the window ports of the classic launcher), whose address a program
+// reads from the port's record without any call at all: those are flushed at most once in a sixtieth of a second, which is
+// as often as a display shows a picture.
 // (GUESS: the sixtieth of a second; the documentation gives no bound.)
 Boolean _QDFlushDirtyPorts(void)
 {
@@ -1763,7 +1765,7 @@ Boolean _QDFlushDirtyPorts(void)
 		Boolean dirty = p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn));
 		if (dirty) {
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
-		} else if (p->exposed && now - p->lastFlush >= 16000000u) {
+		} else if ((p->exposed || p->screenMapped) && now - p->lastFlush >= 16000000u) {
 			// pixels that the program may have written without telling: flushed when they differ from what the last such flush showed
 			if (portPixelsUnchanged(p)) {
 				p->lastFlush = now;
@@ -1771,7 +1773,7 @@ Boolean _QDFlushDirtyPorts(void)
 				QDFlushPortBuffer((CGrafPtr) p, NULL);
 				portRememberPixels(p);
 			}
-		} else if (p->exposed) {
+		} else if (p->exposed || p->screenMapped) {
 			deferred = true;
 		}
 	}

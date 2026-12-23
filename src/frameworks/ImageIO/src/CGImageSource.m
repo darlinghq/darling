@@ -13,6 +13,23 @@
 #include <CarbonCore/MacErrors.h>
 #include <string.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/imageio_format_constants.m
+const CFStringRef kCGComputeHDRStats = CFSTR("kCGComputeHDRStats");
+const CFStringRef kCGImageAnimationDelayTime = CFSTR("DelayTime");
+const CFStringRef kCGImageAnimationLoopCount = CFSTR("LoopCount");
+const CFStringRef kCGImageAnimationStartIndex = CFSTR("StartIndex");
+const CFStringRef kCGImageAuxiliaryDataInfoColorSpace = CFSTR("kCGImageAuxiliaryDataInfoColorSpace");
+const CFStringRef kCGImageAuxiliaryDataTypePortraitEffectsMatte = CFSTR("kCGImageAuxiliaryDataTypePortraitEffectsMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte");
+const CFStringRef kCGImageProviderPreferredTileHeight = CFSTR("kCGImageProviderPreferredTileHeight");
+const CFStringRef kCGImageProviderPreferredTileWidth = CFSTR("kCGImageProviderPreferredTileWidth");
+const CFStringRef kCGImageSourceGenerateImageSpecificLumaScaling = CFSTR("kCGImageSourceGenerateImageSpecificLumaScaling");
+
 const CFStringRef kCGImageSourceCreateThumbnailFromImageAlways = CFSTR("kCGImageSourceCreateThumbnailFromImageAlways");
 const CFStringRef kCGImageSourceCreateThumbnailFromImageIfAbsent = CFSTR("kCGImageSourceCreateThumbnailFromImageIfAbsent");
 const CFStringRef kCGImageSourceCreateThumbnailWithTransform = CFSTR("kCGImageSourceCreateThumbnailWithTransform");
@@ -63,6 +80,14 @@ const CFStringRef kCGImageAuxiliaryDataTypeHDRGainMap = CFSTR("kCGImageAuxiliary
 const CFStringRef kCGImageAuxiliaryDataTypeISOGainMap = CFSTR("kCGImageAuxiliaryDataTypeISOGainMap");
 const CFStringRef kCGImageAuxiliaryDataInfoData = CFSTR("kCGImageAuxiliaryDataInfoData");
 const CFStringRef kCGImageAuxiliaryDataInfoDataDescription = CFSTR("kCGImageAuxiliaryDataInfoDataDescription");
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageAuxiliaryDataInfoMetadata = CFSTR("kCGImageAuxiliaryDataInfoMetadata");
+const CFStringRef kCGImageSourceDecodeRequest = CFSTR("kCGImageSourceDecodeRequest");
+const CFStringRef kCGImageSourceDecodeRequestOptions = CFSTR("kCGImageSourceDecodeRequestOptions");
+const CFStringRef kCGImageSourceDecodeToHDR = CFSTR("kCGImageSourceDecodeToHDR");
+const CFStringRef kCGImageSourceDecodeToSDR = CFSTR("kCGImageSourceDecodeToSDR");
 
 @interface _O2ImageSource : O2ImageSource
 @end
