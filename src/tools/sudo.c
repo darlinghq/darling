@@ -27,6 +27,8 @@
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <paths.h>
+#include <pwd.h>
+#include <grp.h>
 
 struct sudo_request
 {
@@ -53,6 +55,33 @@ static int parse_numeric_id(const char *value, unsigned int *id)
 	if (errno == ERANGE || *end != '\0' || number > UINT_MAX)
 		return 1;
 	*id = (unsigned int)number;
+	return 0;
+}
+
+/* sudo(8) names the target user or group by name, or by numeric ID after '#'.
+ * A bare number is accepted as an ID too, as Darling's sudo always did. */
+static int parse_account(const char *value, int is_user, unsigned int *id)
+{
+	if (value[0] == '#')
+		return parse_numeric_id(value + 1, id);
+	if (!parse_numeric_id(value, id))
+		return 0;
+	if (!value[0])
+		return 1;
+	if (is_user)
+	{
+		struct passwd *user = getpwnam(value);
+		if (!user)
+			return 1;
+		*id = user->pw_uid;
+	}
+	else
+	{
+		struct group *group = getgrnam(value);
+		if (!group)
+			return 1;
+		*id = group->gr_gid;
+	}
 	return 0;
 }
 
@@ -233,6 +262,7 @@ static int parse_arguments(int argc, char **argv, char **env_assignments,
 {
 	struct sudo_request parsed_request = {0};
 	unsigned int assignment_count = 0;
+	int uid_given = 0, gid_given = 0;
 	int argument_index;
 
 	for (argument_index = 1; argument_index < argc; argument_index++)
@@ -243,11 +273,17 @@ static int parse_arguments(int argc, char **argv, char **env_assignments,
 			unsigned int *id = option[1] == 'u'
 				? &parsed_request.target_uid : &parsed_request.target_gid;
 
-			if (++argument_index == argc || parse_numeric_id(argv[argument_index], id))
+			if (++argument_index == argc ||
+				parse_account(argv[argument_index], option[1] == 'u', id))
 			{
-				fprintf(stderr, "%s requires a numeric ID\n", option);
+				fprintf(stderr, "%s requires a known %s name or a numeric ID\n", option,
+					option[1] == 'u' ? "user" : "group");
 				return 1;
 			}
+			if (option[1] == 'u')
+				uid_given = 1;
+			else
+				gid_given = 1;
 		}
 		else if (!strcmp(argv[argument_index], "-A"))
 		{
@@ -302,6 +338,13 @@ static int parse_arguments(int argc, char **argv, char **env_assignments,
 	if (assignment_count && argument_index == argc)
 		return print_usage();
 	env_assignments[assignment_count] = NULL;
+	/* Without -g the command runs with the target user's primary group. */
+	if (uid_given && !gid_given)
+	{
+		struct passwd *user = getpwuid(parsed_request.target_uid);
+		if (user)
+			parsed_request.target_gid = user->pw_gid;
+	}
 	parsed_request.env_assignments = env_assignments;
 	parsed_request.command_argv = &argv[argument_index];
 	*request = parsed_request;
@@ -315,6 +358,6 @@ static int print_usage(void)
 				"One purpose of this program is to convince some tools that they can write into '/'.\n"
 				"Another is to enable you to talk to certain system daemons.\n"
 				"\nUsage:\n"
-				"  sudo [-g GID] [-u UID] [-k] [NAME=value ...] [--] COMMAND [ARG ...]\n");
+				"  sudo [-g group|#GID] [-u user|#UID] [-k] [NAME=value ...] [--] COMMAND [ARG ...]\n");
 	return 1;
 }

@@ -92,6 +92,7 @@ Module.symvers
 !/tests/darling-unit.cmake
 !/tests/uninstall.sh
 !/tests/uifoundation-typesetter-uifont.sh
+!/tests/install-bindir.sh
 
 # The suggested build folder
 build

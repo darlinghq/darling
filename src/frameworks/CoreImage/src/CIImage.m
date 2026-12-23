@@ -18,6 +18,7 @@
 */
 
 #import <CoreImage/CIImage.h>
+#import <ImageIO/ImageIO.h>
 #import <darling-stub-forwarding.h>
 
 // Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
@@ -70,6 +71,59 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     }
     self = [self initWithCGImage: image];
     CGImageRelease(image);
+    return self;
+}
+
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url {
+    return [[[self alloc] initWithContentsOfURL: url] autorelease];
+}
+
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options {
+    return [[[self alloc] initWithContentsOfURL: url options: options] autorelease];
+}
+
+- (instancetype) initWithContentsOfURL: (NSURL *) url {
+    return [self initWithContentsOfURL: url options: nil];
+}
+
+- (instancetype) initWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options {
+    // GUESS: only file URLs are read, so that no image is fetched over the network; nil gives nil.
+    CGImageSourceRef source = [url isFileURL] ? CGImageSourceCreateWithURL((CFURLRef) url, NULL) : NULL;
+    if (source == NULL) {
+        [self release];
+        return nil;
+    }
+    // GUESS: a file with several images gives the first one.
+    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+    int orientation = 1;
+    if (image != NULL && [[options objectForKey: kCIImageApplyOrientationProperty] boolValue]) {
+        NSDictionary *properties = (NSDictionary *) CGImageSourceCopyPropertiesAtIndex(source, 0, NULL);
+        // GUESS: an EXIF tag with more than one value, read as an array or as data and not as a number, is ignored.
+        id value = [properties objectForKey: (id) kCGImagePropertyOrientation];
+        if ([value isKindOfClass: [NSNumber class]]) {
+            orientation = [value intValue];
+        }
+        [properties release];
+    }
+    CFRelease(source);
+    if (image == NULL) {
+        [self release];
+        return nil;
+    }
+    self = [self initWithCGImage: image];
+    CGImageRelease(image);
+    // 1 is upright already: the pixels stay as they were decoded.
+    if (orientation > 1) {
+        CIImage *upright = [self imageByApplyingCGOrientation: orientation];
+        if (upright != self) {
+            CGImageRelease(_cgImage);
+            _cgImage = CGImageRetain([upright CGImage]);
+            if (_cgImage == NULL) {
+                [self release];
+                return nil;
+            }
+        }
+    }
     return self;
 }
 

@@ -34,6 +34,7 @@ set(mldr_sources
 	elfcalls/native_fork.c
 	elfcalls/threads.c
 	elfcalls/thread_stack.c
+	elfcalls/write_watch.c
 )
 
 if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
@@ -341,6 +342,13 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	target_include_directories(mldr_emu_abi32_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)
 endif()
+
+# the memory_written elf call: which pages were written since the last look
+add_executable(mldr_write_watch_test ${CMAKE_SOURCE_DIR}/tests/mldr/write_watch.c elfcalls/write_watch.c)
+target_include_directories(mldr_write_watch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_write_watch_test PRIVATE -lpthread)
+add_test(NAME mldr_write_watch COMMAND mldr_write_watch_test)
+set_tests_properties(mldr_write_watch PROPERTIES SKIP_RETURN_CODE 77)
 
 if (DARLING_EMU_GUESTS)
 	add_executable(mldr_emu_hostobj32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostobj32.c emu/emu_hostobj32.c

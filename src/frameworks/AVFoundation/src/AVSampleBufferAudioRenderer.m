@@ -298,10 +298,12 @@ static OSStatus renderCallback(void *refCon, AudioUnitRenderActionFlags *flags, 
     }
     CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sampleBuffer);
     size_t length = CMBlockBufferGetDataLength(block);
-    char *bytes = NULL;
-    if (length == 0 || CMBlockBufferGetDataPointer(block, 0, NULL, NULL, &bytes) != noErr)
+    // The data need not be contiguous.
+    NSMutableData *chunk = [[NSMutableData alloc] initWithLength:length];
+    if (length == 0 || CMBlockBufferCopyDataBytes(block, 0, length, [chunk mutableBytes]) != noErr) {
+        [chunk release];
         return;
-    NSData *chunk = [[NSData alloc] initWithBytes:bytes length:length];
+    }
     pthread_mutex_lock(&STATE(self)->_lock);
     [STATE(self)->_chunks addObject:chunk];
     STATE(self)->_queuedBytes += length;

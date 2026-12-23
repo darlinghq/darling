@@ -179,6 +179,7 @@ static int64_t weight(const Convolution *c, int channel, uint32_t row, uint32_t 
 
 static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int64_t y) {
     int64_t sum = 0, total = 0, inside = 0;
+    bool left = false; // a tap left out by kvImageTruncateKernel
     for (uint32_t row = 0; row < c->height; row++) {
         for (uint32_t column = 0; column < c->width; column++) {
             const uint8_t *pixel = tap(c, x + column - c->width / 2, y + row - c->height / 2);
@@ -187,6 +188,8 @@ static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int6
             if (pixel) {
                 sum += k * pixel[channel];
                 inside += k;
+            } else {
+                left = true;
             }
         }
     }
@@ -196,13 +199,21 @@ static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int6
         divisor = inside;
     } else {
         divisor = c->divisor[channel] ? c->divisor[channel] : 1;
-        // Truncation rescales the sum, not the divisor or the bias.
-        if ((c->flags & kvImageTruncateKernel) && inside != total && total) {
-            int64_t part = inside ? inside : 1, product;
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest,
+        // arm64 only (guest probes G-XM55 and G-XM74). Tests of this file: tests/src/vimage_convolve_matrix.c.
+        // Truncation rescales the sum toward zero, not the divisor or the bias. When the weight of the whole kernel
+        // or of its part inside the image is 0, the sum counts as 0, so the result is bias / divisor.
+        // Seen for the second rule: Convolve_Planar8, Convolve_ARGB8888 and ConvolveWithBias_ARGB8888. Not observed,
+        // our choice: the same in ConvolveWithBias_Planar8 and ConvolveMultiKernel_ARGB8888.
+        if (left && (!inside || !total)) {
+            sum = 0;
+        } else if (inside != total) {
+            int64_t product;
             if (__builtin_mul_overflow(sum, total, &product))
-                sum = (int64_t)((double)sum * total / part);
+                sum = (int64_t)((double)sum * total / inside);
             else
-                sum = product / part;
+                sum = product / inside;
         }
     }
     int64_t value = (sum + bias + (c->addHalfDivisor ? divisor / 2 : 0)) / divisor;
@@ -337,6 +348,13 @@ vImage_Error vImageConvolveWithBias_Planar8(ROI_PARAMETERS, const int16_t *kerne
     Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 1, .weights = KERNEL_16,
         .background = &backgroundColor };
     return integer_convolve(c, kernel, divisor, bias);
+}
+
+vImage_Error vImageConvolve_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,
+        uint32_t kernel_width, int32_t divisor, const Pixel_8888 backgroundColor, vImage_Flags flags) {
+    Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 4, .weights = KERNEL_16,
+        .background = backgroundColor, .addHalfDivisor = true };
+    return integer_convolve(c, kernel, divisor, 0);
 }
 
 vImage_Error vImageConvolveWithBias_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,

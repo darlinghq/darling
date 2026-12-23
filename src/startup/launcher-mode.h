@@ -83,7 +83,7 @@ enum launcher_mode launcherSelectMode(bool privileged, const char* nonRoot, cons
 // The installation prefix to run from. The root mode always uses compiledPrefix.
 // An unprivileged launcher may be installed anywhere (an Android app's private
 // directory, say), so it takes the prefix from the path of its own executable
-// (exePath, which must end in "/bin/darling" and be absolute), and falls back to
+// (exePath, which must end in "/<bindir>/darling" and be absolute), and falls back to
 // compiledPrefix. Writes the result into out; returns false if it does not fit.
 bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, const char* exePath, char* out, size_t size);
 

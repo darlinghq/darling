@@ -131,6 +131,16 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer)
 
 #pragma mark - Player state
 
+@interface AVPlayerInternal ()
+- (void)_engineFrame:(CVPixelBufferRef)pixelBuffer;
+- (void)_engineEnded;
+- (void)_engineSeekDone:(uint64_t)token finished:(BOOL)finished;
+- (void)_engineStarted;
+- (void)_deliverLatestFrame;
+- (void)_onMain:(void (^)(AVPlayer *player))block;
+- (void)_stopEngine;
+@end
+
 static void engineFrame(void *context, CVPixelBufferRef pixelBuffer)
 {
     [(AVPlayerInternal *)context _engineFrame:pixelBuffer];
@@ -150,16 +160,6 @@ static void engineStarted(void *context)
 {
     [(AVPlayerInternal *)context _engineStarted];
 }
-
-@interface AVPlayerInternal ()
-- (void)_engineFrame:(CVPixelBufferRef)pixelBuffer;
-- (void)_engineEnded;
-- (void)_engineSeekDone:(uint64_t)token finished:(BOOL)finished;
-- (void)_engineStarted;
-- (void)_deliverLatestFrame;
-- (void)_onMain:(void (^)(AVPlayer *player))block;
-- (void)_stopEngine;
-@end
 
 @implementation AVPlayerInternal
 

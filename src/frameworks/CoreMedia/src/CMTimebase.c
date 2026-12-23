@@ -26,6 +26,7 @@
 #include "CMClass.h"
 #include <math.h>
 #include <pthread.h>
+#include <stdlib.h>
 
 // The strings are the ones Apple's library holds, read with dlsym.
 // Test: tests/src/coremedia_key_constants.m
@@ -42,11 +43,56 @@ struct OpaqueCMTimebase {
 	Float64 rate;
 	CMTime anchorTime;
 	CMTime anchorMasterTime;
+	/* Guarded by timersLock. The children are the timebases whose master this one is; they are not retained, but
+	   each retains its master and leaves the list when it is finalized. */
+	struct managedTimer *timers;
+	struct OpaqueCMTimebase *children;
+	struct OpaqueCMTimebase *nextSibling;
 };
+
+/* A run loop timer or a timer dispatch source that a timebase manages; the other of the two is NULL. */
+struct managedTimer {
+	struct managedTimer *next;
+	CFRunLoopTimerRef timer;
+	dispatch_source_t source;
+	/* Not numeric: no time is set, or the timer was told to fire immediately. */
+	CMTime fireTime;
+	/* The host time in seconds the timer is set to; INFINITY when it is not to fire. */
+	Float64 due;
+};
+
+/* Guards the timers and the children of all timebases, because a change of a timebase moves the timers of its
+   children. It is taken before the lock of a timebase, never after it, and nothing is released while it is held.
+   Core Foundation takes the locks of a timer and of its run loop inside it, so the release callback of any
+   timer of that run loop, which can run with those locks held, must not call the functions below or release a timebase
+   while another thread uses one. */
+static pthread_mutex_t timersLock = PTHREAD_MUTEX_INITIALIZER;
+
+static void releaseTimers(struct managedTimer *timers)
+{
+	while (timers != NULL) {
+		struct managedTimer *next = timers->next;
+		if (timers->timer != NULL)
+			CFRelease(timers->timer);
+		if (timers->source != NULL)
+			dispatch_release(timers->source);
+		free(timers);
+		timers = next;
+	}
+}
 
 static void timebaseFinalize(CFTypeRef cf)
 {
 	struct OpaqueCMTimebase *timebase = (struct OpaqueCMTimebase *)cf;
+	if (timebase->master != NULL && CFGetTypeID(timebase->master) == CFGetTypeID(cf)) {
+		pthread_mutex_lock(&timersLock);
+		struct OpaqueCMTimebase **link = &((struct OpaqueCMTimebase *)timebase->master)->children;
+		while (*link != timebase)
+			link = &(*link)->nextSibling;
+		*link = timebase->nextSibling;
+		pthread_mutex_unlock(&timersLock);
+	}
+	releaseTimers(timebase->timers);
 	if (timebase->master != NULL)
 		CFRelease(timebase->master);
 	pthread_mutex_destroy(&timebase->lock);
@@ -140,6 +186,9 @@ static CMTime timeInState(struct OpaqueCMTimebase *timebase, struct timebaseStat
 	return timeAtMasterTime(state.anchorTime, state.anchorMasterTime, state.rate, CMSyncGetTime(timebase->master));
 }
 
+static Float64 hostSeconds(void);
+static void timebaseChanged(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped);
+
 #pragma mark - Creating timebases
 
 static OSStatus createTimebase(CFAllocatorRef allocator, CFTypeRef master, Boolean masterIsClock, CMTimebaseRef *timebaseOut)
@@ -157,6 +206,13 @@ static OSStatus createTimebase(CFAllocatorRef allocator, CFTypeRef master, Boole
 	timebase->rate = 0.0;
 	timebase->anchorTime = kCMTimeZero;
 	timebase->anchorMasterTime = kCMTimeZero;
+	if (!masterIsClock) {
+		struct OpaqueCMTimebase *parent = (struct OpaqueCMTimebase *)master;
+		pthread_mutex_lock(&timersLock);
+		timebase->nextSibling = parent->children;
+		parent->children = timebase;
+		pthread_mutex_unlock(&timersLock);
+	}
 	*timebaseOut = timebase;
 	return noErr;
 }
@@ -276,7 +332,7 @@ OSStatus CMTimebaseGetTimeAndRate(CMTimebaseRef timebase, CMTime *timeOut, Float
 /* Sets the anchor and the rate in one step. Nothing is checked: macOS stores a rate that is not a number or is
    infinite and times that are not numeric, and the time of the timebase is then invalid or infinite
    (black-box observation on 26.7.3 and 10.14.4, tests/src/coremedia_timebase.c). */
-static OSStatus setAnchor(struct OpaqueCMTimebase *timebase, const Float64 *rate, CMTime time, CMTime masterTime)
+static OSStatus setAnchor(struct OpaqueCMTimebase *timebase, const Float64 *rate, CMTime time, CMTime masterTime, Float64 changeStart)
 {
 	pthread_mutex_lock(&timebase->lock);
 	timebase->anchorTime = time;
@@ -284,6 +340,7 @@ static OSStatus setAnchor(struct OpaqueCMTimebase *timebase, const Float64 *rate
 	if (rate != NULL)
 		timebase->rate = *rate;
 	pthread_mutex_unlock(&timebase->lock);
+	timebaseChanged(timebase, changeStart, true);
 	return noErr;
 }
 
@@ -300,7 +357,7 @@ OSStatus CMTimebaseSetAnchorTime(CMTimebaseRef timebase, CMTime timebaseTime, CM
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
 	if (object == NULL)
 		return statusForBadTimebase(timebase);
-	return setAnchor(object, NULL, timebaseTime, immediateMasterTime);
+	return setAnchor(object, NULL, timebaseTime, immediateMasterTime, hostSeconds());
 }
 
 OSStatus CMTimebaseSetTime(CMTimebaseRef timebase, CMTime time)
@@ -313,9 +370,10 @@ OSStatus CMTimebaseSetTime(CMTimebaseRef timebase, CMTime time)
 	   tests/src/coremedia_timebase.c, "SetTime with a non-numeric time". */
 	if (!CMTIME_IS_NUMERIC(time))
 		return kCMTimebaseError_MissingRequiredParameter;
+	Float64 changeStart = hostSeconds();
 	CMTime now;
 	OSStatus status = masterNow(object, &now);
-	return status != noErr ? status : setAnchor(object, NULL, time, now);
+	return status != noErr ? status : setAnchor(object, NULL, time, now, changeStart);
 }
 
 #pragma mark - Rate
@@ -348,7 +406,7 @@ OSStatus CMTimebaseSetRateAndAnchorTime(CMTimebaseRef timebase, Float64 rate, CM
 	   "SetRateAndAnchorTime with an invalid master time". */
 	if (!CMTIME_IS_VALID(immediateMasterTime))
 		return kCMTimebaseError_InvalidParameter;
-	return setAnchor(object, &rate, timebaseTime, immediateMasterTime);
+	return setAnchor(object, &rate, timebaseTime, immediateMasterTime, hostSeconds());
 }
 
 OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
@@ -359,6 +417,7 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
 	if (object == NULL)
 		return statusForBadTimebase(timebase);
+	Float64 changeStart = hostSeconds();
 	CMTime now;
 	OSStatus status = masterNow(object, &now);
 	if (status != noErr)
@@ -370,6 +429,7 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 	object->anchorMasterTime = now;
 	object->rate = rate;
 	pthread_mutex_unlock(&object->lock);
+	timebaseChanged(object, changeStart, false);
 	return noErr;
 }
 
@@ -400,6 +460,211 @@ static CMTime rootTimeAtTime(CFTypeRef object, CMTime time)
 	CMTime masterTime = CMTimeAdd(state.anchorMasterTime, scaledByRate(CMTimeSubtract(time, state.anchorTime), state.rate, true));
 	return rootTimeAtTime(timebase->master, masterTime);
 }
+
+#pragma mark - Timers
+
+static Float64 hostSeconds(void)
+{
+	return CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()));
+}
+
+/* The host time in seconds at which the timebase reads the time; INFINITY when it never does: the time is not
+   numeric, or the timebase does not move. */
+static Float64 hostSecondsAtTime(struct OpaqueCMTimebase *timebase, CMTime time)
+{
+	if (!CMTIME_IS_NUMERIC(time))
+		return INFINITY;
+	CMTime hostTime = rootTimeAtTime(timebase, time);
+	return CMTIME_IS_NUMERIC(hostTime) ? CMTimeGetSeconds(hostTime) : INFINITY;
+}
+
+/* Sets the timer to a host time, which can be in the past: it then fires at once. */
+static void setDue(struct managedTimer *timer, Float64 due)
+{
+	Float64 delay = fmin(due - hostSeconds(), kCMTimebaseVeryLongCFTimeInterval);
+
+	timer->due = due;
+	if (timer->source != NULL) {
+		dispatch_time_t start = isinf(due) ? DISPATCH_TIME_FOREVER
+			: dispatch_time(DISPATCH_TIME_NOW, delay > 0.0 ? (int64_t)(delay * NSEC_PER_SEC) : 0);
+		dispatch_source_set_timer(timer->source, start, DISPATCH_TIME_FOREVER, 0);
+	} else {
+		/* This also wakes the run loop the timer is attached to. */
+		CFRunLoopTimerSetNextFireDate(timer->timer, CFAbsoluteTimeGetCurrent() + delay);
+	}
+}
+
+/* Whether a run loop timer was invalidated or a dispatch source cancelled. */
+static Boolean isCancelled(const struct managedTimer *timer)
+{
+	return timer->source != NULL ? dispatch_source_testcancel(timer->source) != 0 : !CFRunLoopTimerIsValid(timer->timer);
+}
+
+/* Moves the timers of a timebase and of its children after a change that began at the host time changeStart. jumped:
+   the time of the timebase was set, not only its rate. Cancelled timers are moved to the list of removed ones. The
+   caller holds timersLock.
+   QUIRK: a change that puts the fire time behind the timebase does not fire the timer, while a fire time that is
+   set in the past fires at once. The fire time is kept when the timer has fired, so it fires again when a change puts
+   that time ahead. A timer that is due, but that its run loop or queue has not got to, still fires after a change of
+   the rate, but not after a jump or when the timebase stops. Not documented. Evidence: black-box observation on macOS
+   26.7.3, tier 2. Test: tests/src/coremedia_timebase_timers.c. GUESS: a fire time that is reached between changeStart
+   and now fires; only a fire time equal to the time at the change was observed, and that fires.
+   GUESS: setting an anchor counts as a jump even when the time stays the same; only a jump far ahead was observed. */
+static void moveTimers(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped, struct managedTimer **removed)
+{
+	struct managedTimer **link = &timebase->timers;
+
+	while (*link != NULL) {
+		struct managedTimer *timer = *link;
+		if (isCancelled(timer)) {
+			*link = timer->next;
+			timer->next = *removed;
+			*removed = timer;
+			continue;
+		}
+		if (CMTIME_IS_NUMERIC(timer->fireTime)) {
+			Float64 due = hostSecondsAtTime(timebase, timer->fireTime), now = hostSeconds();
+			if (due > now || timer->due > now || jumped)
+				setDue(timer, due >= changeStart ? due : INFINITY);
+		}
+		link = &timer->next;
+	}
+	for (struct OpaqueCMTimebase *child = timebase->children; child != NULL; child = child->nextSibling)
+		moveTimers(child, changeStart, jumped, removed);
+}
+
+static void timebaseChanged(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped)
+{
+	struct managedTimer *removed = NULL;
+
+	pthread_mutex_lock(&timersLock);
+	moveTimers(timebase, changeStart, jumped, &removed);
+	pthread_mutex_unlock(&timersLock);
+	releaseTimers(removed);
+}
+
+/* The link to the entry of a timer or source in the list of its timebase, or to the end of the list. The caller
+   holds timersLock. */
+static struct managedTimer **findTimer(struct OpaqueCMTimebase *timebase, CFRunLoopTimerRef timer, dispatch_source_t source)
+{
+	struct managedTimer **link = &timebase->timers;
+	while (*link != NULL && ((*link)->timer != timer || (*link)->source != source))
+		link = &(*link)->next;
+	return link;
+}
+
+/* Adding a timer again succeeds and changes nothing; one removal is then enough (observed on macOS 26.7.3). */
+static OSStatus addTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, dispatch_source_t source)
+{
+	struct OpaqueCMTimebase *object = asTimebase(timebase);
+	if (object == NULL)
+		return statusForBadTimebase(timebase);
+	struct managedTimer *added = calloc(1, sizeof(*added));
+	if (added == NULL)
+		return kCMTimebaseError_AllocationFailed;
+	added->fireTime = kCMTimeInvalid;
+	if (source != NULL) {
+		dispatch_retain(source);
+		added->source = source;
+	} else {
+		added->timer = (CFRunLoopTimerRef)CFRetain(timer);
+	}
+	pthread_mutex_lock(&timersLock);
+	struct managedTimer **link = findTimer(object, timer, source);
+	if (*link == NULL) {
+		*link = added;
+		setDue(added, INFINITY);
+		added = NULL;
+	}
+	pthread_mutex_unlock(&timersLock);
+	releaseTimers(added);
+	return noErr;
+}
+
+static OSStatus removeTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, dispatch_source_t source)
+{
+	struct OpaqueCMTimebase *object = asTimebase(timebase);
+	if (object == NULL || (timer == NULL && source == NULL))
+		return object == NULL ? statusForBadTimebase(timebase) : kCMTimebaseError_MissingRequiredParameter;
+	pthread_mutex_lock(&timersLock);
+	struct managedTimer **link = findTimer(object, timer, source), *removed = *link;
+	if (removed != NULL) {
+		*link = removed->next;
+		removed->next = NULL;
+		setDue(removed, INFINITY);
+	}
+	pthread_mutex_unlock(&timersLock);
+	releaseTimers(removed);
+	return removed != NULL ? noErr : kCMTimebaseError_InvalidParameter;
+}
+
+/* Sets the time of the timebase at which the timer fires, or makes it fire immediately. A cancelled timer counts as
+   one that was not added (observed on macOS 26.7.3). */
+static OSStatus setTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, dispatch_source_t source, Boolean immediately, CMTime fireTime)
+{
+	struct OpaqueCMTimebase *object = asTimebase(timebase);
+	if (object == NULL || (timer == NULL && source == NULL))
+		return object == NULL ? statusForBadTimebase(timebase) : kCMTimebaseError_MissingRequiredParameter;
+	pthread_mutex_lock(&timersLock);
+	struct managedTimer *found = *findTimer(object, timer, source);
+	if (found != NULL && isCancelled(found))
+		found = NULL;
+	if (found != NULL) {
+		found->fireTime = immediately ? kCMTimeInvalid : fireTime;
+		setDue(found, immediately ? hostSeconds() : hostSecondsAtTime(object, fireTime));
+	}
+	pthread_mutex_unlock(&timersLock);
+	return found != NULL ? noErr : kCMTimebaseError_InvalidParameter;
+}
+
+OSStatus CMTimebaseAddTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CFRunLoopRef runloop)
+{
+	if (timer == NULL || runloop == NULL)
+		return kCMTimebaseError_MissingRequiredParameter;
+	/* QUIRK: the documentation asks for an interval of at least kCMTimebaseVeryLongCFTimeInterval, but a day is
+	   enough. Evidence: black-box observation on macOS 26.7.3 in whole seconds, tier 2. Test:
+	   tests/src/coremedia_timebase_timers.c. */
+	if (CFRunLoopTimerGetInterval(timer) < 86400.0)
+		return kCMTimebaseError_TimerIntervalTooShort;
+	return addTimer(timebase, timer, NULL);
+}
+
+OSStatus CMTimebaseRemoveTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer)
+{
+	return removeTimer(timebase, timer, NULL);
+}
+
+OSStatus CMTimebaseSetTimerNextFireTime(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CMTime fireTime, uint32_t flags)
+{
+	return setTimer(timebase, timer, NULL, false, fireTime);
+}
+
+OSStatus CMTimebaseSetTimerToFireImmediately(CMTimebaseRef timebase, CFRunLoopTimerRef timer)
+{
+	return setTimer(timebase, timer, NULL, true, kCMTimeInvalid);
+}
+
+OSStatus CMTimebaseAddTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource)
+{
+	return timerSource == NULL ? kCMTimebaseError_MissingRequiredParameter : addTimer(timebase, NULL, timerSource);
+}
+
+OSStatus CMTimebaseRemoveTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource)
+{
+	return removeTimer(timebase, NULL, timerSource);
+}
+
+OSStatus CMTimebaseSetTimerDispatchSourceNextFireTime(CMTimebaseRef timebase, dispatch_source_t timerSource, CMTime fireTime, uint32_t flags)
+{
+	return setTimer(timebase, NULL, timerSource, false, fireTime);
+}
+
+OSStatus CMTimebaseSetTimerDispatchSourceToFireImmediately(CMTimebaseRef timebase, dispatch_source_t timerSource)
+{
+	return setTimer(timebase, NULL, timerSource, true, kCMTimeInvalid);
+}
+
+#pragma mark - Clocks and timebases together
 
 static Boolean isClockOrTimebase(CFTypeRef object)
 {

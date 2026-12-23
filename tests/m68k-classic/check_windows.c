@@ -242,6 +242,18 @@ static uint8_t mock__HIClassicScreenCheck(void) { return mock_screen_check; }
 static uint8_t mock__HIClassicScreenRepaintChanged(void) { return mock_screen_repaint; }
 static void mock__HIClassicScreenAcceptBlock(void) { }
 static uint8_t mock__QDFlushChangedPorts(void) { return mock_qd_flush; }
+static uint8_t mock__QDWindowPortsComposeOnScreen(void) { return 0; }
+
+/* what classic_windows.c told the Window Manager about a definition of the application's own (_HIWindowSetProgramDefinition) */
+static void *own_def_window;
+static int own_def_value = -1;
+static unsigned own_def_calls;
+static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own)
+{
+	own_def_window = window;
+	own_def_value = own;
+	own_def_calls++;
+}
 
 static uint8_t give_event(int16_t mask, void *event)
 {
@@ -282,6 +294,7 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
+		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
 		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
@@ -543,6 +556,27 @@ int main(void)
 	next_window = w2;
 	CHECK("NewWindow: with a NIL storage the application gets Darling's window", classic_NewWindow(NULL, NULL, NULL, 1, 0, NULL, 1, 0) == w2
 		&& classic_alias_count == 1 && classic_alias_storage(w2) == NULL);
+	{
+		/* the record of a window made without storage is Darling's: a windowDefProc the application stores there is seen before
+		   its next call, and the one the window was made with again too */
+		uint32_t made_def = classic_get32(w2 + 126);
+
+		classic_screen_before();
+		classic_screen_after();
+		CHECK("windowDefProc: no change, nothing told", own_def_calls == 0);
+		classic_put32(w2 + 126, made_def ^ 0x00100000);
+		classic_screen_before();
+		classic_screen_after();
+		CHECK("windowDefProc: a definition of its own in a window without storage is told before the next call",
+			own_def_calls == 1 && own_def_window == w2 && own_def_value == 1);
+		classic_screen_before();
+		classic_screen_after();
+		CHECK("windowDefProc: told once", own_def_calls == 1);
+		classic_put32(w2 + 126, made_def);
+		classic_screen_before();
+		classic_screen_after();
+		CHECK("windowDefProc: the one the window was made with is not its own", own_def_calls == 2 && own_def_value == 0);
+	}
 	next_window = NULL;
 	CHECK("NewWindow: a refused window is NIL and has no entry", classic_NewWindow(s3, NULL, NULL, 1, 0, NULL, 1, 0) == NULL
 		&& classic_alias_count == 1 && classic_alias_window(s3) == NULL);

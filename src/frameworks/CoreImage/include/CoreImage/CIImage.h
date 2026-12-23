@@ -45,6 +45,11 @@ extern const CIFormat kCIFormatRGBAf;
 // Only 32BGRA buffers are supported (premultiplied alpha); any other format gives nil.
 + (CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
+// The first image of a file URL, or nil. Of the options only kCIImageApplyOrientationProperty is honoured.
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url;
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
+- (instancetype) initWithContentsOfURL: (NSURL *) url;
+- (instancetype) initWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
 // The pixels this image is made of; NULL for the empty image.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.

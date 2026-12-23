@@ -229,12 +229,6 @@ void* VTCopyRenderIDArrayForIORegistryKey(void)
     return NULL;
 }
 
-void* VTCopySupportedPropertyDictionaryForEncoder(void)
-{
-    if (verbose) puts("STUB: VTCopySupportedPropertyDictionaryForEncoder called");
-    return NULL;
-}
-
 void* VTCopySupportedPropertyForVideoEncoderID(void)
 {
     if (verbose) puts("STUB: VTCopySupportedPropertyForVideoEncoderID called");
@@ -244,12 +238,6 @@ void* VTCopySupportedPropertyForVideoEncoderID(void)
 void* VTCopyTemporalFilterList(void)
 {
     if (verbose) puts("STUB: VTCopyTemporalFilterList called");
-    return NULL;
-}
-
-void* VTCreateCGImageFromCVPixelBuffer(void)
-{
-    if (verbose) puts("STUB: VTCreateCGImageFromCVPixelBuffer called");
     return NULL;
 }
 

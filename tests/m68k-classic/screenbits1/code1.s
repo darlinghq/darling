@@ -115,6 +115,12 @@ main:
 	BITOF 10, 300, R_DESK_AFTER
 	PIXEL 60, 40, R_WIN_AFTER
 
+	| another pixel, once the screen has been looked at and painted: a later write is found like the first one
+	SCREENBIT 110, 100
+	bset d2,(a1)
+	PASSES 5
+	PIXEL 70, 40, R_WIN_AGAIN
+
 	move.w #5,G_RECORD + R_STAGE(a5)
 	bsr write_result
 	.word _ExitToShell

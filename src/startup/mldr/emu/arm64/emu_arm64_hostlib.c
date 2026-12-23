@@ -20,7 +20,9 @@
 #include <libavutil/error.h>
 #include <libavutil/opt.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -155,6 +157,16 @@ static struct hostlib_format* formats;
 static struct hostlib_codec* codecs;
 static struct hostlib_decoder* decoders;
 static _Thread_local const struct hostlib_io_call* io_call;
+// The message for dlerror(): the last failed open or lookup of this thread, until read.
+static _Thread_local char last_error[PATH_MAX + 96];
+
+static void set_error(const char* format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	vsnprintf(last_error, sizeof(last_error), format, args);
+	va_end(args);
+}
 
 void emu_arm64_hostlib_fork_lock(void)
 {
@@ -200,14 +212,21 @@ uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
 {
 	char name[PATH_MAX];
 	char soname[PATH_MAX];
-	if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0)
+	if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0) {
+		set_error("invalid library name");
 		return 0;
+	}
 	const struct emu_hl_library* description = describe_library(name, soname, sizeof(soname));
-	if (!description)
+	if (!description) {
+		set_error("%s: library not available to ARM64 programs", name);
 		return 0;
+	}
 	void* dso = dlopen(soname, RTLD_LOCAL | RTLD_NOW);
-	if (!dso)
+	if (!dso) {
+		const char* error = dlerror();
+		set_error("%s", error ? error : soname);
 		return 0;
+	}
 
 	pthread_mutex_lock(&lock);
 	size_t i = 0;
@@ -220,6 +239,8 @@ uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
 	pthread_mutex_unlock(&lock);
 	if (!added)
 		dlclose(dso);
+	if (!token)
+		set_error("%s: too many libraries open", name);
 	return token;
 }
 
@@ -1363,7 +1384,7 @@ static bool allocate_stubs(struct emu_arm64_vm* vm)
 	return true;
 }
 
-uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
+static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
 {
 	char name[256];
 	if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0)
@@ -1436,6 +1457,28 @@ uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uin
 	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
 	pthread_mutex_unlock(&lock);
 	return stub;
+}
+
+uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
+{
+	const uintptr_t stub = lookup_symbol(vm, token, address);
+	if (!stub) {
+		char name[256];
+		if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0)
+			set_error("invalid symbol name");
+		else
+			set_error("%s: symbol not found or not available to ARM64 programs", name);
+	}
+	return stub;
+}
+
+uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm)
+{
+	if (!last_error[0])
+		return 0;
+	const uintptr_t message = intern_string(vm, last_error);
+	last_error[0] = '\0';
+	return message;
 }
 
 static uint64_t value_bits(uint64_t bits, unsigned size, bool is_signed)

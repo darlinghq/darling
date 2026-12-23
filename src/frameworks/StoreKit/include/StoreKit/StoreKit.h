@@ -24,6 +24,7 @@
 #import <Foundation/Foundation.h>
 
 #import <StoreKit/SKError.h>
+#import <StoreKit/SKCloudServiceController.h>
 #import <StoreKit/SKInAppClient.h>
 #import <StoreKit/SKInAppService.h>
 #import <StoreKit/SKServiceProxy.h>
