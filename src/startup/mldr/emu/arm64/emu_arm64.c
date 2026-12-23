@@ -52,8 +52,10 @@
 
 #define BACKEND_LIB "libdarling-dynarmic.so"
 
-// Linux ARM64 HWCAP_FP and HWCAP_ASIMD, matching the commpage baseline.
-#define GUEST_ARM64_HWCAP ((UINT64_C(1) << 0) | (UINT64_C(1) << 1))
+// The Linux ARM64 HWCAP bits of the instructions the translator implements: FP, ASIMD,
+// AES, PMULL, SHA1, SHA2, CRC32 and the ARMv8.1 atomics. The commpage reports the same set.
+#define GUEST_ARM64_HWCAP ((UINT64_C(1) << 0) | (UINT64_C(1) << 1) | (UINT64_C(1) << 3) | \
+	(UINT64_C(1) << 4) | (UINT64_C(1) << 5) | (UINT64_C(1) << 6) | (UINT64_C(1) << 7) | (UINT64_C(1) << 8))
 
 static struct emu_arm64_vm guest_vm = EMU_ARM64_VM_INITIALIZER;
 
@@ -139,9 +141,10 @@ uintptr_t emu_arm64_setup_commpage(void)
 		exit(1);
 	}
 
-	// ARM64 baseline instruction set only. Host x86 feature bits do not
-	// describe what the translator supports.
-	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kCache64 | kUP | (1 << kNumCPUsShift);
+	// What the translator implements (GUEST_ARM64_HWCAP). Host x86 feature
+	// bits do not describe it.
+	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kHasARMv8Crypto | kHasARMv81Atomics |
+		kHasARMv8Crc32 | kCache64 | kUP | (1 << kNumCPUsShift);
 	const uint32_t caps32 = (uint32_t)caps;
 	const uint16_t version = _COMM_PAGE_THIS_VERSION;
 #define FIELD(name) (page + (_COMM_PAGE_##name - _COMM_PAGE64_BASE_ADDRESS))
