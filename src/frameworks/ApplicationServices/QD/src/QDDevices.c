@@ -62,6 +62,7 @@ struct QDDevice {
 	ColorTable table;
 	CGDirectDisplayID display;   // the display of a screen device, 0 for a device of an offscreen world
 	CTabHandle clut;             // the table of the screen when it has 8 bits, made when first needed and never freed
+	Handle inverseTable;         // gdITable: a handle of the Memory Manager, empty until MakeITable fills it
 	unsigned char entryFlags[256];   // kQDEntryProtected and kQDEntryReserved of each entry of the table (ProtectEntry, ReserveEntry)
 	short fbWidth, fbHeight, fbDepth;   // what baseAddr was asked for (a program of the era of direct screen access)
 	uint32_t hwPalette[256];     // 0x00RRGGBB: the colors an 8-bit screen shows (what a video driver call set, or the device's table)
@@ -145,6 +146,15 @@ static void describeScreen(struct QDDevice *d)
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }
 
+// Every device has an inverse table and a preferred resolution for it (Inside Macintosh: Imaging With QuickDraw, "GDevice"),
+// so that MakeITable and Color2Index can work on the current device's whichever device that is.
+static void giveInverseTable(struct QDDevice *d)
+{
+	d->inverseTable = _RecordNewMMHandle(0);
+	d->device.gdITable = d->inverseTable;
+	d->device.gdResPref = 4;
+}
+
 static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 {
 	struct QDDevice *d = _RecordNewPtr(sizeof(*d));
@@ -158,6 +168,7 @@ static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 	d->device.gdType = kQDDirectType;   // the screen is 32 bit direct
 	d->device.gdFlags = (short) (kQDDeviceScreenActive | kQDDeviceIsScreen | kQDDeviceIsColor | (main ? kQDDeviceIsMainScreen : 0));
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap.pmVersion = 0;
 	d->pixMap.packType = 1;
 	d->pixMap.hRes = d->pixMap.vRes = 72 << 16;
@@ -595,6 +606,7 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	d->device.gdRect = port->portRect;
 	d->device.gdMode = -1;
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap = port->pixMap;
 	d->pixMap.pmVersion = 2;
 	d->pixMap.pmTable = &d->tableMaster;
@@ -635,6 +647,8 @@ void QDDeviceDispose(struct QDPort *port)
 				break;
 			}
 		pthread_mutex_unlock(&gLock);
+		if (d->inverseTable)
+			_RecordDisposeMMHandle(d->inverseTable);
 		_RecordDisposePtr(d);
 	}
 	port->device = NULL;
