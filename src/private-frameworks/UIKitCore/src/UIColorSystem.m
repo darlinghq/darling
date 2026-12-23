@@ -1,0 +1,130 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+/* Dynamic colors: a provider picks the concrete color for a trait collection.
+ * Without an explicit collection the current one is used. */
+#import <UIKit/UIColorSystem.h>
+
+@interface DarlingUIDynamicColor : UIColor {
+	UIColor *(^_provider)(UITraitCollection *);
+}
+- (instancetype)_initWithProvider:(UIColor *(^)(UITraitCollection *))provider;
+@end
+
+@implementation DarlingUIDynamicColor
+
+- (instancetype)_initWithProvider:(UIColor *(^)(UITraitCollection *))provider
+{
+	if ((self = [super init]))
+		_provider = [provider copy];
+	return self;
+}
+
+- (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits
+{
+	return [_provider(traits) resolvedColorWithTraitCollection:traits];
+}
+
+- (UIColor *)_current
+{
+	return [self resolvedColorWithTraitCollection:[UITraitCollection currentTraitCollection]];
+}
+
+/* The resolved color may be a temporary, so its CGColor is kept until the
+ * autorelease pool drains. */
+- (CGColorRef)CGColor
+{
+	return (CGColorRef)CFAutorelease(CGColorRetain([[self _current] CGColor]));
+}
+
+- (BOOL)getRed:(CGFloat *)red green:(CGFloat *)green blue:(CGFloat *)blue alpha:(CGFloat *)alpha
+{
+	return [[self _current] getRed:red green:green blue:blue alpha:alpha];
+}
+
+- (BOOL)getWhite:(CGFloat *)white alpha:(CGFloat *)alpha
+{
+	return [[self _current] getWhite:white alpha:alpha];
+}
+
+- (CGFloat)redComponent { return [[self _current] redComponent]; }
+- (CGFloat)greenComponent { return [[self _current] greenComponent]; }
+- (CGFloat)blueComponent { return [[self _current] blueComponent]; }
+- (CGFloat)alphaComponent { return [[self _current] alphaComponent]; }
+
+- (UIColor *)colorWithAlphaComponent:(CGFloat)alpha
+{
+	UIColor *(^provider)(UITraitCollection *) = _provider;
+	return [[DarlingUIDynamicColor alloc] _initWithProvider:^UIColor *(UITraitCollection *traits) {
+		return [[provider(traits) resolvedColorWithTraitCollection:traits] colorWithAlphaComponent:alpha];
+	}];
+}
+
+@end
+
+@implementation UIColor (UIDynamicColors)
+
++ (UIColor *)colorWithDynamicProvider:(UIColor *(^)(UITraitCollection *))provider
+{
+	return [[DarlingUIDynamicColor alloc] _initWithProvider:provider];
+}
+
+- (UIColor *)initWithDynamicProvider:(UIColor *(^)(UITraitCollection *))provider
+{
+	return [[DarlingUIDynamicColor alloc] _initWithProvider:provider];
+}
+
+- (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits
+{
+	return self;
+}
+
+@end
+
+static UIColor *rgba(const uint8_t *c)
+{
+	return [UIColor colorWithRed:c[0] / 255.0 green:c[1] / 255.0 blue:c[2] / 255.0 alpha:c[3] / 255.0];
+}
+
+/* One object per color, so that the class property is stable. */
+#define SYSTEM_COLOR(name, ...) \
+	+ (UIColor *)name \
+	{ \
+		static const uint8_t values[2][4] = { __VA_ARGS__ }; \
+		static UIColor *color; \
+		static dispatch_once_t once; \
+		dispatch_once(&once, ^{ \
+			color = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) { \
+				return rgba(values[traits.userInterfaceStyle == UIUserInterfaceStyleDark]); \
+			}]; \
+		}); \
+		return color; \
+	}
+
+@implementation UIColor (UISystemColors)
+
+/* The light and dark values of each color, as a Mac Catalyst process reports
+ * them through resolvedColorWithTraitCollection: (sRGB, 8 bits). */
+#include "UIColorSystemValues.h"
+
++ (UIColor *)tintColor
+{
+	return [self systemBlueColor];
+}
+
+@end
