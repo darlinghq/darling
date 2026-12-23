@@ -71,5 +71,12 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIFontTextStyle.h>
+#import <UIKit/UITextInputTraits.h>
+#import <UIKit/UITextInput.h>
+#import <UIKit/UITextField.h>
+#import <UIKit/UITextView.h>
+#import <UIKit/UISearchBar.h>
 
 #endif /* UIKIT_UIKIT_H */
