@@ -223,6 +223,10 @@ enum {
 	kFSEjectVolumeForceEject = (1 << 0)
 };
 
+enum {
+	kFSUnmountVolumeForceUnmount = (1 << 0)
+};
+
 #pragma pack(push, 2)
 typedef struct FSVolumeInfo {
 	UTCDateTime createDate;
@@ -280,6 +284,7 @@ OSErr PBCatalogSearchSync(FSCatalogBulkParam* paramBlock);
 void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock);
 
 OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter);
+OSStatus FSUnmountVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter);
 
 OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefNum *actualVolume, FSVolumeInfoBitmap whichInfo, FSVolumeInfo *info, HFSUniStr255 *volumeName, FSRef *rootDirectory);
 
