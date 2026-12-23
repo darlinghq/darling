@@ -20,3 +20,4 @@ add_framework(UIKit
 )
 
 reexport(UIKit UIKitCore ${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore)
+reexport(UIKit PrintKitUI ${CMAKE_BINARY_DIR}/src/private-frameworks/PrintKitUI/PrintKitUI)
