@@ -303,13 +303,13 @@ static void testFFT(void)
 
 // ---- RNN ----
 
-enum { T = 3, N = 2, H = 2, I = 3 };
+enum { T = 3, N = 2, H = 2, XW = 3 };
 enum { kSimple, kLSTM, kGRU };
 
 typedef struct RNNCase {
     int kind;
     BOOL resetAfter, flipZ;
-    double R[4 * H * H], W[4 * H * I], b[4 * H], p[4 * H], b2[H], h0[N * H], c0[N * H], x[T * N * I];
+    double R[4 * H * H], W[4 * H * XW], b[4 * H], p[4 * H], b2[H], h0[N * H], c0[N * H], x[T * N * XW];
 } RNNCase;
 
 static double sig(double v)
@@ -331,8 +331,8 @@ static void rnnForward(const RNNCase *k, double *h)
                 for (int u = 0; u < H; u++) {
                     int row = g * H + u;
                     in[g][u] = k->b[row];
-                    for (int i = 0; i < I; i++)
-                        in[g][u] += k->W[row * I + i] * k->x[(t * N + n) * I + i];
+                    for (int i = 0; i < XW; i++)
+                        in[g][u] += k->W[row * XW + i] * k->x[(t * N + n) * XW + i];
                     rec[g][u] = 0;
                     for (int j = 0; j < H; j++)
                         rec[g][u] += k->R[row * H + j] * hp[n * H + j];
@@ -414,14 +414,14 @@ static void testRNN(int kind, BOOL resetAfter, BOOL flipZ)
     double weights[T * N * H];
     srand48(7 + kind);
     double *all[] = { k.R, k.W, k.b, k.p, k.b2, k.h0, k.c0, k.x, weights };
-    size_t counts[] = { gates * H * H, gates * H * I, gates * H, 4 * H, H, N * H, N * H, T * N * I, T * N * H };
+    size_t counts[] = { gates * H * H, gates * H * XW, gates * H, 4 * H, H, N * H, N * H, T * N * XW, T * N * H };
     for (int a = 0; a < 9; a++)
         for (size_t i = 0; i < counts[a]; i++)
             all[a][i] = drand48() - 0.5;
 
     MPSGraph *graph = [[MPSGraph new] autorelease];
-    MPSShape *rShape = @[ @(gates * H), @(H) ], *wShape = @[ @(gates * H), @(I) ], *bShape = @[ @(gates * H) ];
-    MPSShape *xShape = @[ @(T), @(N), @(I) ], *stateShape = @[ @(N), @(H) ], *hShape = @[ @(T), @(N), @(H) ];
+    MPSShape *rShape = @[ @(gates * H), @(H) ], *wShape = @[ @(gates * H), @(XW) ], *bShape = @[ @(gates * H) ];
+    MPSShape *xShape = @[ @(T), @(N), @(XW) ], *stateShape = @[ @(N), @(H) ], *hShape = @[ @(T), @(N), @(H) ];
     MPSGraphTensor *(^placeholder)(MPSShape *) = ^(MPSShape *shape) {
         return [graph placeholderWithShape:shape dataType:MPSDataTypeFloat32 name:nil];
     };
@@ -430,9 +430,9 @@ static void testRNN(int kind, BOOL resetAfter, BOOL flipZ)
     MPSGraphTensor *c0 = placeholder(stateShape), *p = placeholder(@[ @(4 * H) ]), *b2 = placeholder(@[ @(H) ]);
     NSArray *forward = nil, *gradients = nil;
     NSMutableDictionary *feeds = [NSMutableDictionary dictionary];
-    feeds[x] = feedDoubles(k.x, T * N * I, xShape);
+    feeds[x] = feedDoubles(k.x, T * N * XW, xShape);
     feeds[r] = feedDoubles(k.R, gates * H * H, rShape);
-    feeds[w] = feedDoubles(k.W, gates * H * I, wShape);
+    feeds[w] = feedDoubles(k.W, gates * H * XW, wShape);
     feeds[b] = feedDoubles(k.b, gates * H, bShape);
     feeds[h0] = feedDoubles(k.h0, N * H, stateShape);
     feeds[dh] = feedDoubles(weights, T * N * H, hShape);
@@ -484,9 +484,9 @@ static void testRNN(int kind, BOOL resetAfter, BOOL flipZ)
 
     // source, R, W, b, then peephole (LSTM), initial state, initial cell or secondary bias
     CHECK(gradients.count == (kind == kSimple ? 5 : kind == kLSTM ? 7 : 6));
-    CHECK(matchesNumeric(&k, k.x, T * N * I, weights, results[gradients[0]]));
+    CHECK(matchesNumeric(&k, k.x, T * N * XW, weights, results[gradients[0]]));
     CHECK(matchesNumeric(&k, k.R, gates * H * H, weights, results[gradients[1]]));
-    CHECK(matchesNumeric(&k, k.W, gates * H * I, weights, results[gradients[2]]));
+    CHECK(matchesNumeric(&k, k.W, gates * H * XW, weights, results[gradients[2]]));
     CHECK(matchesNumeric(&k, k.b, gates * H, weights, results[gradients[3]]));
     if (kind == kLSTM) {
         CHECK(matchesNumeric(&k, k.p, 4 * H, weights, results[gradients[4]]));

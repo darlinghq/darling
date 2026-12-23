@@ -172,7 +172,7 @@ static void appendRNNCommon(MPSGraphMSLText *t)
         "    if (kind == 1) return max(x, 0.0f);\n"
         "    if (kind == 2) return tanh(x);\n"
         "    if (kind == 3) return 1.0f / (1.0f + exp(-x));\n"
-        // the hard sigmoid's slope and offset are not documented; these are the common ones
+        // the hard sigmoid's slope and offset are not documented; observed on macOS 27.3
         "    if (kind == 4) return clamp(0.2f * x + 0.5f, 0.0f, 1.0f);\n"
         "    return x;\n"
         "}\n\n"
