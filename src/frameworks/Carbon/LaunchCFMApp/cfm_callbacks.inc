@@ -247,6 +247,7 @@
 { "EVP_PKEY_meth_set_verifyctx", 0x6u },
 { "FSEventStreamCreate", 0x2u },
 { "FSEventStreamCreateRelativeToDevice", 0x2u },
+{ "FSMatchAliasBulk", 0x40u },
 { "IOCreateThread", 0x1u },
 { "IODTSetResolving", 0x6u },
 { "IOEthernetControllerRegisterBSDAttachCallback", 0x2u },
