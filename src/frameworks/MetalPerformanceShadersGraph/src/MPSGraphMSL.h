@@ -58,6 +58,9 @@ enum {
     MPSGraphDTUInt32 = 32,
     MPSGraphDTUInt64 = 64,
     MPSGraphDTBool = MPSGraphDTAlternateBit | 8,
+    // complex types are only stored (copies, FFT): no arithmetic kernel is defined for them
+    MPSGraphDTComplexFloat32 = MPSGraphDTFloatBit | MPSGraphDTComplexBit | 64,
+    MPSGraphDTComplexFloat16 = MPSGraphDTFloatBit | MPSGraphDTComplexBit | 32,
 };
 
 typedef enum MPSGraphTypeClass {

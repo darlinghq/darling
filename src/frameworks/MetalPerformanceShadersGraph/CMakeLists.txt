@@ -35,6 +35,13 @@ add_framework(MetalPerformanceShadersGraph
         src/MPSGraphArithmeticMSL.c
         src/MPSGraphReductionMSL.c
         src/MPSGraphMatrixMultiplicationMSL.c
+        src/MPSGraphControlFlowOps.m
+        src/MPSGraphCallOps.m
+        src/MPSGraphFourierTransformOps.m
+        src/MPSGraphRNNOps.m
+        src/MPSGraphSparseOps.m
+        src/MPSGraphFlowMSL.c
+        src/MPSGraphPackage.m
 
     DEPENDENCIES
         system

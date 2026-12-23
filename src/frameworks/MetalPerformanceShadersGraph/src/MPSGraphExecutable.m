@@ -79,25 +79,14 @@
         return nil;
     }
 
-    MPSGraphOptions loadedOptions = MPSGraphOptionsDefault;
-    if (!isCoreML) {
-        NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.plist"];
-        if ([fm fileExistsAtPath:manifestPath]) {
-            NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:manifestPath];
-            if (manifest == nil) {
-                [self release];
-                return nil;
-            }
-            id optVal = [manifest objectForKey:@"options"];
-            if ([optVal isKindOfClass:[NSNumber class]]) {
-                loadedOptions = (MPSGraphOptions)[(NSNumber *)optVal unsignedLongLongValue];
-            }
-        }
-    }
-
     self = [self _initWithDevice:nil feedTensors:nil targetTensors:nil compilationDescriptor:compilationDescriptor];
-    if (self != nil) {
-        _options = loadedOptions;
+    if (self != nil && !isCoreML) {
+        NSError *error = nil;
+        if (![self _readPackageAtPath:path error:&error]) {
+            NSLog(@"MPSGraphExecutable: cannot load %@: %@", path, error.localizedDescription);
+            [self release];
+            return nil;
+        }
     }
     return self;
 }
@@ -301,6 +290,9 @@
         request.waitUntilCompleted = synchronous || executionDescriptor.waitUntilCompleted;
         request.waitEvents = MPSGraphEventPairs([executionDescriptor _waitEvents]);
         request.signalEvents = MPSGraphEventPairs([executionDescriptor _signalEvents]);
+        @synchronized(self) {
+            request.callables = [[_compilationDescriptor.callables retain] autorelease];
+        }
         if (scheduled != nil) {
             request.scheduledHandler = ^(MPSGraphTensorDataDictionary *dictionary, NSError *runError) {
                 NSMutableArray *list = [NSMutableArray arrayWithCapacity:targetTensors.count];
@@ -374,18 +366,11 @@
     if (path.length == 0) {
         return;
     }
-    NSFileManager *fm = [NSFileManager defaultManager];
-    if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]) {
-        return;
+    // a package holds one graph: with or without descriptor.append an existing one is replaced
+    NSError *error = nil;
+    if (![self _writePackageAtPath:path error:&error]) {
+        NSLog(@"MPSGraphExecutable: cannot save %@: %@", path, error.localizedDescription);
     }
-    NSDictionary *manifest = @{
-        @"options": @(self.options),
-        @"append": @(descriptor != nil ? descriptor.append : NO),
-        @"deploymentPlatform": @(descriptor != nil ? descriptor.deploymentPlatform : MPSGraphDeploymentPlatformMacOS),
-        @"minimumDeploymentTarget": (descriptor != nil && descriptor.minimumDeploymentTarget != nil) ? descriptor.minimumDeploymentTarget : @"",
-    };
-    NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.plist"];
-    [manifest writeToFile:manifestPath atomically:YES];
 }
 
 @end

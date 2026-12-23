@@ -90,6 +90,22 @@ NSDictionary * _Nullable MPSGraphEncoderCallables(MPSGraphEncoder *encoder);
 - (void)_setGraph:(MPSGraph *)graph targetOperations:(nullable NSArray<MPSGraphOperation *> *)targetOperations;
 @end
 
+// The executable package format (MPSGraphPackage.m).
+@interface MPSGraphExecutable (MPSGraphPackage)
+- (BOOL)_writePackageAtPath:(NSString *)path error:(NSError * _Nonnull * _Nonnull)error;
+- (BOOL)_readPackageAtPath:(NSString *)path error:(NSError * _Nonnull * _Nonnull)error;
+@end
+
+@interface MPSGraph (MPSGraphPackage)
+- (NSArray<MPSGraphOperation *> *)_allOperations;
+- (void)_setPlaceholders:(NSArray<MPSGraphTensor *> *)tensors;
+@end
+
+// Defined with control flow (MPSGraphControlFlowOps.m).
+@interface MPSGraphOperation (MPSGraphControlFlowOps)
+- (void)_addControlDependencies:(NSArray<MPSGraphOperation *> *)operations;
+@end
+
 @interface MPSGraphTensorData (MPSGraphRun)
 // The elements as a packed value on the encoder's device. hostReady is YES when the buffer's
 // contents already hold them (so inference can read shape and axis operands from it).
