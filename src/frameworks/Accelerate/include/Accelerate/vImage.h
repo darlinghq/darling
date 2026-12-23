@@ -1355,6 +1355,27 @@ VIMAGE_PF vImage_Error vImageVerticalShearD_ARGB16S(const vImage_Buffer *src, co
     vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
     ResamplingFilter filter, const Pixel_ARGB_16S backColor, vImage_Flags flags);
 
+// ---- rotations by any angle, counterclockwise and in radians, about the centres (vImageResampling.c)
+
+VIMAGE_PF vImage_Error vImageRotate_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRotate_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    float angleInRadians, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+
 // ---- Depth and layout conversions (vImageDepth.c) ----
 
 typedef uint16_t Pixel_16U;
