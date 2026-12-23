@@ -283,7 +283,7 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	return actions.count ? actions : nil;
 }
 
-- (void)enumerateEventHandlers:(void (^)(id, id, SEL, UIControlEvents, BOOL *))iterator
+- (void)enumerateEventHandlers:(void (NS_NOESCAPE ^)(id, id, SEL, UIControlEvents, BOOL *))iterator
 {
 	DarlingUIControlPruneDead(_uiActions);
 	BOOL stop = NO;

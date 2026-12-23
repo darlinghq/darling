@@ -18,9 +18,6 @@
 @implementation UIViewConfigurationState
 @end
 
-@implementation UIButtonConfiguration
-@end
-
 @implementation NSDiffableDataSourceSectionSnapshotReference
 
 - (instancetype)initWithValue:(id)value
