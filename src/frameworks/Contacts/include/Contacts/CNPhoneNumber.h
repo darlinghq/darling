@@ -24,6 +24,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+extern NSString * const CNLabelPhoneNumberAppleWatch API_AVAILABLE(macos(11.1));
+extern NSString * const CNLabelPhoneNumberHomeFax API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberMain API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberMobile API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberOtherFax API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberPager API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberWorkFax API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelPhoneNumberiPhone API_AVAILABLE(macos(10.11));
+
 // An immutable phone number.
 API_AVAILABLE(macos(10.11))
 @interface CNPhoneNumber : NSObject <NSCopying, NSSecureCoding>

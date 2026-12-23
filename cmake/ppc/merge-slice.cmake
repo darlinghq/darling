@@ -4,6 +4,12 @@
 #
 # Makes FAT hold PPC as its ppc slice, next to the slices it already has: an older ppc slice is
 # dropped first, so that running the step again is harmless.
+#
+# The result keeps the modification time of FAT as it was linked. The images that link FAT may be
+# linked before this step runs (they need only its other slices); a newer FAT would make ninja link
+# them again in the next build, and their own merges would do the same to what links them. When FAT
+# already had a ppc slice, only that slice changed, and the time moves one second on, so that
+# `cmake --install`, which compares times to the second, copies the file again.
 
 cmake_minimum_required(VERSION 3.13)
 
@@ -41,5 +47,17 @@ endif ()
 if (rc)
 	file(REMOVE "${work}")
 	message(FATAL_ERROR "merge-slice: lipo failed: ${err}")
+endif ()
+if ("ppc" IN_LIST archs)
+	set(delay 1000000000)
+else ()
+	set(delay 0)
+endif ()
+execute_process(COMMAND python3 -c
+	"import os,sys; s=os.stat(sys.argv[1]); os.utime(sys.argv[2], ns=(s.st_atime_ns, s.st_mtime_ns + int(sys.argv[3])))"
+	"${FAT}" "${work}" ${delay} RESULT_VARIABLE rc ERROR_VARIABLE err)
+if (rc)
+	file(REMOVE "${work}")
+	message(FATAL_ERROR "merge-slice: setting the time of ${work} failed: ${err}")
 endif ()
 file(RENAME "${work}" "${FAT}")

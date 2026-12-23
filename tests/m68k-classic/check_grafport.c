@@ -34,7 +34,7 @@ struct mock_port {
 static struct {
 	struct mock_port ports[MOCK_PORT_CAP];
 	struct mock_port *cur;
-	unsigned live_count, new_calls, dispose_calls, ptr_disposes, bad_access;
+	unsigned live_count, new_calls, dispose_calls, ptr_disposes, handle_disposes, bad_access;
 	int fail_new_port;
 	size_t heap_used;
 	int16_t seen_font, seen_size;
@@ -66,13 +66,26 @@ static void m_dispose_ptr(void *ctx, void *p)
 	(void)ctx;
 	if (p) qd_state.ptr_disposes++;
 }
+/* a handle: a master pointer and the block behind it, which this heap has room for as large as any region here gets */
+static void *m_new_handle(void *ctx, int32_t n, int clear)
+{
+	uint8_t *h = m_new_ptr(ctx, 4 + (n > 64 ? n : 64), clear);
+
+	classic_put32(h, (uint32_t)(h - gm(0)) + 4u);
+	return h;
+}
+static void m_dispose_handle(void *ctx, void *h)
+{
+	(void)ctx;
+	if (h) qd_state.handle_disposes++;
+}
 static void m_set_size(void *ctx, void *h, int32_t n) { (void)ctx; (void)h; (void)n; }
 static int32_t m_hsize(void *ctx, void *h) { (void)ctx; (void)h; return 0; }
 static void m_rel_res(void *ctx, void *h) { (void)ctx; (void)h; }
 
 static const struct classic_carbon mock_carbon = {
 	NULL, m_err0, m_set_err0, m_err0, m_set_err0, m_cur_res, m_use_res, NULL, m_set_load,
-	m_new_ptr, m_new_ptr, m_dispose_ptr, m_dispose_ptr, m_set_size, m_hsize, m_rel_res,
+	m_new_handle, m_new_ptr, m_dispose_handle, m_dispose_ptr, m_set_size, m_hsize, m_rel_res,
 };
 
 static struct mock_port *alloc_mock_port(struct classic_qd_rect r)
@@ -421,6 +434,8 @@ int main(void)
 		&& classic_get16(gm(MY_PORT + CLASSIC_GP_PNMODE)) == 8 && classic_get16(gm(MY_PORT + CLASSIC_GP_TXMODE)) == 1
 		&& classic_get32(gm(MY_PORT + CLASSIC_GP_FGCOLOR)) == 33 && classic_get32(gm(MY_PORT + CLASSIC_GP_BKCOLOR)) == 30);
 	vis = classic_get32(gm(MY_PORT + CLASSIC_GP_VISRGN));
+	CHECK("OpenPort's visRgn and clipRgn are two region handles of their own",
+		classic_get32(gm(MY_PORT + CLASSIC_GP_CLIPRGN)) != vis && classic_get32(gm(classic_get32(gm(MY_PORT + CLASSIC_GP_CLIPRGN)))) != classic_get32(gm(vis)));
 	{
 		uint32_t vis_data = (vis >= HEAP_AT && vis < HEAP_AT + 0x10000u) ? classic_get32(gm(vis)) : 0;
 		CHECK("visRgn handle is valid with rgnSize 10",
@@ -532,10 +547,10 @@ int main(void)
 	call_ptr(0xA87D, MY_CPORT);  /* ClosePort on CGrafPort: rejected */
 	call_ptr(0xAA02, MY_PORT);   /* CloseCPort on GrafPort: rejected */
 	CHECK("mismatched ClosePort/CloseCPort leaves both ports live", qd_state.live_count == 2);
-	out = qd_state.ptr_disposes;
+	out = qd_state.handle_disposes;
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort(&myPort) */
-	CHECK("ClosePort frees aux block, disposes Carbon port, clears thePort",
-		qd_state.live_count == 1 && qd_state.ptr_disposes == out + 1
+	CHECK("ClosePort disposes visRgn, clipRgn and the Carbon port, clears thePort",
+		qd_state.live_count == 1 && qd_state.handle_disposes == out + 2
 		&& call_get_port() == 0 && classic_get32(gm(THE_PORT_SLOT)) == 0);
 	/* Closed / bogus / NULL handles fail cleanly without UAF/OOB. */
 	call_ptr(0xA87D, MY_PORT);      /* double ClosePort */

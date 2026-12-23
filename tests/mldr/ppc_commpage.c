@@ -62,7 +62,10 @@ int main(void)
 	const uint8_t* page = (const uint8_t*)(uintptr_t)address;
 
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
-	check(be16(page + 0x1e) == 2, "version 2");
+	check(be16(page + 0x1e) == 3, "version 3");
+	long host_page_size = sysconf(_SC_PAGESIZE);
+	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
+	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
 
 	uint32_t caps = be32(page + 0x20);
 	check((caps & 0x00000001U) == 0, "no AltiVec in the capabilities");
@@ -73,8 +76,14 @@ int main(void)
 		ncpus = 255;
 	check(page[0x21] == (uint8_t)ncpus && ((caps >> 16) & 0xff) == (uint32_t)ncpus, "the number of processors");
 	check(((caps & 0x00008000U) != 0) == (ncpus == 1), "uniprocessor flag");
+	check(caps == (0x00000004U | 0x00000800U | 0x08000000U | 0x10000000U | 0x20000000U | ((uint32_t)ncpus << 16) | (ncpus == 1 ? 0x00008000U : 0)),
+		"the capabilities word is exactly as built");
 	check(page[0x24] == 0 && page[0x25] == 0, "no AltiVec, not 64-bit");
 	check(be16(page + 0x26) == 32, "cache line size");
+	int unused_zero = 1;
+	for (int i = 0x29; i < 0x40; i++)
+		unused_zero &= page[i] == 0;
+	check(unused_zero, "0x029-0x03f are unused");
 
 	double d;
 	uint64_t bits = be64(page + 0x40);
@@ -94,6 +103,13 @@ int main(void)
 	int status = 0;
 	waitpid(child, &status, 0);
 	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "read-only");
+
+	// the host page sizes a guest can run on: a power of two from 4096 to 16384
+	const long accepted[] = {4096, 8192, 16384}, refused[] = {32768, 65536, 12288, 0, -1};
+	for (size_t i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++)
+		check(emu_ppc_host_page_size_ok(accepted[i]), "an accepted host page size");
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
+		check(!emu_ppc_host_page_size_ok(refused[i]), "a refused host page size");
 
 	printf("%d failures\n", failures);
 	return failures ? 1 : 0;

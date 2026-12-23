@@ -17,8 +17,43 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKAnnotationView_H_
+#define _MKAnnotationView_H_
 
-@interface MKAnnotationView : NSObject
+#import <Foundation/Foundation.h>
+// macOS only: these headers use AppKit types.
+#import <AppKit/NSImage.h>
+#import <AppKit/NSView.h>
+#import <MapKit/MKAnnotation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Only part of the class. Members that are missing are forwarded to the stub:
+// they return 0, or garbage for floating-point and struct results. Nothing is
+// drawn, the image included.
+@interface MKAnnotationView : NSView
+{
+@private
+    id<MKAnnotation> _annotation;
+    NSString *_reuseIdentifier;
+    NSImage *_image;
+    CGPoint _centerOffset;
+    CGPoint _calloutOffset;
+    BOOL _enabled;
+}
+
+- (instancetype)initWithAnnotation:(nullable id<MKAnnotation>)annotation reuseIdentifier:(nullable NSString *)reuseIdentifier;
+
+@property (nonatomic, strong, nullable) id<MKAnnotation> annotation;
+@property (nonatomic, readonly, nullable) NSString *reuseIdentifier;
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+// Setting an image gives the view's frame its size.
+@property (nonatomic, strong, nullable) NSImage *image;
+@property (nonatomic) CGPoint centerOffset;
+@property (nonatomic) CGPoint calloutOffset;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
