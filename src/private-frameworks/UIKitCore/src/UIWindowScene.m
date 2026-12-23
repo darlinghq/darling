@@ -97,6 +97,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		NSString *title = [super title];
 		if ([title length] > 0)
 			[_host setTitle:title];
+		[self _hostWasCreated];
 	}
 	return _host;
 }

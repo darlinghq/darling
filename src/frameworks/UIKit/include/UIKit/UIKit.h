@@ -56,6 +56,10 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/UIApplicationShortcutItem.h>
+#import <UIKit/UIUserNotificationSettings.h>
+#import <UIKit/UIApplicationServices.h>
+#import <UIKit/UISceneRequests.h>
 #import <UIKit/UICoordinateSpace.h>
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
