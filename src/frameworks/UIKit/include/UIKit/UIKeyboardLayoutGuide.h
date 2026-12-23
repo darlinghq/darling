@@ -36,6 +36,9 @@ typedef NS_OPTIONS(NSUInteger, UITrackingLayoutGuideEdge) {
 @interface UITrackingLayoutGuide : UILayoutGuide
 - (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(UITrackingLayoutGuideEdge)edge;
 - (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(UITrackingLayoutGuideEdge)edge;
+- (NSArray<NSLayoutConstraint *> *)constraintsActiveWhenNearEdge:(UITrackingLayoutGuideEdge)edge;
+- (NSArray<NSLayoutConstraint *> *)constraintsActiveWhenAwayFromEdge:(UITrackingLayoutGuideEdge)edge;
+- (void)removeAllTrackedConstraints;
 @end
 
 /* No on-screen keyboard appears on a Mac, so the guide stays where UIKit puts

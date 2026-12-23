@@ -89,6 +89,29 @@ static CGFloat mainScreenHeight(void)
 
 @end
 
+@implementation UIMHHostWindow (Controls)
+
+- (void)setClosable:(BOOL)closable miniaturizable:(BOOL)miniaturizable
+{
+	NSWindow *window = [self nativeWindow];
+	NSUInteger mask = [window styleMask] & ~(NSUInteger)(NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable);
+	if (closable)
+		mask |= NSWindowStyleMaskClosable;
+	if (miniaturizable)
+		mask |= NSWindowStyleMaskMiniaturizable;
+	[window setStyleMask:mask];
+}
+
+- (void)performWindowDrag
+{
+	NSWindow *window = [self nativeWindow];
+	NSEvent *event = [NSApp currentEvent];
+	if (event != nil && [window respondsToSelector:@selector(performWindowDragWithEvent:)])
+		[window performWindowDragWithEvent:event];
+}
+
+@end
+
 @implementation UIMHSystem
 
 + (BOOL)openURL:(NSURL *)url

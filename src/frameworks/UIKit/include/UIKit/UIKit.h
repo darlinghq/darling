@@ -170,5 +170,6 @@
 #import <UIKit/UICalendarView.h>
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
+#import <UIKit/UISceneAdditions.h>
 
 #endif /* UIKIT_UIKIT_H */
