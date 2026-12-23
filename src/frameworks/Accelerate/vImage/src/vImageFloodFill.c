@@ -17,12 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-// vImageFloodFill of the SDK's vImage Transform.h. The flags and the order of the errors follow guest probe G-XM69
-// (Apple's library called in a Darling guest, arm64 only); its images came out as a plain flood fill's.
-// The caller's temp buffer is not used, and kvImageGetTempBufferSize fills like any other flag, as Apple's does.
+// vImageFloodFill of the SDK's vImage Transform.h: fills the whole connected component, as the header says.
+// Apple's (black-box, macOS 26.7.3 x86_64) leaves parts of some components unfilled: on random images, with
+// 4-connectivity for every pixel size and with 8-connectivity for Planar16U. That is not reproduced.
+//
+// QUIRK: the caller's temp buffer is not used, and kvImageGetTempBufferSize fills like any other accepted flag. The
+// header only lists kvImageDoNotTile. Evidence: black-box, tier 2, macOS 26.7.3 x86_64 and arm64.
+// Test: tests/src/vimage_lookup_tables.c (testFlood).
 
 #include <Accelerate/vImage.h>
 #include <stdbool.h>
@@ -51,10 +52,10 @@ static bool push(Stack *stack, vImagePixelCount x, vImagePixelCount y) {
 }
 
 // Fills the area of the seed's colour, one horizontal run at a time. `value` is one pixel of `size` bytes.
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-// The order of the checks. A seed outside the image and an empty image are not errors.
+// QUIRK: kvImageGetTempBufferSize and kvImagePrintDiagnosticsToConsole are accepted beside kvImageDoNotTile; the
+// order is NULL image, data or value, then connectivity, then flags; a seed outside the image is no error. Not
+// documented. Evidence: black-box, tier 2, macOS 26.7.3 x86_64 and arm64.
+// Test: tests/src/vimage_lookup_tables.c (testFlood).
 static vImage_Error flood(const vImage_Buffer *image, vImagePixelCount seedX, vImagePixelCount seedY, const void *value,
                           size_t size, int connectivity, vImage_Flags flags) {
     if (!image || !image->data || !value)
@@ -119,11 +120,11 @@ vImage_Error vImageFloodFill_Planar16U(const vImage_Buffer *srcDest, void *tempB
 }
 
 vImage_Error vImageFloodFill_ARGB8888(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX,
-                                      vImagePixelCount seedY, const Pixel_8888 newValue, int connectivity, vImage_Flags flags) {
+                                      vImagePixelCount seedY, Pixel_8888 newValue, int connectivity, vImage_Flags flags) {
     return flood(srcDest, seedX, seedY, newValue, 4, connectivity, flags);
 }
 
 vImage_Error vImageFloodFill_ARGB16U(const vImage_Buffer *srcDest, void *tempBuffer, vImagePixelCount seedX,
-                                     vImagePixelCount seedY, const Pixel_ARGB_16U newValue, int connectivity, vImage_Flags flags) {
+                                     vImagePixelCount seedY, Pixel_ARGB_16U newValue, int connectivity, vImage_Flags flags) {
     return flood(srcDest, seedX, seedY, newValue, 8, connectivity, flags);
 }

@@ -21,6 +21,14 @@ int main(void)
 	classic_menu_record_write(rec, &in);
 	CHECK("big-endian fields", rec[0] == 0 && rec[1] == 128 && rec[2] == 0 && rec[3] == 90 && rec[4] == 0xFF && rec[5] == 0xFD
 		&& rec[10] == 0x80 && rec[11] == 0 && rec[12] == 0 && rec[13] == 5);
+	{
+		static const uint8_t text[] = { 3, 'O', 'n', 'e' };
+		uint8_t item[16];
+
+		memset(item, 0xEE, sizeof item);
+		CHECK("an item of menuData: the text, the icon, the key, the mark and the style", classic_menu_item_write(item, text, 5, 'K', 0x12, 1) == 8
+			&& !memcmp(item, "\003One\005K\022\001", 8) && item[8] == 0xEE);
+	}
 	CHECK("menuData is the title as a Pascal string", rec[14] == 4 && !memcmp(rec + 15, "File", 4));
 	CHECK("menuProc is left as it is (the write does not touch it)", rec[6] == 0xEE && rec[9] == 0xEE);
 	memset(&out, 0, sizeof out);

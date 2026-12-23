@@ -28,6 +28,7 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -141,8 +142,9 @@ static const uint8_t gaussian[32] = {
 };
 
 // The noise an ordered dither adds to a pixel before rounding down, in 128ths of a step. Uniform noise leaves
-// round-to-nearest 8% to 13% more often than Apple's does.
-static unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
+// round-to-nearest 8% to 13% more often than Apple's does (measured on #4673; on the 1, 2 and 4 bit packing 9%, 15%
+// and 11%).
+VI_PRIVATE unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
     unsigned rank = bayer[y & 7][x & 7];
     if ((dither & kvImageConvert_OrderedNoiseShapeMask) == kvImageConvert_OrderedUniformBlue)
         return 2 * rank + 1;

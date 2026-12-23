@@ -269,6 +269,16 @@ static int q_set_pixels(void *ctx, void *port, void **cookie, void *base, uint16
 	*cookie = &cookie_object;
 	return 1;
 }
+/* the address the program knows a port by, as the seam was told last */
+static struct { void *port, *address; unsigned set, cleared; } prog;
+static void q_set_program_address(void *ctx, void *port, void *address)
+{
+	(void)ctx;
+	prog.port = port;
+	prog.address = address;
+	if (address) prog.set++; else prog.cleared++;
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie) { (void)ctx; if (cookie) qd_state.pixels_disposed++; }
 
 static const struct classic_qd_host mock_qd = {
@@ -279,6 +289,7 @@ static const struct classic_qd_host mock_qd = {
 	q_get_font, q_set_font, q_get_face, q_set_face, q_get_tmode, q_set_tmode, q_get_tsize, q_set_tsize,
 	q_get_fg, q_set_fg, q_get_bg, q_set_bg, q_set_fgi, q_set_bgi, q_get_frac, q_set_frac, q_get_chex,
 	q_get_procs, q_set_procs, NULL, NULL, NULL,
+	.set_program_address = q_set_program_address,
 	.set_port_pixels = q_set_pixels, .dispose_pixels = q_dispose_pixels,
 };
 
@@ -424,6 +435,7 @@ int main(void)
 	memset(gm(MY_PORT), 0xAA, CLASSIC_GRAFPORT_SIZE);
 	call_ptr(0xA86F, MY_PORT);  /* OpenPort(&myPort) */
 	CHECK("OpenPort asks the seam for a 1-bit port (a classic GrafPort is 1-bit)", last_new_port_color == 0);
+	CHECK("OpenPort tells QuickDraw the address of the program's record", prog.set == 1 && prog.address == gm(MY_PORT));
 	CHECK("OpenPort sets current port to &myPort", call_get_port() == MY_PORT && classic_get32(gm(THE_PORT_SLOT)) == MY_PORT);
 	CHECK("GrafPort is discriminated from CGrafPort (bit 15 clear)", !classic_grafport_is_color_bits(gm(MY_PORT))
 		&& (classic_get16(gm(MY_PORT + CLASSIC_GP_PORTBITS_ROWBYTES)) & 0x8000u) == 0);
@@ -549,6 +561,7 @@ int main(void)
 	CHECK("mismatched ClosePort/CloseCPort leaves both ports live", qd_state.live_count == 2);
 	out = qd_state.handle_disposes;
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort(&myPort) */
+	CHECK("ClosePort takes the address away before the Carbon port goes", prog.cleared == 1 && prog.address == NULL);
 	CHECK("ClosePort disposes visRgn, clipRgn and the Carbon port, clears thePort",
 		qd_state.live_count == 1 && qd_state.handle_disposes == out + 2
 		&& call_get_port() == 0 && classic_get32(gm(THE_PORT_SLOT)) == 0);

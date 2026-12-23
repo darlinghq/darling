@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "classic_be.h"
+#include "classic_callable.h"
 #include "classic_callback.h"
 #include "classic_glue.h"
 #include "classic_late.h"
@@ -49,6 +50,7 @@ CLASSIC_LATE(int16_t, SetIconCacheData, (void *cache, void *data), (cache, data)
 CLASSIC_LATE(int16_t, AESend, (const void *event, void *reply, int32_t mode, int16_t priority, int32_t timeout, void *idle, void *filter),
 	(event, reply, mode, priority, timeout, idle, filter))
 CLASSIC_LATE(int16_t, GetFrontProcess, (void *psn), (psn))
+CLASSIC_LATE_VOID(TEClick, (struct point pt, uint8_t extend, void *te), (pt, extend, te))
 
 /* The procInfos (Pascal stack; the codes of the result and of each parameter are 2 for two bytes and 3 for four) */
 enum {
@@ -162,6 +164,39 @@ int32_t classic_LLastClick(void *list)
 	const struct list_cell cell = LLastClick(list);
 
 	return (int32_t)((uint32_t)(uint16_t)cell.v << 16 | (uint16_t)cell.h);
+}
+
+/* ---- TextEdit ---- */
+
+/* The click-loop routine of an edit record is a routine of assembly-language convention: no parameters, the result in D0 (1 to go on, 0 to end
+   TEClick), D2 preserved (Inside Macintosh: Text, TextEdit, "Customizing Automatic Scrolling"). The program may store it in the clikLoop field
+   directly, so it is taken from the record at each TEClick. */
+enum {
+	CLICK_LOOP_PROC_INFO = 0x12,  /* Mixed Mode: kRegisterBased, a one byte result in D0 */
+	TEREC_CLICK_LOOP = 42         /* the offset of clikLoop in the 68k edit record */
+};
+
+/* What Darling's TEClick calls for a 68k click loop, with the edit record */
+static uint8_t click_loop_thunk(void *te)
+{
+	static const uint32_t none[1];
+	const uint32_t proc = routine(classic_get32((const uint8_t *)te + TEREC_CLICK_LOOP));
+
+	return proc != 0 ? (uint8_t)run(proc, CLICK_LOOP_PROC_INFO, none, NULL, 0) : 1;
+}
+
+void classic_TEClick(uint32_t pt, uint8_t extend, void *te)
+{
+	const struct point point = { (int16_t)(pt >> 16), (int16_t)(pt & 0xFFFF) };
+
+	if (te != NULL) {
+		/* the record itself, not a copy: TEClick reads the field as the address of a routine and asks classic_callable for the native one */
+		const uint32_t proc = classic_get32((const uint8_t *)*(void **)te + TEREC_CLICK_LOOP);
+
+		if (proc != 0 && routine(proc) != 0)
+			classic_callable_register_or_end(proc, (void *)click_loop_thunk);
+	}
+	TEClick(point, extend, te);
 }
 
 /* ---- QuickDraw ---- */
