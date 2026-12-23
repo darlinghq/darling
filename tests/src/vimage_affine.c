@@ -551,13 +551,13 @@ static void test_warp(void) {
 }
 
 // ---- G-XM70 anan: a NaN in the middle of a 9x9 image. The identity copies the image, NaN and all; half a pixel
-// across spreads the NaN along its row only.
+// across spreads the NaN along its row only; a scale of .5 spreads it over columns 0 to 4 of rows 1 to 8.
 
 static void test_nan(void) {
     static const int F[] = { PLANARF, PLANAR16F };
-    static const double m[2][6] = { { 1, 0, 0, 1, 0, 0 }, { 1, 0, 0, 1, 0.5, 0 } };
+    static const double m[3][6] = { { 1, 0, 0, 1, 0, 0 }, { 1, 0, 0, 1, 0.5, 0 }, { 0.5, 0, 0, 0.5, 0, 0 } };
     for (int k = 0; k < 2; k++)
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 3; i++) {
             const int f = F[k], type = FN[f].type;
             const uint32_t nan = type == F16 ? 0x7e00 : 0x7fc00000, exponent = type == F16 ? 0x7c00 : 0x7f800000;
             vImage_Buffer s = make(9, 9, pixel_bytes(f), 0), d = make(9, 9, pixel_bytes(f), PAD);
@@ -577,7 +577,7 @@ static void test_nan(void) {
             CHECK(error == 0 && padding_kept(&d, pixel_bytes(f)), "%s nan %d: %ld", FN[f].name, i, (long)error);
             for (size_t n = 0; n < 81; n++) {
                 const uint32_t bits = element(&d, type, n % 9, n / 9);
-                const int spread = i ? n >= 38 && n <= 43 : n == 40;
+                const int spread = i == 2 ? n >= 9 && n % 9 <= 4 : i ? n >= 38 && n <= 43 : n == 40;
                 CHECK(((bits & exponent) == exponent) == spread && (i || bits == element(&s, type, n % 9, n / 9)),
                       "%s nan %d element %zu: %08x", FN[f].name, i, n, bits);
             }

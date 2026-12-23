@@ -29,8 +29,7 @@
 // float results in their last bits, as the float weights do (G-XM70: integer formats from 131x67 to 90x46 without
 // kvImageHighQualityResampling and from 97x61 to 41x89 with it; half formats at many sizes).
 // Not copied: across 1 and 2 channel float and half images a NaN or an infinity reaches more outputs in macOS, as if
-// it read one more tap, of weight 0; in place at the same size its CbCr16F and ARGB16F results differ. In the affine
-// warps at a vertical scale of .5 macOS spreads one over 3 more rows.
+// it read one more tap, of weight 0; in place at the same size its CbCr16F and ARGB16F results differ.
 
 #include <Accelerate/vImage.h>
 #include <float.h>
@@ -474,12 +473,13 @@ typedef struct {
 // Evidence: black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest,
 // arm64 only (guest probes G-XM70, G-XM73 and G-XM74). Tests of this file: tests/src/vimage_affine.c.
 // The warp is three passes of the Scale filter: a vertical scale by |sy| that is never translated, a horizontal
-// scale by |a| with the shear cp and the translation, and, only if something is left for it, a vertical pass of
-// scale 1 with the shear bp, the translation typ and the flip. The first pass places its positions as Scale does for
-// an image of its own height, translated in double. Its result reaches half its taps (in scaled pixels) beyond the
-// scaled source; with kvImageEdgeExtend the second pass's outermost rows are repeated beyond that, or, if sy is 1,
-// beyond the source's own rows. The second pass rounds to the nearest phase, the third truncates, except for the
-// sheared columns of ARGB8888.
+// scale by |a| with the shear cp and the translation, and a vertical pass of scale 1 with the shear bp, the
+// translation typ and the flip. The third is left out if it has nothing to do and |sy| is 1. At another |sy| it runs
+// all the same, which shows in how far a NaN or an infinity spreads (seen at .5) and in last bits of float results.
+// The first pass places its positions as Scale does for an image of its own height, translated in double. Its result
+// reaches half its taps (in scaled pixels) beyond the scaled source; with kvImageEdgeExtend the second pass's
+// outermost rows are repeated beyond that, or, if sy is 1, beyond the source's own rows. The second pass rounds to
+// the nearest phase, the third truncates, except for the sheared columns of ARGB8888.
 // Two passes copy instead of filtering, which shows where a NaN or an infinity goes: the first at a scale of 1, and
 // the second at a scale of 1 without shear, by whole pixels, between equal widths. The widths are inferred: copying
 // between different ones too leaves fewer float results of G-XM70 and G-XM74 equal to macOS's in every bit.
@@ -489,9 +489,9 @@ typedef struct {
 static vImage_Error warp_passes(const Source *source, const vImage_Buffer *dest, const Passes *m,
                                 const uint8_t *background, bool edge, bool highQuality, PixelFormat format) {
     const bool fixed = format.type < SAMPLE_16F, flipped = m->sy < 0;
-    const bool third = flipped || m->bp != 0 || m->typ != 0;
-    const uint8_t *outside = edge ? NULL : background;
     const double scaleY = fabs(m->sy);
+    const bool third = flipped || m->bp != 0 || m->typ != 0 || scaleY != 1;
+    const uint8_t *outside = edge ? NULL : background;
     const float upright = (float)scaleY, across = (float)fabs(m->a);
     Kernel first = {0}, second = {0}, last = {0};
     uint8_t *between = NULL, *turned = NULL;
