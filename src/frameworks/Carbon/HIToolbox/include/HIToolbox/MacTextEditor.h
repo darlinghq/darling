@@ -295,6 +295,33 @@ void TXNIdle(TXNObject iTXNObject);
 UInt32 TXNGetSleepTicks(TXNObject iTXNObject);
 void TXNUpdate(TXNObject iTXNObject);
 void TXNDraw(TXNObject iTXNObject, GWorldPtr iDrawPort);
+
+typedef OptionBits TXNTextBoxOptions;
+enum
+{
+	kTXNSetFlushnessMask = 1 << 0,
+	kTXNSetJustificationMask = 1 << 1,
+	kTXNUseFontFallBackMask = 1 << 2,
+	kTXNRotateTextMask = 1 << 3,
+	kTXNUseVerticalTextMask = 1 << 4,
+	kTXNDontUpdateBoxRectMask = 1 << 5,
+	kTXNDontDrawTextMask = 1 << 6,
+	kTXNUseCGContextRefMask = 1 << 7,
+	kTXNDontWrapTextMask = 1 << 9
+};
+
+struct TXNTextBoxOptionsData
+{
+	TXNTextBoxOptions optionTags;
+	Fract flushness;
+	Fract justification;
+	Fixed rotation;
+	void* options;
+};
+typedef struct TXNTextBoxOptionsData TXNTextBoxOptionsData;
+
+struct OpaqueATSUStyle;
+OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, struct OpaqueATSUStyle* iStyle, const TXNTextBoxOptionsData* iOptions);
 void TXNForceUpdate(TXNObject iTXNObject);
 void TXNZoomWindow(TXNObject iTXNObject, SInt16 iPart);
 void TXNGrowWindow(TXNObject iTXNObject, const EventRecord* iEvent);
