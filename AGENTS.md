@@ -119,7 +119,8 @@ All of the following must hold:
 ### Never acceptable evidence
 
 - Disassembly, decompilation, or instruction-level inspection of Apple
-  binaries, and leaked or confidential Apple material. (Backtraces supplied
+  binaries (except Apple code shipped inside an application, inspected for
+  diagnosis as Section 7 allows), and leaked or confidential Apple material. (Backtraces supplied
   under Section 7 are not in this category; disassembly listings that
   accompany them are. Neither is inspection of a third-party application's own
   code, which is permitted for diagnosis under Section 7 — but what it yields
@@ -368,9 +369,32 @@ Darling, not a transcription of someone else's program.
   result in a general fix to the documented or quirk behavior of our API
   (Sections 1 and 3). The application is how the bug was *discovered*, never
   what the fix is keyed on.
-- Inspecting Apple frameworks that happen to be bundled or statically linked
-  into the application. Those are Apple binaries and remain off limits; the
-  permission here ends at the application's own code.
+- Inspecting Apple frameworks or libraries that the application merely
+  carries a copy of, where Darling provides (or intends to provide) its own
+  implementation of that framework. Those remain off limits; see "Apple code
+  shipped inside an application" below for the narrow exception.
+
+**Apple code shipped inside an application.** Some applications are built on
+an Apple runtime that ships inside them rather than with the OS (for example a
+classic title that is a HyperCard Player with its stack). When such an
+application fails under Darling, that bundled Apple code may be inspected,
+including by disassembly, under the same rules as the application's own code,
+for one purpose only: to find which Darling API call or result it checks and
+what it expects. The reason the general ban exists is to keep us from
+reimplementing Apple frameworks from their own disassembly; diagnosing a
+bundled runtime reimplements nothing. In addition:
+
+- Never reproduce, translate or paraphrase the bundled code, its structure or
+  its internal names, and never use it as a reference for reimplementing that
+  runtime or any Apple framework.
+- This does not extend to frameworks and libraries that are part of the OS
+  Darling implements, to the dyld shared cache, or to Apple standalone
+  applications run on their own; those stay under the general ban.
+- Record findings in neutral, API-facing terms in research notes, not in the
+  repository. The fix must be a general one grounded in the documented
+  contract or admissible evidence, pinned by a standalone test.
+- The Provenance note must say that bundled Apple code was inspected for
+  diagnosis, and which API behavior was identified.
 
 **Hygiene:**
 
