@@ -23,7 +23,6 @@
 @interface CLGeocoderInternal : NSObject
 {
 @public
-    NSUInteger _pendingRequests;
     NSUInteger _cancelCount;
 }
 @end

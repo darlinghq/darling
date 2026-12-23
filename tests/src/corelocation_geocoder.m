@@ -1,13 +1,12 @@
-// CFLAGS: -framework Foundation -framework CoreLocation -framework Contacts
+// CFLAGS: -DDARLING=1 -framework Foundation -framework CoreLocation -framework Contacts
 // Copyright (C) 2026 Darling developers
 //
-// CLGeocoder without a geocoding service: every request calls its handler
-// once, later, on the main thread, with no placemarks and a CoreLocation error.
+// CLGeocoder: the handler runs once, later, on the main thread, isGeocoding
+// stays NO (QUIRK in CLGeocoder.m) and a cancelled request gets its code.
 //
-// The whole test states Darling's answers. Documented: the handler is called
-// on success or failure, on the main thread, with a nil array on an error or a
-// cancel. Not run on a Mac. With a network a Mac geocodes, so this test cannot
-// pass there.
+// The checks under DARLING state Darling's answers: there is no geocoding
+// service, so every request fails. The rest follows the documentation and what
+// macOS 26.7.3 was seen to do; this test has not been run on a Mac since.
 #import <Contacts/Contacts.h>
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
@@ -26,16 +25,20 @@ static CLGeocodeCompletionHandler recorder(void)
 		g_calls++;
 		g_code = [error code];
 		CHECK([NSThread isMainThread]);
+#ifdef DARLING
 		CHECK(placemarks == nil);
 		CHECK([[error domain] isEqualToString:kCLErrorDomain]);
+#else
+		CHECK(error == nil || [[error domain] isEqualToString:kCLErrorDomain]);
+#endif
 	} copy] autorelease];
 }
 
-// Runs the main run loop until there are `calls` calls, for at most 5 seconds,
+// Runs the main run loop until there are `calls` calls, for at most 10 seconds,
 // and then a little longer to catch a call too many.
 static void waitFor(int calls)
 {
-	NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+	NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:10];
 	while (g_calls < calls && [limit timeIntervalSinceNow] > 0)
 		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
 	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false);
@@ -45,11 +48,37 @@ static void waitFor(int calls)
 int main(void)
 {
 	@autoreleasepool {
+		CLGeocoder *geocoder = [[CLGeocoder alloc] init];
+		CHECK(![geocoder isGeocoding]);
+
+		// QUIRK: isGeocoding is NO right after a request and inside the handler.
+		g_calls = 0;
+		CLGeocodeCompletionHandler record = recorder();
+		[geocoder geocodeAddressString:@"Paris, France" completionHandler:^(NSArray *placemarks, NSError *error) {
+			CHECK(![geocoder isGeocoding]);
+			record(placemarks, error);
+		}];
+		CHECK(![geocoder isGeocoding]);
+		CHECK(g_calls == 0);
+		waitFor(1);
+		CHECK(![geocoder isGeocoding]);
+
+		// A cancelled request still gets its one call, not from inside cancelGeocode.
+		g_calls = 0;
+		[geocoder geocodeAddressString:@"Berlin, Germany" completionHandler:^(NSArray *placemarks, NSError *error) {
+			g_calls++;
+			CHECK(placemarks == nil);
+			CHECK([[error domain] isEqualToString:kCLErrorDomain] && [error code] == kCLErrorGeocodeCanceled);
+		}];
+		[geocoder cancelGeocode];
+		CHECK(![geocoder isGeocoding]);
+		CHECK(g_calls == 0);
+		waitFor(1);
+
+#ifdef DARLING
 		CLLocation *location = [[[CLLocation alloc] initWithLatitude:1.5 longitude:-2.25] autorelease];
 		CNPostalAddress *address = [[[CNMutablePostalAddress alloc] init] autorelease];
 		NSLocale *locale = [[[NSLocale alloc] initWithLocaleIdentifier:@"en_US"] autorelease];
-		CLGeocoder *geocoder = [[CLGeocoder alloc] init];
-		CHECK(![geocoder isGeocoding]);
 
 #define REQUEST(message) do { \
 		g_calls = 0; \
@@ -69,15 +98,6 @@ int main(void)
 		REQUEST(geocodePostalAddress:address completionHandler:recorder());
 		REQUEST(geocodePostalAddress:address preferredLocale:nil completionHandler:recorder());
 
-		// A cancelled request still gets its one call, not from inside cancelGeocode.
-		g_calls = 0;
-		[geocoder geocodeAddressString:@"x" completionHandler:recorder()];
-		CHECK([geocoder isGeocoding]);
-		[geocoder cancelGeocode];
-		CHECK(g_calls == 0);
-		waitFor(1);
-		CHECK(g_code == kCLErrorGeocodeCanceled);
-
 		// With nothing pending, cancel does nothing, also to the next request.
 		g_calls = 0;
 		[geocoder cancelGeocode];
@@ -94,14 +114,6 @@ int main(void)
 		[geocoder reverseGeocodeLocation:location completionHandler:cancelled];
 		[geocoder cancelGeocode];
 		waitFor(2);
-
-		// isGeocoding is already NO inside the handler.
-		g_calls = 0;
-		[geocoder geocodeAddressString:@"x" completionHandler:^(NSArray *placemarks, NSError *error) {
-			g_calls++;
-			CHECK(![geocoder isGeocoding]);
-		}];
-		waitFor(1);
 
 		// Two requests at once.
 		g_calls = 0;
@@ -142,6 +154,7 @@ int main(void)
 		[geocoder reverseGeocodeLocation:location completionHandler:recorder()];
 		[geocoder release];
 		waitFor(1);
+#endif
 	}
 
 	if (g_failures == 0)

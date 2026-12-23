@@ -54,11 +54,11 @@
         NSLog(@"CLGeocoder: geocoding is not available in Darling");
     });
 
-    // GUESS: a request made while another is pending is accepted, and each
-    // gets its own answer.
+    // Every request gets its own answer. macOS 26.7.3 did not run the handler
+    // of a second request made while one was pending; Darling does on purpose,
+    // so that no caller waits for ever.
     NSUInteger cancelCount;
     @synchronized (_internal) {
-        _internal->_pendingRequests++;
         cancelCount = _internal->_cancelCount;
     }
 
@@ -67,9 +67,7 @@
         // GUESS: kCLErrorNetwork stands for "there is no geocoding service".
         CLError code = kCLErrorNetwork;
         @synchronized (_internal) {
-            // GUESS: isGeocoding is YES until the handler is about to run.
-            _internal->_pendingRequests--;
-            // GUESS: the code of a cancelled request.
+            // The code macOS 26.7.3 gave a cancelled request.
             if (cancelCount != _internal->_cancelCount)
                 code = kCLErrorGeocodeCanceled;
         }
@@ -80,11 +78,14 @@
     });
 }
 
+// QUIRK: NO also while a request is pending, although the documentation
+// describes the property as telling whether one is in process. Evidence: a
+// public-API program on macOS 26.7.3 read NO right after a request, one run
+// loop turn later, after -cancelGeocode and inside the handler.
+// Test: corelocation_geocoder.m.
 - (BOOL)isGeocoding
 {
-    @synchronized (_internal) {
-        return _internal->_pendingRequests > 0;
-    }
+    return NO;
 }
 
 - (void)cancelGeocode
