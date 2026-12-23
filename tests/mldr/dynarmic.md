@@ -35,6 +35,10 @@ to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
 The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
 operations preserve host mappings.
 
+`dynarmic-process-vm-guest.S` copies guest memory within the process with
+Linux AArch64 `process_vm_readv` and `process_vm_writev`, including a partial
+copy and inaccessible addresses. Expect exit status 61.
+
 ## Dynamic startup
 
 Build Darling's `system_loader` and `libSystem.B.dylib` with
