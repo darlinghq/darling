@@ -42,9 +42,8 @@ typedef NS_ENUM(NSInteger, AVAudioRoutingArbitrationCategory)
 
 @property (class, nonatomic, readonly) AVAudioRoutingArbiter *sharedRoutingArbiter;
 
-// The handler is called once, later, on a global queue, with NO and an NSOSStatusErrorDomain error
-// (kAudio_UnimplementedError): no arbitration took place. Use audio as normal afterwards.
-// GUESS: what a Mac without AirPods answers is not documented; to be settled before merging.
+// The handler is called once, later, on a global queue, with NO and no error: there is nothing to
+// switch. Use audio as normal afterwards.
 - (void)beginArbitrationWithCategory:(AVAudioRoutingArbitrationCategory)category
                    completionHandler:(void (^)(BOOL defaultDeviceChanged, NSError * _Nullable error))handler
     NS_SWIFT_NAME(begin(category:completionHandler:));

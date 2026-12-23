@@ -3,9 +3,8 @@
 //
 // AVAudioRoutingArbiter, as described on its AVFAudio page
 // (https://developer.apple.com/documentation/avfaudio/avaudioroutingarbiter): one shared arbiter, a completion
-// handler called asynchronously, and leaveArbitration. That the handler reports no device change and an
-// NSOSStatusErrorDomain error is Darling's answer, having no AirPods Automatic Switching; a Mac may well
-// answer otherwise. Prints PASS, or the failures with a non-zero exit status.
+// handler called asynchronously, and leaveArbitration. That the handler reports no device change and no error
+// when there is nothing to switch is what macOS 26.7.3 does on a machine without AirPods. Prints PASS, or the failures with a non-zero exit status.
 #import <AVFAudio/AVFAudio.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -26,13 +25,15 @@ static void testArbitration(void)
 	__block BOOL ranInCall = NO;
 	__block int calls = 0;
 	__block BOOL changed = YES;
-	__block NSString* domain = nil;
+	__block BOOL failed = YES;
+	__block BOOL onMain = YES;
 	NSThread* caller = [NSThread currentThread];
 	[arbiter beginArbitrationWithCategory:AVAudioRoutingArbitrationCategoryPlayback
 	                    completionHandler:^(BOOL defaultDeviceChanged, NSError* error) {
 		ranInCall = inCall && [NSThread currentThread] == caller;
 		changed = defaultDeviceChanged;
-		domain = [error.domain copy];
+		failed = error != nil;
+		onMain = [NSThread isMainThread];
 		calls++;
 		dispatch_semaphore_signal(done);
 	}];
@@ -44,10 +45,10 @@ static void testArbitration(void)
 	CHECK(calls == 1);
 	CHECK(!ranInCall);
 	CHECK(!changed);
-	CHECK([domain isEqualToString:NSOSStatusErrorDomain]);
+	CHECK(!failed);
+	CHECK(!onMain);
 
 	[arbiter leaveArbitration];
-	[domain release];
 	dispatch_release(done);
 }
 

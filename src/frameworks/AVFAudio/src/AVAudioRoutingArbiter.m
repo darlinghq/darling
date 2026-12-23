@@ -18,7 +18,6 @@
 */
 
 #import <AVFAudio/AVAudioRoutingArbiter.h>
-#import <CoreAudio/CoreAudioTypes.h>
 #import <dispatch/dispatch.h>
 
 @implementation AVAudioRoutingArbiter
@@ -42,10 +41,11 @@
 - (void)beginArbitrationWithCategory:(AVAudioRoutingArbitrationCategory)category
                    completionHandler:(void (^)(BOOL, NSError *))handler
 {
-	// GUESS: the documentation does not say what a Mac without automatic switching answers. An error is
-	// reported because nothing was arbitrated; the domain and code are Darling's choice.
+	// QUIRK: with nothing to switch, the handler gets NO and no error, on a queue other than the main one.
+	// Not documented. Evidence: black-box observation on macOS 26.7.3, a machine without AirPods (tier 2).
+	// Test: tests/src/avfaudio_routing_arbiter.m
 	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-		handler(NO, [NSError errorWithDomain:NSOSStatusErrorDomain code:kAudio_UnimplementedError userInfo:nil]);
+		handler(NO, nil);
 	});
 }
 
