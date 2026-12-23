@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <alloca.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -691,6 +692,11 @@ int main(int argc, char ** argv)
 		return stopped && snapshotComplete ? 0 : 1;
 	}
 
+	// Two launchers that find no container must not both start one, and none may talk to a container
+	// that another is still starting: each looks again while holding the prefix's start lock.
+	int startLock = lockContainerStart();
+	pidInit = getInitProcess();
+
 	// If prefix's init is not running, start it up
 	if (pidInit == 0)
 	{
@@ -786,6 +792,7 @@ int main(int argc, char ** argv)
 			return 1;
 		}
 	}
+	unlockContainerStart(startLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
@@ -2548,6 +2555,39 @@ int chooseFsMode(void)
 	if (!recordFsMode(modes[choice - 1]))
 		exit(1);
 	return 1;
+}
+
+// Takes the lock that serializes starting the prefix's container, waiting for another launcher that
+// holds it. Returns the descriptor, or -1 if there is no lock file to be had (the start then goes on
+// without it, as before). The file stays in the prefix; the lock ends with the descriptor or the process.
+int lockContainerStart(void)
+{
+	char path[4096];
+	int fd;
+
+	snprintf(path, sizeof(path), "%s/.start.lock", prefix);
+	useInvokingIds();
+	fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+	restoreRootIds();
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+void unlockContainerStart(int fd)
+{
+	if (fd < 0)
+		return;
+	flock(fd, LOCK_UN);
+	close(fd);
 }
 
 void putInitPid(pid_t pidInit)
