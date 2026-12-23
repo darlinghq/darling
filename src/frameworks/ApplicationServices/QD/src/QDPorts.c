@@ -707,9 +707,9 @@ void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local) {
 // Only for a display of the depth of the window's pixels, whose rows the BitMap can describe.
 static Boolean gPortBitsAreScreen;
 
-// Called by the Window Manager when the classic screen starts (_HIClassicScreenBegin): there the display's memory is the one that shows
-// what the program draws, so the portBits of a window port describe it. A program of the classic launcher that has its windows on the
-// system's own (the window system composes the pixels of each window) has portBits that describe the pixels of the window.
+// Called by the Window Manager when the classic screen starts (_HIClassicScreenBegin) and by the launcher of 68k programs: the portBits of
+// a window port describe the display's memory. With windows of the window system (each composed from a buffer of its own) what the program
+// writes there is copied into the windows it falls in (screenWritesDamage); what the windows show is not read back into that memory.
 void _QDSetPortBitsAreScreen(Boolean on) {
 	gPortBitsAreScreen = on;
 }
