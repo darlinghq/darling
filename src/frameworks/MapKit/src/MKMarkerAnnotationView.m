@@ -32,6 +32,16 @@
 @synthesize subtitleVisibility = _subtitleVisibility;
 @synthesize animatesWhenAdded = _animatesWhenAdded;
 
+// Offset and size: what macOS 26.7.3 answers to a program using the public API.
+- (instancetype)initWithAnnotation:(id<MKAnnotation>)annotation reuseIdentifier:(NSString *)reuseIdentifier
+{
+    if ((self = [super initWithAnnotation:annotation reuseIdentifier:reuseIdentifier])) {
+        [self setFrameSize:NSMakeSize(40, 44.6065)];
+        self.centerOffset = CGPointMake(0, -22.3032);
+    }
+    return self;
+}
+
 - (void)dealloc
 {
     [_markerTintColor release];

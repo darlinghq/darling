@@ -417,6 +417,38 @@ static void test_convolve(void)
 		free(src.mem); free(dst.mem);
 	}
 
+	// Truncated, with a kept or full weight of zero, a pixel is 0 (see vImageConvolve.c for what is known about it).
+	{
+		Buf src = make(3, 1, 4, 0), dst = make(3, 1, 4, 0);
+		const uint8_t value[3] = { 10, 20, 90 };
+		for (size_t x = 0; x < 3; x++)
+			memset(px(&src, x, 0, 4), value[x], 4);
+		const int16_t zeroFull[3] = { -1, 0, 1 }, zeroKept[3] = { 1, -1, 1 };
+		const int16_t *k[2] = { zeroFull, zeroKept };
+		uint8_t bg[4] = { 0 };
+		for (int i = 0; i < 2; i++) {
+			CHECK(vImageConvolve_ARGB8888(&src.buf, &dst.buf, NULL, 0, 0, k[i], 1, 3, 1, bg, kvImageTruncateKernel) == kvImageNoError);
+			CHECK(px(&dst, 0, 0, 4)[1] == 0 && px(&dst, 1, 0, 4)[1] == 80 && px(&dst, 2, 0, 4)[1] == 0);
+		}
+		// Apple's order (probe G-XM55): the temp buffer query still wants an edge style, and an empty destination
+		// succeeds without a kernel.
+		CHECK(vImageConvolve_ARGB8888(&src.buf, &dst.buf, NULL, 0, 0, zeroFull, 1, 3, 1, bg, kvImageGetTempBufferSize) == kvImageInvalidEdgeStyle);
+		vImage_Buffer empty = { NULL, 0, 0, 0 };
+		CHECK(vImageConvolve_ARGB8888(&src.buf, &empty, NULL, 0, 0, NULL, 3, 3, 1, bg, kvImageEdgeExtend) == kvImageNoError);
+		// A NULL kernel is reported before the missing edge style, and a region that is too wide before both.
+		CHECK(vImageConvolve_ARGB8888(&src.buf, &dst.buf, NULL, 0, 0, NULL, 1, 3, 1, bg, kvImageNoFlags) == kvImageNullPointerArgument);
+		Buf wide = make(4, 1, 4, 0);
+		CHECK(vImageConvolve_ARGB8888(&src.buf, &wide.buf, NULL, 0, 0, NULL, 1, 3, 1, bg, kvImageNoFlags) == kvImageRoiLargerThanInputBuffer);
+		free(wide.mem);
+		// The truncated sum is rescaled first: 1 * 3 / 2 = 1, then (1 + 3 / 2) / 3 = 0 (exact rounding would give 1).
+		const int16_t ones[3] = { 1, 1, 1 };
+		for (size_t x = 0; x < 3; x++)
+			memset(px(&src, x, 0, 4), x == 0, 4);
+		CHECK(vImageConvolve_ARGB8888(&src.buf, &dst.buf, NULL, 0, 0, ones, 1, 3, 3, bg, kvImageTruncateKernel) == kvImageNoError);
+		CHECK(px(&dst, 0, 0, 4)[1] == 0);
+		free(src.mem); free(dst.mem);
+	}
+
 	// Documented errors.
 	{
 		Buf src = make(4, 4, 4, 0), dst = make(4, 4, 4, 0), bigDst = make(5, 4, 4, 0);

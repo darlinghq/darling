@@ -1,7 +1,8 @@
 // CFLAGS: -framework Foundation -framework LocalAuthentication -framework Security
 //
-// LAContext (LocalAuthentication). The contract part follows the public documentation and was not
-// run on macOS; build it there with -DCONTRACT_ONLY, which leaves out what states Darling's choices.
+// LAContext (LocalAuthentication). The contract part follows the public documentation and what
+// macOS 26.7.3 was seen to do; build it there with -DCONTRACT_ONLY, which leaves out what states
+// Darling's choices and shows no password dialog.
 // Prints OK, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <LocalAuthentication/LocalAuthentication.h>
@@ -121,8 +122,8 @@ static SecAccessControlRef newAccessControl(void)
 	return control;
 }
 
-// A nil or empty reason raises; the reply counts as one too many if it comes.
-static void expectReasonRejected(int line, void (^evaluate)(Reply reply))
+// The call raises; a reply counts as one too many if it comes.
+static void expectRejected(int line, void (^evaluate)(Reply reply))
 {
 	@try {
 		evaluate(^(BOOL success, NSError *error) {
@@ -143,10 +144,10 @@ static void expectReasonsRejected(int line, LAContext *context, SecAccessControl
 	NSString *const reasons[] = { nil, @"" };
 	for (int i = 0; i < 2; i++) {
 		NSString *reason = reasons[i];
-		expectReasonRejected(line, ^(Reply reply) {
+		expectRejected(line, ^(Reply reply) {
 			[context evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:reply];
 		});
-		expectReasonRejected(line, ^(Reply reply) {
+		expectRejected(line, ^(Reply reply) {
 			[context evaluateAccessControl:control operation:LAAccessControlOperationUseItem localizedReason:reason reply:reply];
 		});
 	}
@@ -207,6 +208,19 @@ static void contractChecks(void)
 	LAContext *fresh = newContext();
 	expectReasonsRejected(__LINE__, fresh, control);
 	[fresh release];
+	// QUIRK: an unknown policy raises, in both methods.
+	static const int unknown[] = { -1, 0, 5, 1000 };
+	for (size_t i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++) {
+		LAPolicy policy = (LAPolicy)unknown[i];
+		LAContext *context = newContext();
+		expectRejected(__LINE__, ^(Reply reply) {
+			[context canEvaluatePolicy:policy error:NULL];
+		});
+		expectRejected(__LINE__, ^(Reply reply) {
+			[context evaluatePolicy:policy localizedReason:@"test" reply:reply];
+		});
+		[context release];
+	}
 #ifndef CONTRACT_ONLY
 	// GUESS: the exception comes before the reply for an invalidated context.
 	expectReasonsRejected(__LINE__, invalid, control);
@@ -251,9 +265,9 @@ static void policyChecks(void)
 	[first release];
 	[second release];
 
-	// Every policy fails. The context may be released while the reply is pending.
+	// Every known policy fails. The context may be released while the reply is pending.
 	static const struct { int policy; int code; } policies[] = {
-		{ 1, -6 }, { 2, -5 }, { 0, -1 }, { 3, -1 }, { 4, -1 }, { 999, -1 }, { -1, -1 },
+		{ 1, -6 }, { 2, -5 }, { 3, -11 }, { 4, -6 },
 	};
 	for (size_t i = 0; i < sizeof(policies) / sizeof(policies[0]); i++) {
 		LAPolicy policy = (LAPolicy)policies[i].policy;

@@ -31,6 +31,7 @@
 //   the two differ; this uses dest->rowBytes.
 
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,29 +66,6 @@ static vImage_Error unpack(const vImage_Buffer *src, const vImage_Buffer *dest, 
         }
     }
     return kvImageNoError;
-}
-
-// The 8x8 Bayer matrix, the noise of the ordered dithers.
-static const uint8_t bayer[8][8] = {
-    {  0, 32,  8, 40,  2, 34, 10, 42 }, { 48, 16, 56, 24, 50, 18, 58, 26 },
-    { 12, 44,  4, 36, 14, 46,  6, 38 }, { 60, 28, 52, 20, 62, 30, 54, 22 },
-    {  3, 35, 11, 43,  1, 33,  9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
-    { 15, 47,  7, 39, 13, 45,  5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 },
-};
-
-// gaussian: noise of standard deviation 1/8 step, in 128ths, by Bayer rank (the upper half mirrors it)
-static const uint8_t gaussian[32] = {
-    25, 32, 36, 38, 40, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53,
-    54, 54, 55, 56, 57, 57, 58, 59, 59, 60, 61, 61, 62, 62, 63, 64,
-};
-
-// The noise an ordered dither adds to a pixel before rounding down, in 128ths of a step. Uniform noise here leaves
-// round-to-nearest 9%, 15% and 11% more often than Apple's does at 1, 2 and 4 bit (8% to 13% was measured on #4673).
-static unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y) {
-    unsigned rank = bayer[y & 7][x & 7];
-    if ((dither & kvImageConvert_OrderedNoiseShapeMask) == kvImageConvert_OrderedUniformBlue)
-        return 2 * rank + 1;
-    return rank < 32 ? gaussian[rank] : 128 - gaussian[63 - rank];
 }
 
 // QUIRK: only the low 28 bits of `dither` choose the method (negative values with a valid method are accepted); an
