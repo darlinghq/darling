@@ -1,9 +1,10 @@
-// CFLAGS: -framework CoreFoundation -framework NetFS
+// CFLAGS: -DDARLING=1 -framework CoreFoundation -framework NetFS
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The NetFS functions that the framework headers declare. Darling cannot mount
-// network volumes, so these are Darling's answers, not macOS's: a Mac with a
-// reachable server would mount it.
+// network volumes, so the checks under DARLING state Darling's answers, not
+// macOS's. A Mac gets only the string conversion, which mounts nothing and
+// shows no dialog.
 
 #include <NetFS/NetFS.h>
 #include <NetFS/NetFSPlugin.h>
@@ -18,6 +19,11 @@ static int failures;
 
 int main(void)
 {
+	char *string = NetFSCFStringtoCString(CFSTR("share"));
+	CHECK(string != NULL && strcmp(string, "share") == 0);
+	free(string);
+
+#ifdef DARLING
 	CFURLRef url = CFURLCreateWithString(NULL, CFSTR("smb://server.invalid/share"), NULL);
 
 	CFArrayRef mountpoints = (CFArrayRef) 1;
@@ -39,10 +45,6 @@ int main(void)
 	CHECK(NetFSMountURLProbe(CFSTR("server.invalid")) == NULL);
 	CHECK(NetFSCopyURLForRemountingVolume(url) == NULL);
 
-	char *string = NetFSCFStringtoCString(CFSTR("share"));
-	CHECK(string != NULL && strcmp(string, "share") == 0);
-	free(string);
-
 	void *object = (void *) 1;
 	CHECK(NetFS_CreateInterface(NULL, NULL) == NULL);
 	REFIID iid = { 0 };
@@ -52,6 +54,7 @@ int main(void)
 	CHECK(NetFSInterface_Release(NULL) == 0);
 
 	CFRelease(url);
+#endif
 	if (!failures)
 		printf("PASS\n");
 	return failures;
