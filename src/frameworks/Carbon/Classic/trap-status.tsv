@@ -1335,7 +1335,7 @@ LAddColumn	darling
 LAddRow	darling
 LDelColumn	darling
 LDelRow	darling
-LNew	darling	List Manager over Darling's ListManager; the standard list definition (0) is Darling's, any other ID is the program's LDEF resource (classic_lists.c)	fn=classic_LNew ptrs=none
+LNew	darling	List Manager over Darling's ListManager; the standard list definition (0) is Darling's, any other ID is the program's LDEF resource (classic_lists.c, _HISetClassicListDefinitions)	ptrs=none
 LDispose	darling
 LDraw	darling
 LSetDrawingMode	darling
