@@ -32,4 +32,26 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_refreshStateChanged;
 @end
 
+@interface UICollectionViewLayout (UIKitScrolling)
+- (void)_setCollectionView:(nullable UICollectionView *)collectionView;
+/* Self-sizing: whether the item's size is an estimate, and the size its cell
+ * asked for. */
+- (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)indexPath;
+- (void)_forgetPreferredSizes;
+/* Sideways scrolling inside a section; returns what is left of delta. */
+- (CGPoint)_consumeScrollDelta:(CGPoint)delta atPoint:(CGPoint)point;
+/* The class registered for a decoration view kind. */
+- (nullable Class)_decorationClassForKind:(NSString *)kind;
+@end
+
+@interface UICollectionViewUpdateItem (UIKitScrolling)
+- (instancetype)_initWithBefore:(nullable NSIndexPath *)before after:(nullable NSIndexPath *)after
+                         action:(UICollectionUpdateAction)action;
+@end
+
+@interface UICollectionView (UIKitScrolling)
+- (void)_layoutInvalidated;
+@end
+
 NS_ASSUME_NONNULL_END

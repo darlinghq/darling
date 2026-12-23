@@ -42,7 +42,43 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
+        src/UISwitch.m
+        src/UISlider.m
+        src/UIStepper.m
+        src/UISegmentedControl.m
+        src/UIProgressView.m
+        src/UIActivityIndicatorView.m
+        src/UIPageControl.m
+        src/UIPickerView.m
+        src/UIDatePicker.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
+        src/UIInteraction.m
+        src/UIDragAndDrop.m
+        src/UIEditMenus.m
+        src/UIInteractionExtras.m
         src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UIListContent.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -69,3 +105,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()

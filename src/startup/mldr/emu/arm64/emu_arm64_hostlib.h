@@ -12,8 +12,10 @@
 struct emu_arm64_vm;
 struct darling_emu_arm64_state;
 
-typedef bool (*emu_arm64_hostlib_callback)(const struct darling_emu_arm64_state* caller, uintptr_t entry,
-	const uint64_t args[3], uint64_t* result);
+// Runs guest code from host code on the thread of the guest call `caller`: from call->pc, with the registers and the
+// stack pointer of `call` (below caller's stack), until it returns; call then holds the registers it returned with.
+typedef bool (*emu_arm64_hostlib_callback)(const struct darling_emu_arm64_state* caller,
+	struct darling_emu_arm64_state* call);
 
 uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t name);
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t name);

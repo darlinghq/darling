@@ -204,10 +204,39 @@ static const struct emu_hl_func funcs[] = {
 	{ "wl_proxy_wrapper_destroy", 89, 0, 0 },
 };
 
+static const struct emu_hl_type_layout arm64_types[] = {
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 24, 8 }, { 8, 8 },
+	{ 0, 0 }, { 4, 4 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 1, 1 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 4, 4 }, { 8, 8 }, { 8, 8 },
+	{ 40, 8 }, { 8, 8 }, { 24, 8 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 16, 8 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+};
+static const uint32_t arm64_field_offsets[] = {
+	0, 64, 128, 0, 64, 128, 0, 64, 96, 128, 192, 256,
+	0, 64, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
+	[36] = true, // wl_log_set_handler_client
+};
+static const struct emu_hl_layout darwin_arm64 = {
+	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,
+};
+
 const struct emu_hl_library emu_hl_lib_wayland_client = {
 	"wayland_client", "libwayland-client.so.0",
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
 	named, 0,
+	&darwin_arm64,
 };
