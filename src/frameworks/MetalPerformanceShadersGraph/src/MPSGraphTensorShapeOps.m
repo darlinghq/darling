@@ -25,6 +25,7 @@
 // a constant or a fed tensor.
 
 #import "MPSGraphKernel.h"
+#import "MPSGraphSlice.h"
 #import <MetalPerformanceShadersGraph/MPSGraphMemoryOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphTensorShapeOps.h>
 
@@ -354,17 +355,9 @@ static BOOL encodeTranspose(MPSGraphEncoder *encoder, MPSGraphOperation *op, con
 
 // ---- slice ----
 
-typedef struct SliceGeometry {
-    int32_t rank;              // rank before squeezing
-    int64_t start[MPSGRAPH_MAX_RANK];
-    int64_t step[MPSGRAPH_MAX_RANK];
-    int64_t length[MPSGRAPH_MAX_RANK];
-    BOOL squeeze[MPSGRAPH_MAX_RANK];
-} SliceGeometry;
-
 // Strided-slice semantics: starts/ends/strides per dimension (negative indices count from the
 // end and are clamped), masks ignore a start or end, squeezed dimensions are dropped.
-static BOOL sliceGeometry(MPSGraphOperation *op, const MPSGraphTypeInfo *in, SliceGeometry *g, NSError **error)
+BOOL MPSGraphSliceGeometry(MPSGraphOperation *op, const MPSGraphTypeInfo *in, SliceGeometry *g, NSError **error)
 {
     NSArray<NSNumber *> *starts = attributeArray(op, @"starts");
     NSArray<NSNumber *> *ends = attributeArray(op, @"ends");
@@ -430,7 +423,7 @@ static BOOL inferSlice(MPSGraphOperation *op, const MPSGraphTypeInfo *inputs, NS
         return YES;
     }
     SliceGeometry g;
-    if (!sliceGeometry(op, in, &g, error))
+    if (!MPSGraphSliceGeometry(op, in, &g, error))
         return NO;
     MPSGraphTypeInfo type = MPSGraphTypeMake(in->dataType, 0, NULL);
     for (int32_t d = 0; d < in->rank; d++) {
@@ -446,7 +439,7 @@ static BOOL encodeSlice(MPSGraphEncoder *encoder, MPSGraphOperation *op, const M
 {
     const MPSGraphTypeInfo *in = &inputs[0].type;
     SliceGeometry g;
-    if (!sliceGeometry(op, in, &g, error))
+    if (!MPSGraphSliceGeometry(op, in, &g, error))
         return NO;
     int64_t inStrides[MPSGRAPH_MAX_RANK], srcStrides[MPSGRAPH_MAX_RANK], dstStrides[MPSGRAPH_MAX_RANK];
     MPSGraphPackedStrides(in, inStrides);
@@ -898,22 +891,22 @@ static BOOL encodeCoordinate(MPSGraphEncoder *encoder, MPSGraphOperation *op, co
 }
 
 static const MPSGraphKernel kShapeKernels[] = {
-    { "reshape", MPSGraphKernelAliasesInput, inferReshape, NULL, NULL, NULL },
-    { "squeeze", MPSGraphKernelAliasesInput, inferSqueeze, NULL, NULL, NULL },
-    { "expandDims", MPSGraphKernelAliasesInput, inferExpandDims, NULL, NULL, NULL },
-    { "flatten2D", MPSGraphKernelAliasesInput, inferFlatten2D, NULL, NULL, NULL },
-    { "reinterpretCast", MPSGraphKernelAliasesInput, inferReinterpretCast, NULL, NULL, NULL },
-    { "cast", 0, inferCast, encodeCast, NULL, NULL },
-    { "transpose", 0, inferTranspose, encodeTranspose, NULL, NULL },
-    { "slice", 0, inferSlice, encodeSlice, NULL, NULL },
-    { "concat", 0, inferConcat, encodeConcat, NULL, NULL },
-    { "stack", 0, inferStack, encodeStack, NULL, NULL },
-    { "split", 0, inferSplit, encodeSplit, NULL, NULL },
-    { "tile", 0, inferTile, encodeTile, NULL, NULL },
-    { "broadcast", 0, inferBroadcast, encodeBroadcast, NULL, NULL },
-    { "reverse", 0, inferReverse, encodeReverse, NULL, NULL },
-    { "shapeOf", MPSGraphKernelHostOutputs, inferShapeOf, encodeShapeOf, NULL, NULL },
-    { "coordinate", 0, inferCoordinate, encodeCoordinate, NULL, NULL },
+    { "reshape", MPSGraphKernelAliasesInput, inferReshape, NULL, NULL, NULL, NULL },
+    { "squeeze", MPSGraphKernelAliasesInput, inferSqueeze, NULL, NULL, NULL, NULL },
+    { "expandDims", MPSGraphKernelAliasesInput, inferExpandDims, NULL, NULL, NULL, NULL },
+    { "flatten2D", MPSGraphKernelAliasesInput, inferFlatten2D, NULL, NULL, NULL, NULL },
+    { "reinterpretCast", MPSGraphKernelAliasesInput, inferReinterpretCast, NULL, NULL, NULL, NULL },
+    { "cast", 0, inferCast, encodeCast, NULL, NULL, NULL },
+    { "transpose", 0, inferTranspose, encodeTranspose, NULL, NULL, NULL },
+    { "slice", 0, inferSlice, encodeSlice, NULL, NULL, NULL },
+    { "concat", 0, inferConcat, encodeConcat, NULL, NULL, NULL },
+    { "stack", 0, inferStack, encodeStack, NULL, NULL, NULL },
+    { "split", 0, inferSplit, encodeSplit, NULL, NULL, NULL },
+    { "tile", 0, inferTile, encodeTile, NULL, NULL, NULL },
+    { "broadcast", 0, inferBroadcast, encodeBroadcast, NULL, NULL, NULL },
+    { "reverse", 0, inferReverse, encodeReverse, NULL, NULL, NULL },
+    { "shapeOf", MPSGraphKernelHostOutputs, inferShapeOf, encodeShapeOf, NULL, NULL, NULL },
+    { "coordinate", 0, inferCoordinate, encodeCoordinate, NULL, NULL, NULL },
 };
 MPSGRAPH_REGISTER_KERNELS(kShapeKernels)
 

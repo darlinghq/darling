@@ -146,7 +146,7 @@ static BOOL encodeMatMul(MPSGraphEncoder *encoder, MPSGraphOperation *op, const 
 }
 
 static const MPSGraphKernel kMatMulKernels[] = {
-    { "matrixMultiplication", 0, inferMatMul, encodeMatMul, NULL, NULL },
+    { "matrixMultiplication", 0, inferMatMul, encodeMatMul, NULL, NULL, NULL },
 };
 MPSGRAPH_REGISTER_KERNELS(kMatMulKernels)
 

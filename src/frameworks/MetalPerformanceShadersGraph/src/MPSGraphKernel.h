@@ -96,6 +96,13 @@ typedef NS_OPTIONS(uint32_t, MPSGraphKernelFlags) {
     MPSGraphKernelMustBeFed = 1u << 3,
 };
 
+// Automatic differentiation: adds to the graph the operations that turn the gradients of an
+// operation's outputs (one entry per output, NSNull where nothing depends on that output) into the
+// gradients of its inputs (one entry per input, NSNull for an input the outputs do not depend on).
+// Gradients have the shape and data type of their tensor. nil with *error set on failure.
+typedef NSArray * _Nullable (*MPSGraphGradientFunction)(MPSGraph *graph, MPSGraphOperation *op,
+                                                        NSArray *outputGradients, NSError **error);
+
 typedef struct MPSGraphKernel {
     const char *name;
     MPSGraphKernelFlags flags;
@@ -104,6 +111,9 @@ typedef struct MPSGraphKernel {
     MPSGraphProvideFunction _Nullable provide;
     // Kernel-specific data, e.g. the MPSGraphElementwiseOp a shared elementwise kernel computes.
     const void * _Nullable data;
+    // Optional; the operations of the other categories are differentiated by
+    // MPSGraphAutomaticDifferentiation.m itself.
+    MPSGraphGradientFunction _Nullable gradient;
 } MPSGraphKernel;
 
 // Registers kernels; the table must stay valid for the life of the process. A name registered
