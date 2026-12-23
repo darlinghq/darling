@@ -11,6 +11,11 @@ remove_sdk_framework(AppleSRP
     PRIVATE
 )
 
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND NOT CMAKE_C_COMPILER_VERSION VERSION_LESS "15")
+	# K&R definitions in the vendored SRP library are valid in gnu99, which it is built with
+	add_compile_options(-Wno-deprecated-non-prototype)
+endif()
+
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 
@@ -58,7 +63,7 @@ add_framework(AppleSRP
         ${libsrp_sources}
 
     LINK_FLAGS
-        "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/AppleSRP.exp"
+        "\"-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/AppleSRP.exp\""
 
     DEPENDENCIES
         system

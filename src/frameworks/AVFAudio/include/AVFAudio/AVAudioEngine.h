@@ -23,11 +23,29 @@
 #import <Foundation/Foundation.h>
 #import <AVFAudio/AVAudioTypes.h>
 
-@class AVAudioNode, AVAudioInputNode, AVAudioOutputNode, AVAudioMixerNode, AVAudioFormat;
+@class AVAudioNode, AVAudioInputNode, AVAudioOutputNode, AVAudioMixerNode, AVAudioFormat, AVAudioPCMBuffer;
 
 NS_ASSUME_NONNULL_BEGIN
 
 extern NSString *const AVAudioEngineConfigurationChangeNotification;
+
+typedef NS_ENUM(OSStatus, AVAudioEngineManualRenderingError) {
+	AVAudioEngineManualRenderingErrorInvalidMode = -80800,
+	AVAudioEngineManualRenderingErrorInitialized = -80801,
+	AVAudioEngineManualRenderingErrorNotRunning = -80802
+};
+
+typedef NS_ENUM(NSInteger, AVAudioEngineManualRenderingStatus) {
+	AVAudioEngineManualRenderingStatusError = -1,
+	AVAudioEngineManualRenderingStatusSuccess = 0,
+	AVAudioEngineManualRenderingStatusInsufficientDataFromInputNode = 1,
+	AVAudioEngineManualRenderingStatusCannotDoInCurrentContext = 2
+};
+
+typedef NS_ENUM(NSInteger, AVAudioEngineManualRenderingMode) {
+	AVAudioEngineManualRenderingModeOffline = 0,
+	AVAudioEngineManualRenderingModeRealtime = 1
+};
 
 @interface AVAudioEngine : NSObject
 {
@@ -55,6 +73,18 @@ extern NSString *const AVAudioEngineConfigurationChangeNotification;
 - (void)pause;
 - (void)stop;
 - (void)reset;
+
+- (BOOL)enableManualRenderingMode:(AVAudioEngineManualRenderingMode)mode format:(AVAudioFormat *)pcmFormat
+	maximumFrameCount:(AVAudioFrameCount)maximumFrameCount error:(NSError **)outError;
+- (void)disableManualRenderingMode;
+- (AVAudioEngineManualRenderingStatus)renderOffline:(AVAudioFrameCount)numberOfFrames
+	toBuffer:(AVAudioPCMBuffer *)buffer error:(NSError **)outError __attribute__((swift_error(nonnull_error)));
+
+@property (readonly, nonatomic) BOOL isInManualRenderingMode;
+@property (readonly, nonatomic) AVAudioEngineManualRenderingMode manualRenderingMode;
+@property (readonly, nonatomic) AVAudioFormat *manualRenderingFormat;
+@property (readonly, nonatomic) AVAudioFrameCount manualRenderingMaximumFrameCount;
+@property (readonly, nonatomic) AVAudioFramePosition manualRenderingSampleTime;
 
 @end
 

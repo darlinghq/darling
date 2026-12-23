@@ -22,12 +22,15 @@
 	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
 #define COMMONPANELS FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels"
 
+#define SPEECHSYNTHESIS \
+	FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis"
+
 #define N(a) (sizeof a / sizeof a[0])
 
 static const char *const libc[] = { LIBSYSTEM };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
 static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
-	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS };
+	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS, SPEECHSYNTHESIS };
 static const char *const carboncore[] = { CARBONCORE };
 static const char *const hiservices[] = { HISERVICES };
 static const char *const ats[] = { ATS };
@@ -51,10 +54,14 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "AppearanceLib", toolbox, N(toolbox) },
 	{ "DisplayLib", toolbox, N(toolbox) },
 	{ "NetSprocketLib", carboncore, N(carboncore) },
+	{ "DriverServicesLib", carboncore, N(carboncore) },
+	{ "NameRegistryLib", carboncore, N(carboncore) },
+	{ "PCILib", carboncore, N(carboncore) },
 	{ "ControlsLib", toolbox, N(toolbox) },
 	{ "WindowsLib", toolbox, N(toolbox) },
 	{ "DragLib", toolbox, N(toolbox) },
 	{ "SoundLib", toolbox, N(toolbox) },
+	{ "SpeechLib", toolbox, N(toolbox) },
 	{ "ContextualMenu", toolbox, N(toolbox) },
 	{ "UnicodeConverter", carboncore, N(carboncore) },
 	{ "TextCommon", carboncore, N(carboncore) },
@@ -129,8 +136,7 @@ static void test_shape(void)
 
 static void test_missing(void)
 {
-	static const char *const names[] = { "NameRegistryLib",
-		"ICAp;InternetConfigLib", "NoSuchLib",
+	static const char *const names[] = { "ICAp;InternetConfigLib", "NoSuchLib",
 		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer library and names that RAVE is not imported by */
 		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator" };
 	size_t i;

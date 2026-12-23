@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const MLMediaObjectAlbumKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectArtistKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectBitRateKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectChannelCountKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectCommentsKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectDurationKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectGenreKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectKeywordsKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectKindKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectProtectedKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectResolutionStringKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectSampleRateKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaObjectTrackNumberKey API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+
 @interface MLMediaObject : NSObject
 
 @end

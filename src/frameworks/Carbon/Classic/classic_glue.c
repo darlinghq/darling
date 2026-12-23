@@ -73,10 +73,10 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_DEF_PROC = 126, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
-/* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
-static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; uint8_t bits[14]; bool held; } *aliases;
+/* kind, def_proc and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
+static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, ref_con; uint8_t bits[14]; bool held; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -116,6 +116,7 @@ static void copy_record(struct alias *a)
 		memcpy((uint8_t *)a->storage + RECORD_PORT_BITS, held, sizeof held);
 	map_next_window(a);
 	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+	a->def_proc = classic_get32((const uint8_t *)a->storage + RECORD_DEF_PROC);
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 	if (!a->held)
 		memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
@@ -222,13 +223,19 @@ void classic_alias_before(void)
 	for (i = 0; alias_ops && i < classic_alias_count; i++) {
 		struct alias *a = &aliases[i];
 		uint16_t kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+		uint32_t def_proc = classic_get32((const uint8_t *)a->storage + RECORD_DEF_PROC);
 		uint32_t ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 
 		if (kind != a->kind)
 			alias_ops->set_window_kind(a->window, (int16_t)kind);
 		if (ref_con != a->ref_con)
 			alias_ops->set_ref_con(a->window, (int32_t)ref_con);
+		/* windowDefProc: Darling's window has no definition function of its own behind the field, so the application's handle
+		   is only stored, for the application to read back */
+		if (def_proc != a->def_proc)
+			classic_put32((uint8_t *)a->window + RECORD_DEF_PROC, def_proc);
 		a->kind = kind;
+		a->def_proc = def_proc;
 		a->ref_con = ref_con;
 		/* portBits is where the window's port draws: a BitMap that the program stores there (a program that draws a glyph or a shape off screen
 		   does, with no call) is what SetPortBits makes, and the window's own BitMap stored back is the window's again (Inside Macintosh:

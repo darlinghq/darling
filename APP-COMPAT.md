@@ -44,8 +44,6 @@ darling shell /tmp/appkit-app-api-compat
 - `AVPictureInPictureController` and its delegate protocol are not declared yet.
 - The CoreImage additions are declarations over Darling's stub-forwarding
   CIImage and CIContext classes; they compile but do nothing at run time.
-- `NSSound` playback is unimplemented, so `-sound:didFinishPlaying:` is never
-  sent; the delegate is only stored.
 
 ## Provenance
 

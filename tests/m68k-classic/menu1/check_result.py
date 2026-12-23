@@ -14,11 +14,11 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 40:
-    bad.append("the result record is %d bytes, not 40 (the application did not reach its end)" % len(data))
+if len(data) != 44:
+    bad.append("the result record is %d bytes, not 44 (the application did not reach its end)" % len(data))
 else:
-    magic, mid, count, f0, f_dis2, f_clr3, f_en2, mark, text_ok, icon, handle_eq, id2_eq, title_ok, flash, hstate = struct.unpack(
-        ">4sHHIIIIHHHHHHHH", data[:40])
+    magic, mid, count, f0, f_dis2, f_clr3, f_en2, mark, text_ok, icon, handle_eq, id2_eq, title_ok, flash, hstate, items_ok = struct.unpack(
+        ">4sHHIIIIHHHHHHHHH", data[:42])
     if magic != b"MEN1":
         bad.append("bad magic %r" % magic)
     if mid != 128:
@@ -47,6 +47,8 @@ else:
         bad.append("menuData of the record is not the title")
     if hstate != 0xC0:
         bad.append("HGetState of a handle after HPurge and HLock is 0x%02x, not 0xC0 (the purgeable and the lock bit)" % hstate)
+    if items_ok != 1:
+        bad.append("menuData does not list the items (text, icon, keyboard equivalent, mark, style) and the closing zero")
     if flash != 3:
         bad.append("MenuFlash after SetMenuFlash(3) is %d" % flash)
 if bad:

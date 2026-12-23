@@ -20,6 +20,22 @@
 #import <Contacts/CNSocialProfile.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNSocialProfileServiceFacebook = @"Facebook";
+NSString * const CNSocialProfileServiceFlickr = @"Flickr";
+NSString * const CNSocialProfileServiceGameCenter = @"Game Center";
+NSString * const CNSocialProfileServiceKey = @"service";
+NSString * const CNSocialProfileServiceLinkedIn = @"LinkedIn";
+NSString * const CNSocialProfileServiceMySpace = @"MySpace";
+NSString * const CNSocialProfileServiceSinaWeibo = @"SinaWeibo";
+NSString * const CNSocialProfileServiceTencentWeibo = @"TencentWeibo";
+NSString * const CNSocialProfileServiceTwitter = @"Twitter";
+NSString * const CNSocialProfileServiceYelp = @"Yelp";
+NSString * const CNSocialProfileURLStringKey = @"urlString";
+NSString * const CNSocialProfileUserIdentifierKey = @"userIdentifier";
+NSString * const CNSocialProfileUsernameKey = @"username";
+
 @implementation CNSocialProfile
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
