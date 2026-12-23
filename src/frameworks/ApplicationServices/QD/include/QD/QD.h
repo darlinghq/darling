@@ -484,6 +484,24 @@ void InvokeQDRectUPP(GrafVerb verb, const Rect *r, QDRectUPP userUPP);
 void InvokeQDRgnUPP(GrafVerb verb, RgnHandle rgn, QDRgnUPP userUPP);
 void InvokeQDPolyUPP(GrafVerb verb, PolyHandle poly, QDPolyUPP userUPP);
 void InvokeQDLineUPP(Point newPt, QDLineUPP userUPP);
+QDTextUPP NewQDTextUPP(QDTextProcPtr userRoutine);
+void DisposeQDTextUPP(QDTextUPP userUPP);
+void InvokeQDTextUPP(short byteCount, const void *textBuf, Point numer, Point denom, QDTextUPP userUPP);
+QDRRectUPP NewQDRRectUPP(QDRRectProcPtr userRoutine);
+void DisposeQDRRectUPP(QDRRectUPP userUPP);
+void InvokeQDRRectUPP(GrafVerb verb, const Rect *r, short ovalWidth, short ovalHeight, QDRRectUPP userUPP);
+QDOvalUPP NewQDOvalUPP(QDOvalProcPtr userRoutine);
+void DisposeQDOvalUPP(QDOvalUPP userUPP);
+void InvokeQDOvalUPP(GrafVerb verb, const Rect *r, QDOvalUPP userUPP);
+QDArcUPP NewQDArcUPP(QDArcProcPtr userRoutine);
+void DisposeQDArcUPP(QDArcUPP userUPP);
+void InvokeQDArcUPP(GrafVerb verb, const Rect *r, short startAngle, short arcAngle, QDArcUPP userUPP);
+QDCommentUPP NewQDCommentUPP(QDCommentProcPtr userRoutine);
+void DisposeQDCommentUPP(QDCommentUPP userUPP);
+void InvokeQDCommentUPP(short kind, short dataSize, Handle dataHandle, QDCommentUPP userUPP);
+QDPutPicUPP NewQDPutPicUPP(QDPutPicProcPtr userRoutine);
+void DisposeQDPutPicUPP(QDPutPicUPP userUPP);
+void InvokeQDPutPicUPP(const void *dataPtr, short byteCount, QDPutPicUPP userUPP);
 
 /* Black and white cursors (32-bit only) */
 #pragma pack(push, 2)
