@@ -949,7 +949,6 @@ module Darwin [system] [extern_c] {
   exclude header "IOKit/hid/IOHIDAnalytics.h"
   exclude header "IOKit/hid/IOHIDBase.h"
   exclude header "IOKit/hid/IOHIDConnectionFilter.h"
-  exclude header "IOKit/hid/IOHIDConnectionFilterPlugin.h"
   exclude header "IOKit/hid/IOHIDConsumer.h"
   exclude header "IOKit/hid/IOHIDDebug.h"
   exclude header "IOKit/hid/IOHIDDebugTrace.h"
