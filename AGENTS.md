@@ -634,6 +634,13 @@ against the headers of the SDK and the frameworks.
   argument order. Do not add helpers of our own, even if they look like they
   belong there. Put them in a private header, or under `#ifdef DARLING` if
   Darling's own code needs them there.
+- **Do not redeclare another framework's protocol.** Import the framework that
+  owns it, or, if that would be an upward or cyclic dependency (Section 2),
+  forward-declare it with `@protocol Name;`. Without modules, clang ignores
+  the second definition, and in SDK headers it does so without a warning. With
+  modules, and so in Swift, a copy that differs from the original, such as an
+  empty one, fails with "has different definitions in different modules" once
+  both frameworks are imported and the protocol is used.
 - **Give newer API its availability.** The default deployment target is macOS
   11.0, but Foundation, CoreFoundation and most of Cocotron are compiled for
   10.10. A declaration that uses a type from a later version needs its own
