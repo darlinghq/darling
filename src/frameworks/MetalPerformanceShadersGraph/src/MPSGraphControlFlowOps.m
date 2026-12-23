@@ -384,6 +384,20 @@ MPSGRAPH_REGISTER_KERNELS(kControlFlowKernels)
 
 @end
 
+// QUIRK: an assignment made inside a block of an if operation runs only when a value the block
+// returns depends on it through a control dependency (or when the run names it as a target
+// operation); otherwise the variable keeps its value. Evidence: black-box observation on macOS 27.3
+// arm64 (tier 2). macOS also drops it when the dependent value is a constant, and treats loop
+// bodies differently again; neither is replicated. Test: test_quirk_if_block_drops_assignments.
+static void dropBranchAssignments(MPSGraphRegionBuilder *region)
+{
+    for (NSUInteger i = region->targets.count; i > 0; i--) {
+        const MPSGraphKernel *kernel = MPSGraphOperationKernel(region->targets[i - 1]);
+        if (kernel != NULL && (kernel->flags & MPSGraphKernelSideEffect))
+            [region->targets removeObjectAtIndex:i - 1];
+    }
+}
+
 static MPSGraphTensor *argumentLike(MPSGraph *graph, MPSGraphTensor *tensor)
 {
     return [graph _tensorWithKernel:"controlArgument" inputs:@[] attributes:@{ @"type": typeRecord(tensor) } name:nil];
@@ -478,6 +492,7 @@ static NSArray<MPSGraphTensor *> *addControl(MPSGraph *graph, const char *kernel
         [results addObject:values ?: @[]];
         MPSGraphRegionBuilder *region = [[MPSGraphRegionBuilder alloc] initWithOperations:[self _operationsFrom:start]
                                                                                   results:results.lastObject];
+        dropBranchAssignments(region);
         [regions addObject:region];
         [region release];
     }

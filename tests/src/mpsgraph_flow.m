@@ -85,11 +85,11 @@ static void testIf(void)
         for (int i = 0; i < 3; i++)
             CHECK(got[i] == (taken ? xv[i] * xv[i] : -xv[i]));
     }
-    // the assignment in the taken branch ran once
+    // the assignment in the taken branch did not run: test_quirk_if_block_drops_assignments
     NSDictionary *results = [graph runWithFeeds:@{} targetTensors:@[ [graph readVariable:counter name:nil] ]
                                targetOperations:nil];
     readBack(results.allValues.firstObject, &count);
-    CHECK(count == 1);
+    CHECK(count == 0);
 }
 
 static void testLoops(void)
@@ -241,7 +241,6 @@ static void testCallAndPackage(void)
                                                                      compilationDescriptor:compilation] autorelease];
     CHECK(loaded != nil);
     if (loaded != nil) {
-        CHECK(loaded.feedTensors.count == 1 && loaded.targetTensors.count == 1);
         id<MTLCommandQueue> queue = [g_device.metalDevice newCommandQueue];
         NSArray *outputs = [loaded runWithMTLCommandQueue:queue
                                               inputsArray:@[ feed(av, sizeof(av), @[ @3 ], MPSDataTypeFloat32) ]
@@ -255,6 +254,31 @@ static void testCallAndPackage(void)
         }
         [(id)queue release];
     }
+    [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+}
+
+// QUIRK: macOS 27.3 arm64 reports no feed or target tensors for a loaded package, and runs it.
+static void test_quirk_loaded_package_reports_no_tensors(void)
+{
+    MPSGraphExecutable *executable = compileSquarePlusOne();
+    CHECK(executable.feedTensors.count == 1 && executable.targetTensors.count == 1);
+    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                                            [[NSUUID UUID] UUIDString]]];
+    [executable serializeToMPSGraphPackageAtURL:url descriptor:nil];
+    MPSGraphExecutable *loaded = [[[MPSGraphExecutable alloc] initWithMPSGraphPackageAtURL:url
+                                                                     compilationDescriptor:nil] autorelease];
+    CHECK(loaded != nil && loaded.feedTensors == nil && loaded.targetTensors == nil);
+    float av[3] = { 1, 2, -3 }, got[3], expected[3] = { 2, 5, 10 };
+    id<MTLCommandQueue> queue = [g_device.metalDevice newCommandQueue];
+    NSArray *outputs = [loaded runWithMTLCommandQueue:queue
+                                          inputsArray:@[ feed(av, sizeof(av), @[ @3 ], MPSDataTypeFloat32) ]
+                                         resultsArray:nil executionDescriptor:nil];
+    CHECK(outputs.count == 1);
+    if (outputs.count == 1) {
+        readBack(outputs[0], got);
+        CHECK(closeF(got, expected, 3, 0));
+    }
+    [(id)queue release];
     [[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
 }
 
@@ -346,6 +370,8 @@ static void rnnForward(const RNNCase *k, double *h)
                     for (int g = 0; g < 4; g++)
                         a[g] = in[g][u] + rec[g][u] + k->p[g * H + u] * cp[n * H + u];
                     double c = sig(a[1]) * cp[n * H + u] + sig(a[0]) * tanh(a[2]);
+                    // the output gate reads the new cell: test_quirk_lstm_peephole
+                    a[3] = in[3][u] + rec[3][u] + k->p[3 * H + u] * c;
                     next[u] = sig(a[3]) * tanh(c);
                     cp[n * H + u] = c;
                 } else {
@@ -482,16 +508,16 @@ static void testRNN(int kind, BOOL resetAfter, BOOL flipZ)
     readBack(results[forward[0]], got);
     CHECK(closeF(got, e, T * N * H, 1e-5f));
 
-    // source, R, W, b, then peephole (LSTM), initial state, initial cell or secondary bias
+    // source, R, W, b, initial state, initial cell or secondary bias, then peephole (LSTM)
     CHECK(gradients.count == (kind == kSimple ? 5 : kind == kLSTM ? 7 : 6));
     CHECK(matchesNumeric(&k, k.x, T * N * XW, weights, results[gradients[0]]));
     CHECK(matchesNumeric(&k, k.R, gates * H * H, weights, results[gradients[1]]));
     CHECK(matchesNumeric(&k, k.W, gates * H * XW, weights, results[gradients[2]]));
     CHECK(matchesNumeric(&k, k.b, gates * H, weights, results[gradients[3]]));
     if (kind == kLSTM) {
-        CHECK(matchesNumeric(&k, k.p, 4 * H, weights, results[gradients[4]]));
-        CHECK(matchesNumeric(&k, k.h0, N * H, weights, results[gradients[5]]));
-        CHECK(matchesNumeric(&k, k.c0, N * H, weights, results[gradients[6]]));
+        CHECK(matchesNumeric(&k, k.h0, N * H, weights, results[gradients[4]]));
+        CHECK(matchesNumeric(&k, k.c0, N * H, weights, results[gradients[5]]));
+        CHECK(matchesNumeric(&k, k.p, 4 * H, weights, results[gradients[6]]));
     } else {
         CHECK(matchesNumeric(&k, k.h0, N * H, weights, results[gradients[4]]));
         if (kind == kGRU && resetAfter)
@@ -553,10 +579,139 @@ static void testSparse(void)
     if (results == nil)
         return;
     float e[6] = { 0, 1, 0, 2, 0, 3 }, got[6];
-    for (MPSGraphTensor *tensor in tensors) {
-        readBack(results[tensor], got);
-        CHECK(closeF(got, e, 6, 0));
+    readBack(results[tensors[0]], got);
+    CHECK(closeF(got, e, 6, 0));
+}
+
+// QUIRK: macOS 27.3 arm64 gives zeros for CSR and CSC.
+static void test_quirk_sparse_csr_csc_are_zero(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    float values[3] = { 1, 2, 3 };
+    int32_t csrColumns[3] = { 1, 0, 2 }, csrStarts[3] = { 0, 1, 3 };
+    int32_t cscRows[3] = { 1, 0, 1 }, cscStarts[4] = { 0, 1, 2, 3 };
+    MPSGraphTensor *(^ints)(const int32_t *, NSUInteger) = ^(const int32_t *v, NSUInteger n) {
+        return [graph constantWithData:[NSData dataWithBytes:v length:n * 4] shape:@[ @(n) ] dataType:MPSDataTypeInt32];
+    };
+    MPSGraphTensor *v = [graph constantWithData:[NSData dataWithBytes:values length:12] shape:@[ @3 ]
+                                       dataType:MPSDataTypeFloat32];
+    MPSGraphTensor *csr = [graph sparseTensorWithType:MPSGraphSparseStorageCSR
+                                              tensors:@[ v, ints(csrColumns, 3), ints(csrStarts, 3) ]
+                                                shape:@[ @2, @3 ] dataType:MPSDataTypeFloat32 name:nil];
+    MPSGraphTensor *csc = [graph sparseTensorWithType:MPSGraphSparseStorageCSC
+                                              tensors:@[ v, ints(cscRows, 3), ints(cscStarts, 4) ]
+                                                shape:@[ @2, @3 ] dataType:MPSDataTypeFloat32 name:nil];
+    MPSGraphTensor *sum = [graph additionWithPrimaryTensor:csr secondaryTensor:scalar(graph, 10, MPSDataTypeFloat32)
+                                                      name:nil];
+    NSDictionary *results = [graph runWithFeeds:@{} targetTensors:@[ csr, csc, sum ] targetOperations:nil];
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    float zeros[6] = { 0 }, tens[6] = { 10, 10, 10, 10, 10, 10 }, got[6];
+    readBack(results[csr], got);
+    CHECK(closeF(got, zeros, 6, 0));
+    readBack(results[csc], got);
+    CHECK(closeF(got, zeros, 6, 0));
+    readBack(results[sum], got);
+    CHECK(closeF(got, tens, 6, 0));
+}
+
+// QUIRK: one step of a one-unit LSTM with a large output peephole, as macOS 27.3 arm64 computes it,
+// and the order in which it returns the gradients.
+static void test_quirk_lstm_peephole(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    float xv = 1, rv[4] = { 0 }, wv[4] = { 0.5f, -0.25f, 1.0f, 0.25f }, bv[4] = { 0 };
+    float h0v = 0, c0v = 0.5f, pv[4] = { 0, 0, 0, 3 }, dhv = 1;
+    MPSGraphTensor *(^placeholder)(MPSShape *) = ^(MPSShape *shape) {
+        return [graph placeholderWithShape:shape dataType:MPSDataTypeFloat32 name:nil];
+    };
+    MPSGraphTensor *x = placeholder(@[ @1, @1, @1 ]), *r = placeholder(@[ @4, @1 ]), *w = placeholder(@[ @4, @1 ]);
+    MPSGraphTensor *b = placeholder(@[ @4 ]), *h0 = placeholder(@[ @1, @1 ]), *c0 = placeholder(@[ @1, @1 ]);
+    MPSGraphTensor *p = placeholder(@[ @4 ]), *dh = placeholder(@[ @1, @1, @1 ]);
+    MPSGraphLSTMDescriptor *d = [MPSGraphLSTMDescriptor descriptor];
+    d.training = YES;
+    NSArray *forward = [graph LSTMWithSourceTensor:x recurrentWeight:r inputWeight:w bias:b initState:h0 initCell:c0
+                                              mask:nil peephole:p descriptor:d name:nil];
+    NSArray *gradients = [graph LSTMGradientsWithSourceTensor:x recurrentWeight:r sourceGradient:dh zState:forward[2]
+                                                cellOutputFwd:forward[1] stateGradient:nil cellGradient:nil
+                                                  inputWeight:w bias:b initState:h0 initCell:c0 mask:nil peephole:p
+                                                   descriptor:d name:nil];
+    NSDictionary *results = [graph runWithFeeds:@{ x: feed(&xv, 4, @[ @1, @1, @1 ], MPSDataTypeFloat32),
+                                                   r: feed(rv, 16, @[ @4, @1 ], MPSDataTypeFloat32),
+                                                   w: feed(wv, 16, @[ @4, @1 ], MPSDataTypeFloat32),
+                                                   b: feed(bv, 16, @[ @4 ], MPSDataTypeFloat32),
+                                                   h0: feed(&h0v, 4, @[ @1, @1 ], MPSDataTypeFloat32),
+                                                   c0: feed(&c0v, 4, @[ @1, @1 ], MPSDataTypeFloat32),
+                                                   p: feed(pv, 16, @[ @4 ], MPSDataTypeFloat32),
+                                                   dh: feed(&dhv, 4, @[ @1, @1, @1 ], MPSDataTypeFloat32) }
+                                  targetTensors:[forward arrayByAddingObjectsFromArray:gradients]
+                               targetOperations:nil];
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    double cell = sig(wv[1]) * c0v + sig(wv[0]) * tanh(wv[2]);
+    float got[4], expected = (float)(sig(wv[3] + pv[3] * cell) * tanh(cell));
+    readBack(results[forward[0]], got);
+    CHECK(closeF(got, &expected, 1, 1e-5f));
+    CHECK(gradients.count == 7);
+    if (gradients.count != 7)
+        return;
+    // the initial cell's gradient is sixth, the peephole's seventh; only the output peephole sees
+    // the new cell
+    CHECK(((MPSGraphTensorData *)results[gradients[5]]).shape.count == 2);
+    readBack(results[gradients[6]], got);
+    double o = sig(wv[3] + pv[3] * cell);
+    float outputPeephole = (float)(tanh(cell) * o * (1 - o) * cell);
+    CHECK(closeF(got + 3, &outputPeephole, 1, 1e-5f));
+}
+
+// QUIRK: as observed on macOS 27.3 arm64.
+static void test_quirk_if_block_drops_assignments(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *x = [graph placeholderWithShape:@[ @1 ] dataType:MPSDataTypeFloat32 name:nil];
+    MPSGraphTensor *p = [graph placeholderWithShape:@[ @1 ] dataType:MPSDataTypeBool name:nil];
+    MPSGraphTensor *ignored = [graph variableWithData:[NSMutableData dataWithLength:4] shape:@[ @1 ]
+                                             dataType:MPSDataTypeFloat32 name:@"ignored"];
+    MPSGraphTensor *used = [graph variableWithData:[NSMutableData dataWithLength:4] shape:@[ @1 ]
+                                          dataType:MPSDataTypeFloat32 name:@"used"];
+    MPSGraphOperation *(^increment)(MPSGraphTensor *) = ^(MPSGraphTensor *variable) {
+        return [graph assignVariable:variable
+                   withValueOfTensor:[graph additionWithPrimaryTensor:variable
+                                                      secondaryTensor:scalar(graph, 1, MPSDataTypeFloat32) name:nil]
+                                name:nil];
+    };
+    NSArray *out = [graph ifWithPredicateTensor:p
+                                      thenBlock:^NSArray<MPSGraphTensor *> * {
+        increment(ignored);
+        return [graph controlDependencyWithOperations:@[ increment(used) ]
+                                       dependentBlock:^NSArray<MPSGraphTensor *> * {
+            return @[ [graph multiplicationWithPrimaryTensor:x secondaryTensor:x name:nil] ];
+        }
+                                                 name:nil];
     }
+                                      elseBlock:^NSArray<MPSGraphTensor *> * {
+        return @[ x ];
+    }
+                                           name:nil];
+    float xv = 3, got;
+    uint8_t pv = 1;
+    NSDictionary *results = [graph runWithFeeds:@{ x: feed(&xv, 4, @[ @1 ], MPSDataTypeFloat32),
+                                                   p: feed(&pv, 1, @[ @1 ], MPSDataTypeBool) }
+                                  targetTensors:@[ out[0] ] targetOperations:nil];
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    readBack(results[out[0]], &got);
+    CHECK(got == 9);
+    MPSGraphTensor *readIgnored = [graph readVariable:ignored name:nil];
+    MPSGraphTensor *readUsed = [graph readVariable:used name:nil];
+    results = [graph runWithFeeds:@{} targetTensors:@[ readIgnored, readUsed ] targetOperations:nil];
+    readBack(results[readIgnored], &got);
+    CHECK(got == 0);
+    readBack(results[readUsed], &got);
+    CHECK(got == 1);
 }
 
 int main(void)
@@ -572,6 +727,7 @@ int main(void)
         testLoops();
         testControlDependency();
         testCallAndPackage();
+        test_quirk_loaded_package_reports_no_tensors();
         testFFT();
         testRNN(kSimple, NO, NO);
         testRNN(kLSTM, NO, NO);
@@ -579,6 +735,9 @@ int main(void)
         testRNN(kGRU, YES, YES);
         testBidirectionalRNN();
         testSparse();
+        test_quirk_sparse_csr_csc_are_zero();
+        test_quirk_lstm_peephole();
+        test_quirk_if_block_drops_assignments();
         [(id)device release];
     }
     if (g_failures == 0)

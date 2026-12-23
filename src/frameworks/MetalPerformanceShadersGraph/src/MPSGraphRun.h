@@ -88,6 +88,9 @@ NSDictionary * _Nullable MPSGraphEncoderCallables(MPSGraphEncoder *encoder);
 
 @interface MPSGraphExecutable (MPSGraphRun)
 - (void)_setGraph:(MPSGraph *)graph targetOperations:(nullable NSArray<MPSGraphOperation *> *)targetOperations;
+// The inputs and outputs in running order, also when the public properties do not report them.
+- (nullable NSArray<MPSGraphTensor *> *)_inputTensors;
+- (nullable NSArray<MPSGraphTensor *> *)_outputTensors;
 @end
 
 // The executable package format (MPSGraphPackage.m).

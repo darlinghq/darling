@@ -365,12 +365,13 @@ static BOOL encodeGradient(RNNContext *rnn, const MPSGraphValue *outputs, NSUInt
             return NO;
     }
 
-    // weight and source gradients: 0 da, 1 daR, 2 u, 3 source, 4 W, 5 previous cell, 6 output
-    MPSGraphValue w[7] = { v[12], v[13], v[14] };
+    // weight and source gradients: 0 da, 1 daR, 2 u, 3 source, 4 W, 5 previous cell, 6 output, 7 cell
+    MPSGraphValue w[8] = { v[12], v[13], v[14] };
     if (!operandFloats(rnn, @"source", T * N * p->X, &w[3], error) ||
         !operandFloats(rnn, @"W", p->hasWeights ? D * G * H * p->X : 1, &w[4], error))
         return NO;
     w[5] = v[15];
+    w[7] = v[7];
     NSDictionary *kinds = @{
         @"R": @(MPSGraphRNNGradRecurrent), @"W": @(MPSGraphRNNGradInput), @"b": @(MPSGraphRNNGradBias),
         @"peephole": @(MPSGraphRNNGradPeephole), @"b2": @(MPSGraphRNNGradSecondaryBias),
@@ -390,7 +391,7 @@ static BOOL encodeGradient(RNNContext *rnn, const MPSGraphValue *outputs, NSUInt
             return NO;
         p->grad = [kinds[role] unsignedIntValue];
         p->count = (uint32_t)count;
-        if (!dispatch(rnn, MPSGraphMSLRNNWeights(), "mpsgraph_rnn_weights", w, 7, (NSUInteger)count, error) ||
+        if (!dispatch(rnn, MPSGraphMSLRNNWeights(), "mpsgraph_rnn_weights", w, 8, (NSUInteger)count, error) ||
             !MPSGraphEncodeContiguousCopy(rnn->encoder, &w[6], &outputs[i], error))
             return NO;
     }
@@ -633,8 +634,11 @@ static NSMutableDictionary *attributesForGRU(MPSGraphGRUDescriptor *d)
     attributes[@"gradient"] = @(gradient);
     if (gradient) {
         // gradients come in this order, for the operands that were given
+        // QUIRK: the peephole gradient is returned last, after the initial state and cell, although
+        // the header lists it before them. Evidence: black-box observation on macOS 27.3 arm64
+        // (tier 2). Test: test_quirk_lstm_peephole.
         NSMutableArray *targets = [NSMutableArray array];
-        for (NSString *role in @[ @"source", @"R", @"W", @"b", @"peephole", @"h0", @"c0", @"b2" ]) {
+        for (NSString *role in @[ @"source", @"R", @"W", @"b", @"h0", @"c0", @"b2", @"peephole" ]) {
             if (operands[role] != nil)
                 [targets addObject:role];
         }

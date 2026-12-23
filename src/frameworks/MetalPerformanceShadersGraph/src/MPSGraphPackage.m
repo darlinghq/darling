@@ -362,6 +362,7 @@ static BOOL decodeOperations(id numbers, NSArray<MPSGraphOperation *> *operation
         _feedTensors = [feeds copy];
         [_targetTensors release];
         _targetTensors = [targets copy];
+        _loadedFromPackage = YES;
         _options = [package[@"options"] isKindOfClass:[NSNumber class]]
                        ? (MPSGraphOptions)[package[@"options"] unsignedLongLongValue]
                        : MPSGraphOptionsDefault;

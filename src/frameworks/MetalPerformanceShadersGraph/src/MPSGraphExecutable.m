@@ -142,11 +142,35 @@
 - (NSArray<MPSGraphTensor *> *)feedTensors
 {
     @synchronized(self) {
+        // QUIRK: an executable loaded from a package reports no feed or target tensors, though it
+        // runs. Evidence: black-box observation on macOS 27.3 arm64 (tier 2).
+        // Test: test_quirk_loaded_package_reports_no_tensors.
+        if (_loadedFromPackage)
+            return nil;
         return [[_feedTensors retain] autorelease];
     }
 }
 
 - (NSArray<MPSGraphTensor *> *)targetTensors
+{
+    @synchronized(self) {
+        // QUIRK: an executable loaded from a package reports no feed or target tensors, though it
+        // runs. Evidence: black-box observation on macOS 27.3 arm64 (tier 2).
+        // Test: test_quirk_loaded_package_reports_no_tensors.
+        if (_loadedFromPackage)
+            return nil;
+        return [[_targetTensors retain] autorelease];
+    }
+}
+
+- (NSArray<MPSGraphTensor *> *)_inputTensors
+{
+    @synchronized(self) {
+        return [[_feedTensors retain] autorelease];
+    }
+}
+
+- (NSArray<MPSGraphTensor *> *)_outputTensors
 {
     @synchronized(self) {
         return [[_targetTensors retain] autorelease];
@@ -221,7 +245,7 @@
     (void)targetOperations;
     NSArray<MPSGraphTensor *> *targets = targetTensors;
     if (targets == nil || [targets count] == 0) {
-        targets = self.targetTensors;
+        targets = [self _outputTensors];
     }
     NSMutableArray<MPSGraphShapedType *> *outputs = [NSMutableArray array];
     for (MPSGraphTensor *tensor in targets) {

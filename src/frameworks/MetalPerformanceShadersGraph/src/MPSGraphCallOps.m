@@ -83,7 +83,7 @@ static BOOL encodeCall(MPSGraphEncoder *encoder, MPSGraphOperation *op, const MP
     [executable _getGraph:&graph targetOperations:&targetOperations descriptor:&descriptor];
     if (graph == nil)
         return fail(error, MPSGraphMakeError(@"callable %@ has no graph to run", symbol));
-    NSArray<MPSGraphTensor *> *feeds = executable.feedTensors, *targets = executable.targetTensors;
+    NSArray<MPSGraphTensor *> *feeds = [executable _inputTensors], *targets = [executable _outputTensors];
     if (feeds.count != inputCount || targets.count != outputCount)
         return fail(error, MPSGraphMakeError(@"callable %@ takes %lu inputs and returns %lu tensors, called with %lu and %lu",
                                              symbol, (unsigned long)feeds.count, (unsigned long)targets.count,

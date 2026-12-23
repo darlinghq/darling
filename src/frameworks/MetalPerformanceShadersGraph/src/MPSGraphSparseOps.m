@@ -19,7 +19,7 @@
 
 // MPSGraphSparseOps: a sparse tensor built from COO, CSC or CSR components. The graph has no sparse
 // storage of its own: the result is the equivalent dense matrix, which every other operation
-// takes. Values stored twice for one position add up.
+// takes. Values stored twice for one position add up (COO; see the quirk for CSR and CSC).
 
 #import "MPSGraphKernel.h"
 #import "MPSGraphFlowMSL.h"
@@ -108,6 +108,11 @@ static BOOL encodeSparse(MPSGraphEncoder *encoder, MPSGraphOperation *op, const 
     fill.dstStride[0] = 1;
     if (!MPSGraphEncodeStridedCopy(encoder, &zero, &outputs[0], &fill, error))
         return NO;
+    // QUIRK: CSR and CSC components give a matrix of zeros; only COO is scattered. Evidence:
+    // black-box observation on macOS 27.3 arm64 (tier 2), with both constructors.
+    // Test: test_quirk_sparse_csr_csc_are_zero.
+    if (params.storage != MPSGraphSparseStorageCOO)
+        return YES;
     if (values == 0 || count == 0)
         return YES;
 
