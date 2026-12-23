@@ -155,6 +155,13 @@ bool launcherStatHasExited(const char* stat);
 // procPath is normally /proc and is injectable for host-side tests.
 int launcherCollectDescendants(const char* procPath, pid_t root, pid_t* out, size_t max);
 
+// The process that darlingserver started first (launchd): the first entry of
+// /proc/<parent>/task/<parent>/children. A kernel built without CONFIG_PROC_CHILDREN has no such file;
+// when it cannot be opened, the oldest living child is found from the /proc/*/stat files instead.
+// Returns 1 with *child set, 0 when there is none, -1 if the process list cannot be read.
+// procPath is normally /proc and is injectable for host-side tests.
+int launcherFindFirstChild(const char* procPath, pid_t parent, pid_t* child);
+
 // Wait for the captured /proc/<pid> directory handles to exit under one
 // monotonic timeout. Negative entries denote processes already gone.
 bool launcherWaitForDescendants(const int* processFds, size_t count, unsigned timeoutMs);

@@ -1088,6 +1088,79 @@ static bool parseStat(const char* stat, char* state, pid_t* parent)
 	return true;
 }
 
+// The time the process started, the 22nd field of /proc/PID/stat (the state is the 3rd).
+static bool parseStartTime(const char* stat, unsigned long long* startTime)
+{
+	const char* field = strrchr(stat, ')');
+
+	for (int i = 2; field != NULL && i < 22; i++)
+		field = strchr(field + 1, ' ');
+	return field != NULL && sscanf(field, " %llu", startTime) == 1;
+}
+
+int launcherFindFirstChild(const char* procPath, pid_t parent, pid_t* child)
+{
+	char path[PATH_MAX];
+	unsigned long long oldest = 0;
+	struct dirent* ent;
+	FILE* file;
+	DIR* dir;
+	int found = 0;
+
+	*child = 0;
+	if (snprintf(path, sizeof(path), "%s/%d/task/%d/children", procPath, (int) parent, (int) parent) >= (int) sizeof(path))
+		return -1;
+	file = fopen(path, "r");
+	if (file != NULL)
+	{
+		int pid;
+
+		found = fscanf(file, "%d", &pid) == 1;
+		if (found)
+			*child = (pid_t) pid;
+		fclose(file);
+		return found;
+	}
+
+	dir = opendir(procPath);
+	if (dir == NULL)
+		return -1;
+	while ((ent = readdir(dir)) != NULL)
+	{
+		char* endptr;
+		long pid = strtol(ent->d_name, &endptr, 10);
+		char name[64], buffer[1024];
+		unsigned long long startTime;
+		pid_t ppid;
+		char state;
+		ssize_t got;
+		int fd;
+
+		if (*endptr != '\0' || endptr == ent->d_name || pid <= 0)
+			continue;
+		snprintf(name, sizeof(name), "%ld/stat", pid);
+		fd = openat(dirfd(dir), name, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		got = read(fd, buffer, sizeof(buffer) - 1);
+		close(fd);
+		if (got <= 0)
+			continue;
+		buffer[got] = '\0';
+		if (!parseStat(buffer, &state, &ppid) || ppid != parent || state == 'Z' || state == 'X'
+			|| !parseStartTime(buffer, &startTime))
+			continue;
+		if (!found || startTime < oldest || (startTime == oldest && pid < *child))
+		{
+			oldest = startTime;
+			*child = (pid_t) pid;
+			found = 1;
+		}
+	}
+	closedir(dir);
+	return found;
+}
+
 bool launcherStatHasExited(const char* stat)
 {
 	char state;

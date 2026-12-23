@@ -174,6 +174,8 @@ NewPtrSysClear	darling		fn=classic_NewPtrSysClear
 GetZone	darling	zone shims (classic_mem.h): Carbon has no zones	fn=classic_GetZone
 SetZone	darling		fn=classic_SetZone ptrs=none
 MaxApplZone	darling		fn=classic_MaxApplZone
+InitApplZone	darling	the zone is left as it is (classic_mem.c, GUESS RM1)	fn=classic_InitApplZone
+SetApplBase	darling	memFullErr for another start (GUESS RM1)	fn=classic_SetApplBase ptrs=none
 SetApplLimit	darling		fn=classic_SetApplLimit
 MoreMasters	darling		fn=classic_MoreMasters
 FreeMem	darling	room under the cap, or the system figure in the system zone (GUESS C24)	fn=classic_FreeMem
@@ -315,6 +317,8 @@ TextFont	darling
 TextFace	darling
 TextMode	darling
 TextSize	darling
+CharExtra	darling
+SpaceExtra	darling
 TextWidth	darling
 MeasureText	darling
 StringWidth	darling
@@ -417,6 +421,7 @@ HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none
 PtrZone	darling	classic_mem.c	fn=classic_PtrZone ptrs=none
 SetPtrSize	darling	classic_mem.c: the partition charge follows the block	fn=classic_SetPtrSize ptrs=none
 NewEmptyHandle	darling	classic_mem.c	fn=classic_NewEmptyHandle
+NewEmptyHandleSys	darling	an empty handle takes no room in either zone	fn=classic_NewEmptyHandle
 TempNewHandle	darling	temporary memory is the system heap's here (classic_mem.c, GUESS TM1)	fn=classic_TempNewHandle
 TempDisposeHandle	darling		fn=classic_TempDisposeHandle ptrs=none
 TempHLock	darling		fn=classic_TempHLock ptrs=none
@@ -428,8 +433,10 @@ StackSpace	classic	SP minus ApplLimit (classic_run.c)
 HSetRBit	darling		fn24=classic24_HSetRBit
 HClrRBit	darling		fn24=classic24_HClrRBit
 RecoverHandle	darling		fn24=classic24_RecoverHandle
+RecoverHandleSys	darling		fn=RecoverHandle fn24=classic24_RecoverHandle
 MoveHHi	darling		fn24=classic24_MoveHHi
 ReserveMem	darling		fn24=classic24_ReserveMem
+ReserveMemSys	darling		fn=ReserveMem fn24=classic24_ReserveMem
 # fn24= (the glue's second table): the function that an application with 24-bit addressing's trap calls instead. Such an application's
 # handles are those of its own zone (classic_zone.h), which Carbon's Memory Manager and Resource Manager do not know, so the traps that take
 # or return a handle call the classic layer's (classic_mem.c, classic_reshandle.c).
@@ -458,6 +465,12 @@ GetResAttrs	darling		fn24=classic24_GetResAttrs
 GetResFileAttrs	darling
 GetResInfo	darling		fn24=classic24_GetResInfo
 GetResourceSizeOnDisk	darling		fn24=classic24_GetResourceSizeOnDisk
+GetMaxResourceSize	darling	nothing is compressed: the size on disk (GUESS RM4)	fn24=classic24_GetResourceSizeOnDisk
+RsrcMapEntry	darling		fn24=classic24_RsrcMapEntry
+RGetResource	darling	no ROM resources: the chain, which ends in the System file, is all there is	fn=GetResource fn24=classic24_GetResource
+SetResPurge	darling	classic_reshandle.c	fn=classic_SetResPurge
+InitResources	darling	GUESS RM2	fn=classic_InitResources
+RsrcZoneInit	darling	GUESS RM2	fn=classic_RsrcZoneInit
 HomeResFile	darling		fn24=classic24_HomeResFile
 LoadResource	darling		fn24=classic24_LoadResource
 RemoveResource	darling		fn24=classic24_RemoveResource
@@ -502,6 +515,14 @@ InsertMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept
 InsertMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenu ptrs=none
 InsertResMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertResMenu ptrs=none
 InvalMenuBar	darling
+DeleteMCEntries	darling
+DisposeMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_DisposeMCInfo ptrs=none
+GetMCEntry	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_GetMCEntry ptrs=none
+GetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_GetMCInfo ptrs=none
+SetMCEntries	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCEntries ptrs=none
+SetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCInfo ptrs=none
+InitProcMenu	darling
+MenuChoice	darling
 MenuKey	darling		sign=ok
 MenuSelect	darling		sign=ok
 NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none
@@ -516,6 +537,13 @@ SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 # FMSwapFont also answers through the JSwapFont vector in low memory (classic_lowmem.c, GUESS FM2).
 FMSwapFont	darling	classic_init.c: the font for a request, the FMOutput record copied where the 68k reaches it (GUESS FM2)	fn=classic_FMSwapFont ptrs=none
 FontMetrics	darling	QD: the metrics of the current port's font (GUESS FM2)	ptrs=none
+SetOutlinePreferred	darling
+GetOutlinePreferred	darling
+IsOutline	darling
+OutlineMetrics	darling
+SetPreserveGlyph	darling
+GetPreserveGlyph	darling
+FlushFonts	darling
 GetFNum	darling		screen=none
 GetFontName	darling
 RealFont	darling
@@ -629,7 +657,7 @@ GetNextEvent	darling		fn=classic_GetNextEvent sign=ok
 EventAvail	darling		sign=ok
 WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok
 # Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
-# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr (classic_procs.c).
+# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr (classic_procs.c). AddSearch, AddComp, DelSearch and DelComp stay todo.
 BackPixPat	darling
 PenPixPat	darling
 GetPixPat	darling
@@ -639,6 +667,15 @@ CopyPixPat	darling
 MakeRGBPat	darling
 Color2Index	darling
 Index2Color	darling
+InvertColor	darling		ptrs=none screen=none
+RealColor	darling		ptrs=none screen=none
+GetSubTable	darling		screen=none
+SetClientID	darling		screen=none
+RestoreEntries	darling
+Entry2Index	darling		screen=none
+FillCOval	darling
+FillCRoundRect	darling
+FillCArc	darling
 GetGray	darling		screen=none
 GetCTable	darling
 DisposeCTable	darling
@@ -668,6 +705,23 @@ GetEntryUsage	darling		ptrs=none screen=none
 SetEntryUsage	darling		ptrs=none screen=none
 CTab2Palette	darling		ptrs=none
 Palette2CTab	darling		ptrs=none
+InitPalettes	darling		screen=none
+ResizePalette	darling		ptrs=none screen=none
+PMgrVersion	darling		screen=none
+SaveFore	darling		ptrs=none screen=none
+RestoreFore	darling		ptrs=none screen=none
+SaveBack	darling		ptrs=none screen=none
+RestoreBack	darling		ptrs=none screen=none
+SetPaletteUpdates	darling		ptrs=none screen=none
+GetPaletteUpdates	darling		ptrs=none screen=none
+# Picture Utilities (Pack15, QDPictInfo.c): the PictInfo record is filled by the call, so its pointer fields are not translated.
+GetPictInfo	darling		ptrs=none screen=none
+GetPixMapInfo	darling		ptrs=none,none screen=none
+NewPictInfo	darling		screen=none
+RecordPictInfo	darling		ptrs=none screen=none
+RecordPixMapInfo	darling		ptrs=none screen=none
+RetrievePictInfo	darling		ptrs=none screen=none
+DisposePictInfo	darling		screen=none
 SetEntries	darling
 SaveEntries	darling
 OpenCPicture	darling
@@ -681,6 +735,12 @@ GetMaskTable	darling
 # QuickDraw, "Offscreen Graphics Worlds"); the buffer-management selectors Darling has no counterpart for stay todo.
 # AllowPurgePixels and NoPurgePixels only set and clear the purge flag that GetPixelsState reports.
 NewGWorld	darling
+NewScreenBuffer	darling
+NewTempScreenBuffer	darling
+DisposeScreenBuffer	darling
+QDDone	darling		ptrs=none screen=none
+OffscreenVersion	darling		screen=none
+PixPatChanged	darling		ptrs=none
 UpdateGWorld	darling		sign=ok
 DisposeGWorld	darling		ptrs=none
 GetGWorld	darling
@@ -698,6 +758,10 @@ GetGWorldPixMap	darling		ptrs=none
 # The graphics devices (Imaging With QuickDraw, "Graphics Devices"): the screen's GDevice is a record of QuickDraw's record heap (QDDevices.c), which the
 # program reads through its handle.
 GetMainDevice	darling
+NewGDevice	darling		screen=none
+InitGDevice	darling		ptrs=none screen=none
+DisposeGDevice	darling		ptrs=none screen=none
+GDeviceChanged	darling		ptrs=none
 GetDeviceList	darling
 GetNextDevice	darling		ptrs=none
 DeviceLoop	darling	the drawing procedure is a 68k routine called back through a thunk	procs=arg1
@@ -874,11 +938,21 @@ PlayThemeSound	todo
 BeginThemeDragSound	todo
 EndThemeDragSound	todo
 IsAppearanceClient	todo
-# The Help Manager (HIToolbox HelpManager.c): balloon help can be switched on and asked about; no balloon is ever shown
+# The Help Manager (HIToolbox HelpManager.c). HMShowBalloon and HMBalloonRect are not served: the glue generator does not translate the union
+# of an HMMessageRecord (GUESS HM3)
 HMGetBalloons	darling
 HMSetBalloons	darling
 HMIsBalloon	darling
 HMRemoveBalloon	darling
+HMGetBalloonWindow	darling	
+HMGetHelpMenuHandle	darling	
+HMGetFont	darling	
+HMGetFontSize	darling	
+HMSetFont	darling	
+HMSetFontSize	darling	
+HMSetDialogResID	darling	
+HMGetDialogResID	darling	
+HMSetMenuResID	darling	
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
 # The Process Manager (HIServices Processes.cpp; the application file of the process is the program the launcher loaded)
 GetCurrentProcess	darling		ptrs=none
@@ -1052,6 +1126,11 @@ RGB2HSV	darling
 HSV2RGB	darling
 RGB2HSL	darling
 HSL2RGB	darling
+CMY2RGB	darling
+RGB2CMY	darling
+Fix2SmallFract	darling
+SmallFract2Fix	darling
+GetColor	darling
 SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok
@@ -1183,6 +1262,20 @@ ParseTable	darling	classic_init.c: FillParseTable of the font script (GUESS SM1)
 LongSecondsToDate	darling	CarbonCore: the date of 64-bit seconds (GUESS SM1)	ptrs=none
 InitDateCache	darling	CarbonCore: the 512-byte date cache of the parsing calls (GUESS SM1)	ptrs=none
 FillParseTable	darling	CarbonCore: the Roman script has an all-zero table (GUESS SM1)	ptrs=none
+StringToDate	darling	CarbonCore: dates from text by itl0 and itl1 (GUESS ST1)	ptrs=none,none
+StringToTime	darling	CarbonCore: times from text by itl0 (GUESS ST1)	ptrs=none,none
+ToggleDate	darling	CarbonCore: one field of a date stepped or typed (GUESS ST1)	ptrs=none sign=ok
+StringToFormatRec	darling	CarbonCore: the canonical form of a number format (GUESS ST1)	ptrs=none
+StringToExtended	darling	CarbonCore: a number from text in a format (GUESS ST1)	ptrs=none
+ExtendedToString	darling	CarbonCore: a number as text in a format (GUESS ST1)	ptrs=none
+FindWord	darling	CarbonCore: FindWordBreaks of the system script (GUESS ST1)	ptrs=none
+Transliterate	darling	CarbonCore: TransliterateText of the system script (GUESS ST1)
+ReplaceText	darling	CarbonCore: the matches of a key replaced in a handle (GUESS ST1)
+Pixel2Char	darling	QuickDraw: PixelToChar with whole-pixel slop (GUESS ST1)
+Char2Pixel	darling	QuickDraw: CharToPixel with whole-pixel slop (GUESS ST1)
+DrawJust	darling	QuickDraw: DrawJustified with whole-pixel slop (GUESS ST1)
+MeasureJust	darling	QuickDraw: MeasureJustified with whole-pixel slop (GUESS ST1)
+PortionLine	darling	QuickDraw: the style run's share of the justification slop (GUESS ST1)
 CharacterType	darling
 GetScriptVariable	darling
 FontToScript	darling
@@ -1225,7 +1318,7 @@ TEUseStyleScrap	darling
 TECustomHook	darling
 TEFeatureFlag	darling
 TEIdle	darling
-TEClick	darling
+TEClick	darling	classic_procs.c: the click loop of the record is a 68k routine	fn=classic_TEClick
 TESetSelect	darling
 TEActivate	darling
 TEDeactivate	darling
@@ -1257,7 +1350,7 @@ LClrCell	darling
 LGetCell	darling
 LSetCell	darling
 LSearch	darling	classic_procs.c: the search procedure is a 68k routine	fn=classic_LSearch ptrs=none
-LLastClick	darling	classic_procs.c: the cell as a value, where Darling's function returns its address	fn=classic_LLastClick ptrs=none
+LLastClick	darling	classic_procs.c: the cell as the long the caller takes	fn=classic_LLastClick ptrs=none
 LCellSize	darling
 LGetSelect	darling
 # The Apple Desktop Bus Manager (classic_adb.c): a keyboard and a mouse (GUESS C81)

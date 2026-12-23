@@ -80,6 +80,14 @@ const CFStringRef kCGImageAuxiliaryDataTypeHDRGainMap = CFSTR("kCGImageAuxiliary
 const CFStringRef kCGImageAuxiliaryDataTypeISOGainMap = CFSTR("kCGImageAuxiliaryDataTypeISOGainMap");
 const CFStringRef kCGImageAuxiliaryDataInfoData = CFSTR("kCGImageAuxiliaryDataInfoData");
 const CFStringRef kCGImageAuxiliaryDataInfoDataDescription = CFSTR("kCGImageAuxiliaryDataInfoDataDescription");
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageAuxiliaryDataInfoMetadata = CFSTR("kCGImageAuxiliaryDataInfoMetadata");
+const CFStringRef kCGImageSourceDecodeRequest = CFSTR("kCGImageSourceDecodeRequest");
+const CFStringRef kCGImageSourceDecodeRequestOptions = CFSTR("kCGImageSourceDecodeRequestOptions");
+const CFStringRef kCGImageSourceDecodeToHDR = CFSTR("kCGImageSourceDecodeToHDR");
+const CFStringRef kCGImageSourceDecodeToSDR = CFSTR("kCGImageSourceDecodeToSDR");
 
 @interface _O2ImageSource : O2ImageSource
 @end

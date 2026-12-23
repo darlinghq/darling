@@ -34,6 +34,7 @@ set(mldr_sources
 	elfcalls/native_fork.c
 	elfcalls/threads.c
 	elfcalls/thread_stack.c
+	elfcalls/write_watch.c
 )
 
 if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
@@ -46,6 +47,7 @@ add_executable(mldr ${mldr_sources})
 set_source_files_properties(tsd_rewrite.c PROPERTIES COMPILE_OPTIONS "-O2")
 
 add_subdirectory(host-svg)
+add_subdirectory(host-sane)
 
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
@@ -81,6 +83,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/m68k.c
 		emu/hostlib/gen/heif.c
 		emu/hostlib/gen/svg.c
+		emu/hostlib/gen/sane.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -340,6 +343,13 @@ if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
 	add_test(NAME mldr_emu_abi32 COMMAND mldr_emu_abi32_test)
 endif()
 
+# the memory_written elf call: which pages were written since the last look
+add_executable(mldr_write_watch_test ${CMAKE_SOURCE_DIR}/tests/mldr/write_watch.c elfcalls/write_watch.c)
+target_include_directories(mldr_write_watch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_write_watch_test PRIVATE -lpthread)
+add_test(NAME mldr_write_watch COMMAND mldr_write_watch_test)
+set_tests_properties(mldr_write_watch PROPERTIES SKIP_RETURN_CODE 77)
+
 if (DARLING_EMU_GUESTS)
 	add_executable(mldr_emu_hostobj32_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostobj32.c emu/emu_hostobj32.c
 		emu/emu_guest_alloc32.c)
@@ -432,7 +442,7 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})

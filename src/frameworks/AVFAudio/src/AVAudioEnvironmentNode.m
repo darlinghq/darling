@@ -32,13 +32,8 @@
 
 - (AVAudioNodeBus)nextAvailableInputBus
 {
-	AVAudioNodeImpl *impl = AVAudioNodeGetImpl(self);
-	if (!impl)
-		return 0;
-	pthread_mutex_lock(&impl->lock);
-	AVAudioNodeBus bus = impl->nextInputBus++;
-	pthread_mutex_unlock(&impl->lock);
-	return bus;
+	// A detached node has no engine and no connections: the message to nil gives 0.
+	return [[self engine] _freeInputBusOfNode:self];
 }
 
 @end

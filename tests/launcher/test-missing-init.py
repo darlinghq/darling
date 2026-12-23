@@ -67,6 +67,8 @@ static pid_t count_server;
 static int countOrphans(pid_t *server) { *server = count_server; return count_result; }
 static void useInvokingIds(void) {}
 static void restoreRootIds(void) {}
+static bool g_prefixWasUsed;
+static bool launcherPrefixWasUsed(const char *p) { (void)p; return false; }
 int unlink(const char *path) { (void)path; ++unlinks; return 0; }
 static void setupWorkdir(void) { ++setups; }
 static pid_t spawnInitProcess(void) { ++spawns; return 8002; }
@@ -83,6 +85,8 @@ static enum launcher_socket_wait launcherWaitForServerSocket(const char *path, p
 }
 static int server_exit_reports;
 static void reportServerExit(const char *when, int status) { (void)when; (void)status; ++server_exit_reports; }
+static int startLock;
+static void unlockContainerStart(int fd) { (void)fd; }
 static int startup(pid_t pidInit) {
 """
 tail = r"""

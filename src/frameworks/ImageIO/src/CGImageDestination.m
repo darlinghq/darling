@@ -53,6 +53,23 @@ const CFStringRef kCGImageDestinationPreserveGainMap = CFSTR("kCGImageDestinatio
 // Test: tests/src/imageio_tga_tiff_keys.c
 const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
 
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageDestinationEncodeAlternateColorSpace = CFSTR("kCGImageDestinationEncodeAlternateColorSpace");
+const CFStringRef kCGImageDestinationEncodeBaseColorSpace = CFSTR("kCGImageDestinationEncodeBaseColorSpace");
+const CFStringRef kCGImageDestinationEncodeBasePixelFormatRequest = CFSTR("kCGImageDestinationEncodeBasePixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapPixelFormatRequest = CFSTR("kCGImageDestinationEncodeGainMapPixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapSubsampleFactor = CFSTR("kCGImageDestinationEncodeGainMapSubsampleFactor");
+const CFStringRef kCGImageDestinationEncodeGenerateGainMapWithBaseImage = CFSTR("kCGImageDestinationEncodeGenerateGainMapWithBaseImage");
+const CFStringRef kCGImageDestinationEncodeIsBaseImage = CFSTR("kCGImageDestinationEncodeIsBaseImage");
+const CFStringRef kCGImageDestinationEncodeRequest = CFSTR("kCGImageDestinationEncodeRequest");
+const CFStringRef kCGImageDestinationEncodeRequestOptions = CFSTR("kCGImageDestinationEncodeRequestOptions");
+const CFStringRef kCGImageDestinationEncodeToISOGainmap = CFSTR("kCGImageDestinationEncodeToISOGainmap");
+const CFStringRef kCGImageDestinationMergeMetadata = CFSTR("kCGImageDestinationMergeMetadata");
+const CFStringRef kCGImageDestinationMetadata = CFSTR("kCGImageDestinationMetadata");
+const CFStringRef kCGImageMetadataShouldExcludeGPS = CFSTR("kCGImageMetadataShouldExcludeGPS");
+
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
 static size_t maxPixelSizeLimit(CFDictionaryRef properties) {
@@ -159,6 +176,18 @@ bool CGImageDestinationFinalize(CGImageDestinationRef self) {
 // AddImageAndMetadata adds the image and drops the metadata.
 void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRef image, CGImageMetadataRef metadata, CFDictionaryRef properties) {
    CGImageDestinationAddImage(self, image, properties);
+}
+
+// No encoder here can write depth, mattes or gain maps (that takes HEIC auxiliary images or JPEG MPF), so the data is
+// dropped and the image added before it is written without it. The function has no result to report that with.
+// Test: tests/src/imageio_auxiliary_data.c
+void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) {
+   // not dispatch_once: the ppc slice is built without Blocks and libdispatch
+   static int logged;
+   if (!__sync_lock_test_and_set(&logged, 1)) {
+      // %@ prints a NULL type as (null)
+      NSLog(@"ImageIO: auxiliary data (depth, mattes, gain maps) is not written; first type: %@", auxiliaryImageDataType);
+   }
 }
 
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {

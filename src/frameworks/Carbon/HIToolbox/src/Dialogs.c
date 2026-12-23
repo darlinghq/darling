@@ -48,6 +48,7 @@
 #include <HIToolbox/MacWindows.h>
 #include "ControlsInternal.h"
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -713,7 +714,7 @@ static CGContextRef beginContext(CGrafPtr port)
 		return NULL;
 	GetPortBounds(port, &bounds);
 	CGContextSaveGState(ctx);
-	CGContextTranslateCTM(ctx, -bounds.left, bounds.bottom);
+	CGContextTranslateCTM(ctx, 0, bounds.bottom - bounds.top);
 	CGContextScaleCTM(ctx, 1, -1);
 	return ctx;
 }

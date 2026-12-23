@@ -20,6 +20,7 @@
 #include <Foundation/Foundation.h>
 
 extern NSString * const CNContactPropertyAttribute API_AVAILABLE(macos(10.11));
+extern NSString * const CNContactIdentifierKey;
 
 @interface CNContact : NSObject
 

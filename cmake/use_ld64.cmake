@@ -5,9 +5,12 @@ FUNCTION(use_ld64 target)
 	set_property(TARGET ${target} PROPERTY SKIP_BUILD_RPATH TRUE)
 
 	set_property(TARGET ${target} APPEND_STRING PROPERTY
-		LINK_FLAGS " -fuse-ld=${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld ")
+		LINK_FLAGS " \"-fuse-ld=${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld\" ")
 
 	add_swift_dylib_map(${target})
+
+	# The flags below are one command line string: escape the spaces of the build directory in it
+	string(REPLACE " " "\\ " CMAKE_BINARY_DIR "${CMAKE_BINARY_DIR}")
 
 	if (COMPONENT_gui)
 		set(COCOTRON_FW_PATH "${CMAKE_BINARY_DIR}/src/external/cocotron")
@@ -223,5 +226,5 @@ ENDFUNCTION(use_ld64)
 
 function(reexport reexporter reexportee reexportee_output)
 	add_dependencies(${reexporter} ${reexportee})
-	set_property(TARGET ${reexporter} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-reexport_library,${reexportee_output} ")
+	set_property(TARGET ${reexporter} APPEND_STRING PROPERTY LINK_FLAGS " \"-Wl,-reexport_library,${reexportee_output}\" ")
 endfunction(reexport)

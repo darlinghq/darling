@@ -105,6 +105,13 @@ struct elf_calls
 	// negative errno on failure. NULL when the guest's syscalls go to the
 	// kernel as they are.
 	long (*linux_signal_syscall)(int nr, long a1, long a2, long a3, long a4);
+
+	// Whether the pages that hold [address, address + length) of this process's memory were written since the last call
+	// that covered them: 1 if they were (and on the first call for a range), 0 if not, -1 if it cannot be told (a kernel
+	// without asynchronous userfaultfd write protection, Linux 6.7), when the caller has to look at the memory itself.
+	// The record is one per page, not one per caller. For private memory of this process: writes made through another
+	// mapping of the same memory are not seen.
+	int (*memory_written)(const void* address, size_t length);
 };
 
 // Only the emulated ARM64 loader publishes this extension and its full size.

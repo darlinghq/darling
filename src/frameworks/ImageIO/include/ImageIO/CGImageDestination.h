@@ -25,6 +25,19 @@ IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToISOHDR API_AVAILABLE
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToSDR API_AVAILABLE(macos(15.0));
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeTonemapMode API_AVAILABLE(macos(15.0));
 IMAGEIO_EXTERN const CFStringRef kCGImageDestinationOrientation API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeAlternateColorSpace;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeBaseColorSpace;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeBasePixelFormatRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeGainMapPixelFormatRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeGainMapSubsampleFactor;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeGenerateGainMapWithBaseImage;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeIsBaseImage;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeRequest;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeRequestOptions;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationEncodeToISOGainmap;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationMergeMetadata;
+IMAGEIO_EXTERN const CFStringRef kCGImageDestinationMetadata;
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataShouldExcludeGPS;
 
 IMAGEIO_EXTERN CFTypeID CGImageDestinationGetTypeID(void);
 
@@ -39,6 +52,7 @@ IMAGEIO_EXTERN void CGImageDestinationSetProperties(CGImageDestinationRef self, 
 IMAGEIO_EXTERN void CGImageDestinationAddImage(CGImageDestinationRef self, CGImageRef image, CFDictionaryRef properties);
 IMAGEIO_EXTERN void CGImageDestinationAddImageFromSource(CGImageDestinationRef self, CGImageSourceRef imageSource, size_t index, CFDictionaryRef properties);
 IMAGEIO_EXTERN void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRef image, CGImageMetadataRef metadata, CFDictionaryRef properties);
+IMAGEIO_EXTERN void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) API_AVAILABLE(macos(10.13));
 
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGMutableImageMetadataRef CGImageMetadataCreateMutable(void);
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGImageMetadataTagRef CGImageMetadataTagCreate(CFStringRef xmlns, CFStringRef prefix, CFStringRef name, int type, CFTypeRef value);
