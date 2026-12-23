@@ -119,10 +119,20 @@ add_framework(UIKitCore
         src/UIMainMenuSystem.m
         src/UIPasteControl.m
         src/UISymbolContentTransition.m
+        src/UISwiftSupport.m
+        src/UITraits.m
+        src/UIShapes.m
+        src/UIViewExtras.m
+        src/UIImageExtras.m
+        src/UIColorExtras.m
+        src/UIControlExtras.m
+        src/UIButtonExtras.m
+        src/UIButtonConfiguration.m
+        src/UIContentUnavailable.m
+        src/UIVisualExtras.m
         src/UIKitMemberAdditions.m
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
-        src/UISwiftSupport.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

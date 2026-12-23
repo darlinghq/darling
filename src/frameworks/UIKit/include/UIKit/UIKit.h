@@ -66,6 +66,7 @@
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UITraitCollection.h>
+#import <UIKit/UITraits.h>
 #import <UIKit/UIColorSystem.h>
 #import <UIKit/UIBezierPath.h>
 #import <UIKit/UIImageSymbolConfiguration.h>
@@ -166,5 +167,13 @@
 #import <UIKit/UIKitLegacyAdditions.h>
 
 #import <UIKit/UISwiftSupport.h>
+#import <UIKit/UIViewExtras.h>
+#import <UIKit/UIShapes.h>
+#import <UIKit/UIImageExtras.h>
+#import <UIKit/UIColorExtras.h>
+#import <UIKit/UIControlExtras.h>
+#import <UIKit/UIButtonConfiguration.h>
+#import <UIKit/UIContentUnavailable.h>
+#import <UIKit/UIVisualExtras.h>
 
 #endif /* UIKIT_UIKIT_H */
