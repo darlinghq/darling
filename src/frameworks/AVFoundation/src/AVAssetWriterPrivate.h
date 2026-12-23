@@ -28,9 +28,9 @@
 enum {
 	AVAWErrorUnknown = -11800,
 	AVAWErrorFileAlreadyExists = -11823,
-	AVAWErrorEncoderNotFound = -11833,
+	AVAWErrorEncoderNotFound = -11834,
 	AVAWErrorOperationNotSupported = -11838,
-	AVAWErrorInvalidSourceMedia = -11850,
+	AVAWErrorInvalidSourceMedia = -11822,
 };
 
 NSError *AVAWMakeError(NSInteger code, NSString *description);

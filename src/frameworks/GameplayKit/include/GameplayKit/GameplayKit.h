@@ -30,6 +30,8 @@
 #import <GameplayKit/GKObstacle.h>
 #import <GameplayKit/GKObstacleGraph.h>
 #import <GameplayKit/GKNoiseSource.h>
+#import <GameplayKit/GKRandom.h>
+#import <GameplayKit/GKRandomSource.h>
 #import <GameplayKit/GKSCNNodeComponent.h>
 #import <GameplayKit/GKSKNodeComponent.h>
 #import <GameplayKit/GKScene.h>

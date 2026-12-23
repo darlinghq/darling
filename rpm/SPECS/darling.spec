@@ -31,11 +31,17 @@
 # Off by default, which leaves the package contents and dependencies unchanged.
 %bcond_with fexcore
 
-# explicitly ignore all the bogus dependencies that the auto-scanner finds in `/usr/libexec/darling`
-#
-# note that we *don't* want to simply use `__requires_exclude_from` to exclude `/usr/libexec/darling` from scanning,
-# since we *do* want our Mach-O scanner to scan that tree (and there's no way to only exclude paths for some dependency generators; it's all or nothing).
-%global __requires_exclude ^(/bin/sed|/bin/sh|/usr/bin/perl|/usr/bin/python2.7|/System/Library/Frameworks/Python.framework/Versions/2.7/bin/python2.7|/usr/bin/python|/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/bin/ruby|/usr/bin/env|/usr/bin/ruby)$
+# As DARLING_PREBUILT_TREES in debian/rules: a directory with one installed tree per install component
+# (core, system, cli ... and core_native), packaged instead of configuring and building Darling.
+%global prebuilt_trees %{getenv:DARLING_PREBUILT_TREES}
+
+# The scripts under libexec/darling run in the guest, so their interpreters are not host requirements. Only
+# the script generator skips that tree: the Mach-O scanner has to see it (__requires_exclude_from stops both).
+%global __script_exclude_path ^%{_prefix}/libexec/darling/
+# Nor are the guest's Perl modules anything the host can use: no requirements or provides from them
+%global __perl_exclude_path ^%{_prefix}/libexec/darling/
+%global __perllib_exclude_path ^%{_prefix}/libexec/darling/
+%global __perltest_exclude_path ^%{_prefix}/libexec/darling/
 
 Name:           darling
 Version:        0.1.%{commit_date}
@@ -50,6 +56,7 @@ URL:            https://www.darlinghq.org/
 Source0:        %{name}.tar.gz
 BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 
+%if "%{prebuilt_trees}" == ""
 BuildRequires:  cmake clang bison flex python2 glibc-devel%{_isa}
 BuildRequires:  fuse-devel systemd-devel
 BuildRequires:  cairo-devel freetype-devel%{_isa} fontconfig-devel%{_isa} make
@@ -71,6 +78,12 @@ BuildRequires:  vulkan-headers llvm-devel libcap-devel bash vulkan-loader-devel
 BuildRequires:  ruby perl gperf unifdef python3
 %if %{with fexcore}
 BuildRequires:  fmt-devel xxhash-devel
+%endif
+%else
+%if %{with macho}
+# elfdep, for the dependencies of the Mach-O files
+BuildRequires:  clang glibc-devel%{_isa}
+%endif
 %endif
 
 Requires: darling-cli darling-python2 darling-ruby darling-perl darling-gui darling-gui-stubs darling-pyobjc
@@ -105,7 +118,7 @@ loader (mldr) and the binfmt_misc configuration.
 Summary:    Darling core components
 Group:      Utility
 BuildArch:  noarch
-Requires:   darling-core-native = %{version}-%{release} xdg-user-dirs
+Requires:   darling-core-native = %{version}-%{release} xdg-user-dirs darling-ffi
 
 %description core
 Core components of Darling
@@ -123,7 +136,7 @@ System components of Darling
 Summary:    Darling CLI components
 Group:      Utility
 BuildArch:  noarch
-Requires:   darling-system darling-cli-gui-common darling-cli-python2-common
+Requires:   darling-system darling-cli-gui-common darling-cli-python2-common darling-python2
 
 %description cli
 CLI components of Darling
@@ -269,6 +282,7 @@ GUI stub components of Darling
 
 %build
 %{__mkdir_p} build
+%if "%{prebuilt_trees}" == ""
 pushd build
 	# Release is broken https://github.com/darlinghq/darling/issues/331
 	#          -DCMAKE_BUILD_TYPE=Release \
@@ -286,6 +300,13 @@ pushd build
 	           ..
 	%{make_build} -j `nproc`
 popd
+%else
+%if %{with macho}
+# tools/rpm/darling.attr runs it from here
+%{__mkdir_p} build/src/buildtools
+clang -Isrc/external/cctools-port/cctools/include src/buildtools/elfdep.c -o build/src/buildtools/elfdep
+%endif
+%endif
 
 %install
 [ "$RPM_BUILD_ROOT" != "/" ] && rm -rf $RPM_BUILD_ROOT
@@ -336,10 +357,24 @@ PACKAGE_SUFFIXES=(
 	gui-stubs
 %endif
 )
+# install_component <component> <destination>
+install_component() {
+%if "%{prebuilt_trees}" == ""
+	DESTDIR=$2 %{__cmake} -DCOMPONENT=$1 -P cmake_install.cmake
+%else
+	mkdir -p "$2"
+	cp -a "%{prebuilt_trees}/$1/." "$2"
+	# cp -a drops the bit when it copies another user's files and cannot keep their owner
+	if [ $1 = core_native ] && [ ! -u "$2%{_bindir}/darling" ]; then
+		echo "darling.spec: %{_bindir}/darling in the core_native tree is not setuid after copying" >&2
+		exit 1
+	fi
+%endif
+}
 pushd build
 	for index in "${!PACKAGE_SUFFIXES[@]}"; do
 		rm -rf tmp/${PACKAGE_SUFFIXES[index]}
-		DESTDIR=tmp/${PACKAGE_SUFFIXES[index]} %{__cmake} -DCOMPONENT=${DARLING_COMPONENTS[index]} -P cmake_install.cmake
+		install_component ${DARLING_COMPONENTS[index]} tmp/${PACKAGE_SUFFIXES[index]}
 		find tmp/${PACKAGE_SUFFIXES[index]} \( ! -type d -o -type d -empty \) -printf '"/%%P"\n' > files.${PACKAGE_SUFFIXES[index]}.txt
 		cp -rla tmp/${PACKAGE_SUFFIXES[index]}/. %{?buildroot}/
 	done
@@ -348,7 +383,7 @@ pushd build
 	# pack up a "source" (actually binary) tarball for `darling-cli-devenv`
 	# NOTE: this is probably not the best approach. fix this if something better comes up.
 	rm -rf tmp/cli-devenv
-	DESTDIR=tmp/cli-devenv %{__cmake} -DCOMPONENT=cli_dev -P cmake_install.cmake
+	install_component cli_dev tmp/cli-devenv
 	rm -f %{_sourcedir}/darling-cli-devenv.tar.gz
 	tar --transform "s|^\./|darling-cli-devenv/|" -cf %{_sourcedir}/darling-cli-devenv.tar.gz -C tmp/cli-devenv .
 %endif

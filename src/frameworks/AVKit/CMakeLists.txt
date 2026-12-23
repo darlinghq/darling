@@ -84,6 +84,7 @@ add_framework(AVKit
         src/AVFunctionBarMediaSelectionOption.m
         src/AVDraggableImageView.m
         src/AVPlayerView.m
+        src/AVLegibleMediaOptionsMenuController.m
         src/AVIterableCache.m
         src/AVVideoTrackThumbnailManager.m
         src/AVFunctionBarTrackViewController.m

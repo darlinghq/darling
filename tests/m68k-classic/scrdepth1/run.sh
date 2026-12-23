@@ -8,7 +8,7 @@
 # Automatic depth (classic_screen.h, GUESS S1). Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland).
 #
 #   run.sh <scratch directory> <case> [model]    model is DARLING_M68K_MODEL: 68000 ... 68040 (default 68030)
-#   cases (Automatic):  auto-nosize (1 bit), auto-size (8), auto-ppat (8), auto-pict2 (8), auto-pict1 (1)
+#   cases (Automatic):  auto-nosize (1 bit), auto-size (1), auto-ppat (8), auto-pict2 (8), auto-pict1 (1)
 #   cases (settings):   set-1, set-2, set-4, set-8, set-16, set-32 (ClassicScreenDepth for every program), app-beats-global
 #                       (ClassicScreenDepth.SDP1 4 over ClassicScreenDepth 16), app-auto (ClassicScreenDepth.SDP1 auto over ClassicScreenDepth 16)
 #   cases (size):       size-auto-colour (640x480), size-auto-bw (512x342), set-4/set-8 give 640x480 and set-1/set-2 512x342 (the depth
@@ -28,7 +28,7 @@ DOMAIN=org.darlinghq.classic
 global=; app=; size_global=; size_app=; want_w=; want_h=
 case $CASE in
 	auto-nosize) res=; want=1; line=bw; want_w=512; want_h=342 ;;
-	auto-size) res=size; want=8; line=size; want_w=640; want_h=480 ;;
+	auto-size) res=size; want=1; line=bw; want_w=512; want_h=342 ;;
 	auto-ppat) res=ppat; want=8; line=ppat; want_w=640; want_h=480 ;;
 	auto-pict2) res=pict2; want=8; line=pict2; want_w=640; want_h=480 ;;
 	auto-pict1) res=pict1; want=1; line=bw; want_w=512; want_h=342 ;;

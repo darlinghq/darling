@@ -23,4 +23,8 @@
 // one after the other, and quits when it is done if it was started for them. Started without any, it stays running
 // with File > Open, which asks for archives to expand.
 @interface AUAppDelegate : NSObject <NSApplicationDelegate>
+
+// Compresses these items once the application has launched, then quits
+- (void)compressItemsAtLaunch:(NSArray<NSURL *> *)items;
+
 @end

@@ -12,6 +12,7 @@
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
+#include <CarbonCore/Gestalt.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -61,6 +62,7 @@ struct QDDevice {
 	ColorTable table;
 	CGDirectDisplayID display;   // the display of a screen device, 0 for a device of an offscreen world
 	CTabHandle clut;             // the table of the screen when it has 8 bits, made when first needed and never freed
+	Handle inverseTable;         // gdITable: a handle of the Memory Manager, empty until MakeITable fills it
 	unsigned char entryFlags[256];   // kQDEntryProtected and kQDEntryReserved of each entry of the table (ProtectEntry, ReserveEntry)
 	short fbWidth, fbHeight, fbDepth;   // what baseAddr was asked for (a program of the era of direct screen access)
 	uint32_t hwPalette[256];     // 0x00RRGGBB: the colors an 8-bit screen shows (what a video driver call set, or the device's table)
@@ -144,6 +146,15 @@ static void describeScreen(struct QDDevice *d)
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }
 
+// Every device has an inverse table and a preferred resolution for it (Inside Macintosh: Imaging With QuickDraw, "GDevice"),
+// so that MakeITable and Color2Index can work on the current device's whichever device that is.
+static void giveInverseTable(struct QDDevice *d)
+{
+	d->inverseTable = _RecordNewMMHandle(0);
+	d->device.gdITable = d->inverseTable;
+	d->device.gdResPref = 4;
+}
+
 static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 {
 	struct QDDevice *d = _RecordNewPtr(sizeof(*d));
@@ -157,6 +168,7 @@ static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 	d->device.gdType = kQDDirectType;   // the screen is 32 bit direct
 	d->device.gdFlags = (short) (kQDDeviceScreenActive | kQDDeviceIsScreen | kQDDeviceIsColor | (main ? kQDDeviceIsMainScreen : 0));
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap.pmVersion = 0;
 	d->pixMap.packType = 1;
 	d->pixMap.hRes = d->pixMap.vRes = 72 << 16;
@@ -594,6 +606,7 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	d->device.gdRect = port->portRect;
 	d->device.gdMode = -1;
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap = port->pixMap;
 	d->pixMap.pmVersion = 2;
 	d->pixMap.pmTable = &d->tableMaster;
@@ -634,6 +647,8 @@ void QDDeviceDispose(struct QDPort *port)
 				break;
 			}
 		pthread_mutex_unlock(&gLock);
+		if (d->inverseTable)
+			_RecordDisposeMMHandle(d->inverseTable);
 		_RecordDisposePtr(d);
 	}
 	port->device = NULL;
@@ -859,6 +874,165 @@ OSErr _QDVideoSetGamma(short refNum, const unsigned char *ramp)
 	if (isMain)
 		QDWindowPortsFlush();
 	return noErr;
+}
+
+// ---------------------------------------------------------------- the devices that a program makes
+
+// What NewGDevice made for a device, for DisposeGDevice to free. A program may put other things into the record (the pixel map
+// of one of its ports, its own color table), which stay its own.
+struct QDMadeDevice {
+	GDHandle device;
+	PixMapHandle pixMap;
+	CTabHandle table;
+	Handle inverseTable;
+	struct QDMadeDevice *next;
+};
+static struct QDMadeDevice *gMadeDevices;
+
+// NewGDevice (Inside Macintosh: Imaging With QuickDraw, "Graphics Devices"): a GDevice record with a pixel map of 1 bit, not in
+// the device list and with no attribute set; with a mode other than -1 it is initialized from the driver (InitGDevice). The
+// record, its pixel map and its tables are handles of the Memory Manager, so that a program can set them up, replace them and
+// dispose of them itself.
+// GUESS: the pixel map is that of NewPixMap (white and black, no pixels) and gdITable is an empty handle.
+GDHandle NewGDevice(short refNum, long mode)
+{
+	GDHandle gd = (GDHandle) _RecordNewMMHandle(sizeof(GDevice));
+	PixMapHandle pm = (PixMapHandle) _RecordNewMMHandle(sizeof(PixMap) + 1);   // one byte for GetPixelsState
+	CTabHandle table = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + 2 * sizeof(ColorSpec));
+	Handle inverse = _RecordNewMMHandle(0);
+	struct QDMadeDevice *made = malloc(sizeof(*made));
+	if (!gd || !pm || !table || !inverse || !made) {
+		if (gd) _RecordDisposeMMHandle((Handle) gd);
+		if (pm) _RecordDisposeMMHandle((Handle) pm);
+		if (table) _RecordDisposeMMHandle((Handle) table);
+		if (inverse) _RecordDisposeMMHandle(inverse);
+		free(made);
+		gQDError = cNoMemErr;
+		return NULL;
+	}
+	(*table)->ctSeed = GetCTSeed();
+	(*table)->ctSize = 1;
+	(*table)->ctTable[0].rgb = (RGBColor) {0xFFFF, 0xFFFF, 0xFFFF};
+	(*table)->ctTable[1].value = 1;
+	(*pm)->rowBytes = (short) kQDRowBytesFlag;
+	(*pm)->hRes = (*pm)->vRes = 72 << 16;
+	(*pm)->pixelSize = 1;
+	(*pm)->cmpCount = 1;
+	(*pm)->cmpSize = 1;
+	(*pm)->pmTable = table;
+	(*gd)->gdRefNum = refNum;
+	(*gd)->gdType = kQDClutType;
+	(*gd)->gdITable = inverse;
+	(*gd)->gdResPref = 4;
+	(*gd)->gdPMap = pm;
+	(*gd)->gdMode = -1;
+	*made = (struct QDMadeDevice) {gd, pm, table, inverse, NULL};
+	pthread_mutex_lock(&gLock);
+	// a program that disposed of a device's handle itself leaves its record here; the address may be in use again
+	for (struct QDMadeDevice **link = &gMadeDevices; *link; link = &(*link)->next)
+		if ((*link)->device == gd) {
+			struct QDMadeDevice *stale = *link;
+			*link = stale->next;
+			free(stale);
+			break;
+		}
+	made->next = gMadeDevices;
+	gMadeDevices = made;
+	pthread_mutex_unlock(&gLock);
+	if (mode != -1)
+		InitGDevice(refNum, mode, gd);
+	return gd;
+}
+
+// Describes in the device what the video driver of a screen shows: its type, rectangle and pixels, and the colors of its table.
+// Only the screens have a driver here; for another refNum the device is left as it was and QDError says paramErr. The devices
+// that QuickDraw made itself are set up already.
+// GUESS: the mode is kept in gdMode and does not choose the depth.
+void InitGDevice(short gdRefNum, long mode, GDHandle gdh)
+{
+	if (!gdh || !*gdh || ownRecordOf(gdh))
+		return;
+	struct QDDevice *screen = screenOfDriver(gdRefNum);
+	PixMapHandle pm = (*gdh)->gdPMap;
+	if (!screen || !pm || !*pm) {
+		gQDError = paramErr;
+		return;
+	}
+	CTabHandle table = (*pm)->pmTable;
+	PixMap source = screen->pixMap;
+	**pm = source;
+	(*pm)->pmTable = table;
+	if (table && source.pmTable && *source.pmTable && source.pixelType == 0) {
+		long size = (long) (offsetof(ColorTable, ctTable) + (size_t) ((*source.pmTable)->ctSize + 1) * sizeof(ColorSpec));
+		if (_RecordSetMMHandleSize((Handle) table, (size_t) size) == 0)
+			memcpy(*table, *source.pmTable, (size_t) size);
+	}
+	(*gdh)->gdRefNum = gdRefNum;
+	(*gdh)->gdType = screen->device.gdType;
+	(*gdh)->gdRect = screen->device.gdRect;
+	(*gdh)->gdMode = (SInt32) mode;
+	gQDError = noErr;
+	QDColorTablesChanged();
+}
+
+// Disposes of a device that the program made. Those of the screens and of graphics worlds are QuickDraw's.
+void DisposeGDevice(GDHandle gdh)
+{
+	if (!gdh || !*gdh || ownRecordOf(gdh))
+		return;
+	struct QDMadeDevice *made = NULL;
+	pthread_mutex_lock(&gLock);
+	for (struct QDMadeDevice **link = &gMadeDevices; *link; link = &(*link)->next)
+		if ((*link)->device == gdh) {
+			made = *link;
+			*link = made->next;
+			break;
+		}
+	if (gCurrent == gdh)
+		gCurrent = NULL;
+	pthread_mutex_unlock(&gLock);
+	for (Handle h = (*gdh)->gdSearchProc, next; h && *h; h = next) {
+		next = ((SProcPtr) *h)->nxtSrch;
+		_RecordDisposeMMHandle(h);
+	}
+	for (Handle h = (*gdh)->gdCompProc, next; h && *h; h = next) {
+		next = ((CProcPtr) *h)->nxtComp;
+		_RecordDisposeMMHandle(h);
+	}
+	if (made) {
+		if ((*gdh)->gdPMap == made->pixMap) {
+			if (*made->pixMap && (*made->pixMap)->pmTable == made->table)
+				_RecordDisposeMMHandle((Handle) made->table);
+			_RecordDisposeMMHandle((Handle) made->pixMap);
+		}
+		if ((*gdh)->gdITable == made->inverseTable)
+			_RecordDisposeMMHandle(made->inverseTable);
+		free(made);
+	}
+	_RecordDisposeMMHandle((Handle) gdh);
+	QDColorTablesChanged();
+}
+
+// The program changed a device's record: what was matched against its colors is matched again, and a screen shows its table.
+void GDeviceChanged(GDHandle gdh)
+{
+	if (gdh && *gdh)
+		QDDeviceTableChanged(gdh);
+}
+
+// Drawing is done when a drawing call returns, so none is ever pending, for one port or (NULL) for all of them.
+Boolean QDDone(GrafPtr port)
+{
+	(void) port;
+	return true;
+}
+
+// GUESS: the version of the offscreen graphics worlds is the QuickDraw version that Gestalt reports.
+long OffscreenVersion(void)
+{
+	SInt32 version = 0;
+	Gestalt(gestaltQuickdrawVersion, &version);
+	return version;
 }
 
 #endif /* !__LP64__ */

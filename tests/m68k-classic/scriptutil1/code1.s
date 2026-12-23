@@ -75,6 +75,20 @@ main:
 	.word _ScriptUtil
 	move.w G_TMP + 2(a5),G_RECORD + R_YEAR(a5)
 	move.w G_TMP + 14(a5),G_RECORD + R_DOW(a5)
+	| StringToDate("12/22/2026"): status word; text, length, cache, lengthUsed, record
+	clr.w -(sp)
+	pea date_text(pc)
+	move.l #10,-(sp)
+	move.l a4,-(sp)
+	pea G_TMP + 40(a5)
+	pea G_TMP(a5)
+	move.l #0x8214FFF6,-(sp)
+	.word _ScriptUtil
+	move.w (sp)+,G_RECORD + R_SDSTAT(a5)
+	move.w G_TMP + 42(a5),G_RECORD + R_SDUSED(a5)
+	move.w G_TMP + 2(a5),G_RECORD + R_SDYEAR(a5)
+	move.w G_TMP + 4(a5),G_RECORD + R_SDMONTH(a5)
+	move.w G_TMP + 6(a5),G_RECORD + R_SDDAY(a5)
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -115,6 +129,9 @@ set_name:
 	move.l a0,G_PB + IO_NAMEPTR(a5)
 	rts
 
+	.even
+
+date_text:	.ascii "12/22/2026"
 	.even
 
 result_name:	.byte 18
