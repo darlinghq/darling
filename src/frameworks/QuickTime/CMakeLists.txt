@@ -27,6 +27,9 @@ add_framework(QuickTime
         src/qt_mov_writer.c
         src/qt_music_events.c
         src/qt_music_player.c
+        src/qt_controller.c
+        src/qt_note_allocator.c
+        src/qt_tune_player.c
 
     DEPENDENCIES
         system
@@ -37,6 +40,7 @@ add_framework(QuickTime
         ImageIO
         ApplicationServices
         AudioToolbox
+        Carbon
 )
 
 if (DARLING_PPC)
@@ -54,6 +58,9 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_player.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_controller.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_note_allocator.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_tune_player.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
 			"${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -63,7 +70,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CarbonCore CoreFoundation CoreGraphics ImageIO QD AudioToolbox
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics ImageIO QD AudioToolbox HIToolbox
 		STATIC_LIBGCC)
 	add_dependencies(QuickTime_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(QuickTime QuickTime)
@@ -86,7 +93,9 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_track_edits_public
             quicktime_movie_box
             quicktime_time_records
-            quicktime_resource_movie)
+            quicktime_resource_movie
+            quicktime_movie_controller
+            quicktime_tune_player)
         add_quicktime_i386_executable(${qt_test}
             "${CMAKE_SOURCE_DIR}/tests/src/${qt_test}.c")
         target_link_libraries(${qt_test} QuickTime CarbonCore)
@@ -112,4 +121,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
         COMMAND "${CMAKE_SOURCE_DIR}/tests/quicktime/check_music.sh"
             $<TARGET_FILE:quicktime_music> "${CMAKE_CURRENT_BINARY_DIR}/quicktime_music-data")
     set_tests_properties(quicktime_music PROPERTIES TIMEOUT 120)
+
+    # The controller test also uses QuickDraw rectangles.
+    target_link_libraries(quicktime_movie_controller ApplicationServices)
 endif()

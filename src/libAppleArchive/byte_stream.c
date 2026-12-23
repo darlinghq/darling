@@ -16,7 +16,10 @@ ssize_t AAByteStreamRead(AAByteStream stream, void *buffer, size_t count)
 {
 	if (byte_stream_cancelled(stream))
 		return -1;
-	return stream->ops->read(stream, buffer, count);
+	if (stream->ops->read)
+		return stream->ops->read(stream, buffer, count);
+	errno = EBADF;
+	return -1;
 }
 
 ssize_t AAByteStreamPRead(AAByteStream stream, void *buffer, size_t count, off_t offset)

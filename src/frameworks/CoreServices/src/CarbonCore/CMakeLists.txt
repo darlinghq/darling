@@ -21,6 +21,7 @@ set(CarbonCore_SRCS
 	FileManagerVolumes.cpp
 	DateTimeUtils.cpp
 	DateTimeStrings.cpp
+	NumberFormat.cpp
 	FixMath.cpp
 	MathLib.cpp
 	ToolUtils.cpp
@@ -80,6 +81,9 @@ if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
 		${CMAKE_SOURCE_DIR}/tests/src/carboncore_classic_alias.c)
 	target_link_libraries(carboncore_classic_alias_test CarbonCore)
+	add_darling_executable(carboncore_text_date_test ARCHS i386 SOURCES
+		${CMAKE_SOURCE_DIR}/tests/src/carboncore_text_date.c)
+	target_link_libraries(carboncore_text_date_test CarbonCore)
 endif()
 
 # The parameter block of component requests, on every Intel slice that is built

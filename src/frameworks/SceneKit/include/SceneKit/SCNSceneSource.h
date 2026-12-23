@@ -31,3 +31,10 @@ typedef NS_ENUM(NSInteger, SCNSceneSourceStatus) {
 @interface SCNSceneSource : NSObject
 
 @end
+
+// Declared for the Swift overlay and not implemented: SCNSceneSource is still a class stub. In a category so
+// that the stub does not have to define it.
+// https://developer.apple.com/documentation/scenekit/scnscenesource/entrywithidentifier(_:withclass:)
+@interface SCNSceneSource (SCNSceneSourceEntries)
+- (nullable id)entryWithIdentifier:(nonnull NSString *)uid withClass:(nonnull Class)entryClass NS_REFINED_FOR_SWIFT;
+@end

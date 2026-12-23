@@ -19,6 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const AVMovieReferenceRestrictionsKey API_AVAILABLE(macos(10.10));
+extern NSString * const AVMovieShouldSupportAliasDataReferencesKey API_AVAILABLE(macos(10.12));
+
 @interface AVMovie : NSObject
 
 @end

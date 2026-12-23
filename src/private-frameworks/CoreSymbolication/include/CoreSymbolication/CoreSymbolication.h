@@ -76,6 +76,8 @@ typedef struct {
 #define kCSSymbolOwnerDataEmpty 1 << 1
 #define kCSSymbolOwnerIsAOut 1 << 2
 
+extern const CFSetCallBacks kCSTypeSetCallBacks;
+
 void* CSAddressSetAdd(void);
 void* CSAddressSetCreate(void);
 void* CSArchitectureGetArchitectureForName(void);

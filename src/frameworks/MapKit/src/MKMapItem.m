@@ -20,6 +20,15 @@
 #import <MapKit/MKMapItem.h>
 #import <darling-stub-forwarding.h>
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/mapkit_constants.m
+NSString *const MKLaunchOptionsCameraKey = @"MKLaunchOptionsCameraKey";
+NSString *const MKLaunchOptionsDirectionsModeKey = @"MKLaunchOptionsDirectionsMode";
+NSString *const MKLaunchOptionsMapCenterKey = @"MKLaunchOptionsMapCenter";
+NSString *const MKLaunchOptionsMapSpanKey = @"MKLaunchOptionsMapSpan";
+NSString *const MKMapItemTypeIdentifier = @"com.apple.mapkit.map-item";
+
 @implementation MKMapItem
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
