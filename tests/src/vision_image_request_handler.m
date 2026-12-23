@@ -60,26 +60,39 @@ int main(void)
 
     VNImageBasedRequest *request = [[VNImageBasedRequest alloc] initWithCompletionHandler: record];
     CGRect outside[] = { CGRectMake(-0.1, 0, 0.5, 0.5), CGRectMake(0, -0.1, 0.5, 0.5), CGRectMake(0.6, 0, 0.5, 0.5),
-        CGRectMake(0, 0.6, 0.5, 0.5), CGRectMake(0.5, 0.5, -0.25, 0.25), CGRectMake(0.5, 0.5, 0.25, -0.25),
+        CGRectMake(0, 0.6, 0.5, 0.5),
         CGRectMake(NAN, 0, 0.5, 0.5) };
     for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); i++) {
         request.regionOfInterest = outside[i];
         calls = 0;
         CHECK(![handler performRequests: @[ request ] error: &error]);
-        CHECK(isVisionError(error, VNErrorOperationFailed) && calls == 1 && lastError == error);
+        CHECK(isVisionError(error, VNErrorInvalidArgument) && calls == 0);
         CHECK(request.results == nil);
     }
+    // A negative size is standardized, so this region is inside.
+    request.regionOfInterest = CGRectMake(0.5, 0.5, -0.25, 0.25);
+    CHECK(CGRectEqualToRect(request.regionOfInterest, CGRectMake(0.25, 0.5, 0.25, 0.25)));
+
+    request.regionOfInterest = CGRectZero;
+    calls = 0;
+    CHECK(![handler performRequests: @[ request ] error: &error]);
+    CHECK(isVisionError(error, VNErrorOperationFailed) && calls == 1 && lastError == error);
+
     request.regionOfInterest = CGRectMake(0.5, 0.5, 0.5, 0.5);
     CHECK(![handler performRequests: @[ request ] error: &error]);
     CHECK(isVisionError(error, VNErrorNotImplemented));
 
     // Both requests are completed, and the first error is returned.
-    request.regionOfInterest = CGRectMake(0, 0, 2, 2);
     calls = 0;
     CHECK(![handler performRequests: (@[ request, unimplemented ]) error: &error]);
-    CHECK(isVisionError(error, VNErrorOperationFailed) && calls == 2);
+    CHECK(isVisionError(error, VNErrorNotImplemented) && calls == 2);
+
+    // One region outside fails the whole batch before any request runs.
+    request.regionOfInterest = CGRectMake(0, 0, 2, 2);
+    calls = 0;
     CHECK(![handler performRequests: (@[ unimplemented, request ]) error: &error]);
-    CHECK(isVisionError(error, VNErrorNotImplemented));
+    CHECK(isVisionError(error, VNErrorInvalidArgument) && calls == 0);
+    request.regionOfInterest = CGRectMake(0, 0, 1, 1);
     error = nil;
     CHECK([handler performRequests: @[] error: &error] && error == nil);
 
