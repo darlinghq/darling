@@ -39,8 +39,8 @@ static NSString * const kRequestRevisionKey = @"VNRequestRevision";
 {
     if ((self = [super init])) {
         _uuid = [[NSUUID alloc] init];
-        // GUESS: 1.0 is documented for observations that give confidence no meaning. _requestRevision stays 0, a
-        // GUESS for VNRequestRevisionUnspecified, whose value is not documented.
+        // GUESS: 1.0 is documented for observations that give confidence no meaning. GUESS: _requestRevision stays 0,
+        // which is VNRequestRevisionUnspecified (macOS SDK, Vision/VNRequest.h).
         _confidence = 1.0f;
     }
     return self;

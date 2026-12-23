@@ -24,6 +24,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Value and availability: macOS SDK, Vision/VNRequest.h.
+API_AVAILABLE(macos(10.14), ios(12.0), tvos(12.0))
+static const NSUInteger VNRequestRevisionUnspecified = 0;
+
 typedef void (^VNRequestCompletionHandler)(VNRequest *request, NSError * _Nullable error);
 
 // The compute stage and compute device methods are not declared yet.

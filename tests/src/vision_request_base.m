@@ -82,6 +82,27 @@ static void testRequests(void)
     [plain release];
 }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new" // enum constants, no symbol is looked up
+static void testErrorCodes(void)
+{
+    const NSInteger codes[] = {
+        VNErrorTuriCoreErrorCode, VNErrorOK, VNErrorRequestCancelled, VNErrorInvalidFormat, VNErrorOperationFailed,
+        VNErrorOutOfBoundsError, VNErrorInvalidOption, VNErrorIOError, VNErrorMissingOption, VNErrorNotImplemented,
+        VNErrorInternalError, VNErrorOutOfMemory, VNErrorUnknownError, VNErrorInvalidOperation, VNErrorInvalidImage,
+        VNErrorInvalidArgument, VNErrorInvalidModel, VNErrorUnsupportedRevision, VNErrorDataUnavailable,
+        VNErrorTimeStampNotFound, VNErrorUnsupportedRequest, VNErrorTimeout, VNErrorUnsupportedComputeStage,
+        VNErrorUnsupportedComputeDevice,
+    };
+    // The codes run from -1 to 22 without a gap, in this order.
+    for (NSInteger i = 0; i < (NSInteger)(sizeof(codes) / sizeof(codes[0])); i++) {
+        CHECK(codes[i] == i - 1);
+    }
+    CHECK(sizeof(codes) / sizeof(codes[0]) == 24);
+    CHECK(VNRequestRevisionUnspecified == 0);
+}
+#pragma clang diagnostic pop
+
 static void testObservations(void)
 {
     VNObservation *observation = [[VNObservation alloc] init];
@@ -125,6 +146,7 @@ int main(void)
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     testRequests();
     testObservations();
+    testErrorCodes();
     CHECK([VNErrorDomain isEqualToString: @"com.apple.Vision"]);
     [pool drain];
     printf(failures ? "FAILED\n" : "OK\n");
