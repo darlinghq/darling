@@ -537,7 +537,22 @@ AX_BLOCK(AXObjectReturnBlock, accessibilityNextTextNavigationElementBlock, setAc
 @end
 
 @implementation NSObject (UIAccessibilityTextOperations)
-AX_OBJECT(id<UITextInput>, accessibilityTextInputResponder, setAccessibilityTextInputResponder, @"textInput")
+AX_BLOCK(AXUITextInputReturnBlock, accessibilityTextInputResponderBlock, setAccessibilityTextInputResponderBlock)
+
+- (id<UITextInput>)accessibilityTextInputResponder
+{
+	AXUITextInputReturnBlock b = [self accessibilityTextInputResponderBlock];
+	return b != nil ? b() : [self _uiAXStoredValueForKey:@"textInput"];
+}
+
+- (void)setAccessibilityTextInputResponder:(id<UITextInput>)responder
+{
+	[self _uiAXStoreValue:responder forKey:@"textInput"];
+}
+@end
+
+@implementation NSObject (UIAccessibilityHeaders)
+AX_BLOCK(AXArrayReturnBlock, accessibilityHeaderElementsBlock, setAccessibilityHeaderElementsBlock)
 @end
 
 #pragma mark - Screen coordinates

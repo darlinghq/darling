@@ -26,6 +26,7 @@
 #import <UIKit/UIButton.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIPickerView.h>
+#import <UIKit/UIScrollView.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -37,6 +38,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSAttributedString *)pickerView:(UIPickerView *)pickerView accessibilityAttributedLabelForComponent:(NSInteger)component;
 - (nullable NSAttributedString *)pickerView:(UIPickerView *)pickerView accessibilityAttributedHintForComponent:(NSInteger)component;
 - (NSArray<NSAttributedString *> *)pickerView:(UIPickerView *)pickerView accessibilityAttributedUserInputLabelsForComponent:(NSInteger)component;
+@end
+
+@protocol UIScrollViewAccessibilityDelegate <UIScrollViewDelegate>
+@optional
+- (nullable NSString *)accessibilityScrollStatusForScrollView:(UIScrollView *)scrollView;
+- (nullable NSAttributedString *)accessibilityAttributedScrollStatusForScrollView:(UIScrollView *)scrollView;
 @end
 
 @interface UIView (UIAccessibilityInvertColors)

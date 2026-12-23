@@ -20,6 +20,7 @@
  * (semi-implicit Euler at 240 Hz), constraints, then the items are moved and
  * the behaviours' actions run.  It pauses when everything is at rest. */
 #import "UIDynamicsPrivate.h"
+#import <UIKit/UICollectionView.h>
 #include <math.h>
 
 static const CGFloat kStep = 1.0 / 240;
@@ -72,6 +73,7 @@ static const NSTimeInterval kRestTime = 0.5;
 
 @implementation UIDynamicAnimator {
 	__weak UIView *_referenceView;
+	__weak UICollectionViewLayout *_layout;
 	NSMutableArray<UIDynamicBehavior *> *_behaviors;
 	NSMapTable<id, _UIDynamicBody *> *_bodies;
 	CADisplayLink *_link;
@@ -98,10 +100,46 @@ static const NSTimeInterval kRestTime = 0.5;
 	return self;
 }
 
-/* Collection view layout attributes are not moved yet. */
+/* The items of the behaviours are the layout's attributes; the layout is
+ * invalidated after each step so that it hands them out again. */
 - (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout
 {
-	return [self init];
+	if ((self = [self init]))
+		_layout = layout;
+	return self;
+}
+
+- (UICollectionViewLayoutAttributes *)_layoutAttributesOfCategory:(UICollectionElementCategory)category
+                                                             kind:(NSString *)kind
+                                                        indexPath:(NSIndexPath *)indexPath
+{
+	for (UIDynamicBehavior *behavior in [self _allBehaviors]) {
+		for (id item in [behavior _items]) {
+			if (![item isKindOfClass:[UICollectionViewLayoutAttributes class]])
+				continue;
+			UICollectionViewLayoutAttributes *attributes = item;
+			if ([attributes representedElementCategory] == category
+			    && [[attributes indexPath] isEqual:indexPath]
+			    && (kind == nil || [[attributes representedElementKind] isEqualToString:kind]))
+				return attributes;
+		}
+	}
+	return nil;
+}
+
+- (UICollectionViewLayoutAttributes *)layoutAttributesForCellAtIndexPath:(NSIndexPath *)indexPath
+{
+	return [self _layoutAttributesOfCategory:UICollectionElementCategoryCell kind:nil indexPath:indexPath];
+}
+
+- (UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath
+{
+	return [self _layoutAttributesOfCategory:UICollectionElementCategorySupplementaryView kind:kind indexPath:indexPath];
+}
+
+- (UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath
+{
+	return [self _layoutAttributesOfCategory:UICollectionElementCategoryDecorationView kind:kind indexPath:indexPath];
 }
 
 - (void)dealloc
@@ -296,6 +334,7 @@ static void readState(_UIDynamicBody *body)
 	for (UIDynamicBehavior *behavior in behaviors)
 		if ([behavior action] != nil)
 			[behavior action]();
+	[_layout invalidateLayout];
 
 	_restFor = fastest < kRestSpeed ? _restFor + passed : 0;
 	if (_restFor >= kRestTime)

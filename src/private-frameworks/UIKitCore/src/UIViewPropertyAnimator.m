@@ -199,6 +199,7 @@
 	BOOL _notInterruptible;
 	BOOL _scrubsCurved;
 	BOOL _pausesOnCompletion;
+	BOOL _flushUpdates;
 }
 
 - (instancetype)init
@@ -287,6 +288,8 @@
 - (void)setInterruptible:(BOOL)interruptible { _notInterruptible = !interruptible; }
 - (BOOL)scrubsLinearly { return !_scrubsCurved; }
 - (void)setScrubsLinearly:(BOOL)linearly { _scrubsCurved = !linearly; }
+- (BOOL)flushUpdates { return _flushUpdates; }
+- (void)setFlushUpdates:(BOOL)flush { _flushUpdates = flush; }
 - (BOOL)pausesOnCompletion { return _pausesOnCompletion; }
 - (void)setPausesOnCompletion:(BOOL)pauses { _pausesOnCompletion = pauses; }
 
@@ -351,7 +354,19 @@
 	for (; _recorded < [_animations count]; _recorded++) {
 		CGFloat factor = [_delayFactors[_recorded] doubleValue];
 		NSMutableArray<_UIAnimationTrack *> *tracks = [NSMutableArray array];
-		_UIViewRecordAnimations(tracks, _animations[_recorded]);
+		void (^animations)(void) = _animations[_recorded];
+		if (_flushUpdates) {
+			/* Layout pending from before is applied without animation, and
+			 * what the block invalidates is laid out as part of it. */
+			NSArray<UIWindow *> *windows = [[UIApplication sharedApplication] windows];
+			[windows makeObjectsPerformSelector:@selector(layoutIfNeeded)];
+			void (^block)(void) = animations;
+			animations = ^{
+				block();
+				[windows makeObjectsPerformSelector:@selector(layoutIfNeeded)];
+			};
+		}
+		_UIViewRecordAnimations(tracks, animations);
 		for (_UIAnimationTrack *track in tracks) {
 			_UIAnimationTrack *existing = nil;
 			for (_UIAnimationTrack *old in _tracks)

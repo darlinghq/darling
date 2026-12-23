@@ -106,6 +106,7 @@ typedef NS_ENUM(NSInteger, UIViewAnimatingPosition) {
 @property (nonatomic, getter=isInterruptible) BOOL interruptible;
 @property (nonatomic) BOOL scrubsLinearly;
 @property (nonatomic) BOOL pausesOnCompletion;
+@property (nonatomic) BOOL flushUpdates;
 
 - (void)addAnimations:(void (^)(void))animation delayFactor:(CGFloat)delayFactor;
 - (void)addAnimations:(void (^)(void))animation;
