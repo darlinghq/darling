@@ -258,3 +258,149 @@ static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t
         }
     }
 }
+
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probes G-XM70, G-XM73 and G-XM74). Tests of this file: tests/src/vimage_scale.c.
+// The source position of each output, in 1/phases of a source pixel, stepped in 32.32 fixed point. Across, it is
+// rounded to the nearest phase. Down, it is truncated, and the start is taken from the bottom of the image with the
+// translation computed in float, which decides the phase taken where a position falls exactly between two.
+static void scale_positions(const Kernel *kernel, float scale, size_t source, size_t count, bool vertical,
+                            int64_t *position) {
+    const double one = 4294967296.0, inverse = 1.0 / (double)scale;
+    double start;
+    if (vertical) {
+        float translation = (float)(((double)source - (double)count) * ((double)count / (double)source));
+        start = ceil(((0.5 - (double)count + (double)translation) * inverse + (double)count - 0.5 - kernel->offset) * one);
+    } else
+        start = floor((0.5 * inverse - 0.5 - kernel->offset) * one);
+    const int64_t step = (int64_t)floor(inverse * one), half = vertical ? 0 : INT64_C(1) << 31;
+    for (size_t j = 0; j < count; ++j) {
+        int64_t x = (int64_t)start + (int64_t)j * step;
+        // (x * phases + half) >> 32, in two parts so that it cannot overflow
+        position[j] = (x >> 32) * kernel->phases + (((x & 0xffffffff) * kernel->phases + half) >> 32);
+    }
+}
+
+// An axis that keeps its size is not filtered. XRGB2101010W still loses its two top bits.
+static void copy_lines(PixelFormat format, Lines src, Lines dst, size_t count, size_t lines) {
+    for (size_t i = 0; i < lines; ++i)
+        for (size_t j = 0; j < count; ++j) {
+            uint8_t *out = dst.data + i * dst.stride + j * dst.step;
+            memcpy(out, src.data + i * src.stride + j * src.step, format.bytes);
+            if (format.type == SAMPLE_10)
+                out[3] &= 0x3f; // little endian
+        }
+}
+
+static Lines image_lines(void *data, size_t rowBytes, size_t pixelBytes, bool vertical) {
+    Lines lines = { data, vertical ? rowBytes : pixelBytes, vertical ? pixelBytes : rowBytes };
+    return lines;
+}
+
+// Resamples `lines` rows or columns from `length` pixels to `count`.
+static vImage_Error scale_axis(PixelFormat format, Lines src, size_t length, Lines dst, size_t count, size_t lines,
+                               bool vertical, bool highQuality, bool filterAlways) {
+    if (count == length && !filterAlways) {
+        copy_lines(format, src, dst, count, lines);
+        return kvImageNoError;
+    }
+    const float scale = (float)count / (float)length;
+    Kernel kernel;
+    if (count > SIZE_MAX / sizeof(int64_t) || !build_kernel(&kernel, scale, highQuality, format.type < SAMPLE_16F))
+        return kvImageMemoryAllocationError;
+    int64_t *position = malloc(count * sizeof(*position));
+    if (position) {
+        scale_positions(&kernel, scale, length, count, vertical, position);
+        resample(&kernel, format, src, length, dst, position, count, lines);
+    }
+    free(kernel.weights);
+    free(position);
+    return position ? kvImageNoError : kvImageMemoryAllocationError;
+}
+
+// Larger sides are refused (our limit): the 32.32 positions would not fit in 64 bits.
+#define MAX_SIDE (1ul << 30)
+
+// The flags macOS's half precision functions take when the size changes. kvImageUseFP16Accumulator is accepted and
+// ignored here, although it changes macOS's values.
+#define HALF_FLAGS (kvImageBackgroundColorFill | kvImageEdgeExtend | kvImageDoNotTile | kvImageHighQualityResampling | \
+    kvImageGetTempBufferSize | kvImagePrintDiagnosticsToConsole | kvImageUseFP16Accumulator)
+
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probes G-XM70 and G-XM74). Tests of this file: tests/src/vimage_scale.c.
+// kvImageGetTempBufferSize answers a size above 0, also without data. Then, in this order: an empty destination is
+// no error, an empty source is a size mismatch, then missing source data, then (half precision only, and only if the
+// size changes) a flag outside HALF_FLAGS, then missing destination data. The other formats refuse no flag, and
+// rowBytes is not checked. An axis that keeps its size is not filtered (seen with both sizes kept, and
+// with one kept of length 1), except in place with both kept. 8-bit images are scaled down the columns first; the
+// others along the rows first if the image between the two passes is then the smaller one.
+static vImage_Error scale_image(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags,
+                                PixelFormat format) {
+    // Apple crashes on NULL buffers, and on NULL data if the size is unchanged.
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
+    // Not observed, our choice: the query comes before the checks of empty images and flags. The size is ours too:
+    // the caller's temp buffer is not used.
+    if (flags & kvImageGetTempBufferSize)
+        return 1;
+    if (!dest->width || !dest->height)
+        return kvImageNoError;
+    if (!src->width || !src->height)
+        return kvImageBufferSizeMismatch;
+    if (!src->data)
+        return kvImageNullPointerArgument;
+    const bool sameSize = src->width == dest->width && src->height == dest->height;
+    if (format.type == SAMPLE_16F && !sameSize && (flags & ~(vImage_Flags)HALF_FLAGS))
+        return kvImageUnknownFlagsBit;
+    if (!dest->data)
+        return kvImageNullPointerArgument;
+    if (src->width > MAX_SIDE || src->height > MAX_SIDE || dest->width > MAX_SIDE || dest->height > MAX_SIDE)
+        return kvImageInvalidParameter;
+
+    const bool highQuality = flags & kvImageHighQualityResampling;
+    const bool inPlace = sameSize && src->data == dest->data; // macOS changes the data then
+    const bool rowsFirst = format.type != SAMPLE_8 &&
+        (uint64_t)dest->width * src->height < (uint64_t)src->width * dest->height;
+    const size_t width = rowsFirst ? dest->width : src->width, height = rowsFirst ? src->height : dest->height;
+    if (width > SIZE_MAX / format.bytes / height)
+        return kvImageMemoryAllocationError;
+    // The first pass reads all of the source before the second writes, so the two buffers may overlap.
+    const size_t rowBytes = width * format.bytes;
+    uint8_t *between = malloc(rowBytes * height);
+    if (!between)
+        return kvImageMemoryAllocationError;
+
+    vImage_Error error = scale_axis(format,
+        image_lines(src->data, src->rowBytes, format.bytes, !rowsFirst), rowsFirst ? src->width : src->height,
+        image_lines(between, rowBytes, format.bytes, !rowsFirst), rowsFirst ? dest->width : dest->height,
+        rowsFirst ? height : width, !rowsFirst, highQuality, inPlace);
+    if (!error)
+        error = scale_axis(format,
+            image_lines(between, rowBytes, format.bytes, rowsFirst), rowsFirst ? height : width,
+            image_lines(dest->data, dest->rowBytes, format.bytes, rowsFirst), rowsFirst ? dest->height : dest->width,
+            rowsFirst ? width : height, rowsFirst, highQuality, inPlace);
+    free(between);
+    return error;
+}
+
+#define SCALE(name, type, channels, bytes) \
+    vImage_Error vImageScale_##name(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, \
+                                    vImage_Flags flags) { \
+        (void)tempBuffer; \
+        return scale_image(src, dest, flags, (PixelFormat){ type, channels, bytes }); \
+    }
+
+SCALE(PlanarF, SAMPLE_F, 1, 4)
+SCALE(ARGBFFFF, SAMPLE_F, 4, 16)
+SCALE(Planar16F, SAMPLE_16F, 1, 2)
+SCALE(CbCr16F, SAMPLE_16F, 2, 4)
+SCALE(ARGB16F, SAMPLE_16F, 4, 8)
+SCALE(Planar16U, SAMPLE_16U, 1, 2)
+SCALE(CbCr16U, SAMPLE_16U, 2, 4)
+SCALE(ARGB16U, SAMPLE_16U, 4, 8)
+SCALE(Planar16S, SAMPLE_16S, 1, 2)
+SCALE(ARGB16S, SAMPLE_16S, 4, 8)
+SCALE(CbCr8, SAMPLE_8, 2, 2)
+SCALE(XRGB2101010W, SAMPLE_10, 3, 4)
