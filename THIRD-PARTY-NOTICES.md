@@ -255,3 +255,19 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+## LLVM C++ runtime (`libcxxabi`, `libunwind`, `libcxx` headers), `src/startup/mldr/macos/libcxxabi`
+
+- What: upstream LLVM `libcxxabi` (16 sources), `libunwind` (8 sources), and `libcxx` headers, compiled into
+  the private `libc++abi.dylib` of the macOS port with threads enabled (`-O2`, `-DNDEBUG`, zero platform SDK
+  headers). Fetched at build time by `src/startup/mldr/macos/dyld-port/fetch.sh`, never vendored into this
+  repository.
+- Sources:
+  - `darlinghq/darling-libcxxabi` commit `8c786fcaf0847348bb81ae78cc9aae586a202710`
+  - `darlinghq/darling-libunwind` commit `dc0d2ed79370de632b6ef56e3719dc2b355dadf8`
+  - `darlinghq/darling-libcxx` commit `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse paths `/include /src`; only headers are compiled into `libc++abi.dylib`)
+- Licence: Apache License v2.0 with LLVM Exceptions (`SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`).
+  Verbatim licence text copied from `darling-libcxxabi/LICENSE.TXT` is stored at
+  `LICENSES/LLVM-Apache-2.0-with-LLVM-exception.txt` (`darling-libunwind/libunwind/LICENSE.TXT` matches
+  identically except naming `libunwind` instead of `libc++abi` in the Legacy LLVM License notice at line 240).
+- Use: linked alongside our GPL-3.0-only `__cxa_demangle` stub
+  (`src/startup/mldr/macos/libcxxabi/cxa_demangle_stub.c`) against the private `libSystem.B.dylib`.

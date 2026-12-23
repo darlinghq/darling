@@ -104,7 +104,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 ## Stage 6 (threads in the private libSystem, arm64)
 
 What exists: `pthread_create/join/detach/self/equal/exit`, attributes (stack size, detach state), mutexes (normal, errorcheck, recursive), condition variables
-(no timed wait), `pthread_once`, 64 thread-specific keys with destructors (up to four rounds); per-thread errno, thread-local storage and dlerror buffer; locks for the
+(timed wait added in stage 7 via `ulock_wait2`), `pthread_once`, 64 thread-specific keys with destructors (up to four rounds); per-thread errno, thread-local storage and dlerror buffer; locks for the
 heap, stdio, the exit-handler list and the global dyld lock; a per-call request buffer in `bootstrap_look_up`. Each piece has a script and mutation probes:
 `threads.sh` (thread start, thread table unit), `lock.sh` (locks and the `ulock` constants), `pthread.sh` (POSIX calls against the host, exit, cond, keys),
 `libc_threads.sh` (heap, stdio, errno), `tlv.sh` (thread-local storage, 40 dlopen'ed images with variables tested, alignments of 32 and 4096 tested, 500 threads leave
@@ -168,3 +168,13 @@ the Mach one.
 - **Not covered by a threaded test**: FILEs made by `fopen` (all FILEs take the `__libc.threaded = 1` locks, only the standard streams are tested under threads),
   `calloc` and `realloc` under threads (they call the locked `malloc` and `free`).
 - x86_64, i386 and ppc guests (in-launcher binder, FEX) are unchanged and single-threaded.
+
+## Stage 7 (private `libc++abi.dylib` and `libunwind`, C2a)
+
+What exists: thread-safe `libc++abi.dylib` built from pinned LLVM `libcxxabi`, `libunwind`, and `libcxx` headers at `-O2` with `-nostdinc -nostdinc++` against the private `libSystem.B.dylib` (25 objects, 30 imports, 405 exports; `libcxxabi/build.sh`), plus `pthread_cond_timedwait` (via `SYS_ulock_wait2`), writer-preferring `pthread_rwlock_*` (7 exports), `_dyld_find_unwind_sections` (in `mach-o/dyld_priv.h` to avoid colliding with `libunwind`'s `AddressSpace.hpp`), and `pthread_mach_thread_np`. Covered by `pthread.sh`, `rwlock.sh`, `unwind_sections.sh`, `mach_thread_np.sh`, `libcxxabi/hdr_check.sh`, `libcxxabi/build.sh`, and `cxx.sh` (single-thread host differential, `std::terminate`, threaded throws, dynamic `DwarfFDECache` `wrlock` resize/iterate contention, TLV destructor on `pthread_exit`, slow static guard race, and 7 mutation probes).
+
+- **`__cxa_demangle` is a stub** (`libcxxabi/cxa_demangle_stub.c`): always returns `NULL` with `*status = -1` (no demangler compiled in). `std::terminate` prints mangled names such as `8CrossErr`.
+- **`dlclose` after a cross-image throw crashes in `exit()` (`rc=139`)**: observed on both Apple host macOS dyld and our guest dyld when `dlclose` runs after catching an exception thrown from that `dlopen`'d dylib. `cxx_main.cpp` and `cxx_threads_main.cpp` intentionally keep thrown-from dylibs mapped across exit.
+- **Static-image `DwarfFDECache::findFDE` (`rdlock`) is uncontended by `libcxx_dwarf.dylib` throws**: on arm64, `ld64` encodes a non-zero `fdeSectionOffsetHint` in `__unwind_info`, so `UnwindCursor.hpp` jumps straight to the FDE and skips `DwarfFDECache`. `cxx_threads_main.cpp` contends `DwarfFDECache`'s `wrlock` via `__unw_add_dynamic_fde`, `__unw_remove_dynamic_fde`, and `unw_iterate_dwarf_unwind_cache` instead; `rdlock` vs `wrlock` is verified separately in `rwlock.sh`.
+- **`libc++.dylib` (C++ standard library) is deferred to C2b**: only `libc++abi.dylib` (ABI, RTTI, unwinding, guards, `bad_alloc`/`terminate`) is built here.
+- **dyld's own internal C++ runtime remains single-threaded** (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS` in `dyld-port/build.sh`); C2a builds the separate guest-facing `libc++abi.dylib`.
