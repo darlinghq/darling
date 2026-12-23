@@ -88,6 +88,13 @@ typedef void (^UIGraphicsPDFDrawingActions)(UIGraphicsPDFRendererContext *render
 - (BOOL)writePDFToURL:(NSURL *)url withActions:(NS_NOESCAPE UIGraphicsPDFDrawingActions)actions error:(NSError **)error;
 @end
 
+typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
+	UIGraphicsImageRendererFormatRangeUnspecified = -1,
+	UIGraphicsImageRendererFormatRangeAutomatic = 0,
+	UIGraphicsImageRendererFormatRangeExtended = 1,
+	UIGraphicsImageRendererFormatRangeStandard = 2,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIGRAPHICSIMAGERENDERER_H */

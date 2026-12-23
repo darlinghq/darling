@@ -21,9 +21,15 @@
 // Read from a Mac Catalyst process on macOS 27.3.
 const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 
+static const CGFloat barHeight = 44;
+
 @implementation UINavigationController {
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;
+	BOOL _toolbarShown;
+	UINavigationBar *_navigationBar;
+	UIToolbar *_toolbar;
+	_UITransition *_transition;
 }
 
 @synthesize delegate = _delegate;
@@ -68,13 +74,79 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 	return [[self viewIfLoaded] window] != nil && ![[[self viewIfLoaded] window] isHidden];
 }
 
+- (UINavigationBar *)navigationBar
+{
+	if (_navigationBar == nil) {
+		_navigationBar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
+		[_navigationBar setDelegate:self];
+		[_navigationBar setHidden:_navigationBarHidden];
+	}
+	return _navigationBar;
+}
+
+- (UIToolbar *)toolbar
+{
+	if (_toolbar == nil) {
+		_toolbar = [[UIToolbar alloc] initWithFrame:CGRectZero];
+		[_toolbar setHidden:!_toolbarShown];
+	}
+	return _toolbar;
+}
+
+/* The top controller's view fills what the bars leave. */
+- (CGRect)_contentFrame
+{
+	CGRect frame = [[self view] bounds];
+	if (!_navigationBarHidden) {
+		frame.origin.y += barHeight;
+		frame.size.height -= barHeight;
+	}
+	if (_toolbarShown)
+		frame.size.height -= barHeight;
+	frame.size.height = MAX(frame.size.height, 0);
+	return frame;
+}
+
+- (void)_layoutBarsAndContent
+{
+	if (![self isViewLoaded])
+		return;
+	CGRect bounds = [[self view] bounds];
+	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, barHeight)];
+	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - barHeight, bounds.size.width, barHeight)];
+	if (_transition == nil)
+		[[[self topViewController] viewIfLoaded] setFrame:[self _contentFrame]];
+}
+
+- (void)viewDidLayoutSubviews
+{
+	[super viewDidLayoutSubviews];
+	[self _layoutBarsAndContent];
+}
+
+- (void)_updateBars
+{
+	NSMutableArray *items = [NSMutableArray array];
+	for (UIViewController *controller in _stack)
+		[items addObject:[controller navigationItem]];
+	[[self navigationBar] setItems:items animated:NO];
+	[[self toolbar] setItems:[[self topViewController] toolbarItems]];
+}
+
+- (_UITransition *)_containerTransition
+{
+	return _transition;
+}
+
 /* Swaps the shown view from the old top controller to the new one, with the
- * appearance callbacks when the navigation controller is on screen. */
-- (void)_showTopFrom:(UIViewController *)oldTop animated:(BOOL)animated
+ * appearance callbacks when the navigation controller is on screen.  An
+ * animated change slides the views, or uses the delegate's animator. */
+- (void)_showTopFrom:(UIViewController *)oldTop animated:(BOOL)animated push:(BOOL)push
 {
 	UIViewController *newTop = [self topViewController];
 	if (oldTop == newTop || ![self isViewLoaded])
 		return;
+	[_transition completeTransition:YES];
 	BOOL visible = [self _isVisible];
 	id<UINavigationControllerDelegate> delegate = _delegate;
 	if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
@@ -83,19 +155,65 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 		[oldTop _beginAppearance:NO animated:animated];
 		[newTop _beginAppearance:YES animated:animated];
 	}
-	[[oldTop viewIfLoaded] removeFromSuperview];
-	if (newTop != nil) {
-		UIView *view = [newTop view];
-		[view setFrame:[[self view] bounds]];
-		[view setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
-		[[self view] addSubview:view];
+	UIView *oldView = [oldTop viewIfLoaded];
+	UIView *newView = [newTop view];
+	CGRect content = [self _contentFrame];
+	[newView setFrame:content];
+	[newView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+
+	void (^finish)(void) = ^{
+		if ([newView superview] == nil && newView != nil)
+			[[self view] insertSubview:newView atIndex:0];
+		[oldView removeFromSuperview];
+		[oldView setFrame:content];
+		if (visible) {
+			[oldTop _endAppearance:NO animated:animated];
+			[newTop _endAppearance:YES animated:animated];
+		}
+		if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
+			[delegate navigationController:self didShowViewController:newTop animated:animated];
+	};
+
+	if (!animated || !visible || oldView == nil || newView == nil) {
+		[oldView removeFromSuperview];
+		if (newView != nil)
+			[[self view] insertSubview:newView atIndex:0];
+		finish();
+		return;
 	}
-	if (visible) {
-		[oldTop _endAppearance:NO animated:animated];
-		[newTop _endAppearance:YES animated:animated];
+
+	_transition = [[_UITransition alloc] initWithContainer:[self view] from:oldTop to:newTop
+	                                                 style:UIModalPresentationNone animated:YES];
+	[_transition setView:oldView forKey:UITransitionContextFromViewKey initialFrame:content finalFrame:content];
+	[_transition setView:newView forKey:UITransitionContextToViewKey initialFrame:content finalFrame:content];
+	id<UIViewControllerAnimatedTransitioning> animator = nil;
+	if ([delegate respondsToSelector:@selector(navigationController:animationControllerForOperation:fromViewController:toViewController:)])
+		animator = [delegate navigationController:self
+		          animationControllerForOperation:push ? UINavigationControllerOperationPush : UINavigationControllerOperationPop
+		                       fromViewController:oldTop toViewController:newTop];
+	CGFloat width = content.size.width;
+	if (animator == nil) {
+		if (push)
+			[[self view] insertSubview:newView aboveSubview:oldView];
+		else
+			[[self view] insertSubview:newView belowSubview:oldView];
+		[[self view] bringSubviewToFront:[self navigationBar]];
+		[[self view] bringSubviewToFront:[self toolbar]];
+		if (push)
+			[newView setFrame:CGRectOffset(content, width, 0)];
 	}
-	if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
-		[delegate navigationController:self didShowViewController:newTop animated:animated];
+	_UITransition *transition = _transition;
+	[transition runWithAnimator:animator duration:0.3 animations:animator != nil ? nil : ^{
+		if (push)
+			[newView setFrame:content];
+		else
+			[oldView setFrame:CGRectOffset(content, width, 0)];
+	} completion:^(BOOL completed) {
+		if (self->_transition == transition)
+			self->_transition = nil;
+		finish();
+		[transition finishCoordinating];
+	}];
 }
 
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated
@@ -113,7 +231,9 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 	for (UIViewController *controller in controllers)
 		if (![old containsObject:controller])
 			[self addChildViewController:controller];
-	[self _showTopFrom:oldTop animated:animated];
+	if ([self isViewLoaded])
+		[self _updateBars];
+	[self _showTopFrom:oldTop animated:animated push:![old containsObject:[controllers lastObject]]];
 	if (oldTop != nil && ![controllers containsObject:oldTop])
 		[oldTop removeFromParentViewController];
 	for (UIViewController *controller in controllers)
@@ -157,14 +277,41 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
-	UIViewController *top = [self topViewController];
-	if (top != nil)
-		[self _showTopFrom:nil animated:NO];
+	[[self view] addSubview:[self navigationBar]];
+	[[self view] addSubview:[self toolbar]];
+	[self _updateBars];
+	[self _layoutBarsAndContent];
+	if ([self topViewController] != nil)
+		[self _showTopFrom:nil animated:NO push:YES];
+}
+
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPopItem:(UINavigationItem *)item
+{
+	if (item == [[self topViewController] navigationItem])
+		[self popViewControllerAnimated:YES];
+	return NO;
 }
 
 - (BOOL)isNavigationBarHidden { return _navigationBarHidden; }
-- (void)setNavigationBarHidden:(BOOL)hidden { _navigationBarHidden = hidden; }
-- (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated { _navigationBarHidden = hidden; }
+- (void)setNavigationBarHidden:(BOOL)hidden
+{
+	_navigationBarHidden = hidden;
+	[_navigationBar setHidden:hidden];
+	[self _layoutBarsAndContent];
+}
+
+- (void)setNavigationBarHidden:(BOOL)hidden animated:(BOOL)animated { [self setNavigationBarHidden:hidden]; }
+
+- (BOOL)isToolbarHidden { return !_toolbarShown; }
+
+- (void)setToolbarHidden:(BOOL)hidden
+{
+	_toolbarShown = !hidden;
+	[_toolbar setHidden:hidden];
+	[self _layoutBarsAndContent];
+}
+
+- (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated { [self setToolbarHidden:hidden]; }
 
 @end
 

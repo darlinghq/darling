@@ -26,6 +26,7 @@ set(UIFoundation_sources
         src/NSTextTableBlock.m
         src/NSGlyphInfo.m
         src/NSTextAttributeKeys.m
+        src/UIFoundationAdditionalConstants.m
         src/NSShadow.m
         src/NSTextAttachment.m
         src/NSTextStorage.m
@@ -140,6 +141,7 @@ set(UIFoundation_sources
         src/NSIndexPathCollectionViewAdditions.m
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
+        src/UIFontTextStyles.m
 )
 
 add_framework(UIFoundation
