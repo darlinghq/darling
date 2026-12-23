@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework UniformTypeIdentifiers
+// CFLAGS: -framework Foundation -framework CoreServices
 // UTTypeAHAP and the UTType constants of macOS 15 (VibeDarling/darling#861) are set when
 // UniformTypeIdentifiers loads, with the documented identifiers and supertypes.
 // tests/uttype-newer-constants.py checks the same declarations on the host.
