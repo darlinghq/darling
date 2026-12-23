@@ -30,7 +30,7 @@
 
 /* The native view that hosts the layer tree and turns AppKit input into the
  * bridge's event objects.  Flipped, so locations are top-left based. */
-@interface UIMHHostView : NSView
+@interface UIMHHostView : NSView <NSTextInputClient>
 @property (nonatomic, weak) UIMHHostWindow *owner;
 @end
 
@@ -45,7 +45,14 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	                                    | UIMHModifierAlternate | UIMHModifierCommand | UIMHModifierNumericPad));
 }
 
-@implementation UIMHHostView
+static NSString *plainString(id string)
+{
+	return [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
+}
+
+@implementation UIMHHostView {
+	NSUInteger _markedLength;
+}
 
 - (BOOL)isFlipped
 {
@@ -114,8 +121,81 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	[client hostWindow:owner keyEvent:key];
 }
 
-- (void)keyDown:(NSEvent *)event { [self sendKey:event down:YES]; }
+/* A key press goes to UIKit as a press first; when a responder takes text,
+ * the native input system then turns it into text, marked text or a command. */
+- (void)keyDown:(NSEvent *)event
+{
+	[self sendKey:event down:YES];
+	if ([self acceptsTextInput])
+		[self interpretKeyEvents:[NSArray arrayWithObject:event]];
+}
 - (void)keyUp:(NSEvent *)event { [self sendKey:event down:NO]; }
+
+#pragma mark - NSTextInputClient
+
+/* The text itself lives in UIKit's responder; only what input methods need to
+ * compose is tracked here. */
+- (BOOL)acceptsTextInput
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	return [client respondsToSelector:@selector(hostWindowAcceptsTextInput:)]
+	       && [client hostWindowAcceptsTextInput:owner];
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = 0;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner insertText:plainString(string)];
+}
+
+- (void)insertText:(id)string
+{
+	[self insertText:string replacementRange:NSMakeRange(NSNotFound, 0)];
+}
+
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = [plainString(string) length];
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner setMarkedText:plainString(string) selectedRange:selectedRange];
+}
+
+- (void)unmarkText
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = 0;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindowUnmarkText:owner];
+}
+
+- (void)doCommandBySelector:(SEL)selector
+{
+	UIMHHostWindow *owner = _owner;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner performTextCommand:NSStringFromSelector(selector)];
+}
+
+- (BOOL)hasMarkedText { return _markedLength > 0; }
+- (NSRange)markedRange { return _markedLength > 0 ? NSMakeRange(0, _markedLength) : NSMakeRange(NSNotFound, 0); }
+- (NSRange)selectedRange { return NSMakeRange(_markedLength, 0); }
+- (NSArray *)validAttributesForMarkedText { return [NSArray array]; }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual { return nil; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual
+{
+	return [[self window] convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 0, 0) toView:nil]];
+}
+
+/* The Edit menu. */
+- (void)copy:(id)sender { [self doCommandBySelector:@selector(copy:)]; }
+- (void)cut:(id)sender { [self doCommandBySelector:@selector(cut:)]; }
+- (void)paste:(id)sender { [self doCommandBySelector:@selector(paste:)]; }
+- (void)selectAll:(id)sender { [self doCommandBySelector:@selector(selectAll:)]; }
 
 - (void)flagsChanged:(NSEvent *)event
 {
