@@ -184,6 +184,7 @@ struct OpaqueWindowPtr
 	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	bool programDefinition;  // the program of the classic environment stored a window definition function of its own in windowDefProc
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
 	bool clamped;            // the window system's window is smaller than the window's frame: only the part of the frame that the
@@ -4569,6 +4570,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 #pragma mark Menu strips
 
+// Whether a window of the classic environment has a window definition function of the program's own: one of its 'WDEF' resources
+// (a window definition ID of its own), or one it stored in the window's record (windowDefProc, _HIWindowSetProgramDefinition). On a Mac
+// that function decides the window's shape and its frame (Inside Macintosh: Macintosh Toolbox Essentials, Window Manager, "Writing Your
+// Own Window Definition Function"), and a program uses one for the windows that are not the document windows of the system: palettes,
+// floating windows, windows of a look of its own. It is not a document window of the system, so it does not carry the menu bar.
+static bool classicOwnDefinition(WindowRef window)
+{
+	return window->classic && (window->defProc || window->programDefinition);
+}
+
 // Whether the window can carry the menu bar as a strip: a document window with the in-window menu attribute and
 // a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar). It
 // carries it while the strips are wanted, and with the strip in the main window only, while it is the main window
@@ -4577,7 +4588,7 @@ static bool windowCanCarryStrip(WindowRef window)
 {
 	// (the classic screen has its menu bar along the top of the screen)
 	return !window->screen && (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
-		!(window->attributes & kWindowSideTitlebarAttribute);
+		!(window->attributes & kWindowSideTitlebarAttribute) && !classicOwnDefinition(window);
 }
 
 enum { kStripHeight = 22 };
@@ -4675,6 +4686,8 @@ bool _HIWindowsUpdateStrips(void)
 		// was, and everything in the content is drawn again (it moved in the window system's window)
 
 		applyBounds(window, &content, 0);
+		// the structure region of the record has the strip or not (a program reads strucRgn)
+		syncRecord(window);
 
 		Rect all = { 0, 0, content.bottom - content.top, content.right - content.left };
 		RgnHandle rect = NewRgn();
@@ -4687,6 +4700,17 @@ bool _HIWindowsUpdateStrips(void)
 	}
 	free(change);
 	return count > 0;
+}
+
+// The classic layer saw the program store a window definition function of its own in the window's record (windowDefProc), or the one
+// the window was made with again (own false): see classicOwnDefinition. Darling still draws the window as it did, but its menu strip
+// follows.
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own)
+{
+	if (!IsValidWindowPtr(window) || window->programDefinition == (bool) own)
+		return;
+	window->programDefinition = own;
+	_HIMenuBarChanged();
 }
 
 bool _HIWindowsAnyStripVisible(void)
