@@ -202,6 +202,54 @@ static NSString *plainString(id string)
 	[[owner client] hostWindow:owner modifierFlagsChanged:modifierFlagsOf([event modifierFlags])];
 }
 
+- (void)updateTrackingAreas
+{
+	[super updateTrackingAreas];
+	for (NSTrackingArea *area in [self trackingAreas])
+		[self removeTrackingArea:area];
+	[self addTrackingArea:[[NSTrackingArea alloc]
+		initWithRect:NSZeroRect
+		     options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+		       owner:self
+		    userInfo:nil]];
+}
+
+- (void)mouseEntered:(NSEvent *)event {}
+
+- (void)mouseExited:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if ([client respondsToSelector:@selector(hostWindow:pointerExitedAt:)])
+		[client hostWindow:owner
+		    pointerExitedAt:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])];
+}
+
+- (void)sendTransform:(NSEvent *)event delta:(CGFloat)delta rotation:(BOOL)rotation
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if (![client respondsToSelector:@selector(hostWindow:transformBy:rotation:at:phase:)])
+		return;
+	NSEventPhase native = [event phase];
+	UIMHPointerPhase phase = (native & NSEventPhaseBegan) ? UIMHPointerPhaseDown
+		: (native & NSEventPhaseEnded) ? UIMHPointerPhaseUp
+		: (native & NSEventPhaseCancelled) ? UIMHPointerPhaseCancelled : UIMHPointerPhaseDragged;
+	[client hostWindow:owner transformBy:delta rotation:rotation
+	                at:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])
+	             phase:phase];
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event magnification] rotation:NO];
+}
+
+- (void)rotateWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event rotation] rotation:YES];
+}
+
 - (void)scrollWheel:(NSEvent *)event
 {
 	UIMHHostWindow *owner = _owner;
