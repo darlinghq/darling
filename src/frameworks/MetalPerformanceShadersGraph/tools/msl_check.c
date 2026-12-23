@@ -193,6 +193,7 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < NTYPES; i++) {
         snprintf(name, sizeof(name), "pad_%s", types[i].name);
         emit(dir, name, MPSGraphMSLPad(types[i].type));
+    }
     emitIndexKernels(dir);
     for (const MPSGraphElementwiseOp *op = MPSGraphActivationElementwiseOps; op->name != NULL; op++) {
         for (size_t i = 0; i < NTYPES; i++) {
