@@ -317,14 +317,24 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 
 	if (parentDir)
 	{
-		/*
-		memcpy(parentDir, ref, sizeof(FSRef));
-		ino_t* last = std::find(parentDir->inodes, parentDir->inodes+FSRef_MAX_DEPTH, 0);
+		// The directory the item is in; the root directory of a volume gives a reference to itself, so that
+		// its path is that of the root (as on Mojave 10.14.4, where it is a reference apart from the root's).
+		// parentDir may be the same FSRef as ref.
+		struct stat st;
 
-		if (last != parentDir->inodes)
-			*(last-1) = 0;
-		*/
-		// TODO
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+
+		std::string parent = path;
+		if (!fsPathIsVolumeRoot(path, st))
+		{
+			size_t slash = path.find_last_of('/');
+			parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+		}
+
+		OSStatus err = FSPathMakeRef((const uint8_t*) parent.c_str(), parentDir, nullptr);
+		if (err != noErr)
+			return err;
 	}
 
 	if (infoOut && infoBits != kFSCatInfoNone)
