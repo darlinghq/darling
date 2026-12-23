@@ -22,7 +22,7 @@
 // only (guest probes G-XM70, G-XM73 and G-XM74). Tests of this file: tests/src/vimage_scale.c.
 // The vImageScale functions of the SDK's vImage Geometry.h: one resampling pass per axis through a temporary image,
 // with a Lanczos filter (3 lobes, 5 with kvImageHighQualityResampling) and the edge pixels repeated outside.
-// The filter of vImageResampling.c is not used: its taps, phases and precision differ, and the shears depend on them.
+// The filter functions of this file also serve the shears of vImageResampling.c.
 // The affine warps at the end of this file are built from the same passes; their tests: tests/src/vimage_affine.c.
 //
 // Integer and half results equal macOS's on the cases the test pins. Elsewhere they can differ by a unit or two,
@@ -39,35 +39,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "vImageFilter.h"
 #include "vImageInternal.h"
 
 // A fused multiply-add would change both the positions and the float results.
 #pragma STDC FP_CONTRACT OFF
 
-enum { SAMPLE_8, SAMPLE_16U, SAMPLE_16S, SAMPLE_10, SAMPLE_16F, SAMPLE_F }; // from SAMPLE_16F on: filtered in float
+static int32_t to_int32(float value) {
+    if (!(value > -2147483648.0f))
+        return value == value ? INT32_MIN : 0; // a NaN: our choice, not observed
+    return value < 2147483648.0f ? (int32_t)value : INT32_MAX;
+}
 
-typedef struct {
-    uint8_t type, channels, bytes; // bytes of one pixel
-} PixelFormat;
-
-typedef union {
-    float f;
-    int32_t q; // Q14, for the integer formats
-} Weight;
-
-typedef struct {
-    size_t taps, before; // source pixels read per output, and how many of them lie before its position
-    unsigned phases;     // a power of two
-    double offset;       // half a source pixel if the filter has an odd number of taps
-    Weight *weights;     // [phases][taps]
-} Kernel;
-
-// Lines of pixels: `step` bytes from one pixel of a line to the next, `stride` from one line to the next; either
-// is negative for a line or an image read backwards.
-typedef struct {
-    uint8_t *data;
-    ptrdiff_t step, stride;
-} Lines;
+static int32_t to_int16(int64_t value) {
+    return value < INT16_MIN ? INT16_MIN : value > INT16_MAX ? INT16_MAX : (int32_t)value;
+}
 
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
 // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
@@ -75,16 +61,18 @@ typedef struct {
 // How the float weights of one phase become Q14 integers. The count of taps is rounded up to a multiple of 4, and
 // the added taps, of weight 0, take part and are applied like the others (seen in shear results, G-XM73 and G-XM74;
 // no scale result shows them). The products are truncated after adding a bias, searched so that the sum comes within
-// 1 of 16384; the largest weight then takes the difference.
-static void quantise(const float *weights, size_t count, Weight *out, size_t taps) {
+// 1 of 16384; the largest weight then takes the difference. The limits of the types only matter for a caller's own
+// weights far above 1: each product saturates at 32 bits, their sum wraps, and the weights are kept in 16 bits.
+void quantise(const float *weights, size_t count, Weight *out, size_t taps) {
     float bias = 0.5f, step = 0.25f;
-    int64_t excess;
+    int32_t excess;
     for (int attempt = 0;; ++attempt) {
-        excess = -16384;
+        uint32_t sum = 0;
         for (size_t t = 0; t < taps; ++t) {
-            out[t].q = (int32_t)((t < count ? weights[t] * 16384.0f : 0.0f) + bias);
-            excess += out[t].q;
+            out[t].q = to_int32((t < count ? weights[t] * 16384.0f : 0.0f) + bias);
+            sum += (uint32_t)out[t].q;
         }
+        excess = (int32_t)(sum - 16384);
         if ((excess >= -1 && excess <= 1) || attempt > 8)
             break;
         if (attempt == 8)
@@ -95,10 +83,12 @@ static void quantise(const float *weights, size_t count, Weight *out, size_t tap
         }
     }
     size_t largest = 0;
+    for (size_t t = 0; t < taps; ++t)
+        out[t].q = to_int16(out[t].q);
     for (size_t t = 1; t < taps; ++t)
         if (labs(out[t].q) > labs(out[largest].q))
             largest = t;
-    out[largest].q -= (int32_t)excess;
+    out[largest].q = to_int16((int64_t)out[largest].q - excess);
 }
 
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
@@ -107,53 +97,70 @@ static void quantise(const float *weights, size_t count, Weight *out, size_t tap
 // The default filter sampled at a scale: its count of taps (rounded in double) and phases, and float arithmetic
 // for the weights, which are normalised to a sum of 1. Apple's float weights still differ from these in their last
 // bits.
-static bool build_kernel(Kernel *kernel, float scale, bool highQuality, bool fixed) {
-    const float pi = (float)M_PI, radius = highQuality ? 5 : 3, narrow = fminf(scale, 1);
+bool layout_kernel(Kernel *kernel, float scale, float radius, bool fixed) {
+    const float narrow = fminf(scale, 1);
     const double width = floor(2.0 * radius / (double)narrow + 0.5);
     // Our limit, to bound the table: a reduction of about 1 to 3 million. Well before it, from about 10000 to 1, the
     // Q14 weights of the integer formats degenerate; macOS has not been observed there.
-    if (!(width <= 1 << 24))
+    if (!(width >= 1 && width <= 1 << 24))
         return false;
-    size_t count = (size_t)width;
+    const size_t count = (size_t)width;
     unsigned phases = 1;
     while (phases < ceilf(64 * narrow))
         phases *= 2;
+    kernel->count = count;
     kernel->taps = fixed ? (count + 3) / 4 * 4 : count;
-    kernel->before = count / 2 - 1;
+    kernel->before = (ptrdiff_t)(count / 2) - 1;
     kernel->phases = phases;
     kernel->offset = count & 1 ? 0.5 : 0;
+    return kernel->taps <= SIZE_MAX / sizeof(Weight) / phases;
+}
 
-    if (kernel->taps > SIZE_MAX / sizeof(Weight) / phases)
+void kernel_positions(const Kernel *kernel, float scale, unsigned phase, float *x) {
+    const float narrow = fminf(scale, 1);
+    for (size_t t = 0; t < kernel->count; ++t)
+        x[t] = (((float)t - ((float)kernel->count / 2 - 1)) - (float)phase / (float)kernel->phases) * narrow;
+}
+
+void default_weights(const float *positions, float *weights, size_t count, float radius) {
+    const float pi = (float)M_PI;
+    float total = 0;
+    for (size_t t = 0; t < count; ++t) {
+        float x = fabsf(positions[t]);
+        float a = pi * x, b = a / radius;
+        if (x == 0)
+            weights[t] = 1;
+        else if (x >= radius)
+            weights[t] = 0;
+        else // sin in double, so that the table does not depend on the C library's sinf
+            weights[t] = (float)sin(a) * (float)sin(b) / (a * b);
+        total += weights[t];
+    }
+    float normal = 1 / total;
+    for (size_t t = 0; t < count; ++t)
+        weights[t] *= normal;
+}
+
+static bool build_kernel(Kernel *kernel, float scale, bool highQuality, bool fixed) {
+    const float radius = highQuality ? 5 : 3;
+    if (!layout_kernel(kernel, scale, radius, fixed))
         return false;
-    kernel->weights = malloc(kernel->taps * phases * sizeof(Weight));
-    float *row = malloc(count * sizeof(*row));
+    kernel->weights = malloc(kernel->taps * kernel->phases * sizeof(Weight));
+    float *row = malloc(kernel->count * sizeof(*row));
     if (!kernel->weights || !row) {
         free(kernel->weights);
         free(row);
         kernel->weights = NULL;
         return false;
     }
-    for (unsigned phase = 0; phase < phases; ++phase) {
-        float total = 0;
-        for (size_t t = 0; t < count; ++t) {
-            float x = fabsf((((float)t - ((float)count / 2 - 1)) - (float)phase / (float)phases) * narrow);
-            float a = pi * x, b = a / radius;
-            if (x == 0)
-                row[t] = 1;
-            else if (x >= radius)
-                row[t] = 0;
-            else // sin in double, so that the table does not depend on the C library's sinf
-                row[t] = (float)sin(a) * (float)sin(b) / (a * b);
-            total += row[t];
-        }
-        float normal = 1 / total;
-        for (size_t t = 0; t < count; ++t)
-            row[t] *= normal;
+    for (unsigned phase = 0; phase < kernel->phases; ++phase) {
         Weight *out = kernel->weights + phase * kernel->taps;
+        kernel_positions(kernel, scale, phase, row);
+        default_weights(row, row, kernel->count, radius);
         if (fixed)
-            quantise(row, count, out, kernel->taps);
+            quantise(row, kernel->count, out, kernel->taps);
         else
-            memcpy(out, row, count * sizeof(*row));
+            memcpy(out, row, kernel->count * sizeof(*row));
     }
     free(row);
     return true;
@@ -229,14 +236,22 @@ static inline void store_float(uint8_t *pixel, PixelFormat format, const float v
 
 // One pass: output j of every line is filtered around position[j], counted in 1/phases of a source pixel. Beyond
 // the ends of a line the filter reads the pixel `outside`, or repeats the end pixel if that is NULL.
-static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t length, Lines dst,
-                     const int64_t *position, size_t count, size_t lines, const uint8_t *outside) {
+void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t length, Lines dst,
+              const int64_t *position, size_t count, size_t lines, const uint8_t *outside) {
     for (size_t j = 0; j < count; ++j) {
         int64_t phase = position[j] & (int64_t)(kernel->phases - 1);
         int64_t first = (position[j] - phase) / kernel->phases - (int64_t)kernel->before;
         const Weight *weights = kernel->weights + (size_t)phase * kernel->taps;
         for (size_t i = 0; i < lines; ++i) {
             const uint8_t *line = src.data + (ptrdiff_t)i * src.stride;
+            uint8_t *out = dst.data + (ptrdiff_t)i * dst.stride + (ptrdiff_t)j * dst.step;
+            if (first >= (int64_t)length || first + (int64_t)kernel->count <= 0) {
+                const size_t edge = first < 0 ? 0 : length - 1;
+                memcpy(out, outside ? outside : line + (ptrdiff_t)edge * src.step, format.bytes);
+                if (format.type == SAMPLE_10)
+                    out[3] &= 0x3f; // as in store_fixed
+                continue;
+            }
             int64_t fixedSum[4] = {0};
             float floatSum[4] = {0};
             for (size_t t = 0; t < kernel->taps; ++t) {
@@ -258,7 +273,6 @@ static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t
                         fixedSum[c] += (int64_t)weights[t].q * value[c];
                 }
             }
-            uint8_t *out = dst.data + (ptrdiff_t)i * dst.stride + (ptrdiff_t)j * dst.step;
             if (format.type >= SAMPLE_16F)
                 store_float(out, format, floatSum);
             else
@@ -269,8 +283,8 @@ static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t
 
 // count positions, in 1/phases of a source pixel, from the 32.32 fixed point number start + first * step on. half
 // is what is added before the fraction of a phase is dropped.
-static void step_positions(const Kernel *kernel, int64_t start, double inverse, int64_t half, int64_t first,
-                           size_t count, int64_t *position) {
+void step_positions(const Kernel *kernel, int64_t start, double inverse, int64_t half, int64_t first,
+                    size_t count, int64_t *position) {
     const int64_t step = (int64_t)floor(inverse * 4294967296.0);
     for (size_t j = 0; j < count; ++j) {
         int64_t x = start + (first + (int64_t)j) * step;
@@ -308,11 +322,6 @@ static void copy_lines(PixelFormat format, Lines src, Lines dst, size_t count, s
         }
 }
 
-static Lines image_lines(void *data, size_t rowBytes, size_t pixelBytes, bool vertical) {
-    Lines lines = { data, vertical ? rowBytes : pixelBytes, vertical ? pixelBytes : rowBytes };
-    return lines;
-}
-
 // Resamples `lines` rows or columns from `length` pixels to `count`.
 static vImage_Error scale_axis(PixelFormat format, Lines src, size_t length, Lines dst, size_t count, size_t lines,
                                bool vertical, bool highQuality, bool filterAlways) {
@@ -333,14 +342,6 @@ static vImage_Error scale_axis(PixelFormat format, Lines src, size_t length, Lin
     free(position);
     return position ? kvImageNoError : kvImageMemoryAllocationError;
 }
-
-// Larger sides are refused (our limit): the 32.32 positions would not fit in 64 bits.
-#define MAX_SIDE (1ul << 30)
-
-// The flags macOS's half precision functions take when the size changes. kvImageUseFP16Accumulator is accepted and
-// ignored here, although it changes macOS's values.
-#define HALF_FLAGS (kvImageBackgroundColorFill | kvImageEdgeExtend | kvImageDoNotTile | kvImageHighQualityResampling | \
-    kvImageGetTempBufferSize | kvImagePrintDiagnosticsToConsole | kvImageUseFP16Accumulator)
 
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
 // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
