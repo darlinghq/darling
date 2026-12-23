@@ -178,6 +178,18 @@ void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRe
    CGImageDestinationAddImage(self, image, properties);
 }
 
+// No encoder here can write depth, mattes or gain maps (that takes HEIC auxiliary images or JPEG MPF), so the data is
+// dropped and the image added before it is written without it. The function has no result to report that with.
+// Test: tests/src/imageio_auxiliary_data.c
+void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) {
+   // not dispatch_once: the ppc slice is built without Blocks and libdispatch
+   static int logged;
+   if (!__sync_lock_test_and_set(&logged, 1)) {
+      // %@ prints a NULL type as (null)
+      NSLog(@"ImageIO: auxiliary data (depth, mattes, gain maps) is not written; first type: %@", auxiliaryImageDataType);
+   }
+}
+
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {
    return (CGMutableImageMetadataRef)CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 }

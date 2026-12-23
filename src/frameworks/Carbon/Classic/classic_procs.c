@@ -26,7 +26,9 @@ typedef int16_t (*icon_action)(uint32_t type, void **icon, void *data);
 CLASSIC_LATE(long, DragGrayRgn, (void *rgn, struct point start, const void *limit, const void *slop, uint16_t axis, drag_proc action),
 	(rgn, start, limit, slop, axis, action))
 CLASSIC_LATE(uint8_t, LSearch, (const void *data, int16_t len, search_proc proc, void *cell, void *list), (data, len, proc, cell, list))
-CLASSIC_LATE(void *, LLastClick, (void *list), (list))
+/* a Cell: a Point, the row first */
+struct list_cell { int16_t v, h; };
+CLASSIC_LATE(struct list_cell, LLastClick, (void *list), (list))
 CLASSIC_LATE_VOID(SeedCFill, (const void *src, const void *dst, const void *src_rect, const void *dst_rect, int16_t h, int16_t v,
 	void *match, long data), (src, dst, src_rect, dst_rect, h, v, match, data))
 CLASSIC_LATE_VOID(CalcCMask, (const void *src, const void *dst, const void *src_rect, const void *dst_rect, const void *rgb, void *match,
@@ -154,12 +156,12 @@ uint8_t classic_LSearch(void *data, int16_t data_len, void *proc, void *cell, vo
 	return found;
 }
 
-/* LLastClick returns the Cell itself (Inside Macintosh: More Macintosh Toolbox, List Manager); Darling's function returns where it is */
+/* LLastClick returns the Cell (Inside Macintosh: More Macintosh Toolbox, List Manager); the 68k caller takes it as a long, v in the high word */
 int32_t classic_LLastClick(void *list)
 {
-	const int16_t *cell = LLastClick(list);
+	const struct list_cell cell = LLastClick(list);
 
-	return cell == NULL ? 0 : (int32_t)((uint32_t)(uint16_t)cell[0] << 16 | (uint16_t)cell[1]);
+	return (int32_t)((uint32_t)(uint16_t)cell.v << 16 | (uint16_t)cell.h);
 }
 
 /* ---- QuickDraw ---- */

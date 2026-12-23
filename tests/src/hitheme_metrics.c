@@ -28,11 +28,19 @@
 #include <Carbon/Carbon.h>
 #include <math.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 
 static int g_failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 // kThemeMetric* constants 0...137 in order.
 static const SInt16 kExpectedMetrics[] = {
@@ -160,9 +168,10 @@ static void test_metrics(void)
 static void test_metric_errors(void)
 {
 	SInt32 v = 77;
-	CHECK(GetThemeMetric(0, NULL) == paramErr);
+	CHECK_DARLING(GetThemeMetric(0, NULL) == paramErr);
 	CHECK(GetThemeMetric(kThemeMetricButtonRoundedRecessedHeight + 1000, &v) == paramErr);
-	CHECK(v == 77);
+	// Mac OS X 10.14.4 zeroes the output
+	CHECK(v == 0);
 	CHECK(GetThemeMetric(0xffffffffu, &v) == paramErr);
 }
 
@@ -235,12 +244,13 @@ static void hitheme_quirk_brush_error_codes(void)
 	CHECK(HIThemeBrushCreateCGColor(0, &c) == paramErr);
 	CHECK(c == NULL);
 	CHECK(HIThemeBrushCreateCGColor(9999, &c) == -192);
-	CHECK(HIThemeBrushCreateCGColor(-6, &c) == -192);
-	CHECK(HIThemeBrushCreateCGColor(kThemeBrushBlack, NULL) == paramErr);
+	// -6 is a brush on Mac OS X 10.14.4
+	CHECK_DARLING(HIThemeBrushCreateCGColor(-6, &c) == -192);
+	CHECK_DARLING(HIThemeBrushCreateCGColor(kThemeBrushBlack, NULL) == paramErr);
 	ThemeTextColor tc = 5;
 	CHECK(HIThemeGetTextColorForThemeBrush(kThemeBrushBlack, true, &tc) == -30568);
 	CHECK(HIThemeGetTextColorForThemeBrush(9999, true, &tc) == -30568);
-	CHECK(HIThemeGetTextColorForThemeBrush(kThemeBrushDialogBackgroundActive, true, NULL) == paramErr);
+	CHECK_DARLING(HIThemeGetTextColorForThemeBrush(kThemeBrushDialogBackgroundActive, true, NULL) == paramErr);
 }
 
 static void test_context_brushes(void)
@@ -254,14 +264,23 @@ static void test_context_brushes(void)
 	CHECK(HIThemeSetFill(kThemeBrushWhite, NULL, ctx, kHIThemeOrientationInverted) == noErr);
 	CHECK(HIThemeSetStroke(kThemeBrushBlack, NULL, ctx, kHIThemeOrientationInverted) == noErr);
 	CHECK(HIThemeSetTextFill(kThemeTextColorBlack, NULL, ctx, kHIThemeOrientationInverted) == noErr);
-	CHECK(HIThemeSetFill(9999, NULL, ctx, kHIThemeOrientationInverted) == -192);
-	CHECK(HIThemeSetFill(kThemeBrushWhite, NULL, NULL, kHIThemeOrientationInverted) == paramErr);
-	CHECK(HIThemeSetTextFill(1234, NULL, ctx, kHIThemeOrientationInverted) == paramErr);
+	CHECK(HIThemeSetFill(9999, NULL, ctx, kHIThemeOrientationInverted) == -30560);
+	CHECK(HIThemeSetStroke(9999, NULL, ctx, kHIThemeOrientationInverted) == -30560);
+	CHECK_DARLING(HIThemeSetFill(kThemeBrushWhite, NULL, NULL, kHIThemeOrientationInverted) == paramErr);
+	CHECK_DARLING(HIThemeSetTextFill(1234, NULL, ctx, kHIThemeOrientationInverted) == paramErr);
 	// fill with the white brush, then read the pixel back
 	HIThemeSetFill(kThemeBrushWhite, NULL, ctx, kHIThemeOrientationInverted);
 	CGContextFillRect(ctx, CGRectMake(0, 0, 4, 4));
 	const unsigned char *px = CGBitmapContextGetData(ctx);
 	CHECK(px != NULL && px[0] == 255 && px[1] == 255 && px[2] == 255 && px[3] == 255);
+	// QUIRK (observed on Mac OS X 10.14.4): the content rectangle of a menu item, with and without an icon
+	HIRect menu = CGRectMake(0, 0, 80, 100), item = CGRectMake(0, 0, 80, 34), content = CGRectZero;
+	HIThemeMenuItemDrawInfo mi = { 0, kThemeMenuItemPlain, kThemeMenuActive };
+	CHECK(HIThemeDrawMenuItem(&menu, &item, &mi, ctx, kHIThemeOrientationNormal, &content) == noErr
+		&& CGRectEqualToRect(content, CGRectMake(0, 0, 80, 32)));
+	mi.itemType = kThemeMenuItemHasIcon;
+	CHECK(HIThemeDrawMenuItem(&menu, &item, &mi, ctx, kHIThemeOrientationNormal, &content) == noErr
+		&& CGRectEqualToRect(content, CGRectMake(0, 1, 80, 30)));
 	CGContextRelease(ctx);
 }
 
@@ -269,7 +288,7 @@ static void test_small_queries(void)
 {
 	SInt16 h = -1, w = -1;
 	CHECK(GetThemeMenuSeparatorHeight(&h) == noErr && h == 12);
-	CHECK(GetThemeMenuSeparatorHeight(NULL) == paramErr);
+	CHECK_DARLING(GetThemeMenuSeparatorHeight(NULL) == paramErr);
 	for (int type = 0; type < 4; type++)
 	{
 		h = w = -1;
@@ -277,10 +296,13 @@ static void test_small_queries(void)
 		CHECK(h == 2);
 		CHECK(w == (type == kThemeMenuItemHierarchical ? 39 : 0));
 	}
-	CHECK(GetThemeMenuItemExtra(kThemeMenuItemPlain, NULL, &w) == paramErr);
+	CHECK_DARLING(GetThemeMenuItemExtra(kThemeMenuItemPlain, NULL, &w) == paramErr);
+	CHECK(GetThemeMenuItemExtra(4, &h, &w) == paramErr);
+	CHECK(GetThemeMenuItemExtra(kThemeMenuItemHasIcon, &h, &w) == noErr && h == 4 && w == 0);
+	CHECK(GetThemeMenuItemExtra(kThemeMenuItemAtTop | kThemeMenuItemHierarchical, &h, &w) == noErr && h == 2 && w == 39);
 	CHECK(GetThemeMenuTitleExtra(&w, false) == noErr && w == 18);
 	CHECK(GetThemeMenuTitleExtra(&w, true) == noErr && w == 10);
-	CHECK(GetThemeMenuTitleExtra(NULL, true) == paramErr);
+	CHECK_DARLING(GetThemeMenuTitleExtra(NULL, true) == paramErr);
 
 	CFStringRef ident = NULL;
 	CHECK(CopyThemeIdentifier(&ident) == noErr && ident != NULL);
@@ -289,7 +311,7 @@ static void test_small_queries(void)
 		CHECK(CFEqual(ident, CFSTR("com.apple.theme.appearance.aqua.blue")));
 		CFRelease(ident);
 	}
-	CHECK(CopyThemeIdentifier(NULL) == paramErr);
+	CHECK_DARLING(CopyThemeIdentifier(NULL) == paramErr);
 
 	// kThemeFont constants to the CoreText UI font types
 	static const struct { int theme, type; } fonts[] = {

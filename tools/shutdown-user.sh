@@ -1,10 +1,12 @@
 #!/bin/sh
 
 # Stops the running Darling containers served by one installation.
-# Usage: shutdown-user.sh [INSTALL_PREFIX]
+# Usage: shutdown-user.sh [INSTALL_PREFIX [LAUNCHER]]
 # Containers of other installations on the same machine are left alone, as
 # they would need their own launcher to be stopped. Without an argument the
-# installation of the `darling` found in PATH is used.
+# installation of the `darling` found in PATH is used. LAUNCHER is that
+# installation's `darling` when it is not <INSTALL_PREFIX>/bin/darling; while it
+# does not exist, as before the first install there, the one in bin is used.
 
 # The launcher treats a setting starting with 1, t or T as enabled.
 setting_enabled() {
@@ -26,10 +28,12 @@ then
 	exit 0
 fi
 INSTALL_PREFIX=$(readlink -f "$INSTALL_PREFIX")
-case "$INSTALL_PREFIX" in
+LAUNCHER=${2:-}
+[ -x "$LAUNCHER" ] || LAUNCHER=$INSTALL_PREFIX/bin/darling
+case "$INSTALL_PREFIX$LAUNCHER" in
 *[!A-Za-z0-9._/+-]*)
-	# The value ends up in `su -c`.
-	echo "Unsupported installation prefix: $INSTALL_PREFIX" >&2
+	# The values end up in `su -c`.
+	echo "Unsupported installation prefix or launcher: $INSTALL_PREFIX $LAUNCHER" >&2
 	exit 1
 	;;
 esac
@@ -130,7 +134,7 @@ do
 	if [ "$rounds" -ge 5 ]
 	then
 		echo "Darling (launchd PIDs $(echo $PIDS)) is still running after $rounds shutdown rounds, giving up." >&2
-		echo "Try \`DPREFIX=<prefix> $INSTALL_PREFIX/bin/darling shutdown\` as the user that owns it." >&2
+		echo "Try \`DPREFIX=<prefix> $LAUNCHER shutdown\` as the user that owns it." >&2
 		exit 1
 	fi
 	for PID in $PIDS
@@ -142,10 +146,10 @@ do
 			PREFIX=$(container_prefix "$PID")
 			if [ -n "$PREFIX" ]
 			then
-				SHUTDOWN_COMMAND="DPREFIX='$PREFIX' '$INSTALL_PREFIX/bin/darling' shutdown"
+				SHUTDOWN_COMMAND="DPREFIX='$PREFIX' '$LAUNCHER' shutdown"
 				echo "Darling currently running for $RUNNING_USER in $PREFIX, shutting it down..."
 			else
-				SHUTDOWN_COMMAND="'$INSTALL_PREFIX/bin/darling' shutdown"
+				SHUTDOWN_COMMAND="'$LAUNCHER' shutdown"
 				echo "Darling currently running for $RUNNING_USER, shutting it down..."
 			fi
 			if [ "$nonroot" = 1 ]
