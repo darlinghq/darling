@@ -34,6 +34,7 @@
 #include "qt_mov_writer.h"
 #include "qt_edits.h"
 #include "qt_music_player.h"
+#include "qt_sound_player.h"
 #include "qt_video.h"
 
 static int verbose = 0;
@@ -98,6 +99,7 @@ struct MovieStorage {
     short saved_refnum;
     Boolean edited;          /* a track edit changed the movie */
     struct qt_music *music;  /* what plays the music tracks, once needed */
+    struct qt_sound *sound;  /* what plays the sound tracks, once needed */
     Rect box;                /* where the video is drawn in the port */
     struct qt_video *drawn_video;
     size_t drawn_sample;
@@ -180,6 +182,7 @@ static void movie_free(struct MovieStorage *storage)
 {
 #if !__LP64__
     qt_music_free(storage->music);
+    qt_sound_free(storage->sound);
     free_tracks(storage->tracks,storage->track_count);
 #endif
     free(storage);
@@ -353,6 +356,7 @@ static OSErr build_tracks(const void *data,size_t length,
         memcpy(t->handler_name,infos[i].handler_name,
                sizeof(t->handler_name));
         t->enabled=infos[i].enabled!=0;
+        t->volume=infos[i].has_volume ? infos[i].volume : 0x100;
         t->has_media=1;
         error=import_edits(data,length,i,&infos[i],movie_scale,t);
     }
@@ -609,6 +613,63 @@ static struct qt_music *movie_music(const struct MovieStorage *s)
     return qt_music_new(parts, part_count, &events);
 }
 
+/* The samples of all enabled sound tracks where their edits put them in the
+ * movie. A sample is one unit of media time. */
+static struct qt_sound *movie_sound(const struct MovieStorage *s)
+{
+    struct qt_sound_segment *segments = NULL;
+    size_t count = 0, capacity = 0;
+    double movie_scale = s->value.timeline.scale;
+    struct qt_sound *sound;
+
+    if (movie_scale <= 0)
+        return NULL;
+    for (SInt32 i = 0; i < s->track_count; ++i) {
+        const struct MovieTrackStorage *t = s->tracks[i];
+        double segment_start = 0;
+
+        if (!t->enabled || !t->pcm || t->track.handler != 0x736f756e ||
+            t->edits_error != noErr || t->media.scale <= 0)
+            continue;
+        for (uint32_t k = 0; k < t->edits.count; ++k) {
+            const struct qt_edit *edit = &t->edits.edits[k];
+            double seconds = edit->duration / movie_scale;
+
+            if (edit->media_time >= 0 && edit->rate > 0) {
+                if (count == capacity) {
+                    size_t grown = capacity ? capacity * 2 : 8;
+                    struct qt_sound_segment *more =
+                        realloc(segments, grown * sizeof(*segments));
+
+                    if (!more) {
+                        free(segments);
+                        return NULL;
+                    }
+                    segments = more;
+                    capacity = grown;
+                }
+                segments[count++] = (struct qt_sound_segment) {
+                    .samples = t->pcm,
+                    .format = t->pcm_info.format,
+                    .channels = t->pcm_info.channels,
+                    .bits = t->pcm_info.bits_per_sample,
+                    .frames = t->pcm_info.frame_count,
+                    .rate = t->media.scale,
+                    .start = segment_start,
+                    .end = segment_start + seconds,
+                    .media_start = (double)edit->media_time / t->media.scale,
+                    .speed = edit->rate / 65536.0,
+                    .volume = t->volume > 0 ? t->volume / 256.0 : 0,
+                };
+            }
+            segment_start += seconds;
+        }
+    }
+    sound = qt_sound_new(segments, count);
+    free(segments);
+    return sound;
+}
+
 /* The PCM importer has already established a constant sample duration
  * of one media tick and a frame count representable as TimeValue.
  * Metadata-only tracks do not provide this sample timing contract. */
@@ -650,7 +711,7 @@ static OSErr copy_pcm_description(struct MovieTrackStorage *track,
     description.dataRefIndex = 1;
     description.numChannels = (SInt16)info->channels;
     description.sampleSize = (SInt16)info->bits_per_sample;
-    description.sampleRate = info->sample_rate << 16;
+    description.sampleRate = info->rate ? info->rate : info->sample_rate << 16;
 
     return PtrToXHand(&description, (Handle)output,
                       sizeof(description));
@@ -838,6 +899,8 @@ static OSErr track_edited(struct MovieStorage *s, int status)
         /* The music is rebuilt from the new segments. */
         qt_music_free(s->music);
         s->music=NULL;
+        qt_sound_free(s->sound);
+        s->sound=NULL;
     }
     return movies_error=edits_error(status);
 }
@@ -853,8 +916,8 @@ static void initme(void) {
 /* Movie playback. The Movie Toolbox contract: a movie has a time and a rate;
  * while the rate is not zero the time moves with the wall clock times the
  * rate, up to the end of the movie (or back to its start for a negative
- * rate), where the movie is done. Sampled sound is not played: its time
- * advances, which is what programs that wait for the end of a movie observe.
+ * rate), where the movie is done. The uncompressed samples of sound tracks
+ * (qt_sound_player.c) and music tracks play along with the time.
  * Video of the codecs of qt_video.c is drawn into the movie port when the
  * movie is serviced. A movie without video that was given no port reports a
  * NULL port and device. */
@@ -901,6 +964,12 @@ static void music_sync(struct MovieStorage *storage)
         storage->music = movie_music(storage);
     if (storage->music)
         qt_music_update(storage->music, rate,
+                        (t->position + t->fraction) / t->scale,
+                        (double)t->end / t->scale, storage->volume);
+    if (!storage->sound && rate != 0)
+        storage->sound = movie_sound(storage);
+    if (storage->sound)
+        qt_sound_update(storage->sound, rate,
                         (t->position + t->fraction) / t->scale,
                         (double)t->end / t->scale, storage->volume);
 #else
@@ -1277,6 +1346,7 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
     if (!used) {
         t->pcm_info.format = d.dataFormat;
         t->pcm_info.sample_rate = (uint32_t)t->media.scale;
+        t->pcm_info.rate = (uint32_t)d.sampleRate;
         t->pcm_info.channels = (uint16_t)d.numChannels;
         t->pcm_info.bits_per_sample = (uint16_t)d.sampleSize;
         t->pcm_info.frame_count = 0;
@@ -5627,7 +5697,7 @@ OSErr GetMediaSample(Media media, Handle dataOut,
     if ((info->channels != 1 && info->channels != 2) ||
         !((info->format == 0x72617720 && info->bits_per_sample == 8) ||
           ((info->format == 0x74776f73 || info->format == 0x736f7774) &&
-           info->bits_per_sample == 16)))
+           (info->bits_per_sample == 8 || info->bits_per_sample == 16))))
         return movies_error = badPublicMovieAtom;
 
     size_t frameBytes = (size_t)info->channels * (info->bits_per_sample / 8);
