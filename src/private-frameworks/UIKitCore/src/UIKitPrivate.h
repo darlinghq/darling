@@ -215,6 +215,9 @@ FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __at
 /* The HID usage for a Mac virtual key code; 0 when there is none. */
 FOUNDATION_EXPORT UIKeyboardHIDUsage _UIKitHIDUsageForMacKeyCode(unsigned short keyCode) __attribute__((visibility("hidden")));
 
+/* Moves the focus from a single-line text input (UIFocus+Movement.m). */
+FOUNDATION_EXPORT BOOL _UIKitFocusTab(BOOL backwards) __attribute__((visibility("hidden")));
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKITCORE_UIKITPRIVATE_H */

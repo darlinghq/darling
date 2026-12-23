@@ -312,6 +312,10 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command
 {
 	UIResponder *responder = _UIKitCurrentFirstResponder();
+	/* Tab leaves a single-line text input. */
+	if (([command isEqualToString:@"insertTab:"] && _UIKitFocusTab(NO))
+	    || ([command isEqualToString:@"insertBacktab:"] && _UIKitFocusTab(YES)))
+		return;
 	if ([responder respondsToSelector:@selector(_performTextCommand:)]) {
 		[(id)responder _performTextCommand:command];
 		return;

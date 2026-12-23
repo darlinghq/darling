@@ -134,6 +134,7 @@ add_framework(UIKitCore
         src/NSItemProvider+UIKitAdditions.m
         src/UIToolbarBridge.m
         src/UINSToolbar.m
+        src/UIFocus+Movement.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
