@@ -20,8 +20,8 @@
 // The elementwise operations of MPSGraphArithmeticOps as MSL expressions (see MPSGraphMSL.h for
 // how an entry is read). a, b and c are the operands in the compute type CT of the type-source
 // input, ST is that input's storage type. Results follow the documented contracts: comparisons,
-// logical operations and the is* predicates give bool, floorModulo and divisionNoNaN give 0 for a
-// zero divisor, the NaN-propagating minimum/maximum give NaN when either operand is NaN while the
+// logical operations and the is* predicates give bool, divisionNoNaN and floorModulo on floats give
+// 0 for a zero divisor (floorModulo on integers: see mpsgraph_floormod), the NaN-propagating minimum/maximum give NaN when either operand is NaN while the
 // plain ones return the other operand, and rint rounds halfway cases to even.
 
 #include "MPSGraphMSL.h"

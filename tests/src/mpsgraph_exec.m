@@ -142,12 +142,8 @@ static void testIntegerTypes(void)
         return;
     int32_t got[4];
     readBack(results[modulo], got);
-    for (int i = 0; i < 4; i++) {
-        int32_t r = av[i] % bv[i];
-        if (r != 0 && ((r < 0) != (bv[i] < 0)))
-            r += bv[i];
-        CHECK(got[i] == r);
-    }
+    for (int i = 0; i < 4; i++)
+        CHECK(got[i] == av[i] % bv[i]); // see test_quirk_integer_floor_modulo_is_truncated
     readBack(results[quotient], got);
     for (int i = 0; i < 4; i++)
         CHECK(got[i] == av[i] / bv[i]);
@@ -166,6 +162,25 @@ static void testIntegerTypes(void)
     readBack(results[notTensor], flags);
     for (int i = 0; i < 4; i++)
         CHECK(flags[i] == (av[i] != bv[i]));
+}
+
+// QUIRK: observed on macOS 27.3 arm64, inputs and outputs below.
+static void test_quirk_integer_floor_modulo_is_truncated(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *a = [graph placeholderWithShape:@[ @8 ] dataType:MPSDataTypeInt32 name:nil];
+    MPSGraphTensor *b = [graph placeholderWithShape:@[ @8 ] dataType:MPSDataTypeInt32 name:nil];
+    MPSGraphTensor *modulo = [graph floorModuloWithPrimaryTensor:a secondaryTensor:b name:nil];
+    int32_t av[8] = { 7, -7, 7, -7, 5, 0, -128, 6 }, bv[8] = { 3, 3, -3, -3, 0, 5, -1, 3 };
+    int32_t expected[8] = { 1, -1, 1, -1, 5, 0, 0, 0 }, got[8];
+    NSDictionary *results = run(graph, @{ a: feed(av, sizeof(av), @[ @8 ], MPSDataTypeInt32),
+                                          b: feed(bv, sizeof(bv), @[ @8 ], MPSDataTypeInt32) }, @[ modulo ]);
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    readBack(results[modulo], got);
+    for (int i = 0; i < 8; i++)
+        CHECK(got[i] == expected[i]);
 }
 
 static void testFloat16(void)
@@ -482,6 +497,7 @@ int main(void)
         g_device = [MPSGraphDevice deviceWithMTLDevice:device];
         testArithmetic();
         testIntegerTypes();
+        test_quirk_integer_floor_modulo_is_truncated();
         testFloat16();
         testFloat16LinearAlgebra();
         testReductions();
