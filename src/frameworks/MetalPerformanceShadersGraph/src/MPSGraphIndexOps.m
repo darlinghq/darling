@@ -380,19 +380,16 @@ static BOOL inferScatter(MPSGraphOperation *op, const MPSGraphTypeInfo *inputs, 
     return YES;
 }
 
-// Initializes the result and leaves in *touched the flags the scatter kernel writes into, when the
-// untouched elements have to become 0 afterwards.
+// Initializes the result: a copy of the data, or else the value that leaves the mode's operation
+// unchanged (0, 1 for multiply and divide, the far end of the type's range for minimum and maximum,
+// infinity for floating point). The documentation says so for the scatterAlongAxis forms.
+// QUIRK: scatterND and scatter along an axis start from the same values, not from zero. Not
+// documented for them. Evidence: black-box observation of the public API on macOS 27.3 (tier 2).
+// Test: tests/src/mpsgraph_index.m, testGatherScatter.
 static BOOL prepareScatter(MPSGraphEncoder *encoder, const MPSGraphValue *data, const MPSGraphValue *out,
-                           unsigned mode, BOOL zeroUntouched, MPSGraphValue *touched, BOOL *mark,
-                           NSError **error)
+                           unsigned mode, NSError **error)
 {
     uint32_t count = (uint32_t)MPSGraphTypeElementCount(&out->type);
-    BOOL identityIsZero = mode == MPSGraphScatterAdd || mode == MPSGraphScatterSub || mode == MPSGraphScatterSet;
-    *mark = zeroUntouched && data == NULL && !identityIsZero;
-    if (!scratch(encoder, *mark ? count : 1, touched, error))
-        return NO;
-    if (*mark)
-        memset([touched->buffer contents], 0, count);
     if (data != NULL)
         return MPSGraphEncodeContiguousCopy(encoder, data, out, error);
     if (count == 0)
@@ -401,33 +398,21 @@ static BOOL prepareScatter(MPSGraphEncoder *encoder, const MPSGraphValue *data, 
                     &count, sizeof(count), count, error);
 }
 
-static BOOL finishScatter(MPSGraphEncoder *encoder, const MPSGraphValue *out, const MPSGraphValue *touched,
-                          NSError **error)
-{
-    uint32_t count = (uint32_t)MPSGraphTypeElementCount(&out->type);
-    MPSGraphValue values[2] = { *out, *touched };
-    return dispatch(encoder, MPSGraphMSLScatterUntouched(MPSGraphElementSize(out->type.dataType)),
-                    "mpsgraph_untouched", values, 2, &count, sizeof(count), count, error);
-}
-
 static BOOL encodeScatterWith(MPSGraphEncoder *encoder, int nd, const MPSGraphValue *inputs, ScatterLayout layout,
-                              const MPSGraphValue *out, unsigned mode, BOOL zeroUntouched,
-                              const MPSGraphScatterParams *params, NSError **error)
+                              const MPSGraphValue *out, unsigned mode, const MPSGraphScatterParams *params,
+                              NSError **error)
 {
     MPSGraphScatterParams p = *params;
-    MPSGraphValue touched;
-    BOOL mark = NO;
-    if (!prepareScatter(encoder, layout.hasData ? &inputs[0] : NULL, out, mode, zeroUntouched, &touched, &mark, error))
+    if (!prepareScatter(encoder, layout.hasData ? &inputs[0] : NULL, out, mode, error))
         return NO;
-    p.mark = mark;
     const MPSGraphValue *up = &inputs[layout.updates], *idx = &inputs[layout.indices];
     if (p.count > 0 && p.updateCount > 0) {
-        MPSGraphValue values[4] = { *out, *up, *idx, touched };
+        MPSGraphValue values[3] = { *out, *up, *idx };
         if (!dispatch(encoder, MPSGraphMSLScatter(nd, out->type.dataType, mode, idx->type.dataType),
-                      nd ? "mpsgraph_scatter_nd" : "mpsgraph_scatter_axis", values, 4, &p, sizeof(p), p.count, error))
+                      nd ? "mpsgraph_scatter_nd" : "mpsgraph_scatter_axis", values, 3, &p, sizeof(p), p.count, error))
             return NO;
     }
-    return mark ? finishScatter(encoder, out, &touched, error) : YES;
+    return YES;
 }
 
 static BOOL encodeScatterND(MPSGraphEncoder *encoder, MPSGraphOperation *op, const MPSGraphValue *inputs,
@@ -460,7 +445,7 @@ static BOOL encodeScatterND(MPSGraphEncoder *encoder, MPSGraphOperation *op, con
     for (uint32_t k = 0; k < p.depth; k++)
         p.dims[k] = (uint32_t)out->shape[batch + (int32_t)k];
     unsigned mode = (unsigned)[attributes(op)[@"mode"] integerValue];
-    return encodeScatterWith(encoder, 1, inputs, layout, &outputs[0], mode, YES, &p, error);
+    return encodeScatterWith(encoder, 1, inputs, layout, &outputs[0], mode, &p, error);
 }
 
 // Scatter along an axis. With perElement (the alongAxis forms) the indices have the shape of the
@@ -497,8 +482,7 @@ static BOOL encodeScatterAxis(MPSGraphEncoder *encoder, MPSGraphOperation *op, c
     p.length = (uint32_t)out->shape[axis];
     p.perElement = perElement;
     unsigned mode = (unsigned)[attributes(op)[@"mode"] integerValue];
-    // alongAxis without data starts from the mode's identity; scatter leaves unset slices 0
-    return encodeScatterWith(encoder, 0, inputs, layout, &outputs[0], mode, !perElement, &p, error);
+    return encodeScatterWith(encoder, 0, inputs, layout, &outputs[0], mode, &p, error);
 }
 
 // ---- sort, argSort, topK ----

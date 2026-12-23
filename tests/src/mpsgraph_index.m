@@ -105,8 +105,13 @@ static void testGatherScatter(void)
     MPSGraphTensor *ndIdx = constantI(g, si, S(@3, @1));
     EXPECT_F([g scatterNDWithUpdatesTensor:up indicesTensor:ndIdx shape:S(@5) batchDimensions:0 name:nil], S(@5),
              0, 40, 0, 20, 0);
+    // elements no update reaches hold the value that leaves the mode's operation unchanged
+    float most[5];
+    CHECK(evaluate(g, [g scatterNDWithUpdatesTensor:up indicesTensor:ndIdx shape:S(@5) batchDimensions:0
+                                              mode:MPSGraphScatterModeMax name:nil], S(@5), most));
+    CHECK(most[0] == -INFINITY && most[1] == 30 && most[2] == -INFINITY && most[3] == 20 && most[4] == -INFINITY);
     EXPECT_F([g scatterNDWithUpdatesTensor:up indicesTensor:ndIdx shape:S(@5) batchDimensions:0
-                                      mode:MPSGraphScatterModeMax name:nil], S(@5), 0, 30, 0, 20, 0);
+                                      mode:MPSGraphScatterModeMul name:nil], S(@5), 1, 300, 1, 20, 1);
     const float dv[5] = { 1, 2, 3, 4, 5 };
     MPSGraphTensor *data = constantF(g, dv, S(@5));
     EXPECT_F([g scatterNDWithDataTensor:data updatesTensor:up indicesTensor:ndIdx batchDimensions:0
@@ -302,6 +307,29 @@ static void testRandom(void)
     CHECK(fabs(mean - 0.75) < 0.01 && lowest == 0 && highest == 1);
 }
 
+static void testFloat16Index(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    const _Float16 xv[6] = { 2.5f16, -1.0f16, 4.0f16, 0.5f16, 8.0f16, -3.0f16 };
+    const int32_t at[2] = { 1, 0 };
+    MPSGraphTensor *x = [graph constantWithData:[NSData dataWithBytes:xv length:sizeof(xv)] shape:@[ @2, @3 ]
+                                       dataType:MPSDataTypeFloat16];
+    MPSGraphTensor *picked = [graph gatherWithUpdatesTensor:x indicesTensor:constantI(graph, at, @[ @2 ]) axis:0
+                                            batchDimensions:0 name:nil];
+    MPSGraphTensor *sorted = [graph sortWithTensor:x axis:1 name:nil];
+    NSArray<MPSGraphTensor *> *top = [graph topKWithSourceTensor:x k:2 name:nil];
+    _Float16 p[6], s[6], t[4];
+    CHECK(evaluate(graph, picked, @[ @2, @3 ], p));
+    CHECK(evaluate(graph, sorted, @[ @2, @3 ], s));
+    CHECK(evaluate(graph, top[0], @[ @2, @2 ], t));
+    const _Float16 ep[6] = { 0.5f16, 8.0f16, -3.0f16, 2.5f16, -1.0f16, 4.0f16 };
+    const _Float16 es[6] = { -1.0f16, 2.5f16, 4.0f16, -3.0f16, 0.5f16, 8.0f16 };
+    const _Float16 et[4] = { 4.0f16, 2.5f16, 8.0f16, 0.5f16 };
+    CHECK(memcmp(p, ep, sizeof(ep)) == 0);
+    CHECK(memcmp(s, es, sizeof(es)) == 0);
+    CHECK(memcmp(t, et, sizeof(et)) == 0);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -316,6 +344,7 @@ int main(void)
         testOtherOps();
         testQuantization();
         testRandom();
+        testFloat16Index();
         [(id)device release];
     }
     if (g_failures == 0)

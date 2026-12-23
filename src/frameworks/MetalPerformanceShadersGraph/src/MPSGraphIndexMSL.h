@@ -57,7 +57,7 @@ char *MPSGraphMSLGather(MPSGraphGatherKind kind, size_t elementSize, uint32_t in
 enum { MPSGraphScatterAdd, MPSGraphScatterSub, MPSGraphScatterMul, MPSGraphScatterDiv,
        MPSGraphScatterMin, MPSGraphScatterMax, MPSGraphScatterSet, MPSGraphScatterModeCount };
 
-// Destination at 0, updates at 1, indices at 2, touched flags (uchar) at 3, params at 4. One thread
+// Destination at 0, updates at 1, indices at 2, params at 3. One thread
 // owns one position of the innermost slice and applies the updates in order, so collisions are
 // deterministic. Function names: mpsgraph_scatter_nd and mpsgraph_scatter_axis.
 typedef struct MPSGraphScatterParams {
@@ -69,16 +69,12 @@ typedef struct MPSGraphScatterParams {
     uint32_t length;      // destination length along the axis (axis)
     uint32_t depth;       // indices per tuple (nd)
     uint32_t perElement;  // (axis) indices have the shape of the updates
-    uint32_t mark;        // record the destinations written in the touched buffer
     uint32_t dims[MPSGRAPH_MAX_RANK];
 } MPSGraphScatterParams;
 
 char *MPSGraphMSLScatter(int nd, uint32_t dataType, unsigned mode, uint32_t indexType);
 // mpsgraph_fill: out at 0, params (uint count) at 1; fills with the scatter identity of mode.
 char *MPSGraphMSLScatterFill(uint32_t dataType, unsigned mode);
-// mpsgraph_untouched: out at 0, touched at 1, params (uint count) at 2; zeroes unwritten elements.
-char *MPSGraphMSLScatterUntouched(size_t elementSize);
-
 // ---- sort / topK ----
 
 typedef struct MPSGraphSortParams {
