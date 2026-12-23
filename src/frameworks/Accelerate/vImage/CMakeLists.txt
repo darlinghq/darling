@@ -23,6 +23,7 @@ add_framework(vImage
         src/vImageScale.c
         src/vImageOps.c
         src/vImageRotate90.c
+        src/vImageDeconvolve.c
         src/vImageMorphology.c
         src/vImageYpCbCr.c
         src/vImageRGBToYpCbCr.c
