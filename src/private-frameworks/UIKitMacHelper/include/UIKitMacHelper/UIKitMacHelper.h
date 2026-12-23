@@ -82,6 +82,31 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 @property (nonatomic) NSTimeInterval timestamp;
 @end
 
+/* One scroll wheel or trackpad event.  delta is in points, with AppKit's sign
+ * (positive moves the content right or down, after the user's natural-scrolling
+ * setting); a coarse wheel notch is converted to points.  phase and
+ * momentumPhase carry NSEventPhase bits, 0 for a device that reports none. */
+typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
+	UIMHScrollPhaseNone      = 0,
+	UIMHScrollPhaseBegan     = 1 << 0,
+	UIMHScrollPhaseStationary = 1 << 1,
+	UIMHScrollPhaseChanged   = 1 << 2,
+	UIMHScrollPhaseEnded     = 1 << 3,
+	UIMHScrollPhaseCancelled = 1 << 4,
+	UIMHScrollPhaseMayBegin  = 1 << 5,
+};
+
+@interface UIMHScrollEvent : NSObject
+@property (nonatomic) CGPoint location;
+@property (nonatomic) CGPoint delta;
+/* A continuous device (trackpad, Magic Mouse) with point deltas. */
+@property (nonatomic) BOOL precise;
+@property (nonatomic) UIMHScrollPhase phase;
+@property (nonatomic) UIMHScrollPhase momentumPhase;
+@property (nonatomic) UIMHModifierFlags modifierFlags;
+@property (nonatomic) NSTimeInterval timestamp;
+@end
+
 @class UIMHHostWindow;
 
 /* Receives what happens to a host window.  Called on the main thread. */
@@ -93,7 +118,7 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindow:(UIMHHostWindow *)window keyEvent:(UIMHKeyEvent *)event;
 /* Modifier keys changed without another key. */
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags;
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location;
+- (void)hostWindow:(UIMHHostWindow *)window scrollEvent:(UIMHScrollEvent *)event;
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
