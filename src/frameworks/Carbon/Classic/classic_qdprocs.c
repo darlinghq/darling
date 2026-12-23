@@ -27,6 +27,9 @@ static unsigned cursors[PROCS];
 
 struct qdpoint { int16_t v, h; };
 
+#define BITMAP_BYTES 14u
+#define PIXMAP_BYTES 50u
+
 static uint32_t pt_long(struct qdpoint p)
 {
 	return (uint32_t)(uint16_t)p.v << 16 | (uint16_t)p.h;
@@ -108,8 +111,10 @@ static void impl_bits(unsigned n, const void *src, const void *srcr, const void 
 	struct classic_cb_buf bufs[3];
 	unsigned nb = 0;
 
+	/* the source is a BitMap, or a PixMap when the high bit of its rowBytes is set (Inside Macintosh: Imaging With QuickDraw, "CopyBits"):
+	   the procedure passes it on to StdBits, which reads all of it */
 	if (src)
-		BUF(0, src, 14, 1);
+		BUF(0, src, (classic_get16((const uint8_t *)src + 4) & 0xC000u) == 0x8000u ? PIXMAP_BYTES : BITMAP_BYTES, 1);
 	if (srcr)
 		BUF(1, srcr, 8, 1);
 	if (dstr)
