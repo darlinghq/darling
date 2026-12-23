@@ -51,6 +51,21 @@ add_framework(UIKitCore
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
+        src/UISwitch.m
+        src/UISlider.m
+        src/UIStepper.m
+        src/UISegmentedControl.m
+        src/UIProgressView.m
+        src/UIActivityIndicatorView.m
+        src/UIPageControl.m
+        src/UIPickerView.m
+        src/UIDatePicker.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
