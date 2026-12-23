@@ -22,7 +22,7 @@
 #import "UIKitCoreAppearancePrivate.h"
 
 /* The attribute keys are the ones AppKit and UIKit share. */
-extern NSString *const NSForegroundColorAttributeName, *const NSFontAttributeName;
+#import <AppKit/NSAttributedString.h>
 
 @interface DarlingUISegment : NSObject {
 	@public
