@@ -956,6 +956,18 @@ VIMAGE_PF vImage_Error vImageConvolveWithBias_ARGB16F(const vImage_Buffer *src, 
     uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_ARGB_16F backgroundColor,
     vImage_Flags flags);
 
+// ---- PNG filters
+enum { // the filter type numbers of the PNG standard
+    kvImage_PNG_FILTER_VALUE_NONE = 0,
+    kvImage_PNG_FILTER_VALUE_SUB = 1,
+    kvImage_PNG_FILTER_VALUE_UP = 2,
+    kvImage_PNG_FILTER_VALUE_AVG = 3,
+    kvImage_PNG_FILTER_VALUE_PAETH = 4
+};
+VIMAGE_PF vImage_Error vImagePNGDecompressionFilter(const vImage_Buffer *buffer, vImagePixelCount startScanline,
+    vImagePixelCount scanlineCount, uint32_t bitsPerPixel, uint32_t filterMethodNumber, uint32_t filterType,
+    vImage_Flags flags);
+
 // ---- Planar, 888 and 8888 reordering (vImagePacked.c)
 VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
     const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);

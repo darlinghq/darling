@@ -28,6 +28,7 @@ add_framework(vImage
         src/vImageRGBToYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
+        src/vImagePNG.c
         src/vImagePacked.c
         src/vImageFlatten.c
         src/vImageHistogram.c
