@@ -243,6 +243,11 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	[_window close];
 }
 
+- (NSWindow *)nativeWindow
+{
+	return _window;
+}
+
 - (CALayer *)rootLayer
 {
 	return _rootLayer;

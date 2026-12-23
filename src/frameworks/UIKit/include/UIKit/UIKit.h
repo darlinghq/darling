@@ -110,5 +110,12 @@
 #import <UIKit/UILargeContentViewerInteraction.h>
 #import <UIKit/NSStringDrawing.h>
 #import <UIKit/UIFontTextStyle.h>
+#import <UIKit/UIApplicationShortcutItem.h>
+#import <UIKit/UIUserNotificationSettings.h>
+#import <UIKit/UIApplicationServices.h>
+#import <UIKit/UISceneRequests.h>
+#import <UIKit/UICoordinateSpace.h>
+#import <UIKit/UIFeedbackGenerator.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 
 #endif /* UIKIT_UIKIT_H */

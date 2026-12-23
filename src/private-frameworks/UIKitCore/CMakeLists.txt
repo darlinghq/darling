@@ -72,6 +72,17 @@ add_framework(UIKitCore
         src/UIEditMenus.m
         src/UIInteractionExtras.m
         src/UIFontTextStyle.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -79,6 +90,7 @@ add_framework(UIKitCore
         CoreText
         CoreGraphics
         ImageIO
+        IOKit
         Foundation
         CoreFoundation
         objc
