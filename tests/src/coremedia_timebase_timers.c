@@ -27,6 +27,7 @@
 #include <CoreMedia/CoreMedia.h>
 #include <math.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #define LATE 0.4
 #define MAX_FIRES 4
@@ -196,6 +197,49 @@ static void testFireTimes(Boolean dispatch)
 	end();
 }
 
+// Changes at the moment a timer is due.
+static void testDue(Boolean dispatch)
+{
+	// A timebase that starts at the fire time, or is set to it, fires.
+	begin(dispatch, 0);
+	add();
+	fireAt(kCMTimeZero);
+	CMTimebaseSetRate(timebase, 1);
+	run(0.4);
+	CHECK(fires == 1 && onTime(0, 0));
+	double set = CFAbsoluteTimeGetCurrent() - start;
+	fireAt(seconds(100));
+	CMTimebaseSetTime(timebase, seconds(100));
+	run(0.4);
+	CHECK(fires == 2 && onTime(1, set));
+	end();
+
+	// The timer is due, but the run loop or queue has not got to it yet: a new rate leaves it due, a stop or a jump
+	// does not.
+	for (int change = 0; change < 3; change++) {
+		begin(dispatch, 1);
+		add();
+		fireAt(seconds(0.1));
+		usleep(200 * 1000);
+		CHECK((change == 2 ? CMTimebaseSetTime(timebase, seconds(5)) : CMTimebaseSetRate(timebase, change == 0 ? 2 : 0)) == noErr);
+		run(0.4);
+		CHECK(fires == (change == 0 ? 1 : 0));
+		end();
+	}
+
+	// It passes the fire time again on the way back.
+	begin(dispatch, 1);
+	add();
+	fireAt(seconds(0.1));
+	run(0.6);
+	CHECK(fires == 1);
+	double reversed = CFAbsoluteTimeGetCurrent() - start;
+	CMTimebaseSetRate(timebase, -1);
+	run(1.6);
+	CHECK(fires == 2 && onTime(1, 2 * reversed - 0.1));
+	end();
+}
+
 static void testSetting(Boolean dispatch)
 {
 	// Immediately: once, also when stopped, and in place of an earlier fire time.
@@ -259,6 +303,31 @@ static void testAdding(Boolean dispatch)
 	end();
 }
 
+static void testLifetime(Boolean dispatch)
+{
+	// A cancelled timer counts as removed.
+	begin(dispatch, 1);
+	add();
+	if (dispatch)
+		dispatch_source_cancel(source);
+	else
+		CFRunLoopTimerInvalidate(timer);
+	CHECK(fireAt(seconds(0.1)) == kCMTimebaseError_InvalidParameter);
+	CHECK(CMTimebaseSetRate(timebase, 2) == noErr);
+	CHECK(takeAway() == kCMTimebaseError_InvalidParameter);
+	end();
+
+	// A timer keeps its fire date when its timebase goes away.
+	begin(dispatch, 1);
+	add();
+	fireAt(seconds(0.2));
+	CFRelease(timebase);
+	run(0.7);
+	CHECK(fires == 1 && onTime(0, 0.2));
+	CMTimebaseCreateWithMasterClock(NULL, CMClockGetHostTimeClock(), &timebase);
+	end();
+}
+
 // A change of a master moves the timers of the timebases that follow it.
 static void testMaster(Boolean dispatch)
 {
@@ -298,9 +367,12 @@ static void testArguments(void)
 	CHECK(CMTimebaseAddTimerDispatchSource(timebase, NULL) == kCMTimebaseError_MissingRequiredParameter);
 	CHECK(CMTimebaseRemoveTimerDispatchSource(timebase, NULL) == kCMTimebaseError_MissingRequiredParameter);
 	CHECK(CMTimebaseSetTimerDispatchSourceNextFireTime(timebase, NULL, kCMTimeZero, 0) == kCMTimebaseError_MissingRequiredParameter);
-	CFRunLoopTimerRef tooShort = newTimer(1);
+	CFRunLoopTimerRef tooShort = newTimer(86399);
 	CHECK(CMTimebaseAddTimer(timebase, tooShort, loop) == kCMTimebaseError_TimerIntervalTooShort);
 	CFRelease(tooShort);
+	CFRunLoopTimerRef longEnough = newTimer(86400);
+	CHECK(CMTimebaseAddTimer(timebase, longEnough, loop) == noErr);
+	CFRelease(longEnough);
 	// The timebase retains the timer until it is removed.
 	CFIndex before = CFGetRetainCount(timer);
 	CHECK(CMTimebaseAddTimer(timebase, timer, loop) == noErr);
@@ -316,7 +388,9 @@ int main(void)
 		kind = dispatch ? "dispatch source" : "run loop timer";
 		testAdding(dispatch);
 		testFireTimes(dispatch);
+		testDue(dispatch);
 		testSetting(dispatch);
+		testLifetime(dispatch);
 		testMaster(dispatch);
 	}
 	kind = "arguments";
