@@ -21,9 +21,6 @@
 #import "UIKitPrivate.h"
 #import <objc/runtime.h>
 
-/* A UIFoundation constant on macOS; Darling still defines it in AppKit. */
-FOUNDATION_EXPORT NSString *const NSForegroundColorAttributeName;
-
 static UIColor *defaultBarColor(void)
 {
 	return [UIColor colorWithWhite:0.96 alpha:1];
