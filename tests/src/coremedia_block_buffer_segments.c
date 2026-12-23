@@ -21,7 +21,9 @@
 // Block buffers made of several memory blocks and references to other buffers. Outside
 // "#ifdef DARLING" the expected values follow Apple's documentation:
 // https://developer.apple.com/documentation/coremedia/cmblockbuffer-api
-// Inside it they are Darling's own choices where the documentation is silent.
+// or what a small public-API program measured on macOS 26.7.3 (25G342), a GitHub-hosted Mac:
+// https://github.com/cristim/darling/actions/runs/51292612550
+// Inside it they are Darling's own choices, which were not measured or differ from macOS.
 // Prints PASS when everything holds; the exit code is the number of failed checks.
 
 #include <CoreMedia/CoreMedia.h>
@@ -57,9 +59,10 @@ static int holds(CMBlockBufferRef buffer, const char *bytes)
 {
 	char copy[64];
 	size_t length = strlen(bytes);
+	// copying nothing is an error
 	return CMBlockBufferGetDataLength(buffer) == length
-		&& CMBlockBufferCopyDataBytes(buffer, 0, length, copy) == kCMBlockBufferNoErr
-		&& memcmp(copy, bytes, length) == 0;
+		&& (length == 0 || (CMBlockBufferCopyDataBytes(buffer, 0, length, copy) == kCMBlockBufferNoErr
+			&& memcmp(copy, bytes, length) == 0));
 }
 
 static void test_segments(void)
@@ -74,8 +77,9 @@ static void test_segments(void)
 		return;
 	EXPECT(CMBlockBufferGetDataLength(frame) == 0);
 	EXPECT(CMBlockBufferIsEmpty(frame));
-	EXPECT(CMBlockBufferGetDataPointer(frame, 0, NULL, NULL, &pointer) != kCMBlockBufferNoErr);
-	EXPECT(CMBlockBufferAssureBlockMemory(frame) != kCMBlockBufferNoErr);
+	EXPECT(CMBlockBufferGetDataPointer(frame, 0, NULL, NULL, &pointer) == kCMBlockBufferBadOffsetParameterErr);
+	EXPECT(CMBlockBufferAssureBlockMemory(frame) == kCMBlockBufferEmptyBBufErr);
+	EXPECT(CMBlockBufferReplaceDataBytes("x", frame, 0, 0) == kCMBlockBufferBadLengthParameterErr);
 	EXPECT(!CMBlockBufferIsRangeContiguous(frame, 0, 0));
 
 	// a block that is not yet allocated counts, and replacing bytes allocates it
@@ -130,17 +134,55 @@ static void test_segments(void)
 	EXPECT(CMBlockBufferAppendBufferReference(frame, source, 6, 0, 0) == kCMBlockBufferNoErr);
 	EXPECT(holds(frame, "WX1234efgh"));
 
-#ifdef DARLING
 	CMBlockBufferRef empty = NULL, other = NULL;
 	EXPECT(CMBlockBufferCreateEmpty(NULL, 4, 0, &empty) == kCMBlockBufferNoErr);
-	EXPECT(CMBlockBufferAssureBlockMemory(empty) == kCMBlockBufferEmptyBBufErr);
+	EXPECT(CMBlockBufferCopyDataBytes(source, 0, 0, temporary) == kCMBlockBufferBadLengthParameterErr);
+	EXPECT(CMBlockBufferAppendMemoryBlock(frame, data, 4, kCFAllocatorNull, NULL, 0, 0, 0)
+		== kCMBlockBufferBadLengthParameterErr);
 	EXPECT(CMBlockBufferAppendBufferReference(frame, empty, 0, 0, 0) == kCMBlockBufferEmptyBBufErr);
 	EXPECT(CMBlockBufferAppendBufferReference(frame, source, 8, 0, 0) == kCMBlockBufferBadOffsetParameterErr);
 	EXPECT(CMBlockBufferAppendBufferReference(frame, source, 4, 8, 0) == kCMBlockBufferBadLengthParameterErr);
-	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, source, 4, 8, 0, &other) != kCMBlockBufferNoErr && other == NULL);
+	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, source, 4, 8, 0, &other)
+		== kCMBlockBufferBadLengthParameterErr && other == NULL);
+	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, empty, 0, 0, kCMBlockBufferPermitEmptyReferenceFlag, &other)
+		== kCMBlockBufferBadLengthParameterErr && other == NULL);
 	EXPECT(CMBlockBufferCreateContiguous(NULL, empty, NULL, NULL, 0, 0, 0, &other) == kCMBlockBufferEmptyBBufErr);
+	EXPECT(CMBlockBufferAccessDataBytes(source, 0, 0, temporary, &pointer) == kCMBlockBufferBadLengthParameterErr);
+	EXPECT(CMBlockBufferAccessDataBytes(source, 0, 4, NULL, &pointer) == kCMBlockBufferBadPointerParameterErr);
 	EXPECT(holds(frame, "WX1234efgh"));
-	// no cycles: neither itself nor a buffer that refers to it
+
+	// the custom block source is not looked at when nothing is copied
+	CMBlockBufferCustomBlockSource wrong = { 7, countingAlloc, countingFree, NULL };
+	EXPECT(CMBlockBufferCreateContiguous(NULL, source, NULL, &wrong, 0, 8, 0, &other) == kCMBlockBufferNoErr);
+	if (other != NULL)
+		CFRelease(other);
+
+	// blocks that are adjacent in memory are still two
+	other = NULL;
+	EXPECT(CMBlockBufferCreateWithMemoryBlock(NULL, data, 4, kCFAllocatorNull, NULL, 0, 4, 0, &other) == kCMBlockBufferNoErr);
+	EXPECT(CMBlockBufferAppendMemoryBlock(other, data + 4, 4, kCFAllocatorNull, NULL, 0, 4, 0) == kCMBlockBufferNoErr);
+	EXPECT(!CMBlockBufferIsRangeContiguous(other, 0, 8));
+	if (other != NULL)
+		CFRelease(other);
+
+	// a reference to data that is not there yet
+	other = NULL;
+	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, empty, 0, 4, kCMBlockBufferPermitEmptyReferenceFlag, &other)
+		== kCMBlockBufferNoErr);
+	EXPECT(CMBlockBufferGetDataLength(other) == 4 && !CMBlockBufferIsEmpty(other));
+	EXPECT(CMBlockBufferGetDataPointer(other, 0, NULL, NULL, &pointer) == kCMBlockBufferBadOffsetParameterErr);
+	EXPECT(CMBlockBufferCopyDataBytes(other, 0, 4, temporary) == kCMBlockBufferBadOffsetParameterErr);
+	EXPECT(CMBlockBufferReplaceDataBytes("1234", other, 0, 4) == kCMBlockBufferBadOffsetParameterErr);
+	EXPECT(CMBlockBufferAssureBlockMemory(other) == kCMBlockBufferEmptyBBufErr);
+	EXPECT(CMBlockBufferAppendMemoryBlock(empty, data, 8, kCFAllocatorNull, NULL, 0, 8, 0) == kCMBlockBufferNoErr);
+	EXPECT(holds(other, "ab34"));
+	if (other != NULL)
+		CFRelease(other);
+	CFRelease(empty);
+
+#ifdef DARLING
+	// no cycles, although macOS accepts them: neither itself nor a buffer that refers to it
+	other = NULL;
 	EXPECT(CMBlockBufferAppendBufferReference(frame, frame, 0, 4, 0) == kCMBlockBufferBadPointerParameterErr);
 	EXPECT(CMBlockBufferAppendBufferReference(source, part, 0, 2, 0) == kCMBlockBufferBadPointerParameterErr);
 	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, source, 0, 0, kCMBlockBufferDontOptimizeDepthFlag, &other)
@@ -148,18 +190,6 @@ static void test_segments(void)
 	EXPECT(CMBlockBufferAppendBufferReference(source, other, 0, 2, 0) == kCMBlockBufferBadPointerParameterErr);
 	if (other != NULL)
 		CFRelease(other);
-	// a reference to data that is not there yet
-	other = NULL;
-	EXPECT(CMBlockBufferCreateWithBufferReference(NULL, empty, 0, 4, kCMBlockBufferPermitEmptyReferenceFlag, &other)
-		== kCMBlockBufferNoErr);
-	EXPECT(CMBlockBufferGetDataLength(other) == 4 && !CMBlockBufferIsEmpty(other));
-	EXPECT(CMBlockBufferCopyDataBytes(other, 0, 4, temporary) == kCMBlockBufferUnallocatedBlockErr);
-	EXPECT(CMBlockBufferReplaceDataBytes("1234", other, 0, 4) == kCMBlockBufferUnallocatedBlockErr);
-	EXPECT(CMBlockBufferAppendMemoryBlock(empty, data, 8, kCFAllocatorNull, NULL, 0, 8, 0) == kCMBlockBufferNoErr);
-	EXPECT(holds(other, "ab34"));
-	if (other != NULL)
-		CFRelease(other);
-	CFRelease(empty);
 #endif
 
 	CFRelease(part);
@@ -167,7 +197,6 @@ static void test_segments(void)
 	CFRelease(source);
 }
 
-#ifdef DARLING
 static void *failingAlloc(void *refCon, size_t size)
 {
 	return NULL;
@@ -186,11 +215,16 @@ static void test_failed_appends(void)
 		== kCMBlockBufferBlockAllocationFailedErr);
 	EXPECT(CMBlockBufferAppendMemoryBlock(buffer, data, 4, NULL, &wrong, 0, 4, 0) == kCMBlockBufferBadCustomBlockSourceErr);
 	EXPECT(CMBlockBufferAppendMemoryBlock(buffer, data, 0, NULL, &failing, 0, 0, 0) == kCMBlockBufferBadLengthParameterErr);
+	failing.AllocateBlock = NULL;
+	CMBlockBufferRef other = NULL;
+	EXPECT(CMBlockBufferCreateWithMemoryBlock(NULL, NULL, 4, NULL, &failing, 0, 4, 0, &other)
+		== kCMBlockBufferBadCustomBlockSourceErr && other == NULL);
 	EXPECT(holds(buffer, "abcd"));
 	CFRelease(buffer);
 	EXPECT(allocations == 0 && frees == 0 && strcmp(data, "abcd") == 0);
 }
 
+#ifdef DARLING
 // only the buffers that the new references target can close a cycle
 static void test_part_without_cycle(void)
 {
@@ -222,7 +256,8 @@ static OSStatus takeSample(CMSampleBufferRef sample, CMItemCount index, void *re
 	return noErr;
 }
 
-// samples that lie across blocks, one of them without bytes
+// samples that lie across blocks, one of them without bytes. The buffer has no timing; macOS answered
+// kCMSampleBufferError_BufferHasNoSampleTimingInfo for such a buffer.
 static void test_each_sample(void)
 {
 	static char first[] = "ab", second[] = "cde";
@@ -265,12 +300,12 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	test_segments();
 	test_ownership();
-#ifdef DARLING
 	test_failed_appends();
+#ifdef DARLING
 	test_part_without_cycle();
 	test_each_sample();
 #endif
-	EXPECT(!CMBlockBufferIsEmpty(NULL));
+	EXPECT(CMBlockBufferIsEmpty(NULL));
 	EXPECT(!CMBlockBufferIsRangeContiguous(NULL, 0, 0));
 	if (failures == 0)
 		printf("PASS\n");
