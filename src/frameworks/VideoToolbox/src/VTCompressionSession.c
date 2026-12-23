@@ -655,10 +655,7 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t height, CMVideoCodecType codecType,
 	CFDictionaryRef encoderSpecification, CFStringRef *encoderIDOut, CFDictionaryRef *supportedPropertiesOut)
 {
-	if (encoderIDOut != NULL)
-		*encoderIDOut = NULL;
-	if (supportedPropertiesOut != NULL)
-		*supportedPropertiesOut = NULL;
+	/* The outputs are written only on success, as macOS 26.7.3 leaves them on an error. */
 	/* GUESS: the sizes that VTCompressionSessionCreate refuses are refused with the same status. */
 	if (width <= 0 || height <= 0)
 		return kVTParameterErr;
@@ -668,9 +665,10 @@ OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t heig
 	if (st != noErr)
 		return st;
 	if (supportedPropertiesOut != NULL) {
-		*supportedPropertiesOut = copy_supported_properties(codecType);
-		if (*supportedPropertiesOut == NULL)
+		CFDictionaryRef properties = copy_supported_properties(codecType);
+		if (properties == NULL)
 			return kVTAllocationFailedErr;
+		*supportedPropertiesOut = properties;
 	}
 	if (encoderIDOut != NULL)
 		*encoderIDOut = CFRetain(encoder_id_for(codecType));

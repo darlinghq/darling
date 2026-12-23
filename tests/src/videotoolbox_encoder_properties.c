@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Darling developers
 //
 // VTCopySupportedPropertyDictionaryForEncoder: without requirements it returns an encoder ID and a dictionary of
-// supported properties, and both outputs are optional. On an error both outputs are NULL. A required hardware
-// encoder is either served or refused (Darling has none, so it is refused there).
+// supported properties, and both outputs are optional. On an error both outputs are left as they were. A required
+// hardware encoder is either served or refused (Darling has none, so it is refused there).
 // Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no H.264 encoder).
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreMedia/CoreMedia.h>
@@ -29,8 +29,8 @@ static OSStatus copy(CMVideoCodecType codec, CFDictionaryRef spec, CFStringRef *
 		CHECK(*encoderID != NULL && *encoderID != (CFStringRef)SENTINEL);
 		CHECK(*properties != NULL && *properties != (CFDictionaryRef)SENTINEL);
 	} else {
-		CHECK(*encoderID == NULL);
-		CHECK(*properties == NULL);
+		CHECK(*encoderID == (CFStringRef)SENTINEL);
+		CHECK(*properties == (CFDictionaryRef)SENTINEL);
 	}
 	return status;
 }
@@ -60,7 +60,7 @@ int main(void)
 	CFRelease(spec);
 
 	status = copy('zzzz', NULL, &encoderID, &properties);
-	CHECK(status != noErr);
+	CHECK(status == kVTCouldNotFindVideoEncoderErr);
 	discard(status, encoderID, properties);
 
 	status = copy(kCMVideoCodecType_H264, NULL, &encoderID, &properties);

@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Darling developers
 //
 // VTCreateCGImageFromCVPixelBuffer: a 32BGRA or 32ARGB buffer becomes an image of the same size and pixels, which
-// outlives the buffer. An attached RGB colour space and straight alpha are kept.
-// A biplanar buffer either gives a white image from white pixels or an error and no image (Darling does not convert
-// it, so it gives the error there).
+// outlives the buffer. An attached RGB colour space and straight alpha are kept. A buffer with a gray or CMYK space and
+// a 24RGB buffer give no image, and the output is left as it was.
+// A biplanar buffer either gives a white image from white pixels or an error and an untouched output (Darling does
+// not convert it, so it gives the error there).
 // Prints OK, or the failures with a non-zero exit status.
 #include <VideoToolbox/VideoToolbox.h>
 #include <CoreVideo/CoreVideo.h>
@@ -105,7 +106,7 @@ static void check_format(OSType format)
 }
 
 /* What the attachments of a buffer say about alpha and colour space reaches the image. */
-static void check_attachments(CGColorSpaceRef space, int usable)
+static void check_attachments(CGColorSpaceRef space)
 {
 	CVPixelBufferRef buffer = NULL;
 	CHECK(CVPixelBufferCreate(NULL, W, H, kCVPixelFormatType_32BGRA, NULL, &buffer) == kCVReturnSuccess);
@@ -116,19 +117,31 @@ static void check_attachments(CGColorSpaceRef space, int usable)
 	CVBufferSetAttachment(buffer, kCVImageBufferAlphaChannelModeKey, kCVImageBufferAlphaChannelMode_StraightAlpha,
 		kCVAttachmentMode_ShouldPropagate);
 
-	CGImageRef image = NULL;
+	CGImageRef image = SENTINEL;
 	CHECK(VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image) == noErr);
 	CVPixelBufferRelease(buffer);
-	CHECK(image != NULL);
-	if (image == NULL)
+	CHECK(image != NULL && image != SENTINEL);
+	if (image == NULL || image == SENTINEL)
 		return;
 	CGImageAlphaInfo alpha = CGImageGetAlphaInfo(image);
 	CHECK(alpha == kCGImageAlphaFirst || alpha == kCGImageAlphaLast);
-	if (usable)
-		CHECK(CFEqual(CGImageGetColorSpace(image), space));
-	else
-		CHECK(CGColorSpaceGetNumberOfComponents(CGImageGetColorSpace(image)) == 3);
+	CHECK(CFEqual(CGImageGetColorSpace(image), space));
 	CGImageRelease(image);
+}
+
+/* No image for this format with this attached colour space; NULL attaches none. */
+static void check_refused(OSType format, CGColorSpaceRef space, OSStatus expected)
+{
+	CVPixelBufferRef buffer = NULL;
+	CHECK(CVPixelBufferCreate(NULL, W, H, format, NULL, &buffer) == kCVReturnSuccess);
+	if (buffer == NULL)
+		return;
+	if (space != NULL)
+		CVBufferSetAttachment(buffer, kCVImageBufferCGColorSpaceKey, space, kCVAttachmentMode_ShouldPropagate);
+	CGImageRef image = SENTINEL;
+	CHECK(VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image) == expected);
+	CHECK(image == SENTINEL);
+	CVPixelBufferRelease(buffer);
 }
 
 static void check_biplanar(void)
@@ -147,7 +160,7 @@ static void check_biplanar(void)
 	OSStatus status = VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image);
 	CVPixelBufferRelease(buffer);
 	if (status != noErr) {
-		CHECK(image == NULL);
+		CHECK(image == SENTINEL);
 		return;
 	}
 	CHECK(image != NULL && image != SENTINEL);
@@ -170,11 +183,15 @@ int main(void)
 	check_format(kCVPixelFormatType_32ARGB);
 	check_biplanar();
 	CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-	check_attachments(srgb, 1);
+	check_attachments(srgb);
 	CGColorSpaceRelease(srgb);
 	CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-	check_attachments(gray, 0);
+	check_refused(kCVPixelFormatType_32BGRA, gray, kVTAllocationFailedErr);
 	CGColorSpaceRelease(gray);
+	CGColorSpaceRef cmyk = CGColorSpaceCreateDeviceCMYK();
+	check_refused(kCVPixelFormatType_32BGRA, cmyk, kVTAllocationFailedErr);
+	CGColorSpaceRelease(cmyk);
+	check_refused(kCVPixelFormatType_24RGB, NULL, kVTParameterErr);
 
 	if (failures == 0)
 		printf("OK\n");

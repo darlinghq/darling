@@ -40,9 +40,9 @@ static CFDataRef copy_rows(const uint8_t *src, size_t stride, size_t rowBytes, s
 
 OSStatus VTCreateCGImageFromCVPixelBuffer(CVPixelBufferRef pixelBuffer, CFDictionaryRef options, CGImageRef *imageOut)
 {
+	/* imageOut is written only on success, as macOS 26.7.3 leaves it on an error. */
 	if (imageOut == NULL)
 		return kVTParameterErr;
-	*imageOut = NULL;
 	if (pixelBuffer == NULL || CFGetTypeID(pixelBuffer) != CVPixelBufferGetTypeID())
 		return kVTParameterErr;
 
@@ -55,11 +55,14 @@ OSStatus VTCreateCGImageFromCVPixelBuffer(CVPixelBufferRef pixelBuffer, CFDictio
 	case kCVPixelFormatType_32ARGB:
 		bitmapInfo = kCGBitmapByteOrder32Big;
 		break;
+	case kCVPixelFormatType_24RGB:
+		/* The status of macOS 26.7.3. */
+		return kVTParameterErr;
 	default:
-		/* GUESS: the status for a format that is not converted. */
+		/* GUESS: the status for another format that is not converted. */
 		return kVTPixelTransferNotSupportedErr;
 	}
-	/* GUESS: the alpha of a buffer that does not say is premultiplied. */
+	/* The alpha of a buffer that does not say is premultiplied, as on macOS 26.7.3. */
 	CFTypeRef alphaMode = CVBufferGetAttachment(pixelBuffer, kCVImageBufferAlphaChannelModeKey, NULL);
 	bool straight = alphaMode != NULL && CFEqual(alphaMode, kCVImageBufferAlphaChannelMode_StraightAlpha);
 	bitmapInfo |= straight ? kCGImageAlphaFirst : kCGImageAlphaPremultipliedFirst;
@@ -69,6 +72,11 @@ OSStatus VTCreateCGImageFromCVPixelBuffer(CVPixelBufferRef pixelBuffer, CFDictio
 	if (width == 0 || height == 0 || width > LONG_MAX / 4 || height > LONG_MAX / (width * 4))
 		return kVTParameterErr;
 	size_t rowBytes = width * 4;
+
+	/* The attached colour space, which the buffer owns. macOS 26.7.3 makes no image for gray or CMYK. */
+	CGColorSpaceRef attached = CVImageBufferGetColorSpace(pixelBuffer);
+	if (attached != NULL && CGColorSpaceGetNumberOfComponents(attached) != 3)
+		return kVTAllocationFailedErr;
 
 	if (CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
 		return kVTParameterErr;
@@ -83,18 +91,18 @@ OSStatus VTCreateCGImageFromCVPixelBuffer(CVPixelBufferRef pixelBuffer, CFDictio
 		return kVTAllocationFailedErr;
 
 	CGDataProviderRef provider = CGDataProviderCreateWithCFData(pixels);
-	/* The attached colour space, which the buffer owns, if it fits RGB pixels. */
-	CGColorSpaceRef colorSpace = CVImageBufferGetColorSpace(pixelBuffer);
-	if (colorSpace != NULL && CGColorSpaceGetNumberOfComponents(colorSpace) == 3)
-		CGColorSpaceRetain(colorSpace);
-	else
-		/* GUESS: device RGB otherwise, whatever the other colour attachments name. */
-		colorSpace = CGColorSpaceCreateDeviceRGB();
+	/* GUESS: which RGB space, when none is attached; macOS 26.7.3 gives one with three components. The other colour
+	   attachments are not read. */
+	CGColorSpaceRef colorSpace = attached != NULL ? CGColorSpaceRetain(attached) : CGColorSpaceCreateDeviceRGB();
+	CGImageRef image = NULL;
 	if (provider != NULL && colorSpace != NULL)
-		*imageOut = CGImageCreate(width, height, 8, 32, rowBytes, colorSpace, bitmapInfo, provider, NULL, false,
+		image = CGImageCreate(width, height, 8, 32, rowBytes, colorSpace, bitmapInfo, provider, NULL, false,
 			kCGRenderingIntentDefault);
 	CGColorSpaceRelease(colorSpace);
 	CGDataProviderRelease(provider);
 	CFRelease(pixels);
-	return *imageOut != NULL ? noErr : kVTAllocationFailedErr;
+	if (image == NULL)
+		return kVTAllocationFailedErr;
+	*imageOut = image;
+	return noErr;
 }
