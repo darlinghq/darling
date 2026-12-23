@@ -780,8 +780,10 @@ void QDPortRestoreOwnBits(struct QDPort *p) {
 
 // SetPortBits of classic QuickDraw for a window port that has the BitMap in its record (_QDPortUseGrafPortLayout): the port draws into
 // the BitMap of the program (1 bit a pixel: baseAddr, rowBytes, bounds, which stay the program's), or into its own pixels again when the
-// BitMap is the one the window had (its saved portBits). Reference: Inside Macintosh: Imaging With QuickDraw, "SetPortBits".
-// Returns false when the port did not take it (not a GrafPort layout, a depth other than 1, a BitMap that does not hold its rows).
+// BitMap is the one the window had (its saved portBits). A BitMap is one bit a pixel whatever the depth of the window's own pixels (a
+// GrafPort on a screen of 8 bits draws at that depth only into the screen's memory): the port draws at 1 bit a pixel, 0 white and 1
+// black, until it gets its own pixels back. Reference: Inside Macintosh: Imaging With QuickDraw, "SetPortBits" and "BitMap".
+// Returns false when the port did not take it (not a GrafPort layout, a BitMap that does not hold its rows).
 Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect *bounds) {
 	struct QDPort *p = PORT_FROM(port);
 
@@ -801,7 +803,7 @@ Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect
 	}
 	if (!p->bitsRedirected && (baseAddr == p->pixels || baseAddr == shown))
 		return true;
-	if (p->pixMap.pixelSize != 1 || rowBytes <= 0 || (rowBytes & 0xC000) != 0 || bounds->right <= bounds->left || bounds->bottom <= bounds->top
+	if (rowBytes <= 0 || (rowBytes & 0xC000) != 0 || bounds->right <= bounds->left || bounds->bottom <= bounds->top
 		|| (bounds->right - bounds->left + 7) / 8 > rowBytes)
 		return false;
 	if (!p->bitsRedirected) {
@@ -824,6 +826,12 @@ Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect
 	p->pixMap.baseAddr = baseAddr;
 	p->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
 	p->pixMap.bounds = *bounds;
+	p->pixMap.pixelType = 0;
+	p->pixMap.pixelSize = 1;
+	p->pixMap.cmpCount = 1;
+	p->pixMap.cmpSize = 1;
+	p->pixMap.pixelFormat = 1; // k1MonochromePixelFormat
+	p->pixMap.pmTable = NULL; // the 1-bit ramp: 0 is white, 1 is black (store and load in QDDrawing.c)
 	QDPortSyncBitMapView(p);
 	return true;
 }
