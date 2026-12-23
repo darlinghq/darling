@@ -21,10 +21,8 @@
 #ifndef _SecurityHI_H_
 #define _SecurityHI_H_
 
-void* DisposeURLNotifyUPP(void);
-void* DisposeURLSystemEventUPP(void);
-void* InvokeURLNotifyUPP(void);
-void* InvokeURLSystemEventUPP(void);
+#include <SecurityHI/URLAccess.h>
+
 void* KCAddAppleSharePassword(void);
 void* KCAddGenericPassword(void);
 void* KCAddInternetPassword(void);
@@ -33,8 +31,6 @@ void* KCAddItem(void);
 void* KCChangeSettings(void);
 void* KCCreateKeychain(void);
 void* KCUnlock(void);
-void* NewURLNotifyUPP(void);
-void* NewURLSystemEventUPP(void);
 void* SecChooseIdentity(void);
 void* SecChooseIdentityAsSheet(void);
 void* SecDisplayCertificate(void);

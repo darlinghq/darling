@@ -1,5 +1,6 @@
 # libX11, through libX11.dylib (src/native)
 library X11
+darwin-arm64
 soname libX11.so.6
 import X11-common.hostinc
 # the prototypes of the input method callbacks, which Xlib passes as XIMProc (emu_hostlib32_thunks_x11.c)
@@ -102,3 +103,14 @@ fn XwcDrawImageString 7:in 7:count=8
 fn XPolygonRegion 1:in 1:count=2
 fn XSetIconSizes 3:in 3:count=4
 fn XSetRGBColormaps 3:in 3:count=4
+fn XCreateIC va:pairs
+fn XGetICValues va:pairs
+fn XSetICValues va:pairs
+fn XGetIMValues va:pairs
+fn XSetIMValues va:pairs
+fn XCreateOC va:pairs
+fn XGetOCValues va:pairs
+fn XSetOCValues va:pairs
+fn XGetOMValues va:pairs
+fn XSetOMValues va:pairs
+fn XVaCreateNestedList va:pairs
