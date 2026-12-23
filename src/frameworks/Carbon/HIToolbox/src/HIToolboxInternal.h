@@ -105,6 +105,8 @@ struct OpaqueEventLoopRef
 struct OpaqueEventLoopRef* _HIEventLoopForCurrentThread(void);
 struct OpaqueEventLoopRef* _HIMainEventLoop(void);
 void _HIWakeEventLoop(struct OpaqueEventLoopRef* loop);
+// Drops a quit of the current thread's event loop that no wait has seen yet
+void _HIClearEventLoopQuit(void);
 void _HIRunEventPollProcs(EventQueueRef queue);
 
 // The event stream of CoreGraphics (CarbonEventStream.c). The thread that waits for events in the
