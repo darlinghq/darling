@@ -61,6 +61,31 @@ static uint8_t mock_LSearch(const void *data, int16_t len, int16_t (*proc)(void 
 	return proc != NULL && proc(mem + CELL, (void *)data, 5, len) == 0;
 }
 
+/* TextEdit: what Darling's TEClick does with the record's click loop, through the Mixed Mode hook the launcher installs */
+static uint8_t (*native_click_loop)(void *);
+static uint8_t click_loop_result;
+static void *(*hook_callable)(void *, void *);
+
+struct callable_hook { void *ctx; void *(*callable)(void *, void *); };
+
+static void mock__MixedModeSetCallableHook(const struct callable_hook *hook)
+{
+	hook_callable = hook->callable;
+}
+
+static void mock_TEClick(struct point pt, uint8_t extend, void *te)
+{
+	const uint8_t *rec = *(uint8_t **)te;
+	const uint32_t proc = classic_get32(rec + 42);
+
+	drag_start = pt;
+	(void)extend;
+	if (proc != 0) {
+		native_click_loop = (uint8_t (*)(void *))hook_callable(NULL, (void *)(uintptr_t)proc);
+		click_loop_result = native_click_loop((void *)rec);
+	}
+}
+
 struct list_cell { int16_t v, h; };
 
 static struct list_cell mock_LLastClick(void *list)
@@ -105,7 +130,7 @@ void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
-		E(DragGrayRgn), E(LSearch), E(LLastClick), E(MakeIconCache), E(GetIconCacheProc), E(ForEachIconDo) };
+		E(_MixedModeSetCallableHook), E(DragGrayRgn), E(TEClick), E(LSearch), E(LLastClick), E(MakeIconCache), E(GetIconCacheProc), E(ForEachIconDo) };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -125,6 +150,7 @@ int main(void)
 	env.base = mem;
 	env.lowmem = LOWMEM;
 	env.call68k = engine;
+	classic_callable_install();
 	classic_callable_begin(&env);
 	classic_procs_bind(&env);
 
@@ -134,6 +160,26 @@ int main(void)
 	classic_DragTheRgn(NULL, 0, NULL, NULL, 0, 0);
 	classic_DragGrayRgn(NULL, 0, NULL, NULL, 0, 0xFFFFFFFFu);
 	CHECK("no drag action for NIL and -1", last.calls == 1);
+
+	{
+		static uint8_t record[80];
+		static uint8_t *te = record;
+		const unsigned before = last.calls;
+
+		classic_put32(record + 42, 0x7000);
+		answer = 0;
+		classic_TEClick(0x0004000Au, 0, &te);
+		CHECK("click point", drag_start.v == 4 && drag_start.h == 10);
+		CHECK("click loop runs the program's routine", last.calls == before + 1 && last.proc == 0x7000);
+		CHECK("click loop is register based with a byte result in D0", last.info == 0x12);
+		CHECK("click loop FALSE ends TEClick", click_loop_result == 0);
+		answer = 1;
+		classic_TEClick(0, 0, &te);
+		CHECK("click loop TRUE goes on", click_loop_result == 1);
+		classic_put32(record + 42, 0);
+		classic_TEClick(0, 0, &te);
+		CHECK("no click loop for NIL", last.calls == before + 2);
+	}
 
 	answer = 0;
 	CHECK("search found", classic_LSearch(mem + SEARCH, 7, mem + 0x4000, NULL, NULL) == 1);

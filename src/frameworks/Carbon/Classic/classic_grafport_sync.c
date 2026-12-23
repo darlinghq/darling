@@ -170,7 +170,9 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 		classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, r);
 		e->base.port_rect = r;
 	}
-	if (pull && q->get_pix_bounds) {
+	/* A BitMap the program gave the port that it has not finished filling in (no base address yet) is not the port's yet: its bounds stay
+	   as the program set them, not those of the pixels the port still draws into */
+	if (pull && q->get_pix_bounds && (e->is_color || memcmp(s + CLASSIC_GP_PORTBITS, e->bits_taken, CLASSIC_BITMAP_SIZE) == 0)) {
 		q->get_pix_bounds(q->ctx, cp, &r);
 		if (e->is_color) {
 			if (e->aux) {
@@ -268,6 +270,39 @@ static void rand_seed_after(struct classic_grafport *gp)
 	classic_put32(gp->rand_seed_slot, (uint32_t)gp->rand_seed_base);
 }
 
+/* The Carbon ports behind the program's own port records draw through the procedures the records name: any trap may draw into any of
+   them (a TextEdit record draws into its inPort, which need not be the current port) */
+static void port_procs(struct classic_grafport *gp)
+{
+	size_t i;
+
+	for (i = 0; i < gp->count; i++) {
+		struct classic_grafport_entry *e = &gp->entries[i];
+		uint32_t record;
+
+		if (gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port))
+			continue;
+		record = classic_get32(e->shadow_host + CLASSIC_GP_GRAFPROCS);
+		if (gp->env->addr_mask)
+			record &= gp->env->addr_mask;
+		classic_qdprocs_port(gp->env, e->carbon_port, record, e->is_color);
+	}
+}
+
+void classic_grafport_sync_current(struct classic_grafport *gp, int pull)
+{
+	struct classic_grafport_entry *e;
+	void *cur;
+
+	if (!gp || !gp->qd)
+		return;
+	cur = gp->qd->get_port(gp->qd->ctx);
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
+		classic_grafport_sync_entry(gp, e, pull);
+	classic_grafport_update_slot(gp);
+}
+
 void classic_grafport_before(struct classic_grafport *gp)
 {
 	struct classic_grafport_entry *e;
@@ -281,6 +316,7 @@ void classic_grafport_before(struct classic_grafport *gp)
 		/* the port's bottleneck procedures (the 68k routines of its QDProcs) are for Darling's QuickDraw to call while the trap runs */
 		classic_qdprocs_enter(gp->env, classic_grafport_is_record(gp, cur) ? cur : NULL);
 	}
+	port_procs(gp);
 	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
 	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) {
 		e->owns_carbon = 0;

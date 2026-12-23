@@ -50,4 +50,8 @@ static inline struct classic_qd_rect classic_gp_get_rect(const uint8_t *p)
 /* A Carbon port that is its own CGrafPort record for the application (classic_qd_host.is_record), and valid */
 int classic_grafport_is_record(struct classic_grafport *gp, void *port);
 
+/* The record of the current port and thePort brought up to date with the port (pull), or the program's writes into the record taken
+   over (not pull), outside a trap: around a routine of the program that QuickDraw calls */
+void classic_grafport_sync_current(struct classic_grafport *gp, int pull);
+
 #endif

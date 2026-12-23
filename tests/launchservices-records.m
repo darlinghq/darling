@@ -26,6 +26,8 @@ static void report(const char *name, BOOL ok)
 @property (readonly) NSString *localizedName;
 @property (readonly) BOOL isPlaceholder;
 @end
+#else
+#import <LaunchServices/LSRecord.h>
 #endif
 
 int main(void)
