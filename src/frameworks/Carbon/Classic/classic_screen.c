@@ -543,6 +543,13 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, width, height, size_set);
 		fputs(note, log);
 	}
+	/* MBarHeight is the height of the menu bar (Inside Macintosh volume I, Menu Manager: 20 pixels). A program reads it to
+	   stay below the bar, which it does in either mode: with windows of the window system the bar is at the top of a window. */
+	{
+		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };
+
+		put_lowmem(lowmem, "MBarHeight", bar, sizeof bar);
+	}
 	if (!wanted) {
 		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
 		if (width && height)
@@ -561,11 +568,6 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	}
 	if (powerpc)
 		apply_powerpc_depth(&r, creator, depth_out);
-	{
-		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };
-
-		put_lowmem(lowmem, "MBarHeight", bar, sizeof bar);
-		put_lowmem(lowmem, "DeskPattern", gray, sizeof gray);
-	}
+	put_lowmem(lowmem, "DeskPattern", gray, sizeof gray);
 	return 1;
 }

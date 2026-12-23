@@ -75,6 +75,8 @@ extern PixMapHandle _QDPortPixMap(CGrafPtr port);
 extern Ptr _QDPortOriginPixels(CGrafPtr port);
 extern void _QDPortUsePixels(CGrafPtr port, PixMapHandle pixels);
 extern Boolean _QDFlushDirtyPorts(void);
+// What the windows show changed: QuickDraw composes the screen's memory of a classic program again from them (QDDrawing.c)
+extern void _QDWindowPortsShownChanged(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
@@ -104,6 +106,9 @@ struct ClassicWindowFields
 };
 #pragma pack(pop)
 _Static_assert(sizeof(struct ClassicWindowFields) == 48, "a CWindowRecord has 48 bytes after its CGrafPort");
+#define windowsShownChanged() _QDWindowPortsShownChanged()
+#else
+#define windowsShownChanged() ((void) 0)
 #endif
 
 #define kWindowMagic 0x57494e44 // 'WIND'
@@ -180,6 +185,7 @@ struct OpaqueWindowPtr
 	bool appModalRunning;    // RunAppModalLoopForWindow() is running its loop
 	bool appModalQuit;       // QuitAppModalLoopForWindow() was called while RunAppModalLoopForWindow() runs
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
+	bool programDefinition;  // the program of the classic environment stored a window definition function of its own in windowDefProc
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
 	bool clamped;            // the window system's window is smaller than the window's frame: only the part of the frame that the
@@ -250,6 +256,10 @@ static UInt32 g_shownCounter;
 // The default handler of every window: what a window does when its handlers did not handle an event
 static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, void* userData);
 static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags);
+struct ScreenVisibility;
+static struct ScreenVisibility* screenVisibility(void);
+static void screenUncovered(struct ScreenVisibility* before);
+static bool sharesScreen(WindowRef window);
 
 
 static CGSConnectionID connection(void)
@@ -405,6 +415,8 @@ static void syncRecord(WindowRef window)
 	if (!window->port)
 		return;
 
+	windowsShownChanged();
+
 	struct ClassicWindowFields* fields = classicFields(window);
 	Rect structure = structureOf(window);
 
@@ -448,6 +460,7 @@ static void syncRecordTitle(WindowRef window)
 // classic layer's WindowList in low memory, are brought up to date. The observer must not call back into this file.
 static void syncListLocked(void)
 {
+	windowsShownChanged();
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 	{
 		if (w->port)
@@ -820,6 +833,10 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	if (EqualRect(&previous, now))
 		return;
 
+	// a window of the window system that shares the screen uncovers what it leaves of the windows behind it (on the classic screen
+	// applyBounds sees to it)
+	struct ScreenVisibility* before = !window->screen && sharesScreen(window) ? screenVisibility() : NULL;
+
 	window->content = *now;
 #ifndef __LP64__
 	syncRecord(window);
@@ -830,6 +847,7 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 			_QDResizePort(window->port, now->right - now->left, now->bottom - now->top);
 	}
 #endif
+	screenUncovered(before);
 	if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
 	{
 		flags |= kWindowBoundsChangeSizeChanged;
@@ -1859,13 +1877,37 @@ struct ScreenVisibility
 	} windows[];
 };
 
-// The visible part of the content of each window of the classic screen, or NULL when the screen is off (lock held)
+#ifndef __LP64__
+// (QDDrawing.c) whether the window ports of the program have the screen's memory as their portBits with windows of the window system
+extern Boolean _QDWindowPortsShareScreen(void);
+#endif
+
+// Whether the window shares the screen's memory with the program's other windows: a window of the classic screen, or a window of the
+// window system of a classic program whose window ports' portBits is the screen (_QDSetPortBitsAreScreen). As on a Mac, its port's visible
+// region is the content less the windows in front of it, what those cover is drawn again when they move or go away (an update), and
+// what the program writes into the screen's memory there is not its own (Inside Macintosh volume I and Macintosh Toolbox Essentials,
+// Window Manager, CalcVis and "How a Window Is Drawn").
+static bool sharesScreen(WindowRef window)
+{
+#ifndef __LP64__
+	return window->screen || _QDWindowPortsShareScreen();
+#else
+	return window->screen;
+#endif
+}
+
+// The visible part of the content of each window that shares the screen (sharesScreen), or NULL when none does (lock held)
 static struct ScreenVisibility* screenVisibilityLocked(void)
 {
 	ItemCount count = 0;
 
+#ifndef __LP64__
+	if (!_HIClassicScreenOn() && !_QDWindowPortsShareScreen())
+		return NULL;
+#else
 	if (!_HIClassicScreenOn())
 		return NULL;
+#endif
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 		count++;
 
@@ -1899,7 +1941,7 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 	// from the front: each window's content less the structures of the windows in front of it
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 	{
-		if (!w->screen || !w->visible || w->collapsed || w->appHidden)
+		if (!sharesScreen(w) || !w->visible || w->collapsed || w->appHidden)
 			continue;
 
 		RgnHandle visible = NewRgn();
@@ -1909,7 +1951,8 @@ static struct ScreenVisibility* screenVisibilityLocked(void)
 			break;
 		RectRgn(visible, &w->content);
 		DiffRgn(visible, above, visible);
-		if (gray)
+		// (a window of the window system is not limited to the classic desktop)
+		if (gray && w->screen)
 			SectRgn(visible, gray, visible);
 		OffsetRgn(visible, (short) -w->content.left, (short) -w->content.top);
 		v->windows[v->count].window = w;
@@ -1953,7 +1996,7 @@ static void setScreenVisRgns(const struct ScreenVisibility* v)
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 	{
-		if (!w->screen || !w->port)
+		if (!sharesScreen(w) || !w->port)
 			continue;
 
 		RgnHandle vis = NewRgn();
@@ -2118,6 +2161,7 @@ static void windowLeftScreen(WindowRef gone)
 
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 {
+	windowsShownChanged();
 	if (window->screen)
 	{
 		repaintOnScreen(window);
@@ -2175,7 +2219,7 @@ void ShowWindow(WindowRef window)
 
 	sendWindowEvent(window, kEventWindowShowing);
 
-	struct ScreenVisibility* before = window->screen ? screenVisibility() : NULL;
+	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = true;
 	syncRecord(window);
@@ -2230,7 +2274,7 @@ void HideWindow(WindowRef window)
 
 	sendWindowEvent(window, kEventWindowHiding);
 
-	struct ScreenVisibility* before = window->screen ? screenVisibility() : NULL;
+	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->visible = false;
 	syncRecord(window);
@@ -2590,7 +2634,7 @@ OSStatus CollapseWindow(WindowRef window, Boolean collapse)
 	if (window->collapsed == (bool) collapse)
 		return noErr;
 
-	struct ScreenVisibility* before = window->screen ? screenVisibility() : NULL;
+	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
 	window->collapsed = collapse;
 	if (window->visible && !window->appHidden)
@@ -4538,6 +4582,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 #pragma mark Menu strips
 
+// Whether a window of the classic environment has a window definition function of the program's own: one of its 'WDEF' resources
+// (a window definition ID of its own), or one it stored in the window's record (windowDefProc, _HIWindowSetProgramDefinition). On a Mac
+// that function decides the window's shape and its frame (Inside Macintosh: Macintosh Toolbox Essentials, Window Manager, "Writing Your
+// Own Window Definition Function"), and a program uses one for the windows that are not the document windows of the system: palettes,
+// floating windows, windows of a look of its own. It is not a document window of the system, so it does not carry the menu bar.
+static bool classicOwnDefinition(WindowRef window)
+{
+	return window->classic && (window->defProc || window->programDefinition);
+}
+
 // Whether the window can carry the menu bar as a strip: a document window with the in-window menu attribute and
 // a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar). It
 // carries it while the strips are wanted, and with the strip in the main window only, while it is the main window
@@ -4546,7 +4600,7 @@ static bool windowCanCarryStrip(WindowRef window)
 {
 	// (the classic screen has its menu bar along the top of the screen)
 	return !window->screen && (window->attributes & kWindowInWindowMenuAttribute) && hasTitleBar(window) &&
-		!(window->attributes & kWindowSideTitlebarAttribute);
+		!(window->attributes & kWindowSideTitlebarAttribute) && !classicOwnDefinition(window);
 }
 
 enum { kStripHeight = 22 };
@@ -4646,6 +4700,8 @@ bool _HIWindowsUpdateStrips(void)
 		window->stripMoving = true;
 		applyBounds(window, &content, 0);
 		window->stripMoving = false;
+		// the structure region of the record has the strip or not (a program reads strucRgn)
+		syncRecord(window);
 
 		Rect all = { 0, 0, content.bottom - content.top, content.right - content.left };
 		RgnHandle rect = NewRgn();
@@ -4658,6 +4714,17 @@ bool _HIWindowsUpdateStrips(void)
 	}
 	free(change);
 	return count > 0;
+}
+
+// The classic layer saw the program store a window definition function of its own in the window's record (windowDefProc), or the one
+// the window was made with again (own false): see classicOwnDefinition. Darling still draws the window as it did, but its menu strip
+// follows.
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own)
+{
+	if (!IsValidWindowPtr(window) || window->programDefinition == (bool) own)
+		return;
+	window->programDefinition = own;
+	_HIMenuBarChanged();
 }
 
 bool _HIWindowsAnyStripVisible(void)
@@ -7355,8 +7422,9 @@ long PinRect(const Rect* theRect, Point thePt)
 // The routines that the higher-level Window Manager calls of the classic Mac OS are built on, which a program may call itself
 // (Inside Macintosh volume I and Macintosh Toolbox Essentials, Window Manager, "Low-Level Routines"). They are served for the
 // classic applications (the traps of the classic layer); Carbon does not have them. A window of the window system is composited
-// by it: nothing covers its content, and the Window Manager has no desktop to paint. A window of the classic screen shares the
-// screen with the others, which this file keeps in order.
+// by it, and the Window Manager has no desktop to paint. A window of the classic screen shares the screen with the others, which
+// this file keeps in order, and so does a window of the window system whose port has the screen memory as its portBits
+// (sharesScreen).
 
 // CalcVis: the visible region of the window's port is its content less the structure of every window in front of it (and only
 // where the desktop is, on the classic screen); empty for a window that is not shown
@@ -7364,7 +7432,7 @@ void _HIWindowCalcVis(WindowRef window)
 {
 	if (!IsValidWindowPtr(window) || !window->port)
 		return;
-	if (window->screen)
+	if (sharesScreen(window))
 	{
 		struct ScreenVisibility* v = screenVisibility();
 
