@@ -89,6 +89,12 @@ AudioFileStreamParseBytes(AudioFileStreamID inAudioFileStream,
 	AudioFileStreamParseFlags inFlags);
 
 extern OSStatus
+AudioFileStreamSeek(AudioFileStreamID inAudioFileStream,
+	SInt64 inPacketOffset,
+	SInt64 *outDataByteOffset,
+	AudioFileStreamSeekFlags *ioFlags);
+
+extern OSStatus
 AudioFileStreamGetPropertyInfo(AudioFileStreamID inAudioFileStream,
 	AudioFileStreamPropertyID inPropertyID,
 	UInt32 * _Nullable outPropertyDataSize,

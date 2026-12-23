@@ -219,6 +219,9 @@ struct OpaqueAudioFileStreamID
 	bool ready;
 	Frame first;
 	StreamInfo info;
+	SInt64 dataOffset;
+	// The audio frames parsed, for estimating where a packet is
+	uint64_t frameCount, frameBytes;
 
 	// The values found so far. All of them are kept until the parser is closed.
 	std::map<AudioFileStreamPropertyID, std::vector<uint8_t>> properties;
@@ -255,6 +258,7 @@ void OpaqueAudioFileStreamID::start(const Frame& frame, uint64_t offset)
 {
 	ready = true;
 	first = frame;
+	dataOffset = SInt64(offset);
 
 	AudioStreamBasicDescription format = {};
 	format.mSampleRate = frame.sampleRate;
@@ -365,6 +369,8 @@ void OpaqueAudioFileStreamID::parse()
 				data = at;
 			packets.push_back({ SInt64(at + frame.headerLength - data), 0, frame.length - frame.headerLength });
 			end = at + frame.length;
+			frameCount++;
+			frameBytes += frame.length;
 			delivered = true;
 		}
 		at += frame.length;
@@ -505,6 +511,62 @@ OSStatus AudioFileStreamParseBytes(AudioFileStreamID inAudioFileStream,
 	{
 		delete stream;
 	}
+	return noErr;
+}
+
+// The offset returned is from the start of the audio data, as the programs that call this add
+// kAudioFileStreamProperty_DataOffset to it. As on macOS it is always marked as an estimate, and any packet number
+// is taken, also one past the end or below 0.
+OSStatus AudioFileStreamSeek(AudioFileStreamID inAudioFileStream,
+	SInt64 inPacketOffset,
+	SInt64* outDataByteOffset,
+	AudioFileStreamSeekFlags* ioFlags)
+{
+	AudioFileStreamID stream = inAudioFileStream;
+	if (!stream || !outDataByteOffset || !ioFlags)
+		return kAudio_ParamError;
+	// Refused from a callback like ParseBytes, though macOS allows it
+	if (stream->busy)
+		return kAudioFileStreamError_IllegalOperation;
+	// GUESS: the error before the audio data is reached
+	if (!stream->ready)
+		return kAudioFileStreamError_DataUnavailable;
+
+	const StreamInfo& info = stream->info;
+	const double audioBytes = info.bytes > info.length ? info.bytes - info.length : 0;
+	double offset = 0;
+	// GUESS: macOS uses the table too
+	if (info.hasToc && audioBytes && inPacketOffset > 0 && UInt64(inPacketOffset) < info.frames)
+	{
+		// The table gives, for each percent of the duration, the 256th of the bytes (the frame holding it
+		// included) where that part starts.
+		const double percent = 100.0 * inPacketOffset / info.frames;
+		const int index = int(percent);
+		const double low = info.toc[index];
+		const double high = index < 99 ? info.toc[index + 1] : 256;
+		offset = (low + (high - low) * (percent - index)) / 256 * info.bytes - info.length;
+		offset = std::max(0.0, std::min(offset, audioBytes));
+	}
+	else
+	{
+		// ready is set by the first frame, so there is at least one to average. As on macOS, the headers count
+		// except the first one's: 8 ADTS frames of 207 bytes make an average of 206.125.
+		const double average = info.frames && audioBytes ? audioBytes / info.frames
+			: double(stream->frameBytes - stream->first.headerLength) / stream->frameCount;
+		offset = inPacketOffset * average;
+		const double limit = double(INT64_MAX / 2);
+		if (offset > limit || offset < -limit)
+			return kAudioFileStreamError_InvalidPacketOffset; // GUESS
+	}
+
+	*outDataByteOffset = SInt64(offset);
+	*ioFlags = kAudioFileStreamSeekFlag_OffsetIsEstimated;
+
+	// The next bytes parsed are those at this offset. A frame starts exactly there only at offset 0.
+	stream->pending.clear();
+	stream->skip = 0;
+	stream->trusted = !inPacketOffset;
+	stream->delivered = false;
 	return noErr;
 }
 
