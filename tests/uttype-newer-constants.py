@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# The UTType constants of macOS 15 (VibeDarling/darling#861): UTTypeConstants.h and UTCoreTypes.h
+# UTTypeAHAP and the UTType constants of macOS 15 (VibeDarling/darling#861): UTTypeConstants.h and UTCoreTypes.h
 # name the same constants, and the bundles that declare the system's types give each new one the
 # documented identifier, supertypes and tags. Identifiers and supertypes are those of Apple's UTType
 # documentation; public.geojson's supertype is RFC 7946's; tags are IANA's and the DNG specification's.
+# UTTypeAHAP and what is declared for UTTypeDNG are what macOS 26.7.3 reports.
 # Usage: python3 tests/uttype-newer-constants.py [source directory]
 import os
 import plistlib
@@ -14,11 +15,12 @@ framework = os.path.join(root, 'src/frameworks/UniformTypeIdentifiers')
 
 # constant: (identifier, documented supertypes, filename extension, MIME type)
 EXPECTED = {
+    'UTTypeAHAP': ('com.apple.haptics.ahap', ['public.json', 'public.haptics-content'], 'ahap', None),
     'UTTypeCSS': ('public.css', ['public.text'], 'css', 'text/css'),
     'UTTypeTarArchive': ('public.tar-archive', ['public.data', 'public.archive'], 'tar', 'application/x-tar'),
     'UTTypeHEICS': ('public.heics', ['public.heif-standard'], 'heics', 'image/heic-sequence'),
     'UTTypeEXR': ('com.ilm.openexr-image', ['public.image'], 'exr', None),
-    'UTTypeDNG': ('com.adobe.raw-image', ['public.image'], 'dng', None),
+    'UTTypeDNG': ('com.adobe.raw-image', ['public.camera-raw-image', 'public.image'], 'dng', 'image/x-adobe-dng'),
     'UTTypeJPEGXL': ('public.jpeg-xl', ['public.image'], 'jxl', 'image/jxl'),
     'UTTypeGeoJSON': ('public.geojson', ['public.json'], 'geojson', 'application/geo+json'),
     'UTTypeLinkPresentationMetadata': ('com.apple.linkpresentation.metadata', ['public.data'], None, None),
