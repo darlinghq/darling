@@ -15,6 +15,10 @@ extern const NSTimeInterval LATouchIDAuthenticationMaximumAllowableReuseDuration
 
 NS_CLASS_AVAILABLE(10_10, 8_0) __WATCHOS_AVAILABLE(3.0) __TVOS_AVAILABLE(10.0)
 @interface LAContext : NSObject
+{
+    @private
+    void *_private;
+}
 
 - (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError * __autoreleasing *)error __attribute__((swift_error(none)));
 
@@ -71,7 +75,7 @@ typedef NS_ENUM(NSInteger, LAAccessControlOperation)
 @property (nonatomic, nullable, copy) NSString *localizedCancelTitle NS_AVAILABLE(10_12, 10_0);
 
 
-@property (nonatomic, nullable) NSNumber *maxBiometryFailures NS_DEPRECATED_IOS(8_3, 9_0) __WATCHOS_UNAVAILABLE __TVOS_UNAVAILABLE;
+@property (nonatomic, nullable, retain) NSNumber *maxBiometryFailures NS_DEPRECATED(10_10_3, 10_11, 8_3, 9_0) __WATCHOS_UNAVAILABLE __TVOS_UNAVAILABLE;
 
 @property (nonatomic, nullable, readonly) NSData *evaluatedPolicyDomainState NS_AVAILABLE(10_11, 9_0) __WATCHOS_UNAVAILABLE __TVOS_UNAVAILABLE;
 

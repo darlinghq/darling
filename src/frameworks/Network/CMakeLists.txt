@@ -117,6 +117,7 @@ add_framework(Network
         system
         objc
         Foundation
+        CoreFoundation
 )
 
 reexport(Network libnetwork ${CMAKE_BINARY_DIR}/src/external/libnetwork/libnetwork.dylib)
@@ -141,7 +142,7 @@ if ((SWIFT_TOOLCHAIN_FOUND OR DARLING_REEXPORT_SWIFT_OVERLAYS) AND BUILD_TARGET_
 
     add_dependencies(Network swiftNetwork_placeholder)
     darling_xarch_options(swift_reexport ARCHS ${DARLING_ARCHS_64BIT}
-        OPTIONS "-Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libswiftNetwork_placeholder.dylib")
+        OPTIONS "\"-Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libswiftNetwork_placeholder.dylib\"")
     target_link_options(Network PRIVATE ${swift_reexport})
 elseif (NOT SWIFT_TOOLCHAIN_FOUND AND NOT DARLING_REEXPORT_SWIFT_OVERLAYS)
     message(STATUS "Network: no Swift toolchain and DARLING_REEXPORT_SWIFT_OVERLAYS is OFF, so no Swift overlay re-export")

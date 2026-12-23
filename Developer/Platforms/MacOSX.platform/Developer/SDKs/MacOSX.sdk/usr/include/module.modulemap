@@ -10,12 +10,6 @@ module Darwin [system] [extern_c] {
       export *
     }
   }
-  exclude header "Accessibility/Accessibility.h"
-  exclude header "Accessibility/AccessibilitySupportOverrides.h"
-  exclude header "Accessibility/AXDefaultsObserverAction.h"
-  exclude header "Accessibility/AXDefaultsObserverExecuteBlockNotificationAction.h"
-  exclude header "Accessibility/AXDefaultsObserverPostDarwinNotificationAction.h"
-  exclude header "Accessibility/AXSupportDefaultsObserver.h"
   exclude header "ACMAclDefs.h"
   exclude header "ACMDefs.h"
   exclude header "ACMLib.h"

@@ -10,9 +10,14 @@
 
 static const char *const functions[] = {
     "_LSCompareASNs",
+    "_LSCopyApplicationsWithPath",
     "_LSCopyFrontUIApplication",
+    "_LSGetVersionFromString",
     "_LSKillApplication",
     "_LSOpenApplicationURL",
+    "_LSOpenURLWithCompletionHandler",
+    "_LSSetApplicationInformation",
+    "_LSVersionNumberCompare",
     NULL
 };
 static const char *const classes[] = { NULL };

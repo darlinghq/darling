@@ -5,7 +5,7 @@
 // to a video input with H.264 (or HEVC) output settings end up in an MP4 / QuickTime file whose video track has the
 // settings' size and the appended duration; the writer goes from Unknown to Writing to Completed; a file that exists
 // already, and an unsupported file type, make the initializer fail with an error; cancelWriting removes the file.
-// Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no host encoder).
+// Prints OK, or the failures with a non-zero exit status. Exit status 77 means SKIP (no host FFmpeg or no encoder).
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -145,6 +145,52 @@ static double writeFewFrames(NSURL *url, int count, CMTime end)
 	return seconds;
 }
 
+// A writer for a QuickTime movie with one video input that has no output settings.
+static AVAssetWriter *plainWriter(NSURL *url)
+{
+	[[NSFileManager defaultManager] removeItemAtURL:url error:NULL];
+	AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:NULL];
+	[writer addInput:[AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:nil]];
+	return writer;
+}
+
+// Appends one sample to such a writer; returns the code of the writer's error, 0 if it has none.
+static NSInteger errorForSample(NSURL *url, CMSampleBufferRef sample)
+{
+	AVAssetWriter *writer = plainWriter(url);
+	AVAssetWriterInput *input = writer.inputs.firstObject;
+	CHECK([writer startWriting]);
+	[writer startSessionAtSourceTime:kCMTimeZero];
+	CHECK(![input appendSampleBuffer:sample]);
+	CHECK(writer.status == AVAssetWriterStatusFailed);
+	CHECK([writer.error.domain isEqualToString:AVFoundationErrorDomain]);
+	return writer.error.code;
+}
+
+// The codes Darling reports for a sample it cannot write. They need the host's FFmpeg, but no encoder.
+static void checkErrorCodes(NSURL *url)
+{
+	CMSampleBufferRef sample = NULL;
+	CHECK(CMSampleBufferCreate(NULL, NULL, true, NULL, NULL, NULL, 0, 0, NULL, 0, NULL, &sample) == noErr);
+	CHECK(errorForSample(url, sample) == -11822); // AVErrorInvalidSourceMedia: no data
+	if (sample != NULL)
+		CFRelease(sample);
+
+	CVPixelBufferRef image = NULL;
+	CMVideoFormatDescriptionRef format = NULL;
+	CMSampleTimingInfo timing = { CMTimeMake(1, kFps), kCMTimeZero, kCMTimeInvalid };
+	sample = NULL;
+	CHECK(CVPixelBufferCreate(NULL, kWidth, kHeight, kCVPixelFormatType_32BGRA, NULL, &image) == kCVReturnSuccess);
+	CHECK(CMVideoFormatDescriptionCreateForImageBuffer(NULL, image, &format) == noErr);
+	CHECK(CMSampleBufferCreateForImageBuffer(NULL, image, true, NULL, NULL, format, &timing, &sample) == noErr);
+	CHECK(errorForSample(url, sample) == -11834); // AVErrorEncoderNotFound: an image, but no codec in the settings
+	if (sample != NULL)
+		CFRelease(sample);
+	if (format != NULL)
+		CFRelease(format);
+	CVPixelBufferRelease(image);
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -154,12 +200,22 @@ int main(void)
 		for (NSURL *u in @[ mp4, mov ])
 			[[NSFileManager defaultManager] removeItemAtURL:u error:NULL];
 
+		NSURL *failed = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"asset-writer-error.mov"]];
+		AVAssetWriter *probe = plainWriter(failed);
+		if (![probe startWriting] && [probe.error.localizedDescription containsString:@"FFmpeg"]) {
+			printf("SKIP: %s\n", probe.error.localizedDescription.UTF8String);
+			return 77;
+		}
+		[probe cancelWriting];
+		checkErrorCodes(failed);
+		int codeFailures = g_failures; // a missing encoder must not hide these
+
 		NSError *error = nil;
 		AVAssetWriterStatus status = writeMovie(mp4, AVFileTypeMPEG4, AVVideoCodecTypeH264, &error);
 		if (status == AVAssetWriterStatusFailed && error != nil && ([[error localizedDescription] containsString:@"encoder"] ||
 			[[error localizedDescription] containsString:@"FFmpeg"])) {
 			printf("SKIP: %s\n", [[error localizedDescription] UTF8String]);
-			return 77;
+			return codeFailures ? 1 : 77;
 		}
 		CHECK(status == AVAssetWriterStatusCompleted);
 		if (status != AVAssetWriterStatusCompleted)

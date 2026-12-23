@@ -22,6 +22,12 @@
 
 NSString *const UNNotificationAttachmentOptionsTypeHintKey = @"typeHint";
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/usernotifications_thumbnail_keys.m
+NSString *const UNNotificationAttachmentOptionsThumbnailClippingRectKey = @"thumbnailClippingRect";
+NSString *const UNNotificationAttachmentOptionsThumbnailHiddenKey = @"thumbnailHidden";
+
 @implementation UNNotificationAttachment
 
 @synthesize identifier = _identifier;

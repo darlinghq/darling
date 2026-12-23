@@ -45,8 +45,8 @@ add_framework(OpenGL
 add_dependencies(OpenGL EGL)
 
 set_property(TARGET OpenGL APPEND_STRING PROPERTY LINK_FLAGS
-    " -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGL.dylib \
-    -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGLU.dylib ")
+    " \"-Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGL.dylib\" \
+    \"-Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGLU.dylib\" ")
 InstallSymlink(Versions/Current/Libraries
 			"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/OpenGL.framework/Libraries")
 

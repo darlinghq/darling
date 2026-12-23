@@ -19,6 +19,7 @@
 
 #import <CoreSpotlight/CSSearchQuery.h>
 #import <CoreSpotlight/CSSearchableItem.h>
+#import "CSSearchQueryInternal.h"
 
 NSErrorDomain const CSSearchQueryErrorDomain = @"CSSearchQueryErrorDomain";
 
@@ -32,6 +33,24 @@ static BOOL CSStringContainsInsensitive(NSString *haystack, NSString *needle)
         return NO;
     }
     return [haystack rangeOfString:needle options:NSCaseInsensitiveSearch].location != NSNotFound;
+}
+
+BOOL CSItemContainsText(CSSearchableItem *item, NSString *text)
+{
+    CSSearchableItemAttributeSet *attrs = item.attributeSet;
+    if (CSStringContainsInsensitive(attrs.title, text) ||
+        CSStringContainsInsensitive(attrs.displayName, text) ||
+        CSStringContainsInsensitive(attrs.contentDescription, text) ||
+        CSStringContainsInsensitive(attrs.textContent, text) ||
+        CSStringContainsInsensitive(attrs.subject, text)) {
+        return YES;
+    }
+    for (NSString *kw in attrs.keywords) {
+        if (CSStringContainsInsensitive(kw, text)) {
+            return YES;
+        }
+    }
+    return NO;
 }
 
 __attribute__((visibility("hidden")))
@@ -64,23 +83,10 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
         }
         return NO;
     }
-    if (CSStringContainsInsensitive(attrs.title, trimmed) ||
-        CSStringContainsInsensitive(attrs.displayName, trimmed) ||
-        CSStringContainsInsensitive(attrs.contentDescription, trimmed) ||
-        CSStringContainsInsensitive(attrs.textContent, trimmed) ||
-        CSStringContainsInsensitive(attrs.subject, trimmed)) {
-        return YES;
-    }
-    for (NSString *kw in attrs.keywords) {
-        if (CSStringContainsInsensitive(kw, trimmed)) {
-            return YES;
-        }
-    }
-    return NO;
+    return CSItemContainsText(item, trimmed);
 }
 
-__attribute__((visibility("hidden")))
-static BOOL CSIsStringArray(id value)
+BOOL CSIsStringArray(id value)
 {
     if (![value isKindOfClass:[NSArray class]]) {
         return NO;
@@ -91,6 +97,24 @@ static BOOL CSIsStringArray(id value)
         }
     }
     return YES;
+}
+
+NSError *CSMakeSearchQueryError(CSSearchQueryErrorCode code, NSString *description)
+{
+    return [NSError errorWithDomain:CSSearchQueryErrorDomain
+                               code:code
+                           userInfo:@{ NSLocalizedDescriptionKey: description }];
+}
+
+void CSSortItemsByRank(NSMutableArray<CSSearchableItem *> *items)
+{
+    [items sortUsingComparator:^NSComparisonResult(CSSearchableItem *a, CSSearchableItem *b) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        NSComparisonResult r = [a compareByRank:b];
+#pragma clang diagnostic pop
+        return r != NSOrderedSame ? r : [a.uniqueIdentifier compare:b.uniqueIdentifier];
+    }];
 }
 
 @implementation CSSearchQueryContext
@@ -311,6 +335,29 @@ static BOOL CSIsStringArray(id value)
     [_lock unlock];
 }
 
+- (CSSearchQueryContext *)cs_queryContext
+{
+    return _queryContext;
+}
+
+- (NSArray<CSSearchableItem *> *)cs_resultsForQueryString:(NSString *)queryString
+                                                  inItems:(NSArray<CSSearchableItem *> *)items
+                                                    error:(NSError **)error
+{
+    if ([queryString length] == 0) {
+        *error = CSMakeSearchQueryError(CSSearchQueryErrorCodeInvalidQuery, @"Empty query string");
+        return nil;
+    }
+    NSMutableArray<CSSearchableItem *> *matches = [NSMutableArray array];
+    for (CSSearchableItem *item in items) {
+        if (CSItemMatchesQuery(item, queryString)) {
+            [matches addObject:item];
+        }
+    }
+    CSSortItemsByRank(matches);
+    return matches;
+}
+
 - (void)start
 {
     [_lock lock];
@@ -334,29 +381,18 @@ static BOOL CSIsStringArray(id value)
                 }
                 return;
             }
-            if ([queryStr length] == 0) {
+            NSArray<CSSearchableItem *> *snapshot = CSCopyAllIndexedItemsSnapshot();
+            NSError *searchError = nil;
+            NSArray<CSSearchableItem *> *matches = [[self cs_resultsForQueryString:queryStr
+                                                                           inItems:snapshot
+                                                                             error:&searchError] retain];
+            [snapshot release];
+            if (matches == nil) {
                 if (completion != NULL) {
-                    completion([NSError errorWithDomain:CSSearchQueryErrorDomain
-                                                   code:CSSearchQueryErrorCodeInvalidQuery
-                                               userInfo:@{ NSLocalizedDescriptionKey: @"Empty query string" }]);
+                    completion(searchError);
                 }
                 return;
             }
-            NSArray<CSSearchableItem *> *snapshot = CSCopyAllIndexedItemsSnapshot();
-            NSMutableArray<CSSearchableItem *> *matches = [[NSMutableArray alloc] init];
-            for (CSSearchableItem *item in snapshot) {
-                if (CSItemMatchesQuery(item, queryStr)) {
-                    [matches addObject:item];
-                }
-            }
-            [snapshot release];
-            [matches sortUsingComparator:^NSComparisonResult(CSSearchableItem *a, CSSearchableItem *b) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-                NSComparisonResult r = [a compareByRank:b];
-#pragma clang diagnostic pop
-                return r != NSOrderedSame ? r : [a.uniqueIdentifier compare:b.uniqueIdentifier];
-            }];
 
             if ([self isCancelled]) {
                 [matches release];

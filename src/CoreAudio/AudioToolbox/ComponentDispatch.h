@@ -62,7 +62,8 @@ OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
         if constexpr (totalArgs > 1)
             assignParams(cp, totalArgs, 1, args...);
 
-        cp->paramSize = totalArgs * sizeof(long);
+        // the size of the arguments without the instance (Inside Macintosh: More Macintosh Toolbox, chapter 6)
+        cp->paramSize = sizeof...(Args) * sizeof(long);
         cp->what = sel;
         cp->flags = 0;
 

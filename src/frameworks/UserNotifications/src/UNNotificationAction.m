@@ -36,7 +36,18 @@
     return [action autorelease];
 }
 
++ (instancetype) actionWithIdentifier: (NSString *) identifier
+                                title: (NSString *) title
+                              options: (UNNotificationActionOptions) options
+                                 icon: (UNNotificationActionIcon *) icon
+{
+    UNNotificationAction *action = [self actionWithIdentifier: identifier title: title options: options];
+    action->_icon = [icon copy];
+    return action;
+}
+
 - (void) dealloc {
+    [_icon release];
     [_identifier release];
     [_title release];
     [super dealloc];
@@ -50,6 +61,7 @@
     [coder encodeObject: _identifier forKey: @"identifier"];
     [coder encodeObject: _title forKey: @"title"];
     [coder encodeInteger: _options forKey: @"options"];
+    [coder encodeObject: _icon forKey: @"icon"];
 }
 
 - (instancetype) initWithCoder: (NSCoder *) coder {
@@ -58,6 +70,7 @@
         _identifier = [[coder decodeObjectOfClass: [NSString class] forKey: @"identifier"] copy];
         _title = [[coder decodeObjectOfClass: [NSString class] forKey: @"title"] copy];
         _options = [coder decodeIntegerForKey: @"options"];
+        _icon = [[coder decodeObjectOfClass: [UNNotificationActionIcon class] forKey: @"icon"] retain];
     }
     return self;
 }
@@ -65,5 +78,6 @@
 - (NSString *) identifier { return _identifier; }
 - (NSString *) title { return _title; }
 - (UNNotificationActionOptions) options { return _options; }
+- (UNNotificationActionIcon *) icon { return _icon; }
 
 @end

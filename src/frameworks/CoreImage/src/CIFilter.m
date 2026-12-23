@@ -174,12 +174,22 @@ static NSString *archiveKey(NSString *parameter) {
 }
 
 + (CIFilter *) filterWithName: (NSString *) name {
+    return [self filterWithName: name setDefaults: YES];
+}
+
+// Source: black-box observation on a real Mac, recorded in darlinghq/darling#3467 (CISepiaTone):
+// setDefaults YES gives inputIntensity 1; NO gives a non-nil filter whose inputIntensity is nil;
+// +filterWithName: behaves like YES; an unknown name gives nil.
+// Test: tests/src/coreimage_filter_with_name_set_defaults.m
++ (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
     Class filterClass = NSClassFromString(name);
     if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
         return nil;
     }
     CIFilter *filter = [[[filterClass alloc] init] autorelease];
-    [filter setDefaults];
+    if (setDefaults) {
+        [filter setDefaults];
+    }
     return filter;
 }
 
