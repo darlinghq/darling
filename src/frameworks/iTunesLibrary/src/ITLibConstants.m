@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// 71 public constants. The library is empty, so no entity has a value for these
-// properties. Values are those of macOS 26.7.3.
+// 81 public constants. The library is empty, so no entity has a value for these
+// properties, and nothing posts the notification. Values are those of macOS 26.7.3.
 // Test: tests/src/ituneslibrary_property_names.m
 
 #import <iTunesLibrary/iTunesLibrary.h>
@@ -94,3 +94,13 @@ NSString * const ITLibMediaItemPropertyVolumeAdjustment = @"VolumeAdjustment";
 NSString * const ITLibMediaItemPropertyVolumeNormalizationEnergy = @"VolumeNormalizationEnergy";
 NSString * const ITLibMediaItemPropertyWork = @"Work";
 NSString * const ITLibMediaItemPropertyYear = @"Year";
+NSString * const ITLibPlaylistPropertyAllItemsPlaylist = @"All Items";
+NSString * const ITLibPlaylistPropertyDistinguisedKind = @"Distinguished Kind";
+NSString * const ITLibPlaylistPropertyItems = @"Items";
+NSString * const ITLibPlaylistPropertyKind = @"Kind";
+NSString * const ITLibPlaylistPropertyMaster = @"Primary";
+NSString * const ITLibPlaylistPropertyName = @"Name";
+NSString * const ITLibPlaylistPropertyParentPersistentID = @"Parent Persistent ID";
+NSString * const ITLibPlaylistPropertyPrimary = @"Primary";
+NSString * const ITLibPlaylistPropertyVisible = @"Visible";
+NSNotificationName const ITLibraryDidChangeNotification = @"com.apple.AMPLibraryAgent.libraryChanged";

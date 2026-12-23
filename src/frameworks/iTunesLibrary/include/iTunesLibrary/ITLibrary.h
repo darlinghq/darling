@@ -29,6 +29,8 @@ typedef NS_ENUM(NSUInteger, ITLibInitOptions) {
     ITLibInitOptionLazyLoadData = 1,
 } API_UNAVAILABLE(ios);
 
+extern NSNotificationName const ITLibraryDidChangeNotification;
+
 API_AVAILABLE(macos(10.13))
 @interface ITLibrary : NSObject
 

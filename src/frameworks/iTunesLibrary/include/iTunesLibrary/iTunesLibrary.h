@@ -23,5 +23,6 @@
 #import <iTunesLibrary/ITLibrary.h>
 #import <iTunesLibrary/ITLibMediaEntity.h>
 #import <iTunesLibrary/ITLibMediaItem.h>
+#import <iTunesLibrary/ITLibPlaylist.h>
 
 #endif

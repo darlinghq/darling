@@ -2,7 +2,7 @@
 //
 // Copyright (C) 2026 Darling developers
 //
-// 71 public constants: the iTunesLibrary media entity and media item property names.
+// 81 public constants: the iTunesLibrary property names and the change notification.
 // Values are what a public-API program printed for each constant on macOS 26.7.3.
 // Each constant is declared here, so the program links only if the symbol is exported.
 // Prints OK, or one line per failure with a non-zero exit status.
@@ -81,6 +81,16 @@ extern NSString * const ITLibMediaItemPropertyVolumeAdjustment;
 extern NSString * const ITLibMediaItemPropertyVolumeNormalizationEnergy;
 extern NSString * const ITLibMediaItemPropertyWork;
 extern NSString * const ITLibMediaItemPropertyYear;
+extern NSString * const ITLibPlaylistPropertyAllItemsPlaylist;
+extern NSString * const ITLibPlaylistPropertyDistinguisedKind;
+extern NSString * const ITLibPlaylistPropertyItems;
+extern NSString * const ITLibPlaylistPropertyKind;
+extern NSString * const ITLibPlaylistPropertyMaster;
+extern NSString * const ITLibPlaylistPropertyName;
+extern NSString * const ITLibPlaylistPropertyParentPersistentID;
+extern NSString * const ITLibPlaylistPropertyPrimary;
+extern NSString * const ITLibPlaylistPropertyVisible;
+extern NSString * const ITLibraryDidChangeNotification;
 
 int main(void)
 {
@@ -160,6 +170,16 @@ int main(void)
 			{ "ITLibMediaItemPropertyVolumeNormalizationEnergy", ITLibMediaItemPropertyVolumeNormalizationEnergy, @"VolumeNormalizationEnergy" },
 			{ "ITLibMediaItemPropertyWork", ITLibMediaItemPropertyWork, @"Work" },
 			{ "ITLibMediaItemPropertyYear", ITLibMediaItemPropertyYear, @"Year" },
+			{ "ITLibPlaylistPropertyAllItemsPlaylist", ITLibPlaylistPropertyAllItemsPlaylist, @"All Items" },
+			{ "ITLibPlaylistPropertyDistinguisedKind", ITLibPlaylistPropertyDistinguisedKind, @"Distinguished Kind" },
+			{ "ITLibPlaylistPropertyItems", ITLibPlaylistPropertyItems, @"Items" },
+			{ "ITLibPlaylistPropertyKind", ITLibPlaylistPropertyKind, @"Kind" },
+			{ "ITLibPlaylistPropertyMaster", ITLibPlaylistPropertyMaster, @"Primary" },
+			{ "ITLibPlaylistPropertyName", ITLibPlaylistPropertyName, @"Name" },
+			{ "ITLibPlaylistPropertyParentPersistentID", ITLibPlaylistPropertyParentPersistentID, @"Parent Persistent ID" },
+			{ "ITLibPlaylistPropertyPrimary", ITLibPlaylistPropertyPrimary, @"Primary" },
+			{ "ITLibPlaylistPropertyVisible", ITLibPlaylistPropertyVisible, @"Visible" },
+			{ "ITLibraryDidChangeNotification", ITLibraryDidChangeNotification, @"com.apple.AMPLibraryAgent.libraryChanged" },
 		};
 		for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
 			if (![rows[i].value isEqualToString: rows[i].expected]) {
