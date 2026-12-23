@@ -40,6 +40,8 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

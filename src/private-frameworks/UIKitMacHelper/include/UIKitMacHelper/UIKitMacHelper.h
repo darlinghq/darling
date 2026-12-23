@@ -97,6 +97,13 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
+@optional
+/* The pointer left the window with no button held. */
+- (void)hostWindow:(UIMHHostWindow *)window pointerExitedAt:(CGPoint)location;
+/* A trackpad magnification (delta is a fraction) or rotation (counterclockwise
+ * degrees).  The phase is Down, Dragged, Up or Cancelled. */
+- (void)hostWindow:(UIMHHostWindow *)window transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
