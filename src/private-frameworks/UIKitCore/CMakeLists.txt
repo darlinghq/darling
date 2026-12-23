@@ -40,6 +40,12 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

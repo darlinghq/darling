@@ -18,6 +18,7 @@
 */
 #import <UIKit/UIGraphicsContext.h>
 #import <Foundation/Foundation.h>
+#import <UIKitMacHelper/UIKitMacHelper.h>
 
 /* Each thread has its own stack of drawing contexts (UIKit documents the
  * functions as callable from any thread).  The stack holds CGContextRefs
@@ -40,6 +41,7 @@ void UIGraphicsPushContext(CGContextRef context)
 	if (context == NULL)
 		[NSException raise:NSInvalidArgumentException format:@"UIGraphicsPushContext requires a context"];
 	[contextStack(YES) addObject:(__bridge id)context];
+	[UIMHGraphicsContext pushCGContext:context];
 }
 
 void UIGraphicsPopContext(void)
@@ -48,6 +50,7 @@ void UIGraphicsPopContext(void)
 	if ([stack count] == 0)
 		[NSException raise:NSInvalidArgumentException format:@"UIGraphicsPopContext requires a matching push"];
 	[stack removeLastObject];
+	[UIMHGraphicsContext popCGContext];
 	if ([stack count] == 0)
 		[[[NSThread currentThread] threadDictionary] removeObjectForKey:contextStackKey];
 }
