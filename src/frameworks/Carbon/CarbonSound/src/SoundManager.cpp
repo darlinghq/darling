@@ -35,6 +35,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -244,6 +245,9 @@ struct Channel
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
+	// when the render callback last handed samples to the device, and how long they last
+	std::chrono::steady_clock::time_point renderedAt;
+	std::chrono::steady_clock::duration renderedFor{};
 	std::thread callbackThread;
 
 	std::mutex unitMutex; // protects the unit and its state; taken before `mutex`
@@ -385,6 +389,50 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 
 void markQueueQuieted(Channel* ch);
 
+// Notes that the render callback handed `frames` frames of sound to the device. Called with ch->mutex held.
+void noteRendered(Channel* ch, UInt32 frames)
+{
+	if (!frames)
+		return;
+	ch->renderedAt = std::chrono::steady_clock::now();
+	ch->renderedFor = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(frames / ch->outputRate));
+}
+
+// How long samples take from the render callback to the loudspeaker: what the default output device reports, and one more of
+// its IO cycles for the block that is being handed over.
+std::chrono::steady_clock::duration deviceOutputDelay()
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	AudioObjectID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
+		return {};
+
+	UInt32 latency = 0, cycle = 0;
+	Float64 rate = 0;
+	address = { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
+	size = sizeof(latency);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &latency) != noErr)
+		latency = 0;
+	address.mSelector = kAudioDevicePropertyBufferFrameSize;
+	size = sizeof(cycle);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &cycle) != noErr)
+		cycle = 0;
+	address.mSelector = kAudioDevicePropertyNominalSampleRate;
+	size = sizeof(rate);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr || rate <= 0)
+		return {};
+	return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((latency + cycle) / rate));
+}
+
+// When the last samples handed to the device have been heard. The render callback hands a sound over before it is heard, and
+// stopping the output unit throws away what has not been played yet, so the unit of a channel that has nothing left to play
+// runs on until this time. Called with ch->mutex held.
+std::chrono::steady_clock::time_point heardBy(const Channel* ch, std::chrono::steady_clock::duration deviceDelay)
+{
+	return ch->renderedAt + ch->renderedFor + deviceDelay;
+}
+
 OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32, UInt32 frames, AudioBufferList* data)
 {
 	Channel* ch = (Channel*) refCon;
@@ -398,6 +446,7 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 	if (ch->doubleBuffering && !ch->paused)
 	{
 		produced = renderDoubleBuffering(ch, out, frames);
+		noteRendered(ch, produced);
 		if (produced == 0 && flags)
 			*flags |= kAudioUnitRenderAction_OutputIsSilence;
 		return noErr;
@@ -419,6 +468,7 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				}
 				produced += n;
 				item.position += n;
+				noteRendered(ch, produced);
 				if (item.position >= total)
 				{
 					ch->items.pop_front();
@@ -621,6 +671,21 @@ void stopOutputIfIdle(Channel* ch)
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate);
 
+// Stops and releases the output unit of a channel.
+void releaseUnit(Channel* ch)
+{
+	std::lock_guard<std::mutex> unitLock(ch->unitMutex);
+	stopNullOutput(ch);
+	if (ch->unit)
+	{
+		AudioOutputUnitStop(ch->unit);
+		AudioUnitUninitialize(ch->unit);
+		AudioComponentInstanceDispose(ch->unit);
+		ch->unit = nullptr;
+		ch->started = false;
+	}
+}
+
 // QUIRK: the command queue of a channel is the record's own queue array. Inside Macintosh: Sound documents the record (qLength, qHead,
 // qTail, queue: "the sound commands pending for the sound channel", processed first in, first out) and calls the three indexes
 // "used internally", but a program that keeps its sound going from a callback writes into that array itself: it moves qHead back
@@ -720,6 +785,15 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 		}
 		if (ch->disposing)
 			break;
+
+		// nothing is left to play: the unit is stopped when what it was given has been heard, unless more comes before
+		lock.unlock();
+		const auto delay = deviceOutputDelay(); // not under the mutex that the render callback takes
+		lock.lock();
+		const auto until = heardBy(ch.get(), delay);
+		if (ch->changed.wait_until(lock, until, [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty()
+			|| !ch->items.empty() || ch->doubleBuffering; }))
+			continue;
 
 		lock.unlock();
 		stopOutputIfIdle(ch.get());
@@ -1290,14 +1364,18 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 		return badChannel;
 
 	const bool fromCallback = std::this_thread::get_id() == ch->callbackThread.get_id();
+	bool cutShort = false; // a sound that was still to be played is thrown away
 	{
 		std::unique_lock<std::mutex> lock(ch->mutex);
 		// GUESS: a double-buffered sound is stopped by disposing of its channel, never waited for: it only ends with a buffer that the
 		// application marks as the last, and an application that does not would wait for ever.
+		cutShort = ch->doubleBuffering != nullptr;
 		ch->doubleBuffering.reset();
 		ch->doubleBackDue.clear();
 		if (quietNow || fromCallback)
 		{
+			for (const Item& item : ch->items)
+				cutShort = cutShort || (item.kind == Kind::Audio && item.position < item.frames.size() / 2);
 			ch->items.clear();
 			ch->due.clear();
 		}
@@ -1321,18 +1399,29 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 	else
 		ch->callbackThread.join();
 
+	// A program disposes of the channel when its callback says that the sound is done, or waits here for that, while the end
+	// of the sound is still on its way to the loudspeaker: the unit is then released, on a thread of its own, once that has
+	// been heard. A sound that was still to be played is stopped at once.
+	std::chrono::steady_clock::time_point until{};
+	if (!cutShort)
+	{
+		const auto delay = deviceOutputDelay();
+		std::lock_guard<std::mutex> lock(ch->mutex);
+		until = heardBy(ch.get(), delay);
+	}
+	bool running;
 	{
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
-		stopNullOutput(ch.get());
-		if (ch->unit)
-		{
-			AudioOutputUnitStop(ch->unit);
-			AudioUnitUninitialize(ch->unit);
-			AudioComponentInstanceDispose(ch->unit);
-			ch->unit = nullptr;
-			ch->started = false;
-		}
+		running = ch->started && ch->unit;
 	}
+	if (running && until > std::chrono::steady_clock::now())
+		std::thread([ch, until]
+		{
+			std::this_thread::sleep_until(until);
+			releaseUnit(ch.get());
+		}).detach();
+	else
+		releaseUnit(ch.get());
 
 	if (ch->ownsChan)
 		_RecordDisposePtr(ch->chan);

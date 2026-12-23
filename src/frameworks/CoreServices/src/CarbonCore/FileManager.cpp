@@ -1696,6 +1696,19 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 	return noErr;
 }
 
+// Finds the volume an eject or unmount may act on. A refusal leaves dissenter as it was (observed for an unknown
+// volume on macOS 10.14.4 and 26.7.3); no dissenting process is identified, so an attempt stores 0.
+static OSStatus detachableVolume(FSVolumeRefNum vRefNum, pid_t* dissenter, FSVolume& vol)
+{
+	if (!fsVolumeByRefNum(vRefNum, vol))
+		return nsvErr;
+	if (vol.vRefNum == kBootVolumeRefNum)
+		return fBsyErr;
+	if (dissenter)
+		*dissenter = 0;
+	return noErr;
+}
+
 // QUIRK: the volume reference numbers FSEjectVolumeSync and PBHGetVolParmsSync accept: the numbers of the
 // volumes (FileManagerVolumes.cpp), 0 and positive numbers for PBHGetVolParmsSync, and anything else
 // fails with nsvErr. The startup volume cannot be ejected: the call answers fBsyErr for it. Evidence:
@@ -1707,11 +1720,20 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
 {
 	FSVolume vol;
-	if (!fsVolumeByRefNum(vRefNum, vol))
-		return nsvErr;
-	if (vol.vRefNum == kBootVolumeRefNum)
-		return fBsyErr;
+	OSStatus err = detachableVolume(vRefNum, dissenter, vol);
+	if (err != noErr)
+		return err;
 	return fsEjectVolumeMount(vol.mountPoint);
+}
+
+// Refuses the same volumes as FSEjectVolumeSync
+OSStatus FSUnmountVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
+{
+	FSVolume vol;
+	OSStatus err = detachableVolume(vRefNum, dissenter, vol);
+	if (err != noErr)
+		return err;
+	return fsUnmountVolumeMount(vol.mountPoint, (flags & kFSUnmountVolumeForceUnmount) != 0);
 }
 
 // Values reported for the volume by version 5 of the volume parameters buffer, as observed for a

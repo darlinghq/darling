@@ -473,7 +473,7 @@ Boolean _HIWindowsFlushPorts(void)
 {
 	Boolean putOff = _QDFlushDirtyPorts();
 
-	_HIClassicScreenCheck();
+	_HIClassicScreenPoll();
 	return putOff;
 }
 
@@ -1280,8 +1280,11 @@ static OSStatus styleOfWindow(WindowClass cls, WindowAttributes attributes, uint
 	switch (cls)
 	{
 		case kAlertWindowClass:
-		case kMovableAlertWindowClass:
 		case kModalWindowClass:
+			// A modal window that cannot be moved has no title bar (dBoxProc; see also hasTitleBar())
+			flags |= kCGSWindowStyleFixedSize | kCGSWindowStyleBorderless;
+			break;
+		case kMovableAlertWindowClass:
 		case kMovableModalWindowClass:
 		case kSheetWindowClass:
 		case kSheetAlertWindowClass:
@@ -2518,14 +2521,18 @@ OSStatus RunAppModalLoopForWindow(WindowRef inWindow)
 		EventRef event;
 		OSStatus received = ReceiveNextEvent(0, NULL, kEventDurationForever, true, &event);
 
+		// QUIRK: quitting the application event loop, or the thread's event loop, does not end a modal loop;
+		// only QuitAppModalLoopForWindow() does. The application loop ends afterwards, at its next event. Not
+		// documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+		// Test: tests/src/carbon_event_loop_quit.c
 		if (received == noErr)
 		{
 			SendEventToEventTarget(event, GetEventDispatcherTarget());
 			ReleaseEvent(event);
 		}
-		else if (received == eventLoopQuitErr && !inWindow->appModalQuit)
-			break; // the application's event loop was quit: this one ends with it
 	}
+	// The wake of QuitAppModalLoopForWindow() is spent with this loop: left pending, it would end the loop outside
+	_HIClearEventLoopQuit();
 	if (IsValidWindowPtr(inWindow))
 	{
 		inWindow->appModalRunning = false;
@@ -6980,20 +6987,17 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 // DrawGrowIcon on the classic screen (Inside Macintosh volume I, DrawGrowIcon; Macintosh Toolbox Essentials, DrawGrowIcon): the
 // lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, and in the corner they
 // leave the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
-// (two overlapping squares) is our own.
+// (two overlapping squares) is our own. It is drawn inside the port's clip region, which a program sets to the 15 by 15 corner to have
+// the size box without the lines.
+// Test: tests/m68k-classic/growclip1
 static void drawGrowIconOnScreen(WindowRef window)
 {
 	GrafPtr saved;
 	Rect r;
-	RgnHandle clip = NewRgn();
 
-	if (!clip)
-		return;
 	GetPort(&saved);
 	SetPortWindowPort(window);
 	GetPortBounds(window->port, &r);
-	GetClip(clip);
-	ClipRect(&r);
 	PenNormal();
 
 	Rect box = { (short) (r.bottom - 15), (short) (r.right - 15), r.bottom, r.right };
@@ -7012,8 +7016,6 @@ static void drawGrowIconOnScreen(WindowRef window)
 		EraseRect(&small);
 		FrameRect(&small);
 	}
-	SetClip(clip);
-	DisposeRgn(clip);
 	SetPort(saved);
 }
 

@@ -105,6 +105,8 @@ struct OpaqueEventLoopRef
 struct OpaqueEventLoopRef* _HIEventLoopForCurrentThread(void);
 struct OpaqueEventLoopRef* _HIMainEventLoop(void);
 void _HIWakeEventLoop(struct OpaqueEventLoopRef* loop);
+// Drops a quit of the current thread's event loop that no wait has seen yet
+void _HIClearEventLoopQuit(void);
 void _HIRunEventPollProcs(EventQueueRef queue);
 
 // The event stream of CoreGraphics (CarbonEventStream.c). The thread that waits for events in the
@@ -196,6 +198,7 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop), and takes what the program wrote
 // into the screen's block into the windows. Says whether the screen was painted again or the program had written into it.
 Boolean _HIClassicScreenCheck(void);
+void _HIClassicScreenPoll(void);
 // Only the first part of that: paints the screen again when its pixels changed under the Window Manager (SetDepth), without taking the
 // program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
 // to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.
