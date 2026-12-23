@@ -103,6 +103,11 @@ NS_ASSUME_NONNULL_BEGIN
                       modifierFlags:(UIKeyModifierFlags)flags keyCode:(UIKeyboardHIDUsage)keyCode;
 @end
 
+/* Implemented by Darling's own text views. */
+@interface NSObject (UIKitCoreTextCommands)
+- (void)_performTextCommand:(NSString *)command;
+@end
+
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
 
