@@ -1,5 +1,6 @@
 # The headers and types the X11 libraries share: each of their .hostlib files imports this, so that Display, XEvent and
 # the extension event structs have the same description in all of them (emu_hostlib_x11.c tells the event types apart).
+cflags -DNARROWPROTO
 include <stdio.h>
 include <X11/Xlib.h>
 include <X11/Xutil.h>
