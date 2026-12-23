@@ -42,6 +42,9 @@ add_framework(UIKitCore
         src/UIKitPrivateNames.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
