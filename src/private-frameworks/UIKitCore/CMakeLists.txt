@@ -82,6 +82,7 @@ add_framework(UIKitCore
         src/UIFontPicker.m
         src/UISearchController.m
         src/UISystemControllers.m
+        src/UIActivityItemsConfiguration.m
         src/UIGraphicsPDFRenderer.m
     DEPENDENCIES
         UIKitMacHelper
