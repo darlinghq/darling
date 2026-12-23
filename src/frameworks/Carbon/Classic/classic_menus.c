@@ -82,6 +82,7 @@ struct entry {
 	uint8_t *handle;      /* the master pointer of the MenuHandle: the application's handle */
 	struct classic_menu_state last;  /* what the record and the menu agreed on at the last synchronisation */
 	uint32_t proc;        /* the record's menuProc that the menu's definition was set from */
+	int32_t size;         /* the size of the record's handle */
 };
 
 enum { MDEF_TYPE = 0x4D444546 };
@@ -94,6 +95,7 @@ static const struct classic_glue_env *menus_env;
 enum { ICON_CREATOR = 0x636C7363 /* 'clsc' */, ICON_TAG = 0x69636F6E /* 'icon' */ };
 
 static void handle_disposed(void *handle);
+static const uint8_t *menu_bytes;  /* menuData as menu_data() made it */
 
 void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 {
@@ -170,6 +172,57 @@ static uint32_t standard_definition(void)
 }
 
 /* The MenuHandle of a Carbon menu: made (and retained) at the first time the application sees the menu */
+/* The icon number of an item (SetItemIcon), 0 for none */
+static uint8_t item_icon(void *menu, uint16_t item)
+{
+	uint8_t v = 0;
+	uint32_t actual = 0;
+
+	return GetMenuItemProperty(menu, item, ICON_CREATOR, ICON_TAG, 1, &actual, &v) == 0 && actual == 1 ? v : 0;
+}
+
+/* The bytes of menuData: the title, the items and the closing zero. A record stays within a handle of 32 KiB. */
+static size_t menu_data(void *menu, const uint8_t *title)
+{
+	static uint8_t data[0x7F00];
+	unsigned i, count = CountMenuItems(menu);
+	size_t n = (size_t)title[0] + 1u;
+
+	memcpy(data, title, n);
+	for (i = 1; i <= count && n + 256u + 5u < sizeof data; i++) {
+		uint8_t text[256] = { 0 }, style = 0;
+		int16_t cmd = 0, mark = 0;
+
+		GetMenuItemText(menu, (uint16_t)i, text);
+		GetItemCmd(menu, (uint16_t)i, &cmd);
+		GetItemMark(menu, (uint16_t)i, &mark);
+		GetItemStyle(menu, (uint16_t)i, &style);
+		n += classic_menu_item_write(data + n, text, item_icon(menu, (uint16_t)i), (uint8_t)cmd, (uint8_t)mark, style);
+	}
+	data[n++] = 0;
+	menu_bytes = data;
+	return n;
+}
+
+/* Writes the items of the menu into the record of its handle, which takes the size they need */
+static void write_items(struct entry *e)
+{
+	size_t n = menu_data(e->menu, e->last.title);
+	int32_t size = (int32_t)(CLASSIC_MENUINFO_DATA + n);
+
+	if (size != e->size) {
+		uint32_t at;
+		struct classic_error err;
+
+		classic_SetHandleSize(e->handle, size);
+		/* a failed SetHandleSize leaves MemErr set and the handle as it was: it keeps the record it has */
+		if (size > e->size && lowmem != NULL && classic_lowmem_address("MemErr", 2, &at, &err) == CLASSIC_OK && classic_get16(lowmem + at) != 0)
+			return;
+		e->size = size;
+	}
+	memcpy(record_of(e) + CLASSIC_MENUINFO_DATA, menu_bytes, n);
+}
+
 static void *handle_of(void *menu)
 {
 	struct entry *e = find_menu(menu);
@@ -195,8 +248,10 @@ static void *handle_of(void *menu)
 	e = &entries[nentries++];
 	e->menu = menu;
 	e->handle = (uint8_t *)h;
+	e->size = CLASSIC_MENUINFO_SIZE;
 	read_menu(menu, &e->last);
 	classic_menu_record_write(*h, &e->last);
+	write_items(e);
 	e->proc = standard_definition();
 	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, e->proc);
 	return h;
@@ -242,6 +297,7 @@ static void push(struct entry *e)
 static void pull(struct entry *e)
 {
 	read_menu(e->menu, &e->last);
+	write_items(e);
 	classic_menu_record_write(record_of(e), &e->last);
 }
 

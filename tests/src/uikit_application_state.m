@@ -1,5 +1,4 @@
 #import <UIKit/UIKit.h>
-#import <AppKit/NSApplication.h>
 #include <dlfcn.h>
 #include <stdio.h>
 
@@ -17,7 +16,9 @@
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options { [_log addObject:@"did"]; return YES; }
 @end
 
-/* Drives the AppKit delegate callbacks directly: no event loop is started. */
+/* No event loop is started: before launch the state is Inactive, the delegate
+ * has received nothing and no scene is connected.  The launch transitions are
+ * covered by uikit_application_launch. */
 int main(void)
 {
     @autoreleasepool {
@@ -25,22 +26,13 @@ int main(void)
         UIApplication *application = [UIApplication sharedApplication];
         Delegate *delegate = [[Delegate alloc] init];
         application.delegate = delegate;
+        CHECK(application.delegate == delegate);
 
-        // Before AppKit reports the application active the state is Inactive (observed during launch on
-        // macOS 26.7.3 under Mac Catalyst).
+        // Before activation the state is Inactive (observed during launch on macOS 26.7.3 under Mac
+        // Catalyst).
         CHECK(application.applicationState == UIApplicationStateInactive);
-
-        id<NSApplicationDelegate> appKit = (id<NSApplicationDelegate>)application;
-        NSNotification *note = [NSNotification notificationWithName:@"test" object:nil];
-        [appKit applicationWillFinishLaunching:note];
-        [appKit applicationDidFinishLaunching:note];
-        NSArray *expected = @[@"will", @"did"];
-        CHECK([delegate.log isEqualToArray:expected]);
-
-        [appKit applicationDidResignActive:note];
-        CHECK(application.applicationState == UIApplicationStateInactive);
-        [appKit applicationDidBecomeActive:note];
-        CHECK(application.applicationState == UIApplicationStateActive);
+        CHECK(delegate.log.count == 0);
+        CHECK(application.connectedScenes.count == 0);
         puts("PASS UIKit UIApplication state");
     }
     return 0;

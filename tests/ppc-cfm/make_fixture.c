@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, window-update, of fixture_window_update.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, mbar, of fixture_mbar.h, vbl, of fixture_vbl.h, or qtmovie, of fixture_qtmovie.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, window-update, of fixture_window_update.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, mbar, of fixture_mbar.h, vbl, of fixture_vbl.h, or qtmovie, of fixture_qtmovie.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +8,7 @@
 #include "fixture_alert.h"
 #include "fixture_bundle.h"
 #include "fixture_cdef.h"
+#include "fixture_ldef.h"
 #include "fixture_wdef.h"
 #include "fixture_fcb.h"
 #include "fixture_auxwin.h"
@@ -34,7 +35,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|sysres|cdef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar|fileold|qtmovie> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|sysres|cdef|ldef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar|fileold|qtmovie> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -77,6 +78,8 @@ int main(int argc, char **argv)
 		len = fx_auxwin(b);
 	else if (strcmp(argv[1], "cdef") == 0)
 		len = fx_cdef(b);
+	else if (strcmp(argv[1], "ldef") == 0)
+		len = fx_ldef(b);
 	else if (strcmp(argv[1], "wdef") == 0)
 		len = fx_wdef(b);
 	else if (strcmp(argv[1], "stdfile") == 0)

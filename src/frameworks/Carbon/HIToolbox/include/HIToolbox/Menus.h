@@ -137,6 +137,11 @@ enum {
 	kMenuF15Glyph = 0x89,
 };
 
+enum
+{
+	hMenuCmd = 0x1B   // the command key of an item with a submenu, named by its mark
+};
+
 // InsertMenu: the menu is only a submenu of other menus, not a menu bar menu
 enum {
 	kInsertHierarchicalMenu = -1,
@@ -203,6 +208,26 @@ void CalcMenuSize(MenuRef theMenu);
 OSStatus SetMenuTitleWithCFString(MenuRef inMenu, CFStringRef inString);
 OSStatus CopyMenuTitleAsCFString(MenuRef inMenu, CFStringRef* outString);
 OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon);
+OSStatus SetApplicationDockTileMenu(MenuRef inMenu);
+MenuRef GetApplicationDockTileMenu(void);
+Boolean IsShowContextualMenuClick(const struct EventRecord* event);
+enum
+{
+	kMenuNoIcon = 0,
+	kMenuIconType = 1,
+	kMenuShrinkIconType = 2,
+	kMenuSmallIconType = 3,
+	kMenuColorIconType = 4,
+	kMenuIconSuiteType = 5,
+	kMenuIconRefType = 6,
+	kMenuCGImageRefType = 7,
+	kMenuSystemIconSelectorType = 8,
+	kMenuIconResourceType = 9
+};
+OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle);
+OSStatus GetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8* outIconType, Handle* outIconHandle);
+void SetItemIcon(MenuRef theMenu, MenuItemIndex item, short iconIndex);
+void GetItemIcon(MenuRef theMenu, MenuItemIndex item, short* iconIndex);
 
 // The menu bar (the root menu is the menu whose items are the titles of the menu bar menus)
 void ClearMenuBar(void);

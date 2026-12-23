@@ -20,6 +20,7 @@ add_framework(vImage
         src/vImageMatrix.c
         src/vImageAlphaBlend.c
         src/vImageResampling.c
+        src/vImageScale.c
         src/vImageOps.c
         src/vImageRotate90.c
         src/vImageMorphology.c

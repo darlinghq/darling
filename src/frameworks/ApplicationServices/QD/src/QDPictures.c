@@ -583,6 +583,12 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				break;
 			case 0x8200: case 0x8201:
 				if (!quicktime_image(&r, port, &m)) return kQDPictUnsupportedOpcode;
+				// QUIRK: nothing that follows a CompressedQuickTime record in a picture is drawn: not the text that pictures
+				// made with QuickTime carry for readers without it ("... decompressor are needed to see this picture"), not
+				// shapes, not a second image. What came before the record stays. Not documented. Evidence: black-box
+				// observation on Mac OS X 10.14.4 (tier 2) with pictures made up of these records, rectangles and text.
+				// Test: tests/src/qd_picture_quicktime.c
+				if (op == 0x8200) return noErr;
 				break;
 			default:
 				return kQDPictUnsupportedOpcode;

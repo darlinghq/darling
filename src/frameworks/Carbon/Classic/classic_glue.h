@@ -82,6 +82,10 @@ struct classic_glue_env {
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
 	void (*host_leave)(void *ctx);
 	void (*host_enter)(void *ctx);
+	/* Optional: reads size bytes (1, 2 or 4, big-endian) of guest memory at address into *value and returns 1, or returns 0 when any of them is
+	   not mapped, instead of faulting. Passed the environment itself as ctx. A pointer the Toolbox finds in a record of the program, rather than
+	   one the program passes, may be stale: memory the program has given to something else. NULL where there is no engine. */
+	int (*read_guest)(void *ctx, uint32_t address, unsigned size, uint32_t *value);
 };
 
 static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
@@ -125,6 +129,8 @@ struct classic_alias_ops {
 	void (*set_ref_con)(void *window, int32_t ref_con);
 	/* the application stored a BitMap into the portBits of the storage (baseAddr, rowBytes, bounds as top, left, bottom, right) */
 	bool (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
+	/* the application stored a window definition function of its own in windowDefProc (own), or the one the window was made with again */
+	void (*set_own_definition)(void *window, bool own);
 };
 void classic_alias_set_ops(const struct classic_alias_ops *ops);
 void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */

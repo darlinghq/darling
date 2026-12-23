@@ -61,5 +61,17 @@ add_framework(ImageCaptureCore
     DEPENDENCIES
         system
         objc
+        CoreFoundation
+        CoreServices
         Foundation
+        CoreGraphics
+        ImageIO
+        DarlingScanner
+)
+
+# The headers of the scanner backend (ScannerSupport), with the host adapter's types.
+target_include_directories(ImageCaptureCore PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/host-sane
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ScannerSupport
 )
