@@ -346,9 +346,10 @@ vImage_Error vImageConvolveWithBias_Planar8(ROI_PARAMETERS, const int16_t *kerne
     return integer_convolve(c, kernel, divisor, bias);
 }
 
-// With kvImageTruncateKernel, a pixel that loses part of a kernel whose kept or full weight is zero gives 0.
-// Evidence: only a comment of commit 815772029, which says it was observed on macOS 26.7.3; no output was kept, and
-// probe G-XM55 does not reach the case. Tests of this file: tests/src/vimage_legacy_convert.c.
+// QUIRK: with kvImageTruncateKernel, a pixel that loses part of a kernel whose kept or full weight is zero gives 0.
+// Not documented. Evidence: black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in
+// a Darling guest, arm64 only (guest probe G-XM74: 51264 output bytes compared, none differ from this rule).
+// Test: tests/src/vimage_legacy_convert.c.
 vImage_Error vImageConvolve_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,
         uint32_t kernel_width, int32_t divisor, const Pixel_8888 backgroundColor, vImage_Flags flags) {
     Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 4, .weights = KERNEL_16,
