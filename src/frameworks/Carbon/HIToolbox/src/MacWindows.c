@@ -4859,6 +4859,23 @@ static Rect availableOfDisplay(CGRect display)
 	return area;
 }
 
+#ifndef __LP64__
+// The part of the screen of a device (the main one for NULL) that windows can be put in: below the menu bar and a line
+// under it (there is no Dock here to leave room for). Observed on Mojave 10.14.4 i386: NULL answers as the main device.
+OSStatus GetAvailableWindowPositioningBounds(GDHandle device, Rect* availableRect)
+{
+	if (!availableRect)
+		return paramErr;
+	if (!device)
+		device = GetMainDevice();
+	if (!device || !*device)
+		return paramErr;
+
+	*availableRect = availableOfDisplay(greatestAreaDisplay(&(*device)->gdRect));
+	return noErr;
+}
+#endif
+
 OSStatus GetWindowGreatestAreaDevice(WindowRef window, WindowRegionCode region, void* outDevice, Rect* outDeviceRect)
 {
 	Rect bounds;
@@ -6823,6 +6840,21 @@ void SetWindowStandardState(WindowRef window, const Rect* rect)
 		return;
 	window->standardState = *rect;
 	window->hasStandardState = true;
+}
+
+Rect* GetWindowUserState(WindowRef window, Rect* rect)
+{
+	if (!IsValidWindowPtr(window) || !rect)
+		return rect;
+	*rect = window->userContent;
+	return rect;
+}
+
+void SetWindowUserState(WindowRef window, const Rect* rect)
+{
+	if (!IsValidWindowPtr(window) || !rect)
+		return;
+	window->userContent = *rect;
 }
 
 // Floating windows (the windows of the class kFloatingWindowClass) go off the screen and come back as a group. A suspend or a

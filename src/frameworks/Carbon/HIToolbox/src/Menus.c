@@ -71,6 +71,9 @@ struct MenuItemProperty
 struct MenuItem
 {
 	CFStringRef title;
+	UInt8 iconType;         // SetMenuItemIconHandle()
+	SInt16 iconID;          // SetItemIcon()
+	Handle icon;            // the program's; icons are not drawn
 	MenuCommand command;
 	MenuItemAttributes attributes;
 	UInt8 modifiers;
@@ -1020,6 +1023,73 @@ void GetItemMark(MenuRef theMenu, MenuItemIndex item, CharParameter* markChar)
 void CheckMenuItem(MenuRef theMenu, MenuItemIndex item, Boolean checked)
 {
 	SetItemMark(theMenu, item, checked ? checkMark : noMark);
+}
+
+// A mouse down with the Control key, and no other modifier, asks for a contextual menu (Menu Manager reference; the
+// button state is no modifier, and the right Control key does not count: observed on Mojave 10.14.4 i386).
+Boolean IsShowContextualMenuClick(const EventRecord* event)
+{
+	return event && event->what == mouseDown && (event->modifiers & ~btnState) == controlKey;
+}
+
+// The menu of the application's Dock tile: kept (and retained) for GetApplicationDockTileMenu(); there is no Dock to
+// show it in (retain counts observed on Mojave 10.14.4 i386).
+static MenuRef g_dockTileMenu;
+
+OSStatus SetApplicationDockTileMenu(MenuRef inMenu)
+{
+	lockMenus();
+	if (inMenu)
+		CFRetain(inMenu);
+	if (g_dockTileMenu)
+		CFRelease(g_dockTileMenu);
+	g_dockTileMenu = inMenu;
+	unlockMenus();
+	return noErr;
+}
+
+MenuRef GetApplicationDockTileMenu(void)
+{
+	return g_dockTileMenu;
+}
+
+// The icon of an item: kept and given back, not drawn (as the title icon). The handle stays the program's. An item that
+// is not there is paramErr (observed on Mojave 10.14.4 i386).
+OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle)
+{
+	if (!isItem(inMenu, inItem))
+		return paramErr;
+	struct MenuItem* item = itemAt(inMenu, inItem);
+
+	item->iconType = inIconType;
+	item->icon = inIconHandle;
+	_HIMenuChanged(inMenu);
+	return noErr;
+}
+
+OSStatus GetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8* outIconType, Handle* outIconHandle)
+{
+	if (!isItem(inMenu, inItem))
+		return paramErr;
+	if (outIconType)
+		*outIconType = itemAt(inMenu, inItem)->iconType;
+	if (outIconHandle)
+		*outIconHandle = itemAt(inMenu, inItem)->icon;
+	return noErr;
+}
+
+void SetItemIcon(MenuRef theMenu, MenuItemIndex item, short iconIndex)
+{
+	if (!isItem(theMenu, item))
+		return;
+	itemAt(theMenu, item)->iconID = iconIndex;
+	_HIMenuChanged(theMenu);
+}
+
+void GetItemIcon(MenuRef theMenu, MenuItemIndex item, short* iconIndex)
+{
+	if (isItem(theMenu, item) && iconIndex)
+		*iconIndex = itemAt(theMenu, item)->iconID;
 }
 
 OSStatus SetMenuItemRefCon(MenuRef inMenu, MenuItemIndex inItem, UInt32 inRefCon)
