@@ -39,6 +39,7 @@ set(component_sources
 	DefaultOutputAU.cpp
 	GenericOutputAU.cpp
 	GraphicEQUnit.cpp
+	DynamicsProcessorUnit.cpp
 )
 
 add_darling_bundle(CoreAudioComponent "" ${component_sources} DLSSynth.cpp)

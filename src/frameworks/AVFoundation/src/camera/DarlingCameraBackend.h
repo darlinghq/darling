@@ -60,6 +60,8 @@ BOOL DarlingCameraBackendCameraPresent(void);
 int DarlingCameraBackendRequestAccess(void);
 /* On success the returned descriptor is owned by the caller. */
 int DarlingCameraBackendOpenRemote(int *fdOut);
+/* The CoreVideo pixel formats the frame converter can write. */
+NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 
 /* Associated-object keys shared with the primary class implementations. */
 extern const char kDarlingCameraUniqueIDKey;

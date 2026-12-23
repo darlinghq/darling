@@ -452,6 +452,22 @@ class GenTest(unittest.TestCase):
             self.assertEqual(rc, 0, err)
             self.assertIn(sel, text)
 
+    def test_appearance_dispatch_selectors(self):
+        """_AppearanceDispatch ($AA74) takes its selector as a word in D0; the numbers are those of the 68K inlines of Universal Interfaces."""
+        extra = os.path.join(HERE, "appearance-dispatch.yaml")
+        m = os.path.join(self.tmp, "appearance-map.tsv")
+        write(m, "SetThemePen\tdarling\nDrawThemePrimaryGroup\tdarling\nRegisterAppearanceClient\tdarling\n"
+              "DrawThemeMenuTitle\tdarling\t\tprocs=inTitleProc\nPlayThemeSound\ttodo\n")
+        g = os.path.join(self.tmp, "appearance-glue.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "appearance-out"), "--extra-defs", extra, "--mapping", m, "--glue", g)
+        self.assertEqual(rc, 0, err)
+        with open(g) as f:
+            text = f.read()
+        for name, sel in (("SetThemePen", 0x01), ("DrawThemePrimaryGroup", 0x0C), ("RegisterAppearanceClient", 0x15),
+                          ("DrawThemeMenuTitle", 0x19)):
+            self.assertIn('{"%s", 0xAA74, 0x0BFF, cg_%s, 0, 1, 0, 0xFFFFU, 0x%XU, 0},' % (name, name, sel), text)
+        self.assertNotIn("cg_PlayThemeSound", text)
+
     def test_glue_screen_hint_marks_a_trap_that_leaves_the_screen_alone(self):
         """screen=none sets the last field of the trap's row, and any other value is refused."""
         rc, text, err = self.glue("ReserveEntry\tdarling\t\tscreen=none\nGetResource\tdarling\n")
@@ -978,6 +994,25 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
         rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
         self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
+
+    def test_procref_hint_turns_a_stored_thunk_back_into_the_68k_routine(self):
+        """procref=<arg>: AEGetEventHandler stores the thunk AEInstallEventHandler bound; the 68k side gets the routine."""
+        rc, text, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=hdlr\nAEInstallEventHandler\tdarling\t\tprocs=hdlr\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_AEGetEventHandler("):].split("\n}\n")[0]
+        self.assertIn("if (arg2 && res == 0)", body)
+        self.assertIn("classic_put32(arg2, cb_unbind_AEEventHandlerUPP(e, ", body)
+        rc, _, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=refcon\n")
+        self.assertIn("procref=refcon is not a pointer to a procedure pointer", str(rc) + err)
+
+    def test_a_bare_procptr_reaches_a_classic_function_as_an_integer(self):
+        rc, text, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn procs=proc\n")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(text, r"extern int32_t classic_DragGrayRgn\(.*, uint32_t\);")
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn\n")
+        self.assertIn("argument proc is a procedure pointer (ProcPtr): name it in procs=", str(rc) + err)
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tprocs=proc\n")
+        self.assertIn("only a function of the classic layer can be given the 68k routine", str(rc) + err)
 
     def test_procs_hint_is_required_and_checked(self):
         rc, _, err = self.glue("ModalDialog\tdarling\n")

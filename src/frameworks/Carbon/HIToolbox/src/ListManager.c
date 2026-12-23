@@ -595,9 +595,9 @@ Boolean LNextCell(Boolean hNext, Boolean vNext, Cell* theCell, ListHandle lHandl
 	return inData(lHandle, *theCell);
 }
 
-Cell* LLastClick(ListHandle lHandle)
+Cell LLastClick(ListHandle lHandle)
 {
-	return &rec(lHandle)->lastClick;
+	return rec(lHandle)->lastClick;
 }
 
 #pragma mark Cell data

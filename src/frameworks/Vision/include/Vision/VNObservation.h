@@ -17,8 +17,24 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMedia/CMTimeRange.h>
+#import <Vision/VNRequestRevisionProviding.h>
 
-@interface VNObservation : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+typedef float VNConfidence;
+
+@interface VNObservation : NSObject <NSCopying, NSSecureCoding, VNRequestRevisionProviding> {
+    NSUUID *_uuid;
+    VNConfidence _confidence;
+    NSUInteger _requestRevision;
+}
+
+@property (nonatomic, strong, readonly) NSUUID *uuid;
+@property (nonatomic, assign, readonly) VNConfidence confidence;
+@property (nonatomic, assign, readonly) CMTimeRange timeRange;
 
 @end
+
+NS_ASSUME_NONNULL_END

@@ -74,6 +74,7 @@ add_framework(AVFAudio
         src/AVAudioSourceNode.m
         src/AVAudioChannelLayout.m
         src/AVSpeechSynthesis.m
+        src/AVAudioRoutingArbiter.m
 
 	DEPENDENCIES
 		system

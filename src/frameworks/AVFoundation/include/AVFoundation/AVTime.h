@@ -19,15 +19,18 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreMedia/CMTime.h>
+#import <CoreMedia/CMTimeMapping.h>
 #import <CoreMedia/CMTimeRange.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface NSValue (NSValueAVFoundationExtensions)
-+ (NSValue *)valueWithCMTime:(CMTime)time;
-@property (readonly) CMTime CMTimeValue;
-+ (NSValue *)valueWithCMTimeRange:(CMTimeRange)timeRange;
-@property (readonly) CMTimeRange CMTimeRangeValue;
++ (NSValue *)valueWithCMTime:(CMTime)time NS_SWIFT_NAME(init(time:));
+@property (readonly) CMTime CMTimeValue NS_SWIFT_NAME(timeValue);
++ (NSValue *)valueWithCMTimeRange:(CMTimeRange)timeRange NS_SWIFT_NAME(init(timeRange:));
+@property (readonly) CMTimeRange CMTimeRangeValue NS_SWIFT_NAME(timeRangeValue);
++ (NSValue *)valueWithCMTimeMapping:(CMTimeMapping)timeMapping NS_SWIFT_NAME(init(timeMapping:));
+@property (readonly) CMTimeMapping CMTimeMappingValue NS_SWIFT_NAME(timeMappingValue);
 @end
 
 NS_ASSUME_NONNULL_END

@@ -39,6 +39,8 @@ static void check_string(const char *name, CFStringRef value, const char *expect
 
 int main(void)
 {
+	check_string("kVTExtensionProperties_ExtensionIdentifierKey", kVTExtensionProperties_ExtensionIdentifierKey, "MediaExtensionIdentifier");
+	check_string("kVTExtensionProperties_ExtensionNameKey", kVTExtensionProperties_ExtensionNameKey, "MediaExtensionName");
 	CHECK_LEVEL(kVTProfileLevel_H264_Baseline_1_3);
 	CHECK_LEVEL(kVTProfileLevel_H264_Baseline_3_0);
 	CHECK_LEVEL(kVTProfileLevel_H264_Baseline_3_1);

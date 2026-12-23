@@ -209,18 +209,6 @@ void* ColorSyncIterateInstalledCMMs(void)
     return NULL;
 }
 
-void* ColorSyncIterateInstalledProfiles(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfiles called");
-    return NULL;
-}
-
-void* ColorSyncIterateInstalledProfilesWithOptions(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfilesWithOptions called");
-    return NULL;
-}
-
 void* ColorSyncMakeProfile(void)
 {
     if (verbose) puts("STUB: ColorSyncMakeProfile called");
@@ -635,6 +623,12 @@ CFStringRef kColorSyncProfileHeader      = CFSTR("com.apple.ColorSync.ProfileHea
 CFStringRef kColorSyncProfileDescription = CFSTR("com.apple.ColorSync.ProfileDescription");
 CFStringRef kColorSyncProfileURL         = CFSTR("com.apple.ColorSync.ProfileURL");
 CFStringRef kColorSyncProfileMD5Digest   = CFSTR("com.apple.ColorSync.ProfileMD5Digest");
+
+// Printed by a program run in a Darling guest that loaded Apple's ColorSync from the macOS 26.6.2 (25G83) shared
+// cache; not checked on 27.0.1.
+CFStringRef kColorSyncBadDescription         = CFSTR("This profile has a bad description tag");
+CFStringRef kColorSyncMissingDescription     = CFSTR("This profile has no description tag");
+CFStringRef kColorSyncDoNotValidateProfiles  = CFSTR("com.apple.ColorSync.DoNotValidateProfiles");
 
 CFStringRef kColorSyncProfile                           = CFSTR("ColorSyncProfile");
 CFStringRef kColorSyncRenderingIntent                   = CFSTR("ColorSyncRenderingIntent");
