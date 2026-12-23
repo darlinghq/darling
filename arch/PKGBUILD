@@ -28,7 +28,8 @@ _components=(core system cli ffi cli_gui_common iokitd cli_dev_gui_common cli_ex
 
 build() {
 	# prints the host library a Mach-O file loads
-	cc -O2 -I"${CCTOOLS_INCLUDE:-$startdir/../src/external/cctools-port/cctools/include}" \
+	local cctools=${CCTOOLS_INCLUDE:-$startdir/../src/external/cctools-port/cctools/include}
+	cc -O2 -I"$cctools" -idirafter "$cctools/foreign" \
 		"$startdir/../src/buildtools/elfdep.c" -o "$srcdir/elfdep"
 }
 

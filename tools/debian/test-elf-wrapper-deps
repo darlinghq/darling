@@ -11,7 +11,7 @@ cxx=${CXX:-c++}
 cctools=${CCTOOLS_INCLUDE:-"$root/src/external/cctools-port/cctools/include"}
 
 mkdir -p "$tmp/debbuild/src/buildtools"
-"$cc" -I"$cctools" "$root/src/buildtools/elfdep.c" -o "$tmp/debbuild/src/buildtools/elfdep"
+"$cc" -I"$cctools" -idirafter "$cctools/foreign" "$root/src/buildtools/elfdep.c" -o "$tmp/debbuild/src/buildtools/elfdep"
 "$cxx" "$root/src/libelfloader/wrapgen/wrapgen.cpp" -ldl -o "$tmp/wrapgen"
 
 printf '%s\n' 'int fixture(void) { return 73; }' > "$tmp/provider.c"
