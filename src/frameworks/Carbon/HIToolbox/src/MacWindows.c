@@ -173,6 +173,7 @@ struct OpaqueWindowPtr
 	bool stripResizePending; // the window system's window was resized for the strip, and has not been seen with its new size
 	CGSize stripStaleSize;   // its size before that
 	int stripResizeRetries;  // how often the new size is asked for again when the window system answers with the old one
+	bool stripMoving;        // applyBounds() is moving the window system's window because the strip came or went
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
 	bool appModal;           // BeginAppModalStateForWindow() is in effect
@@ -3526,6 +3527,17 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	if (CGSNewRegionWithRect(&asked, &region) != kCGErrorSuccess)
 		return memFullErr;
 	CGError error = CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
+
+	// A strip coming or going moves the top of the window system's window but not the content. Where the window cannot be
+	// moved, only the recorded origin follows, so that the content is where the program saw it
+	if (error == kCGErrorNotImplemented && window->stripMoving &&
+		_CGSWindowRecordOrigin(connection(), window->cgsWindow, &asked.origin) == kCGErrorSuccess)
+	{
+		error = CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
+		// A report of the frame from before may still be on its way
+		window->staleHostFrame = before;
+		window->staleHostPending = !CGRectEqualToRect(before, asked);
+	}
 	CGSRegionRelease(region);
 
 	Rect now = *content;
@@ -4631,7 +4643,9 @@ bool _HIWindowsUpdateStrips(void)
 		// The window system's window changes with the strip, not the content: it is put where it
 		// was, and everything in the content is drawn again (it moved in the window system's window)
 
+		window->stripMoving = true;
 		applyBounds(window, &content, 0);
+		window->stripMoving = false;
 
 		Rect all = { 0, 0, content.bottom - content.top, content.right - content.left };
 		RgnHandle rect = NewRgn();
