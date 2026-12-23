@@ -998,7 +998,9 @@ static long epoll_pwait_guest(const uint64_t* x, struct emu_arm64_signals* threa
 	return result;
 }
 
-static long process_vm_readv_guest(const uint64_t* x)
+// process_vm_readv (write false) and process_vm_writev (write true) within this process: x[1] and x[3] are the guest
+// addresses of the local and the remote vectors. process_vm_writev copies from the local buffers to the remote ones.
+static long process_vm_guest(const uint64_t* x, bool write)
 {
 	if (x[5] || x[2] > IOV_MAX || x[4] > IOV_MAX)
 		return -EINVAL;
@@ -1010,13 +1012,13 @@ static long process_vm_readv_guest(const uint64_t* x)
 	struct iovec local[local_count ? local_count : 1];
 	if (!emu_arm64_vm_read(&guest_vm, x[1], local, local_count * sizeof(*local), false))
 		return -EFAULT;
-	bool has_destination = false;
+	bool has_data = false;
 	for (size_t i = 0; i < local_count; i++) {
 		if (local[i].iov_len > SSIZE_MAX)
 			return -EINVAL;
-		has_destination |= local[i].iov_len != 0;
+		has_data |= local[i].iov_len != 0;
 	}
-	if (!has_destination)
+	if (!has_data)
 		return 0;
 
 	struct iovec remote[remote_count ? remote_count : 1];
@@ -1026,7 +1028,10 @@ static long process_vm_readv_guest(const uint64_t* x)
 		if (remote[i].iov_len > SSIZE_MAX)
 			return -EINVAL;
 	}
-	return emu_arm64_vm_read_vectors(&guest_vm, local, local_count, remote, remote_count, max_rw_count());
+	// Both sides are this process, so a write is a read with the vectors' roles exchanged.
+	return write ?
+		emu_arm64_vm_read_vectors(&guest_vm, remote, remote_count, local, local_count, max_rw_count()) :
+		emu_arm64_vm_read_vectors(&guest_vm, local, local_count, remote, remote_count, max_rw_count());
 }
 
 struct arm64_exec_vector {
@@ -1726,7 +1731,9 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return result;
 	}
 	case 270: // process_vm_readv
-		return process_vm_readv_guest(x);
+		return process_vm_guest(x, false);
+	case 271: // process_vm_writev
+		return process_vm_guest(x, true);
 	case 278: { // getrandom
 		const size_t max_io = max_rw_count();
 		const size_t size = x[1] > max_io ? max_io : (size_t)x[1];
