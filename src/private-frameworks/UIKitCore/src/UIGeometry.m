@@ -37,3 +37,31 @@ NSString *NSStringFromCGSize(CGSize s)
 
 const UIEdgeInsets UIEdgeInsetsZero = {0, 0, 0, 0};
 const UIOffset UIOffsetZero = {0, 0};
+
+/* The other string conversions also use Foundation's NSGeometry format
+ * ("{x, y}", "{{x, y}, {w, h}}"), which matches what UIKit produces on a Mac
+ * Catalyst process (observed for NSStringFromCGRect and NSStringFromCGPoint). */
+NSString *NSStringFromCGPoint(CGPoint point)
+{
+    return NSStringFromPoint(NSPointFromCGPoint(point));
+}
+
+NSString *NSStringFromCGRect(CGRect rect)
+{
+    return NSStringFromRect(NSRectFromCGRect(rect));
+}
+
+CGPoint CGPointFromString(NSString *string)
+{
+    return NSPointToCGPoint(NSPointFromString(string));
+}
+
+CGSize CGSizeFromString(NSString *string)
+{
+    return NSSizeToCGSize(NSSizeFromString(string));
+}
+
+CGRect CGRectFromString(NSString *string)
+{
+    return NSRectToCGRect(NSRectFromString(string));
+}

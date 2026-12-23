@@ -42,7 +42,7 @@
 
 #import <UIKit/UIColor.h>
 #import <Foundation/NSException.h>
-#import <AppKit/NSColor.h>
+#import <UIKit/UIGraphicsContext.h>
 
 #import "UIKitPrivate.h"
 
@@ -147,6 +147,17 @@
 + (UIColor *)redColor { return [self colorWithRed:1 green:0 blue:0 alpha:1]; }
 + (UIColor *)greenColor { return [self colorWithRed:0 green:1 blue:0 alpha:1]; }
 + (UIColor *)blueColor { return [self colorWithRed:0 green:0 blue:1 alpha:1]; }
+/* The component values of the remaining fixed colors are the ones UIKit's
+ * documentation gives for each class property. */
++ (UIColor *)darkGrayColor { return [self colorWithWhite:1.0 / 3.0 alpha:1]; }
++ (UIColor *)lightGrayColor { return [self colorWithWhite:2.0 / 3.0 alpha:1]; }
++ (UIColor *)grayColor { return [self colorWithWhite:0.5 alpha:1]; }
++ (UIColor *)cyanColor { return [self colorWithRed:0 green:1 blue:1 alpha:1]; }
++ (UIColor *)yellowColor { return [self colorWithRed:1 green:1 blue:0 alpha:1]; }
++ (UIColor *)magentaColor { return [self colorWithRed:1 green:0 blue:1 alpha:1]; }
++ (UIColor *)orangeColor { return [self colorWithRed:1 green:0.5 blue:0 alpha:1]; }
++ (UIColor *)purpleColor { return [self colorWithRed:0.5 green:0 blue:0.5 alpha:1]; }
++ (UIColor *)brownColor { return [self colorWithRed:0.6 green:0.4 blue:0.2 alpha:1]; }
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha
 {
@@ -160,19 +171,26 @@
 - (CGFloat)blueComponent { return _blue; }
 - (CGFloat)alphaComponent { return _alpha; }
 
-- (NSColor *)nsColor
-{
-	return [NSColor colorWithCalibratedRed:_red green:_green blue:_blue alpha:_alpha];
-}
-
+/* Drawing goes to the current UIKit context (UIGraphicsGetCurrentContext);
+ * without one these do nothing. */
 - (void)set
 {
-	[[self nsColor] set];
+	[self setFill];
+	[self setStroke];
 }
 
 - (void)setFill
 {
-	[[self nsColor] setFill];
+	CGContextRef context = UIGraphicsGetCurrentContext();
+	if (context != NULL)
+		CGContextSetFillColorWithColor(context, [self CGColor]);
+}
+
+- (void)setStroke
+{
+	CGContextRef context = UIGraphicsGetCurrentContext();
+	if (context != NULL)
+		CGContextSetStrokeColorWithColor(context, [self CGColor]);
 }
 
 @end
