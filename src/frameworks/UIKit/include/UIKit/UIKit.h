@@ -73,5 +73,12 @@
 #import <UIKit/UIKeyCommand.h>
 #import <UIKit/UIDeferredMenuElement.h>
 #import <UIKit/UIMenuBuilder.h>
+#import <UIKit/UIInteraction.h>
+#import <UIKit/UIPointerInteraction.h>
+#import <UIKit/UIContextMenuInteraction.h>
+#import <UIKit/UIDragItem.h>
+#import <UIKit/UIDragDropSession.h>
+#import <UIKit/UIDragInteraction.h>
+#import <UIKit/UIDropInteraction.h>
 
 #endif /* UIKIT_UIKIT_H */

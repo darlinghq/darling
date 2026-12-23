@@ -150,6 +150,10 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 /* Index into +[UIMHDisplay displays] of the display showing most of the window. */
 @property (nonatomic, readonly) NSUInteger displayIndex;
 
+/* Shows a contextual menu at a point of the content and tracks it until it
+ * closes.  The chosen item's handler runs before this returns. */
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location;
+
 - (void)orderFront;
 - (void)makeKeyAndOrderFront;
 - (void)orderOut;

@@ -20,6 +20,7 @@
 #import <UIKitMacHelper/UIKitMacHelper.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import "UIMHMenuPrivate.h"
 
 @implementation UIMHPointerEvent
 @end
@@ -284,6 +285,12 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	NSScreen *screen = [_window screen];
 	NSUInteger index = screen != nil ? [[NSScreen screens] indexOfObjectIdenticalTo:screen] : NSNotFound;
 	return index == NSNotFound ? 0 : index;
+}
+
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location
+{
+	NSMenu *menu = UIMHCreateMenu(@"", items);
+	[menu popUpMenuPositioningItem:nil atLocation:NSPointFromCGPoint(location) inView:_view];
 }
 
 - (void)orderFront
