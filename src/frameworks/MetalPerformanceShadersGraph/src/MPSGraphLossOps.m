@@ -83,10 +83,10 @@
     MPSGraphTensor *weights = [self reductionSumWithTensor:labelsTensor axis:axis name:nil];
     MPSGraphTensor *scaled = [self multiplicationWithPrimaryTensor:probabilities secondaryTensor:weights name:nil];
     MPSGraphTensor *difference = [self subtractionWithPrimaryTensor:scaled secondaryTensor:labelsTensor name:nil];
-    if (reductionType != MPSGraphLossReductionTypeMean)
-        return [self multiplicationWithPrimaryTensor:gradientTensor secondaryTensor:difference name:name];
-    MPSGraphTensor *result = [self multiplicationWithPrimaryTensor:gradientTensor secondaryTensor:difference name:nil];
-    return [self divisionWithPrimaryTensor:result secondaryTensor:[self _lossSliceCount:weights] name:name];
+    // QUIRK: a mean reduction does not divide this gradient by the number of slices (the loss
+    // itself and gradientForPrimaryTensor: do). Evidence: black-box observation on macOS 27.3 arm64
+    // (tier 2), all three reduction types. Test: test_quirk_cross_entropy_gradient_mean_is_not_divided.
+    return [self multiplicationWithPrimaryTensor:gradientTensor secondaryTensor:difference name:name];
 }
 
 @end
