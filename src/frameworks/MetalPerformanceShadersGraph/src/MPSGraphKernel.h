@@ -94,6 +94,9 @@ typedef NS_OPTIONS(uint32_t, MPSGraphKernelFlags) {
     MPSGraphKernelSideEffect = 1u << 2,
     // The operation has no implementation of its own: its tensor must be fed (placeholder).
     MPSGraphKernelMustBeFed = 1u << 3,
+    // The outputs' shapes are only known once the operation has run (control flow, calls): the
+    // engine allocates nothing and encode fills in each output's type and buffer itself.
+    MPSGraphKernelDynamicOutputs = 1u << 4,
 };
 
 typedef struct MPSGraphKernel {
@@ -203,6 +206,8 @@ __attribute__((visibility("hidden")))
     id<MTLCommandBuffer> _commandBuffer;
     id<MTLComputeCommandEncoder> _computeEncoder;
     NSMutableArray *_retainedObjects;
+    BOOL _ownsCommandBuffer;
+    id _runContext; // not retained: the run owns both
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device commandBuffer:(id<MTLCommandBuffer>)commandBuffer;
 - (id<MTLDevice>)device;
@@ -215,6 +220,15 @@ __attribute__((visibility("hidden")))
 - (nullable id<MTLBuffer>)bufferWithLength:(NSUInteger)length;
 - (void)retainUntilCompleted:(id)object;
 - (NSArray *)retainedObjects;
+// Set when the run made the command buffer itself, so that it may commit it and take another.
+- (void)setOwnsCommandBuffer:(BOOL)owns;
+- (id<MTLCommandBuffer>)currentCommandBuffer;
+// Submits what has been encoded, waits for it and goes on in a new command buffer, so that the CPU
+// can read results (predicates, loop bounds). Needs a command buffer the run owns, or an
+// MPSCommandBuffer.
+- (BOOL)commitAndWait:(NSError **)error;
+- (void)setRunContext:(nullable id)context;
+- (nullable id)runContext;
 @end
 
 // Compiles (once per device and source) and dispatches a 1-D kernel: bindings at buffer indices

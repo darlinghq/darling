@@ -21,6 +21,7 @@
 
 #import "MPSGraphKernel.h"
 #import <MetalPerformanceShadersGraph/MPSGraphMemoryOps.h>
+#import <MetalPerformanceShaders/MPSCommandBuffer.h>
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -468,6 +469,53 @@ MPSGraphTensor *MPSGraphInvalidOutput(MPSGraphOperation *op)
 - (NSArray *)retainedObjects
 {
     return _retainedObjects;
+}
+
+- (void)setOwnsCommandBuffer:(BOOL)owns
+{
+    _ownsCommandBuffer = owns;
+}
+
+- (id<MTLCommandBuffer>)currentCommandBuffer
+{
+    return _commandBuffer;
+}
+
+- (BOOL)commitAndWait:(NSError **)error
+{
+    [self endEncoding];
+    id<MTLCommandBuffer> submitted = nil;
+    if ([(id)_commandBuffer respondsToSelector:@selector(commitAndContinue)]) {
+        MPSCommandBuffer *wrapper = (MPSCommandBuffer *)_commandBuffer;
+        submitted = [[(id)wrapper.commandBuffer retain] autorelease];
+        [wrapper commitAndContinue];
+        if (wrapper.commandBuffer == submitted)
+            return fail(error, MPSGraphMakeError(@"the command queue gave no command buffer to continue with"));
+    } else if (_ownsCommandBuffer) {
+        id<MTLCommandBuffer> next = [[_commandBuffer commandQueue] commandBuffer];
+        if (next == nil)
+            return fail(error, MPSGraphMakeError(@"the command queue gave no command buffer to continue with"));
+        submitted = [[(id)_commandBuffer retain] autorelease];
+        [submitted commit];
+        [(id)_commandBuffer release];
+        _commandBuffer = [(id)next retain];
+    } else {
+        return fail(error, MPSGraphMakeError(@"an operation that needs results on the CPU can only be encoded into an MPSCommandBuffer"));
+    }
+    [submitted waitUntilCompleted];
+    if (submitted.status == MTLCommandBufferStatusError)
+        return fail(error, submitted.error ?: MPSGraphMakeError(@"the command buffer failed"));
+    return YES;
+}
+
+- (void)setRunContext:(id)context
+{
+    _runContext = context;
+}
+
+- (id)runContext
+{
+    return _runContext;
 }
 
 @end
