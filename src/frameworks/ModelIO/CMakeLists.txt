@@ -32,6 +32,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(ModelIO
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/ModelIO"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(ModelIO

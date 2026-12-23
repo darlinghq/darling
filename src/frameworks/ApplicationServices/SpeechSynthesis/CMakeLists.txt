@@ -23,8 +23,10 @@ add_framework(SpeechSynthesis
 
     DEPENDENCIES
         system
+        CoreFoundation
+        CoreServices
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(SpeechSynthesis PARENT ApplicationServices SOURCES src/SpeechSynthesis.c)
+	darling_ppc_framework(SpeechSynthesis PARENT ApplicationServices SOURCES src/SpeechSynthesis.c LIBRARIES CoreFoundation CoreServices)
 endif ()
