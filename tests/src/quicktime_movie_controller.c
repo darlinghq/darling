@@ -95,18 +95,19 @@ static void fixture(void)
     close_atom(m);
 }
 
-static int filter_calls, last_action;
+static int filter_calls, last_action, stops;
 static Boolean swallow_play;
 
 static Boolean filter(MovieController mc, short action, void *params,
                       long refCon)
 {
     (void)mc;
-    (void)params;
     if (refCon != 42)
         return false;
     ++filter_calls;
     last_action = action;
+    if (action == mcActionPlay && !params)
+        ++stops;
     return swallow_play && action == mcActionPlay;
 }
 
@@ -226,6 +227,24 @@ int main(void)
     CHECK(filter_calls == 1 && last_action == mcActionPlay);
     swallow_play = false;
     CHECK(rate_of(mc) == 0);
+
+    /* The end of a movie that does not loop: the controller stops it with
+     * mcActionPlay of rate 0, which the filter sees, and may take over. */
+    CHECK(MCDoAction(mc, mcActionSetLooping, (void *)0) == noErr);
+    record.value.lo = DURATION - 30;
+    CHECK(MCDoAction(mc, mcActionGoToTime, &record) == noErr);
+    CHECK(MCDoAction(mc, mcActionPlay, (void *)0x10000) == noErr);
+    stops = 0;
+    swallow_play = true;
+    usleep(200000);
+    CHECK(MCIdle(mc) == noErr);
+    CHECK(stops == 1 && rate_of(mc) != 0);
+    swallow_play = false;
+    CHECK(MCIdle(mc) == noErr);
+    CHECK(stops == 2 && rate_of(mc) == 0);
+    CHECK(MCIdle(mc) == noErr);
+    CHECK(stops == 2);
+
     CHECK(MCSetActionFilterWithRefCon(mc, NULL, 0) == noErr);
     DisposeMCActionFilterWithRefConUPP(upp);
 

@@ -302,7 +302,12 @@ action_filter:
 	bne 7f
 	move.l 8(sp),a0
 	move.l 8(a0),G_RECORD + R_SCALE(a5)
-7:	moveq #0,d0
+7:	cmp.w #8,12(sp)			| mcActionPlay with rate 0: the movie reached its end
+	bne 71f
+	tst.l 8(sp)
+	bne 71f
+	move.w #1,G_RECORD + R_ENDED(a5)
+71:	moveq #0,d0
 	cmp.w #14,12(sp)		| mcActionSetVolume
 	seq d0
 	and.b #1,d0

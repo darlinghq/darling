@@ -241,6 +241,9 @@ static void refresh(struct qt_controller *c)
         draw(c);
 }
 
+static ComponentResult do_action(MovieController mc, short action,
+                                 void *params);
+
 /* Let the movie run, and handle the end of it. */
 static void service(struct qt_controller *c)
 {
@@ -257,7 +260,21 @@ static void service(struct qt_controller *c)
                 SetMovieTimeValue(movie,
                                   rate > 0 ? 0 : GetMovieDuration(movie));
             } else {
-                SetMovieRate(movie, 0);
+                /* QUIRK: a movie that reaches its end is stopped by the
+                 * controller sending itself mcActionPlay with rate 0, which
+                 * the application's action filter sees first. The
+                 * QuickTime documentation does not say so. Evidence:
+                 * black-box observation of a filter around MCIdle on Mac OS
+                 * X 10.14.4 (tier 2). A 68k program waits for this action to
+                 * leave its movie. Tests: quicktime_movie_controller (the end
+                 * of the movie), tests/m68k-classic/qtplay1. */
+                MovieController mc = c->instance;
+
+                do_action(mc, mcActionPlay, (void *)0);
+                /* The filter may have disposed of the controller. */
+                c = lookup(mc);
+                if (!c)
+                    return;
             }
         }
     }
