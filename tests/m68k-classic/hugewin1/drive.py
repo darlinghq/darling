@@ -7,8 +7,8 @@
 
 MODE is x11 (the X server in $DISPLAY, ImageMagick's import) or wayland ($WAYLAND_DISPLAY, $XDG_RUNTIME_DIR, grim and the headless sway of
 $SWAYSOCK). The fixture makes a plain window of -8000, -8000, 8000, 8000, draws nothing in it and writes a black bar of 80 x 40 pixels
-straight into the screen's memory; the bar must show on the host's screen as a block of black pixels with white around it (the program's
-screen is white where nothing is drawn). Prints "OK ..." and "FAIL ..." lines for check_result.py, and keeps the shot as APPDIR/shot.png.
+straight into the screen's memory; the bar must show on the host's screen, once, as a block of black pixels with white around it (the
+program's screen is white where nothing is drawn). Prints "OK ..." and "FAIL ..." lines for check_result.py, and keeps the shot as APPDIR/shot.png.
 Needs python3 with PIL."""
 import io
 import os
@@ -38,12 +38,13 @@ def shoot(mode):
     return Image.open(io.BytesIO(subprocess.run(cmd, capture_output=True, timeout=60).stdout)).convert("L")
 
 
-def find_bar(image):
-    """The place of a block of BAR_W x BAR_H black pixels with white pixels all around it (8 pixels on each side), or None"""
+def find_bars(image):
+    """The places of the blocks of BAR_W x BAR_H black pixels with white pixels all around them (8 pixels on each side)"""
     w, h = image.size
     data = image.tobytes()
     dark = lambda x, y: data[y * w + x] < 64
     light = lambda x, y: data[y * w + x] > 192
+    found = []
     for y in range(8, h - BAR_H - 8):
         row = data[y * w:(y + 1) * w]
         x = 8
@@ -52,24 +53,10 @@ def find_bar(image):
                 if all(dark(x + i, y + j) for i in range(0, BAR_W, 4) for j in range(0, BAR_H, 4)) and all(
                         light(x + i, y - 4) and light(x + i, y + BAR_H + 4) for i in range(0, BAR_W, 8)) and all(
                         light(x - 4, y + j) and light(x + BAR_W + 4, y + j) for j in range(0, BAR_H, 8)):
-                    return x, y
+                    if not any(abs(x - fx) < BAR_W and abs(y - fy) < BAR_H for fx, fy in found):
+                        found.append((x, y))
             x += 1
-    return None
-
-
-def stray_dark(image, where):
-    """The number of dark pixels of the screen outside the bar at `where` (and a margin of 4 pixels around it): the program's windows show
-    the screen's memory, so the bar shows once; a second surface of the window system with a copy of the screen shows it a second time"""
-    w, h = image.size
-    x0, y0 = where
-    count = 0
-    data = image.tobytes()
-    for y in range(h):
-        row = data[y * w:(y + 1) * w]
-        if y0 - 4 <= y < y0 + BAR_H + 4:
-            row = row[:max(x0 - 4, 0)] + row[min(x0 + BAR_W + 4, w):]
-        count += sum(1 for v in row if v < 64)
-    return count
+    return found
 
 
 def main():
@@ -101,12 +88,13 @@ def main():
             time.sleep(6)  # the window system has had time to show what the application wrote
             image = shoot(mode)
             image.save(os.path.join(appdir, "shot.png"))
-            where = find_bar(image)
+            bars = find_bars(image)
+            where = bars[0] if bars else None
             print(("OK" if where else "FAIL") + " the bar written to the screen's memory shows on the host's screen (%s)" % ("at %d,%d" % where if where else "not found, a window of the program covers it"))
             if where:
-                stray = stray_dark(image, where)
-                print(("OK" if stray < 64 else "FAIL") + " the screen's memory is shown by the program's windows only (%d dark pixels outside the bar%s)" % (
-                    stray, "" if stray < 64 else ": a second surface shows a copy of the screen"))
+                # The host's background can be of any colour, so only a second bar tells of a second surface
+                print(("OK" if len(bars) == 1 else "FAIL") + " the screen's memory is shown by the program's windows only (the bar is shown %d time%s%s)" % (
+                    len(bars), "" if len(bars) == 1 else "s", "" if len(bars) == 1 else ": a second surface shows a copy of the screen"))
     finally:
         try:
             guest.wait(timeout=int(os.environ.get("HOLD_WAIT", "200")))
