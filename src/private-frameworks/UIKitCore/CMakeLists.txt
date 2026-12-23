@@ -97,6 +97,7 @@ add_framework(UIKitCore
         src/UIStoryboard.m
         src/UIStoryboardArchiveClasses.m
         src/UIViewController+Storyboard.m
+        src/UIApplicationStoryboard.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
