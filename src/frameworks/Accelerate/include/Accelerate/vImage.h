@@ -1278,6 +1278,36 @@ VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toRGB16F(const vImage_Buffer *re
 VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB16F(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
 
+// ---- Perspective warps: (x', y') = ((a x + c y + tx) / w, (b x + d y + ty) / w), w = vx x + vy y + v.
+// The spelling of the type is Apple's (developer.apple.com/documentation/accelerate/vimage_perpsectivetransform).
+typedef struct vImage_PerpsectiveTransform {
+    float a, b, c, d, tx, ty, vx, vy, v;
+} vImage_PerpsectiveTransform;
+typedef int32_t vImage_WarpInterpolation;
+enum { kvImageInterpolationNearest = 0, kvImageInterpolationLinear = 1 };
+
+// The points are the corners in order around the quadrilateral.
+VIMAGE_PF vImage_Error vImageGetPerspectiveWarp(const float srcPoints[4][2], const float destPoints[4][2],
+    vImage_PerpsectiveTransform *transform, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_ARGB_16F backColor, vImage_Flags flags);
+
 #ifdef __cplusplus
 }
 #endif

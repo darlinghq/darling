@@ -22,6 +22,7 @@ add_framework(vImage
         src/vImageResampling.c
         src/vImageScale.c
         src/vImageOps.c
+        src/vImagePerspective.c
         src/vImageRotate90.c
         src/vImageMorphology.c
         src/vImageYpCbCr.c
