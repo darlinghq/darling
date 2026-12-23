@@ -406,6 +406,7 @@ if (TARGET_ARM64)
 endif()
 
 include(darling_lib)
+include(darling_stub_pch)
 include(darling_static_lib)
 include(darling_bundle)
 include(darling_prefpane)
@@ -783,6 +784,7 @@ darling_add_unit(vim external/vim)
 add_subdirectory(tools)
 
 # these have their own component checks on a per-framework basis
+darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 
