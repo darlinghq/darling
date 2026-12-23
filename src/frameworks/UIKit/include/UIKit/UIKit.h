@@ -79,4 +79,14 @@
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
 
+/* Gesture recognizers. */
+#import <UIKit/UIGestureRecognizer.h>
+#import <UIKit/UITapGestureRecognizer.h>
+#import <UIKit/UILongPressGestureRecognizer.h>
+#import <UIKit/UIPanGestureRecognizer.h>
+#import <UIKit/UIPinchGestureRecognizer.h>
+#import <UIKit/UIRotationGestureRecognizer.h>
+#import <UIKit/UISwipeGestureRecognizer.h>
+#import <UIKit/UIHoverGestureRecognizer.h>
+
 #endif /* UIKIT_UIKIT_H */

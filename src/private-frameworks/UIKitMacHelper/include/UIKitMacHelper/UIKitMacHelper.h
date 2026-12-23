@@ -106,6 +106,12 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
 /* A key binding or Edit menu command, named by its AppKit selector. */
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
+/* The pointer left the window with no button held. */
+- (void)hostWindow:(UIMHHostWindow *)window pointerExitedAt:(CGPoint)location;
+/* A trackpad magnification (delta is a fraction) or rotation (counterclockwise
+ * degrees).  The phase is Down, Dragged, Up or Cancelled. */
+- (void)hostWindow:(UIMHHostWindow *)window transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
