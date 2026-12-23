@@ -30,6 +30,7 @@
 // An op category that adds a generator should add its variants here.
 
 #include "MPSGraphMSL.h"
+#include "MPSGraphFlowMSL.h"
 #include "MPSGraphImageMSL.h"
 #include "MPSGraphIndexMSL.h"
 
@@ -168,6 +169,28 @@ int main(int argc, char **argv)
         snprintf(name, sizeof(name), "matmul_%s", types[i].name);
         emit(dir, name, MPSGraphMSLMatMul(types[i].type, types[i].type, types[i].type));
     }
+    // Fourier transforms, sparse tensors and RNNs
+    static const struct { const char *name; uint32_t in, out; } transforms[] = {
+        { "f32_c32", MPSGraphDTFloat32, MPSGraphDTComplexFloat32 },
+        { "f16_c16", MPSGraphDTFloat16, MPSGraphDTComplexFloat16 },
+        { "c32_c32", MPSGraphDTComplexFloat32, MPSGraphDTComplexFloat32 },
+        { "c16_c16", MPSGraphDTComplexFloat16, MPSGraphDTComplexFloat16 },
+        { "c32_f32", MPSGraphDTComplexFloat32, MPSGraphDTFloat32 },
+        { "c16_f16", MPSGraphDTComplexFloat16, MPSGraphDTFloat16 },
+    };
+    for (size_t i = 0; i < sizeof(transforms) / sizeof(transforms[0]); i++) {
+        snprintf(name, sizeof(name), "dft_%s", transforms[i].name);
+        emit(dir, name, MPSGraphMSLDFT(transforms[i].in, transforms[i].out));
+    }
+    emit(dir, "copy_c32_c32", MPSGraphMSLCopy(MPSGraphDTComplexFloat32, MPSGraphDTComplexFloat32));
+    emit(dir, "copy_c16_c16", MPSGraphMSLCopy(MPSGraphDTComplexFloat16, MPSGraphDTComplexFloat16));
+    for (size_t i = 0; i < NTYPES; i++) {
+        snprintf(name, sizeof(name), "sparse_%s", types[i].name);
+        emit(dir, name, MPSGraphMSLSparseScatter(types[i].type));
+    }
+    emit(dir, "rnn_forward", MPSGraphMSLRNNForward());
+    emit(dir, "rnn_backward", MPSGraphMSLRNNBackward());
+    emit(dir, "rnn_weights", MPSGraphMSLRNNWeights());
     // image operations: floating-point types, and every type for padding
     // (not bfloat16: mslc has no bfloat type yet)
     for (size_t i = 0; i < 2; i++) {

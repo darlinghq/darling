@@ -39,6 +39,8 @@ char *MPSGraphMSLReduce(MPSGraphReduceOp op, uint32_t inputType, uint32_t output
     const char *identity = "CT(0)";
     const char *combine = NULL;
     int argument = 0;
+    if (computeType == NULL)
+        return NULL;
     switch (op) {
         case MPSGraphReduceSum: combine = "acc = acc + v;"; break;
         case MPSGraphReduceProduct: combine = "acc = acc * v;"; identity = "CT(1)"; break;

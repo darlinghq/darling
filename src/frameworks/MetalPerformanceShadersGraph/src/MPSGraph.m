@@ -421,7 +421,16 @@
                          targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
                     compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
 {
-    NSArray<MPSGraphTensor *> *feedTensors = feeds != nil ? [feeds allKeys] : [NSArray array];
+    // feedTensors, the order inputs are passed in, follows the order the placeholders were made in
+    NSMutableArray<MPSGraphTensor *> *feedTensors = [NSMutableArray array];
+    for (MPSGraphTensor *placeholder in self.placeholderTensors) {
+        if (feeds[placeholder] != nil)
+            [feedTensors addObject:placeholder];
+    }
+    for (MPSGraphTensor *tensor in feeds) {
+        if ([feedTensors indexOfObjectIdenticalTo:tensor] == NSNotFound)
+            [feedTensors addObject:tensor];
+    }
     MPSGraphExecutable *executable = [[[MPSGraphExecutable alloc] _initWithDevice:device
                                                                       feedTensors:feedTensors
                                                                     targetTensors:targetTensors
@@ -452,6 +461,7 @@ static MPSGraphRunRequest requestWithDescriptor(MPSGraphTensorDataDictionary *fe
         request.waitUntilCompleted = descriptor.waitUntilCompleted;
         request.waitEvents = MPSGraphEventPairs([descriptor _waitEvents]);
         request.signalEvents = MPSGraphEventPairs([descriptor _signalEvents]);
+        request.callables = descriptor.compilationDescriptor.callables;
     }
     return request;
 }
