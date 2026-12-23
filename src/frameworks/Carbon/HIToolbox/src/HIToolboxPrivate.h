@@ -32,8 +32,16 @@
 extern "C" {
 #endif
 
+// The space on each side of a menu title's label
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished);
+
 // The RGBA of a text color (kThemeTextColor*), as HIThemeSetTextFill() sets it; paramErr for an index outside the enum
 OSStatus _HIThemeTextColorRGBA(ThemeTextColor inColor, CGFloat outRGBA[4]);
+// HIThemeDrawTextBox with a chosen text color (NULL: the context's fill color) and wrap width (0: one line). The info is a
+// HIThemeTextInfo (HITheme.h).
+struct HIThemeTextInfo;
+OSStatus _HIThemeDrawTextBoxWithColor(CFTypeRef inString, const CGRect *inBounds, struct HIThemeTextInfo *inTextInfo,
+	CGContextRef inContext, UInt32 inOrientation, CGColorRef inColor, CGFloat inWrapWidth);
 
 typedef Boolean (*HIEventMatchProc)(EventRef event, void* info);
 
@@ -149,6 +157,7 @@ typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefP
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
+void _HIWindowClearClassic(WindowRef window);
 
 // The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
 // not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID

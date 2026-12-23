@@ -220,7 +220,11 @@ enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, st
    that no name keeps present shares _Unimplemented's address (classic_tb_set_traps does that). */
 const struct classic_tb_trap *classic_trap_list(size_t *count)
 {
-	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0]];
+	/* One more than the generated list: the Cursor Device Manager's dispatcher, _CursorDeviceDispatch ($AADB, Toolbox slot $2DB).
+	   A PowerPC program calls the manager's routines through InterfaceLib (HIToolbox has them), after comparing the trap's address
+	   with _Unimplemented's, as the Cursor Device Manager's documentation asks. It is in this list only: the 68k tables above keep
+	   the slot absent, as no 68k dispatcher serves it. */
+	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0] + 1];
 	static int made;
 	size_t i;
 
@@ -231,6 +235,7 @@ const struct classic_tb_trap *classic_trap_list(size_t *count)
 			list[i] = (struct classic_tb_trap){ t->name, (uint16_t)t->index, (uint8_t)(t->toolbox != 0),
 				(uint8_t)(rank_of(t->status) > 0) };
 		}
+		list[i] = (struct classic_tb_trap){ "CursorDeviceDispatch", 0x2DB, 1, 1 };
 		made = 1;
 	}
 	*count = sizeof list / sizeof list[0];

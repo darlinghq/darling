@@ -10,6 +10,8 @@
 # system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland).
 #
 #   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68000 (24-bit addressing), 68030 (default), ...
+#   IDLE1_SLEEP         the sleep of each WaitNextEvent in ticks (default 30); the program runs for 30 seconds of them
+#   IDLE1_POLLS         calls of GetMouse, PtInRect, FrontWindow and SetCursor before each WaitNextEvent (default 0)
 #   IDLE1_MAX_PERCENT   the most processor time that passes, in percent of one processor (default 8)
 #   M68K_TC_PREFIX      the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL, with the measured percentage.
@@ -20,8 +22,9 @@ MODEL=${2:-68030}
 MAX=${IDLE1_MAX_PERCENT:-8}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
-# 60 passes of half a second: 30 seconds of waiting, of which the middle ten are measured
-PASSES=60 SLEEP_TICKS=30 "$HERE/build.sh" "$WORK" > /dev/null
+# 30 seconds of waiting (60 passes at the default sleep of half a second), of which the middle ten are measured
+SLEEP=${IDLE1_SLEEP:-30}
+PASSES=$((1800 / SLEEP)) SLEEP_TICKS=$SLEEP POLLS=${IDLE1_POLLS:-0} "$HERE/build.sh" "$WORK" > /dev/null
 ENVV=(DARLING_M68K_MODEL=$MODEL)
 for v in DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR DARLING_APPKIT_BACKEND; do [ -n "${!v:-}" ] && ENVV+=("$v=${!v}"); done
 set +e

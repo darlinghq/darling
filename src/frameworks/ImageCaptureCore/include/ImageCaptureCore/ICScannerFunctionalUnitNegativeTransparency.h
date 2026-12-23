@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerFunctionalUnitNegativeTransparency_H_
+#define _ICScannerFunctionalUnitNegativeTransparency_H_
 
-@interface ICScannerFunctionalUnitNegativeTransparency : NSObject
+#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
 
+@interface ICScannerFunctionalUnitNegativeTransparency : ICScannerFunctionalUnit
 @end
+
+#endif

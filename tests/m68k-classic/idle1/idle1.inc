@@ -11,9 +11,16 @@
 	.set _TEInit, 0xA9CC
 	.set _InitDialogs, 0xA97B
 	.set _WaitNextEvent, 0xA860
+	.set _GetMouse, 0xA972
+	.set _PtInRect, 0xA8AD
+	.set _FrontWindow, 0xA924
+	.set _SetCursor, 0xA851
 
 	.ifndef PASSES
 	.set PASSES, 40
+	.endif
+	.ifndef POLLS
+	.set POLLS, 0
 	.endif
 	.ifndef SLEEP_TICKS
 	.set SLEEP_TICKS, 30
@@ -27,6 +34,9 @@
 
 | The A5 world: the QuickDraw globals end with thePort at -4(A5) (Imaging With QuickDraw, Table 2-1).
 	.set G_QD_THEPORT, -4
+	.set G_QD_ARROW, -108		| qd.arrow, a Cursor of 68 bytes
 	.set G_EVENT, -192		| an EventRecord, 16 bytes
+	.set G_POINT, -200		| a Point
+	.set G_RECT, -216		| a Rect, 8 bytes
 	.set BELOW_A5, 256
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH

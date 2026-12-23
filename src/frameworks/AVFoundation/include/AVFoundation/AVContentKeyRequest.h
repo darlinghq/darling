@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVContentKeyRequestRetryReason;
+
+extern NSString * const AVContentKeyRequestProtocolVersionsKey API_AVAILABLE(macos(10.12.4));
+extern NSString * const AVContentKeyRequestRandomDeviceIdentifierSeedKey API_AVAILABLE(macos(26.0));
+extern NSString * const AVContentKeyRequestRequiresValidationDataInSecureTokenKey API_AVAILABLE(macos(10.15));
+extern AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonReceivedObsoleteContentKey API_AVAILABLE(macos(10.12.4));
+extern AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonReceivedResponseWithExpiredLease API_AVAILABLE(macos(10.12.4));
+extern AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonTimedOut API_AVAILABLE(macos(10.12.4));
+extern NSString * const AVContentKeyRequestShouldRandomizeDeviceIdentifierKey API_AVAILABLE(macos(26.0));
+
 @interface AVContentKeyRequest : NSObject
 
 @end

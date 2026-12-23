@@ -30,3 +30,9 @@ NSString * const CNContactUrlAddressesKey = @"urlAddresses";
 NSString * const CNContactRelationsKey = @"contactRelations";
 NSString * const CNContactSocialProfilesKey = @"socialProfiles";
 NSString * const CNContactInstantMessageAddressesKey = @"instantMessageAddresses";
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts the notification yet.
+// Test: tests/src/contacts_constants.m
+NSString * const CNContactIdentifierKey = @"identifier";
+NSString * const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";

@@ -86,6 +86,7 @@ extern const CFStringRef _kLSBundlePathKey;
 extern const CFStringRef _kLSApplicationTypeKey;
 
 extern const CFStringRef _kLSASNKey;
+extern const CFStringRef _kLSParentASNKey;
 
 extern const CFStringRef _kLSApplicationForegroundTypeKey;
 extern const CFStringRef _kLSApplicationBackgroundOnlyTypeKey;

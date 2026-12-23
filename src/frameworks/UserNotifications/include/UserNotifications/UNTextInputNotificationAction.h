@@ -34,6 +34,13 @@
                 textInputButtonTitle:(NSString *)textInputButtonTitle
                 textInputPlaceholder:(NSString *)textInputPlaceholder;
 
++ (instancetype)actionWithIdentifier:(NSString *)identifier
+                               title:(NSString *)title
+                             options:(UNNotificationActionOptions)options
+                                icon:(UNNotificationActionIcon *)icon
+                textInputButtonTitle:(NSString *)textInputButtonTitle
+                textInputPlaceholder:(NSString *)textInputPlaceholder;
+
 @property(readonly, copy) NSString *textInputButtonTitle;
 @property(readonly, copy) NSString *textInputPlaceholder;
 

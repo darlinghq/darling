@@ -46,7 +46,19 @@ int main(void)
 	cursor.hotSpot.h = 3;
 	cursor.hotSpot.v = 4;
 	SetCursor(&cursor);
+	// The same cursor again, the same record with other pixels in it, and the first pixels once more: each takes effect without
+	// an error (the last cursor made is kept and used again while the record says the same)
+	SetCursor(&cursor);
+	expect("the same cursor again", QDError() == noErr);
+	cursor.data[0] = (short) ~cursor.data[0];
+	SetCursor(&cursor);
+	cursor.hotSpot.h = 5;
+	SetCursor(&cursor);
+	cursor.data[0] = (short) ~cursor.data[0];
+	SetCursor(&cursor);
+	expect("changed pixels and hot spot", QDError() == noErr);
 	InitCursor();
+	SetCursor(&cursor);
 	expect("GetCursor of a cursor that has no resource", GetCursor(31000) == NULL);
 	expect("the struct Cursor is 68 bytes", sizeof(Cursor) == 68);
 #endif

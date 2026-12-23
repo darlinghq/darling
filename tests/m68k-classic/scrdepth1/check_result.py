@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Lubos Dolezel
 """Checks a run of the screen depth fixture scrdepth1: usage check_result.py RESULT LOG CASE DEPTH LINE EXIT_STATUS WIDTH HEIGHT.
 The main screen has DEPTH bits per pixel after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
-pixel map; the launcher's output has the one line of an Automatic depth that LINE names (bw: black and white for no colour resources and no SIZE
-resource; size, ppat, pict2: 256 colours for that reason) or none (LINE none: a setting decided).
+pixel map; the launcher's output has the one line of an Automatic depth that LINE names (bw: black and white for no colour resources (a SIZE resource
+does not count); ppat, pict2: 256 colours for that reason) or none (LINE none: a setting decided).
 Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
@@ -44,8 +44,7 @@ else:
         bad.append("the row size %d is too small for %d pixels of %d bits" % (pm_row, right, want))
 notes = [l for l in text.splitlines() if l.startswith("classic: \"scrdepth1\"")]
 expect = {
-    "bw": "black-and-white screen because it has no colour resources and no SIZE resource",
-    "size": "256-colour screen because it has a SIZE resource",
+    "bw": "black-and-white screen because it has no colour resources",
     "ppat": "256-colour screen because it has colour resources (ppat)",
     "pict2": "256-colour screen because it has colour resources (version 2 PICT)",
 }

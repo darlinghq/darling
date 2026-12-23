@@ -32,6 +32,7 @@
 #include <HIToolbox/CarbonEvents.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
+#include <AE/AE.h>
 #include <AE/AEDataModel.h>
 #include <CoreGraphics/CGEvent.h>
 #include <CoreGraphics/CGEventSource.h>

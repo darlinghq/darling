@@ -51,6 +51,9 @@
 #import <SkyLight/SLSecureCursorAssertionManager.h>
 #import <SkyLight/SLSessionOwner.h>
 
+extern const uint32_t kSLSCaptureExtendedRange;
+extern const uint32_t kSLSCapturePrioritizeCaptureRectCenter;
+
 void* SLAcquireDisplayFadeReservation(void);
 void* SLAssociateMouseAndMouseCursorPosition(void);
 void* SLBeginDisplayConfiguration(void);

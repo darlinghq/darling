@@ -44,13 +44,14 @@ typedef struct ComponentParameters
 #if __LP64__
 	UInt32 padding;
 #endif
+	// paramSize: the bytes of the arguments, without the ComponentInstance
 	// 64-bit platforms:
 	// params[0] is ComponentInstance
 	// params[1+] are arguments
 	//
 	// 32-bit platforms
-	// params[last] is ComponentInstance
-	// params[-last] are arguments in reverse order
+	// params[0 .. paramSize/4 - 1] are arguments in reverse order
+	// params[paramSize/4] is ComponentInstance
 	long params[1];
 } ComponentParameters;
 

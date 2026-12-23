@@ -25,7 +25,14 @@
 
 - (instancetype)initWithRenderBlock:(AVAudioSourceNodeRenderBlock)block
 {
-	return [self initWithFormat:AVAudioDefaultStereoFormat(48000.0) renderBlock:block];
+	if ((self = [self initWithFormat:AVAudioDefaultStereoFormat(48000.0) renderBlock:block]))
+	{
+		// No format was given: the block renders in the format the node is connected with.
+		AVAudioNodeImpl *impl = AVAudioNodeGetImpl(self);
+		[impl->blockFormat release];
+		impl->blockFormat = nil;
+	}
+	return self;
 }
 
 - (instancetype)initWithFormat:(AVAudioFormat *)format renderBlock:(AVAudioSourceNodeRenderBlock)block
@@ -50,6 +57,7 @@
 		[self release];
 		return nil;
 	}
+	impl->blockFormat = [format retain];
 	AVAudioNodeSetFormat(self, NO, 0, format);
 	return self;
 }

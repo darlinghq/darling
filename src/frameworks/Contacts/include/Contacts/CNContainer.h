@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const CNContainerIdentifierKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNContainerNameKey API_AVAILABLE(macos(10.11));
+extern NSString * const CNContainerTypeKey API_AVAILABLE(macos(10.11));
+
 @interface CNContainer : NSObject
 
 @end

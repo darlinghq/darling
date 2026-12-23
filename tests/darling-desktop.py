@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Darling Developers
 """Host-side tests for the desktop integration (src/desktop-integration).
 
-Usage: darling-desktop.py <script> <mime xml> <binary desktop> <bundle desktop> <install prefix>
+Usage: darling-desktop.py <script> <mime xml> <binary desktop> <bundle desktop> <install bindir>
 
 Runs the installed host helper against a stand-in launcher returning LaunchServices snapshots,
 and checks reconciliation and launch arguments. Where the host has the
@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 SCRIPT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 MIME_XML = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 DESKTOPS = [Path(path).resolve() for path in sys.argv[3:5]] if len(sys.argv) > 4 else []
-PREFIX = sys.argv[5] if len(sys.argv) > 5 else None
+BINDIR = sys.argv[5] if len(sys.argv) > 5 else None
 
 
 def desktop_exec_args(value):
@@ -190,9 +190,9 @@ else:
         binary = entry_values(DESKTOPS[0])
         bundle = entry_values(DESKTOPS[1])
         self.assertEqual(binary["MimeType"], "application/x-mach-binary;")
-        self.assertEqual(desktop_exec_args(binary["Exec"]), [PREFIX + "/bin/darling", "%f"])
+        self.assertEqual(desktop_exec_args(binary["Exec"]), [BINDIR + "/darling", "%f"])
         self.assertEqual(bundle["MimeType"], "application/x-apple-app-bundle;")
-        self.assertEqual(desktop_exec_args(bundle["Exec"]), [PREFIX + "/bin/darling", "open", "%f"])
+        self.assertEqual(desktop_exec_args(bundle["Exec"]), [BINDIR + "/darling", "open", "%f"])
 
     def test_desktop_files_validate(self):
         validator = shutil.which("desktop-file-validate")
@@ -291,6 +291,6 @@ else:
 
 
 if __name__ == "__main__":
-    if any(item is None for item in (SCRIPT, MIME_XML, PREFIX)) or len(DESKTOPS) != 2:
+    if any(item is None for item in (SCRIPT, MIME_XML, BINDIR)) or len(DESKTOPS) != 2:
         sys.exit(__doc__)
     unittest.main(argv=sys.argv[:1])

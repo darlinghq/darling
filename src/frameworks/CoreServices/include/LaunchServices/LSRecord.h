@@ -25,7 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Record classes of the LaunchServices database. They are not in the macOS SDK (Apple callers may send selectors these
 // lack); here a record is read from the bundle on disk: it is made for a bundle that exists, and its values are those of
-// the bundle's Info.plist.
+// the bundle's Info.plist. Include this header for them: the LaunchServices umbrella leaves it out, because it imports
+// Foundation, whose headers import CoreServices.
 
 @interface LSRecord : NSObject <NSSecureCoding, NSCopying>
 {

@@ -17,18 +17,25 @@
 #define XBSZ 4 * 1024
 #define ZBSZ 1024 * XBSZ
 
-static inline void xar_read(char *buffer, uint32_t size, xar_stream *stream) {
+// Returns 0 if the stream had already ended, so that nothing was read
+static inline int xar_read_or_end(char *buffer, uint32_t size, xar_stream *stream) {
     stream->next_out = buffer;
     stream->avail_out = size;
-    while (stream->avail_out)
-        err(xar_extract_tostream(stream) != XAR_STREAM_OK, "XAR extraction failure");
+    while (stream->avail_out) {
+        int32_t status = xar_extract_tostream(stream);
+        if (status == XAR_STREAM_END && stream->avail_out == size)
+            return 0;
+        err(status != XAR_STREAM_OK, "XAR extraction failure");
+    }
+    return 1;
 }
 
-static inline size_t cpio_out(char *buffer, size_t size) {
-    size_t c = 0;
-    while (c < size)
-        c+= fwrite(buffer + c, 1, size - c, stdout);
-    return c;
+static inline void xar_read(char *buffer, uint32_t size, xar_stream *stream) {
+    err(!xar_read_or_end(buffer, size, stream), "XAR extraction failure");
+}
+
+static inline void cpio_out(char *buffer, size_t size) {
+    err(fwrite(buffer, 1, size, stdout) != size, "Write failure");
 }
 
 static inline uint64_t xar_read_64(xar_stream *stream) {
@@ -56,14 +63,21 @@ int main(int argc, const char * argv[])
     err(xar_extract_tostream_init(x, f, &xs) != XAR_STREAM_OK, "XAR init failed");
     xar_read(xbuf, 4, &xs);
     err(strncmp(xbuf, "pbzx", 4), "Not a pbzx stream");
-    uint64_t length = 0, flags = xar_read_64(&xs), last = 0;
+    uint64_t length = 0, flags = xar_read_64(&xs), chunks = 0;
     lzma_stream zs = LZMA_STREAM_INIT;
-    err(lzma_stream_decoder(&zs, UINT64_MAX, LZMA_CONCATENATED) != LZMA_OK, "LZMA init failed");
-    while (flags & 1 << 24) {
-        flags = xar_read_64(&xs);
+    for (; flags & 1 << 24; chunks++) {
+        // A full last chunk is followed by nothing but the end of the stream
+        char header[8];
+        if (!xar_read_or_end(header, 8, &xs))
+            break;
+        flags = __builtin_bswap64(*(uint64_t *)header);
         length = xar_read_64(&xs);
-        char plain = length == 0x1000000;
-        xar_read(xbuf, min(XBSZ, (uint32_t)length), &xs);
+        // Equal sizes mean stored, so an XZ chunk that did not shrink or grow is copied as it is
+        char plain = length == flags;
+        uint64_t unpacked = 0;
+        if (!plain)
+            err(lzma_stream_decoder(&zs, UINT64_MAX, LZMA_CONCATENATED) != LZMA_OK, "LZMA init failed");
+        xar_read(xbuf, min(XBSZ, length), &xs);
         err(!plain && strncmp(xbuf, "\xfd""7zXZ\0", 6), "Header is not <FD>7zXZ<00>");
         while (length) {
             if (plain)
@@ -71,18 +85,34 @@ int main(int argc, const char * argv[])
             else {
                 zs.next_in = (typeof(zs.next_in))xbuf;
                 zs.avail_in = min(XBSZ, length);
-                while (zs.avail_in) {
+                // With LZMA_FINISH on the last block, the loop below only ends at the end of the XZ stream
+                lzma_action action = length > XBSZ ? LZMA_RUN : LZMA_FINISH;
+                lzma_ret status;
+                do {
                     zs.next_out = (typeof(zs.next_out))zbuf;
                     zs.avail_out = ZBSZ;
-                    err(lzma_code(&zs, LZMA_RUN) != LZMA_OK, "LZMA failure");
+                    status = lzma_code(&zs, action);
+                    err(status != LZMA_OK && status != LZMA_STREAM_END, "LZMA failure");
                     cpio_out(zbuf, ZBSZ - zs.avail_out);
-                }
+                    unpacked += ZBSZ - zs.avail_out;
+                } while (status != LZMA_STREAM_END && (zs.avail_in || action == LZMA_FINISH));
             }
-            length -= last = min(XBSZ, length);
-            xar_read(xbuf, min(XBSZ, (uint32_t)length), &xs);
+            length -= min(XBSZ, length);
+            xar_read(xbuf, min(XBSZ, length), &xs);
         }
-        err(!plain && strncmp(xbuf + last - 2, "YZ", 2), "Footer is not YZ");
+        err(!plain && unpacked != flags, "Incomplete chunk or wrong size");
     }
+    err(!chunks, "No chunks");
+    // libxar just ends the stream early when it cannot read all of the member
+    int32_t status;
+    do {
+        xs.next_out = xbuf;
+        xs.avail_out = sizeof(xbuf);
+    } while ((status = xar_extract_tostream(&xs)) == XAR_STREAM_OK);
+    err(status != XAR_STREAM_END, "XAR extraction failure");
+    const char *size;
+    err(xar_prop_get(f, "data/size", &size) || !size || strtoull(size, NULL, 10) != xs.total_out, "Payload size mismatch");
+    err(fflush(stdout), "Write failure");
     xar_extract_tostream_end(&xs);
     free(zbuf);
     lzma_end(&zs);
