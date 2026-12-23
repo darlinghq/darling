@@ -134,6 +134,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
              completion:(void (^)(BOOL completed))completion;
 /* Calls the coordinator's completion blocks. */
 - (void)finishCoordinating;
+@end
 
 @interface UIPresentationController (UIKitCorePrivate)
 - (void)_dismissByUser;
@@ -145,6 +146,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 /* The area dimmed behind the presented view; nil when nothing is dimmed. */
 - (nullable UIColor *)_dimmingColor;
 @property (nonatomic, readonly, nullable) _UITransition *_transition;
+@end
 
 /* The view a bar shows for a bar button item; nil for spaces. */
 @interface UIBarButtonItem (UIKitCorePrivate)
@@ -180,6 +182,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setPresenting:(BOOL)presenting;
 /* For controllers that always bring their own presentation controller. */
 - (nullable UIPresentationController *)_builtInPresentationController;
+@end
 
 /* View animation blocks (UIViewAnimation.m). */
 FOUNDATION_EXPORT id<CAAction> _UIViewAnimationAction(UIView *view, CALayer *layer, NSString *key) __attribute__((visibility("hidden")));
