@@ -46,7 +46,8 @@ int main(void)
 			NSString *identifier = [type valueForKey: @"identifier"];
 			if (![identifier isEqualToString: types[i].identifier]
 			    || !conforms(identifier, types[i].supertype, deadline)) {
-				printf("FAIL: %s is %s\n", types[i].name, identifier ? [identifier UTF8String] : "(nil)");
+				printf("FAIL: %s is %s, expected %s conforming to %s\n", types[i].name, identifier ? [identifier UTF8String] : "(nil)",
+				       [types[i].identifier UTF8String], [types[i].supertype UTF8String]);
 				failures++;
 			}
 		}
