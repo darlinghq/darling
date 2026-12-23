@@ -79,6 +79,7 @@ struct MenuItem
 	UInt16 mark;
 	MenuRef submenu;        // retained
 	MenuID submenuID;       // the submenu named by ID (SetMenuItemHierarchicalID), 0 for none
+	bool submenuByMark;     // the command key hMenuCmd: the mark is the ID of the submenu
 	UInt32 refCon;
 	UInt32 indent;
 	SInt16 fontID;
@@ -919,11 +920,18 @@ OSStatus GetMenuItemCommandID(MenuRef inMenu, MenuItemIndex inItem, MenuCommand*
 	return noErr;
 }
 
+// An item whose command key is hMenuCmd (MENU resources, AppendMenu and SetItemCmd) has a submenu, whose ID is the
+// mark of the item (Menu Manager reference).
+static MenuID submenuIDOf(const struct MenuItem* item)
+{
+	return item->submenuByMark ? (MenuID) item->mark : item->submenuID;
+}
+
 static MenuRef submenuOf(const struct MenuItem* item)
 {
 	if (item->submenu)
 		return item->submenu;
-	return item->submenuID ? findInserted(item->submenuID) : NULL;
+	return submenuIDOf(item) ? findInserted(submenuIDOf(item)) : NULL;
 }
 
 OSStatus SetMenuItemHierarchicalMenu(MenuRef inMenu, MenuItemIndex inItem, MenuRef inHierMenu)
@@ -937,6 +945,7 @@ OSStatus SetMenuItemHierarchicalMenu(MenuRef inMenu, MenuItemIndex inItem, MenuR
 
 	item->submenu = inHierMenu ? (MenuRef) CFRetain((CFTypeRef) inHierMenu) : NULL;
 	item->submenuID = 0;
+	item->submenuByMark = false;
 	unlockMenus();
 	if (previous)
 		CFRelease((CFTypeRef) previous);
@@ -986,7 +995,9 @@ OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inS
 		return itemFailure(inMenu);
 	struct MenuItem* item = itemAt(inMenu, inItem);
 
-	item->commandKey = inKey;
+	// hMenuCmd is no command key
+	item->submenuByMark = !inSetVirtualKey && inKey == hMenuCmd;
+	item->commandKey = item->submenuByMark ? 0 : inKey;
 	if (inSetVirtualKey)
 		item->attributes |= kMenuItemAttrUseVirtualKey;
 	else
@@ -1001,6 +1012,11 @@ OSStatus GetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inG
 		return itemFailure(inMenu);
 	*outKey = itemAt(inMenu, inItem)->commandKey;
 	return noErr;
+}
+
+bool _HIMenuItemHasSubmenuByMark(MenuRef inMenu, MenuItemIndex inItem)
+{
+	return isItem(inMenu, inItem) && itemAt(inMenu, inItem)->submenuByMark;
 }
 
 void SetItemMark(MenuRef theMenu, MenuItemIndex item, CharParameter markChar)
@@ -1383,6 +1399,7 @@ OSStatus SetMenuItemHierarchicalID(MenuRef inMenu, MenuItemIndex inItem, MenuID 
 
 	item->submenu = NULL;
 	item->submenuID = inHierID;
+	item->submenuByMark = false;
 	unlockMenus();
 	if (previous)
 		CFRelease((CFTypeRef) previous);
@@ -1397,7 +1414,7 @@ OSStatus GetMenuItemHierarchicalID(MenuRef inMenu, MenuItemIndex inItem, MenuID*
 	lockMenus();
 	MenuRef sub = submenuOf(itemAt(inMenu, inItem));
 
-	*outHierID = sub ? sub->menuID : 0;
+	*outHierID = sub ? sub->menuID : submenuIDOf(itemAt(inMenu, inItem));
 	unlockMenus();
 	return noErr;
 }
@@ -2387,7 +2404,7 @@ void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* in
 	info->modifiers = item->modifiers;
 	info->commandKey = item->commandKey;
 	info->glyph = item->glyph;
-	info->mark = item->mark;
+	info->mark = item->submenuByMark ? 0 : item->mark;   // the mark of such an item is not a mark
 	info->submenu = submenuOf(item);
 	info->indent = item->indent;
 	info->style = item->style;
