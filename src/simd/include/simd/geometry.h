@@ -21,11 +21,12 @@
 #define SIMD_GEOMETRY_H
 
 #include <simd/common.h>
+#include <simd/extern.h>
 
 /*
  * Geometric functions on floating-point vectors: dot, length,
  * length_squared, distance, distance_squared, normalize, cross, project,
- * reflect and refract. The older vector_ spellings of dot, length, distance,
+ * reflect and refract, and orient for a triangle of double2 points. The older vector_ spellings of dot, length, distance,
  * normalize and cross are provided as well.
  */
 
@@ -58,16 +59,30 @@ SIMD_GEOMETRY(simd_double3, double, 3)
 SIMD_GEOMETRY(simd_double4, double, 4)
 #undef SIMD_GEOMETRY
 
-/* The cross product of 2-element vectors is the scalar z component. */
-SIMD_FN float simd_cross(simd_float2 x, simd_float2 y) { return x.x * y.y - x.y * y.x; }
-SIMD_FN double simd_cross(simd_double2 x, simd_double2 y) { return x.x * y.y - x.y * y.x; }
+/* 2-element operands lie in the z == 0 plane, so only z of the product is nonzero. */
+SIMD_FN simd_float3 simd_cross(simd_float2 x, simd_float2 y) {
+    return (simd_float3){0, 0, x.x * y.y - x.y * y.x};
+}
+SIMD_FN simd_double3 simd_cross(simd_double2 x, simd_double2 y) {
+    return (simd_double3){0, 0, x.x * y.y - x.y * y.x};
+}
 SIMD_FN simd_float3 simd_cross(simd_float3 x, simd_float3 y) {
     return (simd_float3){x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x};
 }
 SIMD_FN simd_double3 simd_cross(simd_double3 x, simd_double3 y) {
     return (simd_double3){x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x};
 }
+SIMD_FN simd_float3 vector_cross(simd_float2 x, simd_float2 y) { return simd_cross(x, y); }
+SIMD_FN simd_double3 vector_cross(simd_double2 x, simd_double2 y) { return simd_cross(x, y); }
 SIMD_FN simd_float3 vector_cross(simd_float3 x, simd_float3 y) { return simd_cross(x, y); }
 SIMD_FN simd_double3 vector_cross(simd_double3 x, simd_double3 y) { return simd_cross(x, y); }
+
+/*
+ * Positive if the triangle (a, b, c) is counterclockwise, negative if it is
+ * clockwise and zero if the points are collinear.
+ */
+SIMD_FN double simd_orient(simd_double2 a, simd_double2 b, simd_double2 c) {
+    return _simd_orient_pd2(a, b, c);
+}
 
 #endif

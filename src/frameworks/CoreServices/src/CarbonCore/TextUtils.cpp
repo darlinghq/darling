@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Script.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <mutex>
 #include "TextUtilsInternal.h"
@@ -333,6 +334,41 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 		memmove(*h + start, ptr2, len2);
 	return start + len2;
 }
+
+#if !__LP64__
+// FindWord is the older name of FindWordBreaks, for the system script
+void FindWord(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets)
+{
+	FindWordBreaks(textPtr, textLength, offset, leadingEdge, breaks, offsets, smSystemScript);
+}
+
+// Every occurrence of key in baseText, from the start and without overlaps, becomes the text of substitutionText (Inside
+// Macintosh: Text, chapter 5, ReplaceText). The result is the number of replacements, or a negative error.
+short ReplaceText(Handle baseText, Handle substitutionText, Str15 key)
+{
+	if (!baseText || !*baseText || !substitutionText || !*substitutionText || !key)
+		return paramErr;
+	if (key[0] == 0)
+		return 0;
+
+	long offset = 0;
+	long substituteLength = _RecordGetMMHandleSize(substitutionText);
+	short count = 0;
+
+	while (count < 0x7FFF)
+	{
+		long end = Munger(baseText, offset, key + 1, key[0], *substitutionText, substituteLength);
+
+		if (end == -1)
+			break;
+		if (end < 0)
+			return (short) end;
+		offset = end;
+		count++;
+	}
+	return count;
+}
+#endif
 
 // The digits of a signed decimal number, with a minus sign for a negative one, no terminator; LONG_MIN is formatted
 // through its magnitude. out has room for 3 * sizeof(long) + 1 bytes; the result is the number of bytes written.

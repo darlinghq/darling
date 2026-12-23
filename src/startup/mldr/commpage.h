@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+// A CPU count as the one byte the commpage has for it
+uint8_t commpage_cpu_count(long count);
 void commpage_setup(bool _64bit);
 // emulated_x86: the guest is x86 code (x86_64, or i386 with !_64bit) run by the emulator backend on a host of
 // another architecture: it gets the x86 commpage layout and address, not the host's.

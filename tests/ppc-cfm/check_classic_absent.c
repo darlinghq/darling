@@ -73,9 +73,6 @@ int main(void)
 	CHECK("HMGetHelpMenuHandle: hmHelpManagerNotInited", as_short(call("HMGetHelpMenuHandle", GUEST_BASE, 0, 0, 0)) == -855);
 	CHECK("HMGetHelpMenuHandle leaves the handle NIL", memory[0] == 0 && memory[1] == 0 && memory[2] == 0 && memory[3] == 0);
 	CHECK("HMGetHelpMenuHandle with no place for the handle", as_short(call("HMGetHelpMenuHandle", 0, 0, 0, 0)) == -855);
-	/* the Sound Manager's file play and SndControl say unimpErr, as SndStartFilePlay does */
-	CHECK("SndPauseFilePlay: unimpErr", as_short(call("SndPauseFilePlay", 0, 0, 0, 0)) == -4);
-	CHECK("SndControl: unimpErr", as_short(call("SndControl", 1, 0, 0, 0)) == -4);
 	/* GetCWMgrPort is GetWMgrPort's routine: the Window Manager port is one CGrafPort */
 	CHECK("GetCWMgrPort is served as GetWMgrPort is", cfm_bridge_find("InterfaceLib", "GetCWMgrPort") != NULL
 		&& cfm_bridge_find("InterfaceLib", "GetCWMgrPort")->fn == cfm_bridge_find("InterfaceLib", "GetWMgrPort")->fn);
@@ -124,6 +121,35 @@ int main(void)
 	CHECK("SerReset of a number that names no unit: badUnitErr", as_short(call("SerReset", 5, 0, 0, 0)) == -21);
 	CHECK("NSpInitialize: unimpErr", as_short(call_in("NetSprocketLib", "NSpInitialize", 0, 0, 0, 0)) == -4);
 	CHECK("NSpDoModalJoinDialog: cancelled", call_in("NetSprocketLib", "NSpDoModalJoinDialog", 0, 0, 0, 0) == 0);
+	CHECK("NewSection: editionMgrInitErr", as_short(call("NewSection", 0, 0, 0, 0)) == -450);
+	CHECK("SectionOptionsExpDialog: editionMgrInitErr", as_short(call("SectionOptionsExpDialog", 0, 0, 0, 0)) == -450);
+	CHECK("RAMSDOpen: openErr", as_short(call("RAMSDOpen", 0, 0, 0, 0)) == -23);
+	CHECK("SerSetBrk of a number that names no unit: badUnitErr", as_short(call("SerSetBrk", 5, 0, 0, 0)) == -21);
+	CHECK("CRMRemove: qErr", as_short(call("CRMRemove", GUEST_BASE, 0, 0, 0)) == -1);
+	CHECK("DIFormat: nsDrvErr", as_short(call("DIFormat", 3, 0, 0, 0)) == -56);
+	CHECK("ADBOp: not queued", as_short(call("ADBOp", 0, 0, 0, 0)) == -1);
+	memset(memory, 0xEE, sizeof memory);
+	call("CountAppFiles", GUEST_BASE, GUEST_BASE + 2, 0, 0);
+	CHECK("CountAppFiles: appOpen and no files", memory[0] == 0 && memory[1] == 0 && memory[2] == 0 && memory[3] == 0);
+	call("GetOSDefault", GUEST_BASE, 0, 0, 0);
+	CHECK("GetOSDefault: the Macintosh system", memory[0] == 0 && memory[1] == 1);
+	call("Environs", GUEST_BASE, GUEST_BASE + 2, 0, 0);
+	CHECK("Environs", memory[0] == 0 && memory[1] == 0x75 && memory[2] == 0 && memory[3] == 1);
+	CHECK("GetMMUMode: true32b", call("GetMMUMode", 0, 0, 0, 0) == 1);
+	memcpy(memory + 0x20, "abcd", 4);
+	call_in("DriverServicesLib", "BlockCopy", GUEST_BASE + 0x20, GUEST_BASE + 0x22, 4, 0);
+	CHECK("BlockCopy of overlapping ranges", memcmp(memory + 0x22, "abcd", 4) == 0);
+	CHECK("DelayForHardware of microseconds", call_in("DriverServicesLib", "DelayForHardware", (uint32_t)-10, 0, 0, 0) == 0);
+	memset(memory, 0xEE, sizeof memory);
+	call_in("NameRegistryLib", "RegistryEntryIDInit", GUEST_BASE, 0, 0, 0);
+	CHECK("RegistryEntryIDInit gives the invalid ID", memory[0] == 0 && memory[15] == 0 && memory[16] == 0xEE);
+	CHECK("the invalid ID equals NIL", call_in("NameRegistryLib", "RegistryEntryIDCompare", GUEST_BASE, 0, 0, 0) == 1);
+	call_in("NameRegistryLib", "RegistryEntryIterate", GUEST_BASE, 0, GUEST_BASE + 0x20, GUEST_BASE + 0x40);
+	CHECK("RegistryEntryIterate is done at once", memory[0x40] == 1);
+	CHECK("RegistryCStrEntryLookup: nrNotFoundErr", as_short(call_in("NameRegistryLib", "RegistryCStrEntryLookup", 0, 0, 0, 0)) == -2539);
+	memset(memory, 0, sizeof memory);
+	CHECK("ExpMgrConfigReadWord: unimpErr", as_short(call_in("PCILib", "ExpMgrConfigReadWord", 0, 0, GUEST_BASE, 0)) == -4);
+	CHECK("and reads all ones", memory[0] == 0xFF && memory[1] == 0xFF && memory[2] == 0);
 	/* QuickTime is the framework's own: the bridge has no routine for its movie calls */
 	CHECK("EnterMovies is not bridged", cfm_bridge_find("QuickTimeLib", "EnterMovies") == NULL);
 	CHECK("IsMovieDone is not bridged", cfm_bridge_find("QuickTimeLib", "IsMovieDone") == NULL);

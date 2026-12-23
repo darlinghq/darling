@@ -24,6 +24,11 @@
 
 const CFStringRef kSLSGestureScrollTrackpadDevicesKey = CFSTR("kSLSGestureScrollTrackpadDevicesKey");
 
+// Observed in the arm64e cache of macOS 26.6.2: these low 32 bits; the key after kSLSCaptureExtendedRange is 4 bytes later.
+// Inferred: 32-bit width (unproven for the second key); unsigned is our choice.
+const uint32_t kSLSCaptureExtendedRange = 0x200000;
+const uint32_t kSLSCapturePrioritizeCaptureRectCenter = 0x400000;
+
 static int verbose = 0;
 
 __attribute__((constructor))

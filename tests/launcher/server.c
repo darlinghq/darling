@@ -3,6 +3,7 @@
 // (src/startup/launcher-server.c). The "server" is a child of this test.
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -10,7 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -24,6 +27,34 @@ static int g_failures = 0;
 
 static struct stat g_exe, g_userNs, g_mntNs;
 
+// fork() for children that are signalled later: a failed one must not leave -1 behind, which kill()
+// takes as every process of the user. The child does not outlive the test.
+static pid_t checkedFork(void)
+{
+	pid_t pid = fork();
+
+	if (pid < 0)
+	{
+		perror("fork");
+		exit(1);
+	}
+	if (pid == 0)
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+	return pid;
+}
+
+// Ends a child of this test.
+static void reap(pid_t pid)
+{
+	if (pid <= 1)
+	{
+		printf("FAIL: not a child to signal: %d\n", (int) pid);
+		exit(1);
+	}
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+}
+
 // A child that optionally creates its own user and mount namespaces, reports
 // whether that worked, and waits to be killed.
 static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
@@ -35,7 +66,7 @@ static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
 	if (pipe(p) != 0)
 		return -1;
 
-	pid = fork();
+	pid = checkedFork();
 	if (pid == 0)
 	{
 		close(p[0]);
@@ -55,12 +86,6 @@ static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
 	if (namespacesCreated)
 		*namespacesCreated = ok;
 	return pid;
-}
-
-static void reap(pid_t pid)
-{
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
 }
 
 static int openProc(pid_t pid)
@@ -145,7 +170,7 @@ static pid_t spawnPrefixServer(const char* prefix)
 	pid_t pid;
 	if (pipe(ready) != 0)
 		return -1;
-	pid = fork();
+	pid = checkedFork();
 	if (pid == 0)
 	{
 		char* const argv[] = { "darlingserver", (char*)prefix, "--hold", fdText, NULL };
@@ -164,8 +189,7 @@ static pid_t spawnPrefixServer(const char* prefix)
 	if (read(ready[0], &byte, 1) != 1)
 	{
 		close(ready[0]);
-		kill(pid, SIGKILL);
-		waitpid(pid, NULL, 0);
+		reap(pid);
 		return -1;
 	}
 	close(ready[0]);
@@ -221,8 +245,7 @@ static void test_root_effective_prefix_server(void)
 	CHECK(launcherFindPrefixServer(procRoot, prefix, invokingUid, "/proc/self/exe", &found) == 1);
 	CHECK(found == 4242);
 
-	kill(child, SIGKILL);
-	waitpid(child, NULL, 0);
+	reap(child);
 	snprintf(path, sizeof(path), "%s/ns/mnt", processPath); unlink(path);
 	snprintf(path, sizeof(path), "%s/ns", processPath); rmdir(path);
 	snprintf(path, sizeof(path), "%s/exe", processPath); unlink(path);
@@ -257,8 +280,7 @@ static void test_prefix_server_scan(void)
 	int scanResult = launcherFindPrefixServer("/proc", prefix, getuid(), "/proc/self/exe", &found);
 	CHECK(scanResult == 1);
 	CHECK(found == pid);
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
+	reap(pid);
 	scanResult = launcherFindPrefixServer("/proc", prefix, getuid(), "/proc/self/exe", &found);
 	CHECK(scanResult == 0);
 }
@@ -305,8 +327,7 @@ static void test_workdir_server_scan(void)
 		CHECK(launcherFindPrefixServer("/proc", plain, getuid(), "/proc/self/exe", &found) == 0);
 		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 1);
 		CHECK(found == pid);
-		kill(pid, SIGKILL);
-		waitpid(pid, NULL, 0);
+		reap(pid);
 		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 0);
 	}
 	unlink(link);
@@ -390,6 +411,361 @@ static void test_orphaned_init_scan(void)
 	snprintf(path, sizeof(path), "%s/exe", processPath); unlink(path);
 	rmdir(processPath);
 	rmdir(procRoot);
+}
+
+static char g_fake[256], g_prefix[320], g_mldr[320];
+static pid_t g_kids[80];
+static int g_kidCount, g_stale = -1, g_pinned;
+
+static int openPidfd(pid_t pid)
+{
+	g_pinned++;
+	return (int) syscall(SYS_pidfd_open, pid, 0);
+}
+
+static int failWith(int error)
+{
+	errno = error;
+	return -1;
+}
+
+static int noPidfds(pid_t pid)
+{
+	(void) pid;
+	return failWith(ENOSYS);
+}
+
+static int noDescriptors(pid_t pid)
+{
+	(void) pid;
+	return failWith(EMFILE);
+}
+
+// The handle of a process that had this pid and has exited.
+static int openStaleHandle(pid_t pid)
+{
+	(void) pid;
+	return dup(g_stale);
+}
+
+static pid_t spawnSleeper(void)
+{
+	pid_t pid = checkedFork();
+
+	if (pid == 0)
+		for (;;)
+			pause();
+	if (g_kidCount == 80)
+	{
+		reap(pid);
+		printf("FAIL: too many children\n");
+		exit(1);
+	}
+	g_kids[g_kidCount++] = pid;
+	return pid;
+}
+
+static void fakeFile(pid_t pid, const char* name, const void* contents, size_t length)
+{
+	char path[384];
+
+	snprintf(path, sizeof(path), "%s/%d/%s", g_fake, (int) pid, name);
+	remove(path);
+	writeFixture(path, contents, length);
+}
+
+static void fakeLink(pid_t pid, const char* name, const char* target)
+{
+	char path[384];
+
+	snprintf(path, sizeof(path), "%s/%d/%s", g_fake, (int) pid, name);
+	remove(path);
+	CHECK(symlink(target, path) == 0);
+}
+
+static void fakeEnviron(pid_t pid, const char* prefix)
+{
+	char block[512];
+	int length = snprintf(block, sizeof(block), "__mldr_sockpath=%s/.darlingserver.sock", prefix);
+
+	fakeFile(pid, "environ", block, length + 1);
+}
+
+static void fakeCommandLine(pid_t pid, const char* argv0, const char* argument)
+{
+	char block[1024];
+	int length = snprintf(block, sizeof(block), "%s%c%s", argv0, 0, argument);
+
+	fakeFile(pid, "cmdline", block, length + 1);
+}
+
+static void fakeUser(pid_t pid, uid_t uid)
+{
+	char block[128];
+	int length = snprintf(block, sizeof(block), "Uid:\t%u\t%u\t%u\t%u\n", (unsigned) uid, (unsigned) uid,
+		(unsigned) uid, (unsigned) uid);
+
+	fakeFile(pid, "status", block, length);
+}
+
+// Starts a child and writes its entry in the made-up /proc: a leftover of g_prefix until changed.
+// Every entry is such a child, so that no handle names a process the test did not start.
+static pid_t fakeOrphan(void)
+{
+	pid_t pid = spawnSleeper();
+	char path[384];
+
+	snprintf(path, sizeof(path), "%s/%d", g_fake, (int) pid);
+	CHECK(mkdir(path, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/%d/ns", g_fake, (int) pid);
+	CHECK(mkdir(path, 0755) == 0);
+	fakeLink(pid, "exe", g_mldr);
+	fakeLink(pid, "ns/mnt", "/proc/self/ns/mnt");
+	fakeUser(pid, getuid());
+	fakeEnviron(pid, g_prefix);
+	fakeCommandLine(pid, "mldr", "x");
+	fakeFile(pid, "comm", "mldr\n", 5);
+	return pid;
+}
+
+// Ends every child and empties the made-up /proc.
+static void clearFake(void)
+{
+	static const char* const names[] = { "exe", "ns/mnt", "status", "environ", "cmdline", "comm", "ns", "" };
+	char path[384];
+
+	while (g_kidCount > 0)
+	{
+		pid_t pid = g_kids[--g_kidCount];
+
+		for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
+		{
+			snprintf(path, sizeof(path), "%s/%d/%s", g_fake, (int) pid, names[i]);
+			remove(path);
+		}
+		reap(pid);
+	}
+}
+
+static int findOrphans(int (*openHandle)(pid_t), int* handles, pid_t* server)
+{
+	return launcherFindOrphans(g_fake, g_prefix, getuid(), g_mldr, openHandle, handles, 8, server);
+}
+
+static int stopAll(int (*openHandle)(pid_t), size_t max, pid_t* server)
+{
+	int handles[8];
+
+	return launcherStopAllOrphans(g_fake, g_prefix, getuid(), g_mldr, openHandle, handles, max, server);
+}
+
+// Whether the child has been killed, or is still running. Neither reaps it, so that its pid stays
+// ours until clearFake(); and neither blocks, as a stopped child has already exited.
+static bool killed(pid_t pid)
+{
+	siginfo_t info = { 0 };
+
+	return waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
+		&& info.si_code == CLD_KILLED && info.si_status == SIGKILL;
+}
+
+static bool running(pid_t pid)
+{
+	siginfo_t info = { 0 };
+
+	return waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == 0;
+}
+
+// Only what matches in every respect is pinned and stopped.
+static void test_orphan_selection(const char* other, const char* otherFile)
+{
+	pid_t orphan = fakeOrphan(), spared[5], found = 0;
+	int handles[8];
+
+	for (int i = 0; i < 5; i++)
+		spared[i] = fakeOrphan();
+	fakeEnviron(spared[0], other);
+	fakeUser(spared[1], getuid() + 1);
+	fakeLink(spared[2], "exe", otherFile);
+	fakeLink(spared[3], "ns/mnt", otherFile);
+	fakeLink(spared[4], "exe", "exe"); // cannot be examined (ELOOP), so it is not the mldr
+
+	g_pinned = 0;
+	CHECK(findOrphans(NULL, NULL, &found) == 1 && found == 0 && g_pinned == 0);
+	CHECK(findOrphans(openPidfd, handles, &found) == 1 && g_pinned == 1);
+	close(handles[0]);
+	CHECK(stopAll(openPidfd, 8, &found) == 1 && found == 0);
+	CHECK(killed(orphan));
+	for (int i = 0; i < 5; i++)
+		CHECK(running(spared[i]));
+	clearFake();
+}
+
+// A kernel without pidfds matters only when there is something to stop.
+static void test_orphan_handle_failures(const char* other)
+{
+	pid_t found = 0, orphan, unrelated = fakeOrphan();
+	int handles[8];
+	struct rlimit saved, low;
+	int next;
+
+	fakeEnviron(unrelated, other);
+	CHECK(stopAll(noPidfds, 8, &found) == 0);
+	orphan = fakeOrphan();
+	CHECK(findOrphans(NULL, NULL, &found) == 1);
+	CHECK(findOrphans(noPidfds, handles, &found) == -1 && errno == ENOSYS);
+	CHECK(findOrphans(noDescriptors, handles, &found) == -1 && errno == EMFILE);
+
+	// room for the descriptor of /proc and none for a process in it
+	next = dup(0);
+	close(next);
+	CHECK(getrlimit(RLIMIT_NOFILE, &saved) == 0);
+	low = saved;
+	low.rlim_cur = next + 1;
+	CHECK(setrlimit(RLIMIT_NOFILE, &low) == 0);
+	CHECK(findOrphans(NULL, NULL, &found) == -1 && errno == EMFILE);
+	CHECK(setrlimit(RLIMIT_NOFILE, &saved) == 0);
+	CHECK(running(orphan) && running(unrelated));
+	clearFake();
+}
+
+static int openAfterChange(pid_t pid)
+{
+	fakeEnviron(pid, "/changed");
+	return openPidfd(pid);
+}
+
+// What is learnt before pinning is checked again afterwards, and a handle of an exited process is dropped.
+static void test_orphan_recheck(void)
+{
+	pid_t orphan = fakeOrphan(), gone, found = 0;
+	int handles[8];
+
+	CHECK(findOrphans(openAfterChange, handles, &found) == 0);
+	fakeEnviron(orphan, g_prefix);
+
+	gone = checkedFork();
+	if (gone == 0)
+		for (;;)
+			pause();
+	g_stale = (int) syscall(SYS_pidfd_open, gone, 0);
+	CHECK(g_stale >= 0);
+	reap(gone);
+	CHECK(findOrphans(openStaleHandle, handles, &found) == 0);
+	CHECK(running(orphan));
+	close(g_stale);
+	clearFake();
+}
+
+// A live server of the prefix protects everything, however it was started and spelt.
+static void test_orphan_live_server(const char* base, const char* other, const char* alias)
+{
+	pid_t orphan = fakeOrphan(), server = fakeOrphan(), found = 0;
+	char path[384], gone[320], viaLink[336], baseLink[320], workdir[336];
+	int handles[8];
+	const struct { const char* argv0; const char* comm; const char* argument; } live[] = {
+		{ "darlingserver", "x\n", g_prefix },
+		{ "darlingserver", "x\n", alias },
+		{ "/usr/local/bin/darlingserver", "x\n", g_prefix },
+		{ "renamed", "darlingserver\n", g_prefix },
+	};
+
+	fakeEnviron(server, other);
+	for (size_t i = 0; i < sizeof(live) / sizeof(*live); i++)
+	{
+		fakeCommandLine(server, live[i].argv0, live[i].argument);
+		fakeFile(server, "comm", live[i].comm, strlen(live[i].comm));
+		CHECK(findOrphans(openPidfd, handles, &found) == 0 && found == server);
+		CHECK(findOrphans(NULL, NULL, &found) == 0 && found == server);
+	}
+
+	// an unreadable command line is doubt for a process of ours and nothing for another user's
+	snprintf(path, sizeof(path), "%s/%d/cmdline", g_fake, (int) server);
+	CHECK(remove(path) == 0 && mkdir(path, 0755) == 0);
+	CHECK(findOrphans(openPidfd, handles, &found) == -1);
+	fakeUser(server, getuid() + 1);
+	CHECK(findOrphans(NULL, NULL, &found) == 1 && found == 0);
+	fakeUser(server, getuid());
+
+	// a server of another prefix does not protect
+	remove(path);
+	fakeCommandLine(server, "darlingserver", other);
+	CHECK(findOrphans(NULL, NULL, &found) == 1 && found == 0);
+
+	// a deleted prefix named through a link: only the work directory tells them apart from others
+	snprintf(baseLink, sizeof(baseLink), "%s/baselink", base);
+	snprintf(gone, sizeof(gone), "%s/gone", base);
+	snprintf(viaLink, sizeof(viaLink), "%s/gone", baseLink);
+	snprintf(workdir, sizeof(workdir), "%s.workdir", gone);
+	CHECK(symlink(base, baseLink) == 0 && mkdir(workdir, 0755) == 0);
+	fakeEnviron(orphan, gone);
+	fakeCommandLine(server, "darlingserver", viaLink);
+	CHECK(launcherFindOrphans(g_fake, gone, getuid(), g_mldr, NULL, NULL, 0, &found) == 0 && found == server);
+	CHECK(running(orphan));
+	unlink(baseLink);
+	rmdir(workdir);
+	clearFake();
+}
+
+static int g_spawns;
+
+// A leftover starts another process while it is being looked at.
+static int openAndFork(pid_t pid)
+{
+	struct pollfd pfd = { .fd = openPidfd(pid), .events = POLLIN };
+
+	if (pfd.fd >= 0 && g_spawns > 0 && poll(&pfd, 1, 0) == 0)
+	{
+		g_spawns--;
+		fakeOrphan();
+	}
+	return pfd.fd;
+}
+
+// Shutdown goes on until nothing is left, and says so when it cannot.
+static void test_orphan_rounds(void)
+{
+	pid_t found = 0;
+
+	for (int i = 0; i < 3; i++)
+		fakeOrphan();
+	g_spawns = 1;
+	CHECK(stopAll(openAndFork, 1, &found) == 4);
+	CHECK(g_kidCount == 4);
+	for (int i = 0; i < g_kidCount; i++)
+		CHECK(killed(g_kids[i]));
+	clearFake();
+
+	fakeOrphan();
+	g_spawns = 75;
+	CHECK(stopAll(openAndFork, 1, &found) == -1 && errno == EAGAIN);
+	clearFake();
+}
+
+static void test_nonroot_orphans(void)
+{
+	char base[] = "/tmp/darling-orphans-XXXXXX", alias[320], otherFile[320], other[320];
+
+	CHECK(mkdtemp(base) != NULL);
+	snprintf(g_fake, sizeof(g_fake), "%s/proc", base);
+	snprintf(g_prefix, sizeof(g_prefix), "%s/prefix", base);
+	snprintf(g_mldr, sizeof(g_mldr), "%s/mldr", base);
+	snprintf(alias, sizeof(alias), "%s/alias", base);
+	snprintf(otherFile, sizeof(otherFile), "%s/otherfile", base);
+	snprintf(other, sizeof(other), "%s/other", base);
+	CHECK(mkdir(g_fake, 0755) == 0 && mkdir(g_prefix, 0755) == 0 && mkdir(other, 0755) == 0);
+	CHECK(symlink(g_prefix, alias) == 0);
+	writeFixture(g_mldr, "m", 1);
+	writeFixture(otherFile, "n", 1);
+
+	test_orphan_selection(other, otherFile);
+	test_orphan_handle_failures(other);
+	test_orphan_recheck();
+	test_orphan_live_server(base, other, alias);
+	test_orphan_rounds();
+
+	unlink(alias); unlink(otherFile); unlink(g_mldr);
+	rmdir(other); rmdir(g_prefix); rmdir(g_fake); rmdir(base);
 }
 
 static bool readStat(pid_t pid, char* buffer, size_t size)
@@ -493,6 +869,7 @@ int main(int argc, char** argv)
 	test_root_effective_prefix_server();
 	test_orphaned_init_parsers();
 	test_orphaned_init_scan();
+	test_nonroot_orphans();
 	test_exited_server();
 
 	if (g_failures)

@@ -20,6 +20,15 @@
 #import <PDFKit/PDFAppearanceCharacteristics.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/pdfkit_documented_constants.m
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyBackgroundColor = @"BG";
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyBorderColor = @"BC";
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyCaption = @"CA";
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyDownCaption = @"AC";
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyRolloverCaption = @"RC";
+PDFAppearanceCharacteristicsKey PDFAppearanceCharacteristicsKeyRotation = @"R";
+
 @implementation PDFAppearanceCharacteristics
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

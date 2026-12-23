@@ -27,13 +27,15 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
   the views' `menuForEvent:` (what a right-click or Control-click reaches) in the icon view and the list view: the
   click selects an unselected item, keeps a selection it is inside, and clears the selection on the background. The
   item menu is Open, Open With (files only; the applications LaunchServices offers, the default first with
-  "(default)", then Other…), Move to Trash, Get Info, Rename (one item), Duplicate, Copy "name" (or "Copy n Items") and,
+  "(default)", then Other…), Move to Trash, Get Info, Rename (one item), Compress "name" (or "Compress n Items"), Duplicate, Make Alias, Copy "name" (or "Copy n Items") and,
   for an item that is not in the window's folder (an expanded folder's item in the list), Show in Enclosing Folder.
   The background menu is New Folder, Get Info (of the folder), Paste Item (enabled when the pasteboard has files) and
   the view styles, the current one checked. The test also performs Duplicate, Copy, Get Info, New Folder, as List and
   Show in Enclosing Folder through the menu items.
-  Not in the menus: Compress (XADMaster only reads archives) and Make Alias (alias files, `NSURL` bookmark files,
-  are not supported by Foundation here).
+  Compress is done by Archive Utility (see `archive-utility.md`).
+- `tests/src/finder_alias.m <new directory>` (needs a display): Make Alias ("name alias", then "name alias 2", of a
+  file and a folder, resolved with `CFURLCreateByResolvingBookmarkData`), opening an alias (the original opens; an alias
+  whose original is gone is refused) and `FSResolveAliasFile` on it.
 - `tests/src/finder_get_info.m <new directory>` (needs a display): the Get Info panel (`FinderInfoPanelController`).
   Name (editable: renaming in the panel renames the file, a name with a colon is refused with an alert and the old name
   comes back), kind, size ("<on disk> on disk (<n> bytes)", for a folder "… for <n> items"), where, created,
@@ -171,7 +173,13 @@ The harness, `tests/finder.sh`, runs Finder through LaunchServices (`open` in th
 The drag cases place the windows (`xdotool windowmove`, `swaymsg move position`) and find an 800-point window's icons
 by the order of their names: the first icon row is 452 points up from the window's bottom edge, item *i* 263 + 115·*i*
 points from its left edge (measured up from the bottom, as Wayland windows have the menu bar on top). On Wayland they
-need `VIRTUAL_POINTER` (see the header of the script); Option is held with `wtype -M alt` for the whole drag.
+need `VIRTUAL_POINTER` (see the header of the script); Option is held with `wtype -M alt` for the whole drag. On X11
+Option is Alt, which xfwm4 takes for moving windows by default (`easy_click=Alt`): the script sets `easy_click` to
+`none` with `xfconf-query` while it runs and puts the old value back. On Wayland it tells sway to make the windows
+floating (sway keeps that rule until it is restarted): tiled windows have neither their own size nor a place.
+
+The paste and trash cases also check that the folder's items have the keyboard in a new window (Command-A selects
+them, not the sidebar's rows).
 
 ## Notes
 

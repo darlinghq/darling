@@ -34,6 +34,7 @@ extern NSString *WebActionOriginalURLKey;
 @interface WebHTMLView : NSObject
 @end
 
+extern NSString *const WebViewDidBeginEditingNotification;
 extern NSString *const WebViewDidChangeSelectionNotification;
 
 extern NSString *WebViewProgressStartedNotification;
