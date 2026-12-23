@@ -1532,6 +1532,8 @@ static Boolean sameColors(CTabHandle a, CTabHandle b)
 // colors are mapped to the new table, but also that clipPix or stretchPix is to be passed "to ensure that the pixel map is
 // updated to reflect the new color table", so a call without them is read as replacing the table only (inference, tier 5).
 // Test: tests/src/qd_update_gworld_table.c
+static size_t colorTableBytes(CTabHandle t);
+
 static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 {
 	CTabHandle mine = p->ownedTable;
@@ -1541,13 +1543,14 @@ static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 	CTabHandle before = mapPixels ? QDCopyColorTable(mine) : NULL;
 	if (mapPixels && !before)
 		return false;
-	SetHandleSize((Handle) mine, GetHandleSize((Handle) ctab));
+	size_t bytes = colorTableBytes(ctab);
+	SetHandleSize((Handle) mine, (long) bytes);
 	if (MemError() != noErr || !*mine) {
 		if (before)
 			DisposeHandle((Handle) before);
 		return false;
 	}
-	memcpy(*mine, *ctab, (size_t) GetHandleSize((Handle) ctab));
+	memcpy(*mine, *ctab, bytes);
 	(*mine)->ctSeed = GetCTSeed();
 	QDColorTablesChanged();
 	if (before) {
@@ -1616,14 +1619,27 @@ void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *src, const
 // ---------------------------------------------------------------- window ports and the display depth
 
 // A copy of a color table in a handle of its own, or NULL.
+// The bytes of a color table: the header and ctSize + 1 entries (Inside Macintosh: Imaging With QuickDraw, "ColorTable"). The table
+// says its own size; the handle that holds it may be one the Memory Manager of this process did not make (the heap of a classic
+// program), whose size GetHandleSize cannot tell.
+static size_t colorTableBytes(CTabHandle t)
+{
+	short last = (*t)->ctSize;
+	if (last < 0)
+		last = -1;
+	if (last > 255)
+		last = 255;
+	return offsetof(ColorTable, ctTable) + (size_t) (last + 1) * sizeof(ColorSpec);
+}
+
 CTabHandle QDCopyColorTable(CTabHandle source)
 {
 	if (!source || !*source)
 		return NULL;
-	long size = GetHandleSize((Handle) source);
-	CTabHandle copy = (CTabHandle) NewHandle(size);
+	size_t size = colorTableBytes(source);
+	CTabHandle copy = (CTabHandle) NewHandle((long) size);
 	if (copy)
-		memcpy(*copy, *source, (size_t) size);
+		memcpy(*copy, *source, size);
 	return copy;
 }
 
