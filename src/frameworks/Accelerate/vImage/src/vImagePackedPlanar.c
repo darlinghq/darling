@@ -17,29 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
 // Conversions between Planar8 and the 1, 2 and 4 bit planar formats of the SDK's vImage Conversion.h, the first pixel
-// in the high bits. Rounding, check order, accepted flags and the error diffusion follow guest probe G-XM69 (Apple's
-// library called in a Darling guest, arm64 only). Its dithered images all had odd widths; even widths are unproven.
-// Where this differs from Apple's results:
+// in the high bits. What the header does not say is marked QUIRK below; each mark gives its evidence. "Black-box"
+// means Apple's vImage called through its public API: macOS 26.7.3 on x86_64, and, for arm64, the shared cache
+// library run in a Darling guest.
+// Where this differs from macOS:
 // - ordered dithering: Apple's noise pattern is not reproduced (and changes from call to call for
 //   kvImageConvert_DitherOrdered);
-// - 1 bit Floyd-Steinberg: single pixels by one level;
-// - 4 bit Atkinson, odd width: Apple stores the last pixel's error, (uint8_t)(value - 17 * q), as the row's last byte,
+// - 1 bit Floyd-Steinberg: about one pixel in 200 by one level;
+// - 4 bit Atkinson, odd width: macOS stores the last pixel's error, (uint8_t)(value - 17 * q), as the row's last byte,
 //   a bug; this stores the pixel;
-// - Apple's ordered and undithered 2 and 4 bit results step the destination by src->rowBytes; ours use dest->rowBytes.
+// - ordered and undithered 2 and 4 bit: macOS steps the destination by src->rowBytes, writing outside its rows when
+//   the two differ; this uses dest->rowBytes.
 
 #include <Accelerate/vImage.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-// Reads a group of pixels before writing it, as Apple's does, so running in place gives the same result.
+// QUIRK: the accepted flags are kvImageDoNotTile and kvImageGetTempBufferSize, and the errors come in the order NULL
+// buffer, sizes, flags, then (empty image or temp-size query: no error), NULL data. Not documented for the packing
+// forms' order. Evidence: black-box, tier 2, macOS 26.7.3 x86_64 and arm64.
+// Test: tests/src/vimage_lookup_tables.c (testArguments).
 static vImage_Error unpack(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags, unsigned bits) {
     if (!src || !dest)
         return kvImageNullPointerArgument;
@@ -91,10 +90,11 @@ static unsigned dither_noise(int dither, vImagePixelCount x, vImagePixelCount y)
     return rank < 32 ? gaussian[rank] : 128 - gaussian[63 - rank];
 }
 
-// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-// only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-// The order of the checks and the accepted flags.
+// QUIRK: only the low 28 bits of `dither` choose the method (negative values with a valid method are accepted); an
+// unknown method is kvImageInvalidParameter, even for a temp-size query, but not for an empty image. Not documented.
+// Evidence: black-box, tier 2, macOS 26.7.3 x86_64. Test: tests/src/vimage_lookup_tables.c (testDitherArguments).
+// QUIRK: without dithering a value is the nearest level, (v * max + 127) / 255. The header only says "nearest".
+// Evidence: black-box, tier 2, macOS 26.7.3 x86_64 and arm64. Test: tests/src/vimage_lookup_tables.c (testRawRow).
 static vImage_Error pack(const vImage_Buffer *src, const vImage_Buffer *dest, int dither, vImage_Flags flags, unsigned bits) {
     if (!src || !dest)
         return kvImageNullPointerArgument;
@@ -102,11 +102,13 @@ static vImage_Error pack(const vImage_Buffer *src, const vImage_Buffer *dest, in
         return kvImageRoiLargerThanInputBuffer;
     if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
         return kvImageUnknownFlagsBit;
-    if ((flags & kvImageGetTempBufferSize) || !dest->width || !dest->height)
+    if (!dest->width || !dest->height)
         return kvImageNoError;
-    const int mode = dither & 0x0fffffff;  // the high bits choose Apple's ordered noise shape
-    if (dither < 0 || mode > kvImageConvert_DitherAtkinson)
+    const int mode = dither & 0x0fffffff;  // the high four bits choose the ordered noise shape
+    if (mode > kvImageConvert_DitherAtkinson)
         return kvImageInvalidParameter;
+    if (flags & kvImageGetTempBufferSize)
+        return kvImageNoError;
     if (!src->data || !dest->data)
         return kvImageNullPointerArgument;
 
@@ -120,10 +122,12 @@ static vImage_Error pack(const vImage_Buffer *src, const vImage_Buffer *dest, in
     }
 
     const int max = (1 << bits) - 1, per = 8 / bits;
-    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-    // only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-    // Floyd-Steinberg keeps a fraction of the error for 1 bit only
+    // QUIRK: the error diffusion, not given by the header. Floyd-Steinberg passes 7/16 right and 3, 5, 1/16 below,
+    // rounding to the nearest 1/16, keeping 8 extra bits of the value at 1 bit only. The last pixel of a row passes
+    // nothing straight down or right of it, and the one before it nothing down and right. Atkinson passes 1/8 to each
+    // of its six neighbours, rounding to the nearest 1/8. Evidence: black-box, tier 2: macOS 26.7.3 x86_64 (both), and
+    // 10.14.4 (Floyd-Steinberg); arm64 from the pinned hashes only. Test: tests/src/vimage_lookup_tables.c (testData,
+    // testConstants, testErrorEdges).
     const int fraction = mode == kvImageConvert_DitherFloydSteinberg && bits == 1 ? 8 : 0;
     const vImagePixelCount width = dest->width;
     for (vImagePixelCount y = 0; y < dest->height; y++) {
@@ -151,14 +155,9 @@ static vImage_Error pack(const vImage_Buffer *src, const vImage_Buffer *dest, in
             if (mode == kvImageConvert_DitherFloydSteinberg) {
                 here[x + 1] += 7 * error;
                 below[(ptrdiff_t)x - 1] += 3 * error;
-                // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
-                // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
-                // only (guest probe G-XM69). Tests of this file: tests/src/vimage_lookup_tables.c.
-                // the last pixel of a row passes nothing straight down, nor, 4 bit and odd width, the one before it
-                // down and to the right
                 if (x != width - 1) {
                     below[x] += 5 * error;
-                    if (!(bits == 4 && x + 2 == width && (width & 1)))
+                    if (x + 2 != width)
                         below[x + 1] += error;
                 }
             } else if (mode == kvImageConvert_DitherAtkinson) {

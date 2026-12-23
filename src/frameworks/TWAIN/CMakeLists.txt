@@ -33,11 +33,12 @@ add_framework(TWAIN
         AppKit
 )
 
-add_darling_bundle(TWAIN_SANE_source "" SANE/SANEDataSource.m SANE/SANEScanner.m)
+add_darling_bundle(TWAIN_SANE_source "" SANE/SANEDataSource.m ../ScannerSupport/SANEScanner.m)
 make_fat(TWAIN_SANE_source)
 target_include_directories(TWAIN_SANE_source PRIVATE
     ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
     ${CMAKE_SOURCE_DIR}/src/startup/mldr/host-sane
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ScannerSupport
 )
 target_link_libraries(TWAIN_SANE_source
     system

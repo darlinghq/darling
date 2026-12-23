@@ -38,6 +38,7 @@ typedef struct AVAudioNodeImpl {
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *outputFormats;
 	AudioUnit audioUnit;
 	AVAudioSourceNodeRenderBlock renderBlock;
+	AVAudioFormat *blockFormat; // retained; nil if the block follows the connection's format
 	int64_t sampleTime;
 } AVAudioNodeImpl;
 

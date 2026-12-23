@@ -261,6 +261,19 @@ OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 // forks (an FSRef names a file that is there).
 static const uint32_t kADMagic = 0x00051607;
 
+// Whether a file starts with the AppleDouble magic number (RFC 1740)
+bool fsIsAppleDouble(const std::string& path)
+{
+	const int in = ::open(path.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	unsigned char magic[4];
+	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
+		&& magic[2] == 0x16 && magic[3] == 0x07;
+	::close(in);
+	return appleDouble;
+}
+
 bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 {
 	struct stat st;
@@ -270,13 +283,7 @@ bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 	if (slash == std::string::npos || slash + 1 >= path.size() || path.compare(slash + 1, 2, "._") == 0)
 		return false;
 	const std::string sidecar = path.substr(0, slash + 1) + "._" + path.substr(slash + 1);
-	const int in = ::open(sidecar.c_str(), O_RDONLY);
-	if (in < 0)
-		return false;
-	unsigned char magic[4];
-	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
-		&& magic[2] == 0x16 && magic[3] == 0x07;
-	::close(in);
+	const bool appleDouble = fsIsAppleDouble(sidecar);
 	if (appleDouble && sidecarOut)
 		*sidecarOut = sidecar;
 	return appleDouble;
@@ -734,6 +741,31 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 		names.push_back(e->d_name);
 	}
 	closedir(d);
+	// The AppleDouble sidecar "._name" of a file holds the resource fork and the Finder information of that file (RFC 1740),
+	// which the classic calls show as parts of the file itself, so the sidecar is no item of the directory: the sidecar of an
+	// existing item is left out, and one that is all there is of its file (fsSidecarOnly) is listed under the name of that
+	// file. A file whose name starts with "._" and that is no AppleDouble file is an ordinary item.
+	std::set<std::string> present(names.begin(), names.end());
+	std::vector<std::string> items;
+	for (const std::string& name : names)
+	{
+		if (name.size() > 2 && name.compare(0, 2, "._") == 0)
+		{
+			const std::string base = name.substr(2);
+			if (present.count(base))
+			{
+				if (fsIsAppleDouble(dir + "/" + name))
+					continue;
+			}
+			else if (fsSidecarOnly(dir + "/" + base, nullptr))
+			{
+				items.push_back(base);
+				continue;
+			}
+		}
+		items.push_back(name);
+	}
+	names.swap(items);
 	// QUIRK: the items of a directory are indexed in the order of their node IDs (inode numbers), not by
 	// name. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, one directory of
 	// two items on APFS), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
@@ -742,7 +774,7 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 	for (const std::string& name : names)
 	{
 		struct stat st;
-		byNode.push_back({::lstat((dir + "/" + name).c_str(), &st) == 0 ? st.st_ino : 0, name});
+		byNode.push_back({fsStatOrSidecar(dir + "/" + name, &st) ? st.st_ino : 0, name});
 	}
 	std::sort(byNode.begin(), byNode.end());
 	names.clear();
@@ -1272,7 +1304,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 			{
 				struct stat st;
 				std::string candidate = normalizePath(dir + "/" + name);
-				if (::lstat(candidate.c_str(), &st) != 0 || S_ISDIR(st.st_mode))
+				if (!fsStatOrSidecar(candidate, &st) || S_ISDIR(st.st_mode))
 					continue;
 				if (++seen == p->ioFDirIndex)
 				{
@@ -1289,7 +1321,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 		return p->ioResult = err;
 
 	struct stat st;
-	if (::stat(path.c_str(), &st) != 0)
+	if (::stat(path.c_str(), &st) != 0 && !fsStatOrSidecar(path, &st))
 		return p->ioResult = osErrFromErrno(errno);
 	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
 	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for
