@@ -169,14 +169,36 @@ int main(void)
     CHECK(MCDoAction(mc, mcActionStep, (void *)-1) == noErr);
     CHECK(GetMovieTime(movie, NULL) < SCALE);
 
-    volume = 0x80;
-    CHECK(MCDoAction(mc, mcActionSetVolume, &volume) == noErr);
+    /* mcActionSetVolume takes the volume in the parameter itself. */
+    CHECK(MCDoAction(mc, mcActionSetVolume, (void *)0x80) == noErr);
     volume = 0;
     CHECK(MCDoAction(mc, mcActionGetVolume, &volume) == noErr);
     CHECK(volume == 0x80);
     CHECK(MCDoAction(mc, mcActionSetLooping, (void *)1) == noErr);
     flag = false;
     CHECK(MCDoAction(mc, mcActionGetLooping, &flag) == noErr && flag);
+    CHECK(MCDoAction(mc, mcActionSetUseBadge, (void *)1) == noErr);
+    flag = false;
+    CHECK(MCDoAction(mc, mcActionGetUseBadge, &flag) == noErr && flag);
+    CHECK(MCDoAction(mc, mcActionSetPlayEveryFrame, (void *)1) == noErr);
+    flag = false;
+    CHECK(MCDoAction(mc, mcActionGetPlayEveryFrame, &flag) == noErr && flag);
+
+    /* Setting the selection's start empties it; the duration extends it. */
+    record.value.lo = SCALE;
+    CHECK(MCDoAction(mc, mcActionSetSelectionBegin, &record) == noErr);
+    CHECK(MCDoAction(mc, mcActionSetSelectionDuration, &record) == noErr);
+    record.value.lo = 0;
+    CHECK(MCDoAction(mc, mcActionGetSelectionDuration, &record) == noErr);
+    CHECK(record.value.lo == SCALE);
+    CHECK(MCDoAction(mc, mcActionGetSelectionBegin, &record) == noErr);
+    CHECK(record.value.lo == SCALE);
+
+#if !__LP64__
+    SetMoviePreferredVolume(movie, 0x40);
+    CHECK(GetMoviePreferredVolume(movie) == 0x40);
+    CHECK(MCSetClip(mc, NULL, NULL) == noErr);
+#endif
     CHECK(MCDoAction(mc, 999, NULL) == badComponentSelector);
     CHECK(MCIsEditingEnabled(mc) == 0);
 
