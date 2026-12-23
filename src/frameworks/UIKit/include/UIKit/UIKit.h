@@ -56,6 +56,28 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIFontTextStyle.h>
+#import <UIKit/UITextInputTraits.h>
+#import <UIKit/UITextInput.h>
+#import <UIKit/UITextField.h>
+#import <UIKit/UITextView.h>
+#import <UIKit/UISearchBar.h>
+#import <UIKit/UITraitCollection.h>
+#import <UIKit/UIColorSystem.h>
+#import <UIKit/UIBezierPath.h>
+#import <UIKit/UIImageSymbolConfiguration.h>
+#import <UIKit/UIVisualEffectView.h>
+#import <UIKit/UIAppearance.h>
+#import <UIKit/UISwitch.h>
+#import <UIKit/UISlider.h>
+#import <UIKit/UIStepper.h>
+#import <UIKit/UISegmentedControl.h>
+#import <UIKit/UIProgressView.h>
+#import <UIKit/UIActivityIndicatorView.h>
+#import <UIKit/UIPageControl.h>
+#import <UIKit/UIPickerView.h>
+#import <UIKit/UIDatePicker.h>
 
 /* Gesture recognizers. */
 #import <UIKit/UIGestureRecognizer.h>

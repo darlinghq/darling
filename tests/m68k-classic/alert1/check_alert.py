@@ -72,13 +72,13 @@ def find_alert(img):
         h = (BUTTON[3] - BUTTON[1] + 2 * RING) * scale
         for y in range(2 * scale, img.height - h - 2 * scale):
             for x in range(2 * scale, img.width - w):
-                if dark(px[x, y]) and dark(px[x + w - 1, y]) and dark(px[x, y + h - 1]) and dark(px[x + w - 1, y + h - 1]) \
-                        and ring_at(px, x, y, scale) > 0.97:
+                if dark(px[x, y]) and dark(px[x + w - 1, y]) and dark(px[x, y + h - 1]) and dark(px[x + w - 1, y + h - 1]):
                     # the outline is a ring of dark pixels with the window's white outside it (not on the right: the button is at the
-                    # window's edge), so that a dark desktop is not taken for one
+                    # window's edge), so that a dark desktop is not taken for one. These few pixels are looked at first: counting the
+                    # whole ring at every place of a dark desktop takes minutes.
                     xm, ym = x + w // 2, y + h // 2
                     near = ((x - 2 * scale, ym), (xm, y - 2 * scale), (xm, y + h + 2 * scale - 1), (x + 3 * scale, ym), (xm, y + 3 * scale))
-                    if all(white(px[p]) for p in near):
+                    if all(white(px[p]) for p in near) and ring_at(px, x, y, scale) > 0.97:
                         return x + (RING - BUTTON[0]) * scale, y + (RING - BUTTON[1]) * scale, scale
     return None
 

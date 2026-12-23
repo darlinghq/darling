@@ -711,6 +711,14 @@ Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen)
 	if (pm->pixelSize <= 1 || pm->baseAddr == NULL || bits->baseAddr != pm->baseAddr || (bits->rowBytes & 0x3FFF) != (pm->rowBytes & 0x3FFF))
 		return false;
 	*screen = *pm;
+	// The coordinates are the BitMap's: its bounds give the local coordinates of the first pixel at baseAddr (Imaging With QuickDraw,
+	// "The BitMap Record"). The portBits of a window's GrafPort is such a BitMap, with the screen's memory and bounds that put the
+	// local origin at the window's place. The size stays the screen's, so nothing is read or written past its memory.
+	short width = pm->bounds.right - pm->bounds.left, height = pm->bounds.bottom - pm->bounds.top;
+	screen->bounds.left = bits->bounds.left;
+	screen->bounds.top = bits->bounds.top;
+	screen->bounds.right = (short) (bits->bounds.left + (bits->bounds.right - bits->bounds.left < width ? bits->bounds.right - bits->bounds.left : width));
+	screen->bounds.bottom = (short) (bits->bounds.top + (bits->bounds.bottom - bits->bounds.top < height ? bits->bounds.bottom - bits->bounds.top : height));
 	return true;
 }
 

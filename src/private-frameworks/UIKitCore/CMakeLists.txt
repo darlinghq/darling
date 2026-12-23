@@ -40,6 +40,27 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
+        src/UISwitch.m
+        src/UISlider.m
+        src/UIStepper.m
+        src/UISegmentedControl.m
+        src/UIProgressView.m
+        src/UIActivityIndicatorView.m
+        src/UIPageControl.m
+        src/UIPickerView.m
+        src/UIDatePicker.m
         src/UIGestureRecognizer.m
         src/UIGestureRecognizerKinds.m
     DEPENDENCIES
@@ -66,3 +87,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()

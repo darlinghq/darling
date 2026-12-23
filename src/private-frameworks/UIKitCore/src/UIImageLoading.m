@@ -116,6 +116,8 @@ static CGFloat scaleFromName(NSString *path)
 
 @end
 
+UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
+
 @implementation UIImageView {
 	UIImage *_image;
 	UIImage *_highlightedImage;
@@ -140,10 +142,12 @@ static CGFloat scaleFromName(NSString *path)
 - (void)_showImage
 {
 	UIImage *shown = _highlighted && _highlightedImage != nil ? _highlightedImage : _image;
+	shown = _UIKitImageForDisplay(shown, self);
 	[[self layer] setContents:(__bridge id)[shown CGImage]];
 	[[self layer] setContentsScale:shown != nil ? [shown scale] : 1];
 }
 
+- (void)tintColorDidChange { [super tintColorDidChange]; [self _showImage]; }
 - (UIImage *)image { return _image; }
 - (void)setImage:(UIImage *)image { _image = image; [self _showImage]; [self invalidateIntrinsicContentSize]; }
 - (UIImage *)highlightedImage { return _highlightedImage; }
