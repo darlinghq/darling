@@ -188,6 +188,11 @@ FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInter
                                             void (^ _Nullable animations)(void),
                                             void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
 
+/* Implemented by Darling's own text views. */
+@interface NSObject (UIKitCoreTextCommands)
+- (void)_performTextCommand:(NSString *)command;
+@end
+
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
 
