@@ -18,8 +18,8 @@
 */
 #import <UIKit/UIApplicationShortcutItem.h>
 
-/* Items are kept and returned; a Mac shows them in the Dock menu, which is not
- * populated from them yet. */
+/* Items are kept and returned; the Dock menu lists them (see
+ * UIApplication+DockAndHandoff.m). */
 @implementation UIApplicationShortcutIcon {
 	NSInteger _type;
 	NSString *_name;
