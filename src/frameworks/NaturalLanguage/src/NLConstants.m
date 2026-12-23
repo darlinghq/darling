@@ -19,9 +19,8 @@
 
 #import <NaturalLanguage/NaturalLanguage.h>
 
-// The documentation gives no string values. "en" and "und" are what macOS 26.7.3 and 10.14.4 report
-// (black-box observation). All the other values are inferred, not read from macOS: the BCP 47 language
-// subtag, "nb" (Bokmal) for Norwegian, and for Chinese the script subtags zh-Hans and zh-Hant (RFC 5646).
+// The documentation gives no string values. These are what macOS 26.7.3 and 15.8.3 report
+// (black-box observation).
 // Test: tests/src/naturallanguage_placeholder.m
 NLLanguage const NLLanguageAmharic = @"am";
 NLLanguage const NLLanguageArabic = @"ar";
@@ -57,13 +56,13 @@ NLLanguage const NLLanguageLao = @"lo";
 NLLanguage const NLLanguageMalay = @"ms";
 NLLanguage const NLLanguageMalayalam = @"ml";
 NLLanguage const NLLanguageMarathi = @"mr";
-NLLanguage const NLLanguageMongolian = @"mn";
+NLLanguage const NLLanguageMongolian = @"mn-Mong";
 NLLanguage const NLLanguageNorwegian = @"nb";
 NLLanguage const NLLanguageOriya = @"or";
 NLLanguage const NLLanguagePersian = @"fa";
 NLLanguage const NLLanguagePolish = @"pl";
 NLLanguage const NLLanguagePortuguese = @"pt";
-NLLanguage const NLLanguagePunjabi = @"pa";
+NLLanguage const NLLanguagePunjabi = @"pa-Guru";
 NLLanguage const NLLanguageRomanian = @"ro";
 NLLanguage const NLLanguageRussian = @"ru";
 NLLanguage const NLLanguageSimplifiedChinese = @"zh-Hans";

@@ -7,8 +7,8 @@
 // paragraph boundaries: the classes, the constants, the document unit, empty and nil strings, ranges that need
 // no tokenizing, and the placeholder results. The boundary expectations are in naturallanguage_tokenizer.m.
 // The constant and enum values are not documented; they are pinned to what macOS 26.7.3 and 10.14.4 report
-// (black-box observation), except the 56 language constants other than English and Undetermined: their values are
-// inferred, so they are only checked to be non-empty and distinct. Prints OK, or the failures with a non-zero exit status.
+// (black-box observation), the language constants to macOS 26.7.3 and 15.8.3. Prints OK, or the failures with a
+// non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <stdio.h>
@@ -20,19 +20,68 @@ static int failures;
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); failures++; } } while (0)
 
 // Every constant of the public NLLanguage page.
-static NLLanguage const *const languages[] = {
-	&NLLanguageAmharic, &NLLanguageArabic, &NLLanguageArmenian, &NLLanguageBengali, &NLLanguageBulgarian,
-	&NLLanguageBurmese, &NLLanguageCatalan, &NLLanguageCherokee, &NLLanguageCroatian, &NLLanguageCzech,
-	&NLLanguageDanish, &NLLanguageDutch, &NLLanguageEnglish, &NLLanguageFinnish, &NLLanguageFrench,
-	&NLLanguageGeorgian, &NLLanguageGerman, &NLLanguageGreek, &NLLanguageGujarati, &NLLanguageHebrew,
-	&NLLanguageHindi, &NLLanguageHungarian, &NLLanguageIcelandic, &NLLanguageIndonesian, &NLLanguageItalian,
-	&NLLanguageJapanese, &NLLanguageKannada, &NLLanguageKazakh, &NLLanguageKhmer, &NLLanguageKorean,
-	&NLLanguageLao, &NLLanguageMalay, &NLLanguageMalayalam, &NLLanguageMarathi, &NLLanguageMongolian,
-	&NLLanguageNorwegian, &NLLanguageOriya, &NLLanguagePersian, &NLLanguagePolish, &NLLanguagePortuguese,
-	&NLLanguagePunjabi, &NLLanguageRomanian, &NLLanguageRussian, &NLLanguageSimplifiedChinese,
-	&NLLanguageSinhalese, &NLLanguageSlovak, &NLLanguageSpanish, &NLLanguageSwedish, &NLLanguageTamil,
-	&NLLanguageTelugu, &NLLanguageThai, &NLLanguageTibetan, &NLLanguageTraditionalChinese, &NLLanguageTurkish,
-	&NLLanguageUkrainian, &NLLanguageUrdu, &NLLanguageVietnamese, &NLLanguageUndetermined,
+static const struct {
+	NLLanguage const *constant;
+	NSString *value;
+} languages[] = {
+	{&NLLanguageAmharic, @"am"},
+	{&NLLanguageArabic, @"ar"},
+	{&NLLanguageArmenian, @"hy"},
+	{&NLLanguageBengali, @"bn"},
+	{&NLLanguageBulgarian, @"bg"},
+	{&NLLanguageBurmese, @"my"},
+	{&NLLanguageCatalan, @"ca"},
+	{&NLLanguageCherokee, @"chr"},
+	{&NLLanguageCroatian, @"hr"},
+	{&NLLanguageCzech, @"cs"},
+	{&NLLanguageDanish, @"da"},
+	{&NLLanguageDutch, @"nl"},
+	{&NLLanguageEnglish, @"en"},
+	{&NLLanguageFinnish, @"fi"},
+	{&NLLanguageFrench, @"fr"},
+	{&NLLanguageGeorgian, @"ka"},
+	{&NLLanguageGerman, @"de"},
+	{&NLLanguageGreek, @"el"},
+	{&NLLanguageGujarati, @"gu"},
+	{&NLLanguageHebrew, @"he"},
+	{&NLLanguageHindi, @"hi"},
+	{&NLLanguageHungarian, @"hu"},
+	{&NLLanguageIcelandic, @"is"},
+	{&NLLanguageIndonesian, @"id"},
+	{&NLLanguageItalian, @"it"},
+	{&NLLanguageJapanese, @"ja"},
+	{&NLLanguageKannada, @"kn"},
+	{&NLLanguageKazakh, @"kk"},
+	{&NLLanguageKhmer, @"km"},
+	{&NLLanguageKorean, @"ko"},
+	{&NLLanguageLao, @"lo"},
+	{&NLLanguageMalay, @"ms"},
+	{&NLLanguageMalayalam, @"ml"},
+	{&NLLanguageMarathi, @"mr"},
+	{&NLLanguageMongolian, @"mn-Mong"},
+	{&NLLanguageNorwegian, @"nb"},
+	{&NLLanguageOriya, @"or"},
+	{&NLLanguagePersian, @"fa"},
+	{&NLLanguagePolish, @"pl"},
+	{&NLLanguagePortuguese, @"pt"},
+	{&NLLanguagePunjabi, @"pa-Guru"},
+	{&NLLanguageRomanian, @"ro"},
+	{&NLLanguageRussian, @"ru"},
+	{&NLLanguageSimplifiedChinese, @"zh-Hans"},
+	{&NLLanguageSinhalese, @"si"},
+	{&NLLanguageSlovak, @"sk"},
+	{&NLLanguageSpanish, @"es"},
+	{&NLLanguageSwedish, @"sv"},
+	{&NLLanguageTamil, @"ta"},
+	{&NLLanguageTelugu, @"te"},
+	{&NLLanguageThai, @"th"},
+	{&NLLanguageTibetan, @"bo"},
+	{&NLLanguageTraditionalChinese, @"zh-Hant"},
+	{&NLLanguageTurkish, @"tr"},
+	{&NLLanguageUkrainian, @"uk"},
+	{&NLLanguageUrdu, @"ur"},
+	{&NLLanguageVietnamese, @"vi"},
+	{&NLLanguageUndetermined, @"und"},
 };
 
 // The substrings of the tokens the tokenizer reports for the whole string.
@@ -73,14 +122,11 @@ int main(void)
 		// The values are not documented: only presence is checked.
 		CHECK(NLLanguageEnglish != nil, "NLLanguageEnglish is nil");
 		CHECK(NLLanguageUndetermined != nil, "NLLanguageUndetermined is nil");
-		NSMutableSet<NSString *> *seen = [NSMutableSet set];
 		for (size_t i = 0; i < sizeof(languages) / sizeof(languages[0]); i++) {
-			NSString *language = *languages[i];
-			if ([language length] == 0 || [seen containsObject:language]) {
-				printf("FAIL: language constant %zu is empty or repeats a value: %s\n", i, [language UTF8String]);
+			NSString *language = *languages[i].constant;
+			if (![language isEqualToString:languages[i].value]) {
+				printf("FAIL: language constant %zu is %s, not %s\n", i, [language UTF8String], [languages[i].value UTF8String]);
 				failures++;
-			} else {
-				[seen addObject:language];
 			}
 		}
 		// The values macOS 26.7.3 and 10.14.4 report for the constants and the enums.
