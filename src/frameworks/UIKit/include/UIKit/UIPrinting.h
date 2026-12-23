@@ -31,6 +31,38 @@ NS_ASSUME_NONNULL_BEGIN
 
 UIKIT_EXTERN NSString *const UIPrintErrorDomain;
 
+typedef NS_ENUM(NSInteger, UIPrintErrorCode) {
+	UIPrintingNotAvailableError = 1,
+	UIPrintNoContentError,
+	UIPrintUnknownImageFormatError,
+	UIPrintJobFailedError,
+};
+
+typedef NS_ENUM(NSInteger, UIPrintRenderingQuality) {
+	UIPrintRenderingQualityBest,
+	UIPrintRenderingQualityResponsive,
+};
+
+typedef NS_OPTIONS(NSInteger, UIPrinterJobTypes) {
+	UIPrinterJobTypeUnknown = 0,
+	UIPrinterJobTypeDocument = 1 << 0,
+	UIPrinterJobTypeEnvelope = 1 << 1,
+	UIPrinterJobTypeLabel = 1 << 2,
+	UIPrinterJobTypePhoto = 1 << 3,
+	UIPrinterJobTypeReceipt = 1 << 4,
+	UIPrinterJobTypeRoll = 1 << 5,
+	UIPrinterJobTypeLargeFormat = 1 << 6,
+};
+
+/* No printer here has a cutter, so the delegate is not asked. */
+typedef NS_ENUM(NSInteger, UIPrinterCutterBehavior) {
+	UIPrinterCutterBehaviorNoCut,
+	UIPrinterCutterBehaviorPrinterDefault,
+	UIPrinterCutterBehaviorCutAfterEachPage,
+	UIPrinterCutterBehaviorCutAfterEachCopy,
+	UIPrinterCutterBehaviorCutAfterEachJob,
+};
+
 typedef NS_ENUM(NSInteger, UIPrintInfoOutputType) {
 	UIPrintInfoOutputGeneral,
 	UIPrintInfoOutputPhoto,
@@ -64,6 +96,8 @@ typedef NS_ENUM(NSInteger, UIPrintInfoDuplex) {
 + (UIPrintPaper *)bestPaperForPageSize:(CGSize)contentSize withPapersFromArray:(NSArray<UIPrintPaper *> *)paperList;
 @property (readonly) CGSize paperSize;
 @property (readonly) CGRect printableRect;
+/* The deprecated name of printableRect. */
+- (CGRect)printRect;
 @end
 
 @interface UIPrintFormatter : NSObject <NSCopying>
@@ -77,6 +111,7 @@ typedef NS_ENUM(NSInteger, UIPrintInfoDuplex) {
 @property (nonatomic, readonly) NSInteger pageCount;
 - (CGRect)rectForPageAtIndex:(NSInteger)pageIndex;
 - (void)drawInRect:(CGRect)rect forPageAtIndex:(NSInteger)pageIndex;
+@property (nonatomic, readonly) BOOL requiresMainThread;
 @end
 
 @interface UISimpleTextPrintFormatter : UIPrintFormatter
@@ -113,6 +148,7 @@ typedef NS_ENUM(NSInteger, UIPrintInfoDuplex) {
 - (nullable NSArray<UIPrintFormatter *> *)printFormattersForPageAtIndex:(NSInteger)pageIndex;
 - (void)addPrintFormatter:(UIPrintFormatter *)formatter startingAtPageAtIndex:(NSInteger)pageIndex;
 - (void)prepareForDrawingPages:(NSRange)range;
+- (UIPrintRenderingQuality)currentRenderingQualityForRequestedRenderingQuality:(UIPrintRenderingQuality)requestedRenderingQuality;
 - (void)drawPageAtIndex:(NSInteger)pageIndex inRect:(CGRect)printableRect;
 - (void)drawPrintFormatter:(UIPrintFormatter *)printFormatter forPageAtIndex:(NSInteger)pageIndex;
 - (void)drawHeaderForPageAtIndex:(NSInteger)pageIndex inRect:(CGRect)headerRect;
@@ -126,6 +162,7 @@ typedef NS_ENUM(NSInteger, UIPrintInfoDuplex) {
 @property (readonly) NSString *displayName;
 @property (nullable, readonly) NSString *displayLocation;
 @property (nullable, readonly) NSString *makeAndModel;
+@property (readonly) UIPrinterJobTypes supportedJobTypes;
 @property (readonly) BOOL supportsColor;
 @property (readonly) BOOL supportsDuplex;
 @property (readonly) NSSet<NSString *> *supportedContentTypes;
@@ -141,6 +178,7 @@ typedef NS_ENUM(NSInteger, UIPrintInfoDuplex) {
 - (void)printInteractionControllerDidDismissPrinterOptions:(UIPrintInteractionController *)printInteractionController;
 - (void)printInteractionControllerWillStartJob:(UIPrintInteractionController *)printInteractionController;
 - (void)printInteractionControllerDidFinishJob:(UIPrintInteractionController *)printInteractionController;
+- (UIPrinterCutterBehavior)printInteractionController:(UIPrintInteractionController *)printInteractionController chooseCutterBehavior:(NSArray *)availableBehaviors;
 @end
 
 typedef void (^UIPrintInteractionCompletionHandler)(UIPrintInteractionController *printInteractionController, BOOL completed, NSError * _Nullable error);
@@ -156,6 +194,8 @@ typedef void (^UIPrintInteractionCompletionHandler)(UIPrintInteractionController
 @property (nonatomic) BOOL showsPageRange;
 @property (nonatomic) BOOL showsNumberOfCopies;
 @property (nonatomic) BOOL showsPaperSelectionForLoadedPapers;
+/* The print panel always offers the orientation; the value is kept. */
+@property (nonatomic) BOOL showsPaperOrientation;
 @property (nullable, nonatomic, readonly) UIPrintPaper *printPaper;
 @property (nullable, nonatomic, strong) UIPrintPageRenderer *printPageRenderer;
 @property (nullable, nonatomic, strong) UIPrintFormatter *printFormatter;
@@ -185,6 +225,19 @@ typedef void (^UIPrinterPickerCompletionHandler)(UIPrinterPickerController *prin
 - (BOOL)presentFromRect:(CGRect)rect inView:(UIView *)view animated:(BOOL)animated completionHandler:(nullable UIPrinterPickerCompletionHandler)completion;
 - (BOOL)presentFromBarButtonItem:(UIBarButtonItem *)item animated:(BOOL)animated completionHandler:(nullable UIPrinterPickerCompletionHandler)completion;
 - (void)dismissAnimated:(BOOL)animated;
+@end
+
+/* A printer offered by a print service extension.  Darling hosts no
+ * extensions, so these are only the application's own values. */
+@interface UIPrinterDestination : NSObject <NSSecureCoding>
+- (instancetype)initWithURL:(NSURL *)url;
+@property (readwrite, copy) NSURL *URL;
+@property (readwrite, copy, nullable) NSString *displayName;
+@property (readwrite, copy, nullable) NSData *txtRecord;
+@end
+
+@interface UIPrintServiceExtension : NSObject
+- (NSArray<UIPrinterDestination *> *)printerDestinationsForPrintInfo:(UIPrintInfo *)printInfo;
 @end
 
 NS_ASSUME_NONNULL_END
