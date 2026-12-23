@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <new>
 #include <vector>
 
+// ADTS headers are those of ISO/IEC 13818-7 and 14496-3.
 // MPEG audio frame headers are those of ISO/IEC 11172-3 and 13818-3 (and the common MPEG 2.5 extension), the tag
 // in front of a stream is that of ID3v2, and the Xing and VBRI frames are what encoders write to describe a stream
 // of variable bit rate.
@@ -109,6 +110,41 @@ static Match readMpegHeader(const uint8_t* p, size_t size, Frame& frame)
 		frame.maxLength = frame.samples / 8 * rates[13] * 1000 / frame.sampleRate + 1;
 	}
 	return kMatch;
+}
+
+static Match readAdtsHeader(const uint8_t* p, size_t size, Frame& frame)
+{
+	if (size < 7)
+		return kNeedMore;
+
+	static const UInt32 kRates[13] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
+	const UInt32 rateIndex = (p[2] >> 2) & 15;
+	const UInt32 channelConfig = (p[2] & 1) << 2 | p[3] >> 6;
+
+	frame.headerLength = (p[1] & 1) ? 7 : 9; // 9: with a CRC
+	frame.length = UInt32(p[3] & 3) << 11 | UInt32(p[4]) << 3 | p[5] >> 5;
+	// GUESS: no channel configuration in the stream (0) and several data blocks in a frame are not supported
+	if (rateIndex > 12 || channelConfig == 0 || (p[6] & 3) || frame.length <= frame.headerLength)
+		return kNoMatch;
+
+	frame.type = kAudioFileAAC_ADTSType;
+	frame.format = kAudioFormatMPEG4AAC;
+	frame.sampleRate = kRates[rateIndex];
+	frame.channels = channelConfig == 7 ? 8 : channelConfig;
+	frame.samples = 1024;
+	frame.bitRate = 0;
+	frame.maxLength = 0x1fff - 7;
+	frame.sideInfoLength = 0;
+	frame.key = UInt32(p[1] & 0x09) << 16 | UInt32(p[2] & 0xfd) << 8 | (p[3] & 0xc0);
+	return kMatch;
+}
+
+static Match readHeader(const uint8_t* p, size_t size, Frame& frame)
+{
+	// The layer bits, 0 in ADTS, are reserved in MPEG audio.
+	if (size >= 2 && p[0] == 0xff && (p[1] & 0xf6) == 0xf0)
+		return readAdtsHeader(p, size, frame);
+	return readMpegHeader(p, size, frame);
 }
 
 // The whole size of an ID3v2 tag that starts at p
@@ -226,11 +262,10 @@ void OpaqueAudioFileStreamID::start(const Frame& frame, uint64_t offset)
 	format.mFramesPerPacket = frame.samples;
 	format.mChannelsPerFrame = frame.channels;
 
-	// GUESS: the file format is the file type of the layer. Apple's page calls it an audio data format ID,
+	// GUESS: the file format is the file type of the layer, or ADTS. Apple's page calls it an audio data format ID,
 	// which would be the value of mFormatID.
 	set(kAudioFileStreamProperty_FileFormat, frame.type);
 	set(kAudioFileStreamProperty_DataFormat, format);
-
 	UInt32 bitRate = frame.bitRate;
 	const UInt32 audioBytes = info.bytes > info.length ? info.bytes - info.length : 0;
 	if (audioBytes)
@@ -244,7 +279,9 @@ void OpaqueAudioFileStreamID::start(const Frame& frame, uint64_t offset)
 	}
 
 	set(kAudioFileStreamProperty_MaximumPacketSize, frame.maxLength);
-	set(kAudioFileStreamProperty_BitRate, bitRate);
+	// GUESS: an ADTS stream states no bit rate, so none is reported
+	if (bitRate)
+		set(kAudioFileStreamProperty_BitRate, bitRate);
 	set(kAudioFileStreamProperty_DataOffset, SInt64(offset));
 
 	// The callbacks macOS makes, in its order: it reports no format list, magic cookie or channel layout for these
@@ -294,7 +331,7 @@ void OpaqueAudioFileStreamID::parse()
 		}
 
 		Frame frame;
-		Match match = readMpegHeader(p, available, frame);
+		Match match = readHeader(p, available, frame);
 		if (match == kMatch && ready && frame.key != first.key)
 			match = kNoMatch;
 		if (match == kNeedMore || (match == kMatch && available < frame.length))
@@ -302,7 +339,7 @@ void OpaqueAudioFileStreamID::parse()
 		if (match == kMatch && !trusted)
 		{
 			Frame next;
-			match = readMpegHeader(p + frame.length, available - frame.length, next);
+			match = readHeader(p + frame.length, available - frame.length, next);
 			if (match == kNeedMore)
 				break;
 			if (match == kMatch && next.key != frame.key)
@@ -382,12 +419,14 @@ OSStatus AudioFileStreamOpen(void* inClientData,
 	*outAudioFileStream = nullptr;
 
 	// The MPEG audio and ADTS headers tell each other apart, so the hint only rules out the other file types.
+	// Programs pass an MPEG audio hint for AAC streams.
 	switch (inFileTypeHint)
 	{
 		case 0:
 		case kAudioFileMP1Type:
 		case kAudioFileMP2Type:
 		case kAudioFileMP3Type:
+		case kAudioFileAAC_ADTSType:
 			break;
 		default:
 			return kAudioFileStreamError_UnsupportedFileType;
