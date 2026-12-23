@@ -71,19 +71,19 @@ int main(void)
 	ShowMenuBar();
 	CHECK(GetMBarHeight() == height);
 
-	// The bar background fills its rectangle, given in global coordinates (local plus the origin offset of 10), with the
-	// theme's bar color, and nothing around it
-	Rect global = { 40, 40, 62, 80 };
+	// The bar background fills its rectangle, taken in the port's coordinates (not global ones), with the theme's bar
+	// color, and nothing around it
+	Rect barRect = { 30, 30, 52, 70 };
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarNormal, 0) == noErr);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarNormal, 0) == noErr);
 	UInt32 bar = pixel(30, 30);
 	CHECK(bar != white && pixel(69, 51) == bar && pixel(50, 40) == bar);
 	CHECK(pixel(29, 40) == white && pixel(70, 40) == white && pixel(50, 29) == white && pixel(50, 52) == white);
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarSelected, kThemeMenuSquareMenuBar) == noErr && pixel(50, 40) != white);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarSelected, kThemeMenuSquareMenuBar) == noErr && pixel(50, 40) != white);
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, 2, 0) == paramErr);
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarNormal, 2) == paramErr);
+	CHECK(DrawThemeMenuBarBackground(&barRect, 2, 0) == paramErr);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarNormal, 2) == paramErr);
 	CHECK(DrawThemeMenuBarBackground(NULL, kThemeMenuBarNormal, 0) == paramErr);
 	CHECK(pixel(50, 40) == white);
 

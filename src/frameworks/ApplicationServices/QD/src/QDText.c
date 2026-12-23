@@ -767,11 +767,11 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 		CGFloat ascent, descent;
 		double width = CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
 		short height = (short) (p->portRect.bottom - p->portRect.top);
-		// The context's origin is the bottom left of the port: flip to QuickDraw's y down, from portRect's top left.
+		// The context already follows the port rectangle (x is the local x): only flip to QuickDraw's y down.
 		CGContextSaveGState(ctx);
 		CGContextSetShouldAntialias(ctx, QDTextShouldAntialias(p));
 		CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
-		CGContextTranslateCTM(ctx, -p->portRect.left, height + p->portRect.top);
+		CGContextTranslateCTM(ctx, 0, height);
 		CGContextScaleCTM(ctx, 1, -1);
 		Rect clip = p->clipRect;
 		if (p->clipRgn || p->clipIsRect)
