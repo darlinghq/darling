@@ -51,7 +51,13 @@ run_t5() {
 	[ "$rc" = 0 ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "cxx rc=$rc: $(tr '\n' '|' < "$D/ours.out") $(head -c 150 "$D/ours.err")"; return 1; }
 }
 run_t5 "$R" || { echo "FAIL: baseline cxx"; exit 1; }
-echo "ok: single-thread exceptions, rethrow, nested dtor catch, cross-image catch and RTTI match host and cxx_expected.txt"
+echo "ok: single-thread exceptions, rethrow, nested dtor catch, cross-image catch, RTTI, statics, guards and bad_alloc match host and cxx_expected.txt"
+
+trc=0
+(cd "$D/work" && limit env -i "$T/launch" --root "$R" "$T/dyld" "$R/app/cxx_main" terminate < /dev/null > "$D/term.out" 2> "$D/term.err") || trc=$?
+[ "$trc" = 134 ] && grep -qF 'terminating due to uncaught exception of type 8CrossErr' "$D/term.err" || {
+	echo "FAIL: terminate rc=$trc (want 134):"; cat "$D/term.err"; exit 1; }
+echo "ok: uncaught exception reaches std::terminate with mangled name and SIGABRT (rc=134)"
 
 # Mutation 1: _dyld_find_unwind_sections returns false.
 M1="$D/mut/unwind_false"
