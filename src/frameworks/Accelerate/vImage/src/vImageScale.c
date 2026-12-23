@@ -60,10 +60,11 @@ typedef struct {
     Weight *weights;     // [phases][taps]
 } Kernel;
 
-// Lines of pixels: `step` bytes from one pixel of a line to the next, `stride` from one line to the next.
+// Lines of pixels: `step` bytes from one pixel of a line to the next, `stride` from one line to the next; either
+// is negative for a line or an image read backwards.
 typedef struct {
     uint8_t *data;
-    size_t step, stride;
+    ptrdiff_t step, stride;
 } Lines;
 
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
@@ -223,21 +224,25 @@ static inline void store_float(uint8_t *pixel, PixelFormat format, const float v
     }
 }
 
-// One pass: output j of every line is filtered around position[j], counted in 1/phases of a source pixel.
+// One pass: output j of every line is filtered around position[j], counted in 1/phases of a source pixel. Beyond
+// the ends of a line the filter reads the pixel `outside`, or repeats the end pixel if that is NULL.
 static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t length, Lines dst,
-                     const int64_t *position, size_t count, size_t lines) {
+                     const int64_t *position, size_t count, size_t lines, const uint8_t *outside) {
     for (size_t j = 0; j < count; ++j) {
         int64_t phase = position[j] & (int64_t)(kernel->phases - 1);
         int64_t first = (position[j] - phase) / kernel->phases - (int64_t)kernel->before;
         const Weight *weights = kernel->weights + (size_t)phase * kernel->taps;
         for (size_t i = 0; i < lines; ++i) {
-            const uint8_t *line = src.data + i * src.stride;
+            const uint8_t *line = src.data + (ptrdiff_t)i * src.stride;
             int64_t fixedSum[4] = {0};
             float floatSum[4] = {0};
             for (size_t t = 0; t < kernel->taps; ++t) {
                 int64_t index = first + (int64_t)t;
-                index = index < 0 ? 0 : index >= (int64_t)length ? (int64_t)length - 1 : index;
-                const uint8_t *pixel = line + (size_t)index * src.step;
+                const uint8_t *pixel = outside;
+                if (!outside || (index >= 0 && index < (int64_t)length)) {
+                    index = index < 0 ? 0 : index >= (int64_t)length ? (int64_t)length - 1 : index;
+                    pixel = line + (ptrdiff_t)index * src.step;
+                }
                 if (format.type >= SAMPLE_16F) {
                     float value[4];
                     load_float(pixel, format, value);
@@ -250,12 +255,24 @@ static void resample(const Kernel *kernel, PixelFormat format, Lines src, size_t
                         fixedSum[c] += (int64_t)weights[t].q * value[c];
                 }
             }
-            uint8_t *out = dst.data + i * dst.stride + j * dst.step;
+            uint8_t *out = dst.data + (ptrdiff_t)i * dst.stride + (ptrdiff_t)j * dst.step;
             if (format.type >= SAMPLE_16F)
                 store_float(out, format, floatSum);
             else
                 store_fixed(out, format, fixedSum);
         }
+    }
+}
+
+// count positions, in 1/phases of a source pixel, from the 32.32 fixed point number start + first * step on. half
+// is what is added before the fraction of a phase is dropped.
+static void step_positions(const Kernel *kernel, int64_t start, double inverse, int64_t half, int64_t first,
+                           size_t count, int64_t *position) {
+    const int64_t step = (int64_t)floor(inverse * 4294967296.0);
+    for (size_t j = 0; j < count; ++j) {
+        int64_t x = start + (first + (int64_t)j) * step;
+        // (x * phases + half) >> 32, in two parts so that it cannot overflow
+        position[j] = (x >> 32) * kernel->phases + (((x & 0xffffffff) * kernel->phases + half) >> 32);
     }
 }
 
@@ -274,12 +291,7 @@ static void scale_positions(const Kernel *kernel, float scale, size_t source, si
         start = ceil(((0.5 - (double)count + (double)translation) * inverse + (double)count - 0.5 - kernel->offset) * one);
     } else
         start = floor((0.5 * inverse - 0.5 - kernel->offset) * one);
-    const int64_t step = (int64_t)floor(inverse * one), half = vertical ? 0 : INT64_C(1) << 31;
-    for (size_t j = 0; j < count; ++j) {
-        int64_t x = (int64_t)start + (int64_t)j * step;
-        // (x * phases + half) >> 32, in two parts so that it cannot overflow
-        position[j] = (x >> 32) * kernel->phases + (((x & 0xffffffff) * kernel->phases + half) >> 32);
-    }
+    step_positions(kernel, (int64_t)start, inverse, vertical ? 0 : INT64_C(1) << 31, 0, count, position);
 }
 
 // An axis that keeps its size is not filtered. XRGB2101010W still loses its two top bits.
@@ -312,7 +324,7 @@ static vImage_Error scale_axis(PixelFormat format, Lines src, size_t length, Lin
     int64_t *position = malloc(count * sizeof(*position));
     if (position) {
         scale_positions(&kernel, scale, length, count, vertical, position);
-        resample(&kernel, format, src, length, dst, position, count, lines);
+        resample(&kernel, format, src, length, dst, position, count, lines, NULL);
     }
     free(kernel.weights);
     free(position);
