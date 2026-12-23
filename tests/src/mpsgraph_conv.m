@@ -613,6 +613,58 @@ static void testSpaceOps(void)
     CHECK(closeF(bs, x, 16, 0));
 }
 
+// Half precision convolution and pooling with values that are exact in float16.
+static void testFloat16Images(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphConvolution2DOpDescriptor *desc = [MPSGraphConvolution2DOpDescriptor
+        descriptorWithStrideInX:1 strideInY:1 dilationRateInX:1 dilationRateInY:1 groups:1
+                   paddingStyle:MPSGraphPaddingStyleTF_VALID dataLayout:MPSGraphTensorNamedDataLayoutNCHW
+                  weightsLayout:MPSGraphTensorNamedDataLayoutOIHW];
+    MPSGraphPooling2DOpDescriptor *pool = [MPSGraphPooling2DOpDescriptor
+        descriptorWithKernelWidth:2 kernelHeight:2 strideInX:2 strideInY:2 paddingStyle:MPSGraphPaddingStyleTF_VALID
+                       dataLayout:MPSGraphTensorNamedDataLayoutNCHW];
+    MPSGraphTensor *X = [graph placeholderWithShape:@[ @1, @1, @4, @4 ] dataType:MPSDataTypeFloat16 name:nil];
+    MPSGraphTensor *W = [graph placeholderWithShape:@[ @1, @1, @3, @3 ] dataType:MPSDataTypeFloat16 name:nil];
+    MPSGraphTensor *C = [graph convolution2DWithSourceTensor:X weightsTensor:W descriptor:desc name:nil];
+    MPSGraphTensor *M = [graph maxPooling2DWithSourceTensor:X descriptor:pool name:nil];
+    MPSGraphTensor *A = [graph avgPooling2DWithSourceTensor:X descriptor:pool name:nil];
+    _Float16 x[16], w[9], c[4], m[4], a[4];
+    for (int i = 0; i < 16; i++)
+        x[i] = (_Float16)((i * 7) % 11 - 5);
+    for (int i = 0; i < 9; i++)
+        w[i] = (_Float16)(i % 3 - 1) * 0.5f16;
+    NSDictionary *results = [graph runWithFeeds:@{
+            X: [[[MPSGraphTensorData alloc] initWithDevice:g_device data:[NSData dataWithBytes:x length:sizeof(x)]
+                                                     shape:@[ @1, @1, @4, @4 ] dataType:MPSDataTypeFloat16] autorelease],
+            W: [[[MPSGraphTensorData alloc] initWithDevice:g_device data:[NSData dataWithBytes:w length:sizeof(w)]
+                                                     shape:@[ @1, @1, @3, @3 ] dataType:MPSDataTypeFloat16] autorelease] }
+                                  targetTensors:@[ C, M, A ] targetOperations:nil];
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    [[results[C] mpsndarray] readBytes:c strideBytes:NULL];
+    [[results[M] mpsndarray] readBytes:m strideBytes:NULL];
+    [[results[A] mpsndarray] readBytes:a strideBytes:NULL];
+    for (int oy = 0; oy < 2; oy++) {
+        for (int ox = 0; ox < 2; ox++) {
+            float conv = 0, best = -INFINITY, sum = 0;
+            for (int ky = 0; ky < 3; ky++)
+                for (int kx = 0; kx < 3; kx++)
+                    conv += (float)x[(oy + ky) * 4 + ox + kx] * (float)w[ky * 3 + kx];
+            for (int ky = 0; ky < 2; ky++)
+                for (int kx = 0; kx < 2; kx++) {
+                    float v = (float)x[(oy * 2 + ky) * 4 + ox * 2 + kx];
+                    best = fmaxf(best, v);
+                    sum += v;
+                }
+            CHECK((float)c[oy * 2 + ox] == conv);
+            CHECK((float)m[oy * 2 + ox] == best);
+            CHECK((float)a[oy * 2 + ox] == sum / 4);
+        }
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -634,6 +686,7 @@ int main(void)
         testSampleGrid();
         testStencil();
         testSpaceOps();
+        testFloat16Images();
     }
     printf("%d failure(s)\n", g_failures);
     return g_failures == 0 ? 0 : 1;
