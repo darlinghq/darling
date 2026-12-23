@@ -168,6 +168,13 @@ int main(int argc, char **argv)
         emit(dir, name, MPSGraphMSLMatMul(types[i].type, types[i].type, types[i].type));
     }
     emitIndexKernels(dir);
+    for (const MPSGraphElementwiseOp *op = MPSGraphActivationElementwiseOps; op->name != NULL; op++) {
+        for (size_t i = 0; i < NTYPES; i++) {
+            uint32_t inputs[3] = { types[i].type, types[i].type, types[i].type };
+            snprintf(name, sizeof(name), "ew_%s_%s", op->name, types[i].name);
+            emit(dir, name, MPSGraphMSLElementwise(op, inputs, types[i].type));
+        }
+    }
     fprintf(stderr, "%d kernel sources\n", written);
     return 0;
 }

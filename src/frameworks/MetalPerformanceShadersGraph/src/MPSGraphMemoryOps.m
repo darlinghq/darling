@@ -134,12 +134,12 @@ static BOOL encodeAssign(MPSGraphEncoder *encoder, MPSGraphOperation *op, const 
 }
 
 static const MPSGraphKernel kMemoryKernels[] = {
-    { "placeholder", MPSGraphKernelMustBeFed, inferFromAttributes, NULL, NULL, NULL },
-    { "constant", 0, inferFromAttributes, NULL, provideConstant, NULL },
-    { "variable", 0, inferFromAttributes, NULL, provideVariable, NULL },
+    { "placeholder", MPSGraphKernelMustBeFed, inferFromAttributes, NULL, NULL, NULL, NULL },
+    { "constant", 0, inferFromAttributes, NULL, provideConstant, NULL, NULL },
+    { "variable", 0, inferFromAttributes, NULL, provideVariable, NULL, NULL },
     // a read takes a copy, so that it keeps the value the variable had at this point of the run
-    { "readVariable", 0, inferSameAsInput, encodeCopy, NULL, NULL },
-    { "assignVariable", MPSGraphKernelSideEffect, inferAssign, encodeAssign, NULL, NULL },
+    { "readVariable", 0, inferSameAsInput, encodeCopy, NULL, NULL, NULL },
+    { "assignVariable", MPSGraphKernelSideEffect, inferAssign, encodeAssign, NULL, NULL, NULL },
 };
 MPSGRAPH_REGISTER_KERNELS(kMemoryKernels)
 

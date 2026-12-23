@@ -43,5 +43,9 @@
 #import <MetalPerformanceShadersGraph/MPSGraphMatrixInverseOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphRandomOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphQuantizationOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphActivationOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphLossOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphOptimizerOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphAutomaticDifferentiation.h>
 
 #endif /* _METALPERFORMANCESHADERSGRAPH_H_ */
