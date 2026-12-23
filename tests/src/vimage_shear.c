@@ -190,6 +190,62 @@ static void test_weights(void) {
     }
 }
 
+// ---- filters of our own
+
+static void tent(const float *x, float *weights, unsigned long count, void *data) {
+    (void)data;
+    for (unsigned long i = 0; i < count; i++)
+        weights[i] = fabsf(x[i]) < 1 ? 1 - fabsf(x[i]) : 0;
+}
+
+static void given(const float *x, float *weights, unsigned long count, void *data) {
+    (void)x;
+    memcpy(weights, data, count * sizeof(*weights));
+}
+
+// One line through a filter: from s, which has n pixels, to d, which has m.
+static void own_filter(int type, const vImage_Buffer *s, const vImage_Buffer *d, float scale, float translate,
+                       vImageResamplingKernel kernel, float width, void *data) {
+    ResamplingFilter f = malloc(vImageGetResamplingFilterSize(scale, kernel, width, kvImageNoFlags));
+    vImage_Error rc = vImageNewResamplingFilterForFunctionUsingBuffer(f, scale, kernel, width, data, kvImageNoFlags);
+    CHECK(rc == kvImageNoError, "filter: %zd", rc);
+    rc = shear(type, 0, s, d, 0, translate, 0, f, EXTEND);
+    CHECK(rc == kvImageNoError, "shear: %zd", rc);
+    free(f);
+}
+
+static void test_own_filters(void) {
+    vImage_Buffer s = make(F32, 17, 1), d = make(F32, 4096, 1), t = make(S16, 17, 1), e = make(S16, 17, 1);
+    const float *out = d.data;
+    for (size_t x = 0; x < 17; x++)
+        put(&s, F32, x, 0, 1);
+    // G-XM76: weights are not made to add up to 1 (here 2), but beyond the filter's reach the edge comes unchanged.
+    for (int width = 1; width <= 2; width++) {
+        own_filter(F32, &s, &d, 0.5f, 0.3f, tent, (float)width, NULL);
+        for (int x = 0; x < 19; x++)
+            CHECK(fabsf(out[x] - (x < 9 + width ? 2 : 1)) < 1e-6f, "width %d at %d: %g", width, x, (double)out[x]);
+    }
+    // G-XM74: weights of 64 and 1 in Q14, where 64 does not fit
+    float weights[6] = { 0, 0, 64, 1, 0, 0 };
+    put(&t, S16, 8, 0, 16384);
+    own_filter(S16, &t, &e, 1, 0, given, 3, weights);
+    for (int x = 0; x < 17; x++) {
+        int got = ((const int16_t *)e.data)[x];
+        CHECK(got == (x == 8 ? -32768 : x == 7 ? 16384 : 0), "weight at %d: %d", x, got);
+    }
+    // Not observed on macOS: a filter of one pixel copies, and a far source keeps its place.
+    float one = 1;
+    for (size_t x = 0; x < 17; x++)
+        put(&s, F32, x, 0, (double)x + 1);
+    own_filter(F32, &s, &d, 1, 0, given, 0.5f, &one);
+    CHECK(!memcmp(out, s.data, 17 * sizeof(float)), "one pixel: %g %g", (double)out[0], (double)out[1]);
+    float half[2] = { 0.5f, 0.5f };
+    own_filter(F32, &s, &d, 0x1p-20f, 2000, given, 0x1p-20f, half);
+    CHECK(out[1026] == 1 && out[1999] == 1 && out[2001] == 17, "far: %g %g %g", (double)out[1026], (double)out[1999],
+          (double)out[2001]);
+    free(s.data), free(d.data), free(t.data), free(e.data);
+}
+
 // ---- float: the default filters over a ramp, at the first two, the middle and the last pixel
 
 static const struct { int sides, vertical, hq; float value[4]; } RAMPS[] = {
@@ -365,6 +421,7 @@ int main(void) {
     test_arguments();
     test_weights();
     test_float();
+    test_own_filters();
     puts(g_failures ? "FAIL" : "PASS");
     return g_failures != 0;
 }
