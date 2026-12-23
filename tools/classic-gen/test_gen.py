@@ -136,7 +136,8 @@ class GenTest(unittest.TestCase):
         self.assertEqual(slot(self.targs("PtInRect")[0]), (4, 4, 0, 0))  # Point: 4 bytes, by value
         self.assertEqual(slot(self.targs("PtInRect")[1]), (4, 4, 0, 0))  # Rect*: a pointer is the value
         self.assertEqual(slot(next(a for a in self.args if a["type"] == "Str255")), (256, 4, 0, 1))
-        self.assertIn(("SignedByte", 1, 2, 1, 0), {(a["type"], *slot(a)) for a in self.args})  # low-order byte
+        # quirk: a signed byte is in the high-order byte of its word (layout.py)
+        self.assertIn(("SignedByte", 1, 2, 0, 0), {(a["type"], *slot(a)) for a in self.args})
         # ISAType is an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), so a word with the value in
         # the low-order byte, where classic_mm.c reads it (GUESS M6)
         self.assertEqual(slot(self.targs("NewRoutineDescriptor")[2]), (1, 2, 1, 0))
@@ -163,20 +164,20 @@ class GenTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         text = self.read("classic_traps.h", os.path.join(d, "out"))
         got = {a["type"]: (a["pushed"], a["value_offset"], a["by_pointer"]) for a in args_of(text)}
-        self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 1, 0),
-                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 1, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
+        self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 0, 0),
+                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 0, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
                                "double": (4, 0, 2), "float": (4, 0, 2), "Extended": (4, 0, 1), "comp": (4, 0, 2),
                                "GrafVerb": (2, 0, 0), "DateDelta": (2, 1, 0), "Rec6": (4, 0, 1), "Rec4": (4, 0, 0), "Rec2": (2, 0, 0),
-                               "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 1, 0), "Verb2": (2, 1, 0), "RegVerb": (2, 1, 0)})
+                               "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 0, 0), "Verb2": (2, 0, 0), "RegVerb": (2, 0, 0)})
         t = re.search(r'^  \{"Take", .*$', text, re.M).group(0)
         self.assertEqual({k: row(t, TRAP_FIELDS)[k] for k in ("ret_size", "ret_pushed", "ret_value_offset", "ret_by_pointer")},
                          {"ret_size": 8, "ret_pushed": 4, "ret_value_offset": 0, "ret_by_pointer": 2})  # a double result is a pointer too
         self.assertIn("#define CLASSIC_PASCAL_ENUM1_OFFSET 0", text)
         self.assertIn("#define CLASSIC_PASCAL_BYTE1_OFFSET 1", text)
-        # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
+        # IM enumerations (GrafVerb) and unsigned one-byte types IM does not describe (UInt8) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
         guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
-        self.assertEqual(sorted(guess), [["pascal-byte1", "SInt8"], ["pascal-byte1", "UInt8"], ["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"],
+        self.assertEqual(sorted(guess), [["pascal-byte1", "UInt8"],
                                          ["pascal-enum1", "GrafVerb"], ["pascal-enum1", "TrapType"]])
 
     def test_selector_dispatcher(self):
