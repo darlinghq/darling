@@ -40,6 +40,9 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIStateRestoration.m
+        src/UIUserActivity.m
+        src/UIFocus.m
         src/UIApplicationShortcutItem.m
         src/UIUserNotificationSettings.m
         src/UIApplication+Services.m
