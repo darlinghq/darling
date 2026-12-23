@@ -143,9 +143,16 @@ char *MPSGraphMSLInverse(uint32_t dataType);
 
 // ---- random ----
 
-// The state of the Philox 4x32 counter-based generator as six 32-bit words: the 128-bit counter,
-// low word first, and the 64-bit key.
-#define MPSGRAPH_PHILOX_WORDS 6
+// The state of the Philox 4x32 counter-based generator as 32-bit words: the 128-bit counter, low
+// word first, the 64-bit key, and words the generator only carries over. The first
+// MPSGRAPH_PHILOX_USED are read.
+//
+// QUIRK: a state tensor the framework makes has seven words, and a state given to a draw may have
+// more or fewer than that (the next state keeps its size; we need the six the generator reads).
+// Evidence: black-box observation on macOS 27.3 arm64 (tier 2). Which values the words hold there
+// is not replicated. Test: test_quirk_random_state_has_seven_words.
+#define MPSGRAPH_PHILOX_WORDS 7
+#define MPSGRAPH_PHILOX_USED 6
 
 typedef enum MPSGraphRandomKind {
     MPSGraphRandomUniform = 0,
@@ -164,6 +171,7 @@ typedef struct MPSGraphRandomParams {
     float deviation;
     int32_t minimumInteger;
     int32_t maximumInteger;
+    uint32_t stateWords; // size of the state tensor
 } MPSGraphRandomParams;
 
 // mpsgraph_random: state at 0, out at 1, next state at 2, params at 3. Dropout (elementSize bytes

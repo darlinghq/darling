@@ -103,15 +103,14 @@ static void testActivations(void)
         e[i] = sigmoid(xv[i]);
     EXPECT(r, sig, e, 6);
     for (int row = 0; row < 2; row++) {
-        double sum = 0, dot = 0;
+        double sum = 0;
         for (int i = 3 * row; i < 3 * row + 3; i++)
             sum += exp(xv[i]);
         for (int i = 3 * row; i < 3 * row + 3; i++) {
             p[i] = exp(xv[i]) / sum;
-            dot += p[i] * dv[i];
         }
         for (int i = 3 * row; i < 3 * row + 3; i++)
-            g[i] = p[i] * (dv[i] - dot);
+            g[i] = dv[i] * p[i] * (1 - p[i]); // see test_quirk_softmax_gradient_is_diagonal
     }
     EXPECT(r, soft, p, 6);
     EXPECT(r, softG, g, 6);
@@ -177,7 +176,8 @@ static void testLossAndOptimizers(void)
         perRow[row] = 0;
         for (int i = 3 * row; i < 3 * row + 3; i++) {
             perRow[row] -= lv[i] * log(exp(xv[i]) / sum);
-            g[i] = (weights * exp(xv[i]) / sum - lv[i]) / 2;
+            // not divided by the two rows: test_quirk_cross_entropy_gradient_mean_is_not_divided
+            g[i] = weights * exp(xv[i]) / sum - lv[i];
         }
     }
     double total = perRow[0] + perRow[1], mean = total / 2;
@@ -349,6 +349,57 @@ static void testOtherGradients(void)
     EXPECT(r, both[unused], none, 2);
 }
 
+// QUIRK: the values below are those of macOS 27.3 arm64 for these inputs.
+static void test_quirk_softmax_gradient_is_diagonal(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *x = placeholder(graph, @[ @2, @3 ]);
+    MPSGraphTensor *d = placeholder(graph, @[ @2, @3 ]);
+    float xv[6] = { 0.1f, 1.2f, -0.5f, 2.0f, 0.3f, 0.7f };
+    float dv[6] = { 1.0f, 2.0f, 3.0f, -1.0f, 0.5f, 4.0f };
+    MPSGraphTensor *gradient = [graph softMaxGradientWithIncomingGradient:d sourceTensor:x axis:0 name:nil];
+    // gradientForPrimaryTensor: keeps the full product
+    MPSGraphTensor *weighted = [graph multiplicationWithPrimaryTensor:[graph softMaxWithTensor:x axis:0 name:nil]
+                                                      secondaryTensor:d name:nil];
+    MPSGraphTensor *loss = [graph reductionSumWithTensor:weighted axes:nil name:nil];
+    MPSGraphTensor *automatic = [graph gradientForPrimaryTensor:loss withTensors:@[ x ] name:nil][x];
+    NSDictionary *r = run(graph, @{ x: feed(xv, @[ @2, @3 ]), d: feed(dv, @[ @2, @3 ]) }, @[ gradient, automatic ]);
+    if (r == nil)
+        return;
+    double diagonal[6] = { 0.11318, 0.411001, 0.533683, -0.11318, 0.10275, 0.711578 };
+    double full[6] = { 0.226361, 0.30825, -0.177894, -0.22636, -0.30825, 0.177894 };
+    EXPECT(r, gradient, diagonal, 6);
+    EXPECT(r, automatic, full, 6);
+}
+
+// QUIRK: as observed on macOS 27.3 arm64.
+static void test_quirk_cross_entropy_gradient_mean_is_not_divided(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *x = placeholder(graph, @[ @2, @3 ]);
+    MPSGraphTensor *labels = placeholder(graph, @[ @2, @3 ]);
+    float xv[6] = { 0.1f, 1.2f, -0.5f, 2.0f, 0.3f, 0.7f };
+    float lv[6] = { 0, 1, 0, 1, 0, 0 };
+    MPSGraphTensor *explicitGradient = [graph softMaxCrossEntropyGradientWithIncomingGradientTensor:
+                                                  [graph constantWithScalar:1 dataType:MPSDataTypeFloat32]
+                                                                                       sourceTensor:x
+                                                                                       labelsTensor:labels
+                                                                                               axis:-1
+                                                                                      reductionType:MPSGraphLossReductionTypeMean
+                                                                                               name:nil];
+    MPSGraphTensor *loss = [graph softMaxCrossEntropyWithSourceTensor:x labelsTensor:labels axis:-1
+                                                        reductionType:MPSGraphLossReductionTypeMean name:nil];
+    MPSGraphTensor *automatic = [graph gradientForPrimaryTensor:loss withTensors:@[ x ] name:nil][x];
+    NSDictionary *r = run(graph, @{ x: feed(xv, @[ @2, @3 ]), labels: feed(lv, @[ @2, @3 ]) },
+                          @[ explicitGradient, automatic ]);
+    if (r == nil)
+        return;
+    double whole[6] = { 0.219636, -0.340176, 0.120539, -0.312816, 0.125537, 0.187279 };
+    double divided[6] = { 0.109818, -0.170088, 0.0602695, -0.156408, 0.0627685, 0.0936397 };
+    EXPECT(r, explicitGradient, whole, 6);
+    EXPECT(r, automatic, divided, 6);
+}
+
 static void testFloat16Activations(void)
 {
     MPSGraph *graph = [[MPSGraph new] autorelease];
@@ -392,6 +443,8 @@ int main(void)
         testLossAndOptimizers();
         testNetworkGradients();
         testOtherGradients();
+        test_quirk_softmax_gradient_is_diagonal();
+        test_quirk_cross_entropy_gradient_mean_is_not_divided();
         testFloat16Activations();
         [(id)device release];
     }

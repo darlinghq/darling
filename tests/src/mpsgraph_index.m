@@ -261,8 +261,8 @@ static void testRandom(void)
     NSArray<MPSGraphTensor *> *second = [g randomUniformTensorWithShape:S(@(COUNT)) stateTensor:first[1] name:nil];
     CHECK(evaluate(g, first[0], S(@(COUNT)), b) && memcmp(a, b, sizeof(a)) == 0);
     CHECK(evaluate(g, second[0], S(@(COUNT)), b) && memcmp(a, b, sizeof(a)) != 0);
-    int32_t words[6];
-    CHECK(evaluate(g, first[1], S(@6), words) && words[0] == COUNT / 4 && words[4] == 7);
+    int32_t words[7];
+    CHECK(evaluate(g, first[1], S(@7), words) && words[0] == COUNT / 4 && words[4] == 7);
 
     MPSGraphRandomNormalSamplingMethod methods[2] = { MPSGraphRandomNormalSamplingInvCDF,
                                                       MPSGraphRandomNormalSamplingBoxMuller };
@@ -304,7 +304,47 @@ static void testRandom(void)
         ones[k] = 1;
     CHECK(evaluate(g, [g dropoutTensor:constantF(g, ones, S(@(COUNT))) rate:0.25 name:nil], S(@(COUNT)), a));
     moments(a, &mean, &variance, &lowest, &highest);
-    CHECK(fabs(mean - 0.75) < 0.01 && lowest == 0 && highest == 1);
+    // three quarters kept, each scaled by 4: test_quirk_dropout_scales_by_inverse_rate
+    CHECK(fabs(mean - 3) < 0.04 && lowest == 0 && highest == 4);
+}
+
+// QUIRK: as observed on macOS 27.3 arm64.
+static void test_quirk_dropout_scales_by_inverse_rate(void)
+{
+    MPSGraph *g = [[MPSGraph new] autorelease];
+    static float ones[COUNT], a[COUNT];
+    for (int k = 0; k < COUNT; k++)
+        ones[k] = 2;
+    const float rates[3] = { 0.25f, 0.5f, 1.0f };
+    for (int r = 0; r < 3; r++) {
+        CHECK(evaluate(g, [g dropoutTensor:constantF(g, ones, S(@(COUNT))) rate:rates[r] name:nil], S(@(COUNT)), a));
+        int kept = 0;
+        for (int k = 0; k < COUNT; k++) {
+            CHECK(a[k] == 0 || a[k] == 2 / rates[r]);
+            kept += a[k] != 0;
+        }
+        CHECK(fabs((double)kept / COUNT - (1 - rates[r])) < 0.02);
+    }
+    // rate 0 keeps everything, scaled by infinity
+    CHECK(evaluate(g, [g dropoutTensor:constantF(g, ones, S(@(COUNT))) rate:0 name:nil], S(@(COUNT)), a));
+    CHECK(isinf(a[0]) && isinf(a[COUNT - 1]));
+}
+
+// QUIRK: macOS 27.3 arm64 makes states of seven words.
+static void test_quirk_random_state_has_seven_words(void)
+{
+    MPSGraph *g = [[MPSGraph new] autorelease];
+    MPSGraphTensor *state = [g randomPhiloxStateTensorWithSeed:7 name:nil];
+    int32_t words[8];
+    CHECK(state.shape.count == 1 && state.shape[0].intValue == 7);
+    CHECK(evaluate(g, state, S(@7), words));
+    NSArray<MPSGraphTensor *> *drawn = [g randomUniformTensorWithShape:S(@5) stateTensor:state name:nil];
+    CHECK(drawn[1].shape.count == 1 && drawn[1].shape[0].intValue == 7);
+    // a longer state is accepted and keeps its size
+    const int32_t longer[8] = { 0, 0, 0, 0, 7, 0, 0, 11 };
+    MPSGraphTensor *given = constantI(g, longer, S(@8));
+    NSArray<MPSGraphTensor *> *next = [g randomUniformTensorWithShape:S(@5) stateTensor:given name:nil];
+    CHECK(evaluate(g, next[1], S(@8), words) && words[0] == 2 && words[4] == 7 && words[7] == 11);
 }
 
 static void testFloat16Index(void)
@@ -344,6 +384,8 @@ int main(void)
         testOtherOps();
         testQuantization();
         testRandom();
+        test_quirk_dropout_scales_by_inverse_rate();
+        test_quirk_random_state_has_seven_words();
         testFloat16Index();
         [(id)device release];
     }
