@@ -23,6 +23,9 @@ typedef struct { unsigned __state; } pthread_once_t;
 #define PTHREAD_COND_INITIALIZER { 0 }
 #define PTHREAD_ONCE_INIT { 0 }
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 int pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 int pthread_join(pthread_t, void **);
 int pthread_detach(pthread_t);
@@ -53,4 +56,7 @@ int pthread_key_create(pthread_key_t *, void (*)(void *));
 int pthread_key_delete(pthread_key_t);
 int pthread_setspecific(pthread_key_t, const void *);
 void *pthread_getspecific(pthread_key_t);
+#ifdef __cplusplus
+}
+#endif
 #endif

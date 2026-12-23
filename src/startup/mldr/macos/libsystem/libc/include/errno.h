@@ -1,7 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef LS_ERRNO_H
 #define LS_ERRNO_H
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern int *__error(void);
+#ifdef __cplusplus
+}
+#endif
 #define errno (*__error())
 #define EPERM 1
 #define ENOENT 2
@@ -36,6 +42,7 @@ extern int *__error(void);
 #define EDOM 33
 #define ERANGE 34
 #define EAGAIN 35
+#define ETIMEDOUT 60
 #define ENAMETOOLONG 63
 #define ENOTEMPTY 66
 #define ENOSYS 78

@@ -7,6 +7,9 @@
 typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;
+#ifdef __cplusplus
+extern "C" {
+#endif
 void *malloc(size_t);
 void free(void *);
 void *realloc(void *, size_t);
@@ -34,4 +37,7 @@ char *getenv(const char *);
 int atexit(void (*)(void));
 void exit(int) __attribute__((__noreturn__));
 void abort(void) __attribute__((__noreturn__));
+#ifdef __cplusplus
+}
+#endif
 #endif

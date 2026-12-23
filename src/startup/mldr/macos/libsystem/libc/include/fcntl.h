@@ -10,6 +10,12 @@
 #define O_TRUNC 0x400
 #define O_EXCL 0x800
 #define O_CLOEXEC 0x1000000
+#ifdef __cplusplus
+extern "C" {
+#endif
 int open(const char *, int, ...);
 int fcntl(int, int, ...);
+#ifdef __cplusplus
+}
+#endif
 #endif

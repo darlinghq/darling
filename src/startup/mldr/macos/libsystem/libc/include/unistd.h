@@ -11,6 +11,9 @@ typedef long long off_t;
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+#ifdef __cplusplus
+extern "C" {
+#endif
 ssize_t read(int, void *, size_t);
 ssize_t write(int, const void *, size_t);
 int close(int);
@@ -20,4 +23,7 @@ int isatty(int);
 pid_t getpid(void);
 void _exit(int) __attribute__((__noreturn__));
 extern char **environ;
+#ifdef __cplusplus
+}
+#endif
 #endif

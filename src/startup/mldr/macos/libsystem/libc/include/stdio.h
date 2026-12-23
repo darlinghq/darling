@@ -13,10 +13,10 @@ typedef long long off_t;
 #define _IOFBF 0
 #define _IOLBF 1
 #define _IONBF 2
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern FILE *__stdinp, *__stdoutp, *__stderrp;
-#define stdin __stdinp
-#define stdout __stdoutp
-#define stderr __stderrp
 int printf(const char *__restrict, ...);
 int fprintf(FILE *__restrict, const char *__restrict, ...);
 int sprintf(char *__restrict, const char *__restrict, ...);
@@ -57,4 +57,10 @@ int fileno(FILE *);
 void setbuf(FILE *__restrict, char *__restrict);
 int setvbuf(FILE *__restrict, char *__restrict, int, size_t);
 void perror(const char *);
+#ifdef __cplusplus
+}
+#endif
+#define stdin __stdinp
+#define stdout __stdoutp
+#define stderr __stderrp
 #endif
