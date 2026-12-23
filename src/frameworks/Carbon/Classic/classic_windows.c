@@ -49,6 +49,7 @@ CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
 CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
+CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -81,6 +82,10 @@ void classic_screen_after(void)
 		if (_QDFlushChangedPorts())
 			screen_changed = 1;
 		_HIClassicScreenAcceptBlock();
+	} else if (screen_depth == 0) {
+		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
+		   is composed into the screen's memory, which the program reads and writes through portBits and qd.screenBits */
+		_QDWindowPortsComposeOnScreen();
 	}
 }
 

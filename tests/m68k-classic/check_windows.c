@@ -242,6 +242,7 @@ static uint8_t mock__HIClassicScreenCheck(void) { return mock_screen_check; }
 static uint8_t mock__HIClassicScreenRepaintChanged(void) { return mock_screen_repaint; }
 static void mock__HIClassicScreenAcceptBlock(void) { }
 static uint8_t mock__QDFlushChangedPorts(void) { return mock_qd_flush; }
+static uint8_t mock__QDWindowPortsComposeOnScreen(void) { return 0; }
 
 static uint8_t give_event(int16_t mask, void *event)
 {
@@ -282,6 +283,7 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
+		E(_QDWindowPortsComposeOnScreen),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
 		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;

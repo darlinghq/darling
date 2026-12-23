@@ -125,6 +125,8 @@ struct QDPort {
 	void *callerRecord;     // the GrafPort or CGrafPort record in the program's storage that stands for this port (QDCallerPorts.c), or NULL
 	UInt32 textFlags;       // the port-local QD text rendering flags (QDSwapPortTextFlags)
 	Boolean textFlagsOverride; // textFlags overrides the application flags after the first port-specific change
+	Rect composeArea;       // a window port whose portBits is the screen: what QuickDraw drew since it was last composed into the screen's memory
+	                        // (QDWindowPortsComposeOnScreen), in the port's coordinates; empty when nothing
 };
 
 // The bytes of a row of `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32) as the ports of this framework pad them: a row
@@ -288,6 +290,12 @@ static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->pen
 GDHandle GetMainDevice(void);
 Boolean _QDIsClassicEnvironment(void);
 void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
+// Whether a window port's portBits is the screen's memory (_QDSetPortBitsAreScreen) with windows of the window system, whose pixels the
+// window ports keep in buffers of their own (QDPorts.c)
+QD_HIDDEN Boolean QDPortBitsAreScreenMemory(void);
+// What the windows show changed (one was moved, shown, hidden, put in front or behind, or closed): the screen's memory is composed again
+// from all of them (QDDrawing.c; the Window Manager calls it)
+void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
