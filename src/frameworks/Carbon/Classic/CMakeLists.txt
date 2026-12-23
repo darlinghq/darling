@@ -335,6 +335,9 @@ add_test(NAME classic_print COMMAND test_classic_print)
 # The Component Manager trap (classic_components.c) through the generated glue.
 add_executable(test_classic_components ${CLASSIC_TESTS}/check_components.c)
 target_link_libraries(test_classic_components PRIVATE classic_glue)
+# The component is given 68k procedures as 32-bit function pointers, as in the 32-bit launcher: link the test low.
+set_target_properties(test_classic_components PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+target_link_options(test_classic_components PRIVATE -no-pie)
 add_test(NAME classic_components COMMAND test_classic_components)
 # The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
 # dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
