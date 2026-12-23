@@ -42,6 +42,8 @@ add_framework(UIKitCore
         src/UIKitPrivateNames.m
         src/UIGestureRecognizer.m
         src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
