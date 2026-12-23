@@ -5,10 +5,12 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
-EXT="${EXT:-$REPO/build-macos/dyld/ext}"
-OUT="${OUT:-$REPO/build-macos/cxx/out}"
+EXT="${EXT:-$REPO/build-macos/dyld/ext}"; EXT="${EXT%/}"
+OUT="${OUT:-$REPO/build-macos/cxx/out}"; OUT="${OUT%/}"
 LS="$REPO/src/startup/mldr/macos/libsystem"
 DYLD_PORT="$REPO/src/startup/mldr/macos/dyld-port"
+SDK="${SDK-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
+SDK="${SDK%/}"
 RES="$(clang -print-resource-dir)/include"
 [ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected" >&2; exit 2; }
 mkdir -p "$OUT"
@@ -62,4 +64,31 @@ clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib \
 	-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache \
 	-L"$LS" -lSystem "${OBJS[@]}" -o "$OUT/libc++abi.dylib" 2> "$W/link.err" || { cat "$W/link.err"; echo "FAIL link libc++abi.dylib"; exit 1; }
 codesign -s - -f "$OUT/libc++abi.dylib" 2> "$W/codesign.err" || { cat "$W/codesign.err" >&2; echo "FAIL codesign libc++abi.dylib" >&2; exit 1; }
-echo "built $OUT/libc++abi.dylib (${#OBJS[@]} objects)"
+
+# Verify clean-room headers (-MD), linkage (otool -L), imports (nm -u vs libSystem.tbd), and core exports.
+rc=0
+grep -l -F -e '.sdk/' ${SDK:+-e "$SDK/"} "$OBJ"/*.d > "$W/sdk-leak.txt" || rc=$?
+if [ "$rc" = 0 ]; then
+	echo "FAIL: Xcode SDK header leaked into -MD:" >&2; cat "$W/sdk-leak.txt" >&2; exit 1
+elif [ "$rc" -ge 2 ]; then
+	echo "FAIL: grep error scanning -MD files (rc=$rc)" >&2; exit 1
+fi
+cat "$OBJ"/*.d | tr ' \\' '\n\n' | grep '^/' | LC_ALL=C sort -u > "$W/deps-abs.txt"
+others="$(awk -v p1="$LS/libc/include/" -v p2="$RES/" -v p3="$ABI/" -v p4="$UNW/" -v p5="$EXT/libcxx/" -v p6="$HERE/" -v p7="$OBJ/" \
+	'index($0,p1)!=1 && index($0,p2)!=1 && index($0,p3)!=1 && index($0,p4)!=1 && index($0,p5)!=1 && index($0,p6)!=1 && index($0,p7)!=1' "$W/deps-abs.txt")"
+[ -z "$others" ] || { echo "FAIL: disallowed header leaked into -MD:" >&2; echo "$others" >&2; exit 1; }
+
+deps="$(otool -L "$OUT/libc++abi.dylib" | tail -n +2 | awk '{print $1}' | LC_ALL=C sort | tr '\n' ' ')"
+[ "$deps" = "/usr/lib/libSystem.B.dylib /usr/lib/libc++abi.dylib " ] || { echo "FAIL: unexpected otool -L: $deps" >&2; exit 1; }
+
+python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | LC_ALL=C sort -u > "$W/tbd.txt"
+nm -u "$OUT/libc++abi.dylib" | awk 'NF{print $NF}' | LC_ALL=C sort -u > "$W/imports.txt"
+extra="$(LC_ALL=C comm -23 "$W/imports.txt" "$W/tbd.txt")"
+[ -z "$extra" ] || { echo "FAIL: unexpected imports not in libSystem.tbd:" >&2; echo "$extra" >&2; exit 1; }
+
+nm -gU "$OUT/libc++abi.dylib" | awk '{print $3}' | LC_ALL=C sort -u > "$W/exports.txt"
+for sym in ___cxa_throw ___cxa_begin_catch ___cxa_guard_acquire ___cxa_demangle __Unwind_Resume \
+	__ZTISt9exception __ZTISt9bad_alloc __ZTISt8bad_cast __ZTISt10bad_typeid; do
+	grep -qxF "$sym" "$W/exports.txt" || { echo "FAIL: missing expected export $sym" >&2; exit 1; }
+done
+echo "built $OUT/libc++abi.dylib (${#OBJS[@]} objects, $(wc -l < "$W/imports.txt" | tr -d ' ') imports, $(wc -l < "$W/exports.txt" | tr -d ' ') exports)"
