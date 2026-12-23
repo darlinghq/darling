@@ -564,4 +564,4 @@
 	url = ../fluidsynth.git
 [submodule "src/external/astc-encoder"]
 	path = src/external/astc-encoder
-	url = https://github.com/ARM-software/astc-encoder.git
+	url = https://github.com/darlinghq/astc-encoder.git
