@@ -24,9 +24,14 @@
 // texture. The pixels of a buffer in memory are copied into the texture. Rows of the buffer
 // start at the top of the image, so the textures are flipped: the first row of the texture is
 // the top of the image, as CVOpenGLTextureIsFlipped and the texture coordinates say.
+//
+// Packed 4:2:2 Y'CbCr buffers ('2vuy' and 'yuvs') are converted to BGRA on the CPU, with the
+// BT.601 studio-range formula whatever the buffer's matrix attachment says. Their texture is a
+// copy even when the buffer has an IOSurface.
 
 #define GL_GLEXT_PROTOTYPES 1
 #include "CVInternal.h"
+#include <darling-ycbcr.h>
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/CGLIOSurface.h>
 #include <OpenGL/gl.h>
@@ -77,7 +82,15 @@ static const struct __CVTextureFormat textureFormats[] = {
 	{ '24BG', GL_RGB8, GL_BGR, GL_UNSIGNED_BYTE, 3 },
 	{ 'L008', GL_R8, GL_RED, GL_UNSIGNED_BYTE, 1 },
 	{ 'RGhA', GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, 8 },
+	// Converted to BGRA before the upload.
+	{ '2vuy', GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, 2 },
+	{ 'yuvs', GL_RGBA8, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, 2 },
 };
+
+static Boolean isPacked422(OSType pixelFormat)
+{
+	return pixelFormat == '2vuy' || pixelFormat == 'yuvs';
+}
 
 static const struct __CVTextureFormat* textureFormatFor(OSType pixelFormat)
 {
@@ -311,10 +324,18 @@ void CVOpenGLTextureCacheFlush(CVOpenGLTextureCacheRef textureCache, CVOptionFla
 
 // Copies the pixels of a buffer in memory into the texture that is bound to the rectangle
 // target, row by row because the rows of the buffer need not be a whole number of pixels long.
-static Boolean uploadFromMemory(CVPixelBufferRef buffer, const struct __CVTextureFormat* format)
+static CVReturn uploadFromMemory(CVPixelBufferRef buffer, const struct __CVTextureFormat* format)
 {
-	if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
-		return false;
+	uint8_t* converted = NULL; // one row, for the formats that are converted
+	if (isPacked422(format->pixelFormat)) {
+		converted = malloc(CVPixelBufferGetWidth(buffer) * 4);
+		if (converted == NULL)
+			return kCVReturnAllocationFailed;
+	}
+	if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
+		free(converted);
+		return kCVReturnError;
+	}
 	const uint8_t* base = CVPixelBufferGetBaseAddress(buffer);
 	size_t bytesPerRow = CVPixelBufferGetBytesPerRow(buffer);
 	GLsizei width = (GLsizei) CVPixelBufferGetWidth(buffer), height = (GLsizei) CVPixelBufferGetHeight(buffer);
@@ -332,8 +353,14 @@ static Boolean uploadFromMemory(CVPixelBufferRef buffer, const struct __CVTextur
 	glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
 
 	glTexImage2D(GL_TEXTURE_RECTANGLE, 0, (GLint) format->internalFormat, width, height, 0, format->format, format->type, NULL);
-	for (GLsizei y = 0; y < height; y++)
-		glTexSubImage2D(GL_TEXTURE_RECTANGLE, 0, 0, y, width, 1, format->format, format->type, base + y * bytesPerRow);
+	for (GLsizei y = 0; y < height; y++) {
+		const uint8_t* row = base + y * bytesPerRow;
+		if (converted) {
+			ycbcr422RowToBgra(row, converted, width, format->pixelFormat == 'yuvs');
+			row = converted;
+		}
+		glTexSubImage2D(GL_TEXTURE_RECTANGLE, 0, 0, y, width, 1, format->format, format->type, row);
+	}
 
 	glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 	glPixelStorei(GL_UNPACK_ROW_LENGTH, rowLength);
@@ -342,7 +369,8 @@ static Boolean uploadFromMemory(CVPixelBufferRef buffer, const struct __CVTextur
 	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint) unpackBuffer);
 
 	CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-	return true;
+	free(converted);
+	return kCVReturnSuccess;
 }
 
 CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CVOpenGLTextureCacheRef textureCache,
@@ -354,9 +382,13 @@ CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CV
 		return kCVReturnInvalidArgument;
 	*textureOut = NULL;
 
-	// Planar formats (and the packed YCbCr ones) cannot be used as one texture.
+	// Planar formats cannot be used as one texture.
 	const struct __CVTextureFormat* format = textureFormatFor(CVPixelBufferGetPixelFormatType(sourceImage));
 	if (format == NULL || CVPixelBufferIsPlanar(sourceImage))
+		return kCVReturnPixelBufferNotOpenGLCompatible;
+	// The conversion reads whole pixel pairs, also for the last pixel of an odd width.
+	if (isPacked422(format->pixelFormat)
+		&& CVPixelBufferGetBytesPerRow(sourceImage) / 4 < (CVPixelBufferGetWidth(sourceImage) + 1) / 2)
 		return kCVReturnPixelBufferNotOpenGLCompatible;
 
 	CGLContextObj previous = CGLGetCurrentContext();
@@ -378,14 +410,14 @@ CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CV
 		glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
 		IOSurfaceRef surface = CVPixelBufferGetIOSurface(sourceImage);
-		if (surface) {
+		if (surface && !isPacked422(format->pixelFormat)) {
 			CGLError error = CGLTexImageIOSurface2D(textureCache->context, GL_TEXTURE_RECTANGLE, format->internalFormat,
 				(GLsizei) CVPixelBufferGetWidth(sourceImage), (GLsizei) CVPixelBufferGetHeight(sourceImage),
 				format->format, format->type, surface, 0);
 			if (error != kCGLNoError)
 				result = kCVReturnPixelBufferNotOpenGLCompatible;
-		} else if (!uploadFromMemory(sourceImage, format)) {
-			result = kCVReturnError;
+		} else {
+			result = uploadFromMemory(sourceImage, format);
 		}
 		glBindTexture(GL_TEXTURE_RECTANGLE, (GLuint) previousBinding);
 
