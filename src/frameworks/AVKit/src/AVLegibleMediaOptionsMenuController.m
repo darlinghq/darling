@@ -40,16 +40,16 @@
 
 - (NSMenu *)menuWithContents:(AVLegibleMediaOptionsMenuContents)contents
 {
-    // GUESS: no track or caption appearance options are built here, so every request gets the
-    // documented result for a menu that cannot be built. Apple's pages say that caption
-    // appearance options are available even without a player, and do not say what an empty request returns.
+    // Known difference: no track or caption appearance options are built here, so every request gets the
+    // documented result for a menu that cannot be built. macOS 26.7.3 returns a menu of caption styles
+    // and on/off items even without a player.
     return nil;
 }
 
 - (AVLegibleMediaOptionsMenuState)menuState
 {
-    // GUESS: disabled, with reason 0 taken to be AVLegibleMediaOptionsMenuStateChangeReasonNone,
-    // whose value is not published. NOT TO BE MERGED before it is confirmed on macOS.
+    // QUIRK: without a player the menu is disabled with reason 0. The number is not published. Evidence:
+    // black-box observation on macOS 26.7.3 (tier 2). Test: tests/src/avkit_legible_media_menu.m
     AVLegibleMediaOptionsMenuState state = { NO, 0 };
     return state;
 }
