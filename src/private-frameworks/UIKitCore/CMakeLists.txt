@@ -90,6 +90,11 @@ add_framework(UIKitCore
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UIKitAdditionalConstants.m
+        src/UIGeometryAdditions.m
+        src/UIGraphicsAdditions.m
+        src/UIConfigurationColorTransformer.m
+        src/UIEventButtonMask.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

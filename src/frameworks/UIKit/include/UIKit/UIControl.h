@@ -110,4 +110,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)cancelTrackingWithEvent:(nullable UIEvent *)event;
 @end
 
+typedef NS_ENUM(NSInteger, UIControlContentHorizontalAlignment) {
+	UIControlContentHorizontalAlignmentCenter = 0,
+	UIControlContentHorizontalAlignmentLeft = 1,
+	UIControlContentHorizontalAlignmentRight = 2,
+	UIControlContentHorizontalAlignmentFill = 3,
+	UIControlContentHorizontalAlignmentLeading = 4,
+	UIControlContentHorizontalAlignmentTrailing = 5,
+};
+
+typedef NS_ENUM(NSInteger, UIControlContentVerticalAlignment) {
+	UIControlContentVerticalAlignmentCenter = 0,
+	UIControlContentVerticalAlignmentTop = 1,
+	UIControlContentVerticalAlignmentBottom = 2,
+	UIControlContentVerticalAlignmentFill = 3,
+};
+
 NS_ASSUME_NONNULL_END

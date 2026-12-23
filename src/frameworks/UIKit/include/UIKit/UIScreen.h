@@ -42,6 +42,22 @@ UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
 @property (nonatomic, readonly) NSInteger maximumFramesPerSecond;
 @end
 
+typedef NS_ENUM(NSInteger, UIScreenOverscanCompensation) {
+	UIScreenOverscanCompensationScale = 0,
+	UIScreenOverscanCompensationInsetBounds = 1,
+	UIScreenOverscanCompensationNone = 2,
+	UIScreenOverscanCompensationInsetApplicationFrame = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIScreenReferenceDisplayModeStatus) {
+	UIScreenReferenceDisplayModeStatusNotSupported = 0,
+	UIScreenReferenceDisplayModeStatusNotEnabled = 1,
+	UIScreenReferenceDisplayModeStatusLimited = 2,
+	UIScreenReferenceDisplayModeStatusEnabled = 3,
+};
+
+FOUNDATION_EXPORT NSNotificationName const UIScreenReferenceDisplayModeStatusDidChangeNotification;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UISCREEN_H */

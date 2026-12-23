@@ -40,4 +40,7 @@ extern UIContentSizeCategory const UIContentSizeCategoryAccessibilityExtraLarge;
 extern UIContentSizeCategory const UIContentSizeCategoryAccessibilityExtraExtraLarge;
 extern UIContentSizeCategory const UIContentSizeCategoryAccessibilityExtraExtraExtraLarge;
 
+FOUNDATION_EXPORT NSNotificationName const UIContentSizeCategoryDidChangeNotification;
+FOUNDATION_EXPORT NSString *const UIContentSizeCategoryNewValueKey;
+
 #endif
