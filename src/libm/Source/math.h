@@ -44,6 +44,13 @@ extern struct __double2 __sincos_stret(double v);
 extern struct __float2 __sincospif_stret(float v);
 extern struct __double2 __sincospi_stret(double v);
 
+extern float __sinpif(float);
+extern double __sinpi(double);
+extern float __cospif(float);
+extern double __cospi(double);
+extern float __tanpif(float);
+extern double __tanpi(double);
+
 extern float __exp10f(float);
 extern double __exp10(double);
 

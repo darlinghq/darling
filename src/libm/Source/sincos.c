@@ -118,3 +118,71 @@ struct __double2 __sincospi_stret(double v)
 	}
 	return sincospi_reduced(v);
 }
+
+float __sinpif(float v)
+{
+	return __sincospif_stret(v).__sinval;
+}
+
+double __sinpi(double v)
+{
+	return __sincospi_stret(v).__sinval;
+}
+
+float __cospif(float v)
+{
+	return __sincospif_stret(v).__cosval;
+}
+
+double __cospi(double v)
+{
+	return __sincospi_stret(v).__cosval;
+}
+
+// tan(pi*v), following the IEEE 754 tanPi rules: at an integer n the result is
+// a zero whose sign is that of v for even n and the opposite for odd n, and at
+// n + 1/2 it is +infinity for even n and -infinity for odd n, raising
+// divide-by-zero. Elsewhere sinpi/cospi each have a small relative error, so
+// their quotient does too.
+static double tanpi_special(double v, double floorv, int half)
+{
+	// floorv is an integer below 2^53, so fmod by 2 is exact
+	int odd = fmod(floorv, 2.0) != 0.0;
+	if (half) {
+		volatile double zero = 0.0;
+		return (odd ? -1.0 : 1.0) / zero;
+	}
+	double z = copysign(0.0, v);
+	return odd ? -z : z;
+}
+
+double __tanpi(double v)
+{
+	if (isnan(v) || isinf(v))
+		return v - v;
+	// For |v| >= 2^53, all representable doubles are even integers
+	if (fabs(v) >= 9007199254740992.0)
+		return copysign(0.0, v);
+	double fl = floor(v);
+	double frac = v - fl;
+	if (frac == 0.0 || frac == 0.5)
+		return tanpi_special(v, fl, frac == 0.5);
+	struct __double2 d = sincospi_reduced(v);
+	return d.__sinval / d.__cosval;
+}
+
+float __tanpif(float v)
+{
+	if (isnan(v) || isinf(v))
+		return v - v;
+	// For |v| >= 2^24, all representable floats are even integers
+	if (fabsf(v) >= 16777216.0f)
+		return copysignf(0.0f, v);
+	double fl = floor(v);
+	double frac = (double)v - fl;
+	if (frac == 0.0 || frac == 0.5)
+		return (float)tanpi_special(v, fl, frac == 0.5);
+	// Computed in double precision and rounded once
+	struct __double2 d = sincospi_reduced(v);
+	return (float)(d.__sinval / d.__cosval);
+}
