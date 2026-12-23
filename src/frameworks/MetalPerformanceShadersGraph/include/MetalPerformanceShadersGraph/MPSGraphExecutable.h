@@ -111,6 +111,8 @@ MPS_CLASS_AVAILABLE_STARTING(macos(12.0), ios(15.0), tvos(15.0))
     MPSGraphDevice *_specializedDevice;
     NSArray<MPSGraphType *> *_specializedInputTypes;
     MPSGraphCompilationDescriptor *_compilationDescriptor;
+    MPSGraph *_graph;
+    NSArray<MPSGraphOperation *> *_targetOperations;
 }
 
 @property (readwrite, atomic) MPSGraphOptions options;

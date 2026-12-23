@@ -18,6 +18,10 @@
 */
 
 #import "MPSGraphInternal.h"
+#import "MPSGraphRun.h"
+#import <MetalPerformanceShaders/MPSNDArray.h>
+
+#include <string.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -39,6 +43,10 @@
 - (NSUInteger)featureChannels;
 - (NSUInteger)featureChannelFormat;
 - (id)descriptor;
+- (id<MTLBuffer>)data;
+- (id)matrixDescriptor;
+- (NSUInteger)rowBytes;
+- (NSUInteger)offset;
 @end
 
 static MPSDataType _MPSGraphDataTypeFromImageFormat(NSUInteger fmt)
@@ -81,6 +89,10 @@ static MPSShape *_MPSGraphShapeWithLeadingOnes(MPSShape *baseShape, NSUInteger t
     [result addObjectsFromArray:baseShape];
     return [[result copy] autorelease];
 }
+
+@interface MPSGraphTensorData (MPSGraphRunPacking)
+- (NSData *)_packedBytes;
+@end
 
 @implementation MPSGraphTensorData
 
@@ -370,7 +382,169 @@ static MPSShape *_MPSGraphShapeWithLeadingOnes(MPSShape *baseShape, NSUInteger t
 
 - (MPSNDArray *)mpsndarray
 {
-    return [[_ndarray retain] autorelease];
+    @synchronized(self) {
+        if (_ndarray == nil)
+            _ndarray = [self _makeNDArray];
+        return [[_ndarray retain] autorelease];
+    }
+}
+
+// An MPSNDArray with the elements: a view of a packed Metal buffer, otherwise a copy.
+- (MPSNDArray *)_makeNDArray
+{
+    MPSShape *shape = _shape.count > 0 ? _shape : @[ @1 ];
+    MPSNDArrayDescriptor *descriptor = [MPSNDArrayDescriptor descriptorWithDataType:_dataType shape:shape];
+    if (descriptor == nil)
+        return nil;
+    if (_buffer != nil && _rowBytes == 0)
+        return [[MPSNDArray alloc] initWithBuffer:_buffer offset:0 descriptor:descriptor];
+
+    NSData *bytes = [self _packedBytes];
+    id<MTLDevice> device = _device.metalDevice;
+    if (device == nil && _buffer != nil)
+        device = _buffer.device;
+    id<MTLDevice> created = nil;
+    if (device == nil)
+        device = created = MTLCreateSystemDefaultDevice();
+    MPSNDArray *array = (bytes != nil && device != nil)
+        ? [[MPSNDArray alloc] initWithDevice:device descriptor:descriptor] : nil;
+    [(id)created release];
+    if (array != nil)
+        [array writeBytes:(void *)bytes.bytes strideBytes:NULL];
+    return array;
+}
+
+@end
+
+@implementation MPSGraphTensorData (MPSGraphRun)
+
+- (NSUInteger)_packedLength
+{
+    NSUInteger length = 0;
+    if (!MPSGraphByteSizeForShapeAndDataType(_shape, _dataType, &length))
+        return 0;
+    return length;
+}
+
+// Copies rows of rowLength bytes, rowStride apart in src, into packed dst.
+static void packRows(uint8_t *dst, const uint8_t *src, NSUInteger rows, NSUInteger rowLength, NSUInteger rowStride)
+{
+    for (NSUInteger r = 0; r < rows; r++)
+        memcpy(dst + r * rowLength, src + r * rowStride, rowLength);
+}
+
+// The elements packed in host memory, or nil when they cannot be read on the CPU.
+- (NSData *)_packedBytes
+{
+    NSUInteger length = [self _packedLength];
+    NSUInteger rank = _shape.count;
+    NSUInteger rowLength = 0;
+    if (rank > 0)
+        MPSGraphByteSizeForShapeAndDataType(@[ _shape[rank - 1] ], _dataType, &rowLength);
+    NSUInteger rows = rowLength > 0 ? length / rowLength : 0;
+
+    if (_data != nil)
+        return [NSData dataWithBytes:_data.bytes length:length];
+    if (_buffer != nil) {
+        const uint8_t *contents = [_buffer contents];
+        if (contents == NULL)
+            return nil;
+        if (_rowBytes == 0 || rank == 0)
+            return [NSData dataWithBytes:contents length:length];
+        NSMutableData *data = [NSMutableData dataWithLength:length];
+        packRows(data.mutableBytes, contents, rows, rowLength, _rowBytes);
+        return data;
+    }
+    if (_ndarray != nil) {
+        NSMutableData *data = [NSMutableData dataWithLength:length];
+        [_ndarray readBytes:data.mutableBytes strideBytes:NULL];
+        return data;
+    }
+    id<_MPSGraphBackingObjectLike> object = _backingObject;
+    if ([object respondsToSelector:@selector(data)] && [object respondsToSelector:@selector(rows)] &&
+        [object respondsToSelector:@selector(matrixDescriptor)]) {
+        // MPSMatrix: rows of rowBytes in its buffer
+        id<MTLBuffer> buffer = [object data];
+        id<_MPSGraphBackingObjectLike> descriptor = [object matrixDescriptor];
+        NSUInteger rowBytes = [descriptor respondsToSelector:@selector(rowBytes)] ? [descriptor rowBytes] : rowLength;
+        NSUInteger offset = [object respondsToSelector:@selector(offset)] ? [object offset] : 0;
+        const uint8_t *contents = [buffer contents];
+        if (contents == NULL || rowLength == 0)
+            return nil;
+        NSMutableData *data = [NSMutableData dataWithLength:length];
+        packRows(data.mutableBytes, contents + offset, rows, rowLength, rowBytes);
+        return data;
+    }
+    if ([object respondsToSelector:@selector(data)] && [object respondsToSelector:@selector(length)]) {
+        // MPSVector: consecutive elements in its buffer
+        id<MTLBuffer> buffer = [object data];
+        NSUInteger offset = [object respondsToSelector:@selector(offset)] ? [object offset] : 0;
+        const uint8_t *contents = [buffer contents];
+        if (contents == NULL)
+            return nil;
+        return [NSData dataWithBytes:contents + offset length:length];
+    }
+    return nil;
+}
+
+- (BOOL)_getValue:(MPSGraphValue *)value
+        hostReady:(BOOL *)hostReady
+          encoder:(MPSGraphEncoder *)encoder
+            error:(NSError **)error
+{
+    value->type = MPSGraphTypeFromShape(_dataType, _shape);
+    value->offset = 0;
+    *hostReady = NO;
+    if (MPSGraphElementSize(_dataType) == 0) {
+        if (error != NULL)
+            *error = MPSGraphMakeError(@"fed tensor data has a data type kernels cannot read (0x%x)", (unsigned)_dataType);
+        return NO;
+    }
+    if (_buffer != nil && _rowBytes == 0 && _buffer.device == [encoder device]) {
+        value->buffer = _buffer;
+        *hostReady = [_buffer contents] != NULL;
+        return YES;
+    }
+    NSData *bytes = [self _packedBytes];
+    NSUInteger length = [self _packedLength];
+    id<MTLBuffer> buffer = bytes != nil ? [encoder bufferWithLength:length] : nil;
+    if (buffer == nil || [buffer contents] == NULL) {
+        if (error != NULL)
+            *error = MPSGraphMakeError(@"the elements of fed tensor data cannot be read");
+        return NO;
+    }
+    memcpy([buffer contents], bytes.bytes, length);
+    value->buffer = buffer;
+    *hostReady = YES;
+    return YES;
+}
+
+- (BOOL)_getWritableValue:(MPSGraphValue *)value
+{
+    if (_buffer == nil || _rowBytes != 0)
+        return NO;
+    value->type = MPSGraphTypeFromShape(_dataType, _shape);
+    value->buffer = _buffer;
+    value->offset = 0;
+    return YES;
+}
+
+- (BOOL)_canWriteBytesLater
+{
+    return _data != nil || _ndarray != nil;
+}
+
+- (void)_writeBytesLater:(const void *)bytes length:(NSUInteger)length
+{
+    @synchronized(self) {
+        if (_ndarray != nil) {
+            [_ndarray writeBytes:(void *)bytes strideBytes:NULL];
+        } else if (_data != nil) {
+            NSData *data = [[NSData alloc] initWithBytes:bytes length:length];
+            [_data release];
+            _data = data;
+        }
+    }
 }
 
 @end

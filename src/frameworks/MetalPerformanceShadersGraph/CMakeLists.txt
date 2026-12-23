@@ -23,11 +23,25 @@ add_framework(MetalPerformanceShadersGraph
         src/MPSGraph.m
         src/MPSGraphExecutableDescriptors.m
         src/MPSGraphExecutable.m
+        src/MPSGraphKernelSupport.m
+        src/MPSGraphRunner.m
+        src/MPSGraphElementwise.m
+        src/MPSGraphMemoryOps.m
+        src/MPSGraphArithmeticOps.m
+        src/MPSGraphReductionOps.m
+        src/MPSGraphMatrixMultiplicationOps.m
+        src/MPSGraphTensorShapeOps.m
+        src/MPSGraphMSL.c
+        src/MPSGraphArithmeticMSL.c
+        src/MPSGraphReductionMSL.c
+        src/MPSGraphMatrixMultiplicationMSL.c
 
     DEPENDENCIES
         system
         objc
         Foundation
+        Metal
+        MetalPerformanceShaders
 )
 
 target_include_directories(MetalPerformanceShadersGraph PRIVATE include)

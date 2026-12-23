@@ -41,6 +41,9 @@ MPS_CLASS_AVAILABLE_STARTING(macos(11.0), ios(14.0), tvos(14.0))
     NSArray<MPSGraphOperation *> *_controlDependencies;
     MPSGraph *_graph;
     NSString *_name;
+    const void *_kernel;
+    NSDictionary *_attributes;
+    NSMutableDictionary *_state;
 }
 
 @property (readonly, nonnull, nonatomic) NSArray<MPSGraphTensor *> *inputTensors;

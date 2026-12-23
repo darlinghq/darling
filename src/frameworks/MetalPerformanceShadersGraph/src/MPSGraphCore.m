@@ -330,8 +330,10 @@ BOOL MPSGraphByteSizeForShapeAndDataType(MPSShape *shape,
     [_inputTensors release];
     [_outputTensors release];
     [_controlDependencies release];
-    [_graph release];
+    // _graph is not retained: the graph owns its operations
     [_name release];
+    [_attributes release];
+    [_state release];
     [super dealloc];
 }
 

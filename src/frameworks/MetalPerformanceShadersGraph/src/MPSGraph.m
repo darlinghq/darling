@@ -19,6 +19,10 @@
 
 #import <MetalPerformanceShadersGraph/MPSGraph.h>
 #import <MetalPerformanceShadersGraph/MPSGraphExecutable.h>
+#import "MPSGraphRun.h"
+#import <MetalPerformanceShaders/MPSCommandBuffer.h>
+
+#include <string.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -387,6 +391,8 @@
 - (void)dealloc
 {
     [_placeholderTensors release];
+    [_operations release];
+    [_commandQueues release];
     [super dealloc];
 }
 
@@ -415,17 +421,150 @@
                          targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
                     compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
 {
-    (void)targetOperations;
     NSArray<MPSGraphTensor *> *feedTensors = feeds != nil ? [feeds allKeys] : [NSArray array];
     MPSGraphExecutable *executable = [[[MPSGraphExecutable alloc] _initWithDevice:device
                                                                       feedTensors:feedTensors
                                                                     targetTensors:targetTensors
                                                             compilationDescriptor:compilationDescriptor] autorelease];
+    [executable _setGraph:self targetOperations:targetOperations];
     MPSGraphCompilationCompletionHandler handler = compilationDescriptor.compilationCompletionHandler;
     if (handler != nil) {
         handler(executable, nil);
     }
     return executable;
+}
+
+// ---- running ----
+
+static MPSGraphRunRequest requestWithDescriptor(MPSGraphTensorDataDictionary *feeds,
+                                                NSArray<MPSGraphTensor *> *targetTensors,
+                                                NSArray<MPSGraphOperation *> *targetOperations,
+                                                MPSGraphExecutionDescriptor *descriptor)
+{
+    MPSGraphRunRequest request;
+    memset(&request, 0, sizeof(request));
+    request.feeds = feeds;
+    request.targetTensors = targetTensors;
+    request.targetOperations = targetOperations;
+    if (descriptor != nil) {
+        request.scheduledHandler = (MPSGraphRunHandler)descriptor.scheduledHandler;
+        request.completionHandler = (MPSGraphRunHandler)descriptor.completionHandler;
+        request.waitUntilCompleted = descriptor.waitUntilCompleted;
+        request.waitEvents = MPSGraphEventPairs([descriptor _waitEvents]);
+        request.signalEvents = MPSGraphEventPairs([descriptor _signalEvents]);
+    }
+    return request;
+}
+
+// Runs and waits; a run that cannot be encoded is reported in the log, as the synchronous
+// methods have no error out-parameter.
+- (MPSGraphTensorDataDictionary *)_runSynchronously:(MPSGraphRunRequest *)request
+{
+    request->waitUntilCompleted = YES;
+    NSError *error = nil;
+    MPSGraphTensorDataDictionary *results = MPSGraphRunGraph(self, request, &error);
+    if (results == nil)
+        NSLog(@"MPSGraph: cannot run the graph: %@", error.localizedDescription);
+    return results;
+}
+
+// Runs without waiting unless asked to; when the run cannot be encoded the handlers get the error.
+- (MPSGraphTensorDataDictionary *)_runAsynchronously:(MPSGraphRunRequest *)request
+{
+    NSError *error = nil;
+    MPSGraphTensorDataDictionary *results = MPSGraphRunGraph(self, request, &error);
+    if (results == nil) {
+        NSDictionary *empty = [NSDictionary dictionary];
+        if (request->scheduledHandler != nil)
+            request->scheduledHandler(empty, error);
+        if (request->completionHandler != nil)
+            request->completionHandler(empty, error);
+    }
+    return results;
+}
+
+- (MPSGraphTensorDataDictionary *)runWithFeeds:(MPSGraphTensorDataDictionary *)feeds
+                                 targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                              targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, targetTensors, targetOperations, nil);
+    return [self _runSynchronously:&request];
+}
+
+- (MPSGraphTensorDataDictionary *)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                                                   feeds:(MPSGraphTensorDataDictionary *)feeds
+                                           targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                        targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, targetTensors, targetOperations, nil);
+    request.commandQueue = commandQueue;
+    return [self _runSynchronously:&request];
+}
+
+- (void)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                         feeds:(MPSGraphTensorDataDictionary *)feeds
+              targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+             resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, nil, targetOperations, nil);
+    request.commandQueue = commandQueue;
+    request.resultsDictionary = resultsDictionary;
+    [self _runSynchronously:&request];
+}
+
+- (MPSGraphTensorDataDictionary *)runAsyncWithFeeds:(MPSGraphTensorDataDictionary *)feeds
+                                      targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                   targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+                                executionDescriptor:(MPSGraphExecutionDescriptor *)executionDescriptor
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, targetTensors, targetOperations, executionDescriptor);
+    return [self _runAsynchronously:&request];
+}
+
+- (MPSGraphTensorDataDictionary *)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                                                        feeds:(MPSGraphTensorDataDictionary *)feeds
+                                                targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                             targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+                                          executionDescriptor:(MPSGraphExecutionDescriptor *)executionDescriptor
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, targetTensors, targetOperations, executionDescriptor);
+    request.commandQueue = commandQueue;
+    return [self _runAsynchronously:&request];
+}
+
+- (void)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                              feeds:(MPSGraphTensorDataDictionary *)feeds
+                   targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+                  resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary
+                executionDescriptor:(MPSGraphExecutionDescriptor *)executionDescriptor
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, nil, targetOperations, executionDescriptor);
+    request.commandQueue = commandQueue;
+    request.resultsDictionary = resultsDictionary;
+    [self _runAsynchronously:&request];
+}
+
+- (MPSGraphTensorDataDictionary *)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
+                                                  feeds:(MPSGraphTensorDataDictionary *)feeds
+                                          targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                       targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+                                    executionDescriptor:(MPSGraphExecutionDescriptor *)executionDescriptor
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, targetTensors, targetOperations, executionDescriptor);
+    request.commandBuffer = (id<MTLCommandBuffer>)commandBuffer;
+    return [self _runAsynchronously:&request];
+}
+
+- (void)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
+                        feeds:(MPSGraphTensorDataDictionary *)feeds
+             targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+            resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary
+          executionDescriptor:(MPSGraphExecutionDescriptor *)executionDescriptor
+{
+    MPSGraphRunRequest request = requestWithDescriptor(feeds, nil, targetOperations, executionDescriptor);
+    request.commandBuffer = (id<MTLCommandBuffer>)commandBuffer;
+    request.resultsDictionary = resultsDictionary;
+    [self _runAsynchronously:&request];
 }
 
 @end

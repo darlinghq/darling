@@ -18,6 +18,9 @@
 */
 
 #import "MPSGraphInternal.h"
+#import "MPSGraphRun.h"
+
+#include <string.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -118,7 +121,19 @@
     [_specializedDevice release];
     [_specializedInputTypes release];
     [_compilationDescriptor release];
+    [_graph release];
+    [_targetOperations release];
     [super dealloc];
+}
+
+- (void)_setGraph:(MPSGraph *)graph targetOperations:(NSArray<MPSGraphOperation *> *)targetOperations
+{
+    @synchronized(self) {
+        [_graph release];
+        _graph = [graph retain];
+        [_targetOperations release];
+        _targetOperations = [targetOperations copy];
+    }
 }
 
 - (MPSGraphOptions)options
@@ -238,25 +253,88 @@
     return [NSError errorWithDomain:@"MPSGraphErrorDomain"
                                code:-1
                            userInfo:@{NSLocalizedDescriptionKey:
-                                          @"MPSGraphExecutable execution is not implemented in Darling"}];
+                                          @"this MPSGraphExecutable was not compiled from a graph, and loading packages is not supported"}];
 }
 
-- (NSArray<MPSGraphTensorData *> *)_executeWithResultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
-                                        executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
+// Runs the graph the executable was compiled from: inputsArray follows feedTensors, results follow
+// targetTensors (written into resultsArray when one is given).
+- (NSArray<MPSGraphTensorData *> *)_runWithQueue:(id<MTLCommandQueue>)commandQueue
+                                   commandBuffer:(id<MTLCommandBuffer>)commandBuffer
+                                     inputsArray:(NSArray<MPSGraphTensorData *> *)inputsArray
+                                    resultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
+                             executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
+                                     synchronous:(BOOL)synchronous
 {
-    (void)resultsArray;
-    NSError *error = [self _executionNotImplementedError];
-    if (executionDescriptor != nil) {
-        MPSGraphExecutableScheduledHandler sched = executionDescriptor.scheduledHandler;
-        if (sched != nil) {
-            sched(nil, error);
-        }
-        MPSGraphExecutableCompletionHandler comp = executionDescriptor.completionHandler;
-        if (comp != nil) {
-            comp(nil, error);
-        }
+    MPSGraph *graph;
+    NSArray<MPSGraphTensor *> *feedTensors, *targetTensors;
+    NSArray<MPSGraphOperation *> *targetOperations;
+    @synchronized(self) {
+        graph = [[_graph retain] autorelease];
+        feedTensors = [[_feedTensors retain] autorelease];
+        targetTensors = [[_targetTensors retain] autorelease];
+        targetOperations = [[_targetOperations retain] autorelease];
     }
-    return nil;
+    MPSGraphExecutableScheduledHandler scheduled = executionDescriptor.scheduledHandler;
+    MPSGraphExecutableCompletionHandler completed = executionDescriptor.completionHandler;
+
+    NSError *error = nil;
+    MPSGraphTensorDataDictionary *results = nil;
+    if (graph == nil) {
+        error = [self _executionNotImplementedError];
+    } else if (inputsArray.count != feedTensors.count ||
+               (resultsArray != nil && resultsArray.count != targetTensors.count)) {
+        error = MPSGraphMakeError(@"executable takes %lu inputs and %lu results, given %lu and %lu",
+                                  (unsigned long)feedTensors.count, (unsigned long)targetTensors.count,
+                                  (unsigned long)inputsArray.count, (unsigned long)resultsArray.count);
+    } else {
+        NSDictionary *feeds = [NSDictionary dictionaryWithObjects:inputsArray ?: @[] forKeys:feedTensors ?: @[]];
+        MPSGraphRunRequest request;
+        memset(&request, 0, sizeof(request));
+        request.feeds = feeds;
+        request.targetOperations = targetOperations;
+        if (resultsArray != nil)
+            request.resultsDictionary = [NSDictionary dictionaryWithObjects:resultsArray forKeys:targetTensors];
+        else
+            request.targetTensors = targetTensors;
+        request.commandQueue = commandQueue;
+        request.commandBuffer = commandBuffer;
+        request.waitUntilCompleted = synchronous || executionDescriptor.waitUntilCompleted;
+        request.waitEvents = MPSGraphEventPairs([executionDescriptor _waitEvents]);
+        request.signalEvents = MPSGraphEventPairs([executionDescriptor _signalEvents]);
+        if (scheduled != nil) {
+            request.scheduledHandler = ^(MPSGraphTensorDataDictionary *dictionary, NSError *runError) {
+                NSMutableArray *list = [NSMutableArray arrayWithCapacity:targetTensors.count];
+                for (MPSGraphTensor *tensor in targetTensors)
+                    [list addObject:dictionary[tensor] ?: (id)[NSNull null]];
+                scheduled(list, runError);
+            };
+        }
+        if (completed != nil) {
+            request.completionHandler = ^(MPSGraphTensorDataDictionary *dictionary, NSError *runError) {
+                NSMutableArray *list = [NSMutableArray arrayWithCapacity:targetTensors.count];
+                for (MPSGraphTensor *tensor in targetTensors)
+                    [list addObject:dictionary[tensor] ?: (id)[NSNull null]];
+                completed(list, runError);
+            };
+        }
+        results = MPSGraphRunGraph(graph, &request, &error);
+    }
+
+    if (results == nil) {
+        if (synchronous)
+            NSLog(@"MPSGraphExecutable: cannot run: %@", error.localizedDescription);
+        if (scheduled != nil)
+            scheduled(nil, error);
+        if (completed != nil)
+            completed(nil, error);
+        return nil;
+    }
+    if (resultsArray != nil)
+        return resultsArray;
+    NSMutableArray<MPSGraphTensorData *> *list = [NSMutableArray arrayWithCapacity:targetTensors.count];
+    for (MPSGraphTensor *tensor in targetTensors)
+        [list addObject:results[tensor]];
+    return list;
 }
 
 - (NSArray<MPSGraphTensorData *> *)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
@@ -264,9 +342,8 @@
                                              resultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
                                       executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
 {
-    (void)commandQueue;
-    (void)inputsArray;
-    return [self _executeWithResultsArray:resultsArray executionDescriptor:executionDescriptor];
+    return [self _runWithQueue:commandQueue commandBuffer:nil inputsArray:inputsArray resultsArray:resultsArray
+           executionDescriptor:executionDescriptor synchronous:YES];
 }
 
 - (NSArray<MPSGraphTensorData *> *)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
@@ -274,9 +351,8 @@
                                                   resultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
                                            executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
 {
-    (void)commandQueue;
-    (void)inputsArray;
-    return [self _executeWithResultsArray:resultsArray executionDescriptor:executionDescriptor];
+    return [self _runWithQueue:commandQueue commandBuffer:nil inputsArray:inputsArray resultsArray:resultsArray
+           executionDescriptor:executionDescriptor synchronous:NO];
 }
 
 - (NSArray<MPSGraphTensorData *> *)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
@@ -284,9 +360,8 @@
                                             resultsArray:(NSArray<MPSGraphTensorData *> *)resultsArray
                                      executionDescriptor:(MPSGraphExecutableExecutionDescriptor *)executionDescriptor
 {
-    (void)commandBuffer;
-    (void)inputsArray;
-    return [self _executeWithResultsArray:resultsArray executionDescriptor:executionDescriptor];
+    return [self _runWithQueue:nil commandBuffer:(id<MTLCommandBuffer>)commandBuffer inputsArray:inputsArray
+                  resultsArray:resultsArray executionDescriptor:executionDescriptor synchronous:NO];
 }
 
 - (void)serializeToMPSGraphPackageAtURL:(NSURL *)url

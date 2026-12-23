@@ -130,6 +130,8 @@ MPS_CLASS_AVAILABLE_STARTING(macos(11.0), ios(14.0), tvos(14.0))
 @private
     MPSGraphOptions _options;
     NSMutableArray<MPSGraphTensor *> *_placeholderTensors;
+    NSMutableArray<MPSGraphOperation *> *_operations;
+    NSMutableDictionary *_commandQueues;
 }
 
 @property (readwrite, atomic) MPSGraphOptions options;
@@ -137,6 +139,49 @@ MPS_CLASS_AVAILABLE_STARTING(macos(11.0), ios(14.0), tvos(14.0))
 
 + (instancetype)new;
 - (instancetype)init;
+
+- (MPSGraphTensorDataDictionary *)runWithFeeds:(MPSGraphTensorDataDictionary *)feeds
+                                 targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                              targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations;
+
+- (MPSGraphTensorDataDictionary *)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                                                   feeds:(MPSGraphTensorDataDictionary *)feeds
+                                           targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                        targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations;
+
+- (void)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                         feeds:(MPSGraphTensorDataDictionary *)feeds
+              targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+             resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary;
+
+- (MPSGraphTensorDataDictionary *)runAsyncWithFeeds:(MPSGraphTensorDataDictionary *)feeds
+                                      targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                   targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+                                executionDescriptor:(MPSGraphExecutionDescriptor * _Nullable)executionDescriptor;
+
+- (MPSGraphTensorDataDictionary *)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                                                        feeds:(MPSGraphTensorDataDictionary *)feeds
+                                                targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                             targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+                                          executionDescriptor:(MPSGraphExecutionDescriptor * _Nullable)executionDescriptor;
+
+- (void)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+                              feeds:(MPSGraphTensorDataDictionary *)feeds
+                   targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+                  resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary
+                executionDescriptor:(MPSGraphExecutionDescriptor * _Nullable)executionDescriptor;
+
+- (MPSGraphTensorDataDictionary *)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
+                                                  feeds:(MPSGraphTensorDataDictionary *)feeds
+                                          targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
+                                       targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+                                    executionDescriptor:(MPSGraphExecutionDescriptor * _Nullable)executionDescriptor;
+
+- (void)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
+                        feeds:(MPSGraphTensorDataDictionary *)feeds
+             targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations
+            resultsDictionary:(MPSGraphTensorDataDictionary *)resultsDictionary
+          executionDescriptor:(MPSGraphExecutionDescriptor * _Nullable)executionDescriptor;
 
 - (MPSGraphExecutable *)compileWithDevice:(MPSGraphDevice * _Nullable)device
                                     feeds:(MPSGraphTensorShapedTypeDictionary *)feeds
