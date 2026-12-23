@@ -21,10 +21,12 @@ add_framework(LinkPresentation
 
 	SOURCES
 		src/LPLinkMetadata.m
+		src/LPLinkView.m
 		src/LPMetadataProvider.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		AppKit
 )

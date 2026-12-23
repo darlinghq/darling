@@ -977,6 +977,9 @@ void GetCPixel(short h, short v, RGBColor *c)
 	struct QDPort *p = current();
 	if (!p || !c) return;
 	int shift;
+	// (a pixel the program wrote into the screen's memory there is the window's: QDPortTakeScreenWrites)
+	Rect pixel = { v, h, (short) (v + 1), (short) (h + 1) };
+	QDPortTakeScreenWrites(p, &pixel);
 	uint8_t *a = pixel_at(p, h, v, &shift);
 	// A point outside the pixels leaves the color as the caller had it (observed black-box on Mac OS X 10.14.4).
 	if (a)
@@ -1532,6 +1535,8 @@ static Boolean sameColors(CTabHandle a, CTabHandle b)
 // colors are mapped to the new table, but also that clipPix or stretchPix is to be passed "to ensure that the pixel map is
 // updated to reflect the new color table", so a call without them is read as replacing the table only (inference, tier 5).
 // Test: tests/src/qd_update_gworld_table.c
+static size_t colorTableBytes(CTabHandle t);
+
 static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 {
 	CTabHandle mine = p->ownedTable;
@@ -1541,13 +1546,14 @@ static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 	CTabHandle before = mapPixels ? QDCopyColorTable(mine) : NULL;
 	if (mapPixels && !before)
 		return false;
-	SetHandleSize((Handle) mine, GetHandleSize((Handle) ctab));
+	size_t bytes = colorTableBytes(ctab);
+	SetHandleSize((Handle) mine, (long) bytes);
 	if (MemError() != noErr || !*mine) {
 		if (before)
 			DisposeHandle((Handle) before);
 		return false;
 	}
-	memcpy(*mine, *ctab, (size_t) GetHandleSize((Handle) ctab));
+	memcpy(*mine, *ctab, bytes);
 	(*mine)->ctSeed = GetCTSeed();
 	QDColorTablesChanged();
 	if (before) {
@@ -1616,14 +1622,27 @@ void QDRecordCopyBits(struct QDPort *s, struct QDPort *d, const Rect *src, const
 // ---------------------------------------------------------------- window ports and the display depth
 
 // A copy of a color table in a handle of its own, or NULL.
+// The bytes of a color table: the header and ctSize + 1 entries (Inside Macintosh: Imaging With QuickDraw, "ColorTable"). The table
+// says its own size; the handle that holds it may be one the Memory Manager of this process did not make (the heap of a classic
+// program), whose size GetHandleSize cannot tell.
+static size_t colorTableBytes(CTabHandle t)
+{
+	short last = (*t)->ctSize;
+	if (last < 0)
+		last = -1;
+	if (last > 255)
+		last = 255;
+	return offsetof(ColorTable, ctTable) + (size_t) (last + 1) * sizeof(ColorSpec);
+}
+
 CTabHandle QDCopyColorTable(CTabHandle source)
 {
 	if (!source || !*source)
 		return NULL;
-	long size = GetHandleSize((Handle) source);
-	CTabHandle copy = (CTabHandle) NewHandle(size);
+	size_t size = colorTableBytes(source);
+	CTabHandle copy = (CTabHandle) NewHandle((long) size);
 	if (copy)
-		memcpy(*copy, *source, (size_t) size);
+		memcpy(*copy, *source, size);
 	return copy;
 }
 
@@ -1772,6 +1791,8 @@ Boolean _QDFlushDirtyPorts(void)
 			} else {
 				QDFlushPortBuffer((CGrafPtr) p, NULL);
 				portRememberPixels(p);
+				if (QDPortBitsAreScreenMemory())
+					p->composeArea = p->portRect; // (QDWindowPortsComposeOnScreen)
 			}
 		} else if (p->exposed || p->screenMapped) {
 			deferred = true;
@@ -1785,6 +1806,9 @@ Boolean _QDFlushDirtyPorts(void)
 // QDWindowPortsTakeScreenWrites). The region is new, in the port's coordinates with the top left of the port at (0, 0), and the caller
 // disposes of it; NULL: all of the port is shown. Not set: the ports are not clipped.
 static RgnHandle (*gShownRegionProc)(CGrafPtr port);
+
+// (CoreGraphics) what the program wrote into the screen's memory in an area is given to the windows now (see QDPorts.c)
+extern CGError _CGSDisplayCollectFramebufferDamage(CGDirectDisplayID display, CGRect area);
 
 void _QDSetPortShownRegionProc(RgnHandle (*proc)(CGrafPtr port))
 {
@@ -1857,6 +1881,150 @@ void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_
 			DisposeRgn(shown);
 		p->changed = true;
 	}
+}
+
+// ---------------------------------------------------------------- what the windows show, in the screen's memory
+
+// With windows of the window system a window port of a 68k program keeps its pixels in a buffer of its own, which the window system shows,
+// while the program is told that the window's pixels are the screen's memory (portBits is qd.screenBits, _QDSetPortBitsAreScreen). On a
+// Mac they are one memory, so a program reads back what QuickDraw drew in its windows through either, and a value it writes into the screen
+// replaces a window's pixel whatever the screen held before. So what QuickDraw drew in a window during a call of the program (composeArea,
+// which QDPortTakeScreenWrites notes) is copied into the screen's memory where the window is shown (gShownRegionProc) when the call is over,
+// and all the windows are when what they show changed (a window moved, was shown, hidden, put in front or behind, or closed). What the
+// program wrote into the screen before is taken into the windows first (QDPortTakeScreenWrites), and what is copied is then given to
+// the windows as the screen's damage, which tells CoreGraphics that it is not a write of the program: the pixels go back to the window they
+// came from, which has them already. Where no window is shown (the desk, the frames of the window system) the memory stays as it is.
+// Reference: Inside Macintosh: Imaging With QuickDraw, "The GrafPort Record".
+
+// Counts the changes of what the windows show (_QDWindowPortsShownChanged), and the count when the windows were last composed as a whole
+static unsigned gShownGeneration = 1;
+static unsigned gComposedGeneration;
+
+void _QDWindowPortsShownChanged(void)
+{
+	__atomic_add_fetch(&gShownGeneration, 1, __ATOMIC_RELAXED);
+}
+
+// Copies the pixels of the port in `area` (global coordinates, inside the display) that the window shows into the screen's memory
+static void composePort(struct QDPort *p, const Rect *area, char *screen, size_t screenRowBytes, size_t depth)
+{
+	RgnHandle shown = gShownRegionProc != NULL ? gShownRegionProc((CGrafPtr) p) : NULL;
+	CGDirectDisplayID display = CGMainDisplayID();
+	CGRect global = CGRectMake(area->left, area->top, area->right - area->left, area->bottom - area->top);
+	Rect local = *area, bounds;
+	Boolean whole;
+
+	OffsetRect(&local, (short) -p->globalOrigin.h, (short) -p->globalOrigin.v);
+	if (shown != NULL) {
+		// the part of the area the window shows: copied a row at a time when it is a rectangle, else a pixel at a time
+		RgnHandle part = NewRgn();
+
+		if (part == NULL) {
+			DisposeRgn(shown);
+			return;
+		}
+		RectRgn(part, &local);
+		SectRgn(shown, part, shown);
+		DisposeRgn(part);
+		if (EmptyRgn(shown)) {
+			DisposeRgn(shown);
+			return;
+		}
+		GetRegionBounds(shown, &bounds);
+		whole = IsRegionRectangular(shown);
+	} else {
+		bounds = local;
+		whole = true;
+	}
+	// what the program wrote there before is the window's first
+	_CGSDisplayCollectFramebufferDamage(display, global);
+
+	char *origin = QDPortOriginPixels(p);
+	size_t bytes = depth / 8, skip = depth < 8 ? QDPortOriginSkip(p) : 0;
+	unsigned mask = (1u << (depth < 8 ? depth : 0)) - 1;
+	Point at;
+
+	for (int y = bounds.top; y < bounds.bottom; y++) {
+		char *to = screen + (size_t) (y + p->globalOrigin.v) * screenRowBytes;
+		const char *from = origin + (size_t) y * p->rowBytes;
+
+		at.v = (short) y;
+		if (depth >= 8 && whole) {
+			memcpy(to + (size_t) (bounds.left + p->globalOrigin.h) * bytes, from + (size_t) bounds.left * bytes,
+				(size_t) (bounds.right - bounds.left) * bytes);
+			continue;
+		}
+		for (int x = bounds.left; x < bounds.right; x++) {
+			at.h = (short) x;
+			if (!whole && !PtInRgn(at, shown))
+				continue;
+			if (depth >= 8) {
+				memcpy(to + (size_t) (x + p->globalOrigin.h) * bytes, from + (size_t) x * bytes, bytes);
+			} else {
+				size_t fromBit = (skip + (size_t) x) * depth, toBit = (size_t) (x + p->globalOrigin.h) * depth;
+				unsigned value = ((unsigned char) from[fromBit / 8] >> (8 - depth - fromBit % 8)) & mask;
+				unsigned shift = (unsigned) (8 - depth - toBit % 8);
+				unsigned char *byte = (unsigned char *) &to[toBit / 8];
+
+				*byte = (unsigned char) ((*byte & ~(mask << shift)) | (value << shift));
+			}
+		}
+	}
+	if (shown != NULL)
+		DisposeRgn(shown);
+	// not a write of the program: the pixels are the window's own
+	_CGSDisplayCollectFramebufferDamage(display, global);
+}
+
+// For the Window Manager: whether the window ports' portBits is the screen's memory with windows of the window system, so that the windows
+// share the screen as on a Mac (MacWindows.c, sharesScreen)
+Boolean _QDWindowPortsShareScreen(void)
+{
+	return QDPortBitsAreScreenMemory();
+}
+
+// Called after each call of a 68k program with windows of the window system (the classic launcher): see above. Says whether anything was
+// composed.
+Boolean _QDWindowPortsComposeOnScreen(void)
+{
+	if (!QDPortBitsAreScreenMemory())
+		return false;
+	// Most calls of a program draw nothing: the display is asked for its memory only when there is something to compose
+	unsigned generation = __atomic_load_n(&gShownGeneration, __ATOMIC_RELAXED);
+	Boolean all = generation != gComposedGeneration, composed = false;
+	Boolean wanted = all;
+
+	for (struct QDPort *p = gPorts; p != NULL && !wanted; p = p->next)
+		wanted = p->isWindowPort && !EmptyRect(&p->composeArea);
+	if (!wanted)
+		return false;
+	CGDirectDisplayID display = CGMainDisplayID();
+	char *screen = CGDisplayBaseAddress(display);
+	size_t screenRowBytes = CGDisplayBytesPerRow(display), depth = CGDisplayBitsPerPixel(display);
+	int width = (int) CGDisplayPixelsWide(display), height = (int) CGDisplayPixelsHigh(display);
+
+	if (screen == NULL || screenRowBytes == 0 || width <= 0 || height <= 0)
+		return false;
+	gComposedGeneration = generation;
+	for (struct QDPort *p = gPorts; p != NULL; p = p->next) {
+		if (!p->isWindowPort)
+			continue;
+		Rect drawn = all ? p->portRect : p->composeArea;
+
+		SetRect(&p->composeArea, 0, 0, 0, 0);
+		if (p->pixMapOverride || p->bitsRedirected || !p->screenMapped || p->pixels == NULL || (size_t) p->pixMap.pixelSize != depth
+			|| EmptyRect(&drawn))
+			continue;
+		// the drawn part in global coordinates, on the display
+		Rect area = drawn, screenRect = { 0, 0, (short) height, (short) width };
+
+		OffsetRect(&area, (short) (p->globalOrigin.h - p->portRect.left), (short) (p->globalOrigin.v - p->portRect.top));
+		if (!SectRect(&area, &screenRect, &area))
+			continue;
+		composePort(p, &area, screen, screenRowBytes, depth);
+		composed = true;
+	}
+	return composed;
 }
 
 // The window ports that QuickDraw drew into or that have a dirty region, and no others, flushed now (the program of the classic launcher

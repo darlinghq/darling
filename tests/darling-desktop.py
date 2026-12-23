@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Darling Developers
 """Host-side tests for the desktop integration (src/desktop-integration).
 
-Usage: darling-desktop.py <script> <mime xml> <binary desktop> <bundle desktop> <install prefix>
+Usage: darling-desktop.py <script> <mime xml> <binary desktop> <bundle desktop> <install bindir>
 
 Runs the installed host helper against a stand-in launcher returning LaunchServices snapshots,
 and checks reconciliation and launch arguments. Where the host has the
@@ -24,7 +24,12 @@ import xml.etree.ElementTree as ET
 SCRIPT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 MIME_XML = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 DESKTOPS = [Path(path).resolve() for path in sys.argv[3:5]] if len(sys.argv) > 4 else []
-PREFIX = sys.argv[5] if len(sys.argv) > 5 else None
+BINDIR = sys.argv[5] if len(sys.argv) > 5 else None
+
+
+# These only bound a hang. The helper syncs what it writes to disk and runs a second Python
+# process, so on a loaded machine or a slow disk a single run can take many seconds.
+TIMEOUT = 60
 
 
 def desktop_exec_args(value):
@@ -110,7 +115,7 @@ else:
         self.snapshot.write_bytes(plistlib.dumps({"version": 1, "apps": apps}, fmt=plistlib.FMT_BINARY))
 
     def run_helper(self, *args, check=True):
-        return subprocess.run([str(self.helper), *args], env=self.env, check=check, timeout=5,
+        return subprocess.run([str(self.helper), *args], env=self.env, check=check, timeout=TIMEOUT,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def desktop_for(self, app):
@@ -178,8 +183,8 @@ else:
     def test_real_launcher_passes_exact_guest_path(self):
         self.run_helper("sync")
         app = self.apps[1]
-        subprocess.run(["gio", "launch", str(self.desktop_for(app))], env=self.env, check=True, timeout=5)
-        for _ in range(100):
+        subprocess.run(["gio", "launch", str(self.desktop_for(app))], env=self.env, check=True, timeout=TIMEOUT)
+        for _ in range(TIMEOUT * 50):
             if self.received.is_file():
                 break
             time.sleep(0.02)
@@ -190,9 +195,9 @@ else:
         binary = entry_values(DESKTOPS[0])
         bundle = entry_values(DESKTOPS[1])
         self.assertEqual(binary["MimeType"], "application/x-mach-binary;")
-        self.assertEqual(desktop_exec_args(binary["Exec"]), [PREFIX + "/bin/darling", "%f"])
+        self.assertEqual(desktop_exec_args(binary["Exec"]), [BINDIR + "/darling", "%f"])
         self.assertEqual(bundle["MimeType"], "application/x-apple-app-bundle;")
-        self.assertEqual(desktop_exec_args(bundle["Exec"]), [PREFIX + "/bin/darling", "open", "%f"])
+        self.assertEqual(desktop_exec_args(bundle["Exec"]), [BINDIR + "/darling", "open", "%f"])
 
     def test_desktop_files_validate(self):
         validator = shutil.which("desktop-file-validate")
@@ -291,6 +296,6 @@ else:
 
 
 if __name__ == "__main__":
-    if any(item is None for item in (SCRIPT, MIME_XML, PREFIX)) or len(DESKTOPS) != 2:
+    if any(item is None for item in (SCRIPT, MIME_XML, BINDIR)) or len(DESKTOPS) != 2:
         sys.exit(__doc__)
     unittest.main(argv=sys.argv[:1])

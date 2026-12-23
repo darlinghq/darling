@@ -85,6 +85,8 @@ bool FSRefMakePath(const FSRef* fsref, std::string& out);
 
 // Unmounts and ejects the volume mounted at the path through DiskArbitration (FileManagerVolumes.cpp)
 OSStatus fsEjectVolumeMount(const std::string& mountPoint);
+// Unmounts it and leaves its disk attached
+OSStatus fsUnmountVolumeMount(const std::string& mountPoint, bool force);
 
 // A reference to the item at a path, taking a symbolic link at the end of the path for the item itself. The public
 // FSPathMakeRef() follows such a link, but a reference the File Manager makes for an item it created, moved or
@@ -102,12 +104,19 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 // A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
 // data file when a program opens one of its forks
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
+bool fsIsAppleDouble(const std::string& path);
 bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
 
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
+// The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.
+// hfsNameToUTF8 is the UTF-8 of the bytes of such a name; utf8ToHFSName gives the Mac OS Roman of a UTF-8 name, or the name's own bytes
+// when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
+std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
+std::string utf8ToHFSName(const std::string& name);
+
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume);
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume);
 bool fsSpecPath(const FSSpec* spec, std::string& path);

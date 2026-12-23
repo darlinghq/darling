@@ -22,6 +22,8 @@ add_framework(QuickLookThumbnailing
         src/QLThumbnailGenerationRequest.m
         src/QLThumbnailRepresentation.m
         src/QLThumbnailError.m
+        src/QLThumbnailProvider.m
+        src/QLThumbnailReply.m
 
     DEPENDENCIES
         system

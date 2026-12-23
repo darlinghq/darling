@@ -110,6 +110,35 @@ def expand_dirs_unit(name, e):
             "hard": ["sysroot", "toolchain"] + e.get("deps", [])}
 
 
+UNIT_LISTS = ("src/CMakeLists.txt", "src/frameworks/CMakeLists.txt", "src/private-frameworks/CMakeLists.txt")
+
+
+def added_units(root):
+    """unit -> directories, from the darling_add_unit() calls of the tree; "" -> those of plain add_subdirectory()"""
+    added = {}
+    for rel in UNIT_LISTS:
+        with open(os.path.join(root, rel)) as f:
+            calls = re.findall(r"^\s*(?:darling_add_unit\(([\w.+-]+)\s+|add_subdirectory\()(\$\{CMAKE_SOURCE_DIR\}/)?([\w./+-]+)", f.read(), re.M)
+        for name, top, d in calls:
+            added.setdefault(name, set()).add(os.path.normpath(d if top else os.path.join(os.path.dirname(rel), d)))
+    return added
+
+
+def inside(path, others):
+    return any((path + "/").startswith(o + "/") for o in others)
+
+
+def key_unlisted_dirs(units, added):
+    """The rest of the tree builds the directories that are in no unit, or in one that is not in the tables yet, so
+    they belong in its key: without them a change there would find the old pack in the store. Not a directory that
+    holds those of units (src/frameworks): the rest would be built again for a change in any of them."""
+    known = {u.get("cmake_unit", n) for n, u in units.items()}
+    keyed = {p for u in units.values() if u.get("darwin", True) for p in u.get("paths", [])}
+    unlisted = {d for name, dirs in added.items() if name not in known for d in dirs}
+    units["rest"]["paths"] = sorted(set(units["rest"]["paths"]).union(UNIT_LISTS, (
+        d for d in unlisted if not inside(d, keyed) and not any(inside(p, [d]) for p in keyed))))
+
+
 def load_units(path):
     cfg = json.load(open(path))
     if cfg.get("schema") != SCHEMA:
@@ -126,6 +155,7 @@ def load_units(path):
                 units[n]["hard"] = sorted(set(units[n]["hard"]) | set(e["deps"]))
             else:
                 units[n] = expand_dirs_unit(n, e)
+        key_unlisted_dirs(units, added_units(os.path.join(os.path.dirname(extra), "..", "..")))
     cfg["units"] = units
     cfg.setdefault("pipeline_arches", ["x86_64", "arm64", "i386"])
     return cfg

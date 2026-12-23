@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSTextStorage_concrete.h"
 #import <AppKit/NSAttributedString.h>
+#import <AppKit/NSColor.h>
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTextStorage.h>
 #import <Foundation/NSKeyedArchiver.h>

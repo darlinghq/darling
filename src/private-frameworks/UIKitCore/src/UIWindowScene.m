@@ -1,0 +1,279 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+#import "UIKitPrivate.h"
+
+/* The content size of a scene's native window when its first window has no
+ * size of its own.  UIKit documents no default; this is Darling's choice. */
+static const CGSize defaultSceneSize = { 1024, 768 };
+
+@implementation UIWindowScene {
+	NSMutableArray<UIWindow *> *_windows;
+	UIMHHostWindow *_host;
+	__weak UIWindow *_keyWindow;
+	UITouch *_activeTouch;
+}
+
+- (instancetype)initWithSession:(UISceneSession *)session connectionOptions:(UISceneConnectionOptions *)connectionOptions
+{
+	if ((self = [super initWithSession:session connectionOptions:connectionOptions]))
+		_windows = [[NSMutableArray alloc] init];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_host setClient:nil];
+	[_host close];
+}
+
+- (UIScreen *)screen
+{
+	NSArray<UIScreen *> *screens = [UIScreen screens];
+	NSUInteger index = _host != nil ? [_host displayIndex] : 0;
+	return index < [screens count] ? screens[index] : [UIScreen mainScreen];
+}
+
+- (NSArray<UIWindow *> *)windows
+{
+	return [_windows copy];
+}
+
+- (UIWindow *)keyWindow
+{
+	return _keyWindow;
+}
+
+- (UIMHHostWindow *)_hostWindow
+{
+	return _host;
+}
+
+- (void)setTitle:(NSString *)title
+{
+	[super setTitle:title];
+	[_host setTitle:[self title]];
+}
+
+- (void)_addWindow:(UIWindow *)window
+{
+	if ([_windows indexOfObjectIdenticalTo:window] == NSNotFound)
+		[_windows addObject:window];
+	if (![window isHidden])
+		[self _windowDidChangeVisibility:window];
+}
+
+- (void)_removeWindow:(UIWindow *)window
+{
+	[[window layer] removeFromSuperlayer];
+	[_windows removeObjectIdenticalTo:window];
+	if (_keyWindow == window)
+		_keyWindow = nil;
+}
+
+/* The native window is created when the scene first shows a window. */
+- (UIMHHostWindow *)_ensureHost:(UIWindow *)firstWindow
+{
+	if (_host == nil) {
+		CGSize size = [firstWindow bounds].size;
+		if (size.width <= 0 || size.height <= 0)
+			size = defaultSceneSize;
+		_host = [[UIMHHostWindow alloc] initWithContentSize:size client:self];
+		NSString *title = [super title];
+		if ([title length] > 0)
+			[_host setTitle:title];
+	}
+	return _host;
+}
+
+/* Visible windows are sublayers of the native window's root layer, ordered
+ * by window level, and fill the scene. */
+- (void)_windowDidChangeVisibility:(UIWindow *)window
+{
+	if ([window isHidden]) {
+		[[window layer] removeFromSuperlayer];
+		if (_keyWindow == window)
+			_keyWindow = nil;
+		return;
+	}
+	UIMHHostWindow *host = [self _ensureHost:window];
+	CALayer *root = [host rootLayer];
+	[[window layer] removeFromSuperlayer];
+	/* Below the lowest shown window of a higher level, else on top. */
+	UIWindow *above = nil;
+	for (UIWindow *other in _windows) {
+		if (other == window || [other isHidden] || [[other layer] superlayer] != root
+		    || [other windowLevel] <= [window windowLevel])
+			continue;
+		if (above == nil || [other windowLevel] < [above windowLevel])
+			above = other;
+	}
+	if (above != nil)
+		[root insertSublayer:[window layer] below:[above layer]];
+	else
+		[root addSublayer:[window layer]];
+	[window _hostDidResize:[host contentSize]];
+	if (![host isVisible])
+		[host orderFront];
+}
+
+- (void)_makeKeyWindow:(UIWindow *)window
+{
+	UIWindow *old = _keyWindow;
+	if (old == window)
+		return;
+	_keyWindow = window;
+	if (old != nil)
+		[old resignKeyWindow];
+	[window becomeKeyWindow];
+	[[self _ensureHost:window] makeKeyAndOrderFront];
+}
+
+/* The topmost visible window. */
+- (UIWindow *)_frontWindow
+{
+	UIWindow *front = nil;
+	for (UIWindow *window in _windows)
+		if (![window isHidden] && (front == nil || [window windowLevel] >= [front windowLevel]))
+			front = window;
+	return front;
+}
+
+#pragma mark - UIMHHostWindowClient
+
+- (void)hostWindow:(UIMHHostWindow *)window didResizeTo:(CGSize)size
+{
+	for (UIWindow *each in [_windows copy])
+		if (![each isHidden])
+			[each _hostDidResize:size];
+}
+
+- (void)hostWindowDidBecomeKey:(UIMHHostWindow *)window
+{
+	UIWindow *key = _keyWindow ?: [self _frontWindow];
+	if (key != nil && ![key isKeyWindow])
+		[self _makeKeyWindow:key];
+}
+
+- (void)hostWindowDidResignKey:(UIMHHostWindow *)window
+{
+}
+
+- (void)hostWindow:(UIMHHostWindow *)host pointerEvent:(UIMHPointerEvent *)pointer
+{
+	/* Only the primary button produces touches. */
+	if ([pointer buttonNumber] != 0 || [pointer phase] == UIMHPointerPhaseMoved)
+		return;
+	UITouchPhase phase;
+	switch ([pointer phase]) {
+	case UIMHPointerPhaseDown: {
+		UIWindow *window = [self _frontWindow];
+		if (window == nil)
+			return;
+		CGPoint location = [pointer location];
+		UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+		_activeTouch = [[UITouch alloc] _initWithWindow:window view:view location:location
+		                                      timestamp:[pointer timestamp]
+		                                       tapCount:(NSUInteger)MAX([pointer clickCount], 1)];
+		phase = UITouchPhaseBegan;
+		break;
+	}
+	case UIMHPointerPhaseDragged:
+		phase = UITouchPhaseMoved;
+		break;
+	case UIMHPointerPhaseUp:
+		phase = UITouchPhaseEnded;
+		break;
+	default:
+		phase = UITouchPhaseCancelled;
+		break;
+	}
+	UITouch *touch = _activeTouch;
+	if (touch == nil)
+		return;
+	if (phase != UITouchPhaseBegan)
+		[touch _updatePhase:phase location:[pointer location] timestamp:[pointer timestamp]];
+	UIEvent *event = [[UIEvent alloc] _initWithType:UIEventTypeTouches timestamp:[pointer timestamp]
+	                                  modifierFlags:(UIKeyModifierFlags)[pointer modifierFlags]
+	                                     buttonMask:phase == UITouchPhaseEnded ? 0 : UIEventButtonMaskPrimary];
+	[event _setTouches:[NSSet setWithObject:touch]];
+	if (phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled)
+		_activeTouch = nil;
+	[[UIApplication sharedApplication] sendEvent:event];
+}
+
+/* The arrow keys have press types of their own; UIKit documents no type for
+ * other keyboard keys, which are identified by the press's key. */
+static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
+{
+	switch (usage) {
+	case UIKeyboardHIDUsageKeyboardUpArrow: return UIPressTypeUpArrow;
+	case UIKeyboardHIDUsageKeyboardDownArrow: return UIPressTypeDownArrow;
+	case UIKeyboardHIDUsageKeyboardLeftArrow: return UIPressTypeLeftArrow;
+	case UIKeyboardHIDUsageKeyboardRightArrow: return UIPressTypeRightArrow;
+	default: return (UIPressType)-1;
+	}
+}
+
+- (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
+{
+	if ([keyEvent isRepeat])
+		return;
+	UIWindow *window = _keyWindow ?: [self _frontWindow];
+	if (window == nil)
+		return;
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
+		responder = window;
+	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
+	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];
+	UIKey *key = [[UIKey alloc] _initWithCharacters:[keyEvent characters]
+	                    charactersIgnoringModifiers:[keyEvent charactersIgnoringModifiers]
+	                                  modifierFlags:flags keyCode:usage];
+	UIPress *press = [[UIPress alloc] _initWithKey:key type:pressTypeForUsage(usage)
+	                                         phase:[keyEvent down] ? UIPressPhaseBegan : UIPressPhaseEnded
+	                                        window:window responder:responder timestamp:[keyEvent timestamp]];
+	UIPressesEvent *event = [[UIPressesEvent alloc] _initWithType:UIEventTypePresses timestamp:[keyEvent timestamp]
+	                                                modifierFlags:flags buttonMask:0];
+	[event _setPresses:[NSSet setWithObject:press]];
+	[[UIApplication sharedApplication] sendEvent:event];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags
+{
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location
+{
+}
+
+- (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window
+{
+	return YES;
+}
+
+/* Closing the native window ends the scene: its windows are hidden and the
+ * scene goes to the background. */
+- (void)hostWindowWillClose:(UIMHHostWindow *)window
+{
+	for (UIWindow *each in [_windows copy])
+		[each setHidden:YES];
+	[self _setActivationState:UISceneActivationStateBackground];
+}
+
+@end

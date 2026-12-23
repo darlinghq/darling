@@ -18,28 +18,71 @@
 */
 
 #import <Vision/VNObservation.h>
-#import <darling-stub-forwarding.h>
+
+// The keys are our own: archives are not exchangeable with macOS.
+static NSString * const kUUIDKey = @"VNUUID";
+static NSString * const kConfidenceKey = @"VNConfidence";
+static NSString * const kRequestRevisionKey = @"VNRequestRevision";
 
 @implementation VNObservation
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize uuid = _uuid;
+@synthesize confidence = _confidence;
+@synthesize requestRevision = _requestRevision;
+
++ (BOOL)supportsSecureCoding
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return YES;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)init
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if ((self = [super init])) {
+        _uuid = [[NSUUID alloc] init];
+        // GUESS: 1.0 is documented for observations that give confidence no meaning. GUESS: _requestRevision stays 0,
+        // which is VNRequestRevisionUnspecified (macOS SDK, Vision/VNRequest.h).
+        _confidence = 1.0f;
+    }
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init])) {
+        _uuid = [[coder decodeObjectOfClass: [NSUUID class] forKey: kUUIDKey] retain];
+        if (![_uuid isKindOfClass: [NSUUID class]]) {
+            [self release];
+            return nil;
+        }
+        _confidence = [coder decodeFloatForKey: kConfidenceKey];
+        _requestRevision = [coder decodeIntegerForKey: kRequestRevisionKey];
+    }
+    return self;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)encodeWithCoder:(NSCoder *)coder
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [coder encodeObject: _uuid forKey: kUUIDKey];
+    [coder encodeFloat: _confidence forKey: kConfidenceKey];
+    [coder encodeInteger: _requestRevision forKey: kRequestRevisionKey];
+}
+
+// GUESS: observations cannot be changed, so a copy is the same object.
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [self retain];
+}
+
+- (void)dealloc
+{
+    [_uuid release];
+    [super dealloc];
+}
+
+// Zero means no time range; nothing here assigns one.
+- (CMTimeRange)timeRange
+{
+    return kCMTimeRangeZero;
 }
 
 @end

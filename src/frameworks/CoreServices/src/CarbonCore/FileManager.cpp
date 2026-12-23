@@ -317,14 +317,24 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 
 	if (parentDir)
 	{
-		/*
-		memcpy(parentDir, ref, sizeof(FSRef));
-		ino_t* last = std::find(parentDir->inodes, parentDir->inodes+FSRef_MAX_DEPTH, 0);
+		// The directory the item is in; the root directory of a volume gives a reference to itself, so that
+		// its path is that of the root (as on Mojave 10.14.4, where it is a reference apart from the root's).
+		// parentDir may be the same FSRef as ref.
+		struct stat st;
 
-		if (last != parentDir->inodes)
-			*(last-1) = 0;
-		*/
-		// TODO
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+
+		std::string parent = path;
+		if (!fsPathIsVolumeRoot(path, st))
+		{
+			size_t slash = path.find_last_of('/');
+			parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+		}
+
+		OSStatus err = FSPathMakeRef((const uint8_t*) parent.c_str(), parentDir, nullptr);
+		if (err != noErr)
+			return err;
 	}
 
 	if (infoOut && infoBits != kFSCatInfoNone)
@@ -617,6 +627,7 @@ static const struct { OSType type; const char* paths[8]; } kStandardFolders[] = 
 	{ 0x63757372, { "~", "~", "~", "~", "~", "~", "~", "~" } }, // cusr
 	{ 0x6672616d, { "/System/Library/Frameworks", "/System/Library/Frameworks", "", "/Library/Frameworks", "/System/Library/Frameworks", "", "/System/Library/Frameworks", "/Library/Frameworks" } }, // fram
 	{ 0x75737273, { "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users" } }, // usrs
+	{ 0x666c6e74, { "", "", "~/Library/Caches/Cleanup At Startup", "", "", "", "", "" } }, // flnt
 	{ 0x636d6e75, { "/Library/Contextual Menu Items", "/Library/Contextual Menu Items", "", "/Library/Contextual Menu Items", "", "", "/Library/Contextual Menu Items", "/Library/Contextual Menu Items" } }, // cmnu
 };
 
@@ -1243,6 +1254,42 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 	return noErr;
 }
 
+// Physical allocation is left to the host file system: no space is set aside, and the logical size and the mark
+// stay as they are.
+// QUIRK: actualCount is the number of requested bytes that lie past the end of the fork, a start before the start of
+// the fork is not an error and a fork open for reading only is accepted. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2); macOS 26.7.3 x86_64 differs.
+// Test: tests/src/file_manager_allocate_fork.c
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(forkRefNum);
+	if (it == g_openForks.end())
+		return fnOpnErr;
+
+	const SInt64 size = forkSize(it->second);
+	if (size < 0)
+		return ioErr;
+
+	SInt64 start;
+	switch (positionMode & 3)
+	{
+		case fsFromStart:
+			start = 0;
+			break;
+		case fsFromLEOF:
+			start = size;
+			break;
+		default:
+			start = forkMark(it->second);
+	}
+
+	const SInt64 end = start + positionOffset + (SInt64) requestCount;
+	if (actualCount)
+		*actualCount = end > size ? (UInt64) (end - size) : 0;
+	return noErr;
+}
+
 // QUIRK: a read that begins before the start of the fork fails with posErr and moves the mark to
 // 0 (also for fsFromMark), one that begins after the end fails with eofErr and moves the mark to the
 // end; a read that reaches the end before requestCount bytes were read returns what was available
@@ -1696,6 +1743,19 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 	return noErr;
 }
 
+// Finds the volume an eject or unmount may act on. A refusal leaves dissenter as it was (observed for an unknown
+// volume on macOS 10.14.4 and 26.7.3); no dissenting process is identified, so an attempt stores 0.
+static OSStatus detachableVolume(FSVolumeRefNum vRefNum, pid_t* dissenter, FSVolume& vol)
+{
+	if (!fsVolumeByRefNum(vRefNum, vol))
+		return nsvErr;
+	if (vol.vRefNum == kBootVolumeRefNum)
+		return fBsyErr;
+	if (dissenter)
+		*dissenter = 0;
+	return noErr;
+}
+
 // QUIRK: the volume reference numbers FSEjectVolumeSync and PBHGetVolParmsSync accept: the numbers of the
 // volumes (FileManagerVolumes.cpp), 0 and positive numbers for PBHGetVolParmsSync, and anything else
 // fails with nsvErr. The startup volume cannot be ejected: the call answers fBsyErr for it. Evidence:
@@ -1707,11 +1767,20 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
 {
 	FSVolume vol;
-	if (!fsVolumeByRefNum(vRefNum, vol))
-		return nsvErr;
-	if (vol.vRefNum == kBootVolumeRefNum)
-		return fBsyErr;
+	OSStatus err = detachableVolume(vRefNum, dissenter, vol);
+	if (err != noErr)
+		return err;
 	return fsEjectVolumeMount(vol.mountPoint);
+}
+
+// Refuses the same volumes as FSEjectVolumeSync
+OSStatus FSUnmountVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
+{
+	FSVolume vol;
+	OSStatus err = detachableVolume(vRefNum, dissenter, vol);
+	if (err != noErr)
+		return err;
+	return fsUnmountVolumeMount(vol.mountPoint, (flags & kFSUnmountVolumeForceUnmount) != 0);
 }
 
 // Values reported for the volume by version 5 of the volume parameters buffer, as observed for a
@@ -2348,7 +2417,7 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
 	FSVolume vol;
-	if (!name || name[0] == 0 || !fsVolumeByName(std::string((const char*) name + 1, name[0]), vol))
+	if (!name || name[0] == 0 || !fsVolumeByName(hfsNameToUTF8(name + 1, name[0]), vol))
 		return false;
 	if (volume)
 		*volume = vol;
@@ -2358,13 +2427,14 @@ bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const size_t length = std::min<size_t>(volume.name.size(), sizeof(spec->name) - 1);
+	const std::string name = utf8ToHFSName(volume.name);
+	const size_t length = std::min<size_t>(name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));
 	spec->vRefNum = volume.vRefNum;
 	spec->parID = fsRtParID;
 	spec->name[0] = (unsigned char) length;
-	memcpy(spec->name + 1, volume.name.data(), length);
+	memcpy(spec->name + 1, name.data(), length);
 }
 
 // The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
@@ -2396,7 +2466,7 @@ bool fsSpecPath(const FSSpec* spec, std::string& path)
 		return false;
 	if (path.empty() || path.back() != '/')
 		path += '/';
-	path.append((const char*) spec->name + 1, spec->name[0]);
+	path += hfsNameToUTF8(spec->name + 1, spec->name[0]);
 	return true;
 }
 
@@ -2418,15 +2488,16 @@ OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 			return noErr;
 		}
 	}
-	if (leaf.empty() || leaf.size() > sizeof(spec->name) - 1)
+	const std::string name = utf8ToHFSName(leaf);
+	if (name.empty() || name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
 	spec->vRefNum = fsVolumeRefNumForPath(parent);
 	spec->parID = (SInt32) nodeID;
-	spec->name[0] = (unsigned char) leaf.size();
-	memcpy(spec->name + 1, leaf.data(), leaf.size());
+	spec->name[0] = (unsigned char) name.size();
+	memcpy(spec->name + 1, name.data(), name.size());
 	return noErr;
 }
 
@@ -2442,6 +2513,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	memset(spec, 0, sizeof(*spec));
 	// A name with colons is an HFS path, which starts with the volume's name or with a colon
 	unsigned char converted[256];
+	bool utf8Name = false;	// the name is the resolved UTF-8 path, not the caller's Mac OS Roman
 	if (fileName && nameLength > 0 && fileName[1] != '/' && memchr(fileName + 1, ':', nameLength) && dirID != fsRtParID)
 	{
 		std::string resolved;
@@ -2455,6 +2527,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		fileName = converted;
 		nameLength = converted[0];
 		dirID = fsRtDirID;
+		utf8Name = true;
 	}
 	if (dirID == fsRtParID)
 	{
@@ -2481,8 +2554,10 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		if (!ok)
 			return fnfErr;
 	}
+	const std::string leafName = nameLength == 0 ? std::string()
+		: utf8Name ? std::string((const char*) fileName + 1, nameLength) : hfsNameToUTF8(fileName + 1, nameLength);
 	if (fullPath)
-		path.assign((const char*) fileName + 1, nameLength);	// a full path
+		path = leafName;	// a full path
 	else
 	{
 		path = dir;
@@ -2490,7 +2565,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
-			path.append((const char*) fileName + 1, nameLength);
+			path += leafName;
 		}
 	}
 	while (path.size() > 1 && path.back() == '/')
@@ -2514,7 +2589,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	}
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
-	if (leaf.size() > sizeof(spec->name) - 1)
+	const std::string name = utf8ToHFSName(leaf);
+	if (name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 
 	// Registers the node ID of the directory
@@ -2522,8 +2598,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
 	spec->vRefNum = fsVolumeRefNumForPath(parent);
 	spec->parID = (SInt32) nodeID;
-	spec->name[0] = (unsigned char) leaf.size();
-	memcpy(spec->name + 1, leaf.data(), leaf.size());
+	spec->name[0] = (unsigned char) name.size();
+	memcpy(spec->name + 1, name.data(), name.size());
 	return (::lstat(path.c_str(), &st) == 0 || fsSidecarOnly(path, nullptr)) ? noErr : fnfErr;
 }
 

@@ -20,6 +20,21 @@
 #import <MediaLibrary/MLMediaSource.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/medialibrary_constants.m
+NSString * const MLMediaSourceApertureIdentifier = @"com.apple.Aperture";
+NSString * const MLMediaSourceAppDefinedFoldersIdentifier = @"com.apple.iLifeMediaBrowser.AppDefFolder";
+NSString * const MLMediaSourceCustomFoldersIdentifier = @"com.apple.iLifeMediaBrowser.FolderManager";
+NSString * const MLMediaSourceFinalCutIdentifier = @"com.apple.FinalCut";
+NSString * const MLMediaSourceGarageBandIdentifier = @"com.apple.GarageBand";
+NSString * const MLMediaSourceLogicIdentifier = @"com.apple.Logic";
+NSString * const MLMediaSourceMoviesFolderIdentifier = @"com.apple.iLifeMediaBrowser.MoviesFolder";
+NSString * const MLMediaSourcePhotoBoothIdentifier = @"com.apple.PhotoBooth";
+NSString * const MLMediaSourcePhotosIdentifier = @"com.apple.Photos";
+NSString * const MLMediaSourceiMovieIdentifier = @"com.apple.iMovie";
+NSString * const MLMediaSourceiPhotoIdentifier = @"com.apple.iPhoto";
+NSString * const MLMediaSourceiTunesIdentifier = @"com.apple.iTunes";
+
 @implementation MLMediaSource
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

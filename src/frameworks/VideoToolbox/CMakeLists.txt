@@ -34,6 +34,7 @@ add_framework(VideoToolbox
         src/VTFrameProcessor.m
         src/VTSessions.c
         src/VTCompressionSession.c
+        src/VTUtilities.c
 
     DEPENDENCIES
         system
@@ -41,6 +42,7 @@ add_framework(VideoToolbox
         Foundation
         CoreMedia
         CoreVideo
+        CoreGraphics
         avcodec
         avutil
         swscale

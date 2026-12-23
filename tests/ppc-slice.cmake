@@ -271,7 +271,8 @@ endif ()
 slice_file(opengl src/frameworks/OpenGL/OpenGL)
 run(symbols "${nm}" -m -arch ppc "${opengl}")
 foreach (symbol IN ITEMS _CGLChoosePixelFormat _CGLCreateContext _CGLSetCurrentContext _CGLFlushDrawable _CGLSetFullScreen
-		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE)
+		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE
+		_glFlushRenderAPPLE _glFinishRenderAPPLE)
 	if (NOT symbols MATCHES "external ${symbol}\n")
 		fail("OpenGL (ppc) does not define ${symbol}")
 	endif ()

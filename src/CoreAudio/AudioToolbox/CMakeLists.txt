@@ -26,6 +26,7 @@ set(audiotoolbox_sources
 	AudioCodec.cpp
 	AudioFileComponent.cpp
 	AudioFileFormatManager.cpp
+	AudioFileStream.cpp
 	ExtendedAudioFile.cpp
 	AudioFormat.cpp
 	MusicDevice.cpp
@@ -59,6 +60,7 @@ add_framework(AudioToolbox
 		CoreAudio
 		Foundation
 		CoreServices
+		CoreMIDI
 		objc
 		avformat
 		swresample

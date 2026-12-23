@@ -1,0 +1,66 @@
+project(UIKitCore)
+
+# The implementation behind the public UIKit umbrella of a Mac Catalyst
+# process.  As on macOS, UIKitCore re-exports UIFoundation and
+# CollectionViewCore and reaches the native application, windows, input,
+# displays and pasteboard through UIKitMacHelper.
+set(DARLING_LIB_64BIT_ONLY TRUE)
+
+add_framework(UIKitCore
+    IOSSUPPORT
+    PRIVATE
+    CURRENT_VERSION
+    VERSION A
+    SOURCES
+        src/UIGeometry.m
+        src/UIGraphicsContext.m
+        src/UIImage.m
+        src/UIImageLoading.m
+        src/UIGraphicsImageContext.m
+        src/UIGraphicsImageRenderer.m
+        src/UISceneConfiguration.m
+        src/UIResponder.m
+        src/UIEvent.m
+        src/UIKeyboardNotifications.m
+        src/UIDevice.m
+        src/UIApplication.m
+        src/UIScene.m
+        src/UIScreen.m
+        src/UIColor.m
+        src/UIView.m
+        src/UIAlertController.m
+        src/UIControl.m
+        src/UIButton.m
+        src/UIViewController.m
+        src/UINavigationController.m
+        src/UIWindow.m
+        src/UIWindowScene.m
+        src/UILabel.m
+        src/UIStackView.m
+        src/UIContentSizeCategory.m
+        src/UIPasteboard.m
+        src/UIKitPrivateNames.m
+    DEPENDENCIES
+        UIKitMacHelper
+        AppKit
+        QuartzCore
+        CoreText
+        CoreGraphics
+        ImageIO
+        Foundation
+        CoreFoundation
+        objc
+        system
+)
+target_include_directories(UIKitCore PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
+    ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    src)
+target_compile_options(UIKitCore PRIVATE -fobjc-arc)
+
+reexport(UIKitCore UIFoundation ${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/UIFoundation)
+reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/CollectionViewCore/CollectionViewCore)
+# UIFont and UIFontDescriptor are defined by UIFoundation on macOS; Darling
+# still implements them in AppKit, so UIKitCore re-exports AppKit until they
+# move down to UIFoundation.
+reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)

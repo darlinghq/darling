@@ -32,8 +32,9 @@
 #include <stdlib.h>
 #include <dlfcn.h>
 
-// What the panels and the print info are asked (their classes are not known here)
+// What the application, the panels and the print info are asked (their classes are not known here)
 @interface NSObject (PrintPanels)
++ (id) sharedApplication;
 + (id) pageLayout;
 + (id) printPanel;
 - (NSMutableDictionary*) dictionary;

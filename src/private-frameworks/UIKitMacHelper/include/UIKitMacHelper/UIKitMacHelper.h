@@ -1,0 +1,181 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+/*
+ * UIKitMacHelper: the bridge between UIKitCore and AppKit in a Mac Catalyst
+ * process.  UIKitCore never links AppKit; everything it needs from the native
+ * window system (the application run loop and its lifecycle, native windows
+ * that host a CALayer tree, input events, displays and the pasteboard) is
+ * reached through the classes declared here.
+ *
+ * The interface carries only Foundation, CoreGraphics and QuartzCore types, so
+ * UIKitCore can import it without seeing AppKit.  These names are Darling's
+ * own; this is not Apple's UIKitMacHelper interface.
+ */
+
+#ifndef UIKITMACHELPER_UIKITMACHELPER_H
+#define UIKITMACHELPER_UIKITMACHELPER_H
+
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+@class CALayer;
+
+NS_ASSUME_NONNULL_BEGIN
+
+/* Modifier flags, with the same bit values as UIKeyModifierFlags (and
+ * NSEventModifierFlags, which uses the same bits). */
+typedef NS_OPTIONS(NSUInteger, UIMHModifierFlags) {
+	UIMHModifierAlphaShift = 1 << 16,
+	UIMHModifierShift      = 1 << 17,
+	UIMHModifierControl    = 1 << 18,
+	UIMHModifierAlternate  = 1 << 19,
+	UIMHModifierCommand    = 1 << 20,
+	UIMHModifierNumericPad = 1 << 21,
+};
+
+typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
+	UIMHPointerPhaseDown,
+	UIMHPointerPhaseDragged,
+	UIMHPointerPhaseUp,
+	UIMHPointerPhaseMoved,      /* no button held */
+	UIMHPointerPhaseCancelled,  /* the native window lost the pointer grab */
+};
+
+/* One pointer event, in the hosting window's content coordinates: points,
+ * origin at the top-left corner. */
+@interface UIMHPointerEvent : NSObject
+@property (nonatomic) UIMHPointerPhase phase;
+@property (nonatomic) CGPoint location;
+@property (nonatomic) NSTimeInterval timestamp;
+@property (nonatomic) NSInteger clickCount;
+/* 0 primary, 1 secondary, 2 and up other buttons. */
+@property (nonatomic) NSInteger buttonNumber;
+@property (nonatomic) UIMHModifierFlags modifierFlags;
+@end
+
+/* One key transition.  keyCode is the native (Mac virtual) key code; UIKitCore
+ * maps it to a HID usage. */
+@interface UIMHKeyEvent : NSObject
+@property (nonatomic) BOOL down;
+@property (nonatomic) BOOL isRepeat;
+@property (nonatomic) unsigned short keyCode;
+@property (nonatomic, copy, nullable) NSString *characters;
+@property (nonatomic, copy, nullable) NSString *charactersIgnoringModifiers;
+@property (nonatomic) UIMHModifierFlags modifierFlags;
+@property (nonatomic) NSTimeInterval timestamp;
+@end
+
+@class UIMHHostWindow;
+
+/* Receives what happens to a host window.  Called on the main thread. */
+@protocol UIMHHostWindowClient <NSObject>
+- (void)hostWindow:(UIMHHostWindow *)window didResizeTo:(CGSize)size;
+- (void)hostWindowDidBecomeKey:(UIMHHostWindow *)window;
+- (void)hostWindowDidResignKey:(UIMHHostWindow *)window;
+- (void)hostWindow:(UIMHHostWindow *)window pointerEvent:(UIMHPointerEvent *)event;
+- (void)hostWindow:(UIMHHostWindow *)window keyEvent:(UIMHKeyEvent *)event;
+/* Modifier keys changed without another key. */
+- (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags;
+- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location;
+/* The user asked to close the window; return NO to keep it. */
+- (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
+- (void)hostWindowWillClose:(UIMHHostWindow *)window;
+@end
+
+/* A native window whose content is a layer tree supplied by UIKitCore.  The
+ * root layer's geometry is flipped (origin at the top-left) and its bounds
+ * follow the window's content size. */
+@interface UIMHHostWindow : NSObject
+- (instancetype)initWithContentSize:(CGSize)size client:(id<UIMHHostWindowClient>)client;
+- (instancetype)init NS_UNAVAILABLE;
+
+@property (nonatomic, readonly) CALayer *rootLayer;
+@property (nonatomic, weak, nullable) id<UIMHHostWindowClient> client;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic) CGSize contentSize;
+@property (nonatomic) CGSize minimumContentSize;
+@property (nonatomic) CGSize maximumContentSize;
+@property (nonatomic, readonly, getter=isKeyWindow) BOOL keyWindow;
+@property (nonatomic, readonly, getter=isVisible) BOOL visible;
+/* Index into +[UIMHDisplay displays] of the display showing most of the window. */
+@property (nonatomic, readonly) NSUInteger displayIndex;
+
+- (void)orderFront;
+- (void)makeKeyAndOrderFront;
+- (void)orderOut;
+- (void)close;
+@end
+
+/* A display, as AppKit reports it. */
+@interface UIMHDisplay : NSObject
+/* The main display first. */
++ (NSArray<UIMHDisplay *> *)displays;
+@property (nonatomic, readonly) uint32_t displayID;
+/* Points, with the origin at the top-left of the main display. */
+@property (nonatomic, readonly) CGRect frame;
+@property (nonatomic, readonly) CGRect visibleFrame;
+@property (nonatomic, readonly) CGFloat scale;
+@property (nonatomic, readonly) NSInteger maximumFramesPerSecond;
+@end
+
+/* Receives the native application's lifecycle.  Called on the main thread. */
+@protocol UIMHApplicationClient <NSObject>
+- (void)applicationWillFinishLaunching;
+- (void)applicationDidFinishLaunching;
+- (void)applicationDidBecomeActive;
+- (void)applicationWillResignActive;
+- (void)applicationDidHide;
+- (void)applicationWillUnhide;
+- (void)applicationWillTerminate;
+/* The user reopened the application (dock click) with no visible window. */
+- (void)applicationShouldReopen;
+@end
+
+@interface UIMHApplication : NSObject
+/* Creates the native application object with the client as its lifecycle
+ * receiver and runs the main event loop.  Does not return. */
++ (void)runWithClient:(id<UIMHApplicationClient>)client NS_SWIFT_UNAVAILABLE("");
++ (BOOL)isActive;
++ (BOOL)isHidden;
++ (void)terminate;
+/* Sets the application's main menu from the bundle name; standard items only. */
++ (void)installStandardMenus;
+@end
+
+/* A native pasteboard.  Items are dictionaries from a type identifier (UTI)
+ * to NSData or NSString. */
+@interface UIMHPasteboard : NSObject
++ (UIMHPasteboard *)generalPasteboard;
++ (UIMHPasteboard *)pasteboardWithName:(NSString *)name;
++ (UIMHPasteboard *)pasteboardWithUniqueName;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, readonly) NSString *name;
+@property (nonatomic, readonly) NSInteger changeCount;
+@property (nonatomic, readonly) NSArray<NSString *> *types;
+@property (nonatomic, readonly) NSArray<NSDictionary<NSString *, id> *> *items;
+- (nullable NSData *)dataForType:(NSString *)type;
+- (void)clearContents;
+- (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items;
+- (void)releaseGlobally;
+@end
+
+NS_ASSUME_NONNULL_END
+
+#endif /* UIKITMACHELPER_UIKITMACHELPER_H */

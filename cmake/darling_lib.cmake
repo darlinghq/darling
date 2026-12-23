@@ -78,7 +78,7 @@ FUNCTION(add_darling_library name)
 			LINK_FLAGS " -Wl,-current_version,${DYLIB_CURRENT_VERSION} ")
 	endif (DYLIB_CURRENT_VERSION)
 
-	set_property(TARGET ${name} APPEND_STRING PROPERTY COMPILE_FLAGS  " -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/")
+	set_property(TARGET ${name} APPEND_STRING PROPERTY COMPILE_FLAGS  " -B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\"")
 	add_dependencies(${name} lipo)
 
 	darling_arch_flags(lib_arch_flags ${lib_archs})
@@ -128,7 +128,7 @@ endfunction()
 FUNCTION(make_fat)
 	darling_arch_flags(fat_arch_flags ${DARLING_ARCHS})
 	set_property(TARGET ${ARGV} APPEND_STRING PROPERTY
-		COMPILE_FLAGS " -B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/ ${fat_arch_flags}")
+		COMPILE_FLAGS " -B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\" ${fat_arch_flags}")
 	set_property(TARGET ${ARGV} APPEND_STRING PROPERTY
 		LINK_FLAGS " ${fat_arch_flags}")
 	foreach(tgt ${ARGV})
@@ -246,7 +246,7 @@ FUNCTION(add_circular name)
 	foreach(dep ${CIRCULAR_UPWARD})
 		#get_property(lib_location TARGET ${dep} PROPERTY LOCATION_${CMAKE_BUILD_TYPE})
 		#set_property(TARGET "${name}" APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-upward_library,${lib_location}")
-		target_link_libraries("${name}" PRIVATE -Wl,-upward_library,$<TARGET_FILE:${dep}_firstpass>)
+		target_link_libraries("${name}" PRIVATE "-Wl,-upward_library,\"$<TARGET_FILE:${dep}_firstpass>\"")
 		add_dependencies("${name}" "${dep}_firstpass")
 	endforeach(dep)
 	
@@ -324,7 +324,7 @@ function(add_darling_object_library name)
 	# Set through COMPILE_OPTIONS rather than COMPILE_FLAGS: a caller that sets COMPILE_FLAGS on the
 	# library afterwards (for a -D, say) replaces that property, which would silently drop the
 	# slices and leave an object file for the default slice only.
-	target_compile_options(${name} PRIVATE "SHELL:-B ${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/")
+	target_compile_options(${name} PRIVATE "SHELL:-B \"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/\"")
 
 	foreach (arch IN LISTS object_archs)
 		target_compile_options(${name} PRIVATE "SHELL:-arch ${arch}")
