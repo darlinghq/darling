@@ -17,7 +17,10 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <errno.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "launcher-mode.h"
 
 bool launcherSettingEnabled(const char* value)
@@ -71,6 +74,16 @@ bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, 
 		return false;
 	memcpy(out, chosen, length + 1);
 	return true;
+}
+
+bool launcherPrefixWasUsed(const char* prefix)
+{
+	char path[4096];
+	struct stat st;
+
+	if (snprintf(path, sizeof(path), "%s/private/var/log/dserver.log", prefix) >= (int) sizeof(path))
+		return true;
+	return lstat(path, &st) == 0 || errno != ENOENT;
 }
 
 const char* launcherNextFsMode(const char* failed, bool fuseOverlayfsUsable)

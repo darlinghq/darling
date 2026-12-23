@@ -441,10 +441,13 @@ void* MIDIObjectSetStringProperty(void)
     return NULL;
 }
 
-void* MIDIOutputPortCreate(void)
+OSStatus MIDIOutputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIPortRef* outPort)
 {
+    (void)client; (void)portName;
     if (verbose) puts("STUB: MIDIOutputPortCreate called");
-    return NULL;
+    if (!outPort) return -50; /* paramErr */
+    *outPort = 0;
+    return 0; /* noErr */
 }
 
 MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize, MIDIPacket *curPacket, MIDITimeStamp time, ByteCount nData, const Byte *data)
@@ -507,10 +510,11 @@ void* MIDIRestart(void)
     return NULL;
 }
 
-void* MIDISend(void)
+OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList* pktlist)
 {
+    (void)port; (void)dest; (void)pktlist;
     if (verbose) puts("STUB: MIDISend called");
-    return NULL;
+    return 0; /* noErr */
 }
 
 void* MIDISendSysex(void)

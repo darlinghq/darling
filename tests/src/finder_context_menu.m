@@ -115,7 +115,8 @@ int main(int argc, char **argv)
         NSMenu *menu = [icons menuForEvent: rightClick(icons, aCentre)];
         expect([names(controller.selectedItems) isEqual: @[ @"a.txt" ]],
                [NSString stringWithFormat: @"icons: the click selects the item (%@)", names(controller.selectedItems)]);
-        NSArray *expected = @[ @"Open", @"Open With", @"-", @"Move to Trash", @"-", @"Get Info", @"Rename", @"Duplicate", @"-",
+        NSArray *expected = @[ @"Open", @"Open With", @"-", @"Move to Trash", @"-", @"Get Info", @"Rename", @"Compress “a.txt”",
+                               @"Duplicate", @"Make Alias", @"-",
                                @"Copy “a.txt”" ];
         expect(menu != nil && [titles(menu) isEqual: expected], [NSString stringWithFormat: @"icons: the item menu (%@)", titles(menu)]);
 
@@ -155,7 +156,7 @@ int main(int argc, char **argv)
         [controller selectItems: @[ a, b ]];
         menu = [icons menuForEvent: rightClick(icons, aCentre)];
         expect([names(controller.selectedItems) isEqual: (@[ @"a.txt", @"b.txt" ])], @"icons: a click on a selected item keeps the selection");
-        expect(itemTitled(menu, @"Copy 2 Items") != nil && itemTitled(menu, @"Rename") == nil,
+        expect(itemTitled(menu, @"Copy 2 Items") != nil && itemTitled(menu, @"Compress 2 Items") != nil && itemTitled(menu, @"Rename") == nil,
                [NSString stringWithFormat: @"icons: the menu for two items (%@)", titles(menu)]);
 
         // Duplicate: a copy beside the item, named "<name> copy"

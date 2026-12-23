@@ -22,6 +22,16 @@
 
 @implementation AVAudioUnit
 
+- (instancetype)init
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSLog(@"AVFAudio: audio units do no processing yet: effects pass audio through unchanged, "
+              @"instruments and generators are silent");
+    });
+    return [super init];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return AVAudioStubSignature(aSelector);

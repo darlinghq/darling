@@ -177,6 +177,9 @@ static void menuFinalize(CFTypeRef cf)
 		CFRelease(menu->title);
 	if (menu->target)
 		_HIDestroyEventTarget(menu->target);
+#ifndef __LP64__
+	_HIHelpForget(menu);
+#endif
 }
 
 static CFStringRef menuCopyDescription(CFTypeRef cf)
@@ -517,11 +520,15 @@ void DeleteMenu(MenuID menuID)
 
 	for (ItemCount i = 0; i < releasedCount; i++)
 		CFRelease((CFTypeRef) released[i]);
+#if !__LP64__
+	if (releasedCount)
+		_HIDeleteMenuColors(menuID);
+#endif
 	if (releasedCount)
 		_HIMenuBarChanged();
 }
 
-void ClearMenuBar(void)
+void _HIRemoveMenuBarMenus(void)
 {
 	MenuRef released[64];
 	ItemCount releasedCount = 0;
@@ -548,8 +555,15 @@ void ClearMenuBar(void)
 		_HIMenuBarChanged();
 }
 
-// The menu bar menus, retained. The caller releases them and frees the array.
-ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
+void ClearMenuBar(void)
+{
+	_HIRemoveMenuBarMenus();
+#if !__LP64__
+	_HIResetMenuColors();
+#endif
+}
+
+static ItemCount copyInserted(MenuRef** outMenus, bool inBar)
 {
 	lockMenus();
 	MenuRef* menus = malloc((g_insertedCount + 1) * sizeof(MenuRef));
@@ -557,12 +571,23 @@ ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
 
 	for (ItemCount i = 0; menus && i < g_insertedCount; i++)
 	{
-		if (g_inserted[i].inBar)
+		if (g_inserted[i].inBar == inBar)
 			menus[count++] = (MenuRef) CFRetain((CFTypeRef) g_inserted[i].menu);
 	}
 	unlockMenus();
 	*outMenus = menus;
 	return count;
+}
+
+// The menu bar menus, retained. The caller releases them and frees the array.
+ItemCount _HICopyMenuBarMenus(MenuRef** outMenus)
+{
+	return copyInserted(outMenus, true);
+}
+
+ItemCount _HICopyHierarchicalMenus(MenuRef** outMenus)
+{
+	return copyInserted(outMenus, false);
 }
 
 static void rebuildRootMenu(void)
@@ -614,7 +639,7 @@ OSStatus SetRootMenu(MenuRef inMenu)
 		return paramErr;
 
 	// The menu bar becomes the submenus of the items of the menu
-	ClearMenuBar();
+	_HIRemoveMenuBarMenus();
 	lockMenus();
 	ItemCount count = inMenu->count;
 	MenuRef* menus = malloc((count + 1) * sizeof(MenuRef));

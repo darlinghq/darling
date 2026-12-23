@@ -139,6 +139,9 @@ void *classic_NewPtrClear(int32_t size);
 void *classic_NewPtrSys(int32_t size);
 void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
+/* A function that classic_DisposeHandle tells of the handle before it goes, for a manager that keeps something for a handle of the
+   application (the Menu Manager's menus); NULL for none */
+void classic_mem_set_dispose_notify(void (*notify)(void *handle));
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
 void classic_ReallocateHandle(void *h, int32_t size);
@@ -157,6 +160,11 @@ void classic_SetZone(void *zone);
 void classic_MaxApplZone(void);
 void classic_SetApplLimit(void *limit);
 void classic_MoreMasters(void);
+/* InitApplZone and SetApplBase (Inside Macintosh volume II, "The Memory Manager") would discard every block of the application zone,
+   the running program's among them, so the zone is left as it is. InitApplZone reports noErr; SetApplBase reports noErr for the zone's
+   present start and memFullErr for any other (GUESS RM1). */
+void classic_InitApplZone(void);
+void classic_SetApplBase(void *start);
 int32_t classic_FreeMem(void);
 int32_t classic_FreeMemSys(void);
 int32_t classic_MaxMem(void *grow);  /* grow is the Size the trap returns in A0 */

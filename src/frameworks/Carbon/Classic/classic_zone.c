@@ -150,7 +150,7 @@ static int movable(const struct classic_zone *z, const struct classic_zone_block
 	if (b->kind != K_HANDLE || b->master == z->pin)
 		return 0;
 	s = slot_of(z, b->master);
-	return s && !(s->flags & CLASSIC_FLAG_LOCKED);
+	return s && !s->pinned && !(s->flags & CLASSIC_FLAG_LOCKED);
 }
 
 /* slides every unlocked relocatable block down over the free space before it */
@@ -195,6 +195,8 @@ static size_t next_purgeable(const struct classic_zone *z)
 
 static void purge_block(struct classic_zone *z, size_t i)
 {
+	if (z->purge_warn)
+		z->purge_warn(z->purge_ctx, z->blocks[i].master, z->blocks[i].addr, z->blocks[i].req);
 	set_data(z, z->blocks[i].master, 0);
 	free_block(z, i);
 }
@@ -512,6 +514,86 @@ static int resize_in_place(struct classic_zone *z, size_t i, uint32_t req)
 	return 0;
 }
 
+/* moves the relocatable blocks in the bytes above the block at start, up to start + need, to free blocks outside that range; 0 when
+   a block there cannot move, the zone ends before start + need, or there is no free block for one of them */
+static int clear_above(struct classic_zone *z, uint32_t start, uint32_t need)
+{
+	uint32_t end = start + need;
+	size_t j = find(z, start) + 1, k;
+
+	if (end > z->blocks[z->count - 1].addr + z->blocks[z->count - 1].size)
+		return 0;
+	for (k = j; k < z->count && z->blocks[k].addr < end; k++)
+		if (z->blocks[k].kind != K_FREE && !movable(z, &z->blocks[k]))
+			return 0;
+	for (;;) {
+		struct classic_zone_block moved, dest;
+		uint32_t to = 0;
+
+		for (k = find(z, start) + 1; k < z->count && z->blocks[k].addr < end && z->blocks[k].kind == K_FREE; k++)
+			;
+		if (k >= z->count || z->blocks[k].addr >= end)
+			return 1;
+		moved = z->blocks[k];
+		for (j = 0; j < z->count; j++) {
+			uint32_t from;
+
+			dest = z->blocks[j];
+			from = dest.addr >= start && dest.addr < end ? end : dest.addr;
+			if (dest.kind == K_FREE && from < dest.addr + dest.size && dest.addr + dest.size - from >= moved.size) {
+				to = from;
+				break;
+			}
+		}
+		if (j == z->count)
+			return 0;
+		if (to != dest.addr) {  /* the part of the free block that is in the range stays free */
+			if (!insert_at(z, j + 1, (struct classic_zone_block){ .addr = to, .size = dest.addr + dest.size - to, .kind = K_FREE }))
+				return 0;
+			z->blocks[j].size = to - dest.addr;
+			j++;
+		}
+		if (z->blocks[j].size > moved.size) {
+			if (!insert_at(z, j + 1, (struct classic_zone_block){ .addr = to + moved.size, .size = z->blocks[j].size - moved.size, .kind = K_FREE }))
+				return 0;
+		}
+		memmove(host(z, to), host(z, moved.addr), moved.size);
+		moved.addr = to;
+		z->blocks[j] = moved;
+		set_data(z, moved.master, to);
+		/* the block's old place */
+		for (k = find(z, start) + 1; k < z->count; k++)
+			if (z->blocks[k].kind != K_FREE && z->blocks[k].master == moved.master && z->blocks[k].addr != to) {
+				free_block(z, k);
+				break;
+			}
+	}
+}
+
+/* Gives the block at start, which cannot move (a pointer or a locked handle), the size req: the relocatable blocks above it are
+   moved out of the way, compacting and then purging when there is no room to move them to (Inside Macintosh: Memory, SetHandleSize and
+   SetPtrSize: growing fails for a nonrelocatable or a locked block above) */
+static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
+{
+	uint32_t need = round_up(req);
+	size_t p;
+
+	if (resize_in_place(z, find(z, start), req))
+		return 1;
+	if (req > z->blocks[z->count - 1].addr + z->blocks[z->count - 1].size - start)
+		return 0;
+	if (!clear_above(z, start, need)) {
+		compact_all(z);
+		while (!clear_above(z, start, need)) {
+			if ((p = next_purgeable(z)) == NO_BLOCK)
+				return 0;
+			purge_block(z, p);
+			compact_all(z);
+		}
+	}
+	return resize_in_place(z, find(z, start), req);
+}
+
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 {
 	size_t i = find(z, p);
@@ -521,7 +603,7 @@ void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 		z->err = p == 0 ? CLASSIC_ERR_NILHANDLE : CLASSIC_ERR_MEMWZ;
 		return;
 	}
-	if (size < 0 || !resize_in_place(z, i, (uint32_t)size))
+	if (size < 0 || !grow_fixed(z, p, (uint32_t)size))
 		z->err = CLASSIC_ERR_MEMFULL;  /* a nonrelocatable block cannot move */
 }
 
@@ -578,7 +660,8 @@ void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t si
 	if (resize_in_place(z, i, (uint32_t)size))
 		return;
 	if (s->flags & CLASSIC_FLAG_LOCKED) {
-		z->err = CLASSIC_ERR_MEMLOCKED;  /* a locked block cannot move to somewhere with more room */
+		if (!grow_fixed(z, s->data, (uint32_t)size))
+			z->err = CLASSIC_ERR_MEMLOCKED;  /* a locked block cannot move to somewhere with more room */
 		return;
 	}
 	z->pin = h;
@@ -624,6 +707,16 @@ uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p)
 		return 0;
 	}
 	return z->blocks[i].master;
+}
+
+void classic_zone_pin(struct classic_zone *z, uint32_t h)
+{
+	struct classic_zone_master *s;
+
+	z->err = 0;
+	s = used_slot(z, h);
+	if (s)
+		s->pinned = 1;
 }
 
 /* ---- flags ---- */

@@ -2,6 +2,7 @@
 #define __AE_H__
 
 #include <AE/AEDataModel.h>
+#include <AE/AEObjects.h>
 #include <AE/AppleEvents.h>
 #include <AE/AERegistry.h>
 #include <stdarg.h>
@@ -56,6 +57,40 @@ OSErr CreateObjSpecifier(DescType desiredClass, AEDesc *theContainer, DescType k
 
 OSStatus AEFlattenDesc(const AEDesc *theAEDesc, Ptr buffer, Size bufferSize, Size *actualSize);
 OSStatus AEUnflattenDesc(const void *buffer, AEDesc *result);
+
+OSErr AEInstallCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, SRefCon handlerRefcon,
+	Boolean fromTypeIsDesc, Boolean isSysHandler);
+OSErr AEGetCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP *handler, SRefCon *handlerRefcon,
+	Boolean *fromTypeIsDesc, Boolean isSysHandler);
+OSErr AERemoveCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, Boolean isSysHandler);
+
+AECoerceDescUPP NewAECoerceDescUPP(AECoerceDescProcPtr userRoutine);
+void DisposeAECoerceDescUPP(AECoerceDescUPP userUPP);
+OSErr InvokeAECoerceDescUPP(const AEDesc *fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc *toDesc, AECoerceDescUPP userUPP);
+AECoercePtrUPP NewAECoercePtrUPP(AECoercePtrProcPtr userRoutine);
+void DisposeAECoercePtrUPP(AECoercePtrUPP userUPP);
+OSErr InvokeAECoercePtrUPP(DescType typeCode, const void *dataPtr, Size dataSize, DescType toType, SRefCon handlerRefcon,
+	AEDesc *result, AECoercePtrUPP userUPP);
+
+OSErr AEPutArray(AEDescList *theAEDescList, AEArrayType arrayType, const AEArrayData *arrayPtr, DescType itemType,
+	Size itemSize, long itemCount);
+OSErr AEGetArray(const AEDescList *theAEDescList, AEArrayType arrayType, AEArrayDataPointer arrayPtr, Size maximumSize,
+	DescType *itemType, Size *itemSize, long *itemCount);
+
+OSErr AEGetTheCurrentEvent(AppleEvent *theAppleEvent);
+OSErr AESetTheCurrentEvent(const AppleEvent *theAppleEvent);
+OSErr AESuspendTheCurrentEvent(const AppleEvent *theAppleEvent);
+OSErr AEResumeTheCurrentEvent(const AppleEvent *theAppleEvent, const AppleEvent *reply, AEEventHandlerUPP dispatcher,
+	SRefCon handlerRefcon);
+
+// nmReqPtr is a Notification Manager record (HIToolbox).
+struct NMRec;
+OSErr AEInteractWithUser(SInt32 timeOutInTicks, struct NMRec *nmReqPtr, AEIdleUPP idleProc);
+OSErr AEGetInteractionAllowed(AEInteractAllowed *level);
+OSErr AESetInteractionAllowed(AEInteractAllowed level);
+
+OSErr AEResetTimer(const AppleEvent *reply);
+OSErr AEManagerInfo(AEKeyword keyword, long *result);
 
 OSErr AEInstallSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
 OSErr AERemoveSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);

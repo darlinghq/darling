@@ -69,9 +69,65 @@ std::string hfsDefaultDirectory()
 	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
 }
 
+std::string utf8ToHFSName(const std::string& name);
+
+static std::string convertName(const char* bytes, size_t length, CFStringEncoding from, CFStringEncoding to, bool precompose)
+{
+	const std::string given(bytes, length);
+	// ASCII is the same in both
+	if (std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; }))
+		return given;
+
+	CFStringRef string = CFStringCreateWithBytes(nullptr, (const UInt8*) bytes, (CFIndex) length, from, false);
+	if (!string)
+		return given;
+	CFMutableStringRef copy = CFStringCreateMutableCopy(nullptr, 0, string);
+	CFRelease(string);
+	if (!copy)
+		return given;
+	// a name may be stored decomposed; Mac OS Roman has the composed characters only
+	if (precompose)
+		CFStringNormalize(copy, kCFStringNormalizationFormC);
+
+	const CFRange all = CFRangeMake(0, CFStringGetLength(copy));
+	CFIndex size = 0;
+	std::string result = given;
+	if (CFStringGetBytes(copy, all, to, 0, false, nullptr, 0, &size) == all.length)
+	{
+		result.resize((size_t) size);
+		CFStringGetBytes(copy, all, to, 0, false, (UInt8*) &result[0], size, &size);
+	}
+	CFRelease(copy);
+	return result;
+}
+
+std::string hfsNameToUTF8(const unsigned char* bytes, size_t length)
+{
+	// the bytes of a name that utf8ToHFSName could not convert are its UTF-8 still
+	const std::string given((const char*) bytes, length);
+	if (length > 0)
+	{
+		CFStringRef string = CFStringCreateWithBytes(nullptr, bytes, (CFIndex) length, kCFStringEncodingUTF8, false);
+		if (string)
+		{
+			const bool ascii = std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; });
+			const bool unconverted = !ascii && utf8ToHFSName(given) == given;
+			CFRelease(string);
+			if (unconverted)
+				return given;
+		}
+	}
+	return convertName(given.data(), given.size(), kCFStringEncodingMacRoman, kCFStringEncodingUTF8, false);
+}
+
+std::string utf8ToHFSName(const std::string& name)
+{
+	return convertName(name.data(), name.size(), kCFStringEncodingUTF8, kCFStringEncodingMacRoman, true);
+}
+
 static std::string pascalToString(ConstStr255Param name)
 {
-	return name ? std::string((const char*) name + 1, name[0]) : std::string();
+	return name ? hfsNameToUTF8(name + 1, name[0]) : std::string();
 }
 
 // The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
@@ -88,6 +144,7 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 	std::string s = s0;
 
 	std::replace(s.begin(), s.end(), ':', '/');
+	s = utf8ToHFSName(s);
 	if (s.size() > 255)
 		return false;
 	out[0] = (unsigned char) s.size();
@@ -103,7 +160,7 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 // 40-character file name came back as 28 characters and "#17" for the ID 0x17, names of 31 characters unchanged, 32 characters mangled, IDs
 // with the digits A to F in upper case ("#1A"), the same form from PBGetCatInfo, PBHGetFInfo and PBGetFCBInfo, a 40-character volume name as 25
 // characters and "#2"; no byte after the 32-byte buffer was written (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). The cut is
-// made on a character boundary of the UTF-8 name, as the buffer holds the host's name.
+// made on a character boundary: the buffer holds Mac OS Roman, or the host's UTF-8 for a name that Mac OS Roman cannot spell.
 // Test: tests/src/file_manager_long_names.c (quirk_long_names_are_shortened_with_the_id)
 static const size_t kOldItemNameMax = 31;
 static const size_t kOldVolumeNameMax = 27;
@@ -113,12 +170,16 @@ static bool stringToOldPascal(const std::string& s0, uint32_t id, size_t limit, 
 	std::string s = s0;
 
 	std::replace(s.begin(), s.end(), ':', '/');
+	const std::string hfs = utf8ToHFSName(s);
+	// a name that stays in UTF-8 is cut on a character boundary; in Mac OS Roman a byte is a character
+	const bool utf8 = hfs == s;
+	s = hfs;
 	if (s.size() > limit)
 	{
 		char suffix[16];
 		snprintf(suffix, sizeof(suffix), "#%X", (unsigned) id);
 		size_t keep = limit - strlen(suffix);
-		while (keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
+		while (utf8 && keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
 			keep--;
 		s = s.substr(0, keep) + suffix;
 	}
@@ -304,6 +365,24 @@ bool fsMakeFileOfSidecar(const std::string& path)
 	return true;
 }
 
+// Whether a partial pathname (it starts with a colon) that comes with a volume reference number and directory ID 0 starts at the
+// root directory of the volume. Inside Macintosh: Files (the definition of a partial pathname) has a volume reference number
+// name the root directory as the start of one. macOS 10.14.4 starts it at the default directory when that is on the volume and
+// answers fnfErr for a path that is only valid from the root (black-box observation, i386), so the root is used only when the
+// first name of the path is missing from the default directory and present in the root: nothing that 10.14.4 finds changes.
+// Test: tests/m68k-classic/vpath1
+static bool startsAtVolumeRoot(SInt16 vRefNum, const std::string& base, const std::string& partial)
+{
+	const size_t next = partial.find(':', 1);
+	const std::string first = partial.substr(1, next == std::string::npos ? std::string::npos : next - 1);
+	FSVolume vol;
+	struct stat st;
+	if (first.empty() || volumeOfRefNum(vRefNum, vol) != noErr)
+		return false;
+	const std::string name = bsdNameOfHFSName(first);
+	return !fsStatOrSidecar(normalizePath(base + "/" + name), &st) && fsStatOrSidecar(normalizePath(vol.mountPoint + "/" + name), &st);
+}
+
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
@@ -365,6 +444,11 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			return err;
 		current = base;
 		FSVolume vol;
+		if (dirID == 0 && vRefNum < 0 && startsAtVolumeRoot(vRefNum, base, n))
+		{
+			if (volumeOfRefNum(vRefNum, vol) == noErr)
+				current = base = vol.mountPoint;
+		}
 		if (fsVolumeForPath(base, vol))
 			root = vol.mountPoint;
 	}

@@ -27,6 +27,12 @@
 #include <math.h>
 #include <pthread.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/coremedia_key_constants.m
+const CFStringRef kCMTimebaseNotificationKey_EventTime = CFSTR("CMTimebaseEventTime");
+const CFStringRef kCMTimebaseNotification_EffectiveRateChanged = CFSTR("CMTimebaseEffectiveRateChanged");
+const CFStringRef kCMTimebaseNotification_TimeJumped = CFSTR("CMTimebaseTimeJumped");
+
 struct OpaqueCMTimebase {
 	CFRuntimeBase base;
 	pthread_mutex_t lock;
