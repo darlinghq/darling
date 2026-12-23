@@ -19,6 +19,7 @@ extern int libsystem_thread_detach(pthread_t);
 extern pthread_t libsystem_thread_host_self(void);
 extern void libsystem_thread_exit(void *) __attribute__((noreturn));
 extern u64 libsystem_thread_key(void);
+extern u32 libsystem_thread_mach_port(void *);
 extern void libsystem_lock(volatile u32 *);
 extern void libsystem_unlock(volatile u32 *);
 extern void libsystem_wait_word(volatile u32 *, u32);
@@ -45,6 +46,7 @@ int pthread_join(pthread_t t, void **ret) { return libsystem_thread_join(t, ret)
 int pthread_detach(pthread_t t) { return libsystem_thread_detach(t); }
 pthread_t pthread_self(void) { return libsystem_thread_host_self(); }
 int pthread_equal(pthread_t a, pthread_t b) { return a == b; }
+u32 pthread_mach_thread_np(pthread_t t) { return libsystem_thread_mach_port(t); }
 void pthread_exit(void *ret) { libsystem_thread_exit(ret); }
 
 int pthread_attr_init(attr_t *a) { a->stack = 0; a->detach = 1; return 0; }

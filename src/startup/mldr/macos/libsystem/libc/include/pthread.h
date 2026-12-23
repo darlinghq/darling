@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 typedef void *pthread_t;
+typedef unsigned int mach_port_t;
 typedef unsigned long pthread_key_t;
 typedef struct { size_t __stack; int __detach; } pthread_attr_t;
 typedef struct { int __type; } pthread_mutexattr_t;
@@ -35,6 +36,7 @@ int pthread_join(pthread_t, void **);
 int pthread_detach(pthread_t);
 pthread_t pthread_self(void);
 int pthread_equal(pthread_t, pthread_t);
+mach_port_t pthread_mach_thread_np(pthread_t);
 void pthread_exit(void *) __attribute__((__noreturn__));
 int pthread_attr_init(pthread_attr_t *);
 int pthread_attr_destroy(pthread_attr_t *);

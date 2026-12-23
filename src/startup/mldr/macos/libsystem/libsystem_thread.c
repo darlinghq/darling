@@ -8,6 +8,9 @@ typedef unsigned long u64;
 extern long write(int, const void *, size_t);
 extern void _exit(int);
 extern void exit(int);
+extern unsigned int mach_thread_self(void);
+extern unsigned int mach_task_self(void);
+extern int mach_port_deallocate(unsigned int, unsigned int);
 
 struct service {
 	int (*create)(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack);
@@ -18,7 +21,7 @@ struct service {
 };
 
 enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
-struct thr { u64 key; void *host; int err; int dl_depth; struct tlv_state tlv; const void *vals[KEYS]; };
+struct thr { u64 key; void *host; unsigned int mach_port; int err; int dl_depth; struct tlv_state tlv; const void *vals[KEYS]; };
 static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
 static volatile int table_lock;  // short critical sections that never block
@@ -45,9 +48,10 @@ static void tunlock(void) { __atomic_store_n(&table_lock, 0, __ATOMIC_RELEASE); 
 static void register_self(void)
 {
 	u64 k = self_key();
+	unsigned int mp = mach_thread_self();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; table[i].mach_port = mp; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -55,10 +59,22 @@ static void register_self(void)
 static void unregister_self(void)
 {
 	u64 k = self_key();
+	unsigned int mp = 0;
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (table[i].key == k) table[i].key = 0;
+		if (table[i].key == k) { mp = table[i].mach_port; table[i].mach_port = 0; table[i].key = 0; break; }
 	tunlock();
+	if (mp) mach_port_deallocate(mach_task_self(), mp);
+}
+
+unsigned int libsystem_thread_mach_port(void *host)
+{
+	unsigned int mp = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (table[i].key && table[i].host == host) { mp = table[i].mach_port; break; }
+	tunlock();
+	return mp;
 }
 
 // Whether the calling thread has an entry in the table.
