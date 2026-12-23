@@ -195,6 +195,7 @@ static struct
 // The pixels of the screen
 struct ScreenPixels
 {
+	CGDirectDisplayID display;  // the main display, whose framebuffer the screen is
 	uint8_t* base;
 	size_t rowBytes;
 	int depth;
@@ -229,6 +230,7 @@ static bool screenPixels(struct ScreenPixels* s)
 		CGDirectDisplayID display = CGMainDisplayID();
 		struct ScreenPixels* c = &cache.pixels;
 
+		c->display = display;
 		c->base = CGDisplayBaseAddress(display);
 		c->rowBytes = CGDisplayBytesPerRow(display);
 		c->depth = (int) CGDisplayBitsPerPixel(display);
@@ -1095,7 +1097,7 @@ static bool syncDirect(void)
 		return false;
 
 	// asked before the comparison, so that a write made during it counts for the next one
-	uint64_t writes = _CGSDisplayFramebufferWrites(CGMainDisplayID());
+	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
 
 	if (writes && writes == g_screen.comparedWrites)
 		return false;

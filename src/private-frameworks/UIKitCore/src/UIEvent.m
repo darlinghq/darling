@@ -122,6 +122,8 @@
 	_timestamp = timestamp;
 }
 
+- (void)_setPhase:(UITouchPhase)phase { _phase = phase; }
+
 - (NSTimeInterval)timestamp { return _timestamp; }
 - (UITouchPhase)phase { return _phase; }
 - (NSUInteger)tapCount { return _tapCount; }
