@@ -188,6 +188,31 @@ FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInter
                                             void (^ _Nullable animations)(void),
                                             void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
 
+/* Core Animation's presentation layers, declared here so that UIKitCore builds
+ * against QuartzCore headers without them. */
+@interface CALayer (UIKitCorePresentation)
+- (nullable instancetype)presentationLayer;
+- (instancetype)modelLayer;
+@end
+
+/* A property a recorded animation block changed. */
+@interface _UIAnimationTrack : NSObject
+@property (nonatomic, strong) UIView *view;
+@property (nonatomic, strong) CALayer *layer;
+@property (nonatomic, copy) NSString *key;
+@property (nonatomic, strong, nullable) id fromValue;
+@property (nonatomic, strong, nullable) id toValue;
+@property (nonatomic) CGFloat delayFactor;
+@end
+
+/* Runs the block with the changes recorded rather than animated. */
+FOUNDATION_EXPORT void _UIViewRecordAnimations(NSMutableArray<_UIAnimationTrack *> *tracks,
+                                               void (^animations)(void)) __attribute__((visibility("hidden")));
+/* Runs the block and collects the block animations it asks for instead of
+ * running them. */
+FOUNDATION_EXPORT void _UIViewCaptureAnimations(void (^block)(void), NSMutableArray *blocks,
+                                                NSMutableArray *completions) __attribute__((visibility("hidden")));
+
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
 

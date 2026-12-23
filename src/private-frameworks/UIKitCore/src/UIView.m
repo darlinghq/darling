@@ -176,6 +176,7 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)setTransform:(CGAffineTransform)transform
 {
+	_UIViewWillSetAnimatableProperty(self, @"transform");
 	[_layer setAffineTransform:transform];
 }
 
@@ -661,6 +662,7 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (void)setBackgroundColor:(UIColor *)color
 {
 	_backgroundColor = [color copy];
+	_UIViewWillSetAnimatableProperty(self, @"backgroundColor");
 	[_layer setBackgroundColor:[color CGColor]];
 }
 
