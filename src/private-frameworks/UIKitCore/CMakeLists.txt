@@ -28,6 +28,8 @@ add_framework(UIKitCore
         src/UIScreen.m
         src/UIColor.m
         src/UIView.m
+        src/UIView+AutoLayout.m
+        src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
         src/UIButton.m
@@ -40,6 +42,7 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIKeyboardLayoutGuide.m
         src/UIStateRestoration.m
         src/UIUserActivity.m
         src/UIFocus.m
@@ -54,9 +57,11 @@ add_framework(UIKitCore
         src/UIFeedbackGenerator.m
         src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
+        src/UIScrollView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
+        CoreAutoLayout
         QuartzCore
         CoreText
         CoreGraphics
@@ -70,6 +75,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
 

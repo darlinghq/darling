@@ -117,6 +117,10 @@ NS_ASSUME_NONNULL_BEGIN
                       modifierFlags:(UIKeyModifierFlags)flags keyCode:(UIKeyboardHIDUsage)keyCode;
 @end
 
+/* Scrolls the innermost scroll view at or above view that can move in the
+ * event's direction. */
+FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
+
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));
 
