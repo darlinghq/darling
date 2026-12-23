@@ -1197,6 +1197,7 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>application/x-tar</string>
+					<string>application/tar</string>
 				</array>
 			</dict>
 		</dict>
@@ -1630,13 +1631,17 @@
 			<string>Adobe digital negative image</string>
 			<key>UTTypeConformsTo</key>
 			<array>
-				<string>public.image</string>
+				<string>public.camera-raw-image</string>
 			</array>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
 				<array>
 					<string>dng</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>image/x-adobe-dng</string>
 				</array>
 			</dict>
 		</dict>
@@ -1679,6 +1684,30 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>application/geo+json</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>public.haptics-content</string>
+			<key>UTTypeDescription</key>
+			<string>haptics content</string>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.haptics.ahap</string>
+			<key>UTTypeDescription</key>
+			<string>haptic pattern</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+				<string>public.haptics-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ahap</string>
 				</array>
 			</dict>
 		</dict>

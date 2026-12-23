@@ -1,4 +1,5 @@
-// The UTType constants of macOS 15 (VibeDarling/darling#861) are set when
+// CFLAGS: -framework Foundation -framework CoreServices
+// UTTypeAHAP and the UTType constants of macOS 15 (VibeDarling/darling#861) are set when
 // UniformTypeIdentifiers loads, with the documented identifiers and supertypes.
 // tests/uttype-newer-constants.py checks the same declarations on the host.
 #import <Foundation/Foundation.h>
@@ -9,11 +10,12 @@
 int main(void)
 {
 	static const struct { const char *name; NSString *identifier; NSString *supertype; } types[] = {
+		{ "UTTypeAHAP", @"com.apple.haptics.ahap", @"public.json" },
 		{ "UTTypeCSS", @"public.css", @"public.text" },
 		{ "UTTypeTarArchive", @"public.tar-archive", @"public.archive" },
 		{ "UTTypeHEICS", @"public.heics", @"public.heif-standard" },
 		{ "UTTypeEXR", @"com.ilm.openexr-image", @"public.image" },
-		{ "UTTypeDNG", @"com.adobe.raw-image", @"public.image" },
+		{ "UTTypeDNG", @"com.adobe.raw-image", @"public.camera-raw-image" },
 		{ "UTTypeJPEGXL", @"public.jpeg-xl", @"public.image" },
 		{ "UTTypeGeoJSON", @"public.geojson", @"public.json" },
 		{ "UTTypeLinkPresentationMetadata", @"com.apple.linkpresentation.metadata", @"public.data" },

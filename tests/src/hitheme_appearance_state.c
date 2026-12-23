@@ -24,12 +24,20 @@
 
 #include <Carbon/Carbon.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #ifndef __LP64__
 
 static int g_failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 static int same(RGBColor a, RGBColor b)
 {
@@ -52,11 +60,13 @@ static RGBColor backColor(void)
 
 int main(void)
 {
-	CHECK(UnregisterAppearanceClient() == -30562);
+	// Where Mac OS X 10.14.4 differs from the reference (registration, text colors past 38, accent colors, the grey of
+	// brush 1), the reference is checked in Darling only
+	CHECK_DARLING(UnregisterAppearanceClient() == -30562);
 	CHECK(RegisterAppearanceClient() == noErr);
-	CHECK(RegisterAppearanceClient() == -30561);
+	CHECK_DARLING(RegisterAppearanceClient() == -30561);
 	CHECK(UnregisterAppearanceClient() == noErr);
-	CHECK(UnregisterAppearanceClient() == -30562);
+	CHECK_DARLING(UnregisterAppearanceClient() == -30562);
 	CHECK(RegisterAppearanceClient() == noErr);
 
 	Rect bounds = { 100, 100, 300, 300 };
@@ -83,7 +93,7 @@ int main(void)
 	// Brush 1 is a light grey: it stays grey in colour and turns white at depth 1 or 2 or on a device that is not color
 	CHECK(SetThemePen(1, 32, true) == noErr);
 	RGBColor grey = foreColor();
-	CHECK(!same(grey, white) && !same(grey, black));
+	CHECK_DARLING(!same(grey, white) && !same(grey, black));
 	CHECK(SetThemePen(1, 2, true) == noErr && same(foreColor(), white));
 	CHECK(SetThemePen(1, 1, true) == noErr && same(foreColor(), white));
 	CHECK(SetThemePen(1, 32, false) == noErr && same(foreColor(), white));
@@ -96,17 +106,17 @@ int main(void)
 	CHECK(SetThemeTextColor(kThemeTextColorDialogInactive, 32, true) == noErr);
 	RGBColor inactive = foreColor();
 	CHECK(inactive.red == inactive.green && inactive.green == inactive.blue);
-	CHECK(inactive.red > 32000 && inactive.red < 33500);
+	CHECK_DARLING(inactive.red > 32000 && inactive.red < 33500);
 	CHECK(SetThemeTextColor(kThemeTextColorPopupLabelInactive, 32, true) == noErr);
 	CHECK(SetThemePen(-2, 32, true) == noErr);
 	CHECK(SetThemeTextColor(0, 32, true) == -30563 && same(foreColor(), white));
-	CHECK(SetThemeTextColor(39, 32, true) == -30563 && same(foreColor(), white));
-	CHECK(SetThemeTextColor(kThemeTextColorWhite, 32, true) == -30563 && same(foreColor(), white));
+	CHECK_DARLING(SetThemeTextColor(39, 32, true) == -30563 && same(foreColor(), white));
+	CHECK_DARLING(SetThemeTextColor(kThemeTextColorWhite, 32, true) == -30563 && same(foreColor(), white));
 	CHECK(SetThemeTextColor(kThemeTextColorDialogActive, 1, true) == noErr && same(foreColor(), black));
 
 	CTabHandle accents = (CTabHandle) 1;
-	CHECK(GetThemeAccentColors(&accents) == -30564 && accents == NULL);
-	CHECK(GetThemeAccentColors(NULL) == paramErr);
+	CHECK_DARLING(GetThemeAccentColors(&accents) == -30564 && accents == NULL);
+	CHECK_DARLING(GetThemeAccentColors(NULL) == paramErr);
 
 	// GetThemeDrawingState / SetThemeDrawingState / DisposeThemeDrawingState / NormalizeThemeDrawingState (the reference, Appearance
 	// Manager): the state of the port is saved, what a Theme call did is undone by putting it back, and Normalize gives the
@@ -120,7 +130,7 @@ int main(void)
 		RGBBackColor(&blue);
 		PenSize(4, 3);
 		TextMode(srcXor);
-		CHECK(GetThemeDrawingState(NULL) == paramErr);
+		CHECK_DARLING(GetThemeDrawingState(NULL) == paramErr);
 		CHECK(GetThemeDrawingState(&state) == noErr && state != NULL);
 		CHECK(NormalizeThemeDrawingState() == noErr);
 		GetForeColor(&got);
@@ -138,7 +148,7 @@ int main(void)
 		GetPenState(&pen);
 		CHECK(pen.pnSize.h == 4 && pen.pnSize.v == 3);
 		CHECK(GetPortTextMode(GetWindowPort(window)) == srcXor);
-		CHECK(SetThemeDrawingState(NULL, false) == paramErr && DisposeThemeDrawingState(NULL) == paramErr);
+		CHECK_DARLING(SetThemeDrawingState(NULL, false) == paramErr && DisposeThemeDrawingState(NULL) == paramErr);
 		NormalizeThemeDrawingState();
 	}
 

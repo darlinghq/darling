@@ -43,8 +43,10 @@ add_framework(HIToolbox
 		src/IBCarbonNib.c
 		src/IBCarbonWindows.c
 		src/Controls.c
+		src/DataBrowser.c
 		src/Dialogs.c
 		src/TextEdit.c
+		src/MacTextEditor.c
 		src/Menus.c
 		src/MenusClassic.c
 		src/MenusFonts.c
@@ -83,7 +85,7 @@ if (DARLING_PPC)
 	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c HelpManager.c CursorDevices.c ListManager.c ScrapManager.c CarbonEventsCore.c
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
 			CarbonApplicationEvents.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
-			IBCarbonWindows.c Controls.c Dialogs.c TextEdit.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
+			IBCarbonWindows.c Controls.c DataBrowser.c Dialogs.c TextEdit.c MacTextEditor.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
 			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c DragManager.c HITheme.c AppearanceClassic.c constants.c)
 		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
 	endforeach ()

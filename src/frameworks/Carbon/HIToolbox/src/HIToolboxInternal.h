@@ -29,6 +29,7 @@
 #define kHIEventRawSystemDefined 14
 
 #include <HIToolbox/CarbonEventsCore.h>
+#include <HIToolbox/HIObject.h>   // ControlRef
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <CoreGraphics/CGEvent.h>
@@ -104,6 +105,8 @@ struct OpaqueEventLoopRef
 struct OpaqueEventLoopRef* _HIEventLoopForCurrentThread(void);
 struct OpaqueEventLoopRef* _HIMainEventLoop(void);
 void _HIWakeEventLoop(struct OpaqueEventLoopRef* loop);
+// Drops a quit of the current thread's event loop that no wait has seen yet
+void _HIClearEventLoopQuit(void);
 void _HIRunEventPollProcs(EventQueueRef queue);
 
 // The event stream of CoreGraphics (CarbonEventStream.c). The thread that waits for events in the
@@ -145,6 +148,12 @@ void _HIWindowUpdateReported(WindowRef window);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
+
+// Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
+// (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
+Boolean _HIEventIsInForeignWindow(EventRef event);
+// Whether the CoreGraphics window is that of the menu bar along the top of the display (MenuTracking.m)
+bool _HIMenuIsBarWindow(CGSWindowID window);
 
 // The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
 // (Menus.c)
@@ -189,6 +198,7 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop), and takes what the program wrote
 // into the screen's block into the windows. Says whether the screen was painted again or the program had written into it.
 Boolean _HIClassicScreenCheck(void);
+void _HIClassicScreenPoll(void);
 // Only the first part of that: paints the screen again when its pixels changed under the Window Manager (SetDepth), without taking the
 // program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
 // to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.
@@ -246,9 +256,9 @@ void* _HIClassicScreenSaveBits(const Rect* r);
 void _HIClassicScreenRestoreBits(void* saved);
 // Text of the menus on the classic screen in the system font, 12 points, through QuickDraw (ClassicText.c): its width, and drawing it
 // into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
-// gray and alpha. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
+// color. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
 bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned);
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
 struct HIScreenWindow
@@ -265,5 +275,10 @@ struct HIScreenWindow
 void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
+
+// Whether the reference is a live control (Controls.c)
+bool _HIIsControl(ControlRef control);
+// The Help Manager (HelpManager.c, 32-bit only) drops what it keeps for a control, window or menu that goes away
+void _HIHelpForget(void* object);
 
 #endif

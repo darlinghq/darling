@@ -5,19 +5,24 @@
 const CFStringRef kTISNotifySelectedKeyboardInputSourceChanged = CFSTR("com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged");
 const CFStringRef kTISNotifyEnabledKeyboardInputSourcesChanged = CFSTR("com.apple.Carbon.TISNotifyEnabledKeyboardInputSourcesChanged");
 
+// The values are not documented; they are what macOS 10.14.4 and 26.7.3 give (read through the public
+// symbols). Test: tests/src/tis_property_keys.c.
 const CFStringRef kTISPropertyInputSourceCategory = CFSTR("TISPropertyInputSourceCategory");
 const CFStringRef kTISPropertyInputSourceType = CFSTR("TISPropertyInputSourceType");
 const CFStringRef kTISPropertyInputSourceIsASCIICapable = CFSTR("TISPropertyInputSourceIsASCIICapable");
 const CFStringRef kTISPropertyInputSourceIsEnableCapable = CFSTR("TISPropertyInputSourceIsEnableCapable");
 const CFStringRef kTISPropertyInputSourceIsSelectCapable = CFSTR("TISPropertyInputSourceIsSelectCapable");
 const CFStringRef kTISPropertyInputSourceIsSelectable = CFSTR("TISPropertyInputSourceIsSelectable");
-const CFStringRef kTISPropertyInputSourceIsEnabled = CFSTR("TISPropertyInputSourceIsEnabled");
-const CFStringRef kTISPropertyInputSourceIsSelected = CFSTR("TISPropertyInputSourceIsSelected");
+const CFStringRef kTISPropertyInputSourceIsEnabled = CFSTR("TSMInputSourcePropertyIsEnabled");
+const CFStringRef kTISPropertyInputSourceIsSelected = CFSTR("TSMInputSourcePropertyIsSelected");
 const CFStringRef kTISPropertyInputSourceIsFromSystem = CFSTR("TISPropertyInputSourceIsFromSystem");
 const CFStringRef kTISPropertyInputSourceID = CFSTR("TISPropertyInputSourceID");
-const CFStringRef kTISPropertyBundleID = CFSTR("TISPropertyBundleID");
+const CFStringRef kTISPropertyBundleID = CFSTR("TSMInputSourcePropertyBundleID");
+// The value is what macOS 10.14.4 and 26.7.3 give (read through the public symbol); it is not documented.
+// Darling has no input modes, so no source has this property. Test: tests/src/tis_input_mode_id.c.
+const CFStringRef kTISPropertyInputModeID = CFSTR("TSMInputSourcePropertyInputMode");
 const CFStringRef kTISPropertyVersion = CFSTR("TISPropertyVersion");
-const CFStringRef kTISPropertyLocalizedName = CFSTR("TISPropertyLocalizedName");
+const CFStringRef kTISPropertyLocalizedName = CFSTR("TSMInputSourcePropertyLocalizedName");
 const CFStringRef kTISPropertyInputSourceLanguages = CFSTR("TISPropertyInputSourceLanguages");
 const CFStringRef kTISPropertyUnicodeKeyLayoutData = CFSTR("TISPropertyUnicodeKeyLayoutData");
 const CFStringRef kTISPropertyIconRef = CFSTR("TISPropertyIconRef");

@@ -50,7 +50,7 @@ void classic_menu_record_write(uint8_t *record, const struct classic_menu_state 
 void classic_menu_record_read(const uint8_t *record, struct classic_menu_state *s);
 
 /* Whether the trap (a Toolbox trap word) is one around which menu records are brought up to date: the Menu Manager's traps
-   (numbers 0x130 to 0x15F, and MenuChoice 0x266) and the event calls (WaitNextEvent, GetNextEvent, EventAvail), since the
+   (numbers 0x130 to 0x15F, and 0x260 to 0x266: the menu color table and MenuChoice) and the event calls (WaitNextEvent, GetNextEvent, EventAvail), since the
    user's choice and a program's own writes to enableFlags take effect there */
 bool classic_menus_trap(uint16_t trap_word);
 
