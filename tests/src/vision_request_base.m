@@ -53,10 +53,21 @@ static void testRequests(void)
     RevisionTwoRequest *two = [[RevisionTwoRequest alloc] init];
     CHECK(two.revision == 2);
     [two release];
-    CHECK([VNImageBasedRequest currentRevision] == 0);
-    CHECK([VNImageBasedRequest defaultRevision] == 0);
-    CHECK([VNImageBasedRequest supportedRevisions] != nil);
-    CHECK([[VNImageBasedRequest supportedRevisions] count] == 0);
+    CHECK([VNImageBasedRequest currentRevision] == 1);
+    CHECK([VNImageBasedRequest defaultRevision] == 1);
+    CHECK([[VNImageBasedRequest supportedRevisions] isEqualToIndexSet: [NSIndexSet indexSetWithIndex: 1]]);
+    VNImageBasedRequest *fresh = [[VNImageBasedRequest alloc] init];
+    CHECK(fresh.revision == 1);
+    [fresh release];
+#ifdef DARLING
+    // Darling's choice for the requests whose revisions were not measured.
+    NSString *const unmeasured[] = { @"VNCalculateImageAestheticsScoresRequest",
+        @"VNGenerateForegroundInstanceMaskRequest", @"VNGeneratePersonInstanceMaskRequest" };
+    for (size_t i = 0; i < sizeof(unmeasured) / sizeof(unmeasured[0]); i++) {
+        Class cls = NSClassFromString(unmeasured[i]);
+        CHECK(cls != Nil && [cls defaultRevision] == 0 && [[cls supportedRevisions] count] == 0);
+    }
+#endif
 
     request.regionOfInterest = CGRectMake(0.25, 0.25, 0.5, 0.5);
     request.preferBackgroundProcessing = YES;
@@ -103,6 +114,9 @@ static void testErrorCodes(void)
 }
 #pragma clang diagnostic pop
 
+#ifdef DARLING
+// macOS gives nil for [[VNObservation alloc] init], and Darling has no public
+// way to make an observation yet, so these checks are for Darling only.
 static void testObservations(void)
 {
     VNObservation *observation = [[VNObservation alloc] init];
@@ -140,12 +154,15 @@ static void testObservations(void)
     [observation release];
     [other release];
 }
+#endif
 
 int main(void)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     testRequests();
+#ifdef DARLING
     testObservations();
+#endif
     testErrorCodes();
     CHECK([VNErrorDomain isEqualToString: @"com.apple.Vision"]);
     [pool drain];

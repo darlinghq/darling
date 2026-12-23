@@ -25,4 +25,15 @@
 // The inherited getter returns a constant nil, so it is as atomic as the property says.
 @dynamic results;
 
+// Not measured on macOS: this class still reports no revision.
++ (NSUInteger)currentRevision
+{
+    return 0;
+}
+
++ (NSIndexSet *)supportedRevisions
+{
+    return [NSIndexSet indexSet];
+}
+
 @end
