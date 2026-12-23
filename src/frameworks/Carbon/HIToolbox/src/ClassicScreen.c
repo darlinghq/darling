@@ -40,6 +40,7 @@
 #include "HIToolboxInternal.h"
 #include "ClassicClose.h"
 #include <stdlib.h>
+#include <time.h>
 #include <sys/param.h>
 #include <string.h>
 
@@ -1446,12 +1447,34 @@ Boolean _HIClassicScreenRepaintChanged(void)
 	return true;
 }
 
+// When the screen's block was last compared with its shadow, and whether the program had written into it then
+static uint64_t g_checkedAt;
+static bool g_checkedChanged;
+
+// The look at the screen from the event loop, which runs many times a second in a program that waits for events. Comparing the
+// whole block is costly in an emulated program, so while the program does not write into the screen it is done ten times a second.
+// A write is not lost meanwhile: the block differs from the shadow until it is looked at, and whatever paints or draws over the
+// block looks first.
+void _HIClassicScreenPoll(void)
+{
+	if (!g_screen.on)
+		return;
+	if (!g_checkedChanged && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_checkedAt < 100 * NSEC_PER_MSEC)
+	{
+		_HIClassicScreenRepaintChanged();
+		return;
+	}
+	_HIClassicScreenCheck();
+}
+
 // Says whether the program wrote into the screen's block or the screen was painted again as a whole
 Boolean _HIClassicScreenCheck(void)
 {
 	if (_HIClassicScreenRepaintChanged())
 		return true;
-	return syncDirect();
+	g_checkedAt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+	g_checkedChanged = syncDirect();
+	return g_checkedChanged;
 }
 
 #pragma mark Closing
@@ -1678,6 +1701,10 @@ Boolean _HIClassicScreenRepaintChanged(void)
 Boolean _HIClassicScreenCheck(void)
 {
 	return false;
+}
+
+void _HIClassicScreenPoll(void)
+{
 }
 
 void _HIClassicScreenCloseRequested(void)

@@ -616,6 +616,41 @@ OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* tar
 	return FSResolveAliasFileWithMountFlags(theRef, resolveAliasChains, targetIsFolder, wasAliased, 0);
 }
 
+// --- Matching ---
+
+// The only search is FSResolveAlias's: the recorded path, and the relative one of a classic record. Nothing
+// exhaustive or multiple-volume is searched and nothing mounted, so there is at most one match.
+//
+// QUIRK: observed by black-box test on macOS 10.14.4 and 26.7.3 (tier 2) with an item at its recorded path:
+// the call needs kARMSearch or kARMSearchMore, kARMSearchRelFirst alone is paramErr and nothing is written; the
+// filter is not called for that match; needsUpdate may be NULL and is false on 10.14.4, also when a file has
+// taken the place of a folder (26.7.3 reports true; the older behaviour is followed). A target that is gone is
+// fnfErr with a count of 0.
+// Test: tests/src/carboncore_match_alias.c
+OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr)
+{
+	if (inAlias == NULL || aliasCount == NULL || aliasList == NULL || !(rulesMask & (kARMSearch | kARMSearchMore)))
+		return paramErr;
+	if (*aliasCount < 1)
+	{
+		*aliasCount = 0;
+		return paramErr;
+	}
+	*aliasCount = 0;
+	if (needsUpdate != NULL)
+		*needsUpdate = false;
+
+	FSRef match;
+	Boolean changed;
+	OSErr err = FSResolveAlias(fromFile, inAlias, &match, &changed);
+	if (err != noErr)
+		return err;
+	aliasList[0] = match;
+	*aliasCount = 1;
+	return noErr;
+}
+
 #ifndef __LP64__
 #include <CarbonCore/Aliases.h>
 

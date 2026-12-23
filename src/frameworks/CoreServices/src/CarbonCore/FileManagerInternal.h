@@ -85,6 +85,8 @@ bool FSRefMakePath(const FSRef* fsref, std::string& out);
 
 // Unmounts and ejects the volume mounted at the path through DiskArbitration (FileManagerVolumes.cpp)
 OSStatus fsEjectVolumeMount(const std::string& mountPoint);
+// Unmounts it and leaves its disk attached
+OSStatus fsUnmountVolumeMount(const std::string& mountPoint, bool force);
 
 // A reference to the item at a path, taking a symbolic link at the end of the path for the item itself. The public
 // FSPathMakeRef() follows such a link, but a reference the File Manager makes for an item it created, moved or

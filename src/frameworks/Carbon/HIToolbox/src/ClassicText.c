@@ -95,7 +95,7 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
 	return true;
 }
 
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
 	Str255 string;
 	GWorldPtr scratch = NULL;
@@ -141,7 +141,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	long rowBytes = GetPixRowBytes(pixels);
 
 	CGContextSaveGState(ctx);
-	CGContextSetGrayFillColor(ctx, gray, alpha);
+	CGContextSetFillColorWithColor(ctx, color);
 	for (int y = 0; base && y < height; y++)
 	{
 		for (int column = 0; column < width; column++)
@@ -166,7 +166,7 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
 	return false;
 }
 
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
 	return false;
 }

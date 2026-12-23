@@ -84,6 +84,7 @@
 #import <AVFAudio/AVAudioEngine.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioChannelLayout.h>
+#import <AVFAudio/AVAudioRoutingArbiter.h>
 
 
 #endif

@@ -205,6 +205,41 @@ run me '' "$tools" "$hostile"
 	fail "sudo arguments: ran '$(cat "$work/log")'"
 [ ! -e "$work/cwd/injected" ] || fail "sudo arguments: the prefix was run as a command"
 
+# a build with CMAKE_INSTALL_BINDIR: the programs are removed there, what is left in bin too
+programs='darling darling-coredump darpath darling-appinfo darling-desktop'
+for dir in "$work/two/program" "$work/elsewhere"
+do
+	make_prefix "$work/two"
+	for name in $programs other
+	do
+		make_file "$dir/$name"
+	done
+	run root '' "$tools" "$work/two" "$dir"
+	[ "$status" = 0 ] || fail "BINDIR $dir: exit status $status"
+	check_removed "$work/two" "BINDIR $dir"
+	for name in $programs
+	do
+		[ ! -e "$dir/$name" ] || fail "BINDIR $dir: $name is left"
+	done
+	[ -f "$dir/other" ] || fail "BINDIR $dir: other is gone"
+done
+
+make_prefix "$work/bad"
+for argument in '' / . program "$work/bad/bin/../bin" "$work/bad/.."
+do
+	run root '' "$tools" "$work/bad" "$argument"
+	refused 'Nothing was removed' "BINDIR '$argument'" "$work/bad" $installed libexec/darling
+done
+
+# the launcher in BINDIR is what shutdown-user.sh is given
+make_file "$work/with space/darling"
+run root '' "$tools" "$work/bad" "$work/with space"
+refused 'Unsupported installation prefix or launcher' "BINDIR with a space" "$work/bad" $installed libexec/darling
+
+run me '' "$tools" "$work/sudo" "$work/sudo/program"
+[ "$(cat "$work/log")" = "$(printf '<%s>\n' sudo sh "$src/tools/uninstall" "$work/sudo" "$work/sudo/program")" ] ||
+	fail "sudo with BINDIR: ran '$(cat "$work/log")'"
+
 if [ "$failures" != 0 ]
 then
 	exit 1
