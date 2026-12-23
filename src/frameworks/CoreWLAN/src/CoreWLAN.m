@@ -42,6 +42,19 @@ NSString *const kCWScanKeyRestTime = @"SCAN_REST_TIME";
 NSString *const kCWScanKeySSID = @"SSID_STR";
 NSString *const kCWScanKeyScanType = @"SCAN_TYPE";
 
+// Nothing posts these. Values are those of macOS 26.7.3.
+// Test: tests/src/corewlan_notification_names.m
+NSString *const CWBSSIDDidChangeNotification = @"com.apple.coreWLAN.notification.bssid";
+NSString *const CWCountryCodeDidChangeNotification = @"com.apple.coreWLAN.notification.countryCode";
+NSString *const CWLinkDidChangeNotification = @"com.apple.coreWLAN.notification.link";
+NSString *const CWLinkQualityDidChangeNotification = @"com.apple.coreWLAN.notification.linkQuality";
+NSString *const CWLinkQualityNotificationRSSIKey = @"LinkQualityNotificationRSSIKey";
+NSString *const CWLinkQualityNotificationTransmitRateKey = @"LinkQualityNotificationTransmitRateKey";
+NSString *const CWModeDidChangeNotification = @"com.apple.coreWLAN.notification.mode";
+NSString *const CWPowerDidChangeNotification = @"com.apple.coreWLAN.notification.power";
+NSString *const CWSSIDDidChangeNotification = @"com.apple.coreWLAN.notification.ssid";
+NSString *const CWScanCacheDidUpdateNotification = @"com.apple.coreWLAN.notification.scanCache";
+
 static int verbose = 0;
 
 __attribute__((constructor))
