@@ -1,8 +1,9 @@
 // CFLAGS: -framework Accelerate
 // Copyright (C) 2026 Darling developers
 //
-// Tests of the vImageScale functions in vImageScale.c. The pinned results are Apple's, from guest probe G-XM74
-// (macOS vImage called in a Darling guest, arm64 only); the sources are generated as the probe generated them. Integer and half results are compared as FNV-1a hashes, with every half NaN read as 0x7e00. Float results
+// Tests of the vImageScale functions in vImageScale.c. The pinned results are Apple's, from guest probes G-XM70 and
+// G-XM74 (macOS vImage called in a Darling guest, arm64 only); the sources are generated as the probes generated
+// them. Integer and half results are compared as FNV-1a hashes, with every half NaN read as 0x7e00. Float results
 // differ from Apple's in the last bits of the filter weights (at most 4.2e-7 relative seen), so they are compared
 // with a relative tolerance of 2e-6. Only the pinned cases are known to be exact: other sizes can differ.
 #include <Accelerate/Accelerate.h>
@@ -256,10 +257,149 @@ static void test_ties(void) {
     }
 }
 
+static const vImage_Buffer *null_buf(void) {
+    const vImage_Buffer *volatile p = NULL;
+    return p;
+}
+
+// G-XM70: xorshift sources. The first four are decided by which of two equal largest Q14 weights takes the
+// remainder, the others by a tap count that is 17 here and 18 if 2 * radius / scale is rounded in float.
+static const struct { uint8_t fn, sw, sh, dw, dh, hq, seed; uint64_t hash; } DATA[] = {
+    {5,131,67,90,46,1,200,0x49aa2bdaaf8ae15bull}, {8,131,67,90,46,1,200,0xc13161ff62ccd6fcull},
+    {10,131,67,90,46,1,200,0xed17161cdb73458aull}, {11,131,67,90,46,1,200,0x5fbdbd5a3dd007d4ull},
+    {5,67,35,23,12,0,204,0x91b79c0f0244b7eaull}, {8,67,35,23,12,0,204,0xdb6bc6ee8e4d31f1ull},
+    {10,67,35,23,12,0,204,0x6d7fe4e1d13abf8bull}, {11,67,35,23,12,0,204,0x858773c395a491beull},
+};
+static void test_data(void) {
+    for (size_t i = 0; i < sizeof(DATA) / sizeof(DATA[0]); i++) {
+        size_t f = DATA[i].fn, size = SIZE[FN[f].type], pixel = size * FN[f].elements;
+        vImage_Buffer s = make(DATA[i].sw, DATA[i].sh, pixel, 0), d = make(DATA[i].dw, DATA[i].dh, pixel, PAD);
+        uint64_t state = 0x9e3779b97f4a7c15ull ^ (DATA[i].seed * 0x2545f4914f6cdd1dull);
+        for (size_t at = 0; at < s.height * s.rowBytes; at += size) {
+            state ^= state << 13, state ^= state >> 7, state ^= state << 17;
+            uint32_t r = state >> 16, v = FN[f].type == U8 ? r & 255 : FN[f].type == X10 ? r : (r >> 8) & 65535;
+            memcpy((uint8_t *)s.data + at, &v, size);
+        }
+        uint64_t got = run(f, &s, &d, DATA[i].hq ? kvImageHighQualityResampling : kvImageNoFlags);
+        CHECK(got == DATA[i].hash, "%s case %zu", FN[f].name, i);
+        free(s.data);
+        free(d.data);
+    }
+}
+
+// A size that is kept: NaN and infinity stay where they are and every value comes out as it went in.
+static void test_same_size(void) {
+    static const uint32_t special[2][2] = { { 0xffc00123, 0x7f800000 }, { 0xfe23, 0x7c00 } };
+    for (size_t f = 0; f < 5; f++) {
+        for (size_t k = 0; k < 2; k++) {
+            int half = FN[f].type == F16;
+            size_t size = SIZE[FN[f].type], elements = FN[f].elements;
+            vImage_Buffer s = make(9, 9, size * elements, 0), d = make(9, 9, size * elements, 0);
+            for (size_t i = 0; i < 81 * elements; i++) {
+                size_t x = i / elements % 9, y = i / elements / 9;
+                float value = 0.25f + 0.03125f * ((x + 2 * y + i % elements) % 16);
+                __fp16 small = value;
+                memcpy((uint8_t *)s.data + i * size, half ? (void *)&small : (void *)&value, size);
+            }
+            memcpy((uint8_t *)s.data + 40 * elements * size, &special[half][k], size);
+            CHECK(FN[f].scale(&s, &d, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+            CHECK(!memcmp(s.data, d.data, 81 * elements * size), "%s special %zu", FN[f].name, k);
+            free(s.data);
+            free(d.data);
+        }
+    }
+}
+
+// The flags and the order of the faults when the size changes (G-XM70). Half precision functions refuse flags.
+static void test_flags_and_order(void) {
+    static const vImage_Flags taken[] = { 0, kvImageBackgroundColorFill, kvImageEdgeExtend, kvImageDoNotTile,
+        kvImageHighQualityResampling, kvImagePrintDiagnosticsToConsole, kvImageUseFP16Accumulator };
+    static const vImage_Flags refused[] = { 1, 2, 0x40, 0x200, 0x400, 0x800, 0x2000, 0x40000000, 0x80000000u };
+    for (size_t f = 0; f < NFN; f++) {
+        int half = FN[f].type == F16;
+        size_t pixel = SIZE[FN[f].type] * FN[f].elements;
+        vImage_Buffer s = make(12, 4, pixel, 0), d = make(17, 6, pixel, 0);
+        memset(s.data, 0, s.height * s.rowBytes);
+        for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+            vImage_Error error = FN[f].scale(&s, &d, NULL, refused[i]);
+            CHECK(error == (half ? kvImageUnknownFlagsBit : kvImageNoError), "%s flag %#x gave %zd", FN[f].name,
+                  (unsigned)refused[i], error);
+            if (half)
+                for (size_t k = 0; k < d.height * d.rowBytes; k++)
+                    CHECK(((uint8_t *)d.data)[k] == FILL, "%s wrote byte %zu", FN[f].name, k);
+        }
+        for (size_t i = 0; i < sizeof(taken) / sizeof(taken[0]); i++)
+            CHECK(FN[f].scale(&s, &d, NULL, taken[i]) == kvImageNoError, "%s flag %#x", FN[f].name,
+                  (unsigned)taken[i]);
+
+        vImage_Buffer noSource = s, noDest = d, emptySource = s, emptyDest = d;
+        noSource.data = NULL, noDest.data = NULL, emptySource.width = 0, emptyDest.width = 0, emptyDest.height = 0;
+        CHECK(FN[f].scale(&emptySource, &emptyDest, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        CHECK(FN[f].scale(&noSource, &emptyDest, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        CHECK(FN[f].scale(&emptySource, &d, NULL, 0x40000000) == kvImageBufferSizeMismatch, "%s", FN[f].name);
+        CHECK(FN[f].scale(&noSource, &d, NULL, 0x40000000) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &noDest, NULL, 0) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &noDest, NULL, 0x40000000) ==
+              (half ? kvImageUnknownFlagsBit : kvImageNullPointerArgument), "%s", FN[f].name);
+        CHECK(FN[f].scale(&noSource, &noDest, NULL, kvImageGetTempBufferSize) > 0, "%s", FN[f].name);
+        free(s.data);
+        free(d.data);
+    }
+}
+
+static void test_errors_and_in_place(void) {
+    // Bytes Apple changes when it scales 8x8 random bytes onto themselves. -1: not pinned, as our CbCr16F and
+    // ARGB16F results differ there.
+    static const int changed[NFN] = { 211, 865, 74, -1, -1, 0, 0, 0, 0, 0, 0, 47 };
+    for (size_t f = 0; f < NFN; f++) {
+        size_t pixel = SIZE[FN[f].type] * FN[f].elements;
+        vImage_Buffer s = make(8, 8, pixel, 0), d = make(8, 8, pixel, 0);
+        uint8_t was[8 * 8 * 16];
+        uint32_t state = 5;
+        for (size_t i = 0; i < 64 * pixel; i++)
+            ((uint8_t *)s.data)[i] = was[i] = lcg(&state) >> 24;
+
+        vImage_Buffer noData = s, noWidth = s, noHeight = s;
+        noData.data = NULL, noWidth.width = 0, noHeight.height = 0;
+        CHECK(FN[f].scale(null_buf(), &d, NULL, 0) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, null_buf(), NULL, 0) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&noData, &d, NULL, 0) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &noData, NULL, 0) == kvImageNullPointerArgument, "%s", FN[f].name);
+        CHECK(FN[f].scale(&noWidth, &d, NULL, 0) == kvImageBufferSizeMismatch, "%s", FN[f].name);
+        CHECK(FN[f].scale(&noHeight, &d, NULL, 0) == kvImageBufferSizeMismatch, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &noWidth, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &noHeight, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        CHECK(FN[f].scale(&s, &d, NULL, kvImageGetTempBufferSize) > 0, "%s", FN[f].name);
+        for (size_t i = 0; i < 64 * pixel; i++)
+            CHECK(((uint8_t *)d.data)[i] == FILL, "%s wrote byte %zu", FN[f].name, i);
+        CHECK(FN[f].scale(&s, &d, NULL, 0x40000000) == kvImageNoError, "%s", FN[f].name);
+
+        // onto a smaller image in the same memory: the same as into another one
+        vImage_Buffer apart = make(5, 3, pixel, 0), same = { s.data, 3, 5, 5 * pixel };
+        run(f, &s, &apart, kvImageNoFlags);
+        CHECK(FN[f].scale(&s, &same, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        CHECK(!memcmp(same.data, apart.data, 15 * pixel), "%s in place, smaller", FN[f].name);
+
+        memcpy(s.data, was, 64 * pixel);
+        CHECK(FN[f].scale(&s, &s, NULL, 0) == kvImageNoError, "%s", FN[f].name);
+        int count = 0;
+        for (size_t i = 0; i < 64 * pixel; i++)
+            count += ((uint8_t *)s.data)[i] != was[i];
+        CHECK(changed[f] < 0 || count == changed[f], "%s changed %d bytes", FN[f].name, count);
+        free(s.data);
+        free(d.data);
+        free(apart.data);
+    }
+}
+
 int main(void) {
     test_types();
     test_passes();
     test_ties();
+    test_data();
+    test_same_size();
+    test_flags_and_order();
+    test_errors_and_in_place();
     if (g_failures) {
         printf("%d failures\n", g_failures);
         return 1;
