@@ -669,8 +669,16 @@ bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_
 
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
 {
-	const struct emu_arm64_vm_output output = { address, data, size };
-	return emu_arm64_vm_write_outputs(vm, &output, 1);
+	// One output is published by itself, so the mappings only need to stay as they are (a shared lock): the guest's
+	// stores of all threads, which come here, do not wait for each other.
+	lock_vm(vm, false);
+	bool written = access_locked(vm, address, size, PROT_WRITE);
+	if (written && size)
+		memcpy((void*)address, data, size);
+	else if (!written && host_range(vm, address, size))
+		written = host_write(address, data, size);
+	unlock_vm(vm);
+	return written;
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
