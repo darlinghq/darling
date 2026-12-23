@@ -73,6 +73,7 @@ UIMenuIdentifier const UIMenuBringAllToFront = @"com.apple.menu.bring-all-to-fro
 UIMenuIdentifier const UIMenuSidebar = @"com.apple.menu.sidebar";
 UIMenuIdentifier const UIMenuRoot = @"com.apple.menu.root";
 
+UIMenuIdentifier const UIMenuAutoFill = @"com.apple.menu.autofill";
 UICommandTag const UICommandTagShare = @"com.apple.command-tag.share";
 NSString *const UIKeyInputPageDown = @"UIKeyInputPageDown";
 NSString *const UIKeyInputF1 = @"UIKeyInputF1";
