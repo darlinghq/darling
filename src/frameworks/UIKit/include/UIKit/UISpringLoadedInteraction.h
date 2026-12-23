@@ -29,3 +29,42 @@ typedef NS_ENUM(NSInteger, UISpringLoadedInteractionEffectState) {
 	UISpringLoadedInteractionEffectStateActivating = 2,
 	UISpringLoadedInteractionEffectStateActivated = 3,
 };
+
+#import <UIKit/UIInteraction.h>
+#import <CoreGraphics/CGGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class UISpringLoadedInteraction;
+
+@protocol UISpringLoadedInteractionContext <NSObject>
+@property (nonatomic, readonly) UISpringLoadedInteractionEffectState state;
+@property (nullable, nonatomic, strong) UIView *targetView;
+@property (nullable, nonatomic, strong) id targetItem;
+- (CGPoint)locationInView:(nullable UIView *)view;
+@end
+
+@protocol UISpringLoadedInteractionBehavior <NSObject>
+- (BOOL)shouldAllowInteraction:(UISpringLoadedInteraction *)interaction withContext:(id<UISpringLoadedInteractionContext>)context;
+@optional
+- (void)interactionDidFinish:(UISpringLoadedInteraction *)interaction;
+@end
+
+@protocol UISpringLoadedInteractionEffect <NSObject>
+- (void)interaction:(UISpringLoadedInteraction *)interaction didChangeWithContext:(id<UISpringLoadedInteractionContext>)context;
+@end
+
+@protocol UISpringLoadedInteractionSupporting <NSObject>
+@property (nonatomic, getter=isSpringLoaded) BOOL springLoaded;
+@end
+
+@interface UISpringLoadedInteraction : NSObject <UIInteraction>
+- (instancetype)initWithInteractionBehavior:(nullable id<UISpringLoadedInteractionBehavior>)interactionBehavior
+                          interactionEffect:(nullable id<UISpringLoadedInteractionEffect>)interactionEffect
+                          activationHandler:(void (^)(UISpringLoadedInteraction *interaction, id<UISpringLoadedInteractionContext> context))handler;
+- (instancetype)initWithActivationHandler:(void (^)(UISpringLoadedInteraction *interaction, id<UISpringLoadedInteractionContext> context))handler;
+@property (nullable, nonatomic, readonly, strong) id<UISpringLoadedInteractionBehavior> interactionBehavior;
+@property (nullable, nonatomic, readonly, strong) id<UISpringLoadedInteractionEffect> interactionEffect;
+@end
+
+NS_ASSUME_NONNULL_END

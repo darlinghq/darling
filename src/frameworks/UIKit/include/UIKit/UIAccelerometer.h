@@ -24,3 +24,29 @@
 #import <CoreGraphics/CGGeometry.h>
 
 typedef double UIAccelerationValue;
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class UIAccelerometer, UIAcceleration;
+
+@protocol UIAccelerometerDelegate <NSObject>
+@optional
+- (void)accelerometer:(UIAccelerometer *)accelerometer didAccelerate:(UIAcceleration *)acceleration;
+@end
+
+@interface UIAcceleration : NSObject
+@property (nonatomic, readonly) NSTimeInterval timestamp;
+@property (nonatomic, readonly) UIAccelerationValue x;
+@property (nonatomic, readonly) UIAccelerationValue y;
+@property (nonatomic, readonly) UIAccelerationValue z;
+@end
+
+@interface UIAccelerometer : NSObject
++ (UIAccelerometer *)sharedAccelerometer;
+@property (nonatomic) NSTimeInterval updateInterval;
+@property (nullable, nonatomic, weak) id<UIAccelerometerDelegate> delegate;
+@end
+
+NS_ASSUME_NONNULL_END

@@ -27,3 +27,64 @@ typedef NS_ENUM(NSInteger, UIInputViewStyle) {
 	UIInputViewStyleDefault = 0,
 	UIInputViewStyleKeyboard = 1,
 };
+
+#import <UIKit/UIView.h>
+#import <UIKit/UIViewController.h>
+
+#import <UIKit/UITextInput.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class UIEvent, UILexicon, UITextInputMode;
+@protocol UIKeyInput, UITextDocumentProxy;
+
+@protocol UIInputViewAudioFeedback <NSObject>
+@optional
+@property (nonatomic, readonly) BOOL enableInputClicksWhenVisible;
+@end
+
+@interface UIInputView : UIView
+- (instancetype)initWithFrame:(CGRect)frame inputViewStyle:(UIInputViewStyle)inputViewStyle;
+@property (nonatomic, readonly) UIInputViewStyle inputViewStyle;
+@property (nonatomic) BOOL allowsSelfSizing;
+@end
+
+@interface UILexiconEntry : NSObject <NSCopying>
+@property (nonatomic, readonly) NSString *documentText;
+@property (nonatomic, readonly) NSString *userInput;
+@end
+
+@interface UILexicon : NSObject <NSCopying>
+@property (nonatomic, readonly) NSArray<UILexiconEntry *> *entries;
+@end
+
+@interface UIDictationPhrase : NSObject
+@property (nonatomic, readonly) NSString *text;
+@property (nullable, nonatomic, readonly) NSArray<NSString *> *alternativeInterpretations;
+@end
+
+@interface UIInputViewController : UIViewController
+@property (nullable, nonatomic, strong) UIInputView *inputView;
+@property (nonatomic, readonly) id<UITextDocumentProxy> textDocumentProxy;
+@property (nullable, nonatomic, copy) NSString *primaryLanguage;
+@property (nonatomic) BOOL hasDictationKey;
+@property (nonatomic, readonly) BOOL hasFullAccess;
+@property (nonatomic, readonly) BOOL needsInputModeSwitchKey;
+- (void)dismissKeyboard;
+- (void)advanceToNextInputMode;
+- (void)handleInputModeListFromView:(UIView *)view withEvent:(UIEvent *)event;
+- (void)requestSupplementaryLexiconWithCompletion:(void (^)(UILexicon *lexicon))completionHandler;
+@end
+
+@protocol UITextDocumentProxy <UIKeyInput>
+@property (nullable, nonatomic, readonly) NSString *documentContextBeforeInput;
+@property (nullable, nonatomic, readonly) NSString *documentContextAfterInput;
+@property (nullable, nonatomic, readonly) NSString *selectedText;
+@property (nullable, nonatomic, readonly) UITextInputMode *documentInputMode;
+@property (nonatomic, readonly, copy) NSUUID *documentIdentifier;
+- (void)adjustTextPositionByCharacterOffset:(NSInteger)offset;
+- (void)setMarkedText:(NSString *)markedText selectedRange:(NSRange)selectedRange;
+- (void)unmarkText;
+@end
+
+NS_ASSUME_NONNULL_END
