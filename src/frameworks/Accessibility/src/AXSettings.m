@@ -27,8 +27,34 @@ NSNotificationName const AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNoti
 NSNotificationName const AXPrefersActionSliderAlternativeDidChangeNotification = @"com.apple.accessibility.prefer.action.slider.alternative.status";
 NSNotificationName const AXShowBordersEnabledStatusDidChangeNotification = @"NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
 
-// Darling has no accessibility settings store; macOS 26.1 returns NO by default (probe P4, 4 runs).
+// Darling has no accessibility settings store; each getter returns the default observed on
+// a fresh user account with no accessibility settings changed:
+// - AXPrefersNonBlinkingTextInsertionIndicator: NO on macOS 26.1 (probe P4, 4 runs).
+// - The other four: AXAnimatedImagesEnabled = YES (1), the rest = NO (0) on macOS 26.7.3
+//   (25G342), printed twice by a public-API program
+//   (https://github.com/cristim/darling/actions/runs/51436361588). Behaviour after a settings
+//   change was not measured.
+BOOL AXAnimatedImagesEnabled(void)
+{
+    return YES;
+}
+
+BOOL AXPrefersHorizontalTextLayout(void)
+{
+    return NO;
+}
+
 BOOL AXPrefersNonBlinkingTextInsertionIndicator(void)
+{
+    return NO;
+}
+
+BOOL AXPrefersActionSliderAlternative(void)
+{
+    return NO;
+}
+
+BOOL AXShowBordersEnabled(void)
 {
     return NO;
 }
