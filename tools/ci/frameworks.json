@@ -258,6 +258,7 @@
   "pfw-DistributedEvaluation": {"dirs": ["src/private-frameworks/DistributedEvaluation"], "deps": []},
   "pfw-Espresso": {"dirs": ["src/private-frameworks/Espresso"], "deps": []},
   "pfw-FaceTimeTouchBarProtocols": {"dirs": ["src/private-frameworks/FaceTimeTouchBarProtocols"], "deps": []},
+  "pfw-FeatureFlags": {"dirs": ["src/private-frameworks/FeatureFlags"], "deps": []},
   "pfw-FeatureFlagsSupport": {"dirs": ["src/private-frameworks/FeatureFlagsSupport"], "deps": []},
   "pfw-FontServices": {"dirs": ["src/private-frameworks/FontServices"], "deps": []},
   "pfw-GenerativeAssistantSettings": {"dirs": ["src/private-frameworks/GenerativeAssistantSettings"], "deps": []},

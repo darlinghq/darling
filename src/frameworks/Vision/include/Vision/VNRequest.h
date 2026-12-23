@@ -17,8 +17,42 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface VNRequest : NSObject
+@class VNRequest;
+@class VNObservation;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Value and availability: macOS SDK, Vision/VNRequest.h.
+API_AVAILABLE(macos(10.14), ios(12.0), tvos(12.0))
+static const NSUInteger VNRequestRevisionUnspecified = 0;
+
+typedef void (^VNRequestCompletionHandler)(VNRequest *request, NSError * _Nullable error);
+
+// The compute stage and compute device methods are not declared yet.
+@interface VNRequest : NSObject <NSCopying> {
+    VNRequestCompletionHandler _completionHandler;
+    NSUInteger _revision;
+    BOOL _preferBackgroundProcessing;
+    BOOL _usesCPUOnly;
+}
+
+@property (class, nonatomic, assign, readonly) NSUInteger currentRevision;
+@property (class, nonatomic, assign, readonly) NSUInteger defaultRevision;
+@property (class, nonatomic, copy, readonly) NSIndexSet *supportedRevisions;
+
+- (instancetype)init;
+- (instancetype)initWithCompletionHandler:(nullable VNRequestCompletionHandler)completionHandler;
+
+@property (nonatomic, copy, readonly, nullable) VNRequestCompletionHandler completionHandler;
+@property (nonatomic, assign, readwrite) BOOL preferBackgroundProcessing;
+@property (nonatomic, copy, readonly, nullable) NSArray<__kindof VNObservation *> *results;
+@property (nonatomic, assign, readwrite) NSUInteger revision;
+@property (nonatomic, readwrite) BOOL usesCPUOnly API_DEPRECATED("", macos(10.13, 14.0));
+
+- (void)cancel;
 
 @end
+
+NS_ASSUME_NONNULL_END

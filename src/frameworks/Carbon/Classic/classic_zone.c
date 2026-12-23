@@ -195,6 +195,8 @@ static size_t next_purgeable(const struct classic_zone *z)
 
 static void purge_block(struct classic_zone *z, size_t i)
 {
+	if (z->purge_warn)
+		z->purge_warn(z->purge_ctx, z->blocks[i].master, z->blocks[i].addr, z->blocks[i].req);
 	set_data(z, z->blocks[i].master, 0);
 	free_block(z, i);
 }
