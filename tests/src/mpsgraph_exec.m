@@ -437,6 +437,40 @@ static void testQueuesBuffersAndExecutables(id<MTLDevice> device)
     [(id)queue release];
 }
 
+static void testFloat16LinearAlgebra(void)
+{
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphTensor *a = [graph placeholderWithShape:@[ @2, @3 ] dataType:MPSDataTypeFloat16 name:nil];
+    MPSGraphTensor *b = [graph placeholderWithShape:@[ @3, @2 ] dataType:MPSDataTypeFloat16 name:nil];
+    MPSGraphTensor *product = [graph matrixMultiplicationWithPrimaryTensor:a secondaryTensor:b name:nil];
+    MPSGraphTensor *rows = [graph reductionSumWithTensor:a axis:1 name:nil];
+    MPSGraphTensor *columns = [graph reductionMaximumWithTensor:a axis:0 name:nil];
+    // every value and sum below is exact in half precision
+    _Float16 av[6] = { 0.5f16, -1.5f16, 2.0f16, 3.0f16, 0.25f16, -4.0f16 };
+    _Float16 bv[6] = { 1.0f16, 2.0f16, -2.0f16, 0.5f16, 4.0f16, 1.0f16 };
+    NSDictionary *results = run(graph, @{ a: feed(av, sizeof(av), @[ @2, @3 ], MPSDataTypeFloat16),
+                                          b: feed(bv, sizeof(bv), @[ @3, @2 ], MPSDataTypeFloat16) },
+                                @[ product, rows, columns ]);
+    CHECK(results != nil);
+    if (results == nil)
+        return;
+    _Float16 got[4], sums[2], maxima[3];
+    readBack(results[product], got);
+    readBack(results[rows], sums);
+    readBack(results[columns], maxima);
+    for (int m = 0; m < 2; m++) {
+        for (int n = 0; n < 2; n++) {
+            float e = 0;
+            for (int k = 0; k < 3; k++)
+                e += (float)av[m * 3 + k] * (float)bv[k * 2 + n];
+            CHECK((float)got[m * 2 + n] == e);
+        }
+        CHECK((float)sums[m] == (float)av[m * 3] + (float)av[m * 3 + 1] + (float)av[m * 3 + 2]);
+    }
+    for (int k = 0; k < 3; k++)
+        CHECK((float)maxima[k] == fmaxf((float)av[k], (float)av[3 + k]));
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -449,6 +483,7 @@ int main(void)
         testArithmetic();
         testIntegerTypes();
         testFloat16();
+        testFloat16LinearAlgebra();
         testReductions();
         testMatrixMultiplication();
         testShapeOps();
