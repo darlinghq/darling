@@ -17,9 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Video decoding, written from the public descriptions of the two formats:
- * T. Ferguson, "Cinepak (CVID) stream format", and the MultimediaWiki page
- * "Apple QuickTime RLE". Image descriptions and color tables: Inside
+/* Video decoding, written from the public descriptions of the formats:
+ * T. Ferguson, "Cinepak (CVID) stream format", and the MultimediaWiki pages
+ * "Apple QuickTime RLE" and "Apple SMC" (Graphics). Image descriptions and color tables: Inside
  * Macintosh: QuickTime, "Image Descriptions", and Imaging With QuickDraw,
  * "Color Tables". */
 
@@ -30,6 +30,10 @@
 
 #define QT_VIDEO_MAX_SIDE 2048
 #define CVID_MAX_STRIPS 32
+
+#define CODEC_CVID 0x63766964 /* 'cvid' */
+#define CODEC_RLE 0x726C6520  /* 'rle ' */
+#define CODEC_SMC 0x736D6320  /* 'smc ' */
 
 struct cvid_entry {
     uint8_t rgb[4][3]; /* the four pixels of a 2 x 2 block */
@@ -49,7 +53,9 @@ struct qt_video {
     uint8_t *argb;
     size_t decoded;                 /* samples decoded so far */
     struct cvid_strip *strips;      /* Cinepak */
-    uint8_t palette[256][3];        /* Animation */
+    uint8_t palette[256][3];        /* Animation, Graphics */
+    uint8_t *blocks;                /* Graphics: whole 4 x 4 blocks, ARGB */
+    int across, down;               /* Graphics: blocks in a row, rows */
 };
 
 static uint32_t be16(const uint8_t *p)
@@ -304,6 +310,238 @@ static void rle_decode(struct qt_video *v, const uint8_t *data, size_t length)
     }
 }
 
+/* Graphics ('smc '), 8 bits. The picture is made of 4 x 4 blocks, left to
+ * right and top to bottom, and a block can repeat earlier ones, so the blocks
+ * are kept whole (also where they reach past the picture). A chunk: a flag
+ * byte, a 24-bit length, then commands. The high nibble of a command says
+ * what to do, the low one how many blocks less one; for skips, repeats and
+ * single colors an odd high nibble means that the next byte holds the count
+ * instead. Blocks of 2, 4 and 8 colors take their colors from the stream or
+ * from one of three tables of 256 entries that each new set of colors is
+ * added to in turn; the tables start empty in every picture. */
+struct smc_state {
+    struct qt_video *v;
+    const uint8_t *p, *end;
+    int block, total;
+};
+
+static uint8_t *smc_block(struct qt_video *v, int block, int row)
+{
+    const int x = block % v->across, y = block / v->across;
+    return v->blocks + (((size_t)y * 4 + row) * v->across + x) * 16;
+}
+
+static void smc_copy(struct qt_video *v, int to, int from)
+{
+    for (int row = 0; row < 4; row++)
+        memcpy(smc_block(v, to, row), smc_block(v, from, row), 16);
+}
+
+static void smc_set(struct qt_video *v, int block, int row, int column,
+                    uint8_t index)
+{
+    uint8_t *p = smc_block(v, block, row) + column * 4;
+    p[0] = 0xFF;
+    memcpy(p + 1, v->palette[index], 3);
+}
+
+/* The colors of a block: entry k of the colors chosen for the block for the
+ * pixel at selectors[row * 4 + column]. */
+static void smc_paint(struct qt_video *v, int block, const uint8_t *colors,
+                      const uint8_t selectors[16])
+{
+    for (int i = 0; i < 16; i++)
+        smc_set(v, block, i / 4, i % 4, colors[selectors[i]]);
+}
+
+static int smc_byte(struct smc_state *s, unsigned *out)
+{
+    if (s->p >= s->end)
+        return 0;
+    *out = *s->p++;
+    return 1;
+}
+
+static void smc_decode(struct qt_video *v, const uint8_t *data, size_t length)
+{
+    uint8_t pairs[256][2], quads[256][4], octets[256][8];
+    unsigned next_pair = 0, next_quad = 0, next_octet = 0;
+    struct smc_state s;
+
+    if (length < 4)
+        return;
+    const size_t chunk = be32(data) & 0xFFFFFF;
+    if (chunk >= 4 && chunk < length)
+        length = chunk;
+    s.v = v;
+    s.p = data + 4;
+    s.end = data + length;
+    s.block = 0;
+    s.total = v->across * v->down;
+
+    while (s.block < s.total) {
+        unsigned command, count, value;
+        if (!smc_byte(&s, &command))
+            return;
+        const unsigned kind = command >> 4;
+        count = (command & 0x0F) + 1;
+        if (kind < 8 && (kind & 1)) {
+            if (!smc_byte(&s, &value))
+                return;
+            count = value + 1;
+        }
+        if (count > (unsigned)(s.total - s.block))
+            count = s.total - s.block;
+
+        uint8_t selectors[16];
+        const uint8_t *colors;
+        switch (kind) {
+        case 0x0: case 0x1: /* skip: the blocks stay as they are */
+            s.block += count;
+            break;
+        case 0x2: case 0x3: /* the block before, again */
+            if (s.block < 1)
+                return;
+            for (; count; count--, s.block++)
+                smc_copy(v, s.block, s.block - 1);
+            break;
+        case 0x4: case 0x5: /* the two blocks before, again: count pairs */
+            if (s.block < 2)
+                return;
+            count *= 2;
+            if (count > (unsigned)(s.total - s.block))
+                count = s.total - s.block;
+            for (; count; count--, s.block++)
+                smc_copy(v, s.block, s.block - 2);
+            break;
+        case 0x6: case 0x7: /* one color */
+            if (!smc_byte(&s, &value))
+                return;
+            memset(selectors, 0, sizeof(selectors));
+            for (const uint8_t one = value; count; count--, s.block++)
+                smc_paint(v, s.block, &one, selectors);
+            break;
+        case 0x8: case 0x9: /* two colors, a bit per pixel */
+            if (kind == 0x8) {
+                if (s.end - s.p < 2)
+                    return;
+                colors = memcpy(pairs[next_pair++ & 0xFF], s.p, 2);
+                s.p += 2;
+            } else {
+                if (!smc_byte(&s, &value))
+                    return;
+                colors = pairs[value];
+            }
+            for (; count; count--, s.block++) {
+                if (s.end - s.p < 2)
+                    return;
+                const unsigned bits = be16(s.p);
+                s.p += 2;
+                for (int i = 0; i < 16; i++)
+                    selectors[i] = bits >> (15 - i) & 1;
+                smc_paint(v, s.block, colors, selectors);
+            }
+            break;
+        case 0xA: case 0xB: /* four colors, two bits per pixel */
+            if (kind == 0xA) {
+                if (s.end - s.p < 4)
+                    return;
+                colors = memcpy(quads[next_quad++ & 0xFF], s.p, 4);
+                s.p += 4;
+            } else {
+                if (!smc_byte(&s, &value))
+                    return;
+                colors = quads[value];
+            }
+            for (; count; count--, s.block++) {
+                if (s.end - s.p < 4)
+                    return;
+                const uint32_t bits = be32(s.p);
+                s.p += 4;
+                for (int i = 0; i < 16; i++)
+                    selectors[i] = bits >> (30 - 2 * i) & 3;
+                smc_paint(v, s.block, colors, selectors);
+            }
+            break;
+        case 0xC: case 0xD: /* eight colors, three bits per pixel */
+            if (kind == 0xC) {
+                if (s.end - s.p < 8)
+                    return;
+                colors = memcpy(octets[next_octet++ & 0xFF], s.p, 8);
+                s.p += 8;
+            } else {
+                if (!smc_byte(&s, &value))
+                    return;
+                colors = octets[value];
+            }
+            for (; count; count--, s.block++) {
+                if (s.end - s.p < 6)
+                    return;
+                /* The 12 nibbles n0..n11 of the six bytes: the top half of
+                 * the block is n0 n1 n2 n4 n5 n6, the bottom half n8 n9 n10
+                 * n3 n7 n11, each 24 bits of eight selectors from the
+                 * left. */
+                uint8_t n[12];
+                for (int i = 0; i < 6; i++) {
+                    n[2 * i] = s.p[i] >> 4;
+                    n[2 * i + 1] = s.p[i] & 0x0F;
+                }
+                s.p += 6;
+                static const uint8_t order[2][6] = { { 0, 1, 2, 4, 5, 6 },
+                                                     { 8, 9, 10, 3, 7, 11 } };
+                for (int half = 0; half < 2; half++) {
+                    uint32_t bits = 0;
+                    for (int k = 0; k < 6; k++)
+                        bits = bits << 4 | n[order[half][k]];
+                    for (int i = 0; i < 8; i++)
+                        selectors[half * 8 + i] = bits >> (21 - 3 * i) & 7;
+                }
+                smc_paint(v, s.block, colors, selectors);
+            }
+            break;
+        case 0xE: /* sixteen colors, a byte per pixel */
+            for (; count; count--, s.block++) {
+                if (s.end - s.p < 16)
+                    return;
+                for (int i = 0; i < 16; i++)
+                    smc_set(v, s.block, i / 4, i % 4, s.p[i]);
+                s.p += 16;
+            }
+            break;
+        default: /* 0xF: not defined */
+            return;
+        }
+    }
+}
+
+/* The visible part of the blocks. */
+static void smc_present(struct qt_video *v)
+{
+    const size_t stride = (size_t)v->across * 16;
+
+    for (int y = 0; y < v->height; y++)
+        memcpy(v->argb + (size_t)y * v->width * 4, v->blocks + y * stride,
+               (size_t)v->width * 4);
+}
+
+/* The other way: the blocks start as the picture is. */
+static void smc_take(struct qt_video *v)
+{
+    const size_t stride = (size_t)v->across * 16;
+
+    for (int y = 0; y < v->height; y++)
+        memcpy(v->blocks + y * stride, v->argb + (size_t)y * v->width * 4,
+               (size_t)v->width * 4);
+}
+
+static int smc_alloc(struct qt_video *v)
+{
+    v->across = (v->width + 3) / 4;
+    v->down = (v->height + 3) / 4;
+    v->blocks = calloc((size_t)v->across * v->down, 64);
+    return v->blocks != NULL;
+}
+
 /* The color table of an indexed movie: in the description after its 86 fixed
  * bytes when the table id is 0, otherwise the standard one of the depth, of
  * which only the 8-bit system table is made here: a 6 x 6 x 6 cube from
@@ -357,6 +595,18 @@ static int read_palette(struct qt_video *v, const uint8_t *desc, size_t length)
     return 1;
 }
 
+static void decode(struct qt_video *v, const uint8_t *data, size_t length)
+{
+    if (v->codec == CODEC_CVID) {
+        cvid_decode(v, data, length);
+    } else if (v->codec == CODEC_SMC) {
+        smc_decode(v, data, length);
+        smc_present(v);
+    } else {
+        rle_decode(v, data, length);
+    }
+}
+
 struct qt_video *qt_video_new(const struct qt_mov_samples *samples,
                               const void *data, size_t data_length)
 {
@@ -370,8 +620,7 @@ struct qt_video *qt_video_new(const struct qt_mov_samples *samples,
     if (width <= 0 || height <= 0 || width > QT_VIDEO_MAX_SIDE ||
         height > QT_VIDEO_MAX_SIDE)
         return NULL;
-    if (codec != 0x63766964 /* cvid */ &&
-        !(codec == 0x726C6520 /* rle  */ && depth == 8))
+    if (!qt_video_codec_supported(codec, depth))
         return NULL;
 
     size_t total = 0;
@@ -393,11 +642,12 @@ struct qt_video *qt_video_new(const struct qt_mov_samples *samples,
     v->samples = calloc(v->count, sizeof(*v->samples));
     v->data = malloc(total ? total : 1);
     v->argb = calloc((size_t)width * height, 4);
-    if (codec == 0x63766964)
+    if (codec == CODEC_CVID)
         v->strips = calloc(CVID_MAX_STRIPS, sizeof(*v->strips));
     if (!v->samples || !v->data || !v->argb ||
-        (codec == 0x63766964 && !v->strips) ||
-        (codec != 0x63766964 &&
+        (codec == CODEC_CVID && !v->strips) ||
+        (codec == CODEC_SMC && !smc_alloc(v)) ||
+        (codec != CODEC_CVID &&
          !read_palette(v, d, samples->description_length))) {
         qt_video_free(v);
         return NULL;
@@ -421,6 +671,7 @@ void qt_video_free(struct qt_video *video)
     free(video->data);
     free(video->argb);
     free(video->strips);
+    free(video->blocks);
     free(video);
 }
 
@@ -456,15 +707,56 @@ const uint8_t *qt_video_frame(struct qt_video *video, size_t index)
         if (video->strips)
             memset(video->strips, 0,
                    CVID_MAX_STRIPS * sizeof(*video->strips));
+        if (video->blocks)
+            memset(video->blocks, 0,
+                   (size_t)video->across * video->down * 64);
     }
     for (; video->decoded <= index; video->decoded++) {
         const struct qt_mov_sample *s = &video->samples[video->decoded];
         const uint8_t *p = video->data + s->offset;
 
-        if (video->codec == 0x63766964)
-            cvid_decode(video, p, s->size);
-        else
-            rle_decode(video, p, s->size);
+        decode(video, p, s->size);
     }
     return video->argb;
+}
+
+int qt_video_codec_supported(uint32_t codec, int depth)
+{
+    return codec == CODEC_CVID ||
+           ((codec == CODEC_RLE || codec == CODEC_SMC) && depth == 8);
+}
+
+int qt_video_decode_image(uint32_t codec, int depth, int width, int height,
+                          const uint8_t palette[256][3], const void *data,
+                          size_t length, uint8_t *argb)
+{
+    struct qt_video v;
+    int ok = 1;
+
+    if (!qt_video_codec_supported(codec, depth) || width <= 0 ||
+        height <= 0 || width > QT_VIDEO_MAX_SIDE ||
+        height > QT_VIDEO_MAX_SIDE || !data || !argb)
+        return 0;
+    memset(&v, 0, sizeof(v));
+    v.codec = codec;
+    v.width = width;
+    v.height = height;
+    v.argb = argb;
+    if (palette)
+        memcpy(v.palette, palette, sizeof(v.palette));
+    else
+        system_palette(v.palette);
+    if (codec == CODEC_CVID) {
+        v.strips = calloc(CVID_MAX_STRIPS, sizeof(*v.strips));
+        ok = v.strips != NULL;
+    } else if (codec == CODEC_SMC) {
+        ok = smc_alloc(&v);
+        if (ok)
+            smc_take(&v);
+    }
+    if (ok)
+        decode(&v, data, length);
+    free(v.strips);
+    free(v.blocks);
+    return ok;
 }

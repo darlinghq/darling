@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Decoding of the video tracks of a movie: Cinepak ('cvid') and 8-bit
- * Animation ('rle '). */
+/* Decoding of the video tracks of a movie, and of single images: Cinepak
+ * ('cvid'), 8-bit Animation ('rle ') and 8-bit Graphics ('smc '). */
 
 #ifndef QT_VIDEO_H
 #define QT_VIDEO_H
@@ -47,5 +47,18 @@ size_t qt_video_sample_at(const struct qt_video *video, uint64_t time);
  * bytes in the order A, R, G, B. It stays valid until the next call. */
 __attribute__((visibility("hidden")))
 const uint8_t *qt_video_frame(struct qt_video *video, size_t index);
+
+/* Whether images of a codec and a depth are decoded here. */
+__attribute__((visibility("hidden")))
+int qt_video_codec_supported(uint32_t codec, int depth);
+/* One image decoded on its own into argb (width * height * 4 bytes, A R G B),
+ * which holds the picture to draw over: pixels the data leaves alone keep
+ * their values. palette: the colors of an indexed codec, or NULL for the
+ * standard 8-bit table. 0 if the codec is not supported or memory is
+ * short. */
+__attribute__((visibility("hidden")))
+int qt_video_decode_image(uint32_t codec, int depth, int width, int height,
+                          const uint8_t palette[256][3], const void *data,
+                          size_t length, uint8_t *argb);
 
 #endif
