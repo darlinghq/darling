@@ -1280,8 +1280,11 @@ static OSStatus styleOfWindow(WindowClass cls, WindowAttributes attributes, uint
 	switch (cls)
 	{
 		case kAlertWindowClass:
-		case kMovableAlertWindowClass:
 		case kModalWindowClass:
+			// A modal window that cannot be moved has no title bar (dBoxProc; see also hasTitleBar())
+			flags |= kCGSWindowStyleFixedSize | kCGSWindowStyleBorderless;
+			break;
+		case kMovableAlertWindowClass:
 		case kMovableModalWindowClass:
 		case kSheetWindowClass:
 		case kSheetAlertWindowClass:
@@ -6980,20 +6983,17 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 // DrawGrowIcon on the classic screen (Inside Macintosh volume I, DrawGrowIcon; Macintosh Toolbox Essentials, DrawGrowIcon): the
 // lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, and in the corner they
 // leave the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
-// (two overlapping squares) is our own.
+// (two overlapping squares) is our own. It is drawn inside the port's clip region, which a program sets to the 15 by 15 corner to have
+// the size box without the lines.
+// Test: tests/m68k-classic/growclip1
 static void drawGrowIconOnScreen(WindowRef window)
 {
 	GrafPtr saved;
 	Rect r;
-	RgnHandle clip = NewRgn();
 
-	if (!clip)
-		return;
 	GetPort(&saved);
 	SetPortWindowPort(window);
 	GetPortBounds(window->port, &r);
-	GetClip(clip);
-	ClipRect(&r);
 	PenNormal();
 
 	Rect box = { (short) (r.bottom - 15), (short) (r.right - 15), r.bottom, r.right };
@@ -7012,8 +7012,6 @@ static void drawGrowIconOnScreen(WindowRef window)
 		EraseRect(&small);
 		FrameRect(&small);
 	}
-	SetClip(clip);
-	DisposeRgn(clip);
 	SetPort(saved);
 }
 

@@ -5902,8 +5902,12 @@ GLAPI void APIENTRY glFlushMappedBufferRangeAPPLE (GLenum target, GLintptr offse
 
 #ifndef GL_APPLE_flush_render
 #define GL_APPLE_flush_render 1
+typedef void (APIENTRYP PFNGLFLUSHRENDERAPPLEPROC) (void);
+typedef void (APIENTRYP PFNGLFINISHRENDERAPPLEPROC) (void);
 typedef void (APIENTRYP PFNGLSWAPAPPLEPROC) (void);
 #ifdef GL_GLEXT_PROTOTYPES
+GLAPI void APIENTRY glFlushRenderAPPLE (void);
+GLAPI void APIENTRY glFinishRenderAPPLE (void);
 GLAPI void APIENTRY glSwapAPPLE (void);
 #endif
 #endif /* GL_APPLE_flush_render */
