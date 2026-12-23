@@ -55,6 +55,21 @@ add_framework(UIKitCore
         src/UIDragAndDrop.m
         src/UIEditMenus.m
         src/UIInteractionExtras.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
+        src/UISwitch.m
+        src/UISlider.m
+        src/UIStepper.m
+        src/UISegmentedControl.m
+        src/UIProgressView.m
+        src/UIActivityIndicatorView.m
+        src/UIPageControl.m
+        src/UIPickerView.m
+        src/UIDatePicker.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
