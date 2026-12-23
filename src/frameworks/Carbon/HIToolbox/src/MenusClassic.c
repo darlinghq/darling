@@ -22,6 +22,7 @@
 // objects of Menus.c and exist only where the 32-bit Menu Manager does.
 
 #include <HIToolbox/Menus.h>
+#include "HIToolboxPrivate.h"
 
 #if !__LP64__
 
@@ -302,7 +303,7 @@ void GetItemCmd(MenuRef theMenu, MenuItemIndex item, CharParameter* cmdChar)
 	UInt16 key = 0;
 
 	if (cmdChar && GetMenuItemCommandKey(theMenu, item, false, &key) == noErr)
-		*cmdChar = (CharParameter) key;
+		*cmdChar = (CharParameter) (_HIMenuItemHasSubmenuByMark(theMenu, item) ? hMenuCmd : key);
 }
 
 UInt32 MenuKey(CharParameter ch)

@@ -137,6 +137,11 @@ enum {
 	kMenuF15Glyph = 0x89,
 };
 
+enum
+{
+	hMenuCmd = 0x1B   // the command key of an item with a submenu, named by its mark
+};
+
 // InsertMenu: the menu is only a submenu of other menus, not a menu bar menu
 enum {
 	kInsertHierarchicalMenu = -1,
