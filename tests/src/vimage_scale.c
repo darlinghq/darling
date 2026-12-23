@@ -37,7 +37,7 @@ static const struct { const char *name; Scale scale; int type; size_t elements; 
     { "CbCr16U", vImageScale_CbCr16U, U16, 2 }, { "ARGB16U", vImageScale_ARGB16U, U16, 4 },
     { "Planar16S", vImageScale_Planar16S, S16, 1 }, { "ARGB16S", vImageScale_ARGB16S, S16, 4 },
     { "CbCr8", vImageScale_CbCr8, U8, 2 }, { "XRGB2101010W", vImageScale_XRGB2101010W, X10, 1 },
-    { "Planar8", vImageScale_Planar8, U8, 1 },
+    { "Planar8", vImageScale_Planar8, U8, 1 }, { "ARGB8888", vImageScale_ARGB8888, U8, 4 },
 };
 #define NFN (sizeof(FN) / sizeof(FN[0]))
 
@@ -278,6 +278,10 @@ static const struct { uint8_t fn, sw, sh, dw, dh, hq, seed; uint64_t hash; } DAT
     {12,131,67,197,101,0,201,0x87d114723834b286ull}, {12,131,67,197,101,1,201,0xd479a403971dfe47ull},
     {12,67,35,23,12,0,204,0x27ad924a642de41aull}, {12,67,35,23,12,1,204,0x8a88d7b8cd8e0126ull},
     {12,64,48,64,96,0,202,0x6b159bda5d9ee56cull}, {12,64,48,128,48,0,203,0x111eb06d41ef2571ull},
+    {13,131,67,90,46,0,200,0x3308d0c681f220e7ull}, {13,131,67,90,46,1,200,0xf000d29973888b48ull},
+    {13,131,67,197,101,0,201,0x642c2941e4a80b83ull}, {13,131,67,197,101,1,201,0x20cc3b19c20bbb3aull},
+    {13,67,35,23,12,0,204,0x597b5e4c239bd22eull}, {13,67,35,23,12,1,204,0xff325d7d132af9ecull},
+    {13,64,48,64,96,0,202,0x4709c8991f0af40cull}, {13,64,48,128,48,0,203,0x3b246869d9f7f988ull},
 };
 static void test_data(void) {
     for (size_t i = 0; i < sizeof(DATA) / sizeof(DATA[0]); i++) {
@@ -359,7 +363,7 @@ static void test_flags_and_order(void) {
 static void test_errors_and_in_place(void) {
     // Bytes Apple changes when it scales 8x8 random bytes onto themselves. -1: not pinned, as our CbCr16F and
     // ARGB16F results differ there and the probe has no other 8-bit functions.
-    static const int changed[NFN] = { 211, 865, 74, -1, -1, 0, 0, 0, 0, 0, 0, 47, -1 };
+    static const int changed[NFN] = { 211, 865, 74, -1, -1, 0, 0, 0, 0, 0, 0, 47, -1, -1 };
     for (size_t f = 0; f < NFN; f++) {
         size_t pixel = SIZE[FN[f].type] * FN[f].elements;
         vImage_Buffer s = make(8, 8, pixel, 0), d = make(8, 8, pixel, 0);
