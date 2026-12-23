@@ -64,6 +64,23 @@
            attributes: (NSDictionary *) attributes inContext: (CGContextRef) context;
 @end
 
+/* The older names of NSControlCharacterAction. */
+#define NSControlCharacterZeroAdvancementAction NSControlCharacterActionZeroAdvancement
+#define NSControlCharacterWhitespaceAction NSControlCharacterActionWhitespace
+#define NSControlCharacterHorizontalTabAction NSControlCharacterActionHorizontalTab
+#define NSControlCharacterLineBreakAction NSControlCharacterActionLineBreak
+#define NSControlCharacterParagraphBreakAction NSControlCharacterActionParagraphBreak
+#define NSControlCharacterContainerBreakAction NSControlCharacterActionContainerBreak
+
+@interface NSLayoutManager (UIFoundationDeclarations)
+- (instancetype) initWithCoder: (NSCoder *) coder;
+@property(assign, nullable) id<NSLayoutManagerDelegate> delegate;
+@end
+
+@interface NSTextStorage (UIFoundationDeclarations)
+@property(assign, nullable) id<NSTextStorageDelegate> delegate;
+@end
+
 @protocol NSTextStorageObserving <NSObject>
 @property(retain) NSTextStorage *textStorage;
 - (void) processEditingForTextStorage: (NSTextStorage *) textStorage edited: (NSTextStorageEditActions) editMask
