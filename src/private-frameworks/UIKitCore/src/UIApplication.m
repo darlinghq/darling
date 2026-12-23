@@ -1,39 +1,55 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Team
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
  the Free Software Foundation, either version 3 of the License, or
  (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
+#import <objc/message.h>
 
-#import <UIKit/UIApplication.h>
-#import <UIKit/UIApplicationDelegate.h>
-#import <AppKit/NSApplication.h>
-#import <Foundation/NSNotification.h>
-#import <Foundation/NSObjCRuntime.h>
-#import <Foundation/NSString.h>
-
-/* -[NSApplication run] delivers the AppKit delegate callbacks; UIApplication
- * implements them and forwards to the iOS delegate, which never sees AppKit. */
-@interface UIApplication () <NSApplicationDelegate>
-@end
+NSNotificationName const UIApplicationDidFinishLaunchingNotification = @"UIApplicationDidFinishLaunchingNotification";
+NSNotificationName const UIApplicationDidBecomeActiveNotification = @"UIApplicationDidBecomeActiveNotification";
+NSNotificationName const UIApplicationWillResignActiveNotification = @"UIApplicationWillResignActiveNotification";
+NSNotificationName const UIApplicationDidEnterBackgroundNotification = @"UIApplicationDidEnterBackgroundNotification";
+NSNotificationName const UIApplicationWillEnterForegroundNotification = @"UIApplicationWillEnterForegroundNotification";
+NSNotificationName const UIApplicationWillTerminateNotification = @"UIApplicationWillTerminateNotification";
 
 static UIApplication *sSharedApplication;
-static id<UIApplicationDelegate> sDelegateStorage;
 
-@implementation UIApplication
+@interface UIApplication ()
+- (void)_willFinishLaunching;
+- (void)_didFinishLaunching;
+- (void)_didBecomeActive;
+- (void)_willResignActive;
+- (void)_didEnterBackground;
+- (void)_willTerminate;
+- (void)_setOwnedDelegate:(id<UIApplicationDelegate>)delegate;
+@end
 
-- (id<UIApplicationDelegate>)delegate
-{
-	return sDelegateStorage;
-}
+/* Receives the native lifecycle from UIKitMacHelper and drives the UIKit one. */
+@interface UIApplicationLifecycle : NSObject <UIMHApplicationClient>
+@end
 
-- (void)setDelegate:(id<UIApplicationDelegate>)delegate
-{
-	sDelegateStorage = delegate;
+@implementation UIApplication {
+	__weak id<UIApplicationDelegate> _delegate;
+	id<UIApplicationDelegate> _ownedDelegate;
+	UIApplicationState _applicationState;
+	NSMutableSet<UIScene *> *_connectedScenes;
+	NSMutableSet<UISceneSession *> *_openSessions;
+	UIWindowScene *_defaultWindowScene;
+	BOOL _idleTimerDisabled;
 }
 
 + (UIApplication *)sharedApplication
@@ -45,87 +61,328 @@ static id<UIApplicationDelegate> sDelegateStorage;
 
 - (instancetype)init
 {
-	self = [super init];
-	if (self != nil)
-		_uiApplicationState = UIApplicationStateInactive;
+	if ((self = [super init])) {
+		_applicationState = UIApplicationStateInactive;
+		_connectedScenes = [[NSMutableSet alloc] init];
+		_openSessions = [[NSMutableSet alloc] init];
+		if (sSharedApplication == nil)
+			sSharedApplication = self;
+	}
 	return self;
 }
 
-- (UIApplicationState)applicationState
+- (id<UIApplicationDelegate>)delegate
 {
-	return _uiApplicationState;
+	return _delegate;
 }
 
-- (void)run
+/* UIApplication does not retain its delegate. */
+- (void)setDelegate:(id<UIApplicationDelegate>)delegate
 {
-	[NSApp run];
+	_delegate = delegate;
 }
 
-#pragma mark - NSApplicationDelegate
+- (UIApplicationState)applicationState { return _applicationState; }
+- (NSSet<UIScene *> *)connectedScenes { return [_connectedScenes copy]; }
+- (NSSet<UISceneSession *> *)openSessions { return [_openSessions copy]; }
+- (BOOL)isIdleTimerDisabled { return _idleTimerDisabled; }
+- (void)setIdleTimerDisabled:(BOOL)value { _idleTimerDisabled = value; }
+- (BOOL)isIgnoringInteractionEvents { return NO; }
 
-- (void)applicationWillFinishLaunching:(NSNotification *)notification
+/* UIApplicationSupportsMultipleScenes in the scene manifest. */
+- (BOOL)supportsMultipleScenes
 {
-	id<UIApplicationDelegate> delegate = [self delegate];
+	NSDictionary *manifest = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIApplicationSceneManifest"];
+	return [manifest isKindOfClass:[NSDictionary class]]
+	       && [[manifest objectForKey:@"UIApplicationSupportsMultipleScenes"] boolValue];
+}
+
+- (NSArray<UIWindow *> *)windows
+{
+	NSMutableArray *windows = [NSMutableArray array];
+	for (UIScene *scene in _connectedScenes)
+		if ([scene isKindOfClass:[UIWindowScene class]])
+			[windows addObjectsFromArray:[(UIWindowScene *)scene windows]];
+	return windows;
+}
+
+- (UIWindowScene *)_defaultWindowScene
+{
+	return _defaultWindowScene;
+}
+
+/* The application's next responder is its delegate when that is a plain
+ * UIResponder (not a view, view controller or the application itself). */
+- (UIResponder *)nextResponder
+{
+	id delegate = _delegate;
+	if ([delegate isKindOfClass:[UIResponder class]] && ![delegate isKindOfClass:[UIView class]]
+	    && ![delegate isKindOfClass:[UIViewController class]] && ![delegate isKindOfClass:[UIApplication class]])
+		return delegate;
+	return nil;
+}
+
+- (void)sendEvent:(UIEvent *)event
+{
+	if ([event type] == UIEventTypeTouches) {
+		NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
+		for (UITouch *touch in [event allTouches])
+			if ([touch window] != nil && ![windows containsObject:[touch window]])
+				[windows addObject:[touch window]];
+		for (UIWindow *window in windows)
+			[window sendEvent:event];
+	} else if ([event type] == UIEventTypePresses) {
+		UIPress *press = [[(UIPressesEvent *)event allPresses] anyObject];
+		[[press window] sendEvent:event];
+	}
+}
+
+/* A nil target starts at the first responder, or at the sender when there is
+ * none, and walks the responder chain. */
+- (BOOL)sendAction:(SEL)action to:(id)target from:(id)sender forEvent:(UIEvent *)event
+{
+	if (action == NULL)
+		return NO;
+	id receiver = target;
+	if (receiver == nil) {
+		UIResponder *start = _UIKitCurrentFirstResponder();
+		if (start == nil && [sender isKindOfClass:[UIResponder class]])
+			start = sender;
+		receiver = [start targetForAction:action withSender:sender];
+	}
+	if (receiver == nil || ![receiver respondsToSelector:action])
+		return NO;
+	((void (*)(id, SEL, id, id))objc_msgSend)(receiver, action, sender, event);
+	return YES;
+}
+
+#pragma mark - Scenes
+
+static NSDictionary *sceneManifest(void)
+{
+	NSDictionary *manifest = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIApplicationSceneManifest"];
+	return [manifest isKindOfClass:[NSDictionary class]] ? manifest : nil;
+}
+
+/* The Info.plist configurations of a role. */
+static NSArray<NSDictionary *> *manifestConfigurations(UISceneSessionRole role)
+{
+	NSDictionary *configurations = [sceneManifest() objectForKey:@"UISceneConfigurations"];
+	if (![configurations isKindOfClass:[NSDictionary class]])
+		return @[];
+	NSArray *list = [configurations objectForKey:role];
+	return [list isKindOfClass:[NSArray class]] ? list : @[];
+}
+
+static UISceneConfiguration *configurationFromEntry(NSDictionary *entry, UISceneSessionRole role)
+{
+	if (![entry isKindOfClass:[NSDictionary class]])
+		return nil;
+	UISceneConfiguration *configuration =
+		[UISceneConfiguration configurationWithName:[entry objectForKey:@"UISceneConfigurationName"] sessionRole:role];
+	NSString *sceneClass = [entry objectForKey:@"UISceneClassName"];
+	NSString *delegateClass = [entry objectForKey:@"UISceneDelegateClassName"];
+	if ([sceneClass isKindOfClass:[NSString class]])
+		configuration.sceneClass = NSClassFromString(sceneClass);
+	if ([delegateClass isKindOfClass:[NSString class]])
+		configuration.delegateClass = NSClassFromString(delegateClass);
+	return configuration;
+}
+
+/* A configuration the delegate returns by name takes its classes from the
+ * Info.plist entry of the same name. */
+static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configuration)
+{
+	if (configuration.sceneClass != Nil || configuration.delegateClass != Nil || configuration.name == nil)
+		return configuration;
+	for (NSDictionary *entry in manifestConfigurations(configuration.role)) {
+		if ([[entry objectForKey:@"UISceneConfigurationName"] isEqual:configuration.name])
+			return configurationFromEntry(entry, configuration.role) ?: configuration;
+	}
+	return configuration;
+}
+
+- (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role
+{
+	UISceneConnectionOptions *options = [[UISceneConnectionOptions alloc] _initEmpty];
+	UISceneConfiguration *configuration = configurationFromEntry([manifestConfigurations(role) firstObject], role)
+	                                      ?: [UISceneConfiguration configurationWithName:nil sessionRole:role];
+	UISceneSession *session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+	id<UIApplicationDelegate> delegate = _delegate;
+	if ([delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
+		UISceneConfiguration *chosen = [delegate application:self configurationForConnectingSceneSession:session
+		                                              options:options];
+		if (chosen != nil) {
+			configuration = completeConfiguration(chosen);
+			session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+		}
+	}
+	Class sceneClass = configuration.sceneClass ?: [UIWindowScene class];
+	UIScene *scene = [[sceneClass alloc] initWithSession:session connectionOptions:options];
+	Class delegateClass = configuration.delegateClass;
+	if (delegateClass != Nil)
+		scene.delegate = [[delegateClass alloc] init];
+	[_openSessions addObject:session];
+	[_connectedScenes addObject:scene];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UISceneWillConnectNotification object:scene];
+	id<UISceneDelegate> sceneDelegate = scene.delegate;
+	if ([sceneDelegate respondsToSelector:@selector(scene:willConnectToSession:options:)])
+		[sceneDelegate scene:scene willConnectToSession:session options:options];
+	return scene;
+}
+
+- (void)_sceneDidConnect:(UIScene *)scene
+{
+	[_connectedScenes addObject:scene];
+}
+
+#pragma mark - Lifecycle
+
+- (BOOL)_usesScenes
+{
+	return sceneManifest() != nil;
+}
+
+- (void)_willFinishLaunching
+{
+	id<UIApplicationDelegate> delegate = _delegate;
+	/* An application without a scene manifest gets one window scene before its
+	 * delegate runs, so the windows it creates have a scene to appear in. */
+	if (![self _usesScenes] && _defaultWindowScene == nil) {
+		UISceneConfiguration *configuration = [UISceneConfiguration configurationWithName:nil
+		                                                                      sessionRole:UIWindowSceneSessionRoleApplication];
+		UISceneSession *session = [[UISceneSession alloc] _initWithRole:UIWindowSceneSessionRoleApplication
+		                                                  configuration:configuration];
+		_defaultWindowScene = [[UIWindowScene alloc] initWithSession:session
+		                                           connectionOptions:[[UISceneConnectionOptions alloc] _initEmpty]];
+		[_openSessions addObject:session];
+		[_connectedScenes addObject:_defaultWindowScene];
+	}
 	if ([delegate respondsToSelector:@selector(application:willFinishLaunchingWithOptions:)])
 		[delegate application:self willFinishLaunchingWithOptions:nil];
 }
 
-- (void)applicationDidBecomeActive:(NSNotification *)notification
+- (void)_didFinishLaunching
 {
-	_uiApplicationState = UIApplicationStateActive;
-}
-
-- (void)applicationDidResignActive:(NSNotification *)notification
-{
-	_uiApplicationState = UIApplicationStateInactive;
-}
-
-- (void)applicationDidFinishLaunching:(NSNotification *)notification
-{
-	id<UIApplicationDelegate> delegate = [self delegate];
+	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(application:didFinishLaunchingWithOptions:)])
 		[delegate application:self didFinishLaunchingWithOptions:nil];
+	else if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)])
+		[delegate applicationDidFinishLaunching:self];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidFinishLaunchingNotification object:self];
+	if ([self _usesScenes])
+		[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication];
+	for (UIScene *scene in [_connectedScenes copy])
+		[scene _setActivationState:UISceneActivationStateForegroundInactive];
+	if ([UIMHApplication isActive])
+		[self _didBecomeActive];
 }
 
-- (void)applicationWillTerminate:(NSNotification *)notification
+/* With a scene manifest the scene delegates receive the activation changes and
+ * the application delegate's methods for them are not called. */
+- (void)_didBecomeActive
 {
-	id<UIApplicationDelegate> delegate = [self delegate];
+	if (_applicationState == UIApplicationStateActive)
+		return;
+	BOOL wasBackground = _applicationState == UIApplicationStateBackground;
+	id<UIApplicationDelegate> delegate = _delegate;
+	BOOL scenes = [self _usesScenes];
+	if (wasBackground) {
+		if (!scenes && [delegate respondsToSelector:@selector(applicationWillEnterForeground:)])
+			[delegate applicationWillEnterForeground:self];
+		[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillEnterForegroundNotification object:self];
+	}
+	_applicationState = UIApplicationStateActive;
+	for (UIScene *scene in [_connectedScenes copy])
+		[scene _setActivationState:UISceneActivationStateForegroundActive];
+	if (!scenes && [delegate respondsToSelector:@selector(applicationDidBecomeActive:)])
+		[delegate applicationDidBecomeActive:self];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidBecomeActiveNotification object:self];
+}
+
+- (void)_willResignActive
+{
+	if (_applicationState != UIApplicationStateActive)
+		return;
+	id<UIApplicationDelegate> delegate = _delegate;
+	if (![self _usesScenes] && [delegate respondsToSelector:@selector(applicationWillResignActive:)])
+		[delegate applicationWillResignActive:self];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillResignActiveNotification object:self];
+	for (UIScene *scene in [_connectedScenes copy])
+		[scene _setActivationState:UISceneActivationStateForegroundInactive];
+	_applicationState = UIApplicationStateInactive;
+}
+
+- (void)_didEnterBackground
+{
+	[self _willResignActive];
+	if (_applicationState == UIApplicationStateBackground)
+		return;
+	_applicationState = UIApplicationStateBackground;
+	for (UIScene *scene in [_connectedScenes copy])
+		[scene _setActivationState:UISceneActivationStateBackground];
+	id<UIApplicationDelegate> delegate = _delegate;
+	if (![self _usesScenes] && [delegate respondsToSelector:@selector(applicationDidEnterBackground:)])
+		[delegate applicationDidEnterBackground:self];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidEnterBackgroundNotification object:self];
+}
+
+- (void)_willTerminate
+{
+	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(applicationWillTerminate:)])
 		[delegate applicationWillTerminate:self];
+	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationWillTerminateNotification object:self];
 }
 
-/* Terminate when the run loop asks, instead of falling through to AppKit's
- * last-window handling. */
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
+- (void)_setOwnedDelegate:(id<UIApplicationDelegate>)delegate
 {
-	return NSTerminateNow;
+	_ownedDelegate = delegate;
+	_delegate = delegate;
 }
 
 @end
 
+@implementation UIApplicationLifecycle
+
+- (void)applicationWillFinishLaunching { [[UIApplication sharedApplication] _willFinishLaunching]; }
+- (void)applicationDidFinishLaunching { [[UIApplication sharedApplication] _didFinishLaunching]; }
+- (void)applicationDidBecomeActive { [[UIApplication sharedApplication] _didBecomeActive]; }
+- (void)applicationWillResignActive { [[UIApplication sharedApplication] _willResignActive]; }
+/* A hidden Mac application is treated as being in the background. */
+- (void)applicationDidHide { [[UIApplication sharedApplication] _didEnterBackground]; }
+- (void)applicationWillUnhide { }
+- (void)applicationWillTerminate { [[UIApplication sharedApplication] _willTerminate]; }
+
+- (void)applicationShouldReopen
+{
+	for (UIWindow *window in [[UIApplication sharedApplication] windows])
+		if ([window isKeyWindow])
+			[window makeKeyAndVisible];
+}
+
+@end
+
+/* The application object is an instance of principalClassName (UIApplication
+ * when nil) and the delegate an instance of delegateClassName.  Never
+ * returns. */
 int UIApplicationMain(int argc, char *argv[], NSString *principalClassName, NSString *delegateClassName)
 {
-	/* iOS ignores these; the delegate is instantiated by name instead. */
-	(void)argc;
-	(void)argv;
-	(void)principalClassName;
-
 	@autoreleasepool {
-		[NSApplication sharedApplication];
-
-		UIApplication *application = [UIApplication sharedApplication];
-		[NSApp setDelegate:application];
+		Class applicationClass = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
+		if (applicationClass == Nil || ![applicationClass isSubclassOfClass:[UIApplication class]])
+			applicationClass = [UIApplication class];
+		if (sSharedApplication == nil)
+			sSharedApplication = [[applicationClass alloc] init];
+		UIApplication *application = sSharedApplication;
 
 		if (delegateClassName != nil) {
 			Class delegateClass = NSClassFromString(delegateClassName);
-			if (delegateClass != Nil) {
-				id delegate = [[delegateClass alloc] init];
-				sDelegateStorage = delegate;
-				application.delegate = delegate;
-			}
+			if (delegateClass != Nil)
+				[application _setOwnedDelegate:[[delegateClass alloc] init]];
 		}
 
-		[NSApp run];
+		[UIMHApplication runWithClient:[[UIApplicationLifecycle alloc] init]];
 	}
-	return 0;
+	exit(0);
 }
