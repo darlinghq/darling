@@ -35,6 +35,7 @@ add_framework(vImage
         src/vImageHistogram.c
         src/vImageDepth.c
         src/vImageChannels.c
+        src/vImageColorSpace.c
         src/vImageLookupTable.c
         src/vImageFloodFill.c
         src/vImagePackedPlanar.c
