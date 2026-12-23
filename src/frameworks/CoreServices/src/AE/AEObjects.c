@@ -249,8 +249,10 @@ static OSErr finishParts(OSErr err, AEDesc* record, DescType type, AEDesc* first
 	else
 		AEDisposeDesc(record);
 	if (disposeInputs) {
-		AEDisposeDesc(first);
-		AEDisposeDesc(second);
+		if (first != NULL)
+			AEDisposeDesc(first);
+		if (second != NULL)
+			AEDisposeDesc(second);
 	}
 	if (result != NULL && (err == noErr || (result != first && result != second)))
 		*result = *record;
@@ -262,27 +264,29 @@ OSErr CreateOffsetDescriptor(long theOffset, AEDesc* theDescriptor)
 	if (theDescriptor == NULL)
 		return paramErr;
 	AEInitializeDesc(theDescriptor);
+	// QUIRK: an offset that 32 bits cannot hold is cut to 32 bits without an error (black-box test on macOS
+	// 10.14.4 and 26.7.3, tier 2). Test: tests/src/ae_create_descriptors.c
 	SInt32 offset = (SInt32) theOffset;
-	// our choice: the documentation names no error for an offset that 32 bits cannot hold
-	if (offset != theOffset)
-		return paramErr;
 	return AECreateDesc(typeSInt32, &offset, sizeof(offset), theDescriptor);
 }
 
 // A record that holds two descriptors, as comparison and range descriptors do
+// QUIRK: a NULL operand is not refused; the record is made without its key. The comparison operator and the
+// logical operator are enumerations, and logical terms need not be a list. Black-box test on macOS 10.14.4 and
+// 26.7.3 (tier 2). Test: tests/src/ae_create_descriptors.c
 static OSErr createPair(AEKeyword firstKey, AEDesc* first, AEKeyword secondKey, AEDesc* second,
 	const DescType* comparisonOperator, DescType type, Boolean disposeInputs, AEDesc* result)
 {
 	OSErr err = paramErr;
 	AEDesc record;
 	AEInitializeDesc(&record);
-	if (first != NULL && second != NULL && result != NULL) {
+	if (result != NULL) {
 		err = AECreateList(NULL, 0, true, &record);
 		if (err == noErr && comparisonOperator != NULL)
-			err = AEPutParamPtr(&record, keyAECompOperator, typeType, comparisonOperator, sizeof(*comparisonOperator));
-		if (err == noErr)
+			err = AEPutParamPtr(&record, keyAECompOperator, typeEnumerated, comparisonOperator, sizeof(*comparisonOperator));
+		if (err == noErr && first != NULL)
 			err = AEPutParamDesc(&record, firstKey, first);
-		if (err == noErr)
+		if (err == noErr && second != NULL)
 			err = AEPutParamDesc(&record, secondKey, second);
 	}
 	return finishParts(err, &record, type, first, second, disposeInputs, result);
@@ -307,16 +311,11 @@ OSErr CreateLogicalDescriptor(AEDescList* theLogicalTerms, DescType theLogicOper
 	OSErr err = paramErr;
 	AEDesc record;
 	AEInitializeDesc(&record);
-	if (theLogicalTerms != NULL && theDescriptor != NULL) {
-		long count;
-		err = AECountItems(theLogicalTerms, &count);
-		if (err == noErr && AECheckIsRecord(theLogicalTerms))
-			err = errAEWrongDataType;
-		if (err == noErr)
-			err = AECreateList(NULL, 0, true, &record);
+	if (theDescriptor != NULL) {
+		err = AECreateList(NULL, 0, true, &record);
 		if (err == noErr)
 			err = AEPutParamPtr(&record, keyAELogicalOperator, typeEnumerated, &theLogicOperator, sizeof(theLogicOperator));
-		if (err == noErr)
+		if (err == noErr && theLogicalTerms != NULL)
 			err = AEPutParamDesc(&record, keyAELogicalTerms, theLogicalTerms);
 	}
 	return finishParts(err, &record, typeLogicalDescriptor, theLogicalTerms, NULL, disposeInputs, theDescriptor);

@@ -1,4 +1,4 @@
-// CFLAGS: -framework CoreServices
+// CFLAGS: -DDARLING=1 -framework CoreServices
 // AE: CreateOffsetDescriptor, CreateCompDescriptor, CreateLogicalDescriptor and CreateRangeDescriptor. Contract:
 // Inside Macintosh: Interapplication Communication ch. 6 (descriptor types and keywords, disposeInputs).
 #include <CoreServices/CoreServices.h>
@@ -51,7 +51,7 @@ int main(void)
 	AEDisposeDesc(&first);
 	AEDisposeDesc(&second);
 	CHECK(comparison.descriptorType == typeCompDescriptor && items(&comparison) == 3);
-	CHECK(paramIs(&comparison, keyAECompOperator, typeType, kAEEquals));
+	CHECK(paramIs(&comparison, keyAECompOperator, typeEnumerated, kAEEquals));
 	CHECK(paramIs(&comparison, keyAEObject1, typeSInt32, 1));
 	CHECK(paramIs(&comparison, keyAEObject2, typeSInt32, 2));
 
@@ -81,24 +81,34 @@ int main(void)
 	AEDisposeDesc(&logical);
 	AEDisposeDesc(&comparison);
 
-	// a missing operand is refused, and disposeInputs still takes the other one
+	// a missing operand is not refused: the record is made without it, and disposeInputs takes the other one
 	first = number(5);
-	CHECK(CreateRangeDescriptor(&first, NULL, true, &range) == paramErr);
-	CHECK(first.descriptorType == typeNull && range.descriptorType == typeNull);
+	CHECK(CreateRangeDescriptor(&first, NULL, true, &range) == noErr);
+	CHECK(first.descriptorType == typeNull && range.descriptorType == typeRangeDescriptor && items(&range) == 1);
+	AEDisposeDesc(&range);
+	CHECK(CreateCompDescriptor(kAEEquals, NULL, NULL, true, &comparison) == noErr);
+	CHECK(comparison.descriptorType == typeCompDescriptor && items(&comparison) == 1);
+	AEDisposeDesc(&comparison);
+	CHECK(CreateLogicalDescriptor(NULL, kAEAND, false, &logical) == noErr);
+	CHECK(logical.descriptorType == typeLogicalDescriptor && items(&logical) == 1);
+	AEDisposeDesc(&logical);
 
-	// missing arguments
+	// missing results (Darling only)
 	first = number(6);
 	second = number(7);
+#ifdef DARLING
 	CHECK(CreateOffsetDescriptor(1, NULL) == paramErr);
-	CHECK(CreateCompDescriptor(kAEEquals, NULL, &second, false, &comparison) == paramErr);
-	CHECK(CreateCompDescriptor(kAEEquals, &first, NULL, false, &comparison) == paramErr);
 	CHECK(CreateCompDescriptor(kAEEquals, &first, &second, false, NULL) == paramErr);
 	CHECK(CreateRangeDescriptor(&first, &second, false, NULL) == paramErr);
-	CHECK(CreateLogicalDescriptor(NULL, kAEAND, false, &logical) == paramErr && logical.descriptorType == typeNull);
 	CHECK(first.descriptorType == typeSInt32 && second.descriptorType == typeSInt32);
 	CHECK(CreateCompDescriptor(kAEEquals, &first, &second, true, NULL) == paramErr);
 	CHECK(first.descriptorType == typeNull && second.descriptorType == typeNull);
+#else
+	AEDisposeDesc(&first);
+	AEDisposeDesc(&second);
+#endif
 
+#ifdef DARLING
 	// the result may be one of the inputs
 	first = number(8);
 	second = number(9);
@@ -110,18 +120,21 @@ int main(void)
 	CHECK(CreateLogicalDescriptor(&terms, kAEOR, true, &terms) == noErr);
 	CHECK(terms.descriptorType == typeLogicalDescriptor && items(&terms) == 2);
 	AEDisposeDesc(&terms);
+#endif
 
-	// logical terms that are not a list
+	// logical terms that are not a list are stored as they are
 	first = number(10);
-	CHECK(CreateLogicalDescriptor(&first, kAEAND, false, &logical) == errAEWrongDataType);
-	CHECK(logical.descriptorType == typeNull && first.descriptorType == typeSInt32);
-	CHECK(CreateLogicalDescriptor(&first, kAEAND, false, &first) == errAEWrongDataType);
+	CHECK(CreateLogicalDescriptor(&first, kAEAND, false, &logical) == noErr);
+	CHECK(logical.descriptorType == typeLogicalDescriptor && paramIs(&logical, keyAELogicalTerms, typeSInt32, 10));
 	CHECK(first.descriptorType == typeSInt32);
+	AEDisposeDesc(&logical);
 	AEDisposeDesc(&first);
 
 #if __LP64__
-	// an offset that 32 bits cannot hold
-	CHECK(CreateOffsetDescriptor(0x80000000L, &offset) == paramErr && offset.descriptorType == typeNull);
+	// an offset that 32 bits cannot hold is cut
+	CHECK(CreateOffsetDescriptor(0x80000000L, &offset) == noErr && offset.descriptorType == typeSInt32);
+	CHECK(AEGetDescData(&offset, &value, sizeof(value)) == noErr && value == (SInt32) 0x80000000u);
+	AEDisposeDesc(&offset);
 #endif
 
 	printf("%s\n", g_failures ? "FAILED" : "PASSED");
