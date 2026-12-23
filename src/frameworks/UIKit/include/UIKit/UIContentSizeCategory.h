@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define UIKIT_UICONTENTSIZECATEGORY_H
 
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKitDefines.h>
 
 // The user's preferred text size, as the content size category constants. Each constant is a string; the values
 // follow what third-party reports show for iOS (for example https://developer.apple.com/forums/thread/52543 and
@@ -42,5 +43,7 @@ extern UIContentSizeCategory const UIContentSizeCategoryAccessibilityExtraExtraE
 
 FOUNDATION_EXPORT NSNotificationName const UIContentSizeCategoryDidChangeNotification;
 FOUNDATION_EXPORT NSString *const UIContentSizeCategoryNewValueKey;
+UIKIT_EXTERN BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category);
+UIKIT_EXTERN NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs, UIContentSizeCategory rhs);
 
 #endif

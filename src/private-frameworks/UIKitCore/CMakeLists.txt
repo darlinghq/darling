@@ -112,6 +112,12 @@ add_framework(UIKitCore
         src/UIKitMemberAdditions.m
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
+        src/UIAccessibilityConstants.m
+        src/UIAccessibility.m
+        src/UIAccessibilityElements.m
+        src/UIAccessibilityControls.m
+        src/UIAccessibilityBridge.m
+        src/UILargeContentViewer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

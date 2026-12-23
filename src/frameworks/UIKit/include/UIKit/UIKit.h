@@ -159,5 +159,15 @@
 #import <UIKit/UICalendarView.h>
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
+#import <UIKit/UIAccessibilityConstants.h>
+#import <UIKit/UIAccessibility.h>
+#import <UIKit/UIAccessibilityContainer.h>
+#import <UIKit/UIAccessibilityIdentification.h>
+#import <UIKit/UIAccessibilityElement.h>
+#import <UIKit/UIAccessibilityCustomAction.h>
+#import <UIKit/UIAccessibilityCustomRotor.h>
+#import <UIKit/UIAccessibilityLocationDescriptor.h>
+#import <UIKit/UIAccessibilityAdditions.h>
+#import <UIKit/UILargeContentViewer.h>
 
 #endif /* UIKIT_UIKIT_H */
