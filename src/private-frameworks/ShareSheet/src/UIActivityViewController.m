@@ -42,6 +42,8 @@
 	if ((self = [super initWithNibName:nil bundle:nil])) {
 		_items = [activityItems copy];
 		_activities = [applicationActivities copy];
+		/* The default observed under Mac Catalyst (macOS 27.3). */
+		[self setModalPresentationStyle:UIModalPresentationPopover];
 	}
 	return self;
 }
