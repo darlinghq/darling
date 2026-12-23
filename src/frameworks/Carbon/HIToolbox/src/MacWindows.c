@@ -1280,8 +1280,11 @@ static OSStatus styleOfWindow(WindowClass cls, WindowAttributes attributes, uint
 	switch (cls)
 	{
 		case kAlertWindowClass:
-		case kMovableAlertWindowClass:
 		case kModalWindowClass:
+			// A modal window that cannot be moved has no title bar (dBoxProc; see also hasTitleBar())
+			flags |= kCGSWindowStyleFixedSize | kCGSWindowStyleBorderless;
+			break;
+		case kMovableAlertWindowClass:
 		case kMovableModalWindowClass:
 		case kSheetWindowClass:
 		case kSheetAlertWindowClass:
