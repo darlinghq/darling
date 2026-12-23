@@ -617,6 +617,7 @@ static const struct { OSType type; const char* paths[8]; } kStandardFolders[] = 
 	{ 0x63757372, { "~", "~", "~", "~", "~", "~", "~", "~" } }, // cusr
 	{ 0x6672616d, { "/System/Library/Frameworks", "/System/Library/Frameworks", "", "/Library/Frameworks", "/System/Library/Frameworks", "", "/System/Library/Frameworks", "/Library/Frameworks" } }, // fram
 	{ 0x75737273, { "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users" } }, // usrs
+	{ 0x666c6e74, { "", "", "~/Library/Caches/Cleanup At Startup", "", "", "", "", "" } }, // flnt
 	{ 0x636d6e75, { "/Library/Contextual Menu Items", "/Library/Contextual Menu Items", "", "/Library/Contextual Menu Items", "", "", "/Library/Contextual Menu Items", "/Library/Contextual Menu Items" } }, // cmnu
 };
 
