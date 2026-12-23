@@ -92,9 +92,11 @@ int main(void)
         [browser start];
         runUntil(^{ return (BOOL)(watcher->device != nil); });
 
+        // Devices may share a name (SANE's "test" backend has two): both lists are in the order of SANE, so the
+        // first of a name is the one that was added first.
         NSDictionary *first = nil;
         for (NSDictionary *each in devices) {
-            if ([[each objectForKey:(NSString *)kICAObjectNameKey] isEqualToString:watcher->device.name]) {
+            if (!first && [[each objectForKey:(NSString *)kICAObjectNameKey] isEqualToString:watcher->device.name]) {
                 first = each;
             }
         }
