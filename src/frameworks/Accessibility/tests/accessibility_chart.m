@@ -1,3 +1,4 @@
+// CFLAGS: -DDARLING=1 -framework Accessibility -framework Foundation
 /*
  This file is part of Darling.
 

@@ -133,10 +133,14 @@ static void AXSetAttributed(NSString **plain, NSAttributedString **attributed, N
 {
     self = [super init];
     if (self != nil) {
-        // Kept as passed, not copied, as macOS does.
+        // QUIRK: xValue is kept as passed, although the property is documented as copy. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
         _xValue = [xValue retain];
         _yValue = [yValue copy];
-        // nil stays nil, as on macOS, although the property is declared nonnull.
+        // QUIRK: without additional values the property is nil, although it is declared nonnull. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
         _additionalValues = [additionalValues copy];
         _label = [label copy];
     }
@@ -342,7 +346,9 @@ static void AXSetAttributed(NSString **plain, NSAttributedString **attributed, N
     self = [super init];
     if (self != nil) {
         _title = [title copy];
-        // The caller's array, not a copy, as macOS does.
+        // QUIRK: the caller's array is kept, although categoryOrder is documented as copy. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
         _categoryOrder = [categoryOrder retain];
     }
     return self;
