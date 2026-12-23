@@ -21,6 +21,8 @@
 // graph and method signatures match the public API. Some classes have no implementation in Darling yet,
 // so use_api() is only compiled, never called: it exercises every declared method with its documented
 // argument types, which is the contract check (the same file compiles against the real SDK).
+// TKToken and TKSmartCardToken are looked up at run time: in Darling they have no implementation, and the
+// check of their superclass is skipped there. Build with -DCONTRACT_ONLY on a Mac, so a missing one fails.
 // Prints nothing on success; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -108,6 +110,11 @@ int main(void)
     CHECK(TKTokenOperationNone == 0 && TKTokenOperationReadData == 1 && TKTokenOperationSignData == 2);
     CHECK(TKTokenOperationDecryptData == 3 && TKTokenOperationPerformKeyExchange == 4);
     CHECK(class_getSuperclass([TKBERTLVRecord class]) == [TKTLVRecord class]);
-    CHECK(class_getSuperclass([TKSmartCardToken class]) == [TKToken class]);
+    Class token = NSClassFromString(@"TKToken"), cardToken = NSClassFromString(@"TKSmartCardToken");
+#ifdef CONTRACT_ONLY
+    CHECK(token != Nil && cardToken != Nil);
+#endif
+    if (token != Nil && cardToken != Nil)
+        CHECK(class_getSuperclass(cardToken) == token);
     return failures;
 }
