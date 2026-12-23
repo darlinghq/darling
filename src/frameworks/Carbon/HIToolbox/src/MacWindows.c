@@ -4039,6 +4039,11 @@ OSStatus SetThemeWindowBackground(WindowRef window, ThemeBrush brush, Boolean up
 }
 #endif
 
+#ifndef __LP64__
+// The window whose paint or update event WaitNextEvent() offers to the handlers (the main thread's)
+static WindowRef g_eventManagerUpdate;
+#endif
+
 // The default handling of events for which a window's handlers did nothing
 static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, void* userData)
 {
@@ -4065,6 +4070,18 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 		case kEventWindowPaint:
 		case kEventWindowUpdate:
 			window->updatePending = false;
+#ifndef __LP64__
+			if (window == g_eventManagerUpdate)
+			{
+				// The program gets the update event unless a handler takes it (_HIWindowOfferUpdate). The paint event
+				// of a window that is shown is offered as an update event too, and then as a draw-content event.
+				if (GetEventKind(event) == kEventWindowPaint &&
+					(sendWindowEvent(window, kEventWindowUpdate) == noErr ||
+						sendWindowEvent(window, kEventWindowDrawContent) == noErr))
+					return noErr;
+				return eventNotHandledErr;
+			}
+#endif
 			if (window->compositing)
 			{
 				// The views of the window draw it
@@ -4090,6 +4107,8 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 		case kEventWindowDrawContent:
 			// What the handlers left to the standard handler: the controls of the window
 #ifndef __LP64__
+			if (window == g_eventManagerUpdate)
+				return eventNotHandledErr;
 			DrawControls(window);
 #endif
 			return noErr;
@@ -5960,6 +5979,30 @@ void _HIWindowSetClassic(WindowRef window)
 {
 	if (IsValidWindowPtr(window))
 		window->classic = true;
+}
+
+// QUIRK: a window of the Window Manager that has neither the standard handler nor the compositing attribute, whoever made
+// it, is updated through the Event Manager: its paint and update events go to the handlers first, and when none takes one
+// the program gets updateEvt from WaitNextEvent() for the window. Not documented. Evidence: black-box observation on Mac OS X
+// 10.14.4 i386 (tier 2): CreateNewWindow() windows with and without the standard handler, compositing, and handlers of
+// kEventWindowUpdate and kEventWindowDrawContent that did or did not take the event.
+// Test: test_quirk_update_event_of_carbon_windows in tests/src/classic_event_manager_carbon_updates.c
+Boolean _HIWindowUpdatesThroughEventManager(WindowRef window)
+{
+	return IsValidWindowPtr(window) && (window->classic ||
+		(!window->compositing && !(window->attributes & kWindowStandardHandlerAttribute)));
+}
+
+// Sends the paint or update event of such a window to its handlers; eventNotHandledErr when the program gets updateEvt
+OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event)
+{
+	WindowRef outer = g_eventManagerUpdate;
+	OSStatus status;
+
+	g_eventManagerUpdate = window;
+	status = SendEventToEventTarget(event, GetEventDispatcherTarget());
+	g_eventManagerUpdate = outer;
+	return status;
 }
 
 void _HIWindowUpdateReported(WindowRef window)
