@@ -18,7 +18,8 @@
 */
 
 // The exported string constants of the ICA API. The documentation gives no values; these are what the constants hold
-// on macOS 26.7.3 (black-box observation through dlsym), for the names that Mac OS X 10.14 exports from this library.
+// on Mac OS X 10.14.4 (black-box observation through dlsym), which exports all of these names; the ones that macOS
+// 26.7.3 still exports hold the same values there.
 // Test: tests/src/imagecapture_ica_scan.c
 
 #include <CoreFoundation/CoreFoundation.h>

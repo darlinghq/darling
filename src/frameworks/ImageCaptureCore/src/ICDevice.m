@@ -29,7 +29,8 @@ ICDeviceTransport const ICTransportTypeBluetooth = @"ICTransportTypeBluetooth";
 ICDeviceTransport const ICTransportTypeTCPIP = @"ICTransportTypeTCPIP";
 ICDeviceStatus const ICStatusNotificationKey = @"ICStatusNotificationKey";
 ICDeviceStatus const ICLocalizedStatusNotificationKey = @"ICLocalizedStatusNotificationKey";
-// The value is a guess: macOS 10.14.4 does not export the constant and the documentation gives no string.
+// macOS 10.14.4 does not export the constant and the documentation gives no string; the value is what macOS 26.7.3
+// reports (black-box observation).
 NSString* const ICErrorDomain = @"com.apple.ImageCaptureCore";
 
 NSError *ICError(ICReturnCode code, NSString *description)

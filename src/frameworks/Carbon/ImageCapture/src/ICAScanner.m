@@ -46,7 +46,8 @@ extern const CFStringRef kICAModelNameKey, kICAVendorNameKey;
 // QUIRK: the ICA headers and documentation do not name the keys of the dictionaries of ICAScannerGetParameters and
 // ICAScannerSetParameters. Evidence: observations of what Mac OS X's Image Capture exchanges with scanner device
 // modules, published by third parties (https://github.com/tthoma24/brscan-mac/blob/main/docs/ICA-PROTOCOL.md, other
-// open-source modules use the same names). That the client API carries the same dictionaries is an inference.
+// open-source modules use the same names). That the client API carries the same dictionaries is an inference,
+// approved by the maintainer.
 // Entries are TWAIN containers: { type, value } and for an enumeration the indices current and default.
 // Test: tests/src/imagecapture_ica_scan.c
 #define KEY_DEVICE @"device"
