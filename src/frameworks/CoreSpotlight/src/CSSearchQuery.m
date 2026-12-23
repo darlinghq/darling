@@ -363,7 +363,8 @@ void CSSortItemsByRank(NSMutableArray<CSSearchableItem *> *items)
     [_lock lock];
     if (_started) {
         [_lock unlock];
-        return;
+        // What macOS 26.7.3 raises for a second start.
+        [NSException raise:NSGenericException format:@"The query was already started"];
     }
     _started = YES;
     void (^foundHandler)(NSArray<CSSearchableItem *> *) = _foundItemsHandler ? Block_copy(_foundItemsHandler) : NULL;

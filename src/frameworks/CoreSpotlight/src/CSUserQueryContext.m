@@ -32,24 +32,17 @@
 // GUESS: the page speaks of the current object without saying which; each call returns a new one.
 + (CSUserQueryContext *)userQueryContext
 {
-    return [[[self alloc] init] autorelease];
+    CSUserQueryContext *context = [[[self alloc] init] autorelease];
+    // macOS 26.7.3 answers 100 here and 0 for a context made with -init.
+    context->_maxRankedResultCount = 100;
+    return context;
 }
 
 + (CSUserQueryContext *)userQueryContextWithCurrentSuggestion:(CSSuggestion *)currentSuggestion
 {
-    CSUserQueryContext *context = [[[self alloc] init] autorelease];
+    CSUserQueryContext *context = [self userQueryContext];
     context->_internal = [currentSuggestion copy];
     return context;
-}
-
-- (instancetype)init
-{
-    if ((self = [super init])) {
-        _enableRankedResults = YES;
-        // macOS SDK, CoreSpotlight/CSUserQuery.h: this one starts at 100, the other counts at 0.
-        _maxRankedResultCount = 100;
-    }
-    return self;
 }
 
 - (void)dealloc
@@ -95,8 +88,7 @@
     _maxSuggestionCount = [coder decodeIntegerForKey:@"maxSuggestionCount"];
     _maxRankedResultCount = [coder containsValueForKey:@"maxRankedResultCount"]
         ? [coder decodeIntegerForKey:@"maxRankedResultCount"] : 100;
-    _enableRankedResults = ![coder containsValueForKey:@"enableRankedResults"] ||
-                           [coder decodeBoolForKey:@"enableRankedResults"];
+    _enableRankedResults = [coder decodeBoolForKey:@"enableRankedResults"];
     _disableSemanticSearch = [coder decodeBoolForKey:@"disableSemanticSearch"];
     if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) ||
         (suggestion != nil && ![suggestion isKindOfClass:[CSSuggestion class]])) {
