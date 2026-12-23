@@ -27,6 +27,13 @@
 @implementation UIMHKeyEvent
 @end
 
+@implementation UIMHScrollEvent
+@end
+
+/* Points per line for a device that reports line deltas (a choice: AppKit
+ * documents only that such deltas are not in points). */
+static const CGFloat pointsPerScrollLine = 10;
+
 /* The native view that hosts the layer tree and turns AppKit input into the
  * bridge's event objects.  Flipped, so locations are top-left based. */
 @interface UIMHHostView : NSView
@@ -125,8 +132,19 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 - (void)scrollWheel:(NSEvent *)event
 {
 	UIMHHostWindow *owner = _owner;
-	CGPoint location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
-	[[owner client] hostWindow:owner scrollBy:CGPointMake([event deltaX], [event deltaY]) at:location];
+	id<UIMHHostWindowClient> client = [owner client];
+	if (client == nil)
+		return;
+	UIMHScrollEvent *scroll = [[UIMHScrollEvent alloc] init];
+	scroll.location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
+	scroll.precise = [event hasPreciseScrollingDeltas];
+	CGFloat scale = scroll.precise ? 1 : pointsPerScrollLine;
+	scroll.delta = CGPointMake([event scrollingDeltaX] * scale, [event scrollingDeltaY] * scale);
+	scroll.phase = (UIMHScrollPhase)[event phase];
+	scroll.momentumPhase = (UIMHScrollPhase)[event momentumPhase];
+	scroll.modifierFlags = modifierFlagsOf([event modifierFlags]);
+	scroll.timestamp = [event timestamp];
+	[client hostWindow:owner scrollEvent:scroll];
 }
 
 @end

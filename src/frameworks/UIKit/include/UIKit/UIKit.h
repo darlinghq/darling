@@ -48,6 +48,8 @@
 #import <UIKit/UIPasteboard.h>
 #import <UIKit/UILabel.h>
 #import <UIKit/UICollectionViewCompositionalLayout.h>
+#import <UIKit/UIDiffableDataSource.h>
+#import <UIKit/UIListContent.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIGraphicsContext.h>
 #import <UIKit/UIImage.h>
@@ -71,5 +73,9 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/UIScrollView.h>
+#import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UITableView.h>
+#import <UIKit/UICollectionView.h>
 
 #endif /* UIKIT_UIKIT_H */

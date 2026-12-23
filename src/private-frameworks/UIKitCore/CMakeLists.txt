@@ -55,6 +55,14 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
+        src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UIListContent.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
