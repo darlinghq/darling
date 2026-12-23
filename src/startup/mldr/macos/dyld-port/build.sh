@@ -101,22 +101,19 @@ rt_one() { # label kind src extra-flags...
 	clang "${RT_FLAGS[@]}" "${std[@]}" "$@" "${SYSINC[@]}" -MD -MF "$W/obj/$n.d" -c "$src" -o "$W/obj/$n.o" 2> "$W/obj/$n.err" || { echo "FAIL $label $src"; return 1; }
 }
 ABI="$EXT/libcxxabi"; UNW="$EXT/libunwind"; PLAT="$EXT/libplatform"
+. "$HERE/cxxrt-sources.sh"
 throttle() { while [ "$(jobs -r | wc -l)" -ge "$JOBS" ]; do sleep 0.2; done; }
 rt_all() {
 	for f in rt_libc rt_sys rt_mach; do throttle; rt_one rt c "$HERE/rt/$f.c" & done
 	for f in string_io getenv; do
 		throttle; rt_one plat c "$PLAT/src/simple/$f.c" -I"$W/shim" -I"$PLAT/internal" -I"$PLAT/private" -I"$PLAT/include" -I"$PLAT/src/string" & done
-	for f in abort_message cxa_aux_runtime cxa_default_handlers cxa_exception cxa_exception_storage cxa_guard cxa_handlers cxa_personality \
-		cxa_vector cxa_virtual fallback_malloc private_typeinfo stdlib_exception stdlib_new_delete stdlib_stdexcept stdlib_typeinfo; do
-		throttle; rt_one abi cxx "$ABI/src/$f.cpp" -frtti -fexceptions -I"$ABI/include" -I"$EXT/libcxx/src" -D__DARWIN_NON_CANCELABLE=1 -D_LIBCXXABI_BUILDING_LIBRARY=1 \
-			-D_LIBCPP_BUILDING_LIBRARY=1 -D_LIBCXXABI_HAS_NO_THREADS=1 -D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION=1 -D_LIBCPP_DARLING_NO_GCC_EMPTY_STRING_CHECK=1 &
+	for f in "${CXXRT_ABI_SRCS[@]}"; do
+		throttle; rt_one abi cxx "$ABI/src/$f.cpp" "${CXXRT_ABI_FLAGS[@]}" -D_LIBCXXABI_HAS_NO_THREADS=1 &
 	done
-	throttle; rt_one cxx cxx "$EXT/libcxx/src/stdexcept.cpp" -frtti -fexceptions -I"$EXT/libcxx/src" -I"$ABI/include" -D_LIBCPP_BUILDING_LIBRARY=1 -DLIBCXX_BUILDING_LIBCXXABI=1 \
-		-D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION=1 -D_LIBCPP_DARLING_NO_GCC_EMPTY_STRING_CHECK=1 &
-	for f in libunwind.cpp Unwind-EHABI.cpp Unwind_AppleExtras.cpp UnwindLevel1.c UnwindLevel1-gcc-ext.c Unwind-sjlj.c UnwindRegistersRestore.S UnwindRegistersSave.S; do
+	throttle; rt_one cxx cxx "$EXT/libcxx/src/stdexcept.cpp" "${CXXRT_STDEXCEPT_FLAGS[@]}" &
+	for f in "${CXXRT_UNW_SRCS[@]}"; do
 		local k=cxx; case "$f" in *.c) k=c ;; *.S) k=S ;; esac
-		throttle; rt_one unw "$k" "$UNW/libunwind/src/$f" -fno-rtti -fno-exceptions -funwind-tables -D_LIBUNWIND_HAS_NO_THREADS=1 -D_LIBUNWIND_IS_NATIVE_ONLY -DNDEBUG=1 -D__DARWIN_UNIX03 \
-			-I"$UNW/libunwind/src" -I"$UNW/libunwind/include" -I"$UNW/darling/include" &
+		throttle; rt_one unw "$k" "$UNW/libunwind/src/$f" "${CXXRT_UNW_FLAGS[@]}" -D_LIBUNWIND_HAS_NO_THREADS=1 &
 	done
 	wait
 }
