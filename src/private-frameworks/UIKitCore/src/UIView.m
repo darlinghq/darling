@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import "UIKitCoreAppearancePrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -312,6 +313,10 @@ static BOOL overridesDrawRect(Class cls)
 {
 	if ([self isFirstResponder] && [self window] == nil)
 		[self resignFirstResponder];
+	if ([self window] != nil) {
+		_UIKitApplyAppearance(self);
+		[self _traitsMayHaveChanged];
+	}
 	[self didMoveToWindow];
 	for (UIView *subview in [_subviews copy])
 		[subview _propagateDidMoveToWindow];
@@ -661,7 +666,7 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (void)setBackgroundColor:(UIColor *)color
 {
 	_backgroundColor = [color copy];
-	[_layer setBackgroundColor:[color CGColor]];
+	[_layer setBackgroundColor:[[color resolvedColorWithTraitCollection:[self traitCollection]] CGColor]];
 }
 
 /* The tint color is inherited from the superview; the system default is a
@@ -717,6 +722,8 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	if (layer != _layer || !_drawsContent)
 		return;
 	CGRect bounds = [_layer bounds];
+	UITraitCollection *previousTraits = [UITraitCollection currentTraitCollection];
+	[UITraitCollection setCurrentTraitCollection:[self traitCollection]];
 	UIGraphicsPushContext(context);
 	CGContextSaveGState(context);
 	if (_clearsContextBeforeDrawing)
@@ -724,6 +731,7 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	[self drawRect:bounds];
 	CGContextRestoreGState(context);
 	UIGraphicsPopContext();
+	[UITraitCollection setCurrentTraitCollection:previousTraits];
 }
 
 /* A view's property changes are animated inside animation blocks only. */
