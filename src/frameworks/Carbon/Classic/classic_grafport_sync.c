@@ -182,15 +182,19 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 			classic_gp_put_rect(e->bits_taken + 6, r);
 		}
 		e->base.pix_bounds = r;
-		if (e->aux && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)
+		if (e->vis_rgn && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)
 			&& (e->base.port_rect.top - old_pr.top) == (r.top - old_pb.top)
 			&& (r.left != old_pb.left || r.top != old_pb.top)) {
-			struct classic_qd_rect vr = classic_gp_get_rect(e->aux + 10);
+			uint8_t *rgn = classic_grafport_region(gp, e->vis_rgn);
 			int16_t dh = (int16_t)(r.left - old_pb.left), dv = (int16_t)(r.top - old_pb.top);
 
-			classic_gp_put_rect(e->aux + 10, (struct classic_qd_rect){
-				(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
-				(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+			if (rgn) {
+				struct classic_qd_rect vr = classic_gp_get_rect(rgn + 2);
+
+				classic_grafport_set_region(gp, e->vis_rgn, (struct classic_qd_rect){
+					(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
+					(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+			}
 		}
 	}
 	SYNC_PT(CLASSIC_GP_PNLOC, pn_loc, get_pen_location, set_pen_location);
