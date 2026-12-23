@@ -968,6 +968,20 @@ VIMAGE_PF vImage_Error vImagePNGDecompressionFilter(const vImage_Buffer *buffer,
     vImagePixelCount scanlineCount, uint32_t bitsPerPixel, uint32_t filterMethodNumber, uint32_t filterType,
     vImage_Flags flags);
 
+// Copies to and from Core Video pixel buffers (vImageCVPixelBuffer.c). The first two point `buffers` at the planes of
+// a locked pixel buffer and need kvImageNoAllocate. After an error other than a NULL argument the last one leaves
+// buffer->data NULL.
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyFromCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyToCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_CopyToCVPixelBuffer(const vImage_Buffer *buffer,
+    const vImage_CGImageFormat *bufferFormat, CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat,
+    const CGFloat *backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitWithCVPixelBuffer(vImage_Buffer *buffer, vImage_CGImageFormat *desiredFormat,
+    CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat, const CGFloat *backgroundColor,
+    vImage_Flags flags);
+
 // ---- Planar, 888 and 8888 reordering (vImagePacked.c)
 VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
     const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
