@@ -227,6 +227,8 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	if (DARLING_ARCHS_64BIT)
+		# The implementation behind the iOSSupport UIKit umbrella.
+		darling_add_unit(pfw-UIKitCore UIKitCore)
 		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
 	endif()
 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
