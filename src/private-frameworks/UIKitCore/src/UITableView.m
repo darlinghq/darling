@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitScrolling.h"
+#import "UIKitListsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 
 const CGFloat UITableViewAutomaticDimension = -1;
@@ -66,6 +66,7 @@ static UITableView *tableOf(UIView *view)
 
 @synthesize reuseIdentifier = _reuseIdentifier;
 @synthesize selectionStyle = _selectionStyle;
+- (UITableViewCellStyle)_cellStyle { return _style; }
 @synthesize selected = _selected;
 @synthesize highlighted = _highlighted;
 @synthesize accessoryType = _accessoryType;
@@ -185,6 +186,7 @@ static UITableView *tableOf(UIView *view)
 	}
 	[_textLabel setHighlighted:marked];
 	[_detailTextLabel setHighlighted:marked];
+	[self _setNeedsUpdateConfiguration];
 }
 
 - (void)setSelected:(BOOL)selected { [self setSelected:selected animated:NO]; }
@@ -337,6 +339,8 @@ static UITableView *tableOf(UIView *view)
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
 	UITableView *table = tableOf(self);
+	[self _updateConfigurationIfNeeded];
+	_UIKitLayoutBackground(self);
 	UIView *accessory = _accessoryLabel;
 	if (accessory != nil && _accessoryType >= UITableViewCellAccessoryDetailDisclosureButton
 	    && _accessoryType != UITableViewCellAccessoryCheckmark
@@ -436,6 +440,8 @@ static UITableView *tableOf(UIView *view)
 	CGRect bounds = [self bounds];
 	[_backgroundView setFrame:bounds];
 	[_contentView setFrame:bounds];
+	_UIKitLayoutBackground(self);
+	[self _updateConfigurationIfNeeded];
 	[_textLabel setFrame:CGRectInset([_contentView bounds], cellMargin, 0)];
 }
 
