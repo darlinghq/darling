@@ -3,116 +3,84 @@
  */
 
 #include <Accelerate/vImage.h>
-#include <limits.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "vImageFilter.h"
+
+// A fused multiply-add would change the positions.
+#pragma STDC FP_CONTRACT OFF
+
+// One filter serves every pixel type, so it holds the weights twice: as floats, [phases][count], then in Q14,
+// [phases][taps]. The caller may own the memory, so the object holds no pointer.
 struct vImageResamplingFilter {
-    double scale;
-    size_t extent;
-    size_t taps;
-    size_t phases;
-    float weights[];
+    double inverse; // source pixels per output pixel
+    Kernel kernel;  // the fixed point layout, without its weights
+    Weight weights[];
 };
 
-static size_t filterLayout(float scale, float width, struct vImageResamplingFilter *result)
-{
-    if (!isfinite(scale) || !isfinite(width) || scale <= 0 || width <= 0)
-        return 0;
-
-    double samplingScale = fmin(scale, 1);
-    double extent = ceil(width / samplingScale);
-    if (extent > INT_MAX / 2)
-        return 0;
-    size_t taps = (size_t)extent * 2 + 1;
-    // At most 1/64 of a unit between phases in the callback's coordinate space.
-    size_t phases = (size_t)ceil(64 * samplingScale);
-    if (taps > (SIZE_MAX - sizeof(*result)) / sizeof(float) / phases)
-        return 0;
-    if (result) {
-        result->scale = scale;
-        result->extent = (size_t)extent;
-        result->taps = taps;
-        result->phases = phases;
-    }
-    return sizeof(*result) + taps * phases * sizeof(float);
-}
-
-static float defaultKernelWidth(vImage_Flags flags)
-{
+static float default_radius(vImage_Flags flags) {
     return flags & kvImageHighQualityResampling ? 5 : 3;
 }
 
-static void lanczos(const float *positions, float *weights, unsigned long count, void *userData);
-
-size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel, float kernelWidth, vImage_Flags flags)
-{
-    return filterLayout(scale, kernel ? kernelWidth : defaultKernelWidth(flags), NULL);
+// The size of the filter object, or 0 if there can be none.
+static size_t filter_layout(float scale, float radius, Kernel *kernel) {
+    if (!isfinite(scale) || !isfinite(radius) || scale <= 0 || radius <= 0)
+        return 0;
+    if (!layout_kernel(kernel, scale, radius, true))
+        return 0;
+    kernel->weights = NULL;
+    const size_t row = kernel->count + kernel->taps, header = sizeof(struct vImageResamplingFilter);
+    if (row > (SIZE_MAX - header) / sizeof(Weight) / kernel->phases)
+        return 0;
+    return header + row * kernel->phases * sizeof(Weight);
 }
 
+size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel, float kernelWidth,
+                                     vImage_Flags flags) {
+    Kernel layout;
+    return filter_layout(scale, kernel ? kernelWidth : default_radius(flags), &layout);
+}
+
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probes G-XM70 and G-XM74).
+// The caller's function is called once per phase, in order, and its weights are used as they are: they are not
+// normalised. In fixed point, though, the weights of a phase are made to add up to 1.
 vImage_Error vImageNewResamplingFilterForFunctionUsingBuffer(ResamplingFilter filter, float scale,
-                                                            vImageResamplingKernel kernel, float kernelWidth,
-                                                            void *userData, vImage_Flags flags)
-{
+                                                            vImageResamplingKernel function, float kernelWidth,
+                                                            void *userData, vImage_Flags flags) {
     if (!filter)
         return kvImageNullPointerArgument;
-    if (!kernel) {
-        kernel = lanczos;
-        kernelWidth = defaultKernelWidth(flags);
-        userData = &kernelWidth;
-    }
-    if (!filterLayout(scale, kernelWidth, filter))
+    const float radius = function ? kernelWidth : default_radius(flags);
+    Kernel kernel;
+    if (!filter_layout(scale, radius, &kernel))
         return kvImageInvalidParameter;
-
-    float *positions = malloc(filter->taps * sizeof(*positions));
-    if (!positions)
+    float *x = malloc(2 * kernel.count * sizeof(*x));
+    if (!x)
         return kvImageMemoryAllocationError;
-    double samplingScale = fmin(scale, 1);
-    for (size_t phase = 0; phase < filter->phases; ++phase) {
-        double fraction = (double)phase / filter->phases;
-        float *weights = filter->weights + phase * filter->taps;
-        for (size_t tap = 0; tap < filter->taps; ++tap)
-            positions[tap] = ((double)tap - filter->extent - fraction) * samplingScale;
-        kernel(positions, weights, filter->taps, userData);
 
-        double total = 0;
-        for (size_t tap = 0; tap < filter->taps; ++tap) {
-            if (fabsf(positions[tap]) > kernelWidth || !isfinite(weights[tap]))
-                weights[tap] = 0;
-            total += weights[tap];
-        }
-        if (total != 0) {
-            for (size_t tap = 0; tap < filter->taps; ++tap)
-                weights[tap] /= total;
-        }
+    float *row = x + kernel.count;
+    filter->inverse = 1.0 / (double)scale;
+    filter->kernel = kernel;
+    Weight *fixed = filter->weights + kernel.phases * kernel.count;
+    for (unsigned phase = 0; phase < kernel.phases; ++phase) {
+        kernel_positions(&kernel, scale, phase, x);
+        if (function)
+            function(x, row, kernel.count, userData);
+        else
+            default_weights(x, row, kernel.count, radius);
+        memcpy(filter->weights + phase * kernel.count, row, kernel.count * sizeof(*row));
+        quantise(row, kernel.count, fixed + phase * kernel.taps, kernel.taps);
     }
-    free(positions);
+    free(x);
     return kvImageNoError;
 }
 
-static void lanczos(const float *positions, float *weights, unsigned long count, void *userData)
-{
-    const double radius = *(const float *)userData;
-    const double pi = 3.14159265358979323846;
-    for (unsigned long i = 0; i < count; ++i) {
-        double x = fabs(positions[i]);
-        if (x == 0)
-            weights[i] = 1;
-        else if (x >= radius || x == floor(x))
-            weights[i] = 0;
-        else {
-            double angle = pi * x;
-            double window = angle / radius;
-            weights[i] = sin(angle) / angle * sin(window) / window;
-        }
-    }
-}
-
-ResamplingFilter vImageNewResamplingFilter(float scale, vImage_Flags flags)
-{
+ResamplingFilter vImageNewResamplingFilter(float scale, vImage_Flags flags) {
     size_t size = vImageGetResamplingFilterSize(scale, NULL, 0, flags);
     ResamplingFilter filter = size ? malloc(size) : NULL;
     if (filter && vImageNewResamplingFilterForFunctionUsingBuffer(filter, scale, NULL, 0, NULL, flags)) {
@@ -122,133 +90,146 @@ ResamplingFilter vImageNewResamplingFilter(float scale, vImage_Flags flags)
     return filter;
 }
 
-void vImageDestroyResamplingFilter(ResamplingFilter filter)
-{
+void vImageDestroyResamplingFilter(ResamplingFilter filter) {
     free(filter);
 }
 
-vImagePixelCount vImageGetResamplingFilterExtent(ResamplingFilter filter, vImage_Flags flags)
-{
+vImagePixelCount vImageGetResamplingFilterExtent(ResamplingFilter filter, vImage_Flags flags) {
     (void)flags;
-    return filter ? filter->extent : 0;
+    return filter ? filter->kernel.count / 2 : 0;
 }
 
-static bool validRows(const vImage_Buffer *buffer)
-{
-    return buffer->width <= SIZE_MAX / 4 && buffer->rowBytes >= buffer->width * 4 &&
-           buffer->height - 1 <= (SIZE_MAX - buffer->width * 4) / buffer->rowBytes;
+// count positions from `origin`, a place in the source in pixels. Before and after the source every position reads
+// the same pixels, so far from it they are all set to one place; that also keeps them within 64 bits.
+static void line_positions(const Kernel *kernel, double origin, double inverse, int64_t half, size_t length,
+                           size_t count, int64_t *position) {
+    const double one = 4294967296.0, limit = (double)MAX_SIDE;
+    const int64_t end = (int64_t)(length + kernel->taps);
+    if (origin < -limit) {
+        const size_t far = (size_t)fmin((double)count, ceil((-limit - origin) / inverse));
+        for (size_t j = 0; j < far; ++j)
+            *position++ = -end * kernel->phases;
+        count -= far;
+        origin += (double)far * inverse;
+    }
+    const double start = floor(fmin(fmax(origin - kernel->offset, -limit), limit) * one), step = floor(inverse * one);
+    size_t inside = 0;
+    if (start < (double)end * one)
+        inside = step < 1 ? count : (size_t)fmin((double)count, floor(((double)end * one - start) / step) + 1);
+    step_positions(kernel, (int64_t)start, inverse, half, 0, inside, position);
+    for (size_t j = inside; j < count; ++j)
+        position[j] = end * kernel->phases;
 }
 
-static void sample(const uint8_t *line, size_t step, size_t length, double position, ResamplingFilter filter,
-                   const uint8_t *background, bool extend, uint8_t *output)
-{
-    if (position < -(double)filter->extent - 1 || position >= (double)length + filter->extent + 1) {
-        const uint8_t *pixel = background;
-        if (extend)
-            pixel = position < 0 ? line : line + (length - 1) * step;
-        memcpy(output, pixel, 4);
-        return;
+// Shears lines of `length` pixels into dest. See shear() for the rules.
+static vImage_Error shear_lines(Lines from, size_t length, size_t firstPixel, const vImage_Buffer *dest,
+                                double translate, double slope, ResamplingFilter filter, const void *background,
+                                vImage_Flags flags, PixelFormat format, bool vertical) {
+    static const uint8_t clear[16];
+    const size_t lines = vertical ? dest->width : dest->height, count = vertical ? dest->height : dest->width;
+    int64_t *position = count > SIZE_MAX / sizeof(*position) ? NULL : malloc(count * sizeof(*position));
+    if (!position)
+        return kvImageMemoryAllocationError;
+    Kernel kernel = filter->kernel;
+    kernel.weights = filter->weights;
+    if (format.type >= SAMPLE_16F)
+        kernel.taps = kernel.count;
+    else
+        kernel.weights += kernel.phases * kernel.count;
+    Lines to = image_lines(dest->data, dest->rowBytes, format.bytes, vertical);
+    const uint8_t *outside = flags & kvImageEdgeExtend && length ? NULL : background ? background : clear;
+    const bool rounded = !vertical || (slope != 0 && format.type == SAMPLE_8 && format.channels == 4);
+    const int64_t half = rounded ? INT64_C(1) << 31 : 0;
+    for (size_t i = 0; i < lines; ++i, from.data += from.stride, to.data += to.stride) {
+        const double move = translate + slope * ((double)(vertical ? i : lines - 1 - i) + 0.5);
+        const double origin = vertical ?
+            (0.5 - (double)count + move) * filter->inverse + (double)firstPixel + (double)count - 0.5 :
+            (0.5 - move) * filter->inverse + (double)firstPixel - 0.5;
+        line_positions(&kernel, origin, filter->inverse, half, length, count, position);
+        resample(&kernel, format, from, length, to, position, count, 1, outside);
     }
-
-    double integer = floor(position);
-    size_t phase = (size_t)((position - integer) * filter->phases + 0.5);
-    if (phase == filter->phases) {
-        phase = 0;
-        integer += 1;
-    }
-    int64_t index = (int64_t)integer - (int64_t)filter->extent;
-    const float *weights = filter->weights + phase * filter->taps;
-    double channels[4] = {0};
-    for (size_t tap = 0; tap < filter->taps; ++tap, ++index) {
-        if (weights[tap] == 0)
-            continue;
-        const uint8_t *pixel = background;
-        if (index >= 0 && (uint64_t)index < length)
-            pixel = line + (size_t)index * step;
-        else if (extend)
-            pixel = index < 0 ? line : line + (length - 1) * step;
-        for (unsigned c = 0; c < 4; ++c)
-            channels[c] += pixel[c] * (double)weights[tap];
-    }
-    for (unsigned c = 0; c < 4; ++c)
-        output[c] = (uint8_t)fmin(255, fmax(0, floor(channels[c] + 0.5)));
-}
-
-static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, size_t offsetX, size_t offsetY,
-                          float translate, float slope, ResamplingFilter filter, const Pixel_8888 backColor,
-                          vImage_Flags flags, bool vertical)
-{
-    static const Pixel_8888 clear = {0};
-    if (!src || !dest)
-        return kvImageNullPointerArgument;
-    if (dest->width == 0 || dest->height == 0)
-        return kvImageNoError;
-    if (!src->data || !dest->data)
-        return kvImageNullPointerArgument;
-    if (src->width == 0 || src->height == 0 || !isfinite(translate) || !isfinite(slope))
-        return kvImageInvalidParameter;
-    if (!validRows(src) || !validRows(dest))
-        return kvImageInvalidRowBytes;
-    if (src->data == dest->data)
-        return kvImageOutOfPlaceOperationRequired;
-
-    size_t lines = vertical ? dest->width : dest->height;
-    size_t sourceLines = vertical ? src->width : src->height;
-    size_t lineOffset = vertical ? offsetX : offsetY;
-    if (lineOffset > sourceLines || lines > sourceLines - lineOffset)
-        return kvImageBufferSizeMismatch;
-    ResamplingFilter defaultFilter = NULL;
-    if (!filter) {
-        defaultFilter = vImageNewResamplingFilter(1, flags);
-        if (!defaultFilter)
-            return kvImageMemoryAllocationError;
-        filter = defaultFilter;
-    }
-
-    size_t length = vertical ? src->height : src->width;
-    size_t pixels = vertical ? dest->height : dest->width;
-    size_t srcLine = vertical ? 4 : src->rowBytes;
-    size_t dstLine = vertical ? 4 : dest->rowBytes;
-    size_t srcStep = vertical ? src->rowBytes : 4;
-    size_t dstStep = vertical ? dest->rowBytes : 4;
-    // QUIRK: the shear uses a supplied background without the fill flag.
-    // Extension takes priority if both flags are set, and LeaveAlphaUnchanged
-    // is ignored. Black-box macOS 26.7.3, covered by vImageRendererTest.
-    const uint8_t *background = backColor ? backColor : clear;
-    for (size_t i = 0; i < lines; ++i) {
-        const uint8_t *input = (const uint8_t *)src->data + (lineOffset + i) * srcLine;
-        uint8_t *output = (uint8_t *)dest->data + i * dstLine;
-        // vImage measures translations from the left on horizontal passes and
-        // from the bottom on vertical passes.
-        double origin;
-        if (vertical)
-            origin = (0.5 + translate + slope * ((double)offsetX + i + 0.5) - pixels) /
-                     filter->scale + offsetY + pixels - 0.5;
-        else
-            origin = (0.5 + offsetX - translate +
-                      slope * ((double)offsetY + i - (src->height - 1) / 2.0)) / filter->scale - 0.5;
-        for (size_t j = 0; j < pixels; ++j) {
-            double position = origin + j / filter->scale;
-            sample(input, srcStep, length, position, filter, background, flags & kvImageEdgeExtend,
-                   output + j * dstStep);
-        }
-    }
-    vImageDestroyResamplingFilter(defaultFilter);
+    free(position);
     return kvImageNoError;
 }
 
-vImage_Error vImageHorizontalShear_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
-                                           vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
-                                           float xTranslate, float shearSlope, ResamplingFilter filter,
-                                           const Pixel_8888 backColor, vImage_Flags flags)
-{
-    return shear(src, dest, srcOffsetToROI_X, srcOffsetToROI_Y, xTranslate, shearSlope, filter, backColor, flags, false);
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probes G-XM73 and G-XM76), and on macOS 26.7.3 (vImageRendererTest).
+// The translation counts from the left across and from the bottom down; the slope is applied at the centre of a line,
+// counted from the bottom or the left of the destination. A background is used without the fill flag, edge extension
+// goes before it. Positions are rounded to a phase of the filter across and for vertical ARGB8888 with a slope, and
+// cut off for the other vertical shears. An offset past the source, or a source that is empty along the shear, gives
+// the background; too few source lines are an error. Row bytes, and a translation or slope that is not finite, are
+// not refused. The half formats refuse kvImageLeaveAlphaUnchanged and unknown flags, and do nothing for
+// kvImageGetTempBufferSize; the others ignore all three.
+static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, size_t offsetX, size_t offsetY,
+                          double translate, double slope, ResamplingFilter filter, const void *background,
+                          vImage_Flags flags, PixelFormat format, bool vertical) {
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
+    if (!dest->width || !dest->height)
+        return kvImageNoError;
+    if ((!src->data && src->width && src->height) || !dest->data)
+        return kvImageNullPointerArgument;
+    if (!filter)
+        return kvImageInvalidParameter;
+    if (format.type == SAMPLE_16F) {
+        if (flags & ~(vImage_Flags)HALF_FLAGS)
+            return kvImageUnknownFlagsBit;
+        if (flags & kvImageGetTempBufferSize)
+            return kvImageNoError;
+    }
+    if (src->width > MAX_SIDE || src->height > MAX_SIDE || dest->width > MAX_SIDE || dest->height > MAX_SIDE)
+        return kvImageInvalidParameter;
+    if (src->data == dest->data)
+        return kvImageOutOfPlaceOperationRequired;
+    const size_t lines = vertical ? dest->width : dest->height, sourceLines = vertical ? src->width : src->height;
+    const size_t firstLine = vertical ? offsetX : offsetY;
+    if (firstLine > sourceLines || lines > sourceLines - firstLine)
+        return kvImageBufferSizeMismatch;
+
+    Lines from = image_lines(src->data, src->rowBytes, format.bytes, vertical);
+    from.data += (ptrdiff_t)firstLine * from.stride;
+    return shear_lines(from, vertical ? src->height : src->width, vertical ? offsetY : offsetX, dest, translate,
+                       slope, filter, background, flags, format, vertical);
 }
 
-vImage_Error vImageVerticalShear_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
-                                         vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
-                                         float yTranslate, float shearSlope, ResamplingFilter filter,
-                                         const Pixel_8888 backColor, vImage_Flags flags)
-{
-    return shear(src, dest, srcOffsetToROI_X, srcOffsetToROI_Y, yTranslate, shearSlope, filter, backColor, flags, true);
-}
+// Back is the type of the background parameter, `pixel` its address.
+#define SHEAR(direction, suffix, Real, name, Back, pixel, vertical, ...) \
+    vImage_Error vImage##direction##Shear##suffix##_##name(const vImage_Buffer *src, const vImage_Buffer *dest, \
+        vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, Real translate, Real shearSlope, \
+        ResamplingFilter filter, Back backColor, vImage_Flags flags) { \
+        return shear(src, dest, srcOffsetToROI_X, srcOffsetToROI_Y, translate, shearSlope, filter, pixel, flags, \
+                     (PixelFormat){ __VA_ARGS__ }, vertical); \
+    }
+#define SHEARS(suffix, Real, name, Back, pixel, ...) \
+    SHEAR(Horizontal, suffix, Real, name, Back, pixel, false, __VA_ARGS__) \
+    SHEAR(Vertical, suffix, Real, name, Back, pixel, true, __VA_ARGS__)
+
+SHEARS(, float, PlanarF, Pixel_F, &backColor, SAMPLE_F, 1, 4)
+SHEARS(, float, ARGBFFFF, const Pixel_FFFF, backColor, SAMPLE_F, 4, 16)
+SHEARS(, float, Planar8, Pixel_8, &backColor, SAMPLE_8, 1, 1)
+SHEARS(, float, ARGB8888, const Pixel_8888, backColor, SAMPLE_8, 4, 4)
+SHEARS(, float, Planar16F, Pixel_16F, &backColor, SAMPLE_16F, 1, 2)
+SHEARS(, float, CbCr16F, const Pixel_16F16F, backColor, SAMPLE_16F, 2, 4)
+SHEARS(, float, ARGB16F, const Pixel_ARGB_16F, backColor, SAMPLE_16F, 4, 8)
+SHEARS(, float, CbCr16U, const Pixel_16U16U, backColor, SAMPLE_16U, 2, 4)
+SHEARS(, float, ARGB16U, const Pixel_ARGB_16U, backColor, SAMPLE_16U, 4, 8)
+SHEARS(, float, CbCr16S, const Pixel_16S16S, backColor, SAMPLE_16S, 2, 4)
+SHEARS(, float, ARGB16S, const Pixel_ARGB_16S, backColor, SAMPLE_16S, 4, 8)
+SHEARS(, float, Planar16U, Pixel_16U, &backColor, SAMPLE_16U, 1, 2)
+SHEARS(, float, Planar16S, Pixel_16S, &backColor, SAMPLE_16S, 1, 2)
+SHEARS(, float, CbCr8, const Pixel_88, backColor, SAMPLE_8, 2, 2)
+SHEARS(, float, XRGB2101010W, Pixel_32U, &backColor, SAMPLE_10, 3, 4)
+
+SHEARS(D, double, PlanarF, Pixel_F, &backColor, SAMPLE_F, 1, 4)
+SHEARS(D, double, ARGBFFFF, const Pixel_FFFF, backColor, SAMPLE_F, 4, 16)
+SHEARS(D, double, Planar8, Pixel_8, &backColor, SAMPLE_8, 1, 1)
+SHEARS(D, double, ARGB8888, const Pixel_8888, backColor, SAMPLE_8, 4, 4)
+SHEARS(D, double, Planar16F, Pixel_16F, &backColor, SAMPLE_16F, 1, 2)
+SHEARS(D, double, CbCr16F, const Pixel_16F16F, backColor, SAMPLE_16F, 2, 4)
+SHEARS(D, double, ARGB16F, const Pixel_ARGB_16F, backColor, SAMPLE_16F, 4, 8)
+SHEARS(D, double, CbCr16U, const Pixel_16U16U, backColor, SAMPLE_16U, 2, 4)
+SHEARS(D, double, ARGB16U, const Pixel_ARGB_16U, backColor, SAMPLE_16U, 4, 8)
+SHEARS(D, double, CbCr16S, const Pixel_16S16S, backColor, SAMPLE_16S, 2, 4)
+SHEARS(D, double, ARGB16S, const Pixel_ARGB_16S, backColor, SAMPLE_16S, 4, 8)
