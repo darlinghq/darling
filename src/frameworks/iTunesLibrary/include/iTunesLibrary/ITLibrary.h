@@ -23,7 +23,7 @@
 @class ITLibMediaItem;
 @class ITLibPlaylist;
 
-// Numbers: macOS SDK, iTunesLibrary/ITLibrary.h.
+// Numbers as in Apple's public declaration.
 typedef NS_ENUM(NSUInteger, ITLibInitOptions) {
     ITLibInitOptionNone = 0,
     ITLibInitOptionLazyLoadData = 1,
@@ -32,7 +32,7 @@ typedef NS_ENUM(NSUInteger, ITLibInitOptions) {
 API_AVAILABLE(macos(10.13))
 @interface ITLibrary : NSObject
 
-// Unavailable as in the macOS SDK, iTunesLibrary/ITLibrary.h.
+// Unavailable as in Apple's public declaration.
 - (nonnull instancetype)init NS_UNAVAILABLE;
 
 + (nullable instancetype)libraryWithAPIVersion:(nonnull NSString *)requestedAPIVersion

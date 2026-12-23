@@ -1,8 +1,9 @@
-// CFLAGS: -framework Foundation -framework iTunesLibrary
+// CFLAGS: -DDARLING=1 -framework Foundation -framework iTunesLibrary
 //
 // The iTunes library with no content: every initializer and factory gives an
-// empty library and leaves the error alone. This describes Darling, not a Mac
-// with a music library.
+// empty library and leaves the error alone. The checks under DARLING describe
+// Darling, not a Mac with a music library; on a Mac no library is opened, so
+// that no privacy prompt appears.
 
 #import <Foundation/Foundation.h>
 #import <iTunesLibrary/iTunesLibrary.h>
@@ -12,6 +13,7 @@
 static int failures = 0;
 #define expect(cond) do { int ok_ = (cond) ? 1 : 0; printf("%s: %s\n", ok_ ? "PASS" : "FAIL", #cond); if (!ok_) failures++; } while (0)
 
+#ifdef DARLING
 static NSError *sentinel;
 static int designated = 0;
 static int bothDesignated = 0;
@@ -66,11 +68,21 @@ static void expectEmpty(ITLibrary *library)
 	[library unloadData];
 	expect([[library allMediaItems] count] == 0);
 }
+#endif
 
 int main(void)
 {
 	@autoreleasepool {
 		expect(ITLibInitOptionNone == 0 && ITLibInitOptionLazyLoadData == 1);
+		expect([ITLibrary superclass] == [NSObject class]);
+		expect([ITLibMediaEntity superclass] == [NSObject class]);
+		expect([ITLibMediaItem superclass] == [ITLibMediaEntity class]);
+
+		ITLibMediaItem *item = [[[ITLibMediaItem alloc] init] autorelease];
+		expect(item != nil);
+		expect([item valueForProperty:@"no such property"] == nil);
+
+#ifdef DARLING
 		sentinel = [NSError errorWithDomain:@"sentinel" code:1 userInfo:nil];
 		NSError *error = sentinel;
 		ITLibrary *library = [ITLibrary libraryWithAPIVersion:@"1.0" error:&error];
@@ -115,13 +127,6 @@ int main(void)
 		library = [[[BothLibrary alloc] performSelector:@selector(init)] autorelease];
 		expect([library isKindOfClass:[BothLibrary class]] && bothDesignated == 1);
 
-		expect([ITLibrary superclass] == [NSObject class]);
-		expect([ITLibMediaEntity superclass] == [NSObject class]);
-		expect([ITLibMediaItem superclass] == [ITLibMediaEntity class]);
-
-		ITLibMediaItem *item = [[[ITLibMediaItem alloc] init] autorelease];
-		expect(item != nil);
-		expect([item valueForProperty:@"no such property"] == nil);
 		__block int calls = 0;
 		void (^count)(NSString *, id, BOOL *) = ^(NSString *property, id value, BOOL *stop) { calls++; };
 		[item enumerateValuesForProperties:nil usingBlock:count];
@@ -130,6 +135,7 @@ int main(void)
 		void (^noBlock)(NSString *, id, BOOL *) = nil;
 		[item enumerateValuesForProperties:nil usingBlock:noBlock];
 		[item enumerateValuesExceptForProperties:nil usingBlock:noBlock];
+#endif
 	}
 	printf("%d failures\n", failures);
 	return failures != 0;
