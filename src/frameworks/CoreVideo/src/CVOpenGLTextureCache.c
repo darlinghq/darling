@@ -170,6 +170,21 @@ void CVOpenGLTextureGetCleanTexCoords(CVOpenGLTextureRef image, GLfloat lowerLef
 	upperLeft[1] = 0;
 }
 
+// ── OpenGL buffers ──
+
+CVOpenGLBufferRef CVOpenGLBufferRetain(CVOpenGLBufferRef buffer)
+{
+	if (buffer)
+		CFRetain(buffer);
+	return buffer;
+}
+
+void CVOpenGLBufferRelease(CVOpenGLBufferRef buffer)
+{
+	if (buffer)
+		CFRelease(buffer);
+}
+
 // ── The cache ──
 
 static void textureCacheFinalize(CFTypeRef cf)
