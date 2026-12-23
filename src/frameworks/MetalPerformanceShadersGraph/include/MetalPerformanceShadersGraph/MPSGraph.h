@@ -60,6 +60,7 @@ typedef NS_OPTIONS(NSUInteger, MPSGraphReducedPrecisionFastMath) {
     MPSGraphReducedPrecisionFastMathNone = 0,
     MPSGraphReducedPrecisionFastMathAllowFP16Conv2DWinogradTransformIntermediate = 1 << 1,
     MPSGraphReducedPrecisionFastMathAllowFP16Intermediates = MPSGraphReducedPrecisionFastMathAllowFP16Conv2DWinogradTransformIntermediate,
+    MPSGraphReducedPrecisionFastMathAllowConvertingOperandsFromFP32ToFP19 = 1 << 2,
     MPSGraphReducedPrecisionFastMathDefault = MPSGraphReducedPrecisionFastMathNone,
 };
 
