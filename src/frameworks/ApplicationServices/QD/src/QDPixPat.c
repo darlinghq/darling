@@ -523,4 +523,12 @@ QDPixPatHandle GetPixPat(short patID)
 	return pp;
 }
 
+// The program changed the pattern's data: the expanded data that QuickDraw keeps for it is no longer valid (Inside Macintosh:
+// Imaging With QuickDraw, "Color QuickDraw", PixPatChanged). The drawing here reads the pattern itself each time.
+void PixPatChanged(QDPixPatHandle ppat)
+{
+	if (ppat && *ppat)
+		(*ppat)->patXValid = -1;
+}
+
 #endif

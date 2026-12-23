@@ -20,6 +20,7 @@
 #ifndef AVFAUDIO_AVAUDIONODE_INTERNAL_H
 #define AVFAUDIO_AVAUDIONODE_INTERNAL_H
 
+#import <AVFAudio/AVAudioEngine.h>
 #import <AVFAudio/AVAudioNode.h>
 #import <AVFAudio/AVAudioOutputNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
@@ -37,7 +38,6 @@ typedef struct AVAudioNodeImpl {
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *outputFormats;
 	AudioUnit audioUnit;
 	AVAudioSourceNodeRenderBlock renderBlock;
-	NSUInteger nextInputBus;
 	int64_t sampleTime;
 } AVAudioNodeImpl;
 
@@ -48,6 +48,10 @@ double AVAudioOutputNodeSampleRate(AVAudioOutputNode *node);
 
 @interface AVAudioNode (AVAudioNodeInternal)
 - (void *)_nodeImpl;
+@end
+
+@interface AVAudioEngine (AVAudioEngineInternal)
+- (AVAudioNodeBus)_freeInputBusOfNode:(AVAudioNode *)node;
 @end
 
 #endif

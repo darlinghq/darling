@@ -104,6 +104,38 @@ void PicComment(short kind, short dataSize, Handle dataHandle)
 // While a picture is measured (_QDPictureGetPixelDepth) the deepest pixel map that it holds is noted
 static __thread short gMeasuredDepth;
 
+// While Picture Utilities examine a picture, what is played is told to this
+static __thread struct QDPictStats *gStats;
+
+// The colors that a drawing with a pattern puts down: the foreground where the pattern has a bit, the background where not
+static void note_pattern(const struct QDPort *port, const QDPattern *pat)
+{
+	if (!gStats) return;
+	unsigned any = 0, all = 0xFF;
+	for (int i = 0; i < 8; i++) { any |= pat->pat[i]; all &= pat->pat[i]; }
+	if (any) QDPictStatsColor(gStats, port->fgColor);
+	if (all != 0xFF) QDPictStatsColor(gStats, port->bkColor);
+}
+
+// The shape opcodes are frame, paint, erase, invert and fill (the low nibble)
+static void note_shape(const struct QDPort *port, int kind, unsigned op, const QDPattern *fill)
+{
+	if (!gStats) return;
+	QDPictStatsShape(gStats, kind);
+	switch (op & 0xF) {
+		case 0: case 1: note_pattern(port, &port->penPat); break;
+		case 2: note_pattern(port, &port->bkPat); break;
+		case 4: note_pattern(port, fill); break;
+	}
+}
+
+static void note_text(const struct QDPort *port)
+{
+	if (!gStats) return;
+	QDPictStatsText(gStats, port->txFont, port->txFace, port->txSize);
+	QDPictStatsColor(gStats, port->fgColor);
+}
+
 struct reader { const uint8_t *p, *end; Boolean bad; };
 
 static unsigned u8(struct reader *r) { if (r->p + 1 > r->end) { r->bad = true; return 0; } return *r->p++; }
@@ -200,6 +232,10 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 	}
 	if (pixelSize > gMeasuredDepth)
 		gMeasuredDepth = (short) pixelSize;
+	if (gStats) {
+		QDPictStatsShape(gStats, isPixMap ? kQDPictPixMap : kQDPictBitMap);
+		QDPictStatsDepth(gStats, (short) pixelSize);
+	}
 	Rect src = rect(r), dst = rect(r);
 	u16(r); // transfer mode: the picture is copied
 	if (op == 0x91 || op == 0x99 || op == 0x9B) skip(r, u16(r) - 2); // mask region
@@ -264,6 +300,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				if (cmpCount == 4) alpha = row[x];
 				c.red = row[base + x] * 0x101; c.green = row[base + width + x] * 0x101; c.blue = row[base + 2 * width + x] * 0x101;
 			}
+			if (gStats) QDPictStatsColor(gStats, c);
 			out[0] = alpha; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
 			out += 4;
 		}
@@ -334,6 +371,17 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 		CGContextFillRect(context, CGRectMake(0, 0, width, height));
 		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
 		CGContextRelease(context);
+		if (gStats) {
+			QDPictStatsShape(gStats, kQDPictPixMap);
+			QDPictStatsDepth(gStats, 32);
+			for (int y = 0; y < height; y++) {
+				const uint8_t *p = (const uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+				for (int x = 0; x < width; x++, p += 4) {
+					RGBColor c = { (unsigned short) (p[1] * 0x101), (unsigned short) (p[2] * 0x101), (unsigned short) (p[3] * 0x101) };
+					QDPictStatsColor(gStats, c);
+				}
+			}
+		}
 		// the unused byte of the pixels (see gUnusedByteZero): Quartz has made it 0xFF
 		const uint8_t unused = imageUnusedByte();
 		if (unused != 0xFF) {
@@ -385,6 +433,12 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
 			case 0x0C00: {                                          // HeaderOp
+				if (gStats && r.end - r.p >= 24 && (int16_t) ((r.p[0] << 8) | r.p[1]) == -2) {
+					struct reader h = {r.p + 4, r.end, false};
+					Fixed hRes = (Fixed) u32(&h), vRes = (Fixed) u32(&h);
+					Rect source = rect(&h);
+					QDPictStatsHeader(gStats, hRes, vRes, &source);
+				}
 				// The extended version 2 header (version -2, OpenCPicture and OpenPicture): resolutions and the optimal
 				// source rectangle, in whose coordinates the operations that follow are.
 				short headerVersion = (short) u16(&r);
@@ -414,17 +468,18 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x000A: for (int i = 0; i < 8; i++) fill.pat[i] = (UInt8) u8(&r); break;
 			case 0x001A: { RGBColor c; c.red = u16(&r); c.green = u16(&r); c.blue = u16(&r); RGBForeColor(&c); break; }
 			case 0x001B: { RGBColor c; c.red = u16(&r); c.green = u16(&r); c.blue = u16(&r); RGBBackColor(&c); break; }
-			case 0x0020: { Point a = point(&r), b = point(&r); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
-			case 0x0021: { Point b = point(&r); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
-			case 0x0022: { Point a = point(&r); int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, a.h + dh), my(&m, a.v + dv)); pen.h = a.h + dh; pen.v = a.v + dv; break; }
-			case 0x0023: { int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, pen.h + dh), my(&m, pen.v + dv)); pen.h += dh; pen.v += dv; break; }
-			case 0x0030: { Rect x = map_rect(&m, rect(&r)); FrameRect(&x); break; }
-			case 0x0031: { Rect x = map_rect(&m, rect(&r)); PaintRect(&x); break; }
-			case 0x0032: { Rect x = map_rect(&m, rect(&r)); EraseRect(&x); break; }
-			case 0x0033: { Rect x = map_rect(&m, rect(&r)); InvertRect(&x); break; }
-			case 0x0034: { Rect x = map_rect(&m, rect(&r)); FillRect(&x, &fill); break; }
+			case 0x0020: { Point a = point(&r), b = point(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
+			case 0x0021: { Point b = point(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
+			case 0x0022: { Point a = point(&r); int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, a.h + dh), my(&m, a.v + dv)); pen.h = a.h + dh; pen.v = a.v + dv; break; }
+			case 0x0023: { int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, pen.h + dh), my(&m, pen.v + dv)); pen.h += dh; pen.v += dv; break; }
+			case 0x0030: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); FrameRect(&x); break; }
+			case 0x0031: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); PaintRect(&x); break; }
+			case 0x0032: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); EraseRect(&x); break; }
+			case 0x0033: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); InvertRect(&x); break; }
+			case 0x0034: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); FillRect(&x, &fill); break; }
 			case 0x0040: case 0x0041: case 0x0042: case 0x0043: case 0x0044: {   // round rectangles
 				Rect x = map_rect(&m, rect(&r));
+				note_shape(port, kQDPictRRect, op, &fill);
 				short ow = scaled_size(&m, ovalW, true), oh = scaled_size(&m, ovalH, false);
 				switch (op) {
 					case 0x0040: FrameRoundRect(&x, ow, oh); break;
@@ -437,6 +492,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			}
 			case 0x0050: case 0x0051: case 0x0052: case 0x0053: case 0x0054: {   // ovals
 				Rect x = map_rect(&m, rect(&r));
+				note_shape(port, kQDPictOval, op, &fill);
 				switch (op) {
 					case 0x0050: FrameOval(&x); break;
 					case 0x0051: PaintOval(&x); break;
@@ -449,6 +505,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x0060: case 0x0061: case 0x0062: case 0x0063: case 0x0064: {   // arcs
 				Rect x = map_rect(&m, rect(&r));
 				short start = (short) u16(&r), arc = (short) u16(&r);
+				note_shape(port, kQDPictArc, op, &fill);
 				switch (op) {
 					case 0x0060: FrameArc(&x, start, arc); break;
 					case 0x0061: PaintArc(&x, start, arc); break;
@@ -463,7 +520,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				unsigned n = u8(&r);
 				const uint8_t *text = r.p;
 				skip(&r, n);
-				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x0029: {                                                   // DHText
@@ -471,7 +528,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				const uint8_t *text = r.p;
 				skip(&r, n);
 				textAt.h += dh;
-				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x002A: {                                                   // DVText
@@ -479,7 +536,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				const uint8_t *text = r.p;
 				skip(&r, n);
 				textAt.v += dv;
-				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x002B: {                                                   // DHDVText
@@ -488,12 +545,20 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				skip(&r, n);
 				textAt.h += dh;
 				textAt.v += dv;
-				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
-			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }       // fontName
+			case 0x002C: {                                                   // fontName: the old font number and the name
+				unsigned n = u16(&r);
+				const uint8_t *bytes = r.p;
+				skip(&r, n);
+				if (gStats && !r.bad && n >= 3 && 3u + bytes[2] <= n)
+					QDPictStatsFontName(gStats, (short) (bytes[0] << 8 | bytes[1]), bytes + 2);
+				break;
+			}
 			case 0x00A0: {                                                    // ShortComment
 				short kind = (short) u16(&r);
+				if (gStats && !r.bad) QDPictStatsComment(gStats, kind);
 				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);
 				else StdComment(kind, 0, NULL);
 				break;
@@ -504,6 +569,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				const uint8_t *bytes = r.p;
 				skip(&r, n);
 				if (r.bad) break;
+				if (gStats) QDPictStatsComment(gStats, kind);
 				Handle h = NewHandle((Size) n);
 				if (!h) return cNoMemErr;
 				if (n) memcpy(*h, bytes, n);
@@ -591,6 +657,28 @@ void KillPicture(PicHandle myPicture)
 		_RecordDisposeMMHandle((Handle) myPicture);
 }
 
+
+QDErr QDPictPlayForStats(PicHandle pic, struct QDPictStats *s)
+{
+	if (!pic || !*pic)
+		return paramErr;
+	GWorldPtr scratch = NULL;
+	Rect bounds = { 0, 0, 1, 1 };
+	if (NewGWorld(&scratch, 32, &bounds, NULL, NULL, 0) != noErr)
+		return cNoMemErr;
+	GrafPtr saved = gCurrentPort;
+	QDErr savedError = gQDError;
+	short savedDepth = gMeasuredDepth;
+	gCurrentPort = (GrafPtr) scratch;
+	gStats = s;
+	QDErr err = play((const uint8_t *) *pic, (size_t) _RecordGetMMHandleSize((Handle) pic), &bounds);
+	gStats = NULL;
+	gMeasuredDepth = savedDepth;
+	gCurrentPort = saved;
+	gQDError = savedError;
+	DisposeGWorld(scratch);
+	return err;
+}
 
 // Not an Apple API, and exported on purpose: the pixel depth of the deepest pixel map (bit map: 1) that a picture
 // draws, for the graphics importer of picture files, which reports it in its image description. 0 for a picture
