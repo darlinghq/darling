@@ -173,5 +173,7 @@
 #import <UIKit/UISceneAdditions.h>
 #import <UIKit/UIUserNotificationActions.h>
 #import <UIKit/UILocalNotification.h>
+#import <UIKit/NSItemProvider+UIKitAdditions.h>
+#import <UIKit/UIPasteConfiguration.h>
 
 #endif /* UIKIT_UIKIT_H */

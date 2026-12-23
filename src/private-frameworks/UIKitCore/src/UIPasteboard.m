@@ -479,9 +479,9 @@ static BOOL wholeMatch(NSString *string, NSString *pattern)
 /* Detects the patterns that need no linguistic data: web URLs, searches,
  * numbers, e-mail addresses and phone numbers.  Dates, addresses, money,
  * flight and shipment numbers are not detected. */
-- (NSDictionary *)_valuesMatching:(NSSet *)patterns
+static NSDictionary *valuesMatching(NSString *string, NSSet *patterns)
 {
-    NSString *text = [[self string] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *text = [string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
     if ([text length] == 0)
         return found;
@@ -504,6 +504,39 @@ static BOOL wholeMatch(NSString *string, NSString *pattern)
         && wholeMatch(text, @"\\+?[0-9][0-9 ()-]{5,}[0-9]"))
         found[UIPasteboardDetectionPatternPhoneNumber] = text;
     return found;
+}
+
+- (NSDictionary *)_valuesMatching:(NSSet *)patterns
+{
+    return valuesMatching([self string], patterns);
+}
+
+- (NSArray<NSDictionary *> *)_valuesMatching:(NSSet *)patterns inItemSet:(NSIndexSet *)set
+{
+    NSMutableArray *result = [NSMutableArray array];
+    for (NSDictionary *item in [self _itemsInSet:set]) {
+        id value = item[plainTextType] ?: item[urlType];
+        if ([value isKindOfClass:[NSData class]])
+            value = [[NSString alloc] initWithData:value encoding:NSUTF8StringEncoding];
+        [result addObject:valuesMatching([value isKindOfClass:[NSString class]] ? value : nil, patterns)];
+    }
+    return result;
+}
+
+- (void)detectPatternsForPatterns:(NSSet *)patterns inItemSet:(NSIndexSet *)set
+    completionHandler:(void (^)(NSArray *, NSError *))completionHandler
+{
+    NSMutableArray *found = [NSMutableArray array];
+    for (NSDictionary *values in [self _valuesMatching:patterns inItemSet:set])
+        [found addObject:[NSSet setWithArray:[values allKeys]]];
+    dispatch_async(dispatch_get_main_queue(), ^{ completionHandler(found, nil); });
+}
+
+- (void)detectValuesForPatterns:(NSSet *)patterns inItemSet:(NSIndexSet *)set
+    completionHandler:(void (^)(NSArray *, NSError *))completionHandler
+{
+    NSArray *found = [self _valuesMatching:patterns inItemSet:set];
+    dispatch_async(dispatch_get_main_queue(), ^{ completionHandler(found, nil); });
 }
 
 - (void)detectPatternsForPatterns:(NSSet *)patterns completionHandler:(void (^)(NSSet<UIPasteboardDetectionPattern> * _Nullable, NSError * _Nullable))completionHandler

@@ -92,6 +92,11 @@ extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternMoneyAmoun
 - (nullable NSArray *)valuesForPasteboardType:(NSString *)pasteboardType inItemSet:(nullable NSIndexSet *)itemSet;
 - (nullable NSArray<NSData *> *)dataForPasteboardType:(NSString *)pasteboardType inItemSet:(nullable NSIndexSet *)itemSet;
 
+- (void)detectPatternsForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns inItemSet:(nullable NSIndexSet *)itemSet
+                completionHandler:(void (^)(NSArray<NSSet<UIPasteboardDetectionPattern> *> * _Nullable patterns, NSError * _Nullable error))completionHandler;
+- (void)detectValuesForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns inItemSet:(nullable NSIndexSet *)itemSet
+              completionHandler:(void (^)(NSArray<NSDictionary<UIPasteboardDetectionPattern, id> *> * _Nullable values, NSError * _Nullable error))completionHandler;
+
 - (void)detectPatternsForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns
                 completionHandler:(void (^)(NSSet<UIPasteboardDetectionPattern> * _Nullable patterns, NSError * _Nullable error))completionHandler;
 - (void)detectValuesForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns
@@ -105,6 +110,15 @@ extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternMoneyAmoun
 - (void)setValue:(id)value forPasteboardType:(NSString *)pasteboardType;
 - (void)addItems:(NSArray<NSDictionary<NSString *, id> *> *)items;
 
+@end
+
+@interface UIPasteboard (UIItemProviders)
+@property (nonatomic, copy) NSArray<NSItemProvider *> *itemProviders;
+- (void)setItemProviders:(NSArray<NSItemProvider *> *)itemProviders localOnly:(BOOL)localOnly
+          expirationDate:(nullable NSDate *)expirationDate;
+- (void)setObjects:(NSArray<id<NSItemProviderWriting>> *)objects;
+- (void)setObjects:(NSArray<id<NSItemProviderWriting>> *)objects localOnly:(BOOL)localOnly
+    expirationDate:(nullable NSDate *)expirationDate;
 @end
 
 NS_ASSUME_NONNULL_END
