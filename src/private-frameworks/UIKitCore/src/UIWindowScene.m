@@ -324,6 +324,8 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 		[input insertText:@"\n"];
 	else if ([command isEqualToString:@"insertTab:"])
 		[input insertText:@"\t"];
+}
+
 - (void)hostWindow:(UIMHHostWindow *)host pointerExitedAt:(CGPoint)location
 {
 	_UIKitHoverMoved(nil, nil, location, 0);
