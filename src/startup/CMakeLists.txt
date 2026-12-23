@@ -320,6 +320,10 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME launcher_stale_init_pid
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/stale-init-pid.py
 			${CMAKE_SOURCE_DIR}/src/startup)
+	# the pty forwarding of `darling shell` must not lose input or output
+	add_test(NAME launcher_shell_loop
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/shell-loop.py
+			${CMAKE_SOURCE_DIR}/src/startup/darling.c --cc ${CMAKE_C_COMPILER})
 endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c
