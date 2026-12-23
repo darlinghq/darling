@@ -13,7 +13,7 @@ int main(void)
     if (kTISPropertyInputModeID == NULL)
         return 1;
     CHECK(CFGetTypeID(kTISPropertyInputModeID) == CFStringGetTypeID());
-    CHECK(!CFEqual(kTISPropertyInputModeID, kTISPropertyInputSourceID));
+    CHECK(CFEqual(kTISPropertyInputModeID, CFSTR("TSMInputSourcePropertyInputMode")));
 
     const void *key = kTISPropertyInputModeID;
     const void *value = CFSTR("com.apple.inputmethod.Japanese.Katakana");
