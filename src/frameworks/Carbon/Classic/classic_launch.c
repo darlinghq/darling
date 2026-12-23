@@ -564,7 +564,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
 		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
-	if (!l->img.addr24 && host->find_routine)
+	if (host->find_routine)
 		cfm_host_window_ports_on_screen(host);
 	if (host->find_routine)
 		cfm_host_classic_pixels(host);

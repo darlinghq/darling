@@ -121,8 +121,8 @@ struct cfm_host {
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
    pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
-   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
-   memory (above 16 MiB) is out of the reach of. */
+   the screen. Called by the launch of every classic application; a program of 24-bit addressing has the screen's block and its
+   windows' records and pixels below 16 MiB. */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
