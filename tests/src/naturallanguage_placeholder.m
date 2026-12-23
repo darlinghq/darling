@@ -119,7 +119,6 @@ int main(void)
 		CHECK([NLLanguageRecognizer superclass] == [NSObject class], "NLLanguageRecognizer is not an NSObject subclass");
 		CHECK([NLEmbedding superclass] == [NSObject class], "NLEmbedding is not an NSObject subclass");
 
-		// The values are not documented: only presence is checked.
 		CHECK(NLLanguageEnglish != nil, "NLLanguageEnglish is nil");
 		CHECK(NLLanguageUndetermined != nil, "NLLanguageUndetermined is nil");
 		for (size_t i = 0; i < sizeof(languages) / sizeof(languages[0]); i++) {
