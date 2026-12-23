@@ -178,7 +178,8 @@ with tempfile.TemporaryDirectory(prefix='darling-camera-frame-') as tmp:
     with open(os.path.join(tmp, 'probe.c'), 'w') as f:
         f.write(PROBE)
     build = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-I', header, os.path.join(tmp, 'probe.c'), source,
+                            '-I', header, '-I', os.path.join(root, 'src', 'include'),
+                            os.path.join(tmp, 'probe.c'), source,
                             '-o', os.path.join(tmp, 'probe')],
                            capture_output=True, text=True)
     if build.returncode != 0:

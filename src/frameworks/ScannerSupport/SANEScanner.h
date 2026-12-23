@@ -17,7 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The host's SANE scanners, through libdarling-sane.so (src/startup/mldr/host-sane).
+// The host's SANE scanners, through libdarling-sane.so (src/startup/mldr/host-sane). The one piece that
+// ImageCaptureCore and the TWAIN data source share; each links its own copy, and the adapter counts the users of
+// sane_init().
 
 #import <Foundation/Foundation.h>
 #include <darling-native-sane.h>
@@ -65,5 +67,13 @@ typedef struct {
     uint8_t *pixels;    // bytesPerRow * height bytes, released with free()
 } SANEImage;
 
-// Reads the image of the scan that was started. Returns a SANE_Status.
+// Called while a page is read, with the number of bytes received and expected (0 when the length is not known in
+// advance). Returning NO abandons the page with DARLING_SANE_CANCELLED.
+typedef BOOL (*SANEProgress)(void *context, size_t received, size_t expected);
+
+// Reads the image of the scan that was started and leaves the scan open, so that the next sane_start() gives the next
+// page of a document feeder. The caller ends the scan with cancel(). Returns a SANE_Status.
+int32_t SANEReadPage(int32_t handle, SANEImage *image, SANEProgress progress, void *context);
+
+// Reads the image of the scan that was started and ends the scan. Returns a SANE_Status.
 int32_t SANEReadImage(int32_t handle, SANEImage *image);

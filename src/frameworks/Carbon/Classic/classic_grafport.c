@@ -178,12 +178,26 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	};
 }
 
+static struct classic_grafport_entry *newest_of(struct classic_grafport *gp, const void *carbon_port)
+{
+	size_t i;
+
+	for (i = gp->count; i > 0; i--)
+		if (gp->entries[i - 1].carbon_port == carbon_port)
+			return &gp->entries[i - 1];
+	return NULL;
+}
+
 void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e)
 {
 	size_t idx = (size_t)(e - gp->entries);
 
 	if (gp->qd && gp->qd->get_port(gp->qd->ctx) == e->carbon_port)
 		gp->qd->set_port(gp->qd->ctx, NULL);
+	/* a port that has a newer record (OpenPort again) keeps that record's address */
+	if (gp->qd && gp->qd->set_program_address && newest_of(gp, e->carbon_port) == e
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
+		gp->qd->set_program_address(gp->qd->ctx, e->carbon_port, NULL);
 	if (e->pixels_cookie && gp->qd && gp->qd->dispose_pixels)
 		gp->qd->dispose_pixels(gp->qd->ctx, e->pixels_cookie);
 	if (e->owns_carbon && e->carbon_port && gp->qd && gp->qd->dispose_port
@@ -241,6 +255,8 @@ struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp,
 		.owns_shadow = (uint8_t)owns_shadow, .owns_carbon = (uint8_t)owns_carbon,
 	};
 	classic_grafport_init_shadow(gp, e, bounds);
+	if (gp->qd && gp->qd->set_program_address)
+		gp->qd->set_program_address(gp->qd->ctx, carbon_port, shadow_host);
 	return e;
 fail:
 	if (vis_rgn && gp->carbon->dispose_handle)
