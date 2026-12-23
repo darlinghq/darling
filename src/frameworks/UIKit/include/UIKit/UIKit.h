@@ -109,5 +109,9 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
+#import <UIKit/NSLayoutConstraint.h>
+#import <UIKit/UILayoutGuide.h>
+#import <UIKit/UIViewLayout.h>
+#import <UIKit/UIViewLayoutRegion.h>
 
 #endif /* UIKIT_UIKIT_H */
