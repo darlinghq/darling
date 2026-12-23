@@ -8,6 +8,7 @@
 // Guest: clang with the CFLAGS above, from the source root.
 // Host (no prefix): add src/libdarlingstubs/stubs.c and -DDARLING_STUBS_ROOT='"<dir>"' with <dir>/private/{etc,var/log/darling-stubs}.
 #include <darling-stubs.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,7 +83,7 @@ static long run(const char *self, const char *scenario, const char *switch_value
 // The captured stderr of the last run.
 static const char *read_err(void)
 {
-	static char err[4096];
+	static char err[256 * 1024];
 	FILE *f = fopen(ERR_FILE, "r");
 	err[f ? fread(err, 1, sizeof(err) - 1, f) : 0] = '\0';
 	if (f) fclose(f);
@@ -117,6 +118,14 @@ static void child(const char *scenario)
 		}
 		waitpid(pid, NULL, 0);
 		stub_a(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+	} else if (!strcmp(scenario, "errno")) {
+		// the first call looks for the conf file; with stderr closed the write fails too
+		errno = 77;
+		stub_a(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+		if (errno != 77) _exit(3);
+		close(2);
+		darling_stub_objc_hit("DarlingTestClass", "doIt:with:", &names, 0);
+		if (errno != 77) _exit(4);
 	} else if (!strcmp(scenario, "objc")) {
 		for (int i = 0; i < 6; i++) darling_stub_objc_hit("DarlingTestClass", "doIt:with:", &names, i >= 4);
 	} else if (!strcmp(scenario, "cap") || !strcmp(scenario, "full")) {
@@ -185,6 +194,12 @@ int main(int argc, char **argv)
 		check(run(argv[0], "objc", NULL, 1) == -1, "a missing conf writes no file for objc");
 		check(!strcmp(read_err(), "darling-stubs: -[DarlingTestClass doIt:with:] is a placeholder, returning 0\n"
 		                          "darling-stubs: +[DarlingTestClass doIt:with:] is a placeholder, returning 0\n"), "each objc message prints one line by default");
+		run(argv[0], "errno", NULL, 1);
+		read_err();
+		run(argv[0], "full", NULL, 1);
+		const char *err = read_err();
+		check(count(err, "too many different placeholder messages") == 1 && count(err, " is a placeholder") > 900,
+		      "a full objc table says once by default that messages go unnamed");
 	} else
 		fprintf(stderr, "SKIP: %s exists, the missing-conf case cannot be tested\n", DARLING_STUBS_CONF);
 
