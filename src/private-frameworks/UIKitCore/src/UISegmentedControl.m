@@ -20,9 +20,9 @@
  * a tap selects a segment and sends Value Changed. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import <AppKit/NSAttributedString.h>
 
 /* The attribute keys are the ones AppKit and UIKit share. */
-extern NSString *const NSForegroundColorAttributeName, *const NSFontAttributeName;
 
 @interface DarlingUISegment : NSObject {
 	@public
