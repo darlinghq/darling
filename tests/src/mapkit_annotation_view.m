@@ -1,4 +1,4 @@
-// CFLAGS: -framework MapKit -framework AppKit -framework Foundation
+// CFLAGS: -DDARLING=1 -framework MapKit -framework AppKit -framework Foundation
 /*
  This file is part of Darling.
 
