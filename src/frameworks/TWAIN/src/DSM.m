@@ -43,7 +43,7 @@ typedef struct {
 
 static Source sources[MAX_SOURCES];
 static int sourceCount;
-static TW_UINT32 nextId = 1;
+static uintptr_t nextId = 1;
 static Boolean dsmOpen;
 static TW_UINT16 conditionCode = TWCC_SUCCESS;
 static TW_IDENTITY application;
@@ -103,7 +103,7 @@ static void loadSource(NSString *path)
         CFRelease(bundle);
         return;
     }
-    source->identity.Id = nextId++;
+    source->identity.Id = (TW_MEMREF)nextId++;
     source->entry = entry;
     source->url = CFRetain((CFURLRef)url);
     sourceCount++;
@@ -125,7 +125,7 @@ static void findSources(void)
     }
 }
 
-static Source *sourceWithId(TW_UINT32 sourceId)
+static Source *sourceWithId(TW_MEMREF sourceId)
 {
     for (int i = 0; i < sourceCount; i++) {
         if (sources[i].identity.Id == sourceId) {
@@ -373,7 +373,7 @@ TW_UINT16 DSM_Entry(pTW_IDENTITY pOrigin, pTW_IDENTITY pDest, TW_UINT32 DG, TW_U
                 return fail(TWCC_SEQERROR);
             }
             if (!pOrigin->Id) {
-                pOrigin->Id = nextId++;
+                pOrigin->Id = (TW_MEMREF)nextId++;
             }
             application = *pOrigin;
             dsmOpen = true;
