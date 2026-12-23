@@ -24,12 +24,20 @@
 
 #include <Carbon/Carbon.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #ifndef __LP64__
 
 static int g_failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 static GWorldPtr g_world;
 static PixMapHandle g_pix;
@@ -62,7 +70,7 @@ int main(void)
 
 	SInt16 height = 0;
 	CHECK(GetThemeMenuBarHeight(&height) == noErr && height == 22);
-	CHECK(GetThemeMenuBarHeight(NULL) == paramErr);
+	CHECK_DARLING(GetThemeMenuBarHeight(NULL) == paramErr);
 	// The preferred height is the one GetMBarHeight gives while the bar is shown, and stays when the bar is hidden
 	CHECK(height == GetMBarHeight());
 	HideMenuBar();
@@ -71,39 +79,43 @@ int main(void)
 	ShowMenuBar();
 	CHECK(GetMBarHeight() == height);
 
-	// The bar background fills its rectangle, given in global coordinates (local plus the origin offset of 10), with the
-	// theme's bar color, and nothing around it
-	Rect global = { 40, 40, 62, 80 };
+	// The bar background fills its rectangle, taken in the port's coordinates (not global ones), with the theme's bar
+	// color, and nothing around it
+	Rect barRect = { 30, 30, 52, 70 };
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarNormal, 0) == noErr);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarNormal, 0) == noErr);
 	UInt32 bar = pixel(30, 30);
 	CHECK(bar != white && pixel(69, 51) == bar && pixel(50, 40) == bar);
 	CHECK(pixel(29, 40) == white && pixel(70, 40) == white && pixel(50, 29) == white && pixel(50, 52) == white);
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarSelected, kThemeMenuSquareMenuBar) == noErr && pixel(50, 40) != white);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarSelected, kThemeMenuSquareMenuBar) == noErr && pixel(50, 40) != white);
 	paintWhite();
-	CHECK(DrawThemeMenuBarBackground(&global, 2, 0) == paramErr);
-	CHECK(DrawThemeMenuBarBackground(&global, kThemeMenuBarNormal, 2) == paramErr);
-	CHECK(DrawThemeMenuBarBackground(NULL, kThemeMenuBarNormal, 0) == paramErr);
+	// No state and no reserved attribute is refused (observed on Mac OS X 10.14.4)
+	CHECK(DrawThemeMenuBarBackground(&barRect, 2, 0) == noErr && pixel(50, 40) != white);
+	CHECK(DrawThemeMenuBarBackground(&barRect, 100, 0) == noErr);
+	CHECK(DrawThemeMenuBarBackground(&barRect, kThemeMenuBarNormal, 2) == noErr);
+	paintWhite();
+	CHECK_DARLING(DrawThemeMenuBarBackground(NULL, kThemeMenuBarNormal, 0) == paramErr);
 	CHECK(pixel(50, 40) == white);
 
-	// The menu background fills exactly the rectangle, for each of the three menu types
+	// The menu background fills the rectangle and 4 above and below it, for each of the three menu types (QUIRK, observed
+	// on Mac OS X 10.14.4; its popup corners are rounded, so only points away from the corners are read)
 	Rect menu = { 20, 20, 80, 70 };
 	for (int type = kThemeMenuTypePullDown; type <= kThemeMenuTypeHierarchical; type++)
 	{
 		paintWhite();
 		CHECK(DrawThemeMenuBackground(&menu, type) == noErr);
-		UInt32 fill = pixel(20, 20);
-		CHECK(fill != white && pixel(69, 79) == fill && pixel(40, 50) == fill);
-		CHECK(pixel(19, 50) == white && pixel(70, 50) == white && pixel(40, 19) == white && pixel(40, 80) == white);
+		UInt32 fill = pixel(45, 16);
+		CHECK(fill != white && pixel(45, 83) == fill && pixel(45, 50) == fill && pixel(20, 50) == fill && pixel(69, 50) == fill);
+		CHECK(pixel(19, 50) == white && pixel(70, 50) == white && pixel(45, 15) == white && pixel(45, 84) == white);
 	}
-	// A rectangle shorter than the theme's margin of 8 is still filled, and only it
+	// A rectangle shorter than 8 has the same margin
 	Rect shortMenu = { 40, 20, 46, 70 };
 	paintWhite();
 	CHECK(DrawThemeMenuBackground(&shortMenu, kThemeMenuTypePullDown) == noErr);
-	CHECK(pixel(20, 40) != white && pixel(69, 45) != white && pixel(40, 39) == white && pixel(40, 46) == white);
+	CHECK(pixel(45, 36) != white && pixel(45, 49) != white && pixel(45, 35) == white && pixel(45, 50) == white);
 	CHECK(DrawThemeMenuBackground(&menu, 3) == paramErr);
-	CHECK(DrawThemeMenuBackground(NULL, kThemeMenuTypePullDown) == paramErr);
+	CHECK_DARLING(DrawThemeMenuBackground(NULL, kThemeMenuTypePullDown) == paramErr);
 
 	// The separator is a line across the middle of its rectangle, as high as GetThemeMenuSeparatorHeight says
 	SInt16 sepHeight = 0;
@@ -112,7 +124,7 @@ int main(void)
 	paintWhite();
 	CHECK(DrawThemeMenuSeparator(&sep) == noErr);
 	CHECK(pixel(50, 30 + sepHeight / 2) != white && pixel(50, 30) == white && pixel(29, 30 + sepHeight / 2) == white);
-	CHECK(DrawThemeMenuSeparator(NULL) == paramErr);
+	CHECK_DARLING(DrawThemeMenuSeparator(NULL) == paramErr);
 
 	UnlockPixels(g_pix);
 	DisposeGWorld(g_world);

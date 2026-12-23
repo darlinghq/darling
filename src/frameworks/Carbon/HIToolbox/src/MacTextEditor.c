@@ -638,7 +638,7 @@ static void drawInPort(Object* o, CGrafPtr port)
 	GetPortBounds(port, &bounds);
 	CGContextSaveGState(context);
 	// QuickDraw's coordinates: y down from the top left of the port rectangle
-	CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+	CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
 	CGContextScaleCTM(context, 1, -1);
 
 	CGRect area = CGRectMake(view.left, view.top, view.right - view.left, view.bottom - view.top);

@@ -509,6 +509,8 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 	case ELFCALL_INDEX(postfork_child):
 		host_elfcalls->postfork_child();
 		return 0;
+	case ELFCALL_INDEX(memory_written): // not offered: the caller looks at its memory itself
+		return -1;
 	case ELFCALL_INDEX(darling_thread_get_stack):
 		return (uintptr_t)host_elfcalls->darling_thread_get_stack();
 	case ELFCALL_INDEX(exit):
