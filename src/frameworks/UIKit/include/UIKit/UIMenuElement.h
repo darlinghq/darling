@@ -46,6 +46,12 @@ typedef NS_ENUM(NSInteger, UIMenuElementState) {
 @property (nullable, nonatomic, readonly) UIImage *image;
 @end
 
+typedef NS_ENUM(NSInteger, UIMenuElementRepeatBehavior) {
+	UIMenuElementRepeatBehaviorAutomatic = 0,
+	UIMenuElementRepeatBehaviorRepeatable = 1,
+	UIMenuElementRepeatBehaviorNonRepeatable = 2,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIMENUELEMENT_H */

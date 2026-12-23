@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -44,6 +45,9 @@ const CGSize UILayoutFittingExpandedSize = {10000, 10000};
 	BOOL _drawsContent;
 	BOOL _opaque;
 }
+
+/* In UIView+AutoLayout.m. */
+@dynamic safeAreaInsets;
 
 + (Class)layerClass
 {
@@ -148,7 +152,9 @@ static BOOL overridesDrawRect(Class cls)
 	CGRect old = [_layer bounds];
 	if (CGRectEqualToRect(old, bounds))
 		return;
+	_UIViewWillSetAnimatableProperty(self, @"bounds");
 	[_layer setBounds:bounds];
+	_UIViewLayoutInputsDidChange(self);
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
 		if (_autoresizesSubviews)
 			[self _resizeSubviewsFromSize:old.size];
@@ -165,7 +171,11 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)setCenter:(CGPoint)center
 {
+	if (CGPointEqualToPoint(center, [_layer position]))
+		return;
+	_UIViewWillSetAnimatableProperty(self, @"position");
 	[_layer setPosition:center];
+	_UIViewLayoutInputsDidChange(self);
 }
 
 - (CGAffineTransform)transform
@@ -246,20 +256,18 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)invalidateIntrinsicContentSize
 {
+	_UIViewIntrinsicSizeDidInvalidate(self);
 	[[self superview] setNeedsLayout];
 }
 
-- (UIEdgeInsets)layoutMargins { return _layoutMargins; }
+- (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }
 
 - (void)setLayoutMargins:(UIEdgeInsets)margins
 {
 	_layoutMargins = margins;
+	_UIViewLayoutInputsDidChange(self);
 	[self setNeedsLayout];
-}
-
-- (UIEdgeInsets)safeAreaInsets
-{
-	return UIEdgeInsetsZero;
+	[self layoutMarginsDidChange];
 }
 
 #pragma mark - Hierarchy
@@ -298,6 +306,8 @@ static BOOL overridesDrawRect(Class cls)
 - (void)_setViewController:(UIViewController *)controller
 {
 	_viewController = controller;
+	if (controller != nil)
+		_UIViewNoteConstraintClass(self);
 }
 
 - (void)_propagateWillMoveToWindow:(UIWindow *)window
@@ -353,6 +363,7 @@ static BOOL overridesDrawRect(Class cls)
 		[view _propagateWillMoveToWindow:newWindow];
 	UIView *oldSuperview = view->_superview;
 	if (oldSuperview != nil) {
+		_UIViewWillLeaveSuperview(view, oldSuperview);
 		[oldSuperview willRemoveSubview:view];
 		[oldSuperview->_subviews removeObjectIdenticalTo:view];
 		[oldSuperview setNeedsLayout];
@@ -362,6 +373,8 @@ static BOOL overridesDrawRect(Class cls)
 	[_subviews insertObject:view atIndex:at];
 	view->_superview = self;
 	[self _insertLayerOfSubviewAtIndex:at];
+	_UIViewNoteConstraintClass(view);
+	_UIViewLayoutInputsDidChange(self);
 	[view didMoveToSuperview];
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];
@@ -432,12 +445,14 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	UIWindow *oldWindow = [self window];
 	[superview willRemoveSubview:self];
+	_UIViewWillLeaveSuperview(self, superview);
 	[self willMoveToSuperview:nil];
 	if (oldWindow != nil)
 		[self _propagateWillMoveToWindow:nil];
 	[superview->_subviews removeObjectIdenticalTo:self];
 	_superview = nil;
 	[_layer removeFromSuperlayer];
+	_UIViewLayoutInputsDidChange(superview);
 	[self didMoveToSuperview];
 	if (oldWindow != nil)
 		[self _propagateDidMoveToWindow];
@@ -481,6 +496,7 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)layoutIfNeeded
 {
+	_UIViewApplyConstraintLayout(self);
 	[_layer layoutIfNeeded];
 }
 
@@ -495,6 +511,7 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	UIViewController *controller = _viewController;
 	[controller viewWillLayoutSubviews];
+	_UIViewApplyConstraintLayout(self);
 	[self layoutSubviews];
 	[controller viewDidLayoutSubviews];
 }
@@ -619,13 +636,24 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (BOOL)clipsToBounds { return [_layer masksToBounds]; }
 - (void)setClipsToBounds:(BOOL)clips { [_layer setMasksToBounds:clips]; }
 - (CGFloat)alpha { return [_layer opacity]; }
-- (void)setAlpha:(CGFloat)alpha { [_layer setOpacity:(float)alpha]; }
+- (void)setAlpha:(CGFloat)alpha
+{
+	_UIViewWillSetAnimatableProperty(self, @"opacity");
+	[_layer setOpacity:(float)alpha];
+}
 /* opaque is a drawing hint (YES by default, as observed); it is not passed to
  * the layer, whose opaque flag would make the renderer skip blending. */
 - (BOOL)isOpaque { return _opaque; }
 - (void)setOpaque:(BOOL)opaque { _opaque = opaque; }
 - (BOOL)isHidden { return [_layer isHidden]; }
-- (void)setHidden:(BOOL)hidden { [_layer setHidden:hidden]; }
+- (void)setHidden:(BOOL)hidden
+{
+	if (hidden == [_layer isHidden])
+		return;
+	[_layer setHidden:hidden];
+	_UIViewLayoutInputsDidChange(self);
+	[_superview setNeedsLayout];
+}
 - (BOOL)clearsContextBeforeDrawing { return _clearsContextBeforeDrawing; }
 - (void)setClearsContextBeforeDrawing:(BOOL)value { _clearsContextBeforeDrawing = value; }
 - (UIViewContentMode)contentMode { return _contentMode; }
@@ -728,39 +756,10 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	[UITraitCollection setCurrentTraitCollection:previousTraits];
 }
 
-/* A view's own property changes are not animated implicitly. */
+/* A view's property changes are animated inside animation blocks only. */
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)event
 {
-	return (id<CAAction>)[NSNull null];
-}
-
-@end
-
-@implementation UIView (UIViewAnimationWithBlocks)
-
-+ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options
-                 animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	if (animations != nil)
-		animations();
-	if (completion != nil)
-		dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:completion];
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:nil];
-}
-
-+ (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actions
-{
-	if (actions != nil)
-		actions();
+	return _UIViewAnimationAction(self, layer, event);
 }
 
 @end

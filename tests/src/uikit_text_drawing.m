@@ -39,6 +39,15 @@ int main(void)
 		countInk(pixels, &upper, &lower);
 		CHECK(upper > 20 && lower == 0);
 
+		CGContextClearRect(context, CGRectMake(0, 0, 100, 60));
+		UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 100, 25)];
+		field.text = @"Hello";
+		field.textColor = [UIColor redColor];
+		UIGraphicsPushContext(context);
+		[field drawRect:field.bounds];
+		UIGraphicsPopContext();
+		countInk(pixels, &upper, &lower);
+		CHECK(upper > 20 && lower == 0);
 		CGContextRelease(context);
 		CGColorSpaceRelease(space);
 	}

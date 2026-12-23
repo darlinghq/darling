@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import <UIKit/UITextInput.h>
 #import "UIGestureRecognizerPrivate.h"
 #import "UIInputPrivate.h"
 
@@ -280,6 +281,50 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	                                                modifierFlags:flags buttonMask:0];
 	[event _setPresses:[NSSet setWithObject:press]];
 	[[UIApplication sharedApplication] sendEvent:event];
+}
+
+- (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window
+{
+	return [_UIKitCurrentFirstResponder() conformsToProtocol:@protocol(UIKeyInput)];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text
+{
+	[(id<UIKeyInput>)_UIKitCurrentFirstResponder() insertText:text];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder conformsToProtocol:@protocol(UITextInput)])
+		[(id<UITextInput>)responder setMarkedText:text selectedRange:selectedRange];
+}
+
+- (void)hostWindowUnmarkText:(UIMHHostWindow *)window
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder conformsToProtocol:@protocol(UITextInput)])
+		[(id<UITextInput>)responder unmarkText];
+}
+
+/* Darling's text views take every command; other UIKeyInput responders get
+ * the ones that UIKeyInput can express. */
+- (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder respondsToSelector:@selector(_performTextCommand:)]) {
+		[(id)responder _performTextCommand:command];
+		return;
+	}
+	if (![responder conformsToProtocol:@protocol(UIKeyInput)])
+		return;
+	id<UIKeyInput> input = (id<UIKeyInput>)responder;
+	if ([command isEqualToString:@"deleteBackward:"])
+		[input deleteBackward];
+	else if ([command isEqualToString:@"insertNewline:"])
+		[input insertText:@"\n"];
+	else if ([command isEqualToString:@"insertTab:"])
+		[input insertText:@"\t"];
 }
 
 - (void)hostWindow:(UIMHHostWindow *)host pointerExitedAt:(CGPoint)location

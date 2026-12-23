@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Lubos Dolezel
  *
- * Text styles and font metrics of a Mac Catalyst process;
+ * Text styles, font metrics and text content types of a Mac Catalyst process;
  * the expected values were read on macOS 27.3. */
 #import <UIKit/UIKit.h>
 #include <stdio.h>
@@ -14,6 +14,11 @@ int main(void)
 		CHECK([UIFontTextStyleSubheadline isEqualToString:@"UICTFontTextStyleSubhead"]);
 		CHECK([UIFontTextStyleBody isEqualToString:@"UICTFontTextStyleBody"]);
 		CHECK([UIFontDescriptorTextStyleAttribute isEqualToString:@"NSCTFontUIUsageAttribute"]);
+		CHECK([UITextContentTypeName isEqualToString:@"name"]);
+		CHECK([UITextContentTypeEmailAddress isEqualToString:@"email"]);
+		CHECK([UITextContentTypeAddressCityAndState isEqualToString:@"address-level1+2"]);
+		CHECK([UITextContentTypeOneTimeCode isEqualToString:@"one-time-code"]);
+		CHECK([UITextFieldDidEndEditingReasonKey isEqualToString:@"UITextFieldEndEditingReasonKey"]);
 
 		CHECK([[UIFont preferredFontForTextStyle:UIFontTextStyleBody] pointSize] == 17);
 		CHECK([[UIFont preferredFontForTextStyle:UIFontTextStyleLargeTitle] pointSize] == 34);

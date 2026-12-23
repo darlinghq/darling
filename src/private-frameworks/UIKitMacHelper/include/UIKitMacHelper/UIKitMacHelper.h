@@ -123,6 +123,14 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
 @optional
+/* Text from the native input system (NSTextInputClient).  The host window
+ * asks first whether anything would take it. */
+- (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window;
+- (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text;
+- (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange;
+- (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
+/* A key binding or Edit menu command, named by its AppKit selector. */
+- (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
 /* The pointer left the window with no button held. */
 - (void)hostWindow:(UIMHHostWindow *)window pointerExitedAt:(CGPoint)location;
 /* A trackpad magnification (delta is a fraction) or rotation (counterclockwise

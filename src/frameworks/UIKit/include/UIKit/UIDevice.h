@@ -115,6 +115,16 @@ typedef NS_OPTIONS(NSUInteger, UIInterfaceOrientationMask) {
 - (void)endGeneratingDeviceOrientationNotifications;
 @end
 
+static inline BOOL UIDeviceOrientationIsFlat(UIDeviceOrientation orientation)
+{
+	return orientation == UIDeviceOrientationFaceUp || orientation == UIDeviceOrientationFaceDown;
+}
+
+static inline BOOL UIDeviceOrientationIsValidInterfaceOrientation(UIDeviceOrientation orientation)
+{
+	return orientation >= UIDeviceOrientationPortrait && orientation <= UIDeviceOrientationLandscapeRight;
+}
+
 @interface UIDevice (UIDeviceState)
 @property(nullable, nonatomic, readonly, strong) NSUUID *identifierForVendor;
 @property(nonatomic, getter=isBatteryMonitoringEnabled) BOOL batteryMonitoringEnabled;
