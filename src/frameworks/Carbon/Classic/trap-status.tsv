@@ -1318,7 +1318,7 @@ TEUseStyleScrap	darling
 TECustomHook	darling
 TEFeatureFlag	darling
 TEIdle	darling
-TEClick	darling
+TEClick	darling	classic_procs.c: the click loop of the record is a 68k routine	fn=classic_TEClick
 TESetSelect	darling
 TEActivate	darling
 TEDeactivate	darling

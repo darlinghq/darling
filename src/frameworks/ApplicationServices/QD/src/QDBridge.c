@@ -261,6 +261,18 @@ static struct ContextOrigin {
 } gContexts[16];
 static pthread_mutex_t gContextsLock = PTHREAD_MUTEX_INITIALIZER;
 
+// Whether the port's pixels are the screen's: a window port, or a port that has the main device's pixel map (the Window
+// Manager port on the classic screen, or a port given qd.screenBits). Only a world with pixels of its own is offscreen.
+static Boolean portIsOnScreen(const struct QDPort *port) {
+	if (port->isWindowPort)
+		return true;
+	GDHandle device = GetMainDevice();
+	if (device == NULL || *device == NULL || (*device)->gdPMap == NULL || *(*device)->gdPMap == NULL)
+		return false;
+	const void *screen = (*(*device)->gdPMap)->baseAddr;
+	return screen != NULL && port->pixels == screen;
+}
+
 // Applies the position of the port rectangle to the context's coordinates: x is the local x and y runs up from the
 // port's bottom edge, which the context is created with, shifted by the local y of the port's top. Observed black-box
 // on Mac OS X 10.14.4 (tier 2): in a port with the rectangle 200,100,206,104 the point (100, -200) is the lower left
@@ -288,7 +300,7 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 	QDPortTakeScreenWrites(port, area);
 	// The 8-bit gray ports have no Quartz context: Quartz draws 0 as black, these ports have it white. The 8-bit ports that have
 	// a color table (window ports and offscreen worlds) are given one over a copy in 32 bits (see IndexedShadow), and so are the
-	// window ports of 1, 2 and 4 bits (the screen of a classic program is one of these).
+	// ports on the screen of 1, 2 and 4 bits (the screen of a classic program).
 	struct IndexedShadow shadow = { 0 };
 	CGContextRef context;
 	if (port->pixMap.pixelSize == 16) {
@@ -297,7 +309,7 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 		// QUIRK: an offscreen world of 1, 2 or 4 bits has no context, and the error is paramErr (so the Appearance drawing calls,
 		// which draw through this function, return paramErr there and draw nothing). Not documented. Evidence: black-box
 		// observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/qd_cgcontext_offscreen_indexed.c
-		if (!port->isWindowPort)
+		if (!portIsOnScreen(port))
 			return paramErr;
 		context = createIndexedContext(port, &shadow);
 	} else if (port->pixMap.pixelSize == 8) {
