@@ -98,18 +98,23 @@
 
 - (NSArray *)arrayByShufflingObjectsInArray:(NSArray *)array
 {
-    // GUESS: Fisher-Yates; macOS may order the result differently for the same source.
+    // QUIRK: inside-out Fisher-Yates, drawing for the first element too. Not documented. Evidence:
+    // black-box observation of a seeded linear congruential source on macOS 26.7.3 (tier 2).
+    // Test: tests/src/gameplaykit_linear_congruential.m
     NSMutableArray *result = [NSMutableArray arrayWithArray:array];
-    for (NSUInteger i = [result count]; i > 1; i--) {
-        [result exchangeObjectAtIndex:i - 1 withObjectAtIndex:[self nextIntWithUpperBound:i]];
+    for (NSUInteger i = 0; i < [result count]; i++) {
+        [result exchangeObjectAtIndex:i withObjectAtIndex:[self nextIntWithUpperBound:i + 1]];
     }
     return [NSArray arrayWithArray:result];
 }
 
 @end
 
-// Documented as the algorithm of java.util.Random with the mask 0x5DEECE66D, giving the
-// same sequence for the same seed. The constants are those of the Java API specification.
+// The 48-bit linear congruential generator of java.util.Random, which Apple names as the algorithm.
+// QUIRK: unlike Java, the seed is used as the state without being XORed with the multiplier; the
+// outputs are the upper 32 bits of each new state. Which method derives what from them is not
+// documented either. Evidence: black-box observation on macOS 26.7.3 (tier 2): outputs and the
+// seed property read back after each draw. Test: tests/src/gameplaykit_linear_congruential.m
 static const uint64_t kMultiplier = 0x5DEECE66DULL;
 static const uint64_t kIncrement = 0xBULL;
 static const uint64_t kStateMask = (1ULL << 48) - 1;
@@ -138,8 +143,7 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
     return self;
 }
 
-// The seed is the state. GUESS: it is kept unscrambled, as java.util.Random's setSeed takes it, so
-// that setting a value read here resumes the sequence.
+// The seed is the state. It reads back as set, and is cut to 48 bits by the next draw.
 - (uint64_t)seed
 {
     return _seed;
@@ -150,51 +154,43 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
     _seed = seed;
 }
 
-- (int32_t)nextBits:(int)bits
+- (uint32_t)nextWord
 {
-    uint64_t state = (_seed ^ kMultiplier) & kStateMask;
-    state = (state * kMultiplier + kIncrement) & kStateMask;
-    _seed = state ^ kMultiplier;
-    return (int32_t)(state >> (48 - bits));
+    _seed = (_seed * kMultiplier + kIncrement) & kStateMask;
+    return (uint32_t)(_seed >> 16);
 }
 
-// GUESS: nextInt and nextIntWithUpperBound: are Java's nextInt() and nextInt(int). Apple
-// documents the common sequence, not which method matches which.
 - (NSInteger)nextInt
 {
-    return [self nextBits:32];
+    return (int32_t)[self nextWord];
 }
 
+// QUIRK: a power of two takes the upper bits of the word, another bound the remainder, without
+// rejection; a bound of 0 gives 0 but still draws; bounds above UINT32_MAX are clamped to it.
+// Evidence and test: as above.
 - (NSUInteger)nextIntWithUpperBound:(NSUInteger)upperBound
 {
-    // GUESS: java.util.Random takes a signed 32-bit bound above 0; larger bounds are
-    // clamped to INT32_MAX, and 0 gives 0 without drawing.
+    uint32_t word = [self nextWord];
     if (upperBound == 0) {
         return 0;
     }
-    int32_t bound = upperBound > INT32_MAX ? INT32_MAX : (int32_t)upperBound;
-    int32_t value = [self nextBits:31];
-    if ((bound & -bound) == bound) {
-        return (NSUInteger)(((int64_t)bound * value) >> 31);
+    uint32_t bound = upperBound > UINT32_MAX ? UINT32_MAX : (uint32_t)upperBound;
+    if ((bound & (bound - 1)) == 0) {
+        return (NSUInteger)(((uint64_t)word * bound) >> 32);
     }
-    // Java rejects the draws from the incomplete last range.
-    while ((int64_t)value - value % bound + (bound - 1) > INT32_MAX) {
-        value = [self nextBits:31];
-    }
-    return (NSUInteger)(value % bound);
+    return word % bound;
 }
 
-// GUESS: nextUniform and nextBool are Java's nextFloat and nextBoolean. The GKRandom pages
-// say that implementations typically derive both from nextIntWithUpperBound:, and give
-// 1.0 as a possible value of nextUniform, which nextFloat never returns.
+// Known difference: macOS 26.7.3 returns the word over 2^32 only to about 1e-7; its last bits
+// differ from this, by a rule that was not determined.
 - (float)nextUniform
 {
-    return [self nextBits:24] / (float)(1 << 24);
+    return (float)([self nextWord] / 4294967296.0);
 }
 
 - (BOOL)nextBool
 {
-    return [self nextBits:1] != 0;
+    return ([self nextWord] >> 31) != 0;
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder

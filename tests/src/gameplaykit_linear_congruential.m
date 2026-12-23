@@ -1,10 +1,8 @@
 // CFLAGS: -framework Foundation -framework GameplayKit
 // Copyright (C) 2026 Darling developers
 //
-// GKLinearCongruentialRandomSource is documented to give the sequence of
-// java.util.Random for the same seed; the expected numbers follow the Java API
-// specification. GUESS: which method matches which Java method, so these numbers
-// are not confirmed on macOS. Without the class this program does not link.
+// GKLinearCongruentialRandomSource for given seeds: the numbers are what macOS 26.7.3 gives.
+// Without the class this program does not link.
 #import <Foundation/Foundation.h>
 #import <GameplayKit/GameplayKit.h>
 #include <stdio.h>
@@ -26,30 +24,50 @@ int main(void)
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
-	GKLinearCongruentialRandomSource *source = [[[GKLinearCongruentialRandomSource alloc] initWithSeed: 0] autorelease];
-	CHECK([source seed] == 0);
-	CHECK([source nextInt] == -1155484576);
-	// The seed is the state: it has moved, and another source set to it continues from here.
-	CHECK([source seed] != 0);
+	GKLinearCongruentialRandomSource *source = [[[GKLinearCongruentialRandomSource alloc] initWithSeed: 12345] autorelease];
+	CHECK([source seed] == 12345);
+	CHECK([source nextInt] == 454757875);
+	CHECK([source nextInt] == -866467965);
+	CHECK([source nextInt] == 68972694);
+	CHECK([source nextInt] == -1442951559);
+	// The seed is the state: another source set to it continues from here.
+	CHECK([source seed] == 186909703350221ULL);
 	GKLinearCongruentialRandomSource *resumed = [[[GKLinearCongruentialRandomSource alloc] initWithSeed: [source seed]] autorelease];
-	CHECK([resumed nextInt] == -723955400);
-	CHECK([source nextInt] == -723955400);
-	CHECK([source nextInt] == 1033096058);
+	CHECK([resumed nextInt] == 184400468);
+	CHECK([source nextInt] == 184400468);
 
-	[source setSeed: 42];
-	CHECK([source nextIntWithUpperBound: 10] == 0);
-	CHECK([source nextIntWithUpperBound: 10] == 3);
-	CHECK([source nextIntWithUpperBound: 10] == 8);
-	CHECK([source nextIntWithUpperBound: 10] == 4);
-	[source setSeed: 42];
-	CHECK([source nextIntWithUpperBound: 16] == 11);
+	[source setSeed: UINT64_MAX];
+	CHECK([source seed] == UINT64_MAX);
+	CHECK([source nextInt] == -384749);
+	CHECK([source seed] == 281449761806750ULL);
+
+	[source setSeed: 12345];
+	CHECK([source nextIntWithUpperBound: 100] == 75);
+	CHECK([source nextIntWithUpperBound: 100] == 31);
+	CHECK([source nextIntWithUpperBound: 100] == 94);
+	[source setSeed: 12345];
+	CHECK([source nextIntWithUpperBound: 64] == 6);
+	CHECK([source nextIntWithUpperBound: 64] == 51);
+	CHECK([source nextIntWithUpperBound: 64] == 1);
+	[source setSeed: 12345];
+	CHECK([source nextIntWithUpperBound: 3000000000u] == 454757875);
+	CHECK([source nextIntWithUpperBound: 3000000000u] == 428499331);
+	[source setSeed: 12345];
+	CHECK([source nextIntWithUpperBound: 0] == 0);
+	CHECK([source nextInt] == -866467965);
+	[source setSeed: 12345];
 	float uniform = [source nextUniform];
-	CHECK(uniform > 0.0546f && uniform < 0.0547f);
+	CHECK(uniform > 0.105881f && uniform < 0.105882f);
+	[source setSeed: 12345];
+	CHECK([source nextBool] == NO);
 	CHECK([source nextBool] == YES);
-	// A bound just above 2^30 rejects about half of the draws.
-	[source setSeed: 42];
-	CHECK([source nextIntWithUpperBound: (1 << 30) + 1] == 117392763);
-	CHECK([source nextIntWithUpperBound: (1 << 30) + 1] == 102948884);
+	CHECK([source nextBool] == NO);
+	CHECK([source nextBool] == YES);
+
+	[source setSeed: 12345];
+	NSArray *numbers = [NSArray arrayWithObjects: @0, @1, @2, @3, @4, @5, @6, @7, nil];
+	NSString *order = [[source arrayByShufflingObjectsInArray: numbers] componentsJoinedByString: @","];
+	CHECK([order isEqualToString: @"2,7,3,5,0,6,4,1"]);
 
 	// A copy and an archived source continue where the original is.
 	GKLinearCongruentialRandomSource *copy = [[source copy] autorelease];
