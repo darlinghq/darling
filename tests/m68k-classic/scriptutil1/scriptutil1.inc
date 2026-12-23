@@ -27,7 +27,12 @@
 	.set R_CACHE, 20		| word: InitDateCache
 	.set R_YEAR, 22			| word: the year of LongSecondsToDate(0)
 	.set R_DOW, 24			| word: the day of the week of LongSecondsToDate(0)
-	.set RECORD_SIZE, 28
+	.set R_SDSTAT, 26		| word: StringToDate("12/22/2026"), its status
+	.set R_SDUSED, 28		| word: the length it used
+	.set R_SDYEAR, 30		| word: the year of its date record
+	.set R_SDMONTH, 32		| word: the month
+	.set R_SDDAY, 34		| word: the day
+	.set RECORD_SIZE, 36
 	.set RECORD_MAGIC, 0x53555431
 	.set G_TMP, -112		| scratch: the date record (28 bytes) at -112, the seconds (8 bytes) at -84, a text byte at -76, the cache (512 bytes) is below the page
 	.set PB_SIZE, 128

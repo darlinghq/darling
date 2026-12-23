@@ -46,6 +46,11 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSLayoutManager-Private.h"
 #import "NSTypesetter_concrete.h"
 
+// AppKit's UIFont wraps an NSFont without being one. UIFoundation cannot link AppKit, so it asks by selector.
+@interface NSObject (UIFoundationWrappedFont)
+- (NSFont *) _wrappedFont;
+@end
+
 typedef struct {
     NSRect rect;
     NSRect usedRect;
@@ -481,6 +486,8 @@ static BOOL typesetterOverridesGeometryOrSpacing(NSTypesetter *typesetter) {
 // out with the advances macOS uses on screen (whole pixels up to 16 pt, exact
 // above); otherwise the font itself, with exact advances.
 - (NSFont *) _layoutFontForFont: (NSFont *) font {
+    if ([font respondsToSelector: @selector(_wrappedFont)])
+        font = [(id) font _wrappedFont];
     if (font == nil || _doesNotUseScreenFonts)
         return font;
     NSFont *screenFont = [font screenFontWithRenderingMode: NSFontDefaultRenderingMode];

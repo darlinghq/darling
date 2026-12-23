@@ -16,7 +16,7 @@ enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES
 	/* from here on the routines of the resource handles of a 24-bit application, all optional */
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
-	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, ROUTINE_COUNT };
+	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, RSRC_MAP_ENTRY, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -35,6 +35,7 @@ static const char *const names[] = {
 	[ADD_RESOURCE] = "AddResource", [REMOVE_RESOURCE] = "RemoveResource", [GET_RES_INFO] = "GetResInfo", [SET_RES_INFO] = "SetResInfo",
 	[GET_RES_ATTRS] = "GetResAttrs", [SET_RES_ATTRS] = "SetResAttrs", [HOME_RES_FILE] = "HomeResFile",
 	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk", [SET_PTR_SIZE] = "SetPtrSize", [NEW_EMPTY_HANDLE] = "NewEmptyHandle",
+	[RSRC_MAP_ENTRY] = "RsrcMapEntry",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -176,6 +177,11 @@ static int32_t r_size_on_disk(void *ctx, void *h)
 	return self(ctx)->fn[GET_RESOURCE_SIZE_ON_DISK] ? FN(self(ctx), GET_RESOURCE_SIZE_ON_DISK, int32_t (*)(void *))(h) : -1;
 }
 
+static int32_t r_map_entry(void *ctx, void *h)
+{
+	return self(ctx)->fn[RSRC_MAP_ENTRY] ? FN(self(ctx), RSRC_MAP_ENTRY, int32_t (*)(void *))(h) : 0;
+}
+
 enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, const struct cfm_host *host, struct classic_error *err)
 {
 	int i;
@@ -205,7 +211,7 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	if (!c->fn[NEW_EMPTY_HANDLE])
 		c->carbon.new_empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
-		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle };
+		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle, r_map_entry };
 	return CLASSIC_OK;
 }
 
