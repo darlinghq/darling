@@ -160,6 +160,7 @@ static void popUp(NSArray<UIMenuElement *> *elements, UIView *view, CGPoint poin
 @implementation UIEditMenuInteraction {
 	__weak UIView *_view;
 	__weak id<UIEditMenuInteractionDelegate> _delegate;
+	CGPoint _sourcePoint;
 }
 
 - (instancetype)initWithDelegate:(id<UIEditMenuInteractionDelegate>)delegate
@@ -178,6 +179,7 @@ static void popUp(NSArray<UIMenuElement *> *elements, UIView *view, CGPoint poin
 	UIView *view = _view;
 	if (view == nil)
 		return;
+	_sourcePoint = [configuration sourcePoint];
 	NSArray *suggested = editingCommands(_UIKitCurrentFirstResponder() ?: view);
 	id<UIEditMenuInteractionDelegate> delegate = _delegate;
 	UIMenu *menu = nil;
@@ -188,5 +190,13 @@ static void popUp(NSArray<UIMenuElement *> *elements, UIView *view, CGPoint poin
 
 - (void)dismissMenu {}
 - (void)reloadVisibleMenu {}
+/* The native menu stays where it opened. */
+- (void)updateVisibleMenuPositionAnimated:(BOOL)animated {}
+- (id<UIEditMenuInteractionDelegate>)delegate { return _delegate; }
+
+- (CGPoint)locationInView:(UIView *)view
+{
+	return [_view convertPoint:_sourcePoint toView:view];
+}
 
 @end

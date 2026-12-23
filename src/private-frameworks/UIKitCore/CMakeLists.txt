@@ -118,6 +118,7 @@ add_framework(UIKitCore
         src/UIAccessibilityControls.m
         src/UIAccessibilityBridge.m
         src/UILargeContentViewer.m
+        src/UIKitRemainder.m
         src/UIDynamicAnimator.m
         src/UIDynamicBehaviors.m
         src/UIFieldBehavior.m

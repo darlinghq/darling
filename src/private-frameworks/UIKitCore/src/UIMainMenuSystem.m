@@ -40,6 +40,8 @@
 	return provider;
 }
 
+- (void (^)(void (^)(NSArray<UIMenuElement *> *)))_elementProvider { return _elementProvider; }
+
 @end
 
 @implementation UIMenuSystemFindElementGroupConfiguration
