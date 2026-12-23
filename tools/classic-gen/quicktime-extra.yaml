@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# Movie Toolbox declarations absent from the pinned Multiversal tables. The QuickTime dispatcher (_QuickTimeDispatch, $AAAA, the selector
+# in D0) is Multiversal's. The selectors are those of the 68K inline definitions in the public Universal Interfaces 3.0.1 header Movies.h
+# (MOVEQ or MOVE.W #selector,D0 followed by $AAAA); the calls are those of Inside Macintosh: QuickTime, chapter 2, "Movie Toolbox".
+
+- typedef:
+    name: TimeScale
+    type: LONGINT
+
+# base is a TimeBase, an opaque reference that only the Movie Toolbox reads: it is declared as the 4 bytes it is, so that nothing in it is
+# translated.
+- struct:
+    name: TimeRecord
+    members:
+      - name: value
+        type: LONGINT[2]
+      - name: scale
+        type: TimeScale
+      - name: base
+        type: LONGINT
+    size: 16
+
+- function:
+    name: GetMoviesError
+    return: OSErr
+    dispatcher: QuickTime
+    selector: 0x0003
+
+- function:
+    name: LoadMovieIntoRam
+    return: OSErr
+    args:
+      - name: movie
+        type: Movie
+      - name: time
+        type: TimeValue
+      - name: duration
+        type: TimeValue
+      - name: flags
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x0007
+
+- function:
+    name: GetMovieActive
+    return: Boolean
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x000A
+
+- function:
+    name: GoToEndOfMovie
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x000E
+
+- function:
+    name: GetMovieGWorld
+    args:
+      - name: movie
+        type: Movie
+      - name: port
+        type: CGrafPtr*
+      - name: gdh
+        type: GDHandle*
+    dispatcher: QuickTime
+    selector: 0x0015
+
+- function:
+    name: GetMovieTimeScale
+    return: TimeScale
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x0029
+
+- function:
+    name: GetMovieDuration
+    return: TimeValue
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x002B
+
+- function:
+    name: GetMovieRate
+    return: Fixed
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x002C
+
+- function:
+    name: SetMovieRate
+    args:
+      - name: movie
+        type: Movie
+      - name: rate
+        type: Fixed
+    dispatcher: QuickTime
+    selector: 0x002D
+
+- function:
+    name: SetMovieVolume
+    args:
+      - name: movie
+        type: Movie
+      - name: volume
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x002F
+
+- function:
+    name: GetMovieTime
+    return: TimeValue
+    args:
+      - name: movie
+        type: Movie
+      - name: currentTime
+        type: TimeRecord*
+    dispatcher: QuickTime
+    selector: 0x0039
+
+- function:
+    name: SetMovieTimeValue
+    args:
+      - name: movie
+        type: Movie
+      - name: newtime
+        type: TimeValue
+    dispatcher: QuickTime
+    selector: 0x003D
+
+- function:
+    name: NewMovieFromHandle
+    return: OSErr
+    args:
+      - name: theMovie
+        type: Movie*
+      - name: h
+        type: Handle
+      - name: newMovieFlags
+        type: INTEGER
+      - name: dataRefWasChanged
+        type: Boolean*
+    dispatcher: QuickTime
+    selector: 0x00F1
+
+- function:
+    name: SetMoviePreferredRate
+    args:
+      - name: movie
+        type: Movie
+      - name: rate
+        type: Fixed
+    dispatcher: QuickTime
+    selector: 0x00F4
+
+- function:
+    name: NewMovieFromDataRef
+    return: OSErr
+    args:
+      - name: m
+        type: Movie*
+      - name: flags
+        type: INTEGER
+      - name: id
+        type: INTEGER*
+      - name: dataRef
+        type: Handle
+      - name: dataRefType
+        type: OSType
+    dispatcher: QuickTime
+    selector: 0x0220
