@@ -24,6 +24,16 @@ CLASS_DUMP = """\
 @protocol FKPlain
 @end
 
+@protocol NSCopying
+- (id)copyWithZone:(struct _NSZone *)arg1;
+@end
+
+@protocol NSWindowDelegate <NSObject>
+@end
+
+@protocol OS_os_log <NSObject>
+@end
+
 __attribute__((visibility("hidden")))
 @interface FKRoot
 {
@@ -84,6 +94,8 @@ __attribute__((visibility("hidden")))
 """
 
 PROTOCOLS = ["FKDelegate", "FKPlain", "FK$Proto"]
+# Protocols that system headers define, which get no stub
+SYSTEM_PROTOCOLS = ["NSCopying", "NSWindowDelegate", "OS_os_log"]
 CLASSES = ["FKRoot", "FKRootConforming", "FKBare", "FKDerived", "FK$Dollar"]
 # Declarations with no usable name, which are reported
 UNUSABLE = ["@protocol ../FKEscapeProtocol", "@interface ../FKEscape : NSObject",
@@ -141,6 +153,10 @@ class StubGen(unittest.TestCase):
     def test_warnings(self):
         warnings = [line for line in self.result.stderr.splitlines() if line.startswith("warning: ")]
         self.assertEqual(warnings, ["warning: no stub for: " + line for line in UNUSABLE])
+
+    def test_system_protocols(self):
+        skipped = [line for line in self.result.stderr.splitlines() if line.startswith("skipped ")]
+        self.assertEqual(skipped, ["skipped system protocol: " + name for name in SYSTEM_PROTOCOLS])
 
     def test_protocols(self):
         for name in PROTOCOLS:
