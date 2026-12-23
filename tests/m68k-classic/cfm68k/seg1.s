@@ -145,6 +145,8 @@ main:
 	jsr (a0)
 	movea.l -12(a6),a5
 	move.w (sp)+,-42(a6)
+	move.l -16(a6),-(sp)		| draw into the window's port
+	.word _SetPort
 	clr.l -(sp)
 	pea -32(a6)			| the rectangle
 	move.b #1,-(sp)			| inHasFocus
