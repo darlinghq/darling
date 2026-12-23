@@ -23,7 +23,7 @@ static void must(BOOL ok, const char *what)
 }
 
 // contents nil: no executable file.
-static void check(NSString *directory, NSString *name, NSData *contents, OSStatus expected)
+static void checkLaunch(NSString *directory, NSString *name, NSData *contents, OSStatus expected)
 {
 	NSString *app = [directory stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"app"]];
 	NSString *macos = [app stringByAppendingPathComponent:@"Contents/MacOS"];
@@ -62,13 +62,13 @@ int main(void)
 		NSData *program = [NSData dataWithContentsOfFile:[[NSBundle mainBundle] executablePath]];
 		must(program != nil, "read this program");
 
-		check(directory, @"works", program, noErr);
-		check(directory, @"script", [@"#!/bin/sh\nexit 0\n" dataUsingEncoding:NSUTF8StringEncoding], noErr);
+		checkLaunch(directory, @"works", program, noErr);
+		checkLaunch(directory, @"script", [@"#!/bin/sh\nexit 0\n" dataUsingEncoding:NSUTF8StringEncoding], noErr);
 		// Not observed on macOS: Darling's execve gives a text file to /bin/sh.
-		check(directory, @"plaintext", [@"echo started\nexit 0\n" dataUsingEncoding:NSUTF8StringEncoding], noErr);
-		check(directory, @"garbage", [NSData dataWithBytes:"\x7f" "BAD" length:4], -10661); // kLSExecutableIncorrectFormat
-		check(directory, @"empty", [NSData data], -10661);
-		check(directory, @"missing", nil, -10827); // kLSNoExecutableErr
+		checkLaunch(directory, @"plaintext", [@"echo started\nexit 0\n" dataUsingEncoding:NSUTF8StringEncoding], noErr);
+		checkLaunch(directory, @"garbage", [NSData dataWithBytes:"\x7f" "BAD" length:4], -10661); // kLSExecutableIncorrectFormat
+		checkLaunch(directory, @"empty", [NSData data], -10661);
+		checkLaunch(directory, @"missing", nil, -10827); // kLSNoExecutableErr
 
 		if (failures == 0)
 		{
