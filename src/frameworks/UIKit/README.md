@@ -175,3 +175,15 @@ headers. Skeleton and the orientation enum order come from Chameleon `UIDevice` 
 Not implemented, so a call fails with an unrecognized selector instead of returning an
 invented value: `identifierForVendor` and the battery and proximity members.
 
+
+## Swift API
+
+As on macOS, the Swift half of UIKit is part of UIKitCore under the Swift module name `UIKit`, and
+`/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib` only re-exports UIKit (observed with
+`dyld_info` on macOS 27.3: that library has no code, and the Swift symbols are exported by UIKitCore).
+The sources are in `src/private-frameworks/UIKitCore/swift` and are built when a Swift toolchain was
+found. Only API on classes UIKitCore implements is there: the `AttributedString` attribute scope,
+`IndexPath` row/item/section, window level arithmetic, content size category comparisons, the
+configuration transformers, view corner configurations and layout regions, and the `@main` entry of
+an application delegate. Specification: Apple's public UIKit documentation. Test:
+`tests/src/uikit_swift_overlay.swift`.

@@ -64,3 +64,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()
