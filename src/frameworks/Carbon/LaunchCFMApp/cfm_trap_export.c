@@ -5,6 +5,7 @@
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,6 +24,7 @@ struct entry {
 	const struct classic_trap *trap;
 	const struct classic_glue *glue;
 };
+_Static_assert(offsetof(struct entry, routine) == 0, "cfm_trap_export_call casts a routine to its entry");
 
 static struct entry *entries;
 static unsigned entry_count;
@@ -179,7 +181,7 @@ static void build(void)
 				break;
 		if (j < count)
 			continue;
-		list[count].routine = (struct cfm_bridge_routine){ .library = LIBRARY, .name = g->name, .fn = NULL, .data = &list[count] };
+		list[count].routine = (struct cfm_bridge_routine){ .library = LIBRARY, .name = g->name, .fn = NULL };
 		list[count].trap = t;
 		list[count].glue = g;
 		count++;
@@ -220,7 +222,7 @@ const char *cfm_trap_export_call(const struct cfm_bridge_env *env, const struct 
 	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
 {
 	static _Thread_local char message[200];
-	const struct entry *e = routine->data;
+	const struct entry *e = (const struct entry *)routine;
 	const struct classic_trap *t = e->trap;
 	/* a guest address is a host address in the PowerPC process; the stack is this function's own */
 	const struct classic_glue_env genv = { .base = NULL };

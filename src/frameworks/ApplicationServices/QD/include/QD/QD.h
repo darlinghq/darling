@@ -494,8 +494,9 @@ struct Cursor {
 	Point hotSpot;
 };
 #pragma pack(pop)
-/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. */
-#ifndef QD_NO_CURSOR_TYPEDEF
+/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. Sources that
+   included X.h first (they reach this header through Menus.h) are recognised by its include guard. */
+#if !defined(QD_NO_CURSOR_TYPEDEF) && !defined(X_H)
 typedef struct Cursor Cursor;
 #endif
 typedef struct Cursor *CursPtr;
@@ -540,6 +541,7 @@ GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value);
 
 /* DeviceLoop calls the drawing procedure once for every screen device that the region touches (32-bit only) */
 typedef void (*DeviceLoopDrawingProcPtr)(short depth, short deviceFlags, GDHandle targetDevice, long userData);
@@ -578,6 +580,24 @@ void SetEntries(short start, short count, ColorSpec *aTable);
 void ProtectEntry(short index, Boolean protect);
 void ReserveEntry(short index, Boolean reserve);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
+void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *selection);
+void InvertColor(RGBColor *myColor);
+Boolean RealColor(const RGBColor *color);
+void GetSubTable(CTabHandle myColors, short iTabRes, CTabHandle targetTbl);
+long Entry2Index(short entry);
+
+/* Graphics devices that the program makes (they are not in the device list unless the program puts them there) */
+GDHandle NewGDevice(short refNum, long mode);
+void InitGDevice(short gdRefNum, long mode, GDHandle gdh);
+void DisposeGDevice(GDHandle gdh);
+void GDeviceChanged(GDHandle gdh);
+
+/* Offscreen and screen buffers (32-bit only) */
+Boolean QDDone(GrafPtr port);
+long OffscreenVersion(void);
+QDErr NewScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap);
+QDErr NewTempScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap);
+void DisposeScreenBuffer(PixMapHandle offscreenPixMap);
 short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 Boolean PixMap32Bit(PixMapHandle pmHandle);
@@ -637,6 +657,82 @@ void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab);
 void RestoreDeviceClut(GDHandle gd);
 void PmForeColor(short dstEntry);
 void PmBackColor(short dstEntry);
+void InitPalettes(void);
+void ResizePalette(PaletteHandle p, short size);
+short PMgrVersion(void);
+void SetPaletteUpdates(PaletteHandle p, short updates);
+short GetPaletteUpdates(PaletteHandle p);
+void SaveFore(ColorSpec *c);
+void SaveBack(ColorSpec *c);
+void RestoreFore(const ColorSpec *c);
+void RestoreBack(const ColorSpec *c);
+
+/* Picture Utilities: what a picture or a pixel map is made of (32-bit only). */
+enum {
+	returnColorTable = 0x0001, returnPalette = 0x0002, recordComments = 0x0004,
+	recordFontInfo = 0x0008, suppressBlackAndWhite = 0x0010
+};
+enum { systemMethod = 0, popularMethod = 1, medianMethod = 2 };
+#pragma pack(push, 2)
+struct CommentSpec {
+	short count;
+	short ID;
+};
+typedef struct CommentSpec CommentSpec;
+typedef CommentSpec *CommentSpecPtr;
+typedef CommentSpecPtr *CommentSpecHandle;
+struct FontSpec {
+	short pictFontID;
+	short sysFontID;
+	SInt32 size[4];
+	short style;
+	SInt32 nameOffset;
+};
+typedef struct FontSpec FontSpec;
+typedef FontSpec *FontSpecPtr;
+typedef FontSpecPtr *FontSpecHandle;
+struct PictInfo {
+	short version;
+	SInt32 uniqueColors;
+	PaletteHandle thePalette;
+	CTabHandle theColorTable;
+	Fixed hRes;
+	Fixed vRes;
+	short depth;
+	Rect sourceRect;
+	SInt32 textCount;
+	SInt32 lineCount;
+	SInt32 rectCount;
+	SInt32 rRectCount;
+	SInt32 ovalCount;
+	SInt32 arcCount;
+	SInt32 polyCount;
+	SInt32 regionCount;
+	SInt32 bitMapCount;
+	SInt32 pixMapCount;
+	SInt32 commentCount;
+	SInt32 uniqueComments;
+	CommentSpecHandle commentHandle;
+	SInt32 uniqueFonts;
+	FontSpecHandle fontHandle;
+	Handle fontNamesHandle;
+	SInt32 reserved1;
+	SInt32 reserved2;
+};
+#pragma pack(pop)
+typedef struct PictInfo PictInfo;
+typedef PictInfo *PictInfoPtr;
+typedef PictInfoPtr *PictInfoHandle;
+typedef SInt32 PictInfoID;
+OSErr GetPictInfo(PicHandle thePictHandle, PictInfo *thePictInfo, short verb, short colorsRequested,
+	short colorPickMethod, short version);
+OSErr GetPixMapInfo(PixMapHandle thePixMapHandle, PictInfo *thePictInfo, short verb, short colorsRequested,
+	short colorPickMethod, short version);
+OSErr NewPictInfo(PictInfoID *thePictInfoID, short verb, short colorsRequested, short colorPickMethod, short version);
+OSErr RecordPictInfo(PictInfoID thePictInfoID, PicHandle thePictHandle);
+OSErr RecordPixMapInfo(PictInfoID thePictInfoID, PixMapHandle thePixMapHandle);
+OSErr RetrievePictInfo(PictInfoID thePictInfoID, PictInfo *thePictInfo, short colorsRequested);
+OSErr DisposePictInfo(PictInfoID thePictInfoID);
 
 /* The fields of a port, through accessors (the port record itself is opaque here). */
 RGBColor *GetPortBackColor(CGrafPtr port, RGBColor *backColor);
@@ -766,6 +862,11 @@ void PenPixPat(PixPatHandle pp);
 void BackPixPat(PixPatHandle pp);
 void FillCRect(const Rect *r, PixPatHandle pp);
 void FillCRgn(RgnHandle rgn, PixPatHandle pp);
+void FillCOval(const Rect *r, PixPatHandle pp);
+void FillCRoundRect(const Rect *r, short ovalWidth, short ovalHeight, PixPatHandle pp);
+void FillCArc(const Rect *r, short startAngle, short arcAngle, PixPatHandle pp);
+void FillCPoly(PolyHandle poly, PixPatHandle pp);
+void PixPatChanged(PixPatHandle ppat);
 PixPatHandle GetPortPenPixPat(CGrafPtr port, PixPatHandle penPattern);
 PixPatHandle GetPortBackPixPat(CGrafPtr port, PixPatHandle backPattern);
 PixPatHandle GetPortFillPixPat(CGrafPtr port, PixPatHandle fillPattern);
@@ -820,6 +921,10 @@ void SetCPixel(short h, short v, const RGBColor *cPix);
 /* Text state of the current port */
 void TextFont(short font);
 void TextSize(short size);
+#ifndef __LP64__
+void CharExtra(Fixed extra);
+void SpaceExtra(Fixed extra);
+#endif
 void TextMode(short mode);
 void TextFace(StyleParameter face);
 short GetPortTextFont(CGrafPtr port);
@@ -876,6 +981,35 @@ typedef ColorSearchProcPtr ColorSearchUPP;
 ColorSearchUPP NewColorSearchUPP(ColorSearchProcPtr userRoutine);
 void DisposeColorSearchUPP(ColorSearchUPP userUPP);
 Boolean InvokeColorSearchUPP(RGBColor *rgb, long *position, ColorSearchUPP userUPP);
+
+/* The Color Manager's custom search and complement functions of the current graphics device (Inside Macintosh: Advanced Color
+   Imaging, "Color Manager"): the device's gdSearchProc and gdCompProc are the heads of lists of these records */
+typedef void (*ColorComplementProcPtr)(RGBColor *rgb);
+typedef ColorComplementProcPtr ColorComplementUPP;
+ColorComplementUPP NewColorComplementUPP(ColorComplementProcPtr userRoutine);
+void DisposeColorComplementUPP(ColorComplementUPP userUPP);
+void InvokeColorComplementUPP(RGBColor *rgb, ColorComplementUPP userUPP);
+#pragma pack(push, 2)
+struct SProcRec {
+	Handle nxtSrch;
+	ColorSearchUPP srchProc;
+};
+struct CProcRec {
+	Handle nxtComp;
+	ColorComplementUPP compProc;
+};
+#pragma pack(pop)
+typedef struct SProcRec SProcRec;
+typedef SProcRec * SProcPtr;
+typedef SProcPtr * SProcHndl;
+typedef struct CProcRec CProcRec;
+typedef CProcRec * CProcPtr;
+typedef CProcPtr * CProcHndl;
+void AddSearch(ColorSearchUPP searchProc);
+void AddComp(ColorComplementUPP compProc);
+void DelSearch(ColorSearchUPP searchProc);
+void DelComp(ColorComplementUPP compProc);
+void SetClientID(short id);
 void SeedCFill(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, short seedH, short seedV, ColorSearchUPP matchProc, long matchData);
 void CalcCMask(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, const RGBColor *seedRGB, ColorSearchUPP matchProc, long matchData);
 
@@ -887,6 +1021,7 @@ void DrawText(const void *textBuf, short firstByte, short byteCount);
 void DrawString(ConstStr255Param s);
 void DrawChar(CharParameter ch);
 short TextWidth(const void *textBuf, short firstByte, short byteCount);
+void MeasureText(short count, const void *textAddr, void *charLocs);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);
@@ -912,6 +1047,15 @@ short PixelToChar(Ptr textBuf, long textLength, Fixed slop, Fixed pixelWidth, Bo
 	JustStyleCode styleRunPosition, Point numer, Point denom);
 short CharToPixel(Ptr textBuf, long textLength, Fixed slop, long offset, short direction, JustStyleCode styleRunPosition,
 	Point numer, Point denom);
+// The older forms, with whole-pixel slop. HiliteText's offsets are an OffsetTable (CarbonCore/TextUtils.h).
+short Pixel2Char(Ptr textBuf, short textLen, short slop, short pixelWidth, Boolean* leftSide);
+short Char2Pixel(Ptr textBuf, short textLen, short slop, short offset, SInt8 direction);
+void DrawJust(Ptr textPtr, short textLength, short slop);
+void MeasureJust(Ptr textPtr, short textLength, short slop, Ptr charLocs);
+struct OffPair;
+void HiliteText(Ptr textPtr, short textLength, short firstOffset, short secondOffset, struct OffPair* offsets);
+Fixed PortionLine(Ptr textPtr, long textLen, JustStyleCode styleRunPosition, Point numer, Point denom);
+
 long VisibleLength(Ptr textPtr, long textLength);
 short TruncString(short width, Str255 theString, TruncCode truncWhere);
 short TruncText(short width, Ptr textPtr, short* length, TruncCode truncWhere);
@@ -986,6 +1130,17 @@ typedef struct FMOutput FMOutput;
 typedef FMOutput *FMOutputPtr;
 typedef FMOutputPtr FMOutPtr;
 FMOutPtr FMSwapFont(const FMInput *inRec);
+#ifndef __LP64__
+/* The Font Manager's outline font routines (32-bit only, as on macOS) */
+void SetOutlinePreferred(Boolean outlinePreferred);
+Boolean GetOutlinePreferred(void);
+Boolean IsOutline(Point numer, Point denom);
+OSErr OutlineMetrics(short byteCount, const void *textPtr, Point numer, Point denom, short *yMax, short *yMin,
+		Fixed *awArray, Fixed *lsbArray, Rect *boundsArray);
+void SetPreserveGlyph(Boolean preserveGlyph);
+Boolean GetPreserveGlyph(void);
+OSErr FlushFonts(void);
+#endif
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 

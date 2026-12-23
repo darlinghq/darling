@@ -135,6 +135,41 @@ typedef OSErr (*AEEventHandlerProcPtr)(
 );
 typedef AEEventHandlerProcPtr           AEEventHandlerUPP;
 
+// Coercion handlers: one that takes the data as a descriptor, one that takes it as a pointer and a size.
+typedef OSErr (*AECoerceDescProcPtr)(const AEDesc* fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc* toDesc);
+typedef OSErr (*AECoercePtrProcPtr)(DescType typeCode, const void* dataPtr, Size dataSize, DescType toType,
+	SRefCon handlerRefcon, AEDesc* result);
+typedef AECoerceDescProcPtr             AECoerceDescUPP;
+typedef AECoercePtrProcPtr              AECoercePtrUPP;
+typedef AECoerceDescUPP                 AECoercionHandlerUPP;
+
+// Arrays (AEPutArray, AEGetArray)
+enum {
+	kAEDataArray = 0,
+	kAEPackedArray = 1,
+	kAEHandleArray = 2,
+	kAEDescArray = 3,
+	kAEKeyDescArray = 4,
+};
+
+union AEArrayData {
+	short AEDataArray[1];
+	char AEPackedArray[1];
+	Handle AEHandleArray[1];
+	AEDesc AEDescArray[1];
+	AEKeyDesc AEKeyDescArray[1];
+};
+typedef union AEArrayData               AEArrayData;
+typedef AEArrayData *                   AEArrayDataPointer;
+
+// User interaction (AEInteraction.h)
+typedef SInt8 AEInteractAllowed;
+enum {
+	kAEInteractWithSelf = 0,
+	kAEInteractWithLocal = 1,
+	kAEInteractWithAll = 2,
+};
+
 // Object specifiers (AEObjects.h)
 enum : DescType {
 	typeObjectSpecifier = 'obj ',

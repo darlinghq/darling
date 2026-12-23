@@ -37,6 +37,7 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -195,6 +196,11 @@ static int widthBetween(TEHandle h, int from, int to)
 {
 	int width = 0;
 
+	// An offset past the text counts as its end: a program that gives a record other text by storing hText and teLength leaves selStart
+	// and selEnd as they were until it calls TESetSelect
+	if (to > lengthOf(h))
+		to = lengthOf(h);
+
 	while (from < to)
 	{
 		int end = runEnd(h, from);
@@ -250,6 +256,9 @@ static int lineTextEnd(TEHandle h, int line)
 	TEPtr t = *h;
 	int end = t->lineStarts[line + 1];
 
+	// (the line starts are those of the text that was laid out last: not past the end of the text the record has now)
+	if (end > lengthOf(h))
+		end = lengthOf(h);
 	if (end > t->lineStarts[line] && textOf(h)[end - 1] == '\r')
 		end--;
 	return end;
@@ -1148,7 +1157,8 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		Point mouse;
 		int at, newStart, newEnd;
 
-		if (t->clickLoop && !t->clickLoop(t))
+		// the program's routine: a CFM program's is a transition vector and a 68k program's a 68k address
+		if (t->clickLoop && !(*_MixedModeCallableProc(t->clickLoop))(t))
 			break;
 		GetMouse(&mouse);
 		at = TEGetOffset(mouse, hTE);
@@ -1235,8 +1245,9 @@ void TESetAlignment(SInt16 just, TEHandle hTE)
 	if (!hTE)
 		return;
 	(*hTE)->just = just;
+	// nothing is drawn: the program invalidates the view rectangle (Inside Macintosh: Text, chapter 2, TESetAlignment), and may
+	// call this before TECalText has seen the new text
 	updateSelRect(hTE);
-	redraw(hTE, &(*hTE)->viewRect, true);
 }
 
 void TESetWordBreak(WordBreakUPP wBrkProc, TEHandle hTE)

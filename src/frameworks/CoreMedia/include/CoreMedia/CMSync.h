@@ -127,6 +127,10 @@ CM_EXPORT CMTime CMSyncConvertTime(CMTime time, CMClockOrTimebaseRef fromClockOr
 // Whether one can drift relative to the other.
 CM_EXPORT Boolean CMSyncMightDrift(CMClockOrTimebaseRef clockOrTimebase1, CMClockOrTimebaseRef clockOrTimebase2);
 
+CM_EXPORT const CFStringRef kCMTimebaseNotificationKey_EventTime API_AVAILABLE(macos(10.9));
+CM_EXPORT const CFStringRef kCMTimebaseNotification_EffectiveRateChanged API_AVAILABLE(macos(10.8));
+CM_EXPORT const CFStringRef kCMTimebaseNotification_TimeJumped API_AVAILABLE(macos(10.8));
+
 CF_IMPLICIT_BRIDGING_DISABLED
 
 #endif

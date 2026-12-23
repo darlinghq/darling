@@ -83,7 +83,7 @@ enum launcher_mode launcherSelectMode(bool privileged, const char* nonRoot, cons
 // The installation prefix to run from. The root mode always uses compiledPrefix.
 // An unprivileged launcher may be installed anywhere (an Android app's private
 // directory, say), so it takes the prefix from the path of its own executable
-// (exePath, which must end in "/bin/darling" and be absolute), and falls back to
+// (exePath, which must end in "/<bindir>/darling" and be absolute), and falls back to
 // compiledPrefix. Writes the result into out; returns false if it does not fit.
 bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, const char* exePath, char* out, size_t size);
 
@@ -95,6 +95,10 @@ bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, 
 // container name another account. Returns NULL when none is usable.
 const char* launcherPickLoginName(const char* login, const char* userEnv, bool userEnvIsUid,
 	const char* lognameEnv, bool lognameEnvIsUid, const char* fallback);
+
+// Whether a container has run from the prefix: the server's log, which it makes only after it
+// has assembled the prefix, is in it. Yes if that cannot be told.
+bool launcherPrefixWasUsed(const char* prefix);
 
 // The filesystem mode to try, without asking, after the prefix could not be assembled in
 // failed: the mode recorded in the prefix ("overlayfs", "fuse-overlayfs" or "copy"), or NULL

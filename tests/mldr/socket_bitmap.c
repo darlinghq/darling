@@ -134,6 +134,80 @@ out:
 	return status;
 }
 
+// A guest that raises its limit after the start can hold every slot. A new thread still needs a socket: it goes above
+// the slots, or stays where it was made when the limit was not raised. Closing it must not disturb the bitmap.
+static int test_place_when_every_slot_is_held(void)
+{
+	socket_bitmap_t placing = {
+		.mutex = PTHREAD_MUTEX_INITIALIZER,
+		.highest = 63,
+	};
+	struct rlimit saved, limit;
+	int ours, held, status = 1;
+
+	if (getrlimit(RLIMIT_NOFILE, &saved) != 0)
+		return 1;
+	while ((held = open("/dev/null", O_RDONLY)) >= 0 && held < 63)
+		;
+	if (held < 63)
+	{
+		printf("FAIL: cannot fill the slots\n");
+		return 1;
+	}
+	// the new socket gets the lowest free number, which is above the slots
+	ours = held > 63 ? held : open("/dev/null", O_RDONLY);
+
+	for (int i = 0; i < 2; i++)
+	{
+		int placed = socket_bitmap_place(&placing, ours);
+		if (placed <= 63 || placed == ours)
+		{
+			printf("FAIL: with every slot held, placement gave %d, expected another number above 63\n", placed);
+			return 1;
+		}
+		close(placed);
+		socket_bitmap_put(&placing, placed);
+		close(40); // the second time a low number is free, which is the guest's to use
+	}
+
+	limit = saved;
+	limit.rlim_cur = 64;
+	if (setrlimit(RLIMIT_NOFILE, &limit) != 0)
+		return 1;
+	int placed = socket_bitmap_place(&placing, ours);
+	if (placed != ours)
+	{
+		printf("FAIL: with no number free above the slots, placement gave %d, expected %d\n", placed, ours);
+		goto out;
+	}
+
+	// a slot the limit no longer allows cannot be used either, and is given back
+	socket_bitmap_t beyond = {
+		.mutex = PTHREAD_MUTEX_INITIALIZER,
+		.highest = 100,
+	};
+	placed = socket_bitmap_place(&beyond, ours);
+	if (placed != ours || socket_bitmap_get(&beyond) != 100)
+	{
+		printf("FAIL: with the slot above the limit, placement gave %d, expected %d\n", placed, ours);
+		goto out;
+	}
+
+	// slots that become free are not lost once their number is given back
+	close(63);
+	socket_bitmap_put(&placing, 63);
+	placed = socket_bitmap_place(&placing, ours);
+	if (placed != 63)
+	{
+		printf("FAIL: a slot given back was not used again (got %d)\n", placed);
+		goto out;
+	}
+	status = 0;
+out:
+	setrlimit(RLIMIT_NOFILE, &saved);
+	return status;
+}
+
 // A descriptor inherited across exec usually already sits on the slot the new process
 // hands out first. Placing it must keep it there instead of moving it off its own slot.
 static int test_place_on_own_slot(void)
@@ -291,6 +365,8 @@ int main(void)
 	if (test_allocation_is_stable() != 0)
 		return 1;
 	if (test_default_top_is_capped() != 0)
+		return 1;
+	if (test_place_when_every_slot_is_held() != 0)
 		return 1;
 
 	printf("socket_bitmap: OK\n");

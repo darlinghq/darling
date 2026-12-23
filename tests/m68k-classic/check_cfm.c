@@ -1034,7 +1034,7 @@ static void check_get_disk_flags(struct classic_cfm *c)
 {
 	uint8_t file[FX68_MAX];
 	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY), app_len;
-	uint32_t id, id2, private_id;
+	uint32_t id = 0, id2, private_id;
 	struct cfm_connection *conn, *first;
 	int hook_calls;
 	unsigned i;

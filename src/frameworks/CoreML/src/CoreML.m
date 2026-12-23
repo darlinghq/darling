@@ -777,6 +777,11 @@ static void completeLater(void (^handler)(id, NSError *))
 	MLModelConfiguration *_configuration;
 }
 
++ (NSArray<id<MLComputeDeviceProtocol>> *)availableComputeDevices
+{
+	return MLAllComputeDevices();
+}
+
 + (instancetype)modelWithContentsOfURL:(NSURL *)url error:(NSError **)error
 {
 	failWithError(error, MLModelErrorGeneric, kUnavailableDescription);
@@ -857,5 +862,40 @@ static void completeLater(void (^handler)(id, NSError *))
 }
 
 @end
+
+#pragma mark Compute devices
+
+@implementation MLCPUComputeDevice
+@end
+
+@implementation MLGPUComputeDevice
+
+- (id<MTLDevice>)metalDevice
+{
+	return nil;
+}
+
+@end
+
+@implementation MLNeuralEngineComputeDevice
+
+- (NSInteger)totalCoreCount
+{
+	return 0;
+}
+
+@end
+
+NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void)
+{
+	static NSArray<id<MLComputeDeviceProtocol>> *devices;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		MLCPUComputeDevice *cpu = [[MLCPUComputeDevice alloc] init];
+		devices = [[NSArray alloc] initWithObjects:cpu, nil];
+		[cpu release];
+	});
+	return devices;
+}
 
 #endif /* __LP64__ */

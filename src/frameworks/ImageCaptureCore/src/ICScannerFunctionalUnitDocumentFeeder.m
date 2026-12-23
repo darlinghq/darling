@@ -17,29 +17,29 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <ImageCaptureCore/ICScannerFunctionalUnitDocumentFeeder.h>
-#import <darling-stub-forwarding.h>
+#import "ICScannerPrivate.h"
 
 @implementation ICScannerFunctionalUnitDocumentFeeder
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize duplexScanningEnabled = _duplexScanningEnabled;
+
+- (BOOL)supportsDuplexScanning
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _description->duplexSource != nil;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+// SANE has no standard way to ask. A scan of an empty feeder ends with an error.
+- (BOOL)documentLoaded
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return YES;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)getSettings:(ICScanSettings *)settings overview:(BOOL)overview
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    [super getSettings:settings overview:overview];
+    if (_duplexScanningEnabled && _description->duplexSource) {
+        settings->source = _description->duplexSource;
+    }
 }
 
 @end

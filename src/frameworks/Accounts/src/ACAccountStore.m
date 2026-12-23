@@ -20,6 +20,11 @@
 #import <Accounts/ACAccountStore.h>
 #import <darling-stub-forwarding.h>
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts it yet.
+// Test: tests/src/accounts_constants.m
+NSString * const ACAccountStoreDidChangeNotification = @"ACAccountStoreDidChangeNotification";
+
 @implementation ACAccountStore
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

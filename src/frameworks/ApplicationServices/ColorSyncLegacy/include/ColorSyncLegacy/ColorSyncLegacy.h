@@ -69,6 +69,13 @@ struct CMProfileLocation {
 typedef struct CMProfileLocation CMProfileLocation;
 #pragma pack(pop)
 
+// The ID of a display, as the legacy calls take it (a CGDirectDisplayID)
+typedef UInt32 CMDisplayIDType;
+
+// The current profile of a display; the reference has to be closed with CMCloseProfile(). It is NULL, and an error is
+// returned, when the display has no profile.
+OSErr CMGetProfileByAVID(CMDisplayIDType theID, CMProfileRef* prof);
+
 // Opens the profile at the location (a file given by its POSIX path, or the profile's data in
 // memory) and returns a reference that has to be closed with CMCloseProfile()
 OSErr CMOpenProfile(CMProfileRef* prof, const CMProfileLocation* theProfile);
@@ -108,7 +115,6 @@ void* CMGetPS2ColorRenderingIntent(void);
 void* CMGetPS2ColorRenderingVMSize(void);
 void* CMGetPS2ColorSpace(void);
 void* CMGetPartialProfileElement(void);
-void* CMGetProfileByAVID(void);
 void* CMGetProfileDescriptions(void);
 void* CMGetProfileElement(void);
 void* CMGetProfileGamma(void);

@@ -34,10 +34,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "MenusInternal.h"
+#include "MenuColorTable.h"
 
 enum {
 	kMenuResourceType = 'MENU',
 	kMenuBarResourceType = 'MBAR',
+	kMenuColorResourceType = 'mctb',
 };
 
 // The contents of the handle of a menu list: the menus it holds a reference to
@@ -407,6 +409,268 @@ static bool readInt16(const UInt8* data, size_t size, size_t offset, SInt16* out
 	return true;
 }
 
+// ---------------------------------------------------------------------------------------
+// The menu color information table (MenuColorTable.h) and MenuChoice
+// ---------------------------------------------------------------------------------------
+
+_Static_assert(sizeof(MCEntry) == sizeof(struct MCTableEntry), "MCEntry and the table's entry are the same record");
+
+// The application's table: made at the first use, as InitMenus makes it, with the entries of 'mctb' 0
+static Handle g_colors;
+static UInt32 g_colorsSeed = 1;
+static pthread_mutex_t g_colorsLock = PTHREAD_MUTEX_INITIALIZER;
+static SInt16 g_menuBarProc;
+static SInt32 g_menuChoice;
+
+static struct MCTableEntry* tableEntries(void)
+{
+	return (struct MCTableEntry*) *g_colors;
+}
+
+// Room for count entries and the last one
+static bool resizeColors(size_t count)
+{
+	SetHandleSize(g_colors, (Size) ((count + 1) * sizeof(struct MCTableEntry)));
+	return MemError() == noErr;
+}
+
+static void setEntry(const struct MCTableEntry* entry)
+{
+	size_t count = mcTableCount(tableEntries());
+
+	if (count + 1 >= kMCTableMaxEntries || !resizeColors(count + 1))
+		return;
+	mcTableSet(tableEntries(), &count, *entry);
+	resizeColors(count);
+	g_colorsSeed++;
+}
+
+// An 'mctb' resource: the count, then the entries, big-endian
+static void addColorResource(SInt16 resourceID)
+{
+	Handle resource = GetResource(kMenuColorResourceType, resourceID);
+
+	if (!resource)
+		return;
+
+	long size = GetHandleSize(resource);
+	SInt16 count = 0;
+
+	if (size >= 2 && readInt16((const UInt8*) *resource, (size_t) size, 0, &count))
+	{
+		for (SInt16 i = 0; i < count; i++)
+		{
+			SInt16 words[sizeof(struct MCTableEntry) / 2];
+			size_t at = 2 + (size_t) i * sizeof(words);
+			bool complete = true;
+
+			for (size_t w = 0; w < sizeof(words) / 2; w++)
+				complete = complete && readInt16((const UInt8*) *resource, (size_t) size, at + 2 * w, &words[w]);
+			if (!complete)
+				break;
+			struct MCTableEntry entry;
+
+			memcpy(&entry, words, sizeof(entry));
+			setEntry(&entry);
+		}
+	}
+	ReleaseResource(resource);
+}
+
+// Called with g_colorsLock held
+static bool haveColors(void)
+{
+	if (g_colors)
+		return true;
+	g_colors = NewHandle((Size) sizeof(struct MCTableEntry));
+	if (!g_colors)
+		return false;
+	mcTableTerminate(tableEntries(), 0);
+	addColorResource(0);
+	return true;
+}
+
+// The entries of the table up to the last one replace the application's table
+static void replaceColors(const struct MCTableEntry* entries, size_t count)
+{
+	if (!haveColors() || !resizeColors(count))
+		return;
+	memmove(tableEntries(), entries, count * sizeof(*entries));
+	mcTableTerminate(tableEntries(), count);
+	g_colorsSeed++;
+}
+
+void _HIResetMenuColors(void)
+{
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+	{
+		replaceColors(tableEntries(), 0);
+		addColorResource(0);
+	}
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+void _HIDeleteMenuColors(MenuID menuID)
+{
+	pthread_mutex_lock(&g_colorsLock);
+	if (g_colors)
+	{
+		size_t count = mcTableCount(tableEntries()), before = count;
+
+		mcTableDeleteMenu(tableEntries(), &count, menuID);
+		if (count != before)
+		{
+			resizeColors(count);
+			g_colorsSeed++;
+		}
+	}
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+bool _HIMenuColor(MenuID menuID, MenuItemIndex item, int part, RGBColor* color)
+{
+	uint16_t rgb[3];
+	bool found = false;
+
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+		found = mcTableColor(tableEntries(), menuID, (int16_t) item, (enum MCTablePart) part, rgb);
+	pthread_mutex_unlock(&g_colorsLock);
+	if (found)
+	{
+		color->red = rgb[0];
+		color->green = rgb[1];
+		color->blue = rgb[2];
+	}
+	return found;
+}
+
+UInt32 _HIMenuColorsSeed(void)
+{
+	return g_colorsSeed;
+}
+
+// The entries of the table and the last one, at most capacity of them; the number there are
+size_t _HIMenuColorsCopy(void* entries, size_t capacity)
+{
+	size_t count = 0;
+
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+	{
+		count = mcTableCount(tableEntries()) + 1;
+		if (entries && capacity)
+			memcpy(entries, tableEntries(), (count < capacity ? count : capacity) * sizeof(struct MCTableEntry));
+	}
+	pthread_mutex_unlock(&g_colorsLock);
+	return count;
+}
+
+void _HIMenuColorsReplace(const void* entries, size_t count)
+{
+	pthread_mutex_lock(&g_colorsLock);
+	replaceColors((const struct MCTableEntry*) entries, count);
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+MCTableHandle GetMCInfo(void)
+{
+	Handle copy = NULL;
+
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+	{
+		copy = g_colors;
+		if (HandToHand(&copy) != noErr)
+			copy = NULL;
+	}
+	pthread_mutex_unlock(&g_colorsLock);
+	return (MCTableHandle) copy;
+}
+
+void SetMCInfo(MCTableHandle menuCTbl)
+{
+	if (!menuCTbl || !*menuCTbl)
+		return;
+
+	const struct MCTableEntry* entries = (const struct MCTableEntry*) *menuCTbl;
+	size_t size = (size_t) GetHandleSize((Handle) menuCTbl) / sizeof(*entries);
+	size_t count = 0;
+
+	while (count < size && count + 1 < kMCTableMaxEntries && entries[count].id != kMCTableLastID)
+		count++;
+	pthread_mutex_lock(&g_colorsLock);
+	replaceColors(entries, count);
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+void DisposeMCInfo(MCTableHandle menuCTbl)
+{
+	if (menuCTbl)
+		DisposeHandle((Handle) menuCTbl);
+}
+
+// The pointer is into the table: it is good until the table changes
+MCEntryPtr GetMCEntry(MenuID menuID, SInt16 menuItem)
+{
+	MCEntryPtr entry = NULL;
+
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+		entry = (MCEntryPtr) mcTableFind(tableEntries(), menuID, menuItem);
+	pthread_mutex_unlock(&g_colorsLock);
+	return entry;
+}
+
+void SetMCEntries(SInt16 numEntries, MCTablePtr menuCEntries)
+{
+	if (!menuCEntries)
+		return;
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+		for (SInt16 i = 0; i < numEntries; i++)
+		{
+			// (copied first: the record may be in the table, which moves as it grows)
+			struct MCTableEntry entry;
+
+			memcpy(&entry, &menuCEntries[i], sizeof(entry));
+			setEntry(&entry);
+		}
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+void DeleteMCEntries(MenuID menuID, SInt16 menuItem)
+{
+	pthread_mutex_lock(&g_colorsLock);
+	if (haveColors())
+	{
+		size_t count = mcTableCount(tableEntries());
+
+		mcTableDelete(tableEntries(), &count, menuID, menuItem);
+		resizeColors(count);
+		g_colorsSeed++;
+	}
+	pthread_mutex_unlock(&g_colorsLock);
+}
+
+void _HISetMenuChoice(MenuID menuID, MenuItemIndex item)
+{
+	g_menuChoice = (SInt32) (((UInt32) (UInt16) menuID << 16) | item);
+}
+
+SInt32 MenuChoice(void)
+{
+	return g_menuChoice;
+}
+
+// The resource ID of the menu bar definition function, the 'MBDF' resource. The menu bar is drawn by Darling's own
+// code whatever it is.
+void InitProcMenu(SInt16 resID)
+{
+	g_menuBarProc = resID;
+}
+
 // A 'MENU' resource: the menu ID, the width and height, the definition procedure (ID and a filler),
 // a 32-bit mask of the enabled items (bit 0 is the menu, bit n the item n), the title, then for
 // each item its text, an icon number, the command key, the mark and the style; an empty text ends
@@ -494,6 +758,14 @@ MenuRef GetMenu(SInt16 resourceID)
 	MenuRef menu = size > 0 ? menuFromResourceData((const UInt8*) *resource, (size_t) size) : NULL;
 
 	ReleaseResource(resource);
+	if (menu)
+	{
+		// GetMenu adds the entries of the 'mctb' resource with the menu's resource ID
+		pthread_mutex_lock(&g_colorsLock);
+		if (haveColors())
+			addColorResource(resourceID);
+		pthread_mutex_unlock(&g_colorsLock);
+	}
 	return menu;
 }
 
@@ -524,6 +796,8 @@ Handle GetNewMBar(SInt16 menuBarID)
 
 	if (size >= 2 && readInt16((const UInt8*) *resource, (size_t) size, 0, &count) && count >= 0)
 	{
+		// The new menu list comes with a new color table
+		_HIResetMenuColors();
 		MenuRef* menus = calloc((size_t) count + 1, sizeof(MenuRef));
 		ItemCount made = 0;
 
@@ -564,7 +838,8 @@ void SetMenuBar(Handle menuList)
 	struct MenuList* contents = (struct MenuList*) *menuList;
 	UInt32 count = contents->count;
 
-	ClearMenuBar();
+	// (not ClearMenuBar(), which also empties the color table that GetNewMBar made for these menus)
+	_HIRemoveMenuBarMenus();
 	for (UInt32 i = 0; i < count; i++)
 		InsertMenu(contents->menus[i], 0);
 }

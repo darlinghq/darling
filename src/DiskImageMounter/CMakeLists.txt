@@ -41,7 +41,7 @@ install(FILES ${DiskImageMounter_icns} DESTINATION ${DiskImageMounter_contents}/
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
 	add_test(NAME desktop_integration
-		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/desktop-integration.py ${CMAKE_BINARY_DIR} ${CMAKE_INSTALL_PREFIX})
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/desktop-integration.py ${CMAKE_BINARY_DIR} ${CMAKE_INSTALL_PREFIX} ${CMAKE_INSTALL_FULL_BINDIR})
 endif()
 
 # The Linux desktop: a desktop entry that opens disk images with "darling open", the MIME type it declares and its

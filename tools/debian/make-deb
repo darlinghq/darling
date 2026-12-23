@@ -27,7 +27,8 @@ case "$1" in
     if [ -e "../darling_${UPSTREAM_VERSION}.orig.tar.xz" ]; then
         rm ../darling_${UPSTREAM_VERSION}.orig.tar.xz
     fi
-    tar -cJf ../darling_${UPSTREAM_VERSION}.orig.tar.xz .
+    # Without the history of every submodule, which was over half of the package. dpkg-source ignores .git too.
+    tar --exclude=.git -cJf ../darling_${UPSTREAM_VERSION}.orig.tar.xz .
     ;;
 --arch-only)
     ARG='-B'
