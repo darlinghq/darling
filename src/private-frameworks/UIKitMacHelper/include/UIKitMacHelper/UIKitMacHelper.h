@@ -97,6 +97,15 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
+@optional
+/* Text from the native input system (NSTextInputClient).  The host window
+ * asks first whether anything would take it. */
+- (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window;
+- (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text;
+- (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange;
+- (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
+/* A key binding or Edit menu command, named by its AppKit selector. */
+- (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
@@ -121,6 +130,14 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)makeKeyAndOrderFront;
 - (void)orderOut;
 - (void)close;
+@end
+
+/* Makes a Core Graphics context with a top-left origin the current AppKit
+ * drawing context as well, so that AppKit and UIFoundation drawing (strings,
+ * layout managers) reach it.  Calls must balance. */
+@interface UIMHGraphicsContext : NSObject
++ (void)pushCGContext:(CGContextRef)context;
++ (void)popCGContext;
 @end
 
 /* A display, as AppKit reports it. */

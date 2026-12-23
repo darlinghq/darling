@@ -56,6 +56,13 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIFontTextStyle.h>
+#import <UIKit/UITextInputTraits.h>
+#import <UIKit/UITextInput.h>
+#import <UIKit/UITextField.h>
+#import <UIKit/UITextView.h>
+#import <UIKit/UISearchBar.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIColorSystem.h>
 #import <UIKit/UIBezierPath.h>

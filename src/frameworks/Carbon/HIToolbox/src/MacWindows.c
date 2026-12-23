@@ -55,6 +55,7 @@
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
 #include <LaunchServices/IconsCore.h>
+#include <LaunchServices/LaunchServices.h>
 #include <mach/mach.h>
 #include <notify.h>
 #include <math.h>
@@ -5289,6 +5290,111 @@ OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile)
 			*outFile = proxy->spec;
 			return noErr;
 	}
+}
+#endif
+
+#ifndef __LP64__
+// A Command-click in the title of a window asks for its path menu (Window Manager Reference,
+// IsWindowPathSelectClick and WindowPathSelect)
+Boolean IsWindowPathSelectClick(WindowRef window, const EventRecord* event)
+{
+	WindowRef hit = NULL;
+
+	if (!IsValidWindowPtr(window) || !event || event->what != mouseDown || !(event->modifiers & cmdKey))
+		return false;
+
+	WindowPartCode part = FindWindow(event->where, &hit);
+
+	return hit == window && (part == inDrag || part == inProxyIcon);
+}
+
+// The default menu lists the file of the window's proxy and the folders that hold it, the file first;
+// choosing one opens it in the Finder
+static OSStatus windowPathMenu(WindowRef window, MenuRef* outMenu, CFMutableArrayRef urls)
+{
+	FSRef ref;
+	OSStatus status = HIWindowGetProxyFSRef(window, &ref);
+	CFURLRef url;
+
+	if (status != noErr)
+		return status;
+	url = CFURLCreateFromFSRef(NULL, &ref);
+	if (!url)
+		return fnfErr;
+	status = CreateNewMenu(32000, 0, outMenu);
+	while (status == noErr && url)
+	{
+		CFStringRef name = CFURLCopyLastPathComponent(url);
+		CFStringRef path = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
+		CFURLRef parent = NULL;
+
+		if (name)
+			status = AppendMenuItemTextWithCFString(*outMenu, name, 0, 0, NULL);
+		CFArrayAppendValue(urls, url);
+		if (path && !CFEqual(path, CFSTR("/")))
+			parent = CFURLCreateCopyDeletingLastPathComponent(NULL, url);
+		if (name)
+			CFRelease(name);
+		if (path)
+			CFRelease(path);
+		CFRelease(url);
+		url = parent;
+	}
+	if (url)
+		CFRelease(url);
+	return status;
+}
+
+OSStatus WindowPathSelect(WindowRef window, MenuRef menu, SInt32* outMenuResult)
+{
+	MenuRef path = NULL;
+	CFMutableArrayRef urls = NULL;
+
+	if (outMenuResult)
+		*outMenuResult = 0;
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!menu)
+	{
+		urls = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+
+		OSStatus status = windowPathMenu(window, &path, urls);
+
+		if (status != noErr)
+		{
+			if (path)
+				DisposeMenu(path);
+			CFRelease(urls);
+			return status;
+		}
+		menu = path;
+	}
+
+	// The menu is shown over the title, in the menu list only while it is tracked
+	Boolean insert = GetMenuHandle(GetMenuID(menu)) != menu;
+
+	if (insert)
+		InsertMenu(menu, kInsertHierarchicalMenu);
+
+	long choice = PopUpMenuSelect(menu, window->content.top - 22, (window->content.left + window->content.right) / 2 - 50, 0);
+
+	if (insert)
+		DeleteMenu(GetMenuID(menu));
+	if (path)
+	{
+		CFIndex item = choice & 0xffff;
+
+		FSRef ref;
+
+		if ((choice >> 16) != 0 && item >= 1 && item <= CFArrayGetCount(urls)
+			&& CFURLGetFSRef(CFArrayGetValueAtIndex(urls, item - 1), &ref))
+			LSOpenFSRef(&ref, NULL);
+		DisposeMenu(path);
+		CFRelease(urls);
+	}
+	else if (outMenuResult)
+		*outMenuResult = choice;
+	return noErr;
 }
 #endif
 
