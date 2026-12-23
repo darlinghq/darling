@@ -17,9 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// MPSGraphRandomOps: Philox 4x32-10 on the GPU. A random state is an int32 tensor of six values (the
-// 128-bit counter, low word first, then the 64-bit key); Apple does not specify its layout or its
-// streams, so neither are compatible with macOS. An operation without a state or a seed draws a new
+// MPSGraphRandomOps: Philox 4x32-10 on the GPU. A random state is an int32 tensor of seven values
+// (MPSGraphIndexMSL.h); Apple does not specify its layout or its streams, so neither are compatible
+// with macOS. An operation without a state or a seed draws a new
 // key every run.
 
 #import "MPSGraphKernel.h"
@@ -101,7 +101,7 @@ static BOOL inferRandom(MPSGraphOperation *op, const MPSGraphTypeInfo *inputs, N
     free(probe);
     BOOL stateful = [attributes[@"stateful"] boolValue];
     if (stateful && inputs[0].rank >= 0 && MPSGraphTypeElementCount(&inputs[0]) >= 0 &&
-        (inputs[0].dataType != MPSDataTypeInt32 || MPSGraphTypeElementCount(&inputs[0]) != MPSGRAPH_PHILOX_WORDS))
+        (inputs[0].dataType != MPSDataTypeInt32 || MPSGraphTypeElementCount(&inputs[0]) < MPSGRAPH_PHILOX_USED))
         FAIL(@"random: the state must be a Philox state tensor");
 
     int64_t dims[MPSGRAPH_MAX_RANK];
@@ -125,6 +125,10 @@ static BOOL inferRandom(MPSGraphOperation *op, const MPSGraphTypeInfo *inputs, N
     if (stateful) {
         int64_t words = MPSGRAPH_PHILOX_WORDS;
         type = MPSGraphTypeMake(MPSDataTypeInt32, 1, &words);
+        if (inputs[0].rank >= 0 && MPSGraphTypeElementCount(&inputs[0]) >= 0) {
+            type = inputs[0];
+            type.hostData = NULL;
+        }
         MPSGraphTypeListAppend(outputs, &type);
     }
     return YES;
@@ -162,6 +166,7 @@ static BOOL encodeRandom(MPSGraphEncoder *encoder, MPSGraphOperation *op, const 
     MPSGraphRandomParams p;
     memset(&p, 0, sizeof(p));
     p.count = (uint32_t)count;
+    p.stateWords = stateful ? (uint32_t)MPSGraphTypeElementCount(&inputs[0].type) : MPSGRAPH_PHILOX_WORDS;
     p.minimum = [attributes[@"min"] floatValue];
     p.maximum = [attributes[@"max"] floatValue];
     p.mean = [attributes[@"mean"] floatValue];

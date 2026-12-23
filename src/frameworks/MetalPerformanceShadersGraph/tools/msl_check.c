@@ -88,8 +88,10 @@ static void emitIndexKernels(const char *dir)
         snprintf(name, sizeof(name), "topkgradient_%zu", sizes[s]);
         emit(dir, name, MPSGraphMSLTopKGradient(sizes[s]));
         snprintf(name, sizeof(name), "dropout_%zu", sizes[s]);
-        emit(dir, name, MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat32, sizes[s]));
+        emit(dir, name, MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTInt32, sizes[s]));
     }
+    emit(dir, "dropout_f32", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat32, 4));
+    emit(dir, "dropout_f16", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat16, 2));
     for (size_t i = 0; i < NTYPES; i++) {
         uint32_t type = types[i].type;
         const char *tn = types[i].name;

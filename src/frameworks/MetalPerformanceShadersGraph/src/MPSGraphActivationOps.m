@@ -100,12 +100,17 @@ __attribute__((constructor)) static void MPSGraphRegisterActivationOps(void)
                                                    axis:(NSInteger)axis
                                                    name:(NSString *)name
 {
-    // with y = softMax(source): y * (gradient - sum(gradient * y))
+    // QUIRK: only the diagonal term of the Jacobian, gradient * y * (1 - y) with y = softMax(source),
+    // not the full product y * (gradient - sum(gradient * y)). gradientForPrimaryTensor: through
+    // softMax does give the full product. Evidence: black-box observation on macOS 27.3 arm64
+    // (tier 2), axes 0 and 1. Test: test_quirk_softmax_gradient_is_diagonal.
     MPSGraphTensor *y = [self softMaxWithTensor:source axis:axis name:nil];
-    MPSGraphTensor *weighted = [self multiplicationWithPrimaryTensor:gradient secondaryTensor:y name:nil];
-    MPSGraphTensor *total = [self reductionSumWithTensor:weighted axis:axis name:nil];
-    MPSGraphTensor *difference = [self subtractionWithPrimaryTensor:gradient secondaryTensor:total name:nil];
-    return [self multiplicationWithPrimaryTensor:y secondaryTensor:difference name:name];
+    MPSGraphTensor *one = [self constantWithScalar:1 dataType:y.dataType];
+    MPSGraphTensor *slope = [self multiplicationWithPrimaryTensor:y
+                                                  secondaryTensor:[self subtractionWithPrimaryTensor:one
+                                                                                     secondaryTensor:y name:nil]
+                                                             name:nil];
+    return [self multiplicationWithPrimaryTensor:gradient secondaryTensor:slope name:name];
 }
 
 @end

@@ -272,8 +272,60 @@ static void testDepthwise(void)
     CHECK(closeF(y, ey, 36, 1e-4f));
     double lhs = dot(g, ey, 36);
     CHECK(fabs(lhs - dot(dx, x, 32)) < 1e-2);
-    CHECK(fabs(lhs - dot(dw, w, 16)) < 1e-2);
+    (void)dw; // not the adjoint here: test_quirk_depthwise_weights_gradient
     CHECK(closeF(y3, ey3, 16, 1e-4f));
+}
+
+// QUIRK: what macOS 27.3 arm64 gives, with a stride, a dilation and padding that it ignores.
+static void test_quirk_depthwise_weights_gradient(void)
+{
+    // input channels 2 and 3, weights of multiplier 2 for a 1x1 filter and one-hot gradients
+    MPSGraph *graph = [[MPSGraph new] autorelease];
+    MPSGraphDepthwiseConvolution2DOpDescriptor *desc = [MPSGraphDepthwiseConvolution2DOpDescriptor
+        descriptorWithDataLayout:MPSGraphTensorNamedDataLayoutNCHW weightsLayout:MPSGraphTensorNamedDataLayoutOIHW];
+    MPSGraphTensor *X = placeholder(graph, @[ @1, @2, @1, @1 ]), *G = placeholder(graph, @[ @1, @4, @1, @1 ]);
+    MPSGraphTensor *DW = [graph depthwiseConvolution2DWeightsGradientWithIncomingGradientTensor:G sourceTensor:X
+        outputShape:@[ @2, @2, @1, @1 ] descriptor:desc name:nil];
+    float x[2] = { 2, 3 };
+    const float expected[4][4] = { { 2, 0, 0, 0 }, { 0, 2, 2, 0 }, { 0, 0, 0, 3 }, { 0, 0, 0, 0 } };
+    for (int o = 0; o < 4; o++) {
+        float g[4] = { 0 }, dw[4];
+        g[o] = 1;
+        void *out[1] = { dw };
+        size_t counts[1] = { 4 };
+        if (!run(graph, @{ X: feed(x, @[ @1, @2, @1, @1 ]), G: feed(g, @[ @1, @4, @1, @1 ]) }, @[ DW ], out, counts))
+            return;
+        CHECK(closeF(dw, expected[o], 4, 1e-6f));
+    }
+
+    // 3 input channels, multiplier 2, a 2x2 filter on 4x4, stride 2, dilation 2, explicit padding 1
+    MPSGraphDepthwiseConvolution2DOpDescriptor *padded = [MPSGraphDepthwiseConvolution2DOpDescriptor
+        descriptorWithDataLayout:MPSGraphTensorNamedDataLayoutNCHW weightsLayout:MPSGraphTensorNamedDataLayoutOIHW];
+    padded.strideInX = padded.strideInY = 2;
+    padded.dilationRateInX = padded.dilationRateInY = 2;
+    padded.paddingStyle = MPSGraphPaddingStyleExplicit;
+    padded.paddingLeft = padded.paddingRight = padded.paddingTop = padded.paddingBottom = 1;
+    float xv[3 * 16], gv[6 * 4], dw[24], expectedDw[24];
+    fill(xv, 48, 31);
+    fill(gv, 24, 32);
+    MPSGraphTensor *X2 = placeholder(graph, @[ @1, @3, @4, @4 ]), *G2 = placeholder(graph, @[ @1, @6, @2, @2 ]);
+    MPSGraphTensor *DW2 = [graph depthwiseConvolution2DWeightsGradientWithIncomingGradientTensor:G2 sourceTensor:X2
+        outputShape:@[ @2, @3, @2, @2 ] descriptor:padded name:nil];
+    for (int m = 0; m < 2; m++)
+        for (int c = 0; c < 3; c++)
+            for (int ky = 0; ky < 2; ky++)
+                for (int kx = 0; kx < 2; kx++) {
+                    double sum = 0;
+                    for (int oy = 0; oy < 2; oy++)
+                        for (int ox = 0; ox < 2; ox++)
+                            sum += (double)gv[(c + m) * 4 + oy * 2 + ox] * xv[((c + m) / 2) * 16 + (oy + ky) * 4 + ox + kx];
+                    expectedDw[((m * 3 + c) * 2 + ky) * 2 + kx] = (float)sum;
+                }
+    void *out[1] = { dw };
+    size_t counts[1] = { 24 };
+    if (!run(graph, @{ X2: feed(xv, @[ @1, @3, @4, @4 ]), G2: feed(gv, @[ @1, @6, @2, @2 ]) }, @[ DW2 ], out, counts))
+        return;
+    CHECK(closeF(dw, expectedDw, 24, 1e-4f));
 }
 
 // 2D pooling, NCHW 1x1x5x5, window 3, stride 2, padding 1.
@@ -678,6 +730,7 @@ int main(void)
         testConvolutionLayouts();
         testConvolution3D();
         testDepthwise();
+        test_quirk_depthwise_weights_gradient();
         testPooling();
         testPooling4D();
         testNormalization();

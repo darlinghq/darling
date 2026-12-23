@@ -39,6 +39,7 @@ char *MPSGraphMSLConvolution(uint32_t mode, uint32_t type)
         "    uint outPerGroup;\n"
         "    uint inPerGroup;\n"
         "    uint depthwise;\n"
+        "    uint shiftedFilter;\n"
         "    uint inSize[3];\n"
         "    uint outSize[3];\n"
         "    uint kernelSize[3];\n"
@@ -148,6 +149,8 @@ char *MPSGraphMSLConvolution(uint32_t mode, uint32_t type)
             "    uint g = p.depthwise != 0 ? wi : wc / p.outPerGroup;\n"
             "    uint co = p.depthwise != 0 ? wi * p.outPerGroup + wc : wc;\n"
             "    uint ci = p.depthwise != 0 ? wi : g * p.inPerGroup + wi;\n"
+            // weights [m][c] take the gradient of output channel c + m and the input it came from
+            "    if (p.shiftedFilter != 0) { co = wi + wc; ci = co / p.outPerGroup; }\n"
             "    uint outputs = p.outSize[0] * p.outSize[1] * p.outSize[2];\n"
             "    for (uint n = 0; n < p.batch; n++) {\n"
             "        for (uint o = 0; o < outputs; o++) {\n"

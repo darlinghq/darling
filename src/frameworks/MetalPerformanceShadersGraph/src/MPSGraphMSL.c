@@ -226,12 +226,15 @@ static void appendIntegerHelpers(MPSGraphMSLText *t, int isSigned)
         "    return r;\n"
         "}\n"
         "static inline CT mpsgraph_floormod(CT a, CT b) {\n"
-        "    if (b == CT(0)) return CT(0);\n"
-        "    CT r = a %% b;\n");
+        "    if (b == CT(0)) return a;\n");
+    // QUIRK: floorModulo on integers is the truncated remainder (the sign follows the dividend),
+    // not the floored one the documentation describes and floats use; a zero divisor gives the
+    // dividend. Evidence: black-box observation on macOS 27.3 arm64 (tier 2), int8/16/32/64 and
+    // uint32. Test: test_quirk_integer_floor_modulo_is_truncated.
     if (isSigned)
-        MPSGraphMSLAppend(t, "    if (r != CT(0) && ((r < CT(0)) != (b < CT(0)))) r += b;\n");
+        MPSGraphMSLAppend(t, "    if (b == CT(-1)) return CT(0);\n"); // INT_MIN %% -1 is undefined
     MPSGraphMSLAppend(t,
-        "    return r;\n"
+        "    return a %% b;\n"
         "}\n\n");
 }
 

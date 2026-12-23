@@ -103,7 +103,12 @@ char *MPSGraphMSLRandom(MPSGraphRandomKind kind, uint32_t outputType, size_t ele
 {
     const char *storage = NULL;
     MPSGraphTypeClass cls = MPSGraphTypeClassOf(outputType);
-    if (kind == MPSGraphRandomDropout) {
+    // the types whose kept values dropout can scale; others are copied as bits
+    int scaled = kind == MPSGraphRandomDropout &&
+                 (outputType == MPSGraphDTFloat32 || outputType == MPSGraphDTFloat16);
+    if (scaled) {
+        storage = MPSGraphMSLStorageType(outputType);
+    } else if (kind == MPSGraphRandomDropout) {
         storage = elementSize == 1 ? "uchar" : elementSize == 2 ? "ushort" : elementSize == 4 ? "uint"
                 : elementSize == 8 ? "ulong" : NULL;
     } else if (cls == MPSGraphTypeClassFloat ||
@@ -119,7 +124,7 @@ char *MPSGraphMSLRandom(MPSGraphRandomKind kind, uint32_t outputType, size_t ele
     MPSGraphMSLAppend(&t,
         "struct Params {\n"
         "    uint count; float minimum; float maximum; float mean; float deviation;\n"
-        "    int minimumInteger; int maximumInteger;\n"
+        "    int minimumInteger; int maximumInteger; uint stateWords;\n"
         "};\n\n");
     appendPhilox(&t);
     if (kind == MPSGraphRandomNormalInverseCDF || kind == MPSGraphRandomTruncatedNormal)
@@ -146,7 +151,7 @@ char *MPSGraphMSLRandom(MPSGraphRandomKind kind, uint32_t outputType, size_t ele
         "    if (gid == 0) {\n"
         "        advance(state, (p.count + 3) / 4, c);\n"
         "        next[0] = c[0]; next[1] = c[1]; next[2] = c[2]; next[3] = c[3];\n"
-        "        next[4] = state[4]; next[5] = state[5];\n"
+        "        for (uint k = 4; k < p.stateWords; k++) next[k] = state[k];\n"
         "    }\n"
         "    if (gid >= p.count) return;\n"
         "    advance(state, gid / 4, c);\n"
@@ -200,8 +205,16 @@ char *MPSGraphMSLRandom(MPSGraphRandomKind kind, uint32_t outputType, size_t ele
         default:
             MPSGraphMSLAppend(&t,
                 "    float u = float(word >> 8) * 5.9604644775390625e-08f;\n"
-                "    out[gid] = u < rate[0] ? %s(0) : in[gid];\n",
+                "    out[gid] = u < rate[0] ? %s(0) : ",
                 storage);
+            // QUIRK: dropout scales the values it keeps by 1 / rate, where rate is the fraction it
+            // drops (rate 0 gives infinity, and NaN for zeros). The header only describes zeroing.
+            // Evidence: black-box observation on macOS 27.3 arm64 (tier 2), float32 and float16.
+            // Test: test_quirk_dropout_scales_by_inverse_rate.
+            if (scaled)
+                MPSGraphMSLAppend(&t, "%s(float(in[gid]) / rate[0]);\n", storage);
+            else
+                MPSGraphMSLAppend(&t, "in[gid];\n");
             break;
     }
     MPSGraphMSLAppend(&t, "}\n");
