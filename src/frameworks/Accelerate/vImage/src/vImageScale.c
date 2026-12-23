@@ -696,3 +696,24 @@ WARPS(ARGB16S, const Pixel_ARGB_16S, back, SAMPLE_16S, 4, 8)
 WARPS(Planar16F, Pixel_16F, &back, SAMPLE_16F, 1, 2)
 WARPS(CbCr16F, const Pixel_16F16F, back, SAMPLE_16F, 2, 4)
 WARPS(ARGB16F, const Pixel_ARGB_16F, back, SAMPLE_16F, 4, 8)
+
+// The double and CGAffineTransform forms differ only in the type of the matrix. The documentation lists no CG form
+// for the half precision formats.
+#undef WARPS
+#define WARPS(name, Back, pixel, type, channels, bytes) \
+    WARP(D, vImage_AffineTransform_Double, name, Back, pixel, type, channels, bytes) \
+    WARP(CG, vImage_CGAffineTransform, name, Back, pixel, type, channels, bytes)
+
+WARPS(PlanarF, Pixel_F, &back, SAMPLE_F, 1, 4)
+WARPS(ARGBFFFF, const Pixel_FFFF, back, SAMPLE_F, 4, 16)
+WARPS(Planar8, Pixel_8, &back, SAMPLE_8, 1, 1)
+WARPS(ARGB8888, const Pixel_8888, back, SAMPLE_8, 4, 4)
+WARPS(ARGB16U, const Pixel_ARGB_16U, back, SAMPLE_16U, 4, 8)
+WARPS(ARGB16S, const Pixel_ARGB_16S, back, SAMPLE_16S, 4, 8)
+
+#define WARPD_HALF(name, Back, pixel, channels, bytes) \
+    WARP(D, vImage_AffineTransform_Double, name, Back, pixel, SAMPLE_16F, channels, bytes)
+
+WARPD_HALF(Planar16F, Pixel_16F, &back, 1, 2)
+WARPD_HALF(CbCr16F, const Pixel_16F16F, back, 2, 4)
+WARPD_HALF(ARGB16F, const Pixel_ARGB_16F, back, 4, 8)
