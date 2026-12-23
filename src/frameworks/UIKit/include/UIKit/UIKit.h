@@ -171,5 +171,7 @@
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
 #import <UIKit/UISceneAdditions.h>
+#import <UIKit/UIUserNotificationActions.h>
+#import <UIKit/UILocalNotification.h>
 
 #endif /* UIKIT_UIKIT_H */

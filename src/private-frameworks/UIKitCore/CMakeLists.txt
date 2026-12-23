@@ -127,6 +127,8 @@ add_framework(UIKitCore
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
         src/UIScene+Additions.m
+        src/UILocalNotification.m
+        src/UIUserNotificationActions.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

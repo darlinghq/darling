@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UIWindow, UISceneSession, UISceneConfiguration, UISceneConnectionOptions, UIUserNotificationSettings, UIApplicationShortcutItem;
+@class UIWindow, UISceneSession, UISceneConfiguration, UISceneConnectionOptions, UIUserNotificationSettings, UIApplicationShortcutItem, UILocalNotification;
 
 @protocol UIApplicationDelegate <NSObject>
 @optional
@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken;
 - (void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error;
 - (void)application:(UIApplication *)application didRegisterUserNotificationSettings:(UIUserNotificationSettings *)settings;
+- (void)application:(UIApplication *)application didReceiveLocalNotification:(UILocalNotification *)notification;
 - (NSUInteger)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(nullable UIWindow *)window;
 - (BOOL)application:(UIApplication *)application willContinueUserActivityWithType:(NSString *)userActivityType;
 - (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray * _Nullable restorableObjects))restorationHandler;
