@@ -27,6 +27,11 @@ DESKTOPS = [Path(path).resolve() for path in sys.argv[3:5]] if len(sys.argv) > 4
 BINDIR = sys.argv[5] if len(sys.argv) > 5 else None
 
 
+# These only bound a hang. The helper syncs what it writes to disk and runs a second Python
+# process, so on a loaded machine or a slow disk a single run can take many seconds.
+TIMEOUT = 60
+
+
 def desktop_exec_args(value):
     """Splits an Exec value as the Desktop Entry specification quotes it."""
     args, cur, quoted, escaped, started = [], "", False, False, False
@@ -110,7 +115,7 @@ else:
         self.snapshot.write_bytes(plistlib.dumps({"version": 1, "apps": apps}, fmt=plistlib.FMT_BINARY))
 
     def run_helper(self, *args, check=True):
-        return subprocess.run([str(self.helper), *args], env=self.env, check=check, timeout=5,
+        return subprocess.run([str(self.helper), *args], env=self.env, check=check, timeout=TIMEOUT,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def desktop_for(self, app):
@@ -178,8 +183,8 @@ else:
     def test_real_launcher_passes_exact_guest_path(self):
         self.run_helper("sync")
         app = self.apps[1]
-        subprocess.run(["gio", "launch", str(self.desktop_for(app))], env=self.env, check=True, timeout=5)
-        for _ in range(100):
+        subprocess.run(["gio", "launch", str(self.desktop_for(app))], env=self.env, check=True, timeout=TIMEOUT)
+        for _ in range(TIMEOUT * 50):
             if self.received.is_file():
                 break
             time.sleep(0.02)
