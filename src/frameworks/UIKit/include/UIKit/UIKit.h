@@ -108,5 +108,7 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
+#import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIFontTextStyle.h>
 
 #endif /* UIKIT_UIKIT_H */
