@@ -31,6 +31,8 @@ exports:
                        _pthread_mutex_lock, _pthread_mutex_trylock, _pthread_mutex_unlock, _pthread_cond_init, _pthread_cond_destroy,
                        _pthread_cond_wait, _pthread_cond_timedwait, _pthread_cond_signal, _pthread_cond_broadcast, _pthread_once, _pthread_key_create,
                        _pthread_key_delete, _pthread_setspecific, _pthread_getspecific,
+                       _pthread_rwlock_init, _pthread_rwlock_destroy, _pthread_rwlock_rdlock, _pthread_rwlock_tryrdlock,
+                       _pthread_rwlock_wrlock, _pthread_rwlock_trywrlock, _pthread_rwlock_unlock,
                        _mach_task_self, _mach_task_self_, _mach_thread_self, _mach_host_self, _mach_reply_port, _mach_port_allocate, _mach_port_deallocate,
                        _mach_port_mod_refs, _mach_port_insert_right, _mach_port_construct, _mach_port_destruct, _vm_allocate, _vm_deallocate, _mach_msg,
                        _task_get_special_port, _task_set_special_port, _mach_msg_selftest, _bootstrap_port, _bootstrap_look_up,

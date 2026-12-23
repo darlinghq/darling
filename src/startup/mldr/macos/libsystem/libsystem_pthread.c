@@ -165,3 +165,102 @@ int pthread_key_create(unsigned long *k, void (*d)(void *)) { return libsystem_k
 int pthread_key_delete(unsigned long k) { return libsystem_key_delete(k); }
 int pthread_setspecific(unsigned long k, const void *v) { return libsystem_key_set(k, v); }
 void *pthread_getspecific(unsigned long k) { return libsystem_key_get(k); }
+
+// Writer-preferring rwlock; word sits first so SDK PTHREAD_RWLOCK_INITIALIZER (0x2DA8B3B4) fails with EINVAL.
+typedef struct { u32 word; int readers; u32 writers_waiting, seq; u64 writer_owner; } rwlock_t;
+static int rw_invalid(const rwlock_t *rw) { return __atomic_load_n(&rw->word, __ATOMIC_RELAXED) > 2; }
+
+int pthread_rwlock_init(rwlock_t *rw, const void *a)
+{
+	(void)a;
+	*rw = (rwlock_t){ 0, 0, 0, 0, 0 };
+	return 0;
+}
+
+int pthread_rwlock_destroy(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	libsystem_lock(&rw->word);
+	int busy = rw->readers != 0 || rw->writers_waiting != 0;
+	libsystem_unlock(&rw->word);
+	return busy ? EBUSY : 0;
+}
+
+int pthread_rwlock_rdlock(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	libsystem_lock(&rw->word);
+	while (rw->readers < 0 || rw->writers_waiting > 0) {
+		u32 seen = __atomic_load_n(&rw->seq, __ATOMIC_ACQUIRE);
+		libsystem_unlock(&rw->word);
+		libsystem_wait_word(&rw->seq, seen);
+		libsystem_lock(&rw->word);
+	}
+	rw->readers++;
+	libsystem_unlock(&rw->word);
+	return 0;
+}
+
+int pthread_rwlock_tryrdlock(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	libsystem_lock(&rw->word);
+	if (rw->readers < 0 || rw->writers_waiting > 0) { libsystem_unlock(&rw->word); return EBUSY; }
+	rw->readers++;
+	libsystem_unlock(&rw->word);
+	return 0;
+}
+
+int pthread_rwlock_wrlock(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	u64 me = libsystem_thread_key();
+	libsystem_lock(&rw->word);
+	rw->writers_waiting++;
+	while (rw->readers != 0) {
+		u32 seen = __atomic_load_n(&rw->seq, __ATOMIC_ACQUIRE);
+		libsystem_unlock(&rw->word);
+		libsystem_wait_word(&rw->seq, seen);
+		libsystem_lock(&rw->word);
+	}
+	rw->writers_waiting--;
+	rw->readers = -1;
+	rw->writer_owner = me;
+	libsystem_unlock(&rw->word);
+	return 0;
+}
+
+int pthread_rwlock_trywrlock(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	libsystem_lock(&rw->word);
+	if (rw->readers != 0) { libsystem_unlock(&rw->word); return EBUSY; }
+	rw->readers = -1;
+	rw->writer_owner = libsystem_thread_key();
+	libsystem_unlock(&rw->word);
+	return 0;
+}
+
+int pthread_rwlock_unlock(rwlock_t *rw)
+{
+	if (rw_invalid(rw)) return EINVAL;
+	libsystem_lock(&rw->word);
+	int wake = 0;
+	if (rw->readers < 0) {
+		if (rw->writer_owner != libsystem_thread_key()) { libsystem_unlock(&rw->word); return EPERM; }
+		rw->readers = 0;
+		rw->writer_owner = 0;
+		wake = 1;
+	} else if (rw->readers > 0) {
+		if (--rw->readers == 0) wake = 1;
+	} else {
+		libsystem_unlock(&rw->word);
+		return EPERM;
+	}
+	if (wake) {
+		__atomic_add_fetch(&rw->seq, 1, __ATOMIC_RELEASE);
+		libsystem_wake_word(&rw->seq, 1);
+	}
+	libsystem_unlock(&rw->word);
+	return 0;
+}

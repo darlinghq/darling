@@ -126,7 +126,7 @@ the Mach one.
   nonzero signature into the first 8 bytes of a statically initialised `pthread_mutex_t`; `libsystem_pthread.c` reads that word as "held", so the first lock
   hangs without a check. A held lock word is only 1 or 2 (`libsystem_lock.c`) and the platform's static-init signatures (0x32AAABA1, 0x32AAABA2, 0x32AAABA7, from the
   public SDK headers) are larger, so `pthread_mutex_lock` and `pthread_mutex_trylock` return EINVAL on a word above 2 instead of hanging (`pthread.sh`,
-  mutation `foreign_init_accepted`); such guests must call `pthread_mutex_init`. No other part of the SDK layout is assumed.
+  mutation `foreign_init_accepted`); such guests must call `pthread_mutex_init`. The same applies to `pthread_rwlock_t` (SDK `PTHREAD_RWLOCK_INITIALIZER` signature `0x2DA8B3B4` exceeds `2`, so all rwlock ops except `pthread_rwlock_init` return `EINVAL`; `rwlock.sh`). No other part of the SDK layout is assumed.
 - **Thread key 0 and owner 0 are reserved** (`libsystem_thread.c` free-slot marker, `pthread_mutex_t` owner word): a thread whose masked `tpidrro_el0` is 0
   would silently fail to register, and a mutex owned by it would read as unowned. The kernel gives every thread a nonzero value in practice; not enforced.
 - **`pthread_attr_getstacksize` reports an invented 512 KiB** (`libsystem_pthread.c`) for an unset size; the host default used when the stack size is 0
@@ -156,7 +156,7 @@ the Mach one.
 - **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
   not hang).
 - **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 64 keys, 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).
-- **Not provided**: rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
+- **Not provided**: barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
   in a threaded guest, `pthread_exit` on the main thread (its behaviour inside an `atexit` handler is the entry above). `pthread.h` types are our own layouts, not the
   platform ABI. Mutex fairness is not promised.
 - **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's lock helper and fork hooks live in a file this build does not compile, and
