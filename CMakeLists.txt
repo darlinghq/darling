@@ -128,6 +128,8 @@ set(CMAKE_ASM_CREATE_STATIC_LIBRARY
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+# CMAKE_INSTALL_BINDIR and CMAKE_INSTALL_FULL_BINDIR, where the host programs go
+include(GNUInstallDirs)
 include(clang_version_check)
 include(InstallSymlink)
 include(darling_android)
@@ -350,6 +352,10 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rpm-packaging.py)
 	# rpm-packaging.py exits with 77 when rpmspec is not installed
 	set_tests_properties(rpm_packaging PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME arch_packaging
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/arch-packaging.py)
+	# arch-packaging.py exits with 77 when makepkg is not installed
+	set_tests_properties(arch_packaging PROPERTIES SKIP_RETURN_CODE 77)
 	# classic-gen self-test; exits with 77 when PyYAML or the Multiversal submodule is missing
 	add_test(NAME classic_gen
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_gen.py
@@ -372,6 +378,9 @@ endif()
 # tools/uninstall on fake installations
 add_test(NAME uninstall_script
 	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
+# the generated darling-desktop of a build with another CMAKE_INSTALL_BINDIR
+add_test(NAME install_bindir
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/install-bindir.sh ${CMAKE_SOURCE_DIR})
 
 if (DEBIAN_PACKAGING)
 	set(COMPONENTS_DEFAULT "all")
@@ -519,7 +528,7 @@ if(NOT DEBIAN_PACKAGING)
 	# only for direct installs; staged (DESTDIR) installs are packaging and must not touch running instances
 	# a container left running would keep using the files being replaced
 	install(CODE "if (\"\$ENV{DESTDIR}\" STREQUAL \"\")
-		execute_process(COMMAND bash \"${DARLING_TOP_DIRECTORY}/tools/shutdown-user.sh\" \"${CMAKE_INSTALL_PREFIX}\"
+		execute_process(COMMAND bash \"${DARLING_TOP_DIRECTORY}/tools/shutdown-user.sh\" \"${CMAKE_INSTALL_PREFIX}\" \"${CMAKE_INSTALL_FULL_BINDIR}/darling\"
 			RESULT_VARIABLE DARLING_SHUTDOWN_RESULT)
 		if (NOT DARLING_SHUTDOWN_RESULT STREQUAL \"0\")
 			message(FATAL_ERROR \"Running Darling containers could not be shut down; installation stopped\")
@@ -527,7 +536,11 @@ if(NOT DEBIAN_PACKAGING)
 	endif()")
 endif(NOT DEBIAN_PACKAGING)
 
+# tools/uninstall looks in <prefix>/bin; another program directory has to be named, without ".."
+if (NOT CMAKE_INSTALL_BINDIR STREQUAL "bin")
+	get_filename_component(DARLING_UNINSTALL_BINDIR "${CMAKE_INSTALL_FULL_BINDIR}" ABSOLUTE)
+endif()
 add_custom_target(uninstall
-	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall "${CMAKE_INSTALL_PREFIX}"
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall "${CMAKE_INSTALL_PREFIX}" ${DARLING_UNINSTALL_BINDIR}
 	COMMENT "Uninstall Darling and kernel module"
 	VERBATIM)
