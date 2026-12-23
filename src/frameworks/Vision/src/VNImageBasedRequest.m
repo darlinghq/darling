@@ -18,28 +18,26 @@
 */
 
 #import <Vision/VNImageBasedRequest.h>
-#import <darling-stub-forwarding.h>
 
 @implementation VNImageBasedRequest
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize regionOfInterest = _regionOfInterest;
+
+- (instancetype)initWithCompletionHandler:(VNRequestCompletionHandler)completionHandler
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super initWithCompletionHandler: completionHandler])) {
+        _regionOfInterest = CGRectMake(0, 0, 1, 1);
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (id)copyWithZone:(NSZone *)zone
 {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    VNImageBasedRequest *copy = [super copyWithZone: zone];
+    if (copy) {
+        copy->_regionOfInterest = _regionOfInterest;
+    }
+    return copy;
 }
 
 @end
