@@ -37,7 +37,7 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 {
 	UIPrintInfo *info = [[self alloc] init];
 	info.jobName = [dictionary objectForKey:@"UIPrintInfoJobName"]
-		?: [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"] ?: @"Document";
+		?: [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleName"] ?: @"Untitled";
 	info.outputType = [[dictionary objectForKey:@"UIPrintInfoOutputType"] integerValue];
 	info.orientation = [[dictionary objectForKey:@"UIPrintInfoOrientation"] integerValue];
 	NSNumber *duplex = [dictionary objectForKey:@"UIPrintInfoDuplex"];
