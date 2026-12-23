@@ -109,6 +109,10 @@ bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
 
+// The Carbon name "a/b" is the BSD name "a:b": the two characters are swapped between the two sides of the File Manager.
+std::string bsdNameOfHFSName(std::string name);
+std::string hfsNameOfBSDName(std::string name);
+
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 // The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.

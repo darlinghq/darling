@@ -444,7 +444,7 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 	// the panel asked the user before it took a name that is in use, so a file of that name is replaced
 	dialog->reply.replacing = [[NSFileManager defaultManager] fileExistsAtPath: path];
 	dialog->reply.selection = list;
-	dialog->reply.saveFileName = (CFStringRef) [[path lastPathComponent] retain];
+	dialog->reply.saveFileName = (CFStringRef) [[[path lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"] retain];
 	return YES;
 }
 
@@ -665,7 +665,8 @@ static BOOL makeSpecOfPath(NSString* path, FSSpec* spec)
 {
 	FSRef folderRef;
 	FSCatalogInfo info;
-	const char* name = [[path lastPathComponent] fileSystemRepresentation];
+	// the HFS name of the file: FSMakeFSSpec takes a colon for a separator of folders
+	const char* name = [[[path lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"] fileSystemRepresentation];
 	Str255 pascalName;
 	OSErr err;
 
@@ -1230,7 +1231,9 @@ static void performPanel(struct __NavDialog* dialog)
 		return;
 
 	NSURL* url = save ? [panel URL] : nil;
-	NSString* name = [[url path] lastPathComponent];
+
+	// the HFS name of the file: a colon in the BSD name is a slash there
+	NSString* name = [[[url path] lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"];
 
 	if (dialog->kind == kNavPutFileKind)
 	{
