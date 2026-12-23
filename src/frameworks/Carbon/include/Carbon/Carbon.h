@@ -34,12 +34,15 @@
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/ControlDefinitions.h>
+#include <HIToolbox/HIDataBrowser.h>
 #include <HIToolbox/HIView.h>
 #include <HIToolbox/Events.h>
 #include <HIToolbox/HITheme.h>
 #include <HIToolbox/HIObject.h>
 #include <HIToolbox/Lists.h>
 #include <HIToolbox/MacApplication.h>
+#include <HIToolbox/MacHelp.h>
+#include <HIToolbox/MacTextEditor.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/IBCarbonRuntime.h>
 #include <HIToolbox/Notification.h>

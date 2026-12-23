@@ -286,15 +286,22 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 		return paramErr;
 	struct QDPort *port = PORT_FROM(inPort);
 	QDPortTakeScreenWrites(port, area);
-	// The 8-bit gray ports have no Quartz context: Quartz draws 0 as black, these ports have it white. The window ports that have
-	// a color table are given one over a copy in 32 bits (see IndexedShadow).
+	// The 8-bit gray ports have no Quartz context: Quartz draws 0 as black, these ports have it white. The 8-bit ports that have
+	// a color table (window ports and offscreen worlds) are given one over a copy in 32 bits (see IndexedShadow), and so are the
+	// window ports of 1, 2 and 4 bits (the screen of a classic program is one of these).
 	struct IndexedShadow shadow = { 0 };
 	CGContextRef context;
 	if (port->pixMap.pixelSize == 16) {
 		context = createIndexedContext(port, &shadow);
-	} else if (port->pixMap.pixelSize <= 8) {
-		// (an 8-bit port with no table is gray, with the other levels at 1 to 4 bits: no context for it, as before)
-		if (!port->isWindowPort || (port->pixMap.pixelSize == 8 && (port->pixMap.pmTable == NULL || *port->pixMap.pmTable == NULL)))
+	} else if (port->pixMap.pixelSize < 8) {
+		// QUIRK: an offscreen world of 1, 2 or 4 bits has no context, and the error is paramErr (so the Appearance drawing calls,
+		// which draw through this function, return paramErr there and draw nothing). Not documented. Evidence: black-box
+		// observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/qd_cgcontext_offscreen_indexed.c
+		if (!port->isWindowPort)
+			return paramErr;
+		context = createIndexedContext(port, &shadow);
+	} else if (port->pixMap.pixelSize == 8) {
+		if (port->pixMap.pmTable == NULL || *port->pixMap.pmTable == NULL)
 			return cDepthErr;
 		context = createIndexedContext(port, &shadow);
 	} else

@@ -23,20 +23,33 @@
 // Toolbox Reference, Appearance Manager, "Updated for Appearance 1.0.2").
 
 #include <Carbon/Carbon.h>
+#include <dlfcn.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #ifndef __LP64__
 
-CGColorRef _HIWindowCopyBackgroundColor(WindowRef window);
+// Private to Darling: looked up at run time, as macOS has no such function
+typedef CGColorRef (*CopyBackgroundColor)(WindowRef window);
 
 static int g_failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
+
 // Whether the window's background is the colour of the brush
 static int backgroundIs(WindowRef window, ThemeBrush brush)
 {
-	CGColorRef have = _HIWindowCopyBackgroundColor(window);
+	CopyBackgroundColor copy = (CopyBackgroundColor) dlsym(RTLD_DEFAULT, "_HIWindowCopyBackgroundColor");
+	if (copy == NULL)
+		return !underDarling();
+	CGColorRef have = copy(window);
 	CGColorRef want = NULL;
 	int same = 0;
 	if (HIThemeBrushCreateCGColor(brush, &want) == noErr && have != NULL)
@@ -49,8 +62,8 @@ static int backgroundIs(WindowRef window, ThemeBrush brush)
 int main(void)
 {
 	CHECK(RegisterAppearanceClient() == noErr);
-	CHECK(RegisterAppearanceClient() == -30561);
-	CHECK(RegisterAppearanceClient() == -30561);
+	CHECK_DARLING(RegisterAppearanceClient() == -30561);
+	CHECK_DARLING(RegisterAppearanceClient() == -30561);
 
 	Rect bounds = { 100, 100, 300, 300 };
 	WindowRef window = NULL;

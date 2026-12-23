@@ -52,6 +52,7 @@ IMAGEIO_EXTERN void CGImageDestinationSetProperties(CGImageDestinationRef self, 
 IMAGEIO_EXTERN void CGImageDestinationAddImage(CGImageDestinationRef self, CGImageRef image, CFDictionaryRef properties);
 IMAGEIO_EXTERN void CGImageDestinationAddImageFromSource(CGImageDestinationRef self, CGImageSourceRef imageSource, size_t index, CFDictionaryRef properties);
 IMAGEIO_EXTERN void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRef image, CGImageMetadataRef metadata, CFDictionaryRef properties);
+IMAGEIO_EXTERN void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) API_AVAILABLE(macos(10.13));
 
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGMutableImageMetadataRef CGImageMetadataCreateMutable(void);
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGImageMetadataTagRef CGImageMetadataTagCreate(CFStringRef xmlns, CFStringRef prefix, CFStringRef name, int type, CFTypeRef value);

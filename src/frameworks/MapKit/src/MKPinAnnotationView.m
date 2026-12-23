@@ -18,28 +18,50 @@
 */
 
 #import <MapKit/MKPinAnnotationView.h>
-#import <darling-stub-forwarding.h>
 
+// GUESS: the three standard colors are the NSColor colors of the same name, the
+// tint color starts red, pinColor starts red, animatesDrop starts NO, and
+// pinColor and pinTintColor do not change each other.
 @implementation MKPinAnnotationView
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize animatesDrop = _animatesDrop;
+@synthesize pinColor = _pinColor;
+
++ (NSColor *)redPinColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [NSColor redColor];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
++ (NSColor *)greenPinColor
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return [NSColor greenColor];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (NSColor *)purplePinColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [NSColor purpleColor];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSColor *)pinTintColor
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    @synchronized (self) {
+        return [[(_pinTintColor ?: [MKPinAnnotationView redPinColor]) retain] autorelease];
+    }
+}
+
+- (void)setPinTintColor:(NSColor *)pinTintColor
+{
+    @synchronized (self) {
+        [pinTintColor retain];
+        [_pinTintColor release];
+        _pinTintColor = pinTintColor;
+    }
+}
+
+- (void)dealloc
+{
+    [_pinTintColor release];
+    [super dealloc];
 }
 
 @end

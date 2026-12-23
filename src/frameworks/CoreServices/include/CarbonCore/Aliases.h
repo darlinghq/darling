@@ -84,6 +84,24 @@ Size GetAliasSize(AliasHandle alias);
 OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Boolean* wasChanged);
 OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alias, Boolean* wasChanged);
 
+// Rules of the matching calls
+enum {
+	kARMMountVol = 0x00000001,
+	kARMNoUI = 0x00000002,
+	kARMMultVols = 0x00000008,
+	kARMSearch = 0x00000100,
+	kARMSearchMore = 0x00000200,
+	kARMSearchRelFirst = 0x00000400,
+	kARMTryFileIDFirst = 0x00000800
+};
+
+// Returning true discards the candidate; quitFlag ends the search.
+typedef Boolean (*FSAliasFilterProcPtr)(const FSRef* ref, Boolean* quitFlag, Ptr myDataPtr);
+
+// At most one match, where FSResolveAlias finds it. kARMSearch or kARMSearchMore is required.
+OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr);
+
 
 #ifndef __LP64__
 OSErr NewAlias( const FSSpec* fromFile, const FSSpec* target, AliasHandle* result);

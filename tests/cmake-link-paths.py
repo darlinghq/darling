@@ -58,8 +58,9 @@ def record(modules, source, generator):
             f.write(text)
     os.chmod(os.path.join(build, 'record'), 0o755)
     cmake = os.environ.get('CMAKE', 'cmake')
+    env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS')}
     for command in ([cmake, '-G', generator, '-S', source, '-B', build], [cmake, '--build', build]):
-        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        done = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
         if done.returncode:
             sys.exit('%s failed:\n%s' % (' '.join(command), done.stdout[-3000:]))
     with open(log) as f:
@@ -67,7 +68,8 @@ def record(modules, source, generator):
 
 def check(calls, source, generator):
     args = [a for c in calls for a in c]
-    split = [a for a in args if ('ling' in a and source not in a) or a.endswith('/dar')]
+    left, right = os.path.basename(source).split(' ', 1)
+    split = [a for a in args if (right in a and source not in a) or a.endswith('/' + left)]
     if split:
         sys.exit('[%s] split arguments, %d of %d, first: %r' % (generator, len(split), len(args), split[:4]))
     build = source + '/build'
@@ -91,7 +93,7 @@ def main():
     generators = ['Unix Makefiles'] + (['Ninja'] if shutil.which('ninja') else [])
     with tempfile.TemporaryDirectory(prefix='link paths ') as tmp:
         for i, generator in enumerate(generators):
-            source = os.path.join(os.path.realpath(tmp), 'dar ling %d' % i)
+            source = os.path.join(os.path.realpath(tmp), 'dir_left dir_right_%d' % i)
             check(record(os.path.join(root, 'cmake'), source, generator), source, generator)
     print('PASS: compile and link helpers keep paths with spaces whole (%s)' % ', '.join(generators))
 

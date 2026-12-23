@@ -131,3 +131,14 @@ build/launcher-path-test
 covers how `darling open <file>...` and `darling <program-path>` name a host file in the guest: its real path (relative
 paths, `.`/`..` and symbolic links resolved, names kept byte for byte) under `/Volumes/SystemRoot`, `/` as
 `/Volumes/SystemRoot` itself, and `ENOENT` for a missing file or a dangling link.
+
+## Terminal forwarding
+
+```sh
+python3 tests/launcher/shell-loop.py src/startup/darling.c
+```
+
+compiles `shellLoop()` with the launcher's signal handler and runs it between pipes (the host terminal) and a pty (the
+guest), with a socket in shellspawn's place. Nothing may be lost: output to a non-blocking stdout or across window size
+changes, input while the guest is busy or blocked on its own output, and output still queued in the pty when the exit
+status arrives. A process left running that keeps writing must not keep the launcher.

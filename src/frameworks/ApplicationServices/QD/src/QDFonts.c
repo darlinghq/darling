@@ -13,6 +13,9 @@
 // file) is a family too, with the resource's ID as its number and the resource's name as its name, and it comes first: the Font
 // Manager of the classic Mac OS knew the families by their 'FOND' resources, and QuickDraw draws with the bitmap fonts they name
 // (QDBitmapFont.c). In particular a 'FOND' 0 makes its family the system font.
+// SetOutlinePreferred and SetPreserveGlyph keep the Font Manager's two settings, both off at launch. With the first on, an
+// outline font is used where a family has both an outline and a bitmap font of the size. The second is only kept: the
+// outlines are never scaled to fit the ascent and descent, which is what preserving the glyphs' shape asks for.
 // Reference: Inside Macintosh: Text, "Font Manager"; Fonts.h.
 #ifndef __LP64__
 
@@ -25,6 +28,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
+
+bool _QDFamilyName(short familyID, Str255 name);
 
 enum {
 	kQDInvalidFontFamily = -1,
@@ -231,6 +236,33 @@ static SInt16 uiFontNumber(CTFontUIFontType type, SInt16 fallback)
 		result = f->id;
 	pthread_mutex_unlock(&g_lock);
 	return result;
+}
+
+static Boolean g_outlinePreferred, g_preserveGlyph;
+
+void SetOutlinePreferred(Boolean outlinePreferred) { g_outlinePreferred = outlinePreferred != false; }
+Boolean GetOutlinePreferred(void) { return g_outlinePreferred; }
+void SetPreserveGlyph(Boolean preserveGlyph) { g_preserveGlyph = preserveGlyph != false; }
+Boolean GetPreserveGlyph(void) { return g_preserveGlyph; }
+
+Boolean QDOutlineChosenFor(short familyID)
+{
+	Str255 name;
+
+	if (!g_outlinePreferred || !_QDFamilyName(familyID, name))
+		return false;
+	pthread_mutex_lock(&g_lock);
+	ensureBuilt();
+	Boolean outline = findByName(name) != NULL;
+	pthread_mutex_unlock(&g_lock);
+	return outline;
+}
+
+void QDFontFamiliesFlush(void)
+{
+	pthread_mutex_lock(&g_lock);
+	g_built = false;
+	pthread_mutex_unlock(&g_lock);
 }
 
 short GetSysFont(void)

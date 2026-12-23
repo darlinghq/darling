@@ -303,6 +303,38 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	_RecordDisposePtr(port);
 }
 
+// NewScreenBuffer (Inside Macintosh: Imaging With QuickDraw, "Offscreen Graphics Worlds"): a pixel map with pixels for the
+// rectangle in global coordinates, at the depth of the screen, and the screen device with the largest part of it. The pixel map
+// is that of a graphics world of its own, so that LockPixels, GetPixBaseAddr and the copying calls work on it, and
+// DisposeScreenBuffer disposes of the world.
+QDErr NewScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap) {
+	(void) purgeable; // the pixels are never purged
+	if (!globalRect || !offscreenPixMap)
+		return gQDError = paramErr;
+	*offscreenPixMap = NULL;
+	if (gdh)
+		*gdh = NULL;
+	GWorldPtr world = NULL;
+	QDErr err = NewGWorld(&world, 0, globalRect, NULL, NULL, 0);
+	if (err != noErr)
+		return err;
+	*offscreenPixMap = GetPortPixMap((CGrafPtr) world);
+	if (gdh)
+		*gdh = GetMaxDevice(globalRect);
+	return gQDError = noErr;
+}
+
+// There is no temporary memory apart from the program's own here.
+QDErr NewTempScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap) {
+	return NewScreenBuffer(globalRect, purgeable, gdh, offscreenPixMap);
+}
+
+void DisposeScreenBuffer(PixMapHandle offscreenPixMap) {
+	struct QDPort *port = offscreenPixMap ? QDPortFromPixMapHandle(offscreenPixMap) : NULL;
+	if (port && !port->isWindowPort)
+		DisposeGWorld((GWorldPtr) port);
+}
+
 // Takes down the port of _QDPortInitInStorage; the storage stays the caller's.
 void _QDPortFinishInStorage(CGrafPtr port) {
 	struct QDPort *p = PORT_FROM(port);
