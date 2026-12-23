@@ -1619,7 +1619,7 @@ bool emu_arm64_hostcall_enter_host(struct emu_arm64_vm* vm, struct darling_emu_a
 		lib = NULL;
 		if (info.dli_sname && info.dli_saddr == (void*)target) {
 			const struct emu_hl_library* owner = NULL;
-			const struct emu_hl_func* func = emu_hl_find(info.dli_sname, &owner);
+			const struct emu_hl_func* func = emu_hl_find_provider(info.dli_sname, (const void*)target, &owner);
 			const char* why;
 			if (func && owner->darwin_arm64 && !owner->darwin_arm64->unsupported_functions[func - owner->funcs] &&
 				emu_arm64_hostcall_supported(owner, func->type, owner->anns + func->ann_first, func->ann_count, &why)) {

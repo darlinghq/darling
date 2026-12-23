@@ -155,6 +155,13 @@ const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_libr
 	return NULL;
 }
 
+const struct emu_hl_func* emu_hl_find_provider(const char* name, const void* symbol,
+	const struct emu_hl_library** out)
+{
+	(void)symbol;
+	return emu_hl_find(name, out);
+}
+
 int emu_hl_type_named(const struct emu_hl_library* lib, const char* name)
 {
 	(void)lib;
@@ -341,6 +348,22 @@ static void test_callbacks(void)
 	s.x[0] = code + 16 * G_HAND;
 	s.x[1] = 3;
 	assert(call(symbol("hand_over"), &s) == 0 && s.x[0] == 703);
+
+	// an exported host function the guest calls at its address is called through its description: the System V
+	// result of three doubles comes back in memory, and the guest gets it in v0-v2
+	void* fixture = dlopen("libdarling-arm64-hostlib-test.so.1", RTLD_NOW | RTLD_NOLOAD);
+	s = fresh();
+	set_double(&s, 0, 1.0);
+	set_double(&s, 1, -2.0);
+	set_double(&s, 2, 4.0);
+	set_double(&s, 3, 0.5);
+	s.x[30] = 0x5678;
+	assert(emu_arm64_hostcall_enter_host(&vm, &s, run_guest, (uintptr_t)dlsym(fixture, "vec3_scale")));
+	assert(s.pc == 0x5678 && get_double(&s, 0) == 0.5 && get_double(&s, 1) == -1.0 && get_double(&s, 2) == 2.0);
+	// not data, nor guest memory
+	assert(!emu_arm64_hostcall_enter_host(&vm, &s, run_guest, (uintptr_t)dlsym(fixture, "answer")));
+	assert(!emu_arm64_hostcall_enter_host(&vm, &s, run_guest, code));
+	dlclose(fixture);
 
 	// a struct with a guest function pointer in it: the host gets a copy with a stub, the guest's stays
 	const uint64_t ops[2] = { code + 16 * G_OP, 1000 };

@@ -1445,7 +1445,9 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function, op, release, avio_free, format_free, codec_free };
 	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
 	pthread_mutex_unlock(&lock);
-	return stub;
+	// Out of stubs, a function that needs no operation of the bridge's own is entered at its host address, where
+	// emu_arm64_hostcall_enter_host finds its description by its symbol.
+	return stub ? stub : op == HOSTLIB_MEM_NONE ? (uintptr_t)target : 0;
 }
 
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
