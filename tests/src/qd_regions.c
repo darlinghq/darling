@@ -216,7 +216,7 @@ int main(void)
 
 	// QUIRK: the data of a region, which programs read to clip their own drawing: after rgnSize and rgnBBox of a region that is no
 	// rectangle come scan lines, each its vertical coordinate, the horizontal coordinates at which the area toggles and 0x7FFF, then a
-	// final 0x7FFF. Here a rectangle with a hole (see QDRegions.c).
+	// final 0x7FFF. Here a rectangle with a hole (see QDRegions.c; not compared with a Mac, whose handles hold other data).
 	{
 		static const short hole[] = {20, 10, 110, 0x7FFF, 30, 50, 90, 0x7FFF, 50, 50, 90, 0x7FFF, 70, 10, 110, 0x7FFF, 0x7FFF};
 		SetRectRgn(a, 10, 20, 110, 70);
