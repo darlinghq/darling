@@ -61,24 +61,25 @@ static const void *const classKey = &classKey;
 
 @implementation UIApplication (UIStateRestoration)
 
-static NSMutableDictionary<NSString *, id> *registeredObjects(void)
+/* Objects are held weakly: registering does not keep them alive. */
++ (NSMapTable<NSString *, id> *)_registeredStateObjects
 {
-	static NSMutableDictionary *objects;
+	static NSMapTable *objects;
 	static dispatch_once_t once;
-	dispatch_once(&once, ^{ objects = [[NSMutableDictionary alloc] init]; });
+	dispatch_once(&once, ^{ objects = [NSMapTable strongToWeakObjectsMapTable]; });
 	return objects;
 }
 
 + (void)registerObjectForStateRestoration:(id<UIStateRestoring>)object restorationIdentifier:(NSString *)identifier
 {
-	NSMutableDictionary *objects = registeredObjects();
+	NSMapTable *objects = [self _registeredStateObjects];
 	@synchronized(objects) {
-		objects[identifier] = object;
+		[objects setObject:object forKey:identifier];
 	}
 }
 
-- (void)extendStateRestoration { }
-- (void)completeStateRestoration { }
+- (void)extendStateRestoration { _UIKitExtendStateRestoration(1); }
+- (void)completeStateRestoration { _UIKitExtendStateRestoration(-1); }
 - (void)ignoreSnapshotOnNextApplicationLaunch { }
 
 @end

@@ -251,13 +251,17 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	UISceneConfiguration *configuration = configurationFromEntry([manifestConfigurations(role) firstObject], role)
 	                                      ?: [UISceneConfiguration configurationWithName:nil sessionRole:role];
 	UISceneSession *session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+	_UIKitRestoreSceneSession(session);
 	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
 		UISceneConfiguration *chosen = [delegate application:self configurationForConnectingSceneSession:session
 		                                              options:options];
 		if (chosen != nil) {
 			configuration = completeConfiguration(chosen);
-			session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+			UISceneSession *chosenSession = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+			[chosenSession setValue:session.persistentIdentifier forKey:@"persistentIdentifier"];
+			chosenSession.stateRestorationActivity = session.stateRestorationActivity;
+			session = chosenSession;
 		}
 	}
 	Class sceneClass = configuration.sceneClass ?: [UIWindowScene class];
@@ -271,6 +275,9 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	id<UISceneDelegate> sceneDelegate = scene.delegate;
 	if ([sceneDelegate respondsToSelector:@selector(scene:willConnectToSession:options:)])
 		[sceneDelegate scene:scene willConnectToSession:session options:options];
+	if (session.stateRestorationActivity != nil
+	    && [sceneDelegate respondsToSelector:@selector(scene:restoreInteractionStateWithUserActivity:)])
+		[sceneDelegate scene:scene restoreInteractionStateWithUserActivity:session.stateRestorationActivity];
 	if (activate)
 		[scene _setActivationState:_applicationState == UIApplicationStateActive
 			? UISceneActivationStateForegroundActive : UISceneActivationStateForegroundInactive];
@@ -370,6 +377,8 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	NSArray<NSURL *> *urls = [_pendingURLs copy];
 	_pendingURLs = nil;
 	NSDictionary *launchOptions = [urls count] > 0 ? @{UIApplicationLaunchOptionsURLKey: [urls firstObject]} : nil;
+	if (![self _usesScenes])
+		_UIKitRestoreApplicationState();
 	if ([delegate respondsToSelector:@selector(application:didFinishLaunchingWithOptions:)])
 		[delegate application:self didFinishLaunchingWithOptions:launchOptions];
 	else if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)])
@@ -381,6 +390,10 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 			[contexts addObject:[[UIOpenURLContext alloc] _initWithURL:url]];
 		[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication userActivities:nil URLContexts:contexts
 		                   activate:NO];
+		/* The other windows that were open. */
+		while ([self supportsMultipleScenes] && _UIKitPendingSceneCount(UIWindowSceneSessionRoleApplication) > 0)
+			[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication userActivities:nil URLContexts:nil
+			                   activate:NO];
 	}
 	for (UIScene *scene in [_connectedScenes copy])
 		[scene _setActivationState:UISceneActivationStateForegroundInactive];
@@ -437,6 +450,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	if (_applicationState == UIApplicationStateBackground)
 		return;
 	_applicationState = UIApplicationStateBackground;
+	_UIKitSaveState([self _usesScenes]);
 	for (UIScene *scene in [_connectedScenes copy])
 		[scene _setActivationState:UISceneActivationStateBackground];
 	id<UIApplicationDelegate> delegate = _delegate;
@@ -447,6 +461,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 
 - (void)_willTerminate
 {
+	_UIKitSaveState([self _usesScenes]);
 	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(applicationWillTerminate:)])
 		[delegate applicationWillTerminate:self];
