@@ -422,6 +422,131 @@ static void testEmulators(const char* root)
 	assert(emulators[0] == '\0');
 }
 
+// flatpak's own description of a sandbox, as it writes it to /.flatpak-info: the application and
+// the runtime it uses, flatpak's instance id and version, the context the application was granted
+// and, in extra-args, the arguments this run was given. Only the parts the launcher reports are
+// looked at; a real file has more.
+static void testFlatpakInfo(const char* root)
+{
+	char path[4096];
+	struct launcher_flatpak_info info;
+	const char* appFile =
+		"[Application]\n"
+		"name=org.example.App\n"
+		"runtime=runtime/org.freedesktop.Platform/x86_64/25.08\n"
+		"\n"
+		"[Instance]\n"
+		"instance-id=2359961324\n"
+		"branch=master\n"
+		"arch=x86_64\n"
+		"flatpak-version=1.16.6\n"
+		"extra-args=--usb-list=;--usb-list=;\n"
+		"\n"
+		"[Context]\n"
+		"shared=ipc;\n"
+		"features=multiarch;\n";
+
+	// A run of a runtime ref: no [Application], the grants are in the run's own arguments.
+	const char* runtimeFile =
+		"[Runtime]\n"
+		"name=org.example.Runtime\n"
+		"runtime=runtime/org.example.Runtime/x86_64/25.08\n"
+		"\n"
+		"[Instance]\n"
+		"instance-id=2653320167\n"
+		"flatpak-version=1.16.6\n"
+		"extra-args=--allow=multiarch;--filesystem=/tmp;--usb-list=;\n";
+
+	// Nothing flatpak writes for a sandbox: a file that happens to be there.
+	const char* otherFile =
+		"# a comment\n"
+		"[Something]\n"
+		"name=not-a-sandbox\n"
+		"a line without a separator\n";
+
+	snprintf(path, sizeof(path), "%s/flatpak-info", root);
+	writeFile(path, appFile);
+	assert(launcherStatusFlatpakInfo(path, &info));
+	assert(strcmp(info.appId, "org.example.App") == 0);
+	assert(strcmp(info.instanceId, "2359961324") == 0);
+	assert(strcmp(info.version, "1.16.6") == 0);
+	assert(!info.runtimeRef);
+	assert(info.multiarch);
+
+	writeFile(path, runtimeFile);
+	assert(launcherStatusFlatpakInfo(path, &info));
+	assert(strcmp(info.appId, "org.example.Runtime") == 0);
+	assert(strcmp(info.instanceId, "2653320167") == 0);
+	assert(info.runtimeRef);
+	// The i386 architecture is granted by the run's own argument here, not by a context.
+	assert(info.multiarch);
+
+	// The same two files without the grant: 32-bit programs are then killed by the sandbox.
+	{
+		char* withoutMultiarch = strdup(appFile);
+		char* found;
+
+		assert(withoutMultiarch != NULL);
+		found = strstr(withoutMultiarch, "features=multiarch;");
+		assert(found != NULL);
+		memcpy(found, "features=devel;    ", strlen("features=devel;    "));
+		writeFile(path, withoutMultiarch);
+		assert(launcherStatusFlatpakInfo(path, &info));
+		assert(strcmp(info.appId, "org.example.App") == 0);
+		assert(!info.multiarch);
+		free(withoutMultiarch);
+	}
+
+	// A list compares whole entries: "multiarch-extra" is not "multiarch", and a missing entry at
+	// the end of a list is found as well.
+	writeFile(path, "[Application]\nname=org.example.App\n\n[Context]\nfeatures=devel;multiarch-extra\n");
+	assert(launcherStatusFlatpakInfo(path, &info));
+	assert(!info.multiarch);
+	writeFile(path, "[Application]\nname=org.example.App\n\n[Context]\nfeatures=devel;multiarch\n");
+	assert(launcherStatusFlatpakInfo(path, &info));
+	assert(info.multiarch);
+
+	// A comment, a line without a separator and an unknown section are not facts, and the keys of a
+	// section are not the keys of another: nothing is read from them.
+	writeFile(path, otherFile);
+	assert(!launcherStatusFlatpakInfo(path, &info));
+	assert(info.appId[0] == '\0');
+	assert(info.instanceId[0] == '\0');
+	assert(!info.multiarch);
+
+	// An empty file is not a sandbox, and neither is a missing one or a directory.
+	writeFile(path, "");
+	assert(!launcherStatusFlatpakInfo(path, &info));
+	snprintf(path, sizeof(path), "%s/absent-flatpak-info", root);
+	assert(!launcherStatusFlatpakInfo(path, &info));
+	assert(!launcherStatusFlatpakInfo(root, &info));
+	assert(!launcherStatusFlatpakInfo(path, NULL));
+
+	// An application name longer than the field is cut off rather than written past it, and a
+	// trailing blank before the '=' is not part of the key.
+	{
+		char longName[512];
+		size_t i;
+
+		for (i = 0; i < sizeof(longName) - 1; ++i)
+			longName[i] = 'a' + (char) (i % 26);
+		longName[sizeof(longName) - 1] = '\0';
+
+		snprintf(path, sizeof(path), "%s/flatpak-info", root);
+		{
+			FILE* stream = fopen(path, "w");
+			assert(stream != NULL);
+			fprintf(stream, "[Application]\nname=%s\n\n[Instance]\ninstance-id = 42\r\n", longName);
+			assert(fclose(stream) == 0);
+		}
+		assert(launcherStatusFlatpakInfo(path, &info));
+		assert(strlen(info.appId) == sizeof(info.appId) - 1);
+		assert(strncmp(info.appId, longName, sizeof(info.appId) - 1) == 0);
+		// the value with a trailing carriage return and a key padded with a blank
+		assert(strcmp(info.instanceId, "42") == 0);
+	}
+}
+
 static char* renderJson(const struct launcher_status_facts* facts)
 {
 	char* buffer = NULL;
@@ -538,6 +663,7 @@ int main(void)
 	testBinftm(root);
 	testFatSlices(root);
 	testEmulators(root);
+	testFlatpakInfo(root);
 	testJson();
 
 	// The JSON document goes to standard output on request, so that the CMake test can validate it
@@ -561,6 +687,12 @@ int main(void)
 		facts.fsMode = "copy";
 		facts.fsModeSource = "nonroot";
 		facts.imagePath = "/opt/darling/libexec/darling";
+		facts.sandboxType = "flatpak";
+		facts.sandboxAppId = "org.example.App";
+		facts.sandboxInstanceId = "2359961324";
+		facts.sandboxVersion = "1.16.6";
+		facts.sandboxRuntimeRef = false;
+		facts.sandboxMultiarch = true;
 		facts.slices = slices;
 		facts.sliceCount = 2;
 		facts.containerPid = -1;
