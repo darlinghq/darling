@@ -2148,12 +2148,27 @@ static void statusWriteHuman(FILE* out, const struct launcher_status_facts* fact
 			facts->fsModeSource != NULL ? facts->fsModeSource : "unknown source");
 
 	if (facts->imagePath != NULL)
+	{
+		char slices[160] = {0};
+		char emulators[160] = {0};
+
+		// The names, not "some": which guest architectures the image carries, and which emulators
+		// are installed beside it, is what a caller wants to know before running a program — a
+		// slice without an emulator for it and without being the host's own is a program that will
+		// not run here. "some" remains the answer when the names do not fit, which is not a lie.
+		// Both strings hold the listed names or "none" (see launcherStatusJoinList()).
+		if (!launcherStatusJoinList(slices, sizeof(slices), facts->slices, facts->sliceCount))
+			memcpy(slices, "some", sizeof("some"));
+		if (!launcherStatusJoinList(emulators, sizeof(emulators), facts->emulators, facts->emulatorCount))
+			memcpy(emulators, "some", sizeof("some"));
+
 		fprintf(out, "image: %s - %s%s; slices: %s; emulators: %s\n",
 			facts->imagePath,
 			facts->imageExists ? "present" : "missing",
 			facts->imageOwnedByUser ? ", owned by you" : ", not owned by you",
-			facts->sliceCount != 0 ? "some" : "none",
-			facts->emulatorCount != 0 ? "some" : "none");
+			slices,
+			emulators);
+	}
 
 	if (facts->containerRunning)
 		fprintf(out, "container: running (pid %ld, %s)\n", facts->containerPid, facts->containerMode != NULL ? facts->containerMode : "mode unknown");

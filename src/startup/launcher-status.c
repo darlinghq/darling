@@ -694,6 +694,39 @@ bool launcherStatusFatSlices(const char* path, char* out, size_t size)
 	return true;
 }
 
+bool launcherStatusJoinList(char* out, size_t size, const char* const* items, size_t count)
+{
+	size_t used = 0;
+
+	if (size > 0)
+		out[0] = '\0';
+
+	if (count == 0)
+	{
+		if (size == 0)
+			return false;
+		if (size < sizeof("none"))
+			return false;
+		memcpy(out, "none", sizeof("none"));
+		return true;
+	}
+
+	for (size_t i = 0; i < count; ++i)
+	{
+		int written = snprintf(out + used, size - used, "%s%s", i != 0 ? "," : "", items[i]);
+
+		if (written < 0 || (size_t) written >= size - used)
+		{
+			if (size > 0)
+				out[0] = '\0';
+			return false;
+		}
+		used += (size_t) written;
+	}
+
+	return true;
+}
+
 bool launcherStatusEmulatorBackends(const char* directory, char* out, size_t size)
 {
 	static const char prefix[] = "libdarling-";

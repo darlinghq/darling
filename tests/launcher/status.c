@@ -422,6 +422,36 @@ static void testEmulators(const char* root)
 	assert(emulators[0] == '\0');
 }
 
+// The list the human output prints for the image's slices and emulators. "none" is not an empty
+// line, and a list that does not fit is refused rather than cut off.
+static void testJoinList(void)
+{
+	static const char* const one[] = {"ppc"};
+	static const char* const four[] = {"i386", "x86_64", "ppc", "arm64"};
+	const char* joined = "i386,x86_64,ppc,arm64";
+	char buffer[64];
+
+	assert(launcherStatusJoinList(buffer, sizeof(buffer), NULL, 0));
+	assert(strcmp(buffer, "none") == 0);
+
+	assert(launcherStatusJoinList(buffer, sizeof(buffer), one, 1));
+	assert(strcmp(buffer, "ppc") == 0);
+
+	assert(launcherStatusJoinList(buffer, sizeof(buffer), four, 4));
+	assert(strcmp(buffer, joined) == 0);
+
+	// Exactly the room it needs, and one byte too few.
+	assert(launcherStatusJoinList(buffer, strlen(joined) + 1, four, 4));
+	assert(strcmp(buffer, joined) == 0);
+	assert(!launcherStatusJoinList(buffer, strlen(joined), four, 4));
+	assert(buffer[0] == '\0');
+
+	// No room at all, and "none" that does not fit either.
+	assert(!launcherStatusJoinList(buffer, 0, four, 4));
+	assert(!launcherStatusJoinList(buffer, strlen("none"), NULL, 0));
+	assert(buffer[0] == '\0');
+}
+
 static char* renderJson(const struct launcher_status_facts* facts)
 {
 	char* buffer = NULL;
@@ -538,6 +568,7 @@ int main(void)
 	testBinftm(root);
 	testFatSlices(root);
 	testEmulators(root);
+	testJoinList();
 	testJson();
 
 	// The JSON document goes to standard output on request, so that the CMake test can validate it
