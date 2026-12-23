@@ -527,6 +527,11 @@ void RunApplicationEventLoop(void)
 {
 	atomic_fetch_add(&g_applicationLoopsRunning, 1);
 	atomic_store(&g_applicationQuitRequested, false);
+	// QUIRK: a quit requested before the loop started (QuitApplicationEventLoop() or QuitEventLoop()) does not end it,
+	// although a RunCurrentEventLoop() or ReceiveNextEvent() call made instead would report it. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+	// Test: tests/src/carbon_event_loop_quit.c
+	_HIClearEventLoopQuit();
 
 	while (!atomic_load(&g_applicationQuitRequested))
 	{
