@@ -85,6 +85,8 @@ bool FSRefMakePath(const FSRef* fsref, std::string& out);
 
 // Unmounts and ejects the volume mounted at the path through DiskArbitration (FileManagerVolumes.cpp)
 OSStatus fsEjectVolumeMount(const std::string& mountPoint);
+// Unmounts it and leaves its disk attached
+OSStatus fsUnmountVolumeMount(const std::string& mountPoint, bool force);
 
 // A reference to the item at a path, taking a symbolic link at the end of the path for the item itself. The public
 // FSPathMakeRef() follows such a link, but a reference the File Manager makes for an item it created, moved or
@@ -102,6 +104,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 // A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
 // data file when a program opens one of its forks
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
+bool fsIsAppleDouble(const std::string& path);
 bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);

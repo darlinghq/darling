@@ -76,6 +76,10 @@ struct classic_zone {
 	size_t nchunks, cap_chunks;
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
+	/* NULL, or called before a purgeable block is purged with its master pointer and bytes (the Resource Manager's purge warning
+	   procedure, SetResPurge); it must not call back into the zone */
+	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
+	void *purge_ctx;
 	int16_t err;
 };
 

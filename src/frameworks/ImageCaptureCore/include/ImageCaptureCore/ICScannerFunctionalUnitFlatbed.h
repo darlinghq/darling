@@ -17,8 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerFunctionalUnitFlatbed_H_
+#define _ICScannerFunctionalUnitFlatbed_H_
 
-@interface ICScannerFunctionalUnitFlatbed : NSObject
+#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
 
+@interface ICScannerFunctionalUnitFlatbed : ICScannerFunctionalUnit
 @end
+
+#endif

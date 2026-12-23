@@ -40,7 +40,7 @@ struct QDPort {
 		PixMapHandle portPixMap;     // 2: the pixel map (the master pointer of pixMapPtr, or what SetPortPix gave)
 		short portVersion;           // 6: 0xC000 for a color port
 		Handle grafVars;             // 8
-		short chExtra;               // 12: extra space after each character, in whole pixels
+		short chExtra;               // 12: CharExtra's extra width of a character other than a space, over txSize, 4.12 fixed point
 		short fracHPen;              // 14: the fraction of the pen location, as an unsigned fixed-point 0..65535 stored signed
 		Rect portRect;               // 16
 		RgnHandle visRgn;            // 24: what of the port is visible: drawing is limited to it and to the clip
@@ -153,6 +153,8 @@ extern QDErr gQDError;
 
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
 QD_HIDDEN Boolean QDTextShouldAntialias(const struct QDPort *port);
+// Forgets the address another layer gave the port (_QDPortSetProgramAddress)
+QD_HIDDEN void QDCallerPortsForgetPort(struct QDPort *port);
 // The record of a caller-storage port is brought up to date with the port (the port's state is the truth after a drawing call)
 QD_HIDDEN void QDCallerPortsPublish(void);
 // The address a program knows the port by: its own record when it made one with OpenPort or OpenCPort, else the port
@@ -200,6 +202,12 @@ QD_HIDDEN void QDBitmapFontClose(struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g);
 QD_HIDDEN Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row);
 QD_HIDDEN short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count);
+// Whether the port is a color port (CGrafPort): a GrafPort made by OpenPort or NewWindow is not.
+QD_HIDDEN Boolean QDPortIsColor(const struct QDPort *port);
+// Whether SetOutlinePreferred is on and the family has an outline font, which is then used instead of a bitmap font (QDFonts.c)
+QD_HIDDEN Boolean QDOutlineChosenFor(short familyID);
+// Forgets the table of font families, so that it is built again (QDFonts.c)
+QD_HIDDEN void QDFontFamiliesFlush(void);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
@@ -211,6 +219,18 @@ QD_HIDDEN void QDRecordComment(struct QDPort *p, short kind, short size, const v
 QD_HIDDEN void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
+// What Picture Utilities (QDPictInfo.c) gather while a picture is played (QDPictures.c)
+struct QDPictStats;
+enum { kQDPictLine, kQDPictRect, kQDPictRRect, kQDPictOval, kQDPictArc, kQDPictBitMap, kQDPictPixMap };
+QD_HIDDEN void QDPictStatsColor(struct QDPictStats *s, RGBColor c);
+QD_HIDDEN void QDPictStatsShape(struct QDPictStats *s, int kind);
+QD_HIDDEN void QDPictStatsDepth(struct QDPictStats *s, short depth);
+QD_HIDDEN void QDPictStatsComment(struct QDPictStats *s, short kind);
+QD_HIDDEN void QDPictStatsText(struct QDPictStats *s, short font, Style face, short size);
+QD_HIDDEN void QDPictStatsFontName(struct QDPictStats *s, short font, const unsigned char *name);
+QD_HIDDEN void QDPictStatsHeader(struct QDPictStats *s, Fixed hRes, Fixed vRes, const Rect *source);
+// Plays the picture into a scratch world, telling s what it holds; returns pictureDataErr for one that cannot be played
+QD_HIDDEN QDErr QDPictPlayForStats(PicHandle pic, struct QDPictStats *s);
 QD_HIDDEN QDPixPatHandle QDPixPatNew(void);
 QD_HIDDEN QDPixPatHandle QDPixPatClone(QDPixPatHandle pp);
 QD_HIDDEN void QDPixPatDispose(QDPixPatHandle pp);

@@ -132,6 +132,9 @@ struct classic_qd_host {
 	   port are the screen (Inside Macintosh: Imaging With QuickDraw, "OpenPort" and "OpenCPort") */
 	int (*screen_view)(void *ctx, struct classic_qd_screen *out);
 	int (*use_screen)(void *ctx, void *port);
+	/* optional: the program knows the port by the address of its record from now on (NULL: no longer), so that what QuickDraw and the
+	   Toolbox say about the port (the current port, a TextEdit record's inPort) is that address */
+	void (*set_program_address)(void *ctx, void *port, void *address);
 	/* optional: the port draws into the pixel map behind the handle pm from now on, taking the map's fields as they are now (SetPortPix) */
 	void (*set_port_pixmap)(void *ctx, void *port, void *pm);
 };
@@ -150,6 +153,9 @@ struct classic_grafport_entry {
 	uint32_t shadow_guest;
 	uint8_t *shadow_host, *aux;
 	void *carbon_port;
+	/* The shadow's visRgn and clipRgn: region handles of the application's heap, as OpenPort makes them (Inside Macintosh: Imaging With
+	   QuickDraw, "OpenPort"), so that the program can give them to the region routines and they can be resized */
+	void *vis_rgn, *clip_rgn;
 	uint8_t is_color, owns_shadow, owns_carbon;
 	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;

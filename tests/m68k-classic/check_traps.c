@@ -81,7 +81,7 @@ int main(void)
 	CHECK("a Toolbox trap with no mapping line has a stub that names it", is_stub(stub_of(&img, tb_entry(&img, 0xAB03 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "WackyQD32Trap", CLASSIC_STATUS_UNMAPPED));
 	CHECK("it is not _Unimplemented", tb_entry(&img, 0xAB03 & 0x3FF) != unimpl);
 	CHECK("CloseDialog is served by Darling (GUESS CD1)", is_stub(stub_of(&img, tb_entry(&img, 0xA982 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CloseDialog", CLASSIC_STATUS_DARLING));
-	CHECK("a trap with no mapping line is a reporting stub too", is_stub(stub_of(&img, os_entry(&img, 0x57)), CLASSIC_STUB_OS, "SetApplBase", CLASSIC_STATUS_UNMAPPED));
+	CHECK("a trap with no mapping line is a reporting stub too", is_stub(stub_of(&img, os_entry(&img, 0x19)), CLASSIC_STUB_OS, "InitZone68K", CLASSIC_STATUS_UNMAPPED));
 	CHECK("a slot with no name shares _Unimplemented's entry", tb_entry(&img, 0xA819 & 0x3FF) == unimpl);
 	CHECK("_CodeFragmentDispatch is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xAA5A & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CodeFragmentDispatch", CLASSIC_STATUS_CLASSIC));
 	CHECK("so does an OS slot with no name", os_entry(&img, 0xFF) == unimpl);

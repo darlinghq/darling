@@ -20,6 +20,7 @@ add_framework(vImage
         src/vImageMatrix.c
         src/vImageAlphaBlend.c
         src/vImageResampling.c
+        src/vImageScale.c
         src/vImageOps.c
         src/vImageRotate90.c
         src/vImageMorphology.c
@@ -35,6 +36,8 @@ add_framework(vImage
         src/vImageLookupTable.c
         src/vImageFloodFill.c
         src/vImagePackedPlanar.c
+        src/vImageCurves.c
+        src/vImageMultidimensionalTable.c
 
     DEPENDENCIES
         system
