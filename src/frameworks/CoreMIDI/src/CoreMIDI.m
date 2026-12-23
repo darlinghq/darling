@@ -21,6 +21,9 @@
 #include <CoreMIDI/CoreMIDI.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
 
 static int verbose = 0;
 
@@ -29,22 +32,29 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* MIDIClientCreate(void)
+OSStatus MIDIClientCreate(CFStringRef name, MIDINotifyProc notifyProc, void* notifyRefCon, MIDIClientRef* outClient)
 {
-    if (verbose) puts("STUB: MIDIClientCreate called");
-    return NULL;
+    (void)name; (void)notifyProc; (void)notifyRefCon;
+    if (verbose) puts("STUB: MIDIClientCreate called (empty MIDI system)");
+    if (!outClient) return -50; /* paramErr */
+    *outClient = 0;
+    return 0; /* noErr */
 }
 
-void* MIDIClientCreateWithBlock(void)
+OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef* outClient, MIDINotifyBlock notifyBlock)
 {
-    if (verbose) puts("STUB: MIDIClientCreateWithBlock called");
-    return NULL;
+    (void)name; (void)notifyBlock;
+    if (verbose) puts("STUB: MIDIClientCreateWithBlock called (empty MIDI system)");
+    if (!outClient) return -50; /* paramErr */
+    *outClient = 0;
+    return 0; /* noErr */
 }
 
-void* MIDIClientDispose(void)
+OSStatus MIDIClientDispose(MIDIClientRef client)
 {
+    (void)client;
     if (verbose) puts("STUB: MIDIClientDispose called");
-    return NULL;
+    return 0; /* noErr */
 }
 
 void* MIDIConfigCheckVirginState(void)
@@ -239,16 +249,18 @@ void* MIDIEntityGetDevice(void)
     return NULL;
 }
 
-void* MIDIEntityGetNumberOfDestinations(void)
+ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity)
 {
-    if (verbose) puts("STUB: MIDIEntityGetNumberOfDestinations called");
-    return NULL;
+    (void)entity;
+    if (verbose) puts("STUB: MIDIEntityGetNumberOfDestinations called (no entities)");
+    return 0;
 }
 
-void* MIDIEntityGetNumberOfSources(void)
+ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity)
 {
-    if (verbose) puts("STUB: MIDIEntityGetNumberOfSources called");
-    return NULL;
+    (void)entity;
+    if (verbose) puts("STUB: MIDIEntityGetNumberOfSources called (no entities)");
+    return 0;
 }
 
 void* MIDIEntityGetSource(void)
@@ -275,16 +287,18 @@ void* MIDIGet32BitOnlyDrivers(void)
     return NULL;
 }
 
-void* MIDIGetDestination(void)
+MIDIEndpointRef MIDIGetDestination(ItemCount destIndex)
 {
-    if (verbose) puts("STUB: MIDIGetDestination called");
-    return NULL;
+    (void)destIndex;
+    if (verbose) puts("STUB: MIDIGetDestination called (no destinations)");
+    return 0;
 }
 
-void* MIDIGetDevice(void)
+MIDIDeviceRef MIDIGetDevice(ItemCount deviceIndex)
 {
-    if (verbose) puts("STUB: MIDIGetDevice called");
-    return NULL;
+    (void)deviceIndex;
+    if (verbose) puts("STUB: MIDIGetDevice called (no devices)");
+    return 0;
 }
 
 void* MIDIGetDriverDeviceList(void)
@@ -299,34 +313,35 @@ void* MIDIGetDriverIORunLoop(void)
     return NULL;
 }
 
-void* MIDIGetExternalDevice(void)
+MIDIDeviceRef MIDIGetExternalDevice(ItemCount deviceIndex)
 {
-    if (verbose) puts("STUB: MIDIGetExternalDevice called");
-    return NULL;
+    (void)deviceIndex;
+    if (verbose) puts("STUB: MIDIGetExternalDevice called (no external devices)");
+    return 0;
 }
 
-void* MIDIGetNumberOfDestinations(void)
+ItemCount MIDIGetNumberOfDestinations(void)
 {
     if (verbose) puts("STUB: MIDIGetNumberOfDestinations called");
-    return NULL;
+    return 0;
 }
 
-void* MIDIGetNumberOfDevices(void)
+ItemCount MIDIGetNumberOfDevices(void)
 {
-    if (verbose) puts("STUB: MIDIGetNumberOfDevices called");
-    return NULL;
+    if (verbose) puts("STUB: MIDIGetNumberOfDevices called (no devices)");
+    return 0;
 }
 
-void* MIDIGetNumberOfExternalDevices(void)
+ItemCount MIDIGetNumberOfExternalDevices(void)
 {
-    if (verbose) puts("STUB: MIDIGetNumberOfExternalDevices called");
-    return NULL;
+    if (verbose) puts("STUB: MIDIGetNumberOfExternalDevices called (no external devices)");
+    return 0;
 }
 
-void* MIDIGetNumberOfSources(void)
+ItemCount MIDIGetNumberOfSources(void)
 {
     if (verbose) puts("STUB: MIDIGetNumberOfSources called");
-    return NULL;
+    return 0;
 }
 
 void* MIDIGetSerialPortDrivers(void)
@@ -341,10 +356,11 @@ void* MIDIGetSerialPortOwner(void)
     return NULL;
 }
 
-void* MIDIGetSource(void)
+MIDIEndpointRef MIDIGetSource(ItemCount sourceIndex)
 {
-    if (verbose) puts("STUB: MIDIGetSource called");
-    return NULL;
+    (void)sourceIndex;
+    if (verbose) puts("STUB: MIDIGetSource called (no sources)");
+    return 0;
 }
 
 void* MIDIInputPortCreate(void)
@@ -425,22 +441,43 @@ void* MIDIObjectSetStringProperty(void)
     return NULL;
 }
 
-void* MIDIOutputPortCreate(void)
+OSStatus MIDIOutputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIPortRef* outPort)
 {
+    (void)client; (void)portName;
     if (verbose) puts("STUB: MIDIOutputPortCreate called");
-    return NULL;
+    if (!outPort) return -50; /* paramErr */
+    *outPort = 0;
+    return 0; /* noErr */
 }
 
-void* MIDIPacketListAdd(void)
+MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize, MIDIPacket *curPacket, MIDITimeStamp time, ByteCount nData, const Byte *data)
 {
-    if (verbose) puts("STUB: MIDIPacketListAdd called");
-    return NULL;
+    MIDIPacket *dest;
+    uintptr_t needed;
+
+    /* MIDIPacket.length is 16 bits wide */
+    if (!pktlist || !curPacket || !data || nData > UINT16_MAX)
+        return NULL;
+
+    dest = (pktlist->numPackets == 0) ? curPacket : MIDIPacketNext(curPacket);
+    /* written so that no sum can wrap */
+    needed = (uintptr_t)dest - (uintptr_t)pktlist + offsetof(MIDIPacket, data);
+    if (needed > listSize || nData > listSize - needed)
+        return NULL;
+
+    dest->timeStamp = time;
+    dest->length = (UInt16)nData;
+    memcpy(dest->data, data, nData);
+    pktlist->numPackets++;
+    return dest;
 }
 
-void* MIDIPacketListInit(void)
+MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist)
 {
-    if (verbose) puts("STUB: MIDIPacketListInit called");
-    return NULL;
+    if (!pktlist)
+        return NULL;
+    pktlist->numPackets = 0;
+    return &pktlist->packet[0];
 }
 
 void* MIDIPortConnectSource(void)
@@ -473,10 +510,11 @@ void* MIDIRestart(void)
     return NULL;
 }
 
-void* MIDISend(void)
+OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList* pktlist)
 {
+    (void)port; (void)dest; (void)pktlist;
     if (verbose) puts("STUB: MIDISend called");
-    return NULL;
+    return 0; /* noErr */
 }
 
 void* MIDISendSysex(void)
@@ -627,4 +665,94 @@ void* MIDITimerTaskSetNextWakeTime(void)
 {
     if (verbose) puts("STUB: MIDITimerTaskSetNextWakeTime called");
     return NULL;
+}
+
+/*
+ * MIDI 2.0 event lists. MIDIEventListInit/Add are pure buffer builders. The send/receive/port
+ * calls sit on the MIDI 1.0 path, which is wholly stubbed (Darling has no MIDI server), so they
+ * are the same kind of stub: they return 0 (noErr), as the MIDI 1.0 stubs do, and a port or
+ * endpoint out-parameter is set to 0 (the null MIDIObjectRef) instead of being left unset.
+ */
+#define MIDI_EVENT_PACKET_HEADER_BYTES (offsetof(MIDIEventPacket, words))
+
+MIDIEventPacket *MIDIEventListInit(MIDIEventList *evtlist, MIDIProtocolID protocol)
+{
+    evtlist->protocol = protocol;
+    evtlist->numPackets = 0;
+    return &evtlist->packet[0];
+}
+
+/*
+ * curPacket is the packet the previous call returned (or the MIDIEventListInit result). Words with
+ * the timestamp of the current packet are appended to it; any other timestamp opens a packet right
+ * after it. The result is the packet that now holds the words. Only listSize bounds the write: no
+ * per-packet word limit is enforced (not established).
+ */
+MIDIEventPacket *MIDIEventListAdd(MIDIEventList *evtlist, unsigned long listSize,
+    MIDIEventPacket *curPacket, MIDITimeStamp time, unsigned long wordCount, const uint32_t *words)
+{
+    if (wordCount == 0)
+        return curPacket;
+
+    MIDIEventPacket *target = curPacket;
+    unsigned long existing = 0;
+    if (evtlist->numPackets > 0) {
+        if (curPacket->timeStamp == time) {
+            existing = curPacket->wordCount;
+        } else {
+            target = (MIDIEventPacket *)((char *)curPacket + MIDI_EVENT_PACKET_HEADER_BYTES
+                + curPacket->wordCount * sizeof(uint32_t));
+        }
+    }
+
+    uintptr_t end = (uintptr_t)target - (uintptr_t)evtlist + MIDI_EVENT_PACKET_HEADER_BYTES
+        + (existing + wordCount) * sizeof(uint32_t);
+    if (end > listSize)
+        return NULL;
+
+    if (target != curPacket || evtlist->numPackets == 0) {
+        target->timeStamp = time;
+        target->wordCount = 0;
+        evtlist->numPackets++;
+    }
+    for (unsigned long i = 0; i < wordCount; i++)
+        target->words[target->wordCount + i] = words[i];
+    target->wordCount += (uint32_t)wordCount;
+    return target;
+}
+
+int32_t MIDISendEventList(MIDIPortRef port, MIDIEndpointRef dest, const MIDIEventList *evtlist)
+{
+    if (verbose) puts("STUB: MIDISendEventList called");
+    return 0;
+}
+
+int32_t MIDIReceivedEventList(MIDIEndpointRef src, const MIDIEventList *evtlist)
+{
+    if (verbose) puts("STUB: MIDIReceivedEventList called");
+    return 0;
+}
+
+int32_t MIDIInputPortCreateWithProtocol(MIDIClientRef client, CFStringRef portName,
+    MIDIProtocolID protocol, MIDIPortRef *outPort, MIDIReceiveBlock receiveBlock)
+{
+    if (verbose) puts("STUB: MIDIInputPortCreateWithProtocol called");
+    if (outPort) *outPort = 0;
+    return 0;
+}
+
+int32_t MIDIDestinationCreateWithProtocol(MIDIClientRef client, CFStringRef name,
+    MIDIProtocolID protocol, MIDIEndpointRef *outDest, MIDIReceiveBlock readBlock)
+{
+    if (verbose) puts("STUB: MIDIDestinationCreateWithProtocol called");
+    if (outDest) *outDest = 0;
+    return 0;
+}
+
+int32_t MIDISourceCreateWithProtocol(MIDIClientRef client, CFStringRef name,
+    MIDIProtocolID protocol, MIDIEndpointRef *outSrc)
+{
+    if (verbose) puts("STUB: MIDISourceCreateWithProtocol called");
+    if (outSrc) *outSrc = 0;
+    return 0;
 }

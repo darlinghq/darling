@@ -96,6 +96,10 @@ bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, 
 const char* launcherPickLoginName(const char* login, const char* userEnv, bool userEnvIsUid,
 	const char* lognameEnv, bool lognameEnvIsUid, const char* fallback);
 
+// Whether a container has run from the prefix: the server's log, which it makes only after it
+// has assembled the prefix, is in it. Yes if that cannot be told.
+bool launcherPrefixWasUsed(const char* prefix);
+
 // The filesystem mode to try, without asking, after the prefix could not be assembled in
 // failed: the mode recorded in the prefix ("overlayfs", "fuse-overlayfs" or "copy"), or NULL
 // or anything else for none recorded, which is the kernel's overlayfs. The kernel's overlayfs

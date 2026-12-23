@@ -24,6 +24,7 @@ extern const CFStringRef kTISPropertyInputSourceIsSelected;
 extern const CFStringRef kTISPropertyInputSourceID;
 extern const CFStringRef kTISPropertyInputSourceIsInvisible;
 extern const CFStringRef kTISPropertyBundleID;
+extern const CFStringRef kTISPropertyInputModeID;
 extern const CFStringRef kTISPropertyVersion;
 extern const CFStringRef kTISPropertyLocalizedName;
 extern const CFStringRef kTISPropertyInputSourceLanguages;
@@ -54,6 +55,7 @@ extern TISInputSourceRef TISCopyCurrentKeyboardLayoutInputSource(void);
 extern TISInputSourceRef TISCopyCurrentKeyboardInputSource(void);
 extern TISInputSourceRef TISCopyCurrentASCIICapableKeyboardInputSource(void);
 extern TISInputSourceRef TISCopyCurrentASCIICapableKeyboardLayoutInputSource(void);
+extern TISInputSourceRef TISCopyInputMethodKeyboardLayoutOverride(void);
 extern TISInputSourceRef TISCopyInputSourceForLanguage(CFStringRef language);
 
 extern OSStatus TISSelectInputSource(TISInputSourceRef inputSource);

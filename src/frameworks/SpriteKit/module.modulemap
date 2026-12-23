@@ -1,0 +1,5 @@
+framework module SpriteKit [extern_c] [system] {
+  umbrella header "SpriteKit.h"
+  export *
+  module * { export * }
+}

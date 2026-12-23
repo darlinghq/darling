@@ -238,6 +238,19 @@ target_include_directories(launcher_mode_bindir_test PRIVATE ${CMAKE_CURRENT_SOU
 target_compile_definitions(launcher_mode_bindir_test PRIVATE LAUNCHER_BINDIR=\"program\")
 add_test(NAME launcher_mode_bindir COMMAND launcher_mode_bindir_test)
 
+# chooseFsMode(), cut out of darling.c: a used prefix is not switched to copy mode by itself
+add_custom_command(
+	OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fallback.inc
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launcher/extract-fallback.sh
+		${CMAKE_CURRENT_SOURCE_DIR}/darling.c ${CMAKE_CURRENT_BINARY_DIR}/fallback.inc
+	DEPENDS ${CMAKE_SOURCE_DIR}/tests/launcher/extract-fallback.sh ${CMAKE_CURRENT_SOURCE_DIR}/darling.c
+	VERBATIM
+)
+add_executable(launcher_fallback_test ${CMAKE_SOURCE_DIR}/tests/launcher/fallback.c launcher-mode.c
+	${CMAKE_CURRENT_BINARY_DIR}/fallback.inc)
+target_include_directories(launcher_fallback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME launcher_fallback COMMAND launcher_fallback_test)
+
 # how the rootless launcher examines and joins the container's namespaces
 add_executable(launcher_rootless_ns_test ${CMAKE_SOURCE_DIR}/tests/launcher/rootless-ns.c launcher-server.c)
 target_include_directories(launcher_rootless_ns_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -316,6 +329,10 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME launcher_stale_init_pid
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/stale-init-pid.py
 			${CMAKE_SOURCE_DIR}/src/startup)
+	# the pty forwarding of `darling shell` must not lose input or output
+	add_test(NAME launcher_shell_loop
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/shell-loop.py
+			${CMAKE_SOURCE_DIR}/src/startup/darling.c --cc ${CMAKE_C_COMPILER})
 endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c
@@ -334,6 +351,16 @@ target_include_directories(shellspawn_accept_test PRIVATE
 target_link_options(shellspawn_accept_test PRIVATE
 	-Wl,--wrap=accept,--wrap=usleep,--wrap=perror,--wrap=fork)
 add_test(NAME shellspawn_accept COMMAND shellspawn_accept_test)
+
+# SHELLSPAWN_CLEARENV: the command does not get what shellspawn inherited
+add_executable(shellspawn_clear_env_test
+	${CMAKE_SOURCE_DIR}/tests/shellspawn/clear-env.c
+	${CMAKE_SOURCE_DIR}/src/shellspawn/shellspawn.c
+	${CMAKE_SOURCE_DIR}/src/shellspawn/duct_signals.c)
+target_include_directories(shellspawn_clear_env_test PRIVATE
+	${CMAKE_SOURCE_DIR}/src/shellspawn
+	${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include)
+add_test(NAME shellspawn_clear_env COMMAND shellspawn_clear_env_test)
 
 # darling-prefsd runs inside the prefix (src/prefsd); its checks on the
 # preferences files and values are plain C and are tested on the host

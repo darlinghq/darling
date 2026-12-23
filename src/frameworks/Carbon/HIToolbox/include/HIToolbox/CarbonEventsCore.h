@@ -157,6 +157,7 @@ typedef UInt16 EventMouseButton;
 enum {
 	kHICommandOK = 'ok  ',
 	kHICommandCancel = 'not!',
+	kHICommandOther = 'othr',
 	kHICommandQuit = 'quit',
 	kHICommandUndo = 'undo',
 	kHICommandRedo = 'redo',

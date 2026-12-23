@@ -39,15 +39,19 @@ set(component_sources
 	DefaultOutputAU.cpp
 	GenericOutputAU.cpp
 	GraphicEQUnit.cpp
+	DynamicsProcessorUnit.cpp
 )
 
-add_darling_bundle(CoreAudioComponent "" ${component_sources})
+add_darling_bundle(CoreAudioComponent "" ${component_sources} DLSSynth.cpp)
+target_include_directories(CoreAudioComponent PRIVATE ${FLUIDSYNTH_INCLUDE_DIRS})
 target_link_libraries(CoreAudioComponent
 	AudioToolbox
 	CoreAudio
 	cxx
 	system
 	CoreFoundation
+	CoreServices
+	fluidsynth
 )
 set_target_properties(CoreAudioComponent PROPERTIES OUTPUT_NAME "CoreAudio" PREFIX "" SUFFIX "")
 install(TARGETS CoreAudioComponent DESTINATION libexec/darling/System/Library/Components/CoreAudio.component/Contents/MacOS)
@@ -58,16 +62,17 @@ install(FILES CoreAudio.rsrc DESTINATION libexec/darling/System/Library/Componen
 # the ppc programs loads (the resource file has the entry points of the PowerPC platform)
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
-	set(component_ppc_sources ${component_sources})
+	set(component_ppc_sources ${component_sources} DLSSynth.cpp)
 	list(TRANSFORM component_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 	darling_ppc_library(CoreAudioComponent
 		SOURCES ${component_ppc_sources}
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			${FLUIDSYNTH_INCLUDE_DIRS}
 		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti -fvisibility=hidden
 		OUTPUT_NAME CoreAudio
 		BUNDLE
-		LIBRARIES system cxx CoreFoundation AudioToolbox CoreAudio gcc_s_1
+		LIBRARIES system cxx CoreFoundation AudioToolbox CoreAudio fluidsynth gcc_s_1
 		STATIC_LIBGCC)
 	add_dependencies(CoreAudioComponent_ppc cf_ppc_mirror)
 	darling_ppc_merge(CoreAudioComponent CoreAudioComponent)

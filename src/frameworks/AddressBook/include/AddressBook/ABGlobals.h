@@ -70,6 +70,37 @@ extern NSString *const kABPhoneMobileLabel;
 extern NSString *const kABPhoneMainLabel;
 extern NSString *const kABPhoneiPhoneLabel;
 
+// Instant-message constants. macOS exports these from the private AddressBookCore and re-exports them through
+// AddressBook; Darling has no AddressBookCore. The per-service ones are deprecated since 10.7 in favour of kABInstantMessageProperty.
+extern NSString *const kABAIMInstantProperty;
+extern NSString *const kABICQInstantProperty;
+extern NSString *const kABJabberInstantProperty;
+extern NSString *const kABMSNInstantProperty;
+extern NSString *const kABYahooInstantProperty;
+extern NSString *const kABAIMHomeLabel;
+extern NSString *const kABAIMWorkLabel;
+extern NSString *const kABICQHomeLabel;
+extern NSString *const kABICQWorkLabel;
+extern NSString *const kABJabberHomeLabel;
+extern NSString *const kABJabberWorkLabel;
+extern NSString *const kABMSNHomeLabel;
+extern NSString *const kABMSNWorkLabel;
+extern NSString *const kABYahooHomeLabel;
+extern NSString *const kABYahooWorkLabel;
+extern NSString *const kABAIMMobileMeLabel;
+extern NSString *const kABInstantMessageUsernameKey;
+extern NSString *const kABInstantMessageServiceKey;
+extern NSString *const kABInstantMessageServiceAIM;
+extern NSString *const kABInstantMessageServiceFacebook;
+extern NSString *const kABInstantMessageServiceGaduGadu;
+extern NSString *const kABInstantMessageServiceGoogleTalk;
+extern NSString *const kABInstantMessageServiceICQ;
+extern NSString *const kABInstantMessageServiceJabber;
+extern NSString *const kABInstantMessageServiceMSN;
+extern NSString *const kABInstantMessageServiceQQ;
+extern NSString *const kABInstantMessageServiceSkype;
+extern NSString *const kABInstantMessageServiceYahoo;
+
 extern NSString *const kABDeletedRecords;
 extern NSString *const kABInsertedRecords;
 extern NSString *const kABUpdatedRecords;

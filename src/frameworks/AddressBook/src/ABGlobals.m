@@ -78,6 +78,37 @@ NSString *const kABPhoneMobileLabel=@"_$!<Mobile>!$_";
 NSString *const kABPhoneMainLabel=@"_$!<Main>!$_";
 NSString *const kABPhoneiPhoneLabel=@"iPhone";
 
+// Values from a black-box probe on macOS 26.1 (arm64 and x86_64 under Rosetta identical), read with dlsym through AddressBook.
+// Test: tests/addressbook-instant-message-constants.m
+NSString *const kABAIMInstantProperty=@"AIMInstant";
+NSString *const kABICQInstantProperty=@"ICQInstant";
+NSString *const kABJabberInstantProperty=@"JabberInstant";
+NSString *const kABMSNInstantProperty=@"MSNInstant";
+NSString *const kABYahooInstantProperty=@"YahooInstant";
+NSString *const kABAIMHomeLabel=@"_$!<Home>!$_";
+NSString *const kABAIMWorkLabel=@"_$!<Work>!$_";
+NSString *const kABICQHomeLabel=@"_$!<Home>!$_";
+NSString *const kABICQWorkLabel=@"_$!<Work>!$_";
+NSString *const kABJabberHomeLabel=@"_$!<Home>!$_";
+NSString *const kABJabberWorkLabel=@"_$!<Work>!$_";
+NSString *const kABMSNHomeLabel=@"_$!<Home>!$_";
+NSString *const kABMSNWorkLabel=@"_$!<Work>!$_";
+NSString *const kABYahooHomeLabel=@"_$!<Home>!$_";
+NSString *const kABYahooWorkLabel=@"_$!<Work>!$_";
+NSString *const kABAIMMobileMeLabel=@"MobileMe";
+NSString *const kABInstantMessageUsernameKey=@"InstantMessageUsername";
+NSString *const kABInstantMessageServiceKey=@"InstantMessageService";
+NSString *const kABInstantMessageServiceAIM=@"AIMInstant";
+NSString *const kABInstantMessageServiceFacebook=@"FacebookInstant";
+NSString *const kABInstantMessageServiceGaduGadu=@"GaduGaduInstant";
+NSString *const kABInstantMessageServiceGoogleTalk=@"GoogleTalkInstant";
+NSString *const kABInstantMessageServiceICQ=@"ICQInstant";
+NSString *const kABInstantMessageServiceJabber=@"JabberInstant";
+NSString *const kABInstantMessageServiceMSN=@"MSNInstant";
+NSString *const kABInstantMessageServiceQQ=@"QQInstant";
+NSString *const kABInstantMessageServiceSkype=@"SkypeInstant";
+NSString *const kABInstantMessageServiceYahoo=@"YahooInstant";
+
 NSString *const kABPersonFlags=@"ABPersonFlags";
 
 NSString *const kABDeletedRecords=@"ABDeletedRecords";

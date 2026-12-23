@@ -22,6 +22,7 @@
 #define _SpriteKit_H_
 
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 
 #import <SpriteKit/NSKeyedArchiverDelegate.h>
 #import <SpriteKit/NSKeyedUnarchiverDelegate.h>

@@ -18,7 +18,44 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <simd/simd.h>
+#import <SpriteKit/SKWarpGeometry.h>
 
-@interface SKWarpGeometryGrid : NSObject
+// Positions are (columns + 1) * (rows + 1) normalized vertices in row-major order.
+// A NULL array stands for vertices spaced evenly from (0, 0) to (1, 1).
+NS_ASSUME_NONNULL_BEGIN
+
+@interface SKWarpGeometryGrid : SKWarpGeometry <NSCopying, NSSecureCoding> {
+@private
+    NSInteger _numberOfColumns;
+    NSInteger _numberOfRows;
+    NSData *_sourcePositions;
+    NSData *_destPositions;
+}
+
+// An empty grid: no columns, rows or vertices.
++ (instancetype)grid;
++ (instancetype)gridWithColumns:(NSInteger)cols rows:(NSInteger)rows;
++ (instancetype)gridWithColumns:(NSInteger)cols
+                           rows:(NSInteger)rows
+                sourcePositions:(nullable const vector_float2 *)sourcePositions
+                  destPositions:(nullable const vector_float2 *)destPositions NS_REFINED_FOR_SWIFT;
+
+- (instancetype)initWithColumns:(NSInteger)cols
+                           rows:(NSInteger)rows
+                sourcePositions:(nullable const vector_float2 *)sourcePositions
+                  destPositions:(nullable const vector_float2 *)destPositions NS_REFINED_FOR_SWIFT;
+
+@property (nonatomic, readonly) NSInteger numberOfColumns;
+@property (nonatomic, readonly) NSInteger numberOfRows;
+@property (nonatomic, readonly) NSInteger vertexCount;
+
+- (vector_float2)sourcePositionAtIndex:(NSInteger)index;
+- (vector_float2)destPositionAtIndex:(NSInteger)index;
+
+- (instancetype)gridByReplacingSourcePositions:(nullable const vector_float2 *)sourcePositions NS_REFINED_FOR_SWIFT;
+- (instancetype)gridByReplacingDestPositions:(nullable const vector_float2 *)destPositions NS_REFINED_FOR_SWIFT;
 
 @end
+
+NS_ASSUME_NONNULL_END
