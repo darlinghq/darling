@@ -18,7 +18,9 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <AppKit/NSView.h>
 
-@interface SKView : NSObject
+// An NSView, as on macOS: applications add it to view hierarchies. The SpriteKit methods are not implemented yet.
+@interface SKView : NSView
 
 @end
