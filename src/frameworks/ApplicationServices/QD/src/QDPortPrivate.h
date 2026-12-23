@@ -265,7 +265,7 @@ enum { kQDEntryProtected = 1, kQDEntryReserved = 2 };
 // whether the entry of the device's color table carries the mark (ProtectEntry, ReserveEntry)
 QD_HIDDEN Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark);
 // Whether the BitMap is the one of the main screen when the screen has more than one bit a pixel (qd.screenBits): it has the base
-// address and the row size of the main device's pixel map. Then *screen is that pixel map (QDDevices.c).
+// address and the row size of the main device's pixel map. Then *screen is that pixel map with the bounds of the BitMap (QDDevices.c).
 QD_HIDDEN Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen);
 // Window ports (QDDrawing.c): the ports that are shown on the screen, converted to another pixel format and flushed.
 QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);

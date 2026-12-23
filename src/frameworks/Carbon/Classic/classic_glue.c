@@ -198,6 +198,32 @@ void *classic_alias_window(const void *storage)
 	return window;
 }
 
+/* The storage of a window is the window for every call that takes a pointer, and so is the portBits field in it: a program names the BitMap of
+   its window's port as w^.portBits (Inside Macintosh: Imaging With QuickDraw, "CopyBits": the destination of a copy into the current port is
+   its portBits), and Darling's QuickDraw knows the port by the portBits of Darling's window record. Without that a copy into the window was
+   one into a plain BitMap: not clipped to the port's regions, not through the port's bits procedure, not recorded into an open picture.
+   A BitMap that the program stored into the field and the window has not taken (held) is the program's own and stays as it is. */
+void *classic_alias_pointer(const void *host)
+{
+	void *found = NULL;
+	unsigned i;
+
+	pthread_mutex_lock(&alias_lock);
+	for (i = 0; i < classic_alias_count; i++) {
+		if (aliases[i].storage == host) {
+			found = aliases[i].window;
+			break;
+		}
+		if ((const uint8_t *)aliases[i].storage + RECORD_PORT_BITS == (const uint8_t *)host) {
+			if (!aliases[i].held)
+				found = (uint8_t *)aliases[i].window + RECORD_PORT_BITS;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&alias_lock);
+	return found;
+}
+
 void *classic_alias_storage(const void *window)
 {
 	void *storage;
