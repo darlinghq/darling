@@ -947,6 +947,15 @@ VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
     vImage_Flags flags,
     vImage_Error *error) VIMAGE_NON_NULL(1, 2);
 
+// ---- Convolution of 16-bit float ARGB images
+VIMAGE_PF vImage_Error vImageConvolve_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel, uint32_t kernel_height,
+    uint32_t kernel_width, const Pixel_ARGB_16F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvolveWithBias_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel,
+    uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_ARGB_16F backgroundColor,
+    vImage_Flags flags);
+
 // ---- Planar, 888 and 8888 reordering (vImagePacked.c)
 VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
     const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
