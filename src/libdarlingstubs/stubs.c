@@ -21,7 +21,8 @@
  * Accepted limits: a first hit inside a signal or atexit handler may miss the exit dump, and the records of a
  * dlclose'd C-only dylib stay in the exit list. Races that cost one line or one duplicate row, no spinning: a line is
  * dropped while another thread has the log OPENING (a fork then leaves the child off), and two threads claiming
- * ObjC slots for one key at once leave a duplicate row. */
+ * ObjC slots for one key at once leave a duplicate row. A stderr pipe without a reader raises SIGPIPE, as it does for
+ * any other program that writes to stderr. */
 
 #define LINE_MAX_BYTES 512
 #define LOG_CAP (256 * 1024)
@@ -201,7 +202,7 @@ static int loggable(uint64_t n)
 	return n == 1;
 }
 
-void darling_stub_hit(darling_stub_t *stub, const void *caller, const long *gpr, const double *fpr)
+static void hit(darling_stub_t *stub, const void *caller, const long *gpr, const double *fpr)
 {
 	int m = mode();
 	line_t l;
@@ -240,7 +241,7 @@ void darling_stub_hit(darling_stub_t *stub, const void *caller, const long *gpr,
 	emit(&l, 0);
 }
 
-void darling_stub_objc_hit(const char *class_name, const char *selector, const void *receiver, int is_meta)
+static void objc_hit(const char *class_name, const char *selector, const void *receiver, int is_meta)
 {
 	int m = mode();
 
@@ -272,6 +273,10 @@ void darling_stub_objc_hit(const char *class_name, const char *selector, const v
 		put_s(&l, " ", 1); put_s(&l, selector, 160); put_s(&l, "]", 1);
 		put_notice(&l);
 	}
+	if (!slot && n == 1) {
+		static const char full[] = "darling-stubs: too many different placeholder messages, the next ones are not named\n";
+		(void)!write(2, full, sizeof(full) - 1);
+	}
 	if (m != MODE_LOG || (slot ? !loggable(n) : n > 4))
 		return;
 	begin(&l, slot ? "call" : "objc-full");
@@ -280,4 +285,19 @@ void darling_stub_objc_hit(const char *class_name, const char *selector, const v
 	put_s(&l, " n=", 3); put_u(&l, n, 10);
 	put_s(&l, " self=", 6); put_hex(&l, (uintptr_t)receiver);
 	emit(&l, 0);
+}
+
+/* A caller may read errno after a placeholder, so the lookup of the switch and the writes must not change it. */
+void darling_stub_hit(darling_stub_t *stub, const void *caller, const long *gpr, const double *fpr)
+{
+	int saved = errno;
+	hit(stub, caller, gpr, fpr);
+	errno = saved;
+}
+
+void darling_stub_objc_hit(const char *class_name, const char *selector, const void *receiver, int is_meta)
+{
+	int saved = errno;
+	objc_hit(class_name, selector, receiver, is_meta);
+	errno = saved;
 }
