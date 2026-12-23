@@ -148,9 +148,16 @@ void _HIWindowUpdateReported(WindowRef window);
 // Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
 Boolean _HIWindowUpdatesThroughEventManager(WindowRef window);
 OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event);
+// Sends a mouse down or up that WaitNextEvent() is about to hand out to its handlers; eventNotHandledErr when the
+// program gets it
+OSStatus _HIWindowOfferMouse(EventRef event);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
+// Whether a mouse event that the program gets from the Event Manager is one for a window that is not classic
+Boolean _HIEventIsForCarbonWindow(EventRef event);
+// Queues the activate event record of a window for WaitNextEvent()
+void _HIPostActivateRecord(WindowRef window, Boolean active);
 
 // Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
 // (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.

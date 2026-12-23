@@ -465,6 +465,13 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 				ReleaseEvent(event);
 				continue;
 			}
+			// The handlers of such a window have the first say on its clicks too
+			if ((theEvent->what == mouseDown || theEvent->what == mouseUp) && GetEventClass(event) == kEventClassMouse &&
+				_HIEventIsForCarbonWindow(event) && _HIWindowOfferMouse(event) != eventNotHandledErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
 			// The program is told, and so are the handlers of the application, of the changes of the front process
 			if (theEvent->what == osEvt)
 				SendEventToEventTarget(event, GetApplicationEventTarget());
@@ -582,6 +589,21 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 }
 
 #pragma mark Posting and flushing
+
+// An activate event record for a window whose Carbon events are not the record's source
+void _HIPostActivateRecord(WindowRef window, Boolean active)
+{
+	EventRef event;
+	UInt32 message = (UInt32) (unsigned long) window;
+	UInt16 modifiers = active ? activeFlag : 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, activateEvt, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
 
 OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 {
