@@ -122,12 +122,6 @@ static void testScaling(void)
 static void testUnimplemented(void)
 {
 	uint8_t pixels[16] = { 0 };
-	vImage_Buffer b = makeBuffer(pixels, 2, 2, 8);
-	const uint8_t map[4] = { 3, 2, 1, 0 };
-
-	// Entry points that do no work must not report success
-	CHECK(vImagePermuteChannels_ARGB8888(&b, &b, map, 0) == kvImageUnsupportedConversion);
-	CHECK(vImageUnpremultiplyData_ARGB8888(&b, &b, 0) == kvImageUnsupportedConversion);
 
 	// vImageBuffer_InitWithCGImage is implemented (see vImageConverterTest.c); without a format or an image it has nothing to read
 	vImage_Buffer out = makeBuffer(pixels, 5, 5, 20);

@@ -222,6 +222,10 @@ static void mock_SetWRefCon(void *window, int32_t ref_con)
 }
 
 /* Carbon has no CloseWindow: a name the Toolbox images do not have gives a routine that does nothing, after saying so (cfm_native_m68k.c) */
+/* The window list observer that classic_windows_bind gives to HIToolbox */
+static void *list_observer;
+static void mock_SetWindowListObserver(void *observer) { list_observer = observer; }
+
 static unsigned unresolved;
 static void unresolved_import(void) { unresolved++; }
 
@@ -278,7 +282,8 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
-		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
+		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
+		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -473,6 +478,7 @@ static void test_idle_wait(uint8_t *iw, uint8_t *is, uint8_t *event)
 	fake_clock = 0;
 	event_got = 0;
 	CHECK("idle-wait: no unresolved screen or event imports", unresolved == 0);
+	CHECK("classic_windows_bind registers the window list observer", list_observer != NULL);
 }
 
 int main(void)

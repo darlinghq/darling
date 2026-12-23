@@ -40,9 +40,11 @@ static UInt32 pixel(int x, int y)
 static void paintWhite(void)
 {
 	RGBColor c = { 0xFFFF, 0xFFFF, 0xFFFF };
+	RGBColor black = { 0, 0, 0 };
 	Rect all = { 10, 10, 110, 110 };
 	RGBForeColor(&c);
 	PaintRect(&all);
+	RGBForeColor(&black);
 }
 
 static void openPort(void)
@@ -132,9 +134,8 @@ int main(void)
 	const UInt32 white = 0xFFFFFF;
 	RGBColor black = { 0, 0, 0 }, whiteColor = { 0xFFFF, 0xFFFF, 0xFFFF };
 
-	// The rectangles are global: local plus the origin offset of 10. The bar is local {30, 30, 52, 110}, the title
-	// {30, 40, 52, 90}, and its content less the padding of 22 (11 on each side) {30, 51, 52, 79}
-	Rect bar = { 40, 40, 62, 120 }, title = { 40, 50, 62, 100 };
+	// The rectangles are in the port's coordinates. The content is the title less 8 on each side: {30, 48, 52, 82}
+	Rect bar = { 30, 30, 52, 110 }, title = { 30, 40, 52, 90 };
 	paintWhite();
 	RGBForeColor(&black);
 	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, NULL, 0) == noErr);
@@ -144,7 +145,7 @@ int main(void)
 	paintWhite();
 	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 1234) == noErr);
 	CHECK(g_calls == 1 && g_depth == 32 && g_color && g_data == 1234);
-	CHECK(g_bounds.top == 30 && g_bounds.left == 51 && g_bounds.bottom == 52 && g_bounds.right == 79);
+	CHECK(g_bounds.top == 30 && g_bounds.left == 48 && g_bounds.bottom == 52 && g_bounds.right == 82);
 	// The color at the call is the theme's, not black, and the call's changes are undone
 	CHECK(!same(g_fore, black));
 	RGBColor after;
@@ -164,7 +165,7 @@ int main(void)
 
 	// Bad arguments call nothing
 	g_calls = 0;
-	Rect shifted = { 41, 50, 62, 100 };
+	Rect shifted = { 31, 40, 52, 90 };
 	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 1, recordAndPaint, 0) == paramErr);
 	CHECK(DrawThemeMenuTitle(&bar, &title, 4, 0, recordAndPaint, 0) == paramErr);
 	CHECK(DrawThemeMenuTitle(&bar, &shifted, kThemeMenuActive, 0, recordAndPaint, 0) == paramErr);
@@ -201,8 +202,8 @@ int main(void)
 	CHECK(DrawThemeMenuItem(&menu, NULL, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
 	CHECK(g_calls == 0);
 
-	// A port with no Quartz context (8 bits, not a window's) cannot show the background, but the program's function is
-	// still called, with the depth, and the status comes back after it
+	// An offscreen world of 8 bits draws as a window does: the program's function is called with the depth and the call
+	// succeeds. One of 4 bits has no Quartz context: paramErr, and the function is not called (observed on Mac OS X 10.14.4)
 	GWorldPtr lowWorld = NULL;
 	Rect lowBounds = { 0, 0, 100, 100 };
 	CHECK(NewGWorld(&lowWorld, 8, &lowBounds, NULL, NULL, 0) == noErr);
@@ -211,9 +212,15 @@ int main(void)
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(lowWorld, NULL);
 	g_calls = 0;
-	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == cDepthErr && g_calls == 1 && g_depth == 8 && g_data == 3);
-	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == cDepthErr && g_calls == 2 && g_data == 4);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == noErr && g_calls == 1 && g_depth == 8 && g_data == 3);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == noErr && g_calls == 2 && g_data == 4);
 	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 1, recordAndPaint, 0) == paramErr && g_calls == 2);
+	SetGWorld(savedPort, savedDevice);
+	DisposeGWorld(lowWorld);
+	CHECK(NewGWorld(&lowWorld, 4, &lowBounds, NULL, NULL, 0) == noErr);
+	SetGWorld(lowWorld, NULL);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == paramErr && g_calls == 2);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == paramErr && g_calls == 2);
 	SetGWorld(savedPort, savedDevice);
 	DisposeGWorld(lowWorld);
 

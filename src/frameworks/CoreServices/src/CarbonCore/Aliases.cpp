@@ -32,6 +32,7 @@
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include "FileManagerInternal.h"
 #include <sys/stat.h>
 #include <unistd.h>
@@ -409,7 +410,8 @@ Size GetAliasSize(AliasHandle alias)
 
 // --- Alias files ---
 //
-// An alias file is a file whose Finder flags have the alias bit; the alias record is its 'alis' resource with ID 0.
+// An alias file is a file whose Finder flags have the alias bit; it holds bookmark data, or (classic ones) has the
+// alias record as its 'alis' resource with ID 0.
 // A symbolic link counts as an alias file too, one whose target is the item the link names.
 
 namespace {
@@ -474,6 +476,25 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 		if (!pathOfRef(ref, &path) || realpath(path.c_str(), resolved) == NULL)
 			return fnfErr;
 		return fsRefOfItem((const UInt8*) resolved, target, NULL) == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+	}
+
+	// An alias file made by the Finder or CFURLWriteBookmarkDataToFile holds bookmark data
+	std::string aliasPath;
+	if (!pathOfRef(ref, &aliasPath))
+		return fnfErr;
+	CFURLRef fileURL = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) aliasPath.c_str(), aliasPath.size(), false);
+	CFDataRef bookmark = fileURL ? CFURLCreateBookmarkDataFromFile(NULL, fileURL, NULL) : NULL;
+	if (fileURL)
+		CFRelease(fileURL);
+	if (bookmark)
+	{
+		CFURLRef url = CFURLCreateByResolvingBookmarkData(NULL, bookmark, 0, NULL, NULL, NULL, NULL);
+		CFRelease(bookmark);
+		if (url == NULL)
+			return fnfErr;
+		Boolean made = CFURLGetFSRef(url, target);
+		CFRelease(url);
+		return made ? (OSErr) noErr : (OSErr) fnfErr;
 	}
 
 	// The alias record is the 'alis' resource 0 of the file
@@ -593,6 +614,41 @@ OSErr FSResolveAliasFileWithMountFlags(FSRef* theRef, Boolean resolveAliasChains
 OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* targetIsFolder, Boolean* wasAliased)
 {
 	return FSResolveAliasFileWithMountFlags(theRef, resolveAliasChains, targetIsFolder, wasAliased, 0);
+}
+
+// --- Matching ---
+
+// The only search is FSResolveAlias's: the recorded path, and the relative one of a classic record. Nothing
+// exhaustive or multiple-volume is searched and nothing mounted, so there is at most one match.
+//
+// QUIRK: observed by black-box test on macOS 10.14.4 and 26.7.3 (tier 2) with an item at its recorded path:
+// the call needs kARMSearch or kARMSearchMore, kARMSearchRelFirst alone is paramErr and nothing is written; the
+// filter is not called for that match; needsUpdate may be NULL and is false on 10.14.4, also when a file has
+// taken the place of a folder (26.7.3 reports true; the older behaviour is followed). A target that is gone is
+// fnfErr with a count of 0.
+// Test: tests/src/carboncore_match_alias.c
+OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr)
+{
+	if (inAlias == NULL || aliasCount == NULL || aliasList == NULL || !(rulesMask & (kARMSearch | kARMSearchMore)))
+		return paramErr;
+	if (*aliasCount < 1)
+	{
+		*aliasCount = 0;
+		return paramErr;
+	}
+	*aliasCount = 0;
+	if (needsUpdate != NULL)
+		*needsUpdate = false;
+
+	FSRef match;
+	Boolean changed;
+	OSErr err = FSResolveAlias(fromFile, inAlias, &match, &changed);
+	if (err != noErr)
+		return err;
+	aliasList[0] = match;
+	*aliasCount = 1;
+	return noErr;
 }
 
 #ifndef __LP64__
@@ -738,12 +794,13 @@ static OSErr specOfMissingItem(const std::string& path, FSSpec* spec)
 	FSCatalogInfo info;
 	Str255 name;
 
-	if (leaf.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
+	const std::string hfsName = utf8ToHFSName(leaf);
+	if (hfsName.size() > 255 || fsRefOfItem((const UInt8*) dir.c_str(), &dirRef, NULL) != noErr)
 		return paramErr;
 	if (FSGetCatalogInfo(&dirRef, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL) != noErr)
 		return paramErr;
-	name[0] = (unsigned char) leaf.size();
-	memcpy(name + 1, leaf.data(), leaf.size());
+	name[0] = (unsigned char) hfsName.size();
+	memcpy(name + 1, hfsName.data(), hfsName.size());
 	return FSMakeFSSpec(info.volume, info.nodeID, name, spec);
 }
 

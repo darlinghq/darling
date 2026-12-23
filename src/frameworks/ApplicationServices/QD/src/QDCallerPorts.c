@@ -217,6 +217,15 @@ struct QDPort *QDPortFromBitsInRecord(const void *bits) {
 	return NULL;
 }
 
+Boolean QDPortIsColor(const struct QDPort *port) {
+	if (port->grafPortLayout)
+		return false;
+	for (struct QDCallerPort *c = gCallers; c; c = c->next)
+		if (c->port == port)
+			return c->color;
+	return true;
+}
+
 static void forget(struct QDCallerPort *c) {
 	for (struct QDCallerPort **link = &gCallers; *link; link = &(*link)->next)
 		if (*link == c) {

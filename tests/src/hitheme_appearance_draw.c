@@ -64,8 +64,9 @@ static void labelButton(const Rect *bounds, ThemeButtonKind kind, const ThemeBut
 // The port is 100 by 100 pixels with its origin at (10, 10): local (x, y) is pixel (x - 10, y - 10)
 static UInt32 pixel(int x, int y)
 {
-	const UInt8 *row = (const UInt8 *) GetPixBaseAddr(g_pix) + (long) (y - 10) * GetPixRowBytes(g_pix);
-	return ((const UInt32 *) row)[x - 10] & 0xFFFFFF;
+	// a 32-bit offscreen world stores A, R, G, B in this order
+	const UInt8 *p = (const UInt8 *) GetPixBaseAddr(g_pix) + (long) (y - 10) * GetPixRowBytes(g_pix) + 4 * (x - 10);
+	return ((UInt32) p[1] << 16) | ((UInt32) p[2] << 8) | p[3];
 }
 
 static int brightness(int x, int y)
