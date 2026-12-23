@@ -145,6 +145,9 @@ Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
+// Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
+Boolean _HIWindowUpdatesThroughEventManager(WindowRef window);
+OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
