@@ -1527,6 +1527,11 @@ long emu_elfcalls_dispatch(uint32_t index, struct emu_x86_64_state* state)
 			ret = g_host_elfcalls.free_host_block
 				? (uint64_t)(int64_t)g_host_elfcalls.free_host_block((void*)(uintptr_t)state->rdi) : 0;
 			break;
+		case 36: // memory_written
+			ret = g_host_elfcalls.memory_written
+				? (uint64_t)(int64_t)g_host_elfcalls.memory_written((const void*)(uintptr_t)state->rdi, (size_t)state->rsi)
+				: (uint64_t)(int64_t)-1;
+			break;
 		default:
 			return -ENOSYS;
 	}

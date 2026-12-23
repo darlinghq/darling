@@ -42,7 +42,6 @@ typedef NS_ENUM(NSUInteger, MKPinAnnotationColor) {
 {
 @private
     NSColor *_pinTintColor;
-    MKPinAnnotationColor _pinColor;
     BOOL _animatesDrop;
 }
 

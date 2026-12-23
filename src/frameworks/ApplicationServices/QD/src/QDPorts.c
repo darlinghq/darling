@@ -299,6 +299,7 @@ void DisposeGWorld(GWorldPtr offscreenGWorld) {
 	struct QDPort *port = PORT_FROM(offscreenGWorld);
 	if (port == NULL || port->embedded)
 		return;
+	QDCallerPortsForgetPort(port);
 	portRelease(port);
 	_RecordDisposePtr(port);
 }

@@ -65,6 +65,8 @@ pid_t spawnInitProcess(void);
 int chooseFsMode(void);
 
 void putInitPid(pid_t pidInit);
+int lockContainerStart(void);
+void unlockContainerStart(int fd);
 void mapUids(pid_t pid);
 
 void spawnLaunchd(void);
