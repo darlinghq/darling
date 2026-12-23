@@ -3,7 +3,9 @@
 | 'CODE' 1 of the movie controller fixture qtplay1 (Inside Macintosh: QuickTime Components, chapter 2, "Movie Controller Components").
 | It looks for a component of type 'play' with the Component Manager, opens the movie qtplay1.mov beside the application in a window,
 | gives it a controller, plays it with MCDoAction and MCIsPlayerEvent and reads pixels of the movie. The controller's functions are
-| component calls (_ComponentDispatch with D0 = 0; Universal Interfaces Movies.h). The record is written to "QTPLAY1.result".
+| component calls (_ComponentDispatch with D0 = 0; Universal Interfaces Movies.h). The controller has action filters of 68k code
+| (MCSetActionFilterWithRefCon, then MCSetActionFilter): each sees the actions and suppresses mcActionSetVolume.
+| The record is written to "QTPLAY1.result".
 	.include "qtplay1.inc"
 	.text
 seg1_start:
@@ -29,6 +31,23 @@ seg1_start:
 	move.l #\size*65536+\selector,-(sp)
 	moveq #0,d0
 	.word _ComponentDispatch
+	.endm
+
+	| MCDoAction(mc, action, value or address)
+	.macro VOLSET value
+	MCBEGIN
+	move.w #14,-(sp)		| mcActionSetVolume
+	move.l #\value,-(sp)
+	MCEND 6, 9
+	addq.l #4,sp
+	.endm
+
+	.macro VOLGET field
+	MCBEGIN
+	move.w #15,-(sp)		| mcActionGetVolume
+	pea G_RECORD + \field(a5)
+	MCEND 6, 9
+	addq.l #4,sp
 	.endm
 
 	| The pixel at (h, v) of the window, into the record
@@ -152,6 +171,16 @@ main:
 	MCEND 4, 16			| MCGetControllerBoundsRect
 	addq.l #4,sp
 
+	| The filter with a reference constant: the volume stays as it was
+	VOLGET R_VOL_BEFORE
+	MCBEGIN
+	pea action_filter(pc)
+	move.l #FILTER_REFCON,-(sp)
+	MCEND 8, 45			| MCSetActionFilterWithRefCon
+	move.l (sp)+,G_RECORD + R_SET(a5)
+	VOLSET 0x40
+	VOLGET R_VOL_FILTERED
+
 	move.w #5,G_RECORD + R_STAGE(a5)
 	MCBEGIN
 	move.w #8,-(sp)			| mcActionPlay
@@ -225,6 +254,20 @@ loop:
 	MCEND 4, 16
 	addq.l #4,sp
 
+	| The older form, without a reference constant; then no filter at all
+	MCBEGIN
+	pea old_filter(pc)
+	MCEND 4, 8			| MCSetActionFilter
+	addq.l #4,sp
+	VOLSET 0x40
+	VOLGET R_VOL_OLD
+	MCBEGIN
+	clr.l -(sp)
+	MCEND 4, 8
+	addq.l #4,sp
+	VOLSET 0x40
+	VOLGET R_VOL_REMOVED
+
 	move.w #8,G_RECORD + R_STAGE(a5)
 	move.l G_MC(a5),-(sp)
 	QT 0x018B			| DisposeMovieController
@@ -235,6 +278,48 @@ loop:
 finish:
 	bsr write_result
 	.word _ExitToShell
+
+| FUNCTION filter(mc: MovieController; action: INTEGER; params: Ptr; refCon: LongInt): Boolean
+action_filter:
+	addq.w #1,G_RECORD + R_CALLS(a5)
+	move.l 14(sp),d0
+	cmp.l G_MC(a5),d0
+	bne 5f
+	cmp.l #FILTER_REFCON,4(sp)
+	bne 5f
+	move.w #1,G_RECORD + R_ARGS(a5)
+5:	cmp.w #1,12(sp)			| mcActionIdle
+	bne 6f
+	move.w #1,G_RECORD + R_IDLE(a5)
+6:	cmp.w #12,12(sp)		| mcActionGoToTime: the scale of its TimeRecord
+	bne 7f
+	move.l 8(sp),a0
+	move.l 8(a0),G_RECORD + R_SCALE(a5)
+7:	moveq #0,d0
+	cmp.w #14,12(sp)		| mcActionSetVolume
+	seq d0
+	and.b #1,d0
+	move.l (sp)+,a0
+	lea 14(sp),sp
+	move.b d0,(sp)
+	jmp (a0)
+
+| FUNCTION filter(mc: MovieController; VAR action: INTEGER; params: Ptr): Boolean
+old_filter:
+	move.l 8(sp),a0
+	moveq #0,d0
+	cmp.w #14,(a0)
+	seq d0
+	and.b #1,d0
+	beq 8f
+	move.l 12(sp),d1
+	cmp.l G_MC(a5),d1
+	bne 8f
+	addq.w #1,G_RECORD + R_OLD_CALLS(a5)
+8:	move.l (sp)+,a0
+	lea 12(sp),sp
+	move.b d0,(sp)
+	jmp (a0)
 
 write_result:
 	bsr clear_pb
