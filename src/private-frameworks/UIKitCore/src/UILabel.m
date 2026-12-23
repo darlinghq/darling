@@ -152,8 +152,11 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 	CGFloat lineHeight = [[self font] lineHeight];
 	CGFloat maxHeight = numberOfLines > 0 ? ceil(lineHeight * numberOfLines) : CGFLOAT_MAX;
 	CGFloat maxWidth = numberOfLines == 1 ? CGFLOAT_MAX : bounds.size.width;
+	/* A line CoreText lays out can be a little taller than the font's line
+	 * height, and one that does not fit the constraint is left out, so the
+	 * line limit is applied to the result only. */
 	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
-	                                                           CGSizeMake(maxWidth, maxHeight), NULL);
+	                                                           CGSizeMake(maxWidth, CGFLOAT_MAX), NULL);
 	CFRelease(framesetter);
 	size.width = MIN(ceil(size.width), bounds.size.width);
 	size.height = MIN(ceil(MAX(size.height, lineHeight)), MIN(maxHeight, bounds.size.height));
@@ -192,7 +195,10 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 	CGContextTranslateCTM(context, 0, top + textRect.size.height);
 	CGContextScaleCTM(context, 1, -1);
 	CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-	CGPathRef path = CGPathCreateWithRect(CGRectMake(rect.origin.x, 0, width, textRect.size.height), NULL);
+	/* Room below for lines taller than the font's line height; the clip
+	 * keeps the drawing inside rect. */
+	CGFloat slack = ceil(textRect.size.height / MAX([[self font] lineHeight], 1)) * 2;
+	CGPathRef path = CGPathCreateWithRect(CGRectMake(rect.origin.x, -slack, width, textRect.size.height + slack), NULL);
 	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
 	if (frame != NULL) {
 		CTFrameDraw(frame, context);
