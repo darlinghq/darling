@@ -111,6 +111,7 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
+#import <UIKit/UIScrollView.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>

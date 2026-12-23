@@ -20,6 +20,7 @@
 #define UIKIT_UISCROLLVIEW_H
 
 #import <UIKit/UIView.h>
+#import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIControl.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -96,6 +97,8 @@ typedef NS_ENUM(NSInteger, UIScrollViewContentInsetAdjustmentBehavior) {
 @property (nonatomic) BOOL delaysContentTouches;
 @property (nonatomic) BOOL canCancelContentTouches;
 @property (nullable, nonatomic, strong) UIRefreshControl *refreshControl;
+@property (nonatomic, readonly, strong) UILayoutGuide *contentLayoutGuide;
+@property (nonatomic, readonly, strong) UILayoutGuide *frameLayoutGuide;
 
 @property (nonatomic, readonly, getter=isTracking) BOOL tracking;
 @property (nonatomic, readonly, getter=isDragging) BOOL dragging;

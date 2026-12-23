@@ -59,6 +59,25 @@ int main(void)
         scroll.zoomScale = 5;
         CHECK(scroll.zoomScale == 3 && recorder->zoomed == 1);
         CHECK(scroll.contentSize.width == 300 && scroll.contentSize.height == 600);
+        // Constraints to the content layout guide give the content size; the frame guide is the visible size.
+        UIScrollView *constrained = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 100, 200)];
+        UIView *content = [[UIView alloc] initWithFrame:CGRectZero];
+        content.translatesAutoresizingMaskIntoConstraints = NO;
+        [constrained addSubview:content];
+        UILayoutGuide *guide = constrained.contentLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [content.leftAnchor constraintEqualToAnchor:guide.leftAnchor],
+            [content.topAnchor constraintEqualToAnchor:guide.topAnchor],
+            [content.rightAnchor constraintEqualToAnchor:guide.rightAnchor],
+            [content.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor],
+            [content.widthAnchor constraintEqualToAnchor:constrained.frameLayoutGuide.widthAnchor],
+            [content.heightAnchor constraintEqualToConstant:700],
+        ]];
+        [constrained layoutIfNeeded];
+        CHECK(constrained.contentSize.width == 100 && constrained.contentSize.height == 700);
+        constrained.contentOffset = CGPointMake(0, 30);
+        [constrained layoutIfNeeded];
+        CHECK(content.frame.origin.y == 0 && constrained.frameLayoutGuide.layoutFrame.origin.y == 30);
         puts("PASS UIScrollView");
     }
     return 0;
