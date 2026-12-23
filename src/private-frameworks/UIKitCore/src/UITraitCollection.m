@@ -20,26 +20,11 @@
  * traits are computed when asked for: the system's traits, overlaid with the
  * overrides of the view's controllers and superviews.  The cached value only
  * serves to tell when to send traitCollectionDidChange:. */
-#import "UIKitPrivate.h"
+#import "UITraitCollectionInternal.h"
+#import "UIViewExtrasPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
-
-@interface UITraitCollection () {
-	@public
-	UIUserInterfaceIdiom _idiom;
-	UIUserInterfaceStyle _style;
-	UIUserInterfaceLevel _level;
-	UIUserInterfaceSizeClass _horizontal;
-	UIUserInterfaceSizeClass _vertical;
-	CGFloat _scale;
-	UIDisplayGamut _gamut;
-	UIAccessibilityContrast _contrast;
-	UIContentSizeCategory _category;
-	UITraitEnvironmentLayoutDirection _direction;
-	UIUserInterfaceActiveAppearance _active;
-}
-@end
 
 #define UIKIT_DEFINE_TRAIT(name) @implementation name @end
 UIKIT_DEFINE_TRAIT(UITraitUserInterfaceIdiom)
@@ -98,6 +83,11 @@ static NSString *const currentTraitsKey = @"org.darling.UIKit.currentTraits";
 	if (![other->_category isEqualToString:UIContentSizeCategoryUnspecified]) _category = other->_category;
 	if (other->_direction != UITraitEnvironmentLayoutDirectionUnspecified) _direction = other->_direction;
 	if (other->_active != UIUserInterfaceActiveAppearanceUnspecified) _active = other->_active;
+	if ([other->_extra count] > 0) {
+		NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
+		[extra addEntriesFromDictionary:other->_extra];
+		_extra = [extra copy];
+	}
 }
 
 - (BOOL)isEqual:(id)object
@@ -109,7 +99,8 @@ static NSString *const currentTraitsKey = @"org.darling.UIKit.currentTraits";
 	UITraitCollection *o = object;
 	return o->_idiom == _idiom && o->_style == _style && o->_level == _level && o->_horizontal == _horizontal
 	    && o->_vertical == _vertical && o->_scale == _scale && o->_gamut == _gamut && o->_contrast == _contrast
-	    && [o->_category isEqualToString:_category] && o->_direction == _direction && o->_active == _active;
+	    && [o->_category isEqualToString:_category] && o->_direction == _direction && o->_active == _active
+	    && (o->_extra == _extra || [o->_extra ?: @{} isEqualToDictionary:_extra ?: @{}]);
 }
 
 - (NSUInteger)hash
@@ -230,6 +221,16 @@ static UITraitCollection *traitsWithStyle(UITraitCollection *base, UIUserInterfa
 	return traits;
 }
 
+static UITraitCollection *traitsWithOverrides(UITraitCollection *base, id object)
+{
+	UITraitCollection *overrides = _UIKitTraitOverrides(object);
+	if (overrides == nil)
+		return base;
+	UITraitCollection *traits = [base _mutableTraits];
+	[traits _overlay:overrides];
+	return traits;
+}
+
 #pragma mark - Registrations
 
 @interface DarlingUITraitRegistration : NSObject <UITraitChangeRegistration> {
@@ -271,7 +272,8 @@ static BOOL traitDiffers(Class trait, UITraitCollection *a, UITraitCollection *b
 	if (trait == [UITraitAccessibilityContrast class]) return a->_contrast != b->_contrast;
 	if (trait == [UITraitPreferredContentSizeCategory class]) return ![a->_category isEqualToString:b->_category];
 	if (trait == [UITraitLayoutDirection class]) return a->_direction != b->_direction;
-	return NO;
+	id first = [a _valueForTrait:trait], second = [b _valueForTrait:trait];
+	return first != second && ![first isEqual:second];
 }
 
 static void notifyRegistrations(id object, UITraitCollection *previous, UITraitCollection *current)
@@ -335,8 +337,8 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	UITraitCollection *traits = superview != nil ? [superview traitCollection] : _UIKitSystemTraits();
 	UIViewController *controller = [self _viewController];
 	if (controller != nil)
-		traits = traitsWithStyle(traits, [controller overrideUserInterfaceStyle]);
-	return traitsWithStyle(traits, [self overrideUserInterfaceStyle]);
+		traits = traitsWithOverrides(traitsWithStyle(traits, [controller overrideUserInterfaceStyle]), controller);
+	return _UIKitViewLimitedTraits(self, traitsWithOverrides(traitsWithStyle(traits, [self overrideUserInterfaceStyle]), self));
 }
 
 - (UIUserInterfaceStyle)overrideUserInterfaceStyle
@@ -393,7 +395,7 @@ TRAIT_OBSERVABLE
 		return [[self view] traitCollection];
 	UIViewController *parent = [self parentViewController];
 	UITraitCollection *traits = parent != nil ? [parent traitCollection] : _UIKitSystemTraits();
-	return traitsWithStyle(traits, [self overrideUserInterfaceStyle]);
+	return traitsWithOverrides(traitsWithStyle(traits, [self overrideUserInterfaceStyle]), self);
 }
 
 - (UIUserInterfaceStyle)overrideUserInterfaceStyle
