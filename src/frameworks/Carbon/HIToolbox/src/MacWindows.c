@@ -473,7 +473,7 @@ Boolean _HIWindowsFlushPorts(void)
 {
 	Boolean putOff = _QDFlushDirtyPorts();
 
-	_HIClassicScreenCheck();
+	_HIClassicScreenPoll();
 	return putOff;
 }
 
