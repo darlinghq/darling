@@ -222,8 +222,9 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 	return best;
 }
 
-// Fills the inverse table iTabH for the color table cTabH (the table of the current device when that is NULL) with iTabRes
-// bits per component: 3 to 5, and 4, the default, for any other value. The handle is made the size of the table and its seed
+// Fills the inverse table iTabH for the color table cTabH with iTabRes bits per component: 3 to 5, and 4, the default, for
+// any other value. NULL for either handle stands for the current device's (its color table, gdITable), and a resolution of
+// 0 for the current device's gdResPref (QuickDraw Reference, MakeITable). The handle is made the size of the table and its seed
 // is that of the color table. The color of a cell is its component values widened to 16 bits, and the entry is the one that
 // Color2Index would give for it. A color of the table that is the only one in its cell is found by its own cell, but a
 // cell that holds two colors gives one of them: an inverse table is an approximation, and QuickDraw'"'"'s own Color2Index does not
@@ -231,11 +232,17 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 // GUESS: the iTabRes range 3 to 5 and the default of 4 are the book'"'"'s; the nearness measure is that of Color2Index.
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
 {
+	GDHandle device = GetGDevice();
+
+	if (!iTabH && device && *device)
+		iTabH = (ITabHandle) (*device)->gdITable;
+	if (res == 0 && device && *device)
+		res = (*device)->gdResPref;
 	if (!iTabH) {
 		gQDError = paramErr;
 		return;
 	}
-	CTabHandle table = cTabH ? cTabH : indexedTable(GetGDevice(), NULL);
+	CTabHandle table = cTabH ? cTabH : indexedTable(device, NULL);
 	if (!table || !*table) {
 		gQDError = cDevErr;
 		return;
@@ -243,8 +250,8 @@ void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
 	if (res < 3 || res > 5)
 		res = 4;
 	size_t cells = (size_t) 1 << (3 * res);
-	SetHandleSize((Handle) iTabH, (long) (offsetof(struct ITab, iTTable) + cells));
-	if (!*iTabH) {
+	// the handle may be one of the record heap (that of a device, gdITable) or the program's own
+	if (_RecordSetMMHandleSize((Handle) iTabH, offsetof(struct ITab, iTTable) + cells) != 0 || !*iTabH) {
 		gQDError = cNoMemErr;
 		return;
 	}

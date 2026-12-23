@@ -104,6 +104,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 // A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
 // data file when a program opens one of its forks
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
+bool fsIsAppleDouble(const std::string& path);
 bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
