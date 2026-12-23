@@ -79,6 +79,17 @@ add_framework(UIKitCore
         src/UICollectionViewCompositionalLayout.m
         src/UIDiffableDataSource.m
         src/UIListContent.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
