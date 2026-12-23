@@ -24,7 +24,6 @@
 	.set _InitGraf, 0xA86E		| the traps the Appearance checks need (the generated classic_traps.h): InitGraf, InitWindows, NewWindow
 	.set _InitWindows, 0xA912
 	.set _NewWindow, 0xA913
-	.set _SetPort, 0xA873
 	.set _Gestalt, 0xA1AD		| D0 = selector, returns D0 = OSErr and A0 = the response (Multiversal Gestalt.yaml)
 	.set _GetToolTrapAddress, 0xA746
 	.set _SetToolTrapAddress, 0xA647
