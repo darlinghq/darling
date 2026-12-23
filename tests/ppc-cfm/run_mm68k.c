@@ -406,6 +406,29 @@ int main(void)
 		CHECK("StripAddress gives the address back, all of it", call_cup(v, 0x31, p, 0) == 0x12345678u && !run_stopped());
 	}
 
+	/* The processor-cache traps ("Inside Macintosh: Memory", Manipulating the Processor Caches): _HWPriv (0xA198) with a cache selector in D0
+	   gives D0 = 0, and _FlushCodeCache (0xA0BD) leaves the registers; the engine has no cache to flush. (Other selectors:
+	   tests/m68k-classic/check_trapcall_cache.c.) */
+	{
+		uint32_t flush = WORDS16(code + 0x620, 0x7001 /* moveq #1,d0: FlushInstructionCache */, 0xA198, 0x4E75),
+			range = WORDS16(code + 0x630,
+				0x7009,                      /* moveq #9,d0             FlushCodeCacheRange */
+				0x207C, 0x0000, 0x1000,      /* movea.l #$1000,a0 */
+				0x227C, 0x0000, 0x0200,      /* movea.l #$200,a1 */
+				0xA198, 0x4E75),
+			swap = WORDS16(code + 0x650, 0x7002 /* moveq #2,d0: SwapDataCache */, 0x7201 /* moveq #1,d1 */, 0xA198, 0x4E75),
+			whole = WORDS16(code + 0x660, 0x7005 /* moveq #5,d0 */, 0xA0BD, 0x4E75);
+
+		v = new_descriptor(flush, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("FlushInstructionCache through _HWPriv succeeds", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(range, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("and so does FlushCodeCacheRange", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(swap, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("SwapDataCache says the cache was off", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(whole, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("_FlushCodeCache leaves D0 as it was", call_cup(v, 0x31, p, 0) == 5 && !run_stopped());
+	}
+
 	/* the A5 world of 68K code: A5 is not zero, and CurrentA5 (0x904) is the same */
 	{
 		uint32_t a5 = WORDS16(code + 0x580,

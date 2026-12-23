@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <unistd.h>
+#include "HIToolboxPrivate.h"
 
 enum
 {
@@ -1014,14 +1015,24 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	return list;
 }
 
+static HIClassicListDefLoader g_classicListLoader;
+
+void _HISetClassicListDefinitions(HIClassicListDefLoader loader)
+{
+	g_classicListLoader = loader;
+}
+
 ListHandle LNew(const Rect* rView, const ListBounds* dataBounds, Point cSize, short theProc, WindowRef theWindow,
 	Boolean drawIt, Boolean hasGrow, Boolean scrollHoriz, Boolean scrollVert)
 {
-	// Only the standard definition (resource 0) is available: a list definition resource is code the program
-	// would have to bring; programs with their own definition make the list with CreateCustomList()
-	if (theProc != 0)
+	ListDefUPP custom = NULL;
+
+	// The standard definition is resource 0. Any other ID names an 'LDEF' resource of the program, which is code
+	// only a classic environment can run (_HISetClassicListDefinitions); without one, or without the resource,
+	// there is no list. Native programs with their own definition make the list with CreateCustomList().
+	if (theProc != 0 && (!g_classicListLoader || !(custom = g_classicListLoader(theProc))))
 		return NULL;
-	return newList(rView, dataBounds, cSize, NULL, theWindow, drawIt, hasGrow, scrollHoriz, scrollVert);
+	return newList(rView, dataBounds, cSize, custom, theWindow, drawIt, hasGrow, scrollHoriz, scrollVert);
 }
 
 OSStatus CreateCustomList(const Rect* rView, const ListBounds* dataBounds, Point cellSize, const ListDefSpec* theSpec,

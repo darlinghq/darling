@@ -260,6 +260,21 @@ static void strip_address(uint32_t d[8])
 	(void)d;
 }
 
+/* _HWPriv (0xA198; an OS trap, register-based, the selector in D0.W): the selectors "Inside Macintosh: Memory" documents are the processor-cache
+   calls (Manipulating the Processor Caches, pp. 4-28 to 4-33): 0 SwapInstructionCache and 2 SwapDataCache return the previous state of the cache,
+   1 FlushInstructionCache, 3 FlushDataCache and 9 FlushCodeCacheRange (A0 the address, A1 the count) flush. The 68K engine of the process is an
+   interpreter with its caches off, so a cache was off and there is nothing to flush: every result is D0 = 0, FALSE or noErr, the same as the 68k
+   launch serves it (classic_segload.c). Returns 0 for a selector that is not one of these. */
+static int hw_priv(uint32_t d[8])
+{
+	unsigned selector = d[0] & 0xFFFFu;
+
+	if (selector > 3 && selector != 9)
+		return 0;
+	d[0] = 0;
+	return 1;
+}
+
 int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint32_t d[8], uint32_t a[8], uint32_t args_at,
 	uint32_t *popped, char *why, size_t cap)
 {
@@ -277,6 +292,15 @@ int classic_trapcall(const struct classic_trapcall_env *env, uint16_t word, uint
 		strip_address(d);
 		return 1;
 	}
+	if ((word & 0xF8FFu) == 0xA098u) {  /* _HWPriv: register-based, with a selector the generated list cannot map */
+		if (hw_priv(d))
+			return 1;
+		snprintf(why, cap, "the _HWPriv selector %u (0x%04x) is not one of the cache selectors 0 to 3 and 9 of Inside Macintosh: Memory",
+			(unsigned)(d[0] & 0xFFFFu), word);
+		return 0;
+	}
+	if ((word & 0xF8FFu) == 0xA0BDu)  /* _FlushCodeCache: the same caches as _HWPriv's selectors, nothing to flush; the registers stay */
+		return 1;
 	if ((word & 0xFFu) == 0x5C && (word & 0xF800u) == 0xA000u) {  /* _MemoryDispatch: not in the generated list */
 		if (memory_dispatch(env, d, a))
 			return 1;
