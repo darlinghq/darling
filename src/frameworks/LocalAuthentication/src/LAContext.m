@@ -32,18 +32,41 @@ struct la_context_state {
 	NSTimeInterval reuseDuration;
 };
 
+// The companion policies have no names in Darling's headers. macOS 26.7.3 took these numbers and, with neither
+// biometrics nor a companion device, answered -11 for the first and "not available" for the second.
+enum {
+	kPolicyCompanion = 3,
+	kPolicyBiometricsOrCompanion = 4,
+	kErrorCompanionNotAvailable = -11,
+};
+
 // Darling cannot verify a user. Not through authd either: it grants rights without asking.
 static NSInteger failureCodeForPolicy(LAPolicy policy)
 {
-	switch (policy) {
+	switch ((NSInteger)policy) {
 		case LAPolicyDeviceOwnerAuthenticationWithBiometrics:
+		case kPolicyBiometricsOrCompanion:
 			return LAErrorTouchIDNotAvailable;
 		case LAPolicyDeviceOwnerAuthentication:
 			// GUESS: the documentation ties this code to iOS.
 			// https://developer.apple.com/documentation/localauthentication/laerror-swift.struct/code/passcodenotset
 			return LAErrorPasscodeNotSet;
+		case kPolicyCompanion:
+			return kErrorCompanionNotAvailable;
 		default:
-			return LAErrorAuthenticationFailed; // GUESS
+			return LAErrorAuthenticationFailed; // not reached: requireKnownPolicy() raises first
+	}
+}
+
+// QUIRK: an unknown policy raises instead of answering with an error. Not
+// documented. Evidence: a public-API program on macOS 26.7.3 saw
+// NSInvalidArgumentException from both methods below with -1, 0, 5, 6, 7, 100
+// and 1000, its reason an error that says "Unknown policy: '0'" and so on, and
+// not with 1 to 4. Test: localauthentication_context.m.
+static void requireKnownPolicy(LAPolicy policy)
+{
+	if (policy < LAPolicyDeviceOwnerAuthenticationWithBiometrics || policy > kPolicyBiometricsOrCompanion) {
+		[NSException raise:NSInvalidArgumentException format:@"Unknown policy: '%ld'", (long)policy];
 	}
 }
 
@@ -64,7 +87,7 @@ static dispatch_queue_t replyQueue(void)
 	return queue;
 }
 
-// The reason is mandatory: macOS SDK, LocalAuthentication/LAContext.h.
+// Apple's public declaration makes the reason mandatory.
 static void requireReason(NSString *localizedReason)
 {
 	if ([localizedReason length] == 0) {
@@ -183,6 +206,7 @@ static void replyWithFailure(LAContext *context, NSInteger code, void (^reply)(B
 
 - (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError **)error
 {
+	requireKnownPolicy(policy);
 	if (error != NULL) {
 		*error = errorWithCode(isInvalidated(self) ? LAErrorInvalidContext : failureCodeForPolicy(policy));
 	}
@@ -194,6 +218,7 @@ static void replyWithFailure(LAContext *context, NSInteger code, void (^reply)(B
                  reply:(void (^)(BOOL, NSError *))reply
 {
 	requireReason(localizedReason);
+	requireKnownPolicy(policy);
 	replyWithFailure(self, failureCodeForPolicy(policy), reply);
 }
 
