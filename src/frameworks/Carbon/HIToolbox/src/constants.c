@@ -16,6 +16,9 @@ const CFStringRef kTISPropertyInputSourceIsSelected = CFSTR("TISPropertyInputSou
 const CFStringRef kTISPropertyInputSourceIsFromSystem = CFSTR("TISPropertyInputSourceIsFromSystem");
 const CFStringRef kTISPropertyInputSourceID = CFSTR("TISPropertyInputSourceID");
 const CFStringRef kTISPropertyBundleID = CFSTR("TISPropertyBundleID");
+// The value is what macOS 10.14.4 and 26.7.3 give (read through the public symbol); it is not documented.
+// Darling has no input modes, so no source has this property. Test: tests/src/tis_input_mode_id.c.
+const CFStringRef kTISPropertyInputModeID = CFSTR("TSMInputSourcePropertyInputMode");
 const CFStringRef kTISPropertyVersion = CFSTR("TISPropertyVersion");
 const CFStringRef kTISPropertyLocalizedName = CFSTR("TISPropertyLocalizedName");
 const CFStringRef kTISPropertyInputSourceLanguages = CFSTR("TISPropertyInputSourceLanguages");

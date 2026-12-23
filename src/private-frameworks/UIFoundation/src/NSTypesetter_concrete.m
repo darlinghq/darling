@@ -427,8 +427,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"found a control glyph");
 #endif
-                fragmentWidth += _positionOfGlyph(_font, NULL, NSNullGlyph,
-                                                  _previousGlyph, &isNominal)
+                fragmentWidth += _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                                  NSNullGlyph, _previousGlyph, &isNominal)
                                          .x;
                 _previousGlyph = NSNullGlyph;
 
@@ -501,8 +501,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
 
-            glyphAdvance = _positionOfGlyph(_font, NULL, glyph, _previousGlyph,
-                                            &isNominal)
+            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                            glyph, _previousGlyph, &isNominal)
                                    .x;
             if (!isNominal && fragmentRange.length > 1) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -516,8 +516,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
             // Get the width of the glyph
-            glyphMaxWidth = _positionOfGlyph(_font, NULL, NSNullGlyph, glyph,
-                                             &isNominal)
+            glyphMaxWidth = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                             NSNullGlyph, glyph, &isNominal)
                                     .x;
         }
 
@@ -700,8 +700,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         }
 
         if (!advanceScanRect) {
-            CGFloat glyphAdvance = _positionOfGlyph(_font, NULL, NSNullGlyph,
-                                                    _previousGlyph, &isNominal)
+            CGFloat glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                                    NSNullGlyph, _previousGlyph, &isNominal)
                                            .x;
 
             fragmentWidth += glyphAdvance;
