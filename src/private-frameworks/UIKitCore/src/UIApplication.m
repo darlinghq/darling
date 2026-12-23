@@ -75,6 +75,7 @@ static UIApplication *sSharedApplication;
 	NSMutableSet<UISceneSession *> *_openSessions;
 	UIWindowScene *_defaultWindowScene;
 	BOOL _idleTimerDisabled;
+	BOOL _launching;
 }
 
 + (UIApplication *)sharedApplication
@@ -290,6 +291,10 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 - (void)_didFinishLaunching
 {
 	id<UIApplicationDelegate> delegate = _delegate;
+	/* Showing a window can activate the native application before this
+	 * method is done; activation is reported after the launch callbacks and
+	 * scene connection. */
+	_launching = YES;
 	if ([delegate respondsToSelector:@selector(application:didFinishLaunchingWithOptions:)])
 		[delegate application:self didFinishLaunchingWithOptions:nil];
 	else if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)])
@@ -299,6 +304,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication];
 	for (UIScene *scene in [_connectedScenes copy])
 		[scene _setActivationState:UISceneActivationStateForegroundInactive];
+	_launching = NO;
 	if ([UIMHApplication isActive])
 		[self _didBecomeActive];
 }
@@ -307,7 +313,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
  * the application delegate's methods for them are not called. */
 - (void)_didBecomeActive
 {
-	if (_applicationState == UIApplicationStateActive)
+	if (_launching || _applicationState == UIApplicationStateActive)
 		return;
 	BOOL wasBackground = _applicationState == UIApplicationStateBackground;
 	id<UIApplicationDelegate> delegate = _delegate;
