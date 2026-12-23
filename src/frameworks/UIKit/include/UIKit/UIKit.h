@@ -63,5 +63,11 @@
 #import <UIKit/UITextField.h>
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
+#import <UIKit/UITraitCollection.h>
+#import <UIKit/UIColorSystem.h>
+#import <UIKit/UIBezierPath.h>
+#import <UIKit/UIImageSymbolConfiguration.h>
+#import <UIKit/UIVisualEffectView.h>
+#import <UIKit/UIAppearance.h>
 
 #endif /* UIKIT_UIKIT_H */
