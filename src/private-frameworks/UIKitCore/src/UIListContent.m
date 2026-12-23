@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitScrolling.h"
+#import <UIKit/UIShapes.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -249,6 +250,7 @@ static void applyText(UILabel *label, NSString *text, UIListContentTextPropertie
 @implementation UIBackgroundConfiguration
 @synthesize backgroundColor = _backgroundColor, strokeColor = _strokeColor, strokeWidth = _strokeWidth;
 @synthesize cornerRadius = _cornerRadius, backgroundInsets = _backgroundInsets, customView = _customView;
+@synthesize shadowProperties = _shadowProperties;
 
 static UIBackgroundConfiguration *background(Class cls, UIColor *color)
 {
@@ -273,7 +275,43 @@ static UIBackgroundConfiguration *background(Class cls, UIColor *color)
 	copy.cornerRadius = _cornerRadius;
 	copy.backgroundInsets = _backgroundInsets;
 	copy.customView = _customView;
+	copy.edgesAddingLayoutMarginsToBackgroundInsets = _edgesAddingLayoutMarginsToBackgroundInsets;
+	copy.backgroundColorTransformer = _backgroundColorTransformer;
+	copy.strokeColorTransformer = _strokeColorTransformer;
+	copy.visualEffect = _visualEffect;
+	copy.image = _image;
+	copy.imageContentMode = _imageContentMode;
+	copy.strokeOutset = _strokeOutset;
+	copy->_shadowProperties = [_shadowProperties copy];
 	return copy;
+}
+
++ (instancetype)listCellConfiguration { return [self listPlainCellConfiguration]; }
++ (instancetype)listHeaderConfiguration { return [self listPlainHeaderFooterConfiguration]; }
++ (instancetype)listFooterConfiguration { return [self listPlainHeaderFooterConfiguration]; }
++ (instancetype)listSidebarHeaderConfiguration { return [self clearConfiguration]; }
++ (instancetype)listAccompaniedSidebarCellConfiguration { return [self listSidebarCellConfiguration]; }
+
+/* The state does not change the background. */
+- (instancetype)updatedConfigurationForState:(id)state { return [self copy]; }
+
+- (UIColor *)resolvedBackgroundColorForTintColor:(UIColor *)tintColor
+{
+	UIColor *color = _backgroundColor ?: tintColor;
+	return _backgroundColorTransformer != nil ? _backgroundColorTransformer(color) : color;
+}
+
+- (UIColor *)resolvedStrokeColorForTintColor:(UIColor *)tintColor
+{
+	UIColor *color = _strokeColor ?: tintColor;
+	return _strokeColorTransformer != nil ? _strokeColorTransformer(color) : color;
+}
+
+- (UIShadowProperties *)shadowProperties
+{
+	if (_shadowProperties == nil)
+		_shadowProperties = [[UIShadowProperties alloc] init];
+	return _shadowProperties;
 }
 
 @end
