@@ -34,6 +34,7 @@
 #include "qt_mov_writer.h"
 #include "qt_edits.h"
 #include "qt_music_player.h"
+#include "qt_video.h"
 
 static int verbose = 0;
 
@@ -77,6 +78,8 @@ struct MovieTrackStorage {
     struct qt_music_part *music_parts;
     size_t music_part_count;
     struct qt_music_events music_events;
+    /* A video track with a codec that is decoded. */
+    struct qt_video *video;
 };
 #endif
 
@@ -87,6 +90,7 @@ struct MovieStorage {
     GDHandle device;
     Boolean active;
     short volume;
+    short preferred_volume;
 #if !__LP64__
     struct MovieTrackStorage **tracks;
     SInt32 track_count;
@@ -94,6 +98,9 @@ struct MovieStorage {
     short saved_refnum;
     Boolean edited;          /* a track edit changed the movie */
     struct qt_music *music;  /* what plays the music tracks, once needed */
+    Rect box;                /* where the video is drawn in the port */
+    struct qt_video *drawn_video;
+    size_t drawn_sample;
 #endif
     struct MovieStorage *next;
 };
@@ -139,6 +146,7 @@ static Movie movie_new(TimeScale time_scale, TimeValue duration)
     }
     storage->handle_value = &storage->value;
     storage->volume = 0x100; /* kFullVolume */
+    storage->preferred_volume = 0x100;
     storage->next = movie_list;
     movie_list = storage;
     movies_error = noErr;
@@ -157,6 +165,7 @@ static void free_tracks(struct MovieTrackStorage **tracks, SInt32 count)
             free(tracks[i]->music_parts);
             qt_music_events_free(&tracks[i]->music_events);
             qt_edits_free(&tracks[i]->edits);
+            qt_video_free(tracks[i]->video);
         }
         free(tracks[i]);
     }
@@ -452,6 +461,98 @@ static OSErr attach_music(const void *movie, size_t length,
             return err;
     }
     return noErr;
+}
+
+/* The pictures of the video tracks. data holds the samples. A track with a
+ * codec that is not decoded is only kept: nothing is drawn for it. */
+static void attach_video(const void *movie, size_t length, const void *data,
+                         size_t data_length, struct MovieTrackStorage **tracks,
+                         SInt32 count)
+{
+    for (SInt32 i = 0; i < count; ++i) {
+        struct qt_mov_samples samples;
+
+        if (tracks[i]->track.handler != VideoMediaType ||
+            qt_mov_track_samples(movie, length, (size_t)i, &samples) !=
+                QT_MOV_LIST_OK)
+            continue;
+        tracks[i]->video = qt_video_new(&samples, data, data_length);
+        free(samples.items);
+    }
+}
+
+/* The video track that is shown: the first enabled one that is decoded. */
+static struct MovieTrackStorage *video_track(const struct MovieStorage *s)
+{
+    for (SInt32 i = 0; i < s->track_count; ++i)
+        if (s->tracks[i]->enabled && s->tracks[i]->video)
+            return s->tracks[i];
+    return NULL;
+}
+
+/* Draw the picture of the current time into the movie box of the movie's
+ * port. Unless forced, only a picture that is not on the screen is drawn. */
+static void video_draw(struct MovieStorage *s, Boolean force)
+{
+    struct MovieTrackStorage *t = video_track(s);
+    TimeValue now;
+    int64_t start = 0;
+    size_t sample;
+    int width, height;
+
+    if (!t || !s->port || !s->active || EmptyRect(&s->box) ||
+        t->media.scale <= 0 || s->value.timeline.scale <= 0)
+        return;
+    now = (TimeValue)s->value.timeline.position;
+    /* The media time shown at this movie time. */
+    int64_t media = -1;
+    for (uint32_t k = 0; k < t->edits.count; ++k) {
+        const struct qt_edit *edit = &t->edits.edits[k];
+        const Boolean last = k + 1 == t->edits.count;
+
+        if (now < start + edit->duration ||
+            (last && now == start + edit->duration)) {
+            if (edit->media_time >= 0)
+                media = edit->media_time + (now - start) *
+                    t->media.scale / (int64_t)s->value.timeline.scale;
+            break;
+        }
+        start += edit->duration;
+    }
+    if (media < 0)
+        return;
+    sample = qt_video_sample_at(t->video, (uint64_t)media);
+    if (!force && s->drawn_video == t->video && s->drawn_sample == sample)
+        return;
+
+    qt_video_size(t->video, &width, &height);
+    const uint8_t *pixels = qt_video_frame(t->video, sample);
+    const Rect source = { 0, 0, (short)height, (short)width };
+    GWorldPtr picture = NULL;
+    CGrafPtr saved_port;
+    GDHandle saved_device;
+    const RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+    RGBColor fore, back;
+
+    if (NewGWorldFromPtr(&picture, k32ARGBPixelFormat, &source, NULL, NULL, 0,
+                         (Ptr)pixels, width * 4) != noErr || !picture)
+        return;
+    GetGWorld(&saved_port, &saved_device);
+    SetGWorld(s->port, s->device);
+    GetForeColor(&fore);
+    GetBackColor(&back);
+    RGBForeColor(&black);
+    RGBBackColor(&white);
+    CopyBits(GetPortBitMapForCopyBits(picture),
+             GetPortBitMapForCopyBits(s->port), &source, &s->box, srcCopy,
+             NULL);
+    RGBForeColor(&fore);
+    RGBBackColor(&back);
+    QDFlushPortBuffer(s->port, NULL);
+    SetGWorld(saved_port, saved_device);
+    DisposeGWorld(picture);
+    s->drawn_video = t->video;
+    s->drawn_sample = sample;
 }
 
 /* The events of all enabled music tracks where their edits put them in the
@@ -752,12 +853,11 @@ static void initme(void) {
 /* Movie playback. The Movie Toolbox contract: a movie has a time and a rate;
  * while the rate is not zero the time moves with the wall clock times the
  * rate, up to the end of the movie (or back to its start for a negative
- * rate), where the movie is done. Only that clock is implemented. Nothing
- * decodes or draws video, and sound is not played: a movie "plays" in the
- * sense that its time advances, which is what programs that wait for the end
- * of a movie observe. A movie port and device are remembered for the program
- * to read back; nothing is drawn into them, and a movie that was given none
- * reports a NULL port and device. */
+ * rate), where the movie is done. Sampled sound is not played: its time
+ * advances, which is what programs that wait for the end of a movie observe.
+ * Video of the codecs of qt_video.c is drawn into the movie port when the
+ * movie is serviced. A movie without video that was given no port reports a
+ * NULL port and device. */
 static uint64_t playback_clock(void)
 {
     struct timespec ts;
@@ -831,6 +931,16 @@ void StopMovie(Movie theMovie)
     movies_error = noErr;
 }
 
+static void movie_draw(struct MovieStorage *storage, Boolean force)
+{
+#if !__LP64__
+    video_draw(storage, force);
+#else
+    (void)storage;
+    (void)force;
+#endif
+}
+
 /* A movie is serviced by the clock alone, so there is no work to hand out in
  * slices: the time budget is ignored. A NULL movie services every movie. */
 void MoviesTask(Movie theMovie, long maxMilliSecToUse)
@@ -839,16 +949,20 @@ void MoviesTask(Movie theMovie, long maxMilliSecToUse)
     (void)maxMilliSecToUse;
     if (theMovie) {
         storage = movie_lookup(theMovie);
-        if (storage)
+        if (storage) {
             playback_sync(storage);
+            movie_draw(storage, false);
+        }
         return;
     }
     if (!movies_entered) {
         movies_error = movieToolboxUninitialized;
         return;
     }
-    for (storage = movie_list; storage; storage = storage->next)
+    for (storage = movie_list; storage; storage = storage->next) {
         playback_sync(storage);
+        movie_draw(storage, false);
+    }
     movies_error = noErr;
 }
 
@@ -901,6 +1015,28 @@ void SetMoviePreferredRate(Movie theMovie, Fixed rate)
     storage->value.timeline.preferred_rate = rate;
     movies_error = noErr;
 }
+
+#if !__LP64__
+short GetMoviePreferredVolume(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return 0;
+    movies_error = noErr;
+    return storage->preferred_volume;
+}
+
+/* The volume the movie is saved with; SetMovieVolume changes the one it
+ * plays at. */
+void SetMoviePreferredVolume(Movie theMovie, short volume)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    storage->preferred_volume = volume;
+    movies_error = noErr;
+}
+#endif
 
 /* A movie is serviced by the clock alone, so the active state changes
  * nothing but what GetMovieActive reports. */
@@ -1013,11 +1149,14 @@ void GetMovieGWorld(Movie theMovie, CGrafPtr *port, GDHandle *gdh)
     movies_error = noErr;
 }
 
-/* Nothing is drawn, so there is nothing to bring up to date. */
+/* Draw the current picture again, as after the window was covered. */
 OSErr UpdateMovie(Movie theMovie)
 {
-    if (!movie_lookup(theMovie))
+    struct MovieStorage *storage = movie_lookup(theMovie);
+
+    if (!storage)
         return movies_error;
+    movie_draw(storage, true);
     movies_error = noErr;
     return noErr;
 }
@@ -5753,9 +5892,9 @@ void* GetMovieBoundsRgn(void)
 }
 
 #if !__LP64__
-/* GetMovieBox describes the display extent of enabled tracks.
- * The current writable Movie Toolbox supports only zero-size
- * sound tracks. Do not invent bounds for unsupported visual media.
+/* GetMovieBox describes the display extent of enabled tracks: the movie
+ * box of a decoded video track, and nothing for sound. Other visual media are
+ * not supported, so no bounds are invented for them.
  *
  * Public contract:
  * https://dev.os9.ca/techpubs/mac/QuickTime/QuickTime-154.html
@@ -5769,6 +5908,12 @@ void GetMovieBox(Movie movie, Rect *boxRect)
 
     if (!boxRect) {
         movies_error = paramErr;
+        return;
+    }
+
+    if (video_track(s)) {
+        *boxRect = s->box;
+        movies_error = noErr;
         return;
     }
 
@@ -5787,6 +5932,21 @@ void GetMovieBox(Movie movie, Rect *boxRect)
 
     /* No enabled visual track contributes a display rectangle. */
     *boxRect = (Rect){0, 0, 0, 0};
+    movies_error = noErr;
+}
+
+void SetMovieBox(Movie movie, const Rect *boxRect)
+{
+    struct MovieStorage *s = movie_lookup(movie);
+
+    if (!s)
+        return;
+    if (!boxRect) {
+        movies_error = paramErr;
+        return;
+    }
+    s->box = *boxRect;
+    s->drawn_video = NULL;
     movies_error = noErr;
 }
 #else
@@ -6021,11 +6181,13 @@ void* GetMoviePosterTime(void)
     return NULL;
 }
 
+#if __LP64__
 void* GetMoviePreferredVolume(void)
 {
     if (verbose) puts("STUB: GetMoviePreferredVolume called");
     return NULL;
 }
+#endif
 
 void* GetMoviePreviewMode(void)
 {
@@ -10601,11 +10763,13 @@ void* MCGetControllerPort(void)
 }
 #endif
 
+#if __LP64__
 void* MCGetCurrentTime(void)
 {
     if (verbose) puts("STUB: MCGetCurrentTime called");
     return NULL;
 }
+#endif
 
 void* MCGetDoActionsProc(void)
 {
@@ -10699,11 +10863,13 @@ void* MCMovieChanged(void)
 }
 #endif
 
+#if __LP64__
 void* MCNewAttachedController(void)
 {
     if (verbose) puts("STUB: MCNewAttachedController called");
     return NULL;
 }
+#endif
 
 void* MCNewControllerFromFile(void)
 {
@@ -10769,11 +10935,13 @@ void* MCSetBadgePict(void)
     return NULL;
 }
 
+#if __LP64__
 void* MCSetClip(void)
 {
     if (verbose) puts("STUB: MCSetClip called");
     return NULL;
 }
+#endif
 
 #if __LP64__
 void* MCSetControllerAttached(void)
@@ -14852,11 +15020,24 @@ static OSErr load_movie(Movie *m, short flags, const void *data, size_t length,
         return movies_error;
     }
 
+    attach_video(data, length, samples ? samples : data,
+                 samples ? samples_length : length, tracks, count);
+
     struct MovieStorage *storage=*movie_slot(*m);
     storage->tracks=tracks;
     storage->track_count=count;
+    if (video_track(storage)) {
+        int width, height;
+
+        /* A movie is drawn in the port that was current when it was made,
+         * until SetMovieGWorld names another. */
+        qt_video_size(video_track(storage)->video, &width, &height);
+        SetRect(&storage->box, 0, 0, width, height);
+        GetPort(&storage->port);
+    }
     storage->active=(flags & newMovieActive) != 0;
     storage->volume=header.preferred_volume;
+    storage->preferred_volume=header.preferred_volume;
     return noErr;
 }
 
@@ -27178,11 +27359,13 @@ void* SetMovieAudioVolumeMeteringEnabled(void)
     return NULL;
 }
 
+#if __LP64__
 void* SetMovieBox(void)
 {
     if (verbose) puts("STUB: SetMovieBox called");
     return NULL;
 }
+#endif
 
 void* SetMovieBufferGWorld(void)
 {
@@ -27280,11 +27463,13 @@ void* SetMoviePosterTime(void)
     return NULL;
 }
 
+#if __LP64__
 void* SetMoviePreferredVolume(void)
 {
     if (verbose) puts("STUB: SetMoviePreferredVolume called");
     return NULL;
 }
+#endif
 
 void* SetMoviePreviewMode(void)
 {

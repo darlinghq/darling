@@ -266,6 +266,42 @@ typedef Boolean (*MCActionFilterWithRefConProcPtr)(MovieController mc,
 typedef MCActionFilterProcPtr MCActionFilterUPP;
 typedef MCActionFilterWithRefConProcPtr MCActionFilterWithRefConUPP;
 
+/* The component type of movie controllers, and the request codes of the
+ * standard controller's functions (Inside Macintosh: QuickTime Components,
+ * chapter 2, "Movie Controller Components Reference"). */
+enum { MovieControllerComponentType = 'play' };
+enum {
+    kMCSetMovieSelect = 2,
+    kMCRemoveMovieSelect = 3,
+    kMCIsPlayerEventSelect = 7,
+    kMCSetActionFilterSelect = 8,
+    kMCDoActionSelect = 9,
+    kMCSetControllerAttachedSelect = 10,
+    kMCIsControllerAttachedSelect = 11,
+    kMCSetControllerPortSelect = 12,
+    kMCGetControllerPortSelect = 13,
+    kMCGetVisibleSelect = 14,
+    kMCSetVisibleSelect = 15,
+    kMCGetControllerBoundsRectSelect = 16,
+    kMCSetControllerBoundsRectSelect = 17,
+    kMCGetControllerBoundsRgnSelect = 18,
+    kMCGetWindowRgnSelect = 19,
+    kMCMovieChangedSelect = 20,
+    kMCGetCurrentTimeSelect = 22,
+    kMCNewAttachedControllerSelect = 23,
+    kMCDrawSelect = 24,
+    kMCActivateSelect = 25,
+    kMCIdleSelect = 26,
+    kMCKeySelect = 27,
+    kMCClickSelect = 28,
+    kMCEnableEditingSelect = 29,
+    kMCIsEditingEnabledSelect = 30,
+    kMCPositionControllerSelect = 36,
+    kMCGetControllerInfoSelect = 37,
+    kMCSetClipSelect = 40,
+    kMCSetActionFilterWithRefConSelect = 45
+};
+
 /* NewMovieController and MCPositionController flags. */
 enum {
     mcTopLeftMovie = 1 << 0,
@@ -309,16 +345,24 @@ enum {
     mcActionGetLoopIsPalindrome = 24,
     mcActionSetGrowBoxBounds = 25,
     mcActionControllerSizeChanged = 26,
+    mcActionSetSelectionBegin = 29,
+    mcActionSetSelectionDuration = 30,
     mcActionSetKeysEnabled = 32,
     mcActionGetKeysEnabled = 33,
     mcActionSetPlaySelection = 34,
     mcActionGetPlaySelection = 35,
+    mcActionSetUseBadge = 36,
+    mcActionGetUseBadge = 37,
     mcActionSetFlags = 38,
     mcActionGetFlags = 39,
+    mcActionSetPlayEveryFrame = 40,
+    mcActionGetPlayEveryFrame = 41,
     mcActionGetPlayRate = 42,
     mcActionMovieClick = 45,
     mcActionSuspend = 46,
-    mcActionResume = 47
+    mcActionResume = 47,
+    mcActionGetSelectionBegin = 53,
+    mcActionGetSelectionDuration = 54
 };
 
 #define MCGetMovie(mc) MCGetIndMovie(mc, 0)
@@ -330,6 +374,9 @@ ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
                            WindowRef movieWindow, Point where);
 ComponentResult MCRemoveMovie(MovieController mc);
 Movie MCGetIndMovie(MovieController mc, short index);
+ComponentResult MCNewAttachedController(MovieController mc, Movie theMovie,
+                                        WindowRef movieWindow, Point where);
+TimeValue MCGetCurrentTime(MovieController mc, TimeScale *scale);
 ComponentResult MCMovieChanged(MovieController mc, Movie theMovie);
 ComponentResult MCIsPlayerEvent(MovieController mc, const EventRecord *e);
 ComponentResult MCDoAction(MovieController mc, short action, void *params);
@@ -1153,7 +1200,11 @@ void* GetMoviePict(void);
 void* GetMoviePosterPict(void);
 void* GetMoviePosterTime(void);
 Fixed GetMoviePreferredRate(Movie theMovie);
+#if __LP64__
 void* GetMoviePreferredVolume(void);
+#else
+short GetMoviePreferredVolume(Movie theMovie);
+#endif
 void* GetMoviePreviewMode(void);
 void* GetMoviePreviewTime(void);
 void* GetMovieProgressProc(void);
@@ -1910,7 +1961,9 @@ void* MCGetControllerBoundsRgn(void);
 void* MCGetControllerInfo(void);
 void* MCGetControllerPort(void);
 #endif
+#if __LP64__
 void* MCGetCurrentTime(void);
+#endif
 void* MCGetDoActionsProc(void);
 #if __LP64__
 void* MCGetIndMovie(void);
@@ -1933,7 +1986,9 @@ void* MCIsPlayerEvent(void);
 void* MCKey(void);
 void* MCMovieChanged(void);
 #endif
+#if __LP64__
 void* MCNewAttachedController(void);
+#endif
 void* MCNewControllerFromFile(void);
 void* MCPaste(void);
 #if __LP64__
@@ -1948,7 +2003,11 @@ void* MCSetActionFilter(void);
 void* MCSetActionFilterWithRefCon(void);
 #endif
 void* MCSetBadgePict(void);
+#if __LP64__
 void* MCSetClip(void);
+#else
+ComponentResult MCSetClip(MovieController mc, RgnHandle theClip, RgnHandle movieClip);
+#endif
 #if __LP64__
 void* MCSetControllerAttached(void);
 void* MCSetControllerBoundsRect(void);
@@ -4651,7 +4710,11 @@ void* SetMovieAudioFrequencyMeteringNumBands(void);
 void* SetMovieAudioGain(void);
 void* SetMovieAudioMute(void);
 void* SetMovieAudioVolumeMeteringEnabled(void);
+#if __LP64__
 void* SetMovieBox(void);
+#else
+void SetMovieBox(Movie movie, const Rect *boxRect);
+#endif
 void* SetMovieBufferGWorld(void);
 void* SetMovieClipRgn(void);
 void* SetMovieColorTable(void);
@@ -4670,7 +4733,11 @@ void* SetMovieParentTrack(void);
 void* SetMoviePlayHints(void);
 void* SetMoviePosterTime(void);
 void SetMoviePreferredRate(Movie theMovie, Fixed rate);
+#if __LP64__
 void* SetMoviePreferredVolume(void);
+#else
+void SetMoviePreferredVolume(Movie theMovie, short volume);
+#endif
 void* SetMoviePreviewMode(void);
 void* SetMoviePreviewTime(void);
 void* SetMovieProgressProc(void);
