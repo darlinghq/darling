@@ -72,6 +72,16 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
+        src/UIPanelPresentation.m
+        src/UIDocument.m
+        src/UIManagedDocument.m
+        src/UIDocumentPickerViewController.m
+        src/UIDocumentViewController.m
+        src/UIImagePickerController.m
+        src/UIColorPicker.m
+        src/UIFontPicker.m
+        src/UISearchController.m
+        src/UISystemControllers.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -79,6 +89,7 @@ add_framework(UIKitCore
         CoreText
         CoreGraphics
         ImageIO
+        UniformTypeIdentifiers
         Foundation
         CoreFoundation
         objc

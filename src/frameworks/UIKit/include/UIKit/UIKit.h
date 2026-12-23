@@ -83,5 +83,11 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/UIDocument.h>
+#import <UIKit/UIDocumentPicker.h>
+#import <UIKit/UIImagePickerController.h>
+#import <UIKit/UIPickerControllers.h>
+#import <UIKit/UISearchController.h>
+#import <UIKit/UISystemControllers.h>
 
 #endif /* UIKIT_UIKIT_H */
