@@ -30,6 +30,7 @@
 // An op category that adds a generator should add its variants here.
 
 #include "MPSGraphMSL.h"
+#include "MPSGraphImageMSL.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,6 +100,32 @@ int main(int argc, char **argv)
         }
         snprintf(name, sizeof(name), "matmul_%s", types[i].name);
         emit(dir, name, MPSGraphMSLMatMul(types[i].type, types[i].type, types[i].type));
+    }
+    // image operations: floating-point types, and every type for padding
+    // (not bfloat16: mslc has no bfloat type yet)
+    for (size_t i = 0; i < 2; i++) {
+        uint32_t type = types[i].type;
+        const char *tn = types[i].name;
+#define EMIT(prefix, index, source) do { snprintf(name, sizeof(name), prefix "_%u_%s", (unsigned)(index), tn); \
+                                         emit(dir, name, source); } while (0)
+        for (uint32_t m = 0; m <= MPSGraphConvWeightsGradient; m++)
+            EMIT("conv", m, MPSGraphMSLConvolution(m, type));
+        for (uint32_t m = 0; m < MPSGraphPoolModeCount; m++)
+            EMIT("pool", m, MPSGraphMSLPool(m, type));
+        for (uint32_t m = 0; m < MPSGraphMomentModeCount; m++)
+            EMIT("moment", m, MPSGraphMSLMoment(m, type));
+        for (int m = 0; m < 2; m++)
+            EMIT("normalize", m, MPSGraphMSLNormalize(m, type));
+        for (uint32_t m = 0; m < MPSGraphAxisModeCount; m++)
+            EMIT("axis", m, MPSGraphMSLAxis(m, type));
+        EMIT("sample", 0, MPSGraphMSLSample(type, MPSGraphDTFloat32));
+        EMIT("stencil", 0, MPSGraphMSLStencil(type));
+        EMIT("pad", 0, MPSGraphMSLPad(type));
+#undef EMIT
+    }
+    for (size_t i = 0; i < NTYPES; i++) {
+        snprintf(name, sizeof(name), "pad_%s", types[i].name);
+        emit(dir, name, MPSGraphMSLPad(types[i].type));
     }
     fprintf(stderr, "%d kernel sources\n", written);
     return 0;
