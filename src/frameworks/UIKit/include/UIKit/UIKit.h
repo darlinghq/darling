@@ -125,5 +125,7 @@
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/UIViewControllerAdditions.h>
+#import <UIKit/UIAlertView.h>
+#import <UIKit/UIPresentationAdditions.h>
 
 #endif /* UIKIT_UIKIT_H */
