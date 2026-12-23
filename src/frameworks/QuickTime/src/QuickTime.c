@@ -3748,12 +3748,6 @@ void* DbgTrace(void)
     return NULL;
 }
 
-void* DecompressImage(void)
-{
-    if (verbose) puts("STUB: DecompressImage called");
-    return NULL;
-}
-
 void* DecompressSequenceBegin(void)
 {
     if (verbose) puts("STUB: DecompressSequenceBegin called");
@@ -4845,18 +4839,6 @@ void* EndianContainerChunk_NtoB(void)
 void* EndianExtCommonChunk_NtoB(void)
 {
     if (verbose) puts("STUB: EndianExtCommonChunk_NtoB called");
-    return NULL;
-}
-
-void* EndianImageDescription_BtoN(void)
-{
-    if (verbose) puts("STUB: EndianImageDescription_BtoN called");
-    return NULL;
-}
-
-void* EndianImageDescription_NtoB(void)
-{
-    if (verbose) puts("STUB: EndianImageDescription_NtoB called");
     return NULL;
 }
 

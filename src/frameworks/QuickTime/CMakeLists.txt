@@ -23,6 +23,7 @@ add_framework(QuickTime
         src/qt_timeline.c
         src/qt_edits.c
         src/QTGraphicsImporter.c
+        src/ImageCompression.c
         src/qt_mov_probe.c
         src/qt_mov_writer.c
         src/qt_music_events.c
@@ -56,6 +57,7 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_timeline.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_edits.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/QTGraphicsImporter.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/ImageCompression.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_probe.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
@@ -100,6 +102,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_resource_movie
             quicktime_movie_controller
             quicktime_movie_video
+            quicktime_decompress_image
             quicktime_tune_player)
         add_quicktime_i386_executable(${qt_test}
             "${CMAKE_SOURCE_DIR}/tests/src/${qt_test}.c")
@@ -140,4 +143,5 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
     # The controller test also uses QuickDraw rectangles.
     target_link_libraries(quicktime_movie_controller ApplicationServices)
     target_link_libraries(quicktime_movie_video ApplicationServices)
+    target_link_libraries(quicktime_decompress_image ApplicationServices)
 endif()
