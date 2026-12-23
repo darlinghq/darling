@@ -373,6 +373,11 @@ static NSString *plainString(id string)
 	[menu popUpMenuPositioningItem:nil atLocation:NSPointFromCGPoint(location) inView:_view];
 }
 
+- (void)setToolTip:(NSString *)toolTip
+{
+	[_view setToolTip:toolTip];
+}
+
 - (void)orderFront
 {
 	[_window orderFront:nil];

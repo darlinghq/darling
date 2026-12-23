@@ -90,6 +90,7 @@ UIKIT_EXTERN UIMenuIdentifier const UIMenuMinimizeAndZoom;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuBringAllToFront;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuSidebar;
 UIKIT_EXTERN UIMenuIdentifier const UIMenuRoot;
+UIKIT_EXTERN UIMenuIdentifier const UIMenuAutoFill;
 
 NS_ASSUME_NONNULL_END
 
