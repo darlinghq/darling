@@ -57,6 +57,7 @@ int fileno(FILE *);
 void setbuf(FILE *__restrict, char *__restrict);
 int setvbuf(FILE *__restrict, char *__restrict, int, size_t);
 void perror(const char *);
+int remove(const char *);
 #ifdef __cplusplus
 }
 #endif
