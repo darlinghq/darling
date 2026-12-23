@@ -61,6 +61,10 @@ add_framework(UIKitCore
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIAccessibilityConstants.m
+        src/UIAccessibility.m
+        src/UIAccessibilityElements.m
+        src/UILargeContentViewer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

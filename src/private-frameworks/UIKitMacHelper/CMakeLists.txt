@@ -17,6 +17,7 @@ add_framework(UIKitMacHelper
         src/UIMHPasteboard.m
         src/UIMHAppearance.m
         src/UIMHGraphicsContext.m
+        src/UIMHAccessibility.m
     DEPENDENCIES
         AppKit
         QuartzCore
