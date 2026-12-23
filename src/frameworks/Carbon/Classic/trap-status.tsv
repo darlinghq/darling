@@ -163,6 +163,40 @@ CountComponentInstances	darling		fn=classic_CountComponentInstances
 OpenDefaultComponent	darling		fn=classic_OpenDefaultComponent
 OpenAComponent	darling		fn=classic_OpenAComponent
 OpenADefaultComponent	darling		fn=classic_OpenADefaultComponent
+# The Movie Toolbox (_QuickTimeDispatch, $AAAA): the calls that the QuickTime framework implements. NewMovieFromHandle, SetMovieBox and
+# the movie controller calls are stubs there and have no line.
+EnterMovies	darling
+ExitMovies	darling
+GetMoviesError	darling
+MoviesTask	darling
+PrerollMovie	darling
+LoadMovieIntoRam	darling
+SetMovieActive	darling
+GetMovieActive	darling
+StartMovie	darling
+StopMovie	darling
+GoToBeginningOfMovie	darling
+GoToEndOfMovie	darling
+GetMovieGWorld	darling
+SetMovieGWorld	darling	a 68K port is only kept and handed back, nothing is drawn into it	ptrs=none
+UpdateMovie	darling
+DisposeMovie	darling
+GetMovieTimeScale	darling
+GetMovieDuration	darling
+GetMovieRate	darling
+SetMovieRate	darling
+GetMovieVolume	darling
+SetMovieVolume	darling
+GetMovieTime	darling
+SetMovieTimeValue	darling
+CloseMovieFile	darling
+IsMovieDone	darling
+NewMovieFromFile	darling
+NewMovieFromDataRef	darling
+GetMoviePreferredRate	darling
+SetMoviePreferredRate	darling
+GetMovieBox	darling
+OpenMovieFile	darling
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Delay	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, so that it agrees with TickCount (GUESS C123)	fn=ClassicDelay
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
