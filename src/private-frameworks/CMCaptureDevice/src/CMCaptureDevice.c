@@ -21,13 +21,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static int stub_verbose(void) {
-    return getenv("STUB_VERBOSE") != NULL;
+static int verbose = 0;
+
+__attribute__((constructor))
+static void initme(void) {
+    verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
 #define CMCAPTURE_STUB_ONCE(name) do { \
     static int logged = 0; \
-    if (stub_verbose() && !__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED)) { \
+    if (verbose && !__atomic_load_n(&logged, __ATOMIC_RELAXED) \
+            && !__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED)) { \
         fprintf(stderr, "STUB: %s called\n", name); \
     } \
 } while (0)
