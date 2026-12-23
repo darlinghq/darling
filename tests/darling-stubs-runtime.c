@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Darling Developers
 // CFLAGS: -I src/libdarlingstubs/include -L/usr/lib/darling -ldarlingstubs
 //
-// Exercises libdarlingstubs: rate limit, milestones, argument capture, exit counts, the on/off switch, the size cap,
+// Exercises libdarlingstubs: the first-call line on stderr, rate limit, milestones, argument capture, exit counts, the on/off switch, the size cap,
 // logging from forked processes, a missing log directory and the Objective-C table. Each scenario runs in a child
 // process because the switch and the log file are fixed at a process's first stub call.
 // Guest: clang with the CFLAGS above, from the source root.
@@ -77,6 +77,17 @@ static long run_keep(const char *self, const char *scenario, const char *switch_
 static long run(const char *self, const char *scenario, const char *switch_value, int capture_stderr)
 {
 	return run_keep(self, scenario, switch_value, capture_stderr, 0);
+}
+
+// The captured stderr of the last run.
+static const char *read_err(void)
+{
+	static char err[4096];
+	FILE *f = fopen(ERR_FILE, "r");
+	err[f ? fread(err, 1, sizeof(err) - 1, f) : 0] = '\0';
+	if (f) fclose(f);
+	unlink(ERR_FILE);
+	return err;
 }
 
 static long log_size(void)
@@ -164,10 +175,17 @@ int main(int argc, char **argv)
 	check(strstr(log_text, " spec=iiiiiiii") != NULL, "argspec reaches the log");
 	check(!strstr(log_text, "exit label=_darling_test_args"), "a stub called once has no exit line");
 
-	check(run(argv[0], "calls", "0", 0) == -1, "DARLING_STUBS=0 writes no file");
-	if (access(DARLING_STUBS_CONF, F_OK) != 0)
-		check(run(argv[0], "calls", NULL, 0) == -1, "a missing conf writes no file");
-	else
+	check(run(argv[0], "calls", "0", 1) == -1, "DARLING_STUBS=0 writes no file");
+	check(!*read_err(), "DARLING_STUBS=0 is silent");
+	run(argv[0], "calls", "1", 1);
+	check(!strcmp(read_err(), "darling-stubs: _darling_test_a is a placeholder, returning 0\n"), "a logged stub also prints its first call");
+	if (access(DARLING_STUBS_CONF, F_OK) != 0) {
+		check(run(argv[0], "calls", NULL, 1) == -1, "a missing conf writes no file");
+		check(!strcmp(read_err(), "darling-stubs: _darling_test_a is a placeholder, returning 0\n"), "5 calls print one line by default");
+		check(run(argv[0], "objc", NULL, 1) == -1, "a missing conf writes no file for objc");
+		check(!strcmp(read_err(), "darling-stubs: -[DarlingTestClass doIt:with:] is a placeholder, returning 0\n"
+		                          "darling-stubs: +[DarlingTestClass doIt:with:] is a placeholder, returning 0\n"), "each objc message prints one line by default");
+	} else
 		fprintf(stderr, "SKIP: %s exists, the missing-conf case cannot be tested\n", DARLING_STUBS_CONF);
 
 	n = run(argv[0], "cap", "1", 0);
@@ -199,13 +217,7 @@ int main(int argc, char **argv)
 	rename(DARLING_STUBS_ROOT "/private/var/log/darling-stubs", LOG_DIR_AWAY);
 	run(argv[0], "calls", "1", 1);
 	rename(LOG_DIR_AWAY, DARLING_STUBS_ROOT "/private/var/log/darling-stubs");
-	{
-		FILE *f = fopen(ERR_FILE, "r");
-		char err[2048] = "";
-		if (f) { err[fread(err, 1, sizeof(err) - 1, f)] = '\0'; fclose(f); }
-		check(count(err, "darling-stubs: cannot open") == 1, "a missing directory prints one stderr line");
-		unlink(ERR_FILE);
-	}
+	check(count(read_err(), "darling-stubs: cannot open") == 1, "a missing directory prints one stderr line");
 
 	run(argv[0], "objc", "1", 0);
 	check(strstr(log_text, "objc -[DarlingTestClass doIt:with:] n=1 ") && strstr(log_text, "objc +[DarlingTestClass doIt:with:] n=1 "), "class and selector reach the log");
