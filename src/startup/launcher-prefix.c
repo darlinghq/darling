@@ -147,7 +147,7 @@ int launcherConnectUnixSocket(const struct sockaddr_un* addr, unsigned int waitM
 
 enum launcher_socket_wait launcherWaitForServerSocket(const char* path, pid_t server, unsigned int waitMs, int* status)
 {
-	const struct timespec pause = { .tv_sec = 0, .tv_nsec = 50 * 1000 * 1000 };
+	const struct timespec pause = { .tv_sec = 0, .tv_nsec = 10 * 1000 * 1000 };
 	unsigned int waited = 0;
 
 	for (;;)
@@ -166,6 +166,6 @@ enum launcher_socket_wait launcherWaitForServerSocket(const char* path, pid_t se
 			return LAUNCHER_SOCKET_TIMED_OUT;
 
 		nanosleep(&pause, NULL);
-		waited += 50;
+		waited += 10;
 	}
 }
