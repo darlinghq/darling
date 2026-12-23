@@ -126,4 +126,6 @@
 #import <UIKit/UIBars.h>
 #import <UIKit/UIContainerControllers.h>
 
+#import <UIKit/UISwiftSupport.h>
+
 #endif /* UIKIT_UIKIT_H */

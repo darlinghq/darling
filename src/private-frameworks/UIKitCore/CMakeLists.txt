@@ -90,6 +90,7 @@ add_framework(UIKitCore
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UISwiftSupport.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
