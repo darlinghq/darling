@@ -61,6 +61,11 @@ add_framework(Vision
         src/VNTranslationalImageRegistrationRequest.m
         src/VNSequenceRequestHandler.m
         src/VNImageRequestHandler.m
+        src/VNCalculateImageAestheticsScoresRequest.m
+        src/VNImageAestheticsScoresObservation.m
+        src/VNGenerateForegroundInstanceMaskRequest.m
+        src/VNGeneratePersonInstanceMaskRequest.m
+        src/VNInstanceMaskObservation.m
         src/VNPhotosRequestHandler.m
         src/VNDetectFaceLandmarksRequestConfiguration.m
         src/VNDetectFaceLandmarksRequest.m
@@ -332,4 +337,6 @@ add_framework(Vision
         system
         objc
         Foundation
+        CoreMedia
+        CoreGraphics
 )
