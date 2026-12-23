@@ -71,6 +71,7 @@ add_framework(UIKitCore
         src/UIDragAndDrop.m
         src/UIEditMenus.m
         src/UIInteractionExtras.m
+        src/UIScrollView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

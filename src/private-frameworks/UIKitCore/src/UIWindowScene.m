@@ -348,8 +348,13 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 {
 }
 
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location
+- (void)hostWindow:(UIMHHostWindow *)host scrollEvent:(UIMHScrollEvent *)scroll
 {
+	UIWindow *window = [self _frontWindow];
+	if (window == nil)
+		return;
+	UIView *view = [window hitTest:[window convertPoint:[scroll location] fromView:nil] withEvent:nil];
+	_UIKitDispatchScroll(view, scroll);
 }
 
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window
