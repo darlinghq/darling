@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitListsPrivate.h"
+#import "UICollectionViewListsPrivate.h"
 
 #pragma mark - Views
 
@@ -34,6 +35,9 @@
 - (void)applyLayoutAttributes:(UICollectionViewLayoutAttributes *)attributes
 {
 }
+
+- (void)willTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout {}
+- (void)didTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout {}
 
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)attributes
 {
@@ -88,6 +92,8 @@ static UICollectionView *collectionOf(UIView *view)
 		[self _cellInit];
 	return self;
 }
+
+- (void)dragStateDidChange:(UICollectionViewCellDragState)state {}
 
 - (UIView *)contentView { return _contentView; }
 - (BOOL)isSelected { return _selected; }
@@ -313,11 +319,20 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 {
 	if (layout == _layout || layout == nil)
 		return;
-	[_layout _setCollectionView:nil];
+	UICollectionViewLayout *old = _layout;
+	NSArray *views = [_shown allValues];
+	for (UICollectionReusableView *view in views)
+		[view willTransitionFromLayout:old toLayout:layout];
+	[old prepareForTransitionToLayout:layout];
+	[layout prepareForTransitionFromLayout:old];
+	[old _setCollectionView:nil];
 	_layout = layout;
 	[layout _setCollectionView:self];
 	[self _recycleAll];
 	[self _layoutInvalidated];
+	[layout finalizeLayoutTransition];
+	for (UICollectionReusableView *view in views)
+		[view didTransitionFromLayout:old toLayout:layout];
 }
 
 - (void)setCollectionViewLayout:(UICollectionViewLayout *)layout animated:(BOOL)animated completion:(void (^)(BOOL))completion
@@ -391,7 +406,26 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 
 - (UICollectionViewCell *)dequeueReusableCellWithReuseIdentifier:(NSString *)identifier forIndexPath:(NSIndexPath *)path
 {
+	UICollectionViewCell *again = [self _reconfiguringCellFor:identifier indexPath:path];
+	if (again != nil)
+		return again;
 	Class cellClass = _cellClasses[identifier];
+	if (cellClass == nil && [self _nibForCellIdentifier:identifier] != nil) {
+		UICollectionViewCell *cell = (UICollectionViewCell *)[_reuse[@[ @"", identifier ]] lastObject];
+		if (cell == nil) {
+			cell = (UICollectionViewCell *)[self _viewFromNib:[self _nibForCellIdentifier:identifier]
+			                                            class:[UICollectionViewCell class] identifier:identifier];
+		} else {
+			[_reuse[@[ @"", identifier ]] removeLastObject];
+			[cell prepareForReuse];
+		}
+		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForItemAtIndexPath:path];
+		if (attributes != nil) {
+			[cell setFrame:[attributes frame]];
+			[cell applyLayoutAttributes:attributes];
+		}
+		return cell;
+	}
 	if (cellClass == nil)
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"could not dequeue a cell with identifier %@: register a class for the identifier", identifier];
@@ -403,6 +437,22 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
                                                         forIndexPath:(NSIndexPath *)path
 {
 	Class viewClass = _supplementaryClasses[@[ kind, identifier ]];
+	id nib = [self _nibForSupplementaryKind:kind identifier:identifier];
+	if (viewClass == nil && nib != nil) {
+		UICollectionReusableView *view = [_reuse[@[ kind, identifier ]] lastObject];
+		if (view == nil) {
+			view = [self _viewFromNib:nib class:[UICollectionReusableView class] identifier:identifier];
+		} else {
+			[_reuse[@[ kind, identifier ]] removeLastObject];
+			[view prepareForReuse];
+		}
+		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForSupplementaryViewOfKind:kind atIndexPath:path];
+		if (attributes != nil) {
+			[view setFrame:[attributes frame]];
+			[view applyLayoutAttributes:attributes];
+		}
+		return view;
+	}
 	if (viewClass == nil)
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"could not dequeue a %@ view with identifier %@: register a class for it", kind, identifier];
@@ -414,7 +464,10 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
                                                            forIndexPath:(NSIndexPath *)path item:(id)item
 {
 	NSString *identifier = [NSString stringWithFormat:@"registration-%p", registration];
-	_cellClasses[identifier] = [registration cellClass];
+	if ([registration cellNib] != nil)
+		[self registerNib:[registration cellNib] forCellWithReuseIdentifier:identifier];
+	else
+		_cellClasses[identifier] = [registration cellClass];
 	UICollectionViewCell *cell = [self dequeueReusableCellWithReuseIdentifier:identifier forIndexPath:path];
 	[registration configurationHandler](cell, path, item);
 	return cell;
@@ -424,7 +477,11 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
                                                                             forIndexPath:(NSIndexPath *)path
 {
 	NSString *identifier = [NSString stringWithFormat:@"registration-%p", registration];
-	_supplementaryClasses[@[ [registration elementKind], identifier ]] = [registration supplementaryClass];
+	if ([registration supplementaryNib] != nil)
+		[self registerNib:[registration supplementaryNib] forSupplementaryViewOfKind:[registration elementKind]
+		      withReuseIdentifier:identifier];
+	else
+		_supplementaryClasses[@[ [registration elementKind], identifier ]] = [registration supplementaryClass];
 	UICollectionReusableView *view = [self dequeueReusableSupplementaryViewOfKind:[registration elementKind]
 	                                                          withReuseIdentifier:identifier forIndexPath:path];
 	[registration configurationHandler](view, [registration elementKind], path);
@@ -446,6 +503,9 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	}
 	if (cell && [[self delegate] respondsToSelector:@selector(collectionView:didEndDisplayingCell:forItemAtIndexPath:)])
 		[[self delegate] collectionView:self didEndDisplayingCell:(UICollectionViewCell *)view forItemAtIndexPath:key[2]];
+	if ([key[0] unsignedIntegerValue] == UICollectionElementCategorySupplementaryView
+	    && [[self delegate] respondsToSelector:@selector(collectionView:didEndDisplayingSupplementaryView:forElementOfKind:atIndexPath:)])
+		[[self delegate] collectionView:self didEndDisplayingSupplementaryView:view forElementOfKind:key[1] atIndexPath:key[2]];
 }
 
 - (void)_recycleAll
@@ -564,7 +624,9 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 				[self addSubview:view];
 		}
 		[keep addObject:key];
-		[view setFrame:[attributes frame]];
+		/* The item being moved follows the pointer. */
+		if (view != [self _movingCell])
+			[view setFrame:[attributes frame]];
 		[view setAlpha:[attributes alpha]];
 		[view setHidden:[attributes isHidden]];
 		if (!CGAffineTransformIsIdentity([attributes transform]))
@@ -575,6 +637,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 			continue;
 		if (category == UICollectionElementCategoryCell) {
 			UICollectionViewCell *cell = (UICollectionViewCell *)view;
+			[self _configureCell:cell atIndexPath:path];
 			[cell setSelected:[_selected containsObject:path]];
 			[cell setHighlighted:NO];
 			if ([_layout _usesEstimatedSizeAtIndexPath:path]) {
@@ -609,11 +672,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		_needsPrepare = YES;
 		[self _ensureLayout];
 	}
-	for (NSIndexPath *path in [self indexPathsForVisibleItems]) {
-		UICollectionLayoutListConfiguration *list = [_layout _listConfigurationForSection:[path section]];
-		if (list != nil)
-			_UIKitApplyListSeparators([self cellForItemAtIndexPath:path], list, path, [self numberOfItemsInSection:[path section]]);
-	}
+	[self _layoutLists];
 	_tiling = NO;
 }
 
@@ -700,6 +759,8 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	return [_layout _consumeScrollDelta:delta atPoint:point];
 }
 
+- (NSDictionary<NSArray *, UICollectionReusableView *> *)_shownViews { return _shown; }
+
 #pragma mark Selection
 
 - (NSArray<NSIndexPath *> *)indexPathsForSelectedItems
@@ -777,18 +838,26 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	if (path == nil)
 		return;
 	id<UICollectionViewDelegate> delegate = [self delegate];
-	if (_allowsMultipleSelection && [_selected containsObject:path]) {
+	BOOL editing = [self isEditing];
+	BOOL multiple = editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
+	if (editing && !multiple && ![self allowsSelectionDuringEditing])
+		return;
+	if (multiple && [_selected containsObject:path]) {
 		[self _userDeselect:path];
 		return;
 	}
 	if ([delegate respondsToSelector:@selector(collectionView:shouldSelectItemAtIndexPath:)]
 	    && ![delegate collectionView:self shouldSelectItemAtIndexPath:path])
 		return;
-	if (!_allowsMultipleSelection)
+	if (!multiple)
 		for (NSIndexPath *each in [_selected copy])
 			if (![each isEqual:path])
 				[self _userDeselect:each];
 	[self _setItem:path selected:YES];
+	if (!editing && [delegate respondsToSelector:@selector(collectionView:canPerformPrimaryActionForItemAtIndexPath:)]
+	    && [delegate respondsToSelector:@selector(collectionView:performPrimaryActionForItemAtIndexPath:)]
+	    && [delegate collectionView:self canPerformPrimaryActionForItemAtIndexPath:path])
+		[delegate collectionView:self performPrimaryActionForItemAtIndexPath:path];
 	if ([delegate respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
 		[delegate collectionView:self didSelectItemAtIndexPath:path];
 }
@@ -1005,6 +1074,7 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	[view setDelegate:self];
 	[view setDataSource:self];
 	[self setView:view];
+	[self _installMovementGesture];
 }
 
 - (UICollectionView *)collectionView { return (UICollectionView *)[self view]; }

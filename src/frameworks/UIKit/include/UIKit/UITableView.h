@@ -24,10 +24,12 @@
 #import <UIKit/UIImageView.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UITableViewDragAndDrop.h>
+#import <UIKit/UIVisualEffectView.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UITableView, UITableViewCell, UITableViewHeaderFooterView, UIContextualAction, UISwipeActionsConfiguration;
+@class UITableView, UITableViewCell, UITableViewHeaderFooterView, UIContextualAction, UISwipeActionsConfiguration, UITableViewRowAction, UIContextMenuInteraction;
 
 typedef NS_ENUM(NSInteger, UITableViewStyle) {
 	UITableViewStylePlain,
@@ -87,6 +89,55 @@ typedef NS_ENUM(NSInteger, UITableViewCellEditingStyle) {
 	UITableViewCellEditingStyleInsert,
 };
 
+typedef NS_ENUM(NSInteger, UITableViewSeparatorInsetReference) {
+	UITableViewSeparatorInsetFromCellEdges,
+	UITableViewSeparatorInsetFromAutomaticInsets,
+};
+
+typedef NS_ENUM(NSInteger, UITableViewSelfSizingInvalidation) {
+	UITableViewSelfSizingInvalidationDisabled,
+	UITableViewSelfSizingInvalidationEnabled,
+	UITableViewSelfSizingInvalidationEnabledIncludingConstraints,
+};
+
+typedef NS_OPTIONS(NSInteger, UITableViewContentHuggingElements) {
+	UITableViewContentHuggingElementsNone = 0,
+	UITableViewContentHuggingElementsSectionHeaders = 1 << 0,
+};
+
+typedef NS_ENUM(NSInteger, UITableViewCellFocusStyle) {
+	UITableViewCellFocusStyleDefault,
+	UITableViewCellFocusStyleCustom,
+};
+
+typedef NS_OPTIONS(NSUInteger, UITableViewCellStateMask) {
+	UITableViewCellStateDefaultMask = 0,
+	UITableViewCellStateShowingEditControlMask = 1 << 0,
+	UITableViewCellStateShowingDeleteConfirmationMask = 1 << 1,
+};
+#define UITableViewCellStateEditingMask UITableViewCellStateShowingEditControlMask
+
+typedef NS_ENUM(NSInteger, UITableViewCellDragState) {
+	UITableViewCellDragStateNone,
+	UITableViewCellDragStateLifting,
+	UITableViewCellDragStateDragging,
+};
+
+typedef NS_ENUM(NSInteger, UITableViewRowActionStyle) {
+	UITableViewRowActionStyleDefault = 0,
+	UITableViewRowActionStyleDestructive = UITableViewRowActionStyleDefault,
+	UITableViewRowActionStyleNormal,
+};
+
+@interface UITableViewRowAction : NSObject <NSCopying>
++ (instancetype)rowActionWithStyle:(UITableViewRowActionStyle)style title:(nullable NSString *)title
+                           handler:(void (^)(UITableViewRowAction *action, NSIndexPath *indexPath))handler;
+@property (nonatomic, readonly) UITableViewRowActionStyle style;
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, copy, nullable) UIColor *backgroundColor;
+@property (nonatomic, copy, nullable) UIVisualEffect *backgroundEffect;
+@end
+
 UIKIT_EXTERN const CGFloat UITableViewAutomaticDimension;
 UIKIT_EXTERN NSString *const UITableViewIndexSearch;
 UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
@@ -127,6 +178,27 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 - (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath;
 - (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath;
 - (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable NSString *)tableView:(UITableView *)tableView titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable NSArray<UITableViewRowAction *> *)tableView:(UITableView *)tableView editActionsForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)tableView:(UITableView *)tableView shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView willBeginEditingRowAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView didEndEditingRowAtIndexPath:(nullable NSIndexPath *)indexPath;
+- (NSIndexPath *)tableView:(UITableView *)tableView targetIndexPathForMoveFromRowAtIndexPath:(NSIndexPath *)sourceIndexPath toProposedIndexPath:(NSIndexPath *)proposedDestinationIndexPath;
+- (NSInteger)tableView:(UITableView *)tableView indentationLevelForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForHeaderInSection:(NSInteger)section;
+- (CGFloat)tableView:(UITableView *)tableView estimatedHeightForFooterInSection:(NSInteger)section;
+- (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view forSection:(NSInteger)section;
+- (void)tableView:(UITableView *)tableView didEndDisplayingHeaderView:(UIView *)view forSection:(NSInteger)section;
+- (void)tableView:(UITableView *)tableView didEndDisplayingFooterView:(UIView *)view forSection:(NSInteger)section;
+- (UITableViewCellAccessoryType)tableView:(UITableView *)tableView accessoryTypeForRowWithIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)tableView:(UITableView *)tableView canPerformPrimaryActionForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView performPrimaryActionForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)tableView:(UITableView *)tableView canFocusRowAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable NSIndexPath *)indexPathForPreferredFocusedViewInTableView:(UITableView *)tableView;
+- (BOOL)tableView:(UITableView *)tableView selectionFollowsFocusForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)tableView:(UITableView *)tableView shouldBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableViewDidEndMultipleSelectionInteraction:(UITableView *)tableView;
 - (nullable UISwipeActionsConfiguration *)tableView:(UITableView *)tableView leadingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath;
 - (nullable UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath;
 @end
@@ -154,6 +226,34 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 @property (nonatomic) UIEdgeInsets separatorInset;
 @property (nonatomic) NSInteger indentationLevel;
 @property (nonatomic) CGFloat indentationWidth;
+- (instancetype)initWithFrame:(CGRect)frame reuseIdentifier:(nullable NSString *)reuseIdentifier;
+@property (nonatomic) UITableViewCellEditingStyle editingStyle;
+@property (nonatomic) BOOL showsReorderControl;
+@property (nonatomic) BOOL shouldIndentWhileEditing;
+@property (nullable, nonatomic, strong) UIView *editingAccessoryView;
+@property (nonatomic, readonly) BOOL showingDeleteConfirmation;
+@property (nonatomic) UITableViewCellFocusStyle focusStyle;
+@property (nonatomic) BOOL userInteractionEnabledWhileDragging;
+@property (nullable, nonatomic, strong) UIView *multipleSelectionBackgroundView;
+- (void)willTransitionToState:(UITableViewCellStateMask)state;
+- (void)didTransitionToState:(UITableViewCellStateMask)state;
+- (void)dragStateDidChange:(UITableViewCellDragState)dragState;
+@property (nonatomic) BOOL hidesAccessoryWhenEditing;
+@property (nullable, nonatomic, assign) id target;
+@property (nullable, nonatomic) SEL editAction;
+@property (nullable, nonatomic) SEL accessoryAction;
+@end
+
+@interface UITableViewCell (Forwarding)
+/* Deprecated, forwarded to the labels and image view. */
+@property (nullable, nonatomic, copy) NSString *text;
+@property (nullable, nonatomic, strong) UIFont *font;
+@property (nonatomic) NSTextAlignment textAlignment;
+@property (nonatomic) NSLineBreakMode lineBreakMode;
+@property (nullable, nonatomic, strong) UIColor *textColor;
+@property (nullable, nonatomic, strong) UIColor *selectedTextColor;
+@property (nullable, nonatomic, strong) UIImage *image;
+@property (nullable, nonatomic, strong) UIImage *selectedImage;
 @end
 
 @interface UITableViewHeaderFooterView : UIView
@@ -163,6 +263,7 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 @property (nonatomic, readonly, strong) UIView *contentView;
 @property (nullable, nonatomic, readonly, strong) UILabel *textLabel;
 @property (nullable, nonatomic, strong) UIView *backgroundView;
+@property (nullable, nonatomic, readonly, strong) UILabel *detailTextLabel;
 @end
 
 @interface UITableView : UIScrollView
@@ -190,7 +291,6 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 - (nullable __kindof UITableViewHeaderFooterView *)dequeueReusableHeaderFooterViewWithIdentifier:(NSString *)identifier;
 
 - (void)reloadData;
-- (void)reloadSectionIndexTitles;
 @property (nonatomic, readonly) NSInteger numberOfSections;
 - (NSInteger)numberOfRowsInSection:(NSInteger)section;
 
@@ -232,6 +332,41 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 - (void)setEditing:(BOOL)editing animated:(BOOL)animated;
 @end
 
+@interface UITableView (UIKitLists)
+- (void)reloadSectionIndexTitles;
+- (void)scrollToNearestSelectedRowAtScrollPosition:(UITableViewScrollPosition)scrollPosition animated:(BOOL)animated;
+- (void)reconfigureRowsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (void)registerNib:(nullable id)nib forCellReuseIdentifier:(NSString *)identifier;
+- (void)registerNib:(nullable id)nib forHeaderFooterViewReuseIdentifier:(NSString *)identifier;
+@property (nullable, nonatomic, weak) id<UITableViewDataSourcePrefetching> prefetchDataSource;
+@property (nonatomic, getter=isPrefetchingEnabled) BOOL prefetchingEnabled;
+@property (nullable, nonatomic, weak) id<UITableViewDragDelegate> dragDelegate;
+@property (nullable, nonatomic, weak) id<UITableViewDropDelegate> dropDelegate;
+@property (nonatomic) BOOL dragInteractionEnabled;
+@property (nonatomic, readonly) BOOL hasActiveDrag;
+@property (nonatomic, readonly) BOOL hasActiveDrop;
+@property (nonatomic) CGFloat estimatedSectionHeaderHeight;
+@property (nonatomic) CGFloat estimatedSectionFooterHeight;
+@property (nonatomic) CGFloat fillerRowHeight;
+@property (nonatomic) UITableViewSeparatorInsetReference separatorInsetReference;
+@property (nonatomic) UITableViewSelfSizingInvalidation selfSizingInvalidation;
+@property (nullable, nonatomic, readonly) UIContextMenuInteraction *contextMenuInteraction;
+@property (nonatomic, readonly) BOOL hasUncommittedUpdates;
+@property (nonatomic) BOOL allowsMultipleSelectionDuringEditing;
+@property (nonatomic) NSInteger sectionIndexMinimumDisplayRowCount;
+@property (nullable, nonatomic, strong) UIColor *sectionIndexColor;
+@property (nullable, nonatomic, strong) UIColor *sectionIndexBackgroundColor;
+@property (nullable, nonatomic, strong) UIColor *sectionIndexTrackingBackgroundColor;
+@property (nullable, nonatomic, copy) UIVisualEffect *separatorEffect;
+@property (nonatomic) BOOL cellLayoutMarginsFollowReadableWidth;
+@property (nonatomic) BOOL insetsContentViewsToSafeArea;
+@property (nonatomic) BOOL remembersLastFocusedIndexPath;
+@property (nonatomic) BOOL selectionFollowsFocus;
+@property (nonatomic) BOOL allowsFocus;
+@property (nonatomic) BOOL allowsFocusDuringEditing;
+@property (nonatomic) UITableViewContentHuggingElements contentHuggingElements;
+@end
+
 @interface UITableViewController : UIViewController <UITableViewDelegate, UITableViewDataSource>
 - (instancetype)initWithStyle:(UITableViewStyle)style;
 @property (null_resettable, nonatomic, strong) UITableView *tableView;
@@ -239,8 +374,7 @@ UIKIT_EXTERN NSNotificationName const UITableViewSelectionDidChangeNotification;
 @property (nullable, nonatomic, strong) UIRefreshControl *refreshControl;
 @end
 
-/* The swipe action model.  No swipe is recognized yet: a table view keeps the
- * delegate's configuration unused. */
+/* Swipe actions: a horizontal drag or scroll over a row reveals them. */
 typedef NS_ENUM(NSInteger, UIContextualActionStyle) {
 	UIContextualActionStyleNormal,
 	UIContextualActionStyleDestructive,

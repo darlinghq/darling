@@ -28,6 +28,7 @@
 
 @synthesize scrollDirection = _scrollDirection;
 @synthesize interSectionSpacing = _interSectionSpacing;
+@synthesize contentInsetsReference = _contentInsetsReference;
 @synthesize boundarySupplementaryItems = _boundarySupplementaryItems;
 
 - (instancetype)init
@@ -42,6 +43,7 @@
 	UICollectionViewCompositionalLayoutConfiguration *copy = [[[self class] allocWithZone:zone] init];
 	copy.scrollDirection = _scrollDirection;
 	copy.interSectionSpacing = _interSectionSpacing;
+	copy.contentInsetsReference = _contentInsetsReference;
 	copy.boundarySupplementaryItems = _boundarySupplementaryItems;
 	return copy;
 }
@@ -306,6 +308,22 @@ static BOOL isLeadingBoundary(NSRectAlignment alignment, BOOL vertical)
 		state->list = _UIKitListConfigurationOfSection(section);
 		[_states addObject:state];
 		NSDirectionalEdgeInsets margins = [section contentInsets];
+		UIContentInsetsReference reference = [section contentInsetsReference];
+		if (reference == UIContentInsetsReferenceAutomatic)
+			reference = [_configuration contentInsetsReference];
+		/* The referenced edges of the view add to the section's insets across the scrolling axis. */
+		UIEdgeInsets referenced = UIEdgeInsetsZero;
+		if (reference == UIContentInsetsReferenceSafeArea)
+			referenced = [[self collectionView] safeAreaInsets];
+		else if (reference == UIContentInsetsReferenceLayoutMargins)
+			referenced = [[self collectionView] layoutMargins];
+		if (vertical) {
+			margins.leading += referenced.left;
+			margins.trailing += referenced.right;
+		} else {
+			margins.top += referenced.top;
+			margins.bottom += referenced.bottom;
+		}
 		CGSize inner = CGSizeMake(container.width - (vertical ? margins.leading + margins.trailing : 0),
 		                          container.height - (vertical ? 0 : margins.top + margins.bottom));
 		CGFloat start = main;

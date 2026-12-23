@@ -79,10 +79,16 @@ add_framework(UIKitCore
         src/UICollectionViewCompositionalLayout.m
         src/UIDiffableDataSource.m
         src/UICellAccessory.m
+        src/UICollectionLayoutSectionProperties.m
         src/UIViewConfigurationState.m
         src/UICellConfiguration.m
         src/UICollectionLayoutList.m
         src/NSDiffableDataSourceSectionSnapshot.m
+        src/UIKitSwipeActions.m
+        src/UIKitListDragDrop.m
+        src/UITableView+Lists.m
+        src/UICollectionView+Lists.m
+        src/UICollectionViewLayout+Lists.m
         src/UIListContent.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
