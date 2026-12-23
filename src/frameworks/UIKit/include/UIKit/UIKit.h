@@ -56,5 +56,7 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/NSStringDrawing.h>
+#import <UIKit/UIFontTextStyle.h>
 
 #endif /* UIKIT_UIKIT_H */
