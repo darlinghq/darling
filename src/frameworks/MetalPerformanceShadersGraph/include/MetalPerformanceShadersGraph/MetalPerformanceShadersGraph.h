@@ -32,5 +32,9 @@
 #import <MetalPerformanceShadersGraph/MPSGraphReductionOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphMatrixMultiplicationOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphTensorShapeOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphActivationOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphLossOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphOptimizerOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphAutomaticDifferentiation.h>
 
 #endif /* _METALPERFORMANCESHADERSGRAPH_H_ */
