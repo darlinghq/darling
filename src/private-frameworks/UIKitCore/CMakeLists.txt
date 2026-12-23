@@ -46,6 +46,9 @@ add_framework(UIKitCore
         src/UIPresentationController.m
         src/UIViewControllerPresentation.m
         src/UIBarItems.m
+        src/UIBarAppearance.m
+        src/UIBarItemAdditions.m
+        src/UINavigationController+Gestures.m
         src/UIBars.m
         src/UIViewControllerItems.m
         src/UIViewControllerAdditions.m

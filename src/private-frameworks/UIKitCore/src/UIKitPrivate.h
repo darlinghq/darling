@@ -176,6 +176,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
 @end
 
+@interface UINavigationController (UIKitCoreBarClasses)
+- (void)_setBarClass:(nullable Class)barClass toolbarClass:(nullable Class)toolbarClass;
+@end
+
 @interface UIAlertController (UIKitCoreLegacyAlert)
 - (void)_setTextFields:(nullable NSArray *)fields;
 @end

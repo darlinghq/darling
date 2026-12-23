@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitPrivate.h"
+#import "UIKitBarsPrivate.h"
 
 // Read from a Mac Catalyst process on macOS 27.3.
 const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
@@ -30,6 +30,8 @@ static const CGFloat barHeight = 44;
 	UINavigationBar *_navigationBar;
 	UIToolbar *_toolbar;
 	_UITransition *_transition;
+	Class _barClass;
+	Class _toolbarClass;
 }
 
 @synthesize delegate = _delegate;
@@ -77,7 +79,7 @@ static const CGFloat barHeight = 44;
 - (UINavigationBar *)navigationBar
 {
 	if (_navigationBar == nil) {
-		_navigationBar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
+		_navigationBar = [[_barClass ?: [UINavigationBar class] alloc] initWithFrame:CGRectZero];
 		[_navigationBar setDelegate:self];
 		[_navigationBar setHidden:_navigationBarHidden];
 	}
@@ -87,10 +89,22 @@ static const CGFloat barHeight = 44;
 - (UIToolbar *)toolbar
 {
 	if (_toolbar == nil) {
-		_toolbar = [[UIToolbar alloc] initWithFrame:CGRectZero];
+		_toolbar = [[_toolbarClass ?: [UIToolbar class] alloc] initWithFrame:CGRectZero];
 		[_toolbar setHidden:!_toolbarShown];
 	}
 	return _toolbar;
+}
+
+- (void)_setBarClass:(Class)barClass toolbarClass:(Class)toolbarClass
+{
+	_barClass = barClass;
+	_toolbarClass = toolbarClass;
+}
+
+/* Large titles, prompts and search bars make the bar taller. */
+- (CGFloat)_navigationBarHeight
+{
+	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
 /* The top controller's view fills what the bars leave. */
@@ -98,8 +112,9 @@ static const CGFloat barHeight = 44;
 {
 	CGRect frame = [[self view] bounds];
 	if (!_navigationBarHidden) {
-		frame.origin.y += barHeight;
-		frame.size.height -= barHeight;
+		CGFloat height = [self _navigationBarHeight];
+		frame.origin.y += height;
+		frame.size.height -= height;
 	}
 	if (_toolbarShown)
 		frame.size.height -= barHeight;
@@ -112,7 +127,7 @@ static const CGFloat barHeight = 44;
 	if (![self isViewLoaded])
 		return;
 	CGRect bounds = [[self view] bounds];
-	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, barHeight)];
+	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, [self _navigationBarHeight])];
 	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - barHeight, bounds.size.width, barHeight)];
 	if (_transition == nil)
 		[[[self topViewController] viewIfLoaded] setFrame:[self _contentFrame]];
