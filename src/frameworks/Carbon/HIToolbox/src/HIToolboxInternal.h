@@ -198,6 +198,7 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop), and takes what the program wrote
 // into the screen's block into the windows. Says whether the screen was painted again or the program had written into it.
 Boolean _HIClassicScreenCheck(void);
+void _HIClassicScreenPoll(void);
 // Only the first part of that: paints the screen again when its pixels changed under the Window Manager (SetDepth), without taking the
 // program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
 // to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.

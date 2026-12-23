@@ -291,8 +291,29 @@ static short clampShort(int v)
 	return v < -32768 ? -32768 : (v > 32767 ? 32767 : (short) v);
 }
 
-// The page of every draw routine says it draws only an active or an inactive element, and does not name the error
-// for another state (GUESS C126: paramErr).
+// The pages say the draw routines take only an active or an inactive element; macOS takes more states.
+// QUIRK: states 0, 7 and 8 (inactive, unavailable, unavailable inactive) give the inactive look and every other value
+// the active one, with noErr; some calls differ (below). Black-box observation on Mac OS X 10.14.4 (i386, tier 2): the
+// status of each call for states 0 to 10, 100 and above, and which states draw the same pixels.
+// Test: tests/src/hitheme_appearance_draw.c
+static ThemeDrawState activeOrInactive(ThemeDrawState state)
+{
+	return state == kThemeStateInactive || state == kThemeStateUnavailable || state == kThemeStateUnavailableInactive
+		? kThemeStateInactive : kThemeStateActive;
+}
+
+// QUIRK: the edit text frame, the generic well and the popup arrow draw nothing when pressed (2), pressed down (3) or
+// under the pointer (6), and return noErr. Evidence and test as for activeOrInactive().
+static Boolean isBlankState(ThemeDrawState state)
+{
+	return state == kThemeStatePressed || state == kThemeStatePressedDown || state == kThemeStateRollover;
+}
+
+static OSStatus drawNothing(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
+{
+	return noErr;
+}
+
 static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t flag, int margin, DrawProc draw)
 {
 	if (rect == NULL || rect->right < rect->left || rect->bottom < rect->top)
@@ -318,7 +339,7 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t fla
 			GetPortClipRegion(port, clip);
 			SectRgn(visible, clip, clip);
 			CGContextSaveGState(context);
-			CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+			CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
 			CGContextScaleCTM(context, 1, -1);
 			CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
 			if (clipToRegion(context, clip, part, box, area))
@@ -416,7 +437,7 @@ static OSStatus drawListViewHeader(CGContextRef context, CGRect r, ThemeDrawStat
 
 static OSStatus drawPlacard(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
-	HIThemePlacardDrawInfo info = { 0, state };
+	HIThemePlacardDrawInfo info = { 0, flag ? kThemeStatePressed : state };
 	return HIThemeDrawPlacard(&r, &info, context, kHIThemeOrientationNormal);
 }
 
@@ -574,12 +595,12 @@ static OSStatus drawFocus(CGContextRef context, CGRect r, ThemeDrawState state, 
 
 OSStatus DrawThemeEditTextFrame(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 2, drawEditText);
+	return drawInPort(inRect, activeOrInactive(inState), false, 2, isBlankState(inState) ? drawNothing : drawEditText);
 }
 
 OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 2, drawListBox);
+	return drawInPort(inRect, activeOrInactive(inState), false, 2, drawListBox);
 }
 
 OSStatus DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus)
@@ -589,7 +610,7 @@ OSStatus DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus)
 
 OSStatus DrawThemeGenericWell(const Rect *inRect, ThemeDrawState inState, Boolean inFillCenter)
 {
-	return drawInPort(inRect, inState, inFillCenter, 0, drawWell);
+	return drawInPort(inRect, activeOrInactive(inState), inFillCenter, 0, isBlankState(inState) ? drawNothing : drawWell);
 }
 
 OSStatus DrawThemeModelessDialogFrame(const Rect *inRect, ThemeDrawState inState)
@@ -599,32 +620,35 @@ OSStatus DrawThemeModelessDialogFrame(const Rect *inRect, ThemeDrawState inState
 
 OSStatus DrawThemePrimaryGroup(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawPrimary);
+	return drawInPort(inRect, activeOrInactive(inState), false, 0, drawPrimary);
 }
 
 OSStatus DrawThemeSecondaryGroup(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawSecondary);
+	return drawInPort(inRect, activeOrInactive(inState), false, 0, drawSecondary);
 }
 
 OSStatus DrawThemeSeparator(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawSeparator);
+	return drawInPort(inRect, activeOrInactive(inState), false, 0, drawSeparator);
 }
 
 OSStatus DrawThemeWindowHeader(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawWindowHeader);
+	return drawInPort(inRect, activeOrInactive(inState), false, 0, drawWindowHeader);
 }
 
 OSStatus DrawThemeWindowListViewHeader(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawListViewHeader);
+	return drawInPort(inRect, activeOrInactive(inState), false, 0, drawListViewHeader);
 }
 
+// QUIRK: the placard looks pressed for states 2 and 3 and the same for every other one, inactive included.
+// Evidence and test as for activeOrInactive().
 OSStatus DrawThemePlacard(const Rect *inRect, ThemeDrawState inState)
 {
-	return drawInPort(inRect, inState, false, 0, drawPlacard);
+	Boolean pressed = inState == kThemeStatePressed || inState == kThemeStatePressedDown;
+	return drawInPort(inRect, kThemeStateActive, pressed, 0, drawPlacard);
 }
 
 // The page prints no height: the optimal one is the one the menu bar is laid out with, whether it is shown or not
@@ -643,38 +667,39 @@ static OSStatus drawMenuBar(CGContextRef context, CGRect r, ThemeDrawState state
 	return HIThemeDrawMenuBarBackground(&r, &info, context, kHIThemeOrientationNormal);
 }
 
-// The rectangle is in global coordinates (the page); only normal (0) and selected (1) are legacy states, and the
-// attribute the reference defines is the square bit (the page of the call says "reserved, pass 0": GUESS C130)
+// QUIRK: every state but normal (0) looks selected. Black-box observation on Mac OS X 10.14.4 (i386, tier 2): no state
+// is refused. Test: tests/src/hitheme_appearance_menu.c
+// QUIRK: the rectangle is in the current port's coordinates, not in global ones as the reference says. Observed
+// black-box on Mac OS X 10.14.4 (i386, tier 2) in a window port away from the screen's corner and in an offscreen world
+// with its origin moved; DrawThemeMenuTitle does the same. Test: tests/src/hitheme_appearance_menu.c. The attributes
+// the reference reserves are not checked, as on 10.14.4; the square bit of its constants page is passed on (GUESS C130)
 OSStatus DrawThemeMenuBarBackground(const Rect *inBounds, ThemeMenuBarState inState, UInt32 inAttributes)
 {
-	if (inBounds == NULL || (inAttributes & ~(UInt32) kThemeMenuSquareMenuBar) != 0)
+	if (inBounds == NULL)
 		return paramErr;
-	GrafPtr port;
-	GetPort(&port);
-	if (port == NULL)
-		return paramErr;
-	Rect local = *inBounds;
-	QDGlobalToLocalRect(port, &local);
-	return drawInPort(&local, inState, inAttributes, 0, drawMenuBar);
+	return drawInPort(inBounds, inState == kThemeMenuBarNormal ? kThemeStateInactive : kThemeStateActive,
+		inAttributes & kThemeMenuSquareMenuBar, 0, drawMenuBar);
 }
 
-// HITheme's menu background reaches 4 above and below the menu rectangle it is given; the page says the background is
-// drawn in the rectangle, which should contain the whole menu, so the theme gets the rectangle less that margin
+// HITheme's menu background reaches this far above and below the menu rectangle it is given
+enum { kMenuBackgroundMargin = 4 };
+
 static OSStatus drawMenuBackground(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t menuType)
 {
 	HIThemeMenuDrawInfo info;
 	memset(&info, 0, sizeof(info));
 	info.menuType = (ThemeMenuType) menuType;
-	CGFloat inner = r.size.height > 8 ? r.size.height - 8 : 0;
-	CGRect menu = CGRectMake(r.origin.x, r.origin.y + (r.size.height - inner) / 2, r.size.width, inner);
-	return HIThemeDrawMenuBackground(&menu, &info, context, kHIThemeOrientationNormal);
+	return HIThemeDrawMenuBackground(&r, &info, context, kHIThemeOrientationNormal);
 }
 
+// QUIRK: the background reaches 4 above and below the menu rectangle, although the reference says it is drawn in the
+// rectangle. Black-box observation on Mac OS X 10.14.4 (i386, tier 2): pixels and region of rectangles of several
+// heights. Test: tests/src/hitheme_appearance_region.c
 OSStatus DrawThemeMenuBackground(const Rect *inMenuRect, ThemeMenuType inMenuType)
 {
 	if (inMenuType != kThemeMenuTypePullDown && inMenuType != kThemeMenuTypePopUp && inMenuType != kThemeMenuTypeHierarchical)
 		return paramErr;
-	return drawInPort(inMenuRect, kThemeStateActive, inMenuType, 0, drawMenuBackground);
+	return drawInPort(inMenuRect, kThemeStateActive, inMenuType, kMenuBackgroundMargin, drawMenuBackground);
 }
 
 // The rectangle should be as high as GetThemeMenuSeparatorHeight says; the line is drawn in the middle of whatever is given
@@ -747,14 +772,17 @@ OSStatus DrawThemeFocusRegion(RgnHandle inRegion, Boolean inHasFocus)
 	return drawInPort(&bounds, kThemeStateActive, (uintptr_t) &focus, 3, drawFocusRegion);
 }
 
-// The region DrawThemeMenuBackground fills: the rectangle, in the caller's coordinates (GUESS C133)
+// The region DrawThemeMenuBackground fills, in the caller's coordinates (GUESS C133): the rectangle and the margin
+// above and below it (QUIRK, as for DrawThemeMenuBackground)
 OSStatus GetThemeMenuBackgroundRegion(const Rect *inMenuRect, ThemeMenuType inMenuType, RgnHandle outRegion)
 {
 	if (inMenuRect == NULL || outRegion == NULL || inMenuRect->right < inMenuRect->left || inMenuRect->bottom < inMenuRect->top)
 		return paramErr;
 	if (inMenuType != kThemeMenuTypePullDown && inMenuType != kThemeMenuTypePopUp && inMenuType != kThemeMenuTypeHierarchical)
 		return paramErr;
-	RectRgn(outRegion, inMenuRect);
+	Rect filled = { clampShort(inMenuRect->top - kMenuBackgroundMargin), inMenuRect->left,
+		clampShort(inMenuRect->bottom + kMenuBackgroundMargin), inMenuRect->right };
+	RectRgn(outRegion, &filled);
 	return noErr;
 }
 
@@ -775,11 +803,11 @@ static OSStatus themeMenuState(ThemeMenuState in, ThemeMenuState *out)
 typedef void (*MenuContentProc)(const Rect *inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData);
 
 // Calls the program's drawing function as its page says: the rectangle it draws in, the port's depth, whether that is a
-// color device, the caller's data; the port's clip is the content rectangle less what the port clips already, and the
+// color device, the caller's data; the port's clip is left as it is, or held to the rectangle given for it, and the
 // text color is the theme's for the state, in the port's depth (mode srcOr). The port, the clip, the color and the mode
 // are put back after it. The UPP goes through _MixedModeCallableProc first: a PEF program gives a transition vector,
 // which a direct call cannot run.
-static OSStatus callContentProc(MenuContentProc proc, Rect content, ThemeTextColor color, UInt32 data)
+static OSStatus callContentProc(MenuContentProc proc, Rect content, const Rect *clip, ThemeTextColor color, UInt32 data)
 {
 	GrafPtr port;
 	GetPort(&port);
@@ -795,9 +823,12 @@ static OSStatus callContentProc(MenuContentProc proc, Rect content, ThemeTextCol
 		short mode = GetPortTextMode(port);
 		GetForeColor(&fore);
 		GetClip(oldClip);
-		RectRgn(newClip, &content);
-		SectRgn(newClip, oldClip, newClip);
-		SetClip(newClip);
+		if (clip != NULL)
+		{
+			RectRgn(newClip, clip);
+			SectRgn(newClip, oldClip, newClip);
+			SetClip(newClip);
+		}
 		status = SetThemeTextColor(color, depth, isColor);
 		if (status == noErr)
 		{
@@ -825,23 +856,28 @@ struct MenuTitle
 static OSStatus drawMenuTitle(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
 {
 	const struct MenuTitle *t = (const struct MenuTitle *) arg;
+	CGRect title = CGRectMake(t->title.left, t->title.top, t->title.right - t->title.left, t->title.bottom - t->title.top);
+	// Only the title's part of the bar is drawn: the bar and the other titles stay as they are
 	HIThemeMenuBarDrawInfo bar = { 0, kThemeMenuBarNormal, 0 };
-	OSStatus status = HIThemeDrawMenuBarBackground(&r, &bar, context, kHIThemeOrientationNormal);
+	OSStatus status = HIThemeDrawMenuBarBackground(&title, &bar, context, kHIThemeOrientationNormal);
 	if (status != noErr)
 		return status;
-	CGRect title = CGRectMake(t->title.left, t->title.top, t->title.right - t->title.left, t->title.bottom - t->title.top);
 	HIThemeMenuTitleDrawInfo info = { 0, t->state, 0, 0 };
 	return HIThemeDrawMenuTitle(&r, &title, &info, context, kHIThemeOrientationNormal, NULL);
 }
 
-// Both rectangles are in global coordinates, as the menu bar's is for DrawThemeMenuBarBackground, and the title's top
-// and bottom must be the bar's (the page). The bar is drawn, then the title's background, then the program's function
-// in the title less its padding, if there is one. A title with no content to draw in does not call it (GUESS C134).
+// Both rectangles are in the port's coordinates, as the menu bar's is for DrawThemeMenuBarBackground, and the title's top
+// and bottom must be the bar's (the page). The bar and title backgrounds are drawn in the title rectangle, then the
+// program's function is called with the title less its padding, if there is one. A title with no content to draw in
+// does not call it (GUESS C134).
+// QUIRK: nothing outside the title rectangle is drawn, the function's clip is not narrowed, and the attributes 0 to 3
+// are taken, bit 0 asking for the squished padding. Black-box observation on Mac OS X 10.14.4 (i386, tier 2).
+// Test: tests/src/hitheme_appearance_menucb.c
 OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, ThemeMenuState inState,
 	UInt32 inAttributes, MenuTitleDrawingUPP inTitleProc, UInt32 inTitleData)
 {
 	ThemeMenuState state;
-	if (inMenuBarRect == NULL || inTitleRect == NULL || inAttributes != 0 || themeMenuState(inState, &state) != noErr)
+	if (inMenuBarRect == NULL || inTitleRect == NULL || inAttributes > 3 || themeMenuState(inState, &state) != noErr)
 		return paramErr;
 	if (inTitleRect->top != inMenuBarRect->top || inTitleRect->bottom != inMenuBarRect->bottom)
 		return paramErr;
@@ -849,24 +885,18 @@ OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, 
 	GetPort(&port);
 	if (port == NULL)
 		return paramErr;
-	Rect bar = *inMenuBarRect;
 	struct MenuTitle title = { *inTitleRect, state };
-	QDGlobalToLocalRect(port, &bar);
-	QDGlobalToLocalRect(port, &title.title);
-	OSStatus status = drawInPort(&bar, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
+	OSStatus status = drawInPort(inMenuBarRect, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
 	// A port with no Quartz context (cDepthErr) cannot show the background, but the program's text must still be drawn,
 	// so the function is called and the depth status is returned after it (GUESS C126)
 	if ((status != noErr && status != cDepthErr) || inTitleProc == NULL)
 		return status;
-	SInt16 extra;
-	OSStatus extraStatus = GetThemeMenuTitleExtra(&extra, false);
-	if (extraStatus != noErr)
-		return extraStatus;
-	Rect content = { title.title.top, (short) (title.title.left + extra / 2), title.title.bottom, (short) (title.title.right - extra / 2) };
+	short inset = (short) _HIThemeMenuTitleLabelInset((inAttributes & 1) != 0);
+	Rect content = { title.title.top, (short) (title.title.left + inset), title.title.bottom, (short) (title.title.right - inset) };
 	if (content.right <= content.left)
 		return status;
 	static const ThemeTextColor colors[] = { kThemeTextColorRootMenuActive, kThemeTextColorRootMenuSelected, kThemeTextColorRootMenuDisabled };
-	OSStatus called = callContentProc(inTitleProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
+	OSStatus called = callContentProc(inTitleProc, content, NULL, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
 	return called != noErr ? called : status;
 }
 
@@ -886,35 +916,40 @@ static OSStatus drawMenuItem(CGContextRef context, CGRect r, ThemeDrawState stat
 }
 
 // Both rectangles are in the port's coordinates. The item's background (and the arrow of a hierarchical item) is drawn
-// in the item rectangle, then the program's function is called in the item less GetThemeMenuItemExtra's padding,
-// unless it is NIL or the item is a scroll arrow, which has no content (the page says to pass NIL). The page gives the
-// padding only as a total (of the top and bottom, of the left and right): the height is taken half from each side, the
-// whole width from the right, as the theme's width is the room of the submenu arrow there. The virtual top and bottom of the menu say where a scrolled menu really ends,
-// which the theme's flat items do not show (GUESS C134).
+// in the item rectangle, then the program's function, if there is one, is called in the item less
+// GetThemeMenuItemExtra's padding (for a scroll arrow too, although the page says to pass NIL there). The width is taken
+// from the right, the room of the submenu arrow. The virtual top and bottom of the menu say where a scrolled menu really
+// ends, which the theme's flat items do not show (GUESS C134).
+// QUIRK: the content starts at the item's top and ends 2 above its bottom, although the page's padding reads as one
+// point on each side. An item with an icon starts 1 below its top and ends 2 above its bottom, 3 when it is higher than
+// 20. The function's clip is the item rectangle, not the content. The type is judged by its low byte, so the position
+// and background bits are taken. Black-box observation on Mac OS X 10.14.4 (i386, tier 2): the rectangle passed to the
+// function for heights 0 to 40. Test: tests/src/hitheme_appearance_menucb.c
 OSStatus DrawThemeMenuItem(const Rect *inMenuRect, const Rect *inItemRect, SInt16 inVirtualMenuTop,
 	SInt16 inVirtualMenuBottom, ThemeMenuState inState, ThemeMenuItemType inItemType, MenuItemDrawingUPP inDrawProc,
 	UInt32 inUserData)
 {
 	ThemeMenuState state;
-	if (inMenuRect == NULL || inItemRect == NULL || inItemType > kThemeMenuItemScrollDownArrow ||
+	if (inMenuRect == NULL || inItemRect == NULL || (inItemType & 0xff) > kThemeMenuItemScrollDownArrow ||
 		themeMenuState(inState, &state) != noErr)
 		return paramErr;
 	struct MenuItem item = { *inMenuRect, state, inItemType };
 	OSStatus status = drawInPort(inItemRect, kThemeStateActive, (uintptr_t) &item, 0, drawMenuItem);
 	// As for the title: with no Quartz context the function is still called and cDepthErr comes back after it (GUESS C126)
-	if ((status != noErr && status != cDepthErr) || inDrawProc == NULL || inItemType == kThemeMenuItemScrollUpArrow ||
-		inItemType == kThemeMenuItemScrollDownArrow)
+	if ((status != noErr && status != cDepthErr) || inDrawProc == NULL)
 		return status;
 	SInt16 extraHeight, extraWidth;
 	OSStatus extraStatus = GetThemeMenuItemExtra(inItemType, &extraHeight, &extraWidth);
 	if (extraStatus != noErr)
 		return extraStatus;
-	Rect content = { (short) (inItemRect->top + extraHeight / 2), inItemRect->left, (short) (inItemRect->bottom - extraHeight / 2),
+	Boolean icon = (inItemType & kThemeMenuItemHasIcon) != 0;
+	int bottom = icon && inItemRect->bottom - inItemRect->top > 20 ? 3 : 2;
+	Rect content = { (short) (inItemRect->top + (icon ? 1 : 0)), inItemRect->left, (short) (inItemRect->bottom - bottom),
 		(short) (inItemRect->right - extraWidth) };
 	if (content.right <= content.left || content.bottom <= content.top)
 		return status;
 	static const ThemeTextColor colors[] = { kThemeTextColorMenuItemActive, kThemeTextColorMenuItemSelected, kThemeTextColorMenuItemDisabled };
-	OSStatus called = callContentProc(inDrawProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inUserData);
+	OSStatus called = callContentProc(inDrawProc, content, inItemRect, colors[state == kThemeMenuDisabled ? 2 : state], inUserData);
 	return called != noErr ? called : status;
 }
 
@@ -1071,8 +1106,7 @@ OSStatus DrawThemeTextBox(CFStringRef inString, ThemeFontID inFontID, ThemeDrawS
 			{
 				Rect bounds;
 				GetPortBounds(port, &bounds);
-				box.origin.x -= bounds.left;
-				box.origin.y = bounds.bottom - inBoundingBox->bottom;
+				box.origin.y = (bounds.bottom - bounds.top) - inBoundingBox->bottom;
 			}
 		}
 		status = _HIThemeDrawTextBoxWithColor(inString, &box, &info, inContext, orientation, NULL, wrap);
@@ -1102,7 +1136,7 @@ OSStatus DrawThemeTextBox(CFStringRef inString, ThemeFontID inFontID, ThemeDrawS
 				GetPortClipRegion(port, clip);
 				SectRgn(visible, clip, clip);
 				CGContextSaveGState(context);
-				CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+				CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
 				CGContextScaleCTM(context, 1, -1);
 				status = noErr;
 				if (clipToRegion(context, clip, part, scratch, *inBoundingBox))
@@ -1335,8 +1369,12 @@ static OSStatus drawTabPane(CGContextRef context, CGRect r, ThemeDrawState state
 	return HIThemeDrawTabPane(&r, &info, context, kHIThemeOrientationNormal);
 }
 
+// QUIRK: the tab pane takes the rollover and unavailable states (6 to 8) as inactive, and refuses 2 to 5 and above 8.
+// Black-box observation on Mac OS X 10.14.4 (i386, tier 2). Test: tests/src/hitheme_theme_calls.c
 OSStatus DrawThemeTabPane(const Rect *inRect, ThemeDrawState inState)
 {
+	if (inState == kThemeStateRollover || inState == kThemeStateUnavailable || inState == kThemeStateUnavailableInactive)
+		inState = kThemeStateInactive;
 	return drawInPort(inRect, inState, false, 0, drawTabPane);
 }
 
@@ -1371,9 +1409,9 @@ OSStatus DrawThemePopupArrow(const Rect *bounds, ThemeArrowOrientation orientati
 		if (status != noErr)
 			return status;
 	}
-	struct ArrowDraw arrow = { { 0, state, orientation, size } };
+	struct ArrowDraw arrow = { { 0, activeOrInactive(state), orientation, size } };
 	// The arrow is placed at the top left corner and may be larger than the rectangle
-	return drawInPort(bounds, kThemeStateActive, (uintptr_t) &arrow, 9, drawArrow);
+	return drawInPort(bounds, kThemeStateActive, (uintptr_t) &arrow, 9, isBlankState(state) ? drawNothing : drawArrow);
 }
 
 static OSStatus drawChasing(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t index)
@@ -1385,7 +1423,7 @@ static OSStatus drawChasing(CGContextRef context, CGRect r, ThemeDrawState state
 OSStatus DrawThemeChasingArrows(const Rect *bounds, UInt32 index, ThemeDrawState state, ThemeEraseUPP eraseProc,
 	UInt32 eraseData)
 {
-	if (bounds == NULL || (state != kThemeStateActive && state != kThemeStateInactive))
+	if (bounds == NULL)
 		return paramErr;
 	if (eraseProc != NULL)
 	{
@@ -1393,7 +1431,7 @@ OSStatus DrawThemeChasingArrows(const Rect *bounds, UInt32 index, ThemeDrawState
 		if (status != noErr)
 			return status;
 	}
-	return drawInPort(bounds, state, index, 0, drawChasing);
+	return drawInPort(bounds, activeOrInactive(state), index, 0, drawChasing);
 }
 
 static HIThemeTrackDrawInfo trackInfo(const ThemeTrackDrawInfo *in)
@@ -1618,7 +1656,10 @@ OSStatus DrawThemeWindowFrame(ThemeWindowType flavor, const Rect *contRect, Them
 	if (attributes & kThemeWindowHasFullZoom)
 		window.widgets[window.widgetCount++] = kThemeWidgetZoomBox;
 	// The margin covers the title bar and the sides of every window type
-	OSStatus status = drawInPort(contRect, state, (uintptr_t) &window, 24, drawWindowFrame);
+	// QUIRK: only the active state looks active; no state is refused. Black-box observation on Mac OS X 10.14.4
+	// (i386, tier 2). Test: tests/src/hitheme_appearance_draw.c
+	window.info.state = state == kThemeStateActive ? kThemeStateActive : kThemeStateInactive;
+	OSStatus status = drawInPort(contRect, window.info.state, (uintptr_t) &window, 24, drawWindowFrame);
 	if ((status != noErr && status != cDepthErr) || titleProc == NULL || !(attributes & kThemeWindowHasTitleText) ||
 		window.title.size.width <= 0 || window.title.size.height <= 0)
 		return status;
@@ -1647,13 +1688,20 @@ static OSStatus drawWidget(CGContextRef context, CGRect r, ThemeDrawState state,
 	return drawWindowWidget(context, r, &draw->window, draw->widget, draw->state);
 }
 
-// The state is that of the widget: an inactive one is in an inactive window (the reference)
+// The state is that of the widget: an inactive one is in an inactive window (the reference). No state is refused, as
+// observed on Mac OS X 10.14.4 (QUIRK, tier 2; test: tests/src/hitheme_appearance_draw.c): 0 and 8 look inactive, 2 and
+// 3 pressed, 6 and 7 as HITheme shows them, and every other value active
 OSStatus DrawThemeTitleBarWidget(ThemeWindowType flavor, const Rect *contRect, ThemeDrawState state,
 	const ThemeWindowMetrics *metrics, ThemeWindowAttributes attributes, ThemeTitleBarWidget widget)
 {
-	if (contRect == NULL || metrics == NULL || (state != kThemeStateActive && state != kThemeStateInactive &&
-		state != kThemeStatePressed))
+	if (contRect == NULL || metrics == NULL)
 		return paramErr;
+	if (state == kThemeStateUnavailableInactive)
+		state = kThemeStateInactive;
+	else if (state == kThemeStatePressedDown)
+		state = kThemeStatePressed;
+	else if (state > kThemeStateUnavailableInactive || state == 4 || state == 5)
+		state = kThemeStateActive;
 	struct WidgetDraw draw = { windowInfo(flavor, state == kThemeStateInactive ? kThemeStateInactive : kThemeStateActive,
 		metrics, attributes), widget, state };
 	return drawInPort(contRect, kThemeStateActive, (uintptr_t) &draw, 24, drawWidget);
@@ -1682,8 +1730,11 @@ static OSStatus drawGrow(CGContextRef context, CGRect r, ThemeDrawState state, u
 static OSStatus drawStandaloneGrow(Point origin, ThemeGrowDirection direction, Boolean isSmall, ThemeDrawState state,
 	HIThemeGrowBoxKind kind)
 {
-	if (state != kThemeStateActive && state != kThemeStateInactive)
+	// QUIRK: states 0 to 8 are taken, above that paramErr. Black-box observation on Mac OS X 10.14.4 (i386, tier 2).
+	// Test: tests/src/hitheme_appearance_draw.c
+	if (state > kThemeStateUnavailableInactive)
 		return paramErr;
+	state = activeOrInactive(state);
 	struct GrowDraw grow = { { 0, state, kind, direction, isSmall ? kHIThemeGrowBoxSizeSmall : kHIThemeGrowBoxSizeNormal },
 		{ 0, 0 } };
 	CGRect box;
