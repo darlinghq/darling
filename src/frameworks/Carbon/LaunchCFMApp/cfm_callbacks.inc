@@ -276,6 +276,7 @@
 { "IOHIDDeviceSetValueWithCallback", 0x10u },
 { "IOHIDEventSystemClientRegisterEventCallback", 0x2u },
 { "IOHIDEventSystemClientRegisterEventFilterCallback", 0x2u },
+{ "IOHIDEventSystemClientRegisterEventFilterCallbackWithPriority", 0x4u },
 { "IOHIDEventSystemClientUnregisterEventCallback", 0x2u },
 { "IOHIDEventSystemClientUnregisterEventFilterCallback", 0x2u },
 { "IOHIDManagerRegisterDeviceMatchingCallback", 0x2u },

@@ -9,9 +9,10 @@
  (at your option) any later version.
 */
 
-/* The iOS-facing umbrella.  UIKit here is a source-compatible surface built on
- * Darling's AppKit, not a port of Apple's framework: classes appear as they gain
- * an implementation (see src/frameworks/UIKit/README.md). */
+/* The umbrella header of UIKit.  The classes are implemented in the private
+ * UIKitCore framework, which UIKit re-exports (see
+ * src/frameworks/UIKit/README.md); classes appear as they gain an
+ * implementation. */
 
 #ifndef UIKIT_UIKIT_H
 #define UIKIT_UIKIT_H
@@ -19,7 +20,14 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
+#import <UIKit/UIKitDefines.h>
 #import <UIKit/UIResponder.h>
+#import <UIKit/UIEvent.h>
+#import <UIKit/UITouch.h>
+#import <UIKit/UIKey.h>
+#import <UIKit/UIPress.h>
+#import <UIKit/UIPressesEvent.h>
+#import <UIKit/NSText.h>
 #import <UIKit/UIApplication.h>
 #import <UIKit/UIApplicationDelegate.h>
 #import <UIKit/UIScreen.h>
@@ -29,8 +37,12 @@
 #import <UIKit/UIControl.h>
 #import <UIKit/UIButton.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UINavigationController.h>
+#import <UIKit/UIImageView.h>
+#import <UIKit/UIStackView.h>
 #import <UIKit/UIAlertController.h>
 #import <UIKit/UIWindow.h>
+#import <UIKit/UIScene.h>
 #import <UIKit/UIWindowScene.h>
 #import <UIKit/UIContentSizeCategory.h>
 #import <UIKit/UIPasteboard.h>
@@ -40,6 +52,7 @@
 #import <UIKit/UIGraphicsContext.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UIGraphicsImageContext.h>
+#import <UIKit/UIGraphicsImageRenderer.h>
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>

@@ -298,7 +298,12 @@ static bool recordOf(EventRef event, EventRecord* record)
 		WindowRef window = NULL;
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
-		if (!window || !_HIWindowIsClassic(window))
+		if (!window)
+			return false;
+		bool updates = kind == kEventWindowUpdate || kind == kEventWindowPaint;
+
+		// Activation is reported for a classic window; updates also for the Carbon windows the Event Manager updates
+		if (updates ? !_HIWindowUpdatesThroughEventManager(window) : !_HIWindowIsClassic(window))
 			return false;
 		// A window with a picture of its own is updated by the Window Manager, so the program gets no update event (SetWindowPic)
 		if ((kind == kEventWindowUpdate || kind == kEventWindowPaint) && _HIWindowHasPicture(window))
@@ -448,6 +453,14 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 			// Test: test_menu_key_equivalents in tests/src/classic_event_manager_menu_keys.c
 			if ((theEvent->what == keyDown || theEvent->what == autoKey) && GetEventClass(event) == kEventClassKeyboard &&
 				SendEventToEventTarget(event, GetEventDispatcherTarget()) == noErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
+			// The handlers of a window that is not a classic one have the first say on its update (_HIWindowOfferUpdate)
+			if (theEvent->what == updateEvt && GetEventClass(event) == kEventClassWindow &&
+				!_HIWindowIsClassic((WindowRef) theEvent->message) &&
+				_HIWindowOfferUpdate((WindowRef) theEvent->message, event) != eventNotHandledErr)
 			{
 				ReleaseEvent(event);
 				continue;

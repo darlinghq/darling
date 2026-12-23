@@ -79,11 +79,28 @@ int main(void)
 	assert(emu_arm64_vm_write(&vm, library_name, library.soname, strlen(library.soname) + 1));
 	assert(emu_arm64_vm_write(&vm, function_name, functions[0].name, strlen(functions[0].name) + 1));
 
+	// dlerror(): nothing before a failure, then the failure's message once, in guest memory.
+	assert(!emu_arm64_hostlib_error(&vm));
+	const uintptr_t unknown_name = page + 512;
+	assert(emu_arm64_vm_write(&vm, unknown_name, "libdarling-no-such-library.so.1",
+		sizeof("libdarling-no-such-library.so.1")));
+	assert(!emu_arm64_hostlib_open(&vm, unknown_name));
+	char message[256];
+	uintptr_t error = emu_arm64_hostlib_error(&vm);
+	assert(error && emu_arm64_vm_read_string(&vm, error, message, sizeof(message)) == 0);
+	assert(strstr(message, "libdarling-no-such-library.so.1"));
+	assert(!emu_arm64_hostlib_error(&vm));
+
 	const uintptr_t token = emu_arm64_hostlib_open(&vm, library_name);
 	assert(token);
 	assert(emu_arm64_hostlib_open(&vm, library_name) == token);
+	assert(!emu_arm64_hostlib_error(&vm));
 	assert(!emu_arm64_hostlib_symbol(&vm, 0, function_name));
+	error = emu_arm64_hostlib_error(&vm);
+	assert(error && emu_arm64_vm_read_string(&vm, error, message, sizeof(message)) == 0);
+	assert(strstr(message, functions[0].name));
 	assert(!emu_arm64_hostlib_symbol(&vm, token, 1));
+	assert(emu_arm64_hostlib_error(&vm));
 	const uintptr_t stub = emu_arm64_hostlib_symbol(&vm, token, function_name);
 	assert(stub && emu_arm64_hostlib_symbol(&vm, token, function_name) == stub);
 	assert(emu_arm64_vm_access(&vm, stub, sizeof(uint32_t), PROT_EXEC));

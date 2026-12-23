@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <linux/limits.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +38,7 @@
 #include <sys/sysinfo.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/utsname.h>
 #include <sys/vfs.h>
 #include <unistd.h>
 #if defined(SYS_openat2) && __has_include(<linux/openat2.h>)
@@ -50,8 +52,10 @@
 
 #define BACKEND_LIB "libdarling-dynarmic.so"
 
-// Linux ARM64 HWCAP_FP and HWCAP_ASIMD, matching the commpage baseline.
-#define GUEST_ARM64_HWCAP ((UINT64_C(1) << 0) | (UINT64_C(1) << 1))
+// The Linux ARM64 HWCAP bits of the instructions the translator implements: FP, ASIMD,
+// AES, PMULL, SHA1, SHA2, CRC32 and the ARMv8.1 atomics. The commpage reports the same set.
+#define GUEST_ARM64_HWCAP ((UINT64_C(1) << 0) | (UINT64_C(1) << 1) | (UINT64_C(1) << 3) | \
+	(UINT64_C(1) << 4) | (UINT64_C(1) << 5) | (UINT64_C(1) << 6) | (UINT64_C(1) << 7) | (UINT64_C(1) << 8))
 
 static struct emu_arm64_vm guest_vm = EMU_ARM64_VM_INITIALIZER;
 
@@ -137,9 +141,10 @@ uintptr_t emu_arm64_setup_commpage(void)
 		exit(1);
 	}
 
-	// ARM64 baseline instruction set only. Host x86 feature bits do not
-	// describe what the translator supports.
-	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kCache64 | kUP | (1 << kNumCPUsShift);
+	// What the translator implements (GUEST_ARM64_HWCAP). Host x86 feature
+	// bits do not describe it.
+	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kHasARMv8Crypto | kHasARMv81Atomics |
+		kHasARMv8Crc32 | kCache64 | kUP | (1 << kNumCPUsShift);
 	const uint32_t caps32 = (uint32_t)caps;
 	const uint16_t version = _COMM_PAGE_THIS_VERSION;
 #define FIELD(name) (page + (_COMM_PAGE_##name - _COMM_PAGE64_BASE_ADDRESS))
@@ -451,6 +456,8 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return emu_arm64_hostlib_open(&guest_vm, x[0]);
 	case ELFCALL_INDEX(dlsym):
 		return emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
+	case ELFCALL_INDEX(dlerror):
+		return emu_arm64_hostlib_error(&guest_vm);
 	case ELFCALL_INDEX(dlopen_fatal): {
 		const uintptr_t token = emu_arm64_hostlib_open(&guest_vm, x[0]);
 		if (!token)
@@ -849,13 +856,14 @@ struct arm64_linux_statfs {
 };
 _Static_assert(sizeof(struct arm64_linux_statfs) == 120, "AArch64 statfs layout");
 
-static long file_statfs(int fd, uint64_t dest)
+// fstatfs of fd, or statfs of path when path is not NULL.
+static long file_statfs(int fd, const char* path, uint64_t dest)
 {
 	if (!emu_arm64_vm_access(&guest_vm, dest, sizeof(struct arm64_linux_statfs), PROT_WRITE))
 		return -EFAULT;
 
 	struct statfs info;
-	if (fstatfs(fd, &info) < 0)
+	if ((path ? statfs(path, &info) : fstatfs(fd, &info)) < 0)
 		return -errno;
 
 	const struct arm64_linux_statfs guest = {
@@ -1128,6 +1136,260 @@ static long file_getxattr(const uint64_t* x)
 	return result;
 }
 
+// Copies the guest path at address into a PATH_MAX buffer.
+static int guest_path(uintptr_t address, char* path)
+{
+	return emu_arm64_vm_read_string(&guest_vm, address, path, PATH_MAX);
+}
+
+// The path calls whose arguments are descriptors, flags and modes around one or two
+// paths; both Linux ABIs give the AT_* and RENAME_* flags the same values.
+static long path_call(const uint64_t* x)
+{
+	char path[PATH_MAX], other[PATH_MAX];
+	int error;
+	switch (x[8]) {
+	case 36: // symlinkat(target, newdirfd, linkpath)
+	case 37: // linkat(olddirfd, oldpath, newdirfd, newpath, flags)
+	case 38: // renameat(olddirfd, oldpath, newdirfd, newpath)
+	case 276: { // renameat2(olddirfd, oldpath, newdirfd, newpath, flags)
+		const bool target_first = x[8] == 36;
+		if ((error = guest_path(target_first ? x[0] : x[1], path)) ||
+			(error = guest_path(target_first ? x[2] : x[3], other)))
+			return error;
+		if (x[8] == 36)
+			return io_result(syscall(SYS_symlinkat, path, (int)x[1], other));
+		if (x[8] == 37)
+			return io_result(syscall(SYS_linkat, (int)x[0], path, (int)x[2], other, (int)x[4]));
+		if (x[8] == 38)
+			return io_result(syscall(SYS_renameat, (int)x[0], path, (int)x[2], other));
+		return io_result(syscall(SYS_renameat2, (int)x[0], path, (int)x[2], other, (unsigned int)x[4]));
+	}
+	}
+
+	const uintptr_t address = (x[8] == 39 || x[8] == 43 || x[8] == 45 || x[8] == 49 || x[8] == 51) ? x[0] : x[1];
+	if ((error = guest_path(address, path)))
+		return error;
+	switch (x[8]) {
+	case 33: // mknodat
+		return io_result(syscall(SYS_mknodat, (int)x[0], path, (mode_t)x[2], (dev_t)x[3]));
+	case 34: // mkdirat
+		return io_result(syscall(SYS_mkdirat, (int)x[0], path, (mode_t)x[2]));
+	case 35: // unlinkat
+		return io_result(syscall(SYS_unlinkat, (int)x[0], path, (int)x[2]));
+	case 39: // umount2
+		return io_result(syscall(SYS_umount2, path, (int)x[1]));
+	case 43: // statfs
+		return file_statfs(-1, path, x[1]);
+	case 45: // truncate
+		return io_result(truncate(path, (off_t)x[1]));
+	case 49: // chdir
+		return io_result(chdir(path));
+	case 51: // chroot
+		return io_result(chroot(path));
+	case 53: // fchmodat(dirfd, path, mode): the system call has no flags
+		return io_result(syscall(SYS_fchmodat, (int)x[0], path, (mode_t)x[2]));
+	case 54: // fchownat
+		return io_result(syscall(SYS_fchownat, (int)x[0], path, (uid_t)x[2], (gid_t)x[3], (int)x[4]));
+	default:
+		return -ENOSYS;
+	}
+}
+
+// utimensat(dirfd, path, times, flags): the path may be NULL to name dirfd itself, and
+// times may be NULL for the current time. Both ABIs use two 16-byte timespecs.
+static long file_utimens(const uint64_t* x)
+{
+	char path[PATH_MAX];
+	struct timespec times[2];
+	_Static_assert(sizeof(times) == 32, "Linux LP64 utimensat times");
+	if (x[1]) {
+		const int error = guest_path(x[1], path);
+		if (error)
+			return error;
+	}
+	if (x[2] && !emu_arm64_vm_read(&guest_vm, x[2], times, sizeof(times), false))
+		return -EFAULT;
+	return io_result(syscall(SYS_utimensat, (int)x[0], x[1] ? path : NULL, x[2] ? times : NULL, (int)x[3]));
+}
+
+// nanosleep(request, remaining) and clock_nanosleep(clock, flags, request, remaining).
+static long guest_sleep(const uint64_t* x)
+{
+	const bool clock = x[8] == 115;
+	const uint64_t request = clock ? x[2] : x[0], remaining = clock ? x[3] : x[1];
+	struct timespec wanted, left;
+	if (!emu_arm64_vm_read(&guest_vm, request, &wanted, sizeof(wanted), false))
+		return -EFAULT;
+	if (remaining && !emu_arm64_vm_access(&guest_vm, remaining, sizeof(left), PROT_WRITE))
+		return -EFAULT;
+	long result;
+	if (clock) {
+		// clock_nanosleep returns the error rather than setting errno.
+		result = -clock_nanosleep((clockid_t)x[0], (int)x[1], &wanted, remaining ? &left : NULL);
+	} else
+		result = io_result(nanosleep(&wanted, remaining ? &left : NULL));
+	// The time left is reported for an interrupted relative sleep.
+	if (result == -EINTR && remaining && !(clock && (x[1] & TIMER_ABSTIME)) &&
+		!emu_arm64_vm_write(&guest_vm, remaining, &left, sizeof(left)))
+		return -EFAULT;
+	return result;
+}
+
+// ppoll(fds, nfds, timeout, sigmask, sigsetsize). The pollfd and timespec layouts are the
+// same in both ABIs. A signal mask would have to be applied to the emulated mask of the
+// thread; callers in Darling's libsystem_kernel pass none.
+static long guest_ppoll(const uint64_t* x)
+{
+	if (x[3])
+		return -ENOSYS;
+	struct rlimit limit;
+	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && x[1] > limit.rlim_cur)
+		return -EINVAL;
+	const size_t count = x[1];
+	const size_t size = count * sizeof(struct pollfd);
+	_Static_assert(sizeof(struct pollfd) == 8, "Linux pollfd layout");
+	struct pollfd* fds = count ? malloc(size) : NULL;
+	if (count && !fds)
+		return -ENOMEM;
+	struct timespec timeout;
+	long result;
+	if ((count && !emu_arm64_vm_read(&guest_vm, x[0], fds, size, false)) ||
+		(x[2] && !emu_arm64_vm_read(&guest_vm, x[2], &timeout, sizeof(timeout), false)))
+		result = -EFAULT;
+	else {
+		result = io_result(syscall(SYS_ppoll, fds, count, x[2] ? &timeout : NULL, NULL, 0));
+		// The kernel updates the descriptors' events and the time left.
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[0], fds, result >= 0 ? size : 0},
+			{x[2], &timeout, x[2] ? sizeof(timeout) : 0},
+		};
+		if ((result >= 0 || result == -EINTR) && !emu_arm64_vm_write_outputs(&guest_vm, outputs, 2))
+			result = -EFAULT;
+	}
+	free(fds);
+	return result;
+}
+
+// bind(fd, address, size).
+static long socket_bind(const uint64_t* x)
+{
+	struct sockaddr_storage address;
+	const socklen_t size = (socklen_t)x[2];
+	if (size > sizeof(address))
+		return -EINVAL;
+	if (!emu_arm64_vm_read(&guest_vm, x[1], &address, size, false))
+		return -EFAULT;
+	return io_result(bind((int)x[0], (const struct sockaddr*)&address, size));
+}
+
+// accept, accept4, getsockname and getpeername: an optional address buffer whose size
+// is passed in and returned through a socklen_t.
+static long socket_address_out(const uint64_t* x)
+{
+	struct sockaddr_storage address;
+	socklen_t size = 0;
+	if (x[1]) {
+		if (!emu_arm64_vm_read(&guest_vm, x[2], &size, sizeof(size), false))
+			return -EFAULT;
+		if ((int)size < 0)
+			return -EINVAL;
+		if (!emu_arm64_vm_access(&guest_vm, x[1], size < sizeof(address) ? size : sizeof(address), PROT_WRITE))
+			return -EFAULT;
+	}
+	socklen_t returned = sizeof(address);
+	struct sockaddr* host = x[1] ? (struct sockaddr*)&address : NULL;
+	long result;
+	switch (x[8]) {
+	case 202: // accept
+		result = io_result(accept((int)x[0], host, x[1] ? &returned : NULL));
+		break;
+	case 242: // accept4: SOCK_NONBLOCK and SOCK_CLOEXEC have the same values in both ABIs
+		result = io_result(accept4((int)x[0], host, x[1] ? &returned : NULL, (int)x[3]));
+		break;
+	case 204: // getsockname
+		result = io_result(getsockname((int)x[0], host, &returned));
+		break;
+	default: // 205, getpeername
+		result = io_result(getpeername((int)x[0], host, &returned));
+		break;
+	}
+	if (result < 0 || !x[1])
+		return result;
+	// The address is truncated to the guest's buffer; the full size is reported.
+	const struct emu_arm64_vm_output outputs[] = {
+		{x[1], &address, returned < size ? returned : size},
+		{x[2], &returned, sizeof(returned)},
+	};
+	if (!emu_arm64_vm_write_outputs(&guest_vm, outputs, 2)) {
+		if (x[8] == 202 || x[8] == 242)
+			close((int)result);
+		return -EFAULT;
+	}
+	return result;
+}
+
+// setsockopt(fd, level, name, value, size) and getsockopt(fd, level, name, value, &size).
+// The option values are plain integers and structures of the same layout in both LP64
+// ABIs, so the bytes are passed through.
+static long socket_option(const uint64_t* x, bool get)
+{
+	unsigned char value[512];
+	socklen_t size;
+	if (get) {
+		if (!emu_arm64_vm_read(&guest_vm, x[4], &size, sizeof(size), false))
+			return -EFAULT;
+		if ((int)size < 0)
+			return -EINVAL;
+		if (size > sizeof(value))
+			size = sizeof(value);
+		long result = io_result(getsockopt((int)x[0], (int)x[1], (int)x[2], value, &size));
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[3], value, result == 0 ? size : 0},
+			{x[4], &size, result == 0 ? sizeof(size) : 0},
+		};
+		if (result == 0 && !emu_arm64_vm_write_outputs(&guest_vm, outputs, 2))
+			return -EFAULT;
+		return result;
+	}
+	size = (socklen_t)x[4];
+	if (size > sizeof(value))
+		return -EINVAL;
+	if (size && !emu_arm64_vm_read(&guest_vm, x[3], value, size, false))
+		return -EFAULT;
+	return io_result(setsockopt((int)x[0], (int)x[1], (int)x[2], size ? value : NULL, size));
+}
+
+static long guest_uname(uint64_t dest)
+{
+	struct utsname name;
+	_Static_assert(sizeof(name) == 390, "Linux new_utsname layout");
+	if (uname(&name) < 0)
+		return -errno;
+	// The guest is a Linux AArch64 program.
+	strncpy(name.machine, "aarch64", sizeof(name.machine));
+	return emu_arm64_vm_write(&guest_vm, dest, &name, sizeof(name)) ? 0 : -EFAULT;
+}
+
+// sysinfo and getrusage fill structures of longs, the same in both LP64 ABIs.
+static long guest_sysinfo(uint64_t dest)
+{
+	struct sysinfo info;
+	_Static_assert(sizeof(info) == 112, "Linux LP64 sysinfo layout");
+	if (sysinfo(&info) < 0)
+		return -errno;
+	return emu_arm64_vm_write(&guest_vm, dest, &info, sizeof(info)) ? 0 : -EFAULT;
+}
+
+static long guest_rusage(int who, uint64_t dest)
+{
+	struct rusage usage;
+	_Static_assert(sizeof(usage) == 144, "Linux LP64 rusage layout");
+	if (getrusage(who, &usage) < 0)
+		return -errno;
+	return emu_arm64_vm_write(&guest_vm, dest, &usage, sizeof(usage)) ? 0 : -EFAULT;
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -1140,6 +1402,83 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	case 9: // lgetxattr
 	case 10: // fgetxattr
 		return file_getxattr(x);
+	case 33: // mknodat
+	case 34: // mkdirat
+	case 35: // unlinkat
+	case 36: // symlinkat
+	case 37: // linkat
+	case 38: // renameat
+	case 39: // umount2
+	case 43: // statfs
+	case 45: // truncate
+	case 49: // chdir
+	case 51: // chroot
+	case 53: // fchmodat
+	case 54: // fchownat
+	case 276: // renameat2
+		return path_call(x);
+	case 47: // fallocate
+		return io_result(fallocate((int)x[0], (int)x[1], (off_t)x[2], (off_t)x[3]));
+	case 50: // fchdir
+		return io_result(fchdir((int)x[0]));
+	case 52: // fchmod
+		return io_result(fchmod((int)x[0], (mode_t)x[1]));
+	case 55: // fchown
+		return io_result(fchown((int)x[0], (uid_t)x[1], (gid_t)x[2]));
+	case 73: // ppoll
+		return guest_ppoll(x);
+	case 81: // sync
+		sync();
+		return 0;
+	case 82: // fsync
+		return io_result(fsync((int)x[0]));
+	case 83: // fdatasync
+		return io_result(fdatasync((int)x[0]));
+	case 88: // utimensat
+		return file_utimens(x);
+	case 101: // nanosleep
+	case 115: // clock_nanosleep
+		return guest_sleep(x);
+	case 124: // sched_yield
+		return io_result(syscall(SYS_sched_yield));
+	case 140: // setpriority
+		return io_result(syscall(SYS_setpriority, (int)x[0], (id_t)x[1], (int)x[2]));
+	case 141: // getpriority: the raw call returns 20 minus the nice value
+		return io_result(syscall(SYS_getpriority, (int)x[0], (id_t)x[1]));
+	case 160: // uname
+		return guest_uname(x[0]);
+	case 165: // getrusage
+		return guest_rusage((int)x[0], x[1]);
+	case 166: // umask
+		return umask((mode_t)x[0]);
+	case 173: // getppid
+		return getppid();
+	case 174: // getuid
+		return getuid();
+	case 175: // geteuid
+		return geteuid();
+	case 176: // getgid
+		return getgid();
+	case 177: // getegid
+		return getegid();
+	case 179: // sysinfo
+		return guest_sysinfo(x[0]);
+	case 200: // bind
+		return socket_bind(x);
+	case 201: // listen
+		return io_result(listen((int)x[0], (int)x[1]));
+	case 202: // accept
+	case 204: // getsockname
+	case 205: // getpeername
+	case 242: // accept4
+		return socket_address_out(x);
+	case 208: // setsockopt
+	case 209: // getsockopt
+		return socket_option(x, x[8] == 209);
+	case 210: // shutdown
+		return io_result(shutdown((int)x[0], (int)x[1]));
+	case 267: // syncfs
+		return io_result(syncfs((int)x[0]));
 	case 23: // dup
 		return io_result(dup((int)x[0]));
 	case 24: // dup3
@@ -1181,7 +1520,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	case 32: // flock
 		return io_result(flock((int)x[0], (int)x[1]));
 	case 44: // fstatfs
-		return file_statfs((int)x[0], x[1]);
+		return file_statfs((int)x[0], NULL, x[1]);
 	case 46: // ftruncate
 		return io_result(ftruncate((int)x[0], (off_t)x[1]));
 	case 48: { // faccessat

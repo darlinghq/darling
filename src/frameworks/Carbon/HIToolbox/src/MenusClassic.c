@@ -22,6 +22,7 @@
 // objects of Menus.c and exist only where the 32-bit Menu Manager does.
 
 #include <HIToolbox/Menus.h>
+#include "HIToolboxPrivate.h"
 
 #if !__LP64__
 
@@ -56,6 +57,13 @@ static CFStringRef copyString(ConstStr255Param string)
 	return CFStringCreateWithPascalString(NULL, string, kCFStringEncodingMacRoman);
 }
 
+// A menu title can be an icon instead of text: five bytes, the number 1 followed by a handle of an icon suite (Inside Macintosh:
+// Macintosh Toolbox Essentials, "Menu Manager"). The handle is not text; the icon is not drawn here.
+static bool isIconTitle(ConstStr255Param title)
+{
+	return title && title[0] == 5 && title[1] == 1;
+}
+
 static void pascalFromString(CFStringRef string, Str255 out)
 {
 	if (!CFStringGetPascalString(string, out, 256, kCFStringEncodingMacRoman))
@@ -65,7 +73,7 @@ static void pascalFromString(CFStringRef string, Str255 out)
 MenuRef NewMenu(MenuID menuID, ConstStr255Param menuTitle)
 {
 	MenuRef menu = NULL;
-	CFStringRef title = copyString(menuTitle);
+	CFStringRef title = copyString(isIconTitle(menuTitle) ? NULL : menuTitle);
 
 	CreateNewMenu(menuID, 0, &menu);
 	if (menu)
@@ -119,6 +127,12 @@ void GetMenuTitle(MenuRef menu, Str255 title)
 
 void SetMenuTitle(MenuRef menu, ConstStr255Param title)
 {
+	// QUIRK: setting an icon title leaves the title text of a menu as it is. Not documented. Evidence: black-box observation on
+	// Mac OS X 10.14.4 (tier 2): GetMenuTitle() and CopyMenuTitleAsCFString() give the previous text, and an empty one after
+	// NewMenu() with an icon title. Test: tests/src/carbon_menus.c, test_quirk_icon_title
+	if (isIconTitle(title))
+		return;
+
 	CFStringRef text = copyString(title);
 
 	SetMenuTitleWithCFString(menu, text);
@@ -302,7 +316,7 @@ void GetItemCmd(MenuRef theMenu, MenuItemIndex item, CharParameter* cmdChar)
 	UInt16 key = 0;
 
 	if (cmdChar && GetMenuItemCommandKey(theMenu, item, false, &key) == noErr)
-		*cmdChar = (CharParameter) key;
+		*cmdChar = (CharParameter) (_HIMenuItemHasSubmenuByMark(theMenu, item) ? hMenuCmd : key);
 }
 
 UInt32 MenuKey(CharParameter ch)

@@ -333,6 +333,9 @@ OSStatus RepositionWindow(WindowRef window, WindowRef parentWindow, WindowPositi
 void MoveWindow(WindowRef window, short hGlobal, short vGlobal, Boolean front);
 void SizeWindow(WindowRef window, short w, short h, Boolean fUpdate);
 OSStatus GetWindowGreatestAreaDevice(WindowRef inWindow, WindowRegionCode inRegion, void* outGreatestDevice, Rect* outGreatestDeviceRect);
+#ifndef __LP64__
+OSStatus GetAvailableWindowPositioningBounds(GDHandle device, Rect* availableRect);
+#endif
 
 Rect* GetWindowPortBounds(WindowRef window, Rect * bounds);
 
@@ -361,6 +364,8 @@ void SetWTitle(WindowRef window, ConstStr255Param title);
 void ZoomWindow(WindowRef window, WindowPartCode partCode, Boolean front);
 Rect* GetWindowStandardState(WindowRef window, Rect* rect);
 void SetWindowStandardState(WindowRef window, const Rect* rect);
+Rect* GetWindowUserState(WindowRef window, Rect* rect);
+void SetWindowUserState(WindowRef window, const Rect* rect);
 OSStatus HideFloatingWindows(void);
 OSStatus ShowFloatingWindows(void);
 Boolean AreFloatingWindowsVisible(void);

@@ -33,6 +33,8 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CoreText/CoreText.h>
+#include <ATS/ATSUnicode.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2436,6 +2438,122 @@ OSStatus TXNGetLineMetrics(TXNObject iTXNObject, unsigned long iLineNumber, Fixe
 	*oLineWidth = (Fixed) (o->lines[iLineNumber].width * 65536);
 	*oLineHeight = (Fixed) (o->lines[iLineNumber].height * 65536);
 	return noErr;
+}
+
+// The text is laid out by Core Text: with the application font (of the size of iStyle, whose other attributes are
+// not used), flush as the options say and in the fore color of the port. Rotated and vertical text is not there.
+// ioBox becomes the rectangle of the text, empty text leaves it alone and an empty rectangle is paramErr (observed
+// on macOS 10.14.4).
+OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, ATSUStyle iStyle, const TXNTextBoxOptionsData* iOptions)
+{
+	if (!iText || !ioBox || ioBox->right <= ioBox->left || ioBox->bottom <= ioBox->top)
+		return paramErr;
+
+	const TXNTextBoxOptions tags = iOptions ? iOptions->optionTags : 0;
+	if (tags & (kTXNRotateTextMask | kTXNUseVerticalTextMask))
+		return unimpErr;
+	if (CFStringGetLength(iText) == 0)
+		return noErr;
+
+	Fixed size = 0;
+	if (iStyle)
+		ATSUGetAttribute(iStyle, kATSUSizeTag, sizeof(size), &size, NULL);
+	CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, FixedToFloat(size), NULL);
+	if (!font)
+		return memFullErr;
+
+	CTTextAlignment alignment = kCTTextAlignmentLeft;
+	Fract flushness = (tags & kTXNSetFlushnessMask) ? iOptions->flushness : 0;
+	if ((tags & kTXNSetJustificationMask) && iOptions->justification != 0)
+		alignment = kCTTextAlignmentJustified;
+	else if (flushness >= 0x30000000)
+		alignment = kCTTextAlignmentRight;
+	else if (flushness > 0)
+		alignment = kCTTextAlignmentCenter;
+
+	const CTParagraphStyleSetting setting = { kCTParagraphStyleSpecifierAlignment, sizeof(alignment), &alignment };
+	CTParagraphStyleRef paragraph = CTParagraphStyleCreate(&setting, 1);
+	const void* keys[] = { kCTFontAttributeName, kCTParagraphStyleAttributeName, kCTForegroundColorFromContextAttributeName };
+	const void* values[] = { font, paragraph, kCFBooleanTrue };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CFAttributedStringRef string = CFAttributedStringCreate(NULL, iText, attributes);
+	CTFramesetterRef framesetter = string ? CTFramesetterCreateWithAttributedString(string) : NULL;
+	CFRelease(attributes);
+	CFRelease(paragraph);
+	CFRelease(font);
+	if (!framesetter)
+	{
+		if (string)
+			CFRelease(string);
+		return memFullErr;
+	}
+
+	const CGFloat boxWidth = ioBox->right - ioBox->left;
+	CGSize used = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
+		CGSizeMake((tags & kTXNDontWrapTextMask) ? CGFLOAT_MAX : boxWidth, CGFLOAT_MAX), NULL);
+	const short width = (short) ceil(used.width), height = (short) ceil(used.height);
+
+	short left = ioBox->left;
+	if (alignment == kCTTextAlignmentCenter)
+		left += (short) ((boxWidth - width) / 2);
+	else if (alignment == kCTTextAlignmentRight)
+		left = ioBox->right - width;
+
+	OSStatus status = noErr;
+	if (!(tags & kTXNDontDrawTextMask))
+	{
+		CGContextRef context = NULL;
+		GrafPtr port = NULL;
+		GetPort(&port);
+		if (tags & kTXNUseCGContextRefMask)
+			context = (CGContextRef) iOptions->options;
+		else if (port && QDBeginCGContext(port, &context) != noErr)
+			context = NULL;
+
+		if (!context)
+			status = paramErr;
+		else
+		{
+			// The y axis of a port's context points up, from the bottom of the port
+			Rect bounds = { 0, 0, 0, 0 };
+			if (port)
+				GetPortBounds(port, &bounds);
+			const CGFloat bottom = (bounds.bottom - bounds.top) - ioBox->top;
+			CGMutablePathRef path = CGPathCreateMutable();
+			CGPathAddRect(path, NULL, CGRectMake(left, bottom - height,
+				alignment == kCTTextAlignmentLeft && !(tags & kTXNDontWrapTextMask) ? boxWidth : width + 1, height));
+			CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+			CGContextSaveGState(context);
+			if (!(tags & kTXNUseCGContextRefMask))
+			{
+				RGBColor fore;
+				GetForeColor(&fore);
+				CGContextSetRGBFillColor(context, fore.red / 65535.0, fore.green / 65535.0, fore.blue / 65535.0, 1);
+			}
+			CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+			if (frame)
+			{
+				CTFrameDraw(frame, context);
+				CFRelease(frame);
+			}
+			CGContextRestoreGState(context);
+			CGPathRelease(path);
+			if (!(tags & kTXNUseCGContextRefMask))
+				QDEndCGContext(port, &context);
+		}
+	}
+
+	if (status == noErr && !(tags & kTXNDontUpdateBoxRectMask))
+	{
+		ioBox->left = left;
+		ioBox->right = left + width;
+		ioBox->bottom = ioBox->top + height;
+	}
+
+	CFRelease(framesetter);
+	CFRelease(string);
+	return status;
 }
 
 #endif // !__LP64__

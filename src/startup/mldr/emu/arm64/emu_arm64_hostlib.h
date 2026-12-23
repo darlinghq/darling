@@ -17,6 +17,8 @@ typedef bool (*emu_arm64_hostlib_callback)(const struct darling_emu_arm64_state*
 
 uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t name);
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t name);
+// dlerror(): a guest copy of the last open or lookup failure of this thread, or 0 if none; reading clears it.
+uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm);
 int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
 	uintptr_t instruction, uintptr_t* fault_address, emu_arm64_hostlib_callback callback);
 void emu_arm64_hostlib_fork_lock(void);

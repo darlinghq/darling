@@ -1,0 +1,293 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <UIKitMacHelper/UIKitMacHelper.h>
+#import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+
+@implementation UIMHPointerEvent
+@end
+
+@implementation UIMHKeyEvent
+@end
+
+/* The native view that hosts the layer tree and turns AppKit input into the
+ * bridge's event objects.  Flipped, so locations are top-left based. */
+@interface UIMHHostView : NSView
+@property (nonatomic, weak) UIMHHostWindow *owner;
+@end
+
+@interface UIMHHostWindow () <NSWindowDelegate>
+- (void)hostViewDidResize:(NSSize)size;
+@end
+
+static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
+{
+	/* The bridge's bits are the AppKit device-independent bits. */
+	return (UIMHModifierFlags)(flags & (UIMHModifierAlphaShift | UIMHModifierShift | UIMHModifierControl
+	                                    | UIMHModifierAlternate | UIMHModifierCommand | UIMHModifierNumericPad));
+}
+
+@implementation UIMHHostView
+
+- (BOOL)isFlipped
+{
+	return YES;
+}
+
+- (BOOL)acceptsFirstResponder
+{
+	return YES;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event
+{
+	return YES;
+}
+
+- (void)setFrameSize:(NSSize)size
+{
+	[super setFrameSize:size];
+	[_owner hostViewDidResize:size];
+}
+
+- (void)sendPointer:(NSEvent *)event phase:(UIMHPointerPhase)phase
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if (client == nil)
+		return;
+	UIMHPointerEvent *pointer = [[UIMHPointerEvent alloc] init];
+	pointer.phase = phase;
+	pointer.location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
+	pointer.timestamp = [event timestamp];
+	if (phase != UIMHPointerPhaseMoved) {
+		pointer.clickCount = [event clickCount];
+		pointer.buttonNumber = [event buttonNumber];
+	}
+	pointer.modifierFlags = modifierFlagsOf([event modifierFlags]);
+	[client hostWindow:owner pointerEvent:pointer];
+}
+
+- (void)mouseDown:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDown]; }
+- (void)mouseDragged:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDragged]; }
+- (void)mouseUp:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseUp]; }
+- (void)mouseMoved:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseMoved]; }
+- (void)rightMouseDown:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDown]; }
+- (void)rightMouseDragged:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDragged]; }
+- (void)rightMouseUp:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseUp]; }
+- (void)otherMouseDown:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDown]; }
+- (void)otherMouseDragged:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDragged]; }
+- (void)otherMouseUp:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseUp]; }
+
+- (void)sendKey:(NSEvent *)event down:(BOOL)down
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if (client == nil)
+		return;
+	UIMHKeyEvent *key = [[UIMHKeyEvent alloc] init];
+	key.down = down;
+	key.isRepeat = down && [event isARepeat];
+	key.keyCode = [event keyCode];
+	key.characters = [event characters];
+	key.charactersIgnoringModifiers = [event charactersIgnoringModifiers];
+	key.modifierFlags = modifierFlagsOf([event modifierFlags]);
+	key.timestamp = [event timestamp];
+	[client hostWindow:owner keyEvent:key];
+}
+
+- (void)keyDown:(NSEvent *)event { [self sendKey:event down:YES]; }
+- (void)keyUp:(NSEvent *)event { [self sendKey:event down:NO]; }
+
+- (void)flagsChanged:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	[[owner client] hostWindow:owner modifierFlagsChanged:modifierFlagsOf([event modifierFlags])];
+}
+
+- (void)scrollWheel:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	CGPoint location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
+	[[owner client] hostWindow:owner scrollBy:CGPointMake([event deltaX], [event deltaY]) at:location];
+}
+
+@end
+
+@implementation UIMHHostWindow {
+	NSWindow *_window;
+	UIMHHostView *_view;
+	CALayer *_rootLayer;
+}
+
+- (instancetype)initWithContentSize:(CGSize)size client:(id<UIMHHostWindowClient>)client
+{
+	self = [super init];
+	if (self == nil)
+		return nil;
+	_client = client;
+
+	NSRect contentRect = NSMakeRect(0, 0, size.width, size.height);
+	_window = [[NSWindow alloc] initWithContentRect:contentRect
+	                                      styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+	                                                | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+	                                        backing:NSBackingStoreBuffered
+	                                          defer:NO];
+	[_window setReleasedWhenClosed:NO];
+	[_window setDelegate:self];
+	[_window setAcceptsMouseMovedEvents:YES];
+	[_window setTitle:[[NSProcessInfo processInfo] processName]];
+
+	_rootLayer = [CALayer layer];
+	[_rootLayer setGeometryFlipped:YES];
+	[_rootLayer setAnchorPoint:CGPointZero];
+	[_rootLayer setFrame:CGRectMake(0, 0, size.width, size.height)];
+
+	_view = [[UIMHHostView alloc] initWithFrame:contentRect];
+	_view.owner = self;
+	/* A layer-hosting view: the layer is supplied before layers are enabled. */
+	[_view setLayer:_rootLayer];
+	[_view setWantsLayer:YES];
+	[_window setContentView:_view];
+	[_window makeFirstResponder:_view];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_window setDelegate:nil];
+	[_window close];
+}
+
+- (CALayer *)rootLayer
+{
+	return _rootLayer;
+}
+
+- (NSString *)title
+{
+	return [_window title];
+}
+
+- (void)setTitle:(NSString *)title
+{
+	[_window setTitle:title ?: @""];
+}
+
+- (CGSize)contentSize
+{
+	return NSSizeToCGSize([_view bounds].size);
+}
+
+- (void)setContentSize:(CGSize)size
+{
+	[_window setContentSize:NSSizeFromCGSize(size)];
+}
+
+- (CGSize)minimumContentSize
+{
+	return NSSizeToCGSize([_window contentMinSize]);
+}
+
+- (void)setMinimumContentSize:(CGSize)size
+{
+	[_window setContentMinSize:NSSizeFromCGSize(size)];
+}
+
+- (CGSize)maximumContentSize
+{
+	return NSSizeToCGSize([_window contentMaxSize]);
+}
+
+- (void)setMaximumContentSize:(CGSize)size
+{
+	[_window setContentMaxSize:NSSizeFromCGSize(size)];
+}
+
+- (BOOL)isKeyWindow
+{
+	return [_window isKeyWindow];
+}
+
+- (BOOL)isVisible
+{
+	return [_window isVisible];
+}
+
+- (NSUInteger)displayIndex
+{
+	NSScreen *screen = [_window screen];
+	NSUInteger index = screen != nil ? [[NSScreen screens] indexOfObjectIdenticalTo:screen] : NSNotFound;
+	return index == NSNotFound ? 0 : index;
+}
+
+- (void)orderFront
+{
+	[_window orderFront:nil];
+}
+
+- (void)makeKeyAndOrderFront
+{
+	[_window makeKeyAndOrderFront:nil];
+}
+
+- (void)orderOut
+{
+	[_window orderOut:nil];
+}
+
+- (void)close
+{
+	[_window close];
+}
+
+- (void)hostViewDidResize:(NSSize)size
+{
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	[_rootLayer setFrame:CGRectMake(0, 0, size.width, size.height)];
+	[CATransaction commit];
+	[_client hostWindow:self didResizeTo:NSSizeToCGSize(size)];
+}
+
+#pragma mark - NSWindowDelegate
+
+- (void)windowDidBecomeKey:(NSNotification *)notification
+{
+	[_client hostWindowDidBecomeKey:self];
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification
+{
+	[_client hostWindowDidResignKey:self];
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender
+{
+	id<UIMHHostWindowClient> client = _client;
+	return client == nil || [client hostWindowShouldClose:self];
+}
+
+- (void)windowWillClose:(NSNotification *)notification
+{
+	[_client hostWindowWillClose:self];
+}
+
+@end

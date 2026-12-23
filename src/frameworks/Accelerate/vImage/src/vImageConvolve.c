@@ -81,7 +81,6 @@ typedef struct {
     int32_t divisor[4], bias[4];
     float biasF[4];
     bool addHalfDivisor;
-    bool zeroWeightIsZero; // see vImageConvolve_ARGB8888
 } Convolution;
 
 static bool one_edge_style(vImage_Flags flags) {
@@ -195,21 +194,26 @@ static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int6
         }
     }
 
-    if (c->zeroWeightIsZero && left && (!inside || !total))
-        return 0;
-
     int64_t divisor, bias = c->bias[channel];
     if (c->weights == BOX || c->weights == TENT) {
         divisor = inside;
     } else {
         divisor = c->divisor[channel] ? c->divisor[channel] : 1;
-        // Truncation rescales the sum, not the divisor or the bias.
-        if ((c->flags & kvImageTruncateKernel) && inside != total && total) {
-            int64_t part = inside ? inside : 1, product;
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest,
+        // arm64 only (guest probes G-XM55 and G-XM74). Tests of this file: tests/src/vimage_convolve_matrix.c.
+        // Truncation rescales the sum toward zero, not the divisor or the bias. When the weight of the whole kernel
+        // or of its part inside the image is 0, the sum counts as 0, so the result is bias / divisor.
+        // Seen for the second rule: Convolve_Planar8, Convolve_ARGB8888 and ConvolveWithBias_ARGB8888. Not observed,
+        // our choice: the same in ConvolveWithBias_Planar8 and ConvolveMultiKernel_ARGB8888.
+        if (left && (!inside || !total)) {
+            sum = 0;
+        } else if (inside != total) {
+            int64_t product;
             if (__builtin_mul_overflow(sum, total, &product))
-                sum = (int64_t)((double)sum * total / part);
+                sum = (int64_t)((double)sum * total / inside);
             else
-                sum = product / part;
+                sum = product / inside;
         }
     }
     int64_t value = (sum + bias + (c->addHalfDivisor ? divisor / 2 : 0)) / divisor;
@@ -346,14 +350,10 @@ vImage_Error vImageConvolveWithBias_Planar8(ROI_PARAMETERS, const int16_t *kerne
     return integer_convolve(c, kernel, divisor, bias);
 }
 
-// QUIRK: with kvImageTruncateKernel, a pixel that loses part of a kernel whose kept or full weight is zero gives 0.
-// Not documented. Evidence: black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in
-// a Darling guest, arm64 only (guest probe G-XM74: 51264 output bytes compared, none differ from this rule).
-// Test: tests/src/vimage_legacy_convert.c.
 vImage_Error vImageConvolve_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,
         uint32_t kernel_width, int32_t divisor, const Pixel_8888 backgroundColor, vImage_Flags flags) {
     Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 4, .weights = KERNEL_16,
-        .background = backgroundColor, .addHalfDivisor = true, .zeroWeightIsZero = true };
+        .background = backgroundColor, .addHalfDivisor = true };
     return integer_convolve(c, kernel, divisor, 0);
 }
 

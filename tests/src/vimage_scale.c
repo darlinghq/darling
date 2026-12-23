@@ -37,6 +37,7 @@ static const struct { const char *name; Scale scale; int type; size_t elements; 
     { "CbCr16U", vImageScale_CbCr16U, U16, 2 }, { "ARGB16U", vImageScale_ARGB16U, U16, 4 },
     { "Planar16S", vImageScale_Planar16S, S16, 1 }, { "ARGB16S", vImageScale_ARGB16S, S16, 4 },
     { "CbCr8", vImageScale_CbCr8, U8, 2 }, { "XRGB2101010W", vImageScale_XRGB2101010W, X10, 1 },
+    { "Planar8", vImageScale_Planar8, U8, 1 }, { "ARGB8888", vImageScale_ARGB8888, U8, 4 },
 };
 #define NFN (sizeof(FN) / sizeof(FN[0]))
 
@@ -172,32 +173,35 @@ static void test_types(void) {
 
 // Both pass orders: the two orders give different results in every one of these (lcg seed 1 sources).
 static const struct { uint8_t type, sw, sh, dw, dh, hq; uint64_t hash; } PASSES[] = {
+    {0,24,24,12,12,0,0x1021a1a71a38057dull}, {0,24,24,12,12,1,0xc18b82f4bc61ba98ull},
     {1,24,24,12,12,0,0x60d1653cfd934894ull}, {1,24,24,12,12,1,0x2aca4c3c9ee2db21ull},
     {2,24,24,12,12,0,0x1342b1af2674e194ull}, {2,24,24,12,12,1,0xea29e1d50c02ed21ull},
+    {0,24,24,36,48,0,0x58f200e75c7d919cull}, {0,24,24,36,48,1,0x1b52694e0fe744b0ull},
     {1,24,24,36,48,0,0xa2c1d31a1534cd5cull}, {1,24,24,36,48,1,0xf75da16ac82cc682ull},
     {2,24,24,36,48,0,0x52bf8e8eb098d25cull}, {2,24,24,36,48,1,0x38207388c128e282ull},
+    {0,96,24,48,48,0,0x86a37b211738ea29ull}, {0,96,24,48,48,1,0x027f726225c6dab8ull},
     {1,96,24,48,48,0,0x9ec434b6a250be6dull}, {1,96,24,48,48,1,0xb51410a0f99ab892ull},
     {2,96,24,48,48,0,0x944de7c4376f166dull}, {2,96,24,48,48,1,0x431b43179ea5a492ull},
+    {0,24,96,48,48,0,0x609dff67b8b708ffull}, {0,24,96,48,48,1,0x7b4c67d20b6634fdull},
     {1,24,96,48,48,0,0xd139c0ae65025091ull}, {1,24,96,48,48,1,0x6c107706ec7a47dcull},
     {2,24,96,48,48,0,0x6201a0dadf990a91ull}, {2,24,96,48,48,1,0xb7a9d094aa8c42dcull},
 };
 
 static void test_passes(void) {
-    static const Scale scale[] = { vImageScale_Planar16U, vImageScale_Planar16S };
+    static const Scale scale[] = { vImageScale_Planar8, vImageScale_Planar16U, vImageScale_Planar16S };
     for (size_t i = 0; i < sizeof(PASSES) / sizeof(PASSES[0]); i++) {
-        int type = PASSES[i].type == 1 ? U16 : S16;
+        int t = PASSES[i].type, type = t == 0 ? U8 : t == 1 ? U16 : S16;
         vImage_Buffer s = make(PASSES[i].sw, PASSES[i].sh, SIZE[type], 0);
         vImage_Buffer d = make(PASSES[i].dw, PASSES[i].dh, SIZE[type], PAD);
         uint32_t state = 1;
         for (size_t k = 0; k < s.width * s.height; k++) {
-            uint32_t r = lcg(&state), v = type == U16 ? r >> 16 : (r >> 16) - 32768;
+            uint32_t r = lcg(&state), v = type == U8 ? r >> 24 : type == U16 ? r >> 16 : (r >> 16) - 32768;
             memcpy((uint8_t *)s.data + k * SIZE[type], &v, SIZE[type]);
         }
-        vImage_Error error = scale[type == S16](&s, &d, NULL,
-                                                 PASSES[i].hq ? kvImageHighQualityResampling : kvImageNoFlags);
+        vImage_Error error = scale[t](&s, &d, NULL, PASSES[i].hq ? kvImageHighQualityResampling : kvImageNoFlags);
         CHECK(error == kvImageNoError, "case %zu gave %zd", i, error);
         CHECK(hash(&d, type, SIZE[type]) == PASSES[i].hash, "%dx%d to %dx%d type %d hq %d", PASSES[i].sw,
-              PASSES[i].sh, PASSES[i].dw, PASSES[i].dh, PASSES[i].type, PASSES[i].hq);
+              PASSES[i].sh, PASSES[i].dw, PASSES[i].dh, t, PASSES[i].hq);
         free(s.data);
         free(d.data);
     }
@@ -265,12 +269,21 @@ static const vImage_Buffer *null_buf(void) {
 }
 
 // G-XM70: xorshift sources. The first four are decided by which of two equal largest Q14 weights takes the
-// remainder, the others by a tap count that is 17 here and 18 if 2 * radius / scale is rounded in float.
+// remainder, the next four by a tap count that is 17 here and 18 if 2 * radius / scale is rounded in float.
+// The rest are sizes of the 8-bit functions the other tables leave out.
 static const struct { uint8_t fn, sw, sh, dw, dh, hq, seed; uint64_t hash; } DATA[] = {
     {5,131,67,90,46,1,200,0x49aa2bdaaf8ae15bull}, {8,131,67,90,46,1,200,0xc13161ff62ccd6fcull},
     {10,131,67,90,46,1,200,0xed17161cdb73458aull}, {11,131,67,90,46,1,200,0x5fbdbd5a3dd007d4ull},
     {5,67,35,23,12,0,204,0x91b79c0f0244b7eaull}, {8,67,35,23,12,0,204,0xdb6bc6ee8e4d31f1ull},
     {10,67,35,23,12,0,204,0x6d7fe4e1d13abf8bull}, {11,67,35,23,12,0,204,0x858773c395a491beull},
+    {12,131,67,90,46,0,200,0xe874eba81ee0fddbull}, {12,131,67,90,46,1,200,0x7156f18608d3e6d1ull},
+    {12,131,67,197,101,0,201,0x87d114723834b286ull}, {12,131,67,197,101,1,201,0xd479a403971dfe47ull},
+    {12,67,35,23,12,0,204,0x27ad924a642de41aull}, {12,67,35,23,12,1,204,0x8a88d7b8cd8e0126ull},
+    {12,64,48,64,96,0,202,0x6b159bda5d9ee56cull}, {12,64,48,128,48,0,203,0x111eb06d41ef2571ull},
+    {13,131,67,90,46,0,200,0x3308d0c681f220e7ull}, {13,131,67,90,46,1,200,0xf000d29973888b48ull},
+    {13,131,67,197,101,0,201,0x642c2941e4a80b83ull}, {13,131,67,197,101,1,201,0x20cc3b19c20bbb3aull},
+    {13,67,35,23,12,0,204,0x597b5e4c239bd22eull}, {13,67,35,23,12,1,204,0xff325d7d132af9ecull},
+    {13,64,48,64,96,0,202,0x4709c8991f0af40cull}, {13,64,48,128,48,0,203,0x3b246869d9f7f988ull},
 };
 static void test_data(void) {
     for (size_t i = 0; i < sizeof(DATA) / sizeof(DATA[0]); i++) {
@@ -351,8 +364,8 @@ static void test_flags_and_order(void) {
 
 static void test_errors_and_in_place(void) {
     // Bytes Apple changes when it scales 8x8 random bytes onto themselves. -1: not pinned, as our CbCr16F and
-    // ARGB16F results differ there.
-    static const int changed[NFN] = { 211, 865, 74, -1, -1, 0, 0, 0, 0, 0, 0, 47 };
+    // ARGB16F results differ there and the probe has no other 8-bit functions.
+    static const int changed[NFN] = { 211, 865, 74, -1, -1, 0, 0, 0, 0, 0, 0, 47, -1, -1 };
     for (size_t f = 0; f < NFN; f++) {
         size_t pixel = SIZE[FN[f].type] * FN[f].elements;
         vImage_Buffer s = make(8, 8, pixel, 0), d = make(8, 8, pixel, 0);

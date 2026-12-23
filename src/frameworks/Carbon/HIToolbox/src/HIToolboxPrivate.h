@@ -189,4 +189,6 @@ Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the cop
 }
 #endif
 
+bool _HIMenuItemHasSubmenuByMark(MenuRef inMenu, MenuItemIndex inItem);
+
 #endif

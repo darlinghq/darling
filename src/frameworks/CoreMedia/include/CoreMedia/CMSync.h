@@ -23,9 +23,10 @@
 
 #include <CoreMedia/CMBase.h>
 #include <CoreMedia/CMTime.h>
+#include <dispatch/dispatch.h>
 
 // Clocks and timebases: the types. Of their functions only the host time clock ones, the timebase ones for
-// creating, time and rate, and the sync functions are declared and implemented here; the rest are still the
+// creating, time, rate and timers, and the sync functions are declared and implemented here; the rest are still the
 // generated declarations in CoreMedia.h.
 typedef struct CF_BRIDGED_TYPE(id) OpaqueCMClock *CMClockRef;
 typedef struct CF_BRIDGED_TYPE(id) OpaqueCMTimebase *CMTimebaseRef;
@@ -117,6 +118,20 @@ CM_EXPORT Float64 CMTimebaseGetRate(CMTimebaseRef timebase);
 CM_EXPORT Float64 CMTimebaseGetEffectiveRate(CMTimebaseRef timebase);
 CM_EXPORT OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate);
 CM_EXPORT OSStatus CMTimebaseSetRateAndAnchorTime(CMTimebaseRef timebase, Float64 rate, CMTime timebaseTime, CMTime immediateMasterTime);
+
+// Timers that fire at a time of the timebase. The timebase retains them and moves their fire dates when its time or
+// its effective rate changes. A run loop timer must repeat, with a very long interval; the run loop is the one it is
+// attached to. The flags are not used.
+#define kCMTimebaseVeryLongCFTimeInterval ((CFTimeInterval)(256.0 * 365.0 * 24.0 * 60.0 * 60.0))
+#define kCMTimebaseFarFutureCFAbsoluteTime ((CFAbsoluteTime)kCMTimebaseVeryLongCFTimeInterval)
+CM_EXPORT OSStatus CMTimebaseAddTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CFRunLoopRef runloop);
+CM_EXPORT OSStatus CMTimebaseRemoveTimer(CMTimebaseRef timebase, CFRunLoopTimerRef timer);
+CM_EXPORT OSStatus CMTimebaseSetTimerNextFireTime(CMTimebaseRef timebase, CFRunLoopTimerRef timer, CMTime fireTime, uint32_t flags);
+CM_EXPORT OSStatus CMTimebaseSetTimerToFireImmediately(CMTimebaseRef timebase, CFRunLoopTimerRef timer);
+CM_EXPORT OSStatus CMTimebaseAddTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource);
+CM_EXPORT OSStatus CMTimebaseRemoveTimerDispatchSource(CMTimebaseRef timebase, dispatch_source_t timerSource);
+CM_EXPORT OSStatus CMTimebaseSetTimerDispatchSourceNextFireTime(CMTimebaseRef timebase, dispatch_source_t timerSource, CMTime fireTime, uint32_t flags);
+CM_EXPORT OSStatus CMTimebaseSetTimerDispatchSourceToFireImmediately(CMTimebaseRef timebase, dispatch_source_t timerSource);
 
 // Relations between clocks and timebases. The rate of a moving timebase relative to a stopped one is a NaN.
 CM_EXPORT Float64 CMSyncGetRelativeRate(CMClockOrTimebaseRef ofClockOrTimebase, CMClockOrTimebaseRef relativeToClockOrTimebase);
