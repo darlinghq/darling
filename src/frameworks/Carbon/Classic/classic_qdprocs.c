@@ -246,12 +246,26 @@ static uint32_t std_stub(const struct classic_glue_env *env, unsigned kind)
 	return classic_get32(cg_host(env, env->lowmem + CLASSIC_TOOLBOX_TABLE + 4u * (std_trap[kind] & 0x3FFu)));
 }
 
+/* Whether the whole record at guest can be read. The grafProcs field of a port record is read at every trap, not only when QuickDraw draws in
+   the port, and the record of a port the program never closed (one that was a local variable, or a block it freed) holds whatever the memory
+   holds now: a field that is not the address of a readable record stands for no record. */
+static int record_readable(const struct classic_glue_env *env, uint32_t guest, unsigned bytes)
+{
+	uint32_t v;
+
+	if (env->read_guest == NULL)
+		return 1;
+	return env->read_guest((void *)env, guest, 4, &v) && env->read_guest((void *)env, guest + bytes - 4u, 4, &v);
+}
+
 static struct native_record *native_for(const struct classic_glue_env *env, uint32_t guest, int color)
 {
 	struct native_record *r = NULL;
 	const uint8_t *src = cg_ptr(env, guest);
 	unsigned i;
 
+	if (!record_readable(env, guest, 4u * (color ? PROCS : PROCS - 1u)))
+		return NULL;
 	for (i = 0; i < RECORDS; i++)
 		if (records[i].valid && records[i].guest == guest)
 			r = &records[i];
