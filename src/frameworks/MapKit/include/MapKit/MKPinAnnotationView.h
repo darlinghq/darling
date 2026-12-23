@@ -17,8 +17,45 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKPinAnnotationView_H_
+#define _MKPinAnnotationView_H_
 
-@interface MKPinAnnotationView : NSObject
+#import <Foundation/Foundation.h>
+// macOS only: these headers use AppKit types.
+#import <AppKit/NSColor.h>
+#import <MapKit/MKAnnotationView.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Numbers: macOS SDK, MapKit/MKPinAnnotationView.h.
+// Deprecated in macOS 10.11: use pinTintColor.
+typedef NS_ENUM(NSUInteger, MKPinAnnotationColor) {
+    MKPinAnnotationColorRed = 0,
+    MKPinAnnotationColorGreen,
+    MKPinAnnotationColorPurple,
+};
+
+// Holds the pin's configuration. It does not draw or animate a pin.
+// Deprecated in macOS 13.0, with the members below except pinColor, which was
+// deprecated in 10.11: use MKMarkerAnnotationView.
+@interface MKPinAnnotationView : MKAnnotationView
+{
+@private
+    NSColor *_pinTintColor;
+    MKPinAnnotationColor _pinColor;
+    BOOL _animatesDrop;
+}
+
++ (NSColor *)redPinColor;
++ (NSColor *)greenPinColor;
++ (NSColor *)purplePinColor;
+
+@property (atomic, strong, null_resettable) NSColor *pinTintColor;
+@property (nonatomic) BOOL animatesDrop;
+@property (nonatomic) MKPinAnnotationColor pinColor;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

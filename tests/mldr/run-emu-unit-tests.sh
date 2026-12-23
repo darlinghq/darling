@@ -363,6 +363,17 @@ else
 	if [ "${EMU_REQUIRE_GUEST:-}" = 1 ]; then failed+=(mldr_emu_guest); fi
 fi
 
+# the pty forwarding of the launcher (needs python3 and a pty)
+echo "== launcher_shell_loop_test"
+if timeout -k 10 300 python3 "$root/tests/launcher/shell-loop.py" "$root/src/startup/darling.c" --cc "$cc" \
+	> "$out/launcher_shell_loop.log" 2>&1; then
+	passed=$((passed + 1))
+else
+	cat "$out/launcher_shell_loop.log"
+	echo "FAIL launcher_shell_loop_test"
+	failed+=(launcher_shell_loop_test)
+fi
+
 # the validation of tests/mldr/build-fexcore-shim.py (needs python3, not FEX)
 echo "== build_fexcore_shim_check_test"
 if "$root/tests/mldr/test-build-fexcore-shim.sh" > "$out/build_fexcore_shim_check.log" 2>&1; then

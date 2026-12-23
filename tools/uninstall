@@ -2,8 +2,9 @@
 set +e
 
 # Removes what `make install` put under an installation prefix.
-# Usage: uninstall [INSTALL_PREFIX]
+# Usage: uninstall [INSTALL_PREFIX [BINDIR]]
 # Without an argument the installation of the `darling` found in PATH is used.
+# BINDIR is where the host programs are when the build's CMAKE_INSTALL_BINDIR is not "bin".
 
 # The launcher treats a setting starting with 1, t or T as enabled.
 setting_enabled() {
@@ -17,6 +18,24 @@ if [ -n "${DESTDIR:-}" ]
 then
 	echo "Uninstalling from DESTDIR is not supported. Nothing was removed." >&2
 	exit 1
+fi
+
+# The programs in BINDIR are removed wherever it is, so it has to say where without doubt.
+BINDIR=${2:-}
+if [ $# -ge 2 ]
+then
+	case "$BINDIR/" in
+	*/../*) BINDIR= ;;
+	/*) ;;
+	*) BINDIR= ;;
+	esac
+	case "$BINDIR" in
+	*[!/]*) ;;
+	*)
+		echo "Not an absolute program directory without \"..\": '$2'. Nothing was removed." >&2
+		exit 1
+		;;
+	esac
 fi
 
 # Found before sudo, which may run with another PATH. Never guessed: a prefix
@@ -53,11 +72,11 @@ then
 		nonroot=1
 	else
 		echo "Uninstall must be run as root, invoking sudo"
-		exec sudo sh "$0" "$INSTALL_PREFIX"
+		exec sudo sh "$0" "$INSTALL_PREFIX" ${2+"$2"}
 	fi
 fi
 
-"$(dirname "$0")/shutdown-user.sh" "$INSTALL_PREFIX" || exit 1
+"$(dirname "$0")/shutdown-user.sh" "$INSTALL_PREFIX" ${BINDIR:+"${BINDIR%/}/darling"} || exit 1
 
 INSTALL_PREFIX=${INSTALL_PREFIX%/}
 # Keep in step with the install() rules. Only libexec/darling and share/darling
@@ -66,6 +85,11 @@ rm -rf "${INSTALL_PREFIX}/libexec/darling"
 for program in darling darlingserver darling-coredump darpath darling-appinfo darling-desktop
 do
 	rm -f "${INSTALL_PREFIX}/bin/${program}"
+	# darlingserver goes to bin whatever CMAKE_INSTALL_BINDIR says
+	if [ -n "$BINDIR" ] && [ "$program" != darlingserver ]
+	then
+		rm -f "${BINDIR%/}/${program}"
+	fi
 done
 rm -f "${INSTALL_PREFIX}/lib/binfmt.d/darling.conf"
 rm -f "${INSTALL_PREFIX}/share/darling/binfmt/darling.conf"
