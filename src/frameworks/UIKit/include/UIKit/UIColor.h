@@ -37,6 +37,15 @@
 + (UIColor *)redColor;
 + (UIColor *)greenColor;
 + (UIColor *)blueColor;
++ (UIColor *)darkGrayColor;
++ (UIColor *)lightGrayColor;
++ (UIColor *)grayColor;
++ (UIColor *)cyanColor;
++ (UIColor *)yellowColor;
++ (UIColor *)magentaColor;
++ (UIColor *)orangeColor;
++ (UIColor *)purpleColor;
++ (UIColor *)brownColor;
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha;
 
@@ -52,6 +61,7 @@
 
 - (void)set;
 - (void)setFill;
+- (void)setStroke;
 
 @end
 

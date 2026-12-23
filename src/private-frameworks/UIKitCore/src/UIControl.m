@@ -2,7 +2,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSNull.h>
-#import <AppKit/NSResponder.h>
+#import "UIKitPrivate.h"
 #import <objc/message.h>
 
 // One registered target/action pair and the events it responds to.  The target is
@@ -143,19 +143,116 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 // registrations.
 - (void)sendActionsForControlEvents:(UIControlEvents)controlEvents
 {
+	[self _sendActionsForControlEvents:controlEvents withEvent:nil];
+}
+
+- (void)_sendActionsForControlEvents:(UIControlEvents)controlEvents withEvent:(UIEvent *)event
+{
 	for (DarlingUIControlAction *entry in [_uiActions copy]) {
 		if ((entry->events & controlEvents) == 0)
 			continue;
-		id receiver = entry->target;
-		if (entry->chain) {
-			NSResponder *responder = self;
-			while (responder != nil && ![responder respondsToSelector:entry->action])
-				responder = [responder nextResponder];
-			receiver = responder;
-		}
-		if (receiver != nil)
-			((void (*)(id, SEL, id, id))objc_msgSend)(receiver, entry->action, self, nil);
+		id target = entry->target;
+		if (!entry->chain && target == nil)
+			continue;
+		[self sendAction:entry->action to:entry->chain ? nil : target forEvent:event];
 	}
+}
+
+/* Actions go through the application, which searches the responder chain for
+ * a nil target. */
+- (void)sendAction:(SEL)action to:(id)target forEvent:(UIEvent *)event
+{
+	[[UIApplication sharedApplication] sendAction:action to:target from:self forEvent:event];
+}
+
+#pragma mark - Tracking
+
+- (BOOL)isTracking
+{
+	return _uiTracking;
+}
+
+- (BOOL)isTouchInside
+{
+	return _uiTouchInside;
+}
+
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
+{
+	return YES;
+}
+
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
+{
+	return YES;
+}
+
+- (void)endTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
+{
+}
+
+- (void)cancelTrackingWithEvent:(UIEvent *)event
+{
+}
+
+/* A touch that begins in an enabled control highlights it and sends Touch
+ * Down; moving sends the drag events and follows the inside state with the
+ * highlight; lifting sends Touch Up Inside or Outside. */
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	UITouch *touch = [touches anyObject];
+	if (![self isEnabled])
+		return;
+	_uiTouchInside = YES;
+	_uiTracking = [self beginTrackingWithTouch:touch withEvent:event];
+	[self setHighlighted:YES];
+	UIControlEvents events = UIControlEventTouchDown;
+	if ([touch tapCount] > 1)
+		events |= UIControlEventTouchDownRepeat;
+	[self _sendActionsForControlEvents:events withEvent:event];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	UITouch *touch = [touches anyObject];
+	if (![self isEnabled])
+		return;
+	BOOL wasInside = _uiTouchInside;
+	_uiTouchInside = [self pointInside:[touch locationInView:self] withEvent:event];
+	[self setHighlighted:_uiTouchInside];
+	if (_uiTracking)
+		_uiTracking = [self continueTrackingWithTouch:touch withEvent:event];
+	UIControlEvents events = _uiTouchInside ? UIControlEventTouchDragInside : UIControlEventTouchDragOutside;
+	if (wasInside != _uiTouchInside)
+		events |= _uiTouchInside ? UIControlEventTouchDragEnter : UIControlEventTouchDragExit;
+	[self _sendActionsForControlEvents:events withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	UITouch *touch = [touches anyObject];
+	if (![self isEnabled])
+		return;
+	_uiTouchInside = [self pointInside:[touch locationInView:self] withEvent:event];
+	[self setHighlighted:NO];
+	if (_uiTracking)
+		[self endTrackingWithTouch:touch withEvent:event];
+	_uiTracking = NO;
+	UIControlEvents events = _uiTouchInside ? UIControlEventTouchUpInside : UIControlEventTouchUpOutside;
+	[self _sendActionsForControlEvents:events withEvent:event];
+	_uiTouchInside = NO;
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	if (![self isEnabled])
+		return;
+	[self setHighlighted:NO];
+	if (_uiTracking)
+		[self cancelTrackingWithEvent:event];
+	_uiTracking = NO;
+	_uiTouchInside = NO;
+	[self _sendActionsForControlEvents:UIControlEventTouchCancel withEvent:event];
 }
 
 @end

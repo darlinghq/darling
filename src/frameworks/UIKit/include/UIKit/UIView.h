@@ -1,65 +1,167 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Team
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
  the Free Software Foundation, either version 3 of the License, or
  (at your option) any later version.
-*/
 
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
 #ifndef UIKIT_UIVIEW_H
 #define UIKIT_UIVIEW_H
 
-#import <AppKit/NSView.h>
-#import <CoreGraphics/CGGeometry.h>
-#import <CoreGraphics/CGAffineTransform.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <QuartzCore/CALayer.h>
+#import <UIKit/UIResponder.h>
+#import <UIKit/UIGeometry.h>
 
-@class UIColor, UIWindow;
+NS_ASSUME_NONNULL_BEGIN
 
-/*
- * UIView is an AppKit view: Darling has no separate compositor, so the UIKit
- * tree *is* the window's content view tree.  Its coordinate system is flipped
- * to match UIKit (origin top-left).
- *
- * Deviation from iOS: NSView already declares -window (NSWindow *) and its own
- * ivars, so the UIKit hosting window is exposed internally as -uiWindow rather
- * than shadowing -window with an incompatible type.
- */
-@interface UIView : NSView {
-@package
-	UIColor *_uiBackgroundColor;
-	UIWindow *_uiWindow;
-	BOOL _uiNeedsLayout;
-	CGAffineTransform _uiTransform;
-	BOOL _uiClipsToBounds;
-}
+@class UIColor, UIWindow, UIEvent;
 
-- (instancetype)initWithFrame:(CGRect)frame;
+typedef NS_OPTIONS(NSUInteger, UIViewAutoresizing) {
+	UIViewAutoresizingNone                 = 0,
+	UIViewAutoresizingFlexibleLeftMargin   = 1 << 0,
+	UIViewAutoresizingFlexibleWidth        = 1 << 1,
+	UIViewAutoresizingFlexibleRightMargin  = 1 << 2,
+	UIViewAutoresizingFlexibleTopMargin    = 1 << 3,
+	UIViewAutoresizingFlexibleHeight       = 1 << 4,
+	UIViewAutoresizingFlexibleBottomMargin = 1 << 5,
+};
 
-@property (nonatomic, strong) UIColor *backgroundColor;
+typedef NS_ENUM(NSInteger, UIViewContentMode) {
+	UIViewContentModeScaleToFill,
+	UIViewContentModeScaleAspectFit,
+	UIViewContentModeScaleAspectFill,
+	UIViewContentModeRedraw,
+	UIViewContentModeCenter,
+	UIViewContentModeTop,
+	UIViewContentModeBottom,
+	UIViewContentModeLeft,
+	UIViewContentModeRight,
+	UIViewContentModeTopLeft,
+	UIViewContentModeTopRight,
+	UIViewContentModeBottomLeft,
+	UIViewContentModeBottomRight,
+};
 
-/* NSView's isDescendantOf: under its UIKit name; a view is its own descendant. */
-- (BOOL)isDescendantOfView:(NSView *)view;
+typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
+	UIViewAnimationOptionLayoutSubviews     = 1 << 0,
+	UIViewAnimationOptionAllowUserInteraction = 1 << 1,
+	UIViewAnimationOptionBeginFromCurrentState = 1 << 2,
+	UIViewAnimationOptionCurveEaseInOut     = 0 << 16,
+	UIViewAnimationOptionCurveEaseIn        = 1 << 16,
+	UIViewAnimationOptionCurveEaseOut       = 2 << 16,
+	UIViewAnimationOptionCurveLinear        = 3 << 16,
+};
 
-/*
- * Members NSView does not have.  center is derived from the frame, alpha maps
- * to NSView's alphaValue, and tag is settable (NSView's is read-only and
- * defaults to -1; UIKit's defaults to 0) and is stored in NSView's own tag, so
- * viewWithTag: and nib-decoded tags see it.  transform and clipsToBounds are
- * stored state: nothing draws with them yet.
- */
+/* UIView is a responder whose content and geometry live in its CALayer: the
+ * view is the layer's delegate, frame/bounds/center/transform are the layer's
+ * geometry, and drawRect: fills the layer's contents. */
+@interface UIView : UIResponder <NSCoding, CALayerDelegate>
+
+@property (class, nonatomic, readonly) Class layerClass;
+
+- (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
+
+@property (nonatomic, readonly, strong) CALayer *layer;
+
+@property (nonatomic) CGRect frame;
+@property (nonatomic) CGRect bounds;
 @property (nonatomic) CGPoint center;
 @property (nonatomic) CGAffineTransform transform;
-@property (nonatomic) CGFloat alpha;
-@property (nonatomic) NSInteger tag;
-@property (nonatomic) BOOL clipsToBounds;
+@property (nonatomic) CGFloat contentScaleFactor;
 
-- (void)layoutSubviews;
+@property (nonatomic, getter=isUserInteractionEnabled) BOOL userInteractionEnabled;
+@property (nonatomic, getter=isMultipleTouchEnabled) BOOL multipleTouchEnabled;
+@property (nonatomic) NSInteger tag;
+
+@property (nullable, nonatomic, readonly) UIView *superview;
+@property (nonatomic, readonly, copy) NSArray<__kindof UIView *> *subviews;
+@property (nullable, nonatomic, readonly) UIWindow *window;
+
+- (void)removeFromSuperview;
+- (void)insertSubview:(UIView *)view atIndex:(NSInteger)index;
+- (void)exchangeSubviewAtIndex:(NSInteger)index1 withSubviewAtIndex:(NSInteger)index2;
+- (void)addSubview:(UIView *)view;
+- (void)insertSubview:(UIView *)view belowSubview:(UIView *)siblingSubview;
+- (void)insertSubview:(UIView *)view aboveSubview:(UIView *)siblingSubview;
+- (void)bringSubviewToFront:(UIView *)view;
+- (void)sendSubviewToBack:(UIView *)view;
+
+- (void)didAddSubview:(UIView *)subview;
+- (void)willRemoveSubview:(UIView *)subview;
+- (void)willMoveToSuperview:(nullable UIView *)newSuperview;
+- (void)didMoveToSuperview;
+- (void)willMoveToWindow:(nullable UIWindow *)newWindow;
+- (void)didMoveToWindow;
+
+- (BOOL)isDescendantOfView:(UIView *)view;
+- (nullable __kindof UIView *)viewWithTag:(NSInteger)tag;
+
 - (void)setNeedsLayout;
 - (void)layoutIfNeeded;
+- (void)layoutSubviews;
+
+@property (nonatomic) BOOL autoresizesSubviews;
+@property (nonatomic) UIViewAutoresizing autoresizingMask;
+- (CGSize)sizeThatFits:(CGSize)size;
+- (void)sizeToFit;
+@property (nonatomic, readonly) CGSize intrinsicContentSize;
+- (void)invalidateIntrinsicContentSize;
+
+@property (nonatomic) UIEdgeInsets layoutMargins;
+@property (nonatomic, readonly) UIEdgeInsets safeAreaInsets;
+
+- (nullable UIView *)hitTest:(CGPoint)point withEvent:(nullable UIEvent *)event;
+- (BOOL)pointInside:(CGPoint)point withEvent:(nullable UIEvent *)event;
+
+- (CGPoint)convertPoint:(CGPoint)point toView:(nullable UIView *)view;
+- (CGPoint)convertPoint:(CGPoint)point fromView:(nullable UIView *)view;
+- (CGRect)convertRect:(CGRect)rect toView:(nullable UIView *)view;
+- (CGRect)convertRect:(CGRect)rect fromView:(nullable UIView *)view;
+
+@property (nonatomic) BOOL clipsToBounds;
+@property (nullable, nonatomic, copy) UIColor *backgroundColor;
+@property (nonatomic) CGFloat alpha;
+@property (nonatomic, getter=isOpaque) BOOL opaque;
+@property (nonatomic) BOOL clearsContextBeforeDrawing;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+@property (nonatomic) UIViewContentMode contentMode;
+@property (null_resettable, nonatomic, strong) UIColor *tintColor;
+- (void)tintColorDidChange;
+
+- (void)drawRect:(CGRect)rect;
+- (void)setNeedsDisplay;
+- (void)setNeedsDisplayInRect:(CGRect)rect;
 
 @end
+
+/* Animation blocks.  Darling applies the changes at once, without
+ * interpolation, and then runs the completion handler with YES. */
+@interface UIView (UIViewAnimationWithBlocks)
++ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations;
++ (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actionsWithoutAnimation;
+@end
+
+/* Values observed on macOS 27.3 (Mac Catalyst). */
+UIKIT_EXTERN const CGFloat UIViewNoIntrinsicMetric;
+UIKIT_EXTERN const CGSize UILayoutFittingCompressedSize;
+UIKIT_EXTERN const CGSize UILayoutFittingExpandedSize;
+
+NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIVIEW_H */

@@ -28,6 +28,8 @@
  */
 
 #import <UIKit/UIImage.h>
+#include <CoreGraphics/CGBitmapContext.h>
+#include <CoreGraphics/CGContext.h>
 #import <Foundation/NSException.h>
 #import <ImageIO/CGImageDestination.h>
 #include <math.h>
@@ -101,20 +103,64 @@
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
+/* ImageIO's PNG encoder writes only 8-bit straight-alpha RGBA.  Other bitmaps,
+ * such as the premultiplied ones a renderer makes, are redrawn into that
+ * layout first. */
+static CGImageRef createStraightRGBA(CGImageRef source)
+{
+    if (CGImageGetBitsPerComponent(source) == 8 && CGImageGetBitsPerPixel(source) == 32 &&
+        CGImageGetAlphaInfo(source) == kCGImageAlphaLast &&
+        (CGImageGetBitmapInfo(source) & kCGBitmapByteOrderMask) == kCGBitmapByteOrder32Big &&
+        CGColorSpaceGetModel(CGImageGetColorSpace(source)) == kCGColorSpaceModelRGB)
+        return CGImageRetain(source);
+
+    size_t width = CGImageGetWidth(source), height = CGImageGetHeight(source);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
+                                                 kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGImageRef result = NULL;
+    if (context != NULL) {
+        CGContextDrawImage(context, CGRectMake(0, 0, width, height), source);
+        uint8_t *pixels = CGBitmapContextGetData(context);
+        for (size_t i = 0; i < width * height; i++) {
+            uint8_t *p = pixels + i * 4;
+            if (p[3] != 0 && p[3] != 255) {
+                p[0] = (uint8_t)MIN(255, (p[0] * 255 + p[3] / 2) / p[3]);
+                p[1] = (uint8_t)MIN(255, (p[1] * 255 + p[3] / 2) / p[3]);
+                p[2] = (uint8_t)MIN(255, (p[2] * 255 + p[3] / 2) / p[3]);
+            }
+        }
+        CFDataRef data = CFDataCreate(NULL, pixels, width * height * 4);
+        CGDataProviderRef provider = data != NULL ? CGDataProviderCreateWithCFData(data) : NULL;
+        if (provider != NULL) {
+            result = CGImageCreate(width, height, 8, 32, width * 4, space,
+                                   kCGImageAlphaLast | kCGBitmapByteOrder32Big, provider, NULL, false,
+                                   kCGRenderingIntentDefault);
+            CGDataProviderRelease(provider);
+        }
+        if (data != NULL)
+            CFRelease(data);
+        CGContextRelease(context);
+    }
+    CGColorSpaceRelease(space);
+    return result;
+}
+
 NSData *UIImagePNGRepresentation(UIImage *image)
 {
-    CGImageRef bitmap = image.CGImage;
-    if (bitmap == NULL || image.imageOrientation != UIImageOrientationUp ||
-        CGImageGetBitsPerComponent(bitmap) != 8 || CGImageGetBitsPerPixel(bitmap) != 32 ||
-        CGImageGetAlphaInfo(bitmap) != kCGImageAlphaLast ||
-        (CGImageGetBitmapInfo(bitmap) & kCGBitmapByteOrderMask) != kCGBitmapByteOrder32Big ||
-        CGColorSpaceGetModel(CGImageGetColorSpace(bitmap)) != kCGColorSpaceModelRGB)
+    if (image.CGImage == NULL || image.imageOrientation != UIImageOrientationUp)
+        return nil;
+    CGImageRef bitmap = createStraightRGBA(image.CGImage);
+    if (bitmap == NULL)
         return nil;
     CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
-    if (data == NULL)
+    if (data == NULL) {
+        CGImageRelease(bitmap);
         return nil;
+    }
     CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
     if (destination == NULL) {
+        CGImageRelease(bitmap);
         CFRelease(data);
         return nil;
     }
@@ -123,10 +169,12 @@ NSData *UIImagePNGRepresentation(UIImage *image)
         CGImageDestinationAddImage(destination, bitmap, NULL);
         success = CGImageDestinationFinalize(destination);
     } @catch (NSException *exception) {
+        CGImageRelease(bitmap);
         CFRelease(destination);
         CFRelease(data);
         return nil;
     }
+    CGImageRelease(bitmap);
     CFRelease(destination);
     if (!success || CFDataGetLength(data) == 0) {
         CFRelease(data);

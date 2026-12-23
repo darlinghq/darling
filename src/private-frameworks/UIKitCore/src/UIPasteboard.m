@@ -16,14 +16,28 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import <AppKit/AppKit.h>
-#import <UIKit/UIPasteboard.h>
+#import "UIKitPrivate.h"
+
+/* The type identifiers of plain text and URLs (public UTIs). */
+static NSString *const plainTextType = @"public.utf8-plain-text";
+
+// The values were read from a Mac Catalyst process on macOS 27.3.
+UIPasteboardOption const UIPasteboardOptionExpirationDate = @"expirationDate";
+UIPasteboardOption const UIPasteboardOptionLocalOnly = @"localOnly";
+NSString *const UIPasteboardTypeAutomatic = @"com.apple.uikit.type-automatic";
+NSArray<NSString *> *UIPasteboardTypeListString;
+
+__attribute__((constructor)) static void UIPasteboardInitializeTypeLists(void)
+{
+	UIPasteboardTypeListString = [[NSArray alloc] initWithObjects:@"public.utf8-plain-text", @"public.text", nil];
+}
+static NSString *const urlType = @"public.url";
 
 @implementation UIPasteboard {
-    NSPasteboard *_pasteboard;
+    UIMHPasteboard *_pasteboard;
 }
 
-- (instancetype)initWithPasteboard:(NSPasteboard *)pasteboard
+- (instancetype)initWithPasteboard:(UIMHPasteboard *)pasteboard
 {
     if ((self = [super init]))
         _pasteboard = pasteboard;
@@ -34,7 +48,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 {
     static UIPasteboard *general;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ general = [[UIPasteboard alloc] initWithPasteboard:[NSPasteboard generalPasteboard]]; });
+    dispatch_once(&once, ^{ general = [[UIPasteboard alloc] initWithPasteboard:[UIMHPasteboard generalPasteboard]]; });
     return general;
 }
 
@@ -43,12 +57,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     if (!create && ![[self existingNames] containsObject:name])
         return nil;
     [[self existingNames] addObject:name];
-    return [[UIPasteboard alloc] initWithPasteboard:[NSPasteboard pasteboardWithName:name]];
+    return [[UIPasteboard alloc] initWithPasteboard:[UIMHPasteboard pasteboardWithName:name]];
 }
 
 + (UIPasteboard *)pasteboardWithUniqueName
 {
-    NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    UIMHPasteboard *pasteboard = [UIMHPasteboard pasteboardWithUniqueName];
     [[self existingNames] addObject:[pasteboard name]];
     return [[UIPasteboard alloc] initWithPasteboard:pasteboard];
 }
@@ -56,7 +70,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 + (void)removePasteboardWithName:(NSString *)name
 {
     [[self existingNames] removeObject:name];
-    [[NSPasteboard pasteboardWithName:name] releaseGlobally];
+    [[UIMHPasteboard pasteboardWithName:name] releaseGlobally];
 }
 
 // The names of the named pasteboards this process created or looked up, as the create: flag asks whether one exists.
@@ -80,12 +94,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 - (NSInteger)numberOfItems
 {
-    return (NSInteger)[[_pasteboard pasteboardItems] count];
+    return (NSInteger)[[_pasteboard items] count];
 }
 
 - (NSArray *)pasteboardTypes
 {
-    return [_pasteboard types] ?: @[];
+    return [_pasteboard types];
 }
 
 - (BOOL)containsPasteboardTypes:(NSArray *)types
@@ -108,9 +122,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     NSData *data = [_pasteboard dataForType:type];
     if (!data)
         return nil;
-    if ([type isEqualToString:NSPasteboardTypeString] || [type isEqualToString:NSPasteboardTypeURL]) {
+    if ([type isEqualToString:plainTextType] || [type isEqualToString:urlType]) {
         NSString *string = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-        return [type isEqualToString:NSPasteboardTypeURL] ? [NSURL URLWithString:string] : string;
+        return [type isEqualToString:urlType] ? [NSURL URLWithString:string] : string;
     }
     return data;
 }
@@ -118,9 +132,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (void)setData:(NSData *)data forPasteboardType:(NSString *)type
 {
     [_pasteboard clearContents];
-    NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
-    [item setData:data forType:type];
-    [_pasteboard writeObjects:@[item]];
+    [_pasteboard addItems:@[@{type: data}]];
 }
 
 - (void)setValue:(id)value forPasteboardType:(NSString *)type
@@ -135,19 +147,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 - (NSArray *)items
 {
-    NSMutableArray *items = [NSMutableArray array];
-    for (NSPasteboardItem *item in [_pasteboard pasteboardItems]) {
-        NSMutableDictionary *entry = [NSMutableDictionary dictionary];
-        for (NSString *type in [item types]) {
-            id value = [item dataForType:type];
-            if ([type isEqualToString:NSPasteboardTypeString])
-                value = [item stringForType:type];
-            if (value)
-                entry[type] = value;
-        }
-        [items addObject:entry];
-    }
-    return items;
+    return [_pasteboard items];
 }
 
 - (void)setItems:(NSArray *)items
@@ -156,33 +156,40 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     [self addItems:items ?: @[]];
 }
 
+/* URLs are stored as their absolute strings. */
 - (void)addItems:(NSArray *)items
 {
-    NSMutableArray *objects = [NSMutableArray array];
+    NSMutableArray *converted = [NSMutableArray array];
     for (NSDictionary *entry in items) {
-        NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+        NSMutableDictionary *item = [NSMutableDictionary dictionary];
         for (NSString *type in entry) {
             id value = entry[type];
-            if ([value isKindOfClass:[NSString class]])
-                [item setString:value forType:type];
-            else if ([value isKindOfClass:[NSData class]])
-                [item setData:value forType:type];
-            else if ([value isKindOfClass:[NSURL class]])
-                [item setString:[value absoluteString] forType:type];
+            if ([value isKindOfClass:[NSURL class]])
+                value = [value absoluteString];
+            if ([value isKindOfClass:[NSString class]] || [value isKindOfClass:[NSData class]])
+                item[type] = value;
         }
-        [objects addObject:item];
+        [converted addObject:item];
     }
-    [_pasteboard writeObjects:objects];
+    [_pasteboard addItems:converted];
+}
+
+- (NSArray *)_stringsOfType:(NSString *)type
+{
+    NSMutableArray *strings = [NSMutableArray array];
+    for (NSDictionary *item in [_pasteboard items]) {
+        id value = item[type];
+        if ([value isKindOfClass:[NSData class]])
+            value = [[NSString alloc] initWithData:value encoding:NSUTF8StringEncoding];
+        if ([value isKindOfClass:[NSString class]])
+            [strings addObject:value];
+    }
+    return strings;
 }
 
 - (NSArray *)strings
 {
-    NSMutableArray *strings = [NSMutableArray array];
-    for (NSPasteboardItem *item in [_pasteboard pasteboardItems]) {
-        NSString *string = [item stringForType:NSPasteboardTypeString];
-        if (string)
-            [strings addObject:string];
-    }
+    NSArray *strings = [self _stringsOfType:plainTextType];
     return [strings count] ? strings : nil;
 }
 
@@ -191,7 +198,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     [_pasteboard clearContents];
     NSMutableArray *items = [NSMutableArray array];
     for (NSString *string in strings)
-        [items addObject:@{NSPasteboardTypeString: string}];
+        [items addObject:@{plainTextType: string}];
     [self addItems:items];
 }
 
@@ -208,9 +215,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (NSArray *)URLs
 {
     NSMutableArray *urls = [NSMutableArray array];
-    for (NSPasteboardItem *item in [_pasteboard pasteboardItems]) {
-        NSString *string = [item stringForType:NSPasteboardTypeURL];
-        NSURL *url = string ? [NSURL URLWithString:string] : nil;
+    for (NSString *string in [self _stringsOfType:urlType]) {
+        NSURL *url = [NSURL URLWithString:string];
         if (url)
             [urls addObject:url];
     }
@@ -222,7 +228,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     [_pasteboard clearContents];
     NSMutableArray *items = [NSMutableArray array];
     for (NSURL *url in urls)
-        [items addObject:@{NSPasteboardTypeURL: url}];
+        [items addObject:@{urlType: url}];
     [self addItems:items];
 }
 

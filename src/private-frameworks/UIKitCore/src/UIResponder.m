@@ -1,58 +1,49 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Team
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
  the Free Software Foundation, either version 3 of the License, or
  (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
 
-/*
- * Portions adapted from the Chameleon UIResponder (BSD-licensed).
- *
- * Copyright (c) 2011, The Iconfactory. All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
- *
- * 1. Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
- *
- * 3. Neither the name of The Iconfactory nor the names of its contributors may
- *    be used to endorse or promote products derived from this software without
- *    specific prior written permission.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
- * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
- * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE ICONFACTORY BE LIABLE FOR ANY DIRECT,
- * INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
- * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
- * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
- * LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
- * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
- * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- */
+/* One first responder per process: Darling's UIKit tracks the key window's
+ * first responder only, which is the one events and actions are sent to. */
+static __weak UIResponder *sFirstResponder;
 
-#import <UIKit/UIResponder.h>
+UIResponder *_UIKitCurrentFirstResponder(void)
+{
+	return sFirstResponder;
+}
+
+// The values were read from a Mac Catalyst process on macOS 27.3: UIKeyInputDelete is the backspace
+// character, the others are their own names.
+NSString *const UIKeyInputUpArrow = @"UIKeyInputUpArrow";
+NSString *const UIKeyInputDownArrow = @"UIKeyInputDownArrow";
+NSString *const UIKeyInputLeftArrow = @"UIKeyInputLeftArrow";
+NSString *const UIKeyInputRightArrow = @"UIKeyInputRightArrow";
+NSString *const UIKeyInputEscape = @"UIKeyInputEscape";
+NSString *const UIKeyInputPageUp = @"UIKeyInputPageUp";
+NSString *const UIKeyInputHome = @"UIKeyInputHome";
+NSString *const UIKeyInputEnd = @"UIKeyInputEnd";
+NSString *const UIKeyInputDelete = @"\b";
 
 @implementation UIResponder
 
 - (UIResponder *)nextResponder
 {
-	return _nextResponder;
-}
-
-/* Subclasses that own a view chain override this to return their parent. */
-- (void)setNextResponder:(UIResponder *)responder
-{
-	_nextResponder = responder;
+	return nil;
 }
 
 - (BOOL)canBecomeFirstResponder
@@ -65,31 +56,95 @@
 	return YES;
 }
 
+/* The current first responder is asked to resign first; if it refuses, or
+ * this responder cannot become first responder, nothing changes. */
 - (BOOL)becomeFirstResponder
 {
+	UIResponder *current = sFirstResponder;
+	if (current == self)
+		return YES;
 	if (![self canBecomeFirstResponder])
 		return NO;
-	_firstResponder = YES;
+	if (current != nil && ![current resignFirstResponder])
+		return NO;
+	sFirstResponder = self;
+	return YES;
+}
+
+- (BOOL)resignFirstResponder
+{
+	if (sFirstResponder == self) {
+		if (![self canResignFirstResponder])
+			return NO;
+		sFirstResponder = nil;
+	}
 	return YES;
 }
 
 - (BOOL)isFirstResponder
 {
-	return _firstResponder;
+	return sFirstResponder == self;
 }
 
-- (BOOL)resignFirstResponder
+/* The default event handlers pass the event up the responder chain. */
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	_firstResponder = NO;
-	return YES;
+	[[self nextResponder] touchesBegan:touches withEvent:event];
 }
 
-/* Enabled when the class implements the action, otherwise asked of the next responder with the sender unchanged. */
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[[self nextResponder] touchesMoved:touches withEvent:event];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[[self nextResponder] touchesEnded:touches withEvent:event];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	[[self nextResponder] touchesCancelled:touches withEvent:event];
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
+{
+	[[self nextResponder] pressesBegan:presses withEvent:event];
+}
+
+- (void)pressesChanged:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
+{
+	[[self nextResponder] pressesChanged:presses withEvent:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
+{
+	[[self nextResponder] pressesEnded:presses withEvent:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event
+{
+	[[self nextResponder] pressesCancelled:presses withEvent:event];
+}
+
+/* YES when the class implements the action, otherwise the next responder is
+ * asked with the sender unchanged. */
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender
 {
 	if ([[self class] instancesRespondToSelector:action])
 		return YES;
 	return [[self nextResponder] canPerformAction:action withSender:sender];
+}
+
+/* The first responder along the chain, starting here, that can perform the
+ * action. */
+- (id)targetForAction:(SEL)action withSender:(id)sender
+{
+	for (UIResponder *responder = self; responder != nil; responder = [responder nextResponder]) {
+		if ([responder canPerformAction:action withSender:sender] && [responder respondsToSelector:action])
+			return responder;
+	}
+	return nil;
 }
 
 @end
