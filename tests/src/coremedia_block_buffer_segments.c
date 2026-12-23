@@ -256,8 +256,8 @@ static OSStatus takeSample(CMSampleBufferRef sample, CMItemCount index, void *re
 	return noErr;
 }
 
-// samples that lie across blocks, one of them without bytes. The buffer has no timing; macOS answered
-// kCMSampleBufferError_BufferHasNoSampleTimingInfo for such a buffer.
+// samples that lie across blocks, one of them without bytes. Without timing they are refused, as macOS
+// does.
 static void test_each_sample(void)
 {
 	static char first[] = "ab", second[] = "cde";
@@ -268,6 +268,11 @@ static void test_each_sample(void)
 	EXPECT(CMBlockBufferCreateWithMemoryBlock(NULL, first, 2, kCFAllocatorNull, NULL, 0, 2, 0, &buffer) == kCMBlockBufferNoErr);
 	EXPECT(CMBlockBufferAppendMemoryBlock(buffer, second, 3, kCFAllocatorNull, NULL, 0, 3, 0) == kCMBlockBufferNoErr);
 	EXPECT(CMSampleBufferCreate(NULL, buffer, true, NULL, NULL, NULL, 3, 0, NULL, 3, sizes, &sampleBuffer) == noErr);
+	EXPECT(CMSampleBufferCallForEachSample(sampleBuffer, takeSample, NULL)
+		== kCMSampleBufferError_BufferHasNoSampleTimingInfo);
+	CFRelease(sampleBuffer);
+	const CMSampleTimingInfo timing = { CMTimeMake(1, 30), kCMTimeZero, kCMTimeInvalid };
+	EXPECT(CMSampleBufferCreate(NULL, buffer, true, NULL, NULL, NULL, 3, 1, &timing, 3, sizes, &sampleBuffer) == noErr);
 	EXPECT(CMSampleBufferCallForEachSample(sampleBuffer, takeSample, NULL) == noErr);
 	EXPECT(samples == 3);
 	CFRelease(sampleBuffer);

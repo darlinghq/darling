@@ -412,15 +412,15 @@ static OSStatus assureSegment(struct blockSegment *segment)
 	return segment->memory != NULL ? kCMBlockBufferNoErr : kCMBlockBufferBlockAllocationFailedErr;
 }
 
-/* Why the bytes of a piece cannot be reached. Measured: a reference past the data of its target
-   gives the bad offset error. */
+/* Why the bytes of a piece cannot be reached. Measured: a reference past the data of an empty
+   target gives the bad offset error. GUESS: one past the data of another target does too. */
 static OSStatus pieceError(struct blockPiece piece)
 {
 	return piece.block == NULL ? kCMBlockBufferBadOffsetParameterErr : kCMBlockBufferUnallocatedBlockErr;
 }
 
-/* Allocates every block that can be reached. The empty buffer error reports, after that, a reference
-   to a buffer that is still empty (measured). */
+/* Allocates every block that can be reached. The empty buffer error reports a reference to a buffer
+   that is still empty (measured). GUESS: the other blocks are allocated before it is reported. */
 static OSStatus assureMemory(struct OpaqueCMBlockBuffer *buffer)
 {
 	Boolean emptyTarget = false;
@@ -577,10 +577,11 @@ OSStatus CMBlockBufferAppendBufferReference(CMBlockBufferRef theBuffer, CMBlockB
 			return kCMBlockBufferBadLengthParameterErr;
 	}
 	size_t length = dataLength != 0 ? dataLength : offsetToData < targetLength ? targetLength - offsetToData : 0;
-	/* measured through CreateWithBufferReference: an empty reference is refused, also when permitted */
+	/* measured through CreateWithBufferReference of an empty target: an empty reference is refused, also
+	   when permitted. GUESS: at the end of a target with data too. */
 	if (length == 0 || length > SIZE_MAX - offsetToData || length > SIZE_MAX - theBuffer->dataLength)
 		return kCMBlockBufferBadLengthParameterErr;
-	/* QUIRK: macOS accepts a buffer appended to itself, or to one that refers back to it (measured).
+	/* Differs from macOS: it accepts a buffer appended to itself, or to one that refers back to it (measured).
 	   Here a reference that would make a cycle, which would never be freed, is refused. Only the
 	   buffers that the new segments will target can close one. */
 	Boolean direct = (flags & kCMBlockBufferDontOptimizeDepthFlag) != 0;
@@ -633,8 +634,9 @@ OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer)
 
 size_t CMBlockBufferGetDataLength(CMBlockBufferRef theBuffer) { return theBuffer ? theBuffer->dataLength : 0; }
 
-/* Empty means without any memory block or reference. NULL is empty too (measured), although the
-   documentation says otherwise. */
+/* Empty means without any memory block or reference.
+   QUIRK: NULL is empty too, although the documentation says otherwise. Evidence: measured. Test:
+   tests/src/coremedia_block_buffer_segments.c. */
 Boolean CMBlockBufferIsEmpty(CMBlockBufferRef theBuffer) { return theBuffer == NULL || theBuffer->count == 0; }
 
 /* A length of 0 means the rest of the data. Blocks that happen to be adjacent in memory are not
@@ -696,7 +698,7 @@ OSStatus CMBlockBufferCopyDataBytes(CMBlockBufferRef theSourceBuffer, size_t off
 static OSStatus prepareWrite(CMBlockBufferRef buffer, size_t offset, size_t length)
 {
 	OSStatus status = assureMemory(buffer);
-	/* a reference to an empty buffer only matters when the range runs through it */
+	/* GUESS: a reference to an empty buffer only matters when the range runs through it */
 	if (status != kCMBlockBufferNoErr && status != kCMBlockBufferEmptyBBufErr)
 		return status;
 	for (size_t done = 0; done < length;) {
@@ -717,7 +719,7 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
 		return kCMBlockBufferBadLengthParameterErr;
 	if (dataLength == 0)
-		return kCMBlockBufferNoErr;
+		return kCMBlockBufferNoErr;	// GUESS: unlike replacing nothing, filling nothing succeeds
 	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
 	if (status != kCMBlockBufferNoErr)
 		return status;
@@ -739,8 +741,8 @@ OSStatus CMBlockBufferCreateContiguous(CFAllocatorRef structureAllocator, CMBloc
 	*blockBufferOut = NULL;
 	if (sourceBuffer == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* The errors are the measured ones. QUIRK: macOS leaves the output as it was for these three; it
-	   is NULL here. */
+	/* The errors are the measured ones. Differs from macOS: it leaves the output as it was for these
+	   three; it is NULL here. */
 	if (sourceBuffer->dataLength == 0)
 		return kCMBlockBufferEmptyBBufErr;
 	if (offsetToData >= sourceBuffer->dataLength)
@@ -780,7 +782,8 @@ OSStatus CMBlockBufferAccessDataBytes(CMBlockBufferRef theBuffer, size_t offset,
 	/* measured: temporaryBlock is required even when nothing has to be copied */
 	if (theBuffer == NULL || temporaryBlock == NULL)
 		return kCMBlockBufferBadPointerParameterErr;
-	/* The measured error. QUIRK: for a length of 0 macOS leaves the pointer as it was; it is NULL here. */
+	/* The measured error. Differs from macOS: for a length of 0 it leaves the pointer as it was; it is
+	   NULL here. */
 	if (length == 0 || offset > theBuffer->dataLength || length > theBuffer->dataLength - offset)
 		return kCMBlockBufferBadLengthParameterErr;
 	struct blockPiece piece = pieceAt(theBuffer, offset, length);
@@ -1023,11 +1026,15 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 		return kCMSampleBufferError_BufferHasNoSampleSizes;
 	if (sbuf->numSamples <= 1)
 		return sbuf->numSamples == 1 ? callback(sbuf, 0, refcon) : noErr;
+	/* Measured on macOS 26.7.3 (25G342): several samples without timing are refused, after the check of
+	   their sizes. https://github.com/cristim/darling/actions/runs/51299916754
+	   GUESS: a single sample without timing is still handed out. */
+	if (sbuf->numTiming == 0)
+		return kCMSampleBufferError_BufferHasNoSampleTimingInfo;
 	size_t offset = 0;
 	for (CMItemCount i = 0; i < sbuf->numSamples; i++) {
 		size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];
-		CMSampleTimingInfo timing = sbuf->numTiming == 0 ? (CMSampleTimingInfo){ kCMTimeInvalid, kCMTimeInvalid, kCMTimeInvalid }
-			: sbuf->timing[sbuf->numTiming == 1 ? 0 : i];
+		CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : i];
 		if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
 			CMTime step = CMTimeMultiply(timing.duration, (int32_t)i);
 			timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
