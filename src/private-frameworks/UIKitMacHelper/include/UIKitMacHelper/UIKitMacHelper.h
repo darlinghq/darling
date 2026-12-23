@@ -194,6 +194,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 @interface UIMHGraphicsContext : NSObject
 + (void)pushCGContext:(CGContextRef)context;
 + (void)popCGContext;
+@end
+
 /* Window chrome and state that only some UIKit APIs need.  The toolbar is an
  * NSToolbar; the style values are those of UITitlebar. */
 @interface UIMHHostWindow (Titlebar)
