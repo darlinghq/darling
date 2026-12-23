@@ -123,6 +123,14 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)close;
 @end
 
+/* Makes a Core Graphics context with a top-left origin the current AppKit
+ * drawing context as well, so that AppKit and UIFoundation drawing (strings,
+ * layout managers) reach it.  Calls must balance. */
+@interface UIMHGraphicsContext : NSObject
++ (void)pushCGContext:(CGContextRef)context;
++ (void)popCGContext;
+@end
+
 /* A display, as AppKit reports it. */
 @interface UIMHDisplay : NSObject
 /* The main display first. */
