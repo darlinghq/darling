@@ -49,6 +49,14 @@ static const char *call68k(void *ctx, uint32_t proc, uint32_t info, const uint32
 
 static int valid(void *port) { return port != NULL; }
 
+static struct { void *port; const void *const *procs; unsigned calls; } set;
+static void set_port_procs(void *port, const void *procs)
+{
+	set.port = port;
+	set.procs = procs;
+	set.calls++;
+}
+
 static struct classic_glue_env cenv;
 static struct classic_grafport gp;
 
@@ -70,7 +78,7 @@ static uint32_t custom(unsigned kind) { return 0x00200000u + 0x100u * kind; }
 
 int main(void)
 {
-	struct classic_qdprocs_host host = { .port_valid = valid };
+	struct classic_qdprocs_host host = { .port_valid = valid, .set_port_procs = set_port_procs };
 	const void *const *rec;
 	unsigned k;
 	uint8_t *procs = gm(REC_AT);
@@ -115,6 +123,20 @@ int main(void)
 	classic_qdprocs_leave();
 
 	classic_qdprocs_install(&host);
+
+	/* the port behind a record in the program's own storage draws through the native record; a field of $FFFFFFFF is no routine */
+	{
+		static int carbon;
+
+		classic_SetStdCProcs(procs);
+		classic_put32(procs + 4 * CLASSIC_QDPROC_TEXT, custom(CLASSIC_QDPROC_TEXT));
+		classic_put32(procs + 4 * CLASSIC_QDPROC_LINE, 0xFFFFFFFFu);
+		classic_qdprocs_port(&cenv, &carbon, REC_AT, 1);
+		CHECK("the port behind a program's record gets the native record of its procedures", set.port == &carbon && set.procs != NULL
+			&& set.procs[CLASSIC_QDPROC_TEXT] != (void *)std_proc && set.procs[CLASSIC_QDPROC_LINE] == (void *)std_proc);
+		classic_qdprocs_port(&cenv, &carbon, 0, 1);
+		CHECK("... and the standard procedures again for a record without any", set.procs == NULL);
+	}
 
 	/* a record of the standard procedures with the rectangle procedure replaced */
 	classic_SetStdCProcs(procs);
