@@ -98,7 +98,7 @@ enum {
 // Returning true discards the candidate; quitFlag ends the search.
 typedef Boolean (*FSAliasFilterProcPtr)(const FSRef* ref, Boolean* quitFlag, Ptr myDataPtr);
 
-// At most one match, where FSResolveAlias finds it, whichever of the three search rules is given.
+// At most one match, where FSResolveAlias finds it. kARMSearch or kARMSearchMore is required.
 OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
 	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr);
 

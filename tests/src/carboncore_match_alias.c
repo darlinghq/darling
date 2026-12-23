@@ -1,6 +1,6 @@
 // CFLAGS: -framework CoreServices
-// FSMatchAliasBulk (Aliases.h) on temporary files: the match, the maximum count, needsUpdate and the filter.
-// Every search rule finds an item that is at its recorded path. Not run on macOS.
+// FSMatchAliasBulk (Aliases.h) on temporary files: the match, the maximum count, needsUpdate, the filter and the
+// search rules. The expectations are those of macOS 10.14.4 (26.7.3 differs in needsUpdate only).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,54 +62,51 @@ int main(void)
 	}
 
 	CHECK(match(alias, kARMSearch, &count, list, &update, &state) == noErr);
-	CHECK(count == 1 && !update && state.calls == 1);
+	CHECK(count == 1 && !update && state.calls == 0);
 	CHECK(count == 1 && FSCompareFSRefs(&list[0], &target) == noErr);
 
 	count = 1;
 	CHECK(match(alias, kARMSearch | kARMMountVol | kARMNoUI | kARMSearchMore, &count, list, &update, NULL) == noErr);
 	CHECK(count == 1);
 
-	state.calls = 0;
+	// The filter is not asked about the item at the recorded path
 	state.discard = true;
 	count = 4;
-	CHECK(match(alias, kARMSearch, &count, list, &update, &state) == fnfErr);
-	CHECK(count == 0 && state.calls == 1);
+	CHECK(match(alias, kARMSearch, &count, list, &update, &state) == noErr);
+	CHECK(count == 1 && state.calls == 0);
 
 	count = 0;
-	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == paramErr);
+	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == paramErr && count == 0);
 	count = 4;
-	CHECK(match(NULL, kARMSearch, &count, list, &update, NULL) == paramErr);
-	CHECK(match(alias, kARMSearch, NULL, list, &update, NULL) == paramErr);
-	CHECK(match(alias, kARMSearch, &count, NULL, &update, NULL) == paramErr);
-	CHECK(match(alias, kARMSearch, &count, list, NULL, NULL) == paramErr);
-	count = 4;
-	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == noErr && count == 1 && !update);
+	CHECK(match(NULL, kARMSearch, &count, list, &update, NULL) == paramErr && count == 4);
+	CHECK(match(alias, kARMSearch, &count, list, NULL, NULL) == noErr && count == 1);
 	count = 4;
 	CHECK(match(alias, kARMSearchMore, &count, list, &update, NULL) == noErr && count == 1 && !update);
 	count = 4;
-	CHECK(match(alias, kARMSearchRelFirst, &count, list, &update, NULL) == noErr && count == 1 && update);
+	CHECK(match(alias, kARMSearch | kARMSearchRelFirst, &count, list, &update, NULL) == noErr && count == 1 && !update);
 	count = 4;
-	CHECK(match(minimal, kARMSearchRelFirst, &count, list, &update, NULL) == noErr && count == 1 && !update);
-	count = 4;
-	CHECK(match(alias, 0, &count, list, &update, NULL) == paramErr && count == 0);
-	count = 4;
-	CHECK(match(alias, kARMMountVol | kARMNoUI, &count, list, &update, NULL) == paramErr && count == 0);
+	CHECK(match(minimal, kARMSearch, &count, list, &update, NULL) == noErr && count == 1 && !update);
 
-	// A file where the folder was: still found by its path, and the record is out of date
+	// Refused rules write nothing
+	const unsigned long refused[] = { 0, kARMSearchRelFirst, kARMMountVol | kARMNoUI, kARMMultVols };
+	for (int i = 0; i < 4; i++)
+	{
+		count = 4;
+		update = true;
+		CHECK(match(alias, refused[i], &count, list, &update, NULL) == paramErr && count == 4 && update);
+	}
+
+	// A file where the folder was: still found by its path
 	CHECK(rmdir(path) == 0);
 	writeFile(path);
 	count = 4;
 	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == noErr);
-	CHECK(count == 1 && update);
-	count = 4;
-	CHECK(match(minimal, kARMSearch, &count, list, &update, NULL) == noErr);
 	CHECK(count == 1 && !update);
 
 	CHECK(unlink(path) == 0);
-	state.calls = 0;
 	count = 4;
-	CHECK(match(alias, kARMSearch, &count, list, &update, &state) == fnfErr);
-	CHECK(count == 0 && !update && state.calls == 0);
+	CHECK(match(alias, kARMSearch, &count, list, &update, NULL) == fnfErr);
+	CHECK(count == 0 && !update);
 
 	DisposeHandle((Handle) alias);
 	DisposeHandle((Handle) minimal);

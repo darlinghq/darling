@@ -618,53 +618,36 @@ OSErr FSResolveAliasFile(FSRef* theRef, Boolean resolveAliasChains, Boolean* tar
 
 // --- Matching ---
 
-namespace {
-
-// A minimal alias never needs an update. A classic record is not compared and counts as unchanged.
-bool matchNeedsUpdate(AliasHandle alias, const FSRef* found, unsigned long rulesMask)
-{
-	AliasBody body;
-	std::string name, volume, path;
-	if (!parseAlias(alias, &body, &name, &volume, &path))
-		return false;
-	if (!(body.flags & kAliasHasInfo))
-		return false;
-	// Documented: set when the relative search was asked for first and did not find the match
-	if (rulesMask & kARMSearchRelFirst)
-		return true;
-	std::string foundPath;
-	char resolved[PATH_MAX];
-	if (!pathOfRef(found, &foundPath) || realpath(foundPath.c_str(), resolved) == NULL)
-		return true;
-	return path != resolved || refIsFolder(found) != ((body.flags & kAliasIsDirectory) != 0);
-}
-
-}
-
-// Whichever search rule is given, the only search is FSResolveAlias's: the recorded path, and the relative one of a
-// classic record. Nothing exhaustive or multiple-volume is searched and nothing mounted: at most one match.
+// The only search is FSResolveAlias's: the recorded path, and the relative one of a classic record. Nothing
+// exhaustive or multiple-volume is searched and nothing mounted, so there is at most one match.
+//
+// QUIRK: observed by black-box test on macOS 10.14.4 and 26.7.3 (tier 2) with an item at its recorded path:
+// the call needs kARMSearch or kARMSearchMore, kARMSearchRelFirst alone is paramErr and nothing is written; the
+// filter is not called for that match; needsUpdate may be NULL and is false on 10.14.4, also when a file has
+// taken the place of a folder (26.7.3 reports true; the older behaviour is followed). A target that is gone is
+// fnfErr with a count of 0.
+// Test: tests/src/carboncore_match_alias.c
 OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
 	FSRef* aliasList, Boolean* needsUpdate, FSAliasFilterProcPtr aliasFilter, void* yourDataPtr)
 {
-	if (inAlias == NULL || aliasCount == NULL || *aliasCount < 1 || aliasList == NULL || needsUpdate == NULL)
+	if (inAlias == NULL || aliasCount == NULL || aliasList == NULL || !(rulesMask & (kARMSearch | kARMSearchMore)))
 		return paramErr;
+	if (*aliasCount < 1)
+	{
+		*aliasCount = 0;
+		return paramErr;
+	}
 	*aliasCount = 0;
-	*needsUpdate = false;
-	if (!(rulesMask & (kARMSearch | kARMSearchMore | kARMSearchRelFirst)))
-		return paramErr;
+	if (needsUpdate != NULL)
+		*needsUpdate = false;
 
 	FSRef match;
 	Boolean changed;
 	OSErr err = FSResolveAlias(fromFile, inAlias, &match, &changed);
 	if (err != noErr)
 		return err;
-	// With one candidate there is no further search for quitFlag to end
-	Boolean quit = false;
-	if (aliasFilter != NULL && aliasFilter(&match, &quit, (Ptr) yourDataPtr))
-		return fnfErr;
 	aliasList[0] = match;
 	*aliasCount = 1;
-	*needsUpdate = matchNeedsUpdate(inAlias, &match, rulesMask);
 	return noErr;
 }
 

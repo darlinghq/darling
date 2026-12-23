@@ -1696,14 +1696,17 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 	return noErr;
 }
 
-// Finds the volume an eject or unmount may act on. No dissenting process is identified: dissenter is always 0.
+// Finds the volume an eject or unmount may act on. A refusal leaves dissenter as it was (observed for an unknown
+// volume on macOS 10.14.4 and 26.7.3); no dissenting process is identified, so an attempt stores 0.
 static OSStatus detachableVolume(FSVolumeRefNum vRefNum, pid_t* dissenter, FSVolume& vol)
 {
-	if (dissenter)
-		*dissenter = 0;
 	if (!fsVolumeByRefNum(vRefNum, vol))
 		return nsvErr;
-	return vol.vRefNum == kBootVolumeRefNum ? fBsyErr : noErr;
+	if (vol.vRefNum == kBootVolumeRefNum)
+		return fBsyErr;
+	if (dissenter)
+		*dissenter = 0;
+	return noErr;
 }
 
 // QUIRK: the volume reference numbers FSEjectVolumeSync and PBHGetVolParmsSync accept: the numbers of the
