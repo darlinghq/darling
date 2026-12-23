@@ -34,6 +34,19 @@ static uint32_t pt_long(struct qdpoint p)
 
 #define BUF(i, p, n, ro) bufs[nb++] = (struct classic_cb_buf){ (i), (void *)(p), (uint32_t)(n), (ro) }
 
+/* A procedure of the program draws for QuickDraw in the middle of a call that the program does not see into (TextEdit sets the port and
+   moves the pen itself), and reads where from the current port's record: the record and thePort are brought up to date before the routine
+   runs, and what it wrote into the record goes to the port after it */
+static uint32_t call_proc(const struct classic_cb_slot *s, uint32_t info, const uint32_t *args, struct classic_cb_buf *bufs, unsigned nb)
+{
+	uint32_t result;
+
+	classic_grafport_sync_current(classic_grafport_installed(), 1);
+	result = (uint32_t)classic_cb_invoke(s, info, args, bufs, nb);
+	classic_grafport_sync_current(classic_grafport_installed(), 0);
+	return result;
+}
+
 static void impl_text(unsigned n, int16_t count, const void *text, struct qdpoint num, struct qdpoint den)
 {
 	const struct classic_cb_slot *s = &slots[CLASSIC_QDPROC_TEXT][n];
@@ -43,14 +56,14 @@ static void impl_text(unsigned n, int16_t count, const void *text, struct qdpoin
 
 	if (text && count > 0)
 		BUF(1, text, count, 1);
-	classic_cb_invoke(s, 0x3F80u, args, bufs, nb);
+	call_proc(s, 0x3F80u, args, bufs, nb);
 }
 
 static void impl_line(unsigned n, struct qdpoint to)
 {
 	uint32_t args[1] = { pt_long(to) };
 
-	classic_cb_invoke(&slots[CLASSIC_QDPROC_LINE][n], 0xC0u, args, NULL, 0);
+	call_proc(&slots[CLASSIC_QDPROC_LINE][n], 0xC0u, args, NULL, 0);
 }
 
 static void rect_proc(unsigned kind, unsigned n, int8_t verb, const void *r, uint32_t info, uint32_t a2, uint32_t a3)
@@ -62,7 +75,7 @@ static void rect_proc(unsigned kind, unsigned n, int8_t verb, const void *r, uin
 
 	if (r)
 		BUF(1, r, 8, 1);
-	classic_cb_invoke(s, info, args, bufs, nb);
+	call_proc(s, info, args, bufs, nb);
 }
 
 static void impl_rect(unsigned n, int8_t verb, const void *r) { rect_proc(CLASSIC_QDPROC_RECT, n, verb, r, 0x340u, 0, 0); }
@@ -81,7 +94,7 @@ static void handle_proc(unsigned kind, unsigned n, int8_t verb, void *h)
 	const struct classic_cb_slot *s = &slots[kind][n];
 	uint32_t args[2] = { (uint32_t)(uint8_t)verb, cg_guest(&s->env, h) };
 
-	classic_cb_invoke(s, 0x340u, args, NULL, 0);
+	call_proc(s, 0x340u, args, NULL, 0);
 }
 
 static void impl_poly(unsigned n, int8_t verb, void *h) { handle_proc(CLASSIC_QDPROC_POLY, n, verb, h); }
@@ -101,7 +114,7 @@ static void impl_bits(unsigned n, const void *src, const void *srcr, const void 
 		BUF(1, srcr, 8, 1);
 	if (dstr)
 		BUF(2, dstr, 8, 1);
-	classic_cb_invoke(s, 0xEFC0u, args, bufs, nb);
+	call_proc(s, 0xEFC0u, args, bufs, nb);
 }
 
 static void impl_comment(unsigned n, int16_t kind, int16_t size, void *h)
@@ -109,7 +122,7 @@ static void impl_comment(unsigned n, int16_t kind, int16_t size, void *h)
 	const struct classic_cb_slot *s = &slots[CLASSIC_QDPROC_COMMENT][n];
 	uint32_t args[3] = { (uint32_t)(uint16_t)kind, (uint32_t)(uint16_t)size, cg_guest(&s->env, h) };
 
-	classic_cb_invoke(s, 0xE80u, args, NULL, 0);
+	call_proc(s, 0xE80u, args, NULL, 0);
 }
 
 static int16_t impl_txmeas(unsigned n, int16_t count, const void *text, struct qdpoint *num, struct qdpoint *den, void *info)
@@ -128,7 +141,7 @@ static int16_t impl_txmeas(unsigned n, int16_t count, const void *text, struct q
 		BUF(3, den, 4, 0);
 	if (info)
 		BUF(4, info, 8, 0);
-	return (int16_t)classic_cb_invoke(s, 0xFFA0u, args, bufs, nb);
+	return (int16_t)call_proc(s, 0xFFA0u, args, bufs, nb);
 }
 
 static void impl_getpic(unsigned n, void *data, int16_t count)
@@ -140,7 +153,7 @@ static void impl_getpic(unsigned n, void *data, int16_t count)
 
 	if (data && count > 0)
 		BUF(0, data, count, 0);
-	classic_cb_invoke(s, 0x2C0u, args, bufs, nb);
+	call_proc(s, 0x2C0u, args, bufs, nb);
 }
 
 static void impl_putpic(unsigned n, const void *data, int16_t count)
@@ -152,7 +165,7 @@ static void impl_putpic(unsigned n, const void *data, int16_t count)
 
 	if (data && count > 0)
 		BUF(0, data, count, 1);
-	classic_cb_invoke(s, 0x2C0u, args, bufs, nb);
+	call_proc(s, 0x2C0u, args, bufs, nb);
 }
 
 static void impl_opcode(unsigned n, const void *from, const void *to, uint16_t opcode, int16_t version)
@@ -166,7 +179,7 @@ static void impl_opcode(unsigned n, const void *from, const void *to, uint16_t o
 		BUF(0, from, 8, 1);
 	if (to)
 		BUF(1, to, 8, 1);
-	classic_cb_invoke(s, 0x2BC0u, args, bufs, nb);
+	call_proc(s, 0x2BC0u, args, bufs, nb);
 }
 
 /* The native thunks: POOL of each kind, the one of slot n calling the 68k routine bound to slot n */
@@ -253,7 +266,8 @@ static struct native_record *native_for(const struct classic_glue_env *env, uint
 
 		if (env->addr_mask && a != 0xFFFFFFFFu)
 			a &= env->addr_mask;
-		if (a == 0 || a == std_stub(env, i))
+		/* $FFFFFFFF is not the address of a routine: a program may fill the fields it expects nothing to use with it */
+		if (a == 0 || a == 0xFFFFFFFFu || a == std_stub(env, i))
 			r->proc[i] = host.std[i];
 		else
 			r->proc[i] = classic_cb_bind(slots[i], pools[i], POOL, &cursors[i], env, a);
@@ -304,6 +318,17 @@ static void swap_in(const struct classic_glue_env *env, uint8_t *port)
 			return;
 	if (nknown < KNOWN)
 		known[nknown++] = port;
+}
+
+void classic_qdprocs_port(const struct classic_glue_env *env, void *port, uint32_t record, int color)
+{
+	struct native_record *r = NULL;
+
+	if (!installed || !host.set_port_procs || !port)
+		return;
+	if (record != 0)
+		r = native_for(env, record, color);
+	host.set_port_procs(port, r ? r->proc : NULL);
 }
 
 void classic_qdprocs_enter(const struct classic_glue_env *env, uint8_t *current_port)

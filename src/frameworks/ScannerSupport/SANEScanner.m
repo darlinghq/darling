@@ -172,7 +172,7 @@ typedef struct {
 // Images larger than this are refused (and keep the sizes below within 32 bits).
 #define MAX_IMAGE_BYTES ((size_t)512 * 1024 * 1024)
 
-static int32_t readFrame(int32_t handle, Buffer *buffer)
+static int32_t readFrame(int32_t handle, Buffer *buffer, size_t expected, SANEProgress progress, void *context)
 {
     buffer->length = 0;
     for (;;) {
@@ -194,11 +194,14 @@ static int32_t readFrame(int32_t handle, Buffer *buffer)
             return status;
         }
         buffer->length += length;
+        if (progress && !progress(context, buffer->length, expected)) {
+            return DARLING_SANE_CANCELLED;
+        }
     }
 }
 
 // A page comes as one gray or RGB frame, or as three frames of one color each.
-int32_t SANEReadImage(int32_t handle, SANEImage *image)
+int32_t SANEReadPage(int32_t handle, SANEImage *image, SANEProgress progress, void *context)
 {
     memset(image, 0, sizeof(*image));
     Buffer buffer = { NULL, 0, 0 };
@@ -211,8 +214,12 @@ int32_t SANEReadImage(int32_t handle, SANEImage *image)
             break;
         }
         started = NO;
-        if ((status = host.get_parameters(handle, &parameters)) != DARLING_SANE_GOOD
-            || (status = readFrame(handle, &buffer)) != DARLING_SANE_GOOD) {
+        if ((status = host.get_parameters(handle, &parameters)) != DARLING_SANE_GOOD) {
+            break;
+        }
+        size_t expected = parameters.lines > 0 && parameters.bytes_per_line > 0
+            ? (size_t)parameters.lines * parameters.bytes_per_line : 0;
+        if ((status = readFrame(handle, &buffer, expected, progress, context)) != DARLING_SANE_GOOD) {
             break;
         }
         BOOL color = parameters.format != DARLING_SANE_FRAME_GRAY;
@@ -265,11 +272,17 @@ int32_t SANEReadImage(int32_t handle, SANEImage *image)
         }
     }
 
-    host.cancel(handle);
     free(buffer.bytes);
     if (status != DARLING_SANE_GOOD) {
         free(image->pixels);
         image->pixels = NULL;
     }
+    return status;
+}
+
+int32_t SANEReadImage(int32_t handle, SANEImage *image)
+{
+    int32_t status = SANEReadPage(handle, image, NULL, NULL);
+    host.cancel(handle);
     return status;
 }

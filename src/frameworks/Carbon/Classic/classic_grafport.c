@@ -8,7 +8,7 @@
 #include "classic_grafport_internal.h"
 #include "classic_internal.h"
 
-#define AUX_GRAF_BYTES 28u
+#define RGN_BYTES 10u  /* a rectangular region: rgnSize and rgnBBox */
 #define AUX_CGRAF_BYTES (CLASSIC_AUX_CGRAF_TAKEN + CLASSIC_PIXMAP_SIZE)
 
 static struct classic_grafport *installed;
@@ -83,19 +83,43 @@ void classic_grafport_note_pixmap(struct classic_grafport_entry *e)
 		memcpy(e->aux + CLASSIC_AUX_CGRAF_TAKEN, e->aux + CLASSIC_AUX_CGRAF_PIXMAP, CLASSIC_PIXMAP_SIZE);
 }
 
+/* The bytes of the region a handle of the shadow holds (NULL if it has none or the handle is empty) */
+uint8_t *classic_grafport_region(const struct classic_grafport *gp, const void *handle)
+{
+	uint32_t at;
+
+	if (!handle)
+		return NULL;
+	at = classic_get32(handle);
+	if (gp->env->addr_mask)
+		at &= gp->env->addr_mask;
+	return at ? cg_host(gp->env, at) : NULL;
+}
+
+/* Makes a region handle hold the rectangle; a region that the program grew goes back to 10 bytes */
+void classic_grafport_set_region(const struct classic_grafport *gp, void *handle, struct classic_qd_rect r)
+{
+	uint8_t *rgn;
+
+	if (!handle)
+		return;
+	gp->carbon->set_handle_size(gp->carbon->ctx, handle, RGN_BYTES);
+	rgn = classic_grafport_region(gp, handle);
+	if (rgn) {
+		classic_put16(rgn, CLASSIC_RGN_SIZE);
+		classic_gp_put_rect(rgn + 2, r);
+	}
+}
+
 static void write_aux(const struct classic_grafport *gp, struct classic_grafport_entry *e, struct classic_qd_rect bounds)
 {
 	uint32_t ag;
 
+	classic_grafport_set_region(gp, e->vis_rgn, bounds);
+	classic_grafport_set_region(gp, e->clip_rgn, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
 	if (!e->aux)
 		return;
 	ag = cg_guest(gp->env, e->aux);
-	classic_put32(e->aux, ag + 8u);
-	classic_put32(e->aux + 4, ag + 18u);
-	classic_put16(e->aux + 8, CLASSIC_RGN_SIZE);
-	classic_gp_put_rect(e->aux + 10, bounds);
-	classic_put16(e->aux + 18, CLASSIC_RGN_SIZE);
-	classic_gp_put_rect(e->aux + 20, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
 	if (e->is_color) {
 		uint8_t *pm = e->aux + 32;
 
@@ -122,10 +146,10 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	memset(s, 0, CLASSIC_GRAFPORT_SIZE);
 	write_aux(gp, e, bounds);
 	classic_gp_put_rect(s + CLASSIC_GP_PORTRECT, bounds);
-	if (ag) {
-		classic_put32(s + CLASSIC_GP_VISRGN, ag);
-		classic_put32(s + CLASSIC_GP_CLIPRGN, ag + 4u);
-	}
+	if (e->vis_rgn)
+		classic_put32(s + CLASSIC_GP_VISRGN, cg_guest(gp->env, e->vis_rgn));
+	if (e->clip_rgn)
+		classic_put32(s + CLASSIC_GP_CLIPRGN, cg_guest(gp->env, e->clip_rgn));
 	classic_put16(s + CLASSIC_GP_PNSIZE, 1u);
 	classic_put16(s + CLASSIC_GP_PNSIZE + 2, 1u);
 	classic_put16(s + CLASSIC_GP_PNMODE, 8u);   /* patCopy */
@@ -154,17 +178,37 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	};
 }
 
+static struct classic_grafport_entry *newest_of(struct classic_grafport *gp, const void *carbon_port)
+{
+	size_t i;
+
+	for (i = gp->count; i > 0; i--)
+		if (gp->entries[i - 1].carbon_port == carbon_port)
+			return &gp->entries[i - 1];
+	return NULL;
+}
+
 void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e)
 {
 	size_t idx = (size_t)(e - gp->entries);
 
 	if (gp->qd && gp->qd->get_port(gp->qd->ctx) == e->carbon_port)
 		gp->qd->set_port(gp->qd->ctx, NULL);
+	/* a port that has a newer record (OpenPort again) keeps that record's address */
+	if (gp->qd && gp->qd->set_program_address && newest_of(gp, e->carbon_port) == e
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
+		gp->qd->set_program_address(gp->qd->ctx, e->carbon_port, NULL);
 	if (e->pixels_cookie && gp->qd && gp->qd->dispose_pixels)
 		gp->qd->dispose_pixels(gp->qd->ctx, e->pixels_cookie);
 	if (e->owns_carbon && e->carbon_port && gp->qd && gp->qd->dispose_port
 		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
 		gp->qd->dispose_port(gp->qd->ctx, e->carbon_port);
+	if (gp->carbon && gp->carbon->dispose_handle) {
+		if (e->vis_rgn)
+			gp->carbon->dispose_handle(gp->carbon->ctx, e->vis_rgn);
+		if (e->clip_rgn)
+			gp->carbon->dispose_handle(gp->carbon->ctx, e->clip_rgn);
+	}
 	if (gp->carbon && gp->carbon->dispose_ptr) {
 		if (e->aux)
 			gp->carbon->dispose_ptr(gp->carbon->ctx, e->aux);
@@ -181,6 +225,7 @@ struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp,
 {
 	struct classic_grafport_entry *e;
 	uint8_t *aux = NULL;
+	void *vis_rgn = NULL, *clip_rgn = NULL;
 
 	if (gp->count == gp->cap) {
 		size_t ncap = gp->cap ? gp->cap * 2u : 16u;
@@ -191,19 +236,34 @@ struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp,
 		gp->entries = n;
 		gp->cap = ncap;
 	}
-	if (gp->carbon && gp->carbon->new_ptr) {
-		aux = gp->carbon->new_ptr(gp->carbon->ctx, is_color ? (int32_t)AUX_CGRAF_BYTES : (int32_t)AUX_GRAF_BYTES, 1);
+	if (gp->carbon && gp->carbon->new_handle) {
+		vis_rgn = gp->carbon->new_handle(gp->carbon->ctx, RGN_BYTES, 1);
+		clip_rgn = gp->carbon->new_handle(gp->carbon->ctx, RGN_BYTES, 1);
+		if (!vis_rgn || !clip_rgn)
+			goto fail;
+	}
+	if (is_color && gp->carbon && gp->carbon->new_ptr) {
+		aux = gp->carbon->new_ptr(gp->carbon->ctx, (int32_t)AUX_CGRAF_BYTES, 1);
 		if (!aux)
-			return NULL;
+			goto fail;
 	}
 	e = &gp->entries[gp->count++];
 	*e = (struct classic_grafport_entry){
 		.shadow_guest = cg_guest(gp->env, shadow_host), .shadow_host = shadow_host, .aux = aux,
+		.vis_rgn = vis_rgn, .clip_rgn = clip_rgn,
 		.carbon_port = carbon_port, .is_color = (uint8_t)is_color,
 		.owns_shadow = (uint8_t)owns_shadow, .owns_carbon = (uint8_t)owns_carbon,
 	};
 	classic_grafport_init_shadow(gp, e, bounds);
+	if (gp->qd && gp->qd->set_program_address)
+		gp->qd->set_program_address(gp->qd->ctx, carbon_port, shadow_host);
 	return e;
+fail:
+	if (vis_rgn && gp->carbon->dispose_handle)
+		gp->carbon->dispose_handle(gp->carbon->ctx, vis_rgn);
+	if (clip_rgn && gp->carbon->dispose_handle)
+		gp->carbon->dispose_handle(gp->carbon->ctx, clip_rgn);
+	return NULL;
 }
 
 enum classic_status classic_grafport_init(struct classic_grafport *gp, const struct classic_qd_host *qd,

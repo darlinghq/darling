@@ -799,7 +799,7 @@ static void *item_list(const struct ditem *items, int n)
 		memset(raw, 0, 14 + (size_t)padded);
 		put_rect(raw + 4, items[i].top, items[i].left, items[i].bottom, items[i].right);
 		raw[12] = items[i].type;
-		raw[13] = (uint8_t)padded;
+		raw[13] = (uint8_t)len;  /* the text's own length; the pad byte is not part of it */
 		memcpy(raw + 14, items[i].text, (size_t)len);
 		raw += 14 + padded;
 	}

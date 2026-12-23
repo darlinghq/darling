@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <alloca.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -691,6 +692,11 @@ int main(int argc, char ** argv)
 		return stopped && snapshotComplete ? 0 : 1;
 	}
 
+	// Two launchers that find no container must not both start one, and none may talk to a container
+	// that another is still starting: each looks again while holding the prefix's start lock.
+	int startLock = lockContainerStart();
+	pidInit = getInitProcess();
+
 	// If prefix's init is not running, start it up
 	if (pidInit == 0)
 	{
@@ -786,6 +792,7 @@ int main(int argc, char ** argv)
 			return 1;
 		}
 	}
+	unlockContainerStart(startLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
@@ -1252,6 +1259,8 @@ static void signalHandler(int signo)
 {
 	int forwarded = signo;
 	bool terminate = false;
+	// The interrupted code may be about to look at it.
+	int savedErrno = errno;
 
 	// Forward window size changes
 	if (signo == SIGWINCH && pty_master != -1)
@@ -1260,6 +1269,7 @@ static void signalHandler(int signo)
 
 		ioctl(0, TIOCGWINSZ, &win);
 		ioctl(pty_master, TIOCSWINSZ, &win);
+		errno = savedErrno;
 		return;
 	}
 
@@ -1279,14 +1289,69 @@ static void signalHandler(int signo)
 	if (pty_master == -1 && signo == SIGINT)
 		forwarded = SIGTERM;
 
-	// The guest gets the signal even when the launcher goes away.
-	pushShellspawnCommandData(_shSockfd, SHELLSPAWN_SIGNAL, &forwarded, sizeof(forwarded));
+	// The guest gets the signal even when the launcher goes away. shellspawn closes the socket once the
+	// guest has ended; that is no error here, as shellLoop() may still be passing on the last output.
+	char command[sizeof(struct shellspawn_cmd) + sizeof(forwarded)];
+	struct shellspawn_cmd header = { .cmd = SHELLSPAWN_SIGNAL, .data_length = sizeof(forwarded) };
+
+	memcpy(command, &header, sizeof(header));
+	memcpy(command + sizeof(header), &forwarded, sizeof(forwarded));
+	send(_shSockfd, command, sizeof(command), MSG_NOSIGNAL);
 
 	if (terminate)
 	{
 		// Only async-signal-safe calls from here on.
 		restoreTermios();
 		_exit(128 + signo);
+	}
+	errno = savedErrno;
+}
+
+// A signal can cut a write short, and stdout may be non-blocking: it can share its file description
+// with any other program's. Output is given up only on a real error.
+static void writeAll(int fd, const char* buf, size_t length)
+{
+	while (length > 0)
+	{
+		ssize_t written = write(fd, buf, length);
+
+		if (written > 0)
+		{
+			buf += written;
+			length -= written;
+		}
+		else if (written < 0 && errno == EAGAIN)
+		{
+			struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+
+			poll(&pfd, 1, -1);
+		}
+		else if (written == 0 || errno != EINTR)
+			return;
+	}
+}
+
+// Far more than a pty holds, so a process left running that keeps writing cannot keep the launcher.
+#define PTY_DRAIN_LIMIT (1024 * 1024)
+
+// The exit status can arrive while output is still queued in the pty: copy it until the pty is empty
+// or closed. A process left running may hold the slave open, so do not wait for an end of file.
+static void drainOutput(int master)
+{
+	char buf[4096];
+	size_t total = 0;
+
+	while (total < PTY_DRAIN_LIMIT)
+	{
+		ssize_t rd = read(master, buf, sizeof(buf));
+
+		if (rd > 0)
+		{
+			writeAll(STDOUT_FILENO, buf, rd);
+			total += rd;
+		}
+		else if (rd == 0 || errno != EINTR)
+			break;
 	}
 }
 
@@ -1295,6 +1360,9 @@ static void shellLoop(int sockfd, int master)
 	struct sigaction sa;
 	struct pollfd pfds[3];
 	const int fdcount = (master != -1) ? 3 : 1; // do we do pty proxying?
+	// Input read from stdin that the pty has not taken yet.
+	char input[4096];
+	size_t inputStart = 0, inputEnd = 0;
 
 	// Vars for signal handler
 	_shSockfd = sockfd;
@@ -1326,6 +1394,11 @@ static void shellLoop(int sockfd, int master)
 	{
 		char buf[4096];
 
+		// Read no more input until the guest has taken what there is. Waiting for that in write()
+		// instead could deadlock with a guest that is itself waiting for its output to be read.
+		pfds[1].fd = inputStart < inputEnd ? -1 : STDIN_FILENO;
+		pfds[2].events = inputStart < inputEnd ? POLLIN | POLLOUT : POLLIN;
+
 		if (poll(pfds, fdcount, -1) < 0)
 		{
 			if (errno != EINTR)
@@ -1342,7 +1415,7 @@ static void shellLoop(int sockfd, int master)
 			{
 				rd = read(master, buf, sizeof(buf));
 				if (rd > 0)
-					write(STDOUT_FILENO, buf, rd);
+					writeAll(STDOUT_FILENO, buf, rd);
 			}
 			while (rd == sizeof(buf));
 		}
@@ -1350,34 +1423,44 @@ static void shellLoop(int sockfd, int master)
 		if (pfds[1].revents & POLLIN)
 		{
 			int rd = 0;
-			do
-			{
-				if (ioctl(STDIN_FILENO, FIONREAD, &rd) < 0) {
-					perror("ioctl");
-					exit(1);
-				}
-				if (rd > sizeof(buf)) {
-					rd = sizeof(buf);
-				}
-				rd = read(STDIN_FILENO, buf, rd);
-				if (rd > 0)
-					write(master, buf, rd);
-				else {
-					perror("read");
-					exit(1);
-				}
+
+			if (ioctl(STDIN_FILENO, FIONREAD, &rd) < 0) {
+				perror("ioctl");
+				exit(1);
 			}
-			while (rd == sizeof(buf));
+			if (rd > sizeof(input)) {
+				rd = sizeof(input);
+			}
+			rd = read(STDIN_FILENO, input, rd);
+			if (rd > 0) {
+				inputStart = 0;
+				inputEnd = rd;
+			}
+			else if (rd == 0 || (errno != EAGAIN && errno != EINTR)) {
+				perror("read");
+				exit(1);
+			}
+		}
+
+		if (inputStart < inputEnd)
+		{
+			ssize_t written = write(master, input + inputStart, inputEnd - inputStart);
+
+			if (written > 0)
+				inputStart += written;
+			else if (written < 0 && errno != EAGAIN && errno != EINTR)
+				inputStart = inputEnd;
 		}
 
 		if (pfds[0].revents & (POLLHUP | POLLIN))
 		{
 			int exitStatus;
 			
-			if (read(sockfd, &exitStatus, sizeof(int)) == sizeof(int))
-				exit(exitStatus);
-			else
-				exit(1);
+			if (read(sockfd, &exitStatus, sizeof(int)) != sizeof(int))
+				exitStatus = 1;
+			if (master != -1)
+				drainOutput(master);
+			exit(exitStatus);
 		}
 	}
 }
@@ -2472,6 +2555,39 @@ int chooseFsMode(void)
 	if (!recordFsMode(modes[choice - 1]))
 		exit(1);
 	return 1;
+}
+
+// Takes the lock that serializes starting the prefix's container, waiting for another launcher that
+// holds it. Returns the descriptor, or -1 if there is no lock file to be had (the start then goes on
+// without it, as before). The file stays in the prefix; the lock ends with the descriptor or the process.
+int lockContainerStart(void)
+{
+	char path[4096];
+	int fd;
+
+	snprintf(path, sizeof(path), "%s/.start.lock", prefix);
+	useInvokingIds();
+	fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+	restoreRootIds();
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+void unlockContainerStart(int fd)
+{
+	if (fd < 0)
+		return;
+	flock(fd, LOCK_UN);
+	close(fd);
 }
 
 void putInitPid(pid_t pidInit)

@@ -182,15 +182,19 @@ void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_gra
 			classic_gp_put_rect(e->bits_taken + 6, r);
 		}
 		e->base.pix_bounds = r;
-		if (e->aux && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)
+		if (e->vis_rgn && (e->base.port_rect.left - old_pr.left) == (r.left - old_pb.left)
 			&& (e->base.port_rect.top - old_pr.top) == (r.top - old_pb.top)
 			&& (r.left != old_pb.left || r.top != old_pb.top)) {
-			struct classic_qd_rect vr = classic_gp_get_rect(e->aux + 10);
+			uint8_t *rgn = classic_grafport_region(gp, e->vis_rgn);
 			int16_t dh = (int16_t)(r.left - old_pb.left), dv = (int16_t)(r.top - old_pb.top);
 
-			classic_gp_put_rect(e->aux + 10, (struct classic_qd_rect){
-				(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
-				(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+			if (rgn) {
+				struct classic_qd_rect vr = classic_gp_get_rect(rgn + 2);
+
+				classic_grafport_set_region(gp, e->vis_rgn, (struct classic_qd_rect){
+					(int16_t)(vr.top + dv), (int16_t)(vr.left + dh),
+					(int16_t)(vr.bottom + dv), (int16_t)(vr.right + dh) });
+			}
 		}
 	}
 	SYNC_PT(CLASSIC_GP_PNLOC, pn_loc, get_pen_location, set_pen_location);
@@ -264,6 +268,39 @@ static void rand_seed_after(struct classic_grafport *gp)
 	classic_put32(gp->rand_seed_slot, (uint32_t)gp->rand_seed_base);
 }
 
+/* The Carbon ports behind the program's own port records draw through the procedures the records name: any trap may draw into any of
+   them (a TextEdit record draws into its inPort, which need not be the current port) */
+static void port_procs(struct classic_grafport *gp)
+{
+	size_t i;
+
+	for (i = 0; i < gp->count; i++) {
+		struct classic_grafport_entry *e = &gp->entries[i];
+		uint32_t record;
+
+		if (gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port))
+			continue;
+		record = classic_get32(e->shadow_host + CLASSIC_GP_GRAFPROCS);
+		if (gp->env->addr_mask)
+			record &= gp->env->addr_mask;
+		classic_qdprocs_port(gp->env, e->carbon_port, record, e->is_color);
+	}
+}
+
+void classic_grafport_sync_current(struct classic_grafport *gp, int pull)
+{
+	struct classic_grafport_entry *e;
+	void *cur;
+
+	if (!gp || !gp->qd)
+		return;
+	cur = gp->qd->get_port(gp->qd->ctx);
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
+		classic_grafport_sync_entry(gp, e, pull);
+	classic_grafport_update_slot(gp);
+}
+
 void classic_grafport_before(struct classic_grafport *gp)
 {
 	struct classic_grafport_entry *e;
@@ -277,6 +314,7 @@ void classic_grafport_before(struct classic_grafport *gp)
 		/* the port's bottleneck procedures (the 68k routines of its QDProcs) are for Darling's QuickDraw to call while the trap runs */
 		classic_qdprocs_enter(gp->env, classic_grafport_is_record(gp, cur) ? cur : NULL);
 	}
+	port_procs(gp);
 	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
 	if (e && gp->qd->is_valid_port && !gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) {
 		e->owns_carbon = 0;

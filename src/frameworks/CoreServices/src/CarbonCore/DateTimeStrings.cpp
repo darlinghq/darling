@@ -21,12 +21,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // numeric-format record ('itl0', the short date and the time) or a long-date-format record ('itl1', the long and abbreviated
 // dates): the one the caller passes, else resource 0 of that type in the resource chain, else the formats of the United States
 // that the Roman script system has.
-// Reference: Inside Macintosh: Text, chapter 5 (DateString, TimeString, LongDateString, LongTimeString) and appendix B (the
-// numeric-format and long-date-format resources).
+// StringToDate, StringToTime and ToggleDate read the same records.
+// Reference: Inside Macintosh: Text, chapter 5 (DateString, TimeString, LongDateString, LongTimeString, StringToDate,
+// StringToTime, ToggleDate) and appendix B (the numeric-format and long-date-format resources).
 
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -311,7 +313,434 @@ void formatTime(long long secs, Boolean wantSeconds, Str255 result, Handle intlP
 		b.field4(itl0 + (evening ? kItl0Evening : kItl0Morning));
 }
 
+// ---- Parsing
+
+struct Token
+{
+	enum Kind { number, word, separator } kind;
+	const unsigned char* text;
+	long start, length;
+	long value;
+};
+
+// The next token at or after position at; false at the end of the text
+bool nextToken(const unsigned char* text, long len, long at, Token* t)
+{
+	while (at < len && (text[at] == ' ' || text[at] == '\t'))
+		at++;
+	if (at >= len)
+		return false;
+
+	auto isDigit = [](unsigned char c) { return c >= '0' && c <= '9'; };
+	auto isLetter = [](unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0x80; };
+
+	t->start = at;
+	t->text = text + at;
+	t->value = 0;
+	long end = at;
+	if (isDigit(text[at]))
+	{
+		t->kind = Token::number;
+		while (end < len && isDigit(text[end]))
+		{
+			if (t->value < 1000000)
+				t->value = t->value * 10 + (text[end] - '0');
+			end++;
+		}
+	}
+	else if (isLetter(text[at]))
+	{
+		t->kind = Token::word;
+		while (end < len && isLetter(text[end]))
+			end++;
+	}
+	else
+	{
+		t->kind = Token::separator;
+		end = at + 1;
+	}
+	t->length = end - at;
+	return true;
+}
+
+bool sameWord(const unsigned char* a, const unsigned char* b, long n)
+{
+	for (long i = 0; i < n; i++)
+		if (tolower(a[i]) != tolower(b[i]))
+			return false;
+	return true;
+}
+
+// The index (from 1) of the name of the 15-character strings that the word is, in full or abbreviated; 0 if none
+int nameIndex(const Token& t, const unsigned char* names, int count, unsigned abbreviation)
+{
+	for (int i = 0; i < count; i++)
+	{
+		const unsigned char* name = names + 16 * i;
+		long n = name[0] > 15 ? 15 : name[0];
+
+		if ((t.length == n || (abbreviation && t.length == (long) abbreviation && t.length < n)) && sameWord(t.text, name + 1, t.length))
+			return i + 1;
+	}
+	return 0;
+}
+
+int daysInMonth(long year, int month)
+{
+	static const int days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+	return month == 2 && leap ? 29 : days[month - 1];
+}
+
+// A year of two digits is in the current century, or the one next to it when the current year is near the end of a century
+long fullYear(const Token& t)
+{
+	if (t.length > 2)
+		return t.value;
+
+	DateTimeRec now;
+	GetTime(&now);
+	long century = now.year / 100 * 100, current = now.year % 100;
+
+	if (current <= 10 && t.value > 90)
+		century -= 100;
+	else if (current >= 90 && t.value <= 10)
+		century += 100;
+	return century + t.value;
+}
+
+void setDate(LongDateRec* d, long year, int month, int day)
+{
+	LongDateTime secs;
+	LongDateRec full = {};
+
+	full.ld.year = (short) year;
+	full.ld.month = (short) month;
+	full.ld.day = (short) day;
+	LongDateToSeconds(&full, &secs);
+	LongSecondsToDate(&secs, &full);
+	d->ld.era = 0;
+	d->ld.year = (short) year;
+	d->ld.month = (short) month;
+	d->ld.day = (short) day;
+	d->ld.dayOfWeek = full.ld.dayOfWeek;
+	d->ld.dayOfYear = full.ld.dayOfYear;
+}
+
+String2DateStatus finish(String2DateStatus status, long used, long len, long* lengthUsed)
+{
+	if (used < len)
+		status |= leftOverChars;
+	if (lengthUsed)
+		*lengthUsed = used;
+	return status;
+}
+
+// Three (or, without a year, two) numbers with separators, in the order of the numeric-format record
+String2DateStatus numericDate(const unsigned char* text, long len, const unsigned char* itl0, long* lengthUsed,
+	LongDateRec* d)
+{
+	Token numbers[3], t;
+	int count = 0;
+	unsigned char separators[2] = { 0, 0 };
+	String2DateStatus status = 0;
+	long at = 0, used = 0;
+
+	while (count < 3 && nextToken(text, len, at, &t) && t.kind == Token::number)
+	{
+		numbers[count++] = t;
+		used = t.start + t.length;
+		Token sep, next;
+		if (count == 3 || !nextToken(text, len, used, &sep) || sep.kind != Token::separator
+			|| !nextToken(text, len, sep.start + 1, &next) || next.kind != Token::number)
+			break;
+		separators[count - 1] = sep.text[0];
+		at = sep.start + 1;
+	}
+	if (count < 2)
+		return dateTimeNotFound;
+
+	for (int i = 0; i < count - 1; i++)
+		if (separators[i] != itl0[kItl0DateSeparator])
+			status |= sepNotIntlSep;
+	if (count == 3 && separators[0] != separators[1])
+		status |= sepNotConsistent;
+
+	static const char orders[6][4] = { "mdy", "dmy", "ymd", "myd", "dym", "ydm" };
+	const char* order = orders[itl0[kItl0DateOrder] < 6 ? itl0[kItl0DateOrder] : 0];
+	int month = 0, day = 0;
+	long year = 0;
+	int k = 0;
+	const Token* yearToken = nullptr;
+
+	if (count == 3 && numbers[0].length > 2 && order[0] != 'y')
+	{
+		order = "ymd";
+		status |= fieldOrderNotIntl;
+	}
+	for (int i = 0; i < 3; i++)
+	{
+		if (order[i] == 'y' && count < 3)
+			continue;
+		const Token& n = numbers[k++];
+		if (order[i] == 'm')
+			month = (int) n.value;
+		else if (order[i] == 'd')
+			day = (int) n.value;
+		else
+			yearToken = &n;
+	}
+	if (yearToken)
+		year = fullYear(*yearToken);
+	else
+	{
+		DateTimeRec now;
+		GetTime(&now);
+		year = now.year;
+	}
+	if (month > 12 && day >= 1 && day <= 12)
+	{
+		int swap = month;
+		month = day;
+		day = swap;
+		status |= fieldOrderNotIntl;
+	}
+	if (month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month) || year > 32767)
+		return dateTimeInvalid;
+	setDate(d, year, month, day);
+	return finish(status, used, len, lengthUsed);
+}
+
+// A month name with a day and a year, the day name first or not
+String2DateStatus namedDate(const unsigned char* text, long len, const unsigned char* itl1, long* lengthUsed, LongDateRec* d)
+{
+	Token t;
+	long at = 0, used = 0, year = -1;
+	int month = 0, day = 0;
+	String2DateStatus status = longDateFound;
+
+	while (nextToken(text, len, at, &t) && (!month || !day || year < 0))
+	{
+		at = t.start + t.length;
+		if (t.kind == Token::word)
+		{
+			int m = nameIndex(t, itl1 + kItl1Months, 12, itl1[kItl1AbbreviationLength]);
+			if (m && !month)
+				month = m;
+			else if (!nameIndex(t, itl1 + kItl1Days, 7, itl1[kItl1AbbreviationLength]))
+			{
+				if (!month && !day)
+					return dateTimeNotFound;
+				status |= extraneousStrings;
+				continue;
+			}
+		}
+		else if (t.kind == Token::number)
+		{
+			if (!day && t.length <= 2)
+				day = (int) t.value;
+			else if (year < 0)
+				year = fullYear(t);
+			else
+				break;
+		}
+		else
+			continue;
+		used = at;
+	}
+	if (!month || !day)
+		return dateTimeNotFound;
+	if (year < 0)
+	{
+		DateTimeRec now;
+		GetTime(&now);
+		year = now.year;
+	}
+	if (day < 1 || day > daysInMonth(year, month) || year > 32767)
+		return dateTimeInvalid;
+	setDate(d, year, month, day);
+	return finish(status, used, len, lengthUsed);
+}
+
+// Whether the word at the token is the morning or evening string of the record (without its spaces)
+bool suffixIs(const Token& t, const unsigned char* field4)
+{
+	unsigned char name[4];
+	long n = 0;
+
+	for (int i = 0; i < 4 && field4[i]; i++)
+		if (field4[i] != ' ')
+			name[n++] = field4[i];
+	return n > 0 && t.length == n && sameWord(t.text, name, n);
+}
+
 } // namespace
+
+String2DateStatus StringToDate(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime)
+{
+	(void) theCache;
+	if (lengthUsed)
+		*lengthUsed = 0;
+	if (!textPtr || !dateTime || textLen <= 0)
+		return dateTimeNotFound;
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	const unsigned char* itl0 = formats(NULL, false);
+	const unsigned char* itl1 = formats(NULL, true);
+	Token first;
+
+	if (!itl0 || !itl1)
+		return (String2DateStatus) cantReadUtilities;
+	if (!nextToken(text, textLen, 0, &first))
+		return dateTimeNotFound;
+	if (first.kind == Token::number)
+	{
+		Token sep;
+		// "22 December 2026" starts with a number too
+		if (nextToken(text, textLen, first.start + first.length, &sep) && sep.kind == Token::word)
+			return namedDate(text, textLen, itl1, lengthUsed, dateTime);
+		return numericDate(text, textLen, itl0, lengthUsed, dateTime);
+	}
+	return namedDate(text, textLen, itl1, lengthUsed, dateTime);
+}
+
+String2DateStatus StringToTime(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime)
+{
+	(void) theCache;
+	if (lengthUsed)
+		*lengthUsed = 0;
+	if (!textPtr || !dateTime || textLen <= 0)
+		return dateTimeNotFound;
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	const unsigned char* itl0 = formats(NULL, false);
+	Token t;
+	long values[3] = { 0, 0, 0 };
+	long used = 0, at = 0;
+	int count = 0;
+	String2DateStatus status = 0;
+
+	if (!itl0)
+		return (String2DateStatus) cantReadUtilities;
+	while (count < 3 && nextToken(text, textLen, at, &t) && t.kind == Token::number)
+	{
+		values[count++] = t.value;
+		used = t.start + t.length;
+		Token sep, next;
+		if (count == 3 || !nextToken(text, textLen, used, &sep) || sep.kind != Token::separator
+			|| !nextToken(text, textLen, sep.start + 1, &next) || next.kind != Token::number)
+			break;
+		if (sep.text[0] != itl0[kItl0TimeSeparator])
+		{
+			// a date separator is not a time
+			if (sep.text[0] == itl0[kItl0DateSeparator])
+				return dateTimeNotFound;
+			status |= sepNotIntlSep;
+		}
+		at = sep.start + 1;
+	}
+	if (count == 0)
+		return dateTimeNotFound;
+
+	int half = -1;   // 0 morning, 1 evening
+	if (nextToken(text, textLen, used, &t) && t.kind == Token::word)
+	{
+		if (suffixIs(t, itl0 + kItl0Morning))
+			half = 0;
+		else if (suffixIs(t, itl0 + kItl0Evening))
+			half = 1;
+		if (half >= 0)
+			used = t.start + t.length;
+	}
+	if (count < 2 && half < 0)
+		return dateTimeNotFound;
+
+	long hour = values[0];
+	if (half >= 0)
+	{
+		if (hour > 12)
+			return dateTimeInvalid;
+		hour = hour % 12 + (half ? 12 : 0);
+	}
+	if (hour > 23 || values[1] > 59 || values[2] > 59)
+		return dateTimeInvalid;
+	dateTime->ld.hour = (short) hour;
+	dateTime->ld.minute = (short) values[1];
+	dateTime->ld.second = (short) values[2];
+	dateTime->ld.pm = hour >= 12;
+	return finish(status, used, textLen, lengthUsed);
+}
+
+// delta -1 or 1 steps the field, wrapping within its range; with delta 0 a digit is typed into the field and, for the
+// morning/evening field, a letter picks the half of the day
+ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta delta, short ch, const TogglePB* params)
+{
+	if (!lSecs)
+		return toggleUndefined;
+	if (delta < -1 || delta > 1)
+		return toggleBadDelta;
+
+	LongDateRec d;
+	LongSecondsToDate(lSecs, &d);
+
+	long value, low, high;
+	short* target;
+
+	switch (field)
+	{
+		case yearField: target = &d.ld.year; low = 1; high = 32767; break;
+		case monthField: target = &d.ld.month; low = 1; high = 12; break;
+		case dayField: target = &d.ld.day; low = 1; high = daysInMonth(d.ld.year, d.ld.month); break;
+		case hourField: target = &d.ld.hour; low = 0; high = 23; break;
+		case minuteField: target = &d.ld.minute; low = 0; high = 59; break;
+		case secondField: target = &d.ld.second; low = 0; high = 59; break;
+		case pmField: target = &d.ld.pm; low = 0; high = 1; break;
+		default: return toggleBadField;
+	}
+	value = *target;
+
+	if (delta != 0)
+	{
+		value += delta;
+		if (value > high)
+			value = low;
+		else if (value < low)
+			value = high;
+	}
+	else if (ch >= '0' && ch <= '9' && field != pmField)
+	{
+		long typed = (value % (field == yearField ? 1000 : 10)) * 10 + (ch - '0');
+		if (typed < low || typed > high)
+			typed = ch - '0';
+		if (typed < low || typed > high)
+			return toggleOutOfRange;
+		value = typed;
+	}
+	else if (field == pmField)
+	{
+		unsigned char am = params && params->amChars ? (unsigned char) (params->amChars >> 24) : 'a';
+		unsigned char pm = params && params->pmChars ? (unsigned char) (params->pmChars >> 24) : 'p';
+
+		if (tolower(ch & 0xFF) == tolower(am))
+			value = 0;
+		else if (tolower(ch & 0xFF) == tolower(pm))
+			value = 1;
+		else
+			return toggleBadChar;
+	}
+	else
+		return toggleBadChar;
+
+	if (field == pmField)
+		d.ld.hour = (short) (d.ld.hour % 12 + (value ? 12 : 0));
+	else
+		*target = (short) value;
+	// a month or year change keeps the day within the month
+	if (d.ld.day > daysInMonth(d.ld.year, d.ld.month))
+		d.ld.day = (short) daysInMonth(d.ld.year, d.ld.month);
+	LongDateToSeconds(&d, lSecs);
+	return toggleOK;
+}
 
 // A date is a count of seconds read as unsigned: 1904 to 2040
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle)

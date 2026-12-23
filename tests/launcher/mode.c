@@ -18,6 +18,11 @@
 #include "launcher-mode.h"
 #include "launcher-server.h"
 
+// as launcher-mode.c has it; the build also runs this test with another directory
+#ifndef LAUNCHER_BINDIR
+#define LAUNCHER_BINDIR "bin"
+#endif
+
 static int g_failures = 0;
 
 #define CHECK(cond) do { \
@@ -65,14 +70,14 @@ static void testPrefix(void)
 {
 	char out[64];
 
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_ROOT, "/usr/local", "/home/u/darling/bin/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/home/u/darling/bin/darling", out, sizeof(out)) && strcmp(out, "/home/u/darling") == 0);
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_ROOTLESS, "/usr/local", "/opt/d/bin/darling", out, sizeof(out)) && strcmp(out, "/opt/d") == 0);
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/home/u/darling/bin/other", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "relative/bin/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_ROOT, "/usr/local", "/home/u/darling/" LAUNCHER_BINDIR "/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/home/u/darling/" LAUNCHER_BINDIR "/darling", out, sizeof(out)) && strcmp(out, "/home/u/darling") == 0);
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_ROOTLESS, "/usr/local", "/opt/d/" LAUNCHER_BINDIR "/darling", out, sizeof(out)) && strcmp(out, "/opt/d") == 0);
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/home/u/darling/" LAUNCHER_BINDIR "/other", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "relative/" LAUNCHER_BINDIR "/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
 	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", NULL, out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
-	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/bin/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
-	CHECK(!launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/some/long/path/bin/darling", out, 8));
+	CHECK(launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/" LAUNCHER_BINDIR "/darling", out, sizeof(out)) && strcmp(out, "/usr/local") == 0);
+	CHECK(!launcherInstallPrefix(LAUNCHER_MODE_NONROOT, "/usr/local", "/some/long/path/" LAUNCHER_BINDIR "/darling", out, 8));
 	CHECK(!launcherInstallPrefix(LAUNCHER_MODE_ROOT, "/usr/local", NULL, out, 5));
 }
 

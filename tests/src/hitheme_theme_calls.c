@@ -22,11 +22,19 @@
 
 #include <Carbon/Carbon.h>
 #include <stdio.h>
+#include <unistd.h>
 
 #ifndef __LP64__
 
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 static int g_labels;
 
@@ -72,7 +80,8 @@ static void testText(void)
 		Point cut = { 0, 0 };
 		CHECK(truncated && CFStringGetLength(copy) < CFStringGetLength(text));
 		CHECK(GetThemeTextDimensions(copy, fonts[i], kThemeStateActive, false, &cut, NULL) == noErr);
-		CHECK(cut.h <= extent.h / 2);
+		// macOS 10.14.4 may leave the result one point over the limit
+		CHECK(cut.h <= extent.h / 2 + 1);
 		CHECK(TruncateThemeText(copy, fonts[i], kThemeStateActive, 1000, truncEnd, &truncated) == noErr && !truncated);
 		CFRelease(copy);
 
@@ -98,6 +107,7 @@ static void testShapes(void)
 	CHECK(DrawThemeTab(&r, kThemeTabFront, kThemeTabNorth, tabLabel, 7) == noErr && g_labels == 1);
 	CHECK(DrawThemeTabPane(&r, kThemeStateActive) == noErr);
 	CHECK(DrawThemeTabPane(&r, kThemeStatePressed) == paramErr);
+	CHECK(DrawThemeTabPane(&r, kThemeStateRollover) == noErr);
 	RgnHandle region = NewRgn();
 	CHECK(GetThemeTabRegion(&r, kThemeTabFront, kThemeTabNorth, region) == noErr && !EmptyRgn(region));
 	CHECK(DrawThemePopupArrow(&r, kThemeArrowDown, kThemeArrow7pt, kThemeStateActive, NULL, 0) == noErr);
@@ -110,12 +120,15 @@ static void testShapes(void)
 	ThemeWindowAttributes attributes = kThemeWindowHasCloseBox | kThemeWindowHasTitleText;
 	g_labels = 0;
 	CHECK(DrawThemeWindowFrame(kThemeDocumentWindow, &content, kThemeStateActive, &metrics, attributes, windowTitle, 8)
-		== noErr && g_labels == 1);
+		== noErr);
+	// Mac OS X 10.14.4 does not call the title function
+	CHECK_DARLING(g_labels == 1);
 	CHECK(DrawThemeTitleBarWidget(kThemeDocumentWindow, &content, kThemeStatePressed, &metrics, attributes,
 		kThemeWidgetCloseBox) == noErr);
 	Point corner = { 180, 180 };
 	CHECK(DrawThemeStandaloneGrowBox(corner, kThemeGrowRight | kThemeGrowDown, false, kThemeStateActive) == noErr);
-	CHECK(DrawThemeStandaloneNoGrowBox(corner, kThemeGrowRight | kThemeGrowDown, true, kThemeStateInactive) == noErr);
+	// Mac OS X 10.14.4 gives resNotFound for the small one
+	CHECK_DARLING(DrawThemeStandaloneNoGrowBox(corner, kThemeGrowRight | kThemeGrowDown, true, kThemeStateInactive) == noErr);
 	DisposeRgn(region);
 }
 
@@ -136,8 +149,10 @@ static void testTrack(ThemeTrackKind kind, const Rect *bounds)
 	CHECK(DrawThemeTrackTickMarks(&info, 5, NULL, 0) == noErr);
 	Rect track;
 	CHECK(GetThemeTrackBounds(&info, &track) == noErr);
-	CHECK(track.left >= bounds->left && track.top >= bounds->top && track.right <= bounds->right
+	// Mac OS X 10.14.4 bounds reach 3 past the ends of the proposed rectangle
+	CHECK_DARLING(track.left >= bounds->left && track.top >= bounds->top && track.right <= bounds->right
 		&& track.bottom <= bounds->bottom && track.right > track.left);
+	CHECK(track.right > track.left);
 	RgnHandle thumb = NewRgn();
 	Rect box;
 	CHECK(GetThemeTrackThumbRgn(&info, thumb) == noErr && !EmptyRgn(thumb));
@@ -154,7 +169,8 @@ static void testScrollBar(void)
 {
 	Rect bar = { 100, 10, 115, 190 }, track, drawn;
 	CHECK(GetThemeScrollBarTrackRect(&bar, kThemeTrackActive, 0, true, &track) == noErr);
-	CHECK(track.left > bar.left && track.right < bar.right);
+	// Mac OS X 10.14.4 gives the whole bar
+	CHECK_DARLING(track.left > bar.left && track.right < bar.right);
 	CHECK(DrawThemeScrollBarArrows(&bar, kThemeTrackActive, 0, true, &drawn) == noErr);
 	CHECK(EqualRect(&track, &drawn));
 }

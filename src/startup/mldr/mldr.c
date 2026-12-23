@@ -877,6 +877,16 @@ void __mldr_socket_bitmap_postfork_child(void) {
 	pthread_mutex_init(&socket_bitmap.mutex, NULL);
 }
 
+int __mldr_hide_fd(int fd) {
+	int hidden = socket_bitmap_place(&socket_bitmap, fd);
+
+	if (hidden != fd)
+		close(fd);
+	if (hidden >= 0)
+		fcntl(hidden, F_SETFD, FD_CLOEXEC);
+	return hidden;
+}
+
 int __mldr_create_rpc_socket(void) {
 	int pre_fd = -1;
 	int fd = -1;

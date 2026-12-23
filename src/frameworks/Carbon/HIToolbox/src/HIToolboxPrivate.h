@@ -32,6 +32,9 @@
 extern "C" {
 #endif
 
+// The space on each side of a menu title's label
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished);
+
 // The RGBA of a text color (kThemeTextColor*), as HIThemeSetTextFill() sets it; paramErr for an index outside the enum
 OSStatus _HIThemeTextColorRGBA(ThemeTextColor inColor, CGFloat outRGBA[4]);
 // HIThemeDrawTextBox with a chosen text color (NULL: the context's fill color) and wrap width (0: one line). The info is a

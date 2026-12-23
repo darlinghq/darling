@@ -17,14 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Navigation Services: the dialogs that ask for a file or folder.
+// Navigation Services: the dialogs that ask for a file or folder, and whether to save changes.
 //
-// A Navigation Services dialog is shown by the Cocoa file panel, which is how the framework is layered on
+// A Navigation Services dialog is shown by the Cocoa file panel (the questions about unsaved changes by an alert), which is how the framework is layered on
 // macOS: the Carbon framework does not link the application framework, it loads it when a dialog
-// is first run. The panel is shown from the event loop of the application (the dialog is run as the
-// program's next event is handled, not inside NavDialogRun()), and takes the place of the program's
-// windows while it is open, as a modal dialog does. When the user is done, the event procedure gets the user
-// action and then the termination, and the reply holds the folder and the name that were chosen.
+// is first run. A dialog that is application or system modal runs inside NavDialogRun(). A modeless or window
+// modal one is shown from the event loop of the application (it is run as the program's next event is handled) and
+// NavDialogRun() returns at once. The panel is not attached to a parent window as a sheet, and takes the place of the
+// program's windows while it is open. When the user is done, the event procedure gets the user action and then the
+// termination, and the reply holds what was chosen. The dialogs of the first API run to the end in the call.
+//
+// The panel has no area for the program's controls or a preview, so preview procedures are not called.
 
 #ifndef __LP64__
 
@@ -34,6 +37,7 @@
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -52,6 +56,13 @@
 - (NSURL*) URL;
 @end
 
+@interface NSObject (NavigationServicesAlert)
+- (void) setMessageText: (NSString*) text;
+- (void) setInformativeText: (NSString*) text;
+- (id) addButtonWithTitle: (NSString*) title;
+- (void) setKeyEquivalent: (NSString*) key;
+@end
+
 @interface NSObject (NavigationServicesOpenPanel)
 + (id) openPanel;
 - (void) setAllowsMultipleSelection: (BOOL) flag;
@@ -63,17 +74,45 @@
 - (NSArray*) URLs;
 @end
 
-enum { kPanelOK = 1 };
+// The responses of NSModalResponseOK and of the first three buttons of an alert
+enum { kPanelOK = 1, kAlertFirstButton = 1000, kAlertSecondButton = 1001, kAlertThirdButton = 1002 };
+
+enum
+{
+	kNavPutFileKind,
+	kNavGetFileKind,
+	kNavChooseFolderKind,
+	kNavChooseVolumeKind,
+	kNavChooseObjectKind,
+	kNavNewFolderKind,
+	kNavAskSaveChangesKind,
+	kNavAskDiscardChangesKind,
+	kNavAskReviewDocumentsKind
+};
 
 struct __NavDialog
 {
+	int kind;
 	NavEventUPP eventProc;
 	void* clientData;
 	NavUserAction userAction;
 	Boolean running;
+	Boolean disposed;	// NavDialogDispose() was called while the dialog was in use: it is freed when that ends
+	Boolean onStack;	// a dialog of the first API: its structure belongs to the call that runs it
+	int useCount;
 	OSType fileType, fileCreator;
 	CFStringRef saveFileName;
-	CFStringRef windowTitle, message, actionButtonLabel;
+	CFStringRef windowTitle, message, actionButtonLabel, cancelButtonLabel, clientName;
+	NavDialogOptionFlags optionFlags;
+	WindowModality modality;
+	NavTypeListHandle typeList;	// owned unless onStack
+	CFArrayRef typeIdentifiers;
+	NavObjectFilterUPP filterProc;
+	DescType itemType;	// typeFSRef for the dialogs, typeFSS for the first API
+	NavAskSaveChangesAction saveAction;
+	ItemCount documentCount;
+	NSURL* directory;
+	OSStatus error;	// what a call of the first API answers
 	NavReplyRecord reply;
 };
 
@@ -92,11 +131,11 @@ OSStatus NavGetDefaultDialogCreationOptions(NavDialogCreationOptions* outOptions
 
 static CFStringRef copyOrNull(CFStringRef string)
 {
-	return string ? CFRetain(string) : NULL;
+	return string ? CFStringCreateCopy(NULL, string) : NULL;
 }
 
-OSStatus NavCreatePutFileDialog(const NavDialogCreationOptions* inOptions, OSType inFileType, OSType inFileCreator,
-	NavEventUPP inEventProc, void* inClientData, NavDialogRef* outDialog)
+static OSStatus createDialog(int kind, const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	void* inClientData, NavDialogRef* outDialog)
 {
 	if (!outDialog)
 		return paramErr;
@@ -106,19 +145,130 @@ OSStatus NavCreatePutFileDialog(const NavDialogCreationOptions* inOptions, OSTyp
 
 	if (!dialog)
 		return memFullErr;
+	dialog->kind = kind;
 	dialog->eventProc = inEventProc;
 	dialog->clientData = inClientData;
-	dialog->fileType = inFileType;
-	dialog->fileCreator = inFileCreator;
+	dialog->itemType = typeFSRef;
+	dialog->optionFlags = kNavDefaultNavDlogOptions;
+	dialog->modality = kWindowModalityNone;
 	if (inOptions)
 	{
+		dialog->optionFlags = inOptions->optionFlags;
+		dialog->modality = inOptions->modality;
 		dialog->saveFileName = copyOrNull(inOptions->saveFileName);
 		dialog->windowTitle = copyOrNull(inOptions->windowTitle);
 		dialog->message = copyOrNull(inOptions->message);
 		dialog->actionButtonLabel = copyOrNull(inOptions->actionButtonLabel);
+		dialog->cancelButtonLabel = copyOrNull(inOptions->cancelButtonLabel);
+		dialog->clientName = copyOrNull(inOptions->clientName);
 	}
 	*outDialog = dialog;
 	return noErr;
+}
+
+OSStatus NavCreatePutFileDialog(const NavDialogCreationOptions* inOptions, OSType inFileType, OSType inFileCreator,
+	NavEventUPP inEventProc, void* inClientData, NavDialogRef* outDialog)
+{
+	OSStatus err = createDialog(kNavPutFileKind, inOptions, inEventProc, inClientData, outDialog);
+
+	if (err == noErr)
+	{
+		(*outDialog)->fileType = inFileType;
+		(*outDialog)->fileCreator = inFileCreator;
+	}
+	return err;
+}
+
+// The program may dispose of its type list as soon as the dialog is made
+OSStatus NavCreateGetFileDialog(const NavDialogCreationOptions* inOptions, NavTypeListHandle inTypeList,
+	NavEventUPP inEventProc, NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void* inClientData,
+	NavDialogRef* outDialog)
+{
+	OSStatus err = createDialog(kNavGetFileKind, inOptions, inEventProc, inClientData, outDialog);
+
+	if (err != noErr)
+		return err;
+	(*outDialog)->filterProc = inFilterProc;
+	if (inTypeList)
+	{
+		Handle copy = (Handle) inTypeList;
+
+		if (HandToHand(&copy) != noErr)
+		{
+			NavDialogDispose(*outDialog);
+			*outDialog = NULL;
+			return memFullErr;
+		}
+		(*outDialog)->typeList = (NavTypeListHandle) copy;
+	}
+	return noErr;
+}
+
+OSStatus NavCreateChooseFileDialog(const NavDialogCreationOptions* inOptions, NavTypeListHandle inTypeList,
+	NavEventUPP inEventProc, NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void* inClientData,
+	NavDialogRef* outDialog)
+{
+	return NavCreateGetFileDialog(inOptions, inTypeList, inEventProc, inPreviewProc, inFilterProc, inClientData, outDialog);
+}
+
+static OSStatus createChooser(int kind, const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	NavObjectFilterUPP inFilterProc, void* inClientData, NavDialogRef* outDialog)
+{
+	OSStatus err = createDialog(kind, inOptions, inEventProc, inClientData, outDialog);
+
+	if (err == noErr)
+		(*outDialog)->filterProc = inFilterProc;
+	return err;
+}
+
+OSStatus NavCreateChooseFolderDialog(const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	NavObjectFilterUPP inFilterProc, void* inClientData, NavDialogRef* outDialog)
+{
+	return createChooser(kNavChooseFolderKind, inOptions, inEventProc, inFilterProc, inClientData, outDialog);
+}
+
+OSStatus NavCreateChooseVolumeDialog(const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	NavObjectFilterUPP inFilterProc, void* inClientData, NavDialogRef* outDialog)
+{
+	return createChooser(kNavChooseVolumeKind, inOptions, inEventProc, inFilterProc, inClientData, outDialog);
+}
+
+OSStatus NavCreateChooseObjectDialog(const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void* inClientData, NavDialogRef* outDialog)
+{
+	return createChooser(kNavChooseObjectKind, inOptions, inEventProc, inFilterProc, inClientData, outDialog);
+}
+
+OSStatus NavCreateNewFolderDialog(const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	void* inClientData, NavDialogRef* outDialog)
+{
+	return createDialog(kNavNewFolderKind, inOptions, inEventProc, inClientData, outDialog);
+}
+
+OSStatus NavCreateAskSaveChangesDialog(const NavDialogCreationOptions* inOptions, NavAskSaveChangesAction inAction,
+	NavEventUPP inEventProc, void* inClientData, NavDialogRef* outDialog)
+{
+	OSStatus err = createDialog(kNavAskSaveChangesKind, inOptions, inEventProc, inClientData, outDialog);
+
+	if (err == noErr)
+		(*outDialog)->saveAction = inAction;
+	return err;
+}
+
+OSStatus NavCreateAskDiscardChangesDialog(const NavDialogCreationOptions* inOptions, NavEventUPP inEventProc,
+	void* inClientData, NavDialogRef* outDialog)
+{
+	return createDialog(kNavAskDiscardChangesKind, inOptions, inEventProc, inClientData, outDialog);
+}
+
+OSStatus NavCreateAskReviewDocumentsDialog(const NavDialogCreationOptions* inOptions, ItemCount inDocumentCount,
+	NavEventUPP inEventProc, void* inClientData, NavDialogRef* outDialog)
+{
+	OSStatus err = createDialog(kNavAskReviewDocumentsKind, inOptions, inEventProc, inClientData, outDialog);
+
+	if (err == noErr)
+		(*outDialog)->documentCount = inDocumentCount;
+	return err;
 }
 
 // The dialog whose event procedure is being called (per thread: NavCustomControl is valid only from the procedure)
@@ -183,129 +333,6 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 	dialog->reply.selection = list;
 	dialog->reply.saveFileName = (CFStringRef) [[path lastPathComponent] retain];
 	return YES;
-}
-
-// The panel class, once the application framework is loaded (it is not linked: see the top of the file)
-static BOOL appKitLoaded;
-static pthread_once_t appKitOnce = PTHREAD_ONCE_INIT;
-
-static void loadAppKit(void)
-{
-	appKitLoaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
-}
-
-static Class appKitClass(NSString* name)
-{
-	pthread_once(&appKitOnce, loadAppKit);
-	return appKitLoaded ? NSClassFromString(name) : Nil;
-}
-
-static Class filePanelClass(void)
-{
-	return appKitClass(@"NSSavePanel");
-}
-
-static void runDialog(NavDialogRef dialog)
-{
-	Class panelClass = filePanelClass();
-	BOOL saved = NO;
-
-	dialog->userAction = kNavUserActionCancel;
-	sendEvent(dialog, kNavCBStart);
-	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
-	{
-		if (panelClass)
-		{
-			[NSClassFromString(@"NSApplication") sharedApplication];
-			id panel = [panelClass savePanel];
-			if (dialog->saveFileName)
-				[panel setNameFieldStringValue: (NSString*) dialog->saveFileName];
-			if (dialog->message)
-				[panel setMessage: (NSString*) dialog->message];
-			if (dialog->actionButtonLabel)
-				[panel setPrompt: (NSString*) dialog->actionButtonLabel];
-			if (dialog->windowTitle && [panel respondsToSelector: @selector(setTitle:)])
-				[panel performSelector: @selector(setTitle:) withObject: (NSString*) dialog->windowTitle];
-			[panel setCanCreateDirectories: YES];
-			if ([panel runModal] == kPanelOK && makeSaveReply(dialog, [panel URL]))
-				saved = YES;
-		}
-	}
-	[pool drain];
-	if (saved)
-		dialog->userAction = kNavUserActionSaveAs;
-	dialog->running = false;
-	sendEvent(dialog, kNavCBUserAction);
-	sendEvent(dialog, kNavCBTerminate);
-}
-
-#if !__BLOCKS__
-static void runDialogTimer(CFRunLoopTimerRef timer, void* info)
-{
-	runDialog((NavDialogRef) info);
-}
-#endif /* __BLOCKS__ */
-
-OSStatus NavDialogRun(NavDialogRef inDialog)
-{
-	if (!inDialog)
-		return paramErr;
-	if (inDialog->running)
-		return kNavWrongDialogStateErr;
-	inDialog->running = true;
-#if __BLOCKS__
-	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-		runDialog(inDialog);
-	});
-	CFRunLoopWakeUp(CFRunLoopGetMain());
-#else
-	// without Blocks: a timer that fires at once, on the main run loop in the common modes
-	CFRunLoopTimerContext context = { 0, inDialog, NULL, NULL, NULL };
-	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, runDialogTimer, &context);
-	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
-	CFRelease(timer);
-	CFRunLoopWakeUp(CFRunLoopGetMain());
-#endif /* __BLOCKS__ */
-	return noErr;
-}
-
-void NavDialogDispose(NavDialogRef inDialog)
-{
-	if (!inDialog)
-		return;
-	clearReply(inDialog);
-	if (inDialog->saveFileName)
-		CFRelease(inDialog->saveFileName);
-	if (inDialog->windowTitle)
-		CFRelease(inDialog->windowTitle);
-	if (inDialog->message)
-		CFRelease(inDialog->message);
-	if (inDialog->actionButtonLabel)
-		CFRelease(inDialog->actionButtonLabel);
-	free(inDialog);
-}
-
-NavUserAction NavDialogGetUserAction(NavDialogRef inDialog)
-{
-	return inDialog ? inDialog->userAction : kNavUserActionNone;
-}
-
-OSStatus NavDialogGetReply(NavDialogRef inDialog, NavReplyRecord* outReply)
-{
-	if (!inDialog || !outReply)
-		return paramErr;
-	memset(outReply, 0, sizeof(*outReply));
-	outReply->version = kNavReplyRecordVersion;
-	outReply->validRecord = false;
-	AECreateDesc(typeNull, NULL, 0, &outReply->selection);
-	if (!inDialog->reply.validRecord)
-		return noErr;
-	outReply->validRecord = true;
-	outReply->replacing = inDialog->reply.replacing;
-	AEDisposeDesc(&outReply->selection);
-	AEDuplicateDesc(&inDialog->reply.selection, &outReply->selection);
-	outReply->saveFileName = copyOrNull(inDialog->reply.saveFileName);
-	return noErr;
 }
 
 OSErr NavDisposeReply(NavReplyRecord* reply)
@@ -385,7 +412,7 @@ static OSType finderTypeOfFile(const char* path)
 }
 
 static BOOL makeSpecOfPath(NSString* path, FSSpec* spec);
-static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData);
+static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData, DescType itemType);
 
 // Which files of a chooser are offered: those of the types of the list. A file is of a type when its Finder type is
 // the type or its file name extension is one of that type's (as the type conforms to the Uniform Type
@@ -403,18 +430,25 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 	BOOL anyType;
 	NavObjectFilterUPP objectFilter;
 	void* objectFilterData;
+	DescType objectType;
+	NSArray* identifiers;
 }
-- (id) initWithTypeList: (NavTypeListHandle) list objectFilter: (NavObjectFilterUPP) filter userData: (void*) userData;
+- (id) initWithDialog: (struct __NavDialog*) dialog;
 @end
 
 @implementation NavigationTypeFilter
 
-- (id) initWithTypeList: (NavTypeListHandle) list objectFilter: (NavObjectFilterUPP) filter userData: (void*) userData
+- (id) initWithDialog: (struct __NavDialog*) dialog
 {
 	if ((self = [super init]))
 	{
-		objectFilter = filter;
-		objectFilterData = userData;
+		NavTypeListHandle list = dialog->kind == kNavGetFileKind ? dialog->typeList : NULL;
+
+		objectFilter = dialog->filterProc;
+		objectFilterData = dialog->clientData;
+		objectType = dialog->itemType;
+		if (dialog->typeIdentifiers && CFArrayGetCount(dialog->typeIdentifiers) > 0)
+			identifiers = [(NSArray*) dialog->typeIdentifiers retain];
 		types = [[NSMutableArray alloc] init];
 		anyType = !list || !*list || (**list).osTypeCount <= 0;
 		for (int i = 0; !anyType && i < (**list).osTypeCount; i++)
@@ -432,6 +466,7 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 - (void) dealloc
 {
 	[types release];
+	[identifiers release];
 	[super dealloc];
 }
 
@@ -464,11 +499,33 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 	return matches;
 }
 
+// The identifiers of NavDialogSetFilterTypeIdentifiers() take the place of the type list
+- (BOOL) identifiersAllowPath: (const char*) path
+{
+	const char* dot = strrchr(path, '.');
+	CFStringRef extension = dot && dot[1] ? CFStringCreateWithCString(NULL, dot + 1, kCFStringEncodingUTF8) : NULL;
+	CFStringRef type = extension ? UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, extension, NULL) : NULL;
+	BOOL matches = NO;
+
+	for (NSString* identifier in identifiers)
+		if (UTTypeConformsTo(type ? type : CFSTR("public.data"), (CFStringRef) identifier))
+			matches = YES;
+	if (type)
+		CFRelease(type);
+	if (extension)
+		CFRelease(extension);
+	return matches;
+}
+
 - (BOOL) typeAllowsURL: (NSURL*) url isDirectory: (BOOL) directory
 {
 	const char* path = [url fileSystemRepresentation];
 
-	if (anyType || !path || directory)
+	if (!path || directory)
+		return YES;
+	if (identifiers)
+		return [self identifiersAllowPath: path];
+	if (anyType)
 		return YES;
 	for (NSNumber* type in types)
 		if ([self fileAtPath: path hasType: [type unsignedIntValue]])
@@ -485,7 +542,7 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 	directory = [isDirectory boolValue];
 	if (![self typeAllowsURL: url isDirectory: directory])
 		return NO;
-	return objectFilter ? offeredByObjectFilter(url, directory, objectFilter, objectFilterData) : YES;
+	return objectFilter ? offeredByObjectFilter(url, directory, objectFilter, objectFilterData, objectType) : YES;
 }
 
 @end
@@ -537,17 +594,25 @@ static UInt32 macDateOfTime(time_t seconds)
 }
 
 // Asks the object filter about a file or folder, with a specification of it and what is known of it
-static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData)
+static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP filter, void* userData, DescType itemType)
 {
 	NavFileOrFolderInfo info;
 	AEDesc item;
 	FSSpec spec;
+	FSRef ref;
 	struct stat st;
 	const char* path = [url fileSystemRepresentation];
 	unsigned char finderInfo[32];
 	BOOL offered;
 
-	if (!path || stat(path, &st) != 0 || !(directory ? makeSpecOfFolder([url path], &spec) : makeSpecOfPath([url path], &spec)))
+	if (!path || stat(path, &st) != 0)
+		return NO;
+	if (itemType == typeFSRef)
+	{
+		if (FSPathMakeRef((const UInt8*) path, &ref, NULL) != noErr)
+			return NO;
+	}
+	else if (!(directory ? makeSpecOfFolder([url path], &spec) : makeSpecOfPath([url path], &spec)))
 		return NO;
 	memset(&info, 0, sizeof(info));
 	info.version = 1;
@@ -572,15 +637,16 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 			info.fileAndFolder.fileInfo.finderInfo.fdFlags = (UInt16) ((finderInfo[8] << 8) | finderInfo[9]);
 		}
 	}
-	if (AECreateDesc(typeFSS, &spec, sizeof(spec), &item) != noErr)
+	if (AECreateDesc(itemType, itemType == typeFSRef ? (const void*) &ref : (const void*) &spec,
+		itemType == typeFSRef ? sizeof(ref) : sizeof(spec), &item) != noErr)
 		return NO;
 	offered = (*_MixedModeCallableProc(filter))(&item, &info, userData, kNavFilteringBrowserList) != 0;
 	AEDisposeDesc(&item);
 	return offered;
 }
 
-// The reply for the files that the user chose: a list of file specifications
-static BOOL fillReply(NavReplyRecord* reply, NSArray* urls, Boolean replacing, NSString* saveName)
+// The reply for the items that the user chose: a list of file references or specifications
+static BOOL fillReply(NavReplyRecord* reply, NSArray* urls, DescType itemType, Boolean volumes, Boolean replacing, NSString* saveName)
 {
 	AEDescList list;
 
@@ -588,14 +654,36 @@ static BOOL fillReply(NavReplyRecord* reply, NSArray* urls, Boolean replacing, N
 		return NO;
 	for (NSURL* url in urls)
 	{
+		FSRef ref;
 		FSSpec spec;
+		OSErr err = fnfErr;
 
-		if (!makeSpecOfPath([url path], &spec) || AEPutPtr(&list, 0, typeFSS, &spec, sizeof(spec)) != noErr)
+		if (volumes)
+		{
+			// the volume that holds the folder that was chosen in the panel
+			FSCatalogInfo info;
+			FSRef chosen;
+
+			if (FSPathMakeRef((const UInt8*) [url fileSystemRepresentation], &chosen, NULL) == noErr
+				&& FSGetCatalogInfo(&chosen, kFSCatInfoVolume, &info, NULL, NULL, NULL) == noErr
+				&& FSGetVolumeInfo(info.volume, 0, NULL, kFSVolInfoNone, NULL, NULL, &ref) == noErr
+				&& (itemType == typeFSRef || FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) == noErr))
+				err = noErr;
+		}
+		else if (itemType == typeFSRef)
+			err = FSPathMakeRef((const UInt8*) [url fileSystemRepresentation], &ref, NULL);
+		else if (makeSpecOfPath([url path], &spec))
+			err = noErr;
+		if (err == noErr)
+			err = itemType == typeFSRef ? AEPutPtr(&list, 0, typeFSRef, &ref, sizeof(ref))
+				: AEPutPtr(&list, 0, typeFSS, &spec, sizeof(spec));
+		if (err != noErr)
 		{
 			AEDisposeDesc(&list);
 			return NO;
 		}
 	}
+	AEDisposeDesc(&reply->selection);
 	memset(reply, 0, sizeof(*reply));
 	reply->version = kNavReplyRecordVersion;
 	reply->validRecord = true;
@@ -622,102 +710,444 @@ static BOOL resolveDefaultLocation(const AEDesc* location, NSURL** url)
 	return *url != nil;
 }
 
-enum { kNavChooseFiles, kNavChooseFolders, kNavChooseSave };
+// The panel class, once the application framework is loaded (it is not linked: see the top of the file)
+static BOOL appKitLoaded;
+static pthread_once_t appKitOnce = PTHREAD_ONCE_INIT;
 
-// Runs a file panel of the kind and fills the reply
-static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* options,
-	NavEventUPP eventProc, NavObjectFilterUPP objectFilter, NavTypeListHandle typeList, void* callBackUD)
+static void loadAppKit(void)
 {
-	struct __NavDialog dialog;
-	OSErr result = userCanceledErr;
+	appKitLoaded = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY | RTLD_GLOBAL) != NULL;
+}
+
+static Class appKitClass(NSString* name)
+{
+	pthread_once(&appKitOnce, loadAppKit);
+	return appKitLoaded ? NSClassFromString(name) : Nil;
+}
+
+static Class filePanelClass(void)
+{
+	return appKitClass(@"NSSavePanel");
+}
+
+// The dialogs that ask for a file, folder, volume or name
+static void performPanel(struct __NavDialog* dialog)
+{
+	BOOL save = dialog->kind == kNavPutFileKind || dialog->kind == kNavNewFolderKind;
+	Class panelClass = appKitClass(save ? @"NSSavePanel" : @"NSOpenPanel");
+	id panel;
+
+	if (!panelClass)
+	{
+		dialog->error = unimpErr;
+		return;
+	}
+	[NSClassFromString(@"NSApplication") sharedApplication];
+	panel = save ? [panelClass savePanel] : [panelClass openPanel];
+	if (!save)
+	{
+		BOOL files = dialog->kind == kNavGetFileKind || dialog->kind == kNavChooseObjectKind;
+
+		[panel setCanChooseFiles: files];
+		[panel setCanChooseDirectories: dialog->kind != kNavGetFileKind];
+		[panel setAllowsMultipleSelection: (dialog->optionFlags & kNavAllowMultipleFiles) != 0 && dialog->kind == kNavGetFileKind];
+		[panel setResolvesAliases: (dialog->optionFlags & kNavDontResolveAliases) == 0];
+		if (dialog->kind == kNavGetFileKind || dialog->filterProc)
+			[panel setDelegate: [[[NavigationTypeFilter alloc] initWithDialog: dialog] autorelease]];
+		if (dialog->kind == kNavChooseVolumeKind)
+			[panel setDirectoryURL: [NSURL fileURLWithPath: @"/Volumes"]];
+	}
+	else
+	{
+		if (dialog->saveFileName)
+			[panel setNameFieldStringValue: (NSString*) dialog->saveFileName];
+		else if (dialog->kind == kNavNewFolderKind)
+			[panel setNameFieldStringValue: @"untitled folder"];
+		[panel setCanCreateDirectories: YES];
+	}
+	if (dialog->directory)
+		[panel setDirectoryURL: dialog->directory];
+	if (dialog->message)
+		[panel setMessage: (NSString*) dialog->message];
+	if (dialog->actionButtonLabel)
+		[panel setPrompt: (NSString*) dialog->actionButtonLabel];
+	if (dialog->windowTitle && [panel respondsToSelector: @selector(setTitle:)])
+		[panel performSelector: @selector(setTitle:) withObject: (NSString*) dialog->windowTitle];
+
+	if ([panel runModal] != kPanelOK)
+		return;
+
+	NSURL* url = save ? [panel URL] : nil;
+	NSString* name = [[url path] lastPathComponent];
+
+	if (dialog->kind == kNavPutFileKind)
+	{
+		Boolean replacing = [[NSFileManager defaultManager] fileExistsAtPath: [url path]];
+
+		if (dialog->itemType == typeFSRef ? !makeSaveReply(dialog, url)
+			: !fillReply(&dialog->reply, [NSArray arrayWithObject: url], typeFSS, false, replacing, name))
+		{
+			dialog->error = fnfErr;
+			return;
+		}
+		if (dialog->saveFileName)
+			CFRelease(dialog->saveFileName);
+		dialog->saveFileName = (CFStringRef) [name retain];
+		dialog->userAction = kNavUserActionSaveAs;
+	}
+	else
+	{
+		NSArray* urls = save ? [NSArray arrayWithObject: url] : [panel URLs];
+
+		if (dialog->kind == kNavNewFolderKind && mkdir([url fileSystemRepresentation], 0777) != 0)
+		{
+			dialog->error = errno == EEXIST ? dupFNErr : ioErr;
+			return;
+		}
+		if (!fillReply(&dialog->reply, urls, dialog->itemType, dialog->kind == kNavChooseVolumeKind, false, nil))
+		{
+			dialog->error = fnfErr;
+			return;
+		}
+		dialog->userAction = dialog->kind == kNavGetFileKind ? kNavUserActionOpen
+			: (dialog->kind == kNavNewFolderKind ? kNavUserActionNewFolder : kNavUserActionChoose);
+	}
+	dialog->error = noErr;
+}
+
+// The questions about unsaved documents
+static void performAlert(struct __NavDialog* dialog)
+{
+	Class alertClass = appKitClass(@"NSAlert");
+	NSString* action = (NSString*) dialog->actionButtonLabel;
+	NSString* cancel = dialog->cancelButtonLabel ? (NSString*) dialog->cancelButtonLabel : @"Cancel";
+	NSString* text;
+	NSString* detail = nil;
+	NSString* third = nil;
+	NavUserAction first, last = kNavUserActionNone;
+	id alert;
+	NSInteger response;
+
+	if (!alertClass)
+	{
+		dialog->error = unimpErr;
+		return;
+	}
+	if (dialog->kind == kNavAskSaveChangesKind)
+	{
+		NSString* before = dialog->saveAction == kNavSaveChangesQuittingApplication ? @"quitting"
+			: (dialog->saveAction == kNavSaveChangesClosingDocument ? @"closing" : nil);
+		NSString* document = dialog->saveFileName
+			? [NSString stringWithFormat: @"the document \u201c%@\u201d", (NSString*) dialog->saveFileName] : @"this document";
+
+		text = [NSString stringWithFormat: @"Do you want to save the changes to %@%@?", document,
+			before ? [@" before " stringByAppendingString: before] : @""];
+		detail = @"Your changes will be lost if you don\u2019t save them.";
+		if (!action)
+			action = @"Save";
+		first = kNavUserActionSaveChanges;
+		third = @"Don\u2019t Save";
+		last = kNavUserActionDontSaveChanges;
+	}
+	else if (dialog->kind == kNavAskDiscardChangesKind)
+	{
+		text = dialog->saveFileName
+			? [NSString stringWithFormat: @"Discard the changes to \u201c%@\u201d?", (NSString*) dialog->saveFileName]
+			: @"Discard your changes?";
+		if (!action)
+			action = @"Discard Changes";
+		first = kNavUserActionDiscardChanges;
+	}
+	else
+	{
+		text = [NSString stringWithFormat: @"You have %lu documents with unsaved changes. Do you want to review them?",
+			(unsigned long) dialog->documentCount];
+		if (!action)
+			action = @"Review Changes\u2026";
+		first = kNavUserActionReviewDocuments;
+		third = @"Discard Changes";
+		last = kNavUserActionDiscardDocuments;
+	}
+	if (dialog->message)
+		text = (NSString*) dialog->message;
+
+	[NSClassFromString(@"NSApplication") sharedApplication];
+	alert = [[[alertClass alloc] init] autorelease];
+	[alert setMessageText: text];
+	if (detail)
+		[alert setInformativeText: detail];
+	[alert addButtonWithTitle: action];
+	[[alert addButtonWithTitle: cancel] setKeyEquivalent: @"\033"];
+	if (third)
+		[alert addButtonWithTitle: third];
+	response = [alert runModal];
+	if (response == kAlertFirstButton)
+		dialog->userAction = first;
+	else if (response == kAlertThirdButton)
+		dialog->userAction = last;
+	dialog->error = dialog->userAction == kNavUserActionCancel ? userCanceledErr : noErr;
+}
+
+static void destroyDialog(NavDialogRef dialog)
+{
+	clearReply(dialog);
+	if (dialog->saveFileName)
+		CFRelease(dialog->saveFileName);
+	if (dialog->windowTitle)
+		CFRelease(dialog->windowTitle);
+	if (dialog->message)
+		CFRelease(dialog->message);
+	if (dialog->actionButtonLabel)
+		CFRelease(dialog->actionButtonLabel);
+	if (dialog->cancelButtonLabel)
+		CFRelease(dialog->cancelButtonLabel);
+	if (dialog->clientName)
+		CFRelease(dialog->clientName);
+	if (dialog->typeIdentifiers)
+		CFRelease(dialog->typeIdentifiers);
+	if (dialog->typeList)
+		DisposeHandle((Handle) dialog->typeList);
+	free(dialog);
+}
+
+static void releaseDialog(NavDialogRef dialog)
+{
+	if (--dialog->useCount == 0 && dialog->disposed)
+		destroyDialog(dialog);
+}
+
+// Shows a dialog that is marked as running and used, and tells the event procedure what became of it. The event
+// procedure may dispose of the dialog at any of its calls.
+static void runDialog(NavDialogRef dialog)
+{
+	dialog->userAction = kNavUserActionCancel;
+	dialog->error = userCanceledErr;
+	sendEvent(dialog, kNavCBStart);
+	if (!dialog->disposed)
+	{
+		NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+
+		if (dialog->kind >= kNavAskSaveChangesKind)
+			performAlert(dialog);
+		else
+			performPanel(dialog);
+		[pool drain];
+	}
+	dialog->running = false;
+	sendEvent(dialog, kNavCBUserAction);
+	sendEvent(dialog, kNavCBTerminate);
+}
+
+static void runQueuedDialog(NavDialogRef dialog)
+{
+	// disposed of before it could be shown: there is no one to tell
+	if (!dialog->disposed)
+		runDialog(dialog);
+	releaseDialog(dialog);
+}
+
+#if !__BLOCKS__
+static void runDialogTimer(CFRunLoopTimerRef timer, void* info)
+{
+	runQueuedDialog((NavDialogRef) info);
+}
+#endif /* __BLOCKS__ */
+
+OSStatus NavDialogRun(NavDialogRef inDialog)
+{
+	if (!inDialog)
+		return paramErr;
+	if (inDialog->running)
+		return kNavWrongDialogStateErr;
+	inDialog->running = true;
+	inDialog->useCount++;
+	clearReply(inDialog);
+	if (inDialog->modality == kWindowModalityAppModal || inDialog->modality == kWindowModalitySystemModal)
+	{
+		runDialog(inDialog);
+		releaseDialog(inDialog);
+		return noErr;
+	}
+#if __BLOCKS__
+	CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+		runQueuedDialog(inDialog);
+	});
+#else
+	// without Blocks: a timer that fires at once, on the main run loop in the common modes
+	CFRunLoopTimerContext context = { 0, inDialog, NULL, NULL, NULL };
+	CFRunLoopTimerRef timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), 0, 0, 0, runDialogTimer, &context);
+	CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
+	CFRelease(timer);
+#endif /* __BLOCKS__ */
+	CFRunLoopWakeUp(CFRunLoopGetMain());
+	return noErr;
+}
+
+void NavDialogDispose(NavDialogRef inDialog)
+{
+	if (!inDialog || inDialog->onStack)
+		return;
+	if (inDialog->useCount > 0)
+		inDialog->disposed = true;
+	else
+		destroyDialog(inDialog);
+}
+
+// The panels and alerts are not Carbon windows
+WindowRef NavDialogGetWindow(NavDialogRef inDialog)
+{
+	return NULL;
+}
+
+static BOOL hasFileName(NavDialogRef dialog)
+{
+	return dialog->kind == kNavPutFileKind || dialog->kind == kNavNewFolderKind;
+}
+
+// The string stays the dialog's: the caller does not release it
+CFStringRef NavDialogGetSaveFileName(NavDialogRef inPutFileDialog)
+{
+	return inPutFileDialog && hasFileName(inPutFileDialog) ? inPutFileDialog->saveFileName : NULL;
+}
+
+OSStatus NavDialogSetSaveFileName(NavDialogRef inPutFileDialog, CFStringRef inFileName)
+{
+	CFStringRef name;
+
+	if (!inPutFileDialog || !inFileName)
+		return paramErr;
+	if (!hasFileName(inPutFileDialog))
+		return kNavWrongDialogClassErr;
+	name = copyOrNull(inFileName);
+	if (inPutFileDialog->saveFileName)
+		CFRelease(inPutFileDialog->saveFileName);
+	inPutFileDialog->saveFileName = name;
+	return noErr;
+}
+
+OSStatus NavDialogSetFilterTypeIdentifiers(NavDialogRef inGetFileDialog, CFArrayRef inTypeIdentifiers)
+{
+	CFArrayRef copy;
+
+	if (!inGetFileDialog)
+		return paramErr;
+	if (inGetFileDialog->kind != kNavGetFileKind)
+		return kNavWrongDialogClassErr;
+	copy = inTypeIdentifiers ? CFArrayCreateCopy(NULL, inTypeIdentifiers) : NULL;
+	if (inGetFileDialog->typeIdentifiers)
+		CFRelease(inGetFileDialog->typeIdentifiers);
+	inGetFileDialog->typeIdentifiers = copy;
+	return noErr;
+}
+
+NavUserAction NavDialogGetUserAction(NavDialogRef inDialog)
+{
+	return inDialog ? inDialog->userAction : kNavUserActionNone;
+}
+
+OSStatus NavDialogGetReply(NavDialogRef inDialog, NavReplyRecord* outReply)
+{
+	if (!inDialog || !outReply)
+		return paramErr;
+	memset(outReply, 0, sizeof(*outReply));
+	outReply->version = kNavReplyRecordVersion;
+	outReply->validRecord = false;
+	AECreateDesc(typeNull, NULL, 0, &outReply->selection);
+	if (!inDialog->reply.validRecord)
+		return noErr;
+	outReply->validRecord = true;
+	outReply->replacing = inDialog->reply.replacing;
+	AEDisposeDesc(&outReply->selection);
+	AEDuplicateDesc(&inDialog->reply.selection, &outReply->selection);
+	outReply->saveFileName = copyOrNull(inDialog->reply.saveFileName);
+	return noErr;
+}
+
+// The first API: a dialog on the stack that is run to the end. Its strings are Pascal strings of the options.
+static void setUpCall(struct __NavDialog* dialog, int kind, const NavDialogOptions* options, NavEventUPP eventProc,
+	void* callBackUD)
+{
 	NavDialogOptions defaults;
 
-	if (!reply)
-		return paramErr;
 	if (!options)
 	{
 		NavGetDefaultDialogOptions(&defaults);
 		options = &defaults;
 	}
-	memset(&dialog, 0, sizeof(dialog));
-	dialog.eventProc = eventProc;
-	dialog.clientData = callBackUD;
-	memset(reply, 0, sizeof(*reply));
-	reply->version = kNavReplyRecordVersion;
-	AECreateDesc(typeNull, NULL, 0, &reply->selection);
-	dialog.userAction = kNavUserActionCancel;
-	sendEvent(&dialog, kNavCBStart);
-	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
-	{
-		Class panelClass = appKitClass(kind == kNavChooseSave ? @"NSSavePanel" : @"NSOpenPanel");
+	memset(dialog, 0, sizeof(*dialog));
+	dialog->kind = kind;
+	dialog->onStack = true;
+	dialog->eventProc = eventProc;
+	dialog->clientData = callBackUD;
+	dialog->itemType = typeFSS;
+	dialog->optionFlags = options->dialogOptionFlags;
+	dialog->saveFileName = copyOrNull((CFStringRef) stringOfPascal(options->savedFileName));
+	dialog->windowTitle = copyOrNull((CFStringRef) stringOfPascal(options->windowTitle));
+	dialog->message = copyOrNull((CFStringRef) stringOfPascal(options->message));
+	dialog->actionButtonLabel = copyOrNull((CFStringRef) stringOfPascal(options->actionButtonLabel));
+	dialog->cancelButtonLabel = copyOrNull((CFStringRef) stringOfPascal(options->cancelButtonLabel));
+	dialog->clientName = copyOrNull((CFStringRef) stringOfPascal(options->clientName));
+}
 
-		if (!panelClass)
+static OSErr runCall(struct __NavDialog* dialog, NavReplyRecord* reply)
+{
+	OSErr result;
+
+	dialog->running = true;
+	dialog->useCount = 1;
+	runDialog(dialog);
+	result = dialog->error;
+	if (reply)
+	{
+		if (dialog->reply.validRecord)
 		{
-			result = unimpErr;
+			*reply = dialog->reply;
+			memset(&dialog->reply, 0, sizeof(dialog->reply));
 		}
 		else
 		{
-			NSURL* directory = nil;
-			NavigationTypeFilter* filter = nil;
-			NSString* title = stringOfPascal(options->windowTitle);
-			NSString* message = stringOfPascal(options->message);
-			NSString* prompt = stringOfPascal(options->actionButtonLabel);
-			id panel;
-
-			[NSClassFromString(@"NSApplication") sharedApplication];
-			panel = kind == kNavChooseSave ? [panelClass savePanel] : [panelClass openPanel];
-			if (kind != kNavChooseSave)
-			{
-				[panel setCanChooseFiles: kind == kNavChooseFiles];
-				[panel setCanChooseDirectories: kind == kNavChooseFolders];
-				[panel setAllowsMultipleSelection: (options->dialogOptionFlags & kNavAllowMultipleFiles) != 0 && kind == kNavChooseFiles];
-				[panel setResolvesAliases: (options->dialogOptionFlags & kNavDontResolveAliases) == 0];
-				if (kind == kNavChooseFiles || objectFilter)
-				{
-					filter = [[[NavigationTypeFilter alloc] initWithTypeList: kind == kNavChooseFiles ? typeList : NULL
-						objectFilter: objectFilter userData: callBackUD] autorelease];
-					[panel setDelegate: filter];
-				}
-			}
-			if (resolveDefaultLocation(defaultLocation, &directory))
-				[panel setDirectoryURL: directory];
-			if (message)
-				[panel setMessage: message];
-			if (prompt)
-				[panel setPrompt: prompt];
-			if (title && [panel respondsToSelector: @selector(setTitle:)])
-				[panel performSelector: @selector(setTitle:) withObject: title];
-			if (kind == kNavChooseSave)
-			{
-				NSString* name = stringOfPascal(options->savedFileName);
-
-				if (name)
-					[panel setNameFieldStringValue: name];
-				[panel setCanCreateDirectories: YES];
-			}
-			if ([panel runModal] == kPanelOK)
-			{
-				NSArray* urls = kind == kNavChooseSave ? [NSArray arrayWithObject: [panel URL]] : [panel URLs];
-				NSString* saveName = kind == kNavChooseSave ? [[[panel URL] path] lastPathComponent] : nil;
-				Boolean replacing = kind == kNavChooseSave && [[NSFileManager defaultManager] fileExistsAtPath: [[panel URL] path]];
-
-				AEDisposeDesc(&reply->selection);
-				if (fillReply(reply, urls, replacing, saveName))
-				{
-					result = noErr;
-					dialog.userAction = kind == kNavChooseSave ? kNavUserActionSaveAs : (kind == kNavChooseFolders ? kNavUserActionChoose : kNavUserActionOpen);
-				}
-				else
-				{
-					AECreateDesc(typeNull, NULL, 0, &reply->selection);
-					result = fnfErr;
-				}
-			}
+			memset(reply, 0, sizeof(*reply));
+			reply->version = kNavReplyRecordVersion;
+			AECreateDesc(typeNull, NULL, 0, &reply->selection);
 		}
 	}
+	clearReply(dialog);
+	if (dialog->saveFileName)
+		CFRelease(dialog->saveFileName);
+	if (dialog->windowTitle)
+		CFRelease(dialog->windowTitle);
+	if (dialog->message)
+		CFRelease(dialog->message);
+	if (dialog->actionButtonLabel)
+		CFRelease(dialog->actionButtonLabel);
+	if (dialog->cancelButtonLabel)
+		CFRelease(dialog->cancelButtonLabel);
+	if (dialog->clientName)
+		CFRelease(dialog->clientName);
+	return result;
+}
+
+static OSErr runChooser(int kind, const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* options,
+	NavEventUPP eventProc, NavObjectFilterUPP objectFilter, NavTypeListHandle typeList, void* callBackUD)
+{
+	struct __NavDialog dialog;
+	OSErr result;
+
+	if (!reply)
+		return paramErr;
+
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+	{
+		NSURL* directory = nil;
+
+		setUpCall(&dialog, kind, options, eventProc, callBackUD);
+		dialog.filterProc = objectFilter;
+		dialog.typeList = typeList;
+		if (resolveDefaultLocation(defaultLocation, &directory))
+			dialog.directory = directory;
+		result = runCall(&dialog, reply);
+	}
 	[pool drain];
-	sendEvent(&dialog, kNavCBUserAction);
-	sendEvent(&dialog, kNavCBTerminate);
 	return result;
 }
 
@@ -725,28 +1155,110 @@ OSErr NavGetFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const Nav
 	NavEventUPP eventProc, NavPreviewUPP previewProc, NavObjectFilterUPP filterProc, NavTypeListHandle typeList,
 	void* callBackUD)
 {
-	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
+	return runChooser(kNavGetFileKind, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
 }
 
 OSErr NavChooseFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, NavPreviewUPP previewProc, NavObjectFilterUPP filterProc, NavTypeListHandle typeList,
 	void* callBackUD)
 {
-	return runChooser(kNavChooseFiles, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
+	return runChooser(kNavGetFileKind, defaultLocation, reply, dialogOptions, eventProc, filterProc, typeList, callBackUD);
 }
 
 OSErr NavChooseFolder(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void* callBackUD)
 {
-	return runChooser(kNavChooseFolders, defaultLocation, reply, dialogOptions, eventProc, filterProc, NULL, callBackUD);
+	return runChooser(kNavChooseFolderKind, defaultLocation, reply, dialogOptions, eventProc, filterProc, NULL, callBackUD);
 }
 
 OSErr NavPutFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
 	NavEventUPP eventProc, OSType fileType, OSType fileCreator, void* callBackUD)
 {
-	return runChooser(kNavChooseSave, defaultLocation, reply, dialogOptions, eventProc, NULL, NULL, callBackUD);
+	return runChooser(kNavPutFileKind, defaultLocation, reply, dialogOptions, eventProc, NULL, NULL, callBackUD);
 }
 
+
+OSErr NavChooseVolume(const AEDesc* defaultSelection, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
+	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void* callBackUD)
+{
+	return runChooser(kNavChooseVolumeKind, defaultSelection, reply, dialogOptions, eventProc, filterProc, NULL, callBackUD);
+}
+
+OSErr NavChooseObject(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
+	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void* callBackUD)
+{
+	return runChooser(kNavChooseObjectKind, defaultLocation, reply, dialogOptions, eventProc, filterProc, NULL, callBackUD);
+}
+
+OSErr NavNewFolder(const AEDesc* defaultLocation, NavReplyRecord* reply, const NavDialogOptions* dialogOptions,
+	NavEventUPP eventProc, void* callBackUD)
+{
+	return runChooser(kNavNewFolderKind, defaultLocation, reply, dialogOptions, eventProc, NULL, NULL, callBackUD);
+}
+
+static OSErr askSaveChanges(const NavDialogOptions* dialogOptions, NavAskSaveChangesAction action,
+	NavAskSaveChangesResult* reply, NavEventUPP eventProc, void* callBackUD)
+{
+	struct __NavDialog dialog;
+	OSErr result;
+
+	if (!reply)
+		return paramErr;
+
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+	setUpCall(&dialog, kNavAskSaveChangesKind, dialogOptions, eventProc, callBackUD);
+	dialog.saveAction = action;
+	result = runCall(&dialog, NULL);
+	[pool drain];
+	*reply = dialog.userAction == kNavUserActionSaveChanges ? kNavAskSaveChangesSave
+		: (dialog.userAction == kNavUserActionDontSaveChanges ? kNavAskSaveChangesDontSave : kNavAskSaveChangesCancel);
+	// Cancel is an answer of the question, not a failure of the call
+	return result == userCanceledErr ? noErr : result;
+}
+
+OSErr NavAskSaveChanges(const NavDialogOptions* dialogOptions, NavAskSaveChangesAction action,
+	NavAskSaveChangesResult* reply, NavEventUPP eventProc, void* callBackUD)
+{
+	return askSaveChanges(dialogOptions, action, reply, eventProc, callBackUD);
+}
+
+// The program words the question with the message of the options
+OSErr NavCustomAskSaveChanges(const NavDialogOptions* dialogOptions, NavAskSaveChangesResult* reply,
+	NavEventUPP eventProc, void* callBackUD)
+{
+	return askSaveChanges(dialogOptions, kNavSaveChangesOther, reply, eventProc, callBackUD);
+}
+
+OSErr NavAskDiscardChanges(const NavDialogOptions* dialogOptions, NavAskDiscardChangesResult* reply,
+	NavEventUPP eventProc, void* callBackUD)
+{
+	struct __NavDialog dialog;
+	OSErr result;
+
+	if (!reply)
+		return paramErr;
+
+	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+	setUpCall(&dialog, kNavAskDiscardChangesKind, dialogOptions, eventProc, callBackUD);
+	result = runCall(&dialog, NULL);
+	[pool drain];
+	*reply = dialog.userAction == kNavUserActionDiscardChanges ? kNavAskDiscardChanges : kNavAskDiscardChangesCancel;
+	return result == userCanceledErr ? noErr : result;
+}
+
+// Files are saved in the format the program writes: there is nothing to translate
+OSErr NavTranslateFile(const NavReplyRecord* reply, NavTranslationOptions howToTranslate)
+{
+	return reply ? noErr : paramErr;
+}
+
+// Previews are resources that the file panel does not show: writing one is not supported
+OSErr NavCreatePreview(const AEDesc* theObject, OSType previewDataType, const void* previewData, Size previewDataSize)
+{
+	if (!theObject || !previewData)
+		return paramErr;
+	return unimpErr;
+}
 
 // The routines of the UPP macros of Navigation.h, for programs that call them as functions
 #undef NewNavEventUPP

@@ -25,6 +25,10 @@
 #include <dispatch/dispatch.h>
 #import <Foundation/Foundation.h>
 
+// The domain of nw_error values that carry a POSIX errno. Value read back from the
+// exported constant on macOS 10.14.4.
+const CFStringRef kNWErrorDomainPOSIX = CFSTR("kNWErrorDomainPOSIX");
+
 static int verbose = 0;
 
 __attribute__((constructor))
