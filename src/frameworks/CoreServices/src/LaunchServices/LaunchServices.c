@@ -1111,14 +1111,14 @@ static Boolean ls_executable_has_native_code(const char *path)
 /*
  * QUIRK: an application whose executable is missing or not a program is refused before anything is started, with an
  * error for each. launchd can't tell: it reports a job whose exec failed as started. Not documented.
- * Evidence: black-box observation of LSOpenCFURLRef on macOS 26.7.3 (tier 2). Whatever Darling's execve runs is let
- * through, also where macOS refuses it (kLSUnknownErr without execute permission), except for formats that only the
+ * Evidence: black-box observation of LSOpenCFURLRef on macOS 26.7.3 and 10.14.4 (tier 2); a "#!" script whose
+ * interpreter is not there (fnfErr) was observed on 10.14.4. Whatever Darling's execve runs is let through, also where macOS refuses it (kLSUnknownErr without execute permission), except for formats that only the
  * host's binfmt_misc knows, MacBinary files and classic programs with their resources in a .rsrc file.
  * Test: tests/src/launchservices_unusable_executable.m
  */
 static OSStatus ls_check_executable(const char *path)
 {
-	unsigned char header[4];
+	unsigned char header[256];
 	Boolean text = TRUE, classic = FALSE;
 	ssize_t got;
 	CFURLRef url;
@@ -1126,12 +1126,13 @@ static OSStatus ls_check_executable(const char *path)
 
 	if (fd < 0)
 		return errno == ENOENT ? kLSNoExecutableErr : noErr;
-	got = read(fd, header, sizeof(header));
+	got = read(fd, header, sizeof(header) - 1);
 	close(fd);
 	if (got < 0)
 		return noErr;
+	header[got] = '\0';
 
-	if (got == sizeof(header))
+	if (got >= 4)
 	{
 		switch (ls_be32(header))
 		{
@@ -1141,9 +1142,19 @@ static OSStatus ls_check_executable(const char *path)
 				return noErr;
 		}
 		/* a script; execve takes one without "#!" too */
-		for (size_t i = 0; i < sizeof(header); i++)
+		for (size_t i = 0; i < 4; i++)
 			text = text && header[i] >= 0x20 && header[i] < 0x7f;
-		if (text || (header[0] == '#' && header[1] == '!'))
+		if (header[0] == '#' && header[1] == '!')
+		{
+			char *interpreter = (char *) header + 2;
+			struct stat info;
+
+			interpreter += strspn(interpreter, " \t");
+			interpreter[strcspn(interpreter, " \t\r\n")] = '\0';
+			/* a relative one depends on the directory the job starts in */
+			return interpreter[0] == '/' && stat(interpreter, &info) != 0 ? fnfErr : noErr;
+		}
+		if (text)
 			return noErr;
 	}
 

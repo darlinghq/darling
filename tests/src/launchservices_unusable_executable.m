@@ -69,6 +69,8 @@ int main(void)
 		checkLaunch(directory, @"garbage", [NSData dataWithBytes:"\x7f" "BAD" length:4], -10661); // kLSExecutableIncorrectFormat
 		checkLaunch(directory, @"empty", [NSData data], -10661);
 		checkLaunch(directory, @"missing", nil, -10827); // kLSNoExecutableErr
+		// fnfErr, observed on macOS 10.14.4
+		checkLaunch(directory, @"interpreter", [@"#!/nonexistent/interpreter\n" dataUsingEncoding:NSUTF8StringEncoding], -43);
 
 		if (failures == 0)
 		{
