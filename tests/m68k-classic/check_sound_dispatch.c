@@ -168,6 +168,7 @@ void (*classic_glue_import(const char *name))(void)
 /* what the rest of classic_sound.c needs and these calls do not reach */
 unsigned classic_alias_count;
 void *classic_alias_window(const void *storage) { (void)storage; return NULL; }
+void *classic_alias_pointer(const void *host) { (void)host; return NULL; }
 const struct classic_glue_env *classic_callable_enter(void) { return NULL; }
 void classic_callable_leave(void) {}
 void classic_sd_bind(const struct classic_glue_env *e) { (void)e; }
