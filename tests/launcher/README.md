@@ -14,7 +14,9 @@ cc -std=gnu11 -Wall -Wextra -Werror tests/launcher/profile-prefix.c -o /tmp/prof
 
 The missing-init harness compiles the launcher startup branch with a mocked
 process scan and verifies that a live server or inspection error causes no
-prefix mutations:
+prefix mutations, and that a container which answers on the prefix's socket
+without being in this process's PID namespace is used as it is (no mutation of
+the prefix, and it says so):
 
 ```sh
 python3 tests/launcher/test-missing-init.py src/startup/darling.c --run
@@ -27,6 +29,25 @@ server and its pid file is removed:
 ```sh
 python3 tests/launcher/stale-init-pid.py src/startup
 ```
+
+## Prefix paths and sockets
+
+```sh
+cc -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -Isrc/startup tests/launcher/prefix.c src/startup/launcher-prefix.c -o /tmp/prefix-test
+/tmp/prefix-test
+```
+
+covers the prefix path and socket checks: the length a prefix may have, what is relative, empty or
+too long, the modes a prefix directory may have (world-writable or group-writable without a private
+group are refused), the path of the shellspawn socket in a prefix and its form through a descriptor
+for a prefix too long for `sun_path`, a connection to a server that has bound its socket but not yet
+listened, and the wait for that socket while the server runs or exits.
+
+It also covers the probe behind the launcher's use of a container it cannot see
+(`launcherPrefixSocketAnswers()`): a prefix with nothing in it, one that is not there, a socket file
+a server left behind (bound, not listening), a live socket, and a directory where the socket should
+be. A connection is what the launcher makes and closes, so the test accepts it and sees only a
+client that came and went.
 
 ## Prefix commands
 
