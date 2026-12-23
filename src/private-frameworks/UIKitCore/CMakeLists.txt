@@ -28,6 +28,8 @@ add_framework(UIKitCore
         src/UIScreen.m
         src/UIColor.m
         src/UIView.m
+        src/UIView+AutoLayout.m
+        src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
         src/UIButton.m
@@ -40,9 +42,80 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
+        src/UISwitch.m
+        src/UISlider.m
+        src/UIStepper.m
+        src/UISegmentedControl.m
+        src/UIProgressView.m
+        src/UIActivityIndicatorView.m
+        src/UIPageControl.m
+        src/UIPickerView.m
+        src/UIDatePicker.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
+        src/UIInteraction.m
+        src/UIDragAndDrop.m
+        src/UIEditMenus.m
+        src/UIInteractionExtras.m
+        src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UIListContent.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
+        src/UIKitAdditionalConstants.m
+        src/UIGeometryAdditions.m
+        src/UIGraphicsAdditions.m
+        src/UIConfigurationColorTransformer.m
+        src/UIEventButtonMask.m
+        src/UIPointerEffects.m
+        src/UIDragPreviews.m
+        src/UIPageControlProgress.m
+        src/UIImageReader.m
+        src/UIScribbleInteraction.m
+        src/UIDragSelectionInteractions.m
+        src/UIEventAttribution.m
+        src/UIInputViewController.m
+        src/UIAccelerometer.m
+        src/UILocalizedIndexedCollation.m
+        src/UICalendarView.m
+        src/UIMainMenuSystem.m
+        src/UIPasteControl.m
+        src/UISymbolContentTransition.m
+        src/UIKitMemberAdditions.m
+        src/UIKitViewAdditions.m
+        src/UIKitLegacyAdditions.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
+        CoreAutoLayout
         QuartzCore
         CoreText
         CoreGraphics
@@ -55,6 +128,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
 
@@ -64,3 +138,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()

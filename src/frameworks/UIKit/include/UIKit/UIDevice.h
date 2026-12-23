@@ -81,6 +81,16 @@ typedef NS_ENUM(NSInteger, UIUserInterfaceIdiom) {
 - (void)endGeneratingDeviceOrientationNotifications;
 @end
 
+static inline BOOL UIDeviceOrientationIsFlat(UIDeviceOrientation orientation)
+{
+	return orientation == UIDeviceOrientationFaceUp || orientation == UIDeviceOrientationFaceDown;
+}
+
+static inline BOOL UIDeviceOrientationIsValidInterfaceOrientation(UIDeviceOrientation orientation)
+{
+	return orientation >= UIDeviceOrientationPortrait && orientation <= UIDeviceOrientationLandscapeRight;
+}
+
 NS_ASSUME_NONNULL_END
 
 #endif
