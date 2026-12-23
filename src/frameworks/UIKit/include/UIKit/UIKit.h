@@ -56,5 +56,10 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/UIViewPropertyAnimator.h>
+#import <UIKit/UIViewControllerTransitioning.h>
+#import <UIKit/UIPresentationController.h>
+#import <UIKit/UIBars.h>
+#import <UIKit/UIContainerControllers.h>
 
 #endif /* UIKIT_UIKIT_H */
