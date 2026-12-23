@@ -6145,16 +6145,27 @@ Boolean _HIEventIsForClassicWindow(EventRef event)
 		if (!window && _HIEventIsInForeignWindow(event))
 			return false;
 	}
-	// (a Carbon window whose events the program takes from the Event Manager: see _HIWindowOfferMouse())
-	return window == NULL || _HIWindowUpdatesThroughEventManager(window);
+	// (the input of a Carbon window too: see _HIWindowOfferMouse(); only the mouse downs of a window with the
+	// standard handler stay with its handlers)
+	return window == NULL || window->classic || !(window->attributes & kWindowStandardHandlerAttribute) ||
+		GetEventClass(event) == kEventClassKeyboard || GetEventKind(event) == kEventMouseUp;
 }
 
-// QUIRK: a program that reads its events with WaitNextEvent() gets the mouse downs, mouse ups and keys of a Carbon
-// window that has neither the standard handler nor the compositing attribute, not only those of the Window Manager's
-// classic windows; handlers that take the event come first, and the window is left as it is (the program selects it,
-// as it does after FindWindow()). Evidence: the Event Manager and Window Manager references (a WaitNextEvent() loop
-// with FindWindow() serves windows made with CreateNewWindow()); which windows are included is inference from the
-// update events of such windows (see _HIWindowUpdatesThroughEventManager()), not observed.
+Boolean _HIKeyUpIsOfferedToHandlers(void)
+{
+	WindowRef window = GetUserFocusWindow();
+
+	return window && (window->attributes & kWindowStandardHandlerAttribute);
+}
+
+// QUIRK: a program that reads its events with WaitNextEvent() gets the mouse downs, mouse ups and keys of Carbon
+// windows too, not only those of the Window Manager's classic windows. The handlers of the window and of the
+// application come first; what they do not take is returned, and the window is left as it is (the program selects
+// it, as it does after FindWindow()). The standard handler takes the mouse down (and selects the window), but the
+// mouse up and the keys are still returned. Not documented. Evidence: black-box observation on Mac OS X 10.14.4
+// (tier 2) of compositing windows with and without the standard handler, with window handlers that took the event or
+// did not; a 64-bit program, which can only make compositing windows. For the non-compositing windows of a 32-bit
+// program this is inference from that and from their update and activate events (10.14.4 i386).
 // Test: tests/src/carbon_window_event_manager_input.c
 OSStatus _HIWindowOfferMouse(EventRef event)
 {

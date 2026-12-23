@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Guest test (i386): a program that reads events with WaitNextEvent() gets the mouse down, the mouse up and the key of
-// a window made with CreateNewWindow() without the standard handler, and FindWindow() places the click in its content
-// (Event Manager and Window Manager references); the program also gets the window's activate event (as macOS 10.14.4
-// i386 does). A handler of the window that takes the mouse down keeps it from the
-// program.
+// a window made with CreateNewWindow() without the standard handler, compositing or not, and FindWindow() places the
+// click in its content (Event Manager and Window Manager references); the program also gets the window's activate
+// event. A handler of the window that takes the mouse down keeps it from the program. With the standard handler the
+// mouse down is taken by it, and the mouse up and the key are still returned (QUIRK, observed on macOS 10.14.4).
 //
 // Needs a window system (X11 or Wayland). The events are posted with CGEventPost(). Prints PASS or FAIL.
 //
@@ -72,44 +72,70 @@ static OSStatus takeClick(EventHandlerCallRef call, EventRef event, void* data)
 	return noErr;
 }
 
-int main(void)
+static void key(bool down)
+{
+	CGEventRef event = CGEventCreateKeyboardEvent(NULL, 0, down);
+
+	CGEventPost(kCGSessionEventTap, event);
+	CFRelease(event);
+}
+
+static void run(WindowAttributes attributes)
 {
 	Rect bounds = { 100, 100, 300, 400 };
 	EventRecord event;
 	WindowRef found = NULL;
 	EventTypeSpec down = { kEventClassMouse, kEventMouseDown };
-	CGEventRef key;
+	bool standard = attributes & kWindowStandardHandlerAttribute;
 
-	setvbuf(stdout, NULL, _IONBF, 0);
-	signal(SIGALRM, on_alarm);
-	alarm(60);
-	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowNoAttributes, &bounds, &g_window) == noErr);
+	CHECK(CreateNewWindow(kDocumentWindowClass, attributes, &bounds, &g_window) == noErr);
 	ShowWindow(g_window);
 	SelectWindow(g_window);
-	CHECK(next(activateEvt, &event) && (WindowRef) event.message == g_window && (event.modifiers & activeFlag));
+	// only a window without the standard handler has activate events
+	if (standard)
+		CHECK(!next(activateEvt, &event));
+	else
+		CHECK(next(activateEvt, &event) && (WindowRef) event.message == g_window && (event.modifiers & activeFlag));
 	while (WaitNextEvent(everyEvent, &event, 30, NULL))
 		;
 
 	mouse(kCGEventLeftMouseDown, 150, 150);
-	CHECK(next(mouseDown, &event));
-	CHECK(event.where.h == 150 && event.where.v == 150);
-	CHECK(FindWindow(event.where, &found) == inContent && found == g_window);
+	if (standard)
+		CHECK(!next(mouseDown, &event));
+	else
+	{
+		CHECK(next(mouseDown, &event));
+		CHECK(event.where.h == 150 && event.where.v == 150);
+		CHECK(FindWindow(event.where, &found) == inContent && found == g_window);
+	}
 	mouse(kCGEventLeftMouseUp, 150, 150);
 	CHECK(next(mouseUp, &event));
 
-	key = CGEventCreateKeyboardEvent(NULL, 0, true);
-	CGEventPost(kCGSessionEventTap, key);
-	CFRelease(key);
+	key(true);
 	CHECK(next(keyDown, &event) && (event.message & charCodeMask) == 'a');
-	key = CGEventCreateKeyboardEvent(NULL, 0, false);
-	CGEventPost(kCGSessionEventTap, key);
-	CFRelease(key);
+	key(false);
+	CHECK(next(keyUp, &event));
 
 	CHECK(InstallWindowEventHandler(g_window, NewEventHandlerUPP(takeClick), 1, &down, NULL, NULL) == noErr);
+	g_taken = 0;
 	mouse(kCGEventLeftMouseDown, 150, 150);
 	CHECK(!next(mouseDown, &event));
 	CHECK(g_taken == 1);
 	mouse(kCGEventLeftMouseUp, 150, 150);
+	DisposeWindow(g_window);
+	while (WaitNextEvent(everyEvent, &event, 30, NULL))
+		;
+}
+
+int main(void)
+{
+	setvbuf(stdout, NULL, _IONBF, 0);
+	signal(SIGALRM, on_alarm);
+	alarm(120);
+	run(kWindowNoAttributes);
+	run(kWindowCompositingAttribute);
+	run(kWindowStandardHandlerAttribute);
+	run(kWindowStandardHandlerAttribute | kWindowCompositingAttribute);
 
 	printf(g_failures ? "FAIL carbon_window_event_manager_input\n" : "PASS carbon_window_event_manager_input\n");
 	return g_failures != 0;

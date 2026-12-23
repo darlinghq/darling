@@ -154,6 +154,8 @@ OSStatus _HIWindowOfferMouse(EventRef event);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
+// Whether a key up goes to the handlers of the window that has the keys before WaitNextEvent() hands it out
+Boolean _HIKeyUpIsOfferedToHandlers(void);
 // Whether a mouse event that the program gets from the Event Manager is one for a window that is not classic
 Boolean _HIEventIsForCarbonWindow(EventRef event);
 // Queues the activate event record of a window for WaitNextEvent()

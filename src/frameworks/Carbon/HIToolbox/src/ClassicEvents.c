@@ -451,7 +451,8 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 			// command handler that handled the command or did not, without one, and a raw key handler, in a
 			// program with a classic window and in one with a Carbon window).
 			// Test: test_menu_key_equivalents in tests/src/classic_event_manager_menu_keys.c
-			if ((theEvent->what == keyDown || theEvent->what == autoKey) && GetEventClass(event) == kEventClassKeyboard &&
+			if ((theEvent->what == keyDown || theEvent->what == autoKey ||
+				(theEvent->what == keyUp && _HIKeyUpIsOfferedToHandlers())) && GetEventClass(event) == kEventClassKeyboard &&
 				SendEventToEventTarget(event, GetEventDispatcherTarget()) == noErr)
 			{
 				ReleaseEvent(event);
