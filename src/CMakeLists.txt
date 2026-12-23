@@ -429,6 +429,12 @@ include_directories(AFTER
 	${CMAKE_BINARY_DIR}/${DARLING_SDK_RELATIVE_PATH}/usr/include/libxml2
 )
 
+# pkg-config can expose /usr/include in addition to package-specific headers.
+# Omit that host root from Mach-O compile commands, where an explicit -I
+# would bypass -nostdinc and allow Linux headers into Darwin SDK probes.
+set(CMAKE_C_IMPLICIT_INCLUDE_DIRECTORIES /usr/include)
+set(CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES /usr/include)
+
 # These are static libraries and are added before the component subdirectories
 # so components can link against them as real CMake targets. They are added here,
 # after the Darwin compile flags above are set, so their objects use the SDK target.
