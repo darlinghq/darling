@@ -80,6 +80,20 @@ add_framework(UIKitCore
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIStateRestoration.m
+        src/UIUserActivity.m
+        src/UIFocus.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -87,6 +101,7 @@ add_framework(UIKitCore
         CoreText
         CoreGraphics
         ImageIO
+        IOKit
         Foundation
         CoreFoundation
         objc

@@ -64,6 +64,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_windowDidChangeVisibility:(UIWindow *)window;
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
+- (void)_hostWasCreated;
+@end
+
+@interface UIOpenURLContext (UIKitCorePrivate)
+- (instancetype)_initWithURL:(NSURL *)url;
+@end
+
+@interface UISceneOpenURLOptions (UIKitCorePrivate)
+- (instancetype)_initEmpty;
 @end
 
 @interface UIScene (UIKitCorePrivate)
@@ -77,12 +86,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UISceneConnectionOptions (UIKitCorePrivate)
 - (instancetype)_initEmpty;
+- (void)_setURLContexts:(nullable NSSet *)contexts userActivities:(nullable NSSet *)activities;
 @end
 
 @interface UIApplication (UIKitCorePrivate)
 /* The scene that receives windows created without one (initWithFrame:). */
 @property (nonatomic, readonly, nullable) UIWindowScene *_defaultWindowScene;
 - (void)_sceneDidConnect:(UIScene *)scene;
+- (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role userActivities:(nullable NSSet *)activities
+                       URLContexts:(nullable NSSet *)contexts activate:(BOOL)activate;
+- (void)_destroySceneSession:(UISceneSession *)session;
+- (void)_openURLs:(NSArray<NSURL *> *)urls;
 @end
 
 @interface UITouch (UIKitCorePrivate)

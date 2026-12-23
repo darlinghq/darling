@@ -114,5 +114,15 @@
 #import <UIKit/UITextField.h>
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
+#import <UIKit/UIStateRestoration.h>
+#import <UIKit/UIUserActivity.h>
+#import <UIKit/UIFocus.h>
+#import <UIKit/UIApplicationShortcutItem.h>
+#import <UIKit/UIUserNotificationSettings.h>
+#import <UIKit/UIApplicationServices.h>
+#import <UIKit/UISceneRequests.h>
+#import <UIKit/UICoordinateSpace.h>
+#import <UIKit/UIFeedbackGenerator.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 
 #endif /* UIKIT_UIKIT_H */
