@@ -544,21 +544,6 @@ void* CMBaseProtocolCopyDebugDescription(void) {
     return NULL;
 }
 
-void* CMBlockBufferAccessDataBytes(void) {
-    if (verbose) puts("STUB: CMBlockBufferAccessDataBytes called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateContiguous(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateContiguous called");
-    return NULL;
-}
-
-void* CMBlockBufferReplaceDataBytes(void) {
-    if (verbose) puts("STUB: CMBlockBufferReplaceDataBytes called");
-    return NULL;
-}
-
 void* CMBufferQueueCallForEachBuffer(void) {
     if (verbose) puts("STUB: CMBufferQueueCallForEachBuffer called");
     return NULL;

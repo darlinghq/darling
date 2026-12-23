@@ -695,6 +695,92 @@ OSStatus CMBlockBufferFillDataBytes(char fillByte, CMBlockBufferRef destinationB
 	return kCMBlockBufferNoErr;
 }
 
+/* The range itself when it is contiguous and no copy was asked for, else an allocated copy of it. */
+OSStatus CMBlockBufferCreateContiguous(CFAllocatorRef structureAllocator, CMBlockBufferRef sourceBuffer,
+	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
+	size_t dataLength, CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
+{
+	if (blockBufferOut == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	*blockBufferOut = NULL;
+	if (sourceBuffer == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	/* GUESS: which of these errors each case gets */
+	if (sourceBuffer->dataLength == 0)
+		return kCMBlockBufferEmptyBBufErr;
+	if (offsetToData >= sourceBuffer->dataLength)
+		return kCMBlockBufferBadOffsetParameterErr;
+	if (dataLength > sourceBuffer->dataLength - offsetToData)
+		return kCMBlockBufferBadLengthParameterErr;
+	if (dataLength == 0)
+		dataLength = sourceBuffer->dataLength - offsetToData;
+	/* GUESS: a bad source is refused also when nothing needs to be copied */
+	if (customBlockSource != NULL && customBlockSource->version != kCMBlockBufferCustomBlockSourceVersion)
+		return kCMBlockBufferBadCustomBlockSourceErr;
+	if ((flags & kCMBlockBufferAlwaysCopyDataFlag) == 0
+		&& CMBlockBufferIsRangeContiguous(sourceBuffer, offsetToData, dataLength))
+		return CMBlockBufferCreateWithBufferReference(structureAllocator, sourceBuffer, offsetToData, dataLength,
+			flags, blockBufferOut);
+
+	CMBlockBufferRef copy = NULL;
+	OSStatus status = CMBlockBufferCreateWithMemoryBlock(structureAllocator, NULL, dataLength, blockAllocator,
+		customBlockSource, 0, dataLength, flags | kCMBlockBufferAssureMemoryNowFlag, &copy);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	/* GUESS: the unallocated block error where the source is not allocated */
+	status = CMBlockBufferCopyDataBytes(sourceBuffer, offsetToData, dataLength, copy->segments[0].memory);
+	if (status != kCMBlockBufferNoErr) {
+		CFRelease(copy);
+		return status;
+	}
+	*blockBufferOut = copy;
+	return kCMBlockBufferNoErr;
+}
+
+/* A pointer into the buffer when the range is contiguous, else into temporaryBlock with a copy. */
+OSStatus CMBlockBufferAccessDataBytes(CMBlockBufferRef theBuffer, size_t offset, size_t length,
+	void *temporaryBlock, char **returnedPointerOut)
+{
+	if (returnedPointerOut == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	*returnedPointerOut = NULL;
+	/* GUESS: temporaryBlock is required even when nothing has to be copied */
+	if (theBuffer == NULL || temporaryBlock == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	/* GUESS: the error, also for a length of 0 */
+	if (length == 0 || offset > theBuffer->dataLength || length > theBuffer->dataLength - offset)
+		return kCMBlockBufferBadLengthParameterErr;
+	struct blockPiece piece = pieceAt(theBuffer, offset, length);
+	if (piece.bytes != NULL && piece.length == length) {
+		*returnedPointerOut = piece.bytes;
+		return kCMBlockBufferNoErr;
+	}
+	OSStatus status = CMBlockBufferCopyDataBytes(theBuffer, offset, length, temporaryBlock);
+	if (status == kCMBlockBufferNoErr)
+		*returnedPointerOut = temporaryBlock;
+	return status;
+}
+
+/* Allocates the memory of the whole buffer first, as documented. */
+OSStatus CMBlockBufferReplaceDataBytes(const void *sourceBytes, CMBlockBufferRef destinationBuffer,
+	size_t offsetIntoDestination, size_t dataLength)
+{
+	if (sourceBytes == NULL || destinationBuffer == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	if (offsetIntoDestination > destinationBuffer->dataLength
+		|| dataLength > destinationBuffer->dataLength - offsetIntoDestination)
+		return kCMBlockBufferBadLengthParameterErr;
+	OSStatus status = prepareWrite(destinationBuffer, offsetIntoDestination, dataLength);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	for (size_t done = 0; done < dataLength;) {
+		struct blockPiece piece = pieceAt(destinationBuffer, offsetIntoDestination + done, dataLength - done);
+		memmove(piece.bytes, (const char *)sourceBytes + done, piece.length);
+		done += piece.length;
+	}
+	return kCMBlockBufferNoErr;
+}
+
 #pragma mark - Sample buffers
 
 struct opaqueCMSampleBuffer {
