@@ -180,3 +180,37 @@
         type: OSType
     dispatcher: QuickTime
     selector: 0x0220
+
+# Multiversal declares the permission as uint8_t; the public Movies.h has SInt8, a signed byte, which has another stack slot.
+- function:
+    name: OpenMovieFile
+    replaces: true
+    return: OSErr
+    args:
+      - name: filespecp
+        type: const FSSpec*
+      - name: refnump
+        type: INTEGER*
+      - name: perm
+        type: SignedByte
+    dispatcher: QuickTime
+    selector: 0x0192
+
+- function:
+    name: GetMoviePreferredVolume
+    return: INTEGER
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x00F5
+
+- function:
+    name: SetMoviePreferredVolume
+    args:
+      - name: movie
+        type: Movie
+      - name: volume
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x00F6

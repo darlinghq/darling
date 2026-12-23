@@ -27,7 +27,9 @@ add_framework(QuickTime
         src/qt_mov_writer.c
         src/qt_music_events.c
         src/qt_music_player.c
+        src/qt_sound_player.c
         src/qt_controller.c
+        src/qt_video.c
         src/qt_note_allocator.c
         src/qt_tune_player.c
 
@@ -58,7 +60,9 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_player.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_sound_player.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_controller.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_video.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_note_allocator.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_tune_player.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
@@ -95,6 +99,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_time_records
             quicktime_resource_movie
             quicktime_movie_controller
+            quicktime_movie_video
             quicktime_tune_player)
         add_quicktime_i386_executable(${qt_test}
             "${CMAKE_SOURCE_DIR}/tests/src/${qt_test}.c")
@@ -122,6 +127,17 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             $<TARGET_FILE:quicktime_music> "${CMAKE_CURRENT_BINARY_DIR}/quicktime_music-data")
     set_tests_properties(quicktime_music PROPERTIES TIMEOUT 120)
 
+    # Plays movies with a sound track; silent here (see the script).
+    add_quicktime_i386_executable(quicktime_sound
+        "${CMAKE_SOURCE_DIR}/tests/src/quicktime_sound.c")
+    target_link_libraries(quicktime_sound QuickTime CarbonCore)
+    target_include_directories(quicktime_sound PRIVATE include)
+    add_test(NAME quicktime_sound
+        COMMAND "${CMAKE_SOURCE_DIR}/tests/quicktime/check_sound.sh"
+            $<TARGET_FILE:quicktime_sound> "${CMAKE_CURRENT_BINARY_DIR}/quicktime_sound-data")
+    set_tests_properties(quicktime_sound PROPERTIES TIMEOUT 120)
+
     # The controller test also uses QuickDraw rectangles.
     target_link_libraries(quicktime_movie_controller ApplicationServices)
+    target_link_libraries(quicktime_movie_video ApplicationServices)
 endif()
