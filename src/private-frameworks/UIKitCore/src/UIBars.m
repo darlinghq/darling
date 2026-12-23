@@ -22,7 +22,7 @@
 #import <objc/runtime.h>
 
 /* A UIFoundation constant on macOS; Darling still defines it in AppKit. */
-FOUNDATION_EXPORT NSString *const NSForegroundColorAttributeName;
+#import <AppKit/NSAttributedString.h>
 
 static UIColor *defaultBarColor(void)
 {

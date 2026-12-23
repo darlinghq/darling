@@ -20,7 +20,7 @@
 #ifndef UIKIT_UIKITREMAINDER_H
 #define UIKIT_UIKITREMAINDER_H
 
-#import <AppKit/NSAttributedString.h>
+#import <AppKit/NSStringDrawing.h>
 #import <UIKit/UIKit.h>
 #import <UIKit/NSLayoutConstraint.h>
 
