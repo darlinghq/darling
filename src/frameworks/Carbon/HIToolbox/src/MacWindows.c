@@ -2332,6 +2332,45 @@ void SelectWindow(WindowRef window)
 		activateWindow(window);
 }
 
+// The window of the application that is behind this one and on the screen, or NULL
+static WindowRef onScreenWindowBehind(WindowRef window)
+{
+	WindowRef behind = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = window->next; w; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden && !w->screen)
+		{
+			behind = w;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&g_lock);
+	return behind;
+}
+
+// Brings the window of the window system to its place in the list without asking for the input focus. A plain raise
+// makes a window manager that focuses a raised window report the window as activated, later, when the program may have
+// done more; ordering above the next window of the program moves no focus.
+static void orderWindowWithoutActivating(WindowRef window)
+{
+	WindowRef behind;
+
+	windowsShownChanged();
+	if (window->screen || onScreenWindowInFront(window) || !(behind = onScreenWindowBehind(window)))
+	{
+		orderOnScreen(window);
+		return;
+	}
+	attachToOwner(window);
+	if (CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, behind->cgsWindow) != kCGErrorSuccess)
+		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
+		ownWaitingFloatingWindows(window);
+}
+
+// Moves the window to the front without highlighting or activating it (Window Manager Reference, BringToFront)
 void BringToFront(WindowRef window)
 {
 	if (!IsValidWindowPtr(window))
@@ -2343,7 +2382,7 @@ void BringToFront(WindowRef window)
 	linkWindowInFront(window);
 	pthread_mutex_unlock(&g_lock);
 	if (window->visible)
-		orderWindowSystem(window, kCGSOrderAbove);
+		orderWindowWithoutActivating(window);
 	screenUncovered(before);
 }
 
