@@ -391,6 +391,23 @@ static BOOL inferConvolution(MPSGraphOperation *op, const MPSGraphTypeInfo *inpu
     return YES;
 }
 
+// QUIRK: the weights gradient of a 2D depthwise convolution ignores stride, dilation and padding
+// (input positions outside the image count as zero), and the weights of multiplier m and input
+// channel c get the sum for output channel c + m, with the input channel that output channel came
+// from, instead of c * M + m. Both agree with the gradient for stride 1, no dilation or padding and
+// multiplier 1. Evidence: black-box observation on macOS 27.3 arm64 (tier 2) with NCHW/OIHW and
+// NHWC/HWIO. With one input channel and a multiplier above 1 macOS gives something else still,
+// which is not understood and not replicated. Test: test_quirk_depthwise_weights_gradient.
+static void applyDepthwiseWeightsGradientQuirk(MPSGraphConvParams *p)
+{
+    for (int k = 0; k < 3; k++) {
+        p->stride[k] = 1;
+        p->dilation[k] = 1;
+        p->padLo[k] = 0;
+    }
+    p->shiftedFilter = 1;
+}
+
 static BOOL encodeConvolution(MPSGraphEncoder *encoder, MPSGraphOperation *op, const MPSGraphValue *inputs,
                               NSUInteger inputCount, const MPSGraphValue *outputs, NSUInteger outputCount,
                               NSError **error)
@@ -448,6 +465,8 @@ static BOOL encodeConvolution(MPSGraphEncoder *encoder, MPSGraphOperation *op, c
     memcpy(p.xStride, x.stride, sizeof(p.xStride));
     memcpy(p.yStride, y.stride, sizeof(p.yStride));
     memcpy(p.wStride, w.stride, sizeof(p.wStride));
+    if (kind == ConvKindWeightsGradient && g->depthwise && g->spatial == 2)
+        applyDepthwiseWeightsGradientQuirk(&p);
 
     MPSGraphBinding bindings[3] = {
         { inputs[0].buffer, inputs[0].offset },

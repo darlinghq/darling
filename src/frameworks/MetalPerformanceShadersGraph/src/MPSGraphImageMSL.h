@@ -48,6 +48,7 @@ typedef struct MPSGraphConvParams {
     uint32_t outPerGroup;
     uint32_t inPerGroup;
     uint32_t depthwise;
+    uint32_t shiftedFilter; // the weights gradient of a 2D depthwise convolution, see the quirk
     uint32_t inSize[3];
     uint32_t outSize[3];
     uint32_t kernelSize[3];
