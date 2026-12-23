@@ -129,6 +129,8 @@ UIKIT_EXTERN UIDocumentCreationIntent const UIDocumentCreationIntentDefault;
 @property (nullable, nonatomic, strong) id metadata;
 @property (nullable, nonatomic, copy) NSArray *(^dragItemsProvider)(id session);
 @property (nullable, nonatomic, copy) id (^activityViewControllerProvider)(void);
+/* The title bar shows no document icon under Darling; the value is kept. */
+@property (nonatomic) BOOL wantsIconRepresentation;
 @end
 
 @interface UINavigationItem (UIDocumentProperties)
