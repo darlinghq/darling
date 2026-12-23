@@ -123,6 +123,9 @@ char *MPSGraphMSLElementwise(const MPSGraphElementwiseOp *op, const uint32_t *in
 // The elementwise operations of MPSGraphArithmeticOps, terminated by an entry with a NULL name.
 extern const MPSGraphElementwiseOp MPSGraphArithmeticElementwiseOps[];
 
+// The elementwise operations of MPSGraphActivationOps, terminated by an entry with a NULL name.
+extern const MPSGraphElementwiseOp MPSGraphActivationElementwiseOps[];
+
 // ---- strided copy (shape ops, casts, copying results) ----
 
 // dst[dstOffset + sum(c[d] * dstStride[d])] = src[srcOffset + sum((c[d] mod srcMod[d]) * srcStride[d])]

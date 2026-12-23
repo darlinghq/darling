@@ -130,7 +130,7 @@ static BOOL encodeReduction(MPSGraphEncoder *encoder, MPSGraphOperation *op, con
                                    "mpsgraph_reduce", bindings, 2, &params, sizeof(params), params.outCount, error);
 }
 
-#define REDUCTION(name, op) { name, 0, inferReduction, encodeReduction, NULL, (const void *)(uintptr_t)(op) }
+#define REDUCTION(name, op) { name, 0, inferReduction, encodeReduction, NULL, (const void *)(uintptr_t)(op), NULL }
 
 static const MPSGraphKernel kReductionKernels[] = {
     REDUCTION("reductionSum", MPSGraphReduceSum),
