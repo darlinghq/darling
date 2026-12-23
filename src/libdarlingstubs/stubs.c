@@ -29,7 +29,7 @@
 #define OBJC_SLOTS 1024
 #define OBJC_PROBES 16
 
-enum { MODE_UNKNOWN, MODE_OFF, MODE_ON };
+enum { MODE_UNKNOWN, MODE_OFF, MODE_FIRST_CALLS, MODE_LOG };
 enum { LOG_CLOSED, LOG_OPENING, LOG_OPEN, LOG_DEAD };
 
 static _Atomic int g_mode, g_log_state, g_log_fd, g_exit_registered;
@@ -165,21 +165,30 @@ static void dump_at_exit(void)
 	}
 }
 
-/* The switch is read once: DARLING_STUBS=0|1 wins, else the conf file decides. */
-static int enabled(void)
+/* The switch is read once: DARLING_STUBS=0 is silent, DARLING_STUBS=1 or else the conf file turns the log on. */
+static int mode(void)
 {
-	int mode = atomic_load_explicit(&g_mode, memory_order_relaxed);
+	int m = atomic_load_explicit(&g_mode, memory_order_relaxed);
 	int registered = 0;
 
-	if (mode == MODE_UNKNOWN) {
+	if (m == MODE_UNKNOWN) {
 		const char *e = getenv("DARLING_STUBS");
-		int on = (e && (e[0] == '0' || e[0] == '1') && !e[1]) ? e[0] == '1' : access(DARLING_STUBS_CONF, F_OK) == 0;
-		mode = on ? MODE_ON : MODE_OFF;
-		atomic_store_explicit(&g_mode, mode, memory_order_relaxed);
+		if (e && (e[0] == '0' || e[0] == '1') && !e[1])
+			m = e[0] == '1' ? MODE_LOG : MODE_OFF;
+		else
+			m = access(DARLING_STUBS_CONF, F_OK) == 0 ? MODE_LOG : MODE_FIRST_CALLS;
+		atomic_store_explicit(&g_mode, m, memory_order_relaxed);
 	}
-	if (mode == MODE_ON && atomic_compare_exchange_strong(&g_exit_registered, &registered, 1))
+	if (m == MODE_LOG && atomic_compare_exchange_strong(&g_exit_registered, &registered, 1))
 		atexit(dump_at_exit);
-	return mode == MODE_ON;
+	return m;
+}
+
+/* A zero result can pass for success, so the first call of each stub says on stderr that nothing was done. */
+static void put_notice(line_t *l)
+{
+	put_s(l, " is a placeholder, returning 0\n", 31);
+	(void)!write(2, l->b, l->n);
 }
 
 /* The first 3 calls and every power of ten from 10 on. */
@@ -194,11 +203,19 @@ static int loggable(uint64_t n)
 
 void darling_stub_hit(darling_stub_t *stub, const void *caller, const long *gpr, const double *fpr)
 {
-	if (!enabled())
-		return;
-	uint64_t n = atomic_fetch_add_explicit(&stub->calls, 1, memory_order_relaxed) + 1;
+	int m = mode();
 	line_t l;
 
+	if (m == MODE_OFF)
+		return;
+	uint64_t n = atomic_fetch_add_explicit(&stub->calls, 1, memory_order_relaxed) + 1;
+	if (n == 1) {
+		l.n = 0;
+		put_s(&l, "darling-stubs: ", 15); put_s(&l, stub->label, 300);
+		put_notice(&l);
+	}
+	if (m != MODE_LOG)
+		return;
 	if (n == 1) {
 		darling_stub_t *head = atomic_load(&g_stubs);
 		do { stub->next = head; } while (!atomic_compare_exchange_weak(&g_stubs, &head, stub));
@@ -225,7 +242,9 @@ void darling_stub_hit(darling_stub_t *stub, const void *caller, const long *gpr,
 
 void darling_stub_objc_hit(const char *class_name, const char *selector, const void *receiver, int is_meta)
 {
-	if (!enabled())
+	int m = mode();
+
+	if (m == MODE_OFF)
 		return;
 	uint64_t x = (uintptr_t)class_name * 0x9E3779B97F4A7C15ull ^ (uintptr_t)selector * 0xC2B2AE3D27D4EB4Full ^ (uint64_t)is_meta << 20;
 	size_t h = (size_t)(x >> 54);
@@ -247,7 +266,13 @@ void darling_stub_objc_hit(const char *class_name, const char *selector, const v
 	}
 	uint64_t n = slot ? atomic_fetch_add_explicit(&slot->calls, 1, memory_order_relaxed) + 1
 	                  : atomic_fetch_add_explicit(&g_objc_overflow, 1, memory_order_relaxed) + 1;
-	if (slot ? !loggable(n) : n > 4)
+	if (slot && n == 1) {
+		l.n = 0;
+		put_s(&l, is_meta ? "darling-stubs: +[" : "darling-stubs: -[", 17); put_s(&l, class_name, 160);
+		put_s(&l, " ", 1); put_s(&l, selector, 160); put_s(&l, "]", 1);
+		put_notice(&l);
+	}
+	if (m != MODE_LOG || (slot ? !loggable(n) : n > 4))
 		return;
 	begin(&l, slot ? "call" : "objc-full");
 	put_s(&l, is_meta ? " objc +[" : " objc -[", 8); put_s(&l, class_name, 80);
