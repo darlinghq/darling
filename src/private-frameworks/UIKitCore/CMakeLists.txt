@@ -46,6 +46,7 @@ add_framework(UIKitCore
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIScrollView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

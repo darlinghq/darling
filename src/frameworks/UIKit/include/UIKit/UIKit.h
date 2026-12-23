@@ -63,5 +63,6 @@
 #import <UIKit/UITextField.h>
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
+#import <UIKit/UIScrollView.h>
 
 #endif /* UIKIT_UIKIT_H */
