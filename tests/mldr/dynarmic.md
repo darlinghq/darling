@@ -39,6 +39,18 @@ operations preserve host mappings.
 Linux AArch64 `process_vm_readv` and `process_vm_writev`, including a partial
 copy and inaccessible addresses. Expect exit status 61.
 
+`dynarmic-linux-syscalls-guest.c` is a freestanding program that calls Linux
+AArch64 system calls of each kind the backend forwards: extended attributes,
+`statx`, vectored and zero-copy I/O, `pselect6`, `epoll_pwait2`, fcntl locks
+and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
+limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
+memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
+`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
+link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
+sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
+the number of the first failed check otherwise.
+
 ## Dynamic startup
 
 Build Darling's `system_loader` and `libSystem.B.dylib` with

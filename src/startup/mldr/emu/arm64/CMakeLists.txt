@@ -48,3 +48,11 @@ target_link_libraries(mldr_arm64_hostlib_test PRIVATE dl atomic)
 add_dependencies(mldr_arm64_hostlib_test mldr_arm64_hostlib_fixture)
 add_test(NAME mldr_arm64_hostlib COMMAND mldr_arm64_hostlib_test)
 set_tests_properties(mldr_arm64_hostlib PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:mldr_arm64_hostlib_fixture>")
+
+# Every Linux AArch64 system call is handled by emu_arm64.c or described in linux-syscalls.txt, and the generated
+# table is current.
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+	add_test(NAME mldr_arm64_syscall_table
+		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/linux-syscalls.py" --check --cc "${CMAKE_C_COMPILER}")
+endif()
