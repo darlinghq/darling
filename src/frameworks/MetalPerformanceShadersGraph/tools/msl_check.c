@@ -30,6 +30,7 @@
 // An op category that adds a generator should add its variants here.
 
 #include "MPSGraphMSL.h"
+#include "MPSGraphIndexMSL.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,6 +61,72 @@ static void emit(const char *dir, const char *name, char *source)
     free(source);
     puts(path);
     written++;
+}
+
+static void emitIndexKernels(const char *dir)
+{
+    static const size_t sizes[] = { 1, 2, 4, 8 };
+    static const uint32_t indexTypes[] = { MPSGraphDTInt32, MPSGraphDTInt64 };
+    // (no bfloat: mslc does not know the MSL type yet)
+    static const uint32_t floats[] = { MPSGraphDTFloat32, MPSGraphDTFloat16 };
+    char name[256];
+    for (size_t s = 0; s < 4; s++) {
+        for (size_t i = 0; i < 2; i++) {
+            for (int kind = 0; kind < 3; kind++) {
+                snprintf(name, sizeof(name), "gather_%d_%zu_%zu", kind, sizes[s], i);
+                emit(dir, name, MPSGraphMSLGather((MPSGraphGatherKind)kind, sizes[s], indexTypes[i]));
+            }
+            snprintf(name, sizeof(name), "band_%zu_%zu", sizes[s], i);
+            emit(dir, name, MPSGraphMSLBand(sizes[s], indexTypes[i]));
+            snprintf(name, sizeof(name), "onehot_%zu_%zu", sizes[s], i);
+            emit(dir, name, MPSGraphMSLOneHot(sizes[s], indexTypes[i]));
+        }
+        snprintf(name, sizeof(name), "sorttake_%zu", sizes[s]);
+        emit(dir, name, MPSGraphMSLSortTake(sizes[s]));
+        snprintf(name, sizeof(name), "topkgradient_%zu", sizes[s]);
+        emit(dir, name, MPSGraphMSLTopKGradient(sizes[s]));
+        snprintf(name, sizeof(name), "dropout_%zu", sizes[s]);
+        emit(dir, name, MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTInt32, sizes[s]));
+    }
+    emit(dir, "dropout_f32", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat32, 4));
+    emit(dir, "dropout_f16", MPSGraphMSLRandom(MPSGraphRandomDropout, MPSGraphDTFloat16, 2));
+    for (size_t i = 0; i < NTYPES; i++) {
+        uint32_t type = types[i].type;
+        const char *tn = types[i].name;
+        for (unsigned mode = 0; mode < MPSGraphScatterModeCount; mode++) {
+            for (int nd = 0; nd < 2; nd++) {
+                snprintf(name, sizeof(name), "scatter_%d_%u_%s", nd, mode, tn);
+                emit(dir, name, MPSGraphMSLScatter(nd, type, mode, MPSGraphDTInt32));
+            }
+            snprintf(name, sizeof(name), "scatterfill_%u_%s", mode, tn);
+            emit(dir, name, MPSGraphMSLScatterFill(type, mode));
+        }
+        snprintf(name, sizeof(name), "sort_%s", tn);
+        emit(dir, name, MPSGraphMSLSort(type));
+        for (unsigned op = 0; op < MPSGraphCumulativeCount; op++) {
+            snprintf(name, sizeof(name), "cumulative_%u_%s", op, tn);
+            emit(dir, name, MPSGraphMSLCumulative(op, type));
+        }
+        snprintf(name, sizeof(name), "inverse_%s", tn);
+        emit(dir, name, MPSGraphMSLInverse(type));
+    }
+    for (size_t i = 0; i < 2; i++) {
+        for (int kind = 0; kind < MPSGraphRandomDropout; kind++) {
+            snprintf(name, sizeof(name), "random_%d_%zu", kind, i);
+            emit(dir, name, MPSGraphMSLRandom((MPSGraphRandomKind)kind, floats[i], 0));
+        }
+        for (size_t j = 0; j < 2; j++) {
+            snprintf(name, sizeof(name), "quantize_i8_%zu_%zu", i, j);
+            emit(dir, name, MPSGraphMSLQuantize(0, floats[i], floats[j], MPSGraphDTInt8));
+            snprintf(name, sizeof(name), "quantize_u8_%zu_%zu", i, j);
+            emit(dir, name, MPSGraphMSLQuantize(0, floats[i], floats[j], MPSGraphDTUInt8));
+            snprintf(name, sizeof(name), "dequantize_i8_%zu_%zu", i, j);
+            emit(dir, name, MPSGraphMSLQuantize(1, MPSGraphDTInt8, floats[j], floats[i]));
+            snprintf(name, sizeof(name), "dequantize_u8_%zu_%zu", i, j);
+            emit(dir, name, MPSGraphMSLQuantize(1, MPSGraphDTUInt8, floats[j], floats[i]));
+        }
+    }
+    emit(dir, "random_int32", MPSGraphMSLRandom(MPSGraphRandomUniform, MPSGraphDTInt32, 0));
 }
 
 int main(int argc, char **argv)
@@ -100,6 +167,7 @@ int main(int argc, char **argv)
         snprintf(name, sizeof(name), "matmul_%s", types[i].name);
         emit(dir, name, MPSGraphMSLMatMul(types[i].type, types[i].type, types[i].type));
     }
+    emitIndexKernels(dir);
     for (const MPSGraphElementwiseOp *op = MPSGraphActivationElementwiseOps; op->name != NULL; op++) {
         for (size_t i = 0; i < NTYPES; i++) {
             uint32_t inputs[3] = { types[i].type, types[i].type, types[i].type };

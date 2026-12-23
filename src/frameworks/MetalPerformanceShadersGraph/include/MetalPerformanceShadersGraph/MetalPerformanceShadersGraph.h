@@ -32,6 +32,17 @@
 #import <MetalPerformanceShadersGraph/MPSGraphReductionOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphMatrixMultiplicationOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphTensorShapeOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphGatherOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphScatterNDOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphSortOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphTopKOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphNonZeroOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphOneHotOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphCumulativeOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphLinearAlgebraOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphMatrixInverseOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphRandomOps.h>
+#import <MetalPerformanceShadersGraph/MPSGraphQuantizationOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphActivationOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphLossOps.h>
 #import <MetalPerformanceShadersGraph/MPSGraphOptimizerOps.h>
