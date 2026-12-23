@@ -14,6 +14,8 @@
 @property (nonatomic, readonly) NSURL *executableURL;
 @property (nonatomic, readonly) NSString *localizedName;
 @end
+#else
+#import <LaunchServices/LSRecord.h>
 #endif
 
 static int failures;

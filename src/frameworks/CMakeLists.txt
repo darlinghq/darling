@@ -63,6 +63,8 @@ if (COMPONENT_dev_gui_common)
 	darling_add_unit(fw-ColorSync ColorSync)
 	darling_add_unit(fw-OSLog OSLog)
 	darling_add_unit(gui-cluster Carbon)
+	# the private scanner library of Carbon's ImageCapture and of ImageCaptureCore
+	darling_add_unit(gui-cluster ScannerSupport)
 
 	# stubs, but required for QuartzCore (in Cocotron)
 	darling_add_unit(gui-cluster CoreImage)

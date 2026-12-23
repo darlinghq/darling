@@ -457,8 +457,8 @@ static void test_zero_divisor(void) {
 
 // A negative divisor, and a truncated kernel whose weights inside the image add up to 0. The probe shows neither
 // clearly (its few nonzero results for negative divisors are nearly all clamped to 255): these are our rules (C
-// division, toward zero; such a sum of weights stands for 1 in integers and leaves a float sum unscaled), worked out
-// by hand.
+// division, toward zero; such a sum of weights stands for 1 in integers, except in vImageConvolve_ARGB8888, which
+// gives 0, and leaves a float sum unscaled), worked out by hand.
 static void test_corners(void) {
     uint8_t in[3] = { 7, 50, 200 }, out[3] = { 0 };
     const int16_t minus[1] = { -1 }, partial[3] = { 1, 1, -1 };
