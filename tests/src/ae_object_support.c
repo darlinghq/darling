@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreServices
 // Copyright (C) 2026 Lubos Dolezel
 //
 // AE: the Object Support Library on a small object model of documents that contain named paragraphs. Contract: Apple
@@ -171,18 +172,12 @@ static AEDesc docNamed(const char* name)
 // name of the object being examined = value
 static AEDesc nameEquals(const char* value)
 {
-	DescType property = pName, equals = kAEEquals;
+	DescType property = pName;
 	AEDesc test;
 	AEDesc operand = specifier(cProperty, desc(typeObjectBeingExamined, NULL, 0), formPropertyID,
 		desc(typeType, &property, sizeof(property)));
 	AEDesc literal = text(value);
-	CHECK(AECreateList(NULL, 0, true, &test) == noErr);
-	CHECK(AEPutParamPtr(&test, keyAECompOperator, typeType, &equals, sizeof(equals)) == noErr);
-	CHECK(AEPutParamDesc(&test, keyAEObject1, &operand) == noErr);
-	CHECK(AEPutParamDesc(&test, keyAEObject2, &literal) == noErr);
-	test.descriptorType = typeCompDescriptor;
-	AEDisposeDesc(&operand);
-	AEDisposeDesc(&literal);
+	CHECK(CreateCompDescriptor(kAEEquals, &operand, &literal, true, &test) == noErr);
 	return test;
 }
 
@@ -194,11 +189,7 @@ static AEDesc logical(DescType oper, AEDesc first, const AEDesc* second)
 	CHECK(AEPutDesc(&terms, 0, &first) == noErr);
 	if (second != NULL)
 		CHECK(AEPutDesc(&terms, 0, second) == noErr);
-	CHECK(AECreateList(NULL, 0, true, &result) == noErr);
-	CHECK(AEPutParamPtr(&result, keyAELogicalOperator, typeEnumerated, &oper, sizeof(oper)) == noErr);
-	CHECK(AEPutParamDesc(&result, keyAELogicalTerms, &terms) == noErr);
-	result.descriptorType = typeLogicalDescriptor;
-	AEDisposeDesc(&terms);
+	CHECK(CreateLogicalDescriptor(&terms, oper, true, &result) == noErr);
 	AEDisposeDesc(&first);
 	return result;
 }
@@ -281,12 +272,7 @@ static AEDesc paragraphRange(SInt32 first, SInt32 last)
 	AEDesc range;
 	AEDesc start = specifier(cPara, desc(typeCurrentContainer, NULL, 0), formAbsolutePosition, number(first));
 	AEDesc stop = specifier(cPara, desc(typeCurrentContainer, NULL, 0), formAbsolutePosition, number(last));
-	CHECK(AECreateList(NULL, 0, true, &range) == noErr);
-	CHECK(AEPutParamDesc(&range, keyAERangeStart, &start) == noErr);
-	CHECK(AEPutParamDesc(&range, keyAERangeStop, &stop) == noErr);
-	range.descriptorType = typeRangeDescriptor;
-	AEDisposeDesc(&start);
-	AEDisposeDesc(&stop);
+	CHECK(CreateRangeDescriptor(&start, &stop, true, &range) == noErr);
 	return range;
 }
 
@@ -316,6 +302,10 @@ int main(void)
 	const SInt32 all[] = { 0, 1, 2, 3 };
 	checkList(specifier(cPara, specifier(cDoc, root(), formAbsolutePosition, number(1)), formAbsolutePosition,
 		ordinal(kAEAll)), 4, all);
+	// an offset is key data of formAbsolutePosition
+	AEDesc offset;
+	CHECK(CreateOffsetDescriptor(-1, &offset) == noErr);
+	checkPara(specifier(cPara, docNamed("A"), formAbsolutePosition, offset), 0, 3);
 	// paragraphs 2 thru 3 of document "A"
 	checkList(specifier(cPara, docNamed("A"), formRange, paragraphRange(2, 3)), 2, all + 1);
 

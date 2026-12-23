@@ -880,6 +880,31 @@ long GetResourceSizeOnDisk(Handle res)
 	return (long) data->dataBacking.size();
 }
 
+// The data is not stored compressed here, so the size on disk is the largest the resource can be in memory.
+long GetMaxResourceSize(Handle res)
+{
+	return GetResourceSizeOnDisk(res);
+}
+
+// The heap never purges a resource block, so there is no purge warning procedure to install.
+void SetResPurge(Boolean install)
+{
+	(void) install;
+	g_lastError = noErr;
+}
+
+#if !__LP64__
+long RsrcMapEntry(Handle res)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return 0;
+	g_lastError = noErr;
+	return (long) data->mapEntry;
+}
+#endif
+
 #if !__LP64__
 // The resource fork that a call of FSpOpenResFile, HOpenResFile, OpenRFPerm or OpenResFile finds open already (Inside Macintosh: More Macintosh
 // Toolbox, Resource Manager): the calls give back its file reference number instead of opening the fork a second time, and do not make it the

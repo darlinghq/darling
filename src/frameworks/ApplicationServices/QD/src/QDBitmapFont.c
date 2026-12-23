@@ -75,6 +75,8 @@ Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFo
 {
 	if (size <= 0)
 		size = 12;
+	if (QDOutlineChosenFor(family))
+		return false;
 	Handle h = find_resource(family, size, face);
 	if (!h)
 		return false;

@@ -11,6 +11,7 @@
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define HITOOLBOX NESTED("Carbon", "HIToolbox")
 #define CARBONSOUND NESTED("Carbon", "CarbonSound")
+#define SPEECHSYNTHESIS NESTED("ApplicationServices", "SpeechSynthesis")
 #define QD NESTED("ApplicationServices", "QD")
 #define HISERVICES NESTED("ApplicationServices", "HIServices")
 #define ATS NESTED("ApplicationServices", "ATS")
@@ -43,7 +44,8 @@ static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
    application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
    in which the handles are tried (GUESS L13). */
 static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
-	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS };
+	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS,
+	SPEECHSYNTHESIS };
 static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };
@@ -86,8 +88,8 @@ static const struct cfm_library_group opengl = GROUP(opengl_images);
 static const struct cfm_library_group opengl_memory = GROUP(opengl_memory_images);
 static const struct cfm_library_group opengl_utility = GROUP(opengl_utility_images);
 
-/* NameRegistryLib and the Internet Config library have no
-   row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
+/* The Internet Config library has no row: no framework of the tree that has a PowerPC slice provides it, and a name with no row is a missing
+   library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
 	{ "MathLib", &math },
@@ -98,11 +100,18 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "DisplayLib", &toolbox },
 	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
 	{ "NetSprocketLib", &carboncore },
+	/* DriverServicesLib: CarbonCore has its time and atomic calls, cfm_classic_absent.c the rest */
+	{ "DriverServicesLib", &carboncore },
+	/* The Name Registry and the PCI Expansion Manager: no devices, the bridge routines of cfm_classic_absent.c */
+	{ "NameRegistryLib", &carboncore },
+	{ "PCILib", &carboncore },
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
 	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
 	{ "SoundLib", &toolbox },
+	/* The Speech Manager, whose New<X>UPP functions the bridge serves for the toolbox group only */
+	{ "SpeechLib", &toolbox },
 	{ "ContextualMenu", &toolbox },
 	{ "UnicodeConverter", &carboncore },
 	{ "TextCommon", &carboncore },

@@ -578,6 +578,18 @@ void classic_MoreMasters(void)
 	set_err(m, 0);
 }
 
+void classic_InitApplZone(void)
+{
+	set_err(heap(), 0);
+}
+
+void classic_SetApplBase(void *start)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, guest(m, start) == guest(m, m->app_zone) ? 0 : CLASSIC_MEM_FULL);
+}
+
 /* What the zone has: the system figure for the system zone, else the room under the cap. */
 static int32_t room(int sys)
 {

@@ -26,6 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The built-in types, set when the framework loads. Their declarations come from the type database of LaunchServices.
 extern UTType *const UTType3DContent;
+extern UTType *const UTTypeAHAP API_AVAILABLE(macos(14.0), ios(17.0), tvos(17.0), watchos(10.0), visionos(1.0));
 extern UTType *const UTTypeAIFF;
 extern UTType *const UTTypeAliasFile;
 extern UTType *const UTTypeAppleArchive;
