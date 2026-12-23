@@ -136,7 +136,7 @@ class GenTest(unittest.TestCase):
         self.assertEqual(slot(self.targs("PtInRect")[0]), (4, 4, 0, 0))  # Point: 4 bytes, by value
         self.assertEqual(slot(self.targs("PtInRect")[1]), (4, 4, 0, 0))  # Rect*: a pointer is the value
         self.assertEqual(slot(next(a for a in self.args if a["type"] == "Str255")), (256, 4, 0, 1))
-        # quirk: a signed byte is in the high-order byte of its word (layout.py)
+        # a signed byte is pushed as a byte: the high-order byte of its word (layout.py)
         self.assertIn(("SignedByte", 1, 2, 0, 0), {(a["type"], *slot(a)) for a in self.args})
         # ISAType is an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), so a word with the value in
         # the low-order byte, where classic_mm.c reads it (GUESS M6)

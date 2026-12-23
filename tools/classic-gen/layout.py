@@ -44,10 +44,12 @@ PASCAL_ENUM1_OFFSET = 0
 # the Trap Manager": Boolean, enumerations of fewer than 128 elements and subranges within -128..127 "are passed as
 # signed byte values" (high-order byte), "Integer and, Char and all other enumerations and subranges are passed as
 # signed word values", so an unsigned byte (0..255) is a word. Listed in GUESS.tsv as pascal-byte1.
-# QUIRK: a signed byte (SignedByte, SInt8) is read from the high-order byte of its word. Apple's documents
-# disagree: that sentence says so, while Table 8-1 of the same page and IM I-91 give the word with the value in
-# the low-order byte. Evidence: a 68k application's OpenMovieFile call pushes fsCurPerm in the high-order byte with
-# an unrelated low-order byte (observed at our trap glue). Test: test_pascal_slots_on_real_traps.
+# A signed byte (SignedByte, SInt8) is a subrange within -128..127, so it is one of the signed byte values of that
+# sentence: it is pushed as a byte, and a byte pushed on an MC680x0 stack is the high-order byte of its word (the same
+# chapter's note after the parameter table). A signed byte result is returned there too. Char is a word, value low.
+# Table 8-1 of that chapter and IM I-91 list the value in the low-order byte instead; the prose and the processor's
+# push rule are followed, as observed at our trap glue: a 68k caller of OpenMovieFile pushes fsCurPerm in the
+# high-order byte beside an unrelated low-order byte. Test: test_pascal_slots_on_real_traps.
 PASCAL_BYTE1_OFFSET = 1
 
 
@@ -159,9 +161,9 @@ class Types:
         """Pascal stack slot of a parameter or result: (slot size, value offset, by pointer).
 
         IM Vol. I, I-90 and I-91 "Using Assembly Language": Boolean is a word with the value in bit 0 of
-        the high-order byte (offset 0), and so is SignedByte (see the QUIRK above PASCAL_BYTE1_OFFSET);
-        CHAR and Byte are a word with the value in the low-order byte (offset 1); INTEGER, LONGINT and pointers are themselves; a record or array of up
-        to 4 bytes is passed by value, padded to a word; a larger one by a 4-byte pointer to it (by
+        the high-order byte (offset 0), and so is SignedByte (see the comment above PASCAL_BYTE1_OFFSET);
+        CHAR and Byte are a word with the value in the low-order byte (offset 1); INTEGER, LONGINT and pointers
+        are themselves; a record or array of up to 4 bytes is passed by value, padded to a word; a larger one by a 4-byte pointer to it (by
         pointer 1); EXTENDED likewise; SINGLE, DOUBLE and COMP by a pointer to the value converted to
         EXTENDED (by pointer 2). One-byte enumerations are covered by PASCAL_ENUM1_OFFSET."""
         base, chain = self.resolve(t)
