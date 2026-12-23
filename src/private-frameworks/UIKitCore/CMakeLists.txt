@@ -61,6 +61,8 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
