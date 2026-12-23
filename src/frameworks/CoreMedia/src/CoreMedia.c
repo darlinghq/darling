@@ -1359,16 +1359,6 @@ void* CMTimeSyncClockCreateForSystemDomainClockIdentifier(void) {
     return NULL;
 }
 
-void* CMTimebaseAddTimer(void) {
-    if (verbose) puts("STUB: CMTimebaseAddTimer called");
-    return NULL;
-}
-
-void* CMTimebaseAddTimerDispatchSource(void) {
-    if (verbose) puts("STUB: CMTimebaseAddTimerDispatchSource called");
-    return NULL;
-}
-
 void* CMTimebaseCreateReadOnlyTimebase(void) {
     if (verbose) puts("STUB: CMTimebaseCreateReadOnlyTimebase called");
     return NULL;
@@ -1384,16 +1374,6 @@ void* CMTimebaseNotificationBarrier(void) {
     return NULL;
 }
 
-void* CMTimebaseRemoveTimer(void) {
-    if (verbose) puts("STUB: CMTimebaseRemoveTimer called");
-    return NULL;
-}
-
-void* CMTimebaseRemoveTimerDispatchSource(void) {
-    if (verbose) puts("STUB: CMTimebaseRemoveTimerDispatchSource called");
-    return NULL;
-}
-
 void* CMTimebaseSetMasterClock(void) {
     if (verbose) puts("STUB: CMTimebaseSetMasterClock called");
     return NULL;
@@ -1406,26 +1386,6 @@ void* CMTimebaseSetMasterTimebase(void) {
 
 void* CMTimebaseSetRateAndAnchorTimeWithFlags(void) {
     if (verbose) puts("STUB: CMTimebaseSetRateAndAnchorTimeWithFlags called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerDispatchSourceNextFireTime(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerDispatchSourceNextFireTime called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerDispatchSourceToFireImmediately(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerDispatchSourceToFireImmediately called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerNextFireTime(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerNextFireTime called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerToFireImmediately(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerToFireImmediately called");
     return NULL;
 }
 
