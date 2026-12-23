@@ -80,9 +80,11 @@ For a library with a darwin-arm64 directive, set HOSTLIB_GEN_DARWIN_ARM64_FLAGS 
 Point to Darwin's C library headers first, followed by any host library headers, for example
     -isysroot <darling>/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk -idirafter /usr/include
 A function whose Darwin declaration takes or returns a type the two C libraries define differently (FILE, va_list,
-struct stat) is left out of the Darwin ARM64 description by itself; a pointer to such a type inside a struct is kept,
-as only its size matters there. A struct field whose scalar type differs between Darwin and the host (suseconds_t:
-int and long) gets its Darwin size in the field-size table, and the bridge converts structs that have one.
+struct stat, struct tm), or a scalar argument whose Darwin type is of another kind (GLhandleARB: a pointer on Darwin),
+is left out of the Darwin ARM64 description by itself. A pointer to such a type inside a struct is kept, as only its
+size matters there, and an asis type (a jmp_buf only the guest reads) may differ. A struct field whose scalar type
+differs between Darwin and the host (suseconds_t: int and long) gets its Darwin size in the field-size table, and the
+bridge converts structs that have one.
 Use darwin-arm64-skip for any other function whose Darwin declaration cannot use the same type description.
 """
 
@@ -447,13 +449,19 @@ class Arm64Unsupported(Exception):
     """A type the Darwin and host C libraries define differently: a function that takes or returns it is left out."""
 
 
-LIBC_RECORDS = {"struct _IO_FILE", "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag"}
+class Arm64OtherPrototype(Arm64Unsupported):
+    """A function whose Darwin prototype differs from another function's of the same host prototype: only it is left
+    out, as the host prototype stays usable for the others."""
+
+
+LIBC_RECORDS = {"struct _IO_FILE", "FILE", "struct __sFILE", "struct __va_list_tag", "__va_list_tag", "struct tm"}
 
 
 class DarwinArm64Layouts:
-    def __init__(self, types, views):
+    def __init__(self, types, views, asis=()):
         self.types = types
         self.views = views
+        self.asis = set(asis)
         self.seen = {}
         self.bad = {}
         self.fields_open = 0
@@ -472,12 +480,16 @@ class DarwinArm64Layouts:
         return None
 
     def visit(self, idx, guest):
-        if idx in self.bad:
-            raise Arm64Unsupported(self.bad[idx])
+        # by the Darwin type too: a host type can match one Darwin type and not another (GLuint and GLhandleARB)
+        key = idx, guest.get_canonical().spelling
+        if key in self.bad:
+            raise Arm64Unsupported(self.bad[key])
         try:
             self.visit_type(idx, guest)
+        except Arm64OtherPrototype:
+            raise
         except Arm64Unsupported as e:
-            self.bad[idx] = str(e)
+            self.bad[key] = str(e)
             self.seen.pop(idx, None)
             raise
 
@@ -502,12 +514,22 @@ class DarwinArm64Layouts:
         self.field_bytes[field_id] = size
         return True
 
+    def opaque(self, idx):
+        """An asis type, or an array of one: only one side looks into it, so Darwin may define it differently."""
+        row = self.types.types[idx]
+        if row["kind"] == "ARRAY":
+            row = self.types.types[row["ref"]]
+        return row["name"].removeprefix("const ").removeprefix("volatile ") in self.asis
+
     def visit_type(self, idx, guest):
         row = self.types.types[idx]
         name = row["name"]
         libc = self.libc_type(idx, guest)
         if libc is not None:
             raise Arm64Unsupported(libc)
+        if self.opaque(idx):
+            self.layouts[idx] = max(0, guest.get_canonical().get_size()), max(0, guest.get_canonical().get_align())
+            return
         guest = guest.get_canonical()
         fingerprint = guest.spelling
         if guest.kind == K.RECORD:
@@ -517,10 +539,12 @@ class DarwinArm64Layouts:
             scalar = guest.get_declaration().enum_type.get_canonical() if guest.kind == K.ENUM else guest
             category = "FLOAT" if scalar.kind in FLOAT else "SINT" if scalar.kind in SINT else \
                 "UINT" if scalar.kind in UINT else None
-            if category is not None and (category != row["kind"] or scalar.get_size() != row["size"][1]):
+            if category is None or category != row["kind"] or scalar.get_size() != row["size"][1]:
                 raise Arm64Unsupported("%s is %s on Darwin" % (name, guest.spelling))
             fingerprint = "%s%d" % (category, scalar.get_size())
         if idx in self.seen:
+            if self.seen[idx] != fingerprint and row["kind"] == "FUNCTION":
+                raise Arm64OtherPrototype("%s on Darwin" % guest.spelling)
             if self.seen[idx] != fingerprint:
                 die("Darwin ARM64 type mismatch for %s: %s versus %s" % (name, self.seen[idx], fingerprint))
             return
@@ -713,7 +737,7 @@ def main():
                 die("Darwin ARM64 has no typedef %s" % typedef)
             t = typedefs[typedef].get_canonical()
             arm_views[tag] = t.get_pointee().get_canonical() if t.kind == K.POINTER else t
-        arm64 = DarwinArm64Layouts(types, arm_views)
+        arm64 = DarwinArm64Layouts(types, arm_views, cfg["asis"])
         for name, tid in funcs:
             if name in arm64_skips:
                 continue
