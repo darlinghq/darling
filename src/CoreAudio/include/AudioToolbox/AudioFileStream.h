@@ -83,6 +83,12 @@ AudioFileStreamOpen(void *inClientData,
 	AudioFileStreamID _Nullable * _Nonnull outAudioFileStream);
 
 extern OSStatus
+AudioFileStreamParseBytes(AudioFileStreamID inAudioFileStream,
+	UInt32 inDataByteSize,
+	const void *inData,
+	AudioFileStreamParseFlags inFlags);
+
+extern OSStatus
 AudioFileStreamGetPropertyInfo(AudioFileStreamID inAudioFileStream,
 	AudioFileStreamPropertyID inPropertyID,
 	UInt32 * _Nullable outPropertyDataSize,
