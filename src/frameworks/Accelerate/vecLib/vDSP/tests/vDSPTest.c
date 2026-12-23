@@ -1007,6 +1007,41 @@ static void testNegativeStrides(void)
 	vDSP_destroy_fftsetup(setup);
 }
 
+static void testPrecisionConversion(void)
+{
+	const float singles[] = { 1.5f, -0.1f, 16777217.0f, INFINITY, -0.0f, 3.4028235e38f };
+	double doubles[12];
+	memset(doubles, 0, sizeof(doubles));
+	vDSP_vspdp(singles, 1, doubles, 2, 6);
+	for (int i = 0; i < 6; i++)
+	{
+		if (memcmp(&doubles[2 * i], &(double){ (double) singles[i] }, sizeof(double)) != 0)
+		{
+			printf("FAIL vspdp[%d]: got %a, expected %a\n", i, doubles[2 * i], (double) singles[i]);
+			g_failures++;
+		}
+		expectNear(doubles[2 * i + 1], 0, 0, "vspdp untouched gap", i);
+	}
+
+	const double wide[] = { 0.1, 1e300, -2.5, 1.0000000596046448 };
+	float narrow[4] = { 0 };
+	vDSP_vdpsp(wide + 3, -1, narrow, 1, 4);
+	for (int i = 0; i < 4; i++)
+	{
+		const float expected = (float) wide[3 - i];
+		if (memcmp(&narrow[i], &expected, sizeof(float)) != 0)
+		{
+			printf("FAIL vdpsp[%d]: got %a, expected %a\n", i, narrow[i], expected);
+			g_failures++;
+		}
+	}
+	if (!isinf(narrow[2]))
+	{
+		printf("FAIL vdpsp: 1e300 should overflow to infinity\n");
+		g_failures++;
+	}
+}
+
 int main(void)
 {
 	testArithmetic();
@@ -1020,6 +1055,7 @@ int main(void)
 	testBiquadAndBiquadm();
 	testFFTZipAndDFT();
 	testNegativeStrides();
+	testPrecisionConversion();
 
 	for (vDSP_Length log2n = 1; log2n <= 12; log2n++)
 		testFFT(log2n, log2n, 1);
