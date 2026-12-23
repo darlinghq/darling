@@ -79,7 +79,7 @@
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
 
-/* Gesture recognizers. */
+/* Input, menus and interactions. */
 #import <UIKit/UIGestureRecognizer.h>
 #import <UIKit/UITapGestureRecognizer.h>
 #import <UIKit/UILongPressGestureRecognizer.h>
@@ -88,5 +88,12 @@
 #import <UIKit/UIRotationGestureRecognizer.h>
 #import <UIKit/UISwipeGestureRecognizer.h>
 #import <UIKit/UIHoverGestureRecognizer.h>
+#import <UIKit/UIMenuElement.h>
+#import <UIKit/UIMenu.h>
+#import <UIKit/UIAction.h>
+#import <UIKit/UICommand.h>
+#import <UIKit/UIKeyCommand.h>
+#import <UIKit/UIDeferredMenuElement.h>
+#import <UIKit/UIMenuBuilder.h>
 
 #endif /* UIKIT_UIKIT_H */

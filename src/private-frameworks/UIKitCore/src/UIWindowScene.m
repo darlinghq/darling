@@ -19,6 +19,7 @@
 #import "UIKitPrivate.h"
 #import <UIKit/UITextInput.h>
 #import "UIGestureRecognizerPrivate.h"
+#import "UIInputPrivate.h"
 
 /* The content size of a scene's native window when its first window has no
  * size of its own.  UIKit documents no default; this is Darling's choice. */
@@ -253,6 +254,9 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	UIResponder *responder = _UIKitCurrentFirstResponder();
 	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
 		responder = window;
+	/* A key command takes the key press. */
+	if ([keyEvent down] && _UIKitPerformKeyCommand(window, responder, keyEvent))
+		return;
 	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
 	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];
 	UIKey *key = [[UIKey alloc] _initWithCharacters:[keyEvent characters]
