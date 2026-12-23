@@ -19,6 +19,8 @@
 
 #import <Foundation/Foundation.h>
 
+extern NSString * const ITLibMediaEntityPropertyPersistentID;
+
 API_AVAILABLE(macos(10.13))
 @interface ITLibMediaEntity : NSObject
 

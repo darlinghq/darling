@@ -21,6 +21,7 @@ add_framework(iTunesLibrary
         src/ITLibrary.m
         src/ITLibMediaEntity.m
         src/ITLibMediaItem.m
+        src/ITLibConstants.m
 
     DEPENDENCIES
         system
