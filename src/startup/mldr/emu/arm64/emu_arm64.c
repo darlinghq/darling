@@ -456,6 +456,8 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return emu_arm64_hostlib_open(&guest_vm, x[0]);
 	case ELFCALL_INDEX(dlsym):
 		return emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
+	case ELFCALL_INDEX(dlerror):
+		return emu_arm64_hostlib_error(&guest_vm);
 	case ELFCALL_INDEX(dlopen_fatal): {
 		const uintptr_t token = emu_arm64_hostlib_open(&guest_vm, x[0]);
 		if (!token)
