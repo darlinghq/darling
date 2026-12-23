@@ -1518,7 +1518,11 @@ void ChangedResource(Handle res)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->dataChanged();
+	g_lastError = noErr;
 }
 
 void SetResourceSize(Handle res, long size)
@@ -1590,7 +1594,11 @@ void DetachResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(false);
+	g_lastError = noErr;
 }
 
 void RemoveResource(Handle res)
@@ -1618,7 +1626,11 @@ void ReleaseResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(true);
+	g_lastError = noErr;
 }
 
 void SetResLoad(Boolean load)
