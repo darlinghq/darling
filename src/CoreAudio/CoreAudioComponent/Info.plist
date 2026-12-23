@@ -195,6 +195,29 @@
 			<key>version</key>
 			<integer>1</integer>
 		</dict>
+		<dict>
+			<key>description</key>
+			<string>Compressor and downward expander</string>
+			<key>factoryFunction</key>
+			<string>DynamicsProcessorUnitFactory</string>
+			<key>manufacturer</key>
+			<string>appl</string>
+			<key>name</key>
+			<string>Darling: AUDynamicsProcessor</string>
+			<key>sandboxSafe</key>
+			<true/>
+			<key>subtype</key>
+			<string>dcmp</string>
+			<key>tags</key>
+			<array>
+				<string>Effects</string>
+				<string>Dynamics Processor</string>
+			</array>
+			<key>type</key>
+			<string>aufx</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>CoreAudio</string>

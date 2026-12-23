@@ -320,15 +320,15 @@ int main(void)
 		z = h ? (uint32_t)((uint8_t *)h - arena) : 0;
 		CHECK("a record handle is a zone handle with a zeroed block", h != NULL && rh.owns_handle(rh.ctx, h)
 			&& classic_zone_deref(mem.zone, z) != 0 && gm(classic_zone_deref(mem.zone, z))[0] == 0 && gm(classic_zone_deref(mem.zone, z))[39] == 0);
-		CHECK("it is locked, so that the zone does not move its block", (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
+		CHECK("it is not locked: HGetState says what it says on a Mac", classic_zone_get_state(mem.zone, z) == 0);
 		memset(gm(classic_zone_deref(mem.zone, z)), 0x77, 40);
 		CHECK("growing it succeeds", rh.set_handle_size(rh.ctx, h, 200) == 0 && classic_zone_deref(mem.zone, z) != 0);
 		CHECK("it keeps its bytes and the new ones are zero", gm(classic_zone_deref(mem.zone, z))[39] == 0x77
 			&& gm(classic_zone_deref(mem.zone, z))[40] == 0 && gm(classic_zone_deref(mem.zone, z))[199] == 0);
 		CHECK("the heap reports the size of a record handle", rh.handle_size(rh.ctx, h) == 200);
 		CHECK("a size no zone can hold fails", rh.set_handle_size(rh.ctx, h, 0x7FFFFFF0) != 0);
-		CHECK("a failed resize leaves the size and the lock", rh.handle_size(rh.ctx, h) == 200 && (classic_zone_get_state(mem.zone, z) & 0x80) != 0);
-		/* a block with another right behind it cannot grow in place: Carbon's resize moves it, and it stays locked afterwards */
+		CHECK("a failed resize leaves the size and the state", rh.handle_size(rh.ctx, h) == 200 && classic_zone_get_state(mem.zone, z) == 0);
+		/* a block with another right behind it cannot grow in place: Carbon's resize moves it, and it stays unlocked afterwards */
 		{
 			void **grown = rh.new_handle(rh.ctx, 40);
 			uint8_t *behind = rh.new_ptr(rh.ctx, 64);
@@ -338,12 +338,29 @@ int main(void)
 			memset(gm(classic_zone_deref(mem.zone, gz)), 0x66, 40);
 			memset(behind, 0x44, 64);
 			CHECK("it grows by moving", rh.set_handle_size(rh.ctx, grown, 4000) == 0 && rh.handle_size(rh.ctx, grown) == 4000);
-			CHECK("the moved handle keeps its bytes, is zero beyond them and is locked again",
+			CHECK("the moved handle keeps its bytes, is zero beyond them and is unlocked",
 				gm(classic_zone_deref(mem.zone, gz))[39] == 0x66 && gm(classic_zone_deref(mem.zone, gz))[40] == 0
-				&& gm(classic_zone_deref(mem.zone, gz))[3999] == 0 && (classic_zone_get_state(mem.zone, gz) & 0x80) != 0);
+				&& gm(classic_zone_deref(mem.zone, gz))[3999] == 0 && classic_zone_get_state(mem.zone, gz) == 0);
 			CHECK("the block behind it is untouched", behind[0] == 0x44 && behind[63] == 0x44);
 			rh.dispose_ptr(rh.ctx, behind);
 			rh.dispose_handle(rh.ctx, grown);
+		}
+		/* a program resizes such a handle itself (a TERec, its text): SetHandleSize moves it, and compaction leaves it alone */
+		{
+			void **text = rh.new_handle(rh.ctx, 40);
+			uint8_t *behind = rh.new_ptr(rh.ctx, 64);
+			uint32_t tz = text ? (uint32_t)((uint8_t *)text - arena) : 0, before;
+
+			CHECK("a second handle with a block behind it", text != NULL && behind != NULL);
+			memset(gm(classic_zone_deref(mem.zone, tz)), 0x55, 40);
+			before = classic_zone_deref(mem.zone, tz);
+			(void)classic_zone_compact(mem.zone, 0x7FFFFFF0);
+			CHECK("compaction does not move it", classic_zone_deref(mem.zone, tz) == before);
+			classic_zone_set_handle_size(mem.zone, tz, 4000);
+			CHECK("the program's SetHandleSize grows it", mem.zone->err == 0 && classic_zone_handle_size(mem.zone, tz) == 4000
+				&& gm(classic_zone_deref(mem.zone, tz))[39] == 0x55);
+			rh.dispose_ptr(rh.ctx, behind);
+			rh.dispose_handle(rh.ctx, text);
 		}
 		rh.dispose_handle(rh.ctx, h);
 		CHECK("a disposed handle is gone", classic_zone_get_state(mem.zone, z) == -1);
