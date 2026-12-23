@@ -23,6 +23,7 @@
 
 /* The attribute keys are the ones AppKit and UIKit share. */
 #import <AppKit/NSAttributedString.h>
+#import "UIKitNibCoding.h"
 
 @interface DarlingUISegment : NSObject {
 	@public
@@ -62,6 +63,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _segmentedInit];
+	if (self != nil)
+		UINibDecodeSegmentedControl(self, coder);
 	return self;
 }
 

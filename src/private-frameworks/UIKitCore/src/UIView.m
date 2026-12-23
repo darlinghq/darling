@@ -21,6 +21,7 @@
 #import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import "UIKitNibCoding.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3.
 const CGFloat UIViewNoIntrinsicMetric = -1;
@@ -90,17 +91,20 @@ static BOOL overridesDrawRect(Class cls)
 	return self;
 }
 
-/* Interface Builder archives are not decoded yet: a view from a coder
- * starts empty, like initWithFrame:CGRectZero. */
+/* The view's archived geometry, subviews, constraints and properties
+ * (UIKitNibDecoding.m); subclasses decode their own values after. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super init]))
+	if ((self = [super init])) {
 		[self _commonInit];
+		UINibDecodeView(self, coder);
+	}
 	return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+	UINibEncodeView(self, coder);
 }
 
 - (void)dealloc

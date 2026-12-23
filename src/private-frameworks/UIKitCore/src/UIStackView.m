@@ -18,6 +18,7 @@
 */
 #import "UIKitLayoutPrivate.h"
 #import "NSLayoutConstraintInternal.h"
+#import "UIKitNibCoding.h"
 
 /* The priorities of the stack view's own optional constraints, below the fitting size
  * priority: ties between views of equal hugging go to the later ones keeping their size,
@@ -49,6 +50,8 @@ static const UILayoutPriority shrinkPriority = 25;
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _commonStackInit];
+	if (self != nil)
+		UINibDecodeStackView(self, coder);
 	return self;
 }
 

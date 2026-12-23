@@ -93,6 +93,7 @@ add_framework(UIKitCore
         src/UIGeometryKeyedCoding.m
         src/UINib.m
         src/UINibArchiveClasses.m
+        src/UIKitNibDecoding.m
         src/UIStoryboard.m
         src/UIStoryboardArchiveClasses.m
         src/UIViewController+Storyboard.m

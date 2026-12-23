@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitScrolling.h"
+#import "UIKitNibCoding.h"
 
 NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKindSectionHeader";
 NSString *const UICollectionElementKindSectionFooter = @"UICollectionElementKindSectionFooter";
@@ -278,6 +279,8 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _flowInit];
+	if (self != nil)
+		UINibDecodeFlowLayout(self, coder);
 	return self;
 }
 
