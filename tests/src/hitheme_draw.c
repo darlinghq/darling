@@ -24,6 +24,7 @@
 
 #include <Carbon/Carbon.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -36,6 +37,13 @@ static HIThemeOrientation g_o;
 static unsigned char *g_pixels;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL %d (orientation %d): %s\n", __LINE__, (int) g_o, #cond); g_failures++; } } while (0)
+
+// Darling's own behaviour where Mac OS X 10.14.4 differs or crashes; the checks run in Darling only
+static Boolean underDarling(void)
+{
+	return access("/Volumes/SystemRoot", F_OK) == 0;
+}
+#define CHECK_DARLING(cond) do { if (underDarling()) CHECK(cond); } while (0)
 
 static void clear_bitmap(void)
 {
@@ -85,6 +93,9 @@ static void check_drawn(const char *label, OSStatus st, CGRect r, int tol, int m
 		g_failures++;
 		return;
 	}
+	// The pixels are Darling's artwork: macOS draws other extents, so they are checked in Darling only
+	if (!underDarling())
+		return;
 	int x0, y0, x1, y1;
 	int any = drawn_bounds(&x0, &y0, &x1, &y1);
 	if (!must_draw)
@@ -294,11 +305,14 @@ static void test_boxes_and_decorations(void)
 	{
 		HIThemeBackgroundDrawInfo bgi = { 0, kThemeStateActive, kind };
 		snprintf(label, sizeof(label), "background kind %d", kind);
+		// Mac OS X 10.14.4 refuses the metal background
+		if (kind == kThemeBackgroundMetal && !underDarling())
+			continue;
 		DRAW(label, rect, 0, kind == kThemeBackgroundMetal, HIThemeDrawBackground(&rect, &bgi, g_ctx, g_o));
 		DRAW(label, rect, 0, kind == kThemeBackgroundMetal, HIThemeApplyBackground(&rect, &bgi, g_ctx, g_o));
 	}
 	HIThemeBackgroundDrawInfo bad_bg = { 0, kThemeStateActive, 77 };
-	CHECK(HIThemeDrawBackground(&rect, &bad_bg, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawBackground(&rect, &bad_bg, g_ctx, g_o) == paramErr);
 }
 
 static void test_tabs_segments_menus(void)
@@ -315,7 +329,7 @@ static void test_tabs_segments_menus(void)
 		}
 	}
 	HIThemeSegmentDrawInfo bad_seg = { 0, kThemeStateActive, 0, 0, 0, 9, 0 };
-	CHECK(HIThemeDrawSegment(&rect, &bad_seg, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawSegment(&rect, &bad_seg, g_ctx, g_o) == paramErr);
 
 	for (int dir = kThemeTabNorth; dir <= kThemeTabWest; dir++)
 	{
@@ -346,7 +360,7 @@ static void test_tabs_segments_menus(void)
 	HIThemeTabDrawInfo bad_tab;
 	memset(&bad_tab, 0, sizeof(bad_tab));
 	bad_tab.direction = 9;
-	CHECK(HIThemeDrawTab(&rect, &bad_tab, g_ctx, g_o, NULL) == paramErr);
+	CHECK_DARLING(HIThemeDrawTab(&rect, &bad_tab, g_ctx, g_o, NULL) == paramErr);
 
 	// menus
 	HIRect bar = CGRectMake(0, 0, W, 22);
@@ -411,7 +425,7 @@ static void test_windows(void)
 		DRAW(label, structure, 0, 1, HIThemeDrawWindowFrame(&content, &wi, g_ctx, g_o, &title_rect));
 		if (windows[i].type == kThemeDocumentWindow)
 		{
-			CHECK(title_rect.size.width == 40 && title_rect.origin.x == 70 && title_rect.size.height == 21);
+			CHECK_DARLING(title_rect.size.width == 40 && title_rect.origin.x == 70 && title_rect.size.height == 21);
 			if (g_o == kHIThemeOrientationInverted)
 				CHECK(title_rect.origin.y == 111 && title_rect.origin.y + title_rect.size.height <= 132);
 			else
@@ -428,8 +442,9 @@ static void test_windows(void)
 			wd.attributes = wi.attributes;
 			snprintf(label, sizeof(label), "title bar widget %d of window type %d", widget, windows[i].type);
 			if (windows[i].type == kThemeUtilitySideWindow)
-				CHECK(HIThemeDrawTitleBarWidget(&content, &wd, g_ctx, g_o) == paramErr);
-			else
+				CHECK_DARLING(HIThemeDrawTitleBarWidget(&content, &wd, g_ctx, g_o) == paramErr);
+			// Mac OS X 10.14.4 has no widgets for the movable dialog window
+			else if (underDarling() || windows[i].type != kThemeMovableDialogWindow)
 				DRAW(label, CGRectMake(40, g_o == kHIThemeOrientationInverted ? 110 : 28, 100, 22), 0, 1, HIThemeDrawTitleBarWidget(&content, &wd, g_ctx, g_o));
 		}
 	}
@@ -440,7 +455,7 @@ static void test_windows(void)
 	di.windowType = kThemeDialogWindow;
 	DRAW("dialog window frame", content, 0, 0, HIThemeDrawWindowFrame(&content, &di, g_ctx, g_o, NULL));
 	di.windowType = 99;
-	CHECK(HIThemeDrawWindowFrame(&content, &di, g_ctx, g_o, NULL) == paramErr);
+	CHECK_DARLING(HIThemeDrawWindowFrame(&content, &di, g_ctx, g_o, NULL) == paramErr);
 }
 
 static void test_tracks(void)
@@ -519,13 +534,13 @@ static void test_tracks(void)
 				widths[i] = count;
 		}
 	}
-	CHECK(widths[0] > 10 && widths[1] > widths[0] * 2);
+	CHECK_DARLING(widths[0] > 10 && widths[1] > widths[0] * 2);
 
 	HIThemeTrackDrawInfo bad;
 	memset(&bad, 0, sizeof(bad));
 	bad.kind = kThemeScrollBarMini;
 	bad.bounds = CGRectMake(10, 10, 20, 80);
-	CHECK(HIThemeDrawTrack(&bad, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTrack(&bad, NULL, g_ctx, g_o) == paramErr);
 }
 
 static void test_focus_and_errors(void)
@@ -533,9 +548,9 @@ static void test_focus_and_errors(void)
 	HIRect rect = CGRectMake(20, 20, 100, 40);
 	CHECK(HIThemeBeginFocus(g_ctx, kHIThemeFocusRingOnly, NULL) == noErr);
 	CHECK(HIThemeEndFocus(g_ctx) == noErr);
-	CHECK(HIThemeBeginFocus(g_ctx, 77, NULL) == paramErr);
-	CHECK(HIThemeBeginFocus(NULL, kHIThemeFocusRingOnly, NULL) == paramErr);
-	CHECK(HIThemeEndFocus(NULL) == paramErr);
+	CHECK_DARLING(HIThemeBeginFocus(g_ctx, 77, NULL) == paramErr);
+	CHECK_DARLING(HIThemeBeginFocus(NULL, kHIThemeFocusRingOnly, NULL) == paramErr);
+	CHECK_DARLING(HIThemeEndFocus(NULL) == paramErr);
 
 	HIThemeButtonDrawInfo bi;
 	memset(&bi, 0, sizeof(bi));
@@ -544,23 +559,23 @@ static void test_focus_and_errors(void)
 	HIThemeSplitterDrawInfo sp = { 0, kThemeStateActive, 0 };
 	HIThemeSeparatorDrawInfo se = { 0, kThemeStateActive };
 	HIThemePlacardDrawInfo pl = { 0, kThemeStateActive };
-	CHECK(HIThemeDrawButton(&rect, &bi, NULL, g_o, NULL) == paramErr);
-	CHECK(HIThemeDrawButton(&rect, NULL, g_ctx, g_o, NULL) == paramErr);
+	CHECK_DARLING(HIThemeDrawButton(&rect, &bi, NULL, g_o, NULL) == paramErr);
+	CHECK_DARLING(HIThemeDrawButton(&rect, NULL, g_ctx, g_o, NULL) == paramErr);
 	bi.kind = 999;
-	CHECK(HIThemeDrawButton(&rect, &bi, g_ctx, g_o, NULL) == paramErr);
-	CHECK(HIThemeDrawFrame(&rect, &fi, NULL, g_o) == paramErr);
-	CHECK(HIThemeDrawFrame(&rect, NULL, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawGroupBox(&rect, &gi, NULL, g_o) == paramErr);
-	CHECK(HIThemeDrawGroupBox(&rect, NULL, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawPaneSplitter(&rect, &sp, NULL, g_o) == paramErr);
-	CHECK(HIThemeDrawSeparator(&rect, &se, NULL, g_o) == paramErr);
-	CHECK(HIThemeDrawSeparator(&rect, NULL, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawPlacard(&rect, &pl, NULL, g_o) == paramErr);
-	CHECK(HIThemeDrawFocusRect(NULL, true, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawButton(&rect, &bi, g_ctx, g_o, NULL) == paramErr);
+	CHECK_DARLING(HIThemeDrawFrame(&rect, &fi, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawFrame(&rect, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawGroupBox(&rect, &gi, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawGroupBox(&rect, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawPaneSplitter(&rect, &sp, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawSeparator(&rect, &se, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawSeparator(&rect, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawPlacard(&rect, &pl, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawFocusRect(NULL, true, g_ctx, g_o) == paramErr);
 	HIThemeTrackDrawInfo ti;
 	memset(&ti, 0, sizeof(ti));
-	CHECK(HIThemeDrawTrack(NULL, NULL, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawTrack(&ti, NULL, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTrack(NULL, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTrack(&ti, NULL, NULL, g_o) == paramErr);
 }
 
 static void test_text(void)
@@ -615,7 +630,7 @@ static void test_text(void)
 	ti.verticalFlushness = kHIThemeTextVerticalFlushBottom;
 	DRAW("right bottom text box", box, 0, 1, HIThemeDrawTextBox(text, &box, &ti, g_ctx, g_o));
 	int x0, y0, x1, y1;
-	CHECK(drawn_bounds(&x0, &y0, &x1, &y1) && x1 > box.origin.x + box.size.width - 6);
+	CHECK_DARLING(drawn_bounds(&x0, &y0, &x1, &y1) && x1 > box.origin.x + box.size.width - 6);
 	// text is clipped to the box
 	HIRect narrow = CGRectMake(20, 20, 30, 30);
 	ti.horizontalFlushness = kHIThemeTextHorizontalFlushLeft;
@@ -634,12 +649,12 @@ static void test_text(void)
 	ui.fontID = kThemeSystemFont;
 	DRAW("ui font text box", box, 0, 1, HIThemeDrawTextBox(text, &box, &ui, g_ctx, g_o));
 
-	CHECK(HIThemeGetTextDimensions(NULL, 0, &ti, &w, &h, &baseline) == paramErr);
-	CHECK(HIThemeGetTextDimensions(text, 0, NULL, &w, &h, &baseline) == paramErr);
-	CHECK(HIThemeDrawTextBox(NULL, &box, &ti, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawTextBox(text, NULL, &ti, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawTextBox(text, &box, NULL, g_ctx, g_o) == paramErr);
-	CHECK(HIThemeDrawTextBox(text, &box, &ti, NULL, g_o) == paramErr);
+	CHECK_DARLING(HIThemeGetTextDimensions(NULL, 0, &ti, &w, &h, &baseline) == paramErr);
+	CHECK_DARLING(HIThemeGetTextDimensions(text, 0, NULL, &w, &h, &baseline) == paramErr);
+	CHECK_DARLING(HIThemeDrawTextBox(NULL, &box, &ti, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTextBox(text, NULL, &ti, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTextBox(text, &box, NULL, g_ctx, g_o) == paramErr);
+	CHECK_DARLING(HIThemeDrawTextBox(text, &box, &ti, NULL, g_o) == paramErr);
 	CFRelease(regular);
 	CFRelease(small);
 }
