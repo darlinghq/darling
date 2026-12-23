@@ -83,8 +83,6 @@ static void emitIndexKernels(const char *dir)
             snprintf(name, sizeof(name), "onehot_%zu_%zu", sizes[s], i);
             emit(dir, name, MPSGraphMSLOneHot(sizes[s], indexTypes[i]));
         }
-        snprintf(name, sizeof(name), "untouched_%zu", sizes[s]);
-        emit(dir, name, MPSGraphMSLScatterUntouched(sizes[s]));
         snprintf(name, sizeof(name), "sorttake_%zu", sizes[s]);
         emit(dir, name, MPSGraphMSLSortTake(sizes[s]));
         snprintf(name, sizeof(name), "topkgradient_%zu", sizes[s]);

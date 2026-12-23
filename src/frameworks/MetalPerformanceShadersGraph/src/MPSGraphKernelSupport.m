@@ -538,7 +538,9 @@ static id<MTLComputePipelineState> pipelineFor(id<MTLDevice> device, NSString *s
         // the cache keeps the device alive along with its pipelines
         [(id)device retain];
     }
-    id<MTLComputePipelineState> pipeline = [[perDevice[source] retain] autorelease];
+    // one source holds several functions, so the function is part of the key
+    NSString *key = [NSString stringWithFormat:@"%s:%@", function, source];
+    id<MTLComputePipelineState> pipeline = [[perDevice[key] retain] autorelease];
     pthread_mutex_unlock(&gPipelineLock);
     if (pipeline != nil)
         return pipeline;
@@ -564,8 +566,8 @@ static id<MTLComputePipelineState> pipelineFor(id<MTLDevice> device, NSString *s
         return nil;
     }
     pthread_mutex_lock(&gPipelineLock);
-    if (perDevice[source] == nil)
-        perDevice[source] = pipeline;
+    if (perDevice[key] == nil)
+        perDevice[key] = pipeline;
     pthread_mutex_unlock(&gPipelineLock);
     return [(id)pipeline autorelease];
 }
