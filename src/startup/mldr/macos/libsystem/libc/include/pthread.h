@@ -12,6 +12,7 @@ typedef struct { unsigned __word, __depth; unsigned long __owner; int __type; } 
 typedef struct { int __unused; } pthread_condattr_t;
 typedef struct { unsigned __seq; } pthread_cond_t;
 typedef struct { unsigned __state; } pthread_once_t;
+struct timespec;
 
 #define PTHREAD_CREATE_JOINABLE 1
 #define PTHREAD_CREATE_DETACHED 2
@@ -49,6 +50,7 @@ int pthread_mutex_unlock(pthread_mutex_t *);
 int pthread_cond_init(pthread_cond_t *, const pthread_condattr_t *);
 int pthread_cond_destroy(pthread_cond_t *);
 int pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
+int pthread_cond_timedwait(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 int pthread_cond_signal(pthread_cond_t *);
 int pthread_cond_broadcast(pthread_cond_t *);
 int pthread_once(pthread_once_t *, void (*)(void));

@@ -15,6 +15,7 @@ static long ulock_call(long num, u32 op, volatile u32 *addr, u64 a, u64 b)
 }
 
 void libsystem_wait_word(volatile u32 *w, u32 expect) { ulock_call(SYS_ULOCK_WAIT2, UL_COMPARE_AND_WAIT, w, expect, 0); }
+long libsystem_wait_word_ns(volatile u32 *w, u32 expect, u64 timeout_ns) { return ulock_call(SYS_ULOCK_WAIT2, UL_COMPARE_AND_WAIT, w, expect, timeout_ns); }
 void libsystem_wake_word(volatile u32 *w, int all) { ulock_call(SYS_ULOCK_WAKE, UL_COMPARE_AND_WAIT | (all ? ULF_WAKE_ALL : 0), w, 0, 0); }
 
 // 0 free, 1 held, 2 held and someone sleeps on it

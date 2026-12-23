@@ -156,7 +156,7 @@ the Mach one.
 - **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
   not hang).
 - **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 64 keys, 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).
-- **Not provided**: `pthread_cond_timedwait`, rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
+- **Not provided**: rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
   in a threaded guest, `pthread_exit` on the main thread (its behaviour inside an `atexit` handler is the entry above). `pthread.h` types are our own layouts, not the
   platform ABI. Mutex fairness is not promised.
 - **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's lock helper and fork hooks live in a file this build does not compile, and

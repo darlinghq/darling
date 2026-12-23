@@ -3,6 +3,11 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#ifdef GUEST
+#include <time.h>
+struct timeval { long tv_sec; int tv_usec; };
+int gettimeofday(struct timeval *, void *);
+#endif
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
@@ -104,6 +109,28 @@ static pthread_cond_t ocv = PTHREAD_COND_INITIALIZER;
 static int non_owner_rec, non_owner_norm, other_try;
 static void *non_owner(void *a) { (void)a; non_owner_rec = pthread_cond_wait(&ocv, &om); non_owner_norm = pthread_cond_wait(&ocv, &nm); return 0; }
 static void *try_other(void *a) { (void)a; other_try = pthread_mutex_trylock(&rmu); if (!other_try) pthread_mutex_unlock(&rmu); return 0; }
+static pthread_mutex_t twm = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t twc = PTHREAD_COND_INITIALIZER;
+static int tw_ready;
+static void deadline_after_ms(struct timespec *ts, long ms)
+{
+	struct timeval tv;
+	gettimeofday(&tv, 0);
+	ts->tv_sec = tv.tv_sec + ms / 1000;
+	ts->tv_nsec = (long)tv.tv_usec * 1000L + (ms % 1000) * 1000000L;
+	if (ts->tv_nsec >= 1000000000L) { ts->tv_sec++; ts->tv_nsec -= 1000000000L; }
+}
+static void *tw_signaller(void *a)
+{
+	(void)a;
+	struct timespec nap = { 0, 20000000 };
+	nanosleep(&nap, 0);
+	pthread_mutex_lock(&twm);
+	tw_ready = 1;
+	pthread_cond_signal(&twc);
+	pthread_mutex_unlock(&twm);
+	return 0;
+}
 #endif
 
 int main(int argc, char **argv)
@@ -160,6 +187,34 @@ int main(int argc, char **argv)
 		pthread_join(k, 0);
 		printf("cond_wait by a non-owner: recursive %d, normal %d (EPERM %d); the owner's unlocks %d %d %d\n", non_owner_rec, non_owner_norm, EPERM,
 		       pthread_mutex_unlock(&om), pthread_mutex_unlock(&om), pthread_mutex_unlock(&nm));
+		struct timespec dl, past = { 0, 0 }, min_ts = { (-9223372036854775807L - 1L), 0 };
+		deadline_after_ms(&dl, 10000);
+		struct timespec bad1 = { dl.tv_sec, -1 }, bad2 = { dl.tv_sec, 1000000000L };
+		pthread_mutex_t fm = PTHREAD_MUTEX_INITIALIZER;
+		*(volatile unsigned *)&fm = 0x32AAABA7;
+		int tw_for = pthread_cond_timedwait(&twc, &fm, &dl);
+		int tw_nonown = pthread_cond_timedwait(&twc, &twm, &dl);
+		pthread_mutex_lock(&twm);
+		int tw_past = pthread_cond_timedwait(&twc, &twm, &past);
+		int tw_min = pthread_cond_timedwait(&twc, &twm, &min_ts);
+		int tw_bad1 = pthread_cond_timedwait(&twc, &twm, &bad1);
+		int tw_bad2 = pthread_cond_timedwait(&twc, &twm, &bad2);
+		int tw_null = pthread_cond_timedwait(&twc, &twm, 0);
+		deadline_after_ms(&dl, 30);
+		int tw_to = pthread_cond_timedwait(&twc, &twm, &dl);
+		tw_ready = 0;
+		pthread_create(&k, 0, tw_signaller, 0);
+		deadline_after_ms(&dl, 5000);
+		int tw_sig = 0;
+		while (!tw_ready && !tw_sig) tw_sig = pthread_cond_timedwait(&twc, &twm, &dl);
+		pthread_mutex_unlock(&twm);
+		pthread_join(k, 0);
+		pthread_mutex_lock(&om); pthread_mutex_lock(&om);
+		deadline_after_ms(&dl, 20);
+		int tw_rec = pthread_cond_timedwait(&twc, &om, &dl);
+		int tw_ru1 = pthread_mutex_unlock(&om), tw_ru2 = pthread_mutex_unlock(&om);
+		printf("timedwait: past %d min %d to %d rec %d/%d/%d (ETIMEDOUT %d), bad %d %d %d for %d (EINVAL %d), nonown %d (EPERM %d), sig %d/%d\n",
+		       tw_past, tw_min, tw_to, tw_rec, tw_ru1, tw_ru2, ETIMEDOUT, tw_bad1, tw_bad2, tw_null, tw_for, EINVAL, tw_nonown, EPERM, tw_sig, tw_ready);
 	}
 #else
 	(void)argc; (void)argv;

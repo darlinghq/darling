@@ -53,12 +53,13 @@ check_exit() { # root: exit from a worker, main returning past a detached worker
 		[ "$rc" = 7 ] && [ "$(sort -u "$D/ours.out")" = atexit ] && [ "$(grep -c . "$D/ours.out")" = 17 ] || { echo "thr_exit race: rc=$rc, ours: $(tr '\n' '|' < "$D/ours.out")"; return 1; }
 	done
 }
-check_cond_own() { # the last three lines: waits on a mutex held twice (depth restored, then a non-owner's cond_wait)
+check_cond_own() { # the last four lines: waits on a mutex held twice (depth restored, then a non-owner's cond_wait) and cond_timedwait
 	run_ours "$1" pthread_cond_main own
 	local want="cond wait on a mutex held twice: 1
 after the wait: unlock 0, trylock from another thread 16 (EBUSY 16), unlock 0
-cond_wait by a non-owner: recursive 1, normal 1 (EPERM 1); the owner's unlocks 0 0 0"
-	[ "$rc" = 0 ] && [ "$(tail -3 "$D/ours.out")" = "$want" ] || { echo "cond own: rc=$rc $(tail -3 "$D/ours.out" | tr '\n' '|') $(head -c 150 "$D/ours.err")"; return 1; }
+cond_wait by a non-owner: recursive 1, normal 1 (EPERM 1); the owner's unlocks 0 0 0
+timedwait: past 60 min 60 to 60 rec 60/0/0 (ETIMEDOUT 60), bad 22 22 22 for 22 (EINVAL 22), nonown 1 (EPERM 1), sig 0/1"
+	[ "$rc" = 0 ] && [ "$(tail -4 "$D/ours.out")" = "$want" ] || { echo "cond own: rc=$rc $(tail -4 "$D/ours.out" | tr '\n' '|') $(head -c 150 "$D/ours.err")"; return 1; }
 }
 check_all() { check "$1" pthread_main && check_own "$1" && check_exit "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || { check_cond_own "$1" && check "$1" pthread_cond_main; }; }; }
 echo "== ours against the host"
@@ -106,4 +107,6 @@ mutate key_dtor_skipped libsystem_thread.c 's/key_dtor\[i\]((void \*)v);//'
 mutate key_values_shared libsystem_thread.c 's/^\tt->vals\[key\] = v;/\ttable[0].vals[key] = v;/'
 mutate exit_not_serialised libsystem_dyld.c 's/^\tlibsystem_rlock(&exit_lock);//'
 mutate exit_ends_one_thread libsystem_dyld.c 's/^\t_exit(status);/\tpthread_exit((void *)0);/;s/^void exit(int status)$/extern void pthread_exit(void *);\nvoid exit(int status)/'
+mutate timedwait_ignores_timeout libsystem_pthread.c 's/return wr == -ETIMEDOUT ? ETIMEDOUT : r;/return r;/'
+mutate timedwait_bad_nsec_ok libsystem_pthread.c 's/abstime->tv_nsec >= 1000000000L/0/'
 echo "pthread PASS"

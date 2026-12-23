@@ -6,7 +6,7 @@ typedef unsigned long u64;
 typedef unsigned int u32;
 typedef void *pthread_t;
 
-enum { EPERM = 1, EAGAIN = 35, EBUSY = 16, EINVAL = 22, EDEADLK = 11, ESRCH = 3, STACK_UNIT = 0x4000 };
+enum { EPERM = 1, EAGAIN = 35, EBUSY = 16, EINVAL = 22, EDEADLK = 11, ESRCH = 3, ETIMEDOUT = 60, STACK_UNIT = 0x4000 };
 enum { T_NORMAL = 0, T_ERRORCHECK = 1, T_RECURSIVE = 2 };
 
 typedef struct { size_t stack; int detach; } attr_t;
@@ -22,7 +22,11 @@ extern u64 libsystem_thread_key(void);
 extern void libsystem_lock(volatile u32 *);
 extern void libsystem_unlock(volatile u32 *);
 extern void libsystem_wait_word(volatile u32 *, u32);
+extern long libsystem_wait_word_ns(volatile u32 *, u32, u64);
 extern void libsystem_wake_word(volatile u32 *, int);
+struct timespec { long tv_sec, tv_nsec; };
+struct timeval { long tv_sec; int tv_usec; };
+extern int gettimeofday(struct timeval *, void *);
 extern int libsystem_key_create(unsigned long *, void (*)(void *));
 extern int libsystem_key_delete(unsigned long);
 extern int libsystem_key_set(unsigned long, const void *);
@@ -112,6 +116,32 @@ int pthread_cond_wait(cond_t *c, mutex_t *m)
 	int r = pthread_mutex_lock(m);
 	m->depth = depth;
 	return r;
+}
+int pthread_cond_timedwait(cond_t *c, mutex_t *m, const struct timespec *abstime)
+{
+	if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL;
+	if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;
+	if (!abstime || abstime->tv_nsec < 0 || abstime->tv_nsec >= 1000000000L) return EINVAL;
+	struct timeval tv;
+	gettimeofday(&tv, 0);
+	if (abstime->tv_sec < tv.tv_sec) return ETIMEDOUT;
+	u64 sec = (u64)abstime->tv_sec - (u64)tv.tv_sec;
+	long nsec = abstime->tv_nsec - (long)tv.tv_usec * 1000L;
+	if (nsec < 0) {
+		if (sec == 0) return ETIMEDOUT;
+		nsec += 1000000000L;
+		sec--;
+	}
+	if (sec == 0 && nsec == 0) return ETIMEDOUT;
+	// Cap below INT64_MAX nanoseconds (285 years) to avoid signedness ambiguity in SYS_ULOCK_WAIT2.
+	u64 ns = sec > 9000000000ULL ? 9000000000ULL * 1000000000ULL : sec * 1000000000ULL + (u64)nsec;
+	u32 seen = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE), depth = m->depth;
+	m->depth = 1;
+	pthread_mutex_unlock(m);
+	long wr = libsystem_wait_word_ns(&c->seq, seen, ns);
+	int r = pthread_mutex_lock(m);
+	m->depth = depth;
+	return wr == -ETIMEDOUT ? ETIMEDOUT : r;
 }
 int pthread_cond_signal(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 0); return 0; }
 int pthread_cond_broadcast(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 1); return 0; }
