@@ -6,6 +6,7 @@
 #include "emu_arm64.h"
 #include "emu_arm64_backend.h"
 #include "emu_arm64_hostlib.h"
+#include "emu_arm64_hostcall.h"
 #include "emu_arm64_signals.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
@@ -998,7 +999,9 @@ static long epoll_pwait_guest(const uint64_t* x, struct emu_arm64_signals* threa
 	return result;
 }
 
-static long process_vm_readv_guest(const uint64_t* x)
+// process_vm_readv (write false) and process_vm_writev (write true) within this process: x[1] and x[3] are the guest
+// addresses of the local and the remote vectors. process_vm_writev copies from the local buffers to the remote ones.
+static long process_vm_guest(const uint64_t* x, bool write)
 {
 	if (x[5] || x[2] > IOV_MAX || x[4] > IOV_MAX)
 		return -EINVAL;
@@ -1010,13 +1013,13 @@ static long process_vm_readv_guest(const uint64_t* x)
 	struct iovec local[local_count ? local_count : 1];
 	if (!emu_arm64_vm_read(&guest_vm, x[1], local, local_count * sizeof(*local), false))
 		return -EFAULT;
-	bool has_destination = false;
+	bool has_data = false;
 	for (size_t i = 0; i < local_count; i++) {
 		if (local[i].iov_len > SSIZE_MAX)
 			return -EINVAL;
-		has_destination |= local[i].iov_len != 0;
+		has_data |= local[i].iov_len != 0;
 	}
-	if (!has_destination)
+	if (!has_data)
 		return 0;
 
 	struct iovec remote[remote_count ? remote_count : 1];
@@ -1026,7 +1029,10 @@ static long process_vm_readv_guest(const uint64_t* x)
 		if (remote[i].iov_len > SSIZE_MAX)
 			return -EINVAL;
 	}
-	return emu_arm64_vm_read_vectors(&guest_vm, local, local_count, remote, remote_count, max_rw_count());
+	// Both sides are this process, so a write is a read with the vectors' roles exchanged.
+	return write ?
+		emu_arm64_vm_read_vectors(&guest_vm, remote, remote_count, local, local_count, max_rw_count()) :
+		emu_arm64_vm_read_vectors(&guest_vm, local, local_count, remote, remote_count, max_rw_count());
 }
 
 struct arm64_exec_vector {
@@ -1726,7 +1732,9 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return result;
 	}
 	case 270: // process_vm_readv
-		return process_vm_readv_guest(x);
+		return process_vm_guest(x, false);
+	case 271: // process_vm_writev
+		return process_vm_guest(x, true);
 	case 278: { // getrandom
 		const size_t max_io = max_rw_count();
 		const size_t size = x[1] > max_io ? max_io : (size_t)x[1];
@@ -1860,8 +1868,7 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 	return info->si_signo;
 }
 
-static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
-	const uint64_t args[3], uint64_t* result);
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, struct darling_emu_arm64_state* call);
 
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
@@ -1892,6 +1899,10 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			stop.reason == DARLING_EMU_ARM64_ILLEGAL ||
 			stop.reason == DARLING_EMU_ARM64_FETCH_FAULT)
 			state->pc = stop.address;
+		// A branch to a host function the guest holds a pointer to (one a host library gave it)
+		if (stop.reason == DARLING_EMU_ARM64_FETCH_FAULT &&
+			emu_arm64_hostcall_enter_host(&guest_vm, state, run_hostlib_callback, stop.address))
+			continue;
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
 			deliver_signal(thread, state, &action, &info, thread->signals.mask))
@@ -1935,23 +1946,15 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 	}
 }
 
-static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
-	const uint64_t args[3], uint64_t* result)
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, struct darling_emu_arm64_state* call)
 {
-	// A synchronous callback enters below the interrupted function's red zone.
-	if (caller->sp < 128 || (caller->sp & 15) ||
-		!emu_arm64_vm_access(&guest_vm, entry, sizeof(uint32_t), PROT_EXEC))
+	// The bridge puts the callback's stack below the caller's red zone.
+	if (call->sp >= caller->sp || (call->sp & 15) ||
+		!emu_arm64_vm_access(&guest_vm, call->pc, sizeof(uint32_t), PROT_EXEC))
 		return false;
-	struct darling_emu_arm64_state state = *caller;
-	memcpy(state.x, args, 3 * sizeof(*args));
-	state.x[30] = (uintptr_t)&elfcalls->callback_return;
-	state.sp -= 128;
-	state.pc = entry;
-	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
-	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return)
-		return false;
-	*result = state.x[0];
-	return true;
+	call->x[30] = (uintptr_t)&elfcalls->callback_return;
+	const struct darling_emu_arm64_exit stop = run_guest(call, true);
+	return stop.reason == DARLING_EMU_ARM64_SVC && stop.address == (uintptr_t)&elfcalls->callback_return;
 }
 
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)

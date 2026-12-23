@@ -35,6 +35,23 @@ static struct QDPort *text_port(void)
 	return p && QDPortIsLive(p) ? p : NULL;
 }
 
+// The families that have a fixed number (Inside Macintosh: Text, "Font Manager"; Fonts.h): newYork 2, geneva 3, monaco 4,
+// times 20, helvetica 21, courier 22. A program names them by number, whether the system has the family or not, and the
+// font manager answers a name that no installed family has with the stand-in of its kind (serif, sans serif or
+// monospaced), so that text set in Times does not come out in the much wider application font. New York is a serif face,
+// for which the stand-in of Times stands. NULL for any other number.
+static CFStringRef standard_family(short familyID)
+{
+	switch (familyID) {
+	case 2: case 20: return CFSTR("Times");
+	case 3: return CFSTR("Geneva");
+	case 4: return CFSTR("Monaco");
+	case 21: return CFSTR("Helvetica");
+	case 22: return CFSTR("Courier");
+	default: return NULL;
+	}
+}
+
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
 static CTFontRef create_font_uncached(short familyID, short pointSize, Style face, Style *styleOut)
@@ -50,6 +67,8 @@ static CTFontRef create_font_uncached(short familyID, short pointSize, Style fac
 	} else if (familyID != kQDApplFont) {
 		Str255 name;
 		CFStringRef family = _QDFamilyName(familyID, name) ? CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman) : NULL;
+		if (!family && standard_family(familyID))
+			family = CFRetain(standard_family(familyID));
 		if (family) {
 			font = CTFontCreateWithName(family, size, NULL);
 			CFRelease(family);
