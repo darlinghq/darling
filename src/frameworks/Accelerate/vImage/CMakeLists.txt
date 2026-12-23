@@ -29,11 +29,14 @@ add_framework(vImage
         src/vImageRGBToYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
+        src/vImageCVPixelBuffer.c
+        src/vImagePNG.c
         src/vImagePacked.c
         src/vImageFlatten.c
         src/vImageHistogram.c
         src/vImageDepth.c
         src/vImageChannels.c
+        src/vImageColorSpace.c
         src/vImageLookupTable.c
         src/vImageFloodFill.c
         src/vImagePackedPlanar.c

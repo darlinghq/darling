@@ -947,6 +947,60 @@ VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
     vImage_Flags flags,
     vImage_Error *error) VIMAGE_NON_NULL(1, 2);
 
+// ---- Convolution of 16-bit float ARGB images
+VIMAGE_PF vImage_Error vImageConvolve_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel, uint32_t kernel_height,
+    uint32_t kernel_width, const Pixel_ARGB_16F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvolveWithBias_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel,
+    uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_ARGB_16F backgroundColor,
+    vImage_Flags flags);
+
+// ---- PNG filters
+enum { // the filter type numbers of the PNG standard
+    kvImage_PNG_FILTER_VALUE_NONE = 0,
+    kvImage_PNG_FILTER_VALUE_SUB = 1,
+    kvImage_PNG_FILTER_VALUE_UP = 2,
+    kvImage_PNG_FILTER_VALUE_AVG = 3,
+    kvImage_PNG_FILTER_VALUE_PAETH = 4
+};
+VIMAGE_PF vImage_Error vImagePNGDecompressionFilter(const vImage_Buffer *buffer, vImagePixelCount startScanline,
+    vImagePixelCount scanlineCount, uint32_t bitsPerPixel, uint32_t filterMethodNumber, uint32_t filterType,
+    vImage_Flags flags);
+
+// Copies to and from Core Video pixel buffers (vImageCVPixelBuffer.c). The first two point `buffers` at the planes of
+// a locked pixel buffer and need kvImageNoAllocate. After an error other than a NULL argument the last one leaves
+// buffer->data NULL.
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyFromCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyToCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_CopyToCVPixelBuffer(const vImage_Buffer *buffer,
+    const vImage_CGImageFormat *bufferFormat, CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat,
+    const CGFloat *backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitWithCVPixelBuffer(vImage_Buffer *buffer, vImage_CGImageFormat *desiredFormat,
+    CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat, const CGFloat *backgroundColor,
+    vImage_Flags flags);
+
+// ---- Colour spaces from primaries, a white point and a transfer function (vImageColorSpace.c)
+typedef struct vImageRGBPrimaries {
+    float red_x, green_x, blue_x, white_x;
+    float red_y, green_y, blue_y, white_y;
+} vImageRGBPrimaries;
+typedef struct vImageWhitePoint {
+    float white_x, white_y;
+} vImageWhitePoint;
+// From linear to nonlinear: R' = c0 * pow(c1 * R + c2, gamma) + c3 for R >= cutoff, c4 * R + c5 below.
+typedef struct vImageTransferFunction {
+    CGFloat c0, c1, c2, c3, gamma, cutoff, c4, c5;
+} vImageTransferFunction;
+VIMAGE_PF CGColorSpaceRef vImageCreateRGBColorSpaceWithPrimariesAndTransferFunction(
+    const vImageRGBPrimaries *primaries, const vImageTransferFunction *tf, CGColorRenderingIntent intent,
+    vImage_Flags flags, vImage_Error *error);
+VIMAGE_PF CGColorSpaceRef vImageCreateMonochromeColorSpaceWithWhitePointAndTransferFunction(
+    const vImageWhitePoint *whitePoint, const vImageTransferFunction *tf, CGColorRenderingIntent intent,
+    vImage_Flags flags, vImage_Error *error);
+
 // ---- Planar, 888 and 8888 reordering (vImagePacked.c)
 VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
     const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
