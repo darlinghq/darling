@@ -22,6 +22,7 @@ CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(const void *, GetPortBitMapForCopyBits, (void *port), (port))
 /* QuickDraw (QDPorts.c): for the Window Manager and this seam, a port draws into a pixel map's memory and has its format */
 CLASSIC_LATE_VOID(_QDPortUsePixels, (void *port, void **pixels), (port, pixels))
 CLASSIC_LATE_VOID(_QDPortSetProgramAddress, (void *port, void *address), (port, address))
@@ -126,6 +127,19 @@ static void q_get_port_bounds(void *ctx, void *port, struct classic_qd_rect *out
 {
 	(void)ctx;
 	*out = get_rect(rec(port) + CLASSIC_GP_PORTRECT);
+}
+
+/* The bounds of the port's pixels, which MovePortTo and SetOrigin move (Inside Macintosh: Imaging With QuickDraw, "MovePortTo"): the
+   program finds them in portBits.bounds, or in the bounds of its portPixMap. The BitMap QuickDraw gives for CopyBits has them at 6. */
+static void q_get_pix_bounds(void *ctx, void *port, struct classic_qd_rect *out)
+{
+	const uint8_t *bits = GetPortBitMapForCopyBits(port);
+
+	if (!bits) {
+		q_get_port_bounds(ctx, port, out);
+		return;
+	}
+	*out = get_rect(bits + 6);
 }
 
 static void q_set_port_bounds(void *ctx, void *port, const struct classic_qd_rect *r)
@@ -343,6 +357,7 @@ static void q_dispose_pixels(void *ctx, void *cookie)
 static const struct classic_qd_host carbon_qd = {
 	.new_port = q_new_port, .dispose_port = q_dispose_port, .set_port = q_set_port, .get_port = q_get_port,
 	.is_valid_port = q_is_valid_port, .set_program_address = q_set_program_address, .get_port_bounds = q_get_port_bounds, .set_port_bounds = q_set_port_bounds,
+	.get_pix_bounds = q_get_pix_bounds,
 	.get_pen_location = q_get_pen_location, .set_pen_location = q_set_pen_location, .get_pen_size = q_get_pen_size,
 	.set_pen_size = q_set_pen_size, .get_pen_mode = q_get_pen_mode, .set_pen_mode = q_set_pen_mode,
 	.get_pen_vis = q_get_pen_vis, .set_pen_vis = q_set_pen_vis, .get_text_font = q_get_text_font,
