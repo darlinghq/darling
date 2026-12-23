@@ -201,8 +201,8 @@ int main(void)
 	CHECK(DrawThemeMenuItem(&menu, NULL, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
 	CHECK(g_calls == 0);
 
-	// A port with no Quartz context (8 bits, not a window's) cannot show the background, but the program's function is
-	// still called, with the depth, and the status comes back after it
+	// An offscreen world of 8 bits draws as a window does: the program's function is called with the depth and the call
+	// succeeds. One of 4 bits has no Quartz context: paramErr, and the function is not called (observed on Mac OS X 10.14.4)
 	GWorldPtr lowWorld = NULL;
 	Rect lowBounds = { 0, 0, 100, 100 };
 	CHECK(NewGWorld(&lowWorld, 8, &lowBounds, NULL, NULL, 0) == noErr);
@@ -211,9 +211,15 @@ int main(void)
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(lowWorld, NULL);
 	g_calls = 0;
-	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == cDepthErr && g_calls == 1 && g_depth == 8 && g_data == 3);
-	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == cDepthErr && g_calls == 2 && g_data == 4);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == noErr && g_calls == 1 && g_depth == 8 && g_data == 3);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == noErr && g_calls == 2 && g_data == 4);
 	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 1, recordAndPaint, 0) == paramErr && g_calls == 2);
+	SetGWorld(savedPort, savedDevice);
+	DisposeGWorld(lowWorld);
+	CHECK(NewGWorld(&lowWorld, 4, &lowBounds, NULL, NULL, 0) == noErr);
+	SetGWorld(lowWorld, NULL);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == paramErr && g_calls == 2);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == paramErr && g_calls == 2);
 	SetGWorld(savedPort, savedDevice);
 	DisposeGWorld(lowWorld);
 

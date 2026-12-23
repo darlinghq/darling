@@ -169,6 +169,8 @@ short CharacterType(Ptr textBuf, short textOffset, ScriptCode script);
 Boolean FillParseTable(CharByteTable table, ScriptCode script);
 ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp);
 short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script);
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask);
+void SetSysDirection(short newDirection);
 short IntlScript(void);
 void KeyScript(short code);
 #endif

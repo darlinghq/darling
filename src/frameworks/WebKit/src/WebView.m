@@ -8,6 +8,7 @@ NSString *WebElementLinkTargetFrameKey = @"WebElementTargetFrame";
 NSString *WebElementLinkTitleKey = @"WebElementLinkTitle";
 NSString *WebElementLinkURLKey = @"WebElementLinkURL";
 
+NSString *const WebViewDidBeginEditingNotification = @"WebViewDidBeginEditingNotification";
 NSString *const WebViewDidChangeSelectionNotification = @"WebViewDidChangeSelectionNotification";
 
 NSString *WebViewProgressStartedNotification = @"WebProgressStartedNotification";
