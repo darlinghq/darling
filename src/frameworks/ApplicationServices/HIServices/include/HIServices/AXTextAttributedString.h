@@ -13,6 +13,24 @@ extern CFStringRef kAXForegroundColorTextAttribute;
 extern CFStringRef kAXLinkTextAttribute;
 extern CFStringRef kAXUnderlineTextAttribute;
 
+extern CFStringRef kAXAttachmentTextAttribute;
+extern CFStringRef kAXAutocorrectedTextAttribute;
+extern CFStringRef kAXBackgroundColorTextAttribute;
+extern CFStringRef kAXForegoundColorTextAttribute;
+extern CFStringRef kAXListItemIndexTextAttribute;
+extern CFStringRef kAXListItemLevelTextAttribute;
+extern CFStringRef kAXListItemPrefixTextAttribute;
+extern CFStringRef kAXMarkedMisspelledTextAttribute;
+extern CFStringRef kAXMisspelledTextAttribute;
+extern CFStringRef kAXNaturalLanguageTextAttribute;
+extern CFStringRef kAXReplacementStringTextAttribute;
+extern CFStringRef kAXShadowTextAttribute;
+extern CFStringRef kAXStrikethroughColorTextAttribute;
+extern CFStringRef kAXStrikethroughTextAttribute;
+extern CFStringRef kAXSuperscriptTextAttribute;
+extern CFStringRef kAXUnderlineColorTextAttribute;
+extern CFStringRef kAXVisibleNameKey;
+
 CF_EXTERN_C_END
 
 #endif
