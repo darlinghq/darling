@@ -169,5 +169,7 @@
 #import <UIKit/UIAccessibilityLocationDescriptor.h>
 #import <UIKit/UIAccessibilityAdditions.h>
 #import <UIKit/UILargeContentViewer.h>
+#import <UIKit/UIDynamics.h>
+#import <UIKit/UIMotionEffect.h>
 
 #endif /* UIKIT_UIKIT_H */
