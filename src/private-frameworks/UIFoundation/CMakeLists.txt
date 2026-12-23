@@ -141,6 +141,7 @@ set(UIFoundation_sources
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
         src/UIFontTextStyles.m
+        src/UIFontDescriptorNames.m
 )
 
 add_framework(UIFoundation

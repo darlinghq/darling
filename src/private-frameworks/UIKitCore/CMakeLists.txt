@@ -70,6 +70,10 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
+        src/UITextInputSupport.m
+        src/UITextInteraction.m
+        src/UIFindInteraction.m
+        src/UITextExtras.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
