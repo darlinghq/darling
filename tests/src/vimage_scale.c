@@ -96,6 +96,8 @@ static uint64_t hash(const vImage_Buffer *b, int type, size_t pixel) {
 static int near(float got, float want) { return fabsf(got - want) <= 2e-6f * fmaxf(fabsf(want), 1); }
 
 // 13x11 sources, to 9x15 (rows first above 8 bits) and to 15x7 (columns first).
+// The hashes are those of arm64. macOS 26.7.3 on x86_64 gives them too, except the four of CbCr8 to 9x15, which differ
+// there (native run by LubosD, darlinghq/darling#4921); this code gives the arm64 ones on every CPU.
 // Not pinned: ARGB16F to 9x15, random source, default quality. One of its 540 values is 0x80c6 here, 0x80c7 in
 // macOS. Nor the float sources with values of 1e30, where the difference reaches 9.8e-6 relative.
 static const struct { uint8_t fn, special, hq, width, height; uint64_t hash; } TYPES[] = {
