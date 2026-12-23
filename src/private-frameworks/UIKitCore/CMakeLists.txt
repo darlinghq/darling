@@ -85,6 +85,8 @@ add_framework(UIKitCore
         src/UIActivityItemsConfiguration.m
         src/UIGraphicsPDFRenderer.m
         src/UIDocumentAdditions.m
+        src/UIDocumentMenuViewController.m
+        src/UIDocumentLaunch.m
         src/UIGestureRecognizer.m
         src/UIGestureRecognizerKinds.m
         src/UIMenu.m

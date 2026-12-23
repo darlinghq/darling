@@ -21,6 +21,9 @@
 
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIBars.h>
+#import <UIKit/UIDocument.h>
+#import <UIKit/UIDocumentBrowserAction.h>
+#import <UIKit/UIViewControllerTransitioning.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -33,6 +36,19 @@ typedef NS_ENUM(NSUInteger, UIDocumentBrowserImportMode) {
 };
 
 UIKIT_EXTERN NSErrorDomain const UIDocumentBrowserErrorDomain;
+
+typedef NS_ERROR_ENUM(UIDocumentBrowserErrorDomain, UIDocumentBrowserErrorCode) {
+	UIDocumentBrowserErrorGeneric = 1,
+	UIDocumentBrowserErrorNoLocationAvailable = 2,
+};
+
+typedef NS_ENUM(NSUInteger, UIDocumentBrowserUserInterfaceStyle) {
+	UIDocumentBrowserUserInterfaceStyleWhite = 0,
+	UIDocumentBrowserUserInterfaceStyleLight,
+	UIDocumentBrowserUserInterfaceStyleDark,
+};
+
+@class UIDocumentBrowserTransitionController;
 
 @protocol UIDocumentBrowserViewControllerDelegate <NSObject>
 @optional
@@ -53,8 +69,26 @@ UIKIT_EXTERN NSErrorDomain const UIDocumentBrowserErrorDomain;
 @property (nullable, nonatomic, readonly, copy) NSArray<NSString *> *recentDocumentsContentTypes;
 @property (nonatomic, copy) NSArray<UIBarButtonItem *> *additionalLeadingNavigationBarButtonItems;
 @property (nonatomic, copy) NSArray<UIBarButtonItem *> *additionalTrailingNavigationBarButtonItems;
+/* Offered as buttons; each asks for documents with the open panel. */
+@property (nonatomic, copy) NSArray<UIDocumentBrowserAction *> *customActions;
+@property (nullable, nonatomic, readonly) UIDocumentCreationIntent activeDocumentCreationIntent;
+@property (nonatomic, readonly, copy) NSArray<UTType *> *contentTypesForRecentDocuments;
+@property (nonatomic) BOOL shouldShowFileExtensions;
+@property (nonatomic) UIDocumentBrowserUserInterfaceStyle browserUserInterfaceStyle;
+@property (nonatomic, copy) NSString *localizedCreateDocumentActionTitle;
+@property (nonatomic) CGFloat defaultDocumentAspectRatio;
+- (void)renameDocumentAtURL:(NSURL *)documentURL proposedName:(NSString *)proposedName completionHandler:(void (^)(NSURL * _Nullable finalURL, NSError * _Nullable error))completionHandler;
+- (UIDocumentBrowserTransitionController *)transitionControllerForDocumentAtURL:(NSURL *)documentURL;
+- (UIDocumentBrowserTransitionController *)transitionControllerForDocumentURL:(NSURL *)documentURL;
 - (void)revealDocumentAtURL:(NSURL *)url importIfNeeded:(BOOL)importIfNeeded completion:(void (^ __nullable)(NSURL * _Nullable revealedDocumentURL, NSError * _Nullable error))completion;
 - (void)importDocumentAtURL:(NSURL *)documentURL nextToDocumentAtURL:(NSURL *)neighbourURL mode:(UIDocumentBrowserImportMode)importMode completionHandler:(void (^)(NSURL * _Nullable, NSError * _Nullable))completion;
+@end
+
+/* A fade, from the target view's place when there is one. */
+@interface UIDocumentBrowserTransitionController : NSObject <UIViewControllerAnimatedTransitioning>
+- (instancetype)init NS_UNAVAILABLE;
+@property (nullable, nonatomic, strong) NSProgress *loadingProgress;
+@property (nullable, nonatomic, weak) UIView *targetView;
 @end
 
 NS_ASSUME_NONNULL_END

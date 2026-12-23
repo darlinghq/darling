@@ -97,6 +97,8 @@
 #import <UIKit/UISearchController.h>
 #import <UIKit/UISystemControllers.h>
 #import <UIKit/UIDocumentAdditions.h>
+#import <UIKit/UIDocumentBrowserAction.h>
+#import <UIKit/UIDocumentLegacy.h>
 
 /* Input, menus and interactions. */
 #import <UIKit/UIGestureRecognizer.h>
