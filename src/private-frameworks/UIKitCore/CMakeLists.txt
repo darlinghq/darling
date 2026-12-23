@@ -40,6 +40,12 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UITraitCollection.m
+        src/UIColorSystem.m
+        src/UIBezierPath.m
+        src/UIImageSymbolConfiguration.m
+        src/UIVisualEffectView.m
+        src/UIAppearance.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

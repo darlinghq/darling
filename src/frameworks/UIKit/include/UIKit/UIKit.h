@@ -56,5 +56,11 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/UITraitCollection.h>
+#import <UIKit/UIColorSystem.h>
+#import <UIKit/UIBezierPath.h>
+#import <UIKit/UIImageSymbolConfiguration.h>
+#import <UIKit/UIVisualEffectView.h>
+#import <UIKit/UIAppearance.h>
 
 #endif /* UIKIT_UIKIT_H */
