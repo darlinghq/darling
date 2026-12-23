@@ -1,0 +1,11 @@
+dtor f5
+dtor f4
+nested caught 77
+dtor f3
+f2 rethrow
+dtor f2
+dtor f1
+frames caught 123
+catch_all 1
+cross_catch 456
+rtti drv 1/99 sib 0/3 eq 1/0
