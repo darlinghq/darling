@@ -125,5 +125,10 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UIBars.h>
 #import <UIKit/UIContainerControllers.h>
+#import <UIKit/UINibDeclarations.h>
+#import <UIKit/UINibLoading.h>
+#import <UIKit/UINib.h>
+#import <UIKit/UIStoryboard.h>
+#import <UIKit/UIStoryboardSegue.h>
 
 #endif /* UIKIT_UIKIT_H */

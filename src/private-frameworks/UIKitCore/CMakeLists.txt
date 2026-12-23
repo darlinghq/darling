@@ -91,6 +91,11 @@ add_framework(UIKitCore
         src/UISplitViewController.m
         src/UIPageViewController.m
         src/UIGeometryKeyedCoding.m
+        src/UINib.m
+        src/UINibArchiveClasses.m
+        src/UIStoryboard.m
+        src/UIStoryboardArchiveClasses.m
+        src/UIViewController+Storyboard.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
