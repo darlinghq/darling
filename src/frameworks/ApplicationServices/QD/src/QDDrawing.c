@@ -1973,12 +1973,19 @@ Boolean _QDWindowPortsComposeOnScreen(void)
 {
 	if (!QDPortBitsAreScreenMemory())
 		return false;
+	// Most calls of a program draw nothing: the display is asked for its memory only when there is something to compose
+	unsigned generation = __atomic_load_n(&gShownGeneration, __ATOMIC_RELAXED);
+	Boolean all = generation != gComposedGeneration, composed = false;
+	Boolean wanted = all;
+
+	for (struct QDPort *p = gPorts; p != NULL && !wanted; p = p->next)
+		wanted = p->isWindowPort && !EmptyRect(&p->composeArea);
+	if (!wanted)
+		return false;
 	CGDirectDisplayID display = CGMainDisplayID();
 	char *screen = CGDisplayBaseAddress(display);
 	size_t screenRowBytes = CGDisplayBytesPerRow(display), depth = CGDisplayBitsPerPixel(display);
 	int width = (int) CGDisplayPixelsWide(display), height = (int) CGDisplayPixelsHigh(display);
-	unsigned generation = __atomic_load_n(&gShownGeneration, __ATOMIC_RELAXED);
-	Boolean all = generation != gComposedGeneration, composed = false;
 
 	if (screen == NULL || screenRowBytes == 0 || width <= 0 || height <= 0)
 		return false;
