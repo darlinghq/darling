@@ -110,7 +110,7 @@ int dladdr(const void *addr, Dl_info *info)
 // ---- the image list: forwarders to the dyld entry points of the same names (PROVENANCE.md, stage 5)
 typedef unsigned int u32;
 struct mach_header;
-static void *im_count_fn, *im_header_fn, *im_slide_fn, *im_name_fn, *im_add_fn, *im_remove_fn;
+static void *im_count_fn, *im_header_fn, *im_slide_fn, *im_name_fn, *im_add_fn, *im_remove_fn, *im_unwind_fn;
 
 u32 _dyld_image_count(void)
 {
@@ -150,4 +150,13 @@ void _dyld_register_func_for_remove_image(void (*fn)(const struct mach_header *,
 	libsystem_dyld_lock(); // the callback runs for every loaded image: no image may load or unload meanwhile
 	((void (*)(void (*)(const struct mach_header *, long)))im_remove_fn)(fn);
 	libsystem_dyld_unlock();
+}
+
+_Bool _dyld_find_unwind_sections(void *addr, void *info)
+{
+	libsystem_dyld_lock();
+	if (!im_unwind_fn) im_unwind_fn = libsystem_dyld_entry("__dyld_find_unwind_sections");
+	_Bool r = ((_Bool (*)(void *, void *))im_unwind_fn)(addr, info);
+	libsystem_dyld_unlock();
+	return r;
 }
