@@ -81,6 +81,7 @@ typedef struct {
     int32_t divisor[4], bias[4];
     float biasF[4];
     bool addHalfDivisor;
+    bool zeroWeightIsZero; // see vImageConvolve_ARGB8888
 } Convolution;
 
 static bool one_edge_style(vImage_Flags flags) {
@@ -179,6 +180,7 @@ static int64_t weight(const Convolution *c, int channel, uint32_t row, uint32_t 
 
 static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int64_t y) {
     int64_t sum = 0, total = 0, inside = 0;
+    bool left = false; // a tap left out by kvImageTruncateKernel
     for (uint32_t row = 0; row < c->height; row++) {
         for (uint32_t column = 0; column < c->width; column++) {
             const uint8_t *pixel = tap(c, x + column - c->width / 2, y + row - c->height / 2);
@@ -187,9 +189,14 @@ static uint8_t integer_result(const Convolution *c, int channel, int64_t x, int6
             if (pixel) {
                 sum += k * pixel[channel];
                 inside += k;
+            } else {
+                left = true;
             }
         }
     }
+
+    if (c->zeroWeightIsZero && left && (!inside || !total))
+        return 0;
 
     int64_t divisor, bias = c->bias[channel];
     if (c->weights == BOX || c->weights == TENT) {
@@ -337,6 +344,17 @@ vImage_Error vImageConvolveWithBias_Planar8(ROI_PARAMETERS, const int16_t *kerne
     Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 1, .weights = KERNEL_16,
         .background = &backgroundColor };
     return integer_convolve(c, kernel, divisor, bias);
+}
+
+// QUIRK: with kvImageTruncateKernel, a pixel that loses part of a kernel whose kept or full weight is zero gives 0.
+// Not documented. Evidence: black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in
+// a Darling guest, arm64 only (guest probe G-XM74: 51264 output bytes compared, none differ from this rule).
+// Test: tests/src/vimage_legacy_convert.c.
+vImage_Error vImageConvolve_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,
+        uint32_t kernel_width, int32_t divisor, const Pixel_8888 backgroundColor, vImage_Flags flags) {
+    Convolution c = { COMMON, .sample = SAMPLE_8, .channels = 4, .weights = KERNEL_16,
+        .background = backgroundColor, .addHalfDivisor = true, .zeroWeightIsZero = true };
+    return integer_convolve(c, kernel, divisor, 0);
 }
 
 vImage_Error vImageConvolveWithBias_ARGB8888(ROI_PARAMETERS, const int16_t *kernel, uint32_t kernel_height,
