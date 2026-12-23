@@ -318,7 +318,7 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t fla
 			GetPortClipRegion(port, clip);
 			SectRgn(visible, clip, clip);
 			CGContextSaveGState(context);
-			CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+			CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
 			CGContextScaleCTM(context, 1, -1);
 			CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
 			if (clipToRegion(context, clip, part, box, area))
@@ -643,19 +643,15 @@ static OSStatus drawMenuBar(CGContextRef context, CGRect r, ThemeDrawState state
 	return HIThemeDrawMenuBarBackground(&r, &info, context, kHIThemeOrientationNormal);
 }
 
-// The rectangle is in global coordinates (the page); only normal (0) and selected (1) are legacy states, and the
+// QUIRK: the rectangle is in the current port's coordinates, not in global ones as the reference says. Observed
+// black-box on Mac OS X 10.14.4 (i386, tier 2) in a window port away from the screen's corner and in an offscreen world
+// with its origin moved; DrawThemeMenuTitle does the same. Test: tests/src/hitheme_appearance_menu.c. Only normal (0) and selected (1) are legacy states, and the
 // attribute the reference defines is the square bit (the page of the call says "reserved, pass 0": GUESS C130)
 OSStatus DrawThemeMenuBarBackground(const Rect *inBounds, ThemeMenuBarState inState, UInt32 inAttributes)
 {
 	if (inBounds == NULL || (inAttributes & ~(UInt32) kThemeMenuSquareMenuBar) != 0)
 		return paramErr;
-	GrafPtr port;
-	GetPort(&port);
-	if (port == NULL)
-		return paramErr;
-	Rect local = *inBounds;
-	QDGlobalToLocalRect(port, &local);
-	return drawInPort(&local, inState, inAttributes, 0, drawMenuBar);
+	return drawInPort(inBounds, inState, inAttributes, 0, drawMenuBar);
 }
 
 // HITheme's menu background reaches 4 above and below the menu rectangle it is given; the page says the background is
@@ -834,7 +830,7 @@ static OSStatus drawMenuTitle(CGContextRef context, CGRect r, ThemeDrawState sta
 	return HIThemeDrawMenuTitle(&r, &title, &info, context, kHIThemeOrientationNormal, NULL);
 }
 
-// Both rectangles are in global coordinates, as the menu bar's is for DrawThemeMenuBarBackground, and the title's top
+// Both rectangles are in the port's coordinates, as the menu bar's is for DrawThemeMenuBarBackground, and the title's top
 // and bottom must be the bar's (the page). The bar is drawn, then the title's background, then the program's function
 // in the title less its padding, if there is one. A title with no content to draw in does not call it (GUESS C134).
 OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, ThemeMenuState inState,
@@ -849,20 +845,14 @@ OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, 
 	GetPort(&port);
 	if (port == NULL)
 		return paramErr;
-	Rect bar = *inMenuBarRect;
 	struct MenuTitle title = { *inTitleRect, state };
-	QDGlobalToLocalRect(port, &bar);
-	QDGlobalToLocalRect(port, &title.title);
-	OSStatus status = drawInPort(&bar, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
+	OSStatus status = drawInPort(inMenuBarRect, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
 	// A port with no Quartz context (cDepthErr) cannot show the background, but the program's text must still be drawn,
 	// so the function is called and the depth status is returned after it (GUESS C126)
 	if ((status != noErr && status != cDepthErr) || inTitleProc == NULL)
 		return status;
-	SInt16 extra;
-	OSStatus extraStatus = GetThemeMenuTitleExtra(&extra, false);
-	if (extraStatus != noErr)
-		return extraStatus;
-	Rect content = { title.title.top, (short) (title.title.left + extra / 2), title.title.bottom, (short) (title.title.right - extra / 2) };
+	short inset = (short) _HIThemeMenuTitleLabelInset(false);
+	Rect content = { title.title.top, (short) (title.title.left + inset), title.title.bottom, (short) (title.title.right - inset) };
 	if (content.right <= content.left)
 		return status;
 	static const ThemeTextColor colors[] = { kThemeTextColorRootMenuActive, kThemeTextColorRootMenuSelected, kThemeTextColorRootMenuDisabled };
@@ -1071,8 +1061,7 @@ OSStatus DrawThemeTextBox(CFStringRef inString, ThemeFontID inFontID, ThemeDrawS
 			{
 				Rect bounds;
 				GetPortBounds(port, &bounds);
-				box.origin.x -= bounds.left;
-				box.origin.y = bounds.bottom - inBoundingBox->bottom;
+				box.origin.y = (bounds.bottom - bounds.top) - inBoundingBox->bottom;
 			}
 		}
 		status = _HIThemeDrawTextBoxWithColor(inString, &box, &info, inContext, orientation, NULL, wrap);
@@ -1102,7 +1091,7 @@ OSStatus DrawThemeTextBox(CFStringRef inString, ThemeFontID inFontID, ThemeDrawS
 				GetPortClipRegion(port, clip);
 				SectRgn(visible, clip, clip);
 				CGContextSaveGState(context);
-				CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+				CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
 				CGContextScaleCTM(context, 1, -1);
 				status = noErr;
 				if (clipToRegion(context, clip, part, scratch, *inBoundingBox))

@@ -290,7 +290,7 @@ OSStatus GetThemeMenuTitleExtra(SInt16 *outWidth, Boolean inIsSquished)
 {
 	if (outWidth == NULL)
 		return paramErr;
-	*outWidth = inIsSquished ? 10 : 22;
+	*outWidth = inIsSquished ? 10 : 18;
 	return noErr;
 }
 
@@ -1375,14 +1375,21 @@ OSStatus HIThemeDrawMenuBarBackground(const HIRect *inBounds, const HIThemeMenuB
 	return noErr;
 }
 
+// The space on each side of a title's label. QUIRK: it is 8 points for a normal title although GetThemeMenuTitleExtra
+// gives 18 for both sides together, and 5 (half of the 10) for a squished one. Observed black-box on Mac OS X 10.14.4
+// (i386 and x86_64, tier 2). Test: tests/src/hitheme_draw.c and hitheme_appearance_menucb.c
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished)
+{
+	return squished ? 5 : 8;
+}
+
 OSStatus HIThemeDrawMenuTitle(const HIRect *inMenuBarRect, const HIRect *inTitleRect, const HIThemeMenuTitleDrawInfo *inDrawInfo, CGContextRef inContext, HIThemeOrientation inOrientation, HIRect *outLabelRect)
 {
 	if (inMenuBarRect == NULL || inTitleRect == NULL || inDrawInfo == NULL || inContext == NULL)
 		return paramErr;
-	SInt16 extra;
-	GetThemeMenuTitleExtra(&extra, (inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
+	CGFloat inset = _HIThemeMenuTitleLabelInset((inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
 	if (outLabelRect != NULL)
-		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2, inTitleRect->origin.y, inTitleRect->size.width - extra, inTitleRect->size.height);
+		*outLabelRect = CGRectMake(inTitleRect->origin.x + inset, inTitleRect->origin.y, inTitleRect->size.width - 2 * inset, inTitleRect->size.height);
 	if (inDrawInfo->state == kThemeMenuSelected)
 	{
 		localBegin(inContext, inTitleRect, inOrientation);
