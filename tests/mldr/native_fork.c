@@ -223,11 +223,12 @@ static int ptrace_scope(void)
 	return scope;
 }
 
-// With Yama's ptrace_scope 1, only an ancestor or a process the target named
-// as its ptracer may read its memory. darlingserver is neither, so the child
-// of a native fork must name every process as its ptracer, as mldr does at
-// startup. A sibling (not an ancestor) checks that it can read the child.
-static void test_ptracer(void)
+// With Yama's ptrace_scope 1, only an ancestor or a process the target named as
+// its ptracer may read its memory. darlingserver is an ancestor of every process
+// in the container, so the child of a native fork names no ptracer: the parent
+// (an ancestor, as darlingserver is) can read the child's memory, and a sibling
+// (another process of the same user) cannot.
+static void test_no_ptracer(void)
 {
 	static volatile int marker = 0x5a5aa5a5;
 	int ready[2], done[2];
@@ -235,7 +236,7 @@ static void test_ptracer(void)
 
 	if (ptrace_scope() != 1)
 	{
-		printf("SKIP: Yama ptrace_scope is not 1, ptracer renewal not tested\n");
+		printf("SKIP: Yama ptrace_scope is not 1, ptracer not tested\n");
 		return;
 	}
 	if (pipe(ready) != 0 || pipe(done) != 0)
@@ -253,26 +254,31 @@ static void test_ptracer(void)
 	if (read(ready[0], &byte, 1) != 1)
 		fail("read");
 
+	int value = 0;
+	struct iovec local = { &value, sizeof(value) };
+	struct iovec remote = { (void*) &marker, sizeof(marker) };
+	int parent_ok = process_vm_readv(child, &local, 1, &remote, 1, 0) == sizeof(value) && value == marker;
+
 	pid_t sibling = fork();
 	if (sibling < 0)
 		fail("fork failed");
 	if (sibling == 0)
 	{
-		int value = 0;
-		struct iovec local = { &value, sizeof(value) };
-		struct iovec remote = { (void*) &marker, sizeof(marker) };
-
-		if (process_vm_readv(child, &local, 1, &remote, 1, 0) != sizeof(value))
+		if (process_vm_readv(child, &local, 1, &remote, 1, 0) >= 0)
 			_exit(1);
-		_exit(value == marker ? 0 : 2);
+		_exit(errno == EPERM ? 0 : 2);
 	}
 
 	int status = wait_for(sibling);
 	if (write(done[1], "x", 1) != 1)
 		fail("write");
 	wait_for(child);
+	if (!parent_ok)
+		fail("the parent could not read the memory of a native fork child");
+	if (status == 1)
+		fail("a non-ancestor could read the memory of a native fork child");
 	if (status != 0)
-		fail("a non-ancestor could not read the memory of a native fork child");
+		fail("a non-ancestor's read failed with an error other than EPERM");
 }
 
 int main(void)
@@ -281,7 +287,7 @@ int main(void)
 	test_failure();
 	test_waits_for_update();
 	test_stress();
-	test_ptracer();
+	test_no_ptracer();
 
 	printf("PASS\n");
 	return 0;
