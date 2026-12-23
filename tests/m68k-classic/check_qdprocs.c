@@ -212,6 +212,14 @@ int main(void)
 		CHECK("StdBits type: the bit map (14 bytes) and the two rectangles are copies, the mask region is a handle", eng.proc == custom(CLASSIC_QDPROC_BITS)
 			&& eng.info == 0xEFC0u && eng.args[3] == 1 && eng.args[4] == 0x63500u && eng.nbufs == 3 && eng.bufs[0].size == 14 && eng.bufs[1].size == 8
 			&& eng.bufs[2].size == 8);
+		classic_put16(gm(0x63300) + 4, 0x8000u | 64u);  /* rowBytes with the high bit: a PixMap */
+		((fn_bits)rec[CLASSIC_QDPROC_BITS])(gm(0x63300), gm(0x63400), gm(0x63410), 1, gm(0x63500));
+		CHECK("... and a PixMap source is copied whole (50 bytes): StdBits, to which the procedure passes it, reads all of it",
+			eng.nbufs == 3 && eng.bufs[0].size == 50 && eng.bufs[0].read_only);
+		classic_put16(gm(0x63300) + 4, 0xC000u);  /* the portBits of a CGrafPort: a BitMap's 14 bytes hold the PixMap's handle */
+		((fn_bits)rec[CLASSIC_QDPROC_BITS])(gm(0x63300), gm(0x63400), gm(0x63410), 1, gm(0x63500));
+		CHECK("... and a color port's portBits is the 14 bytes of a BitMap", eng.nbufs == 3 && eng.bufs[0].size == 14);
+		classic_put16(gm(0x63300) + 4, 0);
 		((fn_comment)rec[CLASSIC_QDPROC_COMMENT])(100, 4, gm(0x63600));
 		CHECK("StdComment type: kind, size and the data handle", eng.proc == custom(CLASSIC_QDPROC_COMMENT) && eng.info == 0xE80u && eng.args[0] == 100
 			&& eng.args[1] == 4 && eng.args[2] == 0x63600u);
@@ -228,7 +236,7 @@ int main(void)
 		((fn_opcode)rec[CLASSIC_QDPROC_OPCODE])(gm(0x63100), gm(0x63110), 0x0C00, 0x02FF);
 		CHECK("the opcode procedure of a CGrafPort: two rectangles, the opcode and the version", eng.proc == custom(CLASSIC_QDPROC_OPCODE)
 			&& eng.info == 0x2BC0u && eng.args[2] == 0x0C00u && eng.args[3] == 0x02FFu && eng.nbufs == 2);
-		CHECK("every one of the fourteen kinds called its own routine", eng.calls == 14);
+		CHECK("every one of the fourteen kinds called its own routine (the bits one three times)", eng.calls == 16);
 	}
 	classic_qdprocs_leave();
 
