@@ -2,7 +2,9 @@
 // sin(pi*x), cos(pi*x) and tan(pi*x). Exact values at integers and halves
 // follow the IEEE 754 sinPi/cosPi/tanPi rules, including the sign of zero and
 // of the infinite tanPi results.
-//   clang -o /tmp/libm-sinpi-tanpi tests/libm/sinpi_tanpi.c   (run inside Darling; any arch)
+//   clang -o /tmp/libm-sinpi-tanpi tests/libm/sinpi_tanpi.c   (run inside Darling or on macOS; any arch)
+// The accuracy is not documented. The results in test_quirk_* and test_observed
+// were recorded from macOS 15.8.4 on arm64 and x86_64 and are compared exactly.
 // Exits non-zero on failure.
 #include <math.h>
 #include <stdio.h>
@@ -46,6 +48,73 @@ static void check_f(float x, float s, float c, float t)
 	check("__tanpif", x, tanpi_f(x), t, 2e-7);
 }
 
+static void exact(const char* name, double x, double r, double expected)
+{
+	int ok = isnan(expected) ? isnan(r) : r == expected && !signbit(r) == !signbit(expected);
+	printf("%s: %s(%a) = %a (expected %a)\n", ok ? "PASS" : "FAIL", name, x, r, expected);
+	fail |= !ok;
+}
+
+static void exact_d(double x, double s, double c, double t)
+{
+	exact("__sinpi", x, sinpi_d(x), s);
+	exact("__cospi", x, cospi_d(x), c);
+	exact("__tanpi", x, tanpi_d(x), t);
+}
+
+static void exact_f(float x, float s, float c, float t)
+{
+	exact("__sinpif", x, sinpi_f(x), s);
+	exact("__cospif", x, cospi_f(x), c);
+	exact("__tanpif", x, tanpi_f(x), t);
+}
+
+// Quirk: one ulp below the correctly rounded sqrt(1/2) in double precision, while
+// the tangent is exact
+static void test_quirk_quarter(void)
+{
+	const double q = 0x1.6a09e667f3bccp-1;
+	const float qf = 0x1.6a09e6p-1f;
+
+	exact_d(0.25, q, q, 1.0);
+	exact_d(-0.25, -q, q, -1.0);
+	exact_d(0.75, q, -q, -1.0);
+	exact_d(0x1.00000000004p+40, q, q, 1.0);
+	exact_f(0.25f, qf, qf, 1.0f);
+	exact_f(-0.25f, -qf, qf, -1.0f);
+	exact_f(0.75f, qf, -qf, -1.0f);
+}
+
+// Quirk: the double cosine depends on the architecture (arm64 has fused
+// multiply-adds), the tangent does not
+static void test_quirk_sixth(void)
+{
+	const double x = 0x1.5555555555555p-3;
+
+	exact("__sinpi", x, sinpi_d(x), 0.5);
+#if defined(__arm64__) || defined(__aarch64__)
+	exact("__cospi", x, cospi_d(x), 0x1.bb67ae8584cabp-1);
+	exact("__tanpi", x, tanpi_d(x), 0x1.279a74590331dp-1);
+#elif defined(__x86_64__)
+	exact("__cospi", x, cospi_d(x), 0x1.bb67ae8584caap-1);
+	exact("__tanpi", x, tanpi_d(x), 0x1.279a74590331dp-1);
+#else
+	// No observation for this architecture; only the accuracy is checked
+	check("__cospi", x, cospi_d(x), 0x1.bb67ae8584cabp-1, 4e-16);
+	check("__tanpi", x, tanpi_d(x), 0x1.279a74590331cp-1, 8e-16);
+#endif
+	exact_f(0x1.555556p-3f, 0.5f, 0x1.bb67aep-1f, 0x1.279a76p-1f);
+}
+
+static void test_observed(void)
+{
+	exact_d(0x1.56e1fc2f8f359p-997, 0x1.0d4cab14b6bbfp-995, 1.0, 0x1.0d4cab14b6bbfp-995);
+	exact_d(0x1.fffffffffffffp-2, 1.0, 0x1.921fb54442d18p-53, 0x1.45f306dc9c883p+52);
+	exact_d(0x1p+52, 0.0, 1.0, 0.0);
+	exact_d(-0x1p+53, -0.0, 1.0, -0.0);
+	exact_f(0x1p+40f, 0.0f, 1.0f, 0.0f);
+}
+
 int main(void)
 {
 	check_d(0.0, 0.0, 1.0, 0.0);
@@ -78,6 +147,10 @@ int main(void)
 	check_f(0.25f, (float)M_SQRT1_2, (float)M_SQRT1_2, 1.0f);
 	check_f(16777216.0f, 0.0f, 1.0f, 0.0f);
 	check_f(-INFINITY, NAN, NAN, NAN);
+
+	test_quirk_quarter();
+	test_quirk_sixth();
+	test_observed();
 
 	return fail;
 }
