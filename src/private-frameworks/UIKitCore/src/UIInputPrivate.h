@@ -26,6 +26,9 @@
  * one up has it. */
 FOUNDATION_EXPORT BOOL _UIKitPerformKeyCommand(UIWindow *window, UIResponder *responder, UIMHKeyEvent *event)
 	__attribute__((visibility("hidden")));
+/* Shows the context menu offered at a point of the view or its ancestors. */
+FOUNDATION_EXPORT BOOL _UIKitPresentContextMenu(UIView *view, UIMHHostWindow *host, CGPoint location)
+	__attribute__((visibility("hidden")));
 /* The native items for the children of a menu; actions and commands start at
  * the responder (the first responder when nil). */
 FOUNDATION_EXPORT NSArray<UIMHMenuItem *> *_UIKitMenuItems(NSArray<UIMenuElement *> *elements,
