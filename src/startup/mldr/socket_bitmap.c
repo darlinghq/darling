@@ -164,7 +164,11 @@ int socket_bitmap_place(socket_bitmap_t* bitmap, int fd) {
 	while (true) {
 		int slot = socket_bitmap_get(bitmap);
 		if (slot < 0) {
-			return -1;
+			// No slot is left: the slots end at the limit the process started with, and a guest that raised its
+			// limit can fill them all. Without a socket the thread or forked child aborts, so take a number
+			// above the slots, or leave fd where it is when there is none.
+			int above = fcntl(fd, F_DUPFD, bitmap->highest + 1);
+			return above >= 0 ? above : fd;
 		}
 
 		// an inherited descriptor may already sit on its slot; F_DUPFD would see the
@@ -183,14 +187,14 @@ int socket_bitmap_place(socket_bitmap_t* bitmap, int fd) {
 		if (placed < 0) {
 			// The slots count down from the top of the limit, so every number above a slot may be one of ours and
 			// F_DUPFD finds none free above a slot that someone else holds: it fails with EMFILE although numbers
-			// below are free. A slot that is in use is skipped like the one in the case below; any other failure
-			// is final.
+			// below are free. A slot that is in use is skipped like the one in the case below. After any other
+			// failure (its holder may have closed it just now) fd stays where it is: the caller can use it there.
 			if (errno == EMFILE && fcntl(slot, F_GETFD) >= 0) {
 				continue;
 			}
 
 			socket_bitmap_put(bitmap, slot);
-			return -1;
+			return fd;
 		}
 
 		// the slot is held by a descriptor we didn't create;

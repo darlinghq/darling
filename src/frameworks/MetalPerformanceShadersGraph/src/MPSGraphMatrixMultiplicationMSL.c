@@ -29,7 +29,8 @@ char *MPSGraphMSLMatMul(uint32_t aType, uint32_t bType, uint32_t outputType)
     const char *bStorage = MPSGraphMSLStorageType(bType);
     const char *outStorage = MPSGraphMSLStorageType(outputType);
     MPSGraphTypeClass cls = MPSGraphTypeClassOf(aType);
-    if (aStorage == NULL || bStorage == NULL || outStorage == NULL || cls == MPSGraphTypeClassBool)
+    if (aStorage == NULL || bStorage == NULL || outStorage == NULL || cls == MPSGraphTypeClassBool ||
+        cls == MPSGraphTypeClassUnsupported)
         return NULL;
 
     MPSGraphMSLText t;

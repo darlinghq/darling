@@ -94,7 +94,17 @@ typedef NS_OPTIONS(uint32_t, MPSGraphKernelFlags) {
     MPSGraphKernelSideEffect = 1u << 2,
     // The operation has no implementation of its own: its tensor must be fed (placeholder).
     MPSGraphKernelMustBeFed = 1u << 3,
+    // The outputs' shapes are only known once the operation has run (control flow, calls): the
+    // engine allocates nothing and encode fills in each output's type and buffer itself.
+    MPSGraphKernelDynamicOutputs = 1u << 4,
 };
+
+// Automatic differentiation: adds to the graph the operations that turn the gradients of an
+// operation's outputs (one entry per output, NSNull where nothing depends on that output) into the
+// gradients of its inputs (one entry per input, NSNull for an input the outputs do not depend on).
+// Gradients have the shape and data type of their tensor. nil with *error set on failure.
+typedef NSArray * _Nullable (*MPSGraphGradientFunction)(MPSGraph *graph, MPSGraphOperation *op,
+                                                        NSArray *outputGradients, NSError **error);
 
 typedef struct MPSGraphKernel {
     const char *name;
@@ -104,6 +114,9 @@ typedef struct MPSGraphKernel {
     MPSGraphProvideFunction _Nullable provide;
     // Kernel-specific data, e.g. the MPSGraphElementwiseOp a shared elementwise kernel computes.
     const void * _Nullable data;
+    // Optional; the operations of the other categories are differentiated by
+    // MPSGraphAutomaticDifferentiation.m itself.
+    MPSGraphGradientFunction _Nullable gradient;
 } MPSGraphKernel;
 
 // Registers kernels; the table must stay valid for the life of the process. A name registered
@@ -203,6 +216,8 @@ __attribute__((visibility("hidden")))
     id<MTLCommandBuffer> _commandBuffer;
     id<MTLComputeCommandEncoder> _computeEncoder;
     NSMutableArray *_retainedObjects;
+    BOOL _ownsCommandBuffer;
+    id _runContext; // not retained: the run owns both
 }
 - (instancetype)initWithDevice:(id<MTLDevice>)device commandBuffer:(id<MTLCommandBuffer>)commandBuffer;
 - (id<MTLDevice>)device;
@@ -215,6 +230,15 @@ __attribute__((visibility("hidden")))
 - (nullable id<MTLBuffer>)bufferWithLength:(NSUInteger)length;
 - (void)retainUntilCompleted:(id)object;
 - (NSArray *)retainedObjects;
+// Set when the run made the command buffer itself, so that it may commit it and take another.
+- (void)setOwnsCommandBuffer:(BOOL)owns;
+- (id<MTLCommandBuffer>)currentCommandBuffer;
+// Submits what has been encoded, waits for it and goes on in a new command buffer, so that the CPU
+// can read results (predicates, loop bounds). Needs a command buffer the run owns, or an
+// MPSCommandBuffer.
+- (BOOL)commitAndWait:(NSError **)error;
+- (void)setRunContext:(nullable id)context;
+- (nullable id)runContext;
 @end
 
 // Compiles (once per device and source) and dispatches a 1-D kernel: bindings at buffer indices

@@ -11,6 +11,8 @@
 @property (nonatomic, readonly) NSURL *URL;
 @property (nonatomic, readonly) NSArray *applicationExtensionRecords;
 @end
+#else
+#import <LaunchServices/LSRecord.h>
 #endif
 
 #if !__has_include(<LaunchServices/LSRecord.h>)

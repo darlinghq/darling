@@ -166,6 +166,7 @@ if (TARGET classic_image)
 	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_mm.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_procs.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_resfork.c)
@@ -269,6 +270,10 @@ if (TARGET classic_image)
 	target_compile_options(test_classic_trap_name PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(test_classic_trap_name PRIVATE classic_trapcall_host)
 	add_test(NAME classic_trap_name COMMAND test_classic_trap_name)
+	add_executable(test_classic_trapcall_cache ${M68K_ROOT}/tests/m68k-classic/check_trapcall_cache.c)
+	target_compile_options(test_classic_trapcall_cache PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_classic_trapcall_cache PRIVATE classic_trapcall_host)
+	add_test(NAME classic_trapcall_cache COMMAND test_classic_trapcall_cache)
 	if (TARGET darling-ppc)
 		add_executable(test_cfm_mixedmode68k ${M68K_ROOT}/tests/ppc-cfm/run_mm68k.c)
 		target_compile_options(test_cfm_mixedmode68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

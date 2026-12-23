@@ -62,6 +62,11 @@ typedef struct ValueSlot {
     NSMutableDictionary *slotIndex;
     NSMutableData *slots;
     NSMutableArray *completionWrites;
+    // operations already encoded; a region starts with its caller's
+    NSMutableSet *done;
+    MPSGraphRunContext *parent;
+    NSDictionary *callables;
+    NSUInteger depth;
 }
 @end
 
@@ -73,6 +78,8 @@ typedef struct ValueSlot {
     [slotIndex release];
     [slots release];
     [completionWrites release];
+    [done release];
+    [callables release];
     [super dealloc];
 }
 @end
@@ -98,14 +105,30 @@ static const void *hostDataOf(const ValueSlot *slot)
     return contents != NULL ? contents + slot->value.offset : NULL;
 }
 
-// The slot of a tensor: computed earlier in the run, or fed.
-static BOOL slotForTensor(MPSGraphRunContext *ctx, MPSGraphTensor *tensor, NSUInteger *outIndex, NSError **error)
+// The slot of a tensor computed earlier in this region or an enclosing one.
+static BOOL findSlot(MPSGraphRunContext *ctx, MPSGraphTensor *tensor, ValueSlot *out)
 {
-    NSNumber *index = ctx->slotIndex[keyFor(tensor)];
-    if (index != nil) {
-        *outIndex = index.unsignedIntegerValue;
-        return YES;
+    for (MPSGraphRunContext *c = ctx; c != nil; c = c->parent) {
+        NSNumber *index = c->slotIndex[keyFor(tensor)];
+        if (index != nil) {
+            *out = *slotAt(c, index.unsignedIntegerValue);
+            return YES;
+        }
     }
+    return NO;
+}
+
+static BOOL isAvailable(MPSGraphRunContext *ctx, MPSGraphTensor *tensor)
+{
+    ValueSlot slot;
+    return ctx->feeds[tensor] != nil || findSlot(ctx, tensor, &slot);
+}
+
+// The slot of a tensor: computed earlier in the run, or fed.
+static BOOL slotForTensor(MPSGraphRunContext *ctx, MPSGraphTensor *tensor, ValueSlot *out, NSError **error)
+{
+    if (findSlot(ctx, tensor, out))
+        return YES;
     MPSGraphTensorData *data = ctx->feeds[tensor];
     if (data == nil)
         return fail(error, MPSGraphMakeError(@"tensor of operation %@ has no value", tensor.operation.name));
@@ -114,13 +137,14 @@ static BOOL slotForTensor(MPSGraphRunContext *ctx, MPSGraphTensor *tensor, NSUIn
     if (![data _getValue:&slot.value hostReady:&slot.hostReady encoder:ctx->encoder error:error])
         return NO;
     slot.persistent = YES;
-    *outIndex = addSlot(ctx, tensor, &slot);
+    addSlot(ctx, tensor, &slot);
+    *out = slot;
     return YES;
 }
 
 // ---- scheduling ----
 
-static void appendOperation(MPSGraphOperation *root, NSDictionary *feeds, NSMutableSet *done, NSMutableArray *order)
+static void appendOperation(MPSGraphOperation *root, MPSGraphRunContext *ctx, NSMutableSet *done, NSMutableArray *order)
 {
     if ([done containsObject:keyFor(root)])
         return;
@@ -138,7 +162,7 @@ static void appendOperation(MPSGraphOperation *root, NSDictionary *feeds, NSMuta
             [entered addObject:key];
             NSMutableArray<MPSGraphOperation *> *dependencies = [NSMutableArray array];
             for (MPSGraphTensor *input in op.inputTensors) {
-                if (feeds[input] == nil && input.operation != nil)
+                if (input.operation != nil && !isAvailable(ctx, input))
                     [dependencies addObject:input.operation];
             }
             [dependencies addObjectsFromArray:op.controlDependencies];
@@ -156,14 +180,14 @@ static void appendOperation(MPSGraphOperation *root, NSDictionary *feeds, NSMuta
     }
 }
 
-static NSArray<MPSGraphOperation *> *schedule(NSDictionary *feeds, NSArray<MPSGraphTensor *> *targetTensors,
+static NSArray<MPSGraphOperation *> *schedule(MPSGraphRunContext *ctx, NSArray<MPSGraphTensor *> *targetTensors,
                                               NSArray<MPSGraphOperation *> *targetOperations)
 {
-    NSMutableSet *done = [NSMutableSet set];
+    NSMutableSet *done = [NSMutableSet setWithSet:ctx->done];
     NSMutableArray<MPSGraphOperation *> *order = [NSMutableArray array];
     for (MPSGraphTensor *tensor in targetTensors) {
-        if (feeds[tensor] == nil && tensor.operation != nil)
-            appendOperation(tensor.operation, feeds, done, order);
+        if (tensor.operation != nil && !isAvailable(ctx, tensor))
+            appendOperation(tensor.operation, ctx, done, order);
     }
     // operations with side effects (assignments) after everything else that does not need them
     for (int pass = 0; pass < 2; pass++) {
@@ -171,7 +195,7 @@ static NSArray<MPSGraphOperation *> *schedule(NSDictionary *feeds, NSArray<MPSGr
             const MPSGraphKernel *kernel = MPSGraphOperationKernel(op);
             BOOL sideEffect = kernel != NULL && (kernel->flags & MPSGraphKernelSideEffect);
             if (sideEffect == (pass == 1))
-                appendOperation(op, feeds, done, order);
+                appendOperation(op, ctx, done, order);
         }
     }
     return order;
@@ -189,14 +213,14 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
 
     NSArray<MPSGraphTensor *> *inputTensors = op.inputTensors;
     NSUInteger inputCount = inputTensors.count;
-    NSUInteger *inputSlots = calloc(inputCount ? inputCount : 1, sizeof(NSUInteger));
+    ValueSlot *inputSlots = calloc(inputCount ? inputCount : 1, sizeof(ValueSlot));
     MPSGraphTypeInfo *inputTypes = calloc(inputCount ? inputCount : 1, sizeof(MPSGraphTypeInfo));
     MPSGraphValue *inputValues = calloc(inputCount ? inputCount : 1, sizeof(MPSGraphValue));
     BOOL ok = YES;
     for (NSUInteger i = 0; ok && i < inputCount; i++)
         ok = slotForTensor(ctx, inputTensors[i], &inputSlots[i], error);
     for (NSUInteger i = 0; ok && i < inputCount; i++) {
-        const ValueSlot *slot = slotAt(ctx, inputSlots[i]);
+        const ValueSlot *slot = &inputSlots[i];
         inputValues[i] = slot->value;
         inputTypes[i] = slot->value.type;
         inputTypes[i].hostData = hostDataOf(slot);
@@ -212,7 +236,8 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
         ok = fail(error, MPSGraphMakeError(@"%s %@ gives %lu outputs where the graph has %lu", kernel->name, op.name,
                                            (unsigned long)outputCount, (unsigned long)outputTensors.count));
     const MPSGraphTypeInfo *types = outputTypes.bytes;
-    for (NSUInteger i = 0; ok && i < outputCount; i++) {
+    BOOL dynamic = (kernel->flags & MPSGraphKernelDynamicOutputs) != 0;
+    for (NSUInteger i = 0; ok && !dynamic && i < outputCount; i++) {
         if (MPSGraphTypeElementCount(&types[i]) < 0 || MPSGraphElementSize(types[i].dataType) == 0)
             ok = fail(error, MPSGraphMakeError(@"%s %@: output %lu has no known shape or a data type kernels cannot store",
                                                kernel->name, op.name, (unsigned long)i));
@@ -229,8 +254,7 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
         if (inputCount == 0) {
             ok = fail(error, MPSGraphMakeError(@"%s has no operand to share storage with", kernel->name));
         } else {
-            const ValueSlot *source = slotAt(ctx, inputSlots[0]);
-            outputSlots[0] = *source;
+            outputSlots[0] = inputSlots[0];
             outputSlots[0].value.type = types[0];
             outputSlots[0].value.type.hostData = NULL;
         }
@@ -238,6 +262,8 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
         for (NSUInteger i = 0; ok && i < outputCount; i++) {
             outputValues[i].type = types[i];
             outputValues[i].type.hostData = NULL;
+            if (dynamic)
+                continue;
             NSUInteger length = (NSUInteger)MPSGraphTypeElementCount(&types[i]) * MPSGraphElementSize(types[i].dataType);
             outputValues[i].buffer = [ctx->encoder bufferWithLength:length];
             outputValues[i].offset = 0;
@@ -246,6 +272,12 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
         }
         if (ok && kernel->encode != NULL)
             ok = kernel->encode(ctx->encoder, op, inputValues, inputCount, outputValues, outputCount, error);
+        for (NSUInteger i = 0; ok && dynamic && i < outputCount; i++) {
+            if (outputValues[i].buffer == nil)
+                ok = fail(error, MPSGraphMakeError(@"%s %@ gave no value for output %lu", kernel->name, op.name,
+                                                   (unsigned long)i));
+            outputValues[i].type.hostData = NULL;
+        }
         for (NSUInteger i = 0; i < outputCount; i++) {
             outputSlots[i].value = outputValues[i];
             outputSlots[i].hostReady = (kernel->flags & MPSGraphKernelHostOutputs) != 0;
@@ -253,6 +285,8 @@ static BOOL encodeOperation(MPSGraphRunContext *ctx, MPSGraphOperation *op, NSEr
     }
     for (NSUInteger i = 0; ok && i < outputCount; i++)
         addSlot(ctx, outputTensors[i], &outputSlots[i]);
+    if (ok)
+        [ctx->done addObject:keyFor(op)];
 
     free(inputSlots);
     free(inputTypes);
@@ -289,6 +323,84 @@ static BOOL writeResult(MPSGraphRunContext *ctx, const ValueSlot *slot, MPSGraph
     return YES;
 }
 
+// The slot's value in a buffer of its own, for results that must not change under their reader.
+static BOOL ownValue(MPSGraphRunContext *ctx, const ValueSlot *slot, MPSGraphValue *out, NSError **error)
+{
+    MPSGraphValue value = slot->value;
+    if (slot->persistent || value.offset != 0) {
+        NSUInteger length = (NSUInteger)MPSGraphTypeElementCount(&value.type) * MPSGraphElementSize(value.type.dataType);
+        MPSGraphValue copy = value;
+        copy.buffer = [ctx->encoder bufferWithLength:length];
+        copy.offset = 0;
+        if (copy.buffer == nil || !MPSGraphEncodeContiguousCopy(ctx->encoder, &value, &copy, error))
+            return NO;
+        value = copy;
+    }
+    value.type.hostData = NULL;
+    *out = value;
+    return YES;
+}
+
+// ---- regions ----
+
+#define MPSGRAPH_MAX_REGION_DEPTH 64
+
+BOOL MPSGraphEncodeRegion(MPSGraphEncoder *encoder,
+                          NSArray<MPSGraphTensor *> *arguments, const MPSGraphValue *argumentValues,
+                          NSArray<MPSGraphTensor *> *results, NSArray<MPSGraphOperation *> *targetOperations,
+                          MPSGraphValue *resultValues, BOOL isolated, NSDictionary *callables, NSError **error)
+{
+    MPSGraphRunContext *caller = [encoder runContext];
+    if (caller->depth >= MPSGRAPH_MAX_REGION_DEPTH)
+        return fail(error, MPSGraphMakeError(@"control flow and calls are nested too deeply (recursive call?)"));
+    NSError *regionError = nil;
+    BOOL ok = YES;
+    // a loop may encode many regions: do not let their temporary objects pile up until the run ends
+    @autoreleasepool {
+        MPSGraphRunContext *ctx = [[[MPSGraphRunContext alloc] init] autorelease];
+        ctx->encoder = [encoder retain];
+        ctx->feeds = [(isolated ? @{} : caller->feeds) copy];
+        ctx->slotIndex = [[NSMutableDictionary alloc] init];
+        ctx->slots = [[NSMutableData alloc] init];
+        ctx->done = isolated ? [[NSMutableSet alloc] init] : [caller->done mutableCopy];
+        ctx->parent = isolated ? nil : caller;
+        ctx->callables = [(callables ?: caller->callables) retain];
+        ctx->depth = caller->depth + 1;
+        for (NSUInteger i = 0; i < arguments.count; i++) {
+            ValueSlot slot;
+            memset(&slot, 0, sizeof(slot));
+            slot.value = argumentValues[i];
+            slot.persistent = YES;
+            slot.hostReady = slot.value.type.hostData != NULL;
+            slot.value.type.hostData = NULL;
+            addSlot(ctx, arguments[i], &slot);
+        }
+
+        [encoder setRunContext:ctx];
+        for (MPSGraphOperation *op in schedule(ctx, results, targetOperations)) {
+            ok = encodeOperation(ctx, op, &regionError);
+            if (!ok)
+                break;
+        }
+        for (NSUInteger i = 0; ok && i < results.count; i++) {
+            ValueSlot slot;
+            ok = slotForTensor(ctx, results[i], &slot, &regionError) &&
+                 ownValue(ctx, &slot, &resultValues[i], &regionError);
+        }
+        [encoder setRunContext:caller];
+        [regionError retain];
+    }
+    [regionError autorelease];
+    if (!ok && error != NULL)
+        *error = regionError;
+    return ok;
+}
+
+NSDictionary *MPSGraphEncoderCallables(MPSGraphEncoder *encoder)
+{
+    return ((MPSGraphRunContext *)[encoder runContext])->callables;
+}
+
 static MPSGraphTensorDataDictionary *encodeRun(MPSGraphRunContext *ctx, NSArray<MPSGraphTensor *> *targetTensors,
                                                NSArray<MPSGraphOperation *> *targetOperations,
                                                MPSGraphTensorDataDictionary *resultsDictionary, NSError **error)
@@ -296,16 +408,16 @@ static MPSGraphTensorDataDictionary *encodeRun(MPSGraphRunContext *ctx, NSArray<
     NSMutableArray<MPSGraphTensor *> *targets = [NSMutableArray arrayWithArray:targetTensors ?: @[]];
     if (resultsDictionary != nil)
         [targets addObjectsFromArray:resultsDictionary.allKeys];
-    for (MPSGraphOperation *op in schedule(ctx->feeds, targets, targetOperations)) {
+    for (MPSGraphOperation *op in schedule(ctx, targets, targetOperations)) {
         if (!encodeOperation(ctx, op, error))
             return nil;
     }
 
     if (resultsDictionary != nil) {
         for (MPSGraphTensor *tensor in resultsDictionary) {
-            NSUInteger index;
-            if (!slotForTensor(ctx, tensor, &index, error) ||
-                !writeResult(ctx, slotAt(ctx, index), resultsDictionary[tensor], error))
+            ValueSlot slot;
+            if (!slotForTensor(ctx, tensor, &slot, error) ||
+                !writeResult(ctx, &slot, resultsDictionary[tensor], error))
                 return nil;
         }
         return resultsDictionary;
@@ -315,21 +427,10 @@ static MPSGraphTensorDataDictionary *encodeRun(MPSGraphRunContext *ctx, NSArray<
     for (MPSGraphTensor *tensor in targets) {
         if (results[tensor] != nil)
             continue;
-        NSUInteger index;
-        if (!slotForTensor(ctx, tensor, &index, error))
+        ValueSlot slot;
+        MPSGraphValue value;
+        if (!slotForTensor(ctx, tensor, &slot, error) || !ownValue(ctx, &slot, &value, error))
             return nil;
-        ValueSlot slot = *slotAt(ctx, index);
-        MPSGraphValue value = slot.value;
-        if (slot.persistent || value.offset != 0) {
-            // results get buffers of their own
-            NSUInteger length = (NSUInteger)MPSGraphTypeElementCount(&value.type) * MPSGraphElementSize(value.type.dataType);
-            MPSGraphValue copy = value;
-            copy.buffer = [ctx->encoder bufferWithLength:length];
-            copy.offset = 0;
-            if (copy.buffer == nil || !MPSGraphEncodeContiguousCopy(ctx->encoder, &value, &copy, error))
-                return nil;
-            value = copy;
-        }
         MPSGraphTensorData *data = [[MPSGraphTensorData alloc] initWithMTLBuffer:value.buffer
                                                                            shape:MPSGraphShapeFromType(&value.type)
                                                                         dataType:value.type.dataType];
@@ -375,14 +476,22 @@ MPSGraphTensorDataDictionary *MPSGraphRunGraph(MPSGraph *graph, MPSGraphRunReque
     ctx->slotIndex = [[NSMutableDictionary alloc] init];
     ctx->slots = [[NSMutableData alloc] init];
     ctx->completionWrites = [[NSMutableArray alloc] init];
+    ctx->done = [[NSMutableSet alloc] init];
+    ctx->callables = [request->callables retain];
+    [ctx->encoder setRunContext:ctx];
+    [ctx->encoder setOwnsCommandBuffer:request->commandBuffer == nil];
 
     for (NSArray *wait in request->waitEvents)
         [commandBuffer encodeWaitForEvent:wait[0] value:[wait[1] unsignedLongLongValue]];
     MPSGraphTensorDataDictionary *results = encodeRun(ctx, request->targetTensors, request->targetOperations,
                                                       request->resultsDictionary, error);
     [ctx->encoder endEncoding];
+    [ctx->encoder setRunContext:nil];
     if (results == nil)
         return nil;
+    // operations that wait for results on the CPU go on in a new command buffer
+    if (request->commandBuffer == nil)
+        commandBuffer = [ctx->encoder currentCommandBuffer];
     for (NSArray *signal in request->signalEvents)
         [commandBuffer encodeSignalEvent:signal[0] value:[signal[1] unsignedLongLongValue]];
 

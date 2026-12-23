@@ -3,11 +3,21 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 // QuickDraw regions. A region is a handle to a block that starts with the
-// documented header (size and bounding box) and continues with the region's
-// area as a list of non-overlapping rectangles in horizontal bands (top to
-// bottom, left to right within a band). Bands that touch and cover the same
-// spans are merged, so equal areas have equal lists. All coordinates are
-// computed in 32 bits and stored back as the shorts QuickDraw uses.
+// documented header (size and bounding box), continues with the scan lines of
+// the classic region data (QDClassicRegion.h) when the area is not a
+// rectangle, and ends with the area as a list of non-overlapping rectangles in
+// horizontal bands (top to bottom, left to right within a band), which is what
+// the functions here work on. Bands that touch and cover the same spans are
+// merged, so equal areas have equal lists. All coordinates are computed in 32
+// bits and stored back as the shorts QuickDraw uses.
+//
+// QUIRK: the scan lines follow the header in the handle, rgnSize counting
+// them. Inside Macintosh leaves a region's data past the header private, but
+// programs read it to clip their own drawing to a port's visRgn. Evidence: the
+// format is the one QDClassicRegion.h documents (third-party write-ups and
+// region resources, tiers 1 and 2); a 68k program that drew around a window in
+// front of its own read invalid addresses while the handle held anything else.
+// Test: tests/src/qd_regions.c ("the data of a region").
 #include <QD/QD.h>
 #include "QDLines.h"
 #include <CarbonCore/MacRecordHeap.h>
@@ -31,11 +41,43 @@ typedef struct {
 
 typedef struct {
 	RegionHeader header;
-	uint16_t reserved;
+} RegionBlock;
+
+// The list behind the scan lines, at tailOffset(rgnSize) in the block
+typedef struct {
+	uint16_t marker;
+	uint16_t unused;
+	uint32_t sum;     // of the header and the scan lines: tells a block that a program rewrote
 	int32_t count;
 	int32_t capacity;
 	IRect rects[];
-} RegionBlock;
+} RegionList;
+
+// rgnSize of a region whose scan lines do not fit in 16 bits: the block has none
+enum { kTooBigForScanLines = 0xFFFF };
+
+static size_t tailOffset(UInt16 rgnSize) {
+	return rgnSize == kTooBigForScanLines ? 12 : ((size_t) rgnSize + 3) & ~(size_t) 3;
+}
+
+static RegionList *listOf(RegionBlock *block) {
+	return (RegionList *) ((char *) block + tailOffset(block->header.rgnSize));
+}
+
+// FNV-1a over the header and the scan lines
+static uint32_t checksum(const RegionBlock *block) {
+	size_t n = block->header.rgnSize == kTooBigForScanLines ? sizeof(RegionHeader) : block->header.rgnSize;
+	const unsigned char *p = (const unsigned char *) block;
+	uint32_t h = 2166136261u;
+	for (size_t i = 0; i < n; i++)
+		h = (h ^ p[i]) * 16777619u;
+	return h;
+}
+
+// After a change of the header alone
+static void seal(RegionBlock *block) {
+	listOf(block)->sum = checksum(block);
+}
 
 typedef enum {
 	OpUnion,
@@ -124,12 +166,23 @@ static void registryForget(void **h) {
 
 static int resizeHandle(RegionBlock **h, size_t size);
 
-// Whether the block is one that this file wrote: the marker, and a capacity that the block's size holds
+// Whether the block is one that this file wrote and nothing has rewritten: the marker, a capacity that the block's size holds, and
+// the checksum of what a program can change
 static int blockIsList(RegionBlock **h, long size) {
-	return (size_t) size >= sizeof(RegionBlock) && (*h)->reserved == kListMarker && (*h)->capacity >= 0 &&
-		(*h)->count >= 0 && (*h)->count <= (*h)->capacity &&
-		(size_t) size >= sizeof(RegionBlock) + (size_t) (*h)->capacity * sizeof(IRect);
+	if ((size_t) size < sizeof(RegionHeader) + 2 + sizeof(RegionList))
+		return 0;
+	RegionBlock *block = *h;
+	if (block->header.rgnSize < 10)
+		return 0;
+	size_t tail = tailOffset(block->header.rgnSize);
+	if (tail + sizeof(RegionList) > (size_t) size)
+		return 0;
+	const RegionList *l = listOf(block);
+	return l->marker == kListMarker && l->capacity >= 0 && l->count >= 0 && l->count <= l->capacity &&
+		(size_t) l->capacity <= ((size_t) size - tail - sizeof(RegionList)) / sizeof(IRect) && l->sum == checksum(block);
 }
+
+static int writeBlock(RegionBlock **h, const IRect *rects, int32_t count);
 
 static void adopt(RegionBlock **h) {
 	pthread_mutex_lock(&gRegistryLock);
@@ -142,42 +195,28 @@ static void adopt(RegionBlock **h) {
 	long size = _RecordHandleBlockSize((void **) h);
 	if (size < 0 || !*h)
 		return;
-	if (kind == kAdopted && blockIsList(h, size))
+	if (blockIsList(h, size))
 		return;
 	if (size < 10)
 		return;
-	struct QDClassicRect *rects = NULL;
+	struct QDClassicRect *decoded = NULL;
 	int32_t count = 0;
-	if (QDClassicRegionDecode((const uint8_t *) *h, (size_t) size, &rects, &count) != 0) {
-		rects = NULL;
+	if (QDClassicRegionDecode((const uint8_t *) *h, (size_t) size, &decoded, &count) != 0) {
+		decoded = NULL;
 		count = 0;
 	}
-	size_t capacity = count < 8 ? 8 : (size_t) count;
-	if (_RecordSetMMHandleSize((Handle) h, sizeof(RegionBlock) + capacity * sizeof(IRect)) != 0) {
-		free(rects);
+	IRect *rects = count > 0 ? malloc((size_t) count * sizeof(IRect)) : NULL;
+	if (count > 0 && rects == NULL) {
+		free(decoded);
 		return;
 	}
-	RegionBlock *block = *h;
-	memset(block, 0, sizeof(RegionBlock));
-	block->reserved = kListMarker;
-	block->capacity = (int32_t) capacity;
-	block->header.rgnSize = 10;
 	for (int32_t i = 0; i < count; i++)
-		block->rects[i] = (IRect) { rects[i].top, rects[i].left, rects[i].bottom, rects[i].right };
-	block->count = count;
+		rects[i] = (IRect) { decoded[i].top, decoded[i].left, decoded[i].bottom, decoded[i].right };
+	free(decoded);
+	int ok = writeBlock(h, rects, count);
 	free(rects);
-	if (count > 0) {
-		IRect b = block->rects[0];
-		for (int32_t i = 1; i < count; i++) {
-			if (block->rects[i].top < b.top) b.top = block->rects[i].top;
-			if (block->rects[i].left < b.left) b.left = block->rects[i].left;
-			if (block->rects[i].bottom > b.bottom) b.bottom = block->rects[i].bottom;
-			if (block->rects[i].right > b.right) b.right = block->rects[i].right;
-		}
-		block->header.rgnBBox = (Rect) { (short) b.top, (short) b.left, (short) b.bottom, (short) b.right };
-		size_t area = count <= 1 ? 10 : 10 + (size_t) count * 8;
-		block->header.rgnSize = area > 0xFFFF ? 0xFFFF : (UInt16) area;
-	}
+	if (!ok)
+		return;
 	pthread_mutex_lock(&gRegistryLock);
 	registryPut((void **) h, kAdopted);
 	pthread_mutex_unlock(&gRegistryLock);
@@ -199,55 +238,140 @@ static int resizeHandle(RegionBlock **h, size_t size) {
 	return _RecordSetHandleSize((void **) h, size);
 }
 
-// Replaces the area of the region with the list (which the caller owns) and
-// recomputes the header. Returns false when memory ran out, leaving the
-// region unchanged.
-static int store(RgnHandle rgn, const IRect *rects, int32_t count) {
-	RegionBlock **h = handleOf(rgn);
-	RegionBlock *block = *h;
-	if (block->capacity < count) {
-		int32_t capacity = count < 8 ? 8 : count;
-		// The block is the handle's: a handle of the record heap (a program's own code reads the header of a region)
-		if (resizeHandle(h, sizeof(RegionBlock) + (size_t) capacity * sizeof(IRect)) != 0)
-			return 0;
-		block = *h;
-		block->capacity = capacity;
-	}
-	if (count > 0)
-		memmove(block->rects, rects, (size_t) count * sizeof(IRect));
-	block->count = count;
+// Appends the coordinate to the scan lines; a line cannot hold the value that ends one
+static void putWord(uint16_t *words, size_t *n, int32_t v) {
+	words[(*n)++] = (uint16_t) (int16_t) (v > 32766 ? 32766 : (v < -32767 ? -32767 : v));
+}
 
-	if (count == 0) {
-		block->header.rgnBBox.top = block->header.rgnBBox.left = 0;
-		block->header.rgnBBox.bottom = block->header.rgnBBox.right = 0;
-		block->header.rgnSize = 10;
-	} else {
-		IRect b = rects[0];
+// One scan line at y: the horizontal coordinates at which the area differs from the line above, which are those that only one of
+// the two sorted lists of span ends has. Nothing when the two are equal.
+static void putLine(uint16_t *words, size_t *n, int32_t y, const int32_t *above, int32_t nAbove, const IRect *band, int32_t nBand) {
+	size_t start = *n;
+	int32_t i = 0, j = 0, any = 0;
+	putWord(words, n, y);
+	while (i < nAbove || j < 2 * nBand) {
+		int32_t a = i < nAbove ? above[i] : INT32_MAX;
+		int32_t b = j < 2 * nBand ? ((j & 1) ? band[j / 2].right : band[j / 2].left) : INT32_MAX;
+		if (a == b) {
+			i++;
+			j++;
+			continue;
+		}
+		putWord(words, n, a < b ? a : b);
+		any = 1;
+		if (a < b)
+			i++;
+		else
+			j++;
+	}
+	if (any)
+		words[(*n)++] = 0x7FFF;
+	else
+		*n = start;
+}
+
+// The scan lines of the list, ended by their terminator, into words; the number of words written
+static size_t scanLines(const IRect *rects, int32_t count, uint16_t *words, int32_t *above) {
+	size_t n = 0;
+	int32_t nAbove = 0, bottom = 0;
+	for (int32_t i = 0; i < count;) {
+		int32_t end = i + 1;
+		while (end < count && rects[end].top == rects[i].top)
+			end++;
+		if (nAbove && bottom != rects[i].top) {
+			putLine(words, &n, bottom, above, nAbove, NULL, 0);
+			nAbove = 0;
+		}
+		putLine(words, &n, rects[i].top, above, nAbove, rects + i, end - i);
+		nAbove = 0;
+		for (int32_t k = i; k < end; k++) {
+			above[nAbove++] = rects[k].left;
+			above[nAbove++] = rects[k].right;
+		}
+		bottom = rects[i].bottom;
+		i = end;
+	}
+	if (nAbove)
+		putLine(words, &n, bottom, above, nAbove, NULL, 0);
+	words[n++] = 0x7FFF;
+	return n;
+}
+
+// Writes the whole block for the list, growing the handle if it must. rects must not point into the handle's block. Returns false
+// when memory ran out, leaving the region unchanged.
+static int writeBlock(RegionBlock **h, const IRect *rects, int32_t count) {
+	uint16_t *words = NULL;
+	size_t nWords = 0;
+	if (count > 1) {
+		// at most two lines per rectangle and four toggles, each line its coordinate and terminator
+		words = malloc(((size_t) count * 8 + 8) * sizeof *words);
+		int32_t *above = malloc((size_t) count * 2 * sizeof *above);
+		if (words == NULL || above == NULL) {
+			free(words);
+			free(above);
+			return 0;
+		}
+		nWords = scanLines(rects, count, words, above);
+		free(above);
+	}
+	size_t data = 10 + nWords * sizeof *words;
+	UInt16 rgnSize = data > 0xFFFE ? kTooBigForScanLines : (UInt16) data;
+	int32_t capacity = count < 8 ? 8 : count;
+	size_t needed = tailOffset(rgnSize) + sizeof(RegionList) + (size_t) capacity * sizeof(IRect);
+	long size = _RecordHandleBlockSize((void **) h);
+	if (size < 0 || (size_t) size < needed) {
+		if (resizeHandle(h, needed) != 0) {
+			free(words);
+			return 0;
+		}
+	}
+	RegionBlock *block = *h;
+	IRect b = {0, 0, 0, 0};
+	if (count > 0) {
+		b = rects[0];
 		for (int32_t i = 1; i < count; i++) {
 			if (rects[i].top < b.top) b.top = rects[i].top;
 			if (rects[i].left < b.left) b.left = rects[i].left;
 			if (rects[i].bottom > b.bottom) b.bottom = rects[i].bottom;
 			if (rects[i].right > b.right) b.right = rects[i].right;
 		}
-		block->header.rgnBBox.top = clampShort(b.top);
-		block->header.rgnBBox.left = clampShort(b.left);
-		block->header.rgnBBox.bottom = clampShort(b.bottom);
-		block->header.rgnBBox.right = clampShort(b.right);
-		size_t size = count <= 1 ? 10 : 10 + (size_t) count * 8;
-		block->header.rgnSize = size > 0xFFFF ? 0xFFFF : (UInt16) size;
 	}
+	block->header.rgnSize = rgnSize;
+	block->header.rgnBBox.top = clampShort(b.top);
+	block->header.rgnBBox.left = clampShort(b.left);
+	block->header.rgnBBox.bottom = clampShort(b.bottom);
+	block->header.rgnBBox.right = clampShort(b.right);
+	if (rgnSize != kTooBigForScanLines && nWords)
+		memcpy((char *) block + 10, words, nWords * sizeof *words);
+	free(words);
+	RegionList *l = listOf(block);
+	l->marker = kListMarker;
+	l->unused = 0;
+	l->capacity = capacity;
+	l->count = count;
+	if (count > 0)
+		memcpy(l->rects, rects, (size_t) count * sizeof(IRect));
+	l->sum = checksum(block);
 	return 1;
 }
 
+// Replaces the area of the region with the list (which the caller owns) and
+// recomputes the header. Returns false when memory ran out, leaving the
+// region unchanged.
+static int store(RgnHandle rgn, const IRect *rects, int32_t count) {
+	return writeBlock(handleOf(rgn), rects, count);
+}
+
 RgnHandle NewRgn(void) {
-	RegionBlock **h = (RegionBlock **) _RecordNewHandle(sizeof(RegionBlock) + 8 * sizeof(IRect));
+	RegionBlock **h = (RegionBlock **) _RecordNewHandle(12 + sizeof(RegionList) + 8 * sizeof(IRect));
 	if (h == NULL)
 		return NULL;
 	RegionBlock *block = *h;
-	block->reserved = kListMarker;
-	block->capacity = 8;
+	memset(block, 0, 12 + sizeof(RegionList));
 	block->header.rgnSize = 10;
-	*h = block;
+	listOf(block)->marker = kListMarker;
+	listOf(block)->capacity = 8;
+	seal(block);
 	pthread_mutex_lock(&gRegistryLock);
 	registryPut((void **) h, kOurs);
 	pthread_mutex_unlock(&gRegistryLock);
@@ -287,6 +411,7 @@ void SetRectRgn(RgnHandle rgn, short left, short top, short right, short bottom)
 		header->rgnBBox.left = left;
 		header->rgnBBox.bottom = bottom;
 		header->rgnBBox.right = right;
+		seal(*handleOf(rgn));
 		return;
 	}
 	IRect r = {top, left, bottom, right};
@@ -301,24 +426,40 @@ void CopyRgn(RgnHandle srcRgn, RgnHandle dstRgn) {
 	if (srcRgn == NULL || dstRgn == NULL || srcRgn == dstRgn)
 		return;
 	RegionBlock *src = *handleOf(srcRgn);
-	store(dstRgn, src->rects, src->count);
-	(*handleOf(dstRgn))->header.rgnBBox = src->header.rgnBBox;
+	const Rect bbox = src->header.rgnBBox;
+	if (!store(dstRgn, listOf(src)->rects, listOf(src)->count))
+		return;
+	RegionBlock *dst = *handleOf(dstRgn);
+	dst->header.rgnBBox = bbox;
+	seal(dst);
 }
 
 void OffsetRgn(RgnHandle rgn, short dh, short dv) {
 	if (rgn == NULL)
 		return;
 	RegionBlock *block = *handleOf(rgn);
-	for (int32_t i = 0; i < block->count; i++) {
-		block->rects[i].left += dh;
-		block->rects[i].right += dh;
-		block->rects[i].top += dv;
-		block->rects[i].bottom += dv;
+	Rect bbox = block->header.rgnBBox;
+	int32_t count = listOf(block)->count;
+	IRect *moved = count > 0 ? malloc((size_t) count * sizeof(IRect)) : NULL;
+	if (count > 0 && moved == NULL)
+		return;
+	for (int32_t i = 0; i < count; i++) {
+		moved[i] = listOf(block)->rects[i];
+		moved[i].left += dh;
+		moved[i].right += dh;
+		moved[i].top += dv;
+		moved[i].bottom += dv;
 	}
-	block->header.rgnBBox.left += dh;
-	block->header.rgnBBox.right += dh;
-	block->header.rgnBBox.top += dv;
-	block->header.rgnBBox.bottom += dv;
+	bbox.left += dh;
+	bbox.right += dh;
+	bbox.top += dv;
+	bbox.bottom += dv;
+	if (store(rgn, moved, count)) {
+		block = *handleOf(rgn);
+		block->header.rgnBBox = bbox;
+		seal(block);
+	}
+	free(moved);
 }
 
 #pragma mark - Set operations on rectangle lists
@@ -510,7 +651,7 @@ static void operate(RgnHandle srcA, RgnHandle srcB, RgnHandle dst, RegionOp op) 
 	RegionBlock *a = *handleOf(srcA), *b = *handleOf(srcB);
 	IRect *result;
 	int32_t count;
-	if (!combine(a->rects, a->count, b->rects, b->count, op, &result, &count))
+	if (!combine(listOf(a)->rects, listOf(a)->count, listOf(b)->rects, listOf(b)->count, op, &result, &count))
 		return;
 	store(dst, result, count);
 	free(result);
@@ -556,14 +697,14 @@ void InsetRgn(RgnHandle rgn, short dh, short dv) {
 	if (rgn == NULL)
 		return;
 	RegionBlock *block = *handleOf(rgn);
-	if (block->count == 0 || (dh == 0 && dv == 0))
+	if (listOf(block)->count == 0 || (dh == 0 && dv == 0))
 		return;
 	const RegionHeader oldHeader = block->header;
-	IRect *current = malloc((size_t) block->count * sizeof(IRect));
+	IRect *current = malloc((size_t) listOf(block)->count * sizeof(IRect));
 	if (current == NULL)
 		return;
-	memcpy(current, block->rects, (size_t) block->count * sizeof(IRect));
-	int32_t count = block->count;
+	memcpy(current, listOf(block)->rects, (size_t) listOf(block)->count * sizeof(IRect));
+	int32_t count = listOf(block)->count;
 
 	int32_t growH = dh < 0 ? -dh : 0, growV = dv < 0 ? -dv : 0;
 	int32_t shrinkH = dh > 0 ? dh : 0, shrinkV = dv > 0 ? dv : 0;
@@ -605,6 +746,7 @@ void InsetRgn(RgnHandle rgn, short dh, short dv) {
 			short h = (short) ((oldHeader.rgnBBox.left + oldHeader.rgnBBox.right) / 2);
 			header->rgnBBox.top = header->rgnBBox.bottom = v;
 			header->rgnBBox.left = header->rgnBBox.right = h;
+			seal(*handleOf(rgn));
 		}
 	}
 	free(current);
@@ -613,22 +755,24 @@ void InsetRgn(RgnHandle rgn, short dh, short dv) {
 #pragma mark - Queries
 
 Boolean EmptyRgn(RgnHandle rgn) {
-	return rgn == NULL || (*handleOf(rgn))->count == 0;
+	return rgn == NULL || listOf(*handleOf(rgn))->count == 0;
 }
 
 Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB) {
 	if (rgnA == NULL || rgnB == NULL)
 		return rgnA == rgnB;
 	RegionBlock *a = *handleOf(rgnA), *b = *handleOf(rgnB);
-	return a->count == b->count && memcmp(a->rects, b->rects, (size_t) a->count * sizeof(IRect)) == 0;
+	const RegionList *la = listOf(a), *lb = listOf(b);
+	return la->count == lb->count && memcmp(la->rects, lb->rects, (size_t) la->count * sizeof(IRect)) == 0;
 }
 
 Boolean PtInRgn(Point pt, RgnHandle rgn) {
 	if (rgn == NULL)
 		return false;
 	RegionBlock *block = *handleOf(rgn);
-	for (int32_t i = 0; i < block->count; i++) {
-		const IRect *r = &block->rects[i];
+	const RegionList *l = listOf(block);
+	for (int32_t i = 0; i < l->count; i++) {
+		const IRect *r = &l->rects[i];
 		if (pt.h >= r->left && pt.h < r->right && pt.v >= r->top && pt.v < r->bottom)
 			return true;
 	}
@@ -641,8 +785,9 @@ Boolean RectInRgn(const Rect *r, RgnHandle rgn) {
 	if (rgn == NULL || EmptyRect(r))
 		return false;
 	RegionBlock *block = *handleOf(rgn);
-	for (int32_t i = 0; i < block->count; i++) {
-		const IRect *c = &block->rects[i];
+	const RegionList *l = listOf(block);
+	for (int32_t i = 0; i < l->count; i++) {
+		const IRect *c = &l->rects[i];
 		if (r->left < c->right && r->right > c->left && r->top < c->bottom && r->bottom > c->top)
 			return true;
 	}
@@ -658,7 +803,7 @@ Boolean RectInRgn(const Rect *r, RgnHandle rgn) {
 Boolean IsRegionRectangular(RgnHandle region) {
 	if (region == NULL)
 		return false;
-	return (*handleOf(region))->count <= 1;
+	return listOf(*handleOf(region))->count <= 1;
 }
 
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds) {
@@ -780,7 +925,7 @@ void QDRegionXorPolygon(RgnHandle acc, const Point *pts, int n) {
 	IRect *result = NULL;
 	int32_t resultCount = 0;
 	if (combine(rows, rowCount, NULL, 0, OpUnion, &shape, &shapeCount) &&
-			combine(a->rects, a->count, shape, shapeCount, OpXor, &result, &resultCount))
+			combine(listOf(a)->rects, listOf(a)->count, shape, shapeCount, OpXor, &result, &resultCount))
 		store(acc, result, resultCount);
 	free(rows);
 	free(shape);
@@ -894,7 +1039,7 @@ void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect) {
 	if (rgn == NULL || srcRect == NULL || dstRect == NULL)
 		return;
 	RegionBlock *block = *handleOf(rgn);
-	int32_t count = block->count;
+	int32_t count = listOf(block)->count;
 	if (count == 0)
 		return;
 	IRect *mapped = malloc((size_t) count * sizeof(IRect));
@@ -902,8 +1047,8 @@ void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect) {
 		return;
 	int32_t kept = 0;
 	for (int32_t i = 0; i < count; i++) {
-		Rect r = {clampShort(block->rects[i].top), clampShort(block->rects[i].left),
-			clampShort(block->rects[i].bottom), clampShort(block->rects[i].right)};
+		const IRect from = listOf(block)->rects[i];
+		Rect r = {clampShort(from.top), clampShort(from.left), clampShort(from.bottom), clampShort(from.right)};
 		MapRect(&r, srcRect, dstRect);
 		if (r.right > r.left && r.bottom > r.top)
 			mapped[kept++] = (IRect) {r.top, r.left, r.bottom, r.right};

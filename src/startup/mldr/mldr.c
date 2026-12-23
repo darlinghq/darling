@@ -877,6 +877,16 @@ void __mldr_socket_bitmap_postfork_child(void) {
 	pthread_mutex_init(&socket_bitmap.mutex, NULL);
 }
 
+int __mldr_hide_fd(int fd) {
+	int hidden = socket_bitmap_place(&socket_bitmap, fd);
+
+	if (hidden != fd)
+		close(fd);
+	if (hidden >= 0)
+		fcntl(hidden, F_SETFD, FD_CLOEXEC);
+	return hidden;
+}
+
 int __mldr_create_rpc_socket(void) {
 	int pre_fd = -1;
 	int fd = -1;
@@ -906,6 +916,11 @@ int __mldr_create_rpc_socket(void) {
 
 	sa_family_t family = AF_UNIX;
 	if (bind(fd, (const struct sockaddr*)&family, sizeof(family)) < 0) {
+		goto err_out;
+	}
+
+	// only darlingserver sends to this socket; the kernel then drops datagrams from any other sender
+	if (connect(fd, (const struct sockaddr*)&__dserver_socket_address_data, sizeof(__dserver_socket_address_data)) < 0) {
 		goto err_out;
 	}
 

@@ -439,6 +439,7 @@ add_framework(CoreImage
         src/CIToneCurve.m
         src/CIEnhancementCalculation.m
         src/constants.m
+        src/CIExportedConstants.m
 
     DEPENDENCIES
         system
@@ -446,4 +447,5 @@ add_framework(CoreImage
         Foundation
         CoreGraphics
         CoreVideo
+        ImageIO
 )

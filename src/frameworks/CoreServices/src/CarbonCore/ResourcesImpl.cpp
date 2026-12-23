@@ -123,6 +123,7 @@ Resources::ResourceData::ResourceData(ResourceData&& that)
 	name = std::move(that.name);
 	dataBacking = std::move(that.dataBacking);
 	attributes = that.attributes;
+	mapEntry = that.mapEntry;
 	data = that.data;
 	parent = that.parent;
 	that.data = nullptr;
@@ -243,6 +244,7 @@ void Resources::loadResources(const uint8_t* mem, size_t length)
 			const uint8_t* reference = map + typeOffset + refOffset + j * 12;
 			ResourceData res;
 			res.id = static_cast<ResID>(be16(reference));
+			res.mapEntry = static_cast<uint32_t>(reference - map);
 			const size_t nameRel = be16(reference + 2);
 			res.attributes = static_cast<ResAttributes>(reference[4]);
 			const size_t resourceOffset = be24(reference + 5);

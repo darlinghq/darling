@@ -45,6 +45,7 @@ typedef struct MPSGraphRunRequest {
     BOOL waitUntilCompleted;
     NSArray * _Nullable waitEvents;   // [event, value] pairs
     NSArray * _Nullable signalEvents; // [event, value] pairs
+    NSDictionary * _Nullable callables; // MPSGraphCallableMap for call operations
 } MPSGraphRunRequest;
 
 // The results (or resultsDictionary) once encoded; nil with *error set when the run cannot be
@@ -55,6 +56,21 @@ MPSGraphTensorDataDictionary * _Nullable MPSGraphRunGraph(MPSGraph *graph, MPSGr
 
 __attribute__((visibility("hidden")))
 NSArray *MPSGraphEventPairs(NSArray * _Nullable records);
+
+// Encodes a part of a graph from inside an operation's encode function (the body of a loop, a
+// branch, a called executable): the arguments take the given values, the operations the result
+// tensors and the target operations need run, and resultValues receives the results, each in a
+// buffer that nothing else writes. An isolated region belongs to another graph and sees nothing of
+// the caller's values; callables then replaces the caller's map when not nil.
+__attribute__((visibility("hidden")))
+BOOL MPSGraphEncodeRegion(MPSGraphEncoder *encoder,
+                          NSArray<MPSGraphTensor *> *arguments, const MPSGraphValue * _Nullable argumentValues,
+                          NSArray<MPSGraphTensor *> *results, NSArray<MPSGraphOperation *> * _Nullable targetOperations,
+                          MPSGraphValue * _Nullable resultValues, BOOL isolated,
+                          NSDictionary * _Nullable callables, NSError **error);
+// The callables map of the run that is encoding.
+__attribute__((visibility("hidden")))
+NSDictionary * _Nullable MPSGraphEncoderCallables(MPSGraphEncoder *encoder);
 
 @interface MPSGraph (MPSGraphRun)
 - (nullable id<MTLCommandQueue>)_commandQueueForDevice:(id<MTLDevice>)device;
@@ -72,6 +88,25 @@ NSArray *MPSGraphEventPairs(NSArray * _Nullable records);
 
 @interface MPSGraphExecutable (MPSGraphRun)
 - (void)_setGraph:(MPSGraph *)graph targetOperations:(nullable NSArray<MPSGraphOperation *> *)targetOperations;
+// The inputs and outputs in running order, also when the public properties do not report them.
+- (nullable NSArray<MPSGraphTensor *> *)_inputTensors;
+- (nullable NSArray<MPSGraphTensor *> *)_outputTensors;
+@end
+
+// The executable package format (MPSGraphPackage.m).
+@interface MPSGraphExecutable (MPSGraphPackage)
+- (BOOL)_writePackageAtPath:(NSString *)path error:(NSError * _Nonnull * _Nonnull)error;
+- (BOOL)_readPackageAtPath:(NSString *)path error:(NSError * _Nonnull * _Nonnull)error;
+@end
+
+@interface MPSGraph (MPSGraphPackage)
+- (NSArray<MPSGraphOperation *> *)_allOperations;
+- (void)_setPlaceholders:(NSArray<MPSGraphTensor *> *)tensors;
+@end
+
+// Defined with control flow (MPSGraphControlFlowOps.m).
+@interface MPSGraphOperation (MPSGraphControlFlowOps)
+- (void)_addControlDependencies:(NSArray<MPSGraphOperation *> *)operations;
 @end
 
 @interface MPSGraphTensorData (MPSGraphRun)

@@ -44,6 +44,7 @@ struct QDCallerPort {
 	void *record;
 	struct QDPort *port;
 	Boolean color;
+	Boolean external; // the record is kept by another layer (_QDPortSetProgramAddress): only the address is known here
 	uint8_t baseline[QD_PORT_RECORD_SIZE]; // the record as QuickDraw last wrote or read it: a difference is the program's own write
 	PixMap pixBaseline;                    // the port's pixel map as QuickDraw last wrote it (a color port: the program edits it through its handle)
 	CTabHandle bitsTable;                  // the table of the 1-bit pixel map that stands for a BitMap the program wrote into portBits (a GrafPort)
@@ -138,6 +139,8 @@ static void adoptBitMap(struct QDCallerPort *c) {
 }
 
 static void takeOver(struct QDCallerPort *c) {
+	if (c->external)
+		return;
 	uint8_t *record = c->record, *state = (uint8_t *) c->port;
 
 	for (unsigned i = 0; i < sizeof kProgramFields / sizeof kProgramFields[0]; i++) {
@@ -182,6 +185,8 @@ static void show(struct QDCallerPort *c) {
 
 // What the program wrote into the record goes to the port first, then the record shows the port
 static void publish(struct QDCallerPort *c) {
+	if (c->external)
+		return;
 	takeOver(c);
 	show(c);
 }
@@ -210,11 +215,20 @@ GrafPtr QDPortAddress(struct QDPort *port) {
 
 struct QDPort *QDPortFromBitsInRecord(const void *bits) {
 	for (struct QDCallerPort *c = gCallers; c; c = c->next)
-		if (!c->color && (const char *) c->record + 2 == (const char *) bits) {
+		if (!c->external && !c->color && (const char *) c->record + 2 == (const char *) bits) {
 			takeOver(c);
 			return c->port;
 		}
 	return NULL;
+}
+
+Boolean QDPortIsColor(const struct QDPort *port) {
+	if (port->grafPortLayout)
+		return false;
+	for (struct QDCallerPort *c = gCallers; c; c = c->next)
+		if (!c->external && c->port == port)
+			return c->color;
+	return true;
 }
 
 static void forget(struct QDCallerPort *c) {
@@ -229,10 +243,52 @@ static void forget(struct QDCallerPort *c) {
 	free(c);
 }
 
+void QDCallerPortsForgetPort(struct QDPort *port) {
+	for (struct QDCallerPort *c = gCallers; c; c = c->next)
+		if (c->external && c->port == port) {
+			forget(c);
+			return;
+		}
+}
+
+// For a layer that keeps its own port records in the program's memory (the 68k Toolbox of CFM programs): the program knows the port by the
+// address of its record, which GetPort and GetQDGlobalsThePort then answer and every call that takes a port accepts, so that the port a
+// Toolbox record holds (a TextEdit record's inPort) is the one the program knows. NULL removes the address.
+// Test: tests/m68k-classic/portprocs1; tests/m68k-classic/check_grafport.c
+void _QDPortSetProgramAddress(CGrafPtr port, void *address) {
+	struct QDPort *p = (struct QDPort *) port;
+
+	if (p == NULL)
+		return;
+	QDCallerPortsForgetPort(p);
+	if (address == NULL || address == (void *) p)
+		return;
+	struct QDCallerPort *old = find(address);
+	if (old != NULL) {
+		if (!old->external)
+			return;
+		forget(old);
+	}
+	struct QDCallerPort *c = calloc(1, sizeof *c);
+	if (c == NULL)
+		return;
+	c->record = address;
+	c->port = p;
+	c->external = true;
+	p->callerRecord = address;
+	c->next = gCallers;
+	gCallers = c;
+}
+
+// The port behind an address a program may know it by
+CGrafPtr _QDPortAtAddress(const void *address) {
+	return (CGrafPtr) QDPortResolve(address);
+}
+
 static void closeRecord(void *record, Boolean color) {
 	struct QDCallerPort *c = record ? find(record) : NULL;
 
-	if (c == NULL || c->record != record || c->color != color)
+	if (c == NULL || c->external || c->record != record || c->color != color)
 		return;
 	struct QDPort *port = c->port;
 	forget(c);
@@ -274,7 +330,7 @@ static void openRecord(void *record, Boolean color) {
 static void initRecord(void *record, Boolean color) {
 	struct QDCallerPort *c = record ? find(record) : NULL;
 
-	if (c == NULL || c->record != record || c->color != color)
+	if (c == NULL || c->external || c->record != record || c->color != color)
 		return;
 	struct QDPort *p = c->port;
 	// the defaults of a new port (Imaging With QuickDraw, "InitPort"): the port rectangle of the pixels, a visible region of all of

@@ -45,6 +45,8 @@ extern const AVCaptureSessionPreset AVCaptureSessionPresetPhoto;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetHigh;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetLow;
 extern const AVCaptureSessionPreset AVCaptureSessionPresetMedium;
+extern NSNotificationName const AVCaptureSessionInterruptionEndedNotification API_AVAILABLE(macos(10.14));
+extern NSNotificationName const AVCaptureSessionWasInterruptedNotification API_AVAILABLE(macos(10.14));
 
 @interface AVCaptureSession : NSObject
 

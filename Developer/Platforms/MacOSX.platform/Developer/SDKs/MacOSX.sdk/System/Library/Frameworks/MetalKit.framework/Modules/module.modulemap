@@ -1,0 +1,5 @@
+framework module MetalKit [extern_c] [system] {
+  umbrella header "MetalKit.h"
+  export *
+  module * { export * }
+}

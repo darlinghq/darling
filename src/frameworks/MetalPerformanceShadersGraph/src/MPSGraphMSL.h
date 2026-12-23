@@ -58,6 +58,9 @@ enum {
     MPSGraphDTUInt32 = 32,
     MPSGraphDTUInt64 = 64,
     MPSGraphDTBool = MPSGraphDTAlternateBit | 8,
+    // complex types are only stored (copies, FFT): no arithmetic kernel is defined for them
+    MPSGraphDTComplexFloat32 = MPSGraphDTFloatBit | MPSGraphDTComplexBit | 64,
+    MPSGraphDTComplexFloat16 = MPSGraphDTFloatBit | MPSGraphDTComplexBit | 32,
 };
 
 typedef enum MPSGraphTypeClass {
@@ -119,6 +122,9 @@ char *MPSGraphMSLElementwise(const MPSGraphElementwiseOp *op, const uint32_t *in
 
 // The elementwise operations of MPSGraphArithmeticOps, terminated by an entry with a NULL name.
 extern const MPSGraphElementwiseOp MPSGraphArithmeticElementwiseOps[];
+
+// The elementwise operations of MPSGraphActivationOps, terminated by an entry with a NULL name.
+extern const MPSGraphElementwiseOp MPSGraphActivationElementwiseOps[];
 
 // ---- strided copy (shape ops, casts, copying results) ----
 

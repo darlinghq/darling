@@ -64,6 +64,8 @@ const char *MPSGraphMSLStorageType(uint32_t dataType)
         case MPSGraphDTUInt32: return "uint";
         case MPSGraphDTUInt64: return "ulong";
         case MPSGraphDTBool: return "uchar";
+        case MPSGraphDTComplexFloat32: return "float2";
+        case MPSGraphDTComplexFloat16: return "half2";
         default: return NULL;
     }
 }
@@ -327,6 +329,8 @@ char *MPSGraphMSLCopy(uint32_t srcType, uint32_t dstType)
     const char *srcStorage = MPSGraphMSLStorageType(srcType);
     const char *dstStorage = MPSGraphMSLStorageType(dstType);
     if (srcStorage == NULL || dstStorage == NULL)
+        return NULL;
+    if (((srcType | dstType) & MPSGraphDTComplexBit) != 0 && srcType != dstType)
         return NULL;
 
     MPSGraphMSLText t;

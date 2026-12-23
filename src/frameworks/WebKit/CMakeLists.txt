@@ -213,6 +213,11 @@ add_framework(WebKit
 )
 unset(DARLING_LIB_ARCHS)
 
+# macOS's WebKit re-exports libobjc (and WebKitLegacy), so a binary linked only against WebKit binds
+# _OBJC_EHTYPE_id and the other libobjc symbols through it (WebKitLegacy has no library here to
+# re-export). The stub is the framework binary of the slices it builds.
+reexport(${WEBKIT_STUB_TARGET} objc ${CMAKE_BINARY_DIR}/src/external/objc4/runtime/libobjc.A.dylib)
+
 # The SDK's WebKit headers belong to the real WebKit (src/external/WebKit), which does not carry
 # the stub's private _WK* headers. Let <WebKit/...> resolve to the stub's own headers first when
 # the stub is what is being built.
