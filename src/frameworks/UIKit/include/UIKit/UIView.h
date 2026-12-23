@@ -157,6 +157,11 @@ typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
 + (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actionsWithoutAnimation;
 @end
 
+/* Values observed on macOS 27.3 (Mac Catalyst). */
+UIKIT_EXTERN const CGFloat UIViewNoIntrinsicMetric;
+UIKIT_EXTERN const CGSize UILayoutFittingCompressedSize;
+UIKIT_EXTERN const CGSize UILayoutFittingExpandedSize;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIVIEW_H */

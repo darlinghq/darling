@@ -52,6 +52,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/* Input strings that identify special keys (UIKeyCommand, UIKey.charactersIgnoringModifiers). */
+UIKIT_EXTERN NSString *const UIKeyInputUpArrow;
+UIKIT_EXTERN NSString *const UIKeyInputDownArrow;
+UIKIT_EXTERN NSString *const UIKeyInputLeftArrow;
+UIKIT_EXTERN NSString *const UIKeyInputRightArrow;
+UIKIT_EXTERN NSString *const UIKeyInputEscape;
+UIKIT_EXTERN NSString *const UIKeyInputPageUp;
+UIKIT_EXTERN NSString *const UIKeyInputHome;
+UIKIT_EXTERN NSString *const UIKeyInputEnd;
+UIKIT_EXTERN NSString *const UIKeyInputDelete;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIRESPONDER_H */

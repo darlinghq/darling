@@ -20,6 +20,11 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
+// The values were read from a Mac Catalyst process on macOS 27.3.
+const CGFloat UIViewNoIntrinsicMetric = -1;
+const CGSize UILayoutFittingCompressedSize = {0, 0};
+const CGSize UILayoutFittingExpandedSize = {10000, 10000};
+
 @implementation UIView {
 	CALayer *_layer;
 	__weak UIView *_superview;
@@ -233,10 +238,9 @@ static BOOL overridesDrawRect(Class cls)
 	[self setFrame:frame];
 }
 
-/* -1 is UIViewNoIntrinsicMetric. */
 - (CGSize)intrinsicContentSize
 {
-	return CGSizeMake(-1, -1);
+	return CGSizeMake(UIViewNoIntrinsicMetric, UIViewNoIntrinsicMetric);
 }
 
 - (void)invalidateIntrinsicContentSize

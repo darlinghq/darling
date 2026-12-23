@@ -56,3 +56,20 @@ CGContextRef UIGraphicsGetCurrentContext(void)
 {
 	return (__bridge CGContextRef)[contextStack(NO) lastObject];
 }
+
+/* Documented: fills with the current context's fill colour, in copy mode for UIRectFill. */
+void UIRectFillUsingBlendMode(CGRect rect, CGBlendMode blendMode)
+{
+	CGContextRef context = UIGraphicsGetCurrentContext();
+	if (context == NULL)
+		return;
+	CGContextSaveGState(context);
+	CGContextSetBlendMode(context, blendMode);
+	CGContextFillRect(context, rect);
+	CGContextRestoreGState(context);
+}
+
+void UIRectFill(CGRect rect)
+{
+	UIRectFillUsingBlendMode(rect, kCGBlendModeCopy);
+}

@@ -27,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 UIKIT_EXTERN NSNotificationName const UIScreenDidConnectNotification;
 UIKIT_EXTERN NSNotificationName const UIScreenDidDisconnectNotification;
+UIKIT_EXTERN NSNotificationName const UIScreenModeDidChangeNotification;
+UIKIT_EXTERN NSNotificationName const UIScreenBrightnessDidChangeNotification;
+UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
 
 @interface UIScreen : NSObject
 + (UIScreen *)mainScreen;

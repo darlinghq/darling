@@ -67,6 +67,12 @@ static NSMutableArray *UIBitmapImageStack(void)
     return [[[NSThread currentThread] threadDictionary] objectForKey:imageStackKey];
 }
 
+/* Documented as the options variant with a transparent context and a scale of 1. */
+void UIGraphicsBeginImageContext(CGSize size)
+{
+    UIGraphicsBeginImageContextWithOptions(size, NO, 1.0);
+}
+
 void UIGraphicsBeginImageContextWithOptions(CGSize size, BOOL opaque, CGFloat scale)
 {
     if (scale == 0)

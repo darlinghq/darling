@@ -18,6 +18,9 @@
 */
 #import "UIKitPrivate.h"
 
+// Read from a Mac Catalyst process on macOS 27.3.
+const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
+
 @implementation UINavigationController {
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;

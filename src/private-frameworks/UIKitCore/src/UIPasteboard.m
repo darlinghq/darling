@@ -20,6 +20,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 /* The type identifiers of plain text and URLs (public UTIs). */
 static NSString *const plainTextType = @"public.utf8-plain-text";
+
+// The values were read from a Mac Catalyst process on macOS 27.3.
+UIPasteboardOption const UIPasteboardOptionExpirationDate = @"expirationDate";
+UIPasteboardOption const UIPasteboardOptionLocalOnly = @"localOnly";
+NSString *const UIPasteboardTypeAutomatic = @"com.apple.uikit.type-automatic";
+NSArray<NSString *> *UIPasteboardTypeListString;
+
+__attribute__((constructor)) static void UIPasteboardInitializeTypeLists(void)
+{
+	UIPasteboardTypeListString = [[NSArray alloc] initWithObjects:@"public.utf8-plain-text", @"public.text", nil];
+}
 static NSString *const urlType = @"public.url";
 
 @implementation UIPasteboard {

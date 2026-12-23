@@ -27,6 +27,18 @@ UIResponder *_UIKitCurrentFirstResponder(void)
 	return sFirstResponder;
 }
 
+// The values were read from a Mac Catalyst process on macOS 27.3: UIKeyInputDelete is the backspace
+// character, the others are their own names.
+NSString *const UIKeyInputUpArrow = @"UIKeyInputUpArrow";
+NSString *const UIKeyInputDownArrow = @"UIKeyInputDownArrow";
+NSString *const UIKeyInputLeftArrow = @"UIKeyInputLeftArrow";
+NSString *const UIKeyInputRightArrow = @"UIKeyInputRightArrow";
+NSString *const UIKeyInputEscape = @"UIKeyInputEscape";
+NSString *const UIKeyInputPageUp = @"UIKeyInputPageUp";
+NSString *const UIKeyInputHome = @"UIKeyInputHome";
+NSString *const UIKeyInputEnd = @"UIKeyInputEnd";
+NSString *const UIKeyInputDelete = @"\b";
+
 @implementation UIResponder
 
 - (UIResponder *)nextResponder

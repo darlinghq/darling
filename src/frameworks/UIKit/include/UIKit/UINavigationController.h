@@ -58,6 +58,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, readonly, strong) UINavigationController *navigationController;
 @end
 
+UIKIT_EXTERN const CGFloat UINavigationControllerHideShowBarDuration;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UINAVIGATIONCONTROLLER_H */

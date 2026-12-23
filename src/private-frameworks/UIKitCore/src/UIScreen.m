@@ -20,6 +20,9 @@
 
 NSNotificationName const UIScreenDidConnectNotification = @"UIScreenDidConnectNotification";
 NSNotificationName const UIScreenDidDisconnectNotification = @"UIScreenDidDisconnectNotification";
+NSNotificationName const UIScreenModeDidChangeNotification = @"UIScreenModeDidChangeNotification";
+NSNotificationName const UIScreenBrightnessDidChangeNotification = @"UIScreenBrightnessDidChangeNotification";
+NSNotificationName const UIScreenCapturedDidChangeNotification = @"UIScreenCapturedDidChangeNotification";
 
 /* The size reported when the window system reports no display. */
 static const CGSize fallbackScreenSize = { 1024, 768 };
