@@ -40,6 +40,12 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -47,6 +53,7 @@ add_framework(UIKitCore
         CoreText
         CoreGraphics
         ImageIO
+        IOKit
         Foundation
         CoreFoundation
         objc
