@@ -24,6 +24,7 @@
 #import <UIKit/UIFont.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIImageView.h>
+#import <UIKit/UIFontTextStyle.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -54,12 +55,32 @@ typedef NS_ENUM(NSInteger, UIImageSymbolWeight) {
 	UIImageSymbolWeightBlack,
 };
 
+typedef NS_ENUM(NSInteger, UIImageSymbolVariableValueMode) {
+	UIImageSymbolVariableValueModeAutomatic,
+	UIImageSymbolVariableValueModeColor,
+	UIImageSymbolVariableValueModeDraw,
+};
+
+typedef NS_ENUM(NSInteger, UIImageSymbolColorRenderingMode) {
+	UIImageSymbolColorRenderingModeAutomatic,
+	UIImageSymbolColorRenderingModeFlat,
+	UIImageSymbolColorRenderingModeGradient,
+};
+
 UIKIT_EXTERN UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat fontWeight);
 UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbolWeight);
 
 @interface UIImageConfiguration : NSObject <NSCopying>
 @property (nullable, nonatomic, readonly) UITraitCollection *traitCollection;
 - (instancetype)configurationByApplyingConfiguration:(nullable UIImageConfiguration *)otherConfiguration;
+@end
+
+@interface UIImageConfiguration (UIKitCoreTraitsAndLocale)
+- (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection;
++ (instancetype)configurationWithTraitCollection:(nullable UITraitCollection *)traitCollection;
+@property (nullable, nonatomic, readonly) NSLocale *locale;
+- (instancetype)configurationWithLocale:(nullable NSLocale *)locale;
++ (instancetype)configurationWithLocale:(nullable NSLocale *)locale;
 @end
 
 @interface UIImageSymbolConfiguration : UIImageConfiguration
@@ -74,6 +95,16 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 + (instancetype)configurationWithHierarchicalColor:(UIColor *)hierarchicalColor;
 + (instancetype)configurationWithPaletteColors:(NSArray<UIColor *> *)paletteColors;
 + (instancetype)configurationPreferringMulticolor;
++ (instancetype)configurationPreferringMonochrome;
++ (instancetype)configurationWithVariableValueMode:(UIImageSymbolVariableValueMode)variableValueMode;
++ (instancetype)configurationWithColorRenderingMode:(UIImageSymbolColorRenderingMode)mode;
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle;
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle scale:(UIImageSymbolScale)scale;
+- (instancetype)configurationWithoutTextStyle;
+- (instancetype)configurationWithoutScale;
+- (instancetype)configurationWithoutWeight;
+- (instancetype)configurationWithoutPointSizeAndWeight;
+- (BOOL)isEqualToConfiguration:(nullable UIImageSymbolConfiguration *)otherConfiguration;
 @end
 
 /* System symbols are drawn with Darling's replacement glyphs. */
@@ -93,7 +124,12 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 @end
 
 /* Variants of one image for different traits. */
-@interface UIImageAsset : NSObject
+@interface UIImageAsset : NSObject <NSSecureCoding>
+- (instancetype)init;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder;
+- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration;
+- (void)registerImage:(UIImage *)image withConfiguration:(UIImageConfiguration *)configuration;
+- (void)unregisterImageWithConfiguration:(UIImageConfiguration *)configuration;
 - (UIImage *)imageWithTraitCollection:(UITraitCollection *)traitCollection;
 - (void)registerImage:(UIImage *)image withTraitCollection:(UITraitCollection *)traitCollection;
 - (void)unregisterImageWithTraitCollection:(UITraitCollection *)traitCollection;
@@ -102,18 +138,6 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 @interface UIImageView (UISymbolConfiguration)
 @property (nullable, nonatomic, strong) UIImageSymbolConfiguration *preferredSymbolConfiguration;
 @end
-
-typedef NS_ENUM(NSInteger, UIImageSymbolColorRenderingMode) {
-	UIImageSymbolColorRenderingModeAutomatic = 0,
-	UIImageSymbolColorRenderingModeFlat = 1,
-	UIImageSymbolColorRenderingModeGradient = 2,
-};
-
-typedef NS_ENUM(NSInteger, UIImageSymbolVariableValueMode) {
-	UIImageSymbolVariableValueModeAutomatic = 0,
-	UIImageSymbolVariableValueModeColor = 1,
-	UIImageSymbolVariableValueModeDraw = 2,
-};
 
 NS_ASSUME_NONNULL_END
 
