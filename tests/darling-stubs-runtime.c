@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
+// CFLAGS: -I src/libdarlingstubs/include -L/usr/lib/darling -ldarlingstubs
 //
 // Exercises libdarlingstubs: rate limit, milestones, argument capture, exit counts, the on/off switch, the size cap,
 // logging from forked processes, a missing log directory and the Objective-C table. Each scenario runs in a child
 // process because the switch and the log file are fixed at a process's first stub call.
-// Guest: clang -I src/libdarlingstubs/include tests/darling-stubs-runtime.c -ldarlingstubs
+// Guest: clang with the CFLAGS above, from the source root.
 // Host (no prefix): add src/libdarlingstubs/stubs.c and -DDARLING_STUBS_ROOT='"<dir>"' with <dir>/private/{etc,var/log/darling-stubs}.
 #include <darling-stubs.h>
 #include <fcntl.h>
