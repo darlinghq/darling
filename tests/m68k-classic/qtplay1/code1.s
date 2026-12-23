@@ -183,6 +183,13 @@ main:
 
 	move.w #5,G_RECORD + R_STAGE(a5)
 	MCBEGIN
+	clr.w -(sp)			| MCGetMovie(mc) is MCGetIndMovie(mc, 0)
+	MCEND 2, 5
+	move.l (sp)+,d0
+	cmp.l G_MOVIE(a5),d0
+	bne 9f
+	move.w #1,G_RECORD + R_GETMOVIE(a5)
+9:	MCBEGIN
 	move.w #8,-(sp)			| mcActionPlay
 	move.l #0x00010000,-(sp)	| normal rate
 	MCEND 6, 9			| MCDoAction

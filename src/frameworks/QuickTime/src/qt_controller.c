@@ -1181,6 +1181,7 @@ static Boolean serves(SInt16 what)
     case kComponentVersionSelect:
     case kMCSetMovieSelect:
     case kMCRemoveMovieSelect:
+    case kMCGetIndMovieSelect:
     case kMCIsPlayerEventSelect:
     case kMCSetActionFilterSelect:
     case kMCDoActionSelect:
@@ -1269,6 +1270,8 @@ static ComponentResult controller_entry(ComponentParameters *params,
                           point_argument(a[2]));
     case kMCRemoveMovieSelect:
         return MCRemoveMovie(mc);
+    case kMCGetIndMovieSelect:
+        return (ComponentResult)MCGetIndMovie(mc, (short)a[0]);
     case kMCIsPlayerEventSelect:
         return MCIsPlayerEvent(mc, (const EventRecord *)a[0]);
     case kMCSetActionFilterSelect:

@@ -273,6 +273,8 @@ enum { MovieControllerComponentType = 'play' };
 enum {
     kMCSetMovieSelect = 2,
     kMCRemoveMovieSelect = 3,
+    /* MCGetMovie(mc) is MCGetIndMovie(mc, 0) */
+    kMCGetIndMovieSelect = 5,
     kMCIsPlayerEventSelect = 7,
     kMCSetActionFilterSelect = 8,
     kMCDoActionSelect = 9,

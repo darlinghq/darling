@@ -14,8 +14,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 92:
-    bad.append("the result record is %d bytes, not 92 (the application did not reach its end)" % len(data))
+if len(data) != 96:
+    bad.append("the result record is %d bytes, not 96 (the application did not reach its end)" % len(data))
 else:
     magic, stage, found, default, new, mc = struct.unpack(">4s5h", data[:14])
     visible = struct.unpack(">l", data[14:18])[0]
@@ -29,6 +29,7 @@ else:
     calls, args, idle = struct.unpack(">3h", data[72:78])
     scale = struct.unpack(">l", data[78:82])[0]
     before, filtered, old, removed, old_calls = struct.unpack(">5h", data[82:92])
+    got_movie = struct.unpack(">h", data[92:94])[0]
     want = [("magic", magic, b"QTP1"), ("last step", stage, 9), ("FindNextComponent", found, 1),
             ("OpenDefaultComponent", default, 1), ("NewMovieFromFile", new, 0), ("NewMovieController", mc, 1),
             ("MCGetVisible", visible, 1), ("bounds", bounds, (0, 0, 64, 64)), ("MCDoAction", play, 0),
@@ -38,7 +39,8 @@ else:
             ("the filter saw mcActionIdle", idle, 1), ("the filter's TimeRecord", scale, 600),
             ("volume after a suppressed set", filtered, before), ("volume with the older filter", old, before),
             ("calls of the older filter", old_calls, 1), ("volume with no filter", removed, 0x40),
-            ("the volume set differs from the first", before != 0x40, True)]
+            ("the volume set differs from the first", before != 0x40, True),
+            ("MCGetMovie", got_movie, 1)]
     bad += ["%s is %r, not %r" % (n, got, exp) for n, got, exp in want if got != exp]
 
     def colour(p):

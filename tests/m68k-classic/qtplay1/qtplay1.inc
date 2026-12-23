@@ -76,7 +76,8 @@
 	.set R_VOL_OLD, 86		| word: the same with the older filter
 	.set R_VOL_REMOVED, 88		| word: with no filter
 	.set R_OLD_CALLS, 90		| word: mcActionSetVolume seen by the older filter
-	.set RECORD_SIZE, 92
+	.set R_GETMOVIE, 92		| word: MCGetMovie gave the movie (1)
+	.set RECORD_SIZE, 96
 	.set FILTER_REFCON, 0x51544643
 	.set RECORD_MAGIC, 0x51545031
 	.set PB_SIZE, 128
