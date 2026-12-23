@@ -446,8 +446,14 @@ static OSStatus newBlockBuffer(CFAllocatorRef structureAllocator, size_t capacit
 	return kCMBlockBufferNoErr;
 }
 
+OSStatus CMBlockBufferCreateEmpty(CFAllocatorRef structureAllocator, uint32_t subBlockCapacity,
+	CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
+{
+	return newBlockBuffer(structureAllocator, subBlockCapacity, blockBufferOut);
+}
+
 /* On failure the buffer is unchanged and the memory block still belongs to the caller. */
-static OSStatus appendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
+OSStatus CMBlockBufferAppendMemoryBlock(CMBlockBufferRef theBuffer, void *memoryBlock, size_t blockLength,
 	CFAllocatorRef blockAllocator, const CMBlockBufferCustomBlockSource *customBlockSource, size_t offsetToData,
 	size_t dataLength, CMBlockBufferFlags flags)
 {
@@ -487,8 +493,99 @@ OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, v
 	OSStatus status = newBlockBuffer(structureAllocator, 1, blockBufferOut);
 	if (status != kCMBlockBufferNoErr)
 		return status;
-	status = appendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
+	status = CMBlockBufferAppendMemoryBlock(*blockBufferOut, memoryBlock, blockLength, blockAllocator,
 		customBlockSource, offsetToData, dataLength, flags);
+	if (status != kCMBlockBufferNoErr) {
+		CFRelease(*blockBufferOut);
+		*blockBufferOut = NULL;
+	}
+	return status;
+}
+
+/* Whether from is to, or reaches it through references. Appends keep the references free of cycles. */
+static Boolean refersTo(CMBlockBufferRef from, CMBlockBufferRef to)
+{
+	if (from == to)
+		return true;
+	CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
+	CFMutableArrayRef pending = CFArrayCreateMutable(NULL, 0, NULL);
+	CFArrayAppendValue(pending, from);
+	Boolean found = false;
+	while (!found && CFArrayGetCount(pending) > 0) {
+		CFIndex last = CFArrayGetCount(pending) - 1;
+		CMBlockBufferRef buffer = (CMBlockBufferRef)CFArrayGetValueAtIndex(pending, last);
+		CFArrayRemoveValueAtIndex(pending, last);
+		for (size_t i = 0; i < buffer->count && !found; i++) {
+			CMBlockBufferRef target = buffer->segments[i].target;
+			if (target == to) {
+				found = true;
+			} else if (target != NULL && !CFSetContainsValue(seen, target)) {
+				CFSetAddValue(seen, target);
+				CFArrayAppendValue(pending, target);
+			}
+		}
+	}
+	CFRelease(pending);
+	CFRelease(seen);
+	return found;
+}
+
+/* A dataLength of 0 takes what the target holds from offsetToData on, at the time of the call. Unless
+   told not to, the new segments target the buffers that own the memory, so that references to references
+   do not nest. On failure nothing is appended. */
+OSStatus CMBlockBufferAppendBufferReference(CMBlockBufferRef theBuffer, CMBlockBufferRef targetBBuf,
+	size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags)
+{
+	if (theBuffer == NULL || targetBBuf == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	size_t targetLength = targetBBuf->dataLength;
+	if ((flags & kCMBlockBufferPermitEmptyReferenceFlag) == 0) {
+		/* GUESS: which of these errors each case gets */
+		if (targetLength == 0)
+			return kCMBlockBufferEmptyBBufErr;
+		if (offsetToData >= targetLength)
+			return kCMBlockBufferBadOffsetParameterErr;
+		if (dataLength > targetLength - offsetToData)
+			return kCMBlockBufferBadLengthParameterErr;
+	}
+	size_t length = dataLength != 0 ? dataLength : offsetToData < targetLength ? targetLength - offsetToData : 0;
+	if (length > SIZE_MAX - offsetToData || length > SIZE_MAX - theBuffer->dataLength)
+		return kCMBlockBufferBadLengthParameterErr;
+	/* GUESS: a reference that would make a cycle, which would never be freed, is refused. Only the
+	   buffers that the new segments will target can close one. */
+	Boolean direct = (flags & kCMBlockBufferDontOptimizeDepthFlag) != 0 || length == 0;
+	if (direct && refersTo(targetBBuf, theBuffer))
+		return kCMBlockBufferBadPointerParameterErr;
+	size_t pieces = direct ? 1 : 0;
+	for (size_t done = 0; !direct && done < length; pieces++) {
+		struct blockPiece piece = pieceAt(targetBBuf, offsetToData + done, length - done);
+		if (refersTo(piece.buffer, theBuffer))
+			return kCMBlockBufferBadPointerParameterErr;
+		done += piece.length;
+	}
+	if (!reserveSegments(theBuffer, pieces))
+		return kCMBlockBufferStructureAllocationFailedErr;
+	if (direct) {
+		addSegment(theBuffer, (struct blockSegment){ .offset = offsetToData, .length = length, .target = targetBBuf });
+		return kCMBlockBufferNoErr;
+	}
+	for (size_t done = 0; done < length;) {
+		struct blockPiece piece = pieceAt(targetBBuf, offsetToData + done, length - done);
+		addSegment(theBuffer, (struct blockSegment){ .offset = piece.offset, .length = piece.length,
+			.target = piece.buffer });
+		done += piece.length;
+	}
+	return kCMBlockBufferNoErr;
+}
+
+OSStatus CMBlockBufferCreateWithBufferReference(CFAllocatorRef structureAllocator, CMBlockBufferRef bufferReference,
+	size_t offsetToData, size_t dataLength, CMBlockBufferFlags flags, CMBlockBufferRef *blockBufferOut)
+{
+	OSStatus status = newBlockBuffer(structureAllocator, 1, blockBufferOut);
+	if (status != kCMBlockBufferNoErr)
+		return status;
+	/* GUESS: a dataLength of 0 means the rest of the data, as documented for appending a reference */
+	status = CMBlockBufferAppendBufferReference(*blockBufferOut, bufferReference, offsetToData, dataLength, flags);
 	if (status != kCMBlockBufferNoErr) {
 		CFRelease(*blockBufferOut);
 		*blockBufferOut = NULL;
@@ -498,7 +595,10 @@ OSStatus CMBlockBufferCreateWithMemoryBlock(CFAllocatorRef structureAllocator, v
 
 OSStatus CMBlockBufferAssureBlockMemory(CMBlockBufferRef theBuffer)
 {
-	return theBuffer == NULL ? kCMBlockBufferBadPointerParameterErr : assureMemory(theBuffer);
+	if (theBuffer == NULL)
+		return kCMBlockBufferBadPointerParameterErr;
+	/* documented to fail on an empty buffer; GUESS: with this error */
+	return theBuffer->count == 0 ? kCMBlockBufferEmptyBBufErr : assureMemory(theBuffer);
 }
 
 size_t CMBlockBufferGetDataLength(CMBlockBufferRef theBuffer) { return theBuffer ? theBuffer->dataLength : 0; }
@@ -792,13 +892,8 @@ CFArrayRef CMSampleBufferGetSampleAttachmentsArray(CMSampleBufferRef sbuf, Boole
 	return sbuf->attachments;
 }
 
-static void releaseParentBlock(void *refcon, void *doomedMemoryBlock, size_t sizeInBytes)
-{
-	CFRelease((CMBlockBufferRef)refcon);
-}
-
-/* Each sample in turn, as a sample buffer of its own sharing the data; its block keeps the parent's
-   block alive. */
+/* Each sample in turn, as a sample buffer of its own sharing the data through a block buffer that
+   refers to the parent's. */
 OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 	OSStatus (*callback)(CMSampleBufferRef sampleBuffer, CMItemCount index, void *refcon), void *refcon)
 {
@@ -819,19 +914,13 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 			if (CMTIME_IS_VALID(timing.decodeTimeStamp))
 				timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
 		}
-		char *data = NULL;
 		CMBlockBufferRef block = NULL;
 		OSStatus status = noErr;
 		size_t dataLength = CMBlockBufferGetDataLength(sbuf->dataBuffer);
 		if (size == 0 && offset < dataLength)
 			status = newBlockBuffer(NULL, 0, &block);	// a sample without bytes gets an empty data buffer
-		else if (sbuf->dataBuffer != NULL && CMBlockBufferGetDataPointer(sbuf->dataBuffer, offset, NULL, NULL, &data) == noErr) {
-			CMBlockBufferCustomBlockSource source = { kCMBlockBufferCustomBlockSourceVersion, NULL, releaseParentBlock,
-				(void *)CFRetain(sbuf->dataBuffer) };
-			status = CMBlockBufferCreateWithMemoryBlock(NULL, data, size, NULL, &source, 0, size, 0, &block);
-			if (status != noErr)
-				CFRelease(sbuf->dataBuffer);
-		}
+		else if (offset < dataLength && size <= dataLength - offset)
+			status = CMBlockBufferCreateWithBufferReference(NULL, sbuf->dataBuffer, offset, size, 0, &block);
 		CMSampleBufferRef sample = NULL;
 		if (status == noErr)
 			status = CMSampleBufferCreate(NULL, block, true, NULL, NULL, sbuf->formatDescription, 1, 1, &timing, 1,

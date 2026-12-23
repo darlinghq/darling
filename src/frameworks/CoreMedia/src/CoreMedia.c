@@ -549,28 +549,8 @@ void* CMBlockBufferAccessDataBytes(void) {
     return NULL;
 }
 
-void* CMBlockBufferAppendBufferReference(void) {
-    if (verbose) puts("STUB: CMBlockBufferAppendBufferReference called");
-    return NULL;
-}
-
-void* CMBlockBufferAppendMemoryBlock(void) {
-    if (verbose) puts("STUB: CMBlockBufferAppendMemoryBlock called");
-    return NULL;
-}
-
 void* CMBlockBufferCreateContiguous(void) {
     if (verbose) puts("STUB: CMBlockBufferCreateContiguous called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateEmpty(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateEmpty called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateWithBufferReference(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateWithBufferReference called");
     return NULL;
 }
 
