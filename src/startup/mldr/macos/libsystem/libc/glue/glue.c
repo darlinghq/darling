@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <time.h>
 #include <sys/ioctl.h>
 #include "libc.h"
 #include "stdio_impl.h"
@@ -146,4 +147,45 @@ int isatty(int fd)
 }
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
+
+unsigned int arc4random(void)
+{
+	unsigned int v = 0;
+	if (getentropy_(&v, sizeof v) != 0) die("libSystem: getentropy failed\n");
+	return v;
+}
+
+// Explicit Darwin clock IDs because glue.c compiles against musl headers (Linux CLOCK_MONOTONIC is 1).
+enum { LS_CLOCK_REALTIME = 0, LS_CLOCK_MONOTONIC_RAW = 4, LS_CLOCK_MONOTONIC = 6 };
+struct ls_timeval { long tv_sec; int tv_usec; int pad; };
+extern int gettimeofday(struct ls_timeval *, void *);
+
+int clock_gettime(int clk_id, struct timespec *tp)
+{
+	if (!tp) {
+		*__error() = EFAULT;
+		return -1;
+	}
+	if (clk_id == LS_CLOCK_REALTIME) {
+		struct ls_timeval tv;
+		if (gettimeofday(&tv, 0) != 0) return -1;
+		tp->tv_sec = tv.tv_sec;
+		tp->tv_nsec = (long)tv.tv_usec * 1000L;
+		return 0;
+	}
+	if (clk_id == LS_CLOCK_MONOTONIC || clk_id == LS_CLOCK_MONOTONIC_RAW) {
+		uint64_t freq = 0, ticks = 0;
+		__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+		__asm__ volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(ticks));
+		if (freq == 0) {
+			*__error() = ENOSYS;
+			return -1;
+		}
+		tp->tv_sec = (time_t)(ticks / freq);
+		tp->tv_nsec = (long)(((ticks % freq) * 1000000000ULL) / freq);
+		return 0;
+	}
+	*__error() = EINVAL;
+	return -1;
+}
 

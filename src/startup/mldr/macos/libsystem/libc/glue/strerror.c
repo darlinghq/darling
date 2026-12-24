@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // strerror for the Darwin errno numbers 0 to 107. Own wording; the texts in strerror_kept.tsv are the common POSIX phrases (see PROVENANCE.md).
 // Fixed-width rows, not a pointer table: pointers would need rebase opcodes.
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 
 #define WIDTH 48
 
@@ -122,4 +124,22 @@ char *strerror(int e)
 	if (e >= 0 && e < (int)(sizeof table / sizeof *table)) return (char *)table[e];
 	snprintf(unknown, sizeof unknown, "Unknown error: %d", e);
 	return unknown;
+}
+
+int strerror_r(int e, char *buf, size_t buflen)
+{
+	if (!buf || buflen == 0) return ERANGE;
+	if (e >= 0 && e < (int)(sizeof table / sizeof *table)) {
+		size_t len = strlen(table[e]);
+		if (len >= buflen) {
+			memcpy(buf, table[e], buflen - 1);
+			buf[buflen - 1] = '\0';
+			return ERANGE;
+		}
+		memcpy(buf, table[e], len + 1);
+		return 0;
+	}
+	int n = snprintf(buf, buflen, "Unknown error: %d", e);
+	if (n < 0 || (size_t)n >= buflen) return ERANGE;
+	return EINVAL;
 }
