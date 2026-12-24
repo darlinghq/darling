@@ -52,7 +52,7 @@
 }
 @end
 
-static char kScriptNamesKey;    // class -> selector name -> script name
+static char kScriptNamesKey;    // class -> selector name -> method name the client listed
 static char kKeyNamesKey;       // class -> exported keys
 
 @implementation WKRClientStub
@@ -62,6 +62,7 @@ static char kKeyNamesKey;       // class -> exported keys
     [host _releaseClientHandle:handle references:references];
 }
 
+// The names the client listed for a method are in selector form, as WebKit compares them (WKRScript.m).
 + (NSString *)webScriptNameForSelector:(SEL)selector
 {
     return objc_getAssociatedObject(self, &kScriptNamesKey)[NSStringFromSelector(selector)];
@@ -70,6 +71,13 @@ static char kKeyNamesKey;       // class -> exported keys
 + (BOOL)isSelectorExcludedFromWebScript:(SEL)selector
 {
     return [self webScriptNameForSelector:selector] == nil;
+}
+
+// Only the keys the client listed; WebKit's default for any class excludes every key.
++ (BOOL)isKeyExcludedFromWebScript:(const char *)name
+{
+    NSString *key = name ? [NSString stringWithUTF8String:name] : nil;
+    return key == nil || ![objc_getAssociatedObject(self, &kKeyNamesKey) containsObject:key];
 }
 
 - (NSArray *)attributeKeys

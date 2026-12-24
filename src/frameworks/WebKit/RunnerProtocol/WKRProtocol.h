@@ -341,7 +341,7 @@ enum {
 	// client -> runner. Body: u32 handle, u32 references given back.
 	WKR_MSG_SCRIPT_RELEASE = WKR_MSG_SCRIPT_FIRST + 0x01,
 	// runner -> client (sync): a script uses an object of the client. Body: u32 operation
-	// (WKR_CLIENT_*), u32 handle, string script name (or key), u32 value count, then the values.
+	// (WKR_CLIENT_*), u32 handle, string method name (WKRValue.h) or key, u32 value count, then the values.
 	// Reply fields: string exception to raise (null for none), one value.
 	WKR_MSG_SCRIPT_CLIENT_CALL = WKR_MSG_SCRIPT_FIRST + 0x02,
 	// runner -> client. Body: u32 handle, u32 references given back.
