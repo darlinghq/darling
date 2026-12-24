@@ -37,6 +37,23 @@ static NSString *stringFromReader(WKRReader *r)
     return string;
 }
 
+// Closes the views, so that WebKit writes what it keeps on disk, and quits as an application does
+// (posting the termination notifications).
+static void quit(void)
+{
+    static BOOL quitting;
+    if (quitting) {
+        return;
+    }
+    quitting = YES;
+    for (WKRHostedView *view in gViews.allValues) {
+        [view close];
+    }
+    [gViews removeAllObjects];
+    [NSApp terminate:nil];
+    exit(0);
+}
+
 static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
 {
     WKRReader *r = &message->body;
@@ -73,7 +90,8 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
             return;
         }
         case WKR_MSG_GOODBYE:
-            exit(0);
+            quit();
+            return;
         case WKR_MSG_VIEW_CREATE:
             handleViewCreate(channel, message);
             return;
@@ -103,7 +121,9 @@ static void handleDisconnect(WKRChannel *channel, void *context)
 {
     (void)channel;
     (void)context;
-    exit(0);
+    @autoreleasepool {
+        quit();
+    }
 }
 
 int main(int argc, const char *argv[])

@@ -23,6 +23,24 @@
 // This header is shared by both ends and is compiled by clang (i386, x86_64, arm64) and by the
 // GCC of the ppc toolchain: plain C, no C11, no compiler builtins.
 //
+// Message ID ranges (the offset from WKR_MSG_BASE). Each work package of the design
+// (vd-upstream/handover/webkit-oop-design.md, section 14) adds its messages only inside its own
+// block of the enum below, so that they do not collide:
+//
+//   0x001-0x0FF  connection                                  WP-A
+//   0x100-0x1FF  views and display                           WP-A
+//   0x200-0x27F  loading and navigation                      WP-B (WP-C uses these too)
+//   0x280-0x2FF  loading and navigation, WKWebView only      WP-C
+//   0x300-0x37F  delegate questions, WebView                 WP-B
+//   0x380-0x3FF  delegate questions, WKWebView               WP-C
+//   0x400-0x4FF  input, focus, cursor, IME                   WP-D
+//   0x500-0x5FF  JavaScript, script objects, DOM handles     WP-E
+//   0x600-0x67F  preferences, cookies, data: WebView         WP-B
+//   0x680-0x6FF  preferences, cookies, data: WKWebView       WP-C
+//   0x700-0x7FF  ppc, HIWebView                              WP-F
+//   0x800-0x8FF  test support                                WP-G
+//   0x900-0xFFF  unassigned
+//
 // Transport: Mach messages, one receive right at each end (see WKRChannel.h).
 //
 // Wire format. The Mach header, the descriptors (ports, out-of-line memory) and the trailer are
@@ -121,20 +139,27 @@ enum {
 	WKR_MSG_VIEW_DESTROY = WKR_MSG_BASE + 0x102,
 	// client -> runner. Body: f64 width, f64 height, f64 backing scale.
 	WKR_MSG_VIEW_RESIZE = WKR_MSG_BASE + 0x103,
-	// runner -> client, with one port descriptor: a memory entry (read-only) of the frame
-	// buffer, to be mapped with vm_map. Replaces the previous buffer of the view.
-	// Body: u32 surface ID, u32 pixel width, u32 pixel height, u32 stride, u64 byte size,
-	// f64 backing scale.
+	// runner -> client, with one port descriptor: a memory entry (read-only) of the view's two
+	// frame buffers, to be mapped with vm_map. Buffer 1 starts `buffer distance` bytes after
+	// buffer 0. Replaces the view's previous surface, which the client keeps showing until the
+	// first frame of the new one.
+	// Body: u32 surface ID, u32 pixel width, u32 pixel height, u32 stride, u64 byte size of the
+	// whole region, f64 backing scale, u64 buffer distance.
 	WKR_MSG_SURFACE = WKR_MSG_BASE + 0x104,
-	// runner -> client: the buffer holds a new frame. Body: u32 surface ID, u32 frame serial,
-	// rect damage. The runner does not write to the buffer again until it gets the ack.
+	// runner -> client: the named buffer holds a new frame. Body: u32 surface ID, u32 frame serial,
+	// rect damage (in view points), u32 buffer index (0 or 1).
 	WKR_MSG_FRAME_READY = WKR_MSG_BASE + 0x105,
-	// client -> runner: the frame was drawn and the buffer may be reused. Body: u32 surface ID,
-	// u32 frame serial.
+	// client -> runner: the client shows the frame's buffer now and no longer reads the other one,
+	// which the runner may write. Until the ack the runner writes neither.
+	// Body: u32 surface ID, u32 frame serial.
 	WKR_MSG_FRAME_ACK = WKR_MSG_BASE + 0x106,
-	// client -> runner: the view was shown or hidden, or its window became key or not.
+	// client -> runner: the view was shown or hidden, or its window became key or not. A hidden
+	// view is drawn at a low rate only.
 	// Body: u32 visible, u32 window key, u32 window active.
 	WKR_MSG_VIEW_STATE = WKR_MSG_BASE + 0x107,
+	// client -> runner: -[WebView setDrawsBackground:]. Without a background the frames are
+	// transparent where the page paints nothing. Body: u32 draws background.
+	WKR_MSG_VIEW_DRAWS_BACKGROUND = WKR_MSG_BASE + 0x108,
 
 	// --- loading and navigation (0x575202xx), WP-B / WP-C -----------------------------------
 	// client -> runner. Body: u32 navigation ID (client chosen), string URL, string HTTP method
@@ -168,14 +193,27 @@ enum {
 	// Body: u32 can go back, u32 can go forward.
 	WKR_MSG_BACK_FORWARD_STATE = WKR_MSG_BASE + 0x227,
 
-	// runner -> client (sync) policy and UI delegate questions: WP-B / WP-C, 0x575203xx.
+	// --- WP-C: loading, WKWebView only (0x57520280-0x575202FF) -----------------------------
+
+	// --- WP-B: runner -> client (sync) delegate questions of WebView (0x57520300-0x5752037F)
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,
-	// input, focus, cursor, IME: WP-D, 0x575204xx.
+
+	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
+
+	// --- WP-D: input, focus, cursor, IME (0x575204xx) ---------------------------------------
 	WKR_MSG_INPUT_FIRST = WKR_MSG_BASE + 0x400,
-	// JavaScript, script objects, DOM handles: WP-E, 0x575205xx.
+
+	// --- WP-E: JavaScript, script objects, DOM handles (0x575205xx) -------------------------
 	WKR_MSG_SCRIPT_FIRST = WKR_MSG_BASE + 0x500,
-	// preferences, cookies, data stores: WP-B / WP-C, 0x575206xx.
+
+	// --- WP-B: preferences, cookies, data of WebView (0x57520600-0x5752067F) ----------------
 	WKR_MSG_SETTINGS_FIRST = WKR_MSG_BASE + 0x600,
+
+	// --- WP-C: preferences, data stores of WKWebView (0x57520680-0x575206FF) ----------------
+
+	// --- WP-F: ppc, HIWebView (0x575207xx) --------------------------------------------------
+
+	// --- WP-G: test support (0x575208xx) ----------------------------------------------------
 
 	WKR_MSG_LAST = WKR_MSG_BASE + 0xFFF
 };
