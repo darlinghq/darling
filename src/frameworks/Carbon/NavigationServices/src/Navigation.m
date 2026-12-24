@@ -51,6 +51,7 @@
 #include <sys/xattr.h>
 #include <stdlib.h>
 #include <string.h>
+#include "darling-ustring.h"
 
 // What of the file panel is used. The class is looked up by name once the application framework is loaded
 @interface NSObject (NavigationServicesFilePanel)
@@ -996,7 +997,7 @@ static NSString* titleOfControl(ControlRef control)
 
 			// added to the menu itself: a pop-up button would move an item of the same title
 			CopyMenuItemTextAsCFString(menu, i, &text);
-			[view addItemWithTitle: [NSString stringWithFormat: @"\u2063%d", i]];
+			[view addItemWithTitle: [NSString stringWithFormat: DARLING_USTR("\u2063%d"), i]];
 			[[view lastItem] setTitle: text ? (NSString*) text : @""];
 			if (text)
 				CFRelease(text);
@@ -1299,21 +1300,21 @@ static void performAlert(struct __NavDialog* dialog)
 		NSString* before = dialog->saveAction == kNavSaveChangesQuittingApplication ? @"quitting"
 			: (dialog->saveAction == kNavSaveChangesClosingDocument ? @"closing" : nil);
 		NSString* document = dialog->saveFileName
-			? [NSString stringWithFormat: @"the document \u201c%@\u201d", (NSString*) dialog->saveFileName] : @"this document";
+			? [NSString stringWithFormat: DARLING_USTR("the document \u201c%@\u201d"), (NSString*) dialog->saveFileName] : @"this document";
 
 		text = [NSString stringWithFormat: @"Do you want to save the changes to %@%@?", document,
 			before ? [@" before " stringByAppendingString: before] : @""];
-		detail = @"Your changes will be lost if you don\u2019t save them.";
+		detail = DARLING_USTR("Your changes will be lost if you don\u2019t save them.");
 		if (!action)
 			action = @"Save";
 		first = kNavUserActionSaveChanges;
-		third = @"Don\u2019t Save";
+		third = DARLING_USTR("Don\u2019t Save");
 		last = kNavUserActionDontSaveChanges;
 	}
 	else if (dialog->kind == kNavAskDiscardChangesKind)
 	{
 		text = dialog->saveFileName
-			? [NSString stringWithFormat: @"Discard the changes to \u201c%@\u201d?", (NSString*) dialog->saveFileName]
+			? [NSString stringWithFormat: DARLING_USTR("Discard the changes to \u201c%@\u201d?"), (NSString*) dialog->saveFileName]
 			: @"Discard your changes?";
 		if (!action)
 			action = @"Discard Changes";
@@ -1324,7 +1325,7 @@ static void performAlert(struct __NavDialog* dialog)
 		text = [NSString stringWithFormat: @"You have %lu documents with unsaved changes. Do you want to review them?",
 			(unsigned long) dialog->documentCount];
 		if (!action)
-			action = @"Review Changes\u2026";
+			action = DARLING_USTR("Review Changes\u2026");
 		first = kNavUserActionReviewDocuments;
 		third = @"Discard Changes";
 		last = kNavUserActionDiscardDocuments;

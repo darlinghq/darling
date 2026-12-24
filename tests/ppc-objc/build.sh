@@ -12,6 +12,8 @@
 # Run it in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>` logs and prints "hello from ppc, 42", then
 # "PASS", and exits with 0. <output>-attributedstring (attributedstring.m, which also builds for the other architectures) checks
 # that the string of a mutable attributed string stays valid while it changes, and prints a line for each check and "PASS".
+# <output>-ustring (ustring.m, which also builds for the other architectures) checks the non-ASCII constant strings of
+# src/include/darling-ustring.h the same way.
 set -e
 B=$(realpath "$1")
 TC=$2
@@ -38,7 +40,7 @@ build() {
 		-I"$B/src/external/foundation/ppc-mirror/foundation/include" \
 		-I"$B/src/external/corefoundation/ppc-mirror/corefoundation/include" \
 		-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
-		-I"$S/framework-include" \
+		-I"$S/framework-include" -I"$S/src/include" \
 		-c "$1" -o "$W/test.o"
 	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$2" "$B/src/external/csu/ppc/crt1.10.5.o" \
 		"$W/test.o" $HELPERS -F"$ROOT/System/Library/Frameworks" -framework Foundation -framework CoreFoundation -lobjc -lSystem \
@@ -46,3 +48,4 @@ build() {
 }
 build "$HERE/hello.m" "$OUT"
 build "$HERE/attributedstring.m" "$OUT-attributedstring"
+build "$HERE/ustring.m" "$OUT-ustring"
