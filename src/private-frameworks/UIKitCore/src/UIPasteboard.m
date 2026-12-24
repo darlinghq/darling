@@ -18,6 +18,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
 
+/* UIPasteboard+ItemProviders.m */
+@interface UIPasteboard (UIKitPendingItemProviders)
+- (NSArray<NSArray<NSString *> *> *)_pendingItemTypes;
+@end
+
 /* The type identifiers of plain text and URLs (public UTIs). */
 static NSString *const plainTextType = @"public.utf8-plain-text";
 
@@ -129,12 +134,19 @@ static NSString *const urlType = @"public.url";
 
 - (NSInteger)numberOfItems
 {
-    return (NSInteger)[[_pasteboard items] count];
+    NSArray *pending = [self _pendingItemTypes];
+    return (NSInteger)[pending ?: [_pasteboard items] count];
 }
 
 - (NSArray *)pasteboardTypes
 {
-    return [_pasteboard types];
+    NSArray *pending = [self _pendingItemTypes];
+    if (pending == nil)
+        return [_pasteboard types];
+    NSMutableOrderedSet *types = [NSMutableOrderedSet orderedSet];
+    for (NSArray *itemTypes in pending)
+        [types addObjectsFromArray:itemTypes];
+    return [types array];
 }
 
 - (BOOL)containsPasteboardTypes:(NSArray *)types
@@ -411,30 +423,53 @@ static UIColor *colorFromData(NSData *data)
     return result;
 }
 
-- (NSArray *)pasteboardTypesForItemSet:(NSIndexSet *)set
+/* The types of each item, including the items of item providers whose data
+ * is still loading. */
+- (NSArray<NSArray *> *)_itemTypes
 {
+    NSArray *pending = [self _pendingItemTypes];
+    if (pending != nil)
+        return pending;
     NSMutableArray *result = [NSMutableArray array];
-    for (NSDictionary *item in [self _itemsInSet:set])
+    for (NSDictionary *item in [_pasteboard items])
         [result addObject:[item allKeys]];
     return result;
 }
 
+- (NSArray<NSArray *> *)_itemTypesInSet:(NSIndexSet *)set
+{
+    NSArray *all = [self _itemTypes];
+    if (set == nil)
+        return all;
+    NSMutableArray *result = [NSMutableArray array];
+    [set enumerateIndexesUsingBlock:^(NSUInteger i, BOOL *stop) {
+        if (i < [all count])
+            [result addObject:all[i]];
+    }];
+    return result;
+}
+
+- (NSArray *)pasteboardTypesForItemSet:(NSIndexSet *)set
+{
+    return [self _itemTypesInSet:set];
+}
+
 - (NSIndexSet *)itemSetWithPasteboardTypes:(NSArray *)types
 {
-    NSArray *items = [_pasteboard items];
+    NSArray *all = [self _itemTypes];
     NSMutableIndexSet *result = [NSMutableIndexSet indexSet];
-    for (NSUInteger i = 0; i < [items count]; i++)
+    for (NSUInteger i = 0; i < [all count]; i++)
         for (NSString *type in types)
-            if (items[i][type] != nil)
+            if ([all[i] containsObject:type])
                 [result addIndex:i];
     return result;
 }
 
 - (BOOL)containsPasteboardTypes:(NSArray *)types inItemSet:(NSIndexSet *)set
 {
-    for (NSDictionary *item in [self _itemsInSet:set])
+    for (NSArray *itemTypes in [self _itemTypesInSet:set])
         for (NSString *type in types)
-            if (item[type] != nil)
+            if ([itemTypes containsObject:type])
                 return YES;
     return NO;
 }
