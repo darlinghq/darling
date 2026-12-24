@@ -374,6 +374,9 @@ class HeaderIndex:
             decls.append(toks)
         for toks in decls:  # after every typedef of this file is known
             items = top_level(toks)
+            # an Objective-C property is not a C function, also where a macro in front of it shares its chunk
+            if any(a == ("tok", "@") and b[1] == "property" for a, b in zip(items, items[1:])):
+                continue
             groups = [(k, it) for k, it in enumerate(items) if it[0] == "group"]
             decl = None
             for k, it in groups:
