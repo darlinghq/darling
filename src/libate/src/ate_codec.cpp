@@ -39,7 +39,9 @@
 namespace ate {
 namespace {
 
-constexpr uint64_t kKnownFlags = 0x7f;
+/* at_flags_srgb_linear_texels is for decompression only, at_flags_weight_channels_equally for compression only */
+constexpr uint64_t kCompressFlags = 0x5f;
+constexpr uint64_t kDecompressFlags = 0x3f;
 
 enum class Depth { U8, U16, F16 };
 
@@ -134,6 +136,25 @@ uint16_t floatToHalf(float value)
 	return (uint16_t) (sign | ((magnitude + 0xfff + ((magnitude >> 13) & 1)) >> 13));
 }
 
+/* A UNORM16 result of the ASTC decoder as the FP16 value the specification gives: c / 65536 with the low
+ * bits cut off, and 1 for 0xFFFF.
+ *
+ * QUIRK: the results below 4, which FP16 can only hold as subnormals, come out as 0. Evidence: black-box
+ * observation of libate on macOS 26.7.3 (x86_64), tier 2. Test: test_output_rounding in
+ * tests/test_ate_codec.cpp. */
+float truncatedUnorm16(uint16_t c)
+{
+	float value = c == 0xFFFF ? 1.0f : c / 65536.0f;
+	uint32_t bits;
+
+	if (c < 4)
+		return 0;
+	memcpy(&bits, &value, 4);
+	bits &= ~0x1fffu;
+	memcpy(&value, &bits, 4);
+	return value;
+}
+
 /* NaN gives 0 */
 float unit(float v)
 {
@@ -171,13 +192,20 @@ void readTexel(const uint8_t *p, const TexelLayout &layout, float out[4])
 	}
 }
 
-/* Luminance formats take the red channel */
+// QUIRK: a luminance output holds the Rec. 709 luminance of the decoded colour, not one of its channels. The
+// header does not give the conversion. Evidence: black-box observation of libate on macOS 26.7.3 (x86_64) and
+// 27.3 (arm64), tier 2. Test: test_luminance_outputs in tests/test_ate_codec.cpp.
+float luminance(const float px[4])
+{
+	return 0.2126f * px[0] + 0.7152f * px[1] + 0.0722f * px[2];
+}
+
 void writeTexel(uint8_t *p, const TexelLayout &layout, const float in[4])
 {
 	float c[4];
 
 	if (layout.channels < 4) {
-		c[0] = in[0];
+		c[0] = luminance(in);
 		c[1] = in[3];
 	} else {
 		c[0] = in[layout.bgr ? 2 : 0];
@@ -237,30 +265,47 @@ float srgbToLinear(float v)
 	return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f);
 }
 
-/* The bytes an image of `rows` rows and `slices` slices needs, or false when
- * the strides are too small or the size does not fit */
-bool checkExtent(size_t tightRow, size_t rows, size_t slices, size_t rowBytes, size_t sliceBytes)
+/* The strides of an image of `rows` rows and `slices` slices are used as given. The header states no rule
+ * for the ones that are refused.
+ *
+ * QUIRK: which strides are refused. A texel rowBytes or sliceBytes of 0 is used as it is (every row or slice
+ * then starts at the same address), except the sliceBytes of a destination; block rows are not required to be
+ * multiples of 16 bytes when blocks are only read, and the block sliceBytes is not examined then. Evidence:
+ * black-box observation of libate on macOS 26.7.3 (x86_64) and 27.3 (arm64), tier 2.
+ * Test: test_strides in tests/test_ate_codec.cpp. */
+bool texelStridesValid(size_t tightRow, size_t rows, size_t slices, size_t rowBytes, size_t sliceBytes,
+	bool destination)
 {
-	size_t slice, last;
+	size_t offset;
 
-	if (rows > 1 && rowBytes < tightRow)
+	if (rows > 1 && rowBytes && rowBytes < tightRow)
 		return false;
-	if (__builtin_mul_overflow(rows - 1, rowBytes, &slice) || __builtin_add_overflow(slice, tightRow, &slice))
+	if (slices > 1 && (sliceBytes ? sliceBytes < rowBytes : destination))
 		return false;
-	if (slices > 1) {
-		if (sliceBytes < slice)
-			return false;
-		if (__builtin_mul_overflow(slices - 1, sliceBytes, &last) || __builtin_add_overflow(last, slice, &last))
-			return false;
-	}
-	return true;
+	return !__builtin_mul_overflow(rows - 1, rowBytes, &offset) &&
+		!__builtin_mul_overflow(slices - 1, sliceBytes, &offset);
+}
+
+bool blockStridesValid(at_size_t counts, size_t rowBytes, size_t sliceBytes, bool destination)
+{
+	size_t slice, offset;
+
+	if (counts.y > 1 && rowBytes < counts.x * kBlockBytes)
+		return false;
+	if (__builtin_mul_overflow((size_t) counts.y - 1, rowBytes, &slice) ||
+	    __builtin_add_overflow(slice, counts.x * kBlockBytes, &slice) ||
+	    __builtin_mul_overflow((size_t) counts.z - 1, sliceBytes, &offset))
+		return false;
+	if (!destination)
+		return true;
+	return !(rowBytes % kBlockBytes) && !(sliceBytes % kBlockBytes) && (counts.z == 1 || sliceBytes >= slice);
 }
 
 /* The common checks of the two directions; false leaves *why set */
 bool checkRegions(const Codec &codec, const TexelLayout &layout, const at_block_buffer_t *blocks,
-	const at_texel_region_t *texels, at_size_t *counts, const char **why)
+	const at_texel_region_t *texels, bool compressing, at_size_t *counts, const char **why)
 {
-	size_t tight, total;
+	size_t total;
 
 	if (!blocks || !texels || !blocks->blocks || !texels->texels) {
 		*why = "NULL pointer";
@@ -278,13 +323,12 @@ bool checkRegions(const Codec &codec, const TexelLayout &layout, const at_block_
 		*why = "region too large";
 		return false;
 	}
-	tight = (size_t) size.x * bytesPerTexel(layout);
-	if (!checkExtent(tight, size.y, size.z, texels->rowBytes, texels->sliceBytes)) {
-		*why = "texel rowBytes or sliceBytes too small";
+	if (!texelStridesValid((size_t) size.x * bytesPerTexel(layout), size.y, size.z, texels->rowBytes,
+	        texels->sliceBytes, !compressing)) {
+		*why = "texel rowBytes or sliceBytes invalid";
 		return false;
 	}
-	if (blocks->rowBytes % kBlockBytes || (size.z > 1 && blocks->sliceBytes % kBlockBytes) ||
-	    !checkExtent(counts->x * kBlockBytes, counts->y, counts->z, blocks->rowBytes, blocks->sliceBytes)) {
+	if (!blockStridesValid(*counts, blocks->rowBytes, blocks->sliceBytes, compressing)) {
 		*why = "block rowBytes or sliceBytes invalid";
 		return false;
 	}
@@ -301,6 +345,18 @@ uint8_t *texelRow(const at_texel_region_t *region, uint32_t y, uint32_t z, at_fl
 uint8_t *blockRow(const at_block_buffer_t *buffer, uint32_t y, uint32_t z)
 {
 	return (uint8_t *) buffer->blocks + (size_t) z * buffer->sliceBytes + (size_t) y * buffer->rowBytes;
+}
+
+// QUIRK: a void-extent block is a constant colour whatever its reserved bits 10 and 11 and its extent
+// coordinates hold, which the ASTC specification calls illegal for some values (DTC_COMPAT does the same in
+// libtexturecodec). Evidence: black-box observation of libate on macOS 26.7.3 (x86_64), LDR and HDR block
+// formats, tier 2. Test: test_void_extent in tests/test_ate_codec.cpp.
+void canonicalizeVoidExtent(uint8_t *block)
+{
+	if (block[0] != 0xfc || !(block[1] & 1))
+		return;
+	block[1] |= 0xfc; /* bit 9, which says HDR, is kept */
+	memset(block + 2, 0xff, 6);
 }
 
 struct CompressJob {
@@ -429,6 +485,40 @@ out:
 	return result;
 }
 
+/* Decodes single HDR blocks to FP16 with astc-encoder; its context is made on first use */
+struct HdrBlockDecoder {
+	uint32_t width, height;
+	astcenc_context *context = nullptr;
+
+	HdrBlockDecoder(uint32_t w, uint32_t h) : width(w), height(h) {}
+	~HdrBlockDecoder()
+	{
+		if (context)
+			astcenc_context_free(context);
+	}
+
+	bool decode(const uint8_t *block, uint16_t *out)
+	{
+		const astcenc_swizzle swizzle = {ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A};
+		void *slice = out;
+		astcenc_image image = {width, height, 1, ASTCENC_TYPE_F16, &slice};
+
+		if (!context) {
+			astcenc_config config;
+			if (astcenc_config_init(ASTCENC_PRF_HDR, width, height, 1, ASTCENC_PRE_FASTEST,
+			        ASTCENC_FLG_DECOMPRESS_ONLY, &config) != ASTCENC_SUCCESS ||
+			    astcenc_context_alloc(&config, 1, &context, nullptr) != ASTCENC_SUCCESS)
+				return false;
+		}
+		uint8_t copy[kBlockBytes];
+		memcpy(copy, block, kBlockBytes);
+		canonicalizeVoidExtent(copy);
+		astcenc_error status = astcenc_decompress_image(context, copy, kBlockBytes, &image, &swizzle, 0);
+		astcenc_decompress_reset(context);
+		return status == ASTCENC_SUCCESS;
+	}
+};
+
 } // namespace
 
 bool init(Codec *codec, at_texel_format_t texelType, at_alpha_t texelAlpha,
@@ -436,15 +526,13 @@ bool init(Codec *codec, at_texel_format_t texelType, at_alpha_t texelAlpha,
 {
 	TexelLayout layout;
 
+	// QUIRK: any alpha type is taken for a texel format without alpha (the header asks for at_alpha_opaque), and
+	// an HDR block format gives an encoder with any texel format; using it with integer texels fails later.
+	// Evidence: black-box observation of libate on macOS 26.7.3 (x86_64) and 27.3 (arm64), tier 2.
+	// Test: test_creation in tests/test_ate_codec.cpp.
 	if (!texelLayout(texelType, &layout) || texelAlpha >= at_alpha_count || blockAlpha >= at_alpha_count)
 		return false;
-	/* A format without alpha must be declared opaque */
-	if (layout.channels == 1 && texelAlpha != at_alpha_opaque)
-		return false;
 	if (!astcFormat(blockType, &codec->blockWidth, &codec->blockHeight, &codec->hdr))
-		return false;
-	/* HDR block formats go with float texels */
-	if (codec->hdr && layout.depth != Depth::F16)
 		return false;
 	codec->texelFormat = texelType;
 	codec->texelAlpha = texelAlpha;
@@ -478,21 +566,26 @@ float compress(const Codec &codec, const at_texel_region_t *src, const at_block_
 	TexelLayout layout;
 	at_size_t counts;
 	const char *why;
+	bool check = !(flags & at_flags_skip_parameter_checking);
 
-	if (!(flags & at_flags_skip_parameter_checking) && (flags & ~kKnownFlags))
-		return fail(flags, at_error_invalid_flag, "unknown flag");
+	/* The order of these checks, which decides the error of a call with several faults, is that observed on macOS */
+	if (check && (flags & ~kCompressFlags))
+		return fail(flags, at_error_invalid_flag, "unknown or decode-only flag");
 	if (flags & at_flags_srgb_linear_texels)
 		return fail(flags, at_error_invalid_flag, "at_flags_srgb_linear_texels is for decompression");
-	/* The documented encoders are ASTC 4x4 and 8x8 LDR; the other footprints are decode only */
-	if (codec.blockFormat != at_block_format_astc_4x4_ldr && codec.blockFormat != at_block_format_astc_8x8_ldr)
-		return fail(flags, at_error_operation_unsupported, "no compressor for this block format");
+	if (check && !(errorThreshold >= 0))
+		return fail(flags, at_error_invalid_parameter, "negative error threshold");
 	texelLayout(codec.texelFormat, &layout);
-	if (!checkRegions(codec, layout, dest, src, &counts, &why))
+	if (!checkRegions(codec, layout, dest, src, true, &counts, &why))
 		return fail(flags, at_error_invalid_parameter, why);
 	if ((uintptr_t) dest->blocks % kBlockBytes)
 		return fail(flags, at_error_invalid_parameter, "blocks are not 16-byte aligned");
-	if (!(errorThreshold >= 0))
-		return fail(flags, at_error_invalid_parameter, "negative error threshold");
+	/* The documented encoders are ASTC 4x4 and 8x8 LDR; the other footprints are decode only */
+	if (codec.blockFormat != at_block_format_astc_4x4_ldr && codec.blockFormat != at_block_format_astc_8x8_ldr)
+		return fail(flags, at_error_operation_unsupported, "no compressor for this block format");
+	/* Unknown flags are refused here even without parameter checking */
+	if (flags & ~kCompressFlags)
+		return fail(flags, at_error_invalid_flag, "unknown or decode-only flag");
 
 	try {
 		return compressSlices(codec, layout, src, dest, counts, errorThreshold, flags, threads);
@@ -513,12 +606,16 @@ at_error_t decompress(const Codec &codec, const at_block_buffer_t *src, const at
 		fail(flags, code, what);
 		return code;
 	};
-	if (!(flags & at_flags_skip_parameter_checking) && (flags & ~kKnownFlags))
-		return error(at_error_invalid_flag, "unknown flag");
-	if (linearize && codec.hdr)
-		return error(at_error_invalid_flag, "at_flags_srgb_linear_texels with an HDR block format");
+	bool check = !(flags & at_flags_skip_parameter_checking);
+
+	if (check && (flags & ~kDecompressFlags))
+		return error(at_error_invalid_flag, "unknown or encode-only flag");
 	texelLayout(codec.texelFormat, &layout);
-	if (!checkRegions(codec, layout, src, dest, &counts, &why))
+	if (check && codec.hdr && layout.depth != Depth::F16)
+		return error(at_error_invalid_parameter, "an HDR block format without a floating-point texel format");
+	if (linearize && codec.hdr)
+		return error(at_error_invalid_parameter, "at_flags_srgb_linear_texels with an HDR block format");
+	if (!checkRegions(codec, layout, src, dest, false, &counts, &why))
 		return error(at_error_invalid_parameter, why);
 
 	at_size_t size = dest->validSize;
@@ -555,6 +652,8 @@ at_error_t decompress(const Codec &codec, const at_block_buffer_t *src, const at
 			for (uint32_t by = 0; by < counts.y; by++)
 				memcpy(&tight[(size_t) by * counts.x * kBlockBytes], blockRow(src, by, z),
 					counts.x * kBlockBytes);
+			for (size_t b = 0; b < (size_t) counts.x * counts.y; b++)
+				canonicalizeVoidExtent(&tight[b * kBlockBytes]);
 			for (size_t b = 0; b < (size_t) counts.x * counts.y; b++) {
 				astcenc_block_info info;
 				if (astcenc_get_block_info(context, &tight[b * kBlockBytes], &info) != ASTCENC_SUCCESS ||
@@ -587,7 +686,7 @@ at_error_t decompress(const Codec &codec, const at_block_buffer_t *src, const at
 				int blockFlags = 0;
 
 				dtc_astc_decode_block16(blockRow(src, by, z) + (size_t) bx * kBlockBytes,
-					codec.blockWidth, codec.blockHeight, linearize ? DTC_SRGB : 0, ldr.data(), &blockFlags);
+					codec.blockWidth, codec.blockHeight, (linearize ? DTC_SRGB : 0) | DTC_COMPAT, ldr.data(), &blockFlags);
 				badData |= blockFlags == DTC_BLOCK_ERROR;
 				hdrData |= blockFlags == DTC_BLOCK_HDR;
 				for (uint32_t y = y0; y < std::min(size.y, y0 + codec.blockHeight); y++) {
@@ -596,14 +695,25 @@ at_error_t decompress(const Codec &codec, const at_block_buffer_t *src, const at
 						const uint16_t *c = &ldr[((size_t) (y - y0) * codec.blockWidth + x - x0) * 4];
 						float px[4];
 
-						/* The conversions of the ASTC specification (23.19) to each output type */
+						uint16_t v[4] = {c[0], c[1], c[2], c[3]};
+
+						// QUIRK: a luminance output is made from the 16-bit results of the decoder, in integers.
+						// Evidence: black-box observation of libate on macOS 26.7.3 (x86_64), 2000 random
+						// colours, tier 2. Test: test_luminance_outputs in tests/test_ate_codec.cpp.
+						if (layout.channels < 4 && !linearize && codec.blockAlpha != at_alpha_premultiplied)
+							v[0] = v[1] = v[2] = (uint16_t) ((13933u * c[0] + 46871u * c[1] + 4732u * c[2]
+								+ 32768u) >> 16);
+						// QUIRK: an 8-bit output is the 16-bit result of the decoder rounded to 8 bits, not its top 8
+						// bits (with the sRGB conversion the top 8 bits are used, as the ASTC specification says).
+						// Evidence: black-box observation of libate on macOS 26.7.3 (x86_64) and 27.3 (arm64),
+						// tier 2. Test: test_output_rounding in tests/test_ate_codec.cpp.
 						for (int i = 0; i < 4; i++) {
-							if (layout.depth == Depth::U8 || linearize)
-								px[i] = (c[i] >> 8) / 255.0f;
-							else if (layout.depth == Depth::U16)
-								px[i] = c[i] / 65535.0f;
+							if (linearize)
+								px[i] = (v[i] >> 8) / 255.0f;
+							else if (layout.depth == Depth::F16)
+								px[i] = truncatedUnorm16(v[i]);
 							else
-								px[i] = c[i] == 0xFFFF ? 1.0f : c[i] / 65536.0f;
+								px[i] = v[i] / 65535.0f;
 						}
 						if (linearize)
 							for (int i = 0; i < 3; i++)
@@ -647,20 +757,27 @@ uint32_t blockMetalFormat(at_block_format_t format, bool srgb)
 		bool hdr;
 		astcFormat(format, &width, &height, &hdr);
 		uint32_t index = (uint32_t) (format - (hdr ? at_block_format_astc_4x4_hdr : at_block_format_astc_4x4_ldr));
+		if (srgb && hdr)
+			return 0;
 		uint32_t first = hdr ? 222 : (srgb ? 186 : 204);
 		return first + index + (index >= 5);
 	}
+	// QUIRK: with at_flags_srgb_linear_texels only the LDR ASTC formats have a Metal counterpart; the BC1, BC2,
+	// BC3 and BC7 formats give 0 as well. Evidence: black-box observation of libate on macOS 26.7.3 (x86_64) and
+	// 27.3 (arm64), tier 2. Test: test_metal_formats in tests/test_ate_codec.cpp.
+	if (srgb)
+		return 0;
 	switch (format) {
-	case at_block_format_bc1: return srgb ? 131 : 130;
-	case at_block_format_bc2: return srgb ? 133 : 132;
-	case at_block_format_bc3: return srgb ? 135 : 134;
+	case at_block_format_bc1: return 130;
+	case at_block_format_bc2: return 132;
+	case at_block_format_bc3: return 134;
 	case at_block_format_bc4: return 140;
 	case at_block_format_bc4s: return 141;
 	case at_block_format_bc5: return 142;
 	case at_block_format_bc5s: return 143;
 	case at_block_format_bc6: return 150;
 	case at_block_format_bc6u: return 151;
-	case at_block_format_bc7: return srgb ? 153 : 152;
+	case at_block_format_bc7: return 152;
 	default: return 0;
 	}
 }
@@ -716,6 +833,7 @@ at_block_features_t blockFeatures(at_block_format_t type, at_block_buffer_t *src
 		return features;
 
 	bool color = false, alpha = false, hdrBlocks = false;
+	HdrBlockDecoder hdrDecoder(width, height);
 	std::vector<uint16_t> texels;
 	try {
 		texels.resize((size_t) width * height * 4);
@@ -730,20 +848,28 @@ at_block_features_t blockFeatures(at_block_format_t type, at_block_buffer_t *src
 				int blockFlags = 0;
 				if (at > available || available - at < blockBytes)
 					continue;
-				dtc_astc_decode_block16((const uint8_t *) src->blocks + at, width, height, 0,
+				dtc_astc_decode_block16((const uint8_t *) src->blocks + at, width, height, DTC_COMPAT,
 					texels.data(), &blockFlags);
 				hdrBlocks |= blockFlags == DTC_BLOCK_HDR;
+				uint16_t one = 0xFFFF;
+				if (blockFlags == DTC_BLOCK_HDR) {
+					/* The values are FP16 then. A block that cannot be examined counts as using everything. */
+					one = 0x3c00;
+					if (!hdrDecoder.decode((const uint8_t *) src->blocks + at, texels.data())) {
+						color = alpha = true;
+						continue;
+					}
+				}
 				for (size_t i = 0; i < texels.size(); i += 4) {
 					color |= texels[i] != texels[i + 1] || texels[i] != texels[i + 2];
-					alpha |= texels[i + 3] != 0xFFFF;
+					alpha |= texels[i + 3] != one;
 				}
 			}
 		}
 	}
 	features.isHDR = hdrBlocks;
-	/* HDR content is not examined further */
-	features.numColorChannels = color || hdrBlocks ? 3 : 1;
-	features.hasAlpha = alpha || hdrBlocks;
+	features.numColorChannels = color ? 3 : 1;
+	features.hasAlpha = alpha;
 	return features;
 }
 

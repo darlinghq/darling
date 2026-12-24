@@ -173,10 +173,12 @@ at_alpha_t at_encoder_get_block_alpha(const at_encoder_t encoder)
 	return encoder ? codecOf(encoder).blockAlpha : at_alpha_not_premultiplied;
 }
 
-/* ASTC blocks are independent of each other */
+// QUIRK: compression counts as monolithic for every footprint but 4x4, although ASTC blocks are independent
+// of each other. Evidence: black-box observation of libate on macOS 26.7.3 (x86_64) and 27.3 (arm64), tier 2.
+// Test: tests/src/ate_roundtrip.c.
 bool at_encoder_is_compression_monolithic(const at_encoder_t encoder, at_flags_t flags)
 {
-	return false;
+	return encoder && (codecOf(encoder).blockWidth != 4 || codecOf(encoder).blockHeight != 4);
 }
 
 bool at_encoder_is_decompression_monolithic(const at_encoder_t encoder, at_flags_t flags)

@@ -90,7 +90,7 @@ static ate::Codec codec(at_texel_format_t t, at_block_format_t b,
 	return c;
 }
 
-static void testCreate()
+static void test_creation()
 {
 	ate::Codec c;
 	CHECK(ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_astc_4x4_ldr, at_alpha_opaque, nullptr));
@@ -100,10 +100,9 @@ static void testCreate()
 	CHECK(!ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_invalid, at_alpha_opaque, nullptr));
 	CHECK(!ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, (at_block_format_t) 16, at_alpha_opaque, nullptr));
 	CHECK(!ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_bc7, at_alpha_opaque, nullptr));
-	/* a format without alpha is opaque */
-	CHECK(!ate::init(&c, at_texel_format_l8_unorm, at_alpha_not_premultiplied, at_block_format_astc_4x4_ldr, at_alpha_opaque, nullptr));
-	/* HDR blocks need float texels */
-	CHECK(!ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_astc_4x4_hdr, at_alpha_opaque, nullptr));
+	/* QUIRK: accepted on macOS, see init() */
+	CHECK(ate::init(&c, at_texel_format_l8_unorm, at_alpha_not_premultiplied, at_block_format_astc_4x4_ldr, at_alpha_opaque, nullptr));
+	CHECK(ate::init(&c, at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_astc_4x4_hdr, at_alpha_opaque, nullptr));
 	CHECK(ate::init(&c, at_texel_format_rgba16_float, at_alpha_opaque, at_block_format_astc_12x12_hdr, at_alpha_opaque, nullptr));
 }
 
@@ -125,7 +124,7 @@ static void testCounts()
 	CHECK(ate::blockAddress(c, {0, 0, 2}, {101, 11, 2}, &info) == nullptr);
 }
 
-static void testFormats()
+static void test_metal_formats()
 {
 	CHECK(ate::texelMetalFormat(at_texel_format_rgba8_unorm) == 70);
 	CHECK(ate::texelMetalFormat(at_texel_format_la8_unorm) == 0);
@@ -136,10 +135,14 @@ static void testFormats()
 	CHECK(ate::blockMetalFormat(at_block_format_astc_4x4_ldr, true) == 186);
 	CHECK(ate::blockMetalFormat(at_block_format_astc_12x12_ldr, true) == 200);
 	CHECK(ate::blockMetalFormat(at_block_format_astc_4x4_hdr, false) == 222);
-	CHECK(ate::blockMetalFormat(at_block_format_astc_12x12_hdr, true) == 236);
+	CHECK(ate::blockMetalFormat(at_block_format_astc_12x12_hdr, false) == 236);
+	/* QUIRK: nothing but the LDR ASTC formats converts with sRGB */
+	CHECK(ate::blockMetalFormat(at_block_format_astc_12x12_hdr, true) == 0);
+	CHECK(ate::blockMetalFormat(at_block_format_bc1, true) == 0);
+	CHECK(ate::blockMetalFormat(at_block_format_bc1, false) == 130);
 	CHECK(ate::blockMetalFormat((at_block_format_t) 15, false) == 0);
 	CHECK(ate::blockMetalFormat((at_block_format_t) 16, false) == 0);
-	CHECK(ate::blockMetalFormat(at_block_format_bc7, true) == 153);
+	CHECK(ate::blockMetalFormat(at_block_format_bc7, true) == 0);
 	CHECK(ate::blockMetalFormat(at_block_format_invalid, false) == 0);
 }
 
@@ -367,14 +370,21 @@ static void testHdr()
 	ate::Codec hdr = codec(at_texel_format_rgba16_float, at_block_format_astc_4x4_hdr);
 	CHECK(ate::decompress(hdr, &buffer, &dst, at_flags_default) == at_error_success);
 	CHECK(out[0] == 0x4400 && out[1] == 0x4000 && out[2] == 0x4800 && out[3] == 0x3c00);
-	CHECK(ate::decompress(hdr, &buffer, &dst, at_flags_srgb_linear_texels) == at_error_invalid_flag);
+	CHECK(ate::decompress(hdr, &buffer, &dst, at_flags_srgb_linear_texels) == at_error_invalid_parameter);
+	/* integer texels: refused, unless the parameter checking is skipped */
+	uint8_t narrow[16 * 4] = {0};
+	at_texel_region_t small = region(narrow, 4, 4, 4);
+	ate::Codec unorm = codec(at_texel_format_rgba8_unorm, at_block_format_astc_4x4_hdr);
+	CHECK(ate::decompress(unorm, &buffer, &small, at_flags_default) == at_error_invalid_parameter);
+	CHECK(ate::decompress(unorm, &buffer, &small, at_flags_skip_parameter_checking) == at_error_success);
+	CHECK(narrow[0] == 255 && narrow[3] == 255);
 
 	ate::Codec ldr = codec(at_texel_format_rgba16_float, at_block_format_astc_4x4_ldr);
 	CHECK(ate::decompress(ldr, &buffer, &dst, at_flags_default) == at_error_hdr_block_format_required);
 
 	size_t needed = 0;
 	at_block_features_t f = ate::blockFeatures(at_block_format_astc_4x4_ldr, &buffer, {4, 4, 1}, 16, &needed);
-	CHECK(f.isHDR && needed == 16);
+	CHECK(f.isHDR && needed == 16 && f.numColorChannels == 3 && !f.hasAlpha);
 }
 
 static void testFeatures()
@@ -406,11 +416,116 @@ static void testFeatures()
 	CHECK(needed == 64);
 }
 
+/* A void-extent block: one colour, given as the four UNORM16 values the decoder returns */
+static Block flatBlock(uint16_t r, uint16_t g, uint16_t b, uint16_t a)
+{
+	const uint16_t words[8] = {0xfdfc, 0xffff, 0xffff, 0xffff, r, g, b, a};
+	Block block;
+	memcpy(block.b, words, 16);
+	return block;
+}
+
+static uint16_t decodeOne(at_texel_format_t format, Block block)
+{
+	ate::Codec c = codec(format, at_block_format_astc_4x4_ldr);
+	at_block_buffer_t buffer = {&block, 16, 0};
+	uint16_t out[4] = {0};
+	at_texel_region_t dst = region(out, 1, 1, 8);
+	CHECK(ate::decompress(c, &buffer, &dst, at_flags_default) == at_error_success);
+	return out[0];
+}
+
+/* QUIRK: values observed on macOS, see writeTexel's caller */
+static void test_output_rounding()
+{
+	const struct {
+		uint16_t in, unorm8, float16;
+	} cases[] = {
+		{0x0003, 0x00, 0x0000}, {0x0004, 0x00, 0x0400}, {0x0080, 0x00, 0x1800}, {0x0081, 0x01, 0x1808}, {0x15c2, 0x16, 0x2d70}, {0x24cd, 0x25, 0x3099},
+		{0x7fff, 0x7f, 0x37ff}, {0xff7f, 0xff, 0x3bfb}, {0xfffe, 0xff, 0x3bff}, {0xffff, 0xff, 0x3c00},
+	};
+	for (auto &k : cases) {
+		Block block = flatBlock(k.in, k.in, k.in, 0xffff);
+		CHECK((decodeOne(at_texel_format_rgba8_unorm, block) & 0xff) == k.unorm8);
+		CHECK(decodeOne(at_texel_format_rgba16_float, block) == k.float16);
+		CHECK(decodeOne(at_texel_format_rgba16_unorm, block) == k.in);
+	}
+}
+
+/* QUIRK: a luminance output holds the Rec. 709 luminance */
+static void test_luminance_outputs()
+{
+	CHECK((decodeOne(at_texel_format_l8_unorm, flatBlock(0xffff, 0, 0, 0xffff)) & 0xff) == 54);
+	CHECK((decodeOne(at_texel_format_l8_unorm, flatBlock(0, 0xffff, 0, 0xffff)) & 0xff) == 182);
+	CHECK((decodeOne(at_texel_format_l8_unorm, flatBlock(0, 0, 0xffff, 0xffff)) & 0xff) == 18);
+	CHECK((decodeOne(at_texel_format_l8_unorm, flatBlock(0x8080, 0x8080, 0x8080, 0xffff)) & 0xff) == 0x80);
+	/* integer weights 13933, 46871 and 4732 of 65536 */
+	CHECK(decodeOne(at_texel_format_l16_unorm, flatBlock(0xffff, 0, 0, 0xffff)) == 13933);
+	CHECK(decodeOne(at_texel_format_l16_unorm, flatBlock(0, 0xffff, 0, 0xffff)) == 46870);
+	CHECK(decodeOne(at_texel_format_l16_unorm, flatBlock(0, 0, 0xffff, 0xffff)) == 4732);
+	CHECK(decodeOne(at_texel_format_l16_unorm, flatBlock(6966, 8361, 40984, 0xffff)) == 10420);
+	CHECK(decodeOne(at_texel_format_l16_float, flatBlock(0xffff, 0, 0, 0xffff)) == 0x32cd);
+}
+
+/* QUIRK: void-extent blocks with reserved bits clear and an empty extent are constant colours */
+static void test_void_extent()
+{
+	Block block = flatBlock(0xffff, 0, 0, 0xffff);
+	block.b[1] = 0x01; /* reserved bits 10 and 11 clear */
+	memset(block.b + 2, 0, 6);
+	CHECK((decodeOne(at_texel_format_rgba8_unorm, block) & 0xff) == 0xff);
+
+	block = flatBlock(0x3c00, 0x3c00, 0x3c00, 0x3c00);
+	block.b[1] = 0x03; /* the same for HDR */
+	memset(block.b + 2, 0, 6);
+	ate::Codec hdr = codec(at_texel_format_rgba16_float, at_block_format_astc_4x4_hdr);
+	at_block_buffer_t buffer = {&block, 16, 0};
+	uint16_t out[4] = {0};
+	at_texel_region_t dst = region(out, 1, 1, 8);
+	CHECK(ate::decompress(hdr, &buffer, &dst, at_flags_default) == at_error_success);
+	CHECK(out[0] == 0x3c00 && out[3] == 0x3c00);
+}
+
+/* QUIRK: which strides are refused */
+static void test_strides()
+{
+	ate::Codec c = codec(at_texel_format_rgba8_unorm, at_block_format_astc_4x4_ldr);
+	std::vector<uint8_t> in = gradient(8, 16), out(8 * 8 * 4, 0x77);
+	std::vector<Block> blocks(16);
+	at_block_buffer_t buffer = {blocks.data(), 32, 64};
+	auto compress = [&](size_t row, size_t slice, size_t blockRow, size_t blockSlice, uint32_t z) {
+		at_texel_region_t src = {in.data(), {8, 8, z}, row, slice};
+		at_block_buffer_t dst = {blocks.data(), blockRow, blockSlice};
+		return ate::compress(c, &src, &dst, 0.001f, at_flags_default, kThreads) >= 0;
+	};
+	auto decompress = [&](size_t row, size_t slice, size_t blockRow, size_t blockSlice, uint32_t z) {
+		at_texel_region_t dst = {out.data(), {8, 8, z}, row, slice};
+		at_block_buffer_t src = {blocks.data(), blockRow, blockSlice};
+		return ate::decompress(c, &src, &dst, at_flags_default);
+	};
+	std::vector<uint8_t> both(8 * 16 * 4);
+	out.swap(both);
+	/* source texels: 0 is used as given, any other stride has to hold what it steps over */
+	CHECK(compress(0, 0, 32, 64, 1) && !compress(31, 0, 32, 64, 1));
+	CHECK(compress(32, 0, 32, 64, 2) && !compress(32, 16, 32, 64, 2) && compress(32, 255, 32, 64, 2));
+	/* destination blocks: multiples of 16, and whole */
+	CHECK(!compress(32, 256, 0, 64, 1) && !compress(32, 256, 40, 64, 1) && !compress(32, 256, 32, 72, 1));
+	CHECK(compress(32, 256, 32, 0, 1) && !compress(32, 256, 32, 0, 2) && !compress(32, 256, 32, 48, 2));
+	/* source blocks: no multiple of 16, the slice stride is not examined */
+	CHECK(decompress(32, 256, 72, 7, 1) != at_error_invalid_parameter);
+	CHECK(decompress(32, 256, 0, 64, 1) == at_error_invalid_parameter);
+	CHECK(decompress(32, 256, 32, 0, 2) == at_error_success);
+	/* destination texels */
+	CHECK(decompress(0, 0, 32, 64, 1) == at_error_success);
+	CHECK(decompress(31, 0, 32, 64, 1) == at_error_invalid_parameter);
+	CHECK(decompress(32, 0, 32, 64, 2) == at_error_invalid_parameter);
+}
+
 int main()
 {
-	testCreate();
+	test_creation();
 	testCounts();
-	testFormats();
+	test_metal_formats();
 	testRoundTrip(at_block_format_astc_4x4_ldr, 4, 4, 64, 48, at_flags_default, 0.0005);
 	testRoundTrip(at_block_format_astc_4x4_ldr, 4, 4, 13, 7, at_flags_disable_multithreading, 0.001);
 	testRoundTrip(at_block_format_astc_8x8_ldr, 8, 8, 64, 64, at_flags_weight_channels_equally, 0.001);
@@ -420,6 +535,10 @@ int main()
 	testErrors();
 	testSlicesAndStrides();
 	testHdr();
+	test_output_rounding();
+	test_luminance_outputs();
+	test_strides();
+	test_void_extent();
 	testFeatures();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

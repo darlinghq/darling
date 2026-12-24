@@ -32,7 +32,9 @@ static void roundtrip(at_block_format_t format, uint32_t block, at_texel_format_
 	CHECK(at_encoder_get_texel_format(encoder) == texel);
 	CHECK(at_encoder_get_block_size(encoder) == 16);
 	CHECK(at_encoder_get_block_dimensions(encoder).x == block);
-	CHECK(!at_encoder_is_compression_monolithic(encoder, flags));
+	/* QUIRK, as observed on macOS: every footprint but 4x4 counts as monolithic */
+	CHECK(at_encoder_is_compression_monolithic(encoder, flags) == (block != 4));
+	CHECK(!at_encoder_is_decompression_monolithic(encoder, flags));
 
 	for (int y = 0; y < H; y++)
 		for (int x = 0; x < W; x++) {
@@ -79,6 +81,14 @@ int main(void)
 		at_alpha_opaque, NULL) == NULL);
 	CHECK(at_encoder_create(at_texel_format_rgba8_unorm, at_alpha_opaque, at_block_format_invalid,
 		at_alpha_opaque, NULL) == NULL);
+
+	/* QUIRKS, as observed on macOS */
+	CHECK(at_block_format_convert_to_MTLPixelFormat(at_block_format_bc1, at_flags_srgb_linear_texels) == 0);
+	at_encoder_t hdrEncoder = at_encoder_create(at_texel_format_rgba8_unorm, at_alpha_opaque,
+		at_block_format_astc_4x4_hdr, at_alpha_opaque, NULL);
+	CHECK(hdrEncoder != NULL);
+	if (hdrEncoder)
+		os_release(hdrEncoder);
 
 	roundtrip(at_block_format_astc_4x4_ldr, 4, at_texel_format_rgba8_unorm, at_flags_default);
 	roundtrip(at_block_format_astc_4x4_ldr, 4, at_texel_format_bgra8_unorm, at_flags_disable_multithreading);
