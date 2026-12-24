@@ -111,3 +111,9 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
   (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at `exit` (the only thread's exit), newest first, before the atexit handlers as on the host; a C++ runtime
   that registers them per variable has not been tried (no C++ guest yet). dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
+
+## Mach layer M6 (guest-side vchroot)
+
+- **Compatibility layer, not a sandbox.** Guest-side vchroot remaps input paths inside private `libSystem.B.dylib` (`open`, `openat`, `unlink`, `chdir`, `access`, `stat`, `lstat`, and musl `fopen` via `SYS_open` in `__syscall3`) and strips/unexpands output paths (`fcntl(F_GETPATH)`, `getcwd`, `_NSGetExecutablePath`). Uncooperative guest code executing a raw `svc #0x80` bypasses `libSystem` completely and reaches the host kernel directly.
+- **Outside-root `exec_path` / cwd fallback.** If `vchroot_active()` is true and `exec_path` or host cwd ever lies outside `--root`, `vchroot_unexpand` returns `-1` and `_NSGetExecutablePath` / `libsystem_vchroot_strip` leaves the host path unchanged (matching the Stage 2 dyld rule that guest executables must reside under `--root`; `launch.c` also `chdir`s into `--root` when started outside it).
+- **Single-threaded `.bss` state, `fcntl` ABI, and flag ordering.** `libsystem_vchroot.c` is single-threaded like the rest of private `libSystem`. `fcntl` reads the optional third argument via `va_arg` unconditionally (matching the arm64 Darwin `STUBV` ABI in `libsystem.s`). `launch --root --vchroot DYLD PROG` consumes `--vchroot` as the `--root` argument.
