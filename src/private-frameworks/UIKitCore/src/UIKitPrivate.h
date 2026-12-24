@@ -27,6 +27,7 @@
 
 #import <UIKit/UIKit.h>
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <QuartzCore/QuartzCore.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -36,6 +37,14 @@ NS_ASSUME_NONNULL_BEGIN
 /* Called on every view of a subtree when its window changes. */
 - (void)_propagateWillMoveToWindow:(nullable UIWindow *)window;
 - (void)_propagateDidMoveToWindow;
+@end
+
+@interface UICubicTimingParameters (UIKitCorePrivate)
+- (CAMediaTimingFunction *)_timingFunction;
+@end
+
+@interface UISpringTimingParameters (UIKitCorePrivate)
+- (void)_configureSpring:(CASpringAnimation *)spring duration:(NSTimeInterval)duration;
 @end
 
 @interface UIViewController (UIKitCorePrivate)
@@ -102,6 +111,118 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)_initWithCharacters:(NSString *)characters charactersIgnoringModifiers:(NSString *)ignoring
                       modifierFlags:(UIKeyModifierFlags)flags keyCode:(UIKeyboardHIDUsage)keyCode;
 @end
+
+/* Implemented by Darling's own text views. */
+@interface NSObject (UIKitCoreTextCommands)
+- (void)_performTextCommand:(NSString *)command;
+@end
+/* Scrolls the innermost scroll view at or above view that can move in the
+ * event's direction. */
+FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
+/* A transition's coordinator and the context handed to animators
+ * (UITransitionCoordinator.m). */
+@interface _UITransition : NSObject <UIViewControllerTransitionCoordinator, UIViewControllerContextTransitioning>
+- (instancetype)initWithContainer:(UIView *)container from:(nullable UIViewController *)from
+                               to:(nullable UIViewController *)to style:(UIModalPresentationStyle)style
+                         animated:(BOOL)animated;
+- (void)setView:(nullable UIView *)view forKey:(UITransitionContextViewKey)key initialFrame:(CGRect)initial finalFrame:(CGRect)final;
+/* Runs the transition: with the animator when there is one, else with the
+ * animations block; alongside animations run with either.  completion is
+ * called once. */
+- (void)runWithAnimator:(nullable id<UIViewControllerAnimatedTransitioning>)animator
+               duration:(NSTimeInterval)duration animations:(nullable void (^)(void))animations
+             completion:(void (^)(BOOL completed))completion;
+/* With an interaction controller, it starts the transition instead of the
+ * animator. */
+- (void)setInteractor:(nullable id<UIViewControllerInteractiveTransitioning>)interactor;
+- (nullable id<UIViewImplicitlyAnimating>)_interactiveAnimator;
+/* Calls the coordinator's completion blocks. */
+- (void)finishCoordinating;
+@end
+
+@interface UIPresentationController (UIKitCorePrivate)
+- (void)_dismissByUser;
+- (void)_setPresentingViewController:(UIViewController *)presenting;
+- (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(nullable void (^)(void))completion;
+- (void)_dismissAnimated:(BOOL)animated completion:(nullable void (^)(void))completion;
+/* The user asked to dismiss, by clicking outside. */
+- (void)_userDismiss;
+/* The area dimmed behind the presented view; nil when nothing is dimmed. */
+- (nullable UIColor *)_dimmingColor;
+@property (nonatomic, readonly, nullable) _UITransition *_transition;
+@end
+
+/* The view a bar shows for a bar button item; nil for spaces. */
+@interface UIBarButtonItem (UIKitCorePrivate)
+- (nullable UIView *)_makeView;
+- (nullable UIView *)_view;
+- (CGFloat)_spaceWidth;
+- (BOOL)_isFlexibleSpace;
+@end
+
+/* A bar is told when an item it shows changes. */
+@protocol _UIBarItemOwner <NSObject>
+- (void)_itemsChanged;
+@end
+
+@interface UIBarItem (UIKitCorePrivate)
+- (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
+@end
+
+@interface UINavigationItem (UIKitCorePrivate)
+- (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
+@end
+
+@interface UIViewController (UIKitCoreContainers)
+- (void)_titleChanged;
+- (nullable _UITransition *)_containerTransition;
+@end
+
+@interface UIViewController (UIKitCorePresentation)
+/* Ends a presentation: forgets the relation between the two controllers. */
+- (void)_didEndPresentation;
+- (BOOL)_isDismissing;
+- (void)_setDismissing:(BOOL)dismissing;
+- (void)_setPresenting:(BOOL)presenting;
+/* For controllers that always bring their own presentation controller. */
+- (nullable UIPresentationController *)_builtInPresentationController;
+@end
+
+/* View animation blocks (UIViewAnimation.m). */
+FOUNDATION_EXPORT id<CAAction> _UIViewAnimationAction(UIView *view, CALayer *layer, NSString *key) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIViewWillSetAnimatableProperty(UIView *view, NSString *key) __attribute__((visibility("hidden")));
+/* Runs animations with an explicit timing function or spring, as the public
+ * block methods do. */
+FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInterval delay,
+                                            CAMediaTimingFunction * _Nullable timing,
+                                            UISpringTimingParameters * _Nullable spring,
+                                            void (^ _Nullable animations)(void),
+                                            void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
+
+/* Core Animation's presentation layers, declared here so that UIKitCore builds
+ * against QuartzCore headers without them. */
+@interface CALayer (UIKitCorePresentation)
+- (nullable instancetype)presentationLayer;
+- (instancetype)modelLayer;
+@end
+
+/* A property a recorded animation block changed. */
+@interface _UIAnimationTrack : NSObject
+@property (nonatomic, strong) UIView *view;
+@property (nonatomic, strong) CALayer *layer;
+@property (nonatomic, copy) NSString *key;
+@property (nonatomic, strong, nullable) id fromValue;
+@property (nonatomic, strong, nullable) id toValue;
+@property (nonatomic) CGFloat delayFactor;
+@end
+
+/* Runs the block with the changes recorded rather than animated. */
+FOUNDATION_EXPORT void _UIViewRecordAnimations(NSMutableArray<_UIAnimationTrack *> *tracks,
+                                               void (^animations)(void)) __attribute__((visibility("hidden")));
+/* Runs the block and collects the block animations it asks for instead of
+ * running them. */
+FOUNDATION_EXPORT void _UIViewCaptureAnimations(void (^block)(void), NSMutableArray *blocks,
+                                                NSMutableArray *completions) __attribute__((visibility("hidden")));
 
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));

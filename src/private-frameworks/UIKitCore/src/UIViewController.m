@@ -27,6 +27,7 @@
 	__weak UIViewController *_parentViewController;
 	NSMutableArray<UIViewController *> *_childViewControllers;
 	BOOL _movingToParent;
+	BOOL _movingFromParent;
 }
 
 - (instancetype)init
@@ -149,7 +150,11 @@
 #pragma mark - Properties
 
 - (NSString *)title { return _title; }
-- (void)setTitle:(NSString *)title { _title = [title copy]; }
+- (void)setTitle:(NSString *)title
+{
+	_title = [title copy];
+	[self _titleChanged];
+}
 - (CGSize)preferredContentSize { return _preferredContentSize; }
 - (void)setPreferredContentSize:(CGSize)size { _preferredContentSize = size; }
 
@@ -192,6 +197,7 @@
 	UIViewController *parent = _parentViewController;
 	if (parent == nil)
 		return;
+	_movingFromParent = YES;
 	[parent->_childViewControllers removeObjectIdenticalTo:self];
 	_parentViewController = nil;
 	[self didMoveToParentViewController:nil];
@@ -202,15 +208,17 @@
 - (void)didMoveToParentViewController:(UIViewController *)parent
 {
 	_movingToParent = NO;
+	_movingFromParent = NO;
+}
+
+- (BOOL)isMovingFromParentViewController
+{
+	return _movingFromParent;
 }
 
 - (BOOL)isMovingToParentViewController
 {
 	return _movingToParent;
 }
-
-- (UIViewController *)presentedViewController { return nil; }
-- (UIViewController *)presentingViewController { return nil; }
-- (BOOL)isBeingPresented { return NO; }
 
 @end

@@ -76,8 +76,41 @@ _start:
 	cmn x0, #22
 	b.ne fail
 
+	// process_vm_writev copies from the local vectors to the remote ones.
+	stp xzr, xzr, [x21]
+	mov x9, #16
+	stp x20, x9, [sp]
+	stp x21, x9, [sp, #32]
+	bl write
+	cmp x0, #16
+	b.ne fail
+	ldp x9, x10, [x20]
+	ldp x11, x12, [x21]
+	cmp x9, x11
+	b.ne fail
+	cmp x10, x12
+	b.ne fail
+
+	// An inaccessible destination copies nothing.
+	mov x9, #1
+	str x9, [sp, #32]
+	bl write
+	cmn x0, #14
+	b.ne fail
+
 	mov x0, #61
 	b exit_guest
+
+write:
+	mov x0, x19
+	mov x1, sp
+	mov x2, #1
+	add x3, sp, #32
+	mov x4, #1
+	mov x5, #0
+	mov x8, #271             // process_vm_writev
+	svc #0
+	ret
 
 read:
 	mov x0, x19
