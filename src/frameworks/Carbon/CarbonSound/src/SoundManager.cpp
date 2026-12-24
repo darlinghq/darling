@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -240,6 +241,8 @@ struct Channel
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
 	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
+	uint32_t voice = 0;        // soundCmd: the sampled sound header the note commands play (0: none installed)
+	double notePitch = 1;      // freqCmd: the factor the sound that is playing was pitched by
 	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
 	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
 	Fixed rateMultiplier = 0x00010000; // rateMultiplierCmd: the factor every sampled sound of the channel plays at
@@ -1041,7 +1044,7 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 // The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
 // are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
-enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
+enum { freqCmd = 42, ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -1149,10 +1152,69 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		case soundCmd:
 		{
 			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
-			// not play it; the sound is played by the note commands (freqCmd, noteCmd), which are not implemented. The samples are
-			// not read: the program may build the header ahead of a note, and its sample memory is not yet (or no longer) its own.
+			// not play it; the sound is played by the note commands (freqCmd; noteCmd is not implemented). The samples are read when
+			// a note plays, not here: the program may build the header ahead of a note, and its sample memory is not yet its own.
 			SoundDescription sound;
-			return describeSound(cmd, &sound);
+			OSErr err = describeSound(cmd, &sound);
+			if (err == noErr)
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				ch->voice = (uint32_t) cmd.param2;
+			}
+			return err;
+		}
+
+		case freqCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers": freqCmd sets the pitch of a note, given in param2 as a MIDI note value (60
+			// is middle C). With a sampled sound installed as the voice of the channel (soundCmd) and nothing playing, the voice starts to
+			// play at that pitch; while a sound plays, the rest of it takes the new pitch. A sampled sound plays at its own rate at its
+			// base frequency, and each semitone is a factor of the twelfth root of 2. The voice is played once (its loop is not repeated).
+			// A channel without a sampled voice would play the square-wave synthesizer, which is not implemented, nor are the values of
+			// param2 past 127.
+			uint32_t voice;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				voice = ch->voice;
+			}
+			if (voice == 0 || cmd.param2 < 0 || cmd.param2 > 127)
+				return unimpErr;
+			// GUESS: a header whose base frequency is 0 is taken as middle C, the value the documentation gives as the usual one
+			const unsigned stored = ((const SoundHeader*) (uintptr_t) voice)->baseFrequency, base = stored != 0 ? stored : 60;
+			const double pitch = std::pow(2.0, ((double) cmd.param2 - (double) base) / 12.0);
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
+				{
+					if (pitch != ch->notePitch)
+					{
+						Item& front = ch->items.front();
+						std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+						front.frames = resample(rest, pitch, ch->notePitch);
+						front.position = 0;
+						ch->notePitch = pitch;
+						ch->changed.notify_all();
+					}
+					return noErr;
+				}
+			}
+			SndCommand play = cmd;
+			play.cmd = bufferCmd;
+			play.param2 = (SInt32) voice;
+			Float64 sourceRate = 0;
+			std::vector<float> samples;
+			OSErr err = parseSound(play, &sourceRate, &samples);
+			if (err != noErr)
+				return err;
+			Item item;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (ch->items.empty() && !ch->started)
+					ch->outputRate = sourceRate;
+				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				ch->notePitch = pitch;
+			}
+			return enqueue(ch, std::move(item), noWait, immediate);
 		}
 
 		case bufferCmd:
