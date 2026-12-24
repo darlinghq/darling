@@ -81,7 +81,7 @@ static const char barActionKey, barMenuKey;
 
 @end
 
-@implementation UIView (UIViewPopoverSourceItem)
+@implementation UIView (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {
@@ -90,7 +90,7 @@ static const char barActionKey, barMenuKey;
 
 @end
 
-@implementation UIBarButtonItem (UIBarButtonItemPopoverSourceItem)
+@implementation UIBarButtonItem (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {

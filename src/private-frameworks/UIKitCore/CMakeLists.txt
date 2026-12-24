@@ -50,6 +50,9 @@ add_framework(UIKitCore
         src/UIBarItems.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIViewControllerAdditions.m
+        src/UIAlertView.m
+        src/UIPresentationAdditions.m
         src/UITabBarController.m
         src/UISplitViewController.m
         src/UIPageViewController.m
@@ -68,7 +71,6 @@ add_framework(UIKitCore
         src/UIDragAndDrop.m
         src/UIEditMenus.m
         src/UIInteractionExtras.m
-        src/UIViewControllerAdditions.m
         src/UITraitCollection.m
         src/UIColorSystem.m
         src/UIBezierPath.m
