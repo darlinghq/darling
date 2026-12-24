@@ -20,6 +20,7 @@
  * cycle of table and collection cells and table headers. */
 #import "UIKitListsPrivate.h"
 #import <objc/runtime.h>
+#import <objc/message.h>
 
 static char manualContentKey, manualBackgroundKey, handlerKey, dirtyKey, swipedKey, expandedKey, reorderingKey;
 
@@ -62,10 +63,14 @@ static void fill(UIViewConfigurationState *state, UIView *view)
 	}
 }
 
-/* Calls the view's update method and handler. */
+/* Calls the view's update method and handler, and the update method and
+ * handler of the Swift API, which takes the state as a Swift value. */
 static void update(UIView *view, UIViewConfigurationState *state)
 {
 	[(id)view updateConfigurationUsingState:(id)state];
+	SEL swiftUpdate = NSSelectorFromString(@"darlingUpdateConfigurationUsingState:");
+	if ([view respondsToSelector:swiftUpdate])
+		((void (*)(id, SEL, id))objc_msgSend)(view, swiftUpdate, state);
 	void (^handler)(UIView *, UIViewConfigurationState *) = objc_getAssociatedObject(view, &handlerKey);
 	if (handler != nil)
 		handler(view, state);
