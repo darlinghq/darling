@@ -154,3 +154,28 @@ Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
 commands. The guest submits a GCD job to the global queue, waits on a
 dispatch semaphore, and checks that the callback ran on a worker thread.
 Expect status 50.
+
+## Futex waits and wakes
+
+Compile `dynarmic-futex-guest.c` for ARM64 as a freestanding object, link it
+statically with `ld64` and sign it:
+
+```sh
+clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 \
+  -c tests/mldr/dynarmic-futex-guest.c -o dynarmic-futex-guest.o
+"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0 \
+  -o dynarmic-futex-guest dynarmic-futex-guest.o
+"$adhoc_sign" ./dynarmic-futex-guest
+darling shell "/Volumes/SystemRoot$PWD/dynarmic-futex-guest"
+```
+
+Expect `PASS` and exit status 0. A failing check exits with its number. The
+program checks Linux AArch64 `futex` in the forms Darling's libsystem_kernel
+uses for its thread waits:
+- `FUTEX_WAIT_BITSET` with a changed word, with absolute deadlines on
+  `CLOCK_MONOTONIC` and (with `FUTEX_CLOCK_REALTIME`) `CLOCK_REALTIME`, private
+  and shared, and with a deadline that has passed.
+- `FUTEX_WAKE_BITSET`.
+- The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
+  `FUTEX_CLOCK_REALTIME` on a wake.
+- The relative timeout of `FUTEX_WAIT`.
