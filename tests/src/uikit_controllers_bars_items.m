@@ -42,6 +42,11 @@ int main(void)
 		UIBarButtonItemGroup *group = [item creatingFixedGroup];
 		CHECK(item.buttonGroup == group && group.barButtonItems.count == 1);
 
+		// Colors with the same components are equal and hash alike (NSObject's isEqual: contract).
+		CHECK([[UIColor redColor] isEqual:[UIColor colorWithRed:1 green:0 blue:0 alpha:1]]);
+		CHECK([[UIColor redColor] hash] == [[UIColor colorWithRed:1 green:0 blue:0 alpha:1] hash]);
+		CHECK(![[UIColor redColor] isEqual:[UIColor greenColor]] && ![[UIColor redColor] isEqual:@"red"]);
+
 		UINavigationBarAppearance *appearance = [[UINavigationBarAppearance alloc] init];
 		appearance.backgroundColor = [UIColor redColor];
 		appearance.buttonAppearance.normal.titleTextAttributes = @{NSForegroundColorAttributeName: [UIColor greenColor]};
