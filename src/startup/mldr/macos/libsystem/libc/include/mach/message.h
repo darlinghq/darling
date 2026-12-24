@@ -99,6 +99,8 @@
 
 typedef int mach_msg_filter_id;
 
+#define msgh_reserved msgh_voucher_port
+
 typedef struct {
 	mach_msg_bits_t msgh_bits;
 	mach_msg_size_t msgh_size;
@@ -125,6 +127,13 @@ typedef struct {
 } mach_msg_port_descriptor_t;
 
 #pragma pack(push, 4)
+typedef struct {
+	natural_t pad1;
+	mach_msg_size_t pad2;
+	unsigned int pad3 : 24;
+	mach_msg_descriptor_type_t type : 8;
+} mach_msg_type_descriptor_t;
+
 typedef struct {
 	void *address;
 	boolean_t deallocate : 8;

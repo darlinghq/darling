@@ -4,6 +4,8 @@
 #define LS_MACH_MIG_ERRORS_H
 
 #include <mach/message.h>
+#include <mach/ndr.h>
+#include <mach/mig.h>
 
 #define MIG_TYPE_ERROR      (-300)
 #define MIG_REPLY_MISMATCH  (-301)
@@ -15,19 +17,6 @@
 #define MIG_ARRAY_TOO_LARGE (-307)
 #define MIG_SERVER_DIED     (-308)
 #define MIG_DESTROY_REQUEST (-309)
-
-typedef struct {
-	unsigned char mig_vers;
-	unsigned char if_vers;
-	unsigned char reserved1;
-	unsigned char mig_encoding;
-	unsigned char int_rep;
-	unsigned char char_rep;
-	unsigned char float_rep;
-	unsigned char reserved2;
-} NDR_record_t;
-
-extern NDR_record_t NDR_record;
 
 typedef struct {
 	mach_msg_header_t Head;

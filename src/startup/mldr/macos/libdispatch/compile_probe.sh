@@ -16,12 +16,14 @@ LD="$EXT/libdispatch"
 LS="$REPO/src/startup/mldr/macos/libsystem"
 LIBCXX_HERE="$REPO/src/startup/mldr/macos/libcxx"
 RES="$(cd "$(clang -print-resource-dir)/include" && pwd -P)"
+MIGCOM="${MIGCOM:-$(cd "$(dirname "$(xcrun -f mig)")/../libexec" && pwd -P)/migcom}"
 SDK="${SDK-$(xcrun --sdk macosx --show-sdk-path 2>/dev/null || true)}"
 SDK="${SDK%/}"
 
 [ -d "$LD/src" ] || { echo "FAIL: missing darling-libdispatch in $EXT"; exit 2; }
 [ -f "$CXX_OUT/libc++abi.dylib" ] && [ -f "$CXX_OUT/libc++.1.dylib" ] || { echo "FAIL: missing C++ runtime dylibs in $CXX_OUT"; exit 2; }
 [ -d "$CXX_EXT/libcxx/include" ] && [ -d "$CXX_EXT/libcxxabi/include" ] || { echo "FAIL: missing CXX_EXT headers in $CXX_EXT"; exit 2; }
+[ -x "$MIGCOM" ] || { echo "FAIL: missing executable migcom at $MIGCOM"; exit 2; }
 
 SRCS=(
 	src/allocator.c
@@ -46,47 +48,15 @@ SRCS=(
 	src/transform.c
 )
 
-compile_set() {
-	local cfg_dir="$1" dest="$2"
-	mkdir -p "$dest"
-	rm -f "$dest"/*.o "$dest"/*.d "$dest"/*.err
-	local base_flags=(
-		-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -w
-		-nostdinc -nostdinc++
-		-Dtypeof=__typeof__ -DDARLING -DPRIVATE -D__PTHREAD_EXPOSE_INTERNALS__ -D__BLOCKS__
-		-Wno-int-conversion
-		-D__DARWIN_UNIX03 -DDISPATCH_USE_DTRACE=0 -DDISPATCH_USE_INTERNAL_WORKQUEUE=1
-		-DDISPATCH_USE_KEVENT_WORKQUEUE=0 -DDISPATCH_USE_KEVENT_WORKLOOP=0
-		-DHAVE_PTHREAD_WORKQUEUE_QOS=0 -DVOUCHER_USE_MACH_VOUCHER=0
-		-DDISPATCH_USE_WORKQUEUE_NARROWING=0 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1
-		'-DDISPATCH_OBJC_CLASS_DECL(name)=extern void *__dispatch_objc_stub_##name'
-		-I "$cfg_dir" -I "$LD" -I "$LD/private" -I "$LD/src"
-	)
-	local sysinc=(-isystem "$LS/libc/include" -isystem "$RES")
-	local ok=0 fail=0 s safe extra=()
-	for s in "${SRCS[@]}"; do
-		safe="${s//\//__}"
-		if [[ "$s" == *.cpp ]]; then
-			extra=(-fno-exceptions -std=c++11 -D_Bool=bool -isystem "$LIBCXX_HERE" -isystem "$CXX_EXT/libcxx/include" -I "$CXX_EXT/libcxxabi/include" "${sysinc[@]}")
-		else
-			extra=(-std=gnu11 "${sysinc[@]}")
-		fi
-		if clang "${base_flags[@]}" "${extra[@]}" -MD -MF "$dest/$safe.d" -c "$LD/$s" -o "$dest/$safe.o" 2> "$dest/$safe.err"; then
-			ok=$((ok + 1))
-			echo "OK   $s"
-		else
-			fail=$((fail + 1))
-			echo "FAIL $s: $(head -n 3 "$dest/$safe.err" | tr '\n' ' ')"
-		fi
-	done
-	echo "SUMMARY: ok=$ok fail=$fail total=${#SRCS[@]}"
-	[ "$ok" -gt 0 ] || return 1
-	python3 -I - "$dest" "$SDK" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT/libcxx/include" "$CXX_EXT/libcxxabi/include" "$dest" <<'PY'
+check_deps() {
+	local ddir="$1"
+	shift
+	python3 -I - "$ddir" "$SDK" "$@" <<'PY'
 import glob, os, sys
-dest = os.path.realpath(sys.argv[1])
+ddir = os.path.realpath(sys.argv[1])
 sdk = os.path.realpath(sys.argv[2]) if sys.argv[2] else ""
 allowed = tuple(os.path.realpath(p).rstrip("/") + "/" for p in sys.argv[3:])
-d_files = sorted(glob.glob(os.path.join(dest, "*.d")))
+d_files = sorted(glob.glob(os.path.join(ddir, "*.d")))
 if not d_files:
     sys.exit("FAIL: no .d files generated")
 leaks = []
@@ -106,6 +76,71 @@ if leaks:
         print(f"  {os.path.basename(df)}: {tok} -> {real}")
     sys.exit(1)
 PY
+}
+
+compile_set() {
+	local cfg_dir="$1" dest="$2"
+	mkdir -p "$dest"
+	rm -f "$dest"/*.o "$dest"/*.d "$dest"/*.err
+	rm -rf "$dest/mig"
+	local mig_inc=()
+	if [ -d "$cfg_dir/mig_defs" ]; then
+		mkdir -p "$dest/mig"
+		clang -E -x c -arch arm64 -nostdinc -D__MACH30__ -MD -MF "$dest/mig/protocol.d" \
+			-MT protocol.h -I "$cfg_dir/mig_defs" "$LD/src/protocol.defs" > "$dest/mig/protocol.i" || return 1
+		check_deps "$dest/mig" "$cfg_dir/mig_defs" "$LD" || return 1
+		"$MIGCOM" -header "$dest/mig/protocol.h" -sheader "$dest/mig/protocolServer.h" \
+			-user "$dest/mig/protocolUser.c" -server "$dest/mig/protocolServer.c" \
+			< "$dest/mig/protocol.i" || return 1
+		mig_inc=(-I "$dest/mig")
+	fi
+	local base_flags=(
+		-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -w
+		-nostdinc -nostdinc++
+		-Dtypeof=__typeof__ -DDARLING -DPRIVATE -D__PTHREAD_EXPOSE_INTERNALS__ -D__BLOCKS__
+		-Wno-int-conversion
+		-D__DARWIN_UNIX03 -DDISPATCH_USE_DTRACE=0 -DDISPATCH_USE_INTERNAL_WORKQUEUE=1
+		-DDISPATCH_USE_KEVENT_WORKQUEUE=0 -DDISPATCH_USE_KEVENT_WORKLOOP=0
+		-DHAVE_PTHREAD_WORKQUEUE_QOS=0 -DVOUCHER_USE_MACH_VOUCHER=0
+		-DDISPATCH_USE_WORKQUEUE_NARROWING=0 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1
+		'-DDISPATCH_OBJC_CLASS_DECL(name)=extern void *__dispatch_objc_stub_##name'
+		-I "$cfg_dir" ${mig_inc[@]+"${mig_inc[@]}"} -I "$LD" -I "$LD/private" -I "$LD/src"
+	)
+	local sysinc=(-isystem "$LS/libc/include" -isystem "$RES")
+	local ok=0 fail=0 s safe extra=()
+	for s in "${SRCS[@]}"; do
+		safe="${s//\//__}"
+		if [[ "$s" == *.cpp ]]; then
+			extra=(-fno-exceptions -std=c++11 -D_Bool=bool -isystem "$LIBCXX_HERE" -isystem "$CXX_EXT/libcxx/include" -I "$CXX_EXT/libcxxabi/include" "${sysinc[@]}")
+		else
+			extra=(-std=gnu11 "${sysinc[@]}")
+		fi
+		if clang "${base_flags[@]}" "${extra[@]}" -MD -MF "$dest/$safe.d" -c "$LD/$s" -o "$dest/$safe.o" 2> "$dest/$safe.err"; then
+			ok=$((ok + 1))
+			echo "OK   $s"
+		else
+			fail=$((fail + 1))
+			echo "FAIL $s: $(head -n 3 "$dest/$safe.err" | tr '\n' ' ')"
+		fi
+	done
+	echo "SUMMARY: ok=$ok fail=$fail total=${#SRCS[@]}"
+	if [ -d "$dest/mig" ]; then
+		local mok=0 mfail=0 mf mbase
+		for mf in "$dest/mig/protocolUser.c" "$dest/mig/protocolServer.c"; do
+			mbase="$(basename "$mf" .c)"
+			if clang "${base_flags[@]}" -std=gnu11 "${sysinc[@]}" -MD -MF "$dest/mig__$mbase.d" -c "$mf" -o "$dest/mig__$mbase.o" 2> "$dest/mig__$mbase.err"; then
+				mok=$((mok + 1))
+				echo "OK   mig/$mbase.c"
+			else
+				mfail=$((mfail + 1))
+				echo "FAIL mig/$mbase.c: $(head -n 3 "$dest/mig__$mbase.err" | tr '\n' ' ')"
+			fi
+		done
+		echo "MIG: ok=$mok fail=$mfail total=2"
+		[ "$mok" -eq 2 ] || { echo "FAIL: expected 2 compiled MIG stubs, got $mok"; return 1; }
+	fi
+	[ "$ok" -gt 0 ] || return 1
+	check_deps "$dest" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT/libcxx/include" "$CXX_EXT/libcxxabi/include" "$dest" || return 1
 	[ "$ok" -ge 14 ] || { echo "FAIL: expected >= 14 compiled objects, got $ok"; return 1; }
 }
 
