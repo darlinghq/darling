@@ -268,8 +268,11 @@ void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
 	if (!cpu)
 		return;
 	auto& process = cpu->process;
-	std::lock_guard lock(process.mutex);
+	// Not under the CPU list's lock: another CPU's exclusive store holds the monitor's lock while its callback waits
+	// for the VM lock, and an unmap holds the VM lock while it invalidates code, which takes the CPU list's lock.
+	// The CPU's ID stays reserved until its slot is cleared below.
 	process.monitor.ClearProcessor(cpu->id);
+	std::lock_guard lock(process.mutex);
 	process.cpus[cpu->id] = nullptr;
 	delete cpu;
 }

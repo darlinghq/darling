@@ -1435,16 +1435,16 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 // Each time through the event loop: a screen whose pixels changed under the Window Manager (a new depth, which clears them) is
 // painted again as a whole
-// What the Toolbox drew into the screen's block during a call (the Window Manager's port is the block, and the windows' buffers are
-// painted into it) is not the program's: the block is what the Window Manager left, until the program writes into it.
+// The end of a call of the program. What the Window Manager painted into the screen's block is already accepted (paint,
+// acceptScreen). What else changed there during the call the program drew, through a port whose bit image is the screen (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts"): it goes into the windows that show those pixels, as the program's own writes into
+// the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	struct ScreenPixels s;
-
-	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
+	if (!g_screen.on)
 		return;
-	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
-	// the end of a call of the program: what it drew is shown even while it does not come back to its event loop
+	syncDirect();
+	// what was drawn is shown even while the program does not come back to its event loop
 	_CGSDisplayFramebufferPresentDue();
 }
 
