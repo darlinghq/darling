@@ -2,6 +2,7 @@
 #include "machsrv.h"
 #include "xpc_lookup.h"
 #include <errno.h>
+#include <signal.h>
 #include <spawn.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -167,10 +168,16 @@ kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 	return KERN_SUCCESS;
 }
 
-int machsrv_serve_many(struct machsrv *s, const pid_t *pids, int count, int *statuses)
+int machsrv_serve_many(struct machsrv *s, const pid_t *pids, int count, int *statuses, void (*on_reap)(int))
 {
 	if (!s || count < 0 || count > MACHSRV_MAX_CHILDREN || (count > 0 && (!pids || !statuses))) return -1;
 	for (int i = 0; i < count; i++) if (pids[i] <= 0) return -1;
+	sigset_t blk, old;
+	if (on_reap) {
+		sigemptyset(&blk);
+		sigaddset(&blk, SIGTERM);
+		sigaddset(&blk, SIGINT);
+	}
 	int done[MACHSRV_MAX_CHILDREN] = {0};
 	int remaining = count;
 	while (remaining > 0) {
@@ -179,7 +186,18 @@ int machsrv_serve_many(struct machsrv *s, const pid_t *pids, int count, int *sta
 			if (done[i]) continue;
 			pid_t pid = pids[i];
 			int *status = &statuses[i];
+			if (on_reap) {
+				siginfo_t si = {0};
+				if (waitid(P_PID, (id_t)pid, &si, WEXITED | WNOHANG | WNOWAIT) != 0) {
+					if (errno == EINTR) continue;
+					return -1;
+				}
+				if (si.si_pid != pid) continue;
+				sigprocmask(SIG_BLOCK, &blk, &old);
+				on_reap(i);
+			}
 			pid_t w = waitpid(pid, status, WNOHANG);
+			if (on_reap) sigprocmask(SIG_SETMASK, &old, 0);
 			if (w == pid) { done[i] = 1; remaining--; }
 			else if (w < 0 && errno != EINTR) return -1;
 		}
@@ -189,5 +207,5 @@ int machsrv_serve_many(struct machsrv *s, const pid_t *pids, int count, int *sta
 
 int machsrv_serve(struct machsrv *s, pid_t pid, int *status)
 {
-	return machsrv_serve_many(s, &pid, 1, status);
+	return machsrv_serve_many(s, &pid, 1, status, 0);
 }

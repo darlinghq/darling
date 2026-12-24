@@ -47,6 +47,8 @@ int machsrv_spawn(struct machsrv *, char *const argv[], pid_t *pid);
 kern_return_t machsrv_step(struct machsrv *, unsigned ms);
 // Serves until pid exits; *status is its wait status. Returns 0, or -1 on a wait error.
 int machsrv_serve(struct machsrv *, pid_t pid, int *status);
-// Serves until all count children in pids[] exit; fills statuses[0..count-1]. Returns 0, or -1 on invalid args or wait error.
-int machsrv_serve_many(struct machsrv *, const pid_t *pids, int count, int *statuses);
+// Serves until all count children in pids[] exit; fills statuses[0..count-1].
+// If on_reap is non-NULL, it is called with child index while SIGTERM/SIGINT are blocked, before reaping pids[i].
+// Returns 0, or -1 on invalid args or wait error.
+int machsrv_serve_many(struct machsrv *, const pid_t *pids, int count, int *statuses, void (*on_reap)(int));
 #endif

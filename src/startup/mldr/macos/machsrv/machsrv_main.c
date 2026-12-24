@@ -14,12 +14,17 @@
 static volatile sig_atomic_t nchildren;
 static volatile sig_atomic_t caught_sig;
 static volatile pid_t children[MACHSRV_MAX_CHILDREN];
+static void clear_child(int idx)
+{
+	__atomic_store_n(&children[idx], 0, __ATOMIC_RELEASE);
+}
+
 static void forward(int sig)
 {
-	__atomic_store_n(&caught_sig, sig, __ATOMIC_RELEASE);
-	sig_atomic_t n = __atomic_load_n(&nchildren, __ATOMIC_ACQUIRE);
+	__atomic_store_n(&caught_sig, sig, __ATOMIC_SEQ_CST);
+	sig_atomic_t n = __atomic_load_n(&nchildren, __ATOMIC_SEQ_CST);
 	for (sig_atomic_t k = 0; k < n; k++) {
-		pid_t child = children[k];
+		pid_t child = __atomic_load_n(&children[k], __ATOMIC_ACQUIRE);
 		if (child > 0) kill(child, sig);
 		(void)child;
 	}
@@ -45,7 +50,7 @@ int main(int argc, char **argv)
 	cmds[ncmds++] = &argbuf[out];
 	for (; cur < argc; cur++) {
 		if (!strcmp(argv[cur], "--also")) {
-			if (&argbuf[out] == cmds[ncmds - 1]) {
+			if (&argbuf[out] == cmds[ncmds - 1] || !cmds[ncmds - 1][0] || !cmds[ncmds - 1][0][0]) {
 				fprintf(stderr, "machsrv: empty command\n");
 				free(argbuf);
 				return 2;
@@ -62,7 +67,7 @@ int main(int argc, char **argv)
 		}
 	}
 	argbuf[out] = 0;
-	if (!cmds[ncmds - 1][0]) {
+	if (!cmds[ncmds - 1][0] || !cmds[ncmds - 1][0][0]) {
 		fprintf(stderr, "machsrv: empty command\n");
 		free(argbuf);
 		return 2;
@@ -83,21 +88,21 @@ int main(int argc, char **argv)
 		if (machsrv_spawn(&s, cmds[k], &pids[k])) {
 			fprintf(stderr, "machsrv: cannot start %s\n", cmds[k][0]);
 			for (int j = 0; j < k; j++) kill(pids[j], SIGTERM);
-			if (k > 0) machsrv_serve_many(&s, pids, k, statuses);
+			if (k > 0) machsrv_serve_many(&s, pids, k, statuses, clear_child);
 			free(argbuf);
 			return 3;
 		}
-		children[k] = pids[k];
-		__atomic_store_n(&nchildren, k + 1, __ATOMIC_RELEASE);
-		sig_atomic_t sig = __atomic_load_n(&caught_sig, __ATOMIC_ACQUIRE);
+		__atomic_store_n(&children[k], pids[k], __ATOMIC_RELEASE);
+		__atomic_store_n(&nchildren, k + 1, __ATOMIC_SEQ_CST);
+		sig_atomic_t sig = __atomic_load_n(&caught_sig, __ATOMIC_SEQ_CST);
 		if (sig) {
 			for (int j = 0; j <= k; j++) kill(pids[j], (int)sig);
-			machsrv_serve_many(&s, pids, k + 1, statuses);
+			machsrv_serve_many(&s, pids, k + 1, statuses, clear_child);
 			free(argbuf);
 			return 128 + (int)sig;
 		}
 	}
-	int rc = machsrv_serve_many(&s, pids, ncmds, statuses);
+	int rc = machsrv_serve_many(&s, pids, ncmds, statuses, clear_child);
 	free(argbuf);
 	if (rc) { fprintf(stderr, "machsrv: wait failed\n"); return 4; }
 	return WIFEXITED(statuses[0]) ? WEXITSTATUS(statuses[0]) : 128 + WTERMSIG(statuses[0]);
