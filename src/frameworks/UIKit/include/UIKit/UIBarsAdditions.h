@@ -22,40 +22,14 @@
 #import <UIKit/UIBars.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UINavigationController.h>
+#import <UIKit/UIBarCommon.h>
+#import <UIKit/UIBehavioralStyle.h>
+#import <UIKit/UIInterface.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class UIColor, UIFont, UIVisualEffect, UIBlurEffect, UIAction, UIMenu, UIMenuElement, UIGestureRecognizer;
 @class UIBarButtonItemBadge;
-
-typedef NS_ENUM(NSInteger, UIBarStyle) {
-	UIBarStyleDefault = 0,
-	UIBarStyleBlack = 1,
-	UIBarStyleBlackOpaque = 1,
-	UIBarStyleBlackTranslucent = 2,
-};
-
-typedef NS_ENUM(NSInteger, UIBehavioralStyle) {
-	UIBehavioralStyleAutomatic = 0,
-	UIBehavioralStylePad,
-	UIBehavioralStyleMac,
-};
-
-typedef NS_ENUM(NSInteger, UIBarMetrics) {
-	UIBarMetricsDefault,
-	UIBarMetricsCompact,
-	UIBarMetricsDefaultPrompt = 101,
-	UIBarMetricsCompactPrompt,
-	UIBarMetricsLandscapePhone = UIBarMetricsCompact,
-	UIBarMetricsLandscapePhonePrompt = UIBarMetricsCompactPrompt,
-};
-
-typedef NS_ENUM(NSInteger, UIBarPosition) {
-	UIBarPositionAny = 0,
-	UIBarPositionBottom = 1,
-	UIBarPositionTop = 2,
-	UIBarPositionTopAttached = 3,
-};
 
 typedef NS_ENUM(NSInteger, UIToolbarPosition) {
 	UIToolbarPositionAny = 0,
