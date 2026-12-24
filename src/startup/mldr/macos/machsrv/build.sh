@@ -8,7 +8,7 @@ case "$HOST_ARCH" in arm64|x86_64) ;; *) echo "FAIL: HOST_ARCH must be arm64 or 
 SRC="$1"; OUT="$2"
 mkdir -p "$OUT"
 for c in xpc_dict xpc_lookup machsrv proxy; do
-	clang -arch "$HOST_ARCH" -O1 -Wall -Werror -c "$SRC/$c.c" -o "$OUT/$c.o"
+	clang -arch "$HOST_ARCH" -O2 -Wall -Werror -c "$SRC/$c.c" -o "$OUT/$c.o"
 done
-clang -arch "$HOST_ARCH" -O1 -Wall -Werror -c "$SRC/machsrv_main.c" -o "$OUT/machsrv_main.o"
+clang -arch "$HOST_ARCH" -O2 -Wall -Werror -c "$SRC/machsrv_main.c" -o "$OUT/machsrv_main.o"
 clang -arch "$HOST_ARCH" "$OUT/machsrv_main.o" "$OUT/machsrv.o" "$OUT/xpc_dict.o" "$OUT/xpc_lookup.o" "$OUT/proxy.o" -o "$OUT/machsrv"
