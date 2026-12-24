@@ -82,6 +82,31 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 @property (nonatomic) NSTimeInterval timestamp;
 @end
 
+/* One scroll wheel or trackpad event.  delta is in points, with AppKit's sign
+ * (positive moves the content right or down, after the user's natural-scrolling
+ * setting); a coarse wheel notch is converted to points.  phase and
+ * momentumPhase carry NSEventPhase bits, 0 for a device that reports none. */
+typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
+	UIMHScrollPhaseNone      = 0,
+	UIMHScrollPhaseBegan     = 1 << 0,
+	UIMHScrollPhaseStationary = 1 << 1,
+	UIMHScrollPhaseChanged   = 1 << 2,
+	UIMHScrollPhaseEnded     = 1 << 3,
+	UIMHScrollPhaseCancelled = 1 << 4,
+	UIMHScrollPhaseMayBegin  = 1 << 5,
+};
+
+@interface UIMHScrollEvent : NSObject
+@property (nonatomic) CGPoint location;
+@property (nonatomic) CGPoint delta;
+/* A continuous device (trackpad, Magic Mouse) with point deltas. */
+@property (nonatomic) BOOL precise;
+@property (nonatomic) UIMHScrollPhase phase;
+@property (nonatomic) UIMHScrollPhase momentumPhase;
+@property (nonatomic) UIMHModifierFlags modifierFlags;
+@property (nonatomic) NSTimeInterval timestamp;
+@end
+
 @class UIMHHostWindow;
 
 /* Receives what happens to a host window.  Called on the main thread. */
@@ -93,7 +118,7 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindow:(UIMHHostWindow *)window keyEvent:(UIMHKeyEvent *)event;
 /* Modifier keys changed without another key. */
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags;
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location;
+- (void)hostWindow:(UIMHHostWindow *)window scrollEvent:(UIMHScrollEvent *)event;
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
@@ -106,6 +131,38 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
 /* A key binding or Edit menu command, named by its AppKit selector. */
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
+/* The pointer left the window with no button held. */
+- (void)hostWindow:(UIMHHostWindow *)window pointerExitedAt:(CGPoint)location;
+/* A trackpad magnification (delta is a fraction) or rotation (counterclockwise
+ * degrees).  The phase is Down, Dragged, Up or Cancelled. */
+- (void)hostWindow:(UIMHHostWindow *)window transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase;
+@end
+
+/* One item of a native menu. */
+@interface UIMHMenuItem : NSObject
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, nullable) CGImageRef image;
+/* The character of the key equivalent, or empty. */
+@property (nonatomic, copy, nullable) NSString *keyEquivalent;
+@property (nonatomic) UIMHModifierFlags keyModifiers;
+@property (nonatomic, getter=isSeparator) BOOL separator;
+@property (nonatomic, getter=isDisabled) BOOL disabled;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+/* 0 off, 1 on, 2 mixed. */
+@property (nonatomic) NSInteger state;
+@property (nonatomic, copy, nullable) NSArray<UIMHMenuItem *> *submenu;
+/* A standard AppKit action sent up the native responder chain ("terminate:"),
+ * used instead of the handler. */
+@property (nonatomic, copy, nullable) NSString *nativeAction;
+@property (nonatomic, copy, nullable) void (^handler)(void);
+/* Called before the menu shows, to update the item. */
+@property (nonatomic, copy, nullable) void (^validator)(UIMHMenuItem *item);
+@end
+
+@interface UIMHMenu : NSObject
+/* The titled submenus of the menu bar, in order. */
++ (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
@@ -126,6 +183,13 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 /* Index into +[UIMHDisplay displays] of the display showing most of the window. */
 @property (nonatomic, readonly) NSUInteger displayIndex;
 
+/* Shows a contextual menu at a point of the content and tracks it until it
+ * closes.  The chosen item's handler runs before this returns. */
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location;
+
+/* The tooltip of the whole content, or nil. */
+- (void)setToolTip:(nullable NSString *)toolTip;
+
 - (void)orderFront;
 - (void)makeKeyAndOrderFront;
 - (void)orderOut;
@@ -140,10 +204,34 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 + (void)popCGContext;
 @end
 
+/* Window chrome and state that only some UIKit APIs need.  The toolbar is an
+ * NSToolbar; the style values are those of UITitlebar. */
+@interface UIMHHostWindow (Titlebar)
+- (void)setToolbar:(nullable id)toolbar;
+- (void)setToolbarStyle:(NSInteger)style;
+- (void)setSeparatorStyle:(NSInteger)style;
+- (void)setTitleHidden:(BOOL)hidden;
+- (void)setRepresentedURL:(nullable NSURL *)url;
+- (void)setSubtitle:(nullable NSString *)subtitle;
+/* Points, with the origin at the top-left of the main display. */
+- (CGRect)frameOnScreen;
+- (void)setFrameOnScreen:(CGRect)frame;
+- (BOOL)isFullScreen;
+@end
+
+/* System services. */
+@interface UIMHSystem : NSObject
++ (BOOL)openURL:(NSURL *)url;
++ (BOOL)canOpenURL:(NSURL *)url;
++ (void)setDockBadgeLabel:(nullable NSString *)label;
+@end
+
 /* A display, as AppKit reports it. */
 @interface UIMHDisplay : NSObject
 /* The main display first. */
 + (NSArray<UIMHDisplay *> *)displays;
+/* Called on the main thread after the display configuration changes. */
++ (void)setConfigurationChangeHandler:(void (^)(void))handler;
 @property (nonatomic, readonly) uint32_t displayID;
 /* Points, with the origin at the top-left of the main display. */
 @property (nonatomic, readonly) CGRect frame;
@@ -163,6 +251,8 @@ typedef NS_ENUM(NSInteger, UIMHPointerPhase) {
 - (void)applicationWillTerminate;
 /* The user reopened the application (dock click) with no visible window. */
 - (void)applicationShouldReopen;
+/* URLs, including files, the system asks the application to open. */
+- (void)applicationOpenURLs:(NSArray<NSURL *> *)urls;
 @end
 
 @interface UIMHApplication : NSObject
