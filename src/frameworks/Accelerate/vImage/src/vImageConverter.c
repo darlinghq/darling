@@ -268,6 +268,8 @@ vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vI
         return kvImageNoError;
     if (srcs->data == NULL || dests->data == NULL)
         return kvImageInvalidParameter;
+    if (srcs->rowBytes < (dests->width * converter->s.bpp + 7) / 8 || dests->rowBytes < (dests->width * converter->d.bpp + 7) / 8)
+        return kvImageInvalidRowBytes;
     VIPlanRun(converter->plan, srcs->data, srcs->rowBytes, dests->data, dests->rowBytes, dests->width, dests->height);
     return kvImageNoError;
 }
