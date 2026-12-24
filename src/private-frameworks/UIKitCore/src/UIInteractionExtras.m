@@ -56,6 +56,9 @@ static const CGFloat kEdgeWidth = 20;
 	CGRect _sourceRect;
 }
 
+- (NSString *)toolTip { return _toolTip ?: @""; }
+- (CGRect)sourceRect { return _sourceRect; }
+
 + (instancetype)configurationWithToolTip:(NSString *)toolTip
 {
 	return [self configurationWithToolTip:toolTip inRect:CGRectNull];

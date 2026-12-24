@@ -221,6 +221,7 @@ add_framework(UIKitCore
         src/UIFocus+Movement.m
         src/UIStateRestoration+Saving.m
         src/UIApplication+DockAndHandoff.m
+        src/UIKitRemainder.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
