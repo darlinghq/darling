@@ -18,6 +18,7 @@
 */
 
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <UIKitMacHelper/UIMHAccessibility.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "UIMHMenuPrivate.h"
@@ -64,6 +65,17 @@ static NSString *plainString(id string)
 - (BOOL)isFlipped
 {
 	return YES;
+}
+
+/* UIKit's elements are the host view's accessibility children. */
+- (BOOL)isAccessibilityElement
+{
+	return NO;
+}
+
+- (NSArray *)accessibilityChildren
+{
+	return [UIMHAccessibility elementsForHostWindow:_owner view:self];
 }
 
 - (BOOL)acceptsFirstResponder
@@ -321,6 +333,11 @@ static NSString *plainString(id string)
 {
 	[_window setDelegate:nil];
 	[_window close];
+}
+
+- (NSWindow *)nativeWindow
+{
+	return _window;
 }
 
 - (CALayer *)rootLayer

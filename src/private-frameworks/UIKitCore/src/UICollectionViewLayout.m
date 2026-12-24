@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitScrolling.h"
+#import "UIKitNibCoding.h"
 
 NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKindSectionHeader";
 NSString *const UICollectionElementKindSectionFooter = @"UICollectionElementKindSectionFooter";
@@ -278,6 +279,8 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _flowInit];
+	if (self != nil)
+		UINibDecodeFlowLayout(self, coder);
 	return self;
 }
 
@@ -390,6 +393,7 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 		}
 		NSInteger i = 0;
 		BOOL firstLine = YES;
+		NSInteger previousCount = 0;
 		CGFloat fullLineSpacing = spacing;
 		while (i < count) {
 			NSInteger end = i;
@@ -426,8 +430,19 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 					fullLineSpacing = gap;
 			}
 			CGFloat position = crossStart;
-			if (n == 1 && (vertical ? [sizes[i] sizeValue].width : [sizes[i] sizeValue].height) < available)
-				position = crossStart + (available - sum) / 2;
+			// QUIRK: a line with one item centres it, but not where the item has a
+			// place in a grid: with one size for all items and room for more than one
+			// per line, or as the last line after a line of several.  Not documented.
+			// Evidence: black-box observation of a Mac Catalyst process on macOS 27.3
+			// (tier 2).  Test: tests/src/uikit_scrolling_collectionview.m
+			if (n == 1) {
+				NSSize size = [sizes[i] sizeValue];
+				CGFloat length = vertical ? size.width : size.height;
+				BOOL inGrid = uniform ? 2 * length + spacing <= available : end == count && previousCount > 1;
+				if (!inGrid)
+					position = crossStart + (available - length) / 2;
+			}
+			previousCount = n;
 			for (NSInteger each = i; each < end; each++) {
 				NSSize size = [sizes[each] sizeValue];
 				CGFloat crossLength = vertical ? size.width : size.height;

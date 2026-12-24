@@ -8,7 +8,7 @@
 // the four text-drawing opcodes LongText, DHText, DVText and DHDVText,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
 // the region of the *Rgn forms is skipped), the unpacked BitsRect and BitsRgn, and the QuickTime opcodes CompressedQuickTime and
-// UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
+// UncompressedQuickTime for images that QuickTime's Image Compression Manager decompresses (the matrix
 // is taken as the identity, the matte and the mask are skipped). Any other opcode stops the playback with QDError set to
 // pictureDataErr; what was drawn before it stays drawn. A version 1 picture has the same opcodes and operands, but its opcodes
 // are single bytes and nothing pads its operands to even offsets.
@@ -21,7 +21,8 @@
 #include <CarbonCore/Resources.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
-#include <ImageIO/ImageIO.h>
+#include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -317,10 +318,36 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 }
 
 
+// The Image Compression Manager of QuickTime decompresses the images of pictures: when QuickTime is installed, DrawPicture
+// hands the compressed image of a picture to it (Inside Macintosh: QuickTime, "Image Compression Manager", DecompressImage).
+// QuickDraw sits below QuickTime and is not linked with it (neither is the QD framework of Mac OS X 10.14, by its load
+// commands), so the two calls are looked up in QuickTime when the first such image is drawn. Without QuickTime the image
+// cannot be drawn.
+typedef OSErr (*DecompressImageProc)(Ptr data, Handle desc, PixMapHandle dst, const Rect *srcRect, const Rect *dstRect,
+	short mode, RgnHandle mask);
+typedef OSErr (*DescriptionToNativeProc)(Handle desc);
+static DecompressImageProc gDecompressImage;
+static DescriptionToNativeProc gDescriptionToNative;
+static pthread_once_t gICMOnce = PTHREAD_ONCE_INIT;
+
+static void findICM(void)
+{
+	void *quicktime = dlopen("/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime", RTLD_LAZY | RTLD_LOCAL);
+	if (quicktime == NULL) return;
+	DecompressImageProc decompress = (DecompressImageProc) dlsym(quicktime, "DecompressImage");
+	DescriptionToNativeProc toNative = (DescriptionToNativeProc) dlsym(quicktime, "EndianImageDescription_BtoN");
+	if (decompress != NULL && toNative != NULL) {
+		gDecompressImage = decompress;
+		gDescriptionToNative = toNative;
+	}
+}
+
 // The QuickTime picture opcodes 0x8200 (CompressedQuickTime) and 0x8201 (UncompressedQuickTime): a record with the
 // transformation matrix, an optional matte, the transfer mode, the source rectangle, the accuracy, a mask region and
-// then an image description followed by the image data. An image of a format ImageIO reads is drawn at the source
-// rectangle; any other codec (or damage) makes the picture unsupported.
+// then an image description followed by the image data. The image description (big-endian in the picture) is put into a
+// handle in native byte order, and DecompressImage draws the image into a 32-bit world of the size of the source rectangle,
+// which is then drawn at the source rectangle; an image the Image Compression Manager cannot decompress (or damage) makes
+// the picture unsupported.
 static Boolean quicktime_image(struct reader *r, struct QDPort *port, const struct mapping *m)
 {
 	uint32_t size = u32(r);
@@ -338,7 +365,7 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	skip(&b, matteSize);
 	skip(&b, maskSize);
 	uint32_t descriptionSize = u32(&b);
-	if (b.bad || descriptionSize < 46 || (size_t) (b.end - b.p) < descriptionSize - 4) return false;
+	if (b.bad || descriptionSize < 86 || (size_t) (b.end - b.p) < descriptionSize - 4) return false;
 	const uint8_t *description = b.p - 4;
 	b.p = description + 44;
 	uint32_t dataSize = u32(&b);
@@ -349,28 +376,30 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	int width = src.right - src.left, height = src.bottom - src.top;
 	if (width <= 0 || height <= 0 || dataSize == 0) return false;
 
-	CFDataRef data = CFDataCreate(NULL, b.p, dataSize);
-	CGImageSourceRef source = data ? CGImageSourceCreateWithData(data, NULL) : NULL;
-	CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
-	if (source) CFRelease(source);
-	if (data) CFRelease(data);
-	if (!image) return false;
+	pthread_once(&gICMOnce, findICM);
+	if (gDecompressImage == NULL) return false;
+
+	// the description with the data size that was found, in native byte order
+	Handle desc = NewHandle((Size) descriptionSize);
+	if (desc == NULL) return false;
+	memcpy(*desc, description, descriptionSize);
+	uint8_t *sizeField = (uint8_t *) *desc + 44;
+	sizeField[0] = dataSize >> 24; sizeField[1] = dataSize >> 16; sizeField[2] = dataSize >> 8; sizeField[3] = dataSize;
+	if (gDescriptionToNative(desc) != noErr) { DisposeHandle(desc); return false; }
 
 	GWorldPtr tmp = NULL;
 	Rect bounds;
 	SetRect(&bounds, 0, 0, width, height);
-	if (NewGWorld(&tmp, 32, &bounds, NULL, NULL, 0) != noErr) { CGImageRelease(image); return false; }
+	if (NewGWorld(&tmp, 32, &bounds, NULL, NULL, 0) != noErr) { DisposeHandle(desc); return false; }
 	struct QDPort *t = PORT_FROM(tmp);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	// the pixels of a port are 0xFF, red, green, blue in memory; the image is drawn over white
-	CGContextRef context = CGBitmapContextCreate(t->pixels, width, height, 8, t->rowBytes, space, kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipFirst);
-	CGColorSpaceRelease(space);
-	Boolean ok = context != NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(tmp, NULL);
+	Boolean ok = gDecompressImage((Ptr) b.p, desc, GetGWorldPixMap(tmp), NULL, &bounds, srcCopy, NULL) == noErr;
+	SetGWorld(savedPort, savedDevice);
+	DisposeHandle(desc);
 	if (ok) {
-		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
-		CGContextFillRect(context, CGRectMake(0, 0, width, height));
-		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
-		CGContextRelease(context);
 		if (gStats) {
 			QDPictStatsShape(gStats, kQDPictPixMap);
 			QDPictStatsDepth(gStats, 32);
@@ -382,20 +411,17 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 				}
 			}
 		}
-		// the unused byte of the pixels (see gUnusedByteZero): Quartz has made it 0xFF
+		// the unused byte of the pixels (see gUnusedByteZero)
 		const uint8_t unused = imageUnusedByte();
-		if (unused != 0xFF) {
-			for (int y = 0; y < height; y++) {
-				uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
-				for (int x = 0; x < width; x++)
-					p[4 * x] = unused;
-			}
+		for (int y = 0; y < height; y++) {
+			uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+			for (int x = 0; x < width; x++)
+				p[4 * x] = unused;
 		}
 		Rect target = map_rect(m, src), from = bounds;
 		CopyBits((const BitMap *) &t->pixMap, (const BitMap *) &port->pixMap, &from, &target, 0, NULL);
 	}
 	DisposeGWorld(tmp);
-	CGImageRelease(image);
 	return ok;
 }
 

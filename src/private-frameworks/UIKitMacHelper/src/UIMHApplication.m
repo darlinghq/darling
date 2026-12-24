@@ -69,6 +69,11 @@
 	return NSTerminateNow;
 }
 
+- (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls
+{
+	[_client applicationOpenURLs:urls];
+}
+
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible
 {
 	if (!visible)

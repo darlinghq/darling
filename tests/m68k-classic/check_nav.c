@@ -13,6 +13,7 @@
 
 unsigned classic_alias_count;
 void *classic_alias_window(const void *storage) { (void)storage; return NULL; }
+void *classic_alias_pointer(const void *host) { (void)host; return NULL; }
 
 static uint8_t dispose_seen[NAVREPLY_SIZE];
 static unsigned dispose_calls;

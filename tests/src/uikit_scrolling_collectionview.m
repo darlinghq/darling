@@ -35,8 +35,16 @@ int main(void)
         CHECK([view numberOfItemsInSection:0] == 10);
         CHECK(CGRectEqualToRect([view layoutAttributesForItemAtIndexPath:Item(1)].frame, CGRectMake(35, 0, 30, 30)));
         CHECK(CGRectEqualToRect([view layoutAttributesForItemAtIndexPath:Item(3)].frame, CGRectMake(0, 34, 30, 30)));
-        // The last line keeps the spacing of the full ones.
+        // QUIRK: the last line keeps the columns of the full ones, also with a single item.
         CHECK([view layoutAttributesForItemAtIndexPath:Item(9)].frame.origin.x == 0);
+        // QUIRK: an item that only fits alone on its line is centred.
+        UICollectionViewFlowLayout *wide = [[UICollectionViewFlowLayout alloc] init];
+        wide.itemSize = CGSizeMake(80, 30);
+        UICollectionView *column = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 0, 100, 100) collectionViewLayout:wide];
+        [column registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"c"];
+        column.dataSource = source;
+        [column layoutIfNeeded];
+        CHECK([column layoutAttributesForItemAtIndexPath:Item(1)].frame.origin.x == 10);
         CHECK(view.contentSize.height == 4 * 30 + 3 * 4);
         CHECK([view cellForItemAtIndexPath:Item(0)] != nil && [view cellForItemAtIndexPath:Item(9)] == nil);
         CHECK([[view indexPathForItemAtPoint:CGPointMake(40, 40)] item] == 4);
