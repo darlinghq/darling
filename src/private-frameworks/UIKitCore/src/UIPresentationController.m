@@ -487,6 +487,15 @@ static const NSTimeInterval presentationDuration = 0.3;
 	return [[self alloc] _initWithIdentifier:UISheetPresentationControllerDetentIdentifierLarge resolver:nil];
 }
 
+// The system detents are half and all of the maximum value.
+- (CGFloat)resolvedValueInContext:(id<UISheetPresentationControllerDetentResolutionContext>)context
+{
+	if (_resolver != nil)
+		return _resolver(context);
+	CGFloat maximum = context.maximumDetentValue;
+	return [_identifier isEqualToString:UISheetPresentationControllerDetentIdentifierMedium] ? maximum / 2 : maximum;
+}
+
 + (instancetype)customDetentWithIdentifier:(UISheetPresentationControllerDetentIdentifier)identifier
                                   resolver:(CGFloat (^)(id))resolver
 {
@@ -494,6 +503,16 @@ static const NSTimeInterval presentationDuration = 0.3;
 }
 
 - (UISheetPresentationControllerDetentIdentifier)identifier { return _identifier; }
+
+/* Medium is half of the largest height; an inactive custom detent says so
+ * through its resolver. */
+- (CGFloat)resolvedValueInContext:(id<UISheetPresentationControllerDetentResolutionContext>)context
+{
+	if (_resolver != nil)
+		return _resolver(context);
+	CGFloat maximum = [context maximumDetentValue];
+	return [_identifier isEqualToString:UISheetPresentationControllerDetentIdentifierMedium] ? floor(maximum / 2) : maximum;
+}
 
 @end
 

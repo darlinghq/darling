@@ -19,12 +19,17 @@ add_framework(UIKitMacHelper
         src/UIMHAppearance.m
         src/UIMHMenu.m
         src/UIMHAccessibility.m
+        src/UIMHSystem.m
+        src/UIMHPanels.m
+        src/UIMHPrinting.m
+        src/UIMHTextServices.m
     DEPENDENCIES
         AppKit
         QuartzCore
         Foundation
         CoreFoundation
         CoreGraphics
+        CoreServices
         objc
         system
 )

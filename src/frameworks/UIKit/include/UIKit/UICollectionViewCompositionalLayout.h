@@ -8,11 +8,42 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, UIContentInsetsReference) {
+	UIContentInsetsReferenceAutomatic,
+	UIContentInsetsReferenceNone,
+	UIContentInsetsReferenceSafeArea,
+	UIContentInsetsReferenceLayoutMargins,
+	UIContentInsetsReferenceReadableContent,
+};
+
+typedef NS_ENUM(NSInteger, UICollectionLayoutSectionOrthogonalScrollingBounce) {
+	UICollectionLayoutSectionOrthogonalScrollingBounceAutomatic,
+	UICollectionLayoutSectionOrthogonalScrollingBounceAlways,
+	UICollectionLayoutSectionOrthogonalScrollingBounceNever,
+};
+
+typedef CGFloat UICollectionLayoutSectionOrthogonalScrollingDecelerationRate NS_TYPED_ENUM;
+UIKIT_EXTERN const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateAutomatic;
+UIKIT_EXTERN const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateNormal;
+UIKIT_EXTERN const UICollectionLayoutSectionOrthogonalScrollingDecelerationRate UICollectionLayoutSectionOrthogonalScrollingDecelerationRateFast;
+
+@interface UICollectionLayoutSectionOrthogonalScrollingProperties : NSObject <NSCopying>
+@property (nonatomic) UICollectionLayoutSectionOrthogonalScrollingDecelerationRate decelerationRate;
+@property (nonatomic) UICollectionLayoutSectionOrthogonalScrollingBounce bounce;
+@end
+
+@interface NSCollectionLayoutSection (UIKitInsets)
+@property (nonatomic) UIContentInsetsReference contentInsetsReference;
+@property (nonatomic) UIContentInsetsReference supplementaryContentInsetsReference;
+@property (nonatomic, readonly) UICollectionLayoutSectionOrthogonalScrollingProperties *orthogonalScrollingProperties;
+@end
+
 typedef NSCollectionLayoutSection * _Nullable (^UICollectionViewCompositionalLayoutSectionProvider)(NSInteger section, id<NSCollectionLayoutEnvironment> layoutEnvironment);
 
 @interface UICollectionViewCompositionalLayoutConfiguration : NSObject <NSCopying>
 @property (nonatomic) UICollectionViewScrollDirection scrollDirection;
 @property (nonatomic) CGFloat interSectionSpacing;
+@property (nonatomic) UIContentInsetsReference contentInsetsReference;
 @property (nonatomic, copy) NSArray<NSCollectionLayoutBoundarySupplementaryItem *> *boundarySupplementaryItems;
 @end
 
