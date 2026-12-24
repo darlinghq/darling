@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UIWindow, UISceneSession, UISceneConfiguration, UISceneConnectionOptions, UIUserNotificationSettings, UIApplicationShortcutItem, UILocalNotification;
+@class UIWindow, UISceneSession, UISceneConfiguration, UISceneConnectionOptions, UIUserNotificationSettings, UIApplicationShortcutItem, UILocalNotification, UIViewController;
 
 @protocol UIApplicationDelegate <NSObject>
 @optional
@@ -36,6 +36,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)applicationDidEnterBackground:(UIApplication *)application;
 - (void)applicationWillEnterForeground:(UIApplication *)application;
 - (void)applicationWillTerminate:(UIApplication *)application;
+
+- (BOOL)application:(UIApplication *)application shouldSaveSecureApplicationState:(NSCoder *)coder;
+- (BOOL)application:(UIApplication *)application shouldRestoreSecureApplicationState:(NSCoder *)coder;
+- (BOOL)application:(UIApplication *)application shouldSaveApplicationState:(NSCoder *)coder;
+- (BOOL)application:(UIApplication *)application shouldRestoreApplicationState:(NSCoder *)coder;
+- (void)application:(UIApplication *)application willEncodeRestorableStateWithCoder:(NSCoder *)coder;
+- (void)application:(UIApplication *)application didDecodeRestorableStateWithCoder:(NSCoder *)coder;
+- (nullable UIViewController *)application:(UIApplication *)application
+    viewControllerWithRestorationIdentifierPath:(NSArray<NSString *> *)identifierComponents coder:(NSCoder *)coder;
 
 - (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options;
 - (void)application:(UIApplication *)application didDiscardSceneSessions:(NSSet<UISceneSession *> *)sceneSessions;

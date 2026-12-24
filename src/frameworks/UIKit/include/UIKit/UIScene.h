@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, UISceneActivationState) {
 - (void)sceneWillEnterForeground:(UIScene *)scene;
 - (void)sceneDidEnterBackground:(UIScene *)scene;
 - (nullable NSUserActivity *)stateRestorationActivityForScene:(UIScene *)scene;
+- (void)scene:(UIScene *)scene restoreInteractionStateWithUserActivity:(NSUserActivity *)stateRestorationActivity;
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
 - (void)scene:(UIScene *)scene willContinueUserActivityWithType:(NSString *)userActivityType;
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;

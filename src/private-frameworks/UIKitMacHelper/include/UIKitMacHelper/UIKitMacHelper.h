@@ -261,6 +261,14 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)applicationShouldReopen;
 /* URLs, including files, the system asks the application to open. */
 - (void)applicationOpenURLs:(NSArray<NSURL *> *)urls;
+@optional
+/* The items of the Dock menu, asked for each time it opens. */
+- (NSArray<UIMHMenuItem *> *)applicationDockMenuItems;
+/* Handoff and other continued activities. */
+- (void)applicationWillContinueUserActivityWithType:(NSString *)type;
+- (BOOL)applicationContinueUserActivity:(NSUserActivity *)activity;
+- (void)applicationDidFailToContinueUserActivityWithType:(NSString *)type error:(NSError *)error;
+- (void)applicationDidUpdateUserActivity:(NSUserActivity *)activity;
 @end
 
 @interface UIMHApplication : NSObject

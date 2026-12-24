@@ -259,6 +259,13 @@ FOUNDATION_EXPORT UIKeyboardHIDUsage _UIKitHIDUsageForMacKeyCode(unsigned short 
 /* Moves the focus from a single-line text input (UIFocus+Movement.m). */
 FOUNDATION_EXPORT BOOL _UIKitFocusTab(BOOL backwards) __attribute__((visibility("hidden")));
 
+/* State preservation (UIStateRestoration+Saving.m). */
+FOUNDATION_EXPORT void _UIKitSaveState(BOOL usesScenes) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitRestoreApplicationState(void) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitRestoreSceneSession(UISceneSession *session) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT NSUInteger _UIKitPendingSceneCount(UISceneSessionRole role) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitExtendStateRestoration(NSInteger by) __attribute__((visibility("hidden")));
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKITCORE_UIKITPRIVATE_H */

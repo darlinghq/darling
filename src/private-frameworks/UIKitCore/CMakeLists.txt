@@ -219,6 +219,8 @@ add_framework(UIKitCore
         src/UIToolbarBridge.m
         src/UINSToolbar.m
         src/UIFocus+Movement.m
+        src/UIStateRestoration+Saving.m
+        src/UIApplication+DockAndHandoff.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
