@@ -98,13 +98,6 @@ typedef NSString * UIActivityItemsConfigurationInteraction NS_TYPED_EXTENSIBLE_E
 UIKIT_EXTERN UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionShare;
 UIKIT_EXTERN UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionCopy;
 
-typedef NS_OPTIONS(NSUInteger, UIActivitySectionTypes) {
-	UIActivitySectionTypesNone = 0,
-	UIActivitySectionTypesPeopleSuggestions = 1 << 0,
-};
-
-typedef void (^UIActivityViewControllerCompletionHandler)(UIActivityType _Nullable activityType, BOOL completed);
-
 typedef NS_ENUM(NSInteger, UIActivityCollaborationMode) {
 	UIActivityCollaborationModeSendCopy,
 	UIActivityCollaborationModeCollaborate,
