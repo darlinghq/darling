@@ -557,8 +557,9 @@ static void setModelValue(_UIAnimationTrack *track, id value)
 		[_completions removeAllObjects];
 		[self _reset];
 	} else {
+		/* The tracks stay: finishAnimationAtPosition: sets their start or
+		 * end values. */
 		_state = UIViewAnimatingStateStopped;
-		[_tracks removeAllObjects];
 	}
 }
 
