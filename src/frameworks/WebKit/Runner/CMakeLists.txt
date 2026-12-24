@@ -1,0 +1,19 @@
+project(WebKitRunner)
+
+# The WebKit runner (see RunnerProtocol/WKRProtocol.h): a 64-bit helper of WebKit.framework that
+# hosts web views of the real WebKit for the framework's proxy slices (i386, ppc), which the real
+# WebKit is not built for. It links the real WebKit, so it only exists with the webkit component,
+# and is built after it (src/CMakeLists.txt adds this directory after external/WebKit/darling).
+
+add_darling_executable(WebKitRunner
+    WKRRunnerMain.m
+    WKRHostedView.m
+    ../RunnerProtocol/WKRChannel.c
+    ../RunnerProtocol/WKRWire.c
+)
+target_include_directories(WebKitRunner PRIVATE ../RunnerProtocol)
+set_source_files_properties(WKRRunnerMain.m WKRHostedView.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+target_link_libraries(WebKitRunner objc CoreFoundation CoreGraphics Foundation AppKit WebKit)
+
+install(TARGETS WebKitRunner
+    DESTINATION libexec/darling/System/Library/Frameworks/WebKit.framework/Versions/A/Helpers)
