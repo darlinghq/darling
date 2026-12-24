@@ -123,11 +123,6 @@ UIKIT_EXTERN NSString *const UITextInputTextFontKey;
 - (void)print:(nullable id)sender;
 @end
 
-typedef NS_ENUM(NSInteger, UIEditingInteractionConfiguration) {
-	UIEditingInteractionConfigurationNone,
-	UIEditingInteractionConfigurationDefault,
-};
-
 @class UIInputViewController;
 
 @interface UIResponder (UITextInputContext)
