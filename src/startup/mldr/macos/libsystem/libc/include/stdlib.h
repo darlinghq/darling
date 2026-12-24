@@ -35,6 +35,7 @@ int rand(void);
 void srand(unsigned);
 #define RAND_MAX 2147483647
 char *getenv(const char *);
+int putenv(char *);
 int setenv(const char *, const char *, int);
 int unsetenv(const char *);
 int atexit(void (*)(void));

@@ -147,3 +147,12 @@ int isatty(int fd)
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
 
+char *__randname(char *tmpl)
+{
+	unsigned char b[6];
+	if (getentropy_(b, sizeof b) != 0) die("libSystem: getentropy failed\n");
+	for (int i = 0; i < 6; i++)
+		tmpl[i] = (char)('A' + (b[i] & 15) + (b[i] & 16) * 2);
+	return tmpl;
+}
+

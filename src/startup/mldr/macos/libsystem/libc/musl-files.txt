@@ -154,4 +154,10 @@ src/locale/langinfo.c
 src/stdio/vfscanf.c
 src/stdio/vsscanf.c
 src/stdio/sscanf.c
+src/stdio/scanf.c
+src/stdio/fscanf.c
+src/stdio/vscanf.c
+src/stdio/fgetpos.c
+src/stdio/fsetpos.c
+src/stdio/tmpfile.c
 src/multibyte/mbsinit.c

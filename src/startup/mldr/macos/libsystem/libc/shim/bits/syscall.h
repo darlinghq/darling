@@ -5,6 +5,7 @@
 #define __NR_write 4
 #define __NR_open 5
 #define __NR_close 6
+#define __NR_unlink 10
 #define __NR_getpid 20
 #define __NR_ioctl 54
 #define __NR_fcntl 92
@@ -16,6 +17,7 @@
 #define SYS_write __NR_write
 #define SYS_open __NR_open
 #define SYS_close __NR_close
+#define SYS_unlink __NR_unlink
 #define SYS_getpid __NR_getpid
 #define SYS_ioctl __NR_ioctl
 #define SYS_fcntl __NR_fcntl

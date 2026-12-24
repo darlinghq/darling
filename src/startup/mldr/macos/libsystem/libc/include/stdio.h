@@ -5,6 +5,7 @@
 #include <stdarg.h>
 typedef struct __ls_FILE FILE;
 typedef long long off_t;
+typedef long long fpos_t;
 #define EOF (-1)
 #define BUFSIZ 1024
 #define SEEK_SET 0
@@ -28,6 +29,11 @@ int vsprintf(char *__restrict, const char *__restrict, va_list);
 int vsnprintf(char *__restrict, size_t, const char *__restrict, va_list);
 int vasprintf(char **, const char *, va_list);
 int sscanf(const char *__restrict, const char *__restrict, ...);
+int scanf(const char *__restrict, ...);
+int fscanf(FILE *__restrict, const char *__restrict, ...);
+int vscanf(const char *__restrict, va_list);
+int vfscanf(FILE *__restrict, const char *__restrict, va_list);
+int vsscanf(const char *__restrict, const char *__restrict, va_list);
 int puts(const char *);
 int putchar(int);
 int putc(int, FILE *);
@@ -50,6 +56,9 @@ int fseek(FILE *, long, int);
 int fseeko(FILE *, off_t, int);
 long ftell(FILE *);
 off_t ftello(FILE *);
+int fgetpos(FILE *__restrict, fpos_t *__restrict);
+int fsetpos(FILE *, const fpos_t *);
+FILE *tmpfile(void);
 void rewind(FILE *);
 int feof(FILE *);
 int ferror(FILE *);
