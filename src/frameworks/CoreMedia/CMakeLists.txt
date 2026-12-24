@@ -30,6 +30,7 @@ add_framework(CoreMedia
         src/CMMemoryPool.c
         src/CMTag.c
         src/CMTagCollection.c
+        src/CMTaggedBufferGroup.c
 
     DEPENDENCIES
         system

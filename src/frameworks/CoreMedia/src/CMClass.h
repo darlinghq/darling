@@ -22,6 +22,11 @@
 
 #include <CoreFoundation/CFRuntime.h>
 #include <dispatch/dispatch.h>
+#include <CoreMedia/CMFormatDescription.h>
+
+// In CMCore.c, beside the other format descriptions, for CMTaggedBufferGroup.c.
+__attribute__((visibility("hidden"))) CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(
+	CFAllocatorRef allocator, CFDictionaryRef extensions);
 
 // Defines and registers (on first use) a CF class, as name##GetTypeID(). Not part of the public interface.
 #define CM_CLASS(name, cname, ...) \

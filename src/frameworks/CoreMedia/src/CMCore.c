@@ -102,6 +102,12 @@ static struct opaqueCMFormatDescription *newFormatDescription(CFAllocatorRef all
 
 CFTypeID CMFormatDescriptionGetTypeID(void) { return CMFormatDescription_GetTypeID(); }
 
+// GUESS: the media subtype.
+CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(CFAllocatorRef allocator, CFDictionaryRef extensions)
+{
+	return newFormatDescription(allocator, kCMMediaType_TaggedBufferGroup, 'tbgr', extensions);
+}
+
 Boolean CMFormatDescriptionEqual(CMFormatDescriptionRef desc1, CMFormatDescriptionRef desc2)
 {
 	if (desc1 == NULL || desc2 == NULL)
