@@ -89,10 +89,13 @@ static void testTextStorageObserver(void)
     expect([[text string] isEqualToString:@"xbc"], "a text storage without an observer processes an edit");
 
     EditCounter *counter = [[EditCounter alloc] init];
-    [text setTextStorageObserver:counter];
-    expect([text textStorageObserver] == counter, "the observer is kept");
-    [text replaceCharactersInRange:NSMakeRange(1, 1) withString:@"y"];
-    expect(counter->edits == 1, "the observer is told about the edit");
+    // Reading a weak reference autoreleases the object, so the pool ends before the observer is released.
+    @autoreleasepool {
+        [text setTextStorageObserver:counter];
+        expect([text textStorageObserver] == counter, "the observer is kept");
+        [text replaceCharactersInRange:NSMakeRange(1, 1) withString:@"y"];
+        expect(counter->edits == 1, "the observer is told about the edit");
+    }
     [counter release];
     expect([text textStorageObserver] == nil, "the observer is a weak reference");
     [text replaceCharactersInRange:NSMakeRange(2, 1) withString:@"z"];
