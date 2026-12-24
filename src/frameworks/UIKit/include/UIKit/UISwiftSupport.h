@@ -20,6 +20,7 @@
 #import <UIKit/UIMenu.h>
 #import <UIKit/UIAction.h>
 #import <UIKit/UIPointerInteraction.h>
+#import <UIKit/UIPointerStyle.h>
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
@@ -31,13 +32,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* The class Swift's NSDiffableDataSourceSnapshot bridges to. */
 typedef NSDiffableDataSourceSnapshot NSDiffableDataSourceSnapshotReference;
-
-typedef NS_OPTIONS(NSUInteger, UIAxis) {
-	UIAxisNeither = 0,
-	UIAxisHorizontal = 1 << 0,
-	UIAxisVertical = 1 << 1,
-	UIAxisBoth = 3,
-};
 
 /* The Objective-C forms of the Swift configuration states. */
 __attribute__((visibility("default")))
