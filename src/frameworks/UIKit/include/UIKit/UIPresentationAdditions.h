@@ -32,6 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* What a popover can be anchored to. */
 @protocol UIPopoverPresentationControllerSourceItem <NSObject>
+- (CGRect)frameInView:(UIView *)referenceView;
 @end
 
 @interface UIView (UIPopoverSourceItem) <UIPopoverPresentationControllerSourceItem>

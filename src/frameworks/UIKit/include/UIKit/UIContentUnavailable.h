@@ -27,16 +27,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-
-@protocol UIConfigurationState <NSObject, NSCopying, NSSecureCoding>
-- (instancetype)initWithTraitCollection:(UITraitCollection *)traitCollection;
-@property (nonatomic, strong) UITraitCollection *traitCollection;
-- (nullable id)customStateForKey:(UIConfigurationStateCustomKey)key;
-- (void)setCustomState:(nullable id)customState forKey:(UIConfigurationStateCustomKey)key;
-- (nullable id)objectForKeyedSubscript:(UIConfigurationStateCustomKey)key;
-- (void)setObject:(nullable id)obj forKeyedSubscript:(UIConfigurationStateCustomKey)key;
-@end
-
 @interface UIContentUnavailableConfigurationState : NSObject <UIConfigurationState>
 - (instancetype)initWithTraitCollection:(UITraitCollection *)traitCollection NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
