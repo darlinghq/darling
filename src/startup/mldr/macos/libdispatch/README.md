@@ -11,7 +11,7 @@ zero `.sdk/` header leaks, and zero patches to upstream `darling-libdispatch`.
 - `config/config_ac.h`: clean-room autoconf header consumed by `src/internal.h` via
   `__has_include(<config/config_ac.h>)`. Disables Objective-C, Firehose, DTrace, Mach
   vouchers, and platform workqueues; enables `DISPATCH_USE_INTERNAL_WORKQUEUE=1` and
-  `USE_POSIX_SEM=1`. Defines arm64 `_COMM_PAGE_START_ADDRESS` (`0x0000000fffffc000ULL`)
+  `USE_MACH_SEM=1` (`USE_POSIX_SEM=0`). Defines arm64 `_COMM_PAGE_START_ADDRESS` (`0x0000000fffffc000ULL`)
   and `_COMM_PAGE_CPU_QUIESCENT_COUNTER` (`+ 0x180ULL`, compile-time only; never
   dereferenced until mapped or disabled for runtime).
 - `dispatch/private.h`: 1-line forwarder to `darling-libdispatch`'s own `private/private.h`.
@@ -29,25 +29,27 @@ upstream `src/shims/tsd.h:332` passing `(uintptr_t)pthread_self()` (via line 321
 
 ## Results (`compile_probe.sh`, Release `-O2`, zero `.sdk/` leaks)
 
-- **Compiled cleanly: 11/20 core sources** (`97` defined symbols, `117` undefined total,
-  `94` missing after subtracting the `1100` `libSystem`/`libc++abi`/`libc++.1` exports):
-  - `OK`: `src/apply.c`, `src/benchmark.c`, `src/event/event.c`, `src/event/workqueue.c`,
-    `src/once.c`, `src/semaphore.c`, `src/shims.c`, `src/shims/yield.c`, `src/source.c`,
-    `src/time.c`, `src/transform.c`.
-  - Remaining `FAIL` (9, first error shown): `src/allocator.c` (`mach_vm_map`), `src/block.cpp` (C++
+- **Compiled cleanly: 14/20 core sources** (`148` defined symbols, `177` undefined total,
+  `107` missing after subtracting the `1100` `libSystem`/`libc++abi`/`libc++.1` exports):
+  - `OK`: `src/allocator.c`, `src/apply.c`, `src/benchmark.c`, `src/event/event.c`,
+    `src/event/workqueue.c`, `src/io.c`, `src/once.c`, `src/semaphore.c`, `src/shims.c`,
+    `src/shims/lock.c`, `src/shims/yield.c`, `src/source.c`, `src/time.c`, `src/transform.c`.
+  - Remaining `FAIL` (6, first error shown): `src/block.cpp` (C++
     `pthread_mach_thread_np(uintptr_t)`), `src/data.c` & `src/object.c` (ObjC vtable
     macros), `src/event/event_kevent.c` & `src/queue.c` (`protocol.h`), `src/init.c`
-    (`protocolServer.h`), `src/io.c` (`O_NOFOLLOW`), `src/shims/lock.c`
-    (`ULF_WAIT_WORKQ_DATA_CONTENTION`, plus `SWITCH_OPTION_OSLOCK_DEPRESS`,
-    `sem_timedwait`, and `#error _dispatch_wait_on_address unimplemented`).
-- **True external symbol gap across the 11 compiled objects: only 12 symbols** (the other
-  82 of 94 are intra-`libdispatch` references to the 9 uncompiled TUs):
+    (`protocolServer.h`).
+- **True external symbol gap across the 14 compiled objects: 24 symbols** (the other
+  83 of 107 are intra-`libdispatch` references, including 6 `__OS_dispatch_*_vtable`
+  symbols):
   - Blocks runtime (4): `__Block_object_assign`, `__Block_object_dispose`,
     `__Block_release`, `__NSConcreteStackBlock`.
   - Compiler runtime (1): `___udivti3`.
-  - `libSystem` / Mach / pthread (7): `_clock_gettime_nsec_np`, `_mach_absolute_time`,
-    `_mach_continuous_time`, `_mach_get_times`, `_mach_timebase_info`,
-    `_pthread_qos_max_parallelism`, `_thread_switch`.
+  - `libSystem` / Mach / ulock / pthread (19): `___ulock_wait`, `___ulock_wake`,
+    `_clock_gettime_nsec_np`, `_mach_absolute_time`, `_mach_continuous_time`,
+    `_mach_get_times`, `_mach_timebase_info`, `_mach_vm_map`, `_madvise`,
+    `_malloc_engaged_nano`, `_posix_memalign`, `_pthread_qos_max_parallelism`,
+    `_semaphore_create`, `_semaphore_destroy`, `_semaphore_signal`,
+    `_semaphore_timedwait`, `_semaphore_wait`, `_thread_switch`, `_vm_page_size`.
 
 ## Reproducing
 

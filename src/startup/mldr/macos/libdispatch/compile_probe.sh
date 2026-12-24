@@ -49,7 +49,7 @@ SRCS=(
 compile_set() {
 	local cfg_dir="$1" dest="$2"
 	mkdir -p "$dest"
-	rm -f "$dest"/*.o "$dest"/*.d "$dest"/*.err "$dest/sdk-leak.txt"
+	rm -f "$dest"/*.o "$dest"/*.d "$dest"/*.err
 	local base_flags=(
 		-arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -w
 		-nostdinc -nostdinc++
@@ -106,7 +106,7 @@ if leaks:
         print(f"  {os.path.basename(df)}: {tok} -> {real}")
     sys.exit(1)
 PY
-	[ "$ok" -ge 11 ] || { echo "FAIL: expected >= 11 compiled objects, got $ok"; return 1; }
+	[ "$ok" -ge 14 ] || { echo "FAIL: expected >= 14 compiled objects, got $ok"; return 1; }
 }
 
 compile_set "$HERE" "$OUT/obj"
