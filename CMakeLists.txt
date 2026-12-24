@@ -378,6 +378,9 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 endif()
 
+# tools/ctest-summary.sh on a ctest project of its own
+add_test(NAME ctest_summary
+	COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/ctest-summary-test.sh ${CMAKE_CTEST_COMMAND})
 # tools/uninstall on fake installations
 add_test(NAME uninstall_script
 	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
