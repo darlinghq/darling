@@ -2283,6 +2283,17 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock-
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+// The calls that change a database (and PBDTCloseDown) find none open either; PBDTDelete names a volume, which has no
+// database to remove (extFSErr, as PBDTGetPath answers).
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTAddIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTCloseDown(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTDeleteSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
+OSErr PBDTFlushSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTResetSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 
 // ---- File ID references ------------------------------------------------------------------------------
 // A file's ID is its inode number; the references are kept for the files that were asked about.
