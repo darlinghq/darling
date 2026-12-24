@@ -147,7 +147,6 @@ set(UIFoundation_sources
         src/NSTextListElement.m
         src/NSTextKit2Additions.m
         src/NSLayoutManagerAdditions.m
-        src/UIFontDescriptorNames.m
 )
 
 add_framework(UIFoundation
