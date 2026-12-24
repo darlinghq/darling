@@ -236,6 +236,12 @@ the first failed check.
   `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
   around plain increments. The totals must be exact.
 
+`dynarmic-atomicbench-guest.c` times atomic updates: each of 1, 2, 4 and 8
+threads updates a counter of its own (on a cache line of its own) with an
+`LDXR`/`STXR` loop, `CASAL` and `LDADD`, and the time per operation is
+printed for each thread count. Uncontended counters should not get much
+slower with more threads; the totals must be exact.
+
 `dynarmic-membench-guest.c` times memory-bound code (filling and summing an
 array, copying bytes and measuring a string, a bytecode interpreter). Compare
 a run with `DARLING_ARM64_DIRECT_MEMORY=0` against a default run; the
