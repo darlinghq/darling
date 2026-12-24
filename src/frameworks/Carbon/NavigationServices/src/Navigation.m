@@ -87,6 +87,8 @@
 - (void) setHidden: (BOOL) flag;
 - (void) setButtonType: (NSUInteger) type;
 - (void) setBezelStyle: (NSUInteger) style;
+- (NSRect) frameForAlignmentRect: (NSRect) rect;
+- (void) setFrame: (NSRect) frame;
 - (void) setStringValue: (NSString*) value;
 - (void) setEditable: (BOOL) flag;
 - (void) setSelectable: (BOOL) flag;
@@ -942,7 +944,11 @@ static NSString* titleOfControl(ControlRef control)
 		// NSMomentaryPushInButton, NSSwitchButton, NSRadioButton; NSRoundedBezelStyle
 		[view setButtonType: kind == kControlKindPushButton ? 7 : (kind == kControlKindCheckBox ? 3 : 4)];
 		if (kind == kControlKindPushButton)
+		{
 			[view setBezelStyle: 1];
+			// a Carbon button's rectangle is the button as seen; the Cocoa button draws its bezel inside its frame
+			[view setFrame: [view frameForAlignmentRect: frame]];
+		}
 		[view setTarget: self];
 		[view setAction: @selector(controlUsed:)];
 	}
