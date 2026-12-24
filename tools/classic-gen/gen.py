@@ -180,7 +180,7 @@ def emit_traps(out, traps, inl, dispatchers, ty):
              "#define CLASSIC_PASCAL_ENUM1_OFFSET %d" % PASCAL_ENUM1_OFFSET,
              "/* Pascal value offset of a one-byte type IM does not name and that is not known to be an enumeration (ISAType, UInt8, ...):",
              "   a word with the value in the low-order byte, as for Byte (IM I-91; IM: Operating System Utilities, Trap Manager,",
-             "   Table 8-1 and the text after it). Listed in GUESS.tsv as pascal-byte1 */",
+             "   Table 8-1 and the text after it). Listed in GUESS.tsv as pascal-byte1. Signed bytes are not of this kind (layout.py) */",
              "#define CLASSIC_PASCAL_BYTE1_OFFSET %d" % PASCAL_BYTE1_OFFSET,
              "/* flags_set: TrapBit flags this entry puts in the trap word; flags_mask: all flags the trap takes */",
              "/* reg_conv: 0 Pascal stack, 1 register, 2 unknown (opaque Executor stub: types only, no registers) */",
@@ -387,6 +387,9 @@ def main(argv=None):
     entries, guessed = load(a.defs[0])
     for d in a.extra_defs:
         more, gone = load(d, strict=True)
+        # `replaces: true` corrects a Multiversal declaration instead of adding one
+        replaced = {e["body"]["name"] for e in more if e["kind"] == "function" and e["body"].get("replaces")}
+        entries = [e for e in entries if e["kind"] != "function" or e["body"]["name"] not in replaced]
         entries += more
         guessed += gone
     declared = []  # the import declaration files: types for the imports only, nothing of them reaches the other tables

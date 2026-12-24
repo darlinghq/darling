@@ -1,0 +1,513 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+/*
+ * Presentation controllers.  A presentation puts a container view over the
+ * window, with a dimming view and the presented controller's view in it.  A
+ * Mac Catalyst sheet is a panel centred in the window; the sizes used for the
+ * sheet styles are Darling's choice, UIKit documents none.
+ */
+#import "UIKitPrivate.h"
+
+UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierMedium = @"com.apple.UIKit.medium";
+UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierLarge = @"com.apple.UIKit.large";
+
+static const NSTimeInterval presentationDuration = 0.3;
+
+/* The container tells its presentation controller about layout. */
+@interface _UIPresentationContainerView : UIView
+@property (nonatomic, weak) UIPresentationController *owner;
+@end
+
+@implementation _UIPresentationContainerView
+- (void)layoutSubviews
+{
+	UIPresentationController *owner = [self owner];
+	[owner containerViewWillLayoutSubviews];
+	[super layoutSubviews];
+	[owner containerViewDidLayoutSubviews];
+}
+@end
+
+@implementation UIPresentationController {
+	__weak UIViewController *_presentedViewController;
+	__weak UIViewController *_presentingViewController;
+	__weak id<UIAdaptivePresentationControllerDelegate> _delegate;
+	_UIPresentationContainerView *_containerView;
+	UIControl *_dimmingView;
+	_UITransition *_transition;
+	/* Where the presenter's view was when the presentation removed it. */
+	__weak UIView *_presentersSuperview;
+	NSUInteger _presentersIndex;
+}
+
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting
+{
+	if ((self = [super init])) {
+		_presentedViewController = presented;
+		_presentingViewController = presenting;
+	}
+	return self;
+}
+
+- (UIViewController *)presentedViewController { return _presentedViewController; }
+- (UIViewController *)presentingViewController { return _presentingViewController; }
+- (void)_setPresentingViewController:(UIViewController *)presenting { _presentingViewController = presenting; }
+- (id<UIAdaptivePresentationControllerDelegate>)delegate { return _delegate; }
+- (void)setDelegate:(id<UIAdaptivePresentationControllerDelegate>)delegate { _delegate = delegate; }
+- (UIView *)containerView { return _containerView; }
+- (_UITransition *)_transition { return _transition; }
+- (UIView *)presentedView { return [_presentedViewController view]; }
+
+- (UIModalPresentationStyle)presentationStyle
+{
+	return [_presentedViewController modalPresentationStyle];
+}
+
+- (BOOL)_isSheet
+{
+	UIModalPresentationStyle style = [self presentationStyle];
+	return style == UIModalPresentationAutomatic || style == UIModalPresentationPageSheet
+	       || style == UIModalPresentationFormSheet;
+}
+
+- (BOOL)shouldPresentInFullscreen { return YES; }
+
+- (BOOL)shouldRemovePresentersView
+{
+	UIModalPresentationStyle style = [self presentationStyle];
+	return style == UIModalPresentationFullScreen || style == UIModalPresentationCurrentContext;
+}
+
+- (UIColor *)_dimmingColor
+{
+	return [self _isSheet] ? [UIColor colorWithWhite:0 alpha:0.2] : nil;
+}
+
+- (CGRect)frameOfPresentedViewInContainerView
+{
+	CGRect bounds = [_containerView bounds];
+	UIModalPresentationStyle style = [self presentationStyle];
+	if (style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext) {
+		UIView *view = [_presentingViewController viewIfLoaded];
+		if ([view window] != nil)
+			return [view convertRect:[view bounds] toView:_containerView];
+		return bounds;
+	}
+	if (![self _isSheet])
+		return bounds;
+
+	CGSize size;
+	if (style == UIModalPresentationPageSheet) {
+		size = CGSizeMake(704, bounds.size.height - 40);
+	} else {
+		size = [_presentedViewController preferredContentSize];
+		if (size.width <= 0 || size.height <= 0)
+			size = CGSizeMake(540, 620);
+	}
+	size.width = MIN(size.width, MAX(bounds.size.width - 40, 0));
+	size.height = MIN(size.height, MAX(bounds.size.height - 40, 0));
+	return CGRectMake(bounds.origin.x + floor((bounds.size.width - size.width) / 2),
+	                  bounds.origin.y + floor((bounds.size.height - size.height) / 2),
+	                  size.width, size.height);
+}
+
+- (void)containerViewWillLayoutSubviews {}
+
+- (void)containerViewDidLayoutSubviews
+{
+	if (_transition != nil)
+		return;
+	[[self presentedView] setFrame:[self frameOfPresentedViewInContainerView]];
+}
+
+- (void)presentationTransitionWillBegin {}
+- (void)presentationTransitionDidEnd:(BOOL)completed {}
+- (void)dismissalTransitionWillBegin {}
+- (void)dismissalTransitionDidEnd:(BOOL)completed {}
+
+- (void)_dimmingTapped
+{
+	[self _userDismiss];
+}
+
+/* A click outside dismisses a popover; a sheet only reports the attempt. */
+- (void)_userDismiss
+{
+}
+
+- (id<UIViewControllerAnimatedTransitioning>)_animatorPresenting:(BOOL)presenting source:(UIViewController *)source
+{
+	UIViewController *presented = _presentedViewController;
+	id<UIViewControllerTransitioningDelegate> delegate = [presented transitioningDelegate];
+	if (presenting) {
+		if ([delegate respondsToSelector:@selector(animationControllerForPresentedController:presentingController:sourceController:)])
+			return [delegate animationControllerForPresentedController:presented
+			                                      presentingController:_presentingViewController
+			                                          sourceController:source];
+	} else if ([delegate respondsToSelector:@selector(animationControllerForDismissedController:)]) {
+		return [delegate animationControllerForDismissedController:presented];
+	}
+	return nil;
+}
+
+/* The state of the presented view at the start of the built-in presentation
+ * animation, and at the end of the dismissal. */
+- (void)_applyHiddenState:(UIView *)view frame:(CGRect)frame
+{
+	UIModalTransitionStyle style = [_presentedViewController modalTransitionStyle];
+	if (style == UIModalTransitionStyleCoverVertical && ![self isKindOfClass:[UIPopoverPresentationController class]]) {
+		frame.origin.y = CGRectGetMaxY([_containerView bounds]);
+		[view setFrame:frame];
+	} else {
+		[view setAlpha:0];
+	}
+}
+
+- (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(void (^)(void))completion
+{
+	UIViewController *presented = _presentedViewController;
+	UIViewController *presenting = _presentingViewController;
+	UIWindow *window = [[presenting view] window];
+
+	_containerView = [[_UIPresentationContainerView alloc] initWithFrame:[window bounds]];
+	[_containerView setOwner:self];
+	[_containerView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+	[window addSubview:_containerView];
+
+	/* The dimming view also keeps clicks from reaching what is behind. */
+	_dimmingView = [[UIControl alloc] initWithFrame:[_containerView bounds]];
+	[_dimmingView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+	[_dimmingView setBackgroundColor:[self _dimmingColor]];
+	[_dimmingView addTarget:self action:@selector(_dimmingTapped) forControlEvents:UIControlEventTouchUpInside];
+	[_containerView addSubview:_dimmingView];
+
+	_transition = [[_UITransition alloc] initWithContainer:_containerView from:presenting to:presented
+	                                                 style:[self presentationStyle] animated:animated];
+	UIView *view = [self presentedView];
+	CGRect frame = [self frameOfPresentedViewInContainerView];
+	[self presentationTransitionWillBegin];
+	id<UIViewControllerAnimatedTransitioning> animator = animated ? [self _animatorPresenting:YES source:source] : nil;
+	[_transition setView:view forKey:UITransitionContextToViewKey initialFrame:frame finalFrame:frame];
+	if ([self shouldRemovePresentersView])
+		[_transition setView:[presenting view] forKey:UITransitionContextFromViewKey
+		        initialFrame:[[presenting view] frame] finalFrame:[[presenting view] frame]];
+
+	BOOL removes = [self shouldRemovePresentersView];
+	[presented _beginAppearance:YES animated:animated];
+	if (removes)
+		[presenting _beginAppearance:NO animated:animated];
+	[view setFrame:frame];
+	CGFloat alpha = [view alpha];
+	/* An app's animator adds the view to the container itself. */
+	if (animator == nil) {
+		[_containerView addSubview:view];
+		if (animated) {
+			[self _applyHiddenState:view frame:frame];
+			[_dimmingView setAlpha:0];
+		}
+	}
+
+	_UITransition *transition = _transition;
+	[transition runWithAnimator:animator duration:presentationDuration animations:animator != nil ? nil : ^{
+		[view setFrame:frame];
+		[view setAlpha:alpha];
+		[self->_dimmingView setAlpha:1];
+	} completion:^(BOOL completed) {
+		if ([view superview] == nil)
+			[self->_containerView addSubview:view];
+		if (removes) {
+			UIView *old = [presenting view];
+			self->_presentersSuperview = [old superview];
+			self->_presentersIndex = [[[old superview] subviews] indexOfObjectIdenticalTo:old];
+			[old removeFromSuperview];
+		}
+		[presented _endAppearance:YES animated:animated];
+		if (removes)
+			[presenting _endAppearance:NO animated:animated];
+		self->_transition = nil;
+		[presented _setPresenting:NO];
+		[self presentationTransitionDidEnd:completed];
+		[transition finishCoordinating];
+		if (completion != nil)
+			completion();
+	}];
+}
+
+- (void)_dismissAnimated:(BOOL)animated completion:(void (^)(void))completion
+{
+	UIViewController *presented = _presentedViewController;
+	UIViewController *presenting = _presentingViewController;
+	/* A presentation still in progress finishes first. */
+	[_transition completeTransition:YES];
+	UIView *view = [self presentedView];
+	CGRect frame = [view frame];
+	BOOL removes = [self shouldRemovePresentersView];
+
+	[presented _setDismissing:YES];
+	_transition = [[_UITransition alloc] initWithContainer:_containerView from:presented to:presenting
+	                                                 style:[self presentationStyle] animated:animated];
+	[self dismissalTransitionWillBegin];
+	id<UIViewControllerAnimatedTransitioning> animator = animated ? [self _animatorPresenting:NO source:presenting] : nil;
+	[_transition setView:view forKey:UITransitionContextFromViewKey initialFrame:frame finalFrame:frame];
+	if (removes) {
+		UIView *old = [presenting view];
+		UIView *superview = _presentersSuperview;
+		if (superview != nil)
+			[superview insertSubview:old atIndex:(NSInteger)_presentersIndex];
+		[_transition setView:old forKey:UITransitionContextToViewKey initialFrame:[old frame] finalFrame:[old frame]];
+		[presenting _beginAppearance:YES animated:animated];
+	}
+	[presented _beginAppearance:NO animated:animated];
+
+	_UITransition *transition = _transition;
+	[transition runWithAnimator:animator duration:presentationDuration animations:animator != nil ? nil : ^{
+		if (animated) {
+			[self _applyHiddenState:view frame:frame];
+			[self->_dimmingView setAlpha:0];
+		}
+	} completion:^(BOOL completed) {
+		[view removeFromSuperview];
+		[view setFrame:frame];
+		if ([view alpha] == 0 && animated)
+			[view setAlpha:1];
+		[self->_containerView removeFromSuperview];
+		self->_containerView = nil;
+		self->_dimmingView = nil;
+		self->_transition = nil;
+		[presented _endAppearance:NO animated:animated];
+		if (removes)
+			[presenting _endAppearance:YES animated:animated];
+		[self dismissalTransitionDidEnd:completed];
+		[presented _setDismissing:NO];
+		[presented _didEndPresentation];
+		[transition finishCoordinating];
+		if (completion != nil)
+			completion();
+	}];
+}
+
+/* Shared by popovers and sheets: asks the delegate, then dismisses. */
+- (void)_dismissByUser
+{
+	id<UIAdaptivePresentationControllerDelegate> delegate = _delegate;
+	if ([_presentedViewController isModalInPresentation]
+	    || ([delegate respondsToSelector:@selector(presentationControllerShouldDismiss:)]
+	        && ![delegate presentationControllerShouldDismiss:self])) {
+		if ([delegate respondsToSelector:@selector(presentationControllerDidAttemptToDismiss:)])
+			[delegate presentationControllerDidAttemptToDismiss:self];
+		return;
+	}
+	if ([delegate respondsToSelector:@selector(presentationControllerWillDismiss:)])
+		[delegate presentationControllerWillDismiss:self];
+	[_presentingViewController dismissViewControllerAnimated:YES completion:^{
+		if ([delegate respondsToSelector:@selector(presentationControllerDidDismiss:)])
+			[delegate presentationControllerDidDismiss:self];
+	}];
+}
+
+@end
+
+@implementation UIPopoverPresentationController {
+	UIPopoverArrowDirection _permitted;
+	UIPopoverArrowDirection _arrow;
+	UIView *_sourceView;
+	CGRect _sourceRect;
+	BOOL _overlaps;
+	UIBarButtonItem *_barButtonItem;
+	NSArray *_passthroughViews;
+	UIColor *_backgroundColor;
+}
+
+@dynamic delegate;
+
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting
+{
+	if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting])) {
+		_permitted = UIPopoverArrowDirectionAny;
+		_arrow = UIPopoverArrowDirectionUnknown;
+		_sourceRect = CGRectNull;
+	}
+	return self;
+}
+
+- (UIPopoverArrowDirection)permittedArrowDirections { return _permitted; }
+- (void)setPermittedArrowDirections:(UIPopoverArrowDirection)directions { _permitted = directions; }
+- (UIPopoverArrowDirection)arrowDirection { return _arrow; }
+- (UIView *)sourceView { return _sourceView; }
+- (void)setSourceView:(UIView *)view { _sourceView = view; }
+- (CGRect)sourceRect { return _sourceRect; }
+- (void)setSourceRect:(CGRect)rect { _sourceRect = rect; }
+- (BOOL)canOverlapSourceViewRect { return _overlaps; }
+- (void)setCanOverlapSourceViewRect:(BOOL)overlaps { _overlaps = overlaps; }
+- (UIBarButtonItem *)barButtonItem { return _barButtonItem; }
+- (void)setBarButtonItem:(UIBarButtonItem *)item { _barButtonItem = item; }
+- (NSArray *)passthroughViews { return _passthroughViews; }
+- (void)setPassthroughViews:(NSArray *)views { _passthroughViews = [views copy]; }
+- (UIColor *)backgroundColor { return _backgroundColor; }
+- (void)setBackgroundColor:(UIColor *)color { _backgroundColor = color; }
+- (BOOL)shouldRemovePresentersView { return NO; }
+- (UIColor *)_dimmingColor { return nil; }
+- (void)_userDismiss { [self _dismissByUser]; }
+
+- (CGRect)_anchorRect
+{
+	UIView *view = _sourceView;
+	CGRect rect = _sourceRect;
+	if (_barButtonItem != nil && [(id)_barButtonItem respondsToSelector:@selector(_view)]) {
+		view = [(id)_barButtonItem performSelector:@selector(_view)];
+		rect = CGRectNull;
+	}
+	CGRect bounds = [[self containerView] bounds];
+	if (view == nil)
+		return CGRectMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds), 0, 0);
+	if (CGRectIsNull(rect))
+		rect = [view bounds];
+	return [view convertRect:rect toView:[self containerView]];
+}
+
+/* Below, above, right of and left of the source, in that order, taking the
+ * first permitted side with room. */
+- (CGRect)frameOfPresentedViewInContainerView
+{
+	CGRect bounds = [[self containerView] bounds];
+	CGSize size = [[self presentedViewController] preferredContentSize];
+	if (size.width <= 0 || size.height <= 0)
+		size = CGSizeMake(320, 480);
+	size.width = MIN(size.width, bounds.size.width);
+	size.height = MIN(size.height, bounds.size.height);
+	CGRect anchor = [self _anchorRect];
+	CGFloat x = CGRectGetMidX(anchor) - size.width / 2;
+	CGFloat y = CGRectGetMidY(anchor) - size.height / 2;
+	if ((_permitted & UIPopoverArrowDirectionUp) && CGRectGetMaxY(anchor) + size.height <= CGRectGetMaxY(bounds)) {
+		y = CGRectGetMaxY(anchor);
+		_arrow = UIPopoverArrowDirectionUp;
+	} else if ((_permitted & UIPopoverArrowDirectionDown) && CGRectGetMinY(anchor) - size.height >= CGRectGetMinY(bounds)) {
+		y = CGRectGetMinY(anchor) - size.height;
+		_arrow = UIPopoverArrowDirectionDown;
+	} else if ((_permitted & UIPopoverArrowDirectionLeft) && CGRectGetMaxX(anchor) + size.width <= CGRectGetMaxX(bounds)) {
+		x = CGRectGetMaxX(anchor);
+		_arrow = UIPopoverArrowDirectionLeft;
+	} else if ((_permitted & UIPopoverArrowDirectionRight) && CGRectGetMinX(anchor) - size.width >= CGRectGetMinX(bounds)) {
+		x = CGRectGetMinX(anchor) - size.width;
+		_arrow = UIPopoverArrowDirectionRight;
+	}
+	x = MAX(CGRectGetMinX(bounds), MIN(x, CGRectGetMaxX(bounds) - size.width));
+	y = MAX(CGRectGetMinY(bounds), MIN(y, CGRectGetMaxY(bounds) - size.height));
+	return CGRectMake(floor(x), floor(y), size.width, size.height);
+}
+
+- (void)presentationTransitionWillBegin
+{
+	id<UIPopoverPresentationControllerDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(prepareForPopoverPresentation:)])
+		[delegate prepareForPopoverPresentation:self];
+}
+
+@end
+
+@implementation UISheetPresentationControllerDetent {
+	UISheetPresentationControllerDetentIdentifier _identifier;
+	CGFloat (^_resolver)(id);
+}
+
+- (instancetype)_initWithIdentifier:(NSString *)identifier resolver:(CGFloat (^)(id))resolver
+{
+	if ((self = [super init])) {
+		_identifier = [identifier copy];
+		_resolver = [resolver copy];
+	}
+	return self;
+}
+
++ (instancetype)mediumDetent
+{
+	return [[self alloc] _initWithIdentifier:UISheetPresentationControllerDetentIdentifierMedium resolver:nil];
+}
+
++ (instancetype)largeDetent
+{
+	return [[self alloc] _initWithIdentifier:UISheetPresentationControllerDetentIdentifierLarge resolver:nil];
+}
+
++ (instancetype)customDetentWithIdentifier:(UISheetPresentationControllerDetentIdentifier)identifier
+                                  resolver:(CGFloat (^)(id))resolver
+{
+	return [[self alloc] _initWithIdentifier:identifier ?: [[NSUUID UUID] UUIDString] resolver:resolver];
+}
+
+- (UISheetPresentationControllerDetentIdentifier)identifier { return _identifier; }
+
+@end
+
+/* The detents are stored; a Mac sheet is not resizable by dragging, so they do
+ * not change its size. */
+@implementation UISheetPresentationController {
+	UIView *_sourceView;
+	NSArray *_detents;
+	NSString *_selected;
+	NSString *_undimmed;
+	BOOL _grabber;
+	BOOL _noScrollExpand;
+	BOOL _edgeAttached;
+	BOOL _widthFollows;
+	CGFloat _radius;
+}
+
+@dynamic delegate;
+
+- (instancetype)initWithPresentedViewController:(UIViewController *)presented
+                       presentingViewController:(UIViewController *)presenting
+{
+	if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting]))
+		_detents = @[[UISheetPresentationControllerDetent largeDetent]];
+	return self;
+}
+
+- (UIView *)sourceView { return _sourceView; }
+- (void)setSourceView:(UIView *)view { _sourceView = view; }
+- (NSArray *)detents { return _detents; }
+- (void)setDetents:(NSArray *)detents { _detents = [detents copy]; }
+- (NSString *)selectedDetentIdentifier { return _selected; }
+- (void)setSelectedDetentIdentifier:(NSString *)identifier { _selected = [identifier copy]; }
+- (NSString *)largestUndimmedDetentIdentifier { return _undimmed; }
+- (void)setLargestUndimmedDetentIdentifier:(NSString *)identifier { _undimmed = [identifier copy]; }
+- (BOOL)prefersGrabberVisible { return _grabber; }
+- (void)setPrefersGrabberVisible:(BOOL)visible { _grabber = visible; }
+- (BOOL)prefersScrollingExpandsWhenScrolledToEdge { return !_noScrollExpand; }
+- (void)setPrefersScrollingExpandsWhenScrolledToEdge:(BOOL)expands { _noScrollExpand = !expands; }
+- (BOOL)prefersEdgeAttachedInCompactHeight { return _edgeAttached; }
+- (void)setPrefersEdgeAttachedInCompactHeight:(BOOL)attached { _edgeAttached = attached; }
+- (BOOL)widthFollowsPreferredContentSizeWhenEdgeAttached { return _widthFollows; }
+- (void)setWidthFollowsPreferredContentSizeWhenEdgeAttached:(BOOL)follows { _widthFollows = follows; }
+- (CGFloat)preferredCornerRadius { return _radius; }
+- (void)setPreferredCornerRadius:(CGFloat)radius { _radius = radius; }
+
+- (void)animateChanges:(void (NS_NOESCAPE ^)(void))changes
+{
+	[UIView animateWithDuration:presentationDuration animations:^{
+		changes();
+		[[self containerView] layoutIfNeeded];
+	}];
+}
+
+- (void)invalidateDetents {}
+
+@end

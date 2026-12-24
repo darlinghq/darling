@@ -1,6 +1,7 @@
 #include <CoreVideo/CVDisplayLink.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <Block.h>
 #include <mach/mach_time.h>

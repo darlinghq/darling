@@ -75,15 +75,18 @@ typedef NS_OPTIONS(NSUInteger, UIControlState) {
 
 NS_ASSUME_NONNULL_BEGIN
 
-// No touch tracking, rendering or UIEvent yet: events are only delivered by
-// sendActionsForControlEvents:.  The superclass is upstream's NSView-based
-// UIView, so a nil target is searched along the NSResponder chain.
+@class UITouch, UIEvent;
+
+// Touches in the control drive the touch control events; actions with a nil
+// target go up the responder chain through UIApplication.
 @interface UIControl : UIView {
 @package
 	BOOL _uiDisabled;
 	BOOL _uiSelected;
 	BOOL _uiHighlighted;
 	NSMutableArray *_uiActions;
+	BOOL _uiTracking;
+	BOOL _uiTouchInside;
 }
 // state is derived from enabled, selected and highlighted, not stored.
 @property(nonatomic, readonly) UIControlState state;
@@ -97,6 +100,14 @@ NS_ASSUME_NONNULL_BEGIN
 // May contain NSNull for actions dispatched to the responder chain.
 @property(nonatomic, readonly) NSSet *allTargets;
 @property(nonatomic, readonly) UIControlEvents allControlEvents;
+- (void)sendAction:(SEL)action to:(nullable id)target forEvent:(nullable UIEvent *)event;
+
+@property(nonatomic, readonly, getter=isTracking) BOOL tracking;
+@property(nonatomic, readonly, getter=isTouchInside) BOOL touchInside;
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(nullable UIEvent *)event;
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(nullable UIEvent *)event;
+- (void)endTrackingWithTouch:(nullable UITouch *)touch withEvent:(nullable UIEvent *)event;
+- (void)cancelTrackingWithEvent:(nullable UIEvent *)event;
 @end
 
 NS_ASSUME_NONNULL_END

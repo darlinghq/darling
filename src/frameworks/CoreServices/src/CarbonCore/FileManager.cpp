@@ -317,14 +317,24 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 
 	if (parentDir)
 	{
-		/*
-		memcpy(parentDir, ref, sizeof(FSRef));
-		ino_t* last = std::find(parentDir->inodes, parentDir->inodes+FSRef_MAX_DEPTH, 0);
+		// The directory the item is in; the root directory of a volume gives a reference to itself, so that
+		// its path is that of the root (as on Mojave 10.14.4, where it is a reference apart from the root's).
+		// parentDir may be the same FSRef as ref.
+		struct stat st;
 
-		if (last != parentDir->inodes)
-			*(last-1) = 0;
-		*/
-		// TODO
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+
+		std::string parent = path;
+		if (!fsPathIsVolumeRoot(path, st))
+		{
+			size_t slash = path.find_last_of('/');
+			parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+		}
+
+		OSStatus err = FSPathMakeRef((const uint8_t*) parent.c_str(), parentDir, nullptr);
+		if (err != noErr)
+			return err;
 	}
 
 	if (infoOut && infoBits != kFSCatInfoNone)
@@ -617,6 +627,7 @@ static const struct { OSType type; const char* paths[8]; } kStandardFolders[] = 
 	{ 0x63757372, { "~", "~", "~", "~", "~", "~", "~", "~" } }, // cusr
 	{ 0x6672616d, { "/System/Library/Frameworks", "/System/Library/Frameworks", "", "/Library/Frameworks", "/System/Library/Frameworks", "", "/System/Library/Frameworks", "/Library/Frameworks" } }, // fram
 	{ 0x75737273, { "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users" } }, // usrs
+	{ 0x666c6e74, { "", "", "~/Library/Caches/Cleanup At Startup", "", "", "", "", "" } }, // flnt
 	{ 0x636d6e75, { "/Library/Contextual Menu Items", "/Library/Contextual Menu Items", "", "/Library/Contextual Menu Items", "", "", "/Library/Contextual Menu Items", "/Library/Contextual Menu Items" } }, // cmnu
 };
 
@@ -1240,6 +1251,42 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 		return errno == EBADF || errno == EINVAL ? wrPermErr : ioErr;
 	if (mark > target)
 		forkSetMark(fork, target);
+	return noErr;
+}
+
+// Physical allocation is left to the host file system: no space is set aside, and the logical size and the mark
+// stay as they are.
+// QUIRK: actualCount is the number of requested bytes that lie past the end of the fork, a start before the start of
+// the fork is not an error and a fork open for reading only is accepted. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2); macOS 26.7.3 x86_64 differs.
+// Test: tests/src/file_manager_allocate_fork.c
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(forkRefNum);
+	if (it == g_openForks.end())
+		return fnOpnErr;
+
+	const SInt64 size = forkSize(it->second);
+	if (size < 0)
+		return ioErr;
+
+	SInt64 start;
+	switch (positionMode & 3)
+	{
+		case fsFromStart:
+			start = 0;
+			break;
+		case fsFromLEOF:
+			start = size;
+			break;
+		default:
+			start = forkMark(it->second);
+	}
+
+	const SInt64 end = start + positionOffset + (SInt64) requestCount;
+	if (actualCount)
+		*actualCount = end > size ? (UInt64) (end - size) : 0;
 	return noErr;
 }
 

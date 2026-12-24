@@ -4,9 +4,11 @@
  */
 // The Palette Manager (32-bit only, as on macOS): palettes of colors that a window asks of a screen that has a color
 // table, and the animation of those colors. A palette is a handle to a Palette record whose entries say the color, how it
-// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are explicit or
-// animated into the color table of the main screen at the position of their entry (the courteous, dithered and
-// tolerant entries are matched to what the table has, so they are not installed); AnimateEntry and AnimatePalette change
+// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are animated, or
+// tolerant and explicit at once, into the color table of the main screen at the position of their entry (the courteous,
+// dithered and tolerant entries are matched to what the table has, and an entry that is only explicit names the color the
+// table has at its index, so they are not installed). The first entry of a screen's table (white) and its last (black) are
+// never changed, and an entry is not installed on a screen its usage inhibits; AnimateEntry and AnimatePalette change
 // an animated entry of the palette of the window and of the screen at once. A screen that has no color table (the 16 and
 // 32 bit ones) takes the palettes and shows no change. The windows are those of the Window Manager, which tells the
 // framework when one goes away (_QDPaletteWindowDisposed), so a new window at the address of an old one starts with no
@@ -286,9 +288,25 @@ static CTabHandle screenTable(GDHandle *device)
 	return (pm->pixelSize == 8 || pm->pixelSize == 4 || pm->pixelSize == 2) && pm->pmTable && *pm->pmTable ? pm->pmTable : NULL;
 }
 
-static Boolean installed(short usage)
+// Whether an entry of the usage goes into the table of the device: an animated one, or one that is tolerant and explicit at once
+// (Advanced Color Imaging, "Combining Color Usage for an Entry"), unless its usage inhibits it on a device of that depth and kind (the
+// pmInhibit flags: 2, 4 and 8 bits, grayscale or color).
+static Boolean installed(short usage, GDHandle gd)
 {
-	return (usage & (pmAnimated | pmExplicit)) != 0;
+	short depth = (*(*gd)->gdPMap)->pixelSize;
+	Boolean color = ((*gd)->gdFlags & 1) != 0; // gdDevType
+	short inhibit = depth == 2 ? (color ? pmInhibitC2 : pmInhibitG2) : depth == 4 ? (color ? pmInhibitC4 : pmInhibitG4)
+		: depth == 8 ? (color ? pmInhibitC8 : pmInhibitG8) : 0;
+	if (usage & inhibit)
+		return false;
+	return (usage & pmAnimated) != 0 || (usage & (pmTolerant | pmExplicit)) == (pmTolerant | pmExplicit);
+}
+
+// Color QuickDraw keeps white first and black last in a device's table, and the Palette Manager never changes them (Advanced Color
+// Imaging, "Palette Manager").
+static Boolean reservedEntry(CTabHandle table, short i)
+{
+	return i == 0 || i == (*table)->ctSize;
 }
 
 void ActivatePalette(WindowRef srcWindow)
@@ -299,7 +317,7 @@ void ActivatePalette(WindowRef srcWindow)
 	if (!p || !*p || !table)
 		return;
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
-		if (installed((*p)->pmInfo[i].ciUsage) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
+		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
@@ -314,7 +332,7 @@ static Boolean animateEntryQuietly(WindowRef dstWindow, short dstEntry, const RG
 		return false;
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
 	CTabHandle table = screenTable(device);
-	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
+	if (table && dstEntry <= (*table)->ctSize && !reservedEntry(table, dstEntry) && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
 		(*table)->ctTable[dstEntry].rgb = *srcRGB;
 		return true;
 	}

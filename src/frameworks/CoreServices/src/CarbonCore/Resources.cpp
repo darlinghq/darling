@@ -125,6 +125,37 @@ static std::vector<std::pair<ResFileRefNum, Resources*>> chainSnapshot()
 	return rv;
 }
 
+static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum);
+
+// The Localized.rsrc of the preferred localization of a bundle's Resources directory that has one, opened with `open`.
+template <typename Open>
+static std::unique_ptr<Resources> openLocalizedResourceFile(CFBundleRef bundle, CFURLRef directory, Open open)
+{
+	std::unique_ptr<Resources> localized;
+	CFArrayRef available = CFBundleCopyBundleLocalizations(bundle);
+	CFArrayRef preferred = available ? CFBundleCopyPreferredLocalizationsFromArray(available) : nullptr;
+	for (CFIndex index = 0; preferred && index < CFArrayGetCount(preferred) && !localized; ++index)
+	{
+		auto language = static_cast<CFStringRef>(CFArrayGetValueAtIndex(preferred, index));
+		CFStringRef lprojName = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("%@.lproj"), language);
+		if (!lprojName)
+			break;
+		CFURLRef lproj = CFURLCreateCopyAppendingPathComponent(nullptr, directory, lprojName, true);
+		CFRelease(lprojName);
+		if (lproj)
+		{
+			CFURLRef resource = CFURLCreateCopyAppendingPathComponent(nullptr, lproj, CFSTR("Localized.rsrc"), false);
+			CFRelease(lproj);
+			localized = open(resource);
+		}
+	}
+	if (preferred)
+		CFRelease(preferred);
+	if (available)
+		CFRelease(available);
+	return localized;
+}
+
 // The resource file of an application bundle: the Resource Manager has it open, and current, from the start (an
 // application does not open its own 'name.rsrc' of the Resources directory). It is named after the executable, or
 // after the bundle's name. Opened when the first call that reads resources is made; a program that is not in a
@@ -180,6 +211,45 @@ static void openAppResourceFile()
 		CFRelease(fileName);
 		if (opened)
 			break;
+	}
+
+	// The localized resources are part of the application's resources too, and come before the others (Bundle
+	// Programming Guide, "Bundles and the Resource Manager"; a bundle with no other resource file has these only).
+	// QUIRK: they take precedence for a type and ID that both files have. Not documented. Evidence: black-box
+	// observation on macOS 26.7.3 x86_64 (tier 2).
+	// Test: tests/src/carboncore_app_localized_resources.c
+	std::unique_ptr<Resources> localized = openLocalizedResourceFile(main, directory,
+		[](CFURLRef url) -> std::unique_ptr<Resources> {
+			char path[PATH_MAX];
+			bool hasPath = url && CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path));
+
+			if (url)
+				CFRelease(url);
+			try
+			{
+				return hasPath ? std::make_unique<Resources>(path, fsRdPerm, false) : nullptr;
+			}
+			catch (OSErr)
+			{
+				return nullptr;
+			}
+		});
+	if (localized)
+	{
+		ResFileRefNum refNum = kResFileNotOpened;
+		{
+			std::unique_lock<std::mutex> l(g_resourcesLock);
+			auto global = g_resources.find(g_appResFile);
+
+			if (global != g_resources.end())
+				localized->addMissingResourcesFrom(*global->second);
+			if (registerResourceFile(localized, refNum) == noErr)
+				g_appResFile = refNum;
+			else
+				refNum = kResFileNotOpened;
+		}
+		if (refNum != kResFileNotOpened)
+			UseResFile(refNum);
 	}
 	CFRelease(directory);
 }
@@ -328,27 +398,8 @@ struct BundleResourceFiles
 			}
 		}
 
-		CFArrayRef available = CFBundleCopyBundleLocalizations(bundle);
-		CFArrayRef preferred = available ? CFBundleCopyPreferredLocalizationsFromArray(available) : nullptr;
-		for (CFIndex index = 0; preferred && index < CFArrayGetCount(preferred) && !localized; ++index)
-		{
-			auto language = static_cast<CFStringRef>(CFArrayGetValueAtIndex(preferred, index));
-			CFStringRef lprojName = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("%@.lproj"), language);
-			if (!lprojName)
-				break;
-			CFURLRef lproj = CFURLCreateCopyAppendingPathComponent(nullptr, directory, lprojName, true);
-			CFRelease(lprojName);
-			if (lproj)
-			{
-				CFURLRef resource = CFURLCreateCopyAppendingPathComponent(nullptr, lproj, CFSTR("Localized.rsrc"), false);
-				CFRelease(lproj);
-				localized = open(resource);
-			}
-		}
-		if (preferred)
-			CFRelease(preferred);
-		if (available)
-			CFRelease(available);
+		localized = openLocalizedResourceFile(bundle, directory,
+			[this](CFURLRef url) { return open(url); });
 		CFRelease(directory);
 	}
 };
@@ -1518,7 +1569,11 @@ void ChangedResource(Handle res)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->dataChanged();
+	g_lastError = noErr;
 }
 
 void SetResourceSize(Handle res, long size)
@@ -1590,7 +1645,11 @@ void DetachResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(false);
+	g_lastError = noErr;
 }
 
 void RemoveResource(Handle res)
@@ -1618,7 +1677,11 @@ void ReleaseResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(true);
+	g_lastError = noErr;
 }
 
 void SetResLoad(Boolean load)

@@ -2,10 +2,12 @@
 // Copyright (C) 2026 Darling developers
 
 // vImage convolution and matrix multiply. The hashes and the values in float_cases are Apple's, from guest probe
-// G-XM55; the images, kernels and matrices are the probe's, rebuilt here. Marker: vimage_convolve_matrix_7c41.
+// G-XM55, and the rows in truncated_cases from guest probe G-XM74; the images, kernels and matrices are the probes',
+// rebuilt here. Marker: vimage_convolve_matrix_7c41.
 
 #include <Accelerate/Accelerate.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -455,10 +457,44 @@ static void test_zero_divisor(void) {
     CHECK(out[0] == 2 && out[1] == 4 && out[2] == 6 && out[3] == 255);
 }
 
-// A negative divisor, and a truncated kernel whose weights inside the image add up to 0. The probe shows neither
-// clearly (its few nonzero results for negative divisors are nearly all clamped to 255): these are our rules (C
-// division, toward zero; such a sum of weights stands for 1 in integers and leaves a float sum unscaled), worked out
-// by hand.
+// Apple's results (G-XM74, group conv): 3 rows of 3 pixels, a 1x3 kernel, kvImageTruncateKernel. The first kernel
+// adds up to 0; the second keeps a weight of 0 at both ends. A truncated pixel then has a sum of 0.
+static const struct { Conv fn; int16_t kernel[3]; bool constant; int32_t bias; uint8_t apple[3][12]; }
+    truncated_cases[] = {
+    {F_Convolve_Planar8, {-1, 0, 1}, false, 0, {{0, 37, 0}, {0, 37, 0}, {0, 37, 0}}},
+    {F_Convolve_Planar8, {1, -1, 1}, false, 0, {{0, 21, 0}, {0, 51, 0}, {0, 80, 0}}},
+    {F_ConvolveWithBias_ARGB8888, {-1, 0, 1}, true, 100,
+     {{50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}, {50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50},
+      {50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}}},
+    {F_ConvolveWithBias_ARGB8888, {1, -1, 1}, false, 0,
+     {{0, 0, 0, 0, 21, 26, 32, 37, 0, 0, 0, 0}, {0, 0, 0, 0, 50, 56, 61, 67, 0, 0, 0, 0},
+      {0, 0, 0, 0, 80, 85, 91, 96, 0, 0, 0, 0}}},
+};
+
+static void test_truncated_zero_weight(void) {
+    for (size_t i = 0; i < sizeof(truncated_cases) / sizeof(truncated_cases[0]); i++) {
+        Conv fn = truncated_cases[i].fn;
+        size_t channels = conv_info[fn].channels;
+        const int32_t div[4] = { 2, 2, 2, 2 }, b = truncated_cases[i].bias, bias[4] = { b, b, b, b };
+        Kernels ks = { .height = 1, .width = 3 };
+        memcpy(ks.k[0], truncated_cases[i].kernel, sizeof(truncated_cases[i].kernel));
+        uint8_t in[3][12], out[3][12];
+        for (size_t y = 0; y < 3; y++) {
+            for (size_t x = 0; x < 3 * channels; x++)
+                in[y][x] = truncated_cases[i].constant ? (x % channels ? 100 : 200)
+                    : (37 * (x / channels) + 59 * y + 11 * (x % channels) + 5) % 251;
+        }
+        vImage_Buffer src = { in, 3, 3, sizeof(in[0]) }, dest = { out, 3, 3, sizeof(out[0]) };
+        g_name = conv_info[fn].name;
+        CHECK(convolve(fn, &src, &dest, NULL, 0, 0, &ks, div, bias, 0, kvImageTruncateKernel) == kvImageNoError);
+        for (size_t y = 0; y < 3; y++)
+            CHECK(memcmp(out[y], truncated_cases[i].apple[y], 3 * channels) == 0);
+    }
+}
+
+// A negative divisor. The probe's few nonzero results are nearly all clamped to 255: this is our rule (C division,
+// toward zero), worked out by hand. Also worked out by hand: a kernel that keeps a weight of 0 gives bias / divisor
+// in the two functions that G-XM74 did not call (our choice), and leaves a float sum unscaled.
 static void test_corners(void) {
     uint8_t in[3] = { 7, 50, 200 }, out[3] = { 0 };
     const int16_t minus[1] = { -1 }, partial[3] = { 1, 1, -1 };
@@ -475,8 +511,18 @@ static void test_corners(void) {
 
     in[0] = 200;
     vImage_Buffer three = { in, 1, 3, 3 };
-    CHECK(vImageConvolveWithBias_Planar8(&three, &dest, NULL, 0, 0, partial, 1, 3, 1, 0, 0, kvImageTruncateKernel) == 0);
-    CHECK(out[0] == 150);
+    CHECK(vImageConvolveWithBias_Planar8(&three, &dest, NULL, 0, 0, partial, 1, 3, 1, 5, 0,
+                                         kvImageTruncateKernel) == 0);
+    CHECK(out[0] == 5);
+
+    const uint8_t quad[3][4] = { { 200, 200, 200, 200 }, { 50, 50, 50, 50 }, { 200, 200, 200, 200 } };
+    const int16_t *partials[4] = { partial, partial, partial, partial };
+    const int32_t ones[4] = { 1, 1, 1, 1 }, biases[4] = { 5, 6, 7, 8 };
+    uint8_t pixel[4] = { 0 };
+    vImage_Buffer quads = { (void *)quad, 1, 3, sizeof(quad) }, one = { pixel, 1, 1, sizeof(pixel) };
+    CHECK(vImageConvolveMultiKernel_ARGB8888(&quads, &one, NULL, 0, 0, partials, 1, 3, ones, biases, bg8,
+                                             kvImageTruncateKernel) == 0);
+    CHECK(pixel[0] == 5 && pixel[1] == 6 && pixel[2] == 7 && pixel[3] == 8);
 
     float fin[3] = { 8, 2, 1 }, fout = 0;
     const float fpartial[3] = { 1, 1, -1 };
@@ -808,6 +854,7 @@ int main(void) {
     test_float_hashes();
     test_float_truncate();
     test_zero_divisor();
+    test_truncated_zero_weight();
     test_corners();
     test_convolution_errors();
     test_in_place();

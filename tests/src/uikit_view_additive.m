@@ -26,17 +26,19 @@ int main(void)
         view.frame = CGRectMake(5, 6, 20, 30);
         CHECK(NEAR(view.center.x, 15) && NEAR(view.center.y, 21));
 
-        // alpha is NSView's alphaValue.
+        // alpha is the opacity of the view's layer.
         view.alpha = 0.25;
-        CHECK(view.alpha == 0.25 && view.alphaValue == 0.25);
-        view.alphaValue = 0.5;
+        CHECK(view.alpha == 0.25 && view.layer.opacity == 0.25f);
+        view.layer.opacity = 0.5f;
         CHECK(view.alpha == 0.5);
 
-        // transform is stored and leaves the frame alone.
+        // transform is stored; center and bounds stay, and the frame is the transformed bounds' box.
         CGAffineTransform scale = CGAffineTransformMakeScale(2, 0.5);
         view.transform = scale;
         CHECK(CGAffineTransformEqualToTransform(view.transform, scale));
-        CHECK(CGRectEqualToRect(view.frame, CGRectMake(5, 6, 20, 30)));
+        CHECK(NEAR(view.center.x, 15) && NEAR(view.center.y, 21));
+        CHECK(CGRectEqualToRect(view.bounds, CGRectMake(0, 0, 20, 30)));
+        CHECK(CGRectEqualToRect(view.frame, CGRectMake(-5, 13.5, 40, 15)));
 
         view.clipsToBounds = YES;
         CHECK(view.clipsToBounds);
@@ -49,9 +51,9 @@ int main(void)
         CHECK([view viewWithTag:42] == child);
 
         CHECK([[[viewClass alloc] init] tag] == 0);
-        // NSView's default tag is -1; a UIView must not match it.
+        // The default tag is 0, so no view answers to -1.
         CHECK([view viewWithTag:-1] == nil);
-        CHECK(CGAffineTransformIsIdentity([[[viewClass alloc] init] transform]));
+        CHECK(CGAffineTransformIsIdentity([(UIView *)[[viewClass alloc] init] transform]));
         puts("PASS UIKit UIView additive members");
     }
     return 0;

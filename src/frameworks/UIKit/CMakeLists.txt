@@ -6,44 +6,28 @@ generate_sdk_framework(UIKit VERSION A HEADER "include/UIKit")
 # UIKit exists only for 64-bit processes, so no 32-bit slice is built.
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
+# UIKit is the public umbrella of a Mac Catalyst process: the headers are
+# UIKit's, while the classes and functions are implemented in the private
+# UIKitCore framework, which UIKit re-exports.
 add_framework(UIKit
     IOSSUPPORT
     CURRENT_VERSION
     VERSION A
     SOURCES
-        src/UIGeometry.m
-        src/UIGraphicsContext.m
-        src/UIImage.m
-        src/UIGraphicsImageContext.m
-        src/UISceneConfiguration.m
-        src/UIResponder.m
-        src/UIKeyboardNotifications.m
-        src/UIDevice.m
-        src/UIApplication.m
-        src/UIScreen.m
-        src/UIColor.m
-        src/UIView.m
-        src/UIAlertController.m
-        src/UIControl.m
-        src/UIButton.m
-        src/UIViewController.m
-        src/UIWindow.m
-        src/UIWindowScene.m
-        src/UILabel.m
-        src/UIContentSizeCategory.m
-        src/UIPasteboard.m
-        src/UIKitPrivateNames.m
+        src/UIKit.c
     DEPENDENCIES
-        Foundation
-        AppKit
-        CoreFoundation
-        CoreGraphics
-        ImageIO
-        objc
         system
 )
-target_include_directories(UIKit PRIVATE include src)
-target_compile_options(UIKit PRIVATE -fobjc-arc)
 
-# UIFont is implemented in AppKit and NSCollectionLayout* are re-exported by AppKit from CollectionViewCore.
-reexport(UIKit AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+reexport(UIKit UIKitCore ${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore)
+
+# The library Swift code links for `import UIKit`: the Swift API itself is in UIKitCore.
+set(DYLIB_INSTALL_NAME "/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib")
+add_darling_library(swiftUIKit SHARED swift/libswiftUIKit.S)
+target_link_libraries(swiftUIKit system)
+set_target_properties(swiftUIKit PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME "swiftUIKit")
+reexport(swiftUIKit UIKit ${CMAKE_CURRENT_BINARY_DIR}/UIKit)
+# UIKit re-exports UIKitCore by install name, which the linker has to find in the build tree.
+set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
+    " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore:${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore")
+install(TARGETS swiftUIKit DESTINATION libexec/darling/System/iOSSupport/usr/lib/swift)

@@ -29,6 +29,7 @@ add_framework(LocalAuthentication
 		src/LACFSupport.c
 		src/LAContext.m
 		src/stubs.c
+		src/LAConstants.m
 
 	DEPENDENCIES
 		system

@@ -62,6 +62,7 @@ struct QDDevice {
 	ColorTable table;
 	CGDirectDisplayID display;   // the display of a screen device, 0 for a device of an offscreen world
 	CTabHandle clut;             // the table of the screen when it has 8 bits, made when first needed and never freed
+	Handle inverseTable;         // gdITable: a handle of the Memory Manager, empty until MakeITable fills it
 	unsigned char entryFlags[256];   // kQDEntryProtected and kQDEntryReserved of each entry of the table (ProtectEntry, ReserveEntry)
 	short fbWidth, fbHeight, fbDepth;   // what baseAddr was asked for (a program of the era of direct screen access)
 	uint32_t hwPalette[256];     // 0x00RRGGBB: the colors an 8-bit screen shows (what a video driver call set, or the device's table)
@@ -145,6 +146,15 @@ static void describeScreen(struct QDDevice *d)
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }
 
+// Every device has an inverse table and a preferred resolution for it (Inside Macintosh: Imaging With QuickDraw, "GDevice"),
+// so that MakeITable and Color2Index can work on the current device's whichever device that is.
+static void giveInverseTable(struct QDDevice *d)
+{
+	d->inverseTable = _RecordNewMMHandle(0);
+	d->device.gdITable = d->inverseTable;
+	d->device.gdResPref = 4;
+}
+
 static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 {
 	struct QDDevice *d = _RecordNewPtr(sizeof(*d));
@@ -158,6 +168,7 @@ static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 	d->device.gdType = kQDDirectType;   // the screen is 32 bit direct
 	d->device.gdFlags = (short) (kQDDeviceScreenActive | kQDDeviceIsScreen | kQDDeviceIsColor | (main ? kQDDeviceIsMainScreen : 0));
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap.pmVersion = 0;
 	d->pixMap.packType = 1;
 	d->pixMap.hRes = d->pixMap.vRes = 72 << 16;
@@ -595,6 +606,7 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	d->device.gdRect = port->portRect;
 	d->device.gdMode = -1;
 	d->device.gdPMap = &d->pixMapMaster;
+	giveInverseTable(d);
 	d->pixMap = port->pixMap;
 	d->pixMap.pmVersion = 2;
 	d->pixMap.pmTable = &d->tableMaster;
@@ -635,6 +647,8 @@ void QDDeviceDispose(struct QDPort *port)
 				break;
 			}
 		pthread_mutex_unlock(&gLock);
+		if (d->inverseTable)
+			_RecordDisposeMMHandle(d->inverseTable);
 		_RecordDisposePtr(d);
 	}
 	port->device = NULL;
@@ -697,6 +711,14 @@ Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen)
 	if (pm->pixelSize <= 1 || pm->baseAddr == NULL || bits->baseAddr != pm->baseAddr || (bits->rowBytes & 0x3FFF) != (pm->rowBytes & 0x3FFF))
 		return false;
 	*screen = *pm;
+	// The coordinates are the BitMap's: its bounds give the local coordinates of the first pixel at baseAddr (Imaging With QuickDraw,
+	// "The BitMap Record"). The portBits of a window's GrafPort is such a BitMap, with the screen's memory and bounds that put the
+	// local origin at the window's place. The size stays the screen's, so nothing is read or written past its memory.
+	short width = pm->bounds.right - pm->bounds.left, height = pm->bounds.bottom - pm->bounds.top;
+	screen->bounds.left = bits->bounds.left;
+	screen->bounds.top = bits->bounds.top;
+	screen->bounds.right = (short) (bits->bounds.left + (bits->bounds.right - bits->bounds.left < width ? bits->bounds.right - bits->bounds.left : width));
+	screen->bounds.bottom = (short) (bits->bounds.top + (bits->bounds.bottom - bits->bounds.top < height ? bits->bounds.bottom - bits->bounds.top : height));
 	return true;
 }
 

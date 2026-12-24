@@ -23,6 +23,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NSString *UIPasteboardOption NS_TYPED_ENUM;
+extern UIPasteboardOption const UIPasteboardOptionExpirationDate;
+extern UIPasteboardOption const UIPasteboardOptionLocalOnly;
+extern NSString *const UIPasteboardTypeAutomatic;
+extern NSArray<NSString *> *UIPasteboardTypeListString;
+
 // The system pasteboards of an iOS application, on the AppKit pasteboards. Items are dictionaries from a type
 // identifier to the data (or string) of that type, as documented for UIPasteboard.
 @interface UIPasteboard : NSObject

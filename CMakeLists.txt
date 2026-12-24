@@ -370,6 +370,9 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME carboncore_folders_header
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/carboncore-folders-header.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+	add_test(NAME iosurface_module
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/iosurface-module.sh
+			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 	add_test(NAME coreaudio_wave_layout_tags
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/coreaudio-wave-layout-tags.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)

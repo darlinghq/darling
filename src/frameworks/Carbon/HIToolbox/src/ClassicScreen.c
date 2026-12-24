@@ -195,6 +195,7 @@ static struct
 // The pixels of the screen
 struct ScreenPixels
 {
+	CGDirectDisplayID display;  // the main display, whose framebuffer the screen is
 	uint8_t* base;
 	size_t rowBytes;
 	int depth;
@@ -211,6 +212,9 @@ extern uint64_t _CGSDisplayFramebufferWrites(CGDirectDisplayID display);
 
 // (CoreGraphics) the screen's block was written into: what shows it looks at it now, not at its next idle pass
 extern void _CGSDisplayFramebufferTouched(void);
+// (CoreGraphics) shows the block now when the timer of the main run loop that shows it is overdue: a program that works without asking
+// for events does not run that loop
+extern void _CGSDisplayFramebufferPresentDue(void);
 
 // The pixels of the screen. Asking CoreGraphics for them builds the display's mode each time, which costs more than the work that
 // wants them, so the answer is kept for as long as CoreGraphics says nothing changed.
@@ -229,6 +233,7 @@ static bool screenPixels(struct ScreenPixels* s)
 		CGDirectDisplayID display = CGMainDisplayID();
 		struct ScreenPixels* c = &cache.pixels;
 
+		c->display = display;
 		c->base = CGDisplayBaseAddress(display);
 		c->rowBytes = CGDisplayBytesPerRow(display);
 		c->depth = (int) CGDisplayBitsPerPixel(display);
@@ -1095,7 +1100,7 @@ static bool syncDirect(void)
 		return false;
 
 	// asked before the comparison, so that a write made during it counts for the next one
-	uint64_t writes = _CGSDisplayFramebufferWrites(CGMainDisplayID());
+	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
 
 	if (writes && writes == g_screen.comparedWrites)
 		return false;
@@ -1439,6 +1444,8 @@ void _HIClassicScreenAcceptBlock(void)
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return;
 	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
+	// the end of a call of the program: what it drew is shown even while it does not come back to its event loop
+	_CGSDisplayFramebufferPresentDue();
 }
 
 // Paints the screen again as a whole when its pixels changed under the Window Manager (another depth, or another block), which clears

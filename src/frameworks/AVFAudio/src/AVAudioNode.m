@@ -97,6 +97,7 @@ void AVAudioNodeSetFormat(AVAudioNode *node, BOOL isInput, AVAudioNodeBus bus, A
 		[impl->blockFormat release];
 		[impl->inputFormats release];
 		[impl->outputFormats release];
+		objc_destroyWeak(&impl->weakEngine);
 		pthread_mutex_destroy(&impl->lock);
 		free(impl);
 	}

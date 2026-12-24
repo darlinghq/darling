@@ -20,18 +20,23 @@ add_framework(vImage
         src/vImageMatrix.c
         src/vImageAlphaBlend.c
         src/vImageResampling.c
+        src/vImageScale.c
         src/vImageOps.c
+        src/vImagePerspective.c
         src/vImageRotate90.c
         src/vImageMorphology.c
         src/vImageYpCbCr.c
         src/vImageRGBToYpCbCr.c
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
+        src/vImageCVPixelBuffer.c
+        src/vImagePNG.c
         src/vImagePacked.c
         src/vImageFlatten.c
         src/vImageHistogram.c
         src/vImageDepth.c
         src/vImageChannels.c
+        src/vImageColorSpace.c
         src/vImageLookupTable.c
         src/vImageFloodFill.c
         src/vImagePackedPlanar.c
