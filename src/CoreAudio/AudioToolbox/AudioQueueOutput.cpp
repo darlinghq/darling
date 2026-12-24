@@ -146,12 +146,11 @@ OSStatus AudioQueueOutput::ensureUnit()
 		std::lock_guard<std::mutex> lock(m_mutex);
 		chosen = m_deviceUID != nullptr;
 	}
-	if (chosen)
-	{
-		device = resolveDevice();
-		if (device == kAudioObjectUnknown)
-			return kAudioQueueErr_InvalidDevice;
-	}
+	// Without a device to play to, priming and starting fail. macOS 26.7.3 with no audio
+	// device does the same, for a queue with and without a chosen device.
+	device = resolveDevice();
+	if (device == kAudioObjectUnknown)
+		return kAudioQueueErr_InvalidDevice;
 
 	AudioComponentDescription desc = { kAudioUnitType_Output, chosen ? kAudioUnitSubType_HALOutput : kAudioUnitSubType_DefaultOutput,
 		kAudioUnitManufacturer_Apple, 0, 0 };
