@@ -174,6 +174,7 @@ add_framework(UIKitCore
         src/UIKitMemberAdditions.m
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
+        src/UISwiftSupport.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

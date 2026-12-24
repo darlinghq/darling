@@ -128,6 +128,18 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	return targets;
 }
 
+- (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)controlEvent
+{
+	DarlingUIControlPruneDead(_uiActions);
+	NSMutableArray *names = [[NSMutableArray alloc] init];
+	for (DarlingUIControlAction *entry in _uiActions) {
+		BOOL matches = target == nil ? entry->chain : entry->target == target;
+		if (matches && (entry->events & controlEvent) != 0)
+			[names addObject:NSStringFromSelector(entry->action)];
+	}
+	return names.count != 0 ? names : nil;
+}
+
 - (UIControlEvents)allControlEvents
 {
 	DarlingUIControlPruneDead(_uiActions);
@@ -261,18 +273,6 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 @end
 
 @implementation UIControl (UIKitHandlers)
-
-/* The names of the actions registered for this target and event, or nil. */
-- (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)controlEvent
-{
-	DarlingUIControlPruneDead(_uiActions);
-	NSMutableArray *actions = [NSMutableArray array];
-	for (DarlingUIControlAction *entry in _uiActions) {
-		if (entry->target == target && (entry->events & controlEvent) != 0)
-			[actions addObject:NSStringFromSelector(entry->action)];
-	}
-	return actions.count ? actions : nil;
-}
 
 - (void)enumerateEventHandlers:(void (^)(id, id, SEL, UIControlEvents, BOOL *))iterator
 {

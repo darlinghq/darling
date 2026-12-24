@@ -215,4 +215,6 @@
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
 
+#import <UIKit/UISwiftSupport.h>
+
 #endif /* UIKIT_UIKIT_H */
