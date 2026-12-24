@@ -26,6 +26,7 @@
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIFocus.h>
+#import <UIKit/UIAccessibilityConstants.h>
 #import <UIKit/UIPresentationAdditions.h>
 #import <UIKit/UIViewConfigurationState.h>
 
@@ -41,8 +42,6 @@ __attribute__((visibility("default")))
 - (instancetype)initWithValue:(id)value;
 @property (nonatomic, readonly, strong) id value;
 @end
-
-typedef uint64_t UIAccessibilityTraits NS_TYPED_ENUM;
 
 typedef NS_ENUM(NSInteger, UIBarMinimizationBehavior) {
 	UIBarMinimizationBehaviorAutomatic = 0,
