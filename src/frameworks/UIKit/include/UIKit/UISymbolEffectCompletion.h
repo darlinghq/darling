@@ -25,3 +25,24 @@
 @class UISymbolEffectCompletionContext;
 
 typedef void (^UISymbolEffectCompletion)(UISymbolEffectCompletionContext *context);
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface UISymbolEffectCompletionContext : NSObject
+@property (nonatomic, readonly, getter=isFinished) BOOL finished;
+@property (nullable, nonatomic, readonly, weak) id sender;
+/* NSSymbolEffect and NSSymbolContentTransition of the Symbols framework. */
+@property (nullable, nonatomic, readonly) id effect;
+@property (nullable, nonatomic, readonly) id contentTransition;
+@end
+
+@interface UISymbolContentTransition : NSObject
++ (instancetype)transitionWithContentTransition:(id)contentTransition;
++ (instancetype)transitionWithContentTransition:(id)contentTransition options:(nullable id)options;
+@property (nonatomic, readonly, strong) id contentTransition;
+@property (nullable, nonatomic, readonly, strong) id options;
+@end
+
+NS_ASSUME_NONNULL_END

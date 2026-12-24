@@ -208,5 +208,9 @@
 #import <UIKit/UIVibrancyEffect.h>
 #import <UIKit/UIWebView.h>
 #import <UIKit/UIGeometryAdditions.h>
+#import <UIKit/UIImageReader.h>
+#import <UIKit/UIEventAttribution.h>
+#import <UIKit/UIScreenshotService.h>
+#import <UIKit/UICalendarView.h>
 
 #endif /* UIKIT_UIKIT_H */

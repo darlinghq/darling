@@ -158,6 +158,19 @@ add_framework(UIKitCore
         src/UIGraphicsAdditions.m
         src/UIConfigurationColorTransformer.m
         src/UIEventButtonMask.m
+        src/UIPointerEffects.m
+        src/UIDragPreviews.m
+        src/UIPageControlProgress.m
+        src/UIImageReader.m
+        src/UIScribbleInteraction.m
+        src/UIDragSelectionInteractions.m
+        src/UIEventAttribution.m
+        src/UIInputViewController.m
+        src/UIAccelerometer.m
+        src/UICalendarView.m
+        src/UIMainMenuSystem.m
+        src/UIPasteControl.m
+        src/UISymbolContentTransition.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

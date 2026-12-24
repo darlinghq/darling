@@ -35,3 +35,42 @@ typedef NS_ENUM(NSInteger, UIMenuSystemFindElementGroupConfigurationStyle) {
 	UIMenuSystemFindElementGroupConfigurationStyleNonEditableText = 2,
 	UIMenuSystemFindElementGroupConfigurationStyleEditableText = 3,
 };
+
+#import <UIKit/UIMenuBuilder.h>
+#import <UIKit/UIMenuElement.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class UIMainMenuSystemConfiguration;
+
+@interface UIMenuDisplayPreferences : NSObject <NSCopying>
+@property (nonatomic) NSInteger maximumNumberOfTitleLines;
+@end
+
+@interface UIDeferredMenuElementProvider : NSObject
++ (instancetype)providerWithElementProvider:(void (^)(void (^completion)(NSArray<UIMenuElement *> *elements)))elementProvider;
+@end
+
+@interface UIMenuSystemFindElementGroupConfiguration : NSObject <NSCopying>
+@property (nonatomic) UIMenuSystemFindElementGroupConfigurationStyle style;
+@end
+
+@interface UIMainMenuSystemConfiguration : NSObject <NSCopying>
+@property (nonatomic) UIMenuSystemElementGroupPreference newScenePreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference documentPreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference printingPreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference findingPreference;
+@property (nonatomic, readonly, strong) UIMenuSystemFindElementGroupConfiguration *findingConfiguration;
+@property (nonatomic) UIMenuSystemElementGroupPreference toolbarPreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference sidebarPreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference inspectorPreference;
+@property (nonatomic) UIMenuSystemElementGroupPreference textFormattingPreference;
+@end
+
+@interface UIMainMenuSystem : UIMenuSystem
+@property (class, nonatomic, readonly) UIMainMenuSystem *sharedSystem;
+- (void)setBuildConfiguration:(UIMainMenuSystemConfiguration *)configuration
+                 buildHandler:(void (^_Nullable)(id<UIMenuBuilder> builder))buildHandler;
+@end
+
+NS_ASSUME_NONNULL_END
