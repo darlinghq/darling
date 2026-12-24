@@ -98,6 +98,7 @@ PowerPC::CoreType g_core;
 std::atomic<uintptr_t> g_guest_base{0};
 bool g_caller_owns_guard = false;
 bool g_base_locked = false;
+std::atomic<bool> g_base_locked_fast{false};
 
 // The JIT's fastmem needs at least one inaccessible host page right after the guest's 4 GiB (base + 2^32), so that
 // an access that straddles the top of the guest faults there and is redone on the slow path instead of reaching
@@ -108,7 +109,7 @@ void SelectCoreAndReserveGuardPage(uintptr_t base, bool caller_owns_guard)
 	g_core = PowerPC::SelectCore();
 	if (g_core != PowerPC::CoreType::JIT)
 		return;
-	if (UINTPTR_MAX - base < (uintptr_t{1} << 32))
+	if (UINTPTR_MAX - base < (uintptr_t{1} << 32) + 4095)
 	{
 		std::fprintf(stderr,
 			"darling_ppc: guest base 0x%lx overflows guard page address; "
@@ -149,6 +150,7 @@ PowerPC::CPUContext& ThisThreadContext()
 			g_base_locked = true;
 			base = g_guest_base.load(std::memory_order_relaxed);
 			owns_guard = g_caller_owns_guard;
+			g_base_locked_fast.store(true, std::memory_order_release);
 		}
 		std::call_once(hits_once, ApplyInterpretedHits);
 		std::call_once(core_once, SelectCoreAndReserveGuardPage, base, owns_guard);
@@ -167,7 +169,18 @@ bool GuestRange(uint64_t start, uint64_t length, u32* address, u32* clamped)
 {
 	if (length == 0)
 		return false;
-	const uintptr_t base = g_guest_base.load(std::memory_order_acquire);
+	uintptr_t base;
+	if (g_base_locked_fast.load(std::memory_order_acquire))
+	{
+		base = g_guest_base.load(std::memory_order_relaxed);
+	}
+	else
+	{
+		std::lock_guard<std::mutex> lock(g_threads_lock);
+		g_base_locked = true;
+		base = g_guest_base.load(std::memory_order_relaxed);
+		g_base_locked_fast.store(true, std::memory_order_release);
+	}
 	if (base == 0)
 	{
 		if (start > UINT32_MAX)
@@ -202,7 +215,7 @@ bool GuestRange(uint64_t start, uint64_t length, u32* address, u32* clamped)
 
 extern "C" __attribute__((visibility("default"))) int darling_ppc_set_guest_base(uintptr_t base, int caller_owns_guard)
 {
-	if (base != 0 && (base <= UINT32_MAX || UINTPTR_MAX - base < (uintptr_t{1} << 32)))
+	if (base != 0 && (base <= UINT32_MAX || (base & 4095) != 0 || UINTPTR_MAX - base < (uintptr_t{1} << 32) + 4095))
 		return 0;
 	const bool owns = caller_owns_guard != 0;
 	std::lock_guard<std::mutex> lock(g_threads_lock);
