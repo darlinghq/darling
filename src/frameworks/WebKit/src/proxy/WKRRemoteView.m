@@ -19,6 +19,7 @@
 
 #import "WKRRemoteView.h"
 #import "WKRClient.h"
+#import "WKRScript.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -433,7 +434,7 @@ static void writeString(WKRWriter *w, NSString *string)
         break;
     }
     default:
-        if (channel != NULL) {
+        if (channel != NULL && !WKRScriptHandleMessage(_viewID, _hostView, channel, message)) {
             WKRChannelReplyStatus(channel, message, WKR_STATUS_UNSUPPORTED);
         }
         break;

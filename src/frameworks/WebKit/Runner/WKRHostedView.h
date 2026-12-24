@@ -18,6 +18,8 @@
 */
 
 #import <Foundation/Foundation.h>
+
+@class WebView;
 #include "WKRChannel.h"
 
 // One web view the runner hosts for a client's proxy view: a real WebView in a window that is never
@@ -34,4 +36,13 @@
 // Releases the web view and the buffer; no more messages are sent for the view.
 - (void)close;
 
+// For the categories of the other areas.
+- (WKRChannel *)channel;    // NULL once closed
+- (uint32_t)viewID;
+- (WebView *)webView;
+
+@end
+
+@interface WKRHostedView (Script)
+- (BOOL)handleScriptMessage:(WKRMessage *)message;    // NO if it is not a script message
 @end

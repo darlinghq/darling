@@ -66,6 +66,7 @@ add_framework(WebKit
         src/_WKWebsitePolicies.m
         src/DOMCharacterData.m
         src/DOMComment.m
+        src/DOMDocument.m
         src/DOMElement.m
         src/DOMHTMLAnchorElement.m
         src/DOMHTMLAreaElement.m
@@ -79,6 +80,7 @@ add_framework(WebKit
         src/DOMHTMLScriptElement.m
         src/DOMHTMLTextAreaElement.m
         src/DOMNode.m
+        src/DOMNodeList.m
         src/DOMObject.m
         src/DOMRange.m
         src/WebView.m
@@ -205,8 +207,10 @@ add_framework(WebKit
         src/WKWindowFeatures.m
         src/proxy/WKRClient.m
         src/proxy/WKRRemoteView.m
+        src/proxy/WKRScript.m
         RunnerProtocol/WKRChannel.c
         RunnerProtocol/WKRWire.c
+        RunnerProtocol/WKRValue.c
 
     DEPENDENCIES
         system

@@ -316,6 +316,11 @@ add_test(NAME webkit_runner_wire
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/wire-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
+# the script value encoding of the same protocol
+add_test(NAME webkit_runner_value
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/value-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)

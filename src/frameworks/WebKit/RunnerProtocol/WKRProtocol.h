@@ -172,8 +172,25 @@ enum {
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,
 	// input, focus, cursor, IME: WP-D, 0x575204xx.
 	WKR_MSG_INPUT_FIRST = WKR_MSG_BASE + 0x400,
-	// JavaScript, script objects, DOM handles: WP-E, 0x575205xx.
+	// JavaScript, script objects, DOM handles: WP-E, 0x575205xx. Values and operations are those of
+	// WKRValue.h.
+	// The DOM of the proxies is built on these operations on script objects.
 	WKR_MSG_SCRIPT_FIRST = WKR_MSG_BASE + 0x500,
+	// client -> runner (sync). Body: u32 operation (WKR_SCRIPT_*), u32 target handle (0: the window
+	// object of the main frame), string name, u32 index, u32 value count, then the values.
+	// Reply fields: one value.
+	WKR_MSG_SCRIPT_CALL = WKR_MSG_SCRIPT_FIRST + 0x00,
+	// client -> runner. Body: u32 handle, u32 references given back.
+	WKR_MSG_SCRIPT_RELEASE = WKR_MSG_SCRIPT_FIRST + 0x01,
+	// runner -> client (sync): a script uses an object of the client. Body: u32 operation
+	// (WKR_CLIENT_*), u32 handle, string script name (or key), u32 value count, then the values.
+	// Reply fields: string exception to raise (null for none), one value.
+	WKR_MSG_SCRIPT_CLIENT_CALL = WKR_MSG_SCRIPT_FIRST + 0x02,
+	// runner -> client. Body: u32 handle, u32 references given back.
+	WKR_MSG_SCRIPT_RELEASE_CLIENT = WKR_MSG_SCRIPT_FIRST + 0x03,
+	// runner -> client (sync): the window object of a frame was cleared for a new page, and the
+	// client may now add its objects. Body: u32 frame ID. Reply fields: none.
+	WKR_MSG_SCRIPT_DID_CLEAR_WINDOW = WKR_MSG_SCRIPT_FIRST + 0x04,
 	// preferences, cookies, data stores: WP-B / WP-C, 0x575206xx.
 	WKR_MSG_SETTINGS_FIRST = WKR_MSG_BASE + 0x600,
 

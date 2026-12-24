@@ -19,6 +19,7 @@
 
 #import "WKRClient.h"
 #import "WKRRemoteView.h"
+#import "WKRScript.h"
 #include <unistd.h>
 
 static WKRChannel *gChannel;
@@ -111,4 +112,5 @@ uint32_t WKRClientRegisterView(WKRRemoteView *view)
 void WKRClientUnregisterView(uint32_t viewID)
 {
     [gViews removeObjectForKey:[NSNumber numberWithUnsignedInt:viewID]];
+    WKRScriptViewWasRemoved(viewID);
 }

@@ -123,6 +123,21 @@ static void writeString(WKRWriter *w, NSString *string)
     [self _releaseBuffer];
 }
 
+- (WKRChannel *)channel
+{
+    return _channel;
+}
+
+- (uint32_t)viewID
+{
+    return _viewID;
+}
+
+- (WebView *)webView
+{
+    return _webView;
+}
+
 #pragma mark - Frame buffer
 
 - (void)_releaseBuffer
@@ -308,7 +323,9 @@ static void writeString(WKRWriter *w, NSString *string)
         // visibility and key state: WP-D
         break;
     default:
-        WKRChannelReplyStatus(_channel, message, WKR_STATUS_UNSUPPORTED);
+        if (![self handleScriptMessage:message]) {
+            WKRChannelReplyStatus(_channel, message, WKR_STATUS_UNSUPPORTED);
+        }
         break;
     }
 }
