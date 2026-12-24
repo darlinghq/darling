@@ -409,8 +409,21 @@ add_definitions(-target ${APPLE_TARGET_TRIPLET_PRIMARY})
 # instructions (and may check for them at run time), the CPU only gates what the
 # assembler accepts. With other slices next to arm64 the option goes to the arm64
 # compile only (-Xarch_arm64), so the Intel slices keep their own CPU.
+#
+# On an Intel host, arm64 code only ever runs in the Dynarmic translator, which
+# implements the Apple M1's instructions because applications built for Apple
+# silicon use them. There the baseline is the M1: ARMv8.0 has no LSE atomics, so
+# every atomic in our libraries is a load-exclusive/store-exclusive loop, which
+# the translator has to run through its exclusive monitor (about ten times the
+# cost of the single locked instruction it makes of an LSE atomic).
 if (TARGET_ARM64)
-	set(DARLING_ARM64_CPU "generic" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
+	darling_arch_from_processor("${CMAKE_SYSTEM_PROCESSOR}" _darling_host_arch)
+	if (_darling_host_arch STREQUAL "arm64")
+		set(_darling_arm64_cpu_default "generic")
+	else()
+		set(_darling_arm64_cpu_default "apple-m1")
+	endif()
+	set(DARLING_ARM64_CPU "${_darling_arm64_cpu_default}" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
 	if (DARLING_ARCHS STREQUAL "arm64")
 		set(_darling_arm64_cpu_flag "-mcpu=${DARLING_ARM64_CPU}")
 	else()
