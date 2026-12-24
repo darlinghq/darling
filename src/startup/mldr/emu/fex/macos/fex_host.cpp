@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs an x86_64 or i386 guest through FEXCore's JIT on arm64 macOS; usage and notes: PROVENANCE.md, "fex_host usage".
-// x86_64 is NOT a sandbox (loads and stores are unmasked); i386 is, within its guard space (see PROVENANCE.md).
+// Both x86_64 and i386 are confined to their guest windows (64 GiB / 4 GiB) with PROT_NONE guards.
 
 #include <FEXCore/Config/Config.h>
 #include <FEXCore/Core/Context.h>
@@ -85,8 +85,23 @@ struct StartState { uint64_t sp, argc, argv, envp, apple; } g_start;
 uint64_t g_blocks; // block compilations the JIT ran
 uint64_t g_syscalls;
 
+#ifdef FEX_SANDBOX_CANARY_TEST
+constexpr uint64_t kCanaryOff = 0x200000;
+constexpr uint64_t kCanaryMagic = 0x53414e44424f5821ULL;
+volatile uint64_t* g_canary;
+static void check_canary_abort() {
+  if (g_canary && *g_canary != kCanaryMagic) {
+    (void)!write(2, "fex_host: SANDBOX_BREACH\n", 25);
+    _exit(71);
+  }
+}
+#endif
+
 [[noreturn]] void die(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void die(const char* fmt, ...) {
+#ifdef FEX_SANDBOX_CANARY_TEST
+  check_canary_abort();
+#endif
   va_list ap;
   va_start(ap, fmt);
   fputs("fex_host: ", stderr);
@@ -98,6 +113,9 @@ void die(const char* fmt, ...) {
 }
 
 [[noreturn]] void report_and_exit(int status) {
+#ifdef FEX_SANDBOX_CANARY_TEST
+  check_canary_abort();
+#endif
   fprintf(stderr, "fex_host: translated_blocks=%llu guest_syscalls=%llu\n", (unsigned long long)g_blocks,
           (unsigned long long)g_syscalls);
   fflush(stdout);
@@ -600,6 +618,9 @@ bool is_mixed_page(uint64_t addr) {
 // A host fault while running translated code, or a runaway guest (SIGALRM): fatal, exit 70.
 void on_signal(int sig, siginfo_t* si, void* uc) {
   if (sig == SIGALRM) {
+#ifdef FEX_SANDBOX_CANARY_TEST
+    check_canary_abort();
+#endif
     put("fex_host: guest ran too long (alarm)\n");
     _exit(70);
   }
@@ -634,11 +655,17 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
     }
   }
   if (sig == SIGILL) {
+#ifdef FEX_SANDBOX_CANARY_TEST
+    check_canary_abort();
+#endif
     put("fex_host: host illegal instruction at pc ");
     puthex(pc);
     put("\n");
     _exit(70);
   }
+#ifdef FEX_SANDBOX_CANARY_TEST
+  check_canary_abort();
+#endif
   const uint64_t g = addr - base;
   put("fex_host: guest memory fault: signal ");
   put(sig == SIGBUS ? "SIGBUS" : "SIGSEGV");
@@ -678,6 +705,7 @@ FEXCore::HostFeatures host_features() {
   f.SupportsFRINTTS = has("hw.optional.arm.FEAT_FRINTTS");
   f.SupportsDotProd = has("hw.optional.arm.FEAT_DotProd");
   f.SupportsCacheMaintenanceOps = 0;
+  f.SupportsMOPS = 0;
   f.ProcessFeatures.HostType = FEXCore::HostFeatures::HostTypeEnum::Linux;
   f.ProcessFeatures.Is64BitMode = !g_is32;
   f.ProcessPID = static_cast<uint32_t>(getpid());
@@ -880,10 +908,20 @@ int main(int argc, char** argv) {
     entry = load_macho(image);
     sp = g_start.sp;
   } else {
-    // Guest window: reserve, align to 4 GiB, keep inaccessible until the image and stack are mapped.
-    void* raw = mmap(nullptr, kWindowSize + kWindowAlign, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    // Reserve 2 * kWindowAlign extra so PROT_NONE guards surround both ends (>= guard_below below, >= 4 GiB - guard_below above).
+    uint64_t guard_below = kGuardBelow;
+#ifdef FEX_SANDBOX_CANARY_TEST
+    guard_below = 0x300000;
+#endif
+    void* raw = mmap(nullptr, kWindowSize + 2 * kWindowAlign, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
-    g_win = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + kWindowAlign - 1) & ~(kWindowAlign - 1));
+    g_win = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + guard_below + kWindowAlign - 1) & ~(kWindowAlign - 1));
+#ifdef FEX_SANDBOX_CANARY_TEST
+    void* cp = mmap(g_win - kCanaryOff, kHostPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+    if (cp == MAP_FAILED) die("map sandbox canary: %s", strerror(errno));
+    g_canary = static_cast<volatile uint64_t*>(cp);
+    *g_canary = kCanaryMagic;
+#endif
     g_sys.win = g_win;
     g_sys.win_size = g_win_size;
     g_sys.use_gmem = false;
