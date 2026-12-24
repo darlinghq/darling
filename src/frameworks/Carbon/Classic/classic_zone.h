@@ -101,6 +101,9 @@ int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p);
 int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h);
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size);
 void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t size);
+/* MoveHHi: moves the relocatable block of h as high in the zone as it can go; memLockedErr for a locked block, nilHandleErr for an
+   empty handle */
+void classic_zone_move_hhi(struct classic_zone *z, uint32_t h);
 /* EmptyHandle: frees the block and leaves the handle NIL, purgeable bit kept; ReallocateHandle: gives an empty handle a block */
 void classic_zone_empty_handle(struct classic_zone *z, uint32_t h);
 void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t size);

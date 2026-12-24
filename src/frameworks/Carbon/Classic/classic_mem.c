@@ -1153,13 +1153,15 @@ void *classic24_RecoverHandle(void *p)
 	return h ? cg_host(m->env, h) : NULL;
 }
 
-/* Blocks of the zone do not need to move up to be out of the way of nonrelocatable ones (GUESS Z6): the call does nothing. */
+/* MoveHHi moves the block toward the top of the zone, so that a block locked for a while does not split the free space under it
+   (classic_zone_move_hhi; Inside Macintosh: Memory). */
 void classic24_MoveHHi(void *h)
 {
 	struct classic_mem *m = heap();
 
-	classic_zone_get_state(m->zone, guest(m, h));
+	classic_zone_move_hhi(m->zone, guest(m, h));
 	set_err(m, m->zone->err);
+	sync_zone(m);
 }
 
 void classic24_ReserveMem(int32_t bytes)
