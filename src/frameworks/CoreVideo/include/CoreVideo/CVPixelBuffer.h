@@ -7,7 +7,7 @@
 
 __BEGIN_DECLS
 
-enum
+CF_ENUM(OSType)
 {
 	kCVPixelFormatType_1Monochrome    = 0x00000001,
 	kCVPixelFormatType_2Indexed       = 0x00000002,
