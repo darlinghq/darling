@@ -287,6 +287,16 @@ static void test_block16(void)
 	CHECK_EQ(dtc_astc_decode_block16(blk, 4, 4, 0, out16, &flags), DTC_OK);
 	CHECK_EQ(flags, DTC_BLOCK_HDR);
 	CHECK_EQ(dtc_astc_decode_block16(NULL, 4, 4, 0, out16, &flags), DTC_E_ARG);
+
+	/* DTC_COMPAT accepts what test_void_extent_compat accepts, values unconverted */
+	void_block(blk);
+	put(blk, 64, 16, 0xC000);
+	put(blk, 10, 2, 0);
+	CHECK_EQ(dtc_astc_decode_block16(blk, 4, 4, DTC_COMPAT, out16, &flags), DTC_OK);
+	CHECK_EQ(flags, 0);
+	CHECK_EQ(out16[0], 0xC000);
+	CHECK_EQ(dtc_astc_decode_block16(blk, 4, 4, 0, out16, &flags), DTC_OK);
+	CHECK_EQ(flags, DTC_BLOCK_ERROR);
 }
 
 int main(void)

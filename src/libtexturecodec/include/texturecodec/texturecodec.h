@@ -94,7 +94,8 @@ DTC_API dtc_status dtc_astc_decode_block(const uint8_t block[16], uint32_t block
  * (specification 23.18.1: UNORM16 before any conversion to the output type),
  * block_w * block_h * 4 values. Affected texels of an illegal or HDR block are
  * opaque magenta, and *block_flags (may be NULL) says which of the two it was.
- * DTC_COMPAT is ignored. */
+ * DTC_COMPAT only widens the void-extent blocks that are accepted: the values
+ * are not converted here. */
 DTC_API dtc_status dtc_astc_decode_block16(const uint8_t block[16], uint32_t block_w,
 					   uint32_t block_h, int srgb,
 					   uint16_t *rgba_out, int *block_flags);

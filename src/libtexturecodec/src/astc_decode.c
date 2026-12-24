@@ -198,13 +198,13 @@ dtc_status dtc_astc_decode_block16(const uint8_t block[16], uint32_t block_w,
 {
 	astc_block b;
 	uint32_t texels, i, hdr = 0;
-	int flags = 0;
+	int flags = 0, compat = (srgb & DTC_COMPAT) != 0;
 
 	srgb &= DTC_SRGB;
 	if (!block || !rgba_out || !dtc_astc_footprint_valid(block_w, block_h))
 		return DTC_E_ARG;
 	texels = block_w * block_h;
-	switch (astc_parse_block(block, block_w, block_h, &b)) {
+	switch (astc_parse_block_ex(block, block_w, block_h, &b, compat)) {
 	case ASTC_BLOCK_VOID:
 		for (i = 0; i < 4 * texels; i++)
 			rgba_out[i] = b.color[i & 3];
