@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Modifies Zagrios/FEX at ea5cd565957966dd12e8404cd955861b459e332f (MIT).
 # Confines x86_64 guest memory accesses to the 64 GiB (2^36) guest window under FEX_GUEST_BASE.
---- a/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:13:52.460011264 +0100
-+++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:13:52.460133640 +0100
+--- a/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:17:54.645543805 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/JITClass.h	2026-12-24 17:17:54.645689598 +0100
 @@ -137,12 +137,13 @@
    }
  
@@ -20,8 +20,8 @@
      return Tmp;
  #else
      return Guest;
---- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:13:52.466971134 +0100
-+++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:13:52.467279762 +0100
+--- a/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652656594 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/MemoryOps.cpp	2026-12-24 17:17:54.652820637 +0100
 @@ -349,12 +349,38 @@
    }
  }
@@ -134,8 +134,8 @@
  #else
    mov(TMP2, MemRegDest.X());
    mov(TMP3, MemRegSrc.X());
---- a/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:13:52.472633615 +0100
-+++ b/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:13:52.472802325 +0100
+--- a/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:17:54.658369409 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/AtomicOps.cpp	2026-12-24 17:17:54.658549452 +0100
 @@ -51,11 +51,17 @@
        const bool InPlace = Desired0 == TMP1 && CaspalDst0 == TMP3;
        const auto HostMem = Desired0 != TMP1 ? TMP1.R() : (CaspalDst0 != TMP3 ? TMP3.R() : MemSrc);
@@ -156,8 +156,8 @@
          caspal(EmitSize, CaspalDst0, CaspalDst1, Desired0, Desired1, HostMem);
        }
      }
---- a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:13:52.477310376 +0100
-+++ b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:13:52.477488295 +0100
+--- a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:17:54.663054503 +0100
++++ b/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp	2026-12-24 17:17:54.663187421 +0100
 @@ -366,7 +366,7 @@
    auto BaseReg = TMP2;
    auto TmpDataReg = TMP3;
@@ -167,9 +167,17 @@
  #else
    mov(ARMEmitter::Size::i64Bit, BaseReg, Base);
  #endif
---- a/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:13:52.482119472 +0100
-+++ b/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:13:52.482313224 +0100
-@@ -110,7 +110,11 @@
+--- a/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:17:54.667919392 +0100
++++ b/FEXCore/Source/Interface/Core/Addressing.cpp	2026-12-24 17:17:54.668097477 +0100
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ #include "Interface/Core/Addressing.h"
+ 
++#include <FEXCore/Utils/GuestBase.h>
+ #include "Interface/IR/IREmitter.h"
+ #include "FEXCore/Utils/MathUtils.h"
+ #include "Interface/IR/IR.h"
+@@ -110,7 +111,11 @@
  
    if (AtomicTSO) {
      // TODO: LRCPC3 support for vector Imm9.
@@ -181,7 +189,7 @@
      AddressMode B = A;
  
      // ScaledRegisterLoadstore
-@@ -126,9 +130,15 @@
+@@ -126,9 +131,15 @@
  
    if (Vector || !AtomicTSO) {
      if ((A.Base || A.Segment) && A.Offset) {
@@ -197,8 +205,8 @@
          // Peel off the offset
          AddressMode B = A;
          B.Offset = 0;
---- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:13:52.486708858 +0100
-+++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:13:52.486943569 +0100
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:17:54.673944085 +0100
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher.cpp	2026-12-24 17:17:54.674206296 +0100
 @@ -4353,11 +4353,10 @@
    auto SegmentOffset = _And(OpSize::i32Bit, Selector, _Constant(OffsetMask));
    Ref SegmentBase = _LoadContextGPRIndexed(GDT, OpSize::i64Bit, offsetof(FEXCore::Core::CPUState, segment_arrays[0]), 8);
