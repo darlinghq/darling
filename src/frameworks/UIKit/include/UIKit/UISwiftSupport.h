@@ -25,6 +25,7 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIFocus.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -69,20 +70,6 @@ typedef NS_ENUM(NSInteger, UIBarMinimizationRestorationBehavior) {
 	UIBarMinimizationRestorationBehaviorAutomatic = 0,
 	UIBarMinimizationRestorationBehaviorAtScrollEdge,
 };
-
-@protocol UIFocusEnvironment <NSObject>
-@property (nullable, nonatomic, readonly, weak) id<UIFocusEnvironment> parentFocusEnvironment NS_SWIFT_NAME(parentFocusEnvironment);
-@end
-
-@interface UIView (UIViewFocusEnvironment) <UIFocusEnvironment>
-@end
-
-@interface UIViewController (UIViewControllerFocusEnvironment) <UIFocusEnvironment>
-@end
-
-__attribute__((visibility("default")))
-@interface UIFocusSystem : NSObject
-@end
 
 @protocol UIPopoverPresentationControllerSourceItem <NSObject>
 - (CGRect)frameInView:(UIView *)referenceView;
