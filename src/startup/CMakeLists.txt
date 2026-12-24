@@ -146,14 +146,17 @@ if (DARLING_CROSS_BUILD)
 	# same kind on both machines; set LINUX_SIGRTMIN/LINUX_SIGRTMAX to the
 	# target's values when it is not.
 	if (DEFINED LINUX_SIGRTMIN AND DEFINED LINUX_SIGRTMAX)
-		file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
+		darling_write_if_different("${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
 			"#define LINUX_SIGRTMIN ${LINUX_SIGRTMIN}\n#define LINUX_SIGRTMAX ${LINUX_SIGRTMAX}\n")
 	else()
-		execute_process(COMMAND "${DARLING_HOST_RTSIG}" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
+		# written next to it first, so that an unchanged rtsig.h keeps its timestamp and its includers stay built
+		execute_process(COMMAND "${DARLING_HOST_RTSIG}" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h.new"
 			RESULT_VARIABLE rtsig_res)
 		if (NOT rtsig_res EQUAL 0)
 			message(FATAL_ERROR "Cannot determine the RT signal range; set LINUX_SIGRTMIN and LINUX_SIGRTMAX")
 		endif()
+		execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
+			"${CMAKE_CURRENT_BINARY_DIR}/rtsig.h.new" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h")
 	endif()
 	add_custom_target(rtsig_h)
 else()
@@ -337,7 +340,7 @@ endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c
 # includes <sys/event.h> without using kqueue, so an empty one stands in.
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include/sys/event.h
+darling_write_if_different(${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include/sys/event.h
 	"/* empty: shellspawn.c makes no kqueue calls */\n")
 add_executable(shellspawn_accept_test
 	${CMAKE_SOURCE_DIR}/tests/shellspawn/accept-loop.c
