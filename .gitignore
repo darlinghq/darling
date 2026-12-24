@@ -59,6 +59,8 @@ Module.symvers
 !/tests/ppc-objc/**
 !/tests/ppc-appkit/
 !/tests/ppc-appkit/**
+!/tests/ppc-accelerate/
+!/tests/ppc-accelerate/**
 !/tests/ppc-cfm/
 !/tests/ppc-cfm/**
 !/tests/ppc-fat-slice/
