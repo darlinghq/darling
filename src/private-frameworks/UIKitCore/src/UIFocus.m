@@ -27,42 +27,6 @@ NSString *const UIFocusUpdateAnimationCoordinatorKey = @"UIFocusUpdateAnimationC
 UIFocusSoundIdentifier const UIFocusSoundIdentifierNone = @"UIFocusSoundIdentifierNone";
 UIFocusSoundIdentifier const UIFocusSoundIdentifierDefault = @"UIFocusSoundIdentifierDefault";
 
-@implementation UIFocusUpdateContext
-@end
-
-@implementation UIFocusAnimationCoordinator
-- (void)addCoordinatedAnimations:(void (^)(void))animations completion:(void (^)(void))completion
-{
-	if (animations != nil)
-		animations();
-	if (completion != nil)
-		completion();
-}
-@end
-
-@implementation UIFocusSystem
-
-+ (UIFocusSystem *)focusSystemForEnvironment:(id<UIFocusEnvironment>)environment
-{
-	static UIFocusSystem *system;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{ system = [[UIFocusSystem alloc] init]; });
-	return system;
-}
-
-- (id<UIFocusItem>)focusedItem { return nil; }
-- (void)requestFocusUpdateToEnvironment:(id<UIFocusEnvironment>)environment { }
-- (void)updateFocusIfNeeded { }
-
-+ (BOOL)environment:(id<UIFocusEnvironment>)environment containsEnvironment:(id<UIFocusEnvironment>)other
-{
-	for (id<UIFocusEnvironment> each = other; each != nil; each = [each parentFocusEnvironment])
-		if (each == environment)
-			return YES;
-	return NO;
-}
-
-@end
 
 @interface UIFocusEffect ()
 - (instancetype)_initEffect;
@@ -106,7 +70,10 @@ static id<UIFocusEnvironment> environmentOfResponder(UIResponder *responder)
 @implementation UIView (UIFocus)
 
 - (BOOL)canBecomeFocused { return NO; }
-- (BOOL)isFocused { return NO; }
+- (BOOL)isFocused
+{
+	return [[UIFocusSystem focusSystemForEnvironment:(id<UIFocusEnvironment>)self] focusedItem] == (id<UIFocusItem>)self;
+}
 - (NSArray<id<UIFocusEnvironment>> *)preferredFocusEnvironments
 {
 	return [self canBecomeFocused] ? @[self] : [self subviews];
