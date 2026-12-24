@@ -259,6 +259,21 @@ uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
 	return token;
 }
 
+int emu_arm64_hostlib_close(uintptr_t token)
+{
+	pthread_mutex_lock(&lock);
+	size_t i = 0;
+	for (; i < library_count && (uintptr_t)libraries[i].dso != token; ++i)
+		;
+	const bool known = token && i < library_count;
+	pthread_mutex_unlock(&lock);
+	if (!known) {
+		set_error("invalid library handle");
+		return -1;
+	}
+	return 0;
+}
+
 uintptr_t emu_arm64_hostlib_intern_string(struct emu_arm64_vm* vm, const char* text)
 {
 	if (!text)
