@@ -63,7 +63,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, readonly) NSArray<NSString *> *alternativeInterpretations;
 @end
 
-@interface UIInputViewController : UIViewController
+@interface UIInputViewController : UIViewController <UITextInputDelegate>
 @property (nullable, nonatomic, strong) UIInputView *inputView;
 @property (nonatomic, readonly) id<UITextDocumentProxy> textDocumentProxy;
 @property (nullable, nonatomic, copy) NSString *primaryLanguage;

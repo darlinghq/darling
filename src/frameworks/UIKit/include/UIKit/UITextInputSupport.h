@@ -63,10 +63,6 @@ static const UITextWritingDirection UITextWritingDirectionRightToLeft = NSWritin
 @property (nonatomic, readonly) NSArray<UITextSelectionRect *> *rects;
 @end
 
-@interface UIDictationPhrase : NSObject
-@property (nonatomic, readonly) NSString *text;
-@property (nullable, nonatomic, readonly) NSArray<NSString *> *alternativeInterpretations;
-@end
 
 @class UIBarButtonItemGroup, UIBarButtonItem;
 
