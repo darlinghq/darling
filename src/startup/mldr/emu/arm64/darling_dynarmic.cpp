@@ -25,6 +25,8 @@ constexpr uint32_t counter_frequency = 1000000000;
 constexpr size_t instruction_cache_line = 64;
 constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 
+void invalidate_all(darling_emu_arm64_process* process, uint64_t address, size_t size, bool everything);
+
 class Callbacks final : public A64::UserCallbacks {
 public:
 	explicit Callbacks(const darling_emu_arm64_memory& callbacks) : memory(callbacks) {}
@@ -42,6 +44,7 @@ public:
 	}
 
 	A64::Jit* jit = nullptr;
+	darling_emu_arm64_process* process = nullptr;
 	std::optional<darling_emu_arm64_exit> event;
 	uint64_t tpidr = 0;
 	uint64_t tpidrro = 0;
@@ -132,10 +135,12 @@ public:
 
 	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override
 	{
+		// Instruction cache maintenance is broadcast to every core (inner shareable): code one thread rewrites
+		// and invalidates is new for all threads after they synchronize with it.
 		if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
-			jit->InvalidateCacheRange(address & ~(instruction_cache_line - 1), instruction_cache_line);
+			invalidate_all(process, address & ~(instruction_cache_line - 1), instruction_cache_line, false);
 		else
-			jit->ClearCache();
+			invalidate_all(process, 0, 0, true);
 	}
 
 	void AddTicks(uint64_t) override {}
@@ -249,8 +254,27 @@ struct darling_emu_arm64 {
 		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id, process.flags))
 	{
 		callbacks.jit = &jit;
+		callbacks.process = &process;
 	}
 };
+
+namespace {
+
+void invalidate_all(darling_emu_arm64_process* process, uint64_t address, size_t size, bool everything)
+{
+	// Each CPU drops the translations when it next leaves translated code, so this CPU's own block finishes first.
+	std::lock_guard lock(process->mutex);
+	for (auto* cpu : process->cpus) {
+		if (!cpu)
+			continue;
+		if (everything)
+			cpu->jit.ClearCache();
+		else
+			cpu->jit.InvalidateCacheRange(address, size);
+	}
+}
+
+} // namespace
 
 uint32_t darling_emu_arm64_abi_version(void)
 {

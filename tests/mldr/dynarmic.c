@@ -415,6 +415,8 @@ enum {
 	DIRECT_TPIDRRO = 44,   // x1 = TPIDRRO_EL0
 	DIRECT_SPIN = 52,      // b .
 	DIRECT_STORE_LOOP = 56, // [x0] = x1, x3 times
+	DIRECT_MOV = 72,       // x1 = 1 (rewritten by the test)
+	DIRECT_IC = 80,        // IC IVAU of x0
 };
 
 static const uint32_t direct_code[] = {
@@ -435,6 +437,10 @@ static const uint32_t direct_code[] = {
 	0xf9000001, // str x1, [x0]
 	0xf1000463, // subs x3, x3, #1
 	0x54ffffc1, // b.ne -8
+	0xd4000001, // svc #0
+	0xd2800021, // movz x1, #1
+	0xd4000001, // svc #0
+	0xd50b7520, // ic ivau, x0
 	0xd4000001, // svc #0
 };
 
@@ -600,6 +606,18 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
 	stop = direct_run(cpu, DIRECT_TPIDRRO, 0, 0, 0, 0, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 0x5678 && state.tpidrro == 0x5678);
+
+	// Instruction cache invalidation by one CPU applies to all of them.
+	struct darling_emu_arm64* other = darling_emu_arm64_create(process, &callbacks);
+	CHECK(other);
+	stop = direct_run(cpu, DIRECT_MOV, 0, 0, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 1);
+	direct.code[DIRECT_MOV / 4] = 0xd2800041; // movz x1, #2
+	stop = direct_run(other, DIRECT_IC, (uintptr_t)direct.code + DIRECT_MOV, 0, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	stop = direct_run(cpu, DIRECT_MOV, 0, 0, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 2);
+	darling_emu_arm64_destroy(other);
 
 	// Unmaps and protection changes racing with direct loads and stores of another CPU.
 	test_direct_race(process, &callbacks, DIRECT_LOAD_LOOP, -1, DARLING_EMU_ARM64_READ_FAULT);

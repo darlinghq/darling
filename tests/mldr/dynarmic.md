@@ -217,8 +217,8 @@ access through the callbacks again (the loader reads it once, at start).
 
 The `mldr_dynarmic` CTest covers direct loads and stores, faults on
 inaccessible, read-only, unmapped and tagged addresses, atomics on them,
-unmaps and protection changes racing with another CPU's loop, and a `SIGSEGV`
-sent while translated code runs.
+unmaps and protection changes racing with another CPU's loop, a `SIGSEGV` sent
+while translated code runs, and instruction cache invalidation across CPUs.
 
 Build the following guests like `dynarmic-hwcaps-guest.c`, as dynamic ARM64
 programs against the ARM64 libSystem, sign them and run them through
@@ -229,6 +229,9 @@ the first failed check.
   pages while another thread unmaps, replaces and re-protects them for three
   seconds. Every refused access must arrive as `SIGSEGV` or `SIGBUS` at an
   address in those pages, and the handler resumes the thread.
+- `dynarmic-smc-guest.c`: rewrites a function and calls it after
+  `sys_icache_invalidate`, after an `mprotect` from writable to executable,
+  and after another thread rewrote and invalidated it.
 - `dynarmic-exclusive-guest.c`: six threads add to counters with
   `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
   around plain increments. The totals must be exact.
