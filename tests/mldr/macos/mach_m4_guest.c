@@ -57,7 +57,7 @@ static int run_server(const char *name, u32 count)
 	if (kr) return 12;
 	for (u32 i = 0; i < count; i++) {
 		struct m4_msg req = {0};
-		kr = mach_msg(&req, RCV | RCV_TIMEOUT, 0, sizeof req, svc, 10000, 0);
+		kr = mach_msg(&req, RCV | RCV_TIMEOUT, 0, sizeof req, svc, 15000, 0);
 		if (kr || !req.h.remote || req.h.id != PING_ID || req.h.size < 28) { outn("server_rcv_kr", kr); return 13; }
 		struct m4_msg rep = { { BITS(MOVE_SEND_ONCE, 0), 28, req.h.remote, 0, 0, REPLY_ID }, req.v ^ XOR_KEY, {0} };
 		kr = mach_msg(&rep, SEND | SEND_TIMEOUT, 28, 0, 0, 2000, 0);

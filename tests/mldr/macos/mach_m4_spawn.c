@@ -78,20 +78,24 @@ int main(int argc, char **argv)
 	}
 	int r1 = run_child("plain", SM_PLAIN, svc, launch, root, dyld, guest, "client", "4d340001", MACH_PORT_NULL);
 	int r2 = run_child("attr", SM_ATTR, svc, launch, root, dyld, guest, "client", "4d340002", bs);
-	int r3 = run_child("fork", SM_FORK, svc, launch, root, dyld, guest, "client", "4d340003", MACH_PORT_NULL);
-	mach_port_deallocate(self, bs);
 
 	if (mach_port_allocate(self, MACH_PORT_RIGHT_RECEIVE, &dummy)) {
+		mach_port_deallocate(self, bs);
 		fprintf(stderr, "mach_m4_spawn: cannot allocate dummy port\n");
 		return 4;
 	}
 	if (mach_port_insert_right(self, dummy, dummy, MACH_MSG_TYPE_MAKE_SEND)) {
 		mach_port_mod_refs(self, dummy, MACH_PORT_RIGHT_RECEIVE, -1);
+		mach_port_deallocate(self, bs);
 		fprintf(stderr, "mach_m4_spawn: cannot insert dummy send right\n");
 		return 4;
 	}
-	int r4 = run_child("isolated", SM_ATTR, svc, launch, root, dyld, guest, "isolated", NULL, dummy);
+	/* Run isolated while the sibling server is still alive and registered in machsrv. */
+	int r3 = run_child("isolated", SM_ATTR, svc, launch, root, dyld, guest, "isolated", NULL, dummy);
 	mach_port_deallocate(self, dummy);
 	mach_port_mod_refs(self, dummy, MACH_PORT_RIGHT_RECEIVE, -1);
+
+	int r4 = run_child("fork", SM_FORK, svc, launch, root, dyld, guest, "client", "4d340003", MACH_PORT_NULL);
+	mach_port_deallocate(self, bs);
 	return (r1 || r2 || r3 || r4) ? 1 : 0;
 }

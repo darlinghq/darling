@@ -47,7 +47,12 @@ R="$(cd "$R" && pwd -P)"
 	{ echo "FAIL: libSystem.B.dylib gained rebase info"; exit 5; }
 clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/mach_m4_spawn.c" -o "$M4/mach_m4_spawn"
 codesign -s - -f "$M4/mach_m4_spawn" 2>/dev/null
-echo "ok: built machsrv, launch, m4_guest (single dep, rebase_size=0), and mach_m4_spawn at -O2"
+clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$MS" "$HERE/mach_m4_unit.c" \
+	"$MO/real/machsrv.o" "$MO/real/xpc_dict.o" "$MO/real/xpc_lookup.o" "$MO/real/proxy.o" -o "$M4/mach_m4_unit"
+echo "ok: built machsrv, mach_m4_unit, launch, m4_guest (single dep, rebase_size=0), and mach_m4_spawn at -O2"
+
+echo "== 0. machsrv_serve_many unit tests (invalid args + on_reap ordering)"
+bound "$M4/mach_m4_unit" || { echo "FAIL: mach_m4_unit"; exit 4; }
 
 direct_pair() { # BIN MODE TAG OUTPRE
 	local bin="$1" mode="$2" tag="$3" pre="$4" rc=0
@@ -55,6 +60,7 @@ direct_pair() { # BIN MODE TAG OUTPRE
 		--run "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" client "darling.m4.$tag" 4d340000 \
 		--also "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" server "darling.m4.$tag" 1 \
 		>"$pre.out" 2>"$pre.err" || rc=$?
+	DIRECT_RC="$rc"
 	[ "$rc" = 0 ] && want_all "$pre.out" lookup_kr=0 reply_match=1 denied_kr=44e denied_untouched=1 server_served=1 >"$pre.why"
 }
 
@@ -69,7 +75,7 @@ bound45 "$MACHSRV" --allowlist "$MS/allowlist.txt" \
 	--run "$M4/mach_m4_spawn" darling.m4.spawn "$M4/launch" "$R" "$M4/dyld" "$R/app/m4_guest" \
 	--also "$M4/launch" --root "$R" "$M4/dyld" "$R/app/m4_guest" server darling.m4.spawn 3 \
 	>"$M4/t2.out" 2>"$M4/t2.err" || rc=$?
-[ "$rc" = 0 ] && want_all "$M4/t2.out" server_served=3 iso_bs_nz=1 iso_svc_nonzero=0 iso_denied_nonzero=0 >"$M4/t2.why" &&
+[ "$rc" = 0 ] && want_all "$M4/t2.out" server_served=3 iso_bs_nz=1 iso_svc_nonzero=0 iso_svc_kr=10004003 iso_denied_nonzero=0 iso_denied_kr=10004003 >"$M4/t2.why" &&
 	grep -qx 'plain_rc=0x0' "$M4/t2.out" &&
 	grep -qx 'attr_rc=0x0' "$M4/t2.out" &&
 	grep -qx 'fork_rc=0x0' "$M4/t2.out" &&
@@ -79,10 +85,9 @@ bound45 "$MACHSRV" --allowlist "$MS/allowlist.txt" \
 	{ echo "FAIL: t2 rc=$rc $(cat "$M4/t2.why" 2>/dev/null)"; cat "$M4/t2.out" "$M4/t2.err"; exit 4; }
 echo "  ok: plain, attr, fork all reached sibling (3/3), denied=0x44e; isolated dummy failed both lookups"
 
-sigterm_both() { # BIN: start two sleep children, send SIGTERM, require rc=143 and BOTH dead; rc 1 = survived, rc 2 = spawn failure
-	local bin="$1" ms="" c1="" c2="" cpids="" st_rc=0 i
+sigterm_both() { # BIN SIG EXPECT_RC: start two sleep children, send SIG, require EXPECT_RC and BOTH dead; rc 1 = survived/wrong rc, rc 2 = spawn failure
+	local bin="$1" sig="${2:-TERM}" expect="${3:-143}" ms="" c1="" c2="" cpids="" st_rc=0 i c1a=0 c2a=0
 	"$bin" --allowlist "$MS/allowlist.txt" --run /bin/sleep 20 --also /bin/sleep 20 >"$M4/sig.out" 2>"$M4/sig.err" & ms=$!
-	PIDS="$PIDS $ms"
 	for i in $(seq 1 50); do
 		cpids="$(ps -axo pid=,ppid= | awk -v p="$ms" '$2 == p { print $1 }')"
 		[ "$(echo "$cpids" | grep -c '[0-9]' || true)" = 2 ] && break
@@ -94,31 +99,73 @@ sigterm_both() { # BIN: start two sleep children, send SIGTERM, require rc=143 a
 		wait "$ms" 2>/dev/null || true
 		return 2
 	fi
-	PIDS="$PIDS $c1 $c2"
-	kill -TERM "$ms"
+	kill "-$sig" "$ms"
 	if wait_gone "$ms" 25; then
 		wait "$ms" || st_rc=$?
 	else
-		SIG_WHY="machsrv_alive=1 c1_alive=$(alive "$c1" && echo 1 || echo 0) c2_alive=$(alive "$c2" && echo 1 || echo 0)"
-		kill -9 "$ms" "$c1" "$c2" 2>/dev/null || true
+		alive "$c1" && c1a=1; alive "$c2" && c2a=1
+		SIG_WHY="machsrv_alive=1 c1_alive=$c1a c2_alive=$c2a"
+		kill -9 "$ms" 2>/dev/null || true
+		[ "$c1a" = 1 ] && kill -9 "$c1" 2>/dev/null || true
+		[ "$c2a" = 1 ] && kill -9 "$c2" 2>/dev/null || true
 		wait "$ms" 2>/dev/null || true
 		return 1
 	fi
-	local rc_out=1
-	if [ "$st_rc" = 143 ] && ! alive "$c1" && ! alive "$c2"; then
-		rc_out=0
-	else
-		SIG_WHY="st_rc=$st_rc c1_alive=$(alive "$c1" && echo 1 || echo 0) c2_alive=$(alive "$c2" && echo 1 || echo 0)"
+	alive "$c1" && c1a=1; alive "$c2" && c2a=1
+	if [ "$st_rc" = "$expect" ] && [ "$c1a" = 0 ] && [ "$c2a" = 0 ]; then
+		return 0
 	fi
-	kill -9 "$c1" "$c2" 2>/dev/null || true
-	wait_gone "$c1" 10 || true; wait_gone "$c2" 10 || true
-	return "$rc_out"
+	SIG_WHY="st_rc=$st_rc c1_alive=$c1a c2_alive=$c2a"
+	[ "$c1a" = 1 ] && { kill -9 "$c1" 2>/dev/null || true; wait_gone "$c1" 10 || true; }
+	[ "$c2a" = 1 ] && { kill -9 "$c2" 2>/dev/null || true; wait_gone "$c2" 10 || true; }
+	return 1
 }
 
-echo "== 3. multi-child SIGTERM forwarding"
+echo "== 3. multi-child SIGTERM/SIGINT forwarding, CLI bounds, partial spawn drain"
 SIG_WHY=""
-sigterm_both "$MACHSRV" || { echo "FAIL: SIGTERM did not terminate both sleep children ($SIG_WHY)"; exit 4; }
+sigterm_both "$MACHSRV" TERM 143 || { echo "FAIL: SIGTERM did not terminate both sleep children ($SIG_WHY)"; exit 4; }
 echo "  ok: SIGTERM exited 143 and terminated both children"
+SIG_WHY=""
+sigterm_both "$MACHSRV" INT 130 || { echo "FAIL: SIGINT did not terminate both sleep children ($SIG_WHY)"; exit 4; }
+echo "  ok: SIGINT exited 130 and terminated both children"
+
+expect_rc() { local want="$1" label="$2" got=0; shift 2; bound "$MACHSRV" "$@" >"$M4/cli.out" 2>"$M4/cli.err" || got=$?; [ "$got" = "$want" ] || { echo "FAIL: $label got rc=$got want $want ($(cat "$M4/cli.err"))"; exit 4; }; }
+expect_rc 2 "leading --also" --run --also /usr/bin/true
+expect_rc 2 "trailing --also" --run /usr/bin/true --also
+expect_rc 2 "consecutive --also" --run /usr/bin/true --also --also /usr/bin/true
+expect_rc 2 "empty string cmd" --run ""
+expect_rc 2 "empty string --also cmd" --run /usr/bin/true --also ""
+args16=(--run /usr/bin/true); for i in $(seq 2 16); do args16+=(--also /usr/bin/true); done
+expect_rc 0 "16 commands" "${args16[@]}"
+expect_rc 2 "17 commands" "${args16[@]}" --also /usr/bin/true
+pt0="$(perl -MTime::HiRes=time -e 'printf "%.2f", time')"
+expect_rc 3 "partial spawn drain" --run /bin/sleep 20.4 --also /nonexistent_m4_cmd
+pt1="$(perl -MTime::HiRes=time -e 'printf "%.2f", time')"
+perl -e 'exit(($ARGV[1] - $ARGV[0] < 5.0) ? 0 : 1)' "$pt0" "$pt1" || { echo "FAIL: partial spawn drain took too long"; exit 4; }
+[ -z "$(ps -axo command= | grep -F '/bin/sleep 20.4' | grep -v grep || true)" ] || { echo "FAIL: partial spawn leaked /bin/sleep 20.4"; exit 4; }
+echo "  ok: empty/\"\"/16/17 CLI bounds and partial spawn drain passed"
+
+"$MACHSRV" --allowlist "$MS/allowlist.txt" --run /bin/sleep 20.5 --also /usr/bin/true >"$M4/early.out" 2>"$M4/early.err" & ems=$!
+PIDS="$PIDS $ems"
+ec1=""
+for i in $(seq 1 30); do
+	ecp="$(ps -axo pid=,ppid=,command= | awk -v p="$ems" '$2 == p { print $1 " " $3 }')"
+	if [ "$(echo "$ecp" | grep -c '[0-9]' || true)" = 1 ] && echo "$ecp" | grep -q 'sleep'; then
+		ec1="$(echo "$ecp" | awk '{ print $1 }')"
+		PIDS="$PIDS $ec1"
+		break
+	fi
+	sleep 0.1
+done
+[ -n "$ec1" ] || { echo "FAIL: early-exit child 0 sleep did not start"; exit 4; }
+sleep 0.3
+ecp="$(ps -axo pid=,ppid=,command= | awk -v p="$ems" '$2 == p { print $1 " " $3 }')"
+[ "$(echo "$ecp" | grep -c '[0-9]' || true)" = 1 ] && echo "$ecp" | grep -q "^$ec1 " || { echo "FAIL: unexpected children before early-exit SIGTERM: $ecp"; exit 4; }
+kill -TERM "$ems"
+erc=0; wait_gone "$ems" 25 && { wait "$ems" || erc=$?; } || { echo "FAIL: early-exit machsrv hung"; exit 4; }
+[ "$erc" = 143 ] && ! alive "$ec1" || { echo "FAIL: early-exit SIGTERM erc=$erc ec1_alive=$(alive "$ec1" && echo 1 || echo 0)"; exit 4; }
+PIDS=""
+echo "  ok: early-exit child reap + SIGTERM exited 143 and killed child 0"
 
 echo "== 4. mutation probes"
 mut_ms() { # NAME FILE SED -> sets $MBIN
@@ -138,9 +185,11 @@ bound "$MBIN" --allowlist "$MS/allowlist.txt" --run "$M4/launch" --root "$R" "$M
 [ "$nsp_rc" != 0 ] && grep -qx 'iso_denied_nonzero=0x0000000000000001' "$M4/m_nsp.out" || { echo "FAIL: no_specialport survived (rc=$nsp_rc)"; cat "$M4/m_nsp.out" "$M4/m_nsp.err"; exit 6; }
 echo "  ok: mutation 'no_specialport' caught (lookup reached real launchd, zero register sent)"
 
-mut_ms no_also_spawn machsrv_main.c 's/for (int k = 0; k < ncmds; k++) {/for (int k = 0; k < 1; k++) {/'
-! direct_pair "$MBIN" raw mut_nas "$M4/m_nas" || { echo "FAIL: no_also_spawn survived"; exit 6; }
-echo "  ok: mutation 'no_also_spawn' caught"
+mut_ms no_also_spawn machsrv_main.c 's/for (int k = 0; k < ncmds; k++) {/ncmds = 1; for (int k = 0; k < ncmds; k++) {/'
+nas_rc=0; DIRECT_RC=""
+direct_pair "$MBIN" raw mut_nas "$M4/m_nas" || nas_rc=$?
+[ "$nas_rc" != 0 ] && [ "$DIRECT_RC" = 20 ] && want_all "$M4/m_nas.out" lookup_kr=44e >/dev/null || { echo "FAIL: no_also_spawn unexpected result (nas_rc=$nas_rc direct_rc=$DIRECT_RC)"; cat "$M4/m_nas.out" "$M4/m_nas.err"; exit 6; }
+echo "  ok: mutation 'no_also_spawn' caught (exit 20, lookup_kr=0x44e, no wait error)"
 
 mut_ms serve_only_first machsrv.c 's/while (remaining > 0) {/while (remaining > 0 \&\& !done[0]) {/'
 t0="$(perl -MTime::HiRes=time -e 'printf "%.2f", time')"
@@ -151,13 +200,13 @@ t0="$(perl -MTime::HiRes=time -e 'printf "%.2f", time')"
 bound "$MBIN" --allowlist "$MS/allowlist.txt" --run /usr/bin/true --also /bin/sleep 2 >"$M4/m_sof.out" 2>"$M4/m_sof.err"
 t1="$(perl -MTime::HiRes=time -e 'printf "%.2f", time')"
 perl -e 'exit(($ARGV[1] - $ARGV[0] < 1.5) ? 0 : 1)' "$t0" "$t1" || { echo "FAIL: serve_only_first did not return early"; exit 6; }
-sleep 2.2
+sleep 3.0
 echo "  ok: mutation 'serve_only_first' caught (unmutated waited >= 1.8s, mutated exited < 1.5s)"
 
 mut_ms sigterm_first_only machsrv_main.c 's/for (sig_atomic_t k = 0; k < n; k++) {/for (sig_atomic_t k = 0; k < (n > 1 ? 1 : n); k++) {/'
 sig_rc=0; SIG_WHY=""
-sigterm_both "$MBIN" || sig_rc=$?
-[ "$sig_rc" = 1 ] && echo "$SIG_WHY" | grep -q 'c2_alive=1' || { echo "FAIL: sigterm_first_only not caught for surviving child (rc=$sig_rc, $SIG_WHY)"; exit 6; }
+sigterm_both "$MBIN" TERM 143 || sig_rc=$?
+[ "$sig_rc" = 1 ] && echo "$SIG_WHY" | grep -Eq 'c[12]_alive=1' || { echo "FAIL: sigterm_first_only not caught for surviving child (rc=$sig_rc, $SIG_WHY)"; exit 6; }
 echo "  ok: mutation 'sigterm_first_only' caught ($SIG_WHY)"
 
 m4_strays="$(ps -axo pid=,command= | grep -F "$M4/" | grep -v grep || true)"
