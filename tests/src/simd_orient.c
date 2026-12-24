@@ -5,6 +5,7 @@
 // where rounding hides the answer from a plain determinant. Prints OK, or the
 // failures with a non-zero exit status.
 #include <simd/simd.h>
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -45,6 +46,16 @@ int main(void) {
 	const simd_float2 tx = {0x1p-100f, 0}, ty = {0, 0x1p-100f};
 	check("vf2 tiny", _simd_orient_vf2(tx, ty) > 0 && _simd_orient_vf2(ty, tx) < 0);
 	check("pf2 tiny", _simd_orient_pf2(fo, tx, ty) > 0 && _simd_orient_pf2(fo, ty, tx) < 0);
+
+	// Magnitudes whose products would underflow or overflow a double.
+	const double e = 0x1p-52, s = 0x1p-500;
+	check("vd2 underflow", _simd_orient_vd2((simd_double2){s * (1 + e), s}, (simd_double2){s, s * (1 - e)}) < 0);
+	const double t = 0x1p-530;
+	check("pd2 underflow", simd_orient((simd_double2){0.5 * t, (0.5 + 0x1p-53) * t}, (simd_double2){12 * t, 12 * t},
+		(simd_double2){24 * t, 24 * t}) > 0);
+	check("vd2 overflow", _simd_orient_vd2((simd_double2){1e200, 0}, (simd_double2){0, 1e200}) == INFINITY);
+	check("vd2 mixed scales", _simd_orient_vd2((simd_double2){1e200, 0}, (simd_double2){0, 1e-200}) > 0.999);
+	check("pd2 overflow", simd_orient((simd_double2){0, 0}, (simd_double2){0, 1e200}, (simd_double2){1e200, 0}) == -INFINITY);
 
 	if (!failures)
 		printf("OK\n");

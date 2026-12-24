@@ -26,9 +26,12 @@
  * The sign is exact. The determinant is the sum of six products of input
  * coordinates; each product is split into its rounded value and the rounding
  * error, and all twelve parts are added without loss (Knuth's two-sum, as in
- * Shewchuk, "Adaptive Precision Floating-Point Arithmetic", 1997). For double
- * this holds while no product overflows or underflows. A product of two floats
- * is exact as a double, so the float forms hold for all finite floats.
+ * Shewchuk, "Adaptive Precision Floating-Point Arithmetic", 1997). The double
+ * inputs are first scaled by powers of two (each vector of _vd2 on its own, the
+ * three points of _pd2 together), so that no product overflows. The sign holds
+ * if every nonzero coordinate is at least 2^-484 times the largest one it is
+ * scaled with; below that the error of a product can underflow. A product of two
+ * floats is exact as a double, so the float forms hold for all finite floats.
  */
 
 typedef double orient_double2 __attribute__((ext_vector_type(2)));
@@ -71,8 +74,33 @@ static float keep_sign(double value)
 	return result == 0 && value != 0 ? __builtin_copysignf(0x1p-149f, (float)__builtin_copysign(1.0, value)) : result;
 }
 
+static double magnitude(orient_double2 v)
+{
+	return __builtin_fmax(__builtin_fabs(v.x), __builtin_fabs(v.y));
+}
+
+/* The exponent to scale by; none for zero, infinity and NaN. */
+static int exponent_of(double largest)
+{
+	return largest > 0 && largest < __builtin_inf() ? __builtin_ilogb(largest) : 0;
+}
+
+static orient_double2 scaled(orient_double2 v, int exponent)
+{
+	return (orient_double2){ __builtin_scalbn(v.x, -exponent), __builtin_scalbn(v.y, -exponent) };
+}
+
+/* The determinant at the scale of the inputs; one too small for a double keeps its sign. */
+static double unscaled(double det, int exponent)
+{
+	double result = __builtin_scalbn(det, exponent);
+	return result == 0 && det != 0 ? __builtin_copysign(0x1p-1074, det) : result;
+}
+
 double _simd_orient_pd2(orient_double2 a, orient_double2 b, orient_double2 c)
 {
+	int e = exponent_of(__builtin_fmax(magnitude(a), __builtin_fmax(magnitude(b), magnitude(c))));
+	a = scaled(a, e), b = scaled(b, e), c = scaled(c, e);
 	double parts[12];
 	int count = 0;
 
@@ -83,7 +111,7 @@ double _simd_orient_pd2(orient_double2 a, orient_double2 b, orient_double2 c)
 	add_product(parts, &count, c.x, a.y);
 	add_product(parts, &count, -c.y, a.x);
 
-	return sum_parts(parts, count);
+	return unscaled(sum_parts(parts, count), 2 * e);
 }
 
 float _simd_orient_pf2(orient_float2 a, orient_float2 b, orient_float2 c)
@@ -103,13 +131,15 @@ float _simd_orient_pf2(orient_float2 a, orient_float2 b, orient_float2 c)
 
 double _simd_orient_vd2(orient_double2 a, orient_double2 b)
 {
+	int ea = exponent_of(magnitude(a)), eb = exponent_of(magnitude(b));
+	a = scaled(a, ea), b = scaled(b, eb);
 	double parts[4];
 	int count = 0;
 
 	add_product(parts, &count, a.x, b.y);
 	add_product(parts, &count, -a.y, b.x);
 
-	return sum_parts(parts, count);
+	return unscaled(sum_parts(parts, count), ea + eb);
 }
 
 float _simd_orient_vf2(orient_float2 a, orient_float2 b)
