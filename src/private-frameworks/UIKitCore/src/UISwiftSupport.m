@@ -12,12 +12,6 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-@implementation UICellConfigurationState
-@end
-
-@implementation UIViewConfigurationState
-@end
-
 @implementation NSDiffableDataSourceSectionSnapshotReference
 
 - (instancetype)initWithValue:(id)value
@@ -29,7 +23,7 @@
 
 @end
 
-@implementation UIView (UIViewPopoverSourceItem)
+@implementation UIView (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {
@@ -38,7 +32,7 @@
 
 @end
 
-@implementation UIBarButtonItem (UIBarButtonItemPopoverSourceItem)
+@implementation UIBarButtonItem (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {

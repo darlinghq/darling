@@ -274,18 +274,6 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 
 @implementation UIControl (UIKitHandlers)
 
-/* The names of the actions registered for this target and event, or nil. */
-- (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)controlEvent
-{
-	DarlingUIControlPruneDead(_uiActions);
-	NSMutableArray *actions = [NSMutableArray array];
-	for (DarlingUIControlAction *entry in _uiActions) {
-		if (entry->target == target && (entry->events & controlEvent) != 0)
-			[actions addObject:NSStringFromSelector(entry->action)];
-	}
-	return actions.count ? actions : nil;
-}
-
 - (void)enumerateEventHandlers:(void (NS_NOESCAPE ^)(id, id, SEL, UIControlEvents, BOOL *))iterator
 {
 	DarlingUIControlPruneDead(_uiActions);
