@@ -1,6 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
 #include "cfm_classic_files.h"
+#include "cfm_pkg1.h"
+#include "cfm_pkg2.h"
+#include "cfm_pkg3.h"
+#include "cfm_pkg4.h"
+#include "cfm_pkg5.h"
+#include "cfm_pkg6.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -747,6 +753,18 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
+#include "cfm_pkg1_rows.inc"
+	/* package 2: AppleTalk and Ethernet, Slot Manager */
+#include "cfm_pkg2_rows.inc"
+	/* package 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver */
+#include "cfm_pkg3_rows.inc"
+	/* package 4: File Manager, Desktop Manager, Resource Manager */
+#include "cfm_pkg4_rows.inc"
+	/* package 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager */
+#include "cfm_pkg5_rows.inc"
+	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
+#include "cfm_pkg6_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
