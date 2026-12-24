@@ -847,6 +847,11 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
+
+	# Guest tests of Metal, built from the tests in the darling-metal submodule
+	if (ENABLE_TESTS AND BUILD_METAL)
+		add_subdirectory("${CMAKE_SOURCE_DIR}/tests/metal" "${CMAKE_BINARY_DIR}/tests/metal")
+	endif()
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
