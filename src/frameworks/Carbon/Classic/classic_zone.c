@@ -594,6 +594,82 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
 	return resize_in_place(z, find(z, start), req);
 }
 
+/* MoveHHi: the relocatable block of h goes up as far as it can, to the top of the zone or to just under the first nonrelocatable or
+   locked block above it, and the unlocked relocatable blocks it passes slide down into the room it leaves, in their order (Inside
+   Macintosh: Memory, "Introduction to Memory Management", heap fragmentation, and MoveHHi). Nothing is purged. */
+void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
+{
+	struct classic_zone_master *s;
+	struct classic_zone_block self, *list;
+	size_t i, k, j, n = 0;
+	uint32_t top, cursor;
+	uint8_t *saved;
+
+	z->err = 0;
+	s = used_slot(z, h);
+	if (!s)
+		return;
+	if (s->data == 0) {
+		z->err = CLASSIC_ERR_NILHANDLE;
+		return;
+	}
+	if (s->flags & CLASSIC_FLAG_LOCKED) {
+		z->err = CLASSIC_ERR_MEMLOCKED;
+		return;
+	}
+	if ((i = find(z, s->data)) == NO_BLOCK || z->blocks[i].kind != K_HANDLE || s->pinned || z->blocks[i].master == z->pin)
+		return;
+	for (k = i + 1; k < z->count && (z->blocks[k].kind == K_FREE || movable(z, &z->blocks[k])); k++)
+		;
+	top = z->blocks[k - 1].addr + z->blocks[k - 1].size;
+	self = z->blocks[i];
+	if (self.addr + self.size == top)
+		return;  /* already as high as it can go */
+	saved = malloc(self.size);
+	list = malloc((k - i + 1) * sizeof *list);
+	if (!saved || !list) {
+		free(saved);
+		free(list);
+		return;
+	}
+	memcpy(saved, host(z, self.addr), self.size);
+	cursor = self.addr;
+	for (j = i + 1; j < k; j++) {
+		struct classic_zone_block b = z->blocks[j];
+
+		if (b.kind == K_FREE)
+			continue;
+		memmove(host(z, cursor), host(z, b.addr), b.size);
+		b.addr = cursor;
+		set_data(z, b.master, cursor);
+		list[n++] = b;
+		cursor += b.size;
+	}
+	if (top - self.size > cursor)
+		list[n++] = (struct classic_zone_block){ .addr = cursor, .size = top - self.size - cursor, .kind = K_FREE };
+	self.addr = top - self.size;
+	memcpy(host(z, self.addr), saved, self.size);
+	set_data(z, self.master, self.addr);
+	list[n++] = self;
+	free(saved);
+	/* the entries i..k-1 of the table become the n blocks of the list: the moved blocks, at most one free block, the block itself */
+	while (k - i < n) {
+		if (!insert_at(z, i, list[0])) {
+			free(list);
+			return;
+		}
+		k++;
+	}
+	while (k - i > n) {
+		erase_at(z, i);
+		k--;
+	}
+	memcpy(z->blocks + i, list, n * sizeof *list);
+	free(list);
+	if (i > 0)
+		coalesce(z, i);
+}
+
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 {
 	size_t i = find(z, p);

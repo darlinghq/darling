@@ -194,6 +194,21 @@ static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock
 	classic_zone_publish(l->mem.zone);
 }
 
+/* A segment that comes in unlocked (its resource's resLocked attribute is clear, or it was in memory and unlocked) is moved toward the top
+   of the zone with MoveHHi before it is locked, so that the locked code does not sit in the middle of the heap, where it would keep a
+   nonrelocatable block under it from growing (Inside Macintosh: Processes, Segment Manager, "Loading Code Segments"). A segment whose
+   resource is resLocked was locked where the Resource Manager put it and stays there. The SegHiEnable global is not consulted (GUESS C45). */
+static void code_segment_high(struct classic_launch *l, uint32_t handle)
+{
+	int flags;
+
+	classic_zone_absorb(l->mem.zone);
+	flags = classic_zone_get_state(l->mem.zone, handle);
+	if (flags >= 0 && !(flags & CLASSIC_FLAG_LOCKED))
+		classic_zone_move_hhi(l->mem.zone, handle);
+	classic_zone_publish(l->mem.zone);
+}
+
 /* The CODE resource id as a handle of the zone, loaded: the handle the program gets from GetResource for the same resource, since a 24-bit
    program's resource handles are zone handles (classic_reshandle.h). The program's ResLoad setting is left as it was. 0 if there is none. */
 static uint32_t code_zone_handle(struct classic_launch *l, int16_t id, uint32_t *size)
@@ -251,6 +266,8 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 		l->capcode = cap;
 	}
 	if (handle != 0 && (at = classic_zone_deref(l->mem.zone, handle)) != 0 && classic_zone_owns(l->mem.zone, at)) {
+		code_segment_high(l, handle);
+		at = classic_zone_deref(l->mem.zone, handle);
 		code_handle_lock(l, handle, 1);
 		l->code[l->ncode++] = (struct classic_code_block){ id, 0, handle };
 		*host = cg_host(&l->env, at);
