@@ -1,1 +1,9 @@
 id	area	what was open	chosen behaviour	basis	status
+K2-1	GetNodeAddress	outputs when the call fails	noMPPErr; node and network set to 0	IM Networking gives noMPPErr and no output values	guess
+K2-2	AppleTalk and Ethernet parameter block calls	ioResult and completion routine of a call to a missing driver	ioResult gets the error, the completion routine is not called	the books give the function result only	guess
+K2-3	Ethernet (.ENET) calls	result with no .ENET driver	notOpenErr (-28)	IM Networking lists no code for a missing driver; notOpenErr is the Device Manager's for a driver that is not open	guess
+K2-4	MPPOpen, MPPClose	result of MPPOpen with no AppleTalk	portInUse (-97)	IM Networking lists noErr, portInUse and portNotCf; portInUse matches OpenXPP's documented meaning	guess
+K2-5	AppleTalk Transition Queue, MPPClose	behaviour with no AppleTalk	noErr; entries are not kept or called, ATEvent does nothing, LAPRmvATQ does not report qErr	IM Networking; no transition can happen without drivers	guess
+K2-6	Slot Manager	output fields of a failing call, and which error each call without its own list returns	output-only long fields cleared; smNoMoresRsrcs for sResource calls, smEmptySlot for calls about a slot's card	IM Devices result code lists	guess
+K2-7	InsertSRTRec	which of its documented errors	smSlotOOBErr (-337)	IM Devices lists it for a slot that does not exist	guess
+K2-8	InitSDeclMgr, SPrimaryInit, SInitPRAMRecs, SInitSRsrcTable, SIntInstall, SIntRemove	result with no slots	noErr, nothing done	IM Devices; SIntInstall and SIntRemove document noErr only	guess
