@@ -173,6 +173,7 @@ add_framework(UIKitCore
         src/UISymbolContentTransition.m
         src/UIKitMemberAdditions.m
         src/UIKitViewAdditions.m
+        src/UIKitLegacyAdditions.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
