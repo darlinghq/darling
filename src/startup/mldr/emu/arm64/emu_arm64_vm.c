@@ -825,12 +825,12 @@ long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 	return result;
 }
 
-long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count)
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count, uint32_t bitset)
 {
 	lock_vm(vm, false);
 	long result = -EFAULT;
 	if (access_locked(vm, address, sizeof(uint32_t), PROT_READ)) {
-		result = syscall(SYS_futex, address, FUTEX_WAKE | flags, count, NULL, NULL, 0);
+		result = syscall(SYS_futex, address, FUTEX_WAKE_BITSET | flags, count, NULL, NULL, bitset);
 		if (result == -1)
 			result = -errno;
 	}
@@ -839,7 +839,7 @@ long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int fla
 }
 
 long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
-	const struct timespec* limit)
+	const struct timespec* limit, clockid_t clock)
 {
 #if defined(SYS_futex_waitv) && defined(FUTEX_32)
 	struct emu_arm64_waiter wait = {.address = address};
@@ -863,7 +863,7 @@ long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int fla
 		{.val = expected, .uaddr = address, .flags = FUTEX_32 | flags},
 		{.uaddr = (uintptr_t)&wait.changed, .flags = FUTEX_32 | FUTEX_PRIVATE_FLAG},
 	};
-	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, CLOCK_MONOTONIC);
+	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, clock);
 	if (result == -1)
 		result = -errno;
 

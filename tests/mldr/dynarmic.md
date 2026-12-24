@@ -39,6 +39,18 @@ operations preserve host mappings.
 Linux AArch64 `process_vm_readv` and `process_vm_writev`, including a partial
 copy and inaccessible addresses. Expect exit status 61.
 
+`dynarmic-linux-syscalls-guest.c` is a freestanding program that calls Linux
+AArch64 system calls of each kind the backend forwards: extended attributes,
+`statx`, vectored and zero-copy I/O, `pselect6`, `epoll_pwait2`, fcntl locks
+and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
+limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
+memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
+`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
+link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
+sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
+the number of the first failed check otherwise.
+
 ## Dynamic startup
 
 Build Darling's `system_loader` and `libSystem.B.dylib` with
@@ -142,6 +154,31 @@ Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
 commands. The guest submits a GCD job to the global queue, waits on a
 dispatch semaphore, and checks that the callback ran on a worker thread.
 Expect status 50.
+
+## Futex waits and wakes
+
+Compile `dynarmic-futex-guest.c` for ARM64 as a freestanding object, link it
+statically with `ld64` and sign it:
+
+```sh
+clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 \
+  -c tests/mldr/dynarmic-futex-guest.c -o dynarmic-futex-guest.o
+"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0 \
+  -o dynarmic-futex-guest dynarmic-futex-guest.o
+"$adhoc_sign" ./dynarmic-futex-guest
+darling shell "/Volumes/SystemRoot$PWD/dynarmic-futex-guest"
+```
+
+Expect `PASS` and exit status 0. A failing check exits with its number. The
+program checks Linux AArch64 `futex` in the forms Darling's libsystem_kernel
+uses for its thread waits:
+- `FUTEX_WAIT_BITSET` with a changed word, with absolute deadlines on
+  `CLOCK_MONOTONIC` and (with `FUTEX_CLOCK_REALTIME`) `CLOCK_REALTIME`, private
+  and shared, and with a deadline that has passed.
+- `FUTEX_WAKE_BITSET`.
+- The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
+  `FUTEX_CLOCK_REALTIME` on a wake.
+- The relative timeout of `FUTEX_WAIT`.
 
 ## Host functions by name
 
