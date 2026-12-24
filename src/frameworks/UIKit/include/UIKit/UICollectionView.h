@@ -22,12 +22,49 @@
 #import <UIKit/UIScrollView.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UICollectionViewDragAndDrop.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class UINib;
 @class UICollectionView, UICollectionReusableView, UICollectionViewCell, UICollectionViewLayout,
-       UICollectionViewLayoutAttributes;
+       UICollectionViewLayoutAttributes, UICollectionViewTransitionLayout, UIContextMenuInteraction;
+
+typedef NS_ENUM(NSInteger, UICollectionViewCellDragState) {
+	UICollectionViewCellDragStateNone,
+	UICollectionViewCellDragStateLifting,
+	UICollectionViewCellDragStateDragging,
+};
+
+#ifndef UIKIT_UIUSERINTERFACELAYOUTDIRECTION_DEFINED
+#define UIKIT_UIUSERINTERFACELAYOUTDIRECTION_DEFINED
+typedef NS_ENUM(NSInteger, UIUserInterfaceLayoutDirection) {
+	UIUserInterfaceLayoutDirectionLeftToRight,
+	UIUserInterfaceLayoutDirectionRightToLeft,
+};
+#endif
+
+UIKIT_EXTERN const CGFloat UICollectionViewLayoutAutomaticDimension;
+
+typedef NS_ENUM(NSInteger, UICollectionViewReorderingCadence) {
+	UICollectionViewReorderingCadenceImmediate,
+	UICollectionViewReorderingCadenceFast,
+	UICollectionViewReorderingCadenceSlow,
+};
+
+typedef NS_ENUM(NSInteger, UICollectionViewSelfSizingInvalidation) {
+	UICollectionViewSelfSizingInvalidationDisabled,
+	UICollectionViewSelfSizingInvalidationEnabled,
+	UICollectionViewSelfSizingInvalidationEnabledIncludingConstraints,
+};
+
+typedef NS_ENUM(NSInteger, UICollectionViewFlowLayoutSectionInsetReference) {
+	UICollectionViewFlowLayoutSectionInsetFromContentInset,
+	UICollectionViewFlowLayoutSectionInsetFromSafeArea,
+	UICollectionViewFlowLayoutSectionInsetFromLayoutMargins,
+};
+
+typedef void (^UICollectionViewLayoutInteractiveTransitionCompletion)(BOOL completed, BOOL finished);
 
 typedef NS_ENUM(NSInteger, UICollectionViewScrollDirection) {
 	UICollectionViewScrollDirectionVertical,
@@ -69,6 +106,7 @@ UIKIT_EXTERN const CGSize UICollectionViewFlowLayoutAutomaticSize;
 @property (nonatomic) NSInteger zIndex;
 @property (nonatomic, getter=isHidden) BOOL hidden;
 @property (nonatomic, strong) NSIndexPath *indexPath;
+@property (nonatomic) CATransform3D transform3D;
 @property (nonatomic, readonly) UICollectionElementCategory representedElementCategory;
 @property (nonatomic, readonly, nullable) NSString *representedElementKind;
 @end
@@ -80,6 +118,13 @@ UIKIT_EXTERN const CGSize UICollectionViewFlowLayoutAutomaticSize;
 @property (nonatomic) CGSize contentSizeAdjustment;
 @property (nonatomic, readonly, nullable) NSArray<NSIndexPath *> *invalidatedItemIndexPaths;
 - (void)invalidateItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (void)invalidateSupplementaryElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (void)invalidateDecorationElementsOfKind:(NSString *)elementKind atIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedSupplementaryIndexPaths;
+@property (nonatomic, readonly, nullable) NSDictionary<NSString *, NSArray<NSIndexPath *> *> *invalidatedDecorationIndexPaths;
+@property (nonatomic, readonly, nullable) NSArray<NSIndexPath *> *previousIndexPathsForInteractivelyMovingItems;
+@property (nonatomic, readonly, nullable) NSArray<NSIndexPath *> *targetIndexPathsForInteractivelyMovingItems;
+@property (nonatomic, readonly) CGPoint interactiveMovementTarget;
 @end
 
 @interface UICollectionViewFlowLayoutInvalidationContext : UICollectionViewLayoutInvalidationContext
@@ -121,6 +166,34 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (void)registerClass:(nullable Class)viewClass forDecorationViewOfKind:(NSString *)elementKind;
 @end
 
+@interface UICollectionViewLayout (UIKitLists)
+- (void)registerNib:(nullable id)nib forDecorationViewOfKind:(NSString *)elementKind;
+@property (class, nonatomic, readonly) Class layoutAttributesClass;
+@property (nonatomic, readonly) BOOL flipsHorizontallyInOppositeLayoutDirection;
+@property (nonatomic, readonly) UIUserInterfaceLayoutDirection developmentLayoutDirection;
+- (BOOL)shouldInvalidateLayoutForPreferredLayoutAttributes:(UICollectionViewLayoutAttributes *)preferredAttributes withOriginalAttributes:(UICollectionViewLayoutAttributes *)originalAttributes;
+- (UICollectionViewLayoutInvalidationContext *)invalidationContextForPreferredLayoutAttributes:(UICollectionViewLayoutAttributes *)preferredAttributes withOriginalAttributes:(UICollectionViewLayoutAttributes *)originalAttributes;
+- (void)prepareForAnimatedBoundsChange:(CGRect)oldBounds;
+- (void)finalizeAnimatedBoundsChange;
+- (void)prepareForTransitionToLayout:(UICollectionViewLayout *)newLayout;
+- (void)prepareForTransitionFromLayout:(UICollectionViewLayout *)oldLayout;
+- (void)finalizeLayoutTransition;
+- (nullable UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingItemAtIndexPath:(NSIndexPath *)itemIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingSupplementaryElementOfKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)elementIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingSupplementaryElementOfKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)elementIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)initialLayoutAttributesForAppearingDecorationElementOfKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)decorationIndexPath;
+- (nullable UICollectionViewLayoutAttributes *)finalLayoutAttributesForDisappearingDecorationElementOfKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)decorationIndexPath;
+- (NSArray<NSIndexPath *> *)indexPathsToDeleteForSupplementaryViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToDeleteForDecorationViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToInsertForSupplementaryViewOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsToInsertForDecorationViewOfKind:(NSString *)elementKind;
+- (NSIndexPath *)targetIndexPathForInteractivelyMovingItem:(NSIndexPath *)previousIndexPath withPosition:(CGPoint)position;
+- (UICollectionViewLayoutAttributes *)layoutAttributesForInteractivelyMovingItemAtIndexPath:(NSIndexPath *)indexPath withTargetPosition:(CGPoint)position;
+- (UICollectionViewLayoutInvalidationContext *)invalidationContextForInteractivelyMovingItems:(NSArray<NSIndexPath *> *)targetIndexPaths withTargetPosition:(CGPoint)targetPosition previousIndexPaths:(NSArray<NSIndexPath *> *)previousIndexPaths previousPosition:(CGPoint)previousPosition;
+- (UICollectionViewLayoutInvalidationContext *)invalidationContextForEndingInteractiveMovementOfItemsToFinalIndexPaths:(NSArray<NSIndexPath *> *)indexPaths previousIndexPaths:(NSArray<NSIndexPath *> *)previousIndexPaths movementCancelled:(BOOL)movementCancelled;
+@end
+
 @protocol UICollectionViewDelegateFlowLayout;
 
 @interface UICollectionViewFlowLayout : UICollectionViewLayout
@@ -134,6 +207,7 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 @property (nonatomic) UIEdgeInsets sectionInset;
 @property (nonatomic) BOOL sectionHeadersPinToVisibleBounds;
 @property (nonatomic) BOOL sectionFootersPinToVisibleBounds;
+@property (nonatomic) UICollectionViewFlowLayoutSectionInsetReference sectionInsetReference;
 @end
 
 #pragma mark Views
@@ -143,6 +217,8 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (void)prepareForReuse;
 - (void)applyLayoutAttributes:(UICollectionViewLayoutAttributes *)layoutAttributes;
 - (UICollectionViewLayoutAttributes *)preferredLayoutAttributesFittingAttributes:(UICollectionViewLayoutAttributes *)layoutAttributes;
+- (void)willTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout;
+- (void)didTransitionFromLayout:(UICollectionViewLayout *)oldLayout toLayout:(UICollectionViewLayout *)newLayout;
 @end
 
 @interface UICollectionViewCell : UICollectionReusableView
@@ -151,9 +227,11 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 @property (nonatomic, getter=isHighlighted) BOOL highlighted;
 @property (nullable, nonatomic, strong) UIView *backgroundView;
 @property (nullable, nonatomic, strong) UIView *selectedBackgroundView;
+- (void)dragStateDidChange:(UICollectionViewCellDragState)dragState;
 @end
 
 #pragma mark Data source and delegate
+
 
 @protocol UICollectionViewDataSource <NSObject>
 @required
@@ -178,7 +256,23 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (void)collectionView:(UICollectionView *)collectionView willDisplayCell:(UICollectionViewCell *)cell forItemAtIndexPath:(NSIndexPath *)indexPath;
 - (void)collectionView:(UICollectionView *)collectionView willDisplaySupplementaryView:(UICollectionReusableView *)view forElementKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)indexPath;
 - (void)collectionView:(UICollectionView *)collectionView didEndDisplayingCell:(UICollectionViewCell *)cell forItemAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionView:(UICollectionView *)collectionView didEndDisplayingSupplementaryView:(UICollectionReusableView *)view forElementOfKind:(NSString *)elementKind atIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView canPerformPrimaryActionForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionView:(UICollectionView *)collectionView performPrimaryActionForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView canEditItemAtIndexPath:(NSIndexPath *)indexPath;
+- (BOOL)collectionView:(UICollectionView *)collectionView shouldBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionView:(UICollectionView *)collectionView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)collectionViewDidEndMultipleSelectionInteraction:(UICollectionView *)collectionView;
+- (BOOL)collectionView:(UICollectionView *)collectionView canFocusItemAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable NSIndexPath *)indexPathForPreferredFocusedViewInCollectionView:(UICollectionView *)collectionView;
+- (BOOL)collectionView:(UICollectionView *)collectionView selectionFollowsFocusForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView targetIndexPathForMoveFromItemAtIndexPath:(NSIndexPath *)originalIndexPath toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
+- (NSIndexPath *)collectionView:(UICollectionView *)collectionView targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPath atCurrentIndexPath:(NSIndexPath *)currentIndexPath toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
+- (CGPoint)collectionView:(UICollectionView *)collectionView targetContentOffsetForProposedContentOffset:(CGPoint)proposedContentOffset;
+- (UICollectionViewTransitionLayout *)collectionView:(UICollectionView *)collectionView transitionLayoutForOldLayout:(UICollectionViewLayout *)fromLayout newLayout:(UICollectionViewLayout *)toLayout;
 @end
+
+@protocol UICollectionViewDataSourcePrefetching;
 
 @protocol UICollectionViewDelegateFlowLayout <UICollectionViewDelegate>
 @optional
@@ -206,6 +300,17 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
 @property (nonatomic, readonly) Class supplementaryClass;
 @property (nonatomic, readonly) NSString *elementKind;
 @property (nonatomic, readonly) UICollectionViewSupplementaryRegistrationConfigurationHandler configurationHandler;
+@end
+
+@interface UICollectionViewCellRegistration (UIKitNib)
++ (instancetype)registrationWithCellNib:(id)cellNib configurationHandler:(UICollectionViewCellRegistrationConfigurationHandler)configurationHandler;
+@property (nonatomic, readonly, nullable) id cellNib;
+@end
+
+@interface UICollectionViewSupplementaryRegistration (UIKitNib)
++ (instancetype)registrationWithSupplementaryNib:(id)supplementaryNib elementKind:(NSString *)elementKind
+                            configurationHandler:(UICollectionViewSupplementaryRegistrationConfigurationHandler)configurationHandler;
+@property (nonatomic, readonly, nullable) id supplementaryNib;
 @end
 
 #pragma mark Collection view
@@ -257,11 +362,67 @@ typedef void (^UICollectionViewSupplementaryRegistrationConfigurationHandler)(__
 - (void)moveItemAtIndexPath:(NSIndexPath *)indexPath toIndexPath:(NSIndexPath *)newIndexPath;
 @end
 
+@interface UICollectionView (UIKitLists)
+- (void)registerNib:(nullable id)nib forCellWithReuseIdentifier:(NSString *)identifier;
+- (void)registerNib:(nullable id)nib forSupplementaryViewOfKind:(NSString *)kind withReuseIdentifier:(NSString *)identifier;
+- (void)reconfigureItemsAtIndexPaths:(NSArray<NSIndexPath *> *)indexPaths;
+- (NSArray<__kindof UICollectionReusableView *> *)visibleSupplementaryViewsOfKind:(NSString *)elementKind;
+- (NSArray<NSIndexPath *> *)indexPathsForVisibleSupplementaryElementsOfKind:(NSString *)elementKind;
+- (nullable NSIndexPath *)indexPathForSupplementaryView:(UICollectionReusableView *)supplementaryView;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath;
+
+@property (nullable, nonatomic, weak) id<UICollectionViewDataSourcePrefetching> prefetchDataSource;
+@property (nonatomic, getter=isPrefetchingEnabled) BOOL prefetchingEnabled;
+@property (nullable, nonatomic, weak) id<UICollectionViewDragDelegate> dragDelegate;
+@property (nullable, nonatomic, weak) id<UICollectionViewDropDelegate> dropDelegate;
+@property (nonatomic) BOOL dragInteractionEnabled;
+@property (nonatomic) UICollectionViewReorderingCadence reorderingCadence;
+@property (nonatomic, readonly) BOOL hasActiveDrag;
+@property (nonatomic, readonly) BOOL hasActiveDrop;
+@property (nonatomic, readonly) BOOL hasUncommittedUpdates;
+
+- (BOOL)beginInteractiveMovementForItemAtIndexPath:(NSIndexPath *)indexPath;
+- (void)updateInteractiveMovementTargetPosition:(CGPoint)targetPosition;
+- (void)endInteractiveMovement;
+- (void)cancelInteractiveMovement;
+
+- (UICollectionViewTransitionLayout *)startInteractiveTransitionToCollectionViewLayout:(UICollectionViewLayout *)layout
+                                                                           completion:(nullable UICollectionViewLayoutInteractiveTransitionCompletion)completion;
+- (void)finishInteractiveTransition;
+- (void)cancelInteractiveTransition;
+
+@property (nonatomic, getter=isEditing) BOOL editing;
+@property (nonatomic) BOOL allowsSelectionDuringEditing;
+@property (nonatomic) BOOL allowsMultipleSelectionDuringEditing;
+@property (nonatomic) BOOL remembersLastFocusedIndexPath;
+@property (nonatomic) BOOL selectionFollowsFocus;
+@property (nonatomic) BOOL allowsFocus;
+@property (nonatomic) BOOL allowsFocusDuringEditing;
+@property (nonatomic) UICollectionViewSelfSizingInvalidation selfSizingInvalidation;
+@property (nullable, nonatomic, readonly) UIContextMenuInteraction *contextMenuInteraction;
+@end
+
 @interface UICollectionViewController : UIViewController <UICollectionViewDelegate, UICollectionViewDataSource>
 - (instancetype)initWithCollectionViewLayout:(UICollectionViewLayout *)layout;
 @property (null_resettable, nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, readonly) UICollectionViewLayout *collectionViewLayout;
 @property (nonatomic) BOOL clearsSelectionOnViewWillAppear;
+@end
+
+@interface UICollectionViewController (UIKitLists)
+@property (nonatomic) BOOL useLayoutToLayoutNavigationTransitions;
+@property (nonatomic) BOOL installsStandardGestureForInteractiveMovement;
+@end
+
+/* The layout of a transition between two layouts, driven by its progress. */
+@interface UICollectionViewTransitionLayout : UICollectionViewLayout
+- (instancetype)initWithCurrentLayout:(UICollectionViewLayout *)currentLayout nextLayout:(UICollectionViewLayout *)newLayout;
+- (instancetype)init NS_UNAVAILABLE;
+@property (nonatomic, assign) CGFloat transitionProgress;
+@property (nonatomic, readonly) UICollectionViewLayout *currentLayout;
+@property (nonatomic, readonly) UICollectionViewLayout *nextLayout;
+- (void)updateValue:(CGFloat)value forAnimatedKey:(NSString *)key;
+- (CGFloat)valueForAnimatedKey:(NSString *)key;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -77,6 +77,14 @@ FOUNDATION_EXPORT UIKIT_HIDDEN void _UIKitApplyListSeparators(UIView *cell, UICo
 - (nullable UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section;
 @end
 
+@interface UITableViewPlaceholder (UIKitLists)
+- (NSIndexPath *)_insertionIndexPath;
+@end
+
+@interface UICollectionViewPlaceholder (UIKitLists)
+- (NSIndexPath *)_insertionIndexPath;
+@end
+
 @interface UICollectionViewLayoutInvalidationContext (UIKitLists)
 - (void)_setMovementFrom:(NSArray<NSIndexPath *> *)previous to:(NSArray<NSIndexPath *> *)targets position:(CGPoint)position;
 @end

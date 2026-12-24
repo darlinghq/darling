@@ -40,6 +40,9 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 @synthesize hidden = _hidden;
 @synthesize indexPath = _indexPath;
 
+- (CATransform3D)transform3D { return CATransform3DMakeAffineTransform(_transform); }
+- (void)setTransform3D:(CATransform3D)transform { _transform = CATransform3DGetAffineTransform(transform); }
+
 - (instancetype)init
 {
 	if ((self = [super init])) {
@@ -109,6 +112,39 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 
 @implementation UICollectionViewLayoutInvalidationContext {
 	NSMutableArray<NSIndexPath *> *_items;
+	NSMutableDictionary<NSString *, NSArray<NSIndexPath *> *> *_supplementary, *_decorations;
+	NSArray<NSIndexPath *> *_previousMoving, *_targetMoving;
+	CGPoint _movementTarget;
+}
+
+static void addElements(NSMutableDictionary *__strong *into, NSString *kind, NSArray *paths)
+{
+	if (*into == nil)
+		*into = [NSMutableDictionary dictionary];
+	(*into)[kind] = [(*into)[kind] ?: @[] arrayByAddingObjectsFromArray:paths];
+}
+
+- (void)invalidateSupplementaryElementsOfKind:(NSString *)kind atIndexPaths:(NSArray<NSIndexPath *> *)paths
+{
+	addElements(&_supplementary, kind, paths);
+}
+
+- (void)invalidateDecorationElementsOfKind:(NSString *)kind atIndexPaths:(NSArray<NSIndexPath *> *)paths
+{
+	addElements(&_decorations, kind, paths);
+}
+
+- (NSDictionary *)invalidatedSupplementaryIndexPaths { return [_supplementary copy]; }
+- (NSDictionary *)invalidatedDecorationIndexPaths { return [_decorations copy]; }
+- (NSArray<NSIndexPath *> *)previousIndexPathsForInteractivelyMovingItems { return _previousMoving; }
+- (NSArray<NSIndexPath *> *)targetIndexPathsForInteractivelyMovingItems { return _targetMoving; }
+- (CGPoint)interactiveMovementTarget { return _movementTarget; }
+
+- (void)_setMovementFrom:(NSArray<NSIndexPath *> *)previous to:(NSArray<NSIndexPath *> *)targets position:(CGPoint)position
+{
+	_previousMoving = [previous copy];
+	_targetMoving = [targets copy];
+	_movementTarget = position;
 }
 
 @synthesize contentOffsetAdjustment = _contentOffsetAdjustment;
@@ -257,6 +293,7 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 @synthesize sectionInset = _sectionInset;
 @synthesize sectionHeadersPinToVisibleBounds = _sectionHeadersPinToVisibleBounds;
 @synthesize sectionFootersPinToVisibleBounds = _sectionFootersPinToVisibleBounds;
+@synthesize sectionInsetReference = _sectionInsetReference;
 
 + (Class)invalidationContextClass
 {

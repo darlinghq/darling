@@ -198,6 +198,8 @@
 #import <UIKit/UIListSeparatorConfiguration.h>
 #import <UIKit/UICollectionLayoutList.h>
 #import <UIKit/NSDiffableDataSourceSectionSnapshot.h>
+#import <UIKit/UITableViewDragAndDrop.h>
+#import <UIKit/UICollectionViewDragAndDrop.h>
 #import <UIKit/UIConfigurationState.h>
 #import <UIKit/UIContextMenuConfiguration.h>
 #import <UIKit/UIDataDetectors.h>
