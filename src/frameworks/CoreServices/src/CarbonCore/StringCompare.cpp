@@ -134,6 +134,23 @@ short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Han
 		bStr = empty;
 	return CompareText(aStr + 1, bStr + 1, aStr[0], bStr[0], itl2Handle);
 }
+
+// Inside Macintosh: Text, Text Utilities, "Comparing Strings"
+short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+{
+	static const unsigned char empty[1] = { 0 };
+
+	if (!aStr)
+		aStr = empty;
+	if (!bStr)
+		bStr = empty;
+	return TextOrder(aStr + 1, bStr + 1, aStr[0], bStr[0], aScript, bScript, aLang, bLang);
+}
+
+short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+{
+	return CompareString(aStr, bStr, itl2Handle) != 0;
+}
 #endif
 
 // The order of two Mac Roman strings for RelString and relstring, -1, 0 or 1: the first byte that differs in rank decides,
