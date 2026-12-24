@@ -214,7 +214,8 @@ static int make_pcm_movie(const char *self, char tag, long rate, long frames,
     memcpy(counted + 1, path, counted[0]);
     OSErr err = FSMakeFSSpec(0, 0, counted, &spec);
     if (!CHECK(err == noErr || err == fnfErr) ||
-        !CHECK(CreateMovieFile(&spec, 0, 0, createMovieFileDontCreateResFile,
+        !CHECK(CreateMovieFile(&spec, 0, 0,
+                               createMovieFileDeleteCurFile | createMovieFileDontCreateResFile,
                                ref, movie) == noErr))
         return 0;
     SetMovieTimeScale(*movie, 600);
@@ -369,7 +370,8 @@ int main(int argc, char **argv)
     NEED(err == noErr || err == fnfErr);
 
     NEED(CreateMovieFile(&spec, 0, 0,
-        createMovieFileDontCreateResFile, &ref, &movie) == noErr);
+        createMovieFileDeleteCurFile | createMovieFileDontCreateResFile,
+        &ref, &movie) == noErr);
     NEED(movie != NULL);
 
     SetMovieTimeScale(movie, 600);

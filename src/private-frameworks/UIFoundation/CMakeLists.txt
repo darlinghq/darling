@@ -140,6 +140,7 @@ set(UIFoundation_sources
         src/NSIndexPathCollectionViewAdditions.m
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
+        src/UIFontTextStyles.m
 )
 
 add_framework(UIFoundation
