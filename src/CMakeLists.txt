@@ -172,7 +172,7 @@ else()
 		set(HOST_TOOLS_SRC_DIR "${CMAKE_BINARY_DIR}/host-tools-src")
 		file(MAKE_DIRECTORY "${HOST_TOOLS_SRC_DIR}")
 
-		file(WRITE "${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
+		darling_write_if_different("${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
 	cmake_minimum_required(VERSION 3.13)
 	project(host_tools C CXX)
 	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ld64/src\" ld64)
@@ -245,39 +245,39 @@ else()
 	file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/src/buildtools")
 	file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/src/libelfloader/wrapgen")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ld64/${APPLE_TARGET_TRIPLET_PRIMARY}-ld"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ld"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/ld")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ar"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/ar")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/ranlib")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/misc/lipo"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/lipo")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/buildtools/elfdep"
 		"${CMAKE_BINARY_DIR}/src/buildtools/elfdep")
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/buildtools/getuuid"
 		"${CMAKE_BINARY_DIR}/src/buildtools/getuuid")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/wrapgen/wrapgen"
 		"${CMAKE_BINARY_DIR}/src/libelfloader/wrapgen/wrapgen")
 
