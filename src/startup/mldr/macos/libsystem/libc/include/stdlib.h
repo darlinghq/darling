@@ -39,6 +39,7 @@ int atexit(void (*)(void));
 void exit(int) __attribute__((__noreturn__));
 void abort(void) __attribute__((__noreturn__));
 unsigned int arc4random(void);
+int rand(void);
 #ifdef __cplusplus
 }
 #endif

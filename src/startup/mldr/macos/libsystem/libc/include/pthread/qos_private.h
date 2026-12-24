@@ -3,6 +3,7 @@
 #ifndef LS_PTHREAD_QOS_PRIVATE_H
 #define LS_PTHREAD_QOS_PRIVATE_H
 
+#include <stdint.h>
 #include <pthread/qos.h>
 
 typedef unsigned long pthread_priority_t;
@@ -16,6 +17,7 @@ typedef unsigned long pthread_priority_t;
 
 __BEGIN_DECLS
 int pthread_qos_max_parallelism(qos_class_t qos, unsigned long flags);
+int _pthread_workloop_destroy(uint64_t workloop_id);
 __END_DECLS
 
 #endif

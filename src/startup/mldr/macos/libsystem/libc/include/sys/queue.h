@@ -76,6 +76,14 @@
 	(*(*(__typeof__((head)->tqh_last) *)((char *)((head)->tqh_last) + __builtin_offsetof(struct headname, tqh_last))))
 #define TAILQ_PREV(elm, headname, field) \
 	(*(*(__typeof__((elm)->field.tqe_prev) *)((char *)((elm)->field.tqe_prev) + __builtin_offsetof(struct headname, tqh_last))))
+#define TAILQ_CONCAT(head1, head2, field) do { \
+	if (!TAILQ_EMPTY(head2)) { \
+		*(head1)->tqh_last = (head2)->tqh_first; \
+		(head2)->tqh_first->field.tqe_prev = (head1)->tqh_last; \
+		(head1)->tqh_last = (head2)->tqh_last; \
+		TAILQ_INIT((head2)); \
+	} \
+} while (0)
 
 #define LIST_HEAD(name, type) struct name { struct type *lh_first; }
 #define LIST_HEAD_INITIALIZER(head) { NULL }

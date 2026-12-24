@@ -141,7 +141,7 @@ compile_set() {
 	fi
 	[ "$ok" -gt 0 ] || return 1
 	check_deps "$dest" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT/libcxx/include" "$CXX_EXT/libcxxabi/include" "$dest" || return 1
-	[ "$ok" -ge 14 ] || { echo "FAIL: expected >= 14 compiled objects, got $ok"; return 1; }
+	[ "$ok" -ge 15 ] || { echo "FAIL: expected >= 15 compiled objects, got $ok"; return 1; }
 }
 
 compile_set "$HERE" "$OUT/obj"

@@ -33,6 +33,7 @@ int unlink(const char *);
 int isatty(int);
 pid_t getpid(void);
 int getpagesize(void);
+unsigned int sleep(unsigned int);
 void _exit(int) __attribute__((__noreturn__));
 extern char **environ;
 #ifdef __cplusplus

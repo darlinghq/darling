@@ -25,7 +25,7 @@ zero `.sdk/` header leaks, and zero patches to upstream `darling-libdispatch`.
 - `compile_probe.sh`: generates the 4 MIG files at build time with `-nostdinc`,
   builds 20 core sources plus `protocolUser.c` and `protocolServer.c` at `-O2`,
   enforces anchored `-MD` zero-`.sdk/` / allowed-tree checks (including MIG
-  preprocessing deps), asserts `ok >= 14` and `mok == 2`, diffs `nm -u` against
+  preprocessing deps), asserts `ok >= 15` and `mok == 2`, diffs `nm -u` against
   `libSystem.tbd` + `libc++abi.dylib` + `libc++.1.dylib`, and runs a mutation
   probe removing `config/config_ac.h` (expects 0/20 compiled).
 
@@ -35,31 +35,37 @@ upstream `src/shims/tsd.h:332` passing `(uintptr_t)pthread_self()` (via line 321
 
 ## Results (`compile_probe.sh`, Release `-O2`, zero `.sdk/` leaks)
 
-- **Compiled cleanly: 14/20 core sources + 2/2 generated MIG stubs = 16 objects**
-  (`159` defined symbols, `189` undefined total, `117` missing after subtracting
+- **Compiled cleanly: 15/20 core sources + 2/2 generated MIG stubs = 17 objects**
+  (`280` defined symbols, `259` undefined total, `149` missing after subtracting
   the `1100` `libSystem`/`libc++abi`/`libc++.1` exports):
-  - `OK` core (14): `src/allocator.c`, `src/apply.c`, `src/benchmark.c`, `src/event/event.c`,
-    `src/event/workqueue.c`, `src/io.c`, `src/once.c`, `src/semaphore.c`, `src/shims.c`,
-    `src/shims/lock.c`, `src/shims/yield.c`, `src/source.c`, `src/time.c`, `src/transform.c`.
+  - `OK` core (15): `src/allocator.c`, `src/apply.c`, `src/benchmark.c`, `src/event/event.c`,
+    `src/event/workqueue.c`, `src/io.c`, `src/once.c`, `src/queue.c`, `src/semaphore.c`,
+    `src/shims.c`, `src/shims/lock.c`, `src/shims/yield.c`, `src/source.c`, `src/time.c`,
+    `src/transform.c`.
   - `OK` MIG (2): `mig/protocolUser.c`, `mig/protocolServer.c`.
-  - Remaining `FAIL` (6, first error shown; all 3 former `protocol*.h` failures
-    now clear MIG headers): `src/block.cpp` (C++ `pthread_mach_thread_np(uintptr_t)`),
-    `src/data.c` & `src/object.c` (ObjC vtable macros), `src/event/event_kevent.c`
-    (`NOTE_NSECONDS`), `src/init.c` (ObjC vtable `_os_obj_xref_dispose`),
-    `src/queue.c` (`TAILQ_CONCAT`).
-- **True external symbol gap across the 16 compiled objects: 26 symbols** (the other
-  91 of 117 are intra-`libdispatch` references, including 6 `__OS_dispatch_*_vtable`
+  - Remaining `FAIL` (5, first error shown): `src/block.cpp` (C++
+    `pthread_mach_thread_np(uintptr_t)`), `src/data.c` & `src/object.c` (ObjC vtable
+    macros), `src/event/event_kevent.c` (`NOTE_NSECONDS`), `src/init.c` (ObjC vtable
+    `_os_obj_xref_dispose`).
+- **True external symbol gap across the 17 compiled objects: 41 symbols** (the other
+  108 of 149 are intra-`libdispatch` references, including 12 `__OS_dispatch_*_vtable`
   symbols):
   - Blocks runtime (4): `__Block_object_assign`, `__Block_object_dispose`,
     `__Block_release`, `__NSConcreteStackBlock`.
   - Compiler runtime (1): `___udivti3`.
-  - `libSystem` / Mach / ulock / pthread (21): `_NDR_record`, `___ulock_wait`,
-    `___ulock_wake`, `_clock_gettime_nsec_np`, `_mach_absolute_time`,
-    `_mach_continuous_time`, `_mach_get_times`, `_mach_msg_destroy`,
-    `_mach_timebase_info`, `_mach_vm_map`, `_madvise`, `_malloc_engaged_nano`,
-    `_posix_memalign`, `_pthread_qos_max_parallelism`, `_semaphore_create`,
+  - Optional workgroup/voucher SPI (4): `__os_workgroup_key`,
+    `__os_workgroup_tsd_cleanup`, `__voucher_init`, `__voucher_thread_cleanup`.
+  - `libSystem` / Mach / ulock / pthread / POSIX (32): `_NDR_record`, `___ulock_wait`,
+    `___ulock_wake`, `__pthread_workloop_destroy`, `_clock_gettime_nsec_np`,
+    `_mach_absolute_time`, `_mach_continuous_time`, `_mach_get_times`,
+    `_mach_msg_destroy`, `_mach_timebase_info`, `_mach_vm_map`, `_madvise`,
+    `_malloc_engaged_nano`, `_posix_memalign`, `_pthread_attr_getschedparam`,
+    `_pthread_attr_getschedpolicy`, `_pthread_attr_setschedparam`,
+    `_pthread_get_stackaddr_np`, `_pthread_qos_max_parallelism`,
+    `_pthread_setschedparam`, `_pthread_sigmask`, `_rand`, `_semaphore_create`,
     `_semaphore_destroy`, `_semaphore_signal`, `_semaphore_timedwait`,
-    `_semaphore_wait`, `_thread_switch`, `_vm_page_size`.
+    `_semaphore_wait`, `_sigsuspend`, `_sleep`, `_sysctlbyname`, `_thread_switch`,
+    `_vm_page_size`.
 
 ## Reproducing
 

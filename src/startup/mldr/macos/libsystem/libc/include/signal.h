@@ -98,6 +98,7 @@ int sigaddset(sigset_t *, int);
 int sigdelset(sigset_t *, int);
 int sigismember(const sigset_t *, int);
 int sigprocmask(int, const sigset_t *, sigset_t *);
+int sigsuspend(const sigset_t *);
 int pthread_sigmask(int, const sigset_t *, sigset_t *);
 void (*signal(int, void (*)(int)))(int);
 __END_DECLS
