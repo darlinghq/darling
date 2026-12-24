@@ -25,11 +25,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@protocol UIDragAnimating <NSObject>
-- (void)addAnimations:(void (^)(void))animations;
-- (void)addCompletion:(void (^)(UIViewAnimatingPosition finalPosition))completion;
-@end
-
 @protocol UIPointerInteractionAnimating <NSObject>
 - (void)addAnimations:(void (^)(void))animations;
 - (void)addCompletion:(void (^)(BOOL finished))completion;
