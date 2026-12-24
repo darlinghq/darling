@@ -396,6 +396,30 @@ VIMAGE_PF vImage_Error vImageConvolveMultiKernel_ARGBFFFF(const vImage_Buffer *s
 VIMAGE_PF vImage_Error vImageConvolveFloatKernel_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
     const float *kernel, uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_8888 backgroundColor, vImage_Flags flags);
 
+// Separable kernels (vImageSepConvolve.c)
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX, uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX, uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar8to16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float scale, float bias, Pixel_8 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, const Pixel_8888 backgroundColor, vImage_Flags flags);
+
 // Matrix multiplication (Transform.h)
 VIMAGE_PF vImage_Error vImageMatrixMultiply_Planar16S(const vImage_Buffer *srcs[], const vImage_Buffer *dests[], uint32_t src_planes, uint32_t dest_planes,
     const int16_t matrix[], int32_t divisor,
