@@ -419,7 +419,9 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 	return false;
 }
 
-static Point g_lastMouse;
+// Where the mouse was when WaitNextEvent() last reported that it left the program's region: a position of its own, apart
+// from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
+static Point g_mouseMovedAt;
 
 Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
@@ -439,7 +441,7 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 		OSStatus status = _HIReceiveNextEventMatching(matchEvent, &match, NULL, remaining > 0 ? remaining : 0, true, &event);
 
 		if (status != noErr || !event)
-			return nullRecord(theEvent, mouseRgn, &g_lastMouse);
+			return nullRecord(theEvent, mouseRgn, &g_mouseMovedAt);
 
 		if (recordOf(event, theEvent))
 		{
@@ -502,7 +504,7 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	enable();
 	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
 	{
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 		return false;
 	}
 	return true;
@@ -527,14 +529,14 @@ Boolean _HIClassicOSEvent(EventMask eventMask, EventRecord* theEvent, Boolean re
 	EventRef event = _HIQueueTakeMatching(GetMainEventQueue(), matchEvent, &match, false, remove);
 	if (!event)
 	{
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 		return false;
 	}
 	Boolean found = recordOf(event, theEvent);
 	if (remove)
 		ReleaseEvent(event);
 	if (!found)
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 	return found;
 }
 
