@@ -15,7 +15,9 @@ int main(void)
         CHECK(applicationSymbol);
         NSString *application = *(__unsafe_unretained NSString **)applicationSymbol;
         CHECK([application isEqualToString:@"UIWindowSceneSessionRoleApplication"]);
-        CHECK(dlsym(library, "UIWindowSceneSessionRoleExternalDisplayNonInteractive") == NULL);
+        void *externalSymbol = dlsym(library, "UIWindowSceneSessionRoleExternalDisplayNonInteractive");
+        CHECK(externalSymbol);
+        CHECK([*(__unsafe_unretained NSString **)externalSymbol isEqualToString:@"UIWindowSceneSessionRoleExternalDisplayNonInteractive"]);
         CHECK(dlsym(library, "UIWindowSceneSessionRoleAssistiveAccessApplication") == NULL);
 
         NSMutableString *name = [NSMutableString stringWithString:@"Default"];
