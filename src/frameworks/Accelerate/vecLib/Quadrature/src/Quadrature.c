@@ -101,7 +101,8 @@ static Estimate kronrod(const Integrand *f, const Rule *rule, double a, double b
 }
 
 static double tolerance(const quadrature_integrate_options *options, double result) {
-    return larger(options->abs_tolerance, options->rel_tolerance * fabs(result));
+    // This order ignores a NaN rel_tolerance, and nothing meets a NaN abs_tolerance.
+    return larger(options->rel_tolerance * fabs(result), options->abs_tolerance);
 }
 
 // 21, 43 and 87 points, each rule using the points of the one before
@@ -110,20 +111,20 @@ static quadrature_status qng(const Integrand *f, double a, double b, const quadr
     const double center = 0.5 * a + 0.5 * b, half = 0.5 * b - 0.5 * a;
     double x[2 * NG_PAIRS + 1], y[2 * NG_PAIRS + 1], pair[NG_PAIRS], previous = 0, magnitude = 0, variation = 0;
     size_t known = 0; // pairs
-    x[2 * NG_PAIRS] = center;
-    evaluate(f, 1, x + 2 * NG_PAIRS, y + 2 * NG_PAIRS);
-    const double middle = y[2 * NG_PAIRS];
+    x[0] = center;
     for (int level = 0; level < 3; level++) {
         const size_t pairs = NG_LEVEL_PAIRS[level];
         const double *weights = NG_WEIGHTS[level];
         for (size_t i = known; i < pairs; i++) {
-            x[2 * i] = center + half * NG_NODES[i];
-            x[2 * i + 1] = center - half * NG_NODES[i];
+            x[2 * i + 1] = center + half * NG_NODES[i];
+            x[2 * i + 2] = center - half * NG_NODES[i];
         }
-        evaluate(f, 2 * (pairs - known), x + 2 * known, y + 2 * known);
+        const size_t first = level == 0 ? 0 : 2 * known + 1; // the centre comes with the first rule
+        evaluate(f, 2 * pairs + 1 - first, x + first, y + first);
+        const double middle = y[0];
         double sum = weights[pairs] * middle;
         for (size_t i = 0; i < pairs; i++) {
-            pair[i] = i < known ? pair[i] : y[2 * i] + y[2 * i + 1];
+            pair[i] = i < known ? pair[i] : y[2 * i + 1] + y[2 * i + 2];
             sum += weights[i] * pair[i];
         }
         if (level == 0) {
@@ -131,8 +132,8 @@ static quadrature_status qng(const Integrand *f, double a, double b, const quadr
             magnitude = weights[pairs] * fabs(middle);
             variation = weights[pairs] * fabs(middle - mean);
             for (size_t i = 0; i < pairs; i++) {
-                magnitude += weights[i] * (fabs(y[2 * i]) + fabs(y[2 * i + 1]));
-                variation += weights[i] * (fabs(y[2 * i] - mean) + fabs(y[2 * i + 1] - mean));
+                magnitude += weights[i] * (fabs(y[2 * i + 1]) + fabs(y[2 * i + 2]));
+                variation += weights[i] * (fabs(y[2 * i + 1] - mean) + fabs(y[2 * i + 2] - mean));
                 if (i < 5)
                     previous += NG_GAUSS[i] * pair[i];
             }
@@ -243,7 +244,7 @@ static Bisection bisect(Adaptive *s) {
 static quadrature_status stop_reason(const Adaptive *s, const Bisection *split, int most_stalled) {
     if (split->hopeless)
         return QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
-    if (s->count == s->limit) // unlike QUADPACK, only without a good result
+    if (s->count == s->limit)
         return QUADRATURE_INTEGRATE_MAX_EVAL_ERROR;
     return s->stalled >= most_stalled || s->grown >= 20 ? QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR :
         QUADRATURE_SUCCESS;
@@ -339,6 +340,12 @@ static double extrapolate(Extrapolation *e, double value, double *error) {
     return result;
 }
 
+// QUIRK: QAGS (as in QUADPACK) reports its last interval even with a good result; QAG does not. Evidence: black-box
+// observation (tier 2) of macOS's quadrature_integrate, called in a Darling guest on arm64 (guest probe G-XM81).
+static quadrature_status at_limit(size_t count, size_t limit) {
+    return count == limit ? QUADRATURE_INTEGRATE_MAX_EVAL_ERROR : QUADRATURE_SUCCESS;
+}
+
 static quadrature_status qags(Adaptive *s, const quadrature_integrate_options *options, double half,
                               double magnitude, double *result, double *error) {
     const bool one_sign = fabs(s->area) >= (1 - 50 * DBL_EPSILON) * magnitude;
@@ -353,8 +360,10 @@ static quadrature_status qags(Adaptive *s, const quadrature_integrate_options *o
         const double bound = tolerance(options, s->area);
         stalled_small += extrapolating && split.stalled;
         noisy |= stalled_small >= 5;
-        if (accurate(s, bound))
+        if (accurate(s, bound)) {
+            status = at_limit(s->count, s->limit);
             goto sum;
+        }
         status = stop_reason(s, &split, 10);
         if (status != QUADRATURE_SUCCESS)
             break;
@@ -448,11 +457,14 @@ static quadrature_status adaptive(const Integrand *f, double a, double b, const 
         return QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
     const double wanted = tolerance(options, whole.result);
     if ((whole.error <= wanted && whole.error != whole.variation) || whole.error == 0)
-        return QUADRATURE_SUCCESS;
-    if (limit == 1)
+        return qags_rules ? at_limit(1, limit) : QUADRATURE_SUCCESS;
+    // QUIRK: with one interval, QAG reports the rounding error first. Evidence as for at_limit.
+    if (limit == 1 && qags_rules)
         return QUADRATURE_INTEGRATE_MAX_EVAL_ERROR;
     if (whole.error > wanted && whole.error <= (qags_rules ? 100 : 50) * DBL_EPSILON * whole.magnitude)
         return QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR;
+    if (limit == 1)
+        return QUADRATURE_INTEGRATE_MAX_EVAL_ERROR;
 
     Adaptive state = { f, rule, calloc(limit, sizeof(Interval)), 1, limit, 0, whole.result, whole.error, 0, 0 };
     if (!state.intervals)
@@ -468,8 +480,13 @@ static quadrature_status adaptive(const Integrand *f, double a, double b, const 
 static quadrature_status integrate(const quadrature_integrate_function *function, double a, double b,
                                    const quadrature_integrate_options *options, size_t workspace_size,
                                    const void *workspace, double *result, double *error) {
-    if (!function || !function->fun || !options || isnan(a) || isnan(b) ||
-        (options->abs_tolerance <= 0 && options->rel_tolerance < 50 * DBL_EPSILON))
+    if (!function || !function->fun || !options)
+        return QUADRATURE_INVALID_ARG_ERROR;
+    if (options->integrator != QUADRATURE_INTEGRATE_QNG && options->integrator != QUADRATURE_INTEGRATE_QAG &&
+        options->integrator != QUADRATURE_INTEGRATE_QAGS)
+        return QUADRATURE_ERROR;
+    *error = 0; // only from here on
+    if (options->abs_tolerance <= 0 && options->rel_tolerance < 50 * DBL_EPSILON)
         return QUADRATURE_INVALID_ARG_ERROR;
     Integrand f = { function, 0, 0 };
     if (options->integrator == QUADRATURE_INTEGRATE_QNG)
@@ -480,17 +497,14 @@ static quadrature_status integrate(const quadrature_integrate_function *function
     if (options->integrator == QUADRATURE_INTEGRATE_QAG) {
         if (workspace)
             limit = workspace_size / QUADRATURE_INTEGRATE_QAG_WORKSPACE_PER_INTERVAL;
-        return isinf(a) || isinf(b) ? QUADRATURE_INVALID_ARG_ERROR :
-            adaptive(&f, a, b, options, limit, result, error);
+        return adaptive(&f, a, b, options, limit, result, error);
     }
-    if (options->integrator != QUADRATURE_INTEGRATE_QAGS)
-        return QUADRATURE_INVALID_ARG_ERROR;
     if (workspace)
         limit = workspace_size / QUADRATURE_INTEGRATE_QAGS_WORKSPACE_PER_INTERVAL;
-    if (!isinf(a) && !isinf(b))
+    if (isnan(a) || isnan(b) || (!isinf(a) && !isinf(b)))
         return adaptive(&f, a, b, options, limit, result, error);
     if (a == b)
-        return QUADRATURE_SUCCESS;
+        return limit ? at_limit(1, limit) : QUADRATURE_INVALID_ARG_ERROR;
     const double low = fmin(a, b), high = fmax(a, b);
     f.infinite = isinf(low) && isinf(high) ? 2 : isinf(high) ? 1 : -1;
     f.bound = f.infinite == 2 ? 0 : f.infinite == 1 ? low : high;
@@ -503,11 +517,10 @@ static quadrature_status integrate(const quadrature_integrate_function *function
 double quadrature_integrate(const quadrature_integrate_function *__f, double __a, double __b,
                             const quadrature_integrate_options *options, quadrature_status *status, double *abs_error,
                             size_t workspace_size, void *__restrict workspace) {
-    double result = 0, error = 0;
-    const quadrature_status code = integrate(__f, __a, __b, options, workspace_size, workspace, &result, &error);
+    double result = 0, unused;
+    const quadrature_status code = integrate(__f, __a, __b, options, workspace_size, workspace, &result,
+                                             abs_error ? abs_error : &unused);
     if (status)
         *status = code;
-    if (abs_error)
-        *abs_error = error;
     return result;
 }

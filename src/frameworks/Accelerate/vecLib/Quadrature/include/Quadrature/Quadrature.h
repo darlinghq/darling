@@ -36,7 +36,6 @@ typedef enum {
     QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR = -102
 } quadrature_status;
 
-// GUESS: the values (the documentation gives the names only).
 typedef enum {
     QUADRATURE_INTEGRATE_QNG = 0,
     QUADRATURE_INTEGRATE_QAG = 1,
@@ -59,7 +58,6 @@ typedef struct {
     size_t max_intervals;           // without a workspace
 } quadrature_integrate_options;
 
-// GUESS: the bytes per interval.
 #define QUADRATURE_INTEGRATE_QAG_WORKSPACE_PER_INTERVAL 32
 #define QUADRATURE_INTEGRATE_QAGS_WORKSPACE_PER_INTERVAL 152
 

@@ -21,7 +21,7 @@ static int g_failures;
 } while (0)
 
 static int which;
-static long evaluations;
+static long evaluations, calls;
 
 enum { EXPONENTIAL, ROOT, LOGARITHM, OSCILLATING, STEP, GAUSSIAN, POLE, SPIKE, DAMPED, ZERO, SAW, NOISE, LARGE };
 
@@ -46,6 +46,7 @@ static double integrand(double x) {
 static void function(void *arg, size_t n, const double *x, double *y) {
     CHECK(arg == &which, "argument %p", arg);
     evaluations += n;
+    calls++;
     for (size_t i = 0; i < n; i++)
         y[i] = integrand(x[i]);
 }
@@ -156,7 +157,7 @@ static void test_cases(void) {
 
 static quadrature_status status_of(double a, double b, quadrature_integrate_options options, size_t size, void *space) {
     quadrature_status status = 1;
-    evaluations = 0;
+    evaluations = calls = 0;
     quadrature_integrate(&FUNCTION, a, b, &options, &status, NULL, size, space);
     return status;
 }
@@ -169,22 +170,66 @@ static void test_arguments(void) {
     which = STEP;
     // no status and no error wanted
     CHECK(fabs(quadrature_integrate(&FUNCTION, 0, 1, &good, NULL, NULL, 0, NULL) - 1.7) < 1e-8, "NULL outputs");
-    quadrature_integrate(NULL, 0, 1, &good, &status, NULL, 0, NULL);
-    CHECK(status == QUADRATURE_INVALID_ARG_ERROR, "no function: %d", status);
-    quadrature_integrate(&FUNCTION, 0, 1, NULL, &status, NULL, 0, NULL);
-    CHECK(status == QUADRATURE_INVALID_ARG_ERROR, "no options: %d", status);
+    double error = 7;
+    quadrature_integrate(NULL, 0, 1, &good, &status, &error, 0, NULL);
+    CHECK(status == QUADRATURE_INVALID_ARG_ERROR && error == 7, "no function: %d, %g", status, error);
+    quadrature_integrate(&FUNCTION, 0, 1, NULL, &status, &error, 0, NULL);
+    CHECK(status == QUADRATURE_INVALID_ARG_ERROR && error == 7, "no options: %d, %g", status, error);
 #define INVALID(a, b, ...) \
     CHECK(status_of(a, b, (quadrature_integrate_options){ __VA_ARGS__ }, 0, NULL) == QUADRATURE_INVALID_ARG_ERROR, \
           #__VA_ARGS__)
     INVALID(0, 1, qag, 1e-9, 0, 22, 40);
     INVALID(0, 1, qag, 1e-9, 0, 21, 0);
     INVALID(0, 1, qags, 0, 0, 0, 40);
-    INVALID(0, 1, (quadrature_integrator)77, 1e-9, 0, 0, 40);
     INVALID(0, 1, qags, 0, 1e-15, 0, 40);
-    INVALID(NAN, 1, qags, 1e-9, 0, 0, 40);
-    INVALID(0, NAN, qags, 1e-9, 0, 0, 40);
     INVALID(0, INFINITY, qng, 1e-9, 0, 0, 0);
-    INVALID(-INFINITY, 0, qag, 1e-9, 0, 21, 40);
+
+    // An unknown integrator leaves the error as it was, too; other invalid arguments set it to 0.
+    const quadrature_integrate_options unknown = { (quadrature_integrator)77, 1e-9, 0, 0, 40 };
+    double result = quadrature_integrate(&FUNCTION, 0, 1, &unknown, &status, &error, 0, NULL);
+    CHECK(status == QUADRATURE_ERROR && result == 0 && error == 7, "integrator 77: %d, %g, %g", status, result, error);
+    const quadrature_integrate_options exact = { qags, 0, 0, 0, 40 };
+    result = quadrature_integrate(&FUNCTION, 0, 1, &exact, &status, &error, 0, NULL);
+    CHECK(status == QUADRATURE_INVALID_ARG_ERROR && result == 0 && error == 0, "no tolerance: %d, %g, %g", status,
+          result, error);
+
+    // A NaN bound is not an invalid argument: the result is a NaN, too. Only QAGS maps infinite bounds.
+    static const struct {
+        quadrature_integrator integrator;
+        double a, b;
+    } NOT_FINITE[] = { { qng, NAN, 1 }, { qag, 0, NAN }, { qags, NAN, 1 }, { qags, NAN, INFINITY },
+                       { qags, -INFINITY, NAN }, { qags, INFINITY, NAN }, { qag, 0, INFINITY },
+                       { qag, -INFINITY, INFINITY } };
+    which = EXPONENTIAL;
+    for (size_t i = 0; i < sizeof(NOT_FINITE) / sizeof(NOT_FINITE[0]); i++) {
+        const quadrature_integrate_options options = { NOT_FINITE[i].integrator, 1e-9, 0, 21, 40 };
+        result = quadrature_integrate(&FUNCTION, NOT_FINITE[i].a, NOT_FINITE[i].b, &options, &status, NULL, 0, NULL);
+        CHECK(isnan(result) && status == QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR, "not finite %zu: %g, %d", i, result,
+              status);
+    }
+    const quadrature_integrate_options nan_absolute = { qag, NAN, 0, 21, 10 };
+    const quadrature_integrate_options nan_relative = { qag, 1e-9, NAN, 21, 10 };
+    CHECK(status_of(0, 1, nan_absolute, 0, NULL) == QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR && evaluations == 273,
+          "a NaN as absolute tolerance: %ld", evaluations);
+    CHECK(status_of(0, 1, nan_relative, 0, NULL) == QUADRATURE_SUCCESS, "a NaN as relative tolerance");
+    CHECK(status_of(0, 1, (quadrature_integrate_options){ qng, 1e-9, 0, 0, 0 }, 0, NULL) == QUADRATURE_SUCCESS &&
+          evaluations == 21 && calls == 1, "QNG: %ld evaluations in %ld calls", evaluations, calls);
+    which = ZERO;
+    CHECK(isnan(quadrature_integrate(&FUNCTION, NAN, INFINITY, &good, NULL, NULL, 0, NULL)), "NaN bound, function 0");
+    which = EXPONENTIAL;
+
+    // The last interval: QAGS reports it even with a good result.
+    CHECK(status_of(0, 1, (quadrature_integrate_options){ qag, 1e-8, 0, 21, 1 }, 0, NULL) == QUADRATURE_SUCCESS,
+          "QAG, one interval");
+    CHECK(status_of(0, 1, (quadrature_integrate_options){ qags, 1e-8, 0, 0, 1 }, 0, NULL) ==
+          QUADRATURE_INTEGRATE_MAX_EVAL_ERROR, "QAGS, one interval");
+    // A tolerance below the rounding error
+    CHECK(status_of(0, 1, (quadrature_integrate_options){ qag, 1e-300, 0, 21, 1 }, 0, NULL) ==
+          QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR, "QAG, one interval, rounding");
+    which = ROOT;
+    CHECK(status_of(0, 1, (quadrature_integrate_options){ qags, 1e-3, 0, 0, 3 }, 0, NULL) ==
+          QUADRATURE_INTEGRATE_MAX_EVAL_ERROR && evaluations == 105, "QAGS, three intervals: %ld", evaluations);
+    which = STEP;
 
     // A workspace replaces max_intervals.
     static double space[5 * QUADRATURE_INTEGRATE_QAGS_WORKSPACE_PER_INTERVAL / sizeof(double)];
@@ -196,14 +241,17 @@ static void test_arguments(void) {
 
     which = EXPONENTIAL;
     CHECK(status_of(INFINITY, INFINITY, good, 0, NULL) == QUADRATURE_SUCCESS && evaluations == 0, "empty range");
+    CHECK(status_of(INFINITY, INFINITY, (quadrature_integrate_options){ qags, 1e-9, 0, 0, 0 }, 0, NULL) ==
+          QUADRATURE_INVALID_ARG_ERROR, "empty range without intervals");
 }
 
 // Our choice: a value or a sum that is not finite ends the integration.
 static void test_large(void) {
+    static const quadrature_integrator INTEGRATORS[] = { QUADRATURE_INTEGRATE_QNG, QUADRATURE_INTEGRATE_QAG,
+                                                         QUADRATURE_INTEGRATE_QAGS };
     for (int i = 0; i < 3; i++) {
         const quadrature_integrate_options options = {
-            (quadrature_integrator[]){ QUADRATURE_INTEGRATE_QNG, QUADRATURE_INTEGRATE_QAG, QUADRATURE_INTEGRATE_QAGS }[i],
-            1e-8, 1e-2, 21, 100 };
+            INTEGRATORS[i], 1e-8, 1e-2, 21, 100 };
         which = LOGARITHM; // infinite in the middle
         CHECK(status_of(-1, 1, options, 0, NULL) == QUADRATURE_INTEGRATE_BAD_BEHAVIOUR_ERROR && evaluations == 21,
               "integrator %d, infinite value: %ld", i, evaluations);
