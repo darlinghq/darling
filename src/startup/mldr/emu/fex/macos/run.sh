@@ -106,7 +106,7 @@ run mprotect4k
 { [ "$rc" = 22 ] && grep -q "host mprotect(guest 0x11000, 0x1000) failed: Invalid argument" "$G/err"; } || check "mprotect4k: rc=$rc $(cat "$G/err")"
 for pair in badsys:"unsupported guest syscall 0x2000fff" linuxsys:"unsupported guest syscall 0x1 " \
 	ud2:"guest exception: trap 6 signal 4" badop:"FEXCore: Invalid instruction in entry block" \
-	fault_far:"guest 0x700000000000 (outside the guest window), pc in JIT code buffer: 1" \
+	fault_far:"guest 0xfffffffffff80000 (outside the guest window), pc in JIT code buffer: 1" \
 	fault_hole:"guest 0x300000 (inside the guest window), pc in JIT code buffer: 1" \
 	write_far:"guest address range 0x700000000000+0xd is outside the guest window" \
 	write_huge:"guest address range 0x10100+0xfffffffffffff000 is outside the guest window" \
