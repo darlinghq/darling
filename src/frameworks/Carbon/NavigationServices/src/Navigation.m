@@ -60,6 +60,8 @@
 - (void) setMessage: (NSString*) message;
 - (void) setPrompt: (NSString*) prompt;
 - (void) setCanCreateDirectories: (BOOL) flag;
+// Darling's AppKit: whether the save panel asks before it takes a name that is in use
+- (void) _setConfirmsReplacement: (BOOL) flag;
 - (NSInteger) runModal;
 - (NSURL*) URL;
 @end
@@ -1198,6 +1200,10 @@ static void performPanel(struct __NavDialog* dialog)
 		else if (dialog->kind == kNavNewFolderKind)
 			[panel setNameFieldStringValue: @"untitled folder"];
 		[panel setCanCreateDirectories: YES];
+		// a new folder cannot replace anything: making it fails with dupFNErr
+		if ([panel respondsToSelector: @selector(_setConfirmsReplacement:)])
+			[panel _setConfirmsReplacement: dialog->kind == kNavPutFileKind
+				&& (dialog->optionFlags & kNavDontConfirmReplacement) == 0];
 	}
 	if (dialog->directory)
 		[panel setDirectoryURL: dialog->directory];
