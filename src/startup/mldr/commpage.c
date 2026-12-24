@@ -92,6 +92,7 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	uint64_t* cpu_caps64;
 	uint32_t* cpu_caps;
 	uint16_t* version;
+	uint16_t* cache_linesize;
 	char* signature;
 	uint64_t my_caps;
 	uint8_t *ncpus, *nactivecpus;
@@ -152,6 +153,12 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	physcpus = (uint8_t*)CGET(_COMM_PAGE_PHYSICAL_CPUS);
 	logcpus = (uint8_t*)CGET(_COMM_PAGE_LOGICAL_CPUS);
 	*physcpus = *logcpus = *ncpus;
+
+	// Code that aligns buffers to the cache line reads its size from here rather than
+	// from sysctl; leaving it zero makes such sizes zero. Keep it equal to the
+	// hw.cachelinesize the kernel emulation reports.
+	cache_linesize = (uint16_t*)CGET(_COMM_PAGE_CACHE_LINESIZE);
+	*cache_linesize = 64;
 
 	// I'm not sure if Linux has separate page sizes for kernel and user space.
 	// Apple's code uses left shift logical (1 << user_page_shift) to get the page size value.
