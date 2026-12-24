@@ -988,8 +988,19 @@ static uint64_t function_to_host(struct emu_arm64_vm* vm, const struct emu_hl_li
 	return stub ? (uintptr_t)stub : value;
 }
 
+// A function type without parameters or result: what the GetProcAddress functions (eglGetProcAddress(),
+// glXGetProcAddress()) declare for every function they give, which the caller casts to the function's real type.
+static bool placeholder_function(const struct emu_hl_library* lib, uint16_t fn_type)
+{
+	const struct emu_hl_type* fn = type_of(lib, fn_type);
+	return fn->kind == EMU_HL_FUNCTION && fn->count == 0 && !(fn->flags & EMU_HL_F_VARIADIC) &&
+		type_of(lib, fn->ref)->kind == EMU_HL_VOID;
+}
+
 // A function pointer from the host, for the guest: a stub of ours goes back to its guest function, and a host
-// function is noted with its type.
+// function is noted with its type. A function of the placeholder type is not noted: called by that type it would
+// get no arguments and give no result. A call through it finds the function's own type by its symbol, as for any
+// other host function the guest branches to (emu_arm64_hostcall_enter_host()).
 static uint64_t function_to_guest(const struct emu_hl_library* lib, uint16_t pointer_type, uint64_t value)
 {
 	if (!value)
@@ -997,7 +1008,9 @@ static uint64_t function_to_guest(const struct emu_hl_library* lib, uint16_t poi
 	const uintptr_t guest = emu_arm64_callback_guest((const void*)(uintptr_t)value);
 	if (guest)
 		return guest;
-	emu_arm64_host_function_note((const void*)(uintptr_t)value, lib, type_of(lib, pointer_type)->ref);
+	const uint16_t fn_type = type_of(lib, pointer_type)->ref;
+	if (!placeholder_function(lib, fn_type))
+		emu_arm64_host_function_note((const void*)(uintptr_t)value, lib, fn_type);
 	return value;
 }
 
@@ -1219,6 +1232,42 @@ static int pointer_in(struct emu_arm64_vm* vm, const struct emu_hl_library* lib,
 	return 0;
 }
 
+// A function that gives the address of the function its one argument names (eglGetProcAddress(),
+// glXGetProcAddress()): its result has the placeholder function type, its one parameter is a string. The function it
+// gives is noted with the description of the function of that name, if a library has one: called by the placeholder
+// type, or by its registers when its address has no symbol of that name, it would lose its arguments or its result.
+static void note_procedure(struct emu_arm64_vm* vm, const struct emu_hl_library* lib, const struct emu_hl_type* fn,
+	const uint64_t* named, const uint8_t* result)
+{
+	const struct emu_hl_type* result_type = type_of(lib, fn->ref);
+	if (fn->count != 1 || result_type->kind != EMU_HL_POINTER || !placeholder_function(lib, result_type->ref))
+		return;
+	const struct emu_hl_type* param = type_of(lib, lib->params[fn->first]);
+	if (param->kind != EMU_HL_POINTER || !(type_of(lib, param->ref)->flags & EMU_HL_F_CHAR))
+		return;
+	uint64_t address;
+	memcpy(&address, result, 8);
+	char name[256];
+	if (!address || emu_arm64_callback_guest((const void*)(uintptr_t)address) ||
+		emu_arm64_vm_read_string(vm, named[0], name, sizeof(name)) != 0)
+		return;
+	const struct emu_hl_library* owner = NULL;
+	const struct emu_hl_func* func = emu_hl_find_provider(name, (const void*)(uintptr_t)address, &owner);
+	const char* why;
+	if (func && owner->darwin_arm64 && !owner->darwin_arm64->unsupported_functions[func - owner->funcs] &&
+		emu_arm64_hostcall_supported(owner, func->type, owner->anns + func->ann_first, func->ann_count, &why))
+		note((const void*)(uintptr_t)address, owner, func, func->type);
+}
+
+// A result that is a string: a char pointer, or one the description calls a string. The host may return one in
+// memory the guest cannot see (host memory below the guest's __PAGEZERO ceiling); the guest gets a copy of it then.
+static bool string_result(const struct emu_hl_library* lib, uint16_t pointer_type, const struct emu_hl_ann* anns,
+	size_t nanns)
+{
+	return (type_of(lib, type_of(lib, pointer_type)->ref)->flags & EMU_HL_F_CHAR) ||
+		find_ann(anns, nanns, 0, EMU_HL_A_STRING);
+}
+
 // The host address of a copy made for this call stands for the guest data it copies.
 static uint64_t pointer_out(const struct emu_hl_library* lib, uint16_t pointer_type, uint64_t value,
 	const struct call_state* cs)
@@ -1417,10 +1466,14 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 			error = -EFAULT;
 	}
 	sysv_get_result(&a->f, &rc, result);
+	if (!error)
+		note_procedure(vm, lib, fn, named, result);
 	if (rc.kind == VK_INT && type_of(lib, fn->ref)->kind == EMU_HL_POINTER) {
 		uint64_t v;
 		memcpy(&v, result, 8);
 		v = pointer_out(lib, fn->ref, v, cs);
+		if (string_result(lib, fn->ref, anns, nanns) && v && !emu_arm64_vm_access(vm, v, 1, PROT_READ))
+			v = emu_arm64_hostlib_intern_string(vm, (const char*)(uintptr_t)v);
 		memcpy(result, &v, 8);
 	}
 	if (!error)
