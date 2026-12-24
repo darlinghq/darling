@@ -33,11 +33,6 @@ const CGFloat UISheetPresentationControllerAutomaticDimension = -FLT_MAX;
 	- (type)getter { NSNumber *n = objc_getAssociatedObject(self, sel_getName(@selector(getter))); return n != nil ? (type)[n message] : (fallback); } \
 	- (void)setter:(type)value { objc_setAssociatedObject(self, sel_getName(@selector(getter)), @(value), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
 
-@implementation UIView (UIPopoverSourceItem)
-@end
-@implementation UIBarButtonItem (UIPopoverSourceItem)
-@end
-
 @implementation UIPopoverBackgroundView {
 	CGFloat _arrowOffset;
 	UIPopoverArrowDirection _arrowDirection;
