@@ -137,7 +137,8 @@ typedef struct vImage_CGImageFormat {
 typedef struct vImageConverter *vImageConverterRef;
 
 // The kind of data in one buffer of a converter's source or destination list. The list ends with kvImageBufferTypeCode_EndOfList.
-typedef enum {
+typedef uint32_t vImageBufferTypeCode;
+enum {
     kvImageBufferTypeCode_EndOfList = 0,
     kvImageBufferTypeCode_ColorSpaceChannel1,
     kvImageBufferTypeCode_ColorSpaceChannel2,
@@ -179,7 +180,7 @@ typedef enum {
     kvImageBufferTypeCode_LAB_L = kvImageBufferTypeCode_ColorSpaceChannel1,
     kvImageBufferTypeCode_LAB_A = kvImageBufferTypeCode_ColorSpaceChannel2,
     kvImageBufferTypeCode_LAB_B = kvImageBufferTypeCode_ColorSpaceChannel3
-} vImageBufferTypeCode;
+};
 
 // ---- vImage_Buffer utilities
 
@@ -395,6 +396,30 @@ VIMAGE_PF vImage_Error vImageConvolveMultiKernel_ARGBFFFF(const vImage_Buffer *s
     const Pixel_FFFF backgroundColor, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageConvolveFloatKernel_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
     const float *kernel, uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_8888 backgroundColor, vImage_Flags flags);
+
+// Separable kernels (vImageSepConvolve.c)
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX, uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX, uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, Pixel_16U backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_Planar8to16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float scale, float bias, Pixel_8 backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageSepConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernelX,
+    uint32_t kernelX_width,
+    const float *kernelY, uint32_t kernelY_width, float bias, const Pixel_8888 backgroundColor, vImage_Flags flags);
 
 // Matrix multiplication (Transform.h)
 VIMAGE_PF vImage_Error vImageMatrixMultiply_Planar16S(const vImage_Buffer *srcs[], const vImage_Buffer *dests[], uint32_t src_planes, uint32_t dest_planes,
@@ -636,6 +661,26 @@ VIMAGE_PF vImage_Error vImageClipToAlpha_RGBAFFFF(const vImage_Buffer *src, cons
 #define vImageUnpremultiplyData_BGRA16U(src, dest, flags) vImageUnpremultiplyData_RGBA16U((src), (dest), (flags))
 #define vImageClipToAlpha_BGRA8888(src, dest, flags) vImageClipToAlpha_RGBA8888((src), (dest), (flags))
 #define vImageClipToAlpha_BGRAFFFF(src, dest, flags) vImageClipToAlpha_RGBAFFFF((src), (dest), (flags))
+
+// ---- Richardson-Lucy deconvolution (vImageDeconvolve.c)
+VIMAGE_PF vImage_Error vImageRichardsonLucyDeConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel,
+    const float *kernel2, uint32_t kernel_height, uint32_t kernel_width, uint32_t kernel_height2,
+    uint32_t kernel_width2, Pixel_F backgroundColor, uint32_t iterationCount, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRichardsonLucyDeConvolve_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel,
+    const float *kernel2, uint32_t kernel_height, uint32_t kernel_width, uint32_t kernel_height2,
+    uint32_t kernel_width2, const Pixel_FFFF backgroundColor, uint32_t iterationCount, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRichardsonLucyDeConvolve_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const int16_t *kernel,
+    const int16_t *kernel2, uint32_t kernel_height, uint32_t kernel_width, uint32_t kernel_height2,
+    uint32_t kernel_width2, int32_t divisor, int32_t divisor2, Pixel_8 backgroundColor, uint32_t iterationCount,
+    vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageRichardsonLucyDeConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const int16_t *kernel,
+    const int16_t *kernel2, uint32_t kernel_height, uint32_t kernel_width, uint32_t kernel_height2,
+    uint32_t kernel_width2, int32_t divisor, int32_t divisor2, const Pixel_8888 backgroundColor,
+    uint32_t iterationCount, vImage_Flags flags);
 
 // ---- Channel permutation, insertion, extraction and table lookup (vImageChannels.c)
 typedef uint16_t Pixel_16U;
