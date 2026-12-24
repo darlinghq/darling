@@ -207,6 +207,7 @@ static void die(int code, const char *msg)
 
 #ifndef LS_UNIT_TEST
 extern void libc_init(int, char **, char **, char **);
+extern void libsystem_vchroot_init(char **);
 extern void libsystem_tlv_init(void);
 extern void libsystem_mach_init(char **, char **);
 extern u32 mach_task_self(void);
@@ -224,6 +225,7 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 	reg(&helpers);
 #ifndef LS_UNIT_TEST
 	libc_init(argc, argv, envp, apple);
+	libsystem_vchroot_init(apple);
 	libsystem_tlv_init(); // after libc_init: the add-image callbacks run now for the images already loaded
 	libsystem_mach_init(envp, apple); // a kernel whose mach_msg2 layout differs switches to host fallback or exits 70
 	mach_task_self_ = mach_task_self();

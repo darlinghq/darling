@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Starts a guest dyld like the Darwin kernel. Usage: launch [--root DIR] DYLD PROGRAM [ARG...]; guest env is ours minus DYLD_*, plus GUEST_X=v as X=v.
- * --root sets DYLD_ROOT_PATH to DIR as the kernel names it: the only place dyld may load from. */
+/* Starts a guest dyld like the Darwin kernel. Usage: launch [--root DIR] [--vchroot] DYLD PROGRAM [ARG...]; guest env is ours minus DYLD_*, plus GUEST_X=v as X=v.
+ * --root sets DYLD_ROOT_PATH to DIR as the kernel names it: the only place dyld may load from. --vchroot enables guest libSystem path remapping into DIR. */
 #include <stddef.h>
 #include "../libsystem/mach_host_ops.h"
 #include "../macho_map.h"
@@ -59,8 +59,14 @@ long start(long argc, char **argv)
 	long nenv = 0;
 	while (envp[nenv]) nenv++;
 	const char *root = 0;
-	if (argc > 2 && same(argv[1], "--root")) { root = argv[2]; argv += 2; argc -= 2; }
-	if (argc < 3) macho_die("usage: launch [--root DIR] DYLD PROGRAM [ARG...]");
+	int vchroot = 0;
+	while (argc > 1 && has_prefix(argv[1], "--")) {
+		if (argc > 2 && same(argv[1], "--root")) { if (root) macho_die("duplicate --root"); root = argv[2]; argv += 2; argc -= 2; }
+		else if (same(argv[1], "--vchroot")) { vchroot = 1; argv += 1; argc -= 1; }
+		else break;
+	}
+	if (vchroot && !root) macho_die("--vchroot requires --root");
+	if (argc < 3) macho_die("usage: launch [--root DIR] [--vchroot] DYLD PROGRAM [ARG...]");
 
 	static struct macho_image dyld, prog;
 	macho_map_image(argv[1], &dyld);
@@ -70,10 +76,24 @@ long start(long argc, char **argv)
 	static char apple[PATH_MAX + 16] = "executable_path=";
 	abs_path(argv[2], apple + 16);
 	static char rootvar[PATH_MAX + 16] = "DYLD_ROOT_PATH=";
+	static char vchrootvar[PATH_MAX + 16] = "darling_vchroot=";
 	if (root) {
 		abs_path(root, rootvar + 15); /* the kernel's name: dyld compares paths as strings */
 		for (const char *c = rootvar + 15; *c; c++) if (*c == ':') macho_die("root contains a colon"); /* a symlink can bring one in */
 		if (same(rootvar + 15, "/")) macho_die("root is /");
+		if (vchroot) {
+			size_t rlen = slen(rootvar + 15);
+			for (size_t j = 0; j <= rlen; j++) vchrootvar[16 + j] = rootvar[15 + j];
+			static char host_cwd[PATH_MAX];
+			long cfd = sys_open(".", 0);
+			int in_root = 0;
+			if (cfd >= 0) {
+				if (sys_call6(92 /* fcntl */, cfd, F_GETPATH, (long)host_cwd, 0, 0, 0) < 0) macho_die("F_GETPATH cwd failed");
+				sys_close(cfd);
+				in_root = has_prefix(host_cwd, rootvar + 15) && (host_cwd[rlen] == '\0' || host_cwd[rlen] == '/');
+			}
+			if (!in_root && sys_call6(12 /* chdir */, (long)(rootvar + 15), 0, 0, 0, 0, 0) < 0) macho_die("chdir root failed");
+		}
 	}
 
 	/* one region: the vector at its middle (sp+8 is 16-aligned at program entry), the strings in its top 32 KiB (a larger environment is refused) */
@@ -82,7 +102,7 @@ long start(long argc, char **argv)
 	if (sys_mprotect((void *)r, 0x4000, 0) < 0) macho_die("guard page failed"); /* the stack grows down from the middle */
 	char **vec = (char **)(r + STACK_SIZE / 2 + 8);
 	char *str = (char *)r + STACK_SIZE - 0x8000, *str_end = (char *)r + STACK_SIZE;
-	if (2 + (gargc + 1) + (nenv + 2) + 4 > 0x2000) macho_die("too many arguments");
+	if (2 + (gargc + 1) + (nenv + 2) + 5 > 0x2000) macho_die("too many arguments");
 	static struct darling_mach_host_ops g_mach_ops;
 	g_mach_ops.magic = DARLING_MACH_HOST_OPS_MAGIC;
 	g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;
@@ -102,7 +122,9 @@ long start(long argc, char **argv)
 	for (long i = 0; i < nenv; i++) {
 		if (has_prefix(envp[i], "DYLD_")) continue;
 		if (has_prefix(envp[i], "DARLING_MACH_MSG_MODE=")) continue;
+		if (has_prefix(envp[i], "DARLING_VCHROOT=")) continue;
 		if (has_prefix(envp[i], "GUEST_DYLD_ROOT_PATH=") || has_prefix(envp[i], "GUEST_DYLD_PATHS_ROOT=")) macho_die("the root is set only by --root");
+		if (has_prefix(envp[i], "GUEST_DARLING_VCHROOT=")) macho_die("vchroot is set only by --vchroot");
 		if (has_prefix(envp[i], "GUEST_DARLING_MACH_MSG_MODE=")) {
 			const char *mv = envp[i] + 28;
 			size_t mlen = slen(mv);
@@ -118,6 +140,7 @@ long start(long argc, char **argv)
 	vec[k++] = put(&str, str_end, apple);
 	vec[k++] = put(&str, str_end, opsvar);
 	if (modevar[0]) vec[k++] = put(&str, str_end, modevar);
+	if (vchroot) vec[k++] = put(&str, str_end, vchrootvar);
 	vec[k++] = 0;
 
 	__asm__ volatile("mov sp, %0\n\tbr %1" :: "r"(vec), "r"(dyld.entry) : "memory");

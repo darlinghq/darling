@@ -2,10 +2,17 @@
 // Private libSystem.B.dylib: raw BSD syscall stubs, no dependencies. Syscall number in x16,
 // `svc #0x80`; on failure the kernel sets the carry flag (b.cs) and returns errno in x0.
 .text
+.set VRAW, 0
 .macro STUB name, num
+.if VRAW
+.private_extern _vraw_\name
+.p2align 2
+_vraw_\name:
+.else
 .globl _\name
 .p2align 2
 _\name:
+.endif
 	mov x16, #\num
 	svc #0x80
 	b.cs Lseterr
@@ -15,9 +22,15 @@ _\name:
 // STUBV: variadic call, the arm64 Darwin ABI puts every variadic argument on the stack, so the
 // kernel's argument register \reg is loaded from [sp] (junk, ignored by the kernel, if not passed).
 .macro STUBV name, num, reg
+.if VRAW
+.private_extern _vraw_\name
+.p2align 2
+_vraw_\name:
+.else
 .globl _\name
 .p2align 2
 _\name:
+.endif
 	ldr \reg, [sp]
 	mov x16, #\num
 	svc #0x80
@@ -42,14 +55,20 @@ STUB getpid, 20
 // exit() is in libsystem_dyld.c: it runs the atexit handlers, then this call
 STUB _exit, 1
 STUB read, 3
+.set VRAW, 1
 STUBV open, 5, x2
 STUBV openat, 463, x3
+.set VRAW, 0
 STUB close, 6
+.set VRAW, 1
 STUB unlink, 10
 STUB chdir, 12
+.set VRAW, 0
 STUB getuid, 24
 STUB geteuid, 25
+.set VRAW, 1
 STUB access, 33
+.set VRAW, 0
 STUBC kill, 37, x2, 1
 STUB getppid, 39
 STUB dup, 41
@@ -59,14 +78,20 @@ STUBV ioctl, 54, x2
 STUB munmap, 73
 STUB mprotect, 74
 STUB dup2, 90
+.set VRAW, 1
 STUBV fcntl, 92, x2
+.set VRAW, 0
 STUBC gettimeofday, 116, x2, 0
 STUB pread, 153
 STUB pwrite, 154
 STUB lseek, 199
+.set VRAW, 1
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
+.set VRAW, 0
 STUB fstat, 339
+.set VRAW, 1
 STUB lstat, 340
+.set VRAW, 0
 
 // mmap: length 0 is EINVAL (libc checks it, the kernel returns 0), then the raw call.
 .globl _mmap
@@ -135,7 +160,9 @@ _getcwd:
 	cbz w22, 1f
 	mov x0, x23
 	b Lgetcwd_fail
-1:	add x1, sp, #64
+1:	add x0, sp, #64
+	bl _libsystem_vchroot_strip
+	add x1, sp, #64
 	mov x2, #0
 2:	ldrb w3, [x1, x2]
 	add x2, x2, #1
@@ -199,6 +226,14 @@ _nanosleep:
 Lnsec_bad:
 	mov x0, #22
 	b Lseterr
+
+.private_extern _vraw_readlink
+.p2align 2
+_vraw_readlink:
+	mov x16, #58
+	svc #0x80
+	b.cs Lseterr
+	ret
 
 // Entered from a stub helper with the (offset, cache) pair on the stack. Spills every argument register, asks the
 // resolver for the target, reloads them and jumps. A null resolver pointer faults at the call.

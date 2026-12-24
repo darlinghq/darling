@@ -71,12 +71,18 @@ char ***_NSGetArgv(void) { return &NXArgv; }
 int *_NSGetArgc(void) { return &NXArgc; }
 char **_NSGetProgname(void) { return &__progname; }
 
+extern int vchroot_active(void);
+extern int vchroot_unexpand(const char *host, char *out, unsigned long cap);
+
 // dyld puts "executable_path=..." in the apple vector; the caller's buffer gets it, *size the length with its NUL
 int _NSGetExecutablePath(char *buf, unsigned *size)
 {
-	unsigned n = exec_path ? (unsigned)strlen(exec_path) + 1 : 0;
-	if (!exec_path || n > *size) { *size = n; return -1; }
-	memcpy(buf, exec_path, n);
+	char mapped[1024];
+	const char *p = exec_path;
+	if (p && vchroot_active() && vchroot_unexpand(p, mapped, sizeof mapped) == 0) p = mapped;
+	unsigned n = p ? (unsigned)strlen(p) + 1 : 0;
+	if (!p || n > *size) { *size = n; return -1; }
+	memcpy(buf, p, n);
 	return 0;
 }
 
