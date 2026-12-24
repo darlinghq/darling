@@ -99,6 +99,13 @@ Boolean CMTagEqualToTag(CMTag tag1, CMTag tag2)
 
 #define ORDER(a, b) ((a) < (b) ? kCFCompareLessThan : kCFCompareGreaterThan)
 
+// A signed key with the IEEE 754 total order: unlike <, it places -0, +0 and every NaN.
+static int64_t floatKey(uint64_t bits)
+{
+	int64_t key = (int64_t)bits;
+	return key ^ (int64_t)((uint64_t)(key >> 63) >> 1);
+}
+
 // GUESS: the order is category, data type, then the value as its type reads it.
 CFComparisonResult CMTagCompare(CMTag tag1, CMTag tag2)
 {
@@ -110,12 +117,8 @@ CFComparisonResult CMTagCompare(CMTag tag1, CMTag tag2)
 		return kCFCompareEqualTo;
 	if (tag1.dataType == kCMTagDataType_SInt64)
 		return ORDER((int64_t)tag1.value, (int64_t)tag2.value);
-	if (tag1.dataType == kCMTagDataType_Float64) {
-		Float64 a = CMTagGetFloat64Value(tag1), b = CMTagGetFloat64Value(tag2);
-		if (a < b || b < a)
-			return ORDER(a, b);
-		// Zeros of either sign and NaNs fall through to their bits, so that only equal tags compare equal.
-	}
+	if (tag1.dataType == kCMTagDataType_Float64)
+		return ORDER(floatKey(tag1.value), floatKey(tag2.value));
 	return ORDER(tag1.value, tag2.value);
 }
 
@@ -147,7 +150,7 @@ CFStringRef CMTagCopyDescription(CFAllocatorRef allocator, CMTag tag)
 	}
 }
 
-// The value goes into the dictionary as its 64 bits, whatever its type.
+// GUESS: the number encoding. All three are SInt64 numbers, the value as its 64 bits whatever its type.
 CFDictionaryRef CMTagCopyAsDictionary(CMTag tag, CFAllocatorRef allocator)
 {
 	if (!CMTagIsValid(tag))

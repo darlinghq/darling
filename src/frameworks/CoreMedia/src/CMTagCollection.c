@@ -160,6 +160,9 @@ OSStatus CMTagCollectionCreateMutable(CFAllocatorRef allocator, CFIndex capacity
 OSStatus CMTagCollectionCreateCopy(CMTagCollectionRef tagCollection, CFAllocatorRef allocator,
 	CMTagCollectionRef *newCollectionCopyOut)
 {
+	if (newCollectionCopyOut == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*newCollectionCopyOut = NULL;
 	if (tagCollection == NULL)
 		return kCMTagCollectionError_ParamErr;
 	return CMTagCollectionCreate(allocator, tagCollection->tags, tagCollection->count, newCollectionCopyOut);
@@ -168,7 +171,10 @@ OSStatus CMTagCollectionCreateCopy(CMTagCollectionRef tagCollection, CFAllocator
 OSStatus CMTagCollectionCreateMutableCopy(CMTagCollectionRef tagCollection, CFAllocatorRef allocator,
 	CMMutableTagCollectionRef *newMutableCollectionCopyOut)
 {
-	if (tagCollection == NULL || newMutableCollectionCopyOut == NULL)
+	if (newMutableCollectionCopyOut == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*newMutableCollectionCopyOut = NULL;
+	if (tagCollection == NULL)
 		return kCMTagCollectionError_ParamErr;
 	return newCollection(allocator, tagCollection->tags, tagCollection->count, 0, true, newMutableCollectionCopyOut);
 }
@@ -244,10 +250,12 @@ static OSStatus copyTags(CMTagCollectionRef tagCollection, CMTag *tagBuffer, CMI
 	CMItemCount copied = 0;
 	OSStatus status = noErr;
 	for (CMItemCount i = 0; i < tagCollection->count && status == noErr; i++) {
-		if (!matches(tagCollection->tags[i]))
+		// A copy: the filter may change the collection.
+		CMTag tag = tagCollection->tags[i];
+		if (!matches(tag))
 			continue;
 		if (copied < tagBufferCount)
-			tagBuffer[copied++] = tagCollection->tags[i];
+			tagBuffer[copied++] = tag;
 		else
 			status = kCMTagCollectionError_ExhaustedBufferSize;
 	}
@@ -288,9 +296,11 @@ void CMTagCollectionApply(CMTagCollectionRef tagCollection, CMTagCollectionAppli
 CMTag CMTagCollectionApplyUntil(CMTagCollectionRef tagCollection, CMTagCollectionTagFilterFunction applier,
 	void *context)
 {
-	for (CMItemCount i = 0; applier != NULL && i < CMTagCollectionGetCount(tagCollection); i++)
-		if (applier(tagCollection->tags[i], context))
-			return tagCollection->tags[i];
+	for (CMItemCount i = 0; applier != NULL && i < CMTagCollectionGetCount(tagCollection); i++) {
+		CMTag tag = tagCollection->tags[i];
+		if (applier(tag, context))
+			return tag;
+	}
 	return kCMTagInvalid;
 }
 
