@@ -4,7 +4,8 @@
 // transformers and view corner configurations. Expectations follow Apple's public documentation. No display needed.
 //
 // Build (guest binary, against a configured build tree): swiftc with -F <SDK>/System/iOSSupport/System/Library/Frameworks
-// and the build's swift-overlay-modules (UIKit itself is in its iOSSupport subdirectory), linked with -framework UIKit.
+// -I <build>/swift-overlay-modules/<arch> and -I <build>/swift-overlay-modules/iOSSupport/<arch> (UIKit), linked with
+// -framework UIKit.
 
 import Foundation
 import UIKit

@@ -13,6 +13,7 @@
 #include "QDLines.h"
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CarbonCore/MacMemory.h>
+#include <elfcalls.h>
 #include <stdint.h>
 #include <sys/mman.h>
 #include <stdlib.h>
@@ -1565,7 +1566,7 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 
 // ---------------------------------------------------------------- GWorld update
 
-enum { kReallocPix = 1L << 0, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
+enum { kReallocPix = 1L << 20, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
 
 // True when the two color tables hold the same colors in the same entries.
 static Boolean sameColors(CTabHandle a, CTabHandle b)
@@ -1777,13 +1778,27 @@ uint64_t QDNow(void)
 	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
 }
 
+extern struct elf_calls *_elfcalls;
+
+// Whether nothing was written into the pixels of the port since the last look, which the system can tell without reading them
+// (memory_written of elfcalls.h); false when something was or it cannot tell.
+static Boolean portPixelsNotWritten(const struct QDPort *p)
+{
+	return _elfcalls != NULL && _elfcalls->memory_written != NULL && _elfcalls->memory_written(p->pixels, p->length) == 0;
+}
+
 // Whether the pixels of a window port are as they were at the last periodic flush that found them changed (flushShadow). When they
 // are, flushing them again shows the same, so it is not done. Otherwise the pixels are kept, to compare with next time.
+// The pixels are compared only when they may have been written since the last look: a whole screen of them, for each window, at
+// every pass of the event loop is what an emulated program that waits for its input would otherwise spend most of its time on.
+// The look comes before the comparison, so that a write made during it counts for the next one.
 static Boolean portPixelsUnchanged(struct QDPort *p)
 {
 	if (p->pixels == NULL || p->length == 0)
 		return false;
 	if (p->flushShadowValid && p->flushShadow != NULL && p->flushShadowLength == p->length) {
+		if (portPixelsNotWritten(p))
+			return true;
 		const uint32_t *a = (const uint32_t *) p->pixels, *b = (const uint32_t *) p->flushShadow;
 		size_t words = p->length / 4, i = 0;
 		if ((((uintptr_t) a | (uintptr_t) b | p->length) & 3) == 0) {

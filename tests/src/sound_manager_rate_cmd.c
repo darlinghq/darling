@@ -5,7 +5,9 @@
 // getAmpCmd reads it back as a short; getRateCmd answers the rate of the channel's sampled sound as a Fixed
 // relative to 22254.5 Hz, rateCmd sets it for the sound that is playing (Inside Macintosh: Sound, "Using Sound Commands to Change the
 // Pitch"). A sound played at twice the rate lasts half as long, and a rate of 0 stops it until a rate is set again. Run it with no
-// sound server (PULSE_SERVER=/nonexistent) so that the null output paces the channel; with a device it is skipped. Build for i386.
+// sound server (PULSE_SERVER=/nonexistent) so that the null output paces the channel; with a device it is skipped.
+// rateMultiplierCmd (Sound Manager 3.1) multiplies the rate of every sampled sound of the channel, the next ones included, and
+// getRateMultiplierCmd reads the factor back (1.0 until set); a factor that is not positive is refused. Build for i386.
 #include <stdio.h>
 
 #if __LP64__
@@ -26,7 +28,7 @@ int main(void)
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 }; // documented, but not in the public header
+enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 }; // documented, but not in the public header (rateMultiplierCmd and getRateMultiplierCmd are)
 
 extern void _SndSetNullOutputWhenUnavailable(int enable);
 
@@ -116,6 +118,24 @@ int main(void)
 	fast = playUntilIdle(chan, 2);
 	CHECK(normal > 1700 && normal < 3500);
 	CHECK(fast > 700 && fast < normal * 0.75);
+
+	// the rate multiplier: 1.0 until set, read back as set, applied to the next sound (which then plays in about half the time)
+	{
+		SInt32 factor = 0;
+		SndCommand get = { getRateMultiplierCmd, 0, (SInt32) (intptr_t) &factor };
+		SndCommand set = { rateMultiplierCmd, 0, 0x00020000 };
+		SndCommand bad = { rateMultiplierCmd, 0, 0 };
+		double doubled;
+		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00010000);
+		CHECK(SndDoImmediate(chan, &bad) == paramErr);
+		CHECK(SndDoImmediate(chan, &set) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00020000);
+		doubled = playUntilIdle(chan, 0);
+		CHECK(doubled > 700 && doubled < normal * 0.75);
+		set.param2 = 0x00010000;
+		CHECK(SndDoImmediate(chan, &set) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && factor == 0x00010000);
+	}
 	CHECK(SndDisposeChannel(chan, 0) == noErr);
 	if (g_failures == 0)
 		printf("PASS\n");

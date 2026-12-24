@@ -55,6 +55,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 #include "cfm_pkg4_carbon.inc"
 #include "cfm_pkg5_carbon.inc"
 #include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");

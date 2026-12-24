@@ -7,6 +7,7 @@
 #include "cfm_pkg4.h"
 #include "cfm_pkg5.h"
 #include "cfm_pkg6.h"
+#include "cfm_pkg7.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -544,8 +545,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DiskEject", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "DriveStatus", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "SetTagBuffer", cfm_tb_no_error },
-	{ "InterfaceLib", "DMRegisterNotifyProc", cfm_tb_no_error },
-	{ "DisplayLib", "DMRegisterNotifyProc", cfm_tb_no_error },
 	/* the machine is not shut down, restarted or reconfigured by a program */
 	{ "InterfaceLib", "ShutDwnPower", nothing_to_do },
 	{ "InterfaceLib", "ShutDwnStart", nothing_to_do },
@@ -765,6 +764,7 @@ static const struct cfm_bridge_routine routines[] = {
 #include "cfm_pkg5_rows.inc"
 	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
 #include "cfm_pkg6_rows.inc"
+#include "cfm_pkg7_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
