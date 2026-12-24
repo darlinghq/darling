@@ -94,6 +94,16 @@ add_framework(UIKitCore
         src/UIDynamicBehaviors.m
         src/UIFieldBehavior.m
         src/UIMotionEffect.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UIAccessibilityConstants.m
+        src/UIAccessibility.m
+        src/UIAccessibilityElements.m
+        src/UILargeContentViewer.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
