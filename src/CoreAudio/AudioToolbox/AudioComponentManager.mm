@@ -75,8 +75,7 @@ static bool isString(CFStringRef str)
 	return true;
 }
 
-// CFStringGetCStringPtr returns NULL for many strings.
-static bool copyString(CFStringRef str, std::vector<char>& out)
+bool copyString(CFStringRef str, std::vector<char>& out)
 {
 	out.resize(CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8) + 1);
 	return CFStringGetCString(str, out.data(), out.size(), kCFStringEncodingUTF8);
