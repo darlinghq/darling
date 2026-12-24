@@ -1,0 +1,244 @@
+--- a/gcc/config/darwin.cc
++++ b/gcc/config/darwin.cc
+@@ -237,6 +237,8 @@
+ #define SECTION_NO_ANCHOR SECTION_MACH_DEP
+ 
+ 
++static bool darwin_cfstring_utf16_data_p (const_tree);
++
+ /* Implement TARGET_ASM_INIT_SECTIONS.  */
+ 
+ void
+@@ -1319,8 +1321,11 @@
+ 	  bool for_asan = (flag_sanitize & SANITIZE_ADDRESS)
+ 			   && asan_protect_global (const_cast<tree> (decl));
+ 	  /* When we are generating code for sanitized strings, the string
+-	     internal symbols are made visible in the object.  */
+-	  buf = xasprintf ("*%c.str.%s", for_asan ? 'l' : 'L', &name[3]);
++	     internal symbols are made visible in the object.  So are the
++	     UTF-16 characters of constant CFStrings: the linker splits
++	     __TEXT,__ustring into strings at its symbols.  */
++	  bool visible = for_asan || darwin_cfstring_utf16_data_p (decl);
++	  buf = xasprintf ("*%c.str.%s", visible ? 'l' : 'L', &name[3]);
+ 	}
+       else
+ 	/* Lets identify anchored constants with a different prefix, for the
+@@ -1408,6 +1413,20 @@
+ darwin_mergeable_string_section (tree exp,
+ 				 unsigned HOST_WIDE_INT align)
+ {
++  /* The UTF-16 characters of a constant CFString go to __TEXT,__ustring,
++     where the linker expects NUL-terminated UTF-16 strings.  A string with
++     an embedded U+0000 would be split there, so it stays in __const.  */
++  if (darwin_cfstring_utf16_data_p (exp))
++    {
++      const unsigned char *p
++	= (const unsigned char *) TREE_STRING_POINTER (exp);
++      int units = TREE_STRING_LENGTH (exp) / 2;
++      for (int i = 0; i < units - 1; i++)
++	if (p[2 * i] == 0 && p[2 * i + 1] == 0)
++	  return readonly_data_section;
++      return darwin_sections[ustring_section];
++    }
++
+   /* Darwin's ld expects to see non-writable string literals in the .cstring
+      section.  Later versions of ld check and complain when CFStrings are
+      enabled.  Therefore we shall force the strings into .cstring since we
+@@ -3723,6 +3742,9 @@
+ static GTY(()) tree pccfstring_type_node = NULL_TREE;
+ static GTY(()) tree pcint_type_node = NULL_TREE;
+ static GTY(()) tree pcchar_type_node = NULL_TREE;
++/* Element type of the UTF-16 character arrays of constant CFStrings.  It
++   is a distinct type so that section selection can recognize them.  */
++static GTY(()) tree cfstring_utf16_char_type_node = NULL_TREE;
+ 
+ static enum built_in_function darwin_builtin_cfstring;
+ 
+@@ -3779,6 +3801,9 @@
+   pcchar_type_node = build_pointer_type
+ 		   (build_qualified_type (char_type_node, TYPE_QUAL_CONST));
+ 
++  cfstring_utf16_char_type_node
++    = build_distinct_type_copy (short_unsigned_type_node);
++
+   cfstring_type_node = (*lang_hooks.types.make_type) (RECORD_TYPE);
+ 
+   /* Have to build backwards for finish struct.  */
+@@ -3882,6 +3907,124 @@
+ 		      len1));
+ }
+ 
++/* Return true if EXP is the UTF-16 character array of a constant
++   CFString.  */
++
++static bool
++darwin_cfstring_utf16_data_p (const_tree exp)
++{
++  return (cfstring_utf16_char_type_node
++	  && TREE_CODE (exp) == STRING_CST
++	  && TREE_CODE (TREE_TYPE (exp)) == ARRAY_TYPE
++	  && TREE_TYPE (TREE_TYPE (exp)) == cfstring_utf16_char_type_node);
++}
++
++/* Decode the LEN bytes at S as UTF-8 and store the UTF-16 code units in
++   OUT, which has room for LEN units.  Return the number of units, or -1
++   if S is not well-formed UTF-8 (truncated or overlong sequences,
++   surrogate code points, or values above U+10FFFF).  */
++
++static int
++darwin_utf8_to_utf16 (const unsigned char *s, int len, unsigned *out)
++{
++  int n = 0;
++  int i = 0;
++
++  while (i < len)
++    {
++      unsigned c = s[i];
++      unsigned min;
++      int extra;
++
++      if (c < 0x80)
++	{
++	  out[n++] = c;
++	  i++;
++	  continue;
++	}
++      else if (c >= 0xc2 && c <= 0xdf)
++	extra = 1, min = 0x80, c &= 0x1f;
++      else if (c >= 0xe0 && c <= 0xef)
++	extra = 2, min = 0x800, c &= 0x0f;
++      else if (c >= 0xf0 && c <= 0xf4)
++	extra = 3, min = 0x10000, c &= 0x07;
++      else
++	return -1;
++
++      if (len - i <= extra)
++	return -1;
++      for (int k = 1; k <= extra; k++)
++	{
++	  if ((s[i + k] & 0xc0) != 0x80)
++	    return -1;
++	  c = (c << 6) | (s[i + k] & 0x3f);
++	}
++      if (c < min || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff))
++	return -1;
++      i += extra + 1;
++
++      if (c >= 0x10000)
++	{
++	  c -= 0x10000;
++	  out[n++] = 0xd800 | (c >> 10);
++	  out[n++] = 0xdc00 | (c & 0x3ff);
++	}
++      else
++	out[n++] = c;
++    }
++
++  return n;
++}
++
++/* If the LENGTH bytes of the CFString literal STR are not all ASCII but
++   form valid UTF-8, return a new STRING_CST with the string as
++   NUL-terminated UTF-16 in target byte order and set *UNITS to the number
++   of UTF-16 code units without the terminator.  Otherwise return
++   NULL_TREE: the literal is stored as 8-bit characters.  */
++
++static tree
++darwin_build_cfstring_utf16 (tree str, int length, int *units)
++{
++  const unsigned char *s = (const unsigned char *) TREE_STRING_POINTER (str);
++  int i;
++
++  for (i = 0; i < length; i++)
++    if (s[i] >= 0x80)
++      break;
++  if (i == length)
++    return NULL_TREE;
++
++  unsigned *buf = XNEWVEC (unsigned, length + 1);
++  int n = darwin_utf8_to_utf16 (s, length, buf);
++  if (n < 0)
++    {
++      XDELETEVEC (buf);
++      return NULL_TREE;
++    }
++  buf[n] = 0;
++
++  char *bytes = XNEWVEC (char, 2 * (n + 1));
++  for (i = 0; i <= n; i++)
++    {
++      unsigned char hi = buf[i] >> 8, lo = buf[i] & 0xff;
++      bytes[2 * i] = BYTES_BIG_ENDIAN ? hi : lo;
++      bytes[2 * i + 1] = BYTES_BIG_ENDIAN ? lo : hi;
++    }
++
++  tree ustr = build_string (2 * (n + 1), bytes);
++  XDELETEVEC (bytes);
++  XDELETEVEC (buf);
++
++  TREE_TYPE (ustr) = build_array_type (cfstring_utf16_char_type_node,
++				       build_index_type (build_int_cst (sizetype, n)));
++  TREE_CONSTANT (ustr) = 1;
++  TREE_READONLY (ustr) = 1;
++  TREE_STATIC (ustr) = 1;
++
++  *units = n;
++  return ustr;
++}
++
+ tree
+ darwin_build_constant_cfstring (tree str)
+ {
+@@ -3915,8 +4058,13 @@
+       tree var, constructor, field;
+       vec<constructor_elt, va_gc> *v = NULL;
+       int length = TREE_STRING_LENGTH (str) - 1;
++      /* Literals with non-ASCII characters in valid UTF-8 are stored as
++	 UTF-16, like Apple's compilers do; CoreFoundation reads them
++	 according to the Unicode flag in the info word.  */
++      int units = length;
++      tree ustr = darwin_build_cfstring_utf16 (str, length, &units);
+ 
+-      if (darwin_warn_nonportable_cfstrings)
++      if (darwin_warn_nonportable_cfstrings && !ustr)
+ 	{
+ 	  const char *s = TREE_STRING_POINTER (str);
+ 	  int l = 0;
+@@ -3942,15 +4090,17 @@
+       /* flags */
+       field = DECL_CHAIN (field);
+       CONSTRUCTOR_APPEND_ELT(v, NULL_TREE,
+-			     build_int_cst (TREE_TYPE (field), 0x000007c8));
++			     build_int_cst (TREE_TYPE (field),
++					    ustr ? 0x000007d0 : 0x000007c8));
+       /* string *. */
+       field = DECL_CHAIN (field);
+       CONSTRUCTOR_APPEND_ELT(v, NULL_TREE,
+-			     build1 (ADDR_EXPR, TREE_TYPE (field), str));
+-      /* length */
++			     build1 (ADDR_EXPR, TREE_TYPE (field),
++				     ustr ? ustr : str));
++      /* length, in UTF-16 code units for a UTF-16 string.  */
+       field = DECL_CHAIN (field);
+       CONSTRUCTOR_APPEND_ELT(v, NULL_TREE,
+-			     build_int_cst (TREE_TYPE (field), length));
++			     build_int_cst (TREE_TYPE (field), units));
+ 
+       constructor = build_constructor (ccfstring_type_node, v);
+       TREE_READONLY (constructor) = true;
+--- a/gcc/config/darwin-sections.def
++++ b/gcc/config/darwin-sections.def
+@@ -90,8 +90,12 @@
+ DEF_SECTION (literal16_section, SECTION_MERGE, ".literal16", 0)
+ /* Unlike constant NSStrings, constant CFStrings do not live  in the
+    __OBJC segment since they may also occur in pure C  or C++ programs.  */
+-DEF_SECTION (cfstring_constant_object_section, 0, 
++DEF_SECTION (cfstring_constant_object_section, 0,
+ 	     ".section __DATA, __cfstring", 0)
++/* The UTF-16 character data of constant CFStrings that are not plain
++   ASCII.  The linker coalesces identical NUL-terminated UTF-16 strings
++   in this section.  */
++DEF_SECTION (ustring_section, 0, ".section __TEXT,__ustring", 0)
+ 
+ /* Module init, term, constructors & destructors.  */
+ DEF_SECTION (mod_init_section, 0, ".mod_init_func", 0)

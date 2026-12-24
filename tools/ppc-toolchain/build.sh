@@ -87,21 +87,40 @@ stage_cctools() {
 	done
 }
 
-# Unpacks the verified tarball once; the stages share the tree because none of them builds in it.
+# The digest of the patches in patches/, which are applied to the GCC sources in name order.
+patches_digest() {
+	local f
+	for f in "$here"/patches/*.patch; do
+		if [[ -e $f ]]; then printf '%s %s\n' "$(sha256sum <"$f" | cut -c1-64)" "${f##*/}"; fi
+	done | sha256sum | cut -c1-64
+}
+
+# Unpacks the verified tarball once and applies the patches; the stages share the tree because none of them builds
+# in it. A tree patched with other patches is not reused.
 extract_gcc() {
-	local tar src=$WORK/src/gcc-$GCC_VERSION
+	local tar src=$WORK/src/gcc-$GCC_VERSION f digest
 	tar=$(gcc_tarball)
 	[[ -e $tar ]] || die "run the fetch stage first: $tar missing"
 	verify_gcc_tarball "$tar" || die "checksum mismatch for $tar"
+	digest=$(patches_digest)
 	if [[ ! -e $src/.extracted ]]; then
+		[[ ! -e $src ]] || die "$src exists but its extraction did not finish; inspect it and remove it yourself"
 		mkdir -p "$WORK/src"
 		tar -xf "$tar" -C "$WORK/src"
+		for f in "$here"/patches/*.patch; do
+			[[ -e $f ]] || continue
+			echo "gcc: applying ${f##*/}"
+			patch -d "$src" -p1 --forward --batch <"$f" || die "${f##*/} does not apply to gcc-$GCC_VERSION"
+		done
+		echo "$digest" >"$src/.patches"
 		touch "$src/.extracted"
 	fi
+	[[ $(cat "$src/.patches" 2>/dev/null) == "$digest" ]] ||
+		die "$src was patched with other patches than tools/ppc-toolchain/patches; remove it and run again"
 }
 
 stage_gcc_stage1() {
-	need_tools tar xz make gcc g++
+	need_tools tar xz make gcc g++ sha256sum cut patch
 	need_resources gcc-stage1 3000
 	[[ -x $PREFIX/bin/$TARGET-as && -x $PREFIX/bin/$TARGET-ld ]] || die "run the cctools stage first: $PREFIX/bin/$TARGET-{as,ld} missing"
 	local libdir libgcc src=$WORK/src/gcc-$GCC_VERSION bld=$WORK/gcc-stage1-build
@@ -208,7 +227,7 @@ stage_sysroot() {
 # sysroot. No libobjc: Darling has objc4. The directory name carries a digest of every input, so a changed
 # configuration never reuses a stale build tree.
 stage_gcc_final() {
-	need_tools tar xz make gcc g++ sha256sum cut
+	need_tools tar xz make gcc g++ sha256sum cut patch
 	need_resources gcc-final 6000
 	local t=$PREFIX/bin/$TARGET src=$WORK/src/gcc-$GCC_VERSION bld id tflags ldflags args overrides digest
 	[[ -x $t-as && -x $t-ld ]] || die "run the cctools stage first: $t-{as,ld} missing"
@@ -240,7 +259,7 @@ stage_gcc_final() {
 		ac_cv_func___cxa_thread_atexit=no ac_cv_func__aligned_malloc=no ac_cv_func__wfopen=no ac_cv_func_finite=no)
 	export "${overrides[@]}"
 	digest=$(sysroot_digest) || die "cannot digest $SYSROOT"
-	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "${overrides[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" | sha256sum | cut -c1-12)
+	id=$(printf '%s\n' "$tflags" "$ldflags" "${args[@]}" "${overrides[@]}" "$digest" "$(sha256sum <"$repo/cmake/ppc/darling-gcc-compat.h")" "$(patches_digest)" | sha256sum | cut -c1-12)
 	bld=$WORK/gcc-final-build-$id
 	mkdir -p "$bld"
 	cd "$bld"

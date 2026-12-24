@@ -12,6 +12,8 @@
 # Run it in the guest (DARLING_EMU_GUESTS has ppc): `darling shell <output>` logs and prints "hello from ppc, 42", then
 # "PASS", and exits with 0. <output>-attributedstring (attributedstring.m, which also builds for the other architectures) checks
 # that the string of a mutable attributed string stays valid while it changes, and prints a line for each check and "PASS".
+# <output>-cfstring-unicode (cfstring-unicode.m, which also builds for the other architectures) checks CFSTR and @"" literals
+# with characters that are not ASCII (stored as UTF-16 by a toolchain with tools/ppc-toolchain's patch), and prints "PASS".
 set -e
 B=$(realpath "$1")
 TC=$2
@@ -46,3 +48,4 @@ build() {
 }
 build "$HERE/hello.m" "$OUT"
 build "$HERE/attributedstring.m" "$OUT-attributedstring"
+build "$HERE/cfstring-unicode.m" "$OUT-cfstring-unicode"

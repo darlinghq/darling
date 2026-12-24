@@ -137,7 +137,7 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ~/ppc-toolchain
-        key: ppc-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.tc.outputs.inputs }}-${{ hashFiles('tools/ppc-toolchain/build.sh', 'tools/ppc-toolchain/versions.env') }}
+        key: ppc-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.tc.outputs.inputs }}-${{ hashFiles('tools/ppc-toolchain/build.sh', 'tools/ppc-toolchain/versions.env', 'tools/ppc-toolchain/patches/*.patch') }}
 
     - name: Build the toolchain
       if: steps.cache.outputs.cache-hit != 'true'

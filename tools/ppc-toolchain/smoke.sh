@@ -6,7 +6,8 @@
 #
 # Both: the expected tools exist, a ppc object assembles and links into a dylib, and lipo, otool and nm read it back.
 # The final toolchain also compiles hello files in C, C++, Objective-C and Objective-C++, links an executable and
-# dylibs, checks the install names, the symbols the GCC runtime imports and the layout, and the manifest.
+# dylibs, checks the install names, the symbols the GCC runtime imports, the layout, UTF-16 constant CFStrings and the
+# manifest.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -55,7 +56,7 @@ expect_ppc() { # file
 }
 
 check_final() {
-	local lib=$PREFIX/$TARGET/lib gcc_lib=$PREFIX/lib/gcc/$TARGET/$GCC_VERSION f dirs actual unlisted stale
+	local lib=$PREFIX/$TARGET/lib gcc_lib=$PREFIX/lib/gcc/$TARGET/$GCC_VERSION f dirs actual unlisted stale words
 	local allow=$here/undefined-symbols.allow
 	for f in "libexec/gcc/$TARGET/$GCC_VERSION/cc1obj" "libexec/gcc/$TARGET/$GCC_VERSION/cc1objplus" "bin/$TARGET-g++" "bin/$TARGET-strip"; do
 		[[ -x $PREFIX/$f ]] || fail "missing $PREFIX/$f"
@@ -139,6 +140,18 @@ SRC
 	"$t-g++" -dynamiclib -Wl,-undefined,dynamic_lookup -o "$tmp/libcount.dylib" "$tmp/hello.cc"
 	expect_ppc "$tmp/libcount.dylib"
 	expect_dependency "$tmp/libcount.dylib" @executable_path/libstdc++.6.dylib
+
+	# a constant CFString with characters that are not ASCII is UTF-16 in __TEXT,__ustring (big-endian, NUL-terminated),
+	# with the Unicode flag and its length in UTF-16 units; an ASCII one stays 8-bit (patches/gcc-darwin-cfstring-utf16.patch)
+	printf '%s\n' 'const void *a = __builtin___CFStringMakeConstantString("ascii");' \
+		'const void *u = __builtin___CFStringMakeConstantString("caf\xc3\xa9 \xe6\x97\xa5\xf0\x9f\x98\x80");' >"$tmp/cfstr.c"
+	"$t-gcc" -Wall -c -o "$tmp/cfstr.o" "$tmp/cfstr.c"
+	"$t-gcc" -dynamiclib -Wl,-undefined,dynamic_lookup -o "$tmp/libcfstr.dylib" "$tmp/cfstr.o"
+	words=$("$t-otool" -s __TEXT __ustring "$tmp/libcfstr.dylib" | sed -n 's/^[0-9a-f]*[[:space:]]//p' | tr -d ' \n')
+	[[ $words == 00630061006600e9002065e5d83dde000000* ]] || fail "no UTF-16 constant CFString in __ustring: '$words'"
+	words=$("$t-otool" -s __DATA __cfstring "$tmp/libcfstr.dylib" | sed -n 's/^[0-9a-f]*[[:space:]]//p' | tr -d '\n')
+	grep -Eq '000007d0 [0-9a-f]{8} 00000008' <<<"$words" || fail "no UTF-16 CFString of 8 units in __cfstring: '$words'"
+	grep -Eq '000007c8 [0-9a-f]{8} 00000005' <<<"$words" || fail "no 8-bit CFString of 5 characters in __cfstring: '$words'"
 
 	# the manifest still describes the installed files
 	grep -E '^[0-9a-f]{64}  ' "$PREFIX/manifest.txt" | (cd "$PREFIX" && sha256sum --quiet -c -) || fail "the files no longer match $PREFIX/manifest.txt"

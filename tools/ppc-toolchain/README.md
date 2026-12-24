@@ -4,7 +4,7 @@
 (`powerpc-apple-darwin8-*`) and links it with Darling's own ld64. This directory builds that
 toolchain from source, so CI does not need a prebuilt one.
 
-Provenance: own scripts; GNU GCC and the cctools-port submodule (`src/external/cctools-port`) are
+Provenance: own scripts and patches; GNU GCC and the cctools-port submodule (`src/external/cctools-port`) are
 the only inputs. No Apple code or binaries.
 
 ## Stages
@@ -16,7 +16,7 @@ tools/ppc-toolchain/smoke.sh
 
 | Stage        | Does                                                                                       |
 |--------------|--------------------------------------------------------------------------------------------|
-| `fetch`      | downloads `gcc-$GCC_VERSION.tar.xz` and checks its sha256 and sha512 against `versions.env` |
+| `fetch`      | downloads `gcc-$GCC_VERSION.tar.xz` and checks its sha256 and sha512 against `versions.env` (the GCC stages unpack it and apply `patches/*.patch`) |
 | `cctools`    | builds `libobjc2 libstuff libmacho ar as misc otool ld64` from the pinned cctools-port      |
 | `gcc-stage1` | builds a C-only GCC and a static `libgcc.a` against that assembler and linker; the final stages do not use it, it is the smallest proof of the first two |
 | `sysroot`    | copies the in-tree SDK headers and `cmake/ppc/include` into `$PREFIX/sysroot` and adds stub `libSystem.B.dylib`, `crt1.o`, `dylib1.o`, `bundle1.o` |
@@ -29,8 +29,25 @@ out with `--recursive`, as some of their files are links into submodules of thei
 `test-guards.sh` runs the negative tests of the guards, the stage prerequisites and the checksum. `smoke.sh` checks
 the final toolchain (`smoke.sh stage1` the stage 1 output): C, C++ (`<vector>`), Objective-C and Objective-C++
 hello files compile, an executable and dylibs link, `otool` shows the install names, the layout has exactly one
-`include/c++/<version>`, the files match the manifest, and `nm -u` of the two GCC runtime dylibs stays within
-`undefined-symbols.allow`.
+`include/c++/<version>`, the files match the manifest, `nm -u` of the two GCC runtime dylibs stays within
+`undefined-symbols.allow`, and a CFString literal that is not ASCII is stored as UTF-16 (see Patches).
+
+## Patches
+
+The GCC stages apply `patches/*.patch` in name order to the unpacked sources. The tree records which patches it has,
+and a stage refuses a tree that was patched with others (remove it and run again); the `gcc-final` build directory
+name includes the patches' digest.
+
+- `gcc-darwin-cfstring-utf16.patch`: a constant CFString literal (`CFSTR("...")`, and `@"..."` with
+  `-fconstant-cfstrings`, the default) whose characters are not all ASCII is stored the way Apple's compilers store
+  it: as NUL-terminated UTF-16 in the target's byte order in `__TEXT,__ustring`, with the Unicode flag (`0x7d0`
+  instead of `0x7c8`) in the CFString's info word and the length counted in UTF-16 units. Unpatched GCC stores the
+  UTF-8 bytes as an 8-bit string, which CoreFoundation reads as other characters (`â€œ` for a curly quote). A
+  literal that is not valid UTF-8 is still stored as 8-bit bytes, with GCC's "non-ASCII character in CFString
+  literal" warning; valid UTF-8 no longer warns. The UTF-16 data gets linker-visible `l` labels, so that ld64 splits
+  `__ustring` into one atom per string (it coalesces CFStrings by the atom they point to). A string with an embedded
+  U+0000 goes to `__TEXT,__const` instead, as ld64 would split it in two. `cmake/darling_ppc.cmake` warns at
+  configure time when `DARLING_PPC_TOOLCHAIN` lacks this, and `smoke.sh` checks it.
 
 ## The stub libSystem
 

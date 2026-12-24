@@ -62,6 +62,21 @@ get_filename_component(DARLING_PPC_GCC_INCLUDE "${DARLING_PPC_GCC_INCLUDE}" ABSO
 execute_process(COMMAND "${DARLING_PPC_GCC}" -print-libgcc-file-name
 	OUTPUT_VARIABLE DARLING_PPC_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 
+# A constant CFString literal (CFSTR, @"") with characters that are not ASCII has to be stored as UTF-16, as Apple's
+# compilers do. A GCC without tools/ppc-toolchain/patches/gcc-darwin-cfstring-utf16.patch stores its UTF-8 bytes as an
+# 8-bit string, which reads back as other characters. The slice still builds and works then, except for such literals,
+# so this is only a warning.
+set(_darling_ppc_cfstring_check "${CMAKE_BINARY_DIR}/CMakeFiles/ppc-cfstring-utf16.c")
+file(WRITE "${_darling_ppc_cfstring_check}"
+	"const void *s = __builtin___CFStringMakeConstantString(\"\\xc3\\xa9\");\n")
+execute_process(COMMAND "${DARLING_PPC_GCC}" -S -w -o - "${_darling_ppc_cfstring_check}"
+	OUTPUT_VARIABLE _darling_ppc_cfstring_asm ERROR_QUIET)
+if (NOT _darling_ppc_cfstring_asm MATCHES "__ustring")
+	message(WARNING "The ppc toolchain in DARLING_PPC_TOOLCHAIN stores constant CFStrings that are not ASCII as 8-bit "
+		"strings of their UTF-8 bytes, so they show the wrong characters in the ppc slice. Use a toolchain built with "
+		"tools/ppc-toolchain/patches/gcc-darwin-cfstring-utf16.patch (see tools/ppc-toolchain/README.md).")
+endif ()
+
 # The ppc compiles are custom commands, which RULE_LAUNCH_COMPILE does not reach, so ccache is put in front of them here.
 set(DARLING_PPC_LAUNCHER "")
 if (CCACHE_PROGRAM AND NOT DARLING_NO_CCACHE)
