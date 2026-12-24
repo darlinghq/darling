@@ -133,6 +133,9 @@ struct classic_alias_ops {
 	bool (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
 	/* the application stored a window definition function of its own in windowDefProc (own), or the one the window was made with again */
 	void (*set_own_definition)(void *window, bool own);
+	/* the application wrote the port rectangle of the window's port into the storage, which is now in Darling's window record (was and now:
+	   top, left, bottom, right) */
+	void (*port_rect_changed)(void *window, const int16_t *was, const int16_t *now);
 };
 void classic_alias_set_ops(const struct classic_alias_ops *ops);
 void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */

@@ -214,3 +214,141 @@
         type: INTEGER
     dispatcher: QuickTime
     selector: 0x00F6
+
+# Time bases and their callback events (Inside Macintosh: QuickTime, chapter 2, "Time Base Functions" and "Time Base Callback Functions").
+# The selectors from here on are those of the 68K inline definitions of the public QuickTime 6.0 interfaces' Movies.h, which keep the numbers
+# of the earlier interfaces. A TimeBase and a QTCallBack are references that only the Movie Toolbox reads, like a Movie.
+- struct:
+    name: TimeBaseRecord
+    members:
+      - name: data
+        type: LONGINT[1]
+    size: 4
+
+- typedef:
+    name: TimeBase
+    type: TimeBaseRecord*
+
+- struct:
+    name: CallBackRecord
+    members:
+      - name: data
+        type: LONGINT[1]
+    size: 4
+
+- typedef:
+    name: QTCallBack
+    type: CallBackRecord*
+
+- funptr:
+    name: QTCallBackUPP
+    args:
+      - name: cb
+        type: QTCallBack
+      - name: refCon
+        type: LONGINT
+
+- function:
+    name: GetMovieTimeBase
+    return: TimeBase
+    args:
+      - name: movie
+        type: Movie
+    dispatcher: QuickTime
+    selector: 0x0012
+
+- function:
+    name: GetTimeBaseTime
+    return: TimeValue
+    args:
+      - name: tb
+        type: TimeBase
+      - name: s
+        type: TimeScale
+      - name: tr
+        type: TimeRecord*
+    dispatcher: QuickTime
+    selector: 0x00A6
+
+- function:
+    name: GetTimeBaseRate
+    return: Fixed
+    args:
+      - name: tb
+        type: TimeBase
+    dispatcher: QuickTime
+    selector: 0x00A9
+
+- function:
+    name: ConvertTimeScale
+    args:
+      - name: inout
+        type: TimeRecord*
+      - name: newScale
+        type: TimeScale
+    dispatcher: QuickTime
+    selector: 0x00B7
+
+- function:
+    name: CallMeWhen
+    return: OSErr
+    args:
+      - name: cb
+        type: QTCallBack
+      - name: callBackProc
+        type: QTCallBackUPP
+      - name: refCon
+        type: LONGINT
+      - name: param1
+        type: LONGINT
+      - name: param2
+        type: LONGINT
+      - name: param3
+        type: LONGINT
+    dispatcher: QuickTime
+    selector: 0x00B8
+
+- function:
+    name: CancelCallBack
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00B9
+
+- function:
+    name: NewCallBack
+    return: QTCallBack
+    args:
+      - name: tb
+        type: TimeBase
+      - name: cbType
+        type: INTEGER
+    dispatcher: QuickTime
+    selector: 0x00EB
+
+- function:
+    name: DisposeCallBack
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00EC
+
+- function:
+    name: GetCallBackType
+    return: INTEGER
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00ED
+
+- function:
+    name: GetCallBackTimeBase
+    return: TimeBase
+    args:
+      - name: cb
+        type: QTCallBack
+    dispatcher: QuickTime
+    selector: 0x00EE

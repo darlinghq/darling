@@ -65,6 +65,7 @@ UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
 @property (nonatomic, readonly) CGRect applicationFrame;
 - (nullable CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)selector;
 @end
+
 typedef NS_ENUM(NSInteger, UIScreenOverscanCompensation) {
 	UIScreenOverscanCompensationScale = 0,
 	UIScreenOverscanCompensationInsetBounds = 1,

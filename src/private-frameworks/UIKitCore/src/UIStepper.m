@@ -20,6 +20,7 @@
  * autorepeat they keep doing so while held. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 static const CGSize stepperSize = { 94, 32 };
 static const CGSize stepperIntrinsicSize = { 93, 32 };
@@ -51,6 +52,8 @@ static const CGSize stepperIntrinsicSize = { 93, 32 };
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _stepperInit];
+	if (self != nil)
+		UINibDecodeStepper(self, coder);
 	return self;
 }
 

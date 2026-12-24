@@ -1,6 +1,7 @@
 #import "UIKitPrivate.h"
 #import "UIButtonPrivate.h"
 #import <Foundation/NSValue.h>
+#import "UIKitNibCoding.h"
 
 @implementation UIButton {
 	NSMutableDictionary<NSNumber *, UIImage *> *_uiImages;
@@ -27,6 +28,8 @@
 		_uiTitleColors = [[NSMutableDictionary alloc] init];
 		_uiImages = [[NSMutableDictionary alloc] init];
 	}
+	if (self != nil)
+		UINibDecodeButton(self, coder);
 	return self;
 }
 

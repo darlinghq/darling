@@ -12,6 +12,8 @@ file(GLOB UIKIT_SWIFT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/*.swift")
 add_darling_swift_object(UIKit
 	SOURCES ${UIKIT_SWIFT_SOURCES}
 	MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols
+	# iOSSupport's own directory: a macOS build that finds a UIKit module takes its UIKit code paths.
+	MODULE_SUBDIR iOSSupport
 	FLAGS -Xcc -fmodule-map-file=${uikit_overlays}/shims/overlay-shims.modulemap
 		-F "${uikit_sdk_ios_frameworks}"
 		-import-underlying-module -enable-library-evolution -module-link-name swiftUIKit

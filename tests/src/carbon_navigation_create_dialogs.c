@@ -62,9 +62,13 @@ static void reset(void)
 	g_action = kNavUserActionNone;
 }
 
+// The dialogs that browse files are first asked for the size of the program's area (kNavCBCustomize)
 static void checkEvents(void)
 {
-	CHECK(g_eventCount == 3 && g_events[0] == kNavCBStart && g_events[1] == kNavCBUserAction && g_events[2] == kNavCBTerminate);
+	int first = g_events[0] == kNavCBCustomize;
+
+	CHECK(g_eventCount == 3 + first && g_events[first] == kNavCBStart && g_events[first + 1] == kNavCBUserAction
+		&& g_events[first + 2] == kNavCBTerminate);
 }
 
 // Runs an application modal dialog, which is over when the call returns
