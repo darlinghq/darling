@@ -72,42 +72,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, readonly) id sender;
 @end
 
-@protocol UIResponderStandardEditActions <NSObject>
-@optional
-- (void)cut:(nullable id)sender;
-- (void)copy:(nullable id)sender;
-- (void)paste:(nullable id)sender;
-- (void)pasteAndMatchStyle:(nullable id)sender;
-- (void)pasteAndGo:(nullable id)sender;
-- (void)pasteAndSearch:(nullable id)sender;
-- (void)newFromPasteboard:(nullable id)sender;
-- (void)select:(nullable id)sender;
-- (void)selectAll:(nullable id)sender;
-- (void)delete:(nullable id)sender;
-- (void)makeTextWritingDirectionLeftToRight:(nullable id)sender;
-- (void)makeTextWritingDirectionRightToLeft:(nullable id)sender;
-- (void)toggleBoldface:(nullable id)sender;
-- (void)toggleItalics:(nullable id)sender;
-- (void)toggleUnderline:(nullable id)sender;
-- (void)increaseSize:(nullable id)sender;
-- (void)decreaseSize:(nullable id)sender;
-- (void)alignLeft:(nullable id)sender;
-- (void)alignCenter:(nullable id)sender;
-- (void)alignJustified:(nullable id)sender;
-- (void)alignRight:(nullable id)sender;
-- (void)find:(nullable id)sender;
-- (void)findAndReplace:(nullable id)sender;
-- (void)findNext:(nullable id)sender;
-- (void)findPrevious:(nullable id)sender;
-- (void)useSelectionForFind:(nullable id)sender;
-- (void)print:(nullable id)sender;
-- (void)rename:(nullable id)sender;
-- (void)duplicate:(nullable id)sender;
-- (void)move:(nullable id)sender;
-- (void)export:(nullable id)sender;
-- (void)toggleSidebar:(nullable id)sender;
-@end
-
 @protocol UILayoutGuideAspectFitting <NSObject>
 /* Width over height. */
 @property (nonatomic) CGFloat aspectRatio;
@@ -127,10 +91,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface UIDeferredMenuElement (UIKitRemainder)
 + (instancetype)elementUsingFocusWithIdentifier:(UIDeferredMenuElementIdentifier)identifier shouldCacheItems:(BOOL)shouldCacheItems;
 @property (nonatomic, readonly, copy) UIDeferredMenuElementIdentifier identifier;
-@end
-
-@interface UIFont (UIKitRemainder)
-+ (UIFont *)systemFontOfSize:(CGFloat)fontSize weight:(UIFontWeight)weight width:(UIFontWidth)width;
 @end
 
 @interface UIButton (UIKitRemainder)
@@ -156,18 +116,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options completion:(nullable UISymbolEffectCompletion)completionHandler;
 @end
 
-@interface UIVibrancyEffect (UIKitRemainder)
-+ (UIVibrancyEffect *)effectForBlurEffect:(UIBlurEffect *)blurEffect style:(UIVibrancyEffectStyle)style;
-@end
-
 @interface UIAction (UIKitRemainder)
 + (instancetype)captureTextFromCameraActionForResponder:(UIResponder *)responder identifier:(nullable UIActionIdentifier)identifier;
-@end
-
-@interface UIImageAsset (UIKitRemainder) <NSSecureCoding>
-- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration;
-- (void)registerImage:(UIImage *)image withConfiguration:(UIImageConfiguration *)configuration;
-- (void)unregisterImageWithConfiguration:(UIImageConfiguration *)configuration;
 @end
 
 @interface UIToolTipConfiguration (UIKitRemainder)

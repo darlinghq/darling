@@ -347,16 +347,6 @@ static void finishSymbolEffect(UISymbolEffectCompletion completion)
 
 @end
 
-@implementation UIVibrancyEffect (UIKitRemainder)
-
-/* Vibrancy does not vary with the style. */
-+ (UIVibrancyEffect *)effectForBlurEffect:(UIBlurEffect *)blurEffect style:(UIVibrancyEffectStyle)style
-{
-	return [self effectForBlurEffect:blurEffect];
-}
-
-@end
-
 @implementation UIAction (UIKitRemainder)
 
 /* A Mac has no camera text capture to offer: the action is disabled. */
@@ -366,42 +356,6 @@ static void finishSymbolEffect(UISymbolEffectCompletion completion)
 	                                 handler:^(UIAction *sender) {}];
 	[action setAttributes:UIMenuElementAttributesDisabled];
 	return action;
-}
-
-@end
-
-@implementation UIImageAsset (UIKitRemainder)
-
-+ (BOOL)supportsSecureCoding { return YES; }
-
-/* Registered images are not archived: UIImage has no coding yet. */
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-	return [self init];
-}
-
-static UITraitCollection *traitsOf(UIImageConfiguration *configuration)
-{
-	return [configuration traitCollection] ?: [UITraitCollection traitCollectionWithTraitsFromCollections:@[]];
-}
-
-- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration
-{
-	return [self imageWithTraitCollection:[configuration traitCollection] ?: [UITraitCollection currentTraitCollection]];
-}
-
-- (void)registerImage:(UIImage *)image withConfiguration:(UIImageConfiguration *)configuration
-{
-	[self registerImage:image withTraitCollection:traitsOf(configuration)];
-}
-
-- (void)unregisterImageWithConfiguration:(UIImageConfiguration *)configuration
-{
-	[self unregisterImageWithTraitCollection:traitsOf(configuration)];
 }
 
 @end

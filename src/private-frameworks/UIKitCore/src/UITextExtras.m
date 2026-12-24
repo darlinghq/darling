@@ -344,18 +344,3 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 
 #pragma mark - Fonts
 
-@implementation UIFont (UIFontWidth)
-
-+ (UIFont *)systemFontOfSize:(CGFloat)fontSize weight:(CGFloat)weight width:(CGFloat)width
-{
-	UIFont *font = [UIFont systemFontOfSize:fontSize weight:weight];
-	if (width == 0)
-		return font;
-	UIFontDescriptorSymbolicTraits traits = [[font fontDescriptor] symbolicTraits]
-		| (width > 0 ? UIFontDescriptorTraitExpanded : UIFontDescriptorTraitCondensed);
-	UIFontDescriptor *descriptor = (UIFontDescriptor *)[[font fontDescriptor] fontDescriptorWithSymbolicTraits:traits];
-	UIFont *wide = descriptor != nil ? [UIFont fontWithDescriptor:descriptor size:fontSize] : nil;
-	return wide ?: font;
-}
-
-@end

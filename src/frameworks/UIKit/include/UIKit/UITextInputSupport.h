@@ -121,6 +121,15 @@ UIKIT_EXTERN NSString *const UITextInputTextFontKey;
 - (void)rename:(nullable id)sender;
 - (void)export:(nullable id)sender;
 - (void)print:(nullable id)sender;
+- (void)pasteAndMatchStyle:(nullable id)sender;
+- (void)pasteAndGo:(nullable id)sender;
+- (void)pasteAndSearch:(nullable id)sender;
+- (void)newFromPasteboard:(nullable id)sender;
+- (void)alignLeft:(nullable id)sender;
+- (void)alignCenter:(nullable id)sender;
+- (void)alignJustified:(nullable id)sender;
+- (void)alignRight:(nullable id)sender;
+- (void)toggleSidebar:(nullable id)sender;
 @end
 
 @class UIInputViewController;
