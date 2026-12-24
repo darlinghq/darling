@@ -16,6 +16,9 @@ find_package(fmt CONFIG REQUIRED)
 # Keep imported include directories in their native compiler search order.
 set(CMAKE_NO_SYSTEM_FROM_IMPORTED ON)
 add_subdirectory("${DYNARMIC_SOURCE_DIR}" dynarmic EXCLUDE_FROM_ALL)
+# The top-level CMakeLists.txt drops -DNDEBUG to keep assertions. Dynarmic's assertions do not depend on it; what
+# NDEBUG turns off there is an IR verification pass that runs on every block it translates.
+target_compile_definitions(dynarmic PRIVATE NDEBUG)
 
 add_library(darling-dynarmic SHARED darling_dynarmic.cpp)
 target_compile_features(darling-dynarmic PRIVATE cxx_std_20)
