@@ -305,6 +305,8 @@ static UITableView *tableOf(UIView *view)
 	CGRect bounds = [self bounds];
 	[_backgroundView setFrame:bounds];
 	[_selectedBackgroundView setFrame:bounds];
+	_UIKitLayoutBackground(self);
+	[self _updateConfigurationIfNeeded];
 	CGFloat right = bounds.size.width;
 	if (_accessoryView != nil) {
 		CGSize size = [_accessoryView bounds].size;
@@ -364,8 +366,6 @@ static UITableView *tableOf(UIView *view)
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
 	UITableView *table = tableOf(self);
-	[self _updateConfigurationIfNeeded];
-	_UIKitLayoutBackground(self);
 	UIView *accessory = _accessoryLabel;
 	if (accessory != nil && _accessoryType >= UITableViewCellAccessoryDetailDisclosureButton
 	    && _accessoryType != UITableViewCellAccessoryCheckmark
