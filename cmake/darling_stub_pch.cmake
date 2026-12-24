@@ -1,8 +1,9 @@
-# A precompiled Foundation header for the generated stub classes of the frameworks.
+# A precompiled Foundation header for the Objective-C sources of the frameworks.
 #
 # Thousands of sources in frameworks/ and private-frameworks/ hold a placeholder class that does nothing
 # but forward messages, and compiling one is mostly parsing the Foundation headers that its own header
-# includes. Those sources, and only those, are compiled with Foundation precompiled.
+# includes. The same goes for many small sources that are not such a stub. Sources that import all of
+# Foundation anyway, and only those, are compiled with Foundation precompiled.
 #
 # The precompiled headers are kept in a directory (stub-pch/Foundation.h.gch) with one file for each
 # slice, with and without ARC. A compile reads "-include stub-pch/Foundation.h" and clang picks the file
@@ -11,7 +12,7 @@
 set(DARLING_STUB_PCH_DIR "${CMAKE_BINARY_DIR}/stub-pch")
 set(DARLING_STUB_PCH_HEADER "${DARLING_STUB_PCH_DIR}/Foundation.h")
 
-option(DARLING_STUB_PCH "Precompile the Foundation headers for the generated stub classes" ON)
+option(DARLING_STUB_PCH "Precompile the Foundation headers for the frameworks' sources that import them" ON)
 
 # darling_add_stub_pch(): defines the precompiled headers. Call it where the compiler flags and include
 # directories are those of the frameworks, before add_framework() is used.
@@ -69,30 +70,35 @@ function(darling_add_stub_pch)
 	add_custom_target(darling_stub_pch DEPENDS ${pch_files})
 endfunction()
 
-# darling_use_stub_pch(<target> <source>...): compiles the stub classes among the sources of the target
+# darling_use_stub_pch(<target> <source>...): compiles the sources of the target that import Foundation
 # with the precompiled header. Call it in the directory of the target. The work is deferred to the end of
-# that directory, when all the options of the target are known.
+# the top directory, when all the options of the target and of the libraries it links are known (a library
+# defined after the target can add a macro, as Metal does).
+#
+# A directory that sets DARLING_PCH_STUBS_ONLY has it used for the generated stub classes only.
 function(darling_use_stub_pch target)
 	if (NOT TARGET darling_stub_pch)
 		return()
 	endif ()
-	cmake_language(EVAL CODE "cmake_language(DEFER CALL _darling_apply_stub_pch [[${target}]] [[${ARGN}]])")
+	cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [[${CMAKE_SOURCE_DIR}]] CALL _darling_apply_stub_pch
+		[[${target}]] [[${ARGN}]] [[${CMAKE_CURRENT_SOURCE_DIR}]] [[${DARLING_PCH_STUBS_ONLY}]])")
 endfunction()
 
 # clang takes a precompiled header out of a directory only if the compile has the same language options
 # and no macros that the header was not made with. A target or directory that adds any gets no
 # precompiled header. ARC is the exception, there is a header for it.
-function(_darling_stub_pch_suits target result)
+function(_darling_stub_pch_suits target directory result)
 	set(${result} FALSE PARENT_SCOPE)
 
 	get_property(base_definitions GLOBAL PROPERTY _DARLING_STUB_PCH_DEFINITIONS)
 	get_property(base_options GLOBAL PROPERTY _DARLING_STUB_PCH_OPTIONS)
 	get_property(base_flags GLOBAL PROPERTY _DARLING_STUB_PCH_FLAGS)
-	get_directory_property(definitions COMPILE_DEFINITIONS)
-	get_directory_property(options COMPILE_OPTIONS)
+	get_directory_property(definitions DIRECTORY "${directory}" COMPILE_DEFINITIONS)
+	get_directory_property(options DIRECTORY "${directory}" COMPILE_OPTIONS)
+	get_directory_property(c_flags DIRECTORY "${directory}" DEFINITION CMAKE_C_FLAGS)
 	list(REMOVE_ITEM options -fobjc-arc)
 	if (NOT "${definitions}" STREQUAL "${base_definitions}" OR NOT "${options}" STREQUAL "${base_options}"
-			OR NOT "${CMAKE_C_FLAGS}" STREQUAL "${base_flags}")
+			OR NOT "${c_flags}" STREQUAL "${base_flags}")
 		return()
 	endif ()
 
@@ -132,8 +138,49 @@ function(_darling_stub_pch_suits target result)
 	set(${result} TRUE PARENT_SCOPE)
 endfunction()
 
-function(_darling_apply_stub_pch target sources)
-	_darling_stub_pch_suits(${target} suits)
+# Whether the file has an #import or #include of an umbrella header that brings in all of Foundation.
+function(_darling_imports_foundation path result)
+	file(STRINGS "${path}" umbrella LIMIT_COUNT 1
+		REGEX "^[ \t]*#[ \t]*(import|include)[ \t]*<(Foundation/Foundation|Cocoa/Cocoa|AppKit/AppKit)\\.h>")
+	if (umbrella)
+		set(${result} TRUE PARENT_SCOPE)
+	else ()
+		set(${result} FALSE PARENT_SCOPE)
+	endif ()
+endfunction()
+
+# Whether compiling the file reads all of Foundation, itself or in the project's headers that it imports, up
+# to <depth> levels of them. Then precompiling Foundation makes nothing new visible to it.
+function(_darling_file_uses_foundation path include_dir depth result)
+	set(key "_DARLING_USES_FOUNDATION_${depth}_${include_dir}_${path}")
+	get_property(found GLOBAL PROPERTY "${key}")
+	if ("${found}" STREQUAL "")
+		_darling_imports_foundation("${path}" found)
+		if (NOT found AND depth GREATER 0)
+			math(EXPR next "${depth} - 1")
+			get_filename_component(directory "${path}" DIRECTORY)
+			file(STRINGS "${path}" imports REGEX "^[ \t]*#[ \t]*(import|include)[ \t]*[\"<][^\">]+[\">]")
+			foreach (line IN LISTS imports)
+				string(REGEX REPLACE "^[^\"<]*[\"<]([^\">]+)[\">].*" "\\1" header "${line}")
+				foreach (root "${directory}" "${include_dir}" "${DARLING_TOP_DIRECTORY}/framework-include"
+						"${DARLING_TOP_DIRECTORY}/framework-private-include")
+					if (EXISTS "${root}/${header}" AND NOT IS_DIRECTORY "${root}/${header}")
+						_darling_file_uses_foundation("${root}/${header}" "${include_dir}" ${next} found)
+						break()
+					endif ()
+				endforeach ()
+				if (found)
+					break()
+				endif ()
+			endforeach ()
+		endif ()
+		set_property(GLOBAL PROPERTY "${key}" "${found}")
+	endif ()
+	set(${result} ${found} PARENT_SCOPE)
+endfunction()
+
+function(_darling_apply_stub_pch target sources directory stubs_only)
+	_darling_stub_pch_suits(${target} "${directory}" suits)
 	if (NOT suits)
 		return()
 	endif ()
@@ -143,17 +190,26 @@ function(_darling_apply_stub_pch target sources)
 		if (NOT source MATCHES "\\.m$")
 			continue()
 		endif ()
-		get_filename_component(path "${source}" ABSOLUTE)
+		get_filename_component(path "${source}" ABSOLUTE BASE_DIR "${directory}")
 		if (NOT EXISTS "${path}")
 			continue()
 		endif ()
-		# The header of such a class includes Foundation, so nothing new becomes visible to it.
-		file(STRINGS "${path}" stub REGEX "DarlingStubForwardInvocation" LIMIT_COUNT 1)
-		if (NOT stub)
+		# A stub class's header imports Foundation.
+		file(STRINGS "${path}" uses_foundation REGEX "DarlingStubForwardInvocation" LIMIT_COUNT 1)
+		if (NOT uses_foundation AND NOT stubs_only)
+			_darling_file_uses_foundation("${path}" "${directory}/include" 3 uses_foundation)
+		endif ()
+		if (NOT uses_foundation)
+			continue()
+		endif ()
+		# The header would not suit a source that has flags of its own.
+		get_source_file_property(flags "${path}" TARGET_DIRECTORY ${target} COMPILE_FLAGS)
+		get_source_file_property(definitions "${path}" TARGET_DIRECTORY ${target} COMPILE_DEFINITIONS)
+		if (flags MATCHES "(^| )-(D|U|O|std=)" OR definitions)
 			continue()
 		endif ()
 		# Not COMPILE_FLAGS: the ppc slice takes those too, and it is compiled with GCC.
-		set_property(SOURCE "${path}" APPEND PROPERTY COMPILE_OPTIONS -include "${DARLING_STUB_PCH_HEADER}")
+		set_property(SOURCE "${path}" TARGET_DIRECTORY ${target} APPEND PROPERTY COMPILE_OPTIONS -include "${CMAKE_BINARY_DIR}/stub-pch/Foundation.h")
 		set(used TRUE)
 	endforeach ()
 
