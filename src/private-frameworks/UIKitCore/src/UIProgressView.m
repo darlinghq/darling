@@ -20,6 +20,7 @@
  * supply. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 static void *progressContext = &progressContext;
 
@@ -50,6 +51,8 @@ static void *progressContext = &progressContext;
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _progressInit];
+	if (self != nil)
+		UINibDecodeProgressView(self, coder);
 	return self;
 }
 

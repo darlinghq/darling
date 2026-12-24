@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* Bar items, the navigation item and the bar appearance objects. */
-#import "UIKitPrivate.h"
+#import "UIKitBarsPrivate.h"
 
 @implementation UIBarItem {
 	BOOL _disabled;
@@ -94,17 +94,17 @@
 	return self;
 }
 
-/* Symbol images are not available, so system items are shown as text. */
+/* The titles stand in where there is no symbol for a system item. */
 - (instancetype)initWithBarButtonSystemItem:(UIBarButtonSystemItem)item target:(id)target action:(SEL)action
 {
 	static NSString *const titles[] = {
 		@"Done", @"Cancel", @"Edit", @"Save", @"+", nil, nil, @"Compose", @"Reply", @"Share",
 		@"Organize", @"Bookmarks", @"Search", @"Refresh", @"Stop", @"Camera", @"Delete", @"Play",
-		@"Pause", @"Rewind", @"Forward", @"Undo", @"Redo", nil, @"Close",
+		@"Pause", @"Rewind", @"Forward", @"Undo", @"Redo", nil, @"Close", @"Writing Tools",
 	};
 	if ((self = [self init])) {
 		_systemItem = item;
-		if (item >= 0 && item <= UIBarButtonSystemItemClose)
+		if (item >= 0 && item <= UIBarButtonSystemItemWritingTools)
 			[self setTitle:titles[item]];
 		if (item == UIBarButtonSystemItemDone || item == UIBarButtonSystemItemSave)
 			_style = UIBarButtonItemStyleDone;
@@ -150,24 +150,47 @@
 - (BOOL)_isFlexibleSpace { return _systemItem == UIBarButtonSystemItemFlexibleSpace; }
 - (CGFloat)_spaceWidth { return _systemItem == UIBarButtonSystemItemFixedSpace ? _width : -1; }
 - (UIView *)_view { return _shownView; }
+- (NSInteger)_systemItem { return _systemItem; }
+- (void)_setSystemItem:(NSInteger)item { _systemItem = item; }
 
 - (void)_fire
 {
-	if (_action != NULL)
-		[[UIApplication sharedApplication] sendAction:_action to:_target from:self forEvent:nil];
+	[self _activateFromView:_shownView];
+}
+
+- (void)_addBadgeTo:(UIView *)view
+{
+	UIBarButtonItemBadge *badge = [self badge];
+	if (badge == nil)
+		return;
+	UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+	[label setText:[badge stringValue]];
+	[label setFont:[badge font] ?: [UIFont boldSystemFontOfSize:11]];
+	[label setTextColor:[badge foregroundColor]];
+	[label setTextAlignment:NSTextAlignmentCenter];
+	[label setBackgroundColor:[badge backgroundColor]];
+	/* An indicator badge is a dot. */
+	CGFloat height = [[badge stringValue] length] > 0 ? 16 : 8;
+	CGFloat width = [[badge stringValue] length] > 0
+	                ? MAX(ceil([label sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) + 8, height) : height;
+	[label setFrame:CGRectMake([view bounds].size.width - width, 0, width, height)];
+	[[label layer] setCornerRadius:height / 2];
+	[label setClipsToBounds:YES];
+	[view addSubview:label];
 }
 
 - (UIView *)_makeView
 {
-	if ([self _isFlexibleSpace] || _systemItem == UIBarButtonSystemItemFixedSpace)
+	if ([self _isFlexibleSpace] || _systemItem == UIBarButtonSystemItemFixedSpace || [self isHidden])
 		return nil;
 	UIView *view = _customView;
 	if (view == nil) {
 		UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
 		CGFloat width = 0;
-		if ([self image] != nil) {
-			[button setImage:[self image] forState:UIControlStateNormal];
-			width = [[self image] size].width + 16;
+		UIImage *image = [self image] ?: [self _systemImage];
+		if (image != nil) {
+			[button setImage:image forState:UIControlStateNormal];
+			width = [image size].width + 16;
 		} else {
 			[button setTitle:[self title] forState:UIControlStateNormal];
 			if (_style == UIBarButtonItemStyleDone)
@@ -185,7 +208,17 @@
 		}
 		[button setEnabled:[self isEnabled]];
 		[button addTarget:self action:@selector(_fire) forControlEvents:UIControlEventTouchUpInside];
-		[button setFrame:CGRectMake(0, 0, _width > 0 ? _width : MAX(width, 32), 32)];
+		[button setSelected:[self isSelected]];
+		width = _width > 0 ? _width : MAX(width, 32);
+		/* Room for the widest title the item may take. */
+		for (NSString *title in [self possibleTitles]) {
+			UILabel *measure = [[UILabel alloc] initWithFrame:CGRectZero];
+			[measure setFont:[[button titleLabel] font]];
+			[measure setText:title];
+			width = MAX(width, ceil([measure sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) + 16);
+		}
+		[button setFrame:CGRectMake(0, 0, width, 32)];
+		[self _addBadgeTo:button];
 		view = button;
 	}
 	_shownView = view;
@@ -328,62 +361,4 @@
 - (UINavigationBarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
 - (void)setScrollEdgeAppearance:(UINavigationBarAppearance *)appearance { _scrollEdge = [appearance copy]; }
 
-@end
-
-@implementation UIBarAppearance {
-@protected
-	UIColor *_backgroundColor;
-	UIImage *_backgroundImage;
-	UIColor *_shadowColor;
-	UIImage *_shadowImage;
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-	UIBarAppearance *copy = [[[self class] allocWithZone:zone] init];
-	copy->_backgroundColor = _backgroundColor;
-	copy->_backgroundImage = _backgroundImage;
-	copy->_shadowColor = _shadowColor;
-	copy->_shadowImage = _shadowImage;
-	return copy;
-}
-
-- (void)configureWithDefaultBackground { _backgroundColor = nil; _backgroundImage = nil; }
-- (void)configureWithOpaqueBackground { _backgroundColor = [UIColor whiteColor]; _backgroundImage = nil; }
-- (void)configureWithTransparentBackground { _backgroundColor = [UIColor clearColor]; _backgroundImage = nil; }
-- (UIColor *)backgroundColor { return _backgroundColor; }
-- (void)setBackgroundColor:(UIColor *)color { _backgroundColor = [color copy]; }
-- (UIImage *)backgroundImage { return _backgroundImage; }
-- (void)setBackgroundImage:(UIImage *)image { _backgroundImage = image; }
-- (UIColor *)shadowColor { return _shadowColor; }
-- (void)setShadowColor:(UIColor *)color { _shadowColor = [color copy]; }
-- (UIImage *)shadowImage { return _shadowImage; }
-- (void)setShadowImage:(UIImage *)image { _shadowImage = image; }
-
-@end
-
-@implementation UINavigationBarAppearance {
-	NSDictionary *_titleAttributes;
-	NSDictionary *_largeAttributes;
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-	UINavigationBarAppearance *copy = [super copyWithZone:zone];
-	copy->_titleAttributes = _titleAttributes;
-	copy->_largeAttributes = _largeAttributes;
-	return copy;
-}
-
-- (NSDictionary *)titleTextAttributes { return _titleAttributes ?: @{}; }
-- (void)setTitleTextAttributes:(NSDictionary *)attributes { _titleAttributes = [attributes copy]; }
-- (NSDictionary *)largeTitleTextAttributes { return _largeAttributes ?: @{}; }
-- (void)setLargeTitleTextAttributes:(NSDictionary *)attributes { _largeAttributes = [attributes copy]; }
-
-@end
-
-@implementation UIToolbarAppearance
-@end
-
-@implementation UITabBarAppearance
 @end

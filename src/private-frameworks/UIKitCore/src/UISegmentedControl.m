@@ -20,7 +20,11 @@
  * a tap selects a segment and sends Value Changed. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import <AppKit/NSAttributedString.h>
 #import <objc/runtime.h>
+
+/* The attribute keys are the ones AppKit and UIKit share. */
+#import "UIKitNibCoding.h"
 
 @interface DarlingUISegment : NSObject {
 	@public
@@ -60,6 +64,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _segmentedInit];
+	if (self != nil)
+		UINibDecodeSegmentedControl(self, coder);
 	return self;
 }
 
