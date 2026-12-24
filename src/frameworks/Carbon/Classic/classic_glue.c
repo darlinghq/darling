@@ -73,11 +73,14 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_DEF_PROC = 126, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_PORT_RECT = 16, RECORD_GRAF_PORT = 108, RECORD_WINDOW_KIND = 108,
+	RECORD_DEF_PROC = 126, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
 /* kind, def_proc and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
 /* made_def_proc is windowDefProc as the window was made (the handle of the definition of its window definition ID) */
-static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, made_def_proc, ref_con; uint8_t bits[14]; bool held; } *aliases;
+/* port is the GrafPort part of the storage as it was last copied (portBits is kept in bits) */
+static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, made_def_proc, ref_con; uint8_t bits[14]; bool held;
+	uint8_t port[RECORD_GRAF_PORT]; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -121,6 +124,32 @@ static void copy_record(struct alias *a)
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 	if (!a->held)
 		memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
+	memcpy(a->port, a->storage, sizeof a->port);
+}
+
+/* The GrafPort at the start of the storage is the window's port (Inside Macintosh: Imaging With QuickDraw, "GrafPort"; Macintosh Toolbox
+   Essentials, "The Window Record"): a field of it that the program wrote since the last copy (thePort^.grafProcs, a pen location, a
+   region handle, the port rectangle) is written into Darling's window record, where QuickDraw reads it. portBits is not among them: a
+   BitMap stored there is SetPortBits (below). Returns whether the port rectangle changed, with the rectangle it was in old_rect. */
+static bool take_port_fields(struct alias *a, uint8_t old_rect[8])
+{
+	const uint8_t *now = a->storage;
+	uint8_t *window = a->window;
+	bool rect = false;
+	unsigned i;
+
+	memcpy(old_rect, a->port + RECORD_PORT_RECT, 8);
+	for (i = 0; i < RECORD_GRAF_PORT; i++) {
+		if (i >= RECORD_PORT_BITS && i < RECORD_PORT_BITS + sizeof a->bits)
+			continue;
+		if (now[i] != a->port[i]) {
+			window[i] = now[i];
+			if (i >= RECORD_PORT_RECT && i < RECORD_PORT_RECT + 8)
+				rect = true;
+		}
+	}
+	memcpy(a->port, now, sizeof a->port);
+	return rect;
 }
 
 void classic_alias_set_ops(const struct classic_alias_ops *ops)
@@ -198,6 +227,32 @@ void *classic_alias_window(const void *storage)
 	return window;
 }
 
+/* The storage of a window is the window for every call that takes a pointer, and so is the portBits field in it: a program names the BitMap of
+   its window's port as w^.portBits (Inside Macintosh: Imaging With QuickDraw, "CopyBits": the destination of a copy into the current port is
+   its portBits), and Darling's QuickDraw knows the port by the portBits of Darling's window record. Without that a copy into the window was
+   one into a plain BitMap: not clipped to the port's regions, not through the port's bits procedure, not recorded into an open picture.
+   A BitMap that the program stored into the field and the window has not taken (held) is the program's own and stays as it is. */
+void *classic_alias_pointer(const void *host)
+{
+	void *found = NULL;
+	unsigned i;
+
+	pthread_mutex_lock(&alias_lock);
+	for (i = 0; i < classic_alias_count; i++) {
+		if (aliases[i].storage == host) {
+			found = aliases[i].window;
+			break;
+		}
+		if ((const uint8_t *)aliases[i].storage + RECORD_PORT_BITS == (const uint8_t *)host) {
+			if (!aliases[i].held)
+				found = (uint8_t *)aliases[i].window + RECORD_PORT_BITS;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&alias_lock);
+	return found;
+}
+
 void *classic_alias_storage(const void *window)
 {
 	void *storage;
@@ -220,11 +275,15 @@ void classic_alias_sync(void)
 
 void classic_alias_before(void)
 {
-	unsigned i;
+	/* the windows whose port rectangle the application wrote: told after the lock is released, as resizing a window can call back into the
+	   table (the window list observer names windows by their storage) */
+	struct { void *window; int16_t was[4], now[4]; } moved[FIRST_ALIASES];
+	unsigned i, nmoved = 0;
 
 	pthread_mutex_lock(&alias_lock);
 	for (i = 0; alias_ops && i < classic_alias_count; i++) {
 		struct alias *a = &aliases[i];
+		uint8_t old_rect[8];
 		uint16_t kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
 		uint32_t def_proc = classic_get32((const uint8_t *)a->storage + RECORD_DEF_PROC);
 		uint32_t ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
@@ -244,6 +303,17 @@ void classic_alias_before(void)
 		a->kind = kind;
 		a->def_proc = def_proc;
 		a->ref_con = ref_con;
+		if (take_port_fields(a, old_rect) && alias_ops->port_rect_changed && nmoved < FIRST_ALIASES) {
+			const uint8_t *r = (const uint8_t *)a->storage + RECORD_PORT_RECT;
+			unsigned k;
+
+			moved[nmoved].window = a->window;
+			for (k = 0; k < 4; k++) {
+				moved[nmoved].was[k] = (int16_t)classic_get16(old_rect + 2 * k);
+				moved[nmoved].now[k] = (int16_t)classic_get16(r + 2 * k);
+			}
+			nmoved++;
+		}
 		/* portBits is where the window's port draws: a BitMap that the program stores there (a program that draws a glyph or a shape off screen
 		   does, with no call) is what SetPortBits makes, and the window's own BitMap stored back is the window's again (Inside Macintosh:
 		   Imaging With QuickDraw, GrafPort, SetPortBits) */
@@ -259,4 +329,6 @@ void classic_alias_before(void)
 		}
 	}
 	pthread_mutex_unlock(&alias_lock);
+	for (i = 0; i < nmoved; i++)
+		alias_ops->port_rect_changed(moved[i].window, moved[i].was, moved[i].now);
 }
