@@ -275,6 +275,10 @@
 {
 	NSString *className = [coder decodeObjectForKey:@"UIClassName"];
 	NSString *originalName = [coder decodeObjectForKey:@"UIOriginalClassName"];
+	/* A placeholder with a class (the File's Owner of a scene's view nib)
+	 * still stands for the object given when the nib is instantiated. */
+	if ([originalName isEqualToString:@"UIProxyObject"])
+		return [[UINibPlaceholder alloc] initWithCoder:coder];
 	Class cls = className != nil ? NSClassFromString(className) : Nil;
 	if (cls == Nil) {
 		NSLog(@"Unknown class %@ in Interface Builder file.", className);
