@@ -54,6 +54,7 @@ typedef UIAccessibilityNavigationStyle (^AXNavigationStyleReturnBlock)(void);
 typedef UIAccessibilityContainerType (^AXContainerTypeReturnBlock)(void);
 typedef UIAccessibilityTextualContext _Nullable (^AXTextualContextReturnBlock)(void);
 typedef NSArray<UIAccessibilityCustomAction *> *_Nullable (^AXCustomActionsReturnBlock)(void);
+typedef id<UITextInput> _Nullable (^AXUITextInputReturnBlock)(void);
 
 /* The informal protocol every object answers.  A block property, where set,
  * takes precedence over the plain value of the same name. */
@@ -161,6 +162,11 @@ typedef NSArray<UIAccessibilityCustomAction *> *_Nullable (^AXCustomActionsRetur
 
 @interface NSObject (UIAccessibilityTextOperations)
 @property (nullable, nonatomic, weak) id<UITextInput> accessibilityTextInputResponder;
+@property (nullable, nonatomic, copy) AXUITextInputReturnBlock accessibilityTextInputResponderBlock;
+@end
+
+@interface NSObject (UIAccessibilityHeaders)
+@property (nullable, nonatomic, copy) AXArrayReturnBlock accessibilityHeaderElementsBlock;
 @end
 
 UIKIT_EXTERN id _Nullable UIAccessibilityFocusedElement(UIAccessibilityAssistiveTechnologyIdentifier _Nullable assistiveTechnologyIdentifier);

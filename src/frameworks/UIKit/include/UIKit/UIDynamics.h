@@ -25,7 +25,7 @@
 #import <UIKit/UIView.h>
 #import <UIKit/UIGeometry.h>
 
-@class UIBezierPath, UIDynamicAnimator, UIDynamicBehavior, UIFieldBehavior, UIRegion, UICollectionViewLayout;
+@class UIBezierPath, UIDynamicAnimator, UIDynamicBehavior, UIFieldBehavior, UIRegion, UICollectionViewLayout, UICollectionViewLayoutAttributes;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -78,6 +78,9 @@ typedef NS_ENUM(NSUInteger, UIDynamicItemCollisionBoundsType) {
 @property (nonatomic, readonly, copy) NSArray<__kindof UIDynamicBehavior *> *behaviors;
 - (NSArray<id<UIDynamicItem>> *)itemsInRect:(CGRect)rect;
 - (void)updateItemUsingCurrentState:(id<UIDynamicItem>)item;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForCellAtIndexPath:(NSIndexPath *)indexPath;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForSupplementaryViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath;
+- (nullable UICollectionViewLayoutAttributes *)layoutAttributesForDecorationViewOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath;
 @property (nonatomic, readonly, getter=isRunning) BOOL running;
 @property (nonatomic, readonly) NSTimeInterval elapsedTime;
 @property (nullable, nonatomic, weak) id<UIDynamicAnimatorDelegate> delegate;
@@ -132,7 +135,31 @@ typedef NS_ENUM(NSInteger, UIAttachmentBehaviorType) {
 	UIAttachmentBehaviorTypeAnchor,
 };
 
+typedef struct {
+	CGFloat minimum;
+	CGFloat maximum;
+} UIFloatRange;
+
+UIKIT_EXTERN const UIFloatRange UIFloatRangeZero;
+UIKIT_EXTERN const UIFloatRange UIFloatRangeInfinite;
+UIKIT_EXTERN BOOL UIFloatRangeIsInfinite(UIFloatRange range);
+
+UIKIT_STATIC_INLINE UIFloatRange UIFloatRangeMake(CGFloat minimum, CGFloat maximum) {
+	UIFloatRange range = {minimum, maximum};
+	return range;
+}
+
+UIKIT_STATIC_INLINE BOOL UIFloatRangeIsEqualToRange(UIFloatRange range, UIFloatRange otherRange) {
+	return range.minimum == otherRange.minimum && range.maximum == otherRange.maximum;
+}
+
 @interface UIAttachmentBehavior : UIDynamicBehavior
++ (instancetype)slidingAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2 attachmentAnchor:(CGPoint)point axisOfTranslation:(CGVector)axis;
++ (instancetype)slidingAttachmentWithItem:(id<UIDynamicItem>)item attachmentAnchor:(CGPoint)point axisOfTranslation:(CGVector)axis;
++ (instancetype)limitAttachmentWithItem:(id<UIDynamicItem>)item1 offsetFromCenter:(UIOffset)offset1 attachedToItem:(id<UIDynamicItem>)item2 offsetFromCenter:(UIOffset)offset2;
++ (instancetype)fixedAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2 attachmentAnchor:(CGPoint)point;
++ (instancetype)pinAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2 attachmentAnchor:(CGPoint)point;
+@property (nonatomic) UIFloatRange attachmentRange;
 - (instancetype)initWithItem:(id<UIDynamicItem>)item attachedToAnchor:(CGPoint)point;
 - (instancetype)initWithItem:(id<UIDynamicItem>)item offsetFromCenter:(UIOffset)offset attachedToAnchor:(CGPoint)point;
 - (instancetype)initWithItem:(id<UIDynamicItem>)item attachedToItem:(id<UIDynamicItem>)other;

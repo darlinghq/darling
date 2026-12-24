@@ -402,7 +402,35 @@ ITEM_LIST_METHODS
 
 @end
 
+const UIFloatRange UIFloatRangeZero = {0, 0};
+/* GUESS: the infinite range is bounded by infinities. */
+const UIFloatRange UIFloatRangeInfinite = {-INFINITY, INFINITY};
+
+BOOL UIFloatRangeIsInfinite(UIFloatRange range)
+{
+	return isinf(range.minimum) && isinf(range.maximum);
+}
+
+typedef NS_ENUM(NSInteger, _UIAttachmentKind) {
+	_UIAttachmentKindRod,
+	_UIAttachmentKindLimit,
+	_UIAttachmentKindSliding,
+	_UIAttachmentKindFixed,
+};
+
+static CGFloat itemAngle(id<UIDynamicItem> item)
+{
+	CGAffineTransform t = [item transform];
+	return atan2(t.b, t.a);
+}
+
 @implementation UIAttachmentBehavior {
+	_UIAttachmentKind _kind;
+	CGVector _axis;
+	UIFloatRange _range;
+	/* Where the second item (or the first, alone) started, and its turn. */
+	CGVector _rest;
+	CGFloat _restAngle;
 	id<UIDynamicItem> _first;
 	id<UIDynamicItem> _second;
 	UIOffset _firstOffset;
@@ -419,6 +447,7 @@ ITEM_LIST_METHODS
 {
 	if ((self = [super init])) {
 		_first = item;
+		_range = UIFloatRangeInfinite;
 		_firstOffset = offset;
 		_anchor = point;
 		CGPoint center = [item center];
@@ -437,6 +466,7 @@ ITEM_LIST_METHODS
 {
 	if ((self = [super init])) {
 		_first = item1;
+		_range = UIFloatRangeInfinite;
 		_second = item2;
 		_firstOffset = offset1;
 		_secondOffset = offset2;
@@ -452,6 +482,125 @@ ITEM_LIST_METHODS
 {
 	return [self initWithItem:item offsetFromCenter:(UIOffset){0, 0} attachedToItem:other
 	         offsetFromCenter:(UIOffset){0, 0}];
+}
+
+static CGVector unitVector(CGVector v)
+{
+	CGFloat length = hypot(v.dx, v.dy);
+	return length > 0 ? UIVectorMake(v.dx / length, v.dy / length) : UIVectorMake(1, 0);
+}
+
+/* A pin holds the point of each item that lies at the anchor on that point. */
++ (instancetype)pinAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2 attachmentAnchor:(CGPoint)point
+{
+	CGPoint a = [item1 center], b = [item2 center];
+	UIAttachmentBehavior *attachment =
+		[[self alloc] initWithItem:item1 offsetFromCenter:(UIOffset){point.x - a.x, point.y - a.y}
+		            attachedToItem:item2 offsetFromCenter:(UIOffset){point.x - b.x, point.y - b.y}];
+	attachment->_anchor = point;
+	attachment->_length = 0;
+	return attachment;
+}
+
++ (instancetype)fixedAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2 attachmentAnchor:(CGPoint)point
+{
+	UIAttachmentBehavior *attachment = [self pinAttachmentWithItem:item1 attachedToItem:item2 attachmentAnchor:point];
+	attachment->_kind = _UIAttachmentKindFixed;
+	attachment->_restAngle = itemAngle(item2) - itemAngle(item1);
+	return attachment;
+}
+
++ (instancetype)limitAttachmentWithItem:(id<UIDynamicItem>)item1 offsetFromCenter:(UIOffset)offset1
+                         attachedToItem:(id<UIDynamicItem>)item2 offsetFromCenter:(UIOffset)offset2
+{
+	UIAttachmentBehavior *attachment = [[self alloc] initWithItem:item1 offsetFromCenter:offset1
+	                                               attachedToItem:item2 offsetFromCenter:offset2];
+	attachment->_kind = _UIAttachmentKindLimit;
+	return attachment;
+}
+
++ (instancetype)slidingAttachmentWithItem:(id<UIDynamicItem>)item1 attachedToItem:(id<UIDynamicItem>)item2
+                         attachmentAnchor:(CGPoint)point axisOfTranslation:(CGVector)axis
+{
+	UIAttachmentBehavior *attachment = [self pinAttachmentWithItem:item1 attachedToItem:item2 attachmentAnchor:point];
+	attachment->_kind = _UIAttachmentKindSliding;
+	attachment->_axis = unitVector(axis);
+	CGPoint a = [item1 center], b = [item2 center];
+	attachment->_rest = UIVectorMake(b.x - a.x, b.y - a.y);
+	attachment->_restAngle = itemAngle(item2) - itemAngle(item1);
+	return attachment;
+}
+
++ (instancetype)slidingAttachmentWithItem:(id<UIDynamicItem>)item attachmentAnchor:(CGPoint)point
+                        axisOfTranslation:(CGVector)axis
+{
+	UIAttachmentBehavior *attachment = [[self alloc] initWithItem:item attachedToAnchor:point];
+	attachment->_kind = _UIAttachmentKindSliding;
+	attachment->_axis = unitVector(axis);
+	CGPoint center = [item center];
+	attachment->_rest = UIVectorMake(center.x, center.y);
+	attachment->_restAngle = itemAngle(item);
+	return attachment;
+}
+
+- (UIFloatRange)attachmentRange { return _range; }
+- (void)setAttachmentRange:(UIFloatRange)range { _range = range; [self _wake]; }
+
+/* A sliding attachment lets its items move along the axis only, by as much as
+ * the range allows, and not turn against each other. */
+- (void)_slideInAnimator:(UIDynamicAnimator *)animator step:(CGFloat)dt
+{
+	_UIDynamicBody *a = [animator _bodyForItem:_first];
+	_UIDynamicBody *b = _toItem ? [animator _bodyForItem:_second] : nil;
+	CGFloat wa = a->anchored ? 0 : 1 / [a mass];
+	CGFloat wb = b == nil || b->anchored ? 0 : 1 / [b mass];
+	/* With one item, the anchor side does not move. */
+	_UIDynamicBody *moved = b != nil ? b : a;
+	CGPoint from = b != nil ? CGPointMake(a->position.x + _rest.dx, a->position.y + _rest.dy)
+	                        : CGPointMake(_rest.dx, _rest.dy);
+	CGFloat dx = moved->position.x - from.x, dy = moved->position.y - from.y;
+	CGFloat along = dx * _axis.dx + dy * _axis.dy;
+	CGFloat allowed = MIN(MAX(along, _range.minimum), _range.maximum);
+	CGFloat ex = dx - _axis.dx * allowed, ey = dy - _axis.dy * allowed;
+
+	if (b == nil) {
+		if (a->anchored)
+			return;
+		a->position.x -= ex;
+		a->position.y -= ey;
+		a->velocity.dx -= ex / dt;
+		a->velocity.dy -= ey / dt;
+		a->angle = _restAngle;
+		a->angularVelocity = 0;
+		return;
+	}
+	if (wa + wb == 0)
+		return;
+	CGFloat pa = wa / (wa + wb), pb = wb / (wa + wb);
+	a->position.x += ex * pa;
+	a->position.y += ey * pa;
+	a->velocity.dx += ex * pa / dt;
+	a->velocity.dy += ey * pa / dt;
+	b->position.x -= ex * pb;
+	b->position.y -= ey * pb;
+	b->velocity.dx -= ex * pb / dt;
+	b->velocity.dy -= ey * pb / dt;
+	[self _lockAngles:a and:b];
+}
+
+/* Keeps the second body turned against the first as it was. */
+- (void)_lockAngles:(_UIDynamicBody *)a and:(_UIDynamicBody *)b
+{
+	CGFloat wa = a->anchored || !a->allowsRotation ? 0 : 1 / [a inertia];
+	CGFloat wb = b->anchored || !b->allowsRotation ? 0 : 1 / [b inertia];
+	if (wa + wb == 0)
+		return;
+	CGFloat error = b->angle - a->angle - _restAngle;
+	a->angle += error * wa / (wa + wb);
+	b->angle -= error * wb / (wa + wb);
+	CGFloat spin = (a->angularVelocity / MAX(wa, 1e-12) + b->angularVelocity / MAX(wb, 1e-12))
+	               / (1 / MAX(wa, 1e-12) + 1 / MAX(wb, 1e-12));
+	a->angularVelocity = b->angularVelocity = spin;
 }
 
 - (NSArray *)items { return _toItem ? @[_first, _second] : @[_first]; }
@@ -480,7 +629,7 @@ static CGVector rotated(UIOffset offset, CGFloat angle)
 /* With a frequency the attachment is a damped spring of the rest length. */
 - (void)_applyForcesInAnimator:(UIDynamicAnimator *)animator step:(CGFloat)dt
 {
-	if (_frequency <= 0)
+	if (_frequency <= 0 || _kind == _UIAttachmentKindSliding || _kind == _UIAttachmentKindFixed)
 		return;
 	_UIDynamicBody *a = [animator _bodyForItem:_first];
 	_UIDynamicBody *b = _toItem ? [animator _bodyForItem:_second] : nil;
@@ -490,6 +639,9 @@ static CGVector rotated(UIOffset offset, CGFloat angle)
 	CGFloat dx = a->position.x + ra.dx - end.x, dy = a->position.y + ra.dy - end.y;
 	CGFloat distance = hypot(dx, dy);
 	if (distance < 0.001)
+		return;
+	/* A rope only pulls. */
+	if (_kind == _UIAttachmentKindLimit && distance <= _length)
 		return;
 	CGFloat nx = dx / distance, ny = dy / distance;
 	CGFloat omega = 2 * M_PI * _frequency;
@@ -509,16 +661,22 @@ static CGVector rotated(UIOffset offset, CGFloat angle)
 /* Without one it is a rod: the ends are moved back to the rest length. */
 - (void)_constrainInAnimator:(UIDynamicAnimator *)animator step:(CGFloat)dt
 {
-	if (_frequency > 0)
+	if (_kind == _UIAttachmentKindSliding) {
+		[self _slideInAnimator:animator step:dt];
+		return;
+	}
+	if (_frequency > 0 && _kind != _UIAttachmentKindFixed)
 		return;
 	_UIDynamicBody *a = [animator _bodyForItem:_first];
 	_UIDynamicBody *b = _toItem ? [animator _bodyForItem:_second] : nil;
+	if (_kind == _UIAttachmentKindFixed)
+		[self _lockAngles:a and:b];
 	CGVector ra = rotated(_firstOffset, a->angle);
 	CGVector rb = b != nil ? rotated(_secondOffset, b->angle) : UIVectorMake(0, 0);
 	CGPoint end = b != nil ? CGPointMake(b->position.x + rb.dx, b->position.y + rb.dy) : _anchor;
 	CGFloat dx = a->position.x + ra.dx - end.x, dy = a->position.y + ra.dy - end.y;
 	CGFloat distance = hypot(dx, dy);
-	if (distance < 0.001)
+	if (distance < 0.001 || (_kind == _UIAttachmentKindLimit && distance <= _length))
 		return;
 	CGFloat nx = dx / distance, ny = dy / distance;
 	CGFloat wa = a->anchored ? 0 : 1 / [a mass];
