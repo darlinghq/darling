@@ -12,7 +12,7 @@
 # CC and CXX override the compilers. DOLPHIN_PPC_DIR names the dolphin-ppc checkout; when set, a directory without
 # CMakeLists.txt fails the run instead of skipping the test. Prints "FAIL <test> (build|run)" for every failing test and
 # exits 1 if there was one. The source lists below mirror the CMake targets; the last check
-# fails when a launcher test, or an emulation layer mldr test, registered in CMake is missing here.
+# fails when a launcher test, or a test of src/startup/mldr/CMakeLists.txt, is neither run here nor listed as not run.
 #
 # Flags match what the package build uses: RelWithDebInfo (-O2 -g; the package sets no build
 # type and CMakeLists.txt defaults to it, with -DNDEBUG removed), -fPIC, and the include
@@ -90,10 +90,12 @@ run_test() {
 
 # the architecture mldr checks in with darlingserver as: the guest's, not the aarch64 host's
 run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch.c"
+covered_ctest+=(mldr_rpc_arch)
 
 # ARM64 TSD and CPU number instruction scanner/rewriter and Mach-O segment loader
 run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
 run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c"
+covered_ctest+=(mldr_tsd_rewrite mldr_segment_mapping)
 
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
@@ -193,6 +195,7 @@ covered_ctest+=(mldr_emu_x11_layout_probe)
 
 run_test mldr_thread_stack_test "$cc" "${mldr_cflags[@]}" "-I$root/src/startup/mldr/elfcalls" \
 	"$root/tests/mldr/thread_stack.c" "$root/src/startup/mldr/elfcalls/thread_stack.c" "$emu_dir/emu_guest_alloc32.c"
+covered_ctest+=(mldr_thread_stack)
 
 # the i386 loader path: loader.c and stack.c on an i386 Mach-O, with the guest allocator and the commpage; stack.c reads
 # darling-config.h, which CMake generates
@@ -285,7 +288,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		/^else\(\)/ {listed = 0}
 		listed && match($0, /Source\/[A-Za-z0-9_\/]*\.cpp/) {print substr($0, RSTART, RLENGTH)}' "$dolphin_ppc_dir/CMakeLists.txt")
 fi
-covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align mldr_ppc_power mldr_ppc_lowmem_)
+covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align mldr_ppc_power 'mldr_ppc_lowmem_${core}')
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj
@@ -338,6 +341,7 @@ else
 fi
 
 # the x86_64 signal frame layout of the FEXCore shim: needs FEX's source tree (headers only)
+covered_ctest+=(mldr_fex_sigframe_layout)
 if [ -n "${FEXCORE_SOURCE_DIR:-}" ]; then
 	run_test mldr_fex_sigframe_layout_test "$cxx" -std=gnu++20 -g -O2 "-I$root/src/startup/mldr" \
 		"-I$FEXCORE_SOURCE_DIR/Source" "-I$FEXCORE_SOURCE_DIR/FEXCore/include" "$root/tests/mldr/fex_sigframe_layout.cpp"
@@ -430,15 +434,31 @@ covered+=(tests/launcher/path.c)
 launcher_cmake=$root/src/startup/CMakeLists.txt
 mldr_cmake=$root/src/startup/mldr/CMakeLists.txt
 registered_launcher=$(grep -o 'tests/launcher/[A-Za-z0-9_-]*\.c' "$launcher_cmake" 2> /dev/null | sort -u)
-# add_test names inside the DARLING_EMU_GUESTS and DARLING_EMU_PPC blocks of the mldr CMake file. Limits: a block must open
-# with a column-0 `if (DARLING_EMU_GUESTS)` or `if (DARLING_EMU_PPC)` and close with a column-0
-# `endif()`, and each add_test(NAME x ...) must start on one line. POSIX awk only (gawk --posix).
-registered_mldr=$(awk '/^if \(DARLING_EMU_(GUESTS|PPC)\)/ {in_block = 1; next}
-	/^endif\(\)/ {in_block = 0}
-	in_block && match($0, /add_test\(NAME [A-Za-z0-9_]+/) {print substr($0, RSTART + 14, RLENGTH - 14)}' \
-	"$mldr_cmake" 2> /dev/null | sort -u)
+# Every add_test in src/startup/mldr/CMakeLists.txt, whatever condition guards it: a new one must be run above or named
+# below. Not read: the CMake files of its subdirectories (emu/m68k, emu/arm64). Each must be written `add_test(NAME x`,
+# one to a line; anything else is reported. POSIX awk only (gawk --posix).
+not_run_here=(
+	# host tests this script has no build recipe for yet
+	mldr_socket_bitmap mldr_native_fork mldr_image_protection mldr_interpreter_path mldr_fat_slice mldr_exec_target
+	mldr_emu_external mldr_apple_vector mldr_stack_strings mldr_commpage mldr_macho_swap mldr_exec_policy
+	# needs two probe libraries built beside it
+	mldr_dlopen_host
+	# compiles mldr.c, which needs submodule and generated headers
+	mldr_layout_retry
+	# x86_64 hosts only
+	mldr_cpu_caps_x86 mldr_emu_compat32 mldr_emu_compat32_no_fsgsbase
+	# need a built mldr or FEXCore shim
+	mldr_sockpath_missing mldr_sockpath_empty mldr_sockpath_set mldr_emu_callbacks
+	# run above only when EMU_BACKEND_LIB is set, which no CI job does (fex-shim.yaml sets FEXCORE_SHIM)
+	mldr_emu_guest
+)
+registered_mldr=$(awk '/^[ \t]*#/ {next}
+	{line = tolower($0); calls = gsub(/add_test[ \t]*\(/, "", line)}
+	calls == 0 {next}
+	calls == 1 && match($0, /add_test\(NAME [^ \t)]+/) {print substr($0, RSTART + 14, RLENGTH - 14); next}
+	{print "unparsed-add_test-at-line-" NR}' "$mldr_cmake" 2> /dev/null | sort -u)
 [ -n "$registered_launcher" ] || guard_fail "drift guard: no launcher tests found in $launcher_cmake"
-[ -n "$registered_mldr" ] || guard_fail "drift guard: no emulation layer mldr tests found in $mldr_cmake"
+[ -n "$registered_mldr" ] || guard_fail "drift guard: no mldr tests found in $mldr_cmake"
 for registered in $registered_launcher; do
 	case " ${covered[*]} " in
 	*" $registered "*) ;;
@@ -446,9 +466,20 @@ for registered in $registered_launcher; do
 	esac
 done
 for registered in $registered_mldr; do
-	case " ${covered_ctest[*]} " in
+	case " ${covered_ctest[*]} ${not_run_here[*]} " in
 	*" $registered "*) ;;
-	*) guard_fail "drift guard: ctest $registered is registered for the emulation layer in src/startup/mldr/CMakeLists.txt but not run by this script" ;;
+	*) guard_fail "drift guard: ctest $registered is registered in src/startup/mldr/CMakeLists.txt but neither run by this script nor listed in not_run_here" ;;
+	esac
+done
+for listed in "${covered_ctest[@]}" "${not_run_here[@]}"; do
+	case " ${registered_mldr//$'\n'/ } " in
+	*" $listed "*) ;;
+	*) guard_fail "drift guard: $listed is listed here but not registered in src/startup/mldr/CMakeLists.txt" ;;
+	esac
+done
+for excluded in "${not_run_here[@]}"; do
+	case " ${covered_ctest[*]} " in
+	*" $excluded "*) guard_fail "drift guard: $excluded is listed both as run and in not_run_here" ;;
 	esac
 done
 
