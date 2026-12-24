@@ -24,6 +24,7 @@
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIFocus.h>
+#import <UIKit/UIPresentationAdditions.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -85,25 +86,6 @@ typedef NS_ENUM(NSInteger, UIBarMinimizationRestorationBehavior) {
 	UIBarMinimizationRestorationBehaviorAutomatic = 0,
 	UIBarMinimizationRestorationBehaviorAtScrollEdge,
 };
-
-@protocol UIPopoverPresentationControllerSourceItem <NSObject>
-- (CGRect)frameInView:(UIView *)referenceView;
-@end
-
-@interface UIView (UIViewPopoverSourceItem) <UIPopoverPresentationControllerSourceItem>
-@end
-
-@interface UIBarButtonItem (UIBarButtonItemPopoverSourceItem) <UIPopoverPresentationControllerSourceItem>
-@end
-
-@protocol UISheetPresentationControllerDetentResolutionContext <NSObject>
-@property (nonatomic, readonly) UITraitCollection *containerTraitCollection;
-@property (nonatomic, readonly) CGFloat maximumDetentValue;
-@end
-
-@interface UISheetPresentationControllerDetent (UIResolution)
-- (CGFloat)resolvedValueInContext:(id<UISheetPresentationControllerDetentResolutionContext>)context;
-@end
 
 @interface UIPointerStyle (UIPointerStyleSwift)
 + (instancetype)styleWithDarlingEffect:(nullable id)effect shape:(nullable id)shape;
