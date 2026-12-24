@@ -45,13 +45,17 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat weight)
 	UIImageSymbolWeight _weight;
 	UIImageSymbolScale _symbolScale;
 	UIColor *_color;
+	UITraitCollection *_traits;
+	NSLocale *_locale;
+	UIFontTextStyle _textStyle;
+	NSInteger _variableMode, _colorRenderingMode;
 }
 @end
 
 @implementation UIImageConfiguration
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
-- (UITraitCollection *)traitCollection { return nil; }
+- (UITraitCollection *)traitCollection { return _traits; }
 
 /* The specified values of the other configuration win. */
 - (instancetype)configurationByApplyingConfiguration:(UIImageConfiguration *)other
@@ -61,6 +65,11 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat weight)
 	result->_weight = other != nil && other->_weight != 0 ? other->_weight : _weight;
 	result->_symbolScale = other != nil && other->_symbolScale != 0 ? other->_symbolScale : _symbolScale;
 	result->_color = other != nil && other->_color != nil ? other->_color : _color;
+	result->_traits = other != nil && other->_traits != nil ? other->_traits : _traits;
+	result->_locale = other != nil && other->_locale != nil ? other->_locale : _locale;
+	result->_textStyle = other != nil && other->_textStyle != nil ? other->_textStyle : _textStyle;
+	result->_variableMode = other != nil && other->_variableMode != 0 ? other->_variableMode : _variableMode;
+	result->_colorRenderingMode = other != nil && other->_colorRenderingMode != 0 ? other->_colorRenderingMode : _colorRenderingMode;
 	return result;
 }
 
@@ -70,7 +79,11 @@ UIImageSymbolWeight UIImageSymbolWeightForFontWeight(CGFloat weight)
 		return NO;
 	UIImageConfiguration *o = object;
 	return o->_pointSize == _pointSize && o->_weight == _weight && o->_symbolScale == _symbolScale
-	    && (o->_color == _color || [o->_color isEqual:_color]);
+	    && (o->_color == _color || [o->_color isEqual:_color])
+	    && (o->_traits == _traits || [o->_traits isEqual:_traits])
+	    && (o->_locale == _locale || [o->_locale isEqual:_locale])
+	    && (o->_textStyle == _textStyle || [o->_textStyle isEqual:_textStyle])
+	    && o->_variableMode == _variableMode && o->_colorRenderingMode == _colorRenderingMode;
 }
 
 - (NSUInteger)hash { return (NSUInteger)_pointSize ^ _weight << 8 ^ _symbolScale << 16; }
@@ -104,6 +117,100 @@ static UIImageSymbolConfiguration *makeConfiguration(CGFloat pointSize, UIImageS
 + (instancetype)configurationWithHierarchicalColor:(UIColor *)color { return makeConfiguration(0, 0, 0, color); }
 + (instancetype)configurationWithPaletteColors:(NSArray<UIColor *> *)colors { return makeConfiguration(0, 0, 0, [colors firstObject]); }
 + (instancetype)configurationPreferringMulticolor { return makeConfiguration(0, 0, 0, nil); }
+/* The replacement glyphs have one layer, so these only record the choice. */
++ (instancetype)configurationPreferringMonochrome { return makeConfiguration(0, 0, 0, nil); }
++ (instancetype)configurationWithVariableValueMode:(UIImageSymbolVariableValueMode)mode
+{
+	UIImageSymbolConfiguration *configuration = makeConfiguration(0, 0, 0, nil);
+	configuration->_variableMode = mode;
+	return configuration;
+}
++ (instancetype)configurationWithColorRenderingMode:(UIImageSymbolColorRenderingMode)mode
+{
+	UIImageSymbolConfiguration *configuration = makeConfiguration(0, 0, 0, nil);
+	configuration->_colorRenderingMode = mode;
+	return configuration;
+}
+
+/* A text style's size and weight are those of its preferred font. */
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle
+{
+	return [self configurationWithTextStyle:textStyle scale:UIImageSymbolScaleUnspecified];
+}
++ (instancetype)configurationWithTextStyle:(UIFontTextStyle)textStyle scale:(UIImageSymbolScale)scale
+{
+	UIImageSymbolConfiguration *configuration = makeConfiguration([[UIFont preferredFontForTextStyle:textStyle] pointSize], 0, scale, nil);
+	configuration->_textStyle = [textStyle copy];
+	return configuration;
+}
+
+- (UIImageSymbolConfiguration *)_copyConfiguration
+{
+	UIImageSymbolConfiguration *copy = makeConfiguration(_pointSize, _weight, _symbolScale, _color);
+	copy->_traits = _traits;
+	copy->_locale = _locale;
+	copy->_textStyle = _textStyle;
+	copy->_variableMode = _variableMode;
+	copy->_colorRenderingMode = _colorRenderingMode;
+	return copy;
+}
+- (instancetype)configurationWithoutTextStyle
+{
+	UIImageSymbolConfiguration *copy = [self _copyConfiguration];
+	copy->_textStyle = nil;
+	return copy;
+}
+- (instancetype)configurationWithoutScale
+{
+	UIImageSymbolConfiguration *copy = [self _copyConfiguration];
+	copy->_symbolScale = 0;
+	return copy;
+}
+- (instancetype)configurationWithoutWeight
+{
+	UIImageSymbolConfiguration *copy = [self _copyConfiguration];
+	copy->_weight = 0;
+	return copy;
+}
+- (instancetype)configurationWithoutPointSizeAndWeight
+{
+	UIImageSymbolConfiguration *copy = [self _copyConfiguration];
+	copy->_weight = 0;
+	copy->_pointSize = 0;
+	return copy;
+}
+- (BOOL)isEqualToConfiguration:(UIImageSymbolConfiguration *)other { return [self isEqual:other]; }
+
+@end
+
+@implementation UIImageConfiguration (UIKitCoreTraitsAndLocale)
+
+- (UIImageConfiguration *)_copyWithTraits:(UITraitCollection *)traits locale:(NSLocale *)locale
+{
+	UIImageConfiguration *copy = [[[self class] alloc] init];
+	copy->_pointSize = _pointSize;
+	copy->_weight = _weight;
+	copy->_symbolScale = _symbolScale;
+	copy->_color = _color;
+	copy->_textStyle = _textStyle;
+	copy->_variableMode = _variableMode;
+	copy->_colorRenderingMode = _colorRenderingMode;
+	copy->_traits = traits;
+	copy->_locale = locale;
+	return copy;
+}
+
+- (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits { return [self _copyWithTraits:traits locale:_locale]; }
++ (instancetype)configurationWithTraitCollection:(UITraitCollection *)traits
+{
+	return [[[self alloc] init] _copyWithTraits:traits locale:nil];
+}
+- (NSLocale *)locale { return _locale; }
+- (instancetype)configurationWithLocale:(NSLocale *)locale { return [self _copyWithTraits:_traits locale:locale]; }
++ (instancetype)configurationWithLocale:(NSLocale *)locale
+{
+	return [[[self alloc] init] _copyWithTraits:nil locale:locale];
+}
 
 @end
 
@@ -279,8 +386,49 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view)
 
 /* The registered image whose traits are all among those asked for, preferring
  * the one that names the most. */
+static const char assetKey;
+
+UIImageAsset *_UIKitImageAsset(UIImage *image) __attribute__((visibility("hidden")));
+UIImageAsset *_UIKitImageAsset(UIImage *image)
+{
+	return objc_getAssociatedObject(image, &assetKey);
+}
+
 @implementation UIImageAsset {
 	NSMutableArray<NSArray *> *_entries;    /* traits, image */
+}
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)init
+{
+	return [super init];
+}
+
+/* Only the images an application registers are held, and those are not
+ * archived: a decoded asset is empty. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	return [self init];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+
+- (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration
+{
+	return [self imageWithTraitCollection:[configuration traitCollection] ?: [UITraitCollection currentTraitCollection]];
+}
+
+- (void)registerImage:(UIImage *)image withConfiguration:(UIImageConfiguration *)configuration
+{
+	[self registerImage:image withTraitCollection:[configuration traitCollection] ?: [UITraitCollection traitCollectionWithTraitsFromCollections:@[]]];
+}
+
+- (void)unregisterImageWithConfiguration:(UIImageConfiguration *)configuration
+{
+	[self unregisterImageWithTraitCollection:[configuration traitCollection] ?: [UITraitCollection traitCollectionWithTraitsFromCollections:@[]]];
 }
 
 - (void)unregisterImageWithTraitCollection:(UITraitCollection *)traits
@@ -296,6 +444,7 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view)
 		_entries = [NSMutableArray array];
 	[self unregisterImageWithTraitCollection:traits];
 	[_entries addObject:@[traits, image]];
+	objc_setAssociatedObject(image, &assetKey, self, OBJC_ASSOCIATION_ASSIGN);
 }
 
 - (UIImage *)imageWithTraitCollection:(UITraitCollection *)traits

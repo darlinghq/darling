@@ -62,6 +62,12 @@ get_filename_component(DARLING_PPC_GCC_INCLUDE "${DARLING_PPC_GCC_INCLUDE}" ABSO
 execute_process(COMMAND "${DARLING_PPC_GCC}" -print-libgcc-file-name
 	OUTPUT_VARIABLE DARLING_PPC_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 
+# The ppc compiles are custom commands, which RULE_LAUNCH_COMPILE does not reach, so ccache is put in front of them here.
+set(DARLING_PPC_LAUNCHER "")
+if (CCACHE_PROGRAM AND NOT DARLING_NO_CCACHE)
+	set(DARLING_PPC_LAUNCHER "${CCACHE_PROGRAM}")
+endif ()
+
 set(DARLING_PPC_COMPAT_HEADER "${CMAKE_SOURCE_DIR}/cmake/ppc/darling-gcc-compat.h")
 set(DARLING_PPC_MERGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/ppc/merge-slice.cmake")
 # The start file of the libraries, Csu's dylib1.10.5.o: the lazy binding glue (dyld_stub_binding_helper), which
@@ -321,7 +327,7 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 		else ()
 		add_custom_command(OUTPUT "${object}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
-			COMMAND "${compiler}" ${language_flags} ${defs} ${includes}
+			COMMAND ${DARLING_PPC_LAUNCHER} "${compiler}" ${language_flags} ${defs} ${includes}
 				${src_options} ${file_flags} ${language}
 				-MD -MF "${depfile}" -MT "${object}" -c "${source_abs}" -o "${object}"
 			DEPENDS "${source_abs}" ${PPCLIB_COMPILE_DEPENDS}

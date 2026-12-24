@@ -146,6 +146,10 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)runWithAnimator:(nullable id<UIViewControllerAnimatedTransitioning>)animator
                duration:(NSTimeInterval)duration animations:(nullable void (^)(void))animations
              completion:(void (^)(BOOL completed))completion;
+/* With an interaction controller, it starts the transition instead of the
+ * animator. */
+- (void)setInteractor:(nullable id<UIViewControllerInteractiveTransitioning>)interactor;
+- (nullable id<UIViewImplicitlyAnimating>)_interactiveAnimator;
 /* Calls the coordinator's completion blocks. */
 - (void)finishCoordinating;
 @end
@@ -183,6 +187,18 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
 @end
 
+@interface UINavigationController (UIKitCoreBarClasses)
+- (void)_setBarClass:(nullable Class)barClass toolbarClass:(nullable Class)toolbarClass;
+@end
+
+@interface UIAlertController (UIKitCoreLegacyAlert)
+- (void)_setTextFields:(nullable NSArray *)fields;
+@end
+
+@interface UIViewController (UIKitCoreTraitOverrides)
+- (nullable UITraitCollection *)_parentOverrideTraits;
+@end
+
 @interface UIViewController (UIKitCoreContainers)
 - (void)_titleChanged;
 - (nullable _UITransition *)_containerTransition;
@@ -208,6 +224,31 @@ FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInter
                                             UISpringTimingParameters * _Nullable spring,
                                             void (^ _Nullable animations)(void),
                                             void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
+
+/* Core Animation's presentation layers, declared here so that UIKitCore builds
+ * against QuartzCore headers without them. */
+@interface CALayer (UIKitCorePresentation)
+- (nullable instancetype)presentationLayer;
+- (instancetype)modelLayer;
+@end
+
+/* A property a recorded animation block changed. */
+@interface _UIAnimationTrack : NSObject
+@property (nonatomic, strong) UIView *view;
+@property (nonatomic, strong) CALayer *layer;
+@property (nonatomic, copy) NSString *key;
+@property (nonatomic, strong, nullable) id fromValue;
+@property (nonatomic, strong, nullable) id toValue;
+@property (nonatomic) CGFloat delayFactor;
+@end
+
+/* Runs the block with the changes recorded rather than animated. */
+FOUNDATION_EXPORT void _UIViewRecordAnimations(NSMutableArray<_UIAnimationTrack *> *tracks,
+                                               void (^animations)(void)) __attribute__((visibility("hidden")));
+/* Runs the block and collects the block animations it asks for instead of
+ * running them. */
+FOUNDATION_EXPORT void _UIViewCaptureAnimations(void (^block)(void), NSMutableArray *blocks,
+                                                NSMutableArray *completions) __attribute__((visibility("hidden")));
 
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));

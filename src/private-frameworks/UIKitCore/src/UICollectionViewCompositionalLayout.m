@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitScrolling.h"
+#import "UIKitListsPrivate.h"
 
 /* A section's group and a group's direction and repeat count have no public
  * accessors.  Darling's CollectionViewCore keeps them in instance variables,
@@ -28,6 +28,7 @@
 
 @synthesize scrollDirection = _scrollDirection;
 @synthesize interSectionSpacing = _interSectionSpacing;
+@synthesize contentInsetsReference = _contentInsetsReference;
 @synthesize boundarySupplementaryItems = _boundarySupplementaryItems;
 
 - (instancetype)init
@@ -42,6 +43,7 @@
 	UICollectionViewCompositionalLayoutConfiguration *copy = [[[self class] allocWithZone:zone] init];
 	copy.scrollDirection = _scrollDirection;
 	copy.interSectionSpacing = _interSectionSpacing;
+	copy.contentInsetsReference = _contentInsetsReference;
 	copy.boundarySupplementaryItems = _boundarySupplementaryItems;
 	return copy;
 }
@@ -71,6 +73,7 @@
 	NSMutableArray<UICollectionViewLayoutAttributes *> *pinned;
 	CGRect frame;
 	BOOL orthogonal;
+	UICollectionLayoutListConfiguration *list;
 	CGFloat orthogonalWidth, orthogonalExtent;
 }
 @end
@@ -134,6 +137,11 @@
 }
 
 - (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)path { return [_estimated containsObject:path]; }
+
+- (UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section
+{
+	return section < (NSInteger)[_states count] ? _states[section]->list : nil;
+}
 
 - (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)path
 {
@@ -297,8 +305,25 @@ static BOOL isLeadingBoundary(NSRectAlignment alignment, BOOL vertical)
 		state->items = [NSMutableArray array];
 		state->extras = [NSMutableArray array];
 		state->pinned = [NSMutableArray array];
+		state->list = _UIKitListConfigurationOfSection(section);
 		[_states addObject:state];
 		NSDirectionalEdgeInsets margins = [section contentInsets];
+		UIContentInsetsReference reference = [section contentInsetsReference];
+		if (reference == UIContentInsetsReferenceAutomatic)
+			reference = [_configuration contentInsetsReference];
+		/* The referenced edges of the view add to the section's insets across the scrolling axis. */
+		UIEdgeInsets referenced = UIEdgeInsetsZero;
+		if (reference == UIContentInsetsReferenceSafeArea)
+			referenced = [[self collectionView] safeAreaInsets];
+		else if (reference == UIContentInsetsReferenceLayoutMargins)
+			referenced = [[self collectionView] layoutMargins];
+		if (vertical) {
+			margins.leading += referenced.left;
+			margins.trailing += referenced.right;
+		} else {
+			margins.top += referenced.top;
+			margins.bottom += referenced.bottom;
+		}
 		CGSize inner = CGSizeMake(container.width - (vertical ? margins.leading + margins.trailing : 0),
 		                          container.height - (vertical ? 0 : margins.top + margins.bottom));
 		CGFloat start = main;

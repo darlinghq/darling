@@ -2556,6 +2556,28 @@ static void drawBevelIcon(ControlRef c, CGRect rect, bool dim, bool pressed)
 	DisposeRgn(clip);
 	SetPort(saved);
 }
+
+// The small icon of a tab (the icon suite resources of that number), plotted into the window port
+static void drawTabIcon(ControlRef c, CGRect rect, SInt16 resID, bool dim)
+{
+	if (!c->window)
+		return;
+
+	GrafPtr port = (GrafPtr) GetWindowPort(c->window), saved = NULL;
+	CGRect where = windowFrame(c);
+	Rect area;
+
+	if (!port)
+		return;
+	area.left = (SInt16) (rect.origin.x + where.origin.x);
+	area.top = (SInt16) (rect.origin.y + where.origin.y);
+	area.right = (SInt16) (area.left + rect.size.width);
+	area.bottom = (SInt16) (area.top + rect.size.height);
+	GetPort(&saved);
+	SetPort(port);
+	PlotIconID(&area, kAlignAbsoluteCenter, dim ? kTransformDisabled : kTransformNone, resID);
+	SetPort(saved);
+}
 #endif
 
 static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool dim)
@@ -2831,9 +2853,21 @@ static CGFloat tabThickness(ControlRef c)
 	return c->size == kControlSizeSmall ? 18 : 22;
 }
 
+// The side of a tab's icon and the space between the icon and the name
+static const CGFloat kTabIcon = 16, kTabIconGap = 4;
+
+static CGFloat tabIconLength(ControlRef c, SInt32 index)
+{
+#ifndef __LP64__
+	if (c->tabs[index].iconSuiteID)
+		return kTabIcon + (textWidth(c, c->tabs[index].name) > 0 ? kTabIconGap : 0);
+#endif
+	return 0;
+}
+
 static CGFloat tabLength(ControlRef c, SInt32 index)
 {
-	CGFloat length = textWidth(c, c->tabs[index].name) + 24;
+	CGFloat length = textWidth(c, c->tabs[index].name) + tabIconLength(c, index) + 24;
 
 	return length < 40 ? 40 : length;
 }
@@ -2933,16 +2967,48 @@ static void drawTabs(ControlRef c, CGContextRef ctx)
 				(!active ? kThemeTabNonFrontInactive : (c->hilite == i + 1 ? kThemeTabNonFrontPressed : kThemeTabNonFront));
 		HIThemeDrawTab(&r, &info, ctx, kHIThemeOrientationNormal, NULL);
 
+		CGRect label = r;
+		CGFloat icon = tabIconLength(c, i);
+
+		if (icon > 0)
+		{
+			// The icon and the name are centered together: on a side tab the icon comes first in reading direction
+			bool side = c->tabDirection == kThemeTabEast || c->tabDirection == kThemeTabWest;
+			CGFloat along = side ? r.size.height : r.size.width;
+			CGFloat start = floor((along - icon - textWidth(c, c->tabs[i].name)) / 2);
+			CGRect where = CGRectMake(r.origin.x + start, floor(CGRectGetMidY(r) - kTabIcon / 2), kTabIcon, kTabIcon);
+
+			if (start < 0)
+				start = 0;
+			if (side)
+			{
+				where.origin.x = floor(CGRectGetMidX(r) - kTabIcon / 2);
+				where.origin.y = c->tabDirection == kThemeTabWest ? CGRectGetMaxY(r) - start - kTabIcon : r.origin.y + start;
+				label.size.height -= icon;
+				if (c->tabDirection == kThemeTabEast)
+					label.origin.y += icon;
+			}
+			else
+			{
+				where.origin.x = r.origin.x + start;
+				label.origin.x += icon;
+				label.size.width -= icon;
+			}
+#ifndef __LP64__
+			drawTabIcon(c, where, c->tabs[i].iconSuiteID, !usable);
+#endif
+		}
+
 		if (c->tabDirection == kThemeTabEast || c->tabDirection == kThemeTabWest)
 		{
 			CGContextSaveGState(ctx);
-			CGContextTranslateCTM(ctx, CGRectGetMidX(r), CGRectGetMidY(r));
+			CGContextTranslateCTM(ctx, CGRectGetMidX(label), CGRectGetMidY(label));
 			CGContextRotateCTM(ctx, c->tabDirection == kThemeTabWest ? -M_PI_2 : M_PI_2);
-			drawString(ctx, c->tabs[i].name, CGRectMake(-r.size.height / 2, -r.size.width / 2, r.size.height, r.size.width), 0, c, !usable);
+			drawString(ctx, c->tabs[i].name, CGRectMake(-label.size.height / 2, -label.size.width / 2, label.size.height, label.size.width), 0, c, !usable);
 			CGContextRestoreGState(ctx);
 		}
 		else
-			drawString(ctx, c->tabs[i].name, r, 0, c, !usable);
+			drawString(ctx, c->tabs[i].name, label, 0, c, !usable);
 	}
 }
 
@@ -5563,6 +5629,44 @@ static SInt16 appearanceProcID(SInt16 procID)
 }
 
 // A control whose definition function is the environment's ('CDEF' code): the record is made and filled, the definition function
+
+// A 'tab#' resource: a version word (0), the number of tabs, and for each tab the ID of its icon suite, its name (a Pascal
+// string) and six reserved bytes (Control Manager, tab controls)
+static void loadTabResource(ControlRef c, SInt16 resourceID)
+{
+	Size size = 0;
+	unsigned char* checked = _HICopyClassicResource('tab#', resourceID, &size);
+	Handle h = checked ? NULL : GetResource('tab#', resourceID);
+
+	if (!checked && (!h || !*h))
+		return;
+	if (!checked)
+		size = GetHandleSize(h);
+
+	const UInt8* p = checked ? checked : (const UInt8*) *h;
+
+	if (size >= 4 && p[0] == 0 && p[1] == 0)
+	{
+		SInt32 count = (SInt16) (p[2] << 8 | p[3]);
+		Size at = 4;
+
+		// only the tabs that are whole in the resource
+		for (SInt32 i = 0; i < count && at + 3 <= size && at + 3 + p[at + 2] + 6 <= size; i++)
+		{
+			resizeTabs(c, (UInt16) (i + 1));
+			if (c->tabCount != i + 1)
+				break;
+			c->tabs[i].iconSuiteID = (SInt16) (p[at] << 8 | p[at + 1]);
+			if (c->tabs[i].name)
+				CFRelease(c->tabs[i].name);
+			c->tabs[i].name = CFStringCreateWithPascalString(NULL, p + at + 2, kCFStringEncodingMacRoman);
+			c->tabs[i].enabled = true;
+			at += 3 + p[at + 2] + 6;
+		}
+	}
+	free(checked);
+}
+
 // gets initCntl, and a visible control in a shown window is drawn (Macintosh Toolbox Essentials, Control Manager, NewControl)
 static ControlRef newCustomControl(WindowRef owningWindow, const Rect* boundsRect, CFStringRef title, Boolean visible, SInt16 value,
 	SInt16 minimum, SInt16 maximum, SInt16 procID, SInt32 refCon)
@@ -5705,7 +5809,11 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 		return NULL;
 	c->refCon = controlReference;
 	if (c->cls == kClassTabs)
+	{
+		// the initial value of a tab control made this way is the ID of the 'tab#' resource that names its tabs
+		loadTabResource(c, initialValue);
 		HIViewSetMaximum(c, maximumValue);
+	}
 	else if (c->cls != kClassPushButton && c->cls != kClassChasingArrows && c->cls != kClassClock && c->cls != kClassImageWell &&
 		c->cls != kClassListBox)
 	{

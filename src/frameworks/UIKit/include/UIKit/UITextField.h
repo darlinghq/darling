@@ -20,6 +20,7 @@
 #define UIKIT_UITEXTFIELD_H
 
 #import <UIKit/UIControl.h>
+#import <UIKit/UIImage.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/NSText.h>
 #import <UIKit/UIFont.h>
@@ -83,6 +84,13 @@ typedef NS_ENUM(NSInteger, UITextFieldDidEndEditingReason) {
 @property (nonatomic) UITextFieldViewMode rightViewMode;
 @property (nullable, readwrite, strong) UIView *inputView;
 @property (nullable, readwrite, strong) UIView *inputAccessoryView;
+@property (nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *defaultTextAttributes;
+@property (nullable, nonatomic, copy) NSDictionary<NSAttributedStringKey, id> *typingAttributes;
+@property (nullable, nonatomic, strong) UIImage *background;
+@property (nullable, nonatomic, strong) UIImage *disabledBackground;
+@property (nonatomic) BOOL allowsEditingTextAttributes;
+@property (nonatomic) BOOL clearsOnInsertion;
+@property (nullable, nonatomic, strong) id interactionState;
 - (CGRect)borderRectForBounds:(CGRect)bounds;
 - (CGRect)textRectForBounds:(CGRect)bounds;
 - (CGRect)placeholderRectForBounds:(CGRect)bounds;
