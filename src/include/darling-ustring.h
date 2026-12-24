@@ -25,6 +25,12 @@
 
 #if defined(__ppc__) && defined(__GNUC__) && !defined(__clang__)
 
+/* u"" literals: C11, or C99 with the GNU extensions (GCC compiles Objective-C as C89 unless told otherwise) */
+#if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 199901L || \
+	(defined(__STRICT_ANSI__) && __STDC_VERSION__ < 201112L))
+#error "darling-ustring.h needs -std=gnu99, -std=c11 or later on ppc (for u\"\" literals)"
+#endif
+
 /* The layout of a constant CFString (a CFRuntimeBase, then the characters and their count) */
 struct __darling_ustring {
 	const void *isa;

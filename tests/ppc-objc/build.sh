@@ -34,7 +34,7 @@ done
 LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 # build <source> <output>
 build() {
-	"$T-gcc" -x objective-c -fnext-runtime -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
+	"$T-gcc" -x objective-c -fnext-runtime -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
 		-isystem "$TC/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
 		-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
 		-I"$B/src/external/foundation/ppc-mirror/foundation/include" \
