@@ -66,7 +66,7 @@
     id object;
     uint32_t handle;
     uint32_t references;           // sent to the runner and not given back
-    NSMutableDictionary *methods;  // script name -> NSString of the selector
+    NSMutableDictionary *methods;  // method name (collectMethods) -> NSString of the selector
 }
 @end
 
@@ -182,23 +182,6 @@ static char scriptType(const char *type)
     return (*type != 0 && strchr("@cCsSiIlLqQfdBv", *type) != NULL) ? *type : 0;
 }
 
-// The default script name: ':' becomes '_', and '_' and '$' are escaped with '$'.
-static NSString *defaultScriptName(SEL selector)
-{
-    const char *name = sel_getName(selector);
-    NSMutableString *result = [NSMutableString string];
-    for (; *name != 0; name++) {
-        if (*name == ':') {
-            [result appendString:@"_"];
-        } else if (*name == '_' || *name == '$') {
-            [result appendFormat:@"$%c", *name];
-        } else {
-            [result appendFormat:@"%c", *name];
-        }
-    }
-    return result;
-}
-
 static BOOL methodIsExportable(Method method)
 {
     unsigned i, count = method_getNumberOfArguments(method);
@@ -226,12 +209,27 @@ static BOOL overridesNSObject(id object, SEL selector)
     return method != NULL && (base == NULL || method_getImplementation(method) != method_getImplementation(base));
 }
 
-// Exported methods: script name -> selector name, and their argument counts. As documented, nothing
-// is exported unless the class implements the exclusion method and answers NO. Black-box observation
-// on macOS 10.14.4 and 26.7.3 (x86_64, legacy WebView, an object set on the window script object)
-// agrees: a class without isSelectorExcludedFromWebScript: / isKeyExcludedFromWebScript: exposes
-// neither methods nor keys, one answering NO exposes its own methods and instance variables, and
-// NSObject's methods are never exposed. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
+// Exported methods: the names the runner's stand-in gives WebKit for them -> selector name, and their argument
+// counts. WebKit's bridge finds a method for a script name by converting the name to selector form ('_' becomes
+// ':', "$_" '_' and "$$" '$') and comparing that with the selector name and with the name the class's
+// +webScriptNameForSelector: gives. So each method is listed under the latter, if any, and under its selector name,
+// and the stand-in gives WebKit those names unchanged: script reaches the method by the same names as it would the
+// object itself. As documented, nothing is exported unless the class implements the exclusion method and answers
+// NO. Black-box observation on macOS 10.14.4 and 26.7.3 (x86_64, legacy WebView, an object set on the window script
+// object) agrees: a class without isSelectorExcludedFromWebScript: / isKeyExcludedFromWebScript: exposes neither
+// methods nor keys, one answering NO exposes its own methods and instance variables, and NSObject's methods are
+// never exposed. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
+static void addMethodName(NSString *name, Method method, NSMutableDictionary *methods, NSMutableArray *names,
+                          NSMutableArray *counts)
+{
+    if (name == nil || [methods objectForKey:name] != nil) {
+        return;    // overridden by a subclass, or a clash of names
+    }
+    [methods setObject:NSStringFromSelector(method_getName(method)) forKey:name];
+    [names addObject:name];
+    [counts addObject:numberKey(method_getNumberOfArguments(method) - 2)];
+}
+
 static void collectMethods(id object, NSMutableDictionary *methods, NSMutableArray *names, NSMutableArray *counts)
 {
     Class objectClass = [object class];
@@ -244,22 +242,13 @@ static void collectMethods(id object, NSMutableDictionary *methods, NSMutableArr
         Method *list = class_copyMethodList(c, &count);
         for (i = 0; i < count; i++) {
             SEL selector = method_getName(list[i]);
-            NSString *name = nil;
             if (!methodIsExportable(list[i]) || [objectClass isSelectorExcludedFromWebScript:selector]) {
                 continue;
             }
             if ([objectClass respondsToSelector:@selector(webScriptNameForSelector:)]) {
-                name = [objectClass webScriptNameForSelector:selector];
+                addMethodName([objectClass webScriptNameForSelector:selector], list[i], methods, names, counts);
             }
-            if (name == nil) {
-                name = defaultScriptName(selector);
-            }
-            if ([methods objectForKey:name] != nil) {
-                continue;    // overridden by a subclass, or a clash of names
-            }
-            [methods setObject:NSStringFromSelector(selector) forKey:name];
-            [names addObject:name];
-            [counts addObject:numberKey(method_getNumberOfArguments(list[i]) - 2)];
+            addMethodName(NSStringFromSelector(selector), list[i], methods, names, counts);
         }
         free(list);
     }
@@ -313,7 +302,8 @@ static void collectKeys(id object, NSMutableDictionary *keys)
     }
 }
 
-// Keys are kept in the methods dictionary too, under a ':' prefix no script name of a method has.
+// Keys are kept in the methods dictionary too, under a ':' prefix (a selector name does not start with ':' in
+// practice).
 static NSString *keyEntry(NSString *scriptName)
 {
     return [@":" stringByAppendingString:scriptName];

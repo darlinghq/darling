@@ -29,8 +29,9 @@
 //   DICTIONARY        u32 count, then count pairs of a string key and a value
 //   OBJECT            an object that lives at the sender: u32 handle, string class names (nearest
 //                     first, separated by ':'), u32 flags (WKR_OBJECT_*), u32 method count and that
-//                     many pairs (string script name, u32 argument count), u32 key count and that
-//                     many strings. The counts are 0 except for a client's objects.
+//                     many pairs (string method name, u32 argument count), u32 key count and that
+//                     many strings. A method name is in selector form, as WebKit's bridge matches
+//                     script names against it. The counts are 0 except for a client's objects.
 //   REF               an object of the receiver that the sender holds a handle of: u32 handle
 //
 // Each OBJECT sent counts as one reference to the handle; the receiver gives references back with
