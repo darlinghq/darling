@@ -565,6 +565,7 @@
 [submodule "src/external/astc-encoder"]
 	path = src/external/astc-encoder
 	url = ../astc-encoder.git
+	branch = 5.x
 [submodule "src/external/highway"]
 	path = src/external/highway
 	url = https://github.com/cristim/darling-highway.git

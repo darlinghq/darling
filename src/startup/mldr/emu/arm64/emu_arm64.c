@@ -85,7 +85,6 @@ void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 struct arm64_thread_memory {
 	struct darling_emu_arm64* cpu;
 	uintptr_t tsd_slot;
-	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
 };
 
 struct emu_arm64_thread {
@@ -105,7 +104,6 @@ static __typeof__(darling_emu_arm64_run)* run_cpu;
 static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
 static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
 static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
-static __typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
 static __typeof__(darling_emu_arm64_fork_prepare)* prepare_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_lock)* lock_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_finish)* finish_cpu_fork;
@@ -117,31 +115,17 @@ static bool read_guest(void* context, uint64_t address, void* data, size_t size,
 	return emu_arm64_vm_read(&guest_vm, address, data, size, execute);
 }
 
-static void publish_guest_tsd(struct arm64_thread_memory* thread, uintptr_t address, size_t size)
-{
-	const uintptr_t slot = thread->tsd_slot;
-	if (!slot || address >= slot + sizeof(uint64_t) || address + size <= slot)
-		return;
-	uint64_t base;
-	if (emu_arm64_vm_read(&guest_vm, slot, &base, sizeof(base), false))
-		thread->publish_tsd(thread->cpu, base);
-}
-
 static bool write_guest(void* context, uint64_t address, const void* data, size_t size)
 {
-	if (!emu_arm64_vm_write(&guest_vm, address, data, size))
-		return false;
-	publish_guest_tsd(context, address, size);
-	return true;
+	(void)context;
+	return emu_arm64_vm_write(&guest_vm, address, data, size);
 }
 
 static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
 	void* expected, const void* replacement, size_t size)
 {
-	const enum darling_emu_arm64_exchange result = emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
-	if (result == DARLING_EMU_ARM64_EXCHANGED)
-		publish_guest_tsd(context, address, size);
-	return result;
+	(void)context;
+	return emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
 }
 
 uintptr_t emu_arm64_setup_commpage(void)
@@ -312,8 +296,9 @@ static struct emu_arm64_thread* make_thread(bool tls)
 		thread->memory.tsd_slot = thread->tpidr + EMU_ARM64_TSD_SLOT_OFFSET;
 	}
 
-	thread->memory.publish_tsd = publish_tsd;
-	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest};
+	// libsystem_kernel publishes the Darwin TSD base in the thread's slot; TPIDRRO_EL0 reads it from there.
+	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest,
+		thread->memory.tsd_slot};
 	thread->memory.cpu = create_cpu(process, &memory);
 	if (thread->memory.cpu) {
 		atomic_init(&thread->signals.captured, 0);
@@ -471,6 +456,14 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return emu_arm64_hostlib_open(&guest_vm, x[0]);
 	case ELFCALL_INDEX(dlsym):
 		return emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
+	case ELFCALL_INDEX(dlclose):
+		return emu_arm64_hostlib_close(x[0]);
+	case ELFCALL_INDEX(dlclose_fatal):
+		if (emu_arm64_hostlib_close(x[0]) != 0) {
+			fprintf(stderr, "mldr: ARM64 ELF dlclose of an unknown handle %#llx\n", (unsigned long long)x[0]);
+			abort();
+		}
+		return 0;
 	case ELFCALL_INDEX(dlerror):
 		return emu_arm64_hostlib_error(&guest_vm);
 	case ELFCALL_INDEX(dlopen_fatal): {
@@ -994,7 +987,7 @@ static long epoll_wait_events(const uint64_t* x, struct epoll_event* events,
 			if (emu_arm64_signal_get_action(info->si_signo, action))
 				return result;
 			if (!action->handler)
-				raise(info->si_signo);
+				emu_arm64_signal_default(info->si_signo);
 		}
 	}
 	return emu_arm64_signal_set_mask(thread, previous) ? result : -errno;
@@ -2446,20 +2439,28 @@ static void load_backend(void)
 	interrupt_cpu = dlsym(backend, "darling_emu_arm64_interrupt");
 	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
 	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
-	publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
 	prepare_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_prepare");
 	lock_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_lock");
 	finish_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_finish");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
-		!publish_tsd || !prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork) {
+		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}
 
+	// The backend's fault handler must find these installed when it chains to them.
+	emu_arm64_signal_install_fault_handlers();
+
+	// Guest addresses are host addresses, and guest mappings carry their guest protections on the host
+	// (emu_arm64_vm.c), so translated loads and stores can go to memory directly. DARLING_ARM64_DIRECT_MEMORY=0
+	// sends every access through the VM callbacks instead.
+	const char* direct = getenv("DARLING_ARM64_DIRECT_MEMORY");
+	const uint32_t flags = direct && strcmp(direct, "0") == 0 ? 0 : DARLING_EMU_ARM64_DIRECT_MEMORY;
+
 	// Dynarmic fixes the size of its shared reservation table when it
 	// constructs the process. A full table makes pthread creation fail.
-	process = create_process(128);
+	process = create_process(128, flags);
 	if (!process) {
 		fputs("mldr: cannot create ARM64 process state\n", stderr);
 		exit(1);
@@ -2522,7 +2523,7 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		if (emu_arm64_signal_pending(&thread->signals, &info)) {
 			if (!emu_arm64_signal_get_action(info.si_signo, &action)) {
 				if (!action.handler)
-					raise(info.si_signo);
+					emu_arm64_signal_default(info.si_signo);
 				emu_arm64_signal_set_mask(&thread->signals, thread->signals.mask);
 				continue;
 			}
