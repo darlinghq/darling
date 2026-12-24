@@ -38,7 +38,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class UIColor;
 @protocol UIPasteConfigurationSupporting;
 
-@interface UIPasteControlConfiguration : NSObject <NSCopying>
+@interface UIPasteControlConfiguration : NSObject <NSSecureCoding, NSCopying>
 @property (nonatomic) UIPasteControlDisplayMode displayMode;
 /* A UIButtonConfigurationCornerStyle. */
 @property (nonatomic) NSInteger cornerStyle;

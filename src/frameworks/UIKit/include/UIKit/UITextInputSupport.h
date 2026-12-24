@@ -63,10 +63,6 @@ static const UITextWritingDirection UITextWritingDirectionRightToLeft = NSWritin
 @property (nonatomic, readonly) NSArray<UITextSelectionRect *> *rects;
 @end
 
-@interface UIDictationPhrase : NSObject
-@property (nonatomic, readonly) NSString *text;
-@property (nullable, nonatomic, readonly) NSArray<NSString *> *alternativeInterpretations;
-@end
 
 @class UIBarButtonItemGroup, UIBarButtonItem;
 
@@ -126,11 +122,6 @@ UIKIT_EXTERN NSString *const UITextInputTextFontKey;
 - (void)export:(nullable id)sender;
 - (void)print:(nullable id)sender;
 @end
-
-typedef NS_ENUM(NSInteger, UIEditingInteractionConfiguration) {
-	UIEditingInteractionConfigurationNone,
-	UIEditingInteractionConfigurationDefault,
-};
 
 @class UIInputViewController;
 
