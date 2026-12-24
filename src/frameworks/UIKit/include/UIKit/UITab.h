@@ -64,9 +64,9 @@ typedef NS_ENUM(NSInteger, UITabBarControllerSidebarLayout) {
 
 typedef NS_ENUM(NSInteger, UITabAccessoryEnvironment) {
 	UITabAccessoryEnvironmentUnspecified = 0,
+	UITabAccessoryEnvironmentNone,
 	UITabAccessoryEnvironmentRegular,
 	UITabAccessoryEnvironmentInline,
-	UITabAccessoryEnvironmentNone,
 };
 
 UIKIT_EXTERN @interface UITraitTabAccessoryEnvironment : NSObject <UITraitDefinition>
