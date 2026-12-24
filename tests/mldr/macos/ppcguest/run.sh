@@ -61,7 +61,7 @@ for f in "$LIB" "$G/hello" "$G/io" "$G/neg"; do
 done
 [ "$(fact "$LIB" filetype)" = 6 ] && [ "$(fact "$LIB" id)" = /usr/lib/libSystem.B.dylib ] && [ -z "$(fact "$LIB" deps)" ] || fail "libSystem: install name or dependencies"
 for g in hello io neg; do [ "$(fact "$G/$g" deps)" = /usr/lib/libSystem.B.dylib ] && [ "$(fact "$G/$g" filetype)" = 2 ] || fail "$g must depend only on /usr/lib/libSystem.B.dylib"; done
-want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _write "
+want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mach_msg _mach_port_allocate _mach_port_deallocate _mach_port_insert_right _mach_port_mod_refs _mach_reply_port _mach_task_self _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _vm_allocate _vm_deallocate _write "
 [ "$("$T-nm" -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { "$T-nm" -gU "$LIB"; fail "export set differs"; }
 [ -z "$("$T-nm" -u "$LIB")" ] || fail "private libSystem has undefined symbols"
 [ "$("$T-dyldinfo" -bind "$G/hello" | grep -c ' libSystem  ')" = 13 ] || fail "hello must bind all 13 exports"
@@ -69,7 +69,7 @@ ops="$("$T-dyldinfo" -opcodes "$G/neg")$("$T-dyldinfo" -opcodes "$LIB")" # the r
 for op in DO_BIND_ULEB_TIMES_SKIPPING_ULEB DO_BIND_ADD_ADDR_IMM_SCALED REBASE_OPCODE_DO_REBASE_IMM_TIMES\(3\) REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB; do
 	printf '%s' "$ops" | grep -q "$op" || fail "ld64 did not emit $op: the stream tests would not cover it"
 done
-echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 36 exports, no imports; runs, skips and scaled gaps in both streams"
+echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 45 exports, no imports; runs, skips and scaled gaps in both streams"
 
 # run NAME ARGS...: guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
@@ -126,7 +126,7 @@ nm_expect() { # mode, rc, stderr substring; stdout must stay empty
 	{ [ "$rc" = "$erc" ] && [ ! -s "$OUT/o.out" ] && grep -qF -- "$want" "$OUT/o.err"; } || fail "$core guest '$mode': rc=$rc (want $erc) stdout=$(wc -c < "$OUT/o.out") stderr=$(tail -2 "$OUT/o.err")"
 }
 nm_expect badsys 70 "unsupported guest syscall 32767 at pc"
-nm_expect machtrap 70 "unsupported guest syscall 4294967268"
+nm_expect machtrap 70 "unsupported guest syscall 4294967197"
 nm_expect select_fds 70 "unsupported guest select"
 nm_expect farptr 70 "guest address range 0xfffffff0+0x20 is outside the guest window"
 nm_expect hugeread 70 "outside the guest window"
