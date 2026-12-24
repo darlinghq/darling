@@ -6,6 +6,7 @@
 // inherited from the parent: they went out on the descriptor number of the ended main thread's connection,
 // which a kqueue channel of the parent could have taken meanwhile, and the server then closed that channel.
 // Every port must still be reported by the kqueue after the forks.
+// Run it in Darling only: a native run on macOS 10.14.4 was followed by a kernel panic.
 #include <errno.h>
 #include <mach/mach.h>
 #include <pthread.h>
