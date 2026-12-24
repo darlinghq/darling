@@ -281,3 +281,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
   is compiled into it.
 
+
+## astc-encoder, `src/external/astc-encoder` (submodule)
+
+- Copyright 2011-2026 Arm Limited.
+- Source: <https://github.com/ARM-software/astc-encoder>, release 5.7.1, unmodified.
+- Licence: Apache License 2.0 (`src/external/astc-encoder/LICENSE.txt`).
+- Use: the codec part of it (`Source/astcenc_*.cpp`, not the command line tool) is built into
+  `/usr/lib/libate.dylib` by `src/libate`, which compresses ASTC with it and decompresses HDR ASTC.
