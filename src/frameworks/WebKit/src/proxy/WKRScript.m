@@ -227,7 +227,11 @@ static BOOL overridesNSObject(id object, SEL selector)
 }
 
 // Exported methods: script name -> selector name, and their argument counts. As documented, nothing
-// is exported unless the class implements the exclusion method and answers NO.
+// is exported unless the class implements the exclusion method and answers NO. Black-box observation
+// on macOS 10.14.4 and 26.7.3 (x86_64, legacy WebView, an object set on the window script object)
+// agrees: a class without isSelectorExcludedFromWebScript: / isKeyExcludedFromWebScript: exposes
+// neither methods nor keys, one answering NO exposes its own methods and instance variables, and
+// NSObject's methods are never exposed. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
 static void collectMethods(id object, NSMutableDictionary *methods, NSMutableArray *names, NSMutableArray *counts)
 {
     Class objectClass = [object class];
