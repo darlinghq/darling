@@ -218,7 +218,9 @@ add_test(NAME cfm_bridge COMMAND test_cfm_bridge)
 
 add_executable(test_cfm_classic_absent ${CFM_DIR}/check_classic_absent.c)
 target_compile_options(test_cfm_classic_absent PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_cfm_classic_absent PRIVATE ${CFM_DIR})
+# the result codes are checked against CarbonCore's MacErrors.h, with stand-ins for the two headers it includes
+target_include_directories(test_cfm_classic_absent PRIVATE ${CFM_DIR} ${CFM_DIR}/macerrors_shim
+	${CMAKE_CURRENT_SOURCE_DIR}/../../frameworks/CoreServices/include)
 target_link_libraries(test_cfm_classic_absent PRIVATE cfm_core)
 add_test(NAME cfm_classic_absent COMMAND test_cfm_classic_absent)
 
