@@ -106,6 +106,11 @@ add_framework(UIKitCore
         src/UIAccessibilityControls.m
         src/UIAccessibilityBridge.m
         src/UILargeContentViewer.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
         src/UIView+CoordinateSpace.m
         src/UIScreen+Display.m
         src/UIDevice+State.m

@@ -204,6 +204,28 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 + (void)popCGContext;
 @end
 
+/* Window chrome and state that only some UIKit APIs need.  The toolbar is an
+ * NSToolbar; the style values are those of UITitlebar. */
+@interface UIMHHostWindow (Titlebar)
+- (void)setToolbar:(nullable id)toolbar;
+- (void)setToolbarStyle:(NSInteger)style;
+- (void)setSeparatorStyle:(NSInteger)style;
+- (void)setTitleHidden:(BOOL)hidden;
+- (void)setRepresentedURL:(nullable NSURL *)url;
+- (void)setSubtitle:(nullable NSString *)subtitle;
+/* Points, with the origin at the top-left of the main display. */
+- (CGRect)frameOnScreen;
+- (void)setFrameOnScreen:(CGRect)frame;
+- (BOOL)isFullScreen;
+@end
+
+/* System services. */
+@interface UIMHSystem : NSObject
++ (BOOL)openURL:(NSURL *)url;
++ (BOOL)canOpenURL:(NSURL *)url;
++ (void)setDockBadgeLabel:(nullable NSString *)label;
+@end
+
 /* A display, as AppKit reports it. */
 @interface UIMHDisplay : NSObject
 /* The main display first. */
@@ -229,6 +251,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)applicationWillTerminate;
 /* The user reopened the application (dock click) with no visible window. */
 - (void)applicationShouldReopen;
+/* URLs, including files, the system asks the application to open. */
+- (void)applicationOpenURLs:(NSArray<NSURL *> *)urls;
 @end
 
 @interface UIMHApplication : NSObject
