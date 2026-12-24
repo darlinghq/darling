@@ -791,14 +791,11 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 	CTLineDraw(line, ctx);
 	CGContextRelease(ctx);
 	int left = penX - 1, top = p->penLoc.v - baseRow;
-	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
-		for (int y = (int) (p->penLoc.v - ascent); y < p->penLoc.v + descent; y++)
-			for (int x = penX; x < penX + background; x++)
-				QDPortPlot(p, x, y, p->bkColor);
-	for (int j = 0; j < h; j++)
-		for (int i = 0; i < w; i++)
-			if (bits[((size_t) j * (size_t) w + (size_t) i) * 4 + 3] >= 128)
-				QDPortPlot(p, left + i, top + j, p->fgColor);
+	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy) {
+		int above = (int) (p->penLoc.v - ascent);
+		QDPortPlotArea(p, penX, above, (int) ceil(background), (int) ceil(p->penLoc.v + descent) - above, NULL, 0, 0, p->bkColor);
+	}
+	QDPortPlotArea(p, left, top, w, h, bits + 3, 4, w * 4, p->fgColor);
 	free(bits);
 }
 
