@@ -36,22 +36,9 @@
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextRange.h>
 #import <UIKit/UIAction.h>
+#import <UIKit/UIDataDetectors.h>
 
 NS_ASSUME_NONNULL_BEGIN
-
-typedef NS_OPTIONS(NSUInteger, UIDataDetectorTypes) {
-	UIDataDetectorTypePhoneNumber = 1 << 0,
-	UIDataDetectorTypeLink = 1 << 1,
-	UIDataDetectorTypeAddress = 1 << 2,
-	UIDataDetectorTypeCalendarEvent = 1 << 3,
-	UIDataDetectorTypeShipmentTrackingNumber = 1 << 4,
-	UIDataDetectorTypeFlightNumber = 1 << 5,
-	UIDataDetectorTypeLookupSuggestion = 1 << 6,
-	UIDataDetectorTypeMoney = 1 << 7,
-	UIDataDetectorTypePhysicalValue = 1 << 8,
-	UIDataDetectorTypeNone = 0,
-	UIDataDetectorTypeAll = NSUIntegerMax,
-};
 
 typedef NS_ENUM(NSInteger, UITextViewBorderStyle) {
 	UITextViewBorderStyleNone,
