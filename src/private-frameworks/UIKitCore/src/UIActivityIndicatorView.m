@@ -19,6 +19,7 @@
 /* A ring of spokes that turns, stepped by a timer. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 #include <math.h>
 
 @implementation UIActivityIndicatorView {
@@ -55,6 +56,8 @@ static CGFloat sideOfStyle(UIActivityIndicatorViewStyle style)
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _indicatorInit:UIActivityIndicatorViewStyleMedium];
+	if (self != nil)
+		UINibDecodeActivityIndicatorView(self, coder);
 	return self;
 }
 

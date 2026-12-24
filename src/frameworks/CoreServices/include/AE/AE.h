@@ -21,6 +21,7 @@ OSErr AEReplaceDescData(DescType typeCode, const void *dataPtr, Size dataSize, A
 OSErr AECoercePtr(DescType typeCode, const void *dataPtr, Size dataSize, DescType toType, AEDesc *result);
 OSErr AECoerceDesc(const AEDesc *theAEDesc, DescType toType, AEDesc *result);
 Boolean AECheckIsRecord(const AEDesc *theDesc);
+OSErr AECompareDesc(const AEDesc *desc1, const AEDesc *desc2, Boolean *resultP);
 
 OSErr AECreateList(const void *factoringPtr, Size factoredSize, Boolean isRecord, AEDescList *resultList);
 OSErr AECountItems(const AEDescList *theAEDescList, long *theCount);
@@ -57,6 +58,7 @@ OSErr CreateObjSpecifier(DescType desiredClass, AEDesc *theContainer, DescType k
 
 OSStatus AEFlattenDesc(const AEDesc *theAEDesc, Ptr buffer, Size bufferSize, Size *actualSize);
 OSStatus AEUnflattenDesc(const void *buffer, AEDesc *result);
+Size AESizeOfFlattenedDesc(const AEDesc *theAEDesc);
 
 OSErr AEInstallCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, SRefCon handlerRefcon,
 	Boolean fromTypeIsDesc, Boolean isSysHandler);

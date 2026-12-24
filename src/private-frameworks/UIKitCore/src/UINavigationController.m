@@ -24,6 +24,7 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 static const CGFloat barHeight = 44;
 
 @implementation UINavigationController {
+	NSArray *_previousStack;
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;
 	BOOL _toolbarShown;
@@ -138,6 +139,34 @@ static const CGFloat barHeight = 44;
 	return _transition;
 }
 
+/* A cancelled interactive transition puts the old stack back. */
+- (void)_cancelShowing:(UIViewController *)shown from:(UIViewController *)old stack:(NSArray *)stack
+                  view:(UIView *)view animated:(BOOL)animated
+{
+	[view removeFromSuperview];
+	[shown _beginAppearance:NO animated:animated];
+	[shown _endAppearance:NO animated:animated];
+	[old _beginAppearance:YES animated:animated];
+	[old _endAppearance:YES animated:animated];
+	for (UIViewController *controller in [_stack copy]) {
+		if (![stack containsObject:controller]) {
+			[controller willMoveToParentViewController:nil];
+			[controller removeFromParentViewController];
+		}
+	}
+	_stack = [stack mutableCopy];
+	for (UIViewController *controller in stack) {
+		if ([controller parentViewController] != self) {
+			[self addChildViewController:controller];
+			[controller didMoveToParentViewController:self];
+		}
+	}
+	if ([[old view] superview] == nil)
+		[[self view] insertSubview:[old view] atIndex:0];
+	[[old view] setFrame:[self _contentFrame]];
+	[self _updateBars];
+}
+
 /* Swaps the shown view from the old top controller to the new one, with the
  * appearance callbacks when the navigation controller is on screen.  An
  * animated change slides the views, or uses the delegate's animator. */
@@ -203,6 +232,11 @@ static const CGFloat barHeight = 44;
 			[newView setFrame:CGRectOffset(content, width, 0)];
 	}
 	_UITransition *transition = _transition;
+	if (animator != nil
+	    && [delegate respondsToSelector:@selector(navigationController:interactionControllerForAnimationController:)])
+		[transition setInteractor:[delegate navigationController:self
+		             interactionControllerForAnimationController:animator]];
+	NSArray *previous = _previousStack;
 	[transition runWithAnimator:animator duration:0.3 animations:animator != nil ? nil : ^{
 		if (push)
 			[newView setFrame:content];
@@ -211,7 +245,10 @@ static const CGFloat barHeight = 44;
 	} completion:^(BOOL completed) {
 		if (self->_transition == transition)
 			self->_transition = nil;
-		finish();
+		if (!completed && previous != nil && [transition transitionWasCancelled])
+			[self _cancelShowing:newTop from:oldTop stack:previous view:newView animated:animated];
+		else
+			finish();
 		[transition finishCoordinating];
 	}];
 }
@@ -227,6 +264,7 @@ static const CGFloat barHeight = 44;
 		}
 	}
 	NSArray *old = [_stack copy];
+	_previousStack = old;
 	_stack = [controllers mutableCopy];
 	for (UIViewController *controller in controllers)
 		if (![old containsObject:controller])

@@ -166,23 +166,40 @@ static int openProcessHandle(pid_t pid)
 #endif
 }
 
-// Waits up to ten seconds for the process to exit, then gives up quietly: it
-// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
-static void waitForProcessExit(int handle, pid_t pid)
+// Whether the process exits within the time. Without a handle a zombie counts as running.
+static bool processExitsWithin(int handle, pid_t pid, int milliseconds)
 {
 	if (handle >= 0)
 	{
 		struct pollfd pfd = { .fd = handle, .events = POLLIN };
+		int ready;
 
-		while (poll(&pfd, 1, 10000) < 0 && errno == EINTR)
+		while ((ready = poll(&pfd, 1, milliseconds)) < 0 && errno == EINTR)
 			;
-		close(handle);
-		return;
+		return ready > 0;
 	}
 
-	for (int i = 0; i < 1000 && (kill(pid, 0) == 0 || errno != ESRCH); i++)
+	for (int waited = 0; kill(pid, 0) == 0 || errno != ESRCH; waited += 10)
+	{
+		if (waited >= milliseconds)
+			return false;
 		usleep(10000);
+	}
+	return true;
 }
+
+// Waits up to ten seconds for the process to exit, then gives up quietly: it
+// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
+static void waitForProcessExit(int handle, pid_t pid)
+{
+	processExitsWithin(handle, pid, 10000);
+	if (handle >= 0)
+		close(handle);
+}
+
+// How long launchd gets to end its jobs before everything is killed. The installer
+// (tools/shutdown-user.sh) gives the whole shutdown 15 seconds.
+#define SHUTDOWN_GRACE_MS 5000
 
 // The most processes of a dead server stopped in one round; each holds a descriptor meanwhile.
 #define MAX_ORPHANS 256
@@ -592,9 +609,6 @@ int main(int argc, char ** argv)
 		// check, the signal reaches nothing the user could not signal anyway.
 		dropPrivileges();
 
-		// TODO: when we have a working launchd,
-		// this is where we ask it to shut down nicely
-
 		char path_buf[128];
 		pid_t launchd_pid;
 		if (launcherFindFirstChild("/proc", pidInit, &launchd_pid) != 1) {
@@ -638,21 +652,36 @@ int main(int argc, char ** argv)
 						// PID reuse must not prolong the wait for this snapshot.
 						snprintf(path_buf, sizeof(path_buf), "/proc/%d", descendants[i]);
 						descendantFds[i] = open(path_buf, O_PATH | O_DIRECTORY | O_CLOEXEC);
-						if (descendantFds[i] < 0 && errno != ENOENT && errno != ESRCH)
+						if (descendantFds[i] >= 0)
+							continue;
+						if (errno == ENOENT || errno == ESRCH)
+							descendants[i] = 0; // gone already
+						else
 							snapshotComplete = false;
 					}
 				}
 			}
 		}
 
-		kill(launchd_pid, SIGKILL);
+		// Stopping halfway would leave a server without launchd, which nothing can use or replace.
+		signal(SIGINT, SIG_IGN);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGHUP, SIG_IGN);
+
+		// On SIGTERM launchd sends SIGTERM to its jobs, so that they can save their work, and exits
+		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
+		kill(launchd_pid, SIGTERM);
+		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+			kill(launchd_pid, SIGKILL);
 		for (int i = 0; i < descendantCount; i++)
 		{
-			if (descendants[i] != launchd_pid)
+			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
+
+			if (descendants[i] > 0 && descendants[i] != launchd_pid && (!hasHandle || faccessat(descendantFds[i], "stat", F_OK, 0) == 0))
 				kill(descendants[i], SIGKILL);
 		}
 		free(descendants);
-		bool stopped = kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
+		bool stopped = processExitsWithin(serverFd, pidInit, 0) || kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
 		if (!stopped)
 		{
 			fprintf(stderr, "Failed to shutdown Darling container: %s\n", strerror(errno));

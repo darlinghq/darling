@@ -17,9 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import <UIKit/UITextInput.h>
 #import "UIGestureRecognizerPrivate.h"
 #import "UIInputPrivate.h"
-#import <UIKit/UITextInput.h>
 
 /* The content size of a scene's native window when its first window has no
  * size of its own.  UIKit documents no default; this is Darling's choice. */
@@ -283,24 +283,6 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	[[UIApplication sharedApplication] sendEvent:event];
 }
 
-- (void)hostWindow:(UIMHHostWindow *)host pointerExitedAt:(CGPoint)location
-{
-	_UIKitHoverMoved(nil, nil, location, 0);
-}
-
-- (void)hostWindow:(UIMHHostWindow *)host transformBy:(CGFloat)delta rotation:(BOOL)rotation
-                at:(CGPoint)location phase:(UIMHPointerPhase)phase
-{
-	UIWindow *window = [self _frontWindow];
-	UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
-	if (view == nil)
-		return;
-	_UIKitNativeTransform(view, rotation, delta, location,
-	                      phase == UIMHPointerPhaseDown ? UITouchPhaseBegan
-	                      : phase == UIMHPointerPhaseDragged ? UITouchPhaseMoved
-	                      : phase == UIMHPointerPhaseUp ? UITouchPhaseEnded : UITouchPhaseCancelled);
-}
-
 - (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window
 {
 	return [_UIKitCurrentFirstResponder() conformsToProtocol:@protocol(UIKeyInput)];
@@ -345,12 +327,35 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 		[input insertText:@"\t"];
 }
 
+- (void)hostWindow:(UIMHHostWindow *)host pointerExitedAt:(CGPoint)location
+{
+	_UIKitHoverMoved(nil, nil, location, 0);
+}
+
+- (void)hostWindow:(UIMHHostWindow *)host transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase
+{
+	UIWindow *window = [self _frontWindow];
+	UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+	if (view == nil)
+		return;
+	_UIKitNativeTransform(view, rotation, delta, location,
+	                      phase == UIMHPointerPhaseDown ? UITouchPhaseBegan
+	                      : phase == UIMHPointerPhaseDragged ? UITouchPhaseMoved
+	                      : phase == UIMHPointerPhaseUp ? UITouchPhaseEnded : UITouchPhaseCancelled);
+}
+
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags
 {
 }
 
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location
+- (void)hostWindow:(UIMHHostWindow *)host scrollEvent:(UIMHScrollEvent *)scroll
 {
+	UIWindow *window = [self _frontWindow];
+	if (window == nil)
+		return;
+	UIView *view = [window hitTest:[window convertPoint:[scroll location] fromView:nil] withEvent:nil];
+	_UIKitDispatchScroll(view, scroll);
 }
 
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window
