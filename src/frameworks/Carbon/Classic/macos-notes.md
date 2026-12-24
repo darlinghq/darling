@@ -1,18 +1,30 @@
 # Classic and CFM Host Tests on macOS arm64
 
-## Why low-4 GiB tests skip on macOS arm64
+## Why low-4 GiB mappings fail on macOS arm64
 
 On macOS arm64, Mach-O executables use a 4 GiB `__PAGEZERO` (`0x0..0x1_0000_0000`). Linking an arm64 binary with `-Wl,-pagezero_size,0x4000` is `SIGKILL`ed by XNU at `exec` (exit 137). As a result, `mmap` hints below 4 GiB (`0x10000000`, `0x30000000`, `0x50000000`, `0x70000000`) fail or land above `UINT32_MAX`, and `cfm_host_posix.c` rejects them (`cfm_posix_guest_address` requires `host == guest <= UINT32_MAX`).
 
-`cfm_host_posix`, `cfm_file`, `cfm_rm_real`, `cfm_main`, and `cfm_m68k_launch` probe a low-4 GiB mapping at startup and exit 77 (`SKIP: no low addresses to map the guest at`) when the host refuses one, leaving Linux behavior unchanged.
+Previously, `cfm_host_posix`, `cfm_file`, `cfm_rm_real`, `cfm_main`, and `cfm_m68k_launch` exited 77 (`SKIP: no low addresses to map the guest at`) when a low-4 GiB mapping was refused. They now fall back to `cfm_posix_init_window` when low 4 GiB is unavailable (leaving Linux `host == guest` behavior unchanged); if window reservation itself fails, `cfm_m68k_launch` exits 77 (`SKIP: no low addresses or guest window to map the guest at`), while the other four fail.
 
-## Guest-base offset design summary
+## Implemented guest-base window support
 
-Running `cfm_posix` and the Classic 68k/PEF layers natively on macOS arm64 requires decoupling guest 32-bit addresses from host 64-bit pointers:
+`cfm_host_posix.{h,c}` and `darling_ppc.cpp` now decouple guest 32-bit addresses from host 64-bit pointers while keeping `guest_base == 0` (`window_size == 0` in `struct cfm_posix`) identical to the existing Linux low-4 GiB path:
 
-1. Reserve a `PROT_NONE` window at an OS-chosen `uintptr_t guest_base` (mirroring `src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp` and `ppc_host.c`), keeping `guest_base == 0` on 32-bit Linux ppc guests.
-2. Back `host->map` / `host->unmap` with `MAP_FIXED` allocations inside `[guest_base, guest_base + window_size)` and restore unmapped ranges to `PROT_NONE`.
-3. Translate between 32-bit guest addresses and host pointers via `guest_base` offsets (`guest_to_host` / `host_to_guest`) instead of casting `uintptr_t` to `uint32_t`, and route `cfm_gate_dispatch` and `dlsym` targets through host-side thunks rather than encoding 64-bit host addresses into 32-bit PPC code.
-4. Replace `/proc/self/maps` permission checks in `check_host_posix.c` and `check_file.c` with `mach_vm_region` on `APPLE`.
+1. `cfm_posix_init_window` reserves a `PROT_NONE` window of `1..2^32` bytes (rounded up to host page size) at an OS-chosen `uintptr_t guest_base`; `cfm_posix_destroy_window` releases it and destroys its mutex.
+2. Windowed `host->map` uses `MAP_FIXED` inside `[guest_base, guest_base + window_size)` (starting at guest offset `page` when `hint == 0`) and windowed `host->unmap` restores unmapped ranges to `PROT_NONE` so no other mapping can claim the hole.
+3. `cfm_posix_host_to_guest` and `cfm_posix_guest_to_host` translate between 32-bit guest offsets and host pointers; `posix_lookup` validates `dlsym` addresses via `cfm_posix_host_to_guest` (rejecting symbols outside the window). Host-side `cfm_gate_dispatch` / `dlsym` thunks remain unimplemented (`cfm_posix_set_bridge` still takes `uint32_t dispatch`).
+4. On Apple Silicon (`__APPLE__ && __arm64__`), windowed `posix_protect` clears host `PROT_EXEC` on `WX`/`RWX` requests because W^X forbids `RWX` on non-`MAP_JIT` anon pages and emulated guest code is data.
+5. `emu_ppc_backend.h` keeps `EMU_PPC_BACKEND_ABI_VERSION` at `4U` and adds optional `darling_ppc_set_guest_base(base, caller_owns_guard)` and `darling_ppc_guest_base()` hooks (validating `base == 0 || (base > UINT32_MAX && UINTPTR_MAX - base >= 2^32)`, and rejecting changes to `(base, caller_owns_guard != 0)` once locked); when `base != 0`, `GuestRange` intersects host addresses strictly with `[base, base + 2^32)` and caps the clamped length at `UINT32_MAX`.
+6. `tests/ppc-cfm/cfm_low_probe.h` adds a macOS `vm_region_64` permission helper (`cfm_test_region_perms`) replacing `/proc/self/maps` on macOS (Linux `#else` paths remain in `check_host_posix.c` and `check_file.c`).
 
-Acceptance criteria for the follow-up implementation: all five skipped low-4 GiB tests pass on macOS arm64 without `SKIP` (77).
+## Verification (macOS arm64, Release `-O3`, zero `-O0`, zero `sudo`)
+
+All five previously skipped low-4 GiB host tests pass over `cfm_posix_init_window` (`ctest --test-dir build-macos/pef-tests -R "^(cfm_host_posix|cfm_file|cfm_rm_real|cfm_main|cfm_m68k_launch)$" --output-on-failure -V`, 251/251 checks, 0 failures):
+
+- `cfm_host_posix`: `PASS: 65 checks, 0 failures` (includes unconditional `test_window_mode()`; the unrelated `test_resources` lookup check skips on hosts with `/System/Library/Frameworks/CoreServices.framework`).
+- `cfm_file`: `PASS: 38 checks, 0 failures`
+- `cfm_rm_real`: `PASS: 21 checks, 0 failures`
+- `cfm_main`: `PASS: 83 checks, 0 failures`
+- `cfm_m68k_launch`: `PASS: 44 checks, 0 failures`
+
+`darling_ppc.cpp` syntax-checked cleanly (`-std=c++23 -Wall -Wextra -fsyntax-only`, 0 warnings in modified files; not compiled, linked, or runtime-tested on macOS) against local `dolphin-ppc` headers; `emu_ppc_backend.h` syntax-checked cleanly as C11 (`-Wall -Wextra -Werror`). Note: other `tests/ppc-cfm/` files on `origin/master` (`check_pkg3.c`, `check_m68k_call.c`, `check_m68k_imports.c`, `pefrun.c`) still use Linux-only `MAP_FIXED_NOREPLACE` (out of scope here).
