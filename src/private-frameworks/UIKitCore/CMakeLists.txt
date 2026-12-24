@@ -72,6 +72,8 @@ add_framework(UIKitCore
         src/UIEditMenus.m
         src/UIInteractionExtras.m
         src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
