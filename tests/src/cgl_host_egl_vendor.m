@@ -4,8 +4,11 @@
 // otherwise, and each costs resident memory in every GUI process. Where the
 // window system shows that a vendor cannot serve it, only the others should
 // be loaded. Checked here: on an X server that offers neither the NVIDIA
-// driver's GLX extension nor DRI3, NVIDIA's EGL vendor library is not loaded
-// by starting the GUI; glvnd's override variable does not appear in the
+// driver's GLX extension nor DRI3, and a host without an NVIDIA device,
+// NVIDIA's EGL vendor library is not loaded by starting the GUI; on a host
+// with one, on either window system, a 64-bit program can still create a Metal
+// device afterwards (NVIDIA's Vulkan driver needs its EGL vendor when it has
+// no X display to use); glvnd's override variable does not appear in the
 // process or its children; and a GL window still renders and presents.
 // Without a host to learn from the test only checks the last two.
 // Host libraries cannot create files under the guest's /Users, so the host
@@ -127,7 +130,8 @@ static void draw_with_program(void) {
 @implementation VendorFixture
 - (void) run:(NSTimer *)timer {
     int software_only = x_server_is_software_only();
-    if (software_only == 1) {
+    int nvidia_host = access("/Volumes/SystemRoot/dev/nvidiactl", F_OK) == 0;
+    if (software_only == 1 && !nvidia_host) {
         int nvidia = host_maps_contain("libEGL_nvidia");
         CHECK(nvidia == 0);
         printf("software-only X server: NVIDIA EGL vendor mapped=%d\n", nvidia);
@@ -135,6 +139,15 @@ static void draw_with_program(void) {
         printf("vendor selection not checked (software-only server: %d)\n", software_only);
     }
     CHECK(getenv("__EGL_VENDOR_LIBRARY_FILENAMES") == NULL);
+#if __LP64__ // Darling's Metal has devices only in 64-bit processes
+    if (nvidia_host) {
+        void *metal = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_NOW);
+        void *(*create_device)(void) = metal ? dlsym(metal, "MTLCreateSystemDefaultDevice") : NULL;
+        void *device = create_device ? create_device() : NULL;
+        CHECK(device != NULL);
+        printf("NVIDIA host: Metal device after starting the GUI: %s\n", device ? "yes" : "no");
+    }
+#endif
 
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(30, 30, 160, 100)
         styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO];
