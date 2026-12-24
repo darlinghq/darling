@@ -262,3 +262,40 @@ slower with more threads; the totals must be exact.
 array, copying bytes and measuring a string, a bytecode interpreter). Compare
 a run with `DARLING_ARM64_DIRECT_MEMORY=0` against a default run; the
 checksum line must match.
+
+## Shared translations
+
+With direct guest memory, the CPUs of a process share one translation cache
+(512 MiB of address space, used only as code fills it): a block is translated once
+for every thread, and a new thread costs little more than its registers.
+Each CPU keeps its own registers, return stack buffer, block lookup cache and
+exclusive monitor slot; translated code reaches them, `TPIDR_EL0` and
+`TPIDRRO_EL0` through the running CPU's state. The fast dispatch table is
+shared, and its entries are read and written atomically. Instruction cache
+maintenance, an unmap and a protection change unlink the blocks in the range
+for all threads at once, and every thread forgets its return stack buffer
+and lookup cache before it next uses them.
+
+Shared code is never freed while a thread could be running it. When a
+translation leaves the cache nearly full, that CPU stops every CPU of the
+process, waits until none runs translated code, empties the cache, and lets
+them all continue.
+
+Set `DARLING_ARM64_SHARED_CODE=0` in a program's environment to give each
+thread a cache of its own again (128 MiB each). Without direct guest memory
+the caches are always private.
+
+The `mldr_dynarmic` CTest runs its checks once with a shared and once with
+private caches. It adds threads that create, run and destroy CPUs while
+others run, a writer that rewrites and invalidates a function (through guest
+instruction cache maintenance and through the host) while four CPUs call it,
+and four CPUs translating more code than an 8 MiB cache holds.
+
+`dynarmic-threads-guest.c` is a dynamic ARM64 program, built like
+`dynarmic-hwcaps-guest.c`. It creates and joins 400 threads and prints the
+time per thread, then rewrites a `MAP_JIT` function in every round (5000 by
+default; an argument sets the count) while six threads call it, signal
+handlers call it too, and ten forked children check, rewrite and call it in
+a new thread. It prints `PASS` and exits 0, or exits with the number of the
+first failed check. Compare the time per thread against a run with
+`DARLING_ARM64_SHARED_CODE=0`.
