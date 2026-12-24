@@ -191,6 +191,8 @@ OSStatus AudioQueueOutput::ensureUnit()
 	if (status == noErr)
 		status = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &callback, sizeof(callback));
 	if (status == noErr)
+		status = AudioUnitAddPropertyListener(unit, kAudioOutputUnitProperty_IsRunning, unitRunningChanged, this);
+	if (status == noErr)
 		status = AudioUnitInitialize(unit);
 	if (status != noErr)
 	{
@@ -906,15 +908,22 @@ OSStatus AudioQueueOutput::start(const AudioTimeStamp *inStartTime)
 	}
 	if (!offline)
 	{
-		status = AudioOutputUnitStart(m_unit);
-		if (status != noErr)
-			return status;
+		if (AudioOutputUnitStart(m_unit) != noErr)
+			return kAudioQueueErr_CannotStart;
 	}
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_running = true;
 	}
 	notifyRunning();
+	// The unit may have stopped on its own before the queue counted as running.
+	if (!offline)
+	{
+		UInt32 running = 1;
+		UInt32 size = sizeof(running);
+		if (AudioUnitGetProperty(m_unit, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0, &running, &size) == noErr && !running)
+			unitRunningChanged(this, m_unit, kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0);
+	}
 	return noErr;
 }
 
@@ -1241,6 +1250,20 @@ OSStatus AudioQueueOutput::getCurrentTime(AudioTimeStamp *outTimeStamp, Boolean 
 	if (outTimelineDiscontinuity)
 		*outTimelineDiscontinuity = false;
 	return noErr;
+}
+
+void AudioQueueOutput::unitRunningChanged(void* refCon, AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element)
+{
+	AudioQueueOutput* queue = static_cast<AudioQueueOutput*>(refCon);
+	{
+		// The buffers stay enqueued: starting the queue again plays them.
+		std::lock_guard<std::mutex> lock(queue->m_mutex);
+		if (!queue->m_running)
+			return;
+		queue->m_running = false;
+		queue->m_paused = false;
+	}
+	queue->notifyRunning();
 }
 
 void AudioQueueOutput::notifyRunning()
