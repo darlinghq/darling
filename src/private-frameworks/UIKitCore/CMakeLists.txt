@@ -145,6 +145,7 @@ add_framework(UIKitCore
         src/UISystemControllers.m
         src/UIActivityItemsConfiguration.m
         src/UIGraphicsPDFRenderer.m
+        src/UIGeometryKeyedCoding.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
