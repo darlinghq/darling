@@ -688,6 +688,11 @@ def main():
     if wanted:
         die("no typedef %s" % ", ".join(sorted(wanted)))
     unused_opt = sorted(k for k in cfg["field_opt"] if k in types.field_anns)
+    # A struct is named by its tag when it has one: an imported annotation that uses the typedef name instead would be
+    # taken for one of a struct this library does not use, and the array would be converted one element long.
+    for tag, fname in unused_opt:
+        if any(t["name"] == "struct _" + tag and t["kind"] == "STRUCT" for t in types.types):
+            die("field %s %s: the struct is named struct _%s" % (tag, fname, tag))
     for k in unused_opt:
         types.field_anns.pop(k)
     if unused_opt and os.environ.get("HOSTLIB_GEN_VERBOSE"):
