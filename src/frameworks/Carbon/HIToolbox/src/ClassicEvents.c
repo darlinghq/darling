@@ -298,7 +298,12 @@ static bool recordOf(EventRef event, EventRecord* record)
 		WindowRef window = NULL;
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
-		if (!window || !_HIWindowIsClassic(window))
+		if (!window)
+			return false;
+		bool updates = kind == kEventWindowUpdate || kind == kEventWindowPaint;
+
+		// Activation is reported for a classic window; updates also for the Carbon windows the Event Manager updates
+		if (updates ? !_HIWindowUpdatesThroughEventManager(window) : !_HIWindowIsClassic(window))
 			return false;
 		// A window with a picture of its own is updated by the Window Manager, so the program gets no update event (SetWindowPic)
 		if ((kind == kEventWindowUpdate || kind == kEventWindowPaint) && _HIWindowHasPicture(window))
@@ -446,8 +451,24 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 			// command handler that handled the command or did not, without one, and a raw key handler, in a
 			// program with a classic window and in one with a Carbon window).
 			// Test: test_menu_key_equivalents in tests/src/classic_event_manager_menu_keys.c
-			if ((theEvent->what == keyDown || theEvent->what == autoKey) && GetEventClass(event) == kEventClassKeyboard &&
+			if ((theEvent->what == keyDown || theEvent->what == autoKey ||
+				(theEvent->what == keyUp && _HIKeyUpIsOfferedToHandlers())) && GetEventClass(event) == kEventClassKeyboard &&
 				SendEventToEventTarget(event, GetEventDispatcherTarget()) == noErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
+			// The handlers of a window that is not a classic one have the first say on its update (_HIWindowOfferUpdate)
+			if (theEvent->what == updateEvt && GetEventClass(event) == kEventClassWindow &&
+				!_HIWindowIsClassic((WindowRef) theEvent->message) &&
+				_HIWindowOfferUpdate((WindowRef) theEvent->message, event) != eventNotHandledErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
+			// The handlers of such a window have the first say on its clicks too
+			if ((theEvent->what == mouseDown || theEvent->what == mouseUp) && GetEventClass(event) == kEventClassMouse &&
+				_HIEventIsForCarbonWindow(event) && _HIWindowOfferMouse(event) != eventNotHandledErr)
 			{
 				ReleaseEvent(event);
 				continue;
@@ -569,6 +590,21 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 }
 
 #pragma mark Posting and flushing
+
+// An activate event record for a window whose Carbon events are not the record's source
+void _HIPostActivateRecord(WindowRef window, Boolean active)
+{
+	EventRef event;
+	UInt32 message = (UInt32) (unsigned long) window;
+	UInt16 modifiers = active ? activeFlag : 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, activateEvt, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
 
 OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 {

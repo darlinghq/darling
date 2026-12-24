@@ -65,6 +65,12 @@ get_filename_component(DARLING_PPC_GCC_INCLUDE "${DARLING_PPC_GCC_INCLUDE}" ABSO
 execute_process(COMMAND "${DARLING_PPC_GCC}" -print-libgcc-file-name
 	OUTPUT_VARIABLE DARLING_PPC_LIBGCC OUTPUT_STRIP_TRAILING_WHITESPACE)
 
+# The ppc compiles are custom commands, which RULE_LAUNCH_COMPILE does not reach, so ccache is put in front of them here.
+set(DARLING_PPC_LAUNCHER "")
+if (CCACHE_PROGRAM AND NOT DARLING_NO_CCACHE)
+	set(DARLING_PPC_LAUNCHER "${CCACHE_PROGRAM}")
+endif ()
+
 set(DARLING_PPC_COMPAT_HEADER "${CMAKE_SOURCE_DIR}/cmake/ppc/darling-gcc-compat.h")
 set(DARLING_PPC_MERGE_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/ppc/merge-slice.cmake")
 # The start file of the libraries, Csu's dylib1.10.5.o: the lazy binding glue (dyld_stub_binding_helper), which
@@ -305,7 +311,12 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 		elseif (source_ext STREQUAL ".mm")
 			set(compiler "${DARLING_PPC_GXX}")
 			set(language_flags ${DARLING_PPC_CXX_FLAGS})
-			set(language -x objective-c++ -fnext-runtime -fobjc-exceptions)
+			# No sibling calls in Objective-C++: GCC's Objective-C++ front end does not mark the struct objc_super
+			# of a message to super as having its address taken, so at -O2 a [super ...] in tail position becomes
+			# a branch to objc_msgSendSuper after the frame holding that struct is popped. The messenger (or the
+			# lazy binding of its stub) then reuses that stack and reads a garbage receiver and class. The
+			# Objective-C front end gets this right, so .m files keep the optimization.
+			set(language -x objective-c++ -fnext-runtime -fobjc-exceptions -fno-optimize-sibling-calls)
 		elseif (source_ext STREQUAL ".m")
 			set(language -x objective-c -fnext-runtime -fobjc-exceptions)
 		endif ()
@@ -324,7 +335,7 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 		else ()
 		add_custom_command(OUTPUT "${object}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${object_dir}"
-			COMMAND "${compiler}" ${language_flags} ${defs} ${includes}
+			COMMAND ${DARLING_PPC_LAUNCHER} "${compiler}" ${language_flags} ${defs} ${includes}
 				${src_options} ${file_flags} ${language}
 				-MD -MF "${depfile}" -MT "${object}" -c "${source_abs}" -o "${object}"
 			DEPENDS "${source_abs}" ${PPCLIB_COMPILE_DEPENDS}

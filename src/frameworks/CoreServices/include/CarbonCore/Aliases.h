@@ -113,6 +113,23 @@ OSErr ResolveAliasFile(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *tar
 OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon, FSSpec* target, Boolean* wasChanged);
 OSErr ResolveAliasFileWithMountFlags(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased, unsigned long mountFlags);
 OSErr IsAliasFile(const FSSpec *fileFSSpec, Boolean *aliasFileFlag, Boolean *folderFlag);
+
+typedef short AliasInfoType;
+enum {
+	asiZoneName = -3,
+	asiServerName = -2,
+	asiVolumeName = -1,
+	asiAliasName = 0,
+	asiParentName = 1
+};
+typedef FSSpec* FSSpecArrayPtr;
+typedef Boolean (*AliasFilterProcPtr)(void* cpbPtr, Boolean* quitFlag, Ptr myDataPtr);
+typedef AliasFilterProcPtr AliasFilterUPP;
+OSErr MatchAlias(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,
+	FSSpecArrayPtr aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr);
+OSErr MatchAliasNoUI(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,
+	FSSpecArrayPtr aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr);
+OSErr GetAliasInfo(const AliasHandle alias, AliasInfoType index, Str63 theString);
 #endif
 
 #ifdef __cplusplus

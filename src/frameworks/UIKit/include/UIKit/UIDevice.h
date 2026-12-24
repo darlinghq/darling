@@ -37,6 +37,9 @@
 NS_ASSUME_NONNULL_BEGIN
 
 extern NSNotificationName const UIDeviceOrientationDidChangeNotification;
+extern NSNotificationName const UIDeviceBatteryStateDidChangeNotification;
+extern NSNotificationName const UIDeviceBatteryLevelDidChangeNotification;
+extern NSNotificationName const UIDeviceProximityStateDidChangeNotification;
 
 typedef NS_ENUM(NSInteger, UIDeviceOrientation) {
     UIDeviceOrientationUnknown,

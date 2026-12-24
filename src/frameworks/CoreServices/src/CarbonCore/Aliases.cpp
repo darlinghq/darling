@@ -771,6 +771,59 @@ OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Bo
 }
 
 
+// The classic match: FSMatchAliasBulk with file specifications. The filter is not called for the one match
+// (see FSMatchAliasBulk), so it is not passed on.
+OSErr MatchAlias(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,
+	FSSpecArrayPtr aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr)
+{
+	(void) aliasFilter;
+	(void) yourDataPtr;
+	if (!aliasCount || !aliasList)
+		return paramErr;
+
+	FSRef fromRef;
+	if (fromFile)
+	{
+		OSErr err = FSpMakeFSRef(fromFile, &fromRef);
+		if (err != noErr)
+			return err;
+	}
+
+	FSRef match;
+	OSStatus status = FSMatchAliasBulk(fromFile ? &fromRef : NULL, rulesMask, alias, aliasCount, &match, needsUpdate, NULL, NULL);
+	if (status != noErr)
+		return (OSErr) status;
+	return FSGetCatalogInfo(&match, kFSCatInfoNone, NULL, NULL, &aliasList[0], NULL);
+}
+
+OSErr MatchAliasNoUI(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,
+	FSSpecArrayPtr aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr)
+{
+	return MatchAlias(fromFile, rulesMask | kARMNoUI, alias, aliasCount, aliasList, needsUpdate, aliasFilter, yourDataPtr);
+}
+
+// QUIRK: the names of the parent folders, of the server and of the zone are empty. Not documented (the Alias
+// Manager reference describes parent names). Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2);
+// an index below asiZoneName is paramErr and leaves the string alone.
+// Test: tests/src/carboncore_alias_info.c
+OSErr GetAliasInfo(const AliasHandle alias, AliasInfoType index, Str63 theString)
+{
+	HFSUniStr255 targetName, volumeName;
+	if (index < asiZoneName || !theString
+		|| FSCopyAliasInfo(alias, &targetName, &volumeName, NULL, NULL, NULL) != noErr)
+		return paramErr;
+
+	std::string text;
+	if (index == asiAliasName)
+		text = utf8ToHFSName(utf8FromUniStr(targetName));
+	else if (index == asiVolumeName)
+		text = utf8ToHFSName(utf8FromUniStr(volumeName));
+
+	theString[0] = (unsigned char) std::min<size_t>(text.size(), 63);
+	memcpy(theString + 1, text.data(), theString[0]);
+	return noErr;
+}
+
 OSErr IsAliasFile(const FSSpec* fileFSSpec, Boolean* aliasFileFlag, Boolean* folderFlag)
 {
 	FSRef ref;

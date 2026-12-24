@@ -36,6 +36,8 @@ extern "C" {
 void UIGraphicsPushContext(CGContextRef context);
 void UIGraphicsPopContext(void);
 CGContextRef UIGraphicsGetCurrentContext(void);
+void UIRectFill(CGRect rect);
+void UIRectFillUsingBlendMode(CGRect rect, CGBlendMode blendMode);
 #ifdef __cplusplus
 }
 #endif

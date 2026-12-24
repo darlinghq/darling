@@ -140,7 +140,11 @@ set(UIFoundation_sources
         src/NSIndexPathCollectionViewAdditions.m
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
+        src/UIFontTextStyles.m
 )
+
+# The i386 objects of some classes here differ with the precompiled Foundation header.
+set(DARLING_PCH_STUBS_ONLY ON)
 
 add_framework(UIFoundation
     FAT

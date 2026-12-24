@@ -1475,6 +1475,14 @@ static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t *
 		return 0;
 	handle = cg_guest(&l->env, zone_handle);
 	check_load(r, t, hook, handle);
+	{
+		/* the segment loader moves a segment that comes in unlocked toward the top of the zone before it locks it (classic_launch.c,
+		   code_segment_high) */
+		int flags = classic_zone_get_state(l->mem.zone, handle);
+
+		if (flags >= 0 && !(flags & CLASSIC_FLAG_LOCKED))
+			classic_zone_move_hhi(l->mem.zone, handle);
+	}
 	classic24_HLock(zone_handle);  /* a program that runs the resource as code needs it to stay */
 	if (master_of(r, handle) == 0)
 		return 0;

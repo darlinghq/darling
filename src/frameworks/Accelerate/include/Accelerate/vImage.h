@@ -510,8 +510,8 @@ vImage_Error vImageConvert_PlanarFtoPlanar16F(const vImage_Buffer *src, const vI
 vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
 
 vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
-VIMAGE_PF vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags) VIMAGE_NON_NULL(1,2);
 // No VIMAGE_NON_NULL on these: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageScale_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageScale_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageScale_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
@@ -524,6 +524,70 @@ VIMAGE_PF vImage_Error vImageScale_Planar16S(const vImage_Buffer *src, const vIm
 VIMAGE_PF vImage_Error vImageScale_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageScale_CbCr8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageScale_XRGB2101010W(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
+// Affine warps: (x', y') = (a x + c y + tx, b x + d y + ty).
+typedef struct vImage_AffineTransform {
+    float a, b, c, d;
+    float tx, ty;
+} vImage_AffineTransform;
+VIMAGE_PF vImage_Error vImageAffineWarp_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarp_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform *transform, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+typedef struct vImage_AffineTransform_Double {
+    double a, b, c, d;
+    double tx, ty;
+} vImage_AffineTransform_Double;
+// The size of CGAffineTransform
+// (developer.apple.com/documentation/accelerate/vimage_cgaffinetransform and .../vimage_affinetransform_double).
+#ifdef __LP64__
+typedef vImage_AffineTransform_Double vImage_CGAffineTransform;
+#else
+typedef vImage_AffineTransform vImage_CGAffineTransform;
+#endif
+VIMAGE_PF vImage_Error vImageAffineWarpD_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpD_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_AffineTransform_Double *transform, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageAffineWarpCG_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_CGAffineTransform *transform, const Pixel_ARGB_16S backColor, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
                                              vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
                                              const float *kernel, uint32_t kernel_height, uint32_t kernel_width,
@@ -883,6 +947,60 @@ VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
     vImage_Flags flags,
     vImage_Error *error) VIMAGE_NON_NULL(1, 2);
 
+// ---- Convolution of 16-bit float ARGB images
+VIMAGE_PF vImage_Error vImageConvolve_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel, uint32_t kernel_height,
+    uint32_t kernel_width, const Pixel_ARGB_16F backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageConvolveWithBias_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, const float *kernel,
+    uint32_t kernel_height, uint32_t kernel_width, float bias, const Pixel_ARGB_16F backgroundColor,
+    vImage_Flags flags);
+
+// ---- PNG filters
+enum { // the filter type numbers of the PNG standard
+    kvImage_PNG_FILTER_VALUE_NONE = 0,
+    kvImage_PNG_FILTER_VALUE_SUB = 1,
+    kvImage_PNG_FILTER_VALUE_UP = 2,
+    kvImage_PNG_FILTER_VALUE_AVG = 3,
+    kvImage_PNG_FILTER_VALUE_PAETH = 4
+};
+VIMAGE_PF vImage_Error vImagePNGDecompressionFilter(const vImage_Buffer *buffer, vImagePixelCount startScanline,
+    vImagePixelCount scanlineCount, uint32_t bitsPerPixel, uint32_t filterMethodNumber, uint32_t filterType,
+    vImage_Flags flags);
+
+// Copies to and from Core Video pixel buffers (vImageCVPixelBuffer.c). The first two point `buffers` at the planes of
+// a locked pixel buffer and need kvImageNoAllocate. After an error other than a NULL argument the last one leaves
+// buffer->data NULL.
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyFromCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitForCopyToCVPixelBuffer(vImage_Buffer *buffers,
+    const vImageConverterRef converter, const CVPixelBufferRef pixelBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_CopyToCVPixelBuffer(const vImage_Buffer *buffer,
+    const vImage_CGImageFormat *bufferFormat, CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat,
+    const CGFloat *backgroundColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageBuffer_InitWithCVPixelBuffer(vImage_Buffer *buffer, vImage_CGImageFormat *desiredFormat,
+    CVPixelBufferRef cvPixelBuffer, vImageCVImageFormatRef cvImageFormat, const CGFloat *backgroundColor,
+    vImage_Flags flags);
+
+// ---- Colour spaces from primaries, a white point and a transfer function (vImageColorSpace.c)
+typedef struct vImageRGBPrimaries {
+    float red_x, green_x, blue_x, white_x;
+    float red_y, green_y, blue_y, white_y;
+} vImageRGBPrimaries;
+typedef struct vImageWhitePoint {
+    float white_x, white_y;
+} vImageWhitePoint;
+// From linear to nonlinear: R' = c0 * pow(c1 * R + c2, gamma) + c3 for R >= cutoff, c4 * R + c5 below.
+typedef struct vImageTransferFunction {
+    CGFloat c0, c1, c2, c3, gamma, cutoff, c4, c5;
+} vImageTransferFunction;
+VIMAGE_PF CGColorSpaceRef vImageCreateRGBColorSpaceWithPrimariesAndTransferFunction(
+    const vImageRGBPrimaries *primaries, const vImageTransferFunction *tf, CGColorRenderingIntent intent,
+    vImage_Flags flags, vImage_Error *error);
+VIMAGE_PF CGColorSpaceRef vImageCreateMonochromeColorSpaceWithWhitePointAndTransferFunction(
+    const vImageWhitePoint *whitePoint, const vImageTransferFunction *tf, CGColorRenderingIntent intent,
+    vImage_Flags flags, vImage_Error *error);
+
 // ---- Planar, 888 and 8888 reordering (vImagePacked.c)
 VIMAGE_PF vImage_Error vImageConvert_ARGB8888toPlanar8(const vImage_Buffer *src, const vImage_Buffer *destA,
     const vImage_Buffer *destR, const vImage_Buffer *destG, const vImage_Buffer *destB, vImage_Flags flags);
@@ -1213,6 +1331,36 @@ VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toRGB888(const vImage_Buffer *re
 VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toRGB16F(const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
 VIMAGE_PF vImage_Error vImageConvert_Planar16Q12toARGB16F(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags);
+
+// ---- Perspective warps: (x', y') = ((a x + c y + tx) / w, (b x + d y + ty) / w), w = vx x + vy y + v.
+// The spelling of the type is Apple's (developer.apple.com/documentation/accelerate/vimage_perpsectivetransform).
+typedef struct vImage_PerpsectiveTransform {
+    float a, b, c, d, tx, ty, vx, vy, v;
+} vImage_PerpsectiveTransform;
+typedef int32_t vImage_WarpInterpolation;
+enum { kvImageInterpolationNearest = 0, kvImageInterpolationLinear = 1 };
+
+// The points are the corners in order around the quadrilateral.
+VIMAGE_PF vImage_Error vImageGetPerspectiveWarp(const float srcPoints[4][2], const float destPoints[4][2],
+    vImage_PerpsectiveTransform *transform, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImagePerspectiveWarp_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    void *tempBuffer, const vImage_PerpsectiveTransform *transform, vImage_WarpInterpolation interpolation,
+    Pixel_ARGB_16F backColor, vImage_Flags flags);
 
 #ifdef __cplusplus
 }

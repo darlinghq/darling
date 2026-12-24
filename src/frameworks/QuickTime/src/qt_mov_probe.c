@@ -279,6 +279,13 @@ static void describe_track(struct span trak, struct qt_mov_track_info *info)
             info->track_duration = read_be64(tkhd.p + 28);
             info->has_track_duration = 1;
         }
+        /* Eight reserved bytes, the layer and the alternate group follow
+         * the duration, then the volume. */
+        size_t volume = tkhd.p[0] == 0 ? 36 : 48;
+        if ((tkhd.p[0] == 0 || tkhd.p[0] == 1) && tkhd.n >= volume + 2) {
+            info->volume = (int16_t)(tkhd.p[volume] << 8 | tkhd.p[volume + 1]);
+            info->has_volume = 1;
+        }
     }
     info->edit_list = edit_list_of(trak, &elst, &edits);
     if (info->edit_list == QT_MOV_EDITS_PRESENT)
@@ -711,10 +718,10 @@ static int locate(const void *data, size_t length,
     if (memcmp(format, "twos", 4) != 0 && memcmp(format, "sowt", 4) != 0 &&
         memcmp(format, "raw ", 4) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
+    /* The revision level and the vendor say who wrote the samples (often
+     * 'appl'); they do not change how uncompressed samples are read. */
     if (entry.n != 28 || total != 36 ||
         read_be16(entry.p + 6) != 1 ||
-        read_be16(entry.p + 10) != 0 ||
-        read_be32(entry.p + 12) != 0 ||
         read_be16(entry.p + 22) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
 
@@ -722,11 +729,17 @@ static int locate(const void *data, size_t length,
     found.channels = read_be16(entry.p + 16);
     found.bits_per_sample = read_be16(entry.p + 18);
     rate = read_be32(entry.p + 24);
+    /* 'raw ' is 8-bit offset binary; 'twos' and 'sowt' are signed, 8 or 16
+     * bits (for 8-bit samples the byte order does not matter). The rate may
+     * have a fraction, as the 22254.54 and 11127.27 Hz of Macintosh sound
+     * hardware; the media time scale is then its integer part. */
     if (read_be16(entry.p + 8) != 0 || read_be16(entry.p + 20) != 0 ||
-        found.bits_per_sample != (memcmp(format, "raw ", 4) == 0 ? 8 : 16) || found.channels < 1 ||
-        found.channels > 2 || (rate & 0xFFFF) != 0 || rate == 0)
+        (memcmp(format, "raw ", 4) == 0 ? found.bits_per_sample != 8 :
+         found.bits_per_sample != 8 && found.bits_per_sample != 16) ||
+        found.channels < 1 || found.channels > 2 || rate < 0x10000)
         return QT_MOV_PCM_UNSUPPORTED;
     found.sample_rate = rate >> 16;
+    found.rate = rate;
     frame_bytes = (uint32_t)found.channels * (found.bits_per_sample / 8);
     PCM_TRY(check_local_reference(minf, read_be16(entry.p + 6)));
 
@@ -745,8 +758,10 @@ static int locate(const void *data, size_t length,
     if (stsz.n != 12)
         return QT_MOV_PCM_UNSUPPORTED;
 
+    /* A constant sample size: one sample frame, or 1 as older movies give
+     * for uncompressed sound, whose samples are sample frames either way. */
     if (read_be32(stsz.p) != 0 ||
-        read_be32(stsz.p + 4) != frame_bytes)
+        (read_be32(stsz.p + 4) != frame_bytes && read_be32(stsz.p + 4) != 1))
         return QT_MOV_PCM_UNSUPPORTED;
 
     unsigned narrow_count, wide_count;
@@ -769,10 +784,12 @@ static int locate(const void *data, size_t length,
         return QT_MOV_PCM_UNSUPPORTED;
 
     if (read_be32(stts.p + 12) != 1 ||
-        timescale != found.sample_rate ||
+        (timescale != found.sample_rate &&
+         timescale != (rate + 0x8000) >> 16) ||
         duration != frames ||
         read_be32(stsz.p + 8) != frames)
         return QT_MOV_PCM_INCONSISTENT;
+    found.sample_rate = timescale;
 
     /* Check all stsc runs before expanding any chunk. */
     uint64_t sample_total = 0;

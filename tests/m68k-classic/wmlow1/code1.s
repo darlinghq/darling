@@ -4,8 +4,8 @@
 | Manager, "Low-Level Routines"). Two document windows: A, content (60, 40, 200, 300), and B in front of it, content
 | (100, 100, 250, 400), which covers the bottom right of A. Then:
 |   CalcVis(A): the visible region of A's port has the local point (10, 10), which no window covers; the point (90, 160), under B,
-|     is not in it on the classic screen (the content less the windows in front) and is in it with the windows of the window
-|     system (which composites them: nothing covers a window's port);
+|     is not in it (the content less the windows in front), on the classic screen and with the windows of the window system,
+|     whose portBits is the screen memory too;
 |   CalcVisBehind(A, rgn): the same;
 |   PaintOne(A, rgn), rgn all of both windows: A gets an update event (and B none, on the classic screen);
 |   PaintBehind(B, rgn): both get one;
