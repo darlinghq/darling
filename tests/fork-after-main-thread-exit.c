@@ -55,7 +55,8 @@ static void* worker(void* arg)
 		.id = 0x5eed5eedull,
 		.sched_pri = 31,
 	};
-	check(syscall(WORKLOOP_CTL_SYSCALL, WORKLOOP_CREATE, 0, &params, sizeof(params)) == 0,
+	// the options argument is 64 bits wide: an int would shift the arguments after it on i386
+	check(syscall(WORKLOOP_CTL_SYSCALL, WORKLOOP_CREATE, (uint64_t)0, &params, sizeof(params)) == 0,
 		"creating a workloop");
 
 	// Each watched port has a channel of its own, in the descriptor range that also holds the server
