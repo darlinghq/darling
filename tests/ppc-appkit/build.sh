@@ -10,7 +10,8 @@
 # copies of the build directory that GCC can read (darling_ppc_mirror() in cmake/darling_ppc.cmake). Run it in the guest
 # (DARLING_EMU_GUESTS has ppc) with a display: tests/ppc-appkit/gui.sh does, on Xvfb (X11) and on headless sway (Wayland).
 # <output>-close (close.m, which also builds for the other architectures) needs no input: run it with a display, it
-# orders windows front, closes and frees them, and prints a line for each and PASS.
+# orders windows front, closes and frees them, and prints a line for each and PASS. <output>-ustring (ustring.m, also for
+# the other architectures) shows labels with text that is not ASCII (darling-ustring.h), checks them and prints PASS.
 set -e
 B=$(realpath "$1")
 TC=$2
@@ -46,10 +47,11 @@ build() {
 		-I"$B/src/external/foundation/ppc-mirror/foundation/include" \
 		-I"$B/src/external/foundation/ppc-mirror/foundation/include/Foundation" \
 		-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
-		-I"$S/framework-include" -c "$1" -o "$W/test.o"
+		-I"$S/framework-include" -I"$S/src/include" -c "$1" -o "$W/test.o"
 	"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$2" "$B/src/external/csu/ppc/crt1.10.5.o" \
 		"$W/test.o" $HELPERS -F"$ROOT/System/Library/Frameworks" -framework AppKit -framework Foundation \
 		-framework CoreFoundation -lobjc -lSystem "$("$T-gcc" -print-libgcc-file-name)"
 }
 build "$HERE/window.m" "$OUT"
 build "$HERE/close.m" "$OUT-close"
+build "$HERE/ustring.m" "$OUT-ustring"
