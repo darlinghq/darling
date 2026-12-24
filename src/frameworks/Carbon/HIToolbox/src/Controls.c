@@ -1521,6 +1521,12 @@ void SetControlViewSize(ControlRef theControl, SInt32 newViewSize)
 	}
 }
 
+// The variation code of the control's definition function (Control Manager Reference, GetControlVariant)
+SInt16 GetControlVariant(ControlRef theControl)
+{
+	return isControl(theControl) ? theControl->varCode : 0;
+}
+
 SInt32 GetControlReference(ControlRef theControl)
 {
 	return isControl(theControl) ? (SInt32) theControl->refCon : 0;

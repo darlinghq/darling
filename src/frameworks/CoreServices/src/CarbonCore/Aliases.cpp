@@ -751,6 +751,20 @@ OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon
 	return ResolveAlias(fromFile, alias, target, wasChanged);
 }
 
+// The FSSpec form of FSUpdateAlias (Inside Macintosh: Files, "Alias Manager"): the record is made again from the target.
+OSErr UpdateAlias(const FSSpec* fromFile, const FSSpec* target, AliasHandle alias, Boolean* wasChanged)
+{
+	FSRef targetRef, fromRef;
+	if (wasChanged)
+		*wasChanged = false;
+	if (!target)
+		return paramErr;
+	OSErr err = FSpMakeFSRef(target, &targetRef);
+	if (err == noErr && fromFile)
+		err = FSpMakeFSRef(fromFile, &fromRef);
+	return err != noErr ? err : FSUpdateAlias(fromFile ? &fromRef : nullptr, &targetRef, alias, wasChanged);
+}
+
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged)
 {
     FSRef targetRef;

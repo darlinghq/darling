@@ -23,6 +23,7 @@
 
 #import <AppKit/AppKit.h>
 #import "WKRHostedView.h"
+#import "WKRModernHostedView.h"
 #include "WKRChannel.h"
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,28 @@ static NSString *stringFromReader(WKRReader *r)
     NSString *string = utf8 ? [NSString stringWithUTF8String:utf8] : nil;
     free(utf8);
     return string;
+}
+
+void WKRRunnerAddView(uint32_t viewID, WKRHostedView *view)
+{
+    gViews[@(viewID)] = view;
+}
+
+// Closes the views, so that WebKit writes what it keeps on disk, and quits as an application does
+// (posting the termination notifications).
+static void quit(void)
+{
+    static BOOL quitting;
+    if (quitting) {
+        return;
+    }
+    quitting = YES;
+    for (WKRHostedView *view in gViews.allValues) {
+        [view close];
+    }
+    [gViews removeAllObjects];
+    [NSApp terminate:nil];
+    exit(0);
 }
 
 static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
@@ -54,7 +77,8 @@ static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
     }
     // The reply goes first: the view's first surface follows it.
     WKRChannelReplyStatus(channel, message, WKR_STATUS_OK);
-    gViews[key] = [[WKRHostedView alloc] initWithChannel:channel viewID:message->header.viewID kind:kind
+    Class viewClass = kind == WKR_VIEW_KIND_MODERN ? [WKRModernHostedView class] : [WKRHostedView class];
+    gViews[key] = [[viewClass alloc] initWithChannel:channel viewID:message->header.viewID kind:kind
                                                    width:width height:height scale:scale
                                                frameName:frameName groupName:groupName];
 }
@@ -73,7 +97,8 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
             return;
         }
         case WKR_MSG_GOODBYE:
-            exit(0);
+            quit();
+            return;
         case WKR_MSG_VIEW_CREATE:
             handleViewCreate(channel, message);
             return;
@@ -103,7 +128,9 @@ static void handleDisconnect(WKRChannel *channel, void *context)
 {
     (void)channel;
     (void)context;
-    exit(0);
+    @autoreleasepool {
+        quit();
+    }
 }
 
 int main(int argc, const char *argv[])

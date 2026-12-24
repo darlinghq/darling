@@ -151,3 +151,17 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
   the 128-byte state blocks), and the QuickTime developer documentation of the Sound Manager; the decoding is AudioToolbox's
   AudioConverter. GUESS T23 and T24. No binary was read or disassembled.
+
+## InterfaceLib packages
+
+The exports of InterfaceLib are added in six packages, each with files of its own, so that they can be worked on side by side.
+Package N owns `cfm_pkgN.c` and `cfm_pkgN.h` (routines), `cfm_pkgN_rows.inc` (rows of `routines[]`), `cfm_pkgN_aliases.inc`
+(old names), `cfm_pkgN_carbon.inc` (Carbon names it calls), `cfm_pkgN_GUESS.tsv` (the columns of `GUESS.tsv`, ids `KN-1`,
+`KN-2`, ...) and `tests/ppc-cfm/check_pkgN.c`. Its sources are named in the head comment of `cfm_pkgN.c`.
+
+- 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager
+- 2: AppleTalk and Ethernet, Slot Manager
+- 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver
+- 4: File Manager, Desktop Manager, Resource Manager
+- 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager
+- 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events
