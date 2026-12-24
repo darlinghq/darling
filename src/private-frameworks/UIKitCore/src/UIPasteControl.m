@@ -19,8 +19,30 @@
 
 
 #import <UIKit/UIKit.h>
+#import "UIKitPrivate.h"
 
 @implementation UIPasteControlConfiguration
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		_displayMode = [coder decodeIntegerForKey:@"displayMode"];
+		_cornerStyle = [coder decodeIntegerForKey:@"cornerStyle"];
+		_cornerRadius = [coder decodeDoubleForKey:@"cornerRadius"];
+		_imagePlacement = [coder decodeIntegerForKey:@"imagePlacement"];
+	}
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger:_displayMode forKey:@"displayMode"];
+	[coder encodeInteger:_cornerStyle forKey:@"cornerStyle"];
+	[coder encodeDouble:_cornerRadius forKey:@"cornerRadius"];
+	[coder encodeInteger:_imagePlacement forKey:@"imagePlacement"];
+}
 
 - (id)copyWithZone:(NSZone *)zone
 {
@@ -81,13 +103,29 @@
 	                          text.width, text.height);
 }
 
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		_configuration = [[UIPasteControlConfiguration alloc] init];
+		_label = [[UILabel alloc] initWithFrame:CGRectZero];
+		_label.text = @"Paste";
+		[self addSubview:_label];
+		[self addTarget:self action:@selector(_paste) forControlEvents:UIControlEventTouchUpInside];
+	}
+	return self;
+}
+
+/* A tap is the user's consent to paste: the target, or else the first
+ * responder, receives the general pasteboard's item providers, or a paste:
+ * when it does not take item providers. */
 - (void)_paste
 {
-	id target = self.target;
-	if ([target respondsToSelector:@selector(pasteItemProviders:)]
-	    && [[UIPasteboard generalPasteboard] respondsToSelector:@selector(itemProviders)])
-		[target performSelector:@selector(pasteItemProviders:)
-		             withObject:[[UIPasteboard generalPasteboard] valueForKey:@"itemProviders"]];
+	id target = self.target ?: _UIKitCurrentFirstResponder();
+	UIPasteboard *pasteboard = [UIPasteboard generalPasteboard];
+	if ([target respondsToSelector:@selector(pasteItemProviders:)] && [pasteboard respondsToSelector:@selector(itemProviders)])
+		[target performSelector:@selector(pasteItemProviders:) withObject:[pasteboard valueForKey:@"itemProviders"]];
+	else if ([target respondsToSelector:@selector(paste:)])
+		[target performSelector:@selector(paste:) withObject:self];
 }
 
 @end

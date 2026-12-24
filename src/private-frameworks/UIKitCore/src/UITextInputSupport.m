@@ -175,13 +175,6 @@ static NSArray<NSValue *> *unitsOfText(id<UITextInput> input, NSString *text, UI
 - (NSArray<UITextSelectionRect *> *)rects { return _rects ?: @[]; }
 @end
 
-@implementation UIDictationPhrase {
-	NSString *_text;
-	NSArray<NSString *> *_alternatives;
-}
-- (NSString *)text { return _text ?: @""; }
-- (NSArray<NSString *> *)alternativeInterpretations { return _alternatives; }
-@end
 
 @implementation UITextInputAssistantItem
 
