@@ -34,6 +34,7 @@
 #include <CoreMedia/CMAttachment.h>
 #include <CoreMedia/CMMemoryPool.h>
 #include <CoreMedia/CMTag.h>
+#include <CoreMedia/CMTagCollection.h>
 
 void* AudioToolbox_AudioConverterDispose(void);
 void* AudioToolbox_AudioConverterGetProperty(void);

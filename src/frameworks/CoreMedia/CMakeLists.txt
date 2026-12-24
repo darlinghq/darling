@@ -29,6 +29,7 @@ add_framework(CoreMedia
         src/CMSimpleQueue.c
         src/CMMemoryPool.c
         src/CMTag.c
+        src/CMTagCollection.c
 
     DEPENDENCIES
         system
