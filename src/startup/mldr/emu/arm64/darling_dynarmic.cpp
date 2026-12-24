@@ -213,8 +213,12 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 		config.silently_mirror_fastmem = false;
 		config.fastmem_unchecked = true;
 		config.recompile_on_fastmem_failure = true;
-		// The exclusive monitor and the atomics keep using the callbacks: inline atomics have no fault fallback.
-		config.fastmem_exclusive_access = false;
+		// Exclusive loads and stores go to memory directly too, under the monitor's lock: with callbacks, that lock,
+		// which every exclusive access of every thread takes, was held across a VM lookup. A faulting exclusive
+		// access is retranslated to use the callbacks, like a plain one.
+		config.fastmem_exclusive_access = true;
+		config.recompile_on_exclusive_fastmem_failure = true;
+		// LSE atomics keep using the callbacks: inline atomics have no fault fallback.
 		config.fastmem_atomics = false;
 	}
 	return config;

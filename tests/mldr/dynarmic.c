@@ -417,6 +417,7 @@ enum {
 	DIRECT_STORE_LOOP = 56, // [x0] = x1, x3 times
 	DIRECT_MOV = 72,       // x1 = 1 (rewritten by the test)
 	DIRECT_IC = 80,        // IC IVAU of x0
+	DIRECT_EXCLUSIVE = 88, // [x0] += x1 with LDXR/STXR, x2 = the sum
 };
 
 static const uint32_t direct_code[] = {
@@ -441,6 +442,11 @@ static const uint32_t direct_code[] = {
 	0xd2800021, // movz x1, #1
 	0xd4000001, // svc #0
 	0xd50b7520, // ic ivau, x0
+	0xd4000001, // svc #0
+	0xc85f7c02, // ldxr x2, [x0]
+	0x8b010042, // add x2, x2, x1
+	0xc8047c02, // stxr w4, x2, [x0]
+	0x35ffffa4, // cbnz w4, -12
 	0xd4000001, // svc #0
 };
 
@@ -564,6 +570,12 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 12 && *data == 20);
 	CHECK(atomic_load(&direct.data_calls) > after_ldadd);
 
+	// Exclusive loads and stores do not call back either.
+	const unsigned long before_exclusive = atomic_load(&direct.data_calls);
+	stop = direct_run(cpu, DIRECT_EXCLUSIVE, (uintptr_t)data, 5, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 25 && *data == 25);
+	CHECK(atomic_load(&direct.data_calls) == before_exclusive);
+
 	// A page without read access, a read-only page and an unmapped page: the host refuses the direct access and
 	// the callbacks report the guest fault.
 	uint8_t* none = direct_page(1);
@@ -584,6 +596,18 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped);
 	stop = direct_run(cpu, DIRECT_STORE_LOOP, (uintptr_t)unmapped + 8, 1, 0, 1, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped + 8);
+	// The exclusive load faults on the page without read access; on the read-only page the load succeeds and the
+	// exclusive store faults, leaving the word as it was.
+	struct darling_emu_arm64* exclusive = darling_emu_arm64_create(process, &callbacks);
+	CHECK(exclusive);
+	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)none + 8, 1, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)none + 8);
+	darling_emu_arm64_destroy(exclusive);
+	exclusive = darling_emu_arm64_create(process, &callbacks);
+	CHECK(exclusive);
+	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)read_only, 1, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	CHECK(*(uint64_t*)read_only == 77);
 	// A non-canonical (tagged) address faults in the host as well (a fresh CPU: the loop's load above now calls back).
 	struct darling_emu_arm64* tagged = darling_emu_arm64_create(process, &callbacks);
 	CHECK(tagged);
@@ -598,6 +622,11 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 8);
 	direct_restore(2);
 	direct_restore(3);
+	// The retranslated exclusive access works on the page once it is writable.
+	*(uint64_t*)read_only = 77;
+	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)read_only, 3, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 80 && *(uint64_t*)read_only == 80);
+	darling_emu_arm64_destroy(exclusive);
 
 	// TPIDRRO_EL0 is the word the guest maintains.
 	stop = direct_run(cpu, DIRECT_TPIDRRO, 0, 0, 0, 0, &state);
