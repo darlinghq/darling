@@ -849,8 +849,9 @@ static void testBiquadAndBiquadm(void)
 	float delayUsed[6] = { 0 }, delayFresh[6], outUsed[37], outFresh[37];
 	vDSP_biquad(inUse, delayUsed, x, 1, outUsed, 1, 17);
 	memcpy(delayFresh, delayUsed, sizeof(delayFresh));
-	vDSP_biquad_SetCoefficientsDouble(inUse, two, 1, 2);	/* past the end: ignored */
 	vDSP_biquad_SetCoefficientsDouble(inUse, changed + 5, 1, 1);
+	/* Past the end: ignored. Written anyway, it would put the old second section back and overrun the setup. */
+	vDSP_biquad_SetCoefficientsDouble(inUse, two, 1, 2);
 	vDSP_biquad(inUse, delayUsed, x + 17, 1, outUsed + 17, 1, 20);
 	vDSP_biquad(fresh, delayFresh, x + 17, 1, outFresh + 17, 1, 20);
 	for (int i = 17; i < 37; i++)
