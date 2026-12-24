@@ -23,9 +23,6 @@ NS_ASSUME_NONNULL_BEGIN
 /* The parts of UICollectionView that UICollectionView.m hooks into. */
 @interface UICollectionView (ListsHooks)
 - (nullable UICollectionViewCell *)_reconfiguringCellFor:(NSString *)identifier indexPath:(NSIndexPath *)path;
-- (nullable id)_nibForCellIdentifier:(NSString *)identifier;
-- (nullable id)_nibForSupplementaryKind:(NSString *)kind identifier:(NSString *)identifier;
-- (__kindof UICollectionReusableView *)_viewFromNib:(id)nib class:(Class)wanted identifier:(NSString *)identifier;
 - (nullable UIView *)_movingCell;
 - (void)_configureCell:(UICollectionViewCell *)cell atIndexPath:(NSIndexPath *)path;
 - (void)_layoutLists;

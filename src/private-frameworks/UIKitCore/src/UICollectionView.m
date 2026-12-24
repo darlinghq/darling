@@ -431,22 +431,6 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	if (again != nil)
 		return again;
 	Class cellClass = _cellClasses[identifier];
-	if (cellClass == nil && [self _nibForCellIdentifier:identifier] != nil) {
-		UICollectionViewCell *cell = (UICollectionViewCell *)[_reuse[@[ @"", identifier ]] lastObject];
-		if (cell == nil) {
-			cell = (UICollectionViewCell *)[self _viewFromNib:[self _nibForCellIdentifier:identifier]
-			                                            class:[UICollectionViewCell class] identifier:identifier];
-		} else {
-			[_reuse[@[ @"", identifier ]] removeLastObject];
-			[cell prepareForReuse];
-		}
-		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForItemAtIndexPath:path];
-		if (attributes != nil) {
-			[cell setFrame:[attributes frame]];
-			[cell applyLayoutAttributes:attributes];
-		}
-		return cell;
-	}
 	if (cellClass == nil)
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"could not dequeue a cell with identifier %@: register a class for the identifier", identifier];
@@ -458,22 +442,6 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
                                                         forIndexPath:(NSIndexPath *)path
 {
 	Class viewClass = _supplementaryClasses[@[ kind, identifier ]];
-	id nib = [self _nibForSupplementaryKind:kind identifier:identifier];
-	if (viewClass == nil && nib != nil) {
-		UICollectionReusableView *view = [_reuse[@[ kind, identifier ]] lastObject];
-		if (view == nil) {
-			view = [self _viewFromNib:nib class:[UICollectionReusableView class] identifier:identifier];
-		} else {
-			[_reuse[@[ kind, identifier ]] removeLastObject];
-			[view prepareForReuse];
-		}
-		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForSupplementaryViewOfKind:kind atIndexPath:path];
-		if (attributes != nil) {
-			[view setFrame:[attributes frame]];
-			[view applyLayoutAttributes:attributes];
-		}
-		return view;
-	}
 	if (viewClass == nil)
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"could not dequeue a %@ view with identifier %@: register a class for it", kind, identifier];

@@ -23,14 +23,8 @@
 #import "UIKitListDragDrop.h"
 #import <objc/runtime.h>
 
-@protocol _UIKitListNib
-- (NSArray *)instantiateWithOwner:(nullable id)owner options:(nullable NSDictionary *)options;
-@end
-
 @interface _UICollectionExtras : NSObject {
 @public
-	NSMutableDictionary<NSString *, id> *cellNibs;
-	NSMutableDictionary<NSArray *, id> *supplementaryNibs;
 	UICollectionViewCell *reconfiguring;
 	NSIndexPath *reconfiguringPath;
 	_UIKitSwipeController *swipe;
@@ -86,8 +80,6 @@ static char extrasKey, nibKey;
 	_UICollectionExtras *extras = objc_getAssociatedObject(self, &extrasKey);
 	if (extras == nil) {
 		extras = [[_UICollectionExtras alloc] init];
-		extras->cellNibs = [NSMutableDictionary dictionary];
-		extras->supplementaryNibs = [NSMutableDictionary dictionary];
 		objc_setAssociatedObject(self, &extrasKey, extras, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return extras;
@@ -109,37 +101,6 @@ UIKIT_COLLECTION_PROPERTY(UICollectionViewSelfSizingInvalidation, selfSizingInva
 
 - (BOOL)hasUncommittedUpdates { return NO; }
 - (UIContextMenuInteraction *)contextMenuInteraction { return nil; }
-
-#pragma mark Registration
-
-- (void)registerNib:(id)nib forCellWithReuseIdentifier:(NSString *)identifier
-{
-	[self _extras]->cellNibs[identifier] = nib;
-}
-
-- (void)registerNib:(id)nib forSupplementaryViewOfKind:(NSString *)kind withReuseIdentifier:(NSString *)identifier
-{
-	[self _extras]->supplementaryNibs[@[ kind, identifier ]] = nib;
-}
-
-- (id)_nibForCellIdentifier:(NSString *)identifier { return [self _extras]->cellNibs[identifier]; }
-
-- (id)_nibForSupplementaryKind:(NSString *)kind identifier:(NSString *)identifier
-{
-	return [self _extras]->supplementaryNibs[@[ kind, identifier ]];
-}
-
-- (UICollectionReusableView *)_viewFromNib:(id)nib class:(Class)wanted identifier:(NSString *)identifier
-{
-	for (id object in [(id<_UIKitListNib>)nib instantiateWithOwner:nil options:nil]) {
-		if (![object isKindOfClass:wanted])
-			continue;
-		[object setValue:identifier forKey:@"_reuseIdentifier"];
-		return object;
-	}
-	[NSException raise:NSInternalInconsistencyException format:@"the nib registered for %@ has no %@", identifier, wanted];
-	return nil;
-}
 
 #pragma mark Reconfiguring
 

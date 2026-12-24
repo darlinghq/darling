@@ -25,8 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface UITableView (ListsHooks)
 /* A cell that dequeue should hand back while it is being reconfigured. */
 - (nullable UITableViewCell *)_reconfiguringCellFor:(NSString *)identifier indexPath:(NSIndexPath *)path;
-/* A cell made from a registered nib, or nil. */
-- (nullable id)_nibViewFor:(NSString *)identifier header:(BOOL)header;
 - (void)_configureCell:(UITableViewCell *)cell atIndexPath:(NSIndexPath *)path;
 - (void)_layoutLists;
 - (void)_editingChanged:(BOOL)animated;

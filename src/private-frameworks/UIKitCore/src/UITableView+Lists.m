@@ -17,16 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* UITableView's editing, reordering, swipe actions, section index, prefetching,
- * reconfiguration, nib registration and drag and drop. */
+ * reconfiguration and drag and drop. */
 #import "UITableViewListsPrivate.h"
 #import "UIKitListDragDrop.h"
 #import <objc/runtime.h>
-
-/* A registered nib is UINib, which the nib loading code provides; it is only
- * messaged. */
-@protocol _UIKitListNib
-- (NSArray *)instantiateWithOwner:(nullable id)owner options:(nullable NSDictionary *)options;
-@end
 
 @interface _UISectionIndexView : UIView {
 @public
@@ -104,7 +98,6 @@
 /* What a table keeps beyond the classic display state. */
 @interface _UITableExtras : NSObject {
 @public
-	NSMutableDictionary<NSString *, id> *cellNibs, *headerNibs;
 	UITableViewCell *reconfiguring;
 	NSIndexPath *reconfiguringPath;
 	_UIKitSwipeController *swipe;
@@ -132,8 +125,6 @@ static char extrasKey;
 	_UITableExtras *extras = objc_getAssociatedObject(self, &extrasKey);
 	if (extras == nil) {
 		extras = [[_UITableExtras alloc] init];
-		extras->cellNibs = [NSMutableDictionary dictionary];
-		extras->headerNibs = [NSMutableDictionary dictionary];
 		objc_setAssociatedObject(self, &extrasKey, extras, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return extras;
@@ -171,37 +162,6 @@ UIKIT_TABLE_PROPERTY(UITableViewContentHuggingElements, contentHuggingElements, 
 
 - (BOOL)hasUncommittedUpdates { return NO; }
 - (UIContextMenuInteraction *)contextMenuInteraction { return nil; }
-
-#pragma mark Registration
-
-- (void)registerNib:(id)nib forCellReuseIdentifier:(NSString *)identifier
-{
-	[self _extras]->cellNibs[identifier] = nib;
-}
-
-- (void)registerNib:(id)nib forHeaderFooterViewReuseIdentifier:(NSString *)identifier
-{
-	[self _extras]->headerNibs[identifier] = nib;
-}
-
-- (id)_nibViewFor:(NSString *)identifier header:(BOOL)header
-{
-	_UITableExtras *extras = [self _extras];
-	id<_UIKitListNib> nib = (header ? extras->headerNibs : extras->cellNibs)[identifier];
-	if (nib == nil)
-		return nil;
-	Class wanted = header ? [UITableViewHeaderFooterView class] : [UITableViewCell class];
-	for (id object in [nib instantiateWithOwner:nil options:nil]) {
-		if (![object isKindOfClass:wanted])
-			continue;
-		/* The identifier registered wins over the one in the nib. */
-		[object setValue:identifier forKey:@"_reuseIdentifier"];
-		return object;
-	}
-	[NSException raise:NSInternalInconsistencyException
-	            format:@"the nib registered for %@ has no %@", identifier, wanted];
-	return nil;
-}
 
 #pragma mark Reconfiguring
 
