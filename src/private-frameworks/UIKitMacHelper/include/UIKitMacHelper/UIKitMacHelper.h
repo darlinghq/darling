@@ -208,6 +208,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 @interface UIMHDisplay : NSObject
 /* The main display first. */
 + (NSArray<UIMHDisplay *> *)displays;
+/* Called on the main thread after the display configuration changes. */
++ (void)setConfigurationChangeHandler:(void (^)(void))handler;
 @property (nonatomic, readonly) uint32_t displayID;
 /* Points, with the origin at the top-left of the main display. */
 @property (nonatomic, readonly) CGRect frame;

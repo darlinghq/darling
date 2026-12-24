@@ -144,5 +144,8 @@
 #import <UIKit/UIAccessibilityLocationDescriptor.h>
 #import <UIKit/UIAccessibilityAdditions.h>
 #import <UIKit/UILargeContentViewer.h>
+#import <UIKit/UICoordinateSpace.h>
+#import <UIKit/UIFeedbackGenerator.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 
 #endif /* UIKIT_UIKIT_H */
