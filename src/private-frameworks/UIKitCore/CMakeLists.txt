@@ -28,6 +28,8 @@ add_framework(UIKitCore
         src/UIScreen.m
         src/UIColor.m
         src/UIView.m
+        src/UIView+AutoLayout.m
+        src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
         src/UIButton.m
@@ -69,9 +71,29 @@ add_framework(UIKitCore
         src/UIDragAndDrop.m
         src/UIEditMenus.m
         src/UIInteractionExtras.m
+        src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UIListContent.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
+        CoreAutoLayout
         QuartzCore
         CoreText
         CoreGraphics
@@ -84,6 +106,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
 

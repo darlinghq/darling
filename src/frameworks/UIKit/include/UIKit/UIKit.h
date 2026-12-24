@@ -48,6 +48,8 @@
 #import <UIKit/UIPasteboard.h>
 #import <UIKit/UILabel.h>
 #import <UIKit/UICollectionViewCompositionalLayout.h>
+#import <UIKit/UIDiffableDataSource.h>
+#import <UIKit/UIListContent.h>
 #import <UIKit/UIGeometry.h>
 #import <UIKit/UIGraphicsContext.h>
 #import <UIKit/UIImage.h>
@@ -109,5 +111,19 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
+#import <UIKit/UIScrollView.h>
+#import <UIKit/NSLayoutConstraint.h>
+#import <UIKit/UILayoutGuide.h>
+#import <UIKit/UIViewLayout.h>
+#import <UIKit/UIViewLayoutRegion.h>
+#import <UIKit/UIScrollView.h>
+#import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UITableView.h>
+#import <UIKit/UICollectionView.h>
+#import <UIKit/UIViewPropertyAnimator.h>
+#import <UIKit/UIViewControllerTransitioning.h>
+#import <UIKit/UIPresentationController.h>
+#import <UIKit/UIBars.h>
+#import <UIKit/UIContainerControllers.h>
 
 #endif /* UIKIT_UIKIT_H */
