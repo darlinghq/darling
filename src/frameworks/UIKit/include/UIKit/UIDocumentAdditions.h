@@ -40,11 +40,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithFileURL:(NSURL *)url options:(NSDictionary *)options documentAttributes:(NSDictionary * _Nullable * _Nullable)dict error:(NSError **)error;
 @end
 
-@interface UICellAccessoryLabel : UICellAccessory
-- (instancetype)initWithText:(NSString *)text;
-- (instancetype)init NS_UNAVAILABLE;
-@end
-
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIDOCUMENTADDITIONS_H */
