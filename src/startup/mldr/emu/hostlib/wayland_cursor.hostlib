@@ -1,5 +1,6 @@
 # libwayland-cursor, through libwayland-cursor.dylib (src/native)
 library wayland_cursor
+darwin-arm64
 soname libwayland-cursor.so.0
 include <wayland-client-core.h>
 include <wayland-cursor.h>

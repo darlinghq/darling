@@ -1,5 +1,6 @@
 # libpulse, through libpulse.dylib (src/CoreAudio)
 library pulse
+darwin-arm64
 soname libpulse.so.0
 include <pulse/pulseaudio.h>
 
@@ -40,3 +41,4 @@ fn pa_context_new_with_proplist 1:keep 1:in
 # thunks for the library's own buffers)
 fn pa_stream_write 2:asis
 fn pa_stream_write_ext_free 2:asis
+fn pa_proplist_setf va:printf=3
