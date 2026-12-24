@@ -74,29 +74,6 @@ static const void *windowUndoKey = &windowUndoKey;
 
 @end
 
-/* A string of text at the trailing edge of a list cell. */
-@implementation UICellAccessoryLabel {
-	NSString *_text;
-}
-
-- (instancetype)initWithText:(NSString *)text
-{
-	if ((self = [super init]))
-		_text = [text copy];
-	return self;
-}
-
-- (UIView *)_view
-{
-	UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
-	[label setText:_text];
-	[label setTextColor:[self tintColor] ?: [UIColor grayColor]];
-	[label sizeToFit];
-	return label;
-}
-
-@end
-
 /* The share item of the Touch Bar takes its items from a configuration.  The
  * class is AppKit's. */
 @interface NSSharingServicePickerTouchBarItem : NSTouchBarItem
