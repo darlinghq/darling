@@ -23,9 +23,7 @@
 
 #import <Foundation/Foundation.h>
 #include "WKRModern.h"
-
-void WKRWriteString(WKRWriter *w, NSString *string);
-NSString *WKRReadString(WKRReader *r);
+#import "WKRLegacyCoding.h"   // WKRReadString, WKRWriteString
 // Header fields: u32 count, then (string name, string value) each.
 void WKRWriteHeaderFields(WKRWriter *w, NSDictionary *fields);
 NSDictionary *WKRReadHeaderFields(WKRReader *r);

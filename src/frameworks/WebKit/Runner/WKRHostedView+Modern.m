@@ -110,6 +110,11 @@ static NSArray<NSString *> *observedKeys(void)
 
 #pragma mark - Frames
 
+- (BOOL)capturesContentImage
+{
+    return YES;
+}
+
 - (BOOL)contentNeedsFrame
 {
     if (_capturing) {
@@ -192,7 +197,7 @@ static NSArray<NSString *> *observedKeys(void)
     double pageZoom = WKRReadF64(r);
     NSMutableArray<WKUserScript *> *scripts = [NSMutableArray array];
     NSMutableArray<NSString *> *names = [NSMutableArray array];
-    uint32_t count = WKRReadCount(r);
+    uint32_t count = WKRModernReadCount(r);
     for (uint32_t i = 0; i < count && !r->failed; i++) {
         NSString *source = WKRReadString(r);
         uint32_t time = WKRReadU32(r);
@@ -203,7 +208,7 @@ static NSArray<NSString *> *observedKeys(void)
                 forMainFrameOnly:mainFrameOnly]];
         }
     }
-    count = WKRReadCount(r);
+    count = WKRModernReadCount(r);
     for (uint32_t i = 0; i < count && !r->failed; i++) {
         NSString *name = WKRReadString(r);
         if (name != nil) {
@@ -301,11 +306,6 @@ static NSArray<NSString *> *observedKeys(void)
 {
     WKRReader *r = &message->body;
     switch (message->msgID) {
-    case WKR_MSG_VIEW_RESIZE:
-    case WKR_MSG_FRAME_ACK:
-    case WKR_MSG_VIEW_STATE:
-        [super handleMessage:message];
-        break;
     case WKR_MSG_MODERN_CONFIGURE:
         [self _configureFrom:r];
         break;
@@ -384,7 +384,8 @@ static NSArray<NSString *> *observedKeys(void)
         break;
     }
     default:
-        WKRChannelReplyStatus(self.channel, message, WKR_STATUS_UNSUPPORTED);
+        // the view's size, frames and state, and the messages of the other areas (input, script)
+        [super handleMessage:message];
         break;
     }
 }

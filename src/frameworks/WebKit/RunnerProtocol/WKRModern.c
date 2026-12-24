@@ -19,7 +19,7 @@
 
 #include "WKRModern.h"
 
-uint32_t WKRReadCount(WKRReader* r)
+uint32_t WKRModernReadCount(WKRReader* r)
 {
 	uint32_t count = WKRReadU32(r);
 	// every element takes at least four bytes
@@ -60,7 +60,7 @@ static int skipValue(WKRReader* r, int depth)
 				r->failed = 1;
 				return 0;
 			}
-			count = WKRReadCount(r);
+			count = WKRModernReadCount(r);
 			for (i = 0; i < count && !r->failed; i++)
 			{
 				if (tag == WKR_VALUE_DICT)

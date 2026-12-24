@@ -14,6 +14,8 @@ extern NSString *WebActionElementKey;
 extern NSString *WebActionModifierFlagsKey;
 extern NSString *WebActionOriginalURLKey;
 
+@class WebBackForwardList;
+@class WebHistoryItem;
 @class WebFrame;
 @class WebPreferences;
 @class WebViewPrivate;
@@ -47,6 +49,22 @@ extern NSString *WebActionOriginalURLKey;
 - (IBAction)reloadFromOrigin:(id)sender;
 - (IBAction)goBack:(id)sender;
 - (IBAction)goForward:(id)sender;
+
+@property (nonatomic, assign) id resourceLoadDelegate;
+@property (nonatomic, assign) id downloadDelegate;
+@property (nonatomic, copy) NSString *customUserAgent;
+@property (nonatomic, copy) NSString *applicationNameForUserAgent;
+@property (nonatomic, copy) NSString *customTextEncodingName;
+@property (nonatomic) float textSizeMultiplier;
+@property (nonatomic, getter=isEditable) BOOL editable;
+@property (nonatomic, copy) NSString *groupName;
+
+- (NSString *)userAgentForURL:(NSURL *)URL;
+- (double)estimatedProgress;
+- (WebBackForwardList *)backForwardList;
+- (void)setMaintainsBackForwardList:(BOOL)flag;
+- (BOOL)goToBackForwardItem:(WebHistoryItem *)item;
+- (void)close;
 @end
 
 @interface WebHTMLView : NSObject

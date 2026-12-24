@@ -56,7 +56,7 @@ enum {
 
 // Reads an element count; fails the reader (and returns 0) when the rest of the body cannot hold
 // that many elements, so a bad count does not make the receiver allocate or loop for it.
-uint32_t WKRReadCount(WKRReader* r);
+uint32_t WKRModernReadCount(WKRReader* r);
 
 // Consumes one value, checking it. Returns 0 (and fails the reader) if it is malformed.
 int WKRSkipValue(WKRReader* r);

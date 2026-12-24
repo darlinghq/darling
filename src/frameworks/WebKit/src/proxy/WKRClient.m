@@ -26,7 +26,7 @@ static NSMutableDictionary *gViews;   // NSNumber view ID -> NSValue of a WKRRem
 static uint32_t gNextViewID;
 // A runner that cannot be started is not tried again (each try may block the main thread for the
 // handshake timeout), and one that keeps dying is not restarted forever.
-#define WKR_MAX_RUNNER_STARTS 4
+#define WKR_MAX_RUNNER_RESTARTS 4
 static unsigned gRunnerStarts;
 static BOOL gRunnerFailed;
 
@@ -42,6 +42,8 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
     WKRRemoteView *view = message->header.viewID ? viewForID(message->header.viewID) : nil;
     (void)context;
     if (view != nil) {
+        // the owner may let go of the view while it is told something
+        [[view retain] autorelease];
         [view handleMessage:message];
     } else if (message->msgID == WKR_MSG_PING) {
         uint64_t cookie = WKRReadU64(&message->body);
@@ -61,13 +63,22 @@ static void handleDisconnect(WKRChannel *channel, void *context)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     NSArray *values = [gViews allValues];
+    NSMutableArray *views = [NSMutableArray arrayWithCapacity:[values count]];
     NSUInteger i, count = [values count];
     (void)context;
     if (channel == gChannel) {
         gChannel = NULL;
     }
+    // Held on to: what an owner does when told may release other views, or load again, which
+    // starts a new runner. So all views forget the old one before any owner is told.
     for (i = 0; i < count; i++) {
-        [(WKRRemoteView *)[[values objectAtIndex:i] nonretainedObjectValue] runnerDidDisconnect];
+        [views addObject:(id)[[values objectAtIndex:i] nonretainedObjectValue]];
+    }
+    for (i = 0; i < count; i++) {
+        [(WKRRemoteView *)[views objectAtIndex:i] runnerDidDisconnect];
+    }
+    for (i = 0; i < count; i++) {
+        [(WKRRemoteView *)[views objectAtIndex:i] tellOwnerOfDisconnect];
     }
     WKRChannelInvalidate(channel);
     [pool release];
@@ -80,7 +91,7 @@ BOOL WKRClientRunnerInstalled(void)
 
 WKRChannel *WKRClientChannel(void)
 {
-    if (gChannel == NULL && !gRunnerFailed && gRunnerStarts < WKR_MAX_RUNNER_STARTS) {
+    if (gChannel == NULL && !gRunnerFailed && gRunnerStarts <= WKR_MAX_RUNNER_RESTARTS) {
         gRunnerStarts++;
         gChannel = WKRChannelSpawnRunner(WKR_RUNNER_PATH, handleMessage, handleDisconnect, NULL);
         if (gChannel == NULL) {

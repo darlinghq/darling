@@ -25,27 +25,6 @@
 #define WKR_AUTORELEASE(x) [(x) autorelease]
 #endif
 
-void WKRWriteString(WKRWriter *w, NSString *string)
-{
-    NSData *data = [string dataUsingEncoding:NSUTF8StringEncoding];
-    if (data == nil) {
-        WKRWriteNullBytes(w);
-    } else {
-        WKRWriteBytes(w, [data length] ? [data bytes] : "", (uint32_t)[data length]);
-    }
-}
-
-NSString *WKRReadString(WKRReader *r)
-{
-    uint32_t length = 0;
-    int isNull = 0;
-    const uint8_t *bytes = WKRReadBytes(r, &length, &isNull);
-    if (r->failed || isNull) {
-        return nil;
-    }
-    return WKR_AUTORELEASE([[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding]);
-}
-
 void WKRWriteHeaderFields(WKRWriter *w, NSDictionary *fields)
 {
     NSArray *names = [fields allKeys];
@@ -61,7 +40,7 @@ void WKRWriteHeaderFields(WKRWriter *w, NSDictionary *fields)
 NSDictionary *WKRReadHeaderFields(WKRReader *r)
 {
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
-    uint32_t i, count = WKRReadCount(r);
+    uint32_t i, count = WKRModernReadCount(r);
     for (i = 0; i < count && !r->failed; i++) {
         NSString *name = WKRReadString(r);
         NSString *value = WKRReadString(r);
@@ -139,7 +118,7 @@ static id readValue(WKRReader *r)
         return [NSDate dateWithTimeIntervalSince1970:WKRReadF64(r)];
     case WKR_VALUE_ARRAY: {
         NSMutableArray *array = [NSMutableArray array];
-        count = WKRReadCount(r);
+        count = WKRModernReadCount(r);
         for (i = 0; i < count; i++) {
             id element = readValue(r);
             [array addObject:(element ? element : [NSNull null])];
@@ -148,7 +127,7 @@ static id readValue(WKRReader *r)
     }
     case WKR_VALUE_DICT: {
         NSMutableDictionary *dictionary = [NSMutableDictionary dictionary];
-        count = WKRReadCount(r);
+        count = WKRModernReadCount(r);
         for (i = 0; i < count; i++) {
             NSString *key = WKRReadString(r);
             id element = readValue(r);

@@ -138,6 +138,7 @@ include(dsym)
 include(xcproj)
 include(architecture)
 include(create_symlink)
+include(write_if_different)
 include(darling_open_source_sdk)
 
 set(CLANG_RECOMMENDED_MINIMUM_VERSION 11)
@@ -317,6 +318,10 @@ add_test(NAME webkit_runner_wire
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 add_test(NAME webkit_runner_modern
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/modern-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+add_test(NAME webkit_runner_legacy_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/legacy-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
 # Tests of the install and packaging scripts; they need no Darling build
