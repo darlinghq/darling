@@ -23,16 +23,22 @@
 #include <cstring>
 #include <climits>
 #include <cstddef>
+#include <utility>
 #include <fcntl.h>
 #include <string>
 #include <vector>
 #include <algorithm>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
+#include <sys/uio.h>
 #include <unistd.h>
+
+extern "C" ssize_t __getdirentries64(int fd, void* buf, size_t nbytes, int64_t* position);
 
 extern "C" {
 #include "binder.h"
@@ -66,7 +72,9 @@ constexpr uint64_t kSysExit = 1, kSysRead = 3, kSysWrite = 4, kSysOpen = 5, kSys
                    kSysMprotect = 74, kSysSelect = 93, kSysMmap = 197, kSysLseek = 199;
 constexpr uint64_t kSysUnlink = 10, kSysChdir = 12, kSysGetuid = 24, kSysGeteuid = 25, kSysAccess = 33, kSysKill = 37, kSysGetppid = 39,
                    kSysDup = 41, kSysPipe = 42, kSysGetegid = 43, kSysGetgid = 47, kSysIoctl = 54, kSysDup2 = 90, kSysFcntl = 92,
-                   kSysGettimeofday = 116, kSysPread = 153, kSysPwrite = 154, kSysStat = 338, kSysFstat = 339, kSysLstat = 340, kSysOpenat = 463;
+                   kSysGettimeofday = 116, kSysGetrusage = 117, kSysReadv = 120, kSysWritev = 121, kSysUtimes = 138, kSysFutimes = 139,
+                   kSysPread = 153, kSysPwrite = 154, kSysGetrlimit = 194, kSysStat = 338, kSysFstat = 339, kSysLstat = 340,
+                   kSysGetdirentries64 = 344, kSysOpenat = 463;
 constexpr uint64_t kBsdClass = 2ull << 24;
 constexpr uint64_t kTrapSwtchPri = (1ull << 24) | 59; // the one Mach trap forwarded (sched_yield); x86_64 class 1, i386 -59
 
@@ -139,6 +147,36 @@ struct GuestMemAccess {
   }
 };
 
+// Raises unique mixed 16K host pages covering multiple guest ranges (gmem_host_sync is not refcounted).
+struct MultiGuestMemAccess {
+  std::vector<uint64_t> pages;
+  bool locked = false;
+  void add(uint64_t g, uint64_t n) {
+    if (!g_macho || !n) return;
+    const uint64_t base = reinterpret_cast<uint64_t>(g_win);
+    const uint64_t p0 = (base + g) & ~(kHostPage - 1);
+    const uint64_t p1 = (base + g + n - 1) & ~(kHostPage - 1);
+    for (uint64_t p = p0; p <= p1; p += kHostPage) pages.push_back(p);
+  }
+  bool lock() {
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    for (size_t i = 0; i < pages.size(); ++i) {
+      if (gmem_host_sync(pages[i], kHostPage, 1) != 0) {
+        for (size_t j = i; j > 0; --j) (void)gmem_host_sync(pages[j - 1], kHostPage, 0);
+        return false;
+      }
+    }
+    locked = true;
+    return true;
+  }
+  ~MultiGuestMemAccess() {
+    if (locked) {
+      for (uint64_t p : pages) (void)gmem_host_sync(p, kHostPage, 0);
+    }
+  }
+};
+
 class Delegator final : public FEXCore::SignalDelegator {}; // FEXCore only needs the object, we install our own handlers
 
 bool fetch16(uint64_t g, uint16_t* v) {
@@ -170,6 +208,31 @@ uint64_t fdarg(uint64_t a) { return static_cast<uint32_t>(a); }
 static_assert(sizeof(struct stat) == 144 && offsetof(struct stat, st_ino) == 8 && offsetof(struct stat, st_atimespec) == 32 &&
               offsetof(struct stat, st_birthtimespec) == 80 && offsetof(struct stat, st_size) == 96 && offsetof(struct stat, st_blksize) == 112 &&
               offsetof(struct stat, st_qspare) == 128, "host struct stat is not the x86_64 Darwin layout");
+
+static_assert(IOV_MAX == 1024, "unexpected host IOV_MAX");
+static_assert(sizeof(struct rusage) == 144 && offsetof(struct rusage, ru_stime) == 16 && offsetof(struct rusage, ru_maxrss) == 32 &&
+              offsetof(struct rusage, ru_nivcsw) == 136, "host struct rusage is not the x86_64 Darwin layout");
+static_assert(sizeof(struct rlimit) == 16 && offsetof(struct rlimit, rlim_cur) == 0 &&
+              offsetof(struct rlimit, rlim_max) == 8, "host struct rlimit is not the Darwin 64-bit rlim_t layout");
+constexpr uint64_t kRu32Size = 72;
+
+// Guest timeval to host: two longs of the guest's width; false if not readable.
+bool get_timeval(uint64_t g, struct timeval* tv) {
+  const uint64_t tvlen = g_is32 ? 8 : 16;
+  if (!guest_ok(g, tvlen, GMEM_PROT_READ)) return false;
+  if (g_is32) {
+    int32_t tvw[2];
+    { GuestMemAccess ma(g, tvlen); memcpy(tvw, guest_ptr(g, tvlen), sizeof tvw); }
+    tv->tv_sec = static_cast<time_t>(tvw[0]);
+    tv->tv_usec = static_cast<suseconds_t>(tvw[1]);
+  } else {
+    int64_t tvw[2];
+    { GuestMemAccess ma(g, tvlen); memcpy(tvw, guest_ptr(g, tvlen), sizeof tvw); }
+    tv->tv_sec = static_cast<time_t>(tvw[0]);
+    tv->tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
+  }
+  return true;
+}
 
 // Host timeval to the guest's: two longs of the guest's width (the caller checked the range).
 void put_timeval(uint64_t g, const struct timeval& tv) {
@@ -420,25 +483,178 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     if (r < 0) err = static_cast<int>(-r);
     break;
   }
-  case kSysSelect: {
-    // only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on; tv is two longs of the guest's width
-    if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at %s 0x%llx (only a pure timeout)", g_is32 ? "eip" : "rip", (unsigned long long)pc);
-    const uint64_t tvlen = g_is32 ? 8 : 16;
-    if (!guest_ok(a4, tvlen, GMEM_PROT_READ)) {
+  case kSysReadv: case kSysWritev: {
+    const bool rd = nr == kSysReadv;
+    if ((fd = host_fd(fdarg(a0), rd ? 1 : 6)) < 0) {
+      err = EBADF;
+      break;
+    }
+    const int32_t iovcnt = static_cast<int32_t>(a2);
+    if (iovcnt <= 0 || iovcnt > IOV_MAX) {
+      err = EINVAL;
+      break;
+    }
+    const uint64_t elem_sz = g_is32 ? 8 : 16;
+    const uint64_t arr_sz = static_cast<uint64_t>(iovcnt) * elem_sz;
+    if (!guest_ok(a1, arr_sz, GMEM_PROT_READ)) {
       err = EFAULT;
       break;
     }
-    struct timeval tv;
-    if (g_is32) {
-      int32_t tvw[2];
-      { GuestMemAccess ma(a4, tvlen); memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw); }
-      tv.tv_sec = static_cast<time_t>(tvw[0]);
-      tv.tv_usec = static_cast<suseconds_t>(tvw[1]);
+    std::vector<uint8_t> raw(arr_sz);
+    { GuestMemAccess ma(a1, arr_sz); memcpy(raw.data(), guest_ptr(a1, arr_sz), arr_sz); }
+    std::vector<struct iovec> iov(static_cast<size_t>(iovcnt));
+    std::vector<std::pair<uint64_t, uint64_t>> ranges(static_cast<size_t>(iovcnt));
+    const size_t limit = g_is32 ? static_cast<size_t>(INT32_MAX) : static_cast<size_t>(SSIZE_MAX);
+    size_t total = 0;
+    for (int32_t idx = 0; idx < iovcnt; ++idx) {
+      uint64_t base = 0, len = 0;
+      if (g_is32) {
+        uint32_t w[2];
+        memcpy(w, raw.data() + static_cast<size_t>(idx) * 8, sizeof w);
+        base = w[0];
+        len = w[1];
+      } else {
+        uint64_t w[2];
+        memcpy(w, raw.data() + static_cast<size_t>(idx) * 16, sizeof w);
+        base = w[0];
+        len = w[1];
+      }
+      if (len > limit - total) {
+        err = EINVAL;
+        break;
+      }
+      total += static_cast<size_t>(len);
+      ranges[static_cast<size_t>(idx)] = {base, len};
+    }
+    if (err) break;
+    MultiGuestMemAccess mma;
+    const unsigned prot = rd ? GMEM_PROT_WRITE : GMEM_PROT_READ;
+    for (int32_t idx = 0; idx < iovcnt; ++idx) {
+      const uint64_t base = ranges[static_cast<size_t>(idx)].first;
+      const uint64_t len = ranges[static_cast<size_t>(idx)].second;
+      if (len == 0) {
+        iov[static_cast<size_t>(idx)] = {nullptr, 0};
+        continue;
+      }
+      if (!guest_ok(base, len, prot)) {
+        err = EFAULT;
+        break;
+      }
+      iov[static_cast<size_t>(idx)] = {guest_ptr(base, len), static_cast<size_t>(len)};
+      mma.add(base, len);
+    }
+    if (err) break;
+    if (!mma.lock()) {
+      err = EFAULT;
+      break;
+    }
+    n = rd ? ::readv(fd, iov.data(), iovcnt) : ::writev(fd, iov.data(), iovcnt);
+    if (n < 0) err = errno; else ret = static_cast<uint64_t>(n);
+    break;
+  }
+  case kSysGetrusage: {
+    const uint64_t rusize = g_is32 ? kRu32Size : sizeof(struct rusage);
+    if (!guest_ok(a1, rusize, GMEM_PROT_WRITE)) {
+      err = EFAULT;
+      break;
+    }
+    struct rusage ru;
+    if (getrusage(static_cast<int>(a0), &ru) != 0) {
+      err = errno;
+      break;
+    }
+    if (!g_is32) {
+      GuestMemAccess ma(a1, sizeof ru);
+      memcpy(guest_ptr(a1, sizeof ru), &ru, sizeof ru);
     } else {
-      int64_t tvw[2];
-      { GuestMemAccess ma(a4, tvlen); memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw); }
-      tv.tv_sec = static_cast<time_t>(tvw[0]);
-      tv.tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
+      put_timeval(a1, ru.ru_utime);
+      put_timeval(a1 + 8, ru.ru_stime);
+      const int32_t fields[14] = {
+          static_cast<int32_t>(ru.ru_maxrss),  static_cast<int32_t>(ru.ru_ixrss),
+          static_cast<int32_t>(ru.ru_idrss),   static_cast<int32_t>(ru.ru_isrss),
+          static_cast<int32_t>(ru.ru_minflt),  static_cast<int32_t>(ru.ru_majflt),
+          static_cast<int32_t>(ru.ru_nswap),   static_cast<int32_t>(ru.ru_inblock),
+          static_cast<int32_t>(ru.ru_oublock), static_cast<int32_t>(ru.ru_msgsnd),
+          static_cast<int32_t>(ru.ru_msgrcv),  static_cast<int32_t>(ru.ru_nsignals),
+          static_cast<int32_t>(ru.ru_nvcsw),   static_cast<int32_t>(ru.ru_nivcsw),
+      };
+      static_assert(sizeof fields == 56 && 16 + sizeof fields == kRu32Size, "i386 rusage tail size mismatch");
+      GuestMemAccess ma(a1 + 16, sizeof fields);
+      memcpy(guest_ptr(a1 + 16, sizeof fields), fields, sizeof fields);
+    }
+    break;
+  }
+  case kSysUtimes: case kSysFutimes: {
+    char path[1024];
+    if (nr == kSysFutimes) {
+      if ((fd = host_fd(fdarg(a0), 0)) < 0) {
+        err = EBADF;
+        break;
+      }
+    } else if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) {
+      break;
+    }
+    struct timeval tv[2];
+    const struct timeval* tvp = nullptr;
+    if (a1) {
+      const uint64_t tvsz = g_is32 ? 8 : 16;
+      if (!guest_ok(a1, 2 * tvsz, GMEM_PROT_READ) || !get_timeval(a1, &tv[0]) || !get_timeval(a1 + tvsz, &tv[1])) {
+        err = EFAULT;
+        break;
+      }
+      tvp = tv;
+    }
+    if ((nr == kSysFutimes ? futimes(fd, tvp) : utimes(path, tvp)) != 0) err = errno;
+    break;
+  }
+  case kSysGetrlimit: {
+    if (!guest_ok(a1, sizeof(struct rlimit), GMEM_PROT_WRITE)) {
+      err = EFAULT;
+      break;
+    }
+    struct rlimit rl;
+    if (getrlimit(static_cast<int>(a0), &rl) != 0) {
+      err = errno;
+      break;
+    }
+    GuestMemAccess ma(a1, sizeof rl);
+    memcpy(guest_ptr(a1, sizeof rl), &rl, sizeof rl);
+    break;
+  }
+  case kSysGetdirentries64: {
+    if ((fd = host_fd(fdarg(a0), 1)) < 0) {
+      err = EBADF;
+      break;
+    }
+    if (a2 == 0 || a2 > static_cast<uint64_t>(INT_MAX)) {
+      err = EINVAL;
+      break;
+    }
+    if ((a2 && !guest_ok(a1, a2, GMEM_PROT_WRITE)) || !a3 || !guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)) {
+      err = EFAULT;
+      break;
+    }
+    int64_t pos = 0;
+    {
+      GuestMemAccess ma(a1, a2);
+      n = __getdirentries64(fd, a2 ? guest_ptr(a1, a2) : nullptr, static_cast<size_t>(a2), &pos);
+    }
+    if (n < 0) {
+      err = errno;
+    } else {
+      GuestMemAccess ma(a3, sizeof pos);
+      memcpy(guest_ptr(a3, sizeof pos), &pos, sizeof pos);
+      ret = static_cast<uint64_t>(n);
+    }
+    break;
+  }
+  case kSysSelect: {
+    // only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on; tv is two longs of the guest's width
+    if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at %s 0x%llx (only a pure timeout)", g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    struct timeval tv;
+    if (!get_timeval(a4, &tv)) {
+      err = EFAULT;
+      break;
     }
     if (select(0, nullptr, nullptr, nullptr, &tv) != 0) err = errno;
     break;
@@ -505,11 +721,15 @@ public:
     switch (nr) {
     case kSysExit: case kSysClose: case kSysUnlink: case kSysChdir: case kSysDup: nwords = 1; break;
     case kSysGetpid: case kSysGetuid: case kSysGeteuid: case kSysGetgid: case kSysGetegid: case kSysGetppid: case kSysPipe: nwords = 0; break;
-    case kSysMunmap: case kSysAccess: case kSysDup2: case kSysStat: case kSysFstat: case kSysLstat: nwords = 2; break;
+    case kSysMunmap: case kSysAccess: case kSysDup2: case kSysStat: case kSysFstat: case kSysLstat:
+    case kSysGetrusage: case kSysUtimes: case kSysFutimes: case kSysGetrlimit:
+      nwords = 2;
+      break;
     case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysKill: case kSysIoctl: case kSysFcntl: case kSysGettimeofday:
+    case kSysReadv: case kSysWritev:
       nwords = 3;
       break;
-    case kSysLseek: case kSysOpenat: nwords = 4; break;
+    case kSysLseek: case kSysOpenat: case kSysGetdirentries64: nwords = 4; break;
     case kSysSelect: case kSysPread: case kSysPwrite: nwords = 5; break;
     case kSysMmap: nwords = 7; break;
     default: die("unsupported guest syscall 0x%x at eip 0x%llx", nr, (unsigned long long)s.rip);
