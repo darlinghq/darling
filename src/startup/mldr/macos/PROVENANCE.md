@@ -61,7 +61,7 @@ links Moira needs the MIT notice added there (follow-up, not done in this PR).
 
 | Item | Source | Licence |
 |---|---|---|
-| FEXCore with a Darwin arm64 port | `Zagrios/FEX` at ea5cd565957966dd12e8404cd955861b459e332f (fork of FEX-Emu/FEX that contains Darling's FEX_VERSION pin 8e95a994 as an ancestor), fetched by `fetch.sh`, never vendored, no local patch | MIT (`LICENSE`, Copyright (c) 2019 Ryan Houdek, unchanged by the fork) |
+| FEXCore with a Darwin arm64 port | `Zagrios/FEX` at ea5cd565957966dd12e8404cd955861b459e332f (fork of FEX-Emu/FEX that contains Darling's FEX_VERSION pin 8e95a994 as an ancestor), fetched by `fetch.sh`, never vendored, patched in a copy by `patches/0001-x86_64-guestbase-sandbox.patch` (MIT) | MIT (`LICENSE`, Copyright (c) 2019 Ryan Houdek, unchanged by the fork) |
 | Build-time externals, fetched at the fork's gitlink SHAs | unordered_dense (MIT, Copyright 2022 Martin Leitner-Ankerl), xxHash (BSD-2-Clause, Copyright 2012-2021 Yann Collet), fmt (MIT, Copyright 2012-present Victor Zverovich), range-v3 (Boost Software License 1.0) | permissive; not redistributed |
 | Externals vendored inside the fork and linked into FEXCore | `External/SoftFloat-3e`: Berkeley SoftFloat 3e, BSD 3-clause in each source header (per-file headers read 2011-2014 up to 2011-2018 and one file 2017, The Regents of the University of California; package by John R. Hauser), no LICENSE file; `External/cephes`: its `LICENSE` says "The cephes math library is BSD licensed" and quotes the original netlib notice (free use, no support or guarantee); the BSD relicensing rests on an email in which the author (Stephen Moshier) allowed it, reproduced in that file. Weak provenance: no signed grant, flag for legal review before shipping; `External/tiny-json`: MIT, Copyright 2018 Rafa Garcia | permissive; read from the files at the pinned commit |
 | `fex_host.cpp` | structure follows Darling's `emu/fex/darling_fexcore_adapter.cpp` (thread, call-return stack, CS setup, syscall handler contract). That adapter file carries no licence header, so the GPL-3.0-or-later header follows the sibling `src/startup/mldr/emu/ppc/macos/darwin_ppc.cpp` | GPL-3.0-or-later |
@@ -75,11 +75,7 @@ own changes are GPL-3.0-or-later, iOS/Wine-ARM64EC oriented, 1131 commits behind
 says its own commits were AI-assisted). No Apple binary, header dump or disassembly is involved; the guests
 are hand-assembled.
 
-Harness notes. `fex_host` is NOT a sandbox: FEXCore's JIT adds `GuestBase` to the full 64-bit guest address with no
-masking, so translated loads and stores can reach host memory outside the guest window (a test program can overwrite a host global this way). Only the buffers of syscalls (`write`, `mprotect`), `gmem` strict 4K mixed-page faults (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`), and `CanReadGuestCode` are range-checked against the window; the
-tests `write_far`, `write_huge` (exit 70) and `write_hole` (EFAULT, exit 14) pin that, `prot4k_run.sh` pins 4K `mprotect`/unmapped enforcement on `x86_64` and `i386`, and `fault_far` shows an
-out-of-window access dying only because that host address happened to be unmapped. Sandboxing needs address masking
-or a guest-address check emitted by the JIT: open item, later task. The syscall convention is the Darwin x86_64 one
+Harness notes. Both x86_64 (64 GiB) and i386 (4 GiB) are confined to their guest windows by `PROT_NONE` guards (`>= 1 MiB` below, `>= 4 GiB - 1 MiB` above in normal builds; for flat images only, the test-only `-DFEX_SANDBOX_CANARY_TEST` macro maps a 4 KiB RW canary page at `g_win - 0x200000` within the 3 MiB reservation below and narrows the upper guard to `>= 4 GiB - 3 MiB`). In 64-bit mode, `patches/0001-x86_64-guestbase-sandbox.patch` (MIT, applied with `--batch --fuzz=0` to a stamped copy `$OUT/fex-src-patched`) adds NZCV-preserving `GuestPtrChecked` (`MemoryOps.cpp`) redirecting guest addresses `>= 2^36` to `GUESTBASE - 0x80000` (center of the 1 MiB lower guard, keeping peeled offsets `[-16 KiB, +128 KiB]` inside `PROT_NONE`, per the patch comment; `Addressing.cpp:135` caps peeling to `(-16384, +16384)`), routes all direct `GUESTBASE` sites (`GuestPtr`, `GuestToHost`, `Emulate128BitGather`, `Push`/`PushTwo`, `Pop`/`PopTwo`, `MemSet` with `Prefix`, `MemCpy`, `CASPair` incl. `TMP1` spill in `InPlace`, `ValidateCode`) through it, includes `<FEXCore/Utils/GuestBase.h>` in `Addressing.cpp` while disabling `ScaledRegisterLoadstore` and capping `!Is32Bit` offset peeling to `(-16384, +16384)` under `FEX_GUEST_BASE`, and switches `LoadSegmentDescriptor` to `1 | IR::OffsetScaleHostBase`. `host_features()` (`fex_host.cpp`) zero-initializes `SupportsSVE*` and pins `f.SupportsMOPS = 0` (avoiding latent backward-`MOPS` underflow on future CPUs); Apple Silicon M1-M4 lacks SVE (latent SVE gather paths remain unpatched). `fault_far` now reports `guest 0xfffffffffff80000 (outside the guest window), pc in JIT code buffer: 1`. `tests/mldr/macos/fex_sandbox.sh` verifies zero `SANDBOX_BREACH` in production `fex_host`, 9/9 escape guests confined (8 redirected to `0xfffffffffff80000`, `escape_rep_stos_overrun` faulting at `0xffffffff0` inside or `0x1000000000` outside the window), and 3/3 FEXCore mutations breaching the test canary (`no_guestptr_check`, `allow_scaled_reg`, `allow_large_disp`, `rc=71`). Syscall buffers (`write`, `mprotect`), `gmem` strict 4K mixed-page faults (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`), and `CanReadGuestCode` remain range-checked against the window; `x86guest/run.sh` (incl. 306-line BSD diff and `lldb` region check) and `emu/fex/macos/run.sh` pass. (Pre-existing note: `i386guest/run.sh` `regions.py` flags the 12 KiB `< 16 KiB` `libsystem` page under strict mode while all functional, 303-line BSD diff, and negative tests pass.) The syscall convention is the Darwin x86_64 one
 Darling's x86_64 guests use. `hw.optional.arm.FEAT_*` sysctls stand in for `FEX::FetchHostFeatures`, which is not built on
 Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` test shows only that the host's
 `mprotect` returns EINVAL for a 4 KiB subrange of a 16 KiB page; FEXCore itself does nothing about it.
@@ -88,7 +84,7 @@ the fault report have no test. Guest `exit(70)` is rejected (70 is the harness f
 
 ### i386 guests
 
-No new third-party code; the pinned fork is unchanged. Sources: Darling's `emu/fex/darling_fexcore_adapter.cpp` (read only: it selects 32-bit
+No new third-party code; the pinned fork is patched only by `patches/0001-x86_64-guestbase-sandbox.patch` (above). Sources: Darling's `emu/fex/darling_fexcore_adapter.cpp` (read only: it selects 32-bit
 mode with `CONFIG_IS64BIT_MODE=0` and a code segment with L=0, D=1; `int $0x80` is two bytes and FEX leaves RIP on it) and the public i386
 Mach-O and Darwin syscall conventions (`mkguest.py` documents them). The `mkguest.py` Mach-O images (i386, x86_64, fat) are written by hand
 from the public Mach-O file format; no Apple tool, binary or resource is involved.
@@ -102,8 +98,7 @@ Findings on the pin (checked by running guests, `src/startup/mldr/emu/fex/macos/
   eax = 0xFFFFFFFF reaches guest 0x10000000f instead of wrapping (test `fault_peel`); larger displacements and index registers are added in 32
   bits and wrap (`fault_wrap_big`, `fault_wrap_sib`). The reach past either end is therefore under 16 KiB plus the access size, and the harness
   surrounds the 4 GiB window with reserved PROT_NONE space (at least 1 MiB below, at least 4 GiB minus 1 MiB above, depending on the
-  alignment of the reservation), so every access outside the window faults. This is what makes
-  i386, unlike x86_64, sandboxable. The audit is by tests, not exhaustive: string instructions, gathers and segment bases are untested.
+  alignment of the reservation), so every access outside the window faults. Both i386 and (with `0001-x86_64-guestbase-sandbox.patch`) x86_64 are confined to their guest windows. The i386 audit is by tests, not exhaustive: string instructions, gathers and segment bases are untested.
 - A Mach-O the mapper refuses makes the harness exit 70 (`macho_die_status`), the harness failure status that a guest cannot return.
 - i386 syscalls handled: exit 1, write 4 (fds 1 and 2), lseek 199 (fds 1 and 2; the 64-bit offset is two dwords, the result is edx:eax).
   Struct-taking syscalls (32-bit `timeval`, `stat`) are not implemented yet.
@@ -276,7 +271,7 @@ and the two outputs must be identical.
 
 fex_host usage: `fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]`. IMAGE is a flat
 x86_64 image or a Mach-O mapped through gmem; a Mach-O (either width) is bound against DYLIB and gets argv, a start vector and BSD
-syscall forwarding. It is not a sandbox for x86_64 (loads and stores are unmasked); i386 is, within its guard space.
+syscall forwarding. Both x86_64 (via `patches/0001-x86_64-guestbase-sandbox.patch`, above) and i386 are confined to their guest windows and `PROT_NONE` guards.
 
 Findings (checked by `tests/mldr/macos/x86guest/run.sh`):
 - The x86_64 classic binder opcodes are the arm64 ones; the differences are in the mapper rows, not the opcodes. ld64 puts
@@ -295,7 +290,7 @@ Findings (checked by `tests/mldr/macos/x86guest/run.sh`):
   reaches the host, so no W+X union. A host resource error after the unmap (e.g. ENOMEM) still loses the old range. W+X is refused. mprotect rounds a length up to 4K and accepts 0. A
   pointer into an in-window page gmem has not mapped (or lacks the access) gives EFAULT. Out-of-window or wrapping
   ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
-  only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
+  only as a pure timeout; everything else exits 70. For x86_64, JIT loads and stores are confined to the 64 GiB window by `patches/0001-x86_64-guestbase-sandbox.patch` (see Harness notes above), though the fd policy itself remains a compatibility layer.
   The pass-through calls keep the fd policy: guest fds only (stdio for the reading calls), `dup2` may not replace a host fd the guest
   did not open nor a stdio fd, no flag change (`F_SETFL`, ioctl `FIONBIO`, `FIOCLEX`, `FIONCLEX`) reaches the harness's stdio file descriptions (fd 0 to 2 and any guest dup of them, tracked through `dup`, `dup2` and `F_DUPFD`), `open` and `openat` refuse (EACCES) any path whose directory is `/dev/fd`, resolved through `realpath`, a relative path, a directory fd and symlinks (so `/dev/stdout`, `/dev/stdin` and `/dev/fd/N` give no second handle on a description or on an inherited host fd; a hard link or a bind of those nodes elsewhere is not detected), and only the listed commands (DUPFD, DUPFD_CLOEXEC, GETFD, SETFD, GETFL, SETFL,
   GETPATH) and ioctls (FIONREAD, FIONBIO, FIOCLEX, FIONCLEX, TIOCGWINSZ) exist; others exit 70. `kill` takes the POSIX form only and signals
@@ -338,8 +333,8 @@ Findings (checked by `tests/mldr/macos/i386guest/run.sh`):
   `stat`, `fstat` and `lstat` copy the host's `struct stat` field by field into the 108-byte i386 layout (see the parity paragraph below).
 - FEX does not implement `sysenter` (guest exception trap 6, signal 4); our stubs use `int $0x80`, which is what
   the i386 BSD syscall gate is. A Mach trap (negative eax) is refused with exit 70; `int $0x81` and `$0x82` end in a guest exception, also exit 70 (tests `int81`, `int82`).
-- i386 is the only guest row the harness confines by window: the 4 GiB window has at least 1 MiB of PROT_NONE space below and
-  4 GiB - 1 MiB above, so JIT loads and stores cannot leave it; `region check` shows no host module in the window.
+- Both x86_64 (via `patches/0001-x86_64-guestbase-sandbox.patch`) and i386 are confined by their guest windows and `PROT_NONE` guards (at least 1 MiB below and
+  4 GiB - 1 MiB above); `region check` shows no host module in the window.
 - the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
   only. The reference is the arm64 build of the same `libsystem_bsd.c` (`-DNARROW`, no 4 GiB check, no `sched_yield`): the i386 guest's output
   must equal it line for line.
@@ -384,7 +379,7 @@ Findings (checked by `tests/mldr/macos/ppcguest/run.sh`):
   `nm` and `dyldinfo` are used instead.
 - Layout: guests link with a 16K `__PAGEZERO` so the first 16K host page of the window stays unmapped and a null
   dereference faults; the dylib slides to 2 GiB. Segments are 4K aligned and go through gmem. Loads and stores by the
-  engine are unchecked (as for x86_64): only syscalls consult the gmem table, and this is a compatibility layer, not a sandbox.
+  engine are unchecked (unlike x86_64 and i386 on FEX): only syscalls consult the gmem table, and this is a compatibility layer, not a sandbox.
 - Harness surface (`ppcg_host.c`): exit, read, write, open, openat, close, unlink, chdir, access, the id calls, kill, dup, dup2, pipe, ioctl,
   fcntl, gettimeofday, pread, pwrite, stat, fstat, lstat, getpid, lseek, mmap (anonymous and private files, no
   MAP_FIXED, no MAP_SHARED), munmap, mprotect, select as a pure timeout, and the Mach trap `swtch_pri` (r0 = -59, no skipped instruction). Everything else,
