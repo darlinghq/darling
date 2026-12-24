@@ -953,6 +953,15 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock);
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock);
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock);
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock);
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTAddIconSync(DTPBPtr paramBlock);
+OSErr PBDTCloseDown(DTPBPtr paramBlock);
+OSErr PBDTDeleteSync(DTPBPtr paramBlock);
+OSErr PBDTFlushSync(DTPBPtr paramBlock);
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock);
+OSErr PBDTResetSync(DTPBPtr paramBlock);
 
 // The calls with the arguments spelled out
 OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID);
