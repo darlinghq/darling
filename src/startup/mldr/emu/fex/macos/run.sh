@@ -79,7 +79,7 @@ file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
 [ -z "${BUILD_ONLY:-}" ] || exit 0 # tests/mldr/macos/x86guest/run.sh wants only the harness
 
 G="$HOST_OUT/guests"; mkdir -p "$G"
-for m in hello hello_mut exit3 badfd mprotect4k badsys linuxsys ud2 badop fault_far fault_hole write_far write_huge write_hole loop write_fd3 exit256 exit70; do
+for m in hello hello_mut exit3 badfd mprotect4k badsys linuxsys ud2 badop sysenter_ud fault_far fault_hole write_far write_huge write_hole loop write_fd3 exit256 exit70; do
 	python3 -I "$HERE/mkguest.py" "$G/$m.bin" --mode "$m"
 done
 
@@ -106,6 +106,7 @@ run mprotect4k
 { [ "$rc" = 22 ] && grep -q "host mprotect(guest 0x11000, 0x1000) failed: Invalid argument" "$G/err"; } || check "mprotect4k: rc=$rc $(cat "$G/err")"
 for pair in badsys:"unsupported guest syscall 0x2000fff" linuxsys:"unsupported guest syscall 0x1 " \
 	ud2:"guest exception: trap 6 signal 4" badop:"FEXCore: Invalid instruction in entry block" \
+	sysenter_ud:"guest exception: trap 6 signal 4" \
 	fault_far:"guest 0xfffffffffff80000 (outside the guest window), pc in JIT code buffer: 1" \
 	fault_hole:"guest 0x300000 (inside the guest window), pc in JIT code buffer: 1" \
 	write_far:"guest address range 0x700000000000+0xd is outside the guest window" \
@@ -121,7 +122,7 @@ done
 run ud2; ! grep -q "Invalid instruction" "$G/err" || check "ud2 printed the invalid-opcode message of badop"
 
 # ---- i386 guests (thin Mach-O through the mapper and gmem), and x86_64 and fat Mach-O files ----
-for m in hello hello_mut exit3 exit256 exit70 dec32 data lseek badfd lseek_badfd write_fd3 lseek_fd3 write_hole4k badsys sysenter ud2 loop fault_hole fault_peel fault_below fault_wrap_big \
+for m in hello hello_mut exit3 exit256 exit70 dec32 data lseek badfd lseek_badfd write_fd3 lseek_fd3 write_hole4k badsys sysenter sysenter_esp_clobber sysenter_err sysenter_lseek sysenter_stack_hole sysenter_stack_wild ud2 loop fault_hole fault_peel fault_below fault_wrap_big \
 	fault_wrap_sib push_wrap write_far write_huge write_hole stack_wild stack_hole; do
 	python3 -I "$HERE/mkguest.py" "$G/i_$m.bin" --mode "$m" --format i386
 done
@@ -151,10 +152,19 @@ for m in write_fd3 lseek_fd3; do
 	rc=0; perl -e 'alarm 20; exec @ARGV' "$HOST" --mode i386 "$G/i_$m.bin" >/dev/null 2>"$G/err" 3>"$G/fd3" || rc=$?
 	{ [ "$rc" = 9 ] && [ ! -s "$G/fd3" ]; } || check "i386 $m: rc=$rc, fd3 size $(wc -c <"$G/fd3"), want EBADF (9)"
 done
+run i_sysenter
+{ [ "$rc" = 0 ] && printf 'hello i386\n' | cmp -s - "$G/out" && grep -q "guest_syscalls=2$" "$G/err"; } || check "i386 sysenter: rc=$rc out='$out' $(tail -1 "$G/err")"
+run i_sysenter_esp_clobber
+{ [ "$rc" = 0 ] && printf 'hello i386\n' | cmp -s - "$G/out" && grep -q "guest_syscalls=2$" "$G/err"; } || check "i386 sysenter_esp_clobber: rc=$rc out='$out' $(tail -1 "$G/err")"
+run i_sysenter_err; [ "$rc" = 9 ] || check "i386 sysenter_err: status $rc, want EBADF (9)"
+run i_sysenter_lseek
+{ [ "$rc" = 0 ] && printf 'hello i386\n' | cmp -s - "$G/out"; } || check "i386 sysenter_lseek: rc=$rc (41/42: 64-bit offset or result wrong, 43: CF set) out=$(wc -c <"$G/out") bytes"
+run i_sysenter_stack_hole; { [ "$rc" = 14 ] && [ -z "$out" ]; } || check "i386 sysenter_stack_hole: rc=$rc out='$out', want EFAULT (14)"
 run i_stack_hole; [ "$rc" = 14 ] || check "i386 stack_hole: status $rc, want EFAULT (14)"
 for pair in exit256:"guest exit status 256 is out of range or reserved" exit70:"guest exit status 70 is out of range or reserved" \
 	badsys:"unsupported guest syscall 0xfff at eip 0x" \
-	sysenter:"guest exception: trap 6 signal 4" ud2:"guest exception: trap 6 signal 4" loop:"guest ran too long" \
+	sysenter_stack_wild:"guest address range 0x100000000+0x4 is outside the guest window" \
+	ud2:"guest exception: trap 6 signal 4" loop:"guest ran too long" \
 	fault_hole:"guest 0x300000 (inside the guest window), pc in JIT code buffer: 1" \
 	fault_peel:"guest 0x10000000f (outside the guest window), pc in JIT code buffer: 1" \
 	fault_below:"guest 0xfffffffffffffff0 (outside the guest window), pc in JIT code buffer: 1" \
