@@ -18,8 +18,13 @@
 */
 
 
+#if defined(__ppc__)
+// The ppc slice is the proxy subset (see CMakeLists.txt): no modern (block-taking) API, no dispatch.
+#import <Foundation/Foundation.h>
+#else
 #include <WebKit/WebKit.h>
 #include <dispatch/dispatch.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -48,6 +53,17 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
 
 @implementation WebPreferences
 
+#if defined(__ppc__)
+static WebPreferences *gStandardPreferences = nil;
+static void createStandardPreferences(void) {
+    gStandardPreferences = [[WebPreferences alloc] init];
+}
++ (WebPreferences *)standardPreferences {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createStandardPreferences);
+    return gStandardPreferences;
+}
+#else
 + (WebPreferences *)standardPreferences {
     static WebPreferences *shared = nil;
     static dispatch_once_t onceToken;
@@ -56,6 +72,7 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
     });
     return shared;
 }
+#endif
 
 - (void)_initializeDefaultsWithIdentifier:(NSString *)identifier {
     _identifier = identifier;
@@ -178,6 +195,8 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
 
 NSString *WebKitErrorDomain = @"WebKitErrorDomain";
 
+#if !defined(__ppc__)
+// The stubs of the C API of WebKit 2 and the service entry points, which ppc never had
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -7649,3 +7668,5 @@ void* _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString(vo
     if (verbose) puts("STUB: _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString called");
     return NULL;
 }
+
+#endif // !__ppc__

@@ -205,6 +205,8 @@ add_framework(WebKit
         src/WKWindowFeatures.m
         src/proxy/WKRClient.m
         src/proxy/WKRRemoteView.m
+        src/HIWebView.m
+        src/CarbonUtils.m
         RunnerProtocol/WKRChannel.c
         RunnerProtocol/WKRWire.c
 
@@ -216,6 +218,7 @@ add_framework(WebKit
         Foundation
         CFNetwork
         AppKit
+        Carbon
 )
 unset(DARLING_LIB_ARCHS)
 
@@ -252,3 +255,50 @@ set_source_files_properties(
     src/WKWebsiteDataStore.m
     PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the proxy only, from a copy of this directory
+# without the annotations GCC does not parse: WebPreferences, WebView and WebFrame over the runner
+# (which is 64-bit), the HIWebView of Carbon applications, and the channel to the runner. The other
+# classes of the stub are not part of it. With the webkit component, the slice is merged into the
+# stub's i386 file, which the real WebKit's build joins to its own slices.
+if (DARLING_PPC)
+	set(wk_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/webkit")
+	set(cocoa_ppc_cocotron "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/cocotron")
+	set(cocoa_ppc_mirrors "${CMAKE_BINARY_DIR}/src/external/cocotron")
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	set(webkit_ppc_sources "")
+	foreach (source IN ITEMS src/WebKit.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
+			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m RunnerProtocol/WKRChannel.c RunnerProtocol/WKRWire.c)
+		list(APPEND webkit_ppc_sources "${wk_ppc_mirror}/${source}")
+	endforeach ()
+	darling_ppc_mirror(webkit_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${wk_ppc_mirror}"
+		BYPRODUCTS ${webkit_ppc_sources})
+	darling_ppc_library(WebKit
+		SOURCES ${webkit_ppc_sources}
+		COMPILE_DEPENDS "${wk_ppc_mirror}.stamp" "${cocoa_ppc_cocotron}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp"
+			"${fnd_ppc_mirror}.stamp"
+		DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
+			-DOBJC_OLD_DISPATCH_PROTOTYPES=1
+		INCLUDE_DIRECTORIES
+			"${wk_ppc_mirror}/include" "${wk_ppc_mirror}/src" "${wk_ppc_mirror}/src/proxy" "${wk_ppc_mirror}/RunnerProtocol"
+			"${cocoa_ppc_cocotron}/Cocoa/include" "${cocoa_ppc_cocotron}/AppKit/include"
+			"${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include"
+			"${cocoa_ppc_mirrors}/QuartzCore/ppc-mirror/quartzcore/include"
+			"${cocoa_ppc_mirrors}/AppKit/ppc-mirror/coreimage-include" "${cocoa_ppc_mirrors}/AppKit/ppc-mirror/corevideo-include"
+			"${cocoa_ppc_mirrors}/CoreData/ppc-mirror/coredata/include" "${cocoa_ppc_mirrors}/CoreText/ppc-mirror/coretext/include"
+			"${cocoa_ppc_mirrors}/CoreGraphics/ppc-mirror/coregraphics/include"
+			"${cocoa_ppc_mirrors}/Onyx2D/ppc-mirror/onyx2d/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+		COMPILE_OPTIONS
+			-fnext-runtime -fobjc-exceptions -fconstant-cfstrings
+		OUTPUT_NAME WebKit
+		INSTALL_NAME /System/Library/Frameworks/WebKit.framework/Versions/A/WebKit
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system objc Foundation CoreFoundation CoreGraphics AppKit HIToolbox
+		STATIC_LIBGCC)
+	add_dependencies(WebKit_ppc webkit_ppc_mirror_target AppKit_ppc cf_ppc_mirror foundation_ppc_mirror_target)
+	darling_ppc_merge(${WEBKIT_STUB_TARGET} WebKit)
+endif ()
