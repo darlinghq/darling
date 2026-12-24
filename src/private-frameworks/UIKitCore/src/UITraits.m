@@ -389,11 +389,6 @@ static DarlingUIMutableTraits *overridesFor(id object, void (^changed)(void))
 	return overridesFor(self, ^{ [[controller viewIfLoaded] _traitsMayHaveChanged]; });
 }
 
-- (void)updateTraitsIfNeeded
-{
-	[[self viewIfLoaded] _traitsMayHaveChanged];
-}
-
 @end
 
 @implementation UITraitCollection (UIImageConfiguration)
