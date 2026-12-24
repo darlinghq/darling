@@ -56,6 +56,7 @@ enum {
 #include "cfm_pkg4_carbon.inc"
 #include "cfm_pkg5_carbon.inc"
 #include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
 		0 } / sizeof (const char *) - 1
 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
