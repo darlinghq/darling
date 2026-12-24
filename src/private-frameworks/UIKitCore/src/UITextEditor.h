@@ -50,6 +50,15 @@ __attribute__((visibility("hidden")))
 - (CGFloat)_layoutWidth;
 /* Where the laid out text's origin is, in the view's coordinates. */
 - (CGPoint)_textOrigin;
+@optional
+/* Attributes for text typed next, instead of those of the text before it. */
+- (nullable NSDictionary *)_typingAttributesOverride;
+/* Adds attributes to the copy that is laid out, not to the text itself. */
+- (void)_decorateShownText:(NSMutableAttributedString *)shown;
+/* Backgrounds drawn under the text: dictionaries of "range" and "color". */
+- (NSArray<NSDictionary *> *)_textHighlights;
+/* The text storage was changed by someone other than the editor. */
+- (void)_textStorageDidChangeExternally;
 @end
 
 /* The text, selection and layout shared by UITextField and UITextView.  Layout
@@ -57,6 +66,10 @@ __attribute__((visibility("hidden")))
 __attribute__((visibility("hidden")))
 @interface _UITextEditor : NSObject
 - (instancetype)initWithHost:(id<_UITextEditorHost>)host;
+/* Adopts a caller's text system when the container has one. */
+- (instancetype)initWithHost:(id<_UITextEditorHost>)host textContainer:(nullable NSTextContainer *)container;
+/* Fills the text storage with the current text. */
+- (void)ensureLayout;
 @property (nonatomic, copy) NSAttributedString *attributedText;
 @property (nonatomic, readonly) NSString *string;
 @property (nonatomic) NSRange selectedRange;
@@ -76,8 +89,13 @@ __attribute__((visibility("hidden")))
 - (CGRect)caretRectForIndex:(NSUInteger)index;
 - (NSArray<NSValue *> *)rectsForRange:(NSRange)range;
 - (NSUInteger)indexForPoint:(CGPoint)point;
-/* Draws selection, text and, when caret is YES, the insertion point. */
+/* Draws highlights and text, and the selection when caret is YES.  The
+ * insertion point is the host's cursor view. */
 - (void)drawWithCaret:(BOOL)caret;
+/* The text's own attributes at index, for typing and toggling. */
+- (NSDictionary *)attributesAtIndex:(NSUInteger)index;
+/* Changes one attribute over range as a user edit. */
+- (void)addAttribute:(NSAttributedStringKey)key value:(nullable id)value range:(NSRange)range;
 @end
 
 NS_ASSUME_NONNULL_END

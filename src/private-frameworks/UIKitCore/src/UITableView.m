@@ -16,8 +16,10 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitScrolling.h"
+#import "UIKitListsPrivate.h"
+#import "UITableViewListsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
+#import "UIKitNibCoding.h"
 
 const CGFloat UITableViewAutomaticDimension = -1;
 NSString *const UITableViewIndexSearch = @"{search}";
@@ -62,8 +64,20 @@ static UITableView *tableOf(UIView *view)
 	UIEdgeInsets _separatorInset;
 	BOOL _hasSeparatorInset;
 	BOOL _tracking;
+	UITableViewCellEditingStyle _editingStyle;
+	UIControl *_editControl;
+	UIView *_reorderControl;
+	BOOL _indentsForEditing;
+	UIView *_editingAccessoryView;
+	UIView *_multipleSelectionBackgroundView;
 }
 
+@synthesize showsReorderControl = _showsReorderControl;
+@synthesize shouldIndentWhileEditing = _shouldIndentWhileEditing;
+@synthesize focusStyle = _focusStyle;
+@synthesize userInteractionEnabledWhileDragging = _userInteractionEnabledWhileDragging;
+@synthesize hidesAccessoryWhenEditing = _hidesAccessoryWhenEditing;
+@synthesize target = _target, editAction = _editAction, accessoryAction = _accessoryAction;
 @synthesize reuseIdentifier = _reuseIdentifier;
 @synthesize selectionStyle = _selectionStyle;
 @synthesize selected = _selected;
@@ -80,6 +94,8 @@ static UITableView *tableOf(UIView *view)
 	_reuseIdentifier = [identifier copy];
 	_selectionStyle = UITableViewCellSelectionStyleDefault;
 	_indentationWidth = 10;
+	_shouldIndentWhileEditing = YES;
+	_hidesAccessoryWhenEditing = YES;
 	_contentView = [[UIView alloc] initWithFrame:[self bounds]];
 	[self addSubview:_contentView];
 	[self setBackgroundColor:[UIColor whiteColor]];
@@ -99,14 +115,46 @@ static UITableView *tableOf(UIView *view)
 	return self;
 }
 
+- (instancetype)initWithFrame:(CGRect)frame reuseIdentifier:(NSString *)identifier
+{
+	if ((self = [super initWithFrame:frame]))
+		[self _cellInit:UITableViewCellStyleDefault identifier:identifier];
+	return self;
+}
+
+/* An archived cell brings its own content view and the labels of its
+ * style; archives name no style for the default one.  The cell's archived
+ * separator and background views are UIKit's own and are not kept. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super initWithCoder:coder]))
-		[self _cellInit:UITableViewCellStyleDefault identifier:nil];
+	if ((self = [super initWithCoder:coder])) {
+		UITableViewCellStyle style = UITableViewCellStyleDefault;
+		if ([coder containsValueForKey:@"UITableViewCellStyle"])
+			style = [coder decodeIntegerForKey:@"UITableViewCellStyle"];
+		[self _cellInit:style identifier:[coder decodeObjectForKey:@"UIReuseIdentifier"]];
+		UIView *content = UINibCellArchivedView(coder, @"UIContentView");
+		if (content != nil && content != _contentView) {
+			[_contentView removeFromSuperview];
+			_contentView = content;
+			if ([content superview] != self)
+				[self addSubview:content];
+		}
+		UIView *label = UINibCellArchivedView(coder, @"UITextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_textLabel = (UILabel *)label;
+		label = UINibCellArchivedView(coder, @"UIDetailTextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_detailTextLabel = (UILabel *)label;
+		UIView *image = UINibCellArchivedView(coder, @"UIImageView");
+		if ([image isKindOfClass:[UIImageView class]])
+			_imageView = (UIImageView *)image;
+		UINibDecodeTableViewCell(self, coder);
+	}
 	return self;
 }
 
 - (UIView *)contentView { return _contentView; }
+- (UITableViewCellStyle)_cellStyle { return _style; }
 
 - (UILabel *)textLabel
 {
@@ -185,6 +233,7 @@ static UITableView *tableOf(UIView *view)
 	}
 	[_textLabel setHighlighted:marked];
 	[_detailTextLabel setHighlighted:marked];
+	[self _setNeedsUpdateConfiguration];
 }
 
 - (void)setSelected:(BOOL)selected { [self setSelected:selected animated:NO]; }
@@ -206,7 +255,72 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setEditing:(BOOL)editing animated:(BOOL)animated
 {
-	_editing = editing;
+	if (_editing != editing) {
+		UITableViewCellStateMask state = editing ? UITableViewCellStateShowingEditControlMask : UITableViewCellStateDefaultMask;
+		[self willTransitionToState:state];
+		_editing = editing;
+		[self _setNeedsUpdateConfiguration];
+		[self didTransitionToState:state];
+	}
+	[self setNeedsLayout];
+}
+
+- (void)willTransitionToState:(UITableViewCellStateMask)state {}
+- (void)didTransitionToState:(UITableViewCellStateMask)state {}
+- (void)dragStateDidChange:(UITableViewCellDragState)state {}
+- (BOOL)showingDeleteConfirmation { return NO; }
+- (UITableViewCellEditingStyle)editingStyle { return _editingStyle; }
+- (void)setEditingStyle:(UITableViewCellEditingStyle)style { _editingStyle = style; [self setNeedsLayout]; }
+
+- (UIView *)editingAccessoryView { return _editingAccessoryView; }
+- (void)setEditingAccessoryView:(UIView *)view
+{
+	[_editingAccessoryView removeFromSuperview];
+	_editingAccessoryView = view;
+	[self setNeedsLayout];
+}
+
+- (UIView *)multipleSelectionBackgroundView { return _multipleSelectionBackgroundView; }
+- (void)setMultipleSelectionBackgroundView:(UIView *)view
+{
+	[_multipleSelectionBackgroundView removeFromSuperview];
+	_multipleSelectionBackgroundView = view;
+	[self _updateSelectionAppearance];
+}
+
+- (void)_setEditingStyle:(UITableViewCellEditingStyle)style reorder:(BOOL)reorder indent:(BOOL)indent table:(UITableView *)table
+{
+	_editingStyle = style;
+	_indentsForEditing = indent && style != UITableViewCellEditingStyleNone;
+	[_editControl removeFromSuperview];
+	_editControl = nil;
+	[_reorderControl removeFromSuperview];
+	_reorderControl = nil;
+	if (style != UITableViewCellEditingStyleNone) {
+		BOOL remove = style == UITableViewCellEditingStyleDelete;
+		UILabel *badge = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 22, 22)];
+		[badge setText:remove ? @"\u2212" : @"+"];
+		[badge setTextColor:[UIColor whiteColor]];
+		[badge setTextAlignment:NSTextAlignmentCenter];
+		[badge setBackgroundColor:remove ? [UIColor redColor] : [UIColor greenColor]];
+		[[badge layer] setCornerRadius:11];
+		[[badge layer] setMasksToBounds:YES];
+		[badge setUserInteractionEnabled:NO];
+		_editControl = [[UIControl alloc] initWithFrame:[badge bounds]];
+		[_editControl addSubview:badge];
+		[_editControl addTarget:table action:@selector(_editControlTapped:) forControlEvents:UIControlEventTouchUpInside];
+		[self addSubview:_editControl];
+	}
+	if (reorder || _showsReorderControl) {
+		UILabel *handle = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 30, 30)];
+		[handle setText:@"\u2261"];
+		[handle setTextColor:[UIColor grayColor]];
+		[handle setTextAlignment:NSTextAlignmentCenter];
+		[handle setUserInteractionEnabled:YES];
+		[handle addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:table action:@selector(_reorderPanned:)]];
+		_reorderControl = handle;
+		[self addSubview:handle];
+	}
 	[self setNeedsLayout];
 }
 
@@ -278,8 +392,25 @@ static UITableView *tableOf(UIView *view)
 	CGRect bounds = [self bounds];
 	[_backgroundView setFrame:bounds];
 	[_selectedBackgroundView setFrame:bounds];
-	CGFloat right = bounds.size.width;
-	if (_accessoryView != nil) {
+	CGFloat right = bounds.size.width, left = 0;
+	_UIKitLayoutBackground(self);
+	if (_editControl != nil) {
+		[_editControl setFrame:CGRectMake(cellMargin / 2, (bounds.size.height - 22) / 2, 22, 22)];
+		left = _indentsForEditing ? 22 + cellMargin : 0;
+	}
+	if (_reorderControl != nil) {
+		right -= 30 + cellMargin / 2;
+		[_reorderControl setFrame:CGRectMake(right, (bounds.size.height - 30) / 2, 30, 30)];
+	}
+	UIView *editingAccessory = _editing ? _editingAccessoryView : nil;
+	[_accessoryView setHidden:_editing && (_editingAccessoryView != nil || _editControl != nil)];
+	[_accessoryLabel setHidden:_editing && _hidesAccessoryWhenEditing && _editingAccessoryType == UITableViewCellAccessoryNone];
+	if (editingAccessory != nil) {
+		CGSize size = [editingAccessory bounds].size;
+		right -= size.width + cellMargin;
+		[editingAccessory setFrame:CGRectMake(right, (bounds.size.height - size.height) / 2, size.width, size.height)];
+		[self addSubview:editingAccessory];
+	} else if (_accessoryView != nil) {
 		CGSize size = [_accessoryView bounds].size;
 		right -= size.width + cellMargin;
 		[_accessoryView setFrame:CGRectMake(right, (bounds.size.height - size.height) / 2, size.width, size.height)];
@@ -288,7 +419,7 @@ static UITableView *tableOf(UIView *view)
 		right -= width + cellMargin;
 		[_accessoryLabel setFrame:CGRectMake(right, 0, width, bounds.size.height)];
 	}
-	[_contentView setFrame:CGRectMake(0, 0, right, bounds.size.height)];
+	[_contentView setFrame:CGRectMake(left, 0, MAX(0, right - left), bounds.size.height)];
 
 	CGFloat x = cellMargin + _indentationLevel * _indentationWidth;
 	CGFloat height = bounds.size.height;
@@ -337,6 +468,7 @@ static UITableView *tableOf(UIView *view)
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
 	UITableView *table = tableOf(self);
+	[self _updateConfigurationIfNeeded];
 	UIView *accessory = _accessoryLabel;
 	if (accessory != nil && _accessoryType >= UITableViewCellAccessoryDetailDisclosureButton
 	    && _accessoryType != UITableViewCellAccessoryCheckmark
@@ -378,16 +510,50 @@ static UITableView *tableOf(UIView *view)
 
 @end
 
+#pragma mark - UITableViewCell, the older interface
+
+@implementation UITableViewCell (Forwarding)
+
+- (NSString *)text { return [[self textLabel] text]; }
+- (void)setText:(NSString *)text { [[self textLabel] setText:text]; [self setNeedsLayout]; }
+- (UIFont *)font { return [[self textLabel] font]; }
+- (void)setFont:(UIFont *)font { [[self textLabel] setFont:font]; }
+- (NSTextAlignment)textAlignment { return [[self textLabel] textAlignment]; }
+- (void)setTextAlignment:(NSTextAlignment)alignment { [[self textLabel] setTextAlignment:alignment]; }
+- (NSLineBreakMode)lineBreakMode { return [[self textLabel] lineBreakMode]; }
+- (void)setLineBreakMode:(NSLineBreakMode)mode { [[self textLabel] setLineBreakMode:mode]; }
+- (UIColor *)textColor { return [[self textLabel] textColor]; }
+- (void)setTextColor:(UIColor *)color { [[self textLabel] setTextColor:color]; }
+- (UIColor *)selectedTextColor { return [[self textLabel] highlightedTextColor]; }
+- (void)setSelectedTextColor:(UIColor *)color { [[self textLabel] setHighlightedTextColor:color]; }
+- (UIImage *)image { return [[self imageView] image]; }
+- (void)setImage:(UIImage *)image { [[self imageView] setImage:image]; [self setNeedsLayout]; }
+- (UIImage *)selectedImage { return [[self imageView] highlightedImage]; }
+- (void)setSelectedImage:(UIImage *)image { [[self imageView] setHighlightedImage:image]; }
+
+@end
+
 #pragma mark - UITableViewHeaderFooterView
 
 @implementation UITableViewHeaderFooterView {
 	NSString *_reuseIdentifier;
 	UIView *_contentView;
-	UILabel *_textLabel;
+	UILabel *_textLabel, *_detailLabel;
 	UIView *_backgroundView;
 }
 
 @synthesize reuseIdentifier = _reuseIdentifier;
+
+- (UILabel *)detailTextLabel
+{
+	if (_detailLabel == nil) {
+		_detailLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+		[_detailLabel setFont:[UIFont systemFontOfSize:12]];
+		[_contentView addSubview:_detailLabel];
+		[self setNeedsLayout];
+	}
+	return _detailLabel;
+}
 
 - (instancetype)initWithReuseIdentifier:(NSString *)identifier
 {
@@ -403,6 +569,20 @@ static UITableView *tableOf(UIView *view)
 {
 	if ((self = [self initWithReuseIdentifier:nil]))
 		[self setFrame:frame];
+	return self;
+}
+
+/* An archived header keeps its archived content view. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		_reuseIdentifier = [[coder decodeObjectForKey:@"UIReuseIdentifier"] copy];
+		_contentView = UINibCellArchivedView(coder, @"UIContentView");
+		if (_contentView == nil)
+			_contentView = [[UIView alloc] initWithFrame:[self bounds]];
+		if ([_contentView superview] != self)
+			[self addSubview:_contentView];
+	}
 	return self;
 }
 
@@ -436,7 +616,15 @@ static UITableView *tableOf(UIView *view)
 	CGRect bounds = [self bounds];
 	[_backgroundView setFrame:bounds];
 	[_contentView setFrame:bounds];
-	[_textLabel setFrame:CGRectInset([_contentView bounds], cellMargin, 0)];
+	_UIKitLayoutBackground(self);
+	[self _updateConfigurationIfNeeded];
+	CGRect area = CGRectInset([_contentView bounds], cellMargin, 0);
+	if (_detailLabel != nil) {
+		CGFloat half = area.size.height / 2;
+		[_detailLabel setFrame:CGRectMake(area.origin.x, half, area.size.width, half)];
+		area.size.height = half;
+	}
+	[_textLabel setFrame:area];
 }
 
 - (void)prepareForReuse
@@ -538,8 +726,10 @@ static UITableView *tableOf(UIView *view)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super initWithCoder:coder]))
-		[self _tableInit:UITableViewStylePlain];
+	if ((self = [super initWithCoder:coder])) {
+		[self _tableInit:(UITableViewStyle)[coder decodeIntegerForKey:@"UITableViewStyle"]];
+		UINibDecodeTableView(self, coder);
+	}
 	return self;
 }
 
@@ -569,6 +759,18 @@ static UITableView *tableOf(UIView *view)
 	_headerClasses[identifier] = viewClass;
 }
 
+/* A nib takes the place of a class registered for the identifier, and the
+ * other way round; the registrations share one table. */
+- (void)registerNib:(UINib *)nib forCellReuseIdentifier:(NSString *)identifier
+{
+	_cellClasses[identifier] = (id)nib;
+}
+
+- (void)registerNib:(UINib *)nib forHeaderFooterViewReuseIdentifier:(NSString *)identifier
+{
+	_headerClasses[identifier] = (id)nib;
+}
+
 - (id)_dequeue:(NSString *)identifier
 {
 	NSMutableArray *queue = _reuse[identifier];
@@ -583,14 +785,18 @@ static UITableView *tableOf(UIView *view)
 - (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier
 {
 	UITableViewCell *cell = [self _dequeue:identifier];
-	if (cell == nil && _cellClasses[identifier] != nil)
-		cell = [[_cellClasses[identifier] alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+	id registered = _cellClasses[identifier];
+	if (cell == nil && [registered isKindOfClass:[UINib class]])
+		cell = UINibInstantiateReusableView(registered, [UITableViewCell class]);
+	else if (cell == nil && registered != nil)
+		cell = [[registered alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
 	return cell;
 }
 
 - (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier forIndexPath:(NSIndexPath *)indexPath
 {
-	UITableViewCell *cell = [self dequeueReusableCellWithIdentifier:identifier];
+	UITableViewCell *cell = [self _reconfiguringCellFor:identifier indexPath:indexPath]
+		?: [self dequeueReusableCellWithIdentifier:identifier];
 	if (cell == nil)
 		[NSException raise:NSInternalInconsistencyException
 		            format:@"unable to dequeue a cell with identifier %@: register a class for the identifier", identifier];
@@ -600,8 +806,11 @@ static UITableView *tableOf(UIView *view)
 - (UITableViewHeaderFooterView *)dequeueReusableHeaderFooterViewWithIdentifier:(NSString *)identifier
 {
 	UITableViewHeaderFooterView *view = [self _dequeue:identifier];
-	if (view == nil && _headerClasses[identifier] != nil)
-		view = [[_headerClasses[identifier] alloc] initWithReuseIdentifier:identifier];
+	id registered = _headerClasses[identifier];
+	if (view == nil && [registered isKindOfClass:[UINib class]])
+		view = UINibInstantiateReusableView(registered, [UITableViewHeaderFooterView class]);
+	else if (view == nil && registered != nil)
+		view = [[registered alloc] initWithReuseIdentifier:identifier];
 	return view;
 }
 
@@ -753,10 +962,6 @@ static UITableView *tableOf(UIView *view)
 - (void)reloadData
 {
 	[self _invalidate];
-}
-
-- (void)reloadSectionIndexTitles
-{
 }
 
 - (NSInteger)numberOfSections
@@ -1004,6 +1209,7 @@ static UITableView *tableOf(UIView *view)
 				[delegate tableView:self willDisplayCell:cell forRowAtIndexPath:path];
 		}
 		[cell setFrame:rect];
+		[self _configureCell:cell atIndexPath:path];
 		[cell _setSeparatorColor:_separatorStyle == UITableViewCellSeparatorStyleNone ? nil : _separatorColor
 		                   inset:_separatorInset];
 	}
@@ -1027,6 +1233,7 @@ static UITableView *tableOf(UIView *view)
 		[self _computeGeometry];
 	[_backgroundView setFrame:[self bounds]];
 	[self _tile];
+	[self _layoutLists];
 	_tiling = NO;
 }
 
@@ -1250,6 +1457,7 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	_editing = editing;
 	for (NSIndexPath *path in _visible)
 		[_visible[path] setEditing:editing animated:animated];
+	[self _editingChanged:animated];
 }
 
 - (NSIndexPath *)indexPathForSelectedRow
@@ -1333,20 +1541,28 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	if (path == nil)
 		return;
 	id<UITableViewDelegate> delegate = [self delegate];
-	if (_allowsMultipleSelection && [_selected containsObject:path]) {
+	BOOL multiple = _editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
+	if (_editing && !multiple && !_allowsSelectionDuringEditing)
+		return;
+	if (multiple && [_selected containsObject:path]) {
 		[self _userDeselect:path];
 	} else {
 		if ([delegate respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)])
 			path = [delegate tableView:self willSelectRowAtIndexPath:path];
 		if (path == nil)
 			return;
-		if (!_allowsMultipleSelection)
+		if (!multiple)
 			for (NSIndexPath *each in [_selected copy])
 				if (![each isEqual:path])
 					[self _userDeselect:each];
 		[self _setRow:path selected:YES animated:NO];
+		if ([delegate respondsToSelector:@selector(tableView:canPerformPrimaryActionForRowAtIndexPath:)]
+		    && [delegate respondsToSelector:@selector(tableView:performPrimaryActionForRowAtIndexPath:)]
+		    && !_editing && [delegate tableView:self canPerformPrimaryActionForRowAtIndexPath:path])
+			[delegate tableView:self performPrimaryActionForRowAtIndexPath:path];
 		if ([delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
 			[delegate tableView:self didSelectRowAtIndexPath:path];
+		UINibPerformSelectionSegue(cell);
 	}
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITableViewSelectionDidChangeNotification object:self];
 }
@@ -1385,6 +1601,8 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 {
 	if ((self = [super initWithCoder:coder]))
 		_clearsSelection = YES;
+	if (self != nil)
+		UINibDecodeTableViewController(self, coder);
 	return self;
 }
 

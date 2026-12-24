@@ -4,6 +4,7 @@
 #import <Foundation/NSNull.h>
 #import "UIKitPrivate.h"
 #import <objc/message.h>
+#import "UIKitNibCoding.h"
 
 // One registered target/action pair and the events it responds to.  The target is
 // not retained (rung 3: addTarget page, "The control does not retain the object in
@@ -48,6 +49,8 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	self = [super initWithCoder:coder];
 	if (self != nil)
 		_uiActions = [[NSMutableArray alloc] init];
+	if (self != nil)
+		UINibDecodeControl(self, coder);
 	return self;
 }
 
@@ -123,6 +126,18 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 			[targets addObject:target];
 	}
 	return targets;
+}
+
+- (NSArray<NSString *> *)actionsForTarget:(id)target forControlEvent:(UIControlEvents)controlEvent
+{
+	DarlingUIControlPruneDead(_uiActions);
+	NSMutableArray *names = [[NSMutableArray alloc] init];
+	for (DarlingUIControlAction *entry in _uiActions) {
+		BOOL matches = target == nil ? entry->chain : entry->target == target;
+		if (matches && (entry->events & controlEvent) != 0)
+			[names addObject:NSStringFromSelector(entry->action)];
+	}
+	return names.count != 0 ? names : nil;
 }
 
 - (UIControlEvents)allControlEvents
@@ -271,7 +286,7 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	return actions.count ? actions : nil;
 }
 
-- (void)enumerateEventHandlers:(void (^)(id, id, SEL, UIControlEvents, BOOL *))iterator
+- (void)enumerateEventHandlers:(void (NS_NOESCAPE ^)(id, id, SEL, UIControlEvents, BOOL *))iterator
 {
 	DarlingUIControlPruneDead(_uiActions);
 	BOOL stop = NO;

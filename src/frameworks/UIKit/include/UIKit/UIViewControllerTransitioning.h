@@ -107,14 +107,15 @@ UIKIT_EXTERN UITransitionContextViewKey const UITransitionContextToViewKey;
 @property (nullable, nonatomic, readonly) id<UIViewControllerTransitionCoordinator> transitionCoordinator;
 @end
 
-/* Interactive transitions are not driven: finishing completes the animated
- * transition. */
+/* Scrubs the transition's animations with the percentage; cancelling runs
+ * them back. */
 @interface UIPercentDrivenInteractiveTransition : NSObject <UIViewControllerInteractiveTransitioning>
 @property (nonatomic, readonly) CGFloat duration;
 @property (nonatomic, readonly) CGFloat percentComplete;
 @property (nonatomic) CGFloat completionSpeed;
 @property (nonatomic) UIViewAnimationCurve completionCurve;
 @property (nonatomic) BOOL wantsInteractiveStart;
+@property (nullable, nonatomic, strong) id<UITimingCurveProvider> timingCurve;
 - (void)pauseInteractiveTransition;
 - (void)updateInteractiveTransition:(CGFloat)percentComplete;
 - (void)cancelInteractiveTransition;
