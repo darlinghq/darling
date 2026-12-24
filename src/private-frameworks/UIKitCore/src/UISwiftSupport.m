@@ -12,12 +12,6 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-@implementation UICellConfigurationState
-@end
-
-@implementation UIViewConfigurationState
-@end
-
 @implementation NSDiffableDataSourceSectionSnapshotReference
 
 - (instancetype)initWithValue:(id)value
