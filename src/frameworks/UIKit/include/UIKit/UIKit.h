@@ -125,5 +125,7 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UIBars.h>
 #import <UIKit/UIContainerControllers.h>
+#import <UIKit/UIDynamics.h>
+#import <UIKit/UIMotionEffect.h>
 
 #endif /* UIKIT_UIKIT_H */
