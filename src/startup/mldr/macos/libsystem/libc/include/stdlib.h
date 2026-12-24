@@ -11,6 +11,7 @@ void *malloc(size_t);
 void free(void *);
 void *realloc(void *, size_t);
 void *calloc(size_t, size_t);
+int posix_memalign(void **, size_t, size_t);
 int abs(int);
 long labs(long);
 long long llabs(long long);

@@ -39,5 +39,6 @@ exports:
                        _setenv, _unsetenv, _qsort_r, _rand, _srand, _strerror_r,
                        _time, _clock, _difftime, _sleep, _usleep,
                        _gmtime, _gmtime_r, _timegm, _strftime, _sscanf,
-                       _scanf, _fscanf, _vscanf, _vfscanf, _vsscanf, _fgetpos, _fsetpos, _tmpfile, _putenv ]
+                       _scanf, _fscanf, _vscanf, _vfscanf, _vsscanf, _fgetpos, _fsetpos, _tmpfile, _putenv,
+                       _posix_memalign ]
 ...
