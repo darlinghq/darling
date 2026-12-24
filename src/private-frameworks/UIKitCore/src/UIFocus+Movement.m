@@ -73,24 +73,6 @@
 	withAnimationCoordinator:(UIFocusAnimationCoordinator *)coordinator;
 @end
 
-static const void *const followsKey = &followsKey;
-
-@implementation UITableView (UIFocus)
-- (BOOL)selectionFollowsFocus { return [objc_getAssociatedObject(self, followsKey) boolValue]; }
-- (void)setSelectionFollowsFocus:(BOOL)follows
-{
-	objc_setAssociatedObject(self, followsKey, @(follows), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-@end
-
-@implementation UICollectionView (UIFocus)
-- (BOOL)selectionFollowsFocus { return [objc_getAssociatedObject(self, followsKey) boolValue]; }
-- (void)setSelectionFollowsFocus:(BOOL)follows
-{
-	objc_setAssociatedObject(self, followsKey, @(follows), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-@end
-
 @interface UIKitFocusAnimationContext : NSObject <UIFocusAnimationContext>
 @end
 @implementation UIKitFocusAnimationContext
