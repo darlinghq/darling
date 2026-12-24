@@ -56,6 +56,9 @@ static const CGFloat kEdgeWidth = 20;
 	CGRect _sourceRect;
 }
 
+- (NSString *)toolTip { return _toolTip ?: @""; }
+- (CGRect)sourceRect { return _sourceRect; }
+
 + (instancetype)configurationWithToolTip:(NSString *)toolTip
 {
 	return [self configurationWithToolTip:toolTip inRect:CGRectNull];
@@ -236,23 +239,3 @@ static const CGFloat kEdgeWidth = 20;
 
 @end
 
-@implementation UILargeContentViewerInteraction {
-	__weak UIView *_view;
-	__weak id<UILargeContentViewerInteractionDelegate> _delegate;
-}
-
-+ (BOOL)isEnabled { return NO; }
-
-- (instancetype)initWithDelegate:(id<UILargeContentViewerInteractionDelegate>)delegate
-{
-	if ((self = [super init]))
-		_delegate = delegate;
-	return self;
-}
-
-- (id<UILargeContentViewerInteractionDelegate>)delegate { return _delegate; }
-- (UIView *)view { return _view; }
-- (void)willMoveToView:(UIView *)view {}
-- (void)didMoveToView:(UIView *)view { _view = view; }
-
-@end

@@ -50,6 +50,8 @@ typedef NS_ENUM(NSInteger, UITimingCurveType) {
 - (instancetype)initWithDampingRatio:(CGFloat)ratio;
 - (instancetype)initWithDampingRatio:(CGFloat)ratio initialVelocity:(CGVector)velocity;
 - (instancetype)initWithMass:(CGFloat)mass stiffness:(CGFloat)stiffness damping:(CGFloat)damping initialVelocity:(CGVector)velocity;
+- (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce;
+- (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce initialVelocity:(CGVector)velocity;
 @property (nonatomic, readonly) CGVector initialVelocity;
 @end
 
@@ -85,9 +87,9 @@ typedef NS_ENUM(NSInteger, UIViewAnimatingPosition) {
 - (void)continueAnimationWithTimingParameters:(nullable id<UITimingCurveProvider>)parameters durationFactor:(CGFloat)durationFactor;
 @end
 
-/* Runs animation blocks as a view animation when started.  It cannot scrub:
- * Darling's Core Animation has no presentation layer, so pausing shows the end
- * values and fractionComplete is only stored. */
+/* The animator runs its blocks when started or paused and builds Core
+ * Animation animations from what they changed, so it can pause, scrub and
+ * reverse them. */
 @interface UIViewPropertyAnimator : NSObject <UIViewImplicitlyAnimating, NSCopying>
 
 - (instancetype)initWithDuration:(NSTimeInterval)duration timingParameters:(id<UITimingCurveProvider>)parameters;
@@ -104,6 +106,7 @@ typedef NS_ENUM(NSInteger, UIViewAnimatingPosition) {
 @property (nonatomic, getter=isInterruptible) BOOL interruptible;
 @property (nonatomic) BOOL scrubsLinearly;
 @property (nonatomic) BOOL pausesOnCompletion;
+@property (nonatomic) BOOL flushUpdates;
 
 - (void)addAnimations:(void (^)(void))animation delayFactor:(CGFloat)delayFactor;
 - (void)addAnimations:(void (^)(void))animation;

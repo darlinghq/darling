@@ -17,6 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitScrolling.h"
+#import "UIKitNibCoding.h"
+#import "UIKitListsPrivate.h"
 
 NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKindSectionHeader";
 NSString *const UICollectionElementKindSectionFooter = @"UICollectionElementKindSectionFooter";
@@ -37,6 +39,9 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 @synthesize zIndex = _zIndex;
 @synthesize hidden = _hidden;
 @synthesize indexPath = _indexPath;
+
+- (CATransform3D)transform3D { return CATransform3DMakeAffineTransform(_transform); }
+- (void)setTransform3D:(CATransform3D)transform { _transform = CATransform3DGetAffineTransform(transform); }
 
 - (instancetype)init
 {
@@ -107,6 +112,39 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 
 @implementation UICollectionViewLayoutInvalidationContext {
 	NSMutableArray<NSIndexPath *> *_items;
+	NSMutableDictionary<NSString *, NSArray<NSIndexPath *> *> *_supplementary, *_decorations;
+	NSArray<NSIndexPath *> *_previousMoving, *_targetMoving;
+	CGPoint _movementTarget;
+}
+
+static void addElements(NSMutableDictionary *__strong *into, NSString *kind, NSArray *paths)
+{
+	if (*into == nil)
+		*into = [NSMutableDictionary dictionary];
+	(*into)[kind] = [(*into)[kind] ?: @[] arrayByAddingObjectsFromArray:paths];
+}
+
+- (void)invalidateSupplementaryElementsOfKind:(NSString *)kind atIndexPaths:(NSArray<NSIndexPath *> *)paths
+{
+	addElements(&_supplementary, kind, paths);
+}
+
+- (void)invalidateDecorationElementsOfKind:(NSString *)kind atIndexPaths:(NSArray<NSIndexPath *> *)paths
+{
+	addElements(&_decorations, kind, paths);
+}
+
+- (NSDictionary *)invalidatedSupplementaryIndexPaths { return [_supplementary copy]; }
+- (NSDictionary *)invalidatedDecorationIndexPaths { return [_decorations copy]; }
+- (NSArray<NSIndexPath *> *)previousIndexPathsForInteractivelyMovingItems { return _previousMoving; }
+- (NSArray<NSIndexPath *> *)targetIndexPathsForInteractivelyMovingItems { return _targetMoving; }
+- (CGPoint)interactiveMovementTarget { return _movementTarget; }
+
+- (void)_setMovementFrom:(NSArray<NSIndexPath *> *)previous to:(NSArray<NSIndexPath *> *)targets position:(CGPoint)position
+{
+	_previousMoving = [previous copy];
+	_targetMoving = [targets copy];
+	_movementTarget = position;
 }
 
 @synthesize contentOffsetAdjustment = _contentOffsetAdjustment;
@@ -226,6 +264,7 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 }
 
 - (Class)_decorationClassForKind:(NSString *)kind { return _decorationClasses[kind]; }
+- (UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section { return nil; }
 - (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)indexPath { return NO; }
 - (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)indexPath { return NO; }
 - (void)_forgetPreferredSizes {}
@@ -254,6 +293,7 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 @synthesize sectionInset = _sectionInset;
 @synthesize sectionHeadersPinToVisibleBounds = _sectionHeadersPinToVisibleBounds;
 @synthesize sectionFootersPinToVisibleBounds = _sectionFootersPinToVisibleBounds;
+@synthesize sectionInsetReference = _sectionInsetReference;
 
 + (Class)invalidationContextClass
 {
@@ -278,6 +318,8 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _flowInit];
+	if (self != nil)
+		UINibDecodeFlowLayout(self, coder);
 	return self;
 }
 
