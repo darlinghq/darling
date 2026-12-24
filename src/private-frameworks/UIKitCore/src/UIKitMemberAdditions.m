@@ -83,36 +83,10 @@ static UIScrollEdgeEffect *edgeEffect(UIScrollView *view, const void *key)
 	[self.nextResponder touchesEstimatedPropertiesUpdated:touches];
 }
 
-- (void)reloadInputViews
-{
-}
-
-+ (void)clearTextInputContextIdentifier:(NSString *)identifier
-{
-}
-
-- (void)captureTextFromCamera:(nullable id)sender
-{
-}
-
 - (nullable id)providerForDeferredMenuElement:(UIDeferredMenuElement *)deferredElement
 {
 	return nil;
 }
-
-- (UIEditingInteractionConfiguration)editingInteractionConfiguration { return UIEditingInteractionConfigurationDefault; }
-
-- (UIView *)inputView { return nil; }
-
-- (UIView *)inputAccessoryView { return nil; }
-
-- (UIInputViewController *)inputViewController { return nil; }
-
-- (UIInputViewController *)inputAccessoryViewController { return nil; }
-
-- (NSString *)textInputContextIdentifier { return nil; }
-
-- (id)textInputMode { return nil; }
 
 @end
 
