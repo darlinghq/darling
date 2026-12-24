@@ -60,10 +60,13 @@ typedef NS_ENUM(NSInteger, UIStatusBarAnimation) {
 	UIStatusBarAnimationSlide,
 };
 
+#ifndef UIKIT_UIUSERINTERFACELAYOUTDIRECTION_DEFINED
+#define UIKIT_UIUSERINTERFACELAYOUTDIRECTION_DEFINED
 typedef NS_ENUM(NSInteger, UIUserInterfaceLayoutDirection) {
 	UIUserInterfaceLayoutDirectionLeftToRight,
 	UIUserInterfaceLayoutDirectionRightToLeft,
 };
+#endif
 
 UIKIT_EXTERN NSNotificationName const UIApplicationWillChangeStatusBarOrientationNotification;
 UIKIT_EXTERN NSNotificationName const UIApplicationDidChangeStatusBarOrientationNotification;
