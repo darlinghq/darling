@@ -37,8 +37,11 @@ extern simd_double2x2 __invert_d2(simd_double2x2);
 extern simd_double3x3 __invert_d3(simd_double3x3);
 extern simd_double4x4 __invert_d4(simd_double4x4);
 
-/* The orientation of the triangle (a, b, c), for simd_orient(). */
+/* The orientation of the triangle (a, b, c) or of the vectors (a, b), for simd_orient(). */
 extern double _simd_orient_pd2(simd_double2 a, simd_double2 b, simd_double2 c);
+extern float _simd_orient_pf2(simd_float2 a, simd_float2 b, simd_float2 c);
+extern double _simd_orient_vd2(simd_double2 a, simd_double2 b);
+extern float _simd_orient_vf2(simd_float2 a, simd_float2 b);
 
 #ifdef __cplusplus
 }

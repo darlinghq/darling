@@ -31,6 +31,21 @@ int main(void) {
 	check("just above the line", simd_orient(above, q, r) > 0);
 	check("just below the line", simd_orient(below, q, r) < 0);
 
+	// The float and the two-vector forms.
+	const simd_float2 fo = {0, 0}, fx = {1, 0}, fy = {0, 1};
+	check("pf2", _simd_orient_pf2(fo, fx, fy) == 1 && _simd_orient_pf2(fo, fy, fx) == -1);
+	check("vf2", _simd_orient_vf2(fx, fy) == 1 && _simd_orient_vf2(fy, fx) == -1 && _simd_orient_vf2(fx, fx) == 0);
+	check("vd2", _simd_orient_vd2(x, y) == 1 && _simd_orient_vd2(y, x) == -1 && _simd_orient_vd2(x, x) == 0);
+	// Products that round to the same value.
+	check("vd2 rounding", _simd_orient_vd2((simd_double2){1 + 0x1p-52, 1}, (simd_double2){1, 1 - 0x1p-52}) < 0);
+	const simd_float2 fp = {0.5f, 0.5f}, fq = {12, 12}, fr = {24, 24};
+	check("pf2 collinear", _simd_orient_pf2(fp, fq, fr) == 0);
+	check("pf2 just above", _simd_orient_pf2((simd_float2){0.5f, 0.5f + 0x1p-24f}, fq, fr) > 0);
+	// A determinant below the smallest float keeps its sign.
+	const simd_float2 tx = {0x1p-100f, 0}, ty = {0, 0x1p-100f};
+	check("vf2 tiny", _simd_orient_vf2(tx, ty) > 0 && _simd_orient_vf2(ty, tx) < 0);
+	check("pf2 tiny", _simd_orient_pf2(fo, tx, ty) > 0 && _simd_orient_pf2(fo, ty, tx) < 0);
+
 	if (!failures)
 		printf("OK\n");
 	return failures != 0;
