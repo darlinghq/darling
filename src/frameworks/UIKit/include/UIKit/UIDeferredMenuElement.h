@@ -24,11 +24,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef void (^UIDeferredMenuElementProvider)(void (^completion)(NSArray<UIMenuElement *> *elements));
+typedef void (^UIDeferredMenuElementProviderBlock)(void (^completion)(NSArray<UIMenuElement *> *elements));
 
 @interface UIDeferredMenuElement : UIMenuElement
-+ (instancetype)elementWithProvider:(UIDeferredMenuElementProvider)elementProvider;
-+ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProvider)elementProvider;
++ (instancetype)elementWithProvider:(UIDeferredMenuElementProviderBlock)elementProvider;
++ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProviderBlock)elementProvider;
 @end
 
 typedef NSString *UIDeferredMenuElementIdentifier NS_TYPED_EXTENSIBLE_ENUM;

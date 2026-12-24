@@ -28,6 +28,9 @@ REG = re.compile(r"[DA][0-7]")
 DISPATCHER_EXTRAS = {"SaveA1D1D2", "CCFromD0"}
 
 
+# Types that are pointers to nothing the program may look into: Darling's function gives a native pointer and takes it back as it is. It must
+# not go through cg_ptr, which with 24-bit addressing keeps only the low 24 bits, nor through cg_guest as a result or a callback's parameter.
+OPAQUE_REFS = {"Movie", "TimeBase", "QTCallBack"}
 CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of that type in use at once
 # Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
 # window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
@@ -333,6 +336,8 @@ class Glue:
                     self.callback(name, upp)
                     used_procif.add(aname)
                     body.append("void *%s = (%s & 0x7F) == 0 ? cb_bind_%s(e, %s) : cg_ptr(e, %s);" % (v, argvar[tname], upp, value, value))
+                elif typ in OPAQUE_REFS:
+                    body.append("void *%s = (void *)(uintptr_t)%s;" % (v, value))
                 else:
                     body.append("void *%s = cg_ptr(e, %s);" % (v, value))
                 if aname in procout:  # the handle of a userItem is the thunk of the routine the application gave: back to the routine
@@ -420,6 +425,8 @@ class Glue:
                     out.append("classic_put32(%s, cb_unbind_%s(e, res));" % (at, retupp))
                 elif rec_ret:
                     out.append("classic_put32(%s, classic_get32((const uint8_t *)&res));" % at)
+                elif t["ret"] in OPAQUE_REFS:
+                    out.append("classic_put32(%s, (uint32_t)(uintptr_t)res);" % at)
                 elif ret == "void *" or size == 4:
                     out.append("classic_put32(%s, %s);" % (at, "cg_guest(e, res)" if ret == "void *" else "(uint32_t)res"))
                 elif size == 2:
@@ -477,6 +484,9 @@ class Glue:
         params = []
         for a in (x for x in f.get("args") or [] if x["type"] != "..."):
             base = ty.resolve(a["type"])[0]
+            if a["type"] in OPAQUE_REFS:  # handed to the routine as the reference it is
+                params.append(("void *", 0, False, True))
+                continue
             if base in ty.ptrs:
                 raise GlueError("%s: %s takes a procedure pointer, not supported" % (trap, upp))
             if ty.is_data_pointer(base):
@@ -488,9 +498,9 @@ class Glue:
                     size = ty.size(pointee) if plain else 0
                 except (KeyError, ValueError):
                     size = 0
-                params.append(("void *", size, bool(re.search(r"\bconst\b", a["type"]))))
+                params.append(("void *", size, bool(re.search(r"\bconst\b", a["type"])), False))
             else:
-                params.append((ty.ctype(a["type"]), 0, False))
+                params.append((ty.ctype(a["type"]), 0, False, False))
         ret = ty.ctype(f["return"]) if f.get("return") else "void"
         try:
             info = self.procinfo(f)
@@ -504,7 +514,7 @@ class Glue:
         for upp, cb in sorted(self.callbacks.items()):
             ps = cb["params"]
             n = pool_size(upp)
-            sig = ", ".join(decl(c, "a%d" % i) for i, (c, _, _) in enumerate(ps)) or "void"
+            sig = ", ".join(decl(c, "a%d" % i) for i, (c, _, _, _) in enumerate(ps)) or "void"
             names = ", ".join("a%d" % i for i in range(len(ps)))
             bufs = [(i, p) for i, p in enumerate(ps) if p[1]]
             out += ["/* the procedure pointer type %s: %d native thunks, each calling the 68k routine of its slot */" % (upp, n),
@@ -513,9 +523,10 @@ class Glue:
                     "\tuint32_t args[%d];" % max(len(ps), 1)]
             if bufs:
                 out.append("\tstruct classic_cb_buf bufs[%d];" % len(bufs))
-            for i, (c, size, ro) in enumerate(ps):
-                out.append("\targs[%d] = %s;" % (i, "cg_guest(&s->env, a%d)" % i if c == "void *" else "(uint32_t)a%d" % i))
-            for k, (i, (c, size, ro)) in enumerate(bufs):
+            for i, (c, size, ro, opaque) in enumerate(ps):
+                out.append("\targs[%d] = %s;" % (i, "(uint32_t)(uintptr_t)a%d" % i if opaque else "cg_guest(&s->env, a%d)" % i if c == "void *"
+                                                 else "(uint32_t)a%d" % i))
+            for k, (i, (c, size, ro, _)) in enumerate(bufs):
                 out.append("\tbufs[%d] = (struct classic_cb_buf){%d, a%d, %d, %d};" % (k, i, i, size, int(ro)))
             call = "classic_cb_invoke(s, 0x%08Xu, args, %s, %d)" % (cb["info"], "bufs" if bufs else "NULL", len(bufs))
             out += ["\t%s;" % call if cb["ret"] == "void" else "\treturn (%s)%s;" % (cb["ret"], call), "}"]
@@ -614,6 +625,8 @@ class Glue:
             elif ty.is_data_pointer(base) and native:
                 v, c = "args[%d]" % i, "uint32_t"
                 chk["proto"][1][i] = c
+            elif a["type"] in OPAQUE_REFS:
+                v, c = "(void *)(uintptr_t)args[%d]" % i, "void *"
             elif ty.is_data_pointer(base):
                 v, c = "cg_ptr(e, args[%d])" % i, "void *"
             else:

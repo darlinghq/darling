@@ -19,6 +19,9 @@
 #ifndef UIKIT_UILISTCONTENT_H
 #define UIKIT_UILISTCONTENT_H
 
+#import <UIKit/UIConfigurationColorTransformer.h>
+#import <UIKit/UIGeometry.h>
+#import <UIKit/UIVisualEffectView.h>
 #import <UIKit/UICollectionView.h>
 #import <UIKit/UITableView.h>
 #import <UIKit/UIImage.h>
@@ -139,13 +142,7 @@ UIKIT_EXTERN const CGFloat UIListContentImageStandardDimension;
 @property (nonatomic, strong, readonly, nullable) UILayoutGuide *imageLayoutGuide;
 @end
 
-@interface UIShadowProperties : NSObject <NSCopying, NSSecureCoding>
-@property (nonatomic, strong) UIColor *color;
-@property (nonatomic) CGFloat opacity;
-@property (nonatomic) CGFloat radius;
-@property (nonatomic) CGSize offset;
-@property (nullable, nonatomic, strong) UIBezierPath *path;
-@end
+@class UIShadowProperties;
 
 @interface UIBackgroundConfiguration : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, readonly) UIShadowProperties *shadowProperties;

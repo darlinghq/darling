@@ -117,6 +117,15 @@ enum emu_hl_ann_kind {
 	                        // `value` elements, as many as are readable, are converted
 	EMU_HL_A_COUNT_DEREF,   // the result, or the pointer an out argument (a pointer to a pointer) receives, points to
 	                        // an array as long as the integer argument `value` points to after the call
+	EMU_HL_A_VARARGS,       // how the variadic arguments are read (arg is EMU_HL_VA_ARG): an EMU_HL_VA_* kind in the low
+	                        // 8 bits of `value`, and for EMU_HL_VA_PRINTF the 1-based format argument above them
+};
+
+#define EMU_HL_VA_ARG 255
+enum emu_hl_va_kind {
+	EMU_HL_VA_NULLTERM = 1, // pointer-sized arguments up to and including a null one
+	EMU_HL_VA_PAIRS,        // name and value pairs (pointer-sized) up to and including a null name
+	EMU_HL_VA_PRINTF,       // as the printf format string says
 };
 
 struct emu_hl_ann {
@@ -148,6 +157,9 @@ struct emu_hl_layout {
 	const struct emu_hl_type_layout* types;
 	const uint32_t* field_offsets; // in bits
 	const bool* unsupported_functions; // true when this function has no matching guest declaration
+	// The Darwin size in bytes of a scalar field whose type differs from the host's (suseconds_t: int against long),
+	// 0 for the others; NULL if no field differs.
+	const uint8_t* field_bytes;
 };
 
 struct emu_hl_library {

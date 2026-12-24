@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitScrolling.h"
+#import <UIKit/UIShapes.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import "UIKitListsPrivate.h"
@@ -434,52 +435,6 @@ static void applyText(UILabel *label, NSString *text, NSAttributedString *attrib
 		: text + secondary + (text > 0 && secondary > 0 ? _configuration.textToSecondaryTextVerticalPadding : 0);
 	content = MAX(content, [self _imageSize].height);
 	return CGSizeMake(size.width, MAX(44, ceil(content) + margins.top + margins.bottom));
-}
-
-@end
-
-@implementation UIShadowProperties
-
-@synthesize color = _color, opacity = _opacity, radius = _radius, offset = _offset, path = _path;
-
-- (instancetype)init
-{
-	if ((self = [super init]))
-		_color = [UIColor blackColor];
-	return self;
-}
-
-- (id)copyWithZone:(NSZone *)zone
-{
-	UIShadowProperties *copy = [[[self class] alloc] init];
-	copy.color = _color;
-	copy.opacity = _opacity;
-	copy.radius = _radius;
-	copy.offset = _offset;
-	copy.path = _path;
-	return copy;
-}
-
-+ (BOOL)supportsSecureCoding { return YES; }
-
-- (void)encodeWithCoder:(NSCoder *)coder
-{
-	[coder encodeObject:_color forKey:@"color"];
-	[coder encodeDouble:_opacity forKey:@"opacity"];
-	[coder encodeDouble:_radius forKey:@"radius"];
-	[coder encodeDouble:_offset.width forKey:@"offsetWidth"];
-	[coder encodeDouble:_offset.height forKey:@"offsetHeight"];
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-	if ((self = [self init])) {
-		_color = [coder decodeObjectOfClass:[UIColor class] forKey:@"color"] ?: _color;
-		_opacity = [coder decodeDoubleForKey:@"opacity"];
-		_radius = [coder decodeDoubleForKey:@"radius"];
-		_offset = CGSizeMake([coder decodeDoubleForKey:@"offsetWidth"], [coder decodeDoubleForKey:@"offsetHeight"]);
-	}
-	return self;
 }
 
 @end
