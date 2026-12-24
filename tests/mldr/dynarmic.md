@@ -179,3 +179,14 @@ uses for its thread waits:
 - The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
   `FUTEX_CLOCK_REALTIME` on a wake.
 - The relative timeout of `FUTEX_WAIT`.
+
+## Host functions by name
+
+Build `dynarmic-cgl-strings-guest.c` for ARM64 against the macOS SDK with
+`-framework OpenGL`, sign it, and run it in a prefix with host GL. Expect
+`PASS`, or `SKIP` when no CGL context can be made. OpenGL.framework asks the
+host's context for its version, shading language version and extensions
+through the functions `eglGetProcAddress` gives. The ARM64 code calls them
+through pointers, so each function is called by the description of the
+function it was asked for by name, and a string it returns in host memory the
+guest cannot see reaches the guest as a copy.
