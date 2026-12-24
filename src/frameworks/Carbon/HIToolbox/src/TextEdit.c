@@ -273,10 +273,10 @@ static int lineWidth(TEHandle h, int line)
 static int lineLeft(TEHandle h, int line)
 {
 	TEPtr t = *h;
-	int room = t->destRect.right - t->destRect.left - lineWidth(h, line);
 
+	// (only a centered or right-aligned line needs its width)
 	if (t->just == teJustCenter)
-		return t->destRect.left + room / 2;
+		return t->destRect.left + (t->destRect.right - t->destRect.left - lineWidth(h, line)) / 2;
 	if (t->just == teJustRight)
 		return t->destRect.right - lineWidth(h, line);
 	return t->destRect.left;
