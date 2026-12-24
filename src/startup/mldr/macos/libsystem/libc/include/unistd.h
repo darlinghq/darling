@@ -30,6 +30,7 @@ off_t lseek(int, off_t, int);
 int unlink(const char *);
 int isatty(int);
 pid_t getpid(void);
+int getpagesize(void);
 void _exit(int) __attribute__((__noreturn__));
 extern char **environ;
 #ifdef __cplusplus

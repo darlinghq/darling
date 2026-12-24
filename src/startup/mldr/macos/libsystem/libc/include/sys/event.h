@@ -17,6 +17,7 @@
 #define EVFILT_FS       (-9)
 #define EVFILT_USER     (-10)
 #define EVFILT_VM       (-12)
+#define EVFILT_SYSCOUNT 17 /* macOS 14 baseline; macOS 26 uses 18 with EVFILT_EXCEPT */
 
 #define EV_ADD      0x0001
 #define EV_DELETE   0x0002
@@ -26,6 +27,7 @@
 #define EV_CLEAR    0x0020
 #define EV_RECEIPT  0x0040
 #define EV_DISPATCH 0x0080
+#define EV_UDATA_SPECIFIC 0x0100
 #define EV_EOF      0x8000
 #define EV_ERROR    0x4000
 

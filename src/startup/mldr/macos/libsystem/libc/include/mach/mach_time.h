@@ -6,6 +6,7 @@
 #include <sys/cdefs.h>
 #include <stdint.h>
 #include <mach/kern_return.h>
+struct timespec;
 
 struct mach_timebase_info {
 	uint32_t numer;
@@ -21,6 +22,7 @@ uint64_t mach_approximate_time(void);
 uint64_t mach_continuous_time(void);
 uint64_t mach_continuous_approximate_time(void);
 kern_return_t mach_wait_until(uint64_t deadline);
+kern_return_t mach_get_times(uint64_t *absolute_time, uint64_t *continuous_time, struct timespec *tp);
 __END_DECLS
 
 #endif

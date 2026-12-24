@@ -3,6 +3,7 @@
 #ifndef LS_PTHREAD_H
 #define LS_PTHREAD_H
 #include <stddef.h>
+#include <sched.h>
 
 typedef void *pthread_t;
 #ifndef _LS_MACH_PORT_T_DEFINED

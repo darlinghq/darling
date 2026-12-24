@@ -3,6 +3,7 @@
 #ifndef LS_TIME_H
 #define LS_TIME_H
 #include <stddef.h>
+#include <stdint.h>
 #ifndef _LS_TIME_T_DEFINED
 #define _LS_TIME_T_DEFINED
 typedef long time_t;
@@ -27,6 +28,7 @@ extern "C" {
 #endif
 int nanosleep(const struct timespec *, struct timespec *);
 int clock_gettime(clockid_t, struct timespec *);
+uint64_t clock_gettime_nsec_np(clockid_t);
 #ifdef __cplusplus
 }
 #endif

@@ -5,6 +5,12 @@
 
 #include <stdint.h>
 
+enum {
+	OSUnknownByteOrder = 0,
+	OSLittleEndian = 1,
+	OSBigEndian = 2
+};
+
 #define OSSwapInt16(x) __builtin_bswap16((uint16_t)(x))
 #define OSSwapInt32(x) __builtin_bswap32((uint32_t)(x))
 #define OSSwapInt64(x) __builtin_bswap64((uint64_t)(x))

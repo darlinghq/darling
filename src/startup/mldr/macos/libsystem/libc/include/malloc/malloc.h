@@ -5,9 +5,10 @@
 
 #include <stddef.h>
 #include <sys/cdefs.h>
-#include <mach/std_types.h>
+#include <mach/mach_types.h>
 
 typedef struct _malloc_zone_t malloc_zone_t;
+typedef kern_return_t memory_reader_t(task_t remote_task, vm_address_t remote_address, vm_size_t size, void **local_memory);
 
 __BEGIN_DECLS
 malloc_zone_t *malloc_default_zone(void);

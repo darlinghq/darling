@@ -47,5 +47,6 @@ extern int *__error(void);
 #define ENOTEMPTY 66
 #define ENOSYS 78
 #define EOVERFLOW 84
+#define ECANCELED 89
 #define EILSEQ 92
 #endif

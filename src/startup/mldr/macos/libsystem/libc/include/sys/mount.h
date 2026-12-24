@@ -4,6 +4,7 @@
 #define LS_SYS_MOUNT_H
 
 #include <sys/types.h>
+#include <sys/param.h>
 
 #define VQ_NOTRESP      0x0001
 #define VQ_NEEDAUTH     0x0002

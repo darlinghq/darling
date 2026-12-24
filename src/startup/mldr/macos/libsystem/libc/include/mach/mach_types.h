@@ -19,6 +19,8 @@ typedef mach_port_t semaphore_t;
 typedef mach_port_t clock_serv_t;
 typedef mach_port_t ipc_space_t;
 typedef mach_port_t ipc_voucher_t;
+typedef mach_port_t mach_voucher_t;
+#define MACH_VOUCHER_NULL ((mach_voucher_t)0)
 typedef mach_port_t mem_entry_name_port_t;
 typedef mach_port_t exception_handler_t;
 

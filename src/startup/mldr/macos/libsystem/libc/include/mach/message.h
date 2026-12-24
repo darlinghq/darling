@@ -97,6 +97,8 @@
 #define MACH_NOTIFY_SEND_ONCE         71
 #define MACH_NOTIFY_DEAD_NAME         72
 
+typedef int mach_msg_filter_id;
+
 typedef struct {
 	mach_msg_bits_t msgh_bits;
 	mach_msg_size_t msgh_size;
