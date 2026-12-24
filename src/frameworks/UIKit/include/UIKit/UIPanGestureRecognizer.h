@@ -39,6 +39,11 @@ typedef NS_OPTIONS(NSInteger, UIScrollTypeMask) {
 - (CGPoint)velocityInView:(nullable UIView *)view;
 @end
 
+typedef NS_ENUM(NSUInteger, UIScrollType) {
+	UIScrollTypeDiscrete = 0,
+	UIScrollTypeContinuous = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIPANGESTURERECOGNIZER_H */

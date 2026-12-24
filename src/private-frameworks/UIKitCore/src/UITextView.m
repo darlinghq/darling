@@ -19,6 +19,7 @@
 #import "UITextEditor.h"
 #import "UITextSupport.h"
 #import <UIKit/UITextView.h>
+#import "UIKitNibCoding.h"
 #import <UIKit/UITextSelectionDisplayInteraction.h>
 #import <UIKit/UIApplication.h>
 
@@ -99,6 +100,8 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _textViewInitWithContainer:nil];
+	if (self != nil)
+		UINibDecodeTextView(self, coder);
 	return self;
 }
 

@@ -18,6 +18,7 @@
 */
 #import "UITextEditor.h"
 #import <UIKit/UITextField.h>
+#import "UIKitNibCoding.h"
 #import <UIKit/UITextSelectionDisplayInteraction.h>
 #import "UITextSupport.h"
 
@@ -80,6 +81,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _fieldInit];
+	if (self != nil)
+		UINibDecodeTextField(self, coder);
 	return self;
 }
 

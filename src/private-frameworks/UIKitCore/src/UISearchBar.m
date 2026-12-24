@@ -19,6 +19,7 @@
 #import "UIKitPrivate.h"
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UIButton.h>
+#import "UIKitNibCoding.h"
 #import <UIKit/UISegmentedControl.h>
 #import <UIKit/UILabel.h>
 #import "UITextSupport.h"
@@ -321,6 +322,8 @@ __attribute__((visibility("hidden")))
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _searchBarInit];
+	if (self != nil)
+		UINibDecodeSearchBar(self, coder);
 	return self;
 }
 
