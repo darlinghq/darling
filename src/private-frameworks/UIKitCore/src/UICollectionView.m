@@ -1059,8 +1059,14 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	return self;
 }
 
+/* A controller with a nib (a storyboard scene's view nib included) loads its
+ * collection view from it; otherwise it makes one with its layout. */
 - (void)loadView
 {
+	if ([self nibName] != nil) {
+		[super loadView];
+		return;
+	}
 	UICollectionViewLayout *layout = _initialLayout ?: [[UICollectionViewFlowLayout alloc] init];
 	UICollectionView *view = [[UICollectionView alloc] initWithFrame:[[UIScreen mainScreen] bounds] collectionViewLayout:layout];
 	[view setDelegate:self];
