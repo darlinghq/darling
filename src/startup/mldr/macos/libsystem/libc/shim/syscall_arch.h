@@ -25,8 +25,12 @@ static inline long __syscall2(long n, long a, long b)
 	register long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
 	__bsd_syscall(n);
 }
+extern long __libsystem_vchroot_open_raw(const char *path, int flags, unsigned int mode);
+
 static inline long __syscall3(long n, long a, long b, long c)
 {
+	if (n == 5)
+		return __libsystem_vchroot_open_raw((const char *)a, (int)b, (unsigned int)c);
 	register long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
 	register long x2 __asm__("x2") = c;
 	__bsd_syscall(n, , "r"(x2));
