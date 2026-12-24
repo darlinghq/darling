@@ -32,6 +32,7 @@ expect 1 '^NEW FAILURE: bad' /dev/null --
 expect 0 '^known failure: bad' list --
 expect 0 '^passes now, remove from the list: fixed' list --
 expect 0 '^known failure: bad' table --
+expect 0 'tests passed' /dev/null -- -R good
 "$1" >log 2>&1
 expect 0 '^known failure: bad' list log
 head -n 3 log >partial

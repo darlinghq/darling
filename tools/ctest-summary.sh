@@ -58,7 +58,8 @@ FILENAME == ARGV[1] {
 	sub(/ .*/, "", name)
 	passed[name] = 1
 }
-/tests passed, [0-9]+ tests failed out of [0-9]+/ { summary = $0; finished = 1 }
+# ctest 4 leaves the failure count out when nothing failed
+/tests passed(, [0-9]+ tests? failed)? out of [0-9]+/ { summary = $0; finished = 1 }
 /^The following tests FAILED:/ { in_list = 1; next }
 # "	  4 - name (Failed)", with the labels of newer ctest after it
 in_list && /^[ \t]+[0-9]+ - / {
