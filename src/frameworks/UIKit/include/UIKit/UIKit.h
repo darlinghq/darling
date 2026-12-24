@@ -231,6 +231,10 @@
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
 #import <UIKit/UISceneAdditions.h>
+#import <UIKit/UIUserNotificationActions.h>
+#import <UIKit/UILocalNotification.h>
+#import <UIKit/NSItemProvider+UIKitAdditions.h>
+#import <UIKit/UIPasteConfiguration.h>
 
 #import <UIKit/UISwiftSupport.h>
 #import <UIKit/UIViewControllerAdditions.h>
