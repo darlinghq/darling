@@ -235,6 +235,8 @@ static struct OpaqueWindowPtr* g_windows;     // front to back
 static struct OpaqueWindowPtr* g_activeWindow;
 static struct OpaqueWindowPtr* g_mouseGrab;   // the window that got the mouse down, until the button is up
 static bool g_eventProcRegistered;
+// Whether the mouse event that is being dispatched is one that WaitNextEvent() is about to hand out
+static __thread bool g_eventManagerMouse;
 static struct OpaqueWindowPtr* g_appModalWindow; // the window that is application modal, NULL for none
 static WindowRef g_userFocusWindow; // set by SetUserFocusWindow, NULL for kUserFocusAuto
 static CGSWindowID g_keyWindow;     // the window of the process that has the keyboard focus, 0 for none
@@ -761,6 +763,13 @@ static void setActive(WindowRef window, bool active)
 		postWindowEvent(window, active ? kEventWindowActivated : kEventWindowDeactivated);
 		return;
 	}
+	// QUIRK: WaitNextEvent() also reports the activation of a Carbon window that has no standard handler; the
+	// window's handlers get their events as any window's do. Not documented. Evidence: black-box observation on
+	// Mac OS X 10.14.4 i386 (tier 2): activateEvt for CreateNewWindow() windows without the standard handler,
+	// with and without compositing and window handlers.
+	// Test: tests/src/carbon_window_event_manager_input.c
+	if (!(window->attributes & kWindowStandardHandlerAttribute))
+		_HIPostActivateRecord(window, active);
 #endif
 	// QUIRK: kEventWindowActivated and kEventWindowDeactivated are followed by kEventWindowHandleActivate
 	// and kEventWindowHandleDeactivate for the window. Not documented in this order. Evidence: black-box
@@ -4589,7 +4598,7 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 	if (kind == kEventMouseDown)
 	{
-		if (!window->active && canActivate(window) && !(window->attributes & kWindowIgnoreClicksAttribute))
+		if (!g_eventManagerMouse && !window->active && canActivate(window) && !(window->attributes & kWindowIgnoreClicksAttribute))
 			SelectWindow(window);
 
 		// A click in the menu strip is not for the window: the application's handlers come next, and the
@@ -6236,6 +6245,25 @@ static bool isMenuBarClick(EventRef event)
 // For the classic Event Manager: whether an event is one for a window of the program that is classic, or for no
 // window of the program that has handlers of its own. A mouse event goes to the window under the pointer (or the one
 // that had the mouse down), a key event to the user focus window.
+Boolean _HIEventIsForCarbonWindow(EventRef event)
+{
+	// (a mouse down in the menu bar is not for a window: the program tracks the menu)
+	if (GetEventKind(event) == kEventMouseDown && isMenuBarClick(event))
+		return false;
+
+	CGEventRef cgEvent = CopyEventCGEvent(event);
+	WindowRef window = NULL;
+
+	if (cgEvent)
+	{
+		window = windowForCGSWindow((CGSWindowID) CGEventGetIntegerValueField(cgEvent, kCGMouseEventWindowUnderMousePointer));
+		CFRelease(cgEvent);
+	}
+	if (g_mouseGrab && IsValidWindowPtr(g_mouseGrab) && GetEventKind(event) != kEventMouseDown)
+		window = g_mouseGrab;
+	return window && !window->classic;
+}
+
 Boolean _HIEventIsForClassicWindow(EventRef event)
 {
 	WindowRef window = NULL;
@@ -6262,7 +6290,37 @@ Boolean _HIEventIsForClassicWindow(EventRef event)
 		if (!window && _HIEventIsInForeignWindow(event))
 			return false;
 	}
-	return window == NULL || window->classic;
+	// (the input of a Carbon window too: see _HIWindowOfferMouse(); only the mouse downs of a window with the
+	// standard handler stay with its handlers)
+	return window == NULL || window->classic || !(window->attributes & kWindowStandardHandlerAttribute) ||
+		GetEventClass(event) == kEventClassKeyboard || GetEventKind(event) == kEventMouseUp;
+}
+
+Boolean _HIKeyUpIsOfferedToHandlers(void)
+{
+	WindowRef window = GetUserFocusWindow();
+
+	return window && (window->attributes & kWindowStandardHandlerAttribute);
+}
+
+// QUIRK: a program that reads its events with WaitNextEvent() gets the mouse downs, mouse ups and keys of Carbon
+// windows too, not only those of the Window Manager's classic windows. The handlers of the window and of the
+// application come first; what they do not take is returned, and the window is left as it is (the program selects
+// it, as it does after FindWindow()). The standard handler takes the mouse down (and selects the window), but the
+// mouse up and the keys are still returned. Not documented. Evidence: black-box observation on Mac OS X 10.14.4
+// (tier 2) of compositing windows with and without the standard handler, with window handlers that took the event or
+// did not; a 64-bit program, which can only make compositing windows. For the non-compositing windows of a 32-bit
+// program this is inference from that and from their update and activate events (10.14.4 i386).
+// Test: tests/src/carbon_window_event_manager_input.c
+OSStatus _HIWindowOfferMouse(EventRef event)
+{
+	bool outer = g_eventManagerMouse;
+	OSStatus status;
+
+	g_eventManagerMouse = true;
+	status = SendEventToEventTarget(event, GetEventDispatcherTarget());
+	g_eventManagerMouse = outer;
+	return status;
 }
 
 // The window definition IDs of NewWindow(): the pre-Appearance ones (documentProc, ...) and the Appearance ones
