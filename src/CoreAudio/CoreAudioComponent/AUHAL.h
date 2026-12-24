@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AUBase.h"
 #include "AURingBuffer.h"
 #include <CoreAudio/AudioHardware.h>
+#include <atomic>
 #include <memory>
 #include <stdint.h>
 #include <vector>
@@ -74,11 +75,28 @@ private:
 
 	OSStatus doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime);
 	OSStatus doRecord(const AudioTimeStamp* inNow, const AudioBufferList* inInputData, const AudioTimeStamp* inInputTime);
-	
+
+	// Listens for a device of the unit to stop IO on its own (kAudioDevicePropertyIOStoppedAbnormally).
+	static OSStatus deviceStopped(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+		const AudioObjectPropertyAddress* inAddresses, void* inClientData);
+	void watchDevices(bool watch);
+	// Stops and removes the IOProcs, whether or not their IO still runs.
+	void removeIOProcs();
+	// The device in use; the default one is looked up again when the unit's own choice has gone.
+	static void followDefaultDevice(AudioDeviceID& device, bool chosen, AudioHardwarePropertyID defaultSelector);
+
+	// The devices the IOProcs were made on; the unit's devices may be changed once it has stopped on its own.
+	AudioDeviceID m_outputProcDevice = kAudioObjectUnknown, m_inputProcDevice = kAudioObjectUnknown;
+	// Identifies the current run to deviceStopped(), 0 while no device is watched.
+	uintptr_t m_watchToken = 0;
+	// Set when a device of the running unit stopped on its own.
+	std::atomic<bool> m_lost{false};
+	bool m_outputDeviceChosen = false, m_inputDeviceChosen = false;
+
 protected:
 	AURenderCallbackStruct m_outputAvailableCb = { 0 };
 	bool m_enableOutput = true, m_enableInput = false;
-	bool m_running = false;
+	std::atomic<bool> m_running{false};
 	// kAudioUnitProperty_RenderQuality. The units of the macOS HAL output family use it for their format
 	// converter; this unit renders in the device format and keeps the value for clients only.
 	UInt32 m_renderQuality = kRenderQuality_Medium;

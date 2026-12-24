@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstddef>
 #include <cstring>
 #include <mach/mach_time.h>
+#include <map>
+#include <mutex>
 #include <vector>
 
 // Whether id is a device of the HAL's device list
@@ -61,6 +63,83 @@ AUHAL::AUHAL(AudioComponentInstance inInstance, bool supportRecording)
 AUHAL::~AUHAL()
 {
 	Stop();
+}
+
+// The units that watch their devices, by run. A notification can still be on its way when a unit
+// stops, so it names the run and finds the unit here.
+static std::recursive_mutex& watchMutex()
+{
+	static std::recursive_mutex* mutex = new std::recursive_mutex();
+	return *mutex;
+}
+
+static std::map<uintptr_t, AUHAL*>& watchingUnits()
+{
+	static auto* units = new std::map<uintptr_t, AUHAL*>();
+	return *units;
+}
+
+static const AudioObjectPropertyAddress kStoppedAbnormallyAddress = { kAudioDevicePropertyIOStoppedAbnormally,
+	kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+
+OSStatus AUHAL::deviceStopped(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+	const AudioObjectPropertyAddress* inAddresses, void* inClientData)
+{
+	std::lock_guard<std::recursive_mutex> lock(watchMutex());
+	auto it = watchingUnits().find(reinterpret_cast<uintptr_t>(inClientData));
+	if (it == watchingUnits().end())
+		return noErr;
+
+	AUHAL* unit = it->second;
+	unit->m_lost = true;
+	if (unit->m_running.exchange(false))
+		unit->PropertyChanged(kAudioOutputUnitProperty_IsRunning, kAudioUnitScope_Global, 0);
+	return noErr;
+}
+
+void AUHAL::watchDevices(bool watch)
+{
+	static uintptr_t lastToken = 0;
+	{
+		std::lock_guard<std::recursive_mutex> lock(watchMutex());
+		if (watch)
+		{
+			m_watchToken = ++lastToken;
+			watchingUnits()[m_watchToken] = this;
+		}
+		else if (!m_watchToken)
+			return;
+		else
+			watchingUnits().erase(m_watchToken);
+	}
+
+	void* token = reinterpret_cast<void*>(m_watchToken);
+	auto listen = watch ? AudioObjectAddPropertyListener : AudioObjectRemovePropertyListener;
+	if (watch)
+	{
+		m_outputProcDevice = m_enableOutput ? m_outputDevice : kAudioObjectUnknown;
+		m_inputProcDevice = m_enableInput ? m_inputDevice : kAudioObjectUnknown;
+	}
+	if (m_outputProcDevice != kAudioObjectUnknown)
+		listen(m_outputProcDevice, &kStoppedAbnormallyAddress, deviceStopped, token);
+	if (m_inputProcDevice != kAudioObjectUnknown)
+		listen(m_inputProcDevice, &kStoppedAbnormallyAddress, deviceStopped, token);
+	if (!watch)
+		m_watchToken = 0;
+}
+
+void AUHAL::followDefaultDevice(AudioDeviceID& device, bool chosen, AudioHardwarePropertyID defaultSelector)
+{
+	if (chosen)
+		return;
+
+	const AudioObjectPropertyAddress alive = { kAudioDevicePropertyDeviceIsAlive, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	UInt32 value = 0, size = sizeof(value);
+	if (AudioObjectGetPropertyData(device, &alive, 0, nullptr, &size, &value) == noErr && value)
+		return;
+
+	size = sizeof(device);
+	AudioHardwareGetProperty(defaultSelector, &size, &device);
 }
 
 UInt32 AUHAL::GetChannelLayoutTags(AudioUnitScope scope, AudioUnitElement element, AudioChannelLayoutTag* tags)
@@ -236,6 +315,15 @@ OSStatus AUHAL::Start()
 	if (m_running)
 		return noErr;
 
+	// What a run that ended on its own left behind
+	removeIOProcs();
+	m_lost = false;
+	if (m_enableOutput)
+		followDefaultDevice(m_outputDevice, m_outputDeviceChosen, kAudioHardwarePropertyDefaultOutputDevice);
+	if (m_enableInput)
+		followDefaultDevice(m_inputDevice, m_inputDeviceChosen, kAudioHardwarePropertyDefaultInputDevice);
+	watchDevices(true);
+
 	if (m_enableOutput)
 	{
 		// std::cout << "Output is enabled, starting playback\n";
@@ -264,6 +352,7 @@ OSStatus AUHAL::Start()
 		{
 			AudioDeviceDestroyIOProcID(m_outputDevice, m_outputProcID);
 			m_outputProcID = 0;
+			watchDevices(false);
 			return status;
 		}
 	}
@@ -298,32 +387,42 @@ OSStatus AUHAL::Start()
 				AudioDeviceDestroyIOProcID(m_outputDevice, m_outputProcID);
 				m_outputProcID = 0;
 			}
+			watchDevices(false);
 			return status;
 		}
 	}
 
 	m_running = m_enableOutput || m_enableInput;
+	// A device that stopped on its own while the other side was being started
+	if (m_lost)
+	{
+		Stop();
+		return kAudioHardwareUnspecifiedError;
+	}
 	return noErr;
 }
 
-OSStatus AUHAL::Stop()
+void AUHAL::removeIOProcs()
 {
-	if (!m_running)
-		return noErr;
+	watchDevices(false);
 
 	if (m_outputProcID)
 	{
-		AudioDeviceStop(m_outputDevice, m_outputProcID);
-		AudioDeviceDestroyIOProcID(m_outputDevice, m_outputProcID);
+		AudioDeviceStop(m_outputProcDevice, m_outputProcID);
+		AudioDeviceDestroyIOProcID(m_outputProcDevice, m_outputProcID);
 		m_outputProcID = 0;
 	}
 	if (m_inputProcID)
 	{
-		AudioDeviceStop(m_inputDevice, m_inputProcID);
-		AudioDeviceDestroyIOProcID(m_inputDevice, m_inputProcID);
+		AudioDeviceStop(m_inputProcDevice, m_inputProcID);
+		AudioDeviceDestroyIOProcID(m_inputProcDevice, m_inputProcID);
 		m_inputProcID = 0;
 	}
+}
 
+OSStatus AUHAL::Stop()
+{
+	removeIOProcs();
 	m_running = false;
 	return noErr;
 }
@@ -412,16 +511,19 @@ OSStatus AUHAL::SetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope, Au
 			if (inElement == kOutputBus && m_enableInput && !m_enableOutput)
 			{
 				m_inputDevice = *dev;
+				m_inputDeviceChosen = true;
 				PropertyChanged(inID, inScope, inElement);
 			}
 			else if (inElement == kOutputBus)
 			{
 				m_outputDevice = *dev;
+				m_outputDeviceChosen = true;
 				PropertyChanged(inID, inScope, inElement);
 			}
 			else if (inElement == kInputBus)
 			{
 				m_inputDevice = *dev;
+				m_inputDeviceChosen = true;
 				PropertyChanged(inID, inScope, inElement);
 			}
 			else
@@ -561,6 +663,12 @@ OSStatus AUHAL::playbackCallback(AudioObjectID inObjectID,
 	void* inClientData)
 {
 	AUHAL* This = static_cast<AUHAL*>(inClientData);
+	if (This->m_lost)
+	{
+		for (UInt32 i = 0; i < outOutputData->mNumberBuffers; i++)
+			std::memset(outOutputData->mBuffers[i].mData, 0, outOutputData->mBuffers[i].mDataByteSize);
+		return noErr;
+	}
 	return This->doPlayback(inNow, outOutputData, inOutputTime);
 }
 
@@ -571,6 +679,8 @@ OSStatus AUHAL::recordCallback(AudioObjectID inObjectID,
 	void* inClientData)
 {
 	AUHAL* This = static_cast<AUHAL*>(inClientData);
+	if (This->m_lost)
+		return noErr;
 	return This->doRecord(inNow, inInputData, inInputTime);
 }
 
