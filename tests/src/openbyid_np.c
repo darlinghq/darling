@@ -18,10 +18,12 @@
  */
 
 /*
- * openbyid_np() and fsgetpath() exist as system calls: on a file system that
- * looks files up by ID they find the file, otherwise they fail with ENOTSUP.
- * They never fail with ENOSYS, which callers take to mean the call itself is
- * missing rather than unsupported on this volume.
+ * openbyid_np() and fsgetpath() exist as system calls; they never fail with
+ * ENOSYS, which callers take to mean the call itself is missing.
+ * openbyid_np() needs the superuser: anyone else gets EPERM (macOS 10.14 and
+ * 26). The superuser gets the file, or ENOTSUP on a volume that can't look
+ * files up by ID. fsgetpath() finds the path of a file the process has open,
+ * or fails with ENOTSUP.
  *
  * Prints PASS and exits 0.
  */
@@ -56,12 +58,18 @@ int main(void)
 	errno = 0;
 	int byid = openbyid_np(&sfs.f_fsid, &objid, O_RDONLY);
 	if (byid >= 0) {
-		if (fstat(byid, &opened) != 0 || opened.st_ino != st.st_ino || opened.st_dev != st.st_dev) {
+		if (geteuid() != 0) {
+			printf("FAIL: openbyid_np succeeded without the superuser, expected EPERM\n");
+			failures++;
+		} else if (fstat(byid, &opened) != 0 || opened.st_ino != st.st_ino || opened.st_dev != st.st_dev) {
 			printf("FAIL: openbyid_np opened another file\n");
 			failures++;
 		}
 		close(byid);
-	} else if (errno != ENOTSUP) {
+	} else if (geteuid() != 0 && errno != EPERM) {
+		printf("FAIL: openbyid_np: errno %d (%s), expected EPERM\n", errno, strerror(errno));
+		failures++;
+	} else if (geteuid() == 0 && errno != ENOTSUP) {
 		printf("FAIL: openbyid_np: errno %d (%s), expected ENOTSUP\n", errno, strerror(errno));
 		failures++;
 	}
