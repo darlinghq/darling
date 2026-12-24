@@ -18,14 +18,23 @@
 */
 
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <UIKitMacHelper/UIMHAccessibility.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import "UIMHMenuPrivate.h"
 
 @implementation UIMHPointerEvent
 @end
 
 @implementation UIMHKeyEvent
 @end
+
+@implementation UIMHScrollEvent
+@end
+
+/* Points per line for a device that reports line deltas (a choice: AppKit
+ * documents only that such deltas are not in points). */
+static const CGFloat pointsPerScrollLine = 10;
 
 /* The native view that hosts the layer tree and turns AppKit input into the
  * bridge's event objects.  Flipped, so locations are top-left based. */
@@ -56,6 +65,17 @@ static NSString *plainString(id string)
 - (BOOL)isFlipped
 {
 	return YES;
+}
+
+/* UIKit's elements are the host view's accessibility children. */
+- (BOOL)isAccessibilityElement
+{
+	return NO;
+}
+
+- (NSArray *)accessibilityChildren
+{
+	return [UIMHAccessibility elementsForHostWindow:_owner view:self];
 }
 
 - (BOOL)acceptsFirstResponder
@@ -202,11 +222,70 @@ static NSString *plainString(id string)
 	[[owner client] hostWindow:owner modifierFlagsChanged:modifierFlagsOf([event modifierFlags])];
 }
 
+- (void)updateTrackingAreas
+{
+	[super updateTrackingAreas];
+	for (NSTrackingArea *area in [self trackingAreas])
+		[self removeTrackingArea:area];
+	[self addTrackingArea:[[NSTrackingArea alloc]
+		initWithRect:NSZeroRect
+		     options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+		       owner:self
+		    userInfo:nil]];
+}
+
+- (void)mouseEntered:(NSEvent *)event {}
+
+- (void)mouseExited:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if ([client respondsToSelector:@selector(hostWindow:pointerExitedAt:)])
+		[client hostWindow:owner
+		    pointerExitedAt:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])];
+}
+
+- (void)sendTransform:(NSEvent *)event delta:(CGFloat)delta rotation:(BOOL)rotation
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if (![client respondsToSelector:@selector(hostWindow:transformBy:rotation:at:phase:)])
+		return;
+	NSEventPhase native = [event phase];
+	UIMHPointerPhase phase = (native & NSEventPhaseBegan) ? UIMHPointerPhaseDown
+		: (native & NSEventPhaseEnded) ? UIMHPointerPhaseUp
+		: (native & NSEventPhaseCancelled) ? UIMHPointerPhaseCancelled : UIMHPointerPhaseDragged;
+	[client hostWindow:owner transformBy:delta rotation:rotation
+	                at:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])
+	             phase:phase];
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event magnification] rotation:NO];
+}
+
+- (void)rotateWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event rotation] rotation:YES];
+}
+
 - (void)scrollWheel:(NSEvent *)event
 {
 	UIMHHostWindow *owner = _owner;
-	CGPoint location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
-	[[owner client] hostWindow:owner scrollBy:CGPointMake([event deltaX], [event deltaY]) at:location];
+	id<UIMHHostWindowClient> client = [owner client];
+	if (client == nil)
+		return;
+	UIMHScrollEvent *scroll = [[UIMHScrollEvent alloc] init];
+	scroll.location = NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil]);
+	scroll.precise = [event hasPreciseScrollingDeltas];
+	CGFloat scale = scroll.precise ? 1 : pointsPerScrollLine;
+	scroll.delta = CGPointMake([event scrollingDeltaX] * scale, [event scrollingDeltaY] * scale);
+	scroll.phase = (UIMHScrollPhase)[event phase];
+	scroll.momentumPhase = (UIMHScrollPhase)[event momentumPhase];
+	scroll.modifierFlags = modifierFlagsOf([event modifierFlags]);
+	scroll.timestamp = [event timestamp];
+	[client hostWindow:owner scrollEvent:scroll];
 }
 
 @end
@@ -254,6 +333,11 @@ static NSString *plainString(id string)
 {
 	[_window setDelegate:nil];
 	[_window close];
+}
+
+- (NSWindow *)nativeWindow
+{
+	return _window;
 }
 
 - (CALayer *)rootLayer
@@ -316,6 +400,17 @@ static NSString *plainString(id string)
 	NSScreen *screen = [_window screen];
 	NSUInteger index = screen != nil ? [[NSScreen screens] indexOfObjectIdenticalTo:screen] : NSNotFound;
 	return index == NSNotFound ? 0 : index;
+}
+
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location
+{
+	NSMenu *menu = UIMHCreateMenu(@"", items);
+	[menu popUpMenuPositioningItem:nil atLocation:NSPointFromCGPoint(location) inView:_view];
+}
+
+- (void)setToolTip:(NSString *)toolTip
+{
+	[_view setToolTip:toolTip];
 }
 
 - (void)orderFront

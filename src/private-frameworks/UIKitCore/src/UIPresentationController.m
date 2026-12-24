@@ -225,11 +225,31 @@ static const NSTimeInterval presentationDuration = 0.3;
 	}
 
 	_UITransition *transition = _transition;
+	id<UIViewControllerTransitioningDelegate> delegate = [presented transitioningDelegate];
+	if (animator != nil && [delegate respondsToSelector:@selector(interactionControllerForPresentation:)])
+		[transition setInteractor:[delegate interactionControllerForPresentation:animator]];
 	[transition runWithAnimator:animator duration:presentationDuration animations:animator != nil ? nil : ^{
 		[view setFrame:frame];
 		[view setAlpha:alpha];
 		[self->_dimmingView setAlpha:1];
 	} completion:^(BOOL completed) {
+		if (!completed && [transition transitionWasCancelled]) {
+			[view removeFromSuperview];
+			[self->_containerView removeFromSuperview];
+			self->_containerView = nil;
+			self->_dimmingView = nil;
+			self->_transition = nil;
+			[presented _endAppearance:NO animated:animated];
+			if (removes) {
+				[presenting _beginAppearance:YES animated:animated];
+				[presenting _endAppearance:YES animated:animated];
+			}
+			[presented _setPresenting:NO];
+			[self presentationTransitionDidEnd:NO];
+			[presented _didEndPresentation];
+			[transition finishCoordinating];
+			return;
+		}
 		if ([view superview] == nil)
 			[self->_containerView addSubview:view];
 		if (removes) {
@@ -277,12 +297,32 @@ static const NSTimeInterval presentationDuration = 0.3;
 	[presented _beginAppearance:NO animated:animated];
 
 	_UITransition *transition = _transition;
+	id<UIViewControllerTransitioningDelegate> delegate = [presented transitioningDelegate];
+	if (animator != nil && [delegate respondsToSelector:@selector(interactionControllerForDismissal:)])
+		[transition setInteractor:[delegate interactionControllerForDismissal:animator]];
 	[transition runWithAnimator:animator duration:presentationDuration animations:animator != nil ? nil : ^{
 		if (animated) {
 			[self _applyHiddenState:view frame:frame];
 			[self->_dimmingView setAlpha:0];
 		}
 	} completion:^(BOOL completed) {
+		if (!completed && [transition transitionWasCancelled]) {
+			[view setFrame:frame];
+			[self->_dimmingView setAlpha:1];
+			self->_transition = nil;
+			if (removes) {
+				[[presenting view] removeFromSuperview];
+				[presenting _beginAppearance:NO animated:animated];
+				[presenting _endAppearance:NO animated:animated];
+			}
+			[presented _endAppearance:NO animated:animated];
+			[presented _beginAppearance:YES animated:animated];
+			[presented _endAppearance:YES animated:animated];
+			[presented _setDismissing:NO];
+			[self dismissalTransitionDidEnd:NO];
+			[transition finishCoordinating];
+			return;
+		}
 		[view removeFromSuperview];
 		[view setFrame:frame];
 		if ([view alpha] == 0 && animated)

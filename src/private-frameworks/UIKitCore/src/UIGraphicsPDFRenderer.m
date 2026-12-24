@@ -45,6 +45,13 @@ static CGContextRef createPDFContext(CFMutableDataRef data, CGRect bounds, NSDic
 
 @implementation UIGraphicsPDFRendererFormat
 
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_documentInfo = @{};
+	return self;
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
 	UIGraphicsPDFRendererFormat *copy = [super copyWithZone:zone];

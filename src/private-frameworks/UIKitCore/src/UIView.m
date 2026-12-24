@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
@@ -44,6 +45,9 @@ const CGSize UILayoutFittingExpandedSize = {10000, 10000};
 	BOOL _drawsContent;
 	BOOL _opaque;
 }
+
+/* In UIView+AutoLayout.m. */
+@dynamic safeAreaInsets;
 
 + (Class)layerClass
 {
@@ -150,6 +154,7 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	_UIViewWillSetAnimatableProperty(self, @"bounds");
 	[_layer setBounds:bounds];
+	_UIViewLayoutInputsDidChange(self);
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
 		if (_autoresizesSubviews)
 			[self _resizeSubviewsFromSize:old.size];
@@ -166,8 +171,11 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)setCenter:(CGPoint)center
 {
+	if (CGPointEqualToPoint(center, [_layer position]))
+		return;
 	_UIViewWillSetAnimatableProperty(self, @"position");
 	[_layer setPosition:center];
+	_UIViewLayoutInputsDidChange(self);
 }
 
 - (CGAffineTransform)transform
@@ -177,6 +185,7 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)setTransform:(CGAffineTransform)transform
 {
+	_UIViewWillSetAnimatableProperty(self, @"transform");
 	[_layer setAffineTransform:transform];
 }
 
@@ -248,20 +257,18 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)invalidateIntrinsicContentSize
 {
+	_UIViewIntrinsicSizeDidInvalidate(self);
 	[[self superview] setNeedsLayout];
 }
 
-- (UIEdgeInsets)layoutMargins { return _layoutMargins; }
+- (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }
 
 - (void)setLayoutMargins:(UIEdgeInsets)margins
 {
 	_layoutMargins = margins;
+	_UIViewLayoutInputsDidChange(self);
 	[self setNeedsLayout];
-}
-
-- (UIEdgeInsets)safeAreaInsets
-{
-	return UIEdgeInsetsZero;
+	[self layoutMarginsDidChange];
 }
 
 #pragma mark - Hierarchy
@@ -300,6 +307,8 @@ static BOOL overridesDrawRect(Class cls)
 - (void)_setViewController:(UIViewController *)controller
 {
 	_viewController = controller;
+	if (controller != nil)
+		_UIViewNoteConstraintClass(self);
 }
 
 - (void)_propagateWillMoveToWindow:(UIWindow *)window
@@ -355,6 +364,7 @@ static BOOL overridesDrawRect(Class cls)
 		[view _propagateWillMoveToWindow:newWindow];
 	UIView *oldSuperview = view->_superview;
 	if (oldSuperview != nil) {
+		_UIViewWillLeaveSuperview(view, oldSuperview);
 		[oldSuperview willRemoveSubview:view];
 		[oldSuperview->_subviews removeObjectIdenticalTo:view];
 		[oldSuperview setNeedsLayout];
@@ -364,6 +374,8 @@ static BOOL overridesDrawRect(Class cls)
 	[_subviews insertObject:view atIndex:at];
 	view->_superview = self;
 	[self _insertLayerOfSubviewAtIndex:at];
+	_UIViewNoteConstraintClass(view);
+	_UIViewLayoutInputsDidChange(self);
 	[view didMoveToSuperview];
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];
@@ -434,12 +446,14 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	UIWindow *oldWindow = [self window];
 	[superview willRemoveSubview:self];
+	_UIViewWillLeaveSuperview(self, superview);
 	[self willMoveToSuperview:nil];
 	if (oldWindow != nil)
 		[self _propagateWillMoveToWindow:nil];
 	[superview->_subviews removeObjectIdenticalTo:self];
 	_superview = nil;
 	[_layer removeFromSuperlayer];
+	_UIViewLayoutInputsDidChange(superview);
 	[self didMoveToSuperview];
 	if (oldWindow != nil)
 		[self _propagateDidMoveToWindow];
@@ -483,6 +497,7 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)layoutIfNeeded
 {
+	_UIViewApplyConstraintLayout(self);
 	[_layer layoutIfNeeded];
 }
 
@@ -497,6 +512,7 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	UIViewController *controller = _viewController;
 	[controller viewWillLayoutSubviews];
+	_UIViewApplyConstraintLayout(self);
 	[self layoutSubviews];
 	[controller viewDidLayoutSubviews];
 }
@@ -631,7 +647,14 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (BOOL)isOpaque { return _opaque; }
 - (void)setOpaque:(BOOL)opaque { _opaque = opaque; }
 - (BOOL)isHidden { return [_layer isHidden]; }
-- (void)setHidden:(BOOL)hidden { [_layer setHidden:hidden]; }
+- (void)setHidden:(BOOL)hidden
+{
+	if (hidden == [_layer isHidden])
+		return;
+	[_layer setHidden:hidden];
+	_UIViewLayoutInputsDidChange(self);
+	[_superview setNeedsLayout];
+}
 - (BOOL)clearsContextBeforeDrawing { return _clearsContextBeforeDrawing; }
 - (void)setClearsContextBeforeDrawing:(BOOL)value { _clearsContextBeforeDrawing = value; }
 - (UIViewContentMode)contentMode { return _contentMode; }
@@ -666,6 +689,7 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (void)setBackgroundColor:(UIColor *)color
 {
 	_backgroundColor = [color copy];
+	_UIViewWillSetAnimatableProperty(self, @"backgroundColor");
 	[_layer setBackgroundColor:[[color resolvedColorWithTraitCollection:[self traitCollection]] CGColor]];
 }
 

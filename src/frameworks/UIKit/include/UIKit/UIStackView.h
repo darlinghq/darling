@@ -19,14 +19,10 @@
 #ifndef UIKIT_UISTACKVIEW_H
 #define UIKIT_UISTACKVIEW_H
 
+#import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UIView.h>
 
 NS_ASSUME_NONNULL_BEGIN
-
-typedef NS_ENUM(NSInteger, UILayoutConstraintAxis) {
-	UILayoutConstraintAxisHorizontal = 0,
-	UILayoutConstraintAxisVertical = 1,
-};
 
 typedef NS_ENUM(NSInteger, UIStackViewDistribution) {
 	UIStackViewDistributionFill = 0,
@@ -47,9 +43,8 @@ typedef NS_ENUM(NSInteger, UIStackViewAlignment) {
 	UIStackViewAlignmentLastBaseline,
 };
 
-/* Lays out its arranged subviews in a row or column from their intrinsic
- * content sizes.  Darling has no Auto Layout engine in UIKit yet, so the
- * stack view positions the views directly instead of through constraints. */
+/* Lays out its arranged subviews in a row or column with Auto Layout
+ * constraints of its own. */
 @interface UIStackView : UIView
 - (instancetype)initWithArrangedSubviews:(NSArray<__kindof UIView *> *)views;
 @property (nonatomic, readonly, copy) NSArray<__kindof UIView *> *arrangedSubviews;
