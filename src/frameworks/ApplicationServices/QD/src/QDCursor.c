@@ -65,6 +65,10 @@ static CGImageRef imageOfCursor(const Cursor *c)
 static pthread_mutex_t g_cursorLock = PTHREAD_MUTEX_INITIALIZER;
 static Cursor g_cursorData;
 static CGSCursorRef g_cursor;
+// The same for the colour cursors: the pixels and the hot spot of the last one made
+static uint32_t g_colorCursorPixels[16 * 16];
+static Point g_colorCursorHotSpot;
+static CGSCursorRef g_colorCursor;
 
 void SetCursor(const Cursor *crsr)
 {
@@ -274,21 +278,38 @@ void SetCCursor(CCrsrHandle cCrsr)
 			pixels[y * 16 + x] = px;
 		}
 	}
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-	CGColorSpaceRelease(space);
-	if (!context)
-		return;
-	CGImageRef image = CGBitmapContextCreateImage(context);
-	CGContextRelease(context);
-	if (!image)
-		return;
-	CGSCursorRef cursor = CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake((*cCrsr)->crsrHotSpot.h, (*cCrsr)->crsrHotSpot.v));
-	CGImageRelease(image);
-	if (cursor) {
-		CGSCursorSetCurrent(cursor);
-		CGSCursorRelease(cursor);
+	Point hotSpot = (*cCrsr)->crsrHotSpot;
+	CGSCursorRef cursor = NULL;
+
+	pthread_mutex_lock(&g_cursorLock);
+	if (g_colorCursor && memcmp(g_colorCursorPixels, pixels, sizeof(pixels)) == 0 && g_colorCursorHotSpot.h == hotSpot.h
+		&& g_colorCursorHotSpot.v == hotSpot.v)
+		cursor = CGSCursorRetain(g_colorCursor);
+	pthread_mutex_unlock(&g_cursorLock);
+	if (!cursor) {
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+		CGColorSpaceRelease(space);
+		if (!context)
+			return;
+		CGImageRef image = CGBitmapContextCreateImage(context);
+		CGContextRelease(context);
+		if (!image)
+			return;
+		cursor = CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake(hotSpot.h, hotSpot.v));
+		CGImageRelease(image);
+		if (!cursor)
+			return;
+		pthread_mutex_lock(&g_cursorLock);
+		if (g_colorCursor)
+			CGSCursorRelease(g_colorCursor);
+		g_colorCursor = CGSCursorRetain(cursor);
+		memcpy(g_colorCursorPixels, pixels, sizeof(pixels));
+		g_colorCursorHotSpot = hotSpot;
+		pthread_mutex_unlock(&g_cursorLock);
 	}
+	CGSCursorSetCurrent(cursor);
+	CGSCursorRelease(cursor);
 }
 
 void DisposeCCursor(CCrsrHandle cCrsr)
