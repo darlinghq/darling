@@ -565,6 +565,11 @@ if (COMPONENT_system)
 	# Swift code is 64-bit only
 	if (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES)
 		add_subdirectory(external/swift)
+		# Mac Catalyst binaries load these at their /System/iOSSupport paths.
+		darling_iossupport_swift_alias(libswiftWebKit.dylib)
+		if (TARGET swiftSwiftUI)
+			darling_iossupport_alias(SwiftUI)
+		endif()
 	endif()
 endif()
 
@@ -847,6 +852,8 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
+	# Mac Catalyst binaries load MetalKit at its /System/iOSSupport path.
+	darling_iossupport_alias(MetalKit)
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,

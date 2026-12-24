@@ -117,6 +117,16 @@ function(add_framework name)
 
 	add_swift_dylib_map(${my_name})
 
+	if (FRAMEWORK_IOSSUPPORT)
+		# An earlier install may have put a link to the macOS framework of the same name here (IOSSUPPORT_ALIAS);
+		# installing through it would overwrite the macOS framework.
+		install(CODE "
+			set(_ios_framework \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/libexec/darling${root_dir}/${name}.framework\")
+			if (IS_SYMLINK \"\${_ios_framework}\")
+				file(REMOVE \"\${_ios_framework}\")
+			endif()
+		" ${EXCLUDE_FROM_ALL_ARG})
+	endif()
 	install(TARGETS ${my_name} DESTINATION "libexec/darling${root_dir}/${name}.framework/Versions/${FRAMEWORK_VERSION}/" ${EXCLUDE_FROM_ALL_ARG})
 
 	if (FRAMEWORK_RESOURCES)
@@ -140,20 +150,92 @@ function(add_framework name)
 		InstallSymlink("Versions/Current/${name}" "${CMAKE_INSTALL_PREFIX}/libexec/darling${root_dir}/${name}.framework/${name}" ${EXCLUDE_FROM_ALL_ARG})
 	endif()
 
-	# Catalyst binaries hardcode /System/iOSSupport/... in their load commands, so
-	# a framework shared with AppKit apps must be reachable at both paths.
-	# IOSSUPPORT above *moves* the install; this aliases it, leaving it in place.
+	# IOSSUPPORT above *moves* the install; IOSSUPPORT_ALIAS aliases it, leaving it in place.
 	if (FRAMEWORK_IOSSUPPORT_ALIAS)
 		if (FRAMEWORK_IOSSUPPORT)
 			message(FATAL_ERROR "${name}: IOSSUPPORT_ALIAS aliases the default install root into /System/iOSSupport, so it is meaningless with IOSSUPPORT, which moves the install there instead")
 		endif()
-		set(alias_dir "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/iOSSupport/System/Library/${dir_name}")
-		file(RELATIVE_PATH alias_target
-			"${alias_dir}"
-			"${CMAKE_INSTALL_PREFIX}/libexec/darling${root_dir}/${name}.framework")
-		InstallSymlink("${alias_target}" "${alias_dir}/${name}.framework" ${EXCLUDE_FROM_ALL_ARG})
+		if (FRAMEWORK_PRIVATE)
+			darling_iossupport_alias(${name} PRIVATE ${EXCLUDE_FROM_ALL_ARG})
+		else()
+			darling_iossupport_alias(${name} ${EXCLUDE_FROM_ALL_ARG})
+		endif()
 	endif()
 endfunction(add_framework)
+
+# Catalyst binaries hardcode /System/iOSSupport/... in their load commands, so a framework shared with AppKit apps
+# must be reachable at both paths. darling_iossupport_alias(<name> [PRIVATE] [EXCLUDE_FROM_ALL]) installs
+# /System/iOSSupport/System/Library/(Private)Frameworks/<name>.framework as a link to the framework in /System/Library,
+# for frameworks that add_framework does not build (Swift frameworks, frameworks of submodules).
+# Builds a framework of /System/iOSSupport that has the same name as a macOS framework: an unzippered twin. A Mac
+# Catalyst process looks up every system path in /System/iOSSupport first, so the twin cannot re-export the macOS
+# framework (the path would find the twin itself). It is built from the macOS framework's sources, with the same
+# include directories, plus its own sources, which may use UIKit.
+#
+# darling_iossupport_twin(<macOS framework target> SOURCES <own sources...> DEPENDENCIES <libraries...>)
+function(darling_iossupport_twin macos_target)
+	cmake_parse_arguments(TWIN "" "" "SOURCES;DEPENDENCIES" ${ARGN})
+
+	get_target_property(macos_dir ${macos_target} SOURCE_DIR)
+	get_target_property(macos_sources ${macos_target} SOURCES)
+	set(twin_sources)
+	foreach(source IN LISTS macos_sources)
+		if (IS_ABSOLUTE "${source}")
+			list(APPEND twin_sources "${source}")
+		else()
+			list(APPEND twin_sources "${macos_dir}/${source}")
+		endif()
+	endforeach()
+
+	# Only the twin's own sources are written for automatic reference counting.
+	set_source_files_properties(${TWIN_SOURCES} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+
+	set(DARLING_LIB_64BIT_ONLY TRUE)
+	add_framework(${macos_target}
+		IOSSUPPORT
+		TARGET_NAME ${macos_target}_iOSSupport
+		CURRENT_VERSION
+		VERSION A
+		SOURCES
+			${twin_sources}
+			${TWIN_SOURCES}
+		DEPENDENCIES
+			UIKitCore
+			${TWIN_DEPENDENCIES}
+	)
+
+	get_target_property(macos_includes ${macos_target} INCLUDE_DIRECTORIES)
+	if (macos_includes)
+		target_include_directories(${macos_target}_iOSSupport PRIVATE ${macos_includes})
+	endif()
+	target_include_directories(${macos_target}_iOSSupport PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include)
+endfunction()
+
+function(darling_iossupport_alias name)
+	cmake_parse_arguments(ALIAS "PRIVATE;EXCLUDE_FROM_ALL" "" "" ${ARGN})
+	if (ALIAS_PRIVATE)
+		set(dir_name "PrivateFrameworks")
+	else()
+		set(dir_name "Frameworks")
+	endif()
+	if (ALIAS_EXCLUDE_FROM_ALL)
+		set(exclude_arg "EXCLUDE_FROM_ALL")
+	else()
+		set(exclude_arg "")
+	endif()
+	set(alias_dir "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/iOSSupport/System/Library/${dir_name}")
+	file(RELATIVE_PATH alias_target
+		"${alias_dir}"
+		"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/${dir_name}/${name}.framework")
+	InstallSymlink("${alias_target}" "${alias_dir}/${name}.framework" ${exclude_arg})
+endfunction(darling_iossupport_alias)
+
+# darling_iossupport_swift_alias(<library>): the same for a Swift overlay, /System/iOSSupport/usr/lib/swift/<library>
+# as a link to /usr/lib/swift/<library>.
+function(darling_iossupport_swift_alias library)
+	InstallSymlink("../../../../../usr/lib/swift/${library}"
+		"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/iOSSupport/usr/lib/swift/${library}")
+endfunction(darling_iossupport_swift_alias)
 
 function(add_separated_framework name)
 	cmake_parse_arguments(FRAMEWORK "CURRENT_VERSION;PRIVATE;IOSSUPPORT" "VERSION;LINK_FLAGS" "SOURCES;ARCHS;DEPENDENCIES;CIRCULAR_DEPENDENCIES;UPWARD_DEPENDENCIES;OBJECTS;STRONG_DEPENDENCIES;RESOURCES" ${ARGN})
