@@ -1456,8 +1456,14 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	return self;
 }
 
+/* A controller with a nib (a storyboard scene's view nib included) loads its
+ * table view from it; otherwise it makes one of its style. */
 - (void)loadView
 {
+	if ([self nibName] != nil) {
+		[super loadView];
+		return;
+	}
 	UITableView *table = [[UITableView alloc] initWithFrame:[[UIScreen mainScreen] bounds] style:_style];
 	[table setDelegate:self];
 	[table setDataSource:self];
