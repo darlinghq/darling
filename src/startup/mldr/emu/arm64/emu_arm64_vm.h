@@ -78,10 +78,12 @@ bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
 	void* expected, const void* replacement, size_t size);
 
-// Only the wait keeps a reference to the mapping across a blocking syscall.
+// Only the wait keeps a reference to the mapping across a blocking syscall. The wait's limit is an absolute time
+// on clock (CLOCK_MONOTONIC or CLOCK_REALTIME). A wake reaches the waits whose bit set shares a bit with bitset;
+// every wait here takes any wake (a wait that wanted only some bits may wake early, which futex callers allow for).
 long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
-	const struct timespec* limit);
-long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count);
+	const struct timespec* limit, clockid_t clock);
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count, uint32_t bitset);
 
 // Linux AArch64 mmap family, with raw Linux return values.
 long emu_arm64_vm_map(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset);
