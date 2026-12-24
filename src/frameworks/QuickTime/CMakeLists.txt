@@ -21,6 +21,7 @@ add_framework(QuickTime
         src/QuickTime.c
         src/qt_time_records.c
         src/qt_timeline.c
+        src/qt_timebase.c
         src/qt_edits.c
         src/QTGraphicsImporter.c
         src/ImageCompression.c
@@ -55,6 +56,7 @@ if (DARLING_PPC)
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/QuickTime.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_timeline.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_timebase.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_edits.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/QTGraphicsImporter.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/ImageCompression.c"
@@ -99,6 +101,7 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_track_edits_public
             quicktime_movie_box
             quicktime_time_records
+            quicktime_time_base
             quicktime_resource_movie
             quicktime_movie_controller
             quicktime_movie_video

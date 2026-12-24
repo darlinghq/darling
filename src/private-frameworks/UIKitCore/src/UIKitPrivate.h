@@ -64,6 +64,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_windowDidChangeVisibility:(UIWindow *)window;
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
+- (void)_hostWasCreated;
+@end
+
+@interface UIOpenURLContext (UIKitCorePrivate)
+- (instancetype)_initWithURL:(NSURL *)url;
+@end
+
+@interface UISceneOpenURLOptions (UIKitCorePrivate)
+- (instancetype)_initEmpty;
 @end
 
 @interface UIScene (UIKitCorePrivate)
@@ -77,12 +86,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UISceneConnectionOptions (UIKitCorePrivate)
 - (instancetype)_initEmpty;
+- (void)_setURLContexts:(nullable NSSet *)contexts userActivities:(nullable NSSet *)activities;
 @end
 
 @interface UIApplication (UIKitCorePrivate)
 /* The scene that receives windows created without one (initWithFrame:). */
 @property (nonatomic, readonly, nullable) UIWindowScene *_defaultWindowScene;
 - (void)_sceneDidConnect:(UIScene *)scene;
+- (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role userActivities:(nullable NSSet *)activities
+                       URLContexts:(nullable NSSet *)contexts activate:(BOOL)activate;
+- (void)_destroySceneSession:(UISceneSession *)session;
+- (void)_openURLs:(NSArray<NSURL *> *)urls;
 @end
 
 @interface UITouch (UIKitCorePrivate)
@@ -173,6 +187,18 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
 @end
 
+@interface UINavigationController (UIKitCoreBarClasses)
+- (void)_setBarClass:(nullable Class)barClass toolbarClass:(nullable Class)toolbarClass;
+@end
+
+@interface UIAlertController (UIKitCoreLegacyAlert)
+- (void)_setTextFields:(nullable NSArray *)fields;
+@end
+
+@interface UIViewController (UIKitCoreTraitOverrides)
+- (nullable UITraitCollection *)_parentOverrideTraits;
+@end
+
 @interface UIViewController (UIKitCoreContainers)
 - (void)_titleChanged;
 - (nullable _UITransition *)_containerTransition;
@@ -229,6 +255,16 @@ FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __at
 
 /* The HID usage for a Mac virtual key code; 0 when there is none. */
 FOUNDATION_EXPORT UIKeyboardHIDUsage _UIKitHIDUsageForMacKeyCode(unsigned short keyCode) __attribute__((visibility("hidden")));
+
+/* Moves the focus from a single-line text input (UIFocus+Movement.m). */
+FOUNDATION_EXPORT BOOL _UIKitFocusTab(BOOL backwards) __attribute__((visibility("hidden")));
+
+/* State preservation (UIStateRestoration+Saving.m). */
+FOUNDATION_EXPORT void _UIKitSaveState(BOOL usesScenes) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitRestoreApplicationState(void) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitRestoreSceneSession(UISceneSession *session) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT NSUInteger _UIKitPendingSceneCount(UISceneSessionRole role) __attribute__((visibility("hidden")));
+FOUNDATION_EXPORT void _UIKitExtendStateRestoration(NSInteger by) __attribute__((visibility("hidden")));
 
 NS_ASSUME_NONNULL_END
 

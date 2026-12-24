@@ -163,6 +163,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 @interface UIMHMenu : NSObject
 /* The titled submenus of the menu bar, in order. */
 + (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
+/* An NSMenu showing the items, for AppKit objects that take one. */
++ (id)nativeMenuWithTitle:(nullable NSString *)title items:(NSArray<UIMHMenuItem *> *)items;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
@@ -204,10 +206,40 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 + (void)popCGContext;
 @end
 
+/* Window chrome and state that only some UIKit APIs need.  The toolbar is an
+ * NSToolbar; the style values are those of UITitlebar. */
+@interface UIMHHostWindow (Titlebar)
+- (void)setToolbar:(nullable id)toolbar;
+- (void)setToolbarStyle:(NSInteger)style;
+- (void)setSeparatorStyle:(NSInteger)style;
+- (void)setTitleHidden:(BOOL)hidden;
+- (void)setRepresentedURL:(nullable NSURL *)url;
+- (void)setSubtitle:(nullable NSString *)subtitle;
+/* Points, with the origin at the top-left of the main display. */
+- (CGRect)frameOnScreen;
+- (void)setFrameOnScreen:(CGRect)frame;
+- (BOOL)isFullScreen;
+@end
+
+@interface UIMHHostWindow (Controls)
+- (void)setClosable:(BOOL)closable miniaturizable:(BOOL)miniaturizable;
+/* Moves the window with the pointer, from the current mouse event. */
+- (void)performWindowDrag;
+@end
+
+/* System services. */
+@interface UIMHSystem : NSObject
++ (BOOL)openURL:(NSURL *)url;
++ (BOOL)canOpenURL:(NSURL *)url;
++ (void)setDockBadgeLabel:(nullable NSString *)label;
+@end
+
 /* A display, as AppKit reports it. */
 @interface UIMHDisplay : NSObject
 /* The main display first. */
 + (NSArray<UIMHDisplay *> *)displays;
+/* Called on the main thread after the display configuration changes. */
++ (void)setConfigurationChangeHandler:(void (^)(void))handler;
 @property (nonatomic, readonly) uint32_t displayID;
 /* Points, with the origin at the top-left of the main display. */
 @property (nonatomic, readonly) CGRect frame;
@@ -227,6 +259,16 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)applicationWillTerminate;
 /* The user reopened the application (dock click) with no visible window. */
 - (void)applicationShouldReopen;
+/* URLs, including files, the system asks the application to open. */
+- (void)applicationOpenURLs:(NSArray<NSURL *> *)urls;
+@optional
+/* The items of the Dock menu, asked for each time it opens. */
+- (NSArray<UIMHMenuItem *> *)applicationDockMenuItems;
+/* Handoff and other continued activities. */
+- (void)applicationWillContinueUserActivityWithType:(NSString *)type;
+- (BOOL)applicationContinueUserActivity:(NSUserActivity *)activity;
+- (void)applicationDidFailToContinueUserActivityWithType:(NSString *)type error:(NSError *)error;
+- (void)applicationDidUpdateUserActivity:(NSUserActivity *)activity;
 @end
 
 @interface UIMHApplication : NSObject

@@ -51,6 +51,8 @@ NS_ASSUME_NONNULL_BEGIN
 	NSMutableArray *_uiActions;
 	UIAlertAction *_uiPreferredAction;
 	id _uiActionSheetPopover;
+	NSMutableArray *_uiTextFields;
+	NSInteger _uiSeverity;
 }
 + (instancetype)alertControllerWithTitle:(nullable NSString *)title message:(nullable NSString *)message
                           preferredStyle:(UIAlertControllerStyle)preferredStyle;

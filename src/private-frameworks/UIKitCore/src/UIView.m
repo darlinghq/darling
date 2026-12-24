@@ -18,9 +18,11 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIViewExtrasPrivate.h"
 #import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import "UIKitNibCoding.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3.
 const CGFloat UIViewNoIntrinsicMetric = -1;
@@ -90,17 +92,20 @@ static BOOL overridesDrawRect(Class cls)
 	return self;
 }
 
-/* Interface Builder archives are not decoded yet: a view from a coder
- * starts empty, like initWithFrame:CGRectZero. */
+/* The view's archived geometry, subviews, constraints and properties
+ * (UIKitNibDecoding.m); subclasses decode their own values after. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super init]))
+	if ((self = [super init])) {
 		[self _commonInit];
+		UINibDecodeView(self, coder);
+	}
 	return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+	UINibEncodeView(self, coder);
 }
 
 - (void)dealloc
@@ -697,6 +702,8 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
  * blue (UIKit documents no value). */
 - (UIColor *)tintColor
 {
+	if (_UIKitViewTintIsDimmed(self))
+		return _UIKitDimmedColor(_tintColor != nil ? _tintColor : [UIColor colorWithRed:0 green:122.0 / 255.0 blue:1 alpha:1]);
 	if (_tintColor != nil)
 		return _tintColor;
 	UIView *superview = _superview;

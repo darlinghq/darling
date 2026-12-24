@@ -139,6 +139,27 @@ static const CGFloat alertRowHeight = 44;
 	_uiPreferredAction = action;
 }
 
+#pragma mark - Text fields
+
+/* Text fields are offered by alerts only. */
+- (void)addTextFieldWithConfigurationHandler:(void (^)(UITextField *))handler
+{
+	if (_uiPreferredStyle != UIAlertControllerStyleAlert)
+		[NSException raise:NSInternalInconsistencyException
+		            format:@"Text fields can only be added to an alert controller of style UIAlertControllerStyleAlert"];
+	UITextField *field = [[UITextField alloc] initWithFrame:CGRectZero];
+	if (_uiTextFields == nil)
+		_uiTextFields = [[NSMutableArray alloc] init];
+	[_uiTextFields addObject:field];
+	if (handler != nil)
+		handler(field);
+}
+
+- (NSArray *)textFields { return [_uiTextFields copy]; }
+- (void)_setTextFields:(NSArray *)fields { _uiTextFields = [fields mutableCopy]; }
+- (UIAlertControllerSeverity)severity { return (UIAlertControllerSeverity)_uiSeverity; }
+- (void)setSeverity:(UIAlertControllerSeverity)severity { _uiSeverity = severity; }
+
 #pragma mark - Presentation
 
 - (UIPresentationController *)_builtInPresentationController
@@ -214,6 +235,13 @@ static const CGFloat alertRowHeight = 44;
 	if ([_uiMessage length] > 0)
 		[panel addSubview:[self _labelWithText:_uiMessage font:[UIFont systemFontOfSize:13] y:&y]];
 	y += alertMargin - 4;
+
+	for (UITextField *field in _uiTextFields) {
+		[field setBorderStyle:UITextBorderStyleRoundedRect];
+		[field setFrame:CGRectMake(alertMargin, y, alertWidth - 2 * alertMargin, 30)];
+		[panel addSubview:field];
+		y += 34;
+	}
 
 	NSMutableArray<UIAlertAction *> *ordered = [NSMutableArray array];
 	UIAlertAction *cancel = nil;
