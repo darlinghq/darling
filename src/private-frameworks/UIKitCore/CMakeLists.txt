@@ -216,6 +216,8 @@ add_framework(UIKitCore
         src/UIPasteboard+ItemProviders.m
         src/UIPasteConfiguration.m
         src/NSItemProvider+UIKitAdditions.m
+        src/UIToolbarBridge.m
+        src/UINSToolbar.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
