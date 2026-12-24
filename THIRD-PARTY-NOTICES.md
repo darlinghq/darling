@@ -213,22 +213,28 @@ is Darling's own sources built for ppc.
   > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-## LLVM C++ runtime (`libcxxabi`, `libunwind`, `libcxx` headers), `src/startup/mldr/macos/libcxxabi`
+## LLVM C++ runtime (`libcxxabi`, `libunwind`, `libcxx`), `src/startup/mldr/macos/{libcxxabi,libcxx}`
 
-- What: upstream LLVM `libcxxabi` (16 sources), `libunwind` (8 sources), and `libcxx` headers, compiled into
-  the private `libc++abi.dylib` of the macOS port with threads enabled (`-O2`, `-DNDEBUG`, zero platform SDK
+- What: upstream LLVM `libcxxabi` (16 sources), `libunwind` (8 sources), and `libcxx` (40 non-localization/non-filesystem sources plus headers), compiled into
+  the private `libc++abi.dylib` and `libc++.1.dylib` of the macOS port with threads enabled (`-O2`, `-DNDEBUG`, zero platform SDK
   headers). Fetched at build time by `src/startup/mldr/macos/dyld-port/fetch.sh`, never vendored into this
   repository.
 - Sources:
   - `darlinghq/darling-libcxxabi` commit `8c786fcaf0847348bb81ae78cc9aae586a202710`
   - `darlinghq/darling-libunwind` commit `dc0d2ed79370de632b6ef56e3719dc2b355dadf8`
-  - `darlinghq/darling-libcxx` commit `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse paths `/include /src`; only headers are compiled into `libc++abi.dylib`)
+  - `darlinghq/darling-libcxx` commit `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse paths `/include /src`; headers only for `libc++abi.dylib`, 40 `.cpp` sources compiled into `libc++.1.dylib`)
 - Licence: Apache License v2.0 with LLVM Exceptions (`SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`).
   Verbatim licence text copied from `darling-libcxxabi/LICENSE.TXT` is stored at
-  `LICENSES/LLVM-Apache-2.0-with-LLVM-exception.txt` (`darling-libunwind/libunwind/LICENSE.TXT` matches
-  identically except naming `libunwind` instead of `libc++abi` in the Legacy LLVM License notice at line 240).
-- Use: linked alongside our GPL-3.0-only `__cxa_demangle` stub
-  (`src/startup/mldr/macos/libcxxabi/cxa_demangle_stub.c`) against the private `libSystem.B.dylib`.
+  `LICENSES/LLVM-Apache-2.0-with-LLVM-exception.txt` (`darling-libunwind/libunwind/LICENSE.TXT` and
+  `darling-libcxx/LICENSE.TXT` match identically except naming `libunwind` and `The libc++ library`,
+  respectively, instead of `The libc++abi library` in the Legacy LLVM License notice at line 240).
+  Upstream `darling-libcxx` files `src/ryu/{d2fixed,d2s,f2s}.cpp` also carry `Boost Software License - Version 1.0`
+  notices (`Copyright 2018 Ulf Adams`, `Copyright (c) Microsoft Corporation`), and `src/charconv.cpp` carries
+  `Copyright (c) Microsoft Corporation` under `Apache-2.0 WITH LLVM-exception`.
+- Use: `libc++abi.dylib` links alongside our GPL-3.0-only `__cxa_demangle` stub
+  (`src/startup/mldr/macos/libcxxabi/cxa_demangle_stub.c`) against the private `libSystem.B.dylib`;
+  `libc++.1.dylib` uses our GPL-3.0-only `libcxx/__config_site`, links against `libSystem.B.dylib`, and
+  re-exports `/usr/lib/libc++abi.dylib` via `LC_REEXPORT_DYLIB`.
 
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 

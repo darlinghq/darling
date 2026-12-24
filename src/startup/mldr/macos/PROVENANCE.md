@@ -728,3 +728,16 @@ No Apple SDK header, xnu source, libpthread source, or disassembly is used. `lib
 | `cxa_demangle_stub.c`, `libcxxabi/{build.sh,hdr_check.sh,README.md}`, `dyld-port/cxx*.{h,cpp,sh,txt}` | clean-room stub (`__cxa_demangle` returns `NULL`, `*status = -1`), zero-SDK build script with anchored `-MD` allowlist and `nm -u` vs `libSystem.tbd` parity check, and host-differential / threaded / mutation test suite | GPL-3.0-only |
 
 Black-box compiler probe confirmed clang arm64 `thread_local` emits `__tlv_atexit` / `__tlv_bootstrap` (no `__cxa_thread_atexit_impl`). `dyld-port/build.sh` shares `cxxrt-sources.sh` with `libcxxabi/build.sh` while keeping dyld's own internal runtime single-threaded.
+
+## Guest dyld, stage 7b / C2b: private `libc++.1.dylib` (`src/startup/mldr/macos/libcxx/`, `libsystem/`, `dyld-port/libcxx*.{c,cpp,sh,txt}`)
+
+No Apple SDK header, xnu source, libpthread source, or disassembly is used. `libc++.1.dylib` compiles 40 pinned LLVM `libcxx` sources (`fetch.sh`, never vendored, Apache-2.0 WITH LLVM-exception; verbatim licence text at `LICENSES/LLVM-Apache-2.0-with-LLVM-exception.txt`) at `-O2` with `-nostdinc -nostdinc++ -fno-aligned-allocation -D_LIBCPP_DARLING_NO_GCC_EMPTY_STRING_CHECK=1`, linking against private `libSystem.B.dylib` and re-exporting `/usr/lib/libc++abi.dylib` via `LC_REEXPORT_DYLIB`.
+
+| Item | Source | Licence |
+|---|---|---|
+| 40 `libcxx` `.cpp` sources and headers (`libcxx/build.sh`) | `darlinghq/darling-libcxx` `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse `/include /src`) | Apache-2.0 WITH LLVM-exception (`src/ryu/{d2fixed,d2s,f2s}.cpp` also carry BSL-1.0 notices) |
+| Clean-room headers (`uchar.h`, partial ISO C99 `math.h` incl. `nexttoward{,f,l}`, `stdio.h` `remove`, `stdlib.h` `arc4random`, `string.h` `strerror_r`, `time.h` `clock_gettime`/`clockid_t`/`CLOCK_*`, `libcxx/__config_site`) | ISO C99/C11 and POSIX standards; Darwin arm64 ABI constants (`CLOCK_*`, `FP_*`, 128-byte `__mbstate_t` layout/mangling) verified by toolchain assertions; zero Apple header text copied | GPL-3.0-only |
+| `clock_gettime` (`libc/glue/glue.c`) | `CLOCK_REALTIME` over `gettimeofday`; `CLOCK_MONOTONIC`/`CLOCK_MONOTONIC_RAW` over arm64 EL0 generic timer (`cntfrq_el0`/`cntvct_el0`; ad-hoc host probe saw `24000000 Hz` across 10 ms `nanosleep`, `libcxx_sys_main.c` asserts `>= 15 ms` across 20 ms `nanosleep`) | GPL-3.0-only |
+| `strerror_r` (`libc/glue/strerror.c`) | POSIX XSI `int` return over our existing fixed-width `strerror` table (`0`, `EINVAL` unknown, `ERANGE` with NUL-termination on short buffer) | GPL-3.0-only |
+| `arc4random` (`libc/glue/glue.c`) | 32-bit entropy draw over existing `getentropy_` (`SYS_getentropy`) | GPL-3.0-only |
+| `libcxx/{build.sh,README.md}`, `dyld-port/libcxx_sys*.{c,sh}`, `dyld-port/libcxx*.{cpp,sh,txt}` | zero-SDK build script with anchored `-MD` allowlist, token-exact `LC_REEXPORT_DYLIB` and `LC_ALL=C comm -23` import checks, host-differential / threaded / mutation test suites | GPL-3.0-only |
