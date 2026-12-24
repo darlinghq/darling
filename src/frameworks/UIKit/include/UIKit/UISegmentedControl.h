@@ -51,6 +51,21 @@ enum { UISegmentedControlNoSegment = -1 };
 - (nullable NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state;
 @end
 
+typedef NS_ENUM(NSInteger, UISegmentedControlSegment) {
+	UISegmentedControlSegmentAny = 0,
+	UISegmentedControlSegmentLeft = 1,
+	UISegmentedControlSegmentCenter = 2,
+	UISegmentedControlSegmentRight = 3,
+	UISegmentedControlSegmentAlone = 4,
+};
+
+typedef NS_ENUM(NSInteger, UISegmentedControlStyle) {
+	UISegmentedControlStylePlain = 0,
+	UISegmentedControlStyleBordered = 1,
+	UISegmentedControlStyleBar = 2,
+	UISegmentedControlStyleBezeled = 3,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif

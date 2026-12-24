@@ -19,6 +19,7 @@
 /* A blur effect without a blur: a translucent backdrop in the effect's tone,
  * below the content view. */
 #import "UIKitPrivate.h"
+#import "UIKitNibCoding.h"
 
 @implementation UIVisualEffect
 - (id)copyWithZone:(NSZone *)zone { return self; }
@@ -75,6 +76,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _effectViewInit];
+	if (self != nil)
+		UINibDecodeVisualEffectView(self, coder);
 	return self;
 }
 

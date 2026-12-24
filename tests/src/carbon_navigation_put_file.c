@@ -4,7 +4,7 @@
 // NavDialogRun). The program runs the dialog twice, as an application does from its Save As command, and
 // a harness (carbon_dialog_user.py) acts as the user: it accepts the first dialog and cancels the
 // second. What is checked is what the documentation promises of the event procedure and the reply:
-//   - the event procedure gets kNavCBStart, then kNavCBUserAction, then kNavCBTerminate;
+//   - the event procedure gets kNavCBCustomize, kNavCBStart, then kNavCBUserAction, then kNavCBTerminate;
 //   - NavDialogRun returns at once (the dialog is not run inside the call) and a second call while the
 //     dialog is running is an error (kNavWrongDialogStateErr);
 //   - an accepted dialog has the user action kNavUserActionSaveAs and a valid reply, whose selection is
@@ -134,7 +134,9 @@ static void runDialog(int number)
 		RemoveEventLoopTimer(timer);
 	}
 	CHECK(g_done);
-	CHECK(g_eventCount == 3 && g_events[0] == kNavCBStart && g_events[1] == kNavCBUserAction && g_events[2] == kNavCBTerminate);
+	// the program asks for no custom area: one kNavCBCustomize (sent before kNavCBStart, as macOS 10.14.4 i386 does)
+	CHECK(g_eventCount == 4 && g_events[0] == kNavCBCustomize && g_events[1] == kNavCBStart && g_events[2] == kNavCBUserAction
+		&& g_events[3] == kNavCBTerminate);
 	if (number == 1)
 	{
 		CHECK(g_action == kNavUserActionSaveAs);

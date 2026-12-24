@@ -57,19 +57,14 @@ def find_bar(image):
     return None
 
 
-def stray_dark(image, where):
-    """The number of dark pixels of the screen outside the bar at `where` (and a margin of 4 pixels around it): the program's windows show
-    the screen's memory, so the bar shows once; a second surface of the window system with a copy of the screen shows it a second time"""
-    w, h = image.size
-    x0, y0 = where
-    count = 0
-    data = image.tobytes()
-    for y in range(h):
-        row = data[y * w:(y + 1) * w]
-        if y0 - 4 <= y < y0 + BAR_H + 4:
-            row = row[:max(x0 - 4, 0)] + row[min(x0 + BAR_W + 4, w):]
-        count += sum(1 for v in row if v < 64)
-    return count
+def second_bar(image, where):
+    """The place of another such block than the one at `where`, or None: the program's windows show the screen's memory, so the bar
+    shows once; a second surface of the window system with a copy of the screen shows it a second time. The block at `where` is painted
+    white first. Whatever else is dark on the host's screen (its background, the frames of windows) is no such block."""
+    masked = image.copy()
+    x, y = where
+    masked.paste(255, (x, y, x + BAR_W, y + BAR_H))
+    return find_bar(masked)
 
 
 def main():
@@ -104,9 +99,9 @@ def main():
             where = find_bar(image)
             print(("OK" if where else "FAIL") + " the bar written to the screen's memory shows on the host's screen (%s)" % ("at %d,%d" % where if where else "not found, a window of the program covers it"))
             if where:
-                stray = stray_dark(image, where)
-                print(("OK" if stray < 64 else "FAIL") + " the screen's memory is shown by the program's windows only (%d dark pixels outside the bar%s)" % (
-                    stray, "" if stray < 64 else ": a second surface shows a copy of the screen"))
+                again = second_bar(image, where)
+                print(("OK" if not again else "FAIL") + " the screen's memory is shown by the program's windows only (%s)" % (
+                    "no second copy of the bar" if not again else "a second copy of the bar at %d,%d: a second surface shows a copy of the screen" % again))
     finally:
         try:
             guest.wait(timeout=int(os.environ.get("HOLD_WAIT", "200")))
