@@ -31,6 +31,9 @@
 #import <UIKit/UIDragItem.h>
 #import <UIKit/UIColor.h>
 #import <UIKit/UIWindowScene.h>
+#import <UIKit/UIPasteControl.h>
+#import <UIKit/UIIndirectScribbleInteraction.h>
+#import <UIKit/UIInputView.h>
 #import <AppKit/NSLayoutManager.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -137,30 +140,6 @@ typedef NSDictionary<NSAttributedStringKey, id> *_Nonnull (^UITextAttributesConv
 @property (class, nonatomic, readonly) NSArray<NSString *> *availableLanguages;
 @end
 
-#pragma mark - Paste control
-
-typedef NS_ENUM(NSUInteger, UIPasteControlDisplayMode) {
-	UIPasteControlDisplayModeIconAndLabel,
-	UIPasteControlDisplayModeIconOnly,
-	UIPasteControlDisplayModeLabelOnly,
-	UIPasteControlDisplayModeArrowAndLabel,
-};
-
-@interface UIPasteControlConfiguration : NSObject <NSSecureCoding>
-@property (nonatomic) UIPasteControlDisplayMode displayMode;
-@property (nonatomic) NSInteger cornerStyle;
-@property (nonatomic) CGFloat cornerRadius;
-@property (nonatomic) NSUInteger imagePlacement;
-@property (nullable, nonatomic, strong) UIColor *baseForegroundColor;
-@property (nullable, nonatomic, strong) UIColor *baseBackgroundColor;
-@end
-
-@interface UIPasteControl : UIControl
-- (instancetype)initWithConfiguration:(UIPasteControlConfiguration *)configuration;
-@property (nonatomic, readonly) UIPasteControlConfiguration *configuration;
-@property (nullable, nonatomic, weak) id target;
-@end
-
 #pragma mark - Pencil
 
 typedef NS_ENUM(NSInteger, UIPencilPreferredAction) {
@@ -211,75 +190,6 @@ typedef NS_ENUM(NSUInteger, UIPencilInteractionPhase) {
 - (instancetype)initWithDelegate:(id<UIPencilInteractionDelegate>)delegate;
 @property (nullable, nonatomic, weak) id<UIPencilInteractionDelegate> delegate;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
-@end
-
-#pragma mark - Scribble
-
-@protocol UIScribbleInteractionDelegate <NSObject>
-@end
-
-@interface UIScribbleInteraction : NSObject <UIInteraction>
-- (instancetype)initWithDelegate:(id<UIScribbleInteractionDelegate>)delegate;
-@property (nullable, nonatomic, weak, readonly) id<UIScribbleInteractionDelegate> delegate;
-@property (nonatomic, readonly, getter=isHandlingWriting) BOOL handlingWriting;
-@property (class, nonatomic, readonly, getter=isPencilInputExpected) BOOL pencilInputExpected;
-@end
-
-typedef id<NSCopying, NSObject> UIScribbleElementIdentifier;
-
-@protocol UIIndirectScribbleInteractionDelegate <NSObject>
-@end
-
-@interface UIIndirectScribbleInteraction : NSObject <UIInteraction>
-- (instancetype)initWithDelegate:(id<UIIndirectScribbleInteractionDelegate>)delegate;
-@property (nullable, nonatomic, weak, readonly) id<UIIndirectScribbleInteractionDelegate> delegate;
-@property (nonatomic, readonly, getter=isHandlingWriting) BOOL handlingWriting;
-@end
-
-#pragma mark - Input views
-
-typedef NS_ENUM(NSInteger, UIInputViewStyle) {
-	UIInputViewStyleDefault,
-	UIInputViewStyleKeyboard,
-};
-
-@interface UIInputView : UIView
-- (instancetype)initWithFrame:(CGRect)frame inputViewStyle:(UIInputViewStyle)inputViewStyle;
-@property (nonatomic, readonly) UIInputViewStyle inputViewStyle;
-@property (nonatomic) BOOL allowsSelfSizing;
-@end
-
-@interface UILexiconEntry : NSObject <NSCopying>
-@property (nonatomic, readonly) NSString *documentText;
-@property (nonatomic, readonly) NSString *userInput;
-@end
-
-@interface UILexicon : NSObject <NSCopying>
-@property (nonatomic, readonly) NSArray<UILexiconEntry *> *entries;
-@end
-
-@protocol UITextDocumentProxy <UIKeyInput>
-@property (nullable, nonatomic, readonly) NSString *documentContextBeforeInput;
-@property (nullable, nonatomic, readonly) NSString *documentContextAfterInput;
-@property (nullable, nonatomic, readonly) NSString *selectedText;
-@property (nullable, nonatomic, readonly) UITextInputMode *documentInputMode;
-@property (nonatomic, readonly, copy) NSUUID *documentIdentifier;
-- (void)adjustTextPositionByCharacterOffset:(NSInteger)offset;
-- (void)setMarkedText:(NSString *)markedText selectedRange:(NSRange)selectedRange;
-- (void)unmarkText;
-@end
-
-@interface UIInputViewController : UIViewController <UITextInputDelegate>
-@property (nullable, nonatomic, strong) UIInputView *inputView;
-@property (nonatomic, readonly) id<UITextDocumentProxy> textDocumentProxy;
-@property (nullable, nonatomic, copy) NSString *primaryLanguage;
-@property (nonatomic) BOOL hasDictationKey;
-@property (nonatomic, readonly) BOOL hasFullAccess;
-@property (nonatomic, readonly) BOOL needsInputModeSwitchKey;
-- (void)dismissKeyboard;
-- (void)advanceToNextInputMode;
-- (void)handleInputModeListFromView:(UIView *)view withEvent:(UIEvent *)event;
-- (void)requestSupplementaryLexiconWithCompletion:(void (^)(UILexicon *))completionHandler;
 @end
 
 #pragma mark - Text drag, drop and paste
