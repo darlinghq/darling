@@ -29,6 +29,16 @@ MPL-2.0 per `LICENSE`), and 8 headerless files (defaulting to MPL-2.0 per `LICEN
 
 ## Results (`run.sh`, Release `-O2`, zero `.sdk/` leaks)
 
+### With 57 clean-room Darwin/POSIX/BSD/Mach headers (current)
+
+| Library | Sources | Skipped (`${...}`) | Compile OK | Fail | Dangling Symlinks | First Fatal Header(s) | Static Missing Includes | Undefined Symbols (compiled `.o`) |
+|---|---:|---|---:|---:|---:|---|---:|---|
+| `libdispatch` | 31 | 2 (`protocolServer.c`, `protocolUser.c`) | 2 (0 symbols) | 29 | 0 (0 include) | `pthread/workqueue_private.h` (27), `objc/NSObject.h` (2) | 75 (`3 posix_c`, `24 darwin_private`, `17 cross_lib`, `31 other`) | none |
+| `objc4` | 38 | 0 | 6 (1 non-empty) | 32 | 0 (0 include) | `objc/objc-api.h` (28), `mach/vm_param.h` (2), `arm/arch.h` (1), `os/feature_private.h` (1) | 46 (`0 posix_c`, `23 darwin_private`, `15 cross_lib`, `8 other`) | `_objc_release`, `_objc_retain` (intra-`objc4`) |
+| `corefoundation` | 139 | `${cf_c_sources}` (expanded above), `${cf_urlcomponents_sources}` | 0 | 139 | 78 (40 include, 38 root) | `CoreFoundation/CFBase.h` (139) | 167 (`11 posix_c`, `23 darwin_private`, `114 cross_lib`, `19 other`) | none |
+
+### Baseline (prior to the 57 clean-room headers)
+
 | Library | Sources | Skipped (`${...}`) | Compile OK | Fail | Dangling Symlinks | First Fatal Header(s) | Static Missing Includes | Undefined Symbols (compiled `.o`) |
 |---|---:|---|---:|---:|---:|---|---:|---|
 | `libdispatch` | 31 | 2 (`protocolServer.c`, `protocolUser.c`) | 2 (0 symbols) | 29 | 0 (0 include) | `Availability.h` (29) | 130 (`16 posix_c`, `64 darwin_private`, `17 cross_lib`, `33 other`) | none |
@@ -37,11 +47,12 @@ MPL-2.0 per `LICENSE`), and 8 headerless files (defaulting to MPL-2.0 per `LICEN
 
 ### Key Takeaways
 
-1. **Immediate unblocked bottleneck is headers, not compiler flags.** Every failing
-   `libdispatch` file (29/31) stopped on `Availability.h`, and 28/32 failing `objc4`
-   files stopped on `TargetConditionals.h`. The static include scan reveals the full
-   missing surface behind those first-fatal stops (including `#ifdef`-guarded Windows
-   and Linux/epoll headers in `other`).
+1. **57 clean-room minimal headers cleared all baseline first-fatal stops for `libdispatch` and `objc4`, and all `objc4` POSIX headers.**
+   `libdispatch` dropped from 130 to 75 static missing includes (`posix_c` `16 -> 3`, `darwin_private` `64 -> 24`),
+   and all 27 C/C++ sources now advance from `Availability.h` past `sys/types.h`, the added `mach/*` headers, `malloc/malloc.h`,
+   and `libkern/*` to `pthread/workqueue_private.h` (while the 2 `.m` files stop on `objc/NSObject.h`).
+   `objc4` dropped from 61 to 46 (`posix_c` `5 -> 0`) and cleared all 28 `TargetConditionals.h` stops (now
+   `objc/objc-api.h`). `corefoundation` dropped from 190 to 167 (`posix_c` `20 -> 11`, `darwin_private` `37 -> 23`).
 2. **Compiled-object counts include empty translation units.** Both `libdispatch`
    objects (`resolver/resolver.c`, `src/introspection.c`) define 0 symbols. Five of
    six `objc4` objects (`*-old.mm`) are wrapped in `#if !__OBJC2__` and define 0
@@ -49,11 +60,12 @@ MPL-2.0 per `LICENSE`), and 8 headerless files (defaulting to MPL-2.0 per `LICEN
    symbols (52 trampolines), and its two undefined symbols (`_objc_release`,
    `_objc_retain`) are intra-`objc4` references to uncompiled `runtime/NSObject.mm`,
    not missing `libSystem`/`libc++` exports.
-3. **`libdispatch` is the only legally unblocked candidate of the three** (Apache-2.0),
-   but still needs the owner headers decision (clean-room minimal headers vs pinned
-   external headers) to supply `os/*`, `mach/*`, `Availability.h`, `TargetConditionals.h`,
-   and MIG-generated outputs (`src/protocol.defs`, `src/firehose/firehose.defs`,
-   `src/firehose/firehose_reply.defs`: `protocol.h`, `protocolServer.h`,
+3. **`libdispatch` is the only legally unblocked candidate of the three** (Apache-2.0).
+   With the 2026-12-24 clean-room headers decision and the 57 added headers in place, what remains
+   for `libdispatch` is the rest of the private header surface (led by `pthread/workqueue_private.h`,
+   `os/atomic_private.h`, `pthread/private.h`, and `mach/mach_{eventlink,sync_ipc,voucher}.h`),
+   `objc/NSObject.h` for the 2 `.m` sources, and MIG-generated outputs (`src/protocol.defs`,
+   `src/firehose/firehose.defs`, `src/firehose/firehose_reply.defs`: `protocol.h`, `protocolServer.h`,
    `protocolServer.c`, `protocolUser.c`).
 4. **`corefoundation` has 78 dangling symlinks:** 40 under `include/CoreFoundation/`
    point directly at the uninitialized nested `submodules/swift-corelibs-foundation`
