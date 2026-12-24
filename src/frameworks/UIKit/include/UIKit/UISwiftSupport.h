@@ -57,11 +57,6 @@ __attribute__((visibility("default")))
 @property (nonatomic, readonly, strong) id value;
 @end
 
-@interface UIBarButtonItem (UIBarButtonItemActions)
-@property (nullable, nonatomic, copy) UIAction *primaryAction;
-@property (nullable, nonatomic, copy) UIMenu *menu;
-@end
-
 typedef NS_ENUM(NSInteger, UIBarMinimizationBehavior) {
 	UIBarMinimizationBehaviorAutomatic = 0,
 	UIBarMinimizationBehaviorNever,
