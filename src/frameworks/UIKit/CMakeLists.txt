@@ -36,3 +36,5 @@ set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
     " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/PrintKitUI.framework/Versions/A/PrintKitUI:${CMAKE_BINARY_DIR}/src/private-frameworks/PrintKitUI/PrintKitUI")
 reexport(UIKit ShareSheet ${CMAKE_BINARY_DIR}/src/private-frameworks/ShareSheet/ShareSheet)
 reexport(UIKit DocumentManager ${CMAKE_BINARY_DIR}/src/private-frameworks/DocumentManager/DocumentManager)
+set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
+    " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/ShareSheet.framework/Versions/A/ShareSheet:${CMAKE_BINARY_DIR}/src/private-frameworks/ShareSheet/ShareSheet -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/DocumentManager.framework/Versions/A/DocumentManager:${CMAKE_BINARY_DIR}/src/private-frameworks/DocumentManager/DocumentManager")
