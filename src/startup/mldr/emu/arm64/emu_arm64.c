@@ -876,13 +876,28 @@ static long file_statfs(int fd, const char* path, uint64_t dest)
 	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
 }
 
+// FUTEX_WAIT takes a timeout relative to now, FUTEX_WAIT_BITSET an absolute time on CLOCK_MONOTONIC, or on
+// CLOCK_REALTIME with FUTEX_CLOCK_REALTIME. Both kinds of wait and wake are served (the bit-set forms are what
+// FUTEX_WAIT and FUTEX_WAKE are with every bit set); other operations fail with ENOSYS.
 static long guest_futex(const uint64_t* x)
 {
 	const int flags = x[1] & FUTEX_PRIVATE_FLAG;
-	switch (x[1] & ~FUTEX_PRIVATE_FLAG) {
+	const bool realtime = x[1] & FUTEX_CLOCK_REALTIME;
+	const int op = x[1] & FUTEX_CMD_MASK;
+	switch (op) {
 	case FUTEX_WAKE:
-		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2]);
-	case FUTEX_WAIT: {
+	case FUTEX_WAKE_BITSET: {
+		const uint32_t bitset = op == FUTEX_WAKE ? FUTEX_BITSET_MATCH_ANY : (uint32_t)x[5];
+		if (realtime)
+			return -ENOSYS;
+		if (!bitset)
+			return -EINVAL;
+		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2], bitset);
+	}
+	case FUTEX_WAIT:
+	case FUTEX_WAIT_BITSET: {
+		if (op == FUTEX_WAIT_BITSET && !(uint32_t)x[5])
+			return -EINVAL;
 		struct timespec absolute;
 		if (x[3]) {
 			struct timespec timeout;
@@ -890,15 +905,21 @@ static long guest_futex(const uint64_t* x)
 				return -EFAULT;
 			if (timeout.tv_sec < 0 || timeout.tv_nsec < 0 || timeout.tv_nsec >= 1000000000)
 				return -EINVAL;
-			if (clock_gettime(CLOCK_MONOTONIC, &absolute) < 0)
-				return -errno;
-			absolute.tv_nsec += timeout.tv_nsec;
-			const time_t seconds = absolute.tv_sec + absolute.tv_nsec / 1000000000;
-			absolute.tv_nsec %= 1000000000;
-			if (__builtin_add_overflow(seconds, timeout.tv_sec, &absolute.tv_sec))
-				return -EOVERFLOW;
+			if (op == FUTEX_WAIT_BITSET) {
+				absolute = timeout;
+			} else {
+				if (clock_gettime(CLOCK_MONOTONIC, &absolute) < 0)
+					return -errno;
+				absolute.tv_nsec += timeout.tv_nsec;
+				const time_t seconds = absolute.tv_sec + absolute.tv_nsec / 1000000000;
+				absolute.tv_nsec %= 1000000000;
+				if (__builtin_add_overflow(seconds, timeout.tv_sec, &absolute.tv_sec))
+					return -EOVERFLOW;
+			}
 		}
-		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL);
+		// A relative timeout is measured the same on either clock.
+		const clockid_t clock = op == FUTEX_WAIT_BITSET && realtime ? CLOCK_REALTIME : CLOCK_MONOTONIC;
+		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL, clock);
 	}
 	default:
 		return -ENOSYS;
