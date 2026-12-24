@@ -18,6 +18,7 @@
 */
 #import "UIKitScrolling.h"
 #import "UIKitNibCoding.h"
+#import "UIKitListsPrivate.h"
 
 #pragma mark - Views
 
@@ -101,6 +102,7 @@ static UICollectionView *collectionOf(UIView *view)
 - (void)_updateBackgrounds
 {
 	[_selectedBackgroundView setHidden:!(_selected || _highlighted)];
+	[self _setNeedsUpdateConfiguration];
 }
 
 - (void)setSelected:(BOOL)selected
@@ -136,6 +138,13 @@ static UICollectionView *collectionOf(UIView *view)
 		[self insertSubview:view belowSubview:_contentView];
 		[self _updateBackgrounds];
 	}
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	[self _updateConfigurationIfNeeded];
+	_UIKitLayoutBackground(self);
 }
 
 /* A cell that sizes itself measures its content view. */
@@ -620,6 +629,11 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	for (int pass = 0; pass < 3 && [self _tile]; pass++) {
 		_needsPrepare = YES;
 		[self _ensureLayout];
+	}
+	for (NSIndexPath *path in [self indexPathsForVisibleItems]) {
+		UICollectionLayoutListConfiguration *list = [_layout _listConfigurationForSection:[path section]];
+		if (list != nil)
+			_UIKitApplyListSeparators([self cellForItemAtIndexPath:path], list, path, [self numberOfItemsInSection:[path section]]);
 	}
 	_tiling = NO;
 }

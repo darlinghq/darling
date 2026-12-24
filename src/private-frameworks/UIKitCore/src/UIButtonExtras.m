@@ -336,7 +336,10 @@ static void layoutConfigured(UIButton *button, UIButtonConfiguration *configurat
 	[state->subtitleLabel setFrame:CGRectMake(text.origin.x, CGRectGetMaxY(text) - subtitleSize.height,
 	                                          text.size.width, subtitleSize.height)];
 	UIBackgroundConfiguration *background = [configuration background];
-	[[background customView] setFrame:UIEdgeInsetsInsetRect(bounds, [background backgroundInsets])];
+	NSDirectionalEdgeInsets around = [background backgroundInsets];
+	UIEdgeInsets edges = UIEdgeInsetsMake(around.top, mirrored ? around.trailing : around.leading, around.bottom,
+	                                      mirrored ? around.leading : around.trailing);
+	[[background customView] setFrame:UIEdgeInsetsInsetRect(bounds, edges)];
 }
 
 void _UIKitButtonLayout(UIButton *button)

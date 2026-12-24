@@ -18,6 +18,7 @@
 */
 #import "UIKitScrolling.h"
 #import "UIKitNibCoding.h"
+#import "UIKitListsPrivate.h"
 
 NSString *const UICollectionElementKindSectionHeader = @"UICollectionElementKindSectionHeader";
 NSString *const UICollectionElementKindSectionFooter = @"UICollectionElementKindSectionFooter";
@@ -227,6 +228,7 @@ const CGSize UICollectionViewFlowLayoutAutomaticSize = { CGFLOAT_MAX, CGFLOAT_MA
 }
 
 - (Class)_decorationClassForKind:(NSString *)kind { return _decorationClasses[kind]; }
+- (UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section { return nil; }
 - (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)indexPath { return NO; }
 - (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)indexPath { return NO; }
 - (void)_forgetPreferredSizes {}

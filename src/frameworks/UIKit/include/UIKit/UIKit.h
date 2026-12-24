@@ -193,6 +193,11 @@
 #import <UIKit/UIBehavioralStyle.h>
 #import <UIKit/UICalendarViewDecoration.h>
 #import <UIKit/UIConfigurationColorTransformer.h>
+#import <UIKit/UIViewConfigurationState.h>
+#import <UIKit/UICellAccessory.h>
+#import <UIKit/UIListSeparatorConfiguration.h>
+#import <UIKit/UICollectionLayoutList.h>
+#import <UIKit/NSDiffableDataSourceSectionSnapshot.h>
 #import <UIKit/UIConfigurationState.h>
 #import <UIKit/UIContextMenuConfiguration.h>
 #import <UIKit/UIDataDetectors.h>

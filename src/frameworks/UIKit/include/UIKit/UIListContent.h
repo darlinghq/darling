@@ -25,119 +25,155 @@
 #import <UIKit/UICollectionView.h>
 #import <UIKit/UITableView.h>
 #import <UIKit/UIImage.h>
+#import <UIKit/UIImageSymbolConfiguration.h>
+#import <UIKit/UILayoutGuide.h>
+#import <UIKit/UIVisualEffectView.h>
+#import <UIKit/UIConfigurationState.h>
+#import <UIKit/UIBezierPath.h>
+#import <UIKit/UIConfigurationColorTransformer.h>
+#import <UIKit/UICellAccessory.h>
+#import <UIKit/UIViewConfigurationState.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+@class UICellConfigurationState, UIViewConfigurationState;
+
+typedef void (^UICollectionViewCellConfigurationUpdateHandler)(__kindof UICollectionViewCell *cell, UICellConfigurationState *state);
+typedef void (^UITableViewCellConfigurationUpdateHandler)(__kindof UITableViewCell *cell, UICellConfigurationState *state);
 
 @class UIColor, UIFont;
 @protocol UIContentView;
 
 @protocol UIContentConfiguration <NSObject, NSCopying>
 - (__kindof UIView<UIContentView> *)makeContentView;
-- (instancetype)updatedConfigurationForState:(id)state;
+- (instancetype)updatedConfigurationForState:(id<UIConfigurationState>)state;
 @end
 
 @protocol UIContentView <NSObject>
 @property (nonatomic, copy) id<UIContentConfiguration> configuration;
+@optional
+- (BOOL)supportsConfiguration:(id<UIContentConfiguration>)configuration;
 @end
 
-@interface UIListContentTextProperties : NSObject <NSCopying>
+typedef NS_ENUM(NSInteger, UIListContentTextAlignment) {
+	UIListContentTextAlignmentNatural,
+	UIListContentTextAlignmentCenter,
+	UIListContentTextAlignmentJustified,
+};
+
+typedef NS_ENUM(NSInteger, UIListContentTextTransform) {
+	UIListContentTextTransformNone,
+	UIListContentTextTransformUppercase,
+	UIListContentTextTransformLowercase,
+	UIListContentTextTransformCapitalized,
+};
+
+UIKIT_EXTERN const CGFloat UIListContentImageStandardDimension;
+
+@interface UIListContentTextProperties : NSObject <NSCopying, NSSecureCoding>
 @property (nonatomic, strong) UIFont *font;
 @property (nonatomic, strong) UIColor *color;
+@property (nonatomic, copy, nullable) UIConfigurationColorTransformer colorTransformer;
+- (UIColor *)resolvedColor;
 @property (nonatomic) NSInteger numberOfLines;
-@property (nonatomic) NSTextAlignment alignment;
+@property (nonatomic) UIListContentTextAlignment alignment;
+@property (nonatomic) NSLineBreakMode lineBreakMode;
+@property (nonatomic) BOOL adjustsFontSizeToFitWidth;
+@property (nonatomic) CGFloat minimumScaleFactor;
+@property (nonatomic) BOOL allowsDefaultTighteningForTruncation;
+@property (nonatomic) BOOL adjustsFontForContentSizeCategory;
+@property (nonatomic) BOOL showsExpansionTextWhenTruncated;
+@property (nonatomic) UIListContentTextTransform transform;
 @end
 
-@interface UIListContentImageProperties : NSObject <NSCopying>
-@property (nonatomic) CGSize maximumSize;
-@property (nonatomic) CGFloat cornerRadius;
+@interface UIListContentImageProperties : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, copy, nullable) UIImageSymbolConfiguration *preferredSymbolConfiguration;
 @property (nullable, nonatomic, strong) UIColor *tintColor;
+@property (nonatomic, copy, nullable) UIConfigurationColorTransformer tintColorTransformer;
+- (UIColor *)resolvedTintColorForTintColor:(UIColor *)tintColor;
+@property (nonatomic) CGFloat cornerRadius;
+@property (nonatomic) CGSize maximumSize;
+@property (nonatomic) CGSize reservedLayoutSize;
+@property (nonatomic) BOOL accessibilityIgnoresInvertColors;
+@property (nonatomic) CGFloat strokeWidth;
+@property (nullable, nonatomic, strong) UIColor *strokeColor;
+@property (nonatomic, copy, nullable) UIConfigurationColorTransformer strokeColorTransformer;
+- (UIColor *)resolvedStrokeColorForTintColor:(UIColor *)tintColor;
 @end
 
-@interface UIListContentConfiguration : NSObject <UIContentConfiguration>
+@interface UIListContentConfiguration : NSObject <UIContentConfiguration, NSSecureCoding>
 + (instancetype)cellConfiguration;
 + (instancetype)subtitleCellConfiguration;
 + (instancetype)valueCellConfiguration;
++ (instancetype)headerConfiguration;
++ (instancetype)footerConfiguration;
 + (instancetype)plainHeaderConfiguration;
++ (instancetype)plainFooterConfiguration;
 + (instancetype)groupedHeaderConfiguration;
++ (instancetype)groupedFooterConfiguration;
++ (instancetype)prominentInsetGroupedHeaderConfiguration;
++ (instancetype)extraProminentInsetGroupedHeaderConfiguration;
 + (instancetype)sidebarCellConfiguration;
++ (instancetype)sidebarSubtitleCellConfiguration;
++ (instancetype)accompaniedSidebarCellConfiguration;
++ (instancetype)accompaniedSidebarSubtitleCellConfiguration;
++ (instancetype)sidebarHeaderConfiguration;
 @property (nullable, nonatomic, copy) NSString *text;
 @property (nullable, nonatomic, copy) NSAttributedString *attributedText;
 @property (nullable, nonatomic, copy) NSString *secondaryText;
+@property (nullable, nonatomic, copy) NSAttributedString *secondaryAttributedText;
 @property (nullable, nonatomic, strong) UIImage *image;
 @property (nonatomic, readonly) UIListContentTextProperties *textProperties;
 @property (nonatomic, readonly) UIListContentTextProperties *secondaryTextProperties;
 @property (nonatomic, readonly) UIListContentImageProperties *imageProperties;
-@property (nonatomic) UIEdgeInsets layoutMargins;
-@property (nonatomic) CGFloat imageToTextPadding;
-@property (nonatomic) CGFloat textToSecondaryTextVerticalPadding;
+@property (nonatomic) NSUInteger axesPreservingSuperviewLayoutMargins; /* UIAxis */
+@property (nonatomic) NSDirectionalEdgeInsets directionalLayoutMargins;
 @property (nonatomic) BOOL prefersSideBySideTextAndSecondaryText;
+@property (nonatomic) CGFloat imageToTextPadding;
+@property (nonatomic) CGFloat textToSecondaryTextHorizontalPadding;
+@property (nonatomic) CGFloat textToSecondaryTextVerticalPadding;
+@property (nonatomic) CGFloat alpha;
 @end
 
 @interface UIListContentView : UIView <UIContentView>
 - (instancetype)initWithConfiguration:(UIListContentConfiguration *)configuration;
+@property (nonatomic, strong, readonly, nullable) UILayoutGuide *textLayoutGuide;
+@property (nonatomic, strong, readonly, nullable) UILayoutGuide *secondaryTextLayoutGuide;
+@property (nonatomic, strong, readonly, nullable) UILayoutGuide *imageLayoutGuide;
 @end
 
 @class UIShadowProperties;
 
-@interface UIBackgroundConfiguration : NSObject <NSCopying>
+@interface UIBackgroundConfiguration : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic, readonly) UIShadowProperties *shadowProperties;
 + (instancetype)clearConfiguration;
-+ (instancetype)listPlainCellConfiguration;
-+ (instancetype)listGroupedCellConfiguration;
-+ (instancetype)listSidebarCellConfiguration;
-+ (instancetype)listPlainHeaderFooterConfiguration;
-+ (instancetype)listGroupedHeaderFooterConfiguration;
-@property (nullable, nonatomic, strong) UIColor *backgroundColor;
-@property (nullable, nonatomic, strong) UIColor *strokeColor;
-@property (nonatomic) CGFloat strokeWidth;
-@property (nonatomic) CGFloat cornerRadius;
-@property (nonatomic) UIEdgeInsets backgroundInsets;
-@property (nullable, nonatomic, strong) UIView *customView;
 + (instancetype)listCellConfiguration;
 + (instancetype)listHeaderConfiguration;
 + (instancetype)listFooterConfiguration;
-+ (instancetype)listSidebarHeaderConfiguration;
++ (instancetype)listPlainCellConfiguration;
++ (instancetype)listGroupedCellConfiguration;
++ (instancetype)listSidebarCellConfiguration;
 + (instancetype)listAccompaniedSidebarCellConfiguration;
-- (instancetype)updatedConfigurationForState:(id)state;
-@property (nonatomic) NSDirectionalRectEdge edgesAddingLayoutMarginsToBackgroundInsets;
-@property (nullable, nonatomic, copy) UIConfigurationColorTransformer backgroundColorTransformer;
-@property (nullable, nonatomic, copy) UIConfigurationColorTransformer strokeColorTransformer;
++ (instancetype)listPlainHeaderFooterConfiguration;
++ (instancetype)listGroupedHeaderFooterConfiguration;
++ (instancetype)listSidebarHeaderConfiguration;
+- (instancetype)updatedConfigurationForState:(id<UIConfigurationState>)state;
+@property (nullable, nonatomic, strong) UIView *customView;
+@property (nonatomic) CGFloat cornerRadius;
+@property (nonatomic) NSDirectionalEdgeInsets backgroundInsets;
+@property (nonatomic) NSUInteger edgesAddingLayoutMarginsToBackgroundInsets; /* NSDirectionalRectEdge */
+@property (nullable, nonatomic, strong) UIColor *backgroundColor;
+@property (nonatomic, copy, nullable) UIConfigurationColorTransformer backgroundColorTransformer;
 - (UIColor *)resolvedBackgroundColorForTintColor:(UIColor *)tintColor;
-- (UIColor *)resolvedStrokeColorForTintColor:(UIColor *)tintColor;
-/* The effect, image, outset and shadow are kept but not drawn. */
-@property (nullable, nonatomic, copy) UIVisualEffect *visualEffect;
+@property (nonatomic, copy, nullable) UIVisualEffect *visualEffect;
 @property (nullable, nonatomic, strong) UIImage *image;
 @property (nonatomic) UIViewContentMode imageContentMode;
+@property (nullable, nonatomic, strong) UIColor *strokeColor;
+@property (nonatomic, copy, nullable) UIConfigurationColorTransformer strokeColorTransformer;
+- (UIColor *)resolvedStrokeColorForTintColor:(UIColor *)tintColor;
+@property (nonatomic) CGFloat strokeWidth;
 @property (nonatomic) CGFloat strokeOutset;
-@property (nonatomic, readonly) UIShadowProperties *shadowProperties;
 @end
-
-#pragma mark Accessories
-
-typedef NS_ENUM(NSInteger, UICellAccessoryPlacement) {
-	UICellAccessoryPlacementLeading,
-	UICellAccessoryPlacementTrailing,
-};
-
-@interface UICellAccessory : NSObject <NSCopying>
-@property (nonatomic, getter=isHidden) BOOL hidden;
-@property (nonatomic) CGFloat reservedLayoutWidth;
-@property (nullable, nonatomic, strong) UIColor *tintColor;
-@end
-
-@interface UICellAccessoryCustomView : UICellAccessory
-- (instancetype)initWithCustomView:(UIView *)customView placement:(UICellAccessoryPlacement)placement;
-- (instancetype)init NS_UNAVAILABLE;
-@property (nonatomic, readonly) UIView *customView;
-@property (nonatomic, readonly) UICellAccessoryPlacement placement;
-@end
-
-@interface UICellAccessoryDisclosureIndicator : UICellAccessory
-@end
-
-@interface UICellAccessoryCheckmark : UICellAccessory
-@end
-
-#pragma mark Cells
 
 @interface UICollectionViewListCell : UICollectionViewCell
 @property (nonatomic, copy) NSArray<UICellAccessory *> *accessories;
@@ -145,17 +181,45 @@ typedef NS_ENUM(NSInteger, UICellAccessoryPlacement) {
 @property (nonatomic) CGFloat indentationWidth;
 @property (nonatomic) BOOL indentsAccessories;
 - (UIListContentConfiguration *)defaultContentConfiguration;
+@property (nonatomic, readonly) UILayoutGuide *separatorLayoutGuide;
 @end
 
 @interface UICollectionViewCell (UIContentConfiguration)
 @property (nullable, nonatomic, copy) id<UIContentConfiguration> contentConfiguration;
 @property (nullable, nonatomic, copy) UIBackgroundConfiguration *backgroundConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesContentConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesBackgroundConfiguration;
+@property (nonatomic, readonly) UICellConfigurationState *configurationState;
+@property (nullable, nonatomic, copy) UICollectionViewCellConfigurationUpdateHandler configurationUpdateHandler;
+- (void)setNeedsUpdateConfiguration;
+- (void)updateConfigurationUsingState:(UICellConfigurationState *)state;
+- (UIBackgroundConfiguration *)defaultBackgroundConfiguration;
 @end
 
 @interface UITableViewCell (UIContentConfiguration)
 @property (nullable, nonatomic, copy) id<UIContentConfiguration> contentConfiguration;
 @property (nullable, nonatomic, copy) UIBackgroundConfiguration *backgroundConfiguration;
 - (UIListContentConfiguration *)defaultContentConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesContentConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesBackgroundConfiguration;
+@property (nonatomic, readonly) UICellConfigurationState *configurationState;
+@property (nullable, nonatomic, copy) UITableViewCellConfigurationUpdateHandler configurationUpdateHandler;
+- (void)setNeedsUpdateConfiguration;
+- (void)updateConfigurationUsingState:(UICellConfigurationState *)state;
+- (UIBackgroundConfiguration *)defaultBackgroundConfiguration;
+@end
+
+@interface UITableViewHeaderFooterView (UIContentConfiguration)
+@property (nullable, nonatomic, copy) id<UIContentConfiguration> contentConfiguration;
+@property (nullable, nonatomic, copy) UIBackgroundConfiguration *backgroundConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesContentConfiguration;
+@property (nonatomic) BOOL automaticallyUpdatesBackgroundConfiguration;
+@property (nonatomic, readonly) UIViewConfigurationState *configurationState;
+@property (nullable, nonatomic, copy) void (^configurationUpdateHandler)(__kindof UITableViewHeaderFooterView *view, UIViewConfigurationState *state);
+- (void)setNeedsUpdateConfiguration;
+- (void)updateConfigurationUsingState:(UIViewConfigurationState *)state;
+- (UIListContentConfiguration *)defaultContentConfiguration;
+- (UIBackgroundConfiguration *)defaultBackgroundConfiguration;
 @end
 
 NS_ASSUME_NONNULL_END

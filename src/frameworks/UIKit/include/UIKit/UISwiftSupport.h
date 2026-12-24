@@ -28,23 +28,13 @@
 #import <UIKit/UIFocus.h>
 #import <UIKit/UIAccessibilityConstants.h>
 #import <UIKit/UIPresentationAdditions.h>
+#import <UIKit/UIViewConfigurationState.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 /* The class Swift's NSDiffableDataSourceSnapshot bridges to. */
 typedef NSDiffableDataSourceSnapshot NSDiffableDataSourceSnapshotReference;
 
-
-/* The Objective-C forms of the Swift configuration states. */
-__attribute__((visibility("default")))
-@interface UICellConfigurationState : NSObject
-@property (nullable, nonatomic, strong) id darlingValue;
-@end
-
-__attribute__((visibility("default")))
-@interface UIViewConfigurationState : NSObject
-@property (nullable, nonatomic, strong) id darlingValue;
-@end
 
 /* The Objective-C form of NSDiffableDataSourceSectionSnapshot. */
 __attribute__((visibility("default")))
