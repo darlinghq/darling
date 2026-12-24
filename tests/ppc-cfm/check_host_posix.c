@@ -13,9 +13,17 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-enum { HINT = 0x50000000u, HINT_2 = 0x60000000u, RECORD_MAX = 8, RACERS = 4, RACER_VECTORS = 16384 };
+#ifdef __APPLE__
+#define TEST_LIBC "/usr/lib/libSystem.B.dylib"
+#else
+#define TEST_LIBC "libc.so.6"
+#endif
+
+enum { HINT = 0x50000000u, HINT_2 = 0x60000000u, WIN_HINT = 0x01000000u, RECORD_MAX = 8, RACERS = 4, RACER_VECTORS = 16384 };
+#define WIN_SIZE (512ULL * 1024 * 1024)
 
 static struct cfm_posix posix_state;  /* static: the atexit handler outlives main's frame */
+static int windowed;
 static struct { uint32_t tvect, arg; } calls[RECORD_MAX];
 static unsigned call_count;
 
@@ -28,9 +36,12 @@ static uint32_t fake_call(uint32_t tvect, uint32_t arg)
 	return 0x1000u + call_count++;
 }
 
-/* The permissions of the mapping that starts at address, from /proc/self/maps ("rw-p"), or "" if there is none */
+/* The permissions of the mapping covering address ("rw-p", "---p" on Linux), or "" if unmapped (or PROT_NONE on macOS). */
 static const char *perms_at(uintptr_t address, char out[8])
 {
+#ifdef __APPLE__
+	return cfm_test_region_perms(address, out);
+#else
 	FILE *f = fopen("/proc/self/maps", "r");
 	char line[512];
 
@@ -39,7 +50,7 @@ static const char *perms_at(uintptr_t address, char out[8])
 		unsigned long lo, hi;
 		char perms[8];
 
-		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 && lo == address) {
+		if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3 && lo <= address && address < hi) {
 			snprintf(out, 8, "%s", perms);
 			break;
 		}
@@ -47,6 +58,28 @@ static const char *perms_at(uintptr_t address, char out[8])
 	if (f != NULL)
 		fclose(f);
 	return out;
+#endif
+}
+
+static int is_prot_none(uintptr_t address)
+{
+#ifdef __APPLE__
+	return cfm_test_region_prot_none(address);
+#else
+	char perms[8];
+
+	return strcmp(perms_at(address, perms), "---p") == 0;
+#endif
+}
+
+static const char *expected_rwx(int is_windowed)
+{
+#if defined(__APPLE__) && defined(__arm64__)
+	return is_windowed ? "rw-p" : "rwxp";
+#else
+	(void)is_windowed;
+	return "rwxp";
+#endif
 }
 
 /* A map takes whole pages of the machine, which may be larger than the guest's 4 KiB (16 KiB on some arm64 hosts) */
@@ -60,28 +93,30 @@ static uint32_t host_pages(uint32_t length)
 static void test_map(struct cfm_host *h)
 {
 	uint8_t *a, *b, *c;
-	uint32_t aa, ba, ca;
+	uint32_t aa, ba, ca, start = windowed ? WIN_HINT : HINT;
+	const char *want_rwx = expected_rwx(windowed);
 	char perms[8];
 
 	CHECK("a map succeeds", h->map(h->ctx, CFM_PAGE_SIZE, &a, &aa));
-	CHECK("it is at the hint, and the guest address is the host address", aa == HINT && (uintptr_t)a == aa);
-	CHECK("the next map follows it", h->map(h->ctx, 2 * CFM_PAGE_SIZE, &b, &ba) && ba == HINT + host_pages(CFM_PAGE_SIZE));
+	CHECK("it is at the hint, and guest translates to host",
+		aa == start && cfm_posix_guest_to_host(&posix_state, aa) == a);
+	CHECK("the next map follows it", h->map(h->ctx, 2 * CFM_PAGE_SIZE, &b, &ba) && ba == start + host_pages(CFM_PAGE_SIZE));
 	CHECK("a region is zeroed", a[0] == 0 && a[CFM_PAGE_SIZE - 1] == 0 && b[2 * CFM_PAGE_SIZE - 1] == 0);
 	a[0] = 7;
 	CHECK("and writable", a[0] == 7);
 	CHECK("the one after that follows the two pages", h->map(h->ctx, CFM_PAGE_SIZE, &c, &ca) && ca == ba + host_pages(2 * CFM_PAGE_SIZE));
 
 	CHECK("protect read only", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ));
-	CHECK("the system says r--p", strcmp(perms_at(aa, perms), "r--p") == 0);
+	CHECK("the system says r--p", strcmp(perms_at((uintptr_t)a, perms), "r--p") == 0);
 	CHECK("protect read and execute", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_EXEC));
-	CHECK("the system says r-xp", strcmp(perms_at(aa, perms), "r-xp") == 0);
+	CHECK("the system says r-xp", strcmp(perms_at((uintptr_t)a, perms), "r-xp") == 0);
 	CHECK("protect all three", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC));
-	CHECK("the system says rwxp", strcmp(perms_at(aa, perms), "rwxp") == 0);
+	CHECK("the system reports expected RWX protection", strcmp(perms_at((uintptr_t)a, perms), want_rwx) == 0);
 	CHECK("protect read and write", h->protect(h->ctx, a, CFM_PAGE_SIZE, CFM_PROT_READ | CFM_PROT_WRITE));
-	CHECK("the system says rw-p", strcmp(perms_at(aa, perms), "rw-p") == 0);
+	CHECK("the system says rw-p", strcmp(perms_at((uintptr_t)a, perms), "rw-p") == 0);
 	CHECK("protect refuses what the system refuses", !h->protect(h->ctx, (uint8_t *)1, CFM_PAGE_SIZE, CFM_PROT_READ));
 	h->unmap(h->ctx, c, CFM_PAGE_SIZE);
-	CHECK("unmap releases the last region and reclaims its hint", strcmp(perms_at(ca, perms), "") == 0
+	CHECK("unmap releases the last region and reclaims its hint", strcmp(perms_at((uintptr_t)c, perms), "") == 0
 		&& h->map(h->ctx, CFM_PAGE_SIZE, &c, &aa) && aa == ca);
 }
 
@@ -114,18 +149,18 @@ static void test_map_refusals(void)
 static void test_libraries(struct cfm_host *h)
 {
 	uint32_t address, want;
-	void *self = dlopen("libc.so.6", RTLD_NOW), *sym = dlsym(self, "getpid");
+	void *self = dlopen(TEST_LIBC, RTLD_NOW), *sym = self != NULL ? dlsym(self, "getpid") : NULL;
 
-	CHECK("a library that exists opens", h->open_library(h->ctx, "libc.so.6"));
+	CHECK("a library that exists opens", h->open_library(h->ctx, TEST_LIBC));
 	CHECK("a path that does not exist does not", !h->open_library(h->ctx, "/nonexistent/libnothing.dylib"));
 	CHECK("and the host says why, in the loader's words, naming the path", h->library_error != NULL
 		&& h->library_error(h->ctx) != NULL && strstr(h->library_error(h->ctx), "/nonexistent/libnothing.dylib") != NULL);
 	CHECK("a symbol of a library that did not open is not found", !h->lookup(h->ctx, "/nonexistent/libnothing.dylib", "getpid", &address));
-	CHECK("a symbol the library lacks is not found", !h->lookup(h->ctx, "libc.so.6", "no_such_symbol_in_libc", &address));
-	if (cfm_posix_guest_address(sym, &want))
-		CHECK("a symbol is found at its address", h->lookup(h->ctx, "libc.so.6", "getpid", &address) && address == want);
+	CHECK("a symbol the library lacks is not found", !h->lookup(h->ctx, TEST_LIBC, "no_such_symbol_in_libc", &address));
+	if (sym != NULL && cfm_posix_host_to_guest(&posix_state, sym, &want))
+		CHECK("a symbol is found at its address", h->lookup(h->ctx, TEST_LIBC, "getpid", &address) && address == want);
 	else
-		CHECK("a symbol above 4 GiB is not a guest address", !h->lookup(h->ctx, "libc.so.6", "getpid", &address));
+		CHECK("a symbol outside guest memory is not a guest address", !h->lookup(h->ctx, TEST_LIBC, "getpid", &address));
 	CHECK("an address that fits is taken", cfm_posix_guest_address((void *)(uintptr_t)0xFFFFFFFFu, &address) && address == 0xFFFFFFFFu);
 	if (sizeof(void *) >= 8)
 		CHECK("one that does not is refused", !cfm_posix_guest_address((void *)((uintptr_t)1 << 32), &address));
@@ -138,7 +173,8 @@ static void test_tvects(struct cfm_host *h)
 	int ok = 1;
 
 	for (i = 0; i < 600; i++) {
-		ok &= h->alloc_tvect(h->ctx, &host, &address) && address % 8 == 0 && (uintptr_t)host == address;
+		ok &= h->alloc_tvect(h->ctx, &host, &address) && address % 8 == 0
+			&& cfm_posix_guest_to_host(&posix_state, address) == host;
 		if (i % (CFM_PAGE_SIZE / 8) != 0)
 			ok &= address == previous + 8;  /* a page holds 512 vectors, one after the other */
 		else
@@ -233,7 +269,7 @@ static void test_call_and_flush(struct cfm_host *h)
 
 static uint32_t guest_word(uint32_t address, unsigned i)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)address + 4 * i;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, address) + 4 * i;
 
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
@@ -265,7 +301,9 @@ static void test_bridge(struct cfm_host *h)
 		CHECK("the gate runs routines in the environment it was given", cfm_gate_run(cfm_bridge_index(
 			cfm_bridge_find("InterfaceLib", "InitFonts")), args, &result) == NULL && result == 7);
 	}
-	CHECK("and the page is readable, writable and executable", strcmp(perms_at(entry, perms), "rwxp") == 0);
+	const char *want_gate = expected_rwx(windowed);
+	CHECK("and the gate page has expected protection",
+		strcmp(perms_at((uintptr_t)cfm_posix_guest_to_host(&posix_state, entry), perms), want_gate) == 0);
 }
 
 /* The host's Resource Manager is the one in the CarbonCore image: a build machine has none of Darling's images, so it
@@ -287,13 +325,80 @@ static void test_resources(const struct cfm_host *h)
 		&& strcmp(err, "FSPathMakeRef is not in CarbonCore") == 0);
 }
 
+static void test_window_mode(void)
+{
+	static struct cfm_posix wp;
+	struct cfm_host wh;
+	uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), ga = 0, gb = 0, tv = 0;
+	uint8_t *ha = NULL, *hb = NULL, *htv = NULL;
+	uint64_t wsize = 16ULL * 1024 * 1024;
+	const char *want_rwx = expected_rwx(1);
+	char perms[8];
+
+	CHECK("window init rejects NULL state or host",
+		!cfm_posix_init_window(NULL, wsize, 0, fake_call, &wh)
+		&& !cfm_posix_init_window(&wp, wsize, 0, fake_call, NULL));
+	CHECK("window init rejects size 0", !cfm_posix_init_window(&wp, 0, 0, fake_call, &wh));
+	CHECK("window init rejects size > 4 GiB", !cfm_posix_init_window(&wp, (uint64_t)UINT32_MAX + 2, 0, fake_call, &wh));
+	CHECK("window init rejects unaligned hint", !cfm_posix_init_window(&wp, wsize, 1, fake_call, &wh));
+	CHECK("window init rejects hint == window_size", !cfm_posix_init_window(&wp, wsize, (uint32_t)wsize, fake_call, &wh));
+	CHECK("window init rejects hint 0 on single-page window", !cfm_posix_init_window(&wp, page, 0, fake_call, &wh));
+	if (!cfm_posix_init_window(&wp, wsize, 0, fake_call, &wh)) {
+		CHECK("window init succeeds", 0);
+		return;
+	}
+	CHECK("window init succeeds", 1);
+	CHECK("window map with hint 0 starts at page, not 0",
+		wh.map(wh.ctx, page, &ha, &ga) && ga == page && ha == (uint8_t *)(wp.guest_base + page));
+	CHECK("host_to_guest round-trips inside window and boundaries",
+		cfm_posix_host_to_guest(&wp, ha, &gb) && gb == ga
+		&& cfm_posix_host_to_guest(&wp, (void *)wp.guest_base, &gb) && gb == 0
+		&& cfm_posix_host_to_guest(&wp, (void *)(wp.guest_base + (uintptr_t)wsize - 1), &gb) && gb == (uint32_t)wsize - 1);
+	CHECK("host_to_guest rejects pointers outside window",
+		!cfm_posix_host_to_guest(&wp, NULL, &gb)
+		&& !cfm_posix_host_to_guest(&wp, (void *)(wp.guest_base - 1), &gb)
+		&& !cfm_posix_host_to_guest(&wp, (void *)(wp.guest_base + (uintptr_t)wsize), &gb));
+	CHECK("guest_to_host translates boundaries and rejects >= window_size",
+		cfm_posix_guest_to_host(&wp, 0) == (uint8_t *)wp.guest_base
+		&& cfm_posix_guest_to_host(&wp, (uint32_t)wsize - 1) == (uint8_t *)(wp.guest_base + (uintptr_t)wsize - 1)
+		&& cfm_posix_guest_to_host(&wp, (uint32_t)wsize) == NULL);
+	CHECK("window protect sets r--p, r-xp, expected RWX, and rw-p",
+		wh.protect(wh.ctx, ha, page, CFM_PROT_READ) && strcmp(perms_at((uintptr_t)ha, perms), "r--p") == 0
+		&& wh.protect(wh.ctx, ha, page, CFM_PROT_READ | CFM_PROT_EXEC) && strcmp(perms_at((uintptr_t)ha, perms), "r-xp") == 0
+		&& wh.protect(wh.ctx, ha, page, CFM_PROT_READ | CFM_PROT_WRITE | CFM_PROT_EXEC) && strcmp(perms_at((uintptr_t)ha, perms), want_rwx) == 0
+		&& wh.protect(wh.ctx, ha, page, CFM_PROT_READ | CFM_PROT_WRITE) && strcmp(perms_at((uintptr_t)ha, perms), "rw-p") == 0);
+	CHECK("window lookup rejects host dlsym outside window",
+		wh.open_library(wh.ctx, TEST_LIBC) && !wh.lookup(wh.ctx, TEST_LIBC, "getpid", &gb));
+	CHECK("length 0 map fails", !wh.map(wh.ctx, 0, &hb, &gb));
+	CHECK("map past window_size fails", !wh.map(wh.ctx, (uint32_t)wsize, &hb, &gb));
+	wh.unmap(wh.ctx, (uint8_t *)wp.guest_base, 2 * page);
+	CHECK("unmap of guest page 0 is ignored even when spanning mapped page",
+		wp.next == 2 * page && strcmp(perms_at((uintptr_t)ha, perms), "rw-p") == 0);
+	wh.unmap(wh.ctx, ha, page);
+	CHECK("window unmap restores PROT_NONE (not munmap) and reclaims hint",
+		is_prot_none((uintptr_t)ha) && wp.next == page);
+	CHECK("window alloc_tvect returns aligned vector reusing reclaimed page",
+		wh.alloc_tvect(wh.ctx, &htv, &tv) && tv == page && tv % 8 == 0 && cfm_posix_guest_to_host(&wp, tv) == htv);
+	cfm_posix_destroy_window(&wp);
+	CHECK("destroy clears window and next", wp.window_size == 0 && wp.guest_base == 0 && wp.next == 0);
+	cfm_posix_destroy_window(&wp);  /* double-destroy must be a safe no-op */
+}
+
 int main(void)
 {
 	struct cfm_host h;
 
-	if (!cfm_test_has_low_space(HINT))
-		return 77;
-	cfm_posix_init(&posix_state, HINT, fake_call, &h);
+	if (cfm_test_probe_low_space(HINT)) {
+		cfm_posix_init(&posix_state, HINT, fake_call, &h);
+	} else {
+		windowed = 1;
+		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, fake_call, &h)) {
+			CHECK("windowed host init succeeds", 0);
+			printf("FAIL: %d checks, %d failures\n", checks, failures);
+			return 1;
+		}
+		CHECK("windowed host init succeeds", 1);
+	}
 	test_map(&h);
 	test_libraries(&h);
 	test_tvects(&h);
@@ -302,7 +407,11 @@ int main(void)
 	test_call_and_flush(&h);
 	test_bridge(&h);
 	test_resources(&h);
-	test_map_refusals();
+	if (!windowed)
+		test_map_refusals();
+	else
+		cfm_posix_destroy_window(&posix_state);
+	test_window_mode();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
