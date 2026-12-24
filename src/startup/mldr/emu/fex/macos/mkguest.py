@@ -30,7 +30,7 @@ dwords, low first; success returns eax (and edx for a 64-bit result), error sets
 eax. Numbers fex_host knows: exit 1, write 4, lseek 199. The image has text at 0x1000 (code at +0x200, message
 at +0x400) and a 4 KiB data segment at 0x2000 (0x100 file bytes, rest bss). i386 modes: hello, hello_mut, exit3,
 dec32 (a 0x48 byte is `dec eax`, not REX), badfd and lseek_badfd (fd 99: EBADF, exit 9), write_fd3 and lseek_fd3 (fd 3, which fex_host refuses even when open), data (store and load in the data segment), lseek (64-bit
-argument pair and result), badsys, sysenter (0F 34, which FEXCore does not translate), ud2, loop, fault_hole,
+argument pair and result), badsys, sysenter (0F 34, translated in i386 via ecx/edx and #UD in x86_64), ud2, loop, fault_hole,
 fault_peel, fault_below, fault_wrap_big and fault_wrap_sib (loads past either end of the window), push_wrap (esp 0 then push), write_far,
 write_huge, write_hole, write_hole4k (wild buffers), stack_wild and stack_hole (wild esp at the syscall), exit256, exit70.
 x86_64 Mach-O modes: hello.
@@ -128,6 +128,8 @@ def build(mode):
     elif mode == "escape_rep_stos_overrun":
         code = (b"\x48\xBF" + struct.pack("<Q", 0x0FFFFFFFF0) + b"\xB9" + struct.pack("<I", 0x1000)
                 + mov_eax(0xAA) + b"\xF3\xAA" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "sysenter_ud":
+        code = b"\x0F\x34"
     elif mode == "fault_hole":
         code = mov_eax(0x300000) + b"\x8B\x18"                                      # mov eax, imm32; mov ebx,[rax]
     else:
@@ -197,6 +199,34 @@ def i386_lseek_code(msg_addr, msg_len):
                 ("l", "f41"), i386_exit(41), ("l", "f42"), i386_exit(42), ("l", "f43"), i386_exit(43)])
 
 
+SYSENTER_INLINE = b"\xE8\x02\x00\x00\x00\xEB\x07\x5A\x89\xE1\x0F\x34\x0F\x0B"
+# Poisons esp to unmapped 0x300000 after saving it in ecx: proves HandleSyscall32 reads args from ecx and restores esp.
+SYSENTER_ESP_CLOBBER = b"\xE8\x02\x00\x00\x00\xEB\x0C\x5A\x89\xE1\xBC\x00\x00\x30\x00\x0F\x34\x0F\x0B"
+# Sets ecx to unmapped 0x300000 while keeping valid edx return address: proves EFAULT returns cleanly to edx.
+SYSENTER_HOLE = b"\xE8\x02\x00\x00\x00\xEB\x0A\x5A\xB9\x00\x00\x30\x00\x0F\x34\x0F\x0B"
+
+
+def i386_sysenter_write(fd, buf, n, trap=SYSENTER_INLINE):
+    return push32(n) + push32(buf) + push32(fd) + PUSH_EAX + mov_eax(BSD_WRITE) + trap
+
+
+def i386_sysenter_exit(status, trap=SYSENTER_INLINE):
+    return push32(status) + PUSH_EAX + mov_eax(BSD_EXIT) + trap
+
+
+def i386_sysenter_lseek(lo, hi, whence, fd=1):
+    return push32(whence) + push32(hi) + push32(lo) + push8(fd) + PUSH_EAX + mov_eax(BSD_LSEEK) + SYSENTER_INLINE
+
+
+def i386_sysenter_lseek_code(msg_addr, msg_len):
+    add20, cmp_eax, cmp_edx = b"\x83\xC4\x14", lambda v: b"\x83\xF8" + bytes([v]), lambda v: b"\x83\xFA" + bytes([v])
+    return asm([i386_sysenter_write(1, msg_addr, msg_len), b"\x83\xC4\x10",
+                i386_sysenter_lseek(3, 1, 0), ("j", 0x72, "f43"), add20, cmp_eax(3), ("j", 0x75, "f41"), cmp_edx(1), ("j", 0x75, "f41"),
+                i386_sysenter_lseek(0xFFFFFFFE, 0xFFFFFFFF, 1), ("j", 0x72, "f43"), add20, cmp_eax(1), ("j", 0x75, "f42"), cmp_edx(1),
+                ("j", 0x75, "f42"), i386_sysenter_exit(0),
+                ("l", "f41"), i386_exit(41), ("l", "f42"), i386_exit(42), ("l", "f43"), i386_exit(43)])
+
+
 def i386_code(mode, msg):
     msg_addr, n = I386_BASE + MSG_OFF, len(msg)
     mov_esp = lambda v: b"\xBC" + struct.pack("<I", v)
@@ -214,7 +244,23 @@ def i386_code(mode, msg):
     if mode == "badfd": return i386_write(99, msg_addr, n) + i386_exit_with_errno()
     if mode == "lseek_badfd": return i386_lseek(0, 0, 0, 99) + i386_exit_with_errno()
     if mode == "badsys": return mov_eax(0xFFF) + INT80 + i386_exit_with_errno()
-    if mode == "sysenter": return mov_eax(BSD_EXIT) + b"\x0F\x34"
+    if mode == "sysenter":
+        return i386_sysenter_write(1, msg_addr, n) + b"\x83\xC4\x10" + i386_sysenter_exit(0)
+    if mode == "sysenter_esp_clobber":
+        return (i386_sysenter_write(1, msg_addr, n, SYSENTER_ESP_CLOBBER) + b"\x83\xC4\x10"
+                + i386_sysenter_exit(0, SYSENTER_ESP_CLOBBER))
+    if mode == "sysenter_err":
+        return i386_sysenter_write(99, msg_addr, n) + i386_exit_with_errno()
+    if mode == "sysenter_lseek":
+        return i386_sysenter_lseek_code(msg_addr, n)
+    if mode == "sysenter_stack_hole":
+        # Verify CF=1 (44 if clear) and esp==ecx (45 if mismatch) before restoring a valid stack and exiting EFAULT (14).
+        return asm([mov_eax(BSD_WRITE), SYSENTER_HOLE,
+                    ("j", 0x72, "cf_ok"), mov_eax(44), ("j", 0xEB, "done"),
+                    ("l", "cf_ok"), b"\x39\xCC", ("j", 0x74, "done"), mov_eax(45),
+                    ("l", "done"), mov_esp(STACK_TOP32 - 0x1000), PUSH_EAX, PUSH_EAX, mov_eax(BSD_EXIT), INT80])
+    if mode == "sysenter_stack_wild":
+        return b"\xB9" + struct.pack("<I", 0xFFFFFFFC) + mov_eax(BSD_WRITE) + b"\x0F\x34"
     if mode == "ud2": return b"\x0F\x0B"
     if mode == "loop": return b"\xEB\xFE"
     if mode == "fault_hole": return mov_eax(0x300000) + b"\x8B\x18"
