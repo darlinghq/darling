@@ -59,6 +59,7 @@ endif()
 # MetalKit is in the gui-cluster unit and its overlay imports ModelIO, which is in fw-ModelIO.
 if (COMPONENT_dev_gui_common AND COMPONENT_gui_stubs AND NOT "gui-cluster" IN_LIST DARLING_SKIP_UNITS
 		AND NOT "fw-ModelIO" IN_LIST DARLING_SKIP_UNITS)
+	darling_swift_sdk_overlay(Metal)
 	darling_swift_sdk_overlay(MetalKit)
 endif()
 
