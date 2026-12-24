@@ -197,7 +197,9 @@ static int CheckViews(UINib *nib, BOOL full)
     CHECK(!scroll.bounces && scroll.pagingEnabled && !scroll.showsHorizontalScrollIndicator);
     CHECK(scroll.minimumZoomScale == 0.5 && scroll.maximumZoomScale == 4);
     CHECK(pages.numberOfPages == 4 && pages.currentPage == 2);
-    CHECK(date.datePickerMode == UIDatePickerModeDate && date.minuteInterval == 5);
+    /* ibtool 27.3 writes UIMinuteInterval 0 for this picker, which macOS 27.3 reads as the default interval of one
+     * minute (checked by loading Views.nib there). */
+    CHECK(date.datePickerMode == UIDatePickerModeDate && date.minuteInterval == 1);
 
     /* Geometry and constraints. */
     CHECK(CGRectEqualToRect(sw.frame, CGRectMake(20, 120, 51, 31)));
