@@ -32,55 +32,6 @@
 
 @end
 
-@interface DarlingUIBarActionTarget : NSObject {
-	@public
-	UIAction *_action;
-	__unsafe_unretained UIBarButtonItem *_item;
-}
-@end
-
-@implementation DarlingUIBarActionTarget
-- (void)fire
-{
-	[_action performWithSender:_item target:nil];
-}
-@end
-
-static const char barActionKey, barMenuKey;
-
-@implementation UIBarButtonItem (UIBarButtonItemActions)
-
-- (UIAction *)primaryAction
-{
-	DarlingUIBarActionTarget *trampoline = objc_getAssociatedObject(self, &barActionKey);
-	return trampoline != nil ? trampoline->_action : nil;
-}
-
-- (void)setPrimaryAction:(UIAction *)action
-{
-	DarlingUIBarActionTarget *trampoline = nil;
-	if (action != nil) {
-		trampoline = [[DarlingUIBarActionTarget alloc] init];
-		trampoline->_action = [action copy];
-		trampoline->_item = self;
-	}
-	objc_setAssociatedObject(self, &barActionKey, trampoline, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-	self.target = trampoline;
-	self.action = trampoline != nil ? @selector(fire) : NULL;
-}
-
-- (UIMenu *)menu
-{
-	return objc_getAssociatedObject(self, &barMenuKey);
-}
-
-- (void)setMenu:(UIMenu *)menu
-{
-	objc_setAssociatedObject(self, &barMenuKey, menu, OBJC_ASSOCIATION_COPY_NONATOMIC);
-}
-
-@end
-
 @implementation UIView (UIViewFocusEnvironment)
 
 - (id<UIFocusEnvironment>)parentFocusEnvironment
