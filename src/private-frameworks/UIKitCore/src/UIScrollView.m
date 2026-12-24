@@ -34,6 +34,8 @@ static const NSTimeInterval momentumWait = 0.1;
 static const CGFloat refreshHeight = 44;
 
 @implementation UIScrollView {
+	UILayoutGuide *_contentGuide, *_frameGuide;
+	NSLayoutConstraint *_frameGuideLeading, *_frameGuideTop;
 	CGSize _contentSize;
 	UIEdgeInsets _contentInset;
 	__weak id<UIScrollViewDelegate> _delegate;
@@ -176,6 +178,9 @@ static const CGFloat refreshHeight = 44;
 - (void)_didScroll
 {
 	[self _layoutIndicators];
+	/* The frame guide stays with the visible part of the content. */
+	[_frameGuideLeading setConstant:[self bounds].origin.x];
+	[_frameGuideTop setConstant:[self bounds].origin.y];
 	[self setNeedsLayout];
 	if ([_delegate respondsToSelector:@selector(scrollViewDidScroll:)])
 		[_delegate scrollViewDidScroll:self];
@@ -338,11 +343,50 @@ static const CGFloat refreshHeight = 44;
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
+	/* Constraints on the content guide give the size of the content. */
+	CGSize content = [_contentGuide layoutFrame].size;
+	if (content.width > 0 || content.height > 0)
+		[self setContentSize:content];
 	if (_refreshControl != nil) {
 		CGRect bounds = [self bounds];
 		[_refreshControl setFrame:CGRectMake(bounds.origin.x, -refreshHeight, bounds.size.width, refreshHeight)];
 	}
 	[self _layoutIndicators];
+}
+
+#pragma mark - Layout guides
+
+- (UILayoutGuide *)contentLayoutGuide
+{
+	if (_contentGuide == nil) {
+		_contentGuide = [[UILayoutGuide alloc] init];
+		[_contentGuide setIdentifier:@"UIScrollViewContentLayoutGuide"];
+		[self addLayoutGuide:_contentGuide];
+		[NSLayoutConstraint activateConstraints:@[
+			[[_contentGuide leftAnchor] constraintEqualToAnchor:[self leftAnchor]],
+			[[_contentGuide topAnchor] constraintEqualToAnchor:[self topAnchor]],
+		]];
+	}
+	return _contentGuide;
+}
+
+- (UILayoutGuide *)frameLayoutGuide
+{
+	if (_frameGuide == nil) {
+		_frameGuide = [[UILayoutGuide alloc] init];
+		[_frameGuide setIdentifier:@"UIScrollViewFrameLayoutGuide"];
+		[self addLayoutGuide:_frameGuide];
+		_frameGuideLeading = [[_frameGuide leftAnchor] constraintEqualToAnchor:[self leftAnchor]
+		                                                             constant:[self bounds].origin.x];
+		_frameGuideTop = [[_frameGuide topAnchor] constraintEqualToAnchor:[self topAnchor]
+		                                                         constant:[self bounds].origin.y];
+		[NSLayoutConstraint activateConstraints:@[
+			_frameGuideLeading, _frameGuideTop,
+			[[_frameGuide widthAnchor] constraintEqualToAnchor:[self widthAnchor]],
+			[[_frameGuide heightAnchor] constraintEqualToAnchor:[self heightAnchor]],
+		]];
+	}
+	return _frameGuide;
 }
 
 #pragma mark - Refresh control
