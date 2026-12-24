@@ -15,9 +15,11 @@
 
 #include "fixture.h"
 
-enum { HINT = 0x50000000u, HINT_STEP = 0x01000000u, RECORD_MAX = 8 };
+enum { HINT = 0x50000000u, HINT_STEP = 0x01000000u, WIN_HINT = 0x00100000u, RECORD_MAX = 8 };
+#define WIN_SIZE (64ULL * 1024 * 1024)
 
 static struct cfm_posix posix_state;
+static int windowed;
 static struct { uint32_t tvect, arg; } calls[RECORD_MAX];
 static uint32_t results[RECORD_MAX];  /* what the fake call returns, per call */
 static unsigned call_count;
@@ -121,8 +123,17 @@ static void new_host(struct cfm_host *h)
 {
 	static uintptr_t hint = HINT;
 
-	cfm_posix_init(&posix_state, hint, fake_call, h);
-	hint += HINT_STEP;
+	if (windowed) {
+		cfm_posix_destroy_window(&posix_state);
+		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, fake_call, h)) {
+			CHECK("windowed host init succeeds", 0);
+			exit(1);
+		}
+		CHECK("windowed host init succeeds", 1);
+	} else {
+		cfm_posix_init(&posix_state, hint, fake_call, h);
+		hint += HINT_STEP;
+	}
 	h->open_library = fake_open;
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
@@ -319,7 +330,7 @@ static void test_system_resources(void)
 /* The Pascal string at a guest address, read from the memory the launcher mapped: the guest address is the host address */
 static const uint8_t *guest(uint32_t address)
 {
-	return (const uint8_t *)(uintptr_t)address;
+	return cfm_posix_guest_to_host(&posix_state, address);
 }
 
 static uint32_t be32(const uint8_t *p)
@@ -451,8 +462,8 @@ static void test_classic_handoff(void)
 
 int main(void)
 {
-	if (!cfm_test_has_low_space(HINT))
-		return 77;
+	if (!cfm_test_probe_low_space(HINT))
+		windowed = 1;
 	tmp_init("cfm_main");
 	test_command_line();
 	test_bad_files();
@@ -462,6 +473,7 @@ int main(void)
 	test_lifecycle();
 	test_fragment_refusals();
 	test_classic_handoff();
+	cfm_posix_destroy_window(&posix_state);
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

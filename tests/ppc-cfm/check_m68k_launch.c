@@ -21,7 +21,7 @@ static uint32_t be32(const uint8_t *p)
 
 static uint32_t read32(uint32_t guest)
 {
-	return be32((const uint8_t *)(uintptr_t)guest);
+	return be32(cfm_posix_guest_to_host(&posix_state, guest));
 }
 
 static uint32_t unused_call(uint32_t tvect, uint32_t arg)
@@ -244,14 +244,18 @@ int main(void)
 			break;
 	}
 	if (h == sizeof hints / sizeof hints[0]) {
-		printf("SKIP: no low addresses to map the guest at\n");
-		return 77;
+		if (!cfm_posix_init_window(&posix_state, 64ULL * 1024 * 1024, 0x00100000u, unused_call, &host)) {
+			printf("SKIP: no low addresses or guest window to map the guest at\n");
+			return 77;
+		}
+	} else {
+		cfm_posix_init(&posix_state, hints[h] + 0x100000, unused_call, &host);
 	}
-	cfm_posix_init(&posix_state, hints[h] + 0x100000, unused_call, &host);
 	test_arch_rules();
 	test_application();
 	test_library();
 	test_placement();
+	cfm_posix_destroy_window(&posix_state);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
