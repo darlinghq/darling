@@ -552,8 +552,6 @@ short GetSysDirection(void)
 	return direction;
 }
 
-#endif
-
 // The International Utilities calls about the resources (Inside Macintosh: Text, "International Resources"): GetIntlResource keeps no
 // cache of its own, so ClearIntlResourceCache has nothing to clear; a table that is not there is a NIL handle with offset and length 0.
 void ClearIntlResourceCache(void)
@@ -580,3 +578,5 @@ Boolean IsMetric(void)
 
 	return itl0 && *itl0 && GetHandleSize(itl0) >= kItl0Size && (*itl0)[kMetricSys] != 0;
 }
+
+#endif
