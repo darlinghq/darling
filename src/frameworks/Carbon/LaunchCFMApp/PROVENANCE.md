@@ -30,6 +30,10 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   container data of the QueryCSV PowerPC build (`pefimports`, #3204): `__setjmp` and `longjmp` are class 2,
   `__C_phase` and `__target_for_exit` class 1. No binary's code was read, StdCLib's included. Apple's open
   Libc (rung 1) has a PowerPC `setjmp` of its own, for Darwin's jmp_buf; it was not used here.
+- `cfm_stdclib.c` (`__p_CType`, GUESS S9): no public document describes it either. An application imports it as data
+  (`pefimports`); its own code (a third-party program, inspected for diagnosis only) reads a pointer from it and tests bits
+  0x08 and 0x20 of the byte at the character's index. The table's classes are ISO C 7.4; its bit values are the widely published
+  System V <ctype.h> layout, which those two tests agree with (inference). StdCLib and Apple's headers for it were not read.
 - `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
   (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
   record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
