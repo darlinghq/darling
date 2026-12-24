@@ -4,7 +4,6 @@
 #include "ppc_mach.h"
 #include <stdio.h>
 #include <string.h>
-#include <sys/mman.h>
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -25,16 +24,8 @@ static int check(int ok, const char *what)
 int main(void)
 {
 	enum { WIN_SZ = 0x100000, DATA_AT = 0x10000, MMAP_LO = 0x20000, MMAP_HI = 0x80000 };
-	long gr = GMEM_EADDRNOTAVAIL;
-	uint8_t *win = NULL;
-	for (int attempt = 0; attempt < 8 && gr == GMEM_EADDRNOTAVAIL; attempt++) {
-		uint8_t *raw = mmap(NULL, 3 * WIN_SZ, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-		if (raw == MAP_FAILED) { fprintf(stderr, "FAIL: mmap win\n"); return 2; }
-		win = raw + WIN_SZ;
-		if (munmap(win, WIN_SZ) != 0) { fprintf(stderr, "FAIL: munmap win\n"); return 2; }
-		gr = gmem_init((uint64_t)win, WIN_SZ);
-		if (gr == GMEM_EADDRNOTAVAIL) { munmap(raw, WIN_SZ); munmap(win + WIN_SZ, WIN_SZ); }
-	}
+	uint8_t *win = (uint8_t *)0x10000000000ULL;
+	long gr = gmem_init((uint64_t)win, WIN_SZ);
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_init %ld\n", gr); return 2; }
 	gr = gmem_map((uint64_t)(win + DATA_AT), 0x4000, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_map %ld\n", gr); return 2; }
