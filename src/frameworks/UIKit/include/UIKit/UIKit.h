@@ -97,6 +97,20 @@
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
 #import <UIKit/UITableView.h>
 #import <UIKit/UICollectionView.h>
+#import <UIKit/UIDocument.h>
+#import <UIKit/UIDocumentPicker.h>
+#import <UIKit/UIActivity.h>
+#import <UIKit/UIDocumentBrowserViewController.h>
+#import <UIKit/UIDocumentInteractionController.h>
+#import <UIKit/UIPrinting.h>
+#import <UIKit/UIGraphicsPDFRenderer.h>
+#import <UIKit/UIImagePickerController.h>
+#import <UIKit/UIPickerControllers.h>
+#import <UIKit/UISearchController.h>
+#import <UIKit/UISystemControllers.h>
+#import <UIKit/UIDocumentAdditions.h>
+#import <UIKit/UIDocumentBrowserAction.h>
+#import <UIKit/UIDocumentLegacy.h>
 
 /* Input, menus and interactions. */
 #import <UIKit/UIGestureRecognizer.h>
@@ -171,17 +185,6 @@
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
 #import <UIKit/UIViewLayoutRegion.h>
-#import <UIKit/UIDocument.h>
-#import <UIKit/UIDocumentPicker.h>
-#import <UIKit/UIActivity.h>
-#import <UIKit/UIDocumentBrowserViewController.h>
-#import <UIKit/UIDocumentInteractionController.h>
-#import <UIKit/UIPrinting.h>
-#import <UIKit/UIGraphicsPDFRenderer.h>
-#import <UIKit/UIImagePickerController.h>
-#import <UIKit/UIPickerControllers.h>
-#import <UIKit/UISearchController.h>
-#import <UIKit/UISystemControllers.h>
 #import <UIKit/UINibDeclarations.h>
 #import <UIKit/UINibLoading.h>
 #import <UIKit/UINib.h>
@@ -242,7 +245,6 @@
 #import <UIKit/UIButtonConfiguration.h>
 #import <UIKit/UIContentUnavailable.h>
 #import <UIKit/UIVisualExtras.h>
-#import <UIKit/UIDocumentAdditions.h>
 
 /* Input, menus and interactions. */
 

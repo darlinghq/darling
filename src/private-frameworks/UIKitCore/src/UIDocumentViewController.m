@@ -21,6 +21,10 @@
 #import "UIKitPrivate.h"
 #import <objc/runtime.h>
 
+@interface UIDocumentViewController (UIDocumentLaunchPrivate)
+- (void)_updateLaunchView;
+@end
+
 @implementation UIDocumentViewController {
 	UIDocument *_document;
 	BOOL _opened;
@@ -41,6 +45,7 @@
 		return;
 	_document = document;
 	_opened = NO;
+	[self _updateLaunchView];
 	if ([self viewIfLoaded] != nil && [[self viewIfLoaded] window] != nil)
 		[self openDocumentWithCompletionHandler:nil];
 }
@@ -67,6 +72,7 @@
 - (void)viewWillAppear:(BOOL)animated
 {
 	[super viewWillAppear:animated];
+	[self _updateLaunchView];
 	if (!_opened)
 		[self openDocumentWithCompletionHandler:nil];
 }

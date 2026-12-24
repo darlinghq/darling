@@ -208,6 +208,8 @@ add_framework(UIKitCore
         src/UIFindInteraction.m
         src/UITextExtras.m
         src/UIDocumentAdditions.m
+        src/UIDocumentMenuViewController.m
+        src/UIDocumentLaunch.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
