@@ -569,6 +569,11 @@ class CallbackTable(unittest.TestCase):
                                 '{ "atexit", 0x1u },', '{ "qsort", 0x8u },'])
         self.assertTrue(text.startswith("/* SPDX-License-Identifier: GPL-3.0-only */"))
 
+    def test_an_objective_c_property_behind_a_macro_is_not_a_function(self):
+        ix = index("typedef void (*getter)(void);\nNS_ASSUME_NONNULL_BEGIN\n"
+                   "@property (nonatomic, readonly, getter=isOn) BOOL on;\nvoid Real(getter g);\n")
+        self.assertEqual(re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M), ["Real"])
+
     def test_the_rows_are_in_byte_order_for_the_search_in_c(self):
         ix = index("void Zeta(void (*f)(void));\nvoid alpha(void (*f)(void));\nvoid Alpha(void (*f)(void));\n")
         self.assertEqual(re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M), ["Alpha", "Zeta", "alpha"])
