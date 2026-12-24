@@ -3315,14 +3315,17 @@ typedef EGLBoolean (*cgl_query_modifiers_proc)(EGLDisplay display, EGLint format
 static cgl_query_modifiers_proc p_eglQueryDmaBufModifiersEXT;
 
 // GPU copies between textures. Looked up rather than linked, as the host GL
-// library need not export them.
+// library need not export them. Their arguments after the eighth are laid
+// out for the host (GL_STACK_S and GL_STACK_U, see gl_exports.h).
 typedef void (*cgl_copy_image_proc)(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX,
                                     GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget,
-                                    GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ,
-                                    GLsizei width, GLsizei height, GLsizei depth);
+                                    GL_STACK_S(GLint) dstLevel, GL_STACK_S(GLint) dstX,
+                                    GL_STACK_S(GLint) dstY, GL_STACK_S(GLint) dstZ,
+                                    GL_STACK_S(GLsizei) width, GL_STACK_S(GLsizei) height,
+                                    GL_STACK_S(GLsizei) depth);
 typedef void (*cgl_blit_framebuffer_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
                                           GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
-                                          GLbitfield mask, GLenum filter);
+                                          GL_STACK_U(GLbitfield) mask, GL_STACK_U(GLenum) filter);
 typedef const GLubyte *(*cgl_get_stringi_proc)(GLenum name, GLuint index);
 static cgl_copy_image_proc p_glCopyImageSubData;
 static cgl_blit_framebuffer_proc p_glBlitFramebuffer;

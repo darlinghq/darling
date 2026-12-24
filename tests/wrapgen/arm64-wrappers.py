@@ -23,10 +23,12 @@
 #   libSystem has set _elfcalls;
 # - the shared trampoline path saves the full q0-q7 vector argument registers
 #   while it resolves the symbol;
-# - glTexSubImage3D and its three siblings get an adapter that moves their
-#   trailing stack arguments from the Darwin arm64 layout (packed: 0, 4, 8) to
-#   the AAPCS64 layout of the Linux library (8-byte slots: 0, 8, 16), and no
-#   other symbol gets one;
+# - for an AArch64 library, glTexSubImage3D and its three siblings get an
+#   adapter that moves their trailing stack arguments from the Darwin arm64
+#   layout (packed: 0, 4, 8) to the AAPCS64 layout of the Linux library (8-byte
+#   slots: 0, 8, 16), and no other symbol gets one; for an x86_64 library, which
+#   arm64 code reaches through mldr's bridge (it takes the Darwin layout), none
+#   gets one;
 # - the generated source compiles for arm64 and x86_64 Darwin.
 #
 # On an arm64 host (Linux or macOS) the generated trampoline and adapters are
@@ -72,7 +74,13 @@ def asm_literals(source):
     return [json.loads(m) for m in re.findall(r'__asm__\(("(?:[^"\\]|\\.)*")\);', source)]
 
 
-def structural_checks(source):
+def elf_is_aarch64(path):
+    with open(path, "rb") as f:
+        header = f.read(20)
+    return header[:4] == b"\x7fELF" and int.from_bytes(header[18:20], "little") == 183  # EM_AARCH64
+
+
+def structural_checks(source, aarch64):
     check("sub sp, sp, #208" in source, "trampoline frame holds x0-x8 and q0-q7")
     for op in ("stp", "ldp"):
         for i in range(4):
@@ -81,8 +89,12 @@ def structural_checks(source):
     for sym in GL_UPLOADS + ["fixture_wide"]:
         check("___elf_lazy_%s:" % sym in source, "lazy trampoline for " + sym)
     for sym in GL_UPLOADS:
-        check("___elf_abi_%s:" % sym in source, "stack-argument adapter for " + sym)
-        check("\treturn __elf_abi_%s;" % sym in source, sym + " resolver returns its adapter")
+        if aarch64:
+            check("___elf_abi_%s:" % sym in source, "stack-argument adapter for " + sym)
+            check("\treturn __elf_abi_%s;" % sym in source, sym + " resolver returns its adapter")
+        else:
+            check("___elf_abi_%s:" % sym not in source, "no stack-argument adapter for %s of an x86_64 library" % sym)
+            check("\treturn __elf_lazy_%s;" % sym in source, sym + " resolver returns its trampoline")
     check("___elf_abi_fixture_wide" not in source, "no adapter for an unrelated function")
     check("\treturn __elf_lazy_fixture_wide;\n#endif" in source
           and "\tif (!_elfcalls)" not in source,
@@ -388,6 +400,8 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="wrapgen-test-") as tmp:
         wrapper = opts.wrapper
+        # A wrapper generated elsewhere is taken to be one of an AArch64 library.
+        aarch64 = True
         if not wrapper:
             fixture = os.path.join(tmp, "fixture.so")
             r = run(cc + ["-shared", "-fPIC", os.path.join(here, "native-fixture.c"),
@@ -401,10 +415,11 @@ def main():
                 print(r.stdout)
                 return 1
             optional_initializer_checks(cc, opts.wrapgen, fixture, elfcalls, tmp)
+            aarch64 = elf_is_aarch64(fixture)
         with open(wrapper) as f:
             source = f.read()
 
-        structural_checks(source)
+        structural_checks(source, aarch64)
         compile_checks(cc, wrapper, elfcalls, tmp)
         if platform.machine() in ("aarch64", "arm64"):
             exec_checks(cc, source, tmp)
