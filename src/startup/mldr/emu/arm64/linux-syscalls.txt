@@ -1,0 +1,222 @@
+# Linux AArch64 system calls the ARM64 backend forwards through its generic table.
+#
+# Each line names a system call of asm-generic/unistd.h and how its arguments reach the host's x86_64 call of the
+# same name. linux-syscalls.py turns this file into emu_arm64_syscalls.inc; calls emu_arm64.c handles itself
+# (a case of linux_syscall, or the run loop) are not listed here.
+#
+#   i            a scalar, or a pointer the kernel only uses as an address
+#   path         a NUL-terminated path (PATH_MAX)
+#   str:N        a NUL-terminated string of at most N bytes with its NUL
+#   oflags       open(2) flags: O_DIRECTORY, O_NOFOLLOW, O_DIRECT and O_LARGEFILE differ between the two ABIs
+#   in:S         a buffer the kernel reads, copied in
+#   out:S        a buffer the kernel writes, copied out when the call succeeds
+#   inout:S      a buffer the kernel reads and writes, copied both ways
+#   iovin:@k     an iovec array of x[k] entries whose buffers the kernel reads
+#   iovout:@k    an iovec array of x[k] entries whose buffers the kernel writes
+#   range:@k     an address range of x[k] bytes that must be guest memory
+#   direct       a pointer to memory the kernel uses directly: nested or variable-sized structures, or memory it
+#                accesses after the call returns (guest memory is the host's at the same address)
+#
+# A size S is a number of bytes, @k (the value of argument k), @k*N, @k+N, bits@k (a bitmap of x[k] bits in
+# longs) or pages@k (a byte for each page in x[k] bytes; the ARM64 address space has the host's page size).
+# Structures given by size have the same layout in the AArch64 and x86_64 LP64 ABIs.
+#
+#   name = -ERRNO reason   is a call that cannot apply to an emulated ARM64 process; it fails with that error.
+
+io_setup                i out:8
+io_destroy              i
+io_submit               i i direct
+io_cancel               i direct out:32
+io_getevents            i i i out:@2*32 in:16
+io_pgetevents           i i i out:@2*32 in:16 direct
+setxattr                path str:256 in:@3 i i
+lsetxattr               path str:256 in:@3 i i
+fsetxattr               i str:256 in:@3 i i
+listxattr               path out:@2 i
+llistxattr              path out:@2 i
+flistxattr              i out:@2 i
+removexattr             path str:256
+lremovexattr            path str:256
+fremovexattr            i str:256
+setxattrat              i path i str:256 direct i
+getxattrat              i path i str:256 direct i
+listxattrat             i path i out:@4 i
+removexattrat           i path i str:256
+getcwd                  out:@1 i
+lookup_dcookie          i out:@2 i
+inotify_init1           i
+inotify_add_watch       i path i
+inotify_rm_watch        i i
+ioprio_set              i i i
+ioprio_get              i i
+mount                   str:4096 path str:256 i direct
+pivot_root              path path
+vhangup
+quotactl                i path i direct
+quotactl_fd             i i i direct
+readv                   i iovout:@2 i
+writev                  i iovin:@2 i
+preadv                  i iovout:@2 i i i
+pwritev                 i iovin:@2 i i i
+preadv2                 i iovout:@2 i i i i
+pwritev2                i iovin:@2 i i i i
+sendfile                i i inout:8 i
+signalfd4               i in:8 i i
+vmsplice                i direct i i
+splice                  i inout:8 i inout:8 i i
+tee                     i i i i
+sync_file_range         i i i i
+timerfd_create          i i
+timerfd_settime         i i in:32 out:32
+timerfd_gettime         i out:32
+acct                    path
+capget                  inout:8 direct
+capset                  inout:8 direct
+personality             i
+waitid                  i i out:128 i out:144
+unshare                 i
+kexec_load              i i direct i
+kexec_file_load         i i i str:4096 i
+init_module             in:@1 i str:4096
+finit_module            i str:4096 i
+delete_module           str:64 i
+timer_create            i in:64 out:4
+timer_gettime           i out:32
+timer_getoverrun        i
+timer_settime           i i in:32 out:32
+timer_delete            i
+clock_settime           i in:16
+clock_getres            i out:16
+clock_adjtime           i inout:208
+syslog                  i out:@2 i
+sched_setparam          i in:4
+sched_setscheduler      i i in:4
+sched_getscheduler      i
+sched_getparam          i out:4
+sched_setaffinity       i i in:@1
+sched_getaffinity       i i out:@1
+sched_get_priority_max  i
+sched_get_priority_min  i
+sched_rr_get_interval   i out:16
+sched_getattr           i out:@2 i i
+tkill                   i i
+rt_sigqueueinfo         i i in:128
+rt_tgsigqueueinfo       i i i in:128
+pidfd_send_signal       i i in:128 i
+reboot                  i i i direct
+setregid                i i
+setgid                  i
+setreuid                i i
+setuid                  i
+setresuid               i i i
+getresuid               out:4 out:4 out:4
+setresgid               i i i
+getresgid               out:4 out:4 out:4
+setfsuid                i
+setfsgid                i
+times                   out:32
+getgroups               i out:@0*4
+setgroups               i in:@0*4
+sethostname             in:@1 i
+setdomainname           in:@1 i
+getrlimit               i out:16
+setrlimit               i in:16
+settimeofday            in:16 in:8
+adjtimex                inout:208
+mq_open                 str:256 oflags i in:64
+mq_unlink               str:256
+mq_timedsend            i in:@2 i i in:16
+mq_timedreceive         i out:@2 i out:4 in:16
+mq_notify               i in:64
+mq_getsetattr           i in:64 out:64
+msgget                  i i
+msgctl                  i i direct
+msgrcv                  i out:@2+8 i i i
+msgsnd                  i in:@2+8 i i
+semget                  i i i
+semctl                  i i i direct
+semtimedop              i in:@2*6 i in:16
+semop                   i in:@2*6 i
+shmget                  i i i
+shmctl                  i i direct
+readahead               i i i
+add_key                 str:256 str:4096 in:@3 i i
+request_key             str:256 str:4096 str:4096 i
+keyctl                  i i i i i
+fadvise64               i i i i
+swapon                  path i
+swapoff                 path
+msync                   range:@1 i i
+mlock                   range:@1 i
+mlock2                  range:@1 i i
+munlock                 range:@1 i
+mlockall                i
+munlockall
+mincore                 range:@1 i out:pages@1
+mseal                   range:@1 i
+mbind                   range:@1 i in:bits@4 i i
+get_mempolicy           out:4 out:bits@2 i i i
+set_mempolicy           i in:bits@2 i
+set_mempolicy_home_node range:@1 i i
+migrate_pages           i i in:bits@1 in:bits@1
+move_pages              i i in:@1*8 in:@1*4 out:@1*4 i
+fanotify_init           i oflags
+fanotify_mark           i i i i path
+name_to_handle_at       i path direct out:4 i
+open_by_handle_at       i direct oflags
+setns                   i i
+kcmp                    i i i i i
+bpf                     i inout:@2 i
+userfaultfd             i
+membarrier              i i i
+copy_file_range         i inout:8 i inout:8 i i
+statx                   i path i i out:256
+io_uring_setup          i inout:120
+io_uring_enter          i i i i direct i
+io_uring_register       i i direct i
+open_tree               i path i
+open_tree_attr          i path i direct i
+move_mount              i path i path i
+fsopen                  str:256 i
+fsconfig                i i str:256 direct i
+fsmount                 i i i
+fspick                  i path i
+mount_setattr           i path i in:@4 i
+pidfd_open              i i
+pidfd_getfd             i i i
+close_range             i i i
+faccessat2              i path i i
+fchmodat2               i path i i
+process_madvise         i in:@2*16 i i i
+process_mrelease        i i
+landlock_create_ruleset in:@1 i i
+landlock_add_rule       i i direct i
+landlock_restrict_self  i i
+memfd_secret            i
+cachestat               i in:16 out:40 i
+statmount               direct out:@2 i i
+listmount               direct out:@2*8 i i
+listns                  direct out:@2*8 i i
+lsm_get_self_attr       i direct inout:4 i
+lsm_set_self_attr       i in:@2 i i
+lsm_list_modules        direct inout:4 i
+file_getattr            i path out:@3 i i
+file_setattr            i path in:@3 i i
+fchroot                 i
+
+nfsservctl              = -ENOSYS removed from Linux 3.1; the kernel has no such call
+arch_specific_syscall   = -ENOSYS AArch64 defines no architecture-specific calls in this range
+restart_syscall         = -EINTR only the kernel restarts an interrupted call through it
+ptrace                  = -EPERM the tracer would see mldr's host registers, not the ARM64 ones
+seccomp                 = -ENOSYS a filter would apply to mldr's own host system calls, numbered for x86_64
+rseq                    = -ENOSYS the host C library registers each thread's rseq area for mldr itself
+set_robust_list         = -ENOSYS the host C library keeps each thread's robust futex list for mldr itself
+get_robust_list         = -ENOSYS the host C library keeps each thread's robust futex list for mldr itself
+rt_sigtimedwait         = -ENOSYS ARM64 signal masks and pending signals are emulated, and waiting needs their queue
+remap_file_pages        = -ENOSYS it would rearrange mappings behind the ARM64 address-space table
+map_shadow_stack        = -EOPNOTSUPP the translated CPU has no guarded control stack
+futex_waitv             = -ENOSYS guest futexes are emulated in the ARM64 address space; futex(2) waits on them
+futex_wake              = -ENOSYS guest futexes are emulated in the ARM64 address space; futex(2) wakes them
+futex_wait              = -ENOSYS guest futexes are emulated in the ARM64 address space; futex(2) waits on them
+futex_requeue           = -ENOSYS guest futexes are emulated in the ARM64 address space; futex(2) requeues them
+rseq_slice_yield        = -ENOSYS part of rseq, which the host C library owns for mldr

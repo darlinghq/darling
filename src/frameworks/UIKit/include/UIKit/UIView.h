@@ -59,10 +59,32 @@ typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
 	UIViewAnimationOptionLayoutSubviews     = 1 << 0,
 	UIViewAnimationOptionAllowUserInteraction = 1 << 1,
 	UIViewAnimationOptionBeginFromCurrentState = 1 << 2,
+	UIViewAnimationOptionRepeat             = 1 << 3,
+	UIViewAnimationOptionAutoreverse        = 1 << 4,
+	UIViewAnimationOptionOverrideInheritedDuration = 1 << 5,
+	UIViewAnimationOptionOverrideInheritedCurve = 1 << 6,
+	UIViewAnimationOptionAllowAnimatedContent = 1 << 7,
+	UIViewAnimationOptionShowHideTransitionViews = 1 << 8,
+	UIViewAnimationOptionOverrideInheritedOptions = 1 << 9,
 	UIViewAnimationOptionCurveEaseInOut     = 0 << 16,
 	UIViewAnimationOptionCurveEaseIn        = 1 << 16,
 	UIViewAnimationOptionCurveEaseOut       = 2 << 16,
 	UIViewAnimationOptionCurveLinear        = 3 << 16,
+	UIViewAnimationOptionTransitionNone     = 0 << 20,
+	UIViewAnimationOptionTransitionFlipFromLeft = 1 << 20,
+	UIViewAnimationOptionTransitionFlipFromRight = 2 << 20,
+	UIViewAnimationOptionTransitionCurlUp   = 3 << 20,
+	UIViewAnimationOptionTransitionCurlDown = 4 << 20,
+	UIViewAnimationOptionTransitionCrossDissolve = 5 << 20,
+	UIViewAnimationOptionTransitionFlipFromTop = 6 << 20,
+	UIViewAnimationOptionTransitionFlipFromBottom = 7 << 20,
+};
+
+typedef NS_ENUM(NSInteger, UIViewAnimationCurve) {
+	UIViewAnimationCurveEaseInOut,
+	UIViewAnimationCurveEaseIn,
+	UIViewAnimationCurveEaseOut,
+	UIViewAnimationCurveLinear,
 };
 
 /* UIView is a responder whose content and geometry live in its CALayer: the
@@ -148,13 +170,60 @@ typedef NS_OPTIONS(NSUInteger, UIViewAnimationOptions) {
 
 @end
 
-/* Animation blocks.  Darling applies the changes at once, without
- * interpolation, and then runs the completion handler with YES. */
+/* Animation blocks.  Changes of the layer's position, bounds, opacity,
+ * transform, background colour, corner radius and border made in the block are
+ * animated with Core Animation; the completion handler runs when those
+ * animations end, with NO if one was replaced or removed. */
+typedef NS_ENUM(NSUInteger, UISystemAnimation) {
+	UISystemAnimationDelete,
+};
+
+typedef NS_OPTIONS(NSUInteger, UIViewKeyframeAnimationOptions) {
+	UIViewKeyframeAnimationOptionLayoutSubviews     = 1 << 0,
+	UIViewKeyframeAnimationOptionAllowUserInteraction = 1 << 1,
+	UIViewKeyframeAnimationOptionBeginFromCurrentState = 1 << 2,
+	UIViewKeyframeAnimationOptionRepeat             = 1 << 3,
+	UIViewKeyframeAnimationOptionAutoreverse        = 1 << 4,
+	UIViewKeyframeAnimationOptionOverrideInheritedDuration = 1 << 5,
+	UIViewKeyframeAnimationOptionOverrideInheritedOptions = 1 << 9,
+	UIViewKeyframeAnimationOptionCalculationModeLinear = 0 << 10,
+	UIViewKeyframeAnimationOptionCalculationModeDiscrete = 1 << 10,
+	UIViewKeyframeAnimationOptionCalculationModePaced = 2 << 10,
+	UIViewKeyframeAnimationOptionCalculationModeCubic = 3 << 10,
+	UIViewKeyframeAnimationOptionCalculationModeCubicPaced = 4 << 10,
+};
+
 @interface UIView (UIViewAnimationWithBlocks)
 + (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations;
++ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay usingSpringWithDamping:(CGFloat)dampingRatio initialSpringVelocity:(CGFloat)velocity options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)transitionWithView:(UIView *)view duration:(NSTimeInterval)duration options:(UIViewAnimationOptions)options animations:(void (^ __nullable)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)transitionFromView:(UIView *)fromView toView:(UIView *)toView duration:(NSTimeInterval)duration options:(UIViewAnimationOptions)options completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actionsWithoutAnimation;
++ (void)performSystemAnimation:(UISystemAnimation)animation onViews:(NSArray<__kindof UIView *> *)views options:(UIViewAnimationOptions)options animations:(void (^ __nullable)(void))parallelAnimations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)animateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce initialSpringVelocity:(CGFloat)velocity delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)animateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)modifyAnimationsWithRepeatCount:(CGFloat)count autoreverses:(BOOL)autoreverses animations:(void (NS_NOESCAPE ^)(void))animations;
+@property (class, nonatomic, readonly) BOOL areAnimationsEnabled;
++ (void)setAnimationsEnabled:(BOOL)enabled;
+@property (class, nonatomic, readonly) NSTimeInterval inheritedAnimationDuration;
+@end
+
+/* The older begin/commit form. */
+@interface UIView (UIViewKeyframeAnimations)
++ (void)animateKeyframesWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewKeyframeAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
++ (void)addKeyframeWithRelativeStartTime:(double)frameStartTime relativeDuration:(double)frameDuration animations:(void (^)(void))animations;
+@end
+
+@interface UIView (UIViewAnimation)
++ (void)beginAnimations:(nullable NSString *)animationID context:(nullable void *)context;
++ (void)commitAnimations;
++ (void)setAnimationDelegate:(nullable id)delegate;
++ (void)setAnimationDidStopSelector:(nullable SEL)selector;
++ (void)setAnimationDuration:(NSTimeInterval)duration;
++ (void)setAnimationDelay:(NSTimeInterval)delay;
++ (void)setAnimationCurve:(UIViewAnimationCurve)curve;
 @end
 
 /* Values observed on macOS 27.3 (Mac Catalyst). */

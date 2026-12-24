@@ -92,6 +92,8 @@ static void makeValid(struct __PMPageFormat* format)
 {
 	format->orientation = format->appliedOrientation = kPMPortrait;
 	format->scale = format->appliedScale = 100;
+	format->resolution = format->appliedResolution = 72;
+	format->hasResolution = true;
 	format->valid = true;
 }
 
@@ -160,6 +162,9 @@ OSStatus PMCopyPageFormat(PMPageFormat formatSrc, PMPageFormat formatDest)
 	destination->scale = source->scale;
 	destination->appliedOrientation = source->appliedOrientation;
 	destination->appliedScale = source->appliedScale;
+	destination->hasResolution = source->hasResolution;
+	destination->resolution = source->resolution;
+	destination->appliedResolution = source->appliedResolution;
 	if (destination->extended)
 	{
 		CFRelease(destination->extended);
@@ -189,6 +194,8 @@ OSStatus PMSessionValidatePageFormat(PMPrintSession printSession, PMPageFormat p
 	// A scale that is not positive does not reach the rectangles
 	if (format->scale > 0)
 		format->appliedScale = format->scale;
+	if (format->hasResolution)
+		format->appliedResolution = format->resolution;
 	return noErr;
 }
 
@@ -245,6 +252,9 @@ static OSStatus formatRects(PMPageFormat pageFormat, PMRect* page, PMRect* paper
 	{
 		PMFormatOrientedPaper(format, &width, &height);
 		factor = 100 / format->appliedScale;
+		// The adjusted rectangles are in the units of the application drawing resolution
+		if (format->hasResolution)
+			factor *= format->appliedResolution / 72;
 	}
 	else
 	{
@@ -318,6 +328,39 @@ OSStatus PMSetScale(PMPageFormat pageFormat, double scale)
 	return noErr;
 }
 
+#ifndef __LP64__
+// The application drawing resolution (observed by calling both on macOS 10.14.4 i386; test:
+// test_resolution in tests/printcore_session.c). The format keeps one value, the horizontal one.
+// The adjusted rectangles take it up at the next validation, as they do the scale.
+OSStatus PMSetResolution(PMPageFormat pageFormat, const PMResolution* res)
+{
+	struct __PMPageFormat* format = PMAsPageFormat(pageFormat);
+
+	if (!format)
+		return kPMInvalidPageFormat;
+	if (!res)
+		return kPMInvalidParameter;
+	// a format that never had a resolution has the 72 dpi of the screen applied
+	if (!format->hasResolution)
+		format->appliedResolution = 72;
+	format->hasResolution = true;
+	format->resolution = res->hRes;
+	return noErr;
+}
+
+OSStatus PMGetResolution(PMPageFormat pageFormat, PMResolution* res)
+{
+	struct __PMPageFormat* format = PMAsPageFormat(pageFormat);
+
+	if (!format)
+		return kPMInvalidPageFormat;
+	if (!res)
+		return kPMInvalidParameter;
+	res->hRes = res->vRes = format->hasResolution ? format->resolution : 72;
+	return format->hasResolution ? noErr : kPMKeyNotFound;
+}
+#endif
+
 // ---- the data of a format, for documents that keep it
 
 static CFNumberRef number(CFNumberType type, const void* value)
@@ -388,6 +431,11 @@ OSStatus PMPageFormatCreateDataRepresentation(PMPageFormat pageFormat, CFDataRef
 	setNumber(dictionary, CFSTR("appliedOrientation"), kCFNumberSInt32Type, &orientation);
 	setNumber(dictionary, CFSTR("scale"), kCFNumberDoubleType, &f->scale);
 	setNumber(dictionary, CFSTR("appliedScale"), kCFNumberDoubleType, &f->appliedScale);
+	if (f->hasResolution)
+	{
+		setNumber(dictionary, CFSTR("resolution"), kCFNumberDoubleType, &f->resolution);
+		setNumber(dictionary, CFSTR("appliedResolution"), kCFNumberDoubleType, &f->appliedResolution);
+	}
 	if (f->extended)
 		CFDictionarySetValue(dictionary, CFSTR("extended"), f->extended);
 	*data = CFPropertyListCreateData(NULL, dictionary, kCFPropertyListXMLFormat_v1_0, 0, NULL);
@@ -456,6 +504,9 @@ OSStatus PMPageFormatCreateWithDataRepresentation(CFDataRef data, PMPageFormat* 
 			getNumber(dictionary, CFSTR("scale"), kCFNumberDoubleType, &format->scale);
 			format->appliedScale = format->scale;
 			getNumber(dictionary, CFSTR("appliedScale"), kCFNumberDoubleType, &format->appliedScale);
+			format->hasResolution = getNumber(dictionary, CFSTR("resolution"), kCFNumberDoubleType, &format->resolution);
+			format->appliedResolution = 72;
+			getNumber(dictionary, CFSTR("appliedResolution"), kCFNumberDoubleType, &format->appliedResolution);
 			format->valid = CFDictionaryGetValue(dictionary, CFSTR("valid")) == kCFBooleanTrue && format->paper && format->paper->width > 0 && format->appliedScale > 0;
 			if (extended && CFGetTypeID(extended) == CFDictionaryGetTypeID())
 				format->extended = CFDictionaryCreateMutableCopy(NULL, 0, extended);
