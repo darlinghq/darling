@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <link.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1332,6 +1333,47 @@ static bool printf_kinds(const char* format, char* kinds, size_t capacity, size_
 			kinds[(*count)++] = 'd';
 		else
 			return false;
+	}
+	return true;
+}
+
+// A va_list from the guest, for a host function that takes one. The arguments of a Darwin ARM64 va_list are one
+// 8-byte slot each, in order, integers, pointers and doubles alike, which is how the System V x86-64 convention keeps
+// the arguments that did not fit in registers (its overflow area). The host's va_list is set up with every register
+// already used, so that the host takes all of them from the guest's slots. The format tells how many slots there are.
+bool emu_arm64_hostcall_va_list(struct emu_arm64_vm* vm, uintptr_t format, uintptr_t args,
+	struct emu_arm64_sysv_va_list* out)
+{
+	char text[1024];
+	char kinds[MAX_ARGS];
+	size_t count;
+	if (emu_arm64_vm_read_string(vm, format, text, sizeof(text)) != 0 ||
+		!printf_kinds(text, kinds, sizeof(kinds), &count))
+		return false;
+	if (count && !emu_arm64_vm_access(vm, args, count * 8, PROT_READ))
+		return false;
+	out->gp_offset = 6 * 8;
+	out->fp_offset = 6 * 8 + 8 * 16;
+	out->overflow_arg_area = (void*)args;
+	out->reg_save_area = NULL;
+	return true;
+}
+
+// The other way, for a guest function that takes a va_list from the host: the host's arguments, read with the
+// format, as Darwin ARM64 va_list slots.
+bool emu_arm64_hostcall_darwin_va_list(const char* format, va_list args, uint64_t* slots, size_t capacity)
+{
+	char kinds[MAX_ARGS];
+	size_t count;
+	if (!format || !printf_kinds(format, kinds, sizeof(kinds), &count) || count > capacity)
+		return false;
+	for (size_t i = 0; i < count; ++i) {
+		if (kinds[i] == 'd') {
+			const double value = va_arg(args, double);
+			memcpy(&slots[i], &value, sizeof(value));
+		} else {
+			slots[i] = va_arg(args, uint64_t);
+		}
 	}
 	return true;
 }

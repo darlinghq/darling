@@ -15,6 +15,7 @@
 // - the few structs whose layouts differ (a field of another size), which are converted into a host copy;
 // - structs with guest function pointers in them, which the host gets a copy of with host stubs in their place.
 
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -58,6 +59,22 @@ bool emu_arm64_hostcall_supported(const struct emu_hl_library* lib, uint16_t fn_
 int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
 	const struct emu_hl_library* lib, uint16_t fn_type, const struct emu_hl_ann* anns, size_t nanns,
 	const void* target, uintptr_t* fault_address);
+
+// The System V x86-64 va_list (the AMD64 psABI, section 3.5.7).
+struct emu_arm64_sysv_va_list {
+	unsigned gp_offset;
+	unsigned fp_offset;
+	void* overflow_arg_area;
+	void* reg_save_area;
+};
+
+// A host va_list for the guest's va_list args, whose printf format is the guest string at format. False if the format
+// has a conversion that cannot be passed so (long double) or the arguments are not in guest memory.
+bool emu_arm64_hostcall_va_list(struct emu_arm64_vm* vm, uintptr_t format, uintptr_t args,
+	struct emu_arm64_sysv_va_list* out);
+// The arguments of the host's va_list args, read by the printf format, as the 8-byte slots of a Darwin ARM64 va_list.
+// False if the format has a conversion that cannot be passed so or more than capacity arguments.
+bool emu_arm64_hostcall_darwin_va_list(const char* format, va_list args, uint64_t* slots, size_t capacity);
 
 // Calls a host function whose type is not known with the guest's argument registers in order: right for up to
 // eight integer and eight floating-point arguments and no aggregates passed by value.
