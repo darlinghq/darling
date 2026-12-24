@@ -113,5 +113,6 @@
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
 #import <UIKit/UIViewLayoutRegion.h>
+#import <UIKit/UIScrollView.h>
 
 #endif /* UIKIT_UIKIT_H */
