@@ -16,8 +16,8 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-#pragma once
+#ifndef UIKIT_UILOCALIZEDINDEXEDCOLLATION_H
+#define UIKIT_UILOCALIZEDINDEXEDCOLLATION_H
 
 #import <Foundation/Foundation.h>
 
@@ -33,3 +33,5 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NS_ASSUME_NONNULL_END
+
+#endif /* UIKIT_UILOCALIZEDINDEXEDCOLLATION_H */
