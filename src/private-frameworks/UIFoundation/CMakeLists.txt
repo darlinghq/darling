@@ -149,6 +149,9 @@ set(UIFoundation_sources
         src/NSLayoutManagerAdditions.m
 )
 
+# The i386 objects of some classes here differ with the precompiled Foundation header.
+set(DARLING_PCH_STUBS_ONLY ON)
+
 add_framework(UIFoundation
     FAT
     CURRENT_VERSION
