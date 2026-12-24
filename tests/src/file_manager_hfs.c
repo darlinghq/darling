@@ -2,6 +2,7 @@
 //
 // The HFS calls of the File Manager: parameter block calls and the calls with volume, directory ID and name
 // arguments, on the FSSpec and FSRef code. The behaviour of the calls is that of macOS 10.14.4 (i386).
+// Built with -fpascal-strings; build for i386 (the checks are 32-bit only).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <limits.h>
@@ -13,6 +14,11 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+
+// Without the option "\p" is just a "p": the names passed to the calls are garbage and checks fail for no visible reason
+#ifndef __PASCAL_STRINGS__
+#error "build file_manager_hfs.c with -fpascal-strings"
+#endif
 
 static int g_failures;
 static volatile int g_line;
