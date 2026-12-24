@@ -162,8 +162,8 @@ static vImage_Error shear_lines(Lines from, size_t length, size_t firstPixel, co
 // counted from the bottom or the left of the destination. A background is used without the fill flag, edge extension
 // goes before it. Positions are rounded to a phase of the filter across and for vertical ARGB8888 with a slope, and
 // cut off for the other vertical shears. An offset past the source, or a source that is empty along the shear, gives
-// the background; too few source lines are an error. Row bytes, and a translation or slope that is not finite, are
-// not refused. The half formats refuse kvImageLeaveAlphaUnchanged and unknown flags, and do nothing for
+// the background; too few source lines are an error. A translation or slope that is not finite is not refused
+// (row bytes too small for the width are refused here, see below). The half formats refuse kvImageLeaveAlphaUnchanged and unknown flags, and do nothing for
 // kvImageGetTempBufferSize; the others ignore all three.
 static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, size_t offsetX, size_t offsetY,
                           double translate, double slope, ResamplingFilter filter, const void *background,
@@ -184,6 +184,10 @@ static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, s
     }
     if (src->width > MAX_SIDE || src->height > MAX_SIDE || dest->width > MAX_SIDE || dest->height > MAX_SIDE)
         return kvImageInvalidParameter;
+    // Rows that don't hold their pixels would be read and written past the buffers, so unlike macOS they are
+    // refused.
+    if (dest->rowBytes < dest->width * format.bytes || (src->width && src->rowBytes < src->width * format.bytes))
+        return kvImageInvalidRowBytes;
     if (src->data == dest->data)
         return kvImageOutOfPlaceOperationRequired;
     const size_t lines = vertical ? dest->width : dest->height, sourceLines = vertical ? src->width : src->height;
