@@ -288,6 +288,22 @@ class Headers(unittest.TestCase):
         self.assertNotIn("EXTERN_API", ix.decls)
         self.assertNotIn("AVAILABLE_MAC_OS_X_VERSION_10_0_AND_LATER", ix.decls)
 
+    def test_objective_c_after_a_macro_declares_no_function(self):
+        ix = index("""
+API_AVAILABLE(macos(11.0)) @interface Foo : NSObject
+@property (nonatomic, copy) void (^handler)(void (*done)(void));
+@end
+DEPRECATED("write to a@interfaces.example") void AfterInterface(void (*done)(void));
+@protocol Bar
++ (void)method;
+@optional
+- (void)other MY_AVAILABLE(1);
+@end
+""")
+        self.assertNotIn("property", ix.decls)
+        self.assertNotIn("MY_AVAILABLE", ix.decls)
+        self.assertEqual(ix.callback_params("AfterInterface"), [(0, "raw")])
+
     def test_thirty_two_bit_view(self):
         ix = index()
         for name in ("Only32Bit", "AlsoOnly32", "ElseIfBranch", "UnknownBranch", "UnknownElse"):

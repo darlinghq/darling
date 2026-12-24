@@ -366,7 +366,8 @@ class HeaderIndex:
         decls = []
         for c in chunks(text):
             toks = tokens(c)
-            if not toks or toks[0] in "-+@":
+            # "@" also follows a macro: API_AVAILABLE(macos(11.0)) @interface
+            if not toks or toks[0] in "-+@" or re.search(r"@(interface|protocol|property)\b", c):
                 continue
             if toks[0] == "typedef":
                 self._typedef(toks)

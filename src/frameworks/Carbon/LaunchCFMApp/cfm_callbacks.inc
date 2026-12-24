@@ -949,7 +949,6 @@
 { "proc_childrenwalk", 0x2u },
 { "proc_iterate", 0xAu },
 { "proc_rebootscan", 0x5u },
-{ "property", 0x4u },
 { "proto_register_input", 0x4u },
 { "proto_register_plumber", 0xCu },
 { "psort", 0x8u },

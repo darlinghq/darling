@@ -29,6 +29,8 @@ MUTANTS = [
     ('one ppc image among the definitions is not enough', 'if any(self.images[i].ppc_slice for i in defs):', 'if all(self.images[i].ppc_slice for i in defs):', 'test_presence_prefers_a_ppc_slice'),
     ('outside images taken alphabetically', 'return (OUTSIDE_GROUP, ppc) if ppc else (I386_ONLY, outside)', 'return (OUTSIDE_GROUP if self.images[outside[0]].ppc_slice else I386_ONLY), outside', 'test_presence_prefers_a_ppc_slice'),
     ('class check by substring', 'row[7] not in ("0", "1", "2", "3", "4")', 'row[7] not in "01234"', 'test_import_reader'),
+    ('Objective-C scanned', 'toks[0] in "-+@"', 'toks[0] in "-+"', 'test_objective_c_after_a_macro_declares_no_function'),
+    ('Objective-C after a macro scanned', 'or re.search(r"@(interface|protocol|property)\\b", c)', '', 'test_objective_c_after_a_macro_declares_no_function'),
     ('symbolic links not followed', 'os.walk(root, followlinks=True)', 'os.walk(root)', 'test_scan_tree_follows_links_and_stops_at_loops'),
     ('links to ancestors entered', 'dirs[:] = sorted(d for d in dirs if not (here + os.sep).startswith(os.path.realpath(os.path.join(dirpath, d)) + os.sep))', 'dirs[:] = sorted(dirs)', 'test_scan_tree_follows_links_and_stops_at_loops'),
     ('missing header root accepted', 'if not os.path.isdir(root):', 'if False:', 'test_scan_tree_follows_links_and_stops_at_loops'),
