@@ -766,3 +766,14 @@ Per 2026-12-24 owner decision (clean-room minimal headers, zero Apple SDK header
 | `malloc/`, `libkern/`, `event` (`3c`) | `malloc/malloc.h`, `libkern/{OSAtomic,OSByteOrder,OSCrossEndian}.h`, `sys/event.h` | public zone malloc API, compiler atomic/bswap builtins, public kqueue LP64 ABI (`#pragma pack(push, 4)` on `struct kevent`) | GPL-3.0-only |
 
 Updated `userland_probe` results (0 `.sdk/` leaks): `libdispatch` static missing `130 -> 75` (`posix_c` `16 -> 3`, `darwin_private` `64 -> 24`; 27 C/C++ files advance to `pthread/workqueue_private.h`, 2 `.m` files stop on `objc/NSObject.h`); `objc4` `61 -> 46` (`posix_c` `5 -> 0`; cleared all 28 `TargetConditionals.h` stops); `corefoundation` `190 -> 167` (`posix_c` `20 -> 11`, `darwin_private` `37 -> 23`).
+
+## `libdispatch` clean-room compile probe (`src/startup/mldr/macos/libdispatch/`)
+
+Compile-only measurement of Apache-2.0 `darling-libdispatch` (`820e37e0e7937d8649e384bf5804f34365ae3646`, never vendored, zero upstream patches) at Release `-O2` with `-nostdinc -nostdinc++` and zero `.sdk/` leaks (no dylib linked, no APSL-2.0 binary touched).
+
+| Item | Source | Licence |
+|---|---|---|
+| `config/config_ac.h`, `dispatch/private.h`, `objc/objc.h`, `os/atomic_private.h`, `compile_probe.sh`, `README.md` | clean-room autoconf/compile-probe headers (C11 `<stdatomic.h>`, public XNU arm64 `_COMM_PAGE_START_ADDRESS=0x0000000fffffc000ULL`, `_COMM_PAGE_CPU_QUIESCENT_COUNTER=+0x180ULL` compile-time only) | GPL-3.0-only |
+| Supporting clean-room headers (`pthread/qos_private.h`, `sys/work_interval.h`, `os/lock.h`, `mach/vm_param.h`) and small additions in `errno.h` (`ECANCELED`), `libkern/OSByteOrder.h` (`OS*ByteOrder`), `mach/mach.h`, `mach/mach_time.h` (`mach_get_times`), `mach/mach_traps.h` (`thread_switch`/`SWITCH_OPTION_*`), `mach/mach_types.h` (`mach_voucher_t`/`MACH_VOUCHER_NULL`), `mach/message.h` (`mach_msg_filter_id`), `malloc/malloc.h` (`memory_reader_t`), `pthread.h` (`<sched.h>`), `sched.h` (`struct sched_param`), `sys/event.h` (`EV_UDATA_SPECIFIC`/`EVFILT_SYSCOUNT`), `sys/mount.h` (`<sys/param.h>`), `time.h` (`clock_gettime_nsec_np`) | public POSIX, C11, and Darwin LP64 ABI specifications; zero Apple SDK text copied | GPL-3.0-only |
+
+Results (`compile_probe.sh`, Release `-O2`, 0 `.sdk/` leaks, mutation removing `config/config_ac.h` fails `0/20`): **11/20 core sources compiled cleanly** (`apply.c`, `benchmark.c`, `event/event.c`, `event/workqueue.c`, `once.c`, `semaphore.c`, `shims.c`, `shims/yield.c`, `source.c`, `time.c`, `transform.c`; `97` defined symbols, `94` missing vs `1100` exports of which only **12** are external: 4 Blocks runtime, `___udivti3`, and 7 `libSystem`/Mach/pthread calls). `userland_probe` also improved: `libdispatch` `75 -> 72`, `objc4` `46 -> 45` (`first_miss_hdrs` `4 -> 3`, clearing `mach/vm_param.h`).
