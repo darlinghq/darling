@@ -101,6 +101,33 @@ int main(void)
 		CHECK(styled.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark);
 		CHECK([parent overrideTraitCollectionForChildViewController:styled] != nil);
 
+		/* The title of a navigation controller's root view controller becomes
+		 * the navigation controller's title, and so its tab bar item's, also
+		 * when set later or over a title of its own; pushed controllers and
+		 * plain parents keep theirs (macOS 27.3). */
+		UIViewController *listRoot = [[UIViewController alloc] init];
+		listRoot.title = @"List";
+		UINavigationController *titled = [[UINavigationController alloc] initWithRootViewController:listRoot];
+		CHECK([titled.title isEqualToString:@"List"] && [titled.tabBarItem.title isEqualToString:@"List"]);
+		UIViewController *detail = [[UIViewController alloc] init];
+		detail.title = @"Detail";
+		[titled pushViewController:detail animated:NO];
+		detail.title = @"Detail2";
+		CHECK([titled.title isEqualToString:@"List"]);
+		UITabBarItem *item = titled.tabBarItem;
+		listRoot.title = @"List2";
+		CHECK([titled.title isEqualToString:@"List2"] && titled.tabBarItem == item && [item.title isEqualToString:@"List2"]);
+		UIViewController *lateRoot = [[UIViewController alloc] init];
+		UINavigationController *own = [[UINavigationController alloc] initWithRootViewController:lateRoot];
+		own.title = @"Own";
+		lateRoot.title = @"New";
+		CHECK([own.title isEqualToString:@"New"]);
+		UIViewController *plainParent = [[UIViewController alloc] init];
+		UIViewController *plainChild = [[UIViewController alloc] init];
+		plainChild.title = @"Bare";
+		[plainParent addChildViewController:plainChild];
+		CHECK(plainParent.title == nil);
+
 		printf("PASS uikit view controller additions\n");
 	}
 	return 0;
