@@ -126,6 +126,14 @@ typedef void (*emu_ppc_invalidate_fn)(uint64_t start, uint64_t length);
 // because that takes an mprotect, so report every change. Any thread may call it.
 typedef void (*emu_ppc_protect_fn)(uint64_t start, uint64_t length, int prot);
 
+// Optional additive guest-base window hooks (ABI version remains 4U; default base is 0, low 4 GiB).
+// Sets the host base of the guest's 4 GiB window (must be 0 or >= 2^32 with room for the guard page at base + 2^32)
+// before the first darling_ppc_run, darling_ppc_invalidate, or darling_ppc_protect. When caller_owns_guard is nonzero,
+// the caller owns the PROT_NONE guard page at base + 2^32. Returns 1 on success, or 0 for an invalid base or if already
+// locked with a different (base, caller_owns_guard != 0).
+int darling_ppc_set_guest_base(uintptr_t base, int caller_owns_guard);
+uintptr_t darling_ppc_guest_base(void);
+
 #ifdef __cplusplus
 }
 #endif
