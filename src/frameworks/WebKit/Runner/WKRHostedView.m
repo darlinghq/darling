@@ -49,13 +49,61 @@ static void writeString(WKRWriter *w, NSString *string)
     WKRWriteBytes(w, data.bytes ?: "", (uint32_t)data.length);
 }
 
+// The window of a hosted view stands for the client's view, which is what the user sees. It is never ordered in
+// (that would show a window of the runner), but it answers -isVisible and -occlusionState as the client's view is
+// shown, and posts the occlusion change when that changes: WebKit decides from them whether the page is visible
+// (document.visibilityState, animation frames, timer throttling). AppKit never displays it, even though it says it
+// is visible: it keeps what was invalidated (-setViewsNeedDisplay:) to itself and answers NO to -viewsNeedDisplay,
+// and the hosted view draws the views (-_collectDamage, -_drawFrameIntoBuffer:).
+@interface WKRRunnerWindow : NSWindow
+@property (nonatomic) BOOL presented;
+@property (nonatomic) BOOL viewsInvalidated;
+@end
+
+@implementation WKRRunnerWindow
+
+- (void)setPresented:(BOOL)presented
+{
+    if (presented == _presented) {
+        return;
+    }
+    _presented = presented;
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidChangeOcclusionStateNotification object:self];
+}
+
+- (BOOL)isVisible
+{
+    return _presented;
+}
+
+- (NSWindowOcclusionState)occlusionState
+{
+    return _presented ? NSWindowOcclusionStateVisible : 0;
+}
+
+- (BOOL)viewsNeedDisplay
+{
+    return NO;
+}
+
+- (void)setViewsNeedDisplay:(BOOL)viewsNeedDisplay
+{
+    _viewsInvalidated = viewsNeedDisplay;
+}
+
+- (void)display
+{
+}
+
+@end
+
 @interface WKRHostedView () <WebFrameLoadDelegate>
 @end
 
 @implementation WKRHostedView {
     WKRChannel *_channel;
     uint32_t _viewID;
-    NSWindow *_window;
+    WKRRunnerWindow *_window;
     NSView *_contentView;     // _webView, or what a subclass shows
     WebView *_webView;        // nil in a subclass with its own view
 
@@ -99,7 +147,7 @@ static void writeString(WKRWriter *w, NSString *string)
     _viewID = viewID;
 
     NSRect frame = NSMakeRect(0, 0, MAX(width, 1.0), MAX(height, 1.0));
-    _window = [[NSWindow alloc] initWithContentRect:frame
+    _window = [[WKRRunnerWindow alloc] initWithContentRect:frame
                                           styleMask:NSWindowStyleMaskBorderless
                                             backing:NSBackingStoreBuffered
                                               defer:YES];
@@ -109,6 +157,7 @@ static void writeString(WKRWriter *w, NSString *string)
     _window.contentView = _contentView;
 
     _visible = YES;
+    _window.presented = YES;
     [self _resizeToWidth:width height:height scale:scale];
     [self _scheduleFrameTimer];
     return self;
@@ -283,18 +332,17 @@ static void writeString(WKRWriter *w, NSString *string)
     }
 }
 
-// The window is never ordered in, so AppKit never displays it and never forgets what was
-// invalidated: that is done here.
+// AppKit never displays the window (WKRRunnerWindow) and never forgets what was invalidated: that is done here.
 - (void)_collectDamage
 {
-    if (!_window.viewsNeedDisplay) {
+    if (!_window.viewsInvalidated) {
         return;
     }
     // as AppKit does before it displays: WebKit lays the page out here, which invalidates more
     [_contentView viewWillDraw];
     [self _collectDamageOfView:_contentView];
     [self _markViewClean:_contentView];
-    [_window setViewsNeedDisplay:NO];
+    _window.viewsInvalidated = NO;
 }
 
 // Draws the damaged part of the view with its own drawing code into a bitmap, and that into the
@@ -529,6 +577,7 @@ static void writeString(WKRWriter *w, NSString *string)
         BOOL visible = WKRReadU32(r) != 0;
         if (!r->failed && visible != _visible) {
             _visible = visible;
+            _window.presented = visible;
             [self _scheduleFrameTimer];
         }
         break;
