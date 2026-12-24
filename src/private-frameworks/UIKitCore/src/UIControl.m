@@ -4,6 +4,7 @@
 #import <Foundation/NSNull.h>
 #import "UIKitPrivate.h"
 #import <objc/message.h>
+#import "UIKitNibCoding.h"
 
 // One registered target/action pair and the events it responds to.  The target is
 // not retained (rung 3: addTarget page, "The control does not retain the object in
@@ -48,6 +49,8 @@ static void DarlingUIControlPruneDead(NSMutableArray *actions)
 	self = [super initWithCoder:coder];
 	if (self != nil)
 		_uiActions = [[NSMutableArray alloc] init];
+	if (self != nil)
+		UINibDecodeControl(self, coder);
 	return self;
 }
 
