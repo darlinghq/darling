@@ -1001,6 +1001,9 @@ void classic_zone_absorb(struct classic_zone *z)
 	size_t i;
 	unsigned j;
 
+	/* master pointers that are not published carry no flag bytes to read: absorbing them again would clear every block's flags */
+	if (!z->published)
+		return;
 	z->published = 0;
 	for (i = 0; i < z->nchunks; i++)
 		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {

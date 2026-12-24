@@ -224,6 +224,21 @@ OSErr SndRecord(ModalFilterUPP filterProc, Point corner, OSType quality, SndList
 	return kNoInputDeviceErr;
 }
 
+// Recording into a file fails as the recording calls above do: the device is not connected
+OSErr SPBRecordToFile(short fRefNum, SPBPtr inParamPtr, Boolean asynchFlag)
+{
+	if (!inParamPtr)
+		return paramErr;
+	if (!isOpen(inParamPtr->inRefNum))
+		return badComponentInstance;
+	return noHardwareErr;
+}
+
+OSErr SndRecordToFile(ModalFilterUPP filterProc, Point corner, OSType quality, short fRefNum)
+{
+	return kNoInputDeviceErr;
+}
+
 // The component calls of sound input components and sound components are made on component
 // instances, which this Sound Manager does not create (the mixer cannot be opened without an
 // output device either); every instance is therefore a bad one.

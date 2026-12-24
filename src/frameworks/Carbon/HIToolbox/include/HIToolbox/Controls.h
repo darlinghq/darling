@@ -249,6 +249,7 @@ struct AuxCtlRec
 };
 Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl);
 SInt32 GetControlReference(ControlRef theControl);
+SInt16 GetControlVariant(ControlRef theControl);
 void SetControlReference(ControlRef theControl, SInt32 data);
 #endif
 OSStatus SetControlTitleWithCFString(ControlRef inControl, CFStringRef inString);

@@ -601,6 +601,12 @@ class CallbackTable(unittest.TestCase):
         rows = re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M)
         self.assertEqual(rows, ["Both"])
 
+    def test_private_protocol_headers_are_not_an_import_library(self):
+        ix = index("void Spawn(void (*f)(void));\n", owner="RunnerProtocol")
+        ix.scan("void Public(void (*f)(void));\n", "WebKit")
+        rows = re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M)
+        self.assertEqual(rows, ["Public"])
+
     def test_no_callback_at_all_is_an_error(self):
         with self.assertRaises(ValueError):
             cov.emit_callback_params(index("int Plain(int a);\n"))

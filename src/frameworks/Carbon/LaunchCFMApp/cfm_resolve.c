@@ -211,7 +211,14 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 static const char *system_heap_name(const char *name)
 {
 	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
-		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" },
+#include "cfm_pkg1_aliases.inc"
+#include "cfm_pkg2_aliases.inc"
+#include "cfm_pkg3_aliases.inc"
+#include "cfm_pkg4_aliases.inc"
+#include "cfm_pkg5_aliases.inc"
+#include "cfm_pkg6_aliases.inc"
+	};
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
