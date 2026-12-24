@@ -964,6 +964,7 @@
 { "pthread_workqueue_additem_np", 0x2u },
 { "qsort", 0x8u },
 { "qsort_r", 0x10u },
+{ "qt_timebase_new", 0x2u },
 { "rb_add_event_hook", 0x1u },
 { "rb_block_call", 0x10u },
 { "rb_catch", 0x2u },
