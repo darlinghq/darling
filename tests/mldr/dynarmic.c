@@ -6,6 +6,7 @@
 #include "emu_arm64_backend.h"
 
 #include <pthread.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -166,6 +167,131 @@ static void* run_until_interrupted(void* context)
 	return NULL;
 }
 
+/*
+ * Destroying a CPU while another CPU is in an exclusive store. The store callback runs with Dynarmic's exclusive
+ * monitor locked and, in mldr, takes the VM lock; an unmap holds the VM lock while it invalidates the CPUs' code,
+ * which takes the CPU list's lock. So destroying a CPU must not lock the monitor while it holds the CPU list's
+ * lock, or the three threads wait on each other for ever.
+ */
+struct lock_order {
+	uint32_t code[4];
+	_Atomic uint64_t data;
+	pthread_rwlock_t vm;
+	sem_t in_store;
+	struct darling_emu_arm64_process* process;
+	struct darling_emu_arm64* storing;
+	struct darling_emu_arm64* doomed;
+	uint64_t status;
+};
+
+static bool lock_order_read(void* context, uint64_t address, void* data, size_t size, bool execute)
+{
+	struct lock_order* order = context;
+	if (address >= CODE && size <= sizeof(order->code) && address - CODE <= sizeof(order->code) - size) {
+		memcpy(data, (const char*)order->code + (address - CODE), size);
+		return true;
+	}
+	if (!execute && address == DATA && size == sizeof(uint64_t)) {
+		const uint64_t value = atomic_load(&order->data);
+		memcpy(data, &value, size);
+		return true;
+	}
+	return false;
+}
+
+static bool lock_order_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)context; (void)address; (void)data; (void)size;
+	return false;
+}
+
+static enum darling_emu_arm64_exchange lock_order_exchange(void* context, uint64_t address,
+	void* expected, const void* replacement, size_t size)
+{
+	struct lock_order* order = context;
+	if (address != DATA || size != sizeof(uint64_t))
+		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
+	sem_post(&order->in_store);
+	pthread_rwlock_wrlock(&order->vm);
+	uint64_t old_value, new_value;
+	memcpy(&old_value, expected, size);
+	memcpy(&new_value, replacement, size);
+	const bool exchanged = atomic_compare_exchange_strong(&order->data, &old_value, new_value);
+	pthread_rwlock_unlock(&order->vm);
+	if (exchanged)
+		return DARLING_EMU_ARM64_EXCHANGED;
+	memcpy(expected, &old_value, size);
+	return DARLING_EMU_ARM64_MISMATCH;
+}
+
+static void* lock_order_store(void* context)
+{
+	struct lock_order* order = context;
+	struct darling_emu_arm64_state state = {.pc = CODE, .x = {0, 0, DATA}};
+	CHECK(darling_emu_arm64_run(order->storing, &state).reason == DARLING_EMU_ARM64_SVC);
+	order->status = state.x[4];
+	return NULL;
+}
+
+static void* lock_order_destroy(void* context)
+{
+	struct lock_order* order = context;
+	darling_emu_arm64_destroy(order->doomed);
+	return NULL;
+}
+
+static void* lock_order_watchdog(void* context)
+{
+	(void)context;
+	sleep(20);
+	fprintf(stderr, "%s: destroying a CPU during an exclusive store deadlocked\n", __FILE__);
+	_exit(1);
+}
+
+static void test_destroy_during_exclusive_store(void)
+{
+	struct lock_order order = {
+		.code = {
+			0xc85f7c40, // ldxr x0, [x2]
+			0x91000400, // add x0, x0, #1
+			0xc8047c40, // stxr w4, x0, [x2]
+			0xd4000001, // svc #0
+		},
+		.data = 5,
+		.status = 2,
+	};
+	CHECK(pthread_rwlock_init(&order.vm, NULL) == 0);
+	CHECK(sem_init(&order.in_store, 0, 0) == 0);
+	const struct darling_emu_arm64_memory callbacks = {&order, lock_order_read, lock_order_write, lock_order_exchange};
+	order.process = darling_emu_arm64_create_process(2);
+	CHECK(order.process);
+	order.storing = darling_emu_arm64_create(order.process, &callbacks);
+	order.doomed = darling_emu_arm64_create(order.process, &callbacks);
+	CHECK(order.storing && order.doomed);
+
+	pthread_t watchdog, storer, destroyer;
+	CHECK(pthread_create(&watchdog, NULL, lock_order_watchdog, NULL) == 0);
+	CHECK(pthread_detach(watchdog) == 0);
+	// an unmap in progress: it holds the VM lock
+	CHECK(pthread_rwlock_wrlock(&order.vm) == 0);
+	CHECK(pthread_create(&storer, NULL, lock_order_store, &order) == 0);
+	// the store is in its callback, with the monitor locked, waiting for the VM lock
+	CHECK(sem_wait(&order.in_store) == 0);
+	CHECK(pthread_create(&destroyer, NULL, lock_order_destroy, &order) == 0);
+	usleep(200 * 1000);
+	// the unmap invalidates the CPUs' code before it lets the VM lock go
+	darling_emu_arm64_invalidate(order.process, CODE, sizeof(order.code));
+	CHECK(pthread_rwlock_unlock(&order.vm) == 0);
+	CHECK(pthread_join(storer, NULL) == 0);
+	CHECK(pthread_join(destroyer, NULL) == 0);
+	CHECK(order.status == 0 && order.data == 6);
+
+	darling_emu_arm64_destroy(order.storing);
+	darling_emu_arm64_destroy_process(order.process);
+	CHECK(sem_destroy(&order.in_store) == 0);
+	CHECK(pthread_rwlock_destroy(&order.vm) == 0);
+}
+
 int main(void)
 {
 	struct memory memory = {
@@ -307,6 +433,7 @@ int main(void)
 	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 	memory.barrier = NULL;
 	test_lse(cpu, second, &memory);
+	test_destroy_during_exclusive_store();
 
 	darling_emu_arm64_destroy(cpu);
 	cpu = darling_emu_arm64_create(process, &callbacks);

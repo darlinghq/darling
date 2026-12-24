@@ -120,9 +120,13 @@ static int native_egl_loaded;
 // process, up to a hundred megabytes or more for a software renderer or a
 // proprietary driver. Where the window-system connection already shows that a
 // vendor cannot serve it, glvnd is told, through its documented
-// __EGL_VENDOR_LIBRARY_FILENAMES variable, to load only the others. When that
-// cannot be established, or the user set glvnd's own variables, nothing is
-// changed and all vendors load as before.
+// __EGL_VENDOR_LIBRARY_FILENAMES variable, to load only the others. NVIDIA's
+// vendor is the exception on a host with an NVIDIA device: its Vulkan driver
+// (without an X display) initializes through glvnd's EGL and reports no
+// devices when its EGL vendor is missing from the list, which glvnd reads only
+// once per process. There it stays listed, after the others, so that they are
+// asked for a display first. When that cannot be established, or the user set
+// glvnd's own variables, nothing is changed and all vendors load as before.
 //
 // The variable is set in the host C library's environment only (reached the
 // way the IOSurface framework reaches host libc), for the duration of glvnd's
@@ -246,6 +250,7 @@ enum vendor_choice {
     vendors_all,
     vendors_without_nvidia,
     vendors_only_nvidia,
+    vendors_nvidia_last,
 };
 
 // X11: the NVIDIA EGL platform needs an X server driven by the NVIDIA driver
@@ -374,9 +379,12 @@ static enum vendor_choice choose_vendors(void *native_display, EGLenum platform)
     // Without an NVIDIA device its EGL cannot be used, whatever the server.
     if (platform == EGL_PLATFORM_WAYLAND_KHR && !wayland_offers_gpu_buffers())
         choice = vendors_without_nvidia;
-    if (choice != vendors_without_nvidia && !host_has_nvidia_device()
-        && (platform == EGL_PLATFORM_X11_KHR || platform == EGL_PLATFORM_WAYLAND_KHR))
-        choice = vendors_without_nvidia;
+    if (platform == EGL_PLATFORM_X11_KHR || platform == EGL_PLATFORM_WAYLAND_KHR) {
+        if (!host_has_nvidia_device())
+            choice = vendors_without_nvidia;
+        else if (choice == vendors_without_nvidia)
+            choice = vendors_nvidia_last; // Vulkan still needs it
+    }
     return choice;
 }
 
@@ -396,19 +404,26 @@ static int restrict_host_vendors(void *native_display, EGLenum platform) {
         return 0;
     char list[PATH_MAX * 4];
     size_t used = 0;
-    int kept = 0, dropped = 0;
-    for (int i = 0; i < count; i++) {
-        if (files[i].proprietary_gpu != (choice == vendors_only_nvidia)) {
-            dropped++;
-            continue;
+    int kept = 0, dropped = 0, nvidia = 0;
+    // glvnd asks the vendors for a display in the order listed, so a second
+    // pass appends NVIDIA's when it is kept only for Vulkan's sake.
+    for (int pass = 0; pass < (choice == vendors_nvidia_last ? 2 : 1); pass++) {
+        int want_nvidia = choice == vendors_only_nvidia || pass == 1;
+        for (int i = 0; i < count; i++) {
+            if (files[i].proprietary_gpu != want_nvidia) {
+                dropped++;
+                continue;
+            }
+            int n = snprintf(list + used, sizeof(list) - used, "%s%s", kept ? ":" : "", files[i].host_path);
+            if (n < 0 || (size_t) n >= sizeof(list) - used)
+                return 0;
+            used += n;
+            kept++;
+            nvidia += want_nvidia;
         }
-        int n = snprintf(list + used, sizeof(list) - used, "%s%s", kept ? ":" : "", files[i].host_path);
-        if (n < 0 || (size_t) n >= sizeof(list) - used)
-            return 0;
-        used += n;
-        kept++;
     }
-    if (!kept || !dropped)
+    // Leave glvnd alone when the list would neither drop nor reorder anything.
+    if (choice == vendors_nvidia_last ? !nvidia || nvidia == kept : !kept || !dropped)
         return 0;
     return host_setenv("__EGL_VENDOR_LIBRARY_FILENAMES", list, 1) == 0;
 }
