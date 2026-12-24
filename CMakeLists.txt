@@ -138,6 +138,7 @@ include(dsym)
 include(xcproj)
 include(architecture)
 include(create_symlink)
+include(write_if_different)
 include(darling_open_source_sdk)
 
 set(CLANG_RECOMMENDED_MINIMUM_VERSION 11)
