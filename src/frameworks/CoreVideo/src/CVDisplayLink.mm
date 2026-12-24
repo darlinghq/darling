@@ -468,7 +468,7 @@ CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef disp
 
 	for (NSWindow* window in windowArray)
 	{
-		CGWindow* cgw = [window platformWindow];
+		CGWindow* cgw = [window _platformWindow];
 		CGLContextObj ctxt = (CGLContextObj)[cgw cglContext];
 		if (ctxt == cglContext)
 		{
