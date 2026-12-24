@@ -280,6 +280,25 @@ int main(void)
 	classic_zone_absorb(&z);
 	CHECK("32-bit: bits stored in the master pointer are not flags, the pointer is the address again",
 		classic_zone_get_state(&z, h1) == CLASSIC_FLAG_LOCKED && master_word(h1) == classic_zone_deref(&z, h1));
+	/* a block that moves while a call is served (between absorb and publish), and a handle made then, are where their master pointers
+	   say once published */
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, 0);
+	{
+		uint32_t was = classic_zone_deref(&z, h1), h2;
+
+		classic_zone_absorb(&z);
+		classic_zone_move_hhi(&z, h1);
+		h2 = classic_zone_new_handle(&z, 40, 0);
+		classic_zone_publish(&z);
+		CHECK("32-bit: a block moved during a call: the published master pointer is its new address",
+			classic_zone_deref(&z, h1) != was && master_word(h1) == classic_zone_deref(&z, h1));
+		CHECK("32-bit: a handle made during a call: its published master pointer is its address",
+			h2 != 0 && master_word(h2) == classic_zone_deref(&z, h2));
+		classic_put32(at(h2), 0x12345678u);
+		classic_zone_absorb(&z);
+		classic_zone_publish(&z);
+		CHECK("32-bit: a master pointer the program overwrote is the address again after a call", master_word(h2) == classic_zone_deref(&z, h2));
+	}
 	classic_zone_free(&z);
 
 	/* MaxBlock and PurgeSpace: neither changes the zone. Layout: ptr A (1000), handle B (2000, purgeable), ptr C (500), handle D (3000, purgeable

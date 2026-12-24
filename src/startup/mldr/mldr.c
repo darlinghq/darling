@@ -61,6 +61,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu/emu_external.h"
 #include "exec_policy.h"
 #include <sys/resource.h>
+#include <limits.h>
 #include <sys/prctl.h>
 #include <sys/personality.h>
 #include <sys/socket.h>
@@ -168,6 +169,8 @@ static void setup_space(struct load_results* lr, bool is_64_bit);
 static int code_signing_gate(int fd, uint64_t image_offset, struct load_results* lr);
 static void seal_segment(const char* name, uintptr_t address, uint64_t file_size, int prot);
 static void process_special_env(struct load_results* lr);
+static void reserve_descriptor_space(void);
+static int pass_nofile_on_reexec(void);
 static void start_thread(struct load_results* lr);
 static bool is_kernel_at_least(int major, int minor);
 static void* compatible_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
@@ -765,7 +768,7 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	// The emulator sets the loader's argv[0] itself, so a path given after the '!' in argv[0] travels in the
 	// environment. A path taken from argv[1] is still argv[1] for the loader.
-	if (setenv(EMU_EXTERNAL_GUEST_ENV, arch, 1) != 0 ||
+	if (pass_nofile_on_reexec() != 0 || setenv(EMU_EXTERNAL_GUEST_ENV, arch, 1) != 0 ||
 			(exec_path_explicit && setenv(EMU_EXTERNAL_EXEC_PATH_ENV, exec_path, 1) != 0))
 	{
 		perror("mldr: cannot set the environment for the external emulator");
@@ -776,6 +779,49 @@ static void maybe_exec_external_emulator(uint32_t cputype, char** argv)
 
 	fprintf(stderr, "mldr: cannot execute the %s emulator %s: %s\n", arch, nargv[0], strerror(errno));
 	exit(1);
+}
+
+// Every thread of a Darling process holds a socket to darlingserver, which the socket
+// bitmap numbers counting down from the Linux soft limit. A Darwin thread holds no
+// descriptor and RLIMIT_NOFILE doesn't count the kernel's own resources, but with the
+// usual soft limit of 1024 the sockets took numbers the guest could otherwise use, and
+// a process could not have more than about a thousand threads (macOS allows thousands,
+// see kern.num_taskthreads). So the limit the guest sees stays the one the process was
+// started with (libsystem_kernel keeps and enforces it, see its nofile_limit.c), and the
+// Linux soft limit is raised to the top of the bitmap's range where the hard limit allows.
+static void reserve_descriptor_space(void) {
+	struct rlimit limit;
+
+	if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+		return;
+	}
+
+	if (!have_inherited_nofile) {
+		// the first Darling process of its tree: the guest gets the limit it was started with
+		inherited_nofile[0] = limit.rlim_cur > UINT_MAX ? UINT_MAX : (unsigned int) limit.rlim_cur;
+		inherited_nofile[1] = limit.rlim_max > UINT_MAX ? UINT_MAX : (unsigned int) limit.rlim_max;
+		have_inherited_nofile = true;
+	}
+
+	rlim_t wanted = limit.rlim_max < SOCKET_BITMAP_MAX_LIMIT ? limit.rlim_max : SOCKET_BITMAP_MAX_LIMIT;
+	if (limit.rlim_cur < wanted) {
+		limit.rlim_cur = wanted;
+		// if it fails, the sockets count down from the old limit as before
+		setrlimit(RLIMIT_NOFILE, &limit);
+	}
+}
+
+// Before mldr executes itself or another loader for the same program, so that the new
+// run doesn't take the Linux limit raised by reserve_descriptor_space() for the guest's.
+static int pass_nofile_on_reexec(void) {
+	char value[32];
+
+	if (!have_inherited_nofile) {
+		return 0;
+	}
+
+	snprintf(value, sizeof(value), "%u,%u", inherited_nofile[0], inherited_nofile[1]);
+	return setenv("__mldr_nofile", value, 1);
 }
 
 // Given that there's no proper way of passing special parameters to the binary loader
@@ -823,6 +869,8 @@ static void process_special_env(struct load_results* lr) {
 			have_inherited_nofile = true;
 		}
 	}
+
+	reserve_descriptor_space();
 
 	str = getenv("__mldr_DYLD_ROOT_PATH");
 
@@ -1062,7 +1110,7 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 
 	char count[16];
 	snprintf(count, sizeof(count), "%d", retries + 1);
-	if (setenv(LAYOUT_RETRY_ENV, count, 1) != 0)
+	if (pass_nofile_on_reexec() != 0 || setenv(LAYOUT_RETRY_ENV, count, 1) != 0)
 		return;
 
 	execv(selfpath, lr->argv);

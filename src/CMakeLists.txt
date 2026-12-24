@@ -38,13 +38,13 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_swift_sdk_overlay(CloudKit)
 	darling_swift_sdk_overlay(CryptoTokenKit)
 endif()
-if (COMPONENT_dev_gui_common)
-	darling_swift_sdk_overlay(MetalKit)
-endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
-	darling_swift_sdk_overlay(AVFoundation)
+	# AVFoundation links AVFAudio, which is in fw-AVFAudio.
+	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS)
+		darling_swift_sdk_overlay(AVFoundation)
+	endif()
 	darling_swift_sdk_overlay(SafariServices)
 	darling_swift_sdk_overlay(SpriteKit)
 endif()
@@ -55,6 +55,11 @@ if (COMPONENT_gui_stubs)
 	darling_swift_sdk_overlay(Photos)
 	darling_swift_sdk_overlay(Vision)
 	darling_swift_sdk_overlay(MapKit)
+endif()
+# MetalKit is in the gui-cluster unit and its overlay imports ModelIO, which is in fw-ModelIO.
+if (COMPONENT_dev_gui_common AND COMPONENT_gui_stubs AND NOT "gui-cluster" IN_LIST DARLING_SKIP_UNITS
+		AND NOT "fw-ModelIO" IN_LIST DARLING_SKIP_UNITS)
+	darling_swift_sdk_overlay(MetalKit)
 endif()
 
 # Force linker settings to match 3.30.5 behavior
@@ -160,6 +165,7 @@ else()
 				buildtools/elfdep
 				buildtools/getuuid
 				buildtools/iconset2icns
+				buildtools/macho-interface
 				wrapgen/wrapgen
 				rtsig)
 			if (NOT EXISTS "${HOST_TOOLS_BUILD_DIR}/${tool}")
@@ -291,6 +297,11 @@ else()
 	add_executable(iconset2icns IMPORTED GLOBAL)
 	set_target_properties(iconset2icns PROPERTIES
 		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/iconset2icns")
+
+	# use_ld64 writes the interface files of dylibs with $<TARGET_FILE:macho-interface>
+	add_executable(macho-interface IMPORTED GLOBAL)
+	set_target_properties(macho-interface PROPERTIES
+		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/macho-interface")
 
 	# swift/prebuilt_install.cmake runs the build-machine copy of
 	# install_name_tool on the prebuilt dylibs. In a non-cross build the

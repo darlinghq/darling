@@ -1688,7 +1688,8 @@ void RemoveResource(Handle res)
 		return;
 	}
 
-	g_currentResources->remove(res);
+	// A handle that is not a resource of the current file is left alone (Resource Manager Reference: rmvResFailed)
+	g_lastError = g_currentResources->remove(res) ? noErr : rmvResFailed;
 }
 
 void ReleaseResource(Handle res)

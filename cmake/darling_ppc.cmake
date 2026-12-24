@@ -152,6 +152,15 @@ if (DARLING_PPC_PYTHON3)
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
+	# The constant string literals of the ppc sources that are not ASCII and do not use darling-ustring.h (GCC would
+	# store them as 8-bit strings of their UTF-8 bytes), and the check itself on a file of known literals
+	add_test(NAME ppc_nonascii_literals
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"--list=${CMAKE_BINARY_DIR}/ppc-sources.txt")
+	add_test(NAME ppc_nonascii_literals_fixture
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/fixture.m")
+	set_tests_properties(ppc_nonascii_literals_fixture PROPERTIES PASS_REGULAR_EXPRESSION "\n8 non-ASCII literals in 1 files")
 	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* unresolved,")
 	set_tests_properties(ppc_undefined_symbols_stale PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* stale allow entries")
 endif ()
@@ -161,6 +170,7 @@ message(STATUS "ppc slice: GCC ${DARLING_PPC_GCC}, lipo ${DARLING_PPC_LIPO}, ld6
 # The DEPFILE paths the functions below pass are absolute, as the NEW behaviour of CMP0116 expects
 cmake_policy(PUSH)
 cmake_policy(SET CMP0116 NEW)
+include("${CMAKE_CURRENT_LIST_DIR}/darling_interface.cmake")
 
 # Flags every ppc compile gets. The code is position independent, as dylibs on Darwin/ppc are.
 set(DARLING_PPC_C_FLAGS
@@ -281,6 +291,9 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 			list(APPEND file_flags ${ppc_only_flags})
 		endif ()
 		get_filename_component(source_ext "${source}" EXT)
+		if (NOT source_ext MATCHES "\\.[sS]$")
+			set_property(GLOBAL APPEND PROPERTY DARLING_PPC_SOURCES "${source_abs}")
+		endif ()
 		set(language "")
 		set(compiler "${DARLING_PPC_GCC}")
 		set(language_flags ${DARLING_PPC_C_FLAGS})
@@ -354,6 +367,12 @@ endfunction()
 #   MANIFEST_ENTRIES  a line of ppc-slices.manifest for each merge (see _darling_ppc_finalize)
 function(_darling_ppc_track list)
 	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_${list} ${ARGN})
+endfunction()
+
+# _darling_ppc_link_dep(<out-var> <ppc library>): what a ppc link that takes in <ppc library> depends on: its
+# interface file when it has one (PPC_INTERFACE), otherwise its file (a prebuilt library).
+function(_darling_ppc_link_dep out lib)
+	set(${out} "$<IF:$<BOOL:$<TARGET_PROPERTY:${lib}_ppc,PPC_INTERFACE>>,$<TARGET_PROPERTY:${lib}_ppc,PPC_INTERFACE>,$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>>" PARENT_SCOPE)
 endfunction()
 
 # darling_ppc_library(<name>
@@ -443,21 +462,28 @@ function(darling_ppc_library name)
 	set(extra_file_deps "")
 	# The libraries a library re-exports are linked with it: ld64 does not find them by their install names
 	# (/usr/lib/system/...) in the build tree. They are the PPC_REEXPORTED_FILES of its target.
+	# The link depends on the interface files of the libraries (PPC_INTERFACE, see darling_interface.cmake),
+	# and on those of what they re-export (PPC_REEXPORTED_DEPS), rather than on their files.
 	foreach (lib IN LISTS PPCLIB_LIBRARIES)
+		_darling_ppc_link_dep(dep ${lib})
 		list(APPEND extra_inputs "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
-		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND extra_file_deps "${dep}" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_DEPS>>")
 		list(APPEND extra_deps ${lib}_ppc)
 	endforeach ()
 	set(reexported_files "")
+	set(reexported_deps "")
 	foreach (lib IN LISTS PPCLIB_REEXPORT)
+		_darling_ppc_link_dep(dep ${lib})
 		list(APPEND extra_inputs -reexport_library "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
-		list(APPEND extra_file_deps "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND extra_file_deps "${dep}")
 		list(APPEND extra_deps ${lib}_ppc)
 		list(APPEND reexported_files "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>")
+		list(APPEND reexported_deps "${dep}")
 		# what that library re-exports in turn is re-exported through it, and found the same way
 		list(APPEND extra_inputs "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
-		list(APPEND extra_file_deps "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND extra_file_deps "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_DEPS>>")
 		list(APPEND reexported_files "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND reexported_deps "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_DEPS>>")
 	endforeach ()
 	set(sibling_inputs "")
 	set(sibling_deps "")
@@ -484,21 +510,34 @@ function(darling_ppc_library name)
 	if (PPCLIB_ALLOW_UNDEFINED)
 		set(undefined_option -undefined dynamic_lookup)
 	endif ()
+	# The interface file is written only when it changes; a ppc image that links this library depends on it.
+	# The libraries it re-exports need not be folded in: what links it names them itself (PPC_REEXPORTED_DEPS).
+	# (none without the macho-interface tool: then what links it depends on its file)
+	set(iface "")
+	set(interface_args "")
+	set(interface_tool "")
+	if (TARGET macho-interface)
+		set(iface "${CMAKE_BINARY_DIR}/interfaces/${name}_ppc.interface")
+		darling_interface_command(interface_command "${iface}" "${output}")
+		set(interface_args BYPRODUCTS "${iface}" COMMAND ${interface_command})
+		set(interface_tool macho-interface)
+	endif ()
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${DARLING_PPC_LD}" ${link_common} ${undefined_option} ${PPCLIB_LINK_OPTIONS}
 			-o "${output}" ${start_file} -filelist "${object_list}" ${libgcc} ${sibling_inputs} ${extra_inputs}
+		${interface_args}
 		DEPENDS ${objects} "${DARLING_PPC_LD}" ${start_file} ${extra_file_deps}
 		COMMENT "Linking ppc ${PPCLIB_OUTPUT_NAME}"
 		VERBATIM COMMAND_EXPAND_LISTS)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
-	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${start_target} ${extra_deps} ${sibling_deps})
+	add_dependencies(${name}_ppc ${APPLE_TARGET_TRIPLET_PRIMARY}-ld ${start_target} ${extra_deps} ${sibling_deps} ${interface_tool})
 	foreach (objlib IN LISTS PPCLIB_OBJECT_LIBRARIES)
 		add_dependencies(${name}_ppc ${objlib}_ppc_objects)
 		add_dependencies(${name}_ppc_firstpass ${objlib}_ppc_objects)
 	endforeach ()
 
 	set_target_properties(${name}_ppc PROPERTIES PPC_FILE "${output}" PPC_REEXPORTED_FILES "${reexported_files}"
-		PPC_INSTALL_NAME "${PPCLIB_INSTALL_NAME}")
+		PPC_INTERFACE "${iface}" PPC_REEXPORTED_DEPS "${reexported_deps}" PPC_INSTALL_NAME "${PPCLIB_INSTALL_NAME}")
 	set_target_properties(${name}_ppc_firstpass PROPERTIES PPC_FILE "${firstpass_output}")
 	_darling_ppc_track(SLICE_TARGETS ${name}_ppc)
 	_darling_ppc_track(COMPILE_TARGETS ${name}_ppc ${name}_ppc_firstpass)
@@ -620,8 +659,11 @@ function(darling_ppc_executable name)
 
 	# the dylibs, with what they re-export, as darling_ppc_library() links them (ld64 does not find them by install name here)
 	set(dylibs "")
+	set(dylib_deps "")
 	foreach (lib IN LISTS PPCEXE_LIBRARIES)
+		_darling_ppc_link_dep(dep ${lib})
 		list(APPEND dylibs "$<TARGET_PROPERTY:${lib}_ppc,PPC_FILE>" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_FILES>>")
+		list(APPEND dylib_deps "${dep}" "$<GENEX_EVAL:$<TARGET_PROPERTY:${lib}_ppc,PPC_REEXPORTED_DEPS>>")
 		list(APPEND archive_deps ${lib}_ppc)
 	endforeach ()
 	set(start_file "")
@@ -641,7 +683,7 @@ function(darling_ppc_executable name)
 			-sdk_version ${DARLING_PPC_DEPLOYMENT_TARGET} ${PPCEXE_LINK_OPTIONS}
 			-o "${output}" ${start_file} -filelist "${object_list}" ${archives} ${dylibs} ${PPCEXE_LINK_INPUTS}
 			"${DARLING_PPC_LIBGCC}"
-		DEPENDS ${objects} "${DARLING_PPC_LD}" ${archives} ${start_file} ${dylibs} ${PPCEXE_LINK_INPUTS}
+		DEPENDS ${objects} "${DARLING_PPC_LD}" ${archives} ${start_file} ${dylib_deps} ${PPCEXE_LINK_INPUTS}
 		COMMENT "Linking ppc ${PPCEXE_OUTPUT_NAME}"
 		VERBATIM COMMAND_EXPAND_LISTS)
 	add_custom_target(${name}_ppc DEPENDS "${output}")
@@ -733,6 +775,7 @@ function(darling_ppc_mirror target src dst)
 		set_source_files_properties("${file}" PROPERTIES GENERATED TRUE)
 	endforeach ()
 	add_custom_target(${target} DEPENDS "${stamp}")
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_MIRRORS "${dst}|${src}")
 endfunction()
 
 # darling_ppc_object_library(<object library target>)
@@ -921,6 +964,29 @@ function(_darling_ppc_finalize)
 	get_property(manifest GLOBAL PROPERTY DARLING_PPC_MANIFEST_ENTRIES)
 	list(JOIN manifest "\n" manifest)
 	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-slices.manifest" CONTENT "${manifest}\n")
+	# the sources of all ppc compiles, for the ctest ppc_nonascii_literals; those compiled from a copy
+	# (darling_ppc_mirror) are named by their originals
+	get_property(ppc_sources GLOBAL PROPERTY DARLING_PPC_SOURCES)
+	get_property(mirrors GLOBAL PROPERTY DARLING_PPC_MIRRORS)
+	set(source_list "")
+	foreach (source IN LISTS ppc_sources)
+		foreach (mirror IN LISTS mirrors)
+			string(REPLACE "|" ";" mirror "${mirror}")
+			list(GET mirror 0 mirror_dst)
+			list(GET mirror 1 mirror_src)
+			string(LENGTH "${mirror_dst}/" dst_length)
+			string(SUBSTRING "${source}" 0 ${dst_length} source_head)
+			if (source_head STREQUAL "${mirror_dst}/")
+				string(SUBSTRING "${source}" ${dst_length} -1 source_tail)
+				set(source "${mirror_src}/${source_tail}")
+				break()
+			endif ()
+		endforeach ()
+		list(APPEND source_list "${source}")
+	endforeach ()
+	list(REMOVE_DUPLICATES source_list)
+	list(JOIN source_list "\n" source_list)
+	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-sources.txt" CONTENT "${source_list}\n")
 	list(LENGTH slices slice_count)
 	list(LENGTH merges merge_count)
 	string(REPLACE ";" " " slice_list "${slices}")
