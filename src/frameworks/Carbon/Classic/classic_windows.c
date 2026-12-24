@@ -34,6 +34,8 @@ CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con)
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
+CLASSIC_LATE_VOID(GetGWorld, (void *port, void *gdh), (port, gdh))
+CLASSIC_LATE_VOID(SizeWindow, (void *window, int16_t w, int16_t h, uint8_t update), (window, w, h, update))
 CLASSIC_LATE(int16_t, FindWindow, (uint32_t where, void *window), (where, window))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
@@ -98,6 +100,8 @@ void classic_screen_after(void)
 	}
 }
 
+enum { RECORD_PORT_RECT = 16 };
+
 static void *as_storage(void *window)
 {
 	void *s = classic_alias_storage(window);
@@ -123,7 +127,24 @@ static void set_own_definition(void *window, bool own)
 	_HIWindowSetProgramDefinition(window, own ? 1 : 0);
 }
 
-static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits, set_own_definition };
+/* The storage is the window record (Inside Macintosh: Macintosh Toolbox Essentials, "NewWindow"), and the Window Manager makes a window's
+   content region from its port rectangle ("Window Definition Function", wCalcRgns): a program that sets the port rectangle of its window
+   in the storage makes the window that size. Darling's window keeps a size of its own, so it is resized to the new rectangle, and the
+   port rectangle stays what the program wrote. */
+static void port_rect_changed(void *window, const int16_t *was, const int16_t *now)
+{
+	int32_t w = (int32_t)now[3] - now[1], h = (int32_t)now[2] - now[0];
+	uint8_t *rect = (uint8_t *)window + RECORD_PORT_RECT;
+	unsigned k;
+
+	if (w <= 0 || h <= 0 || w > INT16_MAX || h > INT16_MAX || (w == (int32_t)was[3] - was[1] && h == (int32_t)was[2] - was[0]))
+		return;
+	SizeWindow(window, (int16_t)w, (int16_t)h, 0);
+	for (k = 0; k < 4; k++)
+		classic_put16(rect + 2 * k, (uint16_t)now[k]);
+}
+
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits, set_own_definition, port_rect_changed };
 
 /* ---- The window list ----
 
@@ -432,6 +453,14 @@ uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mo
 void *classic_FrontWindow(void)
 {
 	return as_storage(FrontWindow());
+}
+
+/* The current port as GetPort gives it (classic_grafport.c): a window in the program's storage is that storage */
+void classic_GetGWorld(void *port, void *gdh)
+{
+	GetGWorld(port, gdh);
+	if (port)
+		classic_put32(port, (uint32_t)(uintptr_t)as_storage((void *)(uintptr_t)classic_get32(port)));
 }
 
 int16_t classic_FindWindow(uint32_t where, void *window)

@@ -1,5 +1,7 @@
 # libEGL, through libEGL.dylib (src/native)
 library EGL
+darwin-arm64
+darwin-arm64-cflags -D__unix__
 soname libEGL.so.1
 # the native types as the X11 platform has them, without Xlib's declarations: a Display pointer and an XID
 cflags -DEGL_NO_X11

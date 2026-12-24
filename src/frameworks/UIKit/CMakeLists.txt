@@ -20,4 +20,15 @@ add_framework(UIKit
 )
 
 reexport(UIKit UIKitCore ${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore)
+
+# The library Swift code links for `import UIKit`: the Swift API itself is in UIKitCore.
+set(DYLIB_INSTALL_NAME "/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib")
+add_darling_library(swiftUIKit SHARED swift/libswiftUIKit.S)
+target_link_libraries(swiftUIKit system)
+set_target_properties(swiftUIKit PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME "swiftUIKit")
+reexport(swiftUIKit UIKit ${CMAKE_CURRENT_BINARY_DIR}/UIKit)
+# UIKit re-exports UIKitCore by install name, which the linker has to find in the build tree.
+set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
+    " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore:${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore")
+install(TARGETS swiftUIKit DESTINATION libexec/darling/System/iOSSupport/usr/lib/swift)
 reexport(UIKit PrintKitUI ${CMAKE_BINARY_DIR}/src/private-frameworks/PrintKitUI/PrintKitUI)

@@ -255,6 +255,23 @@ static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own)
 	own_def_calls++;
 }
 
+/* what classic_windows.c asked of SizeWindow */
+static void *sized_window;
+static int sized_w, sized_h;
+static unsigned sized_calls;
+static void mock_SizeWindow(void *window, int16_t w, int16_t h, uint8_t update)
+{
+	(void)update;
+	sized_window = window;
+	sized_w = w;
+	sized_h = h;
+	sized_calls++;
+	classic_put16((uint8_t *)window + 16, 0);  /* Darling's port rectangle of the new size */
+	classic_put16((uint8_t *)window + 18, 0);
+	classic_put16((uint8_t *)window + 20, (uint16_t)h);
+	classic_put16((uint8_t *)window + 22, (uint16_t)w);
+}
+
 static uint8_t give_event(int16_t mask, void *event)
 {
 	(void)mask;
@@ -294,7 +311,7 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
 		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenRepaintChanged), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
-		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition),
+		E(_QDWindowPortsComposeOnScreen), E(_HIWindowSetProgramDefinition), E(SizeWindow),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
 		{ "_HISetWindowListObserver", (void (*)(void))mock_SetWindowListObserver } };
 	size_t i;
@@ -671,6 +688,46 @@ int main(void)
 	classic_put32(s1 + REF_CON, 0x12345678u + 1);
 	classic_alias_before();
 	CHECK("before: a write after a sync is seen", seen.ref_con_calls == 2 && (uint32_t)seen.ref_con == 0x12345679u);
+
+	/* the GrafPort part of the storage is the window's port: a field the application writes there reaches Darling's record */
+	classic_put16(s1 + 48, 20);
+	classic_put16(s1 + 50, 30);
+	classic_alias_before();
+	CHECK("before: a pen location written into the storage reaches the window's port", classic_get16(w1 + 48) == 20 && classic_get16(w1 + 50) == 30);
+	classic_put32(s1 + 104, 0x00123450u);
+	classic_alias_before();
+	classic_alias_sync();
+	CHECK("before: grafProcs written into the storage reaches the window's port and stays", classic_get32(w1 + 104) == 0x00123450u
+		&& classic_get32(s1 + 104) == 0x00123450u);
+	classic_put16(w1 + 68, 3);
+	classic_alias_sync();
+	classic_alias_before();
+	CHECK("sync: a change of Darling's port is not taken for a write of the application", classic_get16(w1 + 68) == 3 && classic_get16(s1 + 68) == 3);
+	classic_put32(s1 + 104, 0);
+	classic_alias_before();
+	CHECK("before: grafProcs cleared in the storage is cleared in the window's port", classic_get32(w1 + 104) == 0);
+	/* the port rectangle: a new size resizes Darling's window, and the rectangle stays what the application wrote */
+	classic_put16(s1 + 16, 0);
+	classic_put16(s1 + 18, 0);
+	classic_put16(s1 + 20, 100);
+	classic_put16(s1 + 22, 200);
+	classic_alias_before();
+	classic_alias_sync();
+	sized_calls = 0;
+	classic_put16(s1 + 16, 4);
+	classic_put16(s1 + 18, 8);
+	classic_put16(s1 + 20, 336);
+	classic_put16(s1 + 22, 552);
+	classic_alias_before();
+	CHECK("before: a port rectangle of a new size written into the storage resizes the window", sized_calls == 1 && sized_window == w1
+		&& sized_w == 544 && sized_h == 332);
+	classic_alias_sync();
+	CHECK("before: the port rectangle is what the application wrote", classic_get16(w1 + 16) == 4 && classic_get16(w1 + 18) == 8
+		&& classic_get16(w1 + 20) == 336 && classic_get16(w1 + 22) == 552 && classic_get16(s1 + 22) == 552);
+	classic_put16(s1 + 16, 10);
+	classic_put16(s1 + 20, 342);
+	classic_alias_before();
+	CHECK("before: a port rectangle moved, not resized, does not resize the window", sized_calls == 1 && classic_get16(w1 + 16) == 10);
 
 	/* nextWindow: the window behind is named by its storage, when it has one */
 	classic_put32(w1 + NEXT, g(w3));

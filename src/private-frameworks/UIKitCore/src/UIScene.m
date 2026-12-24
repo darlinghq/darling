@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import <objc/runtime.h>
 
 /* The notification names are the symbol names: the documentation types them
  * as NSNotificationName and gives no other value. */
@@ -34,10 +35,17 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 	return [super init];
 }
 
-- (NSSet *)URLContexts { return [NSSet set]; }
+- (void)_setURLContexts:(NSSet *)contexts userActivities:(NSSet *)activities
+{
+	objc_setAssociatedObject(self, @selector(URLContexts), contexts, OBJC_ASSOCIATION_COPY_NONATOMIC);
+	objc_setAssociatedObject(self, @selector(userActivities), activities, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
+- (NSSet *)URLContexts { return objc_getAssociatedObject(self, @selector(URLContexts)) ?: [NSSet set]; }
 - (NSString *)sourceApplication { return nil; }
 - (NSString *)handoffUserActivityType { return nil; }
-- (NSSet *)userActivities { return [NSSet set]; }
+- (NSSet *)userActivities { return objc_getAssociatedObject(self, @selector(userActivities)) ?: [NSSet set]; }
+- (UIApplicationShortcutItem *)shortcutItem { return nil; }
 
 @end
 
