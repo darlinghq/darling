@@ -4,6 +4,7 @@
 #define LS_MACH_ERROR_H
 
 #include <sys/cdefs.h>
+#include <mach/error.h>
 #include <mach/kern_return.h>
 
 typedef kern_return_t mach_error_t;

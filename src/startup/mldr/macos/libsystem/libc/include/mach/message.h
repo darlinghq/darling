@@ -66,6 +66,7 @@
 #define MACH_RCV_TRAILER_AUDIT   3
 #define MACH_RCV_TRAILER_CTX     4
 #define MACH_RCV_TRAILER_AV      7
+#define MACH_MSG_TRAILER_FORMAT_0 0
 #define MACH_RCV_TRAILER_TYPE(x) (((x) & 0xf) << 28)
 #define MACH_RCV_TRAILER_ELEMENTS(x) (((x) & 0xf) << 24)
 
@@ -98,6 +99,7 @@
 #define MACH_NOTIFY_DEAD_NAME         72
 
 typedef int mach_msg_filter_id;
+typedef integer_t mach_msg_options_t;
 
 #define msgh_reserved msgh_voucher_port
 
@@ -171,6 +173,14 @@ typedef struct {
 	mach_port_seqno_t msgh_seqno;
 	security_token_t msgh_sender;
 	audit_token_t msgh_audit;
+} mach_msg_audit_trailer_t;
+
+typedef struct {
+	uint32_t msgh_trailer_type;
+	mach_msg_size_t msgh_trailer_size;
+	mach_port_seqno_t msgh_seqno;
+	security_token_t msgh_sender;
+	audit_token_t msgh_audit;
 	mach_port_context_t msgh_context;
 } mach_msg_context_trailer_t;
 
@@ -187,6 +197,8 @@ typedef struct {
 #pragma pack(pop)
 
 typedef mach_msg_mac_trailer_t mach_msg_max_trailer_t;
+
+#define round_msg(x) (((mach_msg_size_t)(x) + sizeof(natural_t) - 1) & ~(sizeof(natural_t) - 1))
 
 typedef struct {
 	mach_msg_header_t header;

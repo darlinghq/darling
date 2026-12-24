@@ -7,5 +7,9 @@
 #define HOST_PRIV_PORT          2
 #define HOST_IO_MASTER_PORT     3
 #define TASK_BOOTSTRAP_PORT     4
+#define HOST_LOCAL_NODE         (-1)
+
+#define host_get_host_port(host, port) \
+	(host_get_special_port((host), HOST_LOCAL_NODE, HOST_PORT, (port)))
 
 #endif

@@ -25,6 +25,7 @@ typedef uint32_t mach_port_msgcount_t;
 #define MACH_PORT_NULL ((mach_port_t)0)
 #define MACH_PORT_DEAD ((mach_port_t)~0u)
 #define MACH_PORT_VALID(name) ((name) != MACH_PORT_NULL && (name) != MACH_PORT_DEAD)
+#define MACH_PORT_INDEX(name) ((name) >> 8)
 
 #define MACH_PORT_RIGHT_SEND      0
 #define MACH_PORT_RIGHT_RECEIVE   1

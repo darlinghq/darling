@@ -20,5 +20,8 @@
 #ifndef roundup
 #define roundup(x, y) (howmany((x), (y)) * (y))
 #endif
+#ifndef powerof2
+#define powerof2(x) ((((x) - 1) & (x)) == 0)
+#endif
 
 #endif

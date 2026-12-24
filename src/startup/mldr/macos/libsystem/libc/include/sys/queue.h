@@ -105,5 +105,7 @@
 } while (0)
 #define LIST_FOREACH(var, head, field) \
 	for ((var) = LIST_FIRST(head); (var); (var) = LIST_NEXT(var, field))
+#define LIST_FOREACH_SAFE(var, head, field, tvar) \
+	for ((var) = LIST_FIRST(head); (var) && ((tvar) = LIST_NEXT(var, field), 1); (var) = (tvar))
 
 #endif

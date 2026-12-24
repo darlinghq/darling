@@ -6,6 +6,8 @@
 #include <mach/message.h>
 #include <mach/mig_errors.h>
 
+#define MACH_NOTIFY_LAST (MACH_NOTIFY_FIRST + 015)
+
 typedef struct {
 	mach_msg_header_t not_header;
 	NDR_record_t NDR;

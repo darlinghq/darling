@@ -33,7 +33,7 @@
 #define HAVE_MALLOC_CREATE_ZONE 0
 #define HAVE_GETPROGNAME 1 /* shims/getprogname.h:45 errors out without this */
 #define HAVE_LIBPROC_INTERNAL_H 0
-#define HAVE_SYS_GUARDED_H 0
+#define HAVE_SYS_GUARDED_H 1
 #define HAVE_OBJC 0
 #define USE_OBJC 0
 #define HAVE_PTHREAD_WORKQUEUES 0

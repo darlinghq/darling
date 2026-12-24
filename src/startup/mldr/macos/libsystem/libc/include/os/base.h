@@ -33,6 +33,9 @@
 #define OS_NONNULL7 __attribute__((__nonnull__(7)))
 #define OS_NONNULL_ALL __attribute__((__nonnull__))
 #define OS_EXPECT(x, v) __builtin_expect((x), (v))
+#ifndef os_unlikely
+#define os_unlikely(x) OS_EXPECT(!!(x), 0)
+#endif
 #define OS_FORMAT_PRINTF(x, y) __attribute__((__format__(__printf__, x, y)))
 #define OS_COMPILER_BARRIER() __asm__ __volatile__("" ::: "memory")
 #else
