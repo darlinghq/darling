@@ -450,6 +450,10 @@ int main(int argc, char ** argv)
 	if (strcmp(argv[1], "prefix") == 0)
 		return prefixCommand(argc, argv);
 
+	// Held until the container runs: the launcher that creates a prefix is also the one that has
+	// darlingserver set it up.
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -822,6 +826,7 @@ int main(int argc, char ** argv)
 		}
 	}
 	unlockContainerStart(startLock);
+	unlockContainerStart(prefixLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
@@ -2586,6 +2591,37 @@ int chooseFsMode(void)
 	return 1;
 }
 
+static int flockDescriptor(int fd)
+{
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+// Takes the lock that serializes looking at, creating and updating the prefix, so that launchers
+// started together on a new prefix don't see each other's half-made one. The lock is on the prefix
+// directory itself, which is created here if need be: a lock file in it would make it non-empty,
+// and so not a place for a new prefix. Returns the descriptor, or -1 if the directory cannot be
+// locked (what is wrong with it is then reported by checkPrefixDir() or setupPrefix()).
+int lockPrefix(void)
+{
+	int fd;
+
+	useInvokingIds();
+	mkdir(prefix, 0700);
+	fd = open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	restoreRootIds();
+	return flockDescriptor(fd);
+}
+
 // Takes the lock that serializes starting the prefix's container, waiting for another launcher that
 // holds it. Returns the descriptor, or -1 if there is no lock file to be had (the start then goes on
 // without it, as before). The file stays in the prefix; the lock ends with the descriptor or the process.
@@ -2598,17 +2634,7 @@ int lockContainerStart(void)
 	useInvokingIds();
 	fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
 	restoreRootIds();
-	if (fd < 0)
-		return -1;
-	while (flock(fd, LOCK_EX) != 0)
-	{
-		if (errno != EINTR)
-		{
-			close(fd);
-			return -1;
-		}
-	}
-	return fd;
+	return flockDescriptor(fd);
 }
 
 void unlockContainerStart(int fd)
@@ -3632,6 +3658,8 @@ static int prefixCreate(const char* path, bool json)
 		return 1;
 	}
 
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -3644,6 +3672,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
+	unlockContainerStart(prefixLock);
 
 	prefixGather(path, &facts);
 	if (json)

@@ -333,6 +333,10 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME launcher_shell_loop
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/shell-loop.py
 			${CMAKE_SOURCE_DIR}/src/startup/darling.c --cc ${CMAKE_C_COMPILER})
+	# several first starts of one new prefix at once, with the installed system
+	add_test(NAME launcher_concurrent_first_start
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launcher/concurrent-first-start.sh $<TARGET_FILE:darling>)
+	set_tests_properties(launcher_concurrent_first_start PROPERTIES TIMEOUT 600)
 endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c
