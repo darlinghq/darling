@@ -43,6 +43,7 @@
 #import <Vision/VNRequestCancelling.h>
 #import <Vision/VNRequestProgressProviding.h>
 #import <Vision/VNRequestRevisionProviding.h>
+#import <Vision/VNDetectContoursRequest.h>
 #import <Vision/VNRequestWarming.h>
 #import <Vision/VNSequencedRequestSupporting.h>
 #import <Vision/VNSerializing.h>
