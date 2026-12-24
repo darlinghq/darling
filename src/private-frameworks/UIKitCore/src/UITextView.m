@@ -18,6 +18,7 @@
 */
 #import "UITextEditor.h"
 #import <UIKit/UITextView.h>
+#import "UIKitNibCoding.h"
 
 NSNotificationName const UITextViewTextDidBeginEditingNotification = @"UITextViewTextDidBeginEditingNotification";
 NSNotificationName const UITextViewTextDidEndEditingNotification = @"UITextViewTextDidEndEditingNotification";
@@ -78,6 +79,8 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _textViewInit];
+	if (self != nil)
+		UINibDecodeTextView(self, coder);
 	return self;
 }
 

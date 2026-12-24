@@ -18,6 +18,7 @@
 */
 #import "UITextEditor.h"
 #import <UIKit/UITextField.h>
+#import "UIKitNibCoding.h"
 
 NSNotificationName const UITextFieldTextDidBeginEditingNotification = @"UITextFieldTextDidBeginEditingNotification";
 NSNotificationName const UITextFieldTextDidEndEditingNotification = @"UITextFieldTextDidEndEditingNotification";
@@ -74,6 +75,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _fieldInit];
+	if (self != nil)
+		UINibDecodeTextField(self, coder);
 	return self;
 }
 

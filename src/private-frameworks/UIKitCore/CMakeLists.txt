@@ -146,6 +146,13 @@ add_framework(UIKitCore
         src/UIActivityItemsConfiguration.m
         src/UIGraphicsPDFRenderer.m
         src/UIGeometryKeyedCoding.m
+        src/UINib.m
+        src/UINibArchiveClasses.m
+        src/UIKitNibDecoding.m
+        src/UIStoryboard.m
+        src/UIStoryboardArchiveClasses.m
+        src/UIViewController+Storyboard.m
+        src/UIApplicationStoryboard.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

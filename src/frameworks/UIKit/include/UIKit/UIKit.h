@@ -176,5 +176,10 @@
 #import <UIKit/UIPickerControllers.h>
 #import <UIKit/UISearchController.h>
 #import <UIKit/UISystemControllers.h>
+#import <UIKit/UINibDeclarations.h>
+#import <UIKit/UINibLoading.h>
+#import <UIKit/UINib.h>
+#import <UIKit/UIStoryboard.h>
+#import <UIKit/UIStoryboardSegue.h>
 
 #endif /* UIKIT_UIKIT_H */

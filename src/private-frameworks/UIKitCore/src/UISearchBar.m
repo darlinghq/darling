@@ -19,6 +19,7 @@
 #import "UIKitPrivate.h"
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UIButton.h>
+#import "UIKitNibCoding.h"
 
 /* The magnifying glass at the left of a search field. */
 __attribute__((visibility("hidden")))
@@ -96,6 +97,8 @@ __attribute__((visibility("hidden")))
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _searchBarInit];
+	if (self != nil)
+		UINibDecodeSearchBar(self, coder);
 	return self;
 }
 

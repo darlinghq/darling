@@ -18,6 +18,7 @@
 */
 #import "UIKitScrolling.h"
 #import <QuartzCore/QuartzCore.h>
+#import "UIKitNibCoding.h"
 
 const CGFloat UITableViewAutomaticDimension = -1;
 NSString *const UITableViewIndexSearch = @"{search}";
@@ -99,10 +100,34 @@ static UITableView *tableOf(UIView *view)
 	return self;
 }
 
+/* An archived cell brings its own content view and the labels of its
+ * style; archives name no style for the default one.  The cell's archived
+ * separator and background views are UIKit's own and are not kept. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super initWithCoder:coder]))
-		[self _cellInit:UITableViewCellStyleDefault identifier:nil];
+	if ((self = [super initWithCoder:coder])) {
+		UITableViewCellStyle style = UITableViewCellStyleDefault;
+		if ([coder containsValueForKey:@"UITableViewCellStyle"])
+			style = [coder decodeIntegerForKey:@"UITableViewCellStyle"];
+		[self _cellInit:style identifier:[coder decodeObjectForKey:@"UIReuseIdentifier"]];
+		UIView *content = UINibCellArchivedView(coder, @"UIContentView");
+		if (content != nil && content != _contentView) {
+			[_contentView removeFromSuperview];
+			_contentView = content;
+			if ([content superview] != self)
+				[self addSubview:content];
+		}
+		UIView *label = UINibCellArchivedView(coder, @"UITextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_textLabel = (UILabel *)label;
+		label = UINibCellArchivedView(coder, @"UIDetailTextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_detailTextLabel = (UILabel *)label;
+		UIView *image = UINibCellArchivedView(coder, @"UIImageView");
+		if ([image isKindOfClass:[UIImageView class]])
+			_imageView = (UIImageView *)image;
+		UINibDecodeTableViewCell(self, coder);
+	}
 	return self;
 }
 
@@ -406,6 +431,20 @@ static UITableView *tableOf(UIView *view)
 	return self;
 }
 
+/* An archived header keeps its archived content view. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		_reuseIdentifier = [[coder decodeObjectForKey:@"UIReuseIdentifier"] copy];
+		_contentView = UINibCellArchivedView(coder, @"UIContentView");
+		if (_contentView == nil)
+			_contentView = [[UIView alloc] initWithFrame:[self bounds]];
+		if ([_contentView superview] != self)
+			[self addSubview:_contentView];
+	}
+	return self;
+}
+
 - (UIView *)contentView { return _contentView; }
 
 - (UILabel *)textLabel
@@ -538,8 +577,10 @@ static UITableView *tableOf(UIView *view)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super initWithCoder:coder]))
-		[self _tableInit:UITableViewStylePlain];
+	if ((self = [super initWithCoder:coder])) {
+		[self _tableInit:(UITableViewStyle)[coder decodeIntegerForKey:@"UITableViewStyle"]];
+		UINibDecodeTableView(self, coder);
+	}
 	return self;
 }
 
@@ -569,6 +610,18 @@ static UITableView *tableOf(UIView *view)
 	_headerClasses[identifier] = viewClass;
 }
 
+/* A nib takes the place of a class registered for the identifier, and the
+ * other way round; the registrations share one table. */
+- (void)registerNib:(UINib *)nib forCellReuseIdentifier:(NSString *)identifier
+{
+	_cellClasses[identifier] = (id)nib;
+}
+
+- (void)registerNib:(UINib *)nib forHeaderFooterViewReuseIdentifier:(NSString *)identifier
+{
+	_headerClasses[identifier] = (id)nib;
+}
+
 - (id)_dequeue:(NSString *)identifier
 {
 	NSMutableArray *queue = _reuse[identifier];
@@ -583,8 +636,11 @@ static UITableView *tableOf(UIView *view)
 - (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier
 {
 	UITableViewCell *cell = [self _dequeue:identifier];
-	if (cell == nil && _cellClasses[identifier] != nil)
-		cell = [[_cellClasses[identifier] alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+	id registered = _cellClasses[identifier];
+	if (cell == nil && [registered isKindOfClass:[UINib class]])
+		cell = UINibInstantiateReusableView(registered, [UITableViewCell class]);
+	else if (cell == nil && registered != nil)
+		cell = [[registered alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
 	return cell;
 }
 
@@ -600,8 +656,11 @@ static UITableView *tableOf(UIView *view)
 - (UITableViewHeaderFooterView *)dequeueReusableHeaderFooterViewWithIdentifier:(NSString *)identifier
 {
 	UITableViewHeaderFooterView *view = [self _dequeue:identifier];
-	if (view == nil && _headerClasses[identifier] != nil)
-		view = [[_headerClasses[identifier] alloc] initWithReuseIdentifier:identifier];
+	id registered = _headerClasses[identifier];
+	if (view == nil && [registered isKindOfClass:[UINib class]])
+		view = UINibInstantiateReusableView(registered, [UITableViewHeaderFooterView class]);
+	else if (view == nil && registered != nil)
+		view = [[registered alloc] initWithReuseIdentifier:identifier];
 	return view;
 }
 
@@ -1347,6 +1406,7 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 		[self _setRow:path selected:YES animated:NO];
 		if ([delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
 			[delegate tableView:self didSelectRowAtIndexPath:path];
+		UINibPerformSelectionSegue(cell);
 	}
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITableViewSelectionDidChangeNotification object:self];
 }
@@ -1385,11 +1445,19 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 {
 	if ((self = [super initWithCoder:coder]))
 		_clearsSelection = YES;
+	if (self != nil)
+		UINibDecodeTableViewController(self, coder);
 	return self;
 }
 
+/* A controller with a nib (a storyboard scene's view nib included) loads its
+ * table view from it; otherwise it makes one of its style. */
 - (void)loadView
 {
+	if ([self nibName] != nil) {
+		[super loadView];
+		return;
+	}
 	UITableView *table = [[UITableView alloc] initWithFrame:[[UIScreen mainScreen] bounds] style:_style];
 	[table setDelegate:self];
 	[table setDataSource:self];
