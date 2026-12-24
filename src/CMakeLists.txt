@@ -160,6 +160,7 @@ else()
 				buildtools/elfdep
 				buildtools/getuuid
 				buildtools/iconset2icns
+				buildtools/macho-interface
 				wrapgen/wrapgen
 				rtsig)
 			if (NOT EXISTS "${HOST_TOOLS_BUILD_DIR}/${tool}")
@@ -291,6 +292,11 @@ else()
 	add_executable(iconset2icns IMPORTED GLOBAL)
 	set_target_properties(iconset2icns PROPERTIES
 		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/iconset2icns")
+
+	# use_ld64 writes the interface files of dylibs with $<TARGET_FILE:macho-interface>
+	add_executable(macho-interface IMPORTED GLOBAL)
+	set_target_properties(macho-interface PROPERTIES
+		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/macho-interface")
 
 	# swift/prebuilt_install.cmake runs the build-machine copy of
 	# install_name_tool on the prebuilt dylibs. In a non-cross build the
