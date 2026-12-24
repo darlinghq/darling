@@ -102,6 +102,32 @@ def build(mode):
         code = b"\x06"
     elif mode == "fault_far":
         code = b"\x48\xB8" + struct.pack("<Q", 0x700000000000) + b"\x48\x8B\x18"   # mov rax, imm64; mov rbx,[rax]
+    elif mode == "escape_host_read":
+        code = b"\x48\xB8" + struct.pack("<Q", 0xFFFFFFFFFFE00000) + b"\x48\x8B\x18"
+    elif mode == "escape_host_write":
+        code = (b"\x48\xB8" + struct.pack("<Q", 0xFFFFFFFFFFE00000)
+                + b"\xC7\x00" + struct.pack("<I", 0xDEADBEEF) + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_boundary":
+        code = b"\x48\xB8" + struct.pack("<Q", 0x1000000000) + b"\x48\x8B\x18"
+    elif mode == "escape_neg_disp":
+        code = (mov_eax(0xDEADBEEF) + b"\x66\x0F\x6E\xC0" + b"\x48\xBB" + struct.pack("<Q", 0x10000)
+                + b"\xF3\x0F\x7F\x83" + struct.pack("<i", -0x210000) + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_sib_index":
+        code = (mov_eax(0xDEADBEEF) + b"\x66\x0F\x6E\xC0" + b"\x48\xBB" + struct.pack("<Q", 0x10000)
+                + b"\x48\xB9" + struct.pack("<Q", 0xFFFFFFFFFFDF0000)
+                + b"\xF3\x0F\x7F\x04\x0B" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_push":
+        code = (b"\x48\xBC" + struct.pack("<Q", 0xFFFFFFFFFFE00008) + mov_eax(0xDEADBEEF)
+                + b"\x50" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_rep_stos":
+        code = (b"\x48\xBF" + struct.pack("<Q", 0xFFFFFFFFFFE00000) + b"\xB9" + struct.pack("<I", 1)
+                + mov_eax(0xDEADBEEF) + b"\xF3\x48\xAB" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_cmpxchg16b":
+        code = (b"\x48\xBF" + struct.pack("<Q", 0xFFFFFFFFFFE00000) + b"\x31\xC0\x31\xD2\x31\xDB\x31\xC9"
+                + b"\xF0\x48\x0F\xC7\x0F" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
+    elif mode == "escape_rep_stos_overrun":
+        code = (b"\x48\xBF" + struct.pack("<Q", 0x0FFFFFFFF0) + b"\xB9" + struct.pack("<I", 0x1000)
+                + mov_eax(0xAA) + b"\xF3\xAA" + mov_eax(SYS_EXIT) + b"\x31\xFF" + SYSCALL)
     elif mode == "fault_hole":
         code = mov_eax(0x300000) + b"\x8B\x18"                                      # mov eax, imm32; mov ebx,[rax]
     else:
