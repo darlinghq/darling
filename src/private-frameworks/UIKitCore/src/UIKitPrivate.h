@@ -187,6 +187,10 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
 @end
 
+@interface UIViewController (UIKitCoreTraitOverrides)
+- (nullable UITraitCollection *)_parentOverrideTraits;
+@end
+
 @interface UIViewController (UIKitCoreContainers)
 - (void)_titleChanged;
 - (nullable _UITransition *)_containerTransition;

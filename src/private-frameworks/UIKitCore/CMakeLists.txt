@@ -68,6 +68,7 @@ add_framework(UIKitCore
         src/UIDragAndDrop.m
         src/UIEditMenus.m
         src/UIInteractionExtras.m
+        src/UIViewControllerAdditions.m
         src/UITraitCollection.m
         src/UIColorSystem.m
         src/UIBezierPath.m

@@ -223,5 +223,6 @@
 #import <UIKit/UIKitLegacyAdditions.h>
 
 #import <UIKit/UISwiftSupport.h>
+#import <UIKit/UIViewControllerAdditions.h>
 
 #endif /* UIKIT_UIKIT_H */
