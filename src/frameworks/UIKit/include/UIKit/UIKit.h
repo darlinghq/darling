@@ -78,6 +78,7 @@
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UITraitCollection.h>
+#import <UIKit/UITraits.h>
 #import <UIKit/UIColorSystem.h>
 #import <UIKit/UIBezierPath.h>
 #import <UIKit/UIImageSymbolConfiguration.h>
@@ -93,6 +94,9 @@
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
 #import <UIKit/UIScrollView.h>
+#import <UIKit/NSIndexPath+UIKitAdditions.h>
+#import <UIKit/UITableView.h>
+#import <UIKit/UICollectionView.h>
 
 /* Input, menus and interactions. */
 #import <UIKit/UIGestureRecognizer.h>
@@ -124,15 +128,17 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
-#import <UIKit/UIScrollView.h>
+#import <UIKit/UIApplicationShortcutItem.h>
+#import <UIKit/UIUserNotificationSettings.h>
+#import <UIKit/UIApplicationServices.h>
+#import <UIKit/UISceneRequests.h>
+#import <UIKit/UICoordinateSpace.h>
+#import <UIKit/UIFeedbackGenerator.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
 #import <UIKit/UIViewLayoutRegion.h>
-#import <UIKit/UIScrollView.h>
-#import <UIKit/NSIndexPath+UIKitAdditions.h>
-#import <UIKit/UITableView.h>
-#import <UIKit/UICollectionView.h>
 #import <UIKit/UIViewPropertyAnimator.h>
 #import <UIKit/UIViewControllerTransitioning.h>
 #import <UIKit/UIPresentationController.h>
@@ -161,13 +167,6 @@
 #import <UIKit/UIStateRestoration.h>
 #import <UIKit/UIUserActivity.h>
 #import <UIKit/UIFocus.h>
-#import <UIKit/UIApplicationShortcutItem.h>
-#import <UIKit/UIUserNotificationSettings.h>
-#import <UIKit/UIApplicationServices.h>
-#import <UIKit/UISceneRequests.h>
-#import <UIKit/UICoordinateSpace.h>
-#import <UIKit/UIFeedbackGenerator.h>
-#import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
@@ -228,5 +227,13 @@
 #import <UIKit/UIPresentationAdditions.h>
 #import <UIKit/UIBarsAdditions.h>
 #import <UIKit/UITab.h>
+#import <UIKit/UIViewExtras.h>
+#import <UIKit/UIShapes.h>
+#import <UIKit/UIImageExtras.h>
+#import <UIKit/UIColorExtras.h>
+#import <UIKit/UIControlExtras.h>
+#import <UIKit/UIButtonConfiguration.h>
+#import <UIKit/UIContentUnavailable.h>
+#import <UIKit/UIVisualExtras.h>
 
 #endif /* UIKIT_UIKIT_H */

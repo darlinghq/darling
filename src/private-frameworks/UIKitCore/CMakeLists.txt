@@ -98,6 +98,17 @@ add_framework(UIKitCore
         src/UICollectionViewCompositionalLayout.m
         src/UIDiffableDataSource.m
         src/UIListContent.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
         src/UITransitionCoordinator.m
@@ -129,16 +140,6 @@ add_framework(UIKitCore
         src/UIStateRestoration.m
         src/UIUserActivity.m
         src/UIFocus.m
-        src/UIApplicationShortcutItem.m
-        src/UIUserNotificationSettings.m
-        src/UIApplication+Services.m
-        src/UIScene+Requests.m
-        src/UIWindowScene+Geometry.m
-        src/UIView+CoordinateSpace.m
-        src/UIScreen+Display.m
-        src/UIDevice+State.m
-        src/UIFeedbackGenerator.m
-        src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
         src/UIPanelPresentation.m
         src/UIDocument.m
@@ -151,7 +152,6 @@ add_framework(UIKitCore
         src/UISearchController.m
         src/UISystemControllers.m
         src/UIActivityItemsConfiguration.m
-        src/UIGraphicsPDFRenderer.m
         src/UIGeometryKeyedCoding.m
         src/UINib.m
         src/UINibArchiveClasses.m
@@ -178,10 +178,20 @@ add_framework(UIKitCore
         src/UIMainMenuSystem.m
         src/UIPasteControl.m
         src/UISymbolContentTransition.m
+        src/UISwiftSupport.m
+        src/UITraits.m
+        src/UIShapes.m
+        src/UIViewExtras.m
+        src/UIImageExtras.m
+        src/UIColorExtras.m
+        src/UIControlExtras.m
+        src/UIButtonExtras.m
+        src/UIButtonConfiguration.m
+        src/UIContentUnavailable.m
+        src/UIVisualExtras.m
         src/UIKitMemberAdditions.m
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
-        src/UISwiftSupport.m
         src/UITextInputSupport.m
         src/UITextInteraction.m
         src/UIFindInteraction.m

@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIViewExtrasPrivate.h"
 #import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -701,6 +702,8 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
  * blue (UIKit documents no value). */
 - (UIColor *)tintColor
 {
+	if (_UIKitViewTintIsDimmed(self))
+		return _UIKitDimmedColor(_tintColor != nil ? _tintColor : [UIColor colorWithRed:0 green:122.0 / 255.0 blue:1 alpha:1]);
 	if (_tintColor != nil)
 		return _tintColor;
 	UIView *superview = _superview;

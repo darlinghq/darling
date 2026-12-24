@@ -1,6 +1,12 @@
 # Swift names of the Objective-C declarations of which the Swift half of UIKit has its own, value typed, form.
 Name: UIKit
 Classes:
+- Name: UICornerConfiguration
+  SwiftName: __UICornerConfiguration
+- Name: UICornerRadius
+  SwiftName: __UICornerRadius
+- Name: UIShadowProperties
+  SwiftName: __UIShadowProperties
 - Name: UITraitUserInterfaceIdiom
   SwiftName: __UITraitUserInterfaceIdiom
 - Name: UITraitUserInterfaceStyle
@@ -137,6 +143,12 @@ Classes:
     PropertyKind: Instance
     SwiftPrivate: true
 Protocols:
+- Name: UIConfigurationState
+  SwiftName: __UIConfigurationState
+- Name: UIMutableTraits
+  SwiftName: __UIMutableTraits
+- Name: UITraitOverrides
+  SwiftName: __UITraitOverrides
 - Name: UIContentConfiguration
   SwiftName: __UIContentConfiguration
 - Name: UIContentView

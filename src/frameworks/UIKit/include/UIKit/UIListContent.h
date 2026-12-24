@@ -19,6 +19,9 @@
 #ifndef UIKIT_UILISTCONTENT_H
 #define UIKIT_UILISTCONTENT_H
 
+#import <UIKit/UIConfigurationColorTransformer.h>
+#import <UIKit/UIGeometry.h>
+#import <UIKit/UIVisualEffectView.h>
 #import <UIKit/UICollectionView.h>
 #import <UIKit/UITableView.h>
 #import <UIKit/UIImage.h>
@@ -74,6 +77,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithConfiguration:(UIListContentConfiguration *)configuration;
 @end
 
+@class UIShadowProperties;
+
 @interface UIBackgroundConfiguration : NSObject <NSCopying>
 + (instancetype)clearConfiguration;
 + (instancetype)listPlainCellConfiguration;
@@ -87,6 +92,23 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) CGFloat cornerRadius;
 @property (nonatomic) UIEdgeInsets backgroundInsets;
 @property (nullable, nonatomic, strong) UIView *customView;
++ (instancetype)listCellConfiguration;
++ (instancetype)listHeaderConfiguration;
++ (instancetype)listFooterConfiguration;
++ (instancetype)listSidebarHeaderConfiguration;
++ (instancetype)listAccompaniedSidebarCellConfiguration;
+- (instancetype)updatedConfigurationForState:(id)state;
+@property (nonatomic) NSDirectionalRectEdge edgesAddingLayoutMarginsToBackgroundInsets;
+@property (nullable, nonatomic, copy) UIConfigurationColorTransformer backgroundColorTransformer;
+@property (nullable, nonatomic, copy) UIConfigurationColorTransformer strokeColorTransformer;
+- (UIColor *)resolvedBackgroundColorForTintColor:(UIColor *)tintColor;
+- (UIColor *)resolvedStrokeColorForTintColor:(UIColor *)tintColor;
+/* The effect, image, outset and shadow are kept but not drawn. */
+@property (nullable, nonatomic, copy) UIVisualEffect *visualEffect;
+@property (nullable, nonatomic, strong) UIImage *image;
+@property (nonatomic) UIViewContentMode imageContentMode;
+@property (nonatomic) CGFloat strokeOutset;
+@property (nonatomic, readonly) UIShadowProperties *shadowProperties;
 @end
 
 #pragma mark Accessories
