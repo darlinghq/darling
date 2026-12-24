@@ -96,7 +96,8 @@ struct futex_test {
 static void* wait_on_guest_word(void* context)
 {
 	struct futex_test* test = context;
-	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline);
+	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline,
+		CLOCK_MONOTONIC);
 	return NULL;
 }
 
@@ -109,7 +110,7 @@ static void test_futex_unmap(size_t page)
 	struct futex_test test = { .vm = &vm, .address = mapped };
 	CHECK(clock_gettime(CLOCK_MONOTONIC, &test.deadline) == 0);
 	test.deadline.tv_sec += 4;
-	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline);
+	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline, CLOCK_MONOTONIC);
 	if (mismatch != -ENOSYS) {
 		CHECK(mismatch == -EAGAIN);
 		pthread_t thread;
@@ -132,7 +133,7 @@ static void test_futex_unmap(size_t page)
 	} else {
 		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
 	}
-	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1) == -EFAULT);
+	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, FUTEX_BITSET_MATCH_ANY) == -EFAULT);
 	emu_arm64_vm_destroy(&vm);
 }
 

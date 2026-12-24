@@ -190,6 +190,8 @@ void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *s
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host);
 uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port);
 uint32_t classic_grafport_current(struct classic_grafport *gp);
+/* The address the program knows a window record by: its own storage for a window it made in its storage, the record otherwise */
+uint32_t classic_grafport_record_guest(struct classic_grafport *gp, void *record);
 uint32_t classic_grafport_wrap(struct classic_grafport *gp, void *carbon_port, void *caller_storage,
 	int is_color, int owns_carbon);
 void classic_grafport_unwrap(struct classic_grafport *gp, uint32_t shadow_guest);
