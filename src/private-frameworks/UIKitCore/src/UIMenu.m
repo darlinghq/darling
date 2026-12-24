@@ -73,6 +73,7 @@ UIMenuIdentifier const UIMenuBringAllToFront = @"com.apple.menu.bring-all-to-fro
 UIMenuIdentifier const UIMenuSidebar = @"com.apple.menu.sidebar";
 UIMenuIdentifier const UIMenuRoot = @"com.apple.menu.root";
 
+UIMenuIdentifier const UIMenuAutoFill = @"com.apple.menu.autofill";
 UICommandTag const UICommandTagShare = @"com.apple.command-tag.share";
 NSString *const UIKeyInputPageDown = @"UIKeyInputPageDown";
 NSString *const UIKeyInputF1 = @"UIKeyInputF1";
@@ -374,19 +375,19 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 @end
 
 @implementation UIDeferredMenuElement {
-	UIDeferredMenuElementProvider _provider;
+	UIDeferredMenuElementProviderBlock _provider;
 	NSArray<UIMenuElement *> *_cached;
 	BOOL _uncached;
 }
 
-+ (instancetype)elementWithProvider:(UIDeferredMenuElementProvider)provider
++ (instancetype)elementWithProvider:(UIDeferredMenuElementProviderBlock)provider
 {
 	UIDeferredMenuElement *element = [[self alloc] init];
 	element->_provider = [provider copy];
 	return element;
 }
 
-+ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProvider)provider
++ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProviderBlock)provider
 {
 	UIDeferredMenuElement *element = [self elementWithProvider:provider];
 	element->_uncached = YES;

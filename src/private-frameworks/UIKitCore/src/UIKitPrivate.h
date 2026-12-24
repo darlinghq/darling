@@ -64,6 +64,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_windowDidChangeVisibility:(UIWindow *)window;
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
+- (void)_hostWasCreated;
+@end
+
+@interface UIOpenURLContext (UIKitCorePrivate)
+- (instancetype)_initWithURL:(NSURL *)url;
+@end
+
+@interface UISceneOpenURLOptions (UIKitCorePrivate)
+- (instancetype)_initEmpty;
 @end
 
 @interface UIScene (UIKitCorePrivate)
@@ -77,12 +86,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UISceneConnectionOptions (UIKitCorePrivate)
 - (instancetype)_initEmpty;
+- (void)_setURLContexts:(nullable NSSet *)contexts userActivities:(nullable NSSet *)activities;
 @end
 
 @interface UIApplication (UIKitCorePrivate)
 /* The scene that receives windows created without one (initWithFrame:). */
 @property (nonatomic, readonly, nullable) UIWindowScene *_defaultWindowScene;
 - (void)_sceneDidConnect:(UIScene *)scene;
+- (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role userActivities:(nullable NSSet *)activities
+                       URLContexts:(nullable NSSet *)contexts activate:(BOOL)activate;
+- (void)_destroySceneSession:(UISceneSession *)session;
+- (void)_openURLs:(NSArray<NSURL *> *)urls;
 @end
 
 @interface UITouch (UIKitCorePrivate)
@@ -112,6 +126,13 @@ NS_ASSUME_NONNULL_BEGIN
                       modifierFlags:(UIKeyModifierFlags)flags keyCode:(UIKeyboardHIDUsage)keyCode;
 @end
 
+/* Implemented by Darling's own text views. */
+@interface NSObject (UIKitCoreTextCommands)
+- (void)_performTextCommand:(NSString *)command;
+@end
+/* Scrolls the innermost scroll view at or above view that can move in the
+ * event's direction. */
+FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
 /* A transition's coordinator and the context handed to animators
  * (UITransitionCoordinator.m). */
 @interface _UITransition : NSObject <UIViewControllerTransitionCoordinator, UIViewControllerContextTransitioning>
@@ -125,6 +146,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)runWithAnimator:(nullable id<UIViewControllerAnimatedTransitioning>)animator
                duration:(NSTimeInterval)duration animations:(nullable void (^)(void))animations
              completion:(void (^)(BOOL completed))completion;
+/* With an interaction controller, it starts the transition instead of the
+ * animator. */
+- (void)setInteractor:(nullable id<UIViewControllerInteractiveTransitioning>)interactor;
+- (nullable id<UIViewImplicitlyAnimating>)_interactiveAnimator;
 /* Calls the coordinator's completion blocks. */
 - (void)finishCoordinating;
 @end
@@ -162,6 +187,18 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_setOwner:(nullable id<_UIBarItemOwner>)owner;
 @end
 
+@interface UINavigationController (UIKitCoreBarClasses)
+- (void)_setBarClass:(nullable Class)barClass toolbarClass:(nullable Class)toolbarClass;
+@end
+
+@interface UIAlertController (UIKitCoreLegacyAlert)
+- (void)_setTextFields:(nullable NSArray *)fields;
+@end
+
+@interface UIViewController (UIKitCoreTraitOverrides)
+- (nullable UITraitCollection *)_parentOverrideTraits;
+@end
+
 @interface UIViewController (UIKitCoreContainers)
 - (void)_titleChanged;
 - (nullable _UITransition *)_containerTransition;
@@ -188,13 +225,30 @@ FOUNDATION_EXPORT void _UIViewRunAnimations(NSTimeInterval duration, NSTimeInter
                                             void (^ _Nullable animations)(void),
                                             void (^ _Nullable completion)(BOOL finished)) __attribute__((visibility("hidden")));
 
-/* Implemented by Darling's own text views. */
-@interface NSObject (UIKitCoreTextCommands)
-- (void)_performTextCommand:(NSString *)command;
+/* Core Animation's presentation layers, declared here so that UIKitCore builds
+ * against QuartzCore headers without them. */
+@interface CALayer (UIKitCorePresentation)
+- (nullable instancetype)presentationLayer;
+- (instancetype)modelLayer;
 @end
-/* Scrolls the innermost scroll view at or above view that can move in the
- * event's direction. */
-FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
+
+/* A property a recorded animation block changed. */
+@interface _UIAnimationTrack : NSObject
+@property (nonatomic, strong) UIView *view;
+@property (nonatomic, strong) CALayer *layer;
+@property (nonatomic, copy) NSString *key;
+@property (nonatomic, strong, nullable) id fromValue;
+@property (nonatomic, strong, nullable) id toValue;
+@property (nonatomic) CGFloat delayFactor;
+@end
+
+/* Runs the block with the changes recorded rather than animated. */
+FOUNDATION_EXPORT void _UIViewRecordAnimations(NSMutableArray<_UIAnimationTrack *> *tracks,
+                                               void (^animations)(void)) __attribute__((visibility("hidden")));
+/* Runs the block and collects the block animations it asks for instead of
+ * running them. */
+FOUNDATION_EXPORT void _UIViewCaptureAnimations(void (^block)(void), NSMutableArray *blocks,
+                                                NSMutableArray *completions) __attribute__((visibility("hidden")));
 
 /* The responder that is first responder, if any. */
 FOUNDATION_EXPORT UIResponder * _Nullable _UIKitCurrentFirstResponder(void) __attribute__((visibility("hidden")));

@@ -122,6 +122,23 @@
 	return self;
 }
 
+/* The spring of a duration and a bounce, as Apple presented it for iOS 17
+ * (WWDC 2023, "Animate with springs"): unit mass, a natural period of the
+ * duration and a damping fraction of 1 - bounce. */
+- (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce
+                 initialVelocity:(CGVector)velocity
+{
+	CGFloat frequency = 2 * M_PI / MAX(duration, 0.001);
+	CGFloat fraction = bounce >= 0 ? 1 - MIN(bounce, 1) : 1 / (1 + MAX(bounce, -0.99));
+	return [self initWithMass:1 stiffness:frequency * frequency damping:2 * fraction * frequency
+	          initialVelocity:velocity];
+}
+
+- (instancetype)initWithDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce
+{
+	return [self initWithDuration:duration bounce:bounce initialVelocity:(CGVector){0, 0}];
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	return [self init];
@@ -155,17 +172,27 @@
 
 @end
 
+/* Darling's animator owns the animations it shows: the animation blocks are run
+ * once with their changes recorded, and the Core Animation animations are built
+ * from the recorded values.  Pausing and scrubbing add them at speed 0 with the
+ * time offset of the fraction; a timer completes a running one. */
 @implementation UIViewPropertyAnimator {
 	NSTimeInterval _duration;
+	/* The time the whole fraction takes; continuing can change it. */
+	NSTimeInterval _length;
 	NSTimeInterval _delay;
 	id<UITimingCurveProvider> _parameters;
 	NSMutableArray *_animations;
 	NSMutableArray *_delayFactors;
 	NSMutableArray *_completions;
+	NSMutableArray<_UIAnimationTrack *> *_tracks;
+	NSUInteger _recorded;
 	UIViewAnimatingState _state;
 	BOOL _running;
 	BOOL _reversed;
 	CGFloat _fraction;
+	CFTimeInterval _started;
+	NSTimeInterval _wait;
 	NSUInteger _generation;
 	BOOL _userInteractionDisabled;
 	BOOL _manualHitTesting;
@@ -183,10 +210,12 @@
 {
 	if ((self = [super init])) {
 		_duration = duration;
+		_length = duration;
 		_parameters = parameters;
 		_animations = [[NSMutableArray alloc] init];
 		_delayFactors = [[NSMutableArray alloc] init];
 		_completions = [[NSMutableArray alloc] init];
+		_tracks = [[NSMutableArray alloc] init];
 	}
 	return self;
 }
@@ -250,9 +279,6 @@
 - (UIViewAnimatingState)state { return _state; }
 - (BOOL)isRunning { return _running; }
 - (BOOL)isReversed { return _reversed; }
-- (void)setReversed:(BOOL)reversed { _reversed = reversed; }
-- (CGFloat)fractionComplete { return _fraction; }
-- (void)setFractionComplete:(CGFloat)fraction { _fraction = MIN(MAX(fraction, 0), 1); }
 - (BOOL)isUserInteractionEnabled { return !_userInteractionDisabled; }
 - (void)setUserInteractionEnabled:(BOOL)enabled { _userInteractionDisabled = !enabled; }
 - (BOOL)isManualHitTestingEnabled { return _manualHitTesting; }
@@ -264,10 +290,49 @@
 - (BOOL)pausesOnCompletion { return _pausesOnCompletion; }
 - (void)setPausesOnCompletion:(BOOL)pauses { _pausesOnCompletion = pauses; }
 
+- (CGFloat)fractionComplete
+{
+	if (!_running || _length <= 0)
+		return _fraction;
+	CFTimeInterval elapsed = MAX(CACurrentMediaTime() - _started - _wait, 0) / _length;
+	return MIN(MAX(_fraction + (_reversed ? -elapsed : elapsed), 0), 1);
+}
+
+- (void)setFractionComplete:(CGFloat)fraction
+{
+	if (_state == UIViewAnimatingStateStopped)
+		return;
+	if (_state == UIViewAnimatingStateInactive)
+		[self pauseAnimation];
+	_fraction = MIN(MAX(fraction, 0), 1);
+	if (_running)
+		[self _schedule];
+	[self _attach];
+}
+
+- (void)setReversed:(BOOL)reversed
+{
+	if (reversed == _reversed)
+		return;
+	_fraction = [self fractionComplete];
+	_reversed = reversed;
+	if (_running) {
+		_wait = 0;
+		[self _schedule];
+		[self _attach];
+	}
+}
+
 - (void)addAnimations:(void (^)(void))animation delayFactor:(CGFloat)delayFactor
 {
+	if (_state == UIViewAnimatingStateStopped)
+		return;
 	[_animations addObject:[animation copy]];
 	[_delayFactors addObject:@(MIN(MAX(delayFactor, 0), 1))];
+	if (_state == UIViewAnimatingStateActive) {
+		[self _record];
+		[self _attach];
+	}
 }
 
 - (void)addAnimations:(void (^)(void))animation
@@ -280,50 +345,155 @@
 	[_completions addObject:[completion copy]];
 }
 
+/* Runs the blocks not yet run; a property changed again keeps its first value. */
+- (void)_record
+{
+	for (; _recorded < [_animations count]; _recorded++) {
+		CGFloat factor = [_delayFactors[_recorded] doubleValue];
+		NSMutableArray<_UIAnimationTrack *> *tracks = [NSMutableArray array];
+		_UIViewRecordAnimations(tracks, _animations[_recorded]);
+		for (_UIAnimationTrack *track in tracks) {
+			_UIAnimationTrack *existing = nil;
+			for (_UIAnimationTrack *old in _tracks)
+				if (old.layer == track.layer && [old.key isEqualToString:track.key])
+					existing = old;
+			if (existing != nil) {
+				existing.toValue = track.toValue;
+			} else {
+				track.delayFactor = factor;
+				[_tracks addObject:track];
+			}
+		}
+	}
+}
+
+/* Shows the animations at the current fraction, running or paused. */
+- (void)_attach
+{
+	for (_UIAnimationTrack *track in _tracks) {
+		if (track.toValue == nil && track.fromValue == nil)
+			continue;
+		CGFloat factor = _length > 0 ? track.delayFactor : 0;
+		NSTimeInterval length = _length * (1 - factor);
+		if (length <= 0)
+			length = 0.0001;
+
+		CABasicAnimation *animation;
+		UISpringTimingParameters *spring = [_parameters springTimingParameters];
+		if (spring != nil) {
+			CASpringAnimation *springAnimation = [CASpringAnimation animationWithKeyPath:track.key];
+			[spring _configureSpring:springAnimation duration:length];
+			animation = springAnimation;
+		} else {
+			animation = [CABasicAnimation animationWithKeyPath:track.key];
+			CAMediaTimingFunction *timing = [[_parameters cubicTimingParameters] _timingFunction];
+			if (!_running && !_scrubsCurved)
+				timing = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+			else if (_reversed) {
+				float c1[2], c2[2];
+				[timing getControlPointAtIndex:1 values:c1];
+				[timing getControlPointAtIndex:2 values:c2];
+				timing = [CAMediaTimingFunction functionWithControlPoints:1 - c2[0] :1 - c2[1]
+				                                                         :1 - c1[0] :1 - c1[1]];
+			}
+			[animation setTimingFunction:timing];
+		}
+		/* A reversed animation goes from the end value back; its time runs
+		 * from the end of the forward one. */
+		[animation setFromValue:_reversed ? track.toValue : track.fromValue];
+		[animation setToValue:_reversed ? track.fromValue : track.toValue];
+		[animation setDuration:length];
+		CGFloat offset = _reversed ? (1 - _fraction) * _length : (_fraction - factor) * _length;
+		if (!_running)
+			offset = MIN(MAX(offset, 0), length);
+		[animation setTimeOffset:offset];
+		[animation setSpeed:_running ? 1 : 0];
+		if (_running && _wait > 0)
+			[animation setBeginTime:CACurrentMediaTime() + _wait];
+		[animation setFillMode:kCAFillModeBoth];
+		[animation setRemovedOnCompletion:NO];
+		[track.layer removeAnimationForKey:track.key];
+		[track.layer addAnimation:animation forKey:track.key];
+	}
+}
+
+- (void)_schedule
+{
+	NSUInteger generation = ++_generation;
+	_started = CACurrentMediaTime();
+	NSTimeInterval remaining = _wait + _length * (_reversed ? _fraction : 1 - _fraction);
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(remaining, 0) * NSEC_PER_SEC)),
+	               dispatch_get_main_queue(), ^{
+		if (self->_generation != generation || !self->_running)
+			return;
+		UIViewAnimatingPosition position = self->_reversed ? UIViewAnimatingPositionStart
+		                                                   : UIViewAnimatingPositionEnd;
+		if (self->_pausesOnCompletion) {
+			self->_running = NO;
+			self->_fraction = self->_reversed ? 0 : 1;
+			[self _attach];
+		} else {
+			[self _completeAt:position];
+		}
+	});
+}
+
+static void setModelValue(_UIAnimationTrack *track, id value)
+{
+	if ([track.key isEqualToString:@"backgroundColor"]) {
+		if ([track.view layer] == track.layer)
+			[track.view setBackgroundColor:value != nil ? [UIColor colorWithCGColor:(__bridge CGColorRef)value] : nil];
+		else
+			[track.layer setBackgroundColor:(__bridge CGColorRef)value];
+	} else if ([track.key isEqualToString:@"borderColor"]) {
+		[track.layer setBorderColor:(__bridge CGColorRef)value];
+	} else if (value != nil) {
+		[track.layer setValue:value forKey:track.key];
+	}
+}
+
+/* Leaves the views at the position and takes the animations off. */
+- (void)_applyPosition:(UIViewAnimatingPosition)position
+{
+	NSMutableArray *values = [NSMutableArray array];
+	for (_UIAnimationTrack *track in _tracks) {
+		id value = position == UIViewAnimatingPositionStart ? track.fromValue
+		           : position == UIViewAnimatingPositionEnd ? track.toValue
+		           : [[track.layer presentationLayer] valueForKey:track.key];
+		[values addObject:value ?: [NSNull null]];
+	}
+	[UIView performWithoutAnimation:^{
+		for (NSUInteger i = 0; i < [self->_tracks count]; i++) {
+			_UIAnimationTrack *track = self->_tracks[i];
+			[track.layer removeAnimationForKey:track.key];
+			setModelValue(track, values[i] == [NSNull null] ? nil : values[i]);
+		}
+	}];
+}
+
+- (void)_reset
+{
+	[_animations removeAllObjects];
+	[_delayFactors removeAllObjects];
+	[_tracks removeAllObjects];
+	_recorded = 0;
+	_length = _duration;
+	_reversed = NO;
+	_wait = 0;
+}
+
 - (void)_completeAt:(UIViewAnimatingPosition)position
 {
-	_state = UIViewAnimatingStateInactive;
+	_generation++;
 	_running = NO;
+	[self _applyPosition:position];
+	_state = UIViewAnimatingStateInactive;
 	_fraction = position == UIViewAnimatingPositionStart ? 0 : 1;
 	NSArray *completions = [_completions copy];
 	[_completions removeAllObjects];
-	[_animations removeAllObjects];
-	[_delayFactors removeAllObjects];
+	[self _reset];
 	for (void (^completion)(UIViewAnimatingPosition) in completions)
 		completion(position);
-}
-
-/* One view animation runs all the blocks, so that there is one completion.  A
- * block with a delay factor runs as its own, nested animation that ends at the
- * same time. */
-- (void)_runWithDelay:(NSTimeInterval)delay duration:(NSTimeInterval)duration
-{
-	CAMediaTimingFunction *timing = [[_parameters cubicTimingParameters] _timingFunction];
-	UISpringTimingParameters *spring = [_parameters springTimingParameters];
-	NSArray *animations = [_animations copy];
-	NSArray *factors = [_delayFactors copy];
-	NSUInteger generation = ++_generation;
-	_state = UIViewAnimatingStateActive;
-	_running = YES;
-	_UIViewRunAnimations(duration, delay, timing, spring, ^{
-		for (NSUInteger i = 0; i < [animations count]; i++) {
-			CGFloat factor = [factors[i] doubleValue];
-			if (factor > 0)
-				_UIViewRunAnimations(duration * (1 - factor), delay + duration * factor, timing, spring,
-				                     animations[i], nil);
-			else
-				((void (^)(void))animations[i])();
-		}
-	}, ^(BOOL finished) {
-		if (self->_generation != generation)
-			return;
-		if (self->_pausesOnCompletion) {
-			self->_running = NO;
-			self->_fraction = 1;
-		} else {
-			[self _completeAt:UIViewAnimatingPositionEnd];
-		}
-	});
 }
 
 - (void)startAnimation
@@ -335,34 +505,45 @@
 {
 	if (_state == UIViewAnimatingStateStopped || _running)
 		return;
+	if (_state == UIViewAnimatingStateInactive)
+		_fraction = 0;
 	_delay = delay;
-	[self _runWithDelay:delay duration:_duration];
+	_wait = MAX(delay, 0);
+	_state = UIViewAnimatingStateActive;
+	[self _record];
+	_running = YES;
+	[self _schedule];
+	[self _attach];
 }
 
 - (void)pauseAnimation
 {
 	if (_state == UIViewAnimatingStateStopped)
 		return;
-	if (_state == UIViewAnimatingStateInactive)
-		[self _runWithDelay:0 duration:0];
-	_generation++;
-	_state = UIViewAnimatingStateActive;
+	if (_state == UIViewAnimatingStateInactive) {
+		_fraction = 0;
+		_state = UIViewAnimatingStateActive;
+		[self _record];
+	}
+	_fraction = [self fractionComplete];
 	_running = NO;
+	_generation++;
+	[self _attach];
 }
 
 - (void)stopAnimation:(BOOL)withoutFinishing
 {
 	if (_state != UIViewAnimatingStateActive)
 		return;
-	_generation++;
-	_running = NO;
+	[self pauseAnimation];
+	[self _applyPosition:UIViewAnimatingPositionCurrent];
 	if (withoutFinishing) {
 		_state = UIViewAnimatingStateInactive;
 		[_completions removeAllObjects];
-		[_animations removeAllObjects];
-		[_delayFactors removeAllObjects];
+		[self _reset];
 	} else {
 		_state = UIViewAnimatingStateStopped;
+		[_tracks removeAllObjects];
 	}
 }
 
@@ -372,13 +553,22 @@
 		[self _completeAt:position];
 }
 
+/* The animation goes on from where it is for durationFactor times the duration
+ * (the remaining time when 0). */
 - (void)continueAnimationWithTimingParameters:(id<UITimingCurveProvider>)parameters durationFactor:(CGFloat)factor
 {
 	if (_state != UIViewAnimatingStateActive || _running)
 		return;
 	if (parameters != nil)
 		_parameters = parameters;
-	[self _runWithDelay:0 duration:_duration * (factor > 0 ? factor : 1 - _fraction)];
+	CGFloat remaining = _reversed ? _fraction : 1 - _fraction;
+	if (factor > 0 && remaining > 0) {
+		_length = _duration * factor / remaining;
+	}
+	_wait = 0;
+	_running = YES;
+	[self _schedule];
+	[self _attach];
 }
 
 @end

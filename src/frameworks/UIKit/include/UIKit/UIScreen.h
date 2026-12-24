@@ -22,6 +22,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKitDefines.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <UIKit/UIScreenMode.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -30,6 +31,9 @@ UIKIT_EXTERN NSNotificationName const UIScreenDidDisconnectNotification;
 UIKIT_EXTERN NSNotificationName const UIScreenModeDidChangeNotification;
 UIKIT_EXTERN NSNotificationName const UIScreenBrightnessDidChangeNotification;
 UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
+
+@protocol UICoordinateSpace;
+@class CADisplayLink, UIView;
 
 @interface UIScreen : NSObject
 + (UIScreen *)mainScreen;
@@ -41,6 +45,42 @@ UIKIT_EXTERN NSNotificationName const UIScreenCapturedDidChangeNotification;
 @property (nonatomic, readonly) CGFloat nativeScale;
 @property (nonatomic, readonly) NSInteger maximumFramesPerSecond;
 @end
+
+@interface UIScreen (UIScreenDisplay)
+
+@property (nonatomic, readonly, copy) NSArray<UIScreenMode *> *availableModes;
+@property (nullable, nonatomic, readonly, strong) UIScreenMode *preferredMode;
+@property (nullable, nonatomic, strong) UIScreenMode *currentMode;
+/* -1 when the display has no brightness control. */
+@property (nonatomic) CGFloat brightness;
+@property (nonatomic) BOOL wantsSoftwareDimming;
+@property (nullable, nonatomic, readonly, strong) UIScreen *mirroredScreen;
+@property (nonatomic, readonly, getter=isCaptured) BOOL captured;
+@property (nonatomic, readonly) CFTimeInterval calibratedLatency;
+@property (nonatomic, readonly) CGFloat currentEDRHeadroom;
+@property (nonatomic, readonly) CGFloat potentialEDRHeadroom;
+@property (nonatomic, readonly) id<UICoordinateSpace> coordinateSpace;
+@property (nonatomic, readonly) id<UICoordinateSpace> fixedCoordinateSpace;
+/* The bounds without the menu bar and the Dock. */
+@property (nonatomic, readonly) CGRect applicationFrame;
+- (nullable CADisplayLink *)displayLinkWithTarget:(id)target selector:(SEL)selector;
+@end
+
+typedef NS_ENUM(NSInteger, UIScreenOverscanCompensation) {
+	UIScreenOverscanCompensationScale = 0,
+	UIScreenOverscanCompensationInsetBounds = 1,
+	UIScreenOverscanCompensationNone = 2,
+	UIScreenOverscanCompensationInsetApplicationFrame = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIScreenReferenceDisplayModeStatus) {
+	UIScreenReferenceDisplayModeStatusNotSupported = 0,
+	UIScreenReferenceDisplayModeStatusNotEnabled = 1,
+	UIScreenReferenceDisplayModeStatusLimited = 2,
+	UIScreenReferenceDisplayModeStatusEnabled = 3,
+};
+
+FOUNDATION_EXPORT NSNotificationName const UIScreenReferenceDisplayModeStatusDidChangeNotification;
 
 NS_ASSUME_NONNULL_END
 

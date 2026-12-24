@@ -25,8 +25,9 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 @implementation UISplitViewController {
 	UISplitViewControllerStyle _style;
-	UIViewController *_columns[3];
-	BOOL _hidden[3];
+	/* By UISplitViewControllerColumn; the compact one is only remembered. */
+	UIViewController *_columns[5];
+	BOOL _hidden[5];
 	__weak id<UISplitViewControllerDelegate> _delegate;
 	UISplitViewControllerDisplayMode _preferred;
 	UISplitViewControllerSplitBehavior _behavior;
@@ -48,6 +49,8 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 		_minimumWidth = UISplitViewControllerAutomaticDimension;
 		_maximumWidth = UISplitViewControllerAutomaticDimension;
 		_supplementaryWidth = UISplitViewControllerAutomaticDimension;
+		/* The inspector is shown on request. */
+		_hidden[UISplitViewControllerColumnInspector] = YES;
 	}
 	return self;
 }
@@ -87,7 +90,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 - (void)setViewController:(UIViewController *)controller forColumn:(UISplitViewControllerColumn)column
 {
-	if (column < 0 || column > UISplitViewControllerColumnSecondary || _columns[column] == controller)
+	if (column < 0 || column > UISplitViewControllerColumnInspector || _columns[column] == controller)
 		return;
 	UIViewController *old = _columns[column];
 	BOOL visible = [self isViewLoaded] && [[self view] window] != nil;
@@ -106,7 +109,8 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 		if ([self isViewLoaded]) {
 			if (visible)
 				[controller _beginAppearance:YES animated:NO];
-			[[self view] addSubview:[controller view]];
+			if (column != UISplitViewControllerColumnCompact)
+				[[self view] addSubview:[controller view]];
 			[self _layoutColumns];
 			if (visible)
 				[controller _endAppearance:YES animated:NO];
@@ -117,12 +121,12 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 - (UIViewController *)viewControllerForColumn:(UISplitViewControllerColumn)column
 {
-	return column >= 0 && column <= UISplitViewControllerColumnSecondary ? _columns[column] : nil;
+	return column >= 0 && column <= UISplitViewControllerColumnInspector ? _columns[column] : nil;
 }
 
 - (void)showColumn:(UISplitViewControllerColumn)column
 {
-	if (column >= 0 && column <= UISplitViewControllerColumnSecondary) {
+	if (column >= 0 && column <= UISplitViewControllerColumnInspector) {
 		_hidden[column] = NO;
 		[self _layoutColumns];
 	}
@@ -130,7 +134,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 - (void)hideColumn:(UISplitViewControllerColumn)column
 {
-	if (column >= 0 && column < UISplitViewControllerColumnSecondary) {
+	if ((column >= 0 && column < UISplitViewControllerColumnSecondary) || column == UISplitViewControllerColumnInspector) {
 		_hidden[column] = YES;
 		[self _layoutColumns];
 	}
@@ -164,10 +168,18 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 		widths[0] = [self primaryColumnWidth];
 	if (_columns[1] != nil && !_hidden[1] && !secondaryOnly)
 		widths[1] = _supplementaryWidth != UISplitViewControllerAutomaticDimension ? _supplementaryWidth : widths[0] ?: 320;
+	CGFloat inspector = 0;
+	if (_columns[UISplitViewControllerColumnInspector] != nil && !_hidden[UISplitViewControllerColumnInspector]) {
+		CGFloat preferred = [self preferredInspectorColumnWidth];
+		inspector = MIN(preferred != UISplitViewControllerAutomaticDimension ? preferred : 270, bounds.size.width);
+	}
+	UIView *inspectorView = [_columns[UISplitViewControllerColumnInspector] viewIfLoaded];
+	[inspectorView setHidden:inspector <= 0];
+	[inspectorView setFrame:CGRectMake(bounds.size.width - inspector, 0, inspector, bounds.size.height)];
 	CGFloat x = 0;
 	for (int i = 0; i < 3; i++) {
 		UIView *view = [_columns[i] viewIfLoaded] ?: [_columns[i] view];
-		CGFloat width = i == 2 ? MAX(bounds.size.width - x, 0) : widths[i];
+		CGFloat width = i == 2 ? MAX(bounds.size.width - x - inspector, 0) : widths[i];
 		[view setHidden:width <= 0];
 		[view setFrame:CGRectMake(_edge == UISplitViewControllerPrimaryEdgeTrailing ? bounds.size.width - x - width : x,
 		                          0, width, bounds.size.height)];
@@ -180,8 +192,8 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 {
 	[super viewDidLoad];
 	[[self view] setBackgroundColor:[UIColor lightGrayColor]];
-	for (int i = 0; i < 3; i++)
-		if (_columns[i] != nil)
+	for (int i = 0; i <= UISplitViewControllerColumnInspector; i++)
+		if (_columns[i] != nil && i != UISplitViewControllerColumnCompact)
 			[[self view] addSubview:[_columns[i] view]];
 	[self _layoutColumns];
 }
