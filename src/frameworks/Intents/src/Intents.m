@@ -1,0 +1,614 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <Intents/Intents.h>
+
+// The model objects keep what they are created with. Nothing consumes donations, relevant shortcuts or vocabulary
+// (there is no Siri or Shortcuts service), so those calls succeed without any further effect.
+
+// The identifiers are the names of the intent classes.
+NSString * const INSendMessageIntentIdentifier = @"INSendMessageIntent";
+NSString * const INSearchForMessagesIntentIdentifier = @"INSearchForMessagesIntent";
+NSString * const INStartCallIntentIdentifier = @"INStartCallIntent";
+NSString * const INStartAudioCallIntentIdentifier = @"INStartAudioCallIntent";
+NSString * const INStartVideoCallIntentIdentifier = @"INStartVideoCallIntent";
+
+// Secure coding and copying of the model classes: every class lists the keys of its state, which are encoded and
+// decoded through key-value coding (a readonly property is set through its instance variable).
+
+static NSSet *codedClasses(void)
+{
+	static NSSet *classes;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		classes = [NSSet setWithObjects: [NSString class], [NSNumber class], [NSArray class], [NSDictionary class],
+			[NSOrderedSet class], [NSDate class], [NSData class], [NSURL class], [NSUUID class],
+			[NSPersonNameComponents class], [NSDateInterval class], [NSUserActivity class],
+			[INSpeakableString class], [INPersonHandle class], [INImage class], [INFile class], [INPerson class],
+			[INIntentDonationMetadata class], [INSendMessageIntentDonationMetadata class], [INIntent class],
+			[INSendMessageAttachment class], [INSendMessageIntent class], [INCallRecordFilter class],
+			[INCallRecord class], [INStartCallIntent class], [INIntentResponse class], [INShortcut class],
+			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], nil];
+	});
+	return classes;
+}
+
+@protocol INDarlingCodedKeys
++ (NSArray<NSString *> *)darlingCodedKeys;
+@end
+
+@interface NSObject (INDarlingCopy)
+- (instancetype)initForCopy;
+@end
+
+static void encodeKeys(id object, NSCoder *coder)
+{
+	for (NSString *key in [(Class<INDarlingCodedKeys>) [object class] darlingCodedKeys])
+		[coder encodeObject: [object valueForKey: key] forKey: key];
+}
+
+static id decodeKeys(id object, NSCoder *coder)
+{
+	for (NSString *key in [(Class<INDarlingCodedKeys>) [object class] darlingCodedKeys]) {
+		id value = [coder decodeObjectOfClasses: codedClasses() forKey: key];
+		if (value != nil)
+			[object setValue: value forKey: key];
+	}
+	return object;
+}
+
+static id copyKeys(id object, NSZone *zone)
+{
+	id copy = [[[object class] allocWithZone: zone] initForCopy];
+	for (NSString *key in [(Class<INDarlingCodedKeys>) [object class] darlingCodedKeys]) {
+		id value = [object valueForKey: key];
+		if (value != nil)
+			[copy setValue: value forKey: key];
+	}
+	return copy;
+}
+
+@implementation NSObject (INDarlingCopy)
+- (instancetype)initForCopy
+{
+	return [self init];
+}
+@end
+
+#define IN_CODED(...) \
+	+ (BOOL)supportsSecureCoding { return YES; } \
+	+ (NSArray<NSString *> *)darlingCodedKeys { return @[__VA_ARGS__]; } \
+	- (instancetype)initWithCoder:(NSCoder *)coder { return decodeKeys([self initForCopy], coder); } \
+	- (void)encodeWithCoder:(NSCoder *)coder { encodeKeys(self, coder); } \
+	- (id)copyWithZone:(NSZone *)zone { return copyKeys(self, zone); }
+
+// The public init of most model classes is unavailable; copying and decoding start from a blank object.
+#define IN_BLANK_INIT \
+	- (instancetype)initForCopy { return [super init]; }
+
+@implementation INSpeakableString
+IN_CODED(@"vocabularyIdentifier", @"spokenPhrase", @"pronunciationHint")
+IN_BLANK_INIT
+
+- (instancetype)initWithVocabularyIdentifier:(NSString *)vocabularyIdentifier spokenPhrase:(NSString *)spokenPhrase pronunciationHint:(NSString *)pronunciationHint
+{
+	if (!(self = [super init]))
+		return nil;
+	_vocabularyIdentifier = [vocabularyIdentifier copy];
+	_spokenPhrase = [spokenPhrase copy];
+	_pronunciationHint = [pronunciationHint copy];
+	return self;
+}
+
+- (instancetype)initWithSpokenPhrase:(NSString *)spokenPhrase
+{
+	return [self initWithVocabularyIdentifier: nil spokenPhrase: spokenPhrase pronunciationHint: nil];
+}
+
+@end
+
+@implementation INPersonHandle
+IN_CODED(@"value", @"type", @"label")
+IN_BLANK_INIT
+
+- (instancetype)initWithValue:(NSString *)value type:(INPersonHandleType)type
+{
+	return [self initWithValue: value type: type label: nil];
+}
+
+- (instancetype)initWithValue:(NSString *)value type:(INPersonHandleType)type label:(NSString *)label
+{
+	if (!(self = [super init]))
+		return nil;
+	_value = [value copy];
+	_type = type;
+	_label = [label copy];
+	return self;
+}
+
+@end
+
+@interface INImage ()
+@property (copy) NSString *name;
+@property (copy) NSString *systemName;
+@property (copy) NSData *imageData;
+@property (copy) NSURL *URL;
+@end
+
+@implementation INImage
+IN_CODED(@"name", @"systemName", @"imageData", @"URL")
+
++ (instancetype)imageNamed:(NSString *)name
+{
+	INImage *image = [self new];
+	image.name = name;
+	return image;
+}
+
++ (instancetype)systemImageNamed:(NSString *)systemImageName
+{
+	INImage *image = [self new];
+	image.systemName = systemImageName;
+	return image;
+}
+
++ (instancetype)imageWithImageData:(NSData *)imageData
+{
+	INImage *image = [self new];
+	image.imageData = imageData;
+	return image;
+}
+
++ (instancetype)imageWithURL:(NSURL *)URL
+{
+	if (URL == nil)
+		return nil;
+	INImage *image = [self new];
+	image.URL = URL;
+	return image;
+}
+
++ (instancetype)imageWithURL:(NSURL *)URL width:(double)width height:(double)height
+{
+	return [self imageWithURL: URL];
+}
+
+@end
+
+@implementation INFile
+IN_CODED(@"data", @"filename", @"typeIdentifier", @"fileURL")
+
+@synthesize data = _data;
+
++ (INFile *)fileWithData:(NSData *)data filename:(NSString *)filename typeIdentifier:(NSString *)typeIdentifier
+{
+	INFile *file = [self new];
+	file->_data = [data copy];
+	file->_filename = [filename copy];
+	file->_typeIdentifier = [typeIdentifier copy];
+	return file;
+}
+
++ (INFile *)fileWithFileURL:(NSURL *)fileURL filename:(NSString *)filename typeIdentifier:(NSString *)typeIdentifier
+{
+	INFile *file = [self new];
+	file->_fileURL = fileURL;
+	file->_filename = [filename ?: fileURL.lastPathComponent copy];
+	file->_typeIdentifier = [typeIdentifier copy];
+	return file;
+}
+
+- (NSData *)data
+{
+	if (_data == nil && _fileURL != nil)
+		return [NSData dataWithContentsOfURL: _fileURL] ?: [NSData data];
+	return _data ?: [NSData data];
+}
+
+@end
+
+@implementation INPerson
+IN_CODED(@"personHandle", @"nameComponents", @"displayName", @"image", @"contactIdentifier", @"customIdentifier",
+	@"aliases", @"suggestionType", @"isMe")
+IN_BLANK_INIT
+
+- (instancetype)initWithPersonHandle:(INPersonHandle *)personHandle nameComponents:(NSPersonNameComponents *)nameComponents displayName:(NSString *)displayName image:(INImage *)image contactIdentifier:(NSString *)contactIdentifier customIdentifier:(NSString *)customIdentifier isMe:(BOOL)isMe suggestionType:(INPersonSuggestionType)suggestionType aliases:(NSArray<INPersonHandle *> *)aliases
+{
+	if (!(self = [super init]))
+		return nil;
+	_personHandle = [personHandle copy];
+	_nameComponents = [nameComponents copy];
+	// Without a display name, the documented fallback is the name formatted from its components, else the handle.
+	if (displayName == nil && nameComponents != nil)
+		displayName = [NSPersonNameComponentsFormatter localizedStringFromPersonNameComponents: nameComponents
+			style: NSPersonNameComponentsFormatterStyleDefault options: 0];
+	_displayName = [displayName ?: personHandle.value ?: @"" copy];
+	_image = [image copy];
+	_contactIdentifier = [contactIdentifier copy];
+	_customIdentifier = [customIdentifier copy];
+	_isMe = isMe;
+	_suggestionType = suggestionType;
+	_aliases = [aliases copy];
+	return self;
+}
+
+- (instancetype)initWithPersonHandle:(INPersonHandle *)personHandle nameComponents:(NSPersonNameComponents *)nameComponents displayName:(NSString *)displayName image:(INImage *)image contactIdentifier:(NSString *)contactIdentifier customIdentifier:(NSString *)customIdentifier
+{
+	return [self initWithPersonHandle: personHandle nameComponents: nameComponents displayName: displayName image: image
+		contactIdentifier: contactIdentifier customIdentifier: customIdentifier isMe: NO
+		suggestionType: INPersonSuggestionTypeNone aliases: nil];
+}
+
+- (instancetype)initWithPersonHandle:(INPersonHandle *)personHandle nameComponents:(NSPersonNameComponents *)nameComponents displayName:(NSString *)displayName image:(INImage *)image contactIdentifier:(NSString *)contactIdentifier customIdentifier:(NSString *)customIdentifier isMe:(BOOL)isMe
+{
+	return [self initWithPersonHandle: personHandle nameComponents: nameComponents displayName: displayName image: image
+		contactIdentifier: contactIdentifier customIdentifier: customIdentifier isMe: isMe
+		suggestionType: INPersonSuggestionTypeNone aliases: nil];
+}
+
+- (instancetype)initWithPersonHandle:(INPersonHandle *)personHandle nameComponents:(NSPersonNameComponents *)nameComponents displayName:(NSString *)displayName image:(INImage *)image contactIdentifier:(NSString *)contactIdentifier customIdentifier:(NSString *)customIdentifier isMe:(BOOL)isMe suggestionType:(INPersonSuggestionType)suggestionType
+{
+	return [self initWithPersonHandle: personHandle nameComponents: nameComponents displayName: displayName image: image
+		contactIdentifier: contactIdentifier customIdentifier: customIdentifier isMe: isMe
+		suggestionType: suggestionType aliases: nil];
+}
+
+- (instancetype)initWithPersonHandle:(INPersonHandle *)personHandle nameComponents:(NSPersonNameComponents *)nameComponents displayName:(NSString *)displayName image:(INImage *)image contactIdentifier:(NSString *)contactIdentifier customIdentifier:(NSString *)customIdentifier aliases:(NSArray<INPersonHandle *> *)aliases suggestionType:(INPersonSuggestionType)suggestionType
+{
+	return [self initWithPersonHandle: personHandle nameComponents: nameComponents displayName: displayName image: image
+		contactIdentifier: contactIdentifier customIdentifier: customIdentifier isMe: NO
+		suggestionType: suggestionType aliases: aliases];
+}
+
+@end
+
+@implementation INIntentDonationMetadata
+IN_CODED()
+@end
+
+@implementation INSendMessageIntentDonationMetadata
+IN_CODED(@"mentionsCurrentUser", @"replyToCurrentUser", @"notifyRecipientAnyway", @"recipientCount")
+@end
+
+@implementation INIntent {
+	NSMutableDictionary<NSString *, INImage *> *_images;
+}
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
++ (NSArray<NSString *> *)darlingCodedKeys
+{
+	return @[@"identifier", @"suggestedInvocationPhrase", @"donationMetadata", @"parameterImages"];
+}
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [[NSUUID UUID] UUIDString];
+	_images = [NSMutableDictionary new];
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	return decodeKeys([self init], coder);
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	encodeKeys(self, coder);
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return copyKeys(self, zone);
+}
+
+- (NSDictionary *)parameterImages
+{
+	return [_images copy];
+}
+
+- (void)setParameterImages:(NSDictionary *)images
+{
+	_images = [images mutableCopy];
+}
+
+- (void)setImage:(INImage *)image forParameterNamed:(NSString *)parameterName
+{
+	if (image)
+		_images[parameterName] = image;
+	else
+		[_images removeObjectForKey: parameterName];
+}
+
+- (INImage *)imageForParameterNamed:(NSString *)parameterName
+{
+	return _images[parameterName];
+}
+
+- (INImage *)keyImage
+{
+	return nil;
+}
+
+@end
+
+@implementation INSendMessageAttachment
+IN_CODED(@"audioMessageFile")
+IN_BLANK_INIT
+
++ (instancetype)attachmentWithAudioMessageFile:(INFile *)audioMessageFile
+{
+	INSendMessageAttachment *attachment = [[self alloc] initForCopy];
+	attachment->_audioMessageFile = audioMessageFile;
+	return attachment;
+}
+
+@end
+
+@implementation INSendMessageIntent
+
++ (NSArray<NSString *> *)darlingCodedKeys
+{
+	return [[super darlingCodedKeys] arrayByAddingObjectsFromArray: @[@"recipients", @"outgoingMessageType", @"content",
+		@"speakableGroupName", @"conversationIdentifier", @"serviceName", @"sender", @"attachments"]];
+}
+
+- (instancetype)initWithRecipients:(NSArray<INPerson *> *)recipients outgoingMessageType:(INOutgoingMessageType)outgoingMessageType content:(NSString *)content speakableGroupName:(INSpeakableString *)speakableGroupName conversationIdentifier:(NSString *)conversationIdentifier serviceName:(NSString *)serviceName sender:(INPerson *)sender attachments:(NSArray<INSendMessageAttachment *> *)attachments
+{
+	if (!(self = [super init]))
+		return nil;
+	_recipients = [recipients copy];
+	_outgoingMessageType = outgoingMessageType;
+	_content = [content copy];
+	_speakableGroupName = [speakableGroupName copy];
+	_conversationIdentifier = [conversationIdentifier copy];
+	_serviceName = [serviceName copy];
+	_sender = [sender copy];
+	_attachments = [attachments copy];
+	return self;
+}
+
+// The key image of a message intent is the image of the group (set as the parameter speakableGroupName), else the
+// sender's image.
+- (INImage *)keyImage
+{
+	return [self imageForParameterNamed: @"speakableGroupName"] ?: _sender.image;
+}
+
+@end
+
+@implementation INCallRecordFilter
+IN_CODED()
+@end
+
+@implementation INCallRecord
+IN_CODED(@"identifier", @"dateCreated", @"callRecordType", @"callCapability", @"callDuration", @"unseen")
+IN_BLANK_INIT
+
+- (instancetype)initWithIdentifier:(NSString *)identifier dateCreated:(NSDate *)dateCreated callRecordType:(INCallRecordType)callRecordType callCapability:(INCallCapability)callCapability callDuration:(NSNumber *)callDuration unseen:(NSNumber *)unseen
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [identifier copy];
+	_dateCreated = [dateCreated copy];
+	_callRecordType = callRecordType;
+	_callCapability = callCapability;
+	_callDuration = [callDuration copy];
+	_unseen = [unseen copy];
+	return self;
+}
+
+@end
+
+@implementation INStartCallIntent
+
++ (NSArray<NSString *> *)darlingCodedKeys
+{
+	return [[super darlingCodedKeys] arrayByAddingObjectsFromArray: @[@"callRecordFilter", @"callRecordToCallBack",
+		@"audioRoute", @"destinationType", @"contacts", @"callCapability"]];
+}
+
+- (instancetype)initWithCallRecordFilter:(INCallRecordFilter *)callRecordFilter callRecordToCallBack:(INCallRecord *)callRecordToCallBack audioRoute:(INCallAudioRoute)audioRoute destinationType:(INCallDestinationType)destinationType contacts:(NSArray<INPerson *> *)contacts callCapability:(INCallCapability)callCapability
+{
+	if (!(self = [super init]))
+		return nil;
+	_callRecordFilter = [callRecordFilter copy];
+	_callRecordToCallBack = [callRecordToCallBack copy];
+	_audioRoute = audioRoute;
+	_destinationType = destinationType;
+	_contacts = [contacts copy];
+	_callCapability = callCapability;
+	return self;
+}
+
+- (INImage *)keyImage
+{
+	return _contacts.count == 1 ? _contacts[0].image : nil;
+}
+
+@end
+
+@implementation INIntentResponse
+IN_CODED(@"userActivity")
+@end
+
+@implementation INInteraction
+IN_CODED(@"intent", @"intentResponse", @"intentHandlingStatus", @"direction", @"dateInterval", @"identifier",
+	@"groupIdentifier")
+
+- (instancetype)initForCopy
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [[NSUUID UUID] UUIDString];
+	return self;
+}
+
+- (instancetype)initWithIntent:(INIntent *)intent response:(INIntentResponse *)response
+{
+	if (!(self = [self initForCopy]))
+		return nil;
+	_intent = [intent copy];
+	_intentResponse = [response copy];
+	_intentHandlingStatus = response ? INIntentHandlingStatusSuccess : INIntentHandlingStatusUnspecified;
+	return self;
+}
+
+static void completeOnMain(void (^completion)(NSError *))
+{
+	if (completion)
+		dispatch_async(dispatch_get_main_queue(), ^{
+			completion(nil);
+		});
+}
+
+- (void)donateInteractionWithCompletion:(void (^)(NSError *))completion
+{
+	completeOnMain(completion);
+}
+
++ (void)deleteAllInteractionsWithCompletion:(void (^)(NSError *))completion
+{
+	completeOnMain(completion);
+}
+
++ (void)deleteInteractionsWithIdentifiers:(NSArray<NSString *> *)identifiers completion:(void (^)(NSError *))completion
+{
+	completeOnMain(completion);
+}
+
++ (void)deleteInteractionsWithGroupIdentifier:(NSString *)groupIdentifier completion:(void (^)(NSError *))completion
+{
+	completeOnMain(completion);
+}
+
+@end
+
+@implementation INShortcut
+IN_CODED(@"intent", @"userActivity")
+IN_BLANK_INIT
+
+- (instancetype)initWithIntent:(INIntent *)intent
+{
+	if (intent == nil)
+		return nil;
+	if (!(self = [super init]))
+		return nil;
+	_intent = [intent copy];
+	return self;
+}
+
+- (instancetype)initWithUserActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_userActivity = userActivity;
+	return self;
+}
+
+@end
+
+@implementation INRelevanceProvider
+IN_CODED()
+IN_BLANK_INIT
+@end
+
+@implementation INDateRelevanceProvider
+
++ (NSArray<NSString *> *)darlingCodedKeys
+{
+	return @[@"startDate", @"endDate"];
+}
+
+- (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
+{
+	if (!(self = [super initForCopy]))
+		return nil;
+	_startDate = [startDate copy];
+	_endDate = [endDate copy];
+	return self;
+}
+
+@end
+
+@implementation INRelevantShortcut
+IN_CODED(@"relevanceProviders", @"shortcutRole", @"shortcut", @"widgetKind")
+IN_BLANK_INIT
+
+- (instancetype)initWithShortcut:(INShortcut *)shortcut
+{
+	if (!(self = [super init]))
+		return nil;
+	_shortcut = [shortcut copy];
+	_relevanceProviders = @[];
+	return self;
+}
+
+@end
+
+@implementation INRelevantShortcutStore
+
++ (INRelevantShortcutStore *)defaultStore
+{
+	static INRelevantShortcutStore *shared;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		shared = [INRelevantShortcutStore new];
+	});
+	return shared;
+}
+
+- (void)setRelevantShortcuts:(NSArray<INRelevantShortcut *> *)shortcuts completionHandler:(void (^)(NSError *))completionHandler
+{
+	completeOnMain(completionHandler);
+}
+
+@end
+
+@implementation INVocabulary
+
++ (instancetype)sharedVocabulary
+{
+	static INVocabulary *shared;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		shared = [INVocabulary new];
+	});
+	return shared;
+}
+
+- (void)setVocabularyStrings:(NSOrderedSet<NSString *> *)vocabulary ofType:(INVocabularyStringType)type
+{
+}
+
+- (void)setVocabulary:(NSOrderedSet<id> *)vocabulary ofType:(INVocabularyStringType)type
+{
+}
+
+- (void)removeAllVocabularyStrings
+{
+}
+
+@end
