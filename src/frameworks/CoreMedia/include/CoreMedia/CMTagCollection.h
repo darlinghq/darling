@@ -54,6 +54,17 @@ CM_EXPORT OSStatus CMTagCollectionCreateCopy(CMTagCollectionRef tagCollection, C
 CM_EXPORT OSStatus CMTagCollectionCreateMutableCopy(CMTagCollectionRef tagCollection, CFAllocatorRef allocator,
 	CM_RETURNS_RETAINED_PARAMETER CMMutableTagCollectionRef *newMutableCollectionCopyOut) API_AVAILABLE(macos(14.0));
 
+CM_EXPORT CFDataRef CMTagCollectionCopyAsData(CMTagCollectionRef tagCollection, CFAllocatorRef allocator)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator,
+	CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *newCollectionOut) API_AVAILABLE(macos(14.0));
+CM_EXPORT CFDictionaryRef CMTagCollectionCopyAsDictionary(CMTagCollectionRef tagCollection, CFAllocatorRef allocator)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateFromDictionary(CFDictionaryRef dict, CFAllocatorRef allocator,
+	CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *newCollectionOut) API_AVAILABLE(macos(14.0));
+CM_EXPORT CFStringRef CMTagCollectionCopyDescription(CFAllocatorRef allocator, CMTagCollectionRef tagCollection)
+	API_AVAILABLE(macos(14.0));
+
 CM_EXPORT CMItemCount CMTagCollectionGetCount(CMTagCollectionRef tagCollection) API_AVAILABLE(macos(14.0));
 CM_EXPORT Boolean CMTagCollectionIsEmpty(CMTagCollectionRef tagCollection) API_AVAILABLE(macos(14.0));
 CM_EXPORT Boolean CMTagCollectionContainsTag(CMTagCollectionRef tagCollection, CMTag tag) API_AVAILABLE(macos(14.0));

@@ -446,3 +446,139 @@ OSStatus CMTagCollectionCreateExclusiveOr(CMTagCollectionRef tagCollection1, CMT
 {
 	return combine(tagCollection1, tagCollection2, true, true, false, tagCollectionOut);
 }
+
+#pragma mark - Converting
+
+CFStringRef CMTagCollectionCopyDescription(CFAllocatorRef allocator, CMTagCollectionRef tagCollection)
+{
+	if (tagCollection == NULL)
+		return NULL;
+	CFMutableStringRef description = CFStringCreateMutable(allocator, 0);
+	if (description == NULL)
+		return NULL;
+	CFStringAppend(description, CFSTR("CMTagCollection{"));
+	for (CMItemCount i = 0; i < tagCollection->count; i++) {
+		CFStringRef tag = CMTagCopyDescription(allocator, tagCollection->tags[i]);
+		if (tag == NULL) {
+			CFRelease(description);
+			return NULL;
+		}
+		if (i != 0)
+			CFStringAppend(description, CFSTR(", "));
+		CFStringAppend(description, tag);
+		CFRelease(tag);
+	}
+	CFStringAppend(description, CFSTR("}"));
+	return description;
+}
+
+CFDictionaryRef CMTagCollectionCopyAsDictionary(CMTagCollectionRef tagCollection, CFAllocatorRef allocator)
+{
+	if (tagCollection == NULL)
+		return NULL;
+	CFMutableArrayRef array = CFArrayCreateMutable(allocator, 0, &kCFTypeArrayCallBacks);
+	if (array == NULL)
+		return NULL;
+	for (CMItemCount i = 0; i < tagCollection->count; i++) {
+		CFDictionaryRef tag = CMTagCopyAsDictionary(tagCollection->tags[i], allocator);
+		if (tag == NULL) {
+			CFRelease(array);
+			return NULL;
+		}
+		CFArrayAppendValue(array, tag);
+		CFRelease(tag);
+	}
+	const void *key = kCMTagCollectionTagsArrayKey, *value = array;
+	CFDictionaryRef dict = CFDictionaryCreate(allocator, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CFRelease(array);
+	return dict;
+}
+
+OSStatus CMTagCollectionCreateFromDictionary(CFDictionaryRef dict, CFAllocatorRef allocator,
+	CMTagCollectionRef *newCollectionOut)
+{
+	if (newCollectionOut == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*newCollectionOut = NULL;
+	if (dict == NULL || CFGetTypeID(dict) != CFDictionaryGetTypeID())
+		return kCMTagCollectionError_ParamErr;
+	CFArrayRef array = CFDictionaryGetValue(dict, kCMTagCollectionTagsArrayKey);
+	if (array == NULL || CFGetTypeID(array) != CFArrayGetTypeID())
+		return kCMTagCollectionError_InvalidTagCollectionDictionary;
+	Collection *result;
+	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	for (CFIndex i = 0; status == noErr && i < CFArrayGetCount(array); i++) {
+		status = insertTag(result, CMTagMakeFromDictionary(CFArrayGetValueAtIndex(array, i)));
+		if (status == kCMTagCollectionError_InvalidTag)
+			status = kCMTagCollectionError_InvalidTagCollectionDictionary;
+	}
+	if (status != noErr) {
+		if (result != NULL)
+			CFRelease(result);
+		return status;
+	}
+	*newCollectionOut = result;
+	return noErr;
+}
+
+// Darling's own data format, not Apple's: this header, then the tags, in host (little-endian) order.
+typedef struct {
+	uint32_t magic, version;
+	uint64_t count;
+} CollectionData;
+
+#define kDataMagic 'CMTC'
+#define kDataVersion 1
+
+CFDataRef CMTagCollectionCopyAsData(CMTagCollectionRef tagCollection, CFAllocatorRef allocator)
+{
+	if (tagCollection == NULL)
+		return NULL;
+	CollectionData header = { kDataMagic, kDataVersion, (uint64_t)tagCollection->count };
+	CFMutableDataRef data = CFDataCreateMutable(allocator, 0);
+	if (data == NULL)
+		return NULL;
+	CFDataAppendBytes(data, (const UInt8 *)&header, sizeof(header));
+	if (tagCollection->count != 0)
+		CFDataAppendBytes(data, (const UInt8 *)tagCollection->tags, tagCollection->count * sizeof(CMTag));
+	return data;
+}
+
+OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator, CMTagCollectionRef *newCollectionOut)
+{
+	if (newCollectionOut == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*newCollectionOut = NULL;
+	if (data == NULL || CFGetTypeID(data) != CFDataGetTypeID())
+		return kCMTagCollectionError_ParamErr;
+	const UInt8 *bytes = CFDataGetBytePtr(data);
+	size_t length = (size_t)CFDataGetLength(data);
+	CollectionData header;
+	if (length < sizeof(header))
+		return kCMTagCollectionError_InvalidTagCollectionData;
+	memcpy(&header, bytes, sizeof(header));
+	if (header.magic != kDataMagic)
+		return kCMTagCollectionError_InvalidTagCollectionData;
+	if (header.version != kDataVersion)
+		return kCMTagCollectionError_InvalidTagCollectionDataVersion;
+	length -= sizeof(header);
+	if (length % sizeof(CMTag) != 0 || header.count != length / sizeof(CMTag))
+		return kCMTagCollectionError_InvalidTagCollectionData;
+	Collection *result;
+	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	for (uint64_t i = 0; status == noErr && i < header.count; i++) {
+		CMTag tag;
+		memcpy(&tag, bytes + sizeof(header) + i * sizeof(CMTag), sizeof(CMTag));
+		status = insertTag(result, tag);
+		if (status == kCMTagCollectionError_InvalidTag)
+			status = kCMTagCollectionError_InvalidTagCollectionData;
+	}
+	if (status != noErr) {
+		if (result != NULL)
+			CFRelease(result);
+		return status;
+	}
+	*newCollectionOut = result;
+	return noErr;
+}
