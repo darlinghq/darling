@@ -43,15 +43,15 @@
 	   bool __ls_ok = atomic_compare_exchange_weak_explicit(_os_atomic_c11_atomic(p), &__ls_e, (v), memory_order_##m, memory_order_relaxed); \
 	   *(g) = __ls_e; __ls_ok; })
 
-#define os_atomic_add(p, v, m) ({ __typeof__(v) __ls_v = (v); atomic_fetch_add_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) + __ls_v; })
+#define os_atomic_add(p, v, m) ({ _os_atomic_basetypeof(p) __ls_v = (v); atomic_fetch_add_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) + __ls_v; })
 #define os_atomic_add_orig(p, v, m) atomic_fetch_add_explicit(_os_atomic_c11_atomic(p), (v), memory_order_##m)
-#define os_atomic_sub(p, v, m) ({ __typeof__(v) __ls_v = (v); atomic_fetch_sub_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) - __ls_v; })
+#define os_atomic_sub(p, v, m) ({ _os_atomic_basetypeof(p) __ls_v = (v); atomic_fetch_sub_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) - __ls_v; })
 #define os_atomic_sub_orig(p, v, m) atomic_fetch_sub_explicit(_os_atomic_c11_atomic(p), (v), memory_order_##m)
-#define os_atomic_and(p, v, m) ({ __typeof__(v) __ls_v = (v); atomic_fetch_and_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) & __ls_v; })
+#define os_atomic_and(p, v, m) ({ _os_atomic_basetypeof(p) __ls_v = (v); atomic_fetch_and_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) & __ls_v; })
 #define os_atomic_and_orig(p, v, m) atomic_fetch_and_explicit(_os_atomic_c11_atomic(p), (v), memory_order_##m)
-#define os_atomic_or(p, v, m) ({ __typeof__(v) __ls_v = (v); atomic_fetch_or_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) | __ls_v; })
+#define os_atomic_or(p, v, m) ({ _os_atomic_basetypeof(p) __ls_v = (v); atomic_fetch_or_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) | __ls_v; })
 #define os_atomic_or_orig(p, v, m) atomic_fetch_or_explicit(_os_atomic_c11_atomic(p), (v), memory_order_##m)
-#define os_atomic_xor(p, v, m) ({ __typeof__(v) __ls_v = (v); atomic_fetch_xor_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) ^ __ls_v; })
+#define os_atomic_xor(p, v, m) ({ _os_atomic_basetypeof(p) __ls_v = (v); atomic_fetch_xor_explicit(_os_atomic_c11_atomic(p), __ls_v, memory_order_##m) ^ __ls_v; })
 #define os_atomic_xor_orig(p, v, m) atomic_fetch_xor_explicit(_os_atomic_c11_atomic(p), (v), memory_order_##m)
 #define os_atomic_inc(p, m) os_atomic_add(p, 1, m)
 #define os_atomic_inc_orig(p, m) os_atomic_add_orig(p, 1, m)
@@ -72,7 +72,7 @@
 	} while (!__ls_res); \
 	__ls_res; \
 })
-#define os_atomic_rmw_loop2o(p, ov, nv, m, ...) os_atomic_rmw_loop(p, ov, nv, m, __VA_ARGS__)
+#define os_atomic_rmw_loop2o(p, f, ov, nv, m, ...) os_atomic_rmw_loop(&(p)->f, ov, nv, m, __VA_ARGS__)
 
 #define os_atomic_std_type(p, m) memory_order_##m
 /* Safe only while memory_order_dependency is mapped to memory_order_acquire above. */

@@ -25,7 +25,7 @@ zero `.sdk/` header leaks, and zero patches to upstream `darling-libdispatch`.
 
 Note on flags: `-DDARLING` unlocks upstream's own `dispatch_pthread_root_queue_observer_hooks_s`
 ordering in `src/queue_internal.h:460`; `-Wno-int-conversion` works around Clang 17 rejecting
-upstream `src/shims/tsd.h:321` passing `(uintptr_t)pthread_self()` to `pthread_mach_thread_np`.
+upstream `src/shims/tsd.h:332` passing `(uintptr_t)pthread_self()` (via line 321 macro) to `pthread_mach_thread_np`.
 
 ## Results (`compile_probe.sh`, Release `-O2`, zero `.sdk/` leaks)
 
@@ -34,11 +34,12 @@ upstream `src/shims/tsd.h:321` passing `(uintptr_t)pthread_self()` to `pthread_m
   - `OK`: `src/apply.c`, `src/benchmark.c`, `src/event/event.c`, `src/event/workqueue.c`,
     `src/once.c`, `src/semaphore.c`, `src/shims.c`, `src/shims/yield.c`, `src/source.c`,
     `src/time.c`, `src/transform.c`.
-  - Remaining `FAIL` (9): `src/allocator.c` (`mach_vm_map`), `src/block.cpp` (C++
+  - Remaining `FAIL` (9, first error shown): `src/allocator.c` (`mach_vm_map`), `src/block.cpp` (C++
     `pthread_mach_thread_np(uintptr_t)`), `src/data.c` & `src/object.c` (ObjC vtable
     macros), `src/event/event_kevent.c` & `src/queue.c` (`protocol.h`), `src/init.c`
     (`protocolServer.h`), `src/io.c` (`O_NOFOLLOW`), `src/shims/lock.c`
-    (`ULF_WAIT_WORKQ_DATA_CONTENTION`).
+    (`ULF_WAIT_WORKQ_DATA_CONTENTION`, plus `SWITCH_OPTION_OSLOCK_DEPRESS`,
+    `sem_timedwait`, and `#error _dispatch_wait_on_address unimplemented`).
 - **True external symbol gap across the 11 compiled objects: only 12 symbols** (the other
   82 of 94 are intra-`libdispatch` references to the 9 uncompiled TUs):
   - Blocks runtime (4): `__Block_object_assign`, `__Block_object_dispose`,

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Compiles Apache-2.0 darling-libdispatch core C/C++ sources at -O2 against clean-room headers only (zero .sdk/ leaks),
-# diffs undefined symbols against private libSystem.B.dylib + libc++abi.dylib + libc++.1.dylib, and runs a mutation probe.
+# diffs undefined symbols against private libSystem.tbd + libc++abi.dylib + libc++.1.dylib, and runs a mutation probe.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -81,7 +81,7 @@ compile_set() {
 	done
 	echo "SUMMARY: ok=$ok fail=$fail total=${#SRCS[@]}"
 	[ "$ok" -gt 0 ] || return 1
-	python3 -I - "$dest" "$SDK" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT" "$dest" <<'PY'
+	python3 -I - "$dest" "$SDK" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT/libcxx/include" "$CXX_EXT/libcxxabi/include" "$dest" <<'PY'
 import glob, os, sys
 dest = os.path.realpath(sys.argv[1])
 sdk = os.path.realpath(sys.argv[2]) if sys.argv[2] else ""
