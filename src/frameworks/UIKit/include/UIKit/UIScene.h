@@ -25,7 +25,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UIScene, UISceneSession, UISceneConnectionOptions;
+@class UIScene, UISceneSession, UISceneConnectionOptions, UIOpenURLContext;
 
 typedef NS_ENUM(NSInteger, UISceneActivationState) {
 	UISceneActivationStateUnattached = -1,
@@ -42,6 +42,11 @@ typedef NS_ENUM(NSInteger, UISceneActivationState) {
 - (void)sceneWillResignActive:(UIScene *)scene;
 - (void)sceneWillEnterForeground:(UIScene *)scene;
 - (void)sceneDidEnterBackground:(UIScene *)scene;
+- (nullable NSUserActivity *)stateRestorationActivityForScene:(UIScene *)scene;
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts;
+- (void)scene:(UIScene *)scene willContinueUserActivityWithType:(NSString *)userActivityType;
+- (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity;
+- (void)scene:(UIScene *)scene didFailToContinueUserActivityWithType:(NSString *)userActivityType error:(NSError *)error;
 @end
 
 /* What the system passes to a scene delegate when it connects a scene.  A

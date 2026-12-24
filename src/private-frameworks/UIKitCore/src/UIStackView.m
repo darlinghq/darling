@@ -21,10 +21,11 @@
 #import "UIKitNibCoding.h"
 
 /* The priorities of the stack view's own optional constraints, below the fitting size
- * priority: ties between views of equal hugging go to the later ones keeping their size,
- * and the stack shrinks to its content across the axis. */
+ * priority: views without an intrinsic size after the first are empty, and the stack
+ * shrinks to its content across the axis. */
 static const UILayoutPriority keepSizePriority = 49;
 static const UILayoutPriority shrinkPriority = 25;
+static const UILayoutPriority tieBreak = 0.01;
 
 @implementation UIStackView {
 	NSMutableArray<UIView *> *_arrangedSubviews;
@@ -149,7 +150,8 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	        (long)_distribution, (long)_alignment, _spacing, insets.top, insets.left, insets.bottom, insets.right];
 	for (UIView *view in views) {
 		CGSize size = [view intrinsicContentSize];
-		[signature appendFormat:@" %p %g %g", view, size.width, size.height];
+		[signature appendFormat:@" %p %g %g %g %g", view, size.width, size.height,
+		        [view contentHuggingPriorityForAxis:_axis], [view contentCompressionResistancePriorityForAxis:_axis]];
 	}
 	return signature;
 }
@@ -240,10 +242,22 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 			}
 		}
 		/* Observed on a Mac Catalyst process on macOS 27.3: between views of the same
-		 * priorities the first one takes up the difference. */
-		if (view != views[0])
+		 * priorities the first one takes up the difference.  The engine settles one priority
+		 * at a time, so a view with an intrinsic size is held just above its own hugging and
+		 * compression resistance; a lower priority would come too late to break the tie. */
+		if (view == views[0])
+			continue;
+		if (size < 0) {
 			[constraints addObject:relate(view, length, NSLayoutRelationEqual, nil,
-			        NSLayoutAttributeNotAnAttribute, 1, MAX(size, 0), keepSizePriority)];
+			        NSLayoutAttributeNotAnAttribute, 1, 0, keepSizePriority)];
+			continue;
+		}
+		[constraints addObject:relate(view, length, NSLayoutRelationLessThanOrEqual, nil,
+		        NSLayoutAttributeNotAnAttribute, 1, size,
+		        MIN([view contentHuggingPriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
+		[constraints addObject:relate(view, length, NSLayoutRelationGreaterThanOrEqual, nil,
+		        NSLayoutAttributeNotAnAttribute, 1, size,
+		        MIN([view contentCompressionResistancePriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
 	}
 
 	/* Across the axis. */
