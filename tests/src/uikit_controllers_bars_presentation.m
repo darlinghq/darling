@@ -20,6 +20,7 @@
  * controller, sheet detents and split view columns.  Needs a display. */
 #import <UIKit/UIKit.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
@@ -35,7 +36,9 @@ static void Spin(NSTimeInterval seconds)
 - (CGFloat)maximumDetentValue { return 600; }
 @end
 
-int main(void)
+/* Runs inside UIApplicationMain, so that a window made without a scene joins the application's window scene
+ * and the legacy alert finds it as the key window. */
+static int RunChecks(void)
 {
 	@autoreleasepool {
 		UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"t" message:nil
@@ -61,9 +64,8 @@ int main(void)
 		CHECK([[UISheetPresentationControllerDetent largeDetent] resolvedValueInContext:context] == 600);
 		CHECK([[UISheetPresentationControllerDetent mediumDetent] resolvedValueInContext:context] == 300);
 
-		UIWindowScene *scene = [[UIWindowScene alloc] initWithSession:(id)nil connectionOptions:(id)nil];
 		UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 900, 500)];
-		window.windowScene = scene;
+		CHECK(window.windowScene != nil);
 		UIViewController *root = [[UIViewController alloc] init];
 		window.rootViewController = root;
 		[window makeKeyAndVisible];
@@ -99,4 +101,26 @@ int main(void)
 		printf("PASS uikit presentation additions\n");
 	}
 	return 0;
+}
+
+@interface PresentationTestDelegate : UIResponder <UIApplicationDelegate>
+@end
+@implementation PresentationTestDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options
+{
+	/* From the run loop rather than the main queue, which stays busy while the checks spin the run loop. */
+	[self performSelector:@selector(run) withObject:nil afterDelay:0];
+	return YES;
+}
+- (void)run
+{
+	exit(RunChecks());
+}
+@end
+
+int main(int argc, char *argv[])
+{
+	@autoreleasepool {
+		return UIApplicationMain(argc, argv, nil, @"PresentationTestDelegate");
+	}
 }
