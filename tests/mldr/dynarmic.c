@@ -26,6 +26,10 @@
 
 enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000, DATA_PAIR = 0x4000 };
 
+// The whole test runs twice: with one translation cache for every CPU of a process (the default), and with
+// DARLING_EMU_ARM64_PRIVATE_CODE.
+static uint32_t code_flags;
+
 struct memory {
 	uint32_t code[24];
 	_Atomic uint64_t data;
@@ -281,7 +285,7 @@ static void test_destroy_during_exclusive_store(void)
 	CHECK(pthread_rwlock_init(&order.vm, NULL) == 0);
 	CHECK(sem_init(&order.in_store, 0, 0) == 0);
 	const struct darling_emu_arm64_memory callbacks = {&order, lock_order_read, lock_order_write, lock_order_exchange};
-	order.process = darling_emu_arm64_create_process(2, 0);
+	order.process = darling_emu_arm64_create_process(2, code_flags, 0);
 	CHECK(order.process);
 	order.storing = darling_emu_arm64_create(order.process, &callbacks);
 	order.doomed = darling_emu_arm64_create(order.process, &callbacks);
@@ -289,7 +293,6 @@ static void test_destroy_during_exclusive_store(void)
 
 	pthread_t watchdog, storer, destroyer;
 	CHECK(pthread_create(&watchdog, NULL, lock_order_watchdog, NULL) == 0);
-	CHECK(pthread_detach(watchdog) == 0);
 	// an unmap in progress: it holds the VM lock
 	CHECK(pthread_rwlock_wrlock(&order.vm) == 0);
 	CHECK(pthread_create(&storer, NULL, lock_order_store, &order) == 0);
@@ -302,6 +305,8 @@ static void test_destroy_during_exclusive_store(void)
 	CHECK(pthread_rwlock_unlock(&order.vm) == 0);
 	CHECK(pthread_join(storer, NULL) == 0);
 	CHECK(pthread_join(destroyer, NULL) == 0);
+	// sleep() is a cancellation point
+	CHECK(pthread_cancel(watchdog) == 0 && pthread_join(watchdog, NULL) == 0);
 	CHECK(order.status == 0 && order.data == 6);
 
 	darling_emu_arm64_destroy(order.storing);
@@ -507,7 +512,7 @@ static void* direct_race_run(void* context)
 
 // One CPU loops over a page while this thread takes the page away. The loop's direct access then faults in the
 // host, which must end in the callback's fault for the guest, not in a crash. A fresh CPU every round, because a
-// faulting access is retranslated to use the callbacks.
+// faulting access is retranslated to use the callbacks (in a shared cache, for every CPU).
 static void test_direct_race(struct darling_emu_arm64_process* process, const struct darling_emu_arm64_memory* callbacks,
 	uint64_t offset, int prot, enum darling_emu_arm64_stop expected)
 {
@@ -525,8 +530,10 @@ static void test_direct_race(struct darling_emu_arm64_process* process, const st
 		direct_protect(index, prot);
 		CHECK(pthread_join(worker, NULL) == 0);
 		CHECK(race.stop.reason == expected && race.stop.address == race.address);
-		// The loop itself ran without the callbacks; only the fault reached them.
-		CHECK(atomic_load(&direct.data_calls) - calls <= 1);
+		// The loop itself ran without the callbacks; only the fault reached them. With a shared cache the loop
+		// retranslated in the first round is what later CPUs run, so only private caches start every round anew.
+		if (code_flags & DARLING_EMU_ARM64_PRIVATE_CODE)
+			CHECK(atomic_load(&direct.data_calls) - calls <= 1);
 		darling_emu_arm64_destroy(race.cpu);
 		direct_restore(index);
 	}
@@ -560,9 +567,12 @@ static void* direct_spin(void* context)
 
 static void test_direct_memory(void)
 {
-	CHECK(!darling_emu_arm64_create_process(1, 2));
-	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(4, DARLING_EMU_ARM64_DIRECT_MEMORY);
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(4, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0);
 	CHECK(process);
+	// It runs once with a shared and once with private translation caches.
+	atomic_store(&direct.data_calls, 0);
+	atomic_store(&sent_faults, 0);
 	CHECK(pthread_rwlock_init(&direct.lock, NULL) == 0);
 	direct.code = mmap(NULL, DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	direct.pages = mmap(NULL, DIRECT_PAGES * DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -716,13 +726,266 @@ static void test_direct_memory(void)
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
 }
 
-int main(void)
-{
-	// The program's fault handlers come first; the backend's handler chains to them (DARLING_EMU_ARM64_DIRECT_MEMORY).
-	struct sigaction fault_action = {.sa_sigaction = direct_fault_handler, .sa_flags = SA_SIGINFO};
-	CHECK(sigemptyset(&fault_action.sa_mask) == 0);
-	CHECK(sigaction(SIGSEGV, &fault_action, NULL) == 0 && sigaction(SIGBUS, &fault_action, NULL) == 0);
+/*
+ * Code shared by several CPUs: a chain of blocks (each adds one to x0 and branches to the next), a function that
+ * loads an immediate, and a function that rewrites that immediate and does the cache maintenance a guest JIT does.
+ */
+enum {
+	CHAIN_BLOCKS = 65536,
+	CHAIN_END = 2 * CHAIN_BLOCKS,      // svc #0
+	LOAD_FUNCTION = CHAIN_END + 4,     // movz x0, #imm; svc #0
+	PATCH_FUNCTION = CHAIN_END + 8,    // str w1, [x2]; dc cvau; dsb; ic ivau; dsb; isb; svc #0
+	SHARED_WORDS = CHAIN_END + 16,
+};
 
+// The processes use DARLING_EMU_ARM64_DIRECT_MEMORY (shared translations need it), so the guest addresses of the code
+// are its host addresses. Instruction fetches still go through shared_read.
+static _Atomic uint32_t shared_code[SHARED_WORDS];
+#define SHARED_BASE ((uint64_t)(uintptr_t)shared_code)
+
+static uint64_t shared_address(size_t word)
+{
+	return SHARED_BASE + 4 * word;
+}
+
+static uint32_t movz_x0(uint16_t value)
+{
+	return 0xd2800000 | ((uint32_t)value << 5);
+}
+
+static bool shared_word(uint64_t address, size_t size, size_t* word)
+{
+	if (address < SHARED_BASE || size != 4 || (address & 3) || (address - SHARED_BASE) / 4 >= SHARED_WORDS)
+		return false;
+	*word = (address - SHARED_BASE) / 4;
+	return true;
+}
+
+static bool shared_read(void* context, uint64_t address, void* data, size_t size, bool execute)
+{
+	(void)context; (void)execute;
+	size_t word;
+	if (!shared_word(address, size, &word))
+		return false;
+	const uint32_t value = atomic_load(&shared_code[word]);
+	memcpy(data, &value, size);
+	return true;
+}
+
+static bool shared_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)context;
+	size_t word;
+	if (!shared_word(address, size, &word))
+		return false;
+	uint32_t value;
+	memcpy(&value, data, size);
+	atomic_store(&shared_code[word], value);
+	return true;
+}
+
+static enum darling_emu_arm64_exchange shared_exchange(void* context, uint64_t address,
+	void* expected, const void* replacement, size_t size)
+{
+	(void)context; (void)address; (void)expected; (void)replacement; (void)size;
+	return DARLING_EMU_ARM64_EXCHANGE_FAULT;
+}
+
+static const struct darling_emu_arm64_memory shared_callbacks = {NULL, shared_read, shared_write, shared_exchange, 0};
+
+static void shared_code_init(void)
+{
+	for (size_t i = 0; i < CHAIN_BLOCKS; ++i) {
+		atomic_store(&shared_code[2 * i], 0x91000400);     // add x0, x0, #1
+		atomic_store(&shared_code[2 * i + 1], 0x14000001); // b .+4
+	}
+	atomic_store(&shared_code[CHAIN_END], 0xd4000001);     // svc #0
+	atomic_store(&shared_code[LOAD_FUNCTION], movz_x0(1));
+	atomic_store(&shared_code[LOAD_FUNCTION + 1], 0xd4000001);
+	static const uint32_t patch[] = {
+		0xb9000041, // str w1, [x2]
+		0xd50b7b22, // dc cvau, x2
+		0xd5033b9f, // dsb ish
+		0xd50b7522, // ic ivau, x2
+		0xd5033b9f, // dsb ish
+		0xd5033fdf, // isb
+		0xd4000001, // svc #0
+	};
+	for (size_t i = 0; i < sizeof(patch) / sizeof(patch[0]); ++i)
+		atomic_store(&shared_code[PATCH_FUNCTION + i], patch[i]);
+}
+
+static uint64_t run_chain(struct darling_emu_arm64* cpu, size_t first_block, uint32_t fpcr)
+{
+	struct darling_emu_arm64_state state = {.pc = shared_address(2 * first_block), .fpcr = fpcr};
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	CHECK(state.pc == shared_address(CHAIN_END + 1));
+	return state.x[0];
+}
+
+static uint64_t run_load(struct darling_emu_arm64* cpu)
+{
+	struct darling_emu_arm64_state state = {.pc = shared_address(LOAD_FUNCTION)};
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	return state.x[0];
+}
+
+// The guest's own path: the store and the instruction cache invalidation are guest instructions.
+static void run_patch(struct darling_emu_arm64* cpu, uint16_t value)
+{
+	struct darling_emu_arm64_state state = {
+		.pc = shared_address(PATCH_FUNCTION), .x = {0, movz_x0(value), shared_address(LOAD_FUNCTION)},
+	};
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+}
+
+/*
+ * Threads come and go while others run: every CPU is created on, runs on and is destroyed by its own thread,
+ * like mldr's guest threads.
+ */
+enum { CHURN_THREADS = 6, CHURN_ROUNDS = 40 };
+
+struct churn {
+	struct darling_emu_arm64_process* process;
+	unsigned index;
+};
+
+static void* churn_thread(void* context)
+{
+	const struct churn* churn = context;
+	for (unsigned round = 0; round < CHURN_ROUNDS; ++round) {
+		struct darling_emu_arm64* cpu = darling_emu_arm64_create(churn->process, &shared_callbacks);
+		CHECK(cpu);
+		const size_t first = (churn->index * 977 + round * 131) % CHAIN_BLOCKS;
+		CHECK(run_chain(cpu, CHAIN_BLOCKS - 64 + first % 64, 0) == 64 - first % 64);
+		CHECK(run_load(cpu) == 1);
+		darling_emu_arm64_destroy(cpu);
+	}
+	return NULL;
+}
+
+static void test_cpu_churn(void)
+{
+	shared_code_init();
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(CHURN_THREADS, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0);
+	CHECK(process);
+	pthread_t threads[CHURN_THREADS];
+	struct churn churn[CHURN_THREADS];
+	for (unsigned i = 0; i < CHURN_THREADS; ++i) {
+		churn[i] = (struct churn){process, i};
+		CHECK(pthread_create(&threads[i], NULL, churn_thread, &churn[i]) == 0);
+	}
+	for (unsigned i = 0; i < CHURN_THREADS; ++i)
+		CHECK(pthread_join(threads[i], NULL) == 0);
+	darling_emu_arm64_destroy_process(process);
+}
+
+/*
+ * One CPU keeps rewriting a function that other CPUs keep running. A run sees either value while the code changes,
+ * and once the writer's last change is complete (its run returned), every later run sees the last value.
+ */
+enum { READERS = 4, PATCHES = 2000, LAST_VALUE = 3 };
+
+struct code_change {
+	struct darling_emu_arm64_process* process;
+	_Atomic bool done;
+	_Atomic unsigned long runs;
+};
+
+static void* code_change_reader(void* context)
+{
+	struct code_change* change = context;
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(change->process, &shared_callbacks);
+	CHECK(cpu);
+	while (!atomic_load(&change->done)) {
+		const uint64_t value = run_load(cpu);
+		CHECK(value == 1 || value == 2 || value == LAST_VALUE);
+		atomic_fetch_add(&change->runs, 1);
+	}
+	CHECK(run_load(cpu) == LAST_VALUE);
+	darling_emu_arm64_destroy(cpu);
+	return NULL;
+}
+
+static void test_concurrent_code_changes(void)
+{
+	shared_code_init();
+	struct code_change change = {
+		.process = darling_emu_arm64_create_process(READERS + 1, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0),
+	};
+	CHECK(change.process);
+	struct darling_emu_arm64* writer = darling_emu_arm64_create(change.process, &shared_callbacks);
+	CHECK(writer && run_load(writer) == 1);
+	pthread_t readers[READERS];
+	for (unsigned i = 0; i < READERS; ++i)
+		CHECK(pthread_create(&readers[i], NULL, code_change_reader, &change) == 0);
+	for (unsigned i = 0; i < PATCHES; ++i) {
+		run_patch(writer, 1 + (i & 1));
+		CHECK(run_load(writer) == 1 + (i & 1));
+	}
+	run_patch(writer, LAST_VALUE);
+	atomic_store(&change.done, true);
+	for (unsigned i = 0; i < READERS; ++i)
+		CHECK(pthread_join(readers[i], NULL) == 0);
+	CHECK(atomic_load(&change.runs) > 0);
+	CHECK(run_load(writer) == LAST_VALUE);
+
+	// The host changes the code (an unmap or a protection change) and invalidates it.
+	atomic_store(&shared_code[LOAD_FUNCTION], movz_x0(7));
+	darling_emu_arm64_invalidate(change.process, shared_address(LOAD_FUNCTION), 4);
+	CHECK(run_load(writer) == 7);
+	darling_emu_arm64_destroy(writer);
+	darling_emu_arm64_destroy_process(change.process);
+}
+
+/*
+ * More code than the smallest cache holds: every rounding mode is a separate translation of the chain, run by four
+ * CPUs at once. The shared cache is reset while the others run; without that the translator gives up.
+ */
+enum { FULL_CACHE_CPUS = 4, FULL_CACHE_PASSES = 2 };
+
+struct full_cache {
+	struct darling_emu_arm64* cpu;
+	uint32_t fpcr;
+};
+
+static void* full_cache_run(void* context)
+{
+	const struct full_cache* run = context;
+	for (unsigned pass = 0; pass < FULL_CACHE_PASSES; ++pass)
+		CHECK(run_chain(run->cpu, 0, run->fpcr) == CHAIN_BLOCKS);
+	return NULL;
+}
+
+static void test_full_cache(void)
+{
+	shared_code_init();
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(FULL_CACHE_CPUS, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags,
+			8 * 1024 * 1024);
+	CHECK(process);
+	pthread_t threads[FULL_CACHE_CPUS];
+	struct full_cache runs[FULL_CACHE_CPUS];
+	for (unsigned i = 0; i < FULL_CACHE_CPUS; ++i) {
+		runs[i] = (struct full_cache){darling_emu_arm64_create(process, &shared_callbacks), i << 22};
+		CHECK(runs[i].cpu);
+		CHECK(pthread_create(&threads[i], NULL, full_cache_run, &runs[i]) == 0);
+	}
+	for (unsigned i = 0; i < FULL_CACHE_CPUS; ++i)
+		CHECK(pthread_join(threads[i], NULL) == 0);
+	// The code still runs, and still sees invalidations, after the resets.
+	CHECK(run_load(runs[0].cpu) == 1);
+	atomic_store(&shared_code[LOAD_FUNCTION], movz_x0(5));
+	darling_emu_arm64_invalidate(process, shared_address(LOAD_FUNCTION), 4);
+	CHECK(run_load(runs[1].cpu) == 5);
+	for (unsigned i = 0; i < FULL_CACHE_CPUS; ++i)
+		darling_emu_arm64_destroy(runs[i].cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+static void test_process(void)
+{
 	struct memory memory = {
 		.code = {
 			0x91001c00, // add x0, x0, #7
@@ -752,9 +1015,7 @@ int main(void)
 		},
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
-	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
-	CHECK(!darling_emu_arm64_create_process(0, 0));
-	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2, 0);
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2, code_flags, 0);
 	CHECK(process && !darling_emu_arm64_create(process, NULL));
 	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
 	struct darling_emu_arm64* second = darling_emu_arm64_create(process, &callbacks);
@@ -879,5 +1140,29 @@ int main(void)
 	darling_emu_arm64_destroy(cpu);
 	darling_emu_arm64_destroy(second);
 	darling_emu_arm64_destroy_process(process);
+
+	test_cpu_churn();
+	test_concurrent_code_changes();
+	test_full_cache();
+}
+
+int main(void)
+{
+	// The program's fault handlers come first; the backend's handler chains to them (DARLING_EMU_ARM64_DIRECT_MEMORY).
+	struct sigaction fault_action = {.sa_sigaction = direct_fault_handler, .sa_flags = SA_SIGINFO};
+	CHECK(sigemptyset(&fault_action.sa_mask) == 0);
+	CHECK(sigaction(SIGSEGV, &fault_action, NULL) == 0 && sigaction(SIGBUS, &fault_action, NULL) == 0);
+
+	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
+	CHECK(!darling_emu_arm64_create_process(0, 0, 0));
+	CHECK(!darling_emu_arm64_create_process(1, 4, 0));
+	// Too small for Dynarmic's prelude and the space a reset keeps free, and too large for 32-bit displacements.
+	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, 1024 * 1024));
+	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, (size_t)4 << 30));
+
+	code_flags = 0;
+	test_process();
+	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
+	test_process();
 	return 0;
 }

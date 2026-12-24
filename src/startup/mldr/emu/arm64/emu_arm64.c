@@ -2456,11 +2456,15 @@ static void load_backend(void)
 	// (emu_arm64_vm.c), so translated loads and stores can go to memory directly. DARLING_ARM64_DIRECT_MEMORY=0
 	// sends every access through the VM callbacks instead.
 	const char* direct = getenv("DARLING_ARM64_DIRECT_MEMORY");
-	const uint32_t flags = direct && strcmp(direct, "0") == 0 ? 0 : DARLING_EMU_ARM64_DIRECT_MEMORY;
+	uint32_t flags = direct && strcmp(direct, "0") == 0 ? 0 : DARLING_EMU_ARM64_DIRECT_MEMORY;
+	// All threads share one translation cache. DARLING_ARM64_SHARED_CODE=0 gives each thread its own instead.
+	const char* shared = getenv("DARLING_ARM64_SHARED_CODE");
+	if (shared && strcmp(shared, "0") == 0)
+		flags |= DARLING_EMU_ARM64_PRIVATE_CODE;
 
 	// Dynarmic fixes the size of its shared reservation table when it
 	// constructs the process. A full table makes pthread creation fail.
-	process = create_process(128, flags);
+	process = create_process(128, flags, 0);
 	if (!process) {
 		fputs("mldr: cannot create ARM64 process state\n", stderr);
 		exit(1);
