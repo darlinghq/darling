@@ -289,3 +289,23 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: Apache License 2.0 (`src/external/astc-encoder/LICENSE.txt`).
 - Use: the codec part of it (`Source/astcenc_*.cpp`, not the command line tool) is built into
   `/usr/lib/libate.dylib` by `src/libate`, which compresses ASTC with it and decompresses HDR ASTC.
+
+
+## libjxl, highway and skcms, `src/external/libjxl`, `src/external/highway`, `src/external/skcms` (submodules)
+
+- libjxl: Copyright (c) the JPEG XL Project Authors. <https://github.com/libjxl/libjxl> v0.13.0, commit
+  5a7da83447212fe4900fc29ce97430b881caa67e, no source file modified; the submodule commit
+  0a5aa24e343dc8666483394295b05549dd53ce86 only drops its nested submodules. BSD 3-clause (`LICENSE`), with an
+  additional patent grant (`PATENTS`).
+- highway: Copyright (c) The Highway Project Authors. <https://github.com/google/highway> commit
+  457c891775a7397bdb0376bb1031e6e027af1c48 (the one libjxl v0.13.0 pins), unmodified. Dual-licensed Apache 2.0 and
+  BSD 3-clause by its README; used under the BSD 3-clause terms (`LICENSE-BSD3`). Its source file headers name
+  Apache 2.0 (`LICENSE`).
+- skcms: Copyright (c) 2018 Google Inc. <https://github.com/google/skcms> commit
+  96d9171c94b937a1b5f0293de7309ac16311b722 (the one libjxl v0.13.0 pins), unmodified. BSD 3-clause (`LICENSE`).
+- brotli, `src/external/brotli`: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence
+  (`src/external/brotli/LICENSE`).
+- The submodules come from <https://github.com/darlinghq/darling-libjxl>, <https://github.com/darlinghq/darling-highway>
+  and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
+- Use: `src/private-frameworks/AppleJPEGXL` builds them into
+  `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).
