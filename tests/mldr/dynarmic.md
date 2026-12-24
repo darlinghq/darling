@@ -206,8 +206,10 @@ or store that races with an unmap or protection change in another thread: it
 either completes before the change or faults after it, as on hardware.
 Exclusive loads and stores (`LDXR`, `STXR` and their kin) access memory
 directly as well, under the exclusive monitor's lock, and are retranslated
-the same way when they fault. Instruction fetches and the LSE atomics still
-use the callbacks: inline atomics have no fault fallback.
+the same way when they fault. LSE atomics (`LDADD`, `SWP`, `CAS`, `CASP` and
+the rest) are locked host instructions on guest memory; one the host refuses
+restarts at the atomic instruction, which is retranslated to use the
+compare-exchange callback. Instruction fetches still use the callbacks.
 
 The loader installs its host `SIGSEGV` and `SIGBUS` handlers before the first
 CPU exists and keeps them. Dynarmic's handler runs first and passes on every
@@ -239,6 +241,16 @@ the first failed check.
 - `dynarmic-exclusive-guest.c`: six threads add to counters with
   `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
   around plain increments. The totals must be exact.
+- `dynarmic-litmus-guest.c`: memory-ordering litmus tests with eight
+  threads: store buffering with `DMB ISH` and with sequentially consistent
+  accesses, message passing with release/acquire, release/`LDAPR` and
+  `DMB ISHST`/`DMB ISHLD` (the forbidden outcomes must not occur), and
+  counters updated with atomic adds, compare-and-swap loops, a test-and-set
+  lock and a pthread mutex (the totals must be exact). Build it twice, with
+  `-mcpu=apple-m1` (LSE atomics) and with `-mcpu=generic+rcpc` (exclusive
+  loops). An optional argument sets the iterations (100000). The store buffering
+  line without barriers counts outcomes the architecture allows; a nonzero
+  count shows that the test can see reordering on the host.
 
 `dynarmic-atomicbench-guest.c` times atomic updates: each of 1, 2, 4 and 8
 threads updates a counter of its own (on a cache line of its own) with an

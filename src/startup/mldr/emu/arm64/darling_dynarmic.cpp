@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <algorithm>
+#include <array>
 #include <ctime>
 #include <mutex>
 #include <new>
@@ -201,10 +202,10 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 	config.cntfrq_el0 = counter_frequency;
 	config.check_halt_on_memory_access = true;
 	config.enable_cycle_counting = false;
-	// These dispatch paths can form a loop without consulting HaltExecution.
-	// Keep direct block linking, which checks the halt word on backward links.
-	config.optimizations &= ~(Dynarmic::OptimizationFlag::FastDispatch |
-		Dynarmic::OptimizationFlag::ReturnStackBuffer);
+	// Returns and other indirect branches continue in translated code through the return stack buffer and the fast
+	// dispatch table. They check the halt word first, so a loop made only of indirect branches still stops for
+	// darling_emu_arm64_interrupt (direct block links check it on backward branches).
+	config.check_halt_on_indirect_branch = true;
 	if (flags & DARLING_EMU_ARM64_DIRECT_MEMORY) {
 		// Guest address == host address. The host checks every access (x86-64 user addresses have 47 bits; any
 		// higher bit makes the address non-canonical), and a faulting access is retranslated to use the callbacks.
@@ -218,8 +219,11 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 		// access is retranslated to use the callbacks, like a plain one.
 		config.fastmem_exclusive_access = true;
 		config.recompile_on_exclusive_fastmem_failure = true;
-		// LSE atomics keep using the callbacks: inline atomics have no fault fallback.
-		config.fastmem_atomics = false;
+		// LSE atomics are locked host instructions on guest memory too. One the host refuses is done again through
+		// the compare-exchange callback, which decides whether it faults (the guest state is exact at every memory
+		// access, check_halt_on_memory_access).
+		config.fastmem_atomics = true;
+		config.recompile_on_atomic_fastmem_failure = true;
 	}
 	return config;
 }
@@ -411,10 +415,14 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	jit.SetPstate(state->pstate);
 	jit.SetFpcr(state->fpcr);
 	jit.SetFpsr(state->fpsr);
-	for (size_t i = 0; i < 31; ++i)
-		jit.SetRegister(i, state->x[i]);
+	// Whole-array copies: a register at a time was most of the cost of a supervisor call's round trip.
+	std::array<uint64_t, 31> registers;
+	std::copy(std::begin(state->x), std::end(state->x), registers.begin());
+	jit.SetRegisters(registers);
+	std::array<A64::Vector, 32> vectors;
 	for (size_t i = 0; i < 32; ++i)
-		jit.SetVector(i, {state->v[i][0], state->v[i][1]});
+		vectors[i] = {state->v[i][0], state->v[i][1]};
+	jit.SetVectors(vectors);
 
 	Dynarmic::HaltReason halt;
 	do {
@@ -429,12 +437,11 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	state->fpsr = jit.GetFpsr();
 	state->tpidr = callbacks.tpidr;
 	state->tpidrro = callbacks.read_tpidrro();
-	const auto registers = jit.GetRegisters();
+	registers = jit.GetRegisters();
 	std::copy(registers.begin(), registers.end(), state->x);
-	for (size_t i = 0; i < 32; ++i) {
-		const auto value = jit.GetVector(i);
-		std::copy(value.begin(), value.end(), state->v[i]);
-	}
+	vectors = jit.GetVectors();
+	for (size_t i = 0; i < 32; ++i)
+		std::copy(vectors[i].begin(), vectors[i].end(), state->v[i]);
 	pthread_mutex_lock(&process.run_mutex);
 	cpu->running = false;
 	if (--process.running == 0 && process.paused)

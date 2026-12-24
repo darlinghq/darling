@@ -70,11 +70,12 @@ struct darling_emu_arm64_memory {
 // Process flags.
 enum {
 	// Guest addresses are host addresses, and the host protections of guest memory allow no more than the guest
-	// protections (except that pages the guest may only execute are readable). Loads and stores go to host memory
-	// directly. An access the host refuses, including one that races with an unmap or a protection change, falls
-	// back to the memory callbacks, which decide whether it faults. Instruction fetches, exclusive and atomic
-	// accesses always use the callbacks. The caller installs its SIGSEGV and SIGBUS handlers before the first CPU
-	// exists and keeps them: the backend's handler runs first and passes on the signals that are not its own.
+	// protections (except that pages the guest may only execute are readable). Loads and stores, exclusive and
+	// atomic ones included, go to host memory directly. An access the host refuses, including one that races with
+	// an unmap or a protection change, falls back to the memory callbacks (compare_exchange for an atomic), which
+	// decide whether it faults. Instruction fetches always use the callbacks. The caller installs its SIGSEGV and
+	// SIGBUS handlers before the first CPU exists and keeps them: the backend's handler runs first and passes on the
+	// signals that are not its own.
 	DARLING_EMU_ARM64_DIRECT_MEMORY = 1,
 };
 

@@ -27,7 +27,7 @@
 enum { CODE = 0x1000, DATA = 0x2000, RENDEZVOUS = 0x3000, DATA_PAIR = 0x4000 };
 
 struct memory {
-	uint32_t code[23];
+	uint32_t code[24];
 	_Atomic uint64_t data;
 	uint64_t pair[2];
 	pthread_barrier_t* barrier;
@@ -166,6 +166,22 @@ static void* run_until_interrupted(void* context)
 	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
 	CHECK(stop.address == CODE + 64 && state.pc == stop.address);
 	CHECK(state.x[0] == 42);
+	return NULL;
+}
+
+// The same, but the loop is a RET that returns to itself, which continues through the return stack buffer or the
+// fast dispatch table without leaving translated code.
+static void* run_return_loop_until_interrupted(void* context)
+{
+	struct darling_emu_arm64* cpu = context;
+	signal_cpu = cpu;
+	struct darling_emu_arm64_state state = {
+		.pc = CODE + 60, .x = {42, 0, DATA, RENDEZVOUS, 0, CODE + 92, [30] = CODE + 92},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+	CHECK(stop.address == CODE + 92 && state.pc == stop.address);
+	CHECK(state.x[0] == 42 && state.x[30] == CODE + 92);
 	return NULL;
 }
 
@@ -418,6 +434,8 @@ enum {
 	DIRECT_MOV = 72,       // x1 = 1 (rewritten by the test)
 	DIRECT_IC = 80,        // IC IVAU of x0
 	DIRECT_EXCLUSIVE = 88, // [x0] += x1 with LDXR/STXR, x2 = the sum
+	DIRECT_PRECISE = 108,  // x2 += 1, load from [x0], x2 += 1
+	DIRECT_BARRIERS = 124, // DMB ISHLD, DMB ISHST, DMB ISH
 };
 
 static const uint32_t direct_code[] = {
@@ -447,6 +465,14 @@ static const uint32_t direct_code[] = {
 	0x8b010042, // add x2, x2, x1
 	0xc8047c02, // stxr w4, x2, [x0]
 	0x35ffffa4, // cbnz w4, -12
+	0xd4000001, // svc #0
+	0x91000442, // add x2, x2, #1
+	0xf9400006, // ldr x6, [x0]
+	0x91000442, // add x2, x2, #1
+	0xd4000001, // svc #0
+	0xd50339bf, // dmb ishld
+	0xd5033abf, // dmb ishst
+	0xd5033bbf, // dmb ish
 	0xd4000001, // svc #0
 };
 
@@ -561,14 +587,18 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && *data == 9);
 	CHECK(atomic_load(&direct.data_calls) == 0);
 
-	// Atomics go through the callbacks and report faults like other accesses.
+	// Atomics do not call back either.
 	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)data, 3, 0, 0, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 9 && *data == 12);
-	const unsigned long after_ldadd = atomic_load(&direct.data_calls);
-	CHECK(after_ldadd > 0);
 	stop = direct_run(cpu, DIRECT_CAS, (uintptr_t)data, 12, 20, 0, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 12 && *data == 20);
-	CHECK(atomic_load(&direct.data_calls) > after_ldadd);
+	stop = direct_run(cpu, DIRECT_CAS, (uintptr_t)data, 12, 30, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 20 && *data == 20);
+	CHECK(atomic_load(&direct.data_calls) == 0);
+
+	// Barriers of each access type.
+	stop = direct_run(cpu, DIRECT_BARRIERS, 0, 0, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
 
 	// Exclusive loads and stores do not call back either.
 	const unsigned long before_exclusive = atomic_load(&direct.data_calls);
@@ -590,10 +620,18 @@ static void test_direct_memory(void)
 	stop = direct_run(cpu, DIRECT_STORE, (uintptr_t)read_only, 1, 0, 0, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
 	CHECK(*(uint64_t*)read_only == 77);
-	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)read_only, 1, 0, 0, NULL);
+	// An atomic the host refuses is done again through the callback, which reports the fault, at the atomic, with
+	// the state before it.
+	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)read_only, 1, 0, 0, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	CHECK(state.pc == (uintptr_t)direct.code + DIRECT_LDADD && state.x[2] == 0);
+	CHECK(*(uint64_t*)read_only == 77);
 	stop = direct_run(cpu, DIRECT_CAS, (uintptr_t)unmapped, 0, 1, 0, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped);
+	// A register written before a faulting load is in the state, although a later write would replace it.
+	stop = direct_run(cpu, DIRECT_PRECISE, (uintptr_t)unmapped, 0, 10, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)unmapped);
+	CHECK(state.pc == (uintptr_t)direct.code + DIRECT_PRECISE + 4 && state.x[2] == 11);
 	stop = direct_run(cpu, DIRECT_STORE_LOOP, (uintptr_t)unmapped + 8, 1, 0, 1, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped + 8);
 	// The exclusive load faults on the page without read access; on the read-only page the load succeeds and the
@@ -622,6 +660,10 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 8);
 	direct_restore(2);
 	direct_restore(3);
+	// The atomic, retranslated to use the callback, works on the page once it is writable.
+	*(uint64_t*)read_only = 77;
+	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)read_only, 3, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 77 && *(uint64_t*)read_only == 80);
 	// The retranslated exclusive access works on the page once it is writable.
 	*(uint64_t*)read_only = 77;
 	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)read_only, 3, 0, 0, &state);
@@ -706,6 +748,7 @@ int main(void)
 			0xd4000001, // svc #0
 			0x4860fc82, // caspal x0, x1, x2, x3, [x4]
 			0xd4000001, // svc #0
+			0xd65f03c0, // ret (x30 is this instruction: a loop through the return stack buffer)
 		},
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
@@ -792,6 +835,13 @@ int main(void)
 	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
 	CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
 	pthread_barrier_wait(&barrier);
+	CHECK(pthread_kill(worker, SIGUSR1) == 0);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+	CHECK(pthread_create(&worker, NULL, run_return_loop_until_interrupted, second) == 0);
+	pthread_barrier_wait(&barrier);
+	usleep(10 * 1000);
 	CHECK(pthread_kill(worker, SIGUSR1) == 0);
 	CHECK(pthread_join(worker, NULL) == 0);
 	CHECK(sigaction(SIGUSR1, &previous, NULL) == 0);
