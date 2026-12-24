@@ -152,6 +152,10 @@ static int CheckViews(UINib *nib, BOOL full)
     CHECK(label.tag == 11 && !label.userInteractionEnabled && !label.translatesAutoresizingMaskIntoConstraints);
     CHECK([[owner.button titleForState:UIControlStateNormal] isEqual:@"Press me"]);
     CHECK([[owner.button titleForState:UIControlStateHighlighted] isEqual:@"Pressed"]);
+    /* A system button keeps its type, so its title is not the white of a
+     * custom button (macOS 27.3: type 1, a dynamic title color). */
+    CHECK(owner.button.buttonType == UIButtonTypeSystem);
+    CHECK(![[owner.button titleColorForState:UIControlStateNormal] isEqual:[UIColor colorWithWhite:1 alpha:1]]);
     UISwitch *sw = owner.controls[0];
     UISlider *slider = owner.controls[1];
     UIStepper *stepper = owner.controls[2];

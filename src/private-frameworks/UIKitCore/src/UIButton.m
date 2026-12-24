@@ -26,6 +26,9 @@
 		_uiTitles = [[NSMutableDictionary alloc] init];
 		_uiTitleColors = [[NSMutableDictionary alloc] init];
 		_uiImages = [[NSMutableDictionary alloc] init];
+		/* The type a button was made with in Interface Builder, which decides
+		 * its title color as for +buttonWithType:. */
+		_uiButtonType = [coder decodeIntegerForKey:@"UIButtonType"];
 	}
 	if (self != nil)
 		UINibDecodeButton(self, coder);
