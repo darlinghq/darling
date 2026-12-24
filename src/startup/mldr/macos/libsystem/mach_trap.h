@@ -22,7 +22,9 @@ static inline long mach_trap(long n, long a, long b, long c, long d, long e, lon
 enum {
 	MACH_N_VM_ALLOCATE = -10, MACH_N_VM_DEALLOCATE = -12, MACH_N_PORT_ALLOCATE = -16, MACH_N_PORT_DEALLOCATE = -18,
 	MACH_N_PORT_MOD_REFS = -19, MACH_N_PORT_INSERT_RIGHT = -21, MACH_N_PORT_CONSTRUCT = -24, MACH_N_PORT_DESTRUCT = -25,
-	MACH_N_REPLY_PORT = -26, MACH_N_THREAD_SELF = -27, MACH_N_TASK_SELF = -28, MACH_N_HOST_SELF = -29
+	MACH_N_REPLY_PORT = -26, MACH_N_THREAD_SELF = -27, MACH_N_TASK_SELF = -28, MACH_N_HOST_SELF = -29,
+	MACH_N_SEMAPHORE_SIGNAL = -33, MACH_N_SEMAPHORE_WAIT = -36, MACH_N_SEMAPHORE_TIMEDWAIT = -38,
+	MACH_N_THREAD_SWITCH = -61, MACH_N_TIMEBASE_INFO = -89
 };
 
 static inline int mach_vm_allocate_trap(mach_u32 task, mach_u64 *addr, mach_u64 size, int flags)

@@ -58,6 +58,7 @@ STUB getgid, 47
 STUBV ioctl, 54, x2
 STUB munmap, 73
 STUB mprotect, 74
+STUB madvise, 75
 STUB dup2, 90
 STUBV fcntl, 92, x2
 STUBC gettimeofday, 116, x2, 0
@@ -67,6 +68,28 @@ STUB lseek, 199
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
 STUB fstat, 339
 STUB lstat, 340
+STUB __ulock_wait, 515
+STUB __ulock_wake, 516
+
+// int sigsuspend(const sigset_t *mask): XNU takes the 32-bit mask by value in x0.
+.globl _sigsuspend
+.p2align 2
+_sigsuspend:
+	ldr w0, [x0]
+	mov x16, #111
+	svc #0x80
+	b.cs Lseterr
+	ret
+
+// int pthread_sigmask(int how, const sigset_t *set, sigset_t *oset): returns 0 or positive errno, never sets errno.
+.globl _pthread_sigmask
+.p2align 2
+_pthread_sigmask:
+	mov x16, #329
+	svc #0x80
+	b.cs 1f
+	mov x0, #0
+1:	ret
 
 // mmap: length 0 is EINVAL (libc checks it, the kernel returns 0), then the raw call.
 .globl _mmap

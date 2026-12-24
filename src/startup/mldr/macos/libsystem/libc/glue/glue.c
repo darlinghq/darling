@@ -189,3 +189,37 @@ int clock_gettime(int clk_id, struct timespec *tp)
 	return -1;
 }
 
+uint64_t clock_gettime_nsec_np(clockid_t clk_id)
+{
+	struct timespec ts;
+	if (clock_gettime(clk_id, &ts) != 0) return 0;
+	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+unsigned int sleep(unsigned int seconds)
+{
+	if (seconds == 0) return 0;
+	uint64_t start = clock_gettime_nsec_np(LS_CLOCK_MONOTONIC);
+	struct timespec req = { (time_t)seconds, 0 };
+	if (nanosleep(&req, 0) == 0) return 0;
+	int err = *__error();
+	if (err != EINTR) return seconds;
+	uint64_t now = clock_gettime_nsec_np(LS_CLOCK_MONOTONIC);
+	if (!start || now <= start) return seconds;
+	uint64_t elapsed = (now - start) / 1000000000ULL;
+	return elapsed >= seconds ? 0 : (unsigned int)(seconds - elapsed);
+}
+
+static uint64_t rand_state; // stored xor 1 so .bss (0) seeds as 1 with zero fixups
+
+int rand(void)
+{
+	uint64_t cur = __atomic_load_n(&rand_state, __ATOMIC_RELAXED);
+	uint64_t next;
+	do {
+		uint64_t s = (cur ^ 1ULL) * 6364136223846793005ULL + 1442695040888963407ULL;
+		next = s ^ 1ULL;
+	} while (!__atomic_compare_exchange_n(&rand_state, &cur, next, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+	return (int)(((next ^ 1ULL) >> 33) & 0x7fffffffULL);
+}
+

@@ -9,6 +9,8 @@ typedef mach_u32 mach_port_t;
 
 mach_port_t mach_task_self_ = 0;
 mach_port_t bootstrap_port = 0;
+unsigned long vm_page_size = 16384;
+unsigned char NDR_record[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
 static const struct darling_mach_host_ops *g_host_ops;
 static int g_use_fallback;
 
@@ -42,8 +44,42 @@ kern_return_t mach_port_destruct(mach_port_t task, mach_port_t name, int srdelta
 kern_return_t vm_allocate(mach_port_t task, mach_u64 *addr, mach_u64 size, int flags) { return mach_vm_allocate_trap(task, addr, size, flags); }
 kern_return_t vm_deallocate(mach_port_t task, mach_u64 addr, mach_u64 size) { return (kern_return_t)MACH_T3(MACH_N_VM_DEALLOCATE, task, addr, size); }
 
+struct mach_timebase_info_data { mach_u32 numer, denom; };
+struct mach_ts { mach_u32 tv_sec; int tv_nsec; };
+
+kern_return_t mach_timebase_info(struct mach_timebase_info_data *info)
+{
+	return (kern_return_t)MACH_T1(MACH_N_TIMEBASE_INFO, info);
+}
+
+static mach_u64 read_cntvct(void)
+{
+	mach_u64 v;
+	__asm__ volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(v));
+	return v;
+}
+
+// Host uptime subtracts a commpage sleep offset; without commpage access both expose raw cntvct_el0.
+mach_u64 mach_absolute_time(void) { return read_cntvct(); }
+mach_u64 mach_continuous_time(void) { return read_cntvct(); }
+
+kern_return_t thread_switch(mach_port_t thread_name, int option, mach_u32 option_time)
+{
+	return (kern_return_t)MACH_T3(MACH_N_THREAD_SWITCH, thread_name, option, option_time);
+}
+
+kern_return_t semaphore_signal(mach_port_t sem) { return (kern_return_t)MACH_T1(MACH_N_SEMAPHORE_SIGNAL, sem); }
+kern_return_t semaphore_wait(mach_port_t sem) { return (kern_return_t)MACH_T1(MACH_N_SEMAPHORE_WAIT, sem); }
+kern_return_t semaphore_timedwait(mach_port_t sem, struct mach_ts wait_time)
+{
+	return (kern_return_t)MACH_T3(MACH_N_SEMAPHORE_TIMEDWAIT, sem, wait_time.tv_sec, wait_time.tv_nsec);
+}
+
 // ---- MIG calls to kernel objects (task, host ports)
-enum { MIG_KOBJECT = 3230, MIG_TASK_GET_SPECIAL = 3409, MIG_TASK_SET_SPECIAL = 3410, KOBJECT_NONE = 0xffffffffu, KR_INVALID_ARGUMENT = 4 };
+enum {
+	MIG_KOBJECT = 3230, MIG_TASK_GET_SPECIAL = 3409, MIG_TASK_SET_SPECIAL = 3410,
+	MIG_SEM_CREATE = 3418, MIG_SEM_DESTROY = 3419, KOBJECT_NONE = 0xffffffffu, KR_INVALID_ARGUMENT = 4
+};
 typedef struct { mach_hdr_t h; mach_u32 body[24]; } mig_msg_t;
 
 // One request/reply to a kernel object: the request is in *m (header filled here), the reply replaces it. Returns the mach_msg result.
@@ -103,6 +139,25 @@ kern_return_t task_set_special_port(mach_port_t task, int which, mach_port_t por
 	m.body[0] = 1; m.body[1] = port; m.body[2] = 0; m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16; // one port descriptor
 	m.body[4] = 0; m.body[5] = 1; m.body[6] = which;
 	int kr = mig_call(task, MIG_TASK_SET_SPECIAL, &m, sizeof(mach_hdr_t) + 28, 1);
+	return kr ? kr : (kern_return_t)m.body[2];
+}
+
+kern_return_t semaphore_create(mach_port_t task, mach_port_t *semaphore, int policy, int value)
+{
+	if (!semaphore) return KR_INVALID_ARGUMENT;
+	mig_msg_t m = { { 0 } };
+	ndr(&m); m.body[2] = (mach_u32)policy; m.body[3] = (mach_u32)value;
+	int kr = mig_call(task, MIG_SEM_CREATE, &m, sizeof(mach_hdr_t) + 16, 0);
+	if (kr) return kr;
+	if (m.h.bits & MACH_BITS_COMPLEX) { *semaphore = m.body[1]; return 0; }
+	return (kern_return_t)m.body[2];
+}
+
+kern_return_t semaphore_destroy(mach_port_t task, mach_port_t semaphore)
+{
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1; m.body[1] = semaphore; m.body[2] = 0; m.body[3] = (mach_u32)MACH_DISP_MOVE_SEND << 16;
+	int kr = mig_call(task, MIG_SEM_DESTROY, &m, sizeof(mach_hdr_t) + 16, 1);
 	return kr ? kr : (kern_return_t)m.body[2];
 }
 
