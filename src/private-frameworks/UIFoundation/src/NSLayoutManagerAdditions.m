@@ -222,6 +222,21 @@ static const char limitsSuspiciousKey;
 
 static const char observerKey;
 
+// Holds a text storage's weak reference to its observer; the reference is
+// unregistered when the text storage releases the box.
+@interface _NSTextStorageObserverBox : NSObject {
+@public
+    id observer;
+}
+@end
+
+@implementation _NSTextStorageObserverBox
+- (void) dealloc {
+    objc_storeWeak(&observer, nil);
+    [super dealloc];
+}
+@end
+
 @implementation NSTextStorage (UIFoundationAdditions)
 
 // Attributes are fixed as the text is edited.
@@ -233,16 +248,18 @@ static const char observerKey;
 }
 
 - (id<NSTextStorageObserving>) textStorageObserver {
-    return objc_loadWeak((id *) [objc_getAssociatedObject(self, &observerKey) mutableBytes]);
+    _NSTextStorageObserverBox *box = objc_getAssociatedObject(self, &observerKey);
+    return box != nil ? objc_loadWeak(&box->observer) : nil;
 }
 
 - (void) setTextStorageObserver: (id<NSTextStorageObserving>) observer {
-    NSMutableData *box = objc_getAssociatedObject(self, &observerKey);
+    _NSTextStorageObserverBox *box = objc_getAssociatedObject(self, &observerKey);
     if (box == nil) {
-        box = [NSMutableData dataWithLength: sizeof(id)];
+        box = [[_NSTextStorageObserverBox alloc] init];
         objc_setAssociatedObject(self, &observerKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [box release];
     }
-    objc_storeWeak((id *) [box mutableBytes], observer);
+    objc_storeWeak(&box->observer, observer);
 }
 
 @end
