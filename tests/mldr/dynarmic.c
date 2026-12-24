@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -263,7 +265,7 @@ static void test_destroy_during_exclusive_store(void)
 	CHECK(pthread_rwlock_init(&order.vm, NULL) == 0);
 	CHECK(sem_init(&order.in_store, 0, 0) == 0);
 	const struct darling_emu_arm64_memory callbacks = {&order, lock_order_read, lock_order_write, lock_order_exchange};
-	order.process = darling_emu_arm64_create_process(2);
+	order.process = darling_emu_arm64_create_process(2, 0);
 	CHECK(order.process);
 	order.storing = darling_emu_arm64_create(order.process, &callbacks);
 	order.doomed = darling_emu_arm64_create(order.process, &callbacks);
@@ -292,8 +294,346 @@ static void test_destroy_during_exclusive_store(void)
 	CHECK(pthread_rwlock_destroy(&order.vm) == 0);
 }
 
+/*
+ * DARLING_EMU_ARM64_DIRECT_MEMORY: guest addresses are host addresses. The callbacks below stand in for mldr's VM: a
+ * table of page protections, kept equal to the host protections, under a read-write lock that unmaps and
+ * protection changes take for writing.
+ */
+enum { DIRECT_PAGES = 8, DIRECT_PAGE = 16384, RACE_ROUNDS = 64 };
+
+struct direct {
+	uint32_t* code;
+	uint8_t* pages;
+	int prot[DIRECT_PAGES];
+	pthread_rwlock_t lock;
+	_Atomic unsigned long data_calls;
+};
+
+static struct direct direct;
+
+static bool direct_allowed(uint64_t address, size_t size, int prot)
+{
+	const uint64_t base = (uintptr_t)direct.pages;
+	if (address < base || size > DIRECT_PAGES * DIRECT_PAGE || address - base > DIRECT_PAGES * DIRECT_PAGE - size)
+		return false;
+	for (uint64_t page = (address - base) / DIRECT_PAGE; page <= (address - base + size - 1) / DIRECT_PAGE; ++page) {
+		if ((direct.prot[page] & prot) != prot)
+			return false;
+	}
+	return true;
+}
+
+static bool direct_read(void* context, uint64_t address, void* data, size_t size, bool execute)
+{
+	(void)context;
+	const uint64_t code = (uintptr_t)direct.code;
+	if (execute) {
+		if (address < code || address - code > DIRECT_PAGE - size)
+			return false;
+		memcpy(data, (const void*)(uintptr_t)address, size);
+		return true;
+	}
+	// Not counted: the backend reads the TPIDRRO_EL0 word (in the last page) when a run ends.
+	if (address - (uintptr_t)direct.pages < (DIRECT_PAGES - 1) * DIRECT_PAGE)
+		atomic_fetch_add(&direct.data_calls, 1);
+	pthread_rwlock_rdlock(&direct.lock);
+	const bool allowed = direct_allowed(address, size, PROT_READ);
+	if (allowed)
+		memcpy(data, (const void*)(uintptr_t)address, size);
+	pthread_rwlock_unlock(&direct.lock);
+	return allowed;
+}
+
+static bool direct_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)context;
+	atomic_fetch_add(&direct.data_calls, 1);
+	pthread_rwlock_rdlock(&direct.lock);
+	const bool allowed = direct_allowed(address, size, PROT_WRITE);
+	if (allowed)
+		memcpy((void*)(uintptr_t)address, data, size);
+	pthread_rwlock_unlock(&direct.lock);
+	return allowed;
+}
+
+static enum darling_emu_arm64_exchange direct_exchange(void* context, uint64_t address,
+	void* expected, const void* replacement, size_t size)
+{
+	(void)context;
+	atomic_fetch_add(&direct.data_calls, 1);
+	if (size != sizeof(uint64_t))
+		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
+	pthread_rwlock_rdlock(&direct.lock);
+	enum darling_emu_arm64_exchange result = DARLING_EMU_ARM64_EXCHANGE_FAULT;
+	if (direct_allowed(address, size, PROT_READ | PROT_WRITE)) {
+		uint64_t old_value, new_value;
+		memcpy(&old_value, expected, size);
+		memcpy(&new_value, replacement, size);
+		if (__atomic_compare_exchange_n((uint64_t*)(uintptr_t)address, &old_value, new_value, false,
+				__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+			result = DARLING_EMU_ARM64_EXCHANGED;
+		} else {
+			memcpy(expected, &old_value, size);
+			result = DARLING_EMU_ARM64_MISMATCH;
+		}
+	}
+	pthread_rwlock_unlock(&direct.lock);
+	return result;
+}
+
+static uint8_t* direct_page(unsigned index)
+{
+	return direct.pages + (size_t)index * DIRECT_PAGE;
+}
+
+// Changes a page's protection, or unmaps it (prot < 0), like an mprotect or munmap of another guest thread.
+static void direct_protect(unsigned index, int prot)
+{
+	pthread_rwlock_wrlock(&direct.lock);
+	direct.prot[index] = prot < 0 ? PROT_NONE : prot;
+	if (prot < 0)
+		CHECK(munmap(direct_page(index), DIRECT_PAGE) == 0);
+	else
+		CHECK(mprotect(direct_page(index), DIRECT_PAGE, prot) == 0);
+	pthread_rwlock_unlock(&direct.lock);
+}
+
+static void direct_restore(unsigned index)
+{
+	pthread_rwlock_wrlock(&direct.lock);
+	CHECK(mmap(direct_page(index), DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED,
+		-1, 0) == direct_page(index));
+	direct.prot[index] = PROT_READ | PROT_WRITE;
+	pthread_rwlock_unlock(&direct.lock);
+}
+
+enum {
+	DIRECT_LOAD_LOOP = 0,  // x2 += [x0], x3 times
+	DIRECT_STORE = 20,     // [x0] = x1
+	DIRECT_LDADD = 28,     // x2 = [x0], [x0] += x1
+	DIRECT_CAS = 36,       // compare [x0] with x1, store x2
+	DIRECT_TPIDRRO = 44,   // x1 = TPIDRRO_EL0
+	DIRECT_SPIN = 52,      // b .
+	DIRECT_STORE_LOOP = 56, // [x0] = x1, x3 times
+};
+
+static const uint32_t direct_code[] = {
+	0xf9400001, // ldr x1, [x0]
+	0x8b010042, // add x2, x2, x1
+	0xf1000463, // subs x3, x3, #1
+	0x54ffffa1, // b.ne -12
+	0xd4000001, // svc #0
+	0xf9000001, // str x1, [x0]
+	0xd4000001, // svc #0
+	0xf8e10002, // ldaddal x1, x2, [x0]
+	0xd4000001, // svc #0
+	0xc8e1fc02, // casal x1, x2, [x0]
+	0xd4000001, // svc #0
+	0xd53bd061, // mrs x1, tpidrro_el0
+	0xd4000001, // svc #0
+	0x14000000, // b .
+	0xf9000001, // str x1, [x0]
+	0xf1000463, // subs x3, x3, #1
+	0x54ffffc1, // b.ne -8
+	0xd4000001, // svc #0
+};
+
+static struct darling_emu_arm64_exit direct_run(struct darling_emu_arm64* cpu, uint64_t offset,
+	uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3, struct darling_emu_arm64_state* out)
+{
+	struct darling_emu_arm64_state state = {
+		.pc = (uintptr_t)direct.code + offset, .x = {x0, x1, x2, x3},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	if (out)
+		*out = state;
+	return stop;
+}
+
+struct direct_race {
+	struct darling_emu_arm64* cpu;
+	uint64_t offset;
+	uint64_t address;
+	_Atomic bool started;
+	struct darling_emu_arm64_exit stop;
+};
+
+static void* direct_race_run(void* context)
+{
+	struct direct_race* race = context;
+	atomic_store(&race->started, true);
+	// Loops until the access faults (a count this large does not run out first).
+	race->stop = direct_run(race->cpu, race->offset, race->address, 1, 0, UINT64_C(1) << 62, NULL);
+	return NULL;
+}
+
+// One CPU loops over a page while this thread takes the page away. The loop's direct access then faults in the
+// host, which must end in the callback's fault for the guest, not in a crash. A fresh CPU every round, because a
+// faulting access is retranslated to use the callbacks.
+static void test_direct_race(struct darling_emu_arm64_process* process, const struct darling_emu_arm64_memory* callbacks,
+	uint64_t offset, int prot, enum darling_emu_arm64_stop expected)
+{
+	for (unsigned round = 0; round < RACE_ROUNDS; ++round) {
+		const unsigned index = 4 + round % 2;
+		struct direct_race race = {.offset = offset, .address = (uintptr_t)direct_page(index) + 8 * (round % 64)};
+		race.cpu = darling_emu_arm64_create(process, callbacks);
+		CHECK(race.cpu);
+		const unsigned long calls = atomic_load(&direct.data_calls);
+		pthread_t worker;
+		CHECK(pthread_create(&worker, NULL, direct_race_run, &race) == 0);
+		while (!atomic_load(&race.started))
+			sched_yield();
+		usleep(1000 + 100 * (round % 8));
+		direct_protect(index, prot);
+		CHECK(pthread_join(worker, NULL) == 0);
+		CHECK(race.stop.reason == expected && race.stop.address == race.address);
+		// The loop itself ran without the callbacks; only the fault reached them.
+		CHECK(atomic_load(&direct.data_calls) - calls <= 1);
+		darling_emu_arm64_destroy(race.cpu);
+		direct_restore(index);
+	}
+}
+
+static _Atomic unsigned sent_faults;
+
+static void direct_fault_handler(int signum, siginfo_t* info, void* context)
+{
+	(void)context;
+	if (info->si_code > 0) {
+		// A fault the backend did not take as its own.
+		static const char message[] = "dynarmic test: unexpected host fault\n";
+		write(2, message, sizeof(message) - 1);
+		_exit(3);
+	}
+	(void)signum;
+	atomic_fetch_add(&sent_faults, 1);
+	if (signal_cpu)
+		darling_emu_arm64_interrupt(signal_cpu);
+}
+
+static void* direct_spin(void* context)
+{
+	struct direct_race* race = context;
+	signal_cpu = race->cpu;
+	atomic_store(&race->started, true);
+	race->stop = direct_run(race->cpu, DIRECT_SPIN, 0, 0, 0, 0, NULL);
+	return NULL;
+}
+
+static void test_direct_memory(void)
+{
+	CHECK(!darling_emu_arm64_create_process(1, 2));
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(4, DARLING_EMU_ARM64_DIRECT_MEMORY);
+	CHECK(process);
+	CHECK(pthread_rwlock_init(&direct.lock, NULL) == 0);
+	direct.code = mmap(NULL, DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	direct.pages = mmap(NULL, DIRECT_PAGES * DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(direct.code != MAP_FAILED && direct.pages != MAP_FAILED);
+	memcpy(direct.code, direct_code, sizeof(direct_code));
+	for (unsigned i = 0; i < DIRECT_PAGES; ++i)
+		direct.prot[i] = PROT_READ | PROT_WRITE;
+	uint64_t* tsd = (uint64_t*)direct_page(7);
+	*tsd = 0x1234;
+	const struct darling_emu_arm64_memory callbacks = {NULL, direct_read, direct_write, direct_exchange,
+		(uintptr_t)tsd};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+
+	// Plain loads and stores do not call back.
+	uint64_t* data = (uint64_t*)direct_page(0);
+	*data = 5;
+	struct darling_emu_arm64_state state;
+	struct darling_emu_arm64_exit stop = direct_run(cpu, DIRECT_LOAD_LOOP, (uintptr_t)data, 0, 0, 1000, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 5000);
+	stop = direct_run(cpu, DIRECT_STORE, (uintptr_t)data, 9, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && *data == 9);
+	CHECK(atomic_load(&direct.data_calls) == 0);
+
+	// Atomics go through the callbacks and report faults like other accesses.
+	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)data, 3, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 9 && *data == 12);
+	const unsigned long after_ldadd = atomic_load(&direct.data_calls);
+	CHECK(after_ldadd > 0);
+	stop = direct_run(cpu, DIRECT_CAS, (uintptr_t)data, 12, 20, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 12 && *data == 20);
+	CHECK(atomic_load(&direct.data_calls) > after_ldadd);
+
+	// A page without read access, a read-only page and an unmapped page: the host refuses the direct access and
+	// the callbacks report the guest fault.
+	uint8_t* none = direct_page(1);
+	uint8_t* read_only = direct_page(2);
+	uint8_t* unmapped = direct_page(3);
+	*(uint64_t*)read_only = 77;
+	direct_protect(1, PROT_NONE);
+	direct_protect(2, PROT_READ);
+	direct_protect(3, -1);
+	stop = direct_run(cpu, DIRECT_LOAD_LOOP, (uintptr_t)none + 16, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)none + 16);
+	stop = direct_run(cpu, DIRECT_STORE, (uintptr_t)read_only, 1, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	CHECK(*(uint64_t*)read_only == 77);
+	stop = direct_run(cpu, DIRECT_LDADD, (uintptr_t)read_only, 1, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	stop = direct_run(cpu, DIRECT_CAS, (uintptr_t)unmapped, 0, 1, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped);
+	stop = direct_run(cpu, DIRECT_STORE_LOOP, (uintptr_t)unmapped + 8, 1, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped + 8);
+	// A non-canonical (tagged) address faults in the host as well (a fresh CPU: the loop's load above now calls back).
+	struct darling_emu_arm64* tagged = darling_emu_arm64_create(process, &callbacks);
+	CHECK(tagged);
+	const uint64_t tagged_address = (uintptr_t)data | (UINT64_C(0x5a) << 56);
+	stop = direct_run(tagged, DIRECT_LOAD_LOOP, tagged_address, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == tagged_address);
+	darling_emu_arm64_destroy(tagged);
+	// The page is usable again once mapped, through the retranslated access.
+	direct_restore(1);
+	*(uint64_t*)none = 4;
+	stop = direct_run(cpu, DIRECT_LOAD_LOOP, (uintptr_t)none, 0, 0, 2, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 8);
+	direct_restore(2);
+	direct_restore(3);
+
+	// TPIDRRO_EL0 is the word the guest maintains.
+	stop = direct_run(cpu, DIRECT_TPIDRRO, 0, 0, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 0x1234 && state.tpidrro == 0x1234);
+	stop = direct_run(cpu, DIRECT_STORE, (uintptr_t)tsd, 0x5678, 0, 0, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	stop = direct_run(cpu, DIRECT_TPIDRRO, 0, 0, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 0x5678 && state.tpidrro == 0x5678);
+
+	// Unmaps and protection changes racing with direct loads and stores of another CPU.
+	test_direct_race(process, &callbacks, DIRECT_LOAD_LOOP, -1, DARLING_EMU_ARM64_READ_FAULT);
+	test_direct_race(process, &callbacks, DIRECT_LOAD_LOOP, PROT_NONE, DARLING_EMU_ARM64_READ_FAULT);
+	test_direct_race(process, &callbacks, DIRECT_STORE_LOOP, PROT_READ, DARLING_EMU_ARM64_WRITE_FAULT);
+	test_direct_race(process, &callbacks, DIRECT_STORE_LOOP, -1, DARLING_EMU_ARM64_WRITE_FAULT);
+
+	// A SIGSEGV sent (not raised by a fault) while translated code runs goes to the program's handler.
+	struct direct_race spin = {.cpu = darling_emu_arm64_create(process, &callbacks)};
+	CHECK(spin.cpu);
+	pthread_t worker;
+	CHECK(pthread_create(&worker, NULL, direct_spin, &spin) == 0);
+	while (!atomic_load(&spin.started))
+		sched_yield();
+	usleep(20 * 1000);
+	CHECK(pthread_kill(worker, SIGSEGV) == 0);
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(spin.stop.reason == DARLING_EMU_ARM64_INTERRUPTED && atomic_load(&sent_faults) == 1);
+	darling_emu_arm64_destroy(spin.cpu);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	CHECK(munmap(direct.pages, DIRECT_PAGES * DIRECT_PAGE) == 0);
+	CHECK(munmap(direct.code, DIRECT_PAGE) == 0);
+	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
+}
+
 int main(void)
 {
+	// The program's fault handlers come first; the backend's handler chains to them (DARLING_EMU_ARM64_DIRECT_MEMORY).
+	struct sigaction fault_action = {.sa_sigaction = direct_fault_handler, .sa_flags = SA_SIGINFO};
+	CHECK(sigemptyset(&fault_action.sa_mask) == 0);
+	CHECK(sigaction(SIGSEGV, &fault_action, NULL) == 0 && sigaction(SIGBUS, &fault_action, NULL) == 0);
+
 	struct memory memory = {
 		.code = {
 			0x91001c00, // add x0, x0, #7
@@ -323,8 +663,8 @@ int main(void)
 	};
 	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange};
 	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
-	CHECK(!darling_emu_arm64_create_process(0));
-	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2);
+	CHECK(!darling_emu_arm64_create_process(0, 0));
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2, 0);
 	CHECK(process && !darling_emu_arm64_create(process, NULL));
 	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
 	struct darling_emu_arm64* second = darling_emu_arm64_create(process, &callbacks);
@@ -434,6 +774,7 @@ int main(void)
 	memory.barrier = NULL;
 	test_lse(cpu, second, &memory);
 	test_destroy_during_exclusive_store();
+	test_direct_memory();
 
 	darling_emu_arm64_destroy(cpu);
 	cpu = darling_emu_arm64_create(process, &callbacks);
