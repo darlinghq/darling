@@ -153,6 +153,27 @@ function(_darling_swift_write_if_different file content)
 	endif()
 endfunction()
 
+set(_DARLING_SWIFT_DEPFILE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/darling_swift_depfile.cmake")
+
+# _darling_swift_depfile(<depfile> <target> <dependency file of swiftc>...)
+#
+# For add_custom_command(): sets _darling_swift_depfile_command to the command that writes <depfile> from swiftc's
+# dependency files, and _darling_swift_depfile_args to the DEPFILE argument. Without them the Swift module would not
+# be rebuilt when a header of the SDK that it imports changes. Both are empty with a generator that has no depfiles.
+function(_darling_swift_depfile depfile target)
+	set(_darling_swift_depfile_command PARENT_SCOPE)
+	set(_darling_swift_depfile_args PARENT_SCOPE)
+	if (NOT CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_VERSION VERSION_LESS 3.20)
+		return()
+	endif()
+	list(JOIN ARGN "|" inputs)
+	set(_darling_swift_depfile_command
+		COMMAND "${CMAKE_COMMAND}" "-DDEPFILE=${depfile}" "-DTARGET=${target}" "-DINPUTS=${inputs}"
+			"-DIGNORE_DIR=${DARLING_SWIFT_MODULE_CACHE}" -P "${_DARLING_SWIFT_DEPFILE_SCRIPT}"
+		PARENT_SCOPE)
+	set(_darling_swift_depfile_args DEPFILE "${depfile}" PARENT_SCOPE)
+endfunction()
+
 # _darling_swift_compile(<name> <out var for the objects>
 #     OBJECT <object path used by the whole-module job> SOURCES <abs paths> COMMON <swiftc flags> MODULE <swiftmodule>
 #     DEPENDS <files> COMMENT <text>)
@@ -162,16 +183,22 @@ endfunction()
 function(_darling_swift_compile name out_var)
 	cmake_parse_arguments(C "" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS" ${ARGN})
 	list(LENGTH C_SOURCES source_count)
+	# The depfile's paths are absolute; NEW is for the rewriting of them that CMake 3.20 does.
+	if (POLICY CMP0116)
+		cmake_policy(SET CMP0116 NEW)
+	endif()
 	if (NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES)
 		set(object_dir "${CMAKE_CURRENT_BINARY_DIR}/swift-objects/${name}")
 		set(map "${CMAKE_CURRENT_BINARY_DIR}/swift-${name}-output-file-map.json")
 		set(objects)
 		set(entries)
+		set(dependency_files)
 		set(index 0)
 		foreach(src IN LISTS C_SOURCES)
 			set(object "${object_dir}/${index}.o")
 			list(APPEND objects "${object}")
-			list(APPEND entries "\"${src}\": {\"object\": \"${object}\"}")
+			list(APPEND dependency_files "${object_dir}/${index}.d")
+			list(APPEND entries "\"${src}\": {\"object\": \"${object}\", \"dependencies\": \"${object_dir}/${index}.d\"}")
 			math(EXPR index "${index} + 1")
 		endforeach()
 		list(JOIN entries ",\n  " entries)
@@ -187,11 +214,16 @@ function(_darling_swift_compile name out_var)
 			string(APPEND source_lines "\"${src}\"\n")
 		endforeach()
 		_darling_swift_write_if_different("${source_list}" "${source_lines}")
+		list(GET objects 0 first_object)
+		_darling_swift_depfile("${object_dir}.d" "${first_object}" ${dependency_files})
 		add_custom_command(
 			OUTPUT ${objects} "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -c -no-whole-module-optimization -enable-batch-mode
 				-j "${DARLING_SWIFT_JOBS}" -output-file-map "${map}"
 				@${source_list} ${C_COMMON} -emit-module -emit-module-path "${C_MODULE}"
+				-emit-dependencies -track-system-dependencies
+			${_darling_swift_depfile_command}
+			${_darling_swift_depfile_args}
 			DEPENDS ${C_SOURCES} ${C_DEPENDS} "${map}" "${source_list}"
 			COMMENT "${C_COMMENT} (${DARLING_SWIFT_JOBS} jobs)"
 			${_DARLING_SWIFT_JOB_POOL}
@@ -205,11 +237,15 @@ function(_darling_swift_compile name out_var)
 		# frontend takes that option as it is and refuses -Xfrontend.
 		set(frontend_flags ${C_COMMON})
 		list(REMOVE_ITEM frontend_flags -Xfrontend)
+		_darling_swift_depfile("${C_OBJECT}.d" "${C_OBJECT}" "${C_OBJECT}.swiftdeps.d")
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
 				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
 				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
+				-emit-dependencies-path "${C_OBJECT}.swiftdeps.d" -track-system-dependencies
+			${_darling_swift_depfile_command}
+			${_darling_swift_depfile_args}
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}
 			COMMENT "${C_COMMENT}"
 			VERBATIM
