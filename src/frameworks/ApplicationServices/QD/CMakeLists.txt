@@ -52,7 +52,6 @@ add_framework(QD
 	CoreFoundation
 	CoreGraphics
 	CoreText
-	ImageIO
         system
 )
 
@@ -77,7 +76,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText ImageIO
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText
 		STATIC_LIBGCC)
 	add_dependencies(QD_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(QD QD)
