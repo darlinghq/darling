@@ -42,6 +42,17 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
         src/UIFontTextStyle.m
         src/UITextInputTraits.m
         src/UITextEditor.m
@@ -122,6 +133,16 @@ add_framework(UIKitCore
         src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
         src/UIScrollView.m
+        src/UIPanelPresentation.m
+        src/UIDocument.m
+        src/UIManagedDocument.m
+        src/UIDocumentPickerViewController.m
+        src/UIDocumentViewController.m
+        src/UIImagePickerController.m
+        src/UIColorPicker.m
+        src/UIFontPicker.m
+        src/UISearchController.m
+        src/UISystemControllers.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
@@ -131,6 +152,7 @@ add_framework(UIKitCore
         CoreGraphics
         ImageIO
         IOKit
+        UniformTypeIdentifiers
         Foundation
         CoreFoundation
         objc

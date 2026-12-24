@@ -58,6 +58,11 @@
 #import <UIKit/UISceneConfiguration.h>
 #import <UIKit/UIKeyboardNotifications.h>
 #import <UIKit/UIDevice.h>
+#import <UIKit/UIViewPropertyAnimator.h>
+#import <UIKit/UIViewControllerTransitioning.h>
+#import <UIKit/UIPresentationController.h>
+#import <UIKit/UIBars.h>
+#import <UIKit/UIContainerControllers.h>
 #import <UIKit/NSStringDrawing.h>
 #import <UIKit/UIFontTextStyle.h>
 #import <UIKit/UITextInputTraits.h>
@@ -160,5 +165,11 @@
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
 #import <UIKit/UIViewLayoutRegion.h>
+#import <UIKit/UIDocument.h>
+#import <UIKit/UIDocumentPicker.h>
+#import <UIKit/UIImagePickerController.h>
+#import <UIKit/UIPickerControllers.h>
+#import <UIKit/UISearchController.h>
+#import <UIKit/UISystemControllers.h>
 
 #endif /* UIKIT_UIKIT_H */
