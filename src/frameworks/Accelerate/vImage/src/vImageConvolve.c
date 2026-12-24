@@ -457,3 +457,17 @@ vImage_Error vImageConvolveFloatKernel_ARGB8888(ROI_PARAMETERS, const float *ker
         .background = backgroundColor };
     return float_convolve(c, CHECK_FLOAT_KERNEL, kernel, bias);
 }
+
+vImage_Error vImageConvolve_ARGB16F(ROI_PARAMETERS, const float *kernel, uint32_t kernel_height,
+        uint32_t kernel_width, const Pixel_ARGB_16F backgroundColor, vImage_Flags flags) {
+    Convolution c = { COMMON, .sample = SAMPLE_16F, .channels = 4, .weights = KERNEL_F,
+        .background = backgroundColor };
+    return float_convolve(c, CHECK_16F, kernel, 0);
+}
+
+vImage_Error vImageConvolveWithBias_ARGB16F(ROI_PARAMETERS, const float *kernel, uint32_t kernel_height,
+        uint32_t kernel_width, float bias, const Pixel_ARGB_16F backgroundColor, vImage_Flags flags) {
+    Convolution c = { COMMON, .sample = SAMPLE_16F, .channels = 4, .weights = KERNEL_F,
+        .background = backgroundColor };
+    return float_convolve(c, CHECK_16F, kernel, bias);
+}

@@ -40,6 +40,15 @@ FOUNDATION_EXPORT CGPoint CGPointFromString(NSString *string);
 FOUNDATION_EXPORT CGSize CGSizeFromString(NSString *string);
 FOUNDATION_EXPORT CGRect CGRectFromString(NSString *string);
 
+typedef NS_OPTIONS(NSUInteger, UIRectEdge) {
+	UIRectEdgeNone = 0,
+	UIRectEdgeTop = 1 << 0,
+	UIRectEdgeLeft = 1 << 1,
+	UIRectEdgeBottom = 1 << 2,
+	UIRectEdgeRight = 1 << 3,
+	UIRectEdgeAll = UIRectEdgeTop | UIRectEdgeLeft | UIRectEdgeBottom | UIRectEdgeRight,
+};
+
 typedef struct UIEdgeInsets {
     CGFloat top, left, bottom, right;
 } UIEdgeInsets;
