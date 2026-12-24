@@ -59,6 +59,15 @@ add_framework(UIKitCore
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIScrollView.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
+        src/UIInteraction.m
+        src/UIDragAndDrop.m
+        src/UIEditMenus.m
+        src/UIInteractionExtras.m
         src/UITraitCollection.m
         src/UIColorSystem.m
         src/UIBezierPath.m
@@ -74,14 +83,6 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
-        src/UIGestureRecognizer.m
-        src/UIGestureRecognizerKinds.m
-        src/UIMenu.m
-        src/UIMenuSystem.m
-        src/UIInteraction.m
-        src/UIDragAndDrop.m
-        src/UIEditMenus.m
-        src/UIInteractionExtras.m
         src/UIScrollView.m
         src/NSIndexPath+UIKitAdditions.m
         src/UITableView.m
@@ -132,7 +133,6 @@ add_framework(UIKitCore
         src/UIFeedbackGenerator.m
         src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
-        src/UIScrollView.m
         src/UIPanelPresentation.m
         src/UIDocument.m
         src/UIManagedDocument.m
@@ -175,6 +175,10 @@ add_framework(UIKitCore
         src/UIKitViewAdditions.m
         src/UIKitLegacyAdditions.m
         src/UISwiftSupport.m
+        src/UITextInputSupport.m
+        src/UITextInteraction.m
+        src/UIFindInteraction.m
+        src/UITextExtras.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

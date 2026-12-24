@@ -97,17 +97,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)motionCancelled:(UIEventSubtype)motion withEvent:(nullable UIEvent *)event;
 - (void)remoteControlReceivedWithEvent:(nullable UIEvent *)event;
 - (void)touchesEstimatedPropertiesUpdated:(NSSet<UITouch *> *)touches;
-- (void)reloadInputViews;
-+ (void)clearTextInputContextIdentifier:(NSString *)identifier;
-- (void)captureTextFromCamera:(nullable id)sender;
 - (nullable id)providerForDeferredMenuElement:(UIDeferredMenuElement *)deferredElement;
-@property (nonatomic, readonly) UIEditingInteractionConfiguration editingInteractionConfiguration;
-@property (nullable, nonatomic, readonly) UIView *inputView;
-@property (nullable, nonatomic, readonly) UIView *inputAccessoryView;
-@property (nullable, nonatomic, readonly) UIInputViewController *inputViewController;
-@property (nullable, nonatomic, readonly) UIInputViewController *inputAccessoryViewController;
-@property (nullable, nonatomic, readonly) NSString *textInputContextIdentifier;
-@property (nullable, nonatomic, readonly) id textInputMode;
 @end
 
 @interface UIEvent (UIKitAdditions)

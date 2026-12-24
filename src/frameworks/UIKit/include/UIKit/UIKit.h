@@ -67,6 +67,13 @@
 #import <UIKit/UIFontTextStyle.h>
 #import <UIKit/UITextInputTraits.h>
 #import <UIKit/UITextInput.h>
+#import <UIKit/UITextInputSupport.h>
+#import <UIKit/UITextInteraction.h>
+#import <UIKit/UITextSelectionDisplayInteraction.h>
+#import <UIKit/UIFindInteraction.h>
+#import <UIKit/UITextItem.h>
+#import <UIKit/UITextExtras.h>
+#import <UIKit/UIFontDescriptorNames.h>
 #import <UIKit/UITextField.h>
 #import <UIKit/UITextView.h>
 #import <UIKit/UISearchBar.h>
@@ -85,6 +92,7 @@
 #import <UIKit/UIPageControl.h>
 #import <UIKit/UIPickerView.h>
 #import <UIKit/UIDatePicker.h>
+#import <UIKit/UIScrollView.h>
 
 /* Input, menus and interactions. */
 #import <UIKit/UIGestureRecognizer.h>
@@ -160,7 +168,6 @@
 #import <UIKit/UICoordinateSpace.h>
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
-#import <UIKit/UIScrollView.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
