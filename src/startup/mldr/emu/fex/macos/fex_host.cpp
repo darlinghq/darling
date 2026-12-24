@@ -141,6 +141,14 @@ struct GuestMemAccess {
 
 class Delegator final : public FEXCore::SignalDelegator {}; // FEXCore only needs the object, we install our own handlers
 
+bool fetch16(uint64_t g, uint16_t* v) {
+  const void* p = guest_ptr(g, 2);
+  if (gmem_check(reinterpret_cast<uint64_t>(p), 2, GMEM_PROT_READ) != 0) return false;
+  GuestMemAccess ma(g, 2);
+  memcpy(v, p, 2);
+  return true;
+}
+
 bool fetch32(uint64_t g, uint32_t* v) {
   const void* p = guest_ptr(g, 4);
   if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;
@@ -476,12 +484,21 @@ void set_carry(bool on) {
 
 class Syscalls final : public FEXCore::HLE::SyscallHandler {
 public:
-  // i386 Darwin `int 0x80`: eax = BSD number, arguments from esp+4 (64-bit ones as two dwords, low first),
-  // result in eax (edx = high half), error = CF plus errno in eax. Convention details: mkguest.py.
+  // i386 Darwin `int 0x80` (args from esp+4, return to eip+2) or `sysenter` (args from ecx+4, return to edx with
+  // esp=ecx). Prefixed forms fail closed via the opcode check. eax = BSD number, 64-bit args as two dwords (low first),
+  // result in eax (edx = high half), error = CF plus errno.
   void HandleSyscall32(FEXCore::Core::CpuStateFrame* Frame) {
     auto& s = Frame->State;
+    uint16_t op = 0;
+    if (!fetch16(static_cast<uint32_t>(s.rip), &op))
+      die("cannot read 32-bit syscall opcode at eip 0x%llx", (unsigned long long)s.rip);
+    bool is_sysenter = false;
+    if (op == 0x340F) is_sysenter = true;
+    else if (op != 0x80CD) die("unexpected 32-bit syscall opcode 0x%04x at eip 0x%llx", op, (unsigned long long)s.rip);
     const uint32_t nr = static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RAX]);
-    const uint64_t esp = static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RSP]);
+    const uint64_t esp = static_cast<uint32_t>(s.gregs[is_sysenter ? FEXCore::X86State::REG_RCX : FEXCore::X86State::REG_RSP]);
+    // Save edx before a 64-bit return (lseek, pipe) overwrites REG_RDX.
+    const uint32_t ret_eip = is_sysenter ? static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RDX]) : 0;
     ++g_syscalls;
     // stack words per call; a number outside this table is refused before any argument is read
     unsigned nwords;
@@ -527,7 +544,12 @@ public:
       if (nr == kSysLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);
       if (nr == kSysPipe) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret2);
     }
-    s.rip += 2; // step over the 2-byte `int 0x80`
+    if (is_sysenter) {
+      s.rip = ret_eip;
+      s.gregs[FEXCore::X86State::REG_RSP] = esp;
+    } else {
+      s.rip += 2; // step over the 2-byte `int 0x80`
+    }
   }
 
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
