@@ -2415,7 +2415,7 @@ static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] 
 	[511] = true, // avio_vprintf
 };
 static const struct emu_hl_layout darwin_arm64 = {
-	arm64_types, arm64_field_offsets, arm64_unsupported_functions,
+	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,
 };
 
 const struct emu_hl_library emu_hl_lib_ffmpeg = {
