@@ -163,6 +163,142 @@ static void testCollections(void)
 	CFRelease(b);
 }
 
+static Boolean shrink(CMTag tag, void *context)
+{
+	CMMutableTagCollectionRef collection = context;
+	if (CMTagGetSInt64Value(tag) != 40)
+		return false;
+	CMTagCollectionRemoveAllTags(collection);
+	CMTagCollectionAddTag(collection, CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, 7));
+	return true;
+}
+
+static void testOrderAndCallbacks(void)
+{
+	// -NaN and NaN included: every input order gives the same set
+	const double values[5] = { -1, 1, __builtin_nan(""), -__builtin_nan(""), 0 };
+	CMTag reference[5];
+	for (int i = 0; i < 5; i++)
+		reference[i] = CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, values[i]);
+	CMTagCollectionRef expected = NULL;
+	CHECK(CMTagCollectionCreate(NULL, reference, 5, &expected) == noErr && CMTagCollectionGetCount(expected) == 5);
+	for (int step = 1; step <= 4; step++)
+		for (int start = 0; start < 5; start++) {
+			CMTag tags[10];
+			for (int i = 0; i < 10; i++)
+				tags[i] = reference[(start + i * step) % 5];
+			CMTagCollectionRef collection = NULL;
+			CHECK(CMTagCollectionCreate(NULL, tags, 10, &collection) == noErr);
+			CHECK(CMTagCollectionGetCount(collection) == 5 && CFEqual(collection, expected));
+			for (int i = 0; i < 5; i++)
+				CHECK(CMTagCollectionContainsTag(collection, reference[i]));
+			CFRelease(collection);
+		}
+	CFRelease(expected);
+
+	// a callback that empties the collection ends the walk, and the tag it saw is the one returned or copied
+	for (int copying = 0; copying < 2; copying++) {
+		CMMutableTagCollectionRef collection = NULL;
+		CHECK(CMTagCollectionCreateMutable(NULL, 0, &collection) == noErr);
+		for (int i = 0; i < 50; i++)
+			CMTagCollectionAddTag(collection, CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, i));
+		CMTag found[50];
+		CMItemCount copied = 0;
+		if (copying)
+			CHECK(CMTagCollectionGetTagsWithFilterFunction(collection, found, 50, &copied, shrink, collection) == noErr
+				&& copied == 1);
+		else
+			found[0] = CMTagCollectionApplyUntil(collection, shrink, collection);
+		CHECK(CMTagGetSInt64Value(found[0]) == 40 && CMTagCollectionGetCount(collection) == 1);
+		CFRelease(collection);
+	}
+
+	// both copies; a NULL source clears the output
+	CMTagCollectionRef copy = NULL;
+	CMMutableTagCollectionRef mutableCopy = NULL;
+	CHECK(CMTagCollectionCreate(NULL, reference, 2, &expected) == noErr);
+	CHECK(CMTagCollectionCreateCopy(expected, NULL, &copy) == noErr && CFEqual(copy, expected));
+	CHECK(CMTagCollectionCreateMutableCopy(expected, NULL, &mutableCopy) == noErr && CFEqual(mutableCopy, expected));
+	CHECK(CMTagCollectionAddTag(mutableCopy, reference[2]) == noErr && CMTagCollectionGetCount(mutableCopy) == 3);
+	CHECK(CMTagCollectionGetCount(expected) == 2 && CMTagCollectionGetCount(copy) == 2);
+	CFRelease(copy);
+	CFRelease(mutableCopy);
+	copy = expected;
+	mutableCopy = (CMMutableTagCollectionRef)expected;
+	CHECK(CMTagCollectionCreateCopy(NULL, NULL, &copy) == kCMTagCollectionError_ParamErr && copy == NULL);
+	CHECK(CMTagCollectionCreateMutableCopy(NULL, NULL, &mutableCopy) == kCMTagCollectionError_ParamErr);
+	CHECK(mutableCopy == NULL);
+	CFRelease(expected);
+}
+
+// A copy of dict with key set to value, or without key when value is NULL.
+static CFMutableDictionaryRef copyChanged(CFDictionaryRef dict, CFStringRef key, CFTypeRef value)
+{
+	CFMutableDictionaryRef changed = CFDictionaryCreateMutableCopy(NULL, 0, dict);
+	if (value != NULL)
+		CFDictionarySetValue(changed, key, value);
+	else
+		CFDictionaryRemoveValue(changed, key);
+	return changed;
+}
+
+static void testHostileDictionaries(void)
+{
+	CFDictionaryRef good = CMTagCopyAsDictionary(kCMTagStereoLeftEye, NULL);
+	const CFStringRef keys[3] = { kCMTagCategoryKey, kCMTagDataTypeKey, kCMTagValueKey };
+	const double fraction = 1.5;
+	const int64_t huge = INT64_MAX, negative = -1;
+	CFNumberRef real = CFNumberCreate(NULL, kCFNumberDoubleType, &fraction);
+	CFNumberRef large = CFNumberCreate(NULL, kCFNumberSInt64Type, &huge);
+	CFNumberRef below = CFNumberCreate(NULL, kCFNumberSInt64Type, &negative);
+	const CFTypeRef wrong[4] = { NULL, CFSTR("7"), real, good };
+	for (int k = 0; k < 3; k++)
+		for (int w = 0; w < 4; w++) {
+			CFMutableDictionaryRef bad = copyChanged(good, keys[k], wrong[w]);
+			CHECK(!CMTagIsValid(CMTagMakeFromDictionary(bad)));
+			CFRelease(bad);
+		}
+	// category and data type must fit 32 bits, and the data type must be a known one
+	for (int k = 0; k < 2; k++) {
+		CFMutableDictionaryRef bad = copyChanged(good, keys[k], large);
+		CHECK(!CMTagIsValid(CMTagMakeFromDictionary(bad)));
+		CFDictionarySetValue(bad, keys[k], below);
+		CHECK(!CMTagIsValid(CMTagMakeFromDictionary(bad)));
+		CFRelease(bad);
+	}
+	CHECK(!CMTagIsValid(CMTagMakeFromDictionary((CFDictionaryRef)CFSTR("tag"))));
+
+	CMTagCollectionRef collection = NULL;
+	CFMutableArrayRef array = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	const void *key = kCMTagCollectionTagsArrayKey, *value = array;
+	CFDictionaryRef dict = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	for (int i = 0; i < 100000; i++)
+		CFArrayAppendValue(array, good);
+	CHECK(CMTagCollectionCreateFromDictionary(dict, NULL, &collection) == noErr);
+	CHECK(CMTagCollectionGetCount(collection) == 1);
+	CFRelease(collection);
+	// one bad element at the end of a huge array
+	CFArrayAppendValue(array, real);
+	CHECK(CMTagCollectionCreateFromDictionary(dict, NULL, &collection)
+		== kCMTagCollectionError_InvalidTagCollectionDictionary && collection == NULL);
+	CFDictionaryRef notArray = CFDictionaryCreate(NULL, &key, (const void **)&good, 1, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CHECK(CMTagCollectionCreateFromDictionary(notArray, NULL, &collection)
+		== kCMTagCollectionError_InvalidTagCollectionDictionary);
+	CHECK(CMTagCollectionCreateFromDictionary(good, NULL, &collection)
+		== kCMTagCollectionError_InvalidTagCollectionDictionary);
+	CHECK(CMTagCollectionCreateFromDictionary((CFDictionaryRef)array, NULL, &collection)
+		== kCMTagCollectionError_ParamErr && collection == NULL);
+	CFRelease(notArray);
+	CFRelease(dict);
+	CFRelease(array);
+	CFRelease(real);
+	CFRelease(large);
+	CFRelease(below);
+	CFRelease(good);
+}
+
 static void testConversions(void)
 {
 	const CMTag tags[2] = { CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, 1.5), kCMTagStereoLeftEye };
@@ -188,6 +324,12 @@ static void testConversions(void)
 	CHECK(CMTagCollectionCreateFromData(cut, NULL, &back) == kCMTagCollectionError_InvalidTagCollectionData);
 	CHECK(back == NULL);
 	CFRelease(cut);
+	// the version is the second 32-bit word of Darling's format
+	CFMutableDataRef newer = CFDataCreateMutableCopy(NULL, 0, data);
+	CFDataGetMutableBytePtr(newer)[4]++;
+	CHECK(CMTagCollectionCreateFromData(newer, NULL, &back) == kCMTagCollectionError_InvalidTagCollectionDataVersion);
+	CHECK(back == NULL);
+	CFRelease(newer);
 	CFRelease(data);
 	description = CMTagCollectionCopyDescription(NULL, collection);
 	CHECK(description != NULL);
@@ -237,6 +379,29 @@ static void testGroups(void)
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, group));
 	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, twice));
 
+	// a pixel buffer and a sample buffer under their own tags
+	CMVideoFormatDescriptionRef video = NULL;
+	CMSampleBufferRef sample = NULL;
+	const CMSampleTimingInfo timing = { kCMTimeInvalid, kCMTimeZero, kCMTimeInvalid };
+	CHECK(CMVideoFormatDescriptionCreateForImageBuffer(NULL, pixels[1], &video) == noErr);
+	CHECK(CMSampleBufferCreateReadyWithImageBuffer(NULL, pixels[1], video, &timing, &sample) == noErr);
+	const void *mixedBuffers[2] = { pixels[0], sample };
+	CFArrayRef mixedArray = CFArrayCreate(NULL, mixedBuffers, 2, &kCFTypeArrayCallBacks);
+	CMTaggedBufferGroupRef mixed = NULL;
+	CHECK(CMTaggedBufferGroupCreate(NULL, collections, mixedArray, &mixed) == noErr);
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferAtIndex(mixed, 1) == sample);
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferAtIndex(mixed, 1) == NULL);
+	index = 99;
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(mixed, kCMTagStereoRightEye, &index) == sample && index == 1);
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(mixed, kCMTagStereoRightEye, NULL) == NULL);
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTagCollection(mixed, tags[1], &index) == sample && index == 1);
+	// one of each type carries the media type tag
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(mixed, kCMTagMediaTypeVideo, NULL) == sample);
+	CMTaggedBufferGroupFormatDescriptionRef mixedFormat = NULL;
+	CHECK(CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(NULL, mixed, &mixedFormat) == noErr);
+	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, mixed));
+	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, group));
+
 	CFArrayRef one = CFArrayCreate(NULL, (const void **)tags, 1, &kCFTypeArrayCallBacks);
 	CMTaggedBufferGroupRef rejected = NULL;
 	CHECK(CMTaggedBufferGroupCreate(NULL, one, buffers, &rejected) == kCMTaggedBufferGroupError_ParamErr);
@@ -248,6 +413,8 @@ int main(void)
 {
 	testTags();
 	testCollections();
+	testOrderAndCallbacks();
+	testHostileDictionaries();
 	testConversions();
 	testGroups();
 	if (failures == 0)
