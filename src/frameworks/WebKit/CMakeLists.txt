@@ -298,6 +298,8 @@ if (DARLING_PPC)
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		LIBRARIES system objc Foundation CoreFoundation CoreGraphics AppKit HIToolbox
+		# the proxy's internal functions (WKRChannel*, WKRWrite*, ...) are not WebKit's API
+		LINK_OPTIONS -unexported_symbol "_WKR*"
 		STATIC_LIBGCC)
 	add_dependencies(WebKit_ppc webkit_ppc_mirror_target AppKit_ppc cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(${WEBKIT_STUB_TARGET} WebKit)
