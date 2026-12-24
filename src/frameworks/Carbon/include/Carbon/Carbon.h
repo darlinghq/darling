@@ -62,5 +62,6 @@
 #include <CommonPanels/CommonPanels.h>
 #include <Print/Print.h>
 #include <NavigationServices/NavigationServices.h>
+#include <SecurityHI/URLAccess.h>
 
 #endif

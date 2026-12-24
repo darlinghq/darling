@@ -66,6 +66,13 @@ typedef void (^UIGraphicsImageDrawingActions)(UIGraphicsImageRendererContext *re
 - (NSData *)PNGDataWithActions:(NS_NOESCAPE UIGraphicsImageDrawingActions)actions;
 @end
 
+typedef NS_ENUM(NSInteger, UIGraphicsImageRendererFormatRange) {
+	UIGraphicsImageRendererFormatRangeUnspecified = -1,
+	UIGraphicsImageRendererFormatRangeAutomatic = 0,
+	UIGraphicsImageRendererFormatRangeExtended = 1,
+	UIGraphicsImageRendererFormatRangeStandard = 2,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIGRAPHICSIMAGERENDERER_H */

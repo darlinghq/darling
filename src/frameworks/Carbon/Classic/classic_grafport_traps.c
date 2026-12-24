@@ -264,7 +264,7 @@ void classic_GetPort(void *port_out)
 		if (e && !drop_if_stale(gp, e))
 			guest = e->shadow_guest;
 		else if (!e && classic_grafport_is_record(gp, cur))
-			guest = cg_guest(gp->env, cur);
+			guest = classic_grafport_record_guest(gp, cur);
 		else if (!e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, cur)))
 			guest = classic_grafport_wrap(gp, cur, NULL, 1, 0);
 	}
