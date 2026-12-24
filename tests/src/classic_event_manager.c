@@ -115,7 +115,7 @@ static void test_mouse(void)
 	CHECK(!WaitMouseUp());
 
 	// A mouse outside the region given to WaitNextEvent() is reported as a mouse-moved event (an operating-system event whose
-	// message has kMouseMovedMessage in its high byte); a mouse inside the region is not
+	// message has mouseMovedMessage in its high byte); a mouse inside the region is not
 	EventRecord record;
 	RgnHandle away = NewRgn(), around = NewRgn();
 
@@ -123,7 +123,7 @@ static void test_mouse(void)
 	SetRectRgn(around, (short) (global.h - 2000), (short) (global.v - 2000), (short) (global.h + 2000), (short) (global.v + 2000));
 	CHECK(!WaitNextEvent(everyEvent, &record, 0, around) && record.what == nullEvent);
 	CHECK(WaitNextEvent(everyEvent, &record, 0, away));
-	CHECK(record.what == osEvt && (record.message >> 24) == kMouseMovedMessage);
+	CHECK(record.what == osEvt && (record.message >> 24) == mouseMovedMessage);
 	CHECK(record.where.h == global.h && record.where.v == global.v);
 	DisposeRgn(away);
 	DisposeRgn(around);
