@@ -242,6 +242,7 @@ struct Channel
 	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
 	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
 	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
+	Fixed rateMultiplier = 0x00010000; // rateMultiplierCmd: the factor every sampled sound of the channel plays at
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
@@ -1168,7 +1169,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate, ch->outputRate);
+				item.frames = resample(samples, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
 				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
@@ -1222,6 +1223,44 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			ch->paused = false;
 			ch->changed.notify_all();
 			return noErr;
+		}
+
+		case rateMultiplierCmd:
+		{
+			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
+			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
+			// in half the time). The rest of the sound in progress takes the new factor at once.
+			// GUESS: a factor that is not positive is refused with paramErr (the documentation names no meaning for it).
+			// Test: tests/src/sound_manager_rate_cmd.c
+			const Fixed wanted = (Fixed) cmd.param2;
+			if (wanted <= 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			const Fixed before = ch->rateMultiplier;
+			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
+			{
+				Item& front = ch->items.front();
+				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+				front.frames = resample(rest, (Float64) wanted, (Float64) before);
+				front.position = 0;
+				ch->changed.notify_all();
+			}
+			ch->rateMultiplier = wanted;
+			return noErr;
+		}
+
+		case getRateMultiplierCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			// the factor rateMultiplierCmd set (1.0 until set) goes to the Fixed that param2 points at
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(Fixed*) (uintptr_t) cmd.param2 = ch->rateMultiplier;
+			return noErr;
+#endif
 		}
 
 		case ampCmd:
