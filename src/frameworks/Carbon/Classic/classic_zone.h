@@ -114,6 +114,12 @@ uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p);
    It is not the lock flag: HGetState says the handle is unlocked, and the program's SetHandleSize may move it, as on a Mac, where such
    records (a TERec and its text, for one) are ordinary unlocked handles. */
 void classic_zone_pin(struct classic_zone *z, uint32_t h);
+/* NewHandleClear of a handle that is pinned from the start, with its block taken from the top of the highest free block that holds it, as
+   blocks that stay put for a long time are kept out of the way of the program's own (Inside Macintosh: Memory, "Introduction to Memory
+   Management", heap fragmentation: locked relocatable blocks at the top of the heap) */
+uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size);
+/* NewPtrClear with the block at the top of the highest free block that holds it, for blocks of Darling's own that the program does not see */
+uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size);
 /* The flags byte (-1 with z->err set for a bad handle), and sets it whole, or the bits of mask to value */
 int classic_zone_get_state(struct classic_zone *z, uint32_t h);
 void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags);
