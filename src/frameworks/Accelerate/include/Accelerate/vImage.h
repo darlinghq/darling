@@ -1299,6 +1299,161 @@ VIMAGE_PF vImage_Error vImageGamma_PlanarFtoPlanar8(const vImage_Buffer *src, co
 VIMAGE_PF vImage_Error vImageGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
     vImage_Flags flags);
 
+// ---- shears
+
+typedef uint32_t Pixel_32U;
+
+VIMAGE_PF vImage_Error vImageHorizontalShear_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_CbCr16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16U16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_CbCr16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16U16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_CbCr16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16S16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_CbCr16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_16S16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_Planar16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_Planar16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_Planar16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_CbCr8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_88 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_CbCr8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, const Pixel_88 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShear_XRGB2101010W(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float xTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_32U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShear_XRGB2101010W(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, float yTranslate, float shearSlope,
+    ResamplingFilter filter, Pixel_32U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_ARGBFFFF(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_FFFF backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_8 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_8888 backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_Planar16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, Pixel_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_CbCr16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16F16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_ARGB16F(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16F backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_CbCr16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16U16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_CbCr16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16U16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_ARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16U backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_CbCr16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16S16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_CbCr16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_16S16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHorizontalShearD_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double xTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageVerticalShearD_ARGB16S(const vImage_Buffer *src, const vImage_Buffer *dest,
+    vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y, double yTranslate, double shearSlope,
+    ResamplingFilter filter, const Pixel_ARGB_16S backColor, vImage_Flags flags);
+
 // ---- Depth and layout conversions (vImageDepth.c) ----
 
 typedef uint16_t Pixel_16U;
