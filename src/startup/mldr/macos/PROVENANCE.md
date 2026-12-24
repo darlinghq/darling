@@ -741,3 +741,14 @@ No Apple SDK header, xnu source, libpthread source, or disassembly is used. `lib
 | `strerror_r` (`libc/glue/strerror.c`) | POSIX XSI `int` return over our existing fixed-width `strerror` table (`0`, `EINVAL` unknown, `ERANGE` with NUL-termination on short buffer) | GPL-3.0-only |
 | `arc4random` (`libc/glue/glue.c`) | 32-bit entropy draw over existing `getentropy_` (`SYS_getentropy`) | GPL-3.0-only |
 | `libcxx/{build.sh,README.md}`, `dyld-port/libcxx_sys*.{c,sh}`, `dyld-port/libcxx*.{cpp,sh,txt}` | zero-SDK build script with anchored `-MD` allowlist, token-exact `LC_REEXPORT_DYLIB` and `LC_ALL=C comm -23` import checks, host-differential / threaded / mutation test suites | GPL-3.0-only |
+
+## Userland build probe (`tests/mldr/macos/probes/userland/`)
+
+Build-gap probe only: no upstream source is vendored, no `.sdk/` header is read (verified via `-MD` scan, fail-loud exit 3 on leak), and no APSL-2.0 dylib is linked into a GPL-3.0 process.
+
+| Item | Source | Licence |
+|---|---|---|
+| `fetch.sh`, `probe.py`, `run.sh`, `README.md` | written for this fork to measure `-O2` `-nostdinc -nostdinc++` compile readiness against private `libSystem.B.dylib`, `libc++abi.dylib`, and `libc++.1.dylib` (1100 unique exported symbols) | GPL-3.0-only |
+| `libdispatch` (probed, never vendored) | `darlinghq/darling-libdispatch` `820e37e0e7937d8649e384bf5804f34365ae3646` (31 sources + 2 skipped MIG-generated `protocol{Server,User}.c`: 2 ok defining 0 symbols, 29 fail at `Availability.h`, 130 static missing includes, 0 `.sdk/` leaks) | Apache-2.0 (`LICENSE`; GPL-3.0 compatible, headers decision still applies) |
+| `objc4` (probed, never vendored) | `darlinghq/darling-objc4` `11996c1189794c94a49f8ecb96adcc18ade75ee3` (38 sources: 6 ok of which 5 define 0 symbols under `#if !__OBJC2__`, 32 fail incl. 28 at `TargetConditionals.h`, 2 intra-`objc4` undefined syms `_objc_release`/`_objc_retain` from `NSObject.mm`, 61 static missing includes, 0 `.sdk/` leaks) | APSL-2.0 (`APPLE_LICENSE`; owner/legal gate for linking into GPL-3.0 process) |
+| `corefoundation` (probed, never vendored) | `darlinghq/darling-corefoundation` `835e4019d27273fb5787a937e56365ee606fdd25` (139 sources + unprobed `${cf_urlcomponents_sources}`: 0 ok, 139 fail at `CoreFoundation/CFBase.h`, 78 dangling symlinks: 40 direct under `include/CoreFoundation/` into uninitialized nested `swift-corelibs-foundation` and 38 indirect at repo root, 190 static missing includes, 0 `.sdk/` leaks) | Mixed: APSL-2.0 (`APPLE_LICENSE`, 75 probed files), MPL-2.0 (`LICENSE`, 1 explicit + 44 Apportable + 8 headerless), Apache-2.0 with Runtime Library Exception (`THIRD-PARTY-NOTICES.md`), and 11 `GPL-3.0-or-later` files (owner/legal gate parallel to `darling-dyld`; `probe.py` reports `APSL-2.0` via `APPLE_LICENSE` precedence) |
