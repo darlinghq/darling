@@ -203,7 +203,10 @@ static int CheckViews(UINib *nib, BOOL full)
 
     /* Geometry and constraints. */
     CHECK(CGRectEqualToRect(sw.frame, CGRectMake(20, 120, 51, 31)));
-    CHECK([owner.view.constraints count] >= 10);
+    /* Nine of the ten constraints of the source are archived on the root view; ibtool moves the aspect ratio
+     * constraint, whose items are both the custom view, onto that view, as macOS 27.3 shows for this nib. */
+    CHECK([owner.view.constraints count] >= 9);
+    CHECK([owner.custom.constraints count] >= 1);
     BOOL safeArea = NO;
     for (NSLayoutConstraint *constraint in owner.view.constraints)
         if (constraint.firstItem == owner.view.safeAreaLayoutGuide || constraint.secondItem == owner.view.safeAreaLayoutGuide)
