@@ -84,6 +84,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/heif.c
 		emu/hostlib/gen/svg.c
 		emu/hostlib/gen/sane.c
+		emu/hostlib/gen/GL.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -442,7 +443,7 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c emu/hostlib/gen/GL.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
@@ -523,7 +524,8 @@ if (WITH_DYNARMIC)
 	add_subdirectory(emu/arm64)
 	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
 	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
-		emu/arm64/emu_arm64_hostlib.c)
+		emu/arm64/emu_arm64_hostlib.c emu/arm64/emu_arm64_hostcall.c emu/arm64/emu_arm64_sysv.S
+		emu/arm64/emu_arm64_syscalls.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 

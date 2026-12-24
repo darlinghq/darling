@@ -103,6 +103,10 @@ NS_ASSUME_NONNULL_BEGIN
                       modifierFlags:(UIKeyModifierFlags)flags keyCode:(UIKeyboardHIDUsage)keyCode;
 @end
 
+/* Implemented by Darling's own text views. */
+@interface NSObject (UIKitCoreTextCommands)
+- (void)_performTextCommand:(NSString *)command;
+@end
 /* Scrolls the innermost scroll view at or above view that can move in the
  * event's direction. */
 FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
