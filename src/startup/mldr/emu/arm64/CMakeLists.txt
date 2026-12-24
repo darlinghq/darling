@@ -3,7 +3,10 @@
 set(DYNARMIC_FRONTENDS A64)
 set(DYNARMIC_TESTS OFF)
 set(DYNARMIC_WARNINGS_AS_ERRORS OFF)
-set(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT ON)
+# Dynarmic's no-execute support re-protects the whole reserved code cache twice
+# for every block it compiles; translated programs then spend most of their time
+# in mprotect (a Qt program reached its first window about 4x slower with it).
+set(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT OFF)
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF)
