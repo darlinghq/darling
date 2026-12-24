@@ -54,11 +54,10 @@ extension UICollectionViewCell {
         return .listCell()
     }
 
-    @objc open dynamic var configurationState: UICellConfigurationState {
-        var state = UICellConfigurationState(traitCollection: traitCollection)
-        state.isSelected = isSelected
-        state.isHighlighted = isHighlighted
-        return state
+    // The state UIKitCore computes for the cell, as a Swift value.
+    @objc(darlingConfigurationState) open dynamic var configurationState: UICellConfigurationState {
+        return UICellConfigurationState._unconditionallyBridgeFromObjectiveC(
+            value(forKey: "configurationState") as? __UICellConfigurationState)
     }
 
     // The base implementation runs the update handler.
@@ -102,11 +101,10 @@ extension UITableViewCell {
         return .listCell()
     }
 
-    @objc open dynamic var configurationState: UICellConfigurationState {
-        var state = UICellConfigurationState(traitCollection: traitCollection)
-        state.isSelected = isSelected
-        state.isHighlighted = isHighlighted
-        return state
+    // The state UIKitCore computes for the cell, as a Swift value.
+    @objc(darlingConfigurationState) open dynamic var configurationState: UICellConfigurationState {
+        return UICellConfigurationState._unconditionallyBridgeFromObjectiveC(
+            value(forKey: "configurationState") as? __UICellConfigurationState)
     }
 
     // The base implementation runs the update handler.
@@ -149,10 +147,10 @@ extension UITableViewHeaderFooterView {
         return .listHeader()
     }
 
-    @objc open dynamic var configurationState: UIViewConfigurationState {
-        var state = UIViewConfigurationState(traitCollection: traitCollection)
-
-        return state
+    // The state UIKitCore computes for the view, as a Swift value.
+    @objc(darlingConfigurationState) open dynamic var configurationState: UIViewConfigurationState {
+        return UIViewConfigurationState._unconditionallyBridgeFromObjectiveC(
+            value(forKey: "configurationState") as? __UIViewConfigurationState)
     }
 
     // The base implementation runs the update handler.
