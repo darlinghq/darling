@@ -91,7 +91,7 @@
 
 @interface NSTextStorage (UIFoundationAdditions)
 @property(readonly) BOOL fixesAttributesLazily;
-@property(assign) id<NSTextStorageObserving> textStorageObserver;
+@property(weak) id<NSTextStorageObserving> textStorageObserver;
 - (void) ensureAttributesAreFixedInRange: (NSRange) range;
 @end
 
