@@ -19,6 +19,15 @@
 /* The items an application offers for sharing from a responder. */
 #import "UIKitPrivate.h"
 
+UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyTitle = @"title";
+UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyMessageBody = @"messageBody";
+UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata =
+	@"linkPresentationMetadata";
+UIActivityItemsConfigurationPreviewIntent const UIActivityItemsConfigurationPreviewIntentFullSize = @"fullSize";
+UIActivityItemsConfigurationPreviewIntent const UIActivityItemsConfigurationPreviewIntentThumbnail = @"thumbnail";
+UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionShare = @"share";
+UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionCopy = @"copy";
+
 @implementation UIActivityItemsConfiguration {
 	NSArray *_itemProviders;
 }

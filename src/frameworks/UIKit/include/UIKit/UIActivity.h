@@ -47,6 +47,7 @@ UIKIT_EXTERN UIActivityType const UIActivityTypeMarkupAsPDF;
 UIKIT_EXTERN UIActivityType const UIActivityTypeSharePlay;
 UIKIT_EXTERN UIActivityType const UIActivityTypeCollaborationInviteWithLink;
 UIKIT_EXTERN UIActivityType const UIActivityTypeCollaborationCopyLink;
+UIKIT_EXTERN UIActivityType const UIActivityTypeAddToHomeScreen;
 
 typedef NS_ENUM(NSInteger, UIActivityCategory) {
 	UIActivityCategoryAction,
@@ -82,10 +83,59 @@ typedef NS_ENUM(NSInteger, UIActivityCategory) {
 @property (nonatomic, readonly, strong) id item;
 @end
 
+typedef NSString * UIActivityItemsConfigurationMetadataKey NS_TYPED_EXTENSIBLE_ENUM;
+UIKIT_EXTERN UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyTitle;
+UIKIT_EXTERN UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyMessageBody;
+UIKIT_EXTERN UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata;
+UIKIT_EXTERN UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyShareRecipients;
+UIKIT_EXTERN UIActivityItemsConfigurationMetadataKey const UIActivityItemsConfigurationMetadataKeyCollaborationModeRestrictions;
+
+typedef NSString * UIActivityItemsConfigurationPreviewIntent NS_TYPED_EXTENSIBLE_ENUM;
+UIKIT_EXTERN UIActivityItemsConfigurationPreviewIntent const UIActivityItemsConfigurationPreviewIntentFullSize;
+UIKIT_EXTERN UIActivityItemsConfigurationPreviewIntent const UIActivityItemsConfigurationPreviewIntentThumbnail;
+
+typedef NSString * UIActivityItemsConfigurationInteraction NS_TYPED_EXTENSIBLE_ENUM;
+UIKIT_EXTERN UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionShare;
+UIKIT_EXTERN UIActivityItemsConfigurationInteraction const UIActivityItemsConfigurationInteractionCopy;
+
+typedef NS_ENUM(NSInteger, UIActivityCollaborationMode) {
+	UIActivityCollaborationModeSendCopy,
+	UIActivityCollaborationModeCollaborate,
+};
+
+/* Says why one of the two ways of sharing is not offered. */
+@interface UIActivityCollaborationModeRestriction : NSObject <NSSecureCoding, NSCopying>
+@property (nonatomic, readonly) UIActivityCollaborationMode disabledMode;
+@property (nullable, nonatomic, readonly, copy) NSString *alertTitle;
+@property (nullable, nonatomic, readonly, copy) NSString *alertMessage;
+@property (nullable, nonatomic, readonly, copy) NSString *alertDismissButtonTitle;
+@property (nullable, nonatomic, readonly, copy) NSString *alertRecoverySuggestionButtonTitle;
+@property (nullable, nonatomic, readonly, copy) NSURL *alertRecoverySuggestionButtonLaunchURL;
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle
+                        alertMessage:(NSString *)alertMessage;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle
+                        alertMessage:(NSString *)alertMessage alertDismissButtonTitle:(NSString *)alertDismissButtonTitle;
+- (instancetype)initWithDisabledMode:(UIActivityCollaborationMode)disabledMode alertTitle:(NSString *)alertTitle
+                        alertMessage:(NSString *)alertMessage alertDismissButtonTitle:(NSString *)alertDismissButtonTitle
+  alertRecoverySuggestionButtonTitle:(NSString *)alertRecoverySuggestionButtonTitle
+alertRecoverySuggestionButtonLaunchURL:(NSURL *)alertRecoverySuggestionButtonLaunchURL;
+@end
+
 @protocol UIActivityItemsConfigurationReading <NSObject>
 @property (nonatomic, readonly, copy) NSArray<NSItemProvider *> *itemProvidersForActivityItemsConfiguration;
 @optional
 - (BOOL)activityItemsConfigurationSupportsInteraction:(NSString *)interaction;
+- (nullable id)activityItemsConfigurationMetadataForKey:(UIActivityItemsConfigurationMetadataKey)key;
+- (nullable id)activityItemsConfigurationMetadataForItemAtIndex:(NSInteger)index key:(UIActivityItemsConfigurationMetadataKey)key;
+- (nullable NSItemProvider *)activityItemsConfigurationPreviewForItemAtIndex:(NSInteger)index
+    intent:(UIActivityItemsConfigurationPreviewIntent)intent suggestedSize:(CGSize)suggestedSize;
+@property (nonatomic, readonly, nullable, copy) NSArray<UIActivity *> *applicationActivitiesForActivityItemsConfiguration;
+@end
+
+@protocol UIActivityItemsConfigurationProviding <NSObject>
+@property (nonatomic, nullable, readonly, strong) id<UIActivityItemsConfigurationReading> activityItemsConfiguration;
 @end
 
 @interface UIActivityItemsConfiguration : NSObject <UIActivityItemsConfigurationReading>
