@@ -329,7 +329,7 @@ VIMAGE_PF vImage_Error vImageFloodFill_ARGB16U(const vImage_Buffer *srcDest, voi
 
 // ---- resampling filters and single-axis transforms
 
-typedef struct vImageResamplingFilter *ResamplingFilter;
+typedef void *ResamplingFilter;
 typedef void (*vImageResamplingKernel)(const float *positions, float *weights, unsigned long count, void *userData);
 
 size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel, float kernelWidth, vImage_Flags flags);
