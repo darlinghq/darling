@@ -36,7 +36,6 @@ NSString *const NSTextHighlightColorSchemePink = @"NSTextHighlightColorSchemePin
 NSString *const NSTextHighlightColorSchemePurple = @"NSTextHighlightColorSchemePurple";
 NSString *const NSTextHighlightStyleAttributeName = @"NSTextHighlightStyle";
 NSString *const NSTextHighlightStyleDefault = @"NSTextHighlightStyleDefault";
-NSString *const NSTextKit1ListMarkerFormatDocumentOption = @"TextKit1ListMarkerFormat";
 NSString *const NSTextScalingDocumentAttribute = @"TextScaling";
 NSString *const NSTrackingAttributeName = @"CTTracking";
 NSString *const NSWritingToolsExclusionAttributeName = @"WTWritingToolsPreserved";
