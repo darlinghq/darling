@@ -105,7 +105,9 @@ static int CheckBars(NSString *dir)
     CHECK(search.showsCancelButton && search.searchBarStyle == UISearchBarStyleMinimal);
 
     CHECK(owner.picker.dataSource == owner && owner.picker.delegate == owner);
-    CHECK(CGRectEqualToRect(owner.window.frame, CGRectMake(0, 0, 400, 300)) && owner.window.hidden);
+    /* The compiled nib holds no bounds for the window (ibtool drops the 400 x 300 of the source), so it keeps the size a
+     * new window gets; it stays hidden. */
+    CHECK(!CGRectIsEmpty(owner.window.frame) && owner.window.hidden);
 
     UIVisualEffectView *effect = nil;
     for (UIView *view in owner.view.subviews)
