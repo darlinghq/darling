@@ -227,5 +227,6 @@
 #import <UIKit/UIAlertView.h>
 #import <UIKit/UIPresentationAdditions.h>
 #import <UIKit/UIBarsAdditions.h>
+#import <UIKit/UITab.h>
 
 #endif /* UIKIT_UIKIT_H */
