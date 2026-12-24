@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIApplicationStoryboard.h"
 #import "UIKitPrivate.h"
 #import <objc/message.h>
 
@@ -222,6 +223,7 @@ static UISceneConfiguration *configurationFromEntry(NSDictionary *entry, UIScene
 		configuration.sceneClass = NSClassFromString(sceneClass);
 	if ([delegateClass isKindOfClass:[NSString class]])
 		configuration.delegateClass = NSClassFromString(delegateClass);
+	configuration.storyboard = UISceneStoryboardForManifestEntry(entry);
 	return configuration;
 }
 
@@ -267,10 +269,13 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		scene.delegate = [[delegateClass alloc] init];
 	[_openSessions addObject:session];
 	[_connectedScenes addObject:scene];
+	UIWindow *storyboardWindow = UISceneInstallStoryboard(scene, configuration);
 	[[NSNotificationCenter defaultCenter] postNotificationName:UISceneWillConnectNotification object:scene];
 	id<UISceneDelegate> sceneDelegate = scene.delegate;
 	if ([sceneDelegate respondsToSelector:@selector(scene:willConnectToSession:options:)])
 		[sceneDelegate scene:scene willConnectToSession:session options:options];
+	if (storyboardWindow != nil && ![storyboardWindow isKeyWindow])
+		[storyboardWindow makeKeyAndVisible];
 	if (activate)
 		[scene _setActivationState:_applicationState == UIApplicationStateActive
 			? UISceneActivationStateForegroundActive : UISceneActivationStateForegroundInactive];
@@ -356,6 +361,9 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		[_openSessions addObject:session];
 		[_connectedScenes addObject:_defaultWindowScene];
 	}
+	/* A main nib can connect the application's delegate. */
+	UIApplicationLoadMainInterface(self);
+	delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(application:willFinishLaunchingWithOptions:)])
 		[delegate application:self willFinishLaunchingWithOptions:nil];
 }
@@ -374,6 +382,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		[delegate application:self didFinishLaunchingWithOptions:launchOptions];
 	else if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)])
 		[delegate applicationDidFinishLaunching:self];
+	UIApplicationShowMainInterface(self);
 	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidFinishLaunchingNotification object:self];
 	if ([self _usesScenes]) {
 		NSMutableSet *contexts = [NSMutableSet set];

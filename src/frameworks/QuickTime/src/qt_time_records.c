@@ -24,7 +24,8 @@
 
 /* Duration-only subset of the Movie Toolbox time arithmetic.
  * TimeRecord has a signed 64-bit value stored in the public wide layout.
- * Time-base-relative values require the clock/TimeBase implementation.
+ * AddTime/SubtractTime only combine durations; ConvertTimeScale also takes a
+ * time relative to a time base.
  *
  * See Apple's public Movie Time and Space documentation:
  * https://developer.apple.com/library/archive/documentation/QuickTime/RM/MovieInternals/MTTimeSpace/B-Chapter/2MovieTimeandSpace.html
@@ -51,11 +52,13 @@ static void record_store(TimeRecord *record, int64_t value)
     record->value.lo = (uint32_t)bits;
 }
 
+/* A time relative to a time base is converted like a duration: only its
+ * scale changes, and it stays relative to the same time base. */
 void ConvertTimeScale(TimeRecord *record, TimeScale scale)
 {
     int64_t value;
 
-    if (!record || record->base)
+    if (!record)
         return;
 
     if (!qt_time_convert(record_value(record), record->scale, scale, &value))
