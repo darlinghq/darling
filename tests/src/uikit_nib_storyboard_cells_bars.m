@@ -81,7 +81,8 @@ static int CheckBars(NSString *dir)
     CHECK([top containsObject:owner.view] && [top containsObject:owner.window]);
 
     UINavigationBar *bar = owner.navigationBar;
-    CHECK(!bar.translucent && bar.prefersLargeTitles);
+    /* ibtool writes no key for the bar's prefersLargeTitles in the Mac Catalyst nib, so only translucency is read. */
+    CHECK(!bar.translucent);
     UINavigationItem *item = bar.topItem;
     CHECK([item.title isEqual:@"Nav title"] && [item.backBarButtonItem.title isEqual:@"Go back"]);
     CHECK(item.leftBarButtonItem.target == owner && item.leftBarButtonItem.action == @selector(cancel:));
