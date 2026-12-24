@@ -26,6 +26,8 @@ void GetGWorld(CGrafPtr *, GDHandle *);
 void MoveTo(short, short); void GetPen(Point *);
 void TextFont(short); void TextSize(short); void TextFace(short); void TextMode(short);
 void MeasureText(short, const void *, void *);
+RgnHandle NewRgn(void); void DisposeRgn(RgnHandle); void RectRgn(RgnHandle, const Rect *); void DiffRgn(RgnHandle, RgnHandle, RgnHandle);
+void SetClip(RgnHandle); void ClipRect(const Rect *); Boolean PtInRgn(Point, RgnHandle); Boolean PtInRect(Point, const Rect *);
 
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
@@ -80,6 +82,56 @@ static void check_whole_pixel_widths(void)
 	}
 }
 
+// Text in a map of 1 bit (drawn a mask at a time) follows the clip as drawing does: a rectangle, a region that is not one,
+// and the edges of the map. Inside the clip the pixels are those of the unclipped text, outside it they stay white.
+static void check_clipped_1bit_text(void)
+{
+	Rect r; SetRect(&r, 0, 0, 120, 40);
+	GWorldPtr world = NULL, old;
+	GDHandle device;
+	CHECK(NewGWorld(&world, 1, &r, NULL, NULL, 0) == noErr && world);
+	if (!world)
+		return;
+	GetGWorld(&old, &device);
+	SetGWorld(world, NULL);
+	RGBBackColor(&white); RGBForeColor(&black);
+	TextFont(1); TextSize(18); TextMode(1 /* srcOr */);
+	static unsigned char plain[40][120];
+	RgnHandle shape = NewRgn(), hole = NewRgn(), everything = NewRgn();
+	Rect outer = { 8, 10, 30, 90 }, inner = { 16, 30, 22, 60 };
+	RectRgn(shape, &outer); RectRgn(hole, &inner); DiffRgn(shape, hole, shape);
+	RectRgn(everything, &r);
+	for (int pass = 0; pass < 3; pass++) {
+		SetClip(everything);
+		EraseRect(&r);
+		if (pass == 1)
+			ClipRect(&outer);
+		else if (pass == 2)
+			SetClip(shape);
+		MoveTo(-6, 28);
+		DrawString(PSTR("MMMMMMMMMMMM"));
+		int wrong = 0, inkedPixels = 0;
+		for (short y = 0; y < 40; y++)
+			for (short x = 0; x < 120; x++) {
+				RGBColor c; GetCPixel(x, y, &c);
+				unsigned char ink = !is(c, white);
+				if (pass == 0)
+					plain[y][x] = ink;
+				else {
+					Point pt = { y, x };
+					Boolean inside = pass == 1 ? PtInRect(pt, &outer) : PtInRgn(pt, shape);
+					wrong += ink != (inside ? plain[y][x] : 0);
+				}
+				inkedPixels += ink;
+			}
+		CHECK(inkedPixels > 50);
+		CHECK(wrong == 0);
+	}
+	DisposeRgn(shape); DisposeRgn(hole); DisposeRgn(everything);
+	SetGWorld(old, device);
+	DisposeGWorld(world);
+}
+
 int main(void)
 {
 	Rect r; SetRect(&r, 0, 0, 200, 60);
@@ -118,6 +170,7 @@ int main(void)
 	CHECK(StringWidth(PSTR("Hello")) > w);
 	TextFace(0);
 	check_whole_pixel_widths();
+	check_clipped_1bit_text();
 	TextFont(1); TextSize(12); RGBForeColor(&white);
 
 	// srcCopy fills the text box with the background color.
