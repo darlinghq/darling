@@ -168,9 +168,13 @@ static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned cha
 		cgColor = CGColorCreate(space, components);
 		CGColorSpaceRelease(space);
 	}
-	CFTypeRef keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	CFTypeRef values[2] = { font, cgColor };
-	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	// QuickDraw places one glyph per character, with no pair kerning and no ligatures
+	const int none = 0;
+	CFNumberRef zero = CFNumberCreate(NULL, kCFNumberIntType, &none);
+	CFTypeRef keys[4] = { kCTFontAttributeName, kCTKernAttributeName, kCTLigatureAttributeName, kCTForegroundColorAttributeName };
+	CFTypeRef values[4] = { font, zero, zero, cgColor };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 4 : 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFRelease(zero);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
 	if (attributed) CFRelease(attributed);
@@ -331,15 +335,93 @@ void CharExtra(Fixed extra)
 	p->chExtra = value < -32768 ? -32768 : value > 32767 ? 32767 : (short) value;
 }
 
-// The width of one character in Core Text, unrounded
+// With fractional widths off (the default; SetFractEnable is not implemented) every glyph is a whole number of pixels wide:
+// the width of text is the sum of the rounded advances of its characters, and each is drawn that far after the last (Inside
+// Macintosh: Text, "Font Manager", fractional glyph widths). Calls the function with the glyphs of each run and their places
+// from the start of the line; returns the width of the line.
+typedef void (*GlyphRunSink)(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info);
+
+static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
+{
+	CFArrayRef runs = CTLineGetGlyphRuns(line);
+	int pen = 0;
+	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
+		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
+		CFIndex count = CTRunGetGlyphCount(run);
+		if (count <= 0)
+			continue;
+		CGGlyph *glyphs = malloc((size_t) count * sizeof(*glyphs));
+		CGPoint *places = malloc((size_t) count * sizeof(*places));
+		CGSize *advances = malloc((size_t) count * sizeof(*advances));
+		CTFontRef font = (CTFontRef) CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
+		if (glyphs && places && advances && font) {
+			CTRunGetGlyphs(run, CFRangeMake(0, 0), glyphs);
+			CTRunGetAdvances(run, CFRangeMake(0, 0), advances);
+			for (CFIndex i = 0; i < count; i++) {
+				places[i] = CGPointMake(pen, 0);
+				pen += (int) floor(advances[i].width + 0.5);
+			}
+			if (sink)
+				sink(font, glyphs, places, count, info);
+		}
+		free(glyphs);
+		free(places);
+		free(advances);
+	}
+	return pen;
+}
+
+static int glyph_line_width(CTLineRef line)
+{
+	return for_glyph_runs(line, NULL, NULL);
+}
+
+static void draw_glyph_run(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info)
+{
+	CTFontDrawGlyphs(font, glyphs, places, (size_t) count, (CGContextRef) info);
+}
+
+// Draws the line at the text position, in the fill color
+static void draw_glyph_line(CTLineRef line, CGContextRef ctx)
+{
+	for_glyph_runs(line, draw_glyph_run, ctx);
+}
+
+// The width of one character, without extra width
 static double ct_advance(const struct QDPort *p, const void *text, int index)
 {
 	CTLineRef line = create_line(p, text, (short) index, 1, NULL);
 	if (!line)
 		return 0;
-	double width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+	int width = glyph_line_width(line);
 	CFRelease(line);
 	return width;
+}
+
+struct Ink {
+	double left, right, low, high;
+	Boolean any;
+};
+
+static void add_glyph_ink(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info)
+{
+	struct Ink *ink = info;
+	CGRect *boxes = malloc((size_t) count * sizeof(*boxes));
+	if (!boxes)
+		return;
+	CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, glyphs, boxes, count);
+	for (CFIndex i = 0; i < count; i++) {
+		if (CGRectIsEmpty(boxes[i]))
+			continue;
+		double x0 = places[i].x + CGRectGetMinX(boxes[i]), x1 = places[i].x + CGRectGetMaxX(boxes[i]);
+		double y0 = CGRectGetMinY(boxes[i]), y1 = CGRectGetMaxY(boxes[i]);
+		if (!ink->any || x0 < ink->left) ink->left = x0;
+		if (!ink->any || x1 > ink->right) ink->right = x1;
+		if (!ink->any || y0 < ink->low) ink->low = y0;
+		if (!ink->any || y1 > ink->high) ink->high = y1;
+		ink->any = true;
+	}
+	free(boxes);
 }
 
 // The smallest whole-pixel rectangle containing the glyph ink, relative to a baseline origin at 0,0. Core Text gives
@@ -349,53 +431,14 @@ static Boolean ct_text_bounds(const struct QDPort *p, const void *text, short by
 	CTLineRef line = create_line(p, text, 0, byteCount, NULL);
 	if (!line)
 		return false;
-	CFArrayRef runs = CTLineGetGlyphRuns(line);
-	double left = 0, right = 0, low = 0, high = 0;
-	Boolean haveInk = false;
-	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
-		CTRunRef run = (CTRunRef)CFArrayGetValueAtIndex(runs, runIndex);
-		CFIndex count = CTRunGetGlyphCount(run);
-		if (count <= 0)
-			continue;
-		CGGlyph *glyphs = malloc((size_t)count * sizeof(*glyphs));
-		CGPoint *positions = malloc((size_t)count * sizeof(*positions));
-		CGRect *boxes = malloc((size_t)count * sizeof(*boxes));
-		CTFontRef font = (CTFontRef)CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
-		if (!glyphs || !positions || !boxes || !font) {
-			free(glyphs);
-			free(positions);
-			free(boxes);
-			continue;
-		}
-		CTRunGetGlyphs(run, CFRangeMake(0, 0), glyphs);
-		CTRunGetPositions(run, CFRangeMake(0, 0), positions);
-		CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationDefault, glyphs, boxes, count);
-		for (CFIndex i = 0; i < count; i++) {
-			if (CGRectIsEmpty(boxes[i]))
-				continue;
-			double x0 = positions[i].x + CGRectGetMinX(boxes[i]);
-			double x1 = positions[i].x + CGRectGetMaxX(boxes[i]);
-			double y0 = positions[i].y + CGRectGetMinY(boxes[i]);
-			double y1 = positions[i].y + CGRectGetMaxY(boxes[i]);
-			if (!haveInk) {
-				left = x0; right = x1; low = y0; high = y1; haveInk = true;
-			} else {
-				if (x0 < left) left = x0;
-				if (x1 > right) right = x1;
-				if (y0 < low) low = y0;
-				if (y1 > high) high = y1;
-			}
-		}
-		free(glyphs);
-		free(positions);
-		free(boxes);
-	}
+	struct Ink ink = { 0, 0, 0, 0, false };
+	for_glyph_runs(line, add_glyph_ink, &ink);
 	CFRelease(line);
-	if (haveInk) {
-		bounds->left = coordinate(floor(left));
-		bounds->right = coordinate(ceil(right));
-		bounds->top = coordinate(floor(-high));
-		bounds->bottom = coordinate(ceil(-low));
+	if (ink.any) {
+		bounds->left = coordinate(floor(ink.left));
+		bounds->right = coordinate(ceil(ink.right));
+		bounds->top = coordinate(floor(-ink.high));
+		bounds->bottom = coordinate(ceil(-ink.low));
 	} else {
 		memset(bounds, 0, sizeof(*bounds));
 	}
@@ -475,7 +518,7 @@ void QDTextBounds(short byteCount, const void *textAddr, Rect *bounds)
 	}
 }
 
-// The width of the text in points, rounded.
+// The width of the text in pixels.
 static short ct_width(const struct QDPort *p, const void *text, short firstByte, short byteCount)
 {
 	struct Extras extras = text_extras(p);
@@ -488,9 +531,9 @@ static short ct_width(const struct QDPort *p, const void *text, short firstByte,
 	CTLineRef line = create_line(p, text, firstByte, byteCount, NULL);
 	if (!line)
 		return 0;
-	double width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+	int width = glyph_line_width(line);
 	CFRelease(line);
-	return (short) (width + 0.5);
+	return coordinate(width);
 }
 
 void StdText(short byteCount, const void *textAddr, Point numer, Point denom);
@@ -788,7 +831,7 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 	CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
 	CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
 	CGContextSetTextPosition(ctx, 1, descent + 2);
-	CTLineDraw(line, ctx);
+	draw_glyph_line(line, ctx);
 	CGContextRelease(ctx);
 	int left = penX - 1, top = p->penLoc.v - baseRow;
 	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy) {
@@ -864,7 +907,8 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 			if (!line)
 				continue;
 			CGFloat ascent, descent;
-			double width = CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+			CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+			int width = glyph_line_width(line);
 			draw_text_indexed(p, line, ascent, descent, width, p->penLoc.h + (int) floor(offset + 0.5),
 					pieces == 1 ? width : i == 0 ? advance : 0);
 			CFRelease(line);
@@ -882,7 +926,8 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 		if (!line)
 			continue;
 		CGFloat ascent, descent;
-		double width = CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+		CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+		int width = glyph_line_width(line);
 		short height = (short) (p->portRect.bottom - p->portRect.top);
 		// The context already follows the port rectangle (x is the local x): only flip to QuickDraw's y down.
 		CGContextSaveGState(ctx);
@@ -900,7 +945,7 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 		CGContextSetRGBFillColor(ctx, fg[0], fg[1], fg[2], 1);   // the glyphs are filled with the foreground color
 		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 		CGContextSetTextPosition(ctx, p->penLoc.h + floor(offset + 0.5), p->penLoc.v);
-		CTLineDraw(line, ctx);
+		draw_glyph_line(line, ctx);
 		CGContextRestoreGState(ctx);
 		CFRelease(line);
 		if (pieces > 1)
