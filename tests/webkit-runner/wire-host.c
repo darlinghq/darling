@@ -21,6 +21,7 @@
 // exact bytes of each kind of field, so that the little-endian slices and the big-endian ppc slice,
 // which share the encoder, agree; round trips; and rejection of malformed bodies.
 
+#include "WKRSurface.h"
 #include "WKRWire.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -151,8 +152,41 @@ static void testMalformed(void)
 	CHECK(WKRReadU64(&r) == 0 && r.failed);
 }
 
+static void testSurface(void)
+{
+	WKRPixelRect r, a, b;
+
+	CHECK(WKRSurfacePixels(800, 1) == 800 && WKRSurfacePixels(800.5, 2) == 1601);
+	CHECK(WKRSurfacePixels(0, 2) == 1 && WKRSurfacePixels(-5, 1) == 1 && WKRSurfacePixels(1e30, 1) == WKR_SURFACE_MAX_PIXELS);
+	CHECK(WKRSurfaceScale(0) == 1.0 && WKRSurfaceScale(1000) == 1.0 && WKRSurfaceScale(1.5) == 1.5);
+
+	// rounded outwards to pixels, clipped to the surface
+	r = WKRPixelRectFromPoints(10.25, 20, 5, 5.25, 2, 1600, 1200);
+	CHECK(r.x == 20 && r.y == 40 && r.width == 11 && r.height == 11);
+	r = WKRPixelRectFromPoints(-10, 590, 20, 100, 2, 1600, 1200);
+	CHECK(r.x == 0 && r.y == 1180 && r.width == 20 && r.height == 20);
+	CHECK(WKRPixelRectIsEmpty(WKRPixelRectFromPoints(900, 0, 10, 10, 1, 800, 600)));
+	CHECK(WKRPixelRectIsEmpty(WKRPixelRectFromPoints(0, 0, 0, 10, 1, 800, 600)));
+
+	a = WKRPixelRectMake(1, 2, 3, 4);
+	b = WKRPixelRectMake(10, 0, 1, 1);
+	r = WKRPixelRectUnion(a, b);
+	CHECK(r.x == 1 && r.y == 0 && r.width == 10 && r.height == 6);
+	r = WKRPixelRectUnion(WKRPixelRectMake(0, 0, 0, 0), a);
+	CHECK(r.x == 1 && r.width == 3);
+
+	// what a peer says of its surface
+	CHECK(WKRSurfaceLayoutIsValid(100, 100, 400, 2 * 40960, 40960));
+	CHECK(!WKRSurfaceLayoutIsValid(100, 100, 399, 2 * 40960, 40960));
+	CHECK(!WKRSurfaceLayoutIsValid(100, 100, 400, 2 * 40960 - 1, 40960));
+	CHECK(!WKRSurfaceLayoutIsValid(100, 100, 400, 2 * 40000, 39999));
+	CHECK(!WKRSurfaceLayoutIsValid(100, 100, 400, 100, 0xFFFFFFFFFFFFFFFFull));
+	CHECK(!WKRSurfaceLayoutIsValid(100000, 100000, 400000, 0xFFFFFFFFFFFFull, 0x7FFFFFFFFFFFull));
+}
+
 int main(void)
 {
+	testSurface();
 	testLayout();
 	testRoundTrip();
 	testMalformed();

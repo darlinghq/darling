@@ -18,7 +18,9 @@
 # along with Darling. If not, see <http://www.gnu.org/licenses/>.
 
 # Usage: sh tests/webkit-runner/wire-host.sh SOURCE_DIR [HOST_CC]
-# Builds and runs the host test of the WebKit runner wire format (CTest: webkit_runner_wire).
+# Builds and runs the host tests of the WebKit runner protocol: the wire format and the frame
+# buffer arithmetic (wire-host.c), and the transport over a stand-in for Mach (channel-host.c).
+# CTest: webkit_runner_wire.
 # CC_FOR_BUILD overrides the compiler.
 set -efu
 
@@ -34,5 +36,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/darling-wkr-wire.XXXXXX")
 trap 'rm -rf "$work"' 0
 
 "$cc" -std=c99 -Wall -Wextra -Werror -I"$proto" -o "$work/wire-host" \
-	"$src/tests/webkit-runner/wire-host.c" "$proto/WKRWire.c"
+	"$src/tests/webkit-runner/wire-host.c" "$proto/WKRWire.c" -lm
 "$work/wire-host"
+"$cc" -std=gnu99 -Wall -Wextra -Werror -Wno-unknown-pragmas -pthread \
+	-I"$src/tests/webkit-runner/fakemach" -I"$proto" -o "$work/channel-host" \
+	"$src/tests/webkit-runner/channel-host.c" "$proto/WKRWire.c"
+"$work/channel-host"

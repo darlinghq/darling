@@ -20,6 +20,7 @@
 #import <Foundation/Foundation.h>
 
 @class WebView;
+@class WebDataSource;
 @class WebFramePrivate;
 
 @interface WebFrame : NSObject {
@@ -30,6 +31,9 @@
 - (NSString *)name;
 - (WebFrame *)parentFrame;
 - (NSArray *)childFrames;
+- (WebFrame *)findFrameNamed:(NSString *)name;
+- (WebDataSource *)dataSource;
+- (WebDataSource *)provisionalDataSource;
 - (void)loadRequest:(NSURLRequest *)request;
 - (void)loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName baseURL:(NSURL *)URL;
 - (void)loadHTMLString:(NSString *)string baseURL:(NSURL *)URL;

@@ -17,9 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The proxy side of one web view hosted by the runner: it creates the view there, forwards loads
-// and geometry, maps the frame buffer and draws it into the host view, and reports navigation to
-// its owner. Main thread only. See WKRClient.h for the language rules of this directory.
+// The proxy side of one web view hosted by the runner: it creates the view there, forwards loads,
+// geometry, visibility and -drawsBackground of the host view, maps the frame buffers and draws the
+// shown one into the host view, and reports navigation to its owner. Main thread only. See WKRClient.h for the language rules of this directory.
 
 #import <AppKit/AppKit.h>
 #include "WKRChannel.h"
@@ -38,6 +38,25 @@
 - (void)remoteViewDidDisconnect:(WKRRemoteView *)view;
 @end
 
+// What the owner may implement in addition.
+@interface NSObject (WKRRemoteViewOwnerAreas)
+// A message of the view that is none of the ones above (the areas of other work packages; see
+// WKRProtocol.h). YES if it was dealt with, including any reply.
+- (BOOL)remoteView:(WKRRemoteView *)view handleMessage:(WKRMessage *)message;
+@end
+
+// One surface of the runner, as mapped here.
+typedef struct WKRMappedSurface {
+    vm_address_t address;        // 0 for none
+    vm_size_t size;
+    vm_size_t distance;          // from buffer 0 to buffer 1
+    uint32_t surfaceID;
+    uint32_t width;              // pixels
+    uint32_t height;
+    uint32_t stride;
+    double scale;
+} WKRMappedSurface;
+
 @interface WKRRemoteView : NSObject {
 @private
     NSView *_hostView;           // not retained: it owns us
@@ -48,13 +67,16 @@
     uint32_t _viewID;            // 0 while there is no view in a runner
     uint32_t _nextNavigationID;
 
-    vm_address_t _surface;
-    vm_size_t _surfaceSize;
-    uint32_t _surfaceID;
-    uint32_t _surfaceWidth;
-    uint32_t _surfaceHeight;
-    uint32_t _surfaceStride;
-    uint32_t _pendingFrame;      // a frame to acknowledge once drawn, or 0
+    WKRMappedSurface _shown;           // drawn
+    WKRMappedSurface _next;            // of another size, until its first frame arrives
+    uint32_t _front;             // the buffer of _shown that holds the latest frame
+    NSTimer *_stateTimer;        // watches the host view while there is a view in the runner
+
+    // what the runner was last told of the host view
+    NSSize _sentSize;
+    double _sentScale;
+    BOOL _sentVisible;
+    BOOL _sentDrawsBackground;
 }
 
 // Whether views can be hosted at all: a runner is installed.
@@ -72,12 +94,17 @@
 
 // The host view's size or window (backing scale) changed.
 - (void)hostViewGeometryDidChange;
+// The ID of the view in the runner, 0 while there is none; -ensureViewID creates it (and starts
+// the runner) if needed.
+- (uint32_t)viewID;
+- (uint32_t)ensureViewID;
 // Draws the latest frame into the current graphics context of the host view.
 - (void)drawRect:(NSRect)rect;
 
 // Called by the client.
 - (void)handleMessage:(WKRMessage *)message;
-- (void)runnerDidDisconnect;
+- (void)runnerDidDisconnect;      // forgets the view in the dead runner
+- (void)tellOwnerOfDisconnect;
 
 // Destroys the view in the runner; no more owner calls.
 - (void)invalidate;

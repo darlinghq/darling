@@ -21,7 +21,8 @@
 #import <WebKit/WebKit.h>
 
 @interface WKRHostedView (Input)
-// Handles the input messages (0x575204xx) and WKR_MSG_VIEW_STATE; NO for any other.
+// Handles the input messages (0x575204xx); takes the window key state from WKR_MSG_VIEW_STATE but
+// returns NO for it, so the base class sees the visibility. NO for any other message.
 - (BOOL)handleInputMessage:(WKRMessage *)message;
 @end
 

@@ -20,11 +20,20 @@
 #import "WKRRemoteView.h"
 #import "WKRClient.h"
 #import "WKRInput.h"
+#include "WKRSurface.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 // How long a request that the runner must answer may take (creating a view loads WebKit in it).
 #define WKR_SYNC_TIMEOUT_MS 10000u
+// How often the host view is looked at for changes nothing tells of (its window ordered out).
+#define WKR_STATE_INTERVAL 0.5
+
+// -[WebView drawsBackground]; a host view without it draws a background.
+@interface NSView (WKRHostViewBackground)
+- (BOOL)drawsBackground;
+@end
 
 static NSString *stringFromReader(WKRReader *r)
 {
@@ -72,15 +81,33 @@ static void writeString(WKRWriter *w, NSString *string)
     [super dealloc];
 }
 
-- (void)_unmapSurface
+static void unmapSurface(WKRMappedSurface *surface)
 {
-    if (_surface != 0) {
-        vm_deallocate(mach_task_self(), _surface, _surfaceSize);
-        _surface = 0;
-        _surfaceSize = 0;
+    if (surface->address != 0) {
+        vm_deallocate(mach_task_self(), surface->address, surface->size);
     }
-    _surfaceID = 0;
-    _pendingFrame = 0;
+    memset(surface, 0, sizeof(*surface));
+}
+
+- (void)_unmapSurfaces
+{
+    unmapSurface(&_shown);
+    unmapSurface(&_next);
+    _front = 0;
+}
+
+- (BOOL)_isHostVisible
+{
+    NSWindow *window = [_hostView window];
+    return window != nil && [window isVisible] && ![window isMiniaturized] && ![_hostView isHiddenOrHasHiddenAncestor];
+}
+
+- (BOOL)_hostDrawsBackground
+{
+    if ([_hostView respondsToSelector:@selector(drawsBackground)]) {
+        return [_hostView drawsBackground];
+    }
+    return YES;
 }
 
 - (double)_backingScale
@@ -132,7 +159,82 @@ static void writeString(WKRWriter *w, NSString *string)
         return 0;
     }
     _viewID = viewID;
+
+    // what the runner assumes of a new view
+    _sentSize = bounds.size;
+    _sentScale = [self _backingScale];
+    _sentVisible = YES;
+    _sentDrawsBackground = YES;
+    [self _syncHostState];
+    _stateTimer = [NSTimer timerWithTimeInterval:WKR_STATE_INTERVAL target:self selector:@selector(_stateTimerFired:)
+                                        userInfo:nil repeats:YES];
+    [[NSRunLoop currentRunLoop] addTimer:_stateTimer forMode:NSRunLoopCommonModes];
     return _viewID;
+}
+
+- (uint32_t)viewID
+{
+    return _viewID;
+}
+
+- (uint32_t)ensureViewID
+{
+    return [self _ensureRemoteView];
+}
+
+// The timer retains the view until -invalidate or the runner's death.
+- (void)_stopStateTimer
+{
+    [_stateTimer invalidate];
+    _stateTimer = nil;
+}
+
+- (void)_stateTimerFired:(NSTimer *)timer
+{
+    (void)timer;
+    [self _syncHostState];
+}
+
+// Tells the runner what changed about the host view since it was last told.
+- (void)_syncHostState
+{
+    WKRWriter w;
+    NSRect bounds;
+    double scale;
+    BOOL visible, drawsBackground;
+    WKRChannel *channel = _viewID ? WKRClientCurrentChannel() : NULL;
+    if (channel == NULL) {
+        return;
+    }
+    bounds = [_hostView bounds];
+    scale = [self _backingScale];
+    visible = [self _isHostVisible];
+    drawsBackground = [self _hostDrawsBackground];
+
+    if (!NSEqualSizes(bounds.size, _sentSize) || scale != _sentScale) {
+        _sentSize = bounds.size;
+        _sentScale = scale;
+        WKRChannelBeginMessage(channel, &w, _viewID, 0);
+        WKRWriteF64(&w, (double)bounds.size.width);
+        WKRWriteF64(&w, (double)bounds.size.height);
+        WKRWriteF64(&w, scale);
+        WKRChannelSend(channel, WKR_MSG_VIEW_RESIZE, &w, MACH_PORT_NULL, 0);
+    }
+    if (visible != _sentVisible) {
+        NSWindow *window = [_hostView window];
+        _sentVisible = visible;
+        WKRChannelBeginMessage(channel, &w, _viewID, 0);
+        WKRWriteU32(&w, visible ? 1 : 0);
+        WKRWriteU32(&w, [window isKeyWindow] ? 1 : 0);
+        WKRWriteU32(&w, [NSApp isActive] ? 1 : 0);
+        WKRChannelSend(channel, WKR_MSG_VIEW_STATE, &w, MACH_PORT_NULL, 0);
+    }
+    if (drawsBackground != _sentDrawsBackground) {
+        _sentDrawsBackground = drawsBackground;
+        WKRChannelBeginMessage(channel, &w, _viewID, 0);
+        WKRWriteU32(&w, drawsBackground ? 1 : 0);
+        WKRChannelSend(channel, WKR_MSG_VIEW_DRAWS_BACKGROUND, &w, MACH_PORT_NULL, 0);
+    }
 }
 
 - (uint32_t)_nextNavigationID
@@ -233,35 +335,19 @@ static void writeString(WKRWriter *w, NSString *string)
 
 - (void)hostViewGeometryDidChange
 {
+    [self _syncHostState];
+}
+
+- (void)_acknowledgeFrame:(uint32_t)serial surfaceID:(uint32_t)surfaceID
+{
     WKRWriter w;
-    NSRect bounds;
     WKRChannel *channel = _viewID ? WKRClientCurrentChannel() : NULL;
     if (channel == NULL) {
         return;
     }
-    bounds = [_hostView bounds];
     WKRChannelBeginMessage(channel, &w, _viewID, 0);
-    WKRWriteF64(&w, (double)bounds.size.width);
-    WKRWriteF64(&w, (double)bounds.size.height);
-    WKRWriteF64(&w, [self _backingScale]);
-    WKRChannelSend(channel, WKR_MSG_VIEW_RESIZE, &w, MACH_PORT_NULL, 0);
-}
-
-- (void)_acknowledgePendingFrame
-{
-    WKRWriter w;
-    WKRChannel *channel;
-    if (_pendingFrame == 0 || _viewID == 0) {
-        return;
-    }
-    channel = WKRClientCurrentChannel();
-    if (channel == NULL) {
-        return;
-    }
-    WKRChannelBeginMessage(channel, &w, _viewID, 0);
-    WKRWriteU32(&w, _surfaceID);
-    WKRWriteU32(&w, _pendingFrame);
-    _pendingFrame = 0;
+    WKRWriteU32(&w, surfaceID);
+    WKRWriteU32(&w, serial);
     WKRChannelSend(channel, WKR_MSG_FRAME_ACK, &w, MACH_PORT_NULL, 0);
 }
 
@@ -272,34 +358,42 @@ static void writeString(WKRWriter *w, NSString *string)
     CGDataProviderRef provider;
     CGImageRef image;
     NSRect bounds = [_hostView bounds];
+    CGFloat width, height;
     (void)rect;
 
-    if (_surface == 0) {
+    [self _syncHostState];
+    if (_shown.address == 0) {
         return;
     }
     context = (CGContextRef)[[NSGraphicsContext currentContext] graphicsPort];
     if (context == NULL) {
         return;
     }
-    provider = CGDataProviderCreateWithData(NULL, (const void *)_surface, (size_t)_surfaceStride * _surfaceHeight, NULL);
+    provider = CGDataProviderCreateWithData(NULL, (const void *)(_shown.address + _front * _shown.distance),
+                                            (size_t)_shown.stride * _shown.height, NULL);
     colorSpace = CGColorSpaceCreateDeviceRGB();
-    image = CGImageCreate(_surfaceWidth, _surfaceHeight, 8, 32, _surfaceStride, colorSpace,
+    image = CGImageCreate(_shown.width, _shown.height, 8, 32, _shown.stride, colorSpace,
                           kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little, provider, NULL, false,
                           kCGRenderingIntentDefault);
     CGColorSpaceRelease(colorSpace);
     CGDataProviderRelease(provider);
-    if (image != NULL) {
-        CGContextSaveGState(context);
-        if ([_hostView isFlipped]) {
-            // the image's first row is the top of the page
-            CGContextTranslateCTM(context, 0, bounds.size.height);
-            CGContextScaleCTM(context, 1, -1);
-        }
-        CGContextDrawImage(context, CGRectMake(0, 0, bounds.size.width, bounds.size.height), image);
-        CGContextRestoreGState(context);
-        CGImageRelease(image);
+    if (image == NULL) {
+        return;
     }
-    [self _acknowledgePendingFrame];
+    // At the frame's own size from the top left, not stretched while a resize is under way.
+    width = (CGFloat)(_shown.width / _shown.scale);
+    height = (CGFloat)(_shown.height / _shown.scale);
+    CGContextSaveGState(context);
+    if ([_hostView isFlipped]) {
+        // the image's first row is the top of the page
+        CGContextTranslateCTM(context, bounds.origin.x, bounds.origin.y + height);
+        CGContextScaleCTM(context, 1, -1);
+        CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    } else {
+        CGContextDrawImage(context, CGRectMake(bounds.origin.x, NSMaxY(bounds) - height, width, height), image);
+    }
+    CGContextRestoreGState(context);
+    CGImageRelease(image);
 }
 
 - (void)_handleSurface:(WKRMessage *)message
@@ -310,24 +404,27 @@ static void writeString(WKRWriter *w, NSString *string)
     uint32_t height = WKRReadU32(r);
     uint32_t stride = WKRReadU32(r);
     uint64_t size = WKRReadU64(r);
+    double scale = WKRReadF64(r);
+    uint64_t distance = WKRReadU64(r);
     vm_address_t address = 0;
 
-    (void)WKRReadF64(r);
-    if (r->failed || message->port == MACH_PORT_NULL || stride < (uint64_t)width * 4u
-        || size < (uint64_t)stride * height || size > (uint64_t)(vm_size_t)-1) {
+    if (r->failed || message->port == MACH_PORT_NULL || !WKRSurfaceLayoutIsValid(width, height, stride, size, distance)
+        || size > (uint64_t)(vm_size_t)-1) {
         return;
     }
     if (vm_map(mach_task_self(), &address, (vm_size_t)size, 0, VM_FLAGS_ANYWHERE, message->port, 0, FALSE,
                VM_PROT_READ, VM_PROT_READ, VM_INHERIT_NONE) != KERN_SUCCESS) {
         return;
     }
-    [self _unmapSurface];
-    _surface = address;
-    _surfaceSize = (vm_size_t)size;
-    _surfaceID = surfaceID;
-    _surfaceWidth = width;
-    _surfaceHeight = height;
-    _surfaceStride = stride;
+    unmapSurface(&_next);
+    _next.address = address;
+    _next.size = (vm_size_t)size;
+    _next.distance = (vm_size_t)distance;
+    _next.surfaceID = surfaceID;
+    _next.width = width;
+    _next.height = height;
+    _next.stride = stride;
+    _next.scale = WKRSurfaceScale(scale);
 }
 
 - (void)_handleFrameReady:(WKRMessage *)message
@@ -336,12 +433,33 @@ static void writeString(WKRWriter *w, NSString *string)
     uint32_t surfaceID = WKRReadU32(r);
     uint32_t serial = WKRReadU32(r);
     double x, y, width, height;
+    uint32_t buffer;
+    NSRect damage, bounds;
     WKRReadRect(r, &x, &y, &width, &height);
-    if (r->failed || surfaceID != _surfaceID) {
+    buffer = WKRReadU32(r);
+    if (r->failed || buffer > 1) {
         return;
     }
-    _pendingFrame = serial;
-    [_hostView setNeedsDisplayInRect:NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)width, (CGFloat)height)];
+    bounds = [_hostView bounds];
+    damage = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)width, (CGFloat)height);
+    if (_next.address != 0 && surfaceID == _next.surfaceID) {
+        unmapSurface(&_shown);
+        _shown = _next;
+        memset(&_next, 0, sizeof(_next));
+        damage = NSMakeRect(0, 0, NSWidth(bounds), NSHeight(bounds));
+    } else if (_shown.address == 0 || surfaceID != _shown.surfaceID) {
+        return;
+    }
+    _front = buffer;
+    // the damage has its origin at the top left
+    if (![_hostView isFlipped]) {
+        damage.origin.y = NSHeight(bounds) - NSMaxY(damage);
+    }
+    damage.origin.x += bounds.origin.x;
+    damage.origin.y += bounds.origin.y;
+    [_hostView setNeedsDisplayInRect:damage];
+    // From now on only the new buffer is read here: the runner may write the other one.
+    [self _acknowledgeFrame:serial surfaceID:surfaceID];
 }
 
 - (void)_handleFailure:(WKRMessage *)message navigationID:(uint32_t)navigationID
@@ -437,6 +555,10 @@ static void writeString(WKRWriter *w, NSString *string)
         break;
     }
     default:
+        if ([_owner respondsToSelector:@selector(remoteView:handleMessage:)]
+            && [(NSObject *)_owner remoteView:self handleMessage:message]) {
+            break;
+        }
         if (channel != NULL) {
             WKRChannelReplyStatus(channel, message, WKR_STATUS_UNSUPPORTED);
         }
@@ -450,8 +572,13 @@ static void writeString(WKRWriter *w, NSString *string)
         WKRClientUnregisterView(_viewID);
         _viewID = 0;
     }
-    [self _unmapSurface];
+    [self _stopStateTimer];
+    [self _unmapSurfaces];
     [_hostView setNeedsDisplay:YES];
+}
+
+- (void)tellOwnerOfDisconnect
+{
     [_owner remoteViewDidDisconnect:self];
 }
 
@@ -468,7 +595,8 @@ static void writeString(WKRWriter *w, NSString *string)
         }
         _viewID = 0;
     }
-    [self _unmapSurface];
+    [self _stopStateTimer];
+    [self _unmapSurfaces];
 }
 
 @end

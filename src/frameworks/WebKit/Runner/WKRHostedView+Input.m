@@ -456,13 +456,13 @@ static NSRange rangeFromReader(WKRReader *r)
     }
     switch (message->msgID) {
     case WKR_MSG_VIEW_STATE: {
-        (void)WKRReadU32(r);    // visibility: rendering's concern
+        (void)WKRReadU32(r);    // visibility: the base class's (frame rate)
         uint32_t key = WKRReadU32(r);
         if (!r->failed) {
             WKRPrepareWindow(webView.window);
             WKRSetWindowKey(webView.window, key != 0);
         }
-        return YES;
+        return NO;              // the base class still handles the message
     }
     case WKR_MSG_INPUT_MOUSE: {
         WKRMouseInput mouse;

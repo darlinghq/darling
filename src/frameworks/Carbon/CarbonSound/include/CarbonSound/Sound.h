@@ -940,6 +940,8 @@ OSErr SPBGetIndexedDevice(short count, Str255 deviceName, Handle* deviceIconHand
 OSErr SPBOpenDevice(ConstStr255Param deviceName, short permission, long* inRefNum);
 OSErr SPBCloseDevice(long inRefNum);
 OSErr SPBRecord(SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SPBRecordToFile(short fRefNum, SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SndRecordToFile(ModalFilterUPP filterProc, Point corner, OSType quality, short fRefNum);
 OSErr SPBPauseRecording(long inRefNum);
 OSErr SPBResumeRecording(long inRefNum);
 OSErr SPBStopRecording(long inRefNum);

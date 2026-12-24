@@ -5,6 +5,8 @@
 #import "WKStubForwarding.h"
 #import "proxy/WKRRemoteView.h"
 #import "proxy/WKRInput.h"
+#import "proxy/WKRLegacyDelegates.h"
+#include "WKRLegacyWire.h"
 
 NSString *WebElementImageKey = @"WebElementImage";
 NSString *WebElementImageURLKey = @"WebElementImageURL";
@@ -38,45 +40,28 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (NSString *)identifier;
 @end
 
-// WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
-// legacy (fragile) Objective-C ABI of the i386 slice an @implementation cannot add instance variables.
-// It is also the owner of the view in the WebKit runner, when there is one.
-@interface WebViewPrivate : NSObject <WKRRemoteViewOwner> {
-@public
-    WebView *webView;             // not retained: it owns this object
-    NSString *preferencesIdentifier;
-    WebPreferences *preferences;
-    BOOL drawsBackground;
-    BOOL shouldCloseWithWindow;
-    id frameLoadDelegate;
-    id policyDelegate;
-    id UIDelegate;
-
-    NSString *frameName;
-    NSString *groupName;
-    WebFrame *mainFrame;
-    WKRRemoteView *remote;        // created by the first load, if a runner is installed
-    NSString *mainFrameURL;       // of the committed page
-    NSString *mainFrameTitle;
-    uint32_t loadingNavigation;   // the navigation in progress, or 0
-    BOOL loading;
-    BOOL canGoBack;
-    BOOL canGoForward;
-}
-@end
-
 @implementation WebViewPrivate
 - (instancetype)init {
     self = [super init];
     if (self != nil) {
         drawsBackground = YES;
+        textSizeMultiplier = 1.0f;
     }
     return self;
 }
 
 - (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     [remote invalidate];
     [remote release];
+    [customUserAgent release];
+    [applicationNameForUserAgent release];
+    [customTextEncodingName release];
+    [backForwardList release];
+    [[frames allValues] makeObjectsPerformSelector:@selector(_detachFromWebView)];
+    [frames release];
+    [resources release];
+    [historyItems release];
     [mainFrame _detachFromWebView];
     [mainFrame release];
     [frameName release];
@@ -114,6 +99,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     (void)view;
     (void)URL;
     loadingNavigation = navigationID;
+    estimatedProgress = 0;
     [self _setLoading:YES];
     [self _tellDelegate:@selector(webView:didStartProvisionalLoadForFrame:) object:[webView mainFrame]];
 }
@@ -126,6 +112,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     mainFrameURL = [URL copy];
     [mainFrameTitle release];
     mainFrameTitle = nil;
+    [[webView mainFrame] _commitDataSource];
     [self _tellDelegate:@selector(webView:didCommitLoadForFrame:) object:[webView mainFrame]];
 }
 
@@ -134,7 +121,9 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     if (navigationID == loadingNavigation) {
         loadingNavigation = 0;
     }
+    estimatedProgress = 1;
     [self _setLoading:NO];
+    [[[webView mainFrame] dataSource] _setLoading:NO];
     [self _tellDelegate:@selector(webView:didFinishLoadForFrame:) object:[webView mainFrame]];
 }
 
@@ -144,6 +133,11 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
         loadingNavigation = 0;
     }
     [self _setLoading:NO];
+    if (provisional) {
+        [[webView mainFrame] _endProvisionalDataSource];
+    } else {
+        [[[webView mainFrame] dataSource] _setLoading:NO];
+    }
     [self _tellDelegate:(provisional ? @selector(webView:didFailProvisionalLoadWithError:forFrame:) : @selector(webView:didFailLoadWithError:forFrame:))
                  object:error object:[webView mainFrame]];
 }
@@ -152,6 +146,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     (void)view;
     [mainFrameTitle release];
     mainFrameTitle = [title copy];
+    [[[webView mainFrame] dataSource] _setTitle:title];
     [self _tellDelegate:@selector(webView:didReceiveTitle:forFrame:) object:title object:[webView mainFrame]];
 }
 
@@ -166,6 +161,16 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     (void)view;
     canGoBack = NO;
     canGoForward = NO;
+    // the runner's frames, history and resources are gone with it
+    syncedViewID = 0;
+    [backForwardList _setItems:[NSArray array] currentIndex:-1];
+    [resources removeAllObjects];
+    [historyItems release];
+    historyItems = nil;
+    [[webView mainFrame] _endProvisionalDataSource];
+    [[webView mainFrame] _removeAllChildren];
+    [[frames allValues] makeObjectsPerformSelector:@selector(_detachFromWebView)];
+    [frames removeAllObjects];
     if (loading) {
         NSDictionary *userInfo = [NSDictionary dictionaryWithObject:@"The page could not be loaded because the web content process ended."
                                                              forKey:NSLocalizedDescriptionKey];
@@ -184,6 +189,8 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
         if (_private == nil) {
             _private = [[WebViewPrivate alloc] init];
             _private->webView = self;
+            [[NSNotificationCenter defaultCenter] addObserver:_private selector:@selector(_preferencesChanged:)
+                                                         name:@"WebPreferencesChangedNotification" object:nil];
         }
     }
     return _private;
@@ -239,6 +246,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     } else {
         [self webViewState]->preferences = nil;
     }
+    [[self webViewState] _syncSettings];
 }
 
 - (WebPreferences *)preferences {
@@ -256,22 +264,36 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     NSString *identCopy = [[[self webViewState]->preferences identifier] copy];
     [[self webViewState]->preferencesIdentifier release];
     [self webViewState]->preferencesIdentifier = identCopy;
+    [[self webViewState] _syncSettings];
 }
 
 - (BOOL)drawsBackground { return [self webViewState]->drawsBackground; }
-- (void)setDrawsBackground:(BOOL)flag { [self webViewState]->drawsBackground = flag; }
+- (void)setDrawsBackground:(BOOL)flag {
+    [self webViewState]->drawsBackground = flag;
+    [[self webViewState] _syncSettings];
+    [self setNeedsDisplay:YES];
+}
 
 - (BOOL)shouldCloseWithWindow { return [self webViewState]->shouldCloseWithWindow; }
 - (void)setShouldCloseWithWindow:(BOOL)flag { [self webViewState]->shouldCloseWithWindow = flag; }
 
 - (id)frameLoadDelegate { return [self webViewState]->frameLoadDelegate; }
-- (void)setFrameLoadDelegate:(id)delegate { [self webViewState]->frameLoadDelegate = delegate; }
+- (void)setFrameLoadDelegate:(id)delegate {
+    [self webViewState]->frameLoadDelegate = delegate;
+    [[self webViewState] _syncSettings];
+}
 
 - (id)policyDelegate { return [self webViewState]->policyDelegate; }
-- (void)setPolicyDelegate:(id)delegate { [self webViewState]->policyDelegate = delegate; }
+- (void)setPolicyDelegate:(id)delegate {
+    [self webViewState]->policyDelegate = delegate;
+    [[self webViewState] _syncSettings];
+}
 
 - (id)UIDelegate { return [self webViewState]->UIDelegate; }
-- (void)setUIDelegate:(id)delegate { [self webViewState]->UIDelegate = delegate; }
+- (void)setUIDelegate:(id)delegate {
+    [self webViewState]->UIDelegate = delegate;
+    [[self webViewState] _syncSettings];
+}
 
 - (BOOL)isFlipped {
     return YES;
@@ -282,7 +304,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (WebFrame *)mainFrame {
     WebViewPrivate *state = [self webViewState];
     if (state->mainFrame == nil) {
-        state->mainFrame = [[WebFrame alloc] _initWithWebView:self name:state->frameName];
+        state->mainFrame = [[WebFrame alloc] _initWithWebView:self name:state->frameName frameID:WKR_MAIN_FRAME_ID];
     }
     return state->mainFrame;
 }
@@ -297,20 +319,37 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     return state->remote;
 }
 
-- (void)_loadURLString:(NSString *)URLString {
-    [[self _remoteView] loadURLString:URLString];
+- (void)_loadRequest:(NSURLRequest *)request inFrame:(WebFrame *)frame {
+    WKRRemoteView *remote = [self _remoteView];
+    if ([request URL] == nil || [[self webViewState] _prepareRemoteView] == 0) {
+        return;
+    }
+    [remote legacyLoadRequest:request inFrame:[frame _frameID]];
 }
 
-- (void)_loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName baseURL:(NSURL *)baseURL {
-    [[self _remoteView] loadData:data MIMEType:MIMEType encodingName:encodingName baseURL:baseURL];
+- (void)_loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName
+          baseURL:(NSURL *)baseURL inFrame:(WebFrame *)frame {
+    WKRRemoteView *remote = [self _remoteView];
+    if ([[self webViewState] _prepareRemoteView] == 0) {
+        return;
+    }
+    if ([frame _frameID] == WKR_MAIN_FRAME_ID) {
+        [remote loadData:data MIMEType:MIMEType encodingName:encodingName baseURL:baseURL];
+    } else {
+        [remote legacyLoadData:data MIMEType:MIMEType encodingName:encodingName baseURL:baseURL inFrame:[frame _frameID]];
+    }
 }
 
-- (void)_stopLoading {
-    [[self webViewState]->remote stopLoading];
-}
-
-- (void)_reloadFromOrigin:(BOOL)fromOrigin {
-    [[self webViewState]->remote reloadFromOrigin:fromOrigin];
+- (void)_frame:(WebFrame *)frame performAction:(uint32_t)action {
+    if ([frame _frameID] == WKR_MAIN_FRAME_ID) {
+        if (action == WKR_FRAME_ACTION_STOP) {
+            [[self webViewState]->remote stopLoading];
+        } else {
+            [[self webViewState]->remote reloadFromOrigin:(action == WKR_FRAME_ACTION_RELOAD_FROM_ORIGIN)];
+        }
+    } else {
+        [[self webViewState]->remote legacyPerformAction:action inFrame:[frame _frameID]];
+    }
 }
 
 - (NSString *)mainFrameURL {
@@ -318,7 +357,10 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 }
 
 - (void)setMainFrameURL:(NSString *)URLString {
-    [self _loadURLString:URLString];
+    NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
+    if (URL != nil) {
+        [[self mainFrame] loadRequest:[NSURLRequest requestWithURL:URL]];
+    }
 }
 
 - (NSString *)mainFrameTitle {
@@ -358,17 +400,17 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 
 - (IBAction)stopLoading:(id)sender {
     (void)sender;
-    [self _stopLoading];
+    [[self mainFrame] stopLoading];
 }
 
 - (IBAction)reload:(id)sender {
     (void)sender;
-    [self _reloadFromOrigin:NO];
+    [[self mainFrame] reload];
 }
 
 - (IBAction)reloadFromOrigin:(id)sender {
     (void)sender;
-    [self _reloadFromOrigin:YES];
+    [[self mainFrame] reloadFromOrigin];
 }
 
 - (IBAction)goBack:(id)sender {
@@ -379,6 +421,113 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (IBAction)goForward:(id)sender {
     (void)sender;
     [self goForward];
+}
+
+#pragma mark - Delegates and settings
+
+- (id)resourceLoadDelegate { return [self webViewState]->resourceLoadDelegate; }
+- (void)setResourceLoadDelegate:(id)delegate {
+    [self webViewState]->resourceLoadDelegate = delegate;
+    [[self webViewState] _syncSettings];
+}
+
+// Downloads stay in the runner; the delegate is only kept.
+- (id)downloadDelegate { return [self webViewState]->downloadDelegate; }
+- (void)setDownloadDelegate:(id)delegate { [self webViewState]->downloadDelegate = delegate; }
+
+- (NSString *)groupName { return [[[self webViewState]->groupName retain] autorelease]; }
+- (void)setGroupName:(NSString *)name {
+    // told to the runner when its view is made
+    NSString *copy = [name copy];
+    [[self webViewState]->groupName release];
+    [self webViewState]->groupName = copy;
+}
+
+- (NSString *)customUserAgent { return [[[self webViewState]->customUserAgent retain] autorelease]; }
+- (void)setCustomUserAgent:(NSString *)string {
+    NSString *copy = [string copy];
+    [[self webViewState]->customUserAgent release];
+    [self webViewState]->customUserAgent = copy;
+    [[self webViewState] _syncSettings];
+}
+
+- (NSString *)applicationNameForUserAgent { return [[[self webViewState]->applicationNameForUserAgent retain] autorelease]; }
+- (void)setApplicationNameForUserAgent:(NSString *)name {
+    NSString *copy = [name copy];
+    [[self webViewState]->applicationNameForUserAgent release];
+    [self webViewState]->applicationNameForUserAgent = copy;
+    [[self webViewState] _syncSettings];
+}
+
+- (NSString *)customTextEncodingName { return [[[self webViewState]->customTextEncodingName retain] autorelease]; }
+- (void)setCustomTextEncodingName:(NSString *)name {
+    NSString *copy = [name copy];
+    [[self webViewState]->customTextEncodingName release];
+    [self webViewState]->customTextEncodingName = copy;
+    [[self webViewState] _syncSettings];
+}
+
+- (float)textSizeMultiplier { return [self webViewState]->textSizeMultiplier; }
+- (void)setTextSizeMultiplier:(float)multiplier {
+    [self webViewState]->textSizeMultiplier = multiplier;
+    [[self webViewState] _syncSettings];
+}
+
+- (BOOL)isEditable { return [self webViewState]->editable; }
+- (void)setEditable:(BOOL)flag {
+    [self webViewState]->editable = flag;
+    [[self webViewState] _syncSettings];
+}
+
+// The runner's WebKit builds the user agent; this starts the runner if needed.
+- (NSString *)userAgentForURL:(NSURL *)URL {
+    if ([self webViewState]->customUserAgent != nil) {
+        return [self customUserAgent];
+    }
+    [self _remoteView];
+    if ([[self webViewState] _prepareRemoteView] == 0) {
+        return @"";
+    }
+    return [[self webViewState]->remote legacyUserAgentForURL:URL];
+}
+
+- (double)estimatedProgress { return [self webViewState]->estimatedProgress; }
+
+- (WebBackForwardList *)backForwardList {
+    WebViewPrivate *state = [self webViewState];
+    if (state->maintainsNoBackForwardList) {
+        return nil;
+    }
+    if (state->backForwardList == nil) {
+        state->backForwardList = [[WebBackForwardList alloc] init];
+        [state->backForwardList _setWebView:self];
+    }
+    return state->backForwardList;
+}
+
+// Only hides the list; the runner keeps its history.
+- (void)setMaintainsBackForwardList:(BOOL)flag { [self webViewState]->maintainsNoBackForwardList = !flag; }
+
+- (BOOL)goToBackForwardItem:(WebHistoryItem *)item {
+    NSInteger offset = [[self backForwardList] _offsetOfItem:item];
+    if (offset == 0) {
+        return NO;
+    }
+    return [[self webViewState]->remote goBy:(int)offset] != 0;
+}
+
+- (void)close {
+    WebViewPrivate *state = [self webViewState];
+    [state->remote invalidate];
+    [state->remote release];
+    state->remote = nil;
+    state->syncedViewID = 0;
+    state->frameLoadDelegate = nil;
+    state->policyDelegate = nil;
+    state->UIDelegate = nil;
+    state->resourceLoadDelegate = nil;
+    state->downloadDelegate = nil;
+    [self setNeedsDisplay:YES];
 }
 
 #pragma mark - Display

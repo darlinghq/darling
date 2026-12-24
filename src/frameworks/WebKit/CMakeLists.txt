@@ -207,6 +207,12 @@ add_framework(WebKit
         src/proxy/WKRRemoteView.m
         src/proxy/WKRInput.m
         RunnerProtocol/WKRInputWire.c
+        src/proxy/WKRLegacyCoding.m
+        src/proxy/WKRLegacyDelegates.m
+        src/proxy/WKRWebViewBackend.m
+        src/proxy/WKRWebViewValue.m
+        RunnerProtocol/WKRLegacyWire.c
+        RunnerProtocol/WKRModern.c
         RunnerProtocol/WKRChannel.c
         RunnerProtocol/WKRWire.c
 
@@ -241,7 +247,9 @@ target_include_directories(${WEBKIT_STUB_TARGET} PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/RunnerProtocol"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/proxy")
 
-# The web view classes are written with ARC.
+# The web view classes are written with ARC in the 64-bit slices. Their 32-bit branches use manual
+# reference counting.
+darling_xarch_flags(webkit_arc ARCHS ${DARLING_ARCHS_64BIT} OPTIONS -fobjc-arc)
 set_source_files_properties(
     src/WKNavigation.m
     src/WKPreferences.m
@@ -252,5 +260,5 @@ set_source_files_properties(
     src/WKWebView.m
     src/WKWebViewConfiguration.m
     src/WKWebsiteDataStore.m
-    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
+    PROPERTIES COMPILE_FLAGS "${webkit_arc}"
 )
