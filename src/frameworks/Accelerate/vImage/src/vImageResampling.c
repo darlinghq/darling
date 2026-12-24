@@ -3,6 +3,7 @@
  */
 
 #include <Accelerate/vImage.h>
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -113,7 +114,9 @@ static void line_positions(const Kernel *kernel, double origin, double inverse, 
         count -= far;
         origin += (double)far * inverse;
     }
-    const double start = floor(fmin(fmax(origin - kernel->offset, -limit), limit) * one), step = floor(inverse * one);
+    // Where a phase is cut off, a start that lies on one must not fall below it (seen in the rotations by 180 degrees).
+    const double start = floor(fmin(fmax(origin - kernel->offset, -limit), limit) * one + (half ? 0 : 0.5));
+    const double step = floor(inverse * one);
     size_t inside = 0;
     if (start < (double)end * one)
         inside = step < 1 ? count : (size_t)fmin((double)count, floor(((double)end * one - start) / step) + 1);
@@ -238,3 +241,100 @@ SHEARS(D, double, CbCr16U, const Pixel_16U16U, backColor, SAMPLE_16U, 2, 4)
 SHEARS(D, double, ARGB16U, const Pixel_ARGB_16U, backColor, SAMPLE_16U, 4, 8)
 SHEARS(D, double, CbCr16S, const Pixel_16S16S, backColor, SAMPLE_16S, 2, 4)
 SHEARS(D, double, ARGB16S, const Pixel_ARGB_16S, backColor, SAMPLE_16S, 4, 8)
+
+// Rows of the image turned by quarter turns, seen in the source.
+static Lines turned_rows(const vImage_Buffer *src, size_t bytes, int quarters) {
+    const ptrdiff_t row = (ptrdiff_t)src->rowBytes, pixel = (ptrdiff_t)bytes;
+    uint8_t *data = src->data;
+    if (quarters == 1 || quarters == 2)
+        data += (ptrdiff_t)(src->width - 1) * pixel;
+    if (quarters == 2 || quarters == 3)
+        data += (ptrdiff_t)(src->height - 1) * row;
+    switch (quarters) {
+    case 0: return (Lines){ data, pixel, row };
+    case 1: return (Lines){ data, row, -pixel };
+    case 2: return (Lines){ data, -pixel, -row };
+    default: return (Lines){ data, -row, pixel };
+    }
+}
+
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probes G-XM76 and G-XM78).
+// A rotation is the nearest number of quarter turns, then three shears by the rest of the angle: across, down, across.
+// The image between the passes is one column wider than the sheared source, rounded down, so the result lies up to
+// half a pixel off the centre, except for an angle of 0. The rest of the angle, and for ARGBFFFF the translation
+// down, are floats. The formats other than the half ones ignore unknown flags.
+// Our choice: angles that are not finite and sides above MAX_SIDE are refused, and the half formats, whose arguments
+// were not observed, refuse unknown flags as their shears do.
+static vImage_Error rotate(const vImage_Buffer *src, const vImage_Buffer *dest, void *temp, float angle,
+                           const void *background, vImage_Flags flags, PixelFormat format) {
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
+    if (!dest->width || !dest->height)
+        return kvImageNoError;
+    if (format.type == SAMPLE_16F && (flags & ~(vImage_Flags)(HALF_FLAGS | kvImageLeaveAlphaUnchanged)))
+        return kvImageUnknownFlagsBit;
+    if (src->width > MAX_SIDE || src->height > MAX_SIDE || dest->width > MAX_SIDE || dest->height > MAX_SIDE)
+        return kvImageInvalidParameter;
+    if (!isfinite(angle))
+        return kvImageInvalidParameter;
+
+    const double turns = floor((double)angle / M_PI_2 + 0.5), rest = (double)(float)((double)angle - turns * M_PI_2);
+    const int quarters = (int)(turns - 4 * floor(turns / 4));
+    const double across = -tan(rest / 2), down = sin(rest);
+    const size_t width = quarters & 1 ? src->height : src->width, height = quarters & 1 ? src->width : src->height;
+    const double sheared = (double)width + (double)height * fabs(across);
+    if (!(sheared < (double)MAX_SIDE)) // the rest of a huge angle is no angle any more
+        return kvImageInvalidParameter;
+    const size_t columns = fabsf(angle) < FLT_MIN && width ? width : (size_t)sheared + 1;
+    const size_t rows = height + dest->height;
+    if (columns > PTRDIFF_MAX / format.bytes / rows)
+        return kvImageMemoryAllocationError;
+    const size_t rowBytes = columns * format.bytes;
+    if (flags & kvImageGetTempBufferSize)
+        return (vImage_Error)(rows * rowBytes);
+    if ((!src->data && width && height) || !dest->data)
+        return kvImageNullPointerArgument;
+
+    double translate = ((double)height - (double)dest->height - down * sheared) / 2;
+    if (format.type == SAMPLE_F && format.channels == 4)
+        translate = (double)(float)translate;
+    ResamplingFilter filter = vImageNewResamplingFilter(1, flags & kvImageHighQualityResampling);
+    uint8_t *memory = temp ? temp : malloc(rows * rowBytes);
+    vImage_Error error = kvImageMemoryAllocationError;
+    if (filter && memory) {
+        const vImage_Buffer first = { memory, height, columns, rowBytes };
+        const vImage_Buffer second = { memory + height * rowBytes, dest->height, columns, rowBytes };
+        error = shear_lines(turned_rows(src, format.bytes, quarters), width, 0, &first,
+                            across < 0 ? (double)height * -across : 0, across, filter, background, flags, format,
+                            false);
+        if (error == kvImageNoError)
+            error = shear_lines(image_lines(first.data, rowBytes, format.bytes, true), height, 0, &second, translate,
+                                down, filter, background, flags, format, true);
+        if (error == kvImageNoError)
+            error = shear_lines(image_lines(second.data, rowBytes, format.bytes, false), columns, 0, dest,
+                                ((double)dest->width - (double)columns - across * (double)dest->height) / 2, across,
+                                filter, background, flags, format, false);
+    }
+    vImageDestroyResamplingFilter(filter);
+    if (!temp)
+        free(memory);
+    return error;
+}
+
+#define ROTATE(name, Back, pixel, ...) \
+    vImage_Error vImageRotate_##name(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, \
+        float angleInRadians, Back backColor, vImage_Flags flags) { \
+        return rotate(src, dest, tempBuffer, angleInRadians, pixel, flags, (PixelFormat){ __VA_ARGS__ }); \
+    }
+
+ROTATE(PlanarF, Pixel_F, &backColor, SAMPLE_F, 1, 4)
+ROTATE(ARGBFFFF, const Pixel_FFFF, backColor, SAMPLE_F, 4, 16)
+ROTATE(Planar8, Pixel_8, &backColor, SAMPLE_8, 1, 1)
+ROTATE(ARGB8888, const Pixel_8888, backColor, SAMPLE_8, 4, 4)
+ROTATE(Planar16F, Pixel_16F, &backColor, SAMPLE_16F, 1, 2)
+ROTATE(CbCr16F, const Pixel_16F16F, backColor, SAMPLE_16F, 2, 4)
+ROTATE(ARGB16F, const Pixel_ARGB_16F, backColor, SAMPLE_16F, 4, 8)
+ROTATE(ARGB16U, const Pixel_ARGB_16U, backColor, SAMPLE_16U, 4, 8)
+ROTATE(ARGB16S, const Pixel_ARGB_16S, backColor, SAMPLE_16S, 4, 8)
