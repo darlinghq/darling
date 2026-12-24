@@ -12,11 +12,14 @@
 # Left out: what is in the module cache (swiftc's own products, which it makes again from the files listed) and files
 # that do not exist, which would make ninja run the command every time.
 
+cmake_policy(SET CMP0057 NEW) # IN_LIST
 string(REPLACE "|" ";" inputs "${INPUTS}")
 
 set(deps)
+set(seen)
 foreach(file IN LISTS inputs)
-	file(STRINGS "${file}" lines)
+	file(READ "${file}" content)
+	string(REPLACE "\n" ";" lines "${content}")
 	foreach(line IN LISTS lines)
 		string(FIND "${line}" " : " colon)
 		if (colon LESS 0)
@@ -24,6 +27,13 @@ foreach(file IN LISTS inputs)
 		endif()
 		math(EXPR colon "${colon} + 3")
 		string(SUBSTRING "${line}" ${colon} -1 line)
+		# The files of a batch build list the same inputs, hundreds of thousands of bytes each: split each
+		# different list only once.
+		string(MD5 hash "${line}")
+		if (hash IN_LIST seen)
+			continue()
+		endif()
+		list(APPEND seen ${hash})
 		# A space in a path is written as "\ ".
 		string(ASCII 1 space)
 		string(REPLACE "\\ " "${space}" line "${line}")
@@ -46,3 +56,5 @@ endforeach()
 
 string(REPLACE " " "\\ " target "${TARGET}")
 file(WRITE "${DEPFILE}" "${target}:${rule}\n")
+# In a module with many sources they take hundreds of megabytes, and nothing else reads them.
+file(REMOVE ${inputs})
