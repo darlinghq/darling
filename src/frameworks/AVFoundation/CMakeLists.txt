@@ -339,6 +339,7 @@ add_framework(AVFoundation
         src/AVCaptureOperationDescriptorQueue.m
         src/AVCaptureOutputInternal.m
         src/AVCaptureOutput.m
+        src/AVCaptureMetadataOutput.m
         src/AVCaptureScreenInputInternal.m
         src/AVCaptureScreenInput.m
         src/AVCaptureSessionInternal.m
