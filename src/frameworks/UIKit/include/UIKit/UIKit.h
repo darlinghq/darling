@@ -167,6 +167,8 @@
 #import <UIKit/UIViewLayoutRegion.h>
 #import <UIKit/UIDocument.h>
 #import <UIKit/UIDocumentPicker.h>
+#import <UIKit/UIPrinting.h>
+#import <UIKit/UIGraphicsPDFRenderer.h>
 #import <UIKit/UIImagePickerController.h>
 #import <UIKit/UIPickerControllers.h>
 #import <UIKit/UISearchController.h>
