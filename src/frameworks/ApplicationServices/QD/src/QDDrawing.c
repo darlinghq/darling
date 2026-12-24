@@ -959,6 +959,60 @@ void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c)
 		store(p, a, shift, c);
 }
 
+// The pixels of a rectangle that the clip lets through, or with a mask those of them whose byte in it is 128 or more, all in one
+// color: what QDPortPlot does pixel by pixel, with the clip and the pixel value of the color worked out once. The mask's byte of
+// the pixel at column i and row j is mask[j * rowStride + i * pixelStride]. A region is asked about each pixel only when it is
+// not a rectangle.
+void QDPortPlotArea(struct QDPort *p, int left, int top, int width, int height, const uint8_t *mask, int pixelStride,
+		int rowStride, RGBColor c)
+{
+	const Rect *b = &p->pixMap.bounds;
+	int x0 = left > b->left ? left : b->left, x1 = left + width < b->right ? left + width : b->right;
+	int y0 = top > b->top ? top : b->top, y1 = top + height < b->bottom ? top + height : b->bottom;
+	RgnHandle regions[2] = { p->visRgn, p->clipRgn };
+	RgnHandle shaped[2] = { NULL, NULL };
+	for (int i = 0; i < 2; i++) {
+		if (!regions[i])
+			continue;
+		Rect r;
+		if (i == 1 && p->clipIsRect)
+			r = p->clipRect;
+		else {
+			GetRegionBounds(regions[i], &r);
+			if (!IsRegionRectangular(regions[i]))
+				shaped[i] = regions[i];
+		}
+		if (r.left > x0) x0 = r.left;
+		if (r.right < x1) x1 = r.right;
+		if (r.top > y0) y0 = r.top;
+		if (r.bottom < y1) y1 = r.bottom;
+	}
+	p->changed = true;
+	if (x0 >= x1 || y0 >= y1)
+		return;
+	int depth = p->pixMap.pixelSize, bytes = depth < 8 ? 1 : depth / 8;
+	uint8_t value[4] = { 0, 0, 0, 0 };
+	store(p, value, 0, c);
+	unsigned bits = depth < 8 ? (1u << depth) - 1 : 0;
+	for (int y = y0; y < y1; y++) {
+		for (int x = x0; x < x1; x++) {
+			if (mask && mask[(y - top) * rowStride + (x - left) * pixelStride] < 128)
+				continue;
+			Point pt = { (short) y, (short) x };
+			if ((shaped[0] && !PtInRgn(pt, shaped[0])) || (shaped[1] && !PtInRgn(pt, shaped[1])))
+				continue;
+			int shift;
+			uint8_t *a = pixel_at(p, x, y, &shift);
+			if (!a)
+				continue;
+			if (depth < 8)
+				*a = (uint8_t) ((*a & ~(bits << shift)) | ((value[0] & bits) << shift));
+			else
+				memcpy(a, value, (size_t) bytes);
+		}
+	}
+}
+
 void QDPortInvert(struct QDPort *p, int x, int y)
 {
 	int shift;

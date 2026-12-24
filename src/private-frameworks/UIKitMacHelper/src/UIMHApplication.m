@@ -19,6 +19,7 @@
 
 #import <UIKitMacHelper/UIKitMacHelper.h>
 #import <AppKit/AppKit.h>
+#import "UIMHMenuPrivate.h"
 
 /* The AppKit delegate of a UIKit process: it passes the native lifecycle on to
  * UIKitCore's client and never lets AppKit's own policies (such as quitting
@@ -67,6 +68,46 @@
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
 	return NSTerminateNow;
+}
+
+- (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls
+{
+	[_client applicationOpenURLs:urls];
+}
+
+- (NSMenu *)applicationDockMenu:(NSApplication *)sender
+{
+	if (![_client respondsToSelector:@selector(applicationDockMenuItems)])
+		return nil;
+	NSArray<UIMHMenuItem *> *items = [_client applicationDockMenuItems];
+	return [items count] > 0 ? UIMHCreateMenu(@"", items) : nil;
+}
+
+- (BOOL)application:(NSApplication *)application willContinueUserActivityWithType:(NSString *)type
+{
+	if (![_client respondsToSelector:@selector(applicationWillContinueUserActivityWithType:)])
+		return NO;
+	[_client applicationWillContinueUserActivityWithType:type];
+	return YES;
+}
+
+- (BOOL)application:(NSApplication *)application continueUserActivity:(NSUserActivity *)activity
+ restorationHandler:(void (^)(NSArray *restorableObjects))restorationHandler
+{
+	return [_client respondsToSelector:@selector(applicationContinueUserActivity:)]
+	       && [_client applicationContinueUserActivity:activity];
+}
+
+- (void)application:(NSApplication *)application didFailToContinueUserActivityWithType:(NSString *)type error:(NSError *)error
+{
+	if ([_client respondsToSelector:@selector(applicationDidFailToContinueUserActivityWithType:error:)])
+		[_client applicationDidFailToContinueUserActivityWithType:type error:error];
+}
+
+- (void)application:(NSApplication *)application didUpdateUserActivity:(NSUserActivity *)activity
+{
+	if ([_client respondsToSelector:@selector(applicationDidUpdateUserActivity:)])
+		[_client applicationDidUpdateUserActivity:activity];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible

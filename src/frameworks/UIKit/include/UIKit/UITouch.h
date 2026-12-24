@@ -65,6 +65,20 @@ typedef NS_ENUM(NSInteger, UITouchType) {
 
 @end
 
+typedef NS_ENUM(NSInteger, UIForceTouchCapability) {
+	UIForceTouchCapabilityUnknown = 0,
+	UIForceTouchCapabilityUnavailable = 1,
+	UIForceTouchCapabilityAvailable = 2,
+};
+
+typedef NS_OPTIONS(NSInteger, UITouchProperties) {
+	UITouchPropertyForce = 1,
+	UITouchPropertyAzimuth = 2,
+	UITouchPropertyAltitude = 4,
+	UITouchPropertyLocation = 1UL << 3,
+	UITouchPropertyRoll = 1UL << 4,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UITOUCH_H */

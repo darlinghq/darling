@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitPrivate.h"
+#import "UIImageExtrasPrivate.h"
 #import <ImageIO/ImageIO.h>
 
 /* Loading and drawing images.  Decoding is ImageIO's; drawing is
@@ -100,6 +100,8 @@ static CGFloat scaleFromName(NSString *path)
 	CGImageRef image = [self CGImage];
 	if (context == NULL || image == NULL)
 		return;
+	if (_UIKitDrawResizableImage(self, context, rect))
+		return;
 	/* The UIKit context is flipped; CGContextDrawImage draws upwards. */
 	CGContextSaveGState(context);
 	CGContextTranslateCTM(context, rect.origin.x, rect.origin.y + rect.size.height);
@@ -115,6 +117,8 @@ static CGFloat scaleFromName(NSString *path)
 }
 
 @end
+
+UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 
 @implementation UIImageView {
 	UIImage *_image;
@@ -140,10 +144,13 @@ static CGFloat scaleFromName(NSString *path)
 - (void)_showImage
 {
 	UIImage *shown = _highlighted && _highlightedImage != nil ? _highlightedImage : _image;
+	shown = _UIKitImageForDisplay(shown, self);
 	[[self layer] setContents:(__bridge id)[shown CGImage]];
 	[[self layer] setContentsScale:shown != nil ? [shown scale] : 1];
+	[[self layer] setContentsCenter:shown != nil ? _UIKitImageContentsCenter(shown) : CGRectMake(0, 0, 1, 1)];
 }
 
+- (void)tintColorDidChange { [super tintColorDidChange]; [self _showImage]; }
 - (UIImage *)image { return _image; }
 - (void)setImage:(UIImage *)image { _image = image; [self _showImage]; [self invalidateIntrinsicContentSize]; }
 - (UIImage *)highlightedImage { return _highlightedImage; }

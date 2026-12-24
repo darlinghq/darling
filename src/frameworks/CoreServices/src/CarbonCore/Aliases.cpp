@@ -301,7 +301,7 @@ static OSErr resolveClassicAlias(const FSRef* fromFile, const ClassicAliasBody& 
 			for (size_t i = parts.size() - (size_t)body.levelsTo; i < parts.size(); i++)
 				relative += (relative == "/" ? "" : "/") + parts[i];
 		} else if (body.levelsTo == 1 && !body.targetName.empty()) {
-			relative += (relative == "/" ? "" : "/") + body.targetName;
+			relative += (relative == "/" ? "" : "/") + bsdNameOfHFSName(body.targetName);
 		} else if (body.levelsTo != 0) {
 			return fnfErr;
 		}

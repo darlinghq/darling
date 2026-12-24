@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UINibLoadingPrivate.h"
 #import "UIKitPrivate.h"
 
 @implementation UIViewController {
@@ -27,6 +28,7 @@
 	__weak UIViewController *_parentViewController;
 	NSMutableArray<UIViewController *> *_childViewControllers;
 	BOOL _movingToParent;
+	BOOL _movingFromParent;
 }
 
 - (instancetype)init
@@ -46,13 +48,18 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-	if ((self = [super init]))
+	if ((self = [super init])) {
 		_childViewControllers = [[NSMutableArray alloc] init];
+		_nibName = [UIViewControllerNibNameFromCoder(coder) copy];
+		_nibBundle = UIViewControllerNibBundleFromCoder(coder);
+		UIViewControllerDecodeNibValues(self, coder);
+	}
 	return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+	UIViewControllerEncodeNibValues(self, coder);
 }
 
 - (NSString *)nibName { return _nibName; }
@@ -97,10 +104,13 @@
 	[self viewDidLoad];
 }
 
-/* Nib loading is not implemented: the default view is an empty view the size
- * of the main screen. */
+/* The view comes from the controller's nib (its storyboard's view nib, the
+ * nib named by nibName, or the nib named after its class); without one it
+ * is an empty view the size of the main screen. */
 - (void)loadView
 {
+	if ([self _loadViewFromNib])
+		return;
 	[self setView:[[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]]];
 }
 
@@ -120,6 +130,8 @@
 		[self viewWillAppear:animated];
 	else
 		[self viewWillDisappear:animated];
+	if (![self shouldAutomaticallyForwardAppearanceMethods])
+		return;
 	for (UIViewController *child in [_childViewControllers copy])
 		if ([[child viewIfLoaded] isDescendantOfView:_view])
 			[child _beginAppearance:appearing animated:animated];
@@ -127,10 +139,15 @@
 
 - (void)_endAppearance:(BOOL)appearing animated:(BOOL)animated
 {
-	if (appearing)
+	if (appearing) {
+		/* The view is in its window and laid out by now. */
+		[self viewIsAppearing:animated];
 		[self viewDidAppear:animated];
-	else
+	} else {
 		[self viewDidDisappear:animated];
+	}
+	if (![self shouldAutomaticallyForwardAppearanceMethods])
+		return;
 	for (UIViewController *child in [_childViewControllers copy])
 		if ([[child viewIfLoaded] isDescendantOfView:_view])
 			[child _endAppearance:appearing animated:animated];
@@ -149,9 +166,19 @@
 #pragma mark - Properties
 
 - (NSString *)title { return _title; }
-- (void)setTitle:(NSString *)title { _title = [title copy]; }
+- (void)setTitle:(NSString *)title
+{
+	_title = [title copy];
+	[self _titleChanged];
+}
 - (CGSize)preferredContentSize { return _preferredContentSize; }
-- (void)setPreferredContentSize:(CGSize)size { _preferredContentSize = size; }
+- (void)setPreferredContentSize:(CGSize)size
+{
+	if (CGSizeEqualToSize(size, _preferredContentSize))
+		return;
+	_preferredContentSize = size;
+	[_parentViewController preferredContentSizeDidChangeForChildContentContainer:self];
+}
 
 #pragma mark - Containment
 
@@ -192,6 +219,7 @@
 	UIViewController *parent = _parentViewController;
 	if (parent == nil)
 		return;
+	_movingFromParent = YES;
 	[parent->_childViewControllers removeObjectIdenticalTo:self];
 	_parentViewController = nil;
 	[self didMoveToParentViewController:nil];
@@ -202,15 +230,17 @@
 - (void)didMoveToParentViewController:(UIViewController *)parent
 {
 	_movingToParent = NO;
+	_movingFromParent = NO;
+}
+
+- (BOOL)isMovingFromParentViewController
+{
+	return _movingFromParent;
 }
 
 - (BOOL)isMovingToParentViewController
 {
 	return _movingToParent;
 }
-
-- (UIViewController *)presentedViewController { return nil; }
-- (UIViewController *)presentingViewController { return nil; }
-- (BOOL)isBeingPresented { return NO; }
 
 @end
