@@ -167,12 +167,27 @@ kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 	return KERN_SUCCESS;
 }
 
+int machsrv_serve_many(struct machsrv *s, const pid_t *pids, int count, int *statuses)
+{
+	if (!s || count < 0 || count > MACHSRV_MAX_CHILDREN || (count > 0 && (!pids || !statuses))) return -1;
+	for (int i = 0; i < count; i++) if (pids[i] <= 0) return -1;
+	int done[MACHSRV_MAX_CHILDREN] = {0};
+	int remaining = count;
+	while (remaining > 0) {
+		machsrv_step(s, 50);
+		for (int i = 0; i < count; i++) {
+			if (done[i]) continue;
+			pid_t pid = pids[i];
+			int *status = &statuses[i];
+			pid_t w = waitpid(pid, status, WNOHANG);
+			if (w == pid) { done[i] = 1; remaining--; }
+			else if (w < 0 && errno != EINTR) return -1;
+		}
+	}
+	return 0;
+}
+
 int machsrv_serve(struct machsrv *s, pid_t pid, int *status)
 {
-	for (;;) {
-		if (machsrv_step(s, 300) != MACH_RCV_TIMED_OUT) continue;
-		pid_t w = waitpid(pid, status, WNOHANG);
-		if (w == pid) return 0;
-		if (w < 0 && errno != EINTR) return -1;
-	}
+	return machsrv_serve_many(s, &pid, 1, status);
 }

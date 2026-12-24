@@ -12,6 +12,7 @@ enum { MACHSRV_NAMES = 64 /* ours, not an observed limit */, MACHSRV_ALLOW = 64,
 enum { MACHSRV_NAME_IN_USE = 1101, MACHSRV_ACTIVE = 1103, MACHSRV_NO_ROOM = 1105 };
 enum machsrv_kind { MS_SEND, MS_CHECKIN, MS_CHECKED_IN }; // a send right only / a receive right still to hand out / handed out
 enum { MACHSRV_RCV_MAX = 8192 }; // lookups with a name up to the 4096 cap fit; a larger message is dropped by the kernel
+enum { MACHSRV_MAX_CHILDREN = 16 };
 
 struct machsrv;
 // Called for a message that arrived on a port of the set other than the service port (tests serve an echo port this way).
@@ -46,4 +47,6 @@ int machsrv_spawn(struct machsrv *, char *const argv[], pid_t *pid);
 kern_return_t machsrv_step(struct machsrv *, unsigned ms);
 // Serves until pid exits; *status is its wait status. Returns 0, or -1 on a wait error.
 int machsrv_serve(struct machsrv *, pid_t pid, int *status);
+// Serves until all count children in pids[] exit; fills statuses[0..count-1]. Returns 0, or -1 on invalid args or wait error.
+int machsrv_serve_many(struct machsrv *, const pid_t *pids, int count, int *statuses);
 #endif
