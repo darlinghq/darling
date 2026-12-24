@@ -16,6 +16,8 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
+#import "UIKitCoreAppearancePrivate.h"
 #import "UIKitLayoutPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -150,6 +152,7 @@ static BOOL overridesDrawRect(Class cls)
 	CGRect old = [_layer bounds];
 	if (CGRectEqualToRect(old, bounds))
 		return;
+	_UIViewWillSetAnimatableProperty(self, @"bounds");
 	[_layer setBounds:bounds];
 	_UIViewLayoutInputsDidChange(self);
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
@@ -170,6 +173,7 @@ static BOOL overridesDrawRect(Class cls)
 {
 	if (CGPointEqualToPoint(center, [_layer position]))
 		return;
+	_UIViewWillSetAnimatableProperty(self, @"position");
 	[_layer setPosition:center];
 	_UIViewLayoutInputsDidChange(self);
 }
@@ -181,6 +185,7 @@ static BOOL overridesDrawRect(Class cls)
 
 - (void)setTransform:(CGAffineTransform)transform
 {
+	_UIViewWillSetAnimatableProperty(self, @"transform");
 	[_layer setAffineTransform:transform];
 }
 
@@ -317,6 +322,10 @@ static BOOL overridesDrawRect(Class cls)
 {
 	if ([self isFirstResponder] && [self window] == nil)
 		[self resignFirstResponder];
+	if ([self window] != nil) {
+		_UIKitApplyAppearance(self);
+		[self _traitsMayHaveChanged];
+	}
 	[self didMoveToWindow];
 	for (UIView *subview in [_subviews copy])
 		[subview _propagateDidMoveToWindow];
@@ -628,7 +637,11 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (BOOL)clipsToBounds { return [_layer masksToBounds]; }
 - (void)setClipsToBounds:(BOOL)clips { [_layer setMasksToBounds:clips]; }
 - (CGFloat)alpha { return [_layer opacity]; }
-- (void)setAlpha:(CGFloat)alpha { [_layer setOpacity:(float)alpha]; }
+- (void)setAlpha:(CGFloat)alpha
+{
+	_UIViewWillSetAnimatableProperty(self, @"opacity");
+	[_layer setOpacity:(float)alpha];
+}
 /* opaque is a drawing hint (YES by default, as observed); it is not passed to
  * the layer, whose opaque flag would make the renderer skip blending. */
 - (BOOL)isOpaque { return _opaque; }
@@ -676,7 +689,8 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 - (void)setBackgroundColor:(UIColor *)color
 {
 	_backgroundColor = [color copy];
-	[_layer setBackgroundColor:[color CGColor]];
+	_UIViewWillSetAnimatableProperty(self, @"backgroundColor");
+	[_layer setBackgroundColor:[[color resolvedColorWithTraitCollection:[self traitCollection]] CGColor]];
 }
 
 /* The tint color is inherited from the superview; the system default is a
@@ -732,6 +746,8 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	if (layer != _layer || !_drawsContent)
 		return;
 	CGRect bounds = [_layer bounds];
+	UITraitCollection *previousTraits = [UITraitCollection currentTraitCollection];
+	[UITraitCollection setCurrentTraitCollection:[self traitCollection]];
 	UIGraphicsPushContext(context);
 	CGContextSaveGState(context);
 	if (_clearsContextBeforeDrawing)
@@ -739,41 +755,13 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	[self drawRect:bounds];
 	CGContextRestoreGState(context);
 	UIGraphicsPopContext();
+	[UITraitCollection setCurrentTraitCollection:previousTraits];
 }
 
-/* A view's own property changes are not animated implicitly. */
+/* A view's property changes are animated inside animation blocks only. */
 - (id<CAAction>)actionForLayer:(CALayer *)layer forKey:(NSString *)event
 {
-	return (id<CAAction>)[NSNull null];
-}
-
-@end
-
-@implementation UIView (UIViewAnimationWithBlocks)
-
-+ (void)animateWithDuration:(NSTimeInterval)duration delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options
-                 animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	if (animations != nil)
-		animations();
-	if (completion != nil)
-		dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations completion:(void (^)(BOOL))completion
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:completion];
-}
-
-+ (void)animateWithDuration:(NSTimeInterval)duration animations:(void (^)(void))animations
-{
-	[self animateWithDuration:duration delay:0 options:0 animations:animations completion:nil];
-}
-
-+ (void)performWithoutAnimation:(void (NS_NOESCAPE ^)(void))actions
-{
-	if (actions != nil)
-		actions();
+	return _UIViewAnimationAction(self, layer, event);
 }
 
 @end

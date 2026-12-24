@@ -122,6 +122,47 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 /* The user asked to close the window; return NO to keep it. */
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window;
 - (void)hostWindowWillClose:(UIMHHostWindow *)window;
+@optional
+/* Text from the native input system (NSTextInputClient).  The host window
+ * asks first whether anything would take it. */
+- (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window;
+- (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text;
+- (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange;
+- (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
+/* A key binding or Edit menu command, named by its AppKit selector. */
+- (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
+/* The pointer left the window with no button held. */
+- (void)hostWindow:(UIMHHostWindow *)window pointerExitedAt:(CGPoint)location;
+/* A trackpad magnification (delta is a fraction) or rotation (counterclockwise
+ * degrees).  The phase is Down, Dragged, Up or Cancelled. */
+- (void)hostWindow:(UIMHHostWindow *)window transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase;
+@end
+
+/* One item of a native menu. */
+@interface UIMHMenuItem : NSObject
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, nullable) CGImageRef image;
+/* The character of the key equivalent, or empty. */
+@property (nonatomic, copy, nullable) NSString *keyEquivalent;
+@property (nonatomic) UIMHModifierFlags keyModifiers;
+@property (nonatomic, getter=isSeparator) BOOL separator;
+@property (nonatomic, getter=isDisabled) BOOL disabled;
+@property (nonatomic, getter=isHidden) BOOL hidden;
+/* 0 off, 1 on, 2 mixed. */
+@property (nonatomic) NSInteger state;
+@property (nonatomic, copy, nullable) NSArray<UIMHMenuItem *> *submenu;
+/* A standard AppKit action sent up the native responder chain ("terminate:"),
+ * used instead of the handler. */
+@property (nonatomic, copy, nullable) NSString *nativeAction;
+@property (nonatomic, copy, nullable) void (^handler)(void);
+/* Called before the menu shows, to update the item. */
+@property (nonatomic, copy, nullable) void (^validator)(UIMHMenuItem *item);
+@end
+
+@interface UIMHMenu : NSObject
+/* The titled submenus of the menu bar, in order. */
++ (void)setMainMenuItems:(NSArray<UIMHMenuItem *> *)items;
 @end
 
 /* A native window whose content is a layer tree supplied by UIKitCore.  The
@@ -142,10 +183,25 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 /* Index into +[UIMHDisplay displays] of the display showing most of the window. */
 @property (nonatomic, readonly) NSUInteger displayIndex;
 
+/* Shows a contextual menu at a point of the content and tracks it until it
+ * closes.  The chosen item's handler runs before this returns. */
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location;
+
+/* The tooltip of the whole content, or nil. */
+- (void)setToolTip:(nullable NSString *)toolTip;
+
 - (void)orderFront;
 - (void)makeKeyAndOrderFront;
 - (void)orderOut;
 - (void)close;
+@end
+
+/* Makes a Core Graphics context with a top-left origin the current AppKit
+ * drawing context as well, so that AppKit and UIFoundation drawing (strings,
+ * layout managers) reach it.  Calls must balance. */
+@interface UIMHGraphicsContext : NSObject
++ (void)pushCGContext:(CGContextRef)context;
++ (void)popCGContext;
 @end
 
 /* Window chrome and state that only some UIKit APIs need.  The toolbar is an

@@ -18,8 +18,10 @@
 */
 
 #import <UIKitMacHelper/UIKitMacHelper.h>
+#import <UIKitMacHelper/UIMHAccessibility.h>
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import "UIMHMenuPrivate.h"
 
 @implementation UIMHPointerEvent
 @end
@@ -36,7 +38,7 @@ static const CGFloat pointsPerScrollLine = 10;
 
 /* The native view that hosts the layer tree and turns AppKit input into the
  * bridge's event objects.  Flipped, so locations are top-left based. */
-@interface UIMHHostView : NSView
+@interface UIMHHostView : NSView <NSTextInputClient>
 @property (nonatomic, weak) UIMHHostWindow *owner;
 @end
 
@@ -51,11 +53,29 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	                                    | UIMHModifierAlternate | UIMHModifierCommand | UIMHModifierNumericPad));
 }
 
-@implementation UIMHHostView
+static NSString *plainString(id string)
+{
+	return [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
+}
+
+@implementation UIMHHostView {
+	NSUInteger _markedLength;
+}
 
 - (BOOL)isFlipped
 {
 	return YES;
+}
+
+/* UIKit's elements are the host view's accessibility children. */
+- (BOOL)isAccessibilityElement
+{
+	return NO;
+}
+
+- (NSArray *)accessibilityChildren
+{
+	return [UIMHAccessibility elementsForHostWindow:_owner view:self];
 }
 
 - (BOOL)acceptsFirstResponder
@@ -120,13 +140,134 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	[client hostWindow:owner keyEvent:key];
 }
 
-- (void)keyDown:(NSEvent *)event { [self sendKey:event down:YES]; }
+/* A key press goes to UIKit as a press first; when a responder takes text,
+ * the native input system then turns it into text, marked text or a command. */
+- (void)keyDown:(NSEvent *)event
+{
+	[self sendKey:event down:YES];
+	if ([self acceptsTextInput])
+		[self interpretKeyEvents:[NSArray arrayWithObject:event]];
+}
 - (void)keyUp:(NSEvent *)event { [self sendKey:event down:NO]; }
+
+#pragma mark - NSTextInputClient
+
+/* The text itself lives in UIKit's responder; only what input methods need to
+ * compose is tracked here. */
+- (BOOL)acceptsTextInput
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	return [client respondsToSelector:@selector(hostWindowAcceptsTextInput:)]
+	       && [client hostWindowAcceptsTextInput:owner];
+}
+
+- (void)insertText:(id)string replacementRange:(NSRange)replacementRange
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = 0;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner insertText:plainString(string)];
+}
+
+- (void)insertText:(id)string
+{
+	[self insertText:string replacementRange:NSMakeRange(NSNotFound, 0)];
+}
+
+- (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = [plainString(string) length];
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner setMarkedText:plainString(string) selectedRange:selectedRange];
+}
+
+- (void)unmarkText
+{
+	UIMHHostWindow *owner = _owner;
+	_markedLength = 0;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindowUnmarkText:owner];
+}
+
+- (void)doCommandBySelector:(SEL)selector
+{
+	UIMHHostWindow *owner = _owner;
+	if ([self acceptsTextInput])
+		[[owner client] hostWindow:owner performTextCommand:NSStringFromSelector(selector)];
+}
+
+- (BOOL)hasMarkedText { return _markedLength > 0; }
+- (NSRange)markedRange { return _markedLength > 0 ? NSMakeRange(0, _markedLength) : NSMakeRange(NSNotFound, 0); }
+- (NSRange)selectedRange { return NSMakeRange(_markedLength, 0); }
+- (NSArray *)validAttributesForMarkedText { return [NSArray array]; }
+- (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actual { return nil; }
+- (NSUInteger)characterIndexForPoint:(NSPoint)point { return NSNotFound; }
+
+- (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual
+{
+	return [[self window] convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 0, 0) toView:nil]];
+}
+
+/* The Edit menu. */
+- (void)copy:(id)sender { [self doCommandBySelector:@selector(copy:)]; }
+- (void)cut:(id)sender { [self doCommandBySelector:@selector(cut:)]; }
+- (void)paste:(id)sender { [self doCommandBySelector:@selector(paste:)]; }
+- (void)selectAll:(id)sender { [self doCommandBySelector:@selector(selectAll:)]; }
 
 - (void)flagsChanged:(NSEvent *)event
 {
 	UIMHHostWindow *owner = _owner;
 	[[owner client] hostWindow:owner modifierFlagsChanged:modifierFlagsOf([event modifierFlags])];
+}
+
+- (void)updateTrackingAreas
+{
+	[super updateTrackingAreas];
+	for (NSTrackingArea *area in [self trackingAreas])
+		[self removeTrackingArea:area];
+	[self addTrackingArea:[[NSTrackingArea alloc]
+		initWithRect:NSZeroRect
+		     options:NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+		       owner:self
+		    userInfo:nil]];
+}
+
+- (void)mouseEntered:(NSEvent *)event {}
+
+- (void)mouseExited:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if ([client respondsToSelector:@selector(hostWindow:pointerExitedAt:)])
+		[client hostWindow:owner
+		    pointerExitedAt:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])];
+}
+
+- (void)sendTransform:(NSEvent *)event delta:(CGFloat)delta rotation:(BOOL)rotation
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if (![client respondsToSelector:@selector(hostWindow:transformBy:rotation:at:phase:)])
+		return;
+	NSEventPhase native = [event phase];
+	UIMHPointerPhase phase = (native & NSEventPhaseBegan) ? UIMHPointerPhaseDown
+		: (native & NSEventPhaseEnded) ? UIMHPointerPhaseUp
+		: (native & NSEventPhaseCancelled) ? UIMHPointerPhaseCancelled : UIMHPointerPhaseDragged;
+	[client hostWindow:owner transformBy:delta rotation:rotation
+	                at:NSPointToCGPoint([self convertPoint:[event locationInWindow] fromView:nil])
+	             phase:phase];
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event magnification] rotation:NO];
+}
+
+- (void)rotateWithEvent:(NSEvent *)event
+{
+	[self sendTransform:event delta:[event rotation] rotation:YES];
 }
 
 - (void)scrollWheel:(NSEvent *)event
@@ -259,6 +400,17 @@ static UIMHModifierFlags modifierFlagsOf(NSEventModifierFlags flags)
 	NSScreen *screen = [_window screen];
 	NSUInteger index = screen != nil ? [[NSScreen screens] indexOfObjectIdenticalTo:screen] : NSNotFound;
 	return index == NSNotFound ? 0 : index;
+}
+
+- (void)popUpMenuItems:(NSArray<UIMHMenuItem *> *)items atLocation:(CGPoint)location
+{
+	NSMenu *menu = UIMHCreateMenu(@"", items);
+	[menu popUpMenuPositioningItem:nil atLocation:NSPointFromCGPoint(location) inView:_view];
+}
+
+- (void)setToolTip:(NSString *)toolTip
+{
+	[_view setToolTip:toolTip];
 }
 
 - (void)orderFront
