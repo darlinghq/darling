@@ -292,6 +292,10 @@ static const CGFloat barHeight = 44;
 	for (UIViewController *controller in controllers)
 		if (![old containsObject:controller])
 			[controller didMoveToParentViewController:self];
+	/* A new root view controller with a title names the navigation controller. */
+	UIViewController *root = [controllers firstObject];
+	if (root != [old firstObject] && [root title] != nil)
+		[self setTitle:[root title]];
 }
 
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated
