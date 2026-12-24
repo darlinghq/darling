@@ -29,11 +29,6 @@ typedef NSString *NSTextHighlightColorScheme NS_TYPED_EXTENSIBLE_ENUM;
 typedef NSString *NSTextHighlightStyle NS_TYPED_EXTENSIBLE_ENUM;
 
 static const NSUnderlineStyle NSUnderlineByWord = NSUnderlineStyleByWord;
-static const NSUnderlineStyle NSUnderlinePatternDash = NSUnderlineStylePatternDash;
-static const NSUnderlineStyle NSUnderlinePatternDashDot = NSUnderlineStylePatternDashDot;
-static const NSUnderlineStyle NSUnderlinePatternDashDotDot = NSUnderlineStylePatternDashDotDot;
-static const NSUnderlineStyle NSUnderlinePatternDot = NSUnderlineStylePatternDot;
-static const NSUnderlineStyle NSUnderlinePatternSolid = NSUnderlineStylePatternSolid;
 
 FOUNDATION_EXPORT NSAttributedStringDocumentAttributeKey const NSDefaultFontExcludedDocumentAttribute;
 FOUNDATION_EXPORT NSAttributedStringDocumentAttributeKey const NSPaperMarginDocumentAttribute;
