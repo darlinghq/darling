@@ -237,7 +237,7 @@ set(contract
 	"src/external/security/OSX/Security|_AuthorizationCreate _AuthorizationCopyRights _AuthorizationExecuteWithPrivileges _AuthorizationFree _AuthorizationMakeExternalForm _AuthorizationCreateFromExternalForm"
 	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName"
 	"src/frameworks/Accelerate/vecLib/vDSP/libvDSP.dylib|_vDSP_vadd _vDSP_sve _vDSP_dotpr _vDSP_create_fftsetup _vDSP_fft_zip"
-	"src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib|_cblas_sdot _cblas_sgemm"
+	"src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib|_cblas_sdot _cblas_sgemv"
 	"src/frameworks/Accelerate/vImage/vImage|_vImageConvert_Planar8toPlanarF")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")

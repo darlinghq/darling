@@ -50,9 +50,11 @@ int main(void)
 	void (*vDSP_destroy_fftsetup)(void *);
 	void (*vvsinf)(float *, const float *, const int *);
 	float (*cblas_sdot)(int, const float *, int, const float *, int);
-	void (*cblas_sgemm)(int, int, int, int, int, int, float, const float *, int, const float *, int, float, float *, int);
-	int (*sgesv_)(int *, int *, float *, int *, int *, float *, int *, int *);
+	void (*cblas_sgemv)(int, int, int, int, float, const float *, int, const float *, int, float, float *, int);
+	void (*sposv_)(const char *, const int *, const int *, float *, const int *, float *, const int *, int *);
 	long (*vImageConvert_Planar8toPlanarF)(const vImage_Buffer *, const vImage_Buffer *, float, float, uint32_t);
+	long (*vImagePremultiplyData_ARGB16U)(const vImage_Buffer *, const vImage_Buffer *, uint32_t);
+	long (*vImageConvert_ARGB8888toRGB565)(const vImage_Buffer *, const vImage_Buffer *, uint32_t);
 	void *component, *veclib, *accelerate;
 
 	component = load("/System/Library/Components/CoreAudio.component/Contents/MacOS/CoreAudio");
@@ -70,9 +72,11 @@ int main(void)
 	SYMBOL(veclib, vDSP_destroy_fftsetup);
 	SYMBOL(veclib, vvsinf);
 	SYMBOL(veclib, cblas_sdot);
-	SYMBOL(veclib, cblas_sgemm);
-	SYMBOL(veclib, sgesv_);
+	SYMBOL(veclib, cblas_sgemv);
+	SYMBOL(veclib, sposv_);
 	SYMBOL(accelerate, vImageConvert_Planar8toPlanarF);
+	SYMBOL(accelerate, vImagePremultiplyData_ARGB16U);
+	SYMBOL(accelerate, vImageConvert_ARGB8888toRGB565);
 
 	{
 		float a[5] = { 1, 2, 3, 4, 5 }, b[5] = { 10, 20, 30, 40, 50 }, c[5], sum = 0, dot = 0, max = 0;
@@ -111,18 +115,18 @@ int main(void)
 	}
 
 	{
-		// row-major 2x2 product
-		float a[4] = { 1, 2, 3, 4 }, b[4] = { 5, 6, 7, 8 }, c[4];
-		cblas_sgemm(101, 111, 111, 2, 2, 2, 1.0f, a, 2, b, 2, 0.0f, c, 2);
-		check("cblas_sgemm", c[0] == 19 && c[1] == 22 && c[2] == 43 && c[3] == 50);
+		// row-major 2x2 matrix times vector
+		float a[4] = { 1, 2, 3, 4 }, x[2] = { 5, 6 }, y[2] = { 0, 0 };
+		cblas_sgemv(101, 111, 2, 2, 1.0f, a, 2, x, 1, 0.0f, y, 1);
+		check("cblas_sgemv", y[0] == 17 && y[1] == 39);
 	}
 
 	{
-		// column-major: 2x + y = 3, x + 3y = 5 has x = 0.8, y = 1.4
+		// 2x + y = 3, x + 3y = 5 (symmetric positive definite) has x = 0.8, y = 1.4
 		float a[4] = { 2, 1, 1, 3 }, b[2] = { 3, 5 };
-		int n = 2, one = 1, pivots[2], info = -1;
-		sgesv_(&n, &one, a, &n, pivots, b, &n, &info);
-		check("sgesv_", info == 0 && fabsf(b[0] - 0.8f) < 1e-6f && fabsf(b[1] - 1.4f) < 1e-6f);
+		int n = 2, one = 1, info = -1;
+		sposv_("U", &n, &one, a, &n, b, &n, &info);
+		check("sposv_", info == 0 && fabsf(b[0] - 0.8f) < 1e-6f && fabsf(b[1] - 1.4f) < 1e-6f);
 	}
 
 	{
@@ -132,6 +136,22 @@ int main(void)
 		long error = vImageConvert_Planar8toPlanarF(&src, &dst, 255.0f, 0.0f, 0);
 		check("vImageConvert_Planar8toPlanarF", error == 0 && out[0] == 0 && fabsf(out[1] - 51) < 1e-4f
 			&& fabsf(out[2] - 102) < 1e-4f && out[3] == 255);
+	}
+
+	{
+		// the elements of 16 bit pixels are in the byte order of the host, big-endian here
+		uint16_t in[4] = { 32768, 65535, 1000, 0 }, out[4];
+		vImage_Buffer src = { in, 1, 1, 8 }, dst = { out, 1, 1, 8 };
+		long error = vImagePremultiplyData_ARGB16U(&src, &dst, 0);
+		check("vImagePremultiplyData_ARGB16U", error == 0 && out[0] == 32768 && out[1] == 32768 && out[2] == 500 && out[3] == 0);
+	}
+
+	{
+		uint8_t in[8] = { 255, 255, 0, 0, 255, 0, 0, 255 };
+		uint16_t out[2];
+		vImage_Buffer src = { in, 1, 2, 8 }, dst = { out, 1, 2, 4 };
+		long error = vImageConvert_ARGB8888toRGB565(&src, &dst, 0);
+		check("vImageConvert_ARGB8888toRGB565", error == 0 && out[0] == 0xf800 && out[1] == 0x001f);
 	}
 
 	if (failures == 0)
