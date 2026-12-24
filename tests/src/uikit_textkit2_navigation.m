@@ -63,6 +63,42 @@ enum { Character, Word, Line, Sentence, Paragraph, Container, Document };
 
 static NSTextContentStorage *storage;
 
+// The TextKit 2 observer of a text storage (macOS 12): -processEditing reports each edit to it.
+@interface NSTextStorage (TextStorageObserver)
+@property (weak) id textStorageObserver;
+@end
+
+@interface EditCounter : NSObject {
+@public
+    int edits;
+}
+@end
+@implementation EditCounter
+- (void)processEditingForTextStorage:(NSTextStorage *)textStorage edited:(NSUInteger)editMask range:(NSRange)newCharRange
+    changeInLength:(NSInteger)delta invalidatedRange:(NSRange)invalidatedCharRange
+{
+    edits++;
+}
+@end
+
+static void testTextStorageObserver(void)
+{
+    NSTextStorage *text = [[[NSTextStorage alloc] initWithString:@"abc"] autorelease];
+    expect([text textStorageObserver] == nil, "a new text storage has no observer");
+    [text replaceCharactersInRange:NSMakeRange(0, 1) withString:@"x"];
+    expect([[text string] isEqualToString:@"xbc"], "a text storage without an observer processes an edit");
+
+    EditCounter *counter = [[EditCounter alloc] init];
+    [text setTextStorageObserver:counter];
+    expect([text textStorageObserver] == counter, "the observer is kept");
+    [text replaceCharactersInRange:NSMakeRange(1, 1) withString:@"y"];
+    expect(counter->edits == 1, "the observer is told about the edit");
+    [counter release];
+    expect([text textStorageObserver] == nil, "the observer is a weak reference");
+    [text replaceCharactersInRange:NSMakeRange(2, 1) withString:@"z"];
+    expect([[text string] isEqualToString:@"xyz"], "an edit after the observer is gone");
+}
+
 static void expectSelection(NSTextSelection *selection, NSUInteger from, NSUInteger length, const char *what)
 {
     NSTextRange *range = [[selection textRanges] firstObject];
@@ -170,6 +206,9 @@ int main(void)
         expect([[[child attributedString] string] isEqualToString:@"\t1\tchild"], "marker and contents");
         NSParagraphStyle *style = [[child attributedString] attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
         expect(near([style headIndent], 72) && [[style textLists] count] == 2, "second level indent");
+    }
+    @autoreleasepool {
+        testTextStorageObserver();
     }
     if (failures == 0)
         printf("PASS\n");
