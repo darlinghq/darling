@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 6
+#define DARLING_EMU_ARM64_ABI_VERSION 7
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -62,19 +62,30 @@ struct darling_emu_arm64_memory {
 	// On mismatch, write the value observed by the compare-exchange to expected.
 	enum darling_emu_arm64_exchange (*compare_exchange)(void* context, uint64_t address,
 		void* expected, const void* replacement, size_t size);
+	// Nonzero: TPIDRRO_EL0 is the 64-bit word at this address, which the guest updates itself, instead of the
+	// state's tpidrro. The address is a host address too, and the word stays mapped while the CPU exists.
+	uint64_t tpidrro_address;
+};
+
+// Process flags.
+enum {
+	// Guest addresses are host addresses, and the host protections of guest memory allow no more than the guest
+	// protections (except that pages the guest may only execute are readable). Loads and stores go to host memory
+	// directly. An access the host refuses, including one that races with an unmap or a protection change, falls
+	// back to the memory callbacks, which decide whether it faults. Instruction fetches, exclusive and atomic
+	// accesses always use the callbacks. The caller installs its SIGSEGV and SIGBUS handlers before the first CPU
+	// exists and keeps them: the backend's handler runs first and passes on the signals that are not its own.
+	DARLING_EMU_ARM64_DIRECT_MEMORY = 1,
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
 // A process owns the reservation monitor and the list of CPU translation
 // caches. Destroy its CPUs before destroying the process.
-struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit);
+struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, uint32_t flags);
 void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process);
 struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
 	const struct darling_emu_arm64_memory* memory);
 void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
-
-// Update the kernel-owned register from a memory callback of this CPU.
-void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base);
 
 // Ask the CPU to stop at a guest instruction boundary. This may be called
 // from a host signal handler or another thread while the CPU remains alive.

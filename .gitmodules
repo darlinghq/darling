@@ -565,3 +565,4 @@
 [submodule "src/external/astc-encoder"]
 	path = src/external/astc-encoder
 	url = ../astc-encoder.git
+	branch = 5.x
