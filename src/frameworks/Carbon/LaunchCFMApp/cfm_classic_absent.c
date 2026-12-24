@@ -16,19 +16,22 @@
 #include "cfm_native.h"
 #include "cfm_toolbox.h"
 
+/* The result codes, by their names and values in CarbonCore's MacErrors.h (not included: the host tests build this file without Darling's headers;
+   check_classic_absent.c compares the results with that header) */
 enum {
-	NO_MPP_ERR = -94,      /* the AppleTalk driver (MPP) is not installed (Inside Macintosh: Networking, "Result Codes") */
-	UNIT_TBL_FULL_ERR = -29,  /* a driver cannot be installed: there is no unit table to put it in (Inside Macintosh: Devices) */
-	EDITION_MGR_INIT_ERR = -450,  /* the Edition Manager is not initialized (Inside Macintosh: Interapplication Communication, "Result Codes") */
-	PARAM_ERR = -50,
-	UNIMP_ERR = -4,         /* unimpErr: unimplemented core routine */
-	HM_HELP_MANAGER_NOT_INITED = -855,  /* the Help menu is not set up (Inside Macintosh: More Macintosh Toolbox, "Help Manager") */
-	SLOT_OOB_ERR = -300,    /* smSlotOOBErr: the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
-	Q_ERR = -1,             /* qErr: the element is not in the queue (Inside Macintosh: Operating System Utilities) */
-	OPEN_ERR = -23,         /* openErr: the driver cannot be opened (Inside Macintosh: Devices) */
-	NS_DRV_ERR = -56,       /* nsDrvErr: no such drive (Inside Macintosh: Files) */
-	ADB_FAILED = -1,        /* ADBOp's result when it cannot queue the command (Inside Macintosh: Devices, "ADB Manager") */
-	NR_NOT_FOUND_ERR = -2539  /* nrNotFoundErr: the Name Registry has no such entry or property (MacErrors.h) */
+	noMPPErr = -3102,      /* the AppleTalk driver (MPP) is not installed (Inside Macintosh: Networking, "Result Codes") */
+	unitTblFullErr = -29,  /* a driver cannot be installed: there is no unit table to put it in (Inside Macintosh: Devices) */
+	editionMgrInitErr = -450,  /* the Edition Manager is not initialized (Inside Macintosh: Interapplication Communication, "Result Codes") */
+	paramErr = -50,
+	unimpErr = -4,         /* unimplemented core routine */
+	hmHelpManagerNotInited = -855,  /* the Help menu is not set up (Inside Macintosh: More Macintosh Toolbox, "Help Manager") */
+	smSlotOOBErr = -337,   /* the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
+	smNoMoresRsrcs = -344, /* a search has no further sResource, which ends a caller's loop (the same chapter) */
+	qErr = -1,             /* the element is not in the queue (Inside Macintosh: Operating System Utilities) */
+	openErr = -23,         /* the driver cannot be opened (Inside Macintosh: Devices) */
+	nsDrvErr = -56,        /* no such drive (Inside Macintosh: Files) */
+	ADB_FAILED = -1,       /* ADBOp's result when it cannot queue the command (Inside Macintosh: Devices, "ADB Manager") */
+	nrNotFoundErr = -2539  /* the Name Registry has no such entry or property */
 };
 
 /* ---- AppleTalk Manager: there is no MPP driver, so every call that needs it fails with noMPPErr ---- */
@@ -37,7 +40,7 @@ enum {
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)NO_MPP_ERR;
+	*result = (uint32_t)(int32_t)noMPPErr;
 	return NULL;
 }
 
@@ -73,7 +76,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_set_entity)
 CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_extract)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)PARAM_ERR;
+	*result = (uint32_t)(int32_t)paramErr;
 	return NULL;
 }
 
@@ -98,7 +101,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_dctl_entry)
 CFM_TOOLBOX_ROUTINE(cfm_tb_drvr_install)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)UNIT_TBL_FULL_ERR;
+	*result = (uint32_t)(int32_t)unitTblFullErr;
 	return NULL;
 }
 
@@ -123,7 +126,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount)
 CFM_TOOLBOX_ROUTINE(cfm_tb_init_edition_pack_version)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)EDITION_MGR_INIT_ERR;
+	*result = (uint32_t)(int32_t)editionMgrInitErr;
 	return NULL;
 }
 
@@ -177,7 +180,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle)
 
 	if (out != NULL)
 		memset(out, 0, 4);
-	*result = (uint32_t)(int32_t)HM_HELP_MANAGER_NOT_INITED;
+	*result = (uint32_t)(int32_t)hmHelpManagerNotInited;
 	return NULL;
 }
 
@@ -305,15 +308,23 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5)
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)UNIMP_ERR;
+	*result = (uint32_t)(int32_t)unimpErr;
 	return NULL;
 }
 
-/* Slot Manager calls: this system has no NuBus slots, so any slot is out of bounds (smSlotOOBErr) */
+/* Slot Manager calls that name a slot: this system has no NuBus slots, so any slot is out of bounds (smSlotOOBErr) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)SLOT_OOB_ERR;
+	*result = (uint32_t)(int32_t)smSlotOOBErr;
+	return NULL;
+}
+
+/* SGetSRsrc and SGetTypeSRsrc search for an sResource and there is none: smNoMoresRsrcs, the end of a search */
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)smNoMoresRsrcs;
 	return NULL;
 }
 
@@ -340,7 +351,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_crm_get_header)
 CFM_TOOLBOX_ROUTINE(cfm_tb_crm_remove)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)Q_ERR;
+	*result = (uint32_t)(int32_t)qErr;
 	return NULL;
 }
 
@@ -348,7 +359,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_crm_remove)
 CFM_TOOLBOX_ROUTINE(cfm_tb_no_such_drive)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)NS_DRV_ERR;
+	*result = (uint32_t)(int32_t)nsDrvErr;
 	return NULL;
 }
 
@@ -365,7 +376,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_no_error)
 CFM_TOOLBOX_ROUTINE(cfm_tb_ram_sd_open)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)OPEN_ERR;
+	*result = (uint32_t)(int32_t)openErr;
 	return NULL;
 }
 
@@ -591,7 +602,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_registry_iterate)
 CFM_TOOLBOX_ROUTINE(cfm_tb_registry_not_found)
 {
 	(void)env; (void)args;
-	*result = (uint32_t)(int32_t)NR_NOT_FOUND_ERR;
+	*result = (uint32_t)(int32_t)nrNotFoundErr;
 	return NULL;
 }
 
@@ -604,7 +615,7 @@ static const char *config_read(const struct cfm_bridge_env *env, uint32_t addres
 
 	if (value != NULL)
 		memset(value, 0xFF, size);
-	*result = (uint32_t)(int32_t)UNIMP_ERR;
+	*result = (uint32_t)(int32_t)unimpErr;
 	return NULL;
 }
 
