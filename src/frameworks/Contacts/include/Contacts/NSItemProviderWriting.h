@@ -19,6 +19,3 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol NSItemProviderWriting
-
-@end
