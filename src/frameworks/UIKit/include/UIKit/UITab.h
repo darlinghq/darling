@@ -21,6 +21,7 @@
 
 #import <UIKit/UIContainerControllers.h>
 #import <UIKit/UITraitCollection.h>
+#import <UIKit/UITraits.h>
 #import <UIKit/UIGeometry.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -60,13 +61,6 @@ typedef NS_ENUM(NSInteger, UITabBarControllerSidebarLayout) {
 	UITabBarControllerSidebarLayoutAutomatic = 0,
 	UITabBarControllerSidebarLayoutOverlap = 1,
 	UITabBarControllerSidebarLayoutTile = 2,
-};
-
-typedef NS_ENUM(NSInteger, UITabAccessoryEnvironment) {
-	UITabAccessoryEnvironmentUnspecified = 0,
-	UITabAccessoryEnvironmentNone,
-	UITabAccessoryEnvironmentRegular,
-	UITabAccessoryEnvironmentInline,
 };
 
 UIKIT_EXTERN @interface UITraitTabAccessoryEnvironment : NSObject <UITraitDefinition>
