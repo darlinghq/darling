@@ -93,6 +93,44 @@ int main(void)
 		unlink(slashPath);
 	}
 
+	// Names in another case: HFS compares names without regard to case and keeps the case of the name an item was created with
+	// (Inside Macintosh: Files, chapter 2), so a name or a partial path in another case names the item, and a new item whose
+	// name differs from an existing one only in case is the existing one
+	{
+		char casePath[PATH_MAX];
+		Str255 caseName;
+		SInt16 caseRef = 0;
+		FInfo caseInfo;
+		struct stat caseSt;
+
+		snprintf(casePath, sizeof casePath, "%s/CaseDir", dir);
+		CHECK(mkdir(casePath, 0755) == 0);
+		snprintf(casePath, sizeof casePath, "%s/CaseDir/Mixed.txt", dir);
+		close(open(casePath, O_CREAT | O_WRONLY, 0644));
+		snprintf(casePath, sizeof casePath, "%s/Upper.txt", dir);
+		close(open(casePath, O_CREAT | O_WRONLY, 0644));
+		pstr(caseName, "upper.TXT");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == noErr);
+		CHECK(HCreate(vRef, dirID, caseName, 'ttxt', 'TEXT') == dupFNErr);
+		pstr(caseName, ":casedir:MIXED.txt");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == noErr);
+		CHECK(HOpenDF(vRef, dirID, caseName, fsRdPerm, &caseRef) == noErr);
+		if (caseRef)
+			FSClose(caseRef);
+		// a new item in a directory named in another case goes into that directory, with the case of its own name
+		pstr(caseName, ":CASEDIR:New.txt");
+		CHECK(HCreate(vRef, dirID, caseName, 'ttxt', 'TEXT') == noErr);
+		snprintf(casePath, sizeof casePath, "%s/CaseDir/New.txt", dir);
+		CHECK(stat(casePath, &caseSt) == 0);
+		// a name that no item has in any case is still not found
+		pstr(caseName, ":casedir:missing.txt");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == fnfErr);
+		pstr(caseName, ":nodir:missing.txt");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == dirNFErr);
+		snprintf(casePath, sizeof casePath, "%s/Upper.txt", dir);
+		unlink(casePath);
+	}
+
 	// Reading and writing through the access path calls
 	FSIORefNum refNum;
 	CHECK(HOpenDF(vRef, dirID, name2, fsRdWrPerm, &refNum) == noErr);
