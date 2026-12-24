@@ -7,6 +7,7 @@
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
   one global exception state, safe only under the dyld lock above.
 - `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) run via trap -47 in `rt/rt_mach.c`; distinct `rm != m` still returns `KR_NOT_SUPPORTED` (46), and no observer notification is wired yet.
+- Sibling guest rendezvous and `posix_spawn` bootstrap-port inheritance are verified under one `machsrv --run ... --also ...` invocation (Mach M4, `tests/mldr/macos/mach_m4.sh`). Cross-invocation discovery of an already-running external helper by an unrelated `dmac run` remains deferred.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.
 - Exercised now (stage 2): the Darling dylib arena (dylibs land at 0x300000000). Not exercised: maxprot, mseal and arm64e dlsym.
