@@ -1393,22 +1393,23 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 	if (!handle.dso)
 		return 0;
 
+	const void* target = dlsym(handle.dso, name);
+	if (!target)
+		return 0;
+	// The description of the library version that has the symbol (FFmpeg and libjpeg have several).
 	const struct emu_hl_library* lib = NULL;
-	const struct emu_hl_func* function = handle.description ? emu_hl_find(name, &lib) : NULL;
+	const struct emu_hl_func* function = handle.description ? emu_hl_find_provider(name, target, &lib) : NULL;
 	if (!function || lib != handle.description) {
 		// Data (the guest reads host memory directly) and the functions of a library without a description, or
 		// that its description does not have: the host address. A guest call branches there and is made by
 		// emu_arm64_hostcall_enter_host, with the argument registers in order.
-		return (uintptr_t)dlsym(handle.dso, name);
+		return (uintptr_t)target;
 	}
 	const enum hostlib_op op = ffmpeg_op(lib, function);
 	const char* reason = NULL;
 	if (op == HOSTLIB_MEM_NONE && (lib->darwin_arm64->unsupported_functions[function - lib->funcs] ||
 		!emu_arm64_hostcall_supported(lib, function->type, lib->anns + function->ann_first, function->ann_count,
 			&reason)))
-		return 0;
-	const void* target = dlsym(handle.dso, name);
-	if (!target)
 		return 0;
 	void (*release)(void*) = NULL;
 	void (*avio_free)(AVIOContext**) = NULL;
