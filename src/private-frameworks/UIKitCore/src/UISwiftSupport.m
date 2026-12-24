@@ -29,7 +29,7 @@
 
 @end
 
-@implementation UIView (UIViewPopoverSourceItem)
+@implementation UIView (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {
@@ -38,7 +38,7 @@
 
 @end
 
-@implementation UIBarButtonItem (UIBarButtonItemPopoverSourceItem)
+@implementation UIBarButtonItem (UIPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
 {
