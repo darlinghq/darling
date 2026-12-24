@@ -59,6 +59,8 @@ off_t ftello(FILE *);
 int fgetpos(FILE *__restrict, fpos_t *__restrict);
 int fsetpos(FILE *, const fpos_t *);
 FILE *tmpfile(void);
+FILE *popen(const char *, const char *);
+int pclose(FILE *);
 void rewind(FILE *);
 int feof(FILE *);
 int ferror(FILE *);

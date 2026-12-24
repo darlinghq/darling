@@ -1,25 +1,33 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* BSD syscall numbers for arm64 Darwin that the libc sources use (the public syscall interface). */
 #define __NR_exit 1
+#define __NR_fork 2
 #define __NR_read 3
 #define __NR_write 4
 #define __NR_open 5
 #define __NR_close 6
+#define __NR_wait4 7
 #define __NR_unlink 10
 #define __NR_getpid 20
 #define __NR_ioctl 54
+#define __NR_execve 59
+#define __NR_dup2 90
 #define __NR_fcntl 92
 #define __NR_readv 120
 #define __NR_writev 121
 #define __NR_lseek 199
 #define SYS_exit __NR_exit
+#define SYS_fork __NR_fork
 #define SYS_read __NR_read
 #define SYS_write __NR_write
 #define SYS_open __NR_open
 #define SYS_close __NR_close
+#define SYS_wait4 __NR_wait4
 #define SYS_unlink __NR_unlink
 #define SYS_getpid __NR_getpid
 #define SYS_ioctl __NR_ioctl
+#define SYS_execve __NR_execve
+#define SYS_dup2 __NR_dup2
 #define SYS_fcntl __NR_fcntl
 #define SYS_readv __NR_readv
 #define SYS_writev __NR_writev
