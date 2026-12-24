@@ -841,6 +841,23 @@ static void testBiquadAndBiquadm(void)
 	expectBits(delay[3], f2u(y_bq[36]), "biquad delay y[-1]", 3);
 	vDSP_biquad_DestroySetup(bq);
 
+	/* New coefficients for the second of two sections, between two calls: bit for bit the output of a setup made
+	 * with them that carries on from the same Delay buffer. */
+	const double two[10] = { 0.25, 0.5, 0.25, -0.6, 0.2, 0.25, 0.5, 0.25, -0.6, 0.2 };
+	const double changed[10] = { 0.25, 0.5, 0.25, -0.6, 0.2, 0.7, -0.3, 0.1, 0.4, 0.3 };
+	vDSP_biquad_Setup inUse = vDSP_biquad_CreateSetup(two, 2), fresh = vDSP_biquad_CreateSetup(changed, 2);
+	float delayUsed[6] = { 0 }, delayFresh[6], outUsed[37], outFresh[37];
+	vDSP_biquad(inUse, delayUsed, x, 1, outUsed, 1, 17);
+	memcpy(delayFresh, delayUsed, sizeof(delayFresh));
+	vDSP_biquad_SetCoefficientsDouble(inUse, two, 1, 2);	/* past the end: ignored */
+	vDSP_biquad_SetCoefficientsDouble(inUse, changed + 5, 1, 1);
+	vDSP_biquad(inUse, delayUsed, x + 17, 1, outUsed + 17, 1, 20);
+	vDSP_biquad(fresh, delayFresh, x + 17, 1, outFresh + 17, 1, 20);
+	for (int i = 17; i < 37; i++)
+		expectBits(outUsed[i], f2u(outFresh[i]), "biquad SetCoefficientsDouble", i);
+	vDSP_biquad_DestroySetup(inUse);
+	vDSP_biquad_DestroySetup(fresh);
+
 	/* Double-precision vDSP_biquadD */
 	vDSP_biquad_SetupD bqd = vDSP_biquad_CreateSetupD(coeffs, 1);
 	double delayD[4] = { 0 };
