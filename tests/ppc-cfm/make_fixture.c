@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, window-update, of fixture_window_update.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, mbar, of fixture_mbar.h, vbl, of fixture_vbl.h, or qtmovie, of fixture_qtmovie.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, window-update, of fixture_window_update.h, wincoords, of fixture_wincoords.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, mbar, of fixture_mbar.h, vbl, of fixture_vbl.h, or qtmovie, of fixture_qtmovie.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -25,6 +25,7 @@
 #include "fixture_screenmode.h"
 #include "fixture_stdfile.h"
 #include "fixture_sysres.h"
+#include "fixture_wincoords.h"
 #include "fixture_window.h"
 #include "fixture_window_update.h"
 
@@ -35,7 +36,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|sysres|cdef|ldef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar|fileold|qtmovie> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar|fileold|qtmovie> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -64,6 +65,8 @@ int main(int argc, char **argv)
 		len = fx_window(b);
 	else if (strcmp(argv[1], "window-update") == 0)
 		len = fx_window_update(b);
+	else if (strcmp(argv[1], "wincoords") == 0)
+		len = fx_wincoords(b);
 	else if (strcmp(argv[1], "sysres") == 0)
 		len = fx_sysres(b);
 	else if (strcmp(argv[1], "alert") == 0)
