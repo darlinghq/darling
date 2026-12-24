@@ -19,24 +19,52 @@
 #import "UIKitPrivate.h"
 #import <objc/runtime.h>
 
-@implementation UITrackingLayoutGuide
-
 /* The keyboard stays offscreen, which counts as being near the bottom edge
  * only, so the constraints are set active once and never change. */
-- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(UITrackingLayoutGuideEdge)edge
+@implementation UITrackingLayoutGuide {
+	NSMutableDictionary<NSNumber *, NSArray<NSLayoutConstraint *> *> *_near;
+	NSMutableDictionary<NSNumber *, NSArray<NSLayoutConstraint *> *> *_away;
+}
+
+static void track(NSMutableDictionary * __strong *table, NSArray *constraints, UITrackingLayoutGuideEdge edge, BOOL active)
 {
-	if (edge & UITrackingLayoutGuideEdgeBottom)
+	if (*table == nil)
+		*table = [NSMutableDictionary dictionary];
+	(*table)[@(edge)] = [constraints copy];
+	if (active)
 		[NSLayoutConstraint activateConstraints:constraints];
 	else
 		[NSLayoutConstraint deactivateConstraints:constraints];
 }
 
+- (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenNearEdge:(UITrackingLayoutGuideEdge)edge
+{
+	track(&_near, constraints, edge, (edge & UITrackingLayoutGuideEdgeBottom) != 0);
+}
+
 - (void)setConstraints:(NSArray<NSLayoutConstraint *> *)constraints activeWhenAwayFromEdge:(UITrackingLayoutGuideEdge)edge
 {
-	if (edge & UITrackingLayoutGuideEdgeBottom)
+	track(&_away, constraints, edge, (edge & UITrackingLayoutGuideEdgeBottom) == 0);
+}
+
+- (NSArray<NSLayoutConstraint *> *)constraintsActiveWhenNearEdge:(UITrackingLayoutGuideEdge)edge
+{
+	return _near[@(edge)] ?: @[];
+}
+
+- (NSArray<NSLayoutConstraint *> *)constraintsActiveWhenAwayFromEdge:(UITrackingLayoutGuideEdge)edge
+{
+	return _away[@(edge)] ?: @[];
+}
+
+- (void)removeAllTrackedConstraints
+{
+	for (NSArray *constraints in _near.allValues)
 		[NSLayoutConstraint deactivateConstraints:constraints];
-	else
-		[NSLayoutConstraint activateConstraints:constraints];
+	for (NSArray *constraints in _away.allValues)
+		[NSLayoutConstraint deactivateConstraints:constraints];
+	[_near removeAllObjects];
+	[_away removeAllObjects];
 }
 
 @end

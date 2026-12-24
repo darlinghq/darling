@@ -63,6 +63,17 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UIBars.h>
 #import <UIKit/UIContainerControllers.h>
+#import <UIKit/UIKeyboardLayoutGuide.h>
+#import <UIKit/UIStateRestoration.h>
+#import <UIKit/UIUserActivity.h>
+#import <UIKit/UIFocus.h>
+#import <UIKit/UIApplicationShortcutItem.h>
+#import <UIKit/UIUserNotificationSettings.h>
+#import <UIKit/UIApplicationServices.h>
+#import <UIKit/UISceneRequests.h>
+#import <UIKit/UICoordinateSpace.h>
+#import <UIKit/UIFeedbackGenerator.h>
+#import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/NSStringDrawing.h>
 #import <UIKit/UIFontTextStyle.h>
 #import <UIKit/UITextInputTraits.h>
@@ -142,13 +153,6 @@
 #import <UIKit/UITargetedPreview.h>
 #import <UIKit/UIPreviewInteraction.h>
 #import <UIKit/UILargeContentViewerInteraction.h>
-#import <UIKit/UIApplicationShortcutItem.h>
-#import <UIKit/UIUserNotificationSettings.h>
-#import <UIKit/UIApplicationServices.h>
-#import <UIKit/UISceneRequests.h>
-#import <UIKit/UICoordinateSpace.h>
-#import <UIKit/UIFeedbackGenerator.h>
-#import <UIKit/UILocalizedIndexedCollation.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
@@ -177,10 +181,6 @@
 #import <UIKit/UIAccessibilityLocationDescriptor.h>
 #import <UIKit/UIAccessibilityAdditions.h>
 #import <UIKit/UILargeContentViewer.h>
-#import <UIKit/UIKeyboardLayoutGuide.h>
-#import <UIKit/UIStateRestoration.h>
-#import <UIKit/UIUserActivity.h>
-#import <UIKit/UIFocus.h>
 #import <UIKit/NSLayoutConstraint.h>
 #import <UIKit/UILayoutGuide.h>
 #import <UIKit/UIViewLayout.h>
@@ -230,6 +230,7 @@
 #import <UIKit/UICalendarView.h>
 #import <UIKit/UIKitMemberAdditions.h>
 #import <UIKit/UIKitLegacyAdditions.h>
+#import <UIKit/UISceneAdditions.h>
 
 #import <UIKit/UISwiftSupport.h>
 #import <UIKit/UIViewControllerAdditions.h>

@@ -60,6 +60,21 @@ add_framework(UIKitCore
         src/UITab.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UIKeyboardLayoutGuide.m
+        src/UIStateRestoration.m
+        src/UIUserActivity.m
+        src/UIFocus.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
         src/UIFontTextStyle.m
         src/UITextInputTraits.m
         src/UITextEditor.m
@@ -109,16 +124,6 @@ add_framework(UIKitCore
         src/UICollectionView+Lists.m
         src/UICollectionViewLayout+Lists.m
         src/UIListContent.m
-        src/UIApplicationShortcutItem.m
-        src/UIUserNotificationSettings.m
-        src/UIApplication+Services.m
-        src/UIScene+Requests.m
-        src/UIWindowScene+Geometry.m
-        src/UIView+CoordinateSpace.m
-        src/UIScreen+Display.m
-        src/UIDevice+State.m
-        src/UIFeedbackGenerator.m
-        src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
@@ -147,11 +152,6 @@ add_framework(UIKitCore
         src/UIAccessibilityControls.m
         src/UIAccessibilityBridge.m
         src/UILargeContentViewer.m
-        src/UIKeyboardLayoutGuide.m
-        src/UIStateRestoration.m
-        src/UIUserActivity.m
-        src/UIFocus.m
-        src/UIGraphicsPDFRenderer.m
         src/UIPanelPresentation.m
         src/UIDocument.m
         src/UIManagedDocument.m
@@ -210,6 +210,7 @@ add_framework(UIKitCore
         src/UIDocumentAdditions.m
         src/UIDocumentMenuViewController.m
         src/UIDocumentLaunch.m
+        src/UIScene+Additions.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

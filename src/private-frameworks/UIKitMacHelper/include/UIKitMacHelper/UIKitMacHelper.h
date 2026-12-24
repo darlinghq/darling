@@ -219,6 +219,12 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (BOOL)isFullScreen;
 @end
 
+@interface UIMHHostWindow (Controls)
+- (void)setClosable:(BOOL)closable miniaturizable:(BOOL)miniaturizable;
+/* Moves the window with the pointer, from the current mouse event. */
+- (void)performWindowDrag;
+@end
+
 /* System services. */
 @interface UIMHSystem : NSObject
 + (BOOL)openURL:(NSURL *)url;
