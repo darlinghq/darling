@@ -204,7 +204,10 @@ check the guest mapping and report the guest fault, and retranslates the
 block so the access always calls back from then on. This also covers a load
 or store that races with an unmap or protection change in another thread: it
 either completes before the change or faults after it, as on hardware.
-Instruction fetches, exclusive accesses and atomics still use the callbacks.
+Exclusive loads and stores (`LDXR`, `STXR` and their kin) access memory
+directly as well, under the exclusive monitor's lock, and are retranslated
+the same way when they fault. Instruction fetches and the LSE atomics still
+use the callbacks: inline atomics have no fault fallback.
 
 The loader installs its host `SIGSEGV` and `SIGBUS` handlers before the first
 CPU exists and keeps them. Dynarmic's handler runs first and passes on every
@@ -215,7 +218,8 @@ kernel kills a thread that faults while the signal is blocked.
 Set `DARLING_ARM64_DIRECT_MEMORY=0` in a program's environment to send every
 access through the callbacks again (the loader reads it once, at start).
 
-The `mldr_dynarmic` CTest covers direct loads and stores, faults on
+The `mldr_dynarmic` CTest covers direct loads and stores, exclusive loads
+and stores, faults on
 inaccessible, read-only, unmapped and tagged addresses, atomics on them,
 unmaps and protection changes racing with another CPU's loop, a `SIGSEGV` sent
 while translated code runs, and instruction cache invalidation across CPUs.
@@ -235,6 +239,12 @@ the first failed check.
 - `dynarmic-exclusive-guest.c`: six threads add to counters with
   `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
   around plain increments. The totals must be exact.
+
+`dynarmic-atomicbench-guest.c` times atomic updates: each of 1, 2, 4 and 8
+threads updates a counter of its own (on a cache line of its own) with an
+`LDXR`/`STXR` loop, `CASAL` and `LDADD`, and the time per operation is
+printed for each thread count. Uncontended counters should not get much
+slower with more threads; the totals must be exact.
 
 `dynarmic-membench-guest.c` times memory-bound code (filling and summing an
 array, copying bytes and measuring a string, a bytecode interpreter). Compare
