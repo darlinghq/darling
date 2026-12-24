@@ -32,3 +32,5 @@ set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
     " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore:${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore")
 install(TARGETS swiftUIKit DESTINATION libexec/darling/System/iOSSupport/usr/lib/swift)
 reexport(UIKit PrintKitUI ${CMAKE_BINARY_DIR}/src/private-frameworks/PrintKitUI/PrintKitUI)
+set_property(TARGET swiftUIKit APPEND_STRING PROPERTY LINK_FLAGS
+    " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/PrintKitUI.framework/Versions/A/PrintKitUI:${CMAKE_BINARY_DIR}/src/private-frameworks/PrintKitUI/PrintKitUI")
