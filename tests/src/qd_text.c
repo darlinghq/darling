@@ -22,8 +22,10 @@ int main(void)
 void SetGWorld(CGrafPtr, GDHandle);
 void RGBForeColor(const RGBColor *); void RGBBackColor(const RGBColor *);
 void EraseRect(const Rect *); void GetCPixel(short, short, RGBColor *);
+void GetGWorld(CGrafPtr *, GDHandle *);
 void MoveTo(short, short); void GetPen(Point *);
 void TextFont(short); void TextSize(short); void TextFace(short); void TextMode(short);
+void MeasureText(short, const void *, void *);
 
 static int g_failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); g_failures++; } } while (0)
@@ -39,6 +41,43 @@ static int inked(short left, short top, short right, short bottom)
 	for (short y = top; y < bottom; y++)
 		for (short x = left; x < right; x++) { RGBColor c; GetCPixel(x, y, &c); n += !is(c, white); }
 	return n;
+}
+
+// With fractional widths off, a character is a whole number of pixels wide (Inside Macintosh: Text, "Font Manager"): the
+// width of text is the sum of CharWidth of its characters, MeasureText gives the running sums, and nothing is drawn past
+// that width, so a program that breaks lines by character widths keeps its text inside its box.
+static void check_whole_pixel_widths(void)
+{
+	static const char text[] = "To all of you, Wj. AVAVAV fi fl: a longer line of ordinary words to fill a field, 1234567890.";
+	static const short sizes[] = { 9, 10, 12, 14, 18 };
+	const short length = (short) (sizeof(text) - 1);
+	for (int s = 0; s < 5; s++) {
+		GWorldPtr world = NULL, old;
+		GDHandle device;
+		Rect r; SetRect(&r, 0, 0, 1200, 40);
+		CHECK(NewGWorld(&world, 32, &r, NULL, NULL, 0) == noErr && world);
+		if (!world)
+			return;
+		GetGWorld(&old, &device);
+		SetGWorld(world, NULL);
+		RGBBackColor(&white); EraseRect(&r); RGBForeColor(&black);
+		TextFont(1); TextSize(sizes[s]); TextMode(1 /* srcOr */);
+		short locs[sizeof(text)];
+		MeasureText(length, text, locs);
+		int sum = 0, differing = 0;
+		for (short i = 0; i < length; i++) {
+			differing += locs[i] != sum;
+			sum += CharWidth((unsigned char) text[i]);
+		}
+		CHECK(differing == 0);
+		CHECK(TextWidth(text, 0, length) == sum && locs[length] == sum);
+		MoveTo(10, 28);
+		DrawText(text, 0, length);
+		CHECK(inked(10, 0, (short) (10 + sum + 1), 40) > 100);
+		CHECK(inked((short) (10 + sum + 1), 0, 1200, 40) == 0);
+		SetGWorld(old, device);
+		DisposeGWorld(world);
+	}
 }
 
 int main(void)
@@ -78,6 +117,8 @@ int main(void)
 	TextFace(1);
 	CHECK(StringWidth(PSTR("Hello")) > w);
 	TextFace(0);
+	check_whole_pixel_widths();
+	TextFont(1); TextSize(12); RGBForeColor(&white);
 
 	// srcCopy fills the text box with the background color.
 	RGBBackColor(&black); RGBForeColor(&white);

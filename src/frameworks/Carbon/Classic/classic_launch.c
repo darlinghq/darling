@@ -194,6 +194,21 @@ static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock
 	classic_zone_publish(l->mem.zone);
 }
 
+/* A segment that comes in unlocked (its resource's resLocked attribute is clear, or it was in memory and unlocked) is moved toward the top
+   of the zone with MoveHHi before it is locked, so that the locked code does not sit in the middle of the heap, where it would keep a
+   nonrelocatable block under it from growing (Inside Macintosh: Processes, Segment Manager, "Loading Code Segments"). A segment whose
+   resource is resLocked was locked where the Resource Manager put it and stays there. The SegHiEnable global is not consulted (GUESS C45). */
+static void code_segment_high(struct classic_launch *l, uint32_t handle)
+{
+	int flags;
+
+	classic_zone_absorb(l->mem.zone);
+	flags = classic_zone_get_state(l->mem.zone, handle);
+	if (flags >= 0 && !(flags & CLASSIC_FLAG_LOCKED))
+		classic_zone_move_hhi(l->mem.zone, handle);
+	classic_zone_publish(l->mem.zone);
+}
+
 /* The CODE resource id as a handle of the zone, loaded: the handle the program gets from GetResource for the same resource, since a 24-bit
    program's resource handles are zone handles (classic_reshandle.h). The program's ResLoad setting is left as it was. 0 if there is none. */
 static uint32_t code_zone_handle(struct classic_launch *l, int16_t id, uint32_t *size)
@@ -251,6 +266,8 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 		l->capcode = cap;
 	}
 	if (handle != 0 && (at = classic_zone_deref(l->mem.zone, handle)) != 0 && classic_zone_owns(l->mem.zone, at)) {
+		code_segment_high(l, handle);
+		at = classic_zone_deref(l->mem.zone, handle);
 		code_handle_lock(l, handle, 1);
 		l->code[l->ncode++] = (struct classic_code_block){ id, 0, handle };
 		*host = cg_host(&l->env, at);
@@ -271,10 +288,55 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	return 1;
 }
 
+/* The resources of the application's resource file that have the resPreload attribute are read into the heap when the file is opened,
+   before the program runs (Inside Macintosh: More Macintosh Toolbox, Resource Manager, resource attributes), so they are low in the zone, under
+   whatever the program allocates, and locked where resLocked says so. The launcher opens the file before the zone exists, so they are read when
+   the first segment is loaded, before the program's first instruction; that is the program's view of a file opened at launch. */
+static void preload_resources(struct classic_launch *l)
+{
+	enum { RES_ATTR_PRELOAD = 0x04 };  /* resPreload in the attribute byte (Inside Macintosh: More Macintosh Toolbox, Resource Manager) */
+	const struct classic_carbon *c = &l->carbon.carbon;
+	const struct classic_res_ops *o = &l->carbon.res;
+	uint8_t program_load = classic_LMGetResLoad(&l->lm);
+	int16_t current, types, t, count, i;
+
+	l->preloaded = 1;
+	if (o->get == NULL || o->get_attrs == NULL)
+		return;
+	classic_mirror_before(&l->mirror);
+	current = c->cur_res_file(c->ctx);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, l->carbon.app_ref);
+	types = classic_carbon_host_count1_types(&l->carbon);
+	for (t = 1; t <= types; t++) {
+		uint32_t type = classic_carbon_host_get1_ind_type(&l->carbon, t);
+
+		count = classic_carbon_host_count1_resources(&l->carbon, type);
+		for (i = 1; i <= count; i++) {
+			void *h;
+
+			/* the attributes come from CarbonCore's handle, so a resource that is not preloaded gets no handle in the zone */
+			c->set_res_load(c->ctx, 0);
+			h = o->get(o->ctx, CLASSIC_RES_GET1_IND, type, i, NULL);
+			c->set_res_load(c->ctx, 1);
+			if (h != NULL && (o->get_attrs(o->ctx, h) & RES_ATTR_PRELOAD)) {
+				classic_LMSetResLoad(&l->lm, 1);
+				classic24_Get1IndResource((int32_t)type, i);
+			}
+		}
+	}
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, current);
+	classic_mirror_after(&l->mirror);
+	classic_LMSetResLoad(&l->lm, program_load);
+}
+
 static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
 {
 	struct classic_launch *l = ctx;
 
+	if (l->mem.zone && !l->preloaded)
+		preload_resources(l);
 	if (l->mem.zone)
 		return seg_load_copy(l, id, host, address, length);
 	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
