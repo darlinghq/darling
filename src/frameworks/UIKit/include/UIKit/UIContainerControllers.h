@@ -24,12 +24,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UITabBarController, UISplitViewController, UIPageViewController;
+@class UITabBarController, UISplitViewController, UIPageViewController, UITab;
 
 @protocol UITabBarControllerDelegate <NSObject>
 @optional
 - (BOOL)tabBarController:(UITabBarController *)tabBarController shouldSelectViewController:(UIViewController *)viewController;
 - (void)tabBarController:(UITabBarController *)tabBarController didSelectViewController:(UIViewController *)viewController;
+- (BOOL)tabBarController:(UITabBarController *)tabBarController shouldSelectTab:(UITab *)tab;
+- (void)tabBarController:(UITabBarController *)tabBarController didSelectTab:(UITab *)selectedTab previousTab:(nullable UITab *)previousTab;
 @end
 
 @interface UITabBarController : UIViewController <UITabBarDelegate>

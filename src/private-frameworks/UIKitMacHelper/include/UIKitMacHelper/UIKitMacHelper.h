@@ -196,6 +196,14 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)close;
 @end
 
+/* Makes a Core Graphics context with a top-left origin the current AppKit
+ * drawing context as well, so that AppKit and UIFoundation drawing (strings,
+ * layout managers) reach it.  Calls must balance. */
+@interface UIMHGraphicsContext : NSObject
++ (void)pushCGContext:(CGContextRef)context;
++ (void)popCGContext;
+@end
+
 /* Window chrome and state that only some UIKit APIs need.  The toolbar is an
  * NSToolbar; the style values are those of UITitlebar. */
 @interface UIMHHostWindow (Titlebar)
@@ -222,14 +230,6 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 + (BOOL)openURL:(NSURL *)url;
 + (BOOL)canOpenURL:(NSURL *)url;
 + (void)setDockBadgeLabel:(nullable NSString *)label;
-@end
-
-/* Makes a Core Graphics context with a top-left origin the current AppKit
- * drawing context as well, so that AppKit and UIFoundation drawing (strings,
- * layout managers) reach it.  Calls must balance. */
-@interface UIMHGraphicsContext : NSObject
-+ (void)pushCGContext:(CGContextRef)context;
-+ (void)popCGContext;
 @end
 
 /* A display, as AppKit reports it. */

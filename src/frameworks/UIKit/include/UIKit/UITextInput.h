@@ -22,6 +22,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <UIKit/UIResponder.h>
+#import <UIKit/NSText.h>
 #import <UIKit/UITextInputTraits.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -54,9 +55,11 @@ typedef NSInteger UITextDirection NS_TYPED_ENUM;
 @property (nonatomic, readonly) BOOL containsStart;
 @property (nonatomic, readonly) BOOL containsEnd;
 @property (nonatomic, readonly) BOOL isVertical;
+@property (nonatomic, readonly) NSWritingDirection writingDirection;
+@property (nonatomic, readonly) CGAffineTransform transform;
 @end
 
-@protocol UITextInput;
+@protocol UITextInput, UITextInputTokenizer;
 
 @protocol UITextInputDelegate <NSObject>
 - (void)selectionWillChange:(nullable id<UITextInput>)textInput;
@@ -71,8 +74,6 @@ typedef NSInteger UITextDirection NS_TYPED_ENUM;
 - (void)deleteBackward;
 @end
 
-/* The tokenizer and writing direction members of the public protocol are not
- * provided yet. */
 @protocol UITextInput <UIKeyInput>
 - (nullable NSString *)textInRange:(UITextRange *)range;
 - (void)replaceRange:(UITextRange *)range withText:(NSString *)text;
@@ -95,6 +96,13 @@ typedef NSInteger UITextDirection NS_TYPED_ENUM;
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point;
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range;
 - (nullable UITextRange *)characterRangeAtPoint:(CGPoint)point;
+@property (nonatomic, readonly) id<UITextInputTokenizer> tokenizer;
+- (nullable UITextPosition *)positionWithinRange:(UITextRange *)range farthestInDirection:(UITextLayoutDirection)direction;
+- (nullable UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
+	inDirection:(UITextLayoutDirection)direction;
+- (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
+	inDirection:(UITextStorageDirection)direction;
+- (void)setBaseWritingDirection:(NSWritingDirection)writingDirection forRange:(UITextRange *)range;
 @end
 
 NS_ASSUME_NONNULL_END

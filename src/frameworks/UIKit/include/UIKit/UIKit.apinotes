@@ -1,0 +1,213 @@
+# Swift names of the Objective-C declarations of which the Swift half of UIKit has its own, value typed, form.
+Name: UIKit
+Classes:
+- Name: UICornerConfiguration
+  SwiftName: __UICornerConfiguration
+- Name: UICornerRadius
+  SwiftName: __UICornerRadius
+- Name: UIShadowProperties
+  SwiftName: __UIShadowProperties
+- Name: UITraitUserInterfaceIdiom
+  SwiftName: __UITraitUserInterfaceIdiom
+- Name: UITraitUserInterfaceStyle
+  SwiftName: __UITraitUserInterfaceStyle
+- Name: UITraitUserInterfaceLevel
+  SwiftName: __UITraitUserInterfaceLevel
+- Name: UITraitActiveAppearance
+  SwiftName: __UITraitActiveAppearance
+- Name: UITraitHorizontalSizeClass
+  SwiftName: __UITraitHorizontalSizeClass
+- Name: UITraitVerticalSizeClass
+  SwiftName: __UITraitVerticalSizeClass
+- Name: UITraitDisplayScale
+  SwiftName: __UITraitDisplayScale
+- Name: UITraitDisplayGamut
+  SwiftName: __UITraitDisplayGamut
+- Name: UITraitAccessibilityContrast
+  SwiftName: __UITraitAccessibilityContrast
+- Name: UITraitPreferredContentSizeCategory
+  SwiftName: __UITraitPreferredContentSizeCategory
+- Name: UITraitLayoutDirection
+  SwiftName: __UITraitLayoutDirection
+- Name: UIListContentConfiguration
+  SwiftName: __UIListContentConfiguration
+- Name: UIListContentTextProperties
+  SwiftName: __UIListContentTextProperties
+- Name: UIListContentImageProperties
+  SwiftName: __UIListContentImageProperties
+- Name: UIBackgroundConfiguration
+  SwiftName: __UIBackgroundConfiguration
+- Name: UICellConfigurationState
+  SwiftName: __UICellConfigurationState
+- Name: UIViewConfigurationState
+  SwiftName: __UIViewConfigurationState
+- Name: UICollectionViewCell
+  Properties:
+  - Name: contentConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+  - Name: backgroundConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UITableViewCell
+  Methods:
+  - Selector: "defaultContentConfiguration"
+    MethodKind: Instance
+    SwiftPrivate: true
+  Properties:
+  - Name: contentConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+  - Name: backgroundConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UIListContentView
+  Properties:
+  - Name: configuration
+    PropertyKind: Instance
+    SwiftPrivate: true
+  Methods:
+  - Selector: "initWithConfiguration:"
+    MethodKind: Instance
+    SwiftPrivate: true
+- Name: UICollectionViewListCell
+  Properties:
+  - Name: accessories
+    PropertyKind: Instance
+    SwiftPrivate: true
+  Methods:
+  - Selector: "defaultContentConfiguration"
+    MethodKind: Instance
+    SwiftPrivate: true
+- Name: UIImageSymbolConfiguration
+  SwiftName: UIImage.SymbolConfiguration
+- Name: UIImageConfiguration
+  SwiftName: UIImage.Configuration
+- Name: UICellAccessory
+  SwiftName: __UICellAccessory
+- Name: UICellAccessoryCustomView
+  SwiftName: __UICellAccessoryCustomView
+- Name: UICellAccessoryDisclosureIndicator
+  SwiftName: __UICellAccessoryDisclosureIndicator
+- Name: UICellAccessoryCheckmark
+  SwiftName: __UICellAccessoryCheckmark
+- Name: UIButtonConfiguration
+  SwiftName: __UIButtonConfiguration
+- Name: UICollectionView
+  Methods:
+  - Selector: "dequeueConfiguredReusableCellWithRegistration:forIndexPath:item:"
+    MethodKind: Instance
+    SwiftPrivate: true
+  - Selector: "dequeueConfiguredReusableSupplementaryViewWithRegistration:forIndexPath:"
+    MethodKind: Instance
+    SwiftPrivate: true
+- Name: UIControl
+  Methods:
+  - Selector: "addAction:forControlEvents:"
+    MethodKind: Instance
+    SwiftName: "addAction(_:for:)"
+  - Selector: "removeAction:forControlEvents:"
+    MethodKind: Instance
+    SwiftName: "removeAction(_:for:)"
+- Name: UICollectionViewDiffableDataSource
+  SwiftName: __UICollectionViewDiffableDataSource
+- Name: UITableViewDiffableDataSource
+  SwiftName: __UITableViewDiffableDataSource
+- Name: UICollectionViewCellRegistration
+  SwiftName: __UICollectionViewCellRegistration
+- Name: UICollectionViewSupplementaryRegistration
+  SwiftName: __UICollectionViewSupplementaryRegistration
+- Name: UIViewControllerTransition
+  SwiftName: UIViewController.Transition
+- Name: UISheetPresentationController
+  Properties:
+  - Name: preferredCornerRadius
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UISheetPresentationControllerDetent
+  SwiftName: UISheetPresentationController.Detent
+  Methods:
+  - Selector: "customDetentWithIdentifier:resolver:"
+    MethodKind: Class
+    SwiftPrivate: true
+  - Selector: "resolvedValueInContext:"
+    MethodKind: Instance
+    SwiftPrivate: true
+- Name: UIEditMenuConfiguration
+  Methods:
+  - Selector: "configurationWithIdentifier:sourcePoint:"
+    MethodKind: Class
+    SwiftPrivate: true
+  Properties:
+  - Name: identifier
+    PropertyKind: Instance
+    SwiftPrivate: true
+Protocols:
+- Name: UIConfigurationState
+  SwiftName: __UIConfigurationState
+- Name: UIMutableTraits
+  SwiftName: __UIMutableTraits
+- Name: UITraitOverrides
+  SwiftName: __UITraitOverrides
+- Name: UIContentConfiguration
+  SwiftName: __UIContentConfiguration
+- Name: UIContentView
+  SwiftName: __UIContentView
+  Properties:
+  - Name: configuration
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UITraitDefinition
+  SwiftName: __UITraitDefinition
+- Name: UITraitChangeObservable
+  SwiftName: __UITraitChangeObservable
+  Methods:
+  - Selector: "registerForTraitChanges:withHandler:"
+    MethodKind: Instance
+    SwiftPrivate: true
+  - Selector: "registerForTraitChanges:withTarget:action:"
+    MethodKind: Instance
+    SwiftPrivate: true
+  - Selector: "registerForTraitChanges:withAction:"
+    MethodKind: Instance
+    SwiftPrivate: true
+  - Selector: "unregisterForTraitChanges:"
+    MethodKind: Instance
+    SwiftPrivate: true
+Tags:
+- Name: UIViewContentMode
+  SwiftName: UIView.ContentMode
+- Name: UIViewAnimationCurve
+  SwiftName: UIView.AnimationCurve
+- Name: UIViewAnimationOptions
+  SwiftName: UIView.AnimationOptions
+- Name: UIControlEvents
+  SwiftName: UIControl.Event
+- Name: UIControlState
+  SwiftName: UIControl.State
+- Name: UIButtonType
+  SwiftName: UIButton.ButtonType
+- Name: UITableViewRowAnimation
+  SwiftName: UITableView.RowAnimation
+- Name: UIBarButtonSystemItem
+  SwiftName: UIBarButtonItem.SystemItem
+- Name: UITableViewCellEditingStyle
+  SwiftName: UITableViewCell.EditingStyle
+- Name: UIMenuElementAttributes
+  SwiftName: UIMenuElement.Attributes
+- Name: UIMenuElementState
+  SwiftName: UIMenuElement.State
+- Name: UIMenuOptions
+  SwiftName: UIMenu.Options
+Globals:
+- Name: UICollectionElementKindSectionHeader
+  SwiftName: UICollectionView.elementKindSectionHeader
+- Name: UICollectionElementKindSectionFooter
+  SwiftName: UICollectionView.elementKindSectionFooter
+Typedefs:
+- Name: UITrait
+  SwiftName: __UITrait
+- Name: UIActionIdentifier
+  SwiftName: UIAction.Identifier
+- Name: UIMenuIdentifier
+  SwiftName: UIMenu.Identifier
