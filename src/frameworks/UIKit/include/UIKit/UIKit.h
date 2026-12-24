@@ -212,5 +212,6 @@
 #import <UIKit/UIEventAttribution.h>
 #import <UIKit/UIScreenshotService.h>
 #import <UIKit/UICalendarView.h>
+#import <UIKit/UIKitMemberAdditions.h>
 
 #endif /* UIKIT_UIKIT_H */
