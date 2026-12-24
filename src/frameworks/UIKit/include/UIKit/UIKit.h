@@ -181,5 +181,32 @@
 #import <UIKit/UINib.h>
 #import <UIKit/UIStoryboard.h>
 #import <UIKit/UIStoryboardSegue.h>
+#import <UIKit/UIAccelerometer.h>
+#import <UIKit/UIBandSelectionInteraction.h>
+#import <UIKit/UIBarCommon.h>
+#import <UIKit/UIBehavioralStyle.h>
+#import <UIKit/UICalendarViewDecoration.h>
+#import <UIKit/UIConfigurationColorTransformer.h>
+#import <UIKit/UIConfigurationState.h>
+#import <UIKit/UIContextMenuConfiguration.h>
+#import <UIKit/UIDataDetectors.h>
+#import <UIKit/UIDragSession.h>
+#import <UIKit/UIFontDescriptor.h>
+#import <UIKit/UIGraphicsRendererSubclass.h>
+#import <UIKit/UIIndirectScribbleInteraction.h>
+#import <UIKit/UIInputView.h>
+#import <UIKit/UIInterface.h>
+#import <UIKit/UILetterformAwareAdjusting.h>
+#import <UIKit/UIMenuSystem.h>
+#import <UIKit/UIPasteControl.h>
+#import <UIKit/UIPointerAccessory.h>
+#import <UIKit/UIPointerLockState.h>
+#import <UIKit/UIPointerStyle.h>
+#import <UIKit/UISpringLoadedInteraction.h>
+#import <UIKit/UIStringDrawing.h>
+#import <UIKit/UISymbolEffectCompletion.h>
+#import <UIKit/UIVibrancyEffect.h>
+#import <UIKit/UIWebView.h>
+#import <UIKit/UIGeometryAdditions.h>
 
 #endif /* UIKIT_UIKIT_H */

@@ -118,4 +118,13 @@ static inline CGRect UIEdgeInsetsInsetRect(CGRect rect, UIEdgeInsets insets)
 @end
 #endif
 
+typedef NS_OPTIONS(NSUInteger, UIDirectionalRectEdge) {
+	UIDirectionalRectEdgeNone = 0,
+	UIDirectionalRectEdgeTop = 1,
+	UIDirectionalRectEdgeLeading = 2,
+	UIDirectionalRectEdgeBottom = 4,
+	UIDirectionalRectEdgeTrailing = 1UL << 3,
+	UIDirectionalRectEdgeAll = 15,
+};
+
 #endif

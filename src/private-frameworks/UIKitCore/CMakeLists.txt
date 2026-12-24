@@ -153,6 +153,11 @@ add_framework(UIKitCore
         src/UIStoryboardArchiveClasses.m
         src/UIViewController+Storyboard.m
         src/UIApplicationStoryboard.m
+        src/UIKitAdditionalConstants.m
+        src/UIGeometryAdditions.m
+        src/UIGraphicsAdditions.m
+        src/UIConfigurationColorTransformer.m
+        src/UIEventButtonMask.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

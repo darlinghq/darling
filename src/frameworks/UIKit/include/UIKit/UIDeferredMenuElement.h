@@ -31,6 +31,8 @@ typedef void (^UIDeferredMenuElementProvider)(void (^completion)(NSArray<UIMenuE
 + (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProvider)elementProvider;
 @end
 
+typedef NSString *UIDeferredMenuElementIdentifier NS_TYPED_EXTENSIBLE_ENUM;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIDEFERREDMENUELEMENT_H */

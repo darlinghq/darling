@@ -27,6 +27,7 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import <Foundation/Foundation.h>
 #import <UIKit/UIImage.h>
 #include <CoreGraphics/CGBitmapContext.h>
 #include <CoreGraphics/CGContext.h>
@@ -146,7 +147,7 @@ static CGImageRef createStraightRGBA(CGImageRef source)
     return result;
 }
 
-NSData *UIImagePNGRepresentation(UIImage *image)
+static NSData *encodedImage(UIImage *image, CFStringRef type, NSDictionary *properties)
 {
     if (image.CGImage == NULL || image.imageOrientation != UIImageOrientationUp)
         return nil;
@@ -158,7 +159,7 @@ NSData *UIImagePNGRepresentation(UIImage *image)
         CGImageRelease(bitmap);
         return nil;
     }
-    CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, type, 1, NULL);
     if (destination == NULL) {
         CGImageRelease(bitmap);
         CFRelease(data);
@@ -166,7 +167,7 @@ NSData *UIImagePNGRepresentation(UIImage *image)
     }
     BOOL success;
     @try {
-        CGImageDestinationAddImage(destination, bitmap, NULL);
+        CGImageDestinationAddImage(destination, bitmap, (__bridge CFDictionaryRef)properties);
         success = CGImageDestinationFinalize(destination);
     } @catch (NSException *exception) {
         CGImageRelease(bitmap);
@@ -181,4 +182,17 @@ NSData *UIImagePNGRepresentation(UIImage *image)
         return nil;
     }
     return CFBridgingRelease(data);
+}
+
+NSData *UIImagePNGRepresentation(UIImage *image)
+{
+    return encodedImage(image, CFSTR("public.png"), nil);
+}
+
+/* nil when ImageIO has no JPEG encoder. */
+NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality)
+{
+    CGFloat quality = MAX(0, MIN(1, compressionQuality));
+    return encodedImage(image, CFSTR("public.jpeg"),
+                        @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality : @(quality)});
 }

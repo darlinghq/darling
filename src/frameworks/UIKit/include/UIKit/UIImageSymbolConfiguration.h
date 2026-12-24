@@ -103,6 +103,18 @@ UIKIT_EXTERN CGFloat UIFontWeightForImageSymbolWeight(UIImageSymbolWeight symbol
 @property (nullable, nonatomic, strong) UIImageSymbolConfiguration *preferredSymbolConfiguration;
 @end
 
+typedef NS_ENUM(NSInteger, UIImageSymbolColorRenderingMode) {
+	UIImageSymbolColorRenderingModeAutomatic = 0,
+	UIImageSymbolColorRenderingModeFlat = 1,
+	UIImageSymbolColorRenderingModeGradient = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIImageSymbolVariableValueMode) {
+	UIImageSymbolVariableValueModeAutomatic = 0,
+	UIImageSymbolVariableValueModeColor = 1,
+	UIImageSymbolVariableValueModeDraw = 2,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif

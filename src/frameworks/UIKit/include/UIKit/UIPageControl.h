@@ -35,6 +35,26 @@ NS_ASSUME_NONNULL_BEGIN
 - (CGSize)sizeForNumberOfPages:(NSInteger)pageCount;
 @end
 
+typedef NS_ENUM(NSInteger, UIPageControlBackgroundStyle) {
+	UIPageControlBackgroundStyleAutomatic = 0,
+	UIPageControlBackgroundStyleProminent = 1,
+	UIPageControlBackgroundStyleMinimal = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIPageControlDirection) {
+	UIPageControlDirectionNatural = 0,
+	UIPageControlDirectionLeftToRight = 1,
+	UIPageControlDirectionRightToLeft = 2,
+	UIPageControlDirectionTopToBottom = 3,
+	UIPageControlDirectionBottomToTop = 4,
+};
+
+typedef NS_ENUM(NSInteger, UIPageControlInteractionState) {
+	UIPageControlInteractionStateNone = 0,
+	UIPageControlInteractionStateDiscrete = 1,
+	UIPageControlInteractionStateContinuous = 2,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif

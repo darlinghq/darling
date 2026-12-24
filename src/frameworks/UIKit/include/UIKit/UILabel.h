@@ -45,6 +45,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+typedef NS_ENUM(NSInteger, UILabelVibrancy) {
+	UILabelVibrancyNone = 0,
+	UILabelVibrancyAutomatic = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UILABEL_H */
