@@ -26,9 +26,12 @@ static int check(const char* name, int expected)
 	size = 0;
 	if (sysctl(mib, n, NULL, &size, NULL, 0) != 0 || size != sizeof(int))
 		fail++, printf("FAIL %s size query %zu\n", name, size);
+	// a short buffer: ENOMEM as sysctl(3) says; macOS 10.14.4 instead succeeds and returns nothing
 	size = 1;
-	if (sysctl(mib, n, &small, &size, NULL, 0) != -1 || errno != ENOMEM)
-		fail++, printf("FAIL %s short buffer errno %d\n", name, errno);
+	small = 'x';
+	int r = sysctl(mib, n, &small, &size, NULL, 0);
+	if (small != 'x' || !((r == -1 && errno == ENOMEM) || (r == 0 && size == 0)))
+		fail++, printf("FAIL %s short buffer %d errno %d size %zu\n", name, r, errno, size);
 	printf("%s %d\n", name, value);
 	return fail;
 }
