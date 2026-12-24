@@ -288,10 +288,55 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	return 1;
 }
 
+/* The resources of the application's resource file that have the resPreload attribute are read into the heap when the file is opened,
+   before the program runs (Inside Macintosh: More Macintosh Toolbox, Resource Manager, resource attributes), so they are low in the zone, under
+   whatever the program allocates, and locked where resLocked says so. The launcher opens the file before the zone exists, so they are read when
+   the first segment is loaded, before the program's first instruction; that is the program's view of a file opened at launch. */
+static void preload_resources(struct classic_launch *l)
+{
+	enum { RES_ATTR_PRELOAD = 0x04 };  /* resPreload in the attribute byte (Inside Macintosh: More Macintosh Toolbox, Resource Manager) */
+	const struct classic_carbon *c = &l->carbon.carbon;
+	const struct classic_res_ops *o = &l->carbon.res;
+	uint8_t program_load = classic_LMGetResLoad(&l->lm);
+	int16_t current, types, t, count, i;
+
+	l->preloaded = 1;
+	if (o->get == NULL || o->get_attrs == NULL)
+		return;
+	classic_mirror_before(&l->mirror);
+	current = c->cur_res_file(c->ctx);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, l->carbon.app_ref);
+	types = classic_carbon_host_count1_types(&l->carbon);
+	for (t = 1; t <= types; t++) {
+		uint32_t type = classic_carbon_host_get1_ind_type(&l->carbon, t);
+
+		count = classic_carbon_host_count1_resources(&l->carbon, type);
+		for (i = 1; i <= count; i++) {
+			void *h;
+
+			/* the attributes come from CarbonCore's handle, so a resource that is not preloaded gets no handle in the zone */
+			c->set_res_load(c->ctx, 0);
+			h = o->get(o->ctx, CLASSIC_RES_GET1_IND, type, i, NULL);
+			c->set_res_load(c->ctx, 1);
+			if (h != NULL && (o->get_attrs(o->ctx, h) & RES_ATTR_PRELOAD)) {
+				classic_LMSetResLoad(&l->lm, 1);
+				classic24_Get1IndResource((int32_t)type, i);
+			}
+		}
+	}
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, current);
+	classic_mirror_after(&l->mirror);
+	classic_LMSetResLoad(&l->lm, program_load);
+}
+
 static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
 {
 	struct classic_launch *l = ctx;
 
+	if (l->mem.zone && !l->preloaded)
+		preload_resources(l);
 	if (l->mem.zone)
 		return seg_load_copy(l, id, host, address, length);
 	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
