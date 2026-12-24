@@ -134,8 +134,11 @@ static CTFontRef create_font_for(short familyID, short pointSize, Style face, St
 	return font;
 }
 
+static void line_cache_flush(void);
+
 OSErr FlushFonts(void)
 {
+	line_cache_flush();
 	pthread_mutex_lock(&g_fontCacheLock);
 	for (int i = 0; i < kQDFontCacheSize; i++)
 		if (g_fontCache[i].font) {
@@ -152,21 +155,125 @@ static CTFontRef create_font(const struct QDPort *p)
 	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
 }
 
-static CTLineRef create_line(const struct QDPort *p, const void *text, short firstByte, short byteCount, CGColorRef color)
+static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned char *bytes, short byteCount, const RGBColor *color)
 {
-	CFStringRef string = CFStringCreateWithBytes(NULL, (const UInt8 *) text + firstByte, byteCount, kCFStringEncodingMacRoman, false);
+	CFStringRef string = CFStringCreateWithBytes(NULL, bytes, byteCount, kCFStringEncodingMacRoman, false);
 	if (!string)
 		return NULL;
 	CTFontRef font = create_font(p);
+	CGColorRef cgColor = NULL;
+	if (color) {
+		CGFloat components[4] = { color->red / 65535.0, color->green / 65535.0, color->blue / 65535.0, 1 };
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		cgColor = CGColorCreate(space, components);
+		CGColorSpaceRelease(space);
+	}
 	CFTypeRef keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	CFTypeRef values[2] = { font, color };
-	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, color ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFTypeRef values[2] = { font, cgColor };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 2 : 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
 	if (attributed) CFRelease(attributed);
 	CFRelease(attributes);
+	if (cgColor) CGColorRelease(cgColor);
 	if (font) CFRelease(font);
 	CFRelease(string);
+	return line;
+}
+
+// The lines of text made lately. A program measures the same text over and over (TextEdit measures every line of a record for its
+// layout, again for the alignment and once more when it draws the line, and redraws every line on each update), and making a line
+// (the string, its attributes and the typesetting) costs far more than measuring or drawing a finished one. A line is the same for
+// the same bytes in the same font, size and style (and, for drawing, color), so the cache keys on those and keeps a copy of the
+// bytes: the program may reuse its buffer for other text. A line is immutable; a cached one is handed out with a reference of
+// its own. The table is direct-mapped by a hash of the key; a new line replaces the one in its slot. FlushFonts empties it.
+enum { kQDLineCacheSize = 256 };
+struct LineCacheEntry {
+	CTLineRef line;
+	unsigned char *bytes;
+	unsigned hash;
+	short byteCount, familyID, pointSize;
+	Style face;
+	Boolean colored;
+	RGBColor color;
+};
+static struct LineCacheEntry g_lineCache[kQDLineCacheSize];
+static pthread_mutex_t g_lineCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static unsigned line_hash(const struct QDPort *p, const unsigned char *bytes, short byteCount, const RGBColor *color)
+{
+	unsigned h = 2166136261u;   // FNV-1a
+#define MIX(v) (h = (h ^ (unsigned) (v)) * 16777619u)
+	MIX(p->txFont); MIX(p->txSize); MIX(p->txFace); MIX(byteCount);
+	if (color) {
+		MIX(1); MIX(color->red); MIX(color->green); MIX(color->blue);
+	}
+	for (short i = 0; i < byteCount; i++)
+		MIX(bytes[i]);
+#undef MIX
+	return h;
+}
+
+static Boolean line_matches(const struct LineCacheEntry *e, const struct QDPort *p, unsigned hash, const unsigned char *bytes,
+		short byteCount, const RGBColor *color)
+{
+	if (!e->line || e->hash != hash || e->byteCount != byteCount || e->familyID != p->txFont || e->pointSize != p->txSize ||
+			e->face != p->txFace || e->colored != (color != NULL))
+		return false;
+	if (color && (e->color.red != color->red || e->color.green != color->green || e->color.blue != color->blue))
+		return false;
+	return memcmp(e->bytes, bytes, (size_t) byteCount) == 0;
+}
+
+static void line_cache_flush(void)
+{
+	pthread_mutex_lock(&g_lineCacheLock);
+	for (int i = 0; i < kQDLineCacheSize; i++) {
+		if (g_lineCache[i].line)
+			CFRelease(g_lineCache[i].line);
+		free(g_lineCache[i].bytes);
+		memset(&g_lineCache[i], 0, sizeof(g_lineCache[i]));
+	}
+	pthread_mutex_unlock(&g_lineCacheLock);
+}
+
+// The line of the bytes in the port's font, size and style, with the color as its foreground color when one is given
+static CTLineRef create_line(const struct QDPort *p, const void *text, short firstByte, short byteCount, const RGBColor *color)
+{
+	const unsigned char *bytes = (const unsigned char *) text + firstByte;
+	if (byteCount <= 0)
+		return NULL;
+	unsigned hash = line_hash(p, bytes, byteCount, color);
+	struct LineCacheEntry *e = &g_lineCache[hash % kQDLineCacheSize];
+
+	pthread_mutex_lock(&g_lineCacheLock);
+	if (line_matches(e, p, hash, bytes, byteCount, color)) {
+		CTLineRef line = (CTLineRef) CFRetain(e->line);
+		pthread_mutex_unlock(&g_lineCacheLock);
+		return line;
+	}
+	pthread_mutex_unlock(&g_lineCacheLock);
+
+	CTLineRef line = create_line_uncached(p, bytes, byteCount, color);
+	unsigned char *copy = line ? malloc((size_t) byteCount) : NULL;
+	if (!copy)
+		return line;
+	memcpy(copy, bytes, (size_t) byteCount);
+	pthread_mutex_lock(&g_lineCacheLock);
+	if (e->line)
+		CFRelease(e->line);
+	free(e->bytes);
+	e->line = (CTLineRef) CFRetain(line);
+	e->bytes = copy;
+	e->hash = hash;
+	e->byteCount = byteCount;
+	e->familyID = p->txFont;
+	e->pointSize = p->txSize;
+	e->face = p->txFace;
+	e->colored = color != NULL;
+	if (color)
+		e->color = *color;
+	pthread_mutex_unlock(&g_lineCacheLock);
 	return line;
 }
 
@@ -753,12 +860,10 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 	short length = pieces == 1 ? byteCount : 1;
 	CGContextRef ctx = NULL;
 	if (p->pixMap.pixelSize < 16) {
-		CGFloat fg[4] = { 0, 0, 0, 1 };
-		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-		CGColorRef color = CGColorCreate(space, fg);
+		const RGBColor black = { 0, 0, 0 };
 		double offset = 0;
 		for (int i = 0; i < pieces; i++) {
-			CTLineRef line = create_line(p, text, (short) i, length, color);
+			CTLineRef line = create_line(p, text, (short) i, length, &black);
 			if (!line)
 				continue;
 			CGFloat ascent, descent;
@@ -769,18 +874,14 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 			if (pieces > 1)
 				offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 		}
-		CGColorRelease(color);
-		CGColorSpaceRelease(space);
 		return;
 	}
 	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
 		return;
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGFloat fg[4] = { p->fgColor.red / 65535.0, p->fgColor.green / 65535.0, p->fgColor.blue / 65535.0, 1 };
-	CGColorRef color = CGColorCreate(space, fg);
 	double offset = 0;
 	for (int i = 0; i < pieces; i++) {
-		CTLineRef line = create_line(p, text, (short) i, length, color);
+		CTLineRef line = create_line(p, text, (short) i, length, &p->fgColor);
 		if (!line)
 			continue;
 		CGFloat ascent, descent;
@@ -808,8 +909,6 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 		if (pieces > 1)
 			offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 	}
-	CGColorRelease(color);
-	CGColorSpaceRelease(space);
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
 }
 
