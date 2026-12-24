@@ -259,7 +259,7 @@ uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
 	return token;
 }
 
-static uintptr_t intern_string(struct emu_arm64_vm* vm, const char* text)
+uintptr_t emu_arm64_hostlib_intern_string(struct emu_arm64_vm* vm, const char* text)
 {
 	if (!text)
 		return 0;
@@ -1467,7 +1467,7 @@ uintptr_t emu_arm64_hostlib_error(struct emu_arm64_vm* vm)
 {
 	if (!last_error[0])
 		return 0;
-	const uintptr_t message = intern_string(vm, last_error);
+	const uintptr_t message = emu_arm64_hostlib_intern_string(vm, last_error);
 	last_error[0] = '\0';
 	return message;
 }
