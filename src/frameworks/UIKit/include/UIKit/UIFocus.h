@@ -191,15 +191,6 @@ typedef NS_ENUM(NSInteger, UIFocusHaloEffectPosition) {
 @property (nullable, nonatomic, readonly, weak) id<UIFocusItem> focusedItem;
 @end
 
-@interface UITableView (UIFocus)
-/* Whether focusing a row selects it; NO unless set. */
-@property (nonatomic) BOOL selectionFollowsFocus;
-@end
-
-@interface UICollectionView (UIFocus)
-@property (nonatomic) BOOL selectionFollowsFocus;
-@end
-
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIFOCUS_H */
