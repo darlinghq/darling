@@ -293,3 +293,156 @@ CMTag CMTagCollectionApplyUntil(CMTagCollectionRef tagCollection, CMTagCollectio
 			return tagCollection->tags[i];
 	return kCMTagInvalid;
 }
+
+#pragma mark - Modifying
+
+// Adds all of the tags or, on an error, none.
+static OSStatus addTags(CMMutableTagCollectionRef tagCollection, const CMTag *tags, CMItemCount tagCount)
+{
+	if (tagCollection == NULL || !tagCollection->isMutable || tagCount < 0 || (tags == NULL && tagCount != 0))
+		return kCMTagCollectionError_ParamErr;
+	Collection *sum;
+	OSStatus status = newCollection(CFGetAllocator(tagCollection), tagCollection->tags, tagCollection->count,
+		tagCollection->limit, true, &sum);
+	for (CMItemCount i = 0; status == noErr && i < tagCount; i++)
+		status = insertTag(sum, tags[i]);
+	if (status == noErr) {
+		// Both came from the same allocator, so the arrays can trade places.
+		CMTag *old = tagCollection->tags;
+		tagCollection->tags = sum->tags;
+		tagCollection->count = sum->count;
+		tagCollection->space = sum->space;
+		sum->tags = old;
+	}
+	if (sum != NULL)
+		CFRelease(sum);
+	return status;
+}
+
+OSStatus CMTagCollectionAddTag(CMMutableTagCollectionRef tagCollection, CMTag tagToAdd)
+{
+	return addTags(tagCollection, &tagToAdd, 1);
+}
+
+OSStatus CMTagCollectionAddTagsFromArray(CMMutableTagCollectionRef tagCollection, CMTag *tags, CMItemCount tagCount)
+{
+	return addTags(tagCollection, tags, tagCount);
+}
+
+OSStatus CMTagCollectionAddTagsFromCollection(CMMutableTagCollectionRef tagCollection,
+	CMTagCollectionRef collectionWithTagsToAdd)
+{
+	if (collectionWithTagsToAdd == NULL)
+		return kCMTagCollectionError_ParamErr;
+	return addTags(tagCollection, collectionWithTagsToAdd->tags, collectionWithTagsToAdd->count);
+}
+
+OSStatus CMTagCollectionRemoveTag(CMMutableTagCollectionRef tagCollection, CMTag tagToRemove)
+{
+	if (tagCollection == NULL || !tagCollection->isMutable)
+		return kCMTagCollectionError_ParamErr;
+	Boolean found;
+	CMItemCount index = findTag(tagCollection, tagToRemove, &found);
+	if (!found)
+		return kCMTagCollectionError_TagNotFound;
+	tagCollection->count--;
+	memmove(tagCollection->tags + index, tagCollection->tags + index + 1,
+		(tagCollection->count - index) * sizeof(CMTag));
+	return noErr;
+}
+
+OSStatus CMTagCollectionRemoveAllTags(CMMutableTagCollectionRef tagCollection)
+{
+	if (tagCollection == NULL || !tagCollection->isMutable)
+		return kCMTagCollectionError_ParamErr;
+	tagCollection->count = 0;
+	return noErr;
+}
+
+OSStatus CMTagCollectionRemoveAllTagsOfCategory(CMMutableTagCollectionRef tagCollection, CMTagCategory category)
+{
+	if (tagCollection == NULL || !tagCollection->isMutable)
+		return kCMTagCollectionError_ParamErr;
+	CMItemCount kept = 0;
+	for (CMItemCount i = 0; i < tagCollection->count; i++)
+		if (!CMTagHasCategory(tagCollection->tags[i], category))
+			tagCollection->tags[kept++] = tagCollection->tags[i];
+	tagCollection->count = kept;
+	return noErr;
+}
+
+#pragma mark - Deriving
+
+OSStatus CMTagCollectionCopyTagsOfCategories(CFAllocatorRef allocator, CMTagCollectionRef tagCollection,
+	const CMTagCategory *categories, CMItemCount categoriesCount,
+	CMTagCollectionRef *collectionWithTagsOfCategories)
+{
+	if (collectionWithTagsOfCategories == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*collectionWithTagsOfCategories = NULL;
+	if (tagCollection == NULL || categoriesCount < 0 || (categories == NULL && categoriesCount != 0))
+		return kCMTagCollectionError_ParamErr;
+	Collection *result;
+	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	for (CMItemCount i = 0; status == noErr && i < tagCollection->count; i++)
+		for (CMItemCount c = 0; status == noErr && c < categoriesCount; c++)
+			if (CMTagHasCategory(tagCollection->tags[i], categories[c]))
+				status = insertTag(result, tagCollection->tags[i]);
+	if (status != noErr) {
+		if (result != NULL)
+			CFRelease(result);
+		return status;
+	}
+	*collectionWithTagsOfCategories = result;
+	return noErr;
+}
+
+// A new collection of the tags found only in a, only in b, or in both, as asked.
+static OSStatus combine(CMTagCollectionRef a, CMTagCollectionRef b, Boolean onlyA, Boolean onlyB, Boolean both,
+	CMTagCollectionRef *collectionOut)
+{
+	if (collectionOut == NULL)
+		return kCMTagCollectionError_ParamErr;
+	*collectionOut = NULL;
+	if (a == NULL || b == NULL)
+		return kCMTagCollectionError_ParamErr;
+	Collection *result;
+	OSStatus status = newCollection(CFGetAllocator(a), NULL, 0, 0, false, &result);
+	for (CMItemCount i = 0; status == noErr && i < a->count; i++)
+		if (CMTagCollectionContainsTag(b, a->tags[i]) ? both : onlyA)
+			status = insertTag(result, a->tags[i]);
+	for (CMItemCount i = 0; onlyB && status == noErr && i < b->count; i++)
+		if (!CMTagCollectionContainsTag(a, b->tags[i]))
+			status = insertTag(result, b->tags[i]);
+	if (status != noErr) {
+		if (result != NULL)
+			CFRelease(result);
+		return status;
+	}
+	*collectionOut = result;
+	return noErr;
+}
+
+OSStatus CMTagCollectionCreateUnion(CMTagCollectionRef tagCollection1, CMTagCollectionRef tagCollection2,
+	CMTagCollectionRef *tagCollectionOut)
+{
+	return combine(tagCollection1, tagCollection2, true, true, true, tagCollectionOut);
+}
+
+OSStatus CMTagCollectionCreateIntersection(CMTagCollectionRef tagCollection1, CMTagCollectionRef tagCollection2,
+	CMTagCollectionRef *tagCollectionOut)
+{
+	return combine(tagCollection1, tagCollection2, false, false, true, tagCollectionOut);
+}
+
+OSStatus CMTagCollectionCreateDifference(CMTagCollectionRef tagCollectionMinuend,
+	CMTagCollectionRef tagCollectionSubtrahend, CMTagCollectionRef *tagCollectionOut)
+{
+	return combine(tagCollectionMinuend, tagCollectionSubtrahend, true, false, false, tagCollectionOut);
+}
+
+OSStatus CMTagCollectionCreateExclusiveOr(CMTagCollectionRef tagCollection1, CMTagCollectionRef tagCollection2,
+	CMTagCollectionRef *tagCollectionOut)
+{
+	return combine(tagCollection1, tagCollection2, true, true, false, tagCollectionOut);
+}

@@ -81,6 +81,33 @@ CM_EXPORT void CMTagCollectionApply(CMTagCollectionRef tagCollection, CMTagColle
 CM_EXPORT CMTag CMTagCollectionApplyUntil(CMTagCollectionRef tagCollection, CMTagCollectionTagFilterFunction applier,
 	void *context) API_AVAILABLE(macos(14.0));
 
+CM_EXPORT OSStatus CMTagCollectionAddTag(CMMutableTagCollectionRef tagCollection, CMTag tagToAdd)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionAddTagsFromArray(CMMutableTagCollectionRef tagCollection, CMTag *tags,
+	CMItemCount tagCount) API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionAddTagsFromCollection(CMMutableTagCollectionRef tagCollection,
+	CMTagCollectionRef collectionWithTagsToAdd) API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionRemoveTag(CMMutableTagCollectionRef tagCollection, CMTag tagToRemove)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionRemoveAllTags(CMMutableTagCollectionRef tagCollection) API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionRemoveAllTagsOfCategory(CMMutableTagCollectionRef tagCollection,
+	CMTagCategory category) API_AVAILABLE(macos(14.0));
+
+CM_EXPORT OSStatus CMTagCollectionCopyTagsOfCategories(CFAllocatorRef allocator, CMTagCollectionRef tagCollection,
+	const CMTagCategory *categories, CMItemCount categoriesCount,
+	CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *collectionWithTagsOfCategories) API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateUnion(CMTagCollectionRef tagCollection1, CMTagCollectionRef tagCollection2,
+	CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *tagCollectionOut) API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateIntersection(CMTagCollectionRef tagCollection1,
+	CMTagCollectionRef tagCollection2, CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *tagCollectionOut)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateDifference(CMTagCollectionRef tagCollectionMinuend,
+	CMTagCollectionRef tagCollectionSubtrahend, CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *tagCollectionOut)
+	API_AVAILABLE(macos(14.0));
+CM_EXPORT OSStatus CMTagCollectionCreateExclusiveOr(CMTagCollectionRef tagCollection1,
+	CMTagCollectionRef tagCollection2, CM_RETURNS_RETAINED_PARAMETER CMTagCollectionRef *tagCollectionOut)
+	API_AVAILABLE(macos(14.0));
+
 CF_IMPLICIT_BRIDGING_DISABLED
 
 #endif
