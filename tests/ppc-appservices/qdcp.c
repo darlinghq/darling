@@ -365,10 +365,14 @@ static void unchanged_bytes(void)
 	memset(rec + 32, 0xA5, 8);
 	memset(rec + 92, 0xC3, 8);
 	MoveTo(5, 7);
+	// a BitMap the port does not take (no base address, no rows): the port keeps its pixels, and the bytes stay as the program left them
+	memset(rec + 2, 0, 14);
 	expect(NewGWorld(&world, 0, &wr, NULL, NULL, 0) == noErr, "NewGWorld");
 	SetPort((GrafPtr) world);
 	for (int i = 0; i < 8; i++)
 		kept = kept && rec[32 + i] == 0xA5 && rec[92 + i] == 0xC3;
+	for (int i = 2; i < 16; i++)
+		kept = kept && rec[i] == 0;
 	expect(kept, "SetPort leaves the bytes of a record that the port did not change as the program left them");
 	expect(gets16(rec + 48) == 7 && gets16(rec + 50) == 5, "the pen location the port changed is in the record (%d,%d)",
 		gets16(rec + 48), gets16(rec + 50));
@@ -379,6 +383,8 @@ static void unchanged_bytes(void)
 	kept = 1;
 	for (int i = 0; i < 8; i++)
 		kept = kept && rec[32 + i] == 0xA5 && rec[92 + i] == 0xC3;
+	for (int i = 2; i < 16; i++)
+		kept = kept && rec[i] == 0;
 	expect(kept, "GetPort leaves them as well");
 	DisposeGWorld(world);
 	SetPort(gp);
