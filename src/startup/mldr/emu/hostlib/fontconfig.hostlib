@@ -1,5 +1,6 @@
 # fontconfig, through libfontconfig.dylib (src/native)
 library fontconfig
+darwin-arm64
 soname libfontconfig.so.1
 cflags -I/usr/include/freetype2
 include <fontconfig/fontconfig.h>
@@ -27,3 +28,4 @@ fn FcNameRegisterObjectTypes 1:in 1:count=2
 fn FcNameUnregisterObjectTypes 1:in 1:count=2
 fn FcNameRegisterConstants 1:in 1:count=2
 fn FcNameUnregisterConstants 1:in 1:count=2
+fn FcObjectSetBuild va:nullterm

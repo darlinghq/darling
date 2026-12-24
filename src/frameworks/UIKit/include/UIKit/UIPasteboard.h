@@ -31,6 +31,33 @@ extern NSArray<NSString *> *UIPasteboardTypeListString;
 
 // The system pasteboards of an iOS application, on the AppKit pasteboards. Items are dictionaries from a type
 // identifier to the data (or string) of that type, as documented for UIPasteboard.
+typedef NSString *UIPasteboardName NS_TYPED_EXTENSIBLE_ENUM;
+extern UIPasteboardName const UIPasteboardNameGeneral;
+extern NSString *const UIPasteboardNameFind;
+extern UIPasteboardOption const UIPasteboardOptionConcealed;
+extern NSNotificationName const UIPasteboardChangedNotification;
+extern NSNotificationName const UIPasteboardRemovedNotification;
+extern NSString *const UIPasteboardChangedTypesAddedKey;
+extern NSString *const UIPasteboardChangedTypesRemovedKey;
+extern NSArray<NSString *> *UIPasteboardTypeListURL;
+extern NSArray<NSString *> *UIPasteboardTypeListImage;
+extern NSArray<NSString *> *UIPasteboardTypeListColor;
+
+typedef NSString *UIPasteboardDetectionPattern NS_TYPED_ENUM;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternProbableWebURL;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternProbableWebSearch;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternNumber;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternLink;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternPhoneNumber;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternEmailAddress;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternPostalAddress;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternCalendarEvent;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternShipmentTrackingNumber;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternFlightNumber;
+extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternMoneyAmount;
+
+@class UIImage, UIColor;
+
 @interface UIPasteboard : NSObject
 
 + (UIPasteboard *)generalPasteboard;
@@ -48,6 +75,27 @@ extern NSArray<NSString *> *UIPasteboardTypeListString;
 @property (nonatomic, copy, nullable) NSArray<NSURL *> *URLs;
 @property (nonatomic, readonly) BOOL hasStrings;
 @property (nonatomic, readonly) BOOL hasURLs;
+
+@property (nonatomic, copy, nullable) UIImage *image;
+@property (nonatomic, copy, nullable) NSArray<UIImage *> *images;
+@property (nonatomic, copy, nullable) UIColor *color;
+@property (nonatomic, copy, nullable) NSArray<UIColor *> *colors;
+@property (nonatomic, readonly) BOOL hasImages;
+@property (nonatomic, readonly) BOOL hasColors;
+@property (nonatomic, readonly, getter=isPersistent) BOOL persistent;
+- (void)setPersistent:(BOOL)persistent;
+
+- (void)setItems:(NSArray<NSDictionary<NSString *, id> *> *)items options:(NSDictionary<UIPasteboardOption, id> *)options;
+- (nullable NSArray<NSArray<NSString *> *> *)pasteboardTypesForItemSet:(nullable NSIndexSet *)itemSet;
+- (BOOL)containsPasteboardTypes:(NSArray<NSString *> *)pasteboardTypes inItemSet:(nullable NSIndexSet *)itemSet;
+- (nullable NSIndexSet *)itemSetWithPasteboardTypes:(NSArray<NSString *> *)pasteboardTypes;
+- (nullable NSArray *)valuesForPasteboardType:(NSString *)pasteboardType inItemSet:(nullable NSIndexSet *)itemSet;
+- (nullable NSArray<NSData *> *)dataForPasteboardType:(NSString *)pasteboardType inItemSet:(nullable NSIndexSet *)itemSet;
+
+- (void)detectPatternsForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns
+                completionHandler:(void (^)(NSSet<UIPasteboardDetectionPattern> * _Nullable patterns, NSError * _Nullable error))completionHandler;
+- (void)detectValuesForPatterns:(NSSet<UIPasteboardDetectionPattern> *)patterns
+              completionHandler:(void (^)(NSDictionary<UIPasteboardDetectionPattern, id> * _Nullable values, NSError * _Nullable error))completionHandler;
 
 - (NSArray<NSString *> *)pasteboardTypes;
 - (BOOL)containsPasteboardTypes:(NSArray<NSString *> *)pasteboardTypes;
