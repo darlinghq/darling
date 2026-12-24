@@ -51,6 +51,7 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 "$HERE/lazy.sh"
 "$HERE/libc.sh"
 "$HERE/corpus.sh"
+"$HERE/libc_stragglers.sh"
 "$HERE/dl.sh"
 "$HERE/tlv.sh"
 "$HERE/threads.sh"
