@@ -56,6 +56,17 @@ typedef UIMenu * _Nullable (^UIContextMenuActionProvider)(NSArray<UIMenuElement 
 - (void)dismissMenu;
 @end
 
+typedef NS_ENUM(NSInteger, UIContextMenuInteractionAppearance) {
+	UIContextMenuInteractionAppearanceUnknown = 0,
+	UIContextMenuInteractionAppearanceRich = 1,
+	UIContextMenuInteractionAppearanceCompact = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIContextMenuInteractionCommitStyle) {
+	UIContextMenuInteractionCommitStyleDismiss = 0,
+	UIContextMenuInteractionCommitStylePop = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UICONTEXTMENUINTERACTION_H */

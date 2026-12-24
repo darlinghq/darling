@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIGestureRecognizerPrivate.h"
+#import "UIKitNibCoding.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3; the documentation gives only
 // their order (normal below status bar below alert).
@@ -70,6 +71,8 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 {
 	if ((self = [super initWithCoder:coder]))
 		[super setHidden:YES];
+	if (self != nil)
+		UINibDecodeWindow(self, coder);
 	return self;
 }
 

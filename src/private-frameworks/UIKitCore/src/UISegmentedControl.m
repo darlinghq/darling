@@ -20,7 +20,11 @@
  * a tap selects a segment and sends Value Changed. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import <AppKit/NSAttributedString.h>
+#import <objc/runtime.h>
 
+/* The attribute keys are the ones AppKit and UIKit share. */
+#import "UIKitNibCoding.h"
 
 @interface DarlingUISegment : NSObject {
 	@public
@@ -60,6 +64,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _segmentedInit];
+	if (self != nil)
+		UINibDecodeSegmentedControl(self, coder);
 	return self;
 }
 
@@ -334,6 +340,131 @@
 			_selected = UISegmentedControlNoSegment;
 		return;
 	}
+}
+
+@end
+
+static char actionsKey, offsetsKey, backgroundsKey, dividersKey, positionsKey, styleKey;
+
+static NSMutableDictionary *segmentedTable(id control, const void *key)
+{
+	NSMutableDictionary *table = objc_getAssociatedObject(control, key);
+	if (table == nil) {
+		table = [NSMutableDictionary dictionary];
+		objc_setAssociatedObject(control, key, table, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return table;
+}
+
+/* Actions belong to their segment, so they follow it when others are inserted
+ * or removed.  Offsets, images and positions are stored, not drawn. */
+@implementation UISegmentedControl (UIKitActions)
+
+- (instancetype)initWithFrame:(CGRect)frame actions:(NSArray<UIAction *> *)actions
+{
+	if ((self = [self initWithFrame:frame])) {
+		for (UIAction *action in actions)
+			[self insertSegmentWithAction:action atIndex:self.numberOfSegments animated:NO];
+	}
+	return self;
+}
+
+- (void)_uiSelectedSegmentAction
+{
+	NSInteger index = self.selectedSegmentIndex;
+	if (index >= 0 && (NSUInteger)index < [_segments count])
+		[[self actionForSegmentAtIndex:index] performWithSender:self target:nil];
+}
+
+- (void)insertSegmentWithAction:(UIAction *)action atIndex:(NSUInteger)index animated:(BOOL)animated
+{
+	index = MIN(index, [_segments count]);
+	if (action.image != nil)
+		[self insertSegmentWithImage:action.image atIndex:index animated:animated];
+	else
+		[self insertSegmentWithTitle:action.title atIndex:index animated:animated];
+	[self setAction:action forSegmentAtIndex:index];
+}
+
+- (void)setAction:(UIAction *)action forSegmentAtIndex:(NSUInteger)index
+{
+	DarlingUISegment *segment = [self _segmentAt:index];
+	if (segment == nil)
+		return;
+	if (action.image != nil)
+		[self _setTitle:nil image:action.image ofSegment:segment];
+	else
+		[self _setTitle:action.title image:nil ofSegment:segment];
+	objc_setAssociatedObject(segment, &actionsKey, action, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	[self removeTarget:self action:@selector(_uiSelectedSegmentAction) forControlEvents:UIControlEventValueChanged];
+	[self addTarget:self action:@selector(_uiSelectedSegmentAction) forControlEvents:UIControlEventValueChanged];
+	[self _changed];
+}
+
+- (UIAction *)actionForSegmentAtIndex:(NSUInteger)index
+{
+	return objc_getAssociatedObject([self _segmentAt:index], &actionsKey);
+}
+
+- (NSInteger)segmentIndexForActionIdentifier:(UIActionIdentifier)identifier
+{
+	for (NSUInteger i = 0; i < [_segments count]; i++) {
+		if ([[self actionForSegmentAtIndex:i].identifier isEqualToString:identifier])
+			return i;
+	}
+	return NSNotFound;
+}
+
+- (void)setContentOffset:(CGSize)offset forSegmentAtIndex:(NSUInteger)index
+{
+	segmentedTable(self, &offsetsKey)[@(index)] = [NSValue valueWithCGSize:offset];
+}
+
+- (CGSize)contentOffsetForSegmentAtIndex:(NSUInteger)index
+{
+	return [segmentedTable(self, &offsetsKey)[@(index)] CGSizeValue];
+}
+
+- (void)setBackgroundImage:(UIImage *)image forState:(UIControlState)state barMetrics:(UIBarMetrics)metrics
+{
+	segmentedTable(self, &backgroundsKey)[@[@(state), @(metrics)]] = image ?: (id)[NSNull null];
+}
+
+- (UIImage *)backgroundImageForState:(UIControlState)state barMetrics:(UIBarMetrics)metrics
+{
+	id image = segmentedTable(self, &backgroundsKey)[@[@(state), @(metrics)]];
+	return image == [NSNull null] ? nil : image;
+}
+
+- (void)setDividerImage:(UIImage *)image forLeftSegmentState:(UIControlState)left rightSegmentState:(UIControlState)right barMetrics:(UIBarMetrics)metrics
+{
+	segmentedTable(self, &dividersKey)[@[@(left), @(right), @(metrics)]] = image ?: (id)[NSNull null];
+}
+
+- (UIImage *)dividerImageForLeftSegmentState:(UIControlState)left rightSegmentState:(UIControlState)right barMetrics:(UIBarMetrics)metrics
+{
+	id image = segmentedTable(self, &dividersKey)[@[@(left), @(right), @(metrics)]];
+	return image == [NSNull null] ? nil : image;
+}
+
+- (void)setContentPositionAdjustment:(UIOffset)adjustment forSegmentType:(UISegmentedControlSegment)type barMetrics:(UIBarMetrics)metrics
+{
+	segmentedTable(self, &positionsKey)[@[@(type), @(metrics)]] = [NSValue valueWithUIOffset:adjustment];
+}
+
+- (UIOffset)contentPositionAdjustmentForSegmentType:(UISegmentedControlSegment)type barMetrics:(UIBarMetrics)metrics
+{
+	return [segmentedTable(self, &positionsKey)[@[@(type), @(metrics)]] UIOffsetValue];
+}
+
+- (UISegmentedControlStyle)segmentedControlStyle
+{
+	return [objc_getAssociatedObject(self, &styleKey) integerValue];
+}
+
+- (void)setSegmentedControlStyle:(UISegmentedControlStyle)style
+{
+	objc_setAssociatedObject(self, &styleKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 @end

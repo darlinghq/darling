@@ -144,9 +144,55 @@ static void test_quirk_classic_family_numbers(void)
 	}
 }
 
+// The families of Fonts.h are drawn in their own family, or its stand-in, when a program names them by number.
+static void test_standard_family_numbers(void)
+{
+	struct { short number; const char *name; int monospaced; } families[] = {
+		{ 3, "Geneva", 0 }, { 4, "Monaco", 1 }, { 20, "Times", 0 }, { 21, "Helvetica", 0 }, { 22, "Courier", 1 } };
+	GWorldPtr world = NULL;
+	CGrafPtr port;
+	GDHandle device;
+	Rect bounds = { 0, 0, 40, 200 };
+
+	GetGWorld(&port, &device);
+	CHECK(NewGWorld(&world, 32, &bounds, NULL, NULL, 0) == noErr);
+	if (!world)
+		return;
+	SetGWorld(world, NULL);
+	TextSize(18);
+	for (int i = 0; i < 5; i++) {
+		CFStringRef name = CFStringCreateWithCString(NULL, families[i].name, kCFStringEncodingASCII);
+		CTFontRef font = CTFontCreateWithName(name, 18, NULL);
+		const void *key = kCTFontAttributeName, *value = font;
+		CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+		CFAttributedStringRef string = CFAttributedStringCreate(NULL, CFSTR("September"), attributes);
+		CTLineRef line = CTLineCreateWithAttributedString(string);
+		double expected = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+
+		TextFont(families[i].number);
+		double width = TextWidth("September", 0, 9);
+		if (width < expected - 2 || width > expected + 2) {
+			printf("FAIL family %d (%s): September is %g wide, in %s %g\n", families[i].number, families[i].name, width,
+				families[i].name, expected);
+			g_failures++;
+		}
+		if (families[i].monospaced)
+			CHECK(TextWidth("iiiiiiii", 0, 8) == TextWidth("MMMMMMMM", 0, 8));
+		CFRelease(line);
+		CFRelease(string);
+		CFRelease(attributes);
+		CFRelease(font);
+		CFRelease(name);
+	}
+	SetGWorld(port, device);
+	DisposeGWorld(world);
+}
+
 int main(void)
 {
 	test_iterator();
+	test_standard_family_numbers();
 	test_names_and_numbers();
 	test_quirk_classic_family_numbers();
 	printf(g_failures ? "FAIL qd_font_families\n" : "PASS qd_font_families\n");

@@ -28,6 +28,8 @@ add_framework(UIKitCore
         src/UIScreen.m
         src/UIColor.m
         src/UIView.m
+        src/UIView+AutoLayout.m
+        src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
         src/UIButton.m
@@ -58,6 +60,21 @@ add_framework(UIKitCore
         src/UITab.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UIScrollView.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
+        src/UIInteraction.m
+        src/UIDragAndDrop.m
+        src/UIEditMenus.m
+        src/UIInteractionExtras.m
         src/UITraitCollection.m
         src/UIColorSystem.m
         src/UIBezierPath.m
@@ -73,20 +90,42 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
-        src/UIGestureRecognizer.m
-        src/UIGestureRecognizerKinds.m
-        src/UIMenu.m
-        src/UIMenuSystem.m
-        src/UIInteraction.m
-        src/UIDragAndDrop.m
-        src/UIEditMenus.m
-        src/UIInteractionExtras.m
+        src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UIListContent.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
+        src/UIDynamicAnimator.m
+        src/UIDynamicBehaviors.m
+        src/UIFieldBehavior.m
+        src/UIMotionEffect.m
         src/UIFontTextStyle.m
         src/UITextInputTraits.m
         src/UITextEditor.m
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIAccessibilityConstants.m
+        src/UIAccessibility.m
+        src/UIAccessibilityElements.m
+        src/UIAccessibilityControls.m
+        src/UIAccessibilityBridge.m
+        src/UILargeContentViewer.m
+        src/UIKeyboardLayoutGuide.m
         src/UIStateRestoration.m
         src/UIUserActivity.m
         src/UIFocus.m
@@ -101,14 +140,62 @@ add_framework(UIKitCore
         src/UIFeedbackGenerator.m
         src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
+        src/UIPanelPresentation.m
+        src/UIDocument.m
+        src/UIManagedDocument.m
+        src/UIDocumentPickerViewController.m
+        src/UIDocumentViewController.m
+        src/UIImagePickerController.m
+        src/UIColorPicker.m
+        src/UIFontPicker.m
+        src/UISearchController.m
+        src/UISystemControllers.m
+        src/UIActivityItemsConfiguration.m
+        src/UIGraphicsPDFRenderer.m
+        src/UIGeometryKeyedCoding.m
+        src/UINib.m
+        src/UINibArchiveClasses.m
+        src/UIKitNibDecoding.m
+        src/UIStoryboard.m
+        src/UIStoryboardArchiveClasses.m
+        src/UIViewController+Storyboard.m
+        src/UIApplicationStoryboard.m
+        src/UIKitAdditionalConstants.m
+        src/UIGeometryAdditions.m
+        src/UIGraphicsAdditions.m
+        src/UIConfigurationColorTransformer.m
+        src/UIEventButtonMask.m
+        src/UIPointerEffects.m
+        src/UIDragPreviews.m
+        src/UIPageControlProgress.m
+        src/UIImageReader.m
+        src/UIScribbleInteraction.m
+        src/UIDragSelectionInteractions.m
+        src/UIEventAttribution.m
+        src/UIInputViewController.m
+        src/UIAccelerometer.m
+        src/UICalendarView.m
+        src/UIMainMenuSystem.m
+        src/UIPasteControl.m
+        src/UISymbolContentTransition.m
+        src/UIKitMemberAdditions.m
+        src/UIKitViewAdditions.m
+        src/UIKitLegacyAdditions.m
+        src/UISwiftSupport.m
+        src/UITextInputSupport.m
+        src/UITextInteraction.m
+        src/UIFindInteraction.m
+        src/UITextExtras.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
+        CoreAutoLayout
         QuartzCore
         CoreText
         CoreGraphics
         ImageIO
         IOKit
+        UniformTypeIdentifiers
         Foundation
         CoreFoundation
         objc
@@ -117,6 +204,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
 
@@ -126,3 +214,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()

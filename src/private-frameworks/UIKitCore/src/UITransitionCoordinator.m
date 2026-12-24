@@ -46,6 +46,51 @@ static NSValue *boxRect(CGRect rect)
 	BOOL _started;
 	id<UIViewControllerAnimatedTransitioning> _animator;
 	void (^_completion)(BOOL);
+	id<UIViewControllerInteractiveTransitioning> _interactor;
+	NSMutableArray *_interactionHandlers;
+	BOOL _interactive;
+	BOOL _initiallyInteractive;
+	CGFloat _percentComplete;
+}
+
+- (void)setInteractor:(id<UIViewControllerInteractiveTransitioning>)interactor
+{
+	_interactor = interactor;
+	if (interactor == nil)
+		return;
+	_interactive = YES;
+	if ([interactor respondsToSelector:@selector(wantsInteractiveStart)] && ![interactor wantsInteractiveStart])
+		_interactive = NO;
+	_initiallyInteractive = _interactive;
+}
+
+/* The animator that a percent-driven transition scrubs: the app's own, else
+ * one made of the animation blocks its animateTransition: runs. */
+- (id<UIViewImplicitlyAnimating>)_interactiveAnimator
+{
+	if ([_animator respondsToSelector:@selector(interruptibleAnimatorForTransition:)])
+		return [_animator interruptibleAnimatorForTransition:self];
+	NSMutableArray *blocks = [NSMutableArray array];
+	NSMutableArray *completions = [NSMutableArray array];
+	id<UIViewControllerAnimatedTransitioning> transitioning = _animator;
+	_UIViewCaptureAnimations(^{ [transitioning animateTransition:self]; }, blocks, completions);
+	UIViewPropertyAnimator *animator =
+		[[UIViewPropertyAnimator alloc] initWithDuration:_duration curve:UIViewAnimationCurveLinear animations:nil];
+	for (void (^block)(void) in blocks)
+		[animator addAnimations:block];
+	for (void (^completion)(BOOL) in completions)
+		[animator addCompletion:^(UIViewAnimatingPosition position) { completion(YES); }];
+	return animator;
+}
+
+- (void)_endInteraction
+{
+	if (!_interactive)
+		return;
+	_interactive = NO;
+	NSArray *handlers = [_interactionHandlers copy];
+	for (void (^handler)(id) in handlers)
+		handler(self);
 }
 
 - (instancetype)initWithContainer:(UIView *)container from:(UIViewController *)from to:(UIViewController *)to
@@ -95,7 +140,10 @@ static NSValue *boxRect(CGRect rect)
 			[UIView animateWithDuration:_duration animations:^{ [self _runAlongside]; }];
 		else
 			[self _runAlongside];
-		[animator animateTransition:self];
+		if (_interactor != nil)
+			[_interactor startInteractiveTransition:self];
+		else
+			[animator animateTransition:self];
 		return;
 	}
 	_duration = _animated ? duration : 0;
@@ -156,25 +204,34 @@ static NSValue *boxRect(CGRect rect)
 	return [self animateAlongsideTransition:animation completion:completion];
 }
 
-- (void)notifyWhenInteractionChangesUsingBlock:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))handler {}
+- (void)notifyWhenInteractionChangesUsingBlock:(void (^)(id<UIViewControllerTransitionCoordinatorContext>))handler
+{
+	if (_interactionHandlers == nil)
+		_interactionHandlers = [[NSMutableArray alloc] init];
+	[_interactionHandlers addObject:[handler copy]];
+}
 
 - (UIView *)containerView { return _container; }
 - (BOOL)isAnimated { return _animated; }
-- (BOOL)isInteractive { return NO; }
-- (BOOL)initiallyInteractive { return NO; }
-- (BOOL)isInterruptible { return NO; }
+- (BOOL)isInteractive { return _interactive; }
+- (BOOL)initiallyInteractive { return _initiallyInteractive; }
+- (BOOL)isInterruptible { return [_animator respondsToSelector:@selector(interruptibleAnimatorForTransition:)]; }
 - (BOOL)isCancelled { return _cancelled; }
 - (BOOL)transitionWasCancelled { return _cancelled; }
 - (UIModalPresentationStyle)presentationStyle { return _style; }
 - (NSTimeInterval)transitionDuration { return _duration; }
-- (CGFloat)percentComplete { return 0; }
+- (CGFloat)percentComplete { return _percentComplete; }
 - (CGFloat)completionVelocity { return 1; }
 - (UIViewAnimationCurve)completionCurve { return UIViewAnimationCurveEaseInOut; }
 - (CGAffineTransform)targetTransform { return CGAffineTransformIdentity; }
-- (void)updateInteractiveTransition:(CGFloat)percentComplete {}
-- (void)finishInteractiveTransition {}
-- (void)cancelInteractiveTransition { _cancelled = YES; }
-- (void)pauseInteractiveTransition {}
+- (void)updateInteractiveTransition:(CGFloat)percentComplete { _percentComplete = percentComplete; }
+- (void)finishInteractiveTransition { [self _endInteraction]; }
+- (void)cancelInteractiveTransition
+{
+	_cancelled = YES;
+	[self _endInteraction];
+}
+- (void)pauseInteractiveTransition { _interactive = YES; }
 
 - (UIViewController *)viewControllerForKey:(UITransitionContextViewControllerKey)key
 {
@@ -214,12 +271,14 @@ static NSValue *boxRect(CGRect rect)
 
 @implementation UIPercentDrivenInteractiveTransition {
 	id<UIViewControllerContextTransitioning> _context;
+	id<UIViewImplicitlyAnimating> _animator;
 	CGFloat _percent;
 }
 
 @synthesize completionSpeed = _completionSpeed;
 @synthesize completionCurve = _completionCurve;
 @synthesize wantsInteractiveStart = _wantsInteractiveStart;
+@synthesize timingCurve = _timingCurve;
 
 - (instancetype)init
 {
@@ -230,12 +289,65 @@ static NSValue *boxRect(CGRect rect)
 	return self;
 }
 
-- (void)startInteractiveTransition:(id<UIViewControllerContextTransitioning>)context { _context = context; }
-- (CGFloat)duration { return 0; }
+/* The animations are built paused and then scrubbed with the percentage. */
+- (void)startInteractiveTransition:(id<UIViewControllerContextTransitioning>)context
+{
+	_context = context;
+	_UITransition *transition = (_UITransition *)context;
+	if (![transition isKindOfClass:[_UITransition class]])
+		return;
+	_animator = [transition _interactiveAnimator];
+	if (!_wantsInteractiveStart) {
+		[_animator startAnimation];
+		return;
+	}
+	[_animator pauseAnimation];
+	[_animator setFractionComplete:_percent];
+}
+
+- (CGFloat)duration
+{
+	id animator = _animator;
+	return [animator respondsToSelector:@selector(duration)] ? [(UIViewPropertyAnimator *)animator duration] : 0;
+}
+
 - (CGFloat)percentComplete { return _percent; }
-- (void)pauseInteractiveTransition {}
-- (void)updateInteractiveTransition:(CGFloat)percent { _percent = MIN(MAX(percent, 0), 1); }
-- (void)cancelInteractiveTransition { [_context cancelInteractiveTransition]; }
-- (void)finishInteractiveTransition { [_context finishInteractiveTransition]; }
+
+- (void)pauseInteractiveTransition
+{
+	[_animator pauseAnimation];
+	_percent = [_animator fractionComplete];
+	[_context pauseInteractiveTransition];
+}
+
+- (void)updateInteractiveTransition:(CGFloat)percent
+{
+	_percent = MIN(MAX(percent, 0), 1);
+	[_animator setFractionComplete:_percent];
+	[_context updateInteractiveTransition:_percent];
+}
+
+- (void)_continueReversed:(BOOL)reversed
+{
+	[_animator setReversed:reversed];
+	CGFloat speed = _completionSpeed > 0 ? _completionSpeed : 1;
+	CGFloat remaining = reversed ? _percent : 1 - _percent;
+	if ([_animator respondsToSelector:@selector(continueAnimationWithTimingParameters:durationFactor:)])
+		[_animator continueAnimationWithTimingParameters:_timingCurve durationFactor:remaining / speed];
+	else
+		[_animator startAnimation];
+}
+
+- (void)cancelInteractiveTransition
+{
+	[_context cancelInteractiveTransition];
+	[self _continueReversed:YES];
+}
+
+- (void)finishInteractiveTransition
+{
+	[_context finishInteractiveTransition];
+	[self _continueReversed:NO];
+}
 
 @end
