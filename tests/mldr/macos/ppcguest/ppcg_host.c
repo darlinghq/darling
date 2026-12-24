@@ -24,6 +24,7 @@
 #include "emu_ppc_backend.h"
 #include "gmem.h"
 #include "macho_map.h"
+#include "ppc_mach.h"
 
 #define WINDOW_SIZE (1ull << 32)
 #define STACK_LO 0xEFF00000u
@@ -68,7 +69,7 @@
 #define SYS_pread 153
 #define SYS_pwrite 154
 #define SYS_openat 463
-#define TRAP_swtch_pri (-59) /* the one Mach trap forwarded (sched_yield): r0 negative, returns to the instruction after sc */
+#define TRAP_swtch_pri (-59) /* sched_yield Mach trap; other Mach traps dispatch through ppc_mach_trap() */
 #define FIONREAD_ 0x4004667fu
 #define FIONBIO_ 0x8004667eu
 #define FIOCLEX_ 0x20006601u
@@ -448,6 +449,15 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return select(0, NULL, NULL, NULL, &tv) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	}
 	default:
+		if ((int32_t)no < 0) {
+			struct ppc_mach_ctx mctx = { g_win, WINDOW_SIZE, &g_mmap_next, MMAP_LO, MMAP_HI };
+			uint32_t margs[7] = { cpu->gpr[3], cpu->gpr[4], cpu->gpr[5], cpu->gpr[6], cpu->gpr[7], cpu->gpr[8], cpu->gpr[9] };
+			uint32_t mret = 0;
+			if (ppc_mach_trap(&mctx, (int32_t)no, margs, &mret)) {
+				cpu->gpr[3] = mret;
+				return EMU_PPC_CONTINUE;
+			}
+		}
 		die("unsupported guest syscall %u at pc 0x%08x", no, cpu->pc - 4);
 	}
 }

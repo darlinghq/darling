@@ -34,7 +34,7 @@ int main(int argc, char **argv, char **envp)
 	if (argc < 2) exit(2);
 	const char *m = argv[1];
 	if (is(m, "badsys")) raw5(0x7fff, 0, 0, 0, 0, 0);
-	if (is(m, "machtrap")) raw5(-28, 0, 0, 0, 0, 0); /* a Mach trap number: not forwarded */
+	if (is(m, "machtrap")) raw5(-99, 0, 0, 0, 0, 0); /* an unimplemented Mach trap number: not forwarded */
 	if (is(m, "select_fds")) raw5(93, 1, 0, 0, 0, 0);
 	if (is(m, "farptr")) write(1, (const void *)0xfffffff0u, 0x20); /* the range leaves the 4 GiB window */
 	if (is(m, "hugeread")) read(0, (void *)0x1000, ~0ul);

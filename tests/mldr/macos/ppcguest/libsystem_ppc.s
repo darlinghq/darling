@@ -185,6 +185,26 @@ Lnsec_bad:
 	li r3, 22
 	b Lseterr
 
+; Mach traps translated by ppc_mach.c: negative r0, result in r3, no skip, no CR0.SO.
+	.macro MTRAP
+	.globl _$0
+	.align 2
+_$0:
+	li r0, $1
+	sc
+	blr
+	.endmacro
+
+	MTRAP vm_allocate, -10
+	MTRAP vm_deallocate, -12
+	MTRAP mach_port_allocate, -16
+	MTRAP mach_port_deallocate, -18
+	MTRAP mach_port_mod_refs, -19
+	MTRAP mach_port_insert_right, -21
+	MTRAP mach_reply_port, -26
+	MTRAP mach_task_self, -28
+	MTRAP mach_msg, -31
+
 ; errno = r3, return -1 (also as the high and low words of an off_t). r11 and r12 are volatile; LR is kept.
 	.align 2
 Lseterr:
