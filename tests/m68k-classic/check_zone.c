@@ -77,6 +77,10 @@ int main(void)
 	CHECK("BCLR of the lock bit", classic_zone_get_state(&z, h1) == 0x40);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	CHECK("HLock sets bit 7 and keeps the rest", classic_zone_get_state(&z, h1) == 0xC0);
+	/* a call into the Toolbox absorbs the master pointers (classic_mirror.c), and code it runs may absorb them again (classic_launch.c,
+	   the segment loader): the second reading finds plain addresses and must leave the flags as they are */
+	classic_zone_absorb(&z);
+	CHECK("absorbing master pointers that are not published keeps the flags", classic_zone_get_state(&z, h1) == 0xC0);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_PURGEABLE, 0);
 	CHECK("HNoPurge clears bit 6", classic_zone_get_state(&z, h1) == 0);
