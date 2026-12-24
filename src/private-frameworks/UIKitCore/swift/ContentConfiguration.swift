@@ -217,8 +217,7 @@ public struct UIListContentConfiguration: UIContentConfiguration, Hashable {
         object.imageProperties.maximumSize = imageProperties.maximumSize
         object.imageProperties.cornerRadius = imageProperties.cornerRadius
         object.imageProperties.tintColor = imageProperties.tintColor
-        object.layoutMargins = UIEdgeInsets(top: directionalLayoutMargins.top, left: directionalLayoutMargins.leading,
-                                            bottom: directionalLayoutMargins.bottom, right: directionalLayoutMargins.trailing)
+        object.directionalLayoutMargins = directionalLayoutMargins
         object.imageToTextPadding = imageToTextPadding
         object.textToSecondaryTextVerticalPadding = textToSecondaryTextVerticalPadding
         object.prefersSideBySideTextAndSecondaryText = prefersSideBySideTextAndSecondaryText
@@ -366,8 +365,7 @@ public struct UIBackgroundConfiguration: Hashable {
         object.strokeColor = strokeColor.map { strokeColorTransformer?($0) ?? $0 }
         object.strokeWidth = strokeWidth
         object.cornerRadius = cornerRadius
-        object.backgroundInsets = UIEdgeInsets(top: backgroundInsets.top, left: backgroundInsets.leading,
-                                               bottom: backgroundInsets.bottom, right: backgroundInsets.trailing)
+        object.backgroundInsets = backgroundInsets
         object.customView = customView
         return object
     }
