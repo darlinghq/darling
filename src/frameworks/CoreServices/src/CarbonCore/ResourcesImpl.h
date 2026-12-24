@@ -87,7 +87,7 @@ private:
 	void addMissingResourcesFrom(Resources& fallback);
 	OSErr save();
 	void add(ResType type, ResID id, const char* name, Handle data);
-	void remove(Handle data);
+	bool remove(Handle data);
 
 	static void setCreateHandles(bool create);
 	static bool createHandles();
