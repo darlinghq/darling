@@ -17,11 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #include "WKRChannel.h"
 
+@class WebView;
+
 // One web view the runner hosts for a client's proxy view: a real WebView in a window that is never
-// shown, drawn into a frame buffer the client maps.
+// shown, drawn into frame buffers the client maps.
 @interface WKRHostedView : NSObject
 
 - (instancetype)initWithChannel:(WKRChannel *)channel viewID:(uint32_t)viewID kind:(uint32_t)kind
@@ -31,7 +33,38 @@
 // Handles a message addressed to this view.
 - (void)handleMessage:(WKRMessage *)message;
 
-// Releases the web view and the buffer; no more messages are sent for the view.
+// Releases the web view and the buffers; no more messages are sent for the view.
 - (void)close;
 
+// For the categories that handle an area's messages.
+@property (nonatomic, readonly) WKRChannel *channel;    // NULL after -close
+@property (nonatomic, readonly) uint32_t viewID;
+@property (nonatomic, readonly) NSView *contentView;    // what is drawn: the web view of either kind
+@property (nonatomic, readonly) WebView *webView;       // nil for a view of the modern kind
+// The whole view is drawn again in the next frame (changes that do not invalidate any view).
+- (void)setNeedsFrame;
+
+// For a subclass that shows another kind of view (WKRModernHostedView). The base class makes and
+// closes a WebView and draws what its views invalidated.
+- (NSView *)makeContentViewWithFrame:(NSRect)frame frameName:(NSString *)frameName groupName:(NSString *)groupName;
+- (void)closeContentView;
+// YES: the view cannot be drawn in this process (its page is composited elsewhere); each frame is
+// a whole picture from -captureContentImage:, taken when -contentNeedsFrame says so.
+- (BOOL)capturesContentImage;
+- (BOOL)contentNeedsFrame;
+// Calls completion once, on the main thread, with the picture of the view or NULL.
+- (void)captureContentImage:(void (^)(CGImageRef image))completion;
+
 @end
+
+// Implemented, if at all, by the category of an area in its own file (WKRHostedView+<Area>.m).
+// Each is offered every message of the view before the built-in handling, with the body positioned
+// after the common header, and returns YES if it dealt with it (including any reply).
+@interface WKRHostedView (Areas)
+- (BOOL)handleLegacyMessage:(WKRMessage *)message;
+- (BOOL)handleInputMessage:(WKRMessage *)message;
+- (BOOL)handleScriptMessage:(WKRMessage *)message;
+@end
+
+// The registry of the runner's views (WKRRunnerMain.m), for a view created for a page's new window.
+void WKRRunnerAddView(uint32_t viewID, WKRHostedView *view);

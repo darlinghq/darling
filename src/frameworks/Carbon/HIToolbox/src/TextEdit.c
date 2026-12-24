@@ -371,35 +371,15 @@ static void layout(TEHandle h)
 	t->nLines = (short) lines;
 	free(starts);
 
-	// The height of the lines: that of the text style, or of the tallest line of a record with styles
-	short height, ascent;
-
-	lineMetrics(h, 0, length ? length : 0, &height, &ascent);
+	// A record with styles says -1 for the line height and the ascent (observed on Mojave 10.14.4 i386, tier 2,
+	// test_style in tests/src/classic_text_edit.c): its lines are as high as their tallest text. A record without
+	// styles keeps the line height and the ascent it has: TENew sets them from the font of the port, and after that
+	// they are the program's to change (TextEdit Reference, the txFont, txFace and txSize fields of TERec).
 	if (privateOf(h)->styled)
 	{
-		// The record of a record with styles says -1 for the line height and the ascent (observed on Mojave
-		// 10.14.4 i386, tier 2, test_style in tests/src/classic_text_edit.c); the lines have the height of the
-		// tallest one here.
-		short tallest = 0, highest = 0;
-
-		for (int i = 0; i < lines; i++)
-		{
-			short lh, la;
-
-			lineMetrics(h, t->lineStarts[i], t->lineStarts[i + 1], &lh, &la);
-			if (lh > tallest)
-				tallest = lh;
-			if (la > highest)
-				highest = la;
-		}
-		if (tallest)
-		{
-			height = tallest;
-			ascent = highest;
-		}
+		t->lineHeight = -1;
+		t->fontAscent = -1;
 	}
-	t->lineHeight = privateOf(h)->styled ? -1 : height;
-	t->fontAscent = privateOf(h)->styled ? -1 : ascent;
 	leave(&state);
 }
 

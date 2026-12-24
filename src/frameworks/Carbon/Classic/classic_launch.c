@@ -186,12 +186,16 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 
 /* A change of a zone handle's lock bit made while a trap is served: the flag bytes the 68k stored into its master pointers are read first and
    the master pointers get their flag bytes again after, as the mirror does around a call into the Toolbox (classic_zone.h), so that the
-   change is not undone by the next trap's reading of the master pointers. */
+   change is not undone by the next trap's reading of the master pointers. Inside a call into the Toolbox the mirror has read them already
+   and publishes them when the call returns, so they are left to it. */
 static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock)
 {
+	int published = l->mem.zone->published;
+
 	classic_zone_absorb(l->mem.zone);
 	classic_zone_set_flags(l->mem.zone, handle, CLASSIC_FLAG_LOCKED, lock ? CLASSIC_FLAG_LOCKED : 0);
-	classic_zone_publish(l->mem.zone);
+	if (published)
+		classic_zone_publish(l->mem.zone);
 }
 
 /* A segment that comes in unlocked (its resource's resLocked attribute is clear, or it was in memory and unlocked) is moved toward the top
@@ -200,13 +204,14 @@ static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock
    resource is resLocked was locked where the Resource Manager put it and stays there. The SegHiEnable global is not consulted (GUESS C45). */
 static void code_segment_high(struct classic_launch *l, uint32_t handle)
 {
-	int flags;
+	int flags, published = l->mem.zone->published;
 
 	classic_zone_absorb(l->mem.zone);
 	flags = classic_zone_get_state(l->mem.zone, handle);
 	if (flags >= 0 && !(flags & CLASSIC_FLAG_LOCKED))
 		classic_zone_move_hhi(l->mem.zone, handle);
-	classic_zone_publish(l->mem.zone);
+	if (published)
+		classic_zone_publish(l->mem.zone);
 }
 
 /* The CODE resource id as a handle of the zone, loaded: the handle the program gets from GetResource for the same resource, since a 24-bit

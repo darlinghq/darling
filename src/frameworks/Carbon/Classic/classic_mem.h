@@ -5,7 +5,7 @@
    - The partition cap. The memory the 68k asks for in the application zone (NewHandle, NewPtr, SetHandleSize) is held to
      the SIZE partition, moved by SetApplLimit. A request beyond what is left fails with memFullErr (-108) in MemErr and
      returns NIL (a failed SetHandleSize leaves the handle alone); Dispose gives the room back. IM lists memFullErr for a
-     request that does not fit; Darling's MacMemory reports memSCErr (-117) for a negative size, and we answer -108 for it
+     request that does not fit; Darling's MacMemory reports memSCErr (-116) for a negative size, and we answer -108 for it
      too: a negative size is a huge unsigned one. A handle Carbon made for itself (a resource) is charged when the 68k
      grows it, for the growth over its size at that time, and ReleaseResource credits it back.
    - TheZone. While it is SysZone, allocations are not charged (the system heap is not capped, GUESS C24), and FreeMem,

@@ -62,7 +62,8 @@ typedef struct WKRMessage {
 typedef void (*WKRMessageHandler)(WKRChannel* channel, WKRMessage* message, void* context);
 typedef void (*WKRDisconnectHandler)(WKRChannel* channel, void* context);
 
-// Client: starts the runner at path and connects to it. NULL if the runner cannot be started or
+// Client: starts the runner at path and connects to it, accepting the hello only from the process
+// started (audit trailer). NULL if the runner cannot be started or
 // does not answer; the caller then carries on without one.
 WKRChannel* WKRChannelSpawnRunner(const char* path, WKRMessageHandler handler, WKRDisconnectHandler disconnect, void* context);
 
@@ -94,7 +95,8 @@ void WKRChannelReplyStatus(WKRChannel* channel, const WKRMessage* request, int32
 void WKRMessageDispose(WKRMessage* message);
 
 // Stops receiving, drops queued messages and closes the ports. No handler is called afterwards.
-// The channel is freed.
+// The channel is freed; it may be called from one of its own handlers, and then the memory goes
+// when that returns. Main thread only.
 void WKRChannelInvalidate(WKRChannel* channel);
 
 #ifdef __cplusplus

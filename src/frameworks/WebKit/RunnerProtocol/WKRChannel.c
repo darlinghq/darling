@@ -38,6 +38,10 @@ extern char** environ;
 // How long the client waits for a runner it started to say hello, and a peer for the answer to it.
 #define WKR_HANDSHAKE_TIMEOUT_MS 20000u
 #define WKR_HANDSHAKE_POLL_MS 250u
+// How often and how long a dead runner is waited for: its port dies shortly before the process
+// can be collected.
+#define WKR_REAP_TRIES 40
+#define WKR_REAP_PAUSE_US 5000
 
 typedef struct WKRQueued {
 	struct WKRQueued* next;
@@ -68,6 +72,8 @@ struct WKRChannel {
 	int peerDead;              // under lock
 	int disconnectReported;    // main thread only
 	int invalidated;           // under lock
+	int busy;                  // main thread: calls on the stack that use the channel
+	int destroyWanted;         // main thread: invalidated while busy, free on the way out
 };
 
 #pragma mark - Messages
@@ -167,7 +173,7 @@ static int sendMachMessage(mach_port_t destination, uint32_t msgID, const WKRWri
 	mach_msg_option_t options = MACH_SEND_MSG;
 
 	if (w->failed || destination == MACH_PORT_NULL)
-		return -1;
+		goto unsent;
 	if (descriptors != 0)
 		size += sizeof(mach_msg_body_t) + (port != MACH_PORT_NULL ? sizeof(mach_msg_port_descriptor_t) : 0)
 			+ (outOfLine ? sizeof(mach_msg_ool_descriptor_t) : 0);
@@ -176,7 +182,7 @@ static int sendMachMessage(mach_port_t destination, uint32_t msgID, const WKRWri
 
 	header = (mach_msg_header_t*) calloc(1, size);
 	if (header == NULL)
-		return -1;
+		goto unsent;
 	header->msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0) | (descriptors ? MACH_MSGH_BITS_COMPLEX : 0);
 	header->msgh_size = size;
 	header->msgh_remote_port = destination;
@@ -211,12 +217,17 @@ static int sendMachMessage(mach_port_t destination, uint32_t msgID, const WKRWri
 	if (timeoutMS != 0)
 		options |= MACH_SEND_TIMEOUT;
 	kr = mach_msg(header, options, size, 0, MACH_PORT_NULL, timeoutMS, MACH_PORT_NULL);
-	if (kr != MACH_MSG_SUCCESS) {
-		// A message that was not sent still owns what it was to move.
-		mach_msg_destroy(header);
+	if (kr != MACH_MSG_SUCCESS && port != MACH_PORT_NULL && disposition == MACH_MSG_TYPE_MOVE_SEND) {
+		// The right that was to move is still ours. (The out-of-line memory is the writer's.)
+		mach_port_deallocate(mach_task_self(), port);
 	}
 	free(header);
 	return kr == MACH_MSG_SUCCESS ? 0 : -1;
+
+unsent:
+	if (port != MACH_PORT_NULL && disposition == MACH_MSG_TYPE_MOVE_SEND)
+		mach_port_deallocate(mach_task_self(), port);
+	return -1;
 }
 
 uint32_t WKRChannelBeginMessage(WKRChannel* channel, WKRWriter* w, uint32_t viewID, uint32_t flags)
@@ -280,7 +291,8 @@ static kern_return_t receiveMachMessage(mach_port_t port, mach_msg_timeout_t tim
 	void* storage = NULL;
 	kern_return_t kr;
 	for (;;) {
-		mach_msg_option_t options = MACH_RCV_MSG | MACH_RCV_LARGE;
+		mach_msg_option_t options = MACH_RCV_MSG | MACH_RCV_LARGE
+			| MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT);
 		void* grown = realloc(storage, capacity + MAX_TRAILER_SIZE);
 		if (grown == NULL) {
 			free(storage);
@@ -308,6 +320,19 @@ static kern_return_t receiveMachMessage(mach_port_t port, mach_msg_timeout_t tim
 		*storageOut = storage;
 		return kr;
 	}
+}
+
+// The process that sent a received message, from the audit trailer the kernel appended; -1 without
+// one. The sender cannot forge it.
+static pid_t senderPID(const void* storage)
+{
+	const mach_msg_header_t* header = (const mach_msg_header_t*) storage;
+	const mach_msg_audit_trailer_t* trailer =
+		(const mach_msg_audit_trailer_t*) ((const uint8_t*) storage + round_msg(header->msgh_size));
+	if (trailer->msgh_trailer_type != MACH_MSG_TRAILER_FORMAT_0 || trailer->msgh_trailer_size < sizeof(*trailer))
+		return -1;
+	// the process ID of an audit token (audit_token_to_pid of libbsm, which this does not link)
+	return (pid_t) trailer->msgh_audit.val[5];
 }
 
 static void markPeerDead(WKRChannel* channel)
@@ -388,6 +413,17 @@ static void handleQueued(WKRChannel* channel, WKRQueued* item)
 	free(item);
 }
 
+static void channelDestroy(WKRChannel* channel);
+
+// A handler may invalidate the channel while a function of the channel that called it is still
+// running (the disconnect handler always does, and a handler may run the run loop): the memory
+// goes when the last of them returns.
+static void channelLeave(WKRChannel* channel)
+{
+	if (--channel->busy == 0 && channel->destroyWanted)
+		channelDestroy(channel);
+}
+
 static void reportDisconnectIfNeeded(WKRChannel* channel)
 {
 	int dead;
@@ -399,8 +435,13 @@ static void reportDisconnectIfNeeded(WKRChannel* channel)
 		if (channel->spawnedPeer && channel->peerPID > 0) {
 			// our child: collect it (the application may have done that already)
 			int status;
-			while (waitpid(channel->peerPID, &status, WNOHANG) < 0 && errno == EINTR)
-				;
+			int tries;
+			for (tries = 0; tries < WKR_REAP_TRIES; tries++) {
+				pid_t got = waitpid(channel->peerPID, &status, WNOHANG);
+				if (got == channel->peerPID || (got < 0 && errno != EINTR))
+					break;
+				usleep(WKR_REAP_PAUSE_US);
+			}
 		}
 		if (channel->disconnect != NULL)
 			channel->disconnect(channel, channel->context);
@@ -411,6 +452,7 @@ static void reportDisconnectIfNeeded(WKRChannel* channel)
 static void performSource(void* info)
 {
 	WKRChannel* channel = (WKRChannel*) info;
+	channel->busy++;
 	for (;;) {
 		WKRQueued* item;
 		pthread_mutex_lock(&channel->lock);
@@ -426,6 +468,7 @@ static void performSource(void* info)
 		handleQueued(channel, item);
 	}
 	reportDisconnectIfNeeded(channel);
+	channelLeave(channel);
 }
 
 int WKRChannelSendSync(WKRChannel* channel, uint32_t msgID, WKRWriter* w, mach_port_t port, mach_msg_type_name_t disposition,
@@ -450,6 +493,7 @@ int WKRChannelSendSync(WKRChannel* channel, uint32_t msgID, WKRWriter* w, mach_p
 		deadline.tv_nsec -= 1000000000L;
 	}
 
+	channel->busy++;
 	pthread_mutex_lock(&channel->lock);
 	for (;;) {
 		WKRQueued** link;
@@ -494,6 +538,7 @@ int WKRChannelSendSync(WKRChannel* channel, uint32_t msgID, WKRWriter* w, mach_p
 			break;
 	}
 	pthread_mutex_unlock(&channel->lock);
+	channelLeave(channel);
 	return result;
 }
 
@@ -613,7 +658,7 @@ WKRChannel* WKRChannelSpawnRunner(const char* path, WKRMessageHandler handler, W
 	mach_port_t checkin = MACH_PORT_NULL;
 	char* argv[4];
 	pid_t pid = -1;
-	unsigned waited = 0;
+	struct timeval started;
 	WKRChannel* channel;
 	WKRMessage hello;
 	WKRWriter w;
@@ -640,28 +685,34 @@ WKRChannel* WKRChannelSpawnRunner(const char* path, WKRMessageHandler handler, W
 	channel->peerPID = pid;
 	channel->spawnedPeer = 1;
 
-	// Wait for the runner's hello, noticing a runner that exits instead.
-	while (waited < WKR_HANDSHAKE_TIMEOUT_MS) {
+	// Wait for the runner's hello, noticing a runner that exits instead. The bootstrap name can be
+	// guessed: a hello from any process but the one started here is dropped.
+	gettimeofday(&started, NULL);
+	for (;;) {
 		void* storage = NULL;
 		int status;
+		struct timeval now;
 		kern_return_t kr = receiveMachMessage(checkin, WKR_HANDSHAKE_POLL_MS, &storage);
 		if (kr == MACH_MSG_SUCCESS) {
+			pid_t sender = senderPID(storage);
 			if (decodeMachMessage(storage, &hello)) {
-				if (hello.msgID == WKR_MSG_HELLO && hello.port != MACH_PORT_NULL) {
+				if (sender == pid && hello.msgID == WKR_MSG_HELLO && hello.port != MACH_PORT_NULL) {
 					helloReceived = 1;
 					break;
 				}
 				WKRMessageDispose(&hello);
 			}
-			continue;
-		}
-		if (kr != MACH_RCV_TIMED_OUT)
+		} else if (kr != MACH_RCV_TIMED_OUT) {
 			break;
-		waited += WKR_HANDSHAKE_POLL_MS;
+		}
 		if (waitpid(pid, &status, WNOHANG) == pid) {
 			pid = -1;
 			break;
 		}
+		gettimeofday(&now, NULL);
+		if ((now.tv_sec - started.tv_sec) * 1000L + (now.tv_usec - started.tv_usec) / 1000L
+			>= (long) WKR_HANDSHAKE_TIMEOUT_MS)
+			break;
 	}
 	if (!helloReceived)
 		goto fail;
@@ -800,5 +851,9 @@ void WKRChannelInvalidate(WKRChannel* channel)
 		CFRelease(channel->source);
 		channel->source = NULL;
 	}
-	channelDestroy(channel);
+	channel->threadStarted = 0;
+	if (channel->busy != 0)
+		channel->destroyWanted = 1;
+	else
+		channelDestroy(channel);
 }

@@ -18,15 +18,19 @@
 */
 
 #import "WKRHostedView.h"
+#import "WKRHostedView+Input.h"
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
-#include <math.h>
+#include "WKRSurface.h"
+#include <string.h>
 
 // The runner hosts the WebKit 1 API (WebView) on purpose: it is the API of the proxies it serves.
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-// How often a view that needs display is drawn into its buffer, at most.
+// How often a view that needs display is drawn into a buffer, at most: shown by the client, and not.
+// A hidden view is still drawn, slowly: the client may draw it into an image of its own.
 static const NSTimeInterval WKRFrameInterval = 1.0 / 60.0;
+static const NSTimeInterval WKRHiddenFrameInterval = 1.0;
 
 static NSString *stringFromReader(WKRReader *r)
 {
@@ -53,27 +57,37 @@ static void writeString(WKRWriter *w, NSString *string)
     WKRChannel *_channel;
     uint32_t _viewID;
     NSWindow *_window;
-    WebView *_webView;
+    NSView *_contentView;     // _webView, or what a subclass shows
+    WebView *_webView;        // nil in a subclass with its own view
 
-    // the frame buffer the client maps
-    vm_address_t _buffer;
-    vm_size_t _bufferSize;
+    // the frame buffers the client maps: two, _bufferStride bytes apart
+    vm_address_t _buffers;
+    vm_size_t _buffersSize;
+    vm_size_t _bufferStride;
+    CGContextRef _contexts[2];
     uint32_t _surfaceID;
     uint32_t _pixelWidth;
     uint32_t _pixelHeight;
     uint32_t _stride;
     double _scale;
-    CGContextRef _context;
 
+    uint32_t _front;                // the buffer of the last frame sent
     uint32_t _frameSerial;
-    BOOL _frameInFlight;      // sent, not acknowledged: the buffer is the client's
-    BOOL _needsFrame;
+    BOOL _frameInFlight;            // not acknowledged: the client may still read the other buffer
+    WKRPixelRect _damage;           // to draw in the next frame
+    WKRPixelRect _previousDamage;   // drawn in the front buffer, missing in the back one
+    BOOL _visible;
     NSTimer *_frameTimer;
 
     // navigation IDs: the one a load was asked with, and the one of the load in progress
     uint32_t _requestedNavigationID;
     uint32_t _currentNavigationID;
 }
+
+@synthesize channel = _channel;
+@synthesize viewID = _viewID;
+@synthesize contentView = _contentView;
+@synthesize webView = _webView;
 
 - (instancetype)initWithChannel:(WKRChannel *)channel viewID:(uint32_t)viewID kind:(uint32_t)kind
                           width:(double)width height:(double)height scale:(double)scale
@@ -84,9 +98,6 @@ static void writeString(WKRWriter *w, NSString *string)
     }
     _channel = channel;
     _viewID = viewID;
-    // WKR_VIEW_KIND_MODERN (WKWebView) is WP-C; until then every view is a WebView, which renders
-    // the same pages.
-    (void)kind;
 
     NSRect frame = NSMakeRect(0, 0, MAX(width, 1.0), MAX(height, 1.0));
     _window = [[NSWindow alloc] initWithContentRect:frame
@@ -94,89 +105,130 @@ static void writeString(WKRWriter *w, NSString *string)
                                             backing:NSBackingStoreBuffered
                                               defer:YES];
     _window.releasedWhenClosed = NO;
-    _webView = [[WebView alloc] initWithFrame:frame frameName:frameName groupName:groupName];
-    _webView.frameLoadDelegate = self;
-    _window.contentView = _webView;
+    (void)kind;    // WKR_VIEW_KIND_MODERN is a subclass (WKRHostedView+Modern.m)
+    _contentView = [self makeContentViewWithFrame:frame frameName:frameName groupName:groupName];
+    _window.contentView = _contentView;
 
+    _visible = YES;
     [self _resizeToWidth:width height:height scale:scale];
-    _frameTimer = [NSTimer timerWithTimeInterval:WKRFrameInterval target:self selector:@selector(_frameTimerFired:)
-                                        userInfo:nil repeats:YES];
-    [[NSRunLoop mainRunLoop] addTimer:_frameTimer forMode:NSRunLoopCommonModes];
+    [self _scheduleFrameTimer];
     return self;
 }
 
 - (void)dealloc
 {
-    [self _releaseBuffer];
+    [self _releaseBuffers];
 }
 
 - (void)close
 {
     [_frameTimer invalidate];
     _frameTimer = nil;
-    _webView.frameLoadDelegate = nil;
-    [_webView close];
+    [self closeContentView];
     [_window close];
-    _webView = nil;
+    _contentView = nil;
     _window = nil;
     _channel = NULL;
-    [self _releaseBuffer];
+    [self _releaseBuffers];
 }
 
-#pragma mark - Frame buffer
+#pragma mark - Content view
 
-- (void)_releaseBuffer
+- (NSView *)makeContentViewWithFrame:(NSRect)frame frameName:(NSString *)frameName groupName:(NSString *)groupName
 {
-    if (_context != NULL) {
-        CGContextRelease(_context);
-        _context = NULL;
+    _webView = [[WebView alloc] initWithFrame:frame frameName:frameName groupName:groupName];
+    _webView.frameLoadDelegate = self;
+    return _webView;
+}
+
+- (void)closeContentView
+{
+    _webView.frameLoadDelegate = nil;
+    [_webView close];
+    _webView = nil;
+}
+
+- (BOOL)capturesContentImage
+{
+    return NO;
+}
+
+- (BOOL)contentNeedsFrame
+{
+    return NO;
+}
+
+- (void)captureContentImage:(void (^)(CGImageRef image))completion
+{
+    completion(NULL);
+}
+
+#pragma mark - Frame buffers
+
+- (void)_releaseBuffers
+{
+    for (int i = 0; i < 2; i++) {
+        if (_contexts[i] != NULL) {
+            CGContextRelease(_contexts[i]);
+            _contexts[i] = NULL;
+        }
     }
-    if (_buffer != 0) {
-        vm_deallocate(mach_task_self(), _buffer, _bufferSize);
-        _buffer = 0;
-        _bufferSize = 0;
+    if (_buffers != 0) {
+        vm_deallocate(mach_task_self(), _buffers, _buffersSize);
+        _buffers = 0;
+        _buffersSize = 0;
     }
 }
 
-// Makes a buffer for the size, and sends the client its memory entry. A buffer the client still
-// draws from is not touched: the client maps the new one and lets go of the old one.
+// Makes buffers for the size, and sends the client their memory entry. The client maps the new
+// ones and keeps showing the old ones until the first new frame.
 - (void)_resizeToWidth:(double)width height:(double)height scale:(double)scale
 {
-    if (scale <= 0) {
-        scale = 1.0;
+    // also turns NaN and negative sizes into 1
+    if (!(width >= 1.0)) {
+        width = 1.0;
     }
-    width = MAX(width, 1.0);
-    height = MAX(height, 1.0);
+    if (!(height >= 1.0)) {
+        height = 1.0;
+    }
+    width = MIN(width, (double)WKR_SURFACE_MAX_PIXELS);
+    height = MIN(height, (double)WKR_SURFACE_MAX_PIXELS);
     [_window setContentSize:NSMakeSize(width, height)];
-    [_webView setFrame:NSMakeRect(0, 0, width, height)];
+    [_contentView setFrame:NSMakeRect(0, 0, width, height)];
 
-    [self _releaseBuffer];
-    _scale = scale;
-    _pixelWidth = (uint32_t)ceil(width * scale);
-    _pixelHeight = (uint32_t)ceil(height * scale);
+    [self _releaseBuffers];
+    _scale = WKRSurfaceScale(scale);
+    _pixelWidth = WKRSurfacePixels(width, _scale);
+    _pixelHeight = WKRSurfacePixels(height, _scale);
     _stride = _pixelWidth * 4;
-    _bufferSize = round_page((vm_size_t)_stride * _pixelHeight);
-    if (vm_allocate(mach_task_self(), &_buffer, _bufferSize, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
-        _buffer = 0;
-        _bufferSize = 0;
+    _bufferStride = round_page((vm_size_t)_stride * _pixelHeight);
+    _buffersSize = _bufferStride * 2;
+    if (vm_allocate(mach_task_self(), &_buffers, _buffersSize, VM_FLAGS_ANYWHERE) != KERN_SUCCESS) {
+        _buffers = 0;
+        _buffersSize = 0;
         return;
     }
 
-    memory_object_size_t entrySize = _bufferSize;
+    memory_object_size_t entrySize = _buffersSize;
     mach_port_t entry = MACH_PORT_NULL;
-    if (mach_make_memory_entry_64(mach_task_self(), &entrySize, _buffer, VM_PROT_READ, &entry, MACH_PORT_NULL) != KERN_SUCCESS) {
-        [self _releaseBuffer];
+    if (mach_make_memory_entry_64(mach_task_self(), &entrySize, _buffers, VM_PROT_READ, &entry, MACH_PORT_NULL) != KERN_SUCCESS) {
+        [self _releaseBuffers];
         return;
     }
 
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
-    _context = CGBitmapContextCreate((void *)_buffer, _pixelWidth, _pixelHeight, 8, _stride, colorSpace,
-                                     kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    for (int i = 0; i < 2; i++) {
+        _contexts[i] = CGBitmapContextCreate((void *)(_buffers + i * _bufferStride), _pixelWidth, _pixelHeight, 8,
+                                             _stride, colorSpace,
+                                             kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    }
     CGColorSpaceRelease(colorSpace);
 
     _surfaceID++;
+    _front = 0;
     _frameInFlight = NO;
-    _needsFrame = YES;
+    _previousDamage = WKRPixelRectMake(0, 0, 0, 0);
+    [self setNeedsFrame];
 
     WKRWriter w;
     WKRChannelBeginMessage(_channel, &w, _viewID, 0);
@@ -184,36 +236,178 @@ static void writeString(WKRWriter *w, NSString *string)
     WKRWriteU32(&w, _pixelWidth);
     WKRWriteU32(&w, _pixelHeight);
     WKRWriteU32(&w, _stride);
-    WKRWriteU64(&w, _bufferSize);
+    WKRWriteU64(&w, _buffersSize);
     WKRWriteF64(&w, _scale);
+    WKRWriteU64(&w, _bufferStride);
     WKRChannelSend(_channel, WKR_MSG_SURFACE, &w, entry, MACH_MSG_TYPE_MOVE_SEND);
+}
+
+- (void)setNeedsFrame
+{
+    _damage = WKRPixelRectMake(0, 0, _pixelWidth, _pixelHeight);
+}
+
+- (void)_scheduleFrameTimer
+{
+    [_frameTimer invalidate];
+    _frameTimer = [NSTimer timerWithTimeInterval:(_visible ? WKRFrameInterval : WKRHiddenFrameInterval) target:self
+                                        selector:@selector(_frameTimerFired:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:_frameTimer forMode:NSRunLoopCommonModes];
+}
+
+#pragma mark - Drawing
+
+// Adds what the view and its subviews were told to redraw to the damage.
+- (void)_collectDamageOfView:(NSView *)view
+{
+    if (!view.hidden && view.needsDisplay) {
+        const NSRect *rects = NULL;
+        NSInteger count = 0;
+        [view getRectsBeingDrawn:&rects count:&count];
+        for (NSInteger i = 0; i < count; i++) {
+            NSRect r = NSIntersectionRect([view convertRect:rects[i] toView:_contentView], _contentView.bounds);
+            WKRPixelRect pixels = WKRPixelRectFromPoints(r.origin.x, r.origin.y, r.size.width, r.size.height,
+                                                         _scale, _pixelWidth, _pixelHeight);
+            _damage = WKRPixelRectUnion(_damage, pixels);
+        }
+    }
+    for (NSView *subview in view.subviews) {
+        [self _collectDamageOfView:subview];
+    }
+}
+
+- (void)_markViewClean:(NSView *)view
+{
+    [view setNeedsDisplay:NO];
+    for (NSView *subview in view.subviews) {
+        [self _markViewClean:subview];
+    }
+}
+
+// The window is never ordered in, so AppKit never displays it and never forgets what was
+// invalidated: that is done here.
+- (void)_collectDamage
+{
+    if (!_window.viewsNeedDisplay) {
+        return;
+    }
+    // as AppKit does before it displays: WebKit lays the page out here, which invalidates more
+    [_contentView viewWillDraw];
+    [self _collectDamageOfView:_contentView];
+    [self _markViewClean:_contentView];
+    [_window setViewsNeedDisplay:NO];
+}
+
+// Draws the damaged part of the view with its own drawing code into a bitmap, and that into the
+// buffer the client is not showing.
+- (BOOL)_drawFrameIntoBuffer:(uint32_t)buffer
+{
+    WKRPixelRect damage = _damage;
+    NSRect bounds = _contentView.bounds;
+    NSRect points = NSMakeRect(damage.x / _scale, damage.y / _scale, damage.width / _scale, damage.height / _scale);
+    points = NSIntersectionRect(points, bounds);
+    WKRPixelRect drawn = WKRPixelRectFromPoints(points.origin.x, points.origin.y, points.size.width, points.size.height,
+                                                _scale, _pixelWidth, _pixelHeight);
+    if (WKRPixelRectIsEmpty(drawn)) {
+        return NO;
+    }
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:drawn.width
+                                                                    pixelsHigh:drawn.height
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:0];
+    if (rep == nil) {
+        return NO;
+    }
+
+    // what the last frame changed is missing in this buffer
+    uint8_t *front = (uint8_t *)_buffers + _front * _bufferStride;
+    uint8_t *back = (uint8_t *)_buffers + buffer * _bufferStride;
+    if (!WKRPixelRectIsEmpty(_previousDamage)) {
+        for (uint32_t y = _previousDamage.y; y < _previousDamage.y + _previousDamage.height; y++) {
+            size_t offset = (size_t)y * _stride + (size_t)_previousDamage.x * 4;
+            memcpy(back + offset, front + offset, (size_t)_previousDamage.width * 4);
+        }
+    }
+
+    // cacheDisplayInRect: starts from a transparent bitmap and handles the flipped view: the
+    // first row of the image is the top of the rectangle
+    [_contentView cacheDisplayInRect:points toBitmapImageRep:rep];
+    CGImageRef image = rep.CGImage;
+    // the context's origin is at the bottom left of the buffer
+    CGRect target = CGRectMake(drawn.x, _pixelHeight - drawn.y - drawn.height, drawn.width, drawn.height);
+    CGContextClearRect(_contexts[buffer], target);
+    if (image != NULL) {
+        CGContextDrawImage(_contexts[buffer], target, image);
+    }
+    CGContextFlush(_contexts[buffer]);
+    _damage = drawn;
+    return YES;
 }
 
 - (void)_frameTimerFired:(NSTimer *)timer
 {
-    if (_channel == NULL || _context == NULL || _frameInFlight) {
+    if (_channel == NULL || _contexts[0] == NULL || _contexts[1] == NULL) {
         return;
     }
-    if (!_needsFrame && !_window.viewsNeedDisplay) {
+    // also while nothing can be drawn, or the invalid rectangles would pile up
+    [self _collectDamage];
+    BOOL captures = [self capturesContentImage];
+    if (captures && !_frameInFlight && [self contentNeedsFrame]) {
+        [self setNeedsFrame];
+    }
+    if (_frameInFlight || WKRPixelRectIsEmpty(_damage)) {
         return;
     }
-    _needsFrame = NO;
 
-    // Draws the whole view (damage tracking: WP-A). The view draws itself with its own drawing
-    // code into a bitmap, which is copied into the buffer.
-    NSRect bounds = _webView.bounds;
-    NSBitmapImageRep *rep = [_webView bitmapImageRepForCachingDisplayInRect:bounds];
-    if (rep == nil) {
+    uint32_t buffer = 1 - _front;
+    if (captures) {
+        // the back buffer is the capture's until its frame is sent; a resize makes new buffers
+        _frameInFlight = YES;
+        uint32_t surfaceID = _surfaceID;
+        __weak WKRHostedView *weakSelf = self;
+        [self captureContentImage:^(CGImageRef image) {
+            [weakSelf _captured:image buffer:buffer surfaceID:surfaceID];
+        }];
         return;
     }
-    [_webView cacheDisplayInRect:bounds toBitmapImageRep:rep];
-    CGImageRef image = rep.CGImage;
-    CGRect all = CGRectMake(0, 0, _pixelWidth, _pixelHeight);
-    CGContextClearRect(_context, all);
-    if (image != NULL) {
-        CGContextDrawImage(_context, all, image);
+    if (![self _drawFrameIntoBuffer:buffer]) {
+        _damage = WKRPixelRectMake(0, 0, 0, 0);
+        return;
     }
-    CGContextFlush(_context);
+    [self _sendFrameInBuffer:buffer];
+}
+
+// A whole picture of the view for the buffer the client is not showing.
+- (void)_captured:(CGImageRef)image buffer:(uint32_t)buffer surfaceID:(uint32_t)surfaceID
+{
+    // closed, or resized while the capture was running (the new buffers are not in flight)
+    if (_channel == NULL || surfaceID != _surfaceID || _contexts[buffer] == NULL) {
+        return;
+    }
+    _frameInFlight = NO;
+    if (image == NULL) {
+        return;
+    }
+    CGRect all = CGRectMake(0, 0, _pixelWidth, _pixelHeight);
+    CGContextClearRect(_contexts[buffer], all);
+    CGContextDrawImage(_contexts[buffer], all, image);
+    CGContextFlush(_contexts[buffer]);
+    _damage = WKRPixelRectMake(0, 0, _pixelWidth, _pixelHeight);
+    [self _sendFrameInBuffer:buffer];
+}
+
+// Sends the frame drawn into the buffer, whose damage is _damage.
+- (void)_sendFrameInBuffer:(uint32_t)buffer
+{
+    _front = buffer;
+    _previousDamage = _damage;
+    _damage = WKRPixelRectMake(0, 0, 0, 0);
 
     _frameSerial++;
     _frameInFlight = YES;
@@ -221,14 +415,41 @@ static void writeString(WKRWriter *w, NSString *string)
     WKRChannelBeginMessage(_channel, &w, _viewID, 0);
     WKRWriteU32(&w, _surfaceID);
     WKRWriteU32(&w, _frameSerial);
-    WKRWriteRect(&w, 0, 0, bounds.size.width, bounds.size.height);
+    WKRWriteRect(&w, _previousDamage.x / _scale, _previousDamage.y / _scale,
+                 _previousDamage.width / _scale, _previousDamage.height / _scale);
+    WKRWriteU32(&w, buffer);
     WKRChannelSend(_channel, WKR_MSG_FRAME_READY, &w, MACH_PORT_NULL, 0);
 }
 
 #pragma mark - Messages
 
+// Offers the message to the categories of the areas. Each reads from the start of the body.
+- (BOOL)_handleAreaMessage:(WKRMessage *)message
+{
+    WKRReader body = message->body;
+    BOOL handled = NO;
+    if ([self respondsToSelector:@selector(handleLegacyMessage:)]) {
+        handled = [self handleLegacyMessage:message];
+    }
+    if (!handled && [self respondsToSelector:@selector(handleInputMessage:)]) {
+        message->body = body;
+        handled = [self handleInputMessage:message];
+    }
+    if (!handled && [self respondsToSelector:@selector(handleScriptMessage:)]) {
+        message->body = body;
+        handled = [self handleScriptMessage:message];
+    }
+    if (!handled) {
+        message->body = body;
+    }
+    return handled;
+}
+
 - (void)handleMessage:(WKRMessage *)message
 {
+    if ([self _handleAreaMessage:message]) {
+        return;
+    }
     WKRReader *r = &message->body;
     switch (message->msgID) {
     case WKR_MSG_VIEW_RESIZE: {
@@ -304,14 +525,34 @@ static void writeString(WKRWriter *w, NSString *string)
         }
         break;
     }
-    case WKR_MSG_VIEW_STATE:
-        // visibility and key state: WP-D
+    case WKR_MSG_VIEW_STATE: {
+        // the key state of the client's window is handleInputMessage:'s (WKRHostedView+Input.m)
+        BOOL visible = WKRReadU32(r) != 0;
+        if (!r->failed && visible != _visible) {
+            _visible = visible;
+            [self _scheduleFrameTimer];
+        }
         break;
+    }
+    case WKR_MSG_VIEW_DRAWS_BACKGROUND: {
+        BOOL draws = WKRReadU32(r) != 0;
+        if (!r->failed) {
+            [_webView setDrawsBackground:draws];
+            [self setNeedsFrame];
+        }
+        break;
+    }
     default:
         WKRChannelReplyStatus(_channel, message, WKR_STATUS_UNSUPPORTED);
         break;
     }
 }
+
+#pragma mark - Input (WKRHostedView+Input.m)
+
+- (WebView *)inputWebView { return _webView; }
+- (WKRChannel *)inputChannel { return _channel; }
+- (uint32_t)inputViewID { return _viewID; }
 
 #pragma mark - Frame load delegate
 
@@ -368,7 +609,7 @@ static void writeString(WKRWriter *w, NSString *string)
         writeString(w, MIMEType);
     }];
     [self _sendBackForwardState];
-    _needsFrame = YES;
+    [self setNeedsFrame];
 }
 
 - (void)webView:(WebView *)sender didFinishLoadForFrame:(WebFrame *)frame
@@ -378,7 +619,7 @@ static void writeString(WKRWriter *w, NSString *string)
     }
     [self _sendNavigationMessage:WKR_MSG_DID_FINISH navigationID:_currentNavigationID writer:nil];
     _currentNavigationID = 0;
-    _needsFrame = YES;
+    [self setNeedsFrame];
 }
 
 - (void)_frame:(WebFrame *)frame ofView:(WebView *)sender didFail:(NSError *)error provisional:(BOOL)provisional
