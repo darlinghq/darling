@@ -342,6 +342,7 @@ static double extrapolate(Extrapolation *e, double value, double *error) {
 
 // QUIRK: QAGS (as in QUADPACK) reports its last interval even with a good result; QAG does not. Evidence: black-box
 // observation (tier 2) of macOS's quadrature_integrate, called in a Darling guest on arm64 (guest probe G-XM81).
+// Test: tests/src/quadrature_integrate.c.
 static quadrature_status at_limit(size_t count, size_t limit) {
     return count == limit ? QUADRATURE_INTEGRATE_MAX_EVAL_ERROR : QUADRATURE_SUCCESS;
 }
@@ -459,6 +460,7 @@ static quadrature_status adaptive(const Integrand *f, double a, double b, const 
     if ((whole.error <= wanted && whole.error != whole.variation) || whole.error == 0)
         return qags_rules ? at_limit(1, limit) : QUADRATURE_SUCCESS;
     // QUIRK: with one interval, QAG reports the rounding error first. Evidence as for at_limit.
+// Test: tests/src/quadrature_integrate.c.
     if (limit == 1 && qags_rules)
         return QUADRATURE_INTEGRATE_MAX_EVAL_ERROR;
     if (whole.error > wanted && whole.error <= (qags_rules ? 100 : 50) * DBL_EPSILON * whole.magnitude)
