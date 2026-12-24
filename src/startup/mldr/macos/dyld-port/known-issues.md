@@ -69,18 +69,17 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Single-threaded (stage 4 text, fixed in stage 6).** FILE locks, `__lock`, the heap, `errno` and `pthread` are thread-aware now; see Stage 6, below. setjmp has no thread state.
 - **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
   printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
-- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and the `scanf` family other than `sscanf` are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer of `strerror` is static and not thread-safe; `strerror_r` (XSI form) is thread-safe.
+- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, and `wprintf` are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer of `strerror` is static and not thread-safe; `strerror_r` (XSI form) is thread-safe.
 - **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
 - **malloc (one lock for the whole heap since stage 6) never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
   classes up to 128 KiB), blocks over 128 KiB are mapped and unmapped directly. Fragmentation across classes is possible. `free` of a block that is already free or of a
-  pointer malloc did not return aborts with a message; there is no `posix_memalign`, `aligned_alloc`, `memalign`, `valloc`, `reallocf` or `malloc_zone_*`.
+  pointer malloc did not return aborts with a message; there is no `aligned_alloc`, `memalign`, `valloc`, `reallocf` or `malloc_zone_*`.
   `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
-- **Not exported yet** (a real program will want them): 
-  `scanf`/`fscanf`/`vsscanf` and the other `scanf` forms, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
-  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`.
+- **Not exported yet** (a real program will want them):
+  the `mem*` functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `getopt_long`.
 - **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
 - **rand and srand** are Park and Miller's minimal standard generator (`glue/rand.c`), as the platform's: seed 1 by default, a zero state acts as 123459876. `srandom`, `random` and `rand_r` are absent.
   `qsort_r` takes the platform's argument order (`glue/qsort_r.c`); musl's GNU-order one is removed by `libc/patches/0005-qsort-no-gnu-qsort_r.patch`.
@@ -182,3 +181,13 @@ the Mach one.
 - **The corpus export gate** (`corpus.sh`, `libc/corpus/needs.txt`) checks that what the corpus programs import is in the tbd and in `needs.txt`, and the reverse for
   `needs.txt`. It does not reject an extra tbd export that is not in `needs.txt` (the same as in the pre-thread series); `tests/mldr/macos/libsystem_bsd.sh` is the backstop,
   comparing the tbd with `LIBSYS_EXPORTS` and with the dylib's export set.
+
+## Stage 4c (B4 libc stragglers, 20 exports)
+
+What exists: `scanf`/`fscanf`/`vscanf`/`vfscanf`/`vsscanf`, `fgetpos`/`fsetpos`, `tmpfile`, `putenv`, `posix_memalign`, `mkdir`/`rmdir`, `opendir`/`readdir`/`closedir`/`rewinddir`/`dirfd`, and `popen`/`pclose`/`system` (`288/288/288` `libSystem.B.dylib` / `libSystem.tbd` / `LIBSYS_EXPORTS` parity, zero rebase/bind fixups). Verified by `libc_stragglers.sh` (bidirectional 20-export gate, byte-identical host differential, 6 mutation probes).
+
+- **`putenv` vs `getenv("")`**: `0004-env-one-rm-add.patch` matches host Darwin `putenv` (`NULL`, `""`, and missing `'='` return `-1` with `EINVAL`; `"=x"` and `"="` return `0` and leave `errno` unchanged), but musl's `getenv.c` still returns `NULL` for `getenv("")` after `putenv("=x")`. `putenv` shares the same unsynchronized `environ` caveat as `setenv`/`unsetenv`.
+- **`tmpfile` entropy failure**: `tmpfile` creates `/tmp/tmpfile_XXXXXX` (`O_RDWR|O_CREAT|O_EXCL`, immediately unlinked) using `__randname` over `getentropy_`; if `getentropy_` fails, `__randname` calls `die` (exit 70) rather than returning `NULL`.
+- **`posix_memalign` unmapped double-free**: alignments `> 16` allocate via `mmap` with a 32-byte `aligned_hdr` ending in `struct blk` (`ST_ALIGNED`), so `free` unmaps immediately and a double-free is not reported as a heap error (faults if still unmapped, same as blocks over 128 KiB / `ST_BIG`).
+- **`dirent` ABI**: `opendir`/`readdir`/`closedir`/`rewinddir`/`dirfd` use Darwin arm64 `getdirentries64` (`1048`-byte 64-bit inode `struct dirent`, checked by `_Static_assert` in `libc/glue/dirent.c`). `rewinddir` resets both `lseek(fd, 0, SEEK_SET)` and `pos`. `mkdir`/`rmdir` are raw BSD stubs (`136`/`137`).
+- **`popen`/`pclose`/`system` limits**: implemented in `libc/glue/proc.c` over raw `fork` (`2`), `wait4` (`7`), `execve` (`59`), and `dup2` (`90`) invoking `/bin/sh -c`. `popen` accepts `"r"`, `"w"`, `"re"`, and `"we"` and rejects `"r+"` (`EINVAL`); host Darwin rejects `"re"`/`"we"` and accepts `"r+"`. `pclose(NULL)` returns `-1` with `EINVAL` and non-`popen` `FILE *` returns `-1` with `ECHILD` (host Darwin leaves `errno` unchanged). `system` does not ignore `SIGINT`/`SIGQUIT` or block `SIGCHLD`. Two minor concurrency windows exist in multi-threaded callers: `popen` allocates `pipe` before acquiring `popen_lock`, and `pclose` unlinks the node before `fclose` closes the fd.
