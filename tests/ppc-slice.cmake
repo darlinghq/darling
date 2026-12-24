@@ -115,7 +115,14 @@ set(libraries
 	src/frameworks/ApplicationServices/QD/QD
 	src/frameworks/ApplicationServices/HIServices/HIServices
 	src/external/security/OSX/Security
-	src/external/configd/SystemConfiguration.fproj/SystemConfiguration)
+	src/external/configd/SystemConfiguration.fproj/SystemConfiguration
+	src/frameworks/Accelerate/Accelerate
+	src/frameworks/Accelerate/vImage/vImage
+	src/frameworks/Accelerate/vecLib/vecLib
+	src/frameworks/Accelerate/vecLib/vMisc/libvMisc.dylib
+	src/frameworks/Accelerate/vecLib/vDSP/libvDSP.dylib
+	src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib
+	src/frameworks/Accelerate/vecLib/LAPACK/libLAPACK.dylib)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -228,7 +235,10 @@ set(contract
 	"src/external/corefoundation/CoreFoundation|_CFPasteboardCreate _CFPasteboardCopyData _CFPasteboardSetData _CFPasteboardPromiseData"
 	"src/frameworks/ApplicationServices/QD/QD|_NewGWorld _SetRect _NewRgn _CopyBits"
 	"src/external/security/OSX/Security|_AuthorizationCreate _AuthorizationCopyRights _AuthorizationExecuteWithPrivileges _AuthorizationFree _AuthorizationMakeExternalForm _AuthorizationCreateFromExternalForm"
-	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName")
+	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName"
+	"src/frameworks/Accelerate/vecLib/vDSP/libvDSP.dylib|_vDSP_vadd _vDSP_sve _vDSP_dotpr _vDSP_create_fftsetup _vDSP_fft_zip"
+	"src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib|_cblas_sdot _cblas_sgemm"
+	"src/frameworks/Accelerate/vImage/vImage|_vImageConvert_Planar8toPlanarF")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)
