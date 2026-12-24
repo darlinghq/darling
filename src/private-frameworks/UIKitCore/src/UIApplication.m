@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIApplicationStoryboard.h"
 #import "UIKitPrivate.h"
 #import <objc/message.h>
 
@@ -76,6 +77,8 @@ static UIApplication *sSharedApplication;
 	UIWindowScene *_defaultWindowScene;
 	BOOL _idleTimerDisabled;
 	BOOL _launching;
+	NSMutableArray<NSURL *> *_pendingURLs;
+	NSInteger _ignoringCount;
 }
 
 + (UIApplication *)sharedApplication
@@ -113,7 +116,13 @@ static UIApplication *sSharedApplication;
 - (NSSet<UISceneSession *> *)openSessions { return [_openSessions copy]; }
 - (BOOL)isIdleTimerDisabled { return _idleTimerDisabled; }
 - (void)setIdleTimerDisabled:(BOOL)value { _idleTimerDisabled = value; }
-- (BOOL)isIgnoringInteractionEvents { return NO; }
+- (BOOL)isIgnoringInteractionEvents { return _ignoringCount > 0; }
+- (void)beginIgnoringInteractionEvents { _ignoringCount++; }
+- (void)endIgnoringInteractionEvents
+{
+	if (_ignoringCount > 0)
+		_ignoringCount--;
+}
 
 /* UIApplicationSupportsMultipleScenes in the scene manifest. */
 - (BOOL)supportsMultipleScenes
@@ -150,6 +159,8 @@ static UIApplication *sSharedApplication;
 
 - (void)sendEvent:(UIEvent *)event
 {
+	if (_ignoringCount > 0)
+		return;
 	if ([event type] == UIEventTypeTouches) {
 		NSMutableArray<UIWindow *> *windows = [NSMutableArray array];
 		for (UITouch *touch in [event allTouches])
@@ -212,6 +223,7 @@ static UISceneConfiguration *configurationFromEntry(NSDictionary *entry, UIScene
 		configuration.sceneClass = NSClassFromString(sceneClass);
 	if ([delegateClass isKindOfClass:[NSString class]])
 		configuration.delegateClass = NSClassFromString(delegateClass);
+	configuration.storyboard = UISceneStoryboardForManifestEntry(entry);
 	return configuration;
 }
 
@@ -230,17 +242,28 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 
 - (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role
 {
+	return [self _connectSceneWithRole:role userActivities:nil URLContexts:nil activate:NO];
+}
+
+- (UIScene *)_connectSceneWithRole:(UISceneSessionRole)role userActivities:(NSSet *)activities
+                       URLContexts:(NSSet *)contexts activate:(BOOL)activate
+{
 	UISceneConnectionOptions *options = [[UISceneConnectionOptions alloc] _initEmpty];
+	[options _setURLContexts:contexts userActivities:activities];
 	UISceneConfiguration *configuration = configurationFromEntry([manifestConfigurations(role) firstObject], role)
 	                                      ?: [UISceneConfiguration configurationWithName:nil sessionRole:role];
 	UISceneSession *session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+	_UIKitRestoreSceneSession(session);
 	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(application:configurationForConnectingSceneSession:options:)]) {
 		UISceneConfiguration *chosen = [delegate application:self configurationForConnectingSceneSession:session
 		                                              options:options];
 		if (chosen != nil) {
 			configuration = completeConfiguration(chosen);
-			session = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+			UISceneSession *chosenSession = [[UISceneSession alloc] _initWithRole:role configuration:configuration];
+			[chosenSession setValue:session.persistentIdentifier forKey:@"persistentIdentifier"];
+			chosenSession.stateRestorationActivity = session.stateRestorationActivity;
+			session = chosenSession;
 		}
 	}
 	Class sceneClass = configuration.sceneClass ?: [UIWindowScene class];
@@ -250,11 +273,72 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		scene.delegate = [[delegateClass alloc] init];
 	[_openSessions addObject:session];
 	[_connectedScenes addObject:scene];
+	UIWindow *storyboardWindow = UISceneInstallStoryboard(scene, configuration);
 	[[NSNotificationCenter defaultCenter] postNotificationName:UISceneWillConnectNotification object:scene];
 	id<UISceneDelegate> sceneDelegate = scene.delegate;
 	if ([sceneDelegate respondsToSelector:@selector(scene:willConnectToSession:options:)])
 		[sceneDelegate scene:scene willConnectToSession:session options:options];
+	if (storyboardWindow != nil && ![storyboardWindow isKeyWindow])
+		[storyboardWindow makeKeyAndVisible];
+	if (session.stateRestorationActivity != nil
+	    && [sceneDelegate respondsToSelector:@selector(scene:restoreInteractionStateWithUserActivity:)])
+		[sceneDelegate scene:scene restoreInteractionStateWithUserActivity:session.stateRestorationActivity];
+	if (activate)
+		[scene _setActivationState:_applicationState == UIApplicationStateActive
+			? UISceneActivationStateForegroundActive : UISceneActivationStateForegroundInactive];
 	return scene;
+}
+
+/* Hides the scene's windows, closes its native window, tells the delegates and
+ * forgets the session. */
+- (void)_destroySceneSession:(UISceneSession *)session
+{
+	UIScene *scene = [session scene];
+	if (scene != nil) {
+		[scene _setActivationState:UISceneActivationStateBackground];
+		if ([scene isKindOfClass:[UIWindowScene class]]) {
+			UIWindowScene *windowScene = (UIWindowScene *)scene;
+			for (UIWindow *window in [windowScene windows])
+				[window setHidden:YES];
+			[[windowScene _hostWindow] setClient:nil];
+			[[windowScene _hostWindow] close];
+		}
+		[scene _setActivationState:UISceneActivationStateUnattached];
+		if ([[scene delegate] respondsToSelector:@selector(sceneDidDisconnect:)])
+			[[scene delegate] sceneDidDisconnect:scene];
+		[[NSNotificationCenter defaultCenter] postNotificationName:UISceneDidDisconnectNotification object:scene];
+		[_connectedScenes removeObject:scene];
+	}
+	[_openSessions removeObject:session];
+	id<UIApplicationDelegate> delegate = _delegate;
+	if ([delegate respondsToSelector:@selector(application:didDiscardSceneSessions:)])
+		[delegate application:self didDiscardSceneSessions:[NSSet setWithObject:session]];
+}
+
+#pragma mark - Opened URLs
+
+/* URLs that arrive during launch are kept for the first scene (or the
+ * application delegate); later ones go to the key scene. */
+- (void)_openURLs:(NSArray<NSURL *> *)urls
+{
+	if (_launching || [_connectedScenes count] == 0) {
+		if (_pendingURLs == nil)
+			_pendingURLs = [NSMutableArray array];
+		[_pendingURLs addObjectsFromArray:urls];
+		return;
+	}
+	id<UIApplicationDelegate> delegate = _delegate;
+	UIScene *scene = [[[self keyWindow] windowScene] ?: [_connectedScenes anyObject] self];
+	id<UISceneDelegate> sceneDelegate = [scene delegate];
+	if ([self _usesScenes] && [sceneDelegate respondsToSelector:@selector(scene:openURLContexts:)]) {
+		NSMutableSet *contexts = [NSMutableSet set];
+		for (NSURL *url in urls)
+			[contexts addObject:[[UIOpenURLContext alloc] _initWithURL:url]];
+		[sceneDelegate scene:scene openURLContexts:contexts];
+	} else if ([delegate respondsToSelector:@selector(application:openURL:options:)]) {
+		for (NSURL *url in urls)
+			[delegate application:self openURL:url options:@{}];
+	}
 }
 
 - (void)_sceneDidConnect:(UIScene *)scene
@@ -284,6 +368,9 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 		[_openSessions addObject:session];
 		[_connectedScenes addObject:_defaultWindowScene];
 	}
+	/* A main nib can connect the application's delegate. */
+	UIApplicationLoadMainInterface(self);
+	delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(application:willFinishLaunchingWithOptions:)])
 		[delegate application:self willFinishLaunchingWithOptions:nil];
 }
@@ -295,16 +382,38 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	 * method is done; activation is reported after the launch callbacks and
 	 * scene connection. */
 	_launching = YES;
+	NSArray<NSURL *> *urls = [_pendingURLs copy];
+	_pendingURLs = nil;
+	NSDictionary *launchOptions = [urls count] > 0 ? @{UIApplicationLaunchOptionsURLKey: [urls firstObject]} : nil;
+	if (![self _usesScenes])
+		_UIKitRestoreApplicationState();
 	if ([delegate respondsToSelector:@selector(application:didFinishLaunchingWithOptions:)])
-		[delegate application:self didFinishLaunchingWithOptions:nil];
+		[delegate application:self didFinishLaunchingWithOptions:launchOptions];
 	else if ([delegate respondsToSelector:@selector(applicationDidFinishLaunching:)])
 		[delegate applicationDidFinishLaunching:self];
+	UIApplicationShowMainInterface(self);
 	[[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidFinishLaunchingNotification object:self];
-	if ([self _usesScenes])
-		[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication];
+	if ([self _usesScenes]) {
+		NSMutableSet *contexts = [NSMutableSet set];
+		for (NSURL *url in urls)
+			[contexts addObject:[[UIOpenURLContext alloc] _initWithURL:url]];
+		[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication userActivities:nil URLContexts:contexts
+		                   activate:NO];
+		/* The other windows that were open. */
+		while ([self supportsMultipleScenes] && _UIKitPendingSceneCount(UIWindowSceneSessionRoleApplication) > 0)
+			[self _connectSceneWithRole:UIWindowSceneSessionRoleApplication userActivities:nil URLContexts:nil
+			                   activate:NO];
+	}
 	for (UIScene *scene in [_connectedScenes copy])
 		[scene _setActivationState:UISceneActivationStateForegroundInactive];
 	_launching = NO;
+	if (![self _usesScenes] && [urls count] > 0)
+		[self _openURLs:urls];
+	if ([_pendingURLs count] > 0) {
+		NSArray<NSURL *> *late = [_pendingURLs copy];
+		_pendingURLs = nil;
+		[self _openURLs:late];
+	}
 	if ([UIMHApplication isActive])
 		[self _didBecomeActive];
 }
@@ -350,6 +459,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 	if (_applicationState == UIApplicationStateBackground)
 		return;
 	_applicationState = UIApplicationStateBackground;
+	_UIKitSaveState([self _usesScenes]);
 	for (UIScene *scene in [_connectedScenes copy])
 		[scene _setActivationState:UISceneActivationStateBackground];
 	id<UIApplicationDelegate> delegate = _delegate;
@@ -360,6 +470,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 
 - (void)_willTerminate
 {
+	_UIKitSaveState([self _usesScenes]);
 	id<UIApplicationDelegate> delegate = _delegate;
 	if ([delegate respondsToSelector:@selector(applicationWillTerminate:)])
 		[delegate applicationWillTerminate:self];
@@ -375,6 +486,8 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 @end
 
 @implementation UIApplicationLifecycle
+
+- (void)applicationOpenURLs:(NSArray<NSURL *> *)urls { [[UIApplication sharedApplication] _openURLs:urls]; }
 
 - (void)applicationWillFinishLaunching { [[UIApplication sharedApplication] _willFinishLaunching]; }
 - (void)applicationDidFinishLaunching { [[UIApplication sharedApplication] _didFinishLaunching]; }

@@ -20,6 +20,7 @@
  * day, or by minuteInterval in the time modes. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 @implementation UIDatePicker {
 	UIDatePickerMode _mode;
@@ -64,6 +65,8 @@
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _datePickerInit];
+	if (self != nil)
+		UINibDecodeDatePicker(self, coder);
 	return self;
 }
 

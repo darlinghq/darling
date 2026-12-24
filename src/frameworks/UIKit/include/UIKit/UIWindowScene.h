@@ -23,6 +23,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class UIApplicationShortcutItem;
+
 @class UIWindow, UIScreen;
 
 /* A scene shown in one native window.  Its UIWindows are the layer trees in
@@ -35,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol UIWindowSceneDelegate <UISceneDelegate>
 @optional
+- (void)windowScene:(UIWindowScene *)windowScene performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem
+    completionHandler:(void (^)(BOOL succeeded))completionHandler;
 @property (nullable, nonatomic, strong) UIWindow *window;
 @end
 

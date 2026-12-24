@@ -46,6 +46,13 @@ typedef NS_OPTIONS(NSUInteger, UIDocumentState) {
 };
 
 UIKIT_EXTERN NSNotificationName const UIDocumentStateChangedNotification;
+/* Posted when a read-only document moves to a writable location.  Darling's
+ * documents are not opened read-only from such locations, so it is not posted. */
+UIKIT_EXTERN NSNotificationName const UIDocumentDidMoveToWritableLocationNotification;
+UIKIT_EXTERN NSString *const UIDocumentDidMoveToWritableLocationOldURLKey;
+
+typedef NSString *UIDocumentCreationIntent NS_EXTENSIBLE_STRING_ENUM;
+UIKIT_EXTERN UIDocumentCreationIntent const UIDocumentCreationIntentDefault;
 
 @interface UIDocument : NSObject <NSFilePresenter, NSProgressReporting>
 - (instancetype)initWithFileURL:(NSURL *)url NS_DESIGNATED_INITIALIZER;
@@ -84,6 +91,10 @@ UIKIT_EXTERN NSNotificationName const UIDocumentStateChangedNotification;
 - (void)handleError:(NSError *)error userInteractionPermitted:(BOOL)userInteractionPermitted;
 - (void)finishedHandlingError:(NSError *)error recovered:(BOOL)recovered;
 - (void)userInteractionNoLongerPermittedForError:(NSError *)error;
+
+@property (nullable, nonatomic, strong) NSUserActivity *userActivity;
+- (void)updateUserActivityState:(NSUserActivity *)userActivity;
+- (void)restoreUserActivityState:(NSUserActivity *)userActivity;
 @end
 
 /* A document whose contents are a Core Data store. */
@@ -97,6 +108,9 @@ UIKIT_EXTERN NSNotificationName const UIDocumentStateChangedNotification;
 @property (nullable, nonatomic, copy) NSString *modelConfiguration;
 - (BOOL)configurePersistentStoreCoordinatorForURL:(NSURL *)storeURL ofType:(NSString *)fileType modelConfiguration:(nullable NSString *)configuration storeOptions:(nullable NSDictionary *)storeOptions error:(NSError **)error;
 - (NSString *)persistentStoreTypeForFileType:(NSString *)fileType;
+- (BOOL)readAdditionalContentFromURL:(NSURL *)absoluteURL error:(NSError **)error;
+- (nullable id)additionalContentForURL:(NSURL *)absoluteURL error:(NSError **)error;
+- (BOOL)writeAdditionalContent:(id)content toURL:(NSURL *)absoluteURL originalContentsURL:(nullable NSURL *)absoluteOriginalContentsURL error:(NSError **)error;
 @end
 
 @interface UIDocumentViewController : UIViewController
@@ -115,6 +129,8 @@ UIKIT_EXTERN NSNotificationName const UIDocumentStateChangedNotification;
 @property (nullable, nonatomic, strong) id metadata;
 @property (nullable, nonatomic, copy) NSArray *(^dragItemsProvider)(id session);
 @property (nullable, nonatomic, copy) id (^activityViewControllerProvider)(void);
+/* The title bar shows no document icon under Darling; the value is kept. */
+@property (nonatomic) BOOL wantsIconRepresentation;
 @end
 
 @interface UINavigationItem (UIDocumentProperties)

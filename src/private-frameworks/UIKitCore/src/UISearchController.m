@@ -27,6 +27,10 @@
 @interface UISearchController () <UISearchBarDelegate>
 @end
 
+@interface UINavigationItem (UIKitCoreChanged)
+- (void)_changed;
+@end
+
 /* The search bar the controller owns: an application's delegate hears the same
  * messages as the controller, which keeps its own delegate slot. */
 @interface _UISearchControllerBar : UISearchBar
@@ -114,6 +118,8 @@
 	BOOL _obscures;
 	BOOL _hidesNavigationBar;
 	BOOL _showsResults;
+	BOOL _manualResults;
+	BOOL _manualCancel;
 }
 
 - (instancetype)initWithSearchResultsController:(UIViewController *)searchResultsController
@@ -122,6 +128,7 @@
 		/* Under Mac Catalyst the background is not obscured and the
 		 * navigation bar stays (observed on macOS 27.3): both NO. */
 		_results = searchResultsController;
+		_automaticallyShowsScopeBar = YES;
 	}
 	return self;
 }
@@ -136,7 +143,42 @@
 - (BOOL)hidesNavigationBarDuringPresentation { return _hidesNavigationBar; }
 - (void)setHidesNavigationBarDuringPresentation:(BOOL)hides { _hidesNavigationBar = hides; }
 - (BOOL)showsSearchResultsController { return _showsResults; }
-- (void)setShowsSearchResultsController:(BOOL)shows { _showsResults = shows; [self _updateResults]; }
+- (void)setShowsSearchResultsController:(BOOL)shows { _showsResults = shows; _manualResults = YES; [self _updateResults]; }
+- (BOOL)automaticallyShowsSearchResultsController { return !_manualResults; }
+- (void)setAutomaticallyShowsSearchResultsController:(BOOL)automatic { _manualResults = !automatic; [self _updateResults]; }
+- (BOOL)automaticallyShowsCancelButton { return !_manualCancel; }
+- (void)setAutomaticallyShowsCancelButton:(BOOL)automatic { _manualCancel = !automatic; }
+- (BOOL)dimsBackgroundDuringPresentation { return _obscures; }
+- (void)setDimsBackgroundDuringPresentation:(BOOL)dims { _obscures = dims; }
+
+/* 2 is UINavigationItemSearchBarPlacementStacked and 0 Automatic. */
+- (NSInteger)searchBarPlacement
+{
+	return [[[self searchBar] superview] isKindOfClass:[UINavigationBar class]] ? 2 : 0;
+}
+
+/* Presented like any view controller, the search bar is at the top of the
+ * controller's own view. */
+- (void)viewWillAppear:(BOOL)animated
+{
+	[super viewWillAppear:animated];
+	UISearchBar *bar = [self searchBar];
+	if ([bar superview] == nil) {
+		[bar setFrame:CGRectMake(0, 0, [[self view] bounds].size.width, 56)];
+		[bar setAutoresizingMask:UIViewAutoresizingFlexibleWidth];
+		[[self view] addSubview:bar];
+		[self setActive:YES];
+	}
+}
+
+- (void)viewDidDisappear:(BOOL)animated
+{
+	[super viewDidDisappear:animated];
+	if ([[self searchBar] superview] == [self viewIfLoaded]) {
+		[self setActive:NO];
+		[[self searchBar] removeFromSuperview];
+	}
+}
 - (BOOL)isActive { return _active; }
 
 - (UISearchBar *)searchBar
@@ -153,7 +195,7 @@
 - (void)_updateResults
 {
 	UIView *view = [_results viewIfLoaded];
-	BOOL shown = _active && (_showsResults || [[[self searchBar] text] length] > 0);
+	BOOL shown = _active && (_manualResults ? _showsResults : [[[self searchBar] text] length] > 0);
 	if (!shown) {
 		[view removeFromSuperview];
 		return;
@@ -162,8 +204,13 @@
 	if (host == nil || _results == nil)
 		return;
 	view = [_results view];
-	CGRect bounds = [host bounds];
 	CGFloat top = CGRectGetMaxY([[self searchBar] frame]);
+	/* In a navigation bar, the results cover the content below the bar. */
+	if ([host isKindOfClass:[UINavigationBar class]]) {
+		top = CGRectGetMaxY([host frame]);
+		host = [host superview];
+	}
+	CGRect bounds = [host bounds];
 	[view setFrame:CGRectMake(0, top, bounds.size.width, MAX(bounds.size.height - top, 0))];
 	[host addSubview:view];
 }
@@ -177,7 +224,8 @@
 		if ([delegate respondsToSelector:@selector(willPresentSearchController:)])
 			[delegate willPresentSearchController:self];
 		_active = YES;
-		[[self searchBar] setShowsCancelButton:YES animated:YES];
+		if (!_manualCancel)
+			[[self searchBar] setShowsCancelButton:YES animated:YES];
 		[self _updateResults];
 		if ([delegate respondsToSelector:@selector(didPresentSearchController:)])
 			[delegate didPresentSearchController:self];
@@ -185,7 +233,8 @@
 		if ([delegate respondsToSelector:@selector(willDismissSearchController:)])
 			[delegate willDismissSearchController:self];
 		_active = NO;
-		[[self searchBar] setShowsCancelButton:NO animated:YES];
+		if (!_manualCancel)
+			[[self searchBar] setShowsCancelButton:NO animated:YES];
 		[[self searchBar] setText:nil];
 		[[self searchBar] resignFirstResponder];
 		[self _updateResults];
@@ -234,6 +283,7 @@ static const void *hidesSearchBarKey = &hidesSearchBarKey;
 - (void)setSearchController:(UISearchController *)controller
 {
 	objc_setAssociatedObject(self, searchControllerKey, controller, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	[self _changed];
 }
 
 - (BOOL)hidesSearchBarWhenScrolling

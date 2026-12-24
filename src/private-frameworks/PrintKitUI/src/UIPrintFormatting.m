@@ -101,6 +101,46 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 	return best ?: largest;
 }
 
+- (CGRect)printRect { return _printableRect; }
+
+@end
+
+@implementation UIPrinterDestination
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithURL:(NSURL *)url
+{
+	if ((self = [super init]))
+		_URL = [url copy];
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [self initWithURL:[coder decodeObjectOfClass:[NSURL class] forKey:@"URL"]])) {
+		_displayName = [coder decodeObjectOfClass:[NSString class] forKey:@"displayName"];
+		_txtRecord = [coder decodeObjectOfClass:[NSData class] forKey:@"txtRecord"];
+	}
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_URL forKey:@"URL"];
+	[coder encodeObject:_displayName forKey:@"displayName"];
+	[coder encodeObject:_txtRecord forKey:@"txtRecord"];
+}
+
+@end
+
+@implementation UIPrintServiceExtension
+
+- (NSArray<UIPrinterDestination *> *)printerDestinationsForPrintInfo:(UIPrintInfo *)printInfo
+{
+	return [NSArray array];
+}
+
 @end
 
 #pragma mark - Formatters
@@ -153,6 +193,8 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 	rect.size.height = MIN(rect.size.height, _maximumContentHeight);
 	return rect;
 }
+
+- (BOOL)requiresMainThread { return YES; }
 
 - (CGRect)rectForPageAtIndex:(NSInteger)pageIndex
 {
@@ -290,22 +332,17 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 
 @end
 
-/* The text of an HTML document: block elements become line breaks and the
- * common character references are decoded.  Styles are not applied. */
+/* The text of an HTML document, from AppKit's HTML import.  It has no styles
+ * yet, so neither does the printed page. */
 static NSString *plainTextFromMarkup(NSString *markup)
 {
-	NSMutableString *text = [NSMutableString stringWithString:markup ?: @""];
-	NSArray *patterns = [NSArray arrayWithObjects:
-		@"(?is)<(script|style|head)\\b.*?</\\1\\s*>", @"",
-		@"\\s+", @" ",
-		@"(?i)<br\\s*/?>|</(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)\\s*>", @"\n",
-		@"<[^>]*>", @"",
-		@"&nbsp;", @"\u00a0", @"&lt;", @"<", @"&gt;", @">", @"&quot;", @"\"", @"&#39;|&apos;", @"'",
-		@"&amp;", @"&", nil];
-	for (NSUInteger i = 0; i < [patterns count]; i += 2)
-		[text replaceOccurrencesOfString:[patterns objectAtIndex:i] withString:[patterns objectAtIndex:i + 1]
-		                         options:NSRegularExpressionSearch range:NSMakeRange(0, [text length])];
-	return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	NSData *data = [markup ?: @"" dataUsingEncoding:NSUTF8StringEncoding];
+	NSDictionary *options = [NSDictionary dictionaryWithObjectsAndKeys:
+		NSHTMLTextDocumentType, NSDocumentTypeDocumentOption,
+		[NSNumber numberWithUnsignedInteger:NSUTF8StringEncoding], NSCharacterEncodingDocumentOption, nil];
+	NSAttributedString *text = [[NSAttributedString alloc] initWithData:data options:options
+	                                                 documentAttributes:NULL error:NULL];
+	return [[text string] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
 }
 
 @implementation UIMarkupTextPrintFormatter {
@@ -360,13 +397,35 @@ static NSString *plainTextFromMarkup(NSString *markup)
 @property (nonatomic, readwrite, strong) UIView *view;
 @end
 
-/* A view and its subviews, drawn with their backgrounds and drawRect:.  Darling's
- * CALayer cannot render itself into a context, so layer effects and contents
- * that do not come from drawRect: are not printed. */
-static void drawViewTree(UIView *view, CGContextRef context)
+/* Present in QuartzCore builds that can render layers. */
+@interface CALayer (PrintKitUIRender)
+- (void)renderInContext:(CGContextRef)context;
+@end
+
+static BOOL overrides(UIView *view, SEL selector)
+{
+	return [[view class] instanceMethodForSelector:selector] != [UIView instanceMethodForSelector:selector];
+}
+
+/* A view and its subviews.  A view with drawRect:forViewPrintFormatter: draws
+ * its own printed form, drawRect: stays vector output, and a view without
+ * subviews or drawing of its own is rendered from its layer (images, borders,
+ * rounded corners). */
+static void drawViewTree(UIView *view, UIViewPrintFormatter *formatter, CGContextRef context)
 {
 	CGContextSaveGState(context);
 	CGRect bounds = [view bounds];
+	if (overrides(view, @selector(drawRect:forViewPrintFormatter:))) {
+		[view drawRect:bounds forViewPrintFormatter:formatter];
+		CGContextRestoreGState(context);
+		return;
+	}
+	if ([[view subviews] count] == 0 && !overrides(view, @selector(drawRect:))
+	    && [[view layer] respondsToSelector:@selector(renderInContext:)]) {
+		[[view layer] renderInContext:context];
+		CGContextRestoreGState(context);
+		return;
+	}
 	if ([view clipsToBounds])
 		CGContextClipToRect(context, bounds);
 	CGColorRef background = [[view backgroundColor] CGColor];
@@ -382,7 +441,7 @@ static void drawViewTree(UIView *view, CGContextRef context)
 		CGRect frame = [subview frame];
 		CGContextTranslateCTM(context, frame.origin.x - bounds.origin.x, frame.origin.y - bounds.origin.y);
 		CGContextTranslateCTM(context, -[subview bounds].origin.x, -[subview bounds].origin.y);
-		drawViewTree(subview, context);
+		drawViewTree(subview, formatter, context);
 		CGContextRestoreGState(context);
 	}
 	CGContextRestoreGState(context);
@@ -423,7 +482,7 @@ static void drawViewTree(UIView *view, CGContextRef context)
 	CGFloat scale = [self _scale];
 	CGContextTranslateCTM(context, rect.origin.x, rect.origin.y - (pageIndex - self.startPage) * rect.size.height);
 	CGContextScaleCTM(context, scale, scale);
-	drawViewTree(_view, context);
+	drawViewTree(_view, self, context);
 	CGContextRestoreGState(context);
 }
 
@@ -508,6 +567,11 @@ static void drawViewTree(UIView *view, CGContextRef context)
 }
 
 - (void)prepareForDrawingPages:(NSRange)range {}
+
+- (UIPrintRenderingQuality)currentRenderingQualityForRequestedRenderingQuality:(UIPrintRenderingQuality)quality
+{
+	return UIPrintRenderingQualityBest;
+}
 
 - (void)drawPageAtIndex:(NSInteger)pageIndex inRect:(CGRect)printableRect
 {

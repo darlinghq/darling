@@ -40,6 +40,8 @@ static void showColorPanel(UIColor *color, BOOL alpha, void (^changed)(UIColor *
 {
 	if ((self = [super initWithNibName:nibName bundle:bundle])) {
 		_supportsAlpha = YES;
+		_supportsEyedropper = YES;
+		_maximumLinearExposure = 1;
 		_selectedColor = [UIColor blackColor];
 	}
 	return self;
@@ -94,6 +96,8 @@ static void showColorPanel(UIColor *color, BOOL alpha, void (^changed)(UIColor *
 {
 	if ((self = [super initWithFrame:frame])) {
 		_supportsAlpha = YES;
+		_supportsEyedropper = YES;
+		_maximumLinearExposure = 1;
 		_swatch = [CALayer layer];
 		[[self layer] addSublayer:_swatch];
 		[self addTarget:self action:@selector(_openPanel) forControlEvents:UIControlEventTouchUpInside];

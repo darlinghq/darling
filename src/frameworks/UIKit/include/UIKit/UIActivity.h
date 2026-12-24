@@ -151,8 +151,20 @@ alertRecoverySuggestionButtonLaunchURL:(NSURL *)alertRecoverySuggestionButtonLau
 + (instancetype)activityItemsConfigurationWithObjects:(NSArray *)objects;
 + (instancetype)activityItemsConfigurationWithItemProviders:(NSArray<NSItemProvider *> *)itemProviders;
 @property (nonatomic, copy) NSArray<NSString *> *supportedInteractions;
+/* An object of the application's own, kept with the configuration. */
+@property (nullable, nonatomic, strong) id localObject;
+@property (nullable, nonatomic, strong) id _Nullable (^metadataProvider)(NSString *key);
+@property (nullable, nonatomic, strong) id _Nullable (^perItemMetadataProvider)(NSInteger index, NSString *key);
+@property (nullable, nonatomic, strong) NSItemProvider * _Nullable (^previewProvider)(NSInteger index, NSString *intent, CGSize suggestedSize);
+@property (nullable, nonatomic, strong) NSArray<UIActivity *> * _Nonnull (^applicationActivitiesProvider)(void);
 @end
 
+typedef NS_OPTIONS(NSUInteger, UIActivitySectionTypes) {
+	UIActivitySectionTypesNone = 0,
+	UIActivitySectionTypesPeopleSuggestions = 1 << 0,
+};
+
+typedef void (^UIActivityViewControllerCompletionHandler)(UIActivityType _Nullable activityType, BOOL completed);
 typedef void (^UIActivityViewControllerCompletionWithItemsHandler)(UIActivityType _Nullable activityType, BOOL completed, NSArray * _Nullable returnedItems, NSError * _Nullable activityError);
 
 @interface UIActivityViewController : UIViewController
@@ -161,6 +173,10 @@ typedef void (^UIActivityViewControllerCompletionWithItemsHandler)(UIActivityTyp
 @property (nullable, nonatomic, copy) UIActivityViewControllerCompletionWithItemsHandler completionWithItemsHandler;
 @property (nullable, nonatomic, copy) NSArray<UIActivityType> *excludedActivityTypes;
 @property (nonatomic) BOOL allowsProminentActivity;
+/* Deprecated in favour of completionWithItemsHandler. */
+@property (nullable, nonatomic, copy) UIActivityViewControllerCompletionHandler completionHandler;
+/* There are no suggestion sections on a Mac, so this only keeps the value. */
+@property (nonatomic) UIActivitySectionTypes excludedActivitySectionTypes;
 @end
 
 NS_ASSUME_NONNULL_END

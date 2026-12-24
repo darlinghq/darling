@@ -28,6 +28,10 @@
 @interface UIActivityViewController () <_UIPanelController>
 @end
 
+@interface NSObject (UIKitActivityItemsSource)
+- (NSArray *)applicationActivitiesForActivityItemsConfiguration;
+@end
+
 @implementation UIActivityViewController {
 	NSArray *_items;
 	NSArray<UIActivity *> *_activities;
@@ -50,8 +54,11 @@
 
 - (instancetype)initWithActivityItemsConfiguration:(id<UIActivityItemsConfigurationReading>)configuration
 {
+	NSArray *activities = nil;
+	if ([(id)configuration respondsToSelector:@selector(applicationActivitiesForActivityItemsConfiguration)])
+		activities = [(id)configuration applicationActivitiesForActivityItemsConfiguration];
 	return [self initWithActivityItems:[configuration itemProvidersForActivityItemsConfiguration]
-	             applicationActivities:nil];
+	             applicationActivities:activities];
 }
 
 - (NSArray<UIActivityType> *)excludedActivityTypes { return _excluded; }
@@ -198,11 +205,9 @@ static BOOL copyable(id item)
 	if (interface != nil) {
 		/* The activity's interface replaces the menu and stays until
 		 * it reports that it finished. */
-		UIActivityViewControllerCompletionWithItemsHandler handler = self.completionWithItemsHandler;
 		[activity _setFinishedHandler:^(BOOL completed) {
 			[presenting dismissViewControllerAnimated:YES completion:^{
-				if (handler != nil)
-					handler([activity activityType], completed, nil, nil);
+				[self _reportType:[activity activityType] completed:completed items:nil];
 			}];
 		}];
 		_UIKitDismissPanelController(self, ^{
@@ -218,11 +223,21 @@ static BOOL copyable(id item)
 
 - (void)_finishType:(UIActivityType)type completed:(BOOL)completed items:(NSArray *)returned
 {
-	UIActivityViewControllerCompletionWithItemsHandler handler = self.completionWithItemsHandler;
 	_UIKitDismissPanelController(self, ^{
-		if (handler != nil)
-			handler(type, completed, returned, nil);
+		[self _reportType:type completed:completed items:returned];
 	});
+}
+
+/* The deprecated handler is used only without the newer one. */
+- (void)_reportType:(UIActivityType)type completed:(BOOL)completed items:(NSArray *)returned
+{
+	UIActivityViewControllerCompletionWithItemsHandler handler = self.completionWithItemsHandler;
+	UIActivityViewControllerCompletionHandler old = self.completionHandler;
+	if (handler != nil)
+		handler(type, completed, returned, nil);
+	else if (old != nil)
+		old(type, completed);
+	self.completionHandler = nil;
 }
 
 - (void)_cancelPanel

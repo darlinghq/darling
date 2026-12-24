@@ -10,6 +10,7 @@ add_framework(DocumentManager
     VERSION A
     SOURCES
         src/UIDocumentBrowserViewController.m
+        src/UIDocumentBrowserActions.m
     DEPENDENCIES
         UIKitCore
         UIKitMacHelper

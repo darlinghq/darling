@@ -26,13 +26,6 @@
 #import <UIKitMacHelper/UIMHPrinting.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-enum {
-	printingNotAvailableError = 1,
-	printNoContentError,
-	printUnknownImageFormatError,
-	printJobFailedError,
-};
-
 @interface UIPrintInteractionController () <UIMHPrintSource>
 @end
 
@@ -82,6 +75,7 @@ static void addItemPages(id item, NSMutableArray *pages)
 	if ((self = [super init])) {
 		_showsNumberOfCopies = YES;
 		_showsPageRange = YES;
+		_showsPaperOrientation = YES;
 	}
 	return self;
 }
@@ -187,7 +181,7 @@ static void addItemPages(id item, NSMutableArray *pages)
 {
 	if (_printingItem == nil && _printingItems == nil && _printFormatter == nil && _printPageRenderer == nil) {
 		if (completion != nil)
-			completion(self, NO, [NSError errorWithDomain:UIPrintErrorDomain code:printNoContentError userInfo:nil]);
+			completion(self, NO, [NSError errorWithDomain:UIPrintErrorDomain code:UIPrintNoContentError userInfo:nil]);
 		return;
 	}
 	NSUInteger generation = ++_generation;
@@ -274,6 +268,7 @@ static void addItemPages(id item, NSMutableArray *pages)
 - (NSString *)displayName { return _displayName; }
 - (NSString *)displayLocation { return nil; }
 - (NSString *)makeAndModel { return nil; }
+- (UIPrinterJobTypes)supportedJobTypes { return UIPrinterJobTypeDocument | UIPrinterJobTypePhoto; }
 - (BOOL)supportsColor { return YES; }
 - (BOOL)supportsDuplex { return NO; }
 - (NSSet<NSString *> *)supportedContentTypes { return [UIPrintInteractionController printableUTIs]; }

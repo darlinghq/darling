@@ -28,6 +28,8 @@ add_framework(UIKitCore
         src/UIScreen.m
         src/UIColor.m
         src/UIView.m
+        src/UIView+AutoLayout.m
+        src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
         src/UIButton.m
@@ -46,17 +48,48 @@ add_framework(UIKitCore
         src/UIPresentationController.m
         src/UIViewControllerPresentation.m
         src/UIBarItems.m
+        src/UIBarAppearance.m
+        src/UIBarItemAdditions.m
+        src/UINavigationController+Gestures.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIViewControllerAdditions.m
+        src/UIAlertView.m
+        src/UIPresentationAdditions.m
         src/UITabBarController.m
+        src/UITab.m
         src/UISplitViewController.m
         src/UIPageViewController.m
+        src/UIKeyboardLayoutGuide.m
+        src/UIStateRestoration.m
+        src/UIUserActivity.m
+        src/UIFocus.m
+        src/UIApplicationShortcutItem.m
+        src/UIUserNotificationSettings.m
+        src/UIApplication+Services.m
+        src/UIScene+Requests.m
+        src/UIWindowScene+Geometry.m
+        src/UIView+CoordinateSpace.m
+        src/UIScreen+Display.m
+        src/UIDevice+State.m
+        src/UIFeedbackGenerator.m
+        src/UILocalizedIndexedCollation.m
+        src/UIGraphicsPDFRenderer.m
         src/UIFontTextStyle.m
         src/UITextInputTraits.m
         src/UITextEditor.m
         src/UITextField.m
         src/UITextView.m
         src/UISearchBar.m
+        src/UIScrollView.m
+        src/UIGestureRecognizer.m
+        src/UIGestureRecognizerKinds.m
+        src/UIMenu.m
+        src/UIMenuSystem.m
+        src/UIInteraction.m
+        src/UIDragAndDrop.m
+        src/UIEditMenus.m
+        src/UIInteractionExtras.m
         src/UITraitCollection.m
         src/UIColorSystem.m
         src/UIBezierPath.m
@@ -72,6 +105,53 @@ add_framework(UIKitCore
         src/UIPageControl.m
         src/UIPickerView.m
         src/UIDatePicker.m
+        src/UIScrollView.m
+        src/NSIndexPath+UIKitAdditions.m
+        src/UITableView.m
+        src/UICollectionViewLayout.m
+        src/UICollectionView.m
+        src/UICollectionViewCompositionalLayout.m
+        src/UIDiffableDataSource.m
+        src/UICellAccessory.m
+        src/UICollectionLayoutSectionProperties.m
+        src/UIViewConfigurationState.m
+        src/UICellConfiguration.m
+        src/UICollectionLayoutList.m
+        src/NSDiffableDataSourceSectionSnapshot.m
+        src/UIKitSwipeActions.m
+        src/UIKitListDragDrop.m
+        src/UITableView+Lists.m
+        src/UICollectionView+Lists.m
+        src/UICollectionViewLayout+Lists.m
+        src/UIListContent.m
+        src/UIGraphicsPDFRenderer.m
+        src/UIViewAnimation.m
+        src/UIViewPropertyAnimator.m
+        src/UITransitionCoordinator.m
+        src/UIPresentationController.m
+        src/UIViewControllerPresentation.m
+        src/UIBarItems.m
+        src/UIBars.m
+        src/UIViewControllerItems.m
+        src/UITabBarController.m
+        src/UISplitViewController.m
+        src/UIPageViewController.m
+        src/UIDynamicAnimator.m
+        src/UIDynamicBehaviors.m
+        src/UIFieldBehavior.m
+        src/UIMotionEffect.m
+        src/UIFontTextStyle.m
+        src/UITextInputTraits.m
+        src/UITextEditor.m
+        src/UITextField.m
+        src/UITextView.m
+        src/UISearchBar.m
+        src/UIAccessibilityConstants.m
+        src/UIAccessibility.m
+        src/UIAccessibilityElements.m
+        src/UIAccessibilityControls.m
+        src/UIAccessibilityBridge.m
+        src/UILargeContentViewer.m
         src/UIPanelPresentation.m
         src/UIDocument.m
         src/UIManagedDocument.m
@@ -83,14 +163,73 @@ add_framework(UIKitCore
         src/UISearchController.m
         src/UISystemControllers.m
         src/UIActivityItemsConfiguration.m
-        src/UIGraphicsPDFRenderer.m
+        src/UIGeometryKeyedCoding.m
+        src/UINib.m
+        src/UINibArchiveClasses.m
+        src/UIKitNibDecoding.m
+        src/UIStoryboard.m
+        src/UIStoryboardArchiveClasses.m
+        src/UIViewController+Storyboard.m
+        src/UIApplicationStoryboard.m
+        src/UIKitAdditionalConstants.m
+        src/UIGeometryAdditions.m
+        src/UIGraphicsAdditions.m
+        src/UIConfigurationColorTransformer.m
+        src/UIEventButtonMask.m
+        src/UIPointerEffects.m
+        src/UIDragPreviews.m
+        src/UIPageControlProgress.m
+        src/UIImageReader.m
+        src/UIScribbleInteraction.m
+        src/UIDragSelectionInteractions.m
+        src/UIEventAttribution.m
+        src/UIInputViewController.m
+        src/UIAccelerometer.m
+        src/UICalendarView.m
+        src/UIMainMenuSystem.m
+        src/UIPasteControl.m
+        src/UISymbolContentTransition.m
+        src/UISwiftSupport.m
+        src/UITraits.m
+        src/UIShapes.m
+        src/UIViewExtras.m
+        src/UIImageExtras.m
+        src/UIColorExtras.m
+        src/UIControlExtras.m
+        src/UIButtonExtras.m
+        src/UIButtonConfiguration.m
+        src/UIContentUnavailable.m
+        src/UIVisualExtras.m
+        src/UIKitMemberAdditions.m
+        src/UIKitViewAdditions.m
+        src/UIKitLegacyAdditions.m
+        src/UITextInputSupport.m
+        src/UITextInteraction.m
+        src/UIFindInteraction.m
+        src/UITextExtras.m
+        src/UIDocumentAdditions.m
+        src/UIDocumentMenuViewController.m
+        src/UIDocumentLaunch.m
+        src/UIScene+Additions.m
+        src/UILocalNotification.m
+        src/UIUserNotificationActions.m
+        src/UIPasteboard+ItemProviders.m
+        src/UIPasteConfiguration.m
+        src/NSItemProvider+UIKitAdditions.m
+        src/UIToolbarBridge.m
+        src/UINSToolbar.m
+        src/UIFocus+Movement.m
+        src/UIStateRestoration+Saving.m
+        src/UIApplication+DockAndHandoff.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit
+        CoreAutoLayout
         QuartzCore
         CoreText
         CoreGraphics
         ImageIO
+        IOKit
         UniformTypeIdentifiers
         Foundation
         CoreFoundation
@@ -100,6 +239,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
 
@@ -109,3 +249,7 @@ reexport(UIKitCore CollectionViewCore ${CMAKE_BINARY_DIR}/src/external/cocotron/
 # still implements them in AppKit, so UIKitCore re-exports AppKit until they
 # move down to UIFoundation.
 reexport(UIKitCore AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+	include(swift/uikit-swift.cmake)
+endif()

@@ -26,6 +26,14 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class UISearchController;
+@protocol UISearchSuggestion;
+
+typedef NS_ENUM(NSInteger, UISearchControllerScopeBarActivation) {
+	UISearchControllerScopeBarActivationAutomatic,
+	UISearchControllerScopeBarActivationManual,
+	UISearchControllerScopeBarActivationOnTextEntry,
+	UISearchControllerScopeBarActivationOnSearchActivation,
+};
 
 @protocol UISearchResultsUpdating <NSObject>
 @required
@@ -50,6 +58,19 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL showsSearchResultsController;
 @property (nullable, nonatomic, readonly, strong) UIViewController *searchResultsController;
 @property (nonatomic, readonly, strong) UISearchBar *searchBar;
+/* The deprecated name of obscuresBackgroundDuringPresentation. */
+@property (nonatomic) BOOL dimsBackgroundDuringPresentation;
+/* A UINavigationItemSearchBarPlacement, declared with the navigation item's
+ * properties. */
+@property (nonatomic, readonly) NSInteger searchBarPlacement;
+@property (nonatomic) BOOL automaticallyShowsSearchResultsController;
+@property (nonatomic) BOOL automaticallyShowsCancelButton;
+/* Darling's search bar has no scope bar and no suggestion list yet, so the
+ * following are only kept. */
+@property (nonatomic) BOOL automaticallyShowsScopeBar;
+@property (nonatomic) UISearchControllerScopeBarActivation scopeBarActivation;
+@property (nullable, nonatomic, copy) NSArray<id<UISearchSuggestion>> *searchSuggestions;
+@property (nonatomic) BOOL ignoresSearchSuggestionsForSearchBarPlacementStacked;
 @end
 
 @interface UISearchContainerViewController : UIViewController
@@ -57,7 +78,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, strong) UISearchController *searchController;
 @end
 
-/* The navigation bar does not show the search bar yet. */
+/* The navigation bar's part in this is its own code. */
 @interface UINavigationItem (UISearchController)
 @property (nullable, nonatomic, retain) UISearchController *searchController;
 @property (nonatomic) BOOL hidesSearchBarWhenScrolling;

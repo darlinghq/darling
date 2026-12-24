@@ -26,6 +26,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class UICloudSharingController, UIActivityItemsConfiguration;
 
+typedef NS_OPTIONS(NSUInteger, UICloudSharingPermissionOptions) {
+	UICloudSharingPermissionStandard = 0,
+	UICloudSharingPermissionAllowPublic = 1 << 0,
+	UICloudSharingPermissionAllowPrivate = 1 << 1,
+	UICloudSharingPermissionAllowReadOnly = 1 << 2,
+	UICloudSharingPermissionAllowReadWrite = 1 << 3,
+};
+
 /* The CloudKit share and container are passed through as objects. */
 @protocol UICloudSharingControllerDelegate <NSObject>
 - (void)cloudSharingController:(UICloudSharingController *)csc failedToSaveShareWithError:(NSError *)error;
@@ -40,6 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithPreparationHandler:(void (^)(UICloudSharingController *controller, void (^preparationCompletionHandler)(id _Nullable share, id _Nullable container, NSError * _Nullable error)))preparationHandler;
 @property (nullable, nonatomic, weak) id<UICloudSharingControllerDelegate> delegate;
 @property (nonatomic) NSUInteger availablePermissions;
+/* The CKShare the controller was created with. */
+@property (nullable, nonatomic, readonly) id share;
 @property (nullable, nonatomic, readonly) UIActivityItemsConfiguration *activityItemSource;
 @end
 
@@ -48,7 +58,17 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithTerm:(NSString *)term;
 @end
 
+@class UIVideoEditorController;
+
+@protocol UIVideoEditorControllerDelegate <NSObject>
+@optional
+- (void)videoEditorController:(UIVideoEditorController *)editor didSaveEditedVideoToPath:(NSString *)editedVideoPath;
+- (void)videoEditorController:(UIVideoEditorController *)editor didFailWithError:(NSError *)error;
+- (void)videoEditorControllerDidCancel:(UIVideoEditorController *)editor;
+@end
+
 @interface UIVideoEditorController : UINavigationController
+@property (nonatomic) NSInteger videoQuality;
 + (BOOL)canEditVideoAtPath:(NSString *)path;
 @property (nonatomic, copy) NSString *videoPath;
 @property (nonatomic) NSTimeInterval videoMaximumDuration;

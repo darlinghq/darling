@@ -36,6 +36,9 @@ typedef NS_ENUM(NSInteger, UIImagePickerControllerQualityType) {
 	UIImagePickerControllerQualityTypeHigh,
 	UIImagePickerControllerQualityTypeMedium,
 	UIImagePickerControllerQualityTypeLow,
+	UIImagePickerControllerQualityType640x480,
+	UIImagePickerControllerQualityTypeIFrame1280x720,
+	UIImagePickerControllerQualityTypeIFrame960x540,
 };
 
 typedef NS_ENUM(NSInteger, UIImagePickerControllerCameraCaptureMode) {
@@ -87,6 +90,15 @@ UIKIT_EXTERN UIImagePickerControllerInfoKey const UIImagePickerControllerPHAsset
 @property (nonatomic) UIImagePickerControllerSourceType sourceType;
 @property (nonatomic, copy) NSArray<NSString *> *mediaTypes;
 @property (nonatomic) BOOL allowsEditing;
+/* The deprecated name of allowsEditing. */
+@property (nonatomic) BOOL allowsImageEditing;
+/* Video and camera settings: there is no camera, so they are only kept. */
+@property (nonatomic) NSTimeInterval videoMaximumDuration;
+@property (nonatomic) UIImagePickerControllerQualityType videoQuality;
+@property (nullable, nonatomic, copy) NSString *videoExportPreset;
+@property (nonatomic) UIImagePickerControllerCameraCaptureMode cameraCaptureMode;
+@property (nonatomic) UIImagePickerControllerCameraDevice cameraDevice;
+@property (nonatomic) UIImagePickerControllerCameraFlashMode cameraFlashMode;
 @property (nonatomic) BOOL showsCameraControls;
 @property (nullable, nonatomic, strong) __kindof UIView *cameraOverlayView;
 @property (nonatomic) CGAffineTransform cameraViewTransform;
