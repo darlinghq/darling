@@ -140,17 +140,17 @@ CV_EXPORT CVPixelBufferRef CVPixelBufferRetain(CVPixelBufferRef pixelBuffer);
 CV_EXPORT void CVPixelBufferRelease(CVPixelBufferRef pixelBuffer);
 
 CV_EXPORT CVReturn CVPixelBufferCreate(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType,
-	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef *pixelBufferOut);
+	CFDictionaryRef pixelBufferAttributes, CV_RETURNS_RETAINED_PARAMETER CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut);
 
 CV_EXPORT CVReturn CVPixelBufferCreateWithBytes(CFAllocatorRef allocator, size_t width, size_t height, OSType pixelFormatType,
 	void *baseAddress, size_t bytesPerRow, CVPixelBufferReleaseBytesCallback releaseCallback, void *releaseRefCon,
-	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef  _Nullable *pixelBufferOut);
+	CFDictionaryRef pixelBufferAttributes, CV_RETURNS_RETAINED_PARAMETER CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut);
 
 CV_EXPORT CVReturn CVPixelBufferCreateWithPlanarBytes(CFAllocatorRef allocator, size_t width, size_t height,
 	OSType pixelFormatType, void *dataPtr, size_t dataSize, size_t numberOfPlanes, void *planeBaseAddress[],
 	size_t planeWidth[], size_t planeHeight[], size_t planeBytesPerRow[],
 	CVPixelBufferReleasePlanarBytesCallback releaseCallback, void *releaseRefCon,
-	CFDictionaryRef pixelBufferAttributes, CVPixelBufferRef *pixelBufferOut);
+	CFDictionaryRef pixelBufferAttributes, CV_RETURNS_RETAINED_PARAMETER CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut);
 
 CV_EXPORT size_t CVPixelBufferGetWidth(CVPixelBufferRef pixelBuffer);
 CV_EXPORT size_t CVPixelBufferGetHeight(CVPixelBufferRef pixelBuffer);
