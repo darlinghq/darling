@@ -792,3 +792,14 @@ Follow-up (`libdispatch-kevent`, unlocks `src/event/event_kevent.c`): adds clean
 ## Host seams and ARCH_LINT (`src/startup/mldr/macos/host/`, `tests/mldr/macos/arch_lint.*`)
 
 Darling-authored, GPL-3.0-only. The x86_64 values come from our own probe `probes-arch/x86host_facts.c` run under Rosetta 2 on macOS 26.1 (page 4096, timebase 1/1, `gs` TSD, `syscall` with `0x2000000|n` BSD and `0x1000000|n` Mach classes, `r10` for argument 4, low 4 GiB with `-pagezero_size 0x1000`) and from the public Mach-O and syscall interfaces. No Apple source or binary was consulted.
+## Mach layer M4 (multi-child `machsrv`, `posix_spawn` inheritance, sibling rendezvous, checked 2026-12-24)
+
+Clean-room GPL-3.0-only work; zero APSL-2.0 source touched, zero Apple private SDK headers, zero disassembly.
+
+- `machsrv/machsrv.{h,c}` adds `MACHSRV_MAX_CHILDREN = 16` and `machsrv_serve_many()` (50 ms `machsrv_step()` poll plus `waitpid(WNOHANG)` across all children, rejecting `pids[i] <= 0`, with `machsrv_serve()` delegating to it). `machsrv/machsrv_main.c` adds repeatable `--also CMD [ARGS...]`, forwards `SIGTERM`/`SIGINT` to all published children, records `caught_sig` atomically to handle signals arriving during the spawn loop, and drains already-spawned children through `machsrv_serve_many()` on partial spawn failure. `machsrv/build.sh` compiles with `-O2 -Wall -Werror`.
+- Empirical observation on macOS 26.1 (`25B78`) arm64 (`tests/mldr/macos/mach_m4_spawn.c`, `tests/mldr/macos/mach_m4_guest.c`, `tests/mldr/macos/mach_m4.sh`):
+  - Default `posix_spawn(..., NULL, NULL, ...)` (NULL attr) inherits a parent's replaced `TASK_BOOTSTRAP_PORT` across `exec` into `launch` + guest `dyld` + private `libSystem`, matching explicit `posix_spawnattr_setspecialport_np(..., TASK_BOOTSTRAP_PORT)` and `fork` + `execv` (3/3 clients reached the sibling server, denied host service lookup returned `0x44e`).
+  - Explicit `posix_spawnattr_setspecialport_np` with a dummy receive/send port isolates the child (nonzero `bootstrap_port`, both lookups fail).
+  - Direct sibling client/server rendezvous under `machsrv --run ... --also ...` passes in both `raw` (`-47`) and `fallback` (`darling_mach_ops`) modes, and `SIGTERM` exits `143` with both sleep children terminated.
+  - Mutation probes in `mach_m4.sh` catch `no_specialport` (lookup-only `isolated` mode so no `bootstrap_register` reaches host `launchd`), `no_also_spawn`, `serve_only_first`, and `sigterm_first_only`.
+- Environment note (macOS SIP): `/bin/bash` exec strips `DYLD_*` variables (including `DYLD_OUT`), so `tests/mldr/macos/mach_m4.sh` relies on the default `$REPO/build-macos/dyld/out/dyld` path (build or seed it inside the worktree rather than exporting `DYLD_OUT`).
