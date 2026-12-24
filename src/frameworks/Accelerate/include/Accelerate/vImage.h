@@ -137,7 +137,8 @@ typedef struct vImage_CGImageFormat {
 typedef struct vImageConverter *vImageConverterRef;
 
 // The kind of data in one buffer of a converter's source or destination list. The list ends with kvImageBufferTypeCode_EndOfList.
-typedef enum {
+typedef uint32_t vImageBufferTypeCode;
+enum {
     kvImageBufferTypeCode_EndOfList = 0,
     kvImageBufferTypeCode_ColorSpaceChannel1,
     kvImageBufferTypeCode_ColorSpaceChannel2,
@@ -179,7 +180,7 @@ typedef enum {
     kvImageBufferTypeCode_LAB_L = kvImageBufferTypeCode_ColorSpaceChannel1,
     kvImageBufferTypeCode_LAB_A = kvImageBufferTypeCode_ColorSpaceChannel2,
     kvImageBufferTypeCode_LAB_B = kvImageBufferTypeCode_ColorSpaceChannel3
-} vImageBufferTypeCode;
+};
 
 // ---- vImage_Buffer utilities
 
