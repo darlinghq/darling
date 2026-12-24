@@ -203,10 +203,39 @@ static const struct emu_hl_func funcs[] = {
 	{ "GifUnionColorMap", 77, 5, 0 },
 };
 
+static const struct emu_hl_type_layout arm64_types[] = {
+	{ 0, 0 }, { 4, 4 }, { 8, 8 }, { 120, 8 }, { 1, 1 }, { 8, 8 },
+	{ 24, 8 }, { 1, 1 }, { 8, 8 }, { 3, 1 }, { 32, 8 }, { 8, 8 },
+	{ 56, 8 }, { 8, 8 }, { 8, 8 }, { 24, 8 }, { 8, 8 }, { 0, 0 },
+	{ 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 1, 1 }, { 8, 8 },
+	{ 16, 4 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 1, 1 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 4, 4 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 4, 4 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
+};
+static const uint32_t arm64_field_offsets[] = {
+	0, 8, 16, 0, 32, 64, 128, 0, 32, 64, 96, 128,
+	192, 0, 64, 128, 0, 256, 320, 384, 0, 32, 64, 96,
+	128, 192, 256, 320, 576, 640, 704, 768, 832, 896, 0, 32,
+	64, 96,
+};
+static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
+	false,
+};
+static const struct emu_hl_layout darwin_arm64 = {
+	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,
+};
+
 const struct emu_hl_library emu_hl_lib_gif = {
 	"gif", "libgif.so.7",
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
 	named, 0,
+	&darwin_arm64,
 };

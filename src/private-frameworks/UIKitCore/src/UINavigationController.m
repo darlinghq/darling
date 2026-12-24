@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitPrivate.h"
+#import "UIKitBarsPrivate.h"
 
 // Read from a Mac Catalyst process on macOS 27.3.
 const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
@@ -24,12 +24,15 @@ const CGFloat UINavigationControllerHideShowBarDuration = 0.2;
 static const CGFloat barHeight = 44;
 
 @implementation UINavigationController {
+	NSArray *_previousStack;
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;
 	BOOL _toolbarShown;
 	UINavigationBar *_navigationBar;
 	UIToolbar *_toolbar;
 	_UITransition *_transition;
+	Class _barClass;
+	Class _toolbarClass;
 }
 
 @synthesize delegate = _delegate;
@@ -77,7 +80,7 @@ static const CGFloat barHeight = 44;
 - (UINavigationBar *)navigationBar
 {
 	if (_navigationBar == nil) {
-		_navigationBar = [[UINavigationBar alloc] initWithFrame:CGRectZero];
+		_navigationBar = [[_barClass ?: [UINavigationBar class] alloc] initWithFrame:CGRectZero];
 		[_navigationBar setDelegate:self];
 		[_navigationBar setHidden:_navigationBarHidden];
 	}
@@ -87,10 +90,22 @@ static const CGFloat barHeight = 44;
 - (UIToolbar *)toolbar
 {
 	if (_toolbar == nil) {
-		_toolbar = [[UIToolbar alloc] initWithFrame:CGRectZero];
+		_toolbar = [[_toolbarClass ?: [UIToolbar class] alloc] initWithFrame:CGRectZero];
 		[_toolbar setHidden:!_toolbarShown];
 	}
 	return _toolbar;
+}
+
+- (void)_setBarClass:(Class)barClass toolbarClass:(Class)toolbarClass
+{
+	_barClass = barClass;
+	_toolbarClass = toolbarClass;
+}
+
+/* Large titles, prompts and search bars make the bar taller. */
+- (CGFloat)_navigationBarHeight
+{
+	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
 /* The top controller's view fills what the bars leave. */
@@ -98,8 +113,9 @@ static const CGFloat barHeight = 44;
 {
 	CGRect frame = [[self view] bounds];
 	if (!_navigationBarHidden) {
-		frame.origin.y += barHeight;
-		frame.size.height -= barHeight;
+		CGFloat height = [self _navigationBarHeight];
+		frame.origin.y += height;
+		frame.size.height -= height;
 	}
 	if (_toolbarShown)
 		frame.size.height -= barHeight;
@@ -112,7 +128,7 @@ static const CGFloat barHeight = 44;
 	if (![self isViewLoaded])
 		return;
 	CGRect bounds = [[self view] bounds];
-	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, barHeight)];
+	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, [self _navigationBarHeight])];
 	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - barHeight, bounds.size.width, barHeight)];
 	if (_transition == nil)
 		[[[self topViewController] viewIfLoaded] setFrame:[self _contentFrame]];
@@ -136,6 +152,34 @@ static const CGFloat barHeight = 44;
 - (_UITransition *)_containerTransition
 {
 	return _transition;
+}
+
+/* A cancelled interactive transition puts the old stack back. */
+- (void)_cancelShowing:(UIViewController *)shown from:(UIViewController *)old stack:(NSArray *)stack
+                  view:(UIView *)view animated:(BOOL)animated
+{
+	[view removeFromSuperview];
+	[shown _beginAppearance:NO animated:animated];
+	[shown _endAppearance:NO animated:animated];
+	[old _beginAppearance:YES animated:animated];
+	[old _endAppearance:YES animated:animated];
+	for (UIViewController *controller in [_stack copy]) {
+		if (![stack containsObject:controller]) {
+			[controller willMoveToParentViewController:nil];
+			[controller removeFromParentViewController];
+		}
+	}
+	_stack = [stack mutableCopy];
+	for (UIViewController *controller in stack) {
+		if ([controller parentViewController] != self) {
+			[self addChildViewController:controller];
+			[controller didMoveToParentViewController:self];
+		}
+	}
+	if ([[old view] superview] == nil)
+		[[self view] insertSubview:[old view] atIndex:0];
+	[[old view] setFrame:[self _contentFrame]];
+	[self _updateBars];
 }
 
 /* Swaps the shown view from the old top controller to the new one, with the
@@ -203,6 +247,11 @@ static const CGFloat barHeight = 44;
 			[newView setFrame:CGRectOffset(content, width, 0)];
 	}
 	_UITransition *transition = _transition;
+	if (animator != nil
+	    && [delegate respondsToSelector:@selector(navigationController:interactionControllerForAnimationController:)])
+		[transition setInteractor:[delegate navigationController:self
+		             interactionControllerForAnimationController:animator]];
+	NSArray *previous = _previousStack;
 	[transition runWithAnimator:animator duration:0.3 animations:animator != nil ? nil : ^{
 		if (push)
 			[newView setFrame:content];
@@ -211,7 +260,10 @@ static const CGFloat barHeight = 44;
 	} completion:^(BOOL completed) {
 		if (self->_transition == transition)
 			self->_transition = nil;
-		finish();
+		if (!completed && previous != nil && [transition transitionWasCancelled])
+			[self _cancelShowing:newTop from:oldTop stack:previous view:newView animated:animated];
+		else
+			finish();
 		[transition finishCoordinating];
 	}];
 }
@@ -227,6 +279,7 @@ static const CGFloat barHeight = 44;
 		}
 	}
 	NSArray *old = [_stack copy];
+	_previousStack = old;
 	_stack = [controllers mutableCopy];
 	for (UIViewController *controller in controllers)
 		if (![old containsObject:controller])

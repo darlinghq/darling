@@ -24,3 +24,18 @@
 #import <CoreGraphics/CGGeometry.h>
 
 typedef NSString *UIConfigurationStateCustomKey NS_TYPED_EXTENSIBLE_ENUM;
+
+@class UITraitCollection;
+
+NS_ASSUME_NONNULL_BEGIN
+
+@protocol UIConfigurationState <NSObject, NSCopying, NSSecureCoding>
+- (instancetype)initWithTraitCollection:(UITraitCollection *)traitCollection;
+@property (nonatomic, strong) UITraitCollection *traitCollection;
+- (nullable id)customStateForKey:(UIConfigurationStateCustomKey)key;
+- (void)setCustomState:(nullable id)customState forKey:(UIConfigurationStateCustomKey)key;
+- (nullable id)objectForKeyedSubscript:(UIConfigurationStateCustomKey)key;
+- (void)setObject:(nullable id)obj forKeyedSubscript:(UIConfigurationStateCustomKey)key;
+@end
+
+NS_ASSUME_NONNULL_END
