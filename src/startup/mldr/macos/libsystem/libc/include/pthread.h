@@ -5,7 +5,10 @@
 #include <stddef.h>
 
 typedef void *pthread_t;
+#ifndef _LS_MACH_PORT_T_DEFINED
+#define _LS_MACH_PORT_T_DEFINED
 typedef unsigned int mach_port_t;
+#endif
 typedef unsigned long pthread_key_t;
 typedef struct { size_t __stack; int __detach; } pthread_attr_t;
 typedef struct { int __type; } pthread_mutexattr_t;

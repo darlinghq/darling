@@ -2,9 +2,18 @@
 #ifndef LS_UNISTD_H
 #define LS_UNISTD_H
 #include <stddef.h>
+#ifndef _LS_SSIZE_T_DEFINED
+#define _LS_SSIZE_T_DEFINED
 typedef long ssize_t;
+#endif
+#ifndef _LS_PID_T_DEFINED
+#define _LS_PID_T_DEFINED
 typedef int pid_t;
+#endif
+#ifndef _LS_OFF_T_DEFINED
+#define _LS_OFF_T_DEFINED
 typedef long long off_t;
+#endif
 #define STDIN_FILENO 0
 #define STDOUT_FILENO 1
 #define STDERR_FILENO 2

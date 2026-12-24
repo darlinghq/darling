@@ -4,7 +4,10 @@
 #include <stddef.h>
 #include <stdarg.h>
 typedef struct __ls_FILE FILE;
+#ifndef _LS_OFF_T_DEFINED
+#define _LS_OFF_T_DEFINED
 typedef long long off_t;
+#endif
 #define EOF (-1)
 #define BUFSIZ 1024
 #define SEEK_SET 0
