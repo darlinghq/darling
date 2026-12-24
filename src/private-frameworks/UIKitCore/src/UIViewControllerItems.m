@@ -50,6 +50,11 @@ static _UIViewControllerItems *items(UIViewController *controller)
 /* The items take the controller's title, and follow it. */
 - (void)_titleChanged
 {
+	/* The root view controller of a navigation controller names it. */
+	UIViewController *parent = [self parentViewController];
+	if ([parent isKindOfClass:[UINavigationController class]] &&
+	    [[(UINavigationController *)parent viewControllers] firstObject] == self)
+		[parent setTitle:[self title]];
 	_UIViewControllerItems *info = objc_getAssociatedObject(self, itemsKey);
 	if (info == nil)
 		return;
