@@ -428,6 +428,7 @@ SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* 
 SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
 SetCursor	darling		screen=none
+# HideCursor, ShowCursor, ObscureCursor and ShieldCursor also answer through the cursor jump vectors in low memory (classic_lowmem.c, GUESS CV1).
 HideCursor	darling
 ShowCursor	darling
 ObscureCursor	darling
