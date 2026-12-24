@@ -27,8 +27,30 @@ fi
 [ "$(cat "$SRC/.fetched")" = "$STAMP" ] || { echo "FAIL: $SRC was fetched with another pin or fetch.sh; move it away"; exit 1; }
 [ "$(git -C "$SRC" rev-parse HEAD)" = "$PIN" ] || { echo "FAIL: $SRC is not at $PIN; move it away"; exit 1; }
 
+# Apply local MIT patches to a copy so $SRC stays pristine at $PIN.
+PATCH_DIR="${FEX_PATCH_DIR:-$HERE/patches}"
+PSRC="${FEX_PATCHED_SRC:-$OUT/fex-src-patched}"
+PSTAMP="$STAMP"
+for pf in "$PATCH_DIR"/*.patch; do
+	[ -e "$pf" ] || continue
+	PSTAMP="$PSTAMP $(shasum -a 256 "$pf" | cut -d' ' -f1)"
+done
+if [ -z "$PSRC" ] || [ "$PSRC" = "$SRC" ]; then echo "FAIL: bad FEX_PATCHED_SRC ($PSRC)"; exit 1; fi
+if [ ! -f "$PSRC/.patched" ] || [ "$(cat "$PSRC/.patched")" != "$PSTAMP" ]; then
+	if [ -e "$PSRC" ] && [ ! -f "$PSRC/.patched" ]; then
+		echo "FAIL: $PSRC exists without a patch stamp; move it away"; exit 1
+	fi
+	rm -rf "$PSRC"
+	cp -R "$SRC" "$PSRC"
+	for pf in "$PATCH_DIR"/*.patch; do
+		[ -e "$pf" ] || continue
+		patch -s --batch --fuzz=0 -p1 -d "$PSRC" <"$pf"
+	done
+	printf '%s\n' "$PSTAMP" >"$PSRC/.patched"
+fi
+
 B="$OUT/build"
-cmake -S "$SRC" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_LTO=OFF -DENABLE_CCACHE=OFF \
+cmake -S "$PSRC" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DENABLE_LTO=OFF -DENABLE_CCACHE=OFF \
 	-DENABLE_FEX_ALLOCATOR=OFF -DENABLE_OFFLINE_TELEMETRY=OFF -DBUILD_FEXCONFIG=OFF -DBUILD_TESTING=OFF \
 	-DCMAKE_DISABLE_FIND_PACKAGE_xxhash=ON -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON -DCMAKE_DISABLE_FIND_PACKAGE_range-v3=ON \
 	-DCMAKE_DISABLE_FIND_PACKAGE_unordered_dense=ON -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
