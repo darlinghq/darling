@@ -29,8 +29,8 @@ public enum AppStore {
         case missingRequiredProperties
     }
 
-    case verified(SignedType)
     case unverified(SignedType, VerificationResult<SignedType>.VerificationError)
+    case verified(SignedType)
 }
 
 extension VerificationResult: Sendable where SignedType: Sendable {}
