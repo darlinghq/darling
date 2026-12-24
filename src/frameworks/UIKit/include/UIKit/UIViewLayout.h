@@ -89,6 +89,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) UIEdgeInsets additionalSafeAreaInsets;
 @end
 
+@interface NSCoder (UIGeometryKeyedCodingDirectional)
+- (void)encodeDirectionalEdgeInsets:(NSDirectionalEdgeInsets)insets forKey:(NSString *)key;
+- (NSDirectionalEdgeInsets)decodeDirectionalEdgeInsetsForKey:(NSString *)key;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIVIEWLAYOUT_H */

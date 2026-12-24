@@ -127,6 +127,11 @@ typedef NS_ENUM(NSInteger, UIScrollViewContentInsetAdjustmentBehavior) {
 - (void)endRefreshing;
 @end
 
+typedef NS_ENUM(NSInteger, UIScrollViewIndexDisplayMode) {
+	UIScrollViewIndexDisplayModeAutomatic = 0,
+	UIScrollViewIndexDisplayModeAlwaysHidden = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UISCROLLVIEW_H */
