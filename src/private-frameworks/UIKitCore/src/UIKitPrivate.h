@@ -132,6 +132,10 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 - (void)runWithAnimator:(nullable id<UIViewControllerAnimatedTransitioning>)animator
                duration:(NSTimeInterval)duration animations:(nullable void (^)(void))animations
              completion:(void (^)(BOOL completed))completion;
+/* With an interaction controller, it starts the transition instead of the
+ * animator. */
+- (void)setInteractor:(nullable id<UIViewControllerInteractiveTransitioning>)interactor;
+- (nullable id<UIViewImplicitlyAnimating>)_interactiveAnimator;
 /* Calls the coordinator's completion blocks. */
 - (void)finishCoordinating;
 @end
