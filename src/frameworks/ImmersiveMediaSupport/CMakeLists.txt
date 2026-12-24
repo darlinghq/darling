@@ -12,7 +12,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		SOURCES
 			src/ImmersiveMediaSupport.swift
 		MODULES
+			CoreMedia
 			Foundation
+			QuartzCore
 			ObjectiveC
 			Darwin
 		FLAGS

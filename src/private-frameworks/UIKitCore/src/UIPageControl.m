@@ -19,6 +19,7 @@
 /* A row of dots; a tap on either side of the current one moves a page. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitNibCoding.h"
 
 static const CGFloat dotDiameter = 8, dotSpacing = 10, controlHeight = 26, margin = 15;
 
@@ -39,6 +40,8 @@ static const CGFloat dotDiameter = 8, dotSpacing = 10, controlHeight = 26, margi
 {
 	if ((self = [super initWithCoder:coder]))
 		[self setOpaque:NO], [self setContentMode:UIViewContentModeRedraw];
+	if (self != nil)
+		UINibDecodePageControl(self, coder);
 	return self;
 }
 
