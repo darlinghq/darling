@@ -29,6 +29,7 @@
 #import <UIKit/UIAction.h>
 #import <UIKit/UIInteraction.h>
 #import <UIKit/UIUserActivity.h>
+#import <UIKit/UITraits.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -36,12 +37,6 @@ NS_ASSUME_NONNULL_BEGIN
        CKShareMetadata, UIEventAttribution, UIWindowSceneActivationConfiguration, UIWindowSceneActivationAction,
        UIWindowSceneActivationInteraction, UIWindowScenePlacement;
 @protocol UIActivityItemsConfigurationProviding;
-
-typedef NS_ENUM(NSInteger, UISceneCaptureState) {
-	UISceneCaptureStateUnspecified = -1,
-	UISceneCaptureStateInactive = 0,
-	UISceneCaptureStateActive = 1,
-};
 
 UIKIT_EXTERN UISceneSessionRole const UIWindowSceneSessionRoleAssistiveAccessApplication;
 UIKIT_EXTERN NSNotificationName const UISceneSystemProtectionDidChangeNotification;

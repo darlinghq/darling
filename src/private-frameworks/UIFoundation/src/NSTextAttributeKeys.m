@@ -167,24 +167,3 @@ NSParagraphStyleAttributeInDictionary(NSDictionary *dictionary)
 
     return style;
 }
-
-// TextKit's later attribute and document keys. The strings are those the constants hold on macOS 27.3 (printed through
-// the public symbols).
-NSString *const NSTrackingAttributeName = @"CTTracking";
-NSString *const NSTextHighlightStyleAttributeName = @"NSTextHighlightStyle";
-NSString *const NSTextHighlightColorSchemeAttributeName = @"NSTextHighlightColorScheme";
-NSString *const NSWritingToolsExclusionAttributeName = @"WTWritingToolsPreserved";
-NSString *const NSTextEffectLetterpressStyle = @"_UIKitNewLetterpressStyle";
-NSString *const NSTextHighlightStyleDefault = @"NSTextHighlightStyleDefault";
-NSString *const NSTextHighlightColorSchemeDefault = @"NSTextHighlightColorSchemeDefault";
-NSString *const NSTextHighlightColorSchemePurple = @"NSTextHighlightColorSchemePurple";
-NSString *const NSTextHighlightColorSchemePink = @"NSTextHighlightColorSchemePink";
-NSString *const NSTextHighlightColorSchemeOrange = @"NSTextHighlightColorSchemeOrange";
-NSString *const NSTextHighlightColorSchemeMint = @"NSTextHighlightColorSchemeMint";
-NSString *const NSTextHighlightColorSchemeBlue = @"NSTextHighlightColorSchemeBlue";
-NSString *const NSDefaultFontExcludedDocumentAttribute = @"NoDefaultFonts";
-NSString *const NSTextScalingDocumentAttribute = @"TextScaling";
-NSString *const NSSourceTextScalingDocumentAttribute = @"SourceTextScaling";
-NSString *const NSTargetTextScalingDocumentOption = @"TargetTextScaling";
-NSString *const NSSourceTextScalingDocumentOption = @"SourceTextScaling";
-NSString *const NSPaperMarginDocumentAttribute = @"PaperMargin";
