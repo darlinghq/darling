@@ -25,11 +25,26 @@ constexpr uint32_t counter_frequency = 1000000000;
 constexpr size_t instruction_cache_line = 64;
 constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 
+void invalidate_all(darling_emu_arm64_process* process, uint64_t address, size_t size, bool everything);
+
 class Callbacks final : public A64::UserCallbacks {
 public:
 	explicit Callbacks(const darling_emu_arm64_memory& callbacks) : memory(callbacks) {}
 
+	// The guest-maintained TPIDRRO_EL0 word, if the loader gave one (darling_emu_arm64_memory.tpidrro_address).
+	uint64_t* external_tpidrro() const { return reinterpret_cast<uint64_t*>(memory.tpidrro_address); }
+
+	uint64_t read_tpidrro()
+	{
+		uint64_t value = 0;
+		if (!external_tpidrro())
+			return tpidrro;
+		memory.read(memory.context, memory.tpidrro_address, &value, sizeof(value), false);
+		return value;
+	}
+
 	A64::Jit* jit = nullptr;
+	darling_emu_arm64_process* process = nullptr;
 	std::optional<darling_emu_arm64_exit> event;
 	uint64_t tpidr = 0;
 	uint64_t tpidrro = 0;
@@ -120,10 +135,12 @@ public:
 
 	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override
 	{
+		// Instruction cache maintenance is broadcast to every core (inner shareable): code one thread rewrites
+		// and invalidates is new for all threads after they synchronize with it.
 		if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
-			jit->InvalidateCacheRange(address & ~(instruction_cache_line - 1), instruction_cache_line);
+			invalidate_all(process, address & ~(instruction_cache_line - 1), instruction_cache_line, false);
 		else
-			jit->ClearCache();
+			invalidate_all(process, 0, 0, true);
 	}
 
 	void AddTicks(uint64_t) override {}
@@ -171,14 +188,16 @@ private:
 	}
 };
 
-A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor, size_t cpu_id)
+A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor, size_t cpu_id, uint32_t flags)
 {
 	A64::UserConfig config{};
 	config.callbacks = &callbacks;
 	config.global_monitor = &monitor;
 	config.processor_id = cpu_id;
 	config.tpidr_el0 = &callbacks.tpidr;
-	config.tpidrro_el0 = &callbacks.tpidrro;
+	// The JIT reads TPIDRRO_EL0 from this word when the guest executes MRS, so a word the guest updates needs no
+	// notification from the memory callbacks (and stores to it need not go through them).
+	config.tpidrro_el0 = callbacks.external_tpidrro() ? callbacks.external_tpidrro() : &callbacks.tpidrro;
 	config.cntfrq_el0 = counter_frequency;
 	config.check_halt_on_memory_access = true;
 	config.enable_cycle_counting = false;
@@ -186,6 +205,18 @@ A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& mon
 	// Keep direct block linking, which checks the halt word on backward links.
 	config.optimizations &= ~(Dynarmic::OptimizationFlag::FastDispatch |
 		Dynarmic::OptimizationFlag::ReturnStackBuffer);
+	if (flags & DARLING_EMU_ARM64_DIRECT_MEMORY) {
+		// Guest address == host address. The host checks every access (x86-64 user addresses have 47 bits; any
+		// higher bit makes the address non-canonical), and a faulting access is retranslated to use the callbacks.
+		config.fastmem_pointer = 0;
+		config.fastmem_address_space_bits = 47;
+		config.silently_mirror_fastmem = false;
+		config.fastmem_unchecked = true;
+		config.recompile_on_fastmem_failure = true;
+		// The exclusive monitor and the atomics keep using the callbacks: inline atomics have no fault fallback.
+		config.fastmem_exclusive_access = false;
+		config.fastmem_atomics = false;
+	}
 	return config;
 }
 
@@ -199,8 +230,9 @@ struct darling_emu_arm64_process {
 	pthread_cond_t run_changed = PTHREAD_COND_INITIALIZER;
 	size_t running = 0;
 	bool paused = false;
+	const uint32_t flags;
 
-	explicit darling_emu_arm64_process(size_t limit) : monitor(limit), cpus(limit) {}
+	darling_emu_arm64_process(size_t limit, uint32_t flags) : monitor(limit), cpus(limit), flags(flags) {}
 
 	~darling_emu_arm64_process()
 	{
@@ -219,23 +251,43 @@ struct darling_emu_arm64 {
 
 	darling_emu_arm64(darling_emu_arm64_process& process, size_t id,
 		const darling_emu_arm64_memory& memory)
-		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id))
+		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id, process.flags))
 	{
 		callbacks.jit = &jit;
+		callbacks.process = &process;
 	}
 };
+
+namespace {
+
+void invalidate_all(darling_emu_arm64_process* process, uint64_t address, size_t size, bool everything)
+{
+	// Each CPU drops the translations when it next leaves translated code, so this CPU's own block finishes first.
+	std::lock_guard lock(process->mutex);
+	for (auto* cpu : process->cpus) {
+		if (!cpu)
+			continue;
+		if (everything)
+			cpu->jit.ClearCache();
+		else
+			cpu->jit.InvalidateCacheRange(address, size);
+	}
+}
+
+} // namespace
 
 uint32_t darling_emu_arm64_abi_version(void)
 {
 	return DARLING_EMU_ARM64_ABI_VERSION;
 }
 
-darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit)
+darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, uint32_t flags)
 {
-	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size())
+	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size() ||
+		(flags & ~uint32_t{DARLING_EMU_ARM64_DIRECT_MEMORY}))
 		return nullptr;
 	try {
-		return new darling_emu_arm64_process(cpu_limit);
+		return new darling_emu_arm64_process(cpu_limit, flags);
 	} catch (const std::exception&) {
 		return nullptr;
 	}
@@ -268,15 +320,13 @@ void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
 	if (!cpu)
 		return;
 	auto& process = cpu->process;
-	std::lock_guard lock(process.mutex);
+	// Not under the CPU list's lock: another CPU's exclusive store holds the monitor's lock while its callback waits
+	// for the VM lock, and an unmap holds the VM lock while it invalidates code, which takes the CPU list's lock.
+	// The CPU's ID stays reserved until its slot is cleared below.
 	process.monitor.ClearProcessor(cpu->id);
+	std::lock_guard lock(process.mutex);
 	process.cpus[cpu->id] = nullptr;
 	delete cpu;
-}
-
-void darling_emu_arm64_publish_tsd(darling_emu_arm64* cpu, uint64_t base)
-{
-	cpu->callbacks.tpidrro = base;
 }
 
 void darling_emu_arm64_interrupt(darling_emu_arm64* cpu)
@@ -350,7 +400,8 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	auto& callbacks = cpu->callbacks;
 	callbacks.event.reset();
 	callbacks.tpidr = state->tpidr;
-	callbacks.tpidrro = state->tpidrro;
+	if (!callbacks.external_tpidrro())
+		callbacks.tpidrro = state->tpidrro;
 	jit.SetPC(state->pc);
 	jit.SetSP(state->sp);
 	jit.SetPstate(state->pstate);
@@ -373,7 +424,7 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	state->fpcr = jit.GetFpcr();
 	state->fpsr = jit.GetFpsr();
 	state->tpidr = callbacks.tpidr;
-	state->tpidrro = callbacks.tpidrro;
+	state->tpidrro = callbacks.read_tpidrro();
 	const auto registers = jit.GetRegisters();
 	std::copy(registers.begin(), registers.end(), state->x);
 	for (size_t i = 0; i < 32; ++i) {

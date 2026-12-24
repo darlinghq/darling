@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 Lubos Dolezel. Hand-written test input for ibtool (UIKit storyboards).
+     Initial navigation controller -> MasterViewController (table view controller with two
+     prototype cells, bar button items). Segues: show from a cell, present modally (form
+     sheet), popover, show detail and a manual show segue from the controller; an embed segue
+     to a child in a container view; an unwind segue back to the master; a custom segue. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="24765" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="nav">
+    <device id="ipad10_9rounded" orientation="portrait" layout="fullscreen" appearance="light"/>
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="24765"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <!--Navigation-->
+        <scene sceneID="s-nav">
+            <objects>
+                <navigationController storyboardIdentifier="Navigation" id="nav" sceneMemberID="viewController">
+                    <navigationBar key="navigationBar" contentMode="scaleToFill" id="navbar">
+                        <rect key="frame" x="0.0" y="24" width="820" height="50"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                    </navigationBar>
+                    <connections>
+                        <segue destination="master" kind="relationship" relationship="rootViewController" id="seg-root"/>
+                    </connections>
+                </navigationController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-nav" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Master-->
+        <scene sceneID="s-master">
+            <objects>
+                <tableViewController storyboardIdentifier="Master" title="Master" clearsSelectionOnViewWillAppear="NO" id="master" customClass="MasterViewController" sceneMemberID="viewController">
+                    <tableView key="view" clipsSubviews="YES" contentMode="scaleToFill" alwaysBounceVertical="YES" dataMode="prototypes" style="insetGrouped" separatorStyle="default" rowHeight="-1" estimatedRowHeight="-1" sectionHeaderHeight="18" sectionFooterHeight="18" id="mtable">
+                        <rect key="frame" x="0.0" y="0.0" width="820" height="1180"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <color key="backgroundColor" systemColor="systemGroupedBackgroundColor"/>
+                        <prototypes>
+                            <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="default" accessoryType="disclosureIndicator" indentationWidth="10" reuseIdentifier="Basic" textLabel="bt" style="IBUITableViewCellStyleDefault" id="pbasic">
+                                <rect key="frame" x="20" y="55.5" width="780" height="43.5"/>
+                                <autoresizingMask key="autoresizingMask"/>
+                                <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="pbasic" id="pbasic-cv">
+                                    <rect key="frame" x="0.0" y="0.0" width="749" height="43.5"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <subviews>
+                                        <label opaque="NO" multipleTouchEnabled="YES" contentMode="left" insetsLayoutMarginsFromSafeArea="NO" text="Title" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="bt">
+                                            <rect key="frame" x="20" y="0.0" width="721" height="43.5"/>
+                                            <autoresizingMask key="autoresizingMask"/>
+                                            <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                            <nil key="textColor"/>
+                                            <nil key="highlightedColor"/>
+                                        </label>
+                                    </subviews>
+                                </tableViewCellContentView>
+                                <connections>
+                                    <segue destination="detail" kind="show" identifier="showDetail" id="seg-show"/>
+                                </connections>
+                            </tableViewCell>
+                            <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="none" indentationWidth="10" reuseIdentifier="Custom" rowHeight="70" id="pcustom" customClass="NibTableCell">
+                                <rect key="frame" x="20" y="99" width="780" height="70"/>
+                                <autoresizingMask key="autoresizingMask"/>
+                                <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="pcustom" id="pcustom-cv">
+                                    <rect key="frame" x="0.0" y="0.0" width="780" height="70"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <subviews>
+                                        <label opaque="NO" userInteractionEnabled="NO" tag="100" contentMode="left" text="Custom" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="pcl">
+                                            <rect key="frame" x="20" y="25" width="200" height="20"/>
+                                            <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                            <nil key="textColor"/>
+                                            <nil key="highlightedColor"/>
+                                        </label>
+                                    </subviews>
+                                    <constraints>
+                                        <constraint firstItem="pcl" firstAttribute="centerY" secondItem="pcustom-cv" secondAttribute="centerY" id="pc1"/>
+                                        <constraint firstItem="pcl" firstAttribute="leading" secondItem="pcustom-cv" secondAttribute="leadingMargin" id="pc2"/>
+                                    </constraints>
+                                </tableViewCellContentView>
+                                <connections>
+                                    <outlet property="titleLabel" destination="pcl" id="pco"/>
+                                </connections>
+                            </tableViewCell>
+                        </prototypes>
+                        <connections>
+                            <outlet property="dataSource" destination="master" id="mds"/>
+                            <outlet property="delegate" destination="master" id="mdl"/>
+                        </connections>
+                    </tableView>
+                    <navigationItem key="navigationItem" title="Items" prompt="Prompt text" id="mni">
+                        <barButtonItem key="leftBarButtonItem" title="Present" id="bbi-present">
+                            <connections>
+                                <segue destination="modal" kind="presentation" identifier="present" modalPresentationStyle="formSheet" modalTransitionStyle="crossDissolve" id="seg-present"/>
+                            </connections>
+                        </barButtonItem>
+                        <rightBarButtonItems>
+                            <barButtonItem systemItem="add" id="bbi-add">
+                                <connections>
+                                    <action selector="addItem:" destination="master" id="bbi-add-a"/>
+                                </connections>
+                            </barButtonItem>
+                            <barButtonItem title="Pop" style="done" id="bbi-pop">
+                                <connections>
+                                    <segue destination="modal" kind="popoverPresentation" identifier="popover" popoverAnchorBarButtonItem="bbi-pop" id="seg-pop">
+                                        <popoverArrowDirection key="popoverArrowDirection" up="YES" down="YES"/>
+                                    </segue>
+                                </connections>
+                            </barButtonItem>
+                        </rightBarButtonItems>
+                    </navigationItem>
+                    <connections>
+                        <segue destination="detail" kind="showDetail" identifier="showDetailManual" id="seg-sd"/>
+                        <segue destination="container" kind="show" identifier="manualShow" id="seg-manual"/>
+                        <segue destination="modal" kind="custom" identifier="custom" customClass="NibCustomSegue" id="seg-custom"/>
+                    </connections>
+                </tableViewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-master" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Detail-->
+        <scene sceneID="s-detail">
+            <objects>
+                <viewController storyboardIdentifier="Detail" title="Detail" id="detail" customClass="DetailViewController" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="dview">
+                        <rect key="frame" x="0.0" y="0.0" width="820" height="1180"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="dback">
+                                <rect key="frame" x="20" y="100" width="100" height="30"/>
+                                <state key="normal" title="Back"/>
+                                <connections>
+                                    <segue destination="exit-detail" kind="unwind" identifier="unwindBack" unwindAction="unwindToMaster:" id="seg-unwind"/>
+                                </connections>
+                            </button>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="Detail" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="dlabel">
+                                <rect key="frame" x="20" y="150" width="100" height="21"/>
+                                <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                <nil key="textColor"/>
+                                <nil key="highlightedColor"/>
+                            </label>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="dsa"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="dback" firstAttribute="leading" secondItem="dsa" secondAttribute="leading" constant="20" id="dc1"/>
+                            <constraint firstItem="dback" firstAttribute="top" secondItem="dsa" secondAttribute="top" constant="76" id="dc2"/>
+                            <constraint firstItem="dlabel" firstAttribute="leading" secondItem="dback" secondAttribute="leading" id="dc3"/>
+                            <constraint firstItem="dlabel" firstAttribute="top" secondItem="dback" secondAttribute="bottom" constant="20" id="dc4"/>
+                        </constraints>
+                    </view>
+                    <navigationItem key="navigationItem" title="Detail item" id="dni"/>
+                    <connections>
+                        <outlet property="detailLabel" destination="dlabel" id="dlo"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-detail" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+                <exit id="exit-detail" userLabel="Exit" sceneMemberID="exit"/>
+            </objects>
+        </scene>
+        <!--Modal-->
+        <scene sceneID="s-modal">
+            <objects>
+                <viewController storyboardIdentifier="Modal" id="modal" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="modview">
+                        <rect key="frame" x="0.0" y="0.0" width="540" height="620"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <viewLayoutGuide key="safeArea" id="modsa"/>
+                        <color key="backgroundColor" systemColor="systemYellowColor"/>
+                    </view>
+                    <value key="contentSizeForViewInPopover" type="size" width="300" height="200"/>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-modal" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Container-->
+        <scene sceneID="s-container">
+            <objects>
+                <viewController storyboardIdentifier="Container" id="container" customClass="ContainerViewController" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="cview">
+                        <rect key="frame" x="0.0" y="0.0" width="820" height="1180"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <containerView opaque="NO" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="cbox">
+                                <rect key="frame" x="20" y="100" width="300" height="200"/>
+                                <connections>
+                                    <segue destination="child" kind="embed" identifier="embedChild" id="seg-embed"/>
+                                </connections>
+                            </containerView>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="csa"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="cbox" firstAttribute="leading" secondItem="csa" secondAttribute="leading" constant="20" id="cc-1"/>
+                            <constraint firstItem="cbox" firstAttribute="top" secondItem="csa" secondAttribute="top" constant="76" id="cc-2"/>
+                            <constraint firstItem="cbox" firstAttribute="width" constant="300" id="cc-3"/>
+                            <constraint firstItem="cbox" firstAttribute="height" constant="200" id="cc-4"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-container" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Child-->
+        <scene sceneID="s-child">
+            <objects>
+                <viewController storyboardIdentifier="Child" id="child" customClass="ChildViewController" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="chview">
+                        <rect key="frame" x="0.0" y="0.0" width="300" height="200"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <color key="backgroundColor" systemColor="systemGreenColor"/>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr-child" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <systemColor name="systemGreenColor">
+            <color red="0.20392156862745098" green="0.7803921568627451" blue="0.34901960784313724" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+        <systemColor name="systemGroupedBackgroundColor">
+            <color red="0.94901960784313721" green="0.94901960784313721" blue="0.96862745098039216" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+        <systemColor name="systemYellowColor">
+            <color red="1" green="0.80000000000000004" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+    </resources>
+</document>

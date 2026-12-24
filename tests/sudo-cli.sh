@@ -207,7 +207,19 @@ reject "list mode does not PATH-search a command containing a slash" \
     sh "$T/path-cwd" "$T/path-last" "$SUDO"
 reject "missing executable" "$SUDO" DARLING_SUDO_TEST=value "$T/nonexistent"
 
-# Darling's existing -u/-g interface accepts numeric IDs, not account names.
+# -u and -g take an account name, a numeric ID after '#', or a bare numeric ID
+# (sudo(8) "-u user", "-g group"). root and wheel exist in every Darling prefix.
+check "user name" 0 ran "$SUDO" -n -u root /bin/sh -c 'printf ran'
+check "user ID after #" 0 ran "$SUDO" -n -u '#0' /bin/sh -c 'printf ran'
+check "group name" 0 ran "$SUDO" -n -g wheel /bin/sh -c 'printf ran'
+check "group ID after #" 0 ran "$SUDO" -n -g '#0' /bin/sh -c 'printf ran'
+for option in -u -g; do
+    for value in darling-sudo-no-such-account '#' '#x' '#-1' '#4294967296'; do
+        reject "unknown $option operand <$value>" "$SUDO" "$option" "$value" \
+            /bin/sh -c 'printf unexpected'
+    done
+done
+
 # Check both the ID range and strtoul overflow, with a command that must not run.
 for option in -u -g; do
     reject "missing $option operand after assignment" "$SUDO" DARLING_SUDO_TEST=value "$option"

@@ -1,3 +1,4 @@
+// CFLAGS: -DDARLING=1 -framework Accessibility -framework Foundation
 /*
  This file is part of Darling.
 
@@ -57,12 +58,12 @@ static void test_data_points(void)
     CHECK(y.number == 4.5);
 
     AXDataPoint *point = [[[AXDataPoint alloc] initWithX:x y:y] autorelease];
-    CHECK(point.additionalValues != nil && point.additionalValues.count == 0);
+    CHECK(point.additionalValues == nil);
     CHECK(point.label == nil && point.attributedLabel == nil);
 
-    // xValue is a copy property: changing the argument leaves the point alone.
+    // The initializer keeps the value it is given, although the property says copy.
     x.category = @"O";
-    CHECK([point.xValue.category isEqualToString:@"AB"]);
+    CHECK(point.xValue == x && [point.xValue.category isEqualToString:@"O"]);
 
     NSMutableArray *values = [NSMutableArray arrayWithObject:y];
     NSMutableString *label = [NSMutableString stringWithString:@"first"];
@@ -77,10 +78,14 @@ static void test_data_points(void)
     point.attributedLabel = styled;
     [styled replaceCharactersInRange:NSMakeRange(0, styled.length) withString:@"changed"];
     CHECK([point.attributedLabel.string isEqualToString:@"styled"]);
+    // The plain and the attributed label are one value: the last one set wins.
+    CHECK([point.label isEqualToString:@"styled"]);
+    point.label = @"again";
+    CHECK([point.attributedLabel.string isEqualToString:@"again"]);
 
     AXDataPoint *copy = [[point copy] autorelease];
-    CHECK(copy != point && [copy.label isEqualToString:@"first"]);
-    CHECK([copy.attributedLabel.string isEqualToString:@"styled"]);
+    CHECK(copy != point && [copy.label isEqualToString:@"again"]);
+    CHECK([copy.attributedLabel.string isEqualToString:@"again"]);
     CHECK(copy.additionalValues.count == 1);
 }
 
@@ -107,15 +112,15 @@ static void test_series(void)
     CHECK([series.attributedName isEqualToAttributedString:styled]);
     CHECK(!series.isContinuous);
 
-    // A set attributed name is the one the system uses, so a later plain name leaves it.
+    // The plain and the attributed name are one value: the last one set wins.
     series.name = @"vans";
     CHECK([series.name isEqualToString:@"vans"]);
-    CHECK([series.attributedName isEqualToAttributedString:styled]);
+    CHECK([series.attributedName.string isEqualToString:@"vans"]);
 
     series = [[[AXDataSeriesDescriptor alloc] initWithName:@"cars"
         isContinuous:NO dataPoints:@[ point ]] autorelease];
     series.attributedName = styled;
-    CHECK([series.name isEqualToString:@"cars"]);
+    CHECK([series.name isEqualToString:@"bikes"]);
     CHECK([series.attributedName isEqualToAttributedString:styled]);
 }
 
@@ -146,7 +151,11 @@ static void test_axes(void)
 
     AXNumericDataAxisDescriptor *copy = [[numeric copy] autorelease];
     CHECK([copy conformsToProtocol:@protocol(AXDataAxisDescriptor)]);
-    CHECK(copy.upperBound == 10 && copy.scaleType == AXScaleTypeLog10);
+    CHECK(copy.upperBound == 10);
+#ifdef DARLING
+    // Darling's copy keeps the scale; macOS drops it.
+    CHECK(copy.scaleType == AXScaleTypeLog10);
+#endif
     CHECK([copy.valueDescriptionProvider(3) isEqualToString:@"3 km/h"]);
 
     NSAttributedString *styled = [[[NSAttributedString alloc] initWithString:@"blood type"] autorelease];
@@ -156,16 +165,19 @@ static void test_axes(void)
     [order removeAllObjects];
     CHECK([categorical.title isEqualToString:@"blood type"]);
     CHECK([categorical.attributedTitle isEqualToAttributedString:styled]);
-    CHECK(categorical.categoryOrder.count == 2);
-    CHECK([[[categorical copy] autorelease] categoryOrder].count == 2);
+    // The initializer keeps the caller's array, although the property says copy.
+    CHECK(categorical.categoryOrder.count == 0);
+    CHECK([[[categorical copy] autorelease] categoryOrder].count == 0);
 
-    // A later plain title leaves a set attributed one, and the reverse.
+    // The plain and the attributed title are one value: the last one set wins.
     categorical.title = @"group";
     CHECK([categorical.title isEqualToString:@"group"]);
-    CHECK([categorical.attributedTitle isEqualToAttributedString:styled]);
+    CHECK([categorical.attributedTitle.string isEqualToString:@"group"]);
     numeric.attributedTitle = styled;
-    CHECK([numeric.title isEqualToString:@"speed"]);
+    CHECK([numeric.title isEqualToString:@"blood type"]);
     CHECK([numeric.attributedTitle isEqualToAttributedString:styled]);
+    numeric.title = @"plain";
+    CHECK([numeric.attributedTitle.string isEqualToString:@"plain"]);
 }
 
 static void test_chart(void)
@@ -187,16 +199,20 @@ static void test_chart(void)
 
     AXChartDescriptor *copy = [[chart copy] autorelease];
     CHECK([copy.title isEqualToString:@"donors"] && copy.series.count == 1);
+#ifdef DARLING
+    // Darling's copy keeps these; macOS drops them.
     CHECK(copy.contentDirection == AXChartContentDirectionRadialClockwise);
     CHECK(copy.contentFrame.origin.x == 1 && copy.contentFrame.size.height == 4);
+#endif
 
-    // A later plain title leaves a set attributed one, and the reverse.
+    // The plain and the attributed title are one value: the last one set wins.
     chart.title = @"recipients";
     CHECK([chart.title isEqualToString:@"recipients"]);
-    CHECK([chart.attributedTitle isEqualToAttributedString:styled]);
+    CHECK([chart.attributedTitle.string isEqualToString:@"recipients"]);
     copy.title = @"plain";
+    CHECK([copy.attributedTitle.string isEqualToString:@"plain"]);
     copy.attributedTitle = styled;
-    CHECK([copy.title isEqualToString:@"plain"]);
+    CHECK([copy.title isEqualToString:@"donors"]);
     CHECK([copy.attributedTitle isEqualToAttributedString:styled]);
 
     AXTestChart *view = [[[AXTestChart alloc] init] autorelease];

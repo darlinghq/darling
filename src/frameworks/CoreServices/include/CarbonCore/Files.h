@@ -256,6 +256,14 @@ typedef struct FSVolumeInfo {
 OSErr FSGetDataForkName(HFSUniStr255* dataForkName);
 OSErr FSGetResourceForkName(HFSUniStr255* rsrcForkName);
 
+enum
+{
+	kFSAllocDefaultFlags = 0x0000,
+	kFSAllocAllOrNothingMask = 0x0001,
+	kFSAllocContiguousMask = 0x0002,
+	kFSAllocNoRoundUpMask = 0x0004,
+};
+
 OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, FSIORefNum* forkRefNum);
 OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize);
 OSErr FSCloseFork(FSIORefNum forkRefNum);
@@ -263,6 +271,7 @@ OSErr FSCloseFork(FSIORefNum forkRefNum);
 OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset, ByteCount requestCount, void* buffer, ByteCount* actualCount);
 OSErr FSWriteFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset, ByteCount requestCount, const void* buffer, ByteCount* actualCount);
 OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset);
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount);
 #if !__LP64__
 OSErr SetFPos(FSIORefNum refNum, SInt16 posMode, SInt32 posOff);
 #endif

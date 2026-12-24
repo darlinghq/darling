@@ -25,8 +25,9 @@ static NSAttributedString *AXCopyAttributed(NSAttributedString *text)
     return text != nil ? [[NSAttributedString alloc] initWithAttributedString:text] : nil;
 }
 
-// GUESS: a nonnull attributed string that was never set mirrors the plain string.
-// GUESS: setting the plain or the attributed string leaves the other one as it was.
+// A plain string and its attributed form (title, name, label) are one value: the last one set
+// wins. That, and what the initializers keep, is what macOS 26.7.3 answers to a program using
+// the public API.
 static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSString *plain)
 {
     if (text != nil) {
@@ -35,7 +36,28 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
     return [[[NSAttributedString alloc] initWithString:plain != nil ? plain : @""] autorelease];
 }
 
-// GUESS: -copyWithZone: applies each property's documented attribute, so it is not a deep copy.
+static void AXSetPlain(NSString **plain, NSAttributedString **attributed, NSString *text)
+{
+    NSString *copy = [text copy];
+    [*plain release];
+    *plain = copy;
+    [*attributed release];
+    *attributed = nil;
+}
+
+static void AXSetAttributed(NSString **plain, NSAttributedString **attributed, NSAttributedString *text)
+{
+    NSAttributedString *copy = AXCopyAttributed(text);
+    NSString *string = [[text string] copy];
+    [*plain release];
+    *plain = string;
+    [*attributed release];
+    *attributed = copy;
+}
+
+// GUESS: -copyWithZone: is not a deep copy. It keeps every setting, although macOS drops a
+// numeric axis's scaleType and a chart's contentDirection and contentFrame, which looks like
+// an omission there.
 
 @implementation AXDataPointValue
 
@@ -111,20 +133,33 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 {
     self = [super init];
     if (self != nil) {
-        _xValue = [xValue copy];
+        // QUIRK: xValue is kept as passed, although the property is documented as copy. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
+        _xValue = [xValue retain];
         _yValue = [yValue copy];
-        // GUESS: nil means no additional values, as the property is nonnull.
-        _additionalValues = additionalValues != nil ? [additionalValues copy] : [[NSArray alloc] init];
+        // QUIRK: without additional values the property is nil, although it is declared nonnull. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
+        _additionalValues = [additionalValues copy];
         _label = [label copy];
     }
     return self;
 }
 
+- (void)setLabel:(NSString *)label
+{
+    AXSetPlain(&_label, &_attributedLabel, label);
+}
+
+- (NSAttributedString *)attributedLabel
+{
+    return _label != nil ? AXAttributedOrPlain(_attributedLabel, _label) : nil;
+}
+
 - (void)setAttributedLabel:(NSAttributedString *)attributedLabel
 {
-    NSAttributedString *copy = AXCopyAttributed(attributedLabel);
-    [_attributedLabel release];
-    _attributedLabel = copy;
+    AXSetAttributed(&_label, &_attributedLabel, attributedLabel);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -133,7 +168,9 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
                                                                   y:_yValue
                                                    additionalValues:_additionalValues
                                                               label:_label];
-    copy.attributedLabel = _attributedLabel;
+    if (_attributedLabel != nil) {
+        copy.attributedLabel = _attributedLabel;
+    }
     return copy;
 }
 
@@ -172,12 +209,16 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
                           isContinuous:(BOOL)isContinuous
                             dataPoints:(NSArray<AXDataPoint *> *)dataPoints
 {
-    // GUESS: the plain name is the text of the attributed one.
     self = [self initWithName:[attributedName string] isContinuous:isContinuous dataPoints:dataPoints];
     if (self != nil) {
         _attributedName = AXCopyAttributed(attributedName);
     }
     return self;
+}
+
+- (void)setName:(NSString *)name
+{
+    AXSetPlain(&_name, &_attributedName, name);
 }
 
 - (NSAttributedString *)attributedName
@@ -187,9 +228,7 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 
 - (void)setAttributedName:(NSAttributedString *)attributedName
 {
-    NSAttributedString *copy = AXCopyAttributed(attributedName);
-    [_attributedName release];
-    _attributedName = copy;
+    AXSetAttributed(&_name, &_attributedName, attributedName);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -245,7 +284,6 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
                       gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
                valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider
 {
-    // GUESS: the plain title is the text of the attributed one.
     self = [self initWithTitle:[attributedTitle string]
                     lowerBound:lowerBound
                     upperBound:upperBound
@@ -257,6 +295,11 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
     return self;
 }
 
+- (void)setTitle:(NSString *)title
+{
+    AXSetPlain(&_title, &_attributedTitle, title);
+}
+
 - (NSAttributedString *)attributedTitle
 {
     return AXAttributedOrPlain(_attributedTitle, _title);
@@ -264,9 +307,7 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 
 - (void)setAttributedTitle:(NSAttributedString *)attributedTitle
 {
-    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
-    [_attributedTitle release];
-    _attributedTitle = copy;
+    AXSetAttributed(&_title, &_attributedTitle, attributedTitle);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -305,7 +346,10 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
     self = [super init];
     if (self != nil) {
         _title = [title copy];
-        _categoryOrder = [categoryOrder copy];
+        // QUIRK: the caller's array is kept, although categoryOrder is documented as copy. Evidence:
+        // black-box observation on macOS 26.7.3 (tier 2).
+        // Test: src/frameworks/Accessibility/tests/accessibility_chart.m
+        _categoryOrder = [categoryOrder retain];
     }
     return self;
 }
@@ -313,12 +357,16 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 - (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
                           categoryOrder:(NSArray<NSString *> *)categoryOrder
 {
-    // GUESS: the plain title is the text of the attributed one.
     self = [self initWithTitle:[attributedTitle string] categoryOrder:categoryOrder];
     if (self != nil) {
         _attributedTitle = AXCopyAttributed(attributedTitle);
     }
     return self;
+}
+
+- (void)setTitle:(NSString *)title
+{
+    AXSetPlain(&_title, &_attributedTitle, title);
 }
 
 - (NSAttributedString *)attributedTitle
@@ -328,9 +376,7 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 
 - (void)setAttributedTitle:(NSAttributedString *)attributedTitle
 {
-    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
-    [_attributedTitle release];
-    _attributedTitle = copy;
+    AXSetAttributed(&_title, &_attributedTitle, attributedTitle);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -361,7 +407,6 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 @synthesize yAxis = _yAxis;
 @synthesize additionalAxes = _additionalAxes;
 @synthesize series = _series;
-@synthesize attributedTitle = _attributedTitle;
 @synthesize contentDirection = _contentDirection;
 @synthesize contentFrame = _contentFrame;
 
@@ -412,7 +457,6 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
                          additionalAxes:(NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
                                  series:(NSArray<AXDataSeriesDescriptor *> *)series
 {
-    // GUESS: the plain title is the text of the attributed one.
     self = [self initWithTitle:[attributedTitle string] summary:summary xAxisDescriptor:xAxis
                yAxisDescriptor:yAxis additionalAxes:additionalAxes series:series];
     if (self != nil) {
@@ -421,11 +465,19 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
     return self;
 }
 
+- (void)setTitle:(NSString *)title
+{
+    AXSetPlain(&_title, &_attributedTitle, title);
+}
+
+- (NSAttributedString *)attributedTitle
+{
+    return _title != nil ? AXAttributedOrPlain(_attributedTitle, _title) : nil;
+}
+
 - (void)setAttributedTitle:(NSAttributedString *)attributedTitle
 {
-    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
-    [_attributedTitle release];
-    _attributedTitle = copy;
+    AXSetAttributed(&_title, &_attributedTitle, attributedTitle);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -436,7 +488,9 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
                                                                yAxisDescriptor:_yAxis
                                                                 additionalAxes:_additionalAxes
                                                                         series:_series];
-    copy.attributedTitle = _attributedTitle;
+    if (_attributedTitle != nil) {
+        copy.attributedTitle = _attributedTitle;
+    }
     copy.contentDirection = _contentDirection;
     copy.contentFrame = _contentFrame;
     return copy;

@@ -167,6 +167,14 @@ void _HIWindowClearClassic(WindowRef window);
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
 
+// The 'LDEF' resources of a classic environment (the classic launcher): LNew with a theProc other than 0 makes a list whose
+// definition is the 'LDEF' resource of that ID in the resource chain (Macintosh Toolbox Essentials, List Manager, "Defining
+// Your Own List"). The loader answers a procedure that runs the resource's code with the messages and parameters of a list
+// definition function, or NULL: no such resource (LNew then makes no list). NULL removes it.
+#include <HIToolbox/Lists.h>
+typedef ListDefUPP (*HIClassicListDefLoader)(SInt16 resourceID);
+void _HISetClassicListDefinitions(HIClassicListDefLoader loader);
+
 // The resources of a classic program that keeps them packed: the Resource Manager's check-load vector of such a program (trap $A0FC)
 // unpacks a resource each time it is loaded, and the Dialog and Control Managers load the resources they read ('DLOG', 'DITL', 'ALRT',
 // 'CNTL', 'PICT', 'ICON') through the same routine as the program's own GetResource. The loader answers a malloc'ed copy of the resource
@@ -180,5 +188,7 @@ Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the cop
 #ifdef __cplusplus
 }
 #endif
+
+bool _HIMenuItemHasSubmenuByMark(MenuRef inMenu, MenuItemIndex inItem);
 
 #endif

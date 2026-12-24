@@ -38,9 +38,15 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_swift_sdk_overlay(CloudKit)
 	darling_swift_sdk_overlay(CryptoTokenKit)
 endif()
+if (COMPONENT_dev_gui_common)
+	darling_swift_sdk_overlay(MetalKit)
+endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
+	darling_swift_sdk_overlay(AVFoundation)
+	darling_swift_sdk_overlay(SafariServices)
+	darling_swift_sdk_overlay(SpriteKit)
 endif()
 if (COMPONENT_gui)
 	darling_swift_sdk_overlay(OpenCL)
@@ -48,6 +54,7 @@ endif()
 if (COMPONENT_gui_stubs)
 	darling_swift_sdk_overlay(Photos)
 	darling_swift_sdk_overlay(Vision)
+	darling_swift_sdk_overlay(MapKit)
 endif()
 
 # Force linker settings to match 3.30.5 behavior
@@ -322,6 +329,9 @@ endif()
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
 
+# host tests of the libate codec (src/libate): they need no Darling build
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libate/tests ${CMAKE_CURRENT_BINARY_DIR}/ate-tests)
+
 # host tests of the entitlements DER encoder behind derq (src/tools/entitlements): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/tools/entitlements/tests ${CMAKE_CURRENT_BINARY_DIR}/entitlements-tests)
 
@@ -364,6 +374,8 @@ add_definitions(
 	-DPLATFORM_MacOSX
 )
 
+include(macho_linker_flags)
+
 set(CMAKE_AR "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar")
 set(CMAKE_RANLIB "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib")
 #set(CMAKE_ASM_COMPILER "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/as/${APPLE_TARGET_TRIPLET_PRIMARY}-as")
@@ -404,6 +416,7 @@ if (TARGET_ARM64)
 endif()
 
 include(darling_lib)
+include(darling_stub_pch)
 include(darling_static_lib)
 include(darling_bundle)
 include(darling_prefpane)
@@ -555,6 +568,7 @@ if (COMPONENT_cli)
 	darling_add_unit(darling-dmg external/darling-dmg)
 	add_subdirectory(ArchiveUtility)
 	add_subdirectory(DiskImageMounter)
+	add_subdirectory(HostBrowser)
 	add_subdirectory(Finder)
 	darling_add_unit(bomutils external/bomutils)
 	darling_add_unit(libutil external/libutil)
@@ -656,6 +670,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libaks)
 	darling_add_unit(libcompression libcompression)
 	darling_add_unit(libAppleArchive libAppleArchive)
+	darling_add_unit(libate libate)
 	darling_add_unit(security external/Heimdal)
 	darling_add_unit(libDiagnosticMessagesClient libDiagnosticMessagesClient)
 	darling_add_unit(libRosetta libRosetta)
@@ -781,6 +796,7 @@ darling_add_unit(vim external/vim)
 add_subdirectory(tools)
 
 # these have their own component checks on a per-framework basis
+darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 

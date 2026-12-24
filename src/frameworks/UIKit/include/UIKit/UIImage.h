@@ -61,5 +61,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 @end
+@interface UIImage (UIKitCoreLoading)
++ (nullable UIImage *)imageNamed:(NSString *)name;
++ (nullable UIImage *)imageWithContentsOfFile:(NSString *)path;
++ (nullable UIImage *)imageWithData:(NSData *)data;
++ (nullable UIImage *)imageWithData:(NSData *)data scale:(CGFloat)scale;
+- (void)drawAtPoint:(CGPoint)point;
+- (void)drawInRect:(CGRect)rect;
+@end
+
 FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image);
+FOUNDATION_EXPORT NSData * _Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
 NS_ASSUME_NONNULL_END
