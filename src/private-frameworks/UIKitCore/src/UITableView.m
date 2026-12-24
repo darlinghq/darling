@@ -394,6 +394,7 @@ static UITableView *tableOf(UIView *view)
 	[_selectedBackgroundView setFrame:bounds];
 	CGFloat right = bounds.size.width, left = 0;
 	_UIKitLayoutBackground(self);
+	[self _updateConfigurationIfNeeded];
 	if (_editControl != nil) {
 		[_editControl setFrame:CGRectMake(cellMargin / 2, (bounds.size.height - 22) / 2, 22, 22)];
 		left = _indentsForEditing ? 22 + cellMargin : 0;
@@ -468,7 +469,6 @@ static UITableView *tableOf(UIView *view)
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
 	UITableView *table = tableOf(self);
-	[self _updateConfigurationIfNeeded];
 	UIView *accessory = _accessoryLabel;
 	if (accessory != nil && _accessoryType >= UITableViewCellAccessoryDetailDisclosureButton
 	    && _accessoryType != UITableViewCellAccessoryCheckmark
