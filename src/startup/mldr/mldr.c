@@ -55,6 +55,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "socket_bitmap.h"
 #include "image_protection.h"
 #include "interpreter_path.h"
+#include "dylinker_path.h"
 #include "fat_slice.h"
 #include "exec_target.h"
 #include "emu/emu_external.h"
@@ -364,7 +365,7 @@ int main(int argc, char** argv, char** envp)
 		// root (the container's first program). dyld gets it under a private name, __DARLING_SYSTEM_ROOT,
 		// not as DYLD_ROOT_PATH: that variable is the simulators' and applies only to simulator programs,
 		// while Darling's root must apply to every program. The two names have the same length, so the
-		// string is renamed in place.
+		// string is renamed in place. Children inherit it, and their mldr takes dyld from it too.
 		else if (ENV_VAR_MATCHES("__mldr_DYLD_ROOT_PATH=")) {
 			_Static_assert(sizeof("__mldr_DYLD_ROOT_PATH") == sizeof("__DARLING_SYSTEM_ROOT"), "names of equal length");
 			memcpy(mldr_load_results.envp[i], "__DARLING_SYSTEM_ROOT", sizeof("__DARLING_SYSTEM_ROOT") - 1);
@@ -831,6 +832,9 @@ static void process_special_env(struct load_results* lr) {
 		lr->root_path = root_path;
 		lr->root_path_length = strlen(lr->root_path);
 	}
+
+	// root_path stays the prefix for such a child: executable paths are made relative to it
+	lr->dylinker_root = mldr_inherited_dylinker_root(str, getenv("__DARLING_SYSTEM_ROOT"));
 };
 
 static void unset_special_env() {
@@ -841,6 +845,9 @@ static void unset_special_env() {
 	unsetenv(LAYOUT_RETRY_ENV);
 	unsetenv(EMU_EXTERNAL_GUEST_ENV);
 	unsetenv(EMU_EXTERNAL_EXEC_PATH_ENV);
+	// main() renames the explicit root to the inherited one's name, and dyld takes the first of two
+	if (getenv("__mldr_DYLD_ROOT_PATH"))
+		unsetenv("__DARLING_SYSTEM_ROOT");
 };
 
 int __mldr_inherited_nofile_limit(unsigned int limits[2]) {

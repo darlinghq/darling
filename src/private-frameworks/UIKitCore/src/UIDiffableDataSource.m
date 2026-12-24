@@ -16,7 +16,8 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitScrolling.h"
+#import "UIKitListsPrivate.h"
+#import "UIKitDiffablePrivate.h"
 
 /* Diffable data sources hold a copy of a snapshot and answer the view from it.
  * Applying one reloads the view, keeping the selection by identifier. */
@@ -49,6 +50,9 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 	UICollectionViewDiffableDataSourceCellProvider _cellProvider;
 	UICollectionViewDiffableDataSourceSupplementaryViewProvider _supplementaryViewProvider;
 	NSDiffableDataSourceSnapshot *_snapshot;
+	NSMapTable *_outlines;   /* section identifier -> section snapshot */
+	UICollectionViewDiffableDataSourceReorderingHandlers *_reorderingHandlers;
+	UICollectionViewDiffableDataSourceSectionSnapshotHandlers *_sectionSnapshotHandlers;
 }
 
 @synthesize supplementaryViewProvider = _supplementaryViewProvider;
@@ -59,9 +63,24 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 		_view = view;
 		_cellProvider = [provider copy];
 		_snapshot = [[NSDiffableDataSourceSnapshot alloc] init];
+		_outlines = [NSMapTable strongToStrongObjectsMapTable];
+		_reorderingHandlers = [[UICollectionViewDiffableDataSourceReorderingHandlers alloc] init];
+		_sectionSnapshotHandlers = [[UICollectionViewDiffableDataSourceSectionSnapshotHandlers alloc] init];
 		[view setDataSource:self];
 	}
 	return self;
+}
+
+- (UICollectionViewDiffableDataSourceReorderingHandlers *)reorderingHandlers { return _reorderingHandlers; }
+- (void)setReorderingHandlers:(UICollectionViewDiffableDataSourceReorderingHandlers *)handlers
+{
+	_reorderingHandlers = [handlers copy];
+}
+
+- (UICollectionViewDiffableDataSourceSectionSnapshotHandlers *)sectionSnapshotHandlers { return _sectionSnapshotHandlers; }
+- (void)setSectionSnapshotHandlers:(UICollectionViewDiffableDataSourceSectionSnapshotHandlers *)handlers
+{
+	_sectionSnapshotHandlers = [handlers copy];
 }
 
 - (NSDiffableDataSourceSnapshot *)snapshot
@@ -75,6 +94,12 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 }
 
 - (void)applySnapshot:(NSDiffableDataSourceSnapshot *)snapshot animatingDifferences:(BOOL)animating completion:(void (^)(void))completion
+{
+	[_outlines removeAllObjects];
+	[self _apply:snapshot completion:completion];
+}
+
+- (void)_apply:(NSDiffableDataSourceSnapshot *)snapshot completion:(void (^)(void))completion
 {
 	NSMutableArray *selected = [NSMutableArray array];
 	for (NSIndexPath *path in [_view indexPathsForSelectedItems]) {
@@ -96,8 +121,117 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 
 - (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot
 {
+	[self applySnapshotUsingReloadData:snapshot completion:nil];
+}
+
+- (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot completion:(void (^)(void))completion
+{
+	[_outlines removeAllObjects];
 	_snapshot = [snapshot copy];
 	[_view reloadData];
+	if (completion != nil)
+		dispatch_async(dispatch_get_main_queue(), completion);
+}
+
+#pragma mark Section snapshots
+
+- (NSDiffableDataSourceSectionSnapshot *)snapshotForSection:(id)section
+{
+	NSDiffableDataSourceSectionSnapshot *outline = [_outlines objectForKey:section];
+	if (outline != nil)
+		return [outline copy];
+	outline = [[NSDiffableDataSourceSectionSnapshot alloc] init];
+	if ([_snapshot indexOfSectionIdentifier:section] != NSNotFound)
+		[outline appendItems:[_snapshot itemIdentifiersInSectionWithIdentifier:section]];
+	return outline;
+}
+
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)outline toSection:(id)section
+    animatingDifferences:(BOOL)animating
+{
+	[self applySnapshot:outline toSection:section animatingDifferences:animating completion:nil];
+}
+
+/* The section's items in the data source are the outline's visible items. */
+- (void)applySnapshot:(NSDiffableDataSourceSectionSnapshot *)outline toSection:(id)section
+    animatingDifferences:(BOOL)animating completion:(void (^)(void))completion
+{
+	NSDiffableDataSourceSnapshot *next = [_snapshot copy];
+	if ([next indexOfSectionIdentifier:section] == NSNotFound)
+		[next appendSectionsWithIdentifiers:@[section]];
+	[next deleteItemsWithIdentifiers:[next itemIdentifiersInSectionWithIdentifier:section]];
+	[next appendItemsWithIdentifiers:[outline visibleItems] intoSectionWithIdentifier:section];
+	[_outlines setObject:[outline copy] forKey:section];
+	[self _apply:next completion:completion];
+}
+
+- (NSDiffableDataSourceSectionSnapshot *)_outlineContaining:(id)item section:(id *)sectionOut
+{
+	id section = [_snapshot sectionIdentifierForSectionContainingItemIdentifier:item];
+	if (sectionOut != NULL)
+		*sectionOut = section;
+	return section != nil ? [_outlines objectForKey:section] : nil;
+}
+
+/* The default action of an outline disclosure accessory. */
+- (void)_toggleItemAtIndexPath:(NSIndexPath *)path
+{
+	id item = identifierAt(_snapshot, path), section = nil;
+	NSDiffableDataSourceSectionSnapshot *outline = item != nil ? [self _outlineContaining:item section:&section] : nil;
+	if (outline == nil)
+		return;
+	UICollectionViewDiffableDataSourceSectionSnapshotHandlers *handlers = _sectionSnapshotHandlers;
+	NSDiffableDataSourceSectionSnapshot *next = [outline copy];
+	if ([next isExpanded:item]) {
+		if (handlers.shouldCollapseItemHandler != nil && !handlers.shouldCollapseItemHandler(item))
+			return;
+		if (handlers.willCollapseItemHandler != nil)
+			handlers.willCollapseItemHandler(item);
+		[next collapseItems:@[item]];
+	} else {
+		if (handlers.shouldExpandItemHandler != nil && !handlers.shouldExpandItemHandler(item))
+			return;
+		if (handlers.willExpandItemHandler != nil)
+			handlers.willExpandItemHandler(item);
+		if (handlers.snapshotForExpandingParentItemHandler != nil) {
+			NSDiffableDataSourceSectionSnapshot *children =
+				handlers.snapshotForExpandingParentItemHandler(item, [next snapshotOfParentItem:item]);
+			[next replaceChildrenOfParentItem:item withSnapshot:children];
+		}
+		[next expandItems:@[item]];
+	}
+	[self applySnapshot:next toSection:section animatingDifferences:YES completion:nil];
+}
+
+#pragma mark Reordering
+
+- (BOOL)collectionView:(UICollectionView *)view canMoveItemAtIndexPath:(NSIndexPath *)path
+{
+	id item = identifierAt(_snapshot, path);
+	return item != nil && _reorderingHandlers.canReorderItemHandler != nil && _reorderingHandlers.canReorderItemHandler(item);
+}
+
+- (void)collectionView:(UICollectionView *)view moveItemAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to
+{
+	id item = identifierAt(_snapshot, from);
+	if (item == nil || [to section] >= [_snapshot numberOfSections])
+		return;
+	NSDiffableDataSourceSnapshot *next = [_snapshot copy];
+	id section = [next sectionIdentifiers][[to section]];
+	[next deleteItemsWithIdentifiers:@[item]];
+	NSArray *items = [next itemIdentifiersInSectionWithIdentifier:section];
+	if ([to item] < (NSInteger)[items count])
+		[next insertItemsWithIdentifiers:@[item] beforeItemWithIdentifier:items[[to item]]];
+	else
+		[next appendItemsWithIdentifiers:@[item] intoSectionWithIdentifier:section];
+	NSDiffableDataSourceTransaction *transaction = [[NSDiffableDataSourceTransaction alloc] _initWithInitial:[_snapshot copy]
+	                                                                                                  final:[next copy]];
+	if (_reorderingHandlers.willReorderHandler != nil)
+		_reorderingHandlers.willReorderHandler(transaction);
+	_snapshot = next;
+	[_outlines removeAllObjects];
+	if (_reorderingHandlers.didReorderHandler != nil)
+		_reorderingHandlers.didReorderHandler(transaction);
 }
 
 - (id)itemIdentifierForIndexPath:(NSIndexPath *)path { return identifierAt(_snapshot, path); }
@@ -122,7 +256,17 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 
 - (UICollectionViewCell *)collectionView:(UICollectionView *)view cellForItemAtIndexPath:(NSIndexPath *)path
 {
-	return _cellProvider(view, path, identifierAt(_snapshot, path));
+	id item = identifierAt(_snapshot, path);
+	UICollectionViewCell *cell = _cellProvider(view, path, item);
+	NSDiffableDataSourceSectionSnapshot *outline = [self _outlineContaining:item section:NULL];
+	if (outline != nil && cell != nil) {
+		_UIKitSetCellExpanded(cell, [outline isExpanded:item]);
+		if ([cell isKindOfClass:[UICollectionViewListCell class]]) {
+			[(UICollectionViewListCell *)cell setIndentationLevel:[outline levelOfItem:item]];
+			[(UICollectionViewListCell *)cell _updateAccessories];
+		}
+	}
+	return cell;
 }
 
 - (UICollectionReusableView *)collectionView:(UICollectionView *)view viewForSupplementaryElementOfKind:(NSString *)kind
@@ -186,8 +330,15 @@ static NSIndexPath *pathOf(NSDiffableDataSourceSnapshot *snapshot, id identifier
 
 - (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot
 {
+	[self applySnapshotUsingReloadData:snapshot completion:nil];
+}
+
+- (void)applySnapshotUsingReloadData:(NSDiffableDataSourceSnapshot *)snapshot completion:(void (^)(void))completion
+{
 	_snapshot = [snapshot copy];
 	[_view reloadData];
+	if (completion != nil)
+		dispatch_async(dispatch_get_main_queue(), completion);
 }
 
 - (id)itemIdentifierForIndexPath:(NSIndexPath *)path { return identifierAt(_snapshot, path); }

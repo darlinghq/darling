@@ -50,6 +50,11 @@ static _UIViewControllerItems *items(UIViewController *controller)
 /* The items take the controller's title, and follow it. */
 - (void)_titleChanged
 {
+	/* The root view controller of a navigation controller names it. */
+	UIViewController *parent = [self parentViewController];
+	if ([parent isKindOfClass:[UINavigationController class]] &&
+	    [[(UINavigationController *)parent viewControllers] firstObject] == self)
+		[parent setTitle:[self title]];
 	_UIViewControllerItems *info = objc_getAssociatedObject(self, itemsKey);
 	if (info == nil)
 		return;
@@ -102,24 +107,22 @@ static _UIViewControllerItems *items(UIViewController *controller)
 - (UITabBarController *)tabBarController { return [self _ancestorOfClass:[UITabBarController class]]; }
 - (UISplitViewController *)splitViewController { return [self _ancestorOfClass:[UISplitViewController class]]; }
 
-/* The nearest container that shows controllers its own way handles these;
- * without one the controller is presented. */
+/* The nearest container that shows controllers its own way handles these
+ * (targetViewControllerForAction:); without one the controller is presented. */
 - (void)showViewController:(UIViewController *)controller sender:(id)sender
 {
-	UINavigationController *navigation = [self isKindOfClass:[UINavigationController class]]
-	                                     ? (UINavigationController *)self : [self navigationController];
-	if (navigation != nil)
-		[navigation pushViewController:controller animated:YES];
+	UIViewController *target = [self targetViewControllerForAction:@selector(showViewController:sender:) sender:sender];
+	if (target != nil && target != self)
+		[target showViewController:controller sender:sender];
 	else
 		[self presentViewController:controller animated:YES completion:nil];
 }
 
 - (void)showDetailViewController:(UIViewController *)controller sender:(id)sender
 {
-	UISplitViewController *split = [self isKindOfClass:[UISplitViewController class]]
-	                               ? (UISplitViewController *)self : [self splitViewController];
-	if (split != nil)
-		[split setViewController:controller forColumn:UISplitViewControllerColumnSecondary];
+	UIViewController *target = [self targetViewControllerForAction:@selector(showDetailViewController:sender:) sender:sender];
+	if (target != nil && target != self)
+		[target showDetailViewController:controller sender:sender];
 	else
 		[self presentViewController:controller animated:YES completion:nil];
 }

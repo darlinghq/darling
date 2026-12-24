@@ -22,6 +22,8 @@
 #import <UIKit/UIView.h>
 #import <UIKit/UITraitCollection.h>
 
+#define UI_APPEARANCE_SELECTOR __attribute__((annotate("ui_appearance_selector")))
+
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol UIAppearanceContainer <NSObject>

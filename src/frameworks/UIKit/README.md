@@ -182,8 +182,17 @@ As on macOS, the Swift half of UIKit is part of UIKitCore under the Swift module
 `/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib` only re-exports UIKit (observed with
 `dyld_info` on macOS 27.3: that library has no code, and the Swift symbols are exported by UIKitCore).
 The sources are in `src/private-frameworks/UIKitCore/swift` and are built when a Swift toolchain was
-found. Only API on classes UIKitCore implements is there: the `AttributedString` attribute scope,
-`IndexPath` row/item/section, window level arithmetic, content size category comparisons, the
-configuration transformers, view corner configurations and layout regions, and the `@main` entry of
-an application delegate. Specification: Apple's public UIKit documentation. Test:
-`tests/src/uikit_swift_overlay.swift`.
+found. It has the `AttributedString` attribute scope, `IndexPath` row/item/section, window level and
+layout priority arithmetic, content size category comparisons, configuration transformers, view corner
+configurations and layout regions, the `@main` entry of an application delegate, traits and trait
+change registration, cell content, background, state and button configurations, cell accessories and
+registrations, list layouts, diffable data sources and snapshots, menu and command initializers,
+pointer effects, sheet detents and zoom transitions, and a few smaller additions. The Objective-C
+names Swift does not use are hidden with `include/UIKit/UIKit.apinotes`; the classes the Swift half
+needs from Objective-C are in `include/UIKit/UISwiftSupport.h`.
+
+Much of this is state only: symbol effects, pointer shapes, zoom transitions, bar minimization and the
+focus system do nothing visible, and diffable data sources reload the whole view without animation.
+
+Specification: Apple's public UIKit documentation and the declarations of the SDK's UIKit Swift
+interface. Tests: `tests/src/uikit_swift_overlay.swift`, `tests/src/uikit_swift_configurations.swift`.

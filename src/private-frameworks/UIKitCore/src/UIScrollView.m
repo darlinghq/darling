@@ -19,6 +19,7 @@
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
 #import <QuartzCore/QuartzCore.h>
+#import "UIKitNibCoding.h"
 
 // The documented names; the values are observed on macOS (Mac Catalyst).
 const UIScrollViewDecelerationRate UIScrollViewDecelerationRateNormal = 0.998;
@@ -99,6 +100,8 @@ static const CGFloat refreshHeight = 44;
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _scrollInit];
+	if (self != nil)
+		UINibDecodeScrollView(self, coder);
 	return self;
 }
 

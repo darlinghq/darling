@@ -49,6 +49,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)reloadVisibleMenu;
 @end
 
+typedef NS_ENUM(NSInteger, UIEditMenuArrowDirection) {
+	UIEditMenuArrowDirectionAutomatic = 0,
+	UIEditMenuArrowDirectionUp = 1,
+	UIEditMenuArrowDirectionDown = 2,
+	UIEditMenuArrowDirectionLeft = 3,
+	UIEditMenuArrowDirectionRight = 4,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIEDITMENUINTERACTION_H */

@@ -58,6 +58,9 @@ typedef NS_ENUM(NSInteger, UIStackViewAlignment) {
 @property (nonatomic, getter=isLayoutMarginsRelativeArrangement) BOOL layoutMarginsRelativeArrangement;
 @end
 
+static const CGFloat UIStackViewSpacingUseDefault = FLT_MAX;
+static const CGFloat UIStackViewSpacingUseSystem = FLT_MIN;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UISTACKVIEW_H */

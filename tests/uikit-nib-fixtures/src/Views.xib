@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 Lubos Dolezel. Hand-written test input for ibtool (UIKit nib loading).
+     File's Owner NibOwner with outlets, an outlet collection and actions; a root view with
+     one of each common control, constraints, user-defined runtime attributes, a gesture
+     recognizer, a second top-level object and an external object placeholder. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="24765" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES">
+    <device id="ipad10_9rounded" orientation="portrait" layout="fullscreen" appearance="light"/>
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="24765"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner" customClass="NibOwner">
+            <connections>
+                <outlet property="view" destination="root" id="o1"/>
+                <outlet property="label" destination="lbl" id="o2"/>
+                <outlet property="button" destination="btn" id="o3"/>
+                <outlet property="helper" destination="hlp" id="o4"/>
+                <outlet property="custom" destination="cst" id="o5"/>
+                <outlet property="widthConstraint" destination="cw" id="o6"/>
+                <outlet property="tap" destination="tapg" id="o7"/>
+                <outlet property="external" destination="ext" id="o8"/>
+                <outletCollection property="controls" destination="sw" collectionClass="NSMutableArray" id="oc1"/>
+                <outletCollection property="controls" destination="sld" collectionClass="NSMutableArray" id="oc2"/>
+                <outletCollection property="controls" destination="stp" collectionClass="NSMutableArray" id="oc3"/>
+            </connections>
+        </placeholder>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <placeholder placeholderIdentifier="IBExternalObjectPlaceholder" id="ext" userLabel="Shared" customClass="NibShared">
+            <userDefinedRuntimeAttributes>
+                <userDefinedRuntimeAttribute type="string" keyPath="externalName" value="ExternalOne"/>
+            </userDefinedRuntimeAttributes>
+        </placeholder>
+        <view contentMode="scaleToFill" id="root">
+            <rect key="frame" x="0.0" y="0.0" width="400" height="600"/>
+            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+            <subviews>
+                <label opaque="NO" userInteractionEnabled="NO" tag="11" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Hello nib" textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="2" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="lbl">
+                    <rect key="frame" x="20" y="44" width="360" height="21"/>
+                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                    <color key="textColor" red="1" green="0.0" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                    <nil key="highlightedColor"/>
+                </label>
+                <button opaque="NO" tag="12" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="btn">
+                    <rect key="frame" x="20" y="80" width="120" height="30"/>
+                    <state key="normal" title="Press me"/>
+                    <state key="highlighted" title="Pressed"/>
+                    <constraints>
+                        <constraint firstAttribute="width" constant="120" id="cw"/>
+                    </constraints>
+                    <connections>
+                        <action selector="press:" destination="-1" eventType="touchUpInside" id="a1"/>
+                        <action selector="pressDown:" destination="-1" eventType="touchDown" id="a2"/>
+                        <action selector="copy:" destination="-2" eventType="touchUpOutside" id="a3"/>
+                    </connections>
+                </button>
+                <switch opaque="NO" tag="13" contentMode="scaleToFill" horizontalHuggingPriority="750" verticalHuggingPriority="750" contentHorizontalAlignment="center" contentVerticalAlignment="center" on="YES" translatesAutoresizingMaskIntoConstraints="NO" id="sw">
+                    <rect key="frame" x="20" y="120" width="51" height="31"/>
+                    <connections>
+                        <action selector="changed:" destination="-1" eventType="valueChanged" id="a4"/>
+                    </connections>
+                </switch>
+                <slider opaque="NO" tag="14" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" value="0.25" minValue="-1" maxValue="3" continuous="NO" translatesAutoresizingMaskIntoConstraints="NO" id="sld">
+                    <rect key="frame" x="18" y="160" width="204" height="31"/>
+                </slider>
+                <stepper opaque="NO" tag="15" contentMode="scaleToFill" horizontalHuggingPriority="750" verticalHuggingPriority="750" contentHorizontalAlignment="center" contentVerticalAlignment="center" value="5" minimumValue="1" maximumValue="10" stepValue="0.5" wraps="YES" autorepeat="NO" translatesAutoresizingMaskIntoConstraints="NO" id="stp">
+                    <rect key="frame" x="20" y="200" width="94" height="32"/>
+                </stepper>
+                <segmentedControl opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="left" contentVerticalAlignment="top" segmentControlStyle="plain" selectedSegmentIndex="1" translatesAutoresizingMaskIntoConstraints="NO" id="seg">
+                    <rect key="frame" x="20" y="240" width="200" height="32"/>
+                    <segments>
+                        <segment title="One"/>
+                        <segment title="Two"/>
+                        <segment title="Three"/>
+                    </segments>
+                </segmentedControl>
+                <textField opaque="NO" contentMode="scaleToFill" horizontalHuggingPriority="248" contentHorizontalAlignment="left" contentVerticalAlignment="center" text="field text" placeholder="Type here" textAlignment="natural" minimumFontSize="17" clearButtonMode="whileEditing" translatesAutoresizingMaskIntoConstraints="NO" id="tf">
+                    <rect key="frame" x="20" y="280" width="200" height="34"/>
+                    <fontDescription key="fontDescription" type="boldSystem" pointSize="14"/>
+                    <textInputTraits key="textInputTraits" autocorrectionType="no" keyboardType="emailAddress" returnKeyType="done" secureTextEntry="YES"/>
+                </textField>
+                <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" translatesAutoresizingMaskIntoConstraints="NO" id="img">
+                    <rect key="frame" x="240" y="120" width="40" height="40"/>
+                    <imageReference key="image" image="star.fill" catalog="system"/>
+                </imageView>
+                <progressView opaque="NO" contentMode="scaleToFill" verticalHuggingPriority="750" progress="0.75" translatesAutoresizingMaskIntoConstraints="NO" id="prg">
+                    <rect key="frame" x="20" y="330" width="200" height="4"/>
+                </progressView>
+                <activityIndicatorView opaque="NO" contentMode="scaleToFill" horizontalHuggingPriority="750" verticalHuggingPriority="750" hidesWhenStopped="NO" animating="YES" style="large" translatesAutoresizingMaskIntoConstraints="NO" id="spin">
+                    <rect key="frame" x="240" y="170" width="37" height="37"/>
+                </activityIndicatorView>
+                <textView clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" text="Text view text" textAlignment="natural" translatesAutoresizingMaskIntoConstraints="NO" id="tv">
+                    <rect key="frame" x="20" y="350" width="200" height="60"/>
+                    <color key="textColor" systemColor="labelColor"/>
+                    <fontDescription key="fontDescription" type="system" pointSize="14"/>
+                    <textInputTraits key="textInputTraits" autocapitalizationType="sentences"/>
+                </textView>
+                <stackView opaque="NO" contentMode="scaleToFill" axis="vertical" distribution="fillEqually" alignment="center" spacing="8" translatesAutoresizingMaskIntoConstraints="NO" id="stk">
+                    <rect key="frame" x="240" y="350" width="100" height="60"/>
+                    <subviews>
+                        <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="A" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="stka">
+                            <rect key="frame" x="45" y="0.0" width="10" height="26"/>
+                            <fontDescription key="fontDescription" type="system" pointSize="12"/>
+                            <nil key="textColor"/>
+                            <nil key="highlightedColor"/>
+                        </label>
+                        <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="B" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="stkb">
+                            <rect key="frame" x="45" y="34" width="10" height="26"/>
+                            <fontDescription key="fontDescription" name="Courier" family="Courier" pointSize="12"/>
+                            <nil key="textColor"/>
+                            <nil key="highlightedColor"/>
+                        </label>
+                    </subviews>
+                </stackView>
+                <view hidden="YES" alpha="0.5" tag="20" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="cst" customClass="NibCustomView">
+                    <rect key="frame" x="20" y="420" width="100" height="100"/>
+                    <color key="backgroundColor" red="0.0" green="0.5" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                    <gestureRecognizers/>
+                    <userDefinedRuntimeAttributes>
+                        <userDefinedRuntimeAttribute type="string" keyPath="title" value="custom title"/>
+                        <userDefinedRuntimeAttribute type="number" keyPath="count">
+                            <integer key="value" value="42"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="number" keyPath="ratio">
+                            <real key="value" value="1.5"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="boolean" keyPath="flag" value="YES"/>
+                        <userDefinedRuntimeAttribute type="color" keyPath="tint2">
+                            <color key="value" red="0.0" green="1" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="point" keyPath="anchor">
+                            <point key="value" x="3" y="4"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="size" keyPath="extent">
+                            <size key="value" width="5" height="6"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="rect" keyPath="box">
+                            <rect key="value" x="1" y="2" width="3" height="4"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="range" keyPath="span">
+                            <range key="value" location="7" length="8"/>
+                        </userDefinedRuntimeAttribute>
+                        <userDefinedRuntimeAttribute type="localizedString" keyPath="localized" value="Localized value"/>
+                        <userDefinedRuntimeAttribute type="nil" keyPath="nothing"/>
+                        <userDefinedRuntimeAttribute type="number" keyPath="layer.cornerRadius">
+                            <integer key="value" value="8"/>
+                        </userDefinedRuntimeAttribute>
+                    </userDefinedRuntimeAttributes>
+                    <connections>
+                        <outlet property="owner" destination="-1" id="o9"/>
+                        <outletCollection property="gestureRecognizers" destination="tapg" appends="YES" id="gr1"/>
+                    </connections>
+                </view>
+                <scrollView clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" bounces="NO" pagingEnabled="YES" showsHorizontalScrollIndicator="NO" minimumZoomScale="0.5" maximumZoomScale="4" translatesAutoresizingMaskIntoConstraints="NO" id="scr">
+                    <rect key="frame" x="140" y="420" width="100" height="100"/>
+                    <viewLayoutGuide key="contentLayoutGuide" id="scg"/>
+                    <viewLayoutGuide key="frameLayoutGuide" id="sfg"/>
+                </scrollView>
+                <pageControl opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" numberOfPages="4" currentPage="2" translatesAutoresizingMaskIntoConstraints="NO" id="pgc">
+                    <rect key="frame" x="260" y="420" width="120" height="26"/>
+                </pageControl>
+                <datePicker contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" datePickerMode="date" style="compact" minuteInterval="5" translatesAutoresizingMaskIntoConstraints="NO" id="dp">
+                    <rect key="frame" x="260" y="460" width="120" height="40"/>
+                </datePicker>
+            </subviews>
+            <viewLayoutGuide key="safeArea" id="sa"/>
+            <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+            <constraints>
+                <constraint firstItem="lbl" firstAttribute="leading" secondItem="sa" secondAttribute="leading" constant="20" id="c1"/>
+                <constraint firstItem="sa" firstAttribute="trailing" secondItem="lbl" secondAttribute="trailing" constant="20" id="c2"/>
+                <constraint firstItem="lbl" firstAttribute="top" secondItem="sa" secondAttribute="top" constant="20" id="c3"/>
+                <constraint firstItem="btn" firstAttribute="top" secondItem="lbl" secondAttribute="bottom" constant="15" id="c4"/>
+                <constraint firstItem="btn" firstAttribute="leading" secondItem="lbl" secondAttribute="leading" id="c5"/>
+                <constraint firstItem="sw" firstAttribute="top" secondItem="btn" secondAttribute="bottom" constant="10" id="c6"/>
+                <constraint firstItem="sw" firstAttribute="leading" secondItem="root" secondAttribute="leadingMargin" id="c7"/>
+                <constraint firstItem="cst" firstAttribute="centerX" secondItem="root" secondAttribute="centerX" multiplier="0.5" priority="750" id="c8"/>
+                <constraint firstItem="cst" firstAttribute="height" secondItem="cst" secondAttribute="width" multiplier="1" id="c9"/>
+                <constraint firstItem="sa" firstAttribute="bottom" relation="greaterThanOrEqual" secondItem="cst" secondAttribute="bottom" constant="80" id="c10"/>
+            </constraints>
+        </view>
+        <tapGestureRecognizer numberOfTapsRequired="2" id="tapg">
+            <connections>
+                <action selector="tapped:" destination="-1" id="a5"/>
+            </connections>
+        </tapGestureRecognizer>
+        <customObject id="hlp" customClass="NibHelper">
+            <connections>
+                <outlet property="owner" destination="-1" id="o10"/>
+                <outlet property="label" destination="lbl" id="o11"/>
+            </connections>
+        </customObject>
+    </objects>
+    <resources>
+        <systemColor name="labelColor">
+            <color white="0.0" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <image name="star.fill" catalog="system" width="128" height="116"/>
+    </resources>
+</document>
