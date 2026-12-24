@@ -29,3 +29,20 @@ typedef NS_ENUM(NSInteger, UIBandSelectionInteractionState) {
 	UIBandSelectionInteractionStateSelecting = 2,
 	UIBandSelectionInteractionStateEnded = 3,
 };
+
+#import <UIKit/UIInteraction.h>
+#import <UIKit/UIEvent.h>
+#import <CoreGraphics/CGGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface UIBandSelectionInteraction : NSObject <UIInteraction>
+- (instancetype)initWithSelectionHandler:(void (^)(UIBandSelectionInteraction *interaction))selectionHandler;
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, readonly) UIBandSelectionInteractionState state;
+@property (nonatomic, readonly) CGRect selectionRect;
+@property (nonatomic, readonly) UIKeyModifierFlags initialModifierFlags;
+@property (nullable, nonatomic, copy) BOOL (^shouldBeginHandler)(UIBandSelectionInteraction *interaction, CGPoint point);
+@end
+
+NS_ASSUME_NONNULL_END

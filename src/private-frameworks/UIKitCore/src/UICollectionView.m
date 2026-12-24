@@ -16,6 +16,8 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitScrolling.h"
+#import "UIKitNibCoding.h"
 #import "UIKitListsPrivate.h"
 
 #pragma mark - Views
@@ -86,6 +88,8 @@ static UICollectionView *collectionOf(UIView *view)
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _cellInit];
+	if (self != nil)
+		UINibDecodeCollectionViewCell(self, coder);
 	return self;
 }
 
@@ -303,6 +307,8 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		_layout = [[UICollectionViewFlowLayout alloc] init];
 		[_layout _setCollectionView:self];
 	}
+	if (self != nil)
+		UINibDecodeCollectionView(self, coder);
 	return self;
 }
 
@@ -371,6 +377,18 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	_supplementaryClasses[@[ kind, identifier ]] = viewClass;
 }
 
+/* A nib takes the place of a class registered for the identifier, and the
+ * other way round; the registrations share one table. */
+- (void)registerNib:(UINib *)nib forCellWithReuseIdentifier:(NSString *)identifier
+{
+	_cellClasses[identifier] = (id)nib;
+}
+
+- (void)registerNib:(UINib *)nib forSupplementaryViewOfKind:(NSString *)kind withReuseIdentifier:(NSString *)identifier
+{
+	_supplementaryClasses[@[ kind, identifier ]] = (id)nib;
+}
+
 - (UICollectionReusableView *)_viewWithQueue:(NSArray *)queue class:(Class)viewClass identifier:(NSString *)identifier
                                   attributes:(UICollectionViewLayoutAttributes *)attributes
 {
@@ -379,7 +397,10 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 		[_reuse[queue] removeLastObject];
 		[view prepareForReuse];
 	} else {
-		view = [[viewClass alloc] initWithFrame:attributes != nil ? [attributes frame] : CGRectZero];
+		if ([(id)viewClass isKindOfClass:[UINib class]])
+			view = UINibInstantiateReusableView((UINib *)viewClass, [UICollectionReusableView class]);
+		else
+			view = [[viewClass alloc] initWithFrame:attributes != nil ? [attributes frame] : CGRectZero];
 		[view set_reuseIdentifier:identifier];
 	}
 	if (attributes != nil) {
@@ -791,6 +812,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	[self _setItem:path selected:YES];
 	if ([delegate respondsToSelector:@selector(collectionView:didSelectItemAtIndexPath:)])
 		[delegate collectionView:self didSelectItemAtIndexPath:path];
+	UINibPerformSelectionSegue(cell);
 }
 
 #pragma mark Updates
@@ -995,6 +1017,8 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 {
 	if ((self = [super initWithCoder:coder]))
 		_clearsSelection = YES;
+	if (self != nil)
+		UINibDecodeCollectionViewController(self, coder);
 	return self;
 }
 

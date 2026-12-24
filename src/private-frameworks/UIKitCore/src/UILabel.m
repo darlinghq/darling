@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import <CoreText/CoreText.h>
+#import "UIKitNibCoding.h"
 
 /* UILabel lays out and draws through CoreText (the layer UIKit's text sits
  * on): one framesetter over the label's text and attributes. */
@@ -60,6 +61,8 @@ static UIFont *defaultFont(void)
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _labelInit];
+	if (self != nil)
+		UINibDecodeLabel(self, coder);
 	return self;
 }
 

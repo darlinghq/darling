@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitLayoutPrivate.h"
+#import "UIKitNibCoding.h"
 
 @implementation UILayoutGuide {
 	__weak UIView *_owningView;
@@ -34,6 +35,11 @@
 /* The guide's identifier is kept; its owning view adds it again itself. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	/* Archives hold a view's safe area guide like any other guide; it decodes
+	 * as the guide the view itself provides. */
+	UILayoutGuide *system = UINibSystemLayoutGuideReplacement(coder);
+	if (system != nil)
+		return system;
 	if ((self = [self init])) {
 		NSString *identifier = [coder decodeObjectForKey:@"UILayoutGuideIdentifier"];
 		if (identifier != nil)

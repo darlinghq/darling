@@ -1,0 +1,124 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+#ifndef UIKIT_UIACCESSIBILITYCONSTANTS_H
+#define UIKIT_UIACCESSIBILITYCONSTANTS_H
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKitDefines.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef uint64_t UIAccessibilityTraits NS_TYPED_ENUM;
+
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitNone;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitButton;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitLink;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitHeader;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitSearchField;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitImage;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitSelected;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitPlaysSound;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitKeyboardKey;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitStaticText;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitSummaryElement;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitNotEnabled;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitUpdatesFrequently;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitStartsMediaSession;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitAdjustable;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitAllowsDirectInteraction;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitCausesPageTurn;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitTabBar;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitToggleButton;
+UIKIT_EXTERN const UIAccessibilityTraits UIAccessibilityTraitSupportsZoom;
+
+typedef uint32_t UIAccessibilityNotifications NS_TYPED_ENUM;
+
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityScreenChangedNotification;
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityLayoutChangedNotification;
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityAnnouncementNotification;
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityPageScrolledNotification;
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityPauseAssistiveTechnologyNotification;
+UIKIT_EXTERN const UIAccessibilityNotifications UIAccessibilityResumeAssistiveTechnologyNotification;
+
+UIKIT_EXTERN NSNotificationName const UIAccessibilityAnnouncementDidFinishNotification;
+UIKIT_EXTERN NSString *const UIAccessibilityAnnouncementKeyStringValue;
+UIKIT_EXTERN NSString *const UIAccessibilityAnnouncementKeyWasSuccessful;
+UIKIT_EXTERN NSNotificationName const UIAccessibilityElementFocusedNotification;
+UIKIT_EXTERN NSString *const UIAccessibilityFocusedElementKey;
+UIKIT_EXTERN NSString *const UIAccessibilityUnfocusedElementKey;
+UIKIT_EXTERN NSString *const UIAccessibilityAssistiveTechnologyKey;
+
+typedef NSString *UIAccessibilityAssistiveTechnologyIdentifier NS_TYPED_ENUM;
+UIKIT_EXTERN UIAccessibilityAssistiveTechnologyIdentifier const UIAccessibilityNotificationSwitchControlIdentifier;
+UIKIT_EXTERN UIAccessibilityAssistiveTechnologyIdentifier const UIAccessibilityNotificationVoiceOverIdentifier;
+
+typedef NS_ENUM(NSInteger, UIAccessibilityNavigationStyle) {
+	UIAccessibilityNavigationStyleAutomatic = 0,
+	UIAccessibilityNavigationStyleSeparate = 1,
+	UIAccessibilityNavigationStyleCombined = 2,
+};
+
+typedef NS_ENUM(NSInteger, UIAccessibilityContainerType) {
+	UIAccessibilityContainerTypeNone = 0,
+	UIAccessibilityContainerTypeDataTable,
+	UIAccessibilityContainerTypeList,
+	UIAccessibilityContainerTypeLandmark,
+	UIAccessibilityContainerTypeSemanticGroup,
+};
+
+typedef NS_OPTIONS(NSUInteger, UIAccessibilityDirectTouchOptions) {
+	UIAccessibilityDirectTouchOptionNone = 0,
+	UIAccessibilityDirectTouchOptionSilentOnTouch = 1 << 0,
+	UIAccessibilityDirectTouchOptionRequiresActivation = 1 << 1,
+};
+
+typedef NS_ENUM(NSInteger, UIAccessibilityExpandedStatus) {
+	UIAccessibilityExpandedStatusUnsupported = 0,
+	UIAccessibilityExpandedStatusExpanded,
+	UIAccessibilityExpandedStatusCollapsed,
+};
+
+typedef NSString *UIAccessibilityTextualContext NS_TYPED_EXTENSIBLE_ENUM;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextWordProcessing;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextNarrative;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextMessaging;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextSpreadsheet;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextFileSystem;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextSourceCode;
+UIKIT_EXTERN UIAccessibilityTextualContext const UIAccessibilityTextualContextConsole;
+
+typedef NSString *UIAccessibilityPriority NS_TYPED_ENUM;
+UIKIT_EXTERN UIAccessibilityPriority const UIAccessibilityPriorityHigh;
+UIKIT_EXTERN UIAccessibilityPriority const UIAccessibilityPriorityDefault;
+UIKIT_EXTERN UIAccessibilityPriority const UIAccessibilityPriorityLow;
+
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributePunctuation;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributeLanguage;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributePitch;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributeQueueAnnouncement;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributeAnnouncementPriority;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributeIPANotation;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilitySpeechAttributeSpellOut;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilityTextAttributeHeadingLevel;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilityTextAttributeCustom;
+UIKIT_EXTERN NSAttributedStringKey const UIAccessibilityTextAttributeContext;
+
+NS_ASSUME_NONNULL_END
+
+#endif /* UIKIT_UIACCESSIBILITYCONSTANTS_H */

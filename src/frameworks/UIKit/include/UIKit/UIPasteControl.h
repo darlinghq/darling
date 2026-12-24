@@ -29,3 +29,29 @@ typedef NS_ENUM(NSUInteger, UIPasteControlDisplayMode) {
 	UIPasteControlDisplayModeLabelOnly = 2,
 	UIPasteControlDisplayModeArrowAndLabel = 3,
 };
+
+#import <UIKit/UIControl.h>
+#import <UIKit/UIGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class UIColor;
+@protocol UIPasteConfigurationSupporting;
+
+@interface UIPasteControlConfiguration : NSObject <NSCopying>
+@property (nonatomic) UIPasteControlDisplayMode displayMode;
+/* A UIButtonConfigurationCornerStyle. */
+@property (nonatomic) NSInteger cornerStyle;
+@property (nonatomic) CGFloat cornerRadius;
+@property (nonatomic) UIDirectionalRectEdge imagePlacement;
+@property (nullable, nonatomic, strong) UIColor *baseForegroundColor;
+@property (nullable, nonatomic, strong) UIColor *baseBackgroundColor;
+@end
+
+@interface UIPasteControl : UIControl
+- (instancetype)initWithConfiguration:(UIPasteControlConfiguration *)configuration;
+@property (nonatomic, readonly) UIPasteControlConfiguration *configuration;
+@property (nullable, nonatomic, weak) id<UIPasteConfigurationSupporting> target;
+@end
+
+NS_ASSUME_NONNULL_END

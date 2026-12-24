@@ -27,3 +27,30 @@ typedef NS_ENUM(NSUInteger, UIDropSessionProgressIndicatorStyle) {
 	UIDropSessionProgressIndicatorStyleNone = 0,
 	UIDropSessionProgressIndicatorStyleDefault = 1,
 };
+
+#import <UIKit/UITargetedPreview.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface UIDragPreviewParameters : UIPreviewParameters
+@end
+
+@interface UIDragPreviewTarget : UIPreviewTarget
+@end
+
+@interface UIDragPreview : NSObject <NSCopying>
+- (instancetype)initWithView:(UIView *)view parameters:(UIDragPreviewParameters *)parameters;
+- (instancetype)initWithView:(UIView *)view;
++ (instancetype)previewForURL:(NSURL *)url;
++ (instancetype)previewForURL:(NSURL *)url title:(nullable NSString *)title;
+@property (nonatomic, readonly) UIView *view;
+@property (nonatomic, readonly, copy) UIDragPreviewParameters *parameters;
+@end
+
+@interface UITargetedDragPreview : UITargetedPreview
+- (UITargetedDragPreview *)retargetedPreviewWithTarget:(UIDragPreviewTarget *)newTarget;
++ (instancetype)previewForURL:(NSURL *)url target:(UIDragPreviewTarget *)target;
++ (instancetype)previewForURL:(NSURL *)url title:(nullable NSString *)title target:(UIDragPreviewTarget *)target;
+@end
+
+NS_ASSUME_NONNULL_END
