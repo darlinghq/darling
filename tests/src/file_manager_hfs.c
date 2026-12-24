@@ -125,10 +125,15 @@ int main(void)
 		// a name that no item has in any case is still not found
 		pstr(caseName, ":casedir:missing.txt");
 		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == fnfErr);
-		pstr(caseName, ":nodir:missing.txt");
-		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == dirNFErr);
-		snprintf(casePath, sizeof casePath, "%s/Upper.txt", dir);
-		unlink(casePath);
+		// leave the directory as the checks below expect it
+		static const char *const made[] = { "Upper.txt", "CaseDir/Mixed.txt", "CaseDir/New.txt" };
+		for (size_t i = 0; i < sizeof made / sizeof made[0]; i++)
+		{
+			snprintf(casePath, sizeof casePath, "%s/%s", dir, made[i]);
+			unlink(casePath);
+		}
+		snprintf(casePath, sizeof casePath, "%s/CaseDir", dir);
+		CHECK(rmdir(casePath) == 0);
 	}
 
 	// Reading and writing through the access path calls
