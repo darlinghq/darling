@@ -3,7 +3,10 @@
 set(DYNARMIC_FRONTENDS A64)
 set(DYNARMIC_TESTS OFF)
 set(DYNARMIC_WARNINGS_AS_ERRORS OFF)
-set(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT ON)
+# Dynarmic's no-execute support re-protects the whole reserved code cache twice
+# for every block it compiles; translated programs then spend most of their time
+# in mprotect (a Qt program reached its first window about 4x slower with it).
+set(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT OFF)
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF)
@@ -40,7 +43,7 @@ add_test(NAME mldr_arm64_vm COMMAND mldr_arm64_vm_test)
 add_library(mldr_arm64_hostlib_fixture SHARED "${CMAKE_SOURCE_DIR}/tests/mldr/arm64_hostlib_fixture.c")
 set_target_properties(mldr_arm64_hostlib_fixture PROPERTIES OUTPUT_NAME darling-arm64-hostlib-test SOVERSION 1)
 add_executable(mldr_arm64_hostlib_test "${CMAKE_SOURCE_DIR}/tests/mldr/arm64_hostlib.c"
-	emu_arm64_hostlib.c emu_arm64_vm.c ../emu_sysv64_invoke.S)
+	emu_arm64_hostlib.c emu_arm64_hostcall.c emu_arm64_vm.c emu_arm64_sysv.S ../emu_sysv64_invoke.S)
 target_include_directories(mldr_arm64_hostlib_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/.." ${FFMPEG_INCLUDE_DIR})
 target_compile_options(mldr_arm64_hostlib_test PRIVATE -pthread)
 target_link_options(mldr_arm64_hostlib_test PRIVATE -pthread)
@@ -48,3 +51,11 @@ target_link_libraries(mldr_arm64_hostlib_test PRIVATE dl atomic)
 add_dependencies(mldr_arm64_hostlib_test mldr_arm64_hostlib_fixture)
 add_test(NAME mldr_arm64_hostlib COMMAND mldr_arm64_hostlib_test)
 set_tests_properties(mldr_arm64_hostlib PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:mldr_arm64_hostlib_fixture>")
+
+# Every Linux AArch64 system call is handled by emu_arm64.c or described in linux-syscalls.txt, and the generated
+# table is current.
+find_package(Python3 COMPONENTS Interpreter)
+if (Python3_FOUND)
+	add_test(NAME mldr_arm64_syscall_table
+		COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/linux-syscalls.py" --check --cc "${CMAKE_C_COMPILER}")
+endif()

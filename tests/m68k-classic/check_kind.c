@@ -84,6 +84,54 @@ int main(void)
 		CHECK("no cfrg is reported as absent, with no visit", classic_cfrg_walk(&x.seam, collect, &s, &present, &err) == CLASSIC_OK && present == 0 && s.n == 0);
 	}
 
+	/* Carbon Code Fragment Manager Reference, pp. 12-13, 18. Two named
+	   entries with different sizes; the name bytes are not a size word. */
+	{
+		uint8_t table[32 + 48 + 52] = { 0 };
+		uint8_t *m = table + 32, *next = m + 48;
+		struct seen s = { 0, 0, { { 0 } } };
+		int present;
+
+		classic_put16(table + 10, 1);
+		classic_put16(table + 30, 2);
+		memcpy(m, "m68k", 4);
+		classic_put16(m + 40, 48);
+		m[42] = 4;
+		memcpy(m + 43, "Base", 4);
+		memcpy(next, "pwpc", 4);
+		classic_put16(next + 40, 52);
+		next[42] = 8;
+		memcpy(next + 43, "Document", 8);
+		res_set(&x.res, CLASSIC_RES_CFRG, 0, table, sizeof table);
+		CHECK("Carbon records advance by the size at byte 40", classic_cfrg_walk(&x.seam, collect, &s, &present, &err)
+			== CLASSIC_OK && s.n == 2 && s.m[1].arch == CLASSIC_FOURCC('p', 'w', 'p', 'c'));
+		CHECK("Carbon fat table selects PPC", classic_kind(&x.seam, &kind, &err) == CLASSIC_OK && kind == CLASSIC_KIND_PPC);
+		s.n = 0;
+		s.stop_at = 1;
+		next[42] = 10;
+		CHECK("a name may not cross the member boundary, even past an early stop",
+			classic_cfrg_walk(&x.seam, collect, &s, &present, &err) == CLASSIC_ERR_RESOURCE && !s.n);
+		next[42] = 0;
+		classic_put16(next + 40, 0);
+		classic_put16(next + 42, 52);
+		CHECK("layouts cannot be mixed within a table", classic_kind(&x.seam, &kind, &err) == CLASSIC_ERR_RESOURCE);
+		classic_put16(next + 42, 0);
+		classic_put16(next + 40, 52);
+		classic_put16(next + 38, 1);
+		classic_put16(next + 44, 0x1234);
+		classic_put16(next + 46, 8);
+		CHECK("an aligned extension fits after the name", classic_kind(&x.seam, &kind, &err) == CLASSIC_OK);
+		classic_put16(next + 46, 12);
+		CHECK("an extension cannot exceed its member", classic_kind(&x.seam, &kind, &err) == CLASSIC_ERR_RESOURCE);
+		classic_put16(next + 46, 8);
+		classic_put16(next + 38, 3);
+		CHECK("extension headers must fit", classic_kind(&x.seam, &kind, &err) == CLASSIC_ERR_RESOURCE);
+		classic_put16(next + 38, 0);
+		CHECK("empty Carbon name", classic_kind(&x.seam, &kind, &err) == CLASSIC_OK && kind == CLASSIC_KIND_PPC);
+		classic_put16(next + 40, 48);
+		CHECK("a short Carbon table cannot leave another record's bytes behind",
+			classic_kind(&x.seam, &kind, &err) == CLASSIC_ERR_RESOURCE);
+	}
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

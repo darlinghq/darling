@@ -1,5 +1,6 @@
 # libXi (XInput 2), through libXi.dylib (src/native)
 library Xi
+darwin-arm64
 soname libXi.so.6
 import X11-common.hostinc
 fn XIQueryDevice ret:countp=3

@@ -304,6 +304,10 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 		// The name is the item's own name (the last path component), counted in UTF-16 units.
 		size_t slash = path.find_last_of('/');
 		std::string leaf = (slash == std::string::npos || slash + 1 == path.length()) ? path : path.substr(slash + 1);
+		// QUIRK: the name is the HFS name, with a slash where the BSD name has a colon. Not documented.
+		// Evidence: black-box observation on macOS 10.14.4 (tier 2).
+		// Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+		leaf = hfsNameOfBSDName(leaf);
 		CFStringRef cfstr = CFStringCreateWithCString(NULL, leaf.c_str(), kCFStringEncodingUTF8);
 
 		nameOut->length = 0;
@@ -317,14 +321,24 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 
 	if (parentDir)
 	{
-		/*
-		memcpy(parentDir, ref, sizeof(FSRef));
-		ino_t* last = std::find(parentDir->inodes, parentDir->inodes+FSRef_MAX_DEPTH, 0);
+		// The directory the item is in; the root directory of a volume gives a reference to itself, so that
+		// its path is that of the root (as on Mojave 10.14.4, where it is a reference apart from the root's).
+		// parentDir may be the same FSRef as ref.
+		struct stat st;
 
-		if (last != parentDir->inodes)
-			*(last-1) = 0;
-		*/
-		// TODO
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+
+		std::string parent = path;
+		if (!fsPathIsVolumeRoot(path, st))
+		{
+			size_t slash = path.find_last_of('/');
+			parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+		}
+
+		OSStatus err = FSPathMakeRef((const uint8_t*) parent.c_str(), parentDir, nullptr);
+		if (err != noErr)
+			return err;
 	}
 
 	if (infoOut && infoBits != kFSCatInfoNone)
@@ -617,6 +631,7 @@ static const struct { OSType type; const char* paths[8]; } kStandardFolders[] = 
 	{ 0x63757372, { "~", "~", "~", "~", "~", "~", "~", "~" } }, // cusr
 	{ 0x6672616d, { "/System/Library/Frameworks", "/System/Library/Frameworks", "", "/Library/Frameworks", "/System/Library/Frameworks", "", "/System/Library/Frameworks", "/Library/Frameworks" } }, // fram
 	{ 0x75737273, { "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users", "/Users" } }, // usrs
+	{ 0x666c6e74, { "", "", "~/Library/Caches/Cleanup At Startup", "", "", "", "", "" } }, // flnt
 	{ 0x636d6e75, { "/Library/Contextual Menu Items", "/Library/Contextual Menu Items", "", "/Library/Contextual Menu Items", "", "", "/Library/Contextual Menu Items", "/Library/Contextual Menu Items" } }, // cmnu
 };
 
@@ -1240,6 +1255,42 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 		return errno == EBADF || errno == EINVAL ? wrPermErr : ioErr;
 	if (mark > target)
 		forkSetMark(fork, target);
+	return noErr;
+}
+
+// Physical allocation is left to the host file system: no space is set aside, and the logical size and the mark
+// stay as they are.
+// QUIRK: actualCount is the number of requested bytes that lie past the end of the fork, a start before the start of
+// the fork is not an error and a fork open for reading only is accepted. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2); macOS 26.7.3 x86_64 differs.
+// Test: tests/src/file_manager_allocate_fork.c
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(forkRefNum);
+	if (it == g_openForks.end())
+		return fnOpnErr;
+
+	const SInt64 size = forkSize(it->second);
+	if (size < 0)
+		return ioErr;
+
+	SInt64 start;
+	switch (positionMode & 3)
+	{
+		case fsFromStart:
+			start = 0;
+			break;
+		case fsFromLEOF:
+			start = size;
+			break;
+		default:
+			start = forkMark(it->second);
+	}
+
+	const SInt64 end = start + positionOffset + (SInt64) requestCount;
+	if (actualCount)
+		*actualCount = end > size ? (UInt64) (end - size) : 0;
 	return noErr;
 }
 
@@ -2129,9 +2180,8 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 }
 
 
-// Converts a UTF-16 name as taken by the FS*Unicode calls to the UTF-8 name of a directory entry.
-// A slash cannot appear in a Linux name, so (as HFS+ names are) a slash in the name stands for a colon when
-// creating; see FSCreateFileUnicode.
+// Converts a UTF-16 name as taken by the FS*Unicode calls to UTF-8. These names are HFS names, in which the slash is
+// a character like any other and the colon is not one; the BSD name has the two swapped (bsdNameOfHFSName).
 static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::string& out)
 {
 	CFStringRef str = CFStringCreateWithCharacters(NULL, name, length);
@@ -2148,10 +2198,10 @@ static bool unicodeNameToUTF8(UniCharCount length, const UniChar* name, std::str
 	return ok;
 }
 
-// QUIRK: FSCreateFileUnicode stores a slash in the requested name as a colon, fails with errFSMissingName for an
-// empty name and with dupFNErr for an existing one.
-// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
-// Test: tests/src/file_manager_unicode.c (test_quirk_create_file_slash_becomes_colon)
+// QUIRK: FSCreateFileUnicode stores a slash in the requested name as a colon, fails with bdNamErr for a name
+// containing a colon, with errFSMissingName for an empty name and with dupFNErr for an existing one.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2).
+// Test: tests/src/file_manager_unicode.c (test_quirk_create_file_slash_becomes_colon, test_quirk_names_swap_slash_and_colon)
 extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
 {
@@ -2167,10 +2217,10 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 		return errFSNameTooLong;
 	if (!FSRefMakePath(parentRef, dir))
 		return fnfErr;
-	if (!unicodeNameToUTF8(nameLength, name, leaf))
+	if (!unicodeNameToUTF8(nameLength, name, leaf) || leaf.find(':') != std::string::npos)
 		return bdNamErr;
 
-	std::replace(leaf.begin(), leaf.end(), '/', ':');
+	leaf = bsdNameOfHFSName(leaf);
 
 	struct stat st;
 	if (stat(dir.c_str(), &st) != 0)
@@ -2213,9 +2263,9 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 	return noErr;
 }
 
-// QUIRK: FSMakeFSRefUnicode answers the parent itself for an empty name, bdNamErr for a name containing a colon
-// or equal to "..", and fnfErr for a name containing a slash.
-// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// QUIRK: FSMakeFSRefUnicode answers the parent itself for an empty name and bdNamErr for a name containing a colon
+// or equal to ".."; a slash in the name is a colon in the BSD name, not a separator of folders.
+// Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3 (tier 2).
 // Test: tests/src/file_manager_unicode.c (test_quirk_make_fsref_special_names)
 extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	TextEncoding textEncodingHint, FSRef* newRef)
@@ -2247,8 +2297,7 @@ extern "C" OSStatus FSMakeFSRefUnicode(const FSRef* parentRef, UniCharCount name
 		return bdNamErr;
 	if (leaf.find(':') != std::string::npos || leaf == "..")
 		return bdNamErr;
-	if (leaf.find('/') != std::string::npos)
-		return fnfErr;
+	leaf = bsdNameOfHFSName(leaf);
 
 	std::string path = dir;
 	if (path.back() != '/')
@@ -2419,7 +2468,7 @@ bool fsSpecPath(const FSSpec* spec, std::string& path)
 		return false;
 	if (path.empty() || path.back() != '/')
 		path += '/';
-	path += hfsNameToUTF8(spec->name + 1, spec->name[0]);
+	path += bsdNameOfHFSName(hfsNameToUTF8(spec->name + 1, spec->name[0]));
 	return true;
 }
 
@@ -2441,7 +2490,7 @@ OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 			return noErr;
 		}
 	}
-	const std::string name = utf8ToHFSName(leaf);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(leaf));
 	if (name.empty() || name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
@@ -2508,7 +2557,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 			return fnfErr;
 	}
 	const std::string leafName = nameLength == 0 ? std::string()
-		: utf8Name ? std::string((const char*) fileName + 1, nameLength) : hfsNameToUTF8(fileName + 1, nameLength);
+		: utf8Name ? std::string((const char*) fileName + 1, nameLength)
+		: fullPath ? hfsNameToUTF8(fileName + 1, nameLength) : bsdNameOfHFSName(hfsNameToUTF8(fileName + 1, nameLength));
 	if (fullPath)
 		path = leafName;	// a full path
 	else
@@ -2542,7 +2592,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	}
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
-	const std::string name = utf8ToHFSName(leaf);
+	const std::string name = utf8ToHFSName(hfsNameOfBSDName(leaf));
 	if (name.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 

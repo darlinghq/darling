@@ -133,9 +133,15 @@ static std::string pascalToString(ConstStr255Param name)
 // The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
 // "a:b" (the colon separates the names of an HFS path, so a name cannot have one, and the slash cannot be in a BSD name). A
 // name that a call is given has the slash made a colon; a name that is given back has the colon made a slash.
-static std::string bsdNameOfHFSName(std::string name)
+std::string bsdNameOfHFSName(std::string name)
 {
 	std::replace(name.begin(), name.end(), '/', ':');
+	return name;
+}
+
+std::string hfsNameOfBSDName(std::string name)
+{
+	std::replace(name.begin(), name.end(), ':', '/');
 	return name;
 }
 
@@ -2383,8 +2389,11 @@ OSErr FSCreateDirectoryUnicode(const FSRef* parentRef, UniCharCount nameLength, 
 	std::string parent, leaf;
 	if (!refPath(parentRef, parent))
 		return nsvErr;
-	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+	// QUIRK: an HFS name: a slash is a colon in the BSD name, a colon is bdNamErr. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 (tier 2). Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find(':') != std::string::npos)
 		return bdNamErr;
+	leaf = bsdNameOfHFSName(leaf);
 	std::string path = normalizePath(parent + "/" + leaf);
 	mode_t mode = 0777;
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
@@ -2437,8 +2446,11 @@ OSErr FSRenameUnicode(const FSRef* ref, UniCharCount nameLength, const UniChar* 
 	std::string path, leaf;
 	if (!refPath(ref, path))
 		return fnfErr;
-	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+	// QUIRK: an HFS name: a slash is a colon in the BSD name, a colon is bdNamErr. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 (tier 2). Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find(':') != std::string::npos)
 		return bdNamErr;
+	leaf = bsdNameOfHFSName(leaf);
 	size_t slash = path.find_last_of('/');
 	std::string target = (slash == 0 ? std::string() : path.substr(0, slash)) + "/" + leaf;
 	struct stat st;

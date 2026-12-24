@@ -1,6 +1,7 @@
 #include <CoreVideo/CVDisplayLink.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <Block.h>
 #include <mach/mach_time.h>
@@ -467,7 +468,7 @@ CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef disp
 
 	for (NSWindow* window in windowArray)
 	{
-		CGWindow* cgw = [window platformWindow];
+		CGWindow* cgw = [window _platformWindow];
 		CGLContextObj ctxt = (CGLContextObj)[cgw cglContext];
 		if (ctxt == cglContext)
 		{

@@ -562,3 +562,7 @@
 [submodule "src/external/fluidsynth"]
 	path = src/external/fluidsynth
 	url = ../fluidsynth.git
+[submodule "src/external/astc-encoder"]
+	path = src/external/astc-encoder
+	url = ../astc-encoder.git
+	branch = 5.x

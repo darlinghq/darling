@@ -32,8 +32,7 @@
 extern "C" {
 #endif
 
-/* The Macintosh structures use 68K alignment (specification 1.9). */
-#pragma pack(push, 2)
+/* The structures have the natural ("power") alignment, as in the header of the Mac OS X TWAIN.framework. */
 
 #define TWON_PROTOCOLMAJOR 1
 #define TWON_PROTOCOLMINOR 9
@@ -82,7 +81,7 @@ typedef struct {
 } TW_VERSION, *pTW_VERSION;
 
 typedef struct {
-    TW_UINT32 Id;
+    TW_MEMREF Id;
     TW_VERSION Version;
     TW_UINT16 ProtocolMajor;
     TW_UINT16 ProtocolMinor;
@@ -192,8 +191,6 @@ typedef struct {
     TW_MEMREF RefCon;
     TW_INT16 Message;
 } TW_CALLBACK, *pTW_CALLBACK;
-
-#pragma pack(pop)
 
 /* Data groups */
 #define DG_CONTROL 0x0001L

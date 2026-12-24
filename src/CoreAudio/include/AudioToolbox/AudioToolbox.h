@@ -4,6 +4,7 @@
 #include <AudioToolbox/AudioQueue.h>
 #include <AudioToolbox/AudioServices.h>
 #include <AudioToolbox/AudioFile.h>
+#include <AudioToolbox/AudioFileStream.h>
 #include <AudioToolbox/AudioConverter.h>
 #include <AudioToolbox/AUGraph.h>
 #include <AudioToolbox/AudioUnitParameters.h>

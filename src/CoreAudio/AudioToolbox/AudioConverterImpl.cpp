@@ -325,10 +325,11 @@ OSStatus AudioConverter::create(const AudioStreamBasicDescription* inSourceForma
 
 	(*out)->m_decoder = cIn = avcodec_alloc_context3(codecIn);
 	
-	// Raw samples, and the MACE and IMA 4:1 packets, have no header of their own to tell the decoder how many channels there are
+	// Raw samples, and the MACE and IMA 4:1 packets, have no header of their own to tell the decoder how many channels there are.
+	// Neither have AAC packets without ADTS headers, for which there may be no magic cookie.
 	if (inSourceFormat->mFormatID == kAudioFormatLinearPCM || inSourceFormat->mFormatID == kAudioFormatULaw || inSourceFormat->mFormatID == kAudioFormatALaw
 		|| inSourceFormat->mFormatID == kAudioFormatMACE3 || inSourceFormat->mFormatID == kAudioFormatMACE6
-		|| inSourceFormat->mFormatID == kAudioFormatAppleIMA4)
+		|| inSourceFormat->mFormatID == kAudioFormatAppleIMA4 || inSourceFormat->mFormatID == kAudioFormatMPEG4AAC)
 	{
 #warning "TODO: Remove deprecated 'channels' once we no longer support older distros" 
 #if LIBAVCODEC_VERSION_MAJOR >= 61

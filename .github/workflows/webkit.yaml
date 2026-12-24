@@ -13,6 +13,7 @@ name: WebKit
 on:
   # Spelled out twice because the workflow parser does not support YAML anchors.
   push:
+    branches: [master]
     paths:
       - 'src/external/WebKit'
       - '.gitmodules'

@@ -19,6 +19,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSTextStorage_concrete.h"
 #import <AppKit/NSAttributedString.h>
+#import <AppKit/NSColor.h>
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTextStorage.h>
 #import <Foundation/NSKeyedArchiver.h>
@@ -87,6 +88,14 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     [_parent setAttributes: attributes range: NSMakeRange(_range.location + range.location, range.length)];
 }
 
+@end
+
+// UIFoundation's NSLayoutManagerAdditions.m implements these; its header uses Blocks, which the PowerPC slice cannot.
+@interface NSObject (NSTextStorageObservingCalls)
+- (id) textStorageObserver;
+- (void) processEditingForTextStorage: (NSTextStorage *) textStorage edited: (NSTextStorageEditActions) editMask
+                                range: (NSRange) newCharRange changeInLength: (NSInteger) delta
+                     invalidatedRange: (NSRange) invalidatedCharRange;
 @end
 
 @implementation NSTextStorage
@@ -280,6 +289,14 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
                   changeInLength: [self changeInLength]
                 invalidatedRange: [self invalidatedRange]];
     }
+
+    // The TextKit 2 observer (macOS 12), which the category that holds it may leave out (PowerPC).
+    if ([self respondsToSelector: @selector(textStorageObserver)])
+        [[self textStorageObserver] processEditingForTextStorage: self
+                                                          edited: [self editedMask]
+                                                           range: [self editedRange]
+                                                  changeInLength: [self changeInLength]
+                                                invalidatedRange: [self invalidatedRange]];
 }
 
 - (void) edited: (NSTextStorageEditActions) editedMask
