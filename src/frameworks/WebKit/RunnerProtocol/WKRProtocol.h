@@ -197,6 +197,48 @@ enum {
 
 	// --- WP-B: runner -> client (sync) delegate questions of WebView (0x57520300-0x5752037F)
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,
+	// Frames are named by a "frame ref": u32 frame ID (WKR_MAIN_FRAME_ID for the main frame),
+	// u32 parent frame ID (0 for the main frame), string frame name. A request and a response are
+	// the fields of WKRLegacyWire.h.
+
+	// runner -> client. Body: u32 count, then per frame (parents before children): frame ref,
+	// string URL. The complete tree; frames not listed are gone.
+	WKR_MSG_LEGACY_FRAME_TREE = WKR_MSG_BASE + 0x300,
+	// runner -> client. Body: frame ref, u32 provisional, request (current), request (initial),
+	// response (URL null if there is none), string unreachable URL.
+	WKR_MSG_LEGACY_DATA_SOURCE = WKR_MSG_BASE + 0x301,
+	// runner -> client: a frame load delegate event. Body: u32 WKR_FRAME_EVENT_*, frame ref,
+	// string title (title event) or null, then the error: string domain, i64 code,
+	// string description, string failing URL (all null/0 unless the event is a failure).
+	// The start, commit, finish, failure and title events of the main frame are not sent this
+	// way (they have their own messages).
+	WKR_MSG_LEGACY_FRAME_EVENT = WKR_MSG_BASE + 0x302,
+	// runner -> client. Body: u32 count, u32 index of the current item (0xFFFFFFFF: none), then
+	// per item: u32 item ID, string URL, string original URL, string title, f64 last visited.
+	WKR_MSG_LEGACY_HISTORY = WKR_MSG_BASE + 0x303,
+	// runner -> client (sync, the decision may come later). Body: u32 decision ID,
+	// u32 WKR_POLICY_*, frame ref, request, u32 navigation type, u32 modifier flags,
+	// string original URL, string link URL, string new frame name, string MIME type.
+	// Reply fields: u32 WKR_DECISION_*. WKR_DECISION_PENDING: the runner keeps its listener until
+	// WKR_MSG_LEGACY_POLICY_DECIDED.
+	WKR_MSG_LEGACY_POLICY = WKR_MSG_BASE + 0x304,
+	// runner -> client (sync). Body: u32 WKR_PANEL_*, frame ref, string message, string default
+	// text. Reply fields: u32 confirmed, string text (null if the prompt was cancelled).
+	WKR_MSG_LEGACY_PANEL = WKR_MSG_BASE + 0x305,
+	// runner -> client (sync). Body: request. Reply fields: u32 view ID of the new view (0: no
+	// window is opened). The client creates that view (WKR_MSG_VIEW_CREATE) before it replies.
+	WKR_MSG_LEGACY_CREATE_VIEW = WKR_MSG_BASE + 0x306,
+	// runner -> client. Body: u32 WKR_UI_*, string text.
+	WKR_MSG_LEGACY_UI_EVENT = WKR_MSG_BASE + 0x307,
+	// runner -> client (sync if the client can change the request). Body: u32 resource ID,
+	// frame ref, request, response (the redirect's; URL null otherwise).
+	// Reply fields: u32 proceed, request (if proceed).
+	WKR_MSG_LEGACY_WILL_SEND = WKR_MSG_BASE + 0x308,
+	// runner -> client. Body: u32 WKR_RESOURCE_*, u32 resource ID, frame ref, response,
+	// u64 length, string error domain, i64 error code, string error description.
+	WKR_MSG_LEGACY_RESOURCE_EVENT = WKR_MSG_BASE + 0x309,
+	// runner -> client. Body: f64 estimated progress.
+	WKR_MSG_LEGACY_PROGRESS = WKR_MSG_BASE + 0x30A,
 
 	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
 
@@ -208,6 +250,29 @@ enum {
 
 	// --- WP-B: preferences, cookies, data of WebView (0x57520600-0x5752067F) ----------------
 	WKR_MSG_SETTINGS_FIRST = WKR_MSG_BASE + 0x600,
+	// client -> runner. Body: string client bundle identifier (identity only: it names the data
+	// directories), u32 delegate mask (WKR_DELEGATE_*), f64 text size multiplier, u32 editable,
+	// string custom user agent, string application name for user agent,
+	// string custom text encoding, u32 count, then per preference: string key,
+	// u32 WKR_VALUE_*, then an i64 or a string.
+	WKR_MSG_LEGACY_SETTINGS = WKR_MSG_BASE + 0x600,
+	// client -> runner. Body: u32 frame ID, request.
+	WKR_MSG_LEGACY_FRAME_LOAD_REQUEST = WKR_MSG_BASE + 0x601,
+	// client -> runner. Body: u32 frame ID, blob data, string MIME type, string encoding,
+	// string base URL.
+	WKR_MSG_LEGACY_FRAME_LOAD_DATA = WKR_MSG_BASE + 0x602,
+	// client -> runner. Body: u32 frame ID, u32 WKR_FRAME_ACTION_*.
+	WKR_MSG_LEGACY_FRAME_ACTION = WKR_MSG_BASE + 0x603,
+	// client -> runner. Body: u32 decision ID, u32 WKR_DECISION_*.
+	WKR_MSG_LEGACY_POLICY_DECIDED = WKR_MSG_BASE + 0x604,
+	// client -> runner (sync). Body: u32 frame ID. Reply fields: blob data of the data source.
+	WKR_MSG_LEGACY_GET_DATA = WKR_MSG_BASE + 0x605,
+	// client -> runner (sync). Body: string URL. Reply fields: string user agent.
+	WKR_MSG_LEGACY_USER_AGENT = WKR_MSG_BASE + 0x606,
+	// client -> runner (sync), no fields: takes up a view the client made while the runner
+	// waits for it (WKR_MSG_LEGACY_CREATE_VIEW).
+	WKR_MSG_LEGACY_ATTACH = WKR_MSG_BASE + 0x607,
+
 
 	// --- WP-C: preferences, data stores of WKWebView (0x57520680-0x575206FF) ----------------
 

@@ -16,8 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-// What WebFrame and WebView of the stub use of each other. Not installed.
+// What the classes of the legacy API of the stub use of each other. Not installed.
 //
 // When a WebKit runner is installed (the real WebKit is built, but not for this slice), a WebView
 // shows the pages of a WebView the runner hosts (src/proxy). Without one, the classes keep the
@@ -25,16 +24,100 @@
 
 #import <WebKit/WebView.h>
 #import <WebKit/WebFrame.h>
+#import <WebKit/WebDataSource.h>
+#import <WebKit/WebBackForwardList.h>
+#import <WebKit/WebHistoryItem.h>
+#import "proxy/WKRRemoteView.h"
+
+// WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
+// legacy (fragile) Objective-C ABI of the i386 slice an @implementation cannot add instance variables.
+// It is also the owner of the view in the WebKit runner, when there is one.
+@interface WebViewPrivate : NSObject <WKRRemoteViewOwner> {
+@public
+    WebView *webView;             // not retained: it owns this object
+    NSString *preferencesIdentifier;
+    id preferences;               // a WebPreferences
+    BOOL drawsBackground;
+    BOOL shouldCloseWithWindow;
+    id frameLoadDelegate;
+    id policyDelegate;
+    id UIDelegate;
+    id resourceLoadDelegate;
+    id downloadDelegate;
+
+    NSString *frameName;
+    NSString *groupName;
+    WebFrame *mainFrame;
+    WKRRemoteView *remote;        // created by the first load, if a runner is installed
+    NSString *mainFrameURL;       // of the committed page
+    NSString *mainFrameTitle;
+    uint32_t loadingNavigation;   // the navigation in progress, or 0
+    BOOL loading;
+    BOOL canGoBack;
+    BOOL canGoForward;
+
+    NSString *customUserAgent;
+    NSString *applicationNameForUserAgent;
+    NSString *customTextEncodingName;
+    float textSizeMultiplier;
+    BOOL editable;
+    double estimatedProgress;
+
+    WebBackForwardList *backForwardList;
+    BOOL maintainsNoBackForwardList;
+    NSMutableDictionary *frames;       // NSNumber frame ID -> WebFrame, subframes only
+    NSDictionary *historyItems;       // NSNumber item ID -> WebHistoryItem
+    NSMutableDictionary *resources;    // NSNumber resource ID -> the delegate's identifier
+    uint32_t syncedViewID;             // the runner view the settings were last sent to
+}
+@end
+
+@interface WebViewPrivate (Delegates)
+// Informal delegate methods of the frame load delegate, sent only if it implements them.
+- (void)_tellDelegate:(SEL)selector object:(id)object;
+- (void)_tellDelegate:(SEL)selector object:(id)first object:(id)second;
+@end
 
 @interface WebView (WebViewInternal)
-- (void)_loadURLString:(NSString *)URLString;
-- (void)_loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName baseURL:(NSURL *)baseURL;
-- (void)_stopLoading;
-- (void)_reloadFromOrigin:(BOOL)fromOrigin;
+- (WebViewPrivate *)webViewState;
+// The view in the runner, or nil when there is no runner; made if needed.
+- (WKRRemoteView *)_remoteView;
+- (void)_loadRequest:(NSURLRequest *)request inFrame:(WebFrame *)frame;
+- (void)_loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName
+          baseURL:(NSURL *)baseURL inFrame:(WebFrame *)frame;
+- (void)_frame:(WebFrame *)frame performAction:(uint32_t)action;
 @end
 
 @interface WebFrame (WebFrameInternal)
-// The main frame of webView, which does not retain its web view.
-- (id)_initWithWebView:(WebView *)webView name:(NSString *)name;
+// A frame of webView, which does not retain its web view. The web view owns the frames.
+- (id)_initWithWebView:(WebView *)webView name:(NSString *)name frameID:(uint32_t)frameID;
 - (void)_detachFromWebView;
+- (uint32_t)_frameID;
+- (void)_setName:(NSString *)name;
+- (void)_setParent:(WebFrame *)parent;
+- (void)_removeAllChildren;
+- (void)_removeChild:(WebFrame *)child;
+// The data source of the load in progress; -_commitDataSource makes it the committed one.
+- (WebDataSource *)_provisionalDataSourceCreating:(NSURLRequest *)request;
+- (void)_commitDataSource;
+- (void)_endProvisionalDataSource;
+- (NSData *)_pageData;
+@end
+
+@interface WebDataSource (WebDataSourceInternal)
+- (void)_setFrame:(WebFrame *)frame;
+- (void)_setRequest:(NSURLRequest *)request initialRequest:(NSURLRequest *)initialRequest
+           response:(NSURLResponse *)response unreachableURL:(NSURL *)unreachableURL;
+- (void)_setLoading:(BOOL)flag;
+- (void)_setTitle:(NSString *)title;
+@end
+
+@interface WebBackForwardList (WebBackForwardListInternal)
+- (void)_setWebView:(WebView *)webView;
+- (void)_setItems:(NSArray *)items currentIndex:(NSInteger)current;
+- (NSInteger)_offsetOfItem:(WebHistoryItem *)item;
+@end
+
+@interface WebHistoryItem (WebHistoryItemInternal)
+- (void)_setOriginalURLString:(NSString *)URLString;
 @end
