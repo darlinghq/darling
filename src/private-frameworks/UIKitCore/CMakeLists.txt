@@ -106,6 +106,7 @@ add_framework(UIKitCore
         src/UIAccessibilityControls.m
         src/UIAccessibilityBridge.m
         src/UILargeContentViewer.m
+        src/UIKeyboardLayoutGuide.m
         src/UIStateRestoration.m
         src/UIUserActivity.m
         src/UIFocus.m
@@ -120,6 +121,7 @@ add_framework(UIKitCore
         src/UIFeedbackGenerator.m
         src/UILocalizedIndexedCollation.m
         src/UIGraphicsPDFRenderer.m
+        src/UIScrollView.m
     DEPENDENCIES
         UIKitMacHelper
         AppKit

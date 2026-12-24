@@ -144,6 +144,7 @@
 #import <UIKit/UIAccessibilityLocationDescriptor.h>
 #import <UIKit/UIAccessibilityAdditions.h>
 #import <UIKit/UILargeContentViewer.h>
+#import <UIKit/UIKeyboardLayoutGuide.h>
 #import <UIKit/UIStateRestoration.h>
 #import <UIKit/UIUserActivity.h>
 #import <UIKit/UIFocus.h>
@@ -154,5 +155,10 @@
 #import <UIKit/UICoordinateSpace.h>
 #import <UIKit/UIFeedbackGenerator.h>
 #import <UIKit/UILocalizedIndexedCollation.h>
+#import <UIKit/UIScrollView.h>
+#import <UIKit/NSLayoutConstraint.h>
+#import <UIKit/UILayoutGuide.h>
+#import <UIKit/UIViewLayout.h>
+#import <UIKit/UIViewLayoutRegion.h>
 
 #endif /* UIKIT_UIKIT_H */
