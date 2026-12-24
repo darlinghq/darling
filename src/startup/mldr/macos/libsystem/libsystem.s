@@ -67,6 +67,8 @@ STUB lseek, 199
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
 STUB fstat, 339
 STUB lstat, 340
+STUB mkdir, 136
+STUB rmdir, 137
 
 // mmap: length 0 is EINVAL (libc checks it, the kernel returns 0), then the raw call.
 .globl _mmap

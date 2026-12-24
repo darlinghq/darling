@@ -16,6 +16,7 @@ ssize_t write(int, const void *, size_t);
 int close(int);
 off_t lseek(int, off_t, int);
 int unlink(const char *);
+int rmdir(const char *);
 int isatty(int);
 unsigned sleep(unsigned);
 int usleep(unsigned);
