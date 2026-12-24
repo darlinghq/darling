@@ -461,6 +461,23 @@ static void test_host_memory(void)
 	dlclose(fixture);
 }
 
+// dlclose(): an open handle closes, and the library stays usable through what the guest already has from it, and
+// through the same handle when it is opened again; any other handle is refused with a dlerror() message.
+static void test_close(void)
+{
+	assert(emu_arm64_hostlib_close(token) == 0);
+	assert(!emu_arm64_hostlib_error(&vm));
+	test_scalars_and_strings();
+	const uintptr_t library_name = page + 256;
+	assert(emu_arm64_hostlib_open(&vm, library_name) == token);
+
+	static int not_a_library;
+	assert(emu_arm64_hostlib_close((uintptr_t)&not_a_library) == -1);
+	assert(emu_arm64_hostlib_error(&vm));
+	assert(emu_arm64_hostlib_close(0) == -1);
+	assert(emu_arm64_hostlib_error(&vm));
+}
+
 int main(void)
 {
 	page = emu_arm64_vm_map(&vm, 0, 4 * EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
@@ -501,5 +518,6 @@ int main(void)
 	test_translated_struct();
 	test_variadic();
 	test_host_memory();
+	test_close();
 	return 0;
 }

@@ -329,6 +329,9 @@ endif()
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
 
+# host tests of the libate codec (src/libate): they need no Darling build
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libate/tests ${CMAKE_CURRENT_BINARY_DIR}/ate-tests)
+
 # host tests of the entitlements DER encoder behind derq (src/tools/entitlements): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/tools/entitlements/tests ${CMAKE_CURRENT_BINARY_DIR}/entitlements-tests)
 
@@ -666,6 +669,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libaks)
 	darling_add_unit(libcompression libcompression)
 	darling_add_unit(libAppleArchive libAppleArchive)
+	darling_add_unit(libate libate)
 	darling_add_unit(security external/Heimdal)
 	darling_add_unit(libDiagnosticMessagesClient libDiagnosticMessagesClient)
 	darling_add_unit(libRosetta libRosetta)
