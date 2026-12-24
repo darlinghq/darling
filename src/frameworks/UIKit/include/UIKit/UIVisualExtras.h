@@ -24,6 +24,7 @@
 #import <UIKit/UIVibrancyEffect.h>
 #import <UIKit/UIBezierPath.h>
 #import <UIKit/UIContentSizeCategory.h>
+#import <UIKit/UIFocus.h>
 #import <QuartzCore/QuartzCore.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -37,40 +38,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, strong) UIView *contentView;
 @property (nonatomic) BOOL automaticallyPlacesContentView;
 @end
-
-@interface UIFocusEffect : NSObject <NSCopying>
-+ (instancetype)effect;
-+ (instancetype)new NS_UNAVAILABLE;
-- (instancetype)init NS_UNAVAILABLE;
-@end
-
-typedef NS_ENUM(NSInteger, UIFocusHaloEffectPosition) {
-	UIFocusHaloEffectPositionAutomatic,
-	UIFocusHaloEffectPositionOutside,
-	UIFocusHaloEffectPositionInside,
-};
-
-@interface UIFocusHaloEffect : UIFocusEffect
-+ (instancetype)effectWithRect:(CGRect)rect;
-+ (instancetype)effectWithRoundedRect:(CGRect)rect cornerRadius:(CGFloat)cornerRadius curve:(CALayerCornerCurve)curve;
-+ (instancetype)effectWithPath:(UIBezierPath *)path;
-@property (nullable, nonatomic, weak) UIView *containerView;
-@property (nullable, nonatomic, weak) UIView *referenceView;
-@property (nonatomic) UIFocusHaloEffectPosition position;
-@end
-
-typedef NSInteger UIFocusGroupPriority NS_TYPED_EXTENSIBLE_ENUM;
-
-/* Kept for the application; Darling has no keyboard focus engine. */
-@interface UIView (UIKitCoreFocus)
-@property (nullable, nonatomic, copy) UIFocusEffect *focusEffect;
-@property (nullable, nonatomic, copy) NSString *focusGroupIdentifier;
-@property (nonatomic) UIFocusGroupPriority focusGroupPriority;
-@end
-
-FOUNDATION_EXPORT BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category);
-FOUNDATION_EXPORT NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs,
-                                                                           UIContentSizeCategory rhs);
 
 NS_ASSUME_NONNULL_END
 
