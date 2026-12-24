@@ -96,11 +96,13 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 - (void)_setPresenting:(BOOL)presenting { state(self)->_beingPresented = presenting; }
 - (UIPresentationController *)_builtInPresentationController { return nil; }
 
+- (_UITransition *)_containerTransition { return nil; }
+
 - (id<UIViewControllerTransitionCoordinator>)transitionCoordinator
 {
 	for (UIViewController *controller = self; controller != nil; controller = [controller parentViewController]) {
 		_UIViewControllerPresentation *info = state(controller);
-		_UITransition *transition = [info->_controller _transition];
+		_UITransition *transition = [controller _containerTransition] ?: [info->_controller _transition];
 		if (transition == nil && info->_presented != nil)
 			transition = [state(info->_presented)->_controller _transition];
 		if (transition != nil)
