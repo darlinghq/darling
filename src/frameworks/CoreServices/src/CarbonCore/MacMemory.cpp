@@ -836,6 +836,13 @@ GrowZoneUPP GetGrowZone(void)
 }
 
 // The UPP calls: a UPP is the routine itself on this platform. Old binaries import them as functions.
+// The handle a grow zone function must leave alone (Inside Macintosh: Memory, "GZSaveHnd"). No grow zone function is called, as memory
+// comes from the system on demand, so there is never one.
+Handle GZSaveHnd(void)
+{
+	return nullptr;
+}
+
 GrowZoneUPP NewGrowZoneUPP(GrowZoneProcPtr userRoutine) { return userRoutine; }
 PurgeUPP NewPurgeUPP(PurgeProcPtr userRoutine) { return userRoutine; }
 UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
