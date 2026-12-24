@@ -203,10 +203,16 @@ add_framework(WebKit
         src/WKWebView.m
         src/WKWebViewConfiguration.m
         src/WKWindowFeatures.m
+        src/proxy/WKRClient.m
+        src/proxy/WKRRemoteView.m
+        RunnerProtocol/WKRChannel.c
+        RunnerProtocol/WKRWire.c
 
     DEPENDENCIES
         system
         objc
+        CoreFoundation
+        CoreGraphics
         Foundation
         CFNetwork
         AppKit
@@ -225,6 +231,13 @@ set(WEBKIT_STUB_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/stub-include")
 file(MAKE_DIRECTORY "${WEBKIT_STUB_INCLUDE}")
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/include/WebKit" "${WEBKIT_STUB_INCLUDE}/WebKit" SYMBOLIC)
 target_include_directories(${WEBKIT_STUB_TARGET} BEFORE PRIVATE "${WEBKIT_STUB_INCLUDE}")
+
+# The proxy of the slices the real WebKit is not built for: its views show pages that the WebKit
+# runner (Runner/, 64-bit, only with the webkit component) renders. Without a runner installed the
+# classes behave as the stub always did.
+target_include_directories(${WEBKIT_STUB_TARGET} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/RunnerProtocol"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/proxy")
 
 # The web view classes are written with ARC.
 set_source_files_properties(
