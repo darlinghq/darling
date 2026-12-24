@@ -504,16 +504,6 @@ static const NSTimeInterval presentationDuration = 0.3;
 
 - (UISheetPresentationControllerDetentIdentifier)identifier { return _identifier; }
 
-/* Medium is half of the largest height; an inactive custom detent says so
- * through its resolver. */
-- (CGFloat)resolvedValueInContext:(id<UISheetPresentationControllerDetentResolutionContext>)context
-{
-	if (_resolver != nil)
-		return _resolver(context);
-	CGFloat maximum = [context maximumDetentValue];
-	return [_identifier isEqualToString:UISheetPresentationControllerDetentIdentifierMedium] ? floor(maximum / 2) : maximum;
-}
-
 @end
 
 /* The detents are stored; a Mac sheet is not resizable by dragging, so they do
