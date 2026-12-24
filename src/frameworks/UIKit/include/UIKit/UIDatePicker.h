@@ -28,6 +28,7 @@ typedef NS_ENUM(NSInteger, UIDatePickerMode) {
 	UIDatePickerModeDate,
 	UIDatePickerModeDateAndTime,
 	UIDatePickerModeCountDownTimer,
+	UIDatePickerModeYearAndMonth = 4,
 };
 
 typedef NS_ENUM(NSInteger, UIDatePickerStyle) {

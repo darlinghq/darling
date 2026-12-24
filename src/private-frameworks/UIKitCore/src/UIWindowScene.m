@@ -101,6 +101,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		NSString *title = [super title];
 		if ([title length] > 0)
 			[_host setTitle:title];
+		[self _hostWasCreated];
 	}
 	return _host;
 }
@@ -189,9 +190,20 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 	}
 	if ([pointer buttonNumber] > 1)
 		return;
-	/* The secondary button reaches only the recognizers that ask for it. */
-	if ([pointer phase] == UIMHPointerPhaseDown)
+	/* A secondary click (or Control-click) opens a context menu where one is
+	 * offered; else the secondary button reaches only the recognizers that
+	 * ask for it. */
+	if ([pointer phase] == UIMHPointerPhaseDown) {
 		_secondaryTouch = [pointer buttonNumber] == 1;
+		if (_secondaryTouch || ([pointer modifierFlags] & UIMHModifierControl)) {
+			UIWindow *window = [self _frontWindow];
+			UIView *view = [window hitTest:[window convertPoint:[pointer location] fromView:nil] withEvent:nil];
+			if (view != nil && _UIKitPresentContextMenu(view, host, [pointer location])) {
+				_activeTouch = nil;
+				return;
+			}
+		}
+	}
 	UITouchPhase phase;
 	switch ([pointer phase]) {
 	case UIMHPointerPhaseDown: {

@@ -19,6 +19,10 @@
 #import "UIKitPrivate.h"
 #import <UIKit/UISearchBar.h>
 #import <UIKit/UIButton.h>
+#import "UIKitNibCoding.h"
+#import <UIKit/UISegmentedControl.h>
+#import <UIKit/UILabel.h>
+#import "UITextSupport.h"
 
 /* The magnifying glass at the left of a search field. */
 __attribute__((visibility("hidden")))
@@ -40,11 +44,117 @@ __attribute__((visibility("hidden")))
 
 @end
 
-@implementation UISearchTextField
+@implementation UISearchToken {
+@public
+	UIImage *_icon;
+	NSString *_text;
+}
+
++ (UISearchToken *)tokenWithIcon:(UIImage *)icon text:(NSString *)text
+{
+	UISearchToken *token = [[self alloc] init];
+	token->_icon = icon;
+	token->_text = [text copy];
+	return token;
+}
+
+@end
+
+@implementation UISearchSuggestionItem {
+	NSString *_suggestion, *_description;
+	NSAttributedString *_attributed;
+	UIImage *_icon;
+}
+
+@synthesize representedObject = _representedObject;
+
+- (instancetype)_initWith:(NSString *)suggestion attributed:(NSAttributedString *)attributed
+	      description:(NSString *)description icon:(UIImage *)icon
+{
+	if ((self = [super init])) {
+		_suggestion = [suggestion copy];
+		_attributed = [attributed copy];
+		_description = [description copy];
+		_icon = icon;
+	}
+	return self;
+}
+
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion
+{
+	return [self _initWith:suggestion attributed:nil description:nil icon:nil];
+}
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion localizedDescription:(NSString *)description
+{
+	return [self _initWith:suggestion attributed:nil description:description icon:nil];
+}
+- (instancetype)initWithLocalizedSuggestion:(NSString *)suggestion localizedDescription:(NSString *)description
+				  iconImage:(UIImage *)icon
+{
+	return [self _initWith:suggestion attributed:nil description:description icon:icon];
+}
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion
+{
+	return [self _initWith:nil attributed:suggestion description:nil icon:nil];
+}
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion
+				 localizedDescription:(NSString *)description
+{
+	return [self _initWith:nil attributed:suggestion description:description icon:nil];
+}
+- (instancetype)initWithLocalizedAttributedSuggestion:(NSAttributedString *)suggestion
+				 localizedDescription:(NSString *)description iconImage:(UIImage *)icon
+{
+	return [self _initWith:nil attributed:suggestion description:description icon:icon];
+}
+
++ (instancetype)suggestionWithLocalizedSuggestion:(NSString *)s
+{
+	return [[self alloc] initWithLocalizedSuggestion:s];
+}
++ (instancetype)suggestionWithLocalizedSuggestion:(NSString *)s descriptionString:(NSString *)d
+{
+	return [[self alloc] initWithLocalizedSuggestion:s localizedDescription:d];
+}
++ (instancetype)suggestionWithLocalizedSuggestion:(NSString *)s descriptionString:(NSString *)d iconImage:(UIImage *)i
+{
+	return [[self alloc] initWithLocalizedSuggestion:s localizedDescription:d iconImage:i];
+}
++ (instancetype)suggestionWithLocalizedAttributedSuggestion:(NSAttributedString *)s
+{
+	return [[self alloc] initWithLocalizedAttributedSuggestion:s];
+}
++ (instancetype)suggestionWithLocalizedAttributedSuggestion:(NSAttributedString *)s descriptionString:(NSString *)d
+{
+	return [[self alloc] initWithLocalizedAttributedSuggestion:s localizedDescription:d];
+}
++ (instancetype)suggestionWithLocalizedAttributedSuggestion:(NSAttributedString *)s descriptionString:(NSString *)d
+						  iconImage:(UIImage *)i
+{
+	return [[self alloc] initWithLocalizedAttributedSuggestion:s localizedDescription:d iconImage:i];
+}
+
+- (NSString *)localizedSuggestion { return _suggestion ?: [_attributed string]; }
+- (NSAttributedString *)localizedAttributedSuggestion { return _attributed; }
+- (NSString *)localizedDescription { return _description; }
+- (UIImage *)iconImage { return _icon; }
+
+@end
+
+/* The tokens of a search field, drawn as rounded labels before the text.  They
+ * are kept beside the text rather than as positions within it. */
+@implementation UISearchTextField {
+	NSMutableArray<UISearchToken *> *_tokens;
+	NSMutableArray<UILabel *> *_chips;
+	UIColor *_tokenBackgroundColor;
+}
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
 	if ((self = [super initWithFrame:frame])) {
+		_tokens = [NSMutableArray array];
+		_chips = [NSMutableArray array];
+		_allowsDeletingTokens = _allowsCopyingTokens = YES;
 		[self setBorderStyle:UITextBorderStyleRoundedRect];
 		_UISearchGlassView *glass = [[_UISearchGlassView alloc] initWithFrame:CGRectMake(0, 0, 18, 18)];
 		[glass setOpaque:NO];
@@ -65,6 +175,115 @@ __attribute__((visibility("hidden")))
 	return rect;
 }
 
+- (CGFloat)_chipsWidth
+{
+	CGFloat width = 0;
+	for (UILabel *chip in _chips)
+		width += [chip bounds].size.width + 4;
+	return width;
+}
+
+- (CGRect)textRectForBounds:(CGRect)bounds
+{
+	CGRect rect = [super textRectForBounds:bounds];
+	CGFloat width = [self _chipsWidth];
+	rect.origin.x += width;
+	rect.size.width = MAX(0, rect.size.width - width);
+	return rect;
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	CGFloat x = CGRectGetMaxX([self leftViewRectForBounds:[self bounds]]) + 4;
+	for (UILabel *chip in _chips) {
+		CGSize size = [chip bounds].size;
+		[chip setFrame:CGRectMake(x, floor(([self bounds].size.height - size.height) / 2), size.width, size.height)];
+		x += size.width + 4;
+	}
+}
+
+- (void)_rebuildChips
+{
+	[_chips makeObjectsPerformSelector:@selector(removeFromSuperview)];
+	[_chips removeAllObjects];
+	for (UISearchToken *token in _tokens) {
+		UILabel *chip = [[UILabel alloc] initWithFrame:CGRectZero];
+		[chip setText:token->_text];
+		[chip setTextColor:[UIColor whiteColor]];
+		[chip setTextAlignment:NSTextAlignmentCenter];
+		[chip setBackgroundColor:[self tokenBackgroundColor]];
+		CGSize size = [chip sizeThatFits:CGSizeMake(200, 24)];
+		[chip setFrame:CGRectMake(0, 0, size.width + 12, MAX(size.height, 22))];
+		[self addSubview:chip];
+		[_chips addObject:chip];
+	}
+	[self setNeedsLayout];
+	[self setNeedsDisplay];
+}
+
+- (NSArray<UISearchToken *> *)tokens { return [_tokens copy]; }
+
+- (void)setTokens:(NSArray<UISearchToken *> *)tokens
+{
+	[_tokens setArray:tokens];
+	[self _rebuildChips];
+}
+
+- (void)insertToken:(UISearchToken *)token atIndex:(NSInteger)index
+{
+	[_tokens insertObject:token atIndex:index];
+	[self _rebuildChips];
+}
+
+- (void)removeTokenAtIndex:(NSInteger)index
+{
+	[_tokens removeObjectAtIndex:index];
+	[self _rebuildChips];
+}
+
+- (UITextPosition *)positionOfTokenAtIndex:(NSInteger)index { return [self beginningOfDocument]; }
+
+- (NSArray<UISearchToken *> *)tokensInRange:(UITextRange *)range
+{
+	return [self comparePosition:[range start] toPosition:[self beginningOfDocument]] == NSOrderedSame
+		       && ![range isEmpty] ? [self tokens] : @[];
+}
+
+- (UITextRange *)textualRange
+{
+	return [self textRangeFromPosition:[self beginningOfDocument] toPosition:[self endOfDocument]];
+}
+
+- (void)replaceTextualPortionOfRange:(UITextRange *)range withToken:(UISearchToken *)token atIndex:(NSUInteger)index
+{
+	[self replaceRange:range withText:@""];
+	[self insertToken:token atIndex:index];
+}
+
+/* Deleting backward at the start of the text removes the last token. */
+- (void)deleteBackward
+{
+	UITextRange *selected = [self selectedTextRange];
+	if (_allowsDeletingTokens && [_tokens count] > 0 && [selected isEmpty]
+	    && [self comparePosition:[selected start] toPosition:[self beginningOfDocument]] == NSOrderedSame) {
+		[self removeTokenAtIndex:[_tokens count] - 1];
+		return;
+	}
+	[super deleteBackward];
+}
+
+- (UIColor *)tokenBackgroundColor
+{
+	return _tokenBackgroundColor ?: [UIColor colorWithRed:0 green:0.48 blue:1 alpha:1];
+}
+
+- (void)setTokenBackgroundColor:(UIColor *)color
+{
+	_tokenBackgroundColor = color;
+	[self _rebuildChips];
+}
+
 @end
 
 @interface UISearchBar () <UITextFieldDelegate>
@@ -74,6 +293,11 @@ __attribute__((visibility("hidden")))
 	UISearchTextField *_field;
 	UIButton *_cancel;
 	BOOL _showsCancelButton;
+	UIButton *_bookmark, *_results;
+	UILabel *_prompt;
+	UISegmentedControl *_scope;
+	NSMutableDictionary *_images;
+	UITextInputAssistantItem *_assistant;
 }
 
 - (void)_searchBarInit
@@ -83,6 +307,8 @@ __attribute__((visibility("hidden")))
 	[_field addTarget:self action:@selector(_fieldChanged) forControlEvents:UIControlEventEditingChanged];
 	[self addSubview:_field];
 	[self setOpaque:NO];
+	_images = [NSMutableDictionary dictionary];
+	_enabled = YES;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -96,20 +322,228 @@ __attribute__((visibility("hidden")))
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _searchBarInit];
+	if (self != nil)
+		UINibDecodeSearchBar(self, coder);
 	return self;
 }
 
-- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, 54); }
-- (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(size.width, 54); }
+- (BOOL)_hasScopeBar { return _showsScopeBar && [_scopeButtonTitles count] >= 2; }
+
+- (CGFloat)_height
+{
+	return 54 + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
+}
+
+- (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, [self _height]); }
+- (CGSize)sizeThatFits:(CGSize)size { return CGSizeMake(size.width, [self _height]); }
 
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
 	CGSize size = [self bounds].size;
-	CGFloat cancel = _showsCancelButton ? 68 : 0;
-	[_field setFrame:CGRectMake(8, floor((size.height - 34) / 2), MAX(0, size.width - 16 - cancel), 34)];
-	[_cancel setFrame:CGRectMake(size.width - cancel - 4, floor((size.height - 34) / 2), cancel, 34)];
+	CGFloat top = _prompt == nil || [_prompt isHidden] ? 0 : 20;
+	[_prompt setFrame:CGRectMake(8, 2, size.width - 16, 18)];
+	CGFloat right = size.width - 8;
+	if (_showsCancelButton) {
+		right -= 68;
+		[_cancel setFrame:CGRectMake(right + 4, top + 10, 68, 34)];
+	}
+	for (UIButton *button in @[ _results ?: (id)[NSNull null], _bookmark ?: (id)[NSNull null] ]) {
+		if (![button isKindOfClass:[UIButton class]] || [button isHidden])
+			continue;
+		right -= 34;
+		[button setFrame:CGRectMake(right + 2, top + 10, 32, 34)];
+	}
+	[_field setFrame:CGRectMake(8, top + 10, MAX(0, right - 8), 34)];
+	[_scope setFrame:CGRectMake(8, top + 54, size.width - 16, 30)];
 }
+
+- (void)drawRect:(CGRect)rect
+{
+	[_backgroundImage drawInRect:[self bounds]];
+}
+
+- (void)setBackgroundImage:(UIImage *)image { _backgroundImage = image; [self setNeedsDisplay]; }
+
+- (NSString *)prompt { return [_prompt text]; }
+
+- (void)setPrompt:(NSString *)prompt
+{
+	if (_prompt == nil) {
+		_prompt = [[UILabel alloc] initWithFrame:CGRectZero];
+		[_prompt setTextAlignment:NSTextAlignmentCenter];
+		[self addSubview:_prompt];
+	}
+	[_prompt setText:prompt];
+	[_prompt setHidden:prompt == nil];
+	[self invalidateIntrinsicContentSize];
+	[self setNeedsLayout];
+}
+
+- (UIButton *)_extraButton:(NSString *)title action:(SEL)action
+{
+	UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+	[button setTitle:title forState:UIControlStateNormal];
+	[button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[self addSubview:button];
+	return button;
+}
+
+- (void)setShowsBookmarkButton:(BOOL)shows
+{
+	_showsBookmarkButton = shows;
+	if (shows && _bookmark == nil)
+		_bookmark = [self _extraButton:@"B" action:@selector(_bookmarked)];
+	[_bookmark setHidden:!shows];
+	[self setNeedsLayout];
+}
+
+- (void)setShowsSearchResultsButton:(BOOL)shows
+{
+	_showsSearchResultsButton = shows;
+	if (shows && _results == nil)
+		_results = [self _extraButton:@"R" action:@selector(_resultsList)];
+	[_results setHidden:!shows];
+	[self setNeedsLayout];
+}
+
+- (void)setSearchResultsButtonSelected:(BOOL)selected
+{
+	_searchResultsButtonSelected = selected;
+	[_results setSelected:selected];
+}
+
+- (void)_bookmarked
+{
+	if ([_delegate respondsToSelector:@selector(searchBarBookmarkButtonClicked:)])
+		[_delegate searchBarBookmarkButtonClicked:self];
+}
+
+- (void)_resultsList
+{
+	if ([_delegate respondsToSelector:@selector(searchBarResultsListButtonClicked:)])
+		[_delegate searchBarResultsListButtonClicked:self];
+}
+
+- (void)_updateScopeBar
+{
+	[_scope removeFromSuperview];
+	_scope = nil;
+	if ([self _hasScopeBar]) {
+		_scope = [[UISegmentedControl alloc] initWithItems:_scopeButtonTitles];
+		[_scope setSelectedSegmentIndex:_selectedScopeButtonIndex];
+		[_scope addTarget:self action:@selector(_scopeChanged) forControlEvents:UIControlEventValueChanged];
+		[self addSubview:_scope];
+	}
+	[self invalidateIntrinsicContentSize];
+	[self setNeedsLayout];
+}
+
+- (void)setScopeButtonTitles:(NSArray<NSString *> *)titles
+{
+	_scopeButtonTitles = [titles copy];
+	[self _updateScopeBar];
+}
+
+- (void)setShowsScopeBar:(BOOL)shows
+{
+	_showsScopeBar = shows;
+	[self _updateScopeBar];
+}
+
+- (void)setShowsScopeBar:(BOOL)shows animated:(BOOL)animated { [self setShowsScopeBar:shows]; }
+
+- (void)setSelectedScopeButtonIndex:(NSInteger)index
+{
+	if (index < 0 || index >= (NSInteger)[_scopeButtonTitles count])
+		return;
+	_selectedScopeButtonIndex = index;
+	[_scope setSelectedSegmentIndex:index];
+}
+
+- (void)_scopeChanged
+{
+	_selectedScopeButtonIndex = [_scope selectedSegmentIndex];
+	if ([_delegate respondsToSelector:@selector(searchBar:selectedScopeButtonIndexDidChange:)])
+		[_delegate searchBar:self selectedScopeButtonIndexDidChange:_selectedScopeButtonIndex];
+}
+
+- (void)setEnabled:(BOOL)enabled
+{
+	_enabled = enabled;
+	[_field setEnabled:enabled];
+	[_scope setEnabled:enabled];
+}
+
+- (UIView *)inputAccessoryView { return [_field inputAccessoryView]; }
+- (void)setInputAccessoryView:(UIView *)view { [_field setInputAccessoryView:view]; }
+- (UITextInputAssistantItem *)inputAssistantItem { return [_field inputAssistantItem]; }
+
+#pragma mark - Appearance images, stored by their key
+
+- (void)_setValue:(id)value forKey:(NSString *)key
+{
+	if (value != nil)
+		_images[key] = value;
+	else
+		[_images removeObjectForKey:key];
+}
+
+#define KEY(name, a, b) [NSString stringWithFormat:@name "%ld/%ld", (long)(a), (long)(b)]
+
+- (void)setBackgroundImage:(UIImage *)image forBarPosition:(NSInteger)position barMetrics:(NSInteger)metrics
+{
+	[self _setValue:image forKey:KEY("background", position, metrics)];
+	[self setBackgroundImage:image];
+}
+- (UIImage *)backgroundImageForBarPosition:(NSInteger)position barMetrics:(NSInteger)metrics
+{
+	return _images[KEY("background", position, metrics)];
+}
+- (void)setSearchFieldBackgroundImage:(UIImage *)image forState:(UIControlState)state
+{
+	[self _setValue:image forKey:KEY("field", state, 0)];
+	if (state == UIControlStateNormal) {
+		[_field setBorderStyle:image != nil ? UITextBorderStyleNone : UITextBorderStyleRoundedRect];
+		[_field setBackground:image];
+	}
+}
+- (UIImage *)searchFieldBackgroundImageForState:(UIControlState)state { return _images[KEY("field", state, 0)]; }
+- (void)setImage:(UIImage *)image forSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state
+{
+	[self _setValue:image forKey:KEY("icon", icon, state)];
+}
+- (UIImage *)imageForSearchBarIcon:(UISearchBarIcon)icon state:(UIControlState)state { return _images[KEY("icon", icon, state)]; }
+- (void)setScopeBarButtonBackgroundImage:(UIImage *)image forState:(UIControlState)state
+{
+	[self _setValue:image forKey:KEY("scope", state, 0)];
+}
+- (UIImage *)scopeBarButtonBackgroundImageForState:(UIControlState)state { return _images[KEY("scope", state, 0)]; }
+- (void)setScopeBarButtonDividerImage:(UIImage *)image forLeftSegmentState:(UIControlState)left
+		    rightSegmentState:(UIControlState)right
+{
+	[self _setValue:image forKey:KEY("divider", left, right)];
+}
+- (UIImage *)scopeBarButtonDividerImageForLeftSegmentState:(UIControlState)left rightSegmentState:(UIControlState)right
+{
+	return _images[KEY("divider", left, right)];
+}
+- (void)setScopeBarButtonTitleTextAttributes:(NSDictionary *)attributes forState:(UIControlState)state
+{
+	[self _setValue:attributes forKey:KEY("title", state, 0)];
+}
+- (NSDictionary *)scopeBarButtonTitleTextAttributesForState:(UIControlState)state { return _images[KEY("title", state, 0)]; }
+- (void)setPositionAdjustment:(UIOffset)adjustment forSearchBarIcon:(UISearchBarIcon)icon
+{
+	_images[KEY("offset", icon, 0)] = [NSValue valueWithSize:NSMakeSize(adjustment.horizontal, adjustment.vertical)];
+}
+- (UIOffset)positionAdjustmentForSearchBarIcon:(UISearchBarIcon)icon
+{
+	NSSize size = [_images[KEY("offset", icon, 0)] sizeValue];
+	return UIOffsetMake(size.width, size.height);
+}
+
+#undef KEY
 
 - (UISearchTextField *)searchTextField { return _field; }
 - (NSString *)text { return [_field text]; }

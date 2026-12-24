@@ -49,7 +49,9 @@ static const CGFloat tabBarHeight = 49;
 - (CGRect)_contentFrame
 {
 	CGRect frame = [[self view] bounds];
-	frame.size.height = MAX(frame.size.height - tabBarHeight, 0);
+	CGFloat used = [[self tabBar] isHidden] ? 0 : tabBarHeight;
+	used += [[[self bottomAccessory] contentView] frame].size.height;
+	frame.size.height = MAX(frame.size.height - used, 0);
 	return frame;
 }
 
@@ -128,6 +130,8 @@ static const CGFloat tabBarHeight = 49;
 {
 	[super viewDidLoad];
 	[[self view] addSubview:[self tabBar]];
+	if ([self bottomAccessory] != nil)
+		[[self view] addSubview:[[self bottomAccessory] contentView]];
 	if (_selected != nil) {
 		UIView *view = [_selected view];
 		[view setFrame:[self _contentFrame]];
@@ -140,6 +144,11 @@ static const CGFloat tabBarHeight = 49;
 	[super viewDidLayoutSubviews];
 	CGRect bounds = [[self view] bounds];
 	[[self tabBar] setFrame:CGRectMake(0, bounds.size.height - tabBarHeight, bounds.size.width, tabBarHeight)];
+	/* The accessory sits on the tab bar, or at the bottom when it is hidden. */
+	UIView *accessory = [[self bottomAccessory] contentView];
+	CGFloat height = [accessory frame].size.height;
+	[accessory setFrame:CGRectMake(0, bounds.size.height - height - ([[self tabBar] isHidden] ? 0 : tabBarHeight),
+	                               bounds.size.width, height)];
 	[[_selected viewIfLoaded] setFrame:[self _contentFrame]];
 }
 
@@ -154,7 +163,15 @@ static const CGFloat tabBarHeight = 49;
 			[tabBar setSelectedItem:[_selected tabBarItem]];
 			return;
 		}
+		UITab *tab = [controller tab], *previous = [self selectedTab];
+		if (tab != nil && [delegate respondsToSelector:@selector(tabBarController:shouldSelectTab:)]
+		    && ![delegate tabBarController:self shouldSelectTab:tab]) {
+			[tabBar setSelectedItem:[_selected tabBarItem]];
+			return;
+		}
 		[self _show:controller];
+		if (tab != nil && [delegate respondsToSelector:@selector(tabBarController:didSelectTab:previousTab:)])
+			[delegate tabBarController:self didSelectTab:tab previousTab:previous];
 		if ([delegate respondsToSelector:@selector(tabBarController:didSelectViewController:)])
 			[delegate tabBarController:self didSelectViewController:controller];
 		return;

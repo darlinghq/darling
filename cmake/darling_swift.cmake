@@ -218,13 +218,14 @@ function(_darling_swift_compile name out_var)
 	endif()
 endfunction()
 
-# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...])
+# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>])
 #
 # Compiles an implementation-detail Swift module that is not shipped as a dylib: no library evolution, no autolink
 # entries. Sets <Module>_OBJECT in the caller's scope to the object file, to pass to add_darling_swift_library(OBJECTS),
-# and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}.
+# and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}, or into its MODULE_SUBDIR for a module that the
+# other builds must not see (their canImport() would find it).
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "" "" "SOURCES;FLAGS;MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -240,13 +241,18 @@ function(add_darling_swift_object module)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
 		set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
 		file(MAKE_DIRECTORY "${module_dir}")
+		set(output_dir "${module_dir}")
+		if (SWIFTOBJ_MODULE_SUBDIR)
+			set(output_dir "${DARLING_SWIFT_MODULE_DIR}/${SWIFTOBJ_MODULE_SUBDIR}/${arch}")
+			file(MAKE_DIRECTORY "${output_dir}")
+		endif()
 		set(module_deps)
 		foreach(dep IN LISTS SWIFTOBJ_MODULES)
 			list(APPEND module_deps "${module_dir}/${dep}.swiftmodule")
 		endforeach()
 		_darling_swift_compile("${module}.${arch}" objects_${arch}
 			OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${module}.${arch}.swift.o"
-			MODULE "${module_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
+			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
