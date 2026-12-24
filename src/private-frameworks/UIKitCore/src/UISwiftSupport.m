@@ -32,28 +32,6 @@
 
 @end
 
-@implementation UIView (UIViewFocusEnvironment)
-
-- (id<UIFocusEnvironment>)parentFocusEnvironment
-{
-	return (id<UIFocusEnvironment>)self.nextResponder;
-}
-
-@end
-
-@implementation UIViewController (UIViewControllerFocusEnvironment)
-
-- (id<UIFocusEnvironment>)parentFocusEnvironment
-{
-	id next = self.nextResponder;
-	return [next conformsToProtocol:@protocol(UIFocusEnvironment)] ? next : nil;
-}
-
-@end
-
-@implementation UIFocusSystem
-@end
-
 @implementation UIView (UIViewPopoverSourceItem)
 
 - (CGRect)frameInView:(UIView *)referenceView
