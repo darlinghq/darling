@@ -50,9 +50,10 @@ size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel,
 // only (guest probes G-XM70 and G-XM74).
 // The caller's function is called once per phase, in order, and its weights are used as they are: they are not
 // normalised. In fixed point, though, the weights of a phase are made to add up to 1.
-vImage_Error vImageNewResamplingFilterForFunctionUsingBuffer(ResamplingFilter filter, float scale,
+vImage_Error vImageNewResamplingFilterForFunctionUsingBuffer(ResamplingFilter buffer, float scale,
                                                             vImageResamplingKernel function, float kernelWidth,
                                                             void *userData, vImage_Flags flags) {
+    struct vImageResamplingFilter *filter = buffer;
     if (!filter)
         return kvImageNullPointerArgument;
     const float radius = function ? kernelWidth : default_radius(flags);
@@ -96,7 +97,7 @@ void vImageDestroyResamplingFilter(ResamplingFilter filter) {
 
 vImagePixelCount vImageGetResamplingFilterExtent(ResamplingFilter filter, vImage_Flags flags) {
     (void)flags;
-    return filter ? filter->kernel.count / 2 : 0;
+    return filter ? ((const struct vImageResamplingFilter *)filter)->kernel.count / 2 : 0;
 }
 
 // count positions from `origin`, a place in the source in pixels. Before and after the source every position reads
@@ -123,8 +124,8 @@ static void line_positions(const Kernel *kernel, double origin, double inverse, 
 
 // Shears lines of `length` pixels into dest. See shear() for the rules.
 static vImage_Error shear_lines(Lines from, size_t length, size_t firstPixel, const vImage_Buffer *dest,
-                                double translate, double slope, ResamplingFilter filter, const void *background,
-                                vImage_Flags flags, PixelFormat format, bool vertical) {
+                                double translate, double slope, const struct vImageResamplingFilter *filter,
+                                const void *background, vImage_Flags flags, PixelFormat format, bool vertical) {
     static const uint8_t clear[16];
     const size_t lines = vertical ? dest->width : dest->height, count = vertical ? dest->height : dest->width;
     int64_t *position = count > SIZE_MAX / sizeof(*position) ? NULL : malloc(count * sizeof(*position));
