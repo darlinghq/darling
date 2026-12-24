@@ -218,6 +218,7 @@ static const char *system_heap_name(const char *name)
 #include "cfm_pkg4_aliases.inc"
 #include "cfm_pkg5_aliases.inc"
 #include "cfm_pkg6_aliases.inc"
+#include "cfm_pkg7_aliases.inc"
 	};
 	unsigned i;
 

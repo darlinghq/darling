@@ -363,8 +363,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_no_such_drive)
 	return NULL;
 }
 
-/* SetTagBuffer, DMRegisterNotifyProc: there are no tagged disks, and the display configuration does not change, so there is nothing to do and no
-   procedure to call */
+/* SetTagBuffer: there are no tagged disks, so there is nothing to do */
 CFM_TOOLBOX_ROUTINE(cfm_tb_no_error)
 {
 	(void)env; (void)args;
