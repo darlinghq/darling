@@ -315,6 +315,9 @@ add_test(NAME launchctl_loopback
 add_test(NAME webkit_runner_wire
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/wire-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+add_test(NAME webkit_runner_input_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/input-wire-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)

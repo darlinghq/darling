@@ -19,6 +19,7 @@
 
 #import "WKRRemoteView.h"
 #import "WKRClient.h"
+#import "WKRInput.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -374,6 +375,9 @@ static void writeString(WKRWriter *w, NSString *string)
 {
     WKRReader *r = &message->body;
     WKRChannel *channel = WKRClientCurrentChannel();
+    if (WKRInputHandleMessage(self, message)) {
+        return;
+    }
     switch (message->msgID) {
     case WKR_MSG_SURFACE:
         [self _handleSurface:message];

@@ -4,6 +4,7 @@
 #import "WebViewInternal.h"
 #import "WKStubForwarding.h"
 #import "proxy/WKRRemoteView.h"
+#import "proxy/WKRInput.h"
 
 NSString *WebElementImageKey = @"WebElementImage";
 NSString *WebElementImageURLKey = @"WebElementImageURL";
@@ -399,6 +400,14 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     [[self webViewState]->remote hostViewGeometryDidChange];
+    WKRInputViewDidMoveToWindow(self);
+}
+
+#pragma mark - Input hooks (proxy/WKRInput.m has the event, text input and drag methods)
+
+// Not -_remoteView, which creates the view object.
+- (WKRRemoteView *)_inputRemoteView {
+    return [self webViewState]->remote;
 }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS

@@ -18,6 +18,7 @@
 */
 
 #import "WKRHostedView.h"
+#import "WKRHostedView+Input.h"
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #include <math.h>
@@ -230,6 +231,9 @@ static void writeString(WKRWriter *w, NSString *string)
 - (void)handleMessage:(WKRMessage *)message
 {
     WKRReader *r = &message->body;
+    if ([self handleInputMessage:message]) {
+        return;
+    }
     switch (message->msgID) {
     case WKR_MSG_VIEW_RESIZE: {
         double width = WKRReadF64(r);
@@ -304,14 +308,17 @@ static void writeString(WKRWriter *w, NSString *string)
         }
         break;
     }
-    case WKR_MSG_VIEW_STATE:
-        // visibility and key state: WP-D
-        break;
     default:
         WKRChannelReplyStatus(_channel, message, WKR_STATUS_UNSUPPORTED);
         break;
     }
 }
+
+#pragma mark - Input (WKRHostedView+Input.m)
+
+- (WebView *)inputWebView { return _webView; }
+- (WKRChannel *)inputChannel { return _channel; }
+- (uint32_t)inputViewID { return _viewID; }
 
 #pragma mark - Frame load delegate
 

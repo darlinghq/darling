@@ -205,6 +205,8 @@ add_framework(WebKit
         src/WKWindowFeatures.m
         src/proxy/WKRClient.m
         src/proxy/WKRRemoteView.m
+        src/proxy/WKRInput.m
+        RunnerProtocol/WKRInputWire.c
         RunnerProtocol/WKRChannel.c
         RunnerProtocol/WKRWire.c
 

@@ -170,8 +170,46 @@ enum {
 
 	// runner -> client (sync) policy and UI delegate questions: WP-B / WP-C, 0x575203xx.
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,
-	// input, focus, cursor, IME: WP-D, 0x575204xx.
+	// --- input, focus, cursor, IME (0x575204xx), WP-D ---------------------------------------
+	// Points are in the view, top left origin. Modifiers are NSEventModifierFlags, types are
+	// NSEventType values, timestamps are those of the client's NSEvent. The fields of the input
+	// events are listed by the structures of WKRInputWire.h.
 	WKR_MSG_INPUT_FIRST = WKR_MSG_BASE + 0x400,
+	// client -> runner: WKRMouseInput.
+	WKR_MSG_INPUT_MOUSE = WKR_MSG_BASE + 0x401,
+	// client -> runner: WKRScrollInput.
+	WKR_MSG_INPUT_SCROLL = WKR_MSG_BASE + 0x402,
+	// client -> runner: WKRKeyInput (key down, key up and flags changed).
+	WKR_MSG_INPUT_KEY = WKR_MSG_BASE + 0x403,
+	// client -> runner. Body: u32 focused (the proxy view is the first responder).
+	WKR_MSG_INPUT_FOCUS = WKR_MSG_BASE + 0x404,
+	// client -> runner: input method composition. Body: string, u32 selected location, u32
+	// selected length, u32 replacement location, u32 replacement length (WKR_NOT_FOUND: none).
+	WKR_MSG_INPUT_MARKED_TEXT = WKR_MSG_BASE + 0x405,
+	// client -> runner. Body: string, u32 replacement location, u32 replacement length.
+	WKR_MSG_INPUT_INSERT_TEXT = WKR_MSG_BASE + 0x406,
+	WKR_MSG_INPUT_UNMARK_TEXT = WKR_MSG_BASE + 0x407,
+	// client -> runner (sync). Body: u32 location, u32 length. Reply fields: rect (of the first
+	// line of the range, in the view), u32 actual location, u32 actual length.
+	WKR_MSG_INPUT_TEXT_RECT = WKR_MSG_BASE + 0x408,
+	// client -> runner: an editing action. Body: string selector name (copy:, paste:, ...).
+	WKR_MSG_INPUT_COMMAND = WKR_MSG_BASE + 0x409,
+	// client -> runner: an item of a context menu was chosen. Body: u32 menu ID, u32 item ID.
+	WKR_MSG_INPUT_MENU_CHOICE = WKR_MSG_BASE + 0x40A,
+	// client -> runner: something was dropped on the view. Body: f64 x, f64 y, u32 modifiers,
+	// u32 file count, that many strings (paths), string URL, string text.
+	WKR_MSG_INPUT_DROP = WKR_MSG_BASE + 0x40B,
+
+	// runner -> client. Body: u32 kind (WKR_CURSOR_*); for WKR_CURSOR_IMAGE then blob image
+	// (TIFF), f64 hot spot x, f64 hot spot y.
+	WKR_MSG_INPUT_CURSOR = WKR_MSG_BASE + 0x421,
+	// runner -> client. Body: string tool tip (null: none).
+	WKR_MSG_INPUT_TOOLTIP = WKR_MSG_BASE + 0x422,
+	// runner -> client. Body: u32 menu ID, then a menu: u32 item count, per item u32 item ID,
+	// u32 flags (WKR_MENU_*), string title, menu (the submenu; count 0 if none).
+	WKR_MSG_INPUT_CONTEXT_MENU = WKR_MSG_BASE + 0x423,
+	// runner -> client: keyboard focus left the page. Body: u32 backwards.
+	WKR_MSG_INPUT_FOCUS_OUT = WKR_MSG_BASE + 0x424,
 	// JavaScript, script objects, DOM handles: WP-E, 0x575205xx.
 	WKR_MSG_SCRIPT_FIRST = WKR_MSG_BASE + 0x500,
 	// preferences, cookies, data stores: WP-B / WP-C, 0x575206xx.
@@ -203,5 +241,31 @@ enum {
 };
 
 #define WKR_MAIN_FRAME_ID 1u
+
+// "no range" in the text input messages
+#define WKR_NOT_FOUND 0xFFFFFFFFu
+
+// WKR_MSG_INPUT_CURSOR kind
+enum {
+	WKR_CURSOR_ARROW = 0,
+	WKR_CURSOR_IBEAM,
+	WKR_CURSOR_POINTING_HAND,
+	WKR_CURSOR_CROSSHAIR,
+	WKR_CURSOR_OPEN_HAND,
+	WKR_CURSOR_CLOSED_HAND,
+	WKR_CURSOR_RESIZE_LEFT,
+	WKR_CURSOR_RESIZE_RIGHT,
+	WKR_CURSOR_RESIZE_UP,
+	WKR_CURSOR_RESIZE_DOWN,
+	WKR_CURSOR_RESIZE_LEFT_RIGHT,
+	WKR_CURSOR_RESIZE_UP_DOWN,
+	WKR_CURSOR_IMAGE = 0x100
+};
+
+// flags of a context menu item
+#define WKR_MENU_SEPARATOR 0x1u
+#define WKR_MENU_ENABLED 0x2u
+#define WKR_MENU_CHECKED 0x4u
+#define WKR_MENU_MIXED 0x8u
 
 #endif
