@@ -20,6 +20,12 @@
 	NSIndexSet *first = [NSIndexSet indexSetWithIndex:0];
 	CHECK([board containsPasteboardTypes:board.itemProviders.firstObject.registeredTypeIdentifiers inItemSet:first]);
 	CHECK(![board containsPasteboardTypes:@[@"public.jpeg"] inItemSet:first]);
+	/* The provider loads its data asynchronously; the pasteboard reports the
+	 * item before that and holds the data afterwards. */
+	NSString *colorType = board.itemProviders.firstObject.registeredTypeIdentifiers.firstObject;
+	for (int i = 0; i < 500 && [[board dataForPasteboardType:colorType inItemSet:first] count] == 0; i++)
+		[[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+	CHECK(board.numberOfItems == 1 && [[board dataForPasteboardType:colorType inItemSet:first] count] == 1);
 	board.itemProviders = @[];
 	CHECK(board.numberOfItems == 0);
 

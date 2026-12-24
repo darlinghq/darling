@@ -21,12 +21,15 @@
 
 static const void *const providersKey = &providersKey;
 static const void *const countKey = &countKey;
+static const void *const pendingKey = &pendingKey;
 
 @implementation UIPasteboard (UIKitItemProviders)
 
-/* The representations are written once every one of them has loaded: at once
- * when the providers answer synchronously.  A later change of the pasteboard
- * wins over a slow provider. */
+/* The representations are written once every one of them has loaded; item
+ * providers report their data asynchronously, so that is later.  Until then
+ * the pasteboard holds one item per provider with the provider's types (see
+ * -_pendingItemTypes).  A later change of the pasteboard wins over a slow
+ * provider. */
 - (void)setItemProviders:(NSArray<NSItemProvider *> *)itemProviders localOnly:(BOOL)localOnly
           expirationDate:(NSDate *)expirationDate
 {
@@ -37,9 +40,11 @@ static const void *const countKey = &countKey;
 	objc_setAssociatedObject(self, countKey, @(start), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	NSMutableArray<NSMutableDictionary *> *items = [NSMutableArray array];
 	dispatch_group_t group = dispatch_group_create();
+	objc_setAssociatedObject(self, pendingKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	void (^write)(void) = ^{
 		if ([self changeCount] != start)
 			return;
+		objc_setAssociatedObject(self, pendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 		NSDictionary *options = expirationDate != nil
 			? @{UIPasteboardOptionExpirationDate: expirationDate, UIPasteboardOptionLocalOnly: @(localOnly)}
 			: @{UIPasteboardOptionLocalOnly: @(localOnly)};
@@ -67,6 +72,19 @@ static const void *const countKey = &countKey;
 		dispatch_group_notify(group, dispatch_get_main_queue(), write);
 	else
 		write();
+}
+
+/* The types of the items of providers whose data is still loading, one list
+ * per provider; nil when no such write is pending. */
+- (NSArray<NSArray<NSString *> *> *)_pendingItemTypes
+{
+	if (![objc_getAssociatedObject(self, pendingKey) boolValue] ||
+	    [objc_getAssociatedObject(self, countKey) integerValue] != [self changeCount])
+		return nil;
+	NSMutableArray *types = [NSMutableArray array];
+	for (NSItemProvider *provider in objc_getAssociatedObject(self, providersKey))
+		[types addObject:[provider registeredTypeIdentifiers]];
+	return types;
 }
 
 - (void)setItemProviders:(NSArray<NSItemProvider *> *)itemProviders
