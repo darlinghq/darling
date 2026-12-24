@@ -26,23 +26,14 @@
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIFocus.h>
+#import <UIKit/UIPresentationAdditions.h>
+#import <UIKit/UIViewConfigurationState.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 /* The class Swift's NSDiffableDataSourceSnapshot bridges to. */
 typedef NSDiffableDataSourceSnapshot NSDiffableDataSourceSnapshotReference;
 
-
-/* The Objective-C forms of the Swift configuration states. */
-__attribute__((visibility("default")))
-@interface UICellConfigurationState : NSObject
-@property (nullable, nonatomic, strong) id darlingValue;
-@end
-
-__attribute__((visibility("default")))
-@interface UIViewConfigurationState : NSObject
-@property (nullable, nonatomic, strong) id darlingValue;
-@end
 
 /* The Objective-C form of NSDiffableDataSourceSectionSnapshot. */
 __attribute__((visibility("default")))
@@ -70,25 +61,6 @@ typedef NS_ENUM(NSInteger, UIBarMinimizationRestorationBehavior) {
 	UIBarMinimizationRestorationBehaviorAutomatic = 0,
 	UIBarMinimizationRestorationBehaviorAtScrollEdge,
 };
-
-@protocol UIPopoverPresentationControllerSourceItem <NSObject>
-- (CGRect)frameInView:(UIView *)referenceView;
-@end
-
-@interface UIView (UIViewPopoverSourceItem) <UIPopoverPresentationControllerSourceItem>
-@end
-
-@interface UIBarButtonItem (UIBarButtonItemPopoverSourceItem) <UIPopoverPresentationControllerSourceItem>
-@end
-
-@protocol UISheetPresentationControllerDetentResolutionContext <NSObject>
-@property (nonatomic, readonly) UITraitCollection *containerTraitCollection;
-@property (nonatomic, readonly) CGFloat maximumDetentValue;
-@end
-
-@interface UISheetPresentationControllerDetent (UIResolution)
-- (CGFloat)resolvedValueInContext:(id<UISheetPresentationControllerDetentResolutionContext>)context;
-@end
 
 @interface UIPointerStyle (UIPointerStyleSwift)
 + (instancetype)styleWithDarlingEffect:(nullable id)effect shape:(nullable id)shape;

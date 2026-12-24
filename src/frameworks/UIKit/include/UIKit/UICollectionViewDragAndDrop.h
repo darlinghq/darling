@@ -22,18 +22,12 @@
 #import <UIKit/UIDropInteraction.h>
 #import <UIKit/UIDragDropSession.h>
 #import <UIKit/UIDragItem.h>
+#import <UIKit/UIDragInteraction.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class UIDragPreviewParameters, UIDragPreviewTarget, UITableViewCell, UICollectionViewCell;
 
-#ifndef UIKIT_UIDRAGANIMATING_DEFINED
-#define UIKIT_UIDRAGANIMATING_DEFINED
-@protocol UIDragAnimating <NSObject>
-- (void)addAnimations:(void (^)(void))animations;
-- (void)addCompletion:(void (^)(NSInteger finalPosition))completion; /* UIViewAnimatingPosition */
-@end
-#endif
 typedef NS_ENUM(NSInteger, UICollectionViewDropIntent) {
 	UICollectionViewDropIntentUnspecified,
 	UICollectionViewDropIntentInsertAtDestinationIndexPath,
