@@ -190,3 +190,53 @@ through the functions `eglGetProcAddress` gives. The ARM64 code calls them
 through pointers, so each function is called by the description of the
 function it was asked for by name, and a string it returns in host memory the
 guest cannot see reaches the guest as a copy.
+
+## Direct guest memory
+
+Guest addresses are host addresses, and each guest mapping carries its guest
+protections on the host (a page the guest may only execute is also readable,
+because instructions are fetched as data). So translated loads and stores go
+to host memory directly: the backend sets Dynarmic's `fastmem_pointer` to 0
+over the 47-bit x86-64 user address space. An access the host refuses
+(unmapped, protected, non-canonical or tagged) faults in translated code.
+Dynarmic's fault handler then makes that access call the VM callbacks, which
+check the guest mapping and report the guest fault, and retranslates the
+block so the access always calls back from then on. This also covers a load
+or store that races with an unmap or protection change in another thread: it
+either completes before the change or faults after it, as on hardware.
+Instruction fetches, exclusive accesses and atomics still use the callbacks.
+
+The loader installs its host `SIGSEGV` and `SIGBUS` handlers before the first
+CPU exists and keeps them. Dynarmic's handler runs first and passes on every
+signal that is not a fault in translated code. The guest's actions for these
+two signals stay in the loader, and the host never blocks them, because the
+kernel kills a thread that faults while the signal is blocked.
+
+Set `DARLING_ARM64_DIRECT_MEMORY=0` in a program's environment to send every
+access through the callbacks again (the loader reads it once, at start).
+
+The `mldr_dynarmic` CTest covers direct loads and stores, faults on
+inaccessible, read-only, unmapped and tagged addresses, atomics on them,
+unmaps and protection changes racing with another CPU's loop, a `SIGSEGV` sent
+while translated code runs, and instruction cache invalidation across CPUs.
+
+Build the following guests like `dynarmic-hwcaps-guest.c`, as dynamic ARM64
+programs against the ARM64 libSystem, sign them and run them through
+`darling shell`. Each prints `PASS` and exits 0, or exits with the number of
+the first failed check.
+
+- `dynarmic-memory-race-guest.c`: four threads read and write words in 16
+  pages while another thread unmaps, replaces and re-protects them for three
+  seconds. Every refused access must arrive as `SIGSEGV` or `SIGBUS` at an
+  address in those pages, and the handler resumes the thread.
+- `dynarmic-smc-guest.c`: rewrites a function and calls it after
+  `sys_icache_invalidate`, after an `mprotect` from writable to executable,
+  and after another thread rewrote and invalidated it.
+- `dynarmic-exclusive-guest.c`: six threads add to counters with
+  `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
+  around plain increments. The totals must be exact.
+
+`dynarmic-membench-guest.c` times memory-bound code (filling and summing an
+array, copying bytes and measuring a string, a bytecode interpreter). Compare
+a run with `DARLING_ARM64_DIRECT_MEMORY=0` against a default run; the
+checksum line must match.
