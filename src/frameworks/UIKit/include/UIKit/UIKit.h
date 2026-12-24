@@ -144,6 +144,9 @@
 #import <UIKit/UIAccessibilityLocationDescriptor.h>
 #import <UIKit/UIAccessibilityAdditions.h>
 #import <UIKit/UILargeContentViewer.h>
+#import <UIKit/UIStateRestoration.h>
+#import <UIKit/UIUserActivity.h>
+#import <UIKit/UIFocus.h>
 #import <UIKit/UIApplicationShortcutItem.h>
 #import <UIKit/UIUserNotificationSettings.h>
 #import <UIKit/UIApplicationServices.h>
