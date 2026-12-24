@@ -35,6 +35,22 @@ to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
 The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
 operations preserve host mappings.
 
+`dynarmic-process-vm-guest.S` copies guest memory within the process with
+Linux AArch64 `process_vm_readv` and `process_vm_writev`, including a partial
+copy and inaccessible addresses. Expect exit status 61.
+
+`dynarmic-linux-syscalls-guest.c` is a freestanding program that calls Linux
+AArch64 system calls of each kind the backend forwards: extended attributes,
+`statx`, vectored and zero-copy I/O, `pselect6`, `epoll_pwait2`, fcntl locks
+and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
+limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
+memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
+`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
+link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
+sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
+the number of the first failed check otherwise.
+
 ## Dynamic startup
 
 Build Darling's `system_loader` and `libSystem.B.dylib` with
@@ -106,12 +122,24 @@ status 51.
 
 For hardware capabilities, compile `dynarmic-hwcaps-guest.c` for ARM64 and link
 it against the ARM64 libSystem as in the dynamic smoke test. The guest checks
-that Darwin reports baseline FP and NEON without inheriting optional
-instructions from the x86-64 host. Expect status 0.
+that Darwin reports FP, NEON and the optional instructions the translator
+implements (CRC32, the ARMv8.1 atomics, AES, PMULL, SHA1 and SHA256), and none
+that it lacks or that only the x86-64 host has. Expect status 0.
 
 Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
+
+## Files, descriptors and sockets
+
+Compile `dynarmic-file-syscalls-guest.c` for ARM64 with the macOS SDK headers,
+link it against the ARM64 libSystem as in the dynamic smoke test, sign it, and
+run it from a writable directory such as `/tmp`. It creates, renames, links,
+truncates, changes the mode, owner and times of, and removes files and
+directories, makes a FIFO, reads file system statistics, changes directory,
+sleeps, polls, and exchanges data over a bound and accepted UNIX stream socket
+with socket options. Expect `PASS` and status 0. The same source built for
+x86_64 passes too.
 
 ## Mach RPC replies
 
@@ -126,3 +154,89 @@ Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
 commands. The guest submits a GCD job to the global queue, waits on a
 dispatch semaphore, and checks that the callback ran on a worker thread.
 Expect status 50.
+
+## Futex waits and wakes
+
+Compile `dynarmic-futex-guest.c` for ARM64 as a freestanding object, link it
+statically with `ld64` and sign it:
+
+```sh
+clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 \
+  -c tests/mldr/dynarmic-futex-guest.c -o dynarmic-futex-guest.o
+"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0 \
+  -o dynarmic-futex-guest dynarmic-futex-guest.o
+"$adhoc_sign" ./dynarmic-futex-guest
+darling shell "/Volumes/SystemRoot$PWD/dynarmic-futex-guest"
+```
+
+Expect `PASS` and exit status 0. A failing check exits with its number. The
+program checks Linux AArch64 `futex` in the forms Darling's libsystem_kernel
+uses for its thread waits:
+- `FUTEX_WAIT_BITSET` with a changed word, with absolute deadlines on
+  `CLOCK_MONOTONIC` and (with `FUTEX_CLOCK_REALTIME`) `CLOCK_REALTIME`, private
+  and shared, and with a deadline that has passed.
+- `FUTEX_WAKE_BITSET`.
+- The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
+  `FUTEX_CLOCK_REALTIME` on a wake.
+- The relative timeout of `FUTEX_WAIT`.
+
+## Host functions by name
+
+Build `dynarmic-cgl-strings-guest.c` for ARM64 against the macOS SDK with
+`-framework OpenGL`, sign it, and run it in a prefix with host GL. Expect
+`PASS`, or `SKIP` when no CGL context can be made. OpenGL.framework asks the
+host's context for its version, shading language version and extensions
+through the functions `eglGetProcAddress` gives. The ARM64 code calls them
+through pointers, so each function is called by the description of the
+function it was asked for by name, and a string it returns in host memory the
+guest cannot see reaches the guest as a copy.
+
+## Direct guest memory
+
+Guest addresses are host addresses, and each guest mapping carries its guest
+protections on the host (a page the guest may only execute is also readable,
+because instructions are fetched as data). So translated loads and stores go
+to host memory directly: the backend sets Dynarmic's `fastmem_pointer` to 0
+over the 47-bit x86-64 user address space. An access the host refuses
+(unmapped, protected, non-canonical or tagged) faults in translated code.
+Dynarmic's fault handler then makes that access call the VM callbacks, which
+check the guest mapping and report the guest fault, and retranslates the
+block so the access always calls back from then on. This also covers a load
+or store that races with an unmap or protection change in another thread: it
+either completes before the change or faults after it, as on hardware.
+Instruction fetches, exclusive accesses and atomics still use the callbacks.
+
+The loader installs its host `SIGSEGV` and `SIGBUS` handlers before the first
+CPU exists and keeps them. Dynarmic's handler runs first and passes on every
+signal that is not a fault in translated code. The guest's actions for these
+two signals stay in the loader, and the host never blocks them, because the
+kernel kills a thread that faults while the signal is blocked.
+
+Set `DARLING_ARM64_DIRECT_MEMORY=0` in a program's environment to send every
+access through the callbacks again (the loader reads it once, at start).
+
+The `mldr_dynarmic` CTest covers direct loads and stores, faults on
+inaccessible, read-only, unmapped and tagged addresses, atomics on them,
+unmaps and protection changes racing with another CPU's loop, a `SIGSEGV` sent
+while translated code runs, and instruction cache invalidation across CPUs.
+
+Build the following guests like `dynarmic-hwcaps-guest.c`, as dynamic ARM64
+programs against the ARM64 libSystem, sign them and run them through
+`darling shell`. Each prints `PASS` and exits 0, or exits with the number of
+the first failed check.
+
+- `dynarmic-memory-race-guest.c`: four threads read and write words in 16
+  pages while another thread unmaps, replaces and re-protects them for three
+  seconds. Every refused access must arrive as `SIGSEGV` or `SIGBUS` at an
+  address in those pages, and the handler resumes the thread.
+- `dynarmic-smc-guest.c`: rewrites a function and calls it after
+  `sys_icache_invalidate`, after an `mprotect` from writable to executable,
+  and after another thread rewrote and invalidated it.
+- `dynarmic-exclusive-guest.c`: six threads add to counters with
+  `LDXR`/`STXR` and `LDADD`, and take a spinlock (`LDAXR`/`STXR`, `STLR`)
+  around plain increments. The totals must be exact.
+
+`dynarmic-membench-guest.c` times memory-bound code (filling and summing an
+array, copying bytes and measuring a string, a bytecode interpreter). Compare
+a run with `DARLING_ARM64_DIRECT_MEMORY=0` against a default run; the
+checksum line must match.

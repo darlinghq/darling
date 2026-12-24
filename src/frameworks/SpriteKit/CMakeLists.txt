@@ -146,4 +146,5 @@ add_framework(SpriteKit
         system
         objc
         Foundation
+        AppKit
 )

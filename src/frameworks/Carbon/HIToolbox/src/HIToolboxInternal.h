@@ -145,9 +145,21 @@ Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
 void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
+// Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
+Boolean _HIWindowUpdatesThroughEventManager(WindowRef window);
+OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event);
+// Sends a mouse down or up that WaitNextEvent() is about to hand out to its handlers; eventNotHandledErr when the
+// program gets it
+OSStatus _HIWindowOfferMouse(EventRef event);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
+// Whether a key up goes to the handlers of the window that has the keys before WaitNextEvent() hands it out
+Boolean _HIKeyUpIsOfferedToHandlers(void);
+// Whether a mouse event that the program gets from the Event Manager is one for a window that is not classic
+Boolean _HIEventIsForCarbonWindow(EventRef event);
+// Queues the activate event record of a window for WaitNextEvent()
+void _HIPostActivateRecord(WindowRef window, Boolean active);
 
 // Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
 // (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
@@ -170,6 +182,7 @@ CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
 // Takes the strips the windows should have and gives up those they should not; returns whether any
 // window changed.
 bool _HIWindowsUpdateStrips(void);
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own);
 // Whether a visible window has a strip
 bool _HIWindowsAnyStripVisible(void);
 // Calls the block with every visible window that has a strip, and the rectangle of the strip in global coordinates

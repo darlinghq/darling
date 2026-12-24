@@ -172,6 +172,7 @@ short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long s
 short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask);
 void SetSysDirection(short newDirection);
 short IntlScript(void);
+Handle GetIntlResource(short id);
 void KeyScript(short code);
 #endif
 // In the 64-bit CarbonCore as well, although the header of Apple hides them there

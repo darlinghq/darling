@@ -20,7 +20,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include "LSHostOpen.h"
 #include "LSClassic.h"
 #include <errno.h>
 #include <stdio.h>
@@ -471,12 +470,6 @@ static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, L
 
 OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
 {
-	/* Web and mail links are opened by the host desktop, not by an application
-	   in the prefix, so there is none to report. An extension lookup would map
-	   https://x/a.html to a Mac application. */
-	if (_LSIsHostOpenURL(inURL))
-		return kLSApplicationNotFoundErr;
-
 	// A URL with a scheme other than file is opened by the application registered for the scheme.
 	CFStringRef scheme = inURL != NULL ? CFURLCopyScheme(inURL) : NULL;
 

@@ -195,6 +195,7 @@ static struct
 // The pixels of the screen
 struct ScreenPixels
 {
+	CGDirectDisplayID display;  // the main display, whose framebuffer the screen is
 	uint8_t* base;
 	size_t rowBytes;
 	int depth;
@@ -211,6 +212,9 @@ extern uint64_t _CGSDisplayFramebufferWrites(CGDirectDisplayID display);
 
 // (CoreGraphics) the screen's block was written into: what shows it looks at it now, not at its next idle pass
 extern void _CGSDisplayFramebufferTouched(void);
+// (CoreGraphics) shows the block now when the timer of the main run loop that shows it is overdue: a program that works without asking
+// for events does not run that loop
+extern void _CGSDisplayFramebufferPresentDue(void);
 
 // The pixels of the screen. Asking CoreGraphics for them builds the display's mode each time, which costs more than the work that
 // wants them, so the answer is kept for as long as CoreGraphics says nothing changed.
@@ -229,6 +233,7 @@ static bool screenPixels(struct ScreenPixels* s)
 		CGDirectDisplayID display = CGMainDisplayID();
 		struct ScreenPixels* c = &cache.pixels;
 
+		c->display = display;
 		c->base = CGDisplayBaseAddress(display);
 		c->rowBytes = CGDisplayBytesPerRow(display);
 		c->depth = (int) CGDisplayBitsPerPixel(display);
@@ -1095,7 +1100,7 @@ static bool syncDirect(void)
 		return false;
 
 	// asked before the comparison, so that a write made during it counts for the next one
-	uint64_t writes = _CGSDisplayFramebufferWrites(CGMainDisplayID());
+	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
 
 	if (writes && writes == g_screen.comparedWrites)
 		return false;
@@ -1430,15 +1435,17 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 // Each time through the event loop: a screen whose pixels changed under the Window Manager (a new depth, which clears them) is
 // painted again as a whole
-// What the Toolbox drew into the screen's block during a call (the Window Manager's port is the block, and the windows' buffers are
-// painted into it) is not the program's: the block is what the Window Manager left, until the program writes into it.
+// The end of a call of the program. What the Window Manager painted into the screen's block is already accepted (paint,
+// acceptScreen). What else changed there during the call the program drew, through a port whose bit image is the screen (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts"): it goes into the windows that show those pixels, as the program's own writes into
+// the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	struct ScreenPixels s;
-
-	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
+	if (!g_screen.on)
 		return;
-	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
+	syncDirect();
+	// what was drawn is shown even while the program does not come back to its event loop
+	_CGSDisplayFramebufferPresentDue();
 }
 
 // Paints the screen again as a whole when its pixels changed under the Window Manager (another depth, or another block), which clears

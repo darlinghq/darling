@@ -73,6 +73,7 @@ struct classic_launch {
 	   while it is loaded, as from a CODE handle of a Mac, and is not copied), or a copy in a nonrelocatable block at `at` for a resource that is not in the zone */
 	struct classic_code_block { int16_t id; uint32_t at, handle; } *code;
 	size_t ncode, capcode;
+	int preloaded;  /* the resources of the application's file with the resPreload attribute are in the zone (classic_launch.c, preload_resources) */
 	/* GetDiskFragment's file read (classic_fork_read, set by the run loop's launch; NULL where classic_files.c is not linked): classic_run.c hands it
 	   to the CFM front end, whose selector 2 is not served without it */
 	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
