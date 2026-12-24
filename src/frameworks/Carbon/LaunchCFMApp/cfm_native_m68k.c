@@ -76,6 +76,8 @@ void (*classic_glue_import(const char *name))(void)
 
 	if (found == NULL && import_host != NULL && strncmp(name, "PM", 2) == 0)
 		found = cfm_native_find_in_printing((void *)(uintptr_t)import_host, name);
+	if (found == NULL && import_host != NULL)
+		found = cfm_native_find_in_quicktime((void *)(uintptr_t)import_host, name);
 
 	if (found != NULL)
 		return found;

@@ -1,0 +1,1543 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+#import "UIKitScrolling.h"
+#import <QuartzCore/QuartzCore.h>
+#import "UIKitNibCoding.h"
+
+const CGFloat UITableViewAutomaticDimension = -1;
+NSString *const UITableViewIndexSearch = @"{search}";
+NSNotificationName const UITableViewSelectionDidChangeNotification = @"UITableViewSelectionDidChangeNotification";
+
+/* Sizes used where a property is left automatic.  UIKit documents none of
+ * them; these are Darling's choices. */
+static const CGFloat defaultRowHeight = 44;
+static const CGFloat defaultHeaderHeight = 28;
+static const CGFloat groupedSpacing = 18;
+static const CGFloat cellMargin = 16;
+
+@interface UITableView (CellTouches)
+- (BOOL)_cellShouldHighlight:(UITableViewCell *)cell;
+- (void)_cell:(UITableViewCell *)cell highlighted:(BOOL)highlighted;
+- (void)_cellTapped:(UITableViewCell *)cell;
+- (void)_accessoryTapped:(UITableViewCell *)cell;
+@end
+
+static UITableView *tableOf(UIView *view)
+{
+	for (UIView *each = [view superview]; each != nil; each = [each superview])
+		if ([each isKindOfClass:[UITableView class]])
+			return (UITableView *)each;
+	return nil;
+}
+
+#pragma mark - UITableViewCell
+
+@implementation UITableViewCell {
+	NSString *_reuseIdentifier;
+	UITableViewCellStyle _style;
+	UIView *_contentView;
+	UILabel *_textLabel;
+	UILabel *_detailTextLabel;
+	UIImageView *_imageView;
+	UILabel *_accessoryLabel;
+	UIView *_accessoryView;
+	UIView *_backgroundView;
+	UIView *_selectedBackgroundView;
+	CALayer *_separator;
+	UIEdgeInsets _separatorInset;
+	BOOL _hasSeparatorInset;
+	BOOL _tracking;
+}
+
+@synthesize reuseIdentifier = _reuseIdentifier;
+@synthesize selectionStyle = _selectionStyle;
+@synthesize selected = _selected;
+@synthesize highlighted = _highlighted;
+@synthesize accessoryType = _accessoryType;
+@synthesize editingAccessoryType = _editingAccessoryType;
+@synthesize editing = _editing;
+@synthesize indentationLevel = _indentationLevel;
+@synthesize indentationWidth = _indentationWidth;
+
+- (void)_cellInit:(UITableViewCellStyle)style identifier:(NSString *)identifier
+{
+	_style = style;
+	_reuseIdentifier = [identifier copy];
+	_selectionStyle = UITableViewCellSelectionStyleDefault;
+	_indentationWidth = 10;
+	_contentView = [[UIView alloc] initWithFrame:[self bounds]];
+	[self addSubview:_contentView];
+	[self setBackgroundColor:[UIColor whiteColor]];
+}
+
+- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier
+{
+	if ((self = [super initWithFrame:CGRectMake(0, 0, 320, defaultRowHeight)]))
+		[self _cellInit:style identifier:identifier];
+	return self;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+	if ((self = [super initWithFrame:frame]))
+		[self _cellInit:UITableViewCellStyleDefault identifier:nil];
+	return self;
+}
+
+/* An archived cell brings its own content view and the labels of its
+ * style; archives name no style for the default one.  The cell's archived
+ * separator and background views are UIKit's own and are not kept. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		UITableViewCellStyle style = UITableViewCellStyleDefault;
+		if ([coder containsValueForKey:@"UITableViewCellStyle"])
+			style = [coder decodeIntegerForKey:@"UITableViewCellStyle"];
+		[self _cellInit:style identifier:[coder decodeObjectForKey:@"UIReuseIdentifier"]];
+		UIView *content = UINibCellArchivedView(coder, @"UIContentView");
+		if (content != nil && content != _contentView) {
+			[_contentView removeFromSuperview];
+			_contentView = content;
+			if ([content superview] != self)
+				[self addSubview:content];
+		}
+		UIView *label = UINibCellArchivedView(coder, @"UITextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_textLabel = (UILabel *)label;
+		label = UINibCellArchivedView(coder, @"UIDetailTextLabel");
+		if ([label isKindOfClass:[UILabel class]])
+			_detailTextLabel = (UILabel *)label;
+		UIView *image = UINibCellArchivedView(coder, @"UIImageView");
+		if ([image isKindOfClass:[UIImageView class]])
+			_imageView = (UIImageView *)image;
+		UINibDecodeTableViewCell(self, coder);
+	}
+	return self;
+}
+
+- (UIView *)contentView { return _contentView; }
+
+- (UILabel *)textLabel
+{
+	if (_textLabel == nil) {
+		_textLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+		if (_style == UITableViewCellStyleValue2) {
+			[_textLabel setTextAlignment:NSTextAlignmentRight];
+			[_textLabel setFont:[UIFont systemFontOfSize:12]];
+			[_textLabel setTextColor:[self tintColor]];
+		}
+		[_contentView addSubview:_textLabel];
+		[self setNeedsLayout];
+	}
+	return _textLabel;
+}
+
+- (UILabel *)detailTextLabel
+{
+	if (_style == UITableViewCellStyleDefault)
+		return nil;
+	if (_detailTextLabel == nil) {
+		_detailTextLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+		[_detailTextLabel setFont:[UIFont systemFontOfSize:_style == UITableViewCellStyleSubtitle ? 12 : 17]];
+		if (_style != UITableViewCellStyleValue2)
+			[_detailTextLabel setTextColor:[UIColor grayColor]];
+		if (_style == UITableViewCellStyleValue1)
+			[_detailTextLabel setTextAlignment:NSTextAlignmentRight];
+		[_contentView addSubview:_detailTextLabel];
+		[self setNeedsLayout];
+	}
+	return _detailTextLabel;
+}
+
+- (UIImageView *)imageView
+{
+	if (_imageView == nil) {
+		_imageView = [[UIImageView alloc] initWithFrame:CGRectZero];
+		[_contentView addSubview:_imageView];
+		[self setNeedsLayout];
+	}
+	return _imageView;
+}
+
+- (UIView *)backgroundView { return _backgroundView; }
+
+- (void)setBackgroundView:(UIView *)view
+{
+	[_backgroundView removeFromSuperview];
+	_backgroundView = view;
+	if (view != nil)
+		[self insertSubview:view atIndex:0];
+	[self setNeedsLayout];
+}
+
+- (UIView *)selectedBackgroundView { return _selectedBackgroundView; }
+
+- (void)setSelectedBackgroundView:(UIView *)view
+{
+	[_selectedBackgroundView removeFromSuperview];
+	_selectedBackgroundView = view;
+	[self _updateSelectionAppearance];
+}
+
+- (void)_updateSelectionAppearance
+{
+	BOOL marked = (_selected || _highlighted) && _selectionStyle != UITableViewCellSelectionStyleNone;
+	if (marked && _selectedBackgroundView == nil) {
+		_selectedBackgroundView = [[UIView alloc] initWithFrame:[self bounds]];
+		[_selectedBackgroundView setBackgroundColor:[UIColor colorWithWhite:0.82 alpha:1]];
+	}
+	if (marked) {
+		[_selectedBackgroundView setFrame:[self bounds]];
+		[self insertSubview:_selectedBackgroundView belowSubview:_contentView];
+	} else {
+		[_selectedBackgroundView removeFromSuperview];
+	}
+	[_textLabel setHighlighted:marked];
+	[_detailTextLabel setHighlighted:marked];
+}
+
+- (void)setSelected:(BOOL)selected { [self setSelected:selected animated:NO]; }
+- (void)setHighlighted:(BOOL)highlighted { [self setHighlighted:highlighted animated:NO]; }
+
+- (void)setSelected:(BOOL)selected animated:(BOOL)animated
+{
+	_selected = selected;
+	[self _updateSelectionAppearance];
+}
+
+- (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated
+{
+	_highlighted = highlighted;
+	[self _updateSelectionAppearance];
+}
+
+- (void)setEditing:(BOOL)editing { [self setEditing:editing animated:NO]; }
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated
+{
+	_editing = editing;
+	[self setNeedsLayout];
+}
+
+- (void)setAccessoryType:(UITableViewCellAccessoryType)type
+{
+	_accessoryType = type;
+	static NSString *const glyphs[] = { nil, @"\u203a", @"\u24d8 \u203a", @"\u2713", @"\u24d8" };
+	NSString *glyph = type >= 0 && type <= UITableViewCellAccessoryDetailButton ? glyphs[type] : nil;
+	if (glyph == nil) {
+		[_accessoryLabel removeFromSuperview];
+		_accessoryLabel = nil;
+	} else {
+		if (_accessoryLabel == nil) {
+			_accessoryLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+			[_accessoryLabel setTextAlignment:NSTextAlignmentCenter];
+			[self addSubview:_accessoryLabel];
+		}
+		[_accessoryLabel setTextColor:type == UITableViewCellAccessoryDisclosureIndicator ? [UIColor grayColor] : [self tintColor]];
+		[_accessoryLabel setText:glyph];
+	}
+	[self setNeedsLayout];
+}
+
+- (UIView *)accessoryView { return _accessoryView; }
+
+- (void)setAccessoryView:(UIView *)view
+{
+	[_accessoryView removeFromSuperview];
+	_accessoryView = view;
+	if (view != nil)
+		[self addSubview:view];
+	[self setNeedsLayout];
+}
+
+- (UIEdgeInsets)separatorInset { return _separatorInset; }
+
+- (void)setSeparatorInset:(UIEdgeInsets)inset
+{
+	_separatorInset = inset;
+	_hasSeparatorInset = YES;
+	[self setNeedsLayout];
+}
+
+- (void)_setSeparatorColor:(UIColor *)color inset:(UIEdgeInsets)inset
+{
+	if (color == nil) {
+		[_separator removeFromSuperlayer];
+		_separator = nil;
+		return;
+	}
+	if (_separator == nil) {
+		_separator = [CALayer layer];
+		[_separator setZPosition:1];
+		[[self layer] addSublayer:_separator];
+	}
+	[_separator setBackgroundColor:[color CGColor]];
+	UIEdgeInsets used = _hasSeparatorInset ? _separatorInset : inset;
+	CGSize size = [self bounds].size;
+	[_separator setFrame:CGRectMake(used.left, size.height - 0.5, MAX(0, size.width - used.left - used.right), 0.5)];
+}
+
+- (void)prepareForReuse
+{
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	CGRect bounds = [self bounds];
+	[_backgroundView setFrame:bounds];
+	[_selectedBackgroundView setFrame:bounds];
+	CGFloat right = bounds.size.width;
+	if (_accessoryView != nil) {
+		CGSize size = [_accessoryView bounds].size;
+		right -= size.width + cellMargin;
+		[_accessoryView setFrame:CGRectMake(right, (bounds.size.height - size.height) / 2, size.width, size.height)];
+	} else if (_accessoryLabel != nil) {
+		CGFloat width = [_accessoryLabel sizeThatFits:bounds.size].width;
+		right -= width + cellMargin;
+		[_accessoryLabel setFrame:CGRectMake(right, 0, width, bounds.size.height)];
+	}
+	[_contentView setFrame:CGRectMake(0, 0, right, bounds.size.height)];
+
+	CGFloat x = cellMargin + _indentationLevel * _indentationWidth;
+	CGFloat height = bounds.size.height;
+	if (_imageView != nil && [_imageView image] != nil) {
+		CGSize size = [[_imageView image] size];
+		CGFloat scale = size.height > height - 8 && size.height > 0 ? (height - 8) / size.height : 1;
+		[_imageView setFrame:CGRectMake(x, (height - size.height * scale) / 2, size.width * scale, size.height * scale)];
+		x += size.width * scale + 12;
+	}
+	CGFloat width = MAX(0, right - x - (_accessoryView == nil && _accessoryLabel == nil ? cellMargin : 8));
+	CGSize text = _textLabel != nil ? [_textLabel sizeThatFits:CGSizeMake(width, 0)] : CGSizeZero;
+	CGSize detail = _detailTextLabel != nil ? [_detailTextLabel sizeThatFits:CGSizeMake(width, 0)] : CGSizeZero;
+	switch (_style) {
+	case UITableViewCellStyleSubtitle: {
+		CGFloat top = (height - text.height - detail.height) / 2;
+		[_textLabel setFrame:CGRectMake(x, top, width, text.height)];
+		[_detailTextLabel setFrame:CGRectMake(x, top + text.height, width, detail.height)];
+		break;
+	}
+	case UITableViewCellStyleValue1:
+		[_textLabel setFrame:CGRectMake(x, 0, MIN(text.width, width), height)];
+		[_detailTextLabel setFrame:CGRectMake(x + MIN(text.width, width) + 8, 0,
+		                                      MAX(0, width - MIN(text.width, width) - 8), height)];
+		break;
+	case UITableViewCellStyleValue2:
+		[_textLabel setFrame:CGRectMake(x, 0, 90, height)];
+		[_detailTextLabel setFrame:CGRectMake(x + 96, 0, MAX(0, width - 96), height)];
+		break;
+	default:
+		[_textLabel setFrame:CGRectMake(x, 0, width, height)];
+		break;
+	}
+}
+
+/* The height a self-sizing row takes; subclasses override. */
+- (CGSize)sizeThatFits:(CGSize)size
+{
+	CGFloat content = 0;
+	if (_textLabel != nil)
+		content += [_textLabel sizeThatFits:CGSizeMake(size.width - 2 * cellMargin, 0)].height;
+	if (_style == UITableViewCellStyleSubtitle && _detailTextLabel != nil)
+		content += [_detailTextLabel sizeThatFits:CGSizeMake(size.width - 2 * cellMargin, 0)].height;
+	return CGSizeMake(size.width, MAX(defaultRowHeight, ceil(content) + 22));
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	UITableView *table = tableOf(self);
+	UIView *accessory = _accessoryLabel;
+	if (accessory != nil && _accessoryType >= UITableViewCellAccessoryDetailDisclosureButton
+	    && _accessoryType != UITableViewCellAccessoryCheckmark
+	    && CGRectContainsPoint([accessory frame], [[touches anyObject] locationInView:self])) {
+		[table _accessoryTapped:self];
+		return;
+	}
+	_tracking = [table _cellShouldHighlight:self];
+	if (_tracking)
+		[table _cell:self highlighted:YES];
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	if (!_tracking)
+		return;
+	BOOL inside = CGRectContainsPoint([self bounds], [[touches anyObject] locationInView:self]);
+	if (inside != _highlighted)
+		[tableOf(self) _cell:self highlighted:inside];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	if (!_tracking)
+		return;
+	_tracking = NO;
+	BOOL tapped = _highlighted;
+	UITableView *table = tableOf(self);
+	[table _cell:self highlighted:NO];
+	if (tapped)
+		[table _cellTapped:self];
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
+{
+	_tracking = NO;
+	[tableOf(self) _cell:self highlighted:NO];
+}
+
+@end
+
+#pragma mark - UITableViewHeaderFooterView
+
+@implementation UITableViewHeaderFooterView {
+	NSString *_reuseIdentifier;
+	UIView *_contentView;
+	UILabel *_textLabel;
+	UIView *_backgroundView;
+}
+
+@synthesize reuseIdentifier = _reuseIdentifier;
+
+- (instancetype)initWithReuseIdentifier:(NSString *)identifier
+{
+	if ((self = [super initWithFrame:CGRectZero])) {
+		_reuseIdentifier = [identifier copy];
+		_contentView = [[UIView alloc] initWithFrame:CGRectZero];
+		[self addSubview:_contentView];
+	}
+	return self;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+	if ((self = [self initWithReuseIdentifier:nil]))
+		[self setFrame:frame];
+	return self;
+}
+
+/* An archived header keeps its archived content view. */
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		_reuseIdentifier = [[coder decodeObjectForKey:@"UIReuseIdentifier"] copy];
+		_contentView = UINibCellArchivedView(coder, @"UIContentView");
+		if (_contentView == nil)
+			_contentView = [[UIView alloc] initWithFrame:[self bounds]];
+		if ([_contentView superview] != self)
+			[self addSubview:_contentView];
+	}
+	return self;
+}
+
+- (UIView *)contentView { return _contentView; }
+
+- (UILabel *)textLabel
+{
+	if (_textLabel == nil) {
+		_textLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+		[_textLabel setFont:[UIFont boldSystemFontOfSize:14]];
+		[_contentView addSubview:_textLabel];
+		[self setNeedsLayout];
+	}
+	return _textLabel;
+}
+
+- (UIView *)backgroundView { return _backgroundView; }
+
+- (void)setBackgroundView:(UIView *)view
+{
+	[_backgroundView removeFromSuperview];
+	_backgroundView = view;
+	if (view != nil)
+		[self insertSubview:view atIndex:0];
+	[self setNeedsLayout];
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	CGRect bounds = [self bounds];
+	[_backgroundView setFrame:bounds];
+	[_contentView setFrame:bounds];
+	[_textLabel setFrame:CGRectInset([_contentView bounds], cellMargin, 0)];
+}
+
+- (void)prepareForReuse
+{
+}
+
+@end
+
+#pragma mark - UITableView
+
+@interface _UITableSection : NSObject {
+@public
+	NSInteger rows;
+	NSString *headerTitle, *footerTitle;
+	CGFloat top, headerHeight, footerHeight, leading, total;
+	NSMutableData *rowTops;    /* rows + 1 CGFloats, absolute */
+}
+@end
+
+@implementation _UITableSection
+@end
+
+@implementation UITableView {
+	UITableViewStyle _style;
+	__weak id<UITableViewDataSource> _dataSource;
+	NSMutableArray<_UITableSection *> *_sections;
+	NSMutableDictionary<NSIndexPath *, UITableViewCell *> *_visible;
+	NSMutableDictionary<NSNumber *, UIView *> *_headers;
+	NSMutableDictionary<NSNumber *, UIView *> *_footers;
+	NSMutableDictionary<NSString *, NSMutableArray *> *_reuse;
+	NSMutableDictionary<NSString *, Class> *_cellClasses;
+	NSMutableDictionary<NSString *, Class> *_headerClasses;
+	NSMutableDictionary<NSIndexPath *, NSNumber *> *_measured;
+	NSMutableArray<NSIndexPath *> *_selected;
+	UIView *_tableHeaderView;
+	UIView *_tableFooterView;
+	UIView *_backgroundView;
+	UIColor *_separatorColor;
+	BOOL _needsReload;
+	BOOL _tiling;
+	CGFloat _geometryWidth;
+
+	NSInteger _batch;
+	NSMutableArray<NSIndexPath *> *_deletedRows, *_insertedRows, *_movedFrom, *_movedTo;
+	NSMutableIndexSet *_deletedSections, *_insertedSections;
+}
+
+@dynamic delegate;
+@synthesize style = _style;
+@synthesize rowHeight = _rowHeight;
+@synthesize estimatedRowHeight = _estimatedRowHeight;
+@synthesize sectionHeaderHeight = _sectionHeaderHeight;
+@synthesize sectionFooterHeight = _sectionFooterHeight;
+@synthesize sectionHeaderTopPadding = _sectionHeaderTopPadding;
+@synthesize separatorStyle = _separatorStyle;
+@synthesize separatorInset = _separatorInset;
+@synthesize allowsSelection = _allowsSelection;
+@synthesize allowsSelectionDuringEditing = _allowsSelectionDuringEditing;
+@synthesize allowsMultipleSelection = _allowsMultipleSelection;
+@synthesize editing = _editing;
+
+- (void)_tableInit:(UITableViewStyle)style
+{
+	_style = style;
+	/* As observed for a new table under Mac Catalyst on macOS 27.3. */
+	[self setAlwaysBounceVertical:YES];
+	_rowHeight = _estimatedRowHeight = UITableViewAutomaticDimension;
+	_sectionHeaderHeight = _sectionFooterHeight = UITableViewAutomaticDimension;
+	_separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+	_separatorColor = [UIColor colorWithWhite:0.78 alpha:1];
+	/* Zero, as observed for a new table under Mac Catalyst on macOS 27.3. */
+	_separatorInset = UIEdgeInsetsZero;
+	_allowsSelection = YES;
+	_visible = [NSMutableDictionary dictionary];
+	_headers = [NSMutableDictionary dictionary];
+	_footers = [NSMutableDictionary dictionary];
+	_reuse = [NSMutableDictionary dictionary];
+	_cellClasses = [NSMutableDictionary dictionary];
+	_headerClasses = [NSMutableDictionary dictionary];
+	_measured = [NSMutableDictionary dictionary];
+	_selected = [NSMutableArray array];
+	_needsReload = YES;
+	[self setAlwaysBounceVertical:YES];
+	[self setBackgroundColor:style == UITableViewStylePlain ? [UIColor whiteColor]
+	                                                        : [UIColor colorWithWhite:0.95 alpha:1]];
+}
+
+- (instancetype)initWithFrame:(CGRect)frame style:(UITableViewStyle)style
+{
+	if ((self = [super initWithFrame:frame]))
+		[self _tableInit:style];
+	return self;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+	return [self initWithFrame:frame style:UITableViewStylePlain];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder])) {
+		[self _tableInit:(UITableViewStyle)[coder decodeIntegerForKey:@"UITableViewStyle"]];
+		UINibDecodeTableView(self, coder);
+	}
+	return self;
+}
+
+- (id<UITableViewDataSource>)dataSource { return _dataSource; }
+
+- (void)setDataSource:(id<UITableViewDataSource>)dataSource
+{
+	_dataSource = dataSource;
+	[self _invalidate];
+}
+
+- (void)_invalidate
+{
+	_needsReload = YES;
+	[self setNeedsLayout];
+}
+
+#pragma mark Registration and reuse
+
+- (void)registerClass:(Class)cellClass forCellReuseIdentifier:(NSString *)identifier
+{
+	_cellClasses[identifier] = cellClass;
+}
+
+- (void)registerClass:(Class)viewClass forHeaderFooterViewReuseIdentifier:(NSString *)identifier
+{
+	_headerClasses[identifier] = viewClass;
+}
+
+/* A nib takes the place of a class registered for the identifier, and the
+ * other way round; the registrations share one table. */
+- (void)registerNib:(UINib *)nib forCellReuseIdentifier:(NSString *)identifier
+{
+	_cellClasses[identifier] = (id)nib;
+}
+
+- (void)registerNib:(UINib *)nib forHeaderFooterViewReuseIdentifier:(NSString *)identifier
+{
+	_headerClasses[identifier] = (id)nib;
+}
+
+- (id)_dequeue:(NSString *)identifier
+{
+	NSMutableArray *queue = _reuse[identifier];
+	id view = [queue lastObject];
+	if (view != nil) {
+		[queue removeLastObject];
+		[view prepareForReuse];
+	}
+	return view;
+}
+
+- (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier
+{
+	UITableViewCell *cell = [self _dequeue:identifier];
+	id registered = _cellClasses[identifier];
+	if (cell == nil && [registered isKindOfClass:[UINib class]])
+		cell = UINibInstantiateReusableView(registered, [UITableViewCell class]);
+	else if (cell == nil && registered != nil)
+		cell = [[registered alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+	return cell;
+}
+
+- (UITableViewCell *)dequeueReusableCellWithIdentifier:(NSString *)identifier forIndexPath:(NSIndexPath *)indexPath
+{
+	UITableViewCell *cell = [self dequeueReusableCellWithIdentifier:identifier];
+	if (cell == nil)
+		[NSException raise:NSInternalInconsistencyException
+		            format:@"unable to dequeue a cell with identifier %@: register a class for the identifier", identifier];
+	return cell;
+}
+
+- (UITableViewHeaderFooterView *)dequeueReusableHeaderFooterViewWithIdentifier:(NSString *)identifier
+{
+	UITableViewHeaderFooterView *view = [self _dequeue:identifier];
+	id registered = _headerClasses[identifier];
+	if (view == nil && [registered isKindOfClass:[UINib class]])
+		view = UINibInstantiateReusableView(registered, [UITableViewHeaderFooterView class]);
+	else if (view == nil && registered != nil)
+		view = [[registered alloc] initWithReuseIdentifier:identifier];
+	return view;
+}
+
+- (void)_recycle:(UIView *)view identifier:(NSString *)identifier
+{
+	[view removeFromSuperview];
+	if (identifier == nil)
+		return;
+	NSMutableArray *queue = _reuse[identifier];
+	if (queue == nil)
+		_reuse[identifier] = queue = [NSMutableArray array];
+	[queue addObject:view];
+}
+
+- (void)_recycleCellAt:(NSIndexPath *)path
+{
+	UITableViewCell *cell = _visible[path];
+	[_visible removeObjectForKey:path];
+	[self _recycle:cell identifier:[cell reuseIdentifier]];
+	if ([[self delegate] respondsToSelector:@selector(tableView:didEndDisplayingCell:forRowAtIndexPath:)])
+		[[self delegate] tableView:self didEndDisplayingCell:cell forRowAtIndexPath:path];
+}
+
+- (void)_recycleAll
+{
+	for (NSIndexPath *path in [_visible allKeys])
+		[self _recycleCellAt:path];
+	for (NSMutableDictionary *views in @[ _headers, _footers ]) {
+		for (NSNumber *key in [views allKeys]) {
+			UIView *view = views[key];
+			[self _recycle:view identifier:[view isKindOfClass:[UITableViewHeaderFooterView class]]
+			                                   ? [(UITableViewHeaderFooterView *)view reuseIdentifier] : nil];
+		}
+		[views removeAllObjects];
+	}
+}
+
+#pragma mark Model
+
+- (NSInteger)_dataSectionCount
+{
+	if (_dataSource == nil)
+		return 0;
+	if ([_dataSource respondsToSelector:@selector(numberOfSectionsInTableView:)])
+		return [_dataSource numberOfSectionsInTableView:self];
+	return 1;
+}
+
+- (CGFloat)_heightForRow:(NSIndexPath *)path
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	CGFloat height = _rowHeight;
+	if ([delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)])
+		height = [delegate tableView:self heightForRowAtIndexPath:path];
+	if (height != UITableViewAutomaticDimension)
+		return height;
+	NSNumber *measured = _measured[path];
+	if (measured != nil)
+		return [measured doubleValue];
+	height = _estimatedRowHeight;
+	if ([delegate respondsToSelector:@selector(tableView:estimatedHeightForRowAtIndexPath:)])
+		height = [delegate tableView:self estimatedHeightForRowAtIndexPath:path];
+	return height > 0 ? height : defaultRowHeight;
+}
+
+- (CGFloat)_heightForHeader:(BOOL)header section:(NSInteger)section title:(NSString *)title
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	CGFloat height = header ? _sectionHeaderHeight : _sectionFooterHeight;
+	BOOL fromDelegate = NO;
+	if (header && [delegate respondsToSelector:@selector(tableView:heightForHeaderInSection:)]) {
+		height = [delegate tableView:self heightForHeaderInSection:section];
+		fromDelegate = YES;
+	} else if (!header && [delegate respondsToSelector:@selector(tableView:heightForFooterInSection:)]) {
+		height = [delegate tableView:self heightForFooterInSection:section];
+		fromDelegate = YES;
+	}
+	BOOL hasContent = title != nil
+		|| [delegate respondsToSelector:header ? @selector(tableView:viewForHeaderInSection:)
+		                                       : @selector(tableView:viewForFooterInSection:)];
+	if (height != UITableViewAutomaticDimension)
+		return fromDelegate || hasContent ? MAX(height, 0) : 0;
+	return hasContent ? defaultHeaderHeight : 0;
+}
+
+- (void)_readModel
+{
+	_needsReload = NO;
+	_sections = [NSMutableArray array];
+	NSInteger count = [self _dataSectionCount];
+	for (NSInteger i = 0; i < count; i++) {
+		_UITableSection *section = [[_UITableSection alloc] init];
+		section->rows = [_dataSource tableView:self numberOfRowsInSection:i];
+		if ([_dataSource respondsToSelector:@selector(tableView:titleForHeaderInSection:)])
+			section->headerTitle = [_dataSource tableView:self titleForHeaderInSection:i];
+		if ([_dataSource respondsToSelector:@selector(tableView:titleForFooterInSection:)])
+			section->footerTitle = [_dataSource tableView:self titleForFooterInSection:i];
+		[_sections addObject:section];
+	}
+	NSMutableArray *gone = [NSMutableArray array];
+	for (NSIndexPath *path in _selected)
+		if ([path section] >= count || [path row] >= _sections[[path section]]->rows)
+			[gone addObject:path];
+	[_selected removeObjectsInArray:gone];
+	[self _computeGeometry];
+}
+
+- (void)_computeGeometry
+{
+	CGFloat y = 0;
+	_geometryWidth = [self bounds].size.width;
+	if (_tableHeaderView != nil) {
+		[_tableHeaderView setFrame:CGRectMake(0, 0, _geometryWidth, [_tableHeaderView bounds].size.height)];
+		y = [_tableHeaderView bounds].size.height;
+	}
+	for (NSUInteger i = 0; i < [_sections count]; i++) {
+		_UITableSection *section = _sections[i];
+		section->top = y;
+		section->leading = _style != UITableViewStylePlain && section->headerTitle == nil ? groupedSpacing : 0;
+		section->headerHeight = [self _heightForHeader:YES section:i title:section->headerTitle];
+		section->footerHeight = [self _heightForHeader:NO section:i title:section->footerTitle];
+		y += section->leading + section->headerHeight;
+		section->rowTops = [NSMutableData dataWithLength:(section->rows + 1) * sizeof(CGFloat)];
+		CGFloat *tops = [section->rowTops mutableBytes];
+		for (NSInteger row = 0; row < section->rows; row++) {
+			tops[row] = y;
+			y += [self _heightForRow:[NSIndexPath indexPathForRow:row inSection:i]];
+		}
+		tops[section->rows] = y;
+		y += section->footerHeight;
+		section->total = y - section->top;
+	}
+	if (_tableFooterView != nil) {
+		[_tableFooterView setFrame:CGRectMake(0, y, _geometryWidth, [_tableFooterView bounds].size.height)];
+		y += [_tableFooterView bounds].size.height;
+	}
+	[self setContentSize:CGSizeMake(_geometryWidth, y)];
+}
+
+- (void)_ensureModel
+{
+	if (_needsReload) {
+		[self _recycleAll];
+		[_measured removeAllObjects];
+		[self _readModel];
+	}
+}
+
+- (void)reloadData
+{
+	[self _invalidate];
+}
+
+- (void)reloadSectionIndexTitles
+{
+}
+
+- (NSInteger)numberOfSections
+{
+	[self _ensureModel];
+	return [_sections count];
+}
+
+- (NSInteger)numberOfRowsInSection:(NSInteger)section
+{
+	[self _ensureModel];
+	return section >= 0 && section < (NSInteger)[_sections count] ? _sections[section]->rows : 0;
+}
+
+#pragma mark Geometry queries
+
+- (CGRect)rectForSection:(NSInteger)section
+{
+	[self _ensureModel];
+	if (section < 0 || section >= (NSInteger)[_sections count])
+		return CGRectZero;
+	return CGRectMake(0, _sections[section]->top, [self bounds].size.width, _sections[section]->total);
+}
+
+- (CGRect)rectForHeaderInSection:(NSInteger)section
+{
+	CGRect rect = [self rectForSection:section];
+	if (CGRectIsEmpty(rect))
+		return CGRectZero;
+	rect.origin.y += _sections[section]->leading;
+	rect.size.height = _sections[section]->headerHeight;
+	return rect;
+}
+
+- (CGRect)rectForFooterInSection:(NSInteger)section
+{
+	CGRect rect = [self rectForSection:section];
+	if (CGRectIsEmpty(rect))
+		return CGRectZero;
+	CGFloat height = _sections[section]->footerHeight;
+	rect.origin.y = CGRectGetMaxY(rect) - height;
+	rect.size.height = height;
+	return rect;
+}
+
+- (CGRect)rectForRowAtIndexPath:(NSIndexPath *)path
+{
+	[self _ensureModel];
+	if (path == nil || [path section] >= (NSInteger)[_sections count] || [path row] >= _sections[[path section]]->rows)
+		return CGRectZero;
+	const CGFloat *tops = [_sections[[path section]]->rowTops bytes];
+	return CGRectMake(0, tops[[path row]], [self bounds].size.width, tops[[path row] + 1] - tops[[path row]]);
+}
+
+- (NSArray<NSIndexPath *> *)indexPathsForRowsInRect:(CGRect)rect
+{
+	[self _ensureModel];
+	NSMutableArray *paths = [NSMutableArray array];
+	CGFloat low = CGRectGetMinY(rect), high = CGRectGetMaxY(rect);
+	for (NSUInteger i = 0; i < [_sections count]; i++) {
+		_UITableSection *section = _sections[i];
+		if (section->top + section->total <= low || section->top >= high)
+			continue;
+		const CGFloat *tops = [section->rowTops bytes];
+		NSInteger first = 0, last = section->rows;      /* first row ending below low */
+		while (first < last) {
+			NSInteger middle = (first + last) / 2;
+			if (tops[middle + 1] <= low)
+				first = middle + 1;
+			else
+				last = middle;
+		}
+		for (NSInteger row = first; row < section->rows && tops[row] < high; row++)
+			[paths addObject:[NSIndexPath indexPathForRow:row inSection:i]];
+	}
+	return paths;
+}
+
+- (NSIndexPath *)indexPathForRowAtPoint:(CGPoint)point
+{
+	if (point.x < 0 || point.x >= [self bounds].size.width)
+		return nil;
+	return [[self indexPathsForRowsInRect:CGRectMake(point.x, point.y, 1, 0.01)] firstObject];
+}
+
+- (NSIndexPath *)indexPathForCell:(UITableViewCell *)cell
+{
+	for (NSIndexPath *path in _visible)
+		if (_visible[path] == cell)
+			return path;
+	return nil;
+}
+
+- (UITableViewCell *)cellForRowAtIndexPath:(NSIndexPath *)path
+{
+	return _visible[path];
+}
+
+- (NSArray<NSIndexPath *> *)indexPathsForVisibleRows
+{
+	return [[_visible allKeys] sortedArrayUsingSelector:@selector(compare:)];
+}
+
+- (NSArray<UITableViewCell *> *)visibleCells
+{
+	NSMutableArray *cells = [NSMutableArray array];
+	for (NSIndexPath *path in [self indexPathsForVisibleRows])
+		[cells addObject:_visible[path]];
+	return cells;
+}
+
+- (UITableViewHeaderFooterView *)headerViewForSection:(NSInteger)section
+{
+	UIView *view = _headers[@(section)];
+	return [view isKindOfClass:[UITableViewHeaderFooterView class]] ? (id)view : nil;
+}
+
+- (UITableViewHeaderFooterView *)footerViewForSection:(NSInteger)section
+{
+	UIView *view = _footers[@(section)];
+	return [view isKindOfClass:[UITableViewHeaderFooterView class]] ? (id)view : nil;
+}
+
+- (void)scrollToRowAtIndexPath:(NSIndexPath *)path atScrollPosition:(UITableViewScrollPosition)position animated:(BOOL)animated
+{
+	[self layoutIfNeeded];
+	CGRect row = [self rectForRowAtIndexPath:path];
+	if (CGRectIsEmpty(row))
+		return;
+	UIEdgeInsets inset = [self adjustedContentInset];
+	CGFloat visible = [self bounds].size.height - inset.top - inset.bottom;
+	CGPoint offset = [self contentOffset];
+	switch (position) {
+	case UITableViewScrollPositionTop: offset.y = row.origin.y - inset.top; break;
+	case UITableViewScrollPositionMiddle: offset.y = CGRectGetMidY(row) - inset.top - visible / 2; break;
+	case UITableViewScrollPositionBottom: offset.y = CGRectGetMaxY(row) - inset.top - visible; break;
+	default:
+		row.origin.x = offset.x;
+		[self scrollRectToVisible:row animated:animated];
+		return;
+	}
+	[self setContentOffset:[self _clampOffset:offset] animated:animated];
+}
+
+#pragma mark Tiling
+
+- (UIView *)_viewForHeader:(BOOL)header section:(NSInteger)i
+{
+	_UITableSection *section = _sections[i];
+	id<UITableViewDelegate> delegate = [self delegate];
+	NSString *title = header ? section->headerTitle : section->footerTitle;
+	UIView *view = nil;
+	if (header && [delegate respondsToSelector:@selector(tableView:viewForHeaderInSection:)])
+		view = [delegate tableView:self viewForHeaderInSection:i];
+	else if (!header && [delegate respondsToSelector:@selector(tableView:viewForFooterInSection:)])
+		view = [delegate tableView:self viewForFooterInSection:i];
+	if (view == nil && title != nil) {
+		UITableViewHeaderFooterView *standard = [[UITableViewHeaderFooterView alloc] initWithReuseIdentifier:nil];
+		[[standard textLabel] setText:title];
+		[[standard textLabel] setTextColor:[UIColor grayColor]];
+		if (_style == UITableViewStylePlain && header)
+			[standard setBackgroundColor:[UIColor colorWithWhite:0.95 alpha:1]];
+		view = standard;
+	}
+	return view;
+}
+
+- (void)_tileSupplementary:(NSMutableDictionary<NSNumber *, UIView *> *)views header:(BOOL)header visible:(CGRect)visible
+{
+	NSMutableSet *keep = [NSMutableSet set];
+	CGFloat top = visible.origin.y + [self adjustedContentInset].top;
+	for (NSUInteger i = 0; i < [_sections count]; i++) {
+		_UITableSection *section = _sections[i];
+		CGFloat height = header ? section->headerHeight : section->footerHeight;
+		if (height <= 0)
+			continue;
+		CGRect rect = header ? [self rectForHeaderInSection:i] : [self rectForFooterInSection:i];
+		/* Plain headers stay at the top while their section is shown. */
+		if (header && _style == UITableViewStylePlain && top > rect.origin.y)
+			rect.origin.y = MIN(top, section->top + section->total - height);
+		if (!CGRectIntersectsRect(rect, visible))
+			continue;
+		UIView *view = views[@(i)];
+		if (view == nil) {
+			view = [self _viewForHeader:header section:i];
+			if (view == nil)
+				continue;
+			views[@(i)] = view;
+			[self addSubview:view];
+			if (header && [[self delegate] respondsToSelector:@selector(tableView:willDisplayHeaderView:forSection:)])
+				[[self delegate] tableView:self willDisplayHeaderView:view forSection:i];
+		}
+		[view setFrame:rect];
+		if (header)
+			[self bringSubviewToFront:view];
+		[keep addObject:@(i)];
+	}
+	for (NSNumber *key in [views allKeys]) {
+		if (![keep containsObject:key]) {
+			UIView *view = views[key];
+			[views removeObjectForKey:key];
+			[self _recycle:view identifier:[view isKindOfClass:[UITableViewHeaderFooterView class]]
+			                                   ? [(UITableViewHeaderFooterView *)view reuseIdentifier] : nil];
+		}
+	}
+}
+
+- (void)_tile
+{
+	CGRect visible = [self bounds];
+	NSArray *paths = [self indexPathsForRowsInRect:visible];
+	NSSet *wanted = [NSSet setWithArray:paths];
+	for (NSIndexPath *path in [_visible allKeys])
+		if (![wanted containsObject:path])
+			[self _recycleCellAt:path];
+	BOOL remeasured = NO;
+	id<UITableViewDelegate> delegate = [self delegate];
+	for (NSIndexPath *path in paths) {
+		UITableViewCell *cell = _visible[path];
+		CGRect rect = [self rectForRowAtIndexPath:path];
+		if (cell == nil) {
+			cell = [_dataSource tableView:self cellForRowAtIndexPath:path];
+			if (cell == nil)
+				[NSException raise:NSInternalInconsistencyException
+				            format:@"the data source returned no cell for %@", path];
+			_visible[path] = cell;
+			[cell setEditing:_editing animated:NO];
+			[cell setSelected:[_selected containsObject:path] animated:NO];
+			[cell setHighlighted:NO animated:NO];
+			[cell setFrame:rect];
+			[self insertSubview:cell atIndex:_backgroundView != nil ? 1 : 0];
+			/* A self-sizing row takes the height its cell asks for. */
+			CGFloat fixed = _rowHeight;
+			if ([delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)])
+				fixed = [delegate tableView:self heightForRowAtIndexPath:path];
+			if (fixed == UITableViewAutomaticDimension && _measured[path] == nil) {
+				CGFloat height = ceil([cell sizeThatFits:CGSizeMake(rect.size.width, 0)].height);
+				if (height <= 0)
+					height = defaultRowHeight;
+				_measured[path] = @(height);
+				if (height != rect.size.height)
+					remeasured = YES;
+			}
+			if ([delegate respondsToSelector:@selector(tableView:willDisplayCell:forRowAtIndexPath:)])
+				[delegate tableView:self willDisplayCell:cell forRowAtIndexPath:path];
+		}
+		[cell setFrame:rect];
+		[cell _setSeparatorColor:_separatorStyle == UITableViewCellSeparatorStyleNone ? nil : _separatorColor
+		                   inset:_separatorInset];
+	}
+	if (remeasured) {
+		[self _computeGeometry];
+		[self _tile];
+		return;
+	}
+	[self _tileSupplementary:_headers header:YES visible:visible];
+	[self _tileSupplementary:_footers header:NO visible:visible];
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	if (_tiling)
+		return;
+	_tiling = YES;
+	[self _ensureModel];
+	if (_geometryWidth != [self bounds].size.width)
+		[self _computeGeometry];
+	[_backgroundView setFrame:[self bounds]];
+	[self _tile];
+	_tiling = NO;
+}
+
+- (UIView *)tableHeaderView { return _tableHeaderView; }
+- (UIView *)tableFooterView { return _tableFooterView; }
+- (UIView *)backgroundView { return _backgroundView; }
+- (UIColor *)separatorColor { return _separatorColor; }
+
+- (void)setTableHeaderView:(UIView *)view
+{
+	[_tableHeaderView removeFromSuperview];
+	_tableHeaderView = view;
+	if (view != nil)
+		[self addSubview:view];
+	[self _invalidate];
+}
+
+- (void)setTableFooterView:(UIView *)view
+{
+	[_tableFooterView removeFromSuperview];
+	_tableFooterView = view;
+	if (view != nil)
+		[self addSubview:view];
+	[self _invalidate];
+}
+
+- (void)setBackgroundView:(UIView *)view
+{
+	[_backgroundView removeFromSuperview];
+	_backgroundView = view;
+	if (view != nil)
+		[self insertSubview:view atIndex:0];
+	[self setNeedsLayout];
+}
+
+- (void)setSeparatorColor:(UIColor *)color
+{
+	_separatorColor = color;
+	[self setNeedsLayout];
+}
+
+- (void)setSeparatorStyle:(UITableViewCellSeparatorStyle)style
+{
+	_separatorStyle = style;
+	[self setNeedsLayout];
+}
+
+#pragma mark Updates
+
+- (void)beginUpdates
+{
+	if (_batch++ > 0)
+		return;
+	[self _ensureModel];
+	_deletedRows = [NSMutableArray array];
+	_insertedRows = [NSMutableArray array];
+	_movedFrom = [NSMutableArray array];
+	_movedTo = [NSMutableArray array];
+	_deletedSections = [NSMutableIndexSet indexSet];
+	_insertedSections = [NSMutableIndexSet indexSet];
+}
+
+/* The index in the new list of the item that was at old, given what was
+ * deleted (old indexes) and inserted (new indexes). */
+static NSInteger shiftedIndex(NSInteger old, NSIndexSet *deleted, NSIndexSet *inserted)
+{
+	__block NSInteger index = old - (NSInteger)[deleted countOfIndexesInRange:NSMakeRange(0, old)];
+	[inserted enumerateIndexesUsingBlock:^(NSUInteger at, BOOL *stop) {
+		if ((NSInteger)at <= index)
+			index++;
+		else
+			*stop = YES;
+	}];
+	return index;
+}
+
+static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger section)
+{
+	NSMutableIndexSet *rows = [NSMutableIndexSet indexSet];
+	for (NSIndexPath *path in paths)
+		if ([path section] == section)
+			[rows addIndex:[path row]];
+	return rows;
+}
+
+- (void)endUpdates
+{
+	if (_batch == 0 || --_batch > 0)
+		return;
+	NSArray<_UITableSection *> *old = _sections;
+	NSInteger count = [self _dataSectionCount];
+	NSInteger expected = (NSInteger)[old count] - (NSInteger)[_deletedSections count] + (NSInteger)[_insertedSections count];
+	if (count != expected)
+		[NSException raise:NSInternalInconsistencyException
+		            format:@"invalid update: %ld sections after the update, %ld expected", (long)count, (long)expected];
+	/* Each surviving section's row count must follow from the changes. */
+	for (NSInteger i = 0; i < (NSInteger)[old count]; i++) {
+		if ([_deletedSections containsIndex:i])
+			continue;
+		NSInteger now = shiftedIndex(i, _deletedSections, _insertedSections);
+		NSInteger rows = old[i]->rows
+			- (NSInteger)[rowsOfSection(_deletedRows, i) count] - (NSInteger)[rowsOfSection(_movedFrom, i) count]
+			+ (NSInteger)[rowsOfSection(_insertedRows, now) count] + (NSInteger)[rowsOfSection(_movedTo, now) count];
+		NSInteger actual = [_dataSource tableView:self numberOfRowsInSection:now];
+		if (rows != actual)
+			[NSException raise:NSInternalInconsistencyException
+			            format:@"invalid update: %ld rows in section %ld after the update, %ld expected",
+			                   (long)actual, (long)now, (long)rows];
+	}
+	NSMutableArray *selected = [NSMutableArray array];
+	for (NSIndexPath *path in _selected) {
+		NSUInteger moved = [_movedFrom indexOfObject:path];
+		if (moved != NSNotFound) {
+			[selected addObject:_movedTo[moved]];
+			continue;
+		}
+		if ([_deletedSections containsIndex:[path section]] || [_deletedRows containsObject:path])
+			continue;
+		NSInteger section = shiftedIndex([path section], _deletedSections, _insertedSections);
+		NSMutableIndexSet *removed = [rowsOfSection(_deletedRows, [path section]) mutableCopy];
+		[removed addIndexes:rowsOfSection(_movedFrom, [path section])];
+		NSMutableIndexSet *added = [rowsOfSection(_insertedRows, section) mutableCopy];
+		[added addIndexes:rowsOfSection(_movedTo, section)];
+		[selected addObject:[NSIndexPath indexPathForRow:shiftedIndex([path row], removed, added) inSection:section]];
+	}
+	_selected = selected;
+	[self _recycleAll];
+	[_measured removeAllObjects];
+	[self _readModel];
+	[self setNeedsLayout];
+	[self layoutIfNeeded];
+}
+
+- (void)performBatchUpdates:(void (NS_NOESCAPE ^)(void))updates completion:(void (^)(BOOL))completion
+{
+	[self beginUpdates];
+	if (updates != nil)
+		updates();
+	[self endUpdates];
+	if (completion != nil)
+		dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
+}
+
+- (void)insertSections:(NSIndexSet *)sections withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self beginUpdates];
+	[_insertedSections addIndexes:sections];
+	[self endUpdates];
+}
+
+- (void)deleteSections:(NSIndexSet *)sections withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self beginUpdates];
+	[_deletedSections addIndexes:sections];
+	[self endUpdates];
+}
+
+/* A reload changes no counts: the cells are asked for again. */
+- (void)reloadSections:(NSIndexSet *)sections withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self beginUpdates];
+	[_deletedSections addIndexes:sections];
+	[_insertedSections addIndexes:sections];
+	[self endUpdates];
+}
+
+- (void)moveSection:(NSInteger)section toSection:(NSInteger)newSection
+{
+	[self beginUpdates];
+	[_deletedSections addIndex:section];
+	[_insertedSections addIndex:newSection];
+	[self endUpdates];
+}
+
+- (void)insertRowsAtIndexPaths:(NSArray<NSIndexPath *> *)paths withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self beginUpdates];
+	[_insertedRows addObjectsFromArray:paths];
+	[self endUpdates];
+}
+
+- (void)deleteRowsAtIndexPaths:(NSArray<NSIndexPath *> *)paths withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self beginUpdates];
+	[_deletedRows addObjectsFromArray:paths];
+	[self endUpdates];
+}
+
+- (void)reloadRowsAtIndexPaths:(NSArray<NSIndexPath *> *)paths withRowAnimation:(UITableViewRowAnimation)animation
+{
+	[self _ensureModel];
+	for (NSIndexPath *path in paths) {
+		[_measured removeObjectForKey:path];
+		if (_visible[path] != nil)
+			[self _recycleCellAt:path];
+	}
+	if (_batch == 0) {
+		[self _computeGeometry];
+		[self setNeedsLayout];
+		[self layoutIfNeeded];
+	}
+}
+
+- (void)moveRowAtIndexPath:(NSIndexPath *)path toIndexPath:(NSIndexPath *)newPath
+{
+	[self beginUpdates];
+	[_movedFrom addObject:path];
+	[_movedTo addObject:newPath];
+	[self endUpdates];
+}
+
+#pragma mark Selection
+
+- (void)setEditing:(BOOL)editing
+{
+	[self setEditing:editing animated:NO];
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated
+{
+	_editing = editing;
+	for (NSIndexPath *path in _visible)
+		[_visible[path] setEditing:editing animated:animated];
+}
+
+- (NSIndexPath *)indexPathForSelectedRow
+{
+	return [_selected firstObject];
+}
+
+- (NSArray<NSIndexPath *> *)indexPathsForSelectedRows
+{
+	return [_selected count] > 0 ? [_selected copy] : nil;
+}
+
+- (void)_setRow:(NSIndexPath *)path selected:(BOOL)selected animated:(BOOL)animated
+{
+	if (selected) {
+		if (![_selected containsObject:path])
+			[_selected addObject:path];
+	} else {
+		[_selected removeObject:path];
+	}
+	[_visible[path] setSelected:selected animated:animated];
+}
+
+/* Programmatic selection does not call the delegate. */
+- (void)selectRowAtIndexPath:(NSIndexPath *)path animated:(BOOL)animated scrollPosition:(UITableViewScrollPosition)position
+{
+	[self _ensureModel];
+	if (path == nil || !_allowsMultipleSelection)
+		for (NSIndexPath *each in [_selected copy])
+			if (![each isEqual:path])
+				[self _setRow:each selected:NO animated:animated];
+	if (path == nil)
+		return;
+	[self _setRow:path selected:YES animated:animated];
+	if (position != UITableViewScrollPositionNone)
+		[self scrollToRowAtIndexPath:path atScrollPosition:position animated:animated];
+}
+
+- (void)deselectRowAtIndexPath:(NSIndexPath *)path animated:(BOOL)animated
+{
+	if (path != nil)
+		[self _setRow:path selected:NO animated:animated];
+}
+
+- (BOOL)_cellShouldHighlight:(UITableViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path == nil || !(_editing ? _allowsSelectionDuringEditing : _allowsSelection))
+		return NO;
+	if ([[self delegate] respondsToSelector:@selector(tableView:shouldHighlightRowAtIndexPath:)])
+		return [[self delegate] tableView:self shouldHighlightRowAtIndexPath:path];
+	return YES;
+}
+
+- (void)_cell:(UITableViewCell *)cell highlighted:(BOOL)highlighted
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	[cell setHighlighted:highlighted animated:NO];
+	id<UITableViewDelegate> delegate = [self delegate];
+	if (highlighted && [delegate respondsToSelector:@selector(tableView:didHighlightRowAtIndexPath:)])
+		[delegate tableView:self didHighlightRowAtIndexPath:path];
+	else if (!highlighted && [delegate respondsToSelector:@selector(tableView:didUnhighlightRowAtIndexPath:)])
+		[delegate tableView:self didUnhighlightRowAtIndexPath:path];
+}
+
+- (void)_userDeselect:(NSIndexPath *)path
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(tableView:willDeselectRowAtIndexPath:)])
+		path = [delegate tableView:self willDeselectRowAtIndexPath:path];
+	if (path == nil)
+		return;
+	[self _setRow:path selected:NO animated:NO];
+	if ([delegate respondsToSelector:@selector(tableView:didDeselectRowAtIndexPath:)])
+		[delegate tableView:self didDeselectRowAtIndexPath:path];
+}
+
+- (void)_cellTapped:(UITableViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path == nil)
+		return;
+	id<UITableViewDelegate> delegate = [self delegate];
+	if (_allowsMultipleSelection && [_selected containsObject:path]) {
+		[self _userDeselect:path];
+	} else {
+		if ([delegate respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)])
+			path = [delegate tableView:self willSelectRowAtIndexPath:path];
+		if (path == nil)
+			return;
+		if (!_allowsMultipleSelection)
+			for (NSIndexPath *each in [_selected copy])
+				if (![each isEqual:path])
+					[self _userDeselect:each];
+		[self _setRow:path selected:YES animated:NO];
+		if ([delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
+			[delegate tableView:self didSelectRowAtIndexPath:path];
+		UINibPerformSelectionSegue(cell);
+	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:UITableViewSelectionDidChangeNotification object:self];
+}
+
+- (void)_accessoryTapped:(UITableViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path != nil && [[self delegate] respondsToSelector:@selector(tableView:accessoryButtonTappedForRowWithIndexPath:)])
+		[[self delegate] tableView:self accessoryButtonTappedForRowWithIndexPath:path];
+}
+
+@end
+
+#pragma mark - UITableViewController
+
+@implementation UITableViewController {
+	UITableViewStyle _style;
+	BOOL _clearsSelection;
+}
+
+- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+{
+	if ((self = [super initWithNibName:nibName bundle:bundle]))
+		_clearsSelection = YES;
+	return self;
+}
+
+- (instancetype)initWithStyle:(UITableViewStyle)style
+{
+	if ((self = [self initWithNibName:nil bundle:nil]))
+		_style = style;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super initWithCoder:coder]))
+		_clearsSelection = YES;
+	if (self != nil)
+		UINibDecodeTableViewController(self, coder);
+	return self;
+}
+
+- (void)loadView
+{
+	UITableView *table = [[UITableView alloc] initWithFrame:[[UIScreen mainScreen] bounds] style:_style];
+	[table setDelegate:self];
+	[table setDataSource:self];
+	[self setView:table];
+}
+
+- (UITableView *)tableView
+{
+	return (UITableView *)[self view];
+}
+
+- (void)setTableView:(UITableView *)table
+{
+	[self setView:table];
+}
+
+- (BOOL)clearsSelectionOnViewWillAppear { return _clearsSelection; }
+- (void)setClearsSelectionOnViewWillAppear:(BOOL)clears { _clearsSelection = clears; }
+- (UIRefreshControl *)refreshControl { return [[self tableView] refreshControl]; }
+- (void)setRefreshControl:(UIRefreshControl *)control { [[self tableView] setRefreshControl:control]; }
+
+- (void)viewWillAppear:(BOOL)animated
+{
+	[super viewWillAppear:animated];
+	if (_clearsSelection)
+		for (NSIndexPath *path in [[self tableView] indexPathsForSelectedRows])
+			[[self tableView] deselectRowAtIndexPath:path animated:animated];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
+{
+	return 0;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
+{
+	return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+}
+
+@end
+
+@implementation UIContextualAction {
+	UIContextualActionStyle _style;
+	UIContextualActionHandler _handler;
+	UIColor *_backgroundColor;
+}
+
+@synthesize style = _style;
+@synthesize handler = _handler;
+@synthesize title = _title;
+@synthesize image = _image;
+
++ (instancetype)contextualActionWithStyle:(UIContextualActionStyle)style title:(NSString *)title handler:(UIContextualActionHandler)handler
+{
+	UIContextualAction *action = [[self alloc] init];
+	action->_style = style;
+	action->_title = [title copy];
+	action->_handler = [handler copy];
+	return action;
+}
+
+- (UIColor *)backgroundColor
+{
+	return _backgroundColor ?: (_style == UIContextualActionStyleDestructive ? [UIColor redColor] : [UIColor grayColor]);
+}
+
+- (void)setBackgroundColor:(UIColor *)color
+{
+	_backgroundColor = [color copy];
+}
+
+@end
+
+@implementation UISwipeActionsConfiguration {
+	NSArray<UIContextualAction *> *_actions;
+}
+
+@synthesize actions = _actions;
+@synthesize performsFirstActionWithFullSwipe = _performsFirstActionWithFullSwipe;
+
++ (instancetype)configurationWithActions:(NSArray<UIContextualAction *> *)actions
+{
+	UISwipeActionsConfiguration *configuration = [[self alloc] init];
+	configuration->_actions = [actions copy];
+	configuration->_performsFirstActionWithFullSwipe = YES;
+	return configuration;
+}
+
+@end

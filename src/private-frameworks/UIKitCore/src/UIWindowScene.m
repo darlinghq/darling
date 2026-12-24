@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import <UIKit/UITextInput.h>
+#import "UIGestureRecognizerPrivate.h"
+#import "UIInputPrivate.h"
 
 /* The content size of a scene's native window when its first window has no
  * size of its own.  UIKit documents no default; this is Darling's choice. */
@@ -27,6 +30,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 	UIMHHostWindow *_host;
 	__weak UIWindow *_keyWindow;
 	UITouch *_activeTouch;
+	BOOL _secondaryTouch;
 }
 
 - (instancetype)initWithSession:(UISceneSession *)session connectionOptions:(UISceneConnectionOptions *)connectionOptions
@@ -97,6 +101,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		NSString *title = [super title];
 		if ([title length] > 0)
 			[_host setTitle:title];
+		[self _hostWasCreated];
 	}
 	return _host;
 }
@@ -176,9 +181,29 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 
 - (void)hostWindow:(UIMHHostWindow *)host pointerEvent:(UIMHPointerEvent *)pointer
 {
-	/* Only the primary button produces touches. */
-	if ([pointer buttonNumber] != 0 || [pointer phase] == UIMHPointerPhaseMoved)
+	if ([pointer phase] == UIMHPointerPhaseMoved) {
+		UIWindow *window = [self _frontWindow];
+		CGPoint location = [pointer location];
+		_UIKitHoverMoved(window, [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil],
+		                 location, [pointer timestamp]);
 		return;
+	}
+	if ([pointer buttonNumber] > 1)
+		return;
+	/* A secondary click (or Control-click) opens a context menu where one is
+	 * offered; else the secondary button reaches only the recognizers that
+	 * ask for it. */
+	if ([pointer phase] == UIMHPointerPhaseDown) {
+		_secondaryTouch = [pointer buttonNumber] == 1;
+		if (_secondaryTouch || ([pointer modifierFlags] & UIMHModifierControl)) {
+			UIWindow *window = [self _frontWindow];
+			UIView *view = [window hitTest:[window convertPoint:[pointer location] fromView:nil] withEvent:nil];
+			if (view != nil && _UIKitPresentContextMenu(view, host, [pointer location])) {
+				_activeTouch = nil;
+				return;
+			}
+		}
+	}
 	UITouchPhase phase;
 	switch ([pointer phase]) {
 	case UIMHPointerPhaseDown: {
@@ -210,7 +235,8 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		[touch _updatePhase:phase location:[pointer location] timestamp:[pointer timestamp]];
 	UIEvent *event = [[UIEvent alloc] _initWithType:UIEventTypeTouches timestamp:[pointer timestamp]
 	                                  modifierFlags:(UIKeyModifierFlags)[pointer modifierFlags]
-	                                     buttonMask:phase == UITouchPhaseEnded ? 0 : UIEventButtonMaskPrimary];
+	                                     buttonMask:_secondaryTouch ? UIEventButtonMaskSecondary
+	                                              : phase == UITouchPhaseEnded ? 0 : UIEventButtonMaskPrimary];
 	[event _setTouches:[NSSet setWithObject:touch]];
 	if (phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled)
 		_activeTouch = nil;
@@ -240,6 +266,9 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	UIResponder *responder = _UIKitCurrentFirstResponder();
 	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
 		responder = window;
+	/* A key command takes the key press. */
+	if ([keyEvent down] && _UIKitPerformKeyCommand(window, responder, keyEvent))
+		return;
 	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
 	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];
 	UIKey *key = [[UIKey alloc] _initWithCharacters:[keyEvent characters]
@@ -254,12 +283,79 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	[[UIApplication sharedApplication] sendEvent:event];
 }
 
+- (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window
+{
+	return [_UIKitCurrentFirstResponder() conformsToProtocol:@protocol(UIKeyInput)];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text
+{
+	[(id<UIKeyInput>)_UIKitCurrentFirstResponder() insertText:text];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder conformsToProtocol:@protocol(UITextInput)])
+		[(id<UITextInput>)responder setMarkedText:text selectedRange:selectedRange];
+}
+
+- (void)hostWindowUnmarkText:(UIMHHostWindow *)window
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder conformsToProtocol:@protocol(UITextInput)])
+		[(id<UITextInput>)responder unmarkText];
+}
+
+/* Darling's text views take every command; other UIKeyInput responders get
+ * the ones that UIKeyInput can express. */
+- (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if ([responder respondsToSelector:@selector(_performTextCommand:)]) {
+		[(id)responder _performTextCommand:command];
+		return;
+	}
+	if (![responder conformsToProtocol:@protocol(UIKeyInput)])
+		return;
+	id<UIKeyInput> input = (id<UIKeyInput>)responder;
+	if ([command isEqualToString:@"deleteBackward:"])
+		[input deleteBackward];
+	else if ([command isEqualToString:@"insertNewline:"])
+		[input insertText:@"\n"];
+	else if ([command isEqualToString:@"insertTab:"])
+		[input insertText:@"\t"];
+}
+
+- (void)hostWindow:(UIMHHostWindow *)host pointerExitedAt:(CGPoint)location
+{
+	_UIKitHoverMoved(nil, nil, location, 0);
+}
+
+- (void)hostWindow:(UIMHHostWindow *)host transformBy:(CGFloat)delta rotation:(BOOL)rotation
+                at:(CGPoint)location phase:(UIMHPointerPhase)phase
+{
+	UIWindow *window = [self _frontWindow];
+	UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+	if (view == nil)
+		return;
+	_UIKitNativeTransform(view, rotation, delta, location,
+	                      phase == UIMHPointerPhaseDown ? UITouchPhaseBegan
+	                      : phase == UIMHPointerPhaseDragged ? UITouchPhaseMoved
+	                      : phase == UIMHPointerPhaseUp ? UITouchPhaseEnded : UITouchPhaseCancelled);
+}
+
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags
 {
 }
 
-- (void)hostWindow:(UIMHHostWindow *)window scrollBy:(CGPoint)delta at:(CGPoint)location
+- (void)hostWindow:(UIMHHostWindow *)host scrollEvent:(UIMHScrollEvent *)scroll
 {
+	UIWindow *window = [self _frontWindow];
+	if (window == nil)
+		return;
+	UIView *view = [window hitTest:[window convertPoint:[scroll location] fromView:nil] withEvent:nil];
+	_UIKitDispatchScroll(view, scroll);
 }
 
 - (BOOL)hostWindowShouldClose:(UIMHHostWindow *)window

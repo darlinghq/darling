@@ -15,12 +15,20 @@ add_framework(UIKitMacHelper
         src/UIMHHostWindow.m
         src/UIMHDisplay.m
         src/UIMHPasteboard.m
+        src/UIMHGraphicsContext.m
+        src/UIMHAppearance.m
+        src/UIMHMenu.m
+        src/UIMHAccessibility.m
+        src/UIMHSystem.m
+        src/UIMHPanels.m
+        src/UIMHPrinting.m
     DEPENDENCIES
         AppKit
         QuartzCore
         Foundation
         CoreFoundation
         CoreGraphics
+        CoreServices
         objc
         system
 )

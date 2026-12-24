@@ -63,6 +63,13 @@ UIKIT_EXTERN NSString *const UIKeyInputHome;
 UIKIT_EXTERN NSString *const UIKeyInputEnd;
 UIKIT_EXTERN NSString *const UIKeyInputDelete;
 
+typedef NSDictionary<NSAttributedStringKey, id> *_Nonnull (^UITextAttributesConversionHandler)(NSDictionary<NSAttributedStringKey, id> *textAttributes);
+
+typedef NS_ENUM(NSInteger, UIEditingInteractionConfiguration) {
+	UIEditingInteractionConfigurationNone = 0,
+	UIEditingInteractionConfigurationDefault = 1,
+};
+
 NS_ASSUME_NONNULL_END
 
 #endif /* UIKIT_UIRESPONDER_H */

@@ -53,6 +53,8 @@ typedef NSString *UIApplicationLaunchOptionsKey NS_TYPED_ENUM;
 @property (nonatomic, readonly, getter=isIgnoringInteractionEvents) BOOL ignoringInteractionEvents;
 
 - (void)sendEvent:(UIEvent *)event;
+- (void)beginIgnoringInteractionEvents;
+- (void)endIgnoringInteractionEvents;
 - (BOOL)sendAction:(SEL)action to:(nullable id)target from:(nullable id)sender forEvent:(nullable UIEvent *)event;
 
 @end

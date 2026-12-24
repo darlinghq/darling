@@ -17,6 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitPrivate.h"
+#import "UIGestureRecognizerPrivate.h"
+#import "UIKitNibCoding.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3; the documentation gives only
 // their order (normal below status bar below alert).
@@ -69,6 +71,8 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 {
 	if ((self = [super initWithCoder:coder]))
 		[super setHidden:YES];
+	if (self != nil)
+		UINibDecodeWindow(self, coder);
 	return self;
 }
 
@@ -212,28 +216,8 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 - (void)sendEvent:(UIEvent *)event
 {
 	if ([event type] == UIEventTypeTouches) {
-		NSMutableDictionary<NSValue *, NSMutableSet<UITouch *> *> *byView = [NSMutableDictionary dictionary];
-		for (UITouch *touch in [event touchesForWindow:self]) {
-			UIView *view = [touch view];
-			if (view == nil)
-				continue;
-			NSValue *key = [NSValue valueWithNonretainedObject:view];
-			NSMutableSet *set = byView[key];
-			if (set == nil)
-				byView[key] = set = [NSMutableSet set];
-			[set addObject:touch];
-		}
-		for (NSValue *key in byView) {
-			NSSet<UITouch *> *touches = byView[key];
-			UIView *view = [[touches anyObject] view];
-			switch ([[touches anyObject] phase]) {
-			case UITouchPhaseBegan: [view touchesBegan:touches withEvent:event]; break;
-			case UITouchPhaseMoved: [view touchesMoved:touches withEvent:event]; break;
-			case UITouchPhaseEnded: [view touchesEnded:touches withEvent:event]; break;
-			case UITouchPhaseCancelled: [view touchesCancelled:touches withEvent:event]; break;
-			default: break;
-			}
-		}
+		/* The gesture environment sends the touches on to the views. */
+		_UIKitGestureSendTouchEvent(self, event);
 	} else if ([event type] == UIEventTypePresses) {
 		UIPressesEvent *pressesEvent = (UIPressesEvent *)event;
 		for (UIPress *press in [pressesEvent allPresses]) {
