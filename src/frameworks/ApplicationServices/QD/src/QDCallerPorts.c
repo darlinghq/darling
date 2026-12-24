@@ -183,12 +183,23 @@ static void show(struct QDCallerPort *c) {
 	c->pixBaseline = c->port->pixMap;
 }
 
-// What the program wrote into the record goes to the port first, then the record shows the port
+// What the program wrote into the record goes to the port first, then the record shows the port. Only the bytes of fields that the
+// port changed since the record last showed it are written: QuickDraw writes a field of the record when a call changes it, and
+// otherwise leaves the record's memory alone. A record the program no longer keeps (one in a stack frame that has returned, which
+// the program never closed) can be memory the program uses for something else by now, and is not written where nothing changed.
 static void publish(struct QDCallerPort *c) {
+	uint8_t img[QD_PORT_RECORD_SIZE];
+
 	if (c->external)
 		return;
 	takeOver(c);
-	show(c);
+	image(c, img);
+	uint8_t *record = c->record;
+	for (unsigned i = 0; i < sizeof img; i++)
+		if (img[i] != c->baseline[i])
+			record[i] = img[i];
+	memcpy(c->baseline, img, sizeof img);
+	c->pixBaseline = c->port->pixMap;
 }
 
 struct QDPort *QDPortResolve(const void *address) {

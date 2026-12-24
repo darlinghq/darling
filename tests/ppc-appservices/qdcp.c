@@ -346,6 +346,45 @@ static void edited_pixmap(void)
 	CloseCPort(cp);
 }
 
+// Bringing the record up to date writes the fields the port changed and leaves the other bytes of the record alone: a program may
+// use the memory of a record it no longer needs (a record in a stack frame that has returned) for something else, and QuickDraw
+// writes a field of the record only when a call changes it (Imaging With QuickDraw, chapter 2: the routines change the fields
+// of the current port's record as they run).
+static void unchanged_bytes(void)
+{
+	struct Storage storage;
+	GrafPtr gp = (GrafPtr) storage.bytes;
+	unsigned char* rec = storage.bytes;
+	GWorldPtr world = NULL;
+	Rect wr = { 0, 0, 16, 16 };
+	int kept = 1;
+
+	memset(&storage, 0x5A, sizeof storage);
+	OpenPort(gp);
+	// bytes the port does not change from now on: the background pattern (offset 32), picSave and rgnSave (92..99)
+	memset(rec + 32, 0xA5, 8);
+	memset(rec + 92, 0xC3, 8);
+	MoveTo(5, 7);
+	expect(NewGWorld(&world, 0, &wr, NULL, NULL, 0) == noErr, "NewGWorld");
+	SetPort((GrafPtr) world);
+	for (int i = 0; i < 8; i++)
+		kept = kept && rec[32 + i] == 0xA5 && rec[92 + i] == 0xC3;
+	expect(kept, "SetPort leaves the bytes of a record that the port did not change as the program left them");
+	expect(gets16(rec + 48) == 7 && gets16(rec + 50) == 5, "the pen location the port changed is in the record (%d,%d)",
+		gets16(rec + 48), gets16(rec + 50));
+	{
+		GrafPtr cur = NULL;
+		GetPort(&cur);
+	}
+	kept = 1;
+	for (int i = 0; i < 8; i++)
+		kept = kept && rec[32 + i] == 0xA5 && rec[92 + i] == 0xC3;
+	expect(kept, "GetPort leaves them as well");
+	DisposeGWorld(world);
+	SetPort(gp);
+	ClosePort(gp);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -354,6 +393,7 @@ int main(void)
 	edited_pixmap();
 	gray_port();
 	bits_mask();
+	unchanged_bytes();
 	if (g_failures) {
 		printf("FAIL: %d checks\n", g_failures);
 		return 1;
