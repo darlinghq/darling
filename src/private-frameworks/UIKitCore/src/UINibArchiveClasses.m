@@ -306,9 +306,18 @@
 			return (id)created;
 		}
 	}
-	/* Objects that do not adopt NSCoding (custom objects) are made with init. */
-	id object = [cls instancesRespondToSelector:@selector(initWithCoder:)] ? [[cls alloc] initWithCoder:coder]
-	                                                                      : [[cls alloc] init];
+	/* Objects that do not adopt NSCoding (custom objects) are made with init.
+	 * The object takes the swapper's place before its values are decoded, so
+	 * that references back to it from within (a table's data source that is
+	 * its own controller) reach the object and not the swapper. */
+	id object = [cls alloc];
+	BOOL replaces = [coder respondsToSelector:@selector(replaceObject:withObject:)];
+	if (replaces)
+		[(id)coder replaceObject:self withObject:object];
+	id allocated = object;
+	object = [cls instancesRespondToSelector:@selector(initWithCoder:)] ? [object initWithCoder:coder] : [object init];
+	if (replaces && object != allocated && object != nil)
+		[(id)coder replaceObject:allocated withObject:object];
 	if ([object isKindOfClass:[UIViewController class]] && context.createdController == nil)
 		context.createdController = object;
 	return object;
