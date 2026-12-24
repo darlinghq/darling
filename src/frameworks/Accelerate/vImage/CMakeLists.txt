@@ -90,6 +90,8 @@ if (DARLING_PPC)
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		# GCC fuses a * b + c into one instruction by default; the other slices round each operation
+		COMPILE_OPTIONS -ffp-contract=off
 		OUTPUT_NAME vImage
 		INSTALL_NAME /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
