@@ -80,11 +80,15 @@ function(add_framework name)
 			STRONG_DEPENDENCIES ${FRAMEWORK_STRONG_DEPENDENCIES}
 		)
 		darling_return_if_skipped(${my_name})
+		if (TARGET ${my_name}_obj)
+			darling_use_stub_pch(${my_name}_obj ${FRAMEWORK_SOURCES})
+		endif ()
 
 	else (FRAMEWORK_CIRCULAR OR FRAMEWORK_CIRCULAR_DEPENDENCIES OR FRAMEWORK_UPWARD_DEPENDENCIES)
 		add_darling_library(${my_name} SHARED ${FRAMEWORK_SOURCES} ${FRAMEWORK_OBJECTS})
 		darling_return_if_skipped(${my_name})
 		target_link_libraries(${my_name} PRIVATE ${FRAMEWORK_STRONG_DEPENDENCIES})
+		darling_use_stub_pch(${my_name} ${FRAMEWORK_SOURCES})
 
 		if (FRAMEWORK_FAT)
 			make_fat(${my_name})

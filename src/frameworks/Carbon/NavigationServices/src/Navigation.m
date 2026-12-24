@@ -27,7 +27,11 @@
 // program's windows while it is open. When the user is done, the event procedure gets the user action and then the
 // termination, and the reply holds what was chosen. The dialogs of the first API run to the end in the call.
 //
-// The panel has no area for the program's controls or a preview, so preview procedures are not called.
+// The program's own controls (the custom area: kNavCBCustomize, then NavCustomControl with kNavCtlAddControlList or
+// kNavCtlAddControl) live in a dialog of the Dialog Manager that is never shown, and the panel shows an accessory view
+// with a Cocoa view of each of them. A choice made in the view is put into the control and the event procedure
+// gets the mouse-down on it (kNavCBEvent), as if it had been made in the control. The panel has no preview, so preview
+// procedures are not called.
 
 #ifndef __LP64__
 
@@ -36,6 +40,10 @@
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
+#include <HIToolbox/Controls.h>
+#include <HIToolbox/ControlDefinitions.h>
+#include <HIToolbox/Dialogs.h>
+#include <HIToolbox/MacWindows.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
@@ -61,6 +69,42 @@
 - (void) setInformativeText: (NSString*) text;
 - (id) addButtonWithTitle: (NSString*) title;
 - (void) setKeyEquivalent: (NSString*) key;
+@end
+
+// What of the views of the custom area is used
+@interface NSObject (NavigationServicesViews)
+- (id) initWithFrame: (NSRect) frame;
+- (id) initWithFrame: (NSRect) frame pullsDown: (BOOL) flag;
+- (void) addSubview: (id) view;
+- (void) removeFromSuperview;
+- (void) setTarget: (id) target;
+- (void) setAction: (SEL) action;
+- (void) setTag: (NSInteger) tag;
+- (NSInteger) tag;
+- (void) setTitle: (NSString*) title;
+- (void) setState: (NSInteger) state;
+- (void) setEnabled: (BOOL) flag;
+- (void) setHidden: (BOOL) flag;
+- (void) setButtonType: (NSUInteger) type;
+- (void) setBezelStyle: (NSUInteger) style;
+- (NSRect) frameForAlignmentRect: (NSRect) rect;
+- (void) setFrame: (NSRect) frame;
+- (void) setStringValue: (NSString*) value;
+- (void) setEditable: (BOOL) flag;
+- (void) setSelectable: (BOOL) flag;
+- (void) setBezeled: (BOOL) flag;
+- (void) setBordered: (BOOL) flag;
+- (void) setDrawsBackground: (BOOL) flag;
+- (void) addItemWithTitle: (NSString*) title;
+- (void) removeAllItems;
+- (void) selectItemAtIndex: (NSInteger) index;
+- (NSInteger) indexOfSelectedItem;
+- (NSInteger) numberOfItems;
+- (id) menu;
+- (id) lastItem;
+- (void) setAccessoryView: (id) view;
+- (void) setAccessoryViewDisclosed: (BOOL) flag;
+- (NSString*) nameFieldStringValue;
 @end
 
 @interface NSObject (NavigationServicesOpenPanel)
@@ -114,6 +158,10 @@ struct __NavDialog
 	NSURL* directory;
 	OSStatus error;	// what a call of the first API answers
 	NavReplyRecord reply;
+	DialogRef custom;	// the hidden dialog of the custom area, NULL for none
+	Rect customRect;
+	id customView;	// NavigationCustomArea, while the panel is up
+	id panel;	// the panel, while it is up
 };
 
 OSStatus NavGetDefaultDialogCreationOptions(NavDialogCreationOptions* outOptions)
@@ -274,7 +322,7 @@ OSStatus NavCreateAskReviewDocumentsDialog(const NavDialogCreationOptions* inOpt
 // The dialog whose event procedure is being called (per thread: NavCustomControl is valid only from the procedure)
 static __thread NavDialogRef g_inCallback;
 
-static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
+static void sendEventRecord(NavDialogRef dialog, NavEventCallbackMessage message, EventRecord* event, SInt16 itemHit)
 {
 	NavCBRec parameters;
 	NavDialogRef outer = g_inCallback;
@@ -284,19 +332,84 @@ static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
 	memset(&parameters, 0, sizeof(parameters));
 	parameters.version = 0;
 	parameters.context = dialog;
+	parameters.customRect = dialog->customRect;
+	parameters.eventData.eventDataParms.event = event;
+	parameters.eventData.itemHit = itemHit;
+	GrafPtr port = NULL;
+	if (dialog->custom)
+	{
+		parameters.window = GetDialogWindow(dialog->custom);
+		GetPort(&port);
+		SetPortDialogPort(dialog->custom);
+	}
 	g_inCallback = dialog;
 	(*_MixedModeCallableProc(dialog->eventProc))(message, &parameters, dialog->clientData);
 	g_inCallback = outer;
+	if (message == kNavCBCustomize)
+		dialog->customRect = parameters.customRect;
+	if (port)
+		SetPort(port);
 }
 
-// The dialog is the system's file panel, which has no area for a program's own controls and no way to be driven from
-// here: a message of a dialog that is being called back is valid but cannot be carried out
+static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
+{
+	sendEventRecord(dialog, message, NULL, 0);
+}
+
+// The controls of the custom area are added to its dialog, and the name field is the panel's. The messages that would
+// drive the file browser cannot be carried out.
 OSErr NavCustomControl(NavDialogRef dialog, NavCustomControlMessage selector, void* parms)
 {
 	if (!dialog || dialog != g_inCallback)
 		return kNavWrongDialogStateErr;
 	if (selector < kNavCtlShowDesktop || selector > kNavCtlTerminate)
 		return kNavInvalidCustomControlMessageErr;
+	switch (selector)
+	{
+		case kNavCtlAddControlList:
+			if (!dialog->custom || !parms)
+				break;
+			AppendDITL(dialog->custom, (Handle) parms, overlayDITL);
+			return noErr;
+		case kNavCtlAddControl:
+		{
+			ControlRef root = NULL;
+			ControlRef control = (ControlRef) parms;
+
+			if (!dialog->custom || !control || GetRootControl(GetDialogWindow(dialog->custom), &root) != noErr)
+				break;
+			// a control made in the dialog's window is already in it
+			if (GetControlOwner(control) != GetDialogWindow(dialog->custom) && EmbedControl(control, root) != noErr)
+				break;
+			return noErr;
+		}
+		case kNavCtlGetFirstControlID:
+			// the number of items before the program's own: the program adds its item numbers to it
+			if (!dialog->custom || !parms)
+				break;
+			*(UInt16*) parms = 0;
+			return noErr;
+		case kNavCtlGetEditFileName:
+		case kNavCtlSetEditFileName:
+		{
+			StringPtr name = (StringPtr) parms;
+
+			if (!parms || !dialog->panel || dialog->kind != kNavPutFileKind)
+				break;
+			if (selector == kNavCtlSetEditFileName)
+			{
+				CFStringRef string = CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman);
+
+				[dialog->panel setNameFieldStringValue: (NSString*) string];
+				CFRelease(string);
+			}
+			else if (!CFStringGetPascalString((CFStringRef) [dialog->panel nameFieldStringValue], name, 256, kCFStringEncodingMacRoman))
+				break;
+			return noErr;
+		}
+		default:
+			break;
+	}
 	return kNavCustomControlMessageFailedErr;
 }
 
@@ -730,6 +843,327 @@ static Class filePanelClass(void)
 	return appKitClass(@"NSSavePanel");
 }
 
+// ---- The custom area -------------------------------------------------------------------------------------------------
+
+enum { kMaxCustomControls = 64 };
+
+// The view of the custom area in the panel: one Cocoa view for each control of the hidden dialog
+@interface NavigationCustomArea : NSObject
+{
+	struct __NavDialog* dialog;
+	id container;
+	int count;
+	ControlRef controls[kMaxCustomControls];
+	id views[kMaxCustomControls];
+}
+- (id) initWithDialog: (struct __NavDialog*) theDialog;
+- (id) view;
+- (void) update;
+- (void) controlUsed: (id) sender;
+@end
+
+static void collectControls(ControlRef parent, ControlRef* list, int* count)
+{
+	UInt16 children = 0;
+
+	if (CountSubControls(parent, &children) != noErr)
+		return;
+	for (UInt16 i = 1; i <= children && *count < kMaxCustomControls; i++)
+	{
+		ControlRef child = NULL;
+
+		if (GetIndexedSubControl(parent, i, &child) != noErr)
+			continue;
+		list[(*count)++] = child;
+		collectControls(child, list, count);
+	}
+}
+
+static int customControls(struct __NavDialog* dialog, ControlRef* list)
+{
+	ControlRef root = NULL;
+	int count = 0;
+
+	if (dialog->custom && GetRootControl(GetDialogWindow(dialog->custom), &root) == noErr)
+		collectControls(root, list, &count);
+	return count;
+}
+
+static OSType kindOfControl(ControlRef control)
+{
+	ControlKind kind = { 0, 0 };
+
+	return GetControlKind(control, &kind) == noErr ? kind.kind : 0;
+}
+
+static NSString* titleOfControl(ControlRef control)
+{
+	CFStringRef title = NULL;
+
+	if (CopyControlTitleAsCFString(control, &title) != noErr || !title)
+		return @"";
+	return [(NSString*) title autorelease];
+}
+
+@implementation NavigationCustomArea
+
+// The area is as large as the program asked for, and holds all of its controls
+- (NSSize) areaSize
+{
+	CGFloat width = dialog->customRect.right - dialog->customRect.left;
+	CGFloat height = dialog->customRect.bottom - dialog->customRect.top;
+
+	for (int i = 0; i < count; i++)
+	{
+		Rect bounds;
+
+		GetControlBounds(controls[i], &bounds);
+		if (IsControlVisible(controls[i]))
+		{
+			width = MAX(width, bounds.right);
+			height = MAX(height, bounds.bottom);
+		}
+	}
+	return NSMakeSize(width, height);
+}
+
+- (id) makeViewOf: (ControlRef) control frame: (NSRect) frame
+{
+	OSType kind = kindOfControl(control);
+	id view = nil;
+
+	if (kind == kControlKindPopupButton)
+	{
+		view = [[appKitClass(@"NSPopUpButton") alloc] initWithFrame: frame pullsDown: NO];
+		[view setTarget: self];
+		[view setAction: @selector(controlUsed:)];
+	}
+	else if (kind == kControlKindPushButton || kind == kControlKindCheckBox || kind == kControlKindRadioButton)
+	{
+		view = [[appKitClass(@"NSButton") alloc] initWithFrame: frame];
+		// NSMomentaryPushInButton, NSSwitchButton, NSRadioButton; NSRoundedBezelStyle
+		[view setButtonType: kind == kControlKindPushButton ? 7 : (kind == kControlKindCheckBox ? 3 : 4)];
+		if (kind == kControlKindPushButton)
+		{
+			[view setBezelStyle: 1];
+			// a Carbon button's rectangle is the button as seen; the Cocoa button draws its bezel inside its frame
+			[view setFrame: [view frameForAlignmentRect: frame]];
+		}
+		[view setTarget: self];
+		[view setAction: @selector(controlUsed:)];
+	}
+	else if (kind == kControlKindStaticText || kind == kControlKindEditText || kind == kControlKindEditUnicodeText)
+	{
+		BOOL editable = kind != kControlKindStaticText;
+
+		view = [[appKitClass(@"NSTextField") alloc] initWithFrame: frame];
+		[view setEditable: editable];
+		[view setSelectable: editable];
+		[view setBezeled: editable];
+		[view setBordered: editable];
+		[view setDrawsBackground: editable];
+		if (editable)
+		{
+			[view setTarget: self];
+			[view setAction: @selector(controlUsed:)];
+		}
+	}
+	return [view autorelease];
+}
+
+- (void) showControl: (int) index
+{
+	ControlRef control = controls[index];
+	id view = views[index];
+	OSType kind = kindOfControl(control);
+
+	if (!view)
+		return;
+	[view setHidden: !IsControlVisible(control)];
+	if (kind != kControlKindStaticText)
+		[view setEnabled: IsControlEnabled(control)];
+	if (kind == kControlKindPopupButton)
+	{
+		MenuRef menu = GetControlPopupMenuHandle(control);
+
+		[view removeAllItems];
+		for (int i = 1; menu && i <= CountMenuItems(menu); i++)
+		{
+			CFStringRef text = NULL;
+
+			// added to the menu itself: a pop-up button would move an item of the same title
+			CopyMenuItemTextAsCFString(menu, i, &text);
+			[view addItemWithTitle: [NSString stringWithFormat: @"\u2063%d", i]];
+			[[view lastItem] setTitle: text ? (NSString*) text : @""];
+			if (text)
+				CFRelease(text);
+		}
+		[view selectItemAtIndex: GetControl32BitValue(control) - 1];
+	}
+	else if (kind == kControlKindPushButton || kind == kControlKindCheckBox || kind == kControlKindRadioButton)
+	{
+		[view setTitle: titleOfControl(control)];
+		if (kind != kControlKindPushButton)
+			[view setState: GetControl32BitValue(control) != 0];
+	}
+	else
+	{
+		CFStringRef text = NULL;
+		ResType tag = kind == kControlKindStaticText ? kControlStaticTextCFStringTag : kControlEditTextCFStringTag;
+
+		if (GetControlData(control, kControlEntireControl, tag, sizeof(text), &text, NULL) == noErr && text)
+		{
+			[view setStringValue: (NSString*) text];
+			CFRelease(text);
+		}
+		else
+			[view setStringValue: titleOfControl(control)];
+	}
+}
+
+- (void) update
+{
+	ControlRef list[kMaxCustomControls];
+	int newCount = customControls(dialog, list);
+
+	if (newCount != count || memcmp(list, controls, newCount * sizeof(ControlRef)) != 0)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			[views[i] removeFromSuperview];
+			views[i] = nil;
+		}
+		count = newCount;
+		memcpy(controls, list, count * sizeof(ControlRef));
+
+		CGFloat height = [self areaSize].height;
+
+		for (int i = 0; i < count; i++)
+		{
+			Rect bounds;
+
+			GetControlBounds(controls[i], &bounds);
+			// the view's coordinates start at the bottom
+			views[i] = [self makeViewOf: controls[i] frame: NSMakeRect(bounds.left, height - bounds.bottom,
+				bounds.right - bounds.left, bounds.bottom - bounds.top)];
+			[views[i] setTag: i];
+			if (views[i])
+				[container addSubview: views[i]];
+		}
+	}
+	for (int i = 0; i < count; i++)
+		[self showControl: i];
+}
+
+- (id) initWithDialog: (struct __NavDialog*) theDialog
+{
+	if ((self = [super init]))
+	{
+		dialog = theDialog;
+
+		ControlRef list[kMaxCustomControls];
+		count = customControls(dialog, list);
+		memcpy(controls, list, count * sizeof(ControlRef));
+
+		NSSize size = [self areaSize];
+
+		count = 0;	// -update makes the views
+		container = [[appKitClass(@"NSView") alloc] initWithFrame: NSMakeRect(0, 0, size.width, size.height)];
+		[self update];
+	}
+	return self;
+}
+
+- (id) view
+{
+	return container;
+}
+
+- (void) dealloc
+{
+	[container release];
+	[super dealloc];
+}
+
+- (void) controlUsed: (id) sender
+{
+	int index = (int) [sender tag];
+
+	if (index < 0 || index >= count || views[index] != sender)
+		return;
+
+	ControlRef control = controls[index];
+	OSType kind = kindOfControl(control);
+	Rect bounds, content;
+	EventRecord event = { mouseDown, 0, TickCount(), { 0, 0 }, 0 };
+	SInt16 item = 0;
+
+	if (kind == kControlKindPopupButton)
+		SetControl32BitValue(control, (SInt32) [sender indexOfSelectedItem] + 1);
+	else if (kind == kControlKindEditText || kind == kControlKindEditUnicodeText)
+	{
+		CFStringRef text = (CFStringRef) [sender stringValue];
+
+		SetControlData(control, kControlEntireControl, kControlEditTextCFStringTag, sizeof(text), &text);
+	}
+	// Check boxes and radio buttons keep their value: the program sets it, as for a click in a dialog
+	GetControlBounds(control, &bounds);
+	GetWindowBounds(GetDialogWindow(dialog->custom), kWindowContentRgn, &content);
+	event.where.h = content.left + (bounds.left + bounds.right) / 2;
+	event.where.v = content.top + (bounds.top + bounds.bottom) / 2;
+	for (DialogItemIndex i = 1; i <= CountDITL(dialog->custom); i++)
+	{
+		ControlRef itemControl = NULL;
+
+		if (GetDialogItemAsControl(dialog->custom, i, &itemControl) == noErr && itemControl == control)
+			item = i;
+	}
+	// The program may close the dialog from the procedure
+	[self retain];
+	sendEventRecord(dialog, kNavCBEvent, &event, item);
+	[self update];
+	[self release];
+}
+
+@end
+
+// The custom area: the program says how large it is (kNavCBCustomize) before the dialog starts
+static void makeCustomArea(struct __NavDialog* dialog)
+{
+	Rect bounds = { 50, 50, 450, 650 };
+	Handle items;
+
+	if (!dialog->eventProc || dialog->kind >= kNavAskSaveChangesKind || !appKitClass(@"NSView"))
+		return;
+	[NSClassFromString(@"NSApplication") sharedApplication];
+	items = NewHandle(sizeof(SInt16));
+	if (!items)
+		return;
+	**(SInt16**) items = -1;	// a dialog item list of no items
+	dialog->custom = NewColorDialog(NULL, &bounds, (ConstStr255Param) "\0", false, plainDBox, (WindowRef) -1, false, 0, items);
+	if (!dialog->custom)
+		return;
+	// the program and the toolbox agree on the size when the procedure leaves it as it is
+	for (int i = 0; i < 4; i++)
+	{
+		Rect before = dialog->customRect;
+
+		sendEvent(dialog, kNavCBCustomize);
+		if (dialog->disposed || memcmp(&before, &dialog->customRect, sizeof(before)) == 0)
+			break;
+	}
+	if (!dialog->disposed && (dialog->customRect.right > dialog->customRect.left || dialog->customRect.bottom > dialog->customRect.top))
+		sendEvent(dialog, kNavCBAdjustRect);
+}
+
+static void disposeCustomArea(struct __NavDialog* dialog)
+{
+	if (dialog->custom)
+		DisposeDialog(dialog->custom);
+	dialog->custom = NULL;
+	memset(&dialog->customRect, 0, sizeof(dialog->customRect));
+}
+
 // The dialogs that ask for a file, folder, volume or name
 static void performPanel(struct __NavDialog* dialog)
 {
@@ -774,7 +1208,25 @@ static void performPanel(struct __NavDialog* dialog)
 	if (dialog->windowTitle && [panel respondsToSelector: @selector(setTitle:)])
 		[panel performSelector: @selector(setTitle:) withObject: (NSString*) dialog->windowTitle];
 
-	if ([panel runModal] != kPanelOK)
+	ControlRef controls[kMaxCustomControls];
+
+	dialog->panel = panel;
+	if (customControls(dialog, controls) > 0)
+	{
+		dialog->customView = [[[NavigationCustomArea alloc] initWithDialog: dialog] autorelease];
+		[panel setAccessoryView: [dialog->customView view]];
+		if (!save && [panel respondsToSelector: @selector(setAccessoryViewDisclosed:)])
+			[panel setAccessoryViewDisclosed: YES];
+	}
+
+	NSInteger chosen = [panel runModal];
+
+	// the panel object is reused by the next dialog
+	if (dialog->customView)
+		[panel setAccessoryView: nil];
+	dialog->customView = nil;
+	dialog->panel = nil;
+	if (chosen != kPanelOK)
 		return;
 
 	NSURL* url = save ? [panel URL] : nil;
@@ -922,6 +1374,10 @@ static void runDialog(NavDialogRef dialog)
 {
 	dialog->userAction = kNavUserActionCancel;
 	dialog->error = userCanceledErr;
+	NSAutoreleasePool* areaPool = [[NSAutoreleasePool alloc] init];
+
+	makeCustomArea(dialog);
+	[areaPool drain];
 	sendEvent(dialog, kNavCBStart);
 	if (!dialog->disposed)
 	{
@@ -936,6 +1392,7 @@ static void runDialog(NavDialogRef dialog)
 	dialog->running = false;
 	sendEvent(dialog, kNavCBUserAction);
 	sendEvent(dialog, kNavCBTerminate);
+	disposeCustomArea(dialog);
 }
 
 static void runQueuedDialog(NavDialogRef dialog)
@@ -993,10 +1450,11 @@ void NavDialogDispose(NavDialogRef inDialog)
 		destroyDialog(inDialog);
 }
 
-// The panels and alerts are not Carbon windows
+// The panels and alerts are not Carbon windows: the window is the one that holds the controls of the custom area,
+// while the dialog runs
 WindowRef NavDialogGetWindow(NavDialogRef inDialog)
 {
-	return NULL;
+	return inDialog && inDialog->custom ? GetDialogWindow(inDialog->custom) : NULL;
 }
 
 static BOOL hasFileName(NavDialogRef dialog)
@@ -1022,6 +1480,8 @@ OSStatus NavDialogSetSaveFileName(NavDialogRef inPutFileDialog, CFStringRef inFi
 	if (inPutFileDialog->saveFileName)
 		CFRelease(inPutFileDialog->saveFileName);
 	inPutFileDialog->saveFileName = name;
+	if (inPutFileDialog->panel && inPutFileDialog->kind == kNavPutFileKind)
+		[inPutFileDialog->panel setNameFieldStringValue: (NSString*) name];
 	return noErr;
 }
 
