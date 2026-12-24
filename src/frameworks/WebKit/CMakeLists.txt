@@ -214,7 +214,6 @@ add_framework(WebKit
         src/proxy/WKRWebViewBackend.m
         src/proxy/WKRWebViewValue.m
         RunnerProtocol/WKRLegacyWire.c
-        RunnerProtocol/WKRModern.c
         src/proxy/WKRScript.m
         RunnerProtocol/WKRChannel.c
         RunnerProtocol/WKRWire.c

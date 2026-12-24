@@ -34,5 +34,5 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/darling-wkr-modern.XXXXXX")
 trap 'rm -rf "$work"' 0
 
 "$cc" -std=c99 -Wall -Wextra -Werror -I"$proto" -o "$work/modern-host" \
-	"$src/tests/webkit-runner/modern-host.c" "$proto/WKRWire.c" "$proto/WKRModern.c"
+	"$src/tests/webkit-runner/modern-host.c" "$proto/WKRWire.c" "$proto/WKRValue.c"
 "$work/modern-host"

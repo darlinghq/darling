@@ -137,3 +137,40 @@ int WKRValueRead(WKRReader* r, WKRValue* out, unsigned depth)
 	}
 	return !r->failed;
 }
+
+static int skipValue(WKRReader* r, unsigned depth)
+{
+	WKRValue v;
+	uint32_t i, count, length;
+
+	if (!WKRValueRead(r, &v, depth))
+		return 0;
+	switch (v.tag) {
+	case WKR_VALUE_ARRAY:
+	case WKR_VALUE_DICTIONARY:
+		for (i = 0; i < v.count && !r->failed; i++) {
+			if (v.tag == WKR_VALUE_DICTIONARY)
+				WKRReadBytes(r, &length, NULL);
+			if (!skipValue(r, depth + 1))
+				return 0;
+		}
+		break;
+	case WKR_VALUE_OBJECT:
+		for (i = 0; i < v.count && !r->failed; i++) {
+			WKRReadBytes(r, &length, NULL);
+			WKRReadU32(r);
+		}
+		count = WKRValueReadCount(r);
+		for (i = 0; i < count && !r->failed; i++)
+			WKRReadBytes(r, &length, NULL);
+		break;
+	default:
+		break;
+	}
+	return !r->failed;
+}
+
+int WKRValueSkip(WKRReader* r)
+{
+	return skipValue(r, 0);
+}

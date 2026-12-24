@@ -120,6 +120,9 @@ void WKRValueWriteRef(WKRWriter* w, uint32_t handle);
 int WKRValueRead(WKRReader* r, WKRValue* out, unsigned depth);
 // Reads a count of items of at least 4 bytes each, refusing one the body cannot hold.
 uint32_t WKRValueReadCount(WKRReader* r);
+// Consumes one whole value with its elements (and an object's methods and keys), checking it.
+// Returns 0, and marks the reader failed, if it is malformed.
+int WKRValueSkip(WKRReader* r);
 
 #ifdef __cplusplus
 }

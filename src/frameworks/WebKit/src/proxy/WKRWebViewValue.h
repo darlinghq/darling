@@ -17,17 +17,18 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Objective-C values to and from the wire form of WKRModern.h, and the small string and header
+// Objective-C values to and from the wire form of WKRValue.h (without objects), and the small string and header
 // helpers of the WKWebView messages. Compiled into the proxy (manual reference counting) and into
 // the runner (ARC): no retain or release is written outside WKR_AUTORELEASE.
 
 #import <Foundation/Foundation.h>
-#include "WKRModern.h"
+#include "WKRValue.h"
 #import "WKRLegacyCoding.h"   // WKRReadString, WKRWriteString
 // Header fields: u32 count, then (string name, string value) each.
 void WKRWriteHeaderFields(WKRWriter *w, NSDictionary *fields);
 NSDictionary *WKRReadHeaderFields(WKRReader *r);
-// Objects that are not property-list-like values are written as WKR_VALUE_NONE.
+// Objects that are not property-list-like values are written as WKR_VALUE_UNDEFINED.
 void WKRWriteValue(WKRWriter *w, id value);
-// nil for WKR_VALUE_NONE and for a malformed value (the reader is then failed).
+// nil for WKR_VALUE_UNDEFINED, for objects (WKR_VALUE_OBJECT, WKR_VALUE_REF) and for a malformed
+// value (the reader is then failed).
 id WKRReadValue(WKRReader *r);

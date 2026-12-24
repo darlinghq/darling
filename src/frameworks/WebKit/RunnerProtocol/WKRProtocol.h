@@ -243,7 +243,7 @@ enum {
 	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
 
 	// WKWebView (WKR_VIEW_KIND_MODERN). "value" is a serialized
-	// script value (WKRModern.h). "action" is: string URL, string HTTP method, i32 navigation
+	// script value (WKRValue.h; never an object or a reference). "action" is: string URL, string HTTP method, i32 navigation
 	// type, u32 modifier flags, i32 button number, u32 source frame is main, u32 has target frame,
 	// u32 target frame is main, u32 header count, then that many pairs of strings.
 	//

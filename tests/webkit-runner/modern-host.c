@@ -18,9 +18,11 @@
 */
 
 
-// Host test of the script value format of the WKWebView messages (RunnerProtocol/WKRModern.h).
+// Host test of the script values of the WKWebView messages (WKR_MSG_MODERN_*): they use the
+// encoding of RunnerProtocol/WKRValue.h, and a receiver checks a whole value with WKRValueSkip
+// before it builds any object from it.
 
-#include "WKRModern.h"
+#include "WKRValue.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -33,29 +35,26 @@ static int skip(const WKRWriter* w, uint32_t* consumed)
 	WKRReader r;
 	int ok;
 	WKRReaderInit(&r, w->bytes, w->length);
-	ok = WKRSkipValue(&r);
+	ok = WKRValueSkip(&r);
 	if (consumed != NULL)
 		*consumed = r.offset;
 	return ok;
 }
 
-// {"a": [true, 2.5, null]} followed by nothing
+// {"a": [true, 2.5, null, "x"]} followed by nothing
 static void testNested(void)
 {
 	WKRWriter w;
 	uint32_t consumed = 0;
 
 	WKRWriterInit(&w);
-	WKRWriteU32(&w, WKR_VALUE_DICT);
-	WKRWriteU32(&w, 1);
+	WKRValueWriteDictionary(&w, 1);
 	WKRWriteCString(&w, "a");
-	WKRWriteU32(&w, WKR_VALUE_ARRAY);
-	WKRWriteU32(&w, 3);
-	WKRWriteU32(&w, WKR_VALUE_BOOL);
-	WKRWriteU32(&w, 1);
-	WKRWriteU32(&w, WKR_VALUE_NUMBER);
-	WKRWriteF64(&w, 2.5);
-	WKRWriteU32(&w, WKR_VALUE_NULL);
+	WKRValueWriteArray(&w, 4);
+	WKRValueWriteBool(&w, 1);
+	WKRValueWriteNumber(&w, 2.5);
+	WKRValueWriteNull(&w);
+	WKRValueWriteString(&w, "x", 1);
 	CHECK(skip(&w, &consumed));
 	CHECK(consumed == w.length);
 
@@ -69,6 +68,25 @@ static void testNested(void)
 	WKRWriterFree(&w);
 }
 
+// An object of the sender is skipped whole: its methods and keys too.
+static void testObject(void)
+{
+	WKRWriter w;
+	uint32_t consumed = 0;
+
+	WKRWriterInit(&w);
+	WKRValueWriteArray(&w, 2);
+	WKRValueWriteObject(&w, 3, "Thing:NSObject", 0, 1);
+	WKRWriteCString(&w, "go");
+	WKRWriteU32(&w, 2);
+	WKRWriteU32(&w, 1);
+	WKRWriteCString(&w, "size");
+	WKRValueWriteUndefined(&w);
+	CHECK(skip(&w, &consumed));
+	CHECK(consumed == w.length);
+	WKRWriterFree(&w);
+}
+
 static void testLimits(void)
 {
 	WKRWriter w;
@@ -76,8 +94,7 @@ static void testLimits(void)
 
 	// a count the body cannot hold
 	WKRWriterInit(&w);
-	WKRWriteU32(&w, WKR_VALUE_ARRAY);
-	WKRWriteU32(&w, 0xFFFFFFFFu);
+	WKRValueWriteArray(&w, 0xFFFFFFFFu);
 	CHECK(!skip(&w, NULL));
 	WKRWriterFree(&w);
 
@@ -87,17 +104,14 @@ static void testLimits(void)
 	CHECK(!skip(&w, NULL));
 	WKRWriterFree(&w);
 
-	// nesting up to the limit, and one past it
+	// nesting up to the limit (the innermost value counts as a level), and one past it
 	for (i = 0; i < 2; i++)
 	{
-		int depth, levels = WKR_VALUE_MAX_DEPTH + i;
+		int depth, levels = (int)WKR_VALUE_MAX_DEPTH - 1 + i;
 		WKRWriterInit(&w);
 		for (depth = 0; depth < levels; depth++)
-		{
-			WKRWriteU32(&w, WKR_VALUE_ARRAY);
-			WKRWriteU32(&w, 1);
-		}
-		WKRWriteU32(&w, WKR_VALUE_NONE);
+			WKRValueWriteArray(&w, 1);
+		WKRValueWriteUndefined(&w);
 		CHECK(skip(&w, NULL) == (i == 0));
 		WKRWriterFree(&w);
 	}
@@ -106,6 +120,7 @@ static void testLimits(void)
 int main(void)
 {
 	testNested();
+	testObject();
 	testLimits();
 	if (failures != 0)
 	{

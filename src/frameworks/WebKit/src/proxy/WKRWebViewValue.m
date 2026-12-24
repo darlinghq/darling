@@ -40,7 +40,7 @@ void WKRWriteHeaderFields(WKRWriter *w, NSDictionary *fields)
 NSDictionary *WKRReadHeaderFields(WKRReader *r)
 {
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
-    uint32_t i, count = WKRModernReadCount(r);
+    uint32_t i, count = WKRValueReadCount(r);
     for (i = 0; i < count && !r->failed; i++) {
         NSString *name = WKRReadString(r);
         NSString *value = WKRReadString(r);
@@ -53,44 +53,39 @@ NSDictionary *WKRReadHeaderFields(WKRReader *r)
 
 static void writeValue(WKRWriter *w, id value, int depth)
 {
-    if (value == nil || depth > WKR_VALUE_MAX_DEPTH) {
-        WKRWriteU32(w, WKR_VALUE_NONE);
+    if (value == nil || depth > (int)WKR_VALUE_MAX_DEPTH) {
+        WKRValueWriteUndefined(w);
     } else if (value == [NSNull null]) {
-        WKRWriteU32(w, WKR_VALUE_NULL);
+        WKRValueWriteNull(w);
     } else if ([value isKindOfClass:[NSString class]]) {
-        WKRWriteU32(w, WKR_VALUE_STRING);
-        WKRWriteString(w, value);
+        NSData *data = [value dataUsingEncoding:NSUTF8StringEncoding];
+        WKRValueWriteString(w, [data bytes], (uint32_t)[data length]);
     } else if ([value isKindOfClass:[NSNumber class]]) {
         // booleans are the two CFBoolean objects, not merely numbers equal to them
         if (CFGetTypeID((CFTypeRef)value) == CFBooleanGetTypeID()) {
-            WKRWriteU32(w, WKR_VALUE_BOOL);
-            WKRWriteU32(w, [value boolValue] ? 1 : 0);
+            WKRValueWriteBool(w, [value boolValue]);
         } else {
-            WKRWriteU32(w, WKR_VALUE_NUMBER);
-            WKRWriteF64(w, [value doubleValue]);
+            WKRValueWriteNumber(w, [value doubleValue]);
         }
     } else if ([value isKindOfClass:[NSDate class]]) {
-        WKRWriteU32(w, WKR_VALUE_DATE);
-        WKRWriteF64(w, [value timeIntervalSince1970]);
-    } else if ([value isKindOfClass:[NSArray class]] && depth < WKR_VALUE_MAX_DEPTH) {
+        WKRValueWriteDate(w, [value timeIntervalSinceReferenceDate]);
+    } else if ([value isKindOfClass:[NSArray class]] && depth + 1 < (int)WKR_VALUE_MAX_DEPTH) {
         NSUInteger i, count = [value count];
-        WKRWriteU32(w, WKR_VALUE_ARRAY);
-        WKRWriteU32(w, (uint32_t)count);
+        WKRValueWriteArray(w, (uint32_t)count);
         for (i = 0; i < count; i++) {
             writeValue(w, [value objectAtIndex:i], depth + 1);
         }
-    } else if ([value isKindOfClass:[NSDictionary class]] && depth < WKR_VALUE_MAX_DEPTH) {
+    } else if ([value isKindOfClass:[NSDictionary class]] && depth + 1 < (int)WKR_VALUE_MAX_DEPTH) {
         NSArray *keys = [value allKeys];
         NSUInteger i, count = [keys count];
-        WKRWriteU32(w, WKR_VALUE_DICT);
-        WKRWriteU32(w, (uint32_t)count);
+        WKRValueWriteDictionary(w, (uint32_t)count);
         for (i = 0; i < count; i++) {
             id key = [keys objectAtIndex:i];
             WKRWriteString(w, [key description]);
             writeValue(w, [value objectForKey:key], depth + 1);
         }
     } else {
-        WKRWriteU32(w, WKR_VALUE_NONE);
+        WKRValueWriteUndefined(w);
     }
 }
 
@@ -99,43 +94,62 @@ void WKRWriteValue(WKRWriter *w, id value)
     writeValue(w, value, 0);
 }
 
-// The value has been checked by WKRSkipValue.
-static id readValue(WKRReader *r)
+static NSString *stringOfValue(const WKRValue *v)
 {
-    uint32_t i, count, tag = WKRReadU32(r);
-    switch (tag) {
+    NSString *string = [[NSString alloc] initWithBytes:v->string length:v->length encoding:NSUTF8StringEncoding];
+    return string ? WKR_AUTORELEASE(string) : @"";
+}
+
+// The value has been checked by WKRValueSkip.
+static id readValue(WKRReader *r, unsigned depth)
+{
+    WKRValue v;
+    uint32_t i, length;
+    if (!WKRValueRead(r, &v, depth)) {
+        return nil;
+    }
+    switch (v.tag) {
     case WKR_VALUE_NULL:
         return [NSNull null];
     case WKR_VALUE_BOOL:
-        return [NSNumber numberWithBool:(WKRReadU32(r) != 0)];
+        return [NSNumber numberWithBool:(v.number != 0)];
     case WKR_VALUE_NUMBER:
-        return [NSNumber numberWithDouble:WKRReadF64(r)];
-    case WKR_VALUE_STRING: {
-        NSString *string = WKRReadString(r);
-        return string ? string : @"";
-    }
+        return [NSNumber numberWithDouble:v.number];
+    case WKR_VALUE_STRING:
+        return stringOfValue(&v);
     case WKR_VALUE_DATE:
-        return [NSDate dateWithTimeIntervalSince1970:WKRReadF64(r)];
+        return [NSDate dateWithTimeIntervalSinceReferenceDate:v.number];
     case WKR_VALUE_ARRAY: {
         NSMutableArray *array = [NSMutableArray array];
-        count = WKRModernReadCount(r);
-        for (i = 0; i < count; i++) {
-            id element = readValue(r);
+        for (i = 0; i < v.count && !r->failed; i++) {
+            id element = readValue(r, depth + 1);
             [array addObject:(element ? element : [NSNull null])];
         }
         return array;
     }
-    case WKR_VALUE_DICT: {
+    case WKR_VALUE_DICTIONARY: {
         NSMutableDictionary *dictionary = [NSMutableDictionary dictionary];
-        count = WKRModernReadCount(r);
-        for (i = 0; i < count; i++) {
+        for (i = 0; i < v.count && !r->failed; i++) {
             NSString *key = WKRReadString(r);
-            id element = readValue(r);
+            id element = readValue(r, depth + 1);
             if (key != nil && element != nil) {
                 [dictionary setObject:element forKey:key];
             }
         }
         return dictionary;
+    }
+    case WKR_VALUE_OBJECT: {
+        // an object of the sender: not passed by the WKWebView messages; its entries are skipped
+        uint32_t count;
+        for (i = 0; i < v.count && !r->failed; i++) {
+            WKRReadBytes(r, &length, NULL);
+            WKRReadU32(r);
+        }
+        count = WKRValueReadCount(r);
+        for (i = 0; i < count && !r->failed; i++) {
+            WKRReadBytes(r, &length, NULL);
+        }
+        return nil;
     }
     default:
         return nil;
@@ -145,9 +159,9 @@ static id readValue(WKRReader *r)
 id WKRReadValue(WKRReader *r)
 {
     WKRReader check = *r;
-    if (!WKRSkipValue(&check)) {
+    if (!WKRValueSkip(&check)) {
         r->failed = 1;
         return nil;
     }
-    return readValue(r);
+    return readValue(r, 0);
 }

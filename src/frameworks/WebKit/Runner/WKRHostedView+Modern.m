@@ -197,7 +197,7 @@ static NSArray<NSString *> *observedKeys(void)
     double pageZoom = WKRReadF64(r);
     NSMutableArray<WKUserScript *> *scripts = [NSMutableArray array];
     NSMutableArray<NSString *> *names = [NSMutableArray array];
-    uint32_t count = WKRModernReadCount(r);
+    uint32_t count = WKRValueReadCount(r);
     for (uint32_t i = 0; i < count && !r->failed; i++) {
         NSString *source = WKRReadString(r);
         uint32_t time = WKRReadU32(r);
@@ -208,7 +208,7 @@ static NSArray<NSString *> *observedKeys(void)
                 forMainFrameOnly:mainFrameOnly]];
         }
     }
-    count = WKRModernReadCount(r);
+    count = WKRValueReadCount(r);
     for (uint32_t i = 0; i < count && !r->failed; i++) {
         NSString *name = WKRReadString(r);
         if (name != nil) {
