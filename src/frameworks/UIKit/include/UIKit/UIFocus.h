@@ -61,7 +61,7 @@ UIKIT_EXTERN UIFocusSoundIdentifier const UIFocusSoundIdentifierDefault;
 
 @protocol UIFocusEnvironment <NSObject>
 @property (nonatomic, readonly, copy) NSArray<id<UIFocusEnvironment>> *preferredFocusEnvironments;
-@property (nullable, nonatomic, readonly, weak) id<UIFocusEnvironment> parentFocusEnvironment;
+@property (nullable, nonatomic, readonly, weak) id<UIFocusEnvironment> parentFocusEnvironment NS_SWIFT_NAME(parentFocusEnvironment);
 @property (nullable, nonatomic, readonly, strong) id<UIFocusItemContainer> focusItemContainer;
 - (void)setNeedsFocusUpdate;
 - (void)updateFocusIfNeeded;
