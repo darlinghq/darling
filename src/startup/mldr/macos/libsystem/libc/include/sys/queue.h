@@ -72,6 +72,10 @@
 } while (0)
 #define TAILQ_FOREACH(var, head, field) \
 	for ((var) = TAILQ_FIRST(head); (var); (var) = TAILQ_NEXT(var, field))
+#define TAILQ_LAST(head, headname) \
+	(*(*(__typeof__((head)->tqh_last) *)((char *)((head)->tqh_last) + __builtin_offsetof(struct headname, tqh_last))))
+#define TAILQ_PREV(elm, headname, field) \
+	(*(*(__typeof__((elm)->field.tqe_prev) *)((char *)((elm)->field.tqe_prev) + __builtin_offsetof(struct headname, tqh_last))))
 
 #define LIST_HEAD(name, type) struct name { struct type *lh_first; }
 #define LIST_HEAD_INITIALIZER(head) { NULL }

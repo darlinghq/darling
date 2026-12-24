@@ -61,4 +61,14 @@ typedef int64_t register_t;
 typedef uint64_t rlim_t;
 typedef int key_t;
 
+#if defined(__cplusplus)
+static inline int32_t major(uint32_t x) { return (int32_t)((x >> 24) & 0xffu); }
+static inline int32_t minor(uint32_t x) { return (int32_t)(x & 0xffffffu); }
+static inline dev_t makedev(uint32_t x, uint32_t y) { return (dev_t)((x << 24) | (y & 0xffffffu)); }
+#else
+#define major(x)     ((int32_t)(((uint32_t)(x) >> 24) & 0xff))
+#define minor(x)     ((int32_t)((x) & 0xffffff))
+#define makedev(x, y) ((dev_t)(((uint32_t)(x) << 24) | ((uint32_t)(y) & 0xffffff)))
+#endif
+
 #endif

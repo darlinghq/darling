@@ -16,6 +16,8 @@
 #include <mach/mach_vm.h>
 #include <mach/vm_map.h>
 #include <mach/vm_param.h>
+#include <mach/sync_policy.h>
+#include <mach/semaphore.h>
 #include <mach/mach_error.h>
 #include <mach/clock_types.h>
 #include <mach/clock.h>

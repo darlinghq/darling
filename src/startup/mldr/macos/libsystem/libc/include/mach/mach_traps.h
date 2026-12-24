@@ -6,9 +6,10 @@
 #include <sys/cdefs.h>
 #include <mach/mach_types.h>
 
-#define SWITCH_OPTION_NONE    0
-#define SWITCH_OPTION_DEPRESS 1
-#define SWITCH_OPTION_WAIT    2
+#define SWITCH_OPTION_NONE           0
+#define SWITCH_OPTION_DEPRESS        1
+#define SWITCH_OPTION_WAIT           2
+#define SWITCH_OPTION_OSLOCK_DEPRESS 4
 
 __BEGIN_DECLS
 mach_port_t mach_task_self(void);
