@@ -152,6 +152,15 @@ if (DARLING_PPC_PYTHON3)
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
+	# The constant string literals of the ppc sources that are not ASCII and do not use darling-ustring.h (GCC would
+	# store them as 8-bit strings of their UTF-8 bytes), and the check itself on a file of known literals
+	add_test(NAME ppc_nonascii_literals
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"--list=${CMAKE_BINARY_DIR}/ppc-sources.txt")
+	add_test(NAME ppc_nonascii_literals_fixture
+		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
+			"${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/fixture.m")
+	set_tests_properties(ppc_nonascii_literals_fixture PROPERTIES PASS_REGULAR_EXPRESSION "\n8 non-ASCII literals in 1 files")
 	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* unresolved,")
 	set_tests_properties(ppc_undefined_symbols_stale PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* stale allow entries")
 endif ()
@@ -282,6 +291,9 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 			list(APPEND file_flags ${ppc_only_flags})
 		endif ()
 		get_filename_component(source_ext "${source}" EXT)
+		if (NOT source_ext MATCHES "\\.[sS]$")
+			set_property(GLOBAL APPEND PROPERTY DARLING_PPC_SOURCES "${source_abs}")
+		endif ()
 		set(language "")
 		set(compiler "${DARLING_PPC_GCC}")
 		set(language_flags ${DARLING_PPC_C_FLAGS})
@@ -763,6 +775,7 @@ function(darling_ppc_mirror target src dst)
 		set_source_files_properties("${file}" PROPERTIES GENERATED TRUE)
 	endforeach ()
 	add_custom_target(${target} DEPENDS "${stamp}")
+	set_property(GLOBAL APPEND PROPERTY DARLING_PPC_MIRRORS "${dst}|${src}")
 endfunction()
 
 # darling_ppc_object_library(<object library target>)
@@ -951,6 +964,29 @@ function(_darling_ppc_finalize)
 	get_property(manifest GLOBAL PROPERTY DARLING_PPC_MANIFEST_ENTRIES)
 	list(JOIN manifest "\n" manifest)
 	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-slices.manifest" CONTENT "${manifest}\n")
+	# the sources of all ppc compiles, for the ctest ppc_nonascii_literals; those compiled from a copy
+	# (darling_ppc_mirror) are named by their originals
+	get_property(ppc_sources GLOBAL PROPERTY DARLING_PPC_SOURCES)
+	get_property(mirrors GLOBAL PROPERTY DARLING_PPC_MIRRORS)
+	set(source_list "")
+	foreach (source IN LISTS ppc_sources)
+		foreach (mirror IN LISTS mirrors)
+			string(REPLACE "|" ";" mirror "${mirror}")
+			list(GET mirror 0 mirror_dst)
+			list(GET mirror 1 mirror_src)
+			string(LENGTH "${mirror_dst}/" dst_length)
+			string(SUBSTRING "${source}" 0 ${dst_length} source_head)
+			if (source_head STREQUAL "${mirror_dst}/")
+				string(SUBSTRING "${source}" ${dst_length} -1 source_tail)
+				set(source "${mirror_src}/${source_tail}")
+				break()
+			endif ()
+		endforeach ()
+		list(APPEND source_list "${source}")
+	endforeach ()
+	list(REMOVE_DUPLICATES source_list)
+	list(JOIN source_list "\n" source_list)
+	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ppc-sources.txt" CONTENT "${source_list}\n")
 	list(LENGTH slices slice_count)
 	list(LENGTH merges merge_count)
 	string(REPLACE ";" " " slice_list "${slices}")

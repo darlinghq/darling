@@ -34,6 +34,10 @@ void classic_menus_after(void);
 void *classic_menu_NewMenu(int16_t id, const uint8_t *title);
 void *classic_menu_GetMenuHandle(int16_t id);
 void *classic_menu_GetMenu(int16_t res_id);
+/* A menu list handle of these three is in the documented format (classic_menus_record.h), with the MenuHandles of the records */
+void *classic_menu_GetNewMBar(int16_t menu_bar_id);
+void *classic_menu_GetMenuBar(void);
+void classic_menu_SetMenuBar(void *list);
 void classic_menu_DisposeMenu(void *handle);
 void classic_menu_AppendMenu(void *h, const uint8_t *data);
 void classic_menu_AppendResMenu(void *h, uint32_t type);

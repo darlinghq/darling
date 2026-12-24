@@ -6,8 +6,8 @@
 #   check_sound.sh <quicktime_sound guest program> <output directory> [capture script]
 #
 # The capture script (darling-skills, audio-capture-private.sh) records what a command plays through a
-# private PulseAudio. Without it the run is silent: no sound server is reached. `darling` is taken from
-# PATH (DPREFIX set).
+# private PulseAudio. Without it the run is silent: no sound server is reached. The launcher is $DARLING,
+# or `darling` from PATH when that is unset (DPREFIX set).
 set -u
 PROGRAM=$(realpath "$1")
 OUT=$(realpath -m "$2")
@@ -17,7 +17,7 @@ mkdir -p "$OUT"
 fail=0
 for kind in edits stereo; do
 	python3 -I "$DIR/sound_movie.py" make "$OUT/$kind.mov" $kind || exit 1
-	guest=(darling shell "/Volumes/SystemRoot$PROGRAM" "/Volumes/SystemRoot$OUT/$kind.mov" $kind)
+	guest=("${DARLING:-darling}" shell "/Volumes/SystemRoot$PROGRAM" "/Volumes/SystemRoot$OUT/$kind.mov" $kind)
 	if [ -z "$CAPTURE" ]; then
 		PULSE_SERVER=unix:/nonexistent "${guest[@]}" </dev/null || fail=1
 	else

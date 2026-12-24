@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef PADEVICEREGISTRY_H
 #define PADEVICEREGISTRY_H
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -62,6 +63,8 @@ private:
 	// UINT32_MAX - firstId allocations this would overflow, but that is
 	// not reachable in practice.
 	uint32_t m_nextId;
+	// The names and IDs are read by other threads while a refresh changes them.
+	mutable std::mutex m_mutex;
 	std::unordered_map<std::string, uint32_t> m_nameToId;
 	std::unordered_map<uint32_t, std::string> m_idToName;
 	std::unordered_set<std::string> m_touchedThisRefresh;

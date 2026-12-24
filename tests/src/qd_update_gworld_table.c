@@ -5,6 +5,8 @@
 // together. Without clipPix or stretchPix the pixel values are not touched: they show the colors of the new table. With one of
 // them every pixel is brought along to the entry of the new table that is nearest to the color it had.
 // The call reports mapPix when it replaced the table. A NULL table, and a table of the colors the world has, change nothing.
+// A new size makes new pixels, which the call reports with reallocPix (bit 20 of GWorldFlags, QDOffscreen.h); bit 0 is
+// pixPurge, a flag a program passes in, never one the call reports.
 // Contract: QuickDraw Reference, UpdateGWorld ("Changes the pixel depth, boundary rectangle, or color table for an existing
 // offscreen graphics world": the colors are mapped to the new table; "you should pass either clipPix or stretchPix to ensure
 // that the pixel map is updated to reflect the new color table"); Inside Macintosh: Imaging With QuickDraw, chapter 7.
@@ -22,7 +24,8 @@ static int failures = 0;
 int main(void) { printf("PASS qd_update_gworld_table (no 64-bit API)\n"); return 0; }
 #else
 
-enum { kGwFlagErr = 1L << 31, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29 };
+enum { kGwFlagErr = 1L << 31, kPixPurge = 1L << 0, kMapPix = 1L << 16, kReallocPix = 1L << 20, kClipPix = 1L << 28,
+	kStretchPix = 1L << 29 };
 
 static int same(const RGBColor *c, unsigned short r, unsigned short g, unsigned short b)
 {
@@ -162,6 +165,28 @@ static void test_other_worlds_and_devices_are_left_alone(void)
 	DisposeGWorld(other);
 }
 
+static void test_new_size_reports_reallocPix(void)
+{
+	GWorldPtr w = NULL;
+	Rect r = { 0, 0, 4, 8 }, bigger = { 0, 0, 16, 32 };
+
+	CHECK(NewGWorld(&w, 8, &r, NULL, NULL, 0) == noErr && w);
+	GWorldFlags f = UpdateGWorld(&w, 8, &bigger, NULL, NULL, 0);
+	CHECK(!(f & kGwFlagErr));
+	CHECK((f & kReallocPix) != 0);
+	CHECK(!(f & kPixPurge));
+	Rect now;
+	GetPortBounds(w, &now);
+	CHECK(now.right == 32 && now.bottom == 16);
+
+	// A new depth makes new pixels as well
+	f = UpdateGWorld(&w, 32, &bigger, NULL, NULL, 0);
+	CHECK(!(f & kGwFlagErr));
+	CHECK((f & kReallocPix) != 0);
+	CHECK(!(f & kPixPurge));
+	DisposeGWorld(w);
+}
+
 int main(void)
 {
 	ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -171,6 +196,7 @@ int main(void)
 	test_new_table_keeps_pixel_values();
 	test_flags_bring_the_pixels_along();
 	test_other_worlds_and_devices_are_left_alone();
+	test_new_size_reports_reallocPix();
 	if (failures == 0)
 		printf("PASS qd_update_gworld_table\n");
 	return failures != 0;

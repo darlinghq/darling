@@ -385,12 +385,11 @@ static void menu_rows(struct sc *s)
 		{ "ClearMenuBar", 0xA934, 'n', "" }, { "DeleteMenu", 0xA936, 'n', "W" },
 		{ "DrawMenuBar", 0xA937, 'n', "" }, { "FlashMenuBar", 0xA94C, 'n', "W" },
 		
-		{ "GetMenuBar", 0xA93B, 'P', "" }, 
-		{ "GetNewMBar", 0xA9C0, 'P', "W" }, { "HiliteMenu", 0xA938, 'n', "W" },
+		
+		{ "HiliteMenu", 0xA938, 'n', "W" },
 		
 		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "MenuKey", 0xA93E, 'L', "W" }, { "MenuSelect", 0xA93D, 'L', "Q" },
 		
-		{ "SetMenuBar", 0xA93C, 'n', "P" },
 		
 	};
 

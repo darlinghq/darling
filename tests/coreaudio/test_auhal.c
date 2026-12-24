@@ -1,10 +1,10 @@
 // tests/coreaudio/test_auhal.c
 // End-to-end check of the output and input units against a running PulseAudio server.
-// Needs an installed build: run it inside Darling. Exits non-zero on the first failure.
+// Needs an installed build: run it inside Darling, or with test_auhal.sh. Exits non-zero on the first failure.
 //
-// Only silence is played. Use a real sink for output: a null sink consumes audio in bursts
-// of up to two seconds, which fails the real-time check. ./fixture.sh up provides a source,
-// selected with PULSE_SOURCE=darling-test-source, so that no microphone has to be opened.
+// Only silence is played. An idle module-null-sink makes a new stream wait up to two seconds, which fails the
+// real-time check: play to a real sink, or to a null sink whose monitor is being recorded with a short latency,
+// as test_auhal.sh does. ./fixture.sh up provides a source, so that no microphone has to be opened.
 #include <AudioToolbox/AUGraph.h>
 #include <AudioToolbox/AudioUnitParameters.h>
 #include <AudioUnit/AudioUnit.h>

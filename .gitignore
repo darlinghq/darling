@@ -77,6 +77,8 @@ Module.symvers
 !/tests/ppc-commoncrypto/**
 !/tests/ppc-undefined-symbols/
 !/tests/ppc-undefined-symbols/**
+!/tests/ppc-nonascii-literals/
+!/tests/ppc-nonascii-literals/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
