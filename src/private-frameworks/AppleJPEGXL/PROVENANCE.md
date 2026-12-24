@@ -7,6 +7,8 @@
   BSD-3-Clause;
   brotli from the tree (MIT). No source file is modified. The libjxl submodule is 0a5aa24e343dc8666483394295b05549dd53ce86,
   which is v0.13.0 without its own submodules (test images, lcms, libpng and others): Darling does not use them.
+  The submodules come from darlinghq/darling-libjxl, darlinghq/darling-highway and darlinghq/darling-skcms,
+  branch darling-v0.13.0.
 - include/jxl holds the four headers that upstream's CMake generates.
 - AppleJPEGXL.exp holds the 115 export names of macOS's library (names only); the newer API of v0.13.0 stays
   unexported. The install name and architectures come from AppleJPEGXL.tbd in Xcode's MacOSX SDK (x86_64, arm64,

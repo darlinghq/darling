@@ -568,10 +568,13 @@
 	branch = 5.x
 [submodule "src/external/highway"]
 	path = src/external/highway
-	url = https://github.com/cristim/darling-highway.git
+	url = ../darling-highway.git
+	branch = darling-v0.13.0
 [submodule "src/external/libjxl"]
 	path = src/external/libjxl
-	url = https://github.com/cristim/darling-libjxl.git
+	url = ../darling-libjxl.git
+	branch = darling-v0.13.0
 [submodule "src/external/skcms"]
 	path = src/external/skcms
-	url = https://github.com/cristim/darling-skcms.git
+	url = ../darling-skcms.git
+	branch = darling-v0.13.0

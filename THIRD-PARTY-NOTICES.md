@@ -305,5 +305,7 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   96d9171c94b937a1b5f0293de7309ac16311b722 (the one libjxl v0.13.0 pins), unmodified. BSD 3-clause (`LICENSE`).
 - brotli, `src/external/brotli`: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence
   (`src/external/brotli/LICENSE`).
+- The submodules come from <https://github.com/darlinghq/darling-libjxl>, <https://github.com/darlinghq/darling-highway>
+  and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
 - Use: `src/private-frameworks/AppleJPEGXL` builds them into
   `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).
