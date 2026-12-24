@@ -35,7 +35,7 @@ typedef NS_OPTIONS(NSUInteger, UIMenuOptions) {
 
 @interface UIMenu : UIMenuElement
 + (UIMenu *)menuWithTitle:(NSString *)title image:(nullable UIImage *)image identifier:(nullable UIMenuIdentifier)identifier
-                  options:(UIMenuOptions)options children:(NSArray<UIMenuElement *> *)children;
+                  options:(UIMenuOptions)options children:(NSArray<UIMenuElement *> *)children NS_REFINED_FOR_SWIFT;
 + (UIMenu *)menuWithTitle:(NSString *)title children:(NSArray<UIMenuElement *> *)children;
 + (UIMenu *)menuWithChildren:(NSArray<UIMenuElement *> *)children;
 @property (nonatomic, readonly) UIMenuIdentifier identifier;
