@@ -792,7 +792,7 @@ OffscreenVersion	darling		screen=none
 PixPatChanged	darling		ptrs=none
 UpdateGWorld	darling		sign=ok
 DisposeGWorld	darling		ptrs=none
-GetGWorld	darling
+GetGWorld	darling	a window in the program's storage is that storage, as with GetPort (classic_windows.c)	fn=classic_GetGWorld ptrs=none
 SetGWorld	darling		ptrs=none
 LockPixels	darling
 UnlockPixels	darling
