@@ -52,6 +52,7 @@ add_framework(StoreKit
         src/SKServiceClient.m
         src/SKPaymentDiscountInternal.m
         src/SKPaymentDiscount.m
+        src/SKAdNetwork.m
 
     DEPENDENCIES
         system
