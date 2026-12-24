@@ -142,3 +142,14 @@ Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
 commands. The guest submits a GCD job to the global queue, waits on a
 dispatch semaphore, and checks that the callback ran on a worker thread.
 Expect status 50.
+
+## Host functions by name
+
+Build `dynarmic-cgl-strings-guest.c` for ARM64 against the macOS SDK with
+`-framework OpenGL`, sign it, and run it in a prefix with host GL. Expect
+`PASS`, or `SKIP` when no CGL context can be made. OpenGL.framework asks the
+host's context for its version, shading language version and extensions
+through the functions `eglGetProcAddress` gives. The ARM64 code calls them
+through pointers, so each function is called by the description of the
+function it was asked for by name, and a string it returns in host memory the
+guest cannot see reaches the guest as a copy.
