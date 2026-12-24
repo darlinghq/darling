@@ -10,10 +10,10 @@ typedef unsigned long pthread_key_t;
 typedef struct { size_t __stack; int __detach; } pthread_attr_t;
 typedef struct { int __type; } pthread_mutexattr_t;
 typedef struct { unsigned __word, __depth; unsigned long __owner; int __type; } pthread_mutex_t;
-typedef struct { int __unused; } pthread_condattr_t;
+typedef struct { int __pad; } pthread_condattr_t;
 typedef struct { unsigned __seq; } pthread_cond_t;
 typedef struct { unsigned __state; } pthread_once_t;
-typedef struct { int __unused; } pthread_rwlockattr_t;
+typedef struct { int __pad; } pthread_rwlockattr_t;
 typedef struct { unsigned __word; int __readers; unsigned __writers_waiting, __seq; unsigned long __writer_owner; } pthread_rwlock_t;
 struct timespec;
 
