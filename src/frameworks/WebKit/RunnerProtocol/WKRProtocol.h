@@ -170,6 +170,53 @@ enum {
 
 	// runner -> client (sync) policy and UI delegate questions: WP-B / WP-C, 0x575203xx.
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,
+
+	// WKWebView (WKR_VIEW_KIND_MODERN), WP-C, 0x57520380-0x575203ff. "value" is a serialized
+	// script value (WKRModern.h). "action" is: string URL, string HTTP method, i32 navigation
+	// type, u32 modifier flags, i32 button number, u32 source frame is main, u32 has target frame,
+	// u32 target frame is main, u32 header count, then that many pairs of strings.
+	//
+	// client -> runner: the view's configuration; sent after VIEW_CREATE, before each load and
+	// when it changes. Body: u32 JavaScript enabled, u32 scripts may open windows, f64 minimum
+	// font size, string custom user agent (null: none), f64 page zoom, u32 script count, then
+	// (string source, u32 injection time, u32 main frame only) each, u32 handler count, then a
+	// string name each.
+	WKR_MSG_MODERN_CONFIGURE = WKR_MSG_BASE + 0x380,
+	// client -> runner. Body: u32 request ID, string script.
+	WKR_MSG_MODERN_EVALUATE = WKR_MSG_BASE + 0x381,
+	// client -> runner. Body: u32 question ID, u32 allow.
+	WKR_MSG_MODERN_POLICY_DECISION = WKR_MSG_BASE + 0x382,
+	// client -> runner. Body: u32 question ID, u32 OK, string text (prompt; null: cancelled).
+	WKR_MSG_MODERN_PANEL_RESULT = WKR_MSG_BASE + 0x383,
+	// client -> runner. Body: u32 navigation ID, string file URL, string read access URL.
+	WKR_MSG_MODERN_LOAD_FILE = WKR_MSG_BASE + 0x384,
+	// runner -> client. Body: u32 request ID, u32 succeeded, then a value, or string error
+	// domain, i64 code, string description.
+	WKR_MSG_MODERN_EVALUATE_RESULT = WKR_MSG_BASE + 0x390,
+	// runner -> client, answered by POLICY_DECISION at any later time. Body: u32 question ID,
+	// action.
+	WKR_MSG_MODERN_POLICY_ACTION = WKR_MSG_BASE + 0x391,
+	// Body: u32 question ID, string URL, string MIME type, i64 expected length, i32 HTTP status
+	// (0: not HTTP), u32 main frame, u32 can show MIME type, u32 header count, then pairs.
+	WKR_MSG_MODERN_POLICY_RESPONSE = WKR_MSG_BASE + 0x392,
+	// runner -> client, answered by PANEL_RESULT. Body: u32 question ID, u32 kind
+	// (WKR_PANEL_*), string message, string default text, string frame URL, u32 main frame.
+	WKR_MSG_MODERN_PANEL = WKR_MSG_BASE + 0x393,
+	// Body: string handler name, value, string frame URL, u32 main frame.
+	WKR_MSG_MODERN_SCRIPT_MESSAGE = WKR_MSG_BASE + 0x394,
+	// runner -> client (sync). Body: action, then the window features x, y, width, height as
+	// (u32 present, f64 value) each. Reply fields: u32 view ID (0: no window), f64 width,
+	// f64 height, f64 backing scale. The runner creates the view with that ID itself (no
+	// VIEW_CREATE), with the configuration WebKit gave it.
+	WKR_MSG_MODERN_CREATE_VIEW = WKR_MSG_BASE + 0x395,
+	// runner -> client: window.close(). No fields.
+	WKR_MSG_MODERN_DID_CLOSE = WKR_MSG_BASE + 0x396,
+	// runner -> client. Body: string URL, u32 loading.
+	WKR_MSG_MODERN_STATE = WKR_MSG_BASE + 0x397,
+	// runner -> client: the web content process of the view ended. No fields.
+	WKR_MSG_MODERN_PROCESS_GONE = WKR_MSG_BASE + 0x398,
+	// runner -> client. Body: u32 navigation ID, u32 frame ID.
+	WKR_MSG_MODERN_DID_REDIRECT = WKR_MSG_BASE + 0x399,
 	// input, focus, cursor, IME: WP-D, 0x575204xx.
 	WKR_MSG_INPUT_FIRST = WKR_MSG_BASE + 0x400,
 	// JavaScript, script objects, DOM handles: WP-E, 0x575205xx.
@@ -193,6 +240,13 @@ enum {
 enum {
 	WKR_VIEW_KIND_LEGACY = 1,   // a WebView (WebKit 1 API)
 	WKR_VIEW_KIND_MODERN = 2    // a WKWebView
+};
+
+// WKR_MSG_MODERN_PANEL kind
+enum {
+	WKR_PANEL_ALERT = 1,
+	WKR_PANEL_CONFIRM = 2,
+	WKR_PANEL_PROMPT = 3
 };
 
 // WKR_MSG_PROGRESS state

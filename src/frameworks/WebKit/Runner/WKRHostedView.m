@@ -53,7 +53,8 @@ static void writeString(WKRWriter *w, NSString *string)
     WKRChannel *_channel;
     uint32_t _viewID;
     NSWindow *_window;
-    WebView *_webView;
+    NSView *_contentView;     // _webView, or what a subclass shows
+    WebView *_webView;        // nil in a subclass with its own view
 
     // the frame buffer the client maps
     vm_address_t _buffer;
@@ -84,9 +85,7 @@ static void writeString(WKRWriter *w, NSString *string)
     }
     _channel = channel;
     _viewID = viewID;
-    // WKR_VIEW_KIND_MODERN (WKWebView) is WP-C; until then every view is a WebView, which renders
-    // the same pages.
-    (void)kind;
+    (void)kind;    // WKR_VIEW_KIND_MODERN is a subclass (WKRHostedView+Modern.m)
 
     NSRect frame = NSMakeRect(0, 0, MAX(width, 1.0), MAX(height, 1.0));
     _window = [[NSWindow alloc] initWithContentRect:frame
@@ -94,9 +93,8 @@ static void writeString(WKRWriter *w, NSString *string)
                                             backing:NSBackingStoreBuffered
                                               defer:YES];
     _window.releasedWhenClosed = NO;
-    _webView = [[WebView alloc] initWithFrame:frame frameName:frameName groupName:groupName];
-    _webView.frameLoadDelegate = self;
-    _window.contentView = _webView;
+    _contentView = [self makeContentViewWithFrame:frame frameName:frameName groupName:groupName];
+    _window.contentView = _contentView;
 
     [self _resizeToWidth:width height:height scale:scale];
     _frameTimer = [NSTimer timerWithTimeInterval:WKRFrameInterval target:self selector:@selector(_frameTimerFired:)
@@ -114,13 +112,62 @@ static void writeString(WKRWriter *w, NSString *string)
 {
     [_frameTimer invalidate];
     _frameTimer = nil;
-    _webView.frameLoadDelegate = nil;
-    [_webView close];
+    [self closeContentView];
     [_window close];
-    _webView = nil;
+    _contentView = nil;
     _window = nil;
     _channel = NULL;
     [self _releaseBuffer];
+}
+
+#pragma mark - Content view
+
+- (NSView *)makeContentViewWithFrame:(NSRect)frame frameName:(NSString *)frameName groupName:(NSString *)groupName
+{
+    _webView = [[WebView alloc] initWithFrame:frame frameName:frameName groupName:groupName];
+    _webView.frameLoadDelegate = self;
+    return _webView;
+}
+
+- (void)closeContentView
+{
+    _webView.frameLoadDelegate = nil;
+    [_webView close];
+    _webView = nil;
+}
+
+- (BOOL)contentNeedsFrame
+{
+    return _needsFrame || _window.viewsNeedDisplay;
+}
+
+// Draws the whole view (damage tracking: WP-A). The view draws itself with its own drawing
+// code into a bitmap, which is copied into the buffer.
+- (void)captureContentImage:(void (^)(CGImageRef image))completion
+{
+    NSRect bounds = _webView.bounds;
+    NSBitmapImageRep *rep = [_webView bitmapImageRepForCachingDisplayInRect:bounds];
+    if (rep == nil) {
+        completion(NULL);
+        return;
+    }
+    [_webView cacheDisplayInRect:bounds toBitmapImageRep:rep];
+    completion(rep.CGImage);
+}
+
+- (void)setNeedsFrame
+{
+    _needsFrame = YES;
+}
+
+- (WKRChannel *)channel
+{
+    return _channel;
+}
+
+- (uint32_t)viewID
+{
+    return _viewID;
 }
 
 #pragma mark - Frame buffer
@@ -148,7 +195,7 @@ static void writeString(WKRWriter *w, NSString *string)
     width = MAX(width, 1.0);
     height = MAX(height, 1.0);
     [_window setContentSize:NSMakeSize(width, height)];
-    [_webView setFrame:NSMakeRect(0, 0, width, height)];
+    [_contentView setFrame:NSMakeRect(0, 0, width, height)];
 
     [self _releaseBuffer];
     _scale = scale;
@@ -194,34 +241,39 @@ static void writeString(WKRWriter *w, NSString *string)
     if (_channel == NULL || _context == NULL || _frameInFlight) {
         return;
     }
-    if (!_needsFrame && !_window.viewsNeedDisplay) {
+    if (![self contentNeedsFrame]) {
         return;
     }
     _needsFrame = NO;
+    // the buffer is ours until the frame is sent; a capture may finish later
+    _frameInFlight = YES;
+    uint32_t surfaceID = _surfaceID;
+    [self captureContentImage:^(CGImageRef image) {
+        [self _sendFrame:image surfaceID:surfaceID];
+    }];
+}
 
-    // Draws the whole view (damage tracking: WP-A). The view draws itself with its own drawing
-    // code into a bitmap, which is copied into the buffer.
-    NSRect bounds = _webView.bounds;
-    NSBitmapImageRep *rep = [_webView bitmapImageRepForCachingDisplayInRect:bounds];
-    if (rep == nil) {
+- (void)_sendFrame:(CGImageRef)image surfaceID:(uint32_t)surfaceID
+{
+    // closed, or resized while the capture was running
+    if (_channel == NULL || _context == NULL || surfaceID != _surfaceID) {
         return;
     }
-    [_webView cacheDisplayInRect:bounds toBitmapImageRep:rep];
-    CGImageRef image = rep.CGImage;
+    if (image == NULL) {
+        _frameInFlight = NO;
+        return;
+    }
     CGRect all = CGRectMake(0, 0, _pixelWidth, _pixelHeight);
     CGContextClearRect(_context, all);
-    if (image != NULL) {
-        CGContextDrawImage(_context, all, image);
-    }
+    CGContextDrawImage(_context, all, image);
     CGContextFlush(_context);
 
     _frameSerial++;
-    _frameInFlight = YES;
     WKRWriter w;
     WKRChannelBeginMessage(_channel, &w, _viewID, 0);
     WKRWriteU32(&w, _surfaceID);
     WKRWriteU32(&w, _frameSerial);
-    WKRWriteRect(&w, 0, 0, bounds.size.width, bounds.size.height);
+    WKRWriteRect(&w, 0, 0, _contentView.bounds.size.width, _contentView.bounds.size.height);
     WKRChannelSend(_channel, WKR_MSG_FRAME_READY, &w, MACH_PORT_NULL, 0);
 }
 

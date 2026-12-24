@@ -8,11 +8,15 @@ project(WebKitRunner)
 add_darling_executable(WebKitRunner
     WKRRunnerMain.m
     WKRHostedView.m
+    WKRHostedView+Modern.m
+    ../src/proxy/WKRWebViewValue.m
+    ../RunnerProtocol/WKRModern.c
     ../RunnerProtocol/WKRChannel.c
     ../RunnerProtocol/WKRWire.c
 )
-target_include_directories(WebKitRunner PRIVATE ../RunnerProtocol)
-set_source_files_properties(WKRRunnerMain.m WKRHostedView.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+target_include_directories(WebKitRunner PRIVATE ../RunnerProtocol ../src/proxy)
+set_source_files_properties(WKRRunnerMain.m WKRHostedView.m WKRHostedView+Modern.m
+    ../src/proxy/WKRWebViewValue.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_link_libraries(WebKitRunner objc CoreFoundation CoreGraphics Foundation AppKit WebKit)
 
 install(TARGETS WebKitRunner
