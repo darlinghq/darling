@@ -188,6 +188,10 @@ typedef struct ControlEditTextSelectionRec {
 enum {
 	kControlKindSignatureApple = 'appl',
 	kControlKindUserPane = 'upan',
+	kControlKindPushButton = 'push',
+	kControlKindCheckBox = 'cbox',
+	kControlKindRadioButton = 'rdio',
+	kControlKindPopupButton = 'popb',
 	kControlKindStaticText = 'stxt',
 	kControlKindEditText = 'etxt',
 	kControlKindPicture = 'pict',
