@@ -101,6 +101,46 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 	return best ?: largest;
 }
 
+- (CGRect)printRect { return _printableRect; }
+
+@end
+
+@implementation UIPrinterDestination
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithURL:(NSURL *)url
+{
+	if ((self = [super init]))
+		_URL = [url copy];
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [self initWithURL:[coder decodeObjectOfClass:[NSURL class] forKey:@"URL"]])) {
+		_displayName = [coder decodeObjectOfClass:[NSString class] forKey:@"displayName"];
+		_txtRecord = [coder decodeObjectOfClass:[NSData class] forKey:@"txtRecord"];
+	}
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_URL forKey:@"URL"];
+	[coder encodeObject:_displayName forKey:@"displayName"];
+	[coder encodeObject:_txtRecord forKey:@"txtRecord"];
+}
+
+@end
+
+@implementation UIPrintServiceExtension
+
+- (NSArray<UIPrinterDestination *> *)printerDestinationsForPrintInfo:(UIPrintInfo *)printInfo
+{
+	return [NSArray array];
+}
+
 @end
 
 #pragma mark - Formatters
@@ -153,6 +193,8 @@ NSString *const UIPrintErrorDomain = @"UIPrintErrorDomain";
 	rect.size.height = MIN(rect.size.height, _maximumContentHeight);
 	return rect;
 }
+
+- (BOOL)requiresMainThread { return YES; }
 
 - (CGRect)rectForPageAtIndex:(NSInteger)pageIndex
 {
@@ -508,6 +550,11 @@ static void drawViewTree(UIView *view, CGContextRef context)
 }
 
 - (void)prepareForDrawingPages:(NSRange)range {}
+
+- (UIPrintRenderingQuality)currentRenderingQualityForRequestedRenderingQuality:(UIPrintRenderingQuality)quality
+{
+	return UIPrintRenderingQualityBest;
+}
 
 - (void)drawPageAtIndex:(NSInteger)pageIndex inRect:(CGRect)printableRect
 {

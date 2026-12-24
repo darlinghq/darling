@@ -23,12 +23,18 @@
 #import "UIKitPrivate.h"
 
 /* There is no iCloud: a share cannot be created or stopped. */
-@implementation UICloudSharingController
+@implementation UICloudSharingController {
+	id _share;
+}
 
 - (instancetype)initWithShare:(id)share container:(id)container
 {
-	return [super initWithNibName:nil bundle:nil];
+	if ((self = [super initWithNibName:nil bundle:nil]))
+		_share = share;
+	return self;
 }
+
+- (id)share { return _share; }
 
 - (instancetype)initWithPreparationHandler:(void (^)(UICloudSharingController *,
                                             void (^)(id, id, NSError *)))preparationHandler

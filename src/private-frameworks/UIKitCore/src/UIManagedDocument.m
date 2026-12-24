@@ -99,7 +99,8 @@
 	__block NSError *failure = nil;
 	void (^open)(void) = ^{
 		NSError *error = nil;
-		success = [self _openStoreAtDocumentURL:url error:&error];
+		success = [self _openStoreAtDocumentURL:url error:&error]
+		          && [self readAdditionalContentFromURL:url error:&error];
 		failure = error;
 	};
 	if ([NSThread isMainThread])
@@ -111,10 +112,21 @@
 	return success;
 }
 
+/* Subclasses keep content outside Core Data in the document package. */
+- (BOOL)readAdditionalContentFromURL:(NSURL *)absoluteURL error:(NSError **)error { return YES; }
+- (id)additionalContentForURL:(NSURL *)absoluteURL error:(NSError **)error { return nil; }
+
+- (BOOL)writeAdditionalContent:(id)content toURL:(NSURL *)absoluteURL
+           originalContentsURL:(NSURL *)absoluteOriginalContentsURL error:(NSError **)error
+{
+	return YES;
+}
+
 - (id)contentsForType:(NSString *)typeName error:(NSError **)outError
 {
-	/* Core Data writes the store itself; this is only a token. */
-	return [NSNull null];
+	/* Core Data writes the store itself; without additional content this
+	 * is only a token. */
+	return [self additionalContentForURL:[self fileURL] error:outError] ?: [NSNull null];
 }
 
 - (BOOL)loadFromContents:(id)contents ofType:(NSString *)typeName error:(NSError **)outError
@@ -133,7 +145,10 @@
 		success = [[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES
 		                                                     attributes:nil error:&error]
 		          && [self _openStoreAtDocumentURL:url error:&error]
-		          && [[self managedObjectContext] save:&error];
+		          && [[self managedObjectContext] save:&error]
+		          && (contents == [NSNull null]
+		              || [self writeAdditionalContent:contents toURL:url
+		                          originalContentsURL:[self fileURL] error:&error]);
 		failure = error;
 	};
 	if ([NSThread isMainThread])

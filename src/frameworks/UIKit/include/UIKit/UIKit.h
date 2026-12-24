@@ -242,5 +242,8 @@
 #import <UIKit/UIButtonConfiguration.h>
 #import <UIKit/UIContentUnavailable.h>
 #import <UIKit/UIVisualExtras.h>
+#import <UIKit/UIDocumentAdditions.h>
+
+/* Input, menus and interactions. */
 
 #endif /* UIKIT_UIKIT_H */
