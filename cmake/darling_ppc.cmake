@@ -308,7 +308,12 @@ function(_darling_ppc_compile out name sources extra_defs extra_includes options
 		elseif (source_ext STREQUAL ".mm")
 			set(compiler "${DARLING_PPC_GXX}")
 			set(language_flags ${DARLING_PPC_CXX_FLAGS})
-			set(language -x objective-c++ -fnext-runtime -fobjc-exceptions)
+			# No sibling calls in Objective-C++: GCC's Objective-C++ front end does not mark the struct objc_super
+			# of a message to super as having its address taken, so at -O2 a [super ...] in tail position becomes
+			# a branch to objc_msgSendSuper after the frame holding that struct is popped. The messenger (or the
+			# lazy binding of its stub) then reuses that stack and reads a garbage receiver and class. The
+			# Objective-C front end gets this right, so .m files keep the optimization.
+			set(language -x objective-c++ -fnext-runtime -fobjc-exceptions -fno-optimize-sibling-calls)
 		elseif (source_ext STREQUAL ".m")
 			set(language -x objective-c -fnext-runtime -fobjc-exceptions)
 		endif ()
