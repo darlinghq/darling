@@ -47,6 +47,7 @@ NSString *const UIFontDescriptorMatrixAttribute = @"NSFontMatrixAttribute";
 NSString *const UIFontDescriptorVisibleNameAttribute = @"NSFontVisibleNameAttribute";
 NSString *const UIFontSlantTrait = @"NSCTFontSlantTrait";
 NSString *const UIFontSymbolicTrait = @"NSCTFontSymbolicTrait";
+NSString *const UIFontWeightTrait = @"NSCTFontWeightTrait";
 NSString *const UIFontWidthTrait = @"NSCTFontProportionTrait";
 const CGFloat UIFontWidthCompressed = -0.30000001192092896;
 const CGFloat UIFontWidthCondensed = -0.20000000298023224;
