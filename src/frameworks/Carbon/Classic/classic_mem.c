@@ -977,8 +977,8 @@ static void *rh_new_ptr(void *ctx, long size)
 
 	pthread_mutex_lock(&record_lock);
 	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
-	if (!raw)
-		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	if (!raw)  /* from the top of the zone, out of the way of the program's own nonrelocatable blocks */
+		raw = size >= 0 ? classic_zone_new_ptr_high(m->zone, (int32_t)size + 12) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -1004,16 +1004,15 @@ static void rh_dispose_ptr(void *ctx, void *p)
 }
 
 /* A handle of the records is pinned, not locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it,
-   but the program may resize it (a TERec and its text are unlocked handles to it). */
+   but the program may resize it (a TERec and its text are unlocked handles to it). Its block comes from the top of the free space, so that
+   it does not stand right above a nonrelocatable block of the program that the program may want to grow. */
 static void **rh_new_handle(void *ctx, long size)
 {
 	struct classic_mem *m = ctx;
 	uint32_t h;
 
 	pthread_mutex_lock(&record_lock);
-	h = classic_zone_new_handle(m->zone, (int32_t)size, 1);
-	if (h)
-		classic_zone_pin(m->zone, h);
+	h = classic_zone_new_pinned_handle(m->zone, (int32_t)size);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
 	return h ? (void **)cg_host(m->env, h) : NULL;

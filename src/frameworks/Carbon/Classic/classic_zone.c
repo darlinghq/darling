@@ -421,6 +421,88 @@ uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear
 	return master;
 }
 
+/* the highest free block that holds need bytes gives its top need bytes to a block of that kind; NO_BLOCK if none */
+static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uint8_t kind, uint32_t master)
+{
+	size_t i = z->count;
+
+	while (i-- > 0) {
+		struct classic_zone_block *b = &z->blocks[i];
+
+		if (b->kind != K_FREE || b->size < need)
+			continue;
+		if (b->size - need >= MIN_BLOCK) {
+			struct classic_zone_block top = { .addr = b->addr + b->size - need, .size = need, .kind = kind, .req = req, .master = master };
+
+			if (!insert_at(z, i + 1, top))
+				return NO_BLOCK;
+			z->blocks[i].size -= need;
+			return i + 1;
+		}
+		b->kind = kind;
+		b->req = req;
+		b->master = master;
+		return i;
+	}
+	return NO_BLOCK;
+}
+
+/* alloc, with the block at the top of the highest free block that holds it */
+static uint32_t alloc_high(struct classic_zone *z, uint32_t size, uint8_t kind, uint32_t master)
+{
+	uint32_t need = round_up(size);
+	size_t i;
+
+	if ((i = take_high(z, need, size, kind, master)) == NO_BLOCK
+		&& (!make_room(z, need) || (i = take_high(z, need, size, kind, master)) == NO_BLOCK)) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	return z->blocks[i].addr;
+}
+
+uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
+{
+	uint32_t master, at, saved_pin = z->pin;
+
+	z->err = 0;
+	if (size < 0) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	master = alloc_master(z);
+	if (!master) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	z->pin = master;
+	at = alloc_high(z, (uint32_t)size, K_HANDLE, master);
+	z->pin = saved_pin;
+	if (!at) {
+		slot_of(z, master)->used = 0;
+		return 0;
+	}
+	set_data(z, master, at);
+	memset(host(z, at), 0, round_up((uint32_t)size));
+	slot_of(z, master)->pinned = 1;
+	return master;
+}
+
+uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
+{
+	uint32_t at;
+
+	z->err = 0;
+	if (size < 0) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	at = alloc_high(z, (uint32_t)size, K_PTR, 0);
+	if (at)
+		memset(host(z, at), 0, round_up((uint32_t)size));
+	return at;
+}
+
 void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 {
 	size_t i = p ? find(z, p) : NO_BLOCK;
@@ -741,7 +823,8 @@ void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t si
 		return;
 	}
 	z->pin = h;
-	at = alloc(z, (uint32_t)size, K_HANDLE, h);
+	/* a pinned block (one of Darling's records, classic_zone_new_pinned_handle) moves to the top of the free space, like a new one */
+	at = s->pinned ? alloc_high(z, (uint32_t)size, K_HANDLE, h) : alloc(z, (uint32_t)size, K_HANDLE, h);
 	z->pin = saved_pin;
 	if (!at)
 		return;  /* memFullErr, the handle as it was */

@@ -363,6 +363,23 @@ int main(void)
 		CHECK("the segment moved high first: the pointer grows", z.err == 0 && classic_zone_ptr_size(&z, p) == 2500
 			&& classic_zone_deref(&z, seg) == BASE + ZSIZE - 3000);
 	}
+	/* Darling's own records (pinned handles, NewPtr for its frameworks) come from the top of the free space, so that they are not in the room
+	   above a pointer of the program (Inside Macintosh: Memory, heap fragmentation) */
+	fresh();
+	classic_zone_new_empty_handle(&z);
+	{
+		uint32_t p = classic_zone_new_ptr(&z, 2000, 0), r = classic_zone_new_pinned_handle(&z, 64), q = classic_zone_new_ptr_high(&z, 32);
+		uint32_t top = BASE + ZSIZE;
+
+		CHECK("a pinned handle is at the top of the zone", z.err == 0 && classic_zone_deref(&z, r) == top - 64 && at(top - 64)[0] == 0);
+		CHECK("a high pointer is just under it", q == top - 64 - 32 && at(q)[31] == 0);
+		classic_zone_set_ptr_size(&z, p, 10000);
+		CHECK("the program's pointer grows into the room above it", z.err == 0 && classic_zone_ptr_size(&z, p) == 10000);
+		classic_zone_new_handle(&z, 100, 0);  /* a block right above the pointer: the pinned handle cannot grow in place */
+		classic_zone_set_handle_size(&z, r, 400);
+		CHECK("a pinned handle that cannot grow in place goes to the top of the free space",
+			z.err == 0 && classic_zone_deref(&z, r) == top - 64 - 32 - 400 && classic_zone_handle_size(&z, r) == 400);
+	}
 	classic_zone_free(&z);
 
 	printf("%d checks, %d failures\n", checks, failures);
