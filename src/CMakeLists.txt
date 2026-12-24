@@ -59,6 +59,7 @@ endif()
 # MetalKit is in the gui-cluster unit and its overlay imports ModelIO, which is in fw-ModelIO.
 if (COMPONENT_dev_gui_common AND COMPONENT_gui_stubs AND NOT "gui-cluster" IN_LIST DARLING_SKIP_UNITS
 		AND NOT "fw-ModelIO" IN_LIST DARLING_SKIP_UNITS)
+	darling_swift_sdk_overlay(Metal)
 	darling_swift_sdk_overlay(MetalKit)
 endif()
 
@@ -852,6 +853,11 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
+
+	# Guest tests of Metal, built from the tests in the darling-metal submodule
+	if (ENABLE_TESTS AND BUILD_METAL)
+		add_subdirectory("${CMAKE_SOURCE_DIR}/tests/metal" "${CMAKE_BINARY_DIR}/tests/metal")
+	endif()
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
