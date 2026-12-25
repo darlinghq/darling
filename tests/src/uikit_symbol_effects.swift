@@ -43,6 +43,7 @@ MainActor.assumeIsolated {
     func calls(_ image: UIImage?, _ body: (UIImageView, @escaping (String) -> UISymbolEffectCompletion) -> Void) -> [String] {
         let view = UIImageView(image: image)
         var seen: [String] = []
+        got = []
         body(view) { name in
             { context in
                 check(Thread.isMainThread, "\(name): thread")
@@ -53,6 +54,7 @@ MainActor.assumeIsolated {
                 }
             }
         }
+        got = seen
         check(seen.isEmpty, "called before the caller returned")
         later()
         got = seen.sorted()
@@ -89,6 +91,7 @@ MainActor.assumeIsolated {
     func running(_ end: (UIImageView) -> Void) -> [String] {
         let view = UIImageView(image: symbol)
         var seen: [String] = []
+        got = []
         for name in ["first", "second"] {
             let completion: UISymbolEffectCompletion = { context in
                 MainActor.assumeIsolated { seen.append("\(name) \(context.isFinished)") }
@@ -97,6 +100,7 @@ MainActor.assumeIsolated {
             else { view.addSymbolEffect(.bounce, options: .repeating, completion: completion) }
         }
         later()
+        got = seen
         check(seen.isEmpty, "still running")
         end(view)
         later()
