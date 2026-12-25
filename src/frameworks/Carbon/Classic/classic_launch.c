@@ -849,9 +849,10 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
-	struct launch_io io = { host, err, path };
+	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
 	int status;
 
+	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
@@ -860,7 +861,12 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
-	return classic_run(&state, host, path, err);
+	{
+		static struct classic_host run_host;
+
+		run_host = (struct classic_host){ &io, io_map, io_warn, io_low };
+		return classic_run(&state, &run_host, path, err);
+	}
 #else
 	report(&state, &io);
 	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);
