@@ -15,8 +15,8 @@
 #include "classic_late.h"
 #include "classic_qdprocs.h"
 
-CLASSIC_LATE(int16_t, NewGWorld, (void **world, int16_t depth, const void *bounds, void *ctab, void *device, uint32_t flags),
-	(world, depth, bounds, ctab, device, flags))
+/* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
+CLASSIC_LATE(int16_t, _QDNewSystemGWorld, (void **world, int16_t depth, const void *bounds), (world, depth, bounds))
 CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
@@ -79,10 +79,11 @@ static void *q_new_port(void *ctx, struct classic_qd_rect *bounds, int is_color)
 	void *world = NULL;
 
 	(void)ctx;
-	/* A classic GrafPort is a 1-bit port (Imaging With QuickDraw, "The GrafPort Record"), and the 1-bit world is small enough for the partition of
-	   an application with 24-bit addressing, which a world of the screen's depth was not (OpenPort then made no port). The port of OpenCPort keeps
-	   the screen's depth. */
-	return NewGWorld(&world, is_color ? 0 : 1, bounds, NULL, NULL, 0) == 0 ? world : NULL;
+	/* A classic GrafPort is a 1-bit port (Imaging With QuickDraw, "The GrafPort Record"); the port of OpenCPort keeps the screen's depth. The port
+	   of OpenPort and OpenCPort draws into the screen on a Mac, with no pixel image of its own in the program's heap (Imaging With QuickDraw,
+	   "Basic QuickDraw": its portBits is screenBits), so the pixels Darling gives it are the system's, not a block of the application zone, which
+	   a port the size of the screen would take a large part of. */
+	return _QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) == 0 ? world : NULL;
 }
 
 static void q_dispose_port(void *ctx, void *port)
