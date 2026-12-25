@@ -137,6 +137,75 @@ static AVAudioFormat *AUV2CopyFormat(AudioUnit unit, AudioUnitScope scope, UInt3
 	return (id) [(id) [cls alloc] initWithStreamDescription: &description];
 }
 
+// A tree of the unit's global parameters; the address of each is its parameter ID.
+static AUParameterTree *AUV2ParameterTree(DarlingAUV2Context *context)
+{
+	UInt32 size = 0;
+
+	if (AudioUnitGetPropertyInfo(context->unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, &size, NULL) != noErr)
+		size = 0;
+
+	NSMutableData *list = [NSMutableData dataWithLength: size];
+	NSMutableArray *parameters = [NSMutableArray array];
+	AudioUnitParameterID *ids = [list mutableBytes];
+
+	if (size && AudioUnitGetProperty(context->unit, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0, ids, &size) != noErr)
+		size = 0;
+
+	for (UInt32 i = 0; i < size / sizeof(*ids); i++) {
+		AudioUnitParameterInfo info;
+		UInt32 infoSize = sizeof(info);
+
+		memset(&info, 0, sizeof(info));
+		if (AudioUnitGetProperty(context->unit, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, ids[i], &info, &infoSize) != noErr)
+			continue;
+
+		NSString *name = nil;
+
+		if ((info.flags & kAudioUnitParameterFlag_HasCFNameString) && info.cfNameString)
+			name = [[(NSString *) info.cfNameString copy] autorelease];
+		else
+			name = [[[NSString alloc] initWithBytes: info.name length: strnlen(info.name, sizeof(info.name)) encoding: NSUTF8StringEncoding] autorelease];
+		if (info.flags & kAudioUnitParameterFlag_CFNameRelease && info.cfNameString)
+			CFRelease(info.cfNameString);
+
+		CFArrayRef strings = NULL;
+		UInt32 stringsSize = sizeof(strings);
+
+		if (info.unit == kAudioUnitParameterUnit_Indexed
+				&& AudioUnitGetProperty(context->unit, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global, ids[i], &strings, &stringsSize) != noErr)
+			strings = NULL;
+
+		AUParameter *parameter = [AUParameterTree createParameterWithIdentifier: [NSString stringWithFormat: @"%u", (unsigned) ids[i]]
+			name: name ?: @"" address: ids[i] min: info.minValue max: info.maxValue unit: info.unit
+			unitName: info.unit == kAudioUnitParameterUnit_CustomUnit ? (NSString *) info.unitName : nil
+			flags: info.flags valueStrings: (NSArray *) strings dependentParameters: nil];
+		AudioUnitParameterValue value = info.defaultValue;
+
+		AudioUnitGetParameter(context->unit, ids[i], kAudioUnitScope_Global, 0, &value);
+		// Before the hooks exist, so that nothing is written back.
+		[parameter setValue: value];
+		if (strings)
+			CFRelease(strings);
+		[parameters addObject: parameter];
+	}
+
+	AUParameterTree *tree = [AUParameterTree createTreeWithChildren: parameters];
+
+	[tree markAsVersion2Tree];
+
+	tree.implementorValueObserver = ^(AUParameter *parameter, AUValue value) {
+		AudioUnitSetParameter(context->unit, (AudioUnitParameterID) parameter.address, kAudioUnitScope_Global, 0, value, 0);
+	};
+	tree.implementorValueProvider = ^AUValue(AUParameter *parameter) {
+		AudioUnitParameterValue value = 0;
+
+		AudioUnitGetParameter(context->unit, (AudioUnitParameterID) parameter.address, kAudioUnitScope_Global, 0, &value);
+		return value;
+	};
+	return tree;
+}
+
 static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventSampleTime start)
 {
 	for (; event; event = event->head.next) {
@@ -202,6 +271,7 @@ static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventS
 	[super setMaximumFramesToRender: AUV2GetUInt32(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, [super maximumFramesToRender])];
 	_inputs = [self newBussesOfType: AUAudioUnitBusTypeInput scope: kAudioUnitScope_Input];
 	_outputs = [self newBussesOfType: AUAudioUnitBusTypeOutput scope: kAudioUnitScope_Output];
+	[self setParameterTree: AUV2ParameterTree(_context)];
 	return self;
 }
 
@@ -327,6 +397,107 @@ static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventS
 {
 	[super setRenderingOffline: offline];
 	AUV2SetUInt32(_context->unit, kAudioUnitProperty_OfflineRender, offline);
+}
+
+- (NSArray *)channelCapabilities
+{
+	UInt32 size = 0;
+
+	if (AudioUnitGetPropertyInfo(_context->unit, kAudioUnitProperty_SupportedNumChannels, kAudioUnitScope_Global, 0, &size, NULL) != noErr || !size)
+		return nil;
+
+	NSMutableData *data = [NSMutableData dataWithLength: size];
+	const AUChannelInfo *info = [data bytes];
+
+	if (AudioUnitGetProperty(_context->unit, kAudioUnitProperty_SupportedNumChannels, kAudioUnitScope_Global, 0, [data mutableBytes], &size) != noErr)
+		return nil;
+
+	NSMutableArray *capabilities = [NSMutableArray array];
+
+	for (UInt32 i = 0; i < size / sizeof(*info); i++) {
+		[capabilities addObject: [NSNumber numberWithShort: info[i].inChannels]];
+		[capabilities addObject: [NSNumber numberWithShort: info[i].outChannels]];
+	}
+	return capabilities;
+}
+
+// Reads every parameter again after the unit changed them itself.
+- (void)refreshParameterValues
+{
+	[self willChangeValueForKey: @"allParameterValues"];
+	for (AUParameter *parameter in [[self parameterTree] allParameters]) {
+		AudioUnitParameterValue value = 0;
+
+		if (AudioUnitGetParameter(_context->unit, (AudioUnitParameterID) parameter.address, kAudioUnitScope_Global, 0, &value) == noErr)
+			parameter.value = value;
+	}
+	[self didChangeValueForKey: @"allParameterValues"];
+}
+
+- (NSDictionary *)fullState
+{
+	CFPropertyListRef state = NULL;
+	UInt32 size = sizeof(state);
+
+	if (AudioUnitGetProperty(_context->unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &state, &size) != noErr)
+		return nil;
+	return [(NSDictionary *) state autorelease];
+}
+
+- (void)setFullState:(NSDictionary *)fullState
+{
+	CFPropertyListRef state = (CFPropertyListRef) fullState;
+
+	if (state && AudioUnitSetProperty(_context->unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &state, sizeof(state)) == noErr)
+		[self refreshParameterValues];
+}
+
+- (NSArray *)factoryPresets
+{
+	CFArrayRef list = NULL;
+	UInt32 size = sizeof(list);
+
+	if (AudioUnitGetProperty(_context->unit, kAudioUnitProperty_FactoryPresets, kAudioUnitScope_Global, 0, &list, &size) != noErr || !list)
+		return nil;
+
+	NSMutableArray *presets = [NSMutableArray array];
+
+	for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
+		const AUPreset *entry = CFArrayGetValueAtIndex(list, i);
+		AUAudioUnitPreset *preset = [[AUAudioUnitPreset alloc] init];
+
+		preset.number = entry->presetNumber;
+		preset.name = (NSString *) entry->presetName;
+		[presets addObject: preset];
+		[preset release];
+	}
+	CFRelease(list);
+	return presets;
+}
+
+- (AUAudioUnitPreset *)currentPreset
+{
+	AUPreset current = { 0, NULL };
+	UInt32 size = sizeof(current);
+
+	if (AudioUnitGetProperty(_context->unit, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0, &current, &size) != noErr)
+		return nil;
+
+	AUAudioUnitPreset *preset = [[[AUAudioUnitPreset alloc] init] autorelease];
+
+	preset.number = current.presetNumber;
+	preset.name = (NSString *) current.presetName;
+	if (current.presetName)
+		CFRelease(current.presetName);
+	return preset;
+}
+
+- (void)setCurrentPreset:(AUAudioUnitPreset *)preset
+{
+	AUPreset current = { (SInt32) preset.number, (CFStringRef) preset.name };
+
+	if (preset && AudioUnitSetProperty(_context->unit, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0, &current, sizeof(current)) == noErr)
+		[self refreshParameterValues];
 }
 
 @end

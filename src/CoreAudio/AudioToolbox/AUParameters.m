@@ -23,7 +23,7 @@
 // The headers are for the modern Objective-C runtime only, so the 32-bit slice has no parameter trees.
 #ifdef __OBJC2__
 
-#import <AudioToolbox/AUAudioUnitImplementation.h>
+#import "AUAudioUnitInternal.h"
 #import <dispatch/dispatch.h>
 #import <mach/mach_time.h>
 #import <stdlib.h>
@@ -125,6 +125,7 @@ static BOOL AUParameterOnNotificationQueue(void) {
 @interface AUParameterTree () {
 @protected
 	NSDictionary *_parametersByAddress;
+	BOOL _version2;
 }
 
 - (instancetype) initWithChildren: (NSArray *) children;
@@ -458,7 +459,13 @@ AU_HOOK_ACCESSORS(AUImplementorDisplayNameWithLengthCallback, implementorDisplay
 
 - (AUParameter *) parameterWithID: (AudioUnitParameterID) paramID scope: (AudioUnitScope) scope element: (AudioUnitElement) element {
 	// Only trees bridged from a version 2 audio unit know such identifications.
-	return nil;
+	if (!_version2 || scope != kAudioUnitScope_Global || element != 0)
+		return nil;
+	return [self parameterWithAddress: paramID];
+}
+
+- (void) markAsVersion2Tree {
+	_version2 = YES;
 }
 
 @end

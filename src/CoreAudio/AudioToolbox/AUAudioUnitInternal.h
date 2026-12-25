@@ -26,4 +26,9 @@
 // An error in the OSStatus domain.
 __attribute__((visibility("hidden"))) NSError *statusError(OSStatus status);
 
+// Makes -parameterWithID:scope:element: work on a tree made from a version 2 unit.
+@interface AUParameterTree (Internal)
+- (void)markAsVersion2Tree;
+@end
+
 #endif // __OBJC2__
