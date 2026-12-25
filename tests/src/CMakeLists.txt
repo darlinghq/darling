@@ -58,6 +58,9 @@ darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 # CoreFoundation
 darling_guest_test(cfnumber_small_types ARC LIBRARIES CoreFoundation)
 
+# The audio output unit has its device buffer frame size range
+darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
+
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
@@ -216,6 +219,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:weak_imports_swift_x86_64>)
 	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
+
+# The UUIDs of the displays (ColorSync asks CoreGraphics)
+darling_guest_test(colorsync_display_uuid DISPLAY LIBRARIES ColorSync CoreGraphics CoreFoundation)
 
 # EmbeddedOSSupportHost
 if (TARGET EmbeddedOSSupportHost)

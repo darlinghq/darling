@@ -543,10 +543,20 @@ static void test_traps(void)
 
 static uint32_t ran[8];
 static unsigned nran;
+static struct classic_tb *current_tb = &tb;  /* the state whose tick runs */
+
+static uint32_t remove_before;  /* a task that the program removes while its routine waits to run */
 
 static int run_task(void *ctx, uint32_t task, uint32_t proc)
 {
+	int claimed;
+	int32_t err;
+
 	(void)ctx;
+	if (task == remove_before)
+		classic_tb_vremove(&tb, &env, task, &err);
+	if (classic_tb_vbl_claim(current_tb, &env, task, &claimed) != NULL || !claimed)
+		return 1;
 	if (nran < 8)
 		ran[nran] = task;
 	nran++;
@@ -606,6 +616,31 @@ static void test_vbl(void)
 	CHECK("VRemove of a middle task relinks and keeps the tail", classic_tb_vremove(&tb, &env, t2, &err) == NULL && err == 0 && rd32(t1) == t3
 		&& classic_get32(lowmem + 0x166) == t3);
 	CHECK("VRemove of the tail moves the tail back", classic_tb_vremove(&tb, &env, t3, &err) == NULL && err == 0 && rd32(t1) == 0 && classic_get32(lowmem + 0x166) == t1);
+	nran = 0;
+	remove_before = t1;
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	remove_before = 0;
+	CHECK("a task that is removed while it waits to run does not run and keeps its count", nran == 0 && rd16(t1 + 10) == 1 && classic_get32(lowmem + 0x162) == 0);
+	classic_tb_vinstall(&tb, &env, t1, &err);
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	CHECK("and runs at the next tick when it is installed again", err == 0 && nran == 1 && ran[0] == t1 && rd16(t1 + 10) == 0);
+	task_record(t2, 1, 0);
+	wr16(t1 + 10, 1);
+	classic_tb_vremove(&tb, &env, t1, &err);
+	classic_tb_vinstall(&tb, &env, t2, &err);
+	classic_tb_vinstall(&tb, &env, t1, &err);
+	nran = 0;
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	CHECK("a task with no routine counts down, and the ones after it run", rd16(t2 + 10) == 0 && nran == 1 && ran[0] == t1);
+	classic_tb_vremove(&tb, &env, t2, &err);
+	{
+		int claimed;
+
+		wr16(t1 + 10, 5);
+		CHECK("a count that the program set while the task waited counts on", classic_tb_vbl_claim(&tb, &env, t1, &claimed) == NULL && !claimed && rd16(t1 + 10) == 4);
+		wr16(t1 + 10, 0);
+		CHECK("a count that the program set to 0 stays 0", classic_tb_vbl_claim(&tb, &env, t1, &claimed) == NULL && !claimed && rd16(t1 + 10) == 0);
+	}
 	{
 		struct classic_tb t4;
 
@@ -613,7 +648,9 @@ static void test_vbl(void)
 		task_record(t1, 1, 0xBEEF);
 		CHECK("with no low-memory block the queue is kept in the state itself", classic_tb_vinstall(&t4, &env, t1, &err) == NULL && err == 0);
 		nran = 0;
+		current_tb = &t4;
 		classic_tb_vbl_tick(&t4, &env, run_task, NULL);
+		current_tb = &tb;
 		CHECK("and a tick runs from it", nran == 1 && ran[0] == t1);
 	}
 }
