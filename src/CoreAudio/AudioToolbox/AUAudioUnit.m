@@ -18,6 +18,7 @@
 */
 
 #import "AUAudioUnitInternal.h"
+#import "AudioComponentPlaceholder.h"
 #import <stdatomic.h>
 #import <stddef.h>
 #import <string.h>
@@ -35,6 +36,7 @@
 @property (nonatomic) AudioComponentDescription componentDescription;
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic) UInt32 version;
+@property (nonatomic) AudioComponent component;
 @end
 
 @implementation AUAudioUnitRegistration
@@ -84,12 +86,6 @@ static AUAudioUnitRegistration *findRegistration(AudioComponentDescription descr
 NSError *statusError(OSStatus status)
 {
 	return [NSError errorWithDomain: NSOSStatusErrorDomain code: status userInfo: nil];
-}
-
-// Registered components exist only to be found; AUAudioUnit instantiates the class itself.
-static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *description)
-{
-	return NULL;
 }
 
 // Scheduled events wait in a fixed queue without locks or allocation, as the render thread uses it.
@@ -262,7 +258,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 			[self release];
 			return [[entry.cls alloc] initWithComponentDescription: componentDescription options: options error: outError];
 		}
-		if (!entry && AudioComponentFindNext(NULL, &componentDescription)) {
+		if (!entry && ATFindRealComponent(&componentDescription)) {
 			[self release];
 			return (id) [[AUAudioUnitV2Bridge alloc] initWithComponentDescription: componentDescription options: options error: outError];
 		}
@@ -270,13 +266,16 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	if (!(self = [super init]))
 		return nil;
 	_description = componentDescription;
-	_name = [entry.name copy];
-	_version = entry.version;
 	_maximumFramesToRender = 512;
 	_renderQuality = 127; // GUESS: kRenderQuality_Max
 	_removedObservers = [NSMutableArray new];
-	_component = AudioComponentFindNext(NULL, &_description);
-	if (!entry && _component) {
+	// The bridge opens a real component; any other registered subclass has its placeholder.
+	BOOL bridge = [self isKindOfClass: [AUAudioUnitV2Bridge class]];
+	_component = entry && !bridge ? entry.component : ATFindRealComponent(&_description);
+	if (entry && (!bridge || entry.cls == [self class])) {
+		_name = [entry.name copy];
+		_version = entry.version;
+	} else if (_component) {
 		CFStringRef componentName = NULL;
 		if (AudioComponentCopyName(_component, &componentName) == noErr)
 			_name = (NSString *) componentName;
@@ -297,13 +296,14 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	entry.componentDescription = componentDescription;
 	entry.name = name;
 	entry.version = version;
+	// Makes AudioComponentFindNext find the unit. AudioComponentInstanceNew does not work on such a component.
+	entry.component = ATRegisterPlaceholderComponent(&componentDescription, (CFStringRef) name, version);
+	if (!entry.component)
+		NSLog(@"AUAudioUnit: could not register a component for %@", cls);
 	@synchronized (registrations()) {
 		[registrations() addObject: entry];
 	}
 	[entry release];
-	// Makes AudioComponentFindNext find the unit. AudioComponentInstanceNew does not work on such a component.
-	if (!AudioComponentRegister(&componentDescription, (CFStringRef) name, version, noPlugIn))
-		NSLog(@"AUAudioUnit: could not register a component for %@", cls);
 }
 
 + (void)instantiateWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options completionHandler:(void (^)(AUAudioUnit *, NSError *))completionHandler
@@ -313,7 +313,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	NSError *error = nil;
 	if (entry)
 		unit = [[entry.cls alloc] initWithComponentDescription: entry.componentDescription options: options error: &error];
-	else if (AudioComponentFindNext(NULL, &componentDescription))
+	else if (ATFindRealComponent(&componentDescription))
 		unit = [[AUAudioUnitV2Bridge alloc] initWithComponentDescription: componentDescription options: options error: &error];
 	else
 		error = statusError(kAudioUnitErr_FailedInitialization);

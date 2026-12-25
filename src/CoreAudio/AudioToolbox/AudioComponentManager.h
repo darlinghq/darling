@@ -46,6 +46,7 @@ private:
 		uint32_t version;
 		AudioComponentFactoryFunction factory;
 		AudioComponentFlags flags = 0;
+		bool placeholder = false;
 
 		CFBundleRef loadedBundle = nullptr;
 		std::string bundlePath, entryPointName;
@@ -63,7 +64,9 @@ public:
 	static bool isOurInstance(AudioComponent component);
 
 	AudioComponent registerComponent(const AudioComponentDescription* desc, const char* name,
-		uint32_t version, AudioComponentFactoryFunction factory);
+		uint32_t version, AudioComponentFactoryFunction factory, bool placeholder = false);
+	// False for a placeholder.
+	bool canOpen(AudioComponent component);
 	AudioComponent registerComponent(const AudioComponentDescription* desc, const char* name,
 		uint32_t version, const char* bundlePath, const char* entryPointName, AudioComponentFlags flags);
 
