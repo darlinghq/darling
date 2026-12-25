@@ -27,6 +27,8 @@
 #import <WebKit/WebDataSource.h>
 #import <WebKit/WebBackForwardList.h>
 #import <WebKit/WebHistoryItem.h>
+#import <WebKit/WebResource.h>
+#import <WebKit/WebIconDatabase.h>
 #import "proxy/WKRRemoteView.h"
 
 // WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
@@ -68,6 +70,7 @@
     NSMutableDictionary *frames;       // NSNumber frame ID -> WebFrame, subframes only
     NSDictionary *historyItems;       // NSNumber item ID -> WebHistoryItem
     NSMutableDictionary *resources;    // NSNumber resource ID -> the delegate's identifier
+    NSImage *mainFrameIcon;            // the last one a page brought, or nil
     uint32_t syncedViewID;             // the runner view the settings were last sent to
 }
 @end
@@ -102,6 +105,9 @@
 - (void)_commitDataSource;
 - (void)_endProvisionalDataSource;
 - (NSData *)_pageData;
+// WKR_ARCHIVE_*: the page of the frame, or an archive whose subresources are those of the page.
+- (WebArchive *)_archiveOfKind:(uint32_t)kind;
+- (void)_sendArchive:(WebArchive *)archive action:(uint32_t)action;
 @end
 
 @interface WebDataSource (WebDataSourceInternal)
@@ -110,6 +116,16 @@
            response:(NSURLResponse *)response unreachableURL:(NSURL *)unreachableURL;
 - (void)_setLoading:(BOOL)flag;
 - (void)_setTitle:(NSString *)title;
+@end
+
+@interface WebResource (WebResourceInternal)
+// The resource in the property list of a web archive. nil if it is not one.
+- (id)_initWithPropertyList:(id)list;
+- (NSDictionary *)_propertyListWithFrameName:(BOOL)flag;
+@end
+
+@interface WebIconDatabase (WebIconDatabaseInternal)
+- (void)_setIcon:(NSImage *)icon iconURL:(NSString *)iconURL forURL:(NSString *)URL;
 @end
 
 @interface WebBackForwardList (WebBackForwardListInternal)

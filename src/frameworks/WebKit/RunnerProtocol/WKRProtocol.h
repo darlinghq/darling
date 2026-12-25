@@ -239,6 +239,21 @@ enum {
 	WKR_MSG_LEGACY_RESOURCE_EVENT = WKR_MSG_BASE + 0x309,
 	// runner -> client. Body: f64 estimated progress.
 	WKR_MSG_LEGACY_PROGRESS = WKR_MSG_BASE + 0x30A,
+	// runner -> client, with view ID 0, as a download outlives its view (sync for the events
+	// WKRLegacyWire.h marks). Body: u32 WKR_DOWNLOAD_*, u32 download ID (chosen by the runner),
+	// u32 view ID of the web view it began in, request (begin: the first; will send: the next),
+	// response (response event; the redirect's for will send), u64 length (data event), string
+	// text, then the error: string domain, i64 code, string description, string failing URL.
+	WKR_MSG_LEGACY_DOWNLOAD = WKR_MSG_BASE + 0x310,
+	// runner -> client: a file input was activated. Body: u32 panel ID, u32 allow multiple files.
+	// Answered by WKR_MSG_LEGACY_OPEN_PANEL_RESULT at any later time.
+	WKR_MSG_LEGACY_OPEN_PANEL = WKR_MSG_BASE + 0x311,
+	// runner -> client: the icon of the main frame's page. Body: string page URL, string icon
+	// URL, blob image (TIFF).
+	WKR_MSG_LEGACY_ICON = WKR_MSG_BASE + 0x312,
+	// either direction, with view ID 0: the cookies of the sender changed. Body: blob changes (a
+	// property list, see WKRCookies.m). The first message of a client has all its cookies.
+	WKR_MSG_COOKIES = WKR_MSG_BASE + 0x313,
 
 	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
 
@@ -374,6 +389,18 @@ enum {
 	// client -> runner (sync), no fields: takes up a view the client made while the runner
 	// waits for it (WKR_MSG_LEGACY_CREATE_VIEW).
 	WKR_MSG_LEGACY_ATTACH = WKR_MSG_BASE + 0x607,
+	// client -> runner, with view ID 0. Body: u32 download ID, u32 WKR_DOWNLOAD_ACTION_*,
+	// string path, u32 flag.
+	WKR_MSG_LEGACY_DOWNLOAD_ACTION = WKR_MSG_BASE + 0x608,
+	// client -> runner. Body: u32 panel ID, u32 file count (0: cancelled), that many strings
+	// (paths).
+	WKR_MSG_LEGACY_OPEN_PANEL_RESULT = WKR_MSG_BASE + 0x609,
+	// client -> runner (sync). Body: u32 frame ID, u32 WKR_ARCHIVE_*. Reply fields: blob data of a
+	// web archive (a property list; null for none).
+	WKR_MSG_LEGACY_GET_ARCHIVE = WKR_MSG_BASE + 0x60A,
+	// client -> runner. Body: u32 frame ID, u32 WKR_ARCHIVE_LOAD or WKR_ARCHIVE_ADD_SUBRESOURCE,
+	// blob data of a web archive.
+	WKR_MSG_LEGACY_SEND_ARCHIVE = WKR_MSG_BASE + 0x60B,
 
 
 	// --- WP-C: preferences, data stores of WKWebView (0x57520680-0x575206FF) ----------------

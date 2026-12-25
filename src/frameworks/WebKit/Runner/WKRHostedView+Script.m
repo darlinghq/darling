@@ -480,6 +480,7 @@ static id readValue(WKRReader *r, WKRHostedView *view, unsigned depth)
         return;    // closed while the script ran
     }
     WKRWriter w;
+    WKRRunnerSendCookies();
     WKRChannelBeginReply(self.channel, &w, message, WKR_STATUS_OK);
     writeValue(&w, self, result, 0);
     WKRChannelSend(self.channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);

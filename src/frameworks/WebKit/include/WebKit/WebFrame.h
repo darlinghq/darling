@@ -20,6 +20,7 @@
 #import <Foundation/Foundation.h>
 
 @class WebView;
+@class WebArchive;
 @class WebDataSource;
 @class WebFramePrivate;
 
@@ -37,6 +38,7 @@
 - (void)loadRequest:(NSURLRequest *)request;
 - (void)loadData:(NSData *)data MIMEType:(NSString *)MIMEType textEncodingName:(NSString *)encodingName baseURL:(NSURL *)URL;
 - (void)loadHTMLString:(NSString *)string baseURL:(NSURL *)URL;
+- (void)loadArchive:(WebArchive *)archive;
 - (void)stopLoading;
 - (void)reload;
 - (void)reloadFromOrigin;

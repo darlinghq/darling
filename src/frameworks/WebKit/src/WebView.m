@@ -68,6 +68,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     [groupName release];
     [mainFrameURL release];
     [mainFrameTitle release];
+    [mainFrameIcon release];
     [preferencesIdentifier release];
     [preferences release];
     [super dealloc];
@@ -368,6 +369,12 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     return title ? [[title retain] autorelease] : @"";
 }
 
+- (NSImage *)mainFrameIcon {
+    NSImage *icon = [self webViewState]->mainFrameIcon;
+    return icon != nil ? [[icon retain] autorelease]
+                       : [[WebIconDatabase sharedIconDatabase] defaultIconWithSize:WebIconSmallSize];
+}
+
 - (BOOL)isLoading {
     return [self webViewState]->loading;
 }
@@ -431,7 +438,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     [[self webViewState] _syncSettings];
 }
 
-// Downloads stay in the runner; the delegate is only kept.
+// Not retained; a download that begins keeps it (proxy/WKRDownload.m).
 - (id)downloadDelegate { return [self webViewState]->downloadDelegate; }
 - (void)setDownloadDelegate:(id)delegate { [self webViewState]->downloadDelegate = delegate; }
 
