@@ -1001,7 +1001,7 @@ def retry_gh(args, attempts=6, what="", stop_on=(), timeout=120):
 
 
 MAX_ASSETS = 1000  # what GitHub allows a release
-HEADROOM = 300  # the jobs of a group publish to one release at the same time and delete the same oldest packs: room for all
+HEADROOM = 300  # so that not every run has to delete
 
 
 def stale_assets(assets, keep, need):
@@ -1031,30 +1031,42 @@ def make_room(repo, tag, need, keep):
         print("%s: %d packs of earlier keys deleted to make room" % (tag, len(victims)), flush=True)
 
 
+def publish_release(repo, tag, files, keep):
+    """Upload packs to one release: one call to find or make it, one for every 25 packs."""
+    if gh("release", "view", tag, "-R", repo).returncode != 0:
+        r = retry_gh(["release", "create", tag, "-R", repo, "--prerelease", "--latest=false", "--title", tag,
+                      "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content."],
+                     what="create " + tag)
+        if r.returncode != 0 and gh("release", "view", tag, "-R", repo).returncode != 0:
+            sys.exit("could not create the release %s: %s" % (tag, r.stderr))
+    make_room(repo, tag, len(files), keep)
+    for i in range(0, len(files), 25):
+        r = retry_gh(["release", "upload", tag, "-R", repo, "--clobber", *files[i:i + 25]],
+                     what="upload to " + tag, timeout=300)
+        if r.returncode != 0:
+            sys.exit("upload to %s failed: %s" % (tag, r.stderr))
+    print("%s: %d packs published" % (tag, len(files)), flush=True)
+
+
 def cmd_publish(a):
-    """Upload the packs under a.assets/<unit>/, one release per group and slice: one call to find or make it, one to
-    upload what goes to it."""
+    """Upload the packs under a.assets/<unit>/, one release per group and slice. A release that fails does not keep the
+    others from being published, but fails the command."""
     cfg = load_units(a.units)
     by_tag = collections.defaultdict(list)
     for unit in sorted(os.listdir(a.assets)):
         for f in sorted(os.listdir(os.path.join(a.assets, unit))):
             if f.endswith(".tar.zst"):
                 by_tag[store_tag(cfg, unit, pack_arch(f))].append(os.path.join(a.assets, unit, f))
+    keep = {e["base"] + ".tar.zst" for e in json.load(open(a.plan))["entries"]}
+    failed = []
     for tag, files in sorted(by_tag.items()):
-        if gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
-            r = retry_gh(["release", "create", tag, "-R", a.store_repo, "--prerelease", "--latest=false", "--title", tag,
-                          "--target", os.environ["GITHUB_SHA"], "--notes", "Build artifacts of the subrepo CI, keyed by content."],
-                         what="create " + tag)
-            if r.returncode != 0 and gh("release", "view", tag, "-R", a.store_repo).returncode != 0:
-                sys.exit("could not create the release %s: %s" % (tag, r.stderr))
-        keep = {e["base"] + ".tar.zst" for e in json.load(open(a.plan))["entries"]}
-        make_room(a.store_repo, tag, len(files), keep)
-        for i in range(0, len(files), 25):
-            r = retry_gh(["release", "upload", tag, "-R", a.store_repo, "--clobber", *files[i:i + 25]],
-                         what="upload to " + tag, timeout=300)
-            if r.returncode != 0:
-                sys.exit("upload to %s failed: %s" % (tag, r.stderr))
-        print("%s: %d packs published" % (tag, len(files)), flush=True)
+        try:
+            publish_release(a.store_repo, tag, files, keep)
+        except (SystemExit, OSError) as e:  # OSError: what listing a release raises when the API refuses
+            print("%s: %s" % (tag, e), flush=True)
+            failed.append(tag)
+    if failed:
+        sys.exit("not published: " + ", ".join(failed))
 
 
 def cmd_fetch(a, attempts=6):
