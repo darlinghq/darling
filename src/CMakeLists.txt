@@ -375,9 +375,11 @@ endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
-if (HAVE_PIPEWIRE)
+if (HAVE_PIPEWIRE_LIBRARY)
 	include(wrap_elf)
 	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
+endif ()
+if (HAVE_PIPEWIRE_AUDIO)
 	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
 	# 32-bit code cannot call into libpipewire itself.
 	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
@@ -480,8 +482,8 @@ include_directories(AFTER
 # after the Darwin compile flags above are set, so their objects use the SDK target.
 # the shared loader of the dbus wrapper (see native); it has no components
 darling_add_unit(core libdarlingdbus)
-# static PipeWire client code used by CoreAudio, CoreGraphics, AVFoundation and ScreenCaptureKit
-if (HAVE_PIPEWIRE)
+# static PipeWire client code used by CoreGraphics, AVFoundation and ScreenCaptureKit, and its host tests
+if (HAVE_PIPEWIRE_LIBRARY)
 	darling_add_unit(core libpipewire)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
