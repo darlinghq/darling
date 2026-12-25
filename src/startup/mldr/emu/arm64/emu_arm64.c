@@ -364,6 +364,11 @@ static struct emu_arm64_thread* make_thread(bool tls)
 		}
 		thread->tpidr = (uintptr_t)address;
 		thread->memory.tsd_slot = thread->tpidr + EMU_ARM64_TSD_SLOT_OFFSET;
+		// The guest reads its CPU number here (darling_rseq_cpu_offset), as a native thread reads its rseq area,
+		// so _os_cpu_number(), which libmalloc calls for every allocation, needs no system call. It is always 0,
+		// what getcpu answers: the commpage describes one guest CPU.
+		int32_t* const cpu_id = (int32_t*)(thread->tpidr + EMU_ARM64_RSEQ_CPU_OFFSET);
+		cpu_id[0] = cpu_id[1] = 0;
 	}
 
 	// libsystem_kernel publishes the Darwin TSD base in the thread's slot; TPIDRRO_EL0 reads it from there.
