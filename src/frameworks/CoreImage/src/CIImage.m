@@ -19,6 +19,7 @@
 
 #import <CoreImage/CIImage.h>
 #import <ImageIO/ImageIO.h>
+#import <IOSurface/IOSurfaceRef.h>
 #import <darling-stub-forwarding.h>
 #include <math.h>
 
@@ -65,6 +66,73 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
         CGContextRelease(context);
     }
     CVPixelBufferUnlockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
+    CGColorSpaceRelease(space);
+    if (image == NULL) {
+        [self release];
+        return nil;
+    }
+    self = [self initWithCGImage: image];
+    CGImageRelease(image);
+    return self;
+}
+
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface {
+    return [[[self alloc] initWithIOSurface: surface options: nil] autorelease];
+}
+
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options {
+    return [[[self alloc] initWithIOSurface: surface options: options] autorelease];
+}
+
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface {
+    return [self initWithIOSurface: surface options: nil];
+}
+
+/* The surface's pixels are copied when the image is made, so later changes to the surface do not show in it.
+   Single-plane surfaces with 8-bit BGRA, RGBA, ARGB or ABGR pixels (premultiplied alpha) are supported; any
+   other surface gives nil. Of the options only kCIImageColorSpace is read: a colour space to tag the pixels
+   with, or NSNull for none (device RGB here); the default is sRGB. */
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options {
+    if (surface == NULL || IOSurfaceGetPlaneCount(surface) > 1 || IOSurfaceGetBytesPerElement(surface) != 4) {
+        [self release];
+        return nil;
+    }
+    CGBitmapInfo info;
+    switch (IOSurfaceGetPixelFormat(surface)) {
+        case 'BGRA': info = kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little; break;
+        case 'RGBA': info = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big; break;
+        case 'ARGB': info = kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big; break;
+        case 'ABGR': info = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Little; break;
+        default:
+            [self release];
+            return nil;
+    }
+    size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
+    size_t bytesPerRow = IOSurfaceGetBytesPerRow(surface);
+    if (width == 0 || height == 0 || IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) != KERN_SUCCESS) {
+        [self release];
+        return nil;
+    }
+    CFDataRef pixels = CFDataCreate(NULL, IOSurfaceGetBaseAddress(surface), bytesPerRow * height);
+    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+
+    id requested = [options objectForKey: kCIImageColorSpace];
+    CGColorSpaceRef space;
+    if (requested == [NSNull null]) {
+        space = CGColorSpaceCreateDeviceRGB();
+    } else if (requested != nil && CFGetTypeID((CFTypeRef) requested) == CGColorSpaceGetTypeID()
+            && CGColorSpaceGetModel((CGColorSpaceRef) requested) == kCGColorSpaceModelRGB) {
+        space = CGColorSpaceRetain((CGColorSpaceRef) requested);
+    } else {
+        space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    }
+    CGDataProviderRef provider = pixels ? CGDataProviderCreateWithCFData(pixels) : NULL;
+    CGImageRef image = provider ? CGImageCreate(width, height, 8, 32, bytesPerRow, space, info, provider, NULL, false,
+        kCGRenderingIntentDefault) : NULL;
+    CGDataProviderRelease(provider);
+    if (pixels) {
+        CFRelease(pixels);
+    }
     CGColorSpaceRelease(space);
     if (image == NULL) {
         [self release];

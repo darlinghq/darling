@@ -21,6 +21,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CVPixelBuffer.h>
 #include <ImageIO/CGImageProperties.h>
+#include <IOSurface/IOSurfaceRef.h>
 
 extern NSString *const kCIImageColorSpace;
 
@@ -49,6 +50,12 @@ extern const CIFormat kCIFormatRGBAf;
 // Only 32BGRA buffers are supported (premultiplied alpha); any other format gives nil.
 + (CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
+// A copy of a single-plane surface with 8-bit BGRA, RGBA, ARGB or ABGR pixels, or nil. Of the options only
+// kCIImageColorSpace is honoured (sRGB by default).
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface;
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
 // The first image of a file URL, or nil. Of the options only kCIImageApplyOrientationProperty is honoured.
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url;
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;

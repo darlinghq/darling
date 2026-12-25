@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,27 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMNode.h>
-
-@class DOMNodeList;
-
-@interface DOMElement : DOMNode
-- (NSString *)tagName;
-- (NSString *)idName;
-- (void)setIdName:(NSString *)value;
-- (NSString *)className;
-- (void)setClassName:(NSString *)value;
-- (NSString *)innerHTML;
-- (void)setInnerHTML:(NSString *)value;
-- (NSString *)outerHTML;
-- (void)setOuterHTML:(NSString *)value;
-- (NSString *)innerText;
-- (void)setInnerText:(NSString *)value;
-- (NSString *)getAttribute:(NSString *)name;
-- (void)setAttribute:(NSString *)name value:(NSString *)value;
-- (void)removeAttribute:(NSString *)name;
-- (BOOL)hasAttribute:(NSString *)name;
-- (DOMNodeList *)getElementsByTagName:(NSString *)name;
-- (DOMElement *)querySelector:(NSString *)selectors;
-- (DOMNodeList *)querySelectorAll:(NSString *)selectors;
-@end
+#import <WebKit/DOMCore.h>

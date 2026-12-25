@@ -17,11 +17,4 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMObject.h>
-
-@class DOMNode;
-
-@interface DOMNodeList : DOMObject
-- (unsigned)length;
-- (DOMNode *)item:(unsigned)index;
-@end
+#import <WebKit/DOMCore.h>
