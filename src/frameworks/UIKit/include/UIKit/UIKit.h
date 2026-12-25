@@ -246,6 +246,7 @@
 #import <UIKit/UIViewControllerAdditions.h>
 #import <UIKit/UIAlertView.h>
 #import <UIKit/UIPresentationAdditions.h>
+#import <UIKit/UITextFormattingViewControllerConfiguration.h>
 #import <UIKit/UIBarsAdditions.h>
 #import <UIKit/UITab.h>
 #import <UIKit/UIViewExtras.h>

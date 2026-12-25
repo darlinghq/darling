@@ -295,7 +295,7 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 				// The frames are those of the stream's rate; the property counts frames of the device's rate.
 				const UInt32 measured = m_measuredOutputLatency.load(std::memory_order_relaxed);
 				const UInt32 frames = measured ? measured
-					: AudioHardwareStreamPAOutput::queuedFrames(bufferSize() / asbd().mBytesPerFrame);
+					: AudioHardwareStreamPAOutput::queuedFrames(bufferSize() / asbd().mBytesPerFrame, asbd().mSampleRate);
 				const Float64 streamRate = asbd().mSampleRate, deviceRate = nominalSampleRate();
 				*static_cast<UInt32*>(outData) = (streamRate > 0 && deviceRate > 0 && streamRate != deviceRate)
 					? UInt32(frames * deviceRate / streamRate + 0.5) : frames;
