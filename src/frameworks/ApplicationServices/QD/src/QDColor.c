@@ -201,6 +201,24 @@ static CTabHandle indexedTable(GDHandle gd, PixMapPtr *pixMapOut)
 static UInt16 widen8(unsigned v) { return (UInt16) (v << 8 | v); }
 static UInt16 widen5(unsigned v) { v &= 31; return (UInt16) ((v << 11) | (v << 6) | (v << 1) | (v >> 4)); }
 
+// QUIRK: entries that are equally near a color are a tie that the first of them wins, except for black: when the nearest entry
+// is black and the last entry of the table is black too, the answer is the last entry, the place that Color QuickDraw keeps
+// for black. A program that fades its palette to black (SetEntries on all entries but the first and the last) and draws in
+// black would otherwise store the index of the first faded entry and see that entry's color after the fade. Not documented.
+// Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for Color2Index and drawing on the device of an 8 bit offscreen
+// world. (There a long run of white entries after entry 0 gave white the last of the run; a few gave 0. That is not followed.)
+// Test: tests/src/qd_device_colors.c (quirk_black_is_the_last_entry)
+long QDPreferLastBlack(CTabHandle table, long position)
+{
+	long last = (*table)->ctSize;
+	if (position < 0 || position >= last)
+		return position;
+	const RGBColor *found = &(*table)->ctTable[position].rgb, *end = &(*table)->ctTable[last].rgb;
+	if (found->red || found->green || found->blue || end->red || end->green || end->blue)
+		return position;
+	return last;
+}
+
 // The entry of the table that is nearest to the color. The distance is the sum of the squares of the differences, the
 // green one weighing most. The documentation says "the best approximation" without a measure, so which of two entries is
 // nearer to a color that is not in the table is not pinned; an entry that is in the table is always found.
@@ -219,7 +237,9 @@ static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReser
 			best = i;
 		}
 	}
-	return best;
+	if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, (*table)->ctSize, kQDEntryReserved))
+		return best;
+	return QDPreferLastBlack(table, best);
 }
 
 // Fills the inverse table iTabH for the color table cTabH with iTabRes bits per component: 3 to 5, and 4, the default, for
