@@ -404,6 +404,14 @@ static long sys_ftruncate64(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_host_syscall(SYS_ftruncate, (int32_t)a[0], len, 0, 0, 0, 0);
 }
 
+static long sys_fallocate(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	int64_t offset = (int64_t)(((uint64_t)a[3] << 32) | a[2]);
+	int64_t len = (int64_t)(((uint64_t)a[5] << 32) | a[4]);
+	return emu_host_syscall(SYS_fallocate, (int32_t)a[0], (int32_t)a[1], offset, len, 0, 0);
+}
+
 static long sys_getdents64(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -2150,6 +2158,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),
+	CUSTOM(324, "fallocate", sys_fallocate),
 	CUSTOM(383, "statx", sys_statx),
 	CUSTOM(193, "truncate64", sys_truncate64),
 	CUSTOM(194, "ftruncate64", sys_ftruncate64),
