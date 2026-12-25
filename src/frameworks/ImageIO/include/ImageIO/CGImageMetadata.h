@@ -21,12 +21,11 @@
 #define _ImageIO_CGImageMetadata_H_
 
 #include <ImageIO/CGImageSource.h>
+#include <ImageIO/CGImageDestination.h>
 
 CF_IMPLICIT_BRIDGING_ENABLED
 CF_ASSUME_NONNULL_BEGIN
 
-typedef const struct CF_BRIDGED_TYPE(id) CGImageMetadata *CGImageMetadataRef;
-typedef struct CF_BRIDGED_TYPE(id) CGImageMetadataTag *CGImageMetadataTagRef;
 
 IMAGEIO_EXTERN CFTypeID CGImageMetadataGetTypeID(void);
 IMAGEIO_EXTERN CGImageMetadataRef _Nullable CGImageSourceCopyMetadataAtIndex(CGImageSourceRef source, size_t index,

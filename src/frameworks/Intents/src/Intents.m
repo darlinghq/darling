@@ -681,7 +681,7 @@ IN_MORE_KEYS(@"recipients", @"senders", @"searchTerms", @"attributes", @"dateTim
 	_senders = [senders copy];
 	_searchTerms = [searchTerms copy];
 	_attributes = attributes;
-	_dateTimeRange = [dateTimeRange copy];
+	_dateTimeRange = dateTimeRange;
 	_identifiers = [identifiers copy];
 	_notificationIdentifiers = [notificationIdentifiers copy];
 	_speakableGroupNames = [speakableGroupNames copy];
@@ -881,7 +881,7 @@ IN_MORE_KEYS(@"code")
 
 - (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult
 {
-	return [super init];
+	return [[self class] needsValue];
 }
 
 @end
@@ -895,7 +895,7 @@ IN_MORE_KEYS(@"code")
 
 - (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult
 {
-	return [super init];
+	return [[self class] needsValue];
 }
 
 @end
@@ -909,7 +909,7 @@ IN_MORE_KEYS(@"code")
 
 - (instancetype)initWithCallCapabilityResolutionResult:(INCallCapabilityResolutionResult *)callCapabilityResolutionResult
 {
-	return [super init];
+	return [[self class] needsValue];
 }
 
 @end
