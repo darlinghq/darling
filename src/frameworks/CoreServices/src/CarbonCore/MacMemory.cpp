@@ -317,6 +317,10 @@ Size GetHandleSize(Handle h)
 		return 0;
 	}
 	setMemErr(noErr);
+	// a handle of the record heap (MacRecordHeap.h): a block of the heap that the program's frameworks or the program itself made there
+	long heapSize;
+	if (_RecordHeapHandleSize(h, &heapSize))
+		return heapSize;
 	return GetPtrSize(*h);
 }
 
@@ -491,6 +495,13 @@ void SetHandleSize(Handle h, long newSize)
 	if (newSize < 0)
 	{
 		setMemErr(memSCErr);
+		return;
+	}
+	// a handle of the record heap is resized there (its block is not a malloc block)
+	long heapErr;
+	if (_RecordHeapSetHandleSize(h, newSize, &heapErr))
+	{
+		setMemErr(heapErr ? memFullErr : noErr);
 		return;
 	}
 	Ptr old = *h;
