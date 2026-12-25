@@ -18,7 +18,19 @@
 */
 
 #import <Accounts/ACAccountType.h>
+#import <Accounts/Accounts_Private.h>
 #import <darling-stub-forwarding.h>
+
+// Values read via dlsym on macOS 26 (arm64e).
+// Test: tests/src/accounts_constants.m
+NSString * const ACAccountTypeIdentifierAol = @"com.apple.account.aol";
+NSString * const ACAccountTypeIdentifierAppleAccount = @"com.apple.account.AppleAccount";
+NSString * const ACAccountTypeIdentifierExchange = @"com.apple.account.Exchange";
+NSString * const ACAccountTypeIdentifierGmail = @"com.apple.account.Google";
+NSString * const ACAccountTypeIdentifierHotmail = @"com.apple.account.Hotmail";
+NSString * const ACAccountTypeIdentifierIMAP = @"com.apple.account.IMAP";
+NSString * const ACAccountTypeIdentifierIMAPNotes = @"com.apple.account.IMAPNotes";
+NSString * const ACAccountTypeIdentifierYahoo = @"com.apple.account.Yahoo";
 
 @implementation ACAccountType
 

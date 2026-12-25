@@ -308,6 +308,8 @@ void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
 // Whether a window port's portBits is the screen's memory (_QDSetPortBitsAreScreen) with windows of the window system, whose pixels the
 // window ports keep in buffers of their own (QDPorts.c)
 QD_HIDDEN Boolean QDPortBitsAreScreenMemory(void);
+// The screen's memory in the coordinates of a window port, for a transfer into a part of the port that other windows cover (see QDPorts.c)
+QD_HIDDEN Boolean QDPortCoveredScreenPixMap(struct QDPort *p, const Rect *local, PixMap *screen);
 // Whether the window ports are the screen's memory (_QDSetWindowPortsOnScreen) with windows of the window system, whose pixels the window
 // ports keep in buffers of their own, so that what QuickDraw draws in them is composed into that memory (QDPorts.c)
 QD_HIDDEN Boolean QDWindowPortsAreScreenMemory(void);
