@@ -45,6 +45,9 @@ endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
+# Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
+darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 libxar)
+
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
@@ -64,4 +67,24 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	add_test(NAME authenticationservices_swift_x86_64
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:authenticationservices_swift_x86_64>)
 	set_tests_properties(authenticationservices_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# The weakly imported Swift API of the system frameworks
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(weak_imports_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/weak_imports_swift.swift"
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	add_darling_executable(weak_imports_swift_x86_64 ARCHS x86_64 SOURCES ${weak_imports_swift_test_OBJECT})
+	set_target_properties(weak_imports_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET weak_imports_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+	set(frameworks Accessibility ScreenCaptureKit Speech)
+	add_dependencies(weak_imports_swift_x86_64 ${frameworks} swiftFoundation swiftExtensionFoundation)
+	target_link_libraries(weak_imports_swift_x86_64 ${frameworks} Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftExtensionFoundation)
+	add_test(NAME weak_imports_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:weak_imports_swift_x86_64>)
+	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()

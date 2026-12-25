@@ -211,6 +211,7 @@ if (COMPONENT_gui_stubs)
 	# Mac Catalyst frameworks of /System/iOSSupport, on UIKit
 	darling_add_unit(fw-ARKit ARKit)
 	darling_add_unit(fw-EventKitUI EventKitUI)
+	darling_add_unit(fw-ExtensionKit ExtensionKit)
 	darling_add_unit(fw-IntentsUI IntentsUI)
 	darling_add_unit(fw-MessageUI MessageUI)
 	darling_add_unit(fw-MobileCoreServices MobileCoreServices)
