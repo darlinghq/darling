@@ -485,6 +485,27 @@ static void testWildcard(void)
 	}
 }
 
+// A state with a value of the wrong type is refused.
+static void testMalformedState(void)
+{
+	AudioComponentDescription d = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
+	AUAudioUnit *unit = [[[AUAudioUnit alloc] initWithComponentDescription:d options:0 error:NULL] autorelease];
+	AudioUnit v2 = ((AUAudioUnitV2Bridge *) unit).audioUnit;
+	AUParameter *threshold = [unit.parameterTree parameterWithAddress:kDynamicsProcessorParam_Threshold];
+	threshold.value = -20;
+	NSDictionary *state = unit.fullState;
+	threshold.value = -30;
+
+	for (NSString *key in @[@"version", @"type", @"subtype", @"manufacturer", @"data"]) {
+		NSMutableDictionary *bad = [[state mutableCopy] autorelease];
+		bad[key] = @"wrong";
+		CFPropertyListRef plist = (CFPropertyListRef) bad;
+		CHECK(AudioUnitSetProperty(v2, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &plist, sizeof(plist)) == kAudioUnitErr_InvalidPropertyValue);
+		unit.fullState = bad;
+		CHECK(threshold.value == -30);
+	}
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -507,6 +528,7 @@ int main(void)
 		testPlaceholders();
 		testKeptBus();
 		testWildcard();
+		testMalformedState();
 	}
 	printf("%s\n", failures ? "FAILED" : "ALL PASSED");
 	return failures != 0;

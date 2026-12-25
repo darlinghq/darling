@@ -2052,6 +2052,12 @@ OSStatus			AUBase::SaveState(		CFPropertyListRef * outData)
 
 //_____________________________________________________________________________
 //
+static bool HasTypeOrIsAbsent(CFDictionaryRef dict, CFStringRef key, CFTypeID type)
+{
+	CFTypeRef value = CFDictionaryGetValue(dict, key);
+	return value == NULL || CFGetTypeID(value) == type;
+}
+
 OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 {
 	if (CFGetTypeID(plist) != CFDictionaryGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
@@ -2065,6 +2071,14 @@ OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 	if (CFDictionaryContainsKey (dict, kPartString))
 		return kAudioUnitErr_InvalidPropertyValue;
 		
+	// A state comes from a file or a host: check what is used as a number or as data.
+	if (!HasTypeOrIsAbsent(dict, kVersionString, CFNumberGetTypeID())
+		|| !HasTypeOrIsAbsent(dict, kTypeString, CFNumberGetTypeID())
+		|| !HasTypeOrIsAbsent(dict, kSubtypeString, CFNumberGetTypeID())
+		|| !HasTypeOrIsAbsent(dict, kManufacturerString, CFNumberGetTypeID())
+		|| !HasTypeOrIsAbsent(dict, kDataString, CFDataGetTypeID()))
+		return kAudioUnitErr_InvalidPropertyValue;
+
 // first step -> check the saved version in the data ref
 // at this point we're only dealing with version==0
 	CFNumberRef cfnum = reinterpret_cast<CFNumberRef>(CFDictionaryGetValue (dict, kVersionString));
