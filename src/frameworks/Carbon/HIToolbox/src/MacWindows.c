@@ -1952,6 +1952,7 @@ struct ScreenVisibility
 #ifndef __LP64__
 // (QDDrawing.c) whether the window ports of the program have the screen's memory as their portBits with windows of the window system
 extern Boolean _QDWindowPortsShareScreen(void);
+extern Boolean _QDIsClassicEnvironment(void);
 #endif
 
 // Whether the window shares the screen's memory with the program's other windows: a window of the classic screen, or a window of the
@@ -2284,12 +2285,35 @@ static void orderOnScreen(WindowRef window)
 		ownWaitingFloatingWindows(window);
 }
 
+#ifndef __LP64__
+// A window that the classic Window Manager shows gets its regions from its port's rectangle, and only then: "Calculating Regions" in Inside
+// Macintosh: Macintosh Toolbox Essentials (Window Manager, "Handling Requests to a Window Definition Function") says that the structure and
+// content regions are based on the rectangle of the port and that they are asked for only if the window is visible. A program may
+// therefore write portRect in the record of a window it has hidden, and the window has that size when it is shown.
+static void takePortSize(WindowRef window)
+{
+	Rect port, content = window->content;
+
+	if (!window->port || !_QDIsClassicEnvironment())
+		return;
+	GetPortBounds(window->port, &port);
+	if (EmptyRect(&port) || (port.right - port.left == content.right - content.left && port.bottom - port.top == content.bottom - content.top))
+		return;
+	content.right = (short) (content.left + (port.right - port.left));
+	content.bottom = (short) (content.top + (port.bottom - port.top));
+	applyBounds(window, &content, 0);
+}
+#endif
+
 void ShowWindow(WindowRef window)
 {
 	if (!IsValidWindowPtr(window) || window->visible)
 		return;
 
 	sendWindowEvent(window, kEventWindowShowing);
+#ifndef __LP64__
+	takePortSize(window);
+#endif
 
 	struct ScreenVisibility* before = sharesScreen(window) ? screenVisibility() : NULL;
 
