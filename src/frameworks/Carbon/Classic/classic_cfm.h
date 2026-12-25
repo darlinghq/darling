@@ -56,6 +56,7 @@ struct classic_cfm {
 	int ppc_ready;          /* ppc has been made (at the first PowerPC load) */
 	int ppc_refused;        /* PowerPC fragments are refused: the program runs with 24-bit addressing */
 	unsigned ppc_refusals;  /* the loads refused for that so far, for the run's message */
+	uint32_t lowmem_at;     /* the program's low-memory block (classic_cfm_set_lowmem), 0 for none */
 };
 
 /* Nonzero on success. host must stay valid until classic_cfm_destroy. read reads guest memory (the sections the host maps).
@@ -76,6 +77,12 @@ void classic_cfm_destroy(struct classic_cfm *c);
    finds nothing, as without a PowerPC host. Without this call (the host tests, a host that cannot run PowerPC code) 'pwpc' containers fail as the
    68k table's core says (cfragLibConnErr). */
 void classic_cfm_set_powerpc(struct classic_cfm *c, const struct cfm_host *host, int addr24);
+
+/* The guest address of the program's low-memory block (CLASSIC_LOWMEM_SIZE bytes, the system globals its 68k code reads below 0x10000). When the
+   PowerPC table is made, the PowerPC host's low-memory window (cfm_host.register_lowmem) is pointed at it, so that the PowerPC code the program
+   loaded reads and writes the same globals with loads and stores below 0x10000, as on a PowerPC Macintosh, where both kinds of code share one low
+   memory (GUESS C162). A program that never loads PowerPC code keeps the host without a window. */
+void classic_cfm_set_lowmem(struct classic_cfm *c, uint32_t lowmem_at);
 
 /* Releases every fragment of both tables that the program loaded and whose use has not ended, each with its termination routine, as
    cfm_fragments_release_all does (the 68k table first). Tables that are busy with an init or term routine of another thread, or a term
