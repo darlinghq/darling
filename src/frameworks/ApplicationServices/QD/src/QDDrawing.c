@@ -1641,7 +1641,8 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 
 // ---------------------------------------------------------------- GWorld update
 
-enum { kReallocPix = 1L << 20, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
+enum { kReallocPix = 1L << 20, kMapPix = 1L << 16, kNewDepth = 1L << 17, kNewRowBytes = 1L << 19, kClipPix = 1L << 28, kStretchPix = 1L << 29,
+	kGwFlagErr = 1L << 31 };
 
 // True when the two color tables hold the same colors in the same entries.
 static Boolean sameColors(CTabHandle a, CTabHandle b)
@@ -1700,6 +1701,30 @@ static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 	return true;
 }
 
+// QUIRK: the flags UpdateGWorld returns for a world it replaced. The QuickDraw Reference names the flags but does not say which of them a
+// call returns. Observed: reallocPix always; newDepth and newRowBytes when the depth or the size changed (newRowBytes also when the row
+// bytes happen to stay); for a new size the pixel flag that applies, clipPix when it was passed and stretchPix otherwise, also for a
+// call that passed neither, whose pixels are not kept; mapPix when the old or the new pixel map is a 32-bit (direct) one, not between
+// two 8-bit ones. Pixel maps of 16 bits are taken to be like 32-bit ones (inference). Evidence: black-box observation on macOS
+// 10.14.4 i386 (tier 2). Test: tests/src/qd_update_gworld_flags.c
+static GWorldFlags updatedWorldFlags(const struct QDPort *old, const struct QDPort *fresh, GWorldFlags flags)
+{
+	GWorldFlags result = kReallocPix;
+	Boolean newSize = old->portRect.right - old->portRect.left != fresh->portRect.right - fresh->portRect.left ||
+		old->portRect.bottom - old->portRect.top != fresh->portRect.bottom - fresh->portRect.top;
+	Boolean newDepth = old->pixMap.pixelSize != fresh->pixMap.pixelSize;
+
+	if (newDepth)
+		result |= kNewDepth;
+	if (newDepth || newSize)
+		result |= kNewRowBytes;
+	if (newSize)
+		result |= (flags & kClipPix) ? kClipPix : kStretchPix;
+	if (old->pixMap.pixelSize > 8 || fresh->pixMap.pixelSize > 8)
+		result |= kMapPix;
+	return result;
+}
+
 GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTabHandle ctab, GDHandle gd, GWorldFlags flags)
 {
 	if (!world || !*world || !bounds) { gQDError = paramErr; return kGwFlagErr; }
@@ -1735,10 +1760,11 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 		gCurrentPort = save;
 	}
 	if (gCurrentPort == (GrafPtr) old) gCurrentPort = (GrafPtr) fresh;
+	GWorldFlags result = updatedWorldFlags(old, PORT_FROM(fresh), flags);
 	DisposeGWorld(*world);
 	*world = fresh;
 	gQDError = noErr;
-	return kReallocPix;
+	return result;
 }
 
 #include "QDRecord.inc"
