@@ -28,26 +28,53 @@
     if (self) {
         _urlString = [urlString copy];
         _title = [title copy];
+        _originalURLString = [urlString copy];
         _time = time;
     }
     return self;
 }
 
+// Used by the proxy, to record a URL the page was redirected from.
+- (void)_setOriginalURLString:(NSString *)urlString
+{
+    NSString *copy = [urlString copy];
+    [_originalURLString release];
+    _originalURLString = copy;
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [self retain];
+    WebHistoryItem *copy = [[[self class] allocWithZone:zone] initWithURLString:_urlString title:_title
+                                                        lastVisitedTimeInterval:_time];
+    [copy _setOriginalURLString:_originalURLString];
+    [copy setAlternateTitle:_alternateTitle];
+    return copy;
 }
 
 - (void)dealloc
 {
     [_urlString release];
     [_title release];
+    [_originalURLString release];
+    [_alternateTitle release];
     [super dealloc];
 }
 
 - (NSString *)originalURLString
 {
-    return _urlString;
+    return _originalURLString;
+}
+
+- (NSString *)alternateTitle
+{
+    return _alternateTitle;
+}
+
+- (void)setAlternateTitle:(NSString *)title
+{
+    NSString *copy = [title copy];
+    [_alternateTitle release];
+    _alternateTitle = copy;
 }
 
 - (NSString *)URLString

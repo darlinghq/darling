@@ -30,6 +30,10 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   container data of the QueryCSV PowerPC build (`pefimports`, #3204): `__setjmp` and `longjmp` are class 2,
   `__C_phase` and `__target_for_exit` class 1. No binary's code was read, StdCLib's included. Apple's open
   Libc (rung 1) has a PowerPC `setjmp` of its own, for Darwin's jmp_buf; it was not used here.
+- `cfm_stdclib.c` (`__p_CType`, GUESS S9): no public document describes it either. An application imports it as data
+  (`pefimports`); its own code (a third-party program, inspected for diagnosis only) reads a pointer from it and tests bits
+  0x08 and 0x20 of the byte at the character's index. The table's classes are ISO C 7.4; its bit values are the widely published
+  System V <ctype.h> layout, which those two tests agree with (inference). StdCLib and Apple's headers for it were not read.
 - `cfm_qd.c` (InitGraf's fill of the QuickDraw globals): Inside Macintosh, "Imaging With QuickDraw" chapter 2
   (InitGraf, Table 2-1, Listing 2-1; the BitMap record), chapter 3 (the Pattern record), chapter 8 (the Cursor
   record). Apple's public archive PDF; no binary was read and the values come from Darling's own QuickDraw.
@@ -81,8 +85,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   public archive; no binary was read.
 - `cfm_toolbox.c`, the menu color, memory, font and text calls (GetMCInfo, SetMCInfo, DisposeMCInfo, ApplicationZone,
   LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
-  information table and the three calls that copy, set and dispose of it) with the Carbon Menu Manager reference (they no
-  longer have an effect), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
+  information table and the three calls that copy, set and dispose of it; they are Darling's Menu Manager's), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
   and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
   (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
@@ -143,8 +146,26 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   launcher and from the "Mac OS X ABI Function Call Guide" (aggregate returns), and a third-party application's own 68K code was
   inspected only to find which trap and low-memory global it expected.
 
+- `cfm_classic_absent.c` (the calls of subsystems that are not there: Edition Manager, serial, Communications Resource Manager, Disk
+  Initialization, shutdown, Start Manager, ADB, Segment Loader and utility calls, DriverServicesLib, NameRegistryLib, PCILib): Inside
+  Macintosh (Interapplication Communication, Devices, Files, Operating System Utilities), "Designing PCI Cards and Drivers for Power
+  Macintosh Computers" and the result codes of `MacErrors.h`; GUESS PA1 to PA4. No binary was read or disassembled.
 - Exp1to3 and Exp1to6 of the Sound Manager (CarbonSound, `src/SoundCompression.cpp`), which an InterfaceLib import reaches through the
   CarbonSound image of the group (cfm_libmap.c, no bridge routine is needed: the arguments are words and pointers, and PowerPC code
   calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
   the 128-byte state blocks), and the QuickTime developer documentation of the Sound Manager; the decoding is AudioToolbox's
   AudioConverter. GUESS T23 and T24. No binary was read or disassembled.
+
+## InterfaceLib packages
+
+The exports of InterfaceLib are added in six packages, each with files of its own, so that they can be worked on side by side.
+Package N owns `cfm_pkgN.c` and `cfm_pkgN.h` (routines), `cfm_pkgN_rows.inc` (rows of `routines[]`), `cfm_pkgN_aliases.inc`
+(old names), `cfm_pkgN_carbon.inc` (Carbon names it calls), `cfm_pkgN_GUESS.tsv` (the columns of `GUESS.tsv`, ids `KN-1`,
+`KN-2`, ...) and `tests/ppc-cfm/check_pkgN.c`. Its sources are named in the head comment of `cfm_pkgN.c`.
+
+- 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager
+- 2: AppleTalk and Ethernet, Slot Manager
+- 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver
+- 4: File Manager, Desktop Manager, Resource Manager
+- 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager
+- 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events

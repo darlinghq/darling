@@ -1,6 +1,11 @@
 # Every MIG output depends on this file, so changing how stubs are generated regenerates them.
 set(MIG_CMAKE_FILE "${CMAKE_CURRENT_LIST_FILE}")
 
+# Ninja needs the depfile target spelled as the output is: CMake rewrites the depfile (absent before CMake 3.20)
+if (POLICY CMP0116)
+	cmake_policy(SET CMP0116 NEW)
+endif ()
+
 function(mig defFileName)
         set(MIG_EXECUTABLE "${CMAKE_BINARY_DIR}/build-mig")
 
@@ -25,14 +30,13 @@ function(mig defFileName)
 
         set(MIG_FLAGS "")
         foreach (def ${DirDefs})
-                set(MIG_FLAGS "${MIG_FLAGS} -D${def}")
+                list(APPEND MIG_FLAGS "-D${def}")
         endforeach()
         foreach (dir ${InclDirs})
-                set(MIG_FLAGS "${MIG_FLAGS} -I${dir}")
+                list(APPEND MIG_FLAGS "-I${dir}")
         endforeach()
 
         # message(STATUS "MIG flags: ${MIG_FLAGS}")
-        separate_arguments(MIG_FLAGS)
 
         string(REPLACE ".defs" "" relativeName "${defFileName}")
         get_filename_component(bareName "${relativeName}" NAME)
@@ -85,35 +89,57 @@ function(mig defFileName)
 			set(MIG_DEPFILE_ARGS DEPFILE ${MIG_USER_SOURCE}.d)
 		endif()
 
+		# MIG writes into a directory of its own, and only the files that changed are copied to the outputs. A new
+		# migcom, or a change to an included .defs file that does not change these stubs, then leaves them and
+		# everything compiled from them alone (ninja looks at the timestamps of a custom command's outputs again).
+		set(MIG_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/${dirName})
+		get_filename_component(MIG_OUT_NAME "${relativeName}" NAME)
+		set(MIG_TMP_DIR ${CMAKE_CURRENT_BINARY_DIR}/mig.tmp/${relativeName}${MIG_ARCH_SUFFIX})
+		set(MIG_OUTPUTS "")
+		set(MIG_TMP_OUTPUTS "")
+		set(MIG_COPY_COMMANDS "")
+		foreach(suffix ${MIG_USER_SOURCE_SUFFIX} ${MIG_USER_HEADER_SUFFIX} ${MIG_SERVER_SOURCE_SUFFIX} ${MIG_SERVER_HEADER_SUFFIX}
+				${MIG_XTRACE_SUFFIX})
+			set(name ${MIG_OUT_NAME}${MIG_ARCH_SUFFIX}${suffix})
+			list(APPEND MIG_OUTPUTS ${MIG_OUT_DIR}/${name})
+			list(APPEND MIG_TMP_OUTPUTS ${MIG_TMP_DIR}/${name})
+			list(APPEND MIG_COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MIG_TMP_DIR}/${name} ${MIG_OUT_DIR}/${name})
+		endforeach()
+		list(GET MIG_TMP_OUTPUTS 0 MIG_TMP_USER_SOURCE)
+		list(GET MIG_TMP_OUTPUTS 1 MIG_TMP_USER_HEADER)
+		list(GET MIG_TMP_OUTPUTS 2 MIG_TMP_SERVER_SOURCE)
+		list(GET MIG_TMP_OUTPUTS 3 MIG_TMP_SERVER_HEADER)
+		list(GET MIG_TMP_OUTPUTS 4 MIG_TMP_XTRACE)
+
 		add_custom_command(OUTPUT
-			${MIG_USER_SOURCE}
-			${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_HEADER_SUFFIX}
-			${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX}
-			${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_HEADER_SUFFIX}
-			${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX}
+			${MIG_OUTPUTS}
 			COMMAND
-				${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/${dirName}
+				${CMAKE_COMMAND} -E make_directory ${MIG_OUT_DIR} ${MIG_TMP_DIR}
+			COMMAND
+				# a file MIG did not write this time would otherwise be copied again from an earlier run
+				${CMAKE_COMMAND} -E remove ${MIG_TMP_OUTPUTS}
 			COMMAND
 				${MIG_EXECUTABLE}
 				-arch ${MIG_ARCH}
 				${MIG_TARGET_ARGS}
 				${ARGN}
-				-user ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_SOURCE_SUFFIX}
-				-header ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_USER_HEADER_SUFFIX}
-				-server ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_SOURCE_SUFFIX}
-				-sheader ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_SERVER_HEADER_SUFFIX}
-				-xtracemig ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX}
+				-user ${MIG_TMP_USER_SOURCE}
+				-header ${MIG_TMP_USER_HEADER}
+				-server ${MIG_TMP_SERVER_SOURCE}
+				-sheader ${MIG_TMP_SERVER_HEADER}
+				-xtracemig ${MIG_TMP_XTRACE}
 				${MIG_FLAGS}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}
 			COMMAND
-				${MIG_CPP_COMPILER} -x c -M -MT ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
+				${MIG_CPP_COMPILER} -x c -M -MQ ${MIG_USER_SOURCE} -MF ${MIG_USER_SOURCE}.d
 				${MIG_CPP_ARCH_ARGS} -D__MACH30__
 				${MIG_FLAGS} -I ${MIG_SOURCE_DIR}
 				${CMAKE_CURRENT_SOURCE_DIR}/${defFileName}
 			COMMAND
-				# this is so that the xtrace file is always produced so that the command is not constantly re-run
-				# for MIG definitions that produce no xtrace files
-				${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX}
+				# MIG writes no xtrace file for some definitions: an empty one stands in, so that the output
+				# exists and the command does not run on every build
+				${CMAKE_COMMAND} -E touch ${MIG_TMP_XTRACE}
+			${MIG_COPY_COMMANDS}
 			DEPENDS
 				migexe migcom ${CMAKE_CURRENT_SOURCE_DIR}/${defFileName} ${MIG_CMAKE_FILE}
 			${MIG_DEPFILE_ARGS}

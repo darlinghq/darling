@@ -20,6 +20,20 @@
 #import <PDFKit/PDFDocument.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/pdfkit_documented_constants.m
+PDFDocumentWriteOption const PDFDocumentAccessPermissionsOption = @"PDFDocumentAccessPermissionsOption";
+NSNotificationName const PDFDocumentDidBeginPageWriteNotification = @"PDFDidBeginPageWrite";
+NSNotificationName const PDFDocumentDidBeginWriteNotification = @"PDFDidBeginDocumentWrite";
+NSNotificationName const PDFDocumentDidEndPageWriteNotification = @"PDFDidEndPageWrite";
+NSNotificationName const PDFDocumentDidEndWriteNotification = @"PDFDidEndDocumentWrite";
+NSNotificationName const PDFDocumentDidFindMatchNotification = @"PDFDidFindMatch";
+NSString * const PDFDocumentFoundSelectionKey = @"PDFDocumentFoundSelection";
+PDFDocumentWriteOption const PDFDocumentOwnerPasswordOption = @"PDFDocumentOwnerPasswordOption";
+NSString * const PDFDocumentPageIndexKey = @"PDFDocumentPageIndex";
+PDFDocumentAttribute const PDFDocumentProducerAttribute = @"Producer";
+PDFDocumentWriteOption const PDFDocumentUserPasswordOption = @"PDFDocumentUserPasswordOption";
+
 PDFDocumentAttribute const PDFDocumentAuthorAttribute = @"Author";
 PDFDocumentAttribute const PDFDocumentCreationDateAttribute = @"CreationDate";
 PDFDocumentAttribute const PDFDocumentKeywordsAttribute = @"Keywords";

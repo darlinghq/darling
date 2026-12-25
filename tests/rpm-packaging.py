@@ -9,10 +9,13 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / 'rpm/SPECS/darling.spec'
 SPECS = ROOT / 'rpm/SPECS'
+# it would switch the source builds below to packaging prebuilt trees
+os.environ.pop('DARLING_PREBUILT_TREES', None)
 
 
 def bash_array(text, name):
@@ -52,6 +55,18 @@ class SpecText(unittest.TestCase):
         self.assertRegex(self.text, r'(?s)%package core-native\n.*?\n%if %\{with macho\}\n%package core\n')
         self.assertIn('-DDARLING_BUILD_MACHO=OFF', self.text)
 
+    def test_cli_requires_the_interpreter_of_the_clt_installer(self):
+        # xcode-select and softwareupdate run clt_install.py, which darling-cli ships
+        xcselect = ROOT / 'src/xcselect'
+        if not ('install(PROGRAMS clt_install.py ' in (xcselect / 'CMakeLists.txt').read_text()
+                and (xcselect / 'clt_install.py').read_text().startswith('#!/usr/bin/python2.7\n')):
+            self.skipTest('xcselect no longer installs a Python 2 script')
+        control = (ROOT / 'debian/control').read_text()
+        depends = re.search(r'^Package: darling-cli\n(?:.+\n)*?Depends: (.*)$', control, re.M).group(1)
+        self.assertIn('darling-python2', [d.strip() for d in depends.split(',')])
+        requires = re.search(r'^%package cli\n(?:.+\n)*?Requires:(.*)$', self.text, re.M).group(1)
+        self.assertIn('darling-python2', requires.split())
+
     def test_repo_file_has_the_noarch_directory(self):
         repo = (ROOT / 'rpm/darling.repo').read_text()
         self.assertRegex(repo, r'(?m)^baseurl=.*/RPMS/\$basearch$')
@@ -85,6 +100,12 @@ class SpecText(unittest.TestCase):
             self.assertIn(switch, rules)
             self.assertIn(switch, self.text)
 
+    def test_debian_packages_pass_on_optional_host_libraries(self):
+        stanzas = (ROOT / 'debian/control').read_text().split('\n\n')
+        recommends = {s.split('\n')[0].split()[-1] for s in stanzas
+                      if re.search(r'(?m)^Recommends: .*\$\{machoOptional:Depends\}', s)}
+        self.assertLessEqual({'darling-iosurface', 'darling-gui', 'darling-cli-gui-common'}, recommends)
+
     def test_noarch_packages_are_the_debian_architecture_all_packages(self):
         control = (ROOT / 'debian/control').read_text()
         arch_all = set()
@@ -116,8 +137,14 @@ class SpecParsed(unittest.TestCase):
         self.assertFalse([r for r in aarch64 if '(x86-' in r], aarch64)
         self.assertIn('glibc-devel(aarch-64)', aarch64)
 
+    def test_prebuilt_trees_need_no_build_toolchain(self):
+        with mock.patch.dict(os.environ, DARLING_PREBUILT_TREES='/trees'):
+            self.assertEqual(self.rpmspec('x86_64', '-q', '--buildrequires'), ['clang', 'glibc-devel(x86-64)'])
+            self.assertEqual(self.rpmspec('aarch64', '-q', '--buildrequires'), [])
+
 
 SONAME = 'libwrapped.so.9'
+OPTIONAL_SONAME = 'liboptional.so.9'
 
 NOARCH_PACKAGES = {
     'darling-core', 'darling-system', 'darling-cli', 'darling-ffi', 'darling-cli-gui-common',
@@ -128,6 +155,32 @@ NOARCH_PACKAGES = {
 }
 
 
+class DependencyGenerator(unittest.TestCase):
+    """Runs the commands of darling.attr with an elfdep stand-in (needs no rpm)."""
+
+    def generate(self, kind, classified):
+        attr = (ROOT / 'tools/rpm/darling.attr').read_text()
+        mode = re.search(r'(?m)^%%__darling_%s\s+%%\{_rpmconfigdir\}/darling-deps\.req (\S+) ' % kind, attr).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            elfdep = Path(tmp) / 'elfdep'
+            elfdep.write_text('#!/bin/sh\n[ "$1" = --classify ] && cat "$2" || cut -d " " -f 2 "$1"\n')
+            elfdep.chmod(0o755)
+            macho = Path(tmp) / 'wrapper.dylib'
+            macho.write_text(classified + '\n')
+            return subprocess.run(['sh', str(ROOT / 'tools/rpm/darling-deps.req'), mode, str(elfdep)],
+                                  input=str(macho) + '\n', check=True, text=True,
+                                  stdout=subprocess.PIPE).stdout.split()
+
+    def test_required_library(self):
+        self.assertEqual(self.generate('requires', 'required ' + SONAME), [SONAME + '()(64bit)'])
+        self.assertEqual(self.generate('recommends', 'required ' + SONAME), [SONAME])
+
+    def test_optional_library_is_only_recommended(self):
+        self.assertEqual(self.generate('requires', 'optional ' + OPTIONAL_SONAME), [])
+        self.assertEqual(self.generate('recommends', 'optional ' + OPTIONAL_SONAME),
+                         [OPTIONAL_SONAME, OPTIONAL_SONAME + '()(64bit)'])
+
+
 BUILD_SCRIPT = ROOT / 'rpm/build.bsh'
 
 
@@ -135,7 +188,7 @@ BUILD_SCRIPT = ROOT / 'rpm/build.bsh'
 class BuildScript(unittest.TestCase):
     """Runs rpm/build.bsh with rpmbuild and sudo replaced by scripts that log their arguments."""
 
-    def run_script(self, *args, rpmspec_fails=False):
+    def run_script(self, *args, rpmspec_fails=False, trees=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / 'src/rpm').mkdir(parents=True)
@@ -146,11 +199,14 @@ class BuildScript(unittest.TestCase):
             for tool in ('rpmbuild', 'sudo') + (('rpmspec',) if rpmspec_fails else ()):
                 script = tmp / 'bin' / tool
                 script.write_text('#!/bin/sh\n%s\n' % ('exit 1' if tool == 'rpmspec' else
-                                                      'echo "%s $*" >> %s' % (tool, log)))
+                                                      'echo "%s${DARLING_PREBUILT_TREES:+ trees=$DARLING_PREBUILT_TREES} $*" >> %s'
+                                                      % (tool, log)))
                 script.chmod(0o755)
             env = dict(os.environ, HOME=str(tmp), DARLING_SRC=str(tmp / 'src'), DARLING_COMMIT_DATE='20260101',
                        PATH=str(tmp / 'bin') + os.pathsep + os.environ['PATH'])
-            result = subprocess.run(['bash', str(BUILD_SCRIPT), *args], env=env, text=True,
+            if trees:
+                env['DARLING_PREBUILT_TREES'] = trees
+            result = subprocess.run(['bash', str(BUILD_SCRIPT), *args], env=env, text=True, cwd=tmp,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             calls = log.read_text().splitlines() if log.exists() else []
             return result, [c.split()[-1].rsplit('/', 1)[-1] for c in calls if c.startswith('rpmbuild')], calls
@@ -161,6 +217,12 @@ class BuildScript(unittest.TestCase):
             result, calls, _ = self.run_script('--target', target)
             self.assertEqual((result.returncode, calls), (0, built), result.stderr)
 
+    def test_macho_deps_are_installed_without_a_signature_check(self):
+        # the script has just built the package itself; rpm 6 rejects unsigned packages by default
+        result, _, calls = self.run_script('--target', 'x86_64')
+        install, = [c for c in calls if c.startswith('sudo')]
+        self.assertRegex(install, r'^sudo rpm -U --force --nosignature \S+/darling-macho-deps\*\.rpm$')
+
     def test_rpmbuild_only_options_do_not_turn_the_macho_part_off(self):
         # rpmspec rejects --nodeps; it used to make the script skip macho-deps and darling-cli-devenv silently
         result, built, calls = self.run_script('--nodeps', '--target', 'x86_64')
@@ -170,6 +232,16 @@ class BuildScript(unittest.TestCase):
     def test_with_and_without_macho_are_honoured(self):
         self.assertEqual(len(self.run_script('--without', 'macho', '--target', 'x86_64')[1]), 1)
         self.assertEqual(len(self.run_script('--with=macho', '--target', 'aarch64')[1]), 3)
+
+    def test_prebuilt_trees_reach_rpmbuild_as_an_absolute_path(self):
+        # rpmbuild runs the spec from its own build directory; 'src' is relative to where the script starts
+        result, built, calls = self.run_script('--target', 'x86_64', trees='src')
+        self.assertEqual((result.returncode, len(built)), (0, 3), result.stderr)
+        for call in (c for c in calls if c.startswith('rpmbuild')):
+            self.assertRegex(call, r' trees=/\S*/src ')
+        result, built, _ = self.run_script('--target', 'x86_64', trees='missing')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(built, [])
 
     def test_unreadable_spec_is_fatal(self):
         result, built, _ = self.run_script('--target', 'x86_64', rpmspec_fails=True)
@@ -186,6 +258,8 @@ set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core_native")
 add_executable(darling darling.c)
 install(TARGETS darling DESTINATION bin PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
 	GROUP_EXECUTE WORLD_READ WORLD_EXECUTE SETUID)
+install(PROGRAMS host-script DESTINATION bin)
+install(FILES Host.pm DESTINATION share/stub)
 if (DARLING_BUILD_MACHO)
 	foreach (c core system cli ffi cli_gui_common iokitd cli_dev_gui_common cli_extra gui python
 			cli_python_common pyobjc ruby perl jsc_webkit_common jsc iosurface cli_dev_gui_stubs_common
@@ -196,9 +270,53 @@ if (DARLING_BUILD_MACHO)
 			RENAME ${c}-${slices}.txt COMPONENT ${c})
 	endforeach()
 	install(FILES ${CMAKE_SOURCE_DIR}/wrapper.dylib DESTINATION libexec/darling/usr/lib/native COMPONENT gui)
+	install(FILES ${CMAKE_SOURCE_DIR}/optional.dylib DESTINATION libexec/darling/usr/lib/native COMPONENT gui)
+	# guest scripts name interpreters that no host package has
+	foreach (c perl python cli_dev)
+		install(PROGRAMS ${CMAKE_SOURCE_DIR}/${c}-script DESTINATION libexec/darling/usr/bin COMPONENT ${c})
+		install(FILES ${CMAKE_SOURCE_DIR}/Guest.pm DESTINATION libexec/darling/usr/share/${c} COMPONENT ${c})
+		install(PROGRAMS ${CMAKE_SOURCE_DIR}/guest.pl DESTINATION libexec/darling/usr/share/${c} COMPONENT ${c})
+	endforeach()
 	file(COPY ${CMAKE_SOURCE_DIR}/elfdep DESTINATION ${CMAKE_BINARY_DIR}/src/buildtools)
 endif()
 """
+
+
+# elfdep as the prebuilt mode compiles it: prints the last line of the file
+STUB_ELFDEP_C = r"""#include <stdio.h>
+int main(int argc, char **argv)
+{
+	char line[256] = "";
+	FILE *f = fopen(argv[argc - 1], "r");
+	if (!f)
+		return 1;
+	while (fgets(line, sizeof line, f))
+		;
+	fputs(line, stdout);
+	return 0;
+}
+"""
+
+
+# The generators that perl-generators 1.16 adds, with their real magic, path and flags; the stand-in generator names the generator and the file
+GENERATORS = {
+    'perl': ('requires', r'%__perl_magic ^.*[Pp]erl .*$', '%__perl_flags exeonly'),
+    'perllib': ('requires provides', r'%__perllib_magic ^Perl[[:digit:]] module source.*',
+                r'%__perllib_path \\.pm$', '%__perllib_flags magic_and_path'),
+    'perltest': ('requires', r'%__perltest_magic ^.*[Pp]erl[[:digit:]]* .*$',
+                 r'%__perltest_path /usr/libexec/.*\\.(pl|pm|t)$', '%__perltest_flags magic_and_path'),
+}
+
+
+def add_generators(directory):
+    stand_in = directory / 'stub-generator'
+    stand_in.write_text('#!/bin/sh\nwhile read f; do echo "stub($1-${f##*/})"; done\n')
+    stand_in.chmod(0o755)
+    for name, (kinds, *lines) in GENERATORS.items():
+        lines += ['%%__%s_%s %s %s' % (name, kind, stand_in, name) for kind in kinds.split()]
+        attr = directory / 'fileattrs' / (name + '.attr')
+        attr.unlink(missing_ok=True)
+        attr.write_text('\n'.join(lines) + '\n')
 
 
 def add_tree(tar, directory, prefix):
@@ -206,8 +324,8 @@ def add_tree(tar, directory, prefix):
         tar.add(path, arcname=prefix + '/' + str(path.relative_to(directory)), recursive=False)
 
 
-@unittest.skipUnless(all(shutil.which(tool) for tool in ('rpmbuild', 'rpm', 'cmake', 'cc')),
-                     'needs rpmbuild, rpm, cmake and a C compiler')
+@unittest.skipUnless(all(shutil.which(tool) for tool in ('rpmbuild', 'rpm', 'cmake', 'cc', 'clang')),
+                     'needs rpmbuild, rpm, cmake, a C compiler and clang')
 class SpecBuiltWithStub(unittest.TestCase):
     """Builds the spec for both targets against a stub CMake project that installs the components."""
 
@@ -220,10 +338,19 @@ class SpecBuiltWithStub(unittest.TestCase):
         (stub / 'CMakeLists.txt').write_text(STUB_CMAKE)
         (stub / 'darling.c').write_text('int main(void) { return 0; }\n')
         (stub / 'LICENSE').write_text('stub\n')
-        # A Mach-O header, then the soname the wrappers hold in __elfname (the elfdep stand-in prints the last line)
-        (stub / 'wrapper.dylib').write_bytes(bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
-                                             + b'\n' + SONAME.encode() + b'\n')
-        (stub / 'elfdep').write_text('#!/bin/sh\ntail -n 1 "$1"\n')
+        for name, interpreter in (('perl-script', '/usr/bin/perl5.18'), ('python-script', '/usr/local/bin/python'),
+                                  ('cli_dev-script', '/opt/guest/bin/tool'), ('host-script', '/usr/bin/python3')):
+            (stub / name).write_text('#!%s\n' % interpreter)
+            (stub / name).chmod(0o755)
+        for name in ('Guest.pm', 'Host.pm'):
+            (stub / name).write_text('package %s;\nuse strict;\n1;\n' % name[:-3])
+        (stub / 'guest.pl').write_text('#!/usr/bin/perl\nuse strict;\n')
+        (stub / 'guest.pl').chmod(0o755)
+        # A Mach-O header, then what elfdep --classify prints for the wrapper (the stand-in prints the last line)
+        header = bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
+        for name, line in (('wrapper.dylib', 'required ' + SONAME), ('optional.dylib', 'optional ' + OPTIONAL_SONAME)):
+            (stub / name).write_bytes(header + b'\n' + line.encode() + b'\n')
+        (stub / 'elfdep').write_text('#!/bin/sh\ntail -n 1 "$2"\n')
         (stub / 'elfdep').chmod(0o755)
         # rpm's configuration with the two files of darling-macho-deps added
         configdir = Path(subprocess.run(['rpm', '--eval', '%{_rpmconfigdir}'], check=True, text=True,
@@ -237,26 +364,50 @@ class SpecBuiltWithStub(unittest.TestCase):
             (cls.configdir / 'fileattrs' / entry.name).symlink_to(entry)
         (cls.configdir / 'fileattrs/darling.attr').symlink_to(ROOT / 'tools/rpm/darling.attr')
         (cls.configdir / 'darling-deps.req').symlink_to(ROOT / 'tools/rpm/darling-deps.req')
-        cls.rpms = {}
-        for target in ('x86_64', 'aarch64'):
-            top = tmp / ('top-' + target)
-            (top / 'SOURCES').mkdir(parents=True)
-            with tarfile.open(top / 'SOURCES/darling.tar.gz', 'w:gz') as tar:
-                add_tree(tar, stub, 'darling')
-            with tarfile.open(top / 'SOURCES/darling-macho-deps.tar.gz', 'w:gz') as tar:
-                add_tree(tar, ROOT / 'tools/rpm', 'darling-macho-deps')
-            specs = ['darling']
-            if target == 'x86_64':
-                specs = ['darling-macho-deps', 'darling', 'darling-cli-devenv']
-            for spec in specs:
-                result = subprocess.run(['rpmbuild', '-bb', '--nodeps', '--target', target,
-                                         '--define', '_topdir ' + str(top),
-                                         str(SPECS / (spec + '.spec'))],
-                                        env=dict(os.environ, DARLING_COMMIT_DATE='20260101',
-                                                 RPM_CONFIGDIR=str(cls.configdir)),
-                                        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                assert result.returncode == 0, '%s on %s:\n%s' % (spec, target, result.stdout[-3000:])
-            cls.rpms[target] = sorted(top.glob('RPMS/*/*.rpm'))
+        add_generators(cls.configdir)
+        cls.rpms = {target: cls.build_rpms(tmp / ('top-' + target), target, stub)
+                    for target in ('x86_64', 'aarch64')}
+
+        # One tree per component, and a source tree without a CMake project: nothing left to build from
+        cls.trees = tmp / 'trees'
+        build = tmp / 'stub-build'
+        subprocess.run(['cmake', '-S', str(stub), '-B', str(build), '-DCMAKE_INSTALL_PREFIX=/usr',
+                        '-DDARLING_ARCHS=i386;x86_64;arm64'], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(['cmake', '--build', str(build)], check=True, stdout=subprocess.DEVNULL)
+        for component in bash_array(SPEC.read_text(), 'DARLING_COMPONENTS') + ['cli_dev']:
+            subprocess.run(['cmake', '-DCOMPONENT=' + component, '-P', str(build / 'cmake_install.cmake')],
+                           env=dict(os.environ, DESTDIR=str(cls.trees / component)),
+                           check=True, stdout=subprocess.DEVNULL)
+        cls.sources = tmp / 'sources'
+        (cls.sources / 'src/buildtools').mkdir(parents=True)
+        (cls.sources / 'src/buildtools/elfdep.c').write_text(STUB_ELFDEP_C)
+        (cls.sources / 'LICENSE').write_text('stub\n')
+        cls.prebuilt = {target: cls.build_rpms(tmp / ('prebuilt-' + target), target, cls.sources, cls.trees)
+                        for target in ('x86_64', 'aarch64')}
+
+    @classmethod
+    def build_rpms(cls, top, target, sources, trees=None):
+        (top / 'SOURCES').mkdir(parents=True)
+        with tarfile.open(top / 'SOURCES/darling.tar.gz', 'w:gz') as tar:
+            add_tree(tar, sources, 'darling')
+        with tarfile.open(top / 'SOURCES/darling-macho-deps.tar.gz', 'w:gz') as tar:
+            add_tree(tar, ROOT / 'tools/rpm', 'darling-macho-deps')
+        specs = ['darling']
+        if target == 'x86_64':
+            specs = ['darling-macho-deps', 'darling', 'darling-cli-devenv']
+        for spec in specs:
+            result = cls.rpmbuild(top, target, spec, trees)
+            assert result.returncode == 0, '%s on %s:\n%s' % (spec, target, result.stdout[-3000:])
+        return sorted(top.glob('RPMS/*/*.rpm'))
+
+    @classmethod
+    def rpmbuild(cls, top, target, spec, trees=None):
+        env = dict(os.environ, DARLING_COMMIT_DATE='20260101', RPM_CONFIGDIR=str(cls.configdir))
+        if trees:
+            env['DARLING_PREBUILT_TREES'] = str(trees)
+        return subprocess.run(['rpmbuild', '-bb', '--nodeps', '--target', target, '--define', '_topdir ' + str(top),
+                               str(SPECS / (spec + '.spec'))],
+                              env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     @classmethod
     def tearDownClass(cls):
@@ -286,7 +437,43 @@ class SpecBuiltWithStub(unittest.TestCase):
 
     def test_slices_and_launcher_are_in_the_right_packages(self):
         self.assertEqual([Path(f).name for f in self.files('x86_64', 'darling-core')], ['core-i386+x86_64+arm64.txt'])
-        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling'])
+        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling', '/usr/bin/host-script',
+                                                                        '/usr/share/stub/Host.pm'])
+
+    def contents(self, rpm):
+        fmt = ('%{name} %{arch}\n[file %{FILEMODES:perms} %{FILEUSERNAME} %{FILENAMES}\n]'
+               '[requires %{REQUIRENAME} %{REQUIREVERSION}\n][recommends %{RECOMMENDNAME}\n]')
+        return sorted(self.query(rpm, fmt).splitlines())
+
+    def test_prebuilt_trees_give_the_packages_of_a_source_build(self):
+        for target in ('x86_64', 'aarch64'):
+            self.assertEqual([self.contents(r) for r in self.prebuilt[target]],
+                             [self.contents(r) for r in self.rpms[target]])
+        native, = [r for r in self.prebuilt['aarch64'] if r.name.startswith('darling-core-native')]
+        self.assertIn('file -rwsr-xr-x root /usr/bin/darling', self.contents(native))
+
+    def build_broken_trees(self, damage):
+        """Builds darling.spec from a copy of the trees that damage() has changed; it has to fail."""
+        with tempfile.TemporaryDirectory() as tmp:
+            trees = Path(tmp) / 'trees'
+            shutil.copytree(self.trees, trees)
+            damage(trees)
+            top = Path(tmp) / 'top'
+            (top / 'SOURCES').mkdir(parents=True)
+            with tarfile.open(top / 'SOURCES/darling.tar.gz', 'w:gz') as tar:
+                add_tree(tar, self.sources, 'darling')
+            result = self.rpmbuild(top, 'x86_64', 'darling', trees)
+            self.assertNotEqual(result.returncode, 0)
+            return str(trees), result.stdout
+
+    def test_prebuilt_trees_with_a_component_missing_are_an_error(self):
+        for component in ('perl', 'cli_dev'):
+            trees, output = self.build_broken_trees(lambda t: shutil.rmtree(t / component))
+            self.assertIn('%s/%s/.' % (trees, component), output)
+
+    def test_prebuilt_launcher_without_setuid_is_an_error(self):
+        _, output = self.build_broken_trees(lambda t: (t / 'core_native/usr/bin/darling').chmod(0o755))
+        self.assertIn('darling.spec: /usr/bin/darling in the core_native tree is not setuid', output)
 
     def test_every_dependency_resolves_on_both_architectures(self):
         # the aarch64 repository is its own build plus the noarch packages of the x86-64 build
@@ -309,6 +496,28 @@ class SpecBuiltWithStub(unittest.TestCase):
     def dependencies(self, rpm, kind):
         return self.query(rpm, '[%%{%sNAME}\n]' % kind).split()
 
+    def test_only_host_scripts_require_their_interpreter(self):
+        for target in ('x86_64', 'aarch64'):
+            # the host script of core_native, and darling-deps.req
+            host = {'darling-core-native': ['/usr/bin/python3'], 'darling-macho-deps': ['/usr/bin/sh']}
+            for rpm in self.rpms[target]:
+                paths = [d for d in self.dependencies(rpm, 'REQUIRE') if d.startswith('/')]
+                self.assertEqual(paths, host.get(self.query(rpm, '%{name}'), []), rpm.name)
+
+    def assert_only_host_perl_dependencies(self, kind):
+        # the host module of core_native shows that the generators run
+        for target in ('x86_64', 'aarch64'):
+            for rpm in self.rpms[target]:
+                host = ['stub(perllib-Host.pm)'] if self.query(rpm, '%{name}') == 'darling-core-native' else []
+                found = [d for d in self.dependencies(rpm, kind) if d.startswith('stub(')]
+                self.assertEqual(found, host, rpm.name)
+
+    def test_guest_perl_files_give_no_requirements(self):
+        self.assert_only_host_perl_dependencies('REQUIRE')
+
+    def test_guest_perl_files_give_no_provides(self):
+        self.assert_only_host_perl_dependencies('PROVIDE')
+
     def test_generated_dependencies_are_satisfiable_on_aarch64(self):
         # Only 32-bit packages provide a bare soname, so as a requirement it makes the package uninstallable
         # on aarch64; the 64-bit form is required and the bare one recommended
@@ -316,6 +525,8 @@ class SpecBuiltWithStub(unittest.TestCase):
         self.assertIn(SONAME + '()(64bit)', self.dependencies(rpm, 'REQUIRE'))
         self.assertNotIn(SONAME, self.dependencies(rpm, 'REQUIRE'))
         self.assertIn(SONAME, self.dependencies(rpm, 'RECOMMEND'))
+        self.assertIn(OPTIONAL_SONAME + '()(64bit)', self.dependencies(rpm, 'RECOMMEND'))
+        self.assertNotIn(OPTIONAL_SONAME + '()(64bit)', self.dependencies(rpm, 'REQUIRE'))
         for rpm in [r for r in self.rpms['x86_64'] if r.parent.name == 'noarch']:
             for name in self.dependencies(rpm, 'REQUIRE'):
                 if not name.startswith(('darling', 'rpmlib(', '/', 'xdg-user-dirs')):
@@ -327,6 +538,7 @@ if __name__ == '__main__':
     # as a skip (exit status 77) once the text checks passed.
     have_rpmspec = shutil.which('rpmspec') is not None
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SpecText)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(DependencyGenerator))
     if have_rpmspec:
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SpecParsed))
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(BuildScript))

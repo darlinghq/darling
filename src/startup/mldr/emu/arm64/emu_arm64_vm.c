@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <linux/futex.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -146,9 +147,90 @@ static size_t accessible_prefix(const struct emu_arm64_vm* vm, uintptr_t start, 
 	return size;
 }
 
+// Host memory the guest may see: a range no guest mapping covers, above the guest's __PAGEZERO.
+#define HOST_VISIBLE_FLOOR UINT64_C(0x100000000)
+
+static bool host_range(const struct emu_arm64_vm* vm, uintptr_t address, size_t size)
+{
+	if (!__atomic_load_n(&vm->host_visible, __ATOMIC_ACQUIRE) || !size || address < HOST_VISIBLE_FLOOR ||
+		size > UINTPTR_MAX - address)
+		return false;
+	const size_t i = first_overlap(vm, address);
+	return i == vm->count || vm->regions[i].start >= address + size;
+}
+
+// The kernel checks the host's mappings and protections for these copies: an unmapped or read-only page fails
+// them instead of faulting in the loader.
+static bool host_read(void* data, uintptr_t address, size_t size)
+{
+	const struct iovec local = { data, size };
+	const struct iovec remote = { (void*)address, size };
+	return syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL) == (long)size;
+}
+
+static bool host_write(uintptr_t address, const void* data, size_t size)
+{
+	const struct iovec local = { (void*)data, size };
+	const struct iovec remote = { (void*)address, size };
+	return syscall(SYS_process_vm_writev, getpid(), &local, 1UL, &remote, 1UL, 0UL) == (long)size;
+}
+
+// Whether the host has all of the range mapped writable.
+static bool host_writable(uintptr_t address, size_t size)
+{
+	FILE* maps = fopen("/proc/self/maps", "re");
+	if (!maps)
+		return false;
+	char line[512];
+	uintptr_t covered = address;
+	const uintptr_t end = address + size;
+	while (covered < end && fgets(line, sizeof(line), maps)) {
+		unsigned long start, stop;
+		char perms[5];
+		if (sscanf(line, "%lx-%lx %4s", &start, &stop, perms) != 3)
+			continue;
+		if (start <= covered && covered < stop) {
+			if (perms[1] != 'w')
+				break;
+			covered = stop;
+		}
+	}
+	fclose(maps);
+	return covered >= end;
+}
+
+static bool host_access(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
+{
+	if ((prot & PROT_EXEC) || !host_range(vm, address, size))
+		return false;
+	if (prot & PROT_READ) {
+		uint8_t buffer[256];
+		for (size_t done = 0; done < size;) {
+			const size_t chunk = size - done < sizeof(buffer) ? size - done : sizeof(buffer);
+			if (!host_read(buffer, address + done, chunk))
+				return false;
+			done += chunk;
+		}
+	}
+	return !(prot & PROT_WRITE) || host_writable(address, size);
+}
+
 static bool access_locked(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
 {
 	return accessible_prefix(vm, address, size, prot) == size;
+}
+
+void emu_arm64_vm_show_host(struct emu_arm64_vm* vm)
+{
+	__atomic_store_n(&vm->host_visible, true, __ATOMIC_RELEASE);
+}
+
+bool emu_arm64_vm_is_guest(struct emu_arm64_vm* vm, uintptr_t address, size_t size)
+{
+	lock_vm(vm, false);
+	const bool result = accessible_prefix(vm, address, size, 0) == size;
+	unlock_vm(vm);
+	return result;
 }
 
 static bool page_span(uintptr_t start, size_t* size)
@@ -304,7 +386,9 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 
 	const uintptr_t start = (uintptr_t)mapped;
 	replace(vm, start, start + size, prot, true);
-	if (fixed)
+	if (vm->map_code && !(flags & MAP_ANONYMOUS) && fd >= 0 && (prot & PROT_EXEC))
+		vm->map_code(vm->context, start, size, fd, offset);
+	else if (fixed)
 		invalidate(vm, start, size);
 	return (long)start;
 }
@@ -439,7 +523,7 @@ bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size
 bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
 {
 	lock_vm(vm, false);
-	const bool result = access_locked(vm, address, size, prot);
+	const bool result = access_locked(vm, address, size, prot) || host_access(vm, address, size, prot);
 	unlock_vm(vm);
 	return result;
 }
@@ -447,11 +531,13 @@ bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size
 bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, size_t size, bool execute)
 {
 	lock_vm(vm, false);
-	const bool allowed = access_locked(vm, address, size, execute ? PROT_EXEC : PROT_READ);
+	bool allowed = access_locked(vm, address, size, execute ? PROT_EXEC : PROT_READ);
 	// The loader and VM bridge give the host read permission on executable
 	// mappings so the CPU backend can fetch their instructions.
 	if (allowed && size)
 		memcpy(data, (const void*)address, size);
+	else if (!allowed && !execute && host_range(vm, address, size))
+		allowed = host_read(data, address, size);
 	unlock_vm(vm);
 	return allowed;
 }
@@ -516,6 +602,26 @@ int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* d
 	int result = -ENAMETOOLONG;
 	size_t copied = 0;
 	for (size_t i = first_overlap(vm, address); copied < capacity; ++i) {
+		if (copied == 0 && host_range(vm, address, 1)) {
+			// a host string: read up to each page end, as the next page may not be mapped
+			const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+			result = -EFAULT;
+			while (copied < capacity) {
+				const size_t room = page - (address & (page - 1));
+				const size_t length = room < capacity - copied ? room : capacity - copied;
+				if (!host_range(vm, address, length) || !host_read(data + copied, address, length))
+					break;
+				if (memchr(data + copied, '\0', length)) {
+					result = 0;
+					break;
+				}
+				address += length;
+				copied += length;
+			}
+			if (copied >= capacity)
+				result = -ENAMETOOLONG;
+			break;
+		}
 		if (i == vm->count || vm->regions[i].start > address || !(vm->regions[i].prot & PROT_READ)) {
 			result = -EFAULT;
 			break;
@@ -537,15 +643,27 @@ bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_
 	size_t count)
 {
 	lock_vm(vm, true);
+	bool host = false;
 	for (size_t i = 0; i < count; ++i) {
 		if (!access_locked(vm, outputs[i].address, outputs[i].size, PROT_WRITE)) {
-			unlock_vm(vm);
-			return false;
+			if (!host_range(vm, outputs[i].address, outputs[i].size)) {
+				unlock_vm(vm);
+				return false;
+			}
+			host = true;
 		}
 	}
 	for (size_t i = 0; i < count; ++i) {
-		if (outputs[i].size)
+		if (!outputs[i].size)
+			continue;
+		if (host && !access_locked(vm, outputs[i].address, outputs[i].size, PROT_WRITE)) {
+			if (!host_write(outputs[i].address, outputs[i].data, outputs[i].size)) {
+				unlock_vm(vm);
+				return false;
+			}
+		} else {
 			memcpy((void*)outputs[i].address, outputs[i].data, outputs[i].size);
+		}
 	}
 	unlock_vm(vm);
 	return true;
@@ -553,14 +671,23 @@ bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_
 
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size)
 {
-	const struct emu_arm64_vm_output output = { address, data, size };
-	return emu_arm64_vm_write_outputs(vm, &output, 1);
+	// One output is published by itself, so the mappings only need to stay as they are (a shared lock): the guest's
+	// stores of all threads, which come here, do not wait for each other.
+	lock_vm(vm, false);
+	bool written = access_locked(vm, address, size, PROT_WRITE);
+	if (written && size)
+		memcpy((void*)address, data, size);
+	else if (!written && host_range(vm, address, size))
+		written = host_write(address, data, size);
+	unlock_vm(vm);
+	return written;
 }
 
 static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm* vm, uintptr_t address,
 	void* expected, const void* replacement, size_t size)
 {
-	if (!size || (address & (size - 1)) || !access_locked(vm, address, size, PROT_READ | PROT_WRITE))
+	if (!size || (address & (size - 1)) || (!access_locked(vm, address, size, PROT_READ | PROT_WRITE) &&
+		!host_access(vm, address, size, PROT_READ | PROT_WRITE)))
 		return DARLING_EMU_ARM64_EXCHANGE_FAULT;
 #define EXCHANGE(type) do { \
 		type old_value, new_value; \
@@ -586,7 +713,9 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
 	void* expected, const void* replacement, size_t size)
 {
-	lock_vm(vm, true);
+	// The compare-exchange is a single host atomic, so like a plain write it only needs the mappings to stay as they
+	// are (a shared lock). An exclusive lock made every guest atomic of every thread wait for all the others.
+	lock_vm(vm, false);
 	const enum darling_emu_arm64_exchange result = exchange_locked(vm, address, expected, replacement, size);
 	unlock_vm(vm);
 	return result;
@@ -700,12 +829,12 @@ long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 	return result;
 }
 
-long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count)
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count, uint32_t bitset)
 {
 	lock_vm(vm, false);
 	long result = -EFAULT;
 	if (access_locked(vm, address, sizeof(uint32_t), PROT_READ)) {
-		result = syscall(SYS_futex, address, FUTEX_WAKE | flags, count, NULL, NULL, 0);
+		result = syscall(SYS_futex, address, FUTEX_WAKE_BITSET | flags, count, NULL, NULL, bitset);
 		if (result == -1)
 			result = -errno;
 	}
@@ -714,7 +843,7 @@ long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int fla
 }
 
 long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
-	const struct timespec* limit)
+	const struct timespec* limit, clockid_t clock)
 {
 #if defined(SYS_futex_waitv) && defined(FUTEX_32)
 	struct emu_arm64_waiter wait = {.address = address};
@@ -738,7 +867,7 @@ long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int fla
 		{.val = expected, .uaddr = address, .flags = FUTEX_32 | flags},
 		{.uaddr = (uintptr_t)&wait.changed, .flags = FUTEX_32 | FUTEX_PRIVATE_FLAG},
 	};
-	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, CLOCK_MONOTONIC);
+	long result = syscall(SYS_futex_waitv, words, 2, 0, limit, clock);
 	if (result == -1)
 		result = -errno;
 

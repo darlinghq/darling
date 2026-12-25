@@ -313,6 +313,7 @@ static void size_resource(uint8_t *r, int *have, uint16_t flags)
 }
 
 static int powerpc_app;   /* choose() as a PowerPC application */
+static int carbon_app;    /* choose() as a PowerPC program that imports CarbonLib */
 static int chosen_depth;  /* the depth choose() gave */
 static char logged[1024]; /* what it wrote on the log */
 
@@ -326,7 +327,7 @@ static int choose(void)
 	memset(&host, 0, sizeof host);
 	host.find_routine = find;
 	chosen_depth = -99;
-	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, log, &chosen_depth);
+	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, carbon_app, log, &chosen_depth);
 	logged[0] = 0;
 	if (log) {
 		rewind(log);
@@ -410,6 +411,18 @@ int main(void)
 	powerpc_app = 1;
 	CHECK("a PowerPC application: started", choose() == 1 && begun == 1);
 	CHECK("a PowerPC application's screen is 640x480", begun_width == 640 && begun_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	CHECK("a PowerPC application's windows: a 640x480 screen", choose() == 0 && sized == 1 && sized_width == 640 && sized_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	carbon_app = 1;
+	CHECK("a carbon program's windows: the display's own size", choose() == 0 && sized == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	CHECK("a carbon program's windows: ClassicScreenSize wins", choose() == 0 && sized == 1 && sized_width == 800 && sized_height == 600);
+	carbon_app = 0;
 	powerpc_app = 0;
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
@@ -543,17 +556,20 @@ int main(void)
 	have_bndl = 0;
 
 	/* the decision helpers */
-	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, 0, &w, &h) == 1 && w == 640 && h == 480);
-	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, 0, &w, &h) == 1 && w == 0 && h == 0);
-	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
-	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: the classic screen default of a colour-era 68K application", classic_screen_pick_size(NULL, NULL, 1, 0, 1, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: a setting wins over colour-era", classic_screen_pick_size(NULL, "800x600", 1, 0, 1, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: auto for the application stops the lookup", classic_screen_pick_size("auto", "800x600", 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, 0, 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, 0, 0, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the classic screen default of a colour-era 68K application", classic_screen_pick_size(NULL, NULL, 1, 0, 1, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting wins over colour-era", classic_screen_pick_size(NULL, "800x600", 1, 0, 1, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: auto for the application stops the lookup", classic_screen_pick_size("auto", "800x600", 1, 0, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the windows of a carbon program get the display", classic_screen_pick_size(NULL, NULL, 0, 1, 0, 1, &w, &h) == 0 && w == 0 && h == 0);
+	CHECK("pick: a setting wins for a carbon program", classic_screen_pick_size(NULL, "800x600", 0, 1, 0, 1, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the classic screen of a carbon program keeps its default", classic_screen_pick_size(NULL, NULL, 1, 1, 0, 1, &w, &h) == 0 && w == 640 && h == 480);
 	CHECK("colour era: depths 4 and more", !classic_screen_colour_era_depth(1) && !classic_screen_colour_era_depth(2) && classic_screen_colour_era_depth(4)
 		&& classic_screen_colour_era_depth(8) && classic_screen_colour_era_depth(32));
 	/* the depth of a 68K application: the setting, else Automatic; InitGraf sets it, so the launch does not call SetDepth */
@@ -728,7 +744,7 @@ int main(void)
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();
 	memset(lowmem, 0, sizeof lowmem);
-	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, NULL, NULL) == 1);
+	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, 0, NULL, NULL) == 1);
 	CHECK("MBarHeight is 20", classic_get16(lowmem + 0xBAA) == 20);
 	CHECK("DeskPattern is gray", lowmem[0xA3C] == 0xAA && lowmem[0xA3D] == 0x55);
 
@@ -737,7 +753,7 @@ int main(void)
 	{
 		int depth = 5;
 
-		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, NULL, &depth) == 0 && depth == 0);
+		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, NULL, &depth) == 0 && depth == 0);
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);

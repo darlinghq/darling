@@ -17,6 +17,8 @@
 #include "classic_toolbox.h"
 #include "classic_sounddrv.h"
 #include "classic_video.h"
+#include "classic_zone.h"
+#include "classic_internal.h"
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
@@ -51,6 +53,8 @@ CLASSIC_LATE(int16_t, PBHRstFLockSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHGetVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBHSetVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int32_t, FSPathMakeRef, (const uint8_t *path, void *ref, uint8_t *is_directory), (path, ref, is_directory))
+CLASSIC_LATE(int16_t, FSGetCatalogInfo, (const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent), (ref, which, info, name, spec, parent))
 CLASSIC_LATE(int16_t, PBSetCatInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBDirCreateSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBCatMoveSync, (void *pb), (pb))
@@ -69,6 +73,7 @@ CLASSIC_LATE(int16_t, PBSetEOFSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBAllocateSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBAllocContigSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCatSearchSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
@@ -389,8 +394,10 @@ static int32_t classic_system_folder_id(void)
 	static const char *const subfolders[] = { "Preferences", "Extensions", "Control Panels", "Fonts", "Startup Items", "Apple Menu Items" };
 	const char *home = getenv("HOME");
 	char path[1024], sub[1100];
-	uint8_t pb[128], name[256];
-	size_t i, len;
+	/* kFSCatInfoNodeID; an FSRef is 80 bytes, the nodeID of an FSCatalogInfo (144 bytes) is at offset 8 */
+	enum { CATINFO_NODE_ID = 0x10, CATINFO_NODE_ID_OFFSET = 8, FSREF_SIZE = 80, CATINFO_SIZE = 144 };
+	uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE];
+	size_t i;
 
 	if (done)
 		return id;
@@ -408,15 +415,9 @@ static int32_t classic_system_folder_id(void)
 		snprintf(sub, sizeof sub, "%s/%s", path, subfolders[i]);
 		mkdir(sub, 0755);
 	}
-	len = strlen(path);
-	if (len > 255)
-		return 0;
-	name[0] = (uint8_t)len;
-	memcpy(name + 1, path, len);
-	memset(pb, 0, sizeof pb);
-	classic_put32(pb + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
-	if (PBGetCatInfoSync(pb) == 0)
-		id = (int32_t)classic_get32(pb + PB_IODIRID);
+	/* the directory ID by way of the path: a pathname of a parameter block is in Mac OS Roman, the home directory's is not */
+	if (FSPathMakeRef((const uint8_t *)path, ref, NULL) == 0 && FSGetCatalogInfo(ref, CATINFO_NODE_ID, info, NULL, NULL, NULL) == 0)
+		memcpy(&id, info + CATINFO_NODE_ID_OFFSET, sizeof id);
 	return id;
 }
 
@@ -868,6 +869,7 @@ ASYNC(PBSetVInfo, classic_PBSetVInfoSync)
 ASYNC(PBHRename, classic_PBHRenameSync)
 ASYNC(PBGetVol, classic_PBGetVolSync)
 ASYNC(PBHGetVol, classic_PBHGetVolSync)
+ASYNC(PBCatSearch, PBCatSearchSync)
 ASYNC(PBSetVol, classic_PBSetVolSync)
 ASYNC(PBHSetVol, classic_PBHSetVolSync)
 ASYNC(PBSetFLock, classic_PBSetFLockSync)
@@ -975,6 +977,56 @@ int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpS
 int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }
 int16_t classic_FSpSetFLock(const void *spec) { WITH_SPEC(FSpSetFLock(s)); }
 int16_t classic_FSpRstFLock(const void *spec) { WITH_SPEC(FSpRstFLock(s)); }
+
+/* Reads count bytes at offset of the open access path ref: eofErr for a short read, File Manager errors as they are */
+static int16_t read_at(int16_t ref, uint32_t offset, void *buf, int32_t count)
+{
+	int32_t n = count;
+	int16_t err;
+
+	if ((err = SetFPos(ref, FS_FROM_START, (int32_t)offset)) != 0 || (err = FSRead(ref, &n, buf)) != 0)
+		return err;
+	return n == count ? 0 : EOF_ERR;
+}
+
+/* TopMapHndl, the handle to the resource map of the most recently opened resource file (Inside Macintosh volume I, "The Resource Manager", and More
+   Macintosh Toolbox, "Resource Manager", the resource map): at the start that is the application's own file. The map is the one the file has, after
+   the copy of the resource header the map begins with, and with the two fields that only the map in memory has filled in: the handle to the next
+   map (none) and the file's reference number. A program may read the map to find its resources in the file and then read them from the file
+   itself, with Read on the reference number. The block is a copy that Darling's Resource Manager does not use, and the global stays on the
+   application's map (GUESS RM5). Only for a heap that is the classic layer's zone, where the program reaches the handle. */
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+{
+	struct classic_error err = { 0 };
+	uint8_t header[16], *block, *low;
+	uint32_t map_at, map_len, h, at;
+	int32_t eof = 0;
+
+	if (zone == NULL || env == NULL || ref <= 0 || (low = cg_host(env, env->lowmem)) == NULL)
+		return;
+	if (read_at(ref, 0, header, sizeof header) != 0 || GetEOF(ref, &eof) != 0)
+		goto rewind;
+	map_at = classic_get32(header + 4);
+	map_len = classic_get32(header + 12);
+	/* the map's fixed part is 28 bytes, then the type list; all of it inside the fork */
+	if (map_len < 28 || map_at > (uint32_t)eof || map_len > (uint32_t)eof - map_at)
+		goto rewind;
+	if ((h = classic_zone_new_handle(zone, (int32_t)map_len, 1)) == 0)
+		goto rewind;
+	block = cg_host(env, classic_zone_deref(zone, h));
+	if (read_at(ref, map_at, block, (int32_t)map_len) != 0) {
+		classic_zone_dispose_handle(zone, h);
+		goto rewind;
+	}
+	memcpy(block, header, sizeof header);
+	classic_put32(block + 16, 0);
+	classic_put16(block + 20, (uint16_t)ref);
+	if (classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK)
+		classic_put32(low + at, h);
+rewind:
+	/* the program finds the mark where a newly opened path has it */
+	SetFPos(ref, FS_FROM_START, 0);
+}
 
 /* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range
    that is not inside the fork, and a short read, are eofErr; an empty range is paramErr; the sum is made in 64 bits and checked before the

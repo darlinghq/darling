@@ -59,6 +59,7 @@ struct classic_zone_block {
 struct classic_zone_master {
 	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
 	uint8_t flags, used;
+	uint8_t pinned;  /* compaction leaves the block where it is (classic_zone_pin); the program does not see it */
 };
 
 struct classic_zone_chunk {
@@ -75,6 +76,10 @@ struct classic_zone {
 	size_t nchunks, cap_chunks;
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
+	/* NULL, or called before a purgeable block is purged with its master pointer and bytes (the Resource Manager's purge warning
+	   procedure, SetResPurge); it must not call back into the zone */
+	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
+	void *purge_ctx;
 	int16_t err;
 };
 
@@ -96,12 +101,25 @@ int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p);
 int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h);
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size);
 void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t size);
+/* MoveHHi: moves the relocatable block of h as high in the zone as it can go; memLockedErr for a locked block, nilHandleErr for an
+   empty handle */
+void classic_zone_move_hhi(struct classic_zone *z, uint32_t h);
 /* EmptyHandle: frees the block and leaves the handle NIL, purgeable bit kept; ReallocateHandle: gives an empty handle a block */
 void classic_zone_empty_handle(struct classic_zone *z, uint32_t h);
 void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t size);
 /* RecoverHandle: the handle of a relocatable block's address, 0 if it is none */
 uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p);
 
+/* Keeps compaction from moving the block of the handle h, for a handle whose block Darling's own code holds a pointer to while it works.
+   It is not the lock flag: HGetState says the handle is unlocked, and the program's SetHandleSize may move it, as on a Mac, where such
+   records (a TERec and its text, for one) are ordinary unlocked handles. */
+void classic_zone_pin(struct classic_zone *z, uint32_t h);
+/* NewHandleClear of a handle that is pinned from the start, with its block taken from the top of the highest free block that holds it, as
+   blocks that stay put for a long time are kept out of the way of the program's own (Inside Macintosh: Memory, "Introduction to Memory
+   Management", heap fragmentation: locked relocatable blocks at the top of the heap) */
+uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size);
+/* NewPtrClear with the block at the top of the highest free block that holds it, for blocks of Darling's own that the program does not see */
+uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size);
 /* The flags byte (-1 with z->err set for a bad handle), and sets it whole, or the bits of mask to value */
 int classic_zone_get_state(struct classic_zone *z, uint32_t h);
 void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags);

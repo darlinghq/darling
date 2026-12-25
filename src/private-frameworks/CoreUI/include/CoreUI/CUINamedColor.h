@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedLookup.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-@interface CUINamedColor : NSObject
+// A color of a color set.
+@interface CUINamedColor : CUINamedLookup {
+    CGColorRef _cgColor;
+    NSString *_systemColorName;
+}
+
+// The color, in the color space it was stored in (sRGB, gray gamma 2.2, Display P3, extended sRGB, extended
+// linear sRGB or extended gray).
+- (CGColorRef)cgColor;
+// The name of the system color the value refers to (a class method of the UI framework's color class, such as
+// labelColor), nil if none. The cgColor is then the value that name had when the catalog was compiled.
+- (NSString *)systemColorName;
 
 @end

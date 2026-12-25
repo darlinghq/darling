@@ -27,3 +27,18 @@ data 'WDEF' (1, "rounded-corner window definition") {
     $"4297"                 // clr.l (sp)
     $"4ED0"                 // jmp (a0)
 };
+
+// 'MDEF' 0, the System's standard menu definition procedure (Inside Macintosh volume I, Menu Manager, "Menus in Memory"): its handle is the
+// menuProc of every standard menu. Darling draws its standard menus itself and never calls it, so it is a stub that does nothing. The parameters
+// are those of a menu definition procedure, Pascal order, popped by the callee:
+//     PROCEDURE MyMenu (message: INTEGER; theMenu: MenuHandle; VAR menuRect: Rect; hitPt: Point; VAR whichItem: INTEGER);
+//     move.l (sp)+,a0             205F        the return address of the caller
+//     lea    18(sp),sp            4FEF 0012   the 18 bytes of parameters
+//     jmp    (a0)                 4ED0
+// See PROVENANCE.md (MDEF-1).
+
+data 'MDEF' (0, "standard menu definition") {
+    $"205F"                 // move.l (sp)+,a0
+    $"4FEF 0012"            // lea 18(sp),sp
+    $"4ED0"                 // jmp (a0)
+};

@@ -59,6 +59,8 @@ struct qt_mov_track_info {
     uint64_t media_duration;   /* mdhd duration, media time units, when has_media */
     int edit_list;             /* QT_MOV_EDITS_* */
     uint32_t edit_count;       /* entries, when edit_list is QT_MOV_EDITS_PRESENT */
+    int16_t volume;            /* tkhd volume, 8.8 fixed point, when has_volume */
+    int has_volume;
 };
 
 /* Edit list of a track (trak/edts/elst). */
@@ -91,6 +93,28 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
                        struct qt_mov_edit_entry *entries, size_t capacity,
                        size_t *count);
 
+/* One sample of a track: where its bytes are and when it starts, in media
+ * time units. */
+struct qt_mov_sample {
+    uint64_t offset;
+    uint32_t size;
+    uint64_t time;
+};
+
+struct qt_mov_samples {
+    struct qt_mov_sample *items;   /* freed by the caller */
+    size_t count;
+    const uint8_t *description;    /* the first sample description, within data */
+    size_t description_length;     /* including its size and format words */
+};
+
+/* The sample tables of the track at index (0-based, in the order of
+ * qt_mov_list_tracks) of the movie atom in data. Offsets are those of the
+ * file that holds the samples; they are not checked against it. The outputs
+ * are unchanged on failure. */
+__attribute__((visibility("hidden")))
+int qt_mov_track_samples(const void *data, size_t length, size_t index,
+                         struct qt_mov_samples *out);
 
 enum qt_mov_pcm_status {
     QT_MOV_PCM_OK = 0,
@@ -105,12 +129,13 @@ enum qt_mov_pcm_status {
 };
 
 struct qt_mov_pcm_info {
-    uint32_t format;          /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' */
-    uint32_t sample_rate;     /* Hz, integer part of the 16.16 description rate */
+    uint32_t format;          /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' (signed) */
+    uint32_t sample_rate;     /* Hz: the media time scale, the integer part of rate or rate rounded */
     uint16_t channels;        /* 1 or 2, interleaved */
-    uint16_t bits_per_sample; /* 8 or 16 */
+    uint16_t bits_per_sample; /* 8 or 16; 'raw ' is 8 */
     uint32_t frame_count;     /* media samples, one sample frame each */
     size_t byte_count;        /* bytes copied to the destination */
+    uint32_t rate;            /* the description's 16.16 sample rate */
 };
 
 __attribute__((visibility("hidden")))

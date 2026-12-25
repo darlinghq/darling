@@ -1,0 +1,260 @@
+//
+// This file is part of Darling.
+//
+// Copyright (C) 2026 Lubos Dolezel
+//
+// Darling is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Darling is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+
+
+import Foundation
+
+// The part of AppIntents (macOS 13) with which an application declares its intents and App Shortcuts. Darling has
+// no Shortcuts app, no Spotlight and no Siri, so nothing ever runs these intents and nothing reads the shortcuts:
+// declaring them, and asking for the shortcut parameters to be updated, has no effect. The declarations follow the
+// public documentation; the values the protocol extensions give where an intent does not answer itself are the
+// documented defaults, except where marked GUESS.
+
+/// A type with an identifier that stays the same between launches of an application.
+public protocol PersistentlyIdentifiable {
+    static var persistentIdentifier: String { get }
+}
+
+/// A type whose intents can use the dependencies an application registers with AppDependencyManager. Darling has
+/// no dependency manager, so this has no requirements.
+public protocol _SupportsAppDependencies {
+}
+
+/// The result of performing an intent.
+public protocol IntentResult {
+}
+
+/// The summary that describes an intent's parameters.
+public protocol ParameterSummary {
+}
+
+// The summary of an intent that does not describe its parameters.
+struct EmptyParameterSummary: ParameterSummary {
+}
+
+/// The result an intent returns. The generic parameters are the returned value, the intent opened afterwards,
+/// the snippet view and the dialog; Never stands for one that is absent.
+public struct IntentResultContainer<Value, OpensIntent, Content, Dialog>: IntentResult {
+    init() {}
+}
+
+extension IntentResult {
+    /// A result with no value, no intent to open, no snippet and no dialog.
+    public static func result() -> IntentResultContainer<Never, Never, Never, Never>
+        where Self == IntentResultContainer<Never, Never, Never, Never> {
+        return IntentResultContainer()
+    }
+}
+
+/// The description of an intent that the system shows to people.
+public struct IntentDescription: Sendable {
+    let descriptionText: LocalizedStringResource
+    let categoryName: LocalizedStringResource?
+    let searchKeywords: [LocalizedStringResource]
+
+    public init(_ descriptionText: LocalizedStringResource, categoryName: LocalizedStringResource? = nil,
+                searchKeywords: [LocalizedStringResource] = []) {
+        self.descriptionText = descriptionText
+        self.categoryName = categoryName
+        self.searchKeywords = searchKeywords
+    }
+}
+
+/// Who may run an intent while the device is locked.
+public enum IntentAuthenticationPolicy: Sendable {
+    case alwaysAllowed
+    case requiresAuthentication
+    case requiresLocalDeviceAuthentication
+}
+
+/// The ways an intent can run (macOS 26).
+public struct IntentModes: OptionSet, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+}
+
+/// The processes an intent may run in.
+public struct IntentExecutionTargets: OptionSet, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+}
+
+/// An action of an application that the system can run.
+public protocol AppIntent: PersistentlyIdentifiable, _SupportsAppDependencies {
+    associatedtype PerformResult: IntentResult
+    associatedtype SummaryContent: ParameterSummary
+
+    static var title: LocalizedStringResource { get }
+    static var description: IntentDescription? { get }
+    static var openAppWhenRun: Bool { get }
+    static var isDiscoverable: Bool { get }
+    static var supportedModes: IntentModes { get }
+    static var parameterSummary: SummaryContent { get }
+    static var authenticationPolicy: IntentAuthenticationPolicy { get }
+    static var allowedExecutionTargets: IntentExecutionTargets { get }
+
+    init()
+
+    func perform() async throws -> PerformResult
+}
+
+extension AppIntent {
+    public static var description: IntentDescription? { nil }
+
+    public static var openAppWhenRun: Bool { false }
+
+    public static var isDiscoverable: Bool { true }
+
+    // GUESS: the documentation does not give the default modes; an intent that names none runs the way it did
+    // before modes existed, which the empty set stands for here.
+    public static var supportedModes: IntentModes { [] }
+
+    public static var parameterSummary: some ParameterSummary { EmptyParameterSummary() }
+
+    public static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
+
+    // GUESS: not documented; no target is named, as nothing in Darling runs intents.
+    public static var allowedExecutionTargets: IntentExecutionTargets { [] }
+
+    // GUESS: the documentation only says the identifier is stable; the type's name is.
+    public static var persistentIdentifier: String { String(describing: Self.self) }
+}
+
+/// An intent that adopts a system-defined behavior.
+public protocol SystemIntent: AppIntent {
+}
+
+/// An intent that starts, updates or ends a Live Activity.
+public protocol LiveActivityIntent: SystemIntent {
+}
+
+/// A placeholder in an App Shortcut phrase.
+public enum AppShortcutPhraseToken: Sendable {
+    case applicationName
+}
+
+/// A phrase that runs an App Shortcut. Each phrase has to name the application.
+public struct AppShortcutPhrase<Intent>: ExpressibleByStringInterpolation, Sendable where Intent: AppIntent {
+    public struct StringInterpolation: StringInterpolationProtocol, Sendable {
+        var text: String
+
+        public init(literalCapacity: Int, interpolationCount: Int) {
+            text = ""
+            text.reserveCapacity(literalCapacity)
+        }
+
+        public mutating func appendLiteral(_ literal: String) {
+            text += literal
+        }
+
+        public mutating func appendInterpolation(_ token: AppShortcutPhraseToken) {
+            switch token {
+            case .applicationName:
+                text += "${applicationName}"
+            }
+        }
+    }
+
+    let text: String
+
+    public init(stringInterpolation: StringInterpolation) {
+        text = stringInterpolation.text
+    }
+
+    public init(stringLiteral value: String) {
+        text = value
+    }
+}
+
+/// An intent together with the phrases that run it.
+public struct AppShortcut: Sendable {
+    let intentType: Any.Type
+    let phrases: [String]
+    let shortTitle: LocalizedStringResource?
+    let systemImageName: String?
+
+    public init<Intent>(intent: Intent, phrases: [AppShortcutPhrase<Intent>], shortTitle: LocalizedStringResource? = nil,
+                        systemImageName: _const String? = nil) where Intent: AppIntent {
+        intentType = Intent.self
+        self.phrases = phrases.map { $0.text }
+        self.shortTitle = shortTitle
+        self.systemImageName = systemImageName
+    }
+
+    /// The form with a short title and an image (macOS 14).
+    public init<Intent>(intent: Intent, phrases: [AppShortcutPhrase<Intent>], shortTitle: LocalizedStringResource,
+                        systemImageName: _const String) where Intent: AppIntent {
+        intentType = Intent.self
+        self.phrases = phrases.map { $0.text }
+        self.shortTitle = shortTitle
+        self.systemImageName = systemImageName
+    }
+}
+
+/// Builds the list of an application's App Shortcuts.
+@resultBuilder
+public enum AppShortcutsBuilder {
+    public static func buildBlock(_ components: AppShortcut...) -> [AppShortcut] {
+        return components
+    }
+
+    public static func buildExpression(_ expression: AppShortcut) -> AppShortcut {
+        return expression
+    }
+}
+
+/// The color of an application's App Shortcuts in the Shortcuts app.
+public enum ShortcutTileColor: Sendable {
+    case blue
+    case grape
+    case grayBlue
+    case grayBrown
+    case grayGreen
+    case lightBlue
+    case lime
+    case navy
+    case orange
+    case pink
+    case purple
+    case red
+    case tangerine
+    case teal
+    case yellow
+}
+
+/// The type that lists an application's App Shortcuts.
+public protocol AppShortcutsProvider {
+    @AppShortcutsBuilder
+    static var appShortcuts: [AppShortcut] { get }
+    static var shortcutTileColor: ShortcutTileColor { get }
+}
+
+extension AppShortcutsProvider {
+    // GUESS: the documentation does not name the default color.
+    public static var shortcutTileColor: ShortcutTileColor { .blue }
+
+    /// Asks the system to read the shortcuts' parameters again. Nothing in Darling reads them.
+    public static func updateAppShortcutParameters() {
+    }
+}

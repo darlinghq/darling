@@ -41,6 +41,15 @@ extern NSNotificationName const UIKeyboardDidHideNotification;
 extern NSNotificationName const UIKeyboardWillChangeFrameNotification;
 extern NSNotificationName const UIKeyboardDidChangeFrameNotification;
 
+extern NSString *const UIKeyboardFrameBeginUserInfoKey;
+extern NSString *const UIKeyboardFrameEndUserInfoKey;
+extern NSString *const UIKeyboardAnimationDurationUserInfoKey;
+extern NSString *const UIKeyboardAnimationCurveUserInfoKey;
+extern NSString *const UIKeyboardIsLocalUserInfoKey;
+extern NSString *const UIKeyboardCenterBeginUserInfoKey;
+extern NSString *const UIKeyboardCenterEndUserInfoKey;
+extern NSString *const UIKeyboardBoundsUserInfoKey;
+
 NS_ASSUME_NONNULL_END
 
 #endif

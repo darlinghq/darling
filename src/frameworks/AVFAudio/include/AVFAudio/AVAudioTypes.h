@@ -30,6 +30,9 @@ typedef int64_t AVAudioFramePosition;
 // Index of an input or output bus of an audio node.
 typedef NSUInteger AVAudioNodeBus;
 
+// Called when a node has finished with what was handed to it.
+typedef void (^AVAudioNodeCompletionHandler)(void);
+
 // A position in three-dimensional space, in meters.
 typedef struct AVAudio3DPoint {
 	float x;

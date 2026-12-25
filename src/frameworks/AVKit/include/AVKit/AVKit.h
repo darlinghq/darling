@@ -140,6 +140,7 @@
 #import <AVKit/AVFunctionBarMediaSelectionOption.h>
 #import <AVKit/AVDraggableImageView.h>
 #import <AVKit/AVPlayerView.h>
+#import <AVKit/AVLegibleMediaOptionsMenuController.h>
 #import <AVKit/AVIterableCache.h>
 #import <AVKit/AVVideoTrackThumbnailManager.h>
 #import <AVKit/AVFunctionBarTrackViewController.h>

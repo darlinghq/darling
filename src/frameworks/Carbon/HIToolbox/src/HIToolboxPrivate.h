@@ -32,8 +32,16 @@
 extern "C" {
 #endif
 
+// The space on each side of a menu title's label
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished);
+
 // The RGBA of a text color (kThemeTextColor*), as HIThemeSetTextFill() sets it; paramErr for an index outside the enum
 OSStatus _HIThemeTextColorRGBA(ThemeTextColor inColor, CGFloat outRGBA[4]);
+// HIThemeDrawTextBox with a chosen text color (NULL: the context's fill color) and wrap width (0: one line). The info is a
+// HIThemeTextInfo (HITheme.h).
+struct HIThemeTextInfo;
+OSStatus _HIThemeDrawTextBoxWithColor(CFTypeRef inString, const CGRect *inBounds, struct HIThemeTextInfo *inTextInfo,
+	CGContextRef inContext, UInt32 inOrientation, CGColorRef inColor, CGFloat inWrapWidth);
 
 typedef Boolean (*HIEventMatchProc)(EventRef event, void* info);
 
@@ -149,6 +157,7 @@ typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefP
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
+void _HIWindowClearClassic(WindowRef window);
 
 // The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
 // not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID
@@ -157,6 +166,14 @@ void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
 // (NewControl then makes no control). NULL removes it.
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
+
+// The 'LDEF' resources of a classic environment (the classic launcher): LNew with a theProc other than 0 makes a list whose
+// definition is the 'LDEF' resource of that ID in the resource chain (Macintosh Toolbox Essentials, List Manager, "Defining
+// Your Own List"). The loader answers a procedure that runs the resource's code with the messages and parameters of a list
+// definition function, or NULL: no such resource (LNew then makes no list). NULL removes it.
+#include <HIToolbox/Lists.h>
+typedef ListDefUPP (*HIClassicListDefLoader)(SInt16 resourceID);
+void _HISetClassicListDefinitions(HIClassicListDefLoader loader);
 
 // The resources of a classic program that keeps them packed: the Resource Manager's check-load vector of such a program (trap $A0FC)
 // unpacks a resource each time it is loaded, and the Dialog and Control Managers load the resources they read ('DLOG', 'DITL', 'ALRT',
@@ -171,5 +188,7 @@ Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the cop
 #ifdef __cplusplus
 }
 #endif
+
+bool _HIMenuItemHasSubmenuByMark(MenuRef inMenu, MenuItemIndex inItem);
 
 #endif

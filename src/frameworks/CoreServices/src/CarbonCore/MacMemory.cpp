@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <cstring>
 #include <new>
 #include <stdint.h>
@@ -278,6 +279,12 @@ void DisposeHandle(Handle handle)
 		setMemErr(nilHandleErr);
 		return;
 	}
+	// a handle of the record heap (MacRecordHeap.h) that a framework gave the program goes back to that heap
+	if (_RecordHeapDisposeHandle(handle))
+	{
+		setMemErr(noErr);
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> guard(g_handlesMutex);
 		if (*handle)
@@ -310,6 +317,10 @@ Size GetHandleSize(Handle h)
 		return 0;
 	}
 	setMemErr(noErr);
+	// a handle of the record heap (MacRecordHeap.h): a block of the heap that the program's frameworks or the program itself made there
+	long heapSize;
+	if (_RecordHeapHandleSize(h, &heapSize))
+		return heapSize;
 	return GetPtrSize(*h);
 }
 
@@ -484,6 +495,13 @@ void SetHandleSize(Handle h, long newSize)
 	if (newSize < 0)
 	{
 		setMemErr(memSCErr);
+		return;
+	}
+	// a handle of the record heap is resized there (its block is not a malloc block)
+	long heapErr;
+	if (_RecordHeapSetHandleSize(h, newSize, &heapErr))
+	{
+		setMemErr(heapErr ? memFullErr : noErr);
 		return;
 	}
 	Ptr old = *h;
@@ -836,6 +854,13 @@ GrowZoneUPP GetGrowZone(void)
 }
 
 // The UPP calls: a UPP is the routine itself on this platform. Old binaries import them as functions.
+// The handle a grow zone function must leave alone (Inside Macintosh: Memory, "GZSaveHnd"). No grow zone function is called, as memory
+// comes from the system on demand, so there is never one.
+Handle GZSaveHnd(void)
+{
+	return nullptr;
+}
+
 GrowZoneUPP NewGrowZoneUPP(GrowZoneProcPtr userRoutine) { return userRoutine; }
 PurgeUPP NewPurgeUPP(PurgeProcPtr userRoutine) { return userRoutine; }
 UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
@@ -862,7 +887,7 @@ OSErr HandToHand(Handle* h)
 		*h = empty;
 		return setMemErr(noErr);
 	}
-	long size = GetPtrSize(*src);
+	long size = GetHandleSize(src);
 	Handle newHandle = NewHandle(size);
 	if (!newHandle)
 		return g_memErr;
@@ -882,8 +907,8 @@ OSErr HandAndHand(Handle h1, Handle h2)
 		return setMemErr(noErr);
 	if (!*h2)
 		return setMemErr(nilHandleErr);
-	long origSize = GetPtrSize(*h2);
-	long addSize = GetPtrSize(*h1);
+	long origSize = GetHandleSize(h2);
+	long addSize = GetHandleSize(h1);
 
 	SetHandleSize(h2, origSize + addSize);
 	if (g_memErr != noErr)
@@ -902,7 +927,7 @@ OSErr PtrAndHand(const void* ptr1, Handle hand2, long size)
 	if (!*hand2)
 		return setMemErr(nilHandleErr);
 
-	long origSize = GetPtrSize(*hand2);
+	long origSize = GetHandleSize(hand2);
 	SetHandleSize(hand2, origSize + size);
 	if (g_memErr != noErr)
 		return g_memErr;

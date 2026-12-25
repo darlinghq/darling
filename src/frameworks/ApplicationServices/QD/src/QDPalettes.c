@@ -4,9 +4,11 @@
  */
 // The Palette Manager (32-bit only, as on macOS): palettes of colors that a window asks of a screen that has a color
 // table, and the animation of those colors. A palette is a handle to a Palette record whose entries say the color, how it
-// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are explicit or
-// animated into the color table of the main screen at the position of their entry (the courteous, dithered and
-// tolerant entries are matched to what the table has, so they are not installed); AnimateEntry and AnimatePalette change
+// is used and the tolerance of a match. ActivatePalette puts the colors of the window's palette that are animated, or
+// tolerant and explicit at once, into the color table of the main screen at the position of their entry (the courteous,
+// dithered and tolerant entries are matched to what the table has, and an entry that is only explicit names the color the
+// table has at its index, so they are not installed). The first entry of a screen's table (white) and its last (black) are
+// never changed, and an entry is not installed on a screen its usage inhibits; AnimateEntry and AnimatePalette change
 // an animated entry of the palette of the window and of the screen at once. A screen that has no color table (the 16 and
 // 32 bit ones) takes the palettes and shows no change. The windows are those of the Window Manager, which tells the
 // framework when one goes away (_QDPaletteWindowDisposed), so a new window at the address of an old one starts with no
@@ -56,6 +58,7 @@ PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, sh
 	if (!p)
 		return NULL;
 	(*p)->pmEntries = entries;
+	(*p)->pmDataFields[0] = (short) pmNoUpdates; // the update attribute (SetPaletteUpdates)
 	// every entry has the usage and tolerance given (Inside Macintosh: Advanced Color Imaging, "Palette Manager", NewPalette), with the colors of the
 	// table, or black where there is none
 	for (short i = 0; i < entries; i++) {
@@ -113,6 +116,59 @@ void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEn
 	memmove(&(*dstPalette)->pmInfo[dstEntry], &(*srcPalette)->pmInfo[srcEntry], (size_t) count * sizeof(ColorInfo));
 }
 
+// New entries are black, courteous and of tolerance 0 (Inside Macintosh: Advanced Color Imaging, "Palette Manager", ResizePalette).
+void ResizePalette(PaletteHandle p, short size)
+{
+	if (!p || !*p || size < 1)
+		return;
+	short old = (*p)->pmEntries;
+	if (_RecordSetMMHandleSize((Handle) p, (size_t) (offsetof(Palette, pmInfo) + (size_t) size * sizeof(ColorInfo))) != 0)
+		return;
+	if (size > old)
+		memset(&(*p)->pmInfo[old], 0, (size_t) (size - old) * sizeof(ColorInfo));
+	(*p)->pmEntries = size;
+}
+
+// The Palette Manager that came with System 7 (version 2.2 of 32-bit QuickDraw).
+short PMgrVersion(void)
+{
+	return 0x0202;
+}
+
+// The Palette Manager needs no setup: the call is part of the classic startup sequence.
+void InitPalettes(void)
+{
+}
+
+// The current colors of the port are saved in and restored from a ColorSpec. The value field is not used.
+void SaveFore(ColorSpec *c)
+{
+	if (!c)
+		return;
+	c->value = 0;
+	GetForeColor(&c->rgb);
+}
+
+void SaveBack(ColorSpec *c)
+{
+	if (!c)
+		return;
+	c->value = 0;
+	GetBackColor(&c->rgb);
+}
+
+void RestoreFore(const ColorSpec *c)
+{
+	if (c)
+		RGBForeColor(&c->rgb);
+}
+
+void RestoreBack(const ColorSpec *c)
+{
+	if (c)
+		RGBBackColor(&c->rgb);
+}
+
 void DisposePalette(PaletteHandle srcPalette)
 {
 	if (!srcPalette)
@@ -155,12 +211,15 @@ void GetEntryUsage(PaletteHandle srcPalette, short srcEntry, short *dstUsage, sh
 	}
 }
 
-// The entries of the table, in order, become the entries of the palette (as many as both have), with the usage and
-// tolerance given.
+// The colors of the table become the palette's, with the usage and tolerance given; a palette of another size than the table is resized to
+// the table's number of entries first (Inside Macintosh: Advanced Color Imaging Reference, "Palette Manager", CTab2Palette).
 void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, short srcTolerance)
 {
 	if (!srcCTab || !*srcCTab || !dstPalette || !*dstPalette)
 		return;
+	short entries = (short) ((*srcCTab)->ctSize + 1);
+	if (entries >= 1 && entries != (*dstPalette)->pmEntries)
+		ResizePalette(dstPalette, entries);
 	for (short i = 0; i < (*dstPalette)->pmEntries && i <= (*srcCTab)->ctSize; i++) {
 		(*dstPalette)->pmInfo[i].ciRGB = (*srcCTab)->ctTable[i].rgb;
 		(*dstPalette)->pmInfo[i].ciUsage = srcUsage;
@@ -168,12 +227,23 @@ void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, 
 	}
 }
 
-// The colors of the palette go into the table (as many entries as both have), keeping its size.
+// The colors of the palette go into the table, entry i at value i; a table of another size than the palette is resized to the palette's
+// number of entries first (Advanced Color Imaging Reference, Palette2CTab), so a program can hand it a handle of any size and get
+// the whole palette. The handle is resized through the Memory Manager, which also knows the handles of a classic
+// program's heap.
 void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 {
 	if (!srcPalette || !*srcPalette || !dstCTab || !*dstCTab)
 		return;
-	for (short i = 0; i < (*srcPalette)->pmEntries && i <= (*dstCTab)->ctSize; i++) {
+	short entries = (*srcPalette)->pmEntries;
+	long wanted = (long) offsetof(ColorTable, ctTable) + (long) entries * (long) sizeof(ColorSpec);
+	if (GetHandleSize((Handle) dstCTab) != wanted || (*dstCTab)->ctSize + 1 != entries) {
+		SetHandleSize((Handle) dstCTab, wanted);
+		if (MemError() != noErr || !*dstCTab)
+			return;
+		(*dstCTab)->ctSize = (short) (entries - 1);
+	}
+	for (short i = 0; i < entries; i++) {
 		(*dstCTab)->ctTable[i].value = i;
 		(*dstCTab)->ctTable[i].rgb = (*srcPalette)->pmInfo[i].ciRGB;
 	}
@@ -196,6 +266,19 @@ void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates)
 		w->updates = nCUpdates;
 	}
 	pthread_mutex_unlock(&gLock);
+	SetPaletteUpdates(srcPalette, nCUpdates);
+}
+
+// The update attribute is kept in the private data of the palette record.
+void SetPaletteUpdates(PaletteHandle p, short updates)
+{
+	if (p && *p)
+		(*p)->pmDataFields[0] = updates;
+}
+
+short GetPaletteUpdates(PaletteHandle p)
+{
+	return p && *p ? (*p)->pmDataFields[0] : (short) pmNoUpdates;
 }
 
 PaletteHandle GetPalette(WindowRef srcWindow)
@@ -219,9 +302,25 @@ static CTabHandle screenTable(GDHandle *device)
 	return (pm->pixelSize == 8 || pm->pixelSize == 4 || pm->pixelSize == 2) && pm->pmTable && *pm->pmTable ? pm->pmTable : NULL;
 }
 
-static Boolean installed(short usage)
+// Whether an entry of the usage goes into the table of the device: an animated one, or one that is tolerant and explicit at once
+// (Advanced Color Imaging, "Combining Color Usage for an Entry"), unless its usage inhibits it on a device of that depth and kind (the
+// pmInhibit flags: 2, 4 and 8 bits, grayscale or color).
+static Boolean installed(short usage, GDHandle gd)
 {
-	return (usage & (pmAnimated | pmExplicit)) != 0;
+	short depth = (*(*gd)->gdPMap)->pixelSize;
+	Boolean color = ((*gd)->gdFlags & 1) != 0; // gdDevType
+	short inhibit = depth == 2 ? (color ? pmInhibitC2 : pmInhibitG2) : depth == 4 ? (color ? pmInhibitC4 : pmInhibitG4)
+		: depth == 8 ? (color ? pmInhibitC8 : pmInhibitG8) : 0;
+	if (usage & inhibit)
+		return false;
+	return (usage & pmAnimated) != 0 || (usage & (pmTolerant | pmExplicit)) == (pmTolerant | pmExplicit);
+}
+
+// Color QuickDraw keeps white first and black last in a device's table, and the Palette Manager never changes them (Advanced Color
+// Imaging, "Palette Manager").
+static Boolean reservedEntry(CTabHandle table, short i)
+{
+	return i == 0 || i == (*table)->ctSize;
 }
 
 void ActivatePalette(WindowRef srcWindow)
@@ -232,7 +331,7 @@ void ActivatePalette(WindowRef srcWindow)
 	if (!p || !*p || !table)
 		return;
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
-		if (installed((*p)->pmInfo[i].ciUsage) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
+		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
@@ -247,7 +346,7 @@ static Boolean animateEntryQuietly(WindowRef dstWindow, short dstEntry, const RG
 		return false;
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
 	CTabHandle table = screenTable(device);
-	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
+	if (table && dstEntry <= (*table)->ctSize && !reservedEntry(table, dstEntry) && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
 		(*table)->ctTable[dstEntry].rgb = *srcRGB;
 		return true;
 	}
@@ -286,7 +385,7 @@ void RestoreDeviceClut(GDHandle gd)
 	CTabHandle table = screenTable(NULL);
 	if (!table || !gd || gd != GetMainDevice())
 		return;
-	CTabHandle standard = GetCTable((*(*gd)->gdPMap)->pixelSize);
+	CTabHandle standard = QDStandardColorTable((*(*gd)->gdPMap)->pixelSize); // the system's, not a 'clut' of the program
 	if (!standard)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
@@ -304,6 +403,28 @@ static Boolean entryColor(short entry, RGBColor *color)
 		return false;
 	*color = (*table)->ctTable[entry].rgb;
 	return true;
+}
+
+// The index of the current device's color table that the entry of the current port's palette is drawn with: an explicit entry
+// is its own number (within the size of the table), any other is the match of its color (Inside Macintosh: Imaging With
+// QuickDraw, "Palette Manager", Entry2Index).
+// GUESS: a port without a palette, and an entry that the palette does not have, give 0.
+long Entry2Index(short entry)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return 0;
+	if ((*palette)->pmInfo[entry].ciUsage & pmExplicit) {
+		GDHandle gd = GetGDevice();
+		if (!gd || !*gd || !(*gd)->gdPMap || !*(*gd)->gdPMap)
+			return 0;
+		short depth = (*(*gd)->gdPMap)->pixelSize;
+		return depth >= 1 && depth <= 8 ? entry & ((1 << depth) - 1) : entry;
+	}
+	RGBColor c = (*palette)->pmInfo[entry].ciRGB;
+	return Color2Index(&c);
 }
 
 void PmForeColor(short dstEntry)

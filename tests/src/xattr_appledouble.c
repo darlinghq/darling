@@ -6,7 +6,8 @@
 // the resource fork, XATTR_CREATE and XATTR_REPLACE, the fork sizes of getattrlist, the sidecar being left alone for
 // attributes that fit, and the sidecar following its file through rename, unlink and rmdir. The file format is
 // checked by reading the "._" file with a parser of the format as RFC 1740 and the Developer's Note describe it,
-// and by reading a "._" file that macOS wrote.
+// and by reading a "._" file that macOS wrote. A "._" file that Darling did not
+// make loses nothing to a call on the file it is named after.
 //
 // The expected results were read on macOS 26.7.3 and 10.14.4 (black-box observation of the same calls on a FAT
 // volume, where the "._" files are made, and on APFS): getxattr of a resource fork with a position, into a
@@ -121,6 +122,18 @@ static int list_has_dot_underscore(const char* path)
 	return 0;
 }
 
+// whether the file system of the test directory takes attributes itself (then a small one makes no "._" file)
+static int has_native_attributes(void)
+{
+	int native;
+
+	make_file("probe", "");
+	CHECK(setxattr(P("probe"), "com.example.probe", "v", 1, 0, 0) == 0);
+	native = !dir_has("._probe");
+	unlink(P("probe"));
+	return native;
+}
+
 /*
  * A reader of AppleDouble files, written from the Developer's Note and RFC 1740 (the header and the entries), and
  * the layout of the extended attributes in the Finder Info entry as macOS writes it (the files of a FAT volume).
@@ -146,7 +159,8 @@ static void ad_parse(struct ad* ad, const unsigned char* img, size_t size)
 	ad->size = size;
 	if (!img || size < 120 || be32(img) != 0x00051607 || be32(img + 4) != 0x00020000)
 		return;
-	if (memcmp(img + 8, "Mac OS X        ", 16) || be16(img + 24) != 2)
+	// Darling's sidecar beside native attributes names itself in the filler
+	if ((memcmp(img + 8, "Mac OS X        ", 16) && memcmp(img + 8, "Darling overflow", 16)) || be16(img + 24) != 2)
 		return;
 	// entry 0: Finder Info, at 50, then entry 1: the resource fork, last, right after it
 	if (be32(img + 26) != 9 || be32(img + 30) != 50 || be32(img + 38) != 2)
@@ -579,6 +593,64 @@ static void test_file_written_by_macos(void)
 	free(ad);
 }
 
+// Where the file system has native attributes, a "._" file written by someone else (here the one of macOS, as an
+// archive made with COPYFILE_PACK is) is read, but loses nothing: removing its attributes is EPERM, and unlink and
+// a rename onto the name of its file leave it as it is.
+static void test_foreign_file_keeps_its_contents(void)
+{
+	size_t size = 4110;
+	unsigned char* ad = calloc(1, size);
+	unsigned char* big = pattern(100000, 13);
+	unsigned char back[400];
+	unsigned char* now;
+	size_t now_size = 0;
+
+	if (!has_native_attributes())
+	{
+		printf("SKIP foreign \"._\" file checks: the file system keeps no user attributes\n");
+		free(big);
+		free(ad);
+		return;
+	}
+
+	memcpy(ad, kFixtureHead, sizeof(kFixtureHead));
+	for (int i = 0; i < 300; i++)
+		ad[3810 + i] = (unsigned char) i;
+	make_file("u", "x");
+	int fd = open(P("._u"), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+	write(fd, ad, size);
+	close(fd);
+
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 5);
+	CHECK(removexattr(P("u"), "user.note", 0) == -1 && errno == EPERM);
+	CHECK(removexattr(P("u"), RF, 0) == -1 && errno == EPERM);
+	CHECK(setxattr(P("u"), "user.note", "native", 6, 0, 0) == 0);
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 6);
+	CHECK(removexattr(P("u"), "user.note", 0) == 0);
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 5);
+
+	// its file takes it along when it is renamed
+	CHECK(rename(P("u"), P("u2")) == 0);
+	CHECK(!dir_has("._u") && dir_has("._u2"));
+	CHECK(getxattr(P("u2"), RF, NULL, 0, 0, 0) == 300);
+
+	// a file renamed onto the name, with a sidecar or without, does not replace it, and unlink leaves it
+	make_file("v", "v");
+	CHECK(setxattr(P("v"), "com.example.big", big, 100000, 0, 0) == 0);
+	CHECK(rename(P("v"), P("u2")) == 0);
+	make_file("w", "w");
+	CHECK(rename(P("w"), P("u2")) == 0);
+	CHECK(unlink(P("u2")) == 0);
+	now = slurp(P("._u2"), &now_size);
+	CHECK(now != NULL && now_size == size && !memcmp(now, ad, size));
+	free(now);
+
+	unlink(P("._u2"));
+	unlink(P("._v"));
+	free(big);
+	free(ad);
+}
+
 // The classic Resource Manager reads a resource out of a resource fork that is larger than the host takes in an attribute.
 static void put32(unsigned char* p, unsigned v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static void put16(unsigned char* p, unsigned v) { p[0] = v >> 8; p[1] = v; }
@@ -706,6 +778,7 @@ int main(void)
 	test_native_attributes_stay_native();
 	test_sidecar_follows_its_file();
 	test_file_written_by_macos();
+	test_foreign_file_keeps_its_contents();
 	test_resource_manager();
 
 	// whatever is left

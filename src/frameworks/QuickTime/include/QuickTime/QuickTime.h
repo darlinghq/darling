@@ -24,7 +24,9 @@
 #include <MacTypes.h>
 #include <QuickTime/ImageCompression.h>
 #if !__LP64__
-#include <CarbonCore/Files.h>
+#include <CoreServices/CoreServices.h>
+#include <Carbon/Carbon.h>
+#include <QD/QD.h>
 #endif
 
 #ifdef __cplusplus
@@ -241,8 +243,58 @@ TimeScale GetMovieTimeScale(Movie theMovie);
 /* Converts the duration, the active segment and the current time. */
 void SetMovieTimeScale(Movie theMovie, TimeScale timeScale);
 TimeValue GetMovieDuration(Movie theMovie);
-/* currentTime must be NULL: time bases are not implemented. */
+/* currentTime, when not NULL, receives the time relative to the movie's
+ * time base (32-bit only). */
 TimeValue GetMovieTime(Movie theMovie, TimeRecord *currentTime);
+
+#if !__LP64__
+/* Time bases and callback events. Only a movie has a time base; its time is
+ * the movie time and its rate the movie rate. Callbacks are called when the
+ * movie is serviced (MoviesTask), whatever their type flags say. */
+typedef struct TimeBaseRecord *TimeBase;
+typedef struct CallBackRecord *QTCallBack;
+typedef void (*QTCallBackProcPtr)(QTCallBack cb, long refCon);
+typedef QTCallBackProcPtr QTCallBackUPP;
+
+enum {
+    triggerTimeFwd = 0x0001,
+    triggerTimeBwd = 0x0002,
+    triggerTimeEither = 0x0003,
+    triggerRateLT = 0x0004,
+    triggerRateGT = 0x0008,
+    triggerRateEqual = 0x0010,
+    triggerRateLTE = triggerRateLT | triggerRateEqual,
+    triggerRateGTE = triggerRateGT | triggerRateEqual,
+    triggerRateNotEqual = triggerRateGT | triggerRateEqual | triggerRateLT,
+    triggerRateChange = 0,
+    triggerAtStart = 0x0001,
+    triggerAtStop = 0x0002
+};
+
+enum {
+    callBackAtTime = 1,
+    callBackAtRate = 2,
+    callBackAtTimeJump = 3,
+    callBackAtExtremes = 4,
+    callBackAtTimeBaseDisposed = 5,
+    callBackAtInterrupt = 0x8000,
+    callBackAtDeferredTask = 0x4000
+};
+
+TimeBase GetMovieTimeBase(Movie theMovie);
+TimeValue GetTimeBaseTime(TimeBase tb, TimeScale s, TimeRecord *tr);
+Fixed GetTimeBaseRate(TimeBase tb);
+QTCallBack NewCallBack(TimeBase tb, short cbType);
+void DisposeCallBack(QTCallBack cb);
+short GetCallBackType(QTCallBack cb);
+TimeBase GetCallBackTimeBase(QTCallBack cb);
+OSErr CallMeWhen(QTCallBack cb, QTCallBackUPP callBackProc, long refCon,
+                 long param1, long param2, long param3);
+void CancelCallBack(QTCallBack cb);
+QTCallBackUPP NewQTCallBackUPP(QTCallBackProcPtr userRoutine);
+void DisposeQTCallBackUPP(QTCallBackUPP userUPP);
+void InvokeQTCallBackUPP(QTCallBack cb, long refCon, QTCallBackUPP userUPP);
+#endif
 
 #if !__LP64__
 /* Movie file access. */
@@ -250,6 +302,173 @@ OSErr OpenMovieFile(const FSSpec *fileSpec, short *resRefNum, SInt8 permission);
 OSErr CloseMovieFile(short resRefNum);
 #endif
 
+#include <QuickTime/QuickTimeMusic.h>
+
+#if !__LP64__
+/* The movie controller (Inside Macintosh: QuickTime Components). */
+typedef ComponentInstance MovieController;
+
+typedef Boolean (*MCActionFilterProcPtr)(MovieController mc, short *action,
+                                         void *params);
+typedef Boolean (*MCActionFilterWithRefConProcPtr)(MovieController mc,
+    short action, void *params, long refCon);
+typedef MCActionFilterProcPtr MCActionFilterUPP;
+typedef MCActionFilterWithRefConProcPtr MCActionFilterWithRefConUPP;
+
+/* The component type of movie controllers, and the request codes of the
+ * standard controller's functions (Inside Macintosh: QuickTime Components,
+ * chapter 2, "Movie Controller Components Reference"). */
+enum { MovieControllerComponentType = 'play' };
+enum {
+    kMCSetMovieSelect = 2,
+    kMCRemoveMovieSelect = 3,
+    /* MCGetMovie(mc) is MCGetIndMovie(mc, 0) */
+    kMCGetIndMovieSelect = 5,
+    kMCIsPlayerEventSelect = 7,
+    kMCSetActionFilterSelect = 8,
+    kMCDoActionSelect = 9,
+    kMCSetControllerAttachedSelect = 10,
+    kMCIsControllerAttachedSelect = 11,
+    kMCSetControllerPortSelect = 12,
+    kMCGetControllerPortSelect = 13,
+    kMCGetVisibleSelect = 14,
+    kMCSetVisibleSelect = 15,
+    kMCGetControllerBoundsRectSelect = 16,
+    kMCSetControllerBoundsRectSelect = 17,
+    kMCGetControllerBoundsRgnSelect = 18,
+    kMCGetWindowRgnSelect = 19,
+    kMCMovieChangedSelect = 20,
+    kMCGetCurrentTimeSelect = 22,
+    kMCNewAttachedControllerSelect = 23,
+    kMCDrawSelect = 24,
+    kMCActivateSelect = 25,
+    kMCIdleSelect = 26,
+    kMCKeySelect = 27,
+    kMCClickSelect = 28,
+    kMCEnableEditingSelect = 29,
+    kMCIsEditingEnabledSelect = 30,
+    kMCPositionControllerSelect = 36,
+    kMCGetControllerInfoSelect = 37,
+    kMCSetClipSelect = 40,
+    kMCSetActionFilterWithRefConSelect = 45
+};
+
+/* NewMovieController and MCPositionController flags. */
+enum {
+    mcTopLeftMovie = 1 << 0,
+    mcScaleMovieToFit = 1 << 1,
+    mcWithBadge = 1 << 2,
+    mcNotVisible = 1 << 3,
+    mcWithFrame = 1 << 4,
+    mcPositionDontInvalidate = 1 << 5
+};
+
+/* MCGetControllerInfo flags. */
+enum {
+    mcInfoUndoAvailable = 1 << 0,
+    mcInfoCutAvailable = 1 << 1,
+    mcInfoCopyAvailable = 1 << 2,
+    mcInfoPasteAvailable = 1 << 3,
+    mcInfoClearAvailable = 1 << 4,
+    mcInfoHasSound = 1 << 5,
+    mcInfoIsPlaying = 1 << 6,
+    mcInfoIsLooping = 1 << 7,
+    mcInfoIsInPalindrome = 1 << 8,
+    mcInfoEditingEnabled = 1 << 9
+};
+
+/* Movie controller actions. */
+enum {
+    mcActionIdle = 1,
+    mcActionDraw = 2,
+    mcActionActivate = 3,
+    mcActionDeactivate = 4,
+    mcActionMouseDown = 5,
+    mcActionKey = 6,
+    mcActionPlay = 8,
+    mcActionGoToTime = 12,
+    mcActionSetVolume = 14,
+    mcActionGetVolume = 15,
+    mcActionStep = 18,
+    mcActionSetLooping = 21,
+    mcActionGetLooping = 22,
+    mcActionSetLoopIsPalindrome = 23,
+    mcActionGetLoopIsPalindrome = 24,
+    mcActionSetGrowBoxBounds = 25,
+    mcActionControllerSizeChanged = 26,
+    mcActionSetSelectionBegin = 29,
+    mcActionSetSelectionDuration = 30,
+    mcActionSetKeysEnabled = 32,
+    mcActionGetKeysEnabled = 33,
+    mcActionSetPlaySelection = 34,
+    mcActionGetPlaySelection = 35,
+    mcActionSetUseBadge = 36,
+    mcActionGetUseBadge = 37,
+    mcActionSetFlags = 38,
+    mcActionGetFlags = 39,
+    mcActionSetPlayEveryFrame = 40,
+    mcActionGetPlayEveryFrame = 41,
+    mcActionGetPlayRate = 42,
+    mcActionMovieClick = 45,
+    mcActionSuspend = 46,
+    mcActionResume = 47,
+    mcActionGetSelectionBegin = 53,
+    mcActionGetSelectionDuration = 54
+};
+
+#define MCGetMovie(mc) MCGetIndMovie(mc, 0)
+
+MovieController NewMovieController(Movie theMovie, const Rect *movieRect,
+                                   SInt32 someFlags);
+void DisposeMovieController(MovieController mc);
+ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
+                           WindowRef movieWindow, Point where);
+ComponentResult MCRemoveMovie(MovieController mc);
+Movie MCGetIndMovie(MovieController mc, short index);
+ComponentResult MCNewAttachedController(MovieController mc, Movie theMovie,
+                                        WindowRef movieWindow, Point where);
+TimeValue MCGetCurrentTime(MovieController mc, TimeScale *scale);
+ComponentResult MCMovieChanged(MovieController mc, Movie theMovie);
+ComponentResult MCIsPlayerEvent(MovieController mc, const EventRecord *e);
+ComponentResult MCDoAction(MovieController mc, short action, void *params);
+ComponentResult MCIdle(MovieController mc);
+ComponentResult MCDraw(MovieController mc, WindowRef window);
+ComponentResult MCActivate(MovieController mc, WindowRef window,
+                           Boolean activate);
+ComponentResult MCKey(MovieController mc, SInt8 key, SInt32 modifiers);
+ComponentResult MCClick(MovieController mc, WindowRef window, Point where,
+                        SInt32 when, SInt32 modifiers);
+ComponentResult MCSetActionFilter(MovieController mc,
+                                  MCActionFilterUPP filter);
+ComponentResult MCSetActionFilterWithRefCon(MovieController mc,
+    MCActionFilterWithRefConUPP filter, long refCon);
+MCActionFilterUPP NewMCActionFilterUPP(MCActionFilterProcPtr proc);
+MCActionFilterWithRefConUPP NewMCActionFilterWithRefConUPP(
+    MCActionFilterWithRefConProcPtr proc);
+void DisposeMCActionFilterUPP(MCActionFilterUPP upp);
+void DisposeMCActionFilterWithRefConUPP(MCActionFilterWithRefConUPP upp);
+ComponentResult MCSetControllerBoundsRect(MovieController mc,
+                                          const Rect *bounds);
+ComponentResult MCGetControllerBoundsRect(MovieController mc, Rect *bounds);
+RgnHandle MCGetControllerBoundsRgn(MovieController mc);
+RgnHandle MCGetWindowRgn(MovieController mc, WindowRef window);
+ComponentResult MCPositionController(MovieController mc, const Rect *movieRect,
+                                     const Rect *controllerRect,
+                                     SInt32 someFlags);
+ComponentResult MCSetControllerPort(MovieController mc, CGrafPtr port);
+CGrafPtr MCGetControllerPort(MovieController mc);
+ComponentResult MCSetVisible(MovieController mc, Boolean visible);
+ComponentResult MCGetVisible(MovieController mc);
+ComponentResult MCSetControllerAttached(MovieController mc, Boolean attach);
+ComponentResult MCIsControllerAttached(MovieController mc);
+ComponentResult MCGetControllerInfo(MovieController mc, SInt32 *someFlags);
+ComponentResult MCEnableEditing(MovieController mc, Boolean enabled);
+ComponentResult MCIsEditingEnabled(MovieController mc);
+
+OSErr PrerollMovie(Movie theMovie, TimeValue time, Fixed rate);
+OSErr NewMovieFromHandle(Movie *theMovie, Handle h, short newMovieFlags,
+                         Boolean *dataRefWasChanged);
+#endif
 
 #ifdef __cplusplus
 }
@@ -399,11 +618,15 @@ void* CGSubscriptionSetNotificationProc(void);
 void* CGSubscriptionSetSettings(void);
 void* CGSubscriptionUpdate(void);
 void* CallComponentExecuteWiredAction(void);
+#if __LP64__
 void* CallMeWhen(void);
+#endif
 void* CallQTProgressProc(void);
 void* CanQuickTimeOpenDataRef(void);
 void* CanQuickTimeOpenFile(void);
+#if __LP64__
 void* CancelCallBack(void);
+#endif
 void* CapsLockDown(void);
 void* ChannelGuideAddSubscription(void);
 void* ChannelGuideBeginSubscriptionEdits(void);
@@ -657,7 +880,6 @@ void* DbgPrint(void);
 void* DbgPrintMessage(void);
 void* DbgSetTraceUsingMediaKeys(void);
 void* DbgTrace(void);
-void* DecompressImage(void);
 void* DecompressSequenceBegin(void);
 void* DecompressSequenceBeginS(void);
 void* DecompressSequenceFrame(void);
@@ -684,7 +906,9 @@ void* DisposeAllSprites(void);
 void* DisposeBlitterUPP(void);
 void* DisposeCDataHandlerUPP(void);
 void* DisposeCGNotificationUPP(void);
+#if __LP64__
 void* DisposeCallBack(void);
+#endif
 void* DisposeCancelledDataUPP(void);
 void* DisposeCharDataHandlerUPP(void);
 void* DisposeCodecNameList(void);
@@ -712,11 +936,15 @@ void* DisposeICMProgressUPP(void);
 void* DisposeImageCodecDrawBandCompleteUPP(void);
 void* DisposeImageCodecMPDrawBandUPP(void);
 void* DisposeImageCodecTimeTriggerUPP(void);
+#if __LP64__
 void* DisposeMCActionFilterUPP(void);
 void* DisposeMCActionFilterWithRefConUPP(void);
+#endif
 void* DisposeMCActionNotificationUPP(void);
 void* DisposeMatte(void);
+#if __LP64__
 void* DisposeMovieController(void);
+#endif
 void* DisposeMovieDrawingCompleteUPP(void);
 void* DisposeMovieEditState(void);
 void* DisposeMovieExecuteWiredActionsUPP(void);
@@ -744,7 +972,9 @@ void* DisposeQTAllocatorDisposeAllocatorUPP(void);
 void* DisposeQTAllocatorFreeUPP(void);
 void* DisposeQTAllocatorReallocateUPP(void);
 void* DisposeQTBandwidthNotificationUPP(void);
+#if __LP64__
 void* DisposeQTCallBackUPP(void);
+#endif
 void* DisposeQTComponentPropertyListenerFilterUPP(void);
 void* DisposeQTComponentPropertyListenerUPP(void);
 void* DisposeQTDRMPrivAPICallBackUPP(void);
@@ -815,8 +1045,10 @@ void* DisposeTimeBase(void);
 void* DisposeTrackEditState(void);
 void* DisposeTrackMedia(void);
 void* DisposeTrackTransferUPP(void);
+#if __LP64__
 void* DisposeTuneCallBackUPP(void);
 void* DisposeTunePlayCallBackUPP(void);
+#endif
 void* DisposeTweenerDataUPP(void);
 void* DisposeUpdaterAppHandleMenuEventUPP(void);
 void* DisposeUseThisTrackForTimeTableUPP(void);
@@ -836,8 +1068,6 @@ void* EndMediaEdits(void);
 void* EndianCommonChunk_NtoB(void);
 void* EndianContainerChunk_NtoB(void);
 void* EndianExtCommonChunk_NtoB(void);
-void* EndianImageDescription_BtoN(void);
-void* EndianImageDescription_NtoB(void);
 void* EndianMatrixRecord_BtoN(void);
 void* EndianModifierTrackGraphicsModeRecord_BtoN(void);
 void* EndianSoundDataChunk_NtoB(void);
@@ -893,8 +1123,12 @@ void* GetCSequenceFrameNumber(void);
 void* GetCSequenceKeyFrameRate(void);
 void* GetCSequenceMaxCompressionSize(void);
 void* GetCSequencePrevBuffer(void);
+#if __LP64__
 void* GetCallBackTimeBase(void);
+#endif
+#if __LP64__
 void* GetCallBackType(void);
+#endif
 void* GetCodecInfo(void);
 void* GetCodecNameList(void);
 void* GetComponentMessageAttribute(void);
@@ -967,11 +1201,7 @@ void* GetMediaSample(void);
 void* GetMediaSample2(void);
 #if __LP64__
 void* GetMediaSampleCount(void);
-#endif
-#if __LP64__
 void* GetMediaSampleDescription(void);
-#endif
-#if __LP64__
 void* GetMediaSampleDescriptionCount(void);
 #endif
 void* GetMediaSampleReference(void);
@@ -1017,8 +1247,6 @@ void* GetMovieIdleManager(void);
 void* GetMovieImporterForDataRef(void);
 #if __LP64__
 void* GetMovieIndTrack(void);
-#endif
-#if __LP64__
 void* GetMovieIndTrackType(void);
 #endif
 void* GetMovieLoadState(void);
@@ -1032,7 +1260,11 @@ void* GetMoviePict(void);
 void* GetMoviePosterPict(void);
 void* GetMoviePosterTime(void);
 Fixed GetMoviePreferredRate(Movie theMovie);
+#if __LP64__
 void* GetMoviePreferredVolume(void);
+#else
+short GetMoviePreferredVolume(Movie theMovie);
+#endif
 void* GetMoviePreviewMode(void);
 void* GetMoviePreviewTime(void);
 void* GetMovieProgressProc(void);
@@ -1045,7 +1277,9 @@ void* GetMovieSegmentDisplayBoundsRgn(void);
 void* GetMovieSelection(void);
 void* GetMovieStatus(void);
 void* GetMovieThreadAttachState(void);
+#if __LP64__
 void* GetMovieTimeBase(void);
+#endif
 void* GetMovieTrack(void);
 #if __LP64__
 void* GetMovieTrackCount(void);
@@ -1087,13 +1321,17 @@ void* GetTimeBaseMasterClock(void);
 void* GetTimeBaseMasterOffsetTimeBase(void);
 void* GetTimeBaseMasterTimeBase(void);
 void* GetTimeBasePrerollRate(void);
+#if __LP64__
 void* GetTimeBaseRate(void);
+#endif
 void* GetTimeBaseRateChangeStatus(void);
 void* GetTimeBaseStartTime(void);
 void* GetTimeBaseStatus(void);
 void* GetTimeBaseStopTime(void);
 void* GetTimeBaseThreadAttachState(void);
+#if __LP64__
 void* GetTimeBaseTime(void);
+#endif
 void* GetTimeBaseTimesForLastChange(void);
 void* GetTrackActiveSegment(void);
 void* GetTrackAlternate(void);
@@ -1602,8 +1840,6 @@ void* InsertEmptyMovieSegment(void);
 OSErr InsertEmptyTrackSegment(Track track, TimeValue dstIn, TimeValue dstDuration);
 #else
 void* InsertEmptyTrackSegment(void);
-#endif
-#if __LP64__
 void* InsertMediaIntoTrack(void);
 #endif
 void* InsertMovieSegment(void);
@@ -1684,7 +1920,9 @@ void* InvokeQTAllocatorDisposeAllocatorUPP(void);
 void* InvokeQTAllocatorFreeUPP(void);
 void* InvokeQTAllocatorReallocateUPP(void);
 void* InvokeQTBandwidthNotificationUPP(void);
+#if __LP64__
 void* InvokeQTCallBackUPP(void);
+#endif
 void* InvokeQTComponentPropertyListenerFilterUPP(void);
 void* InvokeQTComponentPropertyListenerUPP(void);
 void* InvokeQTDRMPrivAPICallBackUPP(void);
@@ -1747,8 +1985,10 @@ void* InvokeStartElementHandlerUPP(void);
 void* InvokeStdPixUPP(void);
 void* InvokeTextMediaUPP(void);
 void* InvokeTrackTransferUPP(void);
+#if __LP64__
 void* InvokeTuneCallBackUPP(void);
 void* InvokeTunePlayCallBackUPP(void);
+#endif
 void* InvokeTweenerDataUPP(void);
 void* InvokeUpdaterAppHandleMenuEventUPP(void);
 void* InvokeUseThisTrackForTimeTableUPP(void);
@@ -1761,63 +2001,101 @@ void* IsScrapMovie(void);
 void* LoadMediaIntoRam(void);
 void* LoadTrackIntoRam(void);
 void* LockRemapTable(void);
+#if __LP64__
 void* MCActivate(void);
+#endif
 void* MCAddMovieSegment(void);
 void* MCAdjustCursor(void);
 void* MCClear(void);
+#if __LP64__
 void* MCClick(void);
+#endif
 void* MCCopy(void);
 void* MCCountMovies(void);
 void* MCCut(void);
+#if __LP64__
 void* MCDoAction(void);
 void* MCDraw(void);
+#endif
 void* MCDrawBadge(void);
 void* MCDrawControllerWithCGContext(void);
+#if __LP64__
 void* MCEnableEditing(void);
+#endif
 void* MCGetClip(void);
+#if __LP64__
 void* MCGetControllerBoundsRect(void);
 void* MCGetControllerBoundsRgn(void);
 void* MCGetControllerInfo(void);
 void* MCGetControllerPort(void);
+#endif
+#if __LP64__
 void* MCGetCurrentTime(void);
+#endif
 void* MCGetDoActionsProc(void);
+#if __LP64__
 void* MCGetIndMovie(void);
+#endif
 void* MCGetInterfaceElement(void);
 void* MCGetMenuString(void);
+#if __LP64__
 void* MCGetVisible(void);
 void* MCGetWindowRgn(void);
+#endif
 void* MCHandleEvent(void);
+#if __LP64__
 void* MCIdle(void);
+#endif
 void* MCInvalidate(void);
+#if __LP64__
 void* MCIsControllerAttached(void);
 void* MCIsEditingEnabled(void);
 void* MCIsPlayerEvent(void);
 void* MCKey(void);
 void* MCMovieChanged(void);
+#endif
+#if __LP64__
 void* MCNewAttachedController(void);
+#endif
 void* MCNewControllerFromFile(void);
 void* MCPaste(void);
+#if __LP64__
 void* MCPositionController(void);
+#endif
 void* MCPtInController(void);
 void* MCRemoveAMovie(void);
 void* MCRemoveAllMovies(void);
+#if __LP64__
 void* MCRemoveMovie(void);
 void* MCSetActionFilter(void);
 void* MCSetActionFilterWithRefCon(void);
+#endif
 void* MCSetBadgePict(void);
+#if __LP64__
 void* MCSetClip(void);
+#else
+ComponentResult MCSetClip(MovieController mc, RgnHandle theClip, RgnHandle movieClip);
+#endif
+#if __LP64__
 void* MCSetControllerAttached(void);
 void* MCSetControllerBoundsRect(void);
+#endif
 void* MCSetControllerCapabilities(void);
 void* MCSetControllerNeedsDisplayCallback(void);
+#if __LP64__
 void* MCSetControllerPort(void);
+#endif
 void* MCSetDuration(void);
 void* MCSetIdleManager(void);
 void* MCSetMouseStateCallback(void);
+#if __LP64__
 void* MCSetMovie(void);
+#endif
 void* MCSetUpEditMenu(void);
 void* MCSetViewTranslationCallback(void);
+#if __LP64__
 void* MCSetVisible(void);
+#endif
 void* MCTranslatePointInView(void);
 void* MCTrimMovieSegment(void);
 void* MCUndo(void);
@@ -2372,15 +2650,21 @@ void* MusicTask(void);
 void* MusicUseDeviceConnection(void);
 void* NACopyrightDialog(void);
 void* NADisengageNoteChannel(void);
+#if __LP64__
 void* NADisposeNoteChannel(void);
+#endif
 void* NAEngageNoteChannel(void);
 void* NAFindNoteChannelTone(void);
+#if __LP64__
 void* NAGetController(void);
 void* NAGetDefaultMIDIInput(void);
+#endif
 void* NAGetIndNoteChannel(void);
 void* NAGetKnob(void);
 void* NAGetMIDIPorts(void);
+#if __LP64__
 void* NAGetNoteChannelInfo(void);
+#endif
 void* NAGetNoteChannelState(void);
 void* NAGetNoteRequest(void);
 void* NAGetPreferredMusicDevice(void);
@@ -2391,34 +2675,50 @@ void* NAILGetInstrument(void);
 void* NAILGetInstrumentCounts(void);
 void* NAILGetInstrumentList(void);
 void* NALoseDefaultMIDIInput(void);
+#if __LP64__
 void* NANewNoteChannel(void);
+#endif
 void* NANewNoteChannelFromAtomicInstrument(void);
 void* NAPickArrangement(void);
 void* NAPickEditInstrument(void);
+#if __LP64__
 void* NAPickInstrument(void);
 void* NAPlayNote(void);
+#endif
 void* NAPlayNote2(void);
+#if __LP64__
 void* NAPrerollNoteChannel(void);
 void* NARegisterMusicDevice(void);
 void* NAResetNoteChannel(void);
+#endif
 void* NASaveMusicConfiguration(void);
 void* NASendMIDI(void);
 void* NASetAtomicInstrument(void);
+#if __LP64__
 void* NASetController(void);
+#endif
 void* NASetDefaultMIDIInput(void);
+#if __LP64__
 void* NASetInstrumentNumber(void);
+#endif
 void* NASetInstrumentNumberInterruptSafe(void);
 void* NASetKnob(void);
 void* NASetNoteChannelBalance(void);
 void* NASetNoteChannelSoundLocalization(void);
 void* NASetNoteChannelState(void);
+#if __LP64__
 void* NASetNoteChannelVolume(void);
+#endif
 void* NASetPreferredMusicDevice(void);
 void* NASetSofter(void);
+#if __LP64__
 void* NAStuffToneDescription(void);
+#endif
 void* NATask(void);
 void* NAUnregisterMusicDevice(void);
+#if __LP64__
 void* NAUnrollNoteChannel(void);
+#endif
 void* NAUseDefaultMIDIInput(void);
 void* NetworkStatusGetCurrent(void);
 void* NetworkStatusGetCurrentConnectionInfo(void);
@@ -2426,7 +2726,9 @@ void* NewActionsUPP(void);
 void* NewBlitterUPP(void);
 void* NewCDataHandlerUPP(void);
 void* NewCGNotificationUPP(void);
+#if __LP64__
 void* NewCallBack(void);
+#endif
 void* NewCancelledDataUPP(void);
 void* NewCharDataHandlerUPP(void);
 void* NewCommentHandlerUPP(void);
@@ -2455,10 +2757,14 @@ void* NewImageCodecDrawBandCompleteUPP(void);
 void* NewImageCodecMPDrawBandUPP(void);
 void* NewImageCodecTimeTriggerUPP(void);
 void* NewImageGWorld(void);
+#if __LP64__
 void* NewMCActionFilterUPP(void);
 void* NewMCActionFilterWithRefConUPP(void);
+#endif
 void* NewMCActionNotificationUPP(void);
+#if __LP64__
 void* NewMovieController(void);
+#endif
 void* NewMovieDrawingCompleteUPP(void);
 void* NewMovieEditState(void);
 void* NewMovieExecuteWiredActionsUPP(void);
@@ -2470,11 +2776,11 @@ void* NewMovieFromDataFork(void);
 void* NewMovieFromDataFork64(void);
 #if __LP64__
 void* NewMovieFromDataRef(void);
-#endif
-#if __LP64__
 void* NewMovieFromFile(void);
 #endif
+#if __LP64__
 void* NewMovieFromHandle(void);
+#endif
 void* NewMovieFromProperties(void);
 void* NewMovieFromScrap(void);
 void* NewMovieFromStorage(void);
@@ -2503,7 +2809,9 @@ void* NewQTAllocatorDisposeAllocatorUPP(void);
 void* NewQTAllocatorFreeUPP(void);
 void* NewQTAllocatorReallocateUPP(void);
 void* NewQTBandwidthNotificationUPP(void);
+#if __LP64__
 void* NewQTCallBackUPP(void);
+#endif
 void* NewQTComponentPropertyListenerFilterUPP(void);
 void* NewQTComponentPropertyListenerUPP(void);
 void* NewQTDRMPrivAPICallBackUPP(void);
@@ -2574,8 +2882,10 @@ void* NewTrackEditState(void);
 void* NewTrackMedia(void);
 #endif
 void* NewTrackTransferUPP(void);
+#if __LP64__
 void* NewTuneCallBackUPP(void);
 void* NewTunePlayCallBackUPP(void);
+#endif
 void* NewTweenerDataUPP(void);
 void* NewTypedHandleClear(void);
 void* NewUpdaterAppHandleMenuEventUPP(void);
@@ -2617,7 +2927,9 @@ void* PluginHelperTarget(void);
 void* PluginHelperVersion(void);
 void* PrePrerollMovie(void);
 void* PreflightMovie(void);
+#if __LP64__
 void* PrerollMovie(void);
+#endif
 void* PreviewEvent(void);
 void* PreviewMakePreview(void);
 void* PreviewMakePreviewFromDataRef(void);
@@ -4470,7 +4782,11 @@ void* SetMovieAudioFrequencyMeteringNumBands(void);
 void* SetMovieAudioGain(void);
 void* SetMovieAudioMute(void);
 void* SetMovieAudioVolumeMeteringEnabled(void);
+#if __LP64__
 void* SetMovieBox(void);
+#else
+void SetMovieBox(Movie movie, const Rect *boxRect);
+#endif
 void* SetMovieBufferGWorld(void);
 void* SetMovieClipRgn(void);
 void* SetMovieColorTable(void);
@@ -4489,7 +4805,11 @@ void* SetMovieParentTrack(void);
 void* SetMoviePlayHints(void);
 void* SetMoviePosterTime(void);
 void SetMoviePreferredRate(Movie theMovie, Fixed rate);
+#if __LP64__
 void* SetMoviePreferredVolume(void);
+#else
+void SetMoviePreferredVolume(Movie theMovie, short volume);
+#endif
 void* SetMoviePreviewMode(void);
 void* SetMoviePreviewTime(void);
 void* SetMovieProgressProc(void);
@@ -4663,10 +4983,13 @@ void* TransformRgn(void);
 void* TranslateMatrixTo(void);
 void* TrimImage(void);
 void* TuneFlush(void);
+#if __LP64__
 void* TuneGetIndexedNoteChannel(void);
 void* TuneGetNoteAllocator(void);
+#endif
 void* TuneGetPartMix(void);
 void* TuneGetState(void);
+#if __LP64__
 void* TuneGetStatus(void);
 void* TuneGetTimeBase(void);
 void* TuneGetTimeScale(void);
@@ -4674,21 +4997,28 @@ void* TuneGetVolume(void);
 void* TuneInstant(void);
 void* TunePreroll(void);
 void* TuneQueue(void);
+#endif
 void* TuneQueueWithSize(void);
 void* TuneResume(void);
 void* TuneSetBalance(void);
+#if __LP64__
 void* TuneSetHeader(void);
 void* TuneSetHeaderWithSize(void);
 void* TuneSetNoteChannels(void);
+#endif
 void* TuneSetPartMix(void);
 void* TuneSetPartTranspose(void);
 void* TuneSetSofter(void);
+#if __LP64__
 void* TuneSetSoundLocalization(void);
 void* TuneSetTimeScale(void);
 void* TuneSetVolume(void);
 void* TuneStop(void);
+#endif
 void* TuneTask(void);
+#if __LP64__
 void* TuneUnroll(void);
+#endif
 void* TweenerDoTween(void);
 void* TweenerInitialize(void);
 void* TweenerReset(void);

@@ -358,6 +358,30 @@ static int createSharedObject(void)
 	return -1;
 }
 
+// A software rasterizer (llvmpipe) reads and writes render targets in blocks of
+// four rows, so it touches up to three rows past the last one of an image whose
+// height is not a multiple of four. The memory the GPU is given has room for
+// them; it is not part of the surface's allocation size.
+enum { kGPUGuardRows = 3 };
+
+// The bytes of a memory object that follow its header: the surface's allocation
+// and the guard rows, up to a page boundary, which the DMA-BUF export needs.
+// The creator and the importers of a surface compute it from the same layout.
+static size_t surfaceDataSize(size_t allocSize, const struct _IOSurfacePlane* planes, size_t planeCount)
+{
+	size_t pageSize = (size_t) getpagesize();
+	size_t guard = 0;
+	for (size_t i = 0; i < planeCount; i++)
+	{
+		size_t rows = (size_t) planes[i].bytesPerRow * kGPUGuardRows;
+		if (rows > guard)
+			guard = rows;
+	}
+	if (guard > SIZE_MAX - 2 * pageSize || allocSize > SIZE_MAX - 2 * pageSize - guard)
+		return 0;
+	return (allocSize + guard + pageSize - 1) / pageSize * pageSize;
+}
+
 // Whether a header read from a shared memory object of objectSize bytes
 // describes a surface that fits in it. The header is checked on a private
 // copy, since any process holding the object can write to it.
@@ -1119,19 +1143,19 @@ static void writeBackGPUContents(IOSurface* surface, struct SharedHeader* shared
 	return self;
 }
 
-// Creates the shared memory object for a surface of allocSize bytes and maps
-// it. Returns the mapping, or NULL.
-static struct SharedHeader* mapNewSharedObject(size_t allocSize, int* fd, size_t* mappingSize)
+// Creates the shared memory object for a surface of allocSize bytes with
+// dataSize bytes after the header, and maps it. Returns the mapping, or NULL.
+static struct SharedHeader* mapNewSharedObject(size_t allocSize, size_t dataSize, int* fd, size_t* mappingSize)
 {
 	size_t dataOffset = getpagesize();
-	if (allocSize > SIZE_MAX - dataOffset)
+	if (dataSize < allocSize || dataSize > SIZE_MAX - dataOffset)
 		return NULL;
 
 	int object = createSharedObject();
 	if (object < 0)
 		return NULL;
 
-	size_t size = dataOffset + allocSize;
+	size_t size = dataOffset + dataSize;
 	void* mapping = MAP_FAILED;
 	if ((off_t) size >= 0 && ftruncate(object, (off_t) size) == 0)
 		mapping = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, object, 0);
@@ -1245,7 +1269,8 @@ static void recordIdentity(ImplData* idata)
 	// process, but cannot be passed to another one.
 	int fd = -1;
 	size_t mappingSize = 0;
-	struct SharedHeader* shared = mapNewSharedObject(allocSize, &fd, &mappingSize);
+	struct SharedHeader* shared = mapNewSharedObject(allocSize,
+		surfaceDataSize(allocSize, planes, planeCount), &fd, &mappingSize);
 	void* memory;
 	if (shared)
 		memory = (char*) shared + shared->dataOffset;
@@ -1328,7 +1353,14 @@ static void recordIdentity(ImplData* idata)
 		return nil;
 	}
 
-	size_t mappingSize = (size_t)(header.dataOffset + header.allocSize);
+	size_t dataSize = surfaceDataSize((size_t) header.allocSize, header.planes, header.planeCount);
+	if (dataSize == 0 || (uint64_t) st.st_size < header.dataOffset + dataSize)
+	{
+		close(fd);
+		[self release];
+		return nil;
+	}
+	size_t mappingSize = (size_t) header.dataOffset + dataSize;
 	size_t retvalSize = offsetof(struct _IOSurfaceObjectRetval, planes) + header.planeCount * sizeof(struct _IOSurfacePlane);
 	struct _IOSurfaceObjectRetval* surface = calloc(1, retvalSize);
 	ImplData* idata = malloc(sizeof(ImplData));
@@ -2211,8 +2243,9 @@ static int surfaceDMABuf(ImplData* data)
 	{
 		data->dmabufTried = true;
 		size_t pageSize = (size_t) getpagesize();
-		if (data->dataOffset % pageSize == 0 && data->allocSize % pageSize == 0)
-			data->dmabuf = _IOSurfaceDMABufExport(data->fd, data->dataOffset, data->allocSize, &data->dmabufFailure);
+		size_t size = data->mappingSize - data->dataOffset;
+		if (data->dataOffset % pageSize == 0 && size % pageSize == 0)
+			data->dmabuf = _IOSurfaceDMABufExport(data->fd, data->dataOffset, size, &data->dmabufFailure);
 	}
 	dmabuf = data->dmabuf;
 	pthread_mutex_unlock(&g_dmabufLock);
@@ -2239,10 +2272,11 @@ static int planeDMABuf(ImplData* data, size_t planeIndex, uint64_t* size)
 	if (!data->planeDmabufTried[planeIndex])
 	{
 		data->planeDmabufTried[planeIndex] = true;
-		uint64_t bytes = (uint64_t) plane->bytesPerRow * plane->height;
+		uint64_t bytes = (uint64_t) plane->bytesPerRow * ((uint64_t) plane->height + kGPUGuardRows);
 		bytes = (bytes + pageSize - 1) / pageSize * pageSize;
-		if (bytes > data->allocSize - plane->memoryOffset)
-			bytes = data->allocSize - plane->memoryOffset;
+		size_t size = data->mappingSize - data->dataOffset;
+		if (bytes > size - plane->memoryOffset)
+			bytes = size - plane->memoryOffset;
 		_IOSurfaceDMABufFailure planeFailure;
 		int fd = _IOSurfaceDMABufExport(data->fd, data->dataOffset + plane->memoryOffset, bytes, &planeFailure);
 		if (fd >= 0)
@@ -2388,7 +2422,7 @@ bool _IOSurfaceGetDMABuf(IOSurfaceRef buffer, size_t planeIndex, _IOSurfaceDMABu
 
 	const struct _IOSurfacePlane* plane = &data->surface->planes[planeIndex];
 	out->fd = dmabuf;
-	out->size = data->allocSize;
+	out->size = data->mappingSize - data->dataOffset;
 	out->offset = plane->memoryOffset;
 	uint64_t planeSize = 0;
 	int planeBuffer = planeDMABuf(data, planeIndex, &planeSize);

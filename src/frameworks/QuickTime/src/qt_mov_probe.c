@@ -279,6 +279,13 @@ static void describe_track(struct span trak, struct qt_mov_track_info *info)
             info->track_duration = read_be64(tkhd.p + 28);
             info->has_track_duration = 1;
         }
+        /* Eight reserved bytes, the layer and the alternate group follow
+         * the duration, then the volume. */
+        size_t volume = tkhd.p[0] == 0 ? 36 : 48;
+        if ((tkhd.p[0] == 0 || tkhd.p[0] == 1) && tkhd.n >= volume + 2) {
+            info->volume = (int16_t)(tkhd.p[volume] << 8 | tkhd.p[volume + 1]);
+            info->has_volume = 1;
+        }
     }
     info->edit_list = edit_list_of(trak, &elst, &edits);
     if (info->edit_list == QT_MOV_EDITS_PRESENT)
@@ -405,6 +412,122 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
     return QT_MOV_LIST_INVALID_ARGUMENT;
 }
 
+
+#define SAMPLES_MAX (1u << 20)
+
+/* A table with version and flags 0: entry count at offset header - 4, then
+ * entries of entry_size bytes. */
+static int counted_table(struct span stbl, const char *type, size_t entry_size,
+                         struct span *out, uint32_t *entries)
+{
+    TRY(one_child(stbl, type, out));
+    if (out->n < 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+    if (read_be32(out->p) != 0)
+        return QT_MOV_LIST_UNSUPPORTED;
+    *entries = read_be32(out->p + 4);
+    if ((out->n - 8) / entry_size < *entries)
+        return QT_MOV_LIST_BAD_MOVIE;
+    return QT_MOV_LIST_OK;
+}
+
+static int sample_tables(struct span trak, struct qt_mov_samples *out)
+{
+    struct span mdia, minf, stbl, stsd, stsz, stts, stsc, offsets;
+    uint32_t descriptions, samples, size, runs, times, chunks;
+    unsigned narrow, wide;
+
+    TRY(one_child(trak, "mdia", &mdia));
+    TRY(one_child(mdia, "minf", &minf));
+    TRY(one_child(minf, "stbl", &stbl));
+    TRY(one_child(stbl, "stsd", &stsd));
+    if (stsd.n < 16 || (descriptions = read_be32(stsd.p + 4)) < 1)
+        return QT_MOV_LIST_BAD_MOVIE;
+    uint32_t description_length = read_be32(stsd.p + 8);
+    if (description_length < 8 || description_length > stsd.n - 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+
+    TRY(one_child(stbl, "stsz", &stsz));
+    if (stsz.n < 12)
+        return QT_MOV_LIST_BAD_MOVIE;
+    size = read_be32(stsz.p + 4);
+    samples = read_be32(stsz.p + 8);
+    if (samples > SAMPLES_MAX || (!size && (stsz.n - 12) / 4 < samples))
+        return QT_MOV_LIST_UNSUPPORTED;
+    TRY(counted_table(stbl, "stts", 8, &stts, &times));
+    TRY(counted_table(stbl, "stsc", 12, &stsc, &runs));
+    TRY(find_children(stbl, "stco", NULL, &narrow));
+    TRY(find_children(stbl, "co64", NULL, &wide));
+    if (narrow + wide != 1)
+        return QT_MOV_LIST_BAD_MOVIE;
+    TRY(counted_table(stbl, wide ? "co64" : "stco", wide ? 8 : 4, &offsets,
+                      &chunks));
+
+    struct qt_mov_sample *items = calloc(samples ? samples : 1, sizeof(*items));
+    if (!items)
+        return QT_MOV_LIST_BAD_MOVIE;
+
+    /* Chunk by chunk: the stsc run that covers it says how many of the next
+     * samples it holds. */
+    uint32_t done = 0, run = 0, time_run = 0, time_used = 0;
+    uint64_t time = 0;
+    for (uint32_t chunk = 1; chunk <= chunks && done < samples && runs; ++chunk) {
+        while (run + 1 < runs && read_be32(stsc.p + 8 + (size_t)(run + 1) * 12) <= chunk)
+            ++run;
+        uint32_t in_chunk = read_be32(stsc.p + 8 + (size_t)run * 12 + 4);
+        uint64_t offset = wide ? read_be64(offsets.p + 8 + (size_t)(chunk - 1) * 8)
+                               : read_be32(offsets.p + 8 + (size_t)(chunk - 1) * 4);
+        for (uint32_t k = 0; k < in_chunk && done < samples; ++k, ++done) {
+            items[done].size = size ? size : read_be32(stsz.p + 12 + (size_t)done * 4);
+            items[done].offset = offset;
+            items[done].time = time;
+            offset += items[done].size;
+            while (time_run < times && time_used == read_be32(stts.p + 8 + (size_t)time_run * 8)) {
+                ++time_run;
+                time_used = 0;
+            }
+            if (time_run < times) {
+                time += read_be32(stts.p + 8 + (size_t)time_run * 8 + 4);
+                ++time_used;
+            }
+        }
+    }
+    if (done != samples) {
+        free(items);
+        return QT_MOV_LIST_BAD_MOVIE;
+    }
+    out->items = items;
+    out->count = samples;
+    out->description = stsd.p + 8;
+    out->description_length = description_length;
+    return QT_MOV_LIST_OK;
+}
+
+int qt_mov_track_samples(const void *data, size_t length, size_t index,
+                         struct qt_mov_samples *out)
+{
+    struct span file = { data, length }, moov;
+    struct qt_mov_header header;
+    size_t off = 0, n = 0;
+
+    if (!data || !out)
+        return QT_MOV_LIST_INVALID_ARGUMENT;
+    if (qt_mov_probe(data, length, &header) != QT_MOV_OK)
+        return QT_MOV_LIST_BAD_MOVIE;
+    TRY(one_child(file, "moov", &moov));
+    while (off < moov.n) {
+        const uint8_t *t;
+        struct span body;
+        size_t total;
+
+        TRY(read_atom(moov, off, &t, &body, &total));
+        off += total;
+        if (memcmp(t, "trak", 4) != 0 || n++ != index)
+            continue;
+        return sample_tables(body, out);
+    }
+    return QT_MOV_LIST_INVALID_ARGUMENT;
+}
 
 /* Translate track-list parser errors into PCM parser errors. */
 static int pcm_atom_status(int status)
@@ -595,10 +718,10 @@ static int locate(const void *data, size_t length,
     if (memcmp(format, "twos", 4) != 0 && memcmp(format, "sowt", 4) != 0 &&
         memcmp(format, "raw ", 4) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
+    /* The revision level and the vendor say who wrote the samples (often
+     * 'appl'); they do not change how uncompressed samples are read. */
     if (entry.n != 28 || total != 36 ||
         read_be16(entry.p + 6) != 1 ||
-        read_be16(entry.p + 10) != 0 ||
-        read_be32(entry.p + 12) != 0 ||
         read_be16(entry.p + 22) != 0)
         return QT_MOV_PCM_UNSUPPORTED;
 
@@ -606,11 +729,17 @@ static int locate(const void *data, size_t length,
     found.channels = read_be16(entry.p + 16);
     found.bits_per_sample = read_be16(entry.p + 18);
     rate = read_be32(entry.p + 24);
+    /* 'raw ' is 8-bit offset binary; 'twos' and 'sowt' are signed, 8 or 16
+     * bits (for 8-bit samples the byte order does not matter). The rate may
+     * have a fraction, as the 22254.54 and 11127.27 Hz of Macintosh sound
+     * hardware; the media time scale is then its integer part. */
     if (read_be16(entry.p + 8) != 0 || read_be16(entry.p + 20) != 0 ||
-        found.bits_per_sample != (memcmp(format, "raw ", 4) == 0 ? 8 : 16) || found.channels < 1 ||
-        found.channels > 2 || (rate & 0xFFFF) != 0 || rate == 0)
+        (memcmp(format, "raw ", 4) == 0 ? found.bits_per_sample != 8 :
+         found.bits_per_sample != 8 && found.bits_per_sample != 16) ||
+        found.channels < 1 || found.channels > 2 || rate < 0x10000)
         return QT_MOV_PCM_UNSUPPORTED;
     found.sample_rate = rate >> 16;
+    found.rate = rate;
     frame_bytes = (uint32_t)found.channels * (found.bits_per_sample / 8);
     PCM_TRY(check_local_reference(minf, read_be16(entry.p + 6)));
 
@@ -629,8 +758,10 @@ static int locate(const void *data, size_t length,
     if (stsz.n != 12)
         return QT_MOV_PCM_UNSUPPORTED;
 
+    /* A constant sample size: one sample frame, or 1 as older movies give
+     * for uncompressed sound, whose samples are sample frames either way. */
     if (read_be32(stsz.p) != 0 ||
-        read_be32(stsz.p + 4) != frame_bytes)
+        (read_be32(stsz.p + 4) != frame_bytes && read_be32(stsz.p + 4) != 1))
         return QT_MOV_PCM_UNSUPPORTED;
 
     unsigned narrow_count, wide_count;
@@ -653,10 +784,12 @@ static int locate(const void *data, size_t length,
         return QT_MOV_PCM_UNSUPPORTED;
 
     if (read_be32(stts.p + 12) != 1 ||
-        timescale != found.sample_rate ||
+        (timescale != found.sample_rate &&
+         timescale != (rate + 0x8000) >> 16) ||
         duration != frames ||
         read_be32(stsz.p + 8) != frames)
         return QT_MOV_PCM_INCONSISTENT;
+    found.sample_rate = timescale;
 
     /* Check all stsc runs before expanding any chunk. */
     uint64_t sample_total = 0;

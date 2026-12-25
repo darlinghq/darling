@@ -384,7 +384,7 @@ static void *make_items(struct sfdlg *s, int *height)
 		memset(raw, 0, 4);
 		memcpy(raw + 4, items[i].box, 8);
 		raw[12] = items[i].type;
-		raw[13] = (uint8_t)padded;
+		raw[13] = (uint8_t)len;  /* the text's own length; the pad byte is not part of it */
 		memset(raw + 14, 0, (size_t)padded);
 		memcpy(raw + 14, items[i].text, (size_t)len);
 		raw += 14 + padded;
@@ -1144,17 +1144,43 @@ static void fill_standard_reply(uint8_t *reply, int put, const uint8_t spec[FSSP
 	note_directory(spec);
 }
 
+/* The dialog of the package is the current port while it runs (a hook draws in it), and the window or port the program had
+   current before the call is current again when it returns: the dialog is the package's, and the program goes on drawing
+   where it was. Inside Macintosh: Files does not say what the current port is afterwards; programs that draw or call
+   ValidRect right after the call, with no SetPort of their own, rely on it being theirs (GUESS SF3). */
+static void *current_port(void)
+{
+	void (*get_port)(void **) = (void (*)(void **))classic_glue_import("GetPort");
+	void *port = NULL;
+
+	if (get_port != NULL)
+		get_port(&port);
+	return port;
+}
+
+static void restore_port(void *port)
+{
+	void (*set_port)(void *) = (void (*)(void *))classic_glue_import("SetPort");
+
+	if (set_port != NULL && port != NULL)
+		set_port(port);
+}
+
 static void ask(struct request *rq, uint8_t *reply, int standard)
 {
 	uint8_t spec[FSSPEC_SIZE];
 	uint32_t type = 0;
 	uint16_t flags = 0;
-	int replacing = 0;
+	int replacing = 0, chosen;
+	void *port;
 
 	if (reply == NULL)
 		return;
 	rq->live_reply = standard ? reply : NULL;
-	if (!run_dialog(rq, spec, &type, &flags, &replacing)) {
+	port = current_port();
+	chosen = run_dialog(rq, spec, &type, &flags, &replacing);
+	restore_port(port);
+	if (!chosen) {
 		memset(reply, 0, standard ? STD_SIZE : SFREPLY_SIZE);
 		return;
 	}

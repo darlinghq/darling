@@ -22,6 +22,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/mapkit_constants.m
+NSString * MKErrorDomain = @"MKErrorDomain";
+
 static int verbose = 0;
 
 __attribute__((constructor))

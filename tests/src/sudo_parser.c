@@ -162,13 +162,14 @@ int main(void)
 		next_request.env_assignments == first_assignments,
 		"preserve every field of a populated request on failure");
 
-	char *last_argv[] = {"sudo", "-u", "42", "--", "NAME=command", "-g", "9", NULL};
+	// an ID without an account: -u alone takes the group of an existing one
+	char *last_argv[] = {"sudo", "-u", "4000000042", "--", "NAME=command", "-g", "9", NULL};
 	char *last_assignments[7];
 	status = parse_arguments(7, last_argv, last_assignments, &next_request);
 	check(status == 0, "parse successfully after a failed request");
 	if (status != 0)
 		return 1;
-	check(next_request.target_uid == 42 && next_request.target_gid == 0 && !next_request.list_mode &&
+	check(next_request.target_uid == 4000000042U && next_request.target_gid == 0 && !next_request.list_mode &&
 		next_request.command_argv == &last_argv[4] && next_request.env_assignments[0] == NULL,
 		"separator preserves the command and its option-shaped arguments");
 	check(process_effect_calls == 0,
