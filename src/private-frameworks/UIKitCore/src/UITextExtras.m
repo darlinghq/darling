@@ -75,6 +75,19 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 
 /* Writing Tools is not part of Darling: it reports itself unavailable, never
  * leaves the inactive state and asks its delegate for nothing. */
+// QUIRK: the descriptions of the text animations, one for any other value.  Not
+// documented.  Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: uikit_api_remainder.
+NSString *UIWritingToolsCoordinatorTextAnimationDebugDescription(UIWritingToolsCoordinatorTextAnimation animation)
+{
+	switch (animation) {
+	case UIWritingToolsCoordinatorTextAnimationAnticipate: return @"Awaiting-new-text animation";
+	case UIWritingToolsCoordinatorTextAnimationRemove: return @"Text removal animation";
+	case UIWritingToolsCoordinatorTextAnimationInsert: return @"Text insertion animation";
+	}
+	return @"Unknown text animation";
+}
+
 @implementation UIWritingToolsCoordinator {
 	__weak id<UIWritingToolsCoordinatorDelegate> _delegate;
 	__weak UIView *_view;
@@ -344,3 +357,14 @@ NSAttributedStringKey const UITextItemTagAttributeName = @"UITextItemTagAttribut
 
 #pragma mark - Fonts
 
+
+@implementation NSTextAttachment (UIKitImageAdditions)
+
++ (NSTextAttachment *)textAttachmentWithImage:(UIImage *)image
+{
+	NSTextAttachment *attachment = [[NSTextAttachment alloc] init];
+	[attachment setImage:(id)image];
+	return attachment;
+}
+
+@end

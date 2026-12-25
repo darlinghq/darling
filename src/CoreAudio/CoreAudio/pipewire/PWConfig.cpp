@@ -87,6 +87,7 @@ bool PWRefreshAudioDevices()
 				break;
 			}
 		}
+		device.nodeName = node.name;
 		device.input = node.input != 0;
 		device.isDefault = node.is_default != 0;
 		device.channels = node.channels ? node.channels : 2;
@@ -120,6 +121,12 @@ bool PWRefreshAudioDevices()
 	g_devices = std::move(devices);
 	g_listed = true;
 	return true;
+}
+
+void PWForgetAudioDevices()
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_devices.clear();
 }
 
 std::vector<PWDeviceInfo> PWAudioDevices()
@@ -216,6 +223,9 @@ bool PWStreamConfigForASBD(const AudioStreamBasicDescription& asbd, bool capture
 	out->target_id = targetId;
 	out->rate = static_cast<uint32_t>(asbd.mSampleRate);
 	out->channels = asbd.mChannelsPerFrame;
+#ifdef __BIG_ENDIAN__
+	out->big_endian = 1;
+#endif
 	return true;
 }
 

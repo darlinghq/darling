@@ -279,10 +279,10 @@ static void makeConnections(NSArray *connections)
 		if ([pair respondsToSelector:@selector(apply)])
 			[pair performSelector:@selector(apply)];
 
-	/* Size class variations, for the traits at the time of loading. */
+	/* Size class variations: for the traits at the time of loading, and again as they change. */
 	for (id list in traitStorages)
-		if ([list respondsToSelector:@selector(applyTraits:)])
-			[list performSelector:@selector(applyTraits:) withObject:[UITraitCollection currentTraitCollection]];
+		if ([list respondsToSelector:@selector(attachAndApplyTraits:)])
+			[list performSelector:@selector(attachAndApplyTraits:) withObject:[UITraitCollection currentTraitCollection]];
 
 	NSArray *all = [objects isKindOfClass:[NSArray class]] ? objects : topLevel;
 	for (id object in all) {

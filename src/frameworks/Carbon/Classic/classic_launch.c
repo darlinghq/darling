@@ -484,6 +484,35 @@ void classic_launch_free(struct classic_launch *l)
 	memset(l, 0, sizeof *l);
 }
 
+/* Whether the application file's data fork carries PowerPC code (classic_addressing_carries_powerpc, GUESS A2): the fork as the launcher loaded it
+   (a MacBinary file's), else the file at path read in chunks that overlap by a container header less a byte, so that no header is cut */
+static int carries_powerpc(const char *path, const struct cfm_file *file)
+{
+	enum { CHUNK = 64 * 1024, KEEP = 39 };
+	uint8_t *buf;
+	size_t have = 0, got;
+	int found = 0;
+	FILE *f;
+
+	if (file != NULL)
+		return classic_addressing_carries_powerpc(file->data, file->length);
+	if ((f = fopen(path, "rb")) == NULL)
+		return 0;
+	if ((buf = malloc(CHUNK)) != NULL) {
+		while (!found && (got = fread(buf + have, 1, CHUNK - have, f)) > 0) {
+			have += got;
+			found = classic_addressing_carries_powerpc(buf, have);
+			if (have > KEEP) {
+				memmove(buf, buf + have - KEEP, KEEP);
+				have = KEEP;
+			}
+		}
+		free(buf);
+	}
+	fclose(f);
+	return found;
+}
+
 /* The block that the application's initialization routine receives (RT 1-35, layout GUESS L1; GUESS C106 for what locates a CFM-68K fragment): the
    container is in memory, so a copy of rseg 1's PEF container follows the block in the guest's memory for the locator to name */
 static enum classic_status make_init_block(struct classic_launch *l, const struct classic_host *ch, const struct classic_res *res, const char *path, struct classic_error *err)
@@ -550,7 +579,9 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->carbon.app_ref = cur_ref;
 	app_name(path, name, &io);
 	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res,
-		.addressing = getenv(CLASSIC_ADDRESSING_ENV) };
+		.addressing = getenv(CLASSIC_ADDRESSING_ENV),
+		/* the data fork is read only where its answer can matter: no override, and a CPU that has 32-bit addressing */
+		.carries_powerpc = getenv(CLASSIC_ADDRESSING_ENV) == NULL && l->model >= CLASSIC_MODEL_68020 && carries_powerpc(path, file) };
 	if (classic_build_image(&ch, &opt, &l->img, &e)
 		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
 		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
@@ -636,7 +667,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
 	   depth that InitGraf sets (1 when nothing chose one) */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, err, &depth);
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, err, &depth);
 	if (!depth)
 		depth = 1;
 	if (l->img.addr24)
@@ -688,6 +719,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_lists_bind(&l->env);
 	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
+	classic_files_publish_top_map(l->mem.zone, &l->env, cur_ref);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
 	classic_sound_bind(&l->env);
@@ -730,13 +762,13 @@ static void window_list_changed(uint32_t front)
 	classic_tb_note_window_list(classic_tb_process(), front);
 }
 
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host)
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon)
 {
 	const char *base = strrchr(path, '/');
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1, NULL, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, NULL, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
@@ -808,6 +840,7 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
+	state.ppc_host = host;
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */

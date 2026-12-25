@@ -20,10 +20,15 @@ add_darling_swift_object(UIKit
 		-define-availability "SwiftStdlib 5.7:macOS 13.0")
 target_sources(UIKitCore PRIVATE ${UIKit_OBJECT})
 
+# The build directory first, as in add_darling_swift_library: the source directory's prebuilt overlays are x86_64 only.
 set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS
-	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} -Wl,-L,${DARLING_SWIFT_RUNTIME_DIR} -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift")
+	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift -Wl,-L,${DARLING_SWIFT_RUNTIME_DIR}")
 target_link_libraries(UIKitCore PRIVATE "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
 	swiftFoundation swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols)
 foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols)
 	add_dependencies(UIKitCore swift${module})
 endforeach()
+# UIKit imports QuartzCore, whose CAMetalLayer.h imports Metal, so the objects autolink the Metal overlay when it is built.
+if (TARGET swiftMetal)
+	add_dependencies(UIKitCore swiftMetal)
+endif()

@@ -66,7 +66,8 @@ int classic_screen_colour_era_depth(int depth)
 	return depth >= 4;
 }
 
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int *width, int *height)
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int carbon, int *width,
+	int *height)
 {
 	int w, h;
 
@@ -75,6 +76,12 @@ int classic_screen_pick_size(const char *app, const char *global, int classic_sc
 		*width = w;
 		*height = h;
 		return 1;
+	}
+	/* a carbon program was written for Mac OS X as well, whose windows sit on the display itself: its windows get the display's
+	   size (GUESS S3) */
+	if (carbon && !classic_screen) {
+		*width = *height = 0;
+		return 0;
 	}
 	/* the screen of the first Macs is the default of the classic screen of a 68K application from before colour; a 68K application of
 	   the time of colour and a PowerPC application were written for Macs whose screens were at least the 13-inch colour Mac's (GUESS S2) */
@@ -500,7 +507,7 @@ static void record_program(const struct routines *r, const struct cfm_host *host
 }
 
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc, FILE *log, int *depth_out)
+	uint8_t *lowmem, int powerpc, int carbon, FILE *log, int *depth_out)
 {
 	/* The desktop pattern of the classic screen: the standard gray (Inside Macintosh volume I, Window Manager: the desktop is
 	   painted with DeskPattern) */
@@ -535,8 +542,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		size_app = app_spec;
 	if (read_text(&r, CLASSIC_SCREEN_SIZE_KEY, global_spec, sizeof global_spec))
 		size_global = global_spec;
-	size_set = classic_screen_pick_size(size_app, size_global, wanted, powerpc, !powerpc && classic_screen_colour_era_depth(depth), &width,
-		&height);
+	size_set = classic_screen_pick_size(size_app, size_global, wanted, powerpc, !powerpc && classic_screen_colour_era_depth(depth), carbon,
+		&width, &height);
 	if (automatic && log) {
 		char note[512];
 

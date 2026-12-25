@@ -28,12 +28,16 @@
 #include "classic_reshandle.h"
 #include "classic_mirror.h"
 #include "../LaunchCFMApp/cfm_resfork.h"
+#include "../LaunchCFMApp/cfm_upp.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "classic_zone.h"
 #include "classic_callable.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
+
+/* cfm_launch.h: whether an address is code of a PowerPC fragment. Weak: a host test that links no fragment loader has none. */
+extern int cfm_launch_in_code(uint32_t address) __attribute__((weak));
 
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
 enum { NEST_MAX = 8 };
@@ -82,6 +86,14 @@ struct run {
 	struct classic_cfm68k_adapter cfm_adapter;
 	struct classic_cfm cfm;
 	int cfm_ready;
+	unsigned ppc_refusals_said;  /* the refusals of PowerPC fragments (24-bit addressing) the run has told of */
+	/* The thunks a PowerPC routine that 68k code calls is entered through (cfm_upp.h): a native call with r3 to r10 that loads the routine's
+	   transition vector, made on the first such call over the launcher's PowerPC host (classic_launch.ppc_host) */
+	struct cfm_upp ppc_upp;
+	int ppc_upp_ready;
+	/* The 68K side of the Mixed Mode of the PowerPC code the program loaded (cfm_host.route_mixed_mode_68k): its 68k routines run on this engine */
+	struct cfm_mm68k_ops mm68k;
+	int mm68k_routed;
 	int term_started;       /* the application's term routine has been called (or is being): a quit inside it does not call it again */
 	volatile int ended;     /* the run is over: a routine that waits to run (run_call68k_irq) gives up, under the lock */
 	/* The application's resource fork as the check-load vector shows it (classic_run.c, "the Resource Manager's check-load vector") */
@@ -529,8 +541,10 @@ static int serve_strings(struct run *r, struct tstate *t, const struct classic_s
 }
 
 enum { CFM_DISPATCH_TRAP_WORD = 0xAA5A };  /* _CodeFragmentDispatch */
+enum { MM_DISPATCH_TRAP_WORD = 0xAA59 };   /* _MixedModeDispatch */
 
 static int serve_modeswitch(struct run *r, struct tstate *t);
+static int serve_mm_dispatch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
@@ -573,6 +587,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_modeswitch(r, t);
 	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_DISPATCH_TRAP_WORD)
 		return serve_cfm(r, t);
+	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == MM_DISPATCH_TRAP_WORD)
+		return serve_mm_dispatch(r, t);
 	if (is_trapaddr(st))
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
@@ -823,8 +839,19 @@ static void host_enter(void *ctx)
 {
 	struct run *r = ctx;
 
-	if (!engine_held_by_me(r))
+	if (engine_held_by_me(r))
+		return;
+	if (pthread_equal(pthread_self(), r->main_thread)) {
 		engine_relock(r);
+		return;
+	}
+	/* A routine called back on another thread (an interrupt task, a completion routine) comes back from a trap: it waits as a thread that
+	   comes to run a routine does, so that the engine's thread lets it in between two slices (engine_yield). Without being counted it would
+	   get the lock only by chance while the application runs without making a trap (a loop that waits for a counter that its VBL task
+	   advances), and the task would hardly ever finish. */
+	__sync_fetch_and_add(&r->waiting, 1);
+	engine_lock(r);
+	__sync_fetch_and_sub(&r->waiting, 1);
 }
 
 /* A thread that is not the engine's takes a state of its own when it first needs one, and gives it back when it ends. The key is the
@@ -1061,6 +1088,59 @@ static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
 
 static void quit_exit(struct run *r, int status);
 
+/* A PowerPC routine that 68k code calls (GUESS C160): the transition vector tvect is entered natively, as a Mach-O caller enters a CFM routine,
+   through a thunk that loads r2 from the vector (cfm_upp.h), with the parameters in r3 to r10 narrowed to the sizes the procInfo names (the
+   PowerPC side has one convention whatever the 68k frame was: Mac OS Runtime Architectures, chapter 4) and r3 as the result, narrowed to the
+   result's size. Blocks a Toolbox function passes for the routine to fill are handed over at their own address (one address space). The call runs
+   as a Toolbox call does (call_import): between the mirror's syncs and without the engine lock, so a routine another thread calls back meanwhile
+   runs; the PowerPC routine itself cannot call 68k code yet (that is not routed to this engine). */
+/* The thunk a PowerPC routine of the transition vector at tvect is entered through: NULL with *thunk set, else why there is none */
+static const char *powerpc_thunk(struct run *r, uint32_t tvect, uint32_t *thunk)
+{
+	if (r->l->ppc_host == NULL || r->l->ppc_host->flush == NULL)
+		return "Mixed Mode: a PowerPC routine called from 68k code, and this process cannot run PowerPC code";
+	if (!r->ppc_upp_ready) {
+		if (!cfm_upp_init(&r->ppc_upp, r->l->ppc_host))
+			return "Mixed Mode: the thunks of PowerPC routines cannot be made";
+		r->ppc_upp_ready = 1;
+	}
+	if (!cfm_upp_thunk(&r->ppc_upp, tvect, thunk) || *thunk == 0)
+		return "Mixed Mode: no memory for the thunk of a PowerPC routine";
+	return NULL;
+}
+
+static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_procinfo *info, const uint32_t *args,
+	const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *result)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	uint32_t words[CFM_INVOKE_ARGS] = { 0 }, thunk, r3;
+	unsigned i;
+
+	if (info->count > CFM_INVOKE_ARGS)
+		return "Mixed Mode: a PowerPC routine called from 68k code takes more than 8 parameters";
+	{
+		const char *why = powerpc_thunk(r, tvect, &thunk);
+
+		if (why != NULL)
+			return why;
+	}
+	for (i = 0; i < info->count; i++)
+		words[i] = narrow(args[i], info->size[i]);
+	for (i = 0; i < nbufs; i++)
+		if (bufs[i].arg < CFM_INVOKE_ARGS)
+			words[bufs[i].arg] = (uint32_t)(uintptr_t)bufs[i].host;
+	classic_mirror_before(&r->l->mirror);
+	if (env->host_leave)
+		env->host_leave(env->call_ctx);
+	r3 = ((uint32_t (*)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))(uintptr_t)thunk)(words[0], words[1],
+		words[2], words[3], words[4], words[5], words[6], words[7]);
+	if (env->host_enter)
+		env->host_enter(env->call_ctx);
+	classic_mirror_after(&r->l->mirror);
+	*result = info->result_size != 0 ? narrow(r3, info->result_size) : 0;
+	return NULL;
+}
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -1086,6 +1166,8 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 	   whatever the caller's procInfo says (classic_mm.h) */
 	if ((mm_status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, proc, &target)) != CLASSIC_MM_OK)
 		return classic_mm_message(mm_status);
+	if (target.powerpc)  /* a descriptor of a PowerPC routine: a mode switch, not a run of the engine */
+		return call_powerpc(r, target.pc, &info, args, bufs, nbufs, result);
 	convention = target.cframe ? (unsigned)CFM_CONV_C : info.convention;
 	/* a thread that is not the engine's starts on a stack of its own, with the registers the engine's thread has now (the application's A5 world
 	   and the rest are the application's) */
@@ -1640,6 +1722,31 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 	return 1;
 }
 
+/* _MixedModeDispatch (0xAA59, the selector in D0.W), entered by the trap's RTS with the return address on top of the stack: NewRoutineDescriptor
+   (0) and DisposeRoutineDescriptor (1) for a classic 68k program, in the Pascal frame classic_mm_trap_args reads. New makes the descriptor as the
+   CFM-68K import does (GUESS C90), a kPowerPCISA one too, whose JSR serve_modeswitch turns into a call of the PowerPC routine; Dispose frees
+   nothing (GUESS U2). Any other selector ends the run with its name. */
+static int serve_mm_dispatch(struct run *r, struct tstate *t)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	struct classic_mm_args a;
+	enum classic_mm_status status;
+	unsigned selector = cg_d(regs, 0) & 0xFFFFu;
+	uint32_t sp = cg_a(regs, 7), upp = 0;
+
+	if ((status = classic_mm_trap_args(guest_read, (void *)env, selector, sp, &a)) == CLASSIC_MM_OK && selector == CLASSIC_MM_TRAP_NEW
+		&& (status = classic_mm_new_descriptor(&r->descriptors, &mem, a.args[0], a.args[1], a.args[2], &upp)) == CLASSIC_MM_OK)
+		put_sized(env, a.result_at, 4, upp);
+	if (status != CLASSIC_MM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: _MixedModeDispatch selector %u: %s\n", r->path, selector, classic_mm_message(status));
+		return -2;
+	}
+	cg_rts(env, regs, a.pop);
+	return 1;
+}
+
 _Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each import of the table");
 
 /* The procedure information of a selector function, OSErr (OSType, long *) in the Pascal form (Figure 2-6: a 2-byte result, two 4-byte parameters) */
@@ -1788,8 +1895,8 @@ static void run_app_term(struct run *r)
 		if (r->l->app_term != 0)
 			call_vector(r, r->l->app_term, CFM_TERM_PROC_INFO, 0, "the application's termination routine");
 	}
-	if (r->cfm_ready && (!cfm_fragments_busy(&r->cfm.fragments) || cfm_fragments_own_init(&r->cfm.fragments)))
-		cfm_fragments_release_all(&r->cfm.fragments);
+	if (r->cfm_ready)
+		classic_cfm_release_all(&r->cfm);
 }
 
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
@@ -1836,6 +1943,10 @@ static struct classic_cfm *cfm_of(struct run *r)
 		if (!classic_cfm_init(&r->cfm, &r->cfm_adapter.host, guest_read, (void *)&r->l->env))
 			return NULL;
 		r->cfm.read_fork = r->l->fork_read;
+		if (r->l->ppc_host != NULL) {  /* PowerPC fragments go to a table of their own, refused under 24-bit addressing (GUESS C157) */
+			classic_cfm_set_powerpc(&r->cfm, r->l->ppc_host, r->l->img.addr24);
+			classic_cfm_set_lowmem(&r->cfm, r->l->img.lowmem.address);  /* and share the program's low memory (GUESS C162) */
+		}
 		r->cfm_ready = 1;
 	}
 	return &r->cfm;
@@ -1864,6 +1975,10 @@ static int serve_cfm(struct run *r, struct tstate *t)
 		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, why);
 		return -2;
 	}
+	if (c->ppc_refusals != 0 && r->ppc_refusals_said == 0)
+		fprintf(r->err, "LaunchCFMApp: %s: warning: a PowerPC fragment was refused (cfragArchitectureErr): the program runs with 24-bit addressing, "
+			"which a PowerPC Macintosh does not have; DARLING_M68K_ADDRESSING=32 runs it with 32-bit addressing\n", r->path);
+	r->ppc_refusals_said = c->ppc_refusals;
 	cg_rts(&r->l->env, regs, pop);
 	return 1;
 }
@@ -2086,6 +2201,161 @@ static int run_is_68k_address(void *ctx, uint32_t address)
 	return yes;
 }
 
+/* ---- the 68K side of the PowerPC code's Mixed Mode (GUESS C162) ----
+   PowerPC code that the program loaded calls 68k code through CallUniversalProc and makes descriptors of 68k routines with NewRoutineDescriptor
+   (Inside Macintosh: PowerPC System Software, ch. 2, "Calling 68K Code From PowerPC Code"): the bridge of the launcher reaches these, so that the
+   routine runs on this engine, nested in the mode switch that entered the PowerPC code (or, on another thread, as a Toolbox callback does), with
+   the program's A5 world, low memory and traps. The engine lock is taken when the caller does not hold it. */
+static int take_engine(struct run *r)
+{
+	if (engine_held_by_me(r))
+		return 0;
+	__sync_fetch_and_add(&r->waiting, 1);
+	engine_lock(r);
+	__sync_fetch_and_sub(&r->waiting, 1);
+	return 1;
+}
+
+/* What native code (the Toolbox: a Time Manager task, a filter or an action procedure) calls for proc, when proc is a PowerPC routine of a
+   fragment the 68k program loaded: proc is the routine's transition vector (its first word is code of a PowerPC fragment) or a routine
+   descriptor with a PowerPC record ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager). NULL for anything else. */
+static void *run_powerpc_callable(void *ctx, uint32_t proc)
+{
+	struct run *r = ctx;
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_mm_target target;
+	uint32_t vector = 0, code = 0, thunk = 0;
+	int took;
+
+	if (cfm_launch_in_code == NULL || proc == 0)
+		return NULL;
+	took = take_engine(r);
+	if (!r->ended) {
+		if (classic_mm_resolve(guest_read, (void *)env, env->addr_mask, proc, &target) == CLASSIC_MM_OK && target.powerpc)
+			vector = target.pc;
+		else if (!cfm_launch_in_code(proc) && guest_read((void *)env, proc, 4, &code) && cfm_launch_in_code(code))
+			vector = proc;
+		if (vector != 0 && powerpc_thunk(r, vector, &thunk) != NULL)
+			thunk = 0;
+	}
+	if (took)
+		engine_unlock(r);
+	return (void *)(uintptr_t)thunk;
+}
+
+/* NewRoutineDescriptor(proc, procInfo, kPowerPCISA) from PowerPC code in a 68k program: a descriptor in the program's pool, which 68k code can
+   call with a JSR (the thunk a PowerPC program gets is native code, which a 68k engine cannot run), PowerPC code through CallUniversalProc and
+   the Toolbox through run_powerpc_callable */
+static int mm68k_new_powerpc_descriptor(void *ctx, uint32_t vector, uint32_t proc_info, uint32_t *descriptor)
+{
+	struct run *r = ctx;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	int took = take_engine(r), ok;
+
+	ok = !r->ended && classic_mm_new_descriptor(&r->descriptors, &mem, vector, proc_info, CFM_ISA_POWERPC, descriptor) == CLASSIC_MM_OK;
+	if (took)
+		engine_unlock(r);
+	return ok;
+}
+
+/* NewRoutineDescriptor(proc, procInfo, kM68kISA) from PowerPC code: a descriptor in the program's pool, the same that 68k code gets for the same
+   arguments, which 68k code can call with a JSR and the Toolbox and PowerPC code through CallUniversalProc */
+static int mm68k_new_descriptor(void *ctx, uint32_t proc, uint32_t proc_info, uint32_t *descriptor)
+{
+	struct run *r = ctx;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	int took = take_engine(r), ok;
+
+	ok = !r->ended && classic_mm_new_descriptor(&r->descriptors, &mem, proc, proc_info, CFM_ISA_M68K, descriptor) == CLASSIC_MM_OK;
+	if (took)
+		engine_unlock(r);
+	return ok;
+}
+
+/* Whether CallUniversalProc of upp from PowerPC code runs 68k code: a routine descriptor whose routine for a 68k caller is a 68k one (a PowerPC
+   caller would take a PowerPC record: one that has it is not 68k code), or a pointer that is no descriptor and lies in the program's 68k memory
+   (a procedure pointer that 68k code gave). A PowerPC transition vector or the thunk of a PowerPC descriptor is neither. */
+static int mm68k_is_68k(void *ctx, uint32_t upp)
+{
+	struct run *r = ctx;
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_mm_target target;
+	struct cfm_rd_record record;
+
+	if (upp == 0 || classic_mm_resolve(guest_read, (void *)env, env->addr_mask, upp, &target) != CLASSIC_MM_OK || target.powerpc)
+		return 0;
+	if (target.is_descriptor)
+		return !(cfm_rd_parse(guest_read, (void *)env, upp, CFM_ISA_POWERPC, &record) && record.isa == CFM_ISA_POWERPC);
+	return run_is_68k_address(r, upp & env->addr_mask);
+}
+
+/* The record of a PowerPC thunk's procedure information is the launcher's (its 68K engine calls thunks); 68k code here calls PowerPC routines
+   through descriptors (classic_mm), so there is nothing to note */
+static int mm68k_note_powerpc(void *ctx, uint32_t thunk, uint32_t vector, uint32_t proc_info)
+{
+	(void)ctx; (void)thunk; (void)vector; (void)proc_info;
+	return 1;
+}
+
+/* CallUniversalProc of a 68k routine from PowerPC code: the parameters (args, in order) are laid out on the engine as the procedure information
+   says and the routine runs nested. The low-memory mirror is brought up to date for the 68k code first, and what it changed goes back after, as
+   around a trap. */
+static const char *mm68k_call(void *ctx, uint32_t upp, uint32_t proc_info, const uint32_t *args, uint32_t *result)
+{
+	struct run *r = ctx;
+	int took = take_engine(r);
+	struct tstate *t;
+	const char *why;
+
+	if (r->ended) {
+		if (took)
+			engine_unlock(r);
+		return "CallUniversalProc of a 68k routine: the run of the program has ended";
+	}
+	t = tstate_of(r);
+	classic_mirror_after(&r->l->mirror);
+	why = t != NULL ? call_routine_on(r, t, upp, proc_info, args, NULL, 0, result, 0) : "no memory for the registers of the thread";
+	classic_mirror_before(&r->l->mirror);
+	if (took)
+		engine_unlock(r);
+	return why;
+}
+
+/* A vertical retrace task that PowerPC code installs is the PowerPC side's: 68k code here installs its own through the trap (classic_run's VBL path) */
+static int mm68k_is_68k_task(void *ctx, uint32_t task)
+{
+	(void)ctx; (void)task;
+	return 0;
+}
+
+static const char *mm68k_call_direct(void *ctx, const uint32_t regs[CFM_INVOKE_ARGS], uint32_t *result)
+{
+	(void)ctx; (void)regs; (void)result;
+	return "Mixed Mode: a direct call of a 68K thunk of the launcher's engine in a classic 68k program, which makes none";
+}
+
+static void route_mixed_mode(struct run *r)
+{
+	const struct cfm_host *ppc = r->l->ppc_host;
+
+	if (ppc == NULL || ppc->route_mixed_mode_68k == NULL)
+		return;
+	r->mm68k = (struct cfm_mm68k_ops){
+		.ctx = r, .new_descriptor = mm68k_new_descriptor, .is_68k = mm68k_is_68k, .note_powerpc = mm68k_note_powerpc, .call = mm68k_call,
+		.is_68k_task = mm68k_is_68k_task, .call_code = mm68k_call, .call_direct = mm68k_call_direct,
+		.new_powerpc_descriptor = mm68k_new_powerpc_descriptor,
+	};
+	ppc->route_mixed_mode_68k(&r->mm68k);
+	r->mm68k_routed = 1;
+}
+
+static void unroute_mixed_mode(struct run *r)
+{
+	if (r->mm68k_routed)
+		r->l->ppc_host->route_mixed_mode_68k(NULL);
+	r->mm68k_routed = 0;
+}
+
 /* The traps that the engine serves itself (libdarling-m68k): the three SANE packages, FP68K (_Pack4), Elems68K (_Pack5) and DecStr68K
    (_Pack7), and the stub that a SANE halt handler returns to, which the engine reaches only through the halt frame it builds: the stub
    of exception vector 0, the initial stack pointer of a reset, which an application never takes. A package call that the engine does
@@ -2148,6 +2418,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call68k_irq = run_call68k_irq;
 	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
+	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
@@ -2156,6 +2427,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
 	classic_callable_begin(&l->env);
+	route_mixed_mode(&r);
 	engine_lock(&r);
 	if (l->kind == CLASSIC_KIND_CFM68K) {
 		status = run_cfm_app(&r);
@@ -2172,6 +2444,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	r.ended = 1;
 	print_unserved(&r);
 	engine_unlock(&r);
+	unroute_mixed_mode(&r);
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
 	pthread_mutex_lock(&states_lock);  /* a thread that ends from now on frees its state; the idle ones go now */
 	live_run = NULL;
@@ -2186,6 +2459,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call68k_irq = NULL;
 	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
+	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
@@ -2198,6 +2472,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	m68k_destroy(r.ctx);
 	if (r.cfm_ready)
 		classic_cfm_destroy(&r.cfm);
+	if (r.ppc_upp_ready)
+		cfm_upp_destroy(&r.ppc_upp);
 	classic_mm_pool_free(&r.descriptors);
 	return status;
 }

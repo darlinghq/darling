@@ -132,6 +132,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 /* Scrolls the innermost scroll view at or above view that can move in the
  * event's direction. */
+FOUNDATION_EXPORT void _UIKitScrollContentByKey(UIWindow *window, UIKeyboardHIDUsage usage) __attribute__((visibility("hidden")));
 FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollEvent *event) __attribute__((visibility("hidden")));
 /* A transition's coordinator and the context handed to animators
  * (UITransitionCoordinator.m). */

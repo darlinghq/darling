@@ -17,6 +17,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string>
 #include <vector>
 
+// i386 and ppc code reaches the client, a host library, through a bridge: it cannot use the
+// server's buffers, which lie above 4 GiB, and registers no callbacks, which would run on
+// threads of the host library.
+#if defined(__i386__) || defined(__ppc__)
+#define DARLING_PW_BRIDGED 1
+#else
+#define DARLING_PW_BRIDGED 0
+#endif
+
 // The stream objects of this backend live outside the range used for audio
 // objects. Their low 16 bits are the ID of the device that owns the stream.
 static const AudioObjectID kPWStreamObjectBase = 0x44570000u;
@@ -35,6 +44,7 @@ struct PWDeviceInfo
 	uint32_t nodeId = 0; // PipeWire global id, used as a stream target
 	std::string name;   // node description, for kAudioDevicePropertyDeviceNameCFString
 	std::string uid;    // opaque, stable for the lifetime of the process
+	std::string nodeName; // node.name, which the default.* metadata of the server uses
 	bool input = false;
 	bool isDefault = false;
 	uint32_t channels = 2;
@@ -47,6 +57,9 @@ struct PWDeviceInfo
 // The functions of this header may be called from any thread.
 bool PWRefreshAudioDevices();
 std::vector<PWDeviceInfo> PWAudioDevices();
+// Drops the known devices, when the server is gone. There is no default device until it is
+// listed again.
+void PWForgetAudioDevices();
 // Looks up a server device. The role object IDs also resolve, to the current
 // default of that direction.
 bool PWDeviceInfoForID(AudioObjectID deviceID, PWDeviceInfo& out);

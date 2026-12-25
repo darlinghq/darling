@@ -256,6 +256,17 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	}
 }
 
+- (BOOL)hostWindow:(UIMHHostWindow *)host performKeyCommand:(UIMHKeyEvent *)keyEvent
+{
+	UIWindow *window = _keyWindow ?: [self _frontWindow];
+	if (window == nil)
+		return NO;
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
+		responder = window;
+	return _UIKitPerformKeyCommand(window, responder, keyEvent);
+}
+
 - (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
 {
 	UIWindow *window = _keyWindow ?: [self _frontWindow];
@@ -281,11 +292,27 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	                                                modifierFlags:flags buttonMask:0];
 	[event _setPresses:[NSSet setWithObject:press]];
 	[[UIApplication sharedApplication] sendEvent:event];
+	/* Text input takes the paging keys itself. */
+	if ([keyEvent down] && (flags & ~UIKeyModifierNumericPad) == 0 && ![responder conformsToProtocol:@protocol(UIKeyInput)])
+		_UIKitScrollContentByKey(window, usage);
 }
 
 - (BOOL)hostWindowAcceptsTextInput:(UIMHHostWindow *)window
 {
 	return [_UIKitCurrentFirstResponder() conformsToProtocol:@protocol(UIKeyInput)];
+}
+
+- (CGRect)hostWindowCaretRect:(UIMHHostWindow *)window
+{
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (![responder conformsToProtocol:@protocol(UITextInput)])
+		return CGRectZero;
+	id<UITextInput> input = (id<UITextInput>)responder;
+	UITextRange *selected = [input selectedTextRange];
+	UIView *view = [responder isKindOfClass:[UIView class]] ? (UIView *)responder : nil;
+	if (selected == nil || view == nil)
+		return CGRectZero;
+	return [view convertRect:[input caretRectForPosition:[selected start]] toView:nil];
 }
 
 - (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text

@@ -2,7 +2,8 @@
 //
 // WKWebView in a 32-bit Intel process through the WebKit runner: a local page is loaded with
 // loadFileURL:allowingReadAccessToURL:, the navigation delegate hears that it finished, the view shows it, and
-// evaluateJavaScript:completionHandler: returns the script's values. Uses only WKWebView's public API.
+// evaluateJavaScript:completionHandler: returns the script's values. Then a data: URL and a string given to
+// loadHTMLString:baseURL: are loaded and shown. Uses only WKWebView's public API.
 //
 // Needs the installed runner and a display. Prints a line per check and "PASS, 0 failures" at the end.
 #import <AppKit/AppKit.h>
@@ -58,6 +59,13 @@ static BOOL spinUntil(BOOL (^done)(void), double seconds)
 		spin(0.05);
 	}
 	return done();
+}
+
+// The title is a property to observe: it can change after the navigation finished (on macOS 26.7.3 it is not
+// yet set in -webView:didFinishNavigation:).
+static BOOL waitForTitle(WKWebView *webView, NSString *title)
+{
+	return spinUntil(^BOOL { return [webView.title isEqualToString:title]; }, 20);
 }
 
 // The result of a script, or nil (and *error) when it fails; waits for the completion handler.
@@ -127,8 +135,8 @@ int main(void)
 		CHECK([webView loadFileURL:url allowingReadAccessToURL:[url URLByDeletingLastPathComponent]] != nil);
 		CHECK(spinUntil(^BOOL { return delegate->finished > 0 || delegate->failed > 0; }, 60));
 		CHECK(delegate->finished == 1 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, @"Modern"));
 		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
-		CHECK([webView.title isEqualToString:@"Modern"]);
 		CHECK(!webView.loading);
 
 		NSError *error = nil;
@@ -145,6 +153,25 @@ int main(void)
 
 		BOOL shown = spinUntil(^BOOL { return centreIs(webView, 0, 128, 255); }, 20);
 		CHECK(shown);
+
+		// a data: URL (RFC 2397), with its MIME type and charset
+		NSURL *data = [NSURL URLWithString:@"data:text/html;charset=utf-8,"
+			"%3Ctitle%3Ed%C3%A1ta%3C%2Ftitle%3E%3Cbody%20style%3D%22background%3Argb(255%2C128%2C0)%22%3E"];
+		CHECK([webView loadRequest:[NSURLRequest requestWithURL:data]] != nil);
+		CHECK(spinUntil(^BOOL { return delegate->finished > 1 || delegate->failed > 0; }, 60));
+		CHECK(delegate->finished == 2 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, [NSString stringWithUTF8String:"d\xc3\xa1ta"]));
+		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
+		CHECK([[[webView URL] scheme] isEqualToString:@"data"]);
+		CHECK(spinUntil(^BOOL { return centreIs(webView, 255, 128, 0); }, 20));
+
+		CHECK([webView loadHTMLString:@"<title>String</title><body style='background:rgb(0,160,0)'>"
+			baseURL:nil] != nil);
+		CHECK(spinUntil(^BOOL { return delegate->finished > 2 || delegate->failed > 0; }, 60));
+		CHECK(delegate->finished == 3 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, @"String"));
+		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
+		CHECK(spinUntil(^BOOL { return centreIs(webView, 0, 160, 0); }, 20));
 
 		[window close];
 		[webView release];

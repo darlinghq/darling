@@ -27,6 +27,7 @@
 #import <UIKit/UIKey.h>
 #import <UIKit/UIPress.h>
 #import <UIKit/UIPressesEvent.h>
+#import <UIKit/NSDataAsset.h>
 #import <UIKit/NSText.h>
 #import <UIKit/UIApplication.h>
 #import <UIKit/UIApplicationDelegate.h>
@@ -118,6 +119,9 @@
 #import <UIKit/UIImagePickerController.h>
 #import <UIKit/UIPickerControllers.h>
 #import <UIKit/UISearchController.h>
+#import <UIKit/UISearchDisplayController.h>
+#import <UIKit/UIViewControllerTransition.h>
+#import <UIKit/UIUpdateLink.h>
 #import <UIKit/UISystemControllers.h>
 #import <UIKit/UIDocumentAdditions.h>
 #import <UIKit/UIDocumentBrowserAction.h>

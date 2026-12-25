@@ -159,6 +159,20 @@ static NSString *const UIStoryboardReferencedIdentifierKey = @"UIReferencedContr
 
 #pragma mark - Segues
 
+@implementation UIStoryboardPopoverSegue {
+	UIPopoverController *_popoverController;
+}
+
+/* The popover that shows the destination. */
+- (UIPopoverController *)popoverController
+{
+	if (_popoverController == nil)
+		_popoverController = [[UIPopoverController alloc] initWithContentViewController:[self destinationViewController]];
+	return _popoverController;
+}
+
+@end
+
 @implementation UIStoryboardSegue {
 	NSString *_identifier;
 	UIViewController *_source;

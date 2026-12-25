@@ -49,6 +49,7 @@ extern const struct emu_hl_library emu_hl_lib_wayland_egl;
 extern const struct emu_hl_library emu_hl_lib_xkbcommon;
 extern const struct emu_hl_library emu_hl_lib_pulse;
 extern const struct emu_hl_library emu_hl_lib_pipewire;
+extern const struct emu_hl_library emu_hl_lib_pwclient;
 extern const struct emu_hl_library emu_hl_lib_ffmpeg;
 extern const struct emu_hl_library emu_hl_lib_heif;
 extern const struct emu_hl_library emu_hl_lib_ffmpeg_7;
@@ -81,6 +82,7 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_xkbcommon,
 	&emu_hl_lib_pulse,
 	&emu_hl_lib_pipewire,
+	&emu_hl_lib_pwclient,
 	&emu_hl_lib_ffmpeg,
 	&emu_hl_lib_ffmpeg_7,
 	&emu_hl_lib_ffmpeg_6,

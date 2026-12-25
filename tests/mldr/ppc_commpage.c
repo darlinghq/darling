@@ -62,7 +62,7 @@ int main(void)
 	const uint8_t* page = (const uint8_t*)(uintptr_t)address;
 
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
-	check(be16(page + 0x1e) == 3, "version 3");
+	check(be16(page + 0x1e) == 4, "version 4");
 	long host_page_size = sysconf(_SC_PAGESIZE);
 	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
 	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
@@ -80,10 +80,11 @@ int main(void)
 		"the capabilities word is exactly as built");
 	check(page[0x24] == 0 && page[0x25] == 0, "no AltiVec, not 64-bit");
 	check(be16(page + 0x26) == 32, "cache line size");
+	check(be32(page + 0x2c) == 40, "a time base tick is 40 ns");
 	int unused_zero = 1;
 	for (int i = 0x29; i < 0x40; i++)
-		unused_zero &= page[i] == 0;
-	check(unused_zero, "0x029-0x03f are unused");
+		unused_zero &= (i >= 0x2c && i < 0x30) || page[i] == 0;
+	check(unused_zero, "0x029-0x02b and 0x030-0x03f are unused");
 
 	double d;
 	uint64_t bits = be64(page + 0x40);
