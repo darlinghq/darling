@@ -48,6 +48,7 @@ struct cfm_native {
 	cfm_native_fn tb_fn[CFM_TOOLBOX_CARBON_COUNT];  /* the Carbon routines of cfm_toolbox_carbon_names, in its order */
 	uint8_t *block;      /* one page of guest memory: the Zone record, CurApName and the scratch of the Carbon calls */
 	uint32_t block_at;   /* its guest address */
+	int16_t (*set_gestalt)(uint32_t selector, int32_t value);  /* SetGestaltValue, found at init (the pointer cfm_gestalt_install uses) */
 	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
 	struct cfm_callable callable;  /* the converter that CarbonCore's hook calls (cfm_callable.h) */

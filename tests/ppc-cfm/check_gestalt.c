@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Gestalt answers of a classic program (cfm_gestalt.c): the selectors and values that ssheven needs, and the way a system
-   that answers a selector itself, or refuses one, is told apart. */
+/* The Gestalt answers of a classic program (cfm_gestalt.c): the selectors and values that ssheven needs, and a refusal of the system. */
 #include <string.h>
 
 #include "cfm_gestalt.h"
 #include "cfm_test.h"
+#include "fixture.h"
+#include "fixture_carbonlib.h"
 
 enum { NO_ERR = 0, DUP_SELECTOR_ERR = -5552, PARAM_ERR = -50 };
 
@@ -35,6 +36,47 @@ static int32_t value_of(uint32_t selector, int *found)
 	return 0;
 }
 
+/* Whether the container in buf imports CarbonLib: only the loader is parsed, nothing is prepared */
+static int carbon(const uint8_t *buf, size_t len)
+{
+	struct pef_container c;
+	struct pef_loader l;
+
+	if (pef_open(buf, len, &c) != PEF_OK || pef_loader_open(&c, &l) != PEF_OK) {
+		CHECK("the fixture parses", 0);
+		return -1;
+	}
+	return cfm_gestalt_imports_carbon(&l);
+}
+
+static void test_imports_carbon(void)
+{
+	uint8_t b[FX_MAX];
+	size_t len;
+
+	len = fx_carbonlib(b);
+	CHECK("the CarbonLib fixture imports CarbonLib", len != 0 && carbon(b, len) == 1);
+	len = fx_hello(b, "StdCLib", "write", 0);
+	CHECK("an application of StdCLib does not", len != 0 && carbon(b, len) == 0);
+	len = fx_hello(b, "InterfaceLib", "w", 0);
+	CHECK("nor one of InterfaceLib", len != 0 && carbon(b, len) == 0);
+	len = fx_hello(b, "CarbonLib", "write", FX_LIB_WEAK);
+	CHECK("a weak CarbonLib import counts", len != 0 && carbon(b, len) == 1);
+	{
+		static const uint32_t blr[1] = { 0x4E800020 };
+		static const char *const names[2] = { "a", "b" };
+		uint8_t *data, *table, t[24];
+
+		/* CarbonLib then StdCLib, their two table entries swapped: CarbonLib is the second library, StdCLib the first */
+		len = fx_import_app_from(b, sizeof b, "CarbonLib", blr, 1, 16, names, 2, &data);
+		table = b + FX_CODE_AT + 8 + 16 + FX_LIB_TABLE;  /* the loader follows 8 bytes of code and 16 of data */
+		memcpy(t, table, 24); memcpy(table, table + 24, 24); memcpy(table + 24, t, 24);
+		CHECK("CarbonLib as the second library is found", len != 0 && carbon(b, len) == 1);
+	}
+	len = fx_hello(b, "CarbonLibX", "w", 0);
+	CHECK("the name is matched exactly", len != 0 && carbon(b, len) == 0);
+}
+
 int main(void)
 {
 	size_t count;
@@ -56,13 +98,14 @@ int main(void)
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = DUP_SELECTOR_ERR;
 	installed = 0;
-	CHECK("a selector the system answers itself is not an error", cfm_gestalt_install(record_install) == 0 && installed == 3);
+	CHECK("an installer that refuses with -5552 (NewGestaltValue style) is counted", cfm_gestalt_install(record_install) == 1 && installed == 3);
 
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = PARAM_ERR;
 	installed = 0;
 	CHECK("another error is counted", cfm_gestalt_install(record_install) == 1 && installed == 3);
 
+	test_imports_carbon();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

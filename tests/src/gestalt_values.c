@@ -48,6 +48,13 @@ int main(void)
 	CHECK(DeleteGestaltValue('rl13') == noErr && Gestalt('rl13', &v) == gestaltUndefSelectorErr);
 	CHECK(DeleteGestaltValue('rl12') == noErr);
 
+// a selector the system answers itself: SetGestaltValue overrides it, NewGestaltValue refuses, Delete gives the system's answer back
+	SInt32 v0 = -1;
+	CHECK(Gestalt('sysv', &v0) == noErr);
+	CHECK(SetGestaltValue('sysv', 0x0810) == noErr && Gestalt('sysv', &v) == noErr && v == 0x0810);
+	CHECK(NewGestaltValue('sysv', 1) == gestaltDupSelectorErr);
+	CHECK(DeleteGestaltValue('sysv') == noErr && Gestalt('sysv', &v) == noErr && v == v0);
+
 		printf(g_failures ? "FAILED %d checks\n" : "PASS gestalt_values\n", g_failures);
 	return g_failures != 0;
 }
