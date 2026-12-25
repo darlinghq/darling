@@ -1,0 +1,62 @@
+THIRD-PARTY NOTICES FOR DARLING ON MACOS (APSL-2.0, MIT, BSD, GPL-2.0+)
+
+Each notice below accompanies binary or source distributions of Darling's
+macOS-host components and applies according to the linkage boundary stated.
+
+1. Ported guest dynamic linker (`dyld-port`, standalone `$OUT/dyld` executable)
+   Separate freestanding Mach-O dynamic linker (0 external dylib dependencies;
+   not statically linked into any GPL-3.0 executable or dylib).
+   - `darlinghq/darling-dyld` (`94acd89299a124d630e202bb9b9d7e0c204d5306`,
+     derived from Apple `dyld-852.2`), plus `dyld-port/patches/` and
+     `dyld-port/{rt,shim,shim-sdk}/`:
+     Licensed under the Apple Public Source License Version 2.0 (APSL-2.0).
+     See verbatim APSL-2.0 text in `darling-dyld/APPLE_LICENSE` and written
+     source offer in `src/startup/mldr/macos/SOURCE-OFFER.md`.
+   - `darlinghq/darling-libplatform` (`d5342b321359e4f4a45aa6415b626e807419201f`):
+     `src/simple/{string_io,getenv}.c` under APSL-2.0; headers under Apache-2.0.
+   - `darlinghq/darling-libcxx` (`df392543c42c6eb9e149331d1ed4c767f685d14e`),
+     `darlinghq/darling-libcxxabi` (`8c786fcaf0847348bb81ae78cc9aae586a202710`),
+     `darlinghq/darling-libunwind` (`dc0d2ed79370de632b6ef56e3719dc2b355dadf8`)
+     (LLVM 19.1.7): Apache License 2.0 with LLVM Exception (`LICENSE.TXT`).
+
+2. Private `libSystem.B.dylib` (`src/startup/mldr/macos/libsystem/`, GPL-3.0-only)
+   Separate dynamic library (0 APSL-2.0 objects).
+   - `musl` libc v1.2.5 (`https://git.musl-libc.org/git/musl`, commit
+     `0784374d561435f7c787a555aeab8ede699ed298`): MIT License,
+     Copyright (c) 2005-2020 Rich Felker, et al.; `src/stdlib/qsort.c`
+     Copyright (C) 2011 Valentin Ochs (MIT-style).
+
+3. x86_64 / i386 emulator host (`fex_host`, GPL-3.0-or-later)
+   Separate executable (0 APSL-2.0 objects; bundled `cephes` excluded).
+   - `Zagrios/FEX` (`https://github.com/Zagrios/FEX.git`, commit
+     `ea5cd565957966dd12e8404cd955861b459e332f`): MIT License,
+     Copyright (c) 2019 Ryan Houdek.
+   - `unordered_dense`: MIT License, Copyright (c) 2022 Martin Leitner-Ankerl.
+   - `xxHash`: BSD-2-Clause License, Copyright (c) 2012-2021 Yann Collet.
+   - `fmt`: MIT License, Copyright (c) 2012-present Victor Zverovich & contributors.
+   - `range-v3` (header-only, unused under `FEX_DARWIN_CORE_ONLY`): Boost-1.0 /
+     UIUC / MIT / SGI notices.
+   - `tiny-json` (`libtiny-json.a`, unreferenced): MIT, Copyright (c) 2018 Rafa Garcia.
+   - `Berkeley SoftFloat` Release 3e: BSD-3-Clause, Copyright 2011-2018 The
+     Regents of the University of California (`LICENSES/SoftFloat-3e-COPYING.txt`).
+   - `FreeBSD msun` (`release/14.2.0`, `c8918d6c7412fce87922e9bd7e4f5c7d7ca96eb7`):
+     BSD-2-Clause / SunPro permissive (`LICENSES/FreeBSD-msun-LICENSE.txt`).
+
+4. PowerPC and 68k emulator hosts (`ppc_host`/`ppcg_host` GPL-3.0, `m68k_host` GPL-3.0-only)
+   - `darlinghq/darling-dolphin-ppc` (`2abecd8f1c760292f37faed921a5844cd79efb1f`):
+     GPL-2.0-or-later (plus `dolphin-ppc-darwin.patch`).
+   - `darlinghq/darling-moira` (`e9180ba7fca147a6a47c7dd3f58640eeef3e9b0a`, from
+     `dirkwhoffmann/Moira`): MIT License, Copyright (c) 2019-2026 Dirk W. Hoffmann.
+
+5. Separate build/test-time cross toolchain (not linked into Darling binaries)
+   - `darlinghq/cctools-port` (`538a29944ca9140a32806fb7108aae1fe67b9f34`): APSL-2.0.
+   - `GCC 16.2.0` (`powerpc-apple-darwin8-gcc`): GPL-3.0-or-later + GCC Runtime
+     Library Exception 3.1.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of the MIT-licensed components listed above, to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, subject to
+including their copyright notices and the warranty disclaimer of the MIT
+License ("AS IS", WITHOUT WARRANTY OF ANY KIND). Full licence texts appear in
+`THIRD-PARTY-NOTICES.md` and `src/startup/mldr/emu/fex/macos/LICENSES/`.
