@@ -577,6 +577,7 @@ if (COMPONENT_system)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "system")
 
 	darling_add_unit(libiconv external/libiconv)
+	add_subdirectory(libcmph)
 	darling_add_unit(bzip2 external/bzip2)
 	# unar and lsar and the private XADMaster framework (needs Foundation, zlib, bzip2 and libiconv)
 	darling_add_unit(unar external/unar)
