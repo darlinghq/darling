@@ -62,6 +62,11 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
+    # SUBREPO_SUBMODULE_BASE, when set, maps the owner's URLs itself in the next step; do not add per-repo rules over it.
+    - name: Point missing fork submodules at upstream
+      if: vars.SUBREPO_SUBMODULE_BASE == ''
+      uses: ./.github/actions/fork-submodule-urls
+
     # SUBREPO_SUBMODULE_BASE is for repositories whose submodule repositories do not all
     # exist next to them, such as a fork: it maps this owner's URLs to another owner's.
     - name: Checkout submodules
