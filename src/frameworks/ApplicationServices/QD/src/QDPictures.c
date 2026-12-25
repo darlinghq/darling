@@ -596,7 +596,8 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				skip(&r, n);
 				if (r.bad) break;
 				if (gStats) QDPictStatsComment(gStats, kind);
-				Handle h = NewHandle((Size) n);
+				// the comment's data goes to the program's comment procedure, which reads it
+				Handle h = _RecordNewMMHandle(n);
 				if (!h) return cNoMemErr;
 				if (n) memcpy(*h, bytes, n);
 				if (procs && procs->commentProc) procs->commentProc(kind, (short) n, h);

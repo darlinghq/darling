@@ -13,6 +13,7 @@
 #include "QDLines.h"
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <elfcalls.h>
 #include <stdint.h>
 #include <sys/mman.h>
@@ -1770,7 +1771,7 @@ CTabHandle QDCopyColorTable(CTabHandle source)
 	if (!source || !*source)
 		return NULL;
 	size_t size = colorTableBytes(source);
-	CTabHandle copy = (CTabHandle) NewHandle((long) size);
+	CTabHandle copy = (CTabHandle) _RecordNewMMHandle(size);
 	if (copy)
 		memcpy(*copy, *source, size);
 	return copy;

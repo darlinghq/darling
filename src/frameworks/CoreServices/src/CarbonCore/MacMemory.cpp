@@ -887,7 +887,7 @@ OSErr HandToHand(Handle* h)
 		*h = empty;
 		return setMemErr(noErr);
 	}
-	long size = GetPtrSize(*src);
+	long size = GetHandleSize(src);
 	Handle newHandle = NewHandle(size);
 	if (!newHandle)
 		return g_memErr;
@@ -907,8 +907,8 @@ OSErr HandAndHand(Handle h1, Handle h2)
 		return setMemErr(noErr);
 	if (!*h2)
 		return setMemErr(nilHandleErr);
-	long origSize = GetPtrSize(*h2);
-	long addSize = GetPtrSize(*h1);
+	long origSize = GetHandleSize(h2);
+	long addSize = GetHandleSize(h1);
 
 	SetHandleSize(h2, origSize + addSize);
 	if (g_memErr != noErr)
@@ -927,7 +927,7 @@ OSErr PtrAndHand(const void* ptr1, Handle hand2, long size)
 	if (!*hand2)
 		return setMemErr(nilHandleErr);
 
-	long origSize = GetPtrSize(*hand2);
+	long origSize = GetHandleSize(hand2);
 	SetHandleSize(hand2, origSize + size);
 	if (g_memErr != noErr)
 		return g_memErr;
