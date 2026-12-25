@@ -106,6 +106,6 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 
 /* For a PEF application: whether it gets the classic screen, and the screen if it does (classic_screen.h). Its resource file is the
    current one. Nonzero when the screen was started. */
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host);
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon);
 
 #endif
