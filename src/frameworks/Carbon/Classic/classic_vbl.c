@@ -133,16 +133,40 @@ static void run_slot_interrupts(void)
 	}
 }
 
+int64_t classic_vbl_next(int64_t due, int64_t now)
+{
+	due += TICK_NS;
+	if (due < now)
+		due += (now - due + TICK_NS - 1) / TICK_NS * TICK_NS;
+	return due;
+}
+
+static int64_t now_ns(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
 static void *tick_thread(void *arg)
 {
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
-	const struct timespec tick = { 0, TICK_NS };
+	int64_t due = now_ns();
 
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	while (timer_on) {
+		int64_t now = now_ns(), wait;
+
+		due = classic_vbl_next(due, now);
+		wait = due - now;
 		pthread_mutex_unlock(&lock);
-		nanosleep(&tick, NULL);
+		if (wait > 0) {
+			const struct timespec ts = { (time_t)(wait / 1000000000), (long)(wait % 1000000000) };
+
+			nanosleep(&ts, NULL);
+		}
 		pthread_mutex_lock(&lock);
 		if (timer_on && tb_timer)
 			classic_tb_vbl_tick(classic_tb_process(), &env, run_task, (void *)vbl_env);
