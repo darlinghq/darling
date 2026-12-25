@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Async-signal-safe ARM64 memory instruction emulator for mixed 4K/16K host pages under gmem strict mode.
+#ifndef MACMLDR_FEX_MEM_EMU_H
+#define MACMLDR_FEX_MEM_EMU_H
+
+#include <cstdint>
+#include <cstring>
+#include <mach/arm/_structs.h>
+
+extern "C" {
+#include "gmem.h"
+}
+
+enum class EmuResult { kNotDecoded, kDenied, kEmulated };
+
+namespace fex_mem_emu {
+
+inline uint64_t gpr_read(const __darwin_arm_thread_state64* ss, unsigned r, bool r31_is_sp) {
+  if (r == 31) return r31_is_sp ? ss->__sp : 0ULL;
+  return reinterpret_cast<const uint64_t*>(&ss->__x[0])[r];
+}
+
+inline void gpr_write(__darwin_arm_thread_state64* ss, unsigned r, uint64_t v) {
+  if (r < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[r] = v;
+}
+
+inline int64_t sext(uint64_t v, unsigned bits) {
+  return static_cast<int64_t>(v << (64 - bits)) >> (64 - bits);
+}
+
+inline uint64_t size_mask(unsigned sz) { return sz == 8 ? ~0ULL : (1ULL << (sz * 8)) - 1ULL; }
+
+inline uint64_t sign_extend_load(uint64_t v, unsigned sz, bool to64) {
+  uint64_t s = static_cast<uint64_t>(sext(v, sz * 8));
+  return to64 ? s : static_cast<uint64_t>(static_cast<uint32_t>(s));
+}
+
+inline void simd_read(const __darwin_arm_neon_state64* ns, unsigned rt, void* out, unsigned sz) {
+  std::memcpy(out, &ns->__v[rt], sz);
+}
+
+inline void simd_write(__darwin_arm_neon_state64* ns, unsigned rt, const void* in, unsigned sz) {
+  __uint128_t z = 0;
+  std::memcpy(&z, in, sz);
+  ns->__v[rt] = z;
+}
+
+struct StrictSync {
+  uint64_t ea;
+  unsigned sz;
+  bool ok;
+  StrictSync(uint64_t e, unsigned s) : ea(e), sz(s), ok(gmem_host_sync(e, s, 1) == 0) {
+    if (!ok) (void)gmem_host_sync(e, s, 0);
+  }
+  ~StrictSync() {
+    if (ok) (void)gmem_host_sync(ea, sz, 0);
+  }
+};
+
+// Checks 4K permissions before lifting host protection; leaves memory untouched on denial.
+inline bool guarded_read(uint64_t ea, unsigned sz, void* out) {
+  if (gmem_check(ea, sz, GMEM_PROT_READ) != 0) return false;
+  StrictSync sync(ea, sz);
+  if (!sync.ok) return false;
+  std::memcpy(out, reinterpret_cast<const void*>(ea), sz);
+  return true;
+}
+
+inline bool guarded_write(uint64_t ea, unsigned sz, const void* in) {
+  if (gmem_check(ea, sz, GMEM_PROT_WRITE) != 0) return false;
+  StrictSync sync(ea, sz);
+  if (!sync.ok) return false;
+  std::memcpy(reinterpret_cast<void*>(ea), in, sz);
+  return true;
+}
+
+inline EmuResult do_single_mem(uint64_t ea, unsigned size, bool V, unsigned opc, unsigned rt, unsigned rn,
+                              bool do_wb, uint64_t wb_val, __darwin_arm_thread_state64* ss,
+                              __darwin_arm_neon_state64* ns) {
+  if (V) {
+    if (size != 0 && (opc & 2)) return EmuResult::kNotDecoded;
+    const unsigned sz = 1u << ((size == 0 && (opc & 2)) ? 4u : size);
+    const bool is_load = (opc & 1) != 0;
+    uint8_t buf[16] = {};
+    if (is_load) {
+      if (!guarded_read(ea, sz, buf)) return EmuResult::kDenied;
+      simd_write(ns, rt, buf, sz);
+    } else {
+      simd_read(ns, rt, buf, sz);
+      if (!guarded_write(ea, sz, buf)) return EmuResult::kDenied;
+    }
+    if (do_wb) {
+      if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb_val;
+      else ss->__sp = wb_val;
+    }
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  if (size == 3 && opc >= 2) return EmuResult::kNotDecoded;
+  if (size == 2 && opc == 3) return EmuResult::kNotDecoded; // PRFM handled by caller (no writeback)
+  const unsigned sz = 1u << size;
+  if (opc == 0) {
+    uint64_t v = gpr_read(ss, rt, false);
+    if (!guarded_write(ea, sz, &v)) return EmuResult::kDenied;
+  } else {
+    uint64_t v = 0;
+    if (!guarded_read(ea, sz, &v)) return EmuResult::kDenied;
+    if (opc == 2 || opc == 3) v = sign_extend_load(v, sz, opc == 2);
+    gpr_write(ss, rt, v);
+  }
+  if (do_wb) {
+    if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb_val;
+    else ss->__sp = wb_val;
+  }
+  ss->__pc += 4;
+  return EmuResult::kEmulated;
+}
+
+inline EmuResult try_single(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+  const unsigned size = (insn >> 30) & 3u, V = (insn >> 26) & 1u, opc = (insn >> 22) & 3u;
+  const unsigned rn = (insn >> 5) & 31u, rt = insn & 31u;
+  const uint64_t base = gpr_read(ss, rn, true);
+  const unsigned scale = (V && size == 0 && (opc & 2)) ? 4u : size;
+
+  if ((insn & 0x3B000000u) == 0x39000000u) { // unsigned immediate
+    if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFM
+    const uint64_t off = static_cast<uint64_t>((insn >> 10) & 0xFFFu) << scale;
+    return do_single_mem(base + off, size, V, opc, rt, rn, false, 0, ss, ns);
+  }
+  if ((insn & 0x3B200C00u) == 0x38000000u) { // LDUR/STUR unscaled
+    if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFUM
+    const int64_t off = sext((insn >> 12) & 0x1FFu, 9);
+    return do_single_mem(base + static_cast<uint64_t>(off), size, V, opc, rt, rn, false, 0, ss, ns);
+  }
+  if ((insn & 0x3B200400u) == 0x38000400u) { // post-index (0x400) or pre-index (0xC00)
+    const int64_t off = sext((insn >> 12) & 0x1FFu, 9);
+    const bool pre = (insn & 0x800u) != 0;
+    const uint64_t wb = base + static_cast<uint64_t>(off);
+    return do_single_mem(pre ? wb : base, size, V, opc, rt, rn, true, wb, ss, ns);
+  }
+  if ((insn & 0x3B200C00u) == 0x38200800u) { // register offset
+    if (!V && size == 2 && opc == 3) { ss->__pc += 4; return EmuResult::kEmulated; } // PRFM reg
+    const unsigned rm = (insn >> 16) & 31u, opt = (insn >> 13) & 7u, s = (insn >> 12) & 1u;
+    uint64_t off = gpr_read(ss, rm, false);
+    if (opt == 2) off = static_cast<uint32_t>(off);
+    else if (opt == 6) off = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(off)));
+    else if (opt != 3 && opt != 7) return EmuResult::kNotDecoded;
+    if (s) off <<= scale;
+    return do_single_mem(base + off, size, V, opc, rt, rn, false, 0, ss, ns);
+  }
+  return EmuResult::kNotDecoded;
+}
+
+inline EmuResult try_pair(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+  if ((insn & 0x3A000000u) != 0x28000000u) return EmuResult::kNotDecoded;
+  const unsigned opc = (insn >> 30) & 3u, V = (insn >> 26) & 1u;
+  const unsigned mode = (insn >> 23) & 3u, L = (insn >> 22) & 1u;
+  if (opc == 3 || (!V && opc == 1 && (L == 0 || mode == 0))) return EmuResult::kNotDecoded;
+  const unsigned esz = V ? (4u << opc) : (opc == 2 ? 8u : 4u);
+  const int64_t off = sext((insn >> 15) & 0x7Fu, 7) * static_cast<int64_t>(esz);
+  const unsigned rt2 = (insn >> 10) & 31u, rn = (insn >> 5) & 31u, rt = insn & 31u;
+  const uint64_t base = gpr_read(ss, rn, true);
+  const bool pre_or_off = (mode != 1);
+  const bool do_wb = (mode == 1 || mode == 3);
+  const uint64_t wb = base + static_cast<uint64_t>(off);
+  const uint64_t ea = pre_or_off ? wb : base;
+
+  uint8_t buf[32] = {};
+  if (L) {
+    if (!guarded_read(ea, 2 * esz, buf)) return EmuResult::kDenied;
+    if (V) {
+      simd_write(ns, rt, buf, esz);
+      simd_write(ns, rt2, buf + esz, esz);
+    } else {
+      uint64_t v0 = 0, v1 = 0;
+      std::memcpy(&v0, buf, esz);
+      std::memcpy(&v1, buf + esz, esz);
+      if (opc == 1) { v0 = sign_extend_load(v0, 4, true); v1 = sign_extend_load(v1, 4, true); }
+      gpr_write(ss, rt, v0);
+      gpr_write(ss, rt2, v1);
+    }
+  } else {
+    if (V) {
+      simd_read(ns, rt, buf, esz);
+      simd_read(ns, rt2, buf + esz, esz);
+    } else {
+      uint64_t v0 = gpr_read(ss, rt, false), v1 = gpr_read(ss, rt2, false);
+      std::memcpy(buf, &v0, esz);
+      std::memcpy(buf + esz, &v1, esz);
+    }
+    if (!guarded_write(ea, 2 * esz, buf)) return EmuResult::kDenied;
+  }
+  if (do_wb) {
+    if (rn < 31) reinterpret_cast<uint64_t*>(&ss->__x[0])[rn] = wb;
+    else ss->__sp = wb;
+  }
+  ss->__pc += 4;
+  return EmuResult::kEmulated;
+}
+
+inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* ss) {
+  const unsigned size = (insn >> 30) & 3u, rn = (insn >> 5) & 31u, rt = insn & 31u;
+  const uint64_t base = gpr_read(ss, rn, true);
+
+  // LDAR*, STLR*, LDAPR*
+  if ((insn & 0x3FFFFC00u) == 0x08DFFC00u || (insn & 0x3FFFFC00u) == 0x38BFC000u) {
+    const unsigned sz = 1u << size;
+    uint64_t v = 0;
+    if (!guarded_read(base, sz, &v)) return EmuResult::kDenied;
+    gpr_write(ss, rt, v);
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  if ((insn & 0x3FFFFC00u) == 0x089FFC00u) {
+    const unsigned sz = 1u << size;
+    uint64_t v = gpr_read(ss, rt, false);
+    if (!guarded_write(base, sz, &v)) return EmuResult::kDenied;
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  // RCPC2 LDAPUR* / STLUR*
+  if ((insn & 0x3F200C00u) == 0x19000000u) {
+    const unsigned opc = (insn >> 22) & 3u;
+    if ((size == 3 && opc >= 2) || (size == 2 && opc == 3)) return EmuResult::kNotDecoded;
+    const uint64_t ea = base + static_cast<uint64_t>(sext((insn >> 12) & 0x1FFu, 9));
+    return do_single_mem(ea, size, false, opc, rt, rn, false, 0, ss, nullptr);
+  }
+  // LSE LDADD/LDCLR/LDEOR/LDSET/SWP (FEX single-threaded guest uses byte-safe RMW)
+  if ((insn & 0x3B200C00u) == 0x38200000u) {
+    const unsigned o3 = (insn >> 15) & 1u, opc = (insn >> 12) & 7u, rs = (insn >> 16) & 31u;
+    if (!((o3 == 0 && opc <= 3) || (o3 == 1 && opc == 0))) return EmuResult::kNotDecoded;
+    const unsigned sz = 1u << size;
+    if (gmem_check(base, sz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, sz);
+    if (!sync.ok) return EmuResult::kDenied;
+    uint64_t oldv = 0, src = gpr_read(ss, rs, false) & size_mask(sz), newv = 0;
+    std::memcpy(&oldv, reinterpret_cast<const void*>(base), sz);
+    if (o3 == 1) newv = src;
+    else if (opc == 0) newv = oldv + src;
+    else if (opc == 1) newv = oldv & ~src;
+    else if (opc == 2) newv = oldv ^ src;
+    else newv = oldv | src;
+    newv &= size_mask(sz);
+    std::memcpy(reinterpret_cast<void*>(base), &newv, sz);
+    gpr_write(ss, rt, oldv);
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  // CAS*
+  if ((insn & 0x3FA07C00u) == 0x08A07C00u) {
+    const unsigned sz = 1u << size, rs = (insn >> 16) & 31u;
+    if (gmem_check(base, sz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, sz);
+    if (!sync.ok) return EmuResult::kDenied;
+    uint64_t oldv = 0, m = size_mask(sz);
+    std::memcpy(&oldv, reinterpret_cast<const void*>(base), sz);
+    if (oldv == (gpr_read(ss, rs, false) & m)) {
+      uint64_t nv = gpr_read(ss, rt, false) & m;
+      std::memcpy(reinterpret_cast<void*>(base), &nv, sz);
+    }
+    gpr_write(ss, rs, oldv);
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  // CASP*
+  if ((insn & 0xBFA07C00u) == 0x08207C00u) {
+    const unsigned esz = (insn & (1u << 30)) ? 8u : 4u, rs = (insn >> 16) & 31u;
+    if ((rs & 1u) || (rt & 1u)) return EmuResult::kNotDecoded;
+    if (gmem_check(base, 2 * esz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, 2 * esz);
+    if (!sync.ok) return EmuResult::kDenied;
+    uint64_t o0 = 0, o1 = 0, m = size_mask(esz);
+    std::memcpy(&o0, reinterpret_cast<const void*>(base), esz);
+    std::memcpy(&o1, reinterpret_cast<const void*>(base + esz), esz);
+    if (o0 == (gpr_read(ss, rs, false) & m) && o1 == (gpr_read(ss, rs + 1, false) & m)) {
+      uint64_t n0 = gpr_read(ss, rt, false) & m, n1 = gpr_read(ss, rt + 1, false) & m;
+      std::memcpy(reinterpret_cast<void*>(base), &n0, esz);
+      std::memcpy(reinterpret_cast<void*>(base + esz), &n1, esz);
+    }
+    gpr_write(ss, rs, o0);
+    gpr_write(ss, rs + 1, o1);
+    ss->__pc += 4;
+    return EmuResult::kEmulated;
+  }
+  return EmuResult::kNotDecoded;
+}
+
+} // namespace fex_mem_emu
+
+// Dispatches a faulting JIT memory instruction on a mixed 4K host page.
+inline EmuResult emu_mixed_access(uint32_t insn, __darwin_arm_thread_state64* ss, __darwin_arm_neon_state64* ns) {
+  if (auto r = fex_mem_emu::try_single(insn, ss, ns); r != EmuResult::kNotDecoded) return r;
+  if (auto r = fex_mem_emu::try_pair(insn, ss, ns); r != EmuResult::kNotDecoded) return r;
+  return fex_mem_emu::try_atomic_and_tso(insn, ss);
+}
+
+#endif
