@@ -658,6 +658,123 @@ fail_thread:
 	return result;
 }
 
+struct default_setter
+{
+	struct pw_thread_loop* loop;
+	struct pw_registry* registry;
+	struct pw_metadata* metadata;
+	int done;
+};
+
+static void setter_global(void* data, uint32_t id, uint32_t permissions,
+	const char* type, uint32_t version, const struct spa_dict* props)
+{
+	struct default_setter* setter = data;
+	const char* name;
+
+	(void) permissions; (void) version;
+	if (!type || !props || setter->metadata || strcmp(type, PW_TYPE_INTERFACE_Metadata) != 0)
+		return;
+	name = dict_value(props, PW_KEY_METADATA_NAME);
+	if (name && strcmp(name, "default") == 0)
+		setter->metadata = pw_registry_bind(setter->registry, id, type, PW_VERSION_METADATA, 0);
+}
+
+static const struct pw_registry_events setter_registry_events = {
+	.version = PW_VERSION_REGISTRY_EVENTS,
+	.global = setter_global,
+};
+
+static void setter_done(void* data, uint32_t id, int seq)
+{
+	struct default_setter* setter = data;
+
+	(void) id; (void) seq;
+	setter->done = 1;
+	pw_thread_loop_signal(setter->loop, false);
+}
+
+static const struct pw_core_events setter_core_events = {
+	.version = PW_VERSION_CORE_EVENTS,
+	.done = setter_done,
+};
+
+/* Called with the loop locked. */
+static int setter_roundtrip(struct default_setter* setter, struct pw_core* core)
+{
+	setter->done = 0;
+	pw_core_sync(core, PW_ID_CORE, 0);
+	for (int i = 0; i < 3 && !setter->done; i++)
+		pw_thread_loop_timed_wait(setter->loop, 1);
+	return setter->done ? 0 : -ETIMEDOUT;
+}
+
+int darling_pw_set_default_audio_node(const char* name, int input)
+{
+	struct default_setter setter;
+	struct pw_context* context = NULL;
+	struct pw_core* core = NULL;
+	struct spa_hook core_listener, registry_listener;
+	char value[300];
+	size_t length = 0;
+	int result = -ECONNREFUSED;
+
+	if (!name || !name[0])
+		return -EINVAL;
+	/* The value is a JSON object: { "name": "..." }. */
+	length = (size_t) snprintf(value, sizeof(value), "{ \"name\": \"");
+	for (; *name; name++)
+	{
+		if (length + 6 >= sizeof(value))
+			return -EINVAL;
+		if (*name == '"' || *name == '\\')
+			value[length++] = '\\';
+		value[length++] = *name;
+	}
+	snprintf(value + length, sizeof(value) - length, "\" }");
+
+	ensure_pw_init();
+	memset(&setter, 0, sizeof(setter));
+	setter.loop = pw_thread_loop_new("darling-pipewire-set-default", NULL);
+	if (!setter.loop)
+		return -ENOMEM;
+	context = pw_context_new(pw_thread_loop_get_loop(setter.loop), NULL, 0);
+	if (context)
+		core = pw_context_connect(context, NULL, 0);
+	if (core)
+		setter.registry = pw_core_get_registry(core, PW_VERSION_REGISTRY, 0);
+	if (setter.registry)
+	{
+		pw_core_add_listener(core, &core_listener, &setter_core_events, &setter);
+		pw_registry_add_listener(setter.registry, &registry_listener, &setter_registry_events, &setter);
+		pw_thread_loop_lock(setter.loop);
+		if (pw_thread_loop_start(setter.loop) == 0 && setter_roundtrip(&setter, core) == 0)
+		{
+			result = -ENOENT;
+			if (setter.metadata)
+			{
+				pw_metadata_set_property(setter.metadata, PW_ID_CORE,
+					input ? "default.configured.audio.source" : "default.configured.audio.sink",
+					"Spa:String:JSON", value);
+				result = setter_roundtrip(&setter, core);
+			}
+		}
+		pw_thread_loop_unlock(setter.loop);
+		pw_thread_loop_stop(setter.loop);
+		if (setter.metadata)
+			pw_proxy_destroy((struct pw_proxy*) setter.metadata);
+		spa_hook_remove(&registry_listener);
+		spa_hook_remove(&core_listener);
+		pw_proxy_destroy((struct pw_proxy*) setter.registry);
+	}
+	if (core)
+		pw_core_disconnect(core);
+	if (context)
+		pw_context_destroy(context);
+	pw_thread_loop_destroy(setter.loop);
+	return result;
+}
+
 struct darling_pw_audio_monitor
 {
 	struct pw_thread_loop* loop;

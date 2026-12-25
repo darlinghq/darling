@@ -206,6 +206,12 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  * nodes found, or a negative errno on failure. */
 int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t max);
 
+/* Asks the session manager to make the sink (input == 0) or source with this node.name the
+ * default, by setting default.configured.audio.sink or .source in the server's "default"
+ * metadata, as pactl set-default-sink does. Returns 0, or a negative errno when no server
+ * can be reached or it has no such metadata. */
+int darling_pw_set_default_audio_node(const char* name, int input);
+
 /* Watches the server for audio sinks and sources that appear or disappear and for
  * changes of the default nodes. No callback is made: a thread of the caller waits,
  * so that nothing of the caller runs on a PipeWire thread. */
