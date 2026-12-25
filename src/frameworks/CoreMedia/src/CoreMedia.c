@@ -1004,11 +1004,6 @@ void* CMSampleBufferGetOutputDuration(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetOutputPresentationTimeStamp(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetOutputPresentationTimeStamp called");
-    return NULL;
-}
-
 void* CMSampleBufferGetOutputSampleTimingInfoArray(void) {
     if (verbose) puts("STUB: CMSampleBufferGetOutputSampleTimingInfoArray called");
     return NULL;
@@ -1034,11 +1029,6 @@ void* CMSampleBufferGetSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetTotalSampleSize(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetTotalSampleSize called");
-    return NULL;
-}
-
 void* CMSampleBufferHasDataFailed(void) {
     if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
     return NULL;
@@ -1046,11 +1036,6 @@ void* CMSampleBufferHasDataFailed(void) {
 
 void* CMSampleBufferInvalidate(void) {
     if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferIsValid(void) {
-    if (verbose) puts("STUB: CMSampleBufferIsValid called");
     return NULL;
 }
 

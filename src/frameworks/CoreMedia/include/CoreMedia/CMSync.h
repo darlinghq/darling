@@ -46,6 +46,7 @@ CM_EXPORT CFTypeID CMClockGetTypeID(void);
 
 // The singleton clock of the host time, which is mach_absolute_time. It is not retained for the caller.
 CM_EXPORT CMClockRef CMClockGetHostTimeClock(void);
+CM_EXPORT OSStatus CMAudioClockCreate(CFAllocatorRef allocator, CMClockRef *clockOut);
 
 CM_EXPORT CMTime CMClockGetTime(CMClockRef clock);
 

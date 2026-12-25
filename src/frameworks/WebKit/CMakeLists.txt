@@ -163,6 +163,7 @@ add_framework(WebKit
         src/WKOpenPanelParameters.m
         src/WKObservablePageState.m
         src/WKPreferences.m
+        src/WKWebpagePreferences.m
         src/WKPrintingView.m
         src/WKProcessGroup.m
         src/WKProcessPool.m

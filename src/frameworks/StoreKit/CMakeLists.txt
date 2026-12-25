@@ -12,46 +12,49 @@ generate_sdk_framework(StoreKit
     HEADER "include/StoreKit"
 )
 
+set(STOREKIT_OBJC_SOURCES
+    src/StoreKit.m
+    src/SKCloudServiceController.m
+    src/SKServiceProxy.m
+    src/SKPaymentQueueClient.m
+    src/SKProductSubscriptionPeriodInternal.m
+    src/SKProductSubscriptionPeriod.m
+    src/SKProduct.m
+    src/SKProductInternal.m
+    src/SKXPCConnection.m
+    src/SKStoreReviewController.m
+    src/SKProductsRequest.m
+    src/SKProductsResponse.m
+    src/SKProductsRequestInternal.m
+    src/SKProductsResponseInternal.m
+    src/SKPayment.m
+    src/SKMutablePayment.m
+    src/SKPaymentInternal.m
+    src/SKDownloadInternal.m
+    src/SKDownload.m
+    src/SKDownloadChangeset.m
+    src/SKPaymentTransaction.m
+    src/SKPaymentTransactionInternal.m
+    src/SKPaymentQueue.m
+    src/SKPaymentQueueInternal.m
+    src/SKRequest.m
+    src/SKRequestInternal.m
+    src/SKProductDiscountInternal.m
+    src/SKProductDiscount.m
+    src/SKReceiptRefreshRequest.m
+    src/SKHandleInvalidReceiptRequest.m
+    src/SKServiceClient.m
+    src/SKPaymentDiscountInternal.m
+    src/SKPaymentDiscount.m
+    src/SKAdNetwork.m
+)
+
 add_separated_framework(StoreKit
-    IOSSUPPORT_ALIAS
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
-        src/StoreKit.m
-        src/SKCloudServiceController.m
-        src/SKServiceProxy.m
-        src/SKPaymentQueueClient.m
-        src/SKProductSubscriptionPeriodInternal.m
-        src/SKProductSubscriptionPeriod.m
-        src/SKProduct.m
-        src/SKProductInternal.m
-        src/SKXPCConnection.m
-        src/SKStoreReviewController.m
-        src/SKProductsRequest.m
-        src/SKProductsResponse.m
-        src/SKProductsRequestInternal.m
-        src/SKProductsResponseInternal.m
-        src/SKPayment.m
-        src/SKMutablePayment.m
-        src/SKPaymentInternal.m
-        src/SKDownloadInternal.m
-        src/SKDownload.m
-        src/SKDownloadChangeset.m
-        src/SKPaymentTransaction.m
-        src/SKPaymentTransactionInternal.m
-        src/SKPaymentQueue.m
-        src/SKPaymentQueueInternal.m
-        src/SKRequest.m
-        src/SKRequestInternal.m
-        src/SKProductDiscountInternal.m
-        src/SKProductDiscount.m
-        src/SKReceiptRefreshRequest.m
-        src/SKHandleInvalidReceiptRequest.m
-        src/SKServiceClient.m
-        src/SKPaymentDiscountInternal.m
-        src/SKPaymentDiscount.m
-        src/SKAdNetwork.m
+        ${STOREKIT_OBJC_SOURCES}
 
     DEPENDENCIES
         system
@@ -109,3 +112,5 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             swiftFoundation)
     endforeach ()
 endif ()
+
+add_subdirectory(iOSSupport)
