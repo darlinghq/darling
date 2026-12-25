@@ -6,7 +6,8 @@
 #   check_sound.sh <quicktime_sound guest program> <output directory> [capture script]
 #
 # The capture script (darling-skills, audio-capture-private.sh) records what a command plays through a
-# private PulseAudio. Without it the run is silent: no sound server is reached. The launcher is $DARLING,
+# private PulseAudio; it has to read the monitor with a short latency, or the start of the sound can be missed
+# (see tests/coreaudio/test_start_latency.sh). Without it the run is silent: no sound server is reached. The launcher is $DARLING,
 # or `darling` from PATH when that is unset (DPREFIX set).
 set -u
 PROGRAM=$(realpath "$1")
