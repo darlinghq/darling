@@ -180,6 +180,7 @@ add_framework(UIKitCore
         src/UIKitAdditionalConstants.m
         src/UIGeometryAdditions.m
         src/UIGraphicsAdditions.m
+        src/UIKitPrivateFunctions.m
         src/UIConfigurationColorTransformer.m
         src/UIEventButtonMask.m
         src/UIPointerEffects.m
