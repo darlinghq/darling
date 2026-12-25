@@ -234,6 +234,7 @@
   "pfw-CallsPersistence": {"dirs": ["src/private-frameworks/CallsPersistence"], "deps": []},
   "pfw-CallsXPC": {"dirs": ["src/private-frameworks/CallsXPC"], "deps": []},
   "pfw-CallstackAnalysis": {"dirs": ["src/private-frameworks/CallstackAnalysis"], "deps": []},
+  "pfw-CaptiveNetwork": {"dirs": ["src/private-frameworks/CaptiveNetwork"], "deps": []},
   "pfw-CardKit": {"dirs": ["src/private-frameworks/CardKit"], "deps": []},
   "pfw-ClassroomKit": {"dirs": ["src/private-frameworks/ClassroomKit"], "deps": []},
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
