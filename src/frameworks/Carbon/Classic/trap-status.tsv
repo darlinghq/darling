@@ -946,6 +946,12 @@ RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task tha
 VRemove	darling		fn=classic_VRemove ptrs=none
 SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
 SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
+# The slot interrupt queue (classic_vbl.c): its routines run at the same tick, for any slot (GUESS C108)
+SIntInstall	darling	the routine runs at every vertical retrace, whatever the slot (GUESS C108)	fn=classic_SIntInstall ptrs=none
+SIntRemove	darling	same (GUESS C108)	fn=classic_SIntRemove ptrs=none
+# The Start Manager's default video device, which CarbonCore keeps for the process (no parameter RAM)
+GetVideoDefault	darling
+SetVideoDefault	darling
 # The Appearance Manager and the Mac OS 8 Window Manager calls of _AppearanceDispatch (appearance-dispatch.yaml; HIToolbox's
 # AppearanceClassic.c, HITheme.c and MacWindows.c). The calls Darling's HIToolbox does not export are todo.
 SetThemePen	darling
