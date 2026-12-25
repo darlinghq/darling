@@ -17,29 +17,31 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedVectorPDFImage.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
 
 @implementation CUINamedVectorPDFImage
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)dealloc
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    CGPDFDocumentRelease(_pdfDocument);
+    [super dealloc];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (CGPDFDocumentRef)pdfDocument
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    @synchronized(self) {
+        if (_pdfDocument == NULL && [self _document] != nil) {
+            CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) [self _document]);
+            _pdfDocument = CGPDFDocumentCreateWithProvider(provider);
+            CGDataProviderRelease(provider);
+        }
+        return _pdfDocument;
+    }
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSData *)_pdfData
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    return [self _document];
 }
 
 @end

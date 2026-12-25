@@ -1,5 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_classic_files.h"
+#include "cfm_pkg1.h"
+#include "cfm_pkg2.h"
+#include "cfm_pkg3.h"
+#include "cfm_pkg4.h"
+#include "cfm_pkg5.h"
+#include "cfm_pkg6.h"
+#include "cfm_pkg7.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -434,8 +442,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "StandardGetFile", cfm_tb_standard_get_file },
 	{ "InterfaceLib", "StandardPutFile", cfm_tb_standard_put_file },
 	{ "InterfaceLib", "GetMCInfo", cfm_tb_get_mcinfo },
-	{ "InterfaceLib", "SetMCInfo", nothing_to_do },  /* the menu color table does not exist (GUESS T7) */
-	{ "InterfaceLib", "DisposeMCInfo", nothing_to_do },
+	{ "InterfaceLib", "SetMCInfo", cfm_tb_set_mcinfo },
+	{ "InterfaceLib", "DisposeMCInfo", cfm_tb_dispose_mcinfo },
 	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
@@ -490,6 +498,104 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DIUnload", cfm_tb_di_load },
 	{ "InterfaceLib", "DIBadMount", cfm_tb_di_bad_mount },
 	{ "InterfaceLib", "InitEditionPackVersion", cfm_tb_init_edition_pack_version },
+	/* the Edition Manager is not present: every call says it is not initialized */
+	{ "InterfaceLib", "NewSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "RegisterSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "UnRegisterSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "IsRegisteredSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "AssociateSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "CreateEditionContainerFile", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "DeleteEditionContainerFile", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "OpenEdition", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "OpenNewEdition", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "CloseEdition", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "EditionHasFormat", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "ReadEdition", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "WriteEdition", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GetEditionFormatMark", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "SetEditionFormatMark", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GetEditionInfo", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GoToPublisherSection", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GetLastEditionContainerUsed", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GetStandardFormats", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "GetEditionOpenerProc", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "SetEditionOpenerProc", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "CallEditionOpenerProc", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "CallFormatIOProc", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "NewSubscriberDialog", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "NewSubscriberExpDialog", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "NewPublisherDialog", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "NewPublisherExpDialog", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "SectionOptionsDialog", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "SectionOptionsExpDialog", cfm_tb_init_edition_pack_version },
+	/* no serial ports */
+	{ "InterfaceLib", "SerClrBrk", cfm_tb_close_driver },
+	{ "InterfaceLib", "SerSetBrk", cfm_tb_close_driver },
+	{ "InterfaceLib", "SerHShake", cfm_tb_close_driver },
+	{ "InterfaceLib", "RAMSDOpen", cfm_tb_ram_sd_open },
+	{ "InterfaceLib", "RAMSDClose", nothing_to_do },
+	/* Communications Resource Manager: nothing is registered */
+	{ "InterfaceLib", "CRMGetHeader", cfm_tb_crm_get_header },
+	{ "InterfaceLib", "CRMInstall", nothing_to_do },
+	{ "InterfaceLib", "CRMRemove", cfm_tb_crm_remove },
+	{ "InterfaceLib", "CRMGetCRMVersion", cfm_tb_return_zero },
+	{ "InterfaceLib", "DIFormat", cfm_tb_no_such_drive },
+	{ "InterfaceLib", "DIVerify", cfm_tb_no_such_drive },
+	{ "InterfaceLib", "DIZero", cfm_tb_no_such_drive },
+	{ "InterfaceLib", "DiskEject", cfm_tb_no_such_drive },
+	{ "InterfaceLib", "DriveStatus", cfm_tb_no_such_drive },
+	{ "InterfaceLib", "SetTagBuffer", cfm_tb_no_error },
+	/* the machine is not shut down, restarted or reconfigured by a program */
+	{ "InterfaceLib", "ShutDwnPower", nothing_to_do },
+	{ "InterfaceLib", "ShutDwnStart", nothing_to_do },
+	{ "InterfaceLib", "ShutDwnInstall", nothing_to_do },
+	{ "InterfaceLib", "ShutDwnRemove", nothing_to_do },
+	{ "InterfaceLib", "Restart", nothing_to_do },
+	{ "InterfaceLib", "SetTime", nothing_to_do },
+	{ "InterfaceLib", "SetDefaultStartup", nothing_to_do },
+	{ "InterfaceLib", "SetOSDefault", nothing_to_do },
+	{ "InterfaceLib", "ADBReInit", nothing_to_do },
+	{ "InterfaceLib", "GetDefaultStartup", cfm_tb_get_default_startup },
+	{ "InterfaceLib", "GetOSDefault", cfm_tb_get_os_default },
+	{ "InterfaceLib", "ADBOp", cfm_tb_adb_op },
+	{ "InterfaceLib", "CountAppFiles", cfm_tb_count_app_files },
+	{ "InterfaceLib", "GetAppFiles", nothing_to_do },
+	{ "InterfaceLib", "ClrAppFiles", nothing_to_do },
+	{ "InterfaceLib", "PPostEvent", cfm_tb_ppost_event },
+	{ "InterfaceLib", "GetEvQHdr", cfm_tb_lm_get_event_queue },
+	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
+	{ "InterfaceLib", "GetFSQHdr", cfm_tb_get_fs_q_hdr },
+	{ "InterfaceLib", "MakeDataExecutable", cfm_tb_make_data_executable },
+	{ "InterfaceLib", "SetUpA5", cfm_tb_return_zero },
+	{ "InterfaceLib", "RestoreA5", cfm_tb_return_zero },
+	{ "InterfaceLib", "Environs", cfm_tb_environs },
+	{ "InterfaceLib", "GetMMUMode", cfm_tb_get_mmu_mode },
+	{ "DriverServicesLib", "CurrentExecutionLevel", cfm_tb_return_zero },
+	{ "DriverServicesLib", "SetProcessorCacheMode", cfm_tb_return_zero },
+	{ "DriverServicesLib", "DelayForHardware", cfm_tb_delay_duration },
+	{ "DriverServicesLib", "DelayFor", cfm_tb_delay_duration },
+	{ "DriverServicesLib", "SynchronizeIO", cfm_tb_synchronize_io },
+	{ "DriverServicesLib", "SysDebug", nothing_to_do },
+	{ "DriverServicesLib", "SysDebugStr", nothing_to_do },
+	{ "DriverServicesLib", "BlockCopy", cfm_tb_block_copy },
+	{ "DriverServicesLib", "GetLogicalPageSize", cfm_tb_get_logical_page_size },
+	{ "NameRegistryLib", "RegistryEntryIDInit", cfm_tb_registry_entry_id_init },
+	{ "NameRegistryLib", "RegistryEntryIDDispose", cfm_tb_registry_entry_id_init },
+	{ "NameRegistryLib", "RegistryEntryIDCopy", cfm_tb_registry_entry_id_copy },
+	{ "NameRegistryLib", "RegistryEntryIDCompare", cfm_tb_registry_entry_id_compare },
+	{ "NameRegistryLib", "RegistryEntryIterateCreate", cfm_tb_registry_iterate_create },
+	{ "NameRegistryLib", "RegistryEntryIterateDispose", cfm_tb_no_error },
+	{ "NameRegistryLib", "RegistryEntryIterate", cfm_tb_registry_iterate },
+	{ "NameRegistryLib", "RegistryEntrySearch", cfm_tb_registry_iterate },
+	{ "NameRegistryLib", "RegistryCStrEntryLookup", cfm_tb_registry_not_found },
+	{ "NameRegistryLib", "RegistryPropertyGet", cfm_tb_registry_not_found },
+	{ "NameRegistryLib", "RegistryPropertyGetSize", cfm_tb_registry_not_found },
+	{ "PCILib", "ExpMgrConfigReadByte", cfm_tb_config_read_byte },
+	{ "PCILib", "ExpMgrConfigReadWord", cfm_tb_config_read_word },
+	{ "PCILib", "ExpMgrConfigReadLong", cfm_tb_config_read_long },
+	{ "PCILib", "ExpMgrConfigWriteByte", cfm_tb_unimplemented },
+	{ "PCILib", "ExpMgrConfigWriteWord", cfm_tb_unimplemented },
+	{ "PCILib", "ExpMgrConfigWriteLong", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
 	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
@@ -518,10 +624,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CMWrite", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMStatus", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CRMGetIndToolName", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndStartFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndStopFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndPauseFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndControl", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMGetProcID", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMChoose", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMNew", cfm_tb_return_zero },
@@ -546,8 +648,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PRelRspCB", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "SVersion", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "SGetBlock", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_no_more_resources },
+	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_no_more_resources },
 	{ "InterfaceLib", "SFindStruct", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "Control", cfm_tb_close_driver },
 	{ "InterfaceLib", "KillIO", cfm_tb_close_driver },
@@ -611,6 +713,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "Rename", cfm_tb_rename },
 	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
 	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
+	/* the File Manager calls that Darling's Carbon does not export (cfm_classic_files.h) */
+#define PB_BOTH_ENTRIES(n) { "InterfaceLib", #n "Sync", cfm_tb_##n##Sync }, { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_ASYNC_ENTRY(n) { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_PLAIN_ENTRY(n) { "InterfaceLib", #n, cfm_tb_##n },
+#define FILE_ENTRY(n, fn) { "InterfaceLib", #n, fn },
+	CFM_CLASSIC_PB_BOTH(PB_BOTH_ENTRIES)
+	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
+	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
@@ -640,6 +752,19 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
+#include "cfm_pkg1_rows.inc"
+	/* package 2: AppleTalk and Ethernet, Slot Manager */
+#include "cfm_pkg2_rows.inc"
+	/* package 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver */
+#include "cfm_pkg3_rows.inc"
+	/* package 4: File Manager, Desktop Manager, Resource Manager */
+#include "cfm_pkg4_rows.inc"
+	/* package 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager */
+#include "cfm_pkg5_rows.inc"
+	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
+#include "cfm_pkg6_rows.inc"
+#include "cfm_pkg7_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

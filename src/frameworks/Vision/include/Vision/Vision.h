@@ -43,6 +43,7 @@
 #import <Vision/VNRequestCancelling.h>
 #import <Vision/VNRequestProgressProviding.h>
 #import <Vision/VNRequestRevisionProviding.h>
+#import <Vision/VNDetectContoursRequest.h>
 #import <Vision/VNRequestWarming.h>
 #import <Vision/VNSequencedRequestSupporting.h>
 #import <Vision/VNSerializing.h>
@@ -91,6 +92,11 @@
 #import <Vision/VNTranslationalImageRegistrationRequest.h>
 #import <Vision/VNSequenceRequestHandler.h>
 #import <Vision/VNImageRequestHandler.h>
+#import <Vision/VNCalculateImageAestheticsScoresRequest.h>
+#import <Vision/VNImageAestheticsScoresObservation.h>
+#import <Vision/VNGenerateForegroundInstanceMaskRequest.h>
+#import <Vision/VNGeneratePersonInstanceMaskRequest.h>
+#import <Vision/VNInstanceMaskObservation.h>
 #import <Vision/VNPhotosRequestHandler.h>
 #import <Vision/VNDetectFaceLandmarksRequestConfiguration.h>
 #import <Vision/VNDetectFaceLandmarksRequest.h>

@@ -19,6 +19,13 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVCaptionSettingsKey;
+
+extern AVCaptionSettingsKey const AVCaptionMediaSubTypeKey API_AVAILABLE(macos(12.0));
+extern AVCaptionSettingsKey const AVCaptionMediaTypeKey API_AVAILABLE(macos(12.0));
+extern AVCaptionSettingsKey const AVCaptionTimeCodeFrameDurationKey API_AVAILABLE(macos(12.0));
+extern AVCaptionSettingsKey const AVCaptionUseDropFrameTimeCodeKey API_AVAILABLE(macos(12.0));
+
 @interface AVCaptionOutputSettings : NSObject
 
 @end

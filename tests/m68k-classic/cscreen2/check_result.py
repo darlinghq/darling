@@ -40,7 +40,7 @@ row_bytes &= 0x3FFF
 width, height = right - left, bottom - top
 if magic != b"CSC2" or stage != 5:
     bad.append("bad magic %r or stage %d" % (magic, stage))
-if 0 in (wins if mode == "screen" else (Z, D, X, P, S)):
+if 0 in wins:
     bad.append("NewWindow returned NIL for %s" % ", ".join("ZDRXPS"[i] for i, w in enumerate(wins) if w == 0))
 
 
@@ -64,9 +64,9 @@ def show_events(evs):
 
 p2 = read("CSCR2.p2", R2)
 send, list2, hide = events(p2[0:64]), struct.unpack(">7I", p2[64:92]), events(p2[92:156])
-# With windows of the window system the Window Manager follows Mac OS X 10.14: rDocProc makes no window (NewWindow gives NIL), and a
+# With windows of the window system the classic launcher makes a window for rDocProc too (WDEF 1, classic_windows.c), and a
 # dBoxProc window is a modal window, in a layer in front of the document windows (see MacWindows.c)
-order, order_names = ([D, S, P, X, R, Z], "D, S, P, X, R, Z") if mode == "screen" else ([X, D, S, P, Z], "X, D, S, P, Z")
+order, order_names = ([D, S, P, X, R, Z], "D, S, P, X, R, Z") if mode == "screen" else ([X, D, S, P, R, Z], "X, D, S, P, R, Z")
 if [w for w in list2 if w] != order:
     bad.append("the window list after SendBehind(Z, NIL) is %s, not %s" % (show(list2), order_names))
 

@@ -26,6 +26,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Hands out file descriptor numbers counting down from the top of RLIMIT_NOFILE,
 // so that mldr's own sockets and pipes stay out of the way of the guest's descriptors.
+
+// The numbers count down from at most this (see socket_bitmap_get). mldr raises the
+// Linux soft limit of a process to it where the hard limit allows, so that the
+// sockets of the process's threads have room above the guest's own descriptors.
+#define SOCKET_BITMAP_MAX_LIMIT 16384
+
 typedef struct socket_bitmap {
 	pthread_mutex_t mutex;
 	/**
@@ -41,10 +47,11 @@ typedef struct socket_bitmap {
 int socket_bitmap_get(socket_bitmap_t* bitmap);
 void socket_bitmap_put(socket_bitmap_t* bitmap, int socket);
 
-// Duplicates `fd` onto a descriptor number from the bitmap and returns it, or -1 on
-// failure. `fd` itself is left open. A number that is already in use, for example by
+// Duplicates `fd` onto a descriptor number from the bitmap and returns it. `fd` itself
+// is left open. A number that is already in use, for example by
 // a native library, is never replaced. If `fd` already is on the slot, `fd` itself is
 // returned, so callers close the original only when the result differs from it.
+// When the bitmap has no number left, the result is one above its range, or `fd` itself.
 int socket_bitmap_place(socket_bitmap_t* bitmap, int fd);
 
 // Called around fork() so that the child gets a consistent copy of the bitmap

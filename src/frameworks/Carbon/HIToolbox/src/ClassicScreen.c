@@ -40,6 +40,7 @@
 #include "HIToolboxInternal.h"
 #include "ClassicClose.h"
 #include <stdlib.h>
+#include <time.h>
 #include <sys/param.h>
 #include <string.h>
 
@@ -168,6 +169,8 @@ extern void _QDSetWindowPortsOnScreen(Boolean on);
 extern void _QDSetPortBitsAreScreen(Boolean on);
 // (QDPorts.c) the pixel map of the window's own pixels, which a port that draws into a BitMap of the program (SetPortBits) still has
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+// A world for the system's own drawing, whose pixels take no room from the program's heap (QuickDraw, QDPorts.c)
+extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 
 static struct
 {
@@ -187,11 +190,14 @@ static struct
 	uint8_t* shadow;
 	size_t shadowLength, shadowRowBytes, shadowHeight;
 	int shadowDepth;
+	// _CGSDisplayFramebufferWrites when the block was last compared with the shadow, 0 when writes are not counted
+	uint64_t comparedWrites;
 } g_screen;
 
 // The pixels of the screen
 struct ScreenPixels
 {
+	CGDirectDisplayID display;  // the main display, whose framebuffer the screen is
 	uint8_t* base;
 	size_t rowBytes;
 	int depth;
@@ -202,8 +208,15 @@ struct ScreenPixels
 // window and its scale): the pixels of the screen are the same while it is the same
 extern uint32_t _CGSDisplayFramebufferGeneration(void);
 
+// (CoreGraphics) counts the writes into the screen's block, whatever makes them: the count is the same while nothing was written.
+// 0 when the system cannot tell, and then only comparing the block finds the writes
+extern uint64_t _CGSDisplayFramebufferWrites(CGDirectDisplayID display);
+
 // (CoreGraphics) the screen's block was written into: what shows it looks at it now, not at its next idle pass
 extern void _CGSDisplayFramebufferTouched(void);
+// (CoreGraphics) shows the block now when the timer of the main run loop that shows it is overdue: a program that works without asking
+// for events does not run that loop
+extern void _CGSDisplayFramebufferPresentDue(void);
 
 // The pixels of the screen. Asking CoreGraphics for them builds the display's mode each time, which costs more than the work that
 // wants them, so the answer is kept for as long as CoreGraphics says nothing changed.
@@ -222,6 +235,7 @@ static bool screenPixels(struct ScreenPixels* s)
 		CGDirectDisplayID display = CGMainDisplayID();
 		struct ScreenPixels* c = &cache.pixels;
 
+		c->display = display;
 		c->base = CGDisplayBaseAddress(display);
 		c->rowBytes = CGDisplayBytesPerRow(display);
 		c->depth = (int) CGDisplayBitsPerPixel(display);
@@ -635,7 +649,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	CGrafPtr savedPort;
 	GDHandle savedDevice;
 
-	if (height <= 0 || room <= 0 || NewGWorld(&offscreen, 32, &world, NULL, NULL, 0) != noErr)
+	if (height <= 0 || room <= 0 || _QDNewSystemGWorld(&offscreen, 32, &world) != noErr)
 		return;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(offscreen, NULL);
@@ -967,7 +981,8 @@ static unsigned g_menuDownCount;
 // block (the front one whose structure covers it) takes the pixel into its port, where the Window Manager paints from; a pixel
 // that no window's content shows (the desk, the frames, the menu bar) stays in the block until the Window Manager paints there.
 // The block is compared with what the Window Manager left (shadow) each time through the event loop and before the Window Manager
-// writes into it, which finds every change, whatever way it was made, without catching writes. Nothing the Window Manager
+// writes into it, which finds every change, whatever way it was made; the comparison is left out while CoreGraphics says that
+// nothing was written since the last one. Nothing the Window Manager
 // itself draws is taken for a program's: it is accepted into the shadow when drawn (acceptScreen), and the part under a menu that is
 // down, which the Menu Manager draws through QuickDraw, is accepted as it stands.
 
@@ -1085,6 +1100,13 @@ static bool syncDirect(void)
 
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return false;
+
+	// asked before the comparison, so that a write made during it counts for the next one
+	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
+
+	if (writes && writes == g_screen.comparedWrites)
+		return false;
+	g_screen.comparedWrites = writes;
 	for (int y = 0; y < s.height; y++)
 	{
 		const uint8_t* now = s.base + (size_t) y * s.rowBytes;
@@ -1415,15 +1437,17 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 // Each time through the event loop: a screen whose pixels changed under the Window Manager (a new depth, which clears them) is
 // painted again as a whole
-// What the Toolbox drew into the screen's block during a call (the Window Manager's port is the block, and the windows' buffers are
-// painted into it) is not the program's: the block is what the Window Manager left, until the program writes into it.
+// The end of a call of the program. What the Window Manager painted into the screen's block is already accepted (paint,
+// acceptScreen). What else changed there during the call the program drew, through a port whose bit image is the screen (Inside
+// Macintosh volume I, QuickDraw, "GrafPorts"): it goes into the windows that show those pixels, as the program's own writes into
+// the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	struct ScreenPixels s;
-
-	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
+	if (!g_screen.on)
 		return;
-	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
+	syncDirect();
+	// what was drawn is shown even while the program does not come back to its event loop
+	_CGSDisplayFramebufferPresentDue();
 }
 
 // Paints the screen again as a whole when its pixels changed under the Window Manager (another depth, or another block), which clears
@@ -1446,12 +1470,35 @@ Boolean _HIClassicScreenRepaintChanged(void)
 	return true;
 }
 
+// When the screen's block was last compared with its shadow, and whether the program had written into it then
+static uint64_t g_checkedAt;
+static bool g_checkedChanged;
+
+// The look at the screen from the event loop, which runs many times a second in a program that waits for events. Where writes into
+// the block are counted the look costs little. Elsewhere it compares the whole block, which is costly in an emulated program, so
+// while the program does not write into the screen it is done ten times a second.
+// A write is not lost meanwhile: the block differs from the shadow until it is looked at, and whatever paints or draws over the
+// block looks first.
+void _HIClassicScreenPoll(void)
+{
+	if (!g_screen.on)
+		return;
+	if (!g_screen.comparedWrites && !g_checkedChanged && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_checkedAt < 100 * NSEC_PER_MSEC)
+	{
+		_HIClassicScreenRepaintChanged();
+		return;
+	}
+	_HIClassicScreenCheck();
+}
+
 // Says whether the program wrote into the screen's block or the screen was painted again as a whole
 Boolean _HIClassicScreenCheck(void)
 {
 	if (_HIClassicScreenRepaintChanged())
 		return true;
-	return syncDirect();
+	g_checkedAt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+	g_checkedChanged = syncDirect();
+	return g_checkedChanged;
 }
 
 #pragma mark Closing
@@ -1678,6 +1725,10 @@ Boolean _HIClassicScreenRepaintChanged(void)
 Boolean _HIClassicScreenCheck(void)
 {
 	return false;
+}
+
+void _HIClassicScreenPoll(void)
+{
 }
 
 void _HIClassicScreenCloseRequested(void)

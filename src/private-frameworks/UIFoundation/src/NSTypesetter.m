@@ -333,7 +333,23 @@
     case '\t':
         return NSTypesetterHorizontalTabAction;
 
-    case 0x200B:
+    // Default-ignorable and bidirectional control characters take no room.
+    // Test: tests/coretext-default-ignorables.m in darling-cocotron.
+    case 0x00AD:
+    case 0x034F:
+    case 0x061C:
+    case 0x115F:
+    case 0x1160:
+    case 0x17B4:
+    case 0x17B5:
+    case 0x200B ... 0x200F:
+    case 0x202A ... 0x202E:
+    case 0x2060 ... 0x206F:
+    case 0x3164:
+    case 0xFE00 ... 0xFE0F:
+    case 0xFEFF:
+    case 0xFFA0:
+    case 0xFFF0 ... 0xFFFB:
         return NSTypesetterZeroAdvancementAction;
 
     default:

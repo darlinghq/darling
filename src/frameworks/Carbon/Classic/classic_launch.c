@@ -24,6 +24,7 @@
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
 #include "classic_lists.h"
+#include "classic_procs.h"
 #include "classic_controls.h"
 #include "classic_callable.h"
 #endif
@@ -185,12 +186,32 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 
 /* A change of a zone handle's lock bit made while a trap is served: the flag bytes the 68k stored into its master pointers are read first and
    the master pointers get their flag bytes again after, as the mirror does around a call into the Toolbox (classic_zone.h), so that the
-   change is not undone by the next trap's reading of the master pointers. */
+   change is not undone by the next trap's reading of the master pointers. Inside a call into the Toolbox the mirror has read them already
+   and publishes them when the call returns, so they are left to it. */
 static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock)
 {
+	int published = l->mem.zone->published;
+
 	classic_zone_absorb(l->mem.zone);
 	classic_zone_set_flags(l->mem.zone, handle, CLASSIC_FLAG_LOCKED, lock ? CLASSIC_FLAG_LOCKED : 0);
-	classic_zone_publish(l->mem.zone);
+	if (published)
+		classic_zone_publish(l->mem.zone);
+}
+
+/* A segment that comes in unlocked (its resource's resLocked attribute is clear, or it was in memory and unlocked) is moved toward the top
+   of the zone with MoveHHi before it is locked, so that the locked code does not sit in the middle of the heap, where it would keep a
+   nonrelocatable block under it from growing (Inside Macintosh: Processes, Segment Manager, "Loading Code Segments"). A segment whose
+   resource is resLocked was locked where the Resource Manager put it and stays there. The SegHiEnable global is not consulted (GUESS C45). */
+static void code_segment_high(struct classic_launch *l, uint32_t handle)
+{
+	int flags, published = l->mem.zone->published;
+
+	classic_zone_absorb(l->mem.zone);
+	flags = classic_zone_get_state(l->mem.zone, handle);
+	if (flags >= 0 && !(flags & CLASSIC_FLAG_LOCKED))
+		classic_zone_move_hhi(l->mem.zone, handle);
+	if (published)
+		classic_zone_publish(l->mem.zone);
 }
 
 /* The CODE resource id as a handle of the zone, loaded: the handle the program gets from GetResource for the same resource, since a 24-bit
@@ -250,6 +271,8 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 		l->capcode = cap;
 	}
 	if (handle != 0 && (at = classic_zone_deref(l->mem.zone, handle)) != 0 && classic_zone_owns(l->mem.zone, at)) {
+		code_segment_high(l, handle);
+		at = classic_zone_deref(l->mem.zone, handle);
 		code_handle_lock(l, handle, 1);
 		l->code[l->ncode++] = (struct classic_code_block){ id, 0, handle };
 		*host = cg_host(&l->env, at);
@@ -270,10 +293,55 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	return 1;
 }
 
+/* The resources of the application's resource file that have the resPreload attribute are read into the heap when the file is opened,
+   before the program runs (Inside Macintosh: More Macintosh Toolbox, Resource Manager, resource attributes), so they are low in the zone, under
+   whatever the program allocates, and locked where resLocked says so. The launcher opens the file before the zone exists, so they are read when
+   the first segment is loaded, before the program's first instruction; that is the program's view of a file opened at launch. */
+static void preload_resources(struct classic_launch *l)
+{
+	enum { RES_ATTR_PRELOAD = 0x04 };  /* resPreload in the attribute byte (Inside Macintosh: More Macintosh Toolbox, Resource Manager) */
+	const struct classic_carbon *c = &l->carbon.carbon;
+	const struct classic_res_ops *o = &l->carbon.res;
+	uint8_t program_load = classic_LMGetResLoad(&l->lm);
+	int16_t current, types, t, count, i;
+
+	l->preloaded = 1;
+	if (o->get == NULL || o->get_attrs == NULL)
+		return;
+	classic_mirror_before(&l->mirror);
+	current = c->cur_res_file(c->ctx);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, l->carbon.app_ref);
+	types = classic_carbon_host_count1_types(&l->carbon);
+	for (t = 1; t <= types; t++) {
+		uint32_t type = classic_carbon_host_get1_ind_type(&l->carbon, t);
+
+		count = classic_carbon_host_count1_resources(&l->carbon, type);
+		for (i = 1; i <= count; i++) {
+			void *h;
+
+			/* the attributes come from CarbonCore's handle, so a resource that is not preloaded gets no handle in the zone */
+			c->set_res_load(c->ctx, 0);
+			h = o->get(o->ctx, CLASSIC_RES_GET1_IND, type, i, NULL);
+			c->set_res_load(c->ctx, 1);
+			if (h != NULL && (o->get_attrs(o->ctx, h) & RES_ATTR_PRELOAD)) {
+				classic_LMSetResLoad(&l->lm, 1);
+				classic24_Get1IndResource((int32_t)type, i);
+			}
+		}
+	}
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, current);
+	classic_mirror_after(&l->mirror);
+	classic_LMSetResLoad(&l->lm, program_load);
+}
+
 static int seg_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
 {
 	struct classic_launch *l = ctx;
 
+	if (l->mem.zone && !l->preloaded)
+		preload_resources(l);
 	if (l->mem.zone)
 		return seg_load_copy(l, id, host, address, length);
 	return classic_carbon_host_load_code(&l->carbon, id, l->img.address_limit, host, address, length);
@@ -525,7 +593,19 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		struct classic_region zone;
 		uint64_t want = (uint64_t)l->img.partition_size + CLASSIC_ZONE_HEADROOM;
 		uint64_t limit = l->img.addr24 ? l->img.address_limit : CLASSIC_RAM_LIMIT;
-		int zoned = want <= UINT32_MAX && !classic_map(&ch, limit, (uint32_t)want, &zone, &e)
+		int zoned;
+
+		/* the room under the stack, mapped with it (classic_world.c), else a region of its own */
+		if (l->img.heap.length >= want) {
+			zone = l->img.heap;
+			/* The heap and the stack share the room between ApplZone and the globals, and SetApplLimit decides where one ends and the
+			   other begins (Inside Macintosh: Memory, "Organization of Memory" and SetApplLimit): a program that keeps a small stack
+			   puts ApplLimit a little under CurStackBase. The zone may therefore grow into the stack above it, all but its last
+			   CLASSIC_STACK_KEPT bytes; how far it does is the program's choice, as on the Mac. */
+			if (zone.address + zone.length == l->img.stack.address && l->img.stack.length > CLASSIC_STACK_KEPT)
+				zone.length += l->img.stack.length - CLASSIC_STACK_KEPT;
+		}
+		zoned = want <= UINT32_MAX && (l->img.heap.length >= want || !classic_map(&ch, limit, (uint32_t)want, &zone, &e))
 			&& !classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e);
 
 		if (!zoned && l->img.addr24) {
@@ -563,10 +643,12 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
 		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
-	if (!l->img.addr24 && host->find_routine)
+	if (host->find_routine) {
+		/* also for 24-bit addressing: the screen's memory is then the block below 16 MiB */
 		cfm_host_window_ports_on_screen(host);
-	if (host->find_routine)
+		cfm_host_port_bits_on_screen(host);
 		cfm_host_classic_pixels(host);
+	}
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
@@ -604,6 +686,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_files_bind(&l->env);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
+	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();

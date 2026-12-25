@@ -121,11 +121,22 @@ struct cfm_host {
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
    pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
-   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
-   memory (above 16 MiB) is out of the reach of. */
+   the screen. Called by the launch of every classic application but a PowerPC one that is limited to 24-bit addressing, which the
+   display's memory (above 16 MiB) is out of the reach of (the 68k launcher puts a 24-bit application's screen below 16 MiB). */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
+
+/* The portBits of a 68k application's window port is the screen's BitMap (Imaging With QuickDraw, "The GrafPort Record"), with
+   windows of the window system as on the classic screen: a program compares its base address with qd.screenBits.baseAddr and
+   draws through it, and what it writes into the screen's memory shows over its windows. */
+static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetPortBitsAreScreen");
 
 	if (set != NULL)
 		set(1);

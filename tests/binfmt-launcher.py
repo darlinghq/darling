@@ -6,7 +6,8 @@ Usage: binfmt-launcher.py <darling.c> [--run]
 
 The function is extracted and compiled against mocks so that the test observes the SHELLSPAWN_SETENV
 commands without starting a container. In particular, the binfmt guest marker must be set by the
-launcher itself and must never be copied from the invoking user's environment.
+launcher itself and must never be copied from the invoking user's environment, and DARLING_CLEAN_ENV
+must make the command start from a clean environment. The filters are the ones in launcher-env.c.
 """
 import argparse
 import pathlib
@@ -27,57 +28,86 @@ except ValueError:
 function = source[start:end]
 
 header = r"""
+#include "launcher-env.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#define SHELLSPAWN_SETENV 7
+#define SHELLSPAWN_SETENV 2
+#define SHELLSPAWN_CLEARENV 8
 static const char* recorded[64];
 static int recorded_count;
+static int clears, cleared_after;
 static char* prefix = "/prefix";
 static char g_loginName[256] = "user";
 static char* test_environ[] = {
     "__darling_binfmt_guest=evil",
     "__darling_binfmt_launch=1",
     "KEEP=1",
-    "DROP=1",
+    "TERM=xterm",
+    "LD_PRELOAD=/x",
+    "DARLING_CLEAN_ENV=0",
     NULL
 };
 char** environ = test_environ;
+static __attribute__((unused)) char* test_getenv(const char* name)
+{
+    for (char** e = environ; *e != NULL; e++)
+        if (launcherEnvEntryIs(*e, name))
+            return strchr(*e, '=') + 1;
+    return NULL;
+}
+#define getenv test_getenv
+bool launcherSettingEnabled(const char* value) { return value != NULL && value[0] == '1'; }
 void pushShellspawnCommand(int sockfd, int command, const char* argument)
 {
     (void)sockfd;
+    if (command == SHELLSPAWN_CLEARENV) {
+        clears++;
+        cleared_after = recorded_count;
+    }
     if (command == SHELLSPAWN_SETENV && recorded_count < 64)
         recorded[recorded_count++] = argument;
 }
-bool launcherGuestMayGet(const char* var) { return strcmp(var, "KEEP=1") == 0; }
 bool lookUpLoginName(void) { return true; }
 """
 tail = r"""
+static int pushed(const char* entry)
+{
+    int n = 0;
+    for (int i = 0; i < recorded_count; i++)
+        n += strcmp(recorded[i], entry) == 0;
+    return n;
+}
+
 int main(void)
 {
-    int guest_markers = 0, failures = 0, kept = 0;
+    int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); failures++; } } while (0)
+
     setupShellspawnEnv(0);
+    CHECK(pushed("__darling_binfmt_guest=1") == 1);
+    CHECK(pushed("__darling_binfmt_guest=evil") == 0);
+    CHECK(pushed("__darling_binfmt_launch=1") == 0);
+    CHECK(pushed("LD_PRELOAD=/x") == 0);
+    CHECK(pushed("KEEP=1") == 1);
+    CHECK(pushed("TERM=xterm") == 1);
+    CHECK(clears == 0);
 
-    for (int i = 0; i < recorded_count; i++)
-    {
-        if (strcmp(recorded[i], "__darling_binfmt_guest=1") == 0)
-            guest_markers++;
-        if (strcmp(recorded[i], "__darling_binfmt_guest=evil") == 0 ||
-            strcmp(recorded[i], "__darling_binfmt_launch=1") == 0 ||
-            strcmp(recorded[i], "DROP=1") == 0)
-            failures++;
-        if (strcmp(recorded[i], "KEEP=1") == 0)
-            kept++;
-    }
+    test_environ[5] = "DARLING_CLEAN_ENV=1";
+    recorded_count = 0;
+    setupShellspawnEnv(0);
+    CHECK(clears == 1);
+    CHECK(cleared_after == 0);
+    CHECK(pushed("__darling_binfmt_guest=1") == 1);
+    CHECK(pushed("TERM=xterm") == 1);
+    CHECK(pushed("KEEP=1") == 0);
+    CHECK(pushed("LD_PRELOAD=/x") == 0);
 
-    if (guest_markers != 1 || failures != 0 || kept != 1)
-    {
-        printf("FAIL: guest markers=%d forbidden=%d kept=%d\n", guest_markers, failures, kept);
+    if (failures != 0)
         return 1;
-    }
-    puts("PASS: the launcher sets one clean binfmt guest marker");
+    puts("PASS: the guest environment the launcher builds");
     return 0;
 }
 """
@@ -87,6 +117,8 @@ with tempfile.TemporaryDirectory(prefix="darling-binfmt-launcher-") as tmp:
     binary = pathlib.Path(tmp) / "binfmt-launcher-test"
     generated.write_text(code)
     if args.run:
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", str(generated), "-o", str(binary)], check=True)
+        startup = args.source.parent.resolve()
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Werror", "-I", str(startup), str(generated),
+                        str(startup / "launcher-env.c"), "-o", str(binary)], check=True)
         raise SystemExit(subprocess.run([str(binary)]).returncode)
     print(generated.read_text())

@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerFunctionalUnitDocumentFeeder_H_
+#define _ICScannerFunctionalUnitDocumentFeeder_H_
 
-@interface ICScannerFunctionalUnitDocumentFeeder : NSObject
+#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
+
+@interface ICScannerFunctionalUnitDocumentFeeder : ICScannerFunctionalUnit {
+@private
+	BOOL _duplexScanningEnabled;
+}
+
+@property(readonly) BOOL supportsDuplexScanning;
+@property BOOL duplexScanningEnabled;
+@property(readonly) BOOL documentLoaded;
 
 @end
+
+#endif

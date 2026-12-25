@@ -37,6 +37,7 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -195,6 +196,11 @@ static int widthBetween(TEHandle h, int from, int to)
 {
 	int width = 0;
 
+	// An offset past the text counts as its end: a program that gives a record other text by storing hText and teLength leaves selStart
+	// and selEnd as they were until it calls TESetSelect
+	if (to > lengthOf(h))
+		to = lengthOf(h);
+
 	while (from < to)
 	{
 		int end = runEnd(h, from);
@@ -250,6 +256,9 @@ static int lineTextEnd(TEHandle h, int line)
 	TEPtr t = *h;
 	int end = t->lineStarts[line + 1];
 
+	// (the line starts are those of the text that was laid out last: not past the end of the text the record has now)
+	if (end > lengthOf(h))
+		end = lengthOf(h);
 	if (end > t->lineStarts[line] && textOf(h)[end - 1] == '\r')
 		end--;
 	return end;
@@ -264,10 +273,10 @@ static int lineWidth(TEHandle h, int line)
 static int lineLeft(TEHandle h, int line)
 {
 	TEPtr t = *h;
-	int room = t->destRect.right - t->destRect.left - lineWidth(h, line);
 
+	// (only a centered or right-aligned line needs its width)
 	if (t->just == teJustCenter)
-		return t->destRect.left + room / 2;
+		return t->destRect.left + (t->destRect.right - t->destRect.left - lineWidth(h, line)) / 2;
 	if (t->just == teJustRight)
 		return t->destRect.right - lineWidth(h, line);
 	return t->destRect.left;
@@ -362,35 +371,15 @@ static void layout(TEHandle h)
 	t->nLines = (short) lines;
 	free(starts);
 
-	// The height of the lines: that of the text style, or of the tallest line of a record with styles
-	short height, ascent;
-
-	lineMetrics(h, 0, length ? length : 0, &height, &ascent);
+	// A record with styles says -1 for the line height and the ascent (observed on Mojave 10.14.4 i386, tier 2,
+	// test_style in tests/src/classic_text_edit.c): its lines are as high as their tallest text. A record without
+	// styles keeps the line height and the ascent it has: TENew sets them from the font of the port, and after that
+	// they are the program's to change (TextEdit Reference, the txFont, txFace and txSize fields of TERec).
 	if (privateOf(h)->styled)
 	{
-		// The record of a record with styles says -1 for the line height and the ascent (observed on Mojave
-		// 10.14.4 i386, tier 2, test_style in tests/src/classic_text_edit.c); the lines have the height of the
-		// tallest one here.
-		short tallest = 0, highest = 0;
-
-		for (int i = 0; i < lines; i++)
-		{
-			short lh, la;
-
-			lineMetrics(h, t->lineStarts[i], t->lineStarts[i + 1], &lh, &la);
-			if (lh > tallest)
-				tallest = lh;
-			if (la > highest)
-				highest = la;
-		}
-		if (tallest)
-		{
-			height = tallest;
-			ascent = highest;
-		}
+		t->lineHeight = -1;
+		t->fontAscent = -1;
 	}
-	t->lineHeight = privateOf(h)->styled ? -1 : height;
-	t->fontAscent = privateOf(h)->styled ? -1 : ascent;
 	leave(&state);
 }
 
@@ -1148,7 +1137,8 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		Point mouse;
 		int at, newStart, newEnd;
 
-		if (t->clickLoop && !t->clickLoop(t))
+		// the program's routine: a CFM program's is a transition vector and a 68k program's a 68k address
+		if (t->clickLoop && !(*_MixedModeCallableProc(t->clickLoop))(t))
 			break;
 		GetMouse(&mouse);
 		at = TEGetOffset(mouse, hTE);
@@ -1235,8 +1225,9 @@ void TESetAlignment(SInt16 just, TEHandle hTE)
 	if (!hTE)
 		return;
 	(*hTE)->just = just;
+	// nothing is drawn: the program invalidates the view rectangle (Inside Macintosh: Text, chapter 2, TESetAlignment), and may
+	// call this before TECalText has seen the new text
 	updateSelRect(hTE);
-	redraw(hTE, &(*hTE)->viewRect, true);
 }
 
 void TESetWordBreak(WordBreakUPP wBrkProc, TEHandle hTE)

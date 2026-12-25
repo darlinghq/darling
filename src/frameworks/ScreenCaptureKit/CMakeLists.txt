@@ -15,6 +15,7 @@ generate_sdk_framework(ScreenCaptureKit
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
 add_framework(ScreenCaptureKit
+    IOSSUPPORT_ALIAS
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 

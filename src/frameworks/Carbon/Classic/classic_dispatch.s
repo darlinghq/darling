@@ -119,3 +119,23 @@ autopop:
 	lea	14(sp),sp
 	move.w	(sp)+,sr
 	rts
+
+| ---- The routine of the JShieldCursor vector (0x808) ---------------------------------------------------------------------
+| QUIRK: the low-memory vector JShieldCursor is known by name and address only (Multiversal QuickDraw.yaml). A program that
+| calls it pushes the rectangle to shield, in global coordinates, by value: its top-left point first and then its
+| bottom-right point, and the routine removes both (evidence: the call site of a 68K program of the era, inspected for
+| diagnosis; inference tier, maintainer-approved 2026-12-24; GUESS.tsv CV1). The routine passes that rectangle to
+| _ShieldCursor with a zero offset, so the cursor level is the one the trap keeps. Registers are kept, as the dispatcher
+| keeps them for a Toolbox trap. Test: tests/m68k-classic/crsrvec1.
+| Stack on entry: 0(sp) return address, 4(sp) bottom-right point, 8(sp) top-left point.
+	.globl	shield_cursor_vector
+shield_cursor_vector:
+	move.l	4(sp),-(sp)		| bottom-right: sp: botRight (0), ret (4), botRight (8), topLeft (12)
+	move.l	12(sp),-(sp)		| top-left: a Rect at sp: topLeft (0), botRight (4), ret (8), ...
+	pea	(sp)			| shieldRect: the copy
+	clr.l	-(sp)			| offsetPt (0,0): the rectangle is global already
+	.short	0xA855			| _ShieldCursor (it removes its 8 bytes of arguments)
+	addq.l	#8,sp			| the copy of the rectangle
+	move.l	(sp),8(sp)		| the return address over the two points
+	addq.l	#8,sp
+	rts

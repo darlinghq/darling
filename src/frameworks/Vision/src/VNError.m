@@ -20,6 +20,9 @@
 #import <Vision/VNError.h>
 #import <darling-stub-forwarding.h>
 
+// GUESS: reports up to 2021 quote com.apple.vis, those from 2024 on com.apple.Vision.
+NSString * const VNErrorDomain = @"com.apple.Vision";
+
 @implementation VNError
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

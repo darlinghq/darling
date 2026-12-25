@@ -46,6 +46,7 @@ struct OpaqueTSMDocumentID
 static pthread_mutex_t g_tsmLock = PTHREAD_MUTEX_INITIALIZER;
 static TSMDocumentID g_documents;
 static TSMDocumentID g_activeDocument;
+static Boolean g_tsmAware;
 
 // Must be called with g_tsmLock held.
 static Boolean isValidDocument(TSMDocumentID docID)
@@ -312,4 +313,148 @@ OSStatus TSMProcessRawKeyCode(EventRef event)
 TextEncoding GetApplicationTextEncoding(void)
 {
 	return CreateTextEncoding((TextEncodingBase) GetScriptManagerVariable(smSysScript), 0, 0);
+}
+
+// The application's side of the Text Services Manager on a system without text service components (Inside Macintosh: Text,
+// "Text Services Manager Reference"): an application can register itself and pass its events on, and nothing takes them; a call
+// that needs a component says it cannot open or does not have one.
+
+static OSErr checkDocument(TSMDocumentID idocID, OSErr result)
+{
+	Boolean valid;
+
+	pthread_mutex_lock(&g_tsmLock);
+	valid = isValidDocument(idocID);
+	pthread_mutex_unlock(&g_tsmLock);
+	return valid ? result : tsmInvalidDocIDErr;
+}
+
+OSErr InitTSMAwareApplication(void)
+{
+	OSErr err = noErr;
+
+	pthread_mutex_lock(&g_tsmLock);
+	if (g_tsmAware)
+		err = tsmAlreadyRegisteredErr;
+	g_tsmAware = true;
+	pthread_mutex_unlock(&g_tsmLock);
+	return err;
+}
+
+OSErr CloseTSMAwareApplication(void)
+{
+	OSErr err = noErr;
+
+	pthread_mutex_lock(&g_tsmLock);
+	if (!g_tsmAware)
+		err = tsmNeverRegisteredErr;
+	g_tsmAware = false;
+	pthread_mutex_unlock(&g_tsmLock);
+	return err;
+}
+
+Boolean TSMEvent(EventRecord* event)
+{
+	(void) event;
+	return false;
+}
+
+Boolean TSMMenuSelect(long menuResult)
+{
+	(void) menuResult;
+	return false;
+}
+
+Boolean SetTSMCursor(Point mousePos)
+{
+	(void) mousePos;
+	return false;
+}
+
+OSErr FixTSMDocument(TSMDocumentID idocID)
+{
+	OSErr err;
+
+	pthread_mutex_lock(&g_tsmLock);
+	if (!isValidDocument(idocID))
+		err = tsmInvalidDocIDErr;
+	else if (g_activeDocument != idocID)
+		err = tsmDocNotActiveErr;
+	else
+		err = tsmTSNotOpenErr;   // there is no input method to be open
+	pthread_mutex_unlock(&g_tsmLock);
+	return err;
+}
+
+// An empty list, in the caller's handle if it has one
+OSErr GetServiceList(short numOfInterface, const OSType* supportedInterfaceTypes, TextServiceListHandle* serviceInfo, long* seedValue)
+{
+	(void) numOfInterface;
+	(void) supportedInterfaceTypes;
+	if (serviceInfo == NULL)
+		return paramErr;
+	if (*serviceInfo == NULL)
+	{
+		*serviceInfo = (TextServiceListHandle) NewHandleClear(sizeof(short));
+		if (*serviceInfo == NULL)
+			return memFullErr;
+	}
+	else
+	{
+		SetHandleSize((Handle) *serviceInfo, sizeof(short));
+		if (MemError() != noErr)
+			return MemError();
+		(**serviceInfo)->fTextServiceCount = 0;
+	}
+	if (seedValue != NULL)
+		*seedValue = 0;
+	return noErr;
+}
+
+OSErr OpenTextService(TSMDocumentID idocID, Component aComponent, ComponentInstance* aComponentInstance)
+{
+	(void) aComponent;
+	if (aComponentInstance != NULL)
+		*aComponentInstance = NULL;
+	return checkDocument(idocID, tsmCantOpenComponentErr);
+}
+
+OSErr CloseTextService(TSMDocumentID idocID, ComponentInstance aComponentInstance)
+{
+	(void) aComponentInstance;
+	return checkDocument(idocID, tsmNoOpenTSErr);
+}
+
+OSErr SetDefaultInputMethod(Component ts, ScriptLanguageRecord* slRecordPtr)
+{
+	(void) ts;
+	if (slRecordPtr == NULL)
+		return paramErr;
+	return slRecordPtr->fScript == smRoman ? tsmScriptHasNoIMErr : tsmCantOpenComponentErr;
+}
+
+OSErr GetDefaultInputMethod(Component* ts, ScriptLanguageRecord* slRecordPtr)
+{
+	if (ts != NULL)
+		*ts = NULL;
+	if (ts == NULL || slRecordPtr == NULL)
+		return paramErr;
+	return tsmScriptHasNoIMErr;
+}
+
+// The keyboard script can only be Roman, which needs no input method
+OSErr SetTextServiceLanguage(ScriptLanguageRecord* slRecordPtr)
+{
+	if (slRecordPtr == NULL)
+		return paramErr;
+	return slRecordPtr->fScript == smRoman ? noErr : tsmCantOpenComponentErr;
+}
+
+OSErr GetTextServiceLanguage(ScriptLanguageRecord* slRecordPtr)
+{
+	if (slRecordPtr == NULL)
+		return paramErr;
+	slRecordPtr->fScript = smRoman;
+	slRecordPtr->fLanguage = 0;   // langEnglish
+	return noErr;
 }

@@ -106,6 +106,7 @@ Handle Get1Resource(ResType type, ResID resId);
 
 Handle GetNamedResource(ResType type, ConstStr255Param name);
 Handle Get1NamedResource(ResType type, ConstStr255Param name);
+Handle GetNextFOND(Handle fondHandle);
 
 void LoadResource(Handle res);
 void ReleaseResource(Handle res);
@@ -130,6 +131,11 @@ void CreateResFile(ConstStr255Param fileName);
 ResFileRefNum OpenResFile(ConstStr255Param fileName);
 #endif
 long GetMaxResourceSize(Handle res);
+#if !__LP64__
+// The offset of the resource's reference list entry from the start of its file's resource map (Inside Macintosh: More Macintosh Toolbox,
+// Resource Manager); 0 for a resource that has no entry in the map that was read, or with ResError() resNotFound for no resource handle.
+long RsrcMapEntry(Handle res);
+#endif
 
 void SetResAttrs(Handle res, ResAttributes attrs);
 void ChangedResource(Handle res);

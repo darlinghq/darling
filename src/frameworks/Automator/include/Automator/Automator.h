@@ -329,6 +329,7 @@
 #import <Automator/_AMMailMailAttachment.h>
 #import <Automator/AMPopUpButton.h>
 #import <Automator/AMVariablesRegistry.h>
+#import <Automator/AMVariablesViewController.h>
 #import <Automator/AMLocalRunnerController.h>
 #import <Automator/AMVariablesEditorView.h>
 #import <Automator/AMVariable.h>

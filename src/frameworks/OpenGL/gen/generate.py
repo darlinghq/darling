@@ -9,6 +9,8 @@
 import os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+from gl_host_args import host_signature
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(here)
 
 CKW = {'int', 'char', 'short', 'long', 'float', 'double', 'unsigned', 'signed', 'void'}
@@ -171,7 +173,9 @@ with open(os.path.join(root, 'gli_thunks.inc'), 'w') as f:
             f.write('    extern %s override_%s(%s);\n' % (ret, override, ptypes))
             call = 'override_%s(%s)' % (override, pnames)
         else:
-            call = '((%s (*)(%s)) gli_host(%d))(%s)' % (ret, ptypes, i, pnames)
+            # Laid out as the exported functions lay out theirs (gl_host_args.py): the slot calls the same host function.
+            htypes, hargs = host_signature([n for _, n in names_of.get(name, [])], [p[0] for p in plist])
+            call = '((%s (*)(%s)) gli_host(%d))(%s)' % (ret, ', '.join(htypes) or 'void', i, ', '.join(hargs))
         f.write('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
         f.write('    if (acquired == 2)\n        gl_release_transient();\n')
         f.write('%s}\n' % ('' if void else '    return result;\n'))

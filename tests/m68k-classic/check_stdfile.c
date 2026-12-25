@@ -169,11 +169,10 @@ static void load_ditl(struct mdialog *d, const uint8_t *raw)
 
 		d->item[i].type = raw[12];
 		memcpy(d->item[i].box, raw + 4, 8);
-		d->item[i].text[0] = (uint8_t)(len > 0 && raw[14 + len - 1] == 0 ? len - 1 : len);
+		/* the length byte counts the text only; an odd text is followed by a pad byte that is not part of it */
+		d->item[i].text[0] = (uint8_t)len;
 		memcpy(d->item[i].text + 1, raw + 14, (size_t)len);
-		/* the text of the item is up to the first NUL */
-		d->item[i].text[0] = (uint8_t)strlen((const char *)d->item[i].text + 1);
-		raw += 14 + len;
+		raw += 14 + ((len + 1) & ~1);
 	}
 }
 
@@ -532,6 +531,17 @@ static void dialog_tests(void)
 	CHECK("the dialog is shown after the first call and disposed of at the end", dlgs[0].visible == 0 && dlgs[0].disposed);
 	CHECK("the dialog has the standard items: a save button 1, a cancel button 2, a name field 7", dlgs[0].count >= 9 && (dlgs[0].item[0].type & 0x7F) == 4
 		&& (dlgs[0].item[1].type & 0x7F) == 4 && (dlgs[0].item[6].type & 0x7F) == 16);
+
+	/* a proposed name of odd length, which the item list pads: the name item holds the name and nothing else */
+	{
+		struct step cancel[] = { { S_ITEM, 2 } };
+		uint8_t odd[4] = { 3, 'o', 'd', 'd' };
+
+		begin(cancel, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, odd, (void *)dhook, sf);
+		CHECK("a proposed name of odd length is not followed by the pad byte", hook_name_first[0] == 3 && !memcmp(hook_name_first + 1, "odd", 3));
+	}
 
 	/* Cancel (item 2) and a hook that turns Save into Cancel */
 	{

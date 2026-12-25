@@ -42,6 +42,12 @@ struct emu_guest_space32 {
 	uint64_t brk_mapped_end;
 	const char* maps_path; // where the host's mappings are read from ("/proc/self/maps"; a test may point elsewhere)
 	bool guest_maps_directly; // see emu_guest32_set_guest_maps_directly()
+	// Places a hint-less search found taken by mappings the allocator does not own (sorted, disjoint, not
+	// adjacent). Later searches step over them instead of trying each again; they are forgotten when the
+	// window has no other room, or when the allocator maps or unmaps there itself.
+	struct emu_guest_range* taken;
+	size_t taken_count;
+	size_t taken_cap;
 };
 
 // window_lo/window_hi bound where hint-less mmap and mremap(MAYMOVE) place memory. Both are page aligned.

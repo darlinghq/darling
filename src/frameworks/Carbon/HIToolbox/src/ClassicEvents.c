@@ -298,7 +298,12 @@ static bool recordOf(EventRef event, EventRecord* record)
 		WindowRef window = NULL;
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
-		if (!window || !_HIWindowIsClassic(window))
+		if (!window)
+			return false;
+		bool updates = kind == kEventWindowUpdate || kind == kEventWindowPaint;
+
+		// Activation is reported for a classic window; updates also for the Carbon windows the Event Manager updates
+		if (updates ? !_HIWindowUpdatesThroughEventManager(window) : !_HIWindowIsClassic(window))
 			return false;
 		// A window with a picture of its own is updated by the Window Manager, so the program gets no update event (SetWindowPic)
 		if ((kind == kEventWindowUpdate || kind == kEventWindowPaint) && _HIWindowHasPicture(window))
@@ -414,7 +419,9 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 	return false;
 }
 
-static Point g_lastMouse;
+// Where the mouse was when WaitNextEvent() last reported that it left the program's region: a position of its own, apart
+// from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
+static Point g_mouseMovedAt;
 
 Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
@@ -434,7 +441,7 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 		OSStatus status = _HIReceiveNextEventMatching(matchEvent, &match, NULL, remaining > 0 ? remaining : 0, true, &event);
 
 		if (status != noErr || !event)
-			return nullRecord(theEvent, mouseRgn, &g_lastMouse);
+			return nullRecord(theEvent, mouseRgn, &g_mouseMovedAt);
 
 		if (recordOf(event, theEvent))
 		{
@@ -446,8 +453,24 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 			// command handler that handled the command or did not, without one, and a raw key handler, in a
 			// program with a classic window and in one with a Carbon window).
 			// Test: test_menu_key_equivalents in tests/src/classic_event_manager_menu_keys.c
-			if ((theEvent->what == keyDown || theEvent->what == autoKey) && GetEventClass(event) == kEventClassKeyboard &&
+			if ((theEvent->what == keyDown || theEvent->what == autoKey ||
+				(theEvent->what == keyUp && _HIKeyUpIsOfferedToHandlers())) && GetEventClass(event) == kEventClassKeyboard &&
 				SendEventToEventTarget(event, GetEventDispatcherTarget()) == noErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
+			// The handlers of a window that is not a classic one have the first say on its update (_HIWindowOfferUpdate)
+			if (theEvent->what == updateEvt && GetEventClass(event) == kEventClassWindow &&
+				!_HIWindowIsClassic((WindowRef) theEvent->message) &&
+				_HIWindowOfferUpdate((WindowRef) theEvent->message, event) != eventNotHandledErr)
+			{
+				ReleaseEvent(event);
+				continue;
+			}
+			// The handlers of such a window have the first say on its clicks too
+			if ((theEvent->what == mouseDown || theEvent->what == mouseUp) && GetEventClass(event) == kEventClassMouse &&
+				_HIEventIsForCarbonWindow(event) && _HIWindowOfferMouse(event) != eventNotHandledErr)
 			{
 				ReleaseEvent(event);
 				continue;
@@ -481,7 +504,7 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	enable();
 	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
 	{
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 		return false;
 	}
 	return true;
@@ -506,14 +529,14 @@ Boolean _HIClassicOSEvent(EventMask eventMask, EventRecord* theEvent, Boolean re
 	EventRef event = _HIQueueTakeMatching(GetMainEventQueue(), matchEvent, &match, false, remove);
 	if (!event)
 	{
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 		return false;
 	}
 	Boolean found = recordOf(event, theEvent);
 	if (remove)
 		ReleaseEvent(event);
 	if (!found)
-		nullRecord(theEvent, NULL, &g_lastMouse);
+		nullRecord(theEvent, NULL, &g_mouseMovedAt);
 	return found;
 }
 
@@ -569,6 +592,21 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 }
 
 #pragma mark Posting and flushing
+
+// An activate event record for a window whose Carbon events are not the record's source
+void _HIPostActivateRecord(WindowRef window, Boolean active)
+{
+	EventRef event;
+	UInt32 message = (UInt32) (unsigned long) window;
+	UInt16 modifiers = active ? activeFlag : 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, activateEvt, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
 
 OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 {

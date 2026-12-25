@@ -20,6 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef GESTALT_H
 #define GESTALT_H
 
+// As in the macOS SDK, the header declares the types it uses (OSErr, OSType, SInt32) itself
+#include <MacTypes.h>
+
 #define gestaltSystemVersion 'sysv'
 #define gestaltSystemVersionMajor 'sys1'
 #define gestaltSystemVersionMinor 'sys2'
@@ -82,6 +85,12 @@ OSErr NewGestaltValue(OSType selector, SInt32 newValue);
 OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue);
 OSErr SetGestaltValue(OSType selector, SInt32 newValue);
 OSErr DeleteGestaltValue(OSType selector);
+
+// A selector whose answer a function computes (Inside Macintosh: Operating System Utilities, Gestalt Manager). Deprecated since Mac OS X 10.3.
+typedef OSErr (*SelectorFunctionProcPtr)(OSType selector, SInt32* response);
+typedef SelectorFunctionProcPtr SelectorFunctionUPP;
+OSErr NewGestalt(OSType selector, SelectorFunctionUPP gestaltFunction);
+OSErr ReplaceGestalt(OSType selector, SelectorFunctionUPP gestaltFunction, SelectorFunctionUPP* oldGestaltFunction);
 
 #ifdef __cplusplus
 }

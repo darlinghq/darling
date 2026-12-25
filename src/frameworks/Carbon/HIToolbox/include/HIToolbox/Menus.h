@@ -22,7 +22,10 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/TextCommon.h>
+#include <CoreServices/CoreServices.h>
+#if !__LP64__
+#include <QD/QD.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -134,6 +137,11 @@ enum {
 	kMenuF15Glyph = 0x89,
 };
 
+enum
+{
+	hMenuCmd = 0x1B   // the command key of an item with a submenu, named by its mark
+};
+
 // InsertMenu: the menu is only a submenu of other menus, not a menu bar menu
 enum {
 	kInsertHierarchicalMenu = -1,
@@ -200,6 +208,26 @@ void CalcMenuSize(MenuRef theMenu);
 OSStatus SetMenuTitleWithCFString(MenuRef inMenu, CFStringRef inString);
 OSStatus CopyMenuTitleAsCFString(MenuRef inMenu, CFStringRef* outString);
 OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon);
+OSStatus SetApplicationDockTileMenu(MenuRef inMenu);
+MenuRef GetApplicationDockTileMenu(void);
+Boolean IsShowContextualMenuClick(const struct EventRecord* event);
+enum
+{
+	kMenuNoIcon = 0,
+	kMenuIconType = 1,
+	kMenuShrinkIconType = 2,
+	kMenuSmallIconType = 3,
+	kMenuColorIconType = 4,
+	kMenuIconSuiteType = 5,
+	kMenuIconRefType = 6,
+	kMenuCGImageRefType = 7,
+	kMenuSystemIconSelectorType = 8,
+	kMenuIconResourceType = 9
+};
+OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle);
+OSStatus GetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8* outIconType, Handle* outIconHandle);
+void SetItemIcon(MenuRef theMenu, MenuItemIndex item, short iconIndex);
+void GetItemIcon(MenuRef theMenu, MenuItemIndex item, short* iconIndex);
 
 // The menu bar (the root menu is the menu whose items are the titles of the menu bar menus)
 void ClearMenuBar(void);
@@ -278,6 +306,40 @@ EventTargetRef GetMenuEventTarget(MenuRef menu);
 #if !__LP64__
 // The calls that exist in the 32-bit Menu Manager only: Pascal strings, MENU and MBAR resources,
 // handles
+// The menu color information table: an array of MCEntry that ends with the entry of the menu ID mctLastIDIndic
+#pragma pack(push, 2)
+struct MCEntry
+{
+	SInt16 mctID;
+	SInt16 mctItem;
+	RGBColor mctRGB1;
+	RGBColor mctRGB2;
+	RGBColor mctRGB3;
+	RGBColor mctRGB4;
+	SInt16 mctReserved;
+};
+#pragma pack(pop)
+typedef struct MCEntry MCEntry;
+typedef MCEntry* MCEntryPtr;
+typedef MCEntry MCTable[1];
+typedef MCEntry* MCTablePtr;
+typedef MCTablePtr* MCTableHandle;
+
+enum {
+	mctAllItems = -98,
+	mctLastIDIndic = -99,
+};
+
+MCTableHandle GetMCInfo(void);
+void SetMCInfo(MCTableHandle menuCTbl);
+void DisposeMCInfo(MCTableHandle menuCTbl);
+MCEntryPtr GetMCEntry(MenuID menuID, SInt16 menuItem);
+void SetMCEntries(SInt16 numEntries, MCTablePtr menuCEntries);
+void DeleteMCEntries(MenuID menuID, SInt16 menuItem);
+// The menu and item under the pointer when the last MenuSelect ended, for a disabled item too
+SInt32 MenuChoice(void);
+void InitProcMenu(SInt16 resID);
+
 MenuRef NewMenu(MenuID menuID, ConstStr255Param menuTitle);
 MenuRef GetMenu(SInt16 resourceID);
 void DisposeMenu(MenuRef theMenu);

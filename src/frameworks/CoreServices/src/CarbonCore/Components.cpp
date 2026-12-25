@@ -333,3 +333,80 @@ Component GetComponentIDFromComponentInstance(ComponentInstance inst)
 {
 	return ComponentManager::instance()->componentID(inst);
 }
+
+Component CaptureComponent(Component capturedComponent, Component capturingComponent)
+{
+	(void) capturingComponent;
+	return ComponentManager::instance()->capture(capturedComponent);
+}
+
+OSErr UncaptureComponent(Component aComponent)
+{
+	return (OSErr) ComponentManager::instance()->uncapture(aComponent);
+}
+
+long ComponentSetTarget(ComponentInstance ci, ComponentInstance target)
+{
+	return ComponentManager::instance()->setTarget(ci, target);
+}
+
+ComponentResult DelegateComponentCall(ComponentParameters* originalParams, ComponentInstance delegateComponentInstance)
+{
+	return ComponentManager::instance()->delegate(originalParams, delegateComponentInstance);
+}
+
+long ComponentFunctionImplemented(ComponentInstance ci, SInt16 ftnNumber)
+{
+	// the answer to the can-do request is 1 or 0; a bad instance gives a negative error
+	return CallComponentCanDo(ci, ftnNumber) > 0;
+}
+
+long GetComponentVersion(ComponentInstance ci)
+{
+	return ComponentManager::instance()->version(ci);
+}
+
+long GetComponentListModSeed(void)
+{
+	return ComponentManager::instance()->listSeed();
+}
+
+OSErr GetComponentInstanceError(ComponentInstance aComponentInstance)
+{
+	return ComponentManager::instance()->takeError(aComponentInstance);
+}
+
+void SetComponentInstanceError(ComponentInstance aComponentInstance, OSErr theError)
+{
+	ComponentManager::instance()->setError(aComponentInstance, theError);
+}
+
+OSErr GetComponentIconSuite(Component aComponent, Handle* iconSuite)
+{
+	ComponentManager::ComponentData cmd;
+
+	if (!iconSuite)
+		return paramErr;
+	*iconSuite = nullptr;
+	return (OSErr) ComponentManager::instance()->componentData(aComponent, &cmd);
+}
+
+Component RegisterComponentResource(Handle cr, SInt16 global)
+{
+	(void) cr;
+	(void) global;
+	return nullptr;
+}
+
+long RegisterComponentResourceFile(ResFileRefNum resRefNum, SInt16 global)
+{
+	(void) global;
+	ResFileRefNum previous = CurResFile();
+	UseResFile(resRefNum);
+	OSErr err = ResError();
+	if (err != noErr)
+		return err;
+	ResourceCount count = Count1Resources('thng');
+	UseResFile(previous);
+	return count == 0 ? 0 : invalidComponentID;
+}

@@ -19,6 +19,7 @@ add_framework(CoreMediaIO
 
     SOURCES
         src/CoreMediaIO.m
+        src/CMIOExtensionConstants.m
 
     DEPENDENCIES
         system

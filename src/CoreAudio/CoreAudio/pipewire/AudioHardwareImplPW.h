@@ -87,6 +87,8 @@ private:
 	static void volumeChangedByServer(void* userData);
 	void volumeChanged();
 	bool ownsScope(UInt32 scope) const;
+	// True for the input or output scope that is the device's own.
+	bool sideOf(UInt32 scope) const;
 
 	bool m_system;
 	bool m_input;

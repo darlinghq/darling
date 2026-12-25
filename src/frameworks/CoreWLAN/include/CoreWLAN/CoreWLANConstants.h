@@ -38,3 +38,14 @@ extern NSString *const kCWScanKeyMerge;
 extern NSString *const kCWScanKeyRestTime;
 extern NSString *const kCWScanKeySSID;
 extern NSString *const kCWScanKeyScanType;
+
+extern NSString *const CWBSSIDDidChangeNotification;
+extern NSString *const CWCountryCodeDidChangeNotification;
+extern NSString *const CWLinkDidChangeNotification;
+extern NSString *const CWLinkQualityDidChangeNotification;
+extern NSString *const CWLinkQualityNotificationRSSIKey;
+extern NSString *const CWLinkQualityNotificationTransmitRateKey;
+extern NSString *const CWModeDidChangeNotification;
+extern NSString *const CWPowerDidChangeNotification;
+extern NSString *const CWSSIDDidChangeNotification;
+extern NSString *const CWScanCacheDidUpdateNotification;

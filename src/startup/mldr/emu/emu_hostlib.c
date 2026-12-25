@@ -56,6 +56,8 @@ extern const struct emu_hl_library emu_hl_lib_ffmpeg_6;
 extern const struct emu_hl_library emu_hl_lib_ffmpeg_8;
 extern const struct emu_hl_library emu_hl_lib_m68k;
 extern const struct emu_hl_library emu_hl_lib_svg;
+extern const struct emu_hl_library emu_hl_lib_sane;
+extern const struct emu_hl_library emu_hl_lib_GL;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_FreeType,
@@ -86,6 +88,8 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_m68k,
 	&emu_hl_lib_heif,
 	&emu_hl_lib_svg,
+	&emu_hl_lib_sane,
+	&emu_hl_lib_GL,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 

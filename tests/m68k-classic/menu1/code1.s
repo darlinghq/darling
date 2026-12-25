@@ -167,6 +167,20 @@ main:
 	.word _HGetState
 	and.w #0xFF,d0
 	move.w d0,G_RECORD + R_HSTATE(a5)
+
+	| menuData lists the items after the title: AppendMenu adds one with a keyboard equivalent, then the bytes are compared
+	move.l G_MENU(a5),-(sp)
+	pea fourth(pc)
+	.word _AppendMenu
+	move.l G_MENU(a5),a0
+	move.l (a0),a0
+	lea 19(a0),a1			| after the title "Test"
+	lea itemdata(pc),a2
+	moveq #itemdata_end - itemdata - 1,d0
+8:	cmp.b (a1)+,(a2)+
+	bne done
+	dbra d0,8b
+	move.w #1,G_RECORD + R_ITEMS_OK(a5)
 done:
 	bsr write_result
 	.word _ExitToShell
@@ -217,5 +231,22 @@ items:		.byte 13
 	.ascii "One;Two;Three"
 newtwo:		.byte 6
 	.ascii "NewTwo"
+fourth:		.byte 6
+	.ascii "Four/K"
+| each item: its text, then the icon number, the keyboard equivalent, the marking character and the style; a zero byte ends the list
+itemdata:	.byte 3
+	.ascii "One"
+	.byte 5, 0, 0x12, 0
+	.byte 6
+	.ascii "NewTwo"
+	.byte 0, 0, 0, 0
+	.byte 5
+	.ascii "Three"
+	.byte 0, 0, 0, 0
+	.byte 4
+	.ascii "Four"
+	.byte 0, 'K', 0, 0
+	.byte 0
+itemdata_end:
 result_name:	.byte 12
 	.ascii "MENU1.result"
