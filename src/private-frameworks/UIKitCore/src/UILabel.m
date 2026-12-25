@@ -309,11 +309,12 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGFloat width = _numberOfLines != 1 && _preferredMaxLayoutWidth > 0 ? _preferredMaxLayoutWidth : CGFLOAT_MAX;
 	CGRect bounds = CGRectMake(0, 0, width, CGFLOAT_MAX);
 	CGSize size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
-	/* The width asked for stays that of the unwrapped text, so that layout
-	 * can give the label more room again; only the height follows the width. */
+	/* Once layout has found the width, the size asked for is that of the
+	 * wrapped text, so that neighbours keep their room; the next pass starts
+	 * again from the unwrapped text. */
 	if (_numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && _layoutWidth > 0 && size.width > _layoutWidth) {
 		bounds.size.width = _layoutWidth;
-		size.height = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size.height;
+		size = [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
 	}
 	return size;
 }

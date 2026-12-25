@@ -279,9 +279,12 @@ static void updateSystemGuides(UIView *view)
 static void prepareFirstPass(UIView *view)
 {
 	if ([view _needsDoubleUpdateConstraintsPass]) {
-		_UIViewLayoutState *state = existingState(view);
-		if (state == nil || state->secondPassWidth <= 0)
-			[view _prepareForFirstIntrinsicContentSizeCalculation];
+		_UIViewLayoutState *state = layoutState(view);
+		[view _prepareForFirstIntrinsicContentSizeCalculation];
+		if (state->secondPassWidth != 0) {
+			state->secondPassWidth = 0;
+			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+		}
 	}
 	for (UIView *subview in [view subviews])
 		prepareFirstPass(subview);
