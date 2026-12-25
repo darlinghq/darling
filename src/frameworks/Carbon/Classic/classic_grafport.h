@@ -213,6 +213,9 @@ void classic_SetPort(void *port);
 /* SetPortBits(bm): the current GrafPort draws into the BitMap bm (guest address): its portBits becomes bm. The port rectangle does not change
    (Imaging With QuickDraw, "SetPortBits"). A window or an offscreen world, which is a CGrafPort, keeps its own pixels (Darling's QuickDraw). */
 void classic_SetPortBits(void *bitmap);
+/* SetPortPix(pm): the portPixMap field of the current CGrafPort becomes the handle pm, whose pixel map the port draws into and CopyBits
+   finds through the record. Nothing changes when the current port is a GrafPort (Imaging With QuickDraw, "SetPortPix"). */
+void classic_SetPortPix(void *pm);
 void classic_GetPort(void *port);
 
 #endif

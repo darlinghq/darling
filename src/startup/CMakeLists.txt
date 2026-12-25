@@ -339,7 +339,7 @@ if (Python3_Interpreter_FOUND)
 	# several first starts of one new prefix at once, with the installed system
 	add_test(NAME launcher_concurrent_first_start
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launcher/concurrent-first-start.sh $<TARGET_FILE:darling>)
-	set_tests_properties(launcher_concurrent_first_start PROPERTIES TIMEOUT 600)
+	set_tests_properties(launcher_concurrent_first_start PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c

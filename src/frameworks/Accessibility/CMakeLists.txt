@@ -40,7 +40,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     foreach (arch IN LISTS DARLING_ARCHS_64BIT)
         target_sources(Accessibility_${arch} PRIVATE ${Accessibility_OBJECT})
         set_property(TARGET Accessibility_${arch} APPEND_STRING PROPERTY LINK_FLAGS
-            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(Accessibility_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
     endforeach()

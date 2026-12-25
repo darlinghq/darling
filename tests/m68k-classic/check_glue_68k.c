@@ -526,7 +526,7 @@ static void colorqd_rows(struct sc *s)
 		{ "GetCTable", 0xAA18, 'P', "W" }, { "DisposeCTable", 0xAA24, 'n', "P" }, { "NewPixMap", 0xAA03, 'P', "" },
 		{ "DisposePixMap", 0xAA04, 'n', "P" }, { "CopyPixMap", 0xAA05, 'n', "PP" }, { "GetCTSeed", 0xAA28, 'L', "" },
 		{ "PmForeColor", 0xAA97, 'n', "W" }, { "PmBackColor", 0xAA98, 'n', "W" }, { "SetEntries", 0xAA3F, 'n', "WWP" },
-		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "SetPortPix", 0xAA06, 'n', "P" },
+		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "classic_SetPortPix", 0xAA06, 'n', "P" },
 		{ "BitMapToRegion", 0xA8D7, 'W', "PP" }, { "CopyDeepMask", 0xAA51, 'n', "PPPPPPWP" }, { "GetMaskTable", 0xA836, 'P', "" },
 	};
 
