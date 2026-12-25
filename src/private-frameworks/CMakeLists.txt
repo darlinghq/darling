@@ -53,6 +53,7 @@ endif()
 if (COMPONENT_dev_gui_stubs_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_stubs_common")
 
+	darling_add_unit(pfw-APFS APFS)
 	darling_add_unit(pfw-AppleMediaServices AppleMediaServices)
 	darling_add_unit(pfw-DataMigration DataMigration)
 	darling_add_unit(pfw-NanoRegistry NanoRegistry)
