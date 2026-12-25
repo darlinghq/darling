@@ -22,12 +22,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  (https://github.com/nab138/isideload, MIT licence). This is an independent implementation, no code was taken over.
 
  The part of the protocol used here:
-   GET  /v3/client_info  -> {"client_info": string, ...}
+   GET  /v3/client_info  -> {"client_info": string, "user_agent": string}
    POST /v3/get_headers  <- {"identifier": base64, "adi_pb": base64}
                          -> {"result": "Headers", "X-Apple-I-MD": ..., "X-Apple-I-MD-M": ..., "X-Apple-I-MD-RINFO": ...}
                          or {"result": "GetHeadersError", "message": string}
  The device identifier is the 16-byte identifier written as a UUID, and the local user identifier (X-Apple-I-MD-LU) is
- the SHA-256 of the identifier in hexadecimal.
+ the SHA-256 of the identifier in hexadecimal. How an identity is created is described in ../tool/DAIProvisioner.h.
 */
 
 #import "DarlingAnisetteClient.h"
@@ -56,14 +56,16 @@ enum {
     kProblemClientInfo = 1 << 7,
 };
 
+static NSString *const kWithoutMachineData = @"Requests are sent without machine data.";
+
 // Tells the user why there is no machine data, once per cause and process. These messages are listed in README.md. They
 // never contain the identity, the machine data, the configured URL or text that came from the server.
-static void ReportProblem(unsigned int problem, NSString *message)
+static void LogProblem(unsigned int problem, NSString *message, NSString *consequence)
 {
     static atomic_uint reported;
 
     if ((atomic_fetch_or(&reported, problem) & problem) == 0) {
-        NSLog(@"AuthKit: %@", message);
+        NSLog(@"AuthKit: %@. %@", message, consequence);
     }
 }
 
@@ -119,36 +121,71 @@ static NSString *ServerFromSetting(id setting)
     return setting;
 }
 
-@interface DarlingAnisetteClient ()
-- (id)initWithServer:(NSString *)server identity:(NSDictionary *)identity;
-@end
-
 @implementation DarlingAnisetteClient
 
-+ (DarlingAnisetteClient *)newClientFromSettings
++ (id)serverSetting
 {
     // There is no default server: machine data and the identity are given to a third party only if the user says so.
     NSUserDefaults *defaults = [[[NSUserDefaults alloc] initWithSuiteName:kSettingsSuite] autorelease];
-    id setting = [defaults objectForKey:kServerKey];
+
+    return [defaults objectForKey:kServerKey];
+}
+
++ (NSString *)serverFromSetting:(id)setting
+{
+    return ServerFromSetting(setting);
+}
+
++ (NSString *)identityPath
+{
+    NSString *directory = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
+
+    return [directory stringByAppendingPathComponent:@"org.darlinghq.AuthKit/identity.plist"];
+}
+
++ (BOOL)isHeaderValue:(id)value
+{
+    return IsHeaderValue(value);
+}
+
++ (NSString *)deviceIdentifierForIdentifier:(NSData *)identifier
+{
+    return [[[[NSUUID alloc] initWithUUIDBytes:[identifier bytes]] autorelease] UUIDString];
+}
+
++ (NSString *)localUserIdentifierForIdentifier:(NSData *)identifier
+{
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    NSMutableString *localUser = [NSMutableString stringWithCapacity:2 * sizeof digest];
+
+    CC_SHA256([identifier bytes], (CC_LONG)[identifier length], digest);
+    for (size_t i = 0; i < sizeof digest; i++) {
+        [localUser appendFormat:@"%02x", digest[i]];
+    }
+    return localUser;
+}
+
++ (DarlingAnisetteClient *)newClientFromSettings
+{
+    id setting = [self serverSetting];
 
     if (setting == nil) {
         return nil;
     }
 
-    NSString *server = ServerFromSetting(setting);
+    NSString *server = [self serverFromSetting:setting];
 
     if (server == nil) {
-        ReportProblem(kProblemServerURL, @"AnisetteServerURL is not usable: it has to be an https URL (http only for this "
-            @"computer) without user name, query and fragment. Requests are sent without machine data.");
+        LogProblem(kProblemServerURL, @"AnisetteServerURL is not usable: it has to be an https URL (http only for this "
+            @"computer) without user name, query and fragment", kWithoutMachineData);
         return nil;
     }
 
-    NSString *directory = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
-    NSData *data = [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:@"org.darlinghq.AuthKit/identity.plist"]];
+    NSData *data = [NSData dataWithContentsOfFile:[self identityPath]];
 
     if (data == nil) {
-        ReportProblem(kProblemIdentityMissing, @"an anisette server is configured, but there is no readable machine identity "
-            @"(identity.plist). Requests are sent without machine data.");
+        LogProblem(kProblemIdentityMissing, @"an anisette server is configured, but there is no readable machine identity "
+            @"(identity.plist)", kWithoutMachineData);
         return nil;
     }
 
@@ -156,8 +193,9 @@ static NSString *ServerFromSetting(id setting)
     DarlingAnisetteClient *client = [[self alloc] initWithServer:server identity:identity];
 
     if (client == nil) {
-        ReportProblem(kProblemIdentityInvalid, @"the machine identity (identity.plist) is not valid. Requests are sent "
-            @"without machine data.");
+        LogProblem(kProblemIdentityInvalid, @"the machine identity (identity.plist) is not valid", kWithoutMachineData);
+    } else {
+        client->_logsProblems = YES;
     }
     return client;
 }
@@ -186,13 +224,26 @@ static NSString *ServerFromSetting(id setting)
     return [host isEqualToString:@"apple.com"] || [host hasSuffix:@".apple.com"];
 }
 
-// Returns nil if the identity is not valid.
-- (id)initWithServer:(NSString *)server identity:(NSDictionary *)identity
+- (id)initWithServer:(NSString *)server
 {
     self = [super init];
-    if (self == nil) {
-        return nil;
+    if (self) {
+        // An ephemeral configuration has no Apple ID context, so these requests do not lead back into AKAppleIDSession.
+        NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+
+        _server = [server copy];
+        _queue = dispatch_queue_create("org.darlinghq.AuthKit.anisette", DISPATCH_QUEUE_SERIAL);
+        [configuration setTimeoutIntervalForRequest:kRequestTimeout];
+        [configuration setTimeoutIntervalForResource:kRequestTimeout];
+        [configuration setURLCache:nil];
+        [configuration setHTTPCookieStorage:nil];
+        _session = [[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil] retain];
     }
+    return self;
+}
+
+- (id)initWithServer:(NSString *)server identity:(NSDictionary *)identity
+{
     if (![identity isKindOfClass:[NSDictionary class]]) {
         [self release];
         return nil;
@@ -201,6 +252,7 @@ static NSString *ServerFromSetting(id setting)
     NSData *identifier = [identity objectForKey:@"identifier"];
     id provisioning = [identity objectForKey:@"adi_pb"];
     id description = [identity objectForKey:@"client_info"];
+    id userAgent = [identity objectForKey:@"user_agent"];
 
     // The protocol transports it as base64, so both that text and the bytes themselves are accepted.
     if ([provisioning isKindOfClass:[NSString class]]) {
@@ -210,39 +262,23 @@ static NSString *ServerFromSetting(id setting)
     }
     if (![identifier isKindOfClass:[NSData class]] || [identifier length] != 16
         || ![provisioning isKindOfClass:[NSData class]] || [provisioning length] == 0
-        || (description != nil && !IsHeaderValue(description))) {
+        || (description != nil && !IsHeaderValue(description)) || (userAgent != nil && !IsHeaderValue(userAgent))) {
         [self release];
         return nil;
     }
 
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    NSMutableString *localUser = [NSMutableString stringWithCapacity:2 * sizeof digest];
+    self = [self initWithServer:server];
+    if (self) {
+        NSDictionary *body = [NSDictionary dictionaryWithObjectsAndKeys:
+            [identifier base64EncodedStringWithOptions:0], @"identifier",
+            [provisioning base64EncodedStringWithOptions:0], @"adi_pb", nil];
 
-    CC_SHA256([identifier bytes], (CC_LONG)[identifier length], digest);
-    for (size_t i = 0; i < sizeof digest; i++) {
-        [localUser appendFormat:@"%02x", digest[i]];
+        _deviceIdentifier = [[[self class] deviceIdentifierForIdentifier:identifier] copy];
+        _localUserIdentifier = [[[self class] localUserIdentifierForIdentifier:identifier] copy];
+        _clientDescription = [description copy];
+        _userAgent = [userAgent copy];
+        _requestBody = [[NSJSONSerialization dataWithJSONObject:body options:0 error:NULL] retain];
     }
-
-    NSUUID *uuid = [[[NSUUID alloc] initWithUUIDBytes:[identifier bytes]] autorelease];
-    NSDictionary *body = [NSDictionary dictionaryWithObjectsAndKeys:
-        [identifier base64EncodedStringWithOptions:0], @"identifier",
-        [provisioning base64EncodedStringWithOptions:0], @"adi_pb", nil];
-
-    _server = [server copy];
-    _deviceIdentifier = [[uuid UUIDString] copy];
-    _localUserIdentifier = [localUser copy];
-    _clientDescription = [description copy];
-    _requestBody = [[NSJSONSerialization dataWithJSONObject:body options:0 error:NULL] retain];
-    _queue = dispatch_queue_create("org.darlinghq.AuthKit.anisette", DISPATCH_QUEUE_SERIAL);
-
-    // An ephemeral configuration has no Apple ID context, so these requests do not lead back into AKAppleIDSession.
-    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-
-    [configuration setTimeoutIntervalForRequest:kRequestTimeout];
-    [configuration setTimeoutIntervalForResource:kRequestTimeout];
-    [configuration setURLCache:nil];
-    [configuration setHTTPCookieStorage:nil];
-    _session = [[NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil] retain];
     return self;
 }
 
@@ -256,8 +292,10 @@ static NSString *ServerFromSetting(id setting)
     if (_queue) {
         dispatch_release(_queue);
     }
+    [_problem release];
     [_clientDescription release];
-    [_clientDescriptionFailure release];
+    [_userAgent release];
+    [_clientInformationFailure release];
     [_headers release];
     [_headersDate release];
     [_headersFailure release];
@@ -273,6 +311,21 @@ static NSString *ServerFromSetting(id setting)
              completionHandler:(void (^)(NSURLRequest *))completionHandler
 {
     completionHandler(nil);
+}
+
+// Runs on _queue.
+- (void)reportProblem:(unsigned int)problem message:(NSString *)message consequence:(NSString *)consequence
+{
+    [_problem release];
+    _problem = [message copy];
+    if (_logsProblems) {
+        LogProblem(problem, message, consequence);
+    }
+}
+
+- (void)reportProblem:(unsigned int)problem message:(NSString *)message
+{
+    [self reportProblem:problem message:message consequence:kWithoutMachineData];
 }
 
 // Sends a request to the server and waits for the reply, which has to be a JSON object. Runs on _queue. Returns nil after
@@ -316,12 +369,12 @@ static NSString *ServerFromSetting(id setting)
     dispatch_release(finished);
 
     if (status == 0) {
-        ReportProblem(kProblemUnreachable, @"the anisette server could not be reached. Requests are sent without machine data.");
+        [self reportProblem:kProblemUnreachable message:@"the anisette server could not be reached"];
         return nil;
     }
     if (status != 200) {
-        ReportProblem(kProblemRefused, [NSString stringWithFormat:@"the anisette server answered with HTTP status %ld. "
-            @"Requests are sent without machine data.", (long)status]);
+        [self reportProblem:kProblemRefused message:[NSString stringWithFormat:@"the anisette server answered with HTTP "
+            @"status %ld", (long)status]];
         return nil;
     }
 
@@ -331,8 +384,7 @@ static NSString *ServerFromSetting(id setting)
         reply = [NSJSONSerialization JSONObjectWithData:result options:0 error:NULL];
     }
     if (![reply isKindOfClass:[NSDictionary class]]) {
-        ReportProblem(kProblemBadReply, @"the anisette server sent a reply that is not valid. Requests are sent without "
-            @"machine data.");
+        [self reportProblem:kProblemBadReply message:@"the anisette server sent a reply that is not valid"];
         return nil;
     }
     return reply;
@@ -350,11 +402,11 @@ static NSString *ServerFromSetting(id setting)
 
         // The protocol has no separate field for the cause. -45061 stands for an identity that is not provisioned.
         if ([message isKindOfClass:[NSString class]] && [message rangeOfString:@"-45061"].location != NSNotFound) {
-            ReportProblem(kProblemNotProvisioned, @"the anisette server says that the machine identity is not provisioned. "
-                @"Requests are sent without machine data.");
+            [self reportProblem:kProblemNotProvisioned message:@"the anisette server says that the machine identity is "
+                @"not provisioned"];
         } else {
-            ReportProblem(kProblemRefused, @"the anisette server could not make machine data for the machine identity. "
-                @"Requests are sent without machine data.");
+            [self reportProblem:kProblemRefused message:@"the anisette server could not make machine data for the machine "
+                @"identity"];
         }
         return nil;
     }
@@ -373,8 +425,7 @@ static NSString *ServerFromSetting(id setting)
         }
     }
     if (!valid) {
-        ReportProblem(kProblemBadReply, @"the anisette server sent a reply that is not valid. Requests are sent without "
-            @"machine data.");
+        [self reportProblem:kProblemBadReply message:@"the anisette server sent a reply that is not valid"];
         return nil;
     }
     [headers setObject:_localUserIdentifier forKey:@"X-Apple-I-MD-LU"];
@@ -386,6 +437,9 @@ static NSString *ServerFromSetting(id setting)
 // Runs on _queue, so that callers who arrive during a fetch find its result, good or bad.
 - (NSDictionary *)currentHeaders
 {
+    if (_requestBody == nil) {
+        return nil;
+    }
     if (_headers && IsWithin(_headersDate, kHeadersLifetime)) {
         return _headers;
     }
@@ -414,6 +468,40 @@ static NSString *ServerFromSetting(id setting)
     return _deviceIdentifier;
 }
 
+// Asks the server for whatever the identity does not have. Runs on _queue.
+- (void)fetchClientInformation
+{
+    if (IsWithin(_clientInformationFailure, kRetryDelay)) {
+        return;
+    }
+
+    NSDictionary *reply = [self replyForPath:@"/v3/client_info" body:nil];
+    id description = [reply objectForKey:@"client_info"];
+    id userAgent = [reply objectForKey:@"user_agent"];
+
+    if (_userAgent == nil && IsHeaderValue(userAgent)) {
+        _userAgent = [userAgent copy];
+    }
+    if (_clientDescription == nil && IsHeaderValue(description)) {
+        _clientDescription = [description copy];
+    }
+    if (_clientDescription == nil || _userAgent == nil) {
+        [_clientInformationFailure release];
+        _clientInformationFailure = [[NSDate alloc] init];
+    }
+    if (_clientDescription == nil) {
+        // Without a reply, the reason for that has been reported already, and is the more useful one to keep.
+        NSString *reason = reply ? nil : [[_problem retain] autorelease];
+
+        [self reportProblem:kProblemClientInfo message:@"the anisette server did not provide a client description"
+                consequence:@"The description of this system is used instead."];
+        if (reason) {
+            [_problem release];
+            _problem = [reason copy];
+        }
+    }
+}
+
 - (NSString *)clientDescription
 {
     __block NSString *description = nil;
@@ -421,23 +509,39 @@ static NSString *ServerFromSetting(id setting)
     dispatch_sync(_queue, ^{
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 
-        if (_clientDescription == nil && !IsWithin(_clientDescriptionFailure, kRetryDelay)) {
-            NSDictionary *reply = [self replyForPath:@"/v3/client_info" body:nil];
-            id value = [reply objectForKey:@"client_info"];
-
-            if (IsHeaderValue(value)) {
-                _clientDescription = [value copy];
-            } else {
-                [_clientDescriptionFailure release];
-                _clientDescriptionFailure = [[NSDate alloc] init];
-                ReportProblem(kProblemClientInfo, @"the anisette server did not provide a client description. The description "
-                    @"of this system is used instead.");
-            }
+        if (_clientDescription == nil) {
+            [self fetchClientInformation];
         }
         description = [_clientDescription retain];
         [pool drain];
     });
     return [description autorelease];
+}
+
+- (NSString *)userAgent
+{
+    __block NSString *userAgent = nil;
+
+    dispatch_sync(_queue, ^{
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+
+        if (_userAgent == nil) {
+            [self fetchClientInformation];
+        }
+        userAgent = [_userAgent retain];
+        [pool drain];
+    });
+    return [userAgent autorelease];
+}
+
+- (NSString *)problem
+{
+    __block NSString *problem = nil;
+
+    dispatch_sync(_queue, ^{
+        problem = [_problem retain];
+    });
+    return [problem autorelease];
 }
 
 - (NSDictionary *)machineHeaders

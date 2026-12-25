@@ -58,6 +58,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <syslog.h>
 #include <signal.h>
 #include <dlfcn.h>
@@ -692,12 +693,16 @@ runtime_set_timeout(timeout_callback to_cb, unsigned int sec)
 kern_return_t
 runtime_add_mport(mach_port_t name, mig_callback demux)
 {
-	size_t needed_table_sz = (MACH_PORT_INDEX(name) + 1) * sizeof(mig_callback);
+	size_t port_idx = MACH_PORT_INDEX(name);
+	if (port_idx >= SIZE_MAX / 2 / sizeof(mig_callback)) {
+		return KERN_RESOURCE_SHORTAGE;
+	}
+	size_t needed_table_sz = (port_idx + 1) * sizeof(mig_callback);
 	mach_port_t target_set = demux ? ipc_port_set : demand_port_set;
 
 	if (unlikely(needed_table_sz > mig_cb_table_sz)) {
 		needed_table_sz *= 2; /* Let's try and avoid realloc'ing for a while */
-		mig_callback *new_table = malloc(needed_table_sz);
+		mig_callback *new_table = calloc(1, needed_table_sz);
 
 		if (!new_table) {
 			return KERN_RESOURCE_SHORTAGE;
@@ -712,7 +717,7 @@ runtime_add_mport(mach_port_t name, mig_callback demux)
 		mig_cb_table = new_table;
 	}
 
-	mig_cb_table[MACH_PORT_INDEX(name)] = demux;
+	mig_cb_table[port_idx] = demux;
 
 	return errno = mach_port_move_member(mach_task_self(), name, target_set);
 }
@@ -720,7 +725,10 @@ runtime_add_mport(mach_port_t name, mig_callback demux)
 kern_return_t
 runtime_remove_mport(mach_port_t name)
 {
-	mig_cb_table[MACH_PORT_INDEX(name)] = NULL;
+	size_t port_idx = MACH_PORT_INDEX(name);
+	if (port_idx < mig_cb_table_sz / sizeof(mig_callback)) {
+		mig_cb_table[port_idx] = NULL;
+	}
 
 	return errno = mach_port_move_member(mach_task_self(), name, MACH_PORT_NULL);
 }
@@ -998,7 +1006,12 @@ launchd_mig_demux(mach_msg_header_t *request, mach_msg_header_t *reply)
 
 	time_of_mach_msg_return = runtime_get_opaque_time();
 	launchd_syslog(LOG_DEBUG, "MIG callout: %u", request->msgh_id);
-	mig_callback the_demux = mig_cb_table[MACH_PORT_INDEX(request->msgh_local_port)];
+	size_t port_idx = MACH_PORT_INDEX(request->msgh_local_port);
+	mig_callback the_demux = (port_idx < mig_cb_table_sz / sizeof(mig_callback)) ? mig_cb_table[port_idx] : NULL;
+	if (!the_demux) {
+		launchd_syslog(LOG_ERR, "No demux for port index %zu (MIG ID 0x%x)", port_idx, request->msgh_id);
+		return false;
+	}
 	mach_msg_audit_trailer_t *tp = (mach_msg_audit_trailer_t *)((vm_offset_t)request + round_msg(request->msgh_size));
 	runtime_record_caller_creds(&tp->msgh_audit);
 
