@@ -287,6 +287,13 @@ void DisposeHandle(Handle handle)
 	}
 	{
 		std::lock_guard<std::mutex> guard(g_handlesMutex);
+		// As DisposePtr: what is not a handle of this heap (an address in a block, a handle disposed of already) is left as it is,
+		// with memWZErr. Its first word is not a master pointer, and handing that to free() would end the process.
+		if (handleFlags().find(handle) == handleFlags().end())
+		{
+			setMemErr(memWZErr);
+			return;
+		}
 		if (*handle)
 			blockOwners().erase(*handle);
 		handleFlags().erase(handle);

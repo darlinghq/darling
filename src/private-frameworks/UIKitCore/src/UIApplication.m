@@ -52,7 +52,8 @@ UIApplicationOpenExternalURLOptionsKey const UIApplicationOpenURLOptionUniversal
 NSString *const UIApplicationOpenSettingsURLString = @"app-settings:";
 NSString *const UIApplicationOpenNotificationSettingsURLString = @"app-settings:notifications";
 
-static UIApplication *sSharedApplication;
+// Applications bind this name to read the shared application without creating it.
+UIApplication *UIApp;
 
 @interface UIApplication ()
 - (void)_willFinishLaunching;
@@ -83,9 +84,9 @@ static UIApplication *sSharedApplication;
 
 + (UIApplication *)sharedApplication
 {
-	if (sSharedApplication == nil)
-		sSharedApplication = [[UIApplication alloc] init];
-	return sSharedApplication;
+	if (UIApp == nil)
+		UIApp = [[UIApplication alloc] init];
+	return UIApp;
 }
 
 - (instancetype)init
@@ -94,8 +95,8 @@ static UIApplication *sSharedApplication;
 		_applicationState = UIApplicationStateInactive;
 		_connectedScenes = [[NSMutableSet alloc] init];
 		_openSessions = [[NSMutableSet alloc] init];
-		if (sSharedApplication == nil)
-			sSharedApplication = self;
+		if (UIApp == nil)
+			UIApp = self;
 	}
 	return self;
 }
@@ -524,9 +525,9 @@ int UIApplicationMain(int argc, char *argv[], NSString *principalClassName, NSSt
 		Class applicationClass = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
 		if (applicationClass == Nil || ![applicationClass isSubclassOfClass:[UIApplication class]])
 			applicationClass = [UIApplication class];
-		if (sSharedApplication == nil)
-			sSharedApplication = [[applicationClass alloc] init];
-		UIApplication *application = sSharedApplication;
+		if (UIApp == nil)
+			UIApp = [[applicationClass alloc] init];
+		UIApplication *application = UIApp;
 
 		if (delegateClassName != nil) {
 			Class delegateClass = NSClassFromString(delegateClassName);

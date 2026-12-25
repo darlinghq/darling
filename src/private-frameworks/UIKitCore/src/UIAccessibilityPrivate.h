@@ -48,6 +48,10 @@ FOUNDATION_EXPORT BOOL _UIKitAccessibilityPerformPress(id element) __attribute__
 - (BOOL)_perform;
 @end
 
+@interface UISlider (UIKitAccessibilityStep)
+- (void)_stepValue:(float)direction;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif
