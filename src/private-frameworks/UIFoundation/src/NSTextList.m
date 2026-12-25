@@ -25,6 +25,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSArray.h>
 #import <Foundation/NSCoder.h>
 #import <dispatch/dispatch.h>
+#include "darling-ustring.h"
 
 NSString *const NSTextListMarkerDecimal = @"{decimal}";
 NSString *const NSTextListMarkerDisc = @"{disc}";
@@ -85,13 +86,13 @@ static NSDictionary *bullets;
 
 static void makeBullets(void) {
     bullets = [[NSDictionary alloc] initWithObjectsAndKeys:
-            @"\u25AB", @"box",
-            @"\u2713", @"check",
-            @"\u25E6", @"circle",
-            @"\u25C6", @"diamond",
-            @"\u2022", @"disc",
-            @"\u2043", @"hyphen",
-            @"\u25AA", @"square",
+            DARLING_USTR("\u25AB"), @"box",
+            DARLING_USTR("\u2713"), @"check",
+            DARLING_USTR("\u25E6"), @"circle",
+            DARLING_USTR("\u25C6"), @"diamond",
+            DARLING_USTR("\u2022"), @"disc",
+            DARLING_USTR("\u2043"), @"hyphen",
+            DARLING_USTR("\u25AA"), @"square",
             nil];
 }
 

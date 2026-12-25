@@ -17,10 +17,10 @@
 #include <AudioToolbox/AudioCodec.h>
 #include <AudioToolbox/AudioHardwareService.h>
 #include <AudioToolbox/AUParameters.h>
+#include <AudioToolbox/AUAudioUnit.h>
 
 // CA helper classes expect this
-#include <CoreServices/FileManager.h>
-#include <CarbonCore/Components.h>
+#include <CoreServices/CoreServices.h>
 
 // OpenAL expects this
 #include <stdlib.h>

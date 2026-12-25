@@ -319,6 +319,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_input;
 	UIKeyModifierFlags _modifierFlags;
 	BOOL _priority, _noLocalization, _noMirroring;
+	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 + (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)flags action:(SEL)action
@@ -360,6 +361,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_priority = _priority;
 	copy->_noLocalization = _noLocalization;
 	copy->_noMirroring = _noMirroring;
+	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -371,6 +373,8 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (void)setAllowsAutomaticLocalization:(BOOL)value { _noLocalization = !value; }
 - (BOOL)allowsAutomaticMirroring { return !_noMirroring; }
 - (void)setAllowsAutomaticMirroring:(BOOL)value { _noMirroring = !value; }
+- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
+- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 @end
 
@@ -615,6 +619,10 @@ BOOL _UIKitPerformKeyCommand(UIWindow *window, UIResponder *responder, UIMHKeyEv
 	              && !([event modifierFlags] & (UIMHModifierCommand | UIMHModifierControl));
 	for (UIResponder *each = responder; each != nil; each = [each nextResponder]) {
 		for (UIKeyCommand *command in [each keyCommands]) {
+			/* GUESS: the system's choice for UIMenuElementRepeatBehaviorAutomatic is not documented;
+			 * here only a command marked repeatable runs again while its key repeats. */
+			if ([event isRepeat] && [command repeatBehavior] != UIMenuElementRepeatBehaviorRepeatable)
+				continue;
 			if (!matches(command, event) || (typing && ![command wantsPriorityOverSystemBehavior])
 			    || (command.attributes & (UIMenuElementAttributesDisabled | UIMenuElementAttributesHidden)))
 				continue;

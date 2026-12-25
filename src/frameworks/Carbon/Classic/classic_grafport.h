@@ -137,6 +137,9 @@ struct classic_qd_host {
 	void (*set_program_address)(void *ctx, void *port, void *address);
 	/* optional: the port draws into the pixel map behind the handle pm from now on, taking the map's fields as they are now (SetPortPix) */
 	void (*set_port_pixmap)(void *ctx, void *port, void *pm);
+	/* optional: the pixel map of the current graphics device when that is not the main screen (a device the program made), else NULL: a new
+	   color port's pixel map is a copy of the current device's (Inside Macintosh: Imaging With QuickDraw, "InitCPort") */
+	const uint8_t *(*device_pixmap)(void *ctx);
 };
 
 struct classic_qd_state {

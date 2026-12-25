@@ -21,6 +21,7 @@
 
 #import <UIKit/UIResponder.h>
 #import <UIKit/UIKitDefines.h>
+#import <UIKit/NSLayoutConstraint.h>
 #import <CoreGraphics/CoreGraphics.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -46,6 +47,14 @@ typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
 	UIModalTransitionStyleCrossDissolve,
 	UIModalTransitionStylePartialCurl,
 };
+
+/* The top and bottom layout guides (deprecated for the safe area). */
+@protocol UILayoutSupport <NSObject>
+@property (nonatomic, readonly) CGFloat length;
+@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *topAnchor;
+@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *bottomAnchor;
+@property (nonatomic, readonly, strong) NSLayoutDimension *heightAnchor;
+@end
 
 @interface UIViewController : UIResponder <NSCoding>
 
@@ -82,6 +91,8 @@ typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
 @property (nonatomic, readonly, getter=isMovingFromParentViewController) BOOL movingFromParentViewController;
 @property (nonatomic, readonly, getter=isMovingToParentViewController) BOOL movingToParentViewController;
 
+@property (nonatomic, readonly, strong) id<UILayoutSupport> topLayoutGuide;
+@property (nonatomic, readonly, strong) id<UILayoutSupport> bottomLayoutGuide;
 @end
 
 @interface UIViewController (UIPresentation)

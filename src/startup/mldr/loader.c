@@ -764,6 +764,9 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		void* mmap_hint = (void*) base;
 		size_t reservation_size = mmapSize;
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		// A hint only: the kernel picks another address when this one is taken.
+		if (lr->emulated_arm64 && base == 0 && header.filetype == MH_DYLINKER)
+			mmap_hint = (void*)emu_arm64_dylinker_address();
 		const size_t slide_alignment = lr->emulated_arm64 ? mldr_get_macho_page_size(header.cputype) : 1;
 		if (slide_alignment > 1) {
 			const size_t padding = slide_alignment - mldr_get_host_page_size();
@@ -1070,6 +1073,11 @@ no_slide:;
 				// Native arm64 code only (not an emulated guest's), before the segment is sealed: sealing makes it unchangeable.
 				if ((useprot & PROT_EXEC) && header.cputype == CPU_TYPE_ARM64)
 					mldr_rewrite_tsd_reads(fd, file_offset, subpage_fallback, seg, seg_addr, useprot, host_ps);
+#endif
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				// Translations of an emulated image's code can be kept across processes: say which file it comes from.
+				if (lr->emulated_arm64 && (initprot & PROT_EXEC) && seg->filesize > 0)
+					emu_arm64_note_image(seg_addr, seg_end - seg_addr, fd, file_offset);
 #endif
 
 				// Zero-fill-only segments also have fileoff == 0.

@@ -13,6 +13,7 @@ add_framework(UIKitCore
     VERSION A
     SOURCES
         src/UIGeometry.m
+        src/UIFontFeatureKeys.m
         src/UIGraphicsContext.m
         src/UIImage.m
         src/UIImageLoading.m
@@ -29,6 +30,7 @@ add_framework(UIKitCore
         src/UIColor.m
         src/UIView.m
         src/UIView+AutoLayout.m
+        src/UILayoutSupport.m
         src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
@@ -194,6 +196,7 @@ add_framework(UIKitCore
         src/UIShapes.m
         src/UIViewExtras.m
         src/UIImageExtras.m
+        src/UIKitAssetCatalog.m
         src/UIColorExtras.m
         src/UIControlExtras.m
         src/UIButtonExtras.m
@@ -224,6 +227,7 @@ add_framework(UIKitCore
         src/UIKitRemainder.m
     DEPENDENCIES
         UIKitMacHelper
+        CoreUI
         AppKit
         CoreAutoLayout
         QuartzCore

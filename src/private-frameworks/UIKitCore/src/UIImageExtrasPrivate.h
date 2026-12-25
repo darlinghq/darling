@@ -21,6 +21,8 @@
 
 /* Draws a resizable image's caps and middle into rect; NO when the image is
  * not resizable. */
+// An image with the given pixels, scale and orientation; an empty image (as init makes) when pixels is NULL.
+UIImage *_UIKitImageWithPixels(CGImageRef _Nullable pixels, CGFloat scale, UIImageOrientation orientation) __attribute__((visibility("hidden")));
 BOOL _UIKitDrawResizableImage(UIImage *image, CGContextRef context, CGRect rect) __attribute__((visibility("hidden")));
 /* The part of a stretched image that stretches, in unit coordinates. */
 CGRect _UIKitImageContentsCenter(UIImage *image) __attribute__((visibility("hidden")));

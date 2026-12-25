@@ -268,7 +268,13 @@ NAMED_INTEGER(UITabAccessoryEnvironment, tabAccessoryEnvironment, traitCollectio
 	if ((self = [self init])) {
 		for (Class trait in coreTraits()) {
 			NSString *key = NSStringFromClass(trait);
-			if ([coder containsValueForKey:key])
+			/* Interface Builder archives name a system trait after its class
+			 * without the UI prefix. */
+			NSString *nibKey = [NSString stringWithFormat:@"UITraitCollectionBuiltinTrait-_UITraitName%@",
+			                    [key hasPrefix:@"UITrait"] ? [key substringFromIndex:7] : key];
+			if ([coder containsValueForKey:nibKey])
+				[self _setValue:@([coder decodeIntegerForKey:nibKey]) forTrait:trait];
+			else if ([coder containsValueForKey:key])
 				[self _setValue:[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSNumber class], [NSString class], nil]
 				                                     forKey:key] forTrait:trait];
 		}

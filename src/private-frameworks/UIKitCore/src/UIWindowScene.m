@@ -258,16 +258,16 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 
 - (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
 {
-	if ([keyEvent isRepeat])
-		return;
 	UIWindow *window = _keyWindow ?: [self _frontWindow];
 	if (window == nil)
 		return;
 	UIResponder *responder = _UIKitCurrentFirstResponder();
 	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
 		responder = window;
-	/* A key command takes the key press. */
+	/* A key command takes the key press. A repeat runs only a repeatable key command; it makes no press. */
 	if ([keyEvent down] && _UIKitPerformKeyCommand(window, responder, keyEvent))
+		return;
+	if ([keyEvent isRepeat])
 		return;
 	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
 	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];

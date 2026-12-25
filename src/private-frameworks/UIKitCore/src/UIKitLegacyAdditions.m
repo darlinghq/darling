@@ -247,9 +247,10 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 
 @end
 
-/* The sizes documented for iOS; not compared with Mac Catalyst. */
+/* The sizes a Mac Catalyst process on macOS 26.7 reports. */
 @implementation UIFont (UIKitSystemSizes)
 
++ (CGFloat)systemFontSize { return 14; }
 + (CGFloat)labelFontSize { return 17; }
 + (CGFloat)buttonFontSize { return 18; }
 + (CGFloat)smallSystemFontSize { return 12; }

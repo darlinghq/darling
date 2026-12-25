@@ -371,7 +371,7 @@ void RestoreDeviceClut(GDHandle gd)
 	CTabHandle table = screenTable(NULL);
 	if (!table || !gd || gd != GetMainDevice())
 		return;
-	CTabHandle standard = GetCTable((*(*gd)->gdPMap)->pixelSize);
+	CTabHandle standard = QDStandardColorTable((*(*gd)->gdPMap)->pixelSize); // the system's, not a 'clut' of the program
 	if (!standard)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
