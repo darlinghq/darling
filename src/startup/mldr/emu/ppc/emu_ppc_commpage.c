@@ -48,12 +48,16 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // KERNEL_PAGE_SHIFT is Darling's: Apple's header leaves 0x028-0x03f unused. Mirrors _COMM_PAGE_KERNEL_PAGE_SHIFT and
 // _COMM_PAGE_THIS_VERSION in darling-xnu osfmk/ppc/cpu_capabilities.h; nothing enforces that they agree.
 #define PPC_COMMPAGE_KERNEL_PAGE_SHIFT 0x028
+// TIMEBASE_NS is Darling's too: the nanoseconds of one tick of the time base (a 32-bit word, version 4 and later).
+// Mirrors _COMM_PAGE_TIMEBASE_NS in darling-xnu osfmk/ppc/cpu_capabilities.h.
+#define PPC_COMMPAGE_TIMEBASE_NS 0x02c
 #define PPC_COMMPAGE_2_TO_52 0x040
 #define PPC_COMMPAGE_10_TO_6 0x048
 #define PPC_COMMPAGE_MAGIC_FE 0x050
 #define PPC_COMMPAGE_MAGIC_80 0x058
-// 3 is a Darling value (Apple's ppc commpage is version 2): version 3 and later carry KERNEL_PAGE_SHIFT
-#define PPC_COMMPAGE_THIS_VERSION 3
+// 3 and 4 are Darling values (Apple's ppc commpage is version 2): version 3 and later carry KERNEL_PAGE_SHIFT, version
+// 4 and later TIMEBASE_NS
+#define PPC_COMMPAGE_THIS_VERSION 4
 // the capability bits
 #define PPC_CAP_CACHE32 0x00000004U
 #define PPC_CAP_FAST_TLS 0x00000800U
@@ -127,6 +131,9 @@ uint32_t emu_ppc_commpage_setup(void)
 		exit(1);
 	}
 	page[PPC_COMMPAGE_KERNEL_PAGE_SHIFT] = __builtin_ctzl((unsigned long)host_page_size);
+
+	// the length of a time base tick: the guest reads the time base with mftb instead of asking for the time
+	put_be32(page + PPC_COMMPAGE_TIMEBASE_NS, TIME_BASE_NS_PER_TICK);
 
 	// the constants: 2**52 and 10**6 as doubles, and the masks that find a zero byte in a word
 	const double two_to_52 = 4503599627370496.0, ten_to_6 = 1000000.0;
