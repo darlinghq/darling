@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CHECK(condition) do { \
@@ -996,10 +997,18 @@ enum { CACHE_BLOCKS = 96, CACHE_CODE_SIZE = 16384 };
 
 static uint32_t* cache_code;
 
+static uint64_t* cache_cells; // a page the callbacks also read (the memory test below), and how often they did
+static unsigned cache_cell_reads;
+
 static bool cache_read(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
 	(void)context;
-	(void)execute;
+	const uint64_t cells = (uintptr_t)cache_cells;
+	if (!execute && cache_cells && address >= cells && address - cells <= 4096 - size) {
+		memcpy(data, (const void*)(uintptr_t)address, size);
+		cache_cell_reads++;
+		return true;
+	}
 	const uint64_t code = (uintptr_t)cache_code;
 	if (address < code || address - code > CACHE_CODE_SIZE - size)
 		return false;
@@ -1066,6 +1075,19 @@ static uint64_t cache_run(struct cache_process* p)
 	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
 	return state.x[0];
+}
+
+// Runs the code at word CACHE_MEMORY + at of cache_code with x1 = address and x3 = 1; x2 afterwards in *value.
+enum { CACHE_MEMORY = 1024 };
+static struct darling_emu_arm64_exit cache_run_memory(struct cache_process* p, unsigned at, uint64_t address,
+	uint64_t* value)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)&cache_code[CACHE_MEMORY + at]};
+	state.x[1] = address;
+	state.x[3] = 1;
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	*value = state.x[2];
+	return stop;
 }
 
 static struct darling_emu_arm64_cache_stats cache_stats(struct cache_process* p)
@@ -1299,6 +1321,53 @@ static void test_persistent_cache(void)
 	cache_stop(&p);
 
 	CHECK(unlink(file) == 0);
+
+	// Host memory accesses in loaded translations: a load and an atomic read and write the memory directly, and when
+	// the host refuses the access, the fault still reaches the memory callbacks (which report it): the faulting
+	// instruction is found in the side tables of the loaded file.
+	cache_code[CACHE_MEMORY] = 0xf9400022;     // ldr x2, [x1]
+	cache_code[CACHE_MEMORY + 1] = 0xd4000001; // svc #0
+	cache_code[CACHE_MEMORY + 2] = 0xf8230022; // ldadd x3, x2, [x1]
+	cache_code[CACHE_MEMORY + 3] = 0xd4000001; // svc #0
+	struct darling_emu_arm64_image memory_image = image;
+	memory_image.uuid[0] = 0xfe;
+	uint64_t* const cells = mmap(NULL, 3 * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cells != MAP_FAILED);
+	uint64_t* const none = cells + 512;
+	uint64_t* const read_only = cells + 1024;
+	cells[0] = 0x1122334455667788;
+	cache_cells = cells;
+	*read_only = 5;
+	CHECK(mprotect(none, 4096, PROT_NONE) == 0 && mprotect(read_only, 4096, PROT_READ) == 0);
+	uint64_t value;
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS); // enough new code for a save
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_run_memory(&p, 2, (uintptr_t)&cells[1], &value).reason == DARLING_EMU_ARM64_SVC && value == 0);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved > 0);
+	cache_stop(&p);
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded > 0);
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_run_memory(&p, 2, (uintptr_t)&cells[1], &value).reason == DARLING_EMU_ARM64_SVC && value == 1);
+	CHECK(cells[1] == 2);
+	CHECK(cache_stats(&p).translated == 0 && cache_cell_reads == 0);
+	struct darling_emu_arm64_exit stop = cache_run_memory(&p, 0, (uintptr_t)none + 8, &value);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)none + 8);
+	// The load that faulted is translated again to read through the callbacks.
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_cell_reads == 1);
+	stop = cache_run_memory(&p, 2, (uintptr_t)read_only, &value);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	CHECK(*read_only == 5);
+	cache_stop(&p);
+	cache_cells = NULL;
+	CHECK(munmap(cells, 3 * 4096) == 0);
+	CHECK(cache_files(directory, file, sizeof(file), &temporary) == 1 && !temporary);
+	CHECK(unlink(file) == 0);
+
 	CHECK(rmdir(directory) == 0);
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
@@ -1350,6 +1419,80 @@ static void test_fast_svc(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0x80 && stop.address == CODE + 20);
 	CHECK(fast_svc_calls == 3 && fast_svc_last_immediate == 0x80);
 	CHECK(state.pc == CODE + 24 && state.x[0] == 105 && state.x[1] == 7 && state.x[8] == 2);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+// The counter registers count CLOCK_MONOTONIC in mach time units (24 MHz, 125/3 ns per tick), and CNTFRQ_EL0 says so.
+static void test_counter(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd53be000, // mrs x0, cntfrq_el0
+			0xd53be041, // mrs x1, cntvct_el0
+			0xd53be022, // mrs x2, cntpct_el0
+			0xd4000001, // svc #0
+		},
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct timespec before, after;
+	struct darling_emu_arm64_state state = {.pc = CODE};
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &before) == 0);
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &after) == 0);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 16);
+	const uint64_t first = (uint64_t)before.tv_sec * 24000000 + (uint64_t)before.tv_nsec * 3 / 125;
+	const uint64_t last = (uint64_t)after.tv_sec * 24000000 + (uint64_t)after.tv_nsec * 3 / 125;
+	CHECK(state.x[0] == 24000000);
+	CHECK(first <= state.x[1] && state.x[1] <= state.x[2] && state.x[2] <= last);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+// Conditional branches forward of a block's start leave the block only when taken (side exits), and the block goes
+// on: every path gives the result of the instructions it ran, and a fault after such a branch and after a loop stops
+// with the registers and flags as they were at the faulting load.
+static void test_forward_branches(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd28000a1, // movz x1, #5
+			0xf100001f, // cmp x0, #0
+			0x54000060, // b.eq CODE + 20
+			0x91000421, // add x1, x1, #1
+			0xb4000042, // cbz x2, CODE + 24
+			0x91002821, // add x1, x1, #10 (CODE + 20)
+			0xf1000463, // subs x3, x3, #1 (CODE + 24)
+			0x54ffffe1, // b.ne CODE + 24
+			0xf94000a4, // ldr x4, [x5]
+			0xd4000001, // svc #0
+		},
+		.data = 77,
+	};
+	static const struct {
+		uint64_t x0, x2, x1;
+	} paths[] = {{0, 0, 15}, {1, 0, 6}, {1, 1, 16}};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+		struct darling_emu_arm64_state state = {.x = {paths[i].x0, 0, paths[i].x2, 3, 0, DATA}, .pc = CODE};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 40);
+		CHECK(state.x[1] == paths[i].x1 && state.x[3] == 0 && state.x[4] == 77);
+
+		state = (struct darling_emu_arm64_state){.x = {paths[i].x0, 0, paths[i].x2, 3, 0, DATA + 0x800}, .pc = CODE};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == DATA + 0x800 && state.pc == CODE + 32);
+		// subs of 1 - 1: Z and C set, N and V clear
+		CHECK(state.x[1] == paths[i].x1 && state.x[3] == 0 && state.x[4] == 0 && state.pstate >> 28 == 6);
+	}
 	darling_emu_arm64_destroy(cpu);
 	darling_emu_arm64_destroy_process(process);
 }
@@ -1515,6 +1658,8 @@ static void test_process(void)
 	test_concurrent_code_changes();
 	test_full_cache();
 	test_fast_svc();
+	test_counter();
+	test_forward_branches();
 }
 
 int main(void)
