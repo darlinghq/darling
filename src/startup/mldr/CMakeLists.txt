@@ -42,6 +42,22 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
+# The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
+# libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
+if (HAVE_PIPEWIRE)
+	add_library(darling-pwclient-elf SHARED
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
+		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_audio_info.c)
+	set_target_properties(darling-pwclient-elf PROPERTIES OUTPUT_NAME "darling-pwclient")
+	target_include_directories(darling-pwclient-elf PRIVATE ${CMAKE_SOURCE_DIR}/src/libpipewire/include
+		${PIPEWIRE_INCLUDE_DIR} ${PC_PIPEWIRE_INCLUDE_DIRS})
+	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
+	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
+	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
+	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib COMPONENT core)
+endif()
+
 add_subdirectory(host-heif)
 
 add_executable(mldr ${mldr_sources})
@@ -76,7 +92,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/wayland_egl.c
 		emu/hostlib/gen/xkbcommon.c
 		emu/hostlib/gen/pulse.c
-		emu/hostlib/gen/pipewire.c
+		emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
 		emu/hostlib/gen/ffmpeg.c
 		emu/hostlib/gen/ffmpeg8.c
 		emu/hostlib/gen/ffmpeg7.c
@@ -447,7 +463,7 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
-			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
+			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c emu/hostlib/gen/pwclient.c
 			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c emu/hostlib/gen/sane.c emu/hostlib/gen/GL.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
