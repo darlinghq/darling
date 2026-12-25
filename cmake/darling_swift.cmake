@@ -348,6 +348,13 @@ function(add_darling_swift_library module)
 	if (SWIFTLIB_NO_LIBRARY_EVOLUTION)
 		set(evolution_flags)
 	endif()
+	# A library in /usr/lib/swift is force-loaded by its clients, which the module's "swift<Module>" autolink entry
+	# resolves. A framework has no such library to autolink, so a force-load reference to it cannot be resolved: its
+	# clients link the framework itself, as on macOS.
+	set(force_load_flags -autolink-force-load)
+	if (SWIFTLIB_FRAMEWORK OR SWIFTLIB_PRIVATE_FRAMEWORK)
+		set(force_load_flags)
+	endif()
 	_darling_swift_archs(swift_archs)
 	foreach(arch IN LISTS swift_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
@@ -365,7 +372,7 @@ function(add_darling_swift_library module)
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
 				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
-				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" -autolink-force-load
+				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" ${force_load_flags}
 				${evolution_flags} -parse-as-library -O
 				-define-availability "SwiftStdlib 5.7:macOS 13.0"
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}

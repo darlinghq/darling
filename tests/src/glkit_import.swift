@@ -53,7 +53,7 @@ _ = useMath()
 
 // GLKit must not redeclare Foundation's NSXMLParserDelegate.
 func parse(_ data: Data, _ delegate: NSXMLParserDelegate) -> Bool {
-  let parser: NSXMLParser! = NSXMLParser(data: data)
+  let parser: XMLParser! = XMLParser(data: data)
   parser.setDelegate(delegate)
   return parser.parse()
 }
