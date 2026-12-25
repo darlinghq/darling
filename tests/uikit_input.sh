@@ -101,8 +101,8 @@ held() {
 	else
 		local down= up=
 		for m in ${mods//+/ }; do down="$down $(evdev "$m"):1"; up="$up $(evdev "$m"):0"; done
-		# The injector waits between events: hold for as long as the command takes.
-		"${KEYS_INJECTOR:?the key injector}" 700 $down $up &
+		# Hold for longer than the command takes to start.
+		"${KEYS_INJECTOR:?the key injector}" 1 $down w1400 $up &
 		local injector=$!
 		sleep 1
 		"$@"
@@ -156,6 +156,9 @@ while IFS= read -r -t 160 line; do
 		button release ;;
 	@move)
 		move "$a" "$b" ;;
+	@finger)
+		# a scroll of two fingers on a touchpad that lifts at once; only Wayland has it
+		[ "$mode" = x11 ] || pointer finger $((wx + a)) $((wy + b)) "$c" ;;
 	@rightclick)
 		move "$a" "$b"
 		if [ "$mode" = x11 ]; then

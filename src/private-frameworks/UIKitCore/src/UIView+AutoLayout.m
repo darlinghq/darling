@@ -652,8 +652,20 @@ static char additionalSafeAreaKey;
 	return insets;
 }
 
+/* The safe areas of the views under a view, to tell those that change. */
+static void collectSafeAreas(UIView *view, NSMapTable *areas)
+{
+	for (UIView *subview in [view subviews]) {
+		UIEdgeInsets safe = [subview safeAreaInsets];
+		[areas setObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)] forKey:subview];
+		collectSafeAreas(subview, areas);
+	}
+}
+
 - (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
 {
+	NSMapTable *before = [NSMapTable strongToStrongObjectsMapTable];
+	collectSafeAreas([self viewIfLoaded], before);
 	objc_setAssociatedObject(self, &additionalSafeAreaKey,
 	                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
 	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -662,6 +674,12 @@ static char additionalSafeAreaKey;
 		layoutState(view)->reportedSafeArea = [view safeAreaInsets];
 		[view safeAreaInsetsDidChange];
 		constraintsChanged(view);
+	}
+	for (UIView *subview in before) {
+		UIEdgeInsets old = UIEdgeInsetsZero;
+		[[before objectForKey:subview] getValue:&old];
+		if (!UIEdgeInsetsEqualToEdgeInsets(old, [subview safeAreaInsets]))
+			[subview safeAreaInsetsDidChange];
 	}
 }
 

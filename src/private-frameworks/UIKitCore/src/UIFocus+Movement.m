@@ -85,9 +85,16 @@ static NSIndexPath *indexPathOfCell(UIView *container, UIView *view)
 
 @interface UITableView (UIKitCoreFocus)
 - (void)_cellTapped:(UITableViewCell *)cell;
+- (void)_cellFocused:(UITableViewCell *)cell;
 @end
 @interface UICollectionView (UIKitCoreFocus)
-- (void)_cellTapped:(UICollectionViewCell *)cell;
+- (void)_cellClicked:(UICollectionViewCell *)cell modifiers:(UIKeyModifierFlags)flags;
+- (void)_cellFocused:(UICollectionViewCell *)cell;
+- (UICollectionViewCell *)_rangeEndCell;
+- (void)_extendSelectionToCell:(UICollectionViewCell *)cell;
+- (BOOL)_extendsSelectionWithModifiers:(UIKeyModifierFlags)flags;
+- (BOOL)_cellShouldHighlight:(UICollectionViewCell *)cell;
+- (void)_cell:(UICollectionViewCell *)cell highlighted:(BOOL)highlighted;
 @end
 
 /* The delegate methods of the focus system (all optional). */
@@ -377,13 +384,13 @@ static NSArray *chain(UIView *view)
 			[delegate tableView:(UITableView *)container didUpdateFocusInContext:(id)cellContext
 				withAnimationCoordinator:coordinator];
 		if ([(UITableView *)container selectionFollowsFocus])
-			[(UITableView *)container _cellTapped:(UITableViewCell *)next];
+			[(UITableView *)container _cellFocused:(UITableViewCell *)next];
 	} else if ([container isKindOfClass:[UICollectionView class]]) {
 		if ([delegate respondsToSelector:@selector(collectionView:didUpdateFocusInContext:withAnimationCoordinator:)])
 			[delegate collectionView:(UICollectionView *)container didUpdateFocusInContext:(id)cellContext
 				withAnimationCoordinator:coordinator];
 		if ([(UICollectionView *)container selectionFollowsFocus])
-			[(UICollectionView *)container _cellTapped:(UICollectionViewCell *)next];
+			[(UICollectionView *)container _cellFocused:(UICollectionViewCell *)next];
 	}
 	[[NSNotificationCenter defaultCenter] postNotificationName:UIFocusDidUpdateNotification object:self
 		userInfo:@{UIFocusUpdateContextKey: context, UIFocusUpdateAnimationCoordinatorKey: coordinator}];
@@ -529,16 +536,28 @@ static BOOL handleKey(UIWindow *window, UIKey *key)
 	case UIKeyboardHIDUsageKeyboardDownArrow: heading = typing ? 0 : UIFocusHeadingDown; break;
 	case UIKeyboardHIDUsageKeyboardLeftArrow: heading = typing ? 0 : UIFocusHeadingLeft; break;
 	case UIKeyboardHIDUsageKeyboardRightArrow: heading = typing ? 0 : UIFocusHeadingRight; break;
+	/* QUIRK: on a focused cell Space selects and Return does nothing; Shift and
+	 * an arrow extend a multiple selection of a collection view.  Not
+	 * documented.  Evidence: black-box observation of Mac Catalyst on macOS
+	 * 26.7.3 (tier 2).  Test: tests/src/uikit_input_collection.m */
 	case UIKeyboardHIDUsageKeyboardReturnOrEnter:
 	case UIKeyboardHIDUsageKeyboardSpacebar: {
 		UIView *item = (UIView *)[system focusedItem];
 		if (typing || item == nil || [item window] != window)
 			return NO;
-		if ([item isKindOfClass:[UITableViewCell class]])
+		BOOL space = [key keyCode] == UIKeyboardHIDUsageKeyboardSpacebar;
+		if ([item isKindOfClass:[UITableViewCell class]] && space)
 			[(UITableView *)enclosing(item, [UITableView class]) _cellTapped:(UITableViewCell *)item];
-		else if ([item isKindOfClass:[UICollectionViewCell class]])
-			[(UICollectionView *)enclosing(item, [UICollectionView class]) _cellTapped:(UICollectionViewCell *)item];
-		else if ([item isKindOfClass:[UIControl class]])
+		else if ([item isKindOfClass:[UICollectionViewCell class]] && space) {
+			/* Space selects as a click does, highlight included. */
+			UICollectionView *collection = (UICollectionView *)enclosing(item, [UICollectionView class]);
+			UICollectionViewCell *cell = (UICollectionViewCell *)item;
+			if ([collection _cellShouldHighlight:cell]) {
+				[collection _cell:cell highlighted:YES];
+				[collection _cell:cell highlighted:NO];
+				[collection _cellClicked:cell modifiers:0];
+			}
+		} else if ([item isKindOfClass:[UIControl class]])
 			[(UIControl *)item sendActionsForControlEvents:UIControlEventPrimaryActionTriggered];
 		else
 			return NO;
@@ -547,7 +566,22 @@ static BOOL handleKey(UIWindow *window, UIKey *key)
 	default:
 		break;
 	}
-	return heading != UIFocusHeadingNone && [system _move:heading inWindow:window];
+	if (heading == UIFocusHeadingNone)
+		return NO;
+	UIView *focused = (UIView *)[system focusedItem];
+	if (([key modifierFlags] & UIKeyModifierShift) && [focused isKindOfClass:[UICollectionViewCell class]]
+	    && !(heading & (UIFocusHeadingNext | UIFocusHeadingPrevious))) {
+		/* Shift and an arrow extend a multiple selection; the focus stays. */
+		UICollectionView *collection = (UICollectionView *)enclosing(focused, [UICollectionView class]);
+		if ([collection _extendsSelectionWithModifiers:UIKeyModifierShift]) {
+			UIView *from = [collection _rangeEndCell] ?: focused;
+			UIView *to = directionalItem(focusableViews(window), from, heading);
+			if (to != nil)
+				[collection _extendSelectionToCell:(UICollectionViewCell *)to];
+			return YES;
+		}
+	}
+	return [system _move:heading inWindow:window];
 }
 
 @implementation UIWindow (UIFocusMovement)

@@ -123,12 +123,8 @@ static NSString *plainString(id string)
 - (void)otherMouseDragged:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseDragged]; }
 - (void)otherMouseUp:(NSEvent *)event { [self sendPointer:event phase:UIMHPointerPhaseUp]; }
 
-- (void)sendKey:(NSEvent *)event down:(BOOL)down
+static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 {
-	UIMHHostWindow *owner = _owner;
-	id<UIMHHostWindowClient> client = [owner client];
-	if (client == nil)
-		return;
 	UIMHKeyEvent *key = [[UIMHKeyEvent alloc] init];
 	key.down = down;
 	key.isRepeat = down && [event isARepeat];
@@ -137,7 +133,29 @@ static NSString *plainString(id string)
 	key.charactersIgnoringModifiers = [event charactersIgnoringModifiers];
 	key.modifierFlags = modifierFlagsOf([event modifierFlags]);
 	key.timestamp = [event timestamp];
-	[client hostWindow:owner keyEvent:key];
+	return key;
+}
+
+- (void)sendKey:(NSEvent *)event down:(BOOL)down
+{
+	UIMHHostWindow *owner = _owner;
+	[[owner client] hostWindow:owner keyEvent:keyEventFrom(event, down)];
+}
+
+/* QUIRK: a key command of a responder wins over the menu item with the same
+ * keys, so it is tried before the menu bar.  Not documented.  Evidence:
+ * black-box observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_input_pointer.m */
+- (BOOL)performKeyEquivalent:(NSEvent *)event
+{
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	if ([[self window] isKeyWindow]
+	    && ([event modifierFlags] & (NSEventModifierFlagCommand | NSEventModifierFlagControl))
+	    && [client respondsToSelector:@selector(hostWindow:performKeyCommand:)]
+	    && [client hostWindow:owner performKeyCommand:keyEventFrom(event, YES)])
+		return YES;
+	return [super performKeyEquivalent:event];
 }
 
 /* A key press goes to UIKit as a press first; when a responder takes text,
