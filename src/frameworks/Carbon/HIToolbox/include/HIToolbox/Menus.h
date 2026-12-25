@@ -22,7 +22,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/TextCommon.h>
+#include <CoreServices/CoreServices.h>
 #if !__LP64__
 #include <QD/QD.h>
 #endif

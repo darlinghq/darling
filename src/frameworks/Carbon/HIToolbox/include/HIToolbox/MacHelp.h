@@ -6,7 +6,6 @@
 #define HITOOLBOX_MACHELP_H
 
 #include <CoreServices/CoreServices.h>
-#include <CarbonCore/MacErrors.h>   // the hm... result codes
 #include <QD/QD.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/MacWindows.h>
