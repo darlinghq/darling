@@ -892,7 +892,15 @@ void eliminate_double_reboot(void);
 
 #pragma mark Process Domain Forward Declarations
 static void job_domain_setup(job_t j);
-static int job_domain_add_services(job_t j, const char *servicesdir);
+/* Which services of a services directory job_domain_add_services() adds. */
+enum job_domain_service_kinds {
+	JOB_DOMAIN_ALL_SERVICES,
+	// only the ServiceType "User" services, shared by the processes of a user
+	JOB_DOMAIN_USER_SERVICES,
+	// only the services private to the process (ServiceType "Application")
+	JOB_DOMAIN_PROCESS_SERVICES,
+};
+static int job_domain_add_services(job_t j, const char *servicesdir, enum job_domain_service_kinds kinds);
 static void job_domain_teardown(job_t j);
 static struct machservice *job_domain_lookup_service(job_t j, const char *name);
 static struct machservice *job_domain_lookup_user_service(uid_t uid, const char *name);
@@ -3576,6 +3584,133 @@ job_export_all(void)
 
 	return resp;
 }
+
+#ifdef DARLING
+/* This launchd also hosts the user's Aqua and Background sessions, whose jobs
+ * run as the session's user (see jobmgr_import2). On macOS a user's launch_msg
+ * requests reach the user's own launchd, which only holds the user's jobs; here
+ * they reach this launchd, so what a user other than root may see and change
+ * through them is limited to the jobs that run as that user.
+ */
+bool
+job_runs_as_user(job_t j, uid_t uid)
+{
+	return uid != 0 && j->mach_uid == uid && !j->username && !j->groupname && !j->per_user;
+}
+
+static void
+job_export_user_jobs(jobmgr_t jm, launch_data_t where, uid_t uid)
+{
+	jobmgr_t jmi;
+	job_t ji;
+
+	SLIST_FOREACH(jmi, &jm->submgrs, sle) {
+		job_export_user_jobs(jmi, where, uid);
+	}
+
+	LIST_FOREACH(ji, &jm->jobs, sle) {
+		launch_data_t tmp;
+
+		if (job_runs_as_user(ji, uid) && jobmgr_assumes(jm, (tmp = job_export(ji)) != NULL)) {
+			launch_data_dict_insert(where, tmp, ji->label);
+		}
+	}
+}
+
+launch_data_t
+job_export_user_all(uid_t uid)
+{
+	launch_data_t resp = launch_data_alloc(LAUNCH_DATA_DICTIONARY);
+
+	if (resp != NULL) {
+		job_export_user_jobs(root_jobmgr, resp, uid);
+	} else {
+		(void)os_assumes_zero(errno);
+	}
+
+	return resp;
+}
+
+struct job_user_submit_check {
+	bool names_user;
+	launch_data_t session;
+};
+
+static void
+job_user_submit_check_key(launch_data_t value, const char *key, void *context)
+{
+	struct job_user_submit_check *check = context;
+
+	if (strcasecmp(key, LAUNCH_JOBKEY_USERNAME) == 0 || strcasecmp(key, LAUNCH_JOBKEY_GROUPNAME) == 0 ||
+			strcasecmp(key, LAUNCH_JOBKEY_INITGROUPS) == 0) {
+		check->names_user = true;
+	} else if (strcasecmp(key, LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE) == 0) {
+		check->session = value;
+	}
+}
+
+/* A job that a user other than root submits through launch_msg joins the
+ * user's session, as a job the user submits on macOS joins the user's own
+ * launchd: a job that names no session becomes an agent of the Aqua session,
+ * as launchctl and SMJobSubmit(kSMDomainUserLaunchd) make them, and so runs
+ * as the session's user. Its UserName, GroupName and InitGroups are ignored,
+ * as a launchd that does not run as root ignores them (see job_import_keys).
+ * A job of a session that is not the user's is refused, as is one that would
+ * not run as `uid`.
+ * Returns 0, ENEEDAUTH for a job that waits for its security session (as
+ * job_import does), or an errno value.
+ */
+int
+job_import_for_user(launch_data_t pload, uid_t uid)
+{
+	if (launch_data_get_type(pload) != LAUNCH_DATA_DICTIONARY) {
+		return EINVAL;
+	}
+
+	struct job_user_submit_check check = { false, NULL };
+	launch_data_dict_iterate(pload, job_user_submit_check_key, &check);
+	if (check.session != NULL && (launch_data_get_type(check.session) != LAUNCH_DATA_STRING ||
+			!darling_session_is_user_session(launch_data_get_string(check.session)))) {
+		return EPERM;
+	}
+
+	launch_data_t copy = NULL;
+	if (check.names_user || check.session == NULL) {
+		copy = launch_data_copy(pload);
+		if (copy == NULL) {
+			return ENOMEM;
+		}
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_USERNAME);
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_GROUPNAME);
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_INITGROUPS);
+		if (check.session == NULL) {
+			launch_data_dict_insert(copy, launch_data_new_string(VPROCMGR_SESSION_AQUA), LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE);
+		}
+		pload = copy;
+	}
+
+	errno = 0;
+	job_t j = jobmgr_import2(root_jobmgr, pload);
+	int error = errno;
+	if (copy) {
+		launch_data_free(copy);
+	}
+	if (j == NULL) {
+		return error ? error : EINVAL;
+	}
+	if (!job_runs_as_user(j, uid)) {
+		job_log(j, LOG_NOTICE, "Refusing a job of UID %u that would not run as that user", uid);
+		job_remove(j);
+		return EPERM;
+	}
+
+	job_dispatch_curious_jobs(j);
+	(void)job_dispatch(j, false);
+	/* as for job_import(): a job that waits for its security session is
+	 * reported with ENEEDAUTH, which makes liblaunch send the session */
+	return error == ENEEDAUTH ? ENEEDAUTH : 0;
+}
+#endif
 
 void
 job_log_stray_pg(job_t j)
@@ -8396,7 +8531,18 @@ job_mig_swap_complex(job_t j, vproc_gsk_t inkey, vproc_gsk_t outkey,
 		launch_data_free(output_obj);
 		break;
 	case VPROC_GSK_ALLJOBS:
+#ifdef DARLING
+		/* a user's list of jobs holds the user's own, as with launch_msg
+		 * (see job_runs_as_user) */
+		if (pid1_magic && ldc->euid != 0) {
+			output_obj = job_export_user_all(ldc->euid);
+		} else {
+			output_obj = job_export_all();
+		}
+		if (!job_assumes(j, output_obj != NULL)) {
+#else
 		if (!job_assumes(j, (output_obj = job_export_all()) != NULL)) {
+#endif
 			goto out_bad;
 		}
 		ipc_revoke_fds(output_obj);
@@ -10877,7 +11023,8 @@ job_domain_user_service_path_is_trusted(const char *path, bool directory)
 }
 
 static void
-job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlename, uid_t uid)
+job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlename, uid_t uid,
+	enum job_domain_service_kinds kinds)
 {
 	char path[PATH_MAX];
 	(void)snprintf(path, sizeof(path), "%s/%s/Contents/Info.plist", servicesdir, bundlename);
@@ -10898,6 +11045,9 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	bool user_service = type && strcasecmp(type, "User") == 0;
 	if (type && !user_service && strcasecmp(type, "Application") != 0) {
 		job_log(owner, LOG_DEBUG, "Skipping XPC service %s of type %s", ident, type);
+		goto out;
+	}
+	if ((kinds == JOB_DOMAIN_USER_SERVICES && !user_service) || (kinds == JOB_DOMAIN_PROCESS_SERVICES && user_service)) {
 		goto out;
 	}
 	if (user_service) {
@@ -11065,14 +11215,14 @@ job_domain_setup(job_t j)
 		return;
 	}
 
-	(void)job_domain_add_services(j, servicesdir);
+	(void)job_domain_add_services(j, servicesdir, JOB_DOMAIN_ALL_SERVICES);
 }
 
 /* Imports the XPC service bundles in a directory into the domain of the
  * process of `j`. A service already in the domain is left as it is.
  */
 static int
-job_domain_add_services(job_t j, const char *servicesdir)
+job_domain_add_services(job_t j, const char *servicesdir, enum job_domain_service_kinds kinds)
 {
 	DIR *dir = opendir(servicesdir);
 	if (!dir) {
@@ -11089,7 +11239,7 @@ job_domain_add_services(job_t j, const char *servicesdir)
 	while ((de = readdir(dir))) {
 		size_t len = strlen(de->d_name);
 		if (len > strlen(".xpc") && strcmp(de->d_name + len - strlen(".xpc"), ".xpc") == 0) {
-			job_domain_add_service(j, servicesdir, de->d_name, proc.pbsi_uid);
+			job_domain_add_service(j, servicesdir, de->d_name, proc.pbsi_uid, kinds);
 		}
 	}
 	(void)closedir(dir);
@@ -12019,6 +12169,19 @@ xpc_process_service_kill(job_t j, xpc_object_t request, xpc_object_t *reply)
 #endif
 }
 
+#if !TARGET_OS_EMBEDDED
+/* Whether the system launchd sends the bootstrap lookups of the process of `j`
+ * to its per-user launchd (VPROC_ERR_TRY_PER_USER, see job_mig_look_up2): an
+ * anonymous process of a user other than root.
+ */
+static bool
+job_uses_per_user_launchd(job_t j)
+{
+	struct ldcred *ldc = runtime_get_caller_creds();
+	return pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0;
+}
+#endif
+
 /* The XPC services of a bundle that a process has loaded, such as a framework
  * with an XPCServices directory, join the domain of that process: libxpc sends
  * the directory (XPC_PROCESS_ROUTINE_KEY_PATH) when it finds the bundle loaded.
@@ -12035,20 +12198,33 @@ xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *
 		return EINVAL;
 	}
 
+	enum job_domain_service_kinds kinds = JOB_DOMAIN_ALL_SERVICES;
 #if !TARGET_OS_EMBEDDED
-	/* The lookups of such a process are answered by its per-user launchd (see
-	 * job_mig_look_up2), so its domain is kept there: libxpc sends the request
-	 * again to the per-user launchd.
-	 */
-	struct ldcred *ldc = runtime_get_caller_creds();
-	if (pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0) {
+	if (job_uses_per_user_launchd(j)) {
+		/* The lookups of such a process are answered by its per-user launchd
+		 * (see job_mig_look_up2), so the services private to the process are
+		 * kept there: libxpc sends the request again to the per-user launchd.
+		 * Its "User" services stay here, like those of every process of the
+		 * user: this launchd answers what the per-user launchd does not find
+		 * (it looks them up here as the user), and the user service routines
+		 * (xpc_process_user_service) of processes that do not go through a
+		 * per-user launchd come here too.
+		 */
+		int error = job_domain_add_services(j, path, JOB_DOMAIN_USER_SERVICES);
+		if (error) {
+			return error;
+		}
 		return VPROC_ERR_TRY_PER_USER;
+	}
+	if (!pid1_magic && inherited_bootstrap_port != MACH_PORT_NULL) {
+		// a per-user launchd: the system launchd keeps the "User" services (above)
+		kinds = JOB_DOMAIN_PROCESS_SERVICES;
 	}
 #endif
 
 	// The services of the process's own application come first.
 	job_domain_setup(j);
-	int error = job_domain_add_services(j, path);
+	int error = job_domain_add_services(j, path, kinds);
 	if (error) {
 		return error;
 	}

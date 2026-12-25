@@ -32,11 +32,17 @@ struct conncb {
 	LIST_ENTRY(conncb) sle;
 	launch_t conn;
 	job_t j;
+#ifdef DARLING
+	/* A connection of a user other than root, which may only see and change
+	 * the jobs that run as that user (see ipc_readmsg_user). */
+	bool user_scoped;
+	uid_t user;
+#endif
 };
 
 extern char *sockpath;
 
-void ipc_open(int fd, job_t j);
+struct conncb *ipc_open(int fd, job_t j);
 void ipc_close_all_with_job(job_t j);
 void ipc_close(struct conncb *c);
 void ipc_callback(void *, struct kevent *);

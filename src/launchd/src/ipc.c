@@ -177,7 +177,7 @@ out_bad:
 	}
 }
 
-void
+struct conncb *
 ipc_open(int fd, job_t j)
 {
 	struct conncb *c = calloc(1, sizeof(struct conncb));
@@ -194,6 +194,7 @@ ipc_open(int fd, job_t j)
 	c->j = j;
 	LIST_INSERT_HEAD(&connections, c, sle);
 	kevent_mod(fd, EVFILT_READ, EV_ADD, 0, 0, &c->kqconn_callback);
+	return c;
 }
 
 void
@@ -215,11 +216,22 @@ ipc_listen_callback(void *obj __attribute__((unused)), struct kevent *kev)
 			return;
 		}
 
+#ifdef DARLING
+		/* The users' sessions are hosted here (see job_runs_as_user), so a
+		 * user's requests come here, but they only reach the user's own jobs. */
+		if (euid != geteuid()) {
+			struct conncb *c = ipc_open(cfd, NULL);
+			c->user_scoped = true;
+			c->user = euid;
+			return;
+		}
+#else
 		if (euid != geteuid()) {
 			launchd_syslog(LOG_NOTICE | LOG_CONSOLE, "*** launchd[%d] failed to euid check on incoming caller (%d != %d)", getpid(), euid, geteuid());
 			(void)runtime_close(cfd);
 			return;
 		}
+#endif
 	}
 
 	ipc_open(cfd, NULL);
@@ -356,6 +368,86 @@ ipc_readmsg(launch_data_t msg, void *context)
 	launch_data_free(rmc.resp);
 }
 
+#ifdef DARLING
+static launch_data_t
+ipc_submit_for_user(launch_data_t data, uid_t user)
+{
+	if (launch_data_get_type(data) != LAUNCH_DATA_ARRAY) {
+		return launch_data_new_errno(job_import_for_user(data, user));
+	}
+
+	size_t count = launch_data_array_get_count(data);
+	launch_data_t resp = launch_data_alloc(LAUNCH_DATA_ARRAY);
+	if (resp == NULL) {
+		return launch_data_new_errno(ENOMEM);
+	}
+	for (size_t i = 0; i < count; i++) {
+		launch_data_array_set_index(resp, launch_data_new_errno(job_import_for_user(launch_data_array_get_index(data, i), user)), i);
+	}
+	return resp;
+}
+
+/* The requests of a user other than root: as with the user's own launchd on
+ * macOS, the user sees and changes the jobs that run as the user, and submits
+ * jobs that run as the user. A job of another user or of root is not there
+ * for the user (ESRCH); the other requests act on launchd itself and are
+ * refused (EPERM).
+ */
+static launch_data_t
+ipc_readmsg_user(launch_data_t data, const char *cmd, uid_t user)
+{
+	job_t j;
+
+	if (data == NULL) {
+		if (!strcmp(cmd, LAUNCH_KEY_GETJOBS)) {
+			launch_data_t resp = job_export_user_all(user);
+			if (resp) {
+				ipc_revoke_fds(resp);
+			}
+			return resp;
+		}
+		return launch_data_new_errno(EPERM);
+	}
+
+	if (!strcmp(cmd, LAUNCH_KEY_SUBMITJOB)) {
+		return ipc_submit_for_user(data, user);
+	}
+
+	bool by_label = !strcmp(cmd, LAUNCH_KEY_GETJOB) || !strcmp(cmd, LAUNCH_KEY_STARTJOB) ||
+		!strcmp(cmd, LAUNCH_KEY_STOPJOB) || !strcmp(cmd, LAUNCH_KEY_REMOVEJOB);
+	if (!by_label) {
+		return launch_data_new_errno(EPERM);
+	}
+	if (launch_data_get_type(data) != LAUNCH_DATA_STRING) {
+		return launch_data_new_errno(EINVAL);
+	}
+	if ((j = job_find(NULL, launch_data_get_string(data))) == NULL) {
+		return launch_data_new_errno(errno);
+	}
+	if (!job_runs_as_user(j, user)) {
+		// on macOS the jobs of root and of other users are not in the
+		// user's launchd at all
+		return launch_data_new_errno(ESRCH);
+	}
+
+	if (!strcmp(cmd, LAUNCH_KEY_GETJOB)) {
+		launch_data_t resp = job_export(j);
+		if (resp) {
+			ipc_revoke_fds(resp);
+		}
+		return resp;
+	} else if (!strcmp(cmd, LAUNCH_KEY_STARTJOB)) {
+		errno = 0;
+		return launch_data_new_errno(job_dispatch(j, true) ? 0 : errno);
+	} else if (!strcmp(cmd, LAUNCH_KEY_STOPJOB)) {
+		job_stop(j);
+		return launch_data_new_errno(0);
+	}
+	job_remove(j);
+	return launch_data_new_errno(0);
+}
+#endif
+
 void
 ipc_readmsg2(launch_data_t data, const char *cmd, void *context)
 {
@@ -380,6 +472,10 @@ ipc_readmsg2(launch_data_t data, const char *cmd, void *context)
 	if (rmc->c->j && strcmp(cmd, LAUNCH_KEY_CHECKIN) == 0) {
 		resp = job_export(rmc->c->j);
 		job_checkin(rmc->c->j);
+#ifdef DARLING
+	} else if (rmc->c->user_scoped) {
+		resp = ipc_readmsg_user(data, cmd, rmc->c->user);
+#endif
 	} else if (allow_privileged_ops) {
 #if TARGET_OS_EMBEDDED
 		launchd_embedded_handofgod = rmc->c->j && job_is_god(rmc->c->j);
