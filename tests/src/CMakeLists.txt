@@ -61,6 +61,16 @@ darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 # Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
 darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 
+# TailspinSymbolication
+if (TARGET TailspinSymbolication)
+	darling_guest_test(tailspinsymbolication ARCHS x86_64 i386)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET tailspinsymbolication_${arch})
+			add_dependencies(tailspinsymbolication_${arch} TailspinSymbolication)
+		endif()
+	endforeach()
+endif()
+
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 

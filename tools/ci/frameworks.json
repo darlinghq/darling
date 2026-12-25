@@ -331,6 +331,7 @@
   "pfw-SystemAdministration": {"dirs": ["src/private-frameworks/SystemAdministration"], "deps": []},
   "pfw-SystemUIPlugin": {"dirs": ["src/private-frameworks/SystemUIPlugin"], "deps": []},
   "pfw-TCC": {"dirs": ["src/private-frameworks/TCC"], "deps": []},
+  "pfw-TailspinSymbolication": {"dirs": ["src/private-frameworks/TailspinSymbolication"], "deps": []},
   "pfw-TextComposer": {"dirs": ["src/private-frameworks/TextComposer"], "deps": []},
   "pfw-TextInput": {"dirs": ["src/private-frameworks/TextInput"], "deps": []},
   "pfw-TextInputUI": {"dirs": ["src/private-frameworks/TextInputUI"], "deps": []},
