@@ -208,6 +208,8 @@ typedef NS_OPTIONS(NSUInteger, UIViewKeyframeAnimationOptions) {
 + (void)performSystemAnimation:(UISystemAnimation)animation onViews:(NSArray<__kindof UIView *> *)views options:(UIViewAnimationOptions)options animations:(void (^ __nullable)(void))parallelAnimations completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)animateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce initialSpringVelocity:(CGFloat)velocity delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)animateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce animations:(void (^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
+/* For Swift, whose method takes a block that may not be kept. */
++ (void)darlingAnimateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce initialSpringVelocity:(CGFloat)velocity delay:(NSTimeInterval)delay options:(UIViewAnimationOptions)options animations:(void (NS_NOESCAPE ^)(void))animations completion:(void (^ __nullable)(BOOL finished))completion;
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count autoreverses:(BOOL)autoreverses animations:(void (NS_NOESCAPE ^)(void))animations;
 @property (class, nonatomic, readonly) BOOL areAnimationsEnabled;
 + (void)setAnimationsEnabled:(BOOL)enabled;

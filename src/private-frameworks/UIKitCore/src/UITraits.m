@@ -402,10 +402,7 @@ static DarlingUIMutableTraits *overridesFor(id object, void (^changed)(void))
 - (id<UITraitOverrides>)traitOverrides
 {
 	__weak UIWindowScene *scene = self;
-	return overridesFor(self, ^{
-		for (UIWindow *window in [scene windows])
-			[window _traitsMayHaveChanged];
-	});
+	return overridesFor(self, ^{ [scene _traitsMayHaveChanged]; });
 }
 
 @end
