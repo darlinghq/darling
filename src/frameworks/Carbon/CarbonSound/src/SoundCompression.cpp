@@ -79,8 +79,10 @@ struct Stream
 	AudioConverterRef converter;
 };
 
-std::mutex g_lock;
-std::list<Stream> g_streams; // most recently used first
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_lock = *new std::mutex;
+std::list<Stream>& g_streams = *new std::list<Stream>; // most recently used first
 uint32_t g_nextToken = 1;
 const size_t kMaxStreams = 64;
 const OSStatus kNoDataForNow = 'nodt';
