@@ -537,7 +537,7 @@ public struct UITraitUserInterfaceIdiom: UITraitDefinition {
     public static let defaultValue: UIUserInterfaceIdiom = .unspecified
     public static let name: String = "UserInterfaceIdiom"
     public static let identifier: String = "UITraitUserInterfaceIdiom"
-    public static let affectsColorAppearance: Bool = false
+    public static let affectsColorAppearance: Bool = true
     public static let _defaultValueRepresentsUnspecified: Bool = true
     public static let _isPrivate: Bool = false
     public typealias Value = UIUserInterfaceIdiom
@@ -712,7 +712,7 @@ public struct UITraitDisplayGamut: UITraitDefinition {
     public static let defaultValue: UIDisplayGamut = .unspecified
     public static let name: String = "DisplayGamut"
     public static let identifier: String = "UITraitDisplayGamut"
-    public static let affectsColorAppearance: Bool = false
+    public static let affectsColorAppearance: Bool = true
     public static let _defaultValueRepresentsUnspecified: Bool = true
     public static let _isPrivate: Bool = false
     public typealias Value = UIDisplayGamut
@@ -806,6 +806,43 @@ extension UIMutableTraits {
         get { return self[UITraitLayoutDirection.self] }
         set { self[UITraitLayoutDirection.self] = newValue }
     }
+}
+
+extension UITraitCollection {
+    // Those of macOS that Darling has.
+    public static var systemTraitsAffectingColorAppearance: [UITrait] {
+        return builtinTraits.filter { $0.affectsColorAppearance }
+    }
+
+    public func changedTraits(from traitCollection: UITraitCollection?) -> [UITrait] {
+        if self === traitCollection {
+            return []
+        }
+        let previous = traitCollection ?? UITraitCollection()
+        var traits = builtinTraits
+        for (id, type) in (previous._customValues?.names ?? [:]).merging(_customValues?.names ?? [:], uniquingKeysWith: { a, _ in a }) {
+            if let trait = type as? UITrait, !traits.contains(where: { ObjectIdentifier($0) == id }) {
+                traits.append(trait)
+            }
+        }
+        return traits.filter { differs($0, self, previous) }
+    }
+}
+
+private let builtinTraits: [UITrait] = [
+    UITraitUserInterfaceIdiom.self, UITraitUserInterfaceStyle.self, UITraitLayoutDirection.self, UITraitDisplayScale.self,
+    UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self, UITraitPreferredContentSizeCategory.self,
+    UITraitDisplayGamut.self, UITraitAccessibilityContrast.self, UITraitUserInterfaceLevel.self, UITraitActiveAppearance.self,
+]
+
+private func differs<T: UITraitDefinition>(_ trait: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool {
+    let first = a._value(trait), second = b._value(trait)
+    func equal<E: Equatable>(_ first: E) -> Bool { return first == second as? E }
+    if let first = first as? any Equatable {
+        return !equal(first)
+    }
+    // Objects compare by identity. Other values are boxed anew here, so they count as changed, as on macOS.
+    return (first as AnyObject) !== (second as AnyObject)
 }
 
 // MARK: - Registration
@@ -959,5 +996,31 @@ extension UIPresentationController {
             __traitOverrides.userInterfaceStyle =
                 newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
         }
+    }
+}
+
+extension UIWindowScene: UITraitChangeObservable {
+    @discardableResult
+    public func registerForTraitChanges<Self: UITraitEnvironment>(
+        _ traits: [UITrait], handler: @escaping TraitChangeHandler<Self>) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits)) { environment, previous in
+            if let environment = environment as? Self {
+                handler(environment, previous)
+            }
+        }
+    }
+
+    @discardableResult
+    public func registerForTraitChanges(_ traits: [UITrait], target: Any, action: Selector) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits), withTarget: target, action: action)
+    }
+
+    @discardableResult
+    public func registerForTraitChanges(_ traits: [UITrait], action: Selector) -> any UITraitChangeRegistration {
+        return __register(forTraitChanges: objcTraits(traits), withAction: action)
+    }
+
+    public func unregisterForTraitChanges(_ registration: any UITraitChangeRegistration) {
+        __unregister(forTraitChanges: registration)
     }
 }
