@@ -61,6 +61,13 @@ static BOOL spinUntil(BOOL (^done)(void), double seconds)
 	return done();
 }
 
+// The title is a property to observe: it can change after the navigation finished (on macOS 26.7.3 it is not
+// yet set in -webView:didFinishNavigation:).
+static BOOL waitForTitle(WKWebView *webView, NSString *title)
+{
+	return spinUntil(^BOOL { return [webView.title isEqualToString:title]; }, 20);
+}
+
 // The result of a script, or nil (and *error) when it fails; waits for the completion handler.
 static id evaluate(WKWebView *webView, NSString *script, NSError **error)
 {
@@ -128,8 +135,8 @@ int main(void)
 		CHECK([webView loadFileURL:url allowingReadAccessToURL:[url URLByDeletingLastPathComponent]] != nil);
 		CHECK(spinUntil(^BOOL { return delegate->finished > 0 || delegate->failed > 0; }, 60));
 		CHECK(delegate->finished == 1 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, @"Modern"));
 		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
-		CHECK([webView.title isEqualToString:@"Modern"]);
 		CHECK(!webView.loading);
 
 		NSError *error = nil;
@@ -153,8 +160,8 @@ int main(void)
 		CHECK([webView loadRequest:[NSURLRequest requestWithURL:data]] != nil);
 		CHECK(spinUntil(^BOOL { return delegate->finished > 1 || delegate->failed > 0; }, 60));
 		CHECK(delegate->finished == 2 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, [NSString stringWithUTF8String:"d\xc3\xa1ta"]));
 		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
-		CHECK([webView.title isEqualToString:[NSString stringWithUTF8String:"d\xc3\xa1ta"]]);
 		CHECK([[[webView URL] scheme] isEqualToString:@"data"]);
 		CHECK(spinUntil(^BOOL { return centreIs(webView, 255, 128, 0); }, 20));
 
@@ -162,8 +169,8 @@ int main(void)
 			baseURL:nil] != nil);
 		CHECK(spinUntil(^BOOL { return delegate->finished > 2 || delegate->failed > 0; }, 60));
 		CHECK(delegate->finished == 3 && delegate->failed == 0);
+		CHECK(waitForTitle(webView, @"String"));
 		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
-		CHECK([webView.title isEqualToString:@"String"]);
 		CHECK(spinUntil(^BOOL { return centreIs(webView, 0, 160, 0); }, 20));
 
 		[window close];

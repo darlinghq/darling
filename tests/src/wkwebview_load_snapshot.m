@@ -126,7 +126,8 @@ int main(void)
 		BOOL done = runUntil(60, ^{ return (BOOL)(delegate.finished || delegate.failed || delegate.terminated); });
 		expect(done && delegate.finished && !delegate.failed && !delegate.terminated,
 		      "loadHTMLString: finishes the navigation");
-		expect([webView.title isEqualToString:@"wk-test"], "the title comes from the page");
+		// the title can be set after the navigation finished, as on macOS
+		expect(runUntil(10, ^{ return [webView.title isEqualToString:@"wk-test"]; }), "the title comes from the page");
 
 		__block id jsResult = nil;
 		__block NSError *jsError = nil;
