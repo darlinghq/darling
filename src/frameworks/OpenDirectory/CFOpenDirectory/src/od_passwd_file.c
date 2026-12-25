@@ -90,15 +90,22 @@ int odpw_name_exists(const char* path, enum odpw_format format, const char* name
 	*exists = false;
 	if (in == NULL)
 		return errno;
-	while (!*exists && getline(&line, &lineSize, in) != -1)
+	int err = 0;
+	while (!*exists)
 	{
 		char* fields[MAX_FIELDS];
 
+		errno = 0;
+		if (getline(&line, &lineSize, in) == -1)
+		{
+			if (ferror(in) || (!feof(in) && errno != 0))
+				err = errno ? errno : EIO;
+			break;
+		}
 		if (line[0] == '#')
 			continue;
 		*exists = splitFields(line, fields) == expectedFields(format) && nameMatches(fields[0], name);
 	}
-	int err = ferror(in) ? (errno ? errno : EIO) : 0;
 	if (err != 0)
 		*exists = false;
 	free(line);
@@ -170,8 +177,19 @@ int odpw_update_user(const char* path, enum odpw_format format, const char* name
 	}
 
 	ssize_t length;
-	while ((length = getline(&line, &lineSize, in)) != -1)
+	for (;;)
 	{
+		errno = 0;
+		length = getline(&line, &lineSize, in);
+		if (length == -1)
+		{
+			if (ferror(in) || (!feof(in) && errno != 0))
+			{
+				err = errno ? errno : EIO;
+				goto done;
+			}
+			break;
+		}
 		bool hasNewline = length > 0 && line[length - 1] == '\n';
 		char* fields[MAX_FIELDS];
 		char* copy = NULL;

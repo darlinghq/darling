@@ -55,10 +55,24 @@ odapi_cancel_t odapi_xpc_send(CFDataRef request, odapi_reply_t reply)
 	}
 	atomic_init(&link->refs, 2);
 	link->connection = xpc_connection_create_mach_service(kODAPIPortName, NULL, 0);
+	if (link->connection == NULL)
+	{
+		free(link);
+		reply(NULL, 0, true);
+		return NULL;
+	}
 	xpc_connection_set_event_handler(link->connection, ^(xpc_object_t event) { (void) event; });
 	xpc_connection_resume(link->connection);
 
 	xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
+	if (message == NULL)
+	{
+		xpc_connection_cancel(link->connection);
+		xpc_release(link->connection);
+		free(link);
+		reply(NULL, 0, true);
+		return NULL;
+	}
 	xpc_dictionary_set_data(message, kODXPCMessageRequest, CFDataGetBytePtr(request), CFDataGetLength(request));
 	xpc_connection_send_message_with_reply(link->connection, message, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(xpc_object_t answer) {
 		if (xpc_get_type(answer) == XPC_TYPE_DICTIONARY)

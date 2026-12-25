@@ -69,6 +69,12 @@ void odapi_call(odapi_send_t send, uint64_t timeout_ns, CFDictionaryRef request,
 		fail(outcome, ODAPI_ERROR_DAEMON, "cannot encode the request");
 		return;
 	}
+	if (CFDataGetLength(data) > SCHEMA_MAX_REQUEST_BYTES)
+	{
+		CFRelease(data);
+		fail(outcome, ODAPI_ERROR_PARAMETER, "request exceeds protocol size limit");
+		return;
+	}
 
 	context_t* ctx = calloc(1, sizeof(*ctx));
 	if (ctx == NULL)
@@ -79,6 +85,13 @@ void odapi_call(odapi_send_t send, uint64_t timeout_ns, CFDictionaryRef request,
 	}
 	atomic_init(&ctx->refs, 2);
 	ctx->done = dispatch_semaphore_create(0);
+	if (ctx->done == NULL)
+	{
+		free(ctx);
+		CFRelease(data);
+		fail(outcome, ODAPI_ERROR_DAEMON, "out of memory");
+		return;
+	}
 
 	odapi_cancel_t cancel = send(data, ^(CFDataRef replyData, uint64_t code, bool connectionError) {
 		ctx->data = replyData != NULL ? CFDataCreateCopy(kCFAllocatorDefault, replyData) : NULL;

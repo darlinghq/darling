@@ -223,18 +223,28 @@ static CFStringRef createString(const char* s)
 	return CFStringCreateWithCString(kCFAllocatorDefault, s, kCFStringEncodingUTF8);
 }
 
-// Returns a malloc'ed UTF-8 copy of the string
+// Returns a malloc'ed UTF-8 copy of the string, rejecting conversion failures and embedded NULs.
 static char* copyCString(CFStringRef s)
 {
 	if (!isA(s, CFStringGetTypeID()))
 		return NULL;
 
-	CFIndex max = CFStringGetMaximumSizeForEncoding(CFStringGetLength(s), kCFStringEncodingUTF8) + 1;
-	char* buffer = malloc(max);
-	if (buffer != NULL && !CFStringGetCString(s, buffer, max, kCFStringEncodingUTF8))
+	CFIndex slen = CFStringGetLength(s);
+	CFIndex max = CFStringGetMaximumSizeForEncoding(slen, kCFStringEncodingUTF8) + 1;
+	CFIndex used = 0;
+	char* buffer = malloc((size_t) max);
+	if (buffer == NULL)
+		return NULL;
+	if (CFStringGetBytes(s, CFRangeMake(0, slen), kCFStringEncodingUTF8, 0, false, (UInt8*) buffer, max - 1, &used) != slen)
 	{
 		free(buffer);
-		buffer = NULL;
+		return NULL;
+	}
+	buffer[used] = '\0';
+	if (strlen(buffer) != (size_t) used)
+	{
+		free(buffer);
+		return NULL;
 	}
 	return buffer;
 }
@@ -869,7 +879,12 @@ static bool isStoredUserAttribute(CFStringRef attribute)
 // end up in are the ones the user database reads.
 static bool callerMayChange(ODRecordRef record)
 {
-	return geteuid() == 0 || record->uid == (long long) geteuid();
+	if (geteuid() == 0)
+		return true;
+	pthread_mutex_lock(&recordLock);
+	long long uid = record->uid;
+	pthread_mutex_unlock(&recordLock);
+	return uid == (long long) geteuid();
 }
 
 static bool valueIsStorable(CFStringRef value, bool forGecos)
@@ -1104,6 +1119,8 @@ static bool callDaemon(CFStringRef function, CFIndex errorIndex, CFErrorRef* err
 	return outcome.code == 0;
 }
 
+static bool parseUniqueID(CFArrayRef ids, long long* uid);
+
 ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFStringRef recordName, CFDictionaryRef attributeDict, CFErrorRef* error)
 {
 	if (!isA(node, ODNodeGetTypeID()) || !isA(recordName, CFStringGetTypeID()) || !isA(recordType, CFStringGetTypeID()))
@@ -1116,7 +1133,7 @@ ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFString
 		setError(error, kODErrorRecordInvalidType);
 		return NULL;
 	}
-	if (attributeDict != NULL && CFDictionaryGetCount(attributeDict) != 0)
+	if (attributeDict != NULL && (!isA(attributeDict, CFDictionaryGetTypeID()) || CFDictionaryGetCount(attributeDict) != 0))
 	{
 		// The daemon creates a record with defaults; the attributes are set one by one afterwards.
 		setError(error, kODErrorRecordParameterError);
@@ -1148,8 +1165,19 @@ ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFString
 		if (record != NULL && user)
 		{
 			CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
+			long long uid = 0;
 			if (ids != NULL && CFArrayGetCount(ids) > 0)
-				record->uid = CFStringGetIntValue(CFArrayGetValueAtIndex(ids, 0));
+			{
+				if (!parseUniqueID(ids, &uid))
+				{
+					CFRelease(record);
+					record = NULL;
+				}
+				else
+				{
+					record->uid = uid;
+				}
+			}
 		}
 	}
 	if (attributes != NULL)
@@ -1274,9 +1302,10 @@ static bool applyReply(ODRecordRef record, CFArrayRef result)
 		return false;
 	addRecordMeta(attributes, record->recordType);
 	CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
-	long long uid = record->uid;
+	bool hasUid = ids != NULL && CFArrayGetCount(ids) > 0;
+	long long uid = 0;
 
-	if (ids != NULL && CFArrayGetCount(ids) > 0 && !parseUniqueID(ids, &uid))
+	if (hasUid && !parseUniqueID(ids, &uid))
 	{
 		CFRelease(attributes);
 		return false;
@@ -1288,7 +1317,8 @@ static bool applyReply(ODRecordRef record, CFArrayRef result)
 	record->attributes = snapshot;
 	if (record->changed != NULL)
 		CFSetRemoveAllValues(record->changed);
-	record->uid = uid;
+	if (hasUid)
+		record->uid = uid;
 	pthread_mutex_unlock(&recordLock);
 	CFRelease(attributes);
 	return true;
@@ -1302,8 +1332,12 @@ static bool changeThroughDaemon(ODRecordRef record, odapi_op_t op, CFStringRef a
 	odapi_change(odapi_xpc_send, ODAPI_TIMEOUT_NS, op, record->recordType, record->recordName, attribute, valueOrValues, &outcome);
 	if (outcome.code == kODErrorRecordNoLongerExists)
 	{
-		// Not a directory record (any more): the flat files hold it, once (WIRE.md).
-		ok = changeFlat(record, op, attribute, valueOrValues, error);
+		// Re-check flat files: recover if the account moved there, otherwise preserve 4104.
+		route_t retryRoute = routeOf(record, error);
+		if (retryRoute == ROUTE_FLAT)
+			ok = changeFlat(record, op, attribute, valueOrValues, error);
+		else if (retryRoute == ROUTE_DAEMON)
+			setErrorText(error, (CFIndex) outcome.code, outcome.text);
 	}
 	else if (outcome.code != 0)
 		setErrorText(error, (CFIndex) outcome.code, outcome.text);
@@ -1328,6 +1362,14 @@ bool ODRecordSynchronize(ODRecordRef record, CFErrorRef* error)
 		setError(error, kODErrorRecordParameterError);
 		return false;
 	}
+	pthread_mutex_lock(&recordLock);
+	bool pending = record->changed != NULL && CFSetGetCount(record->changed) > 0;
+	pthread_mutex_unlock(&recordLock);
+	if (!pending && isRecordType(record->recordType, kODRecordTypeUsers))
+	{
+		clearError(error);
+		return true;
+	}
 	route_t route = routeOf(record, error);
 	if (route == ROUTE_ERROR)
 		return false;
@@ -1335,9 +1377,6 @@ bool ODRecordSynchronize(ODRecordRef record, CFErrorRef* error)
 	{
 		// Changes of a directory record were stored by opendirectoryd when they were made; pending flat changes
 		// of a name that has left the flat files cannot be written.
-		pthread_mutex_lock(&recordLock);
-		bool pending = record->changed != NULL && CFSetGetCount(record->changed) > 0;
-		pthread_mutex_unlock(&recordLock);
 		if (pending)
 			setErrorText(error, kODErrorRecordParameterError, CFSTR("the pending changes were not written because the record moved out of the flat files"));
 		else

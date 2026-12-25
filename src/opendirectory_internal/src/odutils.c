@@ -231,6 +231,8 @@ static schema_status_t container_refs(const uint8_t *b, uint64_t table, unsigned
     }
     if (count > table)
         return SCHEMA_MALFORMED;
+    if (count > SCHEMA_MAX_VALUES)
+        return SCHEMA_TOO_LARGE;
     if (type == 0xD)
         count *= 2;
     if (count * rsz > table - p)
@@ -251,7 +253,7 @@ static schema_status_t container_refs(const uint8_t *b, uint64_t table, unsigned
 static schema_status_t check_depth(const uint8_t *b, uint64_t objects, uint64_t table, unsigned osz, unsigned rsz, uint64_t top) {
     uint16_t cur[SCHEMA_MAX_OBJECTS], nxt[SCHEMA_MAX_OBJECTS];
     uint16_t seen[SCHEMA_MAX_OBJECTS];
-    uint64_t ncur = 1, nnxt, i, j, nrefs;
+    uint64_t ncur = 1, nnxt, i, j, nrefs, visits = 0;
     const uint8_t *refs;
     unsigned level;
 
@@ -268,6 +270,9 @@ static schema_status_t check_depth(const uint8_t *b, uint64_t objects, uint64_t 
                 return st;
             if (nrefs > 0 && level >= PLIST_LEVELS)
                 return SCHEMA_TOO_LARGE;
+            if (nrefs > 65536 - visits)
+                return SCHEMA_TOO_LARGE;
+            visits += nrefs;
             for (j = 0; j < nrefs; j++) {
                 uint64_t r = be(refs + j * rsz, rsz);
                 if (seen[r] != level + 1) {
