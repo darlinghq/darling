@@ -43,7 +43,7 @@ int main(int argc, char **argv)
 		CHECK([fm copyItemAtPath:[[NSBundle mainBundle] executablePath] toPath:[macos stringByAppendingPathComponent:@"x"] error:NULL]);
 		CHECK([fm createDirectoryAtPath:project withIntermediateDirectories:YES attributes:nil error:NULL]);
 		CHECK([@"x" writeToFile:[project stringByAppendingPathComponent:@"project.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-		CHECK([@{
+		NSDictionary *infoPlist = @{
 			@"CFBundleIdentifier" : [@"org.darlinghq.test.pkgdocide" stringByAppendingString:tag],
 			@"CFBundleExecutable" : @"x",
 			@"CFBundlePackageType" : @"APPL",
@@ -51,7 +51,8 @@ int main(int argc, char **argv)
 				@"LSHandlerRank" : @"Default", @"LSItemContentTypes" : @[ type ] } ],
 			@"UTExportedTypeDeclarations" : @[ @{ @"UTTypeIdentifier" : type, @"UTTypeConformsTo" : @[ @"com.apple.package" ],
 				@"UTTypeTagSpecification" : @{ @"public.filename-extension" : @[ ext ] } } ],
-		} writeToFile:[app stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES]);
+		};
+		CHECK([infoPlist writeToFile:[app stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES]);
 
 		NSURL *appURL = [NSURL fileURLWithPath:app isDirectory:YES];
 		NSURL *projectURL = [NSURL fileURLWithPath:project isDirectory:YES];
