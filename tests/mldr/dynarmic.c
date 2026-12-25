@@ -1375,6 +1375,220 @@ static void test_persistent_cache_partial_remap(void)
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
+struct aot_process {
+	struct darling_emu_arm64_process* process;
+	struct darling_emu_arm64* cpu;
+};
+
+static struct aot_process aot_start(const char* directory, const struct darling_emu_arm64_image* mapped)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct aot_process p = {0};
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(p.process);
+	CHECK(darling_emu_arm64_aot_open(p.process, directory) == 0);
+	if (mapped)
+		darling_emu_arm64_map_image(p.process, mapped);
+	p.cpu = darling_emu_arm64_create(p.process, &callbacks);
+	CHECK(p.cpu);
+	return p;
+}
+
+static uint64_t aot_run(struct aot_process* p)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)cache_code};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	return state.x[0];
+}
+
+static struct darling_emu_arm64_aot_stats aot_stats(struct aot_process* p)
+{
+	struct darling_emu_arm64_aot_stats stats;
+	darling_emu_arm64_aot_get_stats(p->process, &stats);
+	return stats;
+}
+
+static void aot_stop(struct aot_process* p)
+{
+	darling_emu_arm64_destroy(p->cpu);
+	darling_emu_arm64_destroy_process(p->process);
+}
+
+// Translates image (the code in cache_code) ahead of time into the region at region_offset; returns the blocks.
+static long aot_build(const char* directory, const struct darling_emu_arm64_image* image, uint64_t region_offset,
+	uint64_t pool_offset)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(process);
+	uint64_t area, pool_begin, pool_end;
+	darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	CHECK(area >= ((uint64_t)64 << 20) && pool_begin < pool_end);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint64_t seed = image->address;
+	struct darling_emu_arm64_aot_region region = {
+		.region_offset = region_offset, .region_size = (uint64_t)16 << 20,
+		.pool_offset = pool_begin + pool_offset, .pool_size = 4096,
+	};
+	const long blocks = darling_emu_arm64_aot_translate(cpu, image, image->address, image->address + image->size,
+		&seed, 1, &region, directory);
+	if (blocks > 0)
+		CHECK(region.region_used > 0 && region.file_size > region.region_used && region.blocks == (uint64_t)blocks);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	return blocks;
+}
+
+// The store's file for image (directory/<build>/<UUID>-<CPU type>.aot).
+static void aot_file(const char* directory, const struct darling_emu_arm64_image* image, char* path, size_t size)
+{
+	char build[32];
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	int n = snprintf(path, size, "%s/%s/", directory, build);
+	for (int i = 0; i < 16; i++)
+		n += snprintf(path + n, size - n, "%02x", image->uuid[i]);
+	snprintf(path + n, size - n, "-%x.aot", image->cputype);
+}
+
+// Ahead-of-time translations: made without running the code, used by any later process that maps the same file at the
+// same address, without translating; never for another mapping, a changed file or a damaged one, and withdrawn when
+// the code changes while the process runs.
+static void test_aot_translations(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-aot-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {7, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 52, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+
+	// A process whose CPUs have their own translation caches has no place for them.
+	struct darling_emu_arm64_process* private_process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE, 0);
+	CHECK(private_process);
+	CHECK(darling_emu_arm64_aot_open(private_process, directory) == -1);
+	darling_emu_arm64_destroy_process(private_process);
+
+	// Every block reachable from the entry point, through the branches between them, is translated.
+	CHECK(aot_build(directory, &image, 0, 0) > CACHE_BLOCKS);
+	char file[PATH_MAX];
+	aot_file(directory, &image, file, sizeof(file));
+	struct stat st;
+	CHECK(stat(file, &st) == 0 && S_ISREG(st.st_mode));
+
+	// A process mapping the image runs it without translating.
+	struct aot_process p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1 && aot_stats(&p).activated > CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	// The code changes: its translations are withdrawn, the new code runs.
+	cache_write_code(5);
+	darling_emu_arm64_invalidate(p.process, image.address, CACHE_CODE_SIZE);
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 4);
+	CHECK(aot_stats(&p).translated > 0);
+	aot_stop(&p);
+	cache_write_code(1);
+
+	// Another file at the same address, or the same one elsewhere in the file, is translated as usual.
+	struct darling_emu_arm64_image other = image;
+	other.mtime_sec = 1001;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+	other = image;
+	other.file_offset = 4096;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 0);
+	aot_stop(&p);
+	// A copy of the file (another inode, as where an installation comes from a package) is the same file.
+	other = image;
+	other.inode = 53;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 1);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+
+	// Not before the library is mapped: a process that does not map it never uses its translations.
+	p = aot_start(directory, NULL);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).regions == 0 && aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+
+	// A damaged or truncated file, or one others can write, is not loaded.
+	char saved[PATH_MAX + 8];
+	snprintf(saved, sizeof(saved), "%s.good", file);
+	CHECK(rename(file, saved) == 0);
+	for (int variant = 0; variant < 3; variant++) {
+		copy_file(saved, file, variant == 1 ? (long)(st.st_size / 2) : -1, variant == 0 ? 4096 + 8 : -1);
+		CHECK(chmod(file, variant == 2 ? 0666 : 0644) == 0);
+		p = aot_start(directory, &image);
+		CHECK(aot_stats(&p).regions == 0);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		aot_stop(&p);
+		CHECK(unlink(file) == 0);
+	}
+	CHECK(rename(saved, file) == 0);
+
+	// Two libraries' translations in one process side by side; one made for a place another one holds is not loaded.
+	uint32_t* const first_code = cache_code;
+	uint32_t* const second_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(second_code != MAP_FAILED);
+	cache_code = second_code;
+	cache_write_code(3);
+	struct darling_emu_arm64_image second = image;
+	second.address = (uintptr_t)second_code;
+	second.uuid[0] = 8;
+	second.inode = 54;
+	CHECK(aot_build(directory, &second, (uint64_t)32 << 20, 1024) > CACHE_BLOCKS);
+	struct darling_emu_arm64_image third = image;
+	third.address = (uintptr_t)second_code;
+	third.uuid[0] = 9;
+	third.inode = 55;
+	cache_code = first_code;
+	p = aot_start(directory, &image);
+	darling_emu_arm64_map_image(p.process, &second);
+	CHECK(aot_stats(&p).regions == 2);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	cache_code = second_code;
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 2);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	CHECK(aot_build(directory, &third, 0, 2048) > CACHE_BLOCKS);
+	cache_code = first_code;
+	p = aot_start(directory, &image);
+	darling_emu_arm64_map_image(p.process, &third);
+	CHECK(aot_stats(&p).regions == 1);
+	cache_code = second_code;
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 2);
+	aot_stop(&p);
+	cache_code = first_code;
+
+	char build[32];
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	char sub[PATH_MAX + 40];
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	bool temporary;
+	while (cache_files(sub, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(!temporary);
+	CHECK(rmdir(sub) == 0 && rmdir(directory) == 0);
+	CHECK(munmap(second_code, CACHE_CODE_SIZE) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
 static void test_persistent_cache(void)
 {
 	// A process whose CPUs have their own translation caches keeps no persistent one.
@@ -2120,6 +2334,7 @@ int main(void)
 	test_process();
 	test_persistent_cache();
 	test_persistent_cache_partial_remap();
+	test_aot_translations();
 	test_interpreter();
 	return 0;
 }

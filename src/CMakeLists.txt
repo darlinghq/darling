@@ -908,3 +908,8 @@ foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
 		darling_export_unit(${_darling_unit})
 	endif ()
 endforeach()
+
+# Last of all: the arm64 libraries installed above are translated ahead of time (darling-aot).
+if (TARGET darling-aot)
+	add_subdirectory(startup/mldr/emu/arm64/aot-install)
+endif()
