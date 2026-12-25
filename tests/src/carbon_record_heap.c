@@ -35,6 +35,7 @@ static struct {
 	void **handle[MAX_BLOCKS];
 	long size[MAX_BLOCKS];
 	int nptr, nhandle;
+	long handle_limit;   /* a handle larger than this is refused (0: no limit), as a full heap refuses it */
 	int new_ptr, dispose_ptr, new_handle, set_size, dispose_handle;
 } h;
 static int failures, checks;
@@ -71,8 +72,11 @@ static void heap_dispose_ptr(void *ctx, void *p)
 }
 static void **heap_new_handle(void *ctx, long size)
 {
-	void **handle = malloc(sizeof(void *));
+	void **handle;
 	(void)ctx;
+	if (h.handle_limit && size > h.handle_limit)
+		return NULL;
+	handle = malloc(sizeof(void *));
 	h.new_handle++;
 	*handle = calloc(1, size ? size : 1);
 	if (h.nhandle < MAX_BLOCKS) {
@@ -179,6 +183,15 @@ int main(void)
 	DisposeGWorld(world);
 	CHECK("DisposeGWorld gives them all back", h.dispose_ptr == 1 && h.nptr == 0
 		&& h.dispose_handle - disposed0 == h.new_handle - handles0 && h.nhandle == 0);
+	{
+		// A heap with no room for the pixel image: NewGWorld fails, as it does on a Mac when the partition is full, and gives back what it took
+		Rect big = { 0, 0, 64, 64 };
+		GWorldPtr none = (GWorldPtr)1;
+		h.handle_limit = 4096;
+		CHECK("NewGWorld fails when the heap has no room for its pixel image", NewGWorld(&none, 32, &big, NULL, NULL, 0) != noErr && none == NULL);
+		CHECK("and leaves nothing in the heap", h.nptr == 0 && h.nhandle == 0);
+		h.handle_limit = 0;
+	}
 
 	{
 		Rect wr = { 50, 50, 150, 150 };
