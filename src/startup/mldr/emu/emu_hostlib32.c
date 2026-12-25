@@ -1294,10 +1294,21 @@ static size_t host_readable(const void* p, size_t max)
 // The guest's address for a host object of an opaque type above 4 GiB (such as a pattern in a cache file the library
 // maps): a guest block that stands for it, the same one every time, which g2h_ptr_to turns back into the object. The
 // guest does not look into the object, so nothing is copied; the block stays for as long as the program runs.
+static struct twin* find_handle_host(const void* hv)
+{
+	const uintptr_t addr = (uintptr_t)hv;
+	for (size_t i = lower_bound(g_by_host, addr, true);
+	     i < g_ntwins && (uintptr_t)g_by_host[i]->host == addr; i++) {
+		if (g_by_host[i]->handle)
+			return g_by_host[i];
+	}
+	return NULL;
+}
+
 static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
 {
-	struct twin* t = find_containing((uintptr_t)hv, true);
-	if (t != NULL && t->handle && t->host == hv)
+	struct twin* t = find_handle_host(hv);
+	if (t != NULL)
 		return t->guest;
 	t = twin_new(c, pointee, 0, TWIN_HOST, 0, hv);
 	if (t == NULL)
@@ -2195,16 +2206,20 @@ uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char*
 	g_inflight++;
 	++g_epoch;
 	uint32_t addr = 0;
-	struct twin* t = find_containing((uintptr_t)host, true);
-	if (t != NULL && t->host == host && t->type == ti) {
-		conv_note(&c, t);
-		addr = t->guest;
+	if (ty(lib, ti)->kind == EMU_HL_OPAQUE) {
+		addr = (uintptr_t)host < EMU_GUEST32_TOP ? (uint32_t)(uintptr_t)host : handle_of(&c, ti, host);
 	} else {
-		t = twin_new(&c, ti, 1, TWIN_HOST, 0, host);
-		if (t != NULL) {
-			twin_keep(t, true);
+		struct twin* t = find_containing((uintptr_t)host, true);
+		if (t != NULL && t->host == host && t->type == ti) {
 			conv_note(&c, t);
 			addr = t->guest;
+		} else {
+			t = twin_new(&c, ti, 1, TWIN_HOST, 0, host);
+			if (t != NULL) {
+				twin_keep(t, true);
+				conv_note(&c, t);
+				addr = t->guest;
+			}
 		}
 	}
 	finish(&c);
