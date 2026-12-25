@@ -259,7 +259,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	if ([self class] == [AUAudioUnit class]) {
 		if (entry && entry.cls != [self class]) {
 			[self release];
-			return [[entry.cls alloc] initWithComponentDescription: componentDescription options: options error: outError];
+			return [[entry.cls alloc] initWithComponentDescription: entry.componentDescription options: options error: outError];
 		}
 		if (!entry && ATFindRealComponent(&componentDescription)) {
 			[self release];

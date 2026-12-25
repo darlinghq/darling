@@ -506,6 +506,20 @@ static void testMalformedState(void)
 	}
 }
 
+// A wildcard that finds a registered bridge subclass opens the registered component. Runs first, so that the
+// subclass is the first registered effect.
+static void testWildcardBridge(void)
+{
+	AudioComponentDescription d = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
+	[AUAudioUnit registerSubclass:[BridgeUnit class] asComponentDescription:d name:@"Darling: Wildcard Bridge" version:1];
+
+	AudioComponentDescription effect = { kAudioUnitType_Effect, 0, 0, 0, 0 }, opened = { 0 };
+	AUAudioUnit *unit = [[[AUAudioUnit alloc] initWithComponentDescription:effect options:0 error:NULL] autorelease];
+	CHECK([unit isMemberOfClass:[BridgeUnit class]]);
+	CHECK(AudioComponentGetDescription(AudioComponentInstanceGetComponent(((BridgeUnit *) unit).audioUnit), &opened) == noErr);
+	CHECK(opened.componentSubType == kAudioUnitSubType_DynamicsProcessor);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -520,6 +534,7 @@ int main(void)
 			return noErr;
 		};
 
+		testWildcardBridge();
 		testSubclass(pull);
 		testMIDI(pull);
 		testLongName();
