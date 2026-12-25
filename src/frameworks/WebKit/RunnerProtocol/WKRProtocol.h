@@ -252,7 +252,7 @@ enum {
 	// URL, blob image (TIFF).
 	WKR_MSG_LEGACY_ICON = WKR_MSG_BASE + 0x312,
 	// either direction, with view ID 0: the cookies of the sender changed. Body: blob changes (a
-	// property list, see src/proxy/WKRCookies.m). The first message of a client has all its cookies.
+	// property list, see WKRCookies.m). The first message of a client has all its cookies.
 	WKR_MSG_COOKIES = WKR_MSG_BASE + 0x313,
 
 	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
