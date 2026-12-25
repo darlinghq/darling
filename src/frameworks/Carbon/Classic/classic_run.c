@@ -836,8 +836,19 @@ static void host_enter(void *ctx)
 {
 	struct run *r = ctx;
 
-	if (!engine_held_by_me(r))
+	if (engine_held_by_me(r))
+		return;
+	if (pthread_equal(pthread_self(), r->main_thread)) {
 		engine_relock(r);
+		return;
+	}
+	/* A routine called back on another thread (an interrupt task, a completion routine) comes back from a trap: it waits as a thread that
+	   comes to run a routine does, so that the engine's thread lets it in between two slices (engine_yield). Without being counted it would
+	   get the lock only by chance while the application runs without making a trap (a loop that waits for a counter that its VBL task
+	   advances), and the task would hardly ever finish. */
+	__sync_fetch_and_add(&r->waiting, 1);
+	engine_lock(r);
+	__sync_fetch_and_sub(&r->waiting, 1);
 }
 
 /* A thread that is not the engine's takes a state of its own when it first needs one, and gives it back when it ends. The key is the
