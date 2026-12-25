@@ -42,6 +42,9 @@ namespace {
 constexpr uint32_t counter_frequency = 24000000;
 static_assert(uint64_t{counter_frequency} * 125 == uint64_t{1000000000} * 3);
 constexpr size_t instruction_cache_line = 64;
+// darling_emu_arm64::fetch: instructions read at once, and the smallest page the guest's mappings are made of
+constexpr size_t fetch_window = 256;
+constexpr size_t fetch_page = 4096;
 constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 // A CPU whose translation left the shared cache nearly full stops with this, and every CPU of the process
 // stops until the cache is emptied (reset_shared_code).
@@ -50,6 +53,8 @@ constexpr size_t default_private_cache = 128 * 1024 * 1024;
 // One cache for every thread of a process. Translations are never freed while a thread could be running them, so
 // the cache only empties when it is full (rarely: a Cocoa application's start-up translates some tens of MiB).
 constexpr size_t default_shared_cache = 512 * 1024 * 1024;
+// DARLING_EMU_ARM64_INTERPRET_COLD: how many times a block runs in the interpreter before it is translated.
+constexpr size_t interpret_threshold = 16;
 // Below 8 MiB Dynarmic's own prelude and safety margin take too much of a cache.
 constexpr size_t minimum_cache = 8 * 1024 * 1024;
 
@@ -358,6 +363,9 @@ struct darling_emu_arm64_process {
 	bool resetting = false;
 	// The persistent translation cache, once opened (shared translations only).
 	std::unique_ptr<persistent_cache> cache;
+	// Counts the changes that may have changed guest code (invalidate_all, darling_emu_arm64_map_image): instructions
+	// a CPU copied before the last one are read again (darling_emu_arm64::fetch).
+	std::atomic<uint64_t> code_generation{0};
 
 	darling_emu_arm64_process(size_t limit, uint32_t flags, size_t code_cache_size);
 
@@ -380,6 +388,17 @@ struct darling_emu_arm64 {
 	A64::Jit jit;
 
 	bool running = false;
+
+	// Instructions are fetched one at a time (by the translator, and by the interpreter for every instruction it
+	// runs), and each memory callback looks up the guest's mappings under their lock. The callback reads a short run
+	// of instructions at once instead, and later fetches in it are answered from this copy until the code may have
+	// changed: the same rule as for translations, which are made from code read once too.
+	struct {
+		uint64_t address = 0;
+		uint64_t generation = 0;
+		uint32_t size = 0;
+		uint32_t words[fetch_window / sizeof(uint32_t)];
+	} fetch;
 
 	darling_emu_arm64(darling_emu_arm64_process& process, size_t id, const darling_emu_arm64_memory& memory)
 		: process(process), id(id), memory(memory), jit(make_jit())
@@ -436,6 +455,20 @@ std::optional<uint32_t> Callbacks::MemoryReadCode(uint64_t address)
 {
 	// The thread translating is the one about to run the code, so its CPU's callbacks check the fetch.
 	auto& self = cpu();
+	auto& fetch = self.fetch;
+	const uint64_t generation = process.code_generation.load(std::memory_order_acquire);
+	if (fetch.size && fetch.generation == generation && address - fetch.address < fetch.size &&
+		address % sizeof(uint32_t) == 0)
+		return fetch.words[(address - fetch.address) / sizeof(uint32_t)];
+	// The rest of the window, within the page (a whole page has one protection).
+	const uint64_t end = std::min((address | (fetch_window - 1)) + 1, (address | (fetch_page - 1)) + 1);
+	if (address % sizeof(uint32_t) == 0 && end - address > sizeof(uint32_t) &&
+		self.memory.read(self.memory.context, address, fetch.words, end - address, true)) {
+		fetch.address = address;
+		fetch.size = static_cast<uint32_t>(end - address);
+		fetch.generation = generation;
+		return fetch.words[0];
+	}
 	uint32_t instruction;
 	if (self.memory.read(self.memory.context, address, &instruction, sizeof(instruction), true))
 		return instruction;
@@ -533,6 +566,7 @@ void Callbacks::InstructionCacheOperationRaised(A64::InstructionCacheOperation o
 
 void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t size, bool everything)
 {
+	process.code_generation.fetch_add(1, std::memory_order_release);
 	if (process.cache) {
 		// Code in the range may change: its translations are not saved any more. An image whose translations come
 		// from the file and are not in use yet keeps them: only a mapping of the same file activates them, and
@@ -627,6 +661,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 		config.shared_translations = true;
 		config.code_cache_low_water = low_water;
 		config.code_cache_low_halt = code_low_halt;
+		if (flags & DARLING_EMU_ARM64_INTERPRET_COLD)
+			config.interpret_threshold = interpret_threshold;
 	}
 	config.cntfrq_el0 = counter_frequency;
 	// No cycle counting: a counter read need not start a block of its own.
@@ -688,7 +724,8 @@ darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, ui
 		code_cache_size = shares_code(flags) ? default_shared_cache : default_private_cache;
 	// x86-64 code in the cache reaches the rest of it with 32-bit displacements.
 	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size() ||
-		(flags & ~uint32_t{DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE}) ||
+		(flags & ~uint32_t{DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE |
+			DARLING_EMU_ARM64_INTERPRET_COLD}) ||
 		code_cache_size < minimum_cache || code_cache_size > (size_t{1} << 31))
 		return nullptr;
 	try {
@@ -881,6 +918,8 @@ namespace {
 
 uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 {
+	// Interpreting cold code changes which blocks get translated, not the code a translation gives.
+	flags &= ~uint32_t{DARLING_EMU_ARM64_INTERPRET_COLD};
 	uint64_t hash = hash_bytes(&flags, sizeof(flags));
 	hash_value(hash, static_cast<uint32_t>(config.optimizations));
 	hash_value(hash, config.unsafe_optimizations);
@@ -1063,6 +1102,7 @@ void darling_emu_arm64_map_image(darling_emu_arm64_process* process, const darli
 {
 	if (!process || !image || !image->size)
 		return;
+	process->code_generation.fetch_add(1, std::memory_order_release);
 	if (!process->cache) {
 		invalidate_all(*process, image->address, image->size, false);
 		return;

@@ -2639,6 +2639,10 @@ static void load_backend(void)
 	const char* shared = getenv("DARLING_ARM64_SHARED_CODE");
 	if (shared && strcmp(shared, "0") == 0)
 		flags |= DARLING_EMU_ARM64_PRIVATE_CODE;
+	// Cold code runs in the interpreter for its first runs. DARLING_ARM64_INTERPRET=0 translates every block at once.
+	const char* interpret = getenv("DARLING_ARM64_INTERPRET");
+	if (!interpret || strcmp(interpret, "0") != 0)
+		flags |= DARLING_EMU_ARM64_INTERPRET_COLD;
 
 	// Dynarmic fixes the size of its shared reservation table when it
 	// constructs the process. A full table makes pthread creation fail.
