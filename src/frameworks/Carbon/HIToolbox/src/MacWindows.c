@@ -69,6 +69,7 @@
 // The QuickDraw SPI for the ports of the windows (QDPorts.c)
 extern void QDPortSetGlobalOrigin(CGrafPtr port, short h, short v);
 extern OSStatus _QDResizePort(CGrafPtr port, short width, short height);
+extern void _QDPortClearRectToWhite(CGrafPtr port, const Rect* part);
 extern OSStatus _QDPortInitInStorage(void* storage, size_t size, const Rect* bounds, CGrafPtr* port);
 extern void _QDPortFinishInStorage(CGrafPtr port);
 extern size_t _QDPortStorageSize(void);
@@ -837,6 +838,61 @@ static void activateWindow(WindowRef window)
 
 #pragma mark CoreGraphics events
 
+#ifndef __LP64__
+// The part of the port's rectangle that has pixels (in the port's coordinates): all of it for a port with pixels of its own, the part
+// that is on the display for a window port that has the display's memory laid out for it (see the QD ports). Empty for none.
+static Rect portPixelsRect(CGrafPtr port)
+{
+	PixMapHandle pixMap = _QDPortPixMap(port);
+	Rect bounds, shown;
+
+	GetPortBounds(port, &bounds);
+	if (!pixMap || !*pixMap || !SectRect(&bounds, &(*pixMap)->bounds, &shown))
+		SetRect(&shown, 0, 0, 0, 0);
+	return shown;
+}
+
+// After the window moved or changed size: the part of its content that has pixels now and had none before (a window that comes onto
+// the screen from beyond its edge; the Window Manager of the classic Mac OS gives a window no pixels of its own) is erased, white as the
+// content of a new window, and goes into the update region, so that the program draws it (Inside Macintosh: Macintosh Toolbox Essentials,
+// Window Manager, "MoveWindow" and "How a Window Is Drawn").
+static void contentGainedPixels(WindowRef window, const Rect* before)
+{
+	Rect after = portPixelsRect(window->port), overlap;
+
+	if (EmptyRect(&after))
+		return;
+	if (!SectRect(&after, before, &overlap))
+		overlap = (Rect) { after.top, after.left, after.top, after.left };
+
+	// what after has outside overlap: the bands above and below it, and those to its left and right
+	const Rect parts[4] = {
+		{ after.top, after.left, overlap.top, after.right },
+		{ overlap.bottom, after.left, after.bottom, after.right },
+		{ overlap.top, after.left, overlap.bottom, overlap.left },
+		{ overlap.top, overlap.right, overlap.bottom, after.right },
+	};
+	RgnHandle gained = NewRgn(), one = NewRgn();
+
+	for (int i = 0; gained && one && i < 4; i++)
+	{
+		if (EmptyRect(&parts[i]))
+			continue;
+		// an overlay window is transparent where it has not been drawn
+		if (window->windowClass != kOverlayWindowClass)
+			_QDPortClearRectToWhite(window->port, &parts[i]);
+		RectRgn(one, &parts[i]);
+		UnionRgn(gained, one, gained);
+	}
+	if (gained && !EmptyRgn(gained))
+		InvalWindowRgn(window, gained);
+	if (gained)
+		DisposeRgn(gained);
+	if (one)
+		DisposeRgn(one);
+}
+#endif
+
 static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 {
 	Rect previous = window->content;
@@ -853,9 +909,12 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	syncRecord(window);
 	if (window->port)
 	{
+		Rect shownBefore = portPixelsRect(window->port);
+
 		QDPortSetGlobalOrigin(window->port, now->left, now->top);
 		if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
 			_QDResizePort(window->port, now->right - now->left, now->bottom - now->top);
+		contentGainedPixels(window, &shownBefore);
 	}
 #endif
 	screenUncovered(before);

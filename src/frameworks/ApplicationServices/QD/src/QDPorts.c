@@ -490,11 +490,14 @@ void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the pixels of the port that exist (the part of its
 // rectangle that its pixel map covers: all of it for a port with pixels of its own, the part on the display for one that has the display's
 // memory laid out for it) are made white: all ones at 16 and 32 bits, index 0 below (white in the standard table of the depth).
-void _QDPortClearToWhite(CGrafPtr port) {
+// _QDPortClearRectToWhite does it for the part `part` of the port's rectangle (in the port's coordinates; NULL for all of it).
+void _QDPortClearRectToWhite(CGrafPtr port, const Rect *part) {
 	struct QDPort *p = PORT_FROM(port);
 	Rect area;
 
 	if (p == NULL || !QDPortIsLive(p) || p->pixels == NULL || !SectRect(&p->portRect, &p->pixMap.bounds, &area))
+		return;
+	if (part != NULL && !SectRect(&area, part, &area))
 		return;
 	size_t depth = (size_t) p->pixMap.pixelSize, bytes = depth / 8;
 	unsigned char *origin = (unsigned char *) QDPortOriginPixels(p);
@@ -514,6 +517,10 @@ void _QDPortClearToWhite(CGrafPtr port) {
 		}
 	}
 	p->changed = true;
+}
+
+void _QDPortClearToWhite(CGrafPtr port) {
+	_QDPortClearRectToWhite(port, NULL);
 }
 
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the port draws into the pixel map's memory and
