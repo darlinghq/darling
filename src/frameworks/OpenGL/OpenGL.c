@@ -999,6 +999,10 @@ static void takeFullScreen(CGLContextObj ctx, struct fullscreen_drawable *taken)
     ctx->fullscreen_surface = EGL_NO_SURFACE;
 }
 
+#ifndef EGL_NO_CONFIG_KHR
+#define EGL_NO_CONFIG_KHR ((EGLConfig) 0)
+#endif
+
 #ifndef EGL_PRESENT_OPAQUE_EXT
 #define EGL_PRESENT_OPAQUE_EXT 0x31DF
 #endif
@@ -1023,9 +1027,85 @@ static int presentsOpaque(EGLDisplay display, EGLConfig config, int opacity) {
         extensionListHas(p_eglQueryString(display, EGL_EXTENSIONS), "EGL_EXT_present_opaque");
 }
 
+// The configs of a display that can draw into windows and have the depth and stencil buffers of like (any, if like is
+// NULL). The caller frees the array.
+static EGLConfig *copyWindowConfigs(EGLDisplay display, EGLConfig like, EGLint *count) {
+    EGLint depth = 0, stencil = 0;
+    if (like != NULL) {
+        p_eglGetConfigAttrib(display, like, EGL_DEPTH_SIZE, &depth);
+        p_eglGetConfigAttrib(display, like, EGL_STENCIL_SIZE, &stencil);
+    }
+    EGLint const attributes[] = {
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_DEPTH_SIZE, depth,
+        EGL_STENCIL_SIZE, stencil,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+        EGL_NONE
+    };
+    *count = 0;
+    if (!p_eglChooseConfig(display, attributes, NULL, 0, count) || *count <= 0)
+        return NULL;
+    EGLConfig *configs = calloc((size_t) *count, sizeof(*configs));
+    if (configs != NULL && !p_eglChooseConfig(display, attributes, configs, *count, count)) {
+        free(configs);
+        configs = NULL;
+    }
+    return configs;
+}
+
+// Whether contexts on the display are made without a config (EGL_KHR_no_config_context), so that they can draw into
+// surfaces of any config. EGL makes a surface for an X11 window only with a config of the window's visual. Mesa gives
+// its configs with an alpha channel the visual of ordinary windows too. NVIDIA's driver gives them only the visual with
+// alpha, so the config of our contexts, which has alpha, can't be the config of an ordinary window's surface.
+static int contextsNeedNoConfig(EGLDisplay display) {
+    if (!extensionListHas(p_eglQueryString(display, EGL_EXTENSIONS), "EGL_KHR_no_config_context"))
+        return 0;
+    EGLint count = 0;
+    EGLConfig *configs = copyWindowConfigs(display, NULL, &count);
+    int with_alpha = 0, without_alpha = 0, shared = 0;
+    for (EGLint i = 0; configs != NULL && i < count && !shared; i++) {
+        EGLint alpha = 0, visual = 0;
+        p_eglGetConfigAttrib(display, configs[i], EGL_ALPHA_SIZE, &alpha);
+        p_eglGetConfigAttrib(display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
+        if (alpha == 0) {
+            without_alpha = 1;
+            continue;
+        }
+        with_alpha = 1;
+        for (EGLint j = 0; j < count && !shared; j++) {
+            EGLint other_alpha = 0, other_visual = 0;
+            p_eglGetConfigAttrib(display, configs[j], EGL_ALPHA_SIZE, &other_alpha);
+            p_eglGetConfigAttrib(display, configs[j], EGL_NATIVE_VISUAL_ID, &other_visual);
+            shared = other_alpha == 0 && other_visual == visual;
+        }
+    }
+    free(configs);
+    return with_alpha && without_alpha && !shared;
+}
+
 static EGLSurface createWindowSurface(EGLDisplay display, EGLConfig config, EGLNativeWindowType native, int opaque) {
     static const EGLint opaque_attributes[] = { EGL_PRESENT_OPAQUE_EXT, EGL_TRUE, EGL_NONE };
-    return p_eglCreateWindowSurface(display, config, native, opaque ? opaque_attributes : NULL);
+    EGLSurface surface = p_eglCreateWindowSurface(display, config, native, opaque ? opaque_attributes : NULL);
+    if (surface != EGL_NO_SURFACE || !contextsNeedNoConfig(display))
+        return surface;
+    // The window has another visual than the config: only a config of the same visual is accepted.
+    EGLint count = 0, tried = 0;
+    EGLConfig *configs = copyWindowConfigs(display, config, &count);
+    p_eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &tried);
+    for (EGLint i = 0; configs != NULL && i < count && surface == EGL_NO_SURFACE; i++) {
+        EGLint visual = 0;
+        p_eglGetConfigAttrib(display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
+        if (visual == tried)
+            continue;
+        tried = visual;
+        surface = p_eglCreateWindowSurface(display, configs[i], native,
+                                           presentsOpaque(display, configs[i], opaque) ? opaque_attributes : NULL);
+    }
+    free(configs);
+    return surface;
 }
 
 CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, CGSSurfaceID sid)
@@ -2419,7 +2499,8 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context_attribs[attr_idx] = EGL_NONE;
     // A core profile request is not downgraded to a compatibility context,
     // and a share context the new one cannot share with is an error.
-    EGLContext egl_context = p_eglCreateContext(owner, owner_config, egl_share, attr_idx > 0 ? context_attribs : NULL);
+    EGLContext egl_context = p_eglCreateContext(owner, contextsNeedNoConfig(owner) ? EGL_NO_CONFIG_KHR : owner_config,
+                                                egl_share, attr_idx > 0 ? context_attribs : NULL);
     if (egl_context == EGL_NO_CONTEXT) {
         return egl_share != EGL_NO_CONTEXT ? kCGLBadMatch : kCGLBadContext;
     }
