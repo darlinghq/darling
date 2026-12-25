@@ -72,7 +72,8 @@ int main(void)
 		table.delegate = source;
 		table.prefetchDataSource = source;
 		[table layoutIfNeeded];
-		CHECK(source->prefetched > 0);
+		/* the first layout prefetches nothing (see uikit_input_prefetch.m) */
+		CHECK(source->prefetched == 0);
 		NSIndexPath *first = [NSIndexPath indexPathForRow:0 inSection:0];
 		UITableViewCell *cell = [table cellForRowAtIndexPath:first];
 		CHECK(cell != nil);

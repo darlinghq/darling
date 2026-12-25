@@ -22,6 +22,7 @@
  * the "needs update" calls have nothing to redraw. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitBarsPrivate.h"
 #import <objc/runtime.h>
 
 NSExceptionName const UIViewControllerHierarchyInconsistencyException = @"UIViewControllerHierarchyInconsistency";
@@ -306,6 +307,17 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 - (UIScrollView *)contentScrollViewForEdge:(NSDirectionalRectEdge)edge
 {
 	return [extras(self)->_contentScrollViews[@(edge)] nonretainedObjectValue];
+}
+
+- (UIScrollView *)_barScrollViewForEdge:(NSDirectionalRectEdge)edge
+{
+	UIScrollView *chosen = [self contentScrollViewForEdge:edge];
+	if (chosen != nil)
+		return chosen;
+	for (UIView *view = [self viewIfLoaded]; view != nil; view = [[view subviews] firstObject])
+		if ([view isKindOfClass:[UIScrollView class]])
+			return (UIScrollView *)view;
+	return nil;
 }
 
 @end
