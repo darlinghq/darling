@@ -27,6 +27,7 @@
 #import <UIKit/UIKey.h>
 #import <UIKit/UIPress.h>
 #import <UIKit/UIPressesEvent.h>
+#import <UIKit/NSDataAsset.h>
 #import <UIKit/NSText.h>
 #import <UIKit/UIApplication.h>
 #import <UIKit/UIApplicationDelegate.h>
