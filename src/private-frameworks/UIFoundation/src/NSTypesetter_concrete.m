@@ -35,6 +35,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <pthread.h>
 
 #import "NSBidiHelper.h"
+#import "NSTextAttachment-Private.h"
 
 @interface NSLayoutManager (private)
 - (void) _rollbackLatestFragment;
@@ -412,8 +413,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                     [_attributes objectForKey: NSAttachmentAttributeName];
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
             NSSize size;
-            if ([(id) cell respondsToSelector: @selector(_attachmentBoundsForTextAttributes:characterIndex:)]) {
-                CGRect bounds = [(id) cell _attachmentBoundsForTextAttributes: _attributes characterIndex: glyphIndex];
+            CGRect bounds;
+            if (NSTextAttachmentLayoutBounds(attachment, cell, _attributes, glyphIndex, &bounds)) {
                 size = NSMakeSize(bounds.size.width, bounds.size.height);
                 // Room above and below the baseline, for the attachment and the font.
                 fragmentHeight = MAX(_fontAscender, ceil(CGRectGetMaxY(bounds))) +

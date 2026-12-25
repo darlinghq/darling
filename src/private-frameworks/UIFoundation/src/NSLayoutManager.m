@@ -43,6 +43,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSATSTypesetter.h>
 
 #import "NSBidiHelper.h"
+#import "NSTextAttachment-Private.h"
 #import "NSLayoutManager-Private.h"
 #import "NSTypesetter_concrete.h"
 
@@ -3024,9 +3025,9 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
      * painted every attachment one cell-height below its own glyphs (measured: text row y=103..111,
      * attachment y=112..135, i.e. offset by exactly cellSize.height). Convert from the baseline. */
     NSPoint baselineOffset;
-    if ([(id) cell respondsToSelector: @selector(_attachmentBoundsForTextAttributes:characterIndex:)]) {
-        NSDictionary *attributes = [[self textStorage] attributesAtIndex: index effectiveRange: NULL];
-        CGRect bounds = [(id) cell _attachmentBoundsForTextAttributes: attributes characterIndex: index];
+    CGRect bounds;
+    NSDictionary *attributes = [[self textStorage] attributesAtIndex: index effectiveRange: NULL];
+    if (NSTextAttachmentLayoutBounds(attachment, cell, attributes, index, &bounds)) {
         baselineOffset = NSPointFromCGPoint(bounds.origin);
         frame.size = NSSizeFromCGSize(bounds.size);
     } else {
@@ -3177,12 +3178,15 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             if (lineAtt != nil) {
                 hasAttachment = YES;
                 id<NSTextAttachmentCell> lineCell = [lineAtt attachmentCell];
-                if ([(id) lineCell respondsToSelector: @selector(_attachmentBoundsForTextAttributes:characterIndex:)]) {
+                CGRect bounds;
+                CGFloat cellH;
+                if (NSTextAttachmentLayoutBounds(lineAtt, lineCell, charAttrs, charIndex, &bounds)) {
                     hasBoundedAttachment = YES;
-                    CGRect bounds = [(id) lineCell _attachmentBoundsForTextAttributes: charAttrs characterIndex: charIndex];
                     descent = MAX(descent, ceil(-bounds.origin.y));
+                    cellH = bounds.size.height;
+                } else {
+                    cellH = [lineCell cellSize].height;
                 }
-                CGFloat cellH = [lineCell cellSize].height;
                 if (cellH > attachmentMaxHeight)
                     attachmentMaxHeight = cellH;
             }

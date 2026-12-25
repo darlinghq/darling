@@ -53,7 +53,7 @@ static UIFont *fontFor(NSDictionary *attributes)
 - (CGRect)_attachmentBoundsForTextAttributes:(NSDictionary *)attributes characterIndex:(NSUInteger)index
 {
 	SEL selector = @selector(attachmentBoundsForTextContainer:proposedLineFragment:glyphPosition:characterIndex:);
-	if (CGRectIsEmpty([_attachment bounds]) &&
+	if (CGRectEqualToRect([_attachment bounds], CGRectZero) &&
 	    [(id)_attachment methodForSelector:selector] == [NSTextAttachment instanceMethodForSelector:selector]) {
 		// The image's own size, with its baseline on that of the text.
 		UIImage *image = [self _imageForBounds:CGRectZero attributes:attributes index:index];

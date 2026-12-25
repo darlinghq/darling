@@ -82,6 +82,40 @@ static BOOL near(int a, int b)
 	return abs(a - b) <= 1;
 }
 
+/* The width an image attachment with these bounds adds after text: by the string's size, by a
+ * layout manager and by a label, which have to agree. -1 when they do not. */
+static CGFloat added(UIImage *image, CGRect bounds, BOOL cell)
+{
+	NSDictionary *font = @{ NSFontAttributeName: [UIFont systemFontOfSize:20] };
+	NSTextAttachment *attachment = [NSTextAttachment textAttachmentWithImage:image];
+	attachment.bounds = bounds;
+	/* Without UIKit's cell the layout itself has to read the bounds, as for an AppKit cell. */
+	if (!cell)
+		[attachment setValue:nil forKey:@"attachmentCell"];
+	NSMutableAttributedString *string = [[NSMutableAttributedString alloc] initWithString:@"Menu " attributes:font];
+	UILabel *label = [UILabel new];
+	label.attributedText = string;
+	CGFloat textWidth = string.size.width, labelWidth = label.intrinsicContentSize.width;
+	[string appendAttributedString:[NSAttributedString attributedStringWithAttachment:attachment]];
+	[string addAttributes:font range:NSMakeRange(0, string.length)];
+	label.attributedText = string;
+	NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:string];
+	NSLayoutManager *manager = [NSLayoutManager new];
+	NSTextContainer *container = [[NSTextContainer alloc] initWithSize:CGSizeMake(10000, 10000)];
+	container.lineFragmentPadding = 0;
+	[manager addTextContainer:container];
+	[storage addLayoutManager:manager];
+	[manager ensureLayoutForTextContainer:container];
+	CGRect glyph = [manager boundingRectForGlyphRange:NSMakeRange(string.length - 1, 1) inTextContainer:container];
+	CGFloat bySize = string.size.width - textWidth, byLayout = [manager usedRectForTextContainer:container].size.width - textWidth;
+	CGFloat byLabel = label.intrinsicContentSize.width - labelWidth;
+	printf("bounds %g %g %g %g: size %g layout %g label %g glyph %g x %g\n", bounds.origin.x, bounds.origin.y, bounds.size.width,
+		bounds.size.height, bySize, byLayout, byLabel, glyph.size.width, glyph.size.height);
+	if (fabs(byLayout - bySize) >= 1 || fabs(byLabel - bySize) >= 1)
+		return -1;
+	return round(bySize);
+}
+
 static void run(UIWindow *window)
 {
 	UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat new];
@@ -134,6 +168,14 @@ static void run(UIWindow *window)
 	CGRect fitted = [line boundingRectWithSize:CGSizeMake(ceil(free.size.width), 10000)
 		options:NSStringDrawingUsesLineFragmentOrigin context:nil];
 	CHECK(fitted.size.height == free.size.height && fitted.size.width == free.size.width);
+
+	/* Bounds other than CGRectZero give an image attachment's size in every layout, not the
+	 * image's: narrower, of no width, and taller than the line. */
+	CHECK(added(bitmap, CGRectMake(0, -3, 6, 16), YES) == 6);
+	CHECK(added(bitmap, CGRectMake(0, -3, 0, 16), YES) == 0);
+	CHECK(added(bitmap, CGRectMake(0, -8, 16, 30), YES) == 16);
+	CHECK(added(bitmap, CGRectZero, YES) == 30);
+	CHECK(added(bitmap, CGRectMake(0, -3, 6, 16), NO) == 6);
 }
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
