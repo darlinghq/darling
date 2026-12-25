@@ -641,6 +641,11 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// dispatch table. They check the halt word first, so a loop made only of indirect branches still stops for
 	// darling_emu_arm64_interrupt (direct block links check it on backward branches).
 	config.check_halt_on_indirect_branch = true;
+	// A conditional branch forward leaves the block only when taken: the block goes on past it, so a function with early
+	// checks (a nil test, a cache probe that hits) is one block instead of one per branch. A branch back (a loop) still
+	// ends the block, so a loop stays one block linked to itself.
+	config.max_side_exits = 16;
+	config.side_exits_forward_only = true;
 	if (flags & DARLING_EMU_ARM64_DIRECT_MEMORY) {
 		// Guest address == host address. The host checks every access (x86-64 user addresses have 47 bits; any
 		// higher bit makes the address non-canonical), and a faulting access is retranslated to use the callbacks.
@@ -889,6 +894,8 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.wall_clock_cntpct);
 	hash_value(hash, config.check_halt_on_memory_access);
 	hash_value(hash, config.check_halt_on_indirect_branch);
+	hash_value(hash, config.max_side_exits);
+	hash_value(hash, config.side_exits_forward_only);
 	hash_value(hash, config.enable_cycle_counting);
 	hash_value(hash, config.shared_translations);
 	hash_value(hash, config.persist_svc_lo);

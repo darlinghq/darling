@@ -1385,6 +1385,50 @@ static void test_counter(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// Conditional branches forward of a block's start leave the block only when taken (side exits), and the block goes
+// on: every path gives the result of the instructions it ran, and a fault after such a branch and after a loop stops
+// with the registers and flags as they were at the faulting load.
+static void test_forward_branches(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd28000a1, // movz x1, #5
+			0xf100001f, // cmp x0, #0
+			0x54000060, // b.eq CODE + 20
+			0x91000421, // add x1, x1, #1
+			0xb4000042, // cbz x2, CODE + 24
+			0x91002821, // add x1, x1, #10 (CODE + 20)
+			0xf1000463, // subs x3, x3, #1 (CODE + 24)
+			0x54ffffe1, // b.ne CODE + 24
+			0xf94000a4, // ldr x4, [x5]
+			0xd4000001, // svc #0
+		},
+		.data = 77,
+	};
+	static const struct {
+		uint64_t x0, x2, x1;
+	} paths[] = {{0, 0, 15}, {1, 0, 6}, {1, 1, 16}};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+		struct darling_emu_arm64_state state = {.x = {paths[i].x0, 0, paths[i].x2, 3, 0, DATA}, .pc = CODE};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 40);
+		CHECK(state.x[1] == paths[i].x1 && state.x[3] == 0 && state.x[4] == 77);
+
+		state = (struct darling_emu_arm64_state){.x = {paths[i].x0, 0, paths[i].x2, 3, 0, DATA + 0x800}, .pc = CODE};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == DATA + 0x800 && state.pc == CODE + 32);
+		// subs of 1 - 1: Z and C set, N and V clear
+		CHECK(state.x[1] == paths[i].x1 && state.x[3] == 0 && state.x[4] == 0 && state.pstate >> 28 == 6);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1547,6 +1591,7 @@ static void test_process(void)
 	test_full_cache();
 	test_fast_svc();
 	test_counter();
+	test_forward_branches();
 }
 
 int main(void)
