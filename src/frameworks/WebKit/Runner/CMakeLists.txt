@@ -18,7 +18,7 @@ add_darling_executable(WebKitRunner
     WKRHandleTable.m
     ../src/proxy/WKRLegacyCoding.m
     ../src/proxy/WKRWebViewValue.m
-    ../src/proxy/WKRCookies.m
+    ../RunnerProtocol/WKRCookies.m
     ../RunnerProtocol/WKRInputWire.c
     ../RunnerProtocol/WKRLegacyWire.c
     ../RunnerProtocol/WKRChannel.c

@@ -205,7 +205,7 @@ add_framework(WebKit
         src/proxy/WKRLegacyDelegates.m
         src/proxy/WKRLegacyLoading.m
         src/proxy/WKRDownload.m
-        src/proxy/WKRCookies.m
+        RunnerProtocol/WKRCookies.m
         src/proxy/WKRWebViewBackend.m
         src/proxy/WKRWebViewValue.m
         RunnerProtocol/WKRLegacyWire.c
@@ -286,7 +286,7 @@ if (DARLING_PPC)
 			src/DOMHTML.m src/DOMRanges.m src/DOMTraversal.m src/DOMViews.m src/DOMXPath.m src/proxy/WKRDOM.m
 			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m src/proxy/WKRLegacyCoding.m src/proxy/WKRLegacyDelegates.m
 			src/proxy/WKRInput.m src/proxy/WKRScript.m src/proxy/WKRLegacyLoading.m src/proxy/WKRDownload.m
-			src/proxy/WKRCookies.m
+			RunnerProtocol/WKRCookies.m
 			RunnerProtocol/WKRChannel.c RunnerProtocol/WKRWire.c RunnerProtocol/WKRLegacyWire.c RunnerProtocol/WKRInputWire.c
 			RunnerProtocol/WKRValue.c)
 		list(APPEND webkit_ppc_sources "${wk_ppc_mirror}/${source}")
