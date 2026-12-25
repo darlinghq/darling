@@ -273,6 +273,16 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	// The bridge opens a real component; any other registered subclass has its placeholder.
 	BOOL bridge = [self isKindOfClass: [AUAudioUnitV2Bridge class]];
 	_component = entry && !bridge ? entry.component : ATFindRealComponent(&_description);
+	// A zero field stands for what was found.
+	AudioComponentDescription found;
+	if (_component && AudioComponentGetDescription(_component, &found) == noErr) {
+		if (!_description.componentType)
+			_description.componentType = found.componentType;
+		if (!_description.componentSubType)
+			_description.componentSubType = found.componentSubType;
+		if (!_description.componentManufacturer)
+			_description.componentManufacturer = found.componentManufacturer;
+	}
 	if (entry && (!bridge || entry.cls == [self class])) {
 		_name = [entry.name copy];
 		_version = entry.version;

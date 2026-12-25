@@ -441,6 +441,38 @@ static void testKeptBus(void)
 	[bus release];
 }
 
+static AUAudioUnit *instantiate(AudioComponentDescription d)
+{
+	__block AUAudioUnit *unit = nil;
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	[AUAudioUnit instantiateWithComponentDescription:d options:0 completionHandler:^(AUAudioUnit *u, NSError *e) {
+		unit = [u retain];
+		dispatch_semaphore_signal(done);
+	}];
+	CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+	dispatch_release(done);
+	return [unit autorelease];
+}
+
+// A wildcard description becomes that of the component found.
+static void testWildcard(void)
+{
+	AudioComponentDescription output = { kAudioUnitType_Output, kAudioUnitSubType_GenericOutput, 0, 0, 0 };
+	AUAudioUnit *units[] = { [[[AUAudioUnit alloc] initWithComponentDescription:output options:0 error:NULL] autorelease], instantiate(output) };
+	for (int i = 0; i < 2; i++)
+		CHECK(units[i].componentDescription.componentManufacturer == kAudioUnitManufacturer_Apple);
+
+	AudioComponentDescription d = { kAudioUnitType_MusicDevice, 'wild', 'Drlg', 0, 0 };
+	[AUAudioUnit registerSubclass:[GainUnit class] asComponentDescription:d name:@"Darling: Wild" version:1];
+	d.componentType = 0;
+	AUAudioUnit *instruments[] = { [[[AUAudioUnit alloc] initWithComponentDescription:d options:0 error:NULL] autorelease], instantiate(d) };
+	for (int i = 0; i < 2; i++) {
+		CHECK(instruments[i].componentDescription.componentType == kAudioUnitType_MusicDevice);
+		CHECK(instruments[i].musicDeviceOrEffect);
+		CHECK([instruments[i].fullState[@"type"] unsignedIntValue] == kAudioUnitType_MusicDevice);
+	}
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -462,6 +494,7 @@ int main(void)
 		testRefusedFormat();
 		testPlaceholders();
 		testKeptBus();
+		testWildcard();
 	}
 	printf("%s\n", failures ? "FAILED" : "ALL PASSED");
 	return failures != 0;
