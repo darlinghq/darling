@@ -593,7 +593,12 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		struct classic_region zone;
 		uint64_t want = (uint64_t)l->img.partition_size + CLASSIC_ZONE_HEADROOM;
 		uint64_t limit = l->img.addr24 ? l->img.address_limit : CLASSIC_RAM_LIMIT;
-		int zoned = want <= UINT32_MAX && !classic_map(&ch, limit, (uint32_t)want, &zone, &e)
+		int zoned;
+
+		/* the room under the stack, mapped with it (classic_world.c), else a region of its own */
+		if (l->img.heap.length >= want)
+			zone = l->img.heap;
+		zoned = want <= UINT32_MAX && (l->img.heap.length >= want || !classic_map(&ch, limit, (uint32_t)want, &zone, &e))
 			&& !classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e);
 
 		if (!zoned && l->img.addr24) {

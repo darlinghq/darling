@@ -13,7 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sched.h>
+#include <dirent.h>
+#include <limits.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -984,6 +988,321 @@ static void test_full_cache(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+/*
+ * The persistent translation cache: translations of code mapped from a file are saved, and a later process that maps
+ * the same file at the same address uses them instead of translating the code again.
+ */
+enum { CACHE_BLOCKS = 96, CACHE_CODE_SIZE = 16384 };
+
+static uint32_t* cache_code;
+
+static bool cache_read(void* context, uint64_t address, void* data, size_t size, bool execute)
+{
+	(void)context;
+	(void)execute;
+	const uint64_t code = (uintptr_t)cache_code;
+	if (address < code || address - code > CACHE_CODE_SIZE - size)
+		return false;
+	memcpy(data, (const void*)(uintptr_t)address, size);
+	return true;
+}
+
+static bool cache_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)context;
+	(void)address;
+	(void)data;
+	(void)size;
+	return false;
+}
+
+static enum darling_emu_arm64_exchange cache_exchange(void* context, uint64_t address, void* expected,
+	const void* replacement, size_t size)
+{
+	(void)context;
+	(void)address;
+	(void)expected;
+	(void)replacement;
+	(void)size;
+	return DARLING_EMU_ARM64_EXCHANGE_FAULT;
+}
+
+// CACHE_BLOCKS blocks of "add x0, x0, #step; b next", then svc #0: x0 = the sum of the steps.
+static void cache_write_code(unsigned first_step)
+{
+	for (unsigned i = 0; i < CACHE_BLOCKS; ++i) {
+		const unsigned step = i == 0 ? first_step : 1;
+		cache_code[2 * i] = 0x91000000 | (step << 10); // add x0, x0, #step
+		cache_code[2 * i + 1] = 0x14000001;            // b .+4
+	}
+	cache_code[2 * CACHE_BLOCKS] = 0xd4000001; // svc #0
+}
+
+struct cache_process {
+	struct darling_emu_arm64_process* process;
+	struct darling_emu_arm64* cpu;
+	long loaded;
+};
+
+static struct cache_process cache_start(const char* directory, const struct darling_emu_arm64_image* main_image,
+	const struct darling_emu_arm64_image* mapped)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct cache_process p = {0};
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY, 0);
+	CHECK(p.process);
+	p.loaded = darling_emu_arm64_cache_open(p.process, directory, main_image);
+	CHECK(p.loaded >= 0);
+	if (mapped)
+		darling_emu_arm64_map_image(p.process, mapped);
+	p.cpu = darling_emu_arm64_create(p.process, &callbacks);
+	CHECK(p.cpu);
+	return p;
+}
+
+static uint64_t cache_run(struct cache_process* p)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)cache_code};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	return state.x[0];
+}
+
+static struct darling_emu_arm64_cache_stats cache_stats(struct cache_process* p)
+{
+	struct darling_emu_arm64_cache_stats stats;
+	darling_emu_arm64_cache_get_stats(p->process, &stats);
+	return stats;
+}
+
+static void cache_stop(struct cache_process* p)
+{
+	darling_emu_arm64_destroy(p->cpu);
+	darling_emu_arm64_destroy_process(p->process);
+}
+
+// The cache files in directory (names not starting with a dot), and whether a temporary file is left.
+static unsigned cache_files(const char* directory, char* name, size_t name_size, bool* temporary)
+{
+	DIR* dir = opendir(directory);
+	CHECK(dir);
+	unsigned count = 0;
+	*temporary = false;
+	for (struct dirent* d; (d = readdir(dir));) {
+		if (strcmp(d->d_name, ".") == 0 || strcmp(d->d_name, "..") == 0)
+			continue;
+		if (d->d_name[0] == '.') {
+			*temporary = true;
+			continue;
+		}
+		if (name)
+			snprintf(name, name_size, "%s/%s", directory, d->d_name);
+		count++;
+	}
+	closedir(dir);
+	return count;
+}
+
+static void copy_file(const char* from, const char* to, long truncate_to, long flip_at)
+{
+	FILE* in = fopen(from, "rb");
+	CHECK(in);
+	CHECK(fseek(in, 0, SEEK_END) == 0);
+	long size = ftell(in);
+	CHECK(size > 0 && fseek(in, 0, SEEK_SET) == 0);
+	uint8_t* data = malloc((size_t)size);
+	CHECK(data && fread(data, 1, (size_t)size, in) == (size_t)size);
+	fclose(in);
+	// flip_at: a byte to change, -2 for the middle one, -1 for none
+	if (flip_at != -1)
+		data[flip_at >= 0 && flip_at < size ? flip_at : size / 2] ^= 0x40;
+	const int fd = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	CHECK(fd >= 0);
+	const size_t length = truncate_to >= 0 ? (size_t)truncate_to : (size_t)size;
+	CHECK(write(fd, data, length) == (ssize_t)length);
+	close(fd);
+	free(data);
+}
+
+static void test_persistent_cache(void)
+{
+	// A process whose CPUs have their own translation caches keeps no persistent one.
+	struct darling_emu_arm64_process* private_process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE, 0);
+	CHECK(private_process);
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-cache-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 42, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	CHECK(darling_emu_arm64_cache_open(private_process, directory, &image) == -1);
+	darling_emu_arm64_destroy_process(private_process);
+
+	// Cold: nothing to load; the translations are saved (privately to the user).
+	struct cache_process p = cache_start(directory, &image, &image);
+	CHECK(p.loaded == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated >= CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved > 0);
+	cache_stop(&p);
+	char file[PATH_MAX];
+	bool temporary;
+	CHECK(cache_files(directory, file, sizeof(file), &temporary) == 1 && !temporary);
+	struct stat st;
+	CHECK(stat(file, &st) == 0 && (st.st_mode & 077) == 0);
+
+	// Warm: the same image at the same address runs the saved translations, nothing is translated.
+	p = cache_start(directory, &image, &image);
+	CHECK(p.loaded >= CACHE_BLOCKS);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	// Nothing new to save: the file stays as it is.
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved == 0);
+	cache_stop(&p);
+
+	// Loaded translations are not used before their image is mapped: other code at the address runs.
+	cache_write_code(2);
+	p = cache_start(directory, &image, NULL);
+	CHECK(p.loaded >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS + 1);
+	CHECK(cache_stats(&p).activated == 0);
+	cache_stop(&p);
+
+	// A file that changed (same UUID, other modification time) at the address: the translations are not used.
+	struct darling_emu_arm64_image changed = image;
+	changed.mtime_nsec = 1;
+	p = cache_start(directory, &image, &changed);
+	CHECK(cache_stats(&p).activated == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS + 1);
+	cache_stop(&p);
+	// Nor when it is mapped elsewhere (it is the image at the address that matters).
+	struct darling_emu_arm64_image moved = image;
+	moved.address += CACHE_CODE_SIZE;
+	p = cache_start(directory, &image, &moved);
+	CHECK(cache_stats(&p).activated == 0);
+	// Once the file was seen at its new address, its translations for the old one are dropped.
+	darling_emu_arm64_map_image(p.process, &image);
+	CHECK(cache_stats(&p).activated == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS + 1);
+	cache_stop(&p);
+	cache_write_code(1);
+
+	// The range is reserved (its translations invalidated) before the image is mapped there, as dyld does: the
+	// image's translations are used once it is mapped.
+	p = cache_start(directory, &image, NULL);
+	darling_emu_arm64_invalidate(p.process, (uintptr_t)cache_code, CACHE_CODE_SIZE);
+	darling_emu_arm64_map_image(p.process, &image);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	cache_stop(&p);
+
+	// Code that changes after the image was mapped (made writable and written, then its translations invalidated)
+	// runs as changed, and the image's translations are not saved any more.
+	p = cache_start(directory, &image, &image);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	cache_write_code(2);
+	darling_emu_arm64_invalidate(p.process, (uintptr_t)cache_code, CACHE_CODE_SIZE);
+	CHECK(cache_run(&p) == CACHE_BLOCKS + 1);
+	CHECK(cache_stats(&p).translated >= CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved == 0);
+	cache_stop(&p);
+	cache_write_code(1);
+
+	// The process forks with the loaded translations in use; the child runs and saves them too.
+	p = cache_start(directory, &image, &image);
+	darling_emu_arm64_fork_prepare(p.process);
+	darling_emu_arm64_fork_lock(p.process);
+	pid_t child = fork();
+	darling_emu_arm64_fork_finish(p.cpu, child == 0);
+	CHECK(child >= 0);
+	if (child == 0) {
+		CHECK(cache_run(&p) == CACHE_BLOCKS);
+		CHECK(cache_stats(&p).translated == 0);
+		_exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	cache_stop(&p);
+
+	// A damaged or truncated file is not used.
+	char saved[PATH_MAX + 8];
+	snprintf(saved, sizeof(saved), "%s.good", file);
+	CHECK(rename(file, saved) == 0);
+	const long sizes[] = {-1, 100, 4096};
+	for (size_t i = 0; i < 3; ++i) {
+		copy_file(saved, file, sizes[i], i == 0 ? -2 : -1);
+		p = cache_start(directory, &image, &image);
+		CHECK(p.loaded == 0 && cache_stats(&p).activated == 0);
+		CHECK(cache_run(&p) == CACHE_BLOCKS);
+		cache_stop(&p);
+	}
+	// Nor one that others than the user may write.
+	copy_file(saved, file, -1, -1);
+	CHECK(chmod(file, 0620) == 0);
+	p = cache_start(directory, &image, &image);
+	CHECK(p.loaded == 0);
+	cache_stop(&p);
+	CHECK(unlink(saved) == 0 && unlink(file) == 0);
+
+	// Processes of another program have another file. Several of them save at once: one complete file is left.
+	struct darling_emu_arm64_image other = image;
+	other.uuid[0] = 0xff;
+	pid_t children[4];
+	// Every child reads (finds no file) and translates before any of them saves.
+	int ready[2], go[2];
+	CHECK(pipe(ready) == 0 && pipe(go) == 0);
+	for (size_t i = 0; i < 4; ++i) {
+		children[i] = fork();
+		CHECK(children[i] >= 0);
+		if (children[i] == 0) {
+			struct cache_process c = cache_start(directory, &other, &image);
+			CHECK(c.loaded == 0);
+			CHECK(cache_run(&c) == CACHE_BLOCKS);
+			char byte = 0;
+			CHECK(write(ready[1], &byte, 1) == 1 && read(go[0], &byte, 1) == 1);
+			darling_emu_arm64_cache_save(c.process);
+			CHECK(cache_stats(&c).saved > 0);
+			_exit(0);
+		}
+	}
+	for (size_t i = 0; i < 4; ++i) {
+		char byte;
+		CHECK(read(ready[0], &byte, 1) == 1);
+	}
+	CHECK(write(go[1], "gogo", 4) == 4);
+	close(ready[0]);
+	close(ready[1]);
+	close(go[0]);
+	close(go[1]);
+	for (size_t i = 0; i < 4; ++i)
+		CHECK(waitpid(children[i], &status, 0) == children[i] && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK(cache_files(directory, file, sizeof(file), &temporary) == 1 && !temporary);
+	p = cache_start(directory, &other, &image);
+	CHECK(p.loaded >= CACHE_BLOCKS && cache_stats(&p).activated >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS && cache_stats(&p).translated == 0);
+	cache_stop(&p);
+	p = cache_start(directory, &image, &image);
+	CHECK(p.loaded == 0);
+	cache_stop(&p);
+
+	CHECK(unlink(file) == 0);
+	CHECK(rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1164,5 +1483,6 @@ int main(void)
 	test_process();
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
+	test_persistent_cache();
 	return 0;
 }

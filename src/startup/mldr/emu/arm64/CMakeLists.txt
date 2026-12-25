@@ -38,7 +38,9 @@ target_compile_features(darling-dynarmic PRIVATE cxx_std_20)
 target_compile_definitions(darling-dynarmic PRIVATE $<$<NOT:$<CONFIG:Debug>>:NDEBUG>)
 target_link_libraries(darling-dynarmic PRIVATE dynarmic)
 set(backend_exports "${CMAKE_CURRENT_SOURCE_DIR}/darling_dynarmic.map")
-target_link_options(darling-dynarmic PRIVATE "LINKER:--version-script=${backend_exports}" "LINKER:--no-undefined")
+# The persistent translation cache only reads files written by the same build: it compares the GNU build ID.
+target_link_options(darling-dynarmic PRIVATE "LINKER:--version-script=${backend_exports}" "LINKER:--no-undefined"
+	"LINKER:--build-id=sha1")
 set_property(TARGET darling-dynarmic APPEND PROPERTY LINK_DEPENDS "${backend_exports}")
 install(TARGETS darling-dynarmic DESTINATION libexec/darling/lib)
 

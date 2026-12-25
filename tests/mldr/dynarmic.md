@@ -299,3 +299,42 @@ handlers call it too, and ten forked children check, rewrite and call it in
 a new thread. It prints `PASS` and exits 0, or exits with the number of the
 first failed check. Compare the time per thread against a run with
 `DARLING_ARM64_SHARED_CODE=0`.
+
+## Persistent translations
+
+With shared translations, a program's translations of code that comes from
+files (its executable, dyld and the libraries dyld maps) are saved for its
+next run, the way Rosetta keeps its translations in `/var/db/oah`. The files
+are in the prefix under `/private/var/db/darling-jit/<uid>` (a directory
+only that user can open), one per program, named after the identity of its
+main executable. A process saves when it exits and, while it runs, 20 seconds
+after it starts and every minute after that, when it has translated enough
+new code since the last save. A file is written under a temporary name and
+renamed, so processes of the same program never see one half written. The
+least recently used files are removed when the directory grows past 1 GiB.
+
+A process loads its program's file when it starts. A translation is used only
+for code mapped from the same part of the same file (Mach-O UUID, CPU type,
+file offset, inode, size and modification time) at the address it was made
+for; with the cache, dyld goes to the same address in every process. Code that
+is changed after it is mapped (made writable and written, or flushed from the
+instruction cache) is translated again and is not saved, nor is generated
+code such as `MAP_JIT` memory. A file written by another build of the backend,
+for another configuration or CPU, a damaged or truncated file, and a file that
+others than its user may write are not used.
+
+Set `DARLING_ARM64_PERSISTENT_CACHE=0` in a program's environment to neither
+load nor save translations.
+
+The `mldr_dynarmic` CTest covers a first run that saves and a second that
+translates nothing, a file that is loaded while its image is not mapped, a
+changed or moved image, a range reserved before the image is mapped there,
+code changed after it was mapped, a forked process, damaged, truncated and
+group-writable files, and four processes saving at the same time.
+
+`dynarmic-persistent-cache-guest.c` is a dynamic ARM64 program, built like
+`dynarmic-hwcaps-guest.c`. It runs a computation spread over many small
+functions, runs it again in a forked child, and rewrites a function in its own
+`__TEXT` (made writable, written, flushed) which must then run as rewritten.
+It prints `PASS` and exits 0 in its first run and in later runs, which use
+the saved translations.
