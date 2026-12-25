@@ -230,6 +230,7 @@
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
   "pfw-CallstackAnalysis": {"dirs": ["src/private-frameworks/CallstackAnalysis"], "deps": []},
   "pfw-CardKit": {"dirs": ["src/private-frameworks/CardKit"], "deps": []},
+  "pfw-ChunkingLibrary": {"dirs": ["src/private-frameworks/ChunkingLibrary"], "deps": []},
   "pfw-ClassroomKit": {"dirs": ["src/private-frameworks/ClassroomKit"], "deps": []},
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
   "pfw-ConfigurationProfiles": {"dirs": ["src/private-frameworks/ConfigurationProfiles"], "deps": []},
