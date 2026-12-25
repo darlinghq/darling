@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMCharacterData.h>
-#import "WKStubForwarding.h"
+#import <WebKit/DOM.h>
+#import "proxy/WKRDOM.h"
 
-@implementation DOMCharacterData
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
+@implementation DOMAbstractView
+GET_OBJECT(DOMDocument *, document)
 @end

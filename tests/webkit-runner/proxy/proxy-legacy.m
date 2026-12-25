@@ -164,6 +164,27 @@ static NSString* colourPage(const char* title, const char* colour)
 }
 @end
 
+// Each kind of name has its own default: a class with one of the methods exports nothing of the other kind.
+@interface ScriptMethods : ScriptPlain
+@end
+
+@implementation ScriptMethods
++ (BOOL)isSelectorExcludedFromWebScript:(SEL)selector
+{
+	return NO;
+}
+@end
+
+@interface ScriptKeys : ScriptPlain
+@end
+
+@implementation ScriptKeys
++ (BOOL)isKeyExcludedFromWebScript:(const char*)key
+{
+	return NO;
+}
+@end
+
 @interface ScriptDelegate : ProxyTestDelegate
 @end
 
@@ -176,6 +197,8 @@ static NSString* colourPage(const char* title, const char* colour)
 	[window setValue:open forKey:@"openObject"];
 	[plain release];
 	[open release];
+	[window setValue:[[[ScriptMethods alloc] init] autorelease] forKey:@"methodsObject"];
+	[window setValue:[[[ScriptKeys alloc] init] autorelease] forKey:@"keysObject"];
 }
 @end
 
@@ -510,6 +533,8 @@ static void checkScript(void)
 	CHECK([[webView stringByEvaluatingJavaScriptFromString:@"openObject.echo_('x')"] isEqualToString:@"echo:x"]);
 	CHECK([[webView stringByEvaluatingJavaScriptFromString:@"String(openObject.name)"] isEqualToString:@"open-name"]);
 	CHECK([[webView stringByEvaluatingJavaScriptFromString:@"typeof openObject.description"] isEqualToString:@"undefined"]);
+	CHECK([[webView stringByEvaluatingJavaScriptFromString:@"methodsObject.hello() + ' ' + methodsObject.name"] isEqualToString:@"plain-hello undefined"]);
+	CHECK([[webView stringByEvaluatingJavaScriptFromString:@"typeof keysObject.hello + ' ' + keysObject.name"] isEqualToString:@"undefined plain-name"]);
 	[window close];
 	[webView close];
 	[webView release];

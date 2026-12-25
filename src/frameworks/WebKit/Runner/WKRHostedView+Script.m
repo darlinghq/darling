@@ -22,6 +22,7 @@
 
 #import "WKRHostedView.h"
 #import "WKRHandleTable.h"
+#import "WKRRunnerDOM.h"
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
@@ -117,6 +118,24 @@ static char kKeyNamesKey;       // class -> exported keys
         return;
     }
     [super setValue:value forUndefinedKey:key];
+}
+
+// The DOM protocols a client's object can adopt: DOMEventListener, DOMNodeFilter and DOMXPathNSResolver.
+- (void)handleEvent:(DOMEvent *)event
+{
+    [host _callClient:WKR_CLIENT_DOM_CALLBACK handle:handle name:NSStringFromSelector(_cmd) arguments:@[ event ]];
+}
+
+- (short)acceptNode:(DOMNode *)node
+{
+    id result = [host _callClient:WKR_CLIENT_DOM_CALLBACK handle:handle name:NSStringFromSelector(_cmd) arguments:@[ node ]];
+    return [result isKindOfClass:[NSNumber class]] ? [result shortValue] : DOM_FILTER_REJECT;
+}
+
+- (NSString *)lookupNamespaceURI:(NSString *)prefix
+{
+    id result = [host _callClient:WKR_CLIENT_DOM_CALLBACK handle:handle name:NSStringFromSelector(_cmd) arguments:@[ prefix ?: @"" ]];
+    return [result isKindOfClass:[NSString class]] ? result : nil;
 }
 
 - (NSString *)description
@@ -262,6 +281,12 @@ static void writeValue(WKRWriter *w, WKRHostedView *view, id value, unsigned dep
         WKRValueWriteArray(w, (uint32_t)[value count]);
         for (id element in value) {
             writeValue(w, view, element, depth + 1);
+        }
+    } else if ([value isKindOfClass:[NSDictionary class]]) {    // of WKR_SCRIPT_DOM_INVOKE
+        WKRValueWriteDictionary(w, (uint32_t)[value count]);
+        for (NSString *key in value) {
+            writeString(w, key);
+            writeValue(w, view, value[key], depth + 1);
         }
     } else if ([value isKindOfClass:[WKRClientStub class]]) {
         WKRValueWriteRef(w, ((WKRClientStub *)value)->handle);
@@ -444,6 +469,14 @@ static id readValue(WKRReader *r, WKRHostedView *view, unsigned depth)
         return nil;
     case WKR_SCRIPT_DESCRIBE:
         return [target stringRepresentation];
+    case WKR_SCRIPT_DOM_INVOKE:
+        return WKRRunnerInvokeDOM(self, target, name, arguments);
+    case WKR_SCRIPT_VIEW_INVOKE:
+        return WKRRunnerInvokeDOM(self, self.webView, name, arguments);
+    case WKR_SCRIPT_FRAME_WINDOW:
+        return [self frameWithIdentifier:index].windowObject;
+    case WKR_SCRIPT_FRAME_DOCUMENT:
+        return [self frameWithIdentifier:index].DOMDocument;
     }
     return nil;
 }
@@ -508,12 +541,13 @@ static id readValue(WKRReader *r, WKRHostedView *view, unsigned depth)
 - (void)webView:(WebView *)sender didClearWindowObject:(WebScriptObject *)windowObject forFrame:(WebFrame *)frame
 {
     WKRChannel *channel = self.channel;
-    if (channel == NULL || frame != sender.mainFrame) {
-        return;    // subframes: WP-B
+    if (channel == NULL) {
+        return;
     }
     WKRWriter w;
     uint32_t serial = WKRChannelBeginMessage(channel, &w, self.viewID, WKR_FLAG_WANTS_REPLY);
-    WKRWriteU32(&w, WKR_MAIN_FRAME_ID);
+    [self writeFrame:frame to:&w];
+    writeValue(&w, self, windowObject, 0);
     WKRMessage reply;
     if (WKRChannelSendSync(channel, WKR_MSG_SCRIPT_DID_CLEAR_WINDOW, &w, MACH_PORT_NULL, 0, serial, WKR_SCRIPT_TIMEOUT_MS, &reply) == 0) {
         WKRMessageDispose(&reply);

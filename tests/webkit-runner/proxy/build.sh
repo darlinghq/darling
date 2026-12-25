@@ -30,7 +30,7 @@ if [ "$TC" != "-" ]; then
 		"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 		HELPERS="$HELPERS $W/$f.o"
 	done
-	for t in proxy-legacy proxy-loading proxy-printing; do
+	for t in proxy-legacy proxy-loading proxy-printing proxy-dom; do
 		"$T-gcc" -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings -std=gnu99 -O1 -mcpu=G3 \
 			-mmacosx-version-min=10.5 -nostdinc -w \
 			-isystem "$TC/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
@@ -56,7 +56,7 @@ if [ "$TC" != "-" ]; then
 	done
 fi
 
-for t in proxy-legacy proxy-loading proxy-printing proxy-modern; do
+for t in proxy-legacy proxy-loading proxy-printing proxy-dom proxy-modern; do
 	clang -target i386-apple-macos10.13 -isysroot "$SDK" -B "$W" -w -Wl,-syslibroot,"$ROOT" \
 		-I"$S/src/frameworks/WebKit/include" -idirafter "$S/framework-include" -o "$OUT/i386_$t" "$HERE/$t.m" \
 		-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework ApplicationServices

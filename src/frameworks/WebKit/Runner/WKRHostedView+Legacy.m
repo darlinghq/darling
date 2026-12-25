@@ -1081,3 +1081,24 @@ static void applyIdentity(NSString *identifier)
 }
 
 @end
+
+@implementation WKRHostedView (Frames)
+
+- (WebFrame *)frameWithIdentifier:(uint32_t)identifier
+{
+    return [objc_getAssociatedObject(self, &kHostKey) _frameWithIdentifier:identifier];
+}
+
+- (void)writeFrame:(WebFrame *)frame to:(WKRWriter *)w
+{
+    [objc_getAssociatedObject(self, &kHostKey) _writeFrame:frame to:w];
+}
+
+- (NSArray *)packedFrame:(WebFrame *)frame
+{
+    WKRLegacyHost *host = objc_getAssociatedObject(self, &kHostKey);
+    WebFrame *parent = frame.parentFrame;
+    return @[ @([host _identifierOfFrame:frame]), @(parent ? [host _identifierOfFrame:parent] : 0), frame.name ?: @"" ];
+}
+
+@end
