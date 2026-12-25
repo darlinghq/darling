@@ -308,6 +308,7 @@
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},
   "pfw-SafeEjectGPU": {"dirs": ["src/private-frameworks/SafeEjectGPU"], "deps": []},
   "pfw-ServerInformation": {"dirs": ["src/private-frameworks/ServerInformation"], "deps": []},
+  "pfw-SharedWebCredentials": {"dirs": ["src/private-frameworks/SharedWebCredentials"], "deps": []},
   "pfw-ShazamCore": {"dirs": ["src/private-frameworks/ShazamCore"], "deps": []},
   "pfw-ShazamEvents": {"dirs": ["src/private-frameworks/ShazamEvents"], "deps": []},
   "pfw-ShazamInsights": {"dirs": ["src/private-frameworks/ShazamInsights"], "deps": ["fw-CoreLocation"]},
