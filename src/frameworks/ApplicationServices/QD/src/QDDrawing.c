@@ -1305,6 +1305,29 @@ static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
 	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
 }
 
+// Whether the classic environment keeps the source pixel value in a copy between 8-bit indexed maps: their color tables give the
+// position of the value the same color. That is the case for every value when the two tables hold the same colors, whatever their
+// seeds.
+// QUIRK: in the classic environment a srcCopy between 8-bit indexed maps keeps a pixel value whose color is the same in both tables,
+// instead of matching the color again. Matching it again gives the first or last of several entries of equal color, so a program
+// that keeps its offscreen table a copy of the screen's colors under a seed of its own (GetCTSeed), fades both to black and copies
+// while they are black lost every pixel value of the copy: the copy came out black when the colors came back. Imaging With
+// QuickDraw only says that tables of the same seed are not translated. Mac OS X 10.14.4 does match the color again (observed
+// black-box, i386, tier 2: two tables of equal faded colors and different seeds gave 255 for every black entry). That the classic
+// system kept the value is inference from a 68k program written for it that relies on it, so this needs maintainer approval.
+// Applies to every caller in the classic environment. Test: tests/src/qd_copybits_equal_colors.c
+static Boolean same_color_at(const struct QDPort *s, const struct QDPort *d, unsigned value)
+{
+	const ColorTable *st = *s->pixMap.pmTable, *dt = *d->pixMap.pmTable;
+	if (value > (unsigned) st->ctSize || value > (unsigned) dt->ctSize)
+		return false;
+	if ((!(st->ctFlags & 0x8000) && (unsigned) (uint16_t) st->ctTable[value].value != value)
+			|| (!(dt->ctFlags & 0x8000) && (unsigned) (uint16_t) dt->ctTable[value].value != value))
+		return false;
+	const RGBColor *a = &st->ctTable[value].rgb, *b = &dt->ctTable[value].rgb;
+	return a->red == b->red && a->green == b->green && a->blue == b->blue;
+}
+
 // QUIRK: a srcCopy of 32-bit pixels into a 32-bit pixel map moves the whole pixel: the high (alpha) byte of the source pixel
 // ends up in the destination, which the color-based copy otherwise sets to 0xFF. Observed on macOS 10.14.4 (i386, tier 2):
 // source alpha 0, 80, 160 and 240 arrive unchanged. Only the unscaled and enlarging (nearest pixel) case was observed; a
@@ -1387,11 +1410,14 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
 	Boolean bitwise = m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
 	Boolean raw = !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
+	Boolean keep = !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
+		&& d->pixMap.pixelSize == 8 && s->pixMap.pixelType == 0 && d->pixMap.pixelType == 0 && s->pixMap.pmTable && *s->pixMap.pmTable
+		&& d->pixMap.pmTable && *d->pixMap.pmTable;
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
 			int dx = dstRect->left + x, dy = dstRect->top + y;
 			RGBColor o;
-			if (raw) {
+			if (raw || keep) {
 				int shift_;
 				uint8_t *da = pixel_at(d, dx, dy, &shift_);
 				if (!da) continue;
@@ -1399,9 +1425,11 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 				if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
 				uint8_t *sa = pixel_at(rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh), &shift_);
 				if (!sa) continue;
-				*da = *sa;
-				d->changed = true;
-				continue;
+				if (raw || same_color_at(rs, d, *sa)) {
+					*da = *sa;
+					d->changed = true;
+					continue;
+				}
 			}
 			if (!surf_get(d, dx, dy, &o)) continue;
 			if (useClip && !clipped_in(d, dx, dy)) continue;
