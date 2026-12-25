@@ -42,8 +42,11 @@ static NSMutableString *trace;
 - (NSArray<UIKeyCommand *> *)keyCommands
 {
 	return @[ [UIKeyCommand keyCommandWithInput:@"k" modifierFlags:UIKeyModifierCommand action:@selector(command:)],
+		  [UIKeyCommand keyCommandWithInput:@"f" modifierFlags:UIKeyModifierCommand action:@selector(find:)],
 		  [UIKeyCommand keyCommandWithInput:UIKeyInputDownArrow modifierFlags:0 action:@selector(down:)] ];
 }
+/* The menu bar has Find with these keys; the responder's command wins. */
+- (void)find:(id)sender { [trace appendString:@"find "]; }
 - (void)command:(UIKeyCommand *)sender { [trace appendString:@"command "]; }
 - (void)down:(UIKeyCommand *)sender { [trace appendString:@"down "]; }
 @end
@@ -76,7 +79,8 @@ static void runTest(void)
 	M([trace setString:@""];);
 	key(@"super", @"k", 37);
 	key(@"-", @"Down", 108);
-	EXPECT(trace, @"command down ");
+	key(@"super", @"f", 33);
+	EXPECT(trace, @"command down find ");
 
 	/* A secondary click asks for the menu at the point; its first item is chosen with the keyboard. */
 	M([trace setString:@""];);

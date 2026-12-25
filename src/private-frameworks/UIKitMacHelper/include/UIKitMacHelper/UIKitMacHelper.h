@@ -116,6 +116,10 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)hostWindowDidResignKey:(UIMHHostWindow *)window;
 - (void)hostWindow:(UIMHHostWindow *)window pointerEvent:(UIMHPointerEvent *)event;
 - (void)hostWindow:(UIMHHostWindow *)window keyEvent:(UIMHKeyEvent *)event;
+@optional
+/* Runs the key command for these keys, if a responder has one. */
+- (BOOL)hostWindow:(UIMHHostWindow *)window performKeyCommand:(UIMHKeyEvent *)event;
+@required
 /* Modifier keys changed without another key. */
 - (void)hostWindow:(UIMHHostWindow *)window modifierFlagsChanged:(UIMHModifierFlags)flags;
 - (void)hostWindow:(UIMHHostWindow *)window scrollEvent:(UIMHScrollEvent *)event;
