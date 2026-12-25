@@ -37,20 +37,46 @@ Machine data is only added to `https` requests to `apple.com` and its subdomains
    It has to be an `https` URL without user name, query and fragment. `http` is accepted only for `localhost`, `127.0.0.1` and
    `[::1]`. To turn the feature off again, run `defaults delete org.darlinghq.AuthKit AnisetteServerURL`.
 
-2. The machine identity, in the property list `~/Library/Application Support/org.darlinghq.AuthKit/identity.plist`:
+2. The machine identity. Create one with the server from the first setting:
+
+   ```
+   darling-appleid create-identity
+   ```
+
+   It is stored in the property list `~/Library/Application Support/org.darlinghq.AuthKit/identity.plist`:
 
    | Key | Type | Meaning |
    |-----|------|---------|
    | `identifier` | data, 16 bytes | the identifier the identity was created with; written as a UUID, it is the device identifier |
    | `adi_pb` | data, or a string with the same in base64 | the provisioning data that the server returned at that time |
    | `client_info` | string, optional | the client description that belongs to the identity; if missing, the server is asked for its own |
+   | `user_agent` | string, optional | the value of the `User-Agent` field that belongs to it; used by `darling-appleid` |
 
-   Treat this file like a password and make it readable only for yourself (`chmod 600`).
+   Treat this file like a password. `darling-appleid` makes it readable only for yourself; if it comes from another program that
+   speaks the same protocol, do so with `chmod 600`.
 
-Darling only reads this file. **It cannot create an identity yet**; it has to come from another program that speaks the same
-protocol. A program reads the settings when it first needs them, so restart it after a change.
+A program reads the settings when it first needs them, so restart it after a change.
 
 While the feature is on, `AKDevice` describes the device of the identity instead of this system.
+
+### Creating a machine identity
+
+`darling-appleid` is Darling's own command line tool; macOS has no counterpart. `darling-appleid create-identity`
+
+1. asks the anisette server for its client description,
+2. opens a WebSocket session with it (`/v3/provisioning_session`) and gives it 16 random bytes, the identifier,
+3. passes data between the server and two of Apple's services (`midStartProvisioning` and `midFinishProvisioning`, whose
+   addresses come from Apple's list at `https://gsa.apple.com/grandslam/GsService2/lookup`),
+4. stores the result.
+
+**This registers a new device identity with Apple.** No Apple ID is involved. Apple does not accept every new identity for signing
+in, and an accepted one cannot be made again. So an existing identity is not replaced unless you say `--replace`, and then the old
+file is kept beside the new one as `identity.plist.backup-<time>`.
+
+The connections to Apple trust the certificates in `/etc/ssl/cert.pem` and, in addition, Apple's own root certificate
+(`tool/AppleRootCertificate.h`), below which the certificate of `gsa.apple.com` is issued. Whoever controls one of the generally
+trusted authorities could therefore pose as Apple's service, as with other programs; there is no pinning. The tool uses libcurl
+for them, because `NSURLSession` in Darling has no way to trust another certificate for one session.
 
 ### Messages
 
@@ -73,7 +99,7 @@ After a failure, the server is asked again after 10 seconds at the earliest. Mac
 
 ## Not implemented
 
-- Creating (provisioning) or repairing a machine identity.
+- Repairing a machine identity that Apple's services want to be synchronised again.
 - Signing in with an Apple ID, two-factor authentication and accounts.
 - Reacting to a response in which a service refuses the header fields: the program gets the response as it is.
 
@@ -82,4 +108,6 @@ After a failure, the server is asked again after 10 seconds at the earliest. Mac
 The behavior of `AKDevice` and `AKAppleIDSession` comes from black-box observation on macOS 27.3 and is pinned by
 `tests/authkit-device.m`, `tests/authkit-appleidsession.m` and `tests/authkit-urlsessionconfiguration-context.m`. The anisette
 protocol was learned from the client in [isideload](https://github.com/nab138/isideload) (MIT licence); no code was taken from it.
-`tests/authkit-anisette.m` tests Darling's client against a server of its own on 127.0.0.1.
+`tests/authkit-anisette.m` tests Darling's client against a server of its own on 127.0.0.1. `tests/authkit-appleid.py` does the
+same for `darling-appleid`, with a server for Apple's side too. Apple's root certificate is the one Apple publishes at
+<https://www.apple.com/certificateauthority/>.
