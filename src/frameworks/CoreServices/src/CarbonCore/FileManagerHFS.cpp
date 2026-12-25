@@ -2914,15 +2914,24 @@ static uint8_t* g_vcbQueue;
 static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
 static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
 
+// The blocks are made in the heap of the records (MacRecordHeap.h), where a program that addresses 24 bits reaches them. Blocks made
+// before the program's heap was installed (the launcher asks for the tables while it sets itself up) are made again there; the old ones
+// are left as they are, since low memory that was given them earlier may still point to them.
 static void ensureFCBStructures()
 {
-	if (g_fcbTable)
+	if (g_fcbTable && _RecordPtrInCurrentHeap(g_fcbTable) && _RecordPtrInCurrentHeap(g_vcb) && _RecordPtrInCurrentHeap(g_vcbQueue))
 		return;
 	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
 	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
 	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
 	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+	{
+		_RecordDisposePtr(g_fcbTable);
+		_RecordDisposePtr(g_vcb);
+		_RecordDisposePtr(g_vcbQueue);
+		g_fcbTable = g_vcb = g_vcbQueue = nullptr;
 		return;
+	}
 	memset(g_fcbTable, 0, kFCBTableSize);
 	putBE16(g_fcbTable, kFCBTableSize);
 	// the volume: HFS, named, the startup volume
@@ -3021,6 +3030,9 @@ extern "C" void* _FSGetDrvQHdr(void)
 {
 	std::lock_guard<std::mutex> lock(g_fcbLock);
 
+	// (made again in the program's heap of records once one is installed, as the file control blocks are, the old block left as it is)
+	if (g_drvQueue && !_RecordPtrInCurrentHeap(g_drvQueue))
+		g_drvQueue = nullptr;
 	if (!g_drvQueue)
 		g_drvQueue = (uint8_t*) _RecordNewPtr(10 + kDrvQMaxDrives * kDrvQSlotSize);
 	if (!g_drvQueue)
