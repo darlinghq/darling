@@ -2837,6 +2837,25 @@ static void check_tmgr_refused(void)
 		strstr(msg, "64") != NULL, msg);
 }
 
+/* The ticks of the VBL tasks keep to the schedule of the vertical retrace (Inside Macintosh: Processes, "Vertical Retrace Manager"): 60.15 a second */
+static void check_vbl_schedule(void)
+{
+	const int64_t period = classic_vbl_next(0, 0), start = 5000000000;
+	int64_t due = start, now = start;
+	int i;
+
+	CHECK("the period is 1/60.15 s", period > 16620000 && period < 16630000);
+	/* tasks that take up to nearly a whole period put no tick off */
+	for (i = 0; i < 600; i++) {
+		due = classic_vbl_next(due, now);
+		now = due + (i % 10) * period / 10;
+	}
+	CHECK("600 ticks take 600 periods, whatever the tasks take", due == start + 600 * period);
+	CHECK("a tick that is due now comes now", classic_vbl_next(due, due + period) == due + period);
+	CHECK("ticks missed by a slow task are not made up for, and the next is on the schedule",
+		classic_vbl_next(due, due + 3 * period + 1) == due + 4 * period);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 4) {  /* a scenario of run_self_scenario: its flag, its model, its second argument */
@@ -2853,6 +2872,7 @@ int main(int argc, char **argv)
 		if (strcmp(argv[1], NM_REFUSED_ARG) == 0)
 			return nm_refused_scenario();
 	}
+	check_vbl_schedule();
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
