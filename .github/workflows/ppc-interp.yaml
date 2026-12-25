@@ -94,6 +94,9 @@ jobs:
       with:
         submodules: false
 
+    - name: Point missing fork submodules at upstream
+      uses: ./.github/actions/fork-submodule-urls
+
     # Only the submodules the configure reads: darlingserver, and the mig (bootstrap_cmds) and ld64/ar/lipo
     # (cctools-port) sources that src/CMakeLists.txt adds before its Mach-O return, the interpreter (dolphin-ppc), the
     # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL) and the Multiversal definitions
