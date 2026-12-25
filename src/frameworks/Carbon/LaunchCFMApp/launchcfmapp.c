@@ -75,6 +75,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;
 	}
+	/* a classic 68k program that loads PowerPC code gives that code's 68K side to its own engine (Classic/classic_run.c) */
+	host.route_mixed_mode_68k = cfm_native_route_m68k;
 	/* the folder of the application is the default directory, as when the system launches an application; a launch goes on without it */
 	if (argc > 1)
 		(void)cfm_native_set_default_directory(&native, argv[1]);

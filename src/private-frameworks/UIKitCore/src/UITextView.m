@@ -63,6 +63,8 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	/* Found text to decorate, by range. */
 	NSMutableDictionary<NSValue *, NSNumber *> *_found;
 	CGFloat _laidOutWidth;
+	BOOL _dragSelects;
+	BOOL _focusingByClick;
 }
 
 @dynamic delegate;
@@ -347,6 +349,10 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	_editing = YES;
 	if (_clearsOnInsertion)
 		[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
+	/* Focus from the program shows where typing will go; a click places the
+	 * caret where it already is visible. */
+	if (!_focusingByClick)
+		[self scrollRangeToVisible:NSMakeRange(NSMaxRange([_editor selectedRange]), 0)];
 	[self setNeedsDisplay];
 	[self _updateCursor];
 	if ([[self _textDelegate] respondsToSelector:@selector(textViewDidBeginEditing:)])
@@ -649,13 +655,19 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	UITouch *touch = [touches anyObject];
 	if (!_editable && [self _activateTextItemAtPoint:[touch locationInView:self]])
 		return;
-	if ([self becomeFirstResponder])
-		[_editor setSelectedRange:NSMakeRange([self _indexForTouch:touch], 0)];
+	BOOL wasFirst = [self isFirstResponder];
+	_focusingByClick = YES;
+	BOOL focused = [self becomeFirstResponder];
+	_focusingByClick = NO;
+	if (focused)
+		[_editor selectAtIndex:[self _indexForTouch:touch] clicks:[touch tapCount]
+				extend:wasFirst && ([event modifierFlags] & UIKeyModifierShift) != 0];
+	_dragSelects = [touch tapCount] < 2 && ([event modifierFlags] & UIKeyModifierShift) == 0;
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	if (![self isFirstResponder])
+	if (![self isFirstResponder] || !_dragSelects)
 		return;
 	NSRange selected = [_editor selectedRange];
 	NSUInteger index = [self _indexForTouch:[touches anyObject]];
@@ -674,6 +686,31 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 		CGPathRelease(path);
 	}
 	[_editor drawWithCaret:_editing];
+}
+
+/* QUIRK: the paging keys scroll the view by 0.8 of its visible height and leave
+ * the caret.  Not documented.  Evidence: black-box observation on macOS 26.7.3
+ * (tier 2).  Test: tests/src/uikit_input_text.m */
+- (BOOL)_scrollTextByCommand:(NSString *)command
+{
+	CGPoint offset = [self contentOffset];
+	UIEdgeInsets inset = [self adjustedContentInset];
+	CGFloat page = ([self bounds].size.height - inset.top - inset.bottom) * 0.8;
+	if ([command isEqualToString:@"scrollPageUp:"])
+		offset.y -= page;
+	else if ([command isEqualToString:@"scrollPageDown:"])
+		offset.y += page;
+	else if ([command isEqualToString:@"scrollToBeginningOfDocument:"])
+		offset.y = -CGFLOAT_MAX;
+	else if ([command isEqualToString:@"scrollToEndOfDocument:"])
+		offset.y = CGFLOAT_MAX;
+	else
+		return NO;
+	CGFloat top = -inset.top;
+	CGFloat bottom = MAX(top, [self contentSize].height + inset.bottom - [self bounds].size.height);
+	offset.y = MIN(MAX(offset.y, top), bottom);
+	[self setContentOffset:offset animated:YES];
+	return YES;
 }
 
 #include "UITextInputMethods.inc"

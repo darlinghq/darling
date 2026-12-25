@@ -131,6 +131,19 @@ int main(void)
 		// a name that no item has in any case is still not found
 		pstr(caseName, ":casedir:missing.txt");
 		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == fnfErr);
+		// FSMakeFSSpec finds an item by a name in another case as well (a directory too), and FSpDirCreate of that name is the
+		// existing directory
+		{
+			FSSpec caseSpec;
+
+			pstr(caseName, "UPPER.txt");
+			CHECK(FSMakeFSSpec(vRef, dirID, caseName, &caseSpec) == noErr);
+			pstr(caseName, "CASEDIR");
+			CHECK(FSMakeFSSpec(vRef, dirID, caseName, &caseSpec) == noErr);
+			CHECK(FSpDirCreate(&caseSpec, smSystemScript, NULL) == dupFNErr);
+			pstr(caseName, "missing.txt");
+			CHECK(FSMakeFSSpec(vRef, dirID, caseName, &caseSpec) == fnfErr);
+		}
 		// leave the directory as the checks below expect it
 		static const char *const made[] = { "Upper.txt", "CaseDir/Mixed.txt", "CaseDir/New.txt" };
 		for (size_t i = 0; i < sizeof made / sizeof made[0]; i++)

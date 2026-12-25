@@ -400,6 +400,26 @@ static void color_pattern_pixel(struct QDPort *p, uint8_t *a, int shift, RGBColo
 	store(p, a, shift, (RGBColor) {r[0], r[1], r[2]});
 }
 
+static Boolean same_pixel(RGBColor a, RGBColor b)
+{
+	return a.red == b.red && a.green == b.green && a.blue == b.blue;
+}
+
+// The hilite mode (Imaging With QuickDraw, "Highlighting"): a pixel of the background color becomes one of the port's highlight color,
+// and one of the highlight color becomes the background color; the others stay. The colors are compared as the pixels hold them.
+static void hilite_pixel(struct QDPort *p, uint8_t *a, int shift, RGBColor bg)
+{
+	RGBColor now = load(p, a, shift), back, high;
+
+	store(p, a, shift, bg);
+	back = load(p, a, shift);
+	store(p, a, shift, p->hiliteColor);
+	high = load(p, a, shift);
+	if (same_pixel(now, back))
+		return;   // the highlight color is stored
+	store(p, a, shift, same_pixel(now, high) ? bg : now);
+}
+
 // Pattern transfer of one pixel (Imaging With QuickDraw, Table 3-1, color behaviour 4-34).
 static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, short mode,
 		RGBColor fg, RGBColor bg)
@@ -420,6 +440,11 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		}
 	} else {
 		bit = pattern_bit(pat, x, y);
+	}
+	if (mode == hilite) {
+		if (bit)
+			hilite_pixel(p, a, shift, bg);
+		return;
 	}
 	if (mode & 4)
 		bit = !bit;
@@ -1642,7 +1667,8 @@ void StdBits(const BitMap *srcBits, const Rect *srcRect, const Rect *dstRect, sh
 
 // ---------------------------------------------------------------- GWorld update
 
-enum { kReallocPix = 1L << 20, kMapPix = 1L << 16, kClipPix = 1L << 28, kStretchPix = 1L << 29, kGwFlagErr = 1L << 31 };
+enum { kReallocPix = 1L << 20, kMapPix = 1L << 16, kNewDepth = 1L << 17, kNewRowBytes = 1L << 19, kClipPix = 1L << 28, kStretchPix = 1L << 29,
+	kGwFlagErr = 1L << 31 };
 
 // True when the two color tables hold the same colors in the same entries.
 static Boolean sameColors(CTabHandle a, CTabHandle b)
@@ -1701,6 +1727,30 @@ static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 	return true;
 }
 
+// QUIRK: the flags UpdateGWorld returns for a world it replaced. The QuickDraw Reference names the flags but does not say which of them a
+// call returns. Observed: reallocPix always; newDepth and newRowBytes when the depth or the size changed (newRowBytes also when the row
+// bytes happen to stay); for a new size the pixel flag that applies, clipPix when it was passed and stretchPix otherwise, also for a
+// call that passed neither, whose pixels are not kept; mapPix when the old or the new pixel map is a 32-bit (direct) one, not between
+// two 8-bit ones. Pixel maps of 16 bits are taken to be like 32-bit ones (inference). Evidence: black-box observation on macOS
+// 10.14.4 i386 (tier 2). Test: tests/src/qd_update_gworld_flags.c
+static GWorldFlags updatedWorldFlags(const struct QDPort *old, const struct QDPort *fresh, GWorldFlags flags)
+{
+	GWorldFlags result = kReallocPix;
+	Boolean newSize = old->portRect.right - old->portRect.left != fresh->portRect.right - fresh->portRect.left ||
+		old->portRect.bottom - old->portRect.top != fresh->portRect.bottom - fresh->portRect.top;
+	Boolean newDepth = old->pixMap.pixelSize != fresh->pixMap.pixelSize;
+
+	if (newDepth)
+		result |= kNewDepth;
+	if (newDepth || newSize)
+		result |= kNewRowBytes;
+	if (newSize)
+		result |= (flags & kClipPix) ? kClipPix : kStretchPix;
+	if (old->pixMap.pixelSize > 8 || fresh->pixMap.pixelSize > 8)
+		result |= kMapPix;
+	return result;
+}
+
 GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTabHandle ctab, GDHandle gd, GWorldFlags flags)
 {
 	if (!world || !*world || !bounds) { gQDError = paramErr; return kGwFlagErr; }
@@ -1736,10 +1786,11 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 		gCurrentPort = save;
 	}
 	if (gCurrentPort == (GrafPtr) old) gCurrentPort = (GrafPtr) fresh;
+	GWorldFlags result = updatedWorldFlags(old, PORT_FROM(fresh), flags);
 	DisposeGWorld(*world);
 	*world = fresh;
 	gQDError = noErr;
-	return kReallocPix;
+	return result;
 }
 
 #include "QDRecord.inc"
