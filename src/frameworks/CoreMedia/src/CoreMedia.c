@@ -909,51 +909,6 @@ void* CMMuxedFormatDescriptionCreate(void) {
     return NULL;
 }
 
-void* CMNotificationCenterAddListener(void) {
-    if (verbose) puts("STUB: CMNotificationCenterAddListener called");
-    return NULL;
-}
-
-void* CMNotificationCenterBarrier(void) {
-    if (verbose) puts("STUB: CMNotificationCenterBarrier called");
-    return NULL;
-}
-
-void* CMNotificationCenterCreate(void) {
-    if (verbose) puts("STUB: CMNotificationCenterCreate called");
-    return NULL;
-}
-
-void* CMNotificationCenterGetDefaultLocalCenter(void) {
-    if (verbose) puts("STUB: CMNotificationCenterGetDefaultLocalCenter called");
-    return NULL;
-}
-
-void* CMNotificationCenterGetTypeID(void) {
-    if (verbose) puts("STUB: CMNotificationCenterGetTypeID called");
-    return NULL;
-}
-
-void* CMNotificationCenterPostNotification(void) {
-    if (verbose) puts("STUB: CMNotificationCenterPostNotification called");
-    return NULL;
-}
-
-void* CMNotificationCenterRegisterForBarrierSupport(void) {
-    if (verbose) puts("STUB: CMNotificationCenterRegisterForBarrierSupport called");
-    return NULL;
-}
-
-void* CMNotificationCenterRemoveListener(void) {
-    if (verbose) puts("STUB: CMNotificationCenterRemoveListener called");
-    return NULL;
-}
-
-void* CMNotificationCenterUnregisterForBarrierSupport(void) {
-    if (verbose) puts("STUB: CMNotificationCenterUnregisterForBarrierSupport called");
-    return NULL;
-}
-
 void* CMSampleBufferCallBlockForEachSample(void) {
     if (verbose) puts("STUB: CMSampleBufferCallBlockForEachSample called");
     return NULL;
