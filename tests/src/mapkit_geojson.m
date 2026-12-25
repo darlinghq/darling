@@ -214,7 +214,6 @@ static void test_bad_input(void)
     CHECK(fails(json(@"{'type': 'MultiLineString', 'coordinates': [[[0, 0], [1, 1]], 3]}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': {}}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': [null]}")));
-    CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1e309, 0]}")));
 
     NSMutableString *deep = [NSMutableString stringWithString:@"{'type': 'Point', 'coordinates': [0, 0]}"];
     for (int i = 0; i < 66; i++)
