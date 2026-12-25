@@ -14,10 +14,14 @@ the Free Software Foundation, either version 3 of the License, or
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <utility>
+#include <mutex>
 
 namespace {
-std::vector<PWDeviceInfo> g_devices;
+// Never destroyed: the monitor thread can still run while the process exits.
+std::mutex& g_mutex = *new std::mutex();
+std::vector<PWDeviceInfo>& g_devices = *new std::vector<PWDeviceInfo>();
+bool g_listed = false;
+AudioObjectID g_nextId = kPWDeviceObjectBase;
 
 const PWDeviceInfo* findDefault(bool input)
 {
@@ -29,14 +33,14 @@ const PWDeviceInfo* findDefault(bool input)
 	return nullptr;
 }
 
-// The object that stands for the default is one of the HAL's devices only while no nodes are
-// known. A server whose nodes include none of the asked direction has no default device in it,
-// like a Mac without an output or input device.
+// The object that stands for the default is one of the HAL's devices only while the nodes
+// have never been listed. A server whose nodes include none of the asked direction has no
+// default device in it, like a Mac without an output or input device. Called with g_mutex held.
 AudioObjectID defaultNode(bool input, AudioObjectID placeholder)
 {
 	if (const PWDeviceInfo* device = findDefault(input))
 		return device->id;
-	return g_devices.empty() ? placeholder : kAudioObjectUnknown;
+	return g_listed ? kAudioObjectUnknown : placeholder;
 }
 
 const PWDeviceInfo* findByID(AudioObjectID deviceID)
@@ -55,7 +59,7 @@ bool PWRefreshAudioDevices()
 	constexpr uint32_t kMaxNodes = 128;
 	darling_pw_audio_node nodes[kMaxNodes];
 	const int count = darling_pw_enumerate_audio_nodes(nodes, kMaxNodes);
-	if (count <= 0)
+	if (count < 0)
 		return false;
 
 	std::vector<PWDeviceInfo> devices;
@@ -98,40 +102,44 @@ bool PWRefreshAudioDevices()
 			return !a.input;
 		return a.uid < b.uid;
 	});
-	std::vector<std::pair<std::string, AudioObjectID>> previousIds;
-	for (const auto& device : g_devices)
-		previousIds.emplace_back(device.uid, device.id);
-	for (size_t i = 0; i < devices.size(); i++)
+	std::lock_guard<std::mutex> lock(g_mutex);
+	for (auto& device : devices)
 	{
-		AudioObjectID id = kPWDeviceObjectBase + static_cast<AudioObjectID>(i);
-		for (const auto& previous : previousIds)
+		// The node id tells a node that was removed and added again from the one before.
+		for (const auto& previous : g_devices)
 		{
-			if (previous.first == devices[i].uid)
+			if (previous.uid == device.uid && previous.nodeId == device.nodeId)
 			{
-				id = previous.second;
+				device.id = previous.id;
 				break;
 			}
 		}
-		devices[i].id = id;
+		if (device.id == kAudioObjectUnknown)
+			device.id = g_nextId++;
 	}
 	g_devices = std::move(devices);
+	g_listed = true;
 	return true;
 }
 
-const std::vector<PWDeviceInfo>& PWAudioDevices()
+std::vector<PWDeviceInfo> PWAudioDevices()
 {
+	std::lock_guard<std::mutex> lock(g_mutex);
 	return g_devices;
 }
 
-const PWDeviceInfo* PWDeviceInfoForID(AudioObjectID deviceID)
+bool PWDeviceInfoForID(AudioObjectID deviceID, PWDeviceInfo& out)
 {
-	if (const auto* device = findByID(deviceID))
-		return device;
-	if (deviceID == kPWDefaultOutputObject || deviceID == kPWSystemOutputObject)
-		return findDefault(false);
-	if (deviceID == kPWDefaultInputObject)
-		return findDefault(true);
-	return nullptr;
+	std::lock_guard<std::mutex> lock(g_mutex);
+	const PWDeviceInfo* device = findByID(deviceID);
+	if (!device && (deviceID == kPWDefaultOutputObject || deviceID == kPWSystemOutputObject))
+		device = findDefault(false);
+	if (!device && deviceID == kPWDefaultInputObject)
+		device = findDefault(true);
+	if (!device)
+		return false;
+	out = *device;
+	return true;
 }
 
 bool PWIsStreamObject(AudioObjectID objectID, AudioObjectID* deviceID)
@@ -143,7 +151,7 @@ bool PWIsStreamObject(AudioObjectID objectID, AudioObjectID* deviceID)
 	return true;
 }
 
-const char* PWUIDForDevice(AudioObjectID deviceID)
+std::string PWUIDForDevice(AudioObjectID deviceID)
 {
 	switch (deviceID)
 	{
@@ -152,8 +160,9 @@ const char* PWUIDForDevice(AudioObjectID deviceID)
 		case kPWSystemOutputObject: return "PipeWire:SystemOutput";
 		default: break;
 	}
+	std::lock_guard<std::mutex> lock(g_mutex);
 	const auto* device = findByID(deviceID);
-	return device ? device->uid.c_str() : nullptr;
+	return device ? device->uid : std::string();
 }
 
 AudioObjectID PWDeviceForUID(const char* uid)
@@ -166,6 +175,7 @@ AudioObjectID PWDeviceForUID(const char* uid)
 		return PWDefaultInputDevice();
 	if (!std::strcmp(uid, "PipeWire:SystemOutput"))
 		return PWSystemOutputDevice();
+	std::lock_guard<std::mutex> lock(g_mutex);
 	for (const auto& device : g_devices)
 	{
 		if (device.uid == uid)
@@ -176,11 +186,13 @@ AudioObjectID PWDeviceForUID(const char* uid)
 
 AudioObjectID PWDefaultOutputDevice()
 {
+	std::lock_guard<std::mutex> lock(g_mutex);
 	return defaultNode(false, kPWDefaultOutputObject);
 }
 
 AudioObjectID PWDefaultInputDevice()
 {
+	std::lock_guard<std::mutex> lock(g_mutex);
 	return defaultNode(true, kPWDefaultInputObject);
 }
 

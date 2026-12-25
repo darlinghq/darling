@@ -7,10 +7,10 @@
 # not built.
 #
 # The backends are off by default: they are experimental. The audio backend
-# takes over from the PulseAudio one whenever a PipeWire server is reachable,
-# but reads the server's sinks, sources and defaults only once per process, so
-# devices that come and go are not seen. The camera and screen-capture backends
-# have not been tested against real devices.
+# takes over from the PulseAudio one when a PipeWire server with audio devices
+# (or no PulseAudio server) is reachable. It cannot change the server's default
+# device. The camera and screen-capture backends have not been tested against
+# real devices.
 # PulseAudio (which PipeWire servers also offer through pipewire-pulse) stays
 # the audio backend. Pass -DENABLE_PIPEWIRE=ON to build them anyway.
 
@@ -41,7 +41,7 @@ if (ENABLE_PIPEWIRE)
 	if (PIPEWIRE_INCLUDE_DIR AND PIPEWIRE_ELF_LIBRARY)
 		set(HAVE_PIPEWIRE 1)
 		wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
-		message(WARNING "PipeWire backends: enabled (${PIPEWIRE_ELF_LIBRARY}). They are experimental; the audio backend does not follow device changes.")
+		message(WARNING "PipeWire backends: enabled (${PIPEWIRE_ELF_LIBRARY}). They are experimental. An existing build directory keeps this setting; -DENABLE_PIPEWIRE=OFF turns it off.")
 	else ()
 		message(STATUS "PipeWire backend: disabled (development files not found)")
 	endif ()
