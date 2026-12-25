@@ -37,6 +37,10 @@ jobs:
     # arm64 slices) and the amd64 darling-core-native.
     name: Build DEBs
     runs-on: ubuntu-latest
+    # actions: write is for deleting the superseded ccaches
+    permissions:
+      contents: read
+      actions: write
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -90,15 +94,16 @@ jobs:
     # file a current timestamp, which would otherwise make ccache refuse to
     # cache the results. max_size has to hold a whole build's objects: when the
     # cache is smaller, ccache evicts entries while it writes new ones, and the
-    # later part of every build misses. This is only a cap: now that WebKit is
-    # built elsewhere the objects come to a couple of gigabytes, well under the
-    # 10GB the repository's Actions cache quota allows, so nothing prunes the
-    # previous entry -- GitHub evicts what has gone a week untouched by itself.
+    # later part of every build misses. 5G holds a full DEB build (the shared
+    # action proof hit 99.99% inside 5G) and keeps the deb cache from filling
+    # the 10GB Actions cache quota even after failed builds where the post-build
+    # trim step does not run. The steps after the build keep only one copy: the
+    # WebKit job's weekly cache needs the rest of the quota.
     - name: Configure ccache
       run: |
         sudo tee /etc/ccache.conf > /dev/null <<EOF
         cache_dir = ${HOME}/.ccache
-        max_size = 10G
+        max_size = 5G
         compiler_check = content
         sloppiness = time_macros,include_file_mtime,include_file_ctime
         EOF
@@ -112,19 +117,36 @@ jobs:
           ccache-deb-amd64-${{ github.event.repository.default_branch }}-
 
     # A GitHub-hosted job is killed at 6h, and the kill leaves no time to
-    # upload a 10G cache: the objects built in those 6h are lost and the next
-    # run starts cold all over again. Stop the build ourselves with time to
-    # spare instead, so every attempt banks what it compiled and a re-run picks
-    # up where this one left off.
+    # upload the cache: the objects built in those 6h are lost and the next run
+    # starts cold all over again. Stop the build ourselves with time to spare
+    # instead, so every attempt banks what it compiled and a re-run picks up
+    # where this one left off. timeout stops the whole build; timeout-minutes,
+    # here only as a backstop, leaves the compilers running, and the save then
+    # fails because the cache changes while tar reads it.
     - name: Build DEBs
-      timeout-minutes: 320
+      timeout-minutes: 330
       run: |
+        ccache --cleanup
         ccache --zero-stats
-        ./tools/debian/make-deb
+        date +%s > "$RUNNER_TEMP/build-start"
+        timeout -k 60s 320m ./tools/debian/make-deb || {
+          status=$?
+          for _ in $(seq 1 120); do
+            pgrep -x 'ccache|clang.*|gcc|g\+\+|cc1|cc1plus' > /dev/null || break
+            sleep 1
+          done
+          exit $status
+        }
 
     - name: ccache statistics
       if: always()
       run: ccache --show-stats --verbose
+
+    # Objects of older builds pile up in the cache otherwise. Only after a complete
+    # build: a failed one has not touched everything it needs.
+    - name: Drop the ccache entries this build did not use
+      if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      run: ccache --evict-older-than "$(( $(date +%s) - $(cat "$RUNNER_TEMP/build-start") ))s"
 
     # Only pushes to the default branch save a cache; every other run restores
     # the default branch's. The repository's cache storage is limited, and a
@@ -137,6 +159,21 @@ jobs:
       with:
         path: ~/.ccache
         key: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    # A failed save is only a warning, so the older caches go once the new one is there.
+    # Failing to delete one costs quota, not the build.
+    - name: Delete the superseded ccaches
+      continue-on-error: true
+      if: always() && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PREFIX: ccache-deb-amd64-${{ github.ref_name }}-
+        NEW: ccache-deb-amd64-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      run: |
+        gh cache list --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json id,key > caches.json
+        if jq -e 'any(.[]; .key == env.NEW)' caches.json; then
+          jq -r '.[] | select(.key != env.NEW) | .id' caches.json | xargs -r -n 1 gh cache delete
+        fi
 
     - name: Move DEBs
       run: |
