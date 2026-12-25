@@ -86,7 +86,7 @@ if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	target_link_libraries(carboncore_text_date_test CarbonCore)
 endif()
 
-# The parameter block of component requests, on every Intel slice that is built
+# The parameter block of component requests and calls from several threads, on every Intel slice that is built
 if (ENABLE_TESTS)
 	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 		"Command list used to execute Darwin regression programs")
@@ -94,12 +94,14 @@ if (ENABLE_TESTS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
 		endif ()
-		set(component_test carboncore_component_parameters_${arch})
-		add_darling_executable(${component_test} ARCHS ${arch} SOURCES
-			${CMAKE_SOURCE_DIR}/tests/src/carboncore_component_parameters.c)
-		target_link_libraries(${component_test} CarbonCore)
-		add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
-		set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		foreach (test IN ITEMS carboncore_component_parameters carboncore_component_parallel_calls)
+			set(component_test ${test}_${arch})
+			add_darling_executable(${component_test} ARCHS ${arch} SOURCES
+				${CMAKE_SOURCE_DIR}/tests/src/${test}.c)
+			target_link_libraries(${component_test} CarbonCore)
+			add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
+			set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		endforeach ()
 	endforeach ()
 endif ()
 
