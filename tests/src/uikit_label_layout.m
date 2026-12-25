@@ -112,6 +112,38 @@ int main(void)
         [container addSubview:button];
         [button layoutIfNeeded];
         CHECK(button.titleLabel.font.pointSize == 13);
+
+        /* Buttons in a centred stack keep their title on one line, also when it
+         * is set after a layout. */
+        UIButtonConfiguration *configuration = [UIButtonConfiguration filledButtonConfiguration];
+        NSArray *buttons = @[ [UIButton buttonWithType:UIButtonTypeSystem], [UIButton buttonWithType:UIButtonTypeCustom],
+            [UIButton buttonWithConfiguration:configuration primaryAction:nil],
+            [UIButton buttonWithType:UIButtonTypeSystem], [UIButton buttonWithConfiguration:configuration primaryAction:nil] ];
+        [buttons[4] titleLabel].numberOfLines = 2;
+        for (int i = 0; i < 3; i++)
+            [buttons[i] setTitle:@"Continue" forState:UIControlStateNormal];
+        UIStackView *column = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+        column.axis = UILayoutConstraintAxisVertical;
+        column.alignment = UIStackViewAlignmentCenter;
+        column.translatesAutoresizingMaskIntoConstraints = NO;
+        [container addSubview:column];
+        [NSLayoutConstraint activateConstraints:@[
+            [column.topAnchor constraintEqualToAnchor:container.topAnchor],
+            [column.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+            [column.widthAnchor constraintEqualToConstant:300],
+        ]];
+        [container layoutIfNeeded];
+        for (int i = 3; i < 5; i++)
+            [buttons[i] setTitle:@"Continue" forState:UIControlStateNormal];
+        [container setNeedsLayout];
+        [container layoutIfNeeded];
+        for (UIButton *one in buttons) {
+            [one layoutIfNeeded];
+            CHECK(one.titleLabel.bounds.size.width > 0);
+            CHECK(one.titleLabel.bounds.size.width + 1 >= [one.titleLabel sizeThatFits:CGSizeMake(1000, 1000)].width);
+            CHECK(one.titleLabel.bounds.size.height < 2 * one.titleLabel.font.lineHeight);
+            CHECK(one.bounds.size.width >= one.titleLabel.bounds.size.width);
+        }
     }
     puts("PASS");
     return 0;

@@ -321,7 +321,10 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 
 - (BOOL)_needsDoubleUpdateConstraintsPass
 {
-	return _numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && [_text length] != 0;
+	/* A label placed by its frame, as a button's title is, is measured by its
+	 * owner; a width left from that frame must not wrap it. */
+	return _numberOfLines != 1 && _preferredMaxLayoutWidth <= 0 && [_text length] != 0
+	        && ![self translatesAutoresizingMaskIntoConstraints];
 }
 
 - (void)_prepareForFirstIntrinsicContentSizeCalculation

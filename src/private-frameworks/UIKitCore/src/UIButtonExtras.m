@@ -146,6 +146,9 @@ static void updateConfigured(UIButton *button, UIButtonConfiguration *configurat
 
 	NSString *title = [configuration title];
 	NSAttributedString *attributed = [configuration attributedTitle];
+	/* A title set on the button shows when the configuration has none. */
+	if (title == nil && attributed == nil)
+		title = [button currentTitle];
 	if (title != nil || attributed != nil || [button _existingTitleLabel] != nil) {
 		UILabel *label = [button titleLabel];
 		applyText(label, title, attributed, [configuration titleTextAttributesTransformer], titleFont, foreground);
