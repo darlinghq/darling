@@ -846,7 +846,9 @@ static void testBiquadAndBiquadm(void)
 	const double two[10] = { 0.25, 0.5, 0.25, -0.6, 0.2, 0.25, 0.5, 0.25, -0.6, 0.2 };
 	const double changed[10] = { 0.25, 0.5, 0.25, -0.6, 0.2, 0.7, -0.3, 0.1, 0.4, 0.3 };
 	vDSP_biquad_Setup inUse = vDSP_biquad_CreateSetup(two, 2), fresh = vDSP_biquad_CreateSetup(changed, 2);
-	float delayUsed[6] = { 0 }, delayFresh[6], outUsed[37], outFresh[37];
+	float delayUsed[6] = { 0 }, delayFresh[6];
+	/* The alignment of the output decides which samples are computed four at a time, which changes the last bits. */
+	float outUsed[37] __attribute__((aligned(16))), outFresh[37] __attribute__((aligned(16)));
 	vDSP_biquad(inUse, delayUsed, x, 1, outUsed, 1, 17);
 	memcpy(delayFresh, delayUsed, sizeof(delayFresh));
 	vDSP_biquad_SetCoefficientsDouble(inUse, changed + 5, 1, 1);
