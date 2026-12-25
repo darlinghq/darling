@@ -77,8 +77,24 @@ enum {
 	WKR_SCRIPT_REMOVE_KEY = 6,    // name: key
 	WKR_SCRIPT_GET_INDEX = 7,     // index
 	WKR_SCRIPT_SET_INDEX = 8,     // index, one value
-	WKR_SCRIPT_DESCRIBE = 9       // stringRepresentation
+	WKR_SCRIPT_DESCRIBE = 9,      // stringRepresentation
+	WKR_SCRIPT_DOM_INVOKE = 10,   // name: selector, values: arguments; a method of a DOM object
+	WKR_SCRIPT_FRAME_WINDOW = 11, // index: frame ID; the window object of the frame (target 0)
+	WKR_SCRIPT_FRAME_DOCUMENT = 12, // index: frame ID; the DOMDocument of the frame (target 0)
+	WKR_SCRIPT_VIEW_INVOKE = 13   // as WKR_SCRIPT_DOM_INVOKE, a selection method of the view (target 0)
 };
+
+// The keys of the DICTIONARY that stands for a value or result of WKR_SCRIPT_*_INVOKE which has no
+// form of its own, a DOM object having no dictionaries. NSRect is an ARRAY of x, y, width, height.
+#define WKR_DOM_URL @"url"             // STRING
+#define WKR_DOM_COLOR @"color"         // ARRAY of red, green, blue, alpha
+#define WKR_DOM_RECTS @"rects"         // ARRAY of rectangles
+#define WKR_DOM_FRAME @"frame"         // ARRAY of frame ID, parent's ID, name
+#define WKR_DOM_IMAGE @"image"         // STRING, a character 0 to 255 for each byte of TIFF data
+#define WKR_DOM_ARCHIVE @"archive"     // the same of web archive data
+#define WKR_DOM_EXCEPTION @"exception" // STRING, the name of the exception the method raised
+#define WKR_DOM_REASON @"reason"       // STRING, its reason
+#define WKR_DOM_CODE @"code"           // NUMBER, its code, the value for its name in the userInfo
 
 // WKR_MSG_SCRIPT_CLIENT_CALL operation
 enum {
@@ -89,7 +105,8 @@ enum {
 	WKR_CLIENT_SET_UNDEFINED_KEY = 5,
 	WKR_CLIENT_INVOKE_UNDEFINED = 6,  // invokeUndefinedMethodFromWebScript:withArguments:
 	WKR_CLIENT_INVOKE_DEFAULT = 7,    // invokeDefaultMethodWithArguments:
-	WKR_CLIENT_DESCRIBE = 8
+	WKR_CLIENT_DESCRIBE = 8,
+	WKR_CLIENT_DOM_CALLBACK = 9       // name: handleEvent:, acceptNode: or lookupNamespaceURI:, one argument
 };
 
 typedef struct WKRValue {

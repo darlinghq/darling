@@ -4,7 +4,7 @@
 # Builds the libc tests of the ppc slice for 32-bit PowerPC, linked with the installed libSystem: signal.c (the
 # disposition of signals), long_double.c (the conversions of long double, which is a pair of doubles),
 # pthread_signals.c (mutexes, condition variables and thread-specific data, with an argument under a fast interval timer),
-# legacy_math.c (__inf of the math library), string.c (memmove, memcpy, memset, bzero and memset_pattern4/8/16 at every
+# legacy_math.c (__inf of the math library), string.c (memmove, memcpy, memcmp, memset, bzero and memset_pattern4/8/16 at every
 # alignment, length and overlap) and time.c (mach_absolute_time, its unit and the other clocks).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]

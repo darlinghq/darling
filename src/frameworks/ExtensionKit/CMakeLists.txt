@@ -43,7 +43,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             -import-underlying-module -enable-library-evolution -module-link-name ExtensionKit)
     target_sources(ExtensionKit PRIVATE ${ExtensionKit_OBJECT})
     set_property(TARGET ExtensionKit APPEND_STRING PROPERTY LINK_FLAGS
-        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
     target_link_libraries(ExtensionKit PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftExtensionFoundation)
     add_dependencies(ExtensionKit swiftFoundation swiftExtensionFoundation)
 endif()

@@ -238,7 +238,8 @@ int main(int argc, char **argv)
 		// the classic launcher's list of the programs it started: the test adds two programs of its own
 		CFPreferencesAppSynchronize((__bridge CFStringRef)kClassic);
 		id knownBefore = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), (__bridge CFStringRef)kClassic));
-		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa" ])
+		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa",
+		                          @"ClassicRememberedDepth.TSTa", @"ClassicRememberedDepth.TSTb" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, key ], NULL);
 		NSMutableDictionary *known = [NSMutableDictionary dictionaryWithDictionary:[knownBefore isKindOfClass:[NSDictionary class]] ? knownBefore : @{}];
 		known[@"TSTb"] = @"Second Test Program";
@@ -417,6 +418,18 @@ int main(int argc, char **argv)
 		      "640 x 480 for one program writes ClassicScreenSize.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") UTF8String]);
 		ChooseItem(firstSize, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
+		// the depth that a program switched to itself: shown, and forgotten with the button
+		NSTextField *remembered = (NSTextField *)Control(@"ClassicRememberedDepth.TSTa", 0);
+		NSButton *forget = (NSButton *)Control(@"ClassicRememberedDepth.TSTa forget", 0);
+		CHECK([[remembered stringValue] isEqualToString:@"None"] && forget != nil && ![forget isEnabled], "no remembered depth: None, nothing to forget");
+		Run(@"/usr/bin/defaults", @[ @"write", kClassic, @"ClassicRememberedDepth.TSTa", @"-string", @"8" ], NULL);
+		Run(@"/usr/bin/defaults", @[ @"write", kClassic, @"ClassicRememberedDepth.TSTb", @"-string", @"16" ], NULL);
+		[gPane willSelect];
+		CHECK([[remembered stringValue] isEqualToString:@"256 colours"] && [forget isEnabled] && [first indexOfSelectedItem] == 0,
+		      "a remembered depth of 8 shows as 256 colours, and the program's own setting stays unset: %s", [[remembered stringValue] UTF8String]);
+		Click(forget);
+		CHECK(DefaultsRead(kClassic, @"ClassicRememberedDepth.TSTa") == nil && [DefaultsRead(kClassic, @"ClassicRememberedDepth.TSTb") isEqualToString:@"16"]
+		      && [[remembered stringValue] isEqualToString:@"None"] && ![forget isEnabled], "Forget removes the remembered depth of that program only");
 		if (argc > 1) {
 			ChooseItem(first, 5);
 			ChooseItem(firstSize, 3);
@@ -424,6 +437,7 @@ int main(int argc, char **argv)
 			ChooseItem(first, 0);
 			ChooseItem(firstSize, 0);
 		}
+		Run(@"/usr/bin/defaults", @[ @"delete", kClassic, @"ClassicRememberedDepth.TSTb" ], NULL);
 		if ([knownBefore isKindOfClass:[NSDictionary class]]) {
 			WriteDictionary(kClassic, @"ClassicKnownPrograms", knownBefore);
 		} else {

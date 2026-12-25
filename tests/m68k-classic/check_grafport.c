@@ -440,6 +440,8 @@ static struct classic_glue_env stale_env;
 #define DEVICE_PM_AT 0x35000u
 #define DEVICE_PIXELS_AT 0x36000u
 #define DEVICE_CTAB 0x35100u
+#define OWN_PM_AT 0x35200u          /* a pixel map of the program and its handle */
+#define OWN_PM_HANDLE 0x35300u
 #define PM_PMTABLE 42u
 static int device_set;
 static uint32_t given_pm_guest;
@@ -861,7 +863,29 @@ int main(void)
 		pm_data = pm ? classic_get32(gm(pm)) : 0;
 		CHECK("the record's portPixMap shows the device's map", pm_data != 0 && classic_get16(gm(pm_data + CLASSIC_PM_PIXELSIZE)) == 8
 			&& classic_get32(gm(pm_data + PM_PMTABLE)) == DEVICE_CTAB);
+		/* SetPortPix (Imaging With QuickDraw): the handle goes into portPixMap, and the port draws into its map */
+		memcpy(gm(OWN_PM_AT), dpm, CLASSIC_PIXMAP_SIZE);
+		classic_put32(gm(OWN_PM_AT), DEVICE_PIXELS_AT + 0x100u);
+		classic_put32(gm(OWN_PM_HANDLE), OWN_PM_AT);
+		given_pm_calls = 0;
+		call_ptr(0xAA06, OWN_PM_HANDLE);  /* SetPortPix */
+		CHECK("SetPortPix puts the handle into the portPixMap of the current CGrafPort",
+			classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE);
+		CHECK("SetPortPix gives the port the pixel map", given_pm_calls == 1 && classic_get32(gm(given_pm_guest)) == DEVICE_PIXELS_AT + 0x100u);
+		classic_put32(gm(OWN_PM_AT), 0);
+		classic_put32(gm(OWN_PM_HANDLE + 4u), OWN_PM_AT);
+		call_ptr(0xAA06, OWN_PM_HANDLE + 4u);  /* a map without pixels yet, as NewPixMap makes it */
+		CHECK("a map without a base address goes into the record and changes no drawing", given_pm_calls == 1
+			&& classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE + 4u);
+		call_ptr(0xAA06, 0);
+		CHECK("SetPortPix(NULL) changes nothing", classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP)) == OWN_PM_HANDLE + 4u);
 		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+		call_ptr(0xA86F, MY_PORT);  /* OpenPort */
+		out = classic_get32(gm(MY_PORT + 2u));
+		classic_put32(gm(OWN_PM_AT), DEVICE_PIXELS_AT);
+		call_ptr(0xAA06, OWN_PM_HANDLE);
+		CHECK("SetPortPix leaves a GrafPort alone", given_pm_calls == 1 && classic_get32(gm(MY_PORT + 2u)) == out);
+		call_ptr(0xA87D, MY_PORT);  /* ClosePort */
 		device_set = 0;
 	}
 

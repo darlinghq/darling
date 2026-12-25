@@ -26,15 +26,27 @@
 #import <WebKit/WebView.h>
 #import <WebKit/WebFrame.h>
 #import <WebKit/WebScriptObject.h>
+#import <WebKit/DOMCore.h>
 #include "WKRChannel.h"
 #include "WKRValue.h"
-
-@class DOMDocument;
 
 @interface WebView (WKRScript)
 - (NSString *)stringByEvaluatingJavaScriptFromString:(NSString *)script;
 - (WebScriptObject *)windowScriptObject;
 - (DOMDocument *)mainFrameDocument;
+// The selection and its editing (WebView.h of macOS)
+- (DOMRange *)selectedDOMRange;
+- (NSSelectionAffinity)selectionAffinity;
+- (void)setSelectedDOMRange:(DOMRange *)range affinity:(NSSelectionAffinity)affinity;
+- (DOMCSSStyleDeclaration *)computedStyleForElement:(DOMElement *)element pseudoElement:(NSString *)pseudoElement;
+- (DOMCSSStyleDeclaration *)styleDeclarationWithText:(NSString *)text;
+- (DOMCSSStyleDeclaration *)typingStyle;
+- (void)setTypingStyle:(DOMCSSStyleDeclaration *)style;
+- (void)applyStyle:(DOMCSSStyleDeclaration *)style;
+- (void)replaceSelectionWithNode:(DOMNode *)node;
+- (void)replaceSelectionWithText:(NSString *)text;
+- (void)replaceSelectionWithMarkupString:(NSString *)markupString;
+- (void)deleteSelection;
 @end
 
 @interface WebFrame (WKRScript)
@@ -54,15 +66,12 @@
 // What the proxy of a runner object asks of it. The result is converted as WebScriptObject's
 // methods document (null is nil, undefined is WebUndefined); nil too if the runner is gone.
 id WKRScriptRequest(WebScriptObject *object, uint32_t operation, NSString *name, uint32_t index, NSArray *values);
+// The frame of a WKR_DOM_FRAME array in the view the object belongs to.
+WebFrame *WKRScriptFrame(WebScriptObject *object, NSArray *frame);
 // Gives the references of a dealloc'ed proxy back.
 void WKRScriptProxyWasReleased(WebScriptObject *object, WebScriptObjectPrivate *state);
 // The exception the client method being called by a script raises (+throwException:).
 BOOL WKRScriptSetException(NSString *description);
-
-// For the DOM classes: get, set and call, with null and undefined both nil.
-id WKRDOMGet(WebScriptObject *object, NSString *key);
-void WKRDOMSet(WebScriptObject *object, NSString *key, id value);
-id WKRDOMCall(WebScriptObject *object, NSString *method, NSArray *arguments);
 
 // Called by the client: a script message addressed to a view (NO if it is not one), and the view
 // having gone away (destroyed, or the runner died).

@@ -94,6 +94,10 @@ struct cfm_host {
 	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
 	   success. May be NULL in a host that has no Window Manager. */
 	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
+	/* Has the Event Manager call observer on the main thread each time the program asks it for events, the mouse, the button or the keys, with
+	   the global position of the mouse, vertical and horizontal. A nonzero result asks for the cursor to be moved to the position that the
+	   observer put there. With NULL the observer only says whether it would ask for that. Nonzero on success. May be NULL. */
+	int (*observe_mouse)(void *ctx, int (*observer)(int16_t mouse[2]));
 	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
 	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
 	void (*place_low)(void *ctx);
@@ -123,6 +127,10 @@ struct cfm_host {
 	   program that loads PowerPC code (Classic/classic_run.c) routes it to its own engine, where its low memory, A5 world and traps are. ops
 	   stays valid until it is routed back. May be NULL in a host that has no Mixed Mode for its PowerPC code. */
 	void (*route_mixed_mode_68k)(const struct cfm_mm68k_ops *ops);
+	/* The guest address of a routine of the program's own that takes the place of the routine of InterfaceLib called name for PowerPC code, before
+	   the bridge routines and the images are asked. Nonzero if there is one: the Memory Manager of a classic 68k program that loads PowerPC code
+	   works on the program's zone (Classic/classic_ppcmem.h). May be NULL. */
+	int (*program_routine)(void *ctx, const char *name, uint32_t *address);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
