@@ -19,8 +19,8 @@
 */
 
 // CMTag, CMTagCollection and CMTaggedBufferGroup, as https://developer.apple.com/documentation/coremedia documents
-// them, with the values, texts and data of a probe on macOS 15.8.3 that calls exported functions. Prints PASS when
-// everything holds; the exit code is the number of failed checks.
+// them, with the values, texts and data of probes on macOS 15.8.3 and 26.7.3 that call public functions. Prints
+// PASS when everything holds; the exit code is the number of failed checks.
 
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
@@ -65,6 +65,20 @@ static void testMeasuredTags(void)
 		CHECK(constants[i].tag.category == constants[i].category && constants[i].tag.dataType == constants[i].dataType);
 		CHECK(constants[i].tag.value == constants[i].value);
 	}
+	const struct { int64_t got, wanted; } numbers[] = {
+		{ kCMTagCategory_Undefined, 0 }, { kCMTagCategory_TrackID, 'trak' }, { kCMTagCategory_ChannelID, 'vchn' },
+		{ kCMTagCategory_VideoLayerID, 'vlay' }, { kCMTagCategory_PixelFormat, 'pixf' },
+		{ kCMProjectionType_ParametricImmersive, 'prim' }, { kCMStereoViewInterpretation_Default, 0 },
+		{ kCMStereoViewInterpretation_AdditionalViews, 2 }, { kCMTagError_ParamErr, -15730 },
+		{ kCMTagError_AllocationFailed, -15731 }, { kCMTagCollectionError_AllocationFailed, -15741 },
+		{ kCMTagCollectionError_InternalError, -15742 }, { kCMTagCollectionError_InvalidTag, -15743 },
+		{ kCMTagCollectionError_InvalidTagCollectionData, -15745 },
+		{ kCMTagCollectionError_InvalidTagCollectionDataVersion, -15747 },
+		{ kCMTagCollectionError_NotYetImplemented, -15749 }, { kCMTaggedBufferGroupError_AllocationFailed, -15781 },
+		{ kCMTaggedBufferGroupError_InternalError, -15782 },
+	};
+	for (size_t i = 0; i < sizeof(numbers) / sizeof(*numbers); i++)
+		CHECK(numbers[i].got == numbers[i].wanted);
 	CHECK(CFEqual(kCMTagCategoryKey, CFSTR("category")) && CFEqual(kCMTagDataTypeKey, CFSTR("flags")));
 	CHECK(CFEqual(kCMTagValueKey, CFSTR("value")) && CFEqual(kCMTagCollectionTagsArrayKey, CFSTR("tags")));
 	CHECK(CFEqual(kCVImageBufferHorizontalDisparityAdjustmentKey, CFSTR("HorizontalDisparityAdjustment")));

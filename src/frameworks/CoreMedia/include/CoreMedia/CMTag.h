@@ -29,13 +29,13 @@
 CF_IMPLICIT_BRIDGING_ENABLED
 
 typedef CF_ENUM(FourCharCode, CMTagCategory) {
-	kCMTagCategory_Undefined = 0, // GUESS
+	kCMTagCategory_Undefined = 0,
 	kCMTagCategory_MediaType = 'mdia',
 	kCMTagCategory_MediaSubType = 'msub',
-	kCMTagCategory_TrackID = 'trak', // GUESS
-	kCMTagCategory_ChannelID = 'chnl', // GUESS
-	kCMTagCategory_VideoLayerID = 'vlay', // GUESS
-	kCMTagCategory_PixelFormat = 'pixf', // GUESS
+	kCMTagCategory_TrackID = 'trak',
+	kCMTagCategory_ChannelID = 'vchn',
+	kCMTagCategory_VideoLayerID = 'vlay',
+	kCMTagCategory_PixelFormat = 'pixf',
 	kCMTagCategory_PackingType = 'pack',
 	kCMTagCategory_ProjectionType = 'proj',
 	kCMTagCategory_StereoView = 'eyes',
@@ -59,8 +59,8 @@ typedef struct CMTag {
 } CMTag;
 
 typedef CF_ENUM(OSStatus, CMTagError) {
-	kCMTagError_ParamErr = -15730, // GUESS
-	kCMTagError_AllocationFailed = -15731, // GUESS
+	kCMTagError_ParamErr = -15730,
+	kCMTagError_AllocationFailed = -15731,
 };
 
 typedef CF_ENUM(uint64_t, CMPackingType) {
@@ -74,7 +74,7 @@ typedef CF_ENUM(uint64_t, CMProjectionType) {
 	kCMProjectionType_Equirectangular = 'equi',
 	kCMProjectionType_HalfEquirectangular = 'hequ',
 	kCMProjectionType_Fisheye = 'fish',
-	kCMProjectionType_ParametricImmersive = 'prim', // GUESS
+	kCMProjectionType_ParametricImmersive = 'prim',
 };
 
 typedef CF_OPTIONS(uint64_t, CMStereoViewComponents) {
@@ -84,9 +84,9 @@ typedef CF_OPTIONS(uint64_t, CMStereoViewComponents) {
 };
 
 typedef CF_OPTIONS(uint64_t, CMStereoViewInterpretationOptions) {
-	kCMStereoViewInterpretation_Default = 0, // GUESS
+	kCMStereoViewInterpretation_Default = 0,
 	kCMStereoViewInterpretation_StereoOrderReversed = 1 << 0,
-	kCMStereoViewInterpretation_AdditionalViews = 1 << 1, // GUESS
+	kCMStereoViewInterpretation_AdditionalViews = 1 << 1,
 };
 
 CM_EXPORT const CMTag kCMTagInvalid API_AVAILABLE(macos(14.0));
@@ -99,7 +99,7 @@ CM_EXPORT const CMTag kCMTagPackingTypeSideBySide API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagPackingTypeOverUnder API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeRectangular API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeEquirectangular API_AVAILABLE(macos(14.0));
-CM_EXPORT const CMTag kCMTagProjectionTypeHalfEquirectangular API_AVAILABLE(macos(14.0));
+CM_EXPORT const CMTag kCMTagProjectionTypeHalfEquirectangular API_AVAILABLE(macos(15.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeFisheye API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagStereoInterpretationOrderReversed API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagStereoLeftAndRightEye API_AVAILABLE(macos(14.0));

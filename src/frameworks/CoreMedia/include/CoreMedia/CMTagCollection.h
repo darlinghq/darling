@@ -32,15 +32,15 @@ typedef Boolean (*CMTagCollectionTagFilterFunction)(CMTag tag, void *context);
 
 typedef CF_ENUM(OSStatus, CMTagCollectionError) {
 	kCMTagCollectionError_ParamErr = -15740,
-	kCMTagCollectionError_AllocationFailed = -15741, // GUESS
-	kCMTagCollectionError_InternalError = -15742, // GUESS
-	kCMTagCollectionError_InvalidTag = -15743, // GUESS
+	kCMTagCollectionError_AllocationFailed = -15741,
+	kCMTagCollectionError_InternalError = -15742,
+	kCMTagCollectionError_InvalidTag = -15743,
 	kCMTagCollectionError_InvalidTagCollectionDictionary = -15744,
-	kCMTagCollectionError_InvalidTagCollectionData = -15745, // GUESS
+	kCMTagCollectionError_InvalidTagCollectionData = -15745,
 	kCMTagCollectionError_TagNotFound = -15746,
-	kCMTagCollectionError_InvalidTagCollectionDataVersion = -15747, // GUESS
+	kCMTagCollectionError_InvalidTagCollectionDataVersion = -15747,
 	kCMTagCollectionError_ExhaustedBufferSize = -15748,
-	kCMTagCollectionError_NotYetImplemented = -15749, // GUESS
+	kCMTagCollectionError_NotYetImplemented = -15749,
 };
 
 CM_EXPORT CFTypeID CMTagCollectionGetTypeID(void) API_AVAILABLE(macos(14.0));

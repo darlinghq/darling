@@ -32,8 +32,8 @@ typedef FourCharCode CMTaggedBufferGroupFormatType;
 
 typedef CF_ENUM(OSStatus, CMTaggedBufferGroupError) {
 	kCMTaggedBufferGroupError_ParamErr = -15780,
-	kCMTaggedBufferGroupError_AllocationFailed = -15781, // GUESS
-	kCMTaggedBufferGroupError_InternalError = -15782, // GUESS
+	kCMTaggedBufferGroupError_AllocationFailed = -15781,
+	kCMTaggedBufferGroupError_InternalError = -15782,
 };
 
 CM_EXPORT CFTypeID CMTaggedBufferGroupGetTypeID(void) API_AVAILABLE(macos(14.0));
