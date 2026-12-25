@@ -1014,6 +1014,78 @@ OSErr PBCloseForkSync(FSForkIOParam *paramBlock)
 	return paramBlock->ioResult = FSCloseFork(paramBlock->forkRefNum);
 }
 
+// The size, the position, flushing and allocating, as the FS calls of the same name do them (File Manager Reference): the size and
+// the position are in positionOffset, the amount allocated in allocationAmount
+OSErr PBGetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkSize(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkSize(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBGetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkPosition(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkPosition(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBFlushForkSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSFlushFork(paramBlock->forkRefNum);
+}
+
+OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
+{
+	UInt64 actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSAllocateFork(paramBlock->forkRefNum, paramBlock->allocationFlags, paramBlock->positionMode, paramBlock->positionOffset,
+		paramBlock->allocationAmount, &actual);
+	paramBlock->allocationAmount = actual;
+	return paramBlock->ioResult = err;
+}
+
+// The Async forms do the work before they return (the File Manager's Async calls here complete at once) and run the completion
+// routine with the parameter block
+#define FORK_ASYNC(name) \
+	void name##Async(FSForkIOParam *paramBlock) \
+	{ \
+		if (!paramBlock) \
+			return; \
+		name##Sync(paramBlock); \
+		if (paramBlock->ioCompletion) \
+			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+	}
+FORK_ASYNC(PBOpenFork)
+FORK_ASYNC(PBReadFork)
+FORK_ASYNC(PBWriteFork)
+FORK_ASYNC(PBIterateForks)
+FORK_ASYNC(PBCloseFork)
+FORK_ASYNC(PBGetForkSize)
+FORK_ASYNC(PBSetForkSize)
+FORK_ASYNC(PBGetForkPosition)
+FORK_ASYNC(PBSetForkPosition)
+FORK_ASYNC(PBFlushFork)
+FORK_ASYNC(PBAllocateFork)
+#undef FORK_ASYNC
+
 OSErr PBGetCatalogInfoSync(FSRefParam *paramBlock)
 {
 	if (!paramBlock)
@@ -2564,11 +2636,16 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	else
 	{
 		path = dir;
-		if (nameLength > 0)
+		if (nameLength > 0 && utf8Name)
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
 			path += leafName;
+		}
+		else if (nameLength > 0)
+		{
+			// names are compared without regard to case (fsChildPath)
+			path = fsChildPath(dir, hfsNameToUTF8(fileName + 1, nameLength));
 		}
 	}
 	while (path.size() > 1 && path.back() == '/')
