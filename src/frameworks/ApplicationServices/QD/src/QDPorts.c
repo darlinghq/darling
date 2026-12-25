@@ -69,6 +69,9 @@ static Boolean mapScreenLayout(struct QDPort *p, size_t rowBytes, size_t length)
 // its image reaches the next block of its heap, not a port or a device. Temporary memory is the same memory here (TempNewHandle), so
 // useTempMem changes nothing. The block does not move (Darling's handles never move, and the record heap's handles are pinned), so the
 // pixels' address stays valid with the pixels unlocked too; LockPixels keeps the lock state for GetPixelsState.
+// When the program's heap has no room for the image it is a record instead, as before this was done (QuickDraw's own records, the
+// regions, pictures and window records that a classic program reads, are in that heap too, which the partition the program asks for
+// did not count on, so a program that filled its partition with worlds on a Mac would not get them here otherwise).
 // The pixels of the worlds that are blocks of handles, which QDPixelsDispose gives back as handles
 struct worldPixels {
 	Ptr pixels;
@@ -86,7 +89,7 @@ Ptr QDWorldPixelsNew(size_t length) {
 		if (h)
 			_RecordDisposeMMHandle(h);
 		free(entry);
-		return NULL;
+		return _RecordNewPtr(length);
 	}
 	entry->pixels = *h;
 	entry->handle = h;

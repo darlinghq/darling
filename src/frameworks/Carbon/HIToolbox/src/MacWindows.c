@@ -73,6 +73,7 @@ extern OSStatus _QDPortInitInStorage(void* storage, size_t size, const Rect* bou
 extern void _QDPortFinishInStorage(CGrafPtr port);
 extern size_t _QDPortStorageSize(void);
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 extern Ptr _QDPortOriginPixels(CGrafPtr port);
 extern void _QDPortUsePixels(CGrafPtr port, PixMapHandle pixels);
 extern Boolean _QDFlushDirtyPorts(void);
@@ -7910,9 +7911,10 @@ void _HIWindowGetWMgrPort(GrafPtr* wPort)
 			// the size of the screen would take that much from the program's heap, which a program of the time has little of.
 			if (_HIClassicScreenOn())
 				SetRect(&bounds, 0, 0, 1, 1);
-			// one bit a pixel, in the program's heap: the pixels of a port outside the classic screen are its own and nothing
-			// shows them (on the classic screen the port is given the screen's, below)
-			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)
+			// one bit a pixel, a world of the system's (the Window Manager port of a Mac draws into the screen and has no pixel image
+			// in the program's heap): the pixels of a port outside the classic screen are its own and nothing shows them (on the
+			// classic screen the port is given the screen's, below)
+			if (_QDNewSystemGWorld(&world, 1, &bounds) != noErr)
 				world = NULL;
 		}
 		if (world)
