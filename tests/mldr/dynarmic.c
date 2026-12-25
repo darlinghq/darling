@@ -1621,6 +1621,30 @@ static void test_aot_translations(void)
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
+// Processes of one program that start together translate different parts of it: the one that saves last does not
+// replace a larger file written meanwhile with a smaller one.
+static void test_cache_keeps_larger_file(const char* directory, const struct darling_emu_arm64_image* image)
+{
+	struct cache_process larger = cache_start(directory, image, image);
+	struct cache_process smaller = cache_start(directory, image, image);
+	CHECK(cache_run(&larger) == CACHE_BLOCKS);
+	// 72 of the blocks: fewer than all, and enough to be saved (two instructions each).
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)(cache_code + 2 * (CACHE_BLOCKS - 72))};
+	CHECK(darling_emu_arm64_run(smaller.cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+	darling_emu_arm64_cache_save(larger.process);
+	const uint64_t size = cache_stats(&larger).saved;
+	CHECK(size > 0);
+	darling_emu_arm64_cache_save(smaller.process);
+	cache_stop(&larger);
+	cache_stop(&smaller);
+	char file[PATH_MAX];
+	bool temporary;
+	CHECK(cache_files(directory, file, sizeof(file), &temporary) == 1 && !temporary);
+	struct stat st;
+	CHECK(stat(file, &st) == 0 && (uint64_t)st.st_size == size);
+	CHECK(unlink(file) == 0);
+}
+
 static void test_persistent_cache(void)
 {
 	// A process whose CPUs have their own translation caches keeps no persistent one.
@@ -1641,6 +1665,7 @@ static void test_persistent_cache(void)
 	};
 	CHECK(darling_emu_arm64_cache_open(private_process, directory, &image) == -1);
 	darling_emu_arm64_destroy_process(private_process);
+	test_cache_keeps_larger_file(directory, &image);
 
 	// Cold: nothing to load; the translations are saved (privately to the user).
 	struct cache_process p = cache_start(directory, &image, &image);

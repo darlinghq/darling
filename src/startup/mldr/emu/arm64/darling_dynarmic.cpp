@@ -27,6 +27,7 @@
 #include <fcntl.h>
 #include <link.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -367,6 +368,9 @@ struct persistent_cache {
 	// The translation cache was emptied (it filled up): a file written now would have fewer translations than the
 	// one it replaces.
 	std::atomic<bool> reset{false};
+	// The file in the directory that this process last read or wrote.
+	dev_t file_device = 0;
+	ino_t file_inode = 0;
 
 	std::atomic<uint64_t> loaded{0};
 	std::atomic<uint64_t> activated{0};
@@ -1072,6 +1076,43 @@ void cache_key(const cache_file_header& header, const std::vector<darling_emu_ar
 	std::memcpy(key + 8, &second, 8);
 }
 
+// Renames temporary over the cache file, unless another process has written a larger one since this process last read
+// or wrote it: the processes of a program translate different parts of it, and the last one to save would otherwise
+// replace the others' translations with fewer. A process that has loaded the larger file may replace it with a smaller
+// one, so a file with stale translations does not stay for ever.
+bool publish_cache_file(persistent_cache& cache, const cache_file_header& header, const std::string& temporary,
+	const std::string& path)
+{
+	// Writers compare and rename one at a time. Not waited for: a save that finds the lock taken is made later.
+	const int directory = open(cache.directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (directory < 0)
+		return false;
+	bool published = false;
+	struct stat ours, theirs;
+	if (flock(directory, LOCK_EX | LOCK_NB) == 0 && stat(temporary.c_str(), &ours) == 0) {
+		bool keep = false;
+		const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+		cache_file_header other;
+		if (fd >= 0 && fstat(fd, &theirs) == 0 && theirs.st_size > ours.st_size &&
+			(theirs.st_dev != cache.file_device || theirs.st_ino != cache.file_inode) &&
+			pread(fd, &other, sizeof(other), 0) == static_cast<ssize_t>(sizeof(other)))
+			keep = std::memcmp(other.magic, header.magic, sizeof(header.magic)) == 0 &&
+				other.abi_version == header.abi_version && other.build_id == header.build_id &&
+				other.config_hash == header.config_hash && same_image(other.main, header.main);
+		if (fd >= 0)
+			close(fd);
+		if (keep) {
+			published = true; // nothing of ours to add until more is translated
+		} else if (rename(temporary.c_str(), path.c_str()) == 0) {
+			cache.file_device = ours.st_dev;
+			cache.file_inode = ours.st_ino;
+			published = true;
+		}
+	}
+	close(directory); // releases the lock
+	return published;
+}
+
 void save_cache(darling_emu_arm64_process& process)
 {
 	auto& cache = *process.cache;
@@ -1127,10 +1168,10 @@ void save_cache(darling_emu_arm64_process& process)
 	const size_t written = ok ? A64::Jit::SaveImageCache(*process.code, file, key, header.build_id, ranges) : 0;
 	ok = written != 0 && std::fflush(file) == 0;
 	ok = std::fclose(file) == 0 && ok;
-	if (!ok || rename(temporary.c_str(), path.c_str()) != 0) {
-		unlink(temporary.c_str());
+	const bool published = ok && publish_cache_file(cache, header, temporary, path);
+	unlink(temporary.c_str()); // gone if it was renamed
+	if (!published)
 		return;
-	}
 	cache.saved_growth = growth;
 	cache.saved = written + sizeof(header) + images.size() * sizeof(images[0]);
 	trim_cache_directory(cache.directory, cache.name);
@@ -1159,6 +1200,9 @@ long darling_emu_arm64_cache_open(darling_emu_arm64_process* process, const char
 	if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() && !(st.st_mode & 022) &&
 		static_cast<uint64_t>(st.st_size) >= sizeof(cache_file_header) &&
 		static_cast<uint64_t>(st.st_size) <= process->code_cache_size + (uint64_t{64} << 20)) {
+		// Loaded or found unusable: either way this process may replace it.
+		cache->file_device = st.st_dev;
+		cache->file_inode = st.st_ino;
 		// Mapped, not read: a file is only ever replaced (renamed over) or removed, never changed in place.
 		const size_t size = static_cast<size_t>(st.st_size);
 		void* const mapping = mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0);
