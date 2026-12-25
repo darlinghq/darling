@@ -104,8 +104,9 @@ def expand_unit(name, u):
 
 def expand_dirs_unit(name, e):
     """A unit of directories added with darling_add_unit(<name> <dir>): its build tree and its install are packed, so
-    that later units import it instead of building it. e: dirs, and deps (the units that its dirs link against)."""
-    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"], "group": e.get("group", "fw"),
+    that later units import it instead of building it. e: dirs, deps (the units that its dirs link against), and
+    extra_paths (sources outside dirs that its dirs compile, which its key covers too)."""
+    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"] + e.get("extra_paths", []), "group": e.get("group", "fw"),
             "arches": e.get("arches", ["x86_64", "arm64", "i386"]),
             "hard": ["sysroot", "toolchain"] + e.get("deps", [])}
 
