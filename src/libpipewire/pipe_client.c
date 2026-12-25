@@ -1302,11 +1302,17 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	props = pw_properties_new(NULL, NULL);
 	if (!props)
 		goto fail;
-	pw_properties_set(props, PW_KEY_NODE_NAME, name);
+	/* The node's name is the program's where there is one: volume controls show it. */
+	pw_properties_set(props, PW_KEY_NODE_NAME, config->application_name ? config->application_name : name);
 	pw_properties_set(props, PW_KEY_MEDIA_NAME, name);
 	pw_properties_set(props, PW_KEY_MEDIA_TYPE, config->media == DARLING_PW_MEDIA_AUDIO ? "Audio" : "Video");
 	pw_properties_set(props, PW_KEY_MEDIA_CATEGORY, config->capture ? "Capture" : "Playback");
-	pw_properties_set(props, PW_KEY_MEDIA_ROLE, config->role ? config->role : (config->capture ? "capture" : "playback"));
+	if (config->role)
+		pw_properties_set(props, PW_KEY_MEDIA_ROLE, config->role);
+	if (config->application_name)
+		pw_properties_set(props, PW_KEY_APP_NAME, config->application_name);
+	if (config->application_id)
+		pw_properties_set(props, PW_KEY_APP_ID, config->application_id);
 	/* ScreenCast v6 streams are selected by object serial rather than by the
 	 * node id returned in the request response. */
 	if (config->target_object && config->target_object[0] != '\0')

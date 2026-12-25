@@ -13,6 +13,7 @@ set(coreaudio_sources
     AudioHardwareTapping.m
     CATapDescription.m
     HostTime.mm
+    ProgramIdentity.cpp
     pulse/AudioHardwareImplPA.cpp
     pulse/AudioHardwareImplPADevice.cpp
     pulse/PADeviceRegistry.cpp
