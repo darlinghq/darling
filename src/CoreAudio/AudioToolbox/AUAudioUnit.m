@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AudioToolbox/AUAudioUnitImplementation.h>
+#import "AUAudioUnitInternal.h"
 #import <stdatomic.h>
 #import <stddef.h>
 #import <string.h>
@@ -81,7 +81,7 @@ static AUAudioUnitRegistration *findRegistration(AudioComponentDescription descr
 - (uint32_t)channelCount;
 @end
 
-static NSError *statusError(OSStatus status)
+NSError *statusError(OSStatus status)
 {
 	return [NSError errorWithDomain: NSOSStatusErrorDomain code: status userInfo: nil];
 }
@@ -255,10 +255,21 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 
 - (instancetype)initWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options error:(NSError **)outError
 {
+	AUAudioUnitRegistration *entry = findRegistration(componentDescription);
+	// AUAudioUnit itself stands for whatever implements the component.
+	if ([self class] == [AUAudioUnit class]) {
+		if (entry && entry.cls != [self class]) {
+			[self release];
+			return [[entry.cls alloc] initWithComponentDescription: componentDescription options: options error: outError];
+		}
+		if (!entry && AudioComponentFindNext(NULL, &componentDescription)) {
+			[self release];
+			return (id) [[AUAudioUnitV2Bridge alloc] initWithComponentDescription: componentDescription options: options error: outError];
+		}
+	}
 	if (!(self = [super init]))
 		return nil;
 	_description = componentDescription;
-	AUAudioUnitRegistration *entry = findRegistration(componentDescription);
 	_name = [entry.name copy];
 	_version = entry.version;
 	_maximumFramesToRender = 512;
@@ -302,6 +313,8 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	NSError *error = nil;
 	if (entry)
 		unit = [[entry.cls alloc] initWithComponentDescription: entry.componentDescription options: options error: &error];
+	else if (AudioComponentFindNext(NULL, &componentDescription))
+		unit = [[AUAudioUnitV2Bridge alloc] initWithComponentDescription: componentDescription options: options error: &error];
 	else
 		error = statusError(kAudioUnitErr_FailedInitialization);
 	if (!unit && !error)
