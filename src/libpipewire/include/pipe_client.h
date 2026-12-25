@@ -91,6 +91,7 @@ struct darling_pw_stream_config
 	/* 1 for capture (source), 0 for playback (sink). */
 	int capture;
 	const char* name;
+	/* media.role, one of PipeWire's (Movie, Music, Camera, Screen, Notification, ...), or NULL. */
 	const char* role;
 	/* Node id from darling_pw_enumerate_video_sources, or from a ScreenCast
 	 * stream when using a portal fd; 0 means "any". */
@@ -113,6 +114,10 @@ struct darling_pw_stream_config
 	int allow_hdr;
 	/* Audio: the samples are big-endian (32-bit PowerPC code). */
 	int big_endian;
+	/* The program the stream belongs to, or NULL: application.name and application.id. Session managers
+	 * remember the volume and mute of a stream under these (the id first) unless it has a role. */
+	const char* application_name;
+	const char* application_id;
 };
 
 struct darling_pw_stream_events
