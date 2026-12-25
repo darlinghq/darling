@@ -137,23 +137,34 @@ static int guest_path(uint32_t g, char *out, size_t cap)
 	return ENAMETOOLONG;
 }
 
-/* Darwin mmap on 4K guest pages; shared maps (16K host pages) are not offered. Returns errno. */
+/* Darwin mmap on 4K guest pages (16K host pages for MAP_SHARED); MAP_FIXED is not offered. Returns errno. */
 static int guest_mmap(uint32_t addr, uint32_t len, uint32_t prot, uint32_t flags, int32_t fd, int64_t off, uint32_t *ret)
 {
+	(void)addr;
 	const uint32_t kinds = MAP_SHARED_ | MAP_PRIVATE_;
 	if (len == 0 || (prot & ~7u) || (flags & ~(kinds | MAP_FIXED_ | MAP_ANON_)) || __builtin_popcount(flags & kinds) != 1) return EINVAL;
-	if ((flags & MAP_SHARED_) || (flags & MAP_FIXED_)) return EINVAL;
+	if ((flags & MAP_FIXED_) || ((flags & MAP_SHARED_) && (flags & MAP_ANON_))) return EINVAL;
 	if ((prot & 2) && (prot & 4)) return EACCES;
-	uint64_t rlen = ((uint64_t)len + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
+	const bool shared = (flags & MAP_SHARED_) != 0;
+	const uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;
+	uint64_t rlen = ((uint64_t)len + unit - 1) & ~(unit - 1);
 	int hfd = -1;
 	if (!(flags & MAP_ANON_)) {
 		if ((hfd = host_fd((uint32_t)fd, 0)) < 0) return EBADF;
-		if (off < 0 || (off & (GMEM_PAGE - 1))) return EINVAL;
+		if (off < 0 || (off & (int64_t)(unit - 1))) return EINVAL;
+		if (shared) {
+			struct stat st;
+			int fl = fcntl(hfd, F_GETFL);
+			if (fl < 0 || fstat(hfd, &st) != 0) return EBADF;
+			if (!S_ISREG(st.st_mode)) return ENODEV;
+			if ((fl & O_ACCMODE) == O_WRONLY || ((prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
+		}
 	}
-	uint64_t at = (g_mmap_next + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
+	uint64_t at = ((uint64_t)g_mmap_next + unit - 1) & ~(unit - 1);
 	if (at > MMAP_HI || rlen > MMAP_HI - at) return ENOMEM;
 	unsigned gprot = (prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0); /* X never reaches the host */
-	long r = gmem_map((uint64_t)g_win + at, rlen, gprot, GMEM_MAP_PRIVATE | (flags & MAP_ANON_ ? GMEM_MAP_ANON : 0), hfd, (long)off);
+	unsigned gflags = (shared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & MAP_ANON_ ? GMEM_MAP_ANON : 0);
+	long r = gmem_map((uint64_t)g_win + at, rlen, gprot, gflags, hfd, (long)off);
 	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)-r;
 	g_mmap_next = (uint32_t)(at + rlen);
 	*ret = (uint32_t)at;

@@ -85,7 +85,7 @@ int main(int argc, char **argv) {
 			if (e.x < 40 || e.y < 40 || (uint32_t)e.x > max_w || (uint32_t)e.y > max_h) die("resize out of bounds", 3);
 			if ((uint32_t)e.x == W && (uint32_t)e.y == Hh) {
 				ndirty = 1;
-				H->dirty[0] = (dmfb_rect){1, Hh - 33, W - 2, 32}; /* proves s.scale != b->scale triggers full copy */
+				set_dirty(0, (dmfb_rect){1, Hh - 33, W - 2, 32}); /* proves s.scale != b->scale triggers full copy */
 			}
 			W = (uint32_t)e.x;
 			Hh = (uint32_t)e.y;

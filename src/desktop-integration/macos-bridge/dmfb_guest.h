@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dmfb_guest: guest-side dmfb client, no libc (raw BSD syscalls on arm64, private libSystem on x86_64 under FEX).
+// dmfb_guest: guest-side dmfb client, no libc (raw syscalls on arm64; private libSystem on x86_64, i386 and ppc).
 // Define DMG_NAME (a "prog: " prefix for messages) before including; DMW_HOSTILE keeps a publish timeout silent.
 #ifndef DMFB_GUEST_H
 #define DMFB_GUEST_H
@@ -52,8 +52,103 @@ static inline void sleep_ms(long ms) {
 	long ts[2] = {0, ms * 1000000};
 	dmg_c_nanosleep(ts, 0);
 }
+#elif defined(__i386__) /* under FEX, through the private i386 libSystem */
+extern int dmg_c_open(const char *, int, ...) __asm__("_open");
+extern void *dmg_c_mmap(void *, unsigned long, int, int, int, long long) __asm__("_mmap");
+extern int dmg_c_munmap(void *, unsigned long) __asm__("_munmap");
+extern long dmg_c_write(int, const void *, unsigned long) __asm__("_write");
+extern void dmg_c_exit(int) __asm__("_exit");
+extern int dmg_c_nanosleep(const int32_t *, int32_t *) __asm__("_nanosleep");
+static inline long dmg_open(const char *p) { return dmg_c_open(p, 2 /* O_RDWR */); }
+static inline long dmg_mmap(unsigned long n, long fd) { return (long)dmg_c_mmap(0, n, 3, 1 /* MAP_SHARED */, (int)fd, 0); }
+static inline void dmg_munmap(void *p, unsigned long n) { dmg_c_munmap(p, n); }
+static inline void dmg_write(int fd, const char *s, long n) { dmg_c_write(fd, s, (unsigned long)n); }
+static inline void dmg_exit(int code) { dmg_c_exit(code); }
+static inline void sleep_ms(long ms) {
+	int32_t ts[2] = {0, (int32_t)(ms * 1000000)};
+	dmg_c_nanosleep(ts, 0);
+}
+/* lock cmpxchg8b requires writable memory; safe on the RW dmfb mapping. */
+static inline uint64_t dmg_load64_acq(const volatile uint64_t *p) {
+	uint32_t lo, hi;
+	__asm__ volatile(
+		"xorl %%eax, %%eax\n\t"
+		"xorl %%edx, %%edx\n\t"
+		"xorl %%ecx, %%ecx\n\t"
+		"pushl %%ebx\n\t"
+		"xorl %%ebx, %%ebx\n\t"
+		"lock cmpxchg8b (%%esi)\n\t"
+		"popl %%ebx"
+		: "=&a"(lo), "=&d"(hi)
+		: "S"(p)
+		: "ecx", "cc", "memory");
+	return ((uint64_t)hi << 32) | lo;
+}
+static inline void dmg_store64_rel(volatile uint64_t *p, uint64_t v) {
+	uint32_t lo = (uint32_t)v, hi = (uint32_t)(v >> 32);
+	__asm__ volatile(
+		"movl (%%esi), %%eax\n\t"
+		"movl 4(%%esi), %%edx\n\t"
+		"pushl %%ebx\n\t"
+		"movl %%edi, %%ebx\n\t"
+		"1: lock cmpxchg8b (%%esi)\n\t"
+		"jnz 1b\n\t"
+		"popl %%ebx"
+		:
+		: "S"(p), "D"(lo), "c"(hi)
+		: "eax", "edx", "cc", "memory");
+}
+#elif defined(__ppc__) || defined(__powerpc__) /* under Dolphin PPC: bound data pointers (ld64 cannot emit stubs with compressed dyld info) */
+extern int dmg_c_open(const char *, int, ...) __asm__("_open");
+extern void *dmg_c_mmap(void *, unsigned long, int, int, int, long long) __asm__("_mmap");
+extern int dmg_c_munmap(void *, unsigned long) __asm__("_munmap");
+extern long dmg_c_write(int, const void *, unsigned long) __asm__("_write");
+extern void dmg_c_exit(int) __asm__("__exit");
+extern int dmg_c_nanosleep(const int32_t *, int32_t *) __asm__("_nanosleep");
+static int (*volatile dmg_p_open)(const char *, int, ...) = dmg_c_open;
+static void *(*volatile dmg_p_mmap)(void *, unsigned long, int, int, int, long long) = dmg_c_mmap;
+static int (*volatile dmg_p_munmap)(void *, unsigned long) = dmg_c_munmap;
+static long (*volatile dmg_p_write)(int, const void *, unsigned long) = dmg_c_write;
+static void (*volatile dmg_p_exit)(int) = dmg_c_exit;
+static int (*volatile dmg_p_nanosleep)(const int32_t *, int32_t *) = dmg_c_nanosleep;
+static inline long dmg_open(const char *p) { return dmg_p_open(p, 2 /* O_RDWR */); }
+static inline long dmg_mmap(unsigned long n, long fd) { return (long)dmg_p_mmap(0, n, 3, 1 /* MAP_SHARED */, (int)fd, 0); }
+static inline void dmg_munmap(void *p, unsigned long n) { dmg_p_munmap(p, n); }
+static inline void dmg_write(int fd, const char *s, long n) { dmg_p_write(fd, s, (unsigned long)n); }
+static inline void dmg_exit(int code) { dmg_p_exit(code); }
+static inline void sleep_ms(long ms) {
+	int32_t ts[2] = {0, (int32_t)(ms * 1000000)};
+	dmg_p_nanosleep(ts, 0);
+}
+/* Requires hi word unchanged (seq < 2^32): reads LE low word with acquire barrier before high word. */
+static inline uint64_t dmg_load64_acq(const volatile uint64_t *p) {
+	const volatile uint32_t *w = (const volatile uint32_t *)p;
+	uint32_t lo, hi;
+	__asm__ volatile(
+		"lwz %0, 0(%2)\n\t"
+		"cmpw %0, %0\n\t"
+		"bne- 1f\n"
+		"1:\tisync\n\t"
+		"lwz %1, 4(%2)"
+		: "=&r"(lo), "=&r"(hi)
+		: "b"(w)
+		: "cr0", "memory");
+	return ((uint64_t)dmfb_le32(hi) << 32) | dmfb_le32(lo);
+}
+static inline void dmg_store64_rel(volatile uint64_t *p, uint64_t v) {
+	volatile uint32_t *w = (volatile uint32_t *)p;
+	uint32_t hi = dmfb_le32((uint32_t)(v >> 32));
+	uint32_t lo = dmfb_le32((uint32_t)v);
+	/* Requires hi word unchanged (seq < 2^32): write LE high word before LE low word. */
+	__asm__ volatile(
+		"lwsync\n\t"
+		"stw %1, 4(%0)\n\t"
+		"lwsync\n\t"
+		"stw %2, 0(%0)"
+		: : "b"(w), "r"(hi), "r"(lo) : "memory");
+}
 #else
-#error "dmfb_guest.h supports aarch64 and x86_64"
+#error "dmfb_guest.h supports aarch64, x86_64, i386 and ppc"
 #endif
 
 static inline void say(const char *s) {
@@ -78,6 +173,23 @@ static dmfb_header *H; /* the mapped header, set by dmg_map */
 // Release-store the sequence after the pixels and header fields, then wait (bounded) for the ack or a reject.
 static __attribute__((noinline)) void publish(uint64_t s) { /* noinline: run.sh inspects this one function */
 	uint64_t ack;
+#if defined(__ppc__) || defined(__powerpc__)
+	uint32_t rej = dmfb_ppc_load32_acq(&H->rejects);
+	dmg_store64_rel(&H->seq_ready, s);
+	for (int i = 0; i < 2000; i++) {
+		ack = dmg_load64_acq(&H->seq_ack);
+		if (ack == s || dmfb_ppc_load32_acq(&H->rejects) != rej) return;
+		sleep_ms(1);
+	}
+#elif defined(__i386__)
+	uint32_t rej = __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE);
+	dmg_store64_rel(&H->seq_ready, s);
+	for (int i = 0; i < 2000; i++) {
+		ack = dmg_load64_acq(&H->seq_ack);
+		if (ack == s || __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE) != rej) return;
+		sleep_ms(1);
+	}
+#else
 	uint32_t rej = __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE);
 	__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);
 	for (int i = 0; i < 2000; i++) {
@@ -85,6 +197,7 @@ static __attribute__((noinline)) void publish(uint64_t s) { /* noinline: run.sh 
 		if (ack == s || __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE) != rej) return;
 		sleep_ms(1);
 	}
+#endif
 #ifndef DMW_HOSTILE
 	die("timed out waiting for the bridge", 6);
 #endif
@@ -100,21 +213,28 @@ static __attribute__((noinline, unused)) int dmg_next_event(dmfb_event *e) { /* 
 // Volatile 4-byte stores: FEX raises SIGBUS on an unaligned 8-byte store to a shared mapping, which clang makes
 // by merging frame_format and dirty_count (offset 0x4c). Do not let the compiler merge header fields.
 static inline void set_frame(uint32_t w, uint32_t h, uint32_t stride, uint32_t ndirty) {
-	*(volatile uint32_t *)&H->width = w;
-	*(volatile uint32_t *)&H->height = h;
-	*(volatile uint32_t *)&H->stride = stride;
-	*(volatile uint32_t *)&H->frame_format = DMFB_FORMAT_BGRA8_PREMUL;
-	*(volatile uint32_t *)&H->dirty_count = ndirty;
+	*(volatile uint32_t *)&H->width = dmfb_le32(w);
+	*(volatile uint32_t *)&H->height = dmfb_le32(h);
+	*(volatile uint32_t *)&H->stride = dmfb_le32(stride);
+	*(volatile uint32_t *)&H->frame_format = dmfb_le32(DMFB_FORMAT_BGRA8_PREMUL);
+	*(volatile uint32_t *)&H->dirty_count = dmfb_le32(ndirty);
 }
 
-static inline void set_frame_scale(uint32_t scale) { *(volatile uint32_t *)&H->frame_scale = scale; }
+static inline void set_dirty(uint32_t i, dmfb_rect r) {
+	*(volatile uint32_t *)&H->dirty[i].x = dmfb_le32(r.x);
+	*(volatile uint32_t *)&H->dirty[i].y = dmfb_le32(r.y);
+	*(volatile uint32_t *)&H->dirty[i].w = dmfb_le32(r.w);
+	*(volatile uint32_t *)&H->dirty[i].h = dmfb_le32(r.h);
+}
+
+static inline void set_frame_scale(uint32_t scale) { *(volatile uint32_t *)&H->frame_scale = dmfb_le32(scale); }
 
 static inline void dmg_initial_req(uint32_t *w, uint32_t *h, uint32_t *scale) {
-	uint32_t rw = *(volatile const uint32_t *)&H->req_width;
-	uint32_t rh = *(volatile const uint32_t *)&H->req_height;
-	uint32_t rs = *(volatile const uint32_t *)&H->req_scale;
-	*w = rw ? rw : *(volatile const uint32_t *)&H->max_width;
-	*h = rh ? rh : *(volatile const uint32_t *)&H->max_height;
+	uint32_t rw = dmfb_le32(*(volatile const uint32_t *)&H->req_width);
+	uint32_t rh = dmfb_le32(*(volatile const uint32_t *)&H->req_height);
+	uint32_t rs = dmfb_le32(*(volatile const uint32_t *)&H->req_scale);
+	*w = rw ? rw : dmfb_le32(*(volatile const uint32_t *)&H->max_width);
+	*h = rh ? rh : dmfb_le32(*(volatile const uint32_t *)&H->max_height);
 	*scale = rs ? rs : DMFB_SCALE_1X;
 }
 
@@ -125,16 +245,17 @@ static inline uint32_t *dmg_map(const char *path, long *fd, uint32_t *W, uint32_
 	long m = dmg_mmap(DMFB_HEADER_BYTES, *fd);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap of the header failed", 3);
 	dmfb_header *hd = (dmfb_header *)m;
-	if (hd->magic != DMFB_MAGIC || hd->version != DMFB_VERSION || hd->format != DMFB_FORMAT_BGRA8_PREMUL)
+	if (dmfb_le32(hd->magic) != DMFB_MAGIC || dmfb_le32(hd->version) != DMFB_VERSION || dmfb_le32(hd->format) != DMFB_FORMAT_BGRA8_PREMUL)
 		die("not a dmfb v1 BGRA8 premultiplied file", 3);
-	if (hd->header_bytes != DMFB_HEADER_BYTES || hd->fb_offset != DMFB_HEADER_BYTES) die("unsupported header layout", 3);
-	uint64_t map_bytes = hd->map_bytes;
-	*W = hd->max_width;
-	*Hh = hd->max_height;
+	if (dmfb_le32(hd->header_bytes) != DMFB_HEADER_BYTES || dmfb_le32(hd->fb_offset) != DMFB_HEADER_BYTES) die("unsupported header layout", 3);
+	uint64_t map_bytes = dmfb_le64(hd->map_bytes);
+	*W = dmfb_le32(hd->max_width);
+	*Hh = dmfb_le32(hd->max_height);
 	dmg_munmap(hd, DMFB_HEADER_BYTES); /* everything needed is copied; the full mapping replaces this one */
 	if (*W < 1 || *Hh < 1 || *W > DMFB_MAX_DIM || *Hh > DMFB_MAX_DIM) die("frame size out of range", 3);
 	if (map_bytes < DMFB_HEADER_BYTES + (uint64_t)*W * *Hh * 4) die("mapping smaller than the frame", 3);
-	m = dmg_mmap(map_bytes, *fd);
+	if (map_bytes > (uint64_t)(unsigned long)-4096) die("mapping too large", 3);
+	m = dmg_mmap((unsigned long)map_bytes, *fd);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap failed", 3);
 	H = (dmfb_header *)m;
 	return (uint32_t *)((char *)m + DMFB_HEADER_BYTES);

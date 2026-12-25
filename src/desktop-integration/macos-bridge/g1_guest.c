@@ -63,13 +63,13 @@ int main(int argc, char **argv) {
 	dm_text(&f, 60, 160, 2, "G1 DIRTY 42", 0xFF80FF80u); /* frame 2: two text boxes, declared exactly */
 	dm_text(&f, 200, 172, 1, "DONE", 0xFFFF8080u);
 	set_frame(W, Hh, W * 4, 2);
-	H->dirty[0] = (dmfb_rect){60, 160, 130, 14};
-	H->dirty[1] = (dmfb_rect){200, 172, 23, 7};
+	set_dirty(0, (dmfb_rect){60, 160, 130, 14});
+	set_dirty(1, (dmfb_rect){200, 172, 23, 7});
 	publish(++seq);
 
 	dm_rect(&f, 100, 30, 16, 16, 0xFF00FF00u); /* frame 3: a change outside the declared rect must not show */
 	set_frame(W, Hh, W * 4, 1);
-	H->dirty[0] = (dmfb_rect){1, 1, 1, 1};
+	set_dirty(0, (dmfb_rect){1, 1, 1, 1});
 	publish(++seq);
 	dmg_exit(0);
 	return 0;

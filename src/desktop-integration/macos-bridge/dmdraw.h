@@ -10,22 +10,37 @@ typedef struct { uint32_t *px; uint32_t stride, w, h; } dm_fb; /* stride in pixe
 
 #define DM_LIMIT (1 << 20)
 
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+static inline uint32_t dm_px_le(uint32_t v) { return __builtin_bswap32(v); }
+#else
+static inline uint32_t dm_px_le(uint32_t v) { return v; }
+#endif
+
+// Volatile 4-byte pixel writes on x86 prevent clang -O2/-O3 from merging stores into unaligned >=8-byte stores (FEX SIGBUS on MAP_SHARED).
+static inline void dm_wr32(uint32_t *p, uint32_t v) {
+#if defined(__x86_64__) || defined(__i386__)
+	*(volatile uint32_t *)p = dm_px_le(v);
+#else
+	*p = dm_px_le(v);
+#endif
+}
+
 // Premultiplied source-over, each channel: min(255, s + (d * (255 - sa) + 127) / 255).
 static inline void dm_put(dm_fb *f, int32_t x, int32_t y, uint32_t s) {
 	if ((uint32_t)x >= f->w || (uint32_t)y >= f->h) return;
 	uint32_t *p = &f->px[(uint32_t)y * f->stride + (uint32_t)x];
-	uint32_t inv = 255u - (s >> 24), d = *p, out = 0;
-	if (inv == 0) { *p = s; return; }
+	uint32_t inv = 255u - (s >> 24), d = dm_px_le(*p), out = 0;
+	if (inv == 0) { dm_wr32(p, s); return; }
 	for (int sh = 0; sh < 32; sh += 8) {
 		uint32_t c = ((s >> sh) & 255u) + (((d >> sh) & 255u) * inv + 127u) / 255u;
 		out |= (c > 255u ? 255u : c) << sh;
 	}
-	*p = out;
+	dm_wr32(p, out);
 }
 
 static inline void dm_clear(dm_fb *f, uint32_t argb) {
 	for (uint32_t y = 0; y < f->h; y++)
-		for (uint32_t x = 0; x < f->w; x++) f->px[y * f->stride + x] = argb;
+		for (uint32_t x = 0; x < f->w; x++) dm_wr32(&f->px[y * f->stride + x], argb);
 }
 
 // Wide-integer rectangle: the box is clamped to the frame before any loop, so nothing can overflow or run long.

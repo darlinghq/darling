@@ -64,19 +64,38 @@ typedef struct {
 	dmfb_event ring[DMFB_RING_CAPACITY];                    /* 576..2623 */
 } dmfb_header;
 
+_Static_assert(offsetof(dmfb_header, map_bytes) == 32, "layout");
 _Static_assert(offsetof(dmfb_header, ring_capacity) == 40, "layout");
 _Static_assert(offsetof(dmfb_header, req_width) == 48, "layout");
 _Static_assert(offsetof(dmfb_header, req_height) == 52, "layout");
 _Static_assert(offsetof(dmfb_header, req_scale) == 56, "layout");
 _Static_assert(offsetof(dmfb_header, width) == 64, "layout");
 _Static_assert(offsetof(dmfb_header, seq_ready) == 88, "layout");
+_Static_assert(offsetof(dmfb_header, seq_ack) == 96, "layout");
+_Static_assert(offsetof(dmfb_header, rejects) == 104, "layout");
 _Static_assert(offsetof(dmfb_header, frame_scale) == 108, "layout");
 _Static_assert(offsetof(dmfb_header, dirty) == 128, "layout");
 _Static_assert(offsetof(dmfb_header, ring_head) == 512, "layout");
+_Static_assert(offsetof(dmfb_header, ring_tail) == 516, "layout");
 _Static_assert(offsetof(dmfb_header, ring_dropped) == 520, "layout");
 _Static_assert(offsetof(dmfb_header, ring) == 576, "layout");
+_Static_assert(sizeof(dmfb_rect) == 16, "layout");
+_Static_assert(offsetof(dmfb_event, x) == 8, "layout");
+_Static_assert(offsetof(dmfb_event, y) == 12, "layout");
+_Static_assert(offsetof(dmfb_event, code) == 16, "layout");
+_Static_assert(offsetof(dmfb_event, mods) == 20, "layout");
+_Static_assert(offsetof(dmfb_event, time_ns) == 24, "layout");
 _Static_assert(sizeof(dmfb_event) == 32, "layout");
 _Static_assert(sizeof(dmfb_header) == 2624, "layout");
+
+// Wire scalars are little-endian on all architectures.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+static inline uint32_t dmfb_le32(uint32_t v) { return __builtin_bswap32(v); }
+static inline uint64_t dmfb_le64(uint64_t v) { return __builtin_bswap64(v); }
+#else
+static inline uint32_t dmfb_le32(uint32_t v) { return v; }
+static inline uint64_t dmfb_le64(uint64_t v) { return v; }
+#endif
 
 // The bridge's own copy of the configuration it wrote; the mapped header is never trusted for sizes.
 typedef struct {
@@ -157,7 +176,36 @@ static inline int dmfb_ring_push(dmfb_header *h, dmfb_ring_tx *tx, const dmfb_ev
 }
 
 // Guest side. Returns 1 and fills *e, 0 when empty, -1 when the bridge's head is impossible (head - tail > capacity).
+#if defined(__ppc__) || defined(__powerpc__)
+static inline uint32_t dmfb_ppc_load32_acq(const volatile uint32_t *p) {
+	uint32_t v;
+	__asm__ volatile("lwz %0, 0(%1)\n\tcmpw %0, %0\n\tbne- 1f\n1:\tisync" : "=r"(v) : "b"(p) : "cr0", "memory");
+	return dmfb_le32(v);
+}
+
+static inline void dmfb_ppc_store32_rel(volatile uint32_t *p, uint32_t v) {
+	uint32_t le = dmfb_le32(v);
+	__asm__ volatile("lwsync\n\tstw %1, 0(%0)" : : "b"(p), "r"(le) : "memory");
+}
+#endif
+
 static inline int dmfb_ring_pop(dmfb_header *h, dmfb_event *e) {
+#if defined(__ppc__) || defined(__powerpc__)
+	uint32_t head = dmfb_ppc_load32_acq(&h->ring_head);
+	uint32_t tail = dmfb_le32(*(const volatile uint32_t *)&h->ring_tail);
+	if (head - tail > DMFB_RING_CAPACITY) return -1;
+	if (head == tail) return 0;
+	const dmfb_event *s = &h->ring[tail % DMFB_RING_CAPACITY];
+	e->type = dmfb_le32(s->type);
+	e->flags = dmfb_le32(s->flags);
+	e->x = (int32_t)dmfb_le32((uint32_t)s->x);
+	e->y = (int32_t)dmfb_le32((uint32_t)s->y);
+	e->code = dmfb_le32(s->code);
+	e->mods = dmfb_le32(s->mods);
+	e->time_ns = dmfb_le64(s->time_ns);
+	dmfb_ppc_store32_rel(&h->ring_tail, tail + 1);
+	return 1;
+#else
 	uint32_t head = __atomic_load_n(&h->ring_head, __ATOMIC_ACQUIRE);
 	uint32_t tail = __atomic_load_n(&h->ring_tail, __ATOMIC_RELAXED);
 	if (head - tail > DMFB_RING_CAPACITY) return -1;
@@ -167,5 +215,6 @@ static inline int dmfb_ring_pop(dmfb_header *h, dmfb_event *e) {
 	e->code = s->code; e->mods = s->mods; e->time_ns = s->time_ns;
 	__atomic_store_n(&h->ring_tail, tail + 1, __ATOMIC_RELEASE);
 	return 1;
+#endif
 }
 #endif

@@ -103,11 +103,11 @@ int main(int argc, char **argv) {
 		apply(&e);
 		draw(old);
 		set_frame(W, Hh, W * 4, 3);
-		H->dirty[0] = old;
-		H->dirty[1] = cross_box();
-		H->dirty[2] = (dmfb_rect){0, 128, 256, 64};
+		set_dirty(0, old);
+		set_dirty(1, cross_box());
+		set_dirty(2, (dmfb_rect){0, 128, 256, 64});
 		if (badtail) {
-			*(volatile uint32_t *)&H->ring_tail = 0x7FFF0000u; /* hostile: a tail the bridge must refuse */
+			*(volatile uint32_t *)&H->ring_tail = dmfb_le32(0x7FFF0000u); /* hostile: a tail the bridge must refuse */
 			publish(++seq);
 			sleep_ms(300); /* stay alive until the bridge has refused the next push */
 			dmg_exit(0);

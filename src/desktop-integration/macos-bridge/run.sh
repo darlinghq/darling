@@ -202,7 +202,7 @@ mut writer-border-color writer.c 'return 0xFFFFFF00u;' 'return 0xFFFFFF01u;' fun
 mut writer-alpha-region writer.c 'return 0x80804000u;' 'return 0x80804010u;' func
 mut no-guest-map-check dmfb_guest.h 'die("mapping smaller than the frame", 3);' '(void)0;' cli
 mut no-dim-check dmfb_guest.h '*W > DMFB_MAX_DIM || *Hh > DMFB_MAX_DIM' '0' cli
-mut no-layout-check dmfb_guest.h 'if (hd->header_bytes != DMFB_HEADER_BYTES || hd->fb_offset != DMFB_HEADER_BYTES) die("unsupported header layout", 3);' '(void)0;' cli
+mut no-layout-check dmfb_guest.h 'if (dmfb_le32(hd->header_bytes) != DMFB_HEADER_BYTES || dmfb_le32(hd->fb_offset) != DMFB_HEADER_BYTES) die("unsupported header layout", 3);' '(void)0;' cli
 mut publish-plain-store dmfb_guest.h '__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);' 'H->seq_ready = s;' stlr
 mut no-sigbus-handler bridge.m 'sigaction(SIGBUS, &sa, NULL);' '(void)sa;' hostile:truncate
 MUT2_OLD='posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT);' MUT2_NEW='(void)at;' \
