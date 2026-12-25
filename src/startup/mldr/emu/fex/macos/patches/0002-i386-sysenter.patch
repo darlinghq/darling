@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# Modifies Zagrios/FEX at ea5cd565957966dd12e8404cd955861b459e332f (MIT).
+# Translates i386 SYSENTER (0F 34) to SyscallOp(false) in 32-bit mode while keeping 64-bit mode UnimplementedOp.
+
+--- a/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
++++ b/FEXCore/Source/Interface/Core/X86Tables/SecondaryTables.cpp
+@@ -17,6 +17,7 @@
+ 
+ enum Secondary_LUT {
+   ENTRY_05,
++  ENTRY_34,
+   ENTRY_A0,
+   ENTRY_A1,
+   ENTRY_A8,
+@@ -29,6 +30,10 @@
+     {"SYSCALL", TYPE_INST, FLAGS_NO_OVERLAY | FLAGS_BLOCK_END, 0, { .OpDispatch = &IR::OpDispatchBuilder::NOPOp } },
+     {"SYSCALL", TYPE_INST, FLAGS_NO_OVERLAY | FLAGS_BLOCK_END, 0, { .OpDispatch = &IR::OpDispatchBuilder::Bind<&IR::OpDispatchBuilder::SyscallOp, true> } },
+   },
++  {
++    {"SYSENTER", TYPE_INST, FLAGS_NO_OVERLAY | FLAGS_BLOCK_END, 0, { .OpDispatch = &IR::OpDispatchBuilder::Bind<&IR::OpDispatchBuilder::SyscallOp, false> } },
++    {"SYSENTER", TYPE_INST, FLAGS_NO_OVERLAY, 0, { .OpDispatch = &IR::OpDispatchBuilder::UnimplementedOp } },
++  },
+   {
+     {"PUSH FS", TYPE_INST, GenFlagsSrcSize(SIZE_16BIT) | FLAGS_DEBUG_MEM_ACCESS | FLAGS_NO_OVERLAY, 0, { .OpDispatch = &IR::OpDispatchBuilder::Bind<&IR::OpDispatchBuilder::PUSHSegmentOp, FEXCore::X86Tables::DecodeFlags::FLAG_FS_PREFIX> } },
+     {"PUSH FS", TYPE_INST, GenFlagsSameSize(SIZE_64BITDEF) | FLAGS_DEBUG_MEM_ACCESS | FLAGS_NO_OVERLAY, 0, { .OpDispatch = &IR::OpDispatchBuilder::Bind<&IR::OpDispatchBuilder::PUSHSegmentOp, FEXCore::X86Tables::DecodeFlags::FLAG_FS_PREFIX> } },
+@@ -97,7 +102,7 @@
+     {0x31, 1, X86InstInfo{"RDTSC",      TYPE_INST, FLAGS_NO_OVERLAY,                                                               0}},
+     {0x32, 1, X86InstInfo{"RDMSR",      TYPE_INST, FLAGS_NO_OVERLAY,                                                                             0}},
+     {0x33, 1, X86InstInfo{"RDPMC",      TYPE_INST, FLAGS_NO_OVERLAY,                                                                             0}},
+-    {0x34, 1, X86InstInfo{"SYSENTER",   TYPE_INST, FLAGS_NO_OVERLAY,                                                                             0}},
++    {0x34, 1, X86InstInfo{"",           TYPE_ARCH_DISPATCHER, FLAGS_NONE, 0, { .Indirect = Secondary_ArchSelect_LUT[ENTRY_34] }}},
+     {0x35, 1, X86InstInfo{"SYSEXIT",    TYPE_INST, FLAGS_NO_OVERLAY,                                                                             0}},
+     {0x36, 1, X86InstInfo{"",           TYPE_INVALID, FLAGS_NO_OVERLAY,                                                                          0}},
+     {0x37, 1, X86InstInfo{"GETSEC",     TYPE_INVALID, FLAGS_NO_OVERLAY,                                                                          0}},
+--- a/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
++++ b/FEXCore/Source/Interface/Core/OpcodeDispatcher/SecondaryTables.h
+@@ -18,7 +18,7 @@
+   {0x30, 1, &OpDispatchBuilder::PermissionRestrictedOp},
+   {0x31, 1, &OpDispatchBuilder::RDTSCOp},
+   {0x32, 2, &OpDispatchBuilder::PermissionRestrictedOp},
+-  {0x34, 3, &OpDispatchBuilder::UnimplementedOp},
++  {0x35, 2, &OpDispatchBuilder::UnimplementedOp},
+ 
+   {0x40, 16, &OpDispatchBuilder::CMOVOp},
+   {0x6E, 1, &OpDispatchBuilder::Bind<&OpDispatchBuilder::MOVBetweenGPR_FPR, OpDispatchBuilder::VectorOpType::MMX>},
