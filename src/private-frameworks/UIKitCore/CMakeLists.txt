@@ -43,6 +43,7 @@ add_framework(UIKitCore
         src/UIStackView.m
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
+        src/UIKitPrivateGeometry.m
         src/UIKitPrivateNames.m
         src/UIKitPrivateClasses.m
         src/UIViewAnimation.m
