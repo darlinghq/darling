@@ -97,6 +97,7 @@ Module.symvers
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
 !/tests/uninstall.sh
+!/tests/stubgen-ingest.py
 !/tests/uifoundation-typesetter-uifont.sh
 !/tests/install-bindir.sh
 
