@@ -4,7 +4,7 @@
 #include <CoreFoundation/CFBase.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <CoreServices/MacTypes.h>
-#include <AE/AEDataModel.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/HIGeometry.h>
 #include <CoreGraphics/CGEventTypes.h>
