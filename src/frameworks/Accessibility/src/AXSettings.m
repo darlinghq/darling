@@ -23,7 +23,45 @@
 NSNotificationName const AXAnimatedImagesEnabledDidChangeNotification =
     @"com.apple.accessibility.reduce.motion.autoplay.animated.images.status";
 
+// String values from a black-box probe on macOS 26.1 (public symbols, dlsym/NSLog).
+// Test: tests/src/accessibility_settings_notifications.m
+NSNotificationName const AXPrefersHorizontalTextLayoutDidChangeNotification =
+    @"com.apple.accessibility.prefers.horizontal.text";
+NSNotificationName const AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification =
+    @"com.apple.accessibility.non.blinking.cursor.status";
+NSNotificationName const AXPrefersActionSliderAlternativeDidChangeNotification =
+    @"com.apple.accessibility.prefer.action.slider.alternative.status";
+NSNotificationName const AXShowBordersEnabledStatusDidChangeNotification =
+    @"NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
+
 BOOL AXAnimatedImagesEnabled(void)
 {
     return YES;
+}
+
+// Darling has no accessibility settings store; each getter returns the default observed on
+// a fresh user account with no accessibility settings changed:
+// - AXPrefersNonBlinkingTextInsertionIndicator: NO on macOS 26.1 (probe P4, 4 runs).
+// - AXPrefersHorizontalTextLayout, AXPrefersActionSliderAlternative, AXShowBordersEnabled:
+//   NO (0) on macOS 26.7.3 (25G342), printed twice by a public-API program
+//   (https://github.com/cristim/darling/actions/runs/51436361588). Behaviour after a settings
+//   change was not measured.
+BOOL AXPrefersHorizontalTextLayout(void)
+{
+    return NO;
+}
+
+BOOL AXPrefersNonBlinkingTextInsertionIndicator(void)
+{
+    return NO;
+}
+
+BOOL AXPrefersActionSliderAlternative(void)
+{
+    return NO;
+}
+
+BOOL AXShowBordersEnabled(void)
+{
+    return NO;
 }
