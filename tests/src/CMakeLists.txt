@@ -55,6 +55,9 @@ darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 # Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
 darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 
+# OpenGL and AppKit
+darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
+
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
