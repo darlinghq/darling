@@ -101,3 +101,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:weak_imports_swift_x86_64>)
 	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
+
+# libSystem: every page of the data segments of the loaded images can be read
+darling_guest_test(libsystem_image_data_readable ARCHS x86_64 i386 arm64)
+
+# CoreAudio: its own threads can be suspended
+darling_guest_test(coreaudio_monitor_thread_suspend LIBRARIES CoreAudio CoreFoundation)
