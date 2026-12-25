@@ -58,6 +58,21 @@ darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 
+# SharedWebCredentials minimal stub
+if (TARGET SharedWebCredentials)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target sharedwebcredentials_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/sharedwebcredentials.m)
+		add_dependencies(${target} SharedWebCredentials)
+		target_link_libraries(${target} objc Foundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
