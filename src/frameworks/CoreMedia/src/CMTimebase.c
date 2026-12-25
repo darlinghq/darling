@@ -18,12 +18,14 @@
 */
 
 /*
- * Timebases: a timeline driven by a master (a clock or another timebase) through a rate and an anchor.
+ * Timebases: a timeline driven by a source (a clock or another timebase, "master" in the older names) through a rate
+ * and an anchor.
  * The time of a timebase is anchorTime + (master time - anchorMasterTime) * rate.
  */
 
 #include <CoreMedia/CoreMedia.h>
 #include "CMClass.h"
+#include <dlfcn.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -33,18 +35,20 @@
 const CFStringRef kCMTimebaseNotificationKey_EventTime = CFSTR("CMTimebaseEventTime");
 const CFStringRef kCMTimebaseNotification_EffectiveRateChanged = CFSTR("CMTimebaseEffectiveRateChanged");
 const CFStringRef kCMTimebaseNotification_TimeJumped = CFSTR("CMTimebaseTimeJumped");
+// GUESS: the next two strings follow the pattern of the ones above; they were not read from Apple's library.
+const CFStringRef kCMTimebaseNotification_SourceDidChange = CFSTR("CMTimebaseSourceDidChange");
+const CFStringRef kCMTimebaseNotification_MasterDidChange = CFSTR("CMTimebaseMasterDidChange");
 
 struct OpaqueCMTimebase {
 	CFRuntimeBase base;
 	pthread_mutex_t lock;
-	/* Set when the timebase is created and never changed (retained: a clock or a timebase). */
-	CFTypeRef master;
 	/* Guarded by the lock. */
+	CFTypeRef master; /* retained: a clock or a timebase; changed only with timersLock held too */
 	Float64 rate;
 	CMTime anchorTime;
 	CMTime anchorMasterTime;
 	/* Guarded by timersLock. The children are the timebases whose master this one is; they are not retained, but
-	   each retains its master and leaves the list when it is finalized. */
+	   each retains its master and leaves the list when it is finalized or gets another master. */
 	struct managedTimer *timers;
 	struct OpaqueCMTimebase *children;
 	struct OpaqueCMTimebase *nextSibling;
@@ -62,7 +66,7 @@ struct managedTimer {
 };
 
 /* Guards the timers and the children of all timebases, because a change of a timebase moves the timers of its
-   children. It is taken before the lock of a timebase, never after it, and nothing is released while it is held.
+   children, and serializes the changes of anchors, rates and masters. It is taken before the lock of a timebase, never after it, and nothing is released while it is held.
    Core Foundation takes the locks of a timer and of its run loop inside it, so the release callback of any
    timer of that run loop, which can run with those locks held, must not call the functions below or release a timebase
    while another thread uses one. */
@@ -81,15 +85,21 @@ static void releaseTimers(struct managedTimer *timers)
 	}
 }
 
+/* Takes a timebase out of the children of its master. The caller holds timersLock. */
+static void unlinkChild(struct OpaqueCMTimebase *timebase)
+{
+	struct OpaqueCMTimebase **link = &((struct OpaqueCMTimebase *)timebase->master)->children;
+	while (*link != timebase)
+		link = &(*link)->nextSibling;
+	*link = timebase->nextSibling;
+}
+
 static void timebaseFinalize(CFTypeRef cf)
 {
 	struct OpaqueCMTimebase *timebase = (struct OpaqueCMTimebase *)cf;
 	if (timebase->master != NULL && CFGetTypeID(timebase->master) == CFGetTypeID(cf)) {
 		pthread_mutex_lock(&timersLock);
-		struct OpaqueCMTimebase **link = &((struct OpaqueCMTimebase *)timebase->master)->children;
-		while (*link != timebase)
-			link = &(*link)->nextSibling;
-		*link = timebase->nextSibling;
+		unlinkChild(timebase);
 		pthread_mutex_unlock(&timersLock);
 	}
 	releaseTimers(timebase->timers);
@@ -164,30 +174,40 @@ static CMTime timeAtMasterTime(CMTime anchorTime, CMTime anchorMasterTime, Float
 }
 
 struct timebaseState {
+	CFTypeRef master;
 	Float64 rate;
 	CMTime anchorTime;
 	CMTime anchorMasterTime;
 };
 
+/* The master is retained, because another thread can change it; release the state with releaseState. With
+   timersLock held that release is never the last one, as masters change only under it. */
 static struct timebaseState stateOf(struct OpaqueCMTimebase *timebase)
 {
 	pthread_mutex_lock(&timebase->lock);
-	struct timebaseState state = { timebase->rate, timebase->anchorTime, timebase->anchorMasterTime };
+	struct timebaseState state = { CFRetain(timebase->master), timebase->rate, timebase->anchorTime, timebase->anchorMasterTime };
 	pthread_mutex_unlock(&timebase->lock);
 	return state;
 }
 
+static void releaseState(struct timebaseState *state)
+{
+	CFRelease(state->master);
+}
+
+#define SCOPED_STATE(name, timebase) struct timebaseState name __attribute__((cleanup(releaseState))) = stateOf(timebase)
+
 /* The time of the timebase in a state. At rate zero the time is fixed: it does not change with the master's
    time, so the master is not asked. */
-static CMTime timeInState(struct OpaqueCMTimebase *timebase, struct timebaseState state)
+static CMTime timeInState(struct timebaseState state)
 {
 	if (state.rate == 0.0)
 		return state.anchorTime;
-	return timeAtMasterTime(state.anchorTime, state.anchorMasterTime, state.rate, CMSyncGetTime(timebase->master));
+	return timeAtMasterTime(state.anchorTime, state.anchorMasterTime, state.rate, CMSyncGetTime(state.master));
 }
 
 static Float64 hostSeconds(void);
-static void timebaseChanged(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped);
+static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped);
 
 #pragma mark - Creating timebases
 
@@ -239,48 +259,67 @@ OSStatus CMTimebaseCreateWithSourceTimebase(CFAllocatorRef allocator, CMTimebase
 
 #pragma mark - Masters
 
-/* The immediate master of a timebase, not retained, or NULL for an argument that is not a timebase. */
-static CFTypeRef masterOf(CMTimebaseRef timebase)
+/* The immediate master of a timebase, or NULL for an argument that is not a timebase. */
+static CFTypeRef copyMasterOf(CMTimebaseRef timebase)
 {
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
-	return object != NULL ? object->master : NULL;
-}
-
-static CFTypeRef retained(CFTypeRef object)
-{
-	return object != NULL ? CFRetain(object) : NULL;
-}
-
-static CFTypeRef masterIfTimebase(CMTimebaseRef timebase)
-{
-	CFTypeRef master = masterOf(timebase);
-	return asTimebase(master);
-}
-
-static CFTypeRef masterIfClock(CMTimebaseRef timebase)
-{
-	CFTypeRef master = masterOf(timebase);
-	return isClock(master) ? master : NULL;
-}
-
-/* The clock at the root of the chain of masters. */
-static CFTypeRef ultimateMasterClock(CMTimebaseRef timebase)
-{
-	CFTypeRef master = masterOf(timebase);
-	while (asTimebase(master) != NULL)
-		master = ((struct OpaqueCMTimebase *)master)->master;
+	if (object == NULL)
+		return NULL;
+	pthread_mutex_lock(&object->lock);
+	CFTypeRef master = CFRetain(object->master);
+	pthread_mutex_unlock(&object->lock);
 	return master;
 }
 
-CMTimebaseRef CMTimebaseCopyMasterTimebase(CMTimebaseRef timebase) { return (CMTimebaseRef)retained(masterIfTimebase(timebase)); }
-CMClockRef CMTimebaseCopyMasterClock(CMTimebaseRef timebase) { return (CMClockRef)retained(masterIfClock(timebase)); }
-CMClockOrTimebaseRef CMTimebaseCopyMaster(CMTimebaseRef timebase) { return retained(masterOf(timebase)); }
-CMClockRef CMTimebaseCopyUltimateMasterClock(CMTimebaseRef timebase) { return (CMClockRef)retained(ultimateMasterClock(timebase)); }
+/* The clock at the root of the chain of masters. */
+static CFTypeRef copyUltimateMasterClock(CMTimebaseRef timebase)
+{
+	CFTypeRef master = copyMasterOf(timebase);
+	while (asTimebase(master) != NULL) {
+		CFTypeRef next = copyMasterOf((CMTimebaseRef)master);
+		CFRelease(master);
+		master = next;
+	}
+	return master;
+}
 
-CMTimebaseRef CMTimebaseGetMasterTimebase(CMTimebaseRef timebase) { return (CMTimebaseRef)masterIfTimebase(timebase); }
-CMClockRef CMTimebaseGetMasterClock(CMTimebaseRef timebase) { return (CMClockRef)masterIfClock(timebase); }
-CMClockOrTimebaseRef CMTimebaseGetMaster(CMTimebaseRef timebase) { return masterOf(timebase); }
-CMClockRef CMTimebaseGetUltimateMasterClock(CMTimebaseRef timebase) { return (CMClockRef)ultimateMasterClock(timebase); }
+/* For the Get functions, which do not retain: the timebase keeps the object alive until its master changes. */
+static CFTypeRef borrowed(CFTypeRef object)
+{
+	if (object != NULL)
+		CFRelease(object);
+	return object;
+}
+
+/* The object if it is wanted, else NULL, releasing it. */
+static CFTypeRef keepIf(CFTypeRef object, Boolean wanted)
+{
+	if (wanted)
+		return object;
+	if (object != NULL)
+		CFRelease(object);
+	return NULL;
+}
+
+CMTimebaseRef CMTimebaseCopyMasterTimebase(CMTimebaseRef timebase)
+{
+	CFTypeRef master = copyMasterOf(timebase);
+	return (CMTimebaseRef)keepIf(master, asTimebase(master) != NULL);
+}
+
+CMClockRef CMTimebaseCopyMasterClock(CMTimebaseRef timebase)
+{
+	CFTypeRef master = copyMasterOf(timebase);
+	return (CMClockRef)keepIf(master, isClock(master));
+}
+
+CMClockOrTimebaseRef CMTimebaseCopyMaster(CMTimebaseRef timebase) { return copyMasterOf(timebase); }
+CMClockRef CMTimebaseCopyUltimateMasterClock(CMTimebaseRef timebase) { return (CMClockRef)copyUltimateMasterClock(timebase); }
+
+CMTimebaseRef CMTimebaseGetMasterTimebase(CMTimebaseRef timebase) { return (CMTimebaseRef)borrowed(CMTimebaseCopyMasterTimebase(timebase)); }
+CMClockRef CMTimebaseGetMasterClock(CMTimebaseRef timebase) { return (CMClockRef)borrowed(CMTimebaseCopyMasterClock(timebase)); }
+CMClockOrTimebaseRef CMTimebaseGetMaster(CMTimebaseRef timebase) { return borrowed(copyMasterOf(timebase)); }
+CMClockRef CMTimebaseGetUltimateMasterClock(CMTimebaseRef timebase) { return (CMClockRef)borrowed(copyUltimateMasterClock(timebase)); }
 
 CMTimebaseRef CMTimebaseCopySourceTimebase(CMTimebaseRef timebase) { return CMTimebaseCopyMasterTimebase(timebase); }
 CMClockRef CMTimebaseCopySourceClock(CMTimebaseRef timebase) { return CMTimebaseCopyMasterClock(timebase); }
@@ -304,7 +343,8 @@ CMTime CMTimebaseGetTime(CMTimebaseRef timebase)
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
 	if (object == NULL)
 		return kCMTimeInvalid;
-	return timeInState(object, stateOf(object));
+	SCOPED_STATE(state, object);
+	return timeInState(state);
 }
 
 CMTime CMTimebaseGetTimeWithTimeScale(CMTimebaseRef timebase, CMTimeScale timescale, CMTimeRoundingMethod method)
@@ -321,18 +361,18 @@ OSStatus CMTimebaseGetTimeAndRate(CMTimebaseRef timebase, CMTime *timeOut, Float
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
 	if (object == NULL)
 		return statusForBadTimebase(timebase);
-	struct timebaseState state = stateOf(object);
+	SCOPED_STATE(state, object);
 	if (rateOut != NULL)
 		*rateOut = state.rate;
 	if (timeOut != NULL)
-		*timeOut = timeInState(object, state);
+		*timeOut = timeInState(state);
 	return noErr;
 }
 
-/* Sets the anchor and the rate in one step. Nothing is checked: macOS stores a rate that is not a number or is
+/* Sets the anchor and the rate in one step; the caller holds timersLock, which is released. Nothing is checked: macOS stores a rate that is not a number or is
    infinite and times that are not numeric, and the time of the timebase is then invalid or infinite
    (black-box observation on 26.7.3 and 10.14.4, tests/src/coremedia_timebase.c). */
-static OSStatus setAnchor(struct OpaqueCMTimebase *timebase, const Float64 *rate, CMTime time, CMTime masterTime, Float64 changeStart)
+static OSStatus setAnchorAndUnlock(struct OpaqueCMTimebase *timebase, const Float64 *rate, CMTime time, CMTime masterTime, Float64 changeStart)
 {
 	pthread_mutex_lock(&timebase->lock);
 	timebase->anchorTime = time;
@@ -340,12 +380,12 @@ static OSStatus setAnchor(struct OpaqueCMTimebase *timebase, const Float64 *rate
 	if (rate != NULL)
 		timebase->rate = *rate;
 	pthread_mutex_unlock(&timebase->lock);
-	timebaseChanged(timebase, changeStart, true);
+	timebaseChangedAndUnlock(timebase, changeStart, true);
 	return noErr;
 }
 
-/* The current time of the master. GUESS: a master that gives no time makes the setters fail with
-   InvalidParameter. */
+/* The current time of the master; the caller holds timersLock, so the master is the one the anchor goes to. GUESS:
+   a master that gives no time makes the setters fail with InvalidParameter. */
 static OSStatus masterNow(struct OpaqueCMTimebase *timebase, CMTime *now)
 {
 	*now = CMSyncGetTime(timebase->master);
@@ -357,7 +397,8 @@ OSStatus CMTimebaseSetAnchorTime(CMTimebaseRef timebase, CMTime timebaseTime, CM
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
 	if (object == NULL)
 		return statusForBadTimebase(timebase);
-	return setAnchor(object, NULL, timebaseTime, immediateMasterTime, hostSeconds());
+	pthread_mutex_lock(&timersLock);
+	return setAnchorAndUnlock(object, NULL, timebaseTime, immediateMasterTime, hostSeconds());
 }
 
 OSStatus CMTimebaseSetTime(CMTimebaseRef timebase, CMTime time)
@@ -372,8 +413,12 @@ OSStatus CMTimebaseSetTime(CMTimebaseRef timebase, CMTime time)
 		return kCMTimebaseError_MissingRequiredParameter;
 	Float64 changeStart = hostSeconds();
 	CMTime now;
+	pthread_mutex_lock(&timersLock);
 	OSStatus status = masterNow(object, &now);
-	return status != noErr ? status : setAnchor(object, NULL, time, now, changeStart);
+	if (status == noErr)
+		return setAnchorAndUnlock(object, NULL, time, now, changeStart);
+	pthread_mutex_unlock(&timersLock);
+	return status;
 }
 
 #pragma mark - Rate
@@ -382,7 +427,10 @@ Float64 CMTimebaseGetRate(CMTimebaseRef timebase)
 {
 	/* GUESS: the documentation does not say what the rate of an argument that is not a timebase is; 0.0. */
 	struct OpaqueCMTimebase *object = asTimebase(timebase);
-	return object != NULL ? stateOf(object).rate : 0.0;
+	if (object == NULL)
+		return 0.0;
+	SCOPED_STATE(state, object);
+	return state.rate;
 }
 
 Float64 CMTimebaseGetEffectiveRate(CMTimebaseRef timebase)
@@ -391,8 +439,14 @@ Float64 CMTimebaseGetEffectiveRate(CMTimebaseRef timebase)
 	if (asTimebase(timebase) == NULL)
 		return 0.0;
 	Float64 rate = 1.0;
-	for (CFTypeRef object = timebase; asTimebase(object) != NULL; object = ((struct OpaqueCMTimebase *)object)->master)
-		rate *= stateOf((struct OpaqueCMTimebase *)object).rate;
+	CFTypeRef object = CFRetain(timebase);
+	while (asTimebase(object) != NULL) {
+		struct timebaseState state = stateOf((struct OpaqueCMTimebase *)object);
+		rate *= state.rate;
+		CFRelease(object);
+		object = state.master;
+	}
+	CFRelease(object);
 	return rate;
 }
 
@@ -406,7 +460,8 @@ OSStatus CMTimebaseSetRateAndAnchorTime(CMTimebaseRef timebase, Float64 rate, CM
 	   "SetRateAndAnchorTime with an invalid master time". */
 	if (!CMTIME_IS_VALID(immediateMasterTime))
 		return kCMTimebaseError_InvalidParameter;
-	return setAnchor(object, &rate, timebaseTime, immediateMasterTime, hostSeconds());
+	pthread_mutex_lock(&timersLock);
+	return setAnchorAndUnlock(object, &rate, timebaseTime, immediateMasterTime, hostSeconds());
 }
 
 OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
@@ -419,9 +474,12 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 		return statusForBadTimebase(timebase);
 	Float64 changeStart = hostSeconds();
 	CMTime now;
+	pthread_mutex_lock(&timersLock);
 	OSStatus status = masterNow(object, &now);
-	if (status != noErr)
+	if (status != noErr) {
+		pthread_mutex_unlock(&timersLock);
 		return status;
+	}
 	pthread_mutex_lock(&object->lock);
 	CMTime time = object->rate == 0.0 ? object->anchorTime
 		: timeAtMasterTime(object->anchorTime, object->anchorMasterTime, object->rate, now);
@@ -429,8 +487,99 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 	object->anchorMasterTime = now;
 	object->rate = rate;
 	pthread_mutex_unlock(&object->lock);
-	timebaseChanged(object, changeStart, false);
+	timebaseChangedAndUnlock(object, changeStart, false);
 	return noErr;
+}
+
+#pragma mark - Changing the master
+
+static CMTime timeAtRootTime(CFTypeRef object, CMTime rootTime);
+
+// CFNotificationCenter and NSNotificationCenter are not bridged in Darling, so post to both, as
+// __MDQueryPostNotification in CoreServices/src/Metadata/MDQuery.c does.
+static void postNotification(CFTypeRef object, CFStringRef name)
+{
+	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), name, object, NULL, true);
+
+	void *(*getClass)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+	void *(*lookup)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+	void *msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
+	if (!getClass || !lookup || !msgSend)
+		return;
+	void *center = getClass("NSNotificationCenter");
+	if (!center)
+		return;
+	center = ((void *(*)(void *, void *))msgSend)(center, lookup("defaultCenter"));
+	((void (*)(void *, void *, CFStringRef, const void *, void *))msgSend)(center, lookup("postNotificationName:object:userInfo:"), name, object, NULL);
+}
+
+/* The time and the rate of the timebase stay as they are: it is anchored again, at its current time and at the time
+   the new master reads at that same instant. GUESS: the documentation gives no error results; a cycle and a master
+   that gives no time are InvalidParameter, and setting the current master again changes and posts nothing. */
+static OSStatus setMaster(CMTimebaseRef timebase, CFTypeRef master, Boolean masterIsClock)
+{
+	struct OpaqueCMTimebase *object = asTimebase(timebase);
+	if (object == NULL)
+		return statusForBadTimebase(timebase);
+	if (master == NULL)
+		return kCMTimebaseError_MissingRequiredParameter;
+	if (masterIsClock ? !isClock(master) : asTimebase(master) == NULL)
+		return kCMTimebaseError_InvalidParameter;
+	Float64 changeStart = hostSeconds();
+	pthread_mutex_lock(&timersLock);
+	OSStatus status = noErr;
+	/* Masters are stable under timersLock, so the chain can be walked without the timebase locks. */
+	for (CFTypeRef link = master; asTimebase(link) != NULL; link = ((struct OpaqueCMTimebase *)link)->master)
+		if (link == (CFTypeRef)object)
+			status = kCMTimebaseError_InvalidParameter;
+	if (status == noErr && !CMTIME_IS_NUMERIC(CMSyncGetTime(master)))
+		status = kCMTimebaseError_InvalidParameter;
+	CFTypeRef old = object->master;
+	if (status != noErr || old == master) {
+		pthread_mutex_unlock(&timersLock);
+		return status;
+	}
+	CMTime rootTime = CMClockGetTime(CMClockGetHostTimeClock());
+	CMTime time = timeAtRootTime(object, rootTime);
+	CMTime masterTime = timeAtRootTime(master, rootTime);
+	if (asTimebase(old) != NULL)
+		unlinkChild(object);
+	pthread_mutex_lock(&object->lock);
+	object->master = CFRetain(master);
+	object->anchorTime = time;
+	object->anchorMasterTime = masterTime;
+	pthread_mutex_unlock(&object->lock);
+	if (!masterIsClock) {
+		struct OpaqueCMTimebase *parent = (struct OpaqueCMTimebase *)master;
+		object->nextSibling = parent->children;
+		parent->children = object;
+	}
+	timebaseChangedAndUnlock(object, changeStart, false);
+	/* Outside the locks: releasing the last reference to a timebase takes timersLock. */
+	CFRelease(old);
+	postNotification(timebase, kCMTimebaseNotification_SourceDidChange);
+	postNotification(timebase, kCMTimebaseNotification_MasterDidChange);
+	return noErr;
+}
+
+OSStatus CMTimebaseSetSourceClock(CMTimebaseRef timebase, CMClockRef newSourceClock)
+{
+	return setMaster(timebase, newSourceClock, true);
+}
+
+OSStatus CMTimebaseSetSourceTimebase(CMTimebaseRef timebase, CMTimebaseRef newSourceTimebase)
+{
+	return setMaster(timebase, newSourceTimebase, false);
+}
+
+OSStatus CMTimebaseSetMasterClock(CMTimebaseRef timebase, CMClockRef newMasterClock)
+{
+	return setMaster(timebase, newMasterClock, true);
+}
+
+OSStatus CMTimebaseSetMasterTimebase(CMTimebaseRef timebase, CMTimebaseRef newMasterTimebase)
+{
+	return setMaster(timebase, newMasterTimebase, false);
 }
 
 #pragma mark - Synchronising clocks and timebases
@@ -441,10 +590,10 @@ static CMTime timeAtRootTime(CFTypeRef object, CMTime rootTime)
 	struct OpaqueCMTimebase *timebase = asTimebase(object);
 	if (timebase == NULL)
 		return isClock(object) ? rootTime : kCMTimeInvalid;
-	struct timebaseState state = stateOf(timebase);
+	SCOPED_STATE(state, timebase);
 	if (state.rate == 0.0)
 		return state.anchorTime;
-	return timeAtMasterTime(state.anchorTime, state.anchorMasterTime, state.rate, timeAtRootTime(timebase->master, rootTime));
+	return timeAtMasterTime(state.anchorTime, state.anchorMasterTime, state.rate, timeAtRootTime(state.master, rootTime));
 }
 
 /* The time of the root clock at which a clock or timebase reads time: the reverse of timeAtRootTime. GUESS: a
@@ -454,11 +603,11 @@ static CMTime rootTimeAtTime(CFTypeRef object, CMTime time)
 	struct OpaqueCMTimebase *timebase = asTimebase(object);
 	if (timebase == NULL)
 		return isClock(object) ? time : kCMTimeInvalid;
-	struct timebaseState state = stateOf(timebase);
+	SCOPED_STATE(state, timebase);
 	if (state.rate == 0.0)
 		return kCMTimeInvalid;
 	CMTime masterTime = CMTimeAdd(state.anchorMasterTime, scaledByRate(CMTimeSubtract(time, state.anchorTime), state.rate, true));
-	return rootTimeAtTime(timebase->master, masterTime);
+	return rootTimeAtTime(state.master, masterTime);
 }
 
 #pragma mark - Timers
@@ -533,11 +682,10 @@ static void moveTimers(struct OpaqueCMTimebase *timebase, Float64 changeStart, B
 		moveTimers(child, changeStart, jumped, removed);
 }
 
-static void timebaseChanged(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped)
+static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped)
 {
 	struct managedTimer *removed = NULL;
 
-	pthread_mutex_lock(&timersLock);
 	moveTimers(timebase, changeStart, jumped, &removed);
 	pthread_mutex_unlock(&timersLock);
 	releaseTimers(removed);
@@ -733,9 +881,9 @@ OSStatus CMSyncGetRelativeRateAndAnchorTime(CMClockOrTimebaseRef ofClockOrTimeba
 		   does not; the older behaviour is followed.) */
 		struct OpaqueCMTimebase *of = asTimebase(ofClockOrTimebase);
 		if (of != NULL && isClock(relativeToClockOrTimebase)) {
-			struct timebaseState state = stateOf(of);
+			SCOPED_STATE(state, of);
 			ofAnchor = state.anchorTime;
-			CMTime rootTime = rootTimeAtTime(of->master, state.anchorMasterTime);
+			CMTime rootTime = rootTimeAtTime(state.master, state.anchorMasterTime);
 			relativeToAnchor = CMTIME_IS_NUMERIC(rootTime) ? timeAtRootTime(relativeToClockOrTimebase, rootTime) : kCMTimeInvalid;
 		} else {
 			ofAnchor = CMSyncConvertTime(kCMTimeZero, relativeToClockOrTimebase, ofClockOrTimebase);

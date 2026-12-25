@@ -234,8 +234,6 @@ void* CMTimeSyncClockCreateForSystemDomainClockIdentifier(void);
 void* CMTimebaseCreateReadOnlyTimebase(void);
 void* CMTimebaseGetTimeClampedAboveAnchorTime(void);
 void* CMTimebaseNotificationBarrier(void);
-void* CMTimebaseSetMasterClock(void);
-void* CMTimebaseSetMasterTimebase(void);
 void* CMTimebaseSetRateAndAnchorTimeWithFlags(void);
 void* CMVideoFormatDescriptionCopyAsBigEndianImageDescriptionBlockBuffer(void);
 void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionBlockBuffer(void);

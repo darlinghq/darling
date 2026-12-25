@@ -1324,16 +1324,6 @@ void* CMTimebaseNotificationBarrier(void) {
     return NULL;
 }
 
-void* CMTimebaseSetMasterClock(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterClock called");
-    return NULL;
-}
-
-void* CMTimebaseSetMasterTimebase(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterTimebase called");
-    return NULL;
-}
-
 void* CMTimebaseSetRateAndAnchorTimeWithFlags(void) {
     if (verbose) puts("STUB: CMTimebaseSetRateAndAnchorTimeWithFlags called");
     return NULL;
