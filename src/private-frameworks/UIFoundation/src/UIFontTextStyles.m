@@ -34,3 +34,23 @@ NSString *const UIFontTextStyleCaption2 = @"UICTFontTextStyleCaption2";
 NSString *const UIFontTextStyleExtraLargeTitle = @"UICTFontTextStyleExtraLargeTitle";
 NSString *const UIFontTextStyleExtraLargeTitle2 = @"UICTFontTextStyleExtraLargeTitle2";
 NSString *const UIFontDescriptorTextStyleAttribute = @"NSCTFontUIUsageAttribute";
+
+/* Private and older names, read on macOS 26.7.3. */
+NSString *const UIFontDescriptorTextStyleCaption1 = @"UICTFontTextStyleCaption1";
+NSString *const UIFontDescriptorTextStyleSubheadline = @"UICTFontTextStyleSubhead";
+NSString *const UIFontTextStyleFootnote1 = @"UICTFontTextStyleFootnote";
+NSString *const UIFontTextStyleFootnote2 = @"UICTFontTextStyleFootnote2";
+NSString *const UIFontTextStyleHeadline1 = @"UICTFontTextStyleHeadline1";
+NSString *const UIFontTextStyleSection1 = @"UICTFontTextStyleSection1";
+NSString *const UIFontTextStyleSection2 = @"UICTFontTextStyleSection2";
+NSString *const UIFontTextStyleSection3 = @"UICTFontTextStyleSection3";
+NSString *const UIFontTextStyleSubhead = @"UICTFontTextStyleSubhead";
+NSString *const UIFontTextStyleSubheadline1 = @"UICTFontTextStyleSubhead1";
+NSString *const UIFontTextStyleSubheadline2 = @"UICTFontTextStyleSubhead2";
+NSString *const UIFontTextStyleSubtitle = @"UICTFontTextStyleSubtitle";
+NSString *const UIFontTextStyleSubtitle1 = @"UICTFontTextStyleSubtitle1";
+NSString *const UIFontTextStyleSubtitle2 = @"UICTFontTextStyleSubtitle2";
+NSString *const UIFontTextStyleSubtitle3 = @"UICTFontTextStyleSubtitle3";
+NSString *const UIFontTextStyleTitle0 = @"UICTFontTextStyleTitle0";
+NSString *const UIFontTextStyleTitle4 = @"UICTFontTextStyleTitle4";
+NSString *const UIFontTextStyleTitle5 = @"UICTFontTextStyleTitle5";

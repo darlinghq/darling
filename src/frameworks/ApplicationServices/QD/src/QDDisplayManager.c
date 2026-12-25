@@ -301,6 +301,16 @@ OSErr _DMConfigureSuspension(Handle displayState, Boolean resume)
 	return noErr;
 }
 
+// The universal procedure pointer of an iterator is the procedure itself, as for the other callbacks of this system
+DMDisplayModeListIteratorUPP NewDMDisplayModeListIteratorUPP(DMDisplayModeListIteratorProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeDMDisplayModeListIteratorUPP(DMDisplayModeListIteratorUPP userUPP)
+{
+}
+
 static short depthOfMode(UInt32 depthMode)
 {
 	return depthMode >= kDepthMode1 && depthMode < kDepthMode1 + 6 ? (short) (1 << (depthMode - kDepthMode1)) : 0;
