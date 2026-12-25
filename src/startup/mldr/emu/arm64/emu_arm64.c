@@ -10,6 +10,7 @@
 #include "emu_arm64_signals.h"
 #include "emu_arm64_syscalls.h"
 #include "emu_arm64_vm.h"
+#include "../../commpage.h"
 #include "../../loader.h"
 #include "../../elfcalls/thread_stack.h"
 #include "../emu_bridge.h"
@@ -233,6 +234,8 @@ uintptr_t emu_arm64_setup_commpage(void)
 		const uint64_t bytes = (uint64_t)info.totalram * info.mem_unit;
 		memcpy(FIELD(MEMORY_SIZE), &bytes, sizeof(bytes));
 	}
+	const uint64_t boottime = commpage_boottime_usec();
+	memcpy(FIELD(BOOTTIME_USEC), &boottime, sizeof(boottime));
 #undef FIELD
 
 	if (mprotect(page, size, PROT_READ) != 0) {
