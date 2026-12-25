@@ -105,9 +105,11 @@ struct TabEntry
 struct OpaqueControlRef
 {
 	// A ControlHandle is a pointer to a pointer to the ControlRecord (Macintosh Toolbox Essentials, Control Manager, "Control
-	// Records"): this field makes a control a handle. Only a control of a definition function of the classic environment keeps
-	// a record, which that function reads and writes; it is NULL for the others.
+	// Records"): this field makes a control a handle. Every control of a classic 68k program has a
+	// record, which the program and a definition function read and write; it is NULL in other programs.
 	void* master;
+	// What Darling last wrote into that record: a field that differs from it was written by the program
+	struct ControlRecordClassic* masterShadow;
 	UInt32 magic;
 	int cls;
 	WindowRef window;
@@ -216,6 +218,18 @@ struct OpaqueControlRef
 // Basics
 // ------------------------------------------------------------------------------------------------
 
+#ifndef __LP64__
+// Set in a classic 68k program (_HISetClassicControlDefinitions)
+static HIClassicControlDefLoader g_classicControlLoader;
+#endif
+
+#ifndef __LP64__
+static void syncRecord(ControlRef c);
+static bool attachRecord(ControlRef c);
+#else
+static void syncRecord(ControlRef c) {}
+#endif
+
 static bool isControl(ControlRef c)
 {
 	return c && c->magic == kControlMagic;
@@ -270,6 +284,16 @@ static ControlRef newControl(int cls, CGRect frame)
 	if (!c)
 		return NULL;
 	c->magic = kControlMagic;
+#ifndef __LP64__
+	// A classic program reads its controls through their ControlHandles (Macintosh Toolbox Essentials, Control Manager,
+	// "Control Records")
+	if (g_classicControlLoader && !attachRecord(c))
+	{
+		free(c->masterShadow);
+		_RecordDisposePtr(c);
+		return NULL;
+	}
+#endif
 	c->cls = cls;
 	c->frame = frame;
 	c->visible = true;
@@ -325,6 +349,7 @@ static CGRect windowFrame(ControlRef c)
 
 static void invalidateControl(ControlRef c)
 {
+	syncRecord(c);
 	// A view that draws nothing (HIViewSetDrawingEnabled: the Dialog Manager draws the items of a dialog that are not controls) has
 	// nothing to erase and draw again: the area is its owner's, who draws it
 	if (c->window && c->visible && c->drawingEnabled)
@@ -388,7 +413,6 @@ _Static_assert(offsetof(struct ControlRecordClassic, contrlRect) == 8 && offseto
 	offsetof(struct ControlRecordClassic, contrlRfCon) == 36 && offsetof(struct ControlRecordClassic, contrlTitle) == 40 &&
 	sizeof(struct ControlRecordClassic) == 296, "the layout of the control record");
 
-static HIClassicControlDefLoader g_classicControlLoader;
 
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader)
 {
@@ -497,17 +521,46 @@ static void recordFromControl(ControlRef c)
 	}
 }
 
-// What the definition function wrote: the state of the control that it may change
+// What the program or a definition function wrote into the record since Darling last filled it: the fields that they may change
 static void controlFromRecord(ControlRef c)
 {
 	const struct ControlRecordClassic* r = c->master;
+	const struct ControlRecordClassic* was = c->masterShadow;
 
-	if (!r)
+	if (!r || !was)
 		return;
-	c->hilite = r->contrlHilite;
-	c->value = r->contrlValue;
-	c->min = r->contrlMin;
-	c->max = r->contrlMax;
+	if (r->contrlHilite != was->contrlHilite)
+		c->hilite = r->contrlHilite;
+	if (r->contrlValue != was->contrlValue)
+		c->value = r->contrlValue;
+	if (r->contrlMin != was->contrlMin)
+		c->min = r->contrlMin;
+	if (r->contrlMax != was->contrlMax)
+		c->max = r->contrlMax;
+	if (r->contrlRfCon != was->contrlRfCon)
+		c->refCon = r->contrlRfCon;
+}
+
+// Takes in what was written into the record, then makes the record say what the control is
+static void syncRecord(ControlRef c)
+{
+	if (!c->master)
+		return;
+	controlFromRecord(c);
+	recordFromControl(c);
+	*c->masterShadow = *(struct ControlRecordClassic*) c->master;
+}
+
+static bool attachRecord(ControlRef c)
+{
+	if (c->master)
+		return true;
+	c->masterShadow = calloc(1, sizeof(struct ControlRecordClassic));
+	c->master = c->masterShadow ? _RecordNewPtr(sizeof(struct ControlRecordClassic)) : NULL;
+	if (!c->master)
+		return false;
+	memset(c->master, 0, sizeof(struct ControlRecordClassic));
+	return true;
 }
 
 static SInt32 callDefinition(ControlRef c, SInt16 message, SInt32 param)
@@ -516,7 +569,7 @@ static SInt32 callDefinition(ControlRef c, SInt16 message, SInt32 param)
 
 	if (!c->defProc)
 		return 0;
-	recordFromControl(c);
+	syncRecord(c);
 	result = c->defProc(c->varCode, c, message, param);
 	if (isControl(c))
 		controlFromRecord(c);
@@ -923,6 +976,7 @@ static void disposeTree(ControlRef c)
 	c->magic = 0;
 	if (c->master)
 		_RecordDisposePtr(c->master);
+	free(c->masterShadow);
 	_RecordDisposePtr(c);
 }
 
@@ -1472,6 +1526,8 @@ static void valueChanged(ControlRef c)
 
 SInt32 HIViewGetValue(HIViewRef inView)
 {
+	if (isControl(inView))
+		syncRecord(inView);
 	return isControl(inView) ? inView->value : 0;
 }
 
@@ -1493,6 +1549,7 @@ OSStatus HIViewSetValue(HIViewRef inView, SInt32 inValue)
 {
 	if (!isView(inView))
 		return paramErr;
+	syncRecord(inView);
 	inValue = clampValue(inView, inValue);
 	if (inView->value != inValue)
 	{
@@ -1504,11 +1561,15 @@ OSStatus HIViewSetValue(HIViewRef inView, SInt32 inValue)
 
 SInt32 HIViewGetMinimum(HIViewRef inView)
 {
+	if (isView(inView))
+		syncRecord(inView);
 	return isView(inView) ? inView->min : 0;
 }
 
 SInt32 HIViewGetMaximum(HIViewRef inView)
 {
+	if (isView(inView))
+		syncRecord(inView);
 	return isView(inView) ? inView->max : 0;
 }
 
@@ -1600,13 +1661,19 @@ SInt16 GetControlVariant(ControlRef theControl)
 
 SInt32 GetControlReference(ControlRef theControl)
 {
+	if (isControl(theControl))
+		syncRecord(theControl);
 	return isControl(theControl) ? (SInt32) theControl->refCon : 0;
 }
 
 void SetControlReference(ControlRef theControl, SInt32 data)
 {
 	if (isControl(theControl))
+	{
+		syncRecord(theControl);
 		theControl->refCon = data;
+		syncRecord(theControl);
+	}
 }
 
 // Control Manager Reference, GetAuxiliaryControlRecord (also GetAuxCtl): the handle of the control's auxiliary control record, whose
@@ -1700,6 +1767,7 @@ OSStatus SetControlTitleWithCFString(ControlRef inControl, CFStringRef inString)
 	if (inControl->title)
 		CFRelease(inControl->title);
 	inControl->title = copy;
+	syncRecord(inControl);
 	sendNotification(inControl, kEventControlTitleChanged);
 	changed(inControl);
 	return noErr;
@@ -4450,7 +4518,10 @@ void DisposeControlActionUPP(ControlActionUPP userUPP)
 void SetControlAction(ControlRef theControl, ControlActionUPP actionProc)
 {
 	if (isControl(theControl))
+	{
 		theControl->action = actionProc;
+		syncRecord(theControl);
+	}
 }
 
 ControlActionUPP GetControlAction(ControlRef theControl)
@@ -5818,6 +5889,7 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 	c->refCon = controlReference;
 	if (!initiallyVisible)
 		HIViewSetVisible(c, false);
+	syncRecord(c);
 	return c;
 }
 
@@ -5904,13 +5976,11 @@ static ControlRef newCustomControl(WindowRef owningWindow, const Rect* boundsRec
 		return NULL;
 	if (makeControl(owningWindow, boundsRect, kClassCustom, &placed, &c) != noErr)
 		return NULL;
-	c->master = _RecordNewPtr(sizeof(struct ControlRecordClassic));
-	if (!c->master)
+	if (!attachRecord(c))
 	{
 		disposeTree(c);
 		return NULL;
 	}
-	memset(c->master, 0, sizeof(struct ControlRecordClassic));
 	c->varCode = (SInt16) (procID & 15);
 	c->refCon = refCon;
 	c->value = value;
@@ -6046,7 +6116,12 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	{
 		// the initial value of a tab control made this way is the ID of the 'tab#' resource that names its tabs
 		loadTabResource(c, initialValue);
-		HIViewSetMaximum(c, maximumValue);
+		// the tabs of the resource are the values the control can take. A maximum given with them names the number of tabs
+		// (Appearance 1.0.1); 0, which Appearance 1.0 ignored, leaves the count of the resource. (Mac OS 8 Control Manager
+		// Reference, control definition IDs: tab control.)
+		c->max = c->tabCount;
+		if (maximumValue > 0 || c->tabCount == 0)
+			HIViewSetMaximum(c, maximumValue);
 	}
 	else if (c->cls != kClassPushButton && c->cls != kClassChasingArrows && c->cls != kClassClock && c->cls != kClassImageWell &&
 		c->cls != kClassListBox)
@@ -6057,6 +6132,7 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	}
 	if (!initiallyVisible)
 		HIViewSetVisible(c, false);
+	syncRecord(c);
 	return c;
 }
 

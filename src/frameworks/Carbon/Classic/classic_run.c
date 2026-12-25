@@ -835,6 +835,11 @@ static void host_leave(void *ctx)
 		engine_unlock(r);
 }
 
+static int host_held(void *ctx)
+{
+	return engine_held_by_me(ctx);
+}
+
 static void host_enter(void *ctx)
 {
 	struct run *r = ctx;
@@ -2422,6 +2427,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.read_guest = guest_read;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
+	l->env.host_held = host_held;
 	l->env.host_enter = host_enter;
 	l->code_hook = segment_code_hook;
 	l->env.checked_resource = checked_resource;
@@ -2462,6 +2468,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
+	l->env.host_held = NULL;
 	l->env.host_enter = NULL;
 	l->code_hook = NULL;
 	l->env.checked_resource = NULL;

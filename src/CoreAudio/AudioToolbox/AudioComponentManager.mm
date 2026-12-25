@@ -75,6 +75,12 @@ static bool isString(CFStringRef str)
 	return true;
 }
 
+bool copyString(CFStringRef str, std::vector<char>& out)
+{
+	out.resize(CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8) + 1);
+	return CFStringGetCString(str, out.data(), out.size(), kCFStringEncodingUTF8);
+}
+
 static UInt32 stringToFourCC(CFStringRef str)
 {
 	union {
@@ -149,9 +155,9 @@ void AudioComponentManager::analyzeComponent(CFBundleRef bundle)
 		if (version)
 			CFNumberGetValue(version, kCFNumberSInt32Type, &versionValue);
 
-		registerComponent(&desc, CFStringGetCStringPtr(name, kCFStringEncodingUTF8), versionValue,
-			CFStringGetCStringPtr(bundlePath, kCFStringEncodingUTF8), CFStringGetCStringPtr(factoryFunction, kCFStringEncodingUTF8),
-			flags);
+		std::vector<char> nameChars, pathChars, factoryChars;
+		if (copyString(name, nameChars) && copyString(bundlePath, pathChars) && copyString(factoryFunction, factoryChars))
+			registerComponent(&desc, nameChars.data(), versionValue, pathChars.data(), factoryChars.data(), flags);
 
 		CFRelease(bundlePath);
 	}
@@ -159,8 +165,10 @@ void AudioComponentManager::analyzeComponent(CFBundleRef bundle)
 
 AudioComponentManager* AudioComponentManager::instance()
 {
-	static AudioComponentManager inst;
-	return &inst;
+	// Never destroyed: an atexit() handler or a termination routine registered before the first audio call runs after
+	// the destructors of this library's statics, and must still be able to dispose of its audio units.
+	static AudioComponentManager* inst = new AudioComponentManager;
+	return inst;
 }
 
 bool AudioComponentManager::isOurInstance(AudioComponentInstance instance)

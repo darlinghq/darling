@@ -215,14 +215,16 @@ const struct classic_tb_trap *classic_tb_trap_of_descriptor(const struct classic
 uint32_t classic_tb_unimplemented_address(const struct classic_tb *tb);
 
 /* Vertical Retrace Manager. The queue is VBLQueue in low memory, linked through the tasks' qLink fields in guest memory.
-   run is called for a task whose count has reached zero, with the task's guest address and the address in its vblAddr; it
-   returns nonzero to go on. */
+   run is called for a task whose count is down to 1, with the task's guest address and the address in its vblAddr; it calls
+   classic_tb_vbl_claim when the routine can run, and returns nonzero to go on. */
 typedef int (*classic_tb_vbl_run_fn)(void *ctx, uint32_t task, uint32_t proc);
 const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
 const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
-/* Whether the task is in the VBL queue now (a task removed while it waited to run must not run) */
+/* The last step of the countdown, when nothing can come between it and the task's routine: *claimed says that the count reached 0 now and the
+   routine must run. A task that was removed while it waited to run must not run, and keeps its count, so that it runs when it is installed
+   again: the decrement and the call are one interrupt (Inside Macintosh: Processes, "Vertical Retrace Manager"). */
 /* NULL, or what is wrong with the queue (a loop, a link outside guest memory) */
-const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued);
+const char *classic_tb_vbl_claim(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *claimed);
 /* One 60 Hz tick: every task with a nonzero vblCount counts down and runs when it reaches zero (the task may reload it) */
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx);
 

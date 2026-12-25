@@ -66,8 +66,15 @@ int main(void)
 	CHECK(update(8, 4, 32, 4, kClip, &red) == (kRealloc | kDepth | kRow | kMap) && red);
 	CHECK(update(8, 4, 32, 4, 0, &red) == (kRealloc | kDepth | kRow | kMap));
 	CHECK(update(32, 4, 8, 4, 0, &red) == (kRealloc | kDepth | kRow | kMap));
-	// nothing to change in an 8-bit world
+	// nothing to change in a world of 1, 8 or 16 bits given its own size and depth
 	CHECK(update(8, 4, 8, 4, 0, &red) == 0 && red);
+	CHECK(update(1, 4, 1, 4, kClip, &red) == 0);
+	CHECK(update(16, 4, 16, 4, 0, &red) == 0 && red);
+	// a 32-bit world given its own size and depth, or depth 0, is replaced: reallocPix and mapPix; clipPix keeps the pixels
+	CHECK(update(32, 4, 32, 4, 0, &red) == (kRealloc | kMap));
+	CHECK(update(32, 4, 32, 4, kClip, &red) == (kRealloc | kMap) && red);
+	CHECK(update(32, 4, 0, 4, 0, &red) == (kRealloc | kMap));
+	CHECK(update(32, 4, 0, 4, kClip, &red) == (kRealloc | kMap) && red);
 
 	printf(failures ? "FAILED: %d\n" : "PASSED\n", failures);
 	return failures != 0;

@@ -28,4 +28,9 @@ int16_t classic_SlotVRemove(void *task, int16_t slot);
 int16_t classic_SIntInstall(void *element, int16_t slot);
 int16_t classic_SIntRemove(void *element, int16_t slot);
 
+/* When the tick after the one of time due comes, at time now (both in ns). The ticks keep to the schedule of the display's vertical retrace,
+   which comes about 60 times a second (Inside Macintosh: Processes, "Vertical Retrace Manager"), whatever time the tasks took or waited for.
+   A tick whose time has passed while the tasks of the one before ran is not made up for: an interrupt is pending once. */
+int64_t classic_vbl_next(int64_t due, int64_t now);
+
 #endif

@@ -152,7 +152,7 @@ faked. Specification: the public UIKit headers and documentation, which give the
 `NSNotificationName` type. The string values equal the symbol names, as observed on a Mac Catalyst
 process on macOS 26.7.3 (pinned by `tests/src/uikit_keyboard_notifications.m`; Chameleon `UIWindow.m`
 uses the same strings, BSD notice in `LICENSE.Chameleon`). The userInfo key constants and the
-private `UIKeyboardRenderDidFinishNotification` are not exported.
+private `UIKeyboardRenderDidFinishNotification` are exported too; nothing posts the latter.
 
 ## UIDevice
 
