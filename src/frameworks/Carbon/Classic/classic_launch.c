@@ -808,6 +808,7 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
+	state.ppc_host = host;
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */

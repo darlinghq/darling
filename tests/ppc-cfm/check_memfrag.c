@@ -539,6 +539,40 @@ static void test_symbols(void)
 	CHECK("magic_data is class 1, at the data the fixture stores its magic in", cfm_find_symbol(&fr, c, "magic_data", &address, &cls)
 		== CFM_FRAG_OK && cls == PEF_SYMBOL_DATA && read_guest32(&fk, address) == FX68_MAGIC);
 	CHECK("sub3 is a vector", cfm_find_symbol(&fr, c, "sub3", &address, &cls) == CFM_FRAG_OK && cls == CFM_SYMBOL_TVECT);
+	{
+		/* the data export again with the class of a direct data area symbol (3, kTOCCFragSymbol) and of glue (4), then 5, which PEF does not define
+		   (GUESS G11): the export is the last one of the table, its class the top byte of its first long */
+		struct pef_container pc;
+		struct pef_loader pl;
+		struct cfm_connection *toc = NULL;
+		uint8_t *entry = NULL;
+		uint8_t klass;
+
+		if (pef_open(file, len, &pc) == PEF_OK && pef_loader_open(&pc, &pl) == PEF_OK)
+			entry = (uint8_t *)pl.buf + pl.export_hash_offset + 4u * (1u << pl.export_hash_power) + 4u * pl.exported_symbol_count
+				+ 10u * (pl.exported_symbol_count - 1);
+		CHECK("the data export of the fixture is found in its loader section", entry != NULL && (entry[0] & 0x0F) == PEF_SYMBOL_DATA);
+		for (klass = PEF_SYMBOL_TOC; entry != NULL && klass <= PEF_SYMBOL_GLUE + 1; klass++) {
+			char lib[16];
+
+			entry[0] = klass;
+			snprintf(lib, sizeof lib, "ClassLib%u", klass);
+			address = 0; cls = 0xEE;
+			if (cfm_get_mem_fragment(&fr, file, (uint32_t)len, lib, CFM_LOAD_REFERENCE, &toc, &main_at) != CFM_FRAG_OK) {
+				CHECK("a library with the export of another class is made", 0);
+				break;
+			}
+			if (klass <= PEF_SYMBOL_GLUE)
+				CHECK("a TOC or glue export is found with its class, at its address in its section", cfm_find_symbol(&fr, toc, "magic_data", &address, &cls)
+					== CFM_FRAG_OK && cls == klass && read_guest32(&fk, address) == FX68_MAGIC);
+			else
+				CHECK("an export of class 5, which PEF does not define, is not found", cfm_find_symbol(&fr, toc, "magic_data", &address, &cls)
+					== CFM_FRAG_NO_SYMBOL && cls == 0xEE);
+			cfm_close_connection(&fr, toc);
+		}
+		if (entry != NULL)
+			entry[0] = PEF_SYMBOL_DATA;
+	}
 	address = 0xDEADBEEFu; cls = 0xEE; strcpy(name, "untouched");
 	CHECK("the index count is past the end, and the outputs stay", cfm_get_ind_symbol(&fr, c, count, name, &address, &cls)
 		== CFM_FRAG_NO_SYMBOL && address == 0xDEADBEEFu && cls == 0xEE && strcmp(name, "untouched") == 0);

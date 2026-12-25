@@ -23,6 +23,7 @@ enum { CLASSIC_CFM_MAX_SELECTOR = 7 };
 struct classic_cfm_id {
 	uint32_t id;
 	struct cfm_connection *connection;
+	struct cfm_fragments *table;   /* the table the connection is in: the 68k one or the PowerPC one */
 };
 
 /* The sections registered for one fragment, as they were at load time: released unregisters exactly these, whatever init or term did to the
@@ -48,6 +49,13 @@ struct classic_cfm {
 	   default) leaves the selector not served. Called with the engine lock held, a synchronous local read that never calls back in. */
 	int16_t (*read_fork)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	char load_error[200];   /* why the last GetMemFragment failed that had a reason to give: the hook's, or what preparing the container said (an import is named) */
+	/* The PowerPC side (classic_cfm_set_powerpc): a second table on the process's PowerPC host, for the 'pwpc' containers and the PowerPC libraries a
+	   68k program asks for. Its connections get IDs from the same counter, so an ID names one connection of either table. */
+	const struct cfm_host *ppc_host;
+	struct cfm_fragments ppc;
+	int ppc_ready;          /* ppc has been made (at the first PowerPC load) */
+	int ppc_refused;        /* PowerPC fragments are refused: the program runs with 24-bit addressing */
+	unsigned ppc_refusals;  /* the loads refused for that so far, for the run's message */
 };
 
 /* Nonzero on success. host must stay valid until classic_cfm_destroy. read reads guest memory (the sections the host maps).
@@ -58,6 +66,21 @@ struct classic_cfm {
    another section, or that does not fit the registry is refused (fragNoMem) with load_error set. */
 int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host, cfm_rd_read read, void *read_ctx);
 void classic_cfm_destroy(struct classic_cfm *c);
+
+/* Lets the program load PowerPC fragments (GUESS C157, C160): a 'pwpc' container given to GetDiskFragment or GetMemFragment, and GetSharedLibrary with
+   the architecture 'pwpc', go to a second table on host, a PowerPC host (runs_m68k 0: cfm_call, the library map and the bridge of the launcher), made
+   at the first such call; FindSymbol of such a connection gives the routine's PowerPC transition vector, which the program calls through a descriptor
+   it makes with NewRoutineDescriptor(kPowerPCISA). No section of a PowerPC fragment is registered with Mixed Mode as a CFM-68K world. With addr24
+   set (a program that runs with 24-bit addressing: a PowerPC Macintosh has no 24-bit mode, and PowerPC code would dereference the flag bits of its
+   master pointers) a 'pwpc' container is refused with cfragArchitectureErr, as CFM-68K on a 68k Macintosh refuses it, and GetSharedLibrary('pwpc')
+   finds nothing, as without a PowerPC host. Without this call (the host tests, a host that cannot run PowerPC code) 'pwpc' containers fail as the
+   68k table's core says (cfragLibConnErr). */
+void classic_cfm_set_powerpc(struct classic_cfm *c, const struct cfm_host *host, int addr24);
+
+/* Releases every fragment of both tables that the program loaded and whose use has not ended, each with its termination routine, as
+   cfm_fragments_release_all does (the 68k table first). Tables that are busy with an init or term routine of another thread, or a term
+   anywhere, are left alone. */
+void classic_cfm_release_all(struct classic_cfm *c);
 
 /* The routine of a selector (1 to CLASSIC_CFM_MAX_SELECTOR) and the number of 4-byte parameters of its frame; NULL and 0 for any other */
 const char *classic_cfm_name(unsigned selector);
