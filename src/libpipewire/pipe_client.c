@@ -97,6 +97,8 @@ struct darling_pw_stream
 	/* PipeWire ignores set_active() until the node has been created. Remember
 	 * the caller's choice so it can be reapplied when that happens. */
 	int want_active;
+	/* There was a process event or a change of the state (guarded by the loop lock). */
+	int woken;
 	size_t bytes_per_frame;
 
 	pthread_mutex_t format_mutex;
@@ -396,6 +398,7 @@ static int audio_metadata_property(void* data, uint32_t subject, const char* key
 		darling_pw_default_name(value, probe->default_sink, sizeof(probe->default_sink));
 	else if (strcmp(key, "default.audio.source") == 0)
 		darling_pw_default_name(value, probe->default_source, sizeof(probe->default_source));
+	pw_thread_loop_signal(probe->loop, false);
 	return 0;
 }
 
@@ -519,8 +522,8 @@ static void audio_done(void* data, uint32_t id, int seq)
 	(void) id; (void) seq;
 	if (probe->sync_stage == 0)
 	{
-		/* Every global is known and bound; the node infos and the default
-		 * metadata answer a bind before this second round trip returns. */
+		/* Every global is known and bound; the node infos answer a bind before
+		 * this second round trip returns. The metadata does so nearly always. */
 		probe->sync_stage = 1;
 		pw_core_sync(probe->core, PW_ID_CORE, 2);
 		return;
@@ -533,6 +536,19 @@ static const struct pw_core_events audio_core_events = {
 	.version = PW_VERSION_CORE_EVENTS,
 	.done = audio_done,
 };
+
+/* Whether there are nodes of a direction, and metadata, but no default yet */
+static int audio_defaults_missing(const struct audio_probe* probe)
+{
+	if (!probe->metadata)
+		return 0;
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		if (!(probe->out[i].input ? probe->default_source : probe->default_sink)[0])
+			return 1;
+	}
+	return 0;
+}
 
 static void mark_audio_defaults(struct audio_probe* probe)
 {
@@ -621,6 +637,16 @@ int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t
 	pw_core_sync(core, PW_ID_CORE, 1);
 	for (i = 0; i < 3 && !probe.done; i++)
 		pw_thread_loop_timed_wait(loop, 1);
+	/* The metadata is the session manager's, and the server passes its values
+	 * on: a round trip to the server does not always bring them. */
+	if (probe.done && audio_defaults_missing(&probe))
+	{
+		struct timespec deadline;
+		pw_thread_loop_get_time(loop, &deadline, DARLING_PW_DEFAULTS_WAIT_NS);
+		while (audio_defaults_missing(&probe)
+			&& pw_thread_loop_timed_wait_full(loop, &deadline) == 0)
+			;
+	}
 	pw_thread_loop_unlock(loop);
 	pw_thread_loop_stop(loop);
 	result = (int) probe.count;
@@ -1196,6 +1222,8 @@ static void on_process(void* data)
 {
 	struct darling_pw_stream* stream = data;
 
+	stream->woken = 1;
+	pw_thread_loop_signal(stream->loop, false);
 	if (stream->events.process)
 		stream->events.process(stream->user_data);
 }
@@ -1208,6 +1236,7 @@ static void on_state_changed(void* data, enum pw_stream_state old_state,
 	(void) error;
 
 	stream->state = (int) state;
+	stream->woken = 1;
 	pw_thread_loop_signal(stream->loop, false);
 	/* The node now exists, so an activation requested while it was still
 	 * connecting can take effect. */
@@ -1302,11 +1331,17 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	props = pw_properties_new(NULL, NULL);
 	if (!props)
 		goto fail;
-	pw_properties_set(props, PW_KEY_NODE_NAME, name);
+	/* The node's name is the program's where there is one: volume controls show it. */
+	pw_properties_set(props, PW_KEY_NODE_NAME, config->application_name ? config->application_name : name);
 	pw_properties_set(props, PW_KEY_MEDIA_NAME, name);
 	pw_properties_set(props, PW_KEY_MEDIA_TYPE, config->media == DARLING_PW_MEDIA_AUDIO ? "Audio" : "Video");
 	pw_properties_set(props, PW_KEY_MEDIA_CATEGORY, config->capture ? "Capture" : "Playback");
-	pw_properties_set(props, PW_KEY_MEDIA_ROLE, config->role ? config->role : (config->capture ? "capture" : "playback"));
+	if (config->role)
+		pw_properties_set(props, PW_KEY_MEDIA_ROLE, config->role);
+	if (config->application_name)
+		pw_properties_set(props, PW_KEY_APP_NAME, config->application_name);
+	if (config->application_id)
+		pw_properties_set(props, PW_KEY_APP_ID, config->application_id);
 	/* ScreenCast v6 streams are selected by object serial rather than by the
 	 * node id returned in the request response. */
 	if (config->target_object && config->target_object[0] != '\0')
@@ -1425,6 +1460,27 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms)
 			break;
 	}
 	result = stream->state == (int) PW_STREAM_STATE_STREAMING ? 0 : -ETIMEDOUT;
+	pw_thread_loop_unlock(stream->loop);
+	return result;
+}
+
+int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms)
+{
+	struct timespec deadline;
+	int result;
+
+	if (!stream)
+		return -EINVAL;
+	pw_thread_loop_lock(stream->loop);
+	pw_thread_loop_get_time(stream->loop, &deadline,
+		(int64_t) (timeout_ms > 0 ? timeout_ms : 0) * 1000000);
+	while (!stream->woken)
+	{
+		if (pw_thread_loop_timed_wait_full(stream->loop, &deadline) != 0)
+			break;
+	}
+	result = stream->woken;
+	stream->woken = 0;
 	pw_thread_loop_unlock(stream->loop);
 	return result;
 }

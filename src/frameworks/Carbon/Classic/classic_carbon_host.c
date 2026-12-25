@@ -257,9 +257,9 @@ int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t typ
 	return 1;
 }
 
-/* The CODE resource of the application's own resource file, whichever file is current: the Segment Manager loads a segment from the
-   application's file (Inside Macintosh: Processes, Segment Manager; the file of CurApRefNum), and a program that opened another resource
-   file has made that one current. */
+/* The CODE resource of a segment. The application's own resource file comes first, whichever file is current: a program that opened another
+   resource file has made that one current. A segment that the application's file does not have is looked up with GetResource, from the
+   current file down, as an application that keeps segments in a second file it has opened relies on. */
 static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 {
 	int16_t current = c->app_ref != 0 && c->fn[CUR_RES_FILE] && c->fn[USE_RES_FILE] ? FN(c, CUR_RES_FILE, int16_t (*)(void))() : 0;
@@ -272,6 +272,8 @@ static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	if (current != 0)
 		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
+	if (!h && c->fn[GET_RESOURCE])
+		h = FN(c, GET_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	return h;
 }
 
