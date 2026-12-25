@@ -245,6 +245,7 @@
   "pfw-CoreSymbolication": {"dirs": ["src/private-frameworks/CoreSymbolication"], "deps": []},
   "pfw-CoreUtils": {"dirs": ["src/private-frameworks/CoreUtils"], "deps": []},
   "pfw-CrashReporterSupport": {"dirs": ["src/private-frameworks/CrashReporterSupport"], "deps": []},
+  "pfw-DAAPKit": {"dirs": ["src/private-frameworks/DAAPKit"], "deps": []},
   "pfw-DataDetectors": {"dirs": ["src/private-frameworks/DataDetectors"], "deps": []},
   "pfw-DataDetectorsCore": {"dirs": ["src/private-frameworks/DataDetectorsCore"], "deps": []},
   "pfw-DataDetectorsNaturalLanguage": {"dirs": ["src/private-frameworks/DataDetectorsNaturalLanguage"], "deps": []},
