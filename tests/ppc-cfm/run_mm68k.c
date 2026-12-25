@@ -398,7 +398,8 @@ int main(void)
 			/* move.l #$12345600,d0; _SwapMMUMode; rts */
 			uint32_t dirty = WORDS16(code + 0x6C0, 0x203C, 0x1234, 0x5600, 0xA05D, 0x4E75);
 
-			CHECK("quirk: SwapMMUMode leaves no upper bytes of D0", call_cup(v, 0x31, dirty, 0) == 1 && !run_stopped());
+			v = new_descriptor(dirty, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+			CHECK("quirk: SwapMMUMode leaves no upper bytes of D0", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
 		}
 		v = new_descriptor(to32, PI_C | PI_RESULT(3), CFM_ISA_M68K);
 		CHECK("and asking for 32 bits gives it too", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
