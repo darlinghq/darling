@@ -2,6 +2,7 @@
 # A test that finds no Metal device and can tell so exits with 77.
 set(metal_tests
 	argument_encoder
+	blit_texture_copies
 	function_stitching
 	indirect_command_buffer
 	library_file
