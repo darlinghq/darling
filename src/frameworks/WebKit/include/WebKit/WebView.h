@@ -14,6 +14,9 @@ extern NSString *WebActionElementKey;
 extern NSString *WebActionModifierFlagsKey;
 extern NSString *WebActionOriginalURLKey;
 
+@class WebBackForwardList;
+@class WebHistoryItem;
+@class WebFrame;
 @class WebPreferences;
 @class WebViewPrivate;
 
@@ -29,6 +32,39 @@ extern NSString *WebActionOriginalURLKey;
 @property (nonatomic, assign) id frameLoadDelegate;
 @property (nonatomic, assign) id policyDelegate;
 @property (nonatomic, assign, setter=setUIDelegate:) id UIDelegate;
+
+- (WebFrame *)mainFrame;
+- (NSString *)mainFrameURL;
+- (void)setMainFrameURL:(NSString *)URLString;
+- (NSString *)mainFrameTitle;
+- (BOOL)isLoading;
+- (BOOL)canGoBack;
+- (BOOL)canGoForward;
+- (BOOL)goBack;
+- (BOOL)goForward;
+
+- (IBAction)takeStringURLFrom:(id)sender;
+- (IBAction)stopLoading:(id)sender;
+- (IBAction)reload:(id)sender;
+- (IBAction)reloadFromOrigin:(id)sender;
+- (IBAction)goBack:(id)sender;
+- (IBAction)goForward:(id)sender;
+
+@property (nonatomic, assign) id resourceLoadDelegate;
+@property (nonatomic, assign) id downloadDelegate;
+@property (nonatomic, copy) NSString *customUserAgent;
+@property (nonatomic, copy) NSString *applicationNameForUserAgent;
+@property (nonatomic, copy) NSString *customTextEncodingName;
+@property (nonatomic) float textSizeMultiplier;
+@property (nonatomic, getter=isEditable) BOOL editable;
+@property (nonatomic, copy) NSString *groupName;
+
+- (NSString *)userAgentForURL:(NSURL *)URL;
+- (double)estimatedProgress;
+- (WebBackForwardList *)backForwardList;
+- (void)setMaintainsBackForwardList:(BOOL)flag;
+- (BOOL)goToBackForwardItem:(WebHistoryItem *)item;
+- (void)close;
 @end
 
 @interface WebHTMLView : NSObject

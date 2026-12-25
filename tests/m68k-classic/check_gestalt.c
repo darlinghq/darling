@@ -146,7 +146,7 @@ static void check_sysenvirons(void)
 	w = world(2, &r, b);
 	CHECK("SysEnvirons 2 succeeds", r == 0);
 	CHECK("environsVersion is the version requested", classic_get16(w) == 2);
-	CHECK("machineType is envMachUnknown", classic_get16(w + 2) == 0);
+	CHECK("machineType is envMacIIci, the machine 'mach' names for the 68030", classic_get16(w + 2) == 9);
 	CHECK("systemVersion is $0761", classic_get16(w + 4) == 0x0761);
 	CHECK("processor is env68030", classic_get16(w + 6) == 4);
 	CHECK("hasFPU", w[8] == 1);
@@ -164,6 +164,19 @@ static void check_sysenvirons(void)
 	CHECK("version 0: envBadVers, the record untouched", r == -5501 && b[0] == 0xEE && b[15] == 0xEE);
 	w = world(-1, &r, b);
 	CHECK("a negative version: envBadVers", r == -5501);
+
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);
+	w = world(2, &r, b);
+	CHECK("a 68000 is a Macintosh Plus: envMacPlus", r == 0 && classic_get16(w + 2) == 2);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68020);
+	w = world(2, &r, b);
+	CHECK("a 68020 is a Macintosh II: envMacII", r == 0 && classic_get16(w + 2) == 4);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68040);
+	w = world(2, &r, b);
+	CHECK("a 68040 is a Quadra 700, after the IIfx: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
+	configure(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030);
+	w = world(2, &r, b);
+	CHECK("a CFM-68K process is on a PowerPC machine: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
 	CHECK("a NULL record is paramErr", ClassicSysEnvirons(2, NULL) == -50);
 
 	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);

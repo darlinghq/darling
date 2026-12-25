@@ -322,6 +322,7 @@
 #import <MapKit/_MKMapItemUserRatingSnippetReview.h>
 #import <MapKit/_MKMapItemUserRatingSnippetTip.h>
 #import <MapKit/MKMapItem.h>
+#import <MapKit/MKLocalPointsOfInterestRequest.h>
 #import <MapKit/MKMapView.h>
 #import <MapKit/_MKAnnotationDragGestureRecognizer.h>
 #import <MapKit/_MKMapViewSuspendedEffectsToken.h>

@@ -101,6 +101,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 		NSString *title = [super title];
 		if ([title length] > 0)
 			[_host setTitle:title];
+		[self _hostWasCreated];
 	}
 	return _host;
 }
@@ -257,16 +258,16 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 
 - (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
 {
-	if ([keyEvent isRepeat])
-		return;
 	UIWindow *window = _keyWindow ?: [self _frontWindow];
 	if (window == nil)
 		return;
 	UIResponder *responder = _UIKitCurrentFirstResponder();
 	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
 		responder = window;
-	/* A key command takes the key press. */
+	/* A key command takes the key press. A repeat runs only a repeatable key command; it makes no press. */
 	if ([keyEvent down] && _UIKitPerformKeyCommand(window, responder, keyEvent))
+		return;
+	if ([keyEvent isRepeat])
 		return;
 	UIKeyboardHIDUsage usage = _UIKitHIDUsageForMacKeyCode([keyEvent keyCode]);
 	UIKeyModifierFlags flags = (UIKeyModifierFlags)[keyEvent modifierFlags];
@@ -311,6 +312,10 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command
 {
 	UIResponder *responder = _UIKitCurrentFirstResponder();
+	/* Tab leaves a single-line text input. */
+	if (([command isEqualToString:@"insertTab:"] && _UIKitFocusTab(NO))
+	    || ([command isEqualToString:@"insertBacktab:"] && _UIKitFocusTab(YES)))
+		return;
 	if ([responder respondsToSelector:@selector(_performTextCommand:)]) {
 		[(id)responder _performTextCommand:command];
 		return;

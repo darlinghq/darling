@@ -61,6 +61,10 @@ extern AVCaptureSceneMonitoringStatus const AVCaptureSceneMonitoringStatusNotEno
 extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonNotEnoughLight API_AVAILABLE(macos(15.0));
 extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonSubjectTooClose API_AVAILABLE(macos(15.0));
 
+extern NSString *const AVCaptureDeviceSubjectAreaDidChangeNotification;
+// Passed for the ISO of a custom exposure to keep the current ISO.
+extern const float AVCaptureISOCurrent;
+
 @interface AVCaptureDevice : NSObject
 
 + (NSArray*)devices;

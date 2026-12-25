@@ -36,6 +36,11 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 // levels of TextOrder. itl2Handle is not used.
 short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
 short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
+
+// The order of two Pascal strings of the given scripts and languages, as TextOrder
+short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);
+// 0 if CompareString finds the strings equal, 1 if not
+short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
 #endif
 
 // RelString and relstring are in the 64-bit CarbonCore as well, although the header of Apple hides them there:

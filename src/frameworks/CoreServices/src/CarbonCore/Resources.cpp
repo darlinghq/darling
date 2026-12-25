@@ -1412,6 +1412,26 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 	return allRes[index-1]->getHandle();
 }
 
+// The 'FOND' resource that follows the given one in the order GetIndResource counts them in (the resource chain, topmost file
+// first), NULL after the last one. resNotFound for a handle that is not a 'FOND' resource.
+Handle GetNextFOND(Handle fondHandle)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	Resources::ResourceData* given = findResourceDataByHandle(fondHandle);
+
+	if (!given || given->type != 'FOND')
+	{
+		g_lastError = resNotFound;
+		return nullptr;
+	}
+
+	auto& all = resourcesOfType('FOND');
+	auto it = std::find(all.begin(), all.end(), given);
+	g_lastError = noErr;
+	return it == all.end() || ++it == all.end() ? nullptr : (*it)->getHandle();
+}
+
 Handle Get1IndResource(ResType type, ResourceIndex index)
 {
 	ensureAppResourceFile();
@@ -1668,7 +1688,8 @@ void RemoveResource(Handle res)
 		return;
 	}
 
-	g_currentResources->remove(res);
+	// A handle that is not a resource of the current file is left alone (Resource Manager Reference: rmvResFailed)
+	g_lastError = g_currentResources->remove(res) ? noErr : rmvResFailed;
 }
 
 void ReleaseResource(Handle res)

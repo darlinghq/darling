@@ -79,6 +79,7 @@ darling_ppc_executable(LaunchCFMApp
 		cfm_trace.c cfm_trace_entry.s
 		cfm_m68k.c cfm_m68k_marshal.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c
+		cfm_pkg1.c cfm_pkg2.c cfm_pkg3.c cfm_pkg4.c cfm_pkg5.c cfm_pkg6.c cfm_pkg7.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
 	DEFINITIONS -DCLASSIC_LATE_BIND -DCLASSIC_RUN_LOOP

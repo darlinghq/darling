@@ -320,6 +320,22 @@ static void setPeriod(CVDisplayLinkRef link)
 	pthread_mutex_unlock(&link->state->lock);
 }
 
+// QUIRK: kCGNullDirectDisplay is accepted wherever a link takes a display:
+// CVDisplayLinkCreateWithCGDisplay, CVDisplayLinkCreateWithCGDisplays (also
+// as one entry of several, where it becomes the current display as the first
+// entry) and CVDisplayLinkSetCurrentCGDisplay (even on a link created for
+// other displays). Such a link reports display 0 and runs at a fixed rate.
+// The documentation does not cover it. Evidence: black-box observation, tier
+// 2: on macOS 10.14.4 (x86_64) the link runs at 60 Hz (nominal period
+// 1000/60000), on macOS 26.7.3 at 30 Hz; we follow 10.14 (the default rate).
+// WebKit's display refresh monitor relies on it: it creates a link for
+// display 0 while its view's window has not been on screen.
+// Test: tests/src/cvdisplaylink_null_display.c
+static bool isNullDisplay(CGDirectDisplayID display)
+{
+	return display == kCGNullDirectDisplay;
+}
+
 static CVReturn createLink(const CGDirectDisplayID* displays, CFIndex count, CVDisplayLinkRef* displayLinkOut)
 {
 	CFIndex extra = sizeof(struct __CVDisplayLink) - sizeof(CFRuntimeBase);
@@ -357,11 +373,6 @@ CVReturn CVDisplayLinkCreateWithCGDisplays(
 	*displayLinkOut = NULL;
 	if (!displayArray || count <= 0)
 		return kCVReturnInvalidArgument;
-	for (CFIndex i = 0; i < count; i++)
-	{
-		if (displayArray[i] == kCGNullDirectDisplay)
-			return kCVReturnInvalidDisplay;
-	}
 	return createLink(displayArray, count, displayLinkOut);
 }
 
@@ -372,8 +383,6 @@ CVReturn CVDisplayLinkCreateWithCGDisplay(
 	if (!displayLinkOut)
 		return kCVReturnInvalidArgument;
 	*displayLinkOut = NULL;
-	if (displayID == kCGNullDirectDisplay)
-		return kCVReturnInvalidDisplay;
 	return createLink(&displayID, 1, displayLinkOut);
 }
 
@@ -436,11 +445,9 @@ CVReturn CVDisplayLinkSetCurrentCGDisplay(CVDisplayLinkRef CV_NONNULL displayLin
 {
 	if (!isValidLink(displayLink))
 		return kCVReturnInvalidArgument;
-	if (displayID == kCGNullDirectDisplay)
-		return kCVReturnInvalidDisplay;
 
-	// A link created for some displays only follows those.
-	if (displayLink->displayCount > 0)
+	// A link created for some displays only follows those, and the null display (see isNullDisplay).
+	if (displayLink->displayCount > 0 && !isNullDisplay(displayID))
 	{
 		CFIndex i;
 		for (i = 0; i < displayLink->displayCount; i++)
@@ -468,7 +475,7 @@ CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef disp
 
 	for (NSWindow* window in windowArray)
 	{
-		CGWindow* cgw = [window platformWindow];
+		CGWindow* cgw = [window _platformWindow];
 		CGLContextObj ctxt = (CGLContextObj)[cgw cglContext];
 		if (ctxt == cglContext)
 		{

@@ -401,10 +401,12 @@ static void describeDepth(struct QDDevice *d, short depth)
 	if (screensTakeOtherDepths())
 		_CGSDisplaySetFramebufferDepth(d->display, (uint32_t) depth);
 	if (depth == 8 || depth == 4 || depth == 2 || depth == 1) {
-		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device. A program
-		// reads it through the pixel map (pmTable), so it is a record of the record heap like the device, not a handle of the Memory
-		// Manager that GetCTable makes: that one is out of reach of a 24-bit program.
-		CTabHandle fresh = GetCTable(depth);
+		// the system's standard table of the depth (white and black at 1 bit), not a 'clut' resource of the program, which GetCTable
+		// would find first: the screen's table is the system's, a program changes it with SetEntries or the Palette Manager (Inside
+		// Macintosh: Imaging With QuickDraw, "Graphics Devices"; Advanced Color Imaging, "Color Manager"). The handle is kept for the
+		// life of the device. A program reads it through the pixel map (pmTable), so it is a record of the record heap like the device,
+		// not a handle of the Memory Manager: that one is out of reach of a 24-bit program.
+		CTabHandle fresh = QDStandardColorTable(depth);
 		if (fresh) {
 			size_t size = (size_t) GetHandleSize((Handle) fresh);
 			if (d->clut == NULL)

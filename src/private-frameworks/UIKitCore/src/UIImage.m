@@ -27,19 +27,33 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import <Foundation/Foundation.h>
 #import <UIKit/UIImage.h>
 #include <CoreGraphics/CGBitmapContext.h>
 #include <CoreGraphics/CGContext.h>
 #import <Foundation/NSException.h>
 #import <ImageIO/CGImageDestination.h>
+#import "UIImageExtrasPrivate.h"
 #include <math.h>
 
+@interface UIImage ()
+- (instancetype)_initWithCGImage:(CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
+@end
+
+UIImage *_UIKitImageWithPixels(CGImageRef pixels, CGFloat scale, UIImageOrientation orientation)
+{
+    return [[UIImage alloc] _initWithCGImage:pixels scale:scale orientation:orientation];
+}
+
 @implementation UIImage
+// An image made with init has no pixels and a size of zero, like UIImage() in Swift.
+// QUIRK: -init (UIImage() in Swift) makes an empty image: no CGImage, a size of zero, scale 1, the up
+// orientation and the automatic rendering mode; images derived from it are empty and it has no PNG data.
+// Not documented. Evidence: black-box observation in a Mac Catalyst process on macOS 26.7.3 (tier 2).
+// Test: tests/src/uikit_image_empty.m
 - (instancetype)init
 {
-    self = nil;
-    [NSException raise:NSInvalidArgumentException format:@"Use a CGImage initializer"];
-    return nil;
+    return [self _initWithCGImage:NULL scale:1 orientation:UIImageOrientationUp];
 }
 - (instancetype)initWithCGImage:(CGImageRef)image
 {
@@ -49,6 +63,11 @@
 {
     if (image == NULL)
         return nil;
+    return [self _initWithCGImage:image scale:scale orientation:orientation];
+}
+// Also takes the NULL image of an empty image.
+- (instancetype)_initWithCGImage:(CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation
+{
     if (!isfinite(scale) || scale <= 0) {
         self = nil;
         [NSException raise:NSInvalidArgumentException format:@"Image scale must be finite and positive"];
@@ -68,7 +87,7 @@
             [NSException raise:NSInvalidArgumentException format:@"Unknown image orientation"];
     }
     if ((self = [super init])) {
-        _CGImage = CGImageRetain(image);
+        _CGImage = image != NULL ? CGImageRetain(image) : NULL;
         _scale = scale;
         _orientation = orientation;
     }
@@ -146,7 +165,7 @@ static CGImageRef createStraightRGBA(CGImageRef source)
     return result;
 }
 
-NSData *UIImagePNGRepresentation(UIImage *image)
+static NSData *encodedImage(UIImage *image, CFStringRef type, NSDictionary *properties)
 {
     if (image.CGImage == NULL || image.imageOrientation != UIImageOrientationUp)
         return nil;
@@ -158,7 +177,7 @@ NSData *UIImagePNGRepresentation(UIImage *image)
         CGImageRelease(bitmap);
         return nil;
     }
-    CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData(data, type, 1, NULL);
     if (destination == NULL) {
         CGImageRelease(bitmap);
         CFRelease(data);
@@ -166,7 +185,7 @@ NSData *UIImagePNGRepresentation(UIImage *image)
     }
     BOOL success;
     @try {
-        CGImageDestinationAddImage(destination, bitmap, NULL);
+        CGImageDestinationAddImage(destination, bitmap, (__bridge CFDictionaryRef)properties);
         success = CGImageDestinationFinalize(destination);
     } @catch (NSException *exception) {
         CGImageRelease(bitmap);
@@ -181,4 +200,17 @@ NSData *UIImagePNGRepresentation(UIImage *image)
         return nil;
     }
     return CFBridgingRelease(data);
+}
+
+NSData *UIImagePNGRepresentation(UIImage *image)
+{
+    return encodedImage(image, CFSTR("public.png"), nil);
+}
+
+/* nil when ImageIO has no JPEG encoder. */
+NSData *UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality)
+{
+    CGFloat quality = MAX(0, MIN(1, compressionQuality));
+    return encodedImage(image, CFSTR("public.jpeg"),
+                        @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality : @(quality)});
 }

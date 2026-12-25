@@ -51,6 +51,7 @@
 #include <sys/xattr.h>
 #include <stdlib.h>
 #include <string.h>
+#include "darling-ustring.h"
 
 // What of the file panel is used. The class is looked up by name once the application framework is loaded
 @interface NSObject (NavigationServicesFilePanel)
@@ -60,6 +61,8 @@
 - (void) setMessage: (NSString*) message;
 - (void) setPrompt: (NSString*) prompt;
 - (void) setCanCreateDirectories: (BOOL) flag;
+// Darling's AppKit: whether the save panel asks before it takes a name that is in use
+- (void) _setConfirmsReplacement: (BOOL) flag;
 - (NSInteger) runModal;
 - (NSURL*) URL;
 @end
@@ -444,7 +447,7 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 	// the panel asked the user before it took a name that is in use, so a file of that name is replaced
 	dialog->reply.replacing = [[NSFileManager defaultManager] fileExistsAtPath: path];
 	dialog->reply.selection = list;
-	dialog->reply.saveFileName = (CFStringRef) [[path lastPathComponent] retain];
+	dialog->reply.saveFileName = (CFStringRef) [[[path lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"] retain];
 	return YES;
 }
 
@@ -665,7 +668,8 @@ static BOOL makeSpecOfPath(NSString* path, FSSpec* spec)
 {
 	FSRef folderRef;
 	FSCatalogInfo info;
-	const char* name = [[path lastPathComponent] fileSystemRepresentation];
+	// the HFS name of the file: FSMakeFSSpec takes a colon for a separator of folders
+	const char* name = [[[path lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"] fileSystemRepresentation];
 	Str255 pascalName;
 	OSErr err;
 
@@ -993,7 +997,7 @@ static NSString* titleOfControl(ControlRef control)
 
 			// added to the menu itself: a pop-up button would move an item of the same title
 			CopyMenuItemTextAsCFString(menu, i, &text);
-			[view addItemWithTitle: [NSString stringWithFormat: @"\u2063%d", i]];
+			[view addItemWithTitle: [NSString stringWithFormat: DARLING_USTR("\u2063%d"), i]];
 			[[view lastItem] setTitle: text ? (NSString*) text : @""];
 			if (text)
 				CFRelease(text);
@@ -1198,6 +1202,10 @@ static void performPanel(struct __NavDialog* dialog)
 		else if (dialog->kind == kNavNewFolderKind)
 			[panel setNameFieldStringValue: @"untitled folder"];
 		[panel setCanCreateDirectories: YES];
+		// a new folder cannot replace anything: making it fails with dupFNErr
+		if ([panel respondsToSelector: @selector(_setConfirmsReplacement:)])
+			[panel _setConfirmsReplacement: dialog->kind == kNavPutFileKind
+				&& (dialog->optionFlags & kNavDontConfirmReplacement) == 0];
 	}
 	if (dialog->directory)
 		[panel setDirectoryURL: dialog->directory];
@@ -1230,7 +1238,9 @@ static void performPanel(struct __NavDialog* dialog)
 		return;
 
 	NSURL* url = save ? [panel URL] : nil;
-	NSString* name = [[url path] lastPathComponent];
+
+	// the HFS name of the file: a colon in the BSD name is a slash there
+	NSString* name = [[[url path] lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"];
 
 	if (dialog->kind == kNavPutFileKind)
 	{
@@ -1290,21 +1300,21 @@ static void performAlert(struct __NavDialog* dialog)
 		NSString* before = dialog->saveAction == kNavSaveChangesQuittingApplication ? @"quitting"
 			: (dialog->saveAction == kNavSaveChangesClosingDocument ? @"closing" : nil);
 		NSString* document = dialog->saveFileName
-			? [NSString stringWithFormat: @"the document \u201c%@\u201d", (NSString*) dialog->saveFileName] : @"this document";
+			? [NSString stringWithFormat: DARLING_USTR("the document \u201c%@\u201d"), (NSString*) dialog->saveFileName] : @"this document";
 
 		text = [NSString stringWithFormat: @"Do you want to save the changes to %@%@?", document,
 			before ? [@" before " stringByAppendingString: before] : @""];
-		detail = @"Your changes will be lost if you don\u2019t save them.";
+		detail = DARLING_USTR("Your changes will be lost if you don\u2019t save them.");
 		if (!action)
 			action = @"Save";
 		first = kNavUserActionSaveChanges;
-		third = @"Don\u2019t Save";
+		third = DARLING_USTR("Don\u2019t Save");
 		last = kNavUserActionDontSaveChanges;
 	}
 	else if (dialog->kind == kNavAskDiscardChangesKind)
 	{
 		text = dialog->saveFileName
-			? [NSString stringWithFormat: @"Discard the changes to \u201c%@\u201d?", (NSString*) dialog->saveFileName]
+			? [NSString stringWithFormat: DARLING_USTR("Discard the changes to \u201c%@\u201d?"), (NSString*) dialog->saveFileName]
 			: @"Discard your changes?";
 		if (!action)
 			action = @"Discard Changes";
@@ -1315,7 +1325,7 @@ static void performAlert(struct __NavDialog* dialog)
 		text = [NSString stringWithFormat: @"You have %lu documents with unsaved changes. Do you want to review them?",
 			(unsigned long) dialog->documentCount];
 		if (!action)
-			action = @"Review Changes\u2026";
+			action = DARLING_USTR("Review Changes\u2026");
 		first = kNavUserActionReviewDocuments;
 		third = @"Discard Changes";
 		last = kNavUserActionDiscardDocuments;

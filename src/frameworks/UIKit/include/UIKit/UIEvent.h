@@ -39,6 +39,17 @@ typedef NS_ENUM(NSInteger, UIEventType) {
 
 typedef NS_ENUM(NSInteger, UIEventSubtype) {
 	UIEventSubtypeNone = 0,
+	UIEventSubtypeMotionShake = 1,
+	UIEventSubtypeRemoteControlPlay = 100,
+	UIEventSubtypeRemoteControlPause = 101,
+	UIEventSubtypeRemoteControlStop = 102,
+	UIEventSubtypeRemoteControlTogglePlayPause = 103,
+	UIEventSubtypeRemoteControlNextTrack = 104,
+	UIEventSubtypeRemoteControlPreviousTrack = 105,
+	UIEventSubtypeRemoteControlBeginSeekingBackward = 106,
+	UIEventSubtypeRemoteControlEndSeekingBackward = 107,
+	UIEventSubtypeRemoteControlBeginSeekingForward = 108,
+	UIEventSubtypeRemoteControlEndSeekingForward = 109,
 };
 
 typedef NS_OPTIONS(NSInteger, UIEventButtonMask) {
@@ -68,6 +79,8 @@ typedef NS_OPTIONS(NSInteger, UIKeyModifierFlags) {
 - (nullable NSSet<UITouch *> *)touchesForView:(UIView *)view;
 
 @end
+
+FOUNDATION_EXPORT UIEventButtonMask UIEventButtonMaskForButtonNumber(NSInteger buttonNumber);
 
 NS_ASSUME_NONNULL_END
 

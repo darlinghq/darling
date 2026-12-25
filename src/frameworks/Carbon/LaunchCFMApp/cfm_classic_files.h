@@ -27,6 +27,9 @@
 /* calls with no Sync or Async form of their own name */
 #define CFM_CLASSIC_PB_PLAIN(X) \
 	X(PBMountVol) X(PBOffLine) X(PBEject)
+/* calls documented without a Sync or Async form, which InterfaceLib has under those names too; PBUnmountVol is PBEject's */
+#define CFM_CLASSIC_PB_FORMS(X) \
+	X(PBMountVol) X(PBOffLine) X(PBEject)
 /* high-level calls */
 #define CFM_CLASSIC_FILE_CALLS(X) \
 	X(OpenRF, cfm_tb_open_rf) \
@@ -35,12 +38,14 @@
 	X(GetWDInfo, cfm_tb_get_wd_info_fields) \
 	X(AllocContig, cfm_tb_alloc_contig) \
 	X(UnmountVol, cfm_tb_unmount_vol) \
-	X(Eject, cfm_tb_eject)
+	X(Eject, cfm_tb_eject) \
+	X(OpenRFPerm, cfm_tb_open_rf_perm)
 
 #define CFM_DECLARE_BOTH(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Sync); CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async);
 #define CFM_DECLARE_ASYNC(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async);
 #define CFM_DECLARE_PLAIN(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name);
 #define CFM_DECLARE_HIGH(name, fn) CFM_TOOLBOX_ROUTINE(fn);
+CFM_CLASSIC_PB_FORMS(CFM_DECLARE_BOTH)
 CFM_CLASSIC_PB_BOTH(CFM_DECLARE_BOTH)
 CFM_CLASSIC_PB_ASYNC(CFM_DECLARE_ASYNC)
 CFM_CLASSIC_PB_PLAIN(CFM_DECLARE_PLAIN)

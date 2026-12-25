@@ -26,6 +26,7 @@ set(UIFoundation_sources
         src/NSTextTableBlock.m
         src/NSGlyphInfo.m
         src/NSTextAttributeKeys.m
+        src/UIFoundationAdditionalConstants.m
         src/NSShadow.m
         src/NSTextAttachment.m
         src/NSTextStorage.m
@@ -141,6 +142,11 @@ set(UIFoundation_sources
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
         src/UIFontTextStyles.m
+        src/NSTextSelection.m
+        src/NSTextSelectionNavigation.m
+        src/NSTextListElement.m
+        src/NSTextKit2Additions.m
+        src/NSLayoutManagerAdditions.m
 )
 
 # The i386 objects of some classes here differ with the precompiled Foundation header.
@@ -180,7 +186,7 @@ if (DARLING_PPC)
 	set(ct_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreText/ppc-mirror/coretext")
 	set(uifoundation_ppc_sources "")
 	foreach (source IN LISTS UIFoundation_sources)
-		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment)\\.m$")
+		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment|NSTextSelection|NSTextSelectionNavigation|NSTextListElement|NSTextKit2Additions|NSLayoutManagerAdditions)\\.m$")
 			continue ()
 		endif ()
 		list(APPEND uifoundation_ppc_sources "${uif_ppc_mirror}/${source}")

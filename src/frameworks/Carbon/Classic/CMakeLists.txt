@@ -194,7 +194,7 @@ endforeach()
 if(CLASSIC_EVENT_TRAPS)
 	message(FATAL_ERROR "trap-status.tsv has no line for: ${CLASSIC_EVENT_TRAPS}")
 endif()
-file(WRITE ${CLASSIC_EVENTS_DIR}/trap-status.tsv "${CLASSIC_EVENTS_MAPPING}")
+darling_write_if_different(${CLASSIC_EVENTS_DIR}/trap-status.tsv "${CLASSIC_EVENTS_MAPPING}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv)
 add_custom_command(OUTPUT ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}

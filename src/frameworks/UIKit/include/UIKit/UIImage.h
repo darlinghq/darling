@@ -54,12 +54,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable UIImage *)imageWithCGImage:(nullable CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 - (nullable instancetype)initWithCGImage:(nullable CGImageRef)image;
 - (nullable instancetype)initWithCGImage:(nullable CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
-@property(nonatomic, readonly) CGImageRef CGImage;
+@property(nonatomic, readonly, nullable) CGImageRef CGImage;
 @property(nonatomic, readonly) CGSize size;
 @property(nonatomic, readonly) CGFloat scale;
 @property(nonatomic, readonly) UIImageOrientation imageOrientation;
-- (instancetype)init NS_UNAVAILABLE;
-+ (instancetype)new NS_UNAVAILABLE;
 @end
 @interface UIImage (UIKitCoreLoading)
 + (nullable UIImage *)imageNamed:(NSString *)name;
@@ -71,4 +69,5 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image);
+FOUNDATION_EXPORT NSData * _Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
 NS_ASSUME_NONNULL_END

@@ -18,6 +18,7 @@
 */
 #import "UIKitLayoutPrivate.h"
 #import "NSLayoutConstraintInternal.h"
+#import "UIKitNibCoding.h"
 
 /* The priorities of the stack view's own optional constraints, below the fitting size
  * priority: views without an intrinsic size after the first are empty, and the stack
@@ -50,6 +51,8 @@ static const UILayoutPriority tieBreak = 0.01;
 {
 	if ((self = [super initWithCoder:coder]))
 		[self _commonStackInit];
+	if (self != nil)
+		UINibDecodeStackView(self, coder);
 	return self;
 }
 

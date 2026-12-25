@@ -319,6 +319,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_input;
 	UIKeyModifierFlags _modifierFlags;
 	BOOL _priority, _noLocalization, _noMirroring;
+	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 + (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)flags action:(SEL)action
@@ -360,6 +361,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_priority = _priority;
 	copy->_noLocalization = _noLocalization;
 	copy->_noMirroring = _noMirroring;
+	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -371,23 +373,25 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (void)setAllowsAutomaticLocalization:(BOOL)value { _noLocalization = !value; }
 - (BOOL)allowsAutomaticMirroring { return !_noMirroring; }
 - (void)setAllowsAutomaticMirroring:(BOOL)value { _noMirroring = !value; }
+- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
+- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 @end
 
 @implementation UIDeferredMenuElement {
-	UIDeferredMenuElementProvider _provider;
+	UIDeferredMenuElementProviderBlock _provider;
 	NSArray<UIMenuElement *> *_cached;
 	BOOL _uncached;
 }
 
-+ (instancetype)elementWithProvider:(UIDeferredMenuElementProvider)provider
++ (instancetype)elementWithProvider:(UIDeferredMenuElementProviderBlock)provider
 {
 	UIDeferredMenuElement *element = [[self alloc] init];
 	element->_provider = [provider copy];
 	return element;
 }
 
-+ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProvider)provider
++ (instancetype)elementWithUncachedProvider:(UIDeferredMenuElementProviderBlock)provider
 {
 	UIDeferredMenuElement *element = [self elementWithProvider:provider];
 	element->_uncached = YES;
@@ -615,6 +619,10 @@ BOOL _UIKitPerformKeyCommand(UIWindow *window, UIResponder *responder, UIMHKeyEv
 	              && !([event modifierFlags] & (UIMHModifierCommand | UIMHModifierControl));
 	for (UIResponder *each = responder; each != nil; each = [each nextResponder]) {
 		for (UIKeyCommand *command in [each keyCommands]) {
+			/* GUESS: the system's choice for UIMenuElementRepeatBehaviorAutomatic is not documented;
+			 * here only a command marked repeatable runs again while its key repeats. */
+			if ([event isRepeat] && [command repeatBehavior] != UIMenuElementRepeatBehaviorRepeatable)
+				continue;
 			if (!matches(command, event) || (typing && ![command wantsPriorityOverSystemBehavior])
 			    || (command.attributes & (UIMenuElementAttributesDisabled | UIMenuElementAttributesHidden)))
 				continue;

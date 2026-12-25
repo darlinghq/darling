@@ -2,29 +2,99 @@
 #include "classic_glue.h"
 
 #include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-const struct classic_glue *classic_glue_find(uint16_t trap_word)
+/* What a table holds for one trap word: the entry a plain trap word selects, and the range of entries a selector may pick from. The
+   dispatcher looks a word up at every call the program makes, and a pass over the whole table is a large part of the cost of a short
+   call (an emulated processor runs it); the answer for a word never changes, so it is found once. */
+struct word_index {
+	int filled;
+	int16_t plain;          /* index of the entry, -1 when none */
+	uint16_t first, end;    /* the entries with a selector for the word are in [first, end) */
+};
+
+enum { LINE_A = 0xA000, LINE_A_WORDS = 0x1000 };
+
+struct table_index {
+	const struct classic_glue *table;
+	const size_t *count;
+	struct word_index words[LINE_A_WORDS];
+};
+
+static struct table_index index_main = { classic_glue_table, &classic_glue_count, {{0}} };
+static struct table_index index_24 = { classic_glue_table24, &classic_glue_count24, {{0}} };
+static pthread_mutex_t index_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int matches(const struct classic_glue *g, uint16_t trap_word)
 {
+	return ((trap_word ^ g->word) & g->mask) == 0;
+}
+
+/* The index of the trap word in the table, NULL for a word outside the A-line traps (the table is scanned for those) */
+static const struct word_index *word_index(struct table_index *t, uint16_t trap_word)
+{
+	struct word_index *w;
+	size_t i, n = *t->count;
+
+	if ((trap_word & 0xF000u) != LINE_A || n > UINT16_MAX)
+		return NULL;
+	w = &t->words[trap_word - LINE_A];
+	if (__atomic_load_n(&w->filled, __ATOMIC_ACQUIRE))
+		return w;
+	pthread_mutex_lock(&index_lock);
+	if (!w->filled) {
+		w->plain = -1;
+		w->first = w->end = 0;
+		for (i = 0; i < n; i++) {
+			if (!matches(&t->table[i], trap_word))
+				continue;
+			if (t->table[i].sel_loc == 0) {
+				if (w->plain < 0)
+					w->plain = (int16_t) i;
+			} else {
+				if (w->end == 0)
+					w->first = (uint16_t) i;
+				w->end = (uint16_t) (i + 1);
+			}
+		}
+		__atomic_store_n(&w->filled, 1, __ATOMIC_RELEASE);
+	}
+	pthread_mutex_unlock(&index_lock);
+	return w;
+}
+
+static const struct classic_glue *find_plain(struct table_index *t, uint16_t trap_word)
+{
+	const struct word_index *w = word_index(t, trap_word);
 	size_t i;
 
-	for (i = 0; i < classic_glue_count; i++)
-		if (classic_glue_table[i].sel_loc == 0 && ((trap_word ^ classic_glue_table[i].word) & classic_glue_table[i].mask) == 0)
-			return &classic_glue_table[i];
+	if (w)
+		return w->plain >= 0 ? &t->table[w->plain] : NULL;
+	for (i = 0; i < *t->count; i++)
+		if (t->table[i].sel_loc == 0 && matches(&t->table[i], trap_word))
+			return &t->table[i];
 	return NULL;
+}
+
+const struct classic_glue *classic_glue_find(uint16_t trap_word)
+{
+	return find_plain(&index_main, trap_word);
 }
 
 const struct classic_glue *classic_glue_find_selector(const struct classic_glue_env *env, uint16_t trap_word, uint32_t d0, uint32_t args_at,
 	int table24)
 {
-	const struct classic_glue *t = table24 ? classic_glue_table24 : classic_glue_table;
-	size_t i, n = table24 ? classic_glue_count24 : classic_glue_count;
+	struct table_index *x = table24 ? &index_24 : &index_main;
+	const struct classic_glue *t = x->table;
+	const struct word_index *w = word_index(x, trap_word);
+	size_t i = w ? w->first : 0, n = w ? w->end : *x->count;
 
-	for (i = 0; i < n; i++) {
+	for (; i < n; i++) {
 		uint32_t sel;
 
-		if (t[i].sel_loc == 0 || ((trap_word ^ t[i].word) & t[i].mask) != 0)
+		if (t[i].sel_loc == 0 || !matches(&t[i], trap_word))
 			continue;
 		if (t[i].sel_loc <= 3)
 			sel = d0;
@@ -40,12 +110,7 @@ const struct classic_glue *classic_glue_find_selector(const struct classic_glue_
 
 const struct classic_glue *classic_glue_find24(uint16_t trap_word)
 {
-	size_t i;
-
-	for (i = 0; i < classic_glue_count24; i++)
-		if (classic_glue_table24[i].sel_loc == 0 && ((trap_word ^ classic_glue_table24[i].word) & classic_glue_table24[i].mask) == 0)
-			return &classic_glue_table24[i];
-	return NULL;
+	return find_plain(&index_24, trap_word);
 }
 
 void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_env *env, uint32_t d[8], uint32_t a[8], uint32_t args_at,
@@ -139,6 +204,9 @@ static bool take_port_fields(struct alias *a, uint8_t old_rect[8])
 	unsigned i;
 
 	memcpy(old_rect, a->port + RECORD_PORT_RECT, 8);
+	/* this runs at every trap for every window in the program's storage, and almost always nothing changed */
+	if (memcmp(now, a->port, RECORD_GRAF_PORT) == 0)
+		return false;
 	for (i = 0; i < RECORD_GRAF_PORT; i++) {
 		if (i >= RECORD_PORT_BITS && i < RECORD_PORT_BITS + sizeof a->bits)
 			continue;
