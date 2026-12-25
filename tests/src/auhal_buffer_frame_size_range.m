@@ -1,5 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
-// An output unit has its device's kAudioDevicePropertyBufferFrameSizeRange: read-only, the same in every scope, the
+// The default output device's stream format is packed float, and an output unit has its device's kAudioDevicePropertyBufferFrameSizeRange: read-only, the same in every scope, the
 // range the device itself reports (observed on macOS 27.3). Skipped without an audio output device.
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/CoreAudio.h>
@@ -25,6 +25,15 @@ int main(void)
         printf("no audio output device\n");
         return 77;
     }
+    // the device plays packed float samples, and says so (macOS 27.3: format flags 9)
+    AudioStreamBasicDescription format = {0};
+    size = sizeof format;
+    address = (AudioObjectPropertyAddress){kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeOutput,
+                                           kAudioObjectPropertyElementMaster};
+    CHECK(AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &format) == noErr);
+    CHECK(format.mFormatID == kAudioFormatLinearPCM && format.mFormatFlags == kAudioFormatFlagsNativeFloatPacked);
+    CHECK(format.mBitsPerChannel == 32);
+
     AudioValueRange expected = {0, 0};
     size = sizeof expected;
     address = (AudioObjectPropertyAddress){kAudioDevicePropertyBufferFrameSizeRange, kAudioObjectPropertyScopeOutput,
