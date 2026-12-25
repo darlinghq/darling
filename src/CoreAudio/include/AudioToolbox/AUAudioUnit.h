@@ -105,6 +105,9 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 @property (nonatomic, readonly) AUAudioUnitBusType busType;
 @property (nonatomic, readonly, assign) AUAudioUnit *ownerAudioUnit;
 @property (nonatomic) AUAudioChannelCount maximumChannelCount;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *supportedChannelCounts;
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *supportedChannelLayoutTags;
+@property (nonatomic) NSTimeInterval contextPresentationLatency;
 @end
 
 @interface AUAudioUnitBusArray : NSObject <NSFastEnumeration>
@@ -115,6 +118,9 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 - (AUAudioUnitBus *)objectAtIndexedSubscript:(NSUInteger)index;
 @property (nonatomic, readonly, getter=isCountChangeable) BOOL countChangeable;
 - (BOOL)setBusCount:(NSUInteger)count error:(NSError **)outError;
+// Observes a property of every bus, including busses added later.
+- (void)addObserverToAllBusses:(NSObject *)observer forKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options context:(void * _Nullable)context;
+- (void)removeObserver:(NSObject *)observer fromAllBussesForKeyPath:(NSString *)keyPath context:(void * _Nullable)context;
 @property (nonatomic, readonly, assign) AUAudioUnit *ownerAudioUnit;
 @property (nonatomic, readonly) AUAudioUnitBusType busType;
 - (void)replaceBusses:(NSArray<AUAudioUnitBus *> *)busArray;

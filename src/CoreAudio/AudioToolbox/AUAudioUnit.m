@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AudioToolbox/AUAudioUnit.h>
+#import <AudioToolbox/AUAudioUnitImplementation.h>
 
 // Like the header, 64-bit (modern runtime) only. Manual reference counting, as the rest of the framework.
 #ifdef __OBJC2__
@@ -72,6 +72,11 @@ static AUAudioUnitRegistration *findRegistration(AudioComponentDescription descr
 	}
 	return nil;
 }
+
+// The one message sent to an AVAudioFormat here; AVFAudio links this framework.
+@interface NSObject (AUAudioUnitFormat)
+- (uint32_t)channelCount;
+@end
 
 static NSError *statusError(OSStatus status)
 {
@@ -211,6 +216,11 @@ static NSError *statusError(OSStatus status)
 	return _allocated;
 }
 
+- (BOOL)shouldChangeToFormat:(AVAudioFormat *)format forBus:(AUAudioUnitBus *)bus
+{
+	return YES;
+}
+
 - (BOOL)canProcessInPlace
 {
 	return NO;
@@ -260,6 +270,7 @@ static NSError *statusError(OSStatus status)
 
 @implementation AUAudioUnitBus {
 	AVAudioFormat *_format;
+	BOOL _shouldAllocateBuffer;
 }
 
 - (instancetype)initWithFormat:(AVAudioFormat *)format error:(NSError **)outError
@@ -268,6 +279,7 @@ static NSError *statusError(OSStatus status)
 		return nil;
 	_format = [format retain];
 	_enabled = YES;
+	_shouldAllocateBuffer = YES;
 	return self;
 }
 
@@ -275,7 +287,19 @@ static NSError *statusError(OSStatus status)
 {
 	[_format release];
 	[_name release];
+	[_supportedChannelCounts release];
+	[_supportedChannelLayoutTags release];
 	[super dealloc];
+}
+
+- (BOOL)shouldAllocateBuffer
+{
+	return _shouldAllocateBuffer;
+}
+
+- (void)setShouldAllocateBuffer:(BOOL)flag
+{
+	_shouldAllocateBuffer = flag;
 }
 
 - (AVAudioFormat *)format
@@ -289,6 +313,15 @@ static NSError *statusError(OSStatus status)
 	if (_ownerAudioUnit.renderResourcesAllocated) {
 		if (outError)
 			*outError = statusError(kAudioUnitErr_Initialized);
+		return NO;
+	}
+	// GUESS: a maximumChannelCount of 0 sets no limit, and layout tags are not checked.
+	AUAudioChannelCount channels = [(id) format channelCount];
+	BOOL unsupported = format && ((_maximumChannelCount && channels > _maximumChannelCount)
+		|| (_supportedChannelCounts.count && ![_supportedChannelCounts containsObject: @(channels)]));
+	if (unsupported || (_ownerAudioUnit && ![_ownerAudioUnit shouldChangeToFormat: format forBus: self])) {
+		if (outError)
+			*outError = statusError(kAudioUnitErr_FormatNotSupported);
 		return NO;
 	}
 	[self willChangeValueForKey: @"format"];
@@ -308,8 +341,27 @@ static NSError *statusError(OSStatus status)
 
 @end
 
+// A key-value observation that applies to every bus of an array. The observer is not retained.
+@interface AUAudioUnitBusObservation : NSObject
+@property (nonatomic, assign) NSObject *observer;
+@property (nonatomic, copy) NSString *keyPath;
+@property (nonatomic) NSKeyValueObservingOptions options;
+@property (nonatomic) void *context;
+@end
+
+@implementation AUAudioUnitBusObservation
+
+- (void)dealloc
+{
+	[_keyPath release];
+	[super dealloc];
+}
+
+@end
+
 @implementation AUAudioUnitBusArray {
 	NSMutableArray<AUAudioUnitBus *> *_busses;
+	NSMutableArray<AUAudioUnitBusObservation *> *_observations;
 }
 
 - (instancetype)initWithAudioUnit:(AUAudioUnit *)owner busType:(AUAudioUnitBusType)busType busses:(NSArray<AUAudioUnitBus *> *)busArray
@@ -318,6 +370,7 @@ static NSError *statusError(OSStatus status)
 		return nil;
 	_ownerAudioUnit = owner;
 	_busType = busType;
+	_observations = [NSMutableArray new];
 	[self replaceBusses: busArray];
 	return self;
 }
@@ -329,6 +382,11 @@ static NSError *statusError(OSStatus status)
 
 - (void)dealloc
 {
+	for (AUAudioUnitBusObservation *o in _observations) {
+		for (AUAudioUnitBus *bus in _busses)
+			[bus removeObserver: o.observer forKeyPath: o.keyPath context: o.context];
+	}
+	[_observations release];
 	[_busses release];
 	[super dealloc];
 }
@@ -357,18 +415,73 @@ static NSError *statusError(OSStatus status)
 {
 	if (count == _busses.count)
 		return YES;
-	if (outError)
-		*outError = statusError(kAudioUnitErr_PropertyNotWritable);
-	return NO;
+	OSStatus status = noErr;
+	if (!self.countChangeable)
+		status = kAudioUnitErr_PropertyNotWritable;
+	else if (_ownerAudioUnit.renderResourcesAllocated)
+		status = kAudioUnitErr_Initialized;
+	if (status != noErr) {
+		if (outError)
+			*outError = statusError(status);
+		return NO;
+	}
+	NSMutableArray<AUAudioUnitBus *> *busses = [NSMutableArray arrayWithArray: _busses];
+	while (busses.count > count)
+		[busses removeLastObject];
+	while (busses.count < count) {
+		// GUESS: new busses take the format of the first one.
+		AUAudioUnitBus *bus = [[AUAudioUnitBus alloc] initWithFormat: _busses.firstObject.format error: outError];
+		if (!bus)
+			return NO;
+		[busses addObject: bus];
+		[bus release];
+	}
+	[self replaceBusses: busses];
+	return YES;
 }
 
 - (void)replaceBusses:(NSArray<AUAudioUnitBus *> *)busArray
 {
+	NSMutableArray<AUAudioUnitBus *> *replacement = [busArray mutableCopy];
+	[self willChangeValueForKey: @"count"];
+	for (AUAudioUnitBusObservation *o in _observations) {
+		for (AUAudioUnitBus *bus in _busses)
+			[bus removeObserver: o.observer forKeyPath: o.keyPath context: o.context];
+		for (AUAudioUnitBus *bus in replacement)
+			[bus addObserver: o.observer forKeyPath: o.keyPath options: o.options context: o.context];
+	}
 	[_busses release];
-	_busses = [busArray mutableCopy];
+	_busses = replacement;
 	[_busses enumerateObjectsUsingBlock: ^(AUAudioUnitBus *bus, NSUInteger index, BOOL *stop) {
 		[bus attachToOwner: _ownerAudioUnit type: _busType index: index];
 	}];
+	[self didChangeValueForKey: @"count"];
+}
+
+- (void)addObserverToAllBusses:(NSObject *)observer forKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options context:(void *)context
+{
+	AUAudioUnitBusObservation *o = [AUAudioUnitBusObservation new];
+	o.observer = observer;
+	o.keyPath = keyPath;
+	o.options = options;
+	o.context = context;
+	[_observations addObject: o];
+	[o release];
+	for (AUAudioUnitBus *bus in _busses)
+		[bus addObserver: observer forKeyPath: keyPath options: options context: context];
+}
+
+- (void)removeObserver:(NSObject *)observer fromAllBussesForKeyPath:(NSString *)keyPath context:(void *)context
+{
+	for (NSUInteger i = 0; i < _observations.count; i++) {
+		AUAudioUnitBusObservation *o = _observations[i];
+		if (o.observer == observer && o.context == context && [o.keyPath isEqualToString: keyPath]) {
+			for (AUAudioUnitBus *bus in _busses)
+				[bus removeObserver: observer forKeyPath: keyPath context: context];
+			[_observations removeObjectAtIndex: i];
+			return;
+		}
+	}
 }
 
 @end

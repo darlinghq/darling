@@ -17,18 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The parts of the audio unit implementer interface that concern parameter
-// trees: factory methods and the implementor hooks on the nodes. The
-// AUAudioUnit subclassing interface is not provided.
+// The audio unit implementer interface: what a subclass of AUAudioUnit uses
+// besides AUAudioUnit.h, and the factory methods and implementor hooks of
+// parameter trees.
 
 #ifndef AudioToolbox_AUAudioUnitImplementation_h
 #define AudioToolbox_AUAudioUnitImplementation_h
 
 #ifdef __OBJC2__
 
-#import <AudioToolbox/AUParameters.h>
+#import <AudioToolbox/AUAudioUnit.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+@interface AUAudioUnit (AUAudioUnitImplementation)
+// Asked before a bus of the unit changes its format.
+- (BOOL)shouldChangeToFormat:(AVAudioFormat *)format forBus:(AUAudioUnitBus *)bus;
+@end
+
+@interface AUAudioUnitBus (AUAudioUnitImplementation)
+// NO when the audio unit renders into the host's buffers only.
+@property (nonatomic) BOOL shouldAllocateBuffer;
+@end
 
 // Factory methods for parameters, groups and trees. In non-ARC code they
 // return autoreleased objects.
