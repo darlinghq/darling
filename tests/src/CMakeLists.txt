@@ -104,14 +104,6 @@ darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGra
 
 # CaptiveNetwork (plain-C dlopen stub test; no Objective-C or Foundation dependency)
 if (TARGET CaptiveNetwork)
-# libSMC dynamic symbol and safe-stub smoke test
-if (TARGET SMC)
-# libCRFSuite
-if (TARGET CRFSuite)
-# libmecab
-if (TARGET mecab)
-# libCTGreenTeaLogger minimal stub
-if (TARGET CTGreenTeaLogger)
 	foreach (arch IN ITEMS x86_64 i386)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
@@ -119,17 +111,59 @@ if (TARGET CTGreenTeaLogger)
 		set(target captivenetwork_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/captivenetwork.c)
 		add_dependencies(${target} CaptiveNetwork)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# libSMC dynamic symbol and safe-stub smoke test
+if (TARGET SMC)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
 		set(target libsmc_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libsmc.c)
 		add_dependencies(${target} SMC)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# libCRFSuite
+if (TARGET CRFSuite)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
 		set(target libcrfsuite_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libcrfsuite.c)
 		add_dependencies(${target} CRFSuite)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# libmecab
+if (TARGET mecab)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
 		set(target libmecab_${arch})
 		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/libmecab.c")
 		add_dependencies(${target} mecab)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# libCTGreenTeaLogger minimal stub
+if (TARGET CTGreenTeaLogger)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
 		set(target libctgreentealogger_test_${arch})
 		add_darling_executable(${target} ARCHS ${arch}
 			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/libctgreentealogger.c)
