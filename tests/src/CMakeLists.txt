@@ -46,6 +46,9 @@ endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
+# libsqlite3
+darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+
 # Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
 darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 
