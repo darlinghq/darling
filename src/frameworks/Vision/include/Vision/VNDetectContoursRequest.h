@@ -71,7 +71,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly, nonatomic, assign) NSInteger childContourCount;
 @property (readonly, nonatomic, copy) NSArray<VNContour *> *childContours;
 @property (readonly, nonatomic, assign) NSInteger pointCount;
-@property (readonly, nonatomic, assign) const simd_float2 *normalizedPoints NS_RETURNS_INNER_POINTER;
+@property (readonly, nonatomic, assign) const simd_float2 *normalizedPoints NS_RETURNS_INNER_POINTER NS_REFINED_FOR_SWIFT;
 @property (readonly, nonatomic) CGPathRef normalizedPath;
 @property (readonly, nonatomic, assign) float aspectRatio;
 

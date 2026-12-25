@@ -44,7 +44,7 @@ static NSSet *codedClasses(void)
 			[INIntentDonationMetadata class], [INSendMessageIntentDonationMetadata class], [INIntent class],
 			[INSendMessageAttachment class], [INSendMessageIntent class], [INCallRecordFilter class],
 			[INCallRecord class], [INStartCallIntent class], [INIntentResponse class], [INShortcut class],
-			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], nil];
+			[INRelevanceProvider class], [INDateRelevanceProvider class], [INRelevantShortcut class], [INMessage class], nil];
 	});
 	return classes;
 }
@@ -97,6 +97,10 @@ static id copyKeys(id object, NSZone *zone)
 	- (instancetype)initWithCoder:(NSCoder *)coder { return decodeKeys([self initForCopy], coder); } \
 	- (void)encodeWithCoder:(NSCoder *)coder { encodeKeys(self, coder); } \
 	- (id)copyWithZone:(NSZone *)zone { return copyKeys(self, zone); }
+
+// The keys a subclass adds to its superclass's.
+#define IN_MORE_KEYS(...) \
+	+ (NSArray<NSString *> *)darlingCodedKeys { return [[super darlingCodedKeys] arrayByAddingObjectsFromArray: @[__VA_ARGS__]]; }
 
 // The public init of most model classes is unavailable; copying and decoding start from a blank object.
 #define IN_BLANK_INIT \
@@ -609,6 +613,303 @@ IN_BLANK_INIT
 
 - (void)removeAllVocabularyStrings
 {
+}
+
+@end
+
+@implementation INExtension
+
+- (id)handlerForIntent:(INIntent *)intent
+{
+	return self;
+}
+
+@end
+
+@implementation INMessage
+IN_CODED(@"identifier", @"conversationIdentifier", @"content", @"dateSent", @"sender", @"recipients", @"messageType")
+IN_BLANK_INIT
+
+- (instancetype)initWithIdentifier:(NSString *)identifier conversationIdentifier:(NSString *)conversationIdentifier content:(NSString *)content dateSent:(NSDate *)dateSent sender:(INPerson *)sender recipients:(NSArray<INPerson *> *)recipients messageType:(INMessageType)messageType
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifier = [identifier copy];
+	_conversationIdentifier = [conversationIdentifier copy];
+	_content = [content copy];
+	_dateSent = [dateSent copy];
+	_sender = [sender copy];
+	_recipients = [recipients copy];
+	_messageType = messageType;
+	return self;
+}
+@end
+
+@implementation INStartAudioCallIntent
+IN_MORE_KEYS(@"destinationType", @"contacts")
+
+- (instancetype)initWithDestinationType:(INCallDestinationType)destinationType contacts:(NSArray<INPerson *> *)contacts
+{
+	if (!(self = [super init]))
+		return nil;
+	_destinationType = destinationType;
+	_contacts = [contacts copy];
+	return self;
+}
+@end
+
+@implementation INStartVideoCallIntent
+IN_MORE_KEYS(@"contacts")
+
+- (instancetype)initWithContacts:(NSArray<INPerson *> *)contacts
+{
+	if (!(self = [super init]))
+		return nil;
+	_contacts = [contacts copy];
+	return self;
+}
+@end
+
+@implementation INSearchForMessagesIntent
+IN_MORE_KEYS(@"recipients", @"senders", @"searchTerms", @"attributes", @"dateTimeRange", @"identifiers", @"notificationIdentifiers", @"speakableGroupNames", @"conversationIdentifiers")
+
+- (instancetype)initWithRecipients:(NSArray<INPerson *> *)recipients senders:(NSArray<INPerson *> *)senders searchTerms:(NSArray<NSString *> *)searchTerms attributes:(INMessageAttributeOptions)attributes dateTimeRange:(INDateComponentsRange *)dateTimeRange identifiers:(NSArray<NSString *> *)identifiers notificationIdentifiers:(NSArray<NSString *> *)notificationIdentifiers speakableGroupNames:(NSArray<INSpeakableString *> *)speakableGroupNames conversationIdentifiers:(NSArray<NSString *> *)conversationIdentifiers
+{
+	if (!(self = [super init]))
+		return nil;
+	_recipients = [recipients copy];
+	_senders = [senders copy];
+	_searchTerms = [searchTerms copy];
+	_attributes = attributes;
+	_dateTimeRange = dateTimeRange;
+	_identifiers = [identifiers copy];
+	_notificationIdentifiers = [notificationIdentifiers copy];
+	_speakableGroupNames = [speakableGroupNames copy];
+	_conversationIdentifiers = [conversationIdentifiers copy];
+	return self;
+}
+@end
+
+@implementation INSetMessageAttributeIntent
+IN_MORE_KEYS(@"identifiers", @"attribute")
+
+- (instancetype)initWithIdentifiers:(NSArray<NSString *> *)identifiers attribute:(INMessageAttribute)attribute
+{
+	if (!(self = [super init]))
+		return nil;
+	_identifiers = [identifiers copy];
+	_attribute = attribute;
+	return self;
+}
+@end
+
+@implementation INStartAudioCallIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INStartAudioCallIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+@implementation INStartVideoCallIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INStartVideoCallIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+@implementation INStartCallIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INStartCallIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+@implementation INSearchForMessagesIntentResponse
+IN_MORE_KEYS(@"code", @"messages")
+
+- (instancetype)initWithCode:(INSearchForMessagesIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+@implementation INSendMessageIntentResponse
+IN_MORE_KEYS(@"code", @"sentMessages")
+
+- (instancetype)initWithCode:(INSendMessageIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+@implementation INSetMessageAttributeIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INSetMessageAttributeIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
+	return self;
+}
+@end
+
+// A result is a value that the extension hands back to the system; Darling has no Siri that would read it.
+@implementation INIntentResolutionResult
+
++ (instancetype)needsValue
+{
+	return [self new];
+}
+
++ (instancetype)notRequired
+{
+	return [self new];
+}
+
++ (instancetype)unsupported
+{
+	return [self new];
+}
+
+@end
+
+@implementation INPersonResolutionResult
+
++ (instancetype)successWithResolvedPerson:(INPerson *)resolvedPerson
+{
+	return [self new];
+}
+
++ (instancetype)disambiguationWithPeopleToDisambiguate:(NSArray<INPerson *> *)people
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithPersonToConfirm:(INPerson *)person
+{
+	return [self new];
+}
+
+@end
+
+@implementation INStringResolutionResult
+
++ (instancetype)successWithResolvedString:(NSString *)resolvedString
+{
+	return [self new];
+}
+
++ (instancetype)disambiguationWithStringsToDisambiguate:(NSArray<NSString *> *)strings
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithStringToConfirm:(NSString *)string
+{
+	return [self new];
+}
+
+@end
+
+@implementation INDateComponentsRangeResolutionResult
+
++ (instancetype)successWithResolvedDateComponentsRange:(INDateComponentsRange *)range
+{
+	return [self new];
+}
+
++ (instancetype)disambiguationWithDateComponentsRangesToDisambiguate:(NSArray<INDateComponentsRange *> *)ranges
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithDateComponentsRangeToConfirm:(INDateComponentsRange *)range
+{
+	return [self new];
+}
+
+@end
+
+@implementation INCallCapabilityResolutionResult
+
++ (instancetype)successWithResolvedCallCapability:(INCallCapability)callCapability
+{
+	return [self new];
+}
+
++ (instancetype)confirmationRequiredWithCallCapabilityToConfirm:(INCallCapability)callCapability
+{
+	return [self new];
+}
+
+@end
+
+@implementation INSendMessageRecipientResolutionResult
+
++ (instancetype)unsupportedForReason:(INSendMessageRecipientUnsupportedReason)reason
+{
+	return [self unsupported];
+}
+
+- (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult
+{
+	return [[self class] needsValue];
+}
+
+@end
+
+@implementation INStartCallContactResolutionResult
+
++ (instancetype)unsupportedForReason:(INStartCallContactUnsupportedReason)reason
+{
+	return [self unsupported];
+}
+
+- (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult
+{
+	return [[self class] needsValue];
+}
+
+@end
+
+@implementation INStartCallCallCapabilityResolutionResult
+
++ (instancetype)unsupportedForReason:(INStartCallCallCapabilityUnsupportedReason)reason
+{
+	return [self unsupported];
+}
+
+- (instancetype)initWithCallCapabilityResolutionResult:(INCallCapabilityResolutionResult *)callCapabilityResolutionResult
+{
+	return [[self class] needsValue];
 }
 
 @end

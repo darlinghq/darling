@@ -297,6 +297,231 @@ typedef NS_ENUM(NSInteger, INRelevantShortcutRole) {
 - (void)removeAllVocabularyStrings;
 @end
 
+// Extensions, messages, the calling and messaging intents and their responses, and parameter resolution.
+
+@protocol INIntentHandlerProviding <NSObject>
+- (nullable id)handlerForIntent:(INIntent *)intent;
+@end
+
+@interface INExtension : NSObject <INIntentHandlerProviding>
+@end
+
+typedef NS_ENUM(NSInteger, INMessageType) {
+	INMessageTypeUnspecified = 0,
+	INMessageTypeText,
+	INMessageTypeAudio,
+};
+
+@interface INMessage : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy) NSString *identifier;
+@property (readonly, copy, nullable) NSString *conversationIdentifier;
+@property (readonly, copy, nullable) NSString *content;
+@property (readonly, copy, nullable) NSDate *dateSent;
+@property (readonly, copy, nullable) INPerson *sender;
+@property (readonly, copy, nullable) NSArray<INPerson *> *recipients;
+@property (readonly) INMessageType messageType;
+- (instancetype)initWithIdentifier:(NSString *)identifier conversationIdentifier:(nullable NSString *)conversationIdentifier content:(nullable NSString *)content dateSent:(nullable NSDate *)dateSent sender:(nullable INPerson *)sender recipients:(nullable NSArray<INPerson *> *)recipients messageType:(INMessageType)messageType;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NSUInteger INMessageAttributeOptions;
+typedef NSInteger INMessageAttribute;
+@class INDateComponentsRange;
+
+@interface INStartAudioCallIntent : INIntent
+@property (readonly) INCallDestinationType destinationType;
+@property (readonly, copy, nullable) NSArray<INPerson *> *contacts;
+- (instancetype)initWithDestinationType:(INCallDestinationType)destinationType contacts:(nullable NSArray<INPerson *> *)contacts;
+@end
+
+@interface INStartVideoCallIntent : INIntent
+@property (readonly, copy, nullable) NSArray<INPerson *> *contacts;
+- (instancetype)initWithContacts:(nullable NSArray<INPerson *> *)contacts;
+@end
+
+@interface INSearchForMessagesIntent : INIntent
+@property (readonly, copy, nullable) NSArray<INPerson *> *recipients;
+@property (readonly, copy, nullable) NSArray<INPerson *> *senders;
+@property (readonly, copy, nullable) NSArray<NSString *> *searchTerms;
+@property (readonly) INMessageAttributeOptions attributes;
+@property (readonly, copy, nullable) INDateComponentsRange *dateTimeRange;
+@property (readonly, copy, nullable) NSArray<NSString *> *identifiers;
+@property (readonly, copy, nullable) NSArray<NSString *> *notificationIdentifiers;
+@property (readonly, copy, nullable) NSArray<INSpeakableString *> *speakableGroupNames;
+@property (readonly, copy, nullable) NSArray<NSString *> *conversationIdentifiers;
+- (instancetype)initWithRecipients:(nullable NSArray<INPerson *> *)recipients senders:(nullable NSArray<INPerson *> *)senders searchTerms:(nullable NSArray<NSString *> *)searchTerms attributes:(INMessageAttributeOptions)attributes dateTimeRange:(nullable INDateComponentsRange *)dateTimeRange identifiers:(nullable NSArray<NSString *> *)identifiers notificationIdentifiers:(nullable NSArray<NSString *> *)notificationIdentifiers speakableGroupNames:(nullable NSArray<INSpeakableString *> *)speakableGroupNames conversationIdentifiers:(nullable NSArray<NSString *> *)conversationIdentifiers;
+@end
+
+@interface INSetMessageAttributeIntent : INIntent
+@property (readonly, copy, nullable) NSArray<NSString *> *identifiers;
+@property (readonly) INMessageAttribute attribute;
+- (instancetype)initWithIdentifiers:(nullable NSArray<NSString *> *)identifiers attribute:(INMessageAttribute)attribute;
+@end
+
+typedef NS_ENUM(NSInteger, INStartAudioCallIntentResponseCode) {
+	INStartAudioCallIntentResponseCodeUnspecified = 0,
+	INStartAudioCallIntentResponseCodeReady,
+	INStartAudioCallIntentResponseCodeContinueInApp,
+	INStartAudioCallIntentResponseCodeFailure,
+	INStartAudioCallIntentResponseCodeFailureRequiringAppLaunch,
+	INStartAudioCallIntentResponseCodeFailureAppConfigurationRequired,
+	INStartAudioCallIntentResponseCodeFailureCallingServiceNotAvailable,
+	INStartAudioCallIntentResponseCodeFailureContactNotSupportedByApp,
+	INStartAudioCallIntentResponseCodeFailureNoValidNumber,
+};
+
+@interface INStartAudioCallIntentResponse : INIntentResponse
+@property (readonly) INStartAudioCallIntentResponseCode code;
+- (instancetype)initWithCode:(INStartAudioCallIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NS_ENUM(NSInteger, INStartVideoCallIntentResponseCode) {
+	INStartVideoCallIntentResponseCodeUnspecified = 0,
+	INStartVideoCallIntentResponseCodeReady,
+	INStartVideoCallIntentResponseCodeContinueInApp,
+	INStartVideoCallIntentResponseCodeFailure,
+	INStartVideoCallIntentResponseCodeFailureRequiringAppLaunch,
+	INStartVideoCallIntentResponseCodeFailureAppConfigurationRequired,
+	INStartVideoCallIntentResponseCodeFailureCallingServiceNotAvailable,
+	INStartVideoCallIntentResponseCodeFailureContactNotSupportedByApp,
+	INStartVideoCallIntentResponseCodeFailureInvalidNumber,
+};
+
+@interface INStartVideoCallIntentResponse : INIntentResponse
+@property (readonly) INStartVideoCallIntentResponseCode code;
+- (instancetype)initWithCode:(INStartVideoCallIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NS_ENUM(NSInteger, INStartCallIntentResponseCode) {
+	INStartCallIntentResponseCodeUnspecified = 0,
+	INStartCallIntentResponseCodeReady,
+	INStartCallIntentResponseCodeContinueInApp,
+	INStartCallIntentResponseCodeUserConfirmationRequired,
+	INStartCallIntentResponseCodeFailure,
+	INStartCallIntentResponseCodeFailureRequiringAppLaunch,
+	INStartCallIntentResponseCodeFailureCallingServiceNotAvailable,
+	INStartCallIntentResponseCodeFailureContactNotSupportedByApp,
+	INStartCallIntentResponseCodeFailureAirplaneModeEnabled,
+	INStartCallIntentResponseCodeFailureUnableToHandOff,
+	INStartCallIntentResponseCodeFailureAppConfigurationRequired,
+	INStartCallIntentResponseCodeFailureCallInProgress,
+	INStartCallIntentResponseCodeFailureCallRinging,
+	INStartCallIntentResponseCodeFailureRequiringInAppAuthentication,
+};
+
+@interface INStartCallIntentResponse : INIntentResponse
+@property (readonly) INStartCallIntentResponseCode code;
+- (instancetype)initWithCode:(INStartCallIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NS_ENUM(NSInteger, INSearchForMessagesIntentResponseCode) {
+	INSearchForMessagesIntentResponseCodeUnspecified = 0,
+	INSearchForMessagesIntentResponseCodeReady,
+	INSearchForMessagesIntentResponseCodeInProgress,
+	INSearchForMessagesIntentResponseCodeSuccess,
+	INSearchForMessagesIntentResponseCodeFailure,
+	INSearchForMessagesIntentResponseCodeFailureRequiringAppLaunch,
+	INSearchForMessagesIntentResponseCodeFailureMessageServiceNotAvailable,
+	INSearchForMessagesIntentResponseCodeFailureMessageTooManyResults,
+	INSearchForMessagesIntentResponseCodeFailureRequiringInAppAuthentication,
+};
+
+@interface INSearchForMessagesIntentResponse : INIntentResponse
+@property (readonly) INSearchForMessagesIntentResponseCode code;
+@property (copy, nullable) NSArray<INMessage *> *messages;
+- (instancetype)initWithCode:(INSearchForMessagesIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NS_ENUM(NSInteger, INSendMessageIntentResponseCode) {
+	INSendMessageIntentResponseCodeUnspecified = 0,
+	INSendMessageIntentResponseCodeReady,
+	INSendMessageIntentResponseCodeInProgress,
+	INSendMessageIntentResponseCodeSuccess,
+	INSendMessageIntentResponseCodeFailure,
+	INSendMessageIntentResponseCodeFailureRequiringAppLaunch,
+	INSendMessageIntentResponseCodeFailureMessageServiceNotAvailable,
+	INSendMessageIntentResponseCodeFailureRequiringInAppAuthentication,
+};
+
+@interface INSendMessageIntentResponse : INIntentResponse
+@property (readonly) INSendMessageIntentResponseCode code;
+@property (copy, nullable) NSArray<INMessage *> *sentMessages;
+- (instancetype)initWithCode:(INSendMessageIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+typedef NS_ENUM(NSInteger, INSetMessageAttributeIntentResponseCode) {
+	INSetMessageAttributeIntentResponseCodeUnspecified = 0,
+	INSetMessageAttributeIntentResponseCodeReady,
+	INSetMessageAttributeIntentResponseCodeInProgress,
+	INSetMessageAttributeIntentResponseCodeSuccess,
+	INSetMessageAttributeIntentResponseCodeFailure,
+	INSetMessageAttributeIntentResponseCodeFailureRequiringAppLaunch,
+	INSetMessageAttributeIntentResponseCodeFailureMessageNotFound,
+	INSetMessageAttributeIntentResponseCodeFailureMessageAttributeNotSet,
+};
+
+@interface INSetMessageAttributeIntentResponse : INIntentResponse
+@property (readonly) INSetMessageAttributeIntentResponseCode code;
+- (instancetype)initWithCode:(INSetMessageAttributeIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INIntentResolutionResult : NSObject
++ (instancetype)needsValue;
++ (instancetype)notRequired;
++ (instancetype)unsupported;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INPersonResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedPerson:(INPerson *)resolvedPerson;
++ (instancetype)disambiguationWithPeopleToDisambiguate:(NSArray<INPerson *> *)people;
++ (instancetype)confirmationRequiredWithPersonToConfirm:(nullable INPerson *)person;
+@end
+
+@interface INStringResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedString:(NSString *)resolvedString;
++ (instancetype)disambiguationWithStringsToDisambiguate:(NSArray<NSString *> *)strings;
++ (instancetype)confirmationRequiredWithStringToConfirm:(nullable NSString *)string;
+@end
+
+@interface INDateComponentsRangeResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedDateComponentsRange:(INDateComponentsRange *)range;
++ (instancetype)disambiguationWithDateComponentsRangesToDisambiguate:(NSArray<INDateComponentsRange *> *)ranges;
++ (instancetype)confirmationRequiredWithDateComponentsRangeToConfirm:(nullable INDateComponentsRange *)range;
+@end
+
+@interface INCallCapabilityResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedCallCapability:(INCallCapability)callCapability;
++ (instancetype)confirmationRequiredWithCallCapabilityToConfirm:(INCallCapability)callCapability;
+@end
+
+typedef NSInteger INSendMessageRecipientUnsupportedReason;
+
+@interface INSendMessageRecipientResolutionResult : INPersonResolutionResult
++ (instancetype)unsupportedForReason:(INSendMessageRecipientUnsupportedReason)reason;
+- (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult;
+@end
+
+typedef NSInteger INStartCallContactUnsupportedReason;
+
+@interface INStartCallContactResolutionResult : INPersonResolutionResult
++ (instancetype)unsupportedForReason:(INStartCallContactUnsupportedReason)reason;
+- (instancetype)initWithPersonResolutionResult:(INPersonResolutionResult *)personResolutionResult;
+@end
+
+typedef NSInteger INStartCallCallCapabilityUnsupportedReason;
+
+@interface INStartCallCallCapabilityResolutionResult : INCallCapabilityResolutionResult
++ (instancetype)unsupportedForReason:(INStartCallCallCapabilityUnsupportedReason)reason;
+- (instancetype)initWithCallCapabilityResolutionResult:(INCallCapabilityResolutionResult *)callCapabilityResolutionResult;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif
