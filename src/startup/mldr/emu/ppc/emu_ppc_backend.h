@@ -116,15 +116,25 @@ typedef uint64_t (*emu_ppc_thread_id_fn)(void);
 // handler (it takes a lock).
 typedef void (*emu_ppc_interrupt_thread_fn)(uint64_t id);
 
-// The guest's code changed, or went away: [start, start + length) of the guest's memory (the part below 4 GiB) holds
-// other instructions now, in every thread's translated code. Call it after the new code is written, and, for a page
-// that became writable, after darling_ppc_protect reported that. Any thread may call it, one that never ran guest
-// code included; the threads that are running pick it up at their next block boundary.
+// The guest's code changed, or went away: [start, start + length) intersected with the guest's 4 GiB window (below 4 GiB
+// when guest_base is 0, or [base, base + 2^32) after darling_ppc_set_guest_base) holds other instructions now, in every
+// thread's translated code. Call it after the new code is written, and, for a page that became writable, after
+// darling_ppc_protect reported that. Any thread may call it, one that never ran guest code included; the threads that
+// are running pick it up at their next block boundary.
 typedef void (*emu_ppc_invalidate_fn)(uint64_t start, uint64_t length);
-// The protection (PROT_READ, PROT_WRITE, PROT_EXEC) the guest's pages [start, start + length) have now, from an mmap,
-// mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only run without a check for their code changing,
-// because that takes an mprotect, so report every change. Any thread may call it.
+// The protection (PROT_READ, PROT_WRITE, PROT_EXEC) the guest's pages [start, start + length) (intersected with the
+// guest's 4 GiB window) have now, from an mmap, mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only
+// run without a check for their code changing, because that takes an mprotect, so report every change. Any thread may
+// call it.
 typedef void (*emu_ppc_protect_fn)(uint64_t start, uint64_t length, int prot);
+
+// Optional additive guest-base window hooks (ABI version remains 4U; default base is 0, low 4 GiB).
+// Sets the host base of the guest's 4 GiB window (must be 0, or page-aligned and >= 2^32 with room for the 4096-byte
+// guard page at base + 2^32) before the first darling_ppc_run, darling_ppc_invalidate, or darling_ppc_protect. When
+// caller_owns_guard is nonzero, the caller owns the PROT_NONE guard page at base + 2^32. Returns 1 on success, or 0 for
+// an invalid base or if already locked with a different (base, caller_owns_guard != 0).
+int darling_ppc_set_guest_base(uintptr_t base, int caller_owns_guard);
+uintptr_t darling_ppc_guest_base(void);
 
 #ifdef __cplusplus
 }

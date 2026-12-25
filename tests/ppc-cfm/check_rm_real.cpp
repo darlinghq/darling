@@ -189,6 +189,7 @@ static std::vector<uint8_t> app_fork_bytes()
 // ---- the launch setup ----
 
 static struct cfm_posix posix_state;
+static int windowed;
 
 static uint32_t fake_call(uint32_t, uint32_t) { return 0; }
 
@@ -212,8 +213,17 @@ static enum cfm_resfork_status setup(const char *path, char *err, size_t cap)
 	struct cfm_host h;
 	struct cfm_file f;
 
-	cfm_posix_init(&posix_state, hint, fake_call, &h);
-	hint += 0x01000000u;
+	if (windowed) {
+		cfm_posix_destroy_window(&posix_state);
+		if (!cfm_posix_init_window(&posix_state, 64ULL * 1024 * 1024, 0x00100000u, fake_call, &h)) {
+			if (err != NULL && cap > 0)
+				snprintf(err, cap, "cannot initialize guest window");
+			return CFM_RESFORK_FAILED;
+		}
+	} else {
+		cfm_posix_init(&posix_state, hint, fake_call, &h);
+		hint += 0x01000000u;
+	}
 	h.open_resource_file = open_resource_file;
 	memset(&f, 0, sizeof f);
 	if (!cfm_file_load(path, &h, &f, err, cap))
@@ -238,8 +248,8 @@ static void check_found(const char *what)
 
 int main()
 {
-	if (!cfm_test_has_low_space(0x50000000u))
-		return 77;
+	if (!cfm_test_probe_low_space(0x50000000u))
+		windowed = 1;
 	char path[TMP_PATH], err[200];
 	std::vector<uint8_t> fork = app_fork_bytes(), file, got;
 
@@ -305,6 +315,7 @@ int main()
 	CHECK("and leaves no temporary file", files_in_tmp() == 4);
 
 	reset_manager();
+	cfm_posix_destroy_window(&posix_state);
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

@@ -28,6 +28,35 @@ int cfm_posix_guest_address(const void *p, uint32_t *address)
 	return 1;
 }
 
+int cfm_posix_host_to_guest(const struct cfm_posix *p, const void *ptr, uint32_t *address)
+{
+	uintptr_t h = (uintptr_t)ptr;
+
+	if (p->window_size == 0)
+		return cfm_posix_guest_address(ptr, address);
+	if (h < p->guest_base || (uint64_t)(h - p->guest_base) >= p->window_size)
+		return 0;
+	*address = (uint32_t)(h - p->guest_base);
+	return 1;
+}
+
+uint8_t *cfm_posix_guest_to_host(const struct cfm_posix *p, uint32_t address)
+{
+	if (p->window_size == 0)
+		return (uint8_t *)(uintptr_t)address;
+	if ((uint64_t)address >= p->window_size)
+		return NULL;
+	return (uint8_t *)(p->guest_base + address);
+}
+
+static int round_up_checked(uint64_t n, uint64_t to, uint64_t *out)
+{
+	if (to == 0 || n > UINT64_MAX - (to - 1))
+		return 0;
+	*out = (n + to - 1) / to * to;
+	return 1;
+}
+
 static uintptr_t round_up(uintptr_t n, uintptr_t to)
 {
 	return (n + to - 1) / to * to;
@@ -36,8 +65,31 @@ static uintptr_t round_up(uintptr_t n, uintptr_t to)
 /* With p->lock held */
 static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint32_t *address)
 {
-	void *at = (void *)p->next, *m;
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
+	void *at, *m;
 
+	if (p->window_size != 0) {
+		uint64_t span = 0, off;
+
+		if (length == 0 || !round_up_checked(length, page, &span))
+			return 0;
+		off = p->next == 0 ? page : (uint64_t)p->next;
+		if (off > p->window_size || span > p->window_size - off)
+			return 0;
+		at = (void *)(p->guest_base + (uintptr_t)off);
+		m = mmap(at, (size_t)span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
+		if (m == MAP_FAILED)
+			return 0;
+		if (m != at) {
+			munmap(m, (size_t)span);
+			return 0;
+		}
+		p->next = (uintptr_t)(off + span);
+		*host = m;
+		*address = (uint32_t)off;
+		return 1;
+	}
+	at = (void *)p->next;
 	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 	if (m == MAP_FAILED)
 		return 0;
@@ -47,7 +99,7 @@ static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint
 		return 0;
 	}
 	if (p->next != 0)
-		p->next += round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
+		p->next += round_up(length, page);
 	*host = m;
 	return cfm_posix_guest_address(m, address);
 }
@@ -69,7 +121,7 @@ static void posix_place_low(void *ctx)
 	struct cfm_posix *p = ctx;
 
 	pthread_mutex_lock(&p->lock);
-	if (p->next == 0)
+	if (p->next == 0 && (p->window_size == 0 || 0x00400000u < p->window_size))
 		p->next = 0x00400000u;
 	pthread_mutex_unlock(&p->lock);
 }
@@ -77,11 +129,31 @@ static void posix_place_low(void *ctx)
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 {
 	struct cfm_posix *p = ctx;
-	uintptr_t span = round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
+	uintptr_t page = (uintptr_t)sysconf(_SC_PAGESIZE);
 
 	pthread_mutex_lock(&p->lock);
-	if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
-		p->next = (uintptr_t)host;
+	if (p->window_size != 0) {
+		uint64_t span = 0, off;
+		uintptr_t h = (uintptr_t)host;
+
+		if (length != 0 && round_up_checked(length, page, &span) && h >= p->guest_base) {
+			off = (uint64_t)(h - p->guest_base);
+			if (off >= (uint64_t)page && off <= p->window_size && span <= p->window_size - off) {
+				/* restore PROT_NONE instead of munmap so nothing else claims the hole in the window */
+				if (mmap(host, (size_t)span, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED
+					&& off + span == (uint64_t)p->next)
+					p->next = (uintptr_t)off;
+			}
+		}
+		pthread_mutex_unlock(&p->lock);
+		return;
+	}
+	{
+		uintptr_t span = round_up(length, page);
+
+		if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
+			p->next = (uintptr_t)host;
+	}
 	pthread_mutex_unlock(&p->lock);
 }
 
@@ -103,9 +175,18 @@ static int posix_register_lowmem(void *ctx, uint32_t backing, uint32_t length)
 
 static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
+	int mprot = (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
+		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0);
+
+#if defined(__APPLE__) && defined(__arm64__)
+	/* Apple Silicon W^X forbids RWX on non-MAP_JIT anon pages; emulated guest code is data, not native arm64 code. */
+	if (((const struct cfm_posix *)ctx)->window_size != 0
+		&& (prot & (CFM_PROT_WRITE | CFM_PROT_EXEC)) == (CFM_PROT_WRITE | CFM_PROT_EXEC))
+		mprot &= ~PROT_EXEC;
+#else
 	(void)ctx;
-	return mprotect(host, length, (prot & CFM_PROT_READ ? PROT_READ : 0) | (prot & CFM_PROT_WRITE ? PROT_WRITE : 0)
-		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0)) == 0;
+#endif
+	return mprotect(host, length, mprot) == 0;
 }
 
 /* dlopen of a library that is already loaded gives the same handle, so nothing is kept between the two calls but the
@@ -131,12 +212,12 @@ static const char *posix_library_error(void *ctx)
 
 static int posix_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
+	const struct cfm_posix *p = ctx;
 	void *h, *sym;
 
-	(void)ctx;
 	h = dlopen(path, RTLD_NOW);
 	sym = h != NULL ? dlsym(h, name) : NULL;
-	return sym != NULL && cfm_posix_guest_address(sym, address);
+	return sym != NULL && cfm_posix_host_to_guest(p, sym, address);
 }
 
 static int posix_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
@@ -301,9 +382,8 @@ void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env,
 	cfm_gate_init(&p->gate, p->host, env, dispatch);
 }
 
-void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
+static void fill_host(struct cfm_posix *p, struct cfm_host *out)
 {
-	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
 	pthread_mutex_init(&p->lock, NULL);
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library, .library_error = posix_library_error,
@@ -317,4 +397,56 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 		.register_lowmem = posix_register_lowmem,
 #endif
 	};
+}
+
+void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
+{
+	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
+	fill_host(p, out);
+}
+
+int cfm_posix_init_window(struct cfm_posix *p, uint64_t window_size, uint32_t hint,
+	uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
+{
+	long ps = sysconf(_SC_PAGESIZE);
+	uintptr_t page;
+	uint64_t span = 0, first;
+	void *win;
+
+	if (p == NULL || out == NULL || ps <= 0)
+		return 0;
+	page = (uintptr_t)ps;
+	first = hint == 0 ? (uint64_t)page : (uint64_t)hint;
+	if (window_size == 0 || window_size > (uint64_t)UINT32_MAX + 1 || !round_up_checked(window_size, page, &span)
+		|| span > (uint64_t)UINT32_MAX + 1 || span > (uint64_t)SIZE_MAX || hint % page != 0 || first >= span)
+		return 0;
+	win = mmap(NULL, (size_t)span, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	if (win == MAP_FAILED)
+		return 0;
+	*p = (struct cfm_posix){ .next = hint, .guest_base = (uintptr_t)win, .window_size = span, .call = call, .host = out };
+	fill_host(p, out);
+	return 1;
+}
+
+void cfm_posix_destroy_window(struct cfm_posix *p)
+{
+	uintptr_t base;
+	uint64_t size;
+
+	if (p == NULL || p->window_size == 0)
+		return;
+	pthread_mutex_lock(&p->lock);
+	base = p->guest_base;
+	size = p->window_size;
+	p->guest_base = 0;
+	p->window_size = 0;
+	p->next = 0;
+	p->tvect_page = NULL;
+	p->tvect_address = 0;
+	p->tvect_used = 0;
+	pthread_mutex_unlock(&p->lock);
+	if (base != 0)
+		pthread_mutex_destroy(&p->lock);
+	if (base != 0 && size != 0)
+		munmap((void *)base, (size_t)size);
 }
