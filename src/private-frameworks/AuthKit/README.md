@@ -1,0 +1,85 @@
+# AuthKit
+
+Private framework behind "Sign in with your Apple ID" and the requests to Apple's account and developer services. Most of
+its classes are placeholders. Implemented are:
+
+- `AKDevice`: the identifier and the description of the device that programs send to these services.
+- `AKAppleIDSession`: the Apple ID context of an `NSURLSession`. CFNetwork asks it for header fields before each request
+  (`NSURLSessionConfiguration`'s `_appleIDContext`, which is part of CFNetwork).
+
+Without any settings, `AKAppleIDSession` adds the time, the locale and the time zone to a request, as AuthKit on macOS does
+for a program that has no access to machine data. Apple's services refuse some requests that have no machine data.
+
+## Machine data
+
+macOS gives each Mac an identity that is registered with Apple, and derives from it the *machine data* (also called
+"anisette" data): a machine identifier and a one-time password that changes all the time, in the header fields
+`X-Apple-I-MD`, `X-Apple-I-MD-M` and `X-Apple-I-MD-RINFO`. Darling cannot make this data itself. It can get it from an
+*anisette server*, a program that several open-source projects use and publish; Darling speaks version 3 of its protocol.
+
+**This is off by default, and there is no default server.** Before you turn it on, consider:
+
+- The identity is sent to the server with every fetch. Whoever runs the server can produce machine data for your identity
+  and sees when you use it. Someone else's public server is a third party between you and your Apple account.
+- **Running a server of your own is preferable**, for example on the same computer.
+- Your Apple ID, password and session tokens are not sent to the server.
+
+Machine data is only added to `https` requests to `apple.com` and its subdomains.
+
+### Settings
+
+1. The base URL of the server:
+
+   ```
+   defaults write org.darlinghq.AuthKit AnisetteServerURL https://anisette.example.org
+   ```
+
+   It has to be an `https` URL without user name, query and fragment. `http` is accepted only for `localhost`, `127.0.0.1` and
+   `[::1]`. To turn the feature off again, run `defaults delete org.darlinghq.AuthKit AnisetteServerURL`.
+
+2. The machine identity, in the property list `~/Library/Application Support/org.darlinghq.AuthKit/identity.plist`:
+
+   | Key | Type | Meaning |
+   |-----|------|---------|
+   | `identifier` | data, 16 bytes | the identifier the identity was created with; written as a UUID, it is the device identifier |
+   | `adi_pb` | data, or a string with the same in base64 | the provisioning data that the server returned at that time |
+   | `client_info` | string, optional | the client description that belongs to the identity; if missing, the server is asked for its own |
+
+   Treat this file like a password and make it readable only for yourself (`chmod 600`).
+
+Darling only reads this file. **It cannot create an identity yet**; it has to come from another program that speaks the same
+protocol. A program reads the settings when it first needs them, so restart it after a change.
+
+While the feature is on, `AKDevice` describes the device of the identity instead of this system.
+
+### Messages
+
+If there is no machine data, requests are sent without it, never with made-up values. The program then logs the reason, once per
+cause, starting with `AuthKit:`.
+
+| Message | What to check |
+|---------|---------------|
+| `AnisetteServerURL is not usable` | the rules for the URL above |
+| `there is no readable machine identity` | that `identity.plist` exists and is readable |
+| `the machine identity (identity.plist) is not valid` | the keys and types in the table above |
+| `the anisette server could not be reached` | that the server runs and answers within 10 seconds, and its certificate |
+| `the anisette server answered with HTTP status` | the URL; redirects are not followed |
+| `the anisette server could not make machine data` | the server's own log |
+| `the machine identity is not provisioned` | create a new identity |
+| `the anisette server sent a reply that is not valid` | that the URL is that of a server for version 3 of the protocol |
+| `the anisette server did not provide a client description` | set `client_info` in `identity.plist` |
+
+After a failure, the server is asked again after 10 seconds at the earliest. Machine data is used for up to 45 seconds.
+
+## Not implemented
+
+- Creating (provisioning) or repairing a machine identity.
+- Signing in with an Apple ID, two-factor authentication and accounts.
+- Reacting to a response in which a service refuses the header fields: the program gets the response as it is.
+
+## Sources and tests
+
+The behavior of `AKDevice` and `AKAppleIDSession` comes from black-box observation on macOS 27.3 and is pinned by
+`tests/authkit-device.m`, `tests/authkit-appleidsession.m` and `tests/authkit-urlsessionconfiguration-context.m`. The anisette
+protocol was learned from the client in [isideload](https://github.com/nab138/isideload) (MIT licence); no code was taken from it.
+`tests/authkit-anisette.m` tests Darling's client against a server of its own on 127.0.0.1.

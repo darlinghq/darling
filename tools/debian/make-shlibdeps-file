@@ -16,6 +16,8 @@ fi
 
 if [ -n "${DEPS}" ]; then
     printf '%s\n' "${DEPS}" | while read -r kind lib; do
+        # libdarling-*.so are host libraries of Darling itself, in the darling-core-native package
+        case "$lib" in libdarling-*.so) continue ;; esac
         case "$kind" in
             required) printf ' -l:%s' "$lib" >> "$1" ;;
             optional) printf ' -l:%s' "$lib" >> "$2" ;;
