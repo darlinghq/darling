@@ -1,0 +1,108 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Mach M2: private libSystem bootstrap_register/check_in/look_up, Mach startup globals under real guest dyld,
+# APSL rt_mach mach_msg/mach_msg_overwrite via trap -47, deletion and mutation probes.
+. "$(dirname "$0")/mach_common.sh"
+MS="$REPO/src/startup/mldr/macos/machsrv"
+DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
+DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
+M2="$OUT/mach_m2"; MO="$M2/srv"; R="$M2/root"
+mkdir -p "$MO" "$R/usr/lib" "$R/app"
+mach_build
+
+clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/test/seed_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/seed_service"
+clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
+
+echo "== rt_mach unit (-O2, trap -47)"
+test_rt_mach() {
+	local src="$1" out="$2" rc=0
+	clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$src" -o "$out.rt.o" || return 2
+	clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$out.rt.o" -o "$out" || return 2
+	codesign -s - -f "$out" 2>/dev/null
+	bound "$out" || rc=$?
+	return "$rc"
+}
+test_rt_mach "$DYLD_DIR/rt/rt_mach.c" "$M2/rt_mach_unit" || { echo "FAIL: rt_mach_unit"; exit 4; }
+echo "  ok: rt_mach_unit (queue loopback, kobject MIG, overwrite in-place vs reject)"
+
+mach_guest m2 "$HERE/libsystem_m2_guest.c"
+clang -arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib \
+	-Wl,-e,_main -Wl,-no_fixup_chains -L"$MD/tbd" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$R/app/m2"
+codesign -s - -f "$R/app/m2" 2>/dev/null
+cp "$MD/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+R="$(cd "$R" && pwd -P)"
+
+if [ ! -x "$DYLD_OUT/dyld" ]; then
+	"$DYLD_DIR/build.sh" >"$M2/dyld.build" 2>&1 || { tail -20 "$M2/dyld.build"; exit 2; }
+fi
+if [ ! -x "$DYLD_OUT/test/launch" ]; then
+	CF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
+	clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M2/macho_map.o"
+	clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$M2/gmem.o"
+	clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M2/launch.o"
+	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M2/macho_map.o" "$M2/gmem.o" "$M2/launch.o" -o "$M2/launch"
+	codesign -s - -f "$M2/launch" 2>/dev/null
+	LAUNCH="$M2/launch"
+else
+	LAUNCH="$DYLD_OUT/test/launch"
+fi
+cp "$DYLD_OUT/dyld" "$M2/dyld"; codesign -s - -f "$M2/dyld" 2>/dev/null
+
+SEED_KVS=(bootstrap_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1 ping_send_kr=0 ping_rcv_kr=0 ping_payload=4d325049
+	denied_kr=44e denied_untouched=1 checkin_kr=0 checkin_nz=1 ci_send_kr=0 ci_rcv_kr=0 ci_payload=53454544
+	checkin_dup_kr=44f checkin_dup_untouched=1 checkin_unk_kr=44e long_reg_kr=4 empty_reg_kr=4 null_out_kr=4 zero_reg_kr=4)
+seed_ok() {
+	rc=0
+	SEED_ALLOWLIST="$MS/allowlist.txt" bound "$MO/seed_service" darling.m2.seed "$MD/launcher" "$MD/m2" "$1" seed >"$M2/seed.out" 2>"$M2/seed.err" || rc=$?
+	[ "$rc" = 0 ] && grep -qx "child_exit=0" "$M2/seed.err" && want_all "$M2/seed.out" "${SEED_KVS[@]}" >"$M2/seed.why"
+}
+echo "== M2 seed_service: register, look_up, check_in, denied allowlist"
+seed_ok "$MD/libSystem.B.dylib" || { echo "FAIL: seed rc=$rc $(cat "$M2/seed.why" 2>/dev/null) $(tail -5 "$M2/seed.err")"; exit 4; }
+echo "  ok: 22 assertions passed"
+
+DYLD_KVS=(init_task_eq=1 init_bs_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1 ping_send_kr=0 ping_rcv_kr=0 ping_payload=4d325049 denied_kr=44e denied_untouched=1)
+dyld_ok() {
+	local root="$1"; rc=0
+	bound "$MO/machsrv" --allowlist "$MS/allowlist.txt" --run "$LAUNCH" --root "$root" "$M2/dyld" "$root/app/m2" dyld >"$M2/dyld.out" 2>"$M2/dyld.err" || rc=$?
+	[ "$rc" = 0 ] && want_all "$M2/dyld.out" "${DYLD_KVS[@]}" >"$M2/dyld.why"
+}
+echo "== M2 under real guest dyld + machsrv"
+dyld_ok "$R" || { echo "FAIL: dyld M2 rc=$rc $(cat "$M2/dyld.why" 2>/dev/null) $(tail -5 "$M2/dyld.err")"; exit 4; }
+echo "  ok: dyld init_task_eq=1 init_bs_nz=1 register/lookup/echo/allowlist pass under machsrv"
+
+echo "== deletion & mutation probes"
+tbd_del_check() {
+	local sym="$1" expr="$2"
+	mkdir -p "$M2/tbd_del_$sym"
+	sed -e "$expr" "$LIBSYS_DIR/libSystem.tbd" >"$M2/tbd_del_$sym/libSystem.tbd"
+	! grep -q "_$sym" "$M2/tbd_del_$sym/libSystem.tbd" || { echo "FAIL: tbd del $sym no-op"; exit 6; }
+	if clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$M2/tbd_del_$sym" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$M2/m2_del_$sym" 2>/dev/null; then
+		echo "FAIL: guest linked without _$sym"; exit 6
+	fi
+}
+tbd_del_check bootstrap_register 's/_bootstrap_register, //'
+tbd_del_check bootstrap_check_in 's/, _bootstrap_check_in//'
+echo "  ok: deletion probes (missing _bootstrap_register and _bootstrap_check_in each fail link)"
+
+mach_mutate regid libsystem_bootstrap.c 's/REGISTER_ID = 0x400000cc/REGISTER_ID = 0x400000cf/'
+! seed_ok "$MUT" || { echo "FAIL: regid mutation not caught"; exit 6; }
+echo "  ok: REGISTER_ID mutation caught"
+mach_mutate ciid libsystem_bootstrap.c 's/CHECKIN_ID = 0x400000ce/CHECKIN_ID = 0x400000cf/'
+! seed_ok "$MUT" || { echo "FAIL: ciid mutation not caught"; exit 6; }
+echo "  ok: CHECKIN_ID mutation caught"
+mach_mutate nobsp libsystem_dyld.c 's/task_get_special_port(mach_task_self_, 4, &bootstrap_port);/(void)0;/'
+mkdir -p "$M2/mut_root/usr/lib" "$M2/mut_root/app"
+cp "$MUT" "$M2/mut_root/usr/lib/libSystem.B.dylib"; cp "$R/app/m2" "$M2/mut_root/app/m2"
+! dyld_ok "$(cd "$M2/mut_root" && pwd -P)" || { echo "FAIL: nobsp mutation not caught"; exit 6; }
+echo "  ok: bootstrap_port init mutation caught under dyld"
+
+cp "$DYLD_DIR/rt/rt_mach.c" "$M2/mut_rt_mach.c"
+sed -i '' 's/return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);/return (opt == 0x7fffffff) ? msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to) : KR_NOT_SUPPORTED;/' "$M2/mut_rt_mach.c"
+! cmp -s "$M2/mut_rt_mach.c" "$DYLD_DIR/rt/rt_mach.c" || { echo "FAIL: rt_mach mut no-op"; exit 6; }
+clang -arch arm64 -O2 -Wall -Wextra -Werror -I"$DYLD_DIR/rt" -c "$M2/mut_rt_mach.c" -o "$M2/mut_rt.o" || { echo "FAIL: rt_mach mut compile"; exit 6; }
+clang -arch arm64 -O2 -Wall -Wextra -Werror "$HERE/rt_mach_unit.c" "$M2/mut_rt.o" -o "$M2/rt_mach_mut" || { echo "FAIL: rt_mach mut link"; exit 6; }
+! bound "$M2/rt_mach_mut" || { echo "FAIL: rt_mach stub mutation not caught"; exit 6; }
+echo "  ok: rt_mach mach_msg mutation caught"
+
+mach_no_strays
+echo "libsystem_m2 OK"
