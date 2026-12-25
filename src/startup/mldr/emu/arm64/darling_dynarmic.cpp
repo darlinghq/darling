@@ -50,6 +50,8 @@ constexpr size_t default_private_cache = 128 * 1024 * 1024;
 // One cache for every thread of a process. Translations are never freed while a thread could be running them, so
 // the cache only empties when it is full (rarely: a Cocoa application's start-up translates some tens of MiB).
 constexpr size_t default_shared_cache = 512 * 1024 * 1024;
+// DARLING_EMU_ARM64_INTERPRET_COLD: how many times a block runs in the interpreter before it is translated.
+constexpr size_t interpret_threshold = 16;
 // Below 8 MiB Dynarmic's own prelude and safety margin take too much of a cache.
 constexpr size_t minimum_cache = 8 * 1024 * 1024;
 
@@ -627,6 +629,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 		config.shared_translations = true;
 		config.code_cache_low_water = low_water;
 		config.code_cache_low_halt = code_low_halt;
+		if (flags & DARLING_EMU_ARM64_INTERPRET_COLD)
+			config.interpret_threshold = interpret_threshold;
 	}
 	config.cntfrq_el0 = counter_frequency;
 	// No cycle counting: a counter read need not start a block of its own.
@@ -688,7 +692,8 @@ darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, ui
 		code_cache_size = shares_code(flags) ? default_shared_cache : default_private_cache;
 	// x86-64 code in the cache reaches the rest of it with 32-bit displacements.
 	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size() ||
-		(flags & ~uint32_t{DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE}) ||
+		(flags & ~uint32_t{DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE |
+			DARLING_EMU_ARM64_INTERPRET_COLD}) ||
 		code_cache_size < minimum_cache || code_cache_size > (size_t{1} << 31))
 		return nullptr;
 	try {
@@ -881,6 +886,8 @@ namespace {
 
 uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 {
+	// Interpreting cold code changes which blocks get translated, not the code a translation gives.
+	flags &= ~uint32_t{DARLING_EMU_ARM64_INTERPRET_COLD};
 	uint64_t hash = hash_bytes(&flags, sizeof(flags));
 	hash_value(hash, static_cast<uint32_t>(config.optimizations));
 	hash_value(hash, config.unsafe_optimizations);

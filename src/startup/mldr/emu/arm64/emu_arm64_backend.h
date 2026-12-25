@@ -89,6 +89,12 @@ enum {
 	// per process, and a new CPU costs little more than its registers. Without DARLING_EMU_ARM64_DIRECT_MEMORY the
 	// caches are always private.
 	DARLING_EMU_ARM64_PRIVATE_CODE = 2,
+	// With a shared translation cache: a block runs in an interpreter for its first few runs and is translated only
+	// after that. Most code a program runs while it starts runs only a few times, and translating it costs much more
+	// than interpreting it. Instructions the interpreter does not handle (vector and floating-point arithmetic,
+	// exclusive and atomic accesses, system instructions) are always translated. Interpreted loads and stores go
+	// through the memory callbacks; one that faults stops at its instruction like translated code.
+	DARLING_EMU_ARM64_INTERPRET_COLD = 4,
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
