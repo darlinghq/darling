@@ -58,6 +58,20 @@ darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 
+# CaptiveNetwork (plain-C dlopen stub test; no Objective-C or Foundation dependency)
+if (TARGET CaptiveNetwork)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target captivenetwork_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/captivenetwork.c)
+		add_dependencies(${target} CaptiveNetwork)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
