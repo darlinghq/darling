@@ -244,8 +244,10 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	_Atomic(void *) _observers[OBSERVER_SLOTS];
 	NSInteger _observerTokens[OBSERVER_SLOTS];
 	NSInteger _lastToken;
-	// A render may still be calling a removed observer; released with the render resources.
+	// A render may still be calling a removed observer; such a one is kept until no render runs at a later removal,
+	// or until the render resources go.
 	NSMutableArray *_removedObservers;
+	atomic_int _rendering; // renders that may be calling observers
 }
 
 @synthesize fullState = _fullState;
@@ -565,6 +567,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 			return kAudioUnitErr_TooManyFramesToProcess;
 		const AURenderEvent *events = takeEvents(&weakSelf->_events, (AUEventSampleTime) timestamp->mSampleTime, frameCount);
 		AudioUnitRenderActionFlags flags = actionFlags ? *actionFlags : 0;
+		atomic_fetch_add(&weakSelf->_rendering, 1);
 		notifyObservers(weakSelf->_observers, flags | kAudioUnitRenderAction_PreRender, timestamp, frameCount, outputBusNumber);
 		AUAudioUnitStatus status = internal(actionFlags, timestamp, frameCount, outputBusNumber, outputData, events, pullInputBlock);
 		releaseEvents(&weakSelf->_events, EventTaken);
@@ -572,6 +575,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 		if (status != noErr)
 			flags |= kAudioUnitRenderAction_PostRenderError;
 		notifyObservers(weakSelf->_observers, flags | kAudioUnitRenderAction_PostRender, timestamp, frameCount, outputBusNumber);
+		atomic_fetch_sub(&weakSelf->_rendering, 1);
 		if (actionFlags)
 			*actionFlags = flags;
 		return status;
@@ -617,8 +621,11 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 		for (int i = 0; token && i < OBSERVER_SLOTS; i++) {
 			if (_observerTokens[i] == token) {
 				id observer = (id) atomic_exchange(&_observers[i], NULL);
-				if (_allocated)
+				// A render that starts now finds the place empty.
+				if (atomic_load(&_rendering))
 					[_removedObservers addObject: observer];
+				else
+					[_removedObservers removeAllObjects];
 				[observer release];
 				_observerTokens[i] = 0;
 			}

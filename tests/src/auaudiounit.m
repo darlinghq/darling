@@ -320,6 +320,18 @@ static void testSubclass(AURenderPullInputBlock pull)
 	[unit removeRenderObserver:token];
 	CHECK(canaryDeallocated);
 
+	// Also with render resources allocated, when no render is running.
+	canaryDeallocated = NO;
+	canary = [[Canary alloc] init];
+	CHECK([unit allocateRenderResourcesAndReturnError:NULL]);
+	token = [unit tokenByAddingRenderObserver:^(AudioUnitRenderActionFlags flags, const AudioTimeStamp *ts, AUAudioFrameCount frames, NSInteger bus) {
+		[canary description];
+	}];
+	[canary release];
+	[unit removeRenderObserver:token];
+	CHECK(canaryDeallocated);
+	[unit deallocateRenderResources];
+
 	((GainUnit *) unit)->_rejectFormat = YES;
 	CHECK(![unit allocateRenderResourcesAndReturnError:NULL] && !unit.renderResourcesAllocated);
 	CHECK(renderOnce(render, pull, 0, N, samples, NULL) == kAudioUnitErr_Uninitialized);
