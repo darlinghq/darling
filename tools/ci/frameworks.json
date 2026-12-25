@@ -229,6 +229,7 @@
   "pfw-BaseBoard": {"dirs": ["src/private-frameworks/BaseBoard"], "deps": []},
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
   "pfw-BulkSymbolication": {"dirs": ["src/private-frameworks/BulkSymbolication"], "deps": []},
+  "pfw-CMCaptureDevice": {"dirs": ["src/private-frameworks/CMCaptureDevice"], "deps": []},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-CPMS": {"dirs": ["src/private-frameworks/CPMS"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
