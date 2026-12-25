@@ -32,20 +32,21 @@ static void check(bool ok, const char* arch, const char* what)
 struct layout {
 	const char* arch;
 	uint64_t base, this_version;
-	uint64_t version, caps64, caps32, ncpus, active, physical, logical, clusters, cpu_to_cluster, memory, kernel_shift,
-		user_shift, cache64, up, cpus_shift;
+	uint64_t version, caps64, caps32, ncpus, active, physical, logical, clusters, cpu_to_cluster, memory, line_size,
+		boottime, kernel_shift, user_shift, cache64, up, cpus_shift;
 };
 
 #define LAYOUT(arch, A, user) { arch, G_##A##_BASE, G_##A##_THIS_VERSION, G_##A##_VERSION, G_##A##_CPU_CAPABILITIES64, \
 	G_##A##_CPU_CAPABILITIES, G_##A##_NCPUS, G_##A##_ACTIVE_CPUS, G_##A##_PHYSICAL_CPUS, G_##A##_LOGICAL_CPUS, \
-	G_##A##_CPU_CLUSTERS, G_##A##_CPU_TO_CLUSTER, G_##A##_MEMORY_SIZE, G_##A##_KERNEL_PAGE_SHIFT, G_##A##_##user, \
-	G_##A##_CAP_CACHE64, G_##A##_CAP_UP, G_##A##_CPUS_SHIFT }
+	G_##A##_CPU_CLUSTERS, G_##A##_CPU_TO_CLUSTER, G_##A##_MEMORY_SIZE, G_##A##_CACHE_LINESIZE, \
+	G_##A##_BOOTTIME_USEC, G_##A##_KERNEL_PAGE_SHIFT, G_##A##_##user, G_##A##_CAP_CACHE64, G_##A##_CAP_UP, G_##A##_CPUS_SHIFT }
 
 // Fills the page as mldr does and returns the guest's view of the CPU's features, 0 if the layout cannot be read.
 static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 {
 	const uint64_t offsets[] = { l->version, l->caps64, l->caps32, l->ncpus, l->active, l->physical, l->logical,
-		l->clusters, l->cpu_to_cluster + 255, l->memory, l->kernel_shift, l->user_shift };
+		l->clusters, l->cpu_to_cluster + 255, l->memory, l->line_size, l->boottime, l->kernel_shift,
+		l->user_shift };
 	for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
 		if (offsets[i] >= 4096) {
 			check(false, l->arch, "every field is in the one page mldr maps");
@@ -57,10 +58,12 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 
 	const uint8_t* page = (const uint8_t*)(uintptr_t) l->base;
 	const uint8_t shift = (uint8_t) __builtin_ctzl(sysconf(_SC_PAGESIZE));
-	uint16_t version;
+	uint16_t version, line;
 	uint32_t caps32;
-	uint64_t caps64, memory;
+	uint64_t caps64, memory, boottime;
 	memcpy(&version, page + l->version, sizeof(version));
+	memcpy(&line, page + l->line_size, sizeof(line));
+	memcpy(&boottime, page + l->boottime, sizeof(boottime));
 	memcpy(&caps32, page + l->caps32, sizeof(caps32));
 	memcpy(&caps64, page + l->caps64, sizeof(caps64));
 	memcpy(&memory, page + l->memory, sizeof(memory));
@@ -80,6 +83,8 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 	check(memcmp(page + l->cpu_to_cluster, zero, sizeof(zero)) == 0, l->arch, "every CPU is in cluster 0");
 	struct sysinfo si;
 	check(sysinfo(&si) == 0 && memory == (uint64_t) si.totalram * si.mem_unit, l->arch, "memory size");
+	check(line == 64, l->arch, "cache line size");
+	check(boottime != 0 && boottime == commpage_boottime_usec(), l->arch, "boot time");
 	check(page[l->kernel_shift] == shift && page[l->user_shift] == shift, l->arch, "page shifts");
 	return caps64 & ~(l->cache64 | l->up | (0xFFULL << l->cpus_shift));
 }
@@ -94,18 +99,19 @@ static int check_emulated_arm64(void)
 	const uint8_t* page = (const uint8_t*)(uintptr_t) G_ARM64_BASE;
 	uint16_t version, line;
 	uint32_t caps32;
-	uint64_t caps64, memory;
+	uint64_t caps64, memory, boottime;
 	memcpy(&version, page + G_ARM64_VERSION, sizeof(version));
 	memcpy(&line, page + G_ARM64_CACHE_LINESIZE, sizeof(line));
 	memcpy(&caps32, page + G_ARM64_CPU_CAPABILITIES, sizeof(caps32));
 	memcpy(&caps64, page + G_ARM64_CPU_CAPABILITIES64, sizeof(caps64));
 	memcpy(&memory, page + G_ARM64_MEMORY_SIZE, sizeof(memory));
+	memcpy(&boottime, page + G_ARM64_BOOTTIME_USEC, sizeof(boottime));
 
 	check(version == G_ARM64_THIS_VERSION, arch, "version");
 	check(caps32 == (uint32_t) caps64, arch, "both capability words agree");
-	// the translator's baseline instruction set and one CPU, nothing taken from the host
-	check(caps64 == (G_ARM64_CAP_NEON | G_ARM64_CAP_VFP | G_ARM64_CAP_FMA | G_ARM64_CAP_CACHE64 | G_ARM64_CAP_UP
-		| (1ULL << G_ARM64_CPUS_SHIFT)), arch, "capabilities");
+	// what the translator implements and one CPU, nothing taken from the host
+	check(caps64 == (G_ARM64_CAP_NEON | G_ARM64_CAP_VFP | G_ARM64_CAP_FMA | G_ARM64_CAP_CRYPTO | G_ARM64_CAP_LSE
+		| G_ARM64_CAP_CRC32 | G_ARM64_CAP_CACHE64 | G_ARM64_CAP_UP | (1ULL << G_ARM64_CPUS_SHIFT)), arch, "capabilities");
 	check(page[G_ARM64_NCPUS] == 1, arch, "number of CPUs");
 	check(page[G_ARM64_ACTIVE_CPUS] == 1 && page[G_ARM64_PHYSICAL_CPUS] == 1 && page[G_ARM64_LOGICAL_CPUS] == 1, arch,
 		"CPU counts");
@@ -114,6 +120,8 @@ static int check_emulated_arm64(void)
 	check(memcmp(page + G_ARM64_CPU_TO_CLUSTER, zero, sizeof(zero)) == 0, arch, "every CPU is in cluster 0");
 	check(memory != 0, arch, "memory size");
 	check(line == 64, arch, "cache line size");
+	check(page[G_ARM64_USER_TIMEBASE] == G_ARM64_TIMEBASE_SPEC, arch, "user timebase");
+	check(boottime != 0 && boottime == commpage_boottime_usec(), arch, "boot time");
 	check(page[G_ARM64_KERNEL_PAGE_SHIFT] == 14 && page[G_ARM64_USER_PAGE_SHIFT_64] == 14, arch, "page shifts");
 	return failures;
 }

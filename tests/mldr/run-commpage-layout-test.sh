@@ -34,6 +34,7 @@ done
 #include <sys/sysinfo.h>
 #define PRIVATE
 #include <arm/cpu_capabilities.h>
+#include "commpage.h"
 static void emu_arm64_register_memory(uintptr_t address, size_t size, int protection)
 {
 	(void) address, (void) size, (void) protection;
@@ -42,7 +43,7 @@ END
 	sed -n '/^uintptr_t emu_arm64_setup_commpage(void)$/,/^}/p' "$root/src/startup/mldr/emu/arm64/emu_arm64.c"
 } > "$out/emu_commpage.c"
 # with mldr's headers only: xnu's arm header must not replace mldr's copy
-"$cc" -std=gnu11 -g -O2 -Wall -D_GNU_SOURCE -I"$root/src/startup/mldr/include" -c -o "$out/emu_commpage.o" \
+"$cc" -std=gnu11 -g -O2 -Wall -D_GNU_SOURCE -I"$root/src/startup/mldr" -I"$root/src/startup/mldr/include" -c -o "$out/emu_commpage.o" \
 	"$out/emu_commpage.c"
 sources="$root/tests/mldr/commpage_layout.c $root/src/startup/mldr/commpage.c $out/emu_commpage.o"
 case $(uname -m) in
