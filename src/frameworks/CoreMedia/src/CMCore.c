@@ -45,6 +45,7 @@ struct opaqueCMFormatDescription {
 	size_t layoutSize;
 	void *cookie;
 	size_t cookieSize;
+	CFArrayRef tagCollections; // of a tagged buffer group
 };
 
 static void formatDescriptionFinalize(CFTypeRef cf)
@@ -52,6 +53,8 @@ static void formatDescriptionFinalize(CFTypeRef cf)
 	struct opaqueCMFormatDescription *desc = (struct opaqueCMFormatDescription *)cf;
 	if (desc->extensions != NULL)
 		CFRelease(desc->extensions);
+	if (desc->tagCollections != NULL)
+		CFRelease(desc->tagCollections);
 	free(desc->layout);
 	free(desc->cookie);
 }
@@ -70,6 +73,9 @@ static Boolean formatDescriptionEqual(CFTypeRef cf1, CFTypeRef cf2)
 		return false;
 	if (a->extensions != b->extensions && (a->extensions == NULL || b->extensions == NULL
 		|| !CFEqual(a->extensions, b->extensions)))
+		return false;
+	if (a->tagCollections != b->tagCollections && (a->tagCollections == NULL || b->tagCollections == NULL
+		|| !CFEqual(a->tagCollections, b->tagCollections)))
 		return false;
 	if (a->mediaType == kCMMediaType_Video)
 		return a->dimensions.width == b->dimensions.width && a->dimensions.height == b->dimensions.height;
@@ -102,10 +108,12 @@ static struct opaqueCMFormatDescription *newFormatDescription(CFAllocatorRef all
 
 CFTypeID CMFormatDescriptionGetTypeID(void) { return CMFormatDescription_GetTypeID(); }
 
-// GUESS: the media subtype.
-CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(CFAllocatorRef allocator, CFDictionaryRef extensions)
+CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(CFAllocatorRef allocator, CFArrayRef tagCollections)
 {
-	return newFormatDescription(allocator, kCMMediaType_TaggedBufferGroup, 'tbgr', extensions);
+	struct opaqueCMFormatDescription *desc = newFormatDescription(allocator, kCMMediaType_TaggedBufferGroup, 'tbgr', NULL);
+	if (desc != NULL)
+		desc->tagCollections = CFRetain(tagCollections);
+	return desc;
 }
 
 Boolean CMFormatDescriptionEqual(CMFormatDescriptionRef desc1, CMFormatDescriptionRef desc2)

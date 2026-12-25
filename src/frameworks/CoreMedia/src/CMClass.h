@@ -27,7 +27,7 @@
 
 // In CMCore.c, beside the other format descriptions, for CMTaggedBufferGroup.c.
 __attribute__((visibility("hidden"))) CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(
-	CFAllocatorRef allocator, CFDictionaryRef extensions);
+	CFAllocatorRef allocator, CFArrayRef tagCollections);
 
 // In CMTag.c: false if dict is not the dictionary of a tag, which may itself be the invalid tag.
 __attribute__((visibility("hidden"))) Boolean _CMTagReadDictionary(CFDictionaryRef dict, CMTag *tagOut);

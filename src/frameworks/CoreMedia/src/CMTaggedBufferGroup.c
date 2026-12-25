@@ -38,7 +38,22 @@ static void taggedBufferGroupFinalize(CFTypeRef cf)
 		CFRelease(group->buffers);
 }
 
-CM_CLASS(CMTaggedBufferGroup_, "CMTaggedBufferGroup", .finalize = taggedBufferGroupFinalize)
+static CFStringRef taggedBufferGroupDescription(CFTypeRef cf)
+{
+	const Group *group = cf;
+	CFMutableStringRef description = CFStringCreateMutable(CFGetAllocator(cf), 0);
+	if (description == NULL)
+		return NULL;
+	CFStringAppendFormat(description, NULL, CFSTR("<CMTaggedBufferGroup %p>: TaggedBuffers ["), cf);
+	for (CFIndex i = 0; i < CFArrayGetCount(group->buffers); i++)
+		CFStringAppendFormat(description, NULL, CFSTR("%s%@, %@"), i != 0 ? ", " : "",
+			CFArrayGetValueAtIndex(group->buffers, i), CFArrayGetValueAtIndex(group->collections, i));
+	CFStringAppend(description, CFSTR("]"));
+	return description;
+}
+
+CM_CLASS(CMTaggedBufferGroup_, "CMTaggedBufferGroup", .finalize = taggedBufferGroupFinalize,
+	.copyDebugDesc = taggedBufferGroupDescription)
 
 CFTypeID CMTaggedBufferGroupGetTypeID(void) { return CMTaggedBufferGroup_GetTypeID(); }
 
@@ -70,6 +85,7 @@ OSStatus CMTaggedBufferGroupCreate(CFAllocatorRef allocator, CFArrayRef tagColle
 	Group *group = newGroup(allocator);
 	if (group == NULL)
 		return kCMTaggedBufferGroupError_AllocationFailed;
+	// macOS also takes strings as buffers or collections; they are refused here on purpose.
 	for (CFIndex i = 0; i < CFArrayGetCount(buffers); i++) {
 		CFTypeRef tags = CFArrayGetValueAtIndex(tagCollections, i);
 		CFTypeRef buffer = CFArrayGetValueAtIndex(buffers, i);
@@ -170,15 +186,12 @@ static CFTypeRef uniqueBuffer(CMTaggedBufferGroupRef group, CFTypeID type, CFInd
 		CFTypeRef buffer = bufferAtIndex(group, i, type);
 		if (buffer == NULL || !matches(CMTaggedBufferGroupGetTagCollectionAtIndex(group, i)))
 			continue;
-		if (found != NULL) {
-			found = NULL;
-			foundIndex = 0;
-			break;
-		}
+		if (found != NULL)
+			return NULL;
 		found = buffer;
 		foundIndex = i;
 	}
-	if (indexOut != NULL)
+	if (found != NULL && indexOut != NULL)
 		*indexOut = foundIndex;
 	return found;
 }
@@ -221,43 +234,6 @@ CMSampleBufferRef CMTaggedBufferGroupGetCMSampleBufferForTagCollection(CMTaggedB
 
 #pragma mark - Format description
 
-static void setNumber(CFMutableDictionaryRef dict, CFStringRef key, int64_t value)
-{
-	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
-	if (number != NULL) {
-		CFDictionarySetValue(dict, key, number);
-		CFRelease(number);
-	}
-}
-
-// GUESS: what makes two groups' formats equal is, entry by entry and in order, the tags and the buffer's format.
-static CFDictionaryRef copyEntryFormat(CMTagCollectionRef tags, CFTypeRef buffer)
-{
-	CFMutableDictionaryRef entry = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
-		&kCFTypeDictionaryValueCallBacks);
-	CFDictionaryRef tagDictionary = CMTagCollectionCopyAsDictionary(tags, NULL);
-	if (entry == NULL || tagDictionary == NULL) {
-		if (entry != NULL)
-			CFRelease(entry);
-		if (tagDictionary != NULL)
-			CFRelease(tagDictionary);
-		return NULL;
-	}
-	CFDictionarySetValue(entry, CFSTR("tags"), tagDictionary);
-	CFRelease(tagDictionary);
-	if (CFGetTypeID(buffer) == CVPixelBufferGetTypeID()) {
-		CVPixelBufferRef pixels = (CVPixelBufferRef)buffer;
-		setNumber(entry, CFSTR("width"), CVPixelBufferGetWidth(pixels));
-		setNumber(entry, CFSTR("height"), CVPixelBufferGetHeight(pixels));
-		setNumber(entry, CFSTR("pixelFormat"), CVPixelBufferGetPixelFormatType(pixels));
-	} else {
-		CMFormatDescriptionRef format = CMSampleBufferGetFormatDescription((CMSampleBufferRef)buffer);
-		if (format != NULL)
-			CFDictionarySetValue(entry, CFSTR("sampleFormat"), format);
-	}
-	return entry;
-}
-
 OSStatus CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(CFAllocatorRef allocator,
 	CMTaggedBufferGroupRef taggedBufferGroup, CMTaggedBufferGroupFormatDescriptionRef *formatDescriptionOut)
 {
@@ -266,27 +242,8 @@ OSStatus CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(CFAlloca
 	*formatDescriptionOut = NULL;
 	if (taggedBufferGroup == NULL)
 		return kCMTaggedBufferGroupError_ParamErr;
-	CFMutableArrayRef entries = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
-	if (entries == NULL)
-		return kCMTaggedBufferGroupError_AllocationFailed;
-	for (CFIndex i = 0; i < CMTaggedBufferGroupGetCount(taggedBufferGroup); i++) {
-		CFDictionaryRef entry = copyEntryFormat(CMTaggedBufferGroupGetTagCollectionAtIndex(taggedBufferGroup, i),
-			CFArrayGetValueAtIndex(taggedBufferGroup->buffers, i));
-		if (entry == NULL) {
-			CFRelease(entries);
-			return kCMTaggedBufferGroupError_AllocationFailed;
-		}
-		CFArrayAppendValue(entries, entry);
-		CFRelease(entry);
-	}
-	const void *key = CFSTR("TaggedBuffers"), *value = entries;
-	CFDictionaryRef extensions = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
-		&kCFTypeDictionaryValueCallBacks);
-	CFRelease(entries);
-	if (extensions == NULL)
-		return kCMTaggedBufferGroupError_AllocationFailed;
-	*formatDescriptionOut = _CMTaggedBufferGroupFormatDescriptionNew(allocator, extensions);
-	CFRelease(extensions);
+	// GUESS: the format is that of the tag collections, in order; the buffers do not take part.
+	*formatDescriptionOut = _CMTaggedBufferGroupFormatDescriptionNew(allocator, taggedBufferGroup->collections);
 	return *formatDescriptionOut != NULL ? noErr : kCMTaggedBufferGroupError_AllocationFailed;
 }
 
