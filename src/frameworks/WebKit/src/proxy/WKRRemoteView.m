@@ -173,6 +173,11 @@ static void unmapSurface(WKRMappedSurface *surface)
     return _viewID;
 }
 
+- (id)owner
+{
+    return _owner;
+}
+
 - (uint32_t)viewID
 {
     return _viewID;

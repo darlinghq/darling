@@ -35,4 +35,4 @@ void* SFIsTV(void)
     return NULL;
 }
 
-NSString * const SFSpeechErrorDomain = @"SFSpeechErrorDomain";
+NSErrorDomain const SFSpeechErrorDomain = @"SFSpeechErrorDomain";

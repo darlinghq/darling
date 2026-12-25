@@ -91,6 +91,11 @@
 /* clang builtin without a GCC counterpart: a trap instruction stops the program the same way */
 #define __builtin_debugtrap() __builtin_trap()
 
+/* clang takes the C11 keyword in C++ too */
+#if defined(__cplusplus) && !defined(__clang__)
+#define _Static_assert static_assert
+#endif
+
 /* A storage class clang provides as a keyword */
 #ifndef __private_extern__
 #define __private_extern__ extern __attribute__((visibility("hidden")))

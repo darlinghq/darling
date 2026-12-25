@@ -9,9 +9,12 @@
    attribute bits). The master pointer of a relocatable block is a long word whose low 24 bits are the block's address and
    whose high byte holds the flags: bit 7 locked, bit 6 purgeable, bit 5 resource (volume II, "Master Pointers").
 
-   The blocks are kept in a table on the host (an address-ordered array), not in headers in guest memory: the 68K sees the
-   block contents and the master pointers only (GUESS Z1: no program reads the block headers of the original). A block is
-   at least 4 bytes and a multiple of 4. Allocation is first fit; when nothing fits the zone compacts (slides unlocked
+   Every block has the header that Inside Macintosh: Memory describes ("Block Headers") in front of its contents: 8 bytes with 24-bit
+   addressing, 12 with 32-bit, with the tag, the flags, the size correction, the physical size and the zone pointer or the relative
+   handle. Applications are told not to use it, but one that indexes a table with a small negative number reads it: two pointer
+   blocks of one size have the same header, for example. The zone itself works on a table on the host (an address-ordered array) and
+   only writes the headers, so a program that overwrites one does no harm to the heap (GUESS Z1). A block's contents are at least 4
+   bytes and a multiple of 4. Allocation is first fit; when nothing fits the zone compacts (slides unlocked
    relocatable blocks down over free space) and then purges purgeable unlocked blocks one at a time, and fails with
    memFullErr when that is not enough (GUESS Z2: the order inside the documented rules).
 
@@ -47,10 +50,11 @@
 #define CLASSIC_ERR_MEMSC (-116)
 #define CLASSIC_ERR_MEMLOCKED (-117)
 
+#define CLASSIC_ZONE_MIN 64u  /* the least size of a zone */
 #define CLASSIC_ZONE_MASTERS 64u  /* master pointers in one MoreMasters block (volume II: 64) */
 
 struct classic_zone_block {
-	uint32_t addr, size;  /* the block's bytes, a multiple of 4 */
+	uint32_t addr, size;  /* the block's contents (the header is in front of them), a multiple of 4 bytes */
 	uint32_t req;         /* the size the program asked for */
 	uint32_t master;      /* a relocatable block's master pointer, else 0 */
 	uint8_t kind;
@@ -70,6 +74,7 @@ struct classic_zone_chunk {
 struct classic_zone {
 	const struct classic_glue_env *env;
 	uint32_t base, size, reserve;  /* the region's guest address, the part that is the zone now, the part that is mapped */
+	uint32_t record;  /* the guest address of the zone record, which the block headers refer to; 0 before classic_zone_set_record: base */
 	struct classic_zone_block *blocks;
 	size_t count, cap;
 	struct classic_zone_chunk *chunks;
@@ -86,6 +91,8 @@ struct classic_zone {
 /* The zone is the size bytes at guest address base of the reserve mapped there (size <= reserve). 1 on success. */
 int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env, uint32_t base, uint32_t reserve, uint32_t size);
 void classic_zone_free(struct classic_zone *z);
+/* The zone record is at this guest address: the zone pointers and relative handles of the block headers are for it */
+void classic_zone_set_record(struct classic_zone *z, uint32_t record);
 /* Moves the end of the zone within the reserve (SetApplLimit). 0, with memFullErr, if blocks are above the new end. */
 int classic_zone_resize(struct classic_zone *z, uint32_t size);
 int classic_zone_owns(const struct classic_zone *z, uint32_t address);
@@ -128,7 +135,7 @@ void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, ui
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h);
 
 void classic_zone_more_masters(struct classic_zone *z);
-/* FreeMem; MaxMem (the largest block after compacting and purging everything that may be purged); CompactMem(need) and
+/* The sizes are of block contents: the header that a free block's first new block needs is not counted. FreeMem; MaxMem (the largest block after compacting and purging everything that may be purged); CompactMem(need) and
    PurgeMem(need) return the largest contiguous free block they reach, and stop as soon as it is at least need */
 int32_t classic_zone_free_mem(struct classic_zone *z);
 int32_t classic_zone_max_mem(struct classic_zone *z);

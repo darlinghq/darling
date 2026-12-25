@@ -111,12 +111,14 @@ static __typeof__(darling_emu_arm64_fork_finish)* finish_cpu_fork;
 static __typeof__(darling_emu_arm64_cache_open)* open_code_cache;
 static __typeof__(darling_emu_arm64_map_image)* map_code_image;
 static __typeof__(darling_emu_arm64_cache_save)* save_code_cache;
+static __typeof__(darling_emu_arm64_aot_open)* open_aot_store;
 
 // The loader's executable mappings (the main executable and dyld), reported to the backend once it is loaded.
 #define EARLY_IMAGES 8
 static struct darling_emu_arm64_image early_images[EARLY_IMAGES];
 static size_t early_image_count;
 static bool code_cache_open;
+static bool aot_store_open;
 
 // Describes an executable mapping of a file for the persistent translation cache: the file's identity, and the UUID
 // and CPU type of the Mach-O header at the start of the mapping (a mapping of an image's __TEXT starts with it).
@@ -2547,7 +2549,7 @@ static void invalidate_code(void* context, uint64_t address, size_t size)
 static void map_code(void* context, uint64_t address, size_t size, int fd, off_t offset)
 {
 	struct darling_emu_arm64_image image;
-	if (code_cache_open && describe_image(address, size, fd, offset, &image))
+	if ((code_cache_open || aot_store_open) && describe_image(address, size, fd, offset, &image))
 		map_code_image(context, &image);
 	else
 		invalidate_cpu(context, address, size);
@@ -2562,41 +2564,67 @@ static bool translation_cache_enabled(void)
 	return !setting || strcmp(setting, "0") != 0;
 }
 
-// The translations of dyld's code are only used where they were made: with the cache, dyld goes to the same address
-// in every process when that is free (as the shared region goes to the same address in every process on macOS).
-// The address is in the range the ObjC runtime can address (below 2^47) and far from where Linux maps.
+// Ahead-of-time translations of Darling's own libraries (tools/darling-aot, run when Darling is installed), in
+// /private/var/db/darling-aot under the root: like Rosetta's translations of the system libraries, they are made once,
+// not by every program. DARLING_ARM64_AOT=0 turns them off.
+static bool aot_enabled(void)
+{
+	const char* setting = getenv("DARLING_ARM64_AOT");
+	return !setting || strcmp(setting, "0") != 0;
+}
+
+// The translations of dyld's code are only used where they were made: with the cache or the ahead-of-time
+// translations, dyld goes to the same address in every process when that is free (as the shared region goes to the
+// same address in every process on macOS). The address is in the range the ObjC runtime can address (below 2^47) and
+// far from where Linux maps. tools/darling-aot translates dyld for this address.
 uintptr_t emu_arm64_dylinker_address(void)
 {
-	return translation_cache_enabled() ? 0x200000000000ULL : 0;
+	return translation_cache_enabled() || aot_enabled() ? 0x200000000000ULL : 0;
+}
+
+static void open_aot_translations(const struct load_results* lr)
+{
+	if (!aot_enabled() || !lr->root_path || !open_aot_store)
+		return;
+	char directory[PATH_MAX];
+	int length = snprintf(directory, sizeof(directory), "%.*s/private/var/db/darling-aot",
+		(int)lr->root_path_length, lr->root_path);
+	if (length <= 0 || (size_t)length >= sizeof(directory))
+		return;
+	aot_store_open = open_aot_store(process, directory) == 0;
 }
 
 static void open_translation_cache(const struct load_results* lr)
 {
-	if (!translation_cache_enabled() || !lr->root_path)
+	open_aot_translations(lr);
+	if (!translation_cache_enabled() || !lr->root_path) {
+		for (size_t i = 0; aot_store_open && i < early_image_count; i++)
+			map_code_image(process, &early_images[i]);
 		return;
+	}
 	const struct darling_emu_arm64_image* main_image = NULL;
 	for (size_t i = 0; i < early_image_count; i++) {
 		if (early_images[i].address == lr->mh)
 			main_image = &early_images[i];
 	}
 	if (!main_image)
-		return;
+		goto early;
 	char parent[PATH_MAX], directory[PATH_MAX];
 	int length = snprintf(parent, sizeof(parent), "%.*s/private/var/db/darling-jit",
 		(int)lr->root_path_length, lr->root_path);
 	if (length <= 0 || (size_t)length >= sizeof(parent) || (mkdir(parent, 0755) != 0 && errno != EEXIST))
-		return;
+		goto early;
 	length = snprintf(directory, sizeof(directory), "%s/%u", parent, (unsigned)geteuid());
 	if (length <= 0 || (size_t)length >= sizeof(directory))
-		return;
+		goto early;
 	struct stat st;
 	if ((mkdir(directory, 0700) != 0 && errno != EEXIST) || lstat(directory, &st) != 0 || !S_ISDIR(st.st_mode) ||
 		st.st_uid != geteuid() || (st.st_mode & 077))
-		return;
-	if (open_code_cache(process, directory, main_image) < 0)
-		return;
-	code_cache_open = true;
-	for (size_t i = 0; i < early_image_count; i++)
+		goto early;
+	if (open_code_cache(process, directory, main_image) >= 0)
+		code_cache_open = true;
+early:
+	for (size_t i = 0; (code_cache_open || aot_store_open) && i < early_image_count; i++)
 		map_code_image(process, &early_images[i]);
 }
 
@@ -2620,6 +2648,8 @@ static void load_backend(void)
 	open_code_cache = dlsym(backend, "darling_emu_arm64_cache_open");
 	map_code_image = dlsym(backend, "darling_emu_arm64_map_image");
 	save_code_cache = dlsym(backend, "darling_emu_arm64_cache_save");
+	// Optional: a backend without ahead-of-time translations still runs everything.
+	open_aot_store = dlsym(backend, "darling_emu_arm64_aot_open");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
 		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
@@ -2640,6 +2670,10 @@ static void load_backend(void)
 	const char* shared = getenv("DARLING_ARM64_SHARED_CODE");
 	if (shared && strcmp(shared, "0") == 0)
 		flags |= DARLING_EMU_ARM64_PRIVATE_CODE;
+	// Cold code runs in the interpreter for its first runs. DARLING_ARM64_INTERPRET=0 translates every block at once.
+	const char* interpret = getenv("DARLING_ARM64_INTERPRET");
+	if (!interpret || strcmp(interpret, "0") != 0)
+		flags |= DARLING_EMU_ARM64_INTERPRET_COLD;
 
 	// Dynarmic fixes the size of its shared reservation table when it
 	// constructs the process. A full table makes pthread creation fail.

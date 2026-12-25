@@ -244,6 +244,20 @@ static bool isHidden(const DialogItem* item)
 	return item->bounds.left >= kHiddenOffset / 2;
 }
 
+// An item that is not on view: hidden itself (HideDialogItem), or with a control embedded in a control that is hidden (Control Manager
+// Reference: a hidden control's embedded controls are hidden with it). The Dialog Manager neither draws nor finds such an item.
+static bool isConcealed(const DialogItem* item)
+{
+	if (isHidden(item))
+		return true;
+	for (ControlRef c = item->control ? item->control : item->data; c; c = HIViewGetSuperview(c))
+	{
+		if (!IsControlVisible(c))
+			return true;
+	}
+	return false;
+}
+
 static bool isTextItem(const DialogItem* item)
 {
 	return kindOf(item) == statText || kindOf(item) == editText;
@@ -731,8 +745,22 @@ static CGRect cgRect(const Rect* r)
 }
 
 // An 'ICON' resource: 32 by 32 pixels, one bit each, scaled to the rectangle
+// Whether there is a 'cicn' resource of that ID
+static bool hasColorIcon(SInt16 id)
+{
+	Size size = 0;
+	unsigned char* icon = copyResource('cicn', id, &size);
+
+	free(icon);
+	return icon != NULL;
+}
+
 static void drawIcon(CGContextRef ctx, const DialogItem* item)
 {
+	// a color icon is plotted with QuickDraw instead
+	if (hasColorIcon(item->resourceID))
+		return;
+
 	Size size;
 	unsigned char* checked = _HICopyClassicResource('ICON', item->resourceID, &size);
 	Handle icon = checked ? NULL : GetResource('ICON', item->resourceID);
@@ -775,7 +803,7 @@ static void drawItems(Dialog* d, int only)
 	GetPort(&saved);
 	SetPort((GrafPtr) port);
 
-	// What QuickDraw draws: pictures and user items, each clipped to its rectangle
+	// What QuickDraw draws: pictures, color icons and user items, each clipped to its rectangle
 	RgnHandle clip = NewRgn();
 
 	GetClip(clip);
@@ -783,7 +811,7 @@ static void drawItems(Dialog* d, int only)
 	{
 		DialogItem* item = &d->items[i];
 
-		if ((only >= 0 && i != only) || isHidden(item))
+		if ((only >= 0 && i != only) || isConcealed(item))
 			continue;
 		if (kindOf(item) == picItem)
 		{
@@ -796,6 +824,16 @@ static void drawItems(Dialog* d, int only)
 			SetClip(clip);
 			if (checked)
 				DisposeHandle(checked);
+		}
+		else if (kindOf(item) == iconItem && hasColorIcon(item->resourceID))
+		{
+			CIconHandle icon = GetCIcon(item->resourceID);
+
+			if (icon)
+			{
+				PlotCIcon(&item->bounds, icon);
+				DisposeCIcon(icon);
+			}
 		}
 		else if (kindOf(item) == userItem && item->proc)
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
@@ -821,7 +859,7 @@ static void drawItems(Dialog* d, int only)
 			DialogItem* item = &d->items[i];
 			unsigned char text[256], shown[256];
 
-			if ((only >= 0 && i != only) || isHidden(item))
+			if ((only >= 0 && i != only) || isConcealed(item))
 				continue;
 			if (kindOf(item) == editText && d->te && d->teItem == i)
 			{
@@ -893,7 +931,7 @@ static void redrawItem(Dialog* d, int index)
 	CGrafPtr port = GetWindowPort(d->window);
 	GrafPtr saved = NULL;
 
-	if (!port || !IsWindowVisible(d->window) || isHidden(item))
+	if (!port || !IsWindowVisible(d->window) || isConcealed(item))
 		return;
 	if (item->control)
 	{
@@ -953,26 +991,47 @@ void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
 
 #pragma mark Events
 
-// The first item that contains the point (local coordinates), from 0, or -1
+// How deep the control of an item is in the embedding hierarchy of the window
+static int embeddingDepth(const DialogItem* item)
+{
+	int depth = 0;
+
+	for (ControlRef c = item->control ? item->control : item->data; c; c = HIViewGetSuperview(c))
+		depth++;
+	return depth;
+}
+
+// The item that contains the point (local coordinates), from 0, or -1: of the items on view there, the one whose control is embedded
+// deepest, and of those the first. Where no control is embedded in another, that is the first item that contains the point, as the
+// linear search of the item list finds it (Dialog Manager Reference, FindDialogItem).
 DialogItemIndexZeroBased FindDialogItem(DialogRef theDialog, Point thePt)
 {
 	Dialog* d = dialogOf(theDialog);
+	int found = -1, foundDepth = 0;
 
 	for (int i = 0; d && i < d->count; i++)
 	{
 		const Rect* r = &d->items[i].bounds;
 
-		if (!isHidden(&d->items[i]) && thePt.h >= r->left && thePt.h < r->right && thePt.v >= r->top && thePt.v < r->bottom)
-			return (DialogItemIndexZeroBased) i;
+		if (!isConcealed(&d->items[i]) && thePt.h >= r->left && thePt.h < r->right && thePt.v >= r->top && thePt.v < r->bottom)
+		{
+			int depth = embeddingDepth(&d->items[i]);
+
+			if (found < 0 || depth > foundDepth)
+			{
+				found = i;
+				foundDepth = depth;
+			}
+		}
 	}
-	return -1;
+	return (DialogItemIndexZeroBased) found;
 }
 
 static bool isEnabled(Dialog* d, DialogItemIndex itemNo)
 {
 	DialogItem* item = itemOf(d, itemNo);
 
-	return item && !(item->type & itemDisable) && !isHidden(item);
+	return item && !(item->type & itemDisable) && !isConcealed(item);
 }
 
 static void setFocus(Dialog* d, int index)
@@ -1058,7 +1117,7 @@ static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bo
 		{
 			int i = (d->focus + k) % d->count;
 
-			if (kindOf(&d->items[i]) == editText && !isHidden(&d->items[i]))
+			if (kindOf(&d->items[i]) == editText && !isConcealed(&d->items[i]))
 			{
 				setFocus(d, i);
 				break;
@@ -1582,8 +1641,14 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 				status = CreatePictureControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentPictRes, { item->resourceID } }, true, &item->data);
 				break;
 			case iconItem:
-				status = CreateIconControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentICONRes, { item->resourceID } }, true, &item->data);
+			{
+				// a 'cicn' resource of the item's ID is drawn instead of the 'ICON' of that ID (Macintosh Toolbox Essentials, Dialog Manager,
+				// icon items)
+				ControlContentType kind = hasColorIcon(item->resourceID) ? kControlContentCIconRes : kControlContentICONRes;
+
+				status = CreateIconControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kind, { item->resourceID } }, true, &item->data);
 				break;
+			}
 			case userItem:
 				status = CreateUserPaneControl(d->window, &item->bounds, 0, &item->data);
 				break;
@@ -1906,6 +1971,10 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 		redrawItem(d, (int) (it - d->items));
 }
 
+static void setItemControlBounds(DialogItem* item);
+
+// The rectangle of a control item is that of the item (Dialog Manager Reference, MoveDialogItem), also when the item was moved or sized while it
+// was hidden: an item that is shown again puts its control back on its rectangle
 static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 {
 	Dialog* d = dialogOf(theDialog);
@@ -1921,6 +1990,8 @@ static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 		InvalWindowRect(d->window, &area);
 	it->bounds.left += hidden ? kHiddenOffset : -kHiddenOffset;
 	it->bounds.right += hidden ? kHiddenOffset : -kHiddenOffset;
+	if (!hidden)
+		setItemControlBounds(it);
 	if (it->control)
 	{
 		if (hidden)
@@ -2157,22 +2228,11 @@ static void ditlExtent(const unsigned char* raw, Size size, bool big, int* right
 // documented to that precision. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: items that
 // reached 90 across were appended to a window 300 wide, which became 395 wide, and the items began at 300).
 // Test: test_ditl in tests/src/classic_dialog_manager.c
-void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
+// Appends the items of a list (a copy, which this frees) to the dialog by the method of AppendDITL
+static void appendItemList(Dialog* d, unsigned char* copy, Size size, DITLMethod method)
 {
-	Dialog* d = dialogOf(theDialog);
-
-	if (!d || !theHandle || !*theHandle)
-		return;
-
-	Size size = _RecordGetMMHandleSize(theHandle);
-	unsigned char* copy = malloc(size ? size : 1);
 	Rect content;
 	int right, bottom, dh = 0, dv = 0;
-
-	if (!copy)
-		return;
-	memcpy(copy, *theHandle, size);
-
 	bool big = ditlIsBigEndian(copy, size);
 
 	GetWindowBounds(d->window, kWindowContentRgn, &content);
@@ -2181,6 +2241,13 @@ void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
 		dh = content.right - content.left;
 	else if (method == appendDITLBottom)
 		dv = content.bottom - content.top;
+	else if (method < 0 && -method <= d->count)
+	{
+		// a negative method: the items are offset from the top left corner of the item whose number is its absolute value (Dialog
+		// Manager Reference, AppendDITL)
+		dh = d->items[-method - 1].bounds.left;
+		dv = d->items[-method - 1].bounds.top;
+	}
 	if (addItems(d, copy, size, big, dh, dv) == noErr)
 	{
 		if (method == appendDITLRight)
@@ -2191,6 +2258,39 @@ void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
 			InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	}
 	free(copy);
+}
+
+void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (!d || !theHandle || !*theHandle)
+		return;
+
+	Size size = _RecordGetMMHandleSize(theHandle);
+	unsigned char* copy = malloc(size ? size : 1);
+
+	if (!copy)
+		return;
+	memcpy(copy, *theHandle, size);
+	appendItemList(d, copy, size, method);
+}
+
+// AppendDITL with the items of the 'DITL' resource of that ID (Dialog Manager Reference, AppendDialogItemList): resNotFound when there is
+// no such resource
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method)
+{
+	Dialog* d = dialogOf(dialog);
+	Size size = 0;
+	unsigned char* copy;
+
+	if (!d)
+		return paramErr;
+	copy = copyResource('DITL', ditlID, &size);
+	if (!copy)
+		return resNotFound;
+	appendItemList(d, copy, size, method);
+	return noErr;
 }
 
 // Removes the last items; the window stays as it is

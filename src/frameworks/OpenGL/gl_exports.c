@@ -5552,11 +5552,12 @@ void glDeleteTextures(GLsizei a0, const GLuint *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glBindTexture(GLenum a0, GLuint a1);
 void glBindTexture(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint)) GL_REAL(292))(a0, a1);
+    override_glBindTexture(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

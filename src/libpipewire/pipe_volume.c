@@ -64,6 +64,7 @@ struct darling_pw_volume
 	struct spa_hook registry_listener;
 	struct pw_metadata* metadata;
 	struct spa_hook metadata_listener;
+	uint32_t metadata_id;
 	struct pw_node* node;
 	struct spa_hook node_listener;
 
@@ -300,8 +301,11 @@ static void registry_global(void* data, uint32_t id, uint32_t permissions,
 			return;
 		volume->metadata = pw_registry_bind(volume->registry, id, type, PW_VERSION_METADATA, 0);
 		if (volume->metadata)
+		{
+			volume->metadata_id = id;
 			pw_metadata_add_listener(volume->metadata, &volume->metadata_listener,
 				&metadata_events, volume);
+		}
 	}
 }
 
@@ -309,6 +313,14 @@ static void registry_global_remove(void* data, uint32_t id)
 {
 	struct darling_pw_volume* volume = data;
 
+	/* A restarted session manager publishes new metadata. */
+	if (volume->metadata && id == volume->metadata_id)
+	{
+		spa_hook_remove(&volume->metadata_listener);
+		pw_proxy_destroy((struct pw_proxy*) volume->metadata);
+		volume->metadata = NULL;
+		return;
+	}
 	for (uint32_t i = 0; i < volume->node_count; i++)
 	{
 		if (volume->nodes[i].id == id)

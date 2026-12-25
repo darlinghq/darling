@@ -14,6 +14,7 @@
 #include "classic_cfm68k_load.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
+#include "classic_mouse.h"
 #include "classic_screen.h"
 #ifdef CLASSIC_RUN_LOOP
 #include "classic_run.h"
@@ -96,12 +97,34 @@ static void place_screen_block(const struct classic_host *ch, const struct cfm_h
 	place(display, screen.host, screen.length);
 }
 
+static int records_map(void *ctx, uint32_t length, uint8_t **memory, uint32_t *address)
+{
+	const struct cfm_host *host = ctx;
+
+	return host->map(host->ctx, length, memory, address);
+}
+
+/* The record heap's regions are full (classic_mem_record_source): one more, where the program can address it */
+static int more_records(void *ctx, uint32_t length, uint32_t *address, uint32_t *got)
+{
+	struct classic_launch *l = ctx;
+	struct classic_host ch = { (void *)l->records_host, records_map, NULL, NULL };
+	struct classic_region region;
+	struct classic_error e = { 0 };
+
+	if (classic_map(&ch, l->records_limit, length, &region, &e))
+		return 0;
+	*address = region.address;
+	*got = region.length;
+	return 1;
+}
+
 /* The room of the record heap's pointer blocks, below 16 MiB like the zone: the pixels of the window ports (a window's port is the
    display's memory, as large as the display or as the window), the windows and the ports. These are the system's memory and must not use
    up the application's partition (a window that fills a large display does that at once, and the program then finds no room to load its
-   next code segment). The room is a few displays of 1 bit, and at least 1 MiB; when that much address space is not left, the records
-   take their room from the zone as before. */
-static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host, uint64_t limit,
+   next code segment). The room is a few displays of 1 bit, and at least 1 MiB, and the heap gets more when it is full (more_records);
+   when that much address space is not left, the records take their room from the zone. */
+static void place_record_region(const struct classic_host *ch, struct classic_launch *l, const struct cfm_host *host, uint64_t limit,
 	int depth)
 {
 	struct classic_region region;
@@ -112,7 +135,11 @@ static void place_record_region(const struct classic_host *ch, struct classic_me
 		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, limit, CLASSIC_RECORD_REGION_MIN, &region, &e))
 			return;
 	}
-	classic_mem_record_region(mem, region.address, region.length);
+	if (classic_mem_record_region(&l->mem, region.address, region.length)) {
+		l->records_host = host;
+		l->records_limit = limit;
+		classic_mem_record_source(&l->mem, more_records, l);
+	}
 }
 
 static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
@@ -484,6 +511,35 @@ void classic_launch_free(struct classic_launch *l)
 	memset(l, 0, sizeof *l);
 }
 
+/* Whether the application file's data fork carries PowerPC code (classic_addressing_carries_powerpc, GUESS A2): the fork as the launcher loaded it
+   (a MacBinary file's), else the file at path read in chunks that overlap by a container header less a byte, so that no header is cut */
+static int carries_powerpc(const char *path, const struct cfm_file *file)
+{
+	enum { CHUNK = 64 * 1024, KEEP = 39 };
+	uint8_t *buf;
+	size_t have = 0, got;
+	int found = 0;
+	FILE *f;
+
+	if (file != NULL)
+		return classic_addressing_carries_powerpc(file->data, file->length);
+	if ((f = fopen(path, "rb")) == NULL)
+		return 0;
+	if ((buf = malloc(CHUNK)) != NULL) {
+		while (!found && (got = fread(buf + have, 1, CHUNK - have, f)) > 0) {
+			have += got;
+			found = classic_addressing_carries_powerpc(buf, have);
+			if (have > KEEP) {
+				memmove(buf, buf + have - KEEP, KEEP);
+				have = KEEP;
+			}
+		}
+		free(buf);
+	}
+	fclose(f);
+	return found;
+}
+
 /* The block that the application's initialization routine receives (RT 1-35, layout GUESS L1; GUESS C106 for what locates a CFM-68K fragment): the
    container is in memory, so a copy of rseg 1's PEF container follows the block in the guest's memory for the locator to name */
 static enum classic_status make_init_block(struct classic_launch *l, const struct classic_host *ch, const struct classic_res *res, const char *path, struct classic_error *err)
@@ -550,7 +606,9 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->carbon.app_ref = cur_ref;
 	app_name(path, name, &io);
 	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res,
-		.addressing = getenv(CLASSIC_ADDRESSING_ENV) };
+		.addressing = getenv(CLASSIC_ADDRESSING_ENV),
+		/* the data fork is read only where its answer can matter: no override, and a CPU that has 32-bit addressing */
+		.carries_powerpc = getenv(CLASSIC_ADDRESSING_ENV) == NULL && l->model >= CLASSIC_MODEL_68020 && carries_powerpc(path, file) };
 	if (classic_build_image(&ch, &opt, &l->img, &e)
 		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
 		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
@@ -635,14 +693,14 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		}
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
-	   depth that InitGraf sets (1 when nothing chose one) */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, err, &depth);
+	   depth that the screen gets below (1 when nothing chose one) */
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, err, &depth);
 	if (!depth)
 		depth = 1;
 	if (l->img.addr24)
 		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
-		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
+		place_record_region(&ch, l, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
 	if (host->find_routine) {
 		/* also for 24-bit addressing: the screen's memory is then the block below 16 MiB */
 		cfm_host_window_ports_on_screen(host);
@@ -681,6 +739,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_scrap_bind(l->img.lowmem.host);
 	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
+	classic_init_screen();
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
@@ -688,6 +747,14 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_lists_bind(&l->env);
 	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
+	classic_files_publish_top_map(l->mem.zone, &l->env, cur_ref);
+	if (classic_mouse_bind(l->img.lowmem.host, &e) != CLASSIC_OK) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	if (host->observe_mouse != NULL)
+		host->observe_mouse(host->ctx, classic_mouse_observe);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
 	classic_sound_bind(&l->env);
@@ -730,13 +797,13 @@ static void window_list_changed(uint32_t front)
 	classic_tb_note_window_list(classic_tb_process(), front);
 }
 
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host)
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon)
 {
 	const char *base = strrchr(path, '/');
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1, NULL, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, stderr, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
@@ -795,23 +862,37 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 	/* WindowList in low memory follows the Window Manager's list of windows, which a program reads without a call */
 	if (host->observe_windows != NULL)
 		host->observe_windows(host->ctx, window_list_changed);
+	/* and the mouse's globals follow the mouse, which moves where a program puts it by them */
+	if (classic_mouse_bind(block, &e) != CLASSIC_OK) {
+		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+		return 0;
+	}
+	if (host->observe_mouse != NULL)
+		host->observe_mouse(host->ctx, classic_mouse_observe);
 	return 1;
 }
 
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
-	struct launch_io io = { host, err, path };
+	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
 	int status;
 
+	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
+	state.ppc_host = host;
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
-	return classic_run(&state, host, path, err);
+	{
+		static struct classic_host run_host;
+
+		run_host = (struct classic_host){ &io, io_map, io_warn, io_low };
+		return classic_run(&state, &run_host, path, err);
+	}
 #else
 	report(&state, &io);
 	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);

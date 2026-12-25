@@ -408,6 +408,7 @@ set(libm_ppc_sources
 		Source/PowerPC/finite.c
 		Source/PowerPC/floating.c
 		Source/PowerPC/fpmacros.c
+		Source/PowerPC/fpmacros_legacy.c
 		Source/PowerPC/frexpldexp.c
 		Source/PowerPC/gamma.c
 		Source/PowerPC/gamma9.c

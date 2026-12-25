@@ -5,7 +5,8 @@
  * UIKit's named assets from a compiled asset catalog: tests/coreui-asset-catalog/Assets-catalyst.car (actool
  * output for src/make-xcassets.py, see the README there) as the Assets.car of a bundle. UIColor colorNamed:
  * with light and dark values, UIImage imageNamed: choosing the scale and the appearance (through the image's
- * UIImageAsset), template and vector image sets, NSDataAsset, and catalog colors and images named in a nib
+ * UIImageAsset), template and vector image sets, NSDataAsset (declared by UIKit, defined by
+ * UIFoundation), and catalog colors and images named in a nib
  * (CatalogViews.nib, ibtool output for src/CatalogViews.xib). An image view and a view with a catalog color
  * follow an override of the user interface style. Passes on macOS 26.7.3 (Mac Catalyst, x86_64), where the
  * expectations were observed. Needs a display.
@@ -14,17 +15,10 @@
  * Build: clang -target x86_64-apple-ios14.0-macabi -fobjc-arc -framework UIKit
  */
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-
-// NSDataAsset is looked up by name: Darling's UIKit headers do not declare it yet (on macOS the class is in
-// UIFoundation; in Darling it is AppKit's, which UIKit loads).
-@interface NSObject (CatalogDataAsset)
-- (instancetype)initWithName:(NSString *)name bundle:(NSBundle *)bundle;
-- (NSData *)data;
-- (NSString *)typeIdentifier;
-@end
 
 static int failures;
 
@@ -221,7 +215,9 @@ int main(int argc, const char **argv) {
               "Vector size %gx%g", [vector size].width, [vector size].height);
 
         // Data.
-        id blob = [[NSClassFromString(@"NSDataAsset") alloc] initWithName: @"Blob" bundle: bundle];
+        NSDataAsset *blob = [[NSDataAsset alloc] initWithName: @"Blob" bundle: bundle];
+        CHECK(strstr(class_getImageName([NSDataAsset class]), "/UIFoundation.framework/") != NULL, "NSDataAsset is in %s",
+              class_getImageName([NSDataAsset class]));
         CHECK([[blob data] isEqualToData: [@"{\"darling\": \"coreui\"}\n" dataUsingEncoding: NSUTF8StringEncoding]], "Blob data");
         CHECK([[blob typeIdentifier] isEqualToString: @"public.json"], "Blob type %s", [[blob typeIdentifier] UTF8String]);
 

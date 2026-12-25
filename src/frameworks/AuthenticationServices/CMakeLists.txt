@@ -13,9 +13,9 @@ generate_sdk_framework(AuthenticationServices
 )
 
 
-add_framework(AuthenticationServices
+# Separate slices: the Swift object exists for the 64-bit ones only.
+add_separated_framework(AuthenticationServices
 	IOSSUPPORT_ALIAS
-	FAT
 	CURRENT_VERSION
 	VERSION ${FRAMEWORK_VERSION}
 
@@ -135,3 +135,25 @@ set_source_files_properties(
 	src/ASWebAuthenticationSessionWebBrowserSessionManager.m
 	PROPERTIES COMPILE_FLAGS "-fobjc-arc"
 )
+
+# The Swift API. The Swift runtime and overlays exist for 64-bit slices only.
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+	if (NOT TARGET swiftFoundation OR NOT TARGET swiftCryptoKit)
+		message(FATAL_ERROR "AuthenticationServices requires swiftFoundation and swiftCryptoKit")
+	endif()
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	add_darling_swift_object(AuthenticationServices
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/AuthenticationServices.swift"
+		MODULES Foundation CryptoKit
+		FLAGS -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-enable-library-evolution -module-link-name AuthenticationServices -import-underlying-module
+			-Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/module.modulemap"
+			-Xcc "-I${CMAKE_CURRENT_SOURCE_DIR}/include")
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_sources(AuthenticationServices_${arch} PRIVATE ${AuthenticationServices_OBJECT})
+		set_property(TARGET AuthenticationServices_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+		target_link_libraries(AuthenticationServices_${arch} PRIVATE
+			"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftCryptoKit)
+	endforeach()
+endif()

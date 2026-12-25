@@ -310,15 +310,24 @@ class Headers(unittest.TestCase):
 extern OSStatus API_AVAILABLE(macos(10.0)) WithAvailability(int a);
 extern void __attribute__((noreturn)) WithAttribute(int a);
 CF_EXPORT CFTypeRef CF_RETURNS_RETAINED Retained(int a) CF_AVAILABLE(10_0);
+DISPATCH_EXPORT DISPATCH_SWIFT_UNAVAILABLE("Use DispatchQueue.async(self:execute:)") void dispatch_async_f(void *context, void (*work)(void *));
 void (*signal(int sig, void (*handler)(int)))(int);
 int PointerToPointer(int (**out)(void));
+int Bounded(const void *DISPATCH_SIZED_BY(*size) *buffer, unsigned long *size, void (*done)(void));
+DISPATCH_EXPORT DISPATCH_SWIFT_NAME(DispatchQueue.sync(self:execute:)) void dispatch_sync(void *queue);
+DISPATCH_EXPORT DISPATCH_LINUX_UNAVAILABLE() int DarwinOnly(void (*work)(void));
+extern SPI_AVAILABLE(macos(12.0)) int Private(int *__counted_by(*count) list, int *count, void (*done)(void));
 """)
         for name in ("WithAvailability", "WithAttribute", "Retained", "signal", "PointerToPointer"):
             self.assertEqual(ix.decls[name].kind, "func", name)
-        for name in ("API_AVAILABLE", "__attribute__", "CF_AVAILABLE"):
+        for name in ("API_AVAILABLE", "__attribute__", "CF_AVAILABLE", "DISPATCH_SWIFT_UNAVAILABLE", "DISPATCH_SWIFT_NAME", "SPI_AVAILABLE"):
             self.assertNotIn(name, ix.decls)
         self.assertEqual(ix.callback_params("signal"), [(1, "raw")])
         self.assertEqual(ix.callback_params("PointerToPointer"), [])
+        self.assertEqual(ix.callback_params("dispatch_async_f"), [(1, "raw")])
+        self.assertEqual(ix.callback_params("Bounded"), [(2, "raw")])
+        self.assertEqual(ix.callback_params("Private"), [(2, "raw")])
+        self.assertEqual(ix.callback_params("DarwinOnly"), [(0, "raw")])
 
     def test_scan_tree_follows_links_and_stops_at_loops(self):
         with tempfile.TemporaryDirectory() as d:

@@ -20,7 +20,7 @@
 #import <AppKit/AppKit.h>
 #include "WKRChannel.h"
 
-@class WebView;
+@class WebView, WebFrame;
 
 // One web view the runner hosts for a client's proxy view: a real WebView in a window that is never
 // shown, drawn into frame buffers the client maps.
@@ -57,6 +57,14 @@
 
 @end
 
+// The frames of the view as the client names them (WKRHostedView+Legacy.m).
+@interface WKRHostedView (Frames)
+- (WebFrame *)frameWithIdentifier:(uint32_t)identifier;
+- (void)writeFrame:(WebFrame *)frame to:(WKRWriter *)w;
+// The ID, the parent's ID and the name (WKR_DOM_FRAME).
+- (NSArray *)packedFrame:(WebFrame *)frame;
+@end
+
 // Implemented, if at all, by the category of an area in its own file (WKRHostedView+<Area>.m).
 // Each is offered every message of the view before the built-in handling, with the body positioned
 // after the common header, and returns YES if it dealt with it (including any reply).
@@ -68,3 +76,6 @@
 
 // The registry of the runner's views (WKRRunnerMain.m), for a view created for a page's new window.
 void WKRRunnerAddView(uint32_t viewID, WKRHostedView *view);
+
+// Tells the client of changed cookies, if there are any, before what it is told next.
+void WKRRunnerSendCookies(void);

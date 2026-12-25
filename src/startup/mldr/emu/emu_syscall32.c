@@ -1066,13 +1066,22 @@ static long sys_xattr(struct emu_i386_state* st, const uint32_t a[6])
 		a[1], a[2], a[3], (int32_t)a[4], 0);
 }
 
+// The clocks go through the C library, which reads them in the vDSO without entering the kernel (and makes the
+// system call for a clock the vDSO does not have)
+static long host_clock_gettime(int32_t clock, struct timespec* ts)
+{
+	return clock_gettime((clockid_t)clock, ts) == 0 ? 0 : -errno;
+}
+
 static long sys_gettimeofday(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
-	struct timeval host;
-	long r = emu_host_syscall(SYS_gettimeofday, HPTR(&host), 0, 0, 0, 0, 0);
+	struct timespec now;
+	long r = host_clock_gettime(CLOCK_REALTIME, &now);
 	if (r != 0)
 		return r;
+	// what the kernel's gettimeofday returns: CLOCK_REALTIME in whole microseconds
+	const struct timeval host = { .tv_sec = now.tv_sec, .tv_usec = now.tv_nsec / 1000 };
 	if (a[0]) {
 		struct i386_timeval guest;
 		r = emu_timeval_host_to_i386(&host, &guest);
@@ -1091,7 +1100,7 @@ static long sys_time(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
 	struct timespec host;
-	long r = emu_host_syscall(SYS_clock_gettime, CLOCK_REALTIME, HPTR(&host), 0, 0, 0, 0);
+	long r = host_clock_gettime(CLOCK_REALTIME, &host);
 	if (r != 0)
 		return r;
 	if (host.tv_sec > INT32_MAX)
@@ -1103,7 +1112,8 @@ static long sys_time(struct emu_i386_state* st, const uint32_t a[6])
 static long clock_call(long host_nr, const uint32_t a[6])
 {
 	struct timespec host;
-	long r = emu_host_syscall(host_nr, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0);
+	long r = host_nr == SYS_clock_gettime ? host_clock_gettime((int32_t)a[0], &host)
+		: emu_host_syscall(host_nr, (int32_t)a[0], HPTR(&host), 0, 0, 0, 0);
 	if (r != 0 || !a[1])
 		return r;
 	struct i386_timespec guest;

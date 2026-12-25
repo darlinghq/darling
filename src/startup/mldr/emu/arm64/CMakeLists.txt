@@ -44,6 +44,15 @@ target_link_options(darling-dynarmic PRIVATE "LINKER:--version-script=${backend_
 set_property(TARGET darling-dynarmic APPEND PROPERTY LINK_DEPENDS "${backend_exports}")
 install(TARGETS darling-dynarmic DESTINATION libexec/darling/lib)
 
+# Ahead-of-time translations of the arm64 libraries (darling_aot.cpp), made when Darling is installed.
+add_executable(darling-aot darling_aot.cpp)
+target_compile_features(darling-aot PRIVATE cxx_std_20)
+target_include_directories(darling-aot PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/src/external/dyld/src")
+target_link_libraries(darling-aot PRIVATE darling-dynarmic)
+# The project skips CMake's rpaths: the tool finds the backend next to it.
+target_link_options(darling-aot PRIVATE "-Wl,-rpath,\$ORIGIN")
+install(TARGETS darling-aot DESTINATION libexec/darling/lib)
+
 add_executable(mldr_dynarmic_test "${CMAKE_SOURCE_DIR}/tests/mldr/dynarmic.c")
 target_include_directories(mldr_dynarmic_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(mldr_dynarmic_test PRIVATE -pthread)

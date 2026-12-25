@@ -23,7 +23,16 @@
 
 #import <Foundation/Foundation.h>
 
-FOUNDATION_EXPORT NSString * const SFSpeechErrorDomain;
+FOUNDATION_EXPORT NSErrorDomain const SFSpeechErrorDomain;
+
+typedef NS_ERROR_ENUM(SFSpeechErrorDomain, SFSpeechErrorCode) {
+    SFSpeechErrorCodeInternalServiceError = 1,
+    SFSpeechErrorCodeAudioReadFailed = 2,
+    SFSpeechErrorCodeUndefinedTemplateClassName = 7,
+    SFSpeechErrorCodeMalformedSupplementalModel = 8,
+    SFSpeechErrorCodeTimeout = 12,
+    SFSpeechErrorCodeMissingParameter = 13,
+};
 
 #import <Speech/AFDictationDelegate.h>
 #import <Speech/SFSpeechRecognitionBufferDelegate.h>

@@ -22,7 +22,20 @@
 - (BOOL)hasText { return [[_editor string] length] > 0; }
 - (void)insertText:(NSString *)text { [_editor insertText:text]; }
 - (void)deleteBackward { [_editor deleteBackward]; }
-- (void)_performTextCommand:(NSString *)command { [_editor performCommand:command]; }
+
+/* Escape ends editing; the paging keys move a view's text, not its caret. */
+- (void)_performTextCommand:(NSString *)command
+{
+	/* QUIRK: Escape ends editing of a field.  Not documented.  Evidence:
+	 * black-box observation on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_text.m */
+	if ([command isEqualToString:@"cancelOperation:"]) {
+		[self resignFirstResponder];
+		return;
+	}
+	if ([self _scrollTextByCommand:command])
+		return;
+	[_editor performCommand:command];
+}
 
 static NSUInteger indexOf(UITextPosition *position)
 {
@@ -185,6 +198,8 @@ static NSUInteger indexOf(UITextPosition *position)
 - (void)paste:(id)sender { [_editor performCommand:@"paste:"]; }
 - (void)delete:(id)sender { if ([_editor selectedRange].length > 0) [_editor deleteBackward]; }
 - (void)selectAll:(id)sender { [_editor performCommand:@"selectAll:"]; }
+- (void)undo:(id)sender { [_editor performCommand:@"undo:"]; }
+- (void)redo:(id)sender { [_editor performCommand:@"redo:"]; }
 
 - (void)select:(id)sender
 {

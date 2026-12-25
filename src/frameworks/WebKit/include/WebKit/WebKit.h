@@ -192,21 +192,10 @@
 #import <WebKit/WKWebViewConfiguration.h>
 #import <WebKit/WKWindowFeatures.h>
 #import <WebKit/WebScriptObject.h>
+#import <WebKit/DOM.h>
 #import <WebKit/WebView.h>
 
 extern NSString *WebKitErrorDomain;
-
-@protocol DOMEventListener
-@end
-
-@protocol DOMEventTarget
-@end
-
-@protocol DOMNodeFilter
-@end
-
-@protocol DOMXPathNSResolver
-@end
 
 @protocol WebDocumentRepresentation
 @end

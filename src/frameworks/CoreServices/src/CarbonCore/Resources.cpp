@@ -91,6 +91,49 @@ bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resou
 	return true;
 }
 
+bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* contents)
+{
+	std::string file;
+	bool resourceFork;
+	{
+		std::unique_lock<std::mutex> l(g_resourcesLock);
+		auto it = g_resources.find(refNum);
+
+		if (it == g_resources.end())
+			return false;
+		file = it->second->file();
+		resourceFork = it->second->isResourceFork();
+	}
+	if (resourceFork)
+	{
+		ssize_t size = ::getxattr(file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+		if (size < 0)
+			return false;
+		contents->resize((size_t) size);
+		return size == 0 || ::getxattr(file.c_str(), "com.apple.ResourceFork", contents->data(), (size_t) size, 0, 0) == size;
+	}
+	int fd = ::open(file.c_str(), O_RDONLY);
+	if (fd < 0)
+		return false;
+	struct stat st;
+	bool ok = ::fstat(fd, &st) == 0 && st.st_size >= 0;
+	if (ok)
+	{
+		contents->resize((size_t) st.st_size);
+		size_t done = 0;
+		while (ok && done < contents->size())
+		{
+			ssize_t n = ::read(fd, contents->data() + done, contents->size() - done);
+			if (n <= 0)
+				ok = false;
+			else
+				done += (size_t) n;
+		}
+	}
+	::close(fd);
+	return ok;
+}
+
 // Private, for the launcher of classic programs: the open resource file refNum was read from a file that is not the program's own (the
 // resource fork of an application can arrive as a sidecar file next to it or inside a MacBinary file, and the launcher opens a copy of
 // it). An application finds out what its resource file is with PBGetFCBInfo on CurApRefNum (Inside Macintosh: Files) and expects the
@@ -859,6 +902,11 @@ void CloseResFile(ResFileRefNum refNum)
 	}
 	else
 		g_lastError = resFNotFound;
+	if (g_lastError == noErr)
+	{
+		l.unlock();
+		_FSResourceFileClosed(refNum);
+	}
 }
 
 static std::set<ResType> allTypesCache;
