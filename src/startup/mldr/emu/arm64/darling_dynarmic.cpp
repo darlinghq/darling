@@ -37,7 +37,10 @@ namespace A64 = Dynarmic::A64;
 
 namespace {
 
-constexpr uint32_t counter_frequency = 1000000000;
+// CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC at 24 MHz, the rate of Apple silicon's counter and of the arm64 mach
+// timebase (125/3 ns per tick): mach_absolute_time() reads the counter (the commpage's USER_TIMEBASE).
+constexpr uint32_t counter_frequency = 24000000;
+static_assert(uint64_t{counter_frequency} * 125 == uint64_t{1000000000} * 3);
 constexpr size_t instruction_cache_line = 64;
 constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 // A CPU whose translation left the shared cache nearly full stops with this, and every CPU of the process
@@ -269,7 +272,8 @@ public:
 	{
 		timespec ts{};
 		clock_gettime(CLOCK_MONOTONIC, &ts);
-		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + ts.tv_nsec;
+		// Nanoseconds * 3 / 125, rounded down like the emulation's conversion of nanoseconds to mach time
+		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + static_cast<uint64_t>(ts.tv_nsec) * 3 / 125;
 	}
 
 private:
@@ -625,6 +629,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 		config.code_cache_low_halt = code_low_halt;
 	}
 	config.cntfrq_el0 = counter_frequency;
+	// No cycle counting: a counter read need not start a block of its own.
+	config.wall_clock_cntpct = true;
 	// Blocks that end in a supervisor call reach CallSVC through the callbacks object's vtable instead of a direct call
 	// into this library, so they can be saved in the persistent cache too (the object's address is relocated on load).
 	config.persist_svc_lo = 0;

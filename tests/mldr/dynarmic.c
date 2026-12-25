@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CHECK(condition) do { \
@@ -1354,6 +1355,36 @@ static void test_fast_svc(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// The counter registers count CLOCK_MONOTONIC in mach time units (24 MHz, 125/3 ns per tick), and CNTFRQ_EL0 says so.
+static void test_counter(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd53be000, // mrs x0, cntfrq_el0
+			0xd53be041, // mrs x1, cntvct_el0
+			0xd53be022, // mrs x2, cntpct_el0
+			0xd4000001, // svc #0
+		},
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct timespec before, after;
+	struct darling_emu_arm64_state state = {.pc = CODE};
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &before) == 0);
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &after) == 0);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 16);
+	const uint64_t first = (uint64_t)before.tv_sec * 24000000 + (uint64_t)before.tv_nsec * 3 / 125;
+	const uint64_t last = (uint64_t)after.tv_sec * 24000000 + (uint64_t)after.tv_nsec * 3 / 125;
+	CHECK(state.x[0] == 24000000);
+	CHECK(first <= state.x[1] && state.x[1] <= state.x[2] && state.x[2] <= last);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1515,6 +1546,7 @@ static void test_process(void)
 	test_concurrent_code_changes();
 	test_full_cache();
 	test_fast_svc();
+	test_counter();
 }
 
 int main(void)
