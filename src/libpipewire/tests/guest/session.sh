@@ -25,11 +25,15 @@ add_null_sink() {
 if [ "$cmd" = restart-audio ]; then
 	export XDG_RUNTIME_DIR=$dir XDG_CONFIG_HOME=$dir/cfg XDG_DATA_HOME=$dir/data XDG_CACHE_HOME=$dir/cache XDG_STATE_HOME=$dir/state
 	export DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/bus
-	again=()
+	again=() pipewire=
 	for p in $(tac "$dir/pids"); do
 		n=$(cat /proc/$p/comm 2>/dev/null || true)
+		[ "$n" = pipewire ] && pipewire=$p
 		case $n in pipewire|wireplumber|pipewire-pulse) kill "$p"; again=("$n" "${again[@]}") ;; esac
 	done
+	# A server that goes away still accepts connections for a moment, and closes them unanswered. A program
+	# that connects again at once must not keep such a connection.
+	python3 "$(dirname "$(realpath "$0")")/dying_server.py" "$dir/pipewire-0" "$pipewire" 1.5
 	sleep "${3:-2}"
 	rm -f "$dir/pipewire-0"
 	for n in "${again[@]}"; do

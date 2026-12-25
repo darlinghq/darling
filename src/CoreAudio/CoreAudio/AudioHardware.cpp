@@ -37,6 +37,7 @@ extern "C" int darling_pwclient_available(void);
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <cstdlib>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -90,7 +91,8 @@ static bool pulseServerReachable()
 // the actual default sink/source, while the PulseAudio path remains the
 // fallback for hosts without a PipeWire server, and for hosts whose PipeWire server
 // lists no audio node while a PulseAudio server answers (PipeWire used for video only,
-// or without a session manager). Both backends expose the same
+// or without a session manager). A user who names a PulseAudio server (PULSE_SERVER) and
+// no PipeWire one (PIPEWIRE_REMOTE) gets that server if it answers. Both backends expose the same
 // three default-device object IDs, so the choice is invisible to callers.
 static bool usePipeWire()
 {
@@ -98,6 +100,9 @@ static bool usePipeWire()
 	static std::once_flag once;
 	static bool available = false;
 	std::call_once(once, [&]{
+		const char* server = getenv("PULSE_SERVER");
+		if (server && *server && !getenv("PIPEWIRE_REMOTE") && pulseServerReachable())
+			return;
 		// false too on a host without libpipewire
 		available = darling_pwclient_available() && darling_pw_can_connect() != 0;
 		if (available && PWRefreshAudioDevices() && PWAudioDevices().empty())
