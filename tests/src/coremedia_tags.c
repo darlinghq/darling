@@ -491,10 +491,11 @@ static void testMembership(void)
 	const CMTag signedTags[2] = { CMTagMakeWithSInt64Value('abcd', -5), CMTagMakeWithSInt64Value('abcd', 3) };
 	const CMTag unsignedOrder[2] = { signedTags[1], signedTags[0] };
 	// GUESS in the code: a NaN between others is dropped, and the others still end up in order
-	const CMTag between[3] = { two, nan, one }, ordered[2] = { one, two };
+	const CMTag three = CMTagMakeWithFloat64Value('abcd', 3), four = CMTagMakeWithFloat64Value('abcd', 4);
+	const CMTag between[4] = { three, four, nan, one }, ordered[3] = { one, three, four };
 	const struct { const CMTag *given, *wanted; CMItemCount givenCount, wantedCount; } cases[] = {
 		{ zeros, &zero, 2, 1 }, { reversed, &negative, 2, 1 }, { nans, &nan, 4, 1 },
-		{ signedTags, unsignedOrder, 2, 2 }, { between, ordered, 3, 2 },
+		{ signedTags, unsignedOrder, 2, 2 }, { between, ordered, 4, 3 },
 	};
 	CMTagCollectionRef collection = NULL;
 	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
@@ -526,6 +527,8 @@ static void testMembership(void)
 	CHECK(CMTagCollectionCreateIntersection(m, other, &result) == noErr && holds(result, &zero, 1));
 	CFRelease(result);
 	CHECK(CMTagCollectionCreateDifference(m, other, &result) == noErr && CMTagCollectionIsEmpty(result));
+	CFRelease(result);
+	CHECK(CMTagCollectionCreateExclusiveOr(m, other, &result) == noErr && CMTagCollectionIsEmpty(result));
 	CFRelease(result);
 	CFRelease(other);
 	CFRelease(m);
