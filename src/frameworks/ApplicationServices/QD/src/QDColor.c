@@ -50,7 +50,9 @@ void CTabChanged(CTabHandle ctab)
 
 static CTabHandle newTable(short entries)
 {
-	CTabHandle t = (CTabHandle) NewHandleClear((long) (offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec)));
+	// a Memory Manager handle that a program of a 24-bit address space can reach: in the record heap when one is installed (the classic
+	// launcher's, in the program's zone), else NewHandleClear
+	CTabHandle t = (CTabHandle) _RecordNewMMHandle(offsetof(ColorTable, ctTable) + (size_t) entries * sizeof(ColorSpec));
 	if (t) {
 		(*t)->ctFlags = (short) kQDColorTableDevice;
 		(*t)->ctSize = (short) (entries - 1);
