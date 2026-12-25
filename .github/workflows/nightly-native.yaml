@@ -39,7 +39,7 @@ jobs:
         # the URLs in .gitmodules are relative, and a fork has no copies of the submodules
         git remote set-url origin https://github.com/darlinghq/darling.git
         git submodule update --init --depth 1 -- \
-          src/external/{darlingserver,bootstrap_cmds,cctools-port,cctools,xnu,architecture,libpthread}
+          src/external/{darlingserver,bootstrap_cmds,cctools-port,cctools,xnu,architecture,libpthread,astc-encoder}
 
     - name: Build
       env:
