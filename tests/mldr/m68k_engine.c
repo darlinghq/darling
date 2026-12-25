@@ -953,6 +953,32 @@ int main(void)
 			}
 		}
 		unlink(out_path);
+
+		// a program that never quits: a run a few seconds after the start writes a snapshot by itself
+		m68k_ctx* t_long = create(M68K_MODEL_68030);
+		if (t_long)
+		{
+			wr32(LOWMEM + 0x28, HANDLER);
+			PUT(HANDLER, 0x54AF, 0x0002, 0x4E73);   // ADDQ.L #2,2(SP); RTE
+			PUT(CODE, 0xA122, JMPL, HI(STUB(0)), LO(STUB(0)));
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			m68k_run(t_long, REGS_A, 0);
+			check(access(out_path, F_OK) != 0, "no snapshot right after the start");
+			usleep(3100000);
+			regs_init(REGS_A, CODE, STACK_A, 0);
+			m68k_run(t_long, REGS_A, 0);
+			check(access(out_path, F_OK) == 0, "a later run writes a snapshot without a dump call or destroy");
+			FILE* f = fopen(out_path, "r");
+			char buf[1024] = "";
+			if (f)
+			{
+				buf[fread(buf, 1, sizeof(buf) - 1, f)] = '\0';
+				fclose(f);
+			}
+			check(strstr(buf, "m68k-trace: traps (total=2, unique=1)") != NULL, "the snapshot is cumulative");
+			m68k_destroy(t_long);
+		}
+		unlink(out_path);
 		unsetenv("DARLING_M68K_TRACE");
 		unsetenv("DARLING_M68K_TRACE_OUT");
 	}
