@@ -8,15 +8,22 @@ add_darling_executable(darling-appleid
 	main.m
 	DAIAppleServices.m
 	DAICommand.m
+	DAICrypto.m
 	DAIError.m
 	DAIIdentityStore.m
 	DAIProvisioner.m
+	DAISignIn.m
+	DAISRPClient.m
 	DAITerminal.m
 	DAITransport.m
 	../src/DarlingAnisetteClient.m
 )
 
-target_include_directories(darling-appleid PRIVATE ../src)
-target_link_libraries(darling-appleid system objc Foundation CFNetwork curl)
+# The headers of the LibreSSL that is linked below (crypto46), and not those in the SDK
+target_include_directories(darling-appleid BEFORE PRIVATE
+	../src
+	${CMAKE_SOURCE_DIR}/src/external/libressl-3.3.6/include
+)
+target_link_libraries(darling-appleid system objc Foundation CFNetwork curl crypto46)
 
 install(TARGETS darling-appleid DESTINATION libexec/darling/usr/bin COMPONENT cli)

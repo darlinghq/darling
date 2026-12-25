@@ -31,6 +31,7 @@ enum {
     DAIErrorBadReply,         // a reply that is not what the protocol says
     DAIErrorService,          // the service itself answered with an error; see DAIServiceCodeKey
     DAIErrorIdentityExists,
+    DAIErrorIdentityRefused,  // Apple does not accept the machine identity; see DAISignIn.h
 };
 
 // userInfo: the error code of the service (NSNumber).

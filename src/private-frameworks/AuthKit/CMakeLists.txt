@@ -34,7 +34,7 @@ add_framework(AuthKit
 		Foundation
 )
 
-# The command line tool needs libcurl, which is part of the cli component only.
-if (TARGET curl AND NOT DARLING_NO_EXECUTABLES)
+# The command line tool needs libcurl, which is part of the cli component only, and LibreSSL's libcrypto.
+if (TARGET curl AND TARGET crypto46 AND NOT DARLING_NO_EXECUTABLES)
 	add_subdirectory(tool)
 endif ()

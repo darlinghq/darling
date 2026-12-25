@@ -19,11 +19,25 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #import "DAITransport.h"
 
+@class DAISecret;
+
 // The user's side of the program. Tests provide another implementation.
 @protocol DAIConsole <NSObject>
 
 // Shows a line of text to the user.
 - (void)showMessage:(NSString *)message;
+
+// Asks for a line of text. Returns nil if the user does not answer.
+- (NSString *)readLineWithPrompt:(NSString *)prompt;
+
+// The same for a secret, which is not shown while it is typed.
+- (DAISecret *)readSecretWithPrompt:(NSString *)prompt;
+
+// Whether what is written with writeOutput: would be shown on a terminal.
+- (BOOL)outputIsTerminal;
+
+// Writes to the standard output.
+- (BOOL)writeOutput:(NSData *)output;
 
 @end
 

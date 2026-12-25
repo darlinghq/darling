@@ -1,12 +1,16 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Runs parts of darling-appleid (src/private-frameworks/AuthKit/tool) for authkit-appleid.py, which builds this program:
-//   authkit-appleid-harness command HOME BASE-URL SERVER-SETTING ARGUMENT...   the program with a server of the test's own
+//   authkit-appleid-harness command HOME BASE-URL SERVER-SETTING ARGUMENT...   the program with a server of the test's own;
+//                                                                              answers are lines of the standard input
+//   authkit-appleid-harness terminal ...                                       the same with the program's own terminal
 //   authkit-appleid-harness tls URL [CERTIFICATES]                             one request with the program's own transport
 // The requests to Apple are sent to BASE-URL/apple/<host>/<path> instead. That is done here and not by the program, which
 // has no way to be pointed at other servers.
 #import "DAICommand.h"
+#import "DAICrypto.h"
 #import "DAIError.h"
+#import "DAITerminal.h"
 #include <mach-o/dyld.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -48,14 +52,28 @@
 
 @end
 
-@interface PlainConsole : NSObject <DAIConsole>
+@interface PlainConsole : DAITerminal
 @end
 
 @implementation PlainConsole
 
-- (void)showMessage:(NSString *)message
+- (NSString *)readLineWithPrompt:(NSString *)prompt
 {
-    fprintf(stderr, "%s\n", [message UTF8String]);
+    char line[2048];
+
+    fprintf(stderr, "%s\n", [prompt UTF8String]);
+    return fgets(line, sizeof line, stdin) ? [NSString stringWithUTF8String:line] : nil;
+}
+
+- (DAISecret *)readSecretWithPrompt:(NSString *)prompt
+{
+    NSString *line = [self readLineWithPrompt:prompt];
+
+    if (line == nil) {
+        return nil;
+    }
+    line = [line substringToIndex:[line length] - 1]; // the line break
+    return [DAISecret secretWithBytes:[line UTF8String] length:strlen([line UTF8String])];
 }
 
 @end
@@ -90,7 +108,9 @@ int main(int argc, char **argv)
         if (argc > 2 && strcmp(argv[1], "tls") == 0) {
             return tryTransport(argc, argv);
         }
-        if (argc < 5 || strcmp(argv[1], "command") != 0) {
+        BOOL terminal = argc > 1 && strcmp(argv[1], "terminal") == 0;
+
+        if (argc < 5 || (!terminal && strcmp(argv[1], "command") != 0)) {
             return 98;
         }
         // The home directory has to be known before Foundation starts, and the setting has to be an argument of the process.
@@ -123,7 +143,9 @@ int main(int argc, char **argv)
             [arguments addObject:[NSString stringWithUTF8String:argv[i]]];
         }
         transport->_base = [[NSString alloc] initWithUTF8String:argv[3]];
-        return [[[[DAICommand alloc] initWithTransport:transport console:[[[PlainConsole alloc] init] autorelease]] autorelease]
-            runWithArguments:arguments];
+
+        DAITerminal *console = [[[(terminal ? [DAITerminal class] : [PlainConsole class]) alloc] init] autorelease];
+
+        return [[[[DAICommand alloc] initWithTransport:transport console:console] autorelease] runWithArguments:arguments];
     }
 }
