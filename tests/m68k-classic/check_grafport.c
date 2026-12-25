@@ -402,6 +402,24 @@ static int32_t q_get_seed(void *ctx) { (void)ctx; return carbon_seed; }
 static void q_set_seed(void *ctx, int32_t v) { (void)ctx; carbon_seed = v; }
 static struct classic_qd_host seed_qd;
 
+/* A record that the program no longer keeps (a stack frame that has returned): its portPixMap leads to memory that is not mapped, which a
+   seam that can ask (read_guest) reports; the map there must not be taken over, nor read */
+#define HOLE_AT 0x37000u
+#define HOLE_END 0x38000u
+#define STALE_HANDLE 0x36F00u
+static unsigned stale_pm_calls;
+static int hole_read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	(void)ctx;
+	if (address + size > ARENA_SIZE || (address < HOLE_END && address + size > HOLE_AT))
+		return 0;
+	*value = size == 1 ? gm(address)[0] : size == 2 ? classic_get16(gm(address)) : classic_get32(gm(address));
+	return 1;
+}
+static void q_stale_port_pixmap(void *ctx, void *port, void *pm) { (void)ctx; (void)port; (void)pm; stale_pm_calls++; }
+static struct classic_qd_host stale_qd;
+static struct classic_glue_env stale_env;
+
 static void callback_sets_txsize(void)
 {
 	classic_put16(gm(MY_PORT + CLASSIC_GP_TXSIZE), 18);
@@ -764,6 +782,47 @@ int main(void)
 		classic_grafport_before(&gp);
 		classic_grafport_after(&gp);
 		CHECK("without a slot nothing is synchronised", carbon_seed == 99 && classic_get32(gm(RAND_SEED_SLOT)) == 7);
+	}
+
+	/* 13. A color port whose record now holds a portPixMap handle into memory that is not mapped: the port does not take that map over. */
+	{
+		struct classic_error err;
+		uint8_t *map = gm(HOLE_AT + 0x10u);
+
+		stale_qd = mock_qd;
+		stale_qd.set_port_pixmap = q_stale_port_pixmap;
+		stale_env = env;
+		stale_env.read_guest = hole_read_guest;
+		classic_grafport_free(&gp);
+		CHECK("gp init with a seam that reads guest memory", classic_grafport_init(&gp, &stale_qd, &mock_carbon, &stale_env, &err) == CLASSIC_OK);
+		classic_grafport_install(&gp);
+		classic_mirror_attach_qd(&mir, &gp);
+		call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort) */
+		stale_pm_calls = 0;
+		/* a map that would be taken if it could be read: 8 bits, rows that hold its bounds */
+		memset(map, 0, CLASSIC_PIXMAP_SIZE);
+		classic_put32(map, IMAGE_AT);
+		classic_put16(map + CLASSIC_PM_ROWBYTES, 0x8000u | 16u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 4, 8u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 6, 8u);
+		classic_put16(map + CLASSIC_PM_PIXELSIZE, 8u);
+		classic_put32(gm(STALE_HANDLE), HOLE_AT + 0x10u);
+		classic_put32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP), STALE_HANDLE);
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("a pixel map in memory that is not mapped is not taken over", stale_pm_calls == 0);
+		classic_put32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP), HOLE_AT + 0x40u);
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("nor is a handle that is in memory that is not mapped", stale_pm_calls == 0);
+		/* the same map in mapped memory is taken */
+		memcpy(gm(HOLE_END + 0x10u), map, CLASSIC_PIXMAP_SIZE);
+		classic_put32(gm(STALE_HANDLE), HOLE_END + 0x10u);
+		classic_put32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP), STALE_HANDLE);
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("the same map in mapped memory is taken over", stale_pm_calls == 1);
+		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
 	}
 
 	classic_grafport_free(&gp);
