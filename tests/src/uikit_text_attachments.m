@@ -126,6 +126,14 @@ static void run(UIWindow *window)
 			[label drawRect:label.bounds];
 		}]);
 	CHECK(i.blue > 800);
+
+	/* Text ending in an attachment fits on one line at the width it measures. */
+	NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:@"On Android tap the Menu "];
+	[line appendAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:bitmap]]];
+	CGRect free = [line boundingRectWithSize:CGSizeMake(10000, 10000) options:NSStringDrawingUsesLineFragmentOrigin context:nil];
+	CGRect fitted = [line boundingRectWithSize:CGSizeMake(ceil(free.size.width), 10000)
+		options:NSStringDrawingUsesLineFragmentOrigin context:nil];
+	CHECK(fitted.size.height == free.size.height && fitted.size.width == free.size.width);
 }
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
