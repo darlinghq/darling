@@ -325,8 +325,27 @@ public struct UIBackgroundConfiguration: Hashable {
         switch kind {
         case .groupedCell: backgroundColor = .secondarySystemGroupedBackground
         case .plainCell, .plainHeaderFooter: backgroundColor = .systemBackground
+        case .clear: backgroundColor = .clear
         default: backgroundColor = nil
         }
+    }
+
+    init(_ object: __UIBackgroundConfiguration) {
+        self.init(kind: .clear)
+        customView = object.customView
+        cornerRadius = object.cornerRadius
+        backgroundInsets = object.backgroundInsets
+        edgesAddingLayoutMarginsToBackgroundInsets = NSDirectionalRectEdge(
+            rawValue: UInt(object.edgesAddingLayoutMarginsToBackgroundInsets))
+        backgroundColor = object.backgroundColor
+        backgroundColorTransformer = object.backgroundColorTransformer.map { UIConfigurationColorTransformer($0) }
+        visualEffect = object.visualEffect
+        image = object.image
+        imageContentMode = object.imageContentMode
+        strokeColor = object.strokeColor
+        strokeColorTransformer = object.strokeColorTransformer.map { UIConfigurationColorTransformer($0) }
+        strokeWidth = object.strokeWidth
+        strokeOutset = object.strokeOutset
     }
 
     public static func clear() -> UIBackgroundConfiguration { return .init(kind: .clear) }
@@ -367,6 +386,11 @@ public struct UIBackgroundConfiguration: Hashable {
         object.cornerRadius = cornerRadius
         object.backgroundInsets = backgroundInsets
         object.customView = customView
+        object.edgesAddingLayoutMarginsToBackgroundInsets = Int(edgesAddingLayoutMarginsToBackgroundInsets.rawValue)
+        object.visualEffect = visualEffect
+        object.image = image
+        object.imageContentMode = imageContentMode
+        object.strokeOutset = strokeOutset
         return object
     }
 }
