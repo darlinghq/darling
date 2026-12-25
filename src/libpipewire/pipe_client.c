@@ -398,6 +398,7 @@ static int audio_metadata_property(void* data, uint32_t subject, const char* key
 		darling_pw_default_name(value, probe->default_sink, sizeof(probe->default_sink));
 	else if (strcmp(key, "default.audio.source") == 0)
 		darling_pw_default_name(value, probe->default_source, sizeof(probe->default_source));
+	pw_thread_loop_signal(probe->loop, false);
 	return 0;
 }
 
@@ -521,8 +522,8 @@ static void audio_done(void* data, uint32_t id, int seq)
 	(void) id; (void) seq;
 	if (probe->sync_stage == 0)
 	{
-		/* Every global is known and bound; the node infos and the default
-		 * metadata answer a bind before this second round trip returns. */
+		/* Every global is known and bound; the node infos answer a bind before
+		 * this second round trip returns. The metadata does so nearly always. */
 		probe->sync_stage = 1;
 		pw_core_sync(probe->core, PW_ID_CORE, 2);
 		return;
@@ -535,6 +536,19 @@ static const struct pw_core_events audio_core_events = {
 	.version = PW_VERSION_CORE_EVENTS,
 	.done = audio_done,
 };
+
+/* Whether there are nodes of a direction, and metadata, but no default yet */
+static int audio_defaults_missing(const struct audio_probe* probe)
+{
+	if (!probe->metadata)
+		return 0;
+	for (uint32_t i = 0; i < probe->count; i++)
+	{
+		if (!(probe->out[i].input ? probe->default_source : probe->default_sink)[0])
+			return 1;
+	}
+	return 0;
+}
 
 static void mark_audio_defaults(struct audio_probe* probe)
 {
@@ -623,6 +637,16 @@ int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t
 	pw_core_sync(core, PW_ID_CORE, 1);
 	for (i = 0; i < 3 && !probe.done; i++)
 		pw_thread_loop_timed_wait(loop, 1);
+	/* The metadata is the session manager's, and the server passes its values
+	 * on: a round trip to the server does not always bring them. */
+	if (probe.done && audio_defaults_missing(&probe))
+	{
+		struct timespec deadline;
+		pw_thread_loop_get_time(loop, &deadline, DARLING_PW_DEFAULTS_WAIT_NS);
+		while (audio_defaults_missing(&probe)
+			&& pw_thread_loop_timed_wait_full(loop, &deadline) == 0)
+			;
+	}
 	pw_thread_loop_unlock(loop);
 	pw_thread_loop_stop(loop);
 	result = (int) probe.count;

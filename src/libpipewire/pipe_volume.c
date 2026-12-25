@@ -10,6 +10,7 @@
  */
 
 #include "pipe_volume.h"
+#include "pipe_audio_info.h"
 
 #include <errno.h>
 #include <math.h>
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* See pipe_client.c for why these shims are needed. */
 #if defined(__APPLE__) && !defined(_DARLING_PW_XLOCALE_SHIM)
@@ -275,6 +277,7 @@ static int metadata_property(void* data, uint32_t subject, const char* key, cons
 	{
 		parse_default_name(value, volume->default_name, sizeof(volume->default_name));
 		reselect(volume);
+		pw_thread_loop_signal(volume->loop, false);
 	}
 	return 0;
 }
@@ -393,6 +396,12 @@ static void roundtrip(struct darling_pw_volume* volume)
 		pw_thread_loop_timed_wait(volume->loop, 1);
 }
 
+static int default_missing(const struct darling_pw_volume* volume)
+{
+	return !volume->fixed_id && !volume->lost && volume->metadata && volume->node_count
+		&& !volume->default_name[0];
+}
+
 static int open_volume(uint32_t fixed_id, int input, struct darling_pw_volume** out)
 {
 	struct darling_pw_volume* volume;
@@ -436,6 +445,17 @@ static int open_volume(uint32_t fixed_id, int input, struct darling_pw_volume** 
 	 * delivers the Props of the node that was selected from them. */
 	roundtrip(volume);
 	roundtrip(volume);
+	/* The default node is the session manager's to say, and a round trip to the
+	 * server does not always bring it. Until then the first node is followed. */
+	if (default_missing(volume))
+	{
+		struct timespec deadline;
+		pw_thread_loop_get_time(volume->loop, &deadline, DARLING_PW_DEFAULTS_WAIT_NS);
+		while (default_missing(volume)
+			&& pw_thread_loop_timed_wait_full(volume->loop, &deadline) == 0)
+			;
+		roundtrip(volume);
+	}
 	const int lost = volume->lost;
 	pw_thread_loop_unlock(volume->loop);
 	if (lost)
