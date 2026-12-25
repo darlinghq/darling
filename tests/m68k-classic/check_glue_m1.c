@@ -106,6 +106,48 @@ static struct thread reg_trap(uint16_t word, uint32_t d0, uint32_t a0, uint32_t 
 	return t;
 }
 
+/* The first entry of the table for the trap word as a pass over the whole table finds it: what the lookup must agree with */
+static const struct classic_glue *scan_plain(const struct classic_glue *t, size_t n, uint16_t word)
+{
+	for (size_t i = 0; i < n; i++)
+		if (t[i].sel_loc == 0 && ((word ^ t[i].word) & t[i].mask) == 0)
+			return &t[i];
+	return NULL;
+}
+
+static const struct classic_glue *scan_selector(const struct classic_glue *t, size_t n, uint16_t word, uint32_t d0, uint32_t args_at)
+{
+	for (size_t i = 0; i < n; i++) {
+		uint32_t sel;
+
+		if (t[i].sel_loc == 0 || ((word ^ t[i].word) & t[i].mask) != 0)
+			continue;
+		sel = t[i].sel_loc <= 3 ? d0 : t[i].sel_loc == 4 ? classic_get16(gm(args_at)) : classic_get32(gm(args_at));
+		if ((sel & t[i].sel_mask) == t[i].selector)
+			return &t[i];
+	}
+	return NULL;
+}
+
+/* Every selector of the table, and one no entry has, reaches the entry a pass over the table reaches */
+static int selectors_agree(const struct classic_glue *t, size_t n, int table24)
+{
+	for (size_t i = 0; i < n; i++) {
+		if (t[i].sel_loc == 0)
+			continue;
+		for (int k = 0; k < 2; k++) {
+			uint32_t sel = k ? t[i].selector ^ t[i].sel_mask : t[i].selector;
+
+			classic_put32(gm(PB_AT), sel);
+			if (t[i].sel_loc == 4)
+				classic_put16(gm(PB_AT), (uint16_t) sel);
+			if (classic_glue_find_selector(&env, t[i].word, sel, PB_AT, table24) != scan_selector(t, n, t[i].word, sel, PB_AT))
+				return 0;
+		}
+	}
+	return 1;
+}
+
 int main(void)
 {
 	struct thread t;
@@ -137,8 +179,17 @@ int main(void)
 	reset();
 	reg_trap(0xA522, 8, 0, 0);
 	CHECK("the SYS flag selects NewHandleSys", !strcmp(last.fn, "NewHandleSys"));
-	CHECK("an async flag on NewHandle is a variant nothing serves", classic_glue_find(0xA222) == NULL);
+	CHECK("bit 8 clear with the CLEAR flag is still NewHandleClear", classic_glue_find(0xA222) != NULL && !strcmp(classic_glue_find(0xA222)->name, "NewHandleClear"));
 	CHECK("an Unimplemented trap word has no glue", classic_glue_find(0xA89F) == NULL);
+
+	/* Bit 8 of an Operating System trap word only says whether the caller gets A0 back from the routine (Inside Macintosh: Operating System
+	   Utilities, Trap Manager); it does not pick another routine, so a program that issues _PurgeSpace as 0xA162 (the universal headers) and
+	   one that issues 0xA062 (Multiversal) call the same one, and the Sys flag still selects the system zone's variant. */
+	CHECK("find: PurgeSpace as 0xA162 (bit 8 set)", classic_glue_find(0xA162) != NULL && !strcmp(classic_glue_find(0xA162)->name, "PurgeSpace"));
+	CHECK("find: PurgeSpace as 0xA062 (bit 8 clear)", classic_glue_find(0xA062) != NULL && !strcmp(classic_glue_find(0xA062)->name, "PurgeSpace"));
+	CHECK("find: the Sys flag with bit 8 set selects PurgeSpaceSys", classic_glue_find(0xA562) != NULL && !strcmp(classic_glue_find(0xA562)->name, "PurgeSpaceSys"));
+	CHECK("find: NewPtr with bit 8 clear is NewPtr", classic_glue_find(0xA01E) != NULL && !strcmp(classic_glue_find(0xA01E)->name, "NewPtr"));
+	CHECK("find: MaxMem with bit 8 clear is MaxMem", classic_glue_find(0xA01D) != NULL && !strcmp(classic_glue_find(0xA01D)->name, "MaxMem"));
 
 	/* Handles and pointers in A0; NIL stays NIL */
 	reset();
@@ -330,6 +381,31 @@ int main(void)
 	t = reg_trap(0xA200, 0, 0, 0);
 	CHECK("PBHOpenSync(NIL) passes NULL", last.a[0] == 0);
 	CHECK("an unmapped async variant (PBSetFVersAsync) is not served", classic_glue_find(0xA443) == NULL);
+
+	/* The dispatcher's lookup of a trap word, which it makes at every call, finds what a pass over the whole table finds: for every
+	   A-line trap word, asked twice (the second answer comes from what the first one learned), and for every selector */
+	int plain_agree = 1, plain24_agree = 1;
+
+	for (int round = 0; round < 2; round++)
+		for (uint32_t w = 0xA000; w <= 0xAFFF; w++) {
+			if (classic_glue_find((uint16_t) w) != scan_plain(classic_glue_table, classic_glue_count, (uint16_t) w))
+				plain_agree = 0;
+			if (classic_glue_find24((uint16_t) w) != scan_plain(classic_glue_table24, classic_glue_count24, (uint16_t) w))
+				plain24_agree = 0;
+		}
+	CHECK("find agrees with a pass over the table for every A-line trap word", plain_agree);
+	CHECK("find24 agrees with a pass over the 24-bit table for every A-line trap word", plain24_agree);
+	CHECK("find_selector agrees with a pass over the table for every selector", selectors_agree(classic_glue_table, classic_glue_count, 0));
+	CHECK("find_selector agrees with a pass over the 24-bit table for every selector",
+		selectors_agree(classic_glue_table24, classic_glue_count24, 1));
+
+	/* A call that neither draws nor moves a block leaves the classic screen alone (screen=none in trap-status.tsv); one that may move a
+	   block (a pixel image in a relocatable block) or write memory the program names (the screen's) does not */
+	CHECK("HLock leaves the screen alone", classic_glue_find(0xA029) && classic_glue_find(0xA029)->screen_free);
+	CHECK("GetHandleSize leaves the screen alone", classic_glue_find(0xA025) && classic_glue_find(0xA025)->screen_free);
+	CHECK("NewHandle may move blocks: the screen is synchronised", classic_glue_find(0xA122) && !classic_glue_find(0xA122)->screen_free);
+	CHECK("SetHandleSize may move the block: the screen is synchronised", classic_glue_find(0xA024) && !classic_glue_find(0xA024)->screen_free);
+	CHECK("BlockMove may write into the screen: the screen is synchronised", classic_glue_find(0xA02E) && !classic_glue_find(0xA02E)->screen_free);
 
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);

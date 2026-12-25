@@ -15,11 +15,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 48:
-    bad.append("the result record is %d bytes, not 48 (the application did not reach its end)" % len(data))
+if len(data) != 56:
+    bad.append("the result record is %d bytes, not 56 (the application did not reach its end)" % len(data))
 else:
     (magic, e_new, e_get, resp, seen, e_dup, e_repl, old, func1, resp2, e_undef_repl, e_undef_get, e_sysv, sysv_resp, e_dup_sysv) = struct.unpack(
         ">4shhLLhhLLLhhhxxLh", data[:46])
+    e_vers, vers_resp = struct.unpack_from(">hxxL", data, 48)
     if magic != b"GST1":
         bad.append("bad magic %r" % magic)
     if e_new != 0:
@@ -40,6 +41,8 @@ else:
         bad.append("Gestalt of a selector nobody answers gave %d, not gestaltUndefSelectorErr (-5551)" % e_undef_get)
     if e_dup_sysv != -5552:
         bad.append("NewGestalt of a selector the System answers gave %d, not gestaltDupSelectorErr (-5552)" % e_dup_sysv)
+    if e_vers != 0 or vers_resp & 0xFFFF != 1:
+        bad.append("Gestalt of vers gave %d and response 0x%08x, not noErr and a low-order word of 1 (the version of the Gestalt Manager)" % (e_vers, vers_resp))
     if e_sysv != 0 or sysv_resp != 0x999:
         bad.append("ReplaceGestalt of a selector the System answers gave %d and Gestalt then 0x%08x, not noErr and 0x00000999" % (e_sysv, sysv_resp))
 if bad:

@@ -36,7 +36,8 @@ static int checks, failures;
 
 // ---- what ResourcesImpl.cpp calls of the rest of CarbonCore ----
 
-void DisposeHandle(Handle h) { if (h) { free(*h); free(h); } }
+static int disposed_handles;
+void DisposeHandle(Handle h) { if (h) { disposed_handles++; free(*h); free(h); } }
 long GetHandleSize(Handle h) { return h && *h ? 0 : 0; }
 OSErr PtrToHand(const void *src, Handle *dst, long size)
 {
@@ -63,6 +64,12 @@ extern "C" ssize_t cfm_test_getxattr(const char *path, const char *name, void *v
 	if (size != 0)
 		memcpy(value, it->second.data(), size < it->second.size() ? size : it->second.size());
 	return (ssize_t)it->second.size();
+}
+
+extern "C" int cfm_test_setxattr(const char*, const char*, const void*, size_t, uint32_t, int)
+{
+	errno = ENOTSUP;
+	return -1;
 }
 
 // ---- the Resource Manager as far as the launcher uses it: the open resource files, and the current one ----
@@ -234,7 +241,7 @@ int main()
 	if (!cfm_test_has_low_space(0x50000000u))
 		return 77;
 	char path[TMP_PATH], err[200];
-	std::vector<uint8_t> fork = app_fork_bytes(), file;
+	std::vector<uint8_t> fork = app_fork_bytes(), file, got;
 
 	tmp_init("cfm_rm_real");
 	setenv("TMPDIR", tmp_dir, 1);
@@ -257,10 +264,26 @@ int main()
 	CHECK("a bare file's fork is opened", setup(path, err, sizeof err) == CFM_RESFORK_OPENED);
 	check_found("xattr");
 
+	// RemoveResource takes the resource out of the file's map; its handle is the caller's afterwards, to dispose of with
+	// DisposeHandle (More Macintosh Toolbox, Resource Manager, "RemoveResource"), so removing it must not dispose of it
+	{
+		Resources::ResourceData *rd = current->data().at('TEST').idMap.at(128);
+		Handle h = rd->getHandle();
+		int before = disposed_handles;
+		CHECK("RemoveResource: a resource of the file is removed", h != nullptr && current->remove(h));
+		CHECK("RemoveResource: its handle is not disposed of", disposed_handles == before);
+		CHECK("RemoveResource: the handle keeps its data", h != nullptr && *h != nullptr && memcmp(*h, "hello", 5) == 0);
+		CHECK("RemoveResource: the handle is no resource any more", current->dataByHandle(h) == nullptr);
+		CHECK("RemoveResource: the resource is gone from the file", !get1('TEST', 128, got) && get1('TEST', 129, got));
+		CHECK("RemoveResource: removing the handle again fails", !current->remove(h));
+		DisposeHandle(h);
+		reset_manager();
+		CHECK("RemoveResource: closing the file does not dispose of the removed handle", disposed_handles == before + 1);
+	}
+
 	// a bare file with no fork
 	xattrs.clear();
 	reset_manager();
-	std::vector<uint8_t> got;
 	CHECK("a bare file with no fork has none", setup(path, err, sizeof err) == CFM_RESFORK_NONE);
 	CHECK("no resource file is open and nothing is found", open_files.empty() && current == nullptr && !get1('TEST', 128, got));
 

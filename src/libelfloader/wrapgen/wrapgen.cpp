@@ -28,6 +28,9 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 void generate_var_wrappers(std::ofstream& output, std::ofstream& outputHeader, const std::set<std::string>& vars);
 Elf64_Off vaddr_to_offset(const Elf64_Ehdr* ehdr, Elf64_Addr vaddr);
 
+// Whether the wrapped library is AArch64 code, which Darling's arm64 code calls directly with the Linux AAPCS64.
+static bool elfIsAArch64;
+
 int main(int argc, const char** argv)
 {
 	std::string elfLibrary;
@@ -146,6 +149,7 @@ void parse_elf(const char* elf, std::string& soname, std::set<std::string>& symb
 		ss << elf << " is not a supported 64-bit ELF (expected x86-64 or aarch64)";
 		throw std::runtime_error(ss.str());
 	}
+	elfIsAArch64 = ehdr->e_machine == EM_AARCH64;
 
 	// Now read program headers, find a PT_DYNAMIC segment type
 	for (int i = 0; i < ehdr->e_phnum; i++)
@@ -467,8 +471,10 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		// while AAPCS64 on Linux gives each its own 8-byte slot (0, 8 and 16).
 		// wrapgen has no prototypes, so it cannot convert stack arguments in
 		// general; the adapter below repacks them for these signatures only.
-		bool packedGLUpload = sym == "glTexSubImage3D" || sym == "glTexSubImage3DEXT" ||
-			sym == "glCompressedTexSubImage3D" || sym == "glCompressedTexSubImage3DARB";
+		// Only for an AArch64 library, which arm64 code calls directly: on an
+		// x86_64 host, mldr's bridge takes the Darwin layout itself.
+		bool packedGLUpload = elfIsAArch64 && (sym == "glTexSubImage3D" || sym == "glTexSubImage3DEXT" ||
+			sym == "glCompressedTexSubImage3D" || sym == "glCompressedTexSubImage3DARB");
 		// wrapgen emits a wrapper for every exported symbol, whether or not any guest image imports
 		// it, so refusing to generate one would break the build for a symbol nothing calls - TIFFError
 		// is exactly that case today. The wrapper is only dangerous when it is actually called, so warn

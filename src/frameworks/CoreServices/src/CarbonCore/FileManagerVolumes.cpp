@@ -348,6 +348,7 @@ namespace
 	};
 
 	const uint32_t kUnmountOptionWhole = 0x00000001;
+	const uint32_t kUnmountOptionForce = 0x00080000;
 	const uint32_t kEjectOptionDefault = 0;
 
 	bool loadDiskArbitration(DiskArbitration* da)
@@ -388,7 +389,8 @@ namespace
 	}
 }
 
-OSStatus fsEjectVolumeMount(const std::string& mountPoint)
+// Ejecting unmounts the whole disk first; unmounting alone takes only the volume.
+static OSStatus detachVolumeMount(const std::string& mountPoint, bool eject, uint32_t unmountOptions)
 {
 	DiskArbitration da;
 	if (!loadDiskArbitration(&da))
@@ -400,17 +402,23 @@ OSStatus fsEjectVolumeMount(const std::string& mountPoint)
 	CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, (const UInt8*) mountPoint.c_str(), mountPoint.size(), true);
 	DASessionRef session = da.sessionCreate(nullptr);
 	DADiskRef disk = (session && url) ? da.diskFromVolumePath(nullptr, session, url) : nullptr;
-	DADiskRef whole = disk ? da.copyWholeDisk(disk) : nullptr;
-	if (whole)
+	DADiskRef whole = (disk && eject) ? da.copyWholeDisk(disk) : nullptr;
+	DADiskRef target = eject ? whole : disk;
+	if (target)
 	{
-		EjectRequest unmount = { false, false }, eject = { false, false };
+		EjectRequest unmount = { false, false }, ejection = { false, false };
 		da.schedule(session, runLoop, mode);
-		da.unmount(whole, kUnmountOptionWhole, ejectRequestCompleted, &unmount);
+		da.unmount(target, unmountOptions, ejectRequestCompleted, &unmount);
 		if (ejectRequestWait(&unmount, mode))
 		{
-			da.eject(whole, kEjectOptionDefault, ejectRequestCompleted, &eject);
-			if (ejectRequestWait(&eject, mode))
+			if (!eject)
 				result = noErr;
+			else
+			{
+				da.eject(whole, kEjectOptionDefault, ejectRequestCompleted, &ejection);
+				if (ejectRequestWait(&ejection, mode))
+					result = noErr;
+			}
 		}
 		da.unschedule(session, runLoop, mode);
 	}
@@ -423,4 +431,14 @@ OSStatus fsEjectVolumeMount(const std::string& mountPoint)
 	if (url)
 		CFRelease(url);
 	return result;
+}
+
+OSStatus fsEjectVolumeMount(const std::string& mountPoint)
+{
+	return detachVolumeMount(mountPoint, true, kUnmountOptionWhole);
+}
+
+OSStatus fsUnmountVolumeMount(const std::string& mountPoint, bool force)
+{
+	return detachVolumeMount(mountPoint, false, force ? kUnmountOptionForce : 0);
 }

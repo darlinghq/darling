@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the low-memory fixture: starts QuickDraw, reads the low-memory globals that have documented initial values (the double
-| click and caret times, the screen's row size, the mouse scaling, PaintWhite and MonkeyLives), the Finder information that AppParmHandle
+| 'CODE' 1 of the low-memory fixture: starts QuickDraw, reads the low-memory globals and compatibility initial values (the double
+| click and caret times, the screen's row size, the mouse scaling, PaintWhite, MonkeyLives and SoundGlue), the Finder information that AppParmHandle
 | names and the QuickDraw globals at the application's A5, and writes them to the file "LMG1.result".
 	.include "lowmem1.inc"
 	.text
@@ -22,6 +22,8 @@ main:
 	move.l LM_MouseMask,G_RECORD + R_MASK(a5)
 	move.l LM_MouseOffset,G_RECORD + R_OFFSET(a5)
 	move.l LM_Lo3Bytes,G_RECORD + R_LO3(a5)
+	move.l LM_SoundGlue,G_RECORD + R_SOUNDGLUE(a5)
+	move.l LM_MinusOne,G_RECORD + R_MINUSONE(a5)
 	| the stripping idiom of 68k code of the era: with the ROM85 test passed, the address is ANDed with Lo3Bytes
 	move.l #0x80123456,d0
 	btst #6,LM_ROM85

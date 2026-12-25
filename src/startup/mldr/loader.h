@@ -325,6 +325,8 @@ struct load_results {
 	uint32_t bprefs[4];
 	char* root_path;
 	size_t root_path_length;
+	// where the dynamic linker is loaded from when that is not root_path, else NULL
+	const char* dylinker_root;
 	unsigned long stack_top;
 	// size of the initial mapping below stack_top
 	unsigned long stack_map_size;

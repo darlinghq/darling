@@ -454,15 +454,22 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
 	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
-/* Whether two file URLs name the same path (a trailing slash does not matter). */
+/*
+ * Whether two file URLs name the same file (a trailing slash does not matter). Existing files are
+ * compared as files, not as path strings: the application's path from an FSRef is the resolved one,
+ * while an item may name it through a symbolic link (such as open -a with a path through a link).
+ */
 static Boolean same_file_path(CFURLRef a, CFURLRef b)
 {
 	char pathA[PATH_MAX], pathB[PATH_MAX];
 	size_t lengthA, lengthB;
+	struct stat statA, statB;
 
 	if (!CFURLGetFileSystemRepresentation(a, true, (UInt8 *) pathA, sizeof(pathA)) ||
 			!CFURLGetFileSystemRepresentation(b, true, (UInt8 *) pathB, sizeof(pathB)))
 		return false;
+	if (stat(pathA, &statA) == 0 && stat(pathB, &statB) == 0)
+		return statA.st_dev == statB.st_dev && statA.st_ino == statB.st_ino;
 	lengthA = strlen(pathA);
 	lengthB = strlen(pathB);
 	while (lengthA > 1 && pathA[lengthA - 1] == '/')
@@ -1102,6 +1109,66 @@ static Boolean ls_executable_has_native_code(const char *path)
 }
 
 /*
+ * QUIRK: an application whose executable is missing or not a program is refused before anything is started, with an
+ * error for each. launchd can't tell: it reports a job whose exec failed as started. Not documented.
+ * Evidence: black-box observation of LSOpenCFURLRef on macOS 26.7.3 and 10.14.4 (tier 2); a "#!" script whose
+ * interpreter is not there (fnfErr) was observed on 10.14.4. Whatever Darling's execve runs is let through, also where macOS refuses it (kLSUnknownErr without execute permission), except for formats that only the
+ * host's binfmt_misc knows, MacBinary files and classic programs with their resources in a .rsrc file.
+ * Test: tests/src/launchservices_unusable_executable.m
+ */
+static OSStatus ls_check_executable(const char *path)
+{
+	unsigned char header[256];
+	Boolean text = TRUE, classic = FALSE;
+	ssize_t got;
+	CFURLRef url;
+	int fd = open(path, O_RDONLY);
+
+	if (fd < 0)
+		return errno == ENOENT ? kLSNoExecutableErr : noErr;
+	got = read(fd, header, sizeof(header) - 1);
+	close(fd);
+	if (got < 0)
+		return noErr;
+	header[got] = '\0';
+
+	if (got >= 4)
+	{
+		switch (ls_be32(header))
+		{
+			case 0xfeedface: case 0xcefaedfe: case 0xfeedfacf: case 0xcffaedfe: /* Mach-O */
+			case 0xcafebabe: case 0xcafebabf: /* universal */
+			case 0x7f454c46: /* ELF, a host program */
+				return noErr;
+		}
+		/* a script; execve takes one without "#!" too */
+		for (size_t i = 0; i < 4; i++)
+			text = text && header[i] >= 0x20 && header[i] < 0x7f;
+		if (header[0] == '#' && header[1] == '!')
+		{
+			char *interpreter = (char *) header + 2;
+			struct stat info;
+
+			interpreter += strspn(interpreter, " \t");
+			interpreter[strcspn(interpreter, " \t\r\n")] = '\0';
+			/* a relative one depends on the directory the job starts in */
+			return interpreter[0] == '/' && stat(interpreter, &info) != 0 ? fnfErr : noErr;
+		}
+		if (text)
+			return noErr;
+	}
+
+	/* a classic program can have an empty data fork */
+	url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, strlen(path), FALSE);
+	if (url != NULL)
+	{
+		classic = _LSIsClassicProgramURL(url);
+		CFRelease(url);
+	}
+	return classic ? noErr : kLSExecutableIncorrectFormat;
+}
+
+/*
  * A classic application (a single file) is a launchd job like any application, run by the classic launcher with
  * the path of the file. The launcher takes nothing else, so arguments are not passed on; documents reach an
  * application as Apple events, and the launcher does not take any yet.
@@ -1243,6 +1310,10 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 		goto cleanup;
 	}
 
+	status = ls_check_executable(exec);
+	if (status != noErr)
+		goto cleanup;
+
 	/*
 	 * QUIRK: an application opened through LaunchServices is registered before it starts, wherever it is,
 	 * so its declarations (document types, exported and imported types) are known in every process by the
@@ -1356,13 +1427,30 @@ void* _LSRegisterFilePropertyProvider(void)
 }
 
 // Stubs: private LaunchServices functions that programs import by name. Their parameters are not established; each
-// returns NULL. Test: tests/launchservices-private-symbols.c
+// returns NULL. The version helpers _LSGetVersionFromString and _LSVersionNumberCompare (the comparator) were
+// probed on macOS by X75 and X75b, but the layouts tried crashed or were ambiguous, so their semantics are
+// unknown and no probe is pending. A NULL from _LSVersionNumberCompare reads as 0, which a caller takes as
+// "equal"; that is accepted only because the alternative on this path today is a dyld trap. The NULL is only the
+// return value: the layouts tried for _LSGetVersionFromString pass an out-parameter the stub cannot declare, so a
+// caller that expects one reads its own uninitialized buffer. _LSOpenURLWithCompletionHandler takes a completion
+// block that the stub never runs, so a caller awaiting the callback waits forever.
+// Test: tests/launchservices-private-symbols.c
 void* _LSCompareASNs(void)
 {
 	return NULL;
 }
 
+void* _LSCopyApplicationsWithPath(void)
+{
+	return NULL;
+}
+
 void* _LSCopyFrontUIApplication(void)
+{
+	return NULL;
+}
+
+void* _LSGetVersionFromString(void)
 {
 	return NULL;
 }
@@ -1373,6 +1461,21 @@ void* _LSKillApplication(void)
 }
 
 void* _LSOpenApplicationURL(void)
+{
+	return NULL;
+}
+
+void* _LSOpenURLWithCompletionHandler(void)
+{
+	return NULL;
+}
+
+void* _LSSetApplicationInformation(void)
+{
+	return NULL;
+}
+
+void* _LSVersionNumberCompare(void)
 {
 	return NULL;
 }

@@ -39,6 +39,12 @@ struct emu_hl_guest_call;
 // Maps the commpage of a 32-bit PowerPC process at 0xffff8000, where Mac OS X has it, and returns its address (the
 // top of the guest's main stack). Exits the process if it cannot be mapped.
 uint32_t emu_ppc_commpage_setup(void);
+// The time base that mftb reads runs at 25 MHz on CLOCK_MONOTONIC: a tick is 40 ns, which the commpage tells the
+// guest (_COMM_PAGE_TIMEBASE_NS), so that mach_absolute_time() can be the time base itself (mach_timebase_info 40/1).
+#define TIME_BASE_NS_PER_TICK 40
+
+// Whether a PowerPC guest can run on a host with this page size: a power of two from 4096 to 16384.
+int emu_ppc_host_page_size_ok(long host_page_size);
 
 // Runs the main thread of a PowerPC image from its entry point; does not return.
 void emu_ppc_start_main_thread(struct load_results* lr) __attribute__((noreturn));

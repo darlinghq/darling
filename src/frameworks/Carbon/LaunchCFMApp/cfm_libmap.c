@@ -11,6 +11,7 @@
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define HITOOLBOX NESTED("Carbon", "HIToolbox")
 #define CARBONSOUND NESTED("Carbon", "CarbonSound")
+#define SPEECHSYNTHESIS NESTED("ApplicationServices", "SpeechSynthesis")
 #define QD NESTED("ApplicationServices", "QD")
 #define HISERVICES NESTED("ApplicationServices", "HIServices")
 #define ATS NESTED("ApplicationServices", "ATS")
@@ -26,6 +27,9 @@
 #define QUICKTIME FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime"
 #define QUESA FRAMEWORKS "Quesa.framework/Versions/A/Quesa"
 #define INPUTSPROCKET FRAMEWORKS "InputSprocket.framework/Versions/A/InputSprocket"
+#define DRAWSPROCKET FRAMEWORKS "DrawSprocket.framework/Versions/A/DrawSprocket"
+#define OPENGL FRAMEWORKS "OpenGL.framework/Versions/A/OpenGL"
+#define AGL FRAMEWORKS "AGL.framework/Versions/A/AGL"
 
 #define RAVE FRAMEWORKS "RAVE.framework/Versions/A/RAVE"
 
@@ -40,7 +44,8 @@ static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
    application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
    in which the handles are tried (GUESS L13). */
 static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
-	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS };
+	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS,
+	SPEECHSYNTHESIS };
 static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };
@@ -57,6 +62,13 @@ static const char *const rave_images[] = { RAVE };
 static const char *const quickdraw3d_images[] = { QUESA };
 /* InputSprocket, the input abstraction of games of the classic Mac OS (PowerPC only), as a framework of its own */
 static const char *const inputsprocket_images[] = { INPUTSPROCKET };
+/* DrawSprocket, the display and context abstraction of classic games, as a framework of its own. */
+static const char *const drawsprocket_images[] = { DRAWSPROCKET };
+/* Carbon OpenGL CFM programs keep the classic stub-library names, while Mac OS X provides their symbols in the
+   OpenGL framework and AGL (Carbon OpenGL Porting Guide, "Linking with the OpenGL Framework"). */
+static const char *const opengl_images[] = { AGL, OPENGL };
+static const char *const opengl_memory_images[] = { AGL };
+static const char *const opengl_utility_images[] = { OPENGL };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
 static const struct cfm_library_group math = GROUP(math_images);
@@ -71,9 +83,13 @@ static const struct cfm_library_group quicktime = GROUP(quicktime_images);
 static const struct cfm_library_group rave = GROUP(rave_images);
 static const struct cfm_library_group quickdraw3d = GROUP(quickdraw3d_images);
 static const struct cfm_library_group inputsprocket = GROUP(inputsprocket_images);
+static const struct cfm_library_group drawsprocket = GROUP(drawsprocket_images);
+static const struct cfm_library_group opengl = GROUP(opengl_images);
+static const struct cfm_library_group opengl_memory = GROUP(opengl_memory_images);
+static const struct cfm_library_group opengl_utility = GROUP(opengl_utility_images);
 
-/* NameRegistryLib and the Internet Config library have no
-   row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
+/* The Internet Config library has no row: no framework of the tree that has a PowerPC slice provides it, and a name with no row is a missing
+   library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
 	{ "MathLib", &math },
@@ -84,11 +100,18 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "DisplayLib", &toolbox },
 	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
 	{ "NetSprocketLib", &carboncore },
+	/* DriverServicesLib: CarbonCore has its time and atomic calls, cfm_classic_absent.c the rest */
+	{ "DriverServicesLib", &carboncore },
+	/* The Name Registry and the PCI Expansion Manager: no devices, the bridge routines of cfm_classic_absent.c */
+	{ "NameRegistryLib", &carboncore },
+	{ "PCILib", &carboncore },
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
 	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
 	{ "SoundLib", &toolbox },
+	/* The Speech Manager, whose New<X>UPP functions the bridge serves for the toolbox group only */
+	{ "SpeechLib", &toolbox },
 	{ "ContextualMenu", &toolbox },
 	{ "UnicodeConverter", &carboncore },
 	{ "TextCommon", &carboncore },
@@ -122,6 +145,10 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "Quesa", &quickdraw3d },
 	/* InputSprocket: the name programs import it by (the import tables of PowerPC games name "InputSprocketLib") */
 	{ "InputSprocketLib", &inputsprocket },
+	{ "DrawSprocketLib", &drawsprocket },
+	{ "OpenGLLibrary", &opengl },
+	{ "OpenGLMemory", &opengl_memory },
+	{ "OpenGLUtility", &opengl_utility },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)

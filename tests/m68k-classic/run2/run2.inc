@@ -16,7 +16,7 @@
 	.set _TEInit, 0xA9CC
 	.set _InitDialogs, 0xA97B
 	.set _InitCursor, 0xA850
-	.set _NewWindow, 0xA913
+	.set _NewCWindow, 0xAA45
 	.set _ShowWindow, 0xA915
 	.set _DisposeWindow, 0xA914
 	.set _SetPort, 0xA873

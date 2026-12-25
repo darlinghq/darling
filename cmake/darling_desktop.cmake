@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Lubos Dolezel
 
 function(darling_install_gui_desktop_entry desktop_id)
-	set(launcher "${CMAKE_INSTALL_PREFIX}/bin/darling")
+	set(launcher "${CMAKE_INSTALL_FULL_BINDIR}/darling")
 	if (launcher MATCHES "[^ -~]|=")
 		message(FATAL_ERROR "The installed Darling launcher path cannot be represented in a desktop entry")
 	endif()

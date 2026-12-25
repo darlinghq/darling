@@ -14,6 +14,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stdlib.h>
 
 QD_HIDDEN void QDRegionXorPolygon(RgnHandle acc, const Point *pts, int n);
@@ -107,7 +108,8 @@ PolyHandle OpenPoly(void)
 		gQDError = cNoMemErr;
 		return NULL;
 	}
-	rec->poly = (PolyHandle) NewHandleClear(kPolyHeader);
+	// the program reads the polygon's handle (polySize, polyBBox, polyPoints): it is made where the program can reach it
+	rec->poly = (PolyHandle) _RecordNewMMHandle(kPolyHeader);
 	if (!rec->poly) {
 		free(rec);
 		gQDError = cNoMemErr;
@@ -251,5 +253,31 @@ void PaintPoly(PolyHandle poly) { polyEntry(kVerbPaint, poly, NULL); }
 void ErasePoly(PolyHandle poly) { polyEntry(kVerbErase, poly, NULL); }
 void InvertPoly(PolyHandle poly) { polyEntry(kVerbInvert, poly, NULL); }
 void FillPoly(PolyHandle poly, const Pattern *pat) { polyEntry(kVerbFill, poly, pat); }
+
+// FillCPoly fills the polygon with a pixel pattern in pattern copy mode, as FillCRect and FillCRgn do (QDDrawing.c); the pattern is kept
+// as the fill pixel pattern of the port. Reference: Inside Macintosh: Imaging With QuickDraw (Pixel Patterns), the QuickDraw Reference (Carbon).
+void FillCPoly(PolyHandle poly, QDPixPatHandle pp)
+{
+	struct QDPort *p = QDPortCurrent();
+	if (!p || !poly || !*poly || !pp || !*pp)
+		return;
+
+	QDPixPatHandle copy = QDPixPatClone(pp);
+
+	if (!copy) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	QDPixPatRelease(&p->fillPix, NULL);
+	p->fillPix = copy;
+
+	CQDProcsPtr procs = p->grafProcs;
+
+	if (procs && procs->polyProc) {
+		procs->polyProc((GrafVerb) kVerbFill, poly);
+		return;
+	}
+	StdPoly((SInt8) kVerbFill, poly);
+}
 
 #endif /* !__LP64__ */

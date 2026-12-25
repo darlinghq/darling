@@ -33,6 +33,33 @@ enum {
 	smBadScript = -2
 };
 
+// The results of CharacterType (the low nibble is the type, the next bits the class, and so on) and the targets of TransliterateText.
+enum {
+	smCharPunct = 0x0000,
+	smCharAscii = 0x0001,
+	smCharEuro = 0x0007,
+	smPunctNormal = 0x0000,
+	smPunctNumber = 0x0100,
+	smPunctSymbol = 0x0200,
+	smPunctBlank = 0x0300,
+	smCharLeft = 0x0000,
+	smCharRight = 0x2000,
+	smCharLower = 0x0000,
+	smCharUpper = 0x4000,
+	smChar1byte = 0x0000,
+	smChar2byte = 0x8000
+};
+
+enum {
+	smTransAscii = 0,
+	smTransNative = 1,
+	smTransLower = 0x4000,
+	smTransUpper = 0x8000,
+	smMaskAscii = 1,
+	smMaskNative = 2,
+	smMaskAll = -1
+};
+
 // Script Manager variable selectors (deprecated).
 enum {
 	smVersion = 0,
@@ -128,13 +155,36 @@ enum {
 };
 
 #if !__LP64__
+typedef char CharByteTable[256];
+struct ScriptRunStatus
+{
+	SInt8 script;
+	SInt8 variant;
+};
+typedef struct ScriptRunStatus ScriptRunStatus;
 short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
 short GetSysDirection(void);
+short FontScript(void);
+short CharacterType(Ptr textBuf, short textOffset, ScriptCode script);
+Boolean FillParseTable(CharByteTable table, ScriptCode script);
+ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp);
+short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script);
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask);
+void SetSysDirection(short newDirection);
+short IntlScript(void);
+Handle GetIntlResource(short id);
+// Nothing is cached, so there is nothing to clear
+void ClearIntlResourceCache(void);
+// The word-break and token tables of 'itl2' and 'itl4': Darling has none for CarbonCore, so the handle is NULL, the offset and length 0
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length);
+// The metricSys byte of the 'itl0' resource in use
+Boolean IsMetric(void);
+void KeyScript(short code);
 #endif
 // In the 64-bit CarbonCore as well, although the header of Apple hides them there
 short FontToScript(short fontNumber);
 long GetScriptVariable(short script, short selector);
-// The variables cannot be changed: paramErr
+// The Script Manager variables a program sets (see the quirk notes in Script.cpp)
 OSErr SetScriptVariable(short script, short selector, long param);
 OSErr SetScriptManagerVariable(short selector, long param);
 // Script codes and text encodings (the base encodings up to 32 are the Mac scripts); paramErr for another encoding

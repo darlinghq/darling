@@ -222,6 +222,7 @@ enum {
   kThemeStatePressedDown        = 3
 };
 typedef UInt32                          ThemeDrawState;
+typedef UInt32                          ThemeBackgroundKind;
 enum {
   kThemeArrowCursor             = 0,
   kThemeCopyArrowCursor         = 1,
@@ -260,6 +261,7 @@ OSStatus UnregisterAppearanceClient(void);
 // Sets the current port's background, pen or text color to a brush or text color, in the port's depth on a device
 // that is color or not; appearanceBadBrushIndexErr or appearanceBadTextColorIndexErr for an index not in the set
 OSStatus SetThemeBackground(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
+OSStatus ApplyThemeBackground(ThemeBackgroundKind inKind, const Rect *bounds, ThemeDrawState inState, SInt16 inDepth, Boolean inColorDev);
 
 typedef struct OpaqueThemeDrawingState *ThemeDrawingState;
 OSStatus GetThemeDrawingState(ThemeDrawingState *outState);
@@ -346,7 +348,6 @@ enum {
   kThemeBackgroundSecondaryGroupBox = 5,
   kThemeBackgroundMetal         = 6
 };
-typedef UInt32                          ThemeBackgroundKind;
 enum {
   kThemeNameTag                 = 'name',
   kThemeVariantNameTag          = 'varn',
@@ -706,6 +707,78 @@ struct ThemeButtonDrawInfo {
 };
 typedef struct ThemeButtonDrawInfo      ThemeButtonDrawInfo;
 typedef ThemeButtonDrawInfo *           ThemeButtonDrawInfoPtr;
+#ifndef __LP64__
+typedef void (*ThemeEraseProcPtr)(const Rect *bounds, UInt32 eraseData, SInt16 depth, Boolean isColorDev);
+typedef ThemeEraseProcPtr ThemeEraseUPP;
+typedef void (*ThemeButtonDrawProcPtr)(const Rect *bounds, ThemeButtonKind kind,
+  const ThemeButtonDrawInfo *info, UInt32 userData, SInt16 depth, Boolean isColorDev);
+typedef ThemeButtonDrawProcPtr ThemeButtonDrawUPP;
+
+OSStatus DrawThemeButton(const Rect *inBounds, ThemeButtonKind inKind,
+  const ThemeButtonDrawInfo *inNewInfo, const ThemeButtonDrawInfo *inPrevInfo,
+  ThemeEraseUPP inEraseProc, ThemeButtonDrawUPP inLabelProc, UInt32 inUserData);
+
+struct ThemeWindowMetrics {
+  UInt16              metricSize;
+  SInt16              titleHeight;
+  SInt16              titleWidth;
+  SInt16              popupTabOffset;
+  SInt16              popupTabWidth;
+  UInt16              popupTabPosition;
+};
+typedef struct ThemeWindowMetrics       ThemeWindowMetrics;
+typedef void (*ThemeTabTitleDrawProcPtr)(const Rect *bounds, ThemeTabStyle style, ThemeTabDirection direction,
+  SInt16 depth, Boolean isColorDev, UInt32 userData);
+typedef void (*WindowTitleDrawingProcPtr)(const Rect *bounds, SInt16 depth, Boolean colorDevice, UInt32 userData);
+typedef ThemeTabTitleDrawProcPtr ThemeTabTitleDrawUPP;
+typedef WindowTitleDrawingProcPtr WindowTitleDrawingUPP;
+
+// Theme text
+OSStatus GetThemeFont(ThemeFontID inFontID, ScriptCode inScript, Str255 outFontName, SInt16 *outFontSize, Style *outStyle);
+OSStatus UseThemeFont(ThemeFontID inFontID, ScriptCode inScript);
+OSStatus GetThemeTextDimensions(CFStringRef inString, ThemeFontID inFontID, ThemeDrawState inState,
+  Boolean inWrapToWidth, Point *ioBounds, SInt16 *outBaseline);
+OSStatus DrawThemeTextBox(CFStringRef inString, ThemeFontID inFontID, ThemeDrawState inState, Boolean inWrapToWidth,
+  const Rect *inBoundingBox, SInt16 inJust, CGContextRef inContext);
+OSStatus TruncateThemeText(CFMutableStringRef inString, ThemeFontID inFontID, ThemeDrawState inState,
+  SInt16 inPixelWidthLimit, TruncCode inTruncWhere, Boolean *outTruncated);
+OSStatus GetThemeTextShadowOutset(ThemeFontID inFontID, ThemeDrawState inState, Rect *outOutset);
+
+// Colors and cursors
+OSStatus GetThemeBrushAsColor(ThemeBrush inBrush, SInt16 inDepth, Boolean inColorDev, RGBColor *outColor);
+OSStatus GetThemeTextColor(ThemeTextColor inColor, SInt16 inDepth, Boolean inColorDev, RGBColor *outColor);
+OSStatus SetAnimatedThemeCursor(ThemeCursor inCursor, UInt32 inAnimationStep);
+
+// Tabs and arrows
+OSStatus DrawThemeTab(const Rect *inRect, ThemeTabStyle inStyle, ThemeTabDirection inDirection,
+  ThemeTabTitleDrawUPP labelProc, UInt32 userData);
+OSStatus DrawThemeTabPane(const Rect *inRect, ThemeDrawState inState);
+OSStatus GetThemeTabRegion(const Rect *inRect, ThemeTabStyle inStyle, ThemeTabDirection inDirection, RgnHandle ioRgn);
+OSStatus DrawThemePopupArrow(const Rect *bounds, ThemeArrowOrientation orientation, ThemePopupArrowSize size,
+  ThemeDrawState state, ThemeEraseUPP eraseProc, UInt32 eraseData);
+OSStatus DrawThemeChasingArrows(const Rect *bounds, UInt32 index, ThemeDrawState state, ThemeEraseUPP eraseProc,
+  UInt32 eraseData);
+
+// Tracks and scroll bars
+OSStatus DrawThemeTrack(const ThemeTrackDrawInfo *drawInfo, RgnHandle rgnGhost, ThemeEraseUPP eraseProc, UInt32 eraseData);
+OSStatus DrawThemeTrackTickMarks(const ThemeTrackDrawInfo *drawInfo, ItemCount numTicks, ThemeEraseUPP eraseProc,
+  UInt32 eraseData);
+OSStatus GetThemeTrackBounds(const ThemeTrackDrawInfo *drawInfo, Rect *bounds);
+OSStatus GetThemeTrackThumbRgn(const ThemeTrackDrawInfo *drawInfo, RgnHandle thumbRgn);
+Boolean HitTestThemeTrack(const ThemeTrackDrawInfo *drawInfo, Point mousePoint, AppearancePartCode *partHit);
+OSStatus DrawThemeScrollBarArrows(const Rect *bounds, ThemeTrackEnableState enableState,
+  ThemeTrackPressState pressState, Boolean isHoriz, Rect *trackBounds);
+OSStatus GetThemeScrollBarTrackRect(const Rect *bounds, ThemeTrackEnableState enableState,
+  ThemeTrackPressState pressState, Boolean isHoriz, Rect *trackBounds);
+
+// Windows
+OSStatus DrawThemeWindowFrame(ThemeWindowType flavor, const Rect *contRect, ThemeDrawState state,
+  const ThemeWindowMetrics *metrics, ThemeWindowAttributes attributes, WindowTitleDrawingUPP titleProc, UInt32 titleData);
+OSStatus DrawThemeTitleBarWidget(ThemeWindowType flavor, const Rect *contRect, ThemeDrawState state,
+  const ThemeWindowMetrics *metrics, ThemeWindowAttributes attributes, ThemeTitleBarWidget widget);
+OSStatus DrawThemeStandaloneGrowBox(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, ThemeDrawState state);
+OSStatus DrawThemeStandaloneNoGrowBox(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, ThemeDrawState state);
+#endif
 
 #pragma pack(pop)
 

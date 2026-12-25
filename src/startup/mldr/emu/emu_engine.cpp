@@ -24,6 +24,17 @@ typedef int (*emu_backend_run_thread_fn)(
 #define DARLING_EMU_BACKEND_LIB "libdarling-fexcore.so"
 #endif
 
+// Builds without the x86_64 guest do not link its syscall translation; entering the 64-bit engine is then fatal.
+#if DARLING_EMU_GUEST_X86_64
+#define emu_engine_syscall_dispatch emu_linux_syscall_dispatch
+#else
+static long emu_engine_syscall_dispatch(struct emu_x86_64_state*)
+{
+	fprintf(stderr, "[mldr/emu] fatal: the 64-bit engine was entered but the x86_64 guest is not built\n");
+	abort();
+}
+#endif
+
 #define EMU_BACKEND_MAX_CANDIDATES 5
 #define EMU_BACKEND_PATH_MAX 4096
 
@@ -316,7 +327,7 @@ uint64_t emu_invoke_guest_callback_args(uintptr_t guest_fn, const uint64_t args[
 	state.r9 = args[5];
 	state.gs_base = emu_get_current_thread_gs_base();
 
-	if (g_run_callback_fn(&state, emu_linux_syscall_dispatch) != 0) {
+	if (g_run_callback_fn(&state, emu_engine_syscall_dispatch) != 0) {
 		fprintf(stderr, "[mldr/emu] fatal: cannot run a guest callback\n");
 		abort();
 	}
@@ -344,7 +355,7 @@ void emu_start_main_thread(struct load_results* lr)
 	state.rflags = 0x202;
 	state.gs_base = gs_base;
 
-	int rc = run_fn(&state, emu_linux_syscall_dispatch);
+	int rc = run_fn(&state, emu_engine_syscall_dispatch);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(rc);
 }
@@ -380,7 +391,7 @@ void emu_start_darling_thread(
 	state.rflags = 0x202;
 	state.gs_base = static_cast<uint64_t>(gs_base);
 
-	int rc = run_fn(&state, emu_linux_syscall_dispatch);
+	int rc = run_fn(&state, emu_engine_syscall_dispatch);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(rc);
 }

@@ -46,12 +46,28 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 74 };
+/* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
+enum {
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 78,
+	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
+#include "cfm_pkg1_carbon.inc"
+#include "cfm_pkg2_carbon.inc"
+#include "cfm_pkg3_carbon.inc"
+#include "cfm_pkg4_carbon.inc"
+#include "cfm_pkg5_carbon.inc"
+#include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
+		0 } / sizeof (const char *) - 1
+};
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \
 	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
+
+/* The reverse thunk of a procedure pointer that guest code gave (a routine descriptor or a transition vector), in *proc: NULL, or why there
+   is none, with routine in the message */
+const char *cfm_tb_upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc);
 
 /* Sound Manager, Sound Input Manager (results that are structures) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
@@ -70,6 +86,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_disable_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_check_item);
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_mitems);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_mcinfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_mcinfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_dispose_mcinfo);
 
 /* Window Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_inval_rect);
@@ -98,6 +116,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
 /* Desk Manager, Operating System Utilities */
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event);
 
 /* Scrap Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
@@ -132,6 +151,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
 CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);
@@ -139,6 +159,33 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_di_load);
 CFM_TOOLBOX_ROUTINE(cfm_tb_drvr_install);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_dctl_entry);
 CFM_TOOLBOX_ROUTINE(cfm_tb_init_edition_pack_version);
+CFM_TOOLBOX_ROUTINE(cfm_tb_crm_get_header);
+CFM_TOOLBOX_ROUTINE(cfm_tb_crm_remove);
+CFM_TOOLBOX_ROUTINE(cfm_tb_no_such_drive);
+CFM_TOOLBOX_ROUTINE(cfm_tb_no_error);
+CFM_TOOLBOX_ROUTINE(cfm_tb_ram_sd_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_adb_op);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_default_startup);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default);
+CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files);
+CFM_TOOLBOX_ROUTINE(cfm_tb_make_data_executable);
+CFM_TOOLBOX_ROUTINE(cfm_tb_environs);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_fs_q_hdr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_delay_duration);
+CFM_TOOLBOX_ROUTINE(cfm_tb_synchronize_io);
+CFM_TOOLBOX_ROUTINE(cfm_tb_block_copy);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_logical_page_size);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_init);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_copy);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_entry_id_compare);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_iterate_create);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_iterate);
+CFM_TOOLBOX_ROUTINE(cfm_tb_registry_not_found);
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_byte);
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_word);
+CFM_TOOLBOX_ROUTINE(cfm_tb_config_read_long);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_fcbs_ptr);
@@ -165,6 +212,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);

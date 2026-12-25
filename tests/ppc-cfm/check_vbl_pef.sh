@@ -6,7 +6,8 @@
 # The task has to run between two instructions of the loop, so a launcher that runs the tasks only when the program calls the Toolbox
 # never ends the run (the timeout below is the failure). The 24 bytes the application writes must say that the task ran 30 or more times,
 # with the record it was installed with, never entered while it ran (the task is slow on purpose), that VInstall returned noErr, and that the 30 runs took about as many ticks of TickCount (a task
-# that ran twice for each retrace, or without a retrace, would count them in half the time). Needs a Darling with ppc in
+# that ran twice for each retrace, or without a retrace, would count them in half the time). The vbl-rd fixture is the same program with a
+# routine descriptor that it built as static data in vblAddr instead of the transition vector. Needs a Darling with ppc in
 # DARLING_EMU_GUESTS and the `darling` command on PATH (DPREFIX set).
 #
 #   check_vbl_pef.sh <make_fixture, built from make_fixture.c> <output directory> [NAME=value ...]
@@ -15,13 +16,15 @@ MAKE=$(realpath "$1")
 OUT=$(realpath -m "$2")
 shift 2
 mkdir -p "$OUT"
-"$MAKE" vbl "$OUT/vbl.pef"
 fail=0
+for fixture in vbl vbl-rd; do
+"$MAKE" $fixture "$OUT/$fixture.pef"
 for core in interpreter jit; do
+	run=${fixture}_$core
 	DARLING_PPC_CORE=$core timeout -s KILL 60 darling shell env "$@" /System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp \
-		"/Volumes/SystemRoot$OUT/vbl.pef" </dev/null > "$OUT/vbl_$core.bin" 2> "$OUT/vbl_$core.err" || {
-		echo "FAIL: $core: LaunchCFMApp exited with $? (137 is the timeout: the task never ran)"; head -3 "$OUT/vbl_$core.err"; fail=1; continue; }
-	if python3 -I - "$OUT/vbl_$core.bin" <<'PY'
+		"/Volumes/SystemRoot$OUT/$fixture.pef" </dev/null > "$OUT/$run.bin" 2> "$OUT/$run.err" || {
+		echo "FAIL: $run: LaunchCFMApp exited with $? (137 is the timeout: the task never ran)"; head -3 "$OUT/$run.err"; fail=1; continue; }
+	if python3 -I - "$OUT/$run.bin" <<'PY'
 import struct, sys
 d = open(sys.argv[1], "rb").read()
 if len(d) != 24:
@@ -42,7 +45,8 @@ if bad:
     print("count %d, ticks %d" % (count, ticks))
 sys.exit(1 if bad else 0)
 PY
-	then echo "PASS: $core: the retrace task ran in a program that never calls the Toolbox"
-	else echo "FAIL: $core: unexpected output"; od -An -tx1 "$OUT/vbl_$core.bin"; fail=1; fi
+	then echo "PASS: $run: the retrace task ran in a program that never calls the Toolbox"
+	else echo "FAIL: $run: unexpected output"; od -An -tx1 "$OUT/$run.bin"; fail=1; fi
+done
 done
 exit $fail

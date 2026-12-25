@@ -7,7 +7,8 @@
 // paragraph boundaries: the classes, the constants, the document unit, empty and nil strings, ranges that need
 // no tokenizing, and the placeholder results. The boundary expectations are in naturallanguage_tokenizer.m.
 // The constant and enum values are not documented; they are pinned to what macOS 26.7.3 and 10.14.4 report
-// (black-box observation). Prints OK, or the failures with a non-zero exit status.
+// (black-box observation), the language constants to macOS 26.7.3 and 15.8.3. Prints OK, or the failures with a
+// non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <NaturalLanguage/NaturalLanguage.h>
 #include <stdio.h>
@@ -17,6 +18,71 @@
 static int failures;
 
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); failures++; } } while (0)
+
+// Every constant of the public NLLanguage page.
+static const struct {
+	NLLanguage const *constant;
+	NSString *value;
+} languages[] = {
+	{&NLLanguageAmharic, @"am"},
+	{&NLLanguageArabic, @"ar"},
+	{&NLLanguageArmenian, @"hy"},
+	{&NLLanguageBengali, @"bn"},
+	{&NLLanguageBulgarian, @"bg"},
+	{&NLLanguageBurmese, @"my"},
+	{&NLLanguageCatalan, @"ca"},
+	{&NLLanguageCherokee, @"chr"},
+	{&NLLanguageCroatian, @"hr"},
+	{&NLLanguageCzech, @"cs"},
+	{&NLLanguageDanish, @"da"},
+	{&NLLanguageDutch, @"nl"},
+	{&NLLanguageEnglish, @"en"},
+	{&NLLanguageFinnish, @"fi"},
+	{&NLLanguageFrench, @"fr"},
+	{&NLLanguageGeorgian, @"ka"},
+	{&NLLanguageGerman, @"de"},
+	{&NLLanguageGreek, @"el"},
+	{&NLLanguageGujarati, @"gu"},
+	{&NLLanguageHebrew, @"he"},
+	{&NLLanguageHindi, @"hi"},
+	{&NLLanguageHungarian, @"hu"},
+	{&NLLanguageIcelandic, @"is"},
+	{&NLLanguageIndonesian, @"id"},
+	{&NLLanguageItalian, @"it"},
+	{&NLLanguageJapanese, @"ja"},
+	{&NLLanguageKannada, @"kn"},
+	{&NLLanguageKazakh, @"kk"},
+	{&NLLanguageKhmer, @"km"},
+	{&NLLanguageKorean, @"ko"},
+	{&NLLanguageLao, @"lo"},
+	{&NLLanguageMalay, @"ms"},
+	{&NLLanguageMalayalam, @"ml"},
+	{&NLLanguageMarathi, @"mr"},
+	{&NLLanguageMongolian, @"mn-Mong"},
+	{&NLLanguageNorwegian, @"nb"},
+	{&NLLanguageOriya, @"or"},
+	{&NLLanguagePersian, @"fa"},
+	{&NLLanguagePolish, @"pl"},
+	{&NLLanguagePortuguese, @"pt"},
+	{&NLLanguagePunjabi, @"pa-Guru"},
+	{&NLLanguageRomanian, @"ro"},
+	{&NLLanguageRussian, @"ru"},
+	{&NLLanguageSimplifiedChinese, @"zh-Hans"},
+	{&NLLanguageSinhalese, @"si"},
+	{&NLLanguageSlovak, @"sk"},
+	{&NLLanguageSpanish, @"es"},
+	{&NLLanguageSwedish, @"sv"},
+	{&NLLanguageTamil, @"ta"},
+	{&NLLanguageTelugu, @"te"},
+	{&NLLanguageThai, @"th"},
+	{&NLLanguageTibetan, @"bo"},
+	{&NLLanguageTraditionalChinese, @"zh-Hant"},
+	{&NLLanguageTurkish, @"tr"},
+	{&NLLanguageUkrainian, @"uk"},
+	{&NLLanguageUrdu, @"ur"},
+	{&NLLanguageVietnamese, @"vi"},
+	{&NLLanguageUndetermined, @"und"},
+};
 
 // The substrings of the tokens the tokenizer reports for the whole string.
 static NSArray<NSString *> *tokenStrings(NLTokenUnit unit, NSString *string)
@@ -53,9 +119,15 @@ int main(void)
 		CHECK([NLLanguageRecognizer superclass] == [NSObject class], "NLLanguageRecognizer is not an NSObject subclass");
 		CHECK([NLEmbedding superclass] == [NSObject class], "NLEmbedding is not an NSObject subclass");
 
-		// The values are not documented: only presence is checked.
 		CHECK(NLLanguageEnglish != nil, "NLLanguageEnglish is nil");
 		CHECK(NLLanguageUndetermined != nil, "NLLanguageUndetermined is nil");
+		for (size_t i = 0; i < sizeof(languages) / sizeof(languages[0]); i++) {
+			NSString *language = *languages[i].constant;
+			if (![language isEqualToString:languages[i].value]) {
+				printf("FAIL: language constant %zu is %s, not %s\n", i, [language UTF8String], [languages[i].value UTF8String]);
+				failures++;
+			}
+		}
 		// The values macOS 26.7.3 and 10.14.4 report for the constants and the enums.
 		CHECK([NLLanguageEnglish isEqualToString:@"en"] && [NLLanguageUndetermined isEqualToString:@"und"], "language strings");
 		CHECK([NLTagSchemeLexicalClass isEqualToString:@"LexicalClass"] &&

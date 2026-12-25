@@ -140,7 +140,7 @@ static int add_pair(struct classic_reshandles *r, uint32_t z, void *h)
 		r->pairs = n;
 		r->cap = cap;
 	}
-	r->pairs[r->count++] = (struct classic_res_pair){ z, h };
+	r->pairs[r->count++] = (struct classic_res_pair){ z, h, 0 };
 	return 1;
 }
 
@@ -220,7 +220,8 @@ void *classic24_Get1NamedResource(int32_t type, void *name) { return get(CLASSIC
 void *classic24_GetIndResource(int32_t type, int16_t index) { return get(CLASSIC_RES_GET_IND, (uint32_t)type, index, NULL); }
 void *classic24_Get1IndResource(int32_t type, int16_t index) { return get(CLASSIC_RES_GET1_IND, (uint32_t)type, index, NULL); }
 void *classic24_GetString(int16_t id) { return get(CLASSIC_RES_GET_STRING, 0, id, NULL); }
-void *classic24_GetCursor(int16_t id) { return get(CLASSIC_RES_GET_CURSOR, 0, id, NULL); }
+/* The classic GetCursor trap is GetResource('CURS', id), including its resource handle and ResError semantics. */
+void *classic24_GetCursor(int16_t id) { return get(CLASSIC_RES_GET, 0x43555253u, id, NULL); }
 void *classic24_GetPicture(int16_t id) { return get(CLASSIC_RES_GET_PICTURE, 0, id, NULL); }
 void *classic24_GetIcon(int16_t id) { return get(CLASSIC_RES_GET_ICON, 0, id, NULL); }
 void *classic24_GetPattern(int16_t id) { return get(CLASSIC_RES_GET_PATTERN, 0, id, NULL); }
@@ -273,6 +274,8 @@ void classic24_ChangedResource(void *zh)
 		return;
 	if (o->changed)
 		o->changed(o->ctx, h);
+	if (m->carbon->res_error(m->carbon->ctx) == 0)
+		m->rh.pairs[pair_index_z(&m->rh, z)].changed = 1;
 }
 
 void classic24_WriteResource(void *zh)
@@ -289,6 +292,59 @@ void classic24_WriteResource(void *zh)
 		return;
 	if (o->write)
 		o->write(o->ctx, h);
+	if (m->carbon->res_error(m->carbon->ctx) == 0)
+		m->rh.pairs[pair_index_z(&m->rh, z)].changed = 0;
+}
+
+/* The purge warning procedure: the Memory Manager is about to purge the block at addr, so a changed resource's bytes go to Carbon and
+   into its file. It runs inside an allocation, so it takes the bytes as given and leaves ResError as it was. */
+static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
+{
+	struct classic_mem *m = ctx;
+	const struct classic_res_ops *o = ops_of(m);
+	int i = pair_index_z(&m->rh, z);
+	int16_t saved;
+	void *h;
+
+	if (i < 0 || !m->rh.pairs[i].changed || !o)
+		return;
+	h = m->rh.pairs[i].h;
+	saved = m->carbon->res_error(m->carbon->ctx);
+	m->carbon->set_handle_size(m->carbon->ctx, h, (int32_t)size);
+	if (m->carbon->mem_error(m->carbon->ctx) == 0) {
+		if (size > 0 && carbon_data(h))
+			memcpy(carbon_data(h), host_of(m, addr), size);
+		if (o->changed)
+			o->changed(o->ctx, h);
+		if (o->write)
+			o->write(o->ctx, h);
+		m->rh.pairs[i].changed = 0;
+	}
+	m->carbon->set_res_error(m->carbon->ctx, saved);
+}
+
+void classic_SetResPurge(uint8_t install)
+{
+	struct classic_mem *m = heap24();
+
+	if (m->zone) {
+		m->zone->purge_ctx = m;
+		m->zone->purge_warn = install ? purge_warning : NULL;
+	}
+	res_error(m, 0);
+}
+
+int16_t classic_InitResources(void)
+{
+	struct classic_mem *m = heap24();
+
+	res_error(m, 0);
+	return classic_LMGetSysMap(m->lm);
+}
+
+void classic_RsrcZoneInit(void)
+{
+	res_error(heap24(), 0);
 }
 
 /* the program owns the handle from here on: it is an ordinary zone handle, and the Carbon handle that stood behind it goes */
@@ -346,7 +402,8 @@ void classic24_AddResource(void *zh, int32_t type, int16_t id, void *name)
 		return;
 	}
 	m->carbon->set_res_error(m->carbon->ctx, 0);
-	h = m->carbon->new_handle(m->carbon->ctx, size, 0);
+	/* This is the Carbon handle kept behind the 24-bit program's zone handle, not a handle the program can address. */
+	h = o->new_handle ? o->new_handle(o->ctx, size) : m->carbon->new_handle(m->carbon->ctx, size, 0);
 	if (!h)
 		return;
 	if (size > 0 && carbon_data(h))
@@ -357,6 +414,7 @@ void classic24_AddResource(void *zh, int32_t type, int16_t id, void *name)
 		m->carbon->dispose_handle(m->carbon->ctx, h);
 		return;
 	}
+	m->rh.pairs[pair_index_z(&m->rh, z)].changed = 1;  /* AddResource sets resChanged */
 	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_RESOURCE, CLASSIC_FLAG_RESOURCE);
 }
 
@@ -427,4 +485,14 @@ int32_t classic24_GetResourceSizeOnDisk(void *zh)
 	void *h = carbon_for(m, zh, &z);
 
 	return h && o->size_on_disk ? o->size_on_disk(o->ctx, h) : -1;
+}
+
+int32_t classic24_RsrcMapEntry(void *zh)
+{
+	struct classic_mem *m = heap24();
+	const struct classic_res_ops *o = ops_of(m);
+	uint32_t z;
+	void *h = carbon_for(m, zh, &z);
+
+	return h && o->map_entry ? o->map_entry(o->ctx, h) : 0;
 }

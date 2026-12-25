@@ -33,3 +33,15 @@ func use(_ result: PHFetchResult<PHAsset>, _ request: PHProjectChangeRequest, _ 
     request.typedRemoveAssets(result)
     _ = (n, first, last, idx, has)
 }
+
+// NSProgressReporting is Foundation's protocol; a second declaration in Photos makes its use an error.
+func progress(of reporter: NSProgressReporting) -> Progress {
+    return reporter.progress
+}
+
+// The same for Foundation's NSCacheDelegate and NSFilePresenter. OperationQueue adopts NSProgressReporting.
+func foundation(_ delegate: NSCacheDelegate, _ presenter: NSFilePresenter) {
+    NSCache().setDelegate(delegate)
+    _ = NSFileCoordinator(filePresenter: presenter)
+    _ = OperationQueue().progress
+}

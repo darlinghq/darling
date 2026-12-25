@@ -12,13 +12,15 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		SOURCES
 			src/ImmersiveMediaSupport.swift
 		MODULES
+			CoreMedia
 			Foundation
+			QuartzCore
 			ObjectiveC
 			Darwin
 		FLAGS
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
 		LINK_FLAGS
-			-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
+			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 	)
 
 	install(FILES Info.plist

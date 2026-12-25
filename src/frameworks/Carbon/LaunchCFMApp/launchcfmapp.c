@@ -2,6 +2,7 @@
 /* LaunchCFMApp, the helper that runs a PEF application: a PowerPC Mach-O program, built only for the ppc slice
    (cmake/darling_ppc.cmake). It is the POSIX host of cfm_host_posix.h with the call thunk of cfm_call.s, and the bridge
    routines of cfm_bridge.h served by the gate of cfm_gate.h over the native environment of cfm_native.h. */
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #include "cfm_main.h"
 #include "cfm_native.h"
 #include "cfm_native_m68k.h"
+#include "classic_ppcmem.h"
 
 #define CARBONSOUND_IMAGE "/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound"
 #define HISERVICES_IMAGE "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices"
@@ -36,6 +38,27 @@ static uintptr_t map_hint(void)
 	return model != NULL && (strcmp(model, "68000") == 0 || strcmp(model, "68010") == 0) ? 0x00400000u : 0;
 }
 
+/* Core Foundation takes the process path, and with it the main bundle, from the environment variable CFProcessPath when it is set, else
+   from the executable, which is this launcher. exec of a classic application sets it to the application's path when that path is
+   absolute (libsystem_kernel, execve.c); a relative one ("./Application") or a direct run of the launcher leaves it unset, and the main
+   bundle was the launcher's folder. The application's absolute path takes its place then, before the toolbox, and with it Core
+   Foundation, is loaded. A value already there is kept. */
+static void set_process_path(const char *app)
+{
+	char full[PATH_MAX];
+
+	if (getenv("CFProcessPath") == NULL && realpath(app, full) != NULL)
+		setenv("CFProcessPath", full, 1);
+}
+
+static int program_routine(void *ctx, const char *name, uint32_t *address)
+{
+	classic_ppcmem_fn fn = classic_ppcmem_routine(name);
+
+	(void)ctx;
+	return fn != NULL && cfm_posix_guest_address((const void *)(uintptr_t)fn, address);
+}
+
 int main(int argc, char **argv)
 {
 	/* static: a termination routine runs after main returns, and may call a bridge routine or GetSharedLibrary,
@@ -47,6 +70,8 @@ int main(int argc, char **argv)
 	const char *why;
 	uint32_t dispatch, hook, names, set_app, null_output;
 
+	if (argc > 1)
+		set_process_path(argv[1]);
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {
@@ -59,6 +84,10 @@ int main(int argc, char **argv)
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;
 	}
+	/* a classic 68k program that loads PowerPC code gives that code's 68K side to its own engine (Classic/classic_run.c) */
+	host.route_mixed_mode_68k = cfm_native_route_m68k;
+	/* and that code's Memory Manager is the one of the program's heap */
+	host.program_routine = program_routine;
 	/* the folder of the application is the default directory, as when the system launches an application; a launch goes on without it */
 	if (argc > 1)
 		(void)cfm_native_set_default_directory(&native, argv[1]);

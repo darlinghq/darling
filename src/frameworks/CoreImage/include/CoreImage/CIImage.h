@@ -21,6 +21,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CVPixelBuffer.h>
 #include <ImageIO/CGImageProperties.h>
+#include <IOSurface/IOSurfaceRef.h>
 
 extern NSString *const kCIImageColorSpace;
 
@@ -45,6 +46,17 @@ extern const CIFormat kCIFormatRGBAf;
 // Only 32BGRA buffers are supported (premultiplied alpha); any other format gives nil.
 + (CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
+// A copy of a single-plane surface with 8-bit BGRA, RGBA, ARGB or ABGR pixels, or nil. Of the options only
+// kCIImageColorSpace is honoured (sRGB by default).
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface;
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
+// The first image of a file URL, or nil. Of the options only kCIImageApplyOrientationProperty is honoured.
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url;
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
+- (instancetype) initWithContentsOfURL: (NSURL *) url;
+- (instancetype) initWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
 // The pixels this image is made of; NULL for the empty image.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.
@@ -59,3 +71,56 @@ extern const CIFormat kCIFormatRGBAf;
 - (CIImage *) imageByApplyingOrientation: (int) orientation;
 
 @end
+
+// Values: black-box observation on macOS 26.1 (Build 25B78). A program printed each constant that the
+// public CoreImage SDK headers export. No Apple binary or private source was read.
+extern const CIFormat kCIFormatA16;
+extern const CIFormat kCIFormatA8;
+extern const CIFormat kCIFormatAf;
+extern const CIFormat kCIFormatAh;
+extern const CIFormat kCIFormatL16;
+extern const CIFormat kCIFormatL8;
+extern const CIFormat kCIFormatLA16;
+extern const CIFormat kCIFormatLA8;
+extern const CIFormat kCIFormatLAf;
+extern const CIFormat kCIFormatLAh;
+extern const CIFormat kCIFormatLf;
+extern const CIFormat kCIFormatLh;
+extern const CIFormat kCIFormatR16;
+extern const CIFormat kCIFormatR8;
+extern const CIFormat kCIFormatRf;
+extern const CIFormat kCIFormatRG16;
+extern const CIFormat kCIFormatRG8;
+extern const CIFormat kCIFormatRGB10;
+extern const CIFormat kCIFormatRGBX16;
+extern const CIFormat kCIFormatRGBX8;
+extern const CIFormat kCIFormatRGBXf;
+extern const CIFormat kCIFormatRGBXh;
+extern const CIFormat kCIFormatRGf;
+extern const CIFormat kCIFormatRGh;
+extern const CIFormat kCIFormatRh;
+extern NSString *const kCIImageApplyCleanAperture;
+extern NSString *const kCIImageApplyOrientationProperty;
+extern NSString *const kCIImageAutoAdjustCrop;
+extern NSString *const kCIImageAutoAdjustEnhance;
+extern NSString *const kCIImageAutoAdjustFeatures;
+extern NSString *const kCIImageAutoAdjustLevel;
+extern NSString *const kCIImageAutoAdjustRedEye;
+extern NSString *const kCIImageAuxiliaryDepth;
+extern NSString *const kCIImageAuxiliaryDisparity;
+extern NSString *const kCIImageAuxiliaryHDRGainMap;
+extern NSString *const kCIImageAuxiliaryPortraitEffectsMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationGlassesMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationHairMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationSkinMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationSkyMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationTeethMatte;
+extern NSString *const kCIImageCacheImmediately;
+extern NSString *const kCIImageContentAverageLightLevel;
+extern NSString *const kCIImageContentHeadroom;
+extern NSString *const kCIImageExpandToHDR;
+extern NSString *const kCIImageNearestSampling;
+extern NSString *const kCIImageProperties;
+extern NSString *const kCIImageTextureFormat;
+extern NSString *const kCIImageTextureTarget;
+extern NSString *const kCIImageToneMapHDRtoSDR;

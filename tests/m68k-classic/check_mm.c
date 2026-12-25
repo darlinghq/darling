@@ -224,9 +224,22 @@ static void check_resolve(void)
 
 	desc(1, (const uint8_t[]){ 1 }, (const uint32_t[]){ VEC4 });
 	t = keep;
-	CHECK("a record with only a PowerPC ISA is refused for a 68k caller, *out left alone", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_POWERPC && memcmp(&t, &keep, sizeof t) == 0);
+	gput(DESC + 12, 4, 0x1E1);
+	CHECK("a record with only a PowerPC ISA is a PowerPC routine for a 68k caller: pc the transition vector, its procInfo, no A1 and no C frame",
+		classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.powerpc == 1 && t.is_descriptor == 1 && t.pc == VEC4
+		&& t.proc_info == 0x1E1 && t.a1 == 0 && t.cframe == 0);
+	desc(1, (const uint8_t[]){ 1 }, (const uint32_t[]){ 0x80001000u });
+	CHECK("a PowerPC record's transition vector is a 32-bit address: the 24-bit mask does not touch it",
+		classic_mm_resolve(g_read, NULL, 0x00FFFFFFu, DESC, &t) == CLASSIC_MM_OK && t.powerpc == 1 && t.pc == 0x80001000u);
+	desc(1, (const uint8_t[]){ 1 }, (const uint32_t[]){ 0x40 });
+	gput(DESC + 12 + CFM_RD_RECORD_FLAGS, 2, CFM_RD_FLAG_PROC_IS_RELATIVE);
+	CHECK("a relative PowerPC procDescriptor is an offset from the descriptor", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& t.powerpc == 1 && t.pc == DESC + 0x40);
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ CODE });
+	CHECK("a 68k record is not a PowerPC routine", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.powerpc == 0);
+	CHECK("nor is a bare pointer", classic_mm_resolve(g_read, NULL, 0, CODE, &t) == CLASSIC_MM_OK && t.powerpc == 0 && t.is_descriptor == 0);
 	desc(2, both, two);
-	CHECK("a PowerPC and a 68k record: the 68k one", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
+	CHECK("a PowerPC and a 68k record: the 68k one", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && is_plain(&t, CODE) && t.powerpc == 0);
 	desc(2, two68, two);
 	t = keep;
 	CHECK("two classic 68k records are refused (selector-dispatched form)", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_AMBIGUOUS
@@ -248,7 +261,9 @@ static void check_resolve(void)
 	desc(3, (const uint8_t[]){ 1, 0, 0 }, (const uint32_t[]){ VEC4, VEC4, CODE });
 	CHECK("a PowerPC record beside a fat pair does not count", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.cframe == 1 && t.a1 == VEC4 + 4);
 	desc(2, ppc2, two);
-	CHECK("two PowerPC records are refused as PowerPC, not ambiguous", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_POWERPC);
+	t = keep;
+	CHECK("two PowerPC records and no 68k one are refused (selector-dispatched form), *out left alone",
+		classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_POWERPC && memcmp(&t, &keep, sizeof t) == 0);
 	desc(1, (const uint8_t[]){ 9 }, two);
 	CHECK("a record of an unknown ISA only is not a descriptor", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_RECORD);
 	gput(MEM - 4, 2, 0xAAFE);
@@ -294,7 +309,8 @@ static void check_resolve(void)
 	CHECK("a flagged half-prepared vector is refused through the mask", classic_mm_resolve(g_read, NULL, 0x00FFFFFFu, DESC, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
 
 	CHECK("every refusal has a message", classic_mm_message(CLASSIC_MM_ERR_RECORD)[0] && classic_mm_message(CLASSIC_MM_ERR_POWERPC)[0]
-		&& classic_mm_message(CLASSIC_MM_ERR_AMBIGUOUS)[0] && classic_mm_message(CLASSIC_MM_ERR_HALF_PREPARED)[0]);
+		&& classic_mm_message(CLASSIC_MM_ERR_AMBIGUOUS)[0] && classic_mm_message(CLASSIC_MM_ERR_HALF_PREPARED)[0]
+		&& classic_mm_message(CLASSIC_MM_ERR_SELECTOR)[0]);
 
 	for (i = 2; i < CLASSIC_MM_MAX_WORLDS; i++)
 		CHECK("the table fills", classic_mm_register_world(0x10000 + i * 0x100, 0x100, 0));
@@ -493,6 +509,25 @@ static void check_imports(void)
 		classic_mm_import_args(mem_read, &m, CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK && c.a.count == 1
 		&& c.a.args[0] == 0x2468 && c.a.pop == 4 && c.a.result_size == 0 && c.a.result_at == 0);
 
+	/* _MixedModeDispatch, the trap form: the same Pascal frame, but the ISA is a byte in the high-order byte of its slot (GUESS C161) */
+	put(&m, 4, 2, 0x01A5);
+	put(&m, 6, 4, 0x0FD0);
+	put(&m, 10, 4, 0x2468);
+	CHECK("the trap's NewRoutineDescriptor gives proc, procInfo and the ISA from the high byte, pops 10, the result space above",
+		classic_mm_trap_args(mem_read, &m, CLASSIC_MM_TRAP_NEW, BASE, &c.a) == CLASSIC_MM_OK && c.a.count == 3 && c.a.args[0] == 0x2468
+		&& c.a.args[1] == 0x0FD0 && c.a.args[2] == 1 && c.a.pop == 10 && c.a.result_at == BASE + 14 && c.a.result_size == 4 && c.a.pascal);
+	put(&m, 4, 2, 0x0001);
+	CHECK("kM68kISA in the high byte is 0 whatever the low byte holds", classic_mm_trap_args(mem_read, &m, CLASSIC_MM_TRAP_NEW, BASE, &c.a) == CLASSIC_MM_OK
+		&& c.a.args[2] == 0);
+	put(&m, 4, 4, 0x2468);
+	CHECK("the trap's DisposeRoutineDescriptor is one long, popped, no result", classic_mm_trap_args(mem_read, &m, CLASSIC_MM_TRAP_DISPOSE, BASE, &c.a)
+		== CLASSIC_MM_OK && c.a.count == 1 && c.a.args[0] == 0x2468 && c.a.pop == 4 && c.a.result_size == 0);
+	CHECK("NewFatRoutineDescriptor and the state calls are not served", classic_mm_trap_args(mem_read, &m, 2, BASE, &c.a) == CLASSIC_MM_ERR_SELECTOR
+		&& classic_mm_trap_args(mem_read, &m, 3, BASE, &c.a) == CLASSIC_MM_ERR_SELECTOR && classic_mm_trap_args(mem_read, &m, 4, BASE, &c.a) == CLASSIC_MM_ERR_SELECTOR);
+	m.length = 13;
+	CHECK("a cut-off trap frame is refused", classic_mm_trap_args(mem_read, &m, CLASSIC_MM_TRAP_NEW, BASE, &c.a) == CLASSIC_MM_ERR_STACK);
+	m.length = 64;
+
 	/* CallUniversalProc: upp, procInfo, then the routine's parameters as C longs, first nearest, whatever the routine's own convention */
 	memset(&m, 0, sizeof m);
 	m.base = BASE;
@@ -621,7 +656,6 @@ static void check_imports(void)
 	memset(&pool, 0, sizeof pool);
 	CHECK("a proc of 0 gives 0 before anything else is checked: no memory used, and not even a procInfo or an ISA is looked at",
 		classic_mm_new_descriptor(&pool, &mem, 0, 0xF, 99, &upp) == CLASSIC_MM_OK && upp == 0 && pm.calls == 0);
-	CHECK("a PowerPC routine is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 1, &upp) == CLASSIC_MM_ERR_NEW_POWERPC && upp == 0);
 	CHECK("an ISA that is neither is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 2, &upp) == CLASSIC_MM_ERR_ISA);
 	CHECK("a procInfo that does not decode is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0xF, 0, &upp) == CLASSIC_MM_ERR_PROCINFO);
 	CHECK("and none of them used memory", pm.calls == 0);
@@ -639,6 +673,18 @@ static void check_imports(void)
 		== CLASSIC_MM_OK && upp2 == upp && pm.calls == 2);
 	CHECK("another procInfo for the same proc is another descriptor", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FC0 | 0x30, 0, &upp2)
 		== CLASSIC_MM_OK && upp2 != upp && pm.calls == 3);
+
+	/* kPowerPCISA: proc is a PowerPC routine's transition vector (what FindSymbol gives a 68k program) */
+	st = classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 1, &upp2);
+	CHECK("a PowerPC routine's descriptor is made, another than the 68k one of the same proc and procInfo", st == CLASSIC_MM_OK && upp2 != 0
+		&& upp2 != upp && pm.calls == 4);
+	CHECK("it is a version 7 descriptor of one record: PowerPC ISA, kUseNativeISA, the vector and the procInfo",
+		cfm_rd_parse(mem_read, &m, upp2, 0, &r) && r.proc == 0x2468 && r.proc_info == 0x0FD0 && r.isa == 1 && r.flags == 4
+		&& cfm_rd_nth(mem_read, &m, upp2, 1, &r) == 0);
+	CHECK("Mixed Mode resolves it as a PowerPC routine at the vector", classic_mm_resolve(mem_read, &m, 0, upp2, &t) == CLASSIC_MM_OK && t.powerpc == 1
+		&& t.pc == 0x2468 && t.proc_info == 0x0FD0 && t.is_descriptor == 1);
+	CHECK("the same vector, procInfo and ISA is the same descriptor", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 1, &upp) == CLASSIC_MM_OK
+		&& upp == upp2 && pm.calls == 4);
 
 	/* the transition vector of a registered world: a descriptor made from it is a CFM-68K one, with no case of its own */
 	put(&m, 160, 4, 0x2222);
@@ -824,7 +870,7 @@ static void check_navigation_file(const char *name, unsigned which, int16_t err)
 	struct classic_glue_env env = { .base = mem, .call68k = mock_call68k_log };
 	const uint32_t args[8] = { 0x100, 0x200, 0x300, 0x400, 0x500, 0x600, 0x800, 0x900 };
 	uint32_t result;
-	char what[160];
+	char what[256];
 
 	mem[0x802] = 0x08, mem[0x803] = 0x20;                              /* the handle at 0x800 holds the master pointer 0x820 */
 	mem[0x820 + 7] = 2, mem[0x820 + 8] = 'T', mem[0x820 + 9] = 'E', mem[0x820 + 10] = 'X', mem[0x820 + 11] = 'T';   /* osTypeCount 2, 'TEXT' first */

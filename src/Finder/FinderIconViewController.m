@@ -237,9 +237,24 @@ static NSImage *FinderBackgroundImage(NSURL *url)
 // keys) asks for Rename, as in the Finder.
 @interface FinderIconCollectionView : NSCollectionView
 @property (copy) void (^doubleClicked)(NSIndexPath *path);
+@property (copy) NSMenu *(^menuProvider)(NSIndexPath *path);
 @end
 
 @implementation FinderIconCollectionView
+
+// A right-click acts on the item under it: an item outside the selection becomes the selection, the background clears it
+- (NSMenu *)menuForEvent:(NSEvent *)event
+{
+    if (_menuProvider == nil)
+        return nil;
+    NSIndexPath *path = [self indexPathForItemAtPoint:[self convertPoint:[event locationInWindow] fromView:nil]];
+    if (path == nil)
+        self.selectionIndexPaths = [NSSet set];
+    else if (![self.selectionIndexPaths containsObject:path])
+        self.selectionIndexPaths = [NSSet setWithObject:path];
+    [[self window] makeFirstResponder:self];
+    return _menuProvider(path);
+}
 
 - (void)keyDown:(NSEvent *)event
 {
@@ -313,6 +328,14 @@ static NSImage *FinderBackgroundImage(NSURL *url)
         FinderIconViewController *controller = weakSelf;
         if (controller.openItem != nil && (NSUInteger) path.item < [controller.items count])
             controller.openItem(controller.items[path.item]);
+    };
+
+    _collectionView.menuProvider = ^NSMenu *(NSIndexPath *path) {
+        FinderIconViewController *controller = weakSelf;
+        if (controller.contextMenu == nil)
+            return nil;
+        BOOL onItem = path != nil && (NSUInteger) path.item < [controller.items count];
+        return controller.contextMenu(onItem ? controller.items[path.item] : nil);
     };
 
     scroll.documentView = _collectionView;

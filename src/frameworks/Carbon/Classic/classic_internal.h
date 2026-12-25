@@ -19,6 +19,13 @@ enum classic_status classic_map(const struct classic_host *host, uint64_t limit,
 #define CLASSIC_IDENT_OFFSET 0x400u
 #define CLASSIC_IDENT_SIZE 0x100u
 #define CLASSIC_NATIVE_OFFSET 0x500u
+/* The ROM header fields the identity block carries, at their offsets from the address ROMBase holds (Inside Macintosh volume V, Compatibility
+   Guidelines: the ROM version word is the word at ROMBase + 8), and the Darling text after them. */
+#define CLASSIC_IDENT_ROM_VERSION_AT 8u
+#define CLASSIC_IDENT_TEXT_AT 0x10u
+
+/* The ROM version of the machine a CPU model stands for (Gestalt 'romv' and the word at ROMBase + 8); GUESS C27 */
+uint16_t classic_rom_version(enum classic_model model);
 
 /* The bytes the stub page needs for nstubs stubs: the dispatcher region, the identity block, the stubs and one readable
    word after the last stub. */
@@ -37,6 +44,8 @@ struct classic_code0 {
 };
 
 /* Reads SIZE (warning through the host, filling the SIZE fields of img) and CODE 0, before anything is mapped. */
+/* the warning about the SIZE resource's addressing flag, once the mode is chosen (classic_world.c) */
+void classic_warn_addressing(const struct classic_host *host, const struct classic_options *opt, const struct classic_image *img);
 enum classic_status classic_read_size(const struct classic_host *host, const struct classic_res *res, struct classic_image *img,
 	struct classic_error *err);
 enum classic_status classic_read_code0(const struct classic_res *res, struct classic_code0 *c, struct classic_error *err);

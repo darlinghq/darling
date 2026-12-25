@@ -31,7 +31,7 @@
 // feature providers and multi-arrays are working value containers.
 //
 // Not declared: MLSequence, MLState, the constraint classes, MLParameterKey and
-// the model update, compilation, compute device and model structure APIs.
+// the model update, compilation and model structure APIs.
 
 #define ML_EXPORT extern __attribute__((visibility("default")))
 
@@ -45,6 +45,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class MLModelConfiguration;
 @protocol MLFeatureProvider;
 @protocol MLBatchProvider;
+@protocol MTLDevice;
 
 #pragma mark Errors
 
@@ -177,6 +178,27 @@ ML_EXPORT MLFeatureValueImageOption const MLFeatureValueImageOptionCropAndScale;
 - (nullable instancetype)initWithDictionary:(NSDictionary<NSString *, NSArray *> *)dictionary error:(NSError **)error;
 @end
 
+#pragma mark Compute devices
+
+@protocol MLComputeDeviceProtocol <NSObject>
+@end
+
+@interface MLCPUComputeDevice : NSObject <MLComputeDeviceProtocol>
+@end
+
+// The CPU is listed although no model loads here, on any device. The two classes below are
+// never handed out.
+@interface MLGPUComputeDevice : NSObject <MLComputeDeviceProtocol>
+@property (nonatomic, strong, readonly) id<MTLDevice> metalDevice;
+@end
+
+@interface MLNeuralEngineComputeDevice : NSObject <MLComputeDeviceProtocol>
+@property (nonatomic, assign, readonly) NSInteger totalCoreCount;
+@end
+
+FOUNDATION_EXPORT __attribute__((visibility("default")))
+NSArray<id<MLComputeDeviceProtocol>> *MLAllComputeDevices(void);
+
 #pragma mark Models
 
 typedef NS_ENUM(NSInteger, MLComputeUnits) {
@@ -212,6 +234,7 @@ typedef NS_ENUM(NSInteger, MLComputeUnits) {
 @interface MLModel : NSObject
 @property (readonly, nonatomic) MLModelDescription *modelDescription;
 @property (readonly, nonatomic) MLModelConfiguration *configuration;
+@property (class, nonatomic, copy, readonly) NSArray<id<MLComputeDeviceProtocol>> *availableComputeDevices;
 // Loading always fails: the result is nil and the error is in MLModelErrorDomain
 // with code MLModelErrorGeneric.
 + (nullable instancetype)modelWithContentsOfURL:(NSURL *)url error:(NSError **)error;

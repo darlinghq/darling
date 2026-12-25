@@ -256,7 +256,12 @@ OSStatus GetThemeMetric(ThemeMetric inMetric, SInt32 *outMetric)
 	if (outMetric == NULL)
 		return paramErr;
 	if (inMetric >= HITHEME_NSIZES(kMetricTable))
+	{
+		// QUIRK: the output is zeroed. Black-box observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2).
+		// Test: tests/src/hitheme_metrics.c
+		*outMetric = 0;
 		return paramErr;
+	}
 	*outMetric = kMetricTable[inMetric];
 	return noErr;
 }
@@ -281,7 +286,11 @@ OSStatus GetThemeMenuItemExtra(ThemeMenuItemType inItemType, SInt16 *outHeight, 
 {
 	if (outHeight == NULL || outWidth == NULL)
 		return paramErr;
-	*outHeight = 2;
+	// QUIRK: a type whose low byte is not one of the four is refused, and an item with an icon has 4 of extra height.
+	// Black-box observation on Mac OS X 10.14.4 (i386, tier 2). Test: tests/src/hitheme_metrics.c
+	if ((inItemType & 0xff) > kThemeMenuItemScrollDownArrow)
+		return paramErr;
+	*outHeight = (inItemType & kThemeMenuItemHasIcon) ? 4 : 2;
 	*outWidth = (inItemType & 0xff) == kThemeMenuItemHierarchical ? 39 : 0;
 	return noErr;
 }
@@ -290,7 +299,7 @@ OSStatus GetThemeMenuTitleExtra(SInt16 *outWidth, Boolean inIsSquished)
 {
 	if (outWidth == NULL)
 		return paramErr;
-	*outWidth = inIsSquished ? 10 : 22;
+	*outWidth = inIsSquished ? 10 : 18;
 	return noErr;
 }
 
@@ -348,6 +357,10 @@ static OSStatus applyBrush(ThemeBrush brush, CGContextRef c, Boolean stroke)
 		return paramErr;
 	CGColorRef color = NULL;
 	OSStatus status = HIThemeBrushCreateCGColor(brush, &color);
+	// QUIRK: an unknown brush is themeInvalidBrushErr here, not the resNotFound HIThemeBrushCreateCGColor gives.
+	// Black-box observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2). Test: tests/src/hitheme_metrics.c
+	if (status == kHIThemeNoBrushErr)
+		return themeInvalidBrushErr;
 	if (status != noErr)
 		return status;
 	if (stroke)
@@ -1375,14 +1388,21 @@ OSStatus HIThemeDrawMenuBarBackground(const HIRect *inBounds, const HIThemeMenuB
 	return noErr;
 }
 
+// The space on each side of a title's label. QUIRK: it is 8 points for a normal title although GetThemeMenuTitleExtra
+// gives 18 for both sides together, and 5 (half of the 10) for a squished one. Observed black-box on Mac OS X 10.14.4
+// (i386 and x86_64, tier 2). Test: tests/src/hitheme_draw.c and hitheme_appearance_menucb.c
+CGFloat _HIThemeMenuTitleLabelInset(Boolean squished)
+{
+	return squished ? 5 : 8;
+}
+
 OSStatus HIThemeDrawMenuTitle(const HIRect *inMenuBarRect, const HIRect *inTitleRect, const HIThemeMenuTitleDrawInfo *inDrawInfo, CGContextRef inContext, HIThemeOrientation inOrientation, HIRect *outLabelRect)
 {
 	if (inMenuBarRect == NULL || inTitleRect == NULL || inDrawInfo == NULL || inContext == NULL)
 		return paramErr;
-	SInt16 extra;
-	GetThemeMenuTitleExtra(&extra, (inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
+	CGFloat inset = _HIThemeMenuTitleLabelInset((inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
 	if (outLabelRect != NULL)
-		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2, inTitleRect->origin.y, inTitleRect->size.width - extra, inTitleRect->size.height);
+		*outLabelRect = CGRectMake(inTitleRect->origin.x + inset, inTitleRect->origin.y, inTitleRect->size.width - 2 * inset, inTitleRect->size.height);
 	if (inDrawInfo->state == kThemeMenuSelected)
 	{
 		localBegin(inContext, inTitleRect, inOrientation);
@@ -1424,10 +1444,17 @@ OSStatus HIThemeDrawMenuItem(const HIRect *inMenuRect, const HIRect *inItemRect,
 {
 	if (inMenuRect == NULL || inItemRect == NULL || inItemDrawInfo == NULL || inContext == NULL)
 		return paramErr;
-	SInt16 extraH, extraW;
+	SInt16 extraH = 2, extraW = 0;
 	GetThemeMenuItemExtra(inItemDrawInfo->itemType, &extraH, &extraW);
 	if (outContentRect != NULL)
-		*outContentRect = CGRectMake(inItemRect->origin.x, inItemRect->origin.y, inItemRect->size.width - extraW, inItemRect->size.height - extraH);
+	{
+		// QUIRK: the content of an item with an icon starts 1 down and ends 2 above the bottom, 3 when the item is higher
+		// than 20 (see DrawThemeMenuItem). Test: tests/src/hitheme_appearance_menucb.c
+		Boolean icon = (inItemDrawInfo->itemType & kThemeMenuItemHasIcon) != 0;
+		CGFloat top = icon ? 1 : 0, bottom = icon && inItemRect->size.height > 20 ? 3 : 2;
+		*outContentRect = CGRectMake(inItemRect->origin.x, inItemRect->origin.y + top, inItemRect->size.width - extraW,
+			inItemRect->size.height - top - bottom);
+	}
 
 	localBegin(inContext, inItemRect, inOrientation);
 	CGRect r = CGRectMake(0, 0, inItemRect->size.width, inItemRect->size.height);
@@ -2689,9 +2716,9 @@ static CFAttributedStringRef createAttributedString(CFTypeRef string, CTFontRef 
 		plain = (CFStringRef) CFRetain(CFAttributedStringGetString((CFAttributedStringRef) string));
 	if (plain == NULL)
 		return NULL;
-	const void *keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
-	const void *values[2] = { font, color };
-	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, color != NULL ? 2 : 1,
+	const void *keys[2] = { kCTFontAttributeName, color != NULL ? kCTForegroundColorAttributeName : kCTForegroundColorFromContextAttributeName };
+	const void *values[2] = { font, color != NULL ? (const void *) color : (const void *) kCFBooleanTrue };
+	CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 2,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFAttributedStringRef result = CFAttributedStringCreate(kCFAllocatorDefault, plain, attrs);
 	CFRelease(attrs);
@@ -2806,24 +2833,23 @@ OSStatus HIThemeGetTextDimensions(CFTypeRef inString, CGFloat inWidth, HIThemeTe
 	return noErr;
 }
 
-OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+// inColor NULL draws with the context's fill color; inWrapWidth 0 draws one unwrapped line
+OSStatus _HIThemeDrawTextBoxWithColor(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo,
+	CGContextRef inContext, HIThemeOrientation inOrientation, CGColorRef inColor, CGFloat inWrapWidth)
 {
 	if (inString == NULL || inBounds == NULL || inTextInfo == NULL || inContext == NULL)
 		return paramErr;
 	CTFontRef font = createTextFont(inTextInfo);
 	if (font == NULL)
 		return paramErr;
-	Color col = textColorForState(inTextInfo->state);
-	CGColorRef cgcol = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
-	CFAttributedStringRef astr = createAttributedString(inString, font, cgcol);
+	CFAttributedStringRef astr = createAttributedString(inString, font, inColor);
 	if (astr == NULL)
 	{
-		CGColorRelease(cgcol);
 		CFRelease(font);
 		return paramErr;
 	}
 	TextLayout t;
-	layoutText(astr, inBounds->size.width, inTextInfo, &t);
+	layoutText(astr, inWrapWidth, inTextInfo, &t);
 	CGFloat height = 0;
 	for (CFIndex i = 0; i < t.count; i++)
 		height += lineHeight(&t, i);
@@ -2861,9 +2887,20 @@ OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeT
 	inTextInfo->truncationHappened = t.truncated;
 	releaseLayout(&t);
 	CFRelease(astr);
-	CGColorRelease(cgcol);
 	CFRelease(font);
 	return noErr;
+}
+
+OSStatus HIThemeDrawTextBox(CFTypeRef inString, const HIRect *inBounds, HIThemeTextInfo *inTextInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+{
+	if (inBounds == NULL || inTextInfo == NULL)
+		return paramErr;
+	Color col = textColorForState(inTextInfo->state);
+	CGColorRef color = CGColorCreateGenericRGB(col.v[0], col.v[1], col.v[2], col.v[3]);
+	OSStatus status = _HIThemeDrawTextBoxWithColor(inString, inBounds, inTextInfo, inContext, inOrientation, color,
+		inBounds->size.width);
+	CGColorRelease(color);
+	return status;
 }
 
 // The cursor shapes of the theme (kThemeArrowCursor and the others) have no counterpart in CoreGraphics

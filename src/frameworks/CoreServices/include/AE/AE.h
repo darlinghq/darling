@@ -2,6 +2,7 @@
 #define __AE_H__
 
 #include <AE/AEDataModel.h>
+#include <AE/AEObjects.h>
 #include <AE/AppleEvents.h>
 #include <AE/AERegistry.h>
 #include <stdarg.h>
@@ -20,6 +21,7 @@ OSErr AEReplaceDescData(DescType typeCode, const void *dataPtr, Size dataSize, A
 OSErr AECoercePtr(DescType typeCode, const void *dataPtr, Size dataSize, DescType toType, AEDesc *result);
 OSErr AECoerceDesc(const AEDesc *theAEDesc, DescType toType, AEDesc *result);
 Boolean AECheckIsRecord(const AEDesc *theDesc);
+OSErr AECompareDesc(const AEDesc *desc1, const AEDesc *desc2, Boolean *resultP);
 
 OSErr AECreateList(const void *factoringPtr, Size factoredSize, Boolean isRecord, AEDescList *resultList);
 OSErr AECountItems(const AEDescList *theAEDescList, long *theCount);
@@ -38,6 +40,14 @@ OSErr AEGetParamPtr(const AERecord *theAERecord, AEKeyword theAEKeyword, DescTyp
 	void *dataPtr, Size maximumSize, Size *actualSize);
 OSErr AESizeOfParam(const AERecord *theAERecord, AEKeyword theAEKeyword, DescType *typeCode, Size *dataSize);
 OSErr AEDeleteParam(AERecord *theAERecord, AEKeyword theAEKeyword);
+/* the same operations on an AE record, as the classic interfaces name them */
+OSErr AEPutKeyDesc(AERecord *theAERecord, AEKeyword theAEKeyword, const AEDesc *theAEDesc);
+OSErr AEPutKeyPtr(AERecord *theAERecord, AEKeyword theAEKeyword, DescType typeCode, const void *dataPtr, Size dataSize);
+OSErr AEGetKeyDesc(const AERecord *theAERecord, AEKeyword theAEKeyword, DescType desiredType, AEDesc *result);
+OSErr AEGetKeyPtr(const AERecord *theAERecord, AEKeyword theAEKeyword, DescType desiredType, DescType *typeCode,
+	void *dataPtr, Size maximumSize, Size *actualSize);
+OSErr AESizeOfKeyDesc(const AERecord *theAERecord, AEKeyword theAEKeyword, DescType *typeCode, Size *dataSize);
+OSErr AEDeleteKeyDesc(AERecord *theAERecord, AEKeyword theAEKeyword);
 
 OSErr AECreateAppleEvent(AEEventClass theAEEventClass, AEEventID theAEEventID, const AEAddressDesc *target,
 	AEReturnID returnID, AETransactionID transactionID, AppleEvent *result);
@@ -56,6 +66,41 @@ OSErr CreateObjSpecifier(DescType desiredClass, AEDesc *theContainer, DescType k
 
 OSStatus AEFlattenDesc(const AEDesc *theAEDesc, Ptr buffer, Size bufferSize, Size *actualSize);
 OSStatus AEUnflattenDesc(const void *buffer, AEDesc *result);
+Size AESizeOfFlattenedDesc(const AEDesc *theAEDesc);
+
+OSErr AEInstallCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, SRefCon handlerRefcon,
+	Boolean fromTypeIsDesc, Boolean isSysHandler);
+OSErr AEGetCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP *handler, SRefCon *handlerRefcon,
+	Boolean *fromTypeIsDesc, Boolean isSysHandler);
+OSErr AERemoveCoercionHandler(DescType fromType, DescType toType, AECoercionHandlerUPP handler, Boolean isSysHandler);
+
+AECoerceDescUPP NewAECoerceDescUPP(AECoerceDescProcPtr userRoutine);
+void DisposeAECoerceDescUPP(AECoerceDescUPP userUPP);
+OSErr InvokeAECoerceDescUPP(const AEDesc *fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc *toDesc, AECoerceDescUPP userUPP);
+AECoercePtrUPP NewAECoercePtrUPP(AECoercePtrProcPtr userRoutine);
+void DisposeAECoercePtrUPP(AECoercePtrUPP userUPP);
+OSErr InvokeAECoercePtrUPP(DescType typeCode, const void *dataPtr, Size dataSize, DescType toType, SRefCon handlerRefcon,
+	AEDesc *result, AECoercePtrUPP userUPP);
+
+OSErr AEPutArray(AEDescList *theAEDescList, AEArrayType arrayType, const AEArrayData *arrayPtr, DescType itemType,
+	Size itemSize, long itemCount);
+OSErr AEGetArray(const AEDescList *theAEDescList, AEArrayType arrayType, AEArrayDataPointer arrayPtr, Size maximumSize,
+	DescType *itemType, Size *itemSize, long *itemCount);
+
+OSErr AEGetTheCurrentEvent(AppleEvent *theAppleEvent);
+OSErr AESetTheCurrentEvent(const AppleEvent *theAppleEvent);
+OSErr AESuspendTheCurrentEvent(const AppleEvent *theAppleEvent);
+OSErr AEResumeTheCurrentEvent(const AppleEvent *theAppleEvent, const AppleEvent *reply, AEEventHandlerUPP dispatcher,
+	SRefCon handlerRefcon);
+
+// nmReqPtr is a Notification Manager record (HIToolbox).
+struct NMRec;
+OSErr AEInteractWithUser(SInt32 timeOutInTicks, struct NMRec *nmReqPtr, AEIdleUPP idleProc);
+OSErr AEGetInteractionAllowed(AEInteractAllowed *level);
+OSErr AESetInteractionAllowed(AEInteractAllowed level);
+
+OSErr AEResetTimer(const AppleEvent *reply);
+OSErr AEManagerInfo(AEKeyword keyword, long *result);
 
 OSErr AEInstallSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
 OSErr AERemoveSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
@@ -78,6 +123,13 @@ Boolean InvokeAEFilterUPP(struct EventRecord *theEvent, SInt32 returnID, AETrans
 OSErr AEProcessAppleEvent(const struct EventRecord *theEventRecord);
 
 OSStatus AEPrintDescToHandle(const AEDesc *desc, Handle *result);
+
+// The resumeDispatchProc of AEResumeTheCurrentEvent: the event needs no further
+// dispatching, or goes to the handler the dispatch table names.
+enum {
+	kAENoDispatch = 0,
+	kAEUseStandardDispatch = 0xFFFFFFFF,
+};
 
 // Why parsing a format string failed.
 enum {

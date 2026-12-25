@@ -54,6 +54,9 @@ struct __PMPageFormat
 	// (tier 2). Test: tests/src/printcore_session.c (test_quirk_orientation_after_validate)
 	PMOrientation appliedOrientation;
 	double appliedScale;
+	// The application drawing resolution in dots per inch, one for both directions (32-bit API only)
+	Boolean hasResolution;
+	double resolution, appliedResolution;
 	CFMutableDictionaryRef extended;	// the data of PMSetPageFormatExtendedData, by identifier
 };
 

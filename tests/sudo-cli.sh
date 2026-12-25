@@ -113,6 +113,18 @@ check "command flags stay with the command" 0 'environment|-n|-u|--unknown=value
     -c 'printf %s "$DARLING_SUDO_TEST"; printf "|%s" "$@"' sh -n -u --unknown=value --
 check "existing option" 0 option "$SUDO" -n DARLING_SUDO_TEST=option \
     /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+# Documented environment preservation options are accepted; the inherited
+# environment already reaches the command.
+# https://github.com/sudo-project/sudo/blob/cc856f0fc2ce40994cf699b246dee57e4fcbb5aa/docs/sudo.man.in
+check "-E keeps the environment" 0 parent "$SUDO" -E \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env keeps the environment" 0 parent "$SUDO" --preserve-env \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env with a list keeps the environment" 0 parent "$SUDO" \
+    --preserve-env=DARLING_SUDO_TEST /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env list with an assignment" 0 option "$SUDO" -n \
+    --preserve-env=DEVELOPER_DIR DARLING_SUDO_TEST=option \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
 # Exercise numeric option parsing without relying on host identity changes.
 check "interspersed options and assignments" 0 'one|two' "$SUDO" -n \
     DARLING_SUDO_TEST=one -u 0 DARLING_SUDO_SECOND=two -g 0 \
@@ -195,7 +207,19 @@ reject "list mode does not PATH-search a command containing a slash" \
     sh "$T/path-cwd" "$T/path-last" "$SUDO"
 reject "missing executable" "$SUDO" DARLING_SUDO_TEST=value "$T/nonexistent"
 
-# Darling's existing -u/-g interface accepts numeric IDs, not account names.
+# -u and -g take an account name, a numeric ID after '#', or a bare numeric ID
+# (sudo(8) "-u user", "-g group"). root's group is wheel in Darling, but not on every host.
+check "user name" 0 ran "$SUDO" -n -u root /bin/sh -c 'printf ran'
+check "user ID after #" 0 ran "$SUDO" -n -u '#0' /bin/sh -c 'printf ran'
+check "group name" 0 ran "$SUDO" -n -g "$(id -gn root)" /bin/sh -c 'printf ran'
+check "group ID after #" 0 ran "$SUDO" -n -g '#0' /bin/sh -c 'printf ran'
+for option in -u -g; do
+    for value in darling-sudo-no-such-account '#' '#x' '#-1' '#4294967296'; do
+        reject "unknown $option operand <$value>" "$SUDO" "$option" "$value" \
+            /bin/sh -c 'printf unexpected'
+    done
+done
+
 # Check both the ID range and strtoul overflow, with a command that must not run.
 for option in -u -g; do
     reject "missing $option operand after assignment" "$SUDO" DARLING_SUDO_TEST=value "$option"

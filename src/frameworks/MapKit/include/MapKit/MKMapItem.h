@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsCameraKey;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeKey;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsMapCenterKey;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsMapSpanKey;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeDefault;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeDriving;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeWalking;
+FOUNDATION_EXPORT NSString * const MKLaunchOptionsDirectionsModeTransit;
+FOUNDATION_EXPORT NSString * const MKMapItemTypeIdentifier;
+
 @interface MKMapItem : NSObject
 
 @end

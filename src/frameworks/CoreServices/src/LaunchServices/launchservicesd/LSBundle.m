@@ -486,6 +486,13 @@ static FSEventStreamRef g_eventStream;
 		g_database = [db retain];
 
 		setupDBSchema();
+
+		// Readers must not fail while a registration is being written, however long the disk
+		// takes to commit it: with a write-ahead log they read the last committed state.
+		FMResultSet* mode = [g_database executeQuery:@"PRAGMA journal_mode=WAL"];
+		if (![mode next] || ![[mode stringForColumnIndex:0] isEqualToString:@"wal"])
+			NSLog(@"launchservicesd: cannot use a write-ahead log for the registry: %@", [g_database lastErrorMessage]);
+		[mode close];
 	}
 }
 
@@ -593,23 +600,36 @@ static FSEventStreamRef g_eventStream;
 
 static void createDBSchema(void)
 {
-	NSString* sqlSchema = [NSString stringWithContentsOfFile: @"/System/Library/Frameworks/CoreServices.framework/Versions/A/Resources/launchservicesd-schema.sql"
+	NSError* readError = nil;
+	NSString* schema = [NSString stringWithContentsOfFile: @"/System/Library/Frameworks/CoreServices.framework/Versions/A/Resources/launchservicesd-schema.sql"
 		encoding: NSUTF8StringEncoding
-		error: nil];
-
-	const char* sql = [sqlSchema cStringUsingEncoding: NSUTF8StringEncoding];
-	char* errorMessage;
-
-	sqlite3_exec(g_database.sqliteHandle, sql, NULL, NULL, &errorMessage);
-
-	if (errorMessage != NULL)
-	{
-		NSLog(@"launchservicesd: createDBSchema error: %s\n", errorMessage);
-		sqlite3_free(errorMessage);
-
-		// TODO: abort_with_payload() instead?
+		error: &readError];
+	if (!schema.length) {
+		NSLog(@"launchservicesd: cannot read the registry schema: %@", readError);
 		exit(1);
 	}
+
+	sqlite3* database = g_database.sqliteHandle;
+	char* errorMessage = NULL;
+	int result = sqlite3_exec(database, [schema UTF8String], NULL, NULL, &errorMessage);
+	if (result != SQLITE_OK) {
+		NSLog(@"launchservicesd: cannot initialize the registry schema: %s",
+			errorMessage ? errorMessage : sqlite3_errmsg(database));
+		sqlite3_free(errorMessage);
+		sqlite3_exec(database, "ROLLBACK;", NULL, NULL, NULL);
+		exit(1);
+	}
+}
+
+static BOOL hasBundledSchema(void)
+{
+	// Old installations could publish the version before applying all of schema.sql.
+	// This index is the final schema object created by that file.
+	FMResultSet* rs = [g_database executeQuery:@"SELECT 1 FROM sqlite_master WHERE type = 'index' "
+		"AND name = 'bundle_url_type_scheme_scheme_index'"];
+	BOOL initialized = [rs next];
+	[rs close];
+	return initialized;
 }
 
 // Version 2 records LSTypeIsPackage of document types. Clearing the checksums makes the next
@@ -706,6 +726,8 @@ static void setupDBSchema(void)
 	} else {
 		version = [rs intForColumn: @"value"];
 		[rs close];
+		if (version >= 3 && version <= DATABASE_VERSION && !hasBundledSchema())
+			createDBSchema();
 	}
 	if (version < 2)
 		upgradeDBSchemaTo2();

@@ -102,6 +102,44 @@ void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 re
 
 // Fields beyond their range carry into the next unit, like DateToSeconds; the era is not used.
 void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs);
+// The date of a number of seconds since 1 January 1904, with a negative number for the years before: the day of the week is 1 for
+// Sunday, weekOfYear counts the weeks that begin on a Sunday with week 1 the one that holds 1 January, and pm is 1 from noon
+void LongSecondsToDate(const LongDateTime* lSecs, LongDateRec* lDate);
+// The cache of the date and time parsing calls: 512 bytes that the Script Manager keeps for the caller
+struct DateCacheRecord {
+	short hidden[256];
+};
+typedef struct DateCacheRecord DateCacheRecord;
+typedef DateCacheRecord* DateCachePtr;
+OSErr InitDateCache(DateCachePtr theCache);
+
+// Parsing dates and times (Inside Macintosh: Text, chapter 5, "Converting Between Strings and Dates"). The result is a set of
+// the bits below; a result with the fatalDateTime bit set gave no date or time.
+typedef short String2DateStatus;
+enum {
+	fatalDateTime = 0x8000, longDateFound = 1, leftOverChars = 2, sepNotIntlSep = 4, fieldOrderNotIntl = 8,
+	extraneousStrings = 16, tooManySeps = 32, sepNotConsistent = 64, tokenErr = 0x8100, cantReadUtilities = 0x8200,
+	dateTimeNotFound = 0x8400, dateTimeInvalid = 0x8800
+};
+// lengthUsed receives the number of bytes of text read; StringToDate sets the date fields, StringToTime the time fields
+String2DateStatus StringToDate(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime);
+String2DateStatus StringToTime(Ptr textPtr, long textLen, DateCachePtr theCache, long* lengthUsed, LongDateRec* dateTime);
+
+typedef SInt8 LongDateField;
+enum { eraField = 0, yearField = 1, monthField = 2, dayField = 3, hourField = 4, minuteField = 5, secondField = 6,
+	dayOfWeekField = 7, dayOfYearField = 8, weekOfYearField = 9, pmField = 10 };
+typedef SInt8 DateDelta;
+typedef short ToggleResults;
+enum { toggleUndefined = 0, toggleOK = 1, toggleBadField = 2, toggleBadDelta = 3, toggleBadChar = 4, toggleUnknown = 5,
+	toggleBadNum = 6, toggleOutOfRange = 7 };
+struct TogglePB {
+	long togFlags;
+	ResType amChars;
+	ResType pmChars;
+	long reserved[4];
+};
+typedef struct TogglePB TogglePB;
+ToggleResults ToggleDate(LongDateTime* lSecs, LongDateField field, DateDelta delta, short ch, const TogglePB* params);
 #endif
 
 #ifdef __cplusplus

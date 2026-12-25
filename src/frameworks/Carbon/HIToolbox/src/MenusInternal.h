@@ -64,10 +64,26 @@ MenuID _HIHilitedMenuID(void);
 #if !__LP64__
 // The menu definition function of the application that draws the menu (SetMenuDefinition), NULL for the standard one
 MenuDefUPP _HIMenuDefinition(MenuRef menu);
+
+// The menu color information table (MenusClassic.c): a new table (ClearMenuBar, GetNewMBar), the entries of a deleted
+// menu, the color of a part of a menu (enum MCTablePart of MenuColorTable.h; false for the standard color), and for
+// the classic environment the entries (the last one included) and a number that changes with them
+void _HIResetMenuColors(void);
+void _HIDeleteMenuColors(MenuID menuID);
+bool _HIMenuColor(MenuID menuID, MenuItemIndex item, int part, RGBColor* color);
+UInt32 _HIMenuColorsSeed(void);
+size_t _HIMenuColorsCopy(void* entries, size_t capacity);
+void _HIMenuColorsReplace(const void* entries, size_t count);
+// What MenuChoice returns, set as the pointer moves over the menus
+void _HISetMenuChoice(MenuID menuID, MenuItemIndex item);
 #endif
+// ClearMenuBar() without the menu color table
+void _HIRemoveMenuBarMenus(void);
 
 // The menu bar menus, retained; the caller releases every one and frees the array
 ItemCount _HICopyMenuBarMenus(MenuRef** outMenus);
+// The inserted menus that are not in the menu bar (submenus and pop-up menus), retained in the same way
+ItemCount _HICopyHierarchicalMenus(MenuRef** outMenus);
 
 // The menu events and the command of an item
 OSStatus _HISendMenuEvent(UInt32 kind, MenuRef menu, MenuItemIndex item, bool forKeyEvent, bool firstOpen);
@@ -91,6 +107,14 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event);
 // strips are wanted now: the policy is the one of AppKit (DarlingMenuBarStyle), the menu bar has been drawn and
 // is visible, and has menus.
 bool _HIMenuStripsWanted(void);
+// Whether only the main window carries the strip (DarlingMenuBarStyle other than window), rather than each window
+// that can carry one
+bool _HIMenuStripsMainWindowOnly(void);
+// With the strip in the main window only: whether the Window Manager has a window for it (the main window, or the
+// last main window while it is still shown), and whether that window was just made main. True when the strip goes
+// to it, false when it goes to a window of another framework of the process (AppKit), whose window was made main
+// more recently.
+bool _HIMenuStripGoesToMainWindow(bool haveWindow, bool madeMain);
 // The windows made or shown, hidden or ended, or the menu bar changed: the windows take or give up their strips and
 // the menu bar window follows.
 void _HIMenuStripsChanged(void);

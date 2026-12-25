@@ -37,4 +37,10 @@
 + (DPSetting *)menuBarStyleSetting;
 // The per-application overrides: the settings that an application's own domain can override
 + (NSArray<DPSetting *> *)applicationSettings;
+// The screen depth of classic programs: for every program (creator nil), or for the programs of a
+// creator code (titled as the list of the Classic section shows the program)
++ (DPSetting *)classicDepthSettingForCreator:(NSString *)creator title:(NSString *)title;
+// The depth that the programs of a creator code switched to themselves, which their next launch starts at
++ (DPSetting *)classicRememberedDepthForCreator:(NSString *)creator;
++ (DPSetting *)classicSizeSettingForCreator:(NSString *)creator title:(NSString *)title;
 @end

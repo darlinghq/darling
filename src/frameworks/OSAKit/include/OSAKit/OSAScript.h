@@ -31,6 +31,12 @@ extern NSString *const OSAScriptErrorAppAddressKey;
 extern NSString *const OSAScriptErrorAppNameKey;
 extern NSString *const OSAScriptErrorRangeKey;
 
+extern NSString *const OSAScriptErrorMessage;
+extern NSString *const OSAScriptErrorNumber;
+extern NSString *const OSAScriptErrorAppName;
+extern NSString *const OSAScriptErrorBriefMessage;
+extern NSString *const OSAScriptErrorRange;
+
 extern NSString *const OSAStorageScriptType;
 extern NSString *const OSAStorageScriptBundleType;
 extern NSString *const OSAStorageApplicationType;
@@ -52,6 +58,8 @@ typedef NS_OPTIONS(NSUInteger, OSAStorageOptions) {
     NSURL *_url;
     OSALanguageInstance *_languageInstance;
     NSDate *_date;
+    // the script in the language instance's component, 0 until compiled or loaded
+    unsigned long _scriptID;
 }
 
 + (instancetype)scriptWithSource:(NSString *)source language:(OSALanguage *)language;

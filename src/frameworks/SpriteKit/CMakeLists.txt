@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(SpriteKit
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/SpriteKit"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(SpriteKit
@@ -145,4 +146,5 @@ add_framework(SpriteKit
         system
         objc
         Foundation
+        AppKit
 )

@@ -583,4 +583,17 @@ static xpc_connection_t get_usernoted_connection(void)
     }
 }
 
+// macOS 13. The count is accepted and the handler told so, asynchronously. Darling's Dock shows no badges
+// yet, so nothing is displayed.
+- (void) setBadgeCount: (NSInteger) newBadgeCount withCompletionHandler: (void (^)(NSError *error)) completionHandler
+{
+    if (completionHandler) {
+        void (^handler)(NSError *) = [completionHandler copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(nil);
+            [handler release];
+        });
+    }
+}
+
 @end

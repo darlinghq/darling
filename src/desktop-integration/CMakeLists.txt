@@ -12,7 +12,16 @@ foreach(desktop_entry IN LISTS Darling_desktop_entries)
 endforeach()
 
 install(FILES org.darlinghq.Darling.xml DESTINATION share/mime/packages)
-install(PROGRAMS darling-desktop DESTINATION bin)
+
+# darling-desktop finds the launcher and the prefix from where both are installed
+file(RELATIVE_PATH bindir_from_prefix "${CMAKE_INSTALL_PREFIX}" "${CMAKE_INSTALL_FULL_BINDIR}")
+file(RELATIVE_PATH prefix_from_bindir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_PREFIX}")
+file(READ darling-desktop script)
+string(REPLACE "\nBINDIR = \"bin\"\n" "\nBINDIR = \"${bindir_from_prefix}\"\n" script "${script}")
+string(REPLACE "\nPREFIX_FROM_BINDIR = \"..\"\n" "\nPREFIX_FROM_BINDIR = \"${prefix_from_bindir}\"\n" script "${script}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/darling-desktop "${script}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS darling-desktop)
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/darling-desktop DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -22,5 +31,5 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/org.darlinghq.Darling.xml
 			${CMAKE_CURRENT_BINARY_DIR}/org.darlinghq.Darling.MachOBinary.desktop
 			${CMAKE_CURRENT_BINARY_DIR}/org.darlinghq.Darling.AppBundle.desktop
-			${CMAKE_INSTALL_PREFIX})
+			${CMAKE_INSTALL_FULL_BINDIR})
 endif()

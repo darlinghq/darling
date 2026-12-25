@@ -28,8 +28,8 @@
 // consistent for the windows of the process.
 //
 // The menu bar is shown as AppKit shows its main menu (see +[NSWindow _usesInWindowMenuBar] and
-// NSMenuBarController): as a strip inside each window that can carry one (a document window, see
-// MacWindows.c), and in a menu bar window along the top of the main display while the application owns the
+// NSMenuBarController): as a strip inside the application's main window (the active document window, see
+// MacWindows.c; with the window style of the setting, inside each window that can carry one), and in a menu bar window along the top of the main display while the application owns the
 // menu bar, it is visible (HideMenuBar, SetSystemUIMode) and no visible window carries a strip. Both are drawn with
 // HITheme and tracked by MenuSelect(). The setting that decides between the strips and the bar is read by
 // CoreGraphics for both frameworks (_CGSMenuBarUsesWindows(): DarlingMenuBarStyle), and the windows that carry
@@ -61,6 +61,7 @@
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
+#include "MenuColorTable.h"
 
 // ---------------------------------------------------------------------------------------
 // Windows
@@ -396,14 +397,68 @@ static CTLineRef createLine(CFStringRef text, CGColorRef color)
 	return line;
 }
 
-static CGFloat textWidth(CFStringRef text)
+// Darling's logo takes the place of the Apple logo in a title or item: the Menu Manager's control character $14 (kAppleLogoCharCode,
+// the title of the Apple menu), which the Menu Manager of the classic Mac OS drew as the Apple logo, and U+F8FF, which is where
+// the Apple logo sits in Mac OS Roman. An outline font of the host has neither as a glyph (it would show its missing-glyph box),
+// and the Apple logo is not ours to draw, so the text is split at these characters and the logo is drawn as a small picture
+// of its own, one square cell of the picture per pixel of an 11 by 11 silhouette of misc/darling.svg (the same silhouette as the
+// glyph of the system font of the classic screen, PROVENANCE.md FONT-2 of the Classic resources) at the size of the font's ascent
+static const char* const kLogoRows[11] =
 {
-	CGFloat classicWidth;
+	"....###....",
+	"...#####...",
+	".#########.",
+	".#.......#.",
+	".#.#####.#.",
+	".#.#####.#.",
+	".#.#####.#.",
+	".#.......#.",
+	".#.......#.",
+	"###########",
+	"###.....###",
+};
 
-	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
-	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
-		return classicWidth;
+static bool isLogoChar(UniChar c)
+{
+	return c == 0x14 || c == 0xF8FF;
+}
 
+static CGFloat logoSide(void)
+{
+	CGFloat side = round(CTFontGetAscent(menuFont()));
+
+	return side < 11 ? 11 : side;
+}
+
+// the room the logo takes in a line: its side and a pixel on each side
+static CGFloat logoAdvance(void)
+{
+	return logoSide() + 2;
+}
+
+// The next run of the text from index *at: a range of ordinary text (*logo false) or one logo character (*logo true). False at
+// the end of the text.
+static bool nextRun(CFStringRef text, CFIndex* at, CFRange* range, bool* logo)
+{
+	CFIndex length = text ? CFStringGetLength(text) : 0;
+	CFIndex i = *at;
+
+	if (i >= length)
+		return false;
+	*logo = isLogoChar(CFStringGetCharacterAtIndex(text, i));
+	for (CFIndex end = i + 1; ; end++)
+	{
+		if (*logo || end >= length || isLogoChar(CFStringGetCharacterAtIndex(text, end)))
+		{
+			*range = CFRangeMake(i, end - i);
+			*at = end;
+			return true;
+		}
+	}
+}
+
+static CGFloat runWidth(CFStringRef text)
+{
 	CTLineRef line = createLine(text, NULL);
 	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
@@ -411,26 +466,111 @@ static CGFloat textWidth(CFStringRef text)
 	return width;
 }
 
+static CGFloat textWidth(CFStringRef text)
+{
+	CGFloat classicWidth;
+	CGFloat width = 0;
+
+	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
+	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
+		return classicWidth;
+
+	CFIndex at = 0;
+	CFRange range;
+	bool logo;
+
+	while (nextRun(text, &at, &range, &logo))
+	{
+		if (logo)
+		{
+			width += logoAdvance();
+			continue;
+		}
+		CFStringRef part = CFStringCreateWithSubstring(NULL, text, range);
+
+		width += runWidth(part);
+		CFRelease(part);
+	}
+	return width;
+}
+
+// Draws the logo with its left edge at x (the room of logoAdvance() starts there) and its feet on the baseline, in the fill colour
+// of the context
+static void drawLogo(CGContextRef ctx, CGFloat x, CGFloat baseline)
+{
+	CGFloat side = logoSide();
+	CGFloat cell = side / 11;
+	CGFloat left = round(x + 1), top = round(baseline - side);
+
+	CGContextSaveGState(ctx);
+	CGContextSetShouldAntialias(ctx, false);
+	for (int row = 0; row < 11; row++)
+	{
+		for (int column = 0; column < 11; column++)
+		{
+			int end = column;
+
+			if (kLogoRows[row][column] != '#')
+				continue;
+			while (end < 11 && kLogoRows[row][end] == '#')
+				end++;
+			CGContextFillRect(ctx, CGRectMake(left + round(column * cell), top + round(row * cell),
+				round(end * cell) - round(column * cell), round((row + 1) * cell) - round(row * cell)));
+			column = end;
+		}
+	}
+	CGContextRestoreGState(ctx);
+}
+
 // Draws the text with its left edge at x and the vertical middle of the line at midY, in the context
 // with the origin at the top-left
-static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+static void drawTextColor(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned)
 {
-	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, gray, alpha, rightAligned))
+	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, color, rightAligned))
 		return;
 
+	CGFloat pen = rightAligned ? x - textWidth(text) : x;
+	CGFloat baseline = midY + (CTFontGetAscent(menuFont()) - CTFontGetDescent(menuFont())) / 2;
+
+	CFIndex at = 0;
+	CFRange range;
+	bool logo;
+
+	while (nextRun(text, &at, &range, &logo))
+	{
+		if (logo)
+		{
+			CGContextSaveGState(ctx);
+			CGContextSetFillColorWithColor(ctx, color);
+			drawLogo(ctx, pen, baseline);
+			CGContextRestoreGState(ctx);
+			pen += logoAdvance();
+			continue;
+		}
+
+		CFStringRef part = CFStringCreateWithSubstring(NULL, text, range);
+		CTLineRef line = createLine(part, color);
+		CGFloat ascent, descent;
+		CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+
+		CGContextSaveGState(ctx);
+		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
+		CGContextSetTextPosition(ctx, pen, midY + (ascent - descent) / 2);
+		CTLineDraw(line, ctx);
+		CGContextRestoreGState(ctx);
+		CFRelease(line);
+		CFRelease(part);
+		pen += width;
+	}
+}
+
+static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
+{
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
 	CGFloat components[2] = { gray, alpha };
 	CGColorRef color = CGColorCreate(space, components);
-	CTLineRef line = createLine(text, color);
-	CGFloat ascent, descent;
-	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
 
-	CGContextSaveGState(ctx);
-	CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
-	CGContextSetTextPosition(ctx, rightAligned ? x - width : x, midY + (ascent - descent) / 2);
-	CTLineDraw(line, ctx);
-	CGContextRestoreGState(ctx);
-	CFRelease(line);
+	drawTextColor(ctx, text, x, midY, color, rightAligned);
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 }
@@ -584,20 +724,56 @@ static uint8_t* bitmapPixel(struct MenuWindow* win, size_t x, size_t y)
 }
 
 // The text of a disabled item of the classic screen is dimmed as the Menu Manager of the classic Mac OS dims it: every other pixel
-// is white, in a checkerboard (Inside Macintosh volume I, Menu Manager: a disabled item is dimmed)
-static void dimRect(struct MenuWindow* win, CGRect rect)
+// takes the background color (white), in a checkerboard (Inside Macintosh volume I, Menu Manager: a disabled item is dimmed)
+static void dimRect(struct MenuWindow* win, CGRect rect, CGFloat red, CGFloat green, CGFloat blue)
 {
+	// (the bitmap's bytes are B, G, R, A)
+	const uint8_t pixel[4] = { (uint8_t) (blue * 255), (uint8_t) (green * 255), (uint8_t) (red * 255), 0xFF };
+
 	CGContextFlush(win->bitmap);
 	for (size_t y = (size_t) MAX(rect.origin.y, 0); y < (size_t) MIN(rect.origin.y + rect.size.height, win->height); y++)
 		for (size_t x = (size_t) MAX(rect.origin.x, 0); x < (size_t) MIN(rect.origin.x + rect.size.width, win->width); x++)
 			if ((x + y) & 1)
-				memset(bitmapPixel(win, x, y), 0xFF, 4);
+				memcpy(bitmapPixel(win, x, y), pixel, 4);
 }
 
 static void fillGray(CGContextRef ctx, CGRect rect, CGFloat gray)
 {
 	CGContextSetGrayFillColor(ctx, gray, 1);
 	CGContextFillRect(ctx, rect);
+}
+
+// A color of the classic screen: the one of the menu color information table, or the standard black or white
+struct MenuInk
+{
+	CGFloat red, green, blue;
+};
+
+static struct MenuInk menuInk(MenuRef menu, MenuItemIndex item, enum MCTablePart part, CGFloat standard)
+{
+	struct MenuInk ink = { standard, standard, standard };
+
+#if !__LP64__
+	RGBColor color;
+
+	if (_HIMenuColor(menu ? GetMenuID(menu) : 0, item, part, &color))
+		ink = (struct MenuInk) { color.red / 65535.0, color.green / 65535.0, color.blue / 65535.0 };
+#endif
+	return ink;
+}
+
+static void fillInk(CGContextRef ctx, CGRect rect, struct MenuInk ink)
+{
+	CGContextSetRGBFillColor(ctx, ink.red, ink.green, ink.blue, 1);
+	CGContextFillRect(ctx, rect);
+}
+
+static void drawInkText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, struct MenuInk ink, CGFloat alpha, bool rightAligned)
+{
+	CGColorRef color = CGColorCreateGenericRGB(ink.red, ink.green, ink.blue, alpha);
+
+	drawTextColor(ctx, text, x, midY, color, rightAligned);
+	CGColorRelease(color);
 }
 
 // A menu of the classic screen (Inside Macintosh volume I, Menu Manager): white, a one-pixel black outline and a one-pixel shadow
@@ -610,7 +786,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 	CGContextClearRect(ctx, CGRectMake(0, 0, win->width, win->height));
 	fillGray(ctx, CGRectMake(1, 1, w - 1, h - 1), 0);	// the shadow
 	fillGray(ctx, CGRectMake(0, 0, w - 1, h - 1), 0);	// the outline
-	fillGray(ctx, CGRectMake(1, 1, w - 3, h - 3), 1);
+	struct MenuInk background = menuInk(menu, 0, kMCPartMenu, 1);
+
+	fillInk(ctx, CGRectMake(1, 1, w - 3, h - 3), background);
 	for (ItemCount i = 0; i < layout->count; i++)
 	{
 		struct HIMenuItemInfo info;
@@ -632,29 +810,36 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 		}
 
 		bool selected = !disabled && hilited == i + 1;
-		CGFloat ink = selected ? 1 : 0;
+		MenuItemIndex index = (MenuItemIndex) (i + 1);
+		struct MenuInk markInk = menuInk(menu, index, kMCPartMark, 0);
+		struct MenuInk textInk = menuInk(menu, index, kMCPartText, 0);
+		struct MenuInk keyInk = menuInk(menu, index, kMCPartKey, 0);
 
+		// The chosen item is inverted: the background color on the color of its text
 		if (selected)
-			fillGray(ctx, itemRect, 0);
+		{
+			fillInk(ctx, itemRect, textInk);
+			markInk = textInk = keyInk = background;
+		}
 		if (info.mark)
 		{
 			UniChar mark = info.mark == checkMark ? 0x2713 : (UniChar) info.mark;
 			CFStringRef text = CFStringCreateWithCharacters(NULL, &mark, 1);
 
-			drawText(ctx, text, 4, mid, ink, 1, false);
+			drawInkText(ctx, text, 4, mid, markInk, 1, false);
 			CFRelease(text);
 		}
-		drawText(ctx, info.title, 14 + info.indent * 12, mid, ink, 1, false);
+		drawInkText(ctx, info.title, 14 + info.indent * 12, mid, textInk, 1, false);
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
 		{
-			drawText(ctx, key, w - (info.submenu ? 30 : 8), mid, ink, 1, true);
+			drawInkText(ctx, key, w - (info.submenu ? 30 : 8), mid, keyInk, 1, true);
 			CFRelease(key);
 		}
 		if (disabled)
-			dimRect(win, itemRect);
+			dimRect(win, itemRect, background.red, background.green, background.blue);
 	}
 }
 
@@ -779,16 +964,23 @@ static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titl
 	CGFloat height = barHeight();
 
 	CGContextClearRect(ctx, CGRectMake(0, 0, width, height));
-	fillGray(ctx, CGRectMake(0, 0, width, height), 1);
+	struct MenuInk background = menuInk(NULL, 0, kMCPartBar, 1);
+
+	fillInk(ctx, CGRectMake(0, 0, width, height), background);
 	fillGray(ctx, CGRectMake(0, height - 1, width, 1), 0);
 	for (ItemCount i = 0; i < count; i++)
 	{
 		bool isSelected = titles[i].menu == selected || (!selected && _HIHilitedMenuID() != 0 && GetMenuID(titles[i].menu) == _HIHilitedMenuID());
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
+		struct MenuInk ink = menuInk(titles[i].menu, 0, kMCPartTitle, 0);
+
 		if (isSelected)
-			fillGray(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), 0);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, isSelected ? 1 : 0, disabled ? 0.5 : 1, false);
+		{
+			fillInk(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), ink);
+			ink = background;
+		}
+		drawInkText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, ink, disabled ? 0.5 : 1, false);
 	}
 }
 
@@ -886,10 +1078,12 @@ static void redrawBar(MenuRef selected)
 // Where the menu bar is shown. The strips are wanted by the policy of AppKit (see the comment at the top of
 // the file), fixed at first use because the frames of the windows depend on it.
 static bool g_stripsPolicy;
+static bool g_stripMainOnly;   // in the main window only, not in each window that can carry one
 
 static void readStripsPolicy(void)
 {
 	g_stripsPolicy = _CGSMenuBarUsesWindows();
+	g_stripMainOnly = g_stripsPolicy && _CGSMenuStripOnMainWindowOnly();
 }
 
 static bool stripsPolicy(void)
@@ -923,6 +1117,19 @@ static ItemCount barMenuCount(void)
 bool _HIMenuStripsWanted(void)
 {
 	return g_barRequested && IsMenuBarVisible() && stripsPolicy() && barMenuCount() > 0;
+}
+
+bool _HIMenuStripsMainWindowOnly(void)
+{
+	return stripsPolicy() && g_stripMainOnly;
+}
+
+bool _HIMenuStripGoesToMainWindow(bool haveWindow, bool madeMain)
+{
+	if (madeMain)
+		_CGSMenuStripWindowMadeMain(&g_stripOwner);
+	_CGSMenuStripSetHasMainWindow(&g_stripOwner, haveWindow);
+	return haveWindow && _CGSMenuStripGoesToOwner(&g_stripOwner);
 }
 
 // Whether another application owns the menu bar. With no owner known (nothing reported to CoreGraphics) it is
@@ -994,8 +1201,12 @@ static void updateBarWindow(void)
 	{
 		if (g_barWindow)
 		{
-			destroyMenuWindow(g_barWindow);
+			// Taken out before it goes: the window system can deliver events (an activation) while the window is
+			// destroyed, and what they do must not find it again
+			struct MenuWindow* bar = g_barWindow;
+
 			g_barWindow = NULL;
+			destroyMenuWindow(bar);
 		}
 		return;
 	}
@@ -1025,16 +1236,32 @@ static void observeBeforeWaiting(CFRunLoopObserverRef observer, CFRunLoopActivit
 
 static void refreshMenuBars(void)
 {
+	// The window system can deliver events while the windows change (Wayland dispatches them when a window is ordered),
+	// and an activation among them asks for the menu bars again: that is done once the change in progress is over
+	static bool refreshing, again;
+
+	if (refreshing)
+	{
+		again = true;
+		return;
+	}
+	refreshing = true;
 	if (!g_observer)
 	{
 		g_observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting, true, 0, observeBeforeWaiting, NULL);
 		CFRunLoopAddObserver(CFRunLoopGetMain(), g_observer, kCFRunLoopCommonModes);
 	}
-	_HIWindowsUpdateStrips();
-	_CGSMenuStripSetCarried(&g_stripOwner, stripsPolicy() && _HIWindowsAnyStripVisible());
-	updateBarWindow();
-	publishBarWindow();
-	redrawBar(NULL);
+	// (a few times at most: what is still asked for after that, the observer before the run loop waits does)
+	for (int pass = 0; pass == 0 || (again && pass < 4); pass++)
+	{
+		again = false;
+		_HIWindowsUpdateStrips();
+		_CGSMenuStripSetCarried(&g_stripOwner, stripsPolicy() && _HIWindowsAnyStripVisible());
+		updateBarWindow();
+		publishBarWindow();
+		redrawBar(NULL);
+	}
+	refreshing = false;
 }
 
 void _HIMenuStripsChanged(void)
@@ -1437,6 +1664,14 @@ static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
 
 // The pointer is over the point (or the keyboard moved to an item): updates the highlight, and
 // opens or closes the submenus
+// MenuChoice(): the menu and item under the pointer, a disabled item too; item 0 in the menu bar and outside the menus
+static void noteChoice(MenuRef menu, MenuItemIndex item)
+{
+#if !__LP64__
+	_HISetMenuChoice(menu ? GetMenuID(menu) : 0, item);
+#endif
+}
+
 static void trackPoint(struct Tracking* tracking, CGPoint point)
 {
 	tracking->pointer = point;
@@ -1444,6 +1679,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 
 	if (title != (ItemCount) -1)
 	{
+		noteChoice(tracking->titles[title].menu, 0);
 		if (tracking->titles[title].menu != tracking->barSelected)
 			openBarMenu(tracking, title);
 		else if (tracking->depth > 0)
@@ -1463,6 +1699,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 			chooseDefined(level, point);
 			if (level->hilited == 0)
 				continue;
+			noteChoice(level->menu, level->hilited);
 			closeLevels(tracking, depth + 1);
 			if (level->hilited != before)
 				_HISendMenuEvent(kEventMenuTargetItem, level->menu, level->hilited, false, false);
@@ -1473,6 +1710,8 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 
 		if (item == 0)
 			continue;
+
+		noteChoice(level->menu, item);
 
 		struct HIMenuItemInfo info;
 
@@ -1498,6 +1737,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 	}
 
 	// Outside every menu: nothing is highlighted in the deepest level
+	noteChoice(tracking->depth > 0 ? tracking->levels[tracking->depth - 1].menu : NULL, 0);
 	if (tracking->depth > 0)
 		setHilite(tracking, tracking->depth - 1, 0);
 }
@@ -1656,6 +1896,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 	}
 
 	_HISendMenuEvent(kEventMenuBeginTracking, tracking->root, 0, false, false);
+	noteChoice(NULL, 0);
 	trackPoint(tracking, start);
 
 	while (!tracking->done)
@@ -1923,6 +2164,11 @@ OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueCo
 
 // Whether a global point is in the menu bar window that lies along the top of the display (no window carries the
 // menu bar as a strip): FindWindow reports it as inMenuBar, as for the bar along the top of the classic screen.
+bool _HIMenuIsBarWindow(CGSWindowID window)
+{
+	return g_barWindow && g_barWindow->window == window;
+}
+
 bool _HIMenuBarWindowAtPoint(Point point)
 {
 	if (!g_barWindow || g_barWindow->screen)
@@ -1944,6 +2190,9 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event)
 		return eventNotHandledErr;
 	GetEventParameter(event, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
 	if (button != kEventMouseButtonPrimary)
+		return eventNotHandledErr;
+	// Another window of the application that covers the menu bar, such as a file panel, gets its own clicks
+	if (_HIEventIsInForeignWindow(event))
 		return eventNotHandledErr;
 
 	CGRect display = mainDisplayBounds();

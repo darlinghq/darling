@@ -15,9 +15,11 @@ struct field {
 
 static const struct field g_display_fields[] = { EMU_X11_DISPLAY_FIELDS(FIELD) };
 static const struct field g_screen_fields[] = { EMU_X11_SCREEN_FIELDS(FIELD) };
+static const struct field g_visual_fields[] = { EMU_X11_VISUAL_FIELDS(FIELD) };
 
 _Static_assert(0 EMU_X11_DISPLAY_FIELDS(IS_PTR) == 1, "the Display table must have exactly one PTR row");
 _Static_assert(0 EMU_X11_SCREEN_FIELDS(IS_PTR) == 1, "the Screen table must have exactly one PTR row");
+_Static_assert(0 EMU_X11_VISUAL_FIELDS(IS_PTR) == 1, "the Visual table must have exactly one PTR row");
 
 static int convert(const struct field* fields, size_t count, size_t guest_size, const void* host, void* guest, uint32_t ptr,
 	int refresh_only)
@@ -86,4 +88,9 @@ int emu_x11_host_screens(const void* host_display, struct emu_x11_host_screens* 
 int emu_x11_screen_to_guest(const void* host, void* guest, uint32_t root_visual32)
 {
 	return convert(g_screen_fields, COUNT(g_screen_fields), EMU_X11_SCREEN_GUEST_SIZE, host, guest, root_visual32, 0);
+}
+
+int emu_x11_visual_to_guest(const void* host, void* guest)
+{
+	return convert(g_visual_fields, COUNT(g_visual_fields), EMU_X11_VISUAL_GUEST_SIZE, host, guest, 0, 0);
 }

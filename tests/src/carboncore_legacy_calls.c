@@ -29,8 +29,8 @@ static ComponentResult entry(ComponentParameters* cp, Handle storage)
 int main(void)
 {
 	// Script Manager
-	CHECK(SetScriptVariable(0, 0, 1) != 0);
-	CHECK(SetScriptManagerVariable(0, 1) != 0);
+	CHECK(SetScriptVariable(0, 0, 1) == 0);
+	CHECK(SetScriptManagerVariable(0, 0x1000) == 0);
 	ScriptCode script = -1;
 	LangCode language = 0;
 	CHECK(GetScriptInfoFromTextEncoding(kTextEncodingMacRoman, &script, &language) == noErr && script == 0);
