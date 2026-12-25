@@ -203,6 +203,7 @@
   "pfw-AVConference": {"dirs": ["src/private-frameworks/AVConference"], "deps": []},
   "pfw-AccessibilitySharedUISupport": {"dirs": ["src/private-frameworks/AccessibilitySharedUISupport"], "deps": []},
   "pfw-AccessibilitySupport": {"dirs": ["src/private-frameworks/AccessibilitySupport"], "deps": []},
+  "pfw-AcousticMaterials": {"dirs": ["src/private-frameworks/AcousticMaterials"], "deps": []},
   "pfw-ActionKit": {"dirs": ["src/private-frameworks/ActionKit"], "deps": []},
   "pfw-ActionKitUI": {"dirs": ["src/private-frameworks/ActionKitUI"], "deps": []},
   "pfw-AdPlatforms": {"dirs": ["src/private-frameworks/AdPlatforms"], "deps": []},
