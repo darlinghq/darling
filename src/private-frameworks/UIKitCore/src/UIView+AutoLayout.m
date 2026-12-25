@@ -564,6 +564,12 @@ void _UIViewApplyConstraintLayout(UIView *view)
 
 - (BOOL)_layoutIsFlipped { return YES; }
 
+- (NSEdgeInsets)_layoutMargins
+{
+	UIEdgeInsets margins = [self layoutMargins];
+	return NSEdgeInsetsMake(margins.top, margins.left, margins.bottom, margins.right);
+}
+
 - (BOOL)_layoutIsRightToLeft
 {
 	static BOOL rtl;
