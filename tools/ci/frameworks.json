@@ -270,6 +270,7 @@
   "pfw-EAP8021X": {"dirs": ["src/private-frameworks/EAP8021X"], "deps": []},
   "pfw-EmbeddedOSSupportHost": {"dirs": ["src/private-frameworks/EmbeddedOSSupportHost"], "deps": []},
   "pfw-Espresso": {"dirs": ["src/private-frameworks/Espresso"], "deps": []},
+  "pfw-ExchangeSyncExpress": {"dirs": ["src/private-frameworks/ExchangeSyncExpress"], "deps": []},
   "pfw-FaceTimeNameUtility": {"dirs": ["src/private-frameworks/FaceTimeNameUtility"], "deps": []},
   "pfw-FaceTimeTouchBarProtocols": {"dirs": ["src/private-frameworks/FaceTimeTouchBarProtocols"], "deps": []},
   "pfw-FeatureFlags": {"dirs": ["src/private-frameworks/FeatureFlags"], "deps": []},
