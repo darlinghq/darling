@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework UniformTypeIdentifiers
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The device types of Apple's HomePod and Apple Vision Pro are declared (as on macOS 26.7.3, where
