@@ -125,6 +125,11 @@ static CGFloat scaleFromName(NSString *path)
 
 UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 
+@interface UIImageView (DarlingSymbolEffects)
+/* In SymbolEffects.swift. */
+- (void)_darlingEndSymbolEffects;
+@end
+
 @implementation UIImageView {
 	UIImage *_image;
 	UIImage *_highlightedImage;
@@ -162,7 +167,14 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 - (void)tintColorDidChange { [super tintColorDidChange]; [self _showImage]; }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous { [super traitCollectionDidChange:previous]; [self _showImage]; }
 - (UIImage *)image { return _image; }
-- (void)setImage:(UIImage *)image { _image = image; [self _showImage]; [self invalidateIntrinsicContentSize]; }
+- (void)setImage:(UIImage *)image
+{
+	_image = image;
+	if (![image isSymbolImage])
+		[self _darlingEndSymbolEffects];
+	[self _showImage];
+	[self invalidateIntrinsicContentSize];
+}
 - (UIImage *)highlightedImage { return _highlightedImage; }
 - (void)setHighlightedImage:(UIImage *)image { _highlightedImage = image; [self _showImage]; }
 - (BOOL)isHighlighted { return _highlighted; }

@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // When image views call the completions of symbol effects, and with what. The expectations hold on macOS 26.7.3 (Mac
-// Catalyst) for a view without a window. Needs a display.
+// Catalyst). There, a view without a window starts most effects only when it is shown, so the tests of those run on
+// Darling only, with what macOS does in a window. Needs a display.
 
 import Foundation
 import Symbols
@@ -40,7 +41,8 @@ MainActor.assumeIsolated {
     }
 
     for image in [picture, nil] {
-        check(calls(image) { $0.addSymbolEffect(.bounce, completion: $1("bounce")) } == ["bounce false BounceSymbolEffect"], "no symbol")
+        check(calls(image) { $0.addSymbolEffect(.bounce, completion: $1("bounce")) }
+            == ["bounce false BounceSymbolEffect"], "no symbol")
     }
     check(calls(symbol) { $0.addSymbolEffect(.disappear, animated: false, completion: $1("disappear")) }
         == ["disappear true DisappearSymbolEffect"], "disappear")
@@ -55,6 +57,39 @@ MainActor.assumeIsolated {
         $0.addSymbolEffect(.pulse, completion: $1("first"))
         $0.addSymbolEffect(.pulse, completion: $1("second"))
     } == ["first false PulseSymbolEffect"], "replaced at once")
+
+    guard UIImageView.instancesRespond(to: NSSelectorFromString("_darlingEndSymbolEffects")) else { return }
+    func later() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+    check(calls(symbol) { $0.addSymbolEffect(.bounce, completion: $1("bounce")) } == ["bounce true BounceSymbolEffect"], "bounce")
+    check(calls(symbol) { $0.addSymbolEffect(.appear, completion: $1("appear")) }
+        == ["appear false AppearSymbolEffect"], "visible")
+    check(calls(symbol) {
+        $0.addSymbolEffect(.disappear)
+        $0.addSymbolEffect(.appear, completion: $1("appear"))
+    } == ["appear true AppearSymbolEffect"], "hidden, then shown")
+    // The effects of a view that ran for a while.
+    func running(_ end: (UIImageView) -> Void) -> [String] {
+        let view = UIImageView(image: symbol)
+        var seen: [String] = []
+        for name in ["first", "second"] {
+            let completion: UISymbolEffectCompletion = { context in
+                MainActor.assumeIsolated { seen.append("\(name) \(context.isFinished)") }
+            }
+            if name == "first" { view.addSymbolEffect(.pulse, completion: completion) }
+            else { view.addSymbolEffect(.bounce, options: .repeating, completion: completion) }
+        }
+        later()
+        check(seen.isEmpty, "still running")
+        end(view)
+        later()
+        return seen
+    }
+    check(running { $0.removeSymbolEffect(ofType: .pulse) } == ["first true"], "removed later")
+    check(running { $0.removeSymbolEffect(ofType: .pulse, animated: false) } == ["first false"], "removed later, not animated")
+    check(running { $0.removeAllSymbolEffects() } == ["first true", "second true"], "all removed later")
+    check(running { $0.addSymbolEffect(.pulse) } == ["first true"], "replaced later")
+    check(running { $0.image = picture } == ["first false", "second false"], "no symbol any more")
+    check(running { $0.setSymbolImage(symbol, contentTransition: .replace) } == [], "another symbol")
 }
 
 print(failures == 0 ? "PASS" : "\(failures) checks failed")
