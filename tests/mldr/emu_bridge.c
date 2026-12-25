@@ -11,6 +11,7 @@
 #include <setjmp.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2239,6 +2240,69 @@ static void test_proc_address_lookup(void)
 		"a looked-up function keeps the callback rules of its name");
 }
 
+// VkDebugUtilsMessengerCreateInfoEXT, as Vulkan declares it.
+struct fake_debug_messenger_info {
+	uint32_t type_id;
+	uint64_t next;
+	uint32_t flags, severity, message_type;
+	uint64_t callback, user_data;
+};
+_Static_assert(offsetof(struct fake_debug_messenger_info, callback) == 4 * sizeof(uint64_t) &&
+	sizeof(struct fake_debug_messenger_info) == 6 * sizeof(uint64_t), "the Vulkan layout");
+
+static uint64_t g_vk_instance = 0;
+static uint64_t g_vk_info_ptr = 0;
+static struct fake_debug_messenger_info g_vk_info;
+// The layer copies the callback during the call and calls it as callback(severity, types, data, user_data).
+static uint64_t host_vkCreateDebugUtilsMessengerEXT(uint64_t instance, uint64_t info, uint64_t allocator, uint64_t messenger)
+{
+	(void)instance;
+	(void)allocator;
+	(void)messenger;
+	g_vk_info_ptr = info;
+	g_vk_info = *(const struct fake_debug_messenger_info*)(uintptr_t)info;
+	if (is_fake_guest_fn(g_vk_info.callback))
+		return GOT_GUEST_FN;
+	return ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t))(uintptr_t)g_vk_info.callback)(0x10, 2, 3, g_vk_info.user_data);
+}
+
+static void* host_vkGetInstanceProcAddr(uint64_t instance, const char* name)
+{
+	g_vk_instance = instance;
+	if (strcmp(name, "vkCreateDebugUtilsMessengerEXT") == 0)
+		return (void*)host_vkCreateDebugUtilsMessengerEXT;
+	return NULL;
+}
+
+// vkGetInstanceProcAddr names the function in its second argument.
+static void test_vulkan_proc_address_lookup(void)
+{
+	void* lookup = emu_dlsym_wrap_if_func((void*)host_vkGetInstanceProcAddr, "vkGetInstanceProcAddr");
+	static const char instance[] = "not a function name";
+	uint64_t create = call_stub(lookup, (uint64_t)(uintptr_t)instance,
+		(uint64_t)(uintptr_t)"vkCreateDebugUtilsMessengerEXT", 0, 0);
+	bool is_stub = create != 0 && create != (uint64_t)(uintptr_t)host_vkCreateDebugUtilsMessengerEXT &&
+		stub_syscall_nr((void*)(uintptr_t)create) ==
+		stub_syscall_nr(emu_dlsym_wrap_if_func((void*)host_vkCreateDebugUtilsMessengerEXT, "x"));
+	check(is_stub, "vkGetInstanceProcAddr gives the guest the stub of the host function");
+	check(g_vk_instance == (uint64_t)(uintptr_t)instance, "the instance reaches vkGetInstanceProcAddr unchanged");
+	check(call_stub(lookup, 0, (uint64_t)(uintptr_t)"vkNoSuchFunction", 0, 0) == 0, "a failed Vulkan lookup stays NULL");
+	if (!is_stub)
+		return;
+
+	struct fake_debug_messenger_info guest = {1000128004, 0x7f00040000, 5, 0x1100, 7, 0x5500000, 0x7f00041000};
+	last_cb_args_fn = 0;
+	uint64_t ret = call_stub((void*)(uintptr_t)create, (uint64_t)(uintptr_t)instance, (uint64_t)(uintptr_t)&guest, 0, 0);
+	check(g_vk_info_ptr != (uint64_t)(uintptr_t)&guest && g_vk_info.callback != guest.callback &&
+	      g_vk_info.type_id == guest.type_id && g_vk_info.next == guest.next && g_vk_info.flags == guest.flags &&
+	      g_vk_info.severity == guest.severity && g_vk_info.message_type == guest.message_type &&
+	      g_vk_info.user_data == guest.user_data,
+		"a looked-up vkCreateDebugUtilsMessengerEXT gets a copy of the guest's create info");
+	check(ret == 0x88 && last_cb_args_fn == 0x5500000 && last_cb_args[0] == 0x10 && last_cb_args[1] == 2 &&
+	      last_cb_args[2] == 3 && last_cb_args[3] == 0x7f00041000, "the debug callback runs the guest function");
+	check(guest.callback == 0x5500000, "the guest's create info is left alone");
+}
+
 // libjpeg fakes. An error manager starts with five methods; a libjpeg object starts with jpeg_common_fields,
 // then its source or destination manager.
 struct fake_jpeg_error_mgr {
@@ -3417,6 +3481,7 @@ int main(void)
 	test_more_host_callbacks();
 	test_callback_struct();
 	test_proc_address_lookup();
+	test_vulkan_proc_address_lookup();
 	test_jpeg_error_manager();
 	test_jpeg_managers();
 	test_jpeg_marker_processor();
