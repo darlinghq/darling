@@ -87,6 +87,8 @@ darling_ppc_executable(LaunchCFMApp
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
 		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
+	# an argument of the wrong structure type is an error here; the options of the other ppc slices let it pass without a word
+	COMPILE_OPTIONS -Werror=incompatible-pointer-types
 	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
 	LINK_OPTIONS -pie
 	START_FILE crt1.10.5
