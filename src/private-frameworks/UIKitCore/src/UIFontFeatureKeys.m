@@ -20,5 +20,5 @@
 #import <Foundation/Foundation.h>
 
 // The font feature keys that UIKit's Swift interface refers to by these names.
-NSString * const _UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI = @"CTFeatureTypeIdentifier";
-NSString * const _UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI = @"CTFeatureSelectorIdentifier";
+NSString * const UIFontFeatureTypeIdentifierKey_ForNewSwiftAPI = @"CTFeatureTypeIdentifier";
+NSString * const UIFontFeatureSelectorIdentifierKey_ForNewSwiftAPI = @"CTFeatureSelectorIdentifier";

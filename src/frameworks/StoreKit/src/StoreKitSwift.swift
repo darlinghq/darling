@@ -75,7 +75,7 @@ indirect enum BackingValue: Equatable, Hashable, Sendable {
     case `nil`
 
     @usableFromInline
-    subscript(key key: String) -> BackingValue {
+    subscript(key: String) -> BackingValue {
         if case .dictionary(let entries) = self, let value = entries[key] {
             return value
         }
@@ -86,7 +86,7 @@ indirect enum BackingValue: Equatable, Hashable, Sendable {
     func value<T>(atKeyPath keyPath: String..., sentinel: @autoclosure () -> T, transform: (BackingValue) -> T?) -> T {
         var value = self
         for key in keyPath {
-            value = value[key: key]
+            value = value[key]
         }
         return transform(value) ?? sentinel()
     }
