@@ -265,6 +265,12 @@ void _IOSurfaceSetGPUCallbacks(const _IOSurfaceGPUCallbacks *callbacks);
 bool _IOSurfaceGetDMABuf(IOSurfaceRef surface, size_t planeIndex, _IOSurfaceDMABuf *buffer);
 void _IOSurfaceGPUDidWrite(IOSurfaceRef surface);
 void _IOSurfaceGPUDidWriteMemory(IOSurfaceRef surface);
+// A number that changes when a write to the surface's memory ends: at the
+// unlock of a CPU write, and when GPU rendering has reached the memory, in
+// any process. (The seed changes when the lock for writing is taken.) A GPU
+// API that keeps a copy of the memory reads it before it copies, and copies
+// again once it has changed.
+uint64_t _IOSurfaceGetMemoryVersion(IOSurfaceRef surface);
 // Whether a process other than this one holds the surface and may read its
 // memory, as the IOSurface service counts them (also true while the count is
 // not known), or the surface is global (kIOSurfaceIsGlobal), so that another
