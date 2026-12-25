@@ -52,5 +52,5 @@ void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer,
 		}
 	}
 
-	darling_pw_stream_queue(m_stream, cookie, used);
+	queueBuffer(buffer, cookie, used);
 }

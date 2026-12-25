@@ -111,6 +111,8 @@ struct darling_pw_stream_config
 	/* Allow HDR-capable formats such as P010 when the runtime supports them.
 	 * The default is SDR-only to preserve existing consumers. */
 	int allow_hdr;
+	/* Audio: the samples are big-endian (32-bit PowerPC code). */
+	int big_endian;
 };
 
 struct darling_pw_stream_events
@@ -235,6 +237,23 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie);
 /* used_bytes is bytes for video and frames multiplied by bytes-per-frame for audio. */
 int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size_t used_bytes);
+
+/* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
+ * host library bridge: the same as dequeue and queue, but the data is copied. These must be
+ * called with the stream lock held, and only one buffer is lent at a time. */
+struct darling_pw_lent_buffer
+{
+	uint32_t capacity;
+	uint32_t filled;
+	uint32_t requested_frames;
+};
+
+/* 1 when a buffer was lent, 0 when there is none, or a negative errno. */
+int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_lent_buffer* out);
+/* Copies the start of the lent buffer (capture). */
+int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, uint32_t bytes);
+/* Copies data into the lent buffer (playback; bytes is 0 for capture) and queues it. */
+int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* data, uint32_t bytes);
 
 int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_pw_time* out);
 int darling_pw_stream_get_format(struct darling_pw_stream* stream, struct darling_pw_format* out);

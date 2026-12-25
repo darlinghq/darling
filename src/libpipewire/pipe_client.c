@@ -101,6 +101,10 @@ struct darling_pw_stream
 
 	pthread_mutex_t format_mutex;
 	struct darling_pw_format format;
+	/* The buffer lent by darling_pw_stream_lend(). */
+	void* lent;
+	void* lent_data;
+	size_t lent_capacity;
 };
 
 struct connection_probe
@@ -870,7 +874,7 @@ static const struct spa_pod* build_audio_param(struct spa_pod_builder* builder,
 	uint32_t positions[2];
 
 	memset(&info, 0, sizeof(info));
-	info.format = SPA_AUDIO_FORMAT_F32;
+	info.format = config->big_endian ? SPA_AUDIO_FORMAT_F32_BE : SPA_AUDIO_FORMAT_F32_LE;
 	info.rate = config->rate ? config->rate : 44100;
 	info.channels = config->channels ? config->channels : 2;
 	if (info.channels == 1)
@@ -1460,6 +1464,47 @@ int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size
 		buffer->size = 0;
 	}
 	return pw_stream_queue_buffer(stream->stream, buffer);
+}
+
+int darling_pw_stream_lend(struct darling_pw_stream* stream, struct darling_pw_lent_buffer* out)
+{
+	struct darling_pw_buffer buffer;
+	void* cookie = NULL;
+	int result;
+
+	if (!stream || !out || stream->lent)
+		return -EINVAL;
+	result = darling_pw_stream_dequeue(stream, &buffer, &cookie);
+	if (result <= 0)
+		return result;
+	stream->lent = cookie;
+	stream->lent_data = buffer.data;
+	stream->lent_capacity = buffer.capacity;
+	out->capacity = buffer.capacity > UINT32_MAX ? UINT32_MAX : (uint32_t) buffer.capacity;
+	out->filled = buffer.filled > out->capacity ? out->capacity : (uint32_t) buffer.filled;
+	out->requested_frames = buffer.requested_frames;
+	return 1;
+}
+
+int darling_pw_stream_lent_read(struct darling_pw_stream* stream, void* data, uint32_t bytes)
+{
+	if (!stream || !stream->lent || !data || bytes > stream->lent_capacity)
+		return -EINVAL;
+	memcpy(data, stream->lent_data, bytes);
+	return 0;
+}
+
+int darling_pw_stream_lent_queue(struct darling_pw_stream* stream, const void* data, uint32_t bytes)
+{
+	void* cookie;
+
+	if (!stream || !stream->lent || (bytes && !data) || bytes > stream->lent_capacity)
+		return -EINVAL;
+	if (bytes && !stream->config.capture)
+		memcpy(stream->lent_data, data, bytes);
+	cookie = stream->lent;
+	stream->lent = NULL;
+	return darling_pw_stream_queue(stream, cookie, bytes);
 }
 
 int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_pw_time* out)
