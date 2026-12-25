@@ -214,6 +214,7 @@ add_framework(UIKitCore
         src/UITextInteraction.m
         src/UIFindInteraction.m
         src/UITextExtras.m
+        src/UITextFormattingConfiguration.m
         src/UIDocumentAdditions.m
         src/UIDocumentMenuViewController.m
         src/UIDocumentLaunch.m
