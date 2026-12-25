@@ -207,7 +207,25 @@ static CMTime timeInState(struct timebaseState state)
 }
 
 static Float64 hostSeconds(void);
-static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped);
+static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped, Float64 oldEffectiveRate);
+
+// CFNotificationCenter and NSNotificationCenter are not bridged in Darling, so post to both, as
+// __MDQueryPostNotification in CoreServices/src/Metadata/MDQuery.c does.
+static void postNotification(CFTypeRef object, CFStringRef name)
+{
+	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), name, object, NULL, true);
+
+	void *(*getClass)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+	void *(*lookup)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+	void *msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
+	if (!getClass || !lookup || !msgSend)
+		return;
+	void *center = getClass("NSNotificationCenter");
+	if (!center)
+		return;
+	center = ((void *(*)(void *, void *))msgSend)(center, lookup("defaultCenter"));
+	((void (*)(void *, void *, CFStringRef, const void *, void *))msgSend)(center, lookup("postNotificationName:object:userInfo:"), name, object, NULL);
+}
 
 #pragma mark - Creating timebases
 
@@ -374,13 +392,14 @@ OSStatus CMTimebaseGetTimeAndRate(CMTimebaseRef timebase, CMTime *timeOut, Float
    (black-box observation on 26.7.3 and 10.14.4, tests/src/coremedia_timebase.c). */
 static OSStatus setAnchorAndUnlock(struct OpaqueCMTimebase *timebase, const Float64 *rate, CMTime time, CMTime masterTime, Float64 changeStart)
 {
+	Float64 oldEffectiveRate = CMTimebaseGetEffectiveRate(timebase);
 	pthread_mutex_lock(&timebase->lock);
 	timebase->anchorTime = time;
 	timebase->anchorMasterTime = masterTime;
 	if (rate != NULL)
 		timebase->rate = *rate;
 	pthread_mutex_unlock(&timebase->lock);
-	timebaseChangedAndUnlock(timebase, changeStart, true);
+	timebaseChangedAndUnlock(timebase, changeStart, true, oldEffectiveRate);
 	return noErr;
 }
 
@@ -480,6 +499,7 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 		pthread_mutex_unlock(&timersLock);
 		return status;
 	}
+	Float64 oldEffectiveRate = CMTimebaseGetEffectiveRate(object);
 	pthread_mutex_lock(&object->lock);
 	CMTime time = object->rate == 0.0 ? object->anchorTime
 		: timeAtMasterTime(object->anchorTime, object->anchorMasterTime, object->rate, now);
@@ -487,31 +507,13 @@ OSStatus CMTimebaseSetRate(CMTimebaseRef timebase, Float64 rate)
 	object->anchorMasterTime = now;
 	object->rate = rate;
 	pthread_mutex_unlock(&object->lock);
-	timebaseChangedAndUnlock(object, changeStart, false);
+	timebaseChangedAndUnlock(object, changeStart, false, oldEffectiveRate);
 	return noErr;
 }
 
 #pragma mark - Changing the master
 
 static CMTime timeAtRootTime(CFTypeRef object, CMTime rootTime);
-
-// CFNotificationCenter and NSNotificationCenter are not bridged in Darling, so post to both, as
-// __MDQueryPostNotification in CoreServices/src/Metadata/MDQuery.c does.
-static void postNotification(CFTypeRef object, CFStringRef name)
-{
-	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), name, object, NULL, true);
-
-	void *(*getClass)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
-	void *(*lookup)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
-	void *msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
-	if (!getClass || !lookup || !msgSend)
-		return;
-	void *center = getClass("NSNotificationCenter");
-	if (!center)
-		return;
-	center = ((void *(*)(void *, void *))msgSend)(center, lookup("defaultCenter"));
-	((void (*)(void *, void *, CFStringRef, const void *, void *))msgSend)(center, lookup("postNotificationName:object:userInfo:"), name, object, NULL);
-}
 
 /* The time and the rate of the timebase stay as they are: it is anchored again, at its current time and at the time
    the new master reads at that same instant. GUESS: the documentation gives no error results; a cycle and a master
@@ -542,6 +544,7 @@ static OSStatus setMaster(CMTimebaseRef timebase, CFTypeRef master, Boolean mast
 	CMTime rootTime = CMClockGetTime(CMClockGetHostTimeClock());
 	CMTime time = timeAtRootTime(object, rootTime);
 	CMTime masterTime = timeAtRootTime(master, rootTime);
+	Float64 oldEffectiveRate = CMTimebaseGetEffectiveRate(object);
 	if (asTimebase(old) != NULL)
 		unlinkChild(object);
 	pthread_mutex_lock(&object->lock);
@@ -554,7 +557,7 @@ static OSStatus setMaster(CMTimebaseRef timebase, CFTypeRef master, Boolean mast
 		object->nextSibling = parent->children;
 		parent->children = object;
 	}
-	timebaseChangedAndUnlock(object, changeStart, false);
+	timebaseChangedAndUnlock(object, changeStart, false, oldEffectiveRate);
 	/* Outside the locks: releasing the last reference to a timebase takes timersLock. */
 	CFRelease(old);
 	postNotification(timebase, kCMTimebaseNotification_SourceDidChange);
@@ -682,13 +685,18 @@ static void moveTimers(struct OpaqueCMTimebase *timebase, Float64 changeStart, B
 		moveTimers(child, changeStart, jumped, removed);
 }
 
-static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped)
+/* GAP: the timebases derived from this one change their effective rate too and are not notified: they are not
+   retained by their master, and one being finalized cannot be retained to post after the unlock. */
+static void timebaseChangedAndUnlock(struct OpaqueCMTimebase *timebase, Float64 changeStart, Boolean jumped, Float64 oldEffectiveRate)
 {
+	Float64 rate = CMTimebaseGetEffectiveRate(timebase);
 	struct managedTimer *removed = NULL;
 
 	moveTimers(timebase, changeStart, jumped, &removed);
 	pthread_mutex_unlock(&timersLock);
 	releaseTimers(removed);
+	if (rate != oldEffectiveRate && !(isnan(rate) && isnan(oldEffectiveRate)))
+		postNotification(timebase, kCMTimebaseNotification_EffectiveRateChanged);
 }
 
 /* The link to the entry of a timer or source in the list of its timebase, or to the end of the list. The caller
