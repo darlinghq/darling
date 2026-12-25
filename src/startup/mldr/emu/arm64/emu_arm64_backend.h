@@ -15,7 +15,8 @@ extern "C" {
 #endif
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
-#define DARLING_EMU_ARM64_ABI_VERSION 11
+// 12: translations return through the host's stack; saved ones have another format.
+#define DARLING_EMU_ARM64_ABI_VERSION 12
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;

@@ -373,7 +373,8 @@ which writes one file per library into the root under
 are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
-library paths relative to the root. Configure with
+library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
+share the libraries, each with its own part of the area. Configure with
 `-DDARLING_ARM64_AOT_INSTALL=OFF` to skip the step.
 
 `darling-aot` runs nothing. It takes each library's entry points from the

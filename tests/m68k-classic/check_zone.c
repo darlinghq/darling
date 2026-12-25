@@ -15,12 +15,111 @@ static struct classic_zone z;
 static uint8_t *at(uint32_t guest) { return arena + (guest - BASE); }
 static uint32_t master_word(uint32_t h) { return classic_get32(at(h)); }
 
-static void fresh(void)
+static void fresh_mode(uint32_t addr_mask)
 {
 	classic_zone_free(&z);
 	memset(arena, 0, sizeof arena);
-	env = (struct classic_glue_env){ .base = arena - BASE, .lowmem = 0, .addr_mask = 0x00FFFFFFu };  /* 24-bit addressing */
+	env = (struct classic_glue_env){ .base = arena - BASE, .lowmem = 0, .addr_mask = addr_mask };
 	CHECK("the zone initialises", classic_zone_init(&z, &env, BASE, sizeof arena, ZSIZE));
+}
+
+static void fresh(void) { fresh_mode(0x00FFFFFFu); }  /* 24-bit addressing */
+
+#define HEAD 8u  /* the block header of a 24-bit zone; 12 bytes in a 32-bit one (Inside Macintosh: Memory, "Block Headers") */
+
+/* Walks the zone by its block headers, as the Memory Manager of the book does: physical size to physical size, from the first block to the
+   end of the zone. 1 if the headers lead exactly there and every block's type, size correction and last long word are those of the book. */
+static int walk(void)
+{
+	const int wide = env.addr_mask == 0;
+	const uint32_t head = wide ? 12 : 8, record = z.record != 0 ? z.record : z.base, end = z.base + z.size;
+	uint32_t p = z.base;
+	size_t n = 0;
+
+	while (p < end) {
+		const uint8_t *h = at(p);
+		uint32_t physical = wide ? classic_get32(h + 4) : classic_get32(h) & 0x00FFFFFFu, last = classic_get32(h + head - 4);
+		uint32_t correction = wide ? h[3] : h[0] & 0x0Fu, contents = p + head;
+		unsigned type = h[0] >> 6;
+
+		if (physical < 12 || (physical & 3u) != 0 || physical > end - p || n >= z.count || (wide && (h[0] & 0x3Fu) != 0))
+			return 0;
+		if (type == 1 && (last != record || classic_zone_ptr_size(&z, contents) != (int32_t)(physical - head - correction)))
+			return 0;
+		if (type == 2 && (classic_zone_deref(&z, record + last) != contents || classic_zone_recover_handle(&z, contents) != record + last
+			|| classic_zone_handle_size(&z, record + last) != (int32_t)(physical - head - correction)
+			|| (wide && h[1] != classic_zone_get_state(&z, record + last))))
+			return 0;
+		if (type == 3)
+			return 0;
+		p += physical;
+		n++;
+	}
+	return p == end && n == z.count;
+}
+
+/* Many calls on blocks of many sizes: after each one the headers lead through the zone, and no block lost its bytes */
+static int churn(uint32_t addr_mask)
+{
+	enum { N = 40 };
+	uint32_t block[N] = { 0 }, rnd = 12345;
+	uint8_t handle[N] = { 0 }, mark[N] = { 0 };
+	int32_t size[N] = { 0 };
+	int step, bad = 0;
+
+	fresh_mode(addr_mask);
+	classic_zone_set_record(&z, classic_zone_new_ptr(&z, 64, 1));
+	for (step = 0; step < 20000 && !bad; step++) {
+		unsigned i, op;
+		int32_t want, k;
+
+		rnd = rnd * 1103515245u + 12345u;
+		i = (rnd >> 16) % N;
+		op = (rnd >> 8) % 10;
+		want = (int32_t)((rnd >> 20) % 700);
+		if (block[i] == 0) {
+			handle[i] = (uint8_t)((rnd >> 12) & 1);
+			block[i] = !handle[i] ? (op == 0 ? classic_zone_new_ptr_high(&z, want) : classic_zone_new_ptr(&z, want, 0))
+				: op == 0 ? classic_zone_new_pinned_handle(&z, want) : classic_zone_new_handle(&z, want, 0);
+			size[i] = want;
+		} else if (op < 3) {
+			if (handle[i])
+				classic_zone_dispose_handle(&z, block[i]);
+			else
+				classic_zone_dispose_ptr(&z, block[i]);
+			block[i] = 0;
+		} else if (op < 6) {
+			if (handle[i])
+				classic_zone_set_handle_size(&z, block[i], want);
+			else
+				classic_zone_set_ptr_size(&z, block[i], want);
+			if (z.err == 0)
+				size[i] = want;
+		} else if (handle[i]) {
+			if (op == 6)
+				classic_zone_set_flags(&z, block[i], CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+			else if (op < 9)
+				classic_zone_set_flags(&z, block[i], CLASSIC_FLAG_LOCKED, 0);
+			else
+				classic_zone_move_hhi(&z, block[i]);
+		} else if (op == 9) {
+			classic_zone_compact(&z, ZSIZE);
+		}
+		if (block[i] != 0) {
+			mark[i] = (uint8_t)(step | 1);
+			memset(at(handle[i] ? classic_zone_deref(&z, block[i]) : block[i]), mark[i], (size_t)size[i]);
+		}
+		bad = !walk();
+		for (i = 0; i < N && !bad; i++) {
+			const uint8_t *p = block[i] != 0 ? at(handle[i] ? classic_zone_deref(&z, block[i]) : block[i]) : NULL;
+
+			for (k = 0; p != NULL && k < size[i]; k++)
+				bad |= p[k] != mark[i];
+		}
+	}
+	if (bad)
+		printf("step %d\n", step);
+	return !bad;
 }
 
 int main(void)
@@ -32,7 +131,7 @@ int main(void)
 	fresh();
 	CHECK("a zone in a region smaller than itself is refused", !classic_zone_init(&z, &env, BASE, 0x1000, 0x2000));
 	fresh();
-	CHECK("a whole zone is free at the start", classic_zone_free_mem(&z) == (int32_t)ZSIZE);
+	CHECK("a whole zone is free at the start", classic_zone_free_mem(&z) == (int32_t)(ZSIZE - HEAD));
 
 	/* blocks and sizes */
 	p1 = classic_zone_new_ptr(&z, 100, 1);
@@ -260,7 +359,7 @@ int main(void)
 
 	/* SetApplLimit: the zone's end moves within the reserve */
 	fresh();
-	CHECK("the zone grows into its reserve", classic_zone_resize(&z, 0x8000) && classic_zone_free_mem(&z) == 0x8000);
+	CHECK("the zone grows into its reserve", classic_zone_resize(&z, 0x8000) && classic_zone_free_mem(&z) == 0x8000 - (int32_t)HEAD);
 	CHECK("the zone cannot grow past its reserve", !classic_zone_resize(&z, 0x20000) && z.err == CLASSIC_ERR_MEMFULL);
 	h1 = classic_zone_new_handle(&z, 0x7000, 0);
 	CHECK("the zone cannot shrink below what is in use", !classic_zone_resize(&z, 0x2000));
@@ -270,8 +369,7 @@ int main(void)
 
 	/* a zone of 32-bit addressing (a 32-bit application's heap below 2 GiB): the high byte of a master pointer is address, so the pointers
 	   carry no flag bytes and a byte the program stores there is not read as flags */
-	fresh();
-	env.addr_mask = 0;
+	fresh_mode(0);
 	h1 = classic_zone_new_handle(&z, 100, 0);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	classic_zone_publish(&z);
@@ -302,12 +400,13 @@ int main(void)
 	classic_zone_free(&z);
 
 	/* MaxBlock and PurgeSpace: neither changes the zone. Layout: ptr A (1000), handle B (2000, purgeable), ptr C (500), handle D (3000, purgeable
-	   and locked), ptr E (700), ptr F that leaves a free tail of 400. Block sizes are multiples of 4 and the zone adds no headers. */
+	   and locked), ptr E (700), ptr F that leaves a free tail of 400. Block sizes are multiples of 4, and a
+	   block that is freed next to another gives its header to the free space too. */
 	fresh();
 	{
 		uint32_t a = classic_zone_new_ptr(&z, 1000, 0), b = classic_zone_new_handle(&z, 2000, 0), c = classic_zone_new_ptr(&z, 500, 0);
 		uint32_t d = classic_zone_new_handle(&z, 3000, 0), e = classic_zone_new_ptr(&z, 700, 0);
-		uint32_t f = classic_zone_new_ptr(&z, classic_zone_max_block(&z) - 400, 0);  // the master pointers' own block is in the zone too
+		uint32_t f = classic_zone_new_ptr(&z, classic_zone_max_block(&z) - 400 - (int32_t)HEAD, 0);  // the master pointers' own block is in the zone too
 		int32_t total = -1, contig = -1, free_before;
 
 		CHECK("the layout was built", a && b && c && d && e && f);
@@ -316,17 +415,18 @@ int main(void)
 		classic_zone_set_flags(&z, d, CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_LOCKED);
 		free_before = classic_zone_free_mem(&z);
 		classic_zone_purge_space(&z, &total, &contig);
-		CHECK("PurgeSpace total adds the purgeable unlocked block B to the free space (D is locked)", total == 400 + 2000 && z.err == 0);
+		CHECK("PurgeSpace total adds the purgeable unlocked block B to the free space (D is locked)", total == 400 + 2000 + (int32_t)HEAD && z.err == 0);
 		CHECK("PurgeSpace contig is the largest run: B alone, between the pointers A and C", contig == 2000);
 		CHECK("PurgeSpace purges and moves nothing", classic_zone_free_mem(&z) == free_before && classic_zone_deref(&z, b) != 0
 			&& classic_zone_max_block(&z) == 400);
 		classic_zone_dispose_ptr(&z, c);
 		classic_zone_purge_space(&z, &total, &contig);
-		CHECK("freeing C joins B and C into one run of 2500", total == 400 + 2000 + 500 && contig == 2500);
+		CHECK("freeing C joins B and C into one run of 2500", total == 400 + 2000 + 500 + 2 * (int32_t)HEAD && contig == 2500 + (int32_t)HEAD);
 		CHECK("MaxBlock looks at free blocks only: C's hole is now the largest", classic_zone_max_block(&z) == 500);
 		classic_zone_set_flags(&z, d, CLASSIC_FLAG_LOCKED, 0);
 		classic_zone_purge_space(&z, &total, &contig);
-		CHECK("unlocking D makes it purgeable space too: the run B, C, D is 5500", total == 400 + 2000 + 500 + 3000 && contig == 5500);
+		CHECK("unlocking D makes it purgeable space too: the run B, C, D is 5500", total == 400 + 2000 + 500 + 3000 + 3 * (int32_t)HEAD
+			&& contig == 5500 + 2 * (int32_t)HEAD);
 		classic_zone_free(&z);
 	}
 
@@ -344,18 +444,18 @@ int main(void)
 		CHECK("MoveHHi puts the block at the top of the zone", z.err == 0 && classic_zone_deref(&z, a) == top - 100
 			&& at(top - 100)[0] == 0xAA && at(top - 1)[0] == 0xAA && master_word(a) == top - 100);
 		CHECK("the unlocked blocks it passed slid down in their order, with their bytes", classic_zone_deref(&z, b) == a_at
-			&& at(a_at)[199] == 0xBB && classic_zone_deref(&z, c) == a_at + 200 && at(a_at + 200)[299] == 0xCC);
-		CHECK("the free space is one block under it", classic_zone_max_block(&z) == (int32_t)(top - 100 - (a_at + 500)));
+			&& at(a_at)[199] == 0xBB && classic_zone_deref(&z, c) == a_at + 200 + HEAD && at(a_at + 200 + HEAD)[299] == 0xCC);
+		CHECK("the free space is one block under it", classic_zone_max_block(&z) == (int32_t)(top - 100 - HEAD - (a_at + 500 + 2 * HEAD)));
 		classic_zone_move_hhi(&z, a);
 		CHECK("a block already at the top stays", z.err == 0 && classic_zone_deref(&z, a) == top - 100);
 		classic_zone_set_state(&z, c, CLASSIC_FLAG_LOCKED);
 		classic_zone_move_hhi(&z, c);
-		CHECK("a locked block is memLockedErr and stays", z.err == CLASSIC_ERR_MEMLOCKED && classic_zone_deref(&z, c) == a_at + 200);
+		CHECK("a locked block is memLockedErr and stays", z.err == CLASSIC_ERR_MEMLOCKED && classic_zone_deref(&z, c) == a_at + 200 + HEAD);
 		classic_zone_set_state(&z, c, 0);
 		classic_zone_set_state(&z, a, CLASSIC_FLAG_LOCKED);
 		classic_zone_move_hhi(&z, b);
-		CHECK("a locked block above stops it: the block goes just under it", z.err == 0 && classic_zone_deref(&z, b) == top - 100 - 200
-			&& at(top - 300)[0] == 0xBB && classic_zone_deref(&z, c) == a_at && at(a_at)[0] == 0xCC);
+		CHECK("a locked block above stops it: the block goes just under it", z.err == 0 && classic_zone_deref(&z, b) == top - 100 - HEAD - 200
+			&& at(top - 300 - HEAD)[0] == 0xBB && classic_zone_deref(&z, c) == a_at && at(a_at)[0] == 0xCC);
 		classic_zone_empty_handle(&z, c);
 		classic_zone_move_hhi(&z, c);
 		CHECK("an empty handle is nilHandleErr", z.err == CLASSIC_ERR_NILHANDLE);
@@ -367,7 +467,7 @@ int main(void)
 		uint32_t a_at = classic_zone_deref(&z, a);
 
 		classic_zone_move_hhi(&z, a);
-		CHECK("a nonrelocatable block above stops it", z.err == 0 && classic_zone_deref(&z, a) == a_at && p == a_at + 100 && b != 0);
+		CHECK("a nonrelocatable block above stops it", z.err == 0 && classic_zone_deref(&z, a) == a_at && p == a_at + 100 + HEAD && b != 0);
 	}
 	/* a pointer under a segment that the segment loader locked: grows when the segment was moved high before it was locked (Inside
 	   Macintosh: Processes, Segment Manager, "Loading Code Segments") and cannot grow when it was locked where it was loaded */
@@ -395,14 +495,46 @@ int main(void)
 		uint32_t top = BASE + ZSIZE;
 
 		CHECK("a pinned handle is at the top of the zone", z.err == 0 && classic_zone_deref(&z, r) == top - 64 && at(top - 64)[0] == 0);
-		CHECK("a high pointer is just under it", q == top - 64 - 32 && at(q)[31] == 0);
+		CHECK("a high pointer is just under it", q == top - 64 - HEAD - 32 && at(q)[31] == 0);
 		classic_zone_set_ptr_size(&z, p, 10000);
 		CHECK("the program's pointer grows into the room above it", z.err == 0 && classic_zone_ptr_size(&z, p) == 10000);
 		classic_zone_new_handle(&z, 100, 0);  /* a block right above the pointer: the pinned handle cannot grow in place */
 		classic_zone_set_handle_size(&z, r, 400);
 		CHECK("a pinned handle that cannot grow in place goes to the top of the free space",
-			z.err == 0 && classic_zone_deref(&z, r) == top - 64 - 32 - 400 && classic_zone_handle_size(&z, r) == 400);
+			z.err == 0 && classic_zone_deref(&z, r) == top - 64 - 32 - 400 - 2 * HEAD && classic_zone_handle_size(&z, r) == 400);
 	}
+
+	/* the block headers in guest memory: the example of a nonrelocatable and a relocatable block in each addressing mode */
+	fresh();
+	{
+		uint32_t p = classic_zone_new_ptr(&z, 101, 0), h = classic_zone_new_handle(&z, 30, 0), b = classic_zone_deref(&z, h);
+
+		CHECK("24-bit: the header of a pointer block: tag 01, correction 3, physical size, zone", classic_get32(at(p - 8)) == 0x43000070u
+			&& classic_get32(at(p - 4)) == BASE);
+		CHECK("24-bit: the header of a handle block: tag 10, correction 2, physical size, relative handle",
+			classic_get32(at(b - 8)) == 0x82000028u && classic_get32(at(b - 4)) == h - BASE);
+	}
+	fresh_mode(0);
+	{
+		uint32_t p = classic_zone_new_ptr(&z, 101, 0), h = classic_zone_new_handle(&z, 30, 0), b = classic_zone_deref(&z, h), q, r;
+
+		CHECK("32-bit: the header of a pointer block", at(p - 12)[0] == 0x40 && at(p - 12)[3] == 3 && classic_get32(at(p - 8)) == 104 + 12
+			&& classic_get32(at(p - 4)) == BASE);
+		classic_zone_set_flags(&z, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+		CHECK("32-bit: the header of a locked handle block", at(b - 12)[0] == 0x80 && at(b - 12)[1] == CLASSIC_FLAG_LOCKED
+			&& at(b - 12)[3] == 2 && classic_get32(at(b - 8)) == 32 + 12 && classic_get32(at(b - 4)) == h - BASE);
+		/* a program that reads a few entries before the start of two tables of one size finds the same there */
+		q = classic_zone_new_ptr(&z, 1792, 0);
+		r = classic_zone_new_ptr(&z, 1792, 0);
+		memset(at(q), 0x11, 1792);
+		memset(at(r), 0x22, 1792);
+		CHECK("32-bit: the headers of two pointer blocks of one size are the same", q != 0 && r != 0 && memcmp(at(q - 12), at(r - 12), 12) == 0);
+		memset(at(q - 12), 0xFF, 12);
+		classic_zone_dispose_ptr(&z, q);
+		CHECK("a header the program overwrote does the heap no harm", z.err == 0 && walk());
+	}
+	CHECK("24-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0x00FFFFFFu));
+	CHECK("32-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0));
 	classic_zone_free(&z);
 
 	printf("%d checks, %d failures\n", checks, failures);

@@ -2,11 +2,13 @@
 # A test that finds no Metal device and can tell so exits with 77.
 set(metal_tests
 	argument_encoder
+	blit_texture_copies
 	function_stitching
 	indirect_command_buffer
 	library_file
 	mtl4_argument_table_descriptor
 	mtl4_render_pass_descriptor
+	msl_pixel_sampler
 	texture_creation_busy_queue
 )
 

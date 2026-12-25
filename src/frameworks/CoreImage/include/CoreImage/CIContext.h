@@ -23,6 +23,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 
 @class CIImage;
+typedef int CIFormat;
 
 extern NSString *const kCIContextOutputPremultiplied;
 
@@ -35,6 +36,13 @@ extern NSString *const kCIContextOutputPremultiplied;
 // releases; NULL when nothing is left.
 - (CGImageRef) createCGImage: (CIImage *) image fromRect: (CGRect) rect CF_RETURNS_RETAINED;
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer;
+// The image encoded as a PNG, TIFF, JPEG or HEIF file, rendered in the given colour space and pixel format (8-bit
+// RGBA, ARGB, BGRA, ABGR, or L8 with a monochrome colour space); nil when it cannot be. A JPEG or HEIF file honours
+// kCGImageDestinationLossyCompressionQuality in the options; the other options are ignored.
+- (NSData *) PNGRepresentationOfImage: (CIImage *) image format: (CIFormat) format colorSpace: (CGColorSpaceRef) colorSpace options: (NSDictionary *) options;
+- (NSData *) TIFFRepresentationOfImage: (CIImage *) image format: (CIFormat) format colorSpace: (CGColorSpaceRef) colorSpace options: (NSDictionary *) options;
+- (NSData *) JPEGRepresentationOfImage: (CIImage *) image colorSpace: (CGColorSpaceRef) colorSpace options: (NSDictionary *) options;
+- (NSData *) HEIFRepresentationOfImage: (CIImage *) image format: (CIFormat) format colorSpace: (CGColorSpaceRef) colorSpace options: (NSDictionary *) options;
 
 @end
 

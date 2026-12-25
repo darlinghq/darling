@@ -21,6 +21,7 @@
 
 @class WebDataSourcePrivate;
 @class WebFrame;
+@class WebArchive;
 @class WebResource;
 
 @protocol WebDocumentRepresentation
@@ -44,7 +45,9 @@
 - (BOOL)isLoading;
 - (NSString *)pageTitle;
 - (NSURL *)unreachableURL;
+- (WebArchive *)webArchive;
 - (WebResource *)mainResource;
 - (NSArray *)subresources;
 - (WebResource *)subresourceForURL:(NSURL *)URL;
+- (void)addSubresource:(WebResource *)subresource;
 @end
