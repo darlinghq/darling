@@ -3585,6 +3585,133 @@ job_export_all(void)
 	return resp;
 }
 
+#ifdef DARLING
+/* This launchd also hosts the user's Aqua and Background sessions, whose jobs
+ * run as the session's user (see jobmgr_import2). On macOS a user's launch_msg
+ * requests reach the user's own launchd, which only holds the user's jobs; here
+ * they reach this launchd, so what a user other than root may see and change
+ * through them is limited to the jobs that run as that user.
+ */
+bool
+job_runs_as_user(job_t j, uid_t uid)
+{
+	return uid != 0 && j->mach_uid == uid && !j->username && !j->groupname && !j->per_user;
+}
+
+static void
+job_export_user_jobs(jobmgr_t jm, launch_data_t where, uid_t uid)
+{
+	jobmgr_t jmi;
+	job_t ji;
+
+	SLIST_FOREACH(jmi, &jm->submgrs, sle) {
+		job_export_user_jobs(jmi, where, uid);
+	}
+
+	LIST_FOREACH(ji, &jm->jobs, sle) {
+		launch_data_t tmp;
+
+		if (job_runs_as_user(ji, uid) && jobmgr_assumes(jm, (tmp = job_export(ji)) != NULL)) {
+			launch_data_dict_insert(where, tmp, ji->label);
+		}
+	}
+}
+
+launch_data_t
+job_export_user_all(uid_t uid)
+{
+	launch_data_t resp = launch_data_alloc(LAUNCH_DATA_DICTIONARY);
+
+	if (resp != NULL) {
+		job_export_user_jobs(root_jobmgr, resp, uid);
+	} else {
+		(void)os_assumes_zero(errno);
+	}
+
+	return resp;
+}
+
+struct job_user_submit_check {
+	bool names_user;
+	launch_data_t session;
+};
+
+static void
+job_user_submit_check_key(launch_data_t value, const char *key, void *context)
+{
+	struct job_user_submit_check *check = context;
+
+	if (strcasecmp(key, LAUNCH_JOBKEY_USERNAME) == 0 || strcasecmp(key, LAUNCH_JOBKEY_GROUPNAME) == 0 ||
+			strcasecmp(key, LAUNCH_JOBKEY_INITGROUPS) == 0) {
+		check->names_user = true;
+	} else if (strcasecmp(key, LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE) == 0) {
+		check->session = value;
+	}
+}
+
+/* A job that a user other than root submits through launch_msg joins the
+ * user's session, as a job the user submits on macOS joins the user's own
+ * launchd: a job that names no session becomes an agent of the Aqua session,
+ * as launchctl and SMJobSubmit(kSMDomainUserLaunchd) make them, and so runs
+ * as the session's user. Its UserName, GroupName and InitGroups are ignored,
+ * as a launchd that does not run as root ignores them (see job_import_keys).
+ * A job of a session that is not the user's is refused, as is one that would
+ * not run as `uid`.
+ * Returns 0, ENEEDAUTH for a job that waits for its security session (as
+ * job_import does), or an errno value.
+ */
+int
+job_import_for_user(launch_data_t pload, uid_t uid)
+{
+	if (launch_data_get_type(pload) != LAUNCH_DATA_DICTIONARY) {
+		return EINVAL;
+	}
+
+	struct job_user_submit_check check = { false, NULL };
+	launch_data_dict_iterate(pload, job_user_submit_check_key, &check);
+	if (check.session != NULL && (launch_data_get_type(check.session) != LAUNCH_DATA_STRING ||
+			!darling_session_is_user_session(launch_data_get_string(check.session)))) {
+		return EPERM;
+	}
+
+	launch_data_t copy = NULL;
+	if (check.names_user || check.session == NULL) {
+		copy = launch_data_copy(pload);
+		if (copy == NULL) {
+			return ENOMEM;
+		}
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_USERNAME);
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_GROUPNAME);
+		launch_data_dict_remove(copy, LAUNCH_JOBKEY_INITGROUPS);
+		if (check.session == NULL) {
+			launch_data_dict_insert(copy, launch_data_new_string(VPROCMGR_SESSION_AQUA), LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE);
+		}
+		pload = copy;
+	}
+
+	errno = 0;
+	job_t j = jobmgr_import2(root_jobmgr, pload);
+	int error = errno;
+	if (copy) {
+		launch_data_free(copy);
+	}
+	if (j == NULL) {
+		return error ? error : EINVAL;
+	}
+	if (!job_runs_as_user(j, uid)) {
+		job_log(j, LOG_NOTICE, "Refusing a job of UID %u that would not run as that user", uid);
+		job_remove(j);
+		return EPERM;
+	}
+
+	job_dispatch_curious_jobs(j);
+	(void)job_dispatch(j, false);
+	/* as for job_import(): a job that waits for its security session is
+	 * reported with ENEEDAUTH, which makes liblaunch send the session */
+	return error == ENEEDAUTH ? ENEEDAUTH : 0;
+}
+#endif
+
 void
 job_log_stray_pg(job_t j)
 {
@@ -8404,7 +8531,18 @@ job_mig_swap_complex(job_t j, vproc_gsk_t inkey, vproc_gsk_t outkey,
 		launch_data_free(output_obj);
 		break;
 	case VPROC_GSK_ALLJOBS:
+#ifdef DARLING
+		/* a user's list of jobs holds the user's own, as with launch_msg
+		 * (see job_runs_as_user) */
+		if (pid1_magic && ldc->euid != 0) {
+			output_obj = job_export_user_all(ldc->euid);
+		} else {
+			output_obj = job_export_all();
+		}
+		if (!job_assumes(j, output_obj != NULL)) {
+#else
 		if (!job_assumes(j, (output_obj = job_export_all()) != NULL)) {
+#endif
 			goto out_bad;
 		}
 		ipc_revoke_fds(output_obj);
