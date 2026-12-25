@@ -882,6 +882,15 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	darling_add_unit(jsc external/WebKit/darling)
 endif()
 
+# The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show
+# pages of the real 64-bit WebKit: it links the real WebKit, so it comes after it
+# (see frameworks/WebKit/RunnerProtocol/WKRProtocol.h)
+if (COMPONENT_webkit AND DARLING_ARCHS_64BIT)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
+
+	darling_add_unit(webkit-runner frameworks/WebKit/Runner)
+endif()
+
 # The units' descriptions, once every directory has been added. What libsystem_kernel publishes (for CoreServices
 # and prefsd) is part of the description of the core unit.
 foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)

@@ -19,8 +19,18 @@
 
 #import <WebKit/DOMHTMLElement.h>
 #import "WKStubForwarding.h"
+#import "proxy/WKRScript.h"
 
+// The methods go through the JavaScript object of the node in the WebKit runner (proxy/WKRScript).
 @implementation DOMHTMLElement
+
+- (NSString *)title {
+    return WKRDOMGet(self, @"title");
+}
+
+- (void)setTitle:(NSString *)value {
+    WKRDOMSet(self, @"title", value);
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
