@@ -433,6 +433,26 @@ static void direct_restore(unsigned index)
 	pthread_rwlock_unlock(&direct.lock);
 }
 
+// Guest registers written twice in one block, with a load, a store and a forward conditional branch (a side exit) in
+// between. Translated code may drop the first write of each (a later one replaces it), but wherever the block is left,
+// the state must hold the value each register had there: x9 and x11 (a W write, so its upper half is zero), and x1,
+// which translated code keeps in a host register.
+#define DEFERRED_CODE \
+	0xd2800029, /* movz x9, #1 */ \
+	0x1280000b, /* mov w11, #-1 */ \
+	0xd28000e1, /* movz x1, #7 */ \
+	0xf9400004, /* ldr x4, [x0]: x9 = 1, x11 = 0xffffffff, x1 = 7 (+12) */ \
+	0xd2800069, /* movz x9, #3 */ \
+	0xd280012b, /* movz x11, #9 */ \
+	0xd2800101, /* movz x1, #8 */ \
+	0xf9000049, /* str x9, [x2]: x9 = 3, x11 = 9, x1 = 8 (+28) */ \
+	0xb5000083, /* cbnz x3, +16: to the svc #1 with x9 = 3, x11 = 9 */ \
+	0xd28000a9, /* movz x9, #5 */ \
+	0xd28000cb, /* movz x11, #6 */ \
+	0xd4000001, /* svc #0 (+44) */ \
+	0xd4000021, /* svc #1 (+48) */
+enum { DEFERRED_LOAD = 12, DEFERRED_STORE = 28, DEFERRED_SVC0 = 48, DEFERRED_SVC1 = 52 };
+
 enum {
 	DIRECT_LOAD_LOOP = 0,  // x2 += [x0], x3 times
 	DIRECT_STORE = 20,     // [x0] = x1
@@ -447,6 +467,7 @@ enum {
 	DIRECT_PRECISE = 108,  // x2 += 1, load from [x0], x2 += 1
 	DIRECT_BARRIERS = 124, // DMB ISHLD, DMB ISHST, DMB ISH
 	DIRECT_REGISTERS = 140, // x0 += 1, x1 += 1, sp -= 16, cmp, bl, load from [x2]
+	DIRECT_DEFERRED = 172, // deferred_code: registers written twice around a load, a store and a side exit
 };
 
 static const uint32_t direct_code[] = {
@@ -493,7 +514,44 @@ static const uint32_t direct_code[] = {
 	0xd4200000, // brk #0
 	0xf9400046, // ldr x6, [x2]
 	0xd4000001, // svc #0
+	DEFERRED_CODE
 };
+
+// Runs DEFERRED_CODE at pc: a load from bad, a store to read_only, and with good both paths of the side exit.
+// swap_good replaces the word at good and returns what it held.
+static void deferred_check(struct darling_emu_arm64* cpu, uint64_t pc, uint64_t bad, uint64_t good, uint64_t read_only,
+	uint64_t (*swap_good)(uint64_t good, uint64_t value))
+{
+	for (int round = 0; round < 2; ++round) {
+		struct darling_emu_arm64_state state = {.x = {bad, 0, good, 1, 0x44, [9] = ~UINT64_C(0), [11] = ~UINT64_C(0)},
+			.pc = pc};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == bad && state.pc == pc + DEFERRED_LOAD);
+		CHECK(state.x[9] == 1 && state.x[11] == UINT64_C(0xffffffff) && state.x[1] == 7 && state.x[4] == 0x44);
+
+		state = (struct darling_emu_arm64_state){.x = {good, 0, read_only, 1, [11] = ~UINT64_C(0)}, .pc = pc};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == read_only &&
+			state.pc == pc + DEFERRED_STORE);
+		CHECK(state.x[9] == 3 && state.x[11] == 9 && state.x[1] == 8);
+
+		swap_good(good, 0);
+		state = (struct darling_emu_arm64_state){.x = {good, 0, good, 1}, .pc = pc};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 1 && state.pc == pc + DEFERRED_SVC1);
+		CHECK(state.x[9] == 3 && state.x[11] == 9 && state.x[1] == 8 && swap_good(good, 0) == 3);
+
+		state = (struct darling_emu_arm64_state){.x = {good, 0, good, 0}, .pc = pc};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0 && state.pc == pc + DEFERRED_SVC0);
+		CHECK(state.x[9] == 5 && state.x[11] == 6 && state.x[1] == 8);
+	}
+}
+
+static uint64_t direct_swap(uint64_t address, uint64_t value)
+{
+	return __atomic_exchange_n((uint64_t*)(uintptr_t)address, value, __ATOMIC_SEQ_CST);
+}
 
 static struct darling_emu_arm64_exit direct_run(struct darling_emu_arm64* cpu, uint64_t offset,
 	uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3, struct darling_emu_arm64_state* out)
@@ -663,6 +721,11 @@ static void test_direct_memory(void)
 	CHECK(state.pc == (uintptr_t)direct.code + DIRECT_REGISTERS + 24 && state.x[0] == 41 && state.x[1] == 51);
 	CHECK(state.sp == (uint64_t)-16 && state.x[30] == (uintptr_t)direct.code + DIRECT_REGISTERS + 20);
 	CHECK(state.pstate >> 28 == 6);
+	// Registers written again after a faulting load or store or a taken side exit hold their values from before it.
+	const uint64_t deferred_pc = (uintptr_t)direct.code + DIRECT_DEFERRED;
+	const uint64_t data_before = *data;
+	deferred_check(cpu, deferred_pc, (uintptr_t)unmapped, (uintptr_t)data, (uintptr_t)read_only, direct_swap);
+	*data = data_before;
 	stop = direct_run(cpu, DIRECT_STORE_LOOP, (uintptr_t)unmapped + 8, 1, 0, 1, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped + 8);
 	// The exclusive load faults on the page without read access; on the read-only page the load succeeds and the
@@ -1583,6 +1646,133 @@ static void test_registers_across_blocks(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+static struct memory deferred_memory;
+
+static uint64_t deferred_swap(uint64_t address, uint64_t value)
+{
+	CHECK(address == DATA);
+	return atomic_exchange(&deferred_memory.data, value);
+}
+
+// The same as the direct memory test's DEFERRED_CODE run, through the memory callbacks.
+static void test_deferred_stores(void)
+{
+	struct memory* memory = &deferred_memory;
+	*memory = (struct memory){.code = {DEFERRED_CODE}};
+	const struct darling_emu_arm64_memory callbacks = {memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	deferred_check(cpu, CODE, DATA + 0x800, DATA, RENDEZVOUS + 8, deferred_swap);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+// Unconditional direct branches (B, BL) may continue a block at their target, so one block can translate several
+// guest code ranges. A fault in a later range is reported at its instruction with the state before it; a change to
+// the code of any range (followed by an invalidation, as after IC IVAU) takes effect; the result survives a fork.
+static _Atomic bool superblock_spinning;
+
+static void* superblock_spin(void* context)
+{
+	struct darling_emu_arm64* cpu = context;
+	atomic_store(&superblock_spinning, true);
+	struct darling_emu_arm64_state state = {.x = {[1] = 0}, .pc = CODE + 64};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_INTERRUPTED && state.pc == CODE + 64 && stop.address == state.pc);
+	CHECK(state.x[1] > 0 && state.x[30] == CODE + 80);
+	return NULL;
+}
+
+static uint64_t superblock_run(struct darling_emu_arm64* cpu, uint64_t x5)
+{
+	struct darling_emu_arm64_state state = {.x = {[4] = 0x44, [5] = x5}, .pc = CODE};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 16 && state.x[4] == 77);
+	CHECK(state.x[30] == CODE + 8);
+	return state.x[0];
+}
+
+static void test_superblocks(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd2800020, // movz x0, #1
+			0x94000007, // bl CODE + 32
+			0x91019000, // add x0, x0, #100
+			0xd4000001, // svc #0
+			0xd4200120, // brk #9
+			0xd4200120, // brk #9
+			0xd4200120, // brk #9
+			0xd4200120, // brk #9
+			0x91000800, // add x0, x0, #2 (CODE + 32)
+			0x14000003, // b CODE + 48
+			0xd4200020, // brk #1
+			0xd4200020, // brk #1
+			0xf94000a4, // ldr x4, [x5] (CODE + 48)
+			0x91001000, // add x0, x0, #4
+			0xd65f03c0, // ret
+			0xd4200020, // brk #1
+			0x14000002, // b CODE + 72 (CODE + 64)
+			0xd4200020, // brk #1
+			0x91000421, // add x1, x1, #1 (CODE + 72)
+			0x94000002, // bl CODE + 84
+			0xd4200040, // brk #2
+			0x17fffffb, // b CODE + 64 (CODE + 84)
+		},
+		.data = 77,
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(2, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+
+	CHECK(superblock_run(cpu, DATA) == 107);
+	struct darling_emu_arm64_state state = {.x = {[4] = 0x44, [5] = DATA + 0x800}, .pc = CODE};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == DATA + 0x800 && state.pc == CODE + 48);
+	CHECK(state.x[0] == 3 && state.x[4] == 0x44 && state.x[30] == CODE + 8);
+
+	// The callee's first instruction (the second range), then the instruction after the load (the third range).
+	memory.code[8] = 0x91000c00; // add x0, x0, #3
+	darling_emu_arm64_invalidate(process, CODE + 32, 4);
+	CHECK(superblock_run(cpu, DATA) == 108);
+	memory.code[13] = 0x91001400; // add x0, x0, #5
+	darling_emu_arm64_invalidate(process, CODE + 52, 4);
+	CHECK(superblock_run(cpu, DATA) == 109);
+	// A change elsewhere leaves it as it is.
+	darling_emu_arm64_invalidate(process, CODE + 16, 16);
+	CHECK(superblock_run(cpu, DATA) == 109);
+
+	const pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		memory.code[1] = 0x94000006; // bl CODE + 28: runs into the brk #9 there
+		darling_emu_arm64_invalidate(process, CODE + 4, 4);
+		state = (struct darling_emu_arm64_state){.x = {[5] = DATA}, .pc = CODE};
+		stop = darling_emu_arm64_run(cpu, &state);
+		_exit(stop.reason == DARLING_EMU_ARM64_BREAKPOINT && stop.address == CODE + 28 && state.x[0] == 1 ? 0 : 1);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	CHECK(superblock_run(cpu, DATA) == 109);
+
+	// A loop of direct branches only: an interrupt stops it where it links back, with the state of that point.
+	pthread_t spinner;
+	atomic_store(&superblock_spinning, false);
+	CHECK(pthread_create(&spinner, NULL, superblock_spin, cpu) == 0);
+	while (!atomic_load(&superblock_spinning))
+		sched_yield();
+	usleep(20000);
+	darling_emu_arm64_interrupt(cpu);
+	CHECK(pthread_join(spinner, NULL) == 0);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1747,6 +1937,8 @@ static void test_process(void)
 	test_counter();
 	test_forward_branches();
 	test_registers_across_blocks();
+	test_deferred_stores();
+	test_superblocks();
 }
 
 int main(void)
