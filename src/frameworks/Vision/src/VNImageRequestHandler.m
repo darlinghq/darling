@@ -27,6 +27,10 @@ static BOOL regionIsInUnitSquare(CGRect r)
     return r.origin.x >= 0 && r.origin.y >= 0 && r.origin.x + r.size.width <= 1 && r.origin.y + r.size.height <= 1;
 }
 
+VNImageOption const VNImageOptionProperties = @"VNImageOptionProperties";
+VNImageOption const VNImageOptionCameraIntrinsics = @"VNImageOptionCameraIntrinsics";
+VNImageOption const VNImageOptionCIContext = @"VNImageOptionCIContext";
+
 @implementation VNImageRequestHandler
 
 // Nothing here can analyze an image yet, so the initializers keep nothing of their input.

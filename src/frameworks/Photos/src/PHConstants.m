@@ -1,0 +1,33 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <Photos/PHImageManager.h>
+
+// The documented size that asks for the largest image available.
+const CGSize PHImageManagerMaximumSize = { -1, -1 };
+
+// The result dictionary keys and the error domain are documented by name only; macOS 26.7.3 reports the names as
+// the values (black-box observation).
+NSString *const PHImageResultIsInCloudKey = @"PHImageResultIsInCloudKey";
+NSString *const PHImageResultIsDegradedKey = @"PHImageResultIsDegradedKey";
+NSString *const PHImageResultRequestIDKey = @"PHImageResultRequestIDKey";
+NSString *const PHImageCancelledKey = @"PHImageCancelledKey";
+NSString *const PHImageErrorKey = @"PHImageErrorKey";
+
+NSString *const PHPhotosErrorDomain = @"PHPhotosErrorDomain";

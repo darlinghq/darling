@@ -29,7 +29,7 @@ static const char animationKey, durationKey, capsKey, modeKey, legacyKey, alignm
 /* A copy of image sharing its pixels, carrying over what has been set. */
 static UIImage *derivedImage(UIImage *image, UIImageOrientation orientation)
 {
-	UIImage *copy = [UIImage imageWithCGImage:[image CGImage] scale:[image scale] orientation:orientation];
+	UIImage *copy = _UIKitImageWithPixels([image CGImage], [image scale], orientation);
 	const char *keys[] = { &animationKey, &durationKey, &capsKey, &modeKey, &legacyKey, &alignmentKey, &flipsKey, &baselineKey, &ciKey };
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
 		objc_setAssociatedObject(copy, keys[i], objc_getAssociatedObject(image, keys[i]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);

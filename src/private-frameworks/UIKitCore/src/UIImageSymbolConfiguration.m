@@ -20,6 +20,7 @@
  * AppKit's replacements for Apple's symbols, reached through UIKitMacHelper. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIImageExtrasPrivate.h"
 #import <objc/runtime.h>
 
 static const CGFloat weightValues[] = { 0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62 };
@@ -238,7 +239,7 @@ static CGImageRef createTintedImage(CGImageRef source, CGColorRef color)
 /* A new image object with the given pixels and the properties of original. */
 static UIImage *imageFrom(UIImage *original, CGImageRef pixels)
 {
-	UIImage *image = [UIImage imageWithCGImage:pixels scale:[original scale] orientation:[original imageOrientation]];
+	UIImage *image = _UIKitImageWithPixels(pixels, [original scale], [original imageOrientation]);
 	const char *keys[] = { &symbolNameKey, &renderingModeKey, &configurationKey };
 	for (int i = 0; i < 3; i++)
 		objc_setAssociatedObject(image, keys[i], objc_getAssociatedObject(original, keys[i]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);

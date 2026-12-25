@@ -19,6 +19,7 @@
 /* UINavigationBar, UIToolbar and UITabBar: rows of views made from items.
  * The views are rebuilt when the items change and placed by layoutSubviews. */
 #import "UIKitBarsPrivate.h"
+#import "UIKitCoreAppearancePrivate.h"
 #import <objc/runtime.h>
 #import <AppKit/NSAttributedString.h>
 
@@ -146,6 +147,7 @@ static id searchControllerOf(UINavigationItem *item)
 - (void)_addItem:(UIBarButtonItem *)item appearance:(UIBarButtonItemAppearance *)appearance to:(NSMutableArray *)views
 {
 	[item _setOwner:(id<_UIBarItemOwner>)self];
+	_UIKitApplyBarItemAppearance(item, self);
 	UIView *view = [item _makeView];
 	if (view == nil)
 		return;
@@ -472,6 +474,7 @@ static id searchControllerOf(UINavigationItem *item)
 			[view removeFromSuperview];
 	[_views removeAllObjects];
 	for (UIBarButtonItem *item in _items) {
+		_UIKitApplyBarItemAppearance(item, self);
 		UIView *view = [item _makeView];
 		if (view != nil)
 			[item _styleView:view appearance:[item style] == UIBarButtonItemStyleDone
@@ -567,8 +570,10 @@ static id searchControllerOf(UINavigationItem *item)
 - (void)setItems:(NSArray<UITabBarItem *> *)items
 {
 	_items = [items copy];
-	for (UITabBarItem *item in _items)
+	for (UITabBarItem *item in _items) {
 		[item _setOwner:(id<_UIBarItemOwner>)self];
+		_UIKitApplyBarItemAppearance(item, self);
+	}
 	[self _itemsChanged];
 }
 

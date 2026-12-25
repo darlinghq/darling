@@ -288,6 +288,36 @@ static void decodeCommandState(NSCoder *coder, UICommand *command)
 
 @end
 
+/* UIContentSizeCategoryAdjusting (iOS 10).  The setting is kept but changes
+ * nothing: a Mac Catalyst process does not scale fonts with the content size
+ * category (see UIFontMetrics), so a preferred font never needs replacing. */
+static const char kAdjustsFontKey;
+
+static BOOL adjustsFont(id object)
+{
+	return [objc_getAssociatedObject(object, &kAdjustsFontKey) boolValue];
+}
+
+static void setAdjustsFont(id object, BOOL adjusts)
+{
+	objc_setAssociatedObject(object, &kAdjustsFontKey, adjusts ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+@implementation UILabel (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
+@end
+
+@implementation UITextField (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
+@end
+
+@implementation UITextView (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
+@end
+
 @implementation UIScreen (UIKitRemainder)
 
 /* The snapshot of the key window, where views can give one; else an empty view
