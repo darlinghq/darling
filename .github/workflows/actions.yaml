@@ -209,6 +209,8 @@ jobs:
         path: source/
 
   create-source-artifact:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Darling
