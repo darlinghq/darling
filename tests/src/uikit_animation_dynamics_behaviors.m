@@ -26,9 +26,12 @@ int main(void)
 {
     @autoreleasepool {
         UIWindow *window = ShowWindow();
+        // The reference view has a size of its own: a tiling compositor resizes the window.
+        UIView *stage = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 320)];
+        [window addSubview:stage];
         UIView *item = [[UIView alloc] initWithFrame:CGRectMake(100, 0, 40, 40)];
-        [window addSubview:item];
-        UIDynamicAnimator *animator = [[UIDynamicAnimator alloc] initWithReferenceView:window];
+        [stage addSubview:item];
+        UIDynamicAnimator *animator = [[UIDynamicAnimator alloc] initWithReferenceView:stage];
 
         // Gravity of magnitude 1 accelerates at 1000 points per second squared,
         // and the reference bounds stop the item.

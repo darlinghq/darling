@@ -29,6 +29,16 @@ const PWDeviceInfo* findDefault(bool input)
 	return nullptr;
 }
 
+// The object that stands for the default is one of the HAL's devices only while no nodes are
+// known. A server whose nodes include none of the asked direction has no default device in it,
+// like a Mac without an output or input device.
+AudioObjectID defaultNode(bool input, AudioObjectID placeholder)
+{
+	if (const PWDeviceInfo* device = findDefault(input))
+		return device->id;
+	return g_devices.empty() ? placeholder : kAudioObjectUnknown;
+}
+
 const PWDeviceInfo* findByID(AudioObjectID deviceID)
 {
 	for (const auto& device : g_devices)
@@ -166,14 +176,12 @@ AudioObjectID PWDeviceForUID(const char* uid)
 
 AudioObjectID PWDefaultOutputDevice()
 {
-	const auto* device = findDefault(false);
-	return device ? device->id : kPWDefaultOutputObject;
+	return defaultNode(false, kPWDefaultOutputObject);
 }
 
 AudioObjectID PWDefaultInputDevice()
 {
-	const auto* device = findDefault(true);
-	return device ? device->id : kPWDefaultInputObject;
+	return defaultNode(true, kPWDefaultInputObject);
 }
 
 AudioObjectID PWSystemOutputDevice()

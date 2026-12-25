@@ -25,8 +25,7 @@
  * Toolbox, 32-bit only. */
 
 #include <MacTypes.h>
-#include <CarbonCore/Components.h>
-#include <CarbonCore/MacMemory.h>
+#include <CoreServices/CoreServices.h>
 
 #if !__LP64__
 

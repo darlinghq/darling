@@ -48,6 +48,14 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
+	/* the InterfaceLib packages' */
+#include "cfm_pkg1_carbon.inc"
+#include "cfm_pkg2_carbon.inc"
+#include "cfm_pkg3_carbon.inc"
+#include "cfm_pkg4_carbon.inc"
+#include "cfm_pkg5_carbon.inc"
+#include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");

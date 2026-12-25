@@ -996,25 +996,33 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 
 /* ---- the master pointers in guest memory ---- */
 
+/* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
 void classic_zone_absorb(struct classic_zone *z)
 {
+	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
 	unsigned j;
 
+	/* master pointers that are not published carry no flag bytes to read: absorbing them again would clear every block's flags */
+	if (!z->published)
+		return;
 	z->published = 0;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			struct classic_zone_master *m = &z->chunks[i].m[j];
-			uint8_t *p = host(z, z->chunks[i].addr + 4u * j);
+	for (i = 0; i < z->nchunks; i++) {
+		struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
+
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
 			uint32_t v;
 
 			if (!m->used)
 				continue;
 			v = classic_get32(p);
-			if (z->env->addr_mask != 0 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
+			if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
 				m->flags = (uint8_t)(v >> 24);
-			classic_put32(p, m->data);
+			if (v != m->data)
+				classic_put32(p, m->data);
 		}
+	}
 }
 
 void classic_zone_publish(struct classic_zone *z)
@@ -1023,11 +1031,16 @@ void classic_zone_publish(struct classic_zone *z)
 	unsigned j;
 
 	z->published = 1;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			const struct classic_zone_master *m = &z->chunks[i].m[j];
+	/* with 32-bit addressing a published master pointer is the plain address, which guest memory already holds: absorb wrote it, and
+	   every change since was written through at once (set_data, alloc_master) */
+	if (z->env->addr_mask == 0)
+		return;
+	for (i = 0; i < z->nchunks; i++) {
+		const struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
 
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4)
 			if (m->used)
-				classic_put32(host(z, z->chunks[i].addr + 4u * j), m->data ? (z->env->addr_mask != 0 ? (uint32_t)m->flags << 24 : 0) | m->data : 0);
-		}
+				classic_put32(p, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+	}
 }

@@ -58,6 +58,12 @@
 #import <StoreKit/SKServiceClient.h>
 #import <StoreKit/SKPaymentDiscountInternal.h>
 #import <StoreKit/SKPaymentDiscount.h>
+#import <StoreKit/SKStoreProductParameters.h>
+#import <StoreKit/SKAdNetwork.h>
+#import <StoreKit/SKOverlay.h>
+#if TARGET_OS_MACCATALYST
+#import <StoreKit/SKStoreProductViewController.h>
+#endif
 
 void* SKTerminateForInvalidReceipt(void);
 

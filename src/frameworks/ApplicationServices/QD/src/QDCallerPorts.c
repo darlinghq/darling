@@ -46,6 +46,7 @@ struct QDCallerPort {
 	Boolean color;
 	Boolean external; // the record is kept by another layer (_QDPortSetProgramAddress): only the address is known here
 	uint8_t baseline[QD_PORT_RECORD_SIZE]; // the record as QuickDraw last wrote or read it: a difference is the program's own write
+	uint8_t shown[QD_PORT_RECORD_SIZE];    // the port as the record last showed it: a difference is a change a call made to the port
 	PixMap pixBaseline;                    // the port's pixel map as QuickDraw last wrote it (a color port: the program edits it through its handle)
 	CTabHandle bitsTable;                  // the table of the 1-bit pixel map that stands for a BitMap the program wrote into portBits (a GrafPort)
 };
@@ -180,15 +181,29 @@ static void show(struct QDCallerPort *c) {
 	image(c, img);
 	memcpy(c->record, img, sizeof img);
 	memcpy(c->baseline, img, sizeof img);
+	memcpy(c->shown, img, sizeof img);
 	c->pixBaseline = c->port->pixMap;
 }
 
-// What the program wrote into the record goes to the port first, then the record shows the port
+// What the program wrote into the record goes to the port first, then the record shows the port. Only the bytes of fields that the
+// port changed since the record last showed it are written: QuickDraw writes a field of the record when a call changes it, and
+// otherwise leaves the record's memory alone. A record the program no longer keeps (one in a stack frame that has returned, which
+// the program never closed) can be memory the program uses for something else by now, and is not written where nothing changed.
+// That includes bytes the program wrote that the port did not take, such as a BitMap that does not hold its rows: the port is
+// compared with what the record showed, not with what the program left there.
 static void publish(struct QDCallerPort *c) {
+	uint8_t img[QD_PORT_RECORD_SIZE];
+
 	if (c->external)
 		return;
 	takeOver(c);
-	show(c);
+	image(c, img);
+	uint8_t *record = c->record;
+	for (unsigned i = 0; i < sizeof img; i++)
+		if (img[i] != c->shown[i])
+			record[i] = c->baseline[i] = img[i];
+	memcpy(c->shown, img, sizeof img);
+	c->pixBaseline = c->port->pixMap;
 }
 
 struct QDPort *QDPortResolve(const void *address) {
@@ -306,16 +321,21 @@ static void openRecord(void *record, Boolean color) {
 		bounds = (*main)->gdRect;
 	GWorldPtr world = NULL;
 	// a GrafPort is a 1-bit port (the BitMap of the screen is what it points at), a CGrafPort has the depth of the screen
-	if (NewGWorld(&world, color ? 0 : 1, &bounds, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&world, color ? 0 : 1, &bounds) != noErr)
 		return;
 	struct QDCallerPort *c = calloc(1, sizeof *c);
 	if (c == NULL) {
 		DisposeGWorld(world);
 		return;
 	}
-	// the pixels of a new port are those of the screen (Imaging With QuickDraw, "OpenPort" and "OpenCPort")
-	if (main != NULL && *main != NULL && (*main)->gdPMap != NULL && *(*main)->gdPMap != NULL && (*(*main)->gdPMap)->baseAddr != NULL)
-		_QDPortUsePixels((CGrafPtr) world, (*main)->gdPMap);
+	// the pixels of a new port are those of the screen (Imaging With QuickDraw, "OpenPort" and "OpenCPort"); a color port's pixel map is a
+	// copy of the current device's, its color table included ("InitCPort"), which is the screen's unless the program made a device of its own
+	// and set it before it opened the port
+	GDHandle device = color ? GetGDevice() : main;
+	if (device == NULL || *device == NULL || (*device)->gdPMap == NULL || *(*device)->gdPMap == NULL || (*(*device)->gdPMap)->baseAddr == NULL)
+		device = main;
+	if (device != NULL && *device != NULL && (*device)->gdPMap != NULL && *(*device)->gdPMap != NULL && (*(*device)->gdPMap)->baseAddr != NULL)
+		_QDPortUsePixels((CGrafPtr) world, (*device)->gdPMap);
 	c->record = record;
 	c->port = (struct QDPort *) world;
 	c->color = color;

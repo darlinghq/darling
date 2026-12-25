@@ -4,7 +4,8 @@
 // geometry. Expectations follow Apple's public documentation. No display needed.
 //
 // Build (guest binary, against a configured build tree): swiftc with -F <SDK>/System/iOSSupport/System/Library/Frameworks
-// and the build's swift-overlay-modules, linked with -framework UIKit.
+// -I <build>/swift-overlay-modules/<arch> and -I <build>/swift-overlay-modules/iOSSupport/<arch> (UIKit), linked with
+// -framework UIKit.
 
 import Foundation
 import UIKit
@@ -56,6 +57,12 @@ check(UILayoutPriority.required - UILayoutPriority.defaultHigh == 250)
 let action = UIAction(title: "t", attributes: .disabled) { _ in }
 check(action.title == "t" && action.attributes == .disabled)
 check(UIMenu(title: "m", children: [action]).children.count == 1)
+// The initializer with defaults for every argument but the children.
+let inline = UIMenu(title: "i", options: .displayInline, children: [action])
+check(inline.title == "i" && inline.options == .displayInline && inline.children.count == 1 && inline.image == nil)
+let full = UIMenu(title: "f", image: nil, identifier: UIMenu.Identifier("test.menu"), options: [], children: [])
+check(full.identifier.rawValue == "test.menu" && full.children.isEmpty)
+check(UIMenu(children: [action]).title.isEmpty)
 
 print(failures == 0 ? "PASS" : "\(failures) failures")
 exit(failures == 0 ? 0 : 1)

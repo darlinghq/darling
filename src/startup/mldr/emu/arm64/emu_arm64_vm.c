@@ -386,7 +386,9 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 
 	const uintptr_t start = (uintptr_t)mapped;
 	replace(vm, start, start + size, prot, true);
-	if (fixed)
+	if (vm->map_code && !(flags & MAP_ANONYMOUS) && fd >= 0 && (prot & PROT_EXEC))
+		vm->map_code(vm->context, start, size, fd, offset);
+	else if (fixed)
 		invalidate(vm, start, size);
 	return (long)start;
 }
@@ -711,7 +713,9 @@ static enum darling_emu_arm64_exchange exchange_locked(const struct emu_arm64_vm
 enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
 	void* expected, const void* replacement, size_t size)
 {
-	lock_vm(vm, true);
+	// The compare-exchange is a single host atomic, so like a plain write it only needs the mappings to stay as they
+	// are (a shared lock). An exclusive lock made every guest atomic of every thread wait for all the others.
+	lock_vm(vm, false);
 	const enum darling_emu_arm64_exchange result = exchange_locked(vm, address, expected, replacement, size);
 	unlock_vm(vm);
 	return result;

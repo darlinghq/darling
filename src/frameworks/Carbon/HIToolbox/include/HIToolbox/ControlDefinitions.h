@@ -26,7 +26,7 @@
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/Appearance.h>
 #include <HIToolbox/Lists.h>
-#include <CarbonCore/DateTimeUtils.h>
+#include <CoreServices/CoreServices.h>
 
 #pragma pack(push, 2)
 

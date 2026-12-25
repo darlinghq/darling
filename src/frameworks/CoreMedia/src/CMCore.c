@@ -985,6 +985,27 @@ CMTime CMSampleBufferGetDecodeTimeStamp(CMSampleBufferRef sbuf)
 	return sbuf && sbuf->numTiming > 0 ? sbuf->timing[0].decodeTimeStamp : kCMTimeInvalid;
 }
 
+/* No trim or speed attachments are applied to the output timing. */
+CMTime CMSampleBufferGetOutputPresentationTimeStamp(CMSampleBufferRef sbuf)
+{
+	return CMSampleBufferGetPresentationTimeStamp(sbuf);
+}
+
+/* One size entry for many samples gives each sample's size. */
+size_t CMSampleBufferGetTotalSampleSize(CMSampleBufferRef sbuf)
+{
+	if (sbuf == NULL || sbuf->numSizes == 0)
+		return 0;
+	if (sbuf->numSizes == 1)
+		return sbuf->sizes[0] * sbuf->numSamples;
+	size_t total = 0;
+	for (CMItemCount i = 0; i < sbuf->numSizes; i++)
+		total += sbuf->sizes[i];
+	return total;
+}
+
+Boolean CMSampleBufferIsValid(CMSampleBufferRef sbuf) { return sbuf != NULL; }
+
 /* One timing entry for many samples gives each sample's duration. */
 CMTime CMSampleBufferGetDuration(CMSampleBufferRef sbuf)
 {
@@ -1086,6 +1107,15 @@ CMClockRef CMClockGetHostTimeClock(void)
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{ hostClock = CM_NEW(CMClockRef, CMClock_, kCFAllocatorSystemDefault); });
 	return hostClock;
+}
+
+/* Darling's only clock is the host time clock, which the audio clock of an iOS program is a view of. */
+OSStatus CMAudioClockCreate(CFAllocatorRef allocator, CMClockRef *clockOut)
+{
+	if (clockOut == NULL)
+		return kCMClockError_MissingRequiredParameter;
+	*clockOut = (CMClockRef) CFRetain(CMClockGetHostTimeClock());
+	return noErr;
 }
 
 static Boolean hostTimebase(mach_timebase_info_data_t *info)

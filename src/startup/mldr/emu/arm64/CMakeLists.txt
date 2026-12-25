@@ -15,13 +15,32 @@ set(BUILD_SHARED_LIBS OFF)
 find_package(fmt CONFIG REQUIRED)
 # Keep imported include directories in their native compiler search order.
 set(CMAKE_NO_SYSTEM_FROM_IMPORTED ON)
+# The top-level CMakeLists.txt removes -DNDEBUG from the optimised build types to keep the
+# assertions of Darling's own code. Dynarmic's debug checks are not such assertions: they verify
+# every translated block again (VerificationPass, the argument checks of each IR instruction) and
+# take a noticeable share of the time spent translating. Optimised builds of the recompiler and of
+# the backend that includes its headers leave them out again.
+foreach (lang C CXX)
+	foreach (config RELEASE RELWITHDEBINFO MINSIZEREL)
+		set(_dynarmic_saved_${lang}_${config} "${CMAKE_${lang}_FLAGS_${config}}")
+		string(APPEND CMAKE_${lang}_FLAGS_${config} " -DNDEBUG")
+	endforeach()
+endforeach()
 add_subdirectory("${DYNARMIC_SOURCE_DIR}" dynarmic EXCLUDE_FROM_ALL)
+foreach (lang C CXX)
+	foreach (config RELEASE RELWITHDEBINFO MINSIZEREL)
+		set(CMAKE_${lang}_FLAGS_${config} "${_dynarmic_saved_${lang}_${config}}")
+	endforeach()
+endforeach()
 
 add_library(darling-dynarmic SHARED darling_dynarmic.cpp)
 target_compile_features(darling-dynarmic PRIVATE cxx_std_20)
+target_compile_definitions(darling-dynarmic PRIVATE $<$<NOT:$<CONFIG:Debug>>:NDEBUG>)
 target_link_libraries(darling-dynarmic PRIVATE dynarmic)
 set(backend_exports "${CMAKE_CURRENT_SOURCE_DIR}/darling_dynarmic.map")
-target_link_options(darling-dynarmic PRIVATE "LINKER:--version-script=${backend_exports}" "LINKER:--no-undefined")
+# The persistent translation cache only reads files written by the same build: it compares the GNU build ID.
+target_link_options(darling-dynarmic PRIVATE "LINKER:--version-script=${backend_exports}" "LINKER:--no-undefined"
+	"LINKER:--build-id=sha1")
 set_property(TARGET darling-dynarmic APPEND PROPERTY LINK_DEPENDS "${backend_exports}")
 install(TARGETS darling-dynarmic DESTINATION libexec/darling/lib)
 

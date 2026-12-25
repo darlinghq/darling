@@ -7,6 +7,9 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 
 set(FRAMEWORK_VERSION "A")
 
+# elfcalls.h: whether the pixels of a window port were written (QDDrawing.c)
+include_directories("${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls")
+
 generate_sdk_framework(QD
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/QD"
@@ -69,7 +72,7 @@ if (DARLING_PPC)
 		SOURCES ${qd_ppc_sources}
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
-			"${CMAKE_CURRENT_SOURCE_DIR}/src"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls"
 			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		OUTPUT_NAME QD

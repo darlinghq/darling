@@ -31,7 +31,7 @@ extension UIAction {
 extension UIMenu {
     public convenience init(title: String = "", image: UIImage? = nil, identifier: UIMenu.Identifier? = nil,
                             options: UIMenu.Options = [], children: [UIMenuElement] = []) {
-        self.init(title: title, image: image, identifier: identifier, options: options, children: children)
+        self.init(__title: title, image: image, identifier: identifier, options: options, children: children)
     }
 }
 

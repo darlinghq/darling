@@ -29,7 +29,7 @@
 #ifndef __OPENSCRIPTING_ASREGISTRY_H__
 #define __OPENSCRIPTING_ASREGISTRY_H__
 
-#include <AE/AERegistry.h>
+#include <CoreServices/CoreServices.h>
 
 #ifdef __cplusplus
 extern "C" {

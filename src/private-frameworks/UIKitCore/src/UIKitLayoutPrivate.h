@@ -56,4 +56,8 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 
 NS_ASSUME_NONNULL_END
 
+/* Sets the height of a view controller's top or bottom layout guide view to
+ * the inset at its edge (UILayoutSupport.m); does nothing for other views. */
+void _UIKitUpdateLayoutSupport(UIView *view);
+
 #endif /* UIKITCORE_UIKITLAYOUTPRIVATE_H */

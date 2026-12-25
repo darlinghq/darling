@@ -21,6 +21,7 @@
 
 #import <UIKit/UIView.h>
 #import <UIKit/NSText.h>
+#import <UIKit/UIStringDrawing.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -39,6 +40,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, getter=isHighlighted) BOOL highlighted;
 @property (nullable, nonatomic, strong) UIColor *highlightedTextColor;
 @property (nonatomic) CGFloat preferredMaxLayoutWidth;
+@property (nullable, nonatomic, copy) NSAttributedString *attributedText;
+@property (nullable, nonatomic, strong) UIColor *shadowColor;
+@property (nonatomic) CGSize shadowOffset;
+@property (nonatomic) BOOL adjustsFontSizeToFitWidth;
+@property (nonatomic) CGFloat minimumScaleFactor;
+@property (nonatomic) UIBaselineAdjustment baselineAdjustment;
 
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines;
 - (void)drawTextInRect:(CGRect)rect;

@@ -169,6 +169,8 @@ extern void _QDSetWindowPortsOnScreen(Boolean on);
 extern void _QDSetPortBitsAreScreen(Boolean on);
 // (QDPorts.c) the pixel map of the window's own pixels, which a port that draws into a BitMap of the program (SetPortBits) still has
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+// A world for the system's own drawing, whose pixels take no room from the program's heap (QuickDraw, QDPorts.c)
+extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 
 static struct
 {
@@ -647,7 +649,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	CGrafPtr savedPort;
 	GDHandle savedDevice;
 
-	if (height <= 0 || room <= 0 || NewGWorld(&offscreen, 32, &world, NULL, NULL, 0) != noErr)
+	if (height <= 0 || room <= 0 || _QDNewSystemGWorld(&offscreen, 32, &world) != noErr)
 		return;
 	GetGWorld(&savedPort, &savedDevice);
 	SetGWorld(offscreen, NULL);

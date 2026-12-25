@@ -18,8 +18,13 @@
 */
 
 
+#if defined(__ppc__)
+// The ppc slice is the proxy subset (see CMakeLists.txt): no modern (block-taking) API, no dispatch.
+#import <Foundation/Foundation.h>
+#else
 #include <WebKit/WebKit.h>
 #include <dispatch/dispatch.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -43,11 +48,23 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
     BOOL _userStyleSheetEnabled;
     BOOL _autosaves;
     NSURL *_userStyleSheetLocation;
+    NSMutableDictionary *_values;    // the keys without an instance variable, when set
 }
 @end
 
 @implementation WebPreferences
 
+#if defined(__ppc__)
+static WebPreferences *gStandardPreferences = nil;
+static void createStandardPreferences(void) {
+    gStandardPreferences = [[WebPreferences alloc] init];
+}
++ (WebPreferences *)standardPreferences {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, createStandardPreferences);
+    return gStandardPreferences;
+}
+#else
 + (WebPreferences *)standardPreferences {
     static WebPreferences *shared = nil;
     static dispatch_once_t onceToken;
@@ -56,6 +73,7 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
     });
     return shared;
 }
+#endif
 
 - (void)_initializeDefaultsWithIdentifier:(NSString *)identifier {
     _identifier = identifier;
@@ -111,6 +129,7 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
     [_standardFontFamily release];
     [_fixedFontFamily release];
     [_userStyleSheetLocation release];
+    [_values release];
     [super dealloc];
 }
 
@@ -118,44 +137,109 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
 - (BOOL)autosaves { return _autosaves; }
 - (void)setAutosaves:(BOOL)flag { _autosaves = flag; }
 
+// The web views that use these preferences send them to the runner again.
+- (void)_changed {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"WebPreferencesChangedNotification" object:self];
+}
+
+- (void)_setValue:(id)value forPreference:(NSString *)key {
+    if (_values == nil) {
+        _values = [[NSMutableDictionary alloc] init];
+    }
+    if (value != nil) {
+        [_values setObject:value forKey:key];
+    } else {
+        [_values removeObjectForKey:key];
+    }
+    [self _changed];
+}
+
 - (NSString *)standardFontFamily { return [[_standardFontFamily retain] autorelease]; }
 - (void)setStandardFontFamily:(NSString *)family {
     NSString *copy = [family copy] ?: [@"Times" copy];
     [_standardFontFamily release];
     _standardFontFamily = copy;
+    [self _changed];
 }
 - (int)defaultFontSize { return _defaultFontSize; }
-- (void)setDefaultFontSize:(int)size { _defaultFontSize = size > 0 ? size : 16; }
+- (void)setDefaultFontSize:(int)size { _defaultFontSize = size > 0 ? size : 16; [self _changed]; }
 
 - (NSString *)fixedFontFamily { return [[_fixedFontFamily retain] autorelease]; }
 - (void)setFixedFontFamily:(NSString *)family {
     NSString *copy = [family copy] ?: [@"Courier" copy];
     [_fixedFontFamily release];
     _fixedFontFamily = copy;
+    [self _changed];
 }
 - (int)defaultFixedFontSize { return _defaultFixedFontSize; }
-- (void)setDefaultFixedFontSize:(int)size { _defaultFixedFontSize = size > 0 ? size : 13; }
+- (void)setDefaultFixedFontSize:(int)size { _defaultFixedFontSize = size > 0 ? size : 13; [self _changed]; }
 
 - (BOOL)isJavaScriptEnabled { return _javaScriptEnabled; }
-- (void)setJavaScriptEnabled:(BOOL)flag { _javaScriptEnabled = flag; }
+- (void)setJavaScriptEnabled:(BOOL)flag { _javaScriptEnabled = flag; [self _changed]; }
 - (BOOL)javaScriptCanOpenWindowsAutomatically { return _javaScriptCanOpenWindowsAutomatically; }
-- (void)setJavaScriptCanOpenWindowsAutomatically:(BOOL)flag { _javaScriptCanOpenWindowsAutomatically = flag; }
+- (void)setJavaScriptCanOpenWindowsAutomatically:(BOOL)flag { _javaScriptCanOpenWindowsAutomatically = flag; [self _changed]; }
 - (BOOL)loadsImagesAutomatically { return _loadsImagesAutomatically; }
-- (void)setLoadsImagesAutomatically:(BOOL)flag { _loadsImagesAutomatically = flag; }
+- (void)setLoadsImagesAutomatically:(BOOL)flag { _loadsImagesAutomatically = flag; [self _changed]; }
 - (BOOL)allowsAnimatedImages { return _allowsAnimatedImages; }
-- (void)setAllowsAnimatedImages:(BOOL)flag { _allowsAnimatedImages = flag; }
+- (void)setAllowsAnimatedImages:(BOOL)flag { _allowsAnimatedImages = flag; [self _changed]; }
 - (BOOL)allowsAnimatedImageLooping { return _allowsAnimatedImageLooping; }
-- (void)setAllowsAnimatedImageLooping:(BOOL)flag { _allowsAnimatedImageLooping = flag; }
+- (void)setAllowsAnimatedImageLooping:(BOOL)flag { _allowsAnimatedImageLooping = flag; [self _changed]; }
 - (BOOL)arePlugInsEnabled { return _plugInsEnabled; }
-- (void)setPlugInsEnabled:(BOOL)flag { _plugInsEnabled = flag; }
+- (void)setPlugInsEnabled:(BOOL)flag { _plugInsEnabled = flag; [self _changed]; }
 - (BOOL)userStyleSheetEnabled { return _userStyleSheetEnabled; }
-- (void)setUserStyleSheetEnabled:(BOOL)flag { _userStyleSheetEnabled = flag; }
+- (void)setUserStyleSheetEnabled:(BOOL)flag { _userStyleSheetEnabled = flag; [self _changed]; }
 - (NSURL *)userStyleSheetLocation { return [[_userStyleSheetLocation retain] autorelease]; }
 - (void)setUserStyleSheetLocation:(NSURL *)loc {
     if (loc != _userStyleSheetLocation) {
         [_userStyleSheetLocation release];
         _userStyleSheetLocation = [loc retain];
+        [self _changed];
     }
+}
+
+- (NSString *)sansSerifFontFamily { NSString *value = [_values objectForKey:@"sansSerifFontFamily"]; return value ? [[value retain] autorelease] : @"Helvetica"; }
+- (void)setSansSerifFontFamily:(NSString *)family { [self _setValue:[[family copy] autorelease] forPreference:@"sansSerifFontFamily"]; }
+- (NSString *)serifFontFamily { NSString *value = [_values objectForKey:@"serifFontFamily"]; return value ? [[value retain] autorelease] : @"Times"; }
+- (void)setSerifFontFamily:(NSString *)family { [self _setValue:[[family copy] autorelease] forPreference:@"serifFontFamily"]; }
+- (NSString *)cursiveFontFamily { NSString *value = [_values objectForKey:@"cursiveFontFamily"]; return value ? [[value retain] autorelease] : @"Apple Chancery"; }
+- (void)setCursiveFontFamily:(NSString *)family { [self _setValue:[[family copy] autorelease] forPreference:@"cursiveFontFamily"]; }
+- (NSString *)fantasyFontFamily { NSString *value = [_values objectForKey:@"fantasyFontFamily"]; return value ? [[value retain] autorelease] : @"Papyrus"; }
+- (void)setFantasyFontFamily:(NSString *)family { [self _setValue:[[family copy] autorelease] forPreference:@"fantasyFontFamily"]; }
+- (NSString *)defaultTextEncodingName { NSString *value = [_values objectForKey:@"defaultTextEncodingName"]; return value ? [[value retain] autorelease] : @"ISO-8859-1"; }
+- (void)setDefaultTextEncodingName:(NSString *)family { [self _setValue:[[family copy] autorelease] forPreference:@"defaultTextEncodingName"]; }
+- (int)minimumFontSize { return [[_values objectForKey:@"minimumFontSize"] intValue]; }
+- (void)setMinimumFontSize:(int)size { [self _setValue:[NSNumber numberWithInt:size > 0 ? size : 0] forPreference:@"minimumFontSize"]; }
+- (int)minimumLogicalFontSize { return [[_values objectForKey:@"minimumLogicalFontSize"] intValue]; }
+- (void)setMinimumLogicalFontSize:(int)size { [self _setValue:[NSNumber numberWithInt:size > 0 ? size : 0] forPreference:@"minimumLogicalFontSize"]; }
+- (BOOL)isJavaEnabled { NSNumber *value = [_values objectForKey:@"javaEnabled"]; return value ? [value boolValue] : NO; }
+- (void)setJavaEnabled:(BOOL)flag { [self _setValue:[NSNumber numberWithBool:flag] forPreference:@"javaEnabled"]; }
+- (BOOL)privateBrowsingEnabled { NSNumber *value = [_values objectForKey:@"privateBrowsingEnabled"]; return value ? [value boolValue] : NO; }
+- (void)setPrivateBrowsingEnabled:(BOOL)flag { [self _setValue:[NSNumber numberWithBool:flag] forPreference:@"privateBrowsingEnabled"]; }
+- (BOOL)shouldPrintBackgrounds { NSNumber *value = [_values objectForKey:@"shouldPrintBackgrounds"]; return value ? [value boolValue] : NO; }
+- (void)setShouldPrintBackgrounds:(BOOL)flag { [self _setValue:[NSNumber numberWithBool:flag] forPreference:@"shouldPrintBackgrounds"]; }
+- (BOOL)tabsToLinks { NSNumber *value = [_values objectForKey:@"tabsToLinks"]; return value ? [value boolValue] : NO; }
+- (void)setTabsToLinks:(BOOL)flag { [self _setValue:[NSNumber numberWithBool:flag] forPreference:@"tabsToLinks"]; }
+- (BOOL)usesPageCache { NSNumber *value = [_values objectForKey:@"usesPageCache"]; return value ? [value boolValue] : YES; }
+- (void)setUsesPageCache:(BOOL)flag { [self _setValue:[NSNumber numberWithBool:flag] forPreference:@"usesPageCache"]; }
+
+// Every preference the runner applies, by the key its WebPreferences knows it by.
+- (NSDictionary *)_wkr_settings {
+    NSMutableDictionary *settings = [NSMutableDictionary dictionaryWithDictionary:_values];
+    [settings setObject:_standardFontFamily forKey:@"standardFontFamily"];
+    [settings setObject:_fixedFontFamily forKey:@"fixedFontFamily"];
+    [settings setObject:[NSNumber numberWithInt:_defaultFontSize] forKey:@"defaultFontSize"];
+    [settings setObject:[NSNumber numberWithInt:_defaultFixedFontSize] forKey:@"defaultFixedFontSize"];
+    [settings setObject:[NSNumber numberWithBool:_javaScriptEnabled] forKey:@"javaScriptEnabled"];
+    [settings setObject:[NSNumber numberWithBool:_javaScriptCanOpenWindowsAutomatically] forKey:@"javaScriptCanOpenWindowsAutomatically"];
+    [settings setObject:[NSNumber numberWithBool:_loadsImagesAutomatically] forKey:@"loadsImagesAutomatically"];
+    [settings setObject:[NSNumber numberWithBool:_allowsAnimatedImages] forKey:@"allowsAnimatedImages"];
+    [settings setObject:[NSNumber numberWithBool:_allowsAnimatedImageLooping] forKey:@"allowsAnimatedImageLooping"];
+    [settings setObject:[NSNumber numberWithBool:_plugInsEnabled] forKey:@"plugInsEnabled"];
+    [settings setObject:[NSNumber numberWithBool:_userStyleSheetEnabled] forKey:@"userStyleSheetEnabled"];
+    if (_userStyleSheetLocation != nil) {
+        [settings setObject:[_userStyleSheetLocation absoluteString] forKey:@"userStyleSheetLocation"];
+    }
+    return settings;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
@@ -178,6 +262,8 @@ static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = ni
 
 NSString *WebKitErrorDomain = @"WebKitErrorDomain";
 
+#if !defined(__ppc__)
+// The stubs of the C API of WebKit 2 and the service entry points, which ppc never had
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -7649,3 +7735,5 @@ void* _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString(vo
     if (verbose) puts("STUB: _ZN6WebKit44setCrashReportApplicationSpecificInformationEPK10__CFString called");
     return NULL;
 }
+
+#endif // !__ppc__

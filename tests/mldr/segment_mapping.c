@@ -148,6 +148,19 @@ void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
 	(void)prot;
 	abort(); // The fixture uses host mappings without an ARM64 CPU backend.
 }
+
+uintptr_t emu_arm64_dylinker_address(void)
+{
+	return 0; // anywhere, as without a persistent translation cache
+}
+
+void emu_arm64_note_image(uintptr_t start, size_t size, int fd, off_t offset)
+{
+	(void)start;
+	(void)size;
+	(void)fd;
+	(void)offset; // no translation cache to tell
+}
 #endif
 
 #if defined(__aarch64__)

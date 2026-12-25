@@ -86,6 +86,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
 - (void) removeAllDeliveredNotifications;
 
 - (void) setNotificationCategories: (NSSet<UNNotificationCategory *> *) categories;
+- (void) setBadgeCount: (NSInteger) newBadgeCount withCompletionHandler: (void (^)(NSError *error)) completionHandler;
 - (void) getNotificationCategoriesWithCompletionHandler: (void (^)(NSSet<UNNotificationCategory *> *categories)) completionHandler;
 
 @end

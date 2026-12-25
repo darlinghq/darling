@@ -23,6 +23,8 @@
 
 #import <Foundation/Foundation.h>
 
+FOUNDATION_EXPORT NSString * const SFSpeechErrorDomain;
+
 #import <Speech/AFDictationDelegate.h>
 #import <Speech/SFSpeechRecognitionBufferDelegate.h>
 #import <Speech/SFAcousticFeature.h>

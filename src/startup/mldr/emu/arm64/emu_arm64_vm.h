@@ -35,6 +35,9 @@ struct emu_arm64_vm {
 	uintptr_t next_anonymous;
 	uint64_t next_owner;
 	void (*invalidate)(void* context, uint64_t address, size_t size);
+	// Called instead of invalidate for a mapping of a file that allows execution, fixed or not: it drops the
+	// translations of other code in the range. NULL: invalidate as for any other fixed mapping.
+	void (*map_code)(void* context, uint64_t address, size_t size, int fd, off_t offset);
 	void* context;
 	// Host memory is visible to the guest: memory no guest mapping covers, above the guest's 4 GiB __PAGEZERO, can be
 	// read and written as far as the host has it mapped (the data of host libraries the guest calls).

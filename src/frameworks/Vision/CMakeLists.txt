@@ -61,6 +61,7 @@ add_framework(Vision
         src/VNTranslationalImageRegistrationRequest.m
         src/VNSequenceRequestHandler.m
         src/VNImageRequestHandler.m
+        src/VNDetectContoursRequest.m
         src/VNCalculateImageAestheticsScoresRequest.m
         src/VNImageAestheticsScoresObservation.m
         src/VNGenerateForegroundInstanceMaskRequest.m

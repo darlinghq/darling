@@ -566,3 +566,15 @@
 	path = src/external/astc-encoder
 	url = ../astc-encoder.git
 	branch = 5.x
+[submodule "src/external/highway"]
+	path = src/external/highway
+	url = ../darling-highway.git
+	branch = darling-v0.13.0
+[submodule "src/external/libjxl"]
+	path = src/external/libjxl
+	url = ../darling-libjxl.git
+	branch = darling-v0.13.0
+[submodule "src/external/skcms"]
+	path = src/external/skcms
+	url = ../darling-skcms.git
+	branch = darling-v0.13.0
