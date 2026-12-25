@@ -83,6 +83,12 @@ static NSError *statusError(OSStatus status)
 	return [NSError errorWithDomain: NSOSStatusErrorDomain code: status userInfo: nil];
 }
 
+// Registered components exist only to be found; AUAudioUnit instantiates the class itself.
+static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *description)
+{
+	return NULL;
+}
+
 @implementation AUAudioUnit {
 	AudioComponentDescription _description;
 	NSString *_name;
@@ -90,6 +96,8 @@ static NSError *statusError(OSStatus status)
 	BOOL _allocated;
 	AUAudioUnitBusArray *_emptyInputs, *_emptyOutputs;
 }
+
+@synthesize fullState = _fullState;
 
 - (instancetype)initWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options error:(NSError **)outError
 {
@@ -100,6 +108,14 @@ static NSError *statusError(OSStatus status)
 	_name = [entry.name copy];
 	_version = entry.version;
 	_maximumFramesToRender = 512;
+	_renderQuality = 127; // GUESS: kRenderQuality_Max
+	_component = AudioComponentFindNext(NULL, &_description);
+	if (!entry && _component) {
+		CFStringRef componentName = NULL;
+		if (AudioComponentCopyName(_component, &componentName) == noErr)
+			_name = (NSString *) componentName;
+		AudioComponentGetVersion(_component, &_version);
+	}
 	return self;
 }
 
@@ -119,6 +135,9 @@ static NSError *statusError(OSStatus status)
 		[registrations() addObject: entry];
 	}
 	[entry release];
+	// Makes AudioComponentFindNext find the unit. AudioComponentInstanceNew does not work on such a component.
+	if (!AudioComponentRegister(&componentDescription, (CFStringRef) name, version, noPlugIn))
+		NSLog(@"AUAudioUnit: could not register a component for %@", cls);
 }
 
 + (void)instantiateWithComponentDescription:(AudioComponentDescription)componentDescription options:(AudioComponentInstantiationOptions)options completionHandler:(void (^)(AUAudioUnit *, NSError *))completionHandler
@@ -147,6 +166,10 @@ static NSError *statusError(OSStatus status)
 	[_parameterTree release];
 	[_channelCapabilities release];
 	[_fullState release];
+	[_currentPreset release];
+	[_contextName release];
+	[_musicalContextBlock release];
+	[_transportStateBlock release];
 	[super dealloc];
 }
 
@@ -219,6 +242,101 @@ static NSError *statusError(OSStatus status)
 - (BOOL)shouldChangeToFormat:(AVAudioFormat *)format forBus:(AUAudioUnitBus *)bus
 {
 	return YES;
+}
+
+- (void)setRenderResourcesAllocated:(BOOL)flag
+{
+	_allocated = flag;
+}
+
+// The state is what was last set, with the unit's identity and parameter values on top.
+- (NSDictionary *)fullState
+{
+	NSMutableData *data = [NSMutableData data];
+	for (AUParameter *parameter in self.parameterTree.allParameters) {
+		uint64_t address = parameter.address;
+		AUValue value = parameter.value;
+		[data appendBytes: &address length: sizeof(address)];
+		[data appendBytes: &value length: sizeof(value)];
+	}
+	NSMutableDictionary *state = [NSMutableDictionary dictionaryWithDictionary: _fullState];
+	// GUESS: "data" holds address and value pairs; its real layout is private.
+	[state addEntriesFromDictionary: @{
+		@"type": @(_description.componentType),
+		@"subtype": @(_description.componentSubType),
+		@"manufacturer": @(_description.componentManufacturer),
+		@"version": @(self.componentVersion),
+		@"name": self.currentPreset.name ?: @"",
+		@"data": data,
+	}];
+	return state;
+}
+
+- (void)setFullState:(NSDictionary *)fullState
+{
+	NSDictionary *copy = [fullState copy];
+	[_fullState release];
+	_fullState = copy;
+
+	// The parameter values of another unit are not applied.
+	NSData *data = fullState[@"data"];
+	if (![data isKindOfClass: [NSData class]]
+			|| ![fullState[@"type"] isEqual: @(_description.componentType)]
+			|| ![fullState[@"subtype"] isEqual: @(_description.componentSubType)]
+			|| ![fullState[@"manufacturer"] isEqual: @(_description.componentManufacturer)])
+		return;
+	const size_t entry = sizeof(uint64_t) + sizeof(AUValue);
+	[self willChangeValueForKey: @"allParameterValues"];
+	for (size_t offset = 0; offset + entry <= data.length; offset += entry) {
+		uint64_t address;
+		AUValue value;
+		[data getBytes: &address range: NSMakeRange(offset, sizeof(address))];
+		[data getBytes: &value range: NSMakeRange(offset + sizeof(address), sizeof(value))];
+		[self.parameterTree parameterWithAddress: address].value = value;
+	}
+	[self didChangeValueForKey: @"allParameterValues"];
+}
+
+- (NSDictionary *)fullStateForDocument
+{
+	return self.fullState;
+}
+
+- (void)setFullStateForDocument:(NSDictionary *)fullState
+{
+	self.fullState = fullState;
+}
+
+- (NSArray<AUAudioUnitPreset *> *)factoryPresets
+{
+	return nil;
+}
+
+// GUESS: a unit that does not say has no parameters for an overview.
+- (NSArray<NSNumber *> *)parametersForOverviewWithCount:(NSInteger)count
+{
+	return @[];
+}
+
+// Only its change notifications carry meaning.
+- (BOOL)allParameterValues
+{
+	return NO;
+}
+
+- (BOOL)isMusicDeviceOrEffect
+{
+	return _description.componentType == kAudioUnitType_MusicDevice || _description.componentType == kAudioUnitType_MusicEffect;
+}
+
+- (NSInteger)virtualMIDICableCount
+{
+	return 0;
+}
+
+- (BOOL)isRenderingOffline
+{
+	return _renderingOffline;
 }
 
 - (BOOL)canProcessInPlace
@@ -482,6 +600,36 @@ static NSError *statusError(OSStatus status)
 			return;
 		}
 	}
+}
+
+@end
+
+@implementation AUAudioUnitPreset
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super init]))
+		return nil;
+	_number = [coder decodeIntegerForKey: @"number"];
+	_name = [[coder decodeObjectOfClass: [NSString class] forKey: @"name"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger: _number forKey: @"number"];
+	[coder encodeObject: _name forKey: @"name"];
+}
+
+- (void)dealloc
+{
+	[_name release];
+	[super dealloc];
 }
 
 @end

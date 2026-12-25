@@ -55,7 +55,21 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 	AUAudioFrameCount frameCount, NSInteger outputBusNumber, AudioBufferList *outputData,
 	const AURenderEvent * _Nullable realtimeEventListHead, AURenderPullInputBlock _Nullable pullInputBlock);
 
-@class AVAudioFormat, AUAudioUnitBusArray;
+@class AVAudioFormat, AUAudioUnitBusArray, AUAudioUnitPreset;
+
+typedef BOOL (^AUHostMusicalContextBlock)(double * _Nullable currentTempo, double * _Nullable timeSignatureNumerator,
+	NSInteger * _Nullable timeSignatureDenominator, double * _Nullable currentBeatPosition, NSInteger * _Nullable sampleOffsetToNextBeat,
+	double * _Nullable currentMeasureDownbeatPosition);
+
+typedef NS_OPTIONS(NSUInteger, AUHostTransportStateFlags) {
+	AUHostTransportStateChanged = 1,
+	AUHostTransportStateMoving = 2,
+	AUHostTransportStateRecording = 4,
+	AUHostTransportStateCycling = 8,
+};
+
+typedef BOOL (^AUHostTransportStateBlock)(AUHostTransportStateFlags * _Nullable transportStateFlags, double * _Nullable currentSamplePosition,
+	double * _Nullable cycleStartBeatPosition, double * _Nullable cycleEndBeatPosition);
 
 @interface AUAudioUnit : NSObject
 
@@ -71,6 +85,7 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 @property (nonatomic, readonly, nullable) NSString *audioUnitName;
 @property (nonatomic, readonly, nullable) NSString *manufacturerName;
 @property (nonatomic, readonly) UInt32 componentVersion;
+@property (nonatomic, readonly) AudioComponent component;
 
 - (BOOL)allocateRenderResourcesAndReturnError:(NSError **)outError;
 - (void)deallocateRenderResources;
@@ -92,6 +107,19 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 @property (nonatomic, readonly) NSTimeInterval tailTime;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *channelCapabilities;
 @property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *fullState;
+@property (nonatomic, copy, nullable) NSDictionary<NSString *, id> *fullStateForDocument;
+@property (nonatomic, readonly, copy, nullable) NSArray<AUAudioUnitPreset *> *factoryPresets;
+@property (nonatomic, retain, nullable) AUAudioUnitPreset *currentPreset;
+- (NSArray<NSNumber *> *)parametersForOverviewWithCount:(NSInteger)count;
+// Observed to learn that any parameter value may have changed.
+@property (nonatomic, readonly) BOOL allParameterValues;
+@property (nonatomic, readonly, getter=isMusicDeviceOrEffect) BOOL musicDeviceOrEffect;
+@property (nonatomic, readonly) NSInteger virtualMIDICableCount;
+@property (nonatomic) NSInteger renderQuality;
+@property (nonatomic, copy, nullable) NSString *contextName;
+// Set by the host, called by the unit while rendering.
+@property (nonatomic, copy, nullable) AUHostMusicalContextBlock musicalContextBlock;
+@property (nonatomic, copy, nullable) AUHostTransportStateBlock transportStateBlock;
 
 @end
 
@@ -108,6 +136,11 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *supportedChannelCounts;
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *supportedChannelLayoutTags;
 @property (nonatomic) NSTimeInterval contextPresentationLatency;
+@end
+
+@interface AUAudioUnitPreset : NSObject <NSSecureCoding>
+@property (nonatomic) NSInteger number;
+@property (nonatomic, copy) NSString *name;
 @end
 
 @interface AUAudioUnitBusArray : NSObject <NSFastEnumeration>

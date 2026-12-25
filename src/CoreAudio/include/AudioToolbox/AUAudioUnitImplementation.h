@@ -31,6 +31,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AUAudioUnit (AUAudioUnitImplementation)
+// A subclass that rejects a format after calling super's -allocateRenderResourcesAndReturnError: resets this to NO.
+- (void)setRenderResourcesAllocated:(BOOL)flag;
 // Asked before a bus of the unit changes its format.
 - (BOOL)shouldChangeToFormat:(AVAudioFormat *)format forBus:(AUAudioUnitBus *)bus;
 @end
