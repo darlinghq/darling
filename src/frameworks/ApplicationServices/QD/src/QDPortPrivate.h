@@ -254,6 +254,8 @@ QD_HIDDEN void QDPortResetVisible(struct QDPort *port);
 // Defining a region by drawing (QDRgnDef.c): the drawing calls hand what they draw to these while a region is open.
 QD_HIDDEN void QDRgnDefDispose(struct QDPort *port);
 QD_HIDDEN void QDDeviceDispose(struct QDPort *port);
+// Whether pm is the pixel map of a device of this system (their base addresses are addresses, whatever their version)
+QD_HIDDEN Boolean QDDeviceOwnsPixMap(PixMapHandle pm);
 QD_HIDDEN void QDRgnDefRect(struct QDPort *port, const Rect *r);
 QD_HIDDEN void QDRgnDefRgn(struct QDPort *port, RgnHandle rgn);
 QD_HIDDEN void QDRgnDefLine(struct QDPort *port, Point from, Point to);

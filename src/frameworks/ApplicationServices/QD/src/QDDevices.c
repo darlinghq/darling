@@ -111,6 +111,19 @@ static struct QDDevice *ownRecordOf(GDHandle h)
 // Whether the programs of this process draw into the screen: see screensTakeOtherDepths.
 static Boolean screensTakeOtherDepths(void);
 
+QD_HIDDEN Boolean QDDeviceOwnsPixMap(PixMapHandle pm)
+{
+	Boolean owns = false;
+
+	pthread_mutex_lock(&gLock);
+	for (struct QDDevice *d = gScreens; d && !owns; d = d->next)
+		owns = pm == &d->pixMapMaster;
+	for (struct QDDevice *d = gWorldDevices; d && !owns; d = d->nextWorld)
+		owns = pm == &d->pixMapMaster;
+	pthread_mutex_unlock(&gLock);
+	return owns;
+}
+
 // The base address of the pixels of a screen: those of the framebuffer of the CoreGraphics display for a program that was
 // linked against an SDK before 10.6 (what it draws there is shown, see CGDisplayBaseAddress), NULL otherwise (see
 // PixMap32Bit for the quirk). The pixel maps of window ports are not part of it: a window keeps its own pixels, which

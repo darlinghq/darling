@@ -35,6 +35,7 @@
 #import <Accounts/ACProtobufVariableValue.h>
 #import <Accounts/ACDManagedAccountType.h>
 #import <Accounts/ACAccountStore.h>
+#import <Accounts/ACMonitoredAccountStore.h>
 #import <Accounts/ACAccount.h>
 #import <Accounts/ACAccountType.h>
 #import <Accounts/ACPersonaManager.h>
