@@ -36,9 +36,14 @@ public protocol _UICustomRawRepresentableTraitDefinition: UITraitDefinition {
 
 // A trait the Objective-C trait collection stores.
 protocol _UIBuiltinTrait {
+    associatedtype Value: Equatable
     static var objcTrait: AnyClass { get }
-    static func read(_ traits: UITraitCollection) -> Any
+    static func read(_ traits: UITraitCollection) -> Value
     static func single(_ value: Any) -> UITraitCollection?
+}
+
+extension _UIBuiltinTrait {
+    static func differs(_ a: UITraitCollection, _ b: UITraitCollection) -> Bool { return read(a) != read(b) }
 }
 
 public protocol UIMutableTraits {
@@ -545,7 +550,7 @@ public struct UITraitUserInterfaceIdiom: UITraitDefinition {
 
 extension UITraitUserInterfaceIdiom: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceIdiom.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceIdiom }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceIdiom }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceIdiom).map { UITraitCollection(userInterfaceIdiom: $0) }
     }
@@ -570,7 +575,7 @@ public struct UITraitUserInterfaceStyle: UITraitDefinition {
 
 extension UITraitUserInterfaceStyle: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceStyle.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceStyle }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceStyle }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceStyle).map { UITraitCollection(userInterfaceStyle: $0) }
     }
@@ -595,7 +600,7 @@ public struct UITraitUserInterfaceLevel: UITraitDefinition {
 
 extension UITraitUserInterfaceLevel: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitUserInterfaceLevel.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.userInterfaceLevel }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.userInterfaceLevel }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceLevel).map { UITraitCollection(userInterfaceLevel: $0) }
     }
@@ -620,9 +625,9 @@ public struct UITraitActiveAppearance: UITraitDefinition {
 
 extension UITraitActiveAppearance: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitActiveAppearance.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.activeAppearance }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.activeAppearance }
     static func single(_ value: Any) -> UITraitCollection? {
-        return nil
+        return (value as? UIUserInterfaceActiveAppearance).map { UITraitCollection(activeAppearance: $0) }
     }
 }
 
@@ -645,7 +650,7 @@ public struct UITraitHorizontalSizeClass: UITraitDefinition {
 
 extension UITraitHorizontalSizeClass: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitHorizontalSizeClass.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.horizontalSizeClass }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.horizontalSizeClass }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceSizeClass).map { UITraitCollection(horizontalSizeClass: $0) }
     }
@@ -670,7 +675,7 @@ public struct UITraitVerticalSizeClass: UITraitDefinition {
 
 extension UITraitVerticalSizeClass: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitVerticalSizeClass.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.verticalSizeClass }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.verticalSizeClass }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIUserInterfaceSizeClass).map { UITraitCollection(verticalSizeClass: $0) }
     }
@@ -695,7 +700,7 @@ public struct UITraitDisplayScale: UITraitDefinition {
 
 extension UITraitDisplayScale: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitDisplayScale.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.displayScale }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.displayScale }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? CGFloat).map { UITraitCollection(displayScale: $0) }
     }
@@ -720,7 +725,7 @@ public struct UITraitDisplayGamut: UITraitDefinition {
 
 extension UITraitDisplayGamut: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitDisplayGamut.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.displayGamut }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.displayGamut }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIDisplayGamut).map { UITraitCollection(displayGamut: $0) }
     }
@@ -745,7 +750,7 @@ public struct UITraitAccessibilityContrast: UITraitDefinition {
 
 extension UITraitAccessibilityContrast: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitAccessibilityContrast.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.accessibilityContrast }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.accessibilityContrast }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIAccessibilityContrast).map { UITraitCollection(accessibilityContrast: $0) }
     }
@@ -770,7 +775,7 @@ public struct UITraitPreferredContentSizeCategory: UITraitDefinition {
 
 extension UITraitPreferredContentSizeCategory: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitPreferredContentSizeCategory.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.preferredContentSizeCategory }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.preferredContentSizeCategory }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UIContentSizeCategory).map { UITraitCollection(preferredContentSizeCategory: $0) }
     }
@@ -795,7 +800,7 @@ public struct UITraitLayoutDirection: UITraitDefinition {
 
 extension UITraitLayoutDirection: _UIBuiltinTrait {
     static var objcTrait: AnyClass { return __UITraitLayoutDirection.self }
-    static func read(_ traits: UITraitCollection) -> Any { return traits.layoutDirection }
+    static func read(_ traits: UITraitCollection) -> Value { return traits.layoutDirection }
     static func single(_ value: Any) -> UITraitCollection? {
         return (value as? UITraitEnvironmentLayoutDirection).map { UITraitCollection(layoutDirection: $0) }
     }
@@ -836,6 +841,10 @@ private let builtinTraits: [UITrait] = [
 ]
 
 private func differs<T: UITraitDefinition>(_ trait: T.Type, _ a: UITraitCollection, _ b: UITraitCollection) -> Bool {
+    // Not by the cast below: Swift does not record that an imported enumeration is Equatable unless its type is used so.
+    if let builtin = T.self as? any _UIBuiltinTrait.Type {
+        return builtin.differs(a, b)
+    }
     let first = a._value(trait), second = b._value(trait)
     func equal<E: Equatable>(_ first: E) -> Bool { return first == second as? E }
     if let first = first as? any Equatable {

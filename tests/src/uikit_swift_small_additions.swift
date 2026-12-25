@@ -91,6 +91,15 @@ MainActor.assumeIsolated {
     check(names(more.changedTraits(from: dark)) == ["UITraitDisplayScale", "UITraitHorizontalSizeClass"], "two changed traits")
     check(dark.changedTraits(from: dark).isEmpty && none.changedTraits(from: nil).isEmpty, "no changed traits")
     check(names(dark.changedTraits(from: nil)) == ["UITraitUserInterfaceStyle"], "changed from nothing")
+    let active = none.replacing(UITraitActiveAppearance.self, value: .active)
+    check(names(active.changedTraits(from: none)) == ["UITraitActiveAppearance"], "changed active appearance")
+    // The Objective-C method.
+    let compare = NSSelectorFromString("changedTraitsFromTraitCollection:")
+    func count(_ traits: UITraitCollection, _ other: UITraitCollection?) -> Int? {
+        let changed: AnyObject = traits.perform(compare, with: other).takeUnretainedValue()
+        return (changed as? NSSet).map { Array($0).count }
+    }
+    check(count(none, nil) == 0 && count(dark, nil) == 1 && count(more, dark) == 2, "changed traits in Objective-C")
     let custom = none.replacing(Custom.self, value: 5)
     check(names(custom.changedTraits(from: none)) == ["Custom"], "changed custom trait")
     check(custom.changedTraits(from: none.replacing(Custom.self, value: 5)).isEmpty, "same custom trait")
