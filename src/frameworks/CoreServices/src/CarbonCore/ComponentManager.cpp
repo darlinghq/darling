@@ -47,8 +47,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 ComponentManager* ComponentManager::instance()
 {
-	static ComponentManager inst;
-	return &inst;
+	// Never destroyed: an atexit() handler or a termination routine registered before the first call, and other threads,
+	// a sound thread for one, still use the Component Manager while exit() runs static destructors.
+	static ComponentManager* inst = new ComponentManager;
+	return inst;
 }
 
 ComponentManager::ComponentManager()
