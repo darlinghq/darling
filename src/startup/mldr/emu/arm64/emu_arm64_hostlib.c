@@ -19,15 +19,16 @@
 #include <libavformat/avformat.h>
 #include <libavformat/version.h>
 #include <libavutil/error.h>
-#include <libavutil/opt.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #define MAX_LIBRARIES 32
 
@@ -36,41 +37,13 @@ struct hostlib_handle {
 	const struct emu_hl_library* description;   // NULL for a library without one: see lookup_symbol
 };
 
-enum hostlib_op {
-	HOSTLIB_MEM_NONE,
-	HOSTLIB_MEM_ALLOC,
-	HOSTLIB_MEM_ALLOC_ARRAY,
-	HOSTLIB_MEM_FREE,
-	HOSTLIB_MEM_FREEP,
-	HOSTLIB_AVIO_ALLOC,
-	HOSTLIB_AVIO_FREE,
-	HOSTLIB_AVIO_READ,
-	HOSTLIB_AVIO_SEEK,
-	HOSTLIB_AVIO_SIZE,
-	HOSTLIB_FORMAT_ALLOC,
-	HOSTLIB_FORMAT_FREE,
-	HOSTLIB_FORMAT_OPEN,
-	HOSTLIB_FORMAT_PROBE,
-	HOSTLIB_FORMAT_CLOSE,
-	HOSTLIB_PACKET_SIDE_DATA_GET,
-	HOSTLIB_CODEC_FIND,
-	HOSTLIB_CODEC_ALLOC,
-	HOSTLIB_CODEC_FREE,
-	HOSTLIB_CODEC_PARAMETERS,
-	HOSTLIB_CODEC_OPEN,
-	HOSTLIB_OPT_ARRAY_SIZE,
-	HOSTLIB_OPT_ARRAY,
-};
+struct ffmpeg_op_entry;
 
 struct hostlib_symbol {
 	const void* target;
 	const struct emu_hl_library* library;
 	const struct emu_hl_func* function;
-	enum hostlib_op memory_op;
-	void (*release)(void*);
-	void (*avio_free)(AVIOContext**);
-	void (*format_free)(AVFormatContext*);
-	void (*codec_free)(AVCodecContext**);
+	const struct ffmpeg_op_entry* special;   // NULL: the bridge's generic call
 };
 
 // A described function's guest entry: x8 is the indirect result register of AAPCS64, which a function returning a
@@ -96,68 +69,6 @@ struct hostlib_string {
 	char contents[];
 };
 
-// Host and guest storage have separate lifetimes and share an entry while
-// the guest holds the allocation. Only the host address goes to libavutil.
-struct hostlib_buffer {
-	struct hostlib_buffer* next;
-	void* host;
-	uintptr_t guest;
-	uint64_t owner;
-	size_t size;
-	struct hostlib_io* io;
-};
-
-struct hostlib_io {
-	struct hostlib_io* next;
-	struct hostlib_buffer* buffer;
-	struct hostlib_format* format;
-	AVIOContext* native;
-	uintptr_t guest;
-	uint64_t owner;
-	uintptr_t opaque;
-	uintptr_t read;
-	uintptr_t seek;
-	bool busy;
-};
-
-struct hostlib_mapping {
-	uintptr_t address;
-	uint64_t owner;
-	size_t size;
-};
-
-struct hostlib_format {
-	struct hostlib_format* next;
-	struct hostlib_io* io;
-	AVFormatContext* native;
-	uintptr_t guest;
-	uint64_t owner;
-	struct hostlib_mapping streams;
-	struct hostlib_mapping payload;
-	bool busy;
-};
-
-struct hostlib_codec {
-	struct hostlib_codec* next;
-	const AVCodec* native;
-	uintptr_t guest;
-	uint64_t owner;
-};
-
-struct hostlib_decoder {
-	struct hostlib_decoder* next;
-	AVCodecContext* native;
-	uintptr_t guest;
-	uint64_t owner;
-};
-
-struct hostlib_io_call {
-	struct emu_arm64_vm* vm;
-	const struct darling_emu_arm64_state* state;
-	emu_arm64_hostlib_callback callback;
-	struct hostlib_io* io;
-};
-
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct hostlib_handle libraries[MAX_LIBRARIES];
 static size_t library_count;
@@ -165,12 +76,6 @@ static struct hostlib_symbol symbols[DARLING_EMU_DLSYM_MAX_SLOTS];
 static size_t symbol_count;
 static hostlib_stub* stubs;
 static struct hostlib_string* strings;
-static struct hostlib_buffer* buffers;
-static struct hostlib_io* io_contexts;
-static struct hostlib_format* formats;
-static struct hostlib_codec* codecs;
-static struct hostlib_decoder* decoders;
-static _Thread_local const struct hostlib_io_call* io_call;
 // The message for dlerror(): the last failed open or lookup of this thread, until read.
 static _Thread_local char last_error[PATH_MAX + 96];
 
@@ -317,154 +222,70 @@ uintptr_t emu_arm64_hostlib_intern_string(struct emu_arm64_vm* vm, const char* t
 	return guest;
 }
 
-// The FFmpeg allocation prototypes use void*, so the signature alone does
-// not specify byte counts, pointer indirection or allocation ownership.
-static enum hostlib_op ffmpeg_op(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
+// FFmpeg's objects are the host's own: the guest gets the host addresses of the contexts, frames, packets and
+// buffers libavcodec, libavformat and libavutil allocate, and reads and writes their fields in place (host memory is
+// visible to the guest), as a native caller does. That needs the guest's layout of every struct it reaches so to be
+// the host's, which ffmpeg_layouts_match checks. A buffer from av_malloc() that the guest hands over to FFmpeg (the
+// extradata of a codec context, the buffer of an I/O context) is then FFmpeg's to free or reallocate, as its
+// documentation has it.
+//
+// What the descriptions cannot pass are the va_list and FILE parameters, which are not the same type on both sides
+// (darwin-arm64-skip in ffmpeg.hostlib), and log callbacks, which take a va_list. Those functions have operations of
+// their own here. The printf-like functions are described here with the format argument their variadic arguments
+// follow, for every FFmpeg version the generated descriptions are of.
+enum ffmpeg_special {
+	FFMPEG_PRINTF = 1,      // variadic arguments as a printf format says
+	FFMPEG_VA_LIST,         // a printf format and the va_list of its arguments
+	FFMPEG_LOG_CALLBACK,    // av_log_set_callback()
+	FFMPEG_FILE,            // writes to the FILE that is its first argument
+	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE
+};
+
+struct ffmpeg_op_entry {
+	const char* name;
+	enum ffmpeg_special op;
+	uint8_t format;   // FFMPEG_VA_LIST: the argument indexes of the format and the va_list
+	uint8_t va;
+	struct emu_hl_ann variadic;   // FFMPEG_PRINTF
+};
+
+#define FFMPEG_PRINTF_AT(format) { .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_PRINTF | ((format) << 8) }
+
+static const struct ffmpeg_op_entry ffmpeg_ops[] = {
+	{ "av_log", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(3) },
+	{ "av_log_once", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(5) },
+	{ "avio_printf", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(2) },
+	{ "av_vlog", FFMPEG_VA_LIST, 2, 3 },
+	{ "av_log_default_callback", FFMPEG_VA_LIST, 2, 3 },
+	{ "av_log_format_line", FFMPEG_VA_LIST, 2, 3 },
+	{ "av_log_format_line2", FFMPEG_VA_LIST, 2, 3 },
+	{ "avio_vprintf", FFMPEG_VA_LIST, 1, 2 },
+	{ "av_log_set_callback", FFMPEG_LOG_CALLBACK, 0, 0 },
+	{ "av_hex_dump", FFMPEG_FILE, 0, 0 },
+	{ "av_pkt_dump2", FFMPEG_FILE, 0, 0 },
+	{ "av_fopen_utf8", FFMPEG_FOPEN, 0, 0 },
+};
+
+static const struct ffmpeg_op_entry* ffmpeg_op(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
 {
 	if (strcmp(lib->name, "ffmpeg") != 0)
-		return HOSTLIB_MEM_NONE;
-	if (!strcmp(fn->name, "av_malloc") || !strcmp(fn->name, "av_mallocz"))
-		return HOSTLIB_MEM_ALLOC;
-	if (!strcmp(fn->name, "av_malloc_array") || !strcmp(fn->name, "av_calloc"))
-		return HOSTLIB_MEM_ALLOC_ARRAY;
-	if (!strcmp(fn->name, "av_free"))
-		return HOSTLIB_MEM_FREE;
-	if (!strcmp(fn->name, "av_freep"))
-		return HOSTLIB_MEM_FREEP;
-	if (!strcmp(fn->name, "avio_alloc_context"))
-		return HOSTLIB_AVIO_ALLOC;
-	if (!strcmp(fn->name, "avio_context_free"))
-		return HOSTLIB_AVIO_FREE;
-	if (!strcmp(fn->name, "avio_read") || !strcmp(fn->name, "avio_read_partial"))
-		return HOSTLIB_AVIO_READ;
-	if (!strcmp(fn->name, "avio_seek"))
-		return HOSTLIB_AVIO_SEEK;
-	if (!strcmp(fn->name, "avio_size"))
-		return HOSTLIB_AVIO_SIZE;
-	if (!strcmp(fn->name, "avformat_alloc_context"))
-		return HOSTLIB_FORMAT_ALLOC;
-	if (!strcmp(fn->name, "avformat_free_context"))
-		return HOSTLIB_FORMAT_FREE;
-	if (!strcmp(fn->name, "avformat_open_input"))
-		return HOSTLIB_FORMAT_OPEN;
-	if (!strcmp(fn->name, "avformat_find_stream_info"))
-		return HOSTLIB_FORMAT_PROBE;
-	if (!strcmp(fn->name, "avformat_close_input"))
-		return HOSTLIB_FORMAT_CLOSE;
-	if (!strcmp(fn->name, "av_packet_side_data_get"))
-		return HOSTLIB_PACKET_SIDE_DATA_GET;
-	if (!strcmp(fn->name, "avcodec_find_decoder"))
-		return HOSTLIB_CODEC_FIND;
-	if (!strcmp(fn->name, "avcodec_alloc_context3"))
-		return HOSTLIB_CODEC_ALLOC;
-	if (!strcmp(fn->name, "avcodec_free_context"))
-		return HOSTLIB_CODEC_FREE;
-	if (!strcmp(fn->name, "avcodec_parameters_to_context"))
-		return HOSTLIB_CODEC_PARAMETERS;
-	if (!strcmp(fn->name, "avcodec_open2"))
-		return HOSTLIB_CODEC_OPEN;
-	if (!strcmp(fn->name, "av_opt_get_array_size"))
-		return HOSTLIB_OPT_ARRAY_SIZE;
-	if (!strcmp(fn->name, "av_opt_get_array"))
-		return HOSTLIB_OPT_ARRAY;
-	return HOSTLIB_MEM_NONE;
-}
-
-static bool allocate_buffer(struct emu_arm64_vm* vm, struct hostlib_symbol symbol,
-	struct darling_emu_arm64_state* state)
-{
-	const size_t a = state->x[0];
-	const size_t b = symbol.memory_op == HOSTLIB_MEM_ALLOC_ARRAY ? state->x[1] : 1;
-	if (a && b > SIZE_MAX / a)
-		return false;
-
-	// Use the original allocation function for the native block, preserving
-	// its zero-size behavior, allocation limits, and alignment.
-	struct emu_host_call call = {0};
-	emu_host_call_add(&call, false, a);
-	if (symbol.memory_op == HOSTLIB_MEM_ALLOC_ARRAY)
-		emu_host_call_add(&call, false, b);
-	void* native = (void*)(uintptr_t)emu_host_call_run(&call, symbol.target).x0;
-	if (!native)
-		return false;
-
-	struct hostlib_buffer* entry = malloc(sizeof(*entry));
-	if (entry) {
-		const size_t bytes = a * b;
-		entry->size = bytes ? bytes : 1;
-		pthread_mutex_lock(&lock);
-		const long address = emu_arm64_vm_map_owned(vm, entry->size, NULL, PROT_READ | PROT_WRITE, &entry->owner);
-		if (address >= 0) {
-			entry->guest = address;
-			entry->host = native;
-			entry->io = NULL;
-			entry->next = buffers;
-			buffers = entry;
-			state->x[0] = address;
-		}
-		pthread_mutex_unlock(&lock);
-		if (address >= 0)
-			return true;
-		free(entry);
+		return NULL;
+	for (size_t i = 0; i < sizeof(ffmpeg_ops) / sizeof(*ffmpeg_ops); ++i) {
+		if (!strcmp(fn->name, ffmpeg_ops[i].name))
+			return &ffmpeg_ops[i];
 	}
-	symbol.release(native);
-	return false;
-}
-
-static int release_buffer(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t argument,
-	uintptr_t* fault_address)
-{
-	pthread_mutex_lock(&lock);
-	const bool indirect = symbol.memory_op == HOSTLIB_MEM_FREEP;
-	uintptr_t guest = argument;
-	if (indirect && !emu_arm64_vm_read(vm, argument, &guest, sizeof(guest), false))
-		goto invalid_argument;
-	struct hostlib_buffer** link = &buffers;
-	while (*link && (*link)->guest != guest)
-		link = &(*link)->next;
-	struct hostlib_buffer* entry = *link;
-	if (guest && (!entry || (entry->io && entry->io->busy))) {
-		*fault_address = guest;
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-
-	const uintptr_t zero = 0;
-	if (indirect && !emu_arm64_vm_write(vm, argument, &zero, sizeof(zero)))
-		goto invalid_argument;
-	if (entry) {
-		const long error = emu_arm64_vm_unmap_owned(vm, entry->guest, entry->size, entry->owner);
-		if (error < 0) {
-			if (indirect)
-				emu_arm64_vm_write(vm, argument, &guest, sizeof(guest));
-			pthread_mutex_unlock(&lock);
-			return (int)error;
-		}
-		*link = entry->next;
-		if (entry->io) {
-			entry->io->buffer = NULL;
-			entry->io->native->buffer = NULL;
-		}
-	}
-	pthread_mutex_unlock(&lock);
-
-	void* host = entry ? entry->host : NULL;
-	if (indirect)
-		((void (*)(void*))symbol.target)(&host);
-	else
-		((void (*)(void*))symbol.target)(host);
-	free(entry);
-	return 0;
-
-invalid_argument:
-	*fault_address = argument;
-	pthread_mutex_unlock(&lock);
-	return -EFAULT;
+	return NULL;
 }
 
 static bool layout_matches(const struct emu_hl_library* lib, const char* name, size_t size)
 {
-	const int id = emu_hl_type_named(lib, name);
+	int id = emu_hl_type_named(lib, name);
+	if (id < 0) {
+		// a struct the declarations only use as const has only that type
+		char qualified[64];
+		snprintf(qualified, sizeof(qualified), "const %s", name);
+		id = emu_hl_type_named(lib, qualified);
+	}
 	if (id < 0)
 		return false;
 	const struct emu_hl_type* type = &lib->types[id];
@@ -477,882 +298,148 @@ static bool layout_matches(const struct emu_hl_library* lib, const char* name, s
 	return true;
 }
 
-static bool format_library_matches(const struct emu_hl_library* lib, void* dso, bool format)
+// The structs the guest reads and writes in host memory have the same layout for the guest (its Darwin ARM64
+// description) as for the host library (its x86-64 description, and the headers mldr was built with, which are the
+// ones Darling's frameworks are built with). The versions of the libraries are those of the headers.
+static bool ffmpeg_layouts_match(const struct emu_hl_library* lib, void* dso)
 {
-	unsigned (*version)(void) = dlsym(dso, "avformat_version");
-	if (!version || version() >> 16 != LIBAVFORMAT_VERSION_MAJOR ||
-		!layout_matches(lib, "struct AVIOContext", sizeof(AVIOContext)))
-		return false;
-	return !format || (layout_matches(lib, "struct AVFormatContext", sizeof(AVFormatContext)) &&
-		layout_matches(lib, "struct AVStream", sizeof(AVStream)) &&
-		layout_matches(lib, "struct AVCodecParameters", sizeof(AVCodecParameters)) &&
-		layout_matches(lib, "struct AVPacketSideData", sizeof(AVPacketSideData)) &&
-		layout_matches(lib, "struct AVChannelCustom", sizeof(AVChannelCustom)));
-}
-
-// Runs the guest function entry with three arguments below the stack of the guest call in progress.
-static bool run_guest_function(const struct hostlib_io_call* call, uintptr_t entry, const uint64_t args[3],
-	uint64_t* result)
-{
-	const struct darling_emu_arm64_state* caller = call->state;
-	if (!call->callback || caller->sp < 4096 || (caller->sp & 15))
-		return false;
-	struct darling_emu_arm64_state state = *caller;
-	memcpy(state.x, args, 3 * sizeof(*args));
-	state.sp = caller->sp - 128;
-	state.pc = entry;
-	if (!call->callback(caller, &state))
-		return false;
-	*result = state.x[0];
-	return true;
-}
-
-static int avio_guest_read(void* opaque, uint8_t* output, int size)
-{
-	const struct hostlib_io* io = opaque;
-	const struct hostlib_io_call* call = io_call;
-	if (!call || call->io != io || !call->callback || size <= 0)
-		return AVERROR(EIO);
-	uint64_t owner;
-	const long guest = emu_arm64_vm_map_owned(call->vm, size, NULL, PROT_READ | PROT_WRITE, &owner);
-	if (guest < 0)
-		return (int)guest;
-	const uint64_t args[] = {io->opaque, guest, (uint32_t)size};
-	uint64_t result;
-	int count = AVERROR(EIO);
-	if (run_guest_function(call, io->read, args, &result)) {
-		count = (int32_t)result;
-		if (count > size || (count > 0 && !emu_arm64_vm_read_owned(call->vm, guest, output, count, owner)))
-			count = AVERROR(EFAULT);
-	}
-	emu_arm64_vm_unmap_owned(call->vm, guest, size, owner);
-	return count;
-}
-
-static int64_t avio_guest_seek(void* opaque, int64_t offset, int flags)
-{
-	const struct hostlib_io* io = opaque;
-	const struct hostlib_io_call* call = io_call;
-	const uint64_t args[] = {io->opaque, (uint64_t)offset, (uint32_t)flags};
-	uint64_t result;
-	return call && call->io == io && run_guest_function(call, io->seek, args, &result) ?
-		(int64_t)result : AVERROR(EIO);
-}
-
-static uint8_t* avio_guest_buffer_position(const struct hostlib_buffer* buffer, const void* native)
-{
-	const uintptr_t offset = (uintptr_t)native - (uintptr_t)buffer->host;
-	return offset <= buffer->size ? (uint8_t*)(buffer->guest + offset) : NULL;
-}
-
-// libavformat owns the storage changes while an AVIO operation is running.
-static bool avio_sync_context(struct emu_arm64_vm* vm, struct hostlib_io* io)
-{
-	const AVIOContext* native = io->native;
-	struct hostlib_buffer* buffer = io->buffer;
-	if (!buffer || native->buffer_size <= 0 || !native->buffer)
-		return false;
-	const size_t size = (size_t)native->buffer_size;
-	const bool replaced = buffer->host != native->buffer;
-	// FFmpeg can free the old allocation before returning. Publish its
-	// current native address even when creating a replacement mirror fails.
-	buffer->host = native->buffer;
-	if (replaced || size > buffer->size) {
-		uint64_t owner;
-		const long address = emu_arm64_vm_map_owned(vm, size, NULL, PROT_READ | PROT_WRITE, &owner);
-		if (address < 0)
-			return false;
-		if (emu_arm64_vm_unmap_owned(vm, buffer->guest, buffer->size, buffer->owner) < 0) {
-			emu_arm64_vm_unmap_owned(vm, address, size, owner);
-			return false;
-		}
-		buffer->guest = address;
-		buffer->owner = owner;
-		buffer->size = size;
-	}
-	const uintptr_t initialized = (uintptr_t)native->buf_end - (uintptr_t)native->buffer;
-	if (initialized && initialized <= size &&
-		!emu_arm64_vm_write_owned(vm, buffer->guest, native->buffer, initialized, buffer->owner))
-		return false;
-
-	AVIOContext view = {0};
-	view.buffer = (void*)buffer->guest;
-	view.buffer_size = native->buffer_size;
-	view.buf_ptr = avio_guest_buffer_position(buffer, native->buf_ptr);
-	view.buf_end = avio_guest_buffer_position(buffer, native->buf_end);
-	view.buf_ptr_max = avio_guest_buffer_position(buffer, native->buf_ptr_max);
-	view.opaque = (void*)io->opaque;
-	view.read_packet = (int (*)(void*, uint8_t*, int))io->read;
-	view.seek = (int64_t (*)(void*, int64_t, int))io->seek;
-	view.pos = native->pos;
-	view.eof_reached = native->eof_reached;
-	view.error = native->error;
-	view.max_packet_size = native->max_packet_size;
-	view.min_packet_size = native->min_packet_size;
-	view.seekable = native->seekable;
-	view.direct = native->direct;
-	view.bytes_read = native->bytes_read;
-	view.bytes_written = native->bytes_written;
-	return emu_arm64_vm_write_owned(vm, io->guest, &view, sizeof(view), io->owner);
-}
-
-static uintptr_t avio_allocate(struct emu_arm64_vm* vm, struct hostlib_symbol symbol,
-	const struct darling_emu_arm64_state* state)
-{
-	const uint64_t* x = state->x;
-	const int size = (int32_t)x[1];
-	if (size <= 0 || x[2] || x[5])
-		return 0;
-
-	struct hostlib_io* io = calloc(1, sizeof(*io));
-	if (!io)
-		return 0;
-	io->opaque = x[3];
-	io->read = x[4];
-	io->seek = x[6];
-
-	pthread_mutex_lock(&lock);
-	struct hostlib_buffer* buf = buffers;
-	while (buf && buf->guest != x[0])
-		buf = buf->next;
-	long address = -EINVAL;
-	if (buf && !buf->io && (size_t)size <= buf->size &&
-		emu_arm64_vm_read_owned(vm, buf->guest, buf->host, size, buf->owner))
-		address = emu_arm64_vm_map_owned(vm, sizeof(AVIOContext), NULL, PROT_READ | PROT_WRITE, &io->owner);
-	if (address >= 0) {
-		io->guest = address;
-		io->buffer = buf;
-		AVIOContext* (*allocate)(uint8_t*, int, int, void*, int (*)(void*, uint8_t*, int),
-			int (*)(void*, const uint8_t*, int), int64_t (*)(void*, int64_t, int)) = (void*)symbol.target;
-		io->native = allocate(buf->host, size, 0, io, io->read ? avio_guest_read : NULL, NULL,
-			io->seek ? avio_guest_seek : NULL);
-		if (io->native && avio_sync_context(vm, io)) {
-			buf->io = io;
-			io->next = io_contexts;
-			io_contexts = io;
-			pthread_mutex_unlock(&lock);
-			return address;
-		}
-		if (io->native)
-			symbol.avio_free(&io->native);
-		emu_arm64_vm_unmap_owned(vm, address, sizeof(AVIOContext), io->owner);
-	}
-	pthread_mutex_unlock(&lock);
-	free(io);
-	return 0;
-}
-
-static int avio_release(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t argument)
-{
-	uintptr_t address;
-	pthread_mutex_lock(&lock);
-	if (!emu_arm64_vm_read(vm, argument, &address, sizeof(address), false)) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-	struct hostlib_io** link = &io_contexts;
-	while (*link && (*link)->guest != address)
-		link = &(*link)->next;
-	struct hostlib_io* io = *link;
-	const uintptr_t zero = 0;
-	if ((address && (!io || io->busy || io->format)) || !emu_arm64_vm_write(vm, argument, &zero, sizeof(zero))) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-	if (io) {
-		if (io->buffer)
-			io->buffer->io = NULL;
-		*link = io->next;
-		emu_arm64_vm_unmap_owned(vm, io->guest, sizeof(AVIOContext), io->owner);
-	}
-	pthread_mutex_unlock(&lock);
-	if (io) {
-		((void (*)(AVIOContext**))symbol.target)(&io->native);
-		free(io);
-	}
-	return 0;
-}
-
-static int avio_operation(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, struct darling_emu_arm64_state* state,
-	uintptr_t* fault_address, emu_arm64_hostlib_callback callback)
-{
-	pthread_mutex_lock(&lock);
-	struct hostlib_io* io = io_contexts;
-	while (io && io->guest != state->x[0])
-		io = io->next;
-	if (!io || !io->buffer || io->busy ||
-		!emu_arm64_vm_owns(vm, io->guest, sizeof(AVIOContext), io->owner)) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-	io->busy = true;
-	pthread_mutex_unlock(&lock);
-
-	const struct hostlib_io_call call = {vm, state, callback, io};
-	const struct hostlib_io_call* previous = io_call;
-	io_call = &call;
-	const uint64_t* x = state->x;
-	int64_t result;
-	int error = 0;
-	switch (symbol.memory_op) {
-	case HOSTLIB_AVIO_READ: {
-		const int size = (int32_t)x[2];
-		// avio_read uses its output as a native buffer and may pass it to the callback.
-		uint8_t* output = size > 0 ? malloc(size) : NULL;
-		if (size <= 0 || !output) {
-			result = size < 0 ? AVERROR(EINVAL) : size == 0 ? 0 : AVERROR(ENOMEM);
-		} else {
-			result = ((int (*)(AVIOContext*, uint8_t*, int))symbol.target)(io->native, output, size);
-			if (result > size || (result > 0 && !emu_arm64_vm_write(vm, x[1], output, result))) {
-				*fault_address = x[1];
-				error = -EFAULT;
-			}
-			free(output);
-		}
-		break;
-	}
-	case HOSTLIB_AVIO_SEEK:
-		result = ((int64_t (*)(AVIOContext*, int64_t, int))symbol.target)(io->native, x[1], (int32_t)x[2]);
-		break;
-	default:
-		result = ((int64_t (*)(AVIOContext*))symbol.target)(io->native);
-		break;
-	}
-	io_call = previous;
-
-	pthread_mutex_lock(&lock);
-	if (!avio_sync_context(vm, io) && !error) {
-		*fault_address = io->guest;
-		error = -EFAULT;
-	}
-	io->busy = false;
-	pthread_mutex_unlock(&lock);
-	state->x[0] = result;
-	return error;
-}
-
-struct stream_view {
-	AVStream stream;
-	AVCodecParameters codec;
-};
-
-static bool map_snapshot(struct emu_arm64_vm* vm, size_t size, struct hostlib_mapping* mapping)
-{
-	if (!size)
-		return true;
-	const long result = emu_arm64_vm_map_owned(vm, size, NULL, PROT_READ | PROT_WRITE, &mapping->owner);
-	if (result < 0)
-		return false;
-	mapping->address = result;
-	mapping->size = size;
-	return true;
-}
-
-static void unmap_snapshot(struct emu_arm64_vm* vm, struct hostlib_mapping mapping)
-{
-	if (mapping.address)
-		emu_arm64_vm_unmap_owned(vm, mapping.address, mapping.size, mapping.owner);
-}
-
-static void format_release_views(struct emu_arm64_vm* vm, struct hostlib_format* format)
-{
-	unmap_snapshot(vm, format->streams);
-	unmap_snapshot(vm, format->payload);
-	emu_arm64_vm_unmap_owned(vm, format->guest, sizeof(AVFormatContext), format->owner);
-}
-
-struct codec_payload {
-	uint8_t* bytes;
-	size_t size;
-	uintptr_t guest;
-};
-
-static bool payload_item(struct codec_payload* payload, size_t count, size_t size, size_t align, size_t* offset)
-{
-	const size_t padding = -payload->size & (align - 1);
-	if (padding > SIZE_MAX - payload->size || count > (SIZE_MAX - payload->size - padding) / size)
-		return false;
-	*offset = payload->size + padding;
-	payload->size = *offset + count * size;
-	return true;
-}
-
-// The first pass sizes the arena. The second pass copies data and substitutes
-// guest addresses in the codec parameters, side-data entries and channel map.
-static bool project_codec(struct codec_payload* payload, const AVCodecParameters* source, AVCodecParameters* guest)
-{
-	const size_t extra = source->extradata_size > 0 ? (size_t)source->extradata_size : 0;
-	const size_t entries = source->nb_coded_side_data > 0 ? (size_t)source->nb_coded_side_data : 0;
-	const size_t channels = source->ch_layout.order == AV_CHANNEL_ORDER_CUSTOM && source->ch_layout.nb_channels > 0 ?
-		(size_t)source->ch_layout.nb_channels : 0;
-	if ((extra && !source->extradata) || (entries && !source->coded_side_data) ||
-		(channels && !source->ch_layout.u.map))
-		return false;
-	size_t extra_offset, entries_offset, channels_offset;
-	if (!payload_item(payload, extra ? extra + AV_INPUT_BUFFER_PADDING_SIZE : 0, 1, 1, &extra_offset) ||
-		!payload_item(payload, entries, sizeof(AVPacketSideData), _Alignof(AVPacketSideData), &entries_offset) ||
-		!payload_item(payload, channels, sizeof(AVChannelCustom), _Alignof(AVChannelCustom), &channels_offset))
-		return false;
-	if (guest) {
-		*guest = *source;
-		guest->extradata = extra ? (void*)(payload->guest + extra_offset) : NULL;
-		guest->coded_side_data = entries ? (void*)(payload->guest + entries_offset) : NULL;
-		guest->ch_layout.opaque = NULL;
-		if (guest->ch_layout.order == AV_CHANNEL_ORDER_CUSTOM)
-			guest->ch_layout.u.map = channels ? (void*)(payload->guest + channels_offset) : NULL;
-		if (extra)
-			memcpy(payload->bytes + extra_offset, source->extradata, extra);
-		if (channels) {
-			AVChannelCustom* map = (void*)(payload->bytes + channels_offset);
-			for (size_t i = 0; i < channels; ++i) {
-				map[i].id = source->ch_layout.u.map[i].id;
-				memcpy(map[i].name, source->ch_layout.u.map[i].name, sizeof(map[i].name));
-			}
-		}
-	}
-	for (size_t i = 0; i < entries; ++i) {
-		const AVPacketSideData* side = &source->coded_side_data[i];
-		size_t data_offset;
-		if ((side->size && !side->data) || !payload_item(payload, side->size, 1, 8, &data_offset))
-			return false;
-		if (guest) {
-			AVPacketSideData* result = (void*)(payload->bytes + entries_offset);
-			result[i].type = side->type;
-			result[i].size = side->size;
-			if (side->size) {
-				result[i].data = (void*)(payload->guest + data_offset);
-				memcpy(payload->bytes + data_offset, side->data, side->size);
-			}
-		}
-	}
-	return true;
-}
-
-static bool format_sync_streams(struct emu_arm64_vm* vm, struct hostlib_format* format)
-{
-	const size_t count = format->native->nb_streams;
-	if (!count) {
-		unmap_snapshot(vm, format->streams);
-		unmap_snapshot(vm, format->payload);
-		format->streams = (struct hostlib_mapping){0};
-		format->payload = (struct hostlib_mapping){0};
-		return true;
-	}
-	const size_t item_size = sizeof(AVStream*) + sizeof(struct stream_view);
-	if (count > SIZE_MAX / item_size)
-		return false;
-	const size_t size = count * item_size;
-	struct codec_payload payload = {0};
-	for (size_t i = 0; i < count; ++i) {
-		const AVCodecParameters* codec = format->native->streams[i]->codecpar;
-		if (codec && !project_codec(&payload, codec, NULL))
-			return false;
-	}
-
-	bool result = false;
-	struct hostlib_mapping data = {0};
-	struct hostlib_mapping streams = format->streams;
-	const bool replace_streams = streams.size != size;
-	void* contents = calloc(1, size);
-	uint8_t* payload_bytes = payload.size ? calloc(1, payload.size) : NULL;
-	if (!contents || (payload.size && !payload_bytes) || !map_snapshot(vm, payload.size, &data))
-		goto finish;
-	payload = (struct codec_payload){.bytes = payload_bytes, .guest = data.address};
-	if (replace_streams && !map_snapshot(vm, size, &streams))
-		goto finish;
-
-	AVStream** pointers = contents;
-	struct stream_view* view = (void*)(pointers + count);
-	for (size_t i = 0; i < count; ++i) {
-		const AVStream* stream = format->native->streams[i];
-		const uintptr_t address = streams.address + count * sizeof(*pointers) + i * sizeof(*view);
-		pointers[i] = (void*)address;
-		view[i].stream = (AVStream){
-			.index = stream->index,
-			.id = stream->id,
-			.time_base = stream->time_base,
-			.start_time = stream->start_time,
-			.duration = stream->duration,
-			.nb_frames = stream->nb_frames,
-			.disposition = stream->disposition,
-			.discard = stream->discard,
-			.sample_aspect_ratio = stream->sample_aspect_ratio,
-			.avg_frame_rate = stream->avg_frame_rate,
-			.event_flags = stream->event_flags,
-			.r_frame_rate = stream->r_frame_rate,
-			.pts_wrap_bits = stream->pts_wrap_bits,
-		};
-		if (!stream->codecpar)
-			continue;
-		view[i].stream.codecpar = (void*)(address + offsetof(struct stream_view, codec));
-		if (!project_codec(&payload, stream->codecpar, &view[i].codec))
-			goto finish;
-	}
-	if ((data.size && !emu_arm64_vm_write_owned(vm, data.address, payload.bytes, data.size, data.owner)) ||
-		!emu_arm64_vm_write_owned(vm, streams.address, contents, size, streams.owner))
-		goto finish;
-
-	if (replace_streams)
-		unmap_snapshot(vm, format->streams);
-	unmap_snapshot(vm, format->payload);
-	format->streams = streams;
-	format->payload = data;
-	result = true;
-
-finish:
-	if (!result) {
-		if (replace_streams && streams.address != format->streams.address)
-			unmap_snapshot(vm, streams);
-		unmap_snapshot(vm, data);
-	}
-	free(payload_bytes);
-	free(contents);
-	return result;
-}
-
-static bool format_sync_context(struct emu_arm64_vm* vm, struct hostlib_format* format)
-{
-	const AVFormatContext* native = format->native;
-	if (!format_sync_streams(vm, format))
-		return false;
-	const AVFormatContext view = {
-		.pb = format->io ? (void*)format->io->guest : NULL,
-		.ctx_flags = native->ctx_flags,
-		.nb_streams = native->nb_streams,
-		.streams = native->nb_streams ? (void*)format->streams.address : NULL,
-		.start_time = native->start_time,
-		.duration = native->duration,
-		.bit_rate = native->bit_rate,
-		.flags = native->flags,
-		.probesize = native->probesize,
-		.max_analyze_duration = native->max_analyze_duration,
-		.probe_score = native->probe_score,
+	static const struct { const char* function; unsigned major; } versions[] = {
+		{ "avutil_version", LIBAVUTIL_VERSION_MAJOR },
+		{ "avcodec_version", LIBAVCODEC_VERSION_MAJOR },
+		{ "avformat_version", LIBAVFORMAT_VERSION_MAJOR },
 	};
-	return emu_arm64_vm_write_owned(vm, format->guest, &view, sizeof(view), format->owner);
+	for (size_t i = 0; i < sizeof(versions) / sizeof(*versions); ++i) {
+		unsigned (*version)(void) = dlsym(dso, versions[i].function);
+		// one library of the group: the others have their own handles
+		if (version && version() >> 16 != versions[i].major)
+			return false;
+	}
+	return layout_matches(lib, "struct AVCodecContext", sizeof(AVCodecContext)) &&
+		layout_matches(lib, "struct AVCodec", sizeof(AVCodec)) &&
+		layout_matches(lib, "struct AVCodecParameters", sizeof(AVCodecParameters)) &&
+		layout_matches(lib, "struct AVFrame", sizeof(AVFrame)) &&
+		layout_matches(lib, "struct AVPacket", sizeof(AVPacket)) &&
+		layout_matches(lib, "struct AVPacketSideData", sizeof(AVPacketSideData)) &&
+		layout_matches(lib, "struct AVChannelLayout", sizeof(AVChannelLayout)) &&
+		layout_matches(lib, "struct AVChannelCustom", sizeof(AVChannelCustom)) &&
+		layout_matches(lib, "struct AVIOContext", sizeof(AVIOContext)) &&
+		layout_matches(lib, "struct AVFormatContext", sizeof(AVFormatContext)) &&
+		layout_matches(lib, "struct AVStream", sizeof(AVStream));
 }
 
-static uintptr_t format_allocate(struct emu_arm64_vm* vm, struct hostlib_symbol symbol)
+// A function that takes a printf format and a va_list: the guest's va_list becomes the host's.
+static int ffmpeg_va_list_call(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
+	const struct hostlib_symbol* symbol, uintptr_t* fault_address)
 {
-	struct hostlib_format* format = calloc(1, sizeof(*format));
-	if (!format)
-		return 0;
-	format->native = ((AVFormatContext* (*)(void))symbol.target)();
-	if (!format->native) {
-		free(format);
-		return 0;
-	}
-	pthread_mutex_lock(&lock);
-	const long address = emu_arm64_vm_map_owned(vm, sizeof(AVFormatContext), NULL, PROT_READ | PROT_WRITE,
-		&format->owner);
-	if (address >= 0) {
-		format->guest = address;
-		if (format_sync_context(vm, format)) {
-			format->next = formats;
-			formats = format;
-			pthread_mutex_unlock(&lock);
-			return address;
+	const struct ffmpeg_op_entry* op = symbol->special;
+	struct emu_arm64_sysv_va_list args;
+	if (!emu_arm64_hostcall_va_list(vm, state->x[op->format], state->x[op->va], &args)) {
+		// A format the host cannot be given the arguments for: nothing is logged, and a line to format stays empty.
+		const char empty = '\0';
+		if (!strncmp(op->name, "av_log_format_line", 18) && (int32_t)state->x[5] > 0 &&
+			!emu_arm64_vm_write(vm, state->x[4], &empty, 1)) {
+			*fault_address = state->x[4];
+			return -EFAULT;
 		}
-		format_release_views(vm, format);
+		state->x[0] = (uint32_t)AVERROR(EINVAL);
+		return 0;
 	}
-	pthread_mutex_unlock(&lock);
-	symbol.format_free(format->native);
-	free(format);
+	struct emu_host_call call = {0};
+	const unsigned count = symbol->library->types[symbol->function->type].count;
+	for (unsigned i = 0; i < count; ++i)
+		emu_host_call_add(&call, false, i == op->va ? (uintptr_t)&args : state->x[i]);
+	state->x[0] = emu_host_call_run(&call, symbol->target).x0;
 	return 0;
 }
 
-static int format_release(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t argument)
+// av_log_set_callback(): the guest's callback gets every message logged on a thread that runs guest code. A message
+// libavcodec logs from a thread of its own (frame or slice threads) goes to av_log_default_callback() instead: guest
+// code runs only on guest threads. lookup_symbol finds av_log_default_callback with av_log_set_callback.
+static void (*log_default)(void*, int, const char*, va_list);
+static void* _Atomic log_guest;
+
+static void log_to_guest(void* context, int level, const char* format, va_list args)
 {
-	const bool indirect = symbol.memory_op == HOSTLIB_FORMAT_CLOSE;
-	uintptr_t guest = argument;
-	pthread_mutex_lock(&lock);
-	if (indirect && !emu_arm64_vm_read(vm, argument, &guest, sizeof(guest), false)) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
+	void (*callback)(void*, int, const char*, const uint64_t*) = atomic_load(&log_guest);
+	if (!callback || !emu_arm64_hostcall_active()) {
+		if (log_default)
+			log_default(context, level, format, args);
+		return;
 	}
-	struct hostlib_format** link = &formats;
-	while (*link && (*link)->guest != guest)
-		link = &(*link)->next;
-	struct hostlib_format* format = *link;
-	const uintptr_t zero = 0;
-	if ((guest && (!format || format->busy || (format->io && format->io->busy))) ||
-		(indirect && !emu_arm64_vm_write(vm, argument, &zero, sizeof(zero)))) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
+	uint64_t slots[32];
+	va_list copy;
+	va_copy(copy, args);
+	const bool converted = emu_arm64_hostcall_darwin_va_list(format, copy, slots, sizeof(slots) / sizeof(*slots));
+	va_end(copy);
+	if (converted) {
+		callback(context, level, format, slots);
+		return;
 	}
-	if (format) {
-		if (format->io)
-			format->io->busy = true;
-		*link = format->next;
-		format_release_views(vm, format);
-	}
-	pthread_mutex_unlock(&lock);
-	if (format) {
-		if (indirect)
-			((void (*)(AVFormatContext**))symbol.target)(&format->native);
-		else
-			((void (*)(AVFormatContext*))symbol.target)(format->native);
-		if (format->io) {
-			pthread_mutex_lock(&lock);
-			format->io->format = NULL;
-			format->io->busy = false;
-			pthread_mutex_unlock(&lock);
-		}
-		free(format);
-	}
-	return 0;
+	// a format whose arguments the guest cannot be given as they are: the message, formatted here
+	char message[1024];
+	vsnprintf(message, sizeof(message), format, args);
+	slots[0] = (uintptr_t)message;
+	callback(context, level, "%s", slots);
 }
 
-static void format_detach(struct emu_arm64_vm* vm, struct hostlib_format* format)
-{
-	struct hostlib_format** link = &formats;
-	while (*link != format)
-		link = &(*link)->next;
-	*link = format->next;
-	format_release_views(vm, format);
-	free(format);
-}
-
-static int format_operation(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, struct darling_emu_arm64_state* state,
-	uintptr_t* fault_address, emu_arm64_hostlib_callback callback)
-{
-	const uint64_t* x = state->x;
-	const bool open = symbol.memory_op == HOSTLIB_FORMAT_OPEN;
-	uintptr_t guest = x[0];
-	char path[PATH_MAX];
-	if (open && (!emu_arm64_vm_read(vm, x[0], &guest, sizeof(guest), false) ||
-		!emu_arm64_vm_access(vm, x[0], sizeof(guest), PROT_WRITE)))
-		return -EFAULT;
-	if (open && x[1] && emu_arm64_vm_read_string(vm, x[1], path, sizeof(path)) != 0) {
-		*fault_address = x[1];
-		return -EFAULT;
-	}
-	if ((open && (!guest || x[2] || x[3])) || (!open && x[1])) {
-		state->x[0] = (uint32_t)AVERROR(ENOSYS);
-		return 0;
-	}
-
-	pthread_mutex_lock(&lock);
-	struct hostlib_format* format = formats;
-	while (format && format->guest != guest)
-		format = format->next;
-	AVFormatContext view;
-	if (!format || format->busy || !emu_arm64_vm_read_owned(vm, guest, &view, sizeof(view), format->owner)) {
-		pthread_mutex_unlock(&lock);
-		*fault_address = guest;
-		return -EFAULT;
-	}
-	struct hostlib_io* io = io_contexts;
-	while (io && io->guest != (uintptr_t)view.pb)
-		io = io->next;
-	if (!io || !io->buffer || io->busy || (open && (io->format || format->io)) ||
-		(!open && io != format->io)) {
-		pthread_mutex_unlock(&lock);
-		state->x[0] = (uint32_t)AVERROR(ENOSYS);
-		return 0;
-	}
-	format->io = io;
-	io->format = format;
-	format->native->pb = io->native;
-	format->native->flags = view.flags | AVFMT_FLAG_CUSTOM_IO;
-	format->native->probesize = view.probesize;
-	format->native->max_analyze_duration = view.max_analyze_duration;
-	format->busy = io->busy = true;
-	pthread_mutex_unlock(&lock);
-
-	const struct hostlib_io_call call = {vm, state, callback, io};
-	const struct hostlib_io_call* previous = io_call;
-	io_call = &call;
-	int result;
-	if (open) {
-		int (*fn)(AVFormatContext**, const char*, const AVInputFormat*, AVDictionary**) = (void*)symbol.target;
-		result = fn(&format->native, x[1] ? path : NULL, NULL, NULL);
-	} else {
-		int (*fn)(AVFormatContext*, AVDictionary**) = (void*)symbol.target;
-		result = fn(format->native, NULL);
-	}
-	io_call = previous;
-
-	pthread_mutex_lock(&lock);
-	int error = 0;
-	if (!avio_sync_context(vm, io)) {
-		*fault_address = io->guest;
-		error = -EFAULT;
-	}
-	io->busy = false;
-	if (!format->native) {
-		io->format = NULL;
-		format_detach(vm, format);
-		const uintptr_t zero = 0;
-		if (!emu_arm64_vm_write(vm, x[0], &zero, sizeof(zero))) {
-			*fault_address = x[0];
-			error = -EFAULT;
-		}
-	} else {
-		if (!format_sync_context(vm, format)) {
-			*fault_address = guest;
-			error = -EFAULT;
-		}
-		format->busy = false;
-	}
-	pthread_mutex_unlock(&lock);
-	state->x[0] = (uint32_t)result;
-	return error;
-}
-
-static int packet_side_data_get(struct emu_arm64_vm* vm, struct hostlib_symbol symbol,
-	struct darling_emu_arm64_state* state, uintptr_t* fault_address)
+static void ffmpeg_set_log_callback(struct emu_arm64_vm* vm, const struct darling_emu_arm64_state* state,
+	const struct hostlib_symbol* symbol)
 {
 	const uintptr_t guest = state->x[0];
-	const int count = (int32_t)state->x[1];
-	const enum AVPacketSideDataType type = (int32_t)state->x[2];
-	state->x[0] = 0;
-	if (count <= 0)
-		return 0;
-	const size_t size = (size_t)count * sizeof(AVPacketSideData);
-	if (!emu_arm64_vm_access(vm, guest, size, PROT_READ)) {
-		*fault_address = guest;
+	void (*set)(void (*)(void*, int, const char*, va_list)) = (void*)symbol->target;
+	if (!guest) {
+		atomic_store(&log_guest, NULL);
+		set(NULL);
+		return;
+	}
+	// av_log_default_callback as the guest has it (a stub of ours) stands for the host's own
+	pthread_mutex_lock(&lock);
+	const void* host = NULL;
+	for (size_t i = 0; i < symbol_count; ++i) {
+		if ((uintptr_t)stubs[i] == guest && symbols[i].function &&
+			!strcmp(symbols[i].function->name, "av_log_default_callback"))
+			host = symbols[i].target;
+	}
+	pthread_mutex_unlock(&lock);
+	if (host) {
+		atomic_store(&log_guest, NULL);
+		set((void (*)(void*, int, const char*, va_list))host);
+		return;
+	}
+	void* stub = emu_arm64_vm_access(vm, guest, 4, PROT_EXEC) ? emu_arm64_callback_for(NULL, -1, guest) : NULL;
+	if (!stub)
+		return;
+	atomic_store(&log_guest, stub);
+	set(log_to_guest);
+}
+
+// The guest's FILE is its C library's, which the host's stdio cannot use; what the function writes goes to the
+// file descriptor the FILE writes to. Darwin's struct __sFILE (<_stdio.h>) has the descriptor as the short _file
+// after the buffer pointer, two ints and the short flags. The guest's buffered output is not flushed first.
+#define DARWIN_FILE_DESCRIPTOR_OFFSET 18
+
+static int ffmpeg_file_call(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
+	const struct hostlib_symbol* symbol, uintptr_t* fault_address)
+{
+	int16_t descriptor;
+	if (!emu_arm64_vm_read(vm, state->x[0] + DARWIN_FILE_DESCRIPTOR_OFFSET, &descriptor, sizeof(descriptor), false)) {
+		*fault_address = state->x[0];
 		return -EFAULT;
 	}
-	AVPacketSideData* entries = malloc(size);
-	if (!entries)
+	const int copy = descriptor >= 0 ? dup(descriptor) : -1;
+	FILE* file = copy >= 0 ? fdopen(copy, "w") : NULL;
+	if (!file) {
+		if (copy >= 0)
+			close(copy);
 		return 0;
-	if (!emu_arm64_vm_read(vm, guest, entries, size, false)) {
-		*fault_address = guest;
-		free(entries);
-		return -EFAULT;
 	}
-	for (int i = 0; i < count; ++i)
-		entries[i].data = NULL;
-	const AVPacketSideData* (*get)(const AVPacketSideData*, int, enum AVPacketSideDataType) = (void*)symbol.target;
-	const AVPacketSideData* result = get(entries, count, type);
-	if (result)
-		state->x[0] = guest + (result - entries) * sizeof(*entries);
-	free(entries);
+	struct emu_host_call call = {0};
+	const unsigned count = symbol->library->types[symbol->function->type].count;
+	for (unsigned i = 0; i < count; ++i)
+		emu_host_call_add(&call, false, i == 0 ? (uintptr_t)file : state->x[i]);
+	emu_host_call_run(&call, symbol->target);
+	fclose(file);
 	return 0;
-}
-
-static uintptr_t codec_find(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, enum AVCodecID id)
-{
-	const AVCodec* native = ((const AVCodec* (*)(enum AVCodecID))symbol.target)(id);
-	if (!native)
-		return 0;
-	pthread_mutex_lock(&lock);
-	struct hostlib_codec* codec = codecs;
-	while (codec && codec->native != native)
-		codec = codec->next;
-	if (codec && emu_arm64_vm_owns(vm, codec->guest, 1, codec->owner)) {
-		const uintptr_t guest = codec->guest;
-		pthread_mutex_unlock(&lock);
-		return guest;
-	}
-
-	bool added = false;
-	if (!codec) {
-		codec = malloc(sizeof(*codec));
-		added = true;
-	}
-	long address = -ENOMEM;
-	if (codec) {
-		uint64_t owner;
-		address = emu_arm64_vm_map_owned(vm, 1, NULL, PROT_NONE, &owner);
-		if (address >= 0) {
-			if (added) {
-				codec->next = codecs;
-				codec->native = native;
-				codecs = codec;
-			}
-			codec->guest = address;
-			codec->owner = owner;
-		} else if (added) {
-			free(codec);
-		}
-	}
-	const uintptr_t guest = address >= 0 ? address : 0;
-	pthread_mutex_unlock(&lock);
-	return guest;
-}
-
-// The decoder and descriptor are opaque while the bridge only supports
-// passing them to FFmpeg functions. Guest addresses never contain host data.
-static const AVCodec* codec_at(struct emu_arm64_vm* vm, uintptr_t guest)
-{
-	const struct hostlib_codec* codec = codecs;
-	while (codec && codec->guest != guest)
-		codec = codec->next;
-	return codec && emu_arm64_vm_owns(vm, codec->guest, 1, codec->owner) ? codec->native : NULL;
-}
-
-static struct hostlib_decoder** decoder_at(uintptr_t guest)
-{
-	struct hostlib_decoder** link = &decoders;
-	while (*link && (*link)->guest != guest)
-		link = &(*link)->next;
-	return link;
-}
-
-static AVCodecContext* decoder_native(struct emu_arm64_vm* vm, uintptr_t guest)
-{
-	const struct hostlib_decoder* decoder = *decoder_at(guest);
-	return decoder && emu_arm64_vm_owns(vm, guest, 1, decoder->owner) ? decoder->native : NULL;
-}
-
-static uintptr_t codec_allocate(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t guest)
-{
-	pthread_mutex_lock(&lock);
-	const AVCodec* codec = codec_at(vm, guest);
-	if (guest && !codec) {
-		pthread_mutex_unlock(&lock);
-		return 0;
-	}
-	struct hostlib_decoder* decoder = malloc(sizeof(*decoder));
-	if (!decoder) {
-		pthread_mutex_unlock(&lock);
-		return 0;
-	}
-	decoder->native = ((AVCodecContext* (*)(const AVCodec*))symbol.target)(codec);
-	const long address = decoder->native ? emu_arm64_vm_map_owned(vm, 1, NULL, PROT_NONE, &decoder->owner) : -ENOMEM;
-	if (address >= 0) {
-		decoder->guest = address;
-		decoder->next = decoders;
-		decoders = decoder;
-	} else {
-		symbol.codec_free(&decoder->native);
-		free(decoder);
-	}
-	pthread_mutex_unlock(&lock);
-	return address >= 0 ? address : 0;
-}
-
-static int codec_release(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t argument)
-{
-	uintptr_t guest;
-	pthread_mutex_lock(&lock);
-	if (!emu_arm64_vm_read(vm, argument, &guest, sizeof(guest), false)) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-	struct hostlib_decoder** link = decoder_at(guest);
-	struct hostlib_decoder* decoder = *link;
-	const uintptr_t zero = 0;
-	if ((guest && !decoder) || !emu_arm64_vm_write(vm, argument, &zero, sizeof(zero))) {
-		pthread_mutex_unlock(&lock);
-		return -EFAULT;
-	}
-	if (decoder) {
-		*link = decoder->next;
-		emu_arm64_vm_unmap_owned(vm, decoder->guest, 1, decoder->owner);
-	}
-	pthread_mutex_unlock(&lock);
-	if (decoder) {
-		((void (*)(AVCodecContext**))symbol.target)(&decoder->native);
-		free(decoder);
-	}
-	return 0;
-}
-
-static const AVCodecParameters* codec_parameters_at(struct emu_arm64_vm* vm, uintptr_t guest)
-{
-	for (const struct hostlib_format* format = formats; format; format = format->next) {
-		if (format->busy || !format->streams.address)
-			continue;
-		const size_t count = format->native->nb_streams;
-		const uintptr_t base = format->streams.address + count * sizeof(AVStream*) + offsetof(struct stream_view, codec);
-		const uintptr_t offset = guest - base;
-		if (offset % sizeof(struct stream_view) || offset / sizeof(struct stream_view) >= count ||
-			!emu_arm64_vm_owns(vm, guest, sizeof(AVCodecParameters), format->streams.owner))
-			continue;
-		return format->native->streams[offset / sizeof(struct stream_view)]->codecpar;
-	}
-	return NULL;
-}
-
-static int codec_parameters(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t decoder, uintptr_t guest)
-{
-	pthread_mutex_lock(&lock);
-	AVCodecContext* context = decoder_native(vm, decoder);
-	const AVCodecParameters* parameters = codec_parameters_at(vm, guest);
-	int (*copy)(AVCodecContext*, const AVCodecParameters*) = (void*)symbol.target;
-	const int result = context && parameters ? copy(context, parameters) : AVERROR(EINVAL);
-	pthread_mutex_unlock(&lock);
-	return result;
-}
-
-static int codec_open(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t decoder, uintptr_t guest, uintptr_t options)
-{
-	if (options)
-		return AVERROR(ENOSYS);
-	pthread_mutex_lock(&lock);
-	AVCodecContext* context = decoder_native(vm, decoder);
-	const AVCodec* codec = codec_at(vm, guest);
-	int (*open)(AVCodecContext*, const AVCodec*, AVDictionary**) = (void*)symbol.target;
-	const int result = context && (!guest || codec) ? open(context, codec, NULL) : AVERROR(EINVAL);
-	pthread_mutex_unlock(&lock);
-	return result;
-}
-
-static size_t option_array_item(unsigned type)
-{
-	switch (type) {
-	case AV_OPT_TYPE_FLAGS:
-	case AV_OPT_TYPE_BOOL:
-	case AV_OPT_TYPE_INT:
-#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
-	case AV_OPT_TYPE_UINT:
-#endif
-		return sizeof(int);
-	case AV_OPT_TYPE_INT64:
-	case AV_OPT_TYPE_UINT64:
-	case AV_OPT_TYPE_DURATION:
-		return sizeof(uint64_t);
-	case AV_OPT_TYPE_FLOAT:
-		return sizeof(float);
-	case AV_OPT_TYPE_DOUBLE:
-		return sizeof(double);
-	case AV_OPT_TYPE_RATIONAL:
-	case AV_OPT_TYPE_VIDEO_RATE:
-		return sizeof(AVRational);
-	default:
-		return 0;
-	}
-}
-
-static int codec_read_option(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, const uint64_t* x)
-{
-	char name[256];
-	const int read = emu_arm64_vm_read_string(vm, x[1], name, sizeof(name));
-	if (read < 0)
-		return read;
-	const bool size_only = symbol.memory_op == HOSTLIB_OPT_ARRAY_SIZE;
-	const unsigned count = size_only ? 1 : (uint32_t)x[4];
-	const unsigned type = size_only ? 0 : (uint32_t)x[5];
-	const size_t item_size = size_only ? sizeof(unsigned) : option_array_item(type);
-	if (!item_size)
-		return AVERROR(ENOSYS);
-	if (count > SIZE_MAX / item_size)
-		return AVERROR(EOVERFLOW);
-	const size_t bytes = count * item_size;
-	const uintptr_t output = size_only ? x[3] : x[6];
-	if (!emu_arm64_vm_access(vm, output, bytes, PROT_WRITE))
-		return AVERROR(EFAULT);
-	void* values = calloc(1, bytes ? bytes : 1);
-	if (!values)
-		return AVERROR(ENOMEM);
-
-	pthread_mutex_lock(&lock);
-	AVCodecContext* context = decoder_native(vm, x[0]);
-	int result = AVERROR(EINVAL);
-	if (context && size_only) {
-		int (*get)(void*, const char*, int, unsigned*) = (void*)symbol.target;
-		result = get(context, name, (int32_t)x[2], values);
-	} else if (context) {
-		int (*get)(void*, const char*, int, unsigned, unsigned, enum AVOptionType, void*) = (void*)symbol.target;
-		result = get(context, name, (int32_t)x[2], (uint32_t)x[3], count, type, values);
-	}
-	pthread_mutex_unlock(&lock);
-	if (result >= 0 && !emu_arm64_vm_write(vm, output, values, bytes))
-		result = AVERROR(EFAULT);
-	free(values);
-	return result;
 }
 
 static bool allocate_stubs(struct emu_arm64_vm* vm)
@@ -1393,60 +480,33 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 	if (!handle.dso)
 		return 0;
 
+	const void* target = dlsym(handle.dso, name);
+	if (!target)
+		return 0;
+	// The description of the library version that has the symbol (FFmpeg and libjpeg have several).
 	const struct emu_hl_library* lib = NULL;
-	const struct emu_hl_func* function = handle.description ? emu_hl_find(name, &lib) : NULL;
+	const struct emu_hl_func* function = handle.description ? emu_hl_find_provider(name, target, &lib) : NULL;
 	if (!function || lib != handle.description) {
 		// Data (the guest reads host memory directly) and the functions of a library without a description, or
 		// that its description does not have: the host address. A guest call branches there and is made by
 		// emu_arm64_hostcall_enter_host, with the argument registers in order.
-		return (uintptr_t)dlsym(handle.dso, name);
+		return (uintptr_t)target;
 	}
-	const enum hostlib_op op = ffmpeg_op(lib, function);
+	const struct ffmpeg_op_entry* special = ffmpeg_op(lib, function);
 	const char* reason = NULL;
-	if (op == HOSTLIB_MEM_NONE && (lib->darwin_arm64->unsupported_functions[function - lib->funcs] ||
+	if (special && special->op == FFMPEG_PRINTF) {
+		if (!emu_arm64_hostcall_supported(lib, function->type, &special->variadic, 1, &reason))
+			return 0;
+	} else if (!special && (lib->darwin_arm64->unsupported_functions[function - lib->funcs] ||
 		!emu_arm64_hostcall_supported(lib, function->type, lib->anns + function->ann_first, function->ann_count,
-			&reason)))
+			&reason))) {
 		return 0;
-	const void* target = dlsym(handle.dso, name);
-	if (!target)
+	}
+	if (!strcmp(lib->name, "ffmpeg") && !ffmpeg_layouts_match(lib, handle.dso))
 		return 0;
-	void (*release)(void*) = NULL;
-	void (*avio_free)(AVIOContext**) = NULL;
-	void (*format_free)(AVFormatContext*) = NULL;
-	void (*codec_free)(AVCodecContext**) = NULL;
-	if (op >= HOSTLIB_AVIO_ALLOC && op <= HOSTLIB_FORMAT_CLOSE &&
-		!format_library_matches(lib, handle.dso, op >= HOSTLIB_FORMAT_ALLOC))
-		return 0;
-	if (op >= HOSTLIB_PACKET_SIDE_DATA_GET && op <= HOSTLIB_CODEC_OPEN) {
-		unsigned (*version)(void) = dlsym(handle.dso, "avcodec_version");
-		if (!version || version() >> 16 != LIBAVCODEC_VERSION_MAJOR)
-			return 0;
-	}
-	if (op == HOSTLIB_PACKET_SIDE_DATA_GET && !layout_matches(lib, "struct AVPacketSideData", sizeof(AVPacketSideData)))
-		return 0;
-	if (op == HOSTLIB_CODEC_ALLOC) {
-		codec_free = dlsym(handle.dso, "avcodec_free_context");
-		if (!codec_free)
-			return 0;
-	}
-	if (op == HOSTLIB_OPT_ARRAY || op == HOSTLIB_OPT_ARRAY_SIZE) {
-		unsigned (*version)(void) = dlsym(handle.dso, "avutil_version");
-		if (!version || version() >> 16 != LIBAVUTIL_VERSION_MAJOR)
-			return 0;
-	}
-	if (op == HOSTLIB_FORMAT_ALLOC) {
-		format_free = dlsym(handle.dso, "avformat_free_context");
-		if (!format_free)
-			return 0;
-	}
-	if (op == HOSTLIB_AVIO_ALLOC) {
-		avio_free = dlsym(handle.dso, "avio_context_free");
-		if (!avio_free)
-			return 0;
-	}
-	if (op == HOSTLIB_MEM_ALLOC || op == HOSTLIB_MEM_ALLOC_ARRAY) {
-		release = (void (*)(void*))dlsym(handle.dso, "av_free");
-		if (!release)
+	if (special && special->op == FFMPEG_LOG_CALLBACK && !log_default) {
+		log_default = dlsym(handle.dso, "av_log_default_callback");
+		if (!log_default)
 			return 0;
 	}
 
@@ -1457,12 +517,12 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 			break;
 	}
 	if (i == symbol_count && i < DARLING_EMU_DLSYM_MAX_SLOTS && (stubs || allocate_stubs(vm)))
-		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function, op, release, avio_free, format_free, codec_free };
+		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function, special };
 	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
 	pthread_mutex_unlock(&lock);
 	// Out of stubs, a function that needs no operation of the bridge's own is entered at its host address, where
 	// emu_arm64_hostcall_enter_host finds its description by its symbol.
-	return stub ? stub : op == HOSTLIB_MEM_NONE ? (uintptr_t)target : 0;
+	return stub ? stub : !special ? (uintptr_t)target : 0;
 }
 
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
@@ -1514,62 +574,27 @@ int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64
 static int dispatch_symbol(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state, struct hostlib_symbol symbol,
 	uintptr_t* fault_address, emu_arm64_hostlib_callback callback)
 {
-	switch (symbol.memory_op) {
-	case HOSTLIB_MEM_ALLOC:
-	case HOSTLIB_MEM_ALLOC_ARRAY:
-		if (!allocate_buffer(vm, symbol, state))
-			state->x[0] = 0;
-		return 0;
-	case HOSTLIB_MEM_FREE:
-	case HOSTLIB_MEM_FREEP:
-		return release_buffer(vm, symbol, state->x[0], fault_address);
-	case HOSTLIB_AVIO_ALLOC:
-		state->x[0] = avio_allocate(vm, symbol, state);
-		return 0;
-	case HOSTLIB_AVIO_FREE:
-		*fault_address = state->x[0];
-		return avio_release(vm, symbol, state->x[0]);
-	case HOSTLIB_AVIO_READ:
-	case HOSTLIB_AVIO_SEEK:
-	case HOSTLIB_AVIO_SIZE:
-		*fault_address = state->x[0];
-		return avio_operation(vm, symbol, state, fault_address, callback);
-	case HOSTLIB_FORMAT_ALLOC:
-		state->x[0] = format_allocate(vm, symbol);
-		return 0;
-	case HOSTLIB_FORMAT_FREE:
-	case HOSTLIB_FORMAT_CLOSE:
-		*fault_address = state->x[0];
-		return format_release(vm, symbol, state->x[0]);
-	case HOSTLIB_FORMAT_OPEN:
-	case HOSTLIB_FORMAT_PROBE:
-		*fault_address = state->x[0];
-		return format_operation(vm, symbol, state, fault_address, callback);
-	case HOSTLIB_PACKET_SIDE_DATA_GET:
-		return packet_side_data_get(vm, symbol, state, fault_address);
-	case HOSTLIB_CODEC_FIND:
-		state->x[0] = codec_find(vm, symbol, (int32_t)state->x[0]);
-		return 0;
-	case HOSTLIB_CODEC_ALLOC:
-		state->x[0] = codec_allocate(vm, symbol, state->x[0]);
-		return 0;
-	case HOSTLIB_CODEC_FREE:
-		*fault_address = state->x[0];
-		return codec_release(vm, symbol, state->x[0]);
-	case HOSTLIB_CODEC_PARAMETERS:
-		state->x[0] = (uint32_t)codec_parameters(vm, symbol, state->x[0], state->x[1]);
-		return 0;
-	case HOSTLIB_CODEC_OPEN:
-		state->x[0] = (uint32_t)codec_open(vm, symbol, state->x[0], state->x[1], state->x[2]);
-		return 0;
-	case HOSTLIB_OPT_ARRAY_SIZE:
-	case HOSTLIB_OPT_ARRAY:
-		state->x[0] = (uint32_t)codec_read_option(vm, symbol, state->x);
-		return 0;
-	case HOSTLIB_MEM_NONE:
+	(void)callback;
+	if (!symbol.special) {
 		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function->type,
 			symbol.library->anns + symbol.function->ann_first, symbol.function->ann_count, symbol.target,
 			fault_address);
+	}
+	switch (symbol.special->op) {
+	case FFMPEG_PRINTF:
+		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function->type, &symbol.special->variadic, 1,
+			symbol.target, fault_address);
+	case FFMPEG_VA_LIST:
+		return ffmpeg_va_list_call(vm, state, &symbol, fault_address);
+	case FFMPEG_LOG_CALLBACK:
+		ffmpeg_set_log_callback(vm, state, &symbol);
+		return 0;
+	case FFMPEG_FILE:
+		return ffmpeg_file_call(vm, state, &symbol, fault_address);
+	case FFMPEG_FOPEN:
+		// The FILE would be the host's, which the guest's stdio cannot use: the call fails, as fopen() can.
+		state->x[0] = 0;
+		return 0;
 	}
 	return -ENOSYS;
 }

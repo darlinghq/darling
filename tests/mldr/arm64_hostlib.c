@@ -18,6 +18,8 @@
 #include <assert.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -434,6 +436,45 @@ static void test_variadic(void)
 	assert(!emu_arm64_vm_read_string(&vm, out, result, sizeof(result)) && !strcmp(result, "7-x-2.5"));
 }
 
+// va_list conversions: a Darwin ARM64 va_list (an 8-byte slot per argument) for a host function that takes a
+// System V one, and a host va_list as Darwin ARM64 slots for a guest function
+static bool darwin_slots(uint64_t* slots, size_t capacity, const char* format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	const bool converted = emu_arm64_hostcall_darwin_va_list(format, args, slots, capacity);
+	va_end(args);
+	return converted;
+}
+
+static void test_va_list(void)
+{
+	const uintptr_t format = page + 3200, text = page + 3264, slots = page + 3328;
+	static const char spec[] = "%d|%s|%.2f|%c|%lld";
+	assert(emu_arm64_vm_write(&vm, format, spec, sizeof(spec)));
+	assert(emu_arm64_vm_write(&vm, text, "x", 2));
+	const double fraction = 1.25;
+	uint64_t values[5] = { (uint64_t)(int64_t)-5, text, 0, 'q', UINT64_C(1) << 40 };
+	memcpy(&values[2], &fraction, sizeof(fraction));
+	assert(emu_arm64_vm_write(&vm, slots, values, sizeof(values)));
+	struct emu_arm64_sysv_va_list args;
+	assert(emu_arm64_hostcall_va_list(&vm, format, slots, &args));
+	int (*format_list)(char*, size_t, const char*, void*) = (void*)vsnprintf;
+	char out[64];
+	format_list(out, sizeof(out), spec, &args);
+	assert(!strcmp(out, "-5|x|1.25|q|1099511627776"));
+	// a long double has no 8-byte slot
+	assert(emu_arm64_vm_write(&vm, format, "%Lf", 4));
+	assert(!emu_arm64_hostcall_va_list(&vm, format, slots, &args));
+
+	uint64_t back[4];
+	assert(darwin_slots(back, 4, "%d %s %f", -5, "x", 1.25));
+	double value;
+	memcpy(&value, &back[2], sizeof(value));
+	assert((int32_t)back[0] == -5 && !strcmp((const char*)back[1], "x") && value == 1.25);
+	assert(!darwin_slots(back, 1, "%d %d", 1, 2));
+}
+
 static void test_host_memory(void)
 {
 	// visible once a host library is open: host data reads and writes, within the host's protections
@@ -517,6 +558,7 @@ int main(void)
 	test_callbacks();
 	test_translated_struct();
 	test_variadic();
+	test_va_list();
 	test_host_memory();
 	test_close();
 	return 0;
