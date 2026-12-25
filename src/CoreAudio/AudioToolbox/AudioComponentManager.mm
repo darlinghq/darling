@@ -361,7 +361,10 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
 	cid.object = regd.factory(&regd.desc);
 
 	if (!cid.object)
+	{
+		*out = nullptr;
 		return invalidComponentID;
+	}
 
 	m_componentInstances.insert({ *out, cid });
 
