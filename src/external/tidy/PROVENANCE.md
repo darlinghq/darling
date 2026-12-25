@@ -1,7 +1,7 @@
 # tidy provenance
 
-- Upstream: https://github.com/htacg/tidy-html5 (HTML Tidy), pinned at commit b92d7aab8878 (2011-11-17, first commit of the imported history, release date constant "16 November 2011") through the fork https://github.com/cristim/darling-tidy-html5 (annotated tag `darling-20111116` marks the pin), submodule `src/external/tidy/tidy`. The library being replaced exports the pre-5.0 accessors (`tidyNodeIs*`, `tidyAttrIs*`, `tidyAttrGet*`) and has no `tidyLibraryVersion`; tidy-html5 5.x removed them, so 5.8.0 gave 172 missing and 67 extra names. At this commit the exports match with missing=0 and the link applies the export list to hide upstream's four later additions. The pin stays provisional until a Mac probe reports `tidyReleaseDate()` of the library being replaced.
-- Licence: W3C-style (copyright World Wide Web Consortium, 1998-2008 per the copyright line in `include/tidy.h`, and contributors). At the pinned commit the tree has no README or LICENSE.md; the licence text is in the source file headers and `htmldoc/license.html` inside the submodule. Every upstream source file keeps its own header. Nothing from upstream is copied into this repository.
-- Use: build of the library only (no console app) as `/usr/lib/libtidy.A.dylib` with a `libtidy.dylib` symlink; install name, compatibility and current version (1.0.0) are the public metadata of the library being replaced.
-- `CMakeLists.txt`, `tests/` and `tests/libtidy.A.exports` are original. The export list holds exported symbol names only.
-- Sources read: public Tidy upstream code and docs, and export names of the library being replaced. No Apple binary was disassembled and no Apple header, source or strings were read.
+- Source: https://github.com/apple-oss-distributions/tidy, tag `tidy-20.1` (commit 23863dcf3ef6), as the submodule `src/external/tidy/tidy`: HTML Tidy of 31 October 2006 with Apple's published changes. Nothing in it is changed here.
+- Licence: W3C style, in `tidy.txt` of the submodule and in the file headers.
+- Export list, install name and versions: `libtidy.exp` and `Configurations/libtidy.xcconfig` of the submodule.
+- Build number 13694: what `tidyReleaseDate()` returns on macOS 26.7.3.
+- Later releases of HTML Tidy do not fit: `TidyBuffer` has another layout there than in the header of the macOS SDK.

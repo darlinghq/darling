@@ -549,7 +549,7 @@
 	branch = release/1.5.1
 [submodule "src/external/tidy/tidy"]
 	path = src/external/tidy/tidy
-	url = https://github.com/cristim/darling-tidy-html5.git
+	url = https://github.com/apple-oss-distributions/tidy.git
 [submodule "src/external/swift-atomics"]
 	path = src/external/swift-atomics
 	url = ../swift-atomics.git

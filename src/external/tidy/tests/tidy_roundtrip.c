@@ -1,5 +1,5 @@
 // Parse, clean and print a small document through the public API.
-// Build: cc -I<tidy>/include tidy_roundtrip.c -ltidy.A   (exit status 0 means pass)
+// Build: cc -I<tidy>/tidy/include tidy_roundtrip.c -ltidy.A   (exit status 0 means pass)
 #include <stdio.h>
 #include <string.h>
 #include <tidy.h>
@@ -23,7 +23,7 @@ int main(void) {
 	CHECK_TRUE(tidyRunDiagnostics(doc) >= 0);
 
 	TidyBuffer out = {0};
-	CHECK_TRUE(tidySaveBuffer(doc, &out) == 0);
+	CHECK_TRUE(tidySaveBuffer(doc, &out) == 1); // the document has warnings; also 1 on macOS 26
 	CHECK_TRUE(out.bp != NULL && strstr((char *)out.bp, "<br />") != NULL);
 	CHECK_TRUE(strstr((char *)out.bp, "<html") != NULL);
 	CHECK_TRUE(tidyErrorCount(doc) == 0);
