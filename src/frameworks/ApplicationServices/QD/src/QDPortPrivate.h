@@ -296,6 +296,14 @@ void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
 // Whether a window port's portBits is the screen's memory (_QDSetPortBitsAreScreen) with windows of the window system, whose pixels the
 // window ports keep in buffers of their own (QDPorts.c)
 QD_HIDDEN Boolean QDPortBitsAreScreenMemory(void);
+// Whether the window ports are the screen's memory (_QDSetWindowPortsOnScreen) with windows of the window system, whose pixels the window
+// ports keep in buffers of their own, so that what QuickDraw draws in them is composed into that memory (QDPorts.c)
+QD_HIDDEN Boolean QDWindowPortsAreScreenMemory(void);
+// Around a drawing call of QuickDraw (QDPorts.c): what it drew in the window ports that are the screen's memory is composed into that
+// memory when the outermost one ends, for a program whose calls its launcher does not compose after each one
+QD_HIDDEN void QDScreenDrawingBegin(void);
+QD_HIDDEN void QDScreenDrawingEnd(void);
+Boolean _QDWindowPortsComposeOnScreen(void);
 // What the windows show changed (one was moved, shown, hidden, put in front or behind, or closed): the screen's memory is composed again
 // from all of them (QDDrawing.c; the Window Manager calls it)
 void _QDWindowPortsShownChanged(void);
