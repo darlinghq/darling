@@ -661,7 +661,9 @@ void SetGWorld(CGrafPtr port, GDHandle gdh)
 {
 	SetPort(port);
 	struct QDPort *p = PORT_FROM(port);
-	if (p && QDPortIsLive(p) && !p->isWindowPort)
+	// only an offscreen graphics world has a device of its own that SetGWorld takes over the one given (Imaging With QuickDraw,
+	// "Offscreen Graphics Worlds", SetGWorld); a port of OpenPort or OpenCPort draws into the screen and takes gdh, as a window does
+	if (p && QDPortIsLive(p) && !p->isWindowPort && !p->openedPort)
 		SetGDevice(GetGWorldDevice(port));
 	else if (gdh)
 		SetGDevice(gdh);

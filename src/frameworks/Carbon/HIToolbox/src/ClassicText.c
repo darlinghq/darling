@@ -92,7 +92,7 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width)
 	SetGWorld(scratch, NULL);
 	useSystemFont();
 	*width = StringWidth(string);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 	DisposeGWorld(scratch);
 	return true;
 }
@@ -115,7 +115,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	short width = StringWidth(string);
 
 	GetFontInfo(&info);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 	DisposeGWorld(scratch);
 	scratch = NULL;
 
@@ -133,7 +133,7 @@ bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat m
 	EraseRect(&area);
 	MoveTo(0, info.ascent);
 	DrawText(string, 1, string[0]);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 
 	// The baseline where the caller's Core Text line has it: the middle of the line plus half of the ascent minus the descent,
 	// on a whole pixel
