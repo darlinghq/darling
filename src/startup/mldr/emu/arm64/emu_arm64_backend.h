@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 8
+#define DARLING_EMU_ARM64_ABI_VERSION 9
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -114,6 +114,47 @@ void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool chil
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
 void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
+
+// Persistent translation cache: translations of guest code mapped from files are written to a file and reused by later
+// processes of the same program, so code is not translated again in every process.
+//
+// An executable mapping of a file, as the loader describes it. A mapping's translations are only reused for a mapping
+// at the same address, of the same size, from the same offset of a file with the same inode, size and modification
+// time, whose Mach-O header has the same UUID and CPU type.
+struct darling_emu_arm64_image {
+	uint64_t address;
+	uint64_t size;
+	uint8_t uuid[16];
+	uint32_t cputype;
+	uint32_t cpusubtype;
+	uint64_t file_offset;
+	uint64_t inode;
+	uint64_t file_size;
+	int64_t mtime_sec;
+	int64_t mtime_nsec;
+};
+
+struct darling_emu_arm64_cache_stats {
+	uint64_t loaded;      // blocks read from the file
+	uint64_t activated;   // of them, blocks whose code was mapped again and which were used
+	uint64_t translated;  // blocks translated since the file was read that could be saved
+	uint64_t saved;       // bytes written by the last save
+};
+
+// Opens the cache of a program, in directory (one file per main image; the caller creates directory and makes it
+// private to the user). Call it before the first CPU runs and before any image mapping is reported, with the main
+// executable's image. Translations from the file are used only for images reported by darling_emu_arm64_map_image.
+// Returns the number of blocks loaded (0 also when there is no usable file), or -1 when this process cannot keep a
+// cache (translations not shared between its CPUs, or no build identity of the backend).
+long darling_emu_arm64_cache_open(struct darling_emu_arm64_process* process, const char* directory,
+	const struct darling_emu_arm64_image* main_image);
+// A file was mapped executable at image->address (also before the cache is opened, or without one). Replaces
+// darling_emu_arm64_invalidate for such a mapping: translations of other code in the range are dropped.
+void darling_emu_arm64_map_image(struct darling_emu_arm64_process* process, const struct darling_emu_arm64_image* image);
+// Writes the cache file when the process has translated enough new code since it was read or last written. CPUs may
+// run meanwhile. Also called by the backend itself from time to time while a CPU runs.
+void darling_emu_arm64_cache_save(struct darling_emu_arm64_process* process);
+void darling_emu_arm64_cache_get_stats(struct darling_emu_arm64_process* process, struct darling_emu_arm64_cache_stats* stats);
 
 #ifdef __cplusplus
 }
