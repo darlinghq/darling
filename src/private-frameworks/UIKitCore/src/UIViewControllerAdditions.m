@@ -342,8 +342,6 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	return info->_editButton;
 }
 
-- (UISearchDisplayController *)searchDisplayController { return nil; }
-
 @end
 
 #pragma mark - Show targets

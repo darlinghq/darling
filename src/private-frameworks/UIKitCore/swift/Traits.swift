@@ -923,3 +923,41 @@ extension UIViewController: UITraitChangeObservable {
         }
     }
 }
+
+// MARK: - Overrides of window scenes and presentation controllers
+
+extension UIWindowScene {
+    public var traitOverrides: UITraitOverrides {
+        get {
+            return UITraitOverrides(store: overrideStore(self), base: { [unowned self] in self.traitCollection },
+                                    changed: { [weak self] trait, value in
+                if trait == ObjectIdentifier(UITraitUserInterfaceStyle.self) {
+                    self?.__traitOverrides.userInterfaceStyle = value as? UIUserInterfaceStyle ?? .unspecified
+                }
+            })
+        }
+        set {
+            overrideStore(self).values = newValue.store.values
+            __traitOverrides.userInterfaceStyle =
+                newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
+        }
+    }
+}
+
+extension UIPresentationController {
+    public var traitOverrides: UITraitOverrides {
+        get {
+            return UITraitOverrides(store: overrideStore(self), base: { [unowned self] in self.traitCollection },
+                                    changed: { [weak self] trait, value in
+                if trait == ObjectIdentifier(UITraitUserInterfaceStyle.self) {
+                    self?.__traitOverrides.userInterfaceStyle = value as? UIUserInterfaceStyle ?? .unspecified
+                }
+            })
+        }
+        set {
+            overrideStore(self).values = newValue.store.values
+            __traitOverrides.userInterfaceStyle =
+                newValue.store.values[ObjectIdentifier(UITraitUserInterfaceStyle.self)] as? UIUserInterfaceStyle ?? .unspecified
+        }
+    }
+}

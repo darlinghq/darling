@@ -335,7 +335,10 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 - (UITraitCollection *)traitCollection
 {
 	UIView *superview = [self superview];
-	UITraitCollection *traits = superview != nil ? [superview traitCollection] : _UIKitSystemTraits();
+	UIWindowScene *scene = [self isKindOfClass:[UIWindow class]] ? [(UIWindow *)self windowScene] : nil;
+	UITraitCollection *traits = superview != nil ? [superview traitCollection]
+	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits();
+	traits = traitsWithOverrides(traits, [self _traitOverrideSource]);
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
 		/* The parent's override for this child, then the child's own style. */
@@ -348,6 +351,8 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	}
 	return _UIKitViewLimitedTraits(self, traitsWithOverrides(traitsWithStyle(traits, [self overrideUserInterfaceStyle]), self));
 }
+
+- (id)_traitOverrideSource { return nil; }
 
 - (UIUserInterfaceStyle)overrideUserInterfaceStyle
 {
@@ -438,7 +443,7 @@ TRAIT_OBSERVABLE
 @end
 
 @implementation UIWindowScene (UITraitEnvironment)
-- (UITraitCollection *)traitCollection { return _UIKitSystemTraits(); }
+- (UITraitCollection *)traitCollection { return traitsWithOverrides(_UIKitSystemTraits(), self); }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
 @end
 

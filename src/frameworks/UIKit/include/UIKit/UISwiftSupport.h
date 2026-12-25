@@ -25,6 +25,7 @@
 #import <UIKit/UIPresentationController.h>
 #import <UIKit/UITraitCollection.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIViewControllerTransition.h>
 #import <UIKit/UIFocus.h>
 #import <UIKit/UIAccessibilityConstants.h>
 #import <UIKit/UIPresentationAdditions.h>
@@ -63,28 +64,6 @@ typedef NS_ENUM(NSInteger, UIBarMinimizationRestorationBehavior) {
 
 @interface UIPointerStyle (UIPointerStyleSwift)
 + (instancetype)styleWithDarlingEffect:(nullable id)effect shape:(nullable id)shape;
-@end
-
-__attribute__((visibility("default")))
-@interface UIZoomTransitionOptions : NSObject <NSCopying>
-@property (nullable, nonatomic, strong) UIColor *dimmingColor;
-@end
-
-__attribute__((visibility("default")))
-@interface UIZoomTransitionSourceViewProviderContext : NSObject
-@property (nonatomic, readonly, strong) UIViewController *zoomedViewController;
-@end
-
-__attribute__((visibility("default")))
-@interface UIViewControllerTransition : NSObject
-+ (instancetype)darlingZoom;
-/* The Swift source view or bar button item provider of a zoom transition. */
-@property (nullable, nonatomic, strong) id darlingSourceProvider;
-@property (nullable, nonatomic, strong) UIZoomTransitionOptions *darlingOptions;
-@end
-
-@interface UIViewController (UIViewControllerPreferredTransition)
-@property (nullable, nonatomic, strong) UIViewControllerTransition *preferredTransition;
 @end
 
 NS_ASSUME_NONNULL_END

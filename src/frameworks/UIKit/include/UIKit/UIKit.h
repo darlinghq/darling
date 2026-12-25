@@ -119,6 +119,9 @@
 #import <UIKit/UIImagePickerController.h>
 #import <UIKit/UIPickerControllers.h>
 #import <UIKit/UISearchController.h>
+#import <UIKit/UISearchDisplayController.h>
+#import <UIKit/UIViewControllerTransition.h>
+#import <UIKit/UIUpdateLink.h>
 #import <UIKit/UISystemControllers.h>
 #import <UIKit/UIDocumentAdditions.h>
 #import <UIKit/UIDocumentBrowserAction.h>

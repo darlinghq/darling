@@ -189,6 +189,7 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 - (void)setBorderStyle:(UITextViewBorderStyle)style { _borderStyle = style; [self setNeedsDisplay]; }
 - (BOOL)isWritingToolsActive { return NO; }
 - (UIWritingToolsCoordinator *)writingToolsCoordinator { return nil; }
+- (Class)subclassForWritingToolsCoordinator { return Nil; }
 
 /* The saved selection and scroll position. */
 - (id)interactionState
