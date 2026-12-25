@@ -92,7 +92,8 @@ static bool encode(NSData *message, enum qrcodegen_Ecc level, uint8_t *code, uin
         CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) pixels);
         CGImageRef cg = CGImageCreate(side, side, 8, 32, side * 4, space, kCGImageAlphaPremultipliedLast,
             provider, NULL, false, kCGRenderingIntentDefault);
-        image = [CIImage imageWithCGImage: cg];
+        /* The modules stay sharp at any scale, as observed on macOS 26.7.3. */
+        image = [[CIImage imageWithCGImage: cg] imageBySamplingNearest];
         CGImageRelease(cg);
         CGDataProviderRelease(provider);
         CGColorSpaceRelease(space);

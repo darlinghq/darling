@@ -161,6 +161,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGContextRelease(context);
     CIImage *result = [CIImage imageWithCGImage: image];
     CGImageRelease(image);
+    result->_samplesNearest = _samplesNearest;
     return result;
 }
 
@@ -180,9 +181,13 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     if (context == NULL) {
         return nil;
     }
-    if (transform.a == round(transform.a) && transform.b == round(transform.b) &&
-        transform.c == round(transform.c) && transform.d == round(transform.d)) {
+    if (_samplesNearest || (transform.a == round(transform.a) && transform.b == round(transform.b) &&
+        transform.c == round(transform.c) && transform.d == round(transform.d))) {
         CGContextSetInterpolationQuality(context, kCGInterpolationNone);
+    }
+    if (_samplesNearest) {
+        // No blended pixels along the edges of an extent that is not whole.
+        CGContextSetShouldAntialias(context, NO);
     }
     CGContextTranslateCTM(context, -area.origin.x, -area.origin.y);
     CGContextConcatCTM(context, transform);
@@ -193,8 +198,24 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGImageRelease(image);
     if (result != nil) {
         result->_origin = area.origin;
+        result->_samplesNearest = _samplesNearest;
     }
     return result;
+}
+
+- (CIImage *) _imageSamplingNearest: (BOOL) nearest {
+    CIImage *result = [CIImage imageWithCGImage: _cgImage];
+    result->_origin = _origin;
+    result->_samplesNearest = nearest;
+    return result;
+}
+
+- (CIImage *) imageBySamplingNearest {
+    return [self _imageSamplingNearest: YES];
+}
+
+- (CIImage *) imageBySamplingLinear {
+    return [self _imageSamplingNearest: NO];
 }
 
 - (CIImage *) imageByApplyingOrientation: (int) orientation {

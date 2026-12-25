@@ -21,6 +21,25 @@ static CIImage *code(NSData *message, NSString *level)
 	return filter.outputImage;
 }
 
+/* Pixels of the image that are neither black nor white. */
+static int blended(CIImage *image)
+{
+	CGImageRef cg = [[CIContext contextWithOptions:nil] createCGImage:image fromRect:image.extent];
+	size_t width = CGImageGetWidth(cg), height = CGImageGetHeight(cg);
+	unsigned char *gray = calloc(width, height);
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+	CGContextRef context = CGBitmapContextCreate(gray, width, height, 8, width, space, (CGBitmapInfo)kCGImageAlphaNone);
+	CGContextDrawImage(context, CGRectMake(0, 0, width, height), cg);
+	int count = 0;
+	for (size_t i = 0; i < width * height; i++)
+		count += gray[i] > 30 && gray[i] < 225;
+	CGContextRelease(context);
+	CGColorSpaceRelease(space);
+	CGImageRelease(cg);
+	free(gray);
+	return count;
+}
+
 static void save(CIImage *image, NSData *message, int number)
 {
 	image = [image imageByApplyingTransform:CGAffineTransformMakeScale(4, 4)];
@@ -102,6 +121,9 @@ int main(int argc, char **argv)
 		CHECK(CGRectEqualToRect([small imageByApplyingTransform:scale].extent, CGRectMake(0, 0, 230, 230)));
 		CHECK(CGRectEqualToRect([small imageByApplyingTransform:CGAffineTransformMakeTranslation(5, -3)].extent,
 		                        CGRectMake(5, -3, 23, 23)));
+		/* The generator's image stays sharp at a scale that is not whole. */
+		CHECK(blended([small imageByApplyingTransform:CGAffineTransformMakeScale(7.76, 7.76)]) == 0);
+		CHECK(blended([[small imageBySamplingLinear] imageByApplyingTransform:CGAffineTransformMakeScale(7.76, 7.76)]) > 0);
 		CIFilter *given = [CIFilter filterWithName:@"CIQRCodeGenerator"
 		                       withInputParameters:@{@"inputMessage": text(1, "x"), @"inputCorrectionLevel": @"H"}];
 		CHECK(CGRectEqualToRect(given.outputImage.extent, CGRectMake(0, 0, 23, 23)));
