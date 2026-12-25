@@ -549,26 +549,56 @@ OSStatus CMTagCollectionCreateFromDictionary(CFDictionaryRef dict, CFAllocatorRe
 	return noErr;
 }
 
-// Darling's own data format, not Apple's: this header, then the tags, in host (little-endian) order.
-typedef struct {
-	uint32_t magic, version;
-	uint64_t count;
-} CollectionData;
+// The data format, all big-endian: the total size and 'tgco'; a 20 byte atom: its size, 'tgin', 0, 'tag ', 'coll';
+// and an atom: its size, 'tgli', 0, the count, then category, data type and value of each tag.
+#define kDataPrefixSize 44
+#define kDataTagSize 16
+#define kDataMaxCount ((UINT32_MAX - kDataPrefixSize) / kDataTagSize)
+// What macOS returns for data that is not a tag collection; the name of this code is unknown.
+#define kBadDataStatus (-12894)
 
-#define kDataMagic 'CMTC'
-#define kDataVersion 1
+static void put32(UInt8 *bytes, uint32_t value)
+{
+	for (int i = 0; i < 4; i++)
+		bytes[i] = (UInt8)(value >> (24 - 8 * i));
+}
+
+static uint32_t get32(const UInt8 *bytes)
+{
+	return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+// Everything before the first tag, for count <= kDataMaxCount.
+static void makeDataPrefix(UInt8 prefix[kDataPrefixSize], uint32_t count)
+{
+	const uint32_t words[kDataPrefixSize / 4] = {
+		kDataPrefixSize + count * kDataTagSize, 'tgco',
+		20, 'tgin', 0, 'tag ', 'coll',
+		16 + count * kDataTagSize, 'tgli', 0, count,
+	};
+	for (int i = 0; i < kDataPrefixSize / 4; i++)
+		put32(prefix + 4 * i, words[i]);
+}
 
 CFDataRef CMTagCollectionCopyAsData(CMTagCollectionRef tagCollection, CFAllocatorRef allocator)
 {
-	if (tagCollection == NULL)
+	if (tagCollection == NULL || (uint64_t)tagCollection->count > kDataMaxCount)
 		return NULL;
-	CollectionData header = { kDataMagic, kDataVersion, (uint64_t)tagCollection->count };
 	CFMutableDataRef data = CFDataCreateMutable(allocator, 0);
 	if (data == NULL)
 		return NULL;
-	CFDataAppendBytes(data, (const UInt8 *)&header, sizeof(header));
-	if (tagCollection->count != 0)
-		CFDataAppendBytes(data, (const UInt8 *)tagCollection->tags, tagCollection->count * sizeof(CMTag));
+	UInt8 prefix[kDataPrefixSize];
+	makeDataPrefix(prefix, (uint32_t)tagCollection->count);
+	CFDataAppendBytes(data, prefix, sizeof(prefix));
+	for (CMItemCount i = 0; i < tagCollection->count; i++) {
+		const CMTag tag = tagCollection->tags[i];
+		UInt8 bytes[kDataTagSize];
+		put32(bytes, tag.category);
+		put32(bytes + 4, tag.dataType);
+		put32(bytes + 8, (uint32_t)(tag.value >> 32));
+		put32(bytes + 12, (uint32_t)tag.value);
+		CFDataAppendBytes(data, bytes, sizeof(bytes));
+	}
 	return data;
 }
 
@@ -577,26 +607,34 @@ OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator,
 	if (newCollectionOut == NULL)
 		return kCMTagCollectionError_ParamErr;
 	*newCollectionOut = NULL;
-	if (data == NULL || CFGetTypeID(data) != CFDataGetTypeID())
+	if (data == NULL || CFGetTypeID(data) != CFDataGetTypeID() || CFDataGetLength(data) == 0)
 		return kCMTagCollectionError_ParamErr;
 	const UInt8 *bytes = CFDataGetBytePtr(data);
 	size_t length = (size_t)CFDataGetLength(data);
-	CollectionData header;
-	if (length < sizeof(header))
-		return kCMTagCollectionError_InvalidTagCollectionData;
-	memcpy(&header, bytes, sizeof(header));
-	if (header.magic != kDataMagic)
-		return kCMTagCollectionError_InvalidTagCollectionData;
-	if (header.version != kDataVersion)
+	// GUESS for all that follows: only the exact layout is accepted.
+	if (length < kDataPrefixSize || (length - kDataPrefixSize) % kDataTagSize != 0
+		|| (length - kDataPrefixSize) / kDataTagSize > kDataMaxCount)
+		return kBadDataStatus;
+	uint32_t count = (uint32_t)((length - kDataPrefixSize) / kDataTagSize);
+	// GUESS: the two zero words are versions.
+	UInt8 prefix[kDataPrefixSize], expected[kDataPrefixSize];
+	makeDataPrefix(expected, count);
+	memcpy(prefix, bytes, sizeof(prefix));
+	memset(prefix + 16, 0, 4);
+	memset(prefix + 36, 0, 4);
+	if (memcmp(prefix, expected, sizeof(prefix)) != 0)
+		return kBadDataStatus;
+	if (get32(bytes + 16) != 0 || get32(bytes + 36) != 0)
 		return kCMTagCollectionError_InvalidTagCollectionDataVersion;
-	length -= sizeof(header);
-	if (length % sizeof(CMTag) != 0 || header.count != length / sizeof(CMTag))
-		return kCMTagCollectionError_InvalidTagCollectionData;
 	Collection *result;
 	OSStatus status = newCollection(allocator, NULL, 0, false, &result);
-	for (uint64_t i = 0; status == noErr && i < header.count; i++) {
-		CMTag tag;
-		memcpy(&tag, bytes + sizeof(header) + i * sizeof(CMTag), sizeof(CMTag));
+	for (uint32_t i = 0; status == noErr && i < count; i++) {
+		const UInt8 *entry = bytes + kDataPrefixSize + (size_t)i * kDataTagSize;
+		const CMTag tag = {
+			.category = get32(entry),
+			.dataType = get32(entry + 4),
+			.value = (uint64_t)get32(entry + 8) << 32 | get32(entry + 12),
+		};
 		status = insertTag(result, tag);
 	}
 	if (status != noErr) {
