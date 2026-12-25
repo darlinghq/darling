@@ -501,6 +501,72 @@ __attribute__((visibility("hidden")))
 	[self _select:NSMakeRange(_anchor, 0)];
 }
 
+#pragma mark - Smart insert and delete
+
+- (BOOL)_smartInsertDelete
+{
+	id host = _host;
+	return [host respondsToSelector:@selector(smartInsertDeleteType)]
+		&& [(id<UITextInputTraits>)host smartInsertDeleteType] != UITextSmartInsertDeleteTypeNo;
+}
+
+- (BOOL)_wordCharacterAt:(NSUInteger)index
+{
+	return [[NSCharacterSet alphanumericCharacterSet] characterIsMember:[[_text string] characterAtIndex:index]];
+}
+
+- (BOOL)_isWholeWords:(NSRange)range
+{
+	return range.length > 0 && [self _smartInsertDelete]
+		&& [self _wordCharacterAt:range.location] && [self _wordCharacterAt:NSMaxRange(range) - 1]
+		&& (range.location == 0 || ![self _wordCharacterAt:range.location - 1])
+		&& (NSMaxRange(range) == [_text length] || ![self _wordCharacterAt:NSMaxRange(range)]);
+}
+
+/* Deleting whole words takes one of the spaces around them along.
+ * QUIRK: not documented by UIKit beyond the trait's name.  Evidence: black-box
+ * observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_input_text.m */
+- (NSRange)_smartDeleteRange:(NSRange)range
+{
+	if (![self _isWholeWords:range])
+		return range;
+	NSString *string = [_text string];
+	NSUInteger end = NSMaxRange(range);
+	unichar before = range.location > 0 ? [string characterAtIndex:range.location - 1] : '\n';
+	unichar after = end < [string length] ? [string characterAtIndex:end] : '\n';
+	if (before == ' ' && ([[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:after]
+			      || [[NSCharacterSet punctuationCharacterSet] characterIsMember:after]))
+		return NSMakeRange(range.location - 1, range.length + 1);
+	if (before == '\n' && after == ' ')
+		return NSMakeRange(range.location, range.length + 1);
+	return range;
+}
+
+/* Pasted words get the spaces that keep them apart from their neighbours,
+ * wherever the pasteboard got them. */
+- (NSString *)_smartPaste:(NSString *)words into:(NSRange)range
+{
+	NSCharacterSet *word = [NSCharacterSet alphanumericCharacterSet];
+	if (![self _smartInsertDelete] || [words length] == 0 || ![word characterIsMember:[words characterAtIndex:0]]
+	    || ![word characterIsMember:[words characterAtIndex:[words length] - 1]])
+		return words;
+	NSString *string = [_text string];
+	/* Not into the middle of a word. */
+	if (range.length == 0 && range.location > 0 && range.location < [string length]
+	    && [self _wordCharacterAt:range.location - 1] && [self _wordCharacterAt:range.location])
+		return words;
+	if (range.location > 0) {
+		unichar before = [string characterAtIndex:range.location - 1];
+		if (![[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:before]
+		    && ![[NSCharacterSet characterSetWithCharactersInString:@"([{\"'"] characterIsMember:before])
+			words = [@" " stringByAppendingString:words];
+	}
+	if (NSMaxRange(range) < [string length] && [self _wordCharacterAt:NSMaxRange(range)])
+		words = [words stringByAppendingString:@" "];
+	return words;
+}
+
 - (void)deleteBackward
 {
 	NSRange range = _selected;
@@ -508,6 +574,8 @@ __attribute__((visibility("hidden")))
 		if (range.location == 0)
 			return;
 		range = [[_text string] rangeOfComposedCharacterSequenceAtIndex:range.location - 1];
+	} else {
+		range = [self _smartDeleteRange:range];
 	}
 	[self _userReplace:range with:@""];
 }
@@ -671,6 +739,8 @@ __attribute__((visibility("hidden")))
 		NSRange range = _selected;
 		if (range.length == 0 && range.location < [_text length])
 			range = [[_text string] rangeOfComposedCharacterSequenceAtIndex:range.location];
+		else
+			range = [self _smartDeleteRange:range];
 		if (range.length > 0)
 			[self _userReplace:range with:@""];
 	} else if ([command isEqualToString:@"deleteWordBackward:"]) {
@@ -771,12 +841,13 @@ __attribute__((visibility("hidden")))
 		[[UIPasteboard generalPasteboard] setString:[[_text string] substringWithRange:_selected]];
 		_typing = nil;
 		if ([command isEqualToString:@"cut:"])
-			[self _userReplace:_selected with:@"" name:@"Cut"];
+			[self _userReplace:[self _smartDeleteRange:_selected] with:@"" name:@"Cut"];
 	} else if ([command isEqualToString:@"paste:"]) {
 		NSString *string = [[UIPasteboard generalPasteboard] string];
 		if (string != nil) {
+			NSRange range = _marked.location != NSNotFound ? _marked : _selected;
 			_typing = nil;
-			[self _userReplace:_marked.location != NSNotFound ? _marked : _selected with:string name:@"Paste"];
+			[self _userReplace:range with:[self _smartPaste:string into:range] name:@"Paste"];
 		}
 	}
 }

@@ -179,6 +179,12 @@ static void report(void (^handler)(NSError *), UISceneErrorCode code)
 	});
 }
 
+/* The New Window item of the menu bar. */
+- (void)_uikitRequestNewScene:(id)sender
+{
+	[self requestSceneSessionActivation:nil userActivity:nil options:nil errorHandler:nil];
+}
+
 - (void)activateSceneSessionForRequest:(UISceneSessionActivationRequest *)request errorHandler:(void (^)(NSError *))errorHandler
 {
 	[self requestSceneSessionActivation:[request session] userActivity:[request userActivity]

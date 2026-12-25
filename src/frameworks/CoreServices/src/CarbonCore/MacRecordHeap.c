@@ -49,6 +49,14 @@ void* _RecordNewPtr(size_t size)
 	return calloc(1, size ? size : 1);
 }
 
+int _RecordPtrInCurrentHeap(const void* p)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	return !installed || (p && heap.ownsPtr(heap.ctx, p));
+}
+
 void _RecordDisposePtr(void* p)
 {
 	int installed;

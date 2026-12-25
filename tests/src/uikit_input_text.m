@@ -188,6 +188,22 @@ static void fieldTests(void)
 	key(@"super", @"z", 44);
 	EXPECT(f.text, @"ab");
 
+	/* With smart insert and delete, the default, cutting a whole word takes the space beside it and pasting one
+	 * puts a space. */
+	M(f.smartInsertDeleteType = UITextSmartInsertDeleteTypeDefault; f.text = @"one two three";);
+	LEFT(@"super");
+	RIGHT(@"shift+alt");
+	key(@"super", @"x", 45);
+	EXPECT(f.text, @"two three");
+	RIGHT(@"super");
+	key(@"super", @"v", 47);
+	EXPECT(f.text, @"two three one");
+	/* Part of a word goes as it is. */
+	M(f.selectedTextRange = [f textRangeFromPosition:[f positionFromPosition:f.beginningOfDocument offset:4]
+		toPosition:[f positionFromPosition:f.beginningOfDocument offset:6]];);
+	key(@"-", @"BackSpace", 14);
+	EXPECT(f.text, @"two ree one");
+
 	/* Escape ends editing. */
 	key(@"-", @"Escape", 1);
 	M(CHECK(!f.isFirstResponder););
