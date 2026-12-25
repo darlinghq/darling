@@ -34,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "pipewire/AudioHardwareImplPW.h"
 #include "pipewire/PWConfig.h"
 #include <pipe_client.h>
+#include <pulse/pulseaudio.h>
 #endif
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
@@ -59,16 +60,51 @@ std::mutex& PAGetObjectMapMutex()
 	return *mutex;
 }
 
-// One backend per process. PipeWire is preferred when reachable: it supplies
+#if HAVE_PIPEWIRE
+static bool pulseServerReachable()
+{
+	pa_mainloop* loop = pa_mainloop_new();
+	if (!loop)
+		return false;
+	bool ready = false;
+	pa_context* context = pa_context_new(pa_mainloop_get_api(loop), "Darling");
+	if (context && pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) >= 0)
+	{
+		// At most two seconds, in slices of 100 ms.
+		for (int i = 0; i < 100 && !ready; i++)
+		{
+			const pa_context_state_t state = pa_context_get_state(context);
+			ready = state == PA_CONTEXT_READY;
+			if (ready || !PA_CONTEXT_IS_GOOD(state))
+				break;
+			if (pa_mainloop_prepare(loop, 20000) < 0 || pa_mainloop_poll(loop) < 0 || pa_mainloop_dispatch(loop) < 0)
+				break;
+		}
+		pa_context_disconnect(context);
+	}
+	if (context)
+		pa_context_unref(context);
+	pa_mainloop_free(loop);
+	return ready;
+}
+#endif
+
+// One backend per process. PipeWire is preferred when it has audio devices: it supplies
 // the actual default sink/source, while the PulseAudio path remains the
-// fallback for hosts without a PipeWire server. Both backends expose the same
+// fallback for hosts without a PipeWire server, and for hosts whose PipeWire server
+// lists no audio node while a PulseAudio server answers (PipeWire used for video only,
+// or without a session manager). Both backends expose the same
 // three default-device object IDs, so the choice is invisible to callers.
 static bool usePipeWire()
 {
 #if HAVE_PIPEWIRE
 	static std::once_flag once;
 	static bool available = false;
-	std::call_once(once, [&]{ available = darling_pw_can_connect() != 0; });
+	std::call_once(once, [&]{
+		available = darling_pw_can_connect() != 0;
+		if (available && PWRefreshAudioDevices() && PWAudioDevices().empty())
+			available = !pulseServerReachable();
+	});
 	return available;
 #else
 	return false;
@@ -86,9 +122,8 @@ static void initObjects()
 		{
 			g_objects.insert(std::make_pair(kAudioObjectSystemObject, std::make_unique<AudioHardwareImplPW>(kAudioObjectSystemObject)));
 			// Expose every sink and source the server publishes, with the node's
-			// real channel count. The role placeholders stay available for
-			// clients that remember them, but follow the current default node.
-			PWRefreshAudioDevices();
+			// real channel count (listed by usePipeWire()). The role placeholders stay
+			// available for clients that remember them and follow the default node.
 			for (const auto& device : PWAudioDevices())
 			{
 				g_objects.insert(std::make_pair(device.id,
@@ -98,6 +133,7 @@ static void initObjects()
 			g_objects.insert(std::make_pair(kPWDefaultOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWDefaultOutputObject)));
 			g_objects.insert(std::make_pair(kPWDefaultInputObject, std::make_unique<AudioHardwareImplPWInput>(kPWDefaultInputObject)));
 			g_objects.insert(std::make_pair(kPWSystemOutputObject, std::make_unique<AudioHardwareImplPWOutput>(kPWSystemOutputObject, "event")));
+			PWStartDeviceMonitor();
 			return;
 		}
 #endif

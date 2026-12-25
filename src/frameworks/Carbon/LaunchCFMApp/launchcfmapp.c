@@ -2,6 +2,7 @@
 /* LaunchCFMApp, the helper that runs a PEF application: a PowerPC Mach-O program, built only for the ppc slice
    (cmake/darling_ppc.cmake). It is the POSIX host of cfm_host_posix.h with the call thunk of cfm_call.s, and the bridge
    routines of cfm_bridge.h served by the gate of cfm_gate.h over the native environment of cfm_native.h. */
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,19 @@ static uintptr_t map_hint(void)
 	return model != NULL && (strcmp(model, "68000") == 0 || strcmp(model, "68010") == 0) ? 0x00400000u : 0;
 }
 
+/* Core Foundation takes the process path, and with it the main bundle, from the environment variable CFProcessPath when it is set, else
+   from the executable, which is this launcher. exec of a classic application sets it to the application's path when that path is
+   absolute (libsystem_kernel, execve.c); a relative one ("./Application") or a direct run of the launcher leaves it unset, and the main
+   bundle was the launcher's folder. The application's absolute path takes its place then, before the toolbox, and with it Core
+   Foundation, is loaded. A value already there is kept. */
+static void set_process_path(const char *app)
+{
+	char full[PATH_MAX];
+
+	if (getenv("CFProcessPath") == NULL && realpath(app, full) != NULL)
+		setenv("CFProcessPath", full, 1);
+}
+
 int main(int argc, char **argv)
 {
 	/* static: a termination routine runs after main returns, and may call a bridge routine or GetSharedLibrary,
@@ -47,6 +61,8 @@ int main(int argc, char **argv)
 	const char *why;
 	uint32_t dispatch, hook, names, set_app, null_output;
 
+	if (argc > 1)
+		set_process_path(argv[1]);
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {

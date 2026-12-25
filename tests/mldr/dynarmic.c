@@ -810,6 +810,99 @@ static void test_direct_memory(void)
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
 }
 
+// Cold code runs in the interpreter (DARLING_EMU_ARM64_INTERPRET_COLD) for its first runs and is translated after
+// that; every run gives the same result. Interpreted loads and stores go through the memory callbacks, translated ones
+// to memory directly, which shows which of the two ran. A load or a store that faults in an interpreted block stops at
+// that instruction with the registers from before it, and the floating-point instructions after the loop, which the
+// interpreter leaves alone, run translated.
+enum { INTERP_COPY = 64, INTERP_RUNS = 64 };
+static const uint32_t interp_code[] = {
+	0x91000463, // add x3, x3, #1
+	0xf9400002, // ldr x2, [x0] (+4)
+	0x8b020021, // add x1, x1, x2
+	0xf9000401, // str x1, [x0, #8] (+12)
+	0xf1000484, // subs x4, x4, #1
+	0x54ffff81, // b.ne +4
+	0x9e620020, // scvtf d0, x1
+	0x1e602800, // fadd d0, d0, d0
+	0x9e780005, // fcvtzs x5, d0
+	0xd4000001, // svc #0 (+36)
+};
+
+static void test_interpreter(void)
+{
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1,
+		DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_INTERPRET_COLD, 0);
+	CHECK(process);
+	atomic_store(&direct.data_calls, 0);
+	CHECK(pthread_rwlock_init(&direct.lock, NULL) == 0);
+	direct.code = mmap(NULL, DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	direct.pages = mmap(NULL, DIRECT_PAGES * DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(direct.code != MAP_FAILED && direct.pages != MAP_FAILED);
+	// Three copies: one run many times, two for the faults (each still cold when it faults).
+	for (unsigned i = 0; i < 3; ++i)
+		memcpy((char*)direct.code + i * INTERP_COPY, interp_code, sizeof(interp_code));
+	for (unsigned i = 0; i < DIRECT_PAGES; ++i)
+		direct.prot[i] = PROT_READ | PROT_WRITE;
+	const struct darling_emu_arm64_memory callbacks = {NULL, direct_read, direct_write, direct_exchange,
+		(uintptr_t)direct_page(7)};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+
+	uint64_t* data = (uint64_t*)direct_page(0);
+	data[0] = 5;
+	struct darling_emu_arm64_state state;
+	unsigned long calls_first = 0, calls_last = 0;
+	for (unsigned run = 0; run < INTERP_RUNS; ++run) {
+		state = (struct darling_emu_arm64_state){.pc = (uintptr_t)direct.code, .x = {(uintptr_t)data, 0, 0, 0, 3}};
+		data[1] = 0;
+		const unsigned long before = atomic_load(&direct.data_calls);
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		const unsigned long calls = atomic_load(&direct.data_calls) - before;
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == (uintptr_t)direct.code + 40);
+		CHECK(state.x[1] == 15 && state.x[2] == 5 && state.x[3] == 1 && state.x[4] == 0 && state.x[5] == 30);
+		CHECK(data[1] == 15);
+		if (run == 0)
+			calls_first = calls;
+		if (run == INTERP_RUNS - 1)
+			calls_last = calls;
+	}
+	// Interpreted: three loads and three stores through the callbacks. Translated: none.
+	CHECK(calls_first == 6 && calls_last == 0);
+
+	// A load that faults: x3 was incremented, nothing else changed, pc is at the load.
+	uint8_t* unmapped = direct_page(3);
+	direct_protect(3, -1);
+	state = (struct darling_emu_arm64_state){
+		.pc = (uintptr_t)direct.code + INTERP_COPY, .x = {(uintptr_t)unmapped, 40, 41, 0, 3},
+	};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)unmapped);
+	CHECK(state.pc == (uintptr_t)direct.code + INTERP_COPY + 4);
+	CHECK(state.x[1] == 40 && state.x[2] == 41 && state.x[3] == 1 && state.x[4] == 3);
+
+	// A store that faults: the load before it is done, the word is not written, pc is at the store.
+	uint64_t* read_only = (uint64_t*)direct_page(2);
+	read_only[0] = 7;
+	read_only[1] = 77;
+	direct_protect(2, PROT_READ);
+	state = (struct darling_emu_arm64_state){
+		.pc = (uintptr_t)direct.code + 2 * INTERP_COPY, .x = {(uintptr_t)read_only, 10, 0, 0, 3},
+	};
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only + 8);
+	CHECK(state.pc == (uintptr_t)direct.code + 2 * INTERP_COPY + 12);
+	CHECK(state.x[1] == 17 && state.x[2] == 7 && state.x[3] == 1 && state.x[4] == 3 && read_only[1] == 77);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	direct_restore(2);
+	direct_restore(3);
+	CHECK(munmap(direct.pages, DIRECT_PAGES * DIRECT_PAGE) == 0);
+	CHECK(munmap(direct.code, DIRECT_PAGE) == 0);
+	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
+}
+
 /*
  * Code shared by several CPUs: a chain of blocks (each adds one to x0 and branches to the next), a function that
  * loads an immediate, and a function that rewrites that immediate and does the cache maintenance a guest JIT does.
@@ -1126,6 +1219,8 @@ static void cache_write_code(unsigned first_step)
 	cache_code[2 * CACHE_BLOCKS] = 0xd4000001; // svc #0
 }
 
+static uint32_t cache_extra_flags;
+
 struct cache_process {
 	struct darling_emu_arm64_process* process;
 	struct darling_emu_arm64* cpu;
@@ -1137,7 +1232,7 @@ static struct cache_process cache_start(const char* directory, const struct darl
 {
 	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
 	struct cache_process p = {0};
-	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY, 0);
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
 	CHECK(p.process);
 	p.loaded = darling_emu_arm64_cache_open(p.process, directory, main_image);
 	CHECK(p.loaded >= 0);
@@ -1427,6 +1522,15 @@ static void test_persistent_cache(void)
 	darling_emu_arm64_cache_save(p.process);
 	CHECK(cache_stats(&p).saved > 0);
 	cache_stop(&p);
+	// With cold code interpreted, a block the file holds runs from it, not in the interpreter (whose loads go through
+	// the callbacks).
+	cache_extra_flags = DARLING_EMU_ARM64_INTERPRET_COLD;
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded > 0);
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_cell_reads == 0 && cache_stats(&p).translated == 0);
+	cache_stop(&p);
+	cache_extra_flags = 0;
 	p = cache_start(directory, &memory_image, &memory_image);
 	CHECK(p.loaded > 0);
 	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
@@ -1950,7 +2054,7 @@ int main(void)
 
 	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
 	CHECK(!darling_emu_arm64_create_process(0, 0, 0));
-	CHECK(!darling_emu_arm64_create_process(1, 4, 0));
+	CHECK(!darling_emu_arm64_create_process(1, 8, 0));
 	// Too small for Dynarmic's prelude and the space a reset keeps free, and too large for 32-bit displacements.
 	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, 1024 * 1024));
 	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, (size_t)4 << 30));
@@ -1960,5 +2064,6 @@ int main(void)
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
 	test_persistent_cache();
+	test_interpreter();
 	return 0;
 }

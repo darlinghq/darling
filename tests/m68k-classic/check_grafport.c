@@ -408,6 +408,22 @@ static struct classic_qd_host seed_qd;
 #define HOLE_END 0x38000u
 #define STALE_HANDLE 0x36F00u
 static unsigned stale_pm_calls;
+#define LOW_HANDLE 0x0A00u  /* a master pointer and a pixel map in the low-memory block, which is not at guest address 0 here */
+#define LOW_MAP 0x0B00u
+
+/* read_guest as the run loop's: low memory is the block */
+static int low_read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	const uint8_t *p;
+
+	(void)ctx;
+	if (address + size > ARENA_SIZE)
+		return 0;
+	p = address < CLASSIC_GLUE_LOWMEM_SIZE ? lowmem(address) : gm(address);
+	*value = size == 1 ? p[0] : size == 2 ? classic_get16(p) : classic_get32(p);
+	return 1;
+}
+
 static int hole_read_guest(void *ctx, uint32_t address, unsigned size, uint32_t *value)
 {
 	(void)ctx;
@@ -882,6 +898,38 @@ int main(void)
 		classic_grafport_before(&gp);
 		classic_grafport_after(&gp);
 		CHECK("the same map in mapped memory is taken over", stale_pm_calls == 1);
+		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+	}
+
+	/* 15. A color port whose portPixMap handle and master pointer are in low memory: the 68k reads them from the low-memory block, and so does
+	   the port; the host's own page zero is never read (a program's half-made port held such a handle) */
+	{
+		struct classic_error err;
+		uint8_t *map = lowmem(LOW_MAP);
+
+		stale_qd = mock_qd;
+		stale_qd.set_port_pixmap = q_stale_port_pixmap;
+		stale_env = env;
+		stale_env.read_guest = low_read_guest;
+		classic_grafport_free(&gp);
+		CHECK("gp init with a seam that reads low memory", classic_grafport_init(&gp, &stale_qd, &mock_carbon, &stale_env, &err) == CLASSIC_OK);
+		classic_grafport_install(&gp);
+		classic_mirror_attach_qd(&mir, &gp);
+		call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort) */
+		stale_pm_calls = 0;
+		memset(map, 0, CLASSIC_PIXMAP_SIZE);
+		classic_put32(map, IMAGE_AT);
+		classic_put16(map + CLASSIC_PM_ROWBYTES, 0x8000u | 16u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 4, 8u);
+		classic_put16(map + CLASSIC_PM_BOUNDS + 6, 8u);
+		classic_put16(map + CLASSIC_PM_PIXELSIZE, 8u);
+		memset(gm(LOW_MAP), 0, CLASSIC_PIXMAP_SIZE);  /* what a read that missed the block would find: no base address, not taken */
+		classic_put32(lowmem(LOW_HANDLE), LOW_MAP);
+		classic_put32(gm(LOW_HANDLE), 0);
+		classic_put32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP), LOW_HANDLE);
+		classic_grafport_before(&gp);
+		classic_grafport_after(&gp);
+		CHECK("a pixel map whose handle and master pointer are in low memory is read from the low-memory block", stale_pm_calls == 1);
 		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
 	}
 
