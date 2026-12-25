@@ -1667,6 +1667,23 @@ static void test_persistent_cache(void)
 	CHECK(cache_stats(&p).saved == 0);
 	cache_stop(&p);
 
+	// Nor when the process translated much code that is in no image: that is not saved.
+	uint32_t* const image_code = cache_code;
+	uint32_t* const generated_code =
+		mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(generated_code != MAP_FAILED);
+	p = cache_start(directory, &image, &image);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	cache_code = generated_code;
+	cache_write_code(3);
+	CHECK(cache_run(&p) == CACHE_BLOCKS + 2);
+	CHECK(cache_stats(&p).translated >= CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved == 0);
+	cache_stop(&p);
+	cache_code = image_code;
+	CHECK(munmap(generated_code, CACHE_CODE_SIZE) == 0);
+
 	// Loaded translations are not used before their image is mapped: other code at the address runs.
 	cache_write_code(2);
 	p = cache_start(directory, &image, NULL);
