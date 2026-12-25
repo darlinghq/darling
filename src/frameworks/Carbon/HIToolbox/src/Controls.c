@@ -6046,7 +6046,12 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	{
 		// the initial value of a tab control made this way is the ID of the 'tab#' resource that names its tabs
 		loadTabResource(c, initialValue);
-		HIViewSetMaximum(c, maximumValue);
+		// the tabs of the resource are the values the control can take. A maximum given with them names the number of tabs
+		// (Appearance 1.0.1); 0, which Appearance 1.0 ignored, leaves the count of the resource. (Mac OS 8 Control Manager
+		// Reference, control definition IDs: tab control.)
+		c->max = c->tabCount;
+		if (maximumValue > 0 || c->tabCount == 0)
+			HIViewSetMaximum(c, maximumValue);
 	}
 	else if (c->cls != kClassPushButton && c->cls != kClassChasingArrows && c->cls != kClassClock && c->cls != kClassImageWell &&
 		c->cls != kClassListBox)
