@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)_usesEstimatedSizeAtIndexPath:(NSIndexPath *)indexPath;
 - (BOOL)_setPreferredSize:(CGSize)size forIndexPath:(NSIndexPath *)indexPath;
 - (void)_forgetPreferredSizes;
+/* Items whose size the others of their group depend on, not yet asked for. */
+- (NSArray<NSIndexPath *> *)_indexPathsToMeasure;
 /* Sideways scrolling inside a section; returns what is left of delta. */
 - (CGPoint)_consumeScrollDelta:(CGPoint)delta atPoint:(CGPoint)point;
 /* The class registered for a decoration view kind. */
