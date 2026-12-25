@@ -198,6 +198,7 @@
   "perl": {"dirs": ["src/external/perl"], "deps": ["bzip2"]},
   "pfw-AOSAccounts": {"dirs": ["src/private-frameworks/AOSAccounts"], "deps": []},
   "pfw-AOSKit": {"dirs": ["src/private-frameworks/AOSKit"], "deps": []},
+  "pfw-APFS": {"dirs": ["src/private-frameworks/APFS"], "deps": []},
   "pfw-AVConference": {"dirs": ["src/private-frameworks/AVConference"], "deps": []},
   "pfw-AccessibilitySharedUISupport": {"dirs": ["src/private-frameworks/AccessibilitySharedUISupport"], "deps": []},
   "pfw-AccessibilitySupport": {"dirs": ["src/private-frameworks/AccessibilitySupport"], "deps": []},
