@@ -22,6 +22,7 @@
  * Mac Catalyst sheet is a panel centred in the window; the sizes used for the
  * sheet styles are Darling's choice, UIKit documents none.
  */
+#import "UITransitionPrivate.h"
 #import "UIKitPrivate.h"
 
 UISheetPresentationControllerDetentIdentifier const UISheetPresentationControllerDetentIdentifierMedium = @"com.apple.UIKit.medium";
@@ -35,6 +36,7 @@ static const NSTimeInterval presentationDuration = 0.3;
 @end
 
 @implementation _UIPresentationContainerView
+- (id)_traitOverrideSource { return [self owner]; }
 - (void)layoutSubviews
 {
 	UIPresentationController *owner = [self owner];
@@ -97,6 +99,9 @@ static const NSTimeInterval presentationDuration = 0.3;
 
 - (UIColor *)_dimmingColor
 {
+	UIColor *zoomDimming = [_UIKitZoomOptions(_presentedViewController) dimmingColor];
+	if (zoomDimming != nil)
+		return zoomDimming;
 	return [self _isSheet] ? [UIColor colorWithWhite:0 alpha:0.2] : nil;
 }
 
@@ -171,8 +176,12 @@ static const NSTimeInterval presentationDuration = 0.3;
  * animation, and at the end of the dismissal. */
 - (void)_applyHiddenState:(UIView *)view frame:(CGRect)frame
 {
-	UIModalTransitionStyle style = [_presentedViewController modalTransitionStyle];
-	if (style == UIModalTransitionStyleCoverVertical && ![self isKindOfClass:[UIPopoverPresentationController class]]) {
+	UIModalTransitionStyle style = _UIKitTransitionStyle(_presentedViewController);
+	CGRect zoomed;
+	if (_UIKitZoomFrame(_presentedViewController, _presentingViewController, _containerView, frame, &zoomed)) {
+		[view setFrame:zoomed];
+		[view setAlpha:0];
+	} else if (style == UIModalTransitionStyleCoverVertical && ![self isKindOfClass:[UIPopoverPresentationController class]]) {
 		frame.origin.y = CGRectGetMaxY([_containerView bounds]);
 		[view setFrame:frame];
 	} else {
@@ -197,6 +206,14 @@ static const NSTimeInterval presentationDuration = 0.3;
 	[_dimmingView setBackgroundColor:[self _dimmingColor]];
 	[_dimmingView addTarget:self action:@selector(_dimmingTapped) forControlEvents:UIControlEventTouchUpInside];
 	[_containerView addSubview:_dimmingView];
+	UIBlurEffect *effect = [_UIKitZoomOptions(presented) dimmingVisualEffect];
+	if (effect != nil) {
+		UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:effect];
+		[blur setFrame:[_dimmingView bounds]];
+		[blur setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+		[blur setUserInteractionEnabled:NO];
+		[_dimmingView addSubview:blur];
+	}
 
 	_transition = [[_UITransition alloc] initWithContainer:_containerView from:presenting to:presented
 	                                                 style:[self presentationStyle] animated:animated];

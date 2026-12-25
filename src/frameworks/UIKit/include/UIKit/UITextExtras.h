@@ -69,6 +69,9 @@ typedef NS_ENUM(NSInteger, UIWritingToolsCoordinatorTextAnimation) {
 	UIWritingToolsCoordinatorTextAnimationInsert,
 };
 
+FOUNDATION_EXPORT NSString *UIWritingToolsCoordinatorTextAnimationDebugDescription(
+    UIWritingToolsCoordinatorTextAnimation textAnimation);
+
 @protocol UIWritingToolsCoordinatorDelegate <NSObject>
 @end
 

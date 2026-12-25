@@ -34,6 +34,7 @@ static const UILayoutPriority tieBreak = 0.01;
 	UIStackViewAlignment _alignment;
 	CGFloat _spacing;
 	BOOL _marginsRelative;
+	BOOL _baselineRelative;
 	/* The constraints and spacer guides made for the arrangement in _signature. */
 	NSArray<NSLayoutConstraint *> *_arrangement;
 	NSArray<UILayoutGuide *> *_spacers;
@@ -125,6 +126,8 @@ static const UILayoutPriority tieBreak = 0.01;
 - (void)setAlignment:(UIStackViewAlignment)a { _alignment = a; [self _arrangementChanged]; }
 - (CGFloat)spacing { return _spacing; }
 - (void)setSpacing:(CGFloat)spacing { _spacing = spacing; [self _arrangementChanged]; }
+- (BOOL)isBaselineRelativeArrangement { return _baselineRelative; }
+- (void)setBaselineRelativeArrangement:(BOOL)value { _baselineRelative = value; [self _arrangementChanged]; }
 - (BOOL)isLayoutMarginsRelativeArrangement { return _marginsRelative; }
 - (void)setLayoutMarginsRelativeArrangement:(BOOL)value { _marginsRelative = value; [self _arrangementChanged]; }
 
@@ -198,7 +201,11 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	for (NSUInteger i = 1; i < count; i++) {
 		UIView *before = views[i - 1], *view = views[i];
 		if (!equalGaps && !equalCenters) {
-			EQUAL(view, start, before, end, _spacing);
+			/* A vertical stack may space its views from baseline to baseline. */
+			if (_baselineRelative && !horizontal)
+				EQUAL(view, NSLayoutAttributeFirstBaseline, before, NSLayoutAttributeLastBaseline, _spacing);
+			else
+				EQUAL(view, start, before, end, _spacing);
 			continue;
 		}
 		UILayoutGuide *spacer = [[UILayoutGuide alloc] init];
