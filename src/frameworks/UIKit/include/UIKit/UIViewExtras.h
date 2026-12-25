@@ -48,6 +48,16 @@ typedef NS_ENUM(NSInteger, UIViewAnimationTransition) {
 	UIViewAnimationTransitionCurlDown,
 };
 
+/* The older calls between beginAnimations:context: and commitAnimations. */
+@interface UIView (UIViewAnimationLegacy)
++ (void)setAnimationWillStartSelector:(nullable SEL)selector;
++ (void)setAnimationStartDate:(NSDate *)startDate;
++ (void)setAnimationRepeatCount:(float)repeatCount;
++ (void)setAnimationRepeatAutoreverses:(BOOL)repeatAutoreverses;
++ (void)setAnimationBeginsFromCurrentState:(BOOL)fromCurrentState;
++ (void)setAnimationTransition:(UIViewAnimationTransition)transition forView:(UIView *)view cache:(BOOL)cache;
+@end
+
 @interface UIView (UIViewExtras)
 @property (nonatomic) UISemanticContentAttribute semanticContentAttribute;
 @property (nonatomic, readonly) UIUserInterfaceLayoutDirection effectiveUserInterfaceLayoutDirection;

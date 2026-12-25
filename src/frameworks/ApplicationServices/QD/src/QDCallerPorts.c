@@ -341,6 +341,7 @@ static void openRecord(void *record, Boolean color) {
 	c->color = color;
 	c->port->callerRecord = record;
 	c->port->exposed = true; // the program reads where the pixels are from its record
+	c->port->openedPort = true;
 	c->next = gCallers;
 	gCallers = c;
 	show(c);

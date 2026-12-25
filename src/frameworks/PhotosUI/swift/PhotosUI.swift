@@ -40,6 +40,13 @@ public struct PHPickerFilter: Equatable, Hashable, Sendable {
     }
 }
 
+public struct PHPickerMode: Equatable, Hashable, Sendable {
+    let rawValue: Int
+
+    public static let `default` = PHPickerMode(rawValue: 0)
+    public static var compact: PHPickerMode { PHPickerMode(rawValue: 1) }
+}
+
 public struct PHPickerConfiguration: Sendable {
     public enum AssetRepresentationMode: Int, Sendable {
         case automatic
@@ -89,6 +96,21 @@ public struct PHPickerConfiguration: Sendable {
     public var preselectedAssetIdentifiers: [String] {
         get { object.preselectedAssetIdentifiers }
         set { object.preselectedAssetIdentifiers = newValue }
+    }
+
+    public var mode: PHPickerMode {
+        get { PHPickerMode(rawValue: object.mode.rawValue) }
+        set { object.mode = .init(rawValue: newValue.rawValue)! }
+    }
+
+    public var edgesWithoutContentMargins: NSDirectionalRectEdge {
+        get { object.edgesWithoutContentMargins }
+        set { object.edgesWithoutContentMargins = newValue }
+    }
+
+    public var disabledCapabilities: PHPickerCapabilities {
+        get { object.disabledCapabilities }
+        set { object.disabledCapabilities = newValue }
     }
 }
 

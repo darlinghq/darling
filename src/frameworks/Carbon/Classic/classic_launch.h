@@ -78,6 +78,9 @@ struct classic_launch {
 	   to the CFM front end, whose selector 2 is not served without it */
 	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
+	/* The launcher's PowerPC host (cfm_host_posix.h), set by classic_launch: the fragments of PowerPC code a 68k program loads are prepared and
+	   called through it (classic_cfm_set_powerpc, the Mixed Mode switch of classic_run.c). NULL where nothing can run PowerPC code (the host tests). */
+	const struct cfm_host *ppc_host;
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
@@ -103,6 +106,6 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 
 /* For a PEF application: whether it gets the classic screen, and the screen if it does (classic_screen.h). Its resource file is the
    current one. Nonzero when the screen was started. */
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host);
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon);
 
 #endif

@@ -810,6 +810,99 @@ static void test_direct_memory(void)
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
 }
 
+// Cold code runs in the interpreter (DARLING_EMU_ARM64_INTERPRET_COLD) for its first runs and is translated after
+// that; every run gives the same result. Interpreted loads and stores go through the memory callbacks, translated ones
+// to memory directly, which shows which of the two ran. A load or a store that faults in an interpreted block stops at
+// that instruction with the registers from before it, and the floating-point instructions after the loop, which the
+// interpreter leaves alone, run translated.
+enum { INTERP_COPY = 64, INTERP_RUNS = 64 };
+static const uint32_t interp_code[] = {
+	0x91000463, // add x3, x3, #1
+	0xf9400002, // ldr x2, [x0] (+4)
+	0x8b020021, // add x1, x1, x2
+	0xf9000401, // str x1, [x0, #8] (+12)
+	0xf1000484, // subs x4, x4, #1
+	0x54ffff81, // b.ne +4
+	0x9e620020, // scvtf d0, x1
+	0x1e602800, // fadd d0, d0, d0
+	0x9e780005, // fcvtzs x5, d0
+	0xd4000001, // svc #0 (+36)
+};
+
+static void test_interpreter(void)
+{
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1,
+		DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_INTERPRET_COLD, 0);
+	CHECK(process);
+	atomic_store(&direct.data_calls, 0);
+	CHECK(pthread_rwlock_init(&direct.lock, NULL) == 0);
+	direct.code = mmap(NULL, DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	direct.pages = mmap(NULL, DIRECT_PAGES * DIRECT_PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(direct.code != MAP_FAILED && direct.pages != MAP_FAILED);
+	// Three copies: one run many times, two for the faults (each still cold when it faults).
+	for (unsigned i = 0; i < 3; ++i)
+		memcpy((char*)direct.code + i * INTERP_COPY, interp_code, sizeof(interp_code));
+	for (unsigned i = 0; i < DIRECT_PAGES; ++i)
+		direct.prot[i] = PROT_READ | PROT_WRITE;
+	const struct darling_emu_arm64_memory callbacks = {NULL, direct_read, direct_write, direct_exchange,
+		(uintptr_t)direct_page(7)};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+
+	uint64_t* data = (uint64_t*)direct_page(0);
+	data[0] = 5;
+	struct darling_emu_arm64_state state;
+	unsigned long calls_first = 0, calls_last = 0;
+	for (unsigned run = 0; run < INTERP_RUNS; ++run) {
+		state = (struct darling_emu_arm64_state){.pc = (uintptr_t)direct.code, .x = {(uintptr_t)data, 0, 0, 0, 3}};
+		data[1] = 0;
+		const unsigned long before = atomic_load(&direct.data_calls);
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		const unsigned long calls = atomic_load(&direct.data_calls) - before;
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == (uintptr_t)direct.code + 40);
+		CHECK(state.x[1] == 15 && state.x[2] == 5 && state.x[3] == 1 && state.x[4] == 0 && state.x[5] == 30);
+		CHECK(data[1] == 15);
+		if (run == 0)
+			calls_first = calls;
+		if (run == INTERP_RUNS - 1)
+			calls_last = calls;
+	}
+	// Interpreted: three loads and three stores through the callbacks. Translated: none.
+	CHECK(calls_first == 6 && calls_last == 0);
+
+	// A load that faults: x3 was incremented, nothing else changed, pc is at the load.
+	uint8_t* unmapped = direct_page(3);
+	direct_protect(3, -1);
+	state = (struct darling_emu_arm64_state){
+		.pc = (uintptr_t)direct.code + INTERP_COPY, .x = {(uintptr_t)unmapped, 40, 41, 0, 3},
+	};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)unmapped);
+	CHECK(state.pc == (uintptr_t)direct.code + INTERP_COPY + 4);
+	CHECK(state.x[1] == 40 && state.x[2] == 41 && state.x[3] == 1 && state.x[4] == 3);
+
+	// A store that faults: the load before it is done, the word is not written, pc is at the store.
+	uint64_t* read_only = (uint64_t*)direct_page(2);
+	read_only[0] = 7;
+	read_only[1] = 77;
+	direct_protect(2, PROT_READ);
+	state = (struct darling_emu_arm64_state){
+		.pc = (uintptr_t)direct.code + 2 * INTERP_COPY, .x = {(uintptr_t)read_only, 10, 0, 0, 3},
+	};
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only + 8);
+	CHECK(state.pc == (uintptr_t)direct.code + 2 * INTERP_COPY + 12);
+	CHECK(state.x[1] == 17 && state.x[2] == 7 && state.x[3] == 1 && state.x[4] == 3 && read_only[1] == 77);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	direct_restore(2);
+	direct_restore(3);
+	CHECK(munmap(direct.pages, DIRECT_PAGES * DIRECT_PAGE) == 0);
+	CHECK(munmap(direct.code, DIRECT_PAGE) == 0);
+	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
+}
+
 /*
  * Code shared by several CPUs: a chain of blocks (each adds one to x0 and branches to the next), a function that
  * loads an immediate, and a function that rewrites that immediate and does the cache maintenance a guest JIT does.
@@ -1126,6 +1219,8 @@ static void cache_write_code(unsigned first_step)
 	cache_code[2 * CACHE_BLOCKS] = 0xd4000001; // svc #0
 }
 
+static uint32_t cache_extra_flags;
+
 struct cache_process {
 	struct darling_emu_arm64_process* process;
 	struct darling_emu_arm64* cpu;
@@ -1137,7 +1232,7 @@ static struct cache_process cache_start(const char* directory, const struct darl
 {
 	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
 	struct cache_process p = {0};
-	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY, 0);
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
 	CHECK(p.process);
 	p.loaded = darling_emu_arm64_cache_open(p.process, directory, main_image);
 	CHECK(p.loaded >= 0);
@@ -1223,6 +1318,275 @@ static void copy_file(const char* from, const char* to, long truncate_to, long f
 	CHECK(write(fd, data, length) == (ssize_t)length);
 	close(fd);
 	free(data);
+}
+
+// Part of a mapped image is mapped over (as mach_vm_remap does with a range of a library's code) or invalidated:
+// the rest of the image keeps its translations, they are saved, and they are used again when the whole file is
+// mapped in a later process.
+static void test_persistent_cache_partial_remap(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-cache-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 43, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	// The blocks are in the first page; the second half of the image is replaced by other memory.
+	const uint64_t tail = CACHE_CODE_SIZE / 2;
+	struct cache_process p = cache_start(directory, &image, &image);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	darling_emu_arm64_invalidate(p.process, image.address + tail, CACHE_CODE_SIZE - tail);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved > 0);
+	cache_stop(&p);
+
+	// Another file mapped over the tail keeps the head too.
+	struct darling_emu_arm64_image over = image;
+	over.address += tail;
+	over.size = CACHE_CODE_SIZE - tail;
+	over.inode = 44;
+	over.uuid[0] = 3;
+	p = cache_start(directory, &image, &image);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	darling_emu_arm64_map_image(p.process, &over);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	cache_stop(&p);
+
+	// The whole file mapped again: the saved part's translations run.
+	p = cache_start(directory, &image, &image);
+	CHECK(p.loaded >= CACHE_BLOCKS);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	cache_stop(&p);
+
+	char file[PATH_MAX];
+	bool temporary;
+	while (cache_files(directory, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
+struct aot_process {
+	struct darling_emu_arm64_process* process;
+	struct darling_emu_arm64* cpu;
+};
+
+static struct aot_process aot_start(const char* directory, const struct darling_emu_arm64_image* mapped)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct aot_process p = {0};
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(p.process);
+	CHECK(darling_emu_arm64_aot_open(p.process, directory) == 0);
+	if (mapped)
+		darling_emu_arm64_map_image(p.process, mapped);
+	p.cpu = darling_emu_arm64_create(p.process, &callbacks);
+	CHECK(p.cpu);
+	return p;
+}
+
+static uint64_t aot_run(struct aot_process* p)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)cache_code};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
+	return state.x[0];
+}
+
+static struct darling_emu_arm64_aot_stats aot_stats(struct aot_process* p)
+{
+	struct darling_emu_arm64_aot_stats stats;
+	darling_emu_arm64_aot_get_stats(p->process, &stats);
+	return stats;
+}
+
+static void aot_stop(struct aot_process* p)
+{
+	darling_emu_arm64_destroy(p->cpu);
+	darling_emu_arm64_destroy_process(p->process);
+}
+
+// Translates image (the code in cache_code) ahead of time into the region at region_offset; returns the blocks.
+static long aot_build(const char* directory, const struct darling_emu_arm64_image* image, uint64_t region_offset,
+	uint64_t pool_offset)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(process);
+	uint64_t area, pool_begin, pool_end;
+	darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	CHECK(area >= ((uint64_t)64 << 20) && pool_begin < pool_end);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint64_t seed = image->address;
+	struct darling_emu_arm64_aot_region region = {
+		.region_offset = region_offset, .region_size = (uint64_t)16 << 20,
+		.pool_offset = pool_begin + pool_offset, .pool_size = 4096,
+	};
+	const long blocks = darling_emu_arm64_aot_translate(cpu, image, image->address, image->address + image->size,
+		&seed, 1, &region, directory);
+	if (blocks > 0)
+		CHECK(region.region_used > 0 && region.file_size > region.region_used && region.blocks == (uint64_t)blocks);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	return blocks;
+}
+
+// The store's file for image (directory/<build>/<UUID>-<CPU type>.aot).
+static void aot_file(const char* directory, const struct darling_emu_arm64_image* image, char* path, size_t size)
+{
+	char build[32];
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	int n = snprintf(path, size, "%s/%s/", directory, build);
+	for (int i = 0; i < 16; i++)
+		n += snprintf(path + n, size - n, "%02x", image->uuid[i]);
+	snprintf(path + n, size - n, "-%x.aot", image->cputype);
+}
+
+// Ahead-of-time translations: made without running the code, used by any later process that maps the same file at the
+// same address, without translating; never for another mapping, a changed file or a damaged one, and withdrawn when
+// the code changes while the process runs.
+static void test_aot_translations(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-aot-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {7, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 52, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+
+	// A process whose CPUs have their own translation caches has no place for them.
+	struct darling_emu_arm64_process* private_process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_PRIVATE_CODE, 0);
+	CHECK(private_process);
+	CHECK(darling_emu_arm64_aot_open(private_process, directory) == -1);
+	darling_emu_arm64_destroy_process(private_process);
+
+	// Every block reachable from the entry point, through the branches between them, is translated.
+	CHECK(aot_build(directory, &image, 0, 0) > CACHE_BLOCKS);
+	char file[PATH_MAX];
+	aot_file(directory, &image, file, sizeof(file));
+	struct stat st;
+	CHECK(stat(file, &st) == 0 && S_ISREG(st.st_mode));
+
+	// A process mapping the image runs it without translating.
+	struct aot_process p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1 && aot_stats(&p).activated > CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	// The code changes: its translations are withdrawn, the new code runs.
+	cache_write_code(5);
+	darling_emu_arm64_invalidate(p.process, image.address, CACHE_CODE_SIZE);
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 4);
+	CHECK(aot_stats(&p).translated > 0);
+	aot_stop(&p);
+	cache_write_code(1);
+
+	// Another file at the same address, or the same one elsewhere in the file, is translated as usual.
+	struct darling_emu_arm64_image other = image;
+	other.mtime_sec = 1001;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+	other = image;
+	other.file_offset = 4096;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 0);
+	aot_stop(&p);
+	// A copy of the file (another inode, as where an installation comes from a package) is the same file.
+	other = image;
+	other.inode = 53;
+	p = aot_start(directory, &other);
+	CHECK(aot_stats(&p).regions == 1);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+
+	// Not before the library is mapped: a process that does not map it never uses its translations.
+	p = aot_start(directory, NULL);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).regions == 0 && aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+
+	// A damaged or truncated file, or one others can write, is not loaded.
+	char saved[PATH_MAX + 8];
+	snprintf(saved, sizeof(saved), "%s.good", file);
+	CHECK(rename(file, saved) == 0);
+	for (int variant = 0; variant < 3; variant++) {
+		copy_file(saved, file, variant == 1 ? (long)(st.st_size / 2) : -1, variant == 0 ? 4096 + 8 : -1);
+		CHECK(chmod(file, variant == 2 ? 0666 : 0644) == 0);
+		p = aot_start(directory, &image);
+		CHECK(aot_stats(&p).regions == 0);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		aot_stop(&p);
+		CHECK(unlink(file) == 0);
+	}
+	CHECK(rename(saved, file) == 0);
+
+	// Two libraries' translations in one process side by side; one made for a place another one holds is not loaded.
+	uint32_t* const first_code = cache_code;
+	uint32_t* const second_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(second_code != MAP_FAILED);
+	cache_code = second_code;
+	cache_write_code(3);
+	struct darling_emu_arm64_image second = image;
+	second.address = (uintptr_t)second_code;
+	second.uuid[0] = 8;
+	second.inode = 54;
+	CHECK(aot_build(directory, &second, (uint64_t)32 << 20, 1024) > CACHE_BLOCKS);
+	struct darling_emu_arm64_image third = image;
+	third.address = (uintptr_t)second_code;
+	third.uuid[0] = 9;
+	third.inode = 55;
+	cache_code = first_code;
+	p = aot_start(directory, &image);
+	darling_emu_arm64_map_image(p.process, &second);
+	CHECK(aot_stats(&p).regions == 2);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	cache_code = second_code;
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 2);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	CHECK(aot_build(directory, &third, 0, 2048) > CACHE_BLOCKS);
+	cache_code = first_code;
+	p = aot_start(directory, &image);
+	darling_emu_arm64_map_image(p.process, &third);
+	CHECK(aot_stats(&p).regions == 1);
+	cache_code = second_code;
+	CHECK(aot_run(&p) == CACHE_BLOCKS + 2);
+	aot_stop(&p);
+	cache_code = first_code;
+
+	char build[32];
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	char sub[PATH_MAX + 40];
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	bool temporary;
+	while (cache_files(sub, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(!temporary);
+	CHECK(rmdir(sub) == 0 && rmdir(directory) == 0);
+	CHECK(munmap(second_code, CACHE_CODE_SIZE) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
 static void test_persistent_cache(void)
@@ -1427,6 +1791,15 @@ static void test_persistent_cache(void)
 	darling_emu_arm64_cache_save(p.process);
 	CHECK(cache_stats(&p).saved > 0);
 	cache_stop(&p);
+	// With cold code interpreted, a block the file holds runs from it, not in the interpreter (whose loads go through
+	// the callbacks).
+	cache_extra_flags = DARLING_EMU_ARM64_INTERPRET_COLD;
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded > 0);
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_cell_reads == 0 && cache_stats(&p).translated == 0);
+	cache_stop(&p);
+	cache_extra_flags = 0;
 	p = cache_start(directory, &memory_image, &memory_image);
 	CHECK(p.loaded > 0);
 	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
@@ -1950,7 +2323,7 @@ int main(void)
 
 	CHECK(darling_emu_arm64_abi_version() == DARLING_EMU_ARM64_ABI_VERSION);
 	CHECK(!darling_emu_arm64_create_process(0, 0, 0));
-	CHECK(!darling_emu_arm64_create_process(1, 4, 0));
+	CHECK(!darling_emu_arm64_create_process(1, 8, 0));
 	// Too small for Dynarmic's prelude and the space a reset keeps free, and too large for 32-bit displacements.
 	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, 1024 * 1024));
 	CHECK(!darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY, (size_t)4 << 30));
@@ -1960,5 +2333,8 @@ int main(void)
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
 	test_persistent_cache();
+	test_persistent_cache_partial_remap();
+	test_aot_translations();
+	test_interpreter();
 	return 0;
 }

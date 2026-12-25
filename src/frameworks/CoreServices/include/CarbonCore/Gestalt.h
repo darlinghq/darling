@@ -51,6 +51,7 @@ enum {
 #define gestaltAddressingModeAttr 'addr'
 #define gestaltAppearanceVersion 'apvr'
 #define gestaltBusClkSpeed 'bclk'
+#define gestaltCarbonVersion 'cbon'
 #define gestaltCFMAttr 'cfrg'
 #define gestaltDisplayMgrAttr 'dply'
 #define gestaltDisplayMgrVers 'dplv'

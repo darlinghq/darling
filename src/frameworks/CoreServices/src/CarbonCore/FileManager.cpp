@@ -774,6 +774,7 @@ struct OpenFork
 	std::vector<uint8_t> data;
 	SInt64 position = 0; // current mark of an in-memory (resource) fork; a data fork uses the fd offset
 	bool dirty = false; // an in-memory fork that has been written to and not stored yet
+	bool resourceFile = false; // the access path of a file the Resource Manager has open, under its reference number (adoptResourceFile)
 };
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
@@ -885,10 +886,42 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 	return noErr;
 }
 
+// An open resource file is an open access path to its fork as well: the reference number the Resource Manager gives a file is the file
+// reference number of that path (Inside Macintosh: More Macintosh Toolbox, "Resource Manager", "Resource File Reference Numbers"), so a
+// program may read the fork with the File Manager through it (Read, SetFPos, GetEOF and GetFPos on CurApRefNum; Inside Macintosh: Files).
+// The Resource Manager reads its files whole, so the first such call makes the path here: the fork's bytes as the file has them now,
+// read-only, with a mark of its own, kept until the Resource Manager closes the file.
+static void adoptResourceFile(FSIORefNum refNum)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_openForksLock);
+		if (g_openForks.count(refNum))
+			return;
+	}
+	OpenFork fork;
+	int64_t forkLength;
+	if (!_ResourceFileForRefNum(refNum, &fork.path, &fork.resourceFork, &fork.permissions, &forkLength) ||
+		!_ResourceFileForkContents(refNum, &fork.data))
+		return;
+	fork.permissions = fsRdPerm;
+	fork.resourceFile = true;
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	g_openForks.emplace(refNum, std::move(fork));
+}
+
+void _FSResourceFileClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(refNum);
+	if (it != g_openForks.end() && it->second.resourceFile)
+		g_openForks.erase(it);
+}
+
 OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 {
 	if (!forkSize)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -938,7 +971,8 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
-		if (it != g_openForks.end())
+		// the path of an open resource file is closed with the file, below
+		if (it != g_openForks.end() && !it->second.resourceFile)
 		{
 			if (it->second.fd != -1)
 				::close(it->second.fd);
@@ -1013,6 +1047,78 @@ OSErr PBCloseForkSync(FSForkIOParam *paramBlock)
 		return paramErr;
 	return paramBlock->ioResult = FSCloseFork(paramBlock->forkRefNum);
 }
+
+// The size, the position, flushing and allocating, as the FS calls of the same name do them (File Manager Reference): the size and
+// the position are in positionOffset, the amount allocated in allocationAmount
+OSErr PBGetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkSize(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkSizeSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkSize(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBGetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSGetForkPosition(paramBlock->forkRefNum, &paramBlock->positionOffset);
+}
+
+OSErr PBSetForkPositionSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSSetForkPosition(paramBlock->forkRefNum, paramBlock->positionMode, paramBlock->positionOffset);
+}
+
+OSErr PBFlushForkSync(FSForkIOParam *paramBlock)
+{
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSFlushFork(paramBlock->forkRefNum);
+}
+
+OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
+{
+	UInt64 actual = 0;
+	if (!paramBlock)
+		return paramErr;
+	OSErr err = FSAllocateFork(paramBlock->forkRefNum, paramBlock->allocationFlags, paramBlock->positionMode, paramBlock->positionOffset,
+		paramBlock->allocationAmount, &actual);
+	paramBlock->allocationAmount = actual;
+	return paramBlock->ioResult = err;
+}
+
+// The Async forms do the work before they return (the File Manager's Async calls here complete at once) and run the completion
+// routine with the parameter block
+#define FORK_ASYNC(name) \
+	void name##Async(FSForkIOParam *paramBlock) \
+	{ \
+		if (!paramBlock) \
+			return; \
+		name##Sync(paramBlock); \
+		if (paramBlock->ioCompletion) \
+			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+	}
+FORK_ASYNC(PBOpenFork)
+FORK_ASYNC(PBReadFork)
+FORK_ASYNC(PBWriteFork)
+FORK_ASYNC(PBIterateForks)
+FORK_ASYNC(PBCloseFork)
+FORK_ASYNC(PBGetForkSize)
+FORK_ASYNC(PBSetForkSize)
+FORK_ASYNC(PBGetForkPosition)
+FORK_ASYNC(PBSetForkPosition)
+FORK_ASYNC(PBFlushFork)
+FORK_ASYNC(PBAllocateFork)
+#undef FORK_ASYNC
 
 OSErr PBGetCatalogInfoSync(FSRefParam *paramBlock)
 {
@@ -1110,6 +1216,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 {
 	if (!position)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -1128,6 +1235,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 // Test: tests/src/file_manager_iterators.c (fork position tests)
 OSErr FSSetForkPosition(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset)
 {
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
@@ -1307,6 +1415,7 @@ OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffs
 	if (actualCount)
 		*actualCount = 0;
 
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
@@ -2564,11 +2673,16 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	else
 	{
 		path = dir;
-		if (nameLength > 0)
+		if (nameLength > 0 && utf8Name)
 		{
 			if (path.empty() || path.back() != '/')
 				path += '/';
 			path += leafName;
+		}
+		else if (nameLength > 0)
+		{
+			// names are compared without regard to case (fsChildPath)
+			path = fsChildPath(dir, hfsNameToUTF8(fileName + 1, nameLength));
 		}
 	}
 	while (path.size() > 1 && path.back() == '/')

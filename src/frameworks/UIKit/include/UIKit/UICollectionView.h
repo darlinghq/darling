@@ -21,10 +21,17 @@
 
 #import <UIKit/UIScrollView.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIFocus.h>
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
 #import <UIKit/UICollectionViewDragAndDrop.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+__attribute__((visibility("default")))
+@interface UICollectionViewFocusUpdateContext : UIFocusUpdateContext
+@property (nonatomic, strong, readonly, nullable) NSIndexPath *previouslyFocusedIndexPath;
+@property (nonatomic, strong, readonly, nullable) NSIndexPath *nextFocusedIndexPath;
+@end
 
 @class UINib;
 @class UICollectionView, UICollectionReusableView, UICollectionViewCell, UICollectionViewLayout,

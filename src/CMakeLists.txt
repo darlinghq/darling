@@ -357,6 +357,8 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/m
 # host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
 
+# before startup, which builds a host library against libpipewire
+include(PipeWire)
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
 add_subdirectory(appinfo)
@@ -373,7 +375,13 @@ endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
-include(PipeWire)
+if (HAVE_PIPEWIRE)
+	include(wrap_elf)
+	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
+	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+	# 32-bit code cannot call into libpipewire itself.
+	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
+endif ()
 
 add_definitions(
 	-D__APPLE__
@@ -830,6 +838,11 @@ darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 
+# The guest tests of tests/src, after the frameworks they link
+if (ENABLE_TESTS)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/tests/src" "${CMAKE_BINARY_DIR}/tests/src")
+endif()
+
 # Subprojects after this line need C++ headers
 
 include_directories(BEFORE
@@ -908,3 +921,8 @@ foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
 		darling_export_unit(${_darling_unit})
 	endif ()
 endforeach()
+
+# Last of all: the arm64 libraries installed above are translated ahead of time (darling-aot).
+if (TARGET darling-aot)
+	add_subdirectory(startup/mldr/emu/arm64/aot-install)
+endif()

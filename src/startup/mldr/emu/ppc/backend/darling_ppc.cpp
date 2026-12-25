@@ -203,6 +203,26 @@ extern "C" __attribute__((visibility("default"))) void darling_ppc_invalidate(ui
 	PowerPC::InvalidationQueue::QueueForAll(address, clamped);
 }
 
+extern "C" __attribute__((visibility("default"))) int darling_ppc_copy(void* dst, const void* src, size_t length)
+{
+	// a thread that never ran guest code may be the first to touch guest memory here
+	InstallHostFaultHandler();
+	struct Copy
+	{
+		void* dst;
+		const void* src;
+		size_t length;
+	} copy{dst, src, length};
+	const bool done = PowerPC::RunGuarded(
+		0,
+		[](void* arg) {
+			const Copy* const c = static_cast<const Copy*>(arg);
+			std::memcpy(c->dst, c->src, c->length);
+		},
+		&copy);
+	return done ? 0 : -EFAULT;
+}
+
 extern "C" __attribute__((visibility("default"))) void darling_ppc_protect(uint64_t start, uint64_t length, int prot)
 {
 	u32 address, clamped;
