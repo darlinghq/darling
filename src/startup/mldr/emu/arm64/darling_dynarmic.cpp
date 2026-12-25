@@ -76,14 +76,14 @@ constexpr uint64_t save_threshold = 64;
 // While the program runs, it saves its cache at these times too: many programs never exit by themselves.
 constexpr int64_t first_save_delay = int64_t{20} * 1000000000;
 constexpr int64_t save_interval = int64_t{60} * 1000000000;
-constexpr char cache_magic[8] = {'D', 'A', 'R', 'L', 'J', 'C', '0', '1'};
+constexpr char cache_magic[8] = {'D', 'A', 'R', 'L', 'J', 'C', '0', '2'};
 constexpr char cache_suffix[] = ".jit";
 
 // Ahead-of-time translations (darling_emu_arm64_aot_translate): address space below the shared cache for the regions of
 // translated libraries, each at the offset the builder gave it. 1 GiB keeps every region within 32-bit displacements of
 // the whole cache.
 constexpr size_t image_area_size = size_t{1} << 30;
-constexpr char aot_magic[8] = {'D', 'A', 'R', 'L', 'A', 'O', 'T', '1'};
+constexpr char aot_magic[8] = {'D', 'A', 'R', 'L', 'A', 'O', 'T', '2'};
 constexpr char aot_suffix[] = ".aot";
 // The builder leaves this much of a region unused: a translation needs up to 1 MiB of room.
 constexpr uint64_t aot_region_margin = uint64_t{2} << 20;
@@ -779,6 +779,9 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// ends the block, so a loop stays one block linked to itself.
 	config.max_side_exits = 16;
 	config.side_exits_forward_only = true;
+	// A compare always leaves its flags where the code after the block finds them: guest code need not keep to a calling
+	// convention, so nothing is concluded from how code usually reads them.
+	config.flags_look_ahead = false;
 	// The guest's NZCV, X0, X1 and X8 stay in host registers from one block to the next instead of being stored to and
 	// loaded from the CPU state at every block edge: compares, arguments and return values (objc_msgSend's receiver
 	// and selector), and the indirect result and syscall number register. Translated code writes them to the state
@@ -1043,6 +1046,7 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.check_halt_on_indirect_branch);
 	hash_value(hash, config.max_side_exits);
 	hash_value(hash, config.side_exits_forward_only);
+	hash_value(hash, config.flags_look_ahead);
 	hash_value(hash, config.pinned_regs);
 	hash_value(hash, config.memory_callbacks_access_registers);
 	hash_value(hash, config.enable_cycle_counting);
