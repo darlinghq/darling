@@ -119,6 +119,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIFont (UIKitSystemSizes)
+@property (class, nonatomic, readonly) CGFloat systemFontSize;
 @property (class, nonatomic, readonly) CGFloat labelFontSize;
 @property (class, nonatomic, readonly) CGFloat buttonFontSize;
 @property (class, nonatomic, readonly) CGFloat smallSystemFontSize;

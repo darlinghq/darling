@@ -231,11 +231,15 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 }
 
 /* The font scale that makes a single line fit width, no smaller than
- * minimumScaleFactor; 1 when the label does not shrink its text (the factor
- * is 0 by default). */
+ * minimumScaleFactor; 1 when the label does not shrink its text.
+ * QUIRK: a minimumScaleFactor of 0 (the default) sets no lower limit, although
+ * the documentation says the current font size is then the smallest.
+ * Black-box observation of a Mac Catalyst program on macOS 26.7.3: a 40
+ * character 20 pt label 100 points wide draws shrunk to fit with factor 0.
+ * Test: tests/src/uikit_label_text.m. */
 - (CGFloat)_scaleForWidth:(CGFloat)width
 {
-	if (!_adjustsFontSizeToFitWidth || _numberOfLines != 1 || _minimumScaleFactor <= 0 || width <= 0)
+	if (!_adjustsFontSizeToFitWidth || _numberOfLines != 1 || width <= 0)
 		return 1;
 	CTFramesetterRef framesetter = [self _createFramesetterWithScale:1 color:nil];
 	if (framesetter == NULL)
@@ -243,7 +247,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
 	                                                           CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NULL);
 	CFRelease(framesetter);
-	return size.width <= width ? 1 : MAX(width / ceil(size.width), MIN(_minimumScaleFactor, 1));
+	return size.width <= width ? 1 : MAX(width / ceil(size.width), MAX(MIN(_minimumScaleFactor, 1), 0));
 }
 
 /* The rectangle the text needs, at the top-left of bounds, at most

@@ -3,7 +3,7 @@
  *
  * UILabel: the documented defaults, attributed text (kept until the plain
  * text is set; setting the font applies to the whole string), shrinking a
- * single line down to minimumScaleFactor, and drawing with a shadow.
+ * single line (QUIRK: with no limit when minimumScaleFactor is 0), and drawing with a shadow.
  */
 #import <UIKit/UIKit.h>
 #include <math.h>
@@ -38,9 +38,13 @@ int main(void)
         CGRect bounds = CGRectMake(0, 0, 100, 40);
         CGFloat full = [label textRectForBounds:bounds limitedToNumberOfLines:1].size.height;
         label.adjustsFontSizeToFitWidth = YES;
-        CHECK([label textRectForBounds:bounds limitedToNumberOfLines:1].size.height == full);
-        label.minimumScaleFactor = 0.5;
-        CHECK([label textRectForBounds:bounds limitedToNumberOfLines:1].size.height < full);
+        /* QUIRK: a factor of 0 shrinks without limit; a factor limits it. */
+        CGFloat unlimited = [label textRectForBounds:bounds limitedToNumberOfLines:1].size.height;
+        CHECK(unlimited < full);
+        label.minimumScaleFactor = 0.9;
+        CGFloat limited = [label textRectForBounds:bounds limitedToNumberOfLines:1].size.height;
+        CHECK(limited > unlimited && limited < full);
+        CHECK([UIFont systemFontSize] == 14);
 
         label.shadowColor = [UIColor blueColor];
         label.shadowOffset = CGSizeMake(0, 6);
