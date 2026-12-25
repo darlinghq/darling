@@ -135,6 +135,7 @@ if (COMPONENT_gui_stubs)
 
 	darling_add_unit(pfw-AccessibilitySharedUISupport AccessibilitySharedUISupport)
 	darling_add_unit(pfw-AccessibilitySupport AccessibilitySupport)
+	darling_add_unit(pfw-AcousticMaterials AcousticMaterials)
 	darling_add_unit(pfw-ActionKit ActionKit)
 	darling_add_unit(pfw-ActionKitUI ActionKitUI)
 	darling_add_unit(pfw-AdPlatforms AdPlatforms)
