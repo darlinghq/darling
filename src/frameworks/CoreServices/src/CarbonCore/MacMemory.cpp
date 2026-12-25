@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <cstring>
 #include <new>
 #include <stdint.h>
@@ -276,6 +277,12 @@ void DisposeHandle(Handle handle)
 	if (!handle)
 	{
 		setMemErr(nilHandleErr);
+		return;
+	}
+	// a handle of the record heap (MacRecordHeap.h) that a framework gave the program goes back to that heap
+	if (_RecordHeapDisposeHandle(handle))
+	{
+		setMemErr(noErr);
 		return;
 	}
 	{
