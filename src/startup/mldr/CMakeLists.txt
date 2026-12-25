@@ -44,7 +44,7 @@ endif()
 
 # The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
 # libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
-if (HAVE_PIPEWIRE)
+if (HAVE_PIPEWIRE_AUDIO)
 	add_library(darling-pwclient-elf SHARED
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
@@ -55,7 +55,7 @@ if (HAVE_PIPEWIRE)
 	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
 	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
 	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
-	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib COMPONENT core)
+	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib)
 endif()
 
 add_subdirectory(host-heif)
