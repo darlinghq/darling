@@ -24,6 +24,9 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 
 	# required for dtrace and IOKitTools
 	darling_add_unit(pfw-CoreSymbolication CoreSymbolication)
+
+	# forwarding stub required by LocalAuthentication's DaemonUtils
+	darling_add_unit(pfw-CoreKDL CoreKDL)
 endif()
 
 # this is mainly for anything that Xcode requires to run on the CLI

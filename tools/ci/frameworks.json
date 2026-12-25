@@ -243,6 +243,7 @@
   "pfw-CoreCDP": {"dirs": ["src/private-frameworks/CoreCDP"], "deps": []},
   "pfw-CoreEmoji": {"dirs": ["src/private-frameworks/CoreEmoji"], "deps": []},
   "pfw-CoreFollowUp": {"dirs": ["src/private-frameworks/CoreFollowUp"], "deps": []},
+  "pfw-CoreKDL": {"dirs": ["src/private-frameworks/CoreKDL"], "deps": []},
   "pfw-CoreParsec": {"dirs": ["src/private-frameworks/CoreParsec"], "deps": []},
   "pfw-CoreSVG": {"dirs": ["src/private-frameworks/CoreSVG"], "deps": ["gui-cluster"]},
   "pfw-CoreSimulator": {"dirs": ["src/private-frameworks/CoreSimulator"], "deps": []},
