@@ -12035,6 +12035,17 @@ xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *
 		return EINVAL;
 	}
 
+#if !TARGET_OS_EMBEDDED
+	/* The lookups of such a process are answered by its per-user launchd (see
+	 * job_mig_look_up2), so its domain is kept there: libxpc sends the request
+	 * again to the per-user launchd.
+	 */
+	struct ldcred *ldc = runtime_get_caller_creds();
+	if (pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0) {
+		return VPROC_ERR_TRY_PER_USER;
+	}
+#endif
+
 	// The services of the process's own application come first.
 	job_domain_setup(j);
 	int error = job_domain_add_services(j, path);
