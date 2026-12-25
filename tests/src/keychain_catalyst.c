@@ -1,4 +1,5 @@
-
+// Copyright (C) 2026 Lubos Dolezel
+//
 /* A Mac Catalyst process uses the data protection keychain for every SecItem
  * call (Apple TN3137); a macOS process uses the file keychain unless it asks.
  * Build once for x86_64-apple-macos and once for x86_64-apple-ios14.0-macabi,

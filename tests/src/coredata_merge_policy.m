@@ -1,4 +1,5 @@
-
+// Copyright (C) 2026 Lubos Dolezel
+//
 /* A save without a conflict succeeds under every merge policy, and a conflict is
  * resolved for the object under the object trump and overwrite policies. */
 #import <CoreData/CoreData.h>
