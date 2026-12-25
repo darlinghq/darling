@@ -10,10 +10,11 @@ OUT="${OUT:-$REPO/build-macos/i386guest}"
 FEX_OUT="${FEX_OUT:-$REPO/build-macos/fex}"
 MLDR="${MLDR_DIR:-$HERE/../../../../src/startup/mldr/macos}"
 LIBSYS_DIR="${LIBSYS_DIR:-$HERE/../../../../src/startup/mldr/macos/libsystem}"
+MUSL="${MUSL:-$REPO/build-macos/musl}"
 LD64="${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}"
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 [ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64 (run tests/mldr/macos/probes/toolchain/run.sh or set LD64)"; exit 2; }
-export LD64
+export LD64 MUSL
 mkdir -p "$OUT"
 fail() { echo "FAIL: $*"; exit 4; }
 CHILD=""; trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true' EXIT
@@ -32,7 +33,9 @@ L="$OUT/lib"; rm -rf "$L"; mkdir -p "$L"
 "$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$L" i386 > "$L/build.log" 2>&1 || { cat "$L/build.log"; exit 1; }
 LIB="$L/libSystem.B.dylib"
 # a second dylib with another install name, for the binder's ordinal check
-"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsystem_i386.o"
+"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libother.dylib \
+	-exported_symbols_list "$L/exports.txt" -o "$L/libother.dylib" \
+	"$L/libsystem_i386.o" "$L/libsystem_malloc.o" "$L/setjmp_i386.o" $(cat "$L/libc/gen/objs.txt")
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
 CC=(clang -target i386-apple-macos10.6 -O1 -ffreestanding -fno-builtin -fno-stack-protector)
 # link NAME OBJECT DYLIB [ld flags]: min OS 10.6 gives compressed dyld info; -bind_at_load folds lazy binds into the main bind stream
@@ -72,11 +75,14 @@ for f in "$LIB" "$G/hello" "$G/io_pie"; do
 	! otool -l "$f" | grep -q '__IMPORT' || fail "$f: __IMPORT segment (writable stubs) is not supported"
 done
 otool -hv "$G/io_pie" | grep -q ' PIE' && ! otool -hv "$G/hello" | grep -q ' PIE' || fail "io_pie must be PIE and hello fixed-address"
-want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _stat _unlink _write dyld_stub_binder "
-[ "$(nm -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { nm -gU "$LIB"; fail "export set differs"; }
-[ "$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | sort | tr '\n' ' ')" = "$(sed -n '/symbols:/,/\]/p' "$LIBSYS_DIR/libSystem_i386.tbd" | tr -d ' \n' | sed 's/symbols:\[//; s/\]//' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')" ] || fail "libSystem_i386.tbd does not list exactly the dylib's exports"
-if nm -u "$LIB" | grep -q .; then fail "private libSystem has undefined symbols"; fi
-echo "  ok: i386 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly 36 exports (35 functions, no sched_yield, plus dyld_stub_binder), no imports; compressed dyld info, no __IMPORT"
+GOT_EXPORTS="$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | LC_ALL=C sort | tr '\n' ' ')"
+TBD_EXPORTS="$(sed -n '/symbols:/,/\]/p' "$LIBSYS_DIR/libSystem_i386.tbd" | tr -d ' \n' | sed 's/symbols:\[//; s/\]//' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')"
+nm -gU "$LIB" | awk '{print $3}' | grep -qx 'dyld_stub_binder' || fail "dyld_stub_binder missing"
+! nm -gU "$LIB" | awk '{print $3}' | grep -qx '_sched_yield' || fail "_sched_yield must not be exported on i386"
+[ "$GOT_EXPORTS" = "$TBD_EXPORTS" ] || { nm -gU "$LIB"; fail "libSystem_i386.tbd does not list exactly the dylib's exports"; }
+if nm -u "$LIB" | grep -q .; then nm -u "$LIB"; fail "private libSystem has undefined symbols"; fi
+NEXP="$(nm -gU "$LIB" | wc -l | tr -d ' ')"
+echo "  ok: i386 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, $NEXP exports (tbd + dyld_stub_binder, no sched_yield), no imports; compressed dyld info, no __IMPORT"
 
 # run NAME... : guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }

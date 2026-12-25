@@ -12,9 +12,19 @@ extern void abort(void);
 extern void *memcpy(void *, const void *, size_t);
 extern void *memset(void *, int, size_t);
 
+#if __SIZEOF_SIZE_T__ == 4
+enum { ST_USED = 0x55534544ul, ST_FREE = 0x46524545ul, ST_BIG = 0x42494742ul };
+struct blk { size_t size, state, pad0, pad1; };
+#define MALLOC_MAX ((size_t)1 << 30)
+#define CLZ_TOP 31u
+#else
 enum { ST_USED = 0x5553454455534544ul, ST_FREE = 0x4652454546524545ul, ST_BIG = 0x4249474249474249ul };
-enum { SMALL_MAX = 0x20000, ARENA = 0x40000, NBINS = 48 };
 struct blk { size_t size, state; };
+#define MALLOC_MAX ((size_t)1 << 62)
+#define CLZ_TOP 63u
+#endif
+_Static_assert(sizeof(struct blk) == 16, "block header must stay 16 bytes");
+enum { SMALL_MAX = 0x20000, ARENA = 0x40000, NBINS = 48 };
 static struct blk *bins[NBINS];
 static char *arena, *arena_end;
 
@@ -33,7 +43,7 @@ static int class_of(size_t need, size_t *rounded)
 		*rounded = (need + 15) & ~(size_t)15;
 		return (int)(*rounded >> 4) - 1;
 	}
-	unsigned k = 63 - (unsigned)__builtin_clzl(need - 1);
+	unsigned k = CLZ_TOP - (unsigned)__builtin_clzl(need - 1);
 	size_t step = (size_t)1 << (k - 2);
 	*rounded = (need + step - 1) & ~(step - 1);
 	return 8 + (int)(k - 7) * 4 + (int)((*rounded - ((size_t)1 << k)) / step) - 1;
@@ -41,7 +51,7 @@ static int class_of(size_t need, size_t *rounded)
 
 void *malloc(size_t n)
 {
-	if (n > (size_t)1 << 62) { *__error() = 12; return 0; } // the roundings below must not wrap
+	if (n > MALLOC_MAX) { *__error() = 12; return 0; } // the roundings below must not wrap
 	if (n == 0) n = 1;
 	if (n > SMALL_MAX) {
 		size_t total = (n + sizeof(struct blk) + 0x3fff) & ~(size_t)0x3fff;

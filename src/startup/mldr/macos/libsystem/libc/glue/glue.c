@@ -16,7 +16,6 @@
 
 extern int *__error(void);
 extern int kill(int, int);
-extern long write(int, const void *, unsigned long);
 extern void _exit(int);
 
 struct __libc __libc;
@@ -35,7 +34,12 @@ static FILE *ofl_head;
 FILE **__ofl_lock(void) { return &ofl_head; }
 void __ofl_unlock(void) {}
 
+#ifdef __i386__
+extern off_t lseek(int, off_t, int);
+off_t __lseek(int fd, off_t off, int whence) { return lseek(fd, off, whence); }
+#else
 off_t __lseek(int fd, off_t off, int whence) { return syscall(SYS_lseek, fd, off, whence); }
+#endif
 
 // ---- the three standard streams. Set up at run time: static initialisers holding pointers would need rebase opcodes,
 // which the in-launcher mapper refuses. The Darwin names are the pointer variables the platform's <stdio.h> macros name.
@@ -86,7 +90,7 @@ static void die(const char *msg)
 	_exit(70);
 }
 
-static long getentropy_(void *buf, unsigned long n) { return syscall(SYS_getentropy, buf, n) == -1 ? -1 : 0; }
+static long getentropy_(void *buf, size_t n) { return syscall(SYS_getentropy, buf, n) == -1 ? -1 : 0; }
 
 void libc_init(int argc, char **argv, char **envp, char **apple)
 {
@@ -96,7 +100,11 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char *p = name; *p; p++) if (*p == '/') __progname = p + 1;
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
+#ifdef __i386__
+	__libc.page_size = 4096;
+#else
 	__libc.page_size = 16384;
+#endif
 	int saved_errno = *__error(); // isatty in stdio_init leaves ENOTTY behind; main starts with errno 0
 	stdio_init();
 	*__error() = saved_errno;
@@ -123,4 +131,49 @@ int isatty(int fd)
 }
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
+
+#ifdef __i386__
+// Single-threaded LIFO exit handlers for i386 (arm64 carries these in libsystem_dyld.c).
+struct exit_handler { void (*fn)(void *); void *arg; void *dso; struct exit_handler *next; };
+static struct exit_handler *exit_handlers;
+
+int __cxa_atexit(void (*fn)(void *), void *arg, void *dso)
+{
+	struct exit_handler *h = malloc(sizeof *h);
+	if (!h) return -1;
+	h->fn = fn; h->arg = arg; h->dso = dso; h->next = exit_handlers;
+	exit_handlers = h;
+	return 0;
+}
+
+int atexit(void (*fn)(void)) { return __cxa_atexit((void (*)(void *))fn, 0, 0); }
+
+static void run_exit_handlers(const void *dso)
+{
+	struct exit_handler **pp = &exit_handlers;
+	while (*pp) {
+		struct exit_handler *h = *pp;
+		if (dso && h->dso != dso) { pp = &h->next; continue; }
+		*pp = h->next;
+		h->fn(h->arg);
+		free(h);
+		pp = &exit_handlers;
+	}
+}
+
+void __cxa_finalize(const void *dso) { run_exit_handlers(dso); }
+
+extern void __stdio_exit(void);
+void exit(int status)
+{
+	run_exit_handlers(0);
+	__stdio_exit();
+	_exit(status);
+}
+
+__attribute__((used, constructor)) static void i386_libsystem_init(int argc, char **argv, char **envp, char **apple)
+{
+	libc_init(argc, argv, envp, apple);
+}
+#endif
 
