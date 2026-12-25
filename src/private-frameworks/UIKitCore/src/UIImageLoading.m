@@ -126,7 +126,7 @@ static CGFloat scaleFromName(NSString *path)
 UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 
 @interface UIImageView (DarlingSymbolEffects)
-/* In SymbolEffects.swift. */
+/* In SymbolEffects.swift, so only when UIKit is built with Swift. */
 - (void)_darlingEndSymbolEffects;
 @end
 
@@ -170,7 +170,7 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 - (void)setImage:(UIImage *)image
 {
 	_image = image;
-	if (![image isSymbolImage])
+	if (![image isSymbolImage] && [self respondsToSelector:@selector(_darlingEndSymbolEffects)])
 		[self _darlingEndSymbolEffects];
 	[self _showImage];
 	[self invalidateIntrinsicContentSize];
