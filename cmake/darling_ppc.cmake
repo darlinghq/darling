@@ -114,6 +114,12 @@ add_test(NAME ppc_aggregate_targets
 # whose development headers the host does not have)
 find_program(DARLING_PPC_PYTHON3 python3)
 if (DARLING_PPC_PYTHON3)
+	# every fat file of the manifest is given its ppc slice back by the link that writes it
+	if (CMAKE_GENERATOR STREQUAL "Ninja")
+		add_test(NAME ppc_merge_after_link
+			COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-merge-after-link.py" "${CMAKE_BINARY_DIR}")
+	endif ()
+
 	set(_darling_ppc_hostlib "${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/hostlib")
 	# the SDK of the source tree and its generated headers (DARLING_SDK_RELATIVE_PATH, which src/ sets after this)
 	set(_darling_ppc_sdk "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
@@ -843,6 +849,11 @@ endfunction()
 #
 # After <clang target> is linked (and signed), puts the ppc slice of <ppc library> into the fat
 # file it produced, replacing an older ppc slice. Redone when either side is rebuilt. Part of `all`.
+#
+# A link writes the fat file anew, without the ppc slice. For that the link itself also ends with
+# the merge, so that building <clang target> alone leaves a complete file
+# (darling_ppc_merge_after_link()); <ppc library> is built before it. The merge step of its own
+# stays for a ppc library that changes while <clang target> is not linked again.
 function(darling_ppc_merge target ppc_name)
 	set(ppc_file "$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_FILE>")
 	set(fat "$<TARGET_FILE:${target}>")
@@ -858,6 +869,48 @@ function(darling_ppc_merge target ppc_name)
 	_darling_ppc_track(MERGE_TARGETS ${target}_ppc_merge)
 	_darling_ppc_track(MANIFEST_ENTRIES
 		"${fat}|${ppc_file}|$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_INSTALL_NAME>")
+	# deferred to the end of the directory, so that the merge comes after every other step that the
+	# directory adds to the link (the arguments of a deferred call are evaluated when it runs)
+	cmake_language(EVAL CODE "cmake_language(DEFER CALL darling_ppc_merge_after_link ${target} ${ppc_name})")
+endfunction()
+
+# darling_ppc_merge_after_link(<clang target> <ppc library>)
+#
+# Ends what writes the fat file of <clang target> with the merge of its ppc slice: its link, or the
+# lipo step of a framework with one library per architecture (darling_lipo()). CMake adds such a step
+# only in the directory of the target, so where darling_ppc_merge() is called from another one, this
+# is called in the target's directory too; darling_ppc_merge() itself does nothing of the kind there.
+# Does nothing for a file that no step of this directory writes.
+function(darling_ppc_merge_after_link target ppc_name)
+	if (NOT TARGET ${target})
+		return()
+	endif ()
+	get_target_property(aliased ${target} ALIASED_TARGET)
+	if (aliased)
+		set(target ${aliased})
+	endif ()
+	get_target_property(dir ${target} SOURCE_DIR)
+	if (NOT dir STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+		return()
+	endif ()
+	set(merge "${CMAKE_COMMAND}" -DLIPO=${DARLING_PPC_LIPO}
+		"-DPPC=$<TARGET_PROPERTY:${ppc_name}_ppc,PPC_FILE>")
+	get_target_property(imported ${target} IMPORTED)
+	get_target_property(type ${target} TYPE)
+	if (imported)
+		if (NOT TARGET ${target}_lipo)
+			return()
+		endif ()
+		get_target_property(fat ${target} IMPORTED_LOCATION)
+		add_dependencies(${target}_lipo ${ppc_name}_ppc)
+		add_custom_command(OUTPUT "${fat}.lipo-stamp" APPEND
+			COMMAND ${merge} "-DFAT=${fat}" -P "${DARLING_PPC_MERGE_SCRIPT}")
+	elseif (type MATCHES "^(SHARED_LIBRARY|MODULE_LIBRARY|EXECUTABLE)$")
+		add_dependencies(${target} ${ppc_name}_ppc)
+		add_custom_command(TARGET ${target} POST_BUILD
+			COMMAND ${merge} "-DFAT=$<TARGET_FILE:${target}>" -P "${DARLING_PPC_MERGE_SCRIPT}"
+			VERBATIM)
+	endif ()
 endfunction()
 
 # darling_ppc_framework(<name>
