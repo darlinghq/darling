@@ -1,0 +1,64 @@
+# Guest dyld: known issues
+
+- **No real locking (needed before a threaded guest runs).** `rt/rt_libc.c` `pthread_mutex_lock/unlock` do not lock, so dyld's global
+  dlopen lock (`dyldLock.cpp:49,56`) protects nothing. They only stop the process (exit 70) if a second thread
+  enters while the lock is held. The check is best-effort, not atomic: two threads can race past it. Real locks must come from
+  libSystem's helper table before a threaded guest runs.
+- Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
+  one global exception state, safe only under the dyld lock above.
+- `mach_msg` and `mach_msg_overwrite` always fail (`rt/rt_mach.c`): no observer notification yet.
+- `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
+- A missing inserted library is reported twice by dyld (two load attempts); not investigated.
+- Exercised now (stage 2): the Darling dylib arena (dylibs land at 0x300000000). Not exercised: maxprot, mseal and arm64e dlsym.
+- `fetch.sh` re-runs compare only `HEAD` with the pin.
+
+## Stage 2 (dependencies from a private root)
+
+- **Root semantics are stricter than stock dyld's.** With `--root DIR` dyld opens only paths under DIR (checked on the path string
+  before the stat and again on the path the descriptor really has after open, so symlinks and `..` cannot leave). Relative and
+  leaf install names (`libx.dylib`, `./libx.dylib`) are refused, because stock dyld would resolve them against the host's
+  current directory and `/usr/lib`; a `DYLD_FALLBACK_LIBRARY_PATH` inside the root still finds a leaf name. An absolute `-rpath`
+  entry is not re-rooted (stock dyld does not either): `@rpath` works through entries that already lie under the root, such as
+  `@executable_path/lib`. The guest program must sit under the root for `@executable_path` and `@loader_path` to resolve.
+- The root must be canonical for dyld's string compare: the launcher canonicalises `--root` itself (`F_GETPATH`).
+  `DYLD_ROOT_PATH=/` would switch confinement off, so the launcher refuses a root of `/` and a colon list.
+- The host's `DYLD_INSERT_LIBRARIES` is applied to the launcher process itself by the host dyld before `main`; the launcher
+  only keeps it from the guest. Run the launcher without it.
+- Closure mode: never on without an internal install; `GUEST_DYLD_USE_CLOSURES=1` changes nothing (tested). The shared cache is
+  never mapped (`#ifndef DARLING` around `mapSharedCache`, `__shared_region_check_np` fails).
+- x86_64, i386 and ppc guests still use the in-launcher binder; this dyld is arm64 only.
+- A symlink or `..` that starts under the root and leaves it is opened before the post-open check refuses it (never mapped). Such a link to a FIFO or device would block that open; paths that do not start under the root are refused before any open.
+- `DYLD_PRINT_TO_FILE` writes where its value says, outside the root. The value comes from the invoker's `GUEST_DYLD_*` variables, not from guest code.
+- `deps_regions.py` accepts any executable region in the host shared-cache range (0x180000000 to 0x300000000) without comparing content: a host dylib mapped there would pass. dyld maps guest dylibs at 0x300000000 and above, so the realistic leak is checked.
+- dyld halts if `DYLD_ROOT_PATH` is `/` or holds a non-absolute entry; stock dyld ignores such a root, which here would mean loading from the host.
+
+## Stage 3 (lazy binding and the libdyld handshake)
+
+- **Stage 3 (lazy binding and the handshake) works for the cases in `lazy.sh`.** `dyld_stub_binder` binds through dyld's fast stub
+  entry, libSystem registers a version 13 helper table from an `__init_offsets` initializer, and initializers and exit handlers run
+  (libSystem's `exit`, `atexit`, `__cxa_atexit`, `__cxa_finalize`). Remaining gaps below.
+- **Single-threaded libSystem.** The helper table has no locks (the global dyld lock and the initializer lock are no-ops), one global
+  heap and handler list, and `pthread_key_*` is one table with no destructors and no thread exit to run them. The dyld-side check in
+  `rt/rt_libc.c` stays the only guard. Nothing starts a second thread yet; real locks are needed before a threaded guest.
+- **malloc is a bump-and-free-list heap**: `free` never coalesces or returns memory and a double free corrupts the list. Guests cannot import it.
+  Requests above SIZE_MAX-32 fail instead of wrapping (unit test).
+- **Helper entries no dyld-driven test reaches**: `malloc`, `free`, `malloc_size` (dyld uses the pool until libSystem is up and the tests
+  never grow it), `cxa_finalize` and `cxa_finalize_ranges` (only `dlclose` calls them), `vm_alloc`, `mmap`, the dlerror helpers,
+  the pthread key helpers and `isLaunchdOwned`. `lazy_unit.c` calls each through the table on the host, so their code runs, but dyld
+  itself has not been seen calling them; that needs `dlopen`/`dlclose` (not this stage).
+- The libSystem initializer writes a message to fd 2 and exits 70 or 71 if dyld's lookup fails; it cannot be reached under dyld
+  (the `__dyld` slot is filled before any initializer runs), so that path is untested.
+- **Main's return goes through `exit` in libSystem** (`startGlueToCallExit`); a guest linked without libSystem still uses `rt_start_glue_exit`.
+- **libSystem links with SDK version 10.13 on purpose**: dyld refuses the `__dyld` section of any other dylib built against SDK 10.14
+  or later. The slot is what lets libSystem call `_dyld_func_lookup`; a split into a separate `/usr/lib/system/libdyld.dylib`
+  would avoid the old version, at the cost of a second dylib and a re-export.
+- **Missing for `dlopen`/`dlsym`/`dlerror` and the `_dyld_*` APIs (not this stage):** libSystem exports only `__dyld_func_lookup`.
+  A guest `dlopen` needs C wrappers that look up `__dyld_dlopen`, `__dyld_dlsym`, `__dyld_dlclose`, `__dyld_dlerror` and the `__dyld_get_image_*`,
+  `__dyld_register_func_for_add_image` families by name (dyld's table lists them) and return their results, with `dlerror`
+  using the per-thread buffer helper; `_dyld_get_image_header` and friends need `dyld_all_image_infos`. `dlopen` also runs initializers of
+  loaded images, which now works, and needs the global lock, which is a no-op.
+- **Missing for thread-local variables:** nothing implements `_tlv_bootstrap`, `_tlv_atexit` or `tlv_initializer`; a guest with a
+  `__thread_vars` section would need `__tlv_bootstrap` from libSystem, which has none (not tested). TLV also needs a per-thread key store (the single
+  `pthread_key` table here would back one thread) and the `tlv_get_addr` thunk contract from dyld's `ImageLoader` TLV setup.
+- **No `environ`, `getenv`, `__progname`, `NXArgv` or `ProgramVars` from libSystem**: the `__dyld` section is exactly 16 bytes so dyld
+  does not take program variables from it, and C programs that rely on them fail to link against the stub.
