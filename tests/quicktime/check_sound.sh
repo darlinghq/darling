@@ -25,4 +25,22 @@ for kind in edits stereo; do
 		python3 -I "$DIR/sound_movie.py" check "$OUT/$kind.raw" $kind || fail=1
 	fi
 done
+# A sound server that accepts the connection and never answers makes opening the output take seconds, which must not
+# count as playing time.
+if [ -z "$CAPTURE" ]; then
+	# libpulse is the host's: the socket is named by its host path, short enough for a socket address.
+	hung=$(mktemp -d /tmp/qtsnd.XXXXXX)
+	python3 -I -c 'import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(16)
+time.sleep(100)' "$hung/native" &
+	server=$!
+	for i in $(seq 50); do [ -S "$hung/native" ] && break; sleep 0.1; done
+	PULSE_SERVER="unix:$hung/native" "${DARLING:-darling}" shell "/Volumes/SystemRoot$PROGRAM" \
+		"/Volumes/SystemRoot$OUT/edits.mov" edits </dev/null || fail=1
+	kill $server
+	rm -f "$hung/native"
+	rmdir "$hung"
+fi
 exit $fail

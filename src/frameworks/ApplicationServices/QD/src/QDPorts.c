@@ -696,15 +696,13 @@ void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local) {
 	if (area.right <= area.left || area.bottom <= area.top)
 		return;
 	// what is drawn there goes into the screen's memory too once the call is over (QDWindowPortsComposeOnScreen)
-	if (gPortBitsAreScreen) {
-		Rect drawn;
+	Rect drawn;
 
-		if (SectRect(&area, &p->portRect, &drawn)) {
-			if (EmptyRect(&p->composeArea))
-				p->composeArea = drawn;
-			else
-				UnionRect(&p->composeArea, &drawn, &p->composeArea);
-		}
+	if (SectRect(&area, &p->portRect, &drawn)) {
+		if (EmptyRect(&p->composeArea))
+			p->composeArea = drawn;
+		else
+			UnionRect(&p->composeArea, &drawn, &p->composeArea);
 	}
 	_CGSDisplayCollectFramebufferDamage(CGMainDisplayID(), CGRectMake(area.left + dh, area.top + dv, area.right - area.left, area.bottom - area.top));
 }
@@ -731,7 +729,28 @@ void _QDSetPortBitsAreScreen(Boolean on) {
 }
 
 Boolean QDPortBitsAreScreenMemory(void) {
-	return gPortBitsAreScreen && gWindowPortsOnScreen && gScreenWritesTaken;
+	return gPortBitsAreScreen && QDWindowPortsAreScreenMemory();
+}
+
+Boolean QDWindowPortsAreScreenMemory(void) {
+	return gWindowPortsOnScreen && gScreenWritesTaken;
+}
+
+// The window ports of a classic program are the screen's memory, so what QuickDraw draws in a window replaces what the program wrote into
+// the screen's memory there, and a value the program writes there afterwards replaces QuickDraw's pixel, also the value it had written
+// before QuickDraw drew. The writes are found by comparing the memory with what it held before (screenWritesDamage), so the memory must
+// hold what QuickDraw drew before the program writes again: what a call drew is composed into it when the call is over. The 68k launcher
+// does that after each call of the program (classic_screen_after, for the program whose portBits is the screen); a PowerPC program calls
+// QuickDraw directly, so the drawing calls of QuickDraw compose when the outermost of them ends (a call nested in another does not).
+static unsigned gScreenDrawingDepth;
+
+void QDScreenDrawingBegin(void) {
+	__atomic_add_fetch(&gScreenDrawingDepth, 1, __ATOMIC_RELAXED);
+}
+
+void QDScreenDrawingEnd(void) {
+	if (__atomic_sub_fetch(&gScreenDrawingDepth, 1, __ATOMIC_RELAXED) == 0 && !gPortBitsAreScreen && QDWindowPortsAreScreenMemory())
+		_QDWindowPortsComposeOnScreen();
 }
 
 static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes) {

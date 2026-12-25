@@ -48,10 +48,15 @@ __attribute__((visibility("hidden")))
 struct qt_sound *qt_sound_new(const struct qt_sound_segment *segments,
                               size_t count);
 
+/* Starts the audio output, silent until the movie's rate is set: this can
+ * block for a while. */
+__attribute__((visibility("hidden")))
+void qt_sound_prepare(struct qt_sound *sound);
+
 /* The movie's state now: its rate (0 is stopped), its position and end in
  * seconds and its volume (8.8 fixed point, negative is muted). The output is
- * started when the movie first plays; without an audio output the sound
- * stays silent. */
+ * started when the movie first plays, if qt_sound_prepare has not; without an
+ * audio output the sound stays silent. */
 __attribute__((visibility("hidden")))
 void qt_sound_update(struct qt_sound *sound, double rate, double position,
                      double end, short volume);

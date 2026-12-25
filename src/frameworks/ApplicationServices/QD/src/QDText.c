@@ -880,7 +880,7 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 	}
 }
 
-static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
+static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount, short advance)
 {
 	// the place the text can be drawn in (the pen location on the baseline, the glyphs above it and below): what the program wrote into the
 	// screen's memory there comes first
@@ -952,6 +952,13 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount, short
 			offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 	}
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
+}
+
+static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
+{
+	QDScreenDrawingBegin();
+	draw_text_pixels(p, text, byteCount, advance);
+	QDScreenDrawingEnd();
 }
 
 // The standard text procedure: draws the text at the pen location and moves the pen by the width that the measuring procedure of

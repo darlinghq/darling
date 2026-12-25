@@ -494,7 +494,7 @@ static Boolean fill_solid_rows(struct QDPort *p, const Rect *area, const QDPatte
 	return true;
 }
 
-static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
+static void fill_rect_pixels(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
 {
 	Rect area;
 	if (r == NULL || !SectRect(r, &p->pixMap.bounds, &area))
@@ -505,6 +505,13 @@ static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, sho
 	for (int y = area.top; y < area.bottom; y++)
 		for (int x = area.left; x < area.right; x++)
 			pattern_pixel(p, x, y, pat, mode, fg, bg);
+}
+
+static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
+{
+	QDScreenDrawingBegin();
+	fill_rect_pixels(p, r, pat, mode, fg, bg);
+	QDScreenDrawingEnd();
 }
 
 // Drawing with the pen, the background or the fill pixel pattern of the port when it has one
@@ -774,7 +781,7 @@ static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
 		free(offsets);
 }
 
-static void std_line(struct QDPort *p, short h, short v)
+static void std_line_pixels(struct QDPort *p, short h, short v)
 {
 	int x0 = p->penLoc.h, y0 = p->penLoc.v, x1 = h, y1 = v;
 	p->penLoc.h = h;
@@ -793,6 +800,13 @@ static void std_line(struct QDPort *p, short h, short v)
 		QDPortTakeScreenWrites(p, &box);
 	}
 	draw_line(p, x0, y0, x1, y1);
+}
+
+static void std_line(struct QDPort *p, short h, short v)
+{
+	QDScreenDrawingBegin();
+	std_line_pixels(p, h, v);
+	QDScreenDrawingEnd();
 }
 
 void StdLine(Point newPt) { struct QDPort *p = current(); if (p) std_line(p, newPt.h, newPt.v); }
@@ -827,7 +841,7 @@ static void pen_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->penPix;
 static void back_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->bkPix; fill_region(p, rgn, &p->bkPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
 static void fill_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->fillPix; fill_region(p, rgn, &p->fillPat, kPatCopy, p->fgColor, p->bkColor); gPix = NULL; }
 
-static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
+static void std_rgn_pixels(struct QDPort *p, int verb, RgnHandle rgn)
 {
 	if (!rgn) return;
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
@@ -863,6 +877,13 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 		case kVerbInvert: fill_region(p, rgn, &kBlack, kPatXor, p->fgColor, p->bkColor); break;
 		case kVerbFill: fill_fill_region(p, rgn); break;
 	}
+}
+
+static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
+{
+	QDScreenDrawingBegin();
+	std_rgn_pixels(p, verb, rgn);
+	QDScreenDrawingEnd();
 }
 
 static void rgn_entry(int verb, RgnHandle rgn, const QDPattern *pat)
@@ -918,7 +939,7 @@ void FrameRgn(RgnHandle rgn) { rgn_entry(kVerbFrame, rgn, NULL); }
 // region procedure, verb erase): a bits procedure and a region procedure of the application are called once each. Observed black-box
 // on Mac OS X 10.14.4 (i386, tier 2) with counting procedures. Test: tests/src/qd_std_procs.c (ScrollRect). With a hidden pen nothing
 // changes (QDStdDrawingHidden).
-void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
+static void scroll_rect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 {
 	struct QDPort *p = current();
 	if (updateRgn) SetEmptyRgn(updateRgn);
@@ -949,6 +970,13 @@ void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	if (all) DisposeRgn(all);
 	if (part) DisposeRgn(part);
 	if (own) DisposeRgn(own);
+}
+
+void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
+{
+	QDScreenDrawingBegin();
+	scroll_rect(r, dh, dv, updateRgn);
+	QDScreenDrawingEnd();
 }
 
 // A pixel of the drawing that goes through no Quartz context (text in a map of fewer than 16 bits): stored if the clip lets it.
@@ -1051,7 +1079,7 @@ Boolean GetPixel(short h, short v)
 	return luminance(c) < 0x8000;
 }
 
-void SetCPixel(short h, short v, const RGBColor *c)
+static void set_c_pixel(short h, short v, const RGBColor *c)
 {
 	struct QDPort *p = current();
 	if (!p || !c) return;
@@ -1060,6 +1088,13 @@ void SetCPixel(short h, short v, const RGBColor *c)
 	QDPortTakeScreenWrites(p, &pixel);
 	uint8_t *a = pixel_at(p, h, v, &shift);
 	if (a && clipped_in(p, h, v)) store(p, a, shift, *c);
+}
+
+void SetCPixel(short h, short v, const RGBColor *c)
+{
+	QDScreenDrawingBegin();
+	set_c_pixel(h, v, c);
+	QDScreenDrawingEnd();
 }
 
 // ---------------------------------------------------------------- globals
@@ -1297,7 +1332,7 @@ static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort 
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
 // same way as the source.
-static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
+static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
 		short mode, RgnHandle maskRgn, const BitMap *maskBits, const Rect *maskRect, Boolean deep)
 {
 	struct Surf ss, ds, ms;
@@ -1416,6 +1451,14 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 				copy_high_byte(d, dx, dy, rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh));
 		}
 	free(tmp);
+}
+
+static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
+		short mode, RgnHandle maskRgn, const BitMap *maskBits, const Rect *maskRect, Boolean deep)
+{
+	QDScreenDrawingBegin();
+	copy_pixels(srcBits, dstBits, srcRect, dstRect, mode, maskRgn, maskBits, maskRect, deep);
+	QDScreenDrawingEnd();
 }
 
 // Copies between bit maps and pixel maps (those of ports, and BitMaps and PixMaps of the caller of any depth from 1 to 32
@@ -2056,7 +2099,7 @@ Boolean _QDWindowPortsShareScreen(void)
 // composed.
 Boolean _QDWindowPortsComposeOnScreen(void)
 {
-	if (!QDPortBitsAreScreenMemory())
+	if (!QDWindowPortsAreScreenMemory())
 		return false;
 	// Most calls of a program draw nothing: the display is asked for its memory only when there is something to compose
 	unsigned generation = __atomic_load_n(&gShownGeneration, __ATOMIC_RELAXED);

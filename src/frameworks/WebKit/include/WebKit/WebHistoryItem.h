@@ -24,10 +24,14 @@
     NSString *_urlString;
     NSString *_title;
     NSTimeInterval _time;
+    NSString *_originalURLString;
+    NSString *_alternateTitle;
 }
 - (id)initWithURLString:(NSString *)urlString title:(NSString *)title lastVisitedTimeInterval:(NSTimeInterval)time;
 - (NSString *)originalURLString;
 - (NSString *)URLString;
 - (NSString *)title;
 - (NSTimeInterval)lastVisitedTimeInterval;
+- (NSString *)alternateTitle;
+- (void)setAlternateTitle:(NSString *)title;
 @end
