@@ -3,8 +3,9 @@
  * AUAudioUnit, AUAudioUnitBus and AUAudioUnitBusArray (AudioToolbox, macOS 10.11+).
  *
  * A registered subclass is found as a component, instantiated and rendered with
- * scheduled parameter changes and MIDI events; busses, observers and state.
- * Exit status is 0 when every check passed.
+ * scheduled parameter changes and MIDI events; busses, observers and state; and
+ * version 2 units (generic output, dynamics processor) through AUAudioUnit and
+ * AUAudioUnitV2Bridge. Exit status is 0 when every check passed.
  *
  * Copyright (C) 2026 Lubos Dolezel
  */
@@ -121,6 +122,23 @@ static OSStatus renderOnce(AURenderBlock render, AURenderPullInputBlock pull, do
 	}
 	return render(&flags, &ts, frames, 0, &buffers.list, pull);
 }
+
+// A version 2 unit wrapped by a subclass.
+@interface BridgeUnit : AUAudioUnitV2Bridge {
+@public
+	BOOL _rejectFormat;
+}
+@end
+@implementation BridgeUnit
+- (BOOL)allocateRenderResourcesAndReturnError:(NSError **)error
+{
+	if (![super allocateRenderResourcesAndReturnError:error])
+		return NO;
+	if (_rejectFormat)
+		[self setRenderResourcesAllocated:NO];
+	return !_rejectFormat;
+}
+@end
 
 static BOOL canaryDeallocated;
 
@@ -308,6 +326,60 @@ static void testSubclass(AURenderPullInputBlock pull)
 	testState(d);
 }
 
+static void testVersion2(AURenderPullInputBlock pull)
+{
+	NSError *error = nil;
+	AudioComponentDescription output = { kAudioUnitType_Output, kAudioUnitSubType_GenericOutput, kAudioUnitManufacturer_Apple, 0, 0 };
+	AUAudioUnit *unit = [[[AUAudioUnit alloc] initWithComponentDescription:output error:&error] autorelease];
+	CHECK(unit != nil);
+	CHECK(unit.inputBusses.count == 1 && unit.outputBusses.count == 1);
+	CHECK(unit.outputBusses[0].format.channelCount == 2);
+	CHECK([unit allocateRenderResourcesAndReturnError:&error]);
+
+	float left[N], right[N];
+	CHECK(renderOnce(unit.renderBlock, pull, 0, N, left, right) == noErr);
+	CHECK(left[5] == 1 && right[N - 1] == 1);
+	CHECK(renderOnce(unit.renderBlock, nil, N, N, left, right) == kAudioUnitErr_NoConnection);
+	[unit deallocateRenderResources];
+
+	AudioComponentDescription dynamics = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
+	unit = [[[AUAudioUnit alloc] initWithComponentDescription:dynamics error:&error] autorelease];
+	CHECK(unit.parameterTree.allParameters.count == 7);
+	AUParameter *threshold = [unit.parameterTree parameterWithAddress:kDynamicsProcessorParam_Threshold];
+	CHECK(threshold.value == -15 && threshold.minValue == -100 && threshold.maxValue == 20);
+	threshold.value = -20;
+	NSDictionary *state = unit.fullState;
+	CHECK(state != nil);
+	threshold.value = 0;
+	unit.fullState = state;
+	CHECK(threshold.value == -20);
+	CHECK([unit.parameterTree parameterWithID:kDynamicsProcessorParam_Threshold scope:kAudioUnitScope_Global element:0] == threshold);
+	CHECK(unit.scheduleMIDIEventBlock == nil);
+
+	CHECK([unit isKindOfClass:[AUAudioUnitV2Bridge class]]);
+	AudioUnit v2 = ((AUAudioUnitV2Bridge *) unit).audioUnit;
+	AudioUnitParameterValue value = 0;
+	CHECK([unit allocateRenderResourcesAndReturnError:&error]);
+	unit.scheduleParameterBlock(AUEventSampleTimeImmediate, N / 2, kDynamicsProcessorParam_Threshold, -30);
+	CHECK(renderOnce(unit.renderBlock, pull, 0, N, left, right) == noErr);
+	CHECK(AudioUnitGetParameter(v2, kDynamicsProcessorParam_Threshold, kAudioUnitScope_Global, 0, &value) == noErr && value == -30);
+
+	BridgeUnit *bridge = [[[BridgeUnit alloc] initWithComponentDescription:dynamics options:0 error:&error] autorelease];
+	CHECK([bridge isMemberOfClass:[BridgeUnit class]] && bridge.audioUnit != NULL);
+	CHECK(bridge.parameterTree.allParameters.count == 7);
+
+	bridge->_rejectFormat = YES;
+	CHECK(![bridge allocateRenderResourcesAndReturnError:&error] && !bridge.renderResourcesAllocated);
+	[bridge deallocateRenderResources];
+	AVAudioFormat *format = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:48000 channels:2] autorelease];
+	CHECK([bridge.inputBusses[0] setFormat:format error:&error]);
+	CHECK([bridge.outputBusses[0] setFormat:format error:&error]);
+	bridge->_rejectFormat = NO;
+	CHECK([bridge allocateRenderResourcesAndReturnError:&error]);
+	CHECK(renderOnce(bridge.renderBlock, pull, 0, N, left, right) == noErr);
+	[bridge deallocateRenderResources];
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -325,6 +397,7 @@ int main(void)
 		testSubclass(pull);
 		testMIDI(pull);
 		testLongName();
+		testVersion2(pull);
 	}
 	printf("%s\n", failures ? "FAILED" : "ALL PASSED");
 	return failures != 0;
