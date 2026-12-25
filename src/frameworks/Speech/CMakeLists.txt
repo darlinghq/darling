@@ -39,14 +39,14 @@ add_separated_framework(Speech
         Foundation
 )
 
-# SpeechTranscriber is macOS 26 Swift API; the Swift runtime and overlays exist for 64-bit slices only.
+# The SpeechAnalyzer API is Swift; the Swift runtime and overlays exist for 64-bit slices only.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
-    if (NOT TARGET swiftFoundation)
-        message(FATAL_ERROR "Speech requires swiftFoundation")
+    if (NOT TARGET swiftFoundation OR NOT TARGET swiftCoreMedia OR NOT TARGET swiftAVFoundation)
+        message(FATAL_ERROR "Speech requires swiftFoundation, swiftCoreMedia and swiftAVFoundation")
     endif ()
     _darling_swift_resource_dir(swift_resource_dir)
     file(MAKE_DIRECTORY "${DARLING_SWIFT_MODULE_CACHE}")
-    set(swift_src "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechTranscriber.swift")
+    set(swift_src "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechAnalyzer.swift")
 
     foreach (arch IN LISTS DARLING_ARCHS_64BIT)
         set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
@@ -60,10 +60,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         endif ()
 
         _darling_swift_compile("Speech.${arch}" swift_objects_${arch}
-            OBJECT "${CMAKE_CURRENT_BINARY_DIR}/SpeechTranscriber.${arch}.swift.o"
+            OBJECT "${CMAKE_CURRENT_BINARY_DIR}/SpeechAnalyzer.${arch}.swift.o"
             MODULE "${module_dir}/Speech.swiftmodule"
             SOURCES "${swift_src}"
-            DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule"
+            DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule" "${module_dir}/CoreMedia.swiftmodule"
+                "${module_dir}/AVFoundation.swiftmodule"
             COMMON
                 -target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
                 -sdk "${DARLING_SWIFT_SDK}"
@@ -79,13 +80,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
                 -define-availability "SwiftStdlib 5.7:macOS 13.0"
                 ${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
                 ${swift_arch_flags}
-            COMMENT "Compiling SpeechTranscriber.swift for ${arch}")
+            COMMENT "Compiling SpeechAnalyzer.swift for ${arch}")
         set_source_files_properties(${swift_objects_${arch}} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
         target_sources(Speech_${arch} PRIVATE ${swift_objects_${arch}})
         set_property(TARGET Speech_${arch} APPEND_STRING PROPERTY LINK_FLAGS
             " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
         target_link_libraries(Speech_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
-            swiftFoundation)
+            swiftFoundation swiftCoreMedia swiftAVFoundation)
     endforeach ()
 endif ()
