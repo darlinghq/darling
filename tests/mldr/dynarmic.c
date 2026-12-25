@@ -2195,6 +2195,69 @@ static void test_superblocks(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// Calls and returns: deeper than any stack the backend keeps for them, returns to another place than after the call, and
+// calls that never return.
+static void test_calls(void)
+{
+	static const uint32_t instructions[] = {
+		0x94000002, // bl CODE + 8
+		0xd4000001, // svc #0
+		0xb40000c0, // cbz x0, CODE + 32 (CODE + 8)
+		0xa9bf7bfd, // stp x29, x30, [sp, #-16]!
+		0xd1000400, // sub x0, x0, #1
+		0x97fffffd, // bl CODE + 8
+		0xa8c17bfd, // ldp x29, x30, [sp], #16
+		0x91000421, // add x1, x1, #1
+		0xd65f03c0, // ret (CODE + 32)
+		0x94000005, // bl CODE + 56 (CODE + 36)
+		0x91019021, // add x1, x1, #100
+		0xf1000400, // subs x0, x0, #1
+		0x54ffffa1, // b.ne CODE + 36
+		0xd4000001, // svc #0
+		0x910013de, // add x30, x30, #4 (CODE + 56)
+		0x91000421, // add x1, x1, #1
+		0xd65f03c0, // ret
+		0xf1000400, // subs x0, x0, #1 (CODE + 68)
+		0x54000080, // b.eq CODE + 88
+		0x94000001, // bl CODE + 80
+		0x91000421, // add x1, x1, #1 (CODE + 80)
+		0xd61f00a0, // br x5
+		0xd4000001, // svc #0 (CODE + 88)
+	};
+	enum { DEPTH = 100000, STACK = (DEPTH + 1) * 16 };
+	uint32_t* code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	uint8_t* stack = mmap(NULL, STACK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(code != MAP_FAILED && stack != MAP_FAILED);
+	memcpy(code, instructions, sizeof(instructions));
+	cache_code = code;
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint64_t base = (uintptr_t)code;
+	for (int i = 0; i < 3; ++i) {
+		struct darling_emu_arm64_state state = {.x = {DEPTH}, .sp = (uintptr_t)stack + STACK, .pc = base};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == base + 8);
+		CHECK(state.x[0] == 0 && state.x[1] == DEPTH && state.sp == (uintptr_t)stack + STACK);
+
+		state = (struct darling_emu_arm64_state){.x = {DEPTH}, .pc = base + 36};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == base + 56);
+		CHECK(state.x[0] == 0 && state.x[1] == DEPTH);
+
+		state = (struct darling_emu_arm64_state){.x = {DEPTH, [5] = base + 68}, .pc = base + 68};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == base + 92);
+		CHECK(state.x[0] == 0 && state.x[1] == DEPTH - 1);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+	CHECK(munmap(code, CACHE_CODE_SIZE) == 0 && munmap(stack, STACK) == 0);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -2361,6 +2424,7 @@ static void test_process(void)
 	test_registers_across_blocks();
 	test_deferred_stores();
 	test_superblocks();
+	test_calls();
 }
 
 int main(void)
