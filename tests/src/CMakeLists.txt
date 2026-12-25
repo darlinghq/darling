@@ -39,6 +39,9 @@ endforeach()
 darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 
+# OpenGL
+darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
+
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
 	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
