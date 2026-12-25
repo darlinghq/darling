@@ -9,10 +9,11 @@ import Symbols
 import UIKit
 
 var failures = 0
+var got: [String] = [] // The last calls, for a failure.
 
 func check(_ condition: Bool, _ what: String, _ line: Int = #line) {
     if !condition {
-        print("FAIL line \(line): \(what)")
+        print("FAIL line \(line): \(what), last calls \(got)")
         failures += 1
     }
 }
@@ -20,6 +21,23 @@ func check(_ condition: Bool, _ what: String, _ line: Int = #line) {
 MainActor.assumeIsolated {
     let symbol = UIImage(systemName: "star")!, picture = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
     check(symbol.isSymbolImage && !picture.isSymbolImage, "images")
+
+    // Until what the main queue holds has run, and what that added. macOS also needs time to show the effects.
+    let isDarling = UIImageView.instancesRespond(to: NSSelectorFromString("_darlingEndSymbolEffects"))
+    func later() {
+        guard isDarling else { return RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
+        let start = Date()
+        for _ in 0..<2 {
+            var isDone = false
+            DispatchQueue.main.async { isDone = true }
+            while !isDone && Date().timeIntervalSince(start) < 10 {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+            }
+            check(isDone, "main queue")
+        }
+        let time = Date().timeIntervalSince(start)
+        if time > 0.2 { print("the main queue took \(time) s") }
+    }
 
     // Runs the effects on a new view, and returns the calls as "name finished effect".
     func calls(_ image: UIImage?, _ body: (UIImageView, @escaping (String) -> UISymbolEffectCompletion) -> Void) -> [String] {
@@ -36,8 +54,9 @@ MainActor.assumeIsolated {
             }
         }
         check(seen.isEmpty, "called before the caller returned")
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
-        return seen.sorted()
+        later()
+        got = seen.sorted()
+        return got
     }
 
     for image in [picture, nil] {
@@ -58,8 +77,7 @@ MainActor.assumeIsolated {
         $0.addSymbolEffect(.pulse, completion: $1("second"))
     } == ["first false PulseSymbolEffect"], "replaced at once")
 
-    guard UIImageView.instancesRespond(to: NSSelectorFromString("_darlingEndSymbolEffects")) else { return }
-    func later() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }
+    guard isDarling else { return }
     check(calls(symbol) { $0.addSymbolEffect(.bounce, completion: $1("bounce")) } == ["bounce true BounceSymbolEffect"], "bounce")
     check(calls(symbol) { $0.addSymbolEffect(.appear, completion: $1("appear")) }
         == ["appear false AppearSymbolEffect"], "visible")
@@ -82,7 +100,8 @@ MainActor.assumeIsolated {
         check(seen.isEmpty, "still running")
         end(view)
         later()
-        return seen
+        got = seen
+        return got
     }
     check(running { $0.removeSymbolEffect(ofType: .pulse) } == ["first true"], "removed later")
     check(running { $0.removeSymbolEffect(ofType: .pulse, animated: false) } == ["first false"], "removed later, not animated")
