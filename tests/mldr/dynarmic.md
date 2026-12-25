@@ -126,6 +126,13 @@ that Darwin reports FP, NEON and the optional instructions the translator
 implements (CRC32, the ARMv8.1 atomics, AES, PMULL, SHA1 and SHA256), and none
 that it lacks or that only the x86-64 host has. Expect status 0.
 
+`dynarmic-timebase-guest.c` is built like `dynarmic-hwcaps-guest.c`. It checks
+that the commpage lets user space read the timebase counter with no offset,
+that the counter runs at 24 MHz with the 125/3 timebase, that
+`mach_absolute_time()` is the counter, that it keeps the rate of the wall clock,
+and that `mach_wait_until()` does not return before its deadline. Prints
+`PASS` and exits 0, or exits with the number of the failed check.
+
 Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
