@@ -30,12 +30,14 @@
 #include <algorithm>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <termios.h>
 #include <unistd.h>
 
 extern "C" ssize_t __getdirentries64(int fd, void* buf, size_t nbytes, int64_t* position);
@@ -71,10 +73,11 @@ constexpr size_t kHostPage = 0x4000;
 constexpr uint64_t kSysExit = 1, kSysRead = 3, kSysWrite = 4, kSysOpen = 5, kSysClose = 6, kSysGetpid = 20, kSysMunmap = 73,
                    kSysMprotect = 74, kSysSelect = 93, kSysMmap = 197, kSysLseek = 199;
 constexpr uint64_t kSysUnlink = 10, kSysChdir = 12, kSysGetuid = 24, kSysGeteuid = 25, kSysAccess = 33, kSysKill = 37, kSysGetppid = 39,
-                   kSysDup = 41, kSysPipe = 42, kSysGetegid = 43, kSysGetgid = 47, kSysIoctl = 54, kSysDup2 = 90, kSysFcntl = 92,
-                   kSysGettimeofday = 116, kSysGetrusage = 117, kSysReadv = 120, kSysWritev = 121, kSysUtimes = 138, kSysFutimes = 139,
-                   kSysPread = 153, kSysPwrite = 154, kSysGetrlimit = 194, kSysStat = 338, kSysFstat = 339, kSysLstat = 340,
-                   kSysGetdirentries64 = 344, kSysOpenat = 463;
+                   kSysDup = 41, kSysPipe = 42, kSysGetegid = 43, kSysGetgid = 47, kSysIoctl = 54, kSysReadlink = 58, kSysUmask = 60,
+                   kSysDup2 = 90, kSysFcntl = 92, kSysGettimeofday = 116, kSysGetrusage = 117, kSysReadv = 120, kSysWritev = 121,
+                   kSysRename = 128, kSysMkdir = 136, kSysRmdir = 137, kSysUtimes = 138, kSysFutimes = 139,
+                   kSysPread = 153, kSysPwrite = 154, kSysGetrlimit = 194, kSysFtruncate = 201, kSysIssetugid = 327,
+                   kSysStat = 338, kSysFstat = 339, kSysLstat = 340, kSysGetdirentries64 = 344, kSysOpenat = 463, kSysGetentropy = 500;
 constexpr uint64_t kBsdClass = 2ull << 24;
 constexpr uint64_t kTrapSwtchPri = (1ull << 24) | 59; // the one Mach trap forwarded (sched_yield); x86_64 class 1, i386 -59
 
@@ -90,6 +93,9 @@ char** g_gargv; // guest argv, argv[0] first
 const char* g_libsystem; // file bound for /usr/lib/libSystem.B.dylib
 unsigned g_alarm = 10;
 struct StartState { uint64_t sp, argc, argv, envp, apple; } g_start;
+std::vector<uint32_t> g_init_fns32;
+uint64_t g_init_entry32;
+uint64_t g_init_sp32;
 uint64_t g_blocks; // block compilations the JIT ran
 uint64_t g_syscalls;
 
@@ -214,6 +220,8 @@ static_assert(sizeof(struct rusage) == 144 && offsetof(struct rusage, ru_stime) 
               offsetof(struct rusage, ru_nivcsw) == 136, "host struct rusage is not the x86_64 Darwin layout");
 static_assert(sizeof(struct rlimit) == 16 && offsetof(struct rlimit, rlim_cur) == 0 &&
               offsetof(struct rlimit, rlim_max) == 8, "host struct rlimit is not the Darwin 64-bit rlim_t layout");
+static_assert(TIOCGETA == GS_TIOCGETA_64 && sizeof(struct termios) == 72 &&
+              sizeof(((struct termios*)nullptr)->c_cc) == 20, "unexpected host termios layout");
 constexpr uint64_t kRu32Size = 72;
 
 // Guest timeval to host: two longs of the guest's width; false if not readable.
@@ -348,11 +356,68 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     err = guest_sys_openat(&g_sys, a0, path, static_cast<int>(a2), static_cast<mode_t>(a3), &ret);
     break;
   }
-  case kSysUnlink: case kSysChdir: case kSysAccess: {
+  case kSysUnlink: case kSysChdir: case kSysAccess: case kSysRmdir: {
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
-    const int r = nr == kSysUnlink ? unlink(path) : nr == kSysChdir ? chdir(path) : access(path, static_cast<int>(a1));
+    const int r = nr == kSysUnlink ? unlink(path) : nr == kSysChdir ? chdir(path) :
+                  nr == kSysRmdir ? rmdir(path) : access(path, static_cast<int>(a1));
     if (r != 0) err = errno;
+    break;
+  }
+  case kSysMkdir: {
+    char path[1024];
+    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (mkdir(path, static_cast<mode_t>(a1)) != 0) err = errno;
+    break;
+  }
+  case kSysRename: {
+    char from[1024], to[1024];
+    if ((err = guest_sys_path(&g_sys, a0, from, sizeof from)) ||
+        (err = guest_sys_path(&g_sys, a1, to, sizeof to))) break;
+    if (rename(from, to) != 0) err = errno;
+    break;
+  }
+  case kSysReadlink: {
+    char path[1024];
+    if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (!a2) {
+      n = readlink(path, nullptr, 0);
+    } else if (!guest_ok(a1, a2, GMEM_PROT_WRITE)) {
+      err = EFAULT;
+      break;
+    } else {
+      GuestMemAccess ma(a1, a2);
+      n = readlink(path, static_cast<char*>(guest_ptr(a1, a2)), static_cast<size_t>(a2));
+    }
+    if (n < 0) err = errno; else ret = static_cast<uint64_t>(n);
+    break;
+  }
+  case kSysUmask:
+    ret = static_cast<uint32_t>(umask(static_cast<mode_t>(a0)));
+    break;
+  case kSysFtruncate:
+    if ((fd = host_fd(fdarg(a0), 0)) < 0) {
+      err = EBADF;
+      break;
+    }
+    if (ftruncate(fd, static_cast<off_t>(a1)) != 0) err = errno;
+    break;
+  case kSysIssetugid:
+    ret = static_cast<uint64_t>(issetugid());
+    break;
+  case kSysGetentropy: {
+    if (a1 > 256) {
+      err = EINVAL; // live macOS 26 returns EINVAL for buflen > 256 (man 2 getentropy says EIO)
+      break;
+    }
+    if (!a1) break;
+    if (!guest_ok(a0, a1, GMEM_PROT_WRITE)) {
+      err = EFAULT;
+      break;
+    }
+    uint8_t buf[256];
+    if (getentropy(buf, static_cast<size_t>(a1)) != 0) err = errno;
+    else { GuestMemAccess ma(a0, a1); memcpy(guest_ptr(a0, a1), buf, static_cast<size_t>(a1)); }
     break;
   }
   case kSysKill:
@@ -422,8 +487,42 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   }
   case kSysIoctl: {
     const uint32_t cmd = static_cast<uint32_t>(a1);
+    if ((g_is32 && cmd == GS_TIOCGETA_64) || (!g_is32 && cmd == GS_TIOCGETA_32))
+      die("unsupported guest ioctl 0x%x at %s 0x%llx", cmd, g_is32 ? "eip" : "rip", (unsigned long long)pc);
     err = guest_sys_ioctl_check(&g_sys, a0, cmd, g_is32 ? "eip" : "rip", pc, &fd);
     if (err) break;
+    if (cmd == GS_TIOCGETA_32) {
+      struct termios t {};
+      if (ioctl(fd, TIOCGETA, &t) != 0) {
+        err = errno;
+        break;
+      }
+      uint8_t out[44] = {};
+      auto put32 = [&](size_t off, unsigned long v) {
+        const uint32_t v32 = static_cast<uint32_t>(v);
+        memcpy(out + off, &v32, 4);
+      };
+      put32(0, t.c_iflag);
+      put32(4, t.c_oflag);
+      put32(8, t.c_cflag);
+      put32(12, t.c_lflag);
+      memcpy(out + 16, t.c_cc, 20);
+      put32(36, t.c_ispeed);
+      put32(40, t.c_ospeed);
+      if (!guest_ok(a2, sizeof out, GMEM_PROT_WRITE)) err = EFAULT;
+      else { GuestMemAccess ma(a2, sizeof out); memcpy(guest_ptr(a2, sizeof out), out, sizeof out); }
+      break;
+    }
+    if (cmd == GS_TIOCGETA_64) {
+      struct termios t {};
+      if (ioctl(fd, TIOCGETA, &t) != 0) {
+        err = errno;
+        break;
+      }
+      if (!guest_ok(a2, sizeof t, GMEM_PROT_WRITE)) err = EFAULT;
+      else { GuestMemAccess ma(a2, sizeof t); memcpy(guest_ptr(a2, sizeof t), &t, sizeof t); }
+      break;
+    }
     const uint32_t len = (cmd >> 16) & 0x1fff;
     const bool in = cmd & 0x80000000u, out = cmd & 0x40000000u;
     uint8_t tmp[16] = {};
@@ -719,14 +818,18 @@ public:
     // stack words per call; a number outside this table is refused before any argument is read
     unsigned nwords;
     switch (nr) {
-    case kSysExit: case kSysClose: case kSysUnlink: case kSysChdir: case kSysDup: nwords = 1; break;
-    case kSysGetpid: case kSysGetuid: case kSysGeteuid: case kSysGetgid: case kSysGetegid: case kSysGetppid: case kSysPipe: nwords = 0; break;
+    case kSysExit: case kSysClose: case kSysUnlink: case kSysChdir: case kSysDup: case kSysUmask: case kSysRmdir: nwords = 1; break;
+    case kSysGetpid: case kSysGetuid: case kSysGeteuid: case kSysGetgid: case kSysGetegid: case kSysGetppid: case kSysPipe:
+    case kSysIssetugid:
+      nwords = 0;
+      break;
     case kSysMunmap: case kSysAccess: case kSysDup2: case kSysStat: case kSysFstat: case kSysLstat:
     case kSysGetrusage: case kSysUtimes: case kSysFutimes: case kSysGetrlimit:
+    case kSysRename: case kSysMkdir: case kSysGetentropy:
       nwords = 2;
       break;
     case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysKill: case kSysIoctl: case kSysFcntl: case kSysGettimeofday:
-    case kSysReadv: case kSysWritev:
+    case kSysReadv: case kSysWritev: case kSysReadlink: case kSysFtruncate:
       nwords = 3;
       break;
     case kSysLseek: case kSysOpenat: case kSysGetdirentries64: nwords = 4; break;
@@ -745,6 +848,8 @@ public:
       if (nr == kSysLseek) { // fd, offset (two words), whence
         a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;
         a[2] = w[3];
+      } else if (nr == kSysFtruncate) { // fd, length (two words)
+        a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;
       } else if (nr == kSysPread || nr == kSysPwrite) { // fd, buf, nbyte, offset (two words)
         a[3] = static_cast<uint64_t>(w[3]) | static_cast<uint64_t>(w[4]) << 32;
       } else if (nr == kSysMmap) { // addr, len, prot, flags, fd, offset (two words)
@@ -1038,9 +1143,81 @@ void build_start(const char* exe, int argc, char** argv) {
   }
 }
 
+// Collect rebased S_MOD_INIT_FUNC_POINTERS entries from a mapped i386 Mach-O image.
+void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out) {
+  const macho_seg* hdr_seg = nullptr;
+  for (int i = 0; i < img.nsegs; ++i) {
+    if (img.segs[i].mapped && img.segs[i].fileoff == 0 && img.segs[i].filesize >= 28) {
+      hdr_seg = &img.segs[i];
+      break;
+    }
+  }
+  if (!hdr_seg) return;
+  uint32_t hdr_top[7] = {};
+  if (hdr_seg->vmsize < sizeof hdr_top || !guest_ok(hdr_seg->vmaddr, sizeof hdr_top, GMEM_PROT_READ))
+    die("Mach-O header segment not readable");
+  {
+    GuestMemAccess ma(hdr_seg->vmaddr, sizeof hdr_top);
+    memcpy(hdr_top, guest_ptr(hdr_seg->vmaddr, sizeof hdr_top), sizeof hdr_top);
+  }
+  if (hdr_top[0] != 0xfeedfaceu) return;
+  const uint32_t ncmds = hdr_top[4], sizeofcmds = hdr_top[5];
+  if (sizeofcmds > hdr_seg->filesize - sizeof hdr_top || sizeofcmds > hdr_seg->vmsize - sizeof hdr_top)
+    die("Mach-O load commands exceed header segment");
+  std::vector<uint8_t> cmds(sizeofcmds);
+  if (sizeofcmds) {
+    if (!guest_ok(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds, GMEM_PROT_READ))
+      die("Mach-O load commands not readable");
+    GuestMemAccess ma(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds);
+    memcpy(cmds.data(), guest_ptr(hdr_seg->vmaddr + sizeof hdr_top, sizeofcmds), sizeofcmds);
+  }
+  uint32_t off = 0;
+  for (uint32_t i = 0; i < ncmds; ++i) {
+    if (off + 8 > sizeofcmds) die("truncated Mach-O load command");
+    uint32_t cmd = 0, cmdsize = 0;
+    memcpy(&cmd, cmds.data() + off, 4);
+    memcpy(&cmdsize, cmds.data() + off + 4, 4);
+    if (cmdsize < 8 || cmdsize > sizeofcmds - off) die("bad Mach-O cmdsize");
+    if (cmd == 1 && cmdsize >= 56) { // LC_SEGMENT
+      uint32_t nsects = 0;
+      memcpy(&nsects, cmds.data() + off + 48, 4);
+      if (nsects > (cmdsize - 56) / 68) die("bad LC_SEGMENT nsects");
+      for (uint32_t k = 0; k < nsects; ++k) {
+        const uint8_t* sect = cmds.data() + off + 56 + k * 68;
+        uint32_t saddr = 0, ssize = 0, sflags = 0;
+        memcpy(&saddr, sect + 32, 4);
+        memcpy(&ssize, sect + 36, 4);
+        memcpy(&sflags, sect + 56, 4);
+        if ((sflags & 0xffu) != 0x9u) continue; // S_MOD_INIT_FUNC_POINTERS
+        if ((ssize & 3u) != 0) die("__mod_init_func size not 4-byte aligned");
+        const uint64_t base_addr = static_cast<uint64_t>(saddr) + img.slide;
+        for (uint64_t pos = 0; pos < ssize; pos += 4) {
+          const uint64_t slot = base_addr + pos;
+          if (!guest_ok(slot, 4, GMEM_PROT_READ)) die("__mod_init_func slot not readable");
+          uint32_t fn = 0;
+          { GuestMemAccess ma(slot, 4); memcpy(&fn, guest_ptr(slot, 4), 4); }
+          bool exec_ok = false;
+          for (int si = 0; si < img.nsegs; ++si) {
+            const auto& s = img.segs[si];
+            if (s.mapped && (s.prot & 4) && fn >= s.vmaddr && fn < s.vmaddr + s.vmsize) {
+              exec_ok = true;
+              break;
+            }
+          }
+          if (!exec_ok) die("__mod_init_func entry 0x%x not inside an executable segment", fn);
+          out.push_back(fn);
+        }
+      }
+    }
+    off += cmdsize;
+  }
+}
+
 // Return address for main: exit(eax). x86_64: mov edi,eax; mov eax,0x2000001; syscall; ud2.
 // i386: push eax; push eax (the dummy return slot); mov eax,1; int 0x80; ud2 (public encodings).
-void map_glue() {
+// When an i386 Mach-O has __mod_init_func entries, offset 0x100 holds a cdecl init trampoline that calls each
+// constructor with (argc, argv, envp, apple) and then jumps to img_entry with g_start.sp restored.
+void map_glue(uint64_t img_entry) {
   static const uint8_t code64[] = {0x89, 0xc7, 0xb8, 0x01, 0x00, 0x00, 0x02, 0x0f, 0x05, 0x0f, 0x0b};
   static const uint8_t code32[] = {0x50, 0x50, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x0f, 0x0b};
   static_assert(sizeof code32 == sizeof code64, "both glues are copied with one length");
@@ -1048,6 +1225,44 @@ void map_glue() {
   long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
   if (r < 0) die("map start glue failed (%ld)", r);
   memcpy(g_win + glue, g_is32 ? code32 : code64, sizeof code64);
+  if (g_is32 && !g_init_fns32.empty()) {
+    constexpr uint64_t kTrampOff = 0x100;
+    std::vector<uint8_t> tramp;
+    auto push_imm32 = [&](uint32_t v) {
+      tramp.push_back(0x68);
+      const size_t at = tramp.size();
+      tramp.resize(at + 4);
+      memcpy(tramp.data() + at, &v, 4);
+    };
+    for (uint32_t fn : g_init_fns32) {
+      push_imm32(static_cast<uint32_t>(g_start.apple));
+      push_imm32(static_cast<uint32_t>(g_start.envp));
+      push_imm32(static_cast<uint32_t>(g_start.argv));
+      push_imm32(static_cast<uint32_t>(g_start.argc));
+      tramp.push_back(0xb8); // mov eax, fn
+      const size_t at = tramp.size();
+      tramp.resize(at + 4);
+      memcpy(tramp.data() + at, &fn, 4);
+      tramp.push_back(0xff); // call eax
+      tramp.push_back(0xd0);
+      tramp.push_back(0x83); // add esp, 16
+      tramp.push_back(0xc4);
+      tramp.push_back(0x10);
+    }
+    tramp.push_back(0x83); // add esp, 12 -> restores g_start.sp
+    tramp.push_back(0xc4);
+    tramp.push_back(0x0c);
+    tramp.push_back(0xe9); // jmp img_entry
+    const uint64_t next_eip = glue + kTrampOff + tramp.size() + 4;
+    const int32_t rel = static_cast<int32_t>(static_cast<uint32_t>(img_entry) - static_cast<uint32_t>(next_eip));
+    const size_t at = tramp.size();
+    tramp.resize(at + 4);
+    memcpy(tramp.data() + at, &rel, 4);
+    if (kTrampOff + tramp.size() > GMEM_PAGE) die("too many __mod_init_func entries (%zu)", g_init_fns32.size());
+    memcpy(g_win + glue + kTrampOff, tramp.data(), tramp.size());
+    g_init_entry32 = glue + kTrampOff;
+    g_init_sp32 = g_start.sp - 12;
+  }
   if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ) < 0) die("protect start glue failed");
 }
 
@@ -1090,14 +1305,18 @@ uint64_t load_macho(const char* path) {
   }
   binder_link(&img, lib_ptrs, img.ndeps);
   report_span("exe", img);
+  if (g_is32) {
+    for (int i = 0; i < img.ndeps; ++i) collect_mod_init_funcs32(libs[i], g_init_fns32);
+    collect_mod_init_funcs32(img, g_init_fns32);
+  }
   const uint64_t lo = g_is32 ? kStack32Lo : kStack64Lo, hi = g_is32 ? kStack32Hi : kStack64Hi;
   r = gmem_map(base + lo, hi - lo, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
   if (r < 0) die("map stack failed (%ld)", r);
-  map_glue();
   build_start(path, g_gargc, g_gargv);
+  map_glue(img.entry);
   if (gmem_set_strict(1) < 0) die("gmem_set_strict failed");
   fprintf(stderr, "fex_host: window 0x%llx\n", (unsigned long long)base);
-  return img.entry;
+  return (g_is32 && g_init_entry32) ? g_init_entry32 : img.entry;
 }
 
 } // namespace
@@ -1148,7 +1367,7 @@ int main(int argc, char** argv) {
   uint64_t entry = kGuestLoad, sp = kStackHi - 0x1000;
   if (macho) {
     entry = load_macho(image);
-    sp = g_start.sp;
+    sp = (g_is32 && g_init_sp32) ? g_init_sp32 : g_start.sp;
   } else {
     // Reserve 2 * kWindowAlign extra so PROT_NONE guards surround both ends (>= guard_below below, >= 4 GiB - guard_below above).
     uint64_t guard_below = kGuardBelow;

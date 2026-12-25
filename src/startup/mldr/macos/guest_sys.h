@@ -29,6 +29,8 @@ enum {
 	GS_FIOCLEX = 0x20006601u,
 	GS_FIONCLEX = 0x20006602u,
 	GS_TIOCGWINSZ = 0x40087468u,
+	GS_TIOCGETA_32 = 0x402c7413u,
+	GS_TIOCGETA_64 = 0x40487413u,
 };
 
 bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len);

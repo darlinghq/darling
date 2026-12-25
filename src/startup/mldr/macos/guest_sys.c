@@ -193,7 +193,8 @@ int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t 
 	uint64_t a = (uint32_t)fd_arg;
 	int fd = guest_sys_host_fd(gs, a, cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7);
 	if (fd < 0 || (cmd == GS_FIONBIO && guest_sys_shares_stdio(gs, a))) return EBADF;
-	if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX && cmd != GS_TIOCGWINSZ) {
+	if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX &&
+	    cmd != GS_TIOCGWINSZ && cmd != GS_TIOCGETA_32 && cmd != GS_TIOCGETA_64) {
 		gs->die_fn("unsupported guest ioctl 0x%x at %s 0x%llx", cmd, pc_name, (unsigned long long)pc);
 		abort();
 	}
