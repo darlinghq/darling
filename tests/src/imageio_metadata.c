@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation -framework ImageIO
 // Clean-room unit test for CGImageMetadata dictionary-backed entry points.
 // Build: clang -framework CoreFoundation -framework ImageIO tests/src/imageio_metadata.c -o /tmp/imageio_metadata
 #include <CoreFoundation/CoreFoundation.h>
