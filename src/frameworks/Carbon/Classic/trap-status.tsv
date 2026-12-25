@@ -67,6 +67,8 @@ GetDiskFragment	classic	selector 2 (classic_cfm.c)
 GetMemFragment	classic	selector 3
 CountSymbols	classic	selector 6
 GetIndSymbol	classic	selector 7
+NewRoutineDescriptor	classic	_MixedModeDispatch, selector 0 in D0.W: a 68k or PowerPC descriptor (classic_run.c serve_mm_dispatch, GUESS C161)
+DisposeRoutineDescriptor	classic	selector 1: frees nothing (GUESS U2)
 # The M1 set (plan task G2). Gaps: Create and Open (MFS parameter blocks) have no Darling function, so PBCreateSync and
 # PBOpenSync stay todo, and the Async variants wait for the completion machinery (F1). The Memory Manager traps that
 # allocate, resize, report or move zones are served by the classic layer over the SIZE partition (classic_mem.h, task M3s).
@@ -1422,7 +1424,7 @@ CountADBs	darling		fn=classic_CountADBs ptrs=none
 GetIndADB	darling		fn=classic_GetIndADB ptrs=none
 GetADBInfo	darling		fn=classic_GetADBInfo ptrs=none
 SetADBInfo	darling		fn=classic_SetADBInfo ptrs=none
-modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4)
+modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4); a PowerPC record is called natively (GUESS C160)
 PBHOpenDenySync	darling		fn=classic_PBHOpenDenySync ptrs=ioNamePtr,ioBuffer
 PBExchangeFilesSync	darling		fn=classic_PBExchangeFilesSync ptrs=ioNamePtr
 PBHCopyFileSync	darling		fn=classic_PBHCopyFileSync ptrs=ioNamePtr
