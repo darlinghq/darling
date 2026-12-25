@@ -44,6 +44,7 @@ add_framework(UIKitCore
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
         src/UIKitPrivateNames.m
+        src/UIKitPrivateClasses.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
         src/UITransitionCoordinator.m
@@ -233,6 +234,7 @@ add_framework(UIKitCore
         UIKitMacHelper
         CoreUI
         AppKit
+        BaseBoard
         CoreAutoLayout
         QuartzCore
         CoreText
@@ -248,6 +250,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/private-frameworks/BaseBoard/include
     ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)
