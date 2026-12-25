@@ -182,7 +182,7 @@ static void testBusses(AudioComponentDescription d)
 	old.enabled = NO;
 	a.enabled = NO;
 	b.enabled = NO;
-	CHECK(watcher->changes == 2);
+	CHECK(watcher->changes == 2 && old.ownerAudioUnit == nil);
 	NSUInteger seen = 0;
 	for (AUAudioUnitBus *bus in busses)
 		CHECK(bus.index == seen++ && bus.ownerAudioUnit == unit);
@@ -418,6 +418,27 @@ static void testPlaceholders(void)
 	CHECK(none == nil && error.code == -3000);
 }
 
+// A host may keep a bus or an array longer than the unit.
+static void testKeptBus(void)
+{
+	AudioComponentDescription d = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
+	AUAudioUnitBusArray *busses = nil;
+	AUAudioUnitBus *bus = nil;
+
+	@autoreleasepool {
+		AUAudioUnit *unit = [[AUAudioUnit alloc] initWithComponentDescription:d options:0 error:NULL];
+		busses = [unit.inputBusses retain];
+		bus = [busses[0] retain];
+		CHECK(bus.ownerAudioUnit == unit);
+		[unit release];
+	}
+	CHECK(busses.ownerAudioUnit == nil && bus.ownerAudioUnit == nil);
+	AVAudioFormat *format = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:22050 channels:2] autorelease];
+	CHECK([bus setFormat:format error:NULL] && bus.format.sampleRate == 22050);
+	[busses release];
+	[bus release];
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -438,6 +459,7 @@ int main(void)
 		testVersion2(pull);
 		testRefusedFormat();
 		testPlaceholders();
+		testKeptBus();
 	}
 	printf("%s\n", failures ? "FAILED" : "ALL PASSED");
 	return failures != 0;

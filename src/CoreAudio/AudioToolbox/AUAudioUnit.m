@@ -19,6 +19,7 @@
 
 #import "AUAudioUnitInternal.h"
 #import "AudioComponentPlaceholder.h"
+#import <objc/objc-internal.h>
 #import <stdatomic.h>
 #import <stddef.h>
 #import <string.h>
@@ -618,12 +619,17 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 @end
 
 @interface AUAudioUnitBus ()
-- (void)attachToOwner:(AUAudioUnit *)owner type:(AUAudioUnitBusType)type index:(NSUInteger)index;
+- (void)attachToArray:(AUAudioUnitBusArray *)array owner:(AUAudioUnit *)owner type:(AUAudioUnitBusType)type index:(NSUInteger)index;
+// Clears the owner, unless another array has taken the bus since.
+- (void)detachFromArray:(AUAudioUnitBusArray *)array;
 @end
 
 @implementation AUAudioUnitBus {
 	AVAudioFormat *_format;
 	BOOL _shouldAllocateBuffer;
+	// Zeroing weak: a host may keep the bus longer than the unit.
+	id _weakOwner;
+	AUAudioUnitBusArray *_array; // only compared
 }
 
 - (instancetype)initWithFormat:(AVAudioFormat *)format error:(NSError **)outError
@@ -642,7 +648,13 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	[_name release];
 	[_supportedChannelCounts release];
 	[_supportedChannelLayoutTags release];
+	objc_destroyWeak(&_weakOwner);
 	[super dealloc];
+}
+
+- (AUAudioUnit *)ownerAudioUnit
+{
+	return objc_loadWeak(&_weakOwner);
 }
 
 - (BOOL)shouldAllocateBuffer
@@ -663,13 +675,14 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 - (OSStatus)statusOfFormat:(AVAudioFormat *)format
 {
 	// The documentation says a format cannot change while render resources are allocated.
-	if (_ownerAudioUnit.renderResourcesAllocated)
+	AUAudioUnit *owner = self.ownerAudioUnit;
+	if (owner.renderResourcesAllocated)
 		return kAudioUnitErr_Initialized;
 	// GUESS: a maximumChannelCount of 0 sets no limit, and layout tags are not checked.
 	AUAudioChannelCount channels = [(id) format channelCount];
 	BOOL unsupported = format && ((_maximumChannelCount && channels > _maximumChannelCount)
 		|| (_supportedChannelCounts.count && ![_supportedChannelCounts containsObject: @(channels)]));
-	if (unsupported || (_ownerAudioUnit && ![_ownerAudioUnit shouldChangeToFormat: format forBus: self]))
+	if (unsupported || (owner && ![owner shouldChangeToFormat: format forBus: self]))
 		return kAudioUnitErr_FormatNotSupported;
 	return noErr;
 }
@@ -695,11 +708,20 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	[self didChangeValueForKey: @"format"];
 }
 
-- (void)attachToOwner:(AUAudioUnit *)owner type:(AUAudioUnitBusType)type index:(NSUInteger)index
+- (void)attachToArray:(AUAudioUnitBusArray *)array owner:(AUAudioUnit *)owner type:(AUAudioUnitBusType)type index:(NSUInteger)index
 {
-	_ownerAudioUnit = owner;
+	objc_storeWeakOrNil(&_weakOwner, owner);
+	_array = array;
 	_busType = type;
 	_index = index;
+}
+
+- (void)detachFromArray:(AUAudioUnitBusArray *)array
+{
+	if (_array != array)
+		return;
+	objc_storeWeakOrNil(&_weakOwner, nil);
+	_array = nil;
 }
 
 @end
@@ -725,13 +747,14 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 @implementation AUAudioUnitBusArray {
 	NSMutableArray<AUAudioUnitBus *> *_busses;
 	NSMutableArray<AUAudioUnitBusObservation *> *_observations;
+	id _weakOwner; // zeroing weak, as in the bus
 }
 
 - (instancetype)initWithAudioUnit:(AUAudioUnit *)owner busType:(AUAudioUnitBusType)busType busses:(NSArray<AUAudioUnitBus *> *)busArray
 {
 	if (!(self = [super init]))
 		return nil;
-	_ownerAudioUnit = owner;
+	objc_storeWeakOrNil(&_weakOwner, owner);
 	_busType = busType;
 	_observations = [NSMutableArray new];
 	[self replaceBusses: busArray];
@@ -749,9 +772,17 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 		for (AUAudioUnitBus *bus in _busses)
 			[bus removeObserver: o.observer forKeyPath: o.keyPath context: o.context];
 	}
+	for (AUAudioUnitBus *bus in _busses)
+		[bus detachFromArray: self];
 	[_observations release];
 	[_busses release];
+	objc_destroyWeak(&_weakOwner);
 	[super dealloc];
+}
+
+- (AUAudioUnit *)ownerAudioUnit
+{
+	return objc_loadWeak(&_weakOwner);
 }
 
 - (NSUInteger)count
@@ -781,7 +812,7 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	OSStatus status = noErr;
 	if (!self.countChangeable)
 		status = kAudioUnitErr_PropertyNotWritable;
-	else if (_ownerAudioUnit.renderResourcesAllocated)
+	else if (self.ownerAudioUnit.renderResourcesAllocated)
 		status = kAudioUnitErr_Initialized;
 	if (status != noErr) {
 		if (outError)
@@ -813,10 +844,13 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 		for (AUAudioUnitBus *bus in replacement)
 			[bus addObserver: o.observer forKeyPath: o.keyPath options: o.options context: o.context];
 	}
+	for (AUAudioUnitBus *bus in _busses)
+		[bus detachFromArray: self];
 	[_busses release];
 	_busses = replacement;
+	AUAudioUnit *owner = self.ownerAudioUnit;
 	[_busses enumerateObjectsUsingBlock: ^(AUAudioUnitBus *bus, NSUInteger index, BOOL *stop) {
-		[bus attachToOwner: _ownerAudioUnit type: _busType index: index];
+		[bus attachToArray: self owner: owner type: _busType index: index];
 	}];
 	[self didChangeValueForKey: @"count"];
 }
