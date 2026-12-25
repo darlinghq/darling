@@ -20,8 +20,11 @@
    the depth of the main screen that the launcher chose (classic_screen_choose; 1 when it is not above 0). */
 void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth);
 
-/* InitGraf also sets the main screen to the bound depth (GUESS S1 in GUESS.tsv), and qd.screenBits and the screen's low-memory
-   globals describe it. */
+/* Sets the main screen to the bound depth (GUESS S1 in GUESS.tsv) and the screen's low-memory globals for it. The launch calls it before
+   the application runs: a program finds the screen at the depth that the user chose, before InitGraf too. */
+void classic_init_screen(void);
+
+/* InitGraf leaves the depth of the main screen as it is; qd.screenBits and the screen's low-memory globals describe the screen. */
 void classic_InitGraf(void *the_port_address);
 void classic_InitFonts(void);
 /* SetDepth; the low-memory globals ScrnBase and ScreenRow follow the main device's pixel map */
