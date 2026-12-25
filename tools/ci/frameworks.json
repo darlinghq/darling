@@ -291,6 +291,7 @@
   "pfw-NetworkStatistics": {"dirs": ["src/private-frameworks/NetworkStatistics"], "deps": []},
   "pfw-NewDeviceOutreachMacUI": {"dirs": ["src/private-frameworks/NewDeviceOutreachMacUI"], "deps": []},
   "pfw-NewsAnalyticsUpload": {"dirs": ["src/private-frameworks/NewsAnalyticsUpload"], "deps": []},
+  "pfw-OAuth": {"dirs": ["src/private-frameworks/OAuth"], "deps": []},
   "pfw-OSD": {"dirs": ["src/private-frameworks/OSD"], "deps": []},
   "pfw-OnBoardingKit": {"dirs": ["src/private-frameworks/OnBoardingKit"], "deps": []},
   "pfw-PackageKit": {"dirs": ["src/private-frameworks/PackageKit"], "deps": ["libarchive", "liblzma", "xar"]},

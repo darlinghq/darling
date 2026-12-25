@@ -182,6 +182,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-NewDeviceOutreachMacUI NewDeviceOutreachMacUI)
 	darling_add_unit(pfw-NewsAnalyticsUpload NewsAnalyticsUpload)
 	darling_add_unit(pfw-NLP NLP)
+	darling_add_unit(pfw-OAuth OAuth)
 	darling_add_unit(pfw-PerformanceAnalysis PerformanceAnalysis)
 	darling_add_unit(pfw-RTTUtilities RTTUtilities)
 
