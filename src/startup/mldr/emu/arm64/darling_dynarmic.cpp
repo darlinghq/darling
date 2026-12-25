@@ -339,7 +339,48 @@ struct persistent_cache {
 			++last;
 		return {first, last};
 	}
+
+	// Takes [address, address + size) out of the records in [first, last) that cut says to cut: what is left of
+	// each on either side stays, as a record of the same file. Something else mapped over part of an image (or its
+	// code changed there) leaves the rest of the image as it was: an image is not given up for a remapped page.
+	template<typename Cut>
+	void cut_out(std::vector<record>::iterator first, std::vector<record>::iterator last, uint64_t address,
+		uint64_t size, Cut cut)
+	{
+		std::vector<record> kept;
+		for (auto it = first; it != last; ++it) {
+			if (!cut(*it)) {
+				kept.push_back(*it);
+				continue;
+			}
+			const uint64_t start = it->image.address, end = start + it->image.size;
+			if (start < address) {
+				record left = *it;
+				left.image.size = address - start;
+				kept.push_back(left);
+			}
+			if (end > address + size) {
+				record right = *it;
+				right.image.address = address + size;
+				right.image.size = end - (address + size);
+				right.image.file_offset += address + size - start;
+				kept.push_back(right);
+			}
+		}
+		const auto position = images.erase(first, last);
+		images.insert(position, kept.begin(), kept.end());
+	}
 };
+
+// part is a piece of whole: the same file, mapped at the place whole puts that part of the file.
+bool piece_of(const darling_emu_arm64_image& part, const darling_emu_arm64_image& whole)
+{
+	return std::memcmp(part.uuid, whole.uuid, sizeof(part.uuid)) == 0 && part.cputype == whole.cputype &&
+		part.cpusubtype == whole.cpusubtype && part.inode == whole.inode && part.file_size == whole.file_size &&
+		part.mtime_sec == whole.mtime_sec && part.mtime_nsec == whole.mtime_nsec &&
+		part.address >= whole.address && part.address + part.size <= whole.address + whole.size &&
+		part.file_offset >= whole.file_offset && part.file_offset - whole.file_offset == part.address - whole.address;
+}
 
 void save_cache(darling_emu_arm64_process& process);
 
@@ -573,9 +614,13 @@ void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t
 		// that brings back the code they were made from (dyld reserves an image's range before it maps the file).
 		auto& cache = *process.cache;
 		std::lock_guard lock(cache.mutex);
-		const auto [first, last] = everything ? std::pair{cache.images.begin(), cache.images.end()}
-			: cache.overlapping(address, size);
-		cache.images.erase(std::remove_if(first, last, [](const auto& r) { return !r.pending; }), last);
+		if (everything) {
+			cache.images.erase(std::remove_if(cache.images.begin(), cache.images.end(),
+				[](const auto& r) { return !r.pending; }), cache.images.end());
+		} else {
+			const auto [first, last] = cache.overlapping(address, size);
+			cache.cut_out(first, last, address, size, [](const auto& r) { return !r.pending; });
+		}
 	}
 	if (process.code) {
 		// The blocks are unlinked at once. A CPU inside one finishes it; the code stays until the cache is reset,
@@ -1118,12 +1163,34 @@ void darling_emu_arm64_map_image(darling_emu_arm64_process* process, const darli
 		}
 		return;
 	}
-	// Other code takes the place of these images: the file's translations of them are dropped.
-	for (auto it = first; it != last; ++it) {
-		if (it->pending)
-			A64::Jit::DiscardCachedRange(*process->code, it->image.address, it->image.address + it->image.size);
+	if (first != last && std::all_of(first, last, [&](const auto& r) { return piece_of(r.image, *image); })) {
+		// The whole file again where parts of it were saved (another part had been mapped over or changed when
+		// the file was written): the parts' translations are used, and the image is one record again.
+		for (auto it = first; it != last; ++it) {
+			if (it->pending)
+				cache.activated += A64::Jit::ActivateCachedRange(*process->code, it->image.address,
+					it->image.address + it->image.size);
+		}
+		uint64_t covered = image->address;
+		for (auto it = first; it != last; covered = it->image.address + it->image.size, ++it) {
+			if (it->image.address > covered)
+				A64::Jit::InvalidateCacheRange(*process->code, covered, it->image.address - covered);
+		}
+		if (covered < image->address + image->size)
+			A64::Jit::InvalidateCacheRange(*process->code, covered, image->address + image->size - covered);
+		const auto position = cache.images.erase(first, last);
+		cache.images.insert(position, {*image, false});
+		return;
 	}
-	cache.images.erase(first, last);
+	// Other code takes the place of these images there: the file's translations of that part are dropped.
+	for (auto it = first; it != last; ++it) {
+		if (it->pending) {
+			const uint64_t lo = std::max(it->image.address, image->address);
+			const uint64_t hi = std::min(it->image.address + it->image.size, image->address + image->size);
+			A64::Jit::DiscardCachedRange(*process->code, lo, hi);
+		}
+	}
+	cache.cut_out(first, last, image->address, image->size, [](const auto&) { return true; });
 	static const uint8_t no_uuid[16] = {};
 	if (std::memcmp(image->uuid, no_uuid, sizeof(no_uuid)) != 0) {
 		// The same part of the same file elsewhere (it moved since the file was saved): what was translated

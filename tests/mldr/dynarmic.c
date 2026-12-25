@@ -1320,6 +1320,61 @@ static void copy_file(const char* from, const char* to, long truncate_to, long f
 	free(data);
 }
 
+// Part of a mapped image is mapped over (as mach_vm_remap does with a range of a library's code) or invalidated:
+// the rest of the image keeps its translations, they are saved, and they are used again when the whole file is
+// mapped in a later process.
+static void test_persistent_cache_partial_remap(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-cache-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {2, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 43, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	// The blocks are in the first page; the second half of the image is replaced by other memory.
+	const uint64_t tail = CACHE_CODE_SIZE / 2;
+	struct cache_process p = cache_start(directory, &image, &image);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	darling_emu_arm64_invalidate(p.process, image.address + tail, CACHE_CODE_SIZE - tail);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved > 0);
+	cache_stop(&p);
+
+	// Another file mapped over the tail keeps the head too.
+	struct darling_emu_arm64_image over = image;
+	over.address += tail;
+	over.size = CACHE_CODE_SIZE - tail;
+	over.inode = 44;
+	over.uuid[0] = 3;
+	p = cache_start(directory, &image, &image);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	darling_emu_arm64_map_image(p.process, &over);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	cache_stop(&p);
+
+	// The whole file mapped again: the saved part's translations run.
+	p = cache_start(directory, &image, &image);
+	CHECK(p.loaded >= CACHE_BLOCKS);
+	CHECK(cache_stats(&p).activated >= CACHE_BLOCKS);
+	CHECK(cache_run(&p) == CACHE_BLOCKS);
+	CHECK(cache_stats(&p).translated == 0);
+	cache_stop(&p);
+
+	char file[PATH_MAX];
+	bool temporary;
+	while (cache_files(directory, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
 static void test_persistent_cache(void)
 {
 	// A process whose CPUs have their own translation caches keeps no persistent one.
@@ -2064,6 +2119,7 @@ int main(void)
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
 	test_persistent_cache();
+	test_persistent_cache_partial_remap();
 	test_interpreter();
 	return 0;
 }
