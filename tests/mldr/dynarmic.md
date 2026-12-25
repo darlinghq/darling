@@ -141,6 +141,15 @@ behind them. Prints `PASS` and exits 0; exits 1 if a lazy pointer was not bound
 at launch, 2 if the program has no lazy pointers (it was linked with chained
 fixups), 3 if a call gave a wrong result.
 
+`dyld-system-library-slots.c` is built like `dynarmic-hwcaps-guest.c`. It
+runs itself twice: one child loads CoreFoundation and then libobjc, the other
+Foundation, so that the libraries are loaded in a different order. Each child
+prints where libobjc, libsystem_kernel, libsystem_c, libsystem_pthread and
+CoreFoundation are; the parent checks that both saw them at the same
+addresses, as dyld gives each system library a slot from its install name
+(ahead-of-time translations are made for those addresses). Prints `PASS` and
+exits 0, 1 if an address differs, 2 if a child failed.
+
 Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
@@ -353,3 +362,44 @@ functions, runs it again in a forked child, and rewrites a function in its own
 `__TEXT` (made writable, written, flushed) which must then run as rewritten.
 It prints `PASS` and exits 0 in its first run and in later runs, which use
 the saved translations.
+
+## Ahead-of-time translations
+
+Darling's own arm64 libraries are translated when Darling is installed, the
+way Rosetta translates the system libraries once instead of in every program.
+The installation's last step runs `darling-aot` (in `libexec/darling/lib`),
+which writes one file per library into the root under
+`/private/var/db/darling-aot/<backend build>`; files of other backend builds
+are removed. Without arguments it translates dyld and the libraries Cocoa,
+Swift, WebKit and other common frameworks load, directly or not (`-a`: every
+arm64 library with a system install name); it can be run by hand with
+library paths relative to the root. Configure with
+`-DDARLING_ARM64_AOT_INSTALL=OFF` to skip the step.
+
+`darling-aot` runs nothing. It takes each library's entry points from the
+function starts the linker recorded, its export trie, its defined symbols and
+its stubs, and translates every block they lead to through direct branches
+and calls. dyld gives each system library the same address in every process
+(a slot from its install name) and dyld itself goes to the same address too,
+so translations are made for the address the code will have. Each library's
+translations lie at their own offset in an area reserved below the shared
+translation cache, the same distance from the cache in every process, and
+hold no absolute host address; a process maps a library's file there when
+dyld maps that library, reads only the pages it runs, and shares them with
+other processes until it links one. A block is registered the first time it
+is looked up.
+
+A file is used only for a mapping of the same library file (Mach-O UUID, CPU
+type, size and modification time, to the second) from the same offset at the address it was
+made for, by the same backend build, configuration and CPU, and only if root
+or the user owns it and nobody else may write it. Code changed after it is
+mapped is translated again. Set `DARLING_ARM64_AOT=0` in a program's
+environment to translate everything as it runs. With the persistent cache on
+as well, a program's file keeps what the libraries' files do not have.
+
+The `mldr_dynarmic` CTest translates code ahead of time and runs it in later
+processes without translating, with two libraries side by side; it checks
+that another file, a changed file, another offset, an unmapped library, a
+damaged, truncated or world-writable file and a library made for a place
+another one holds are not used, that a copy of the file (another inode) is,
+and that code rewritten after it was mapped runs as rewritten.
