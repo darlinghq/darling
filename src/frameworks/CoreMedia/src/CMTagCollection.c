@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// A collection is a set, which may hold invalid tags. It is kept sorted, so equal collections have equal arrays.
+// A collection is a set, which may hold invalid tags. Its members differ by CMTagCompare and are kept in that order.
 
 #include <CoreMedia/CoreMedia.h>
 #include "CMClass.h"
@@ -70,30 +70,14 @@ CM_CLASS(CMTagCollection_, "CMTagCollection", .finalize = tagCollectionFinalize,
 
 CFTypeID CMTagCollectionGetTypeID(void) { return CMTagCollection_GetTypeID(); }
 
-// A signed key with the IEEE 754 total order: unlike <, it places -0, +0 and every NaN.
-static int64_t floatKey(uint64_t bits)
-{
-	int64_t key = (int64_t)bits;
-	return key ^ (int64_t)((uint64_t)(key >> 63) >> 1);
-}
-
-// The order of the array: that of CMTagCompare, made total for the floating point values it calls equal.
-static CFComparisonResult orderTags(CMTag a, CMTag b)
-{
-	CFComparisonResult order = CMTagCompare(a, b);
-	if (order != kCFCompareEqualTo || a.value == b.value)
-		return order;
-	return floatKey(a.value) < floatKey(b.value) ? kCFCompareLessThan : kCFCompareGreaterThan;
-}
-
-// The index of the tag, or of the place where it belongs.
+// The index of the first tag that does not sort before the given one; found if CMTagCompare calls them equal.
 static CMItemCount findTag(const Collection *collection, CMTag tag, Boolean *found)
 {
 	CMItemCount low = 0, high = collection->count;
 	*found = false;
 	while (low < high) {
 		CMItemCount middle = low + (high - low) / 2;
-		CFComparisonResult order = orderTags(collection->tags[middle], tag);
+		CFComparisonResult order = CMTagCompare(collection->tags[middle], tag);
 		if (order == kCFCompareEqualTo) {
 			*found = true;
 			return middle;
@@ -106,30 +90,111 @@ static CMItemCount findTag(const Collection *collection, CMTag tag, Boolean *fou
 	return low;
 }
 
+// Makes room for one more tag.
+static OSStatus reserveTag(Collection *collection)
+{
+	if (collection->count < collection->space)
+		return noErr;
+	CMItemCount space = collection->space != 0 ? collection->space * 2 : 4;
+	if (space > LONG_MAX / (CMItemCount)sizeof(CMTag))
+		return kCMTagCollectionError_AllocationFailed;
+	CMTag *tags = CFAllocatorAllocate(CFGetAllocator(collection), space * sizeof(CMTag), 0);
+	if (tags == NULL)
+		return kCMTagCollectionError_AllocationFailed;
+	if (collection->tags != NULL) {
+		memcpy(tags, collection->tags, collection->count * sizeof(CMTag));
+		CFAllocatorDeallocate(CFGetAllocator(collection), collection->tags);
+	}
+	collection->tags = tags;
+	collection->space = space;
+	return noErr;
+}
+
+// Adds at the end; sortTags must follow.
+static OSStatus appendTag(Collection *collection, CMTag tag)
+{
+	OSStatus status = reserveTag(collection);
+	if (status == noErr)
+		collection->tags[collection->count++] = tag;
+	return status;
+}
+
+static Boolean isSorted(const CMTag *tags, CMItemCount count)
+{
+	for (CMItemCount i = 1; i < count; i++)
+		if (CMTagCompare(tags[i - 1], tags[i]) != kCFCompareLessThan)
+			return false;
+	return true;
+}
+
+// A stable merge sort. It stays within the arrays whatever the comparisons say.
+static void mergeSort(CMTag *tags, CMTag *spare, CMItemCount count)
+{
+	CMTag *from = tags, *to = spare;
+	for (CMItemCount width = 1; width < count; width *= 2) {
+		for (CMItemCount low = 0; low < count; low += 2 * width) {
+			CMItemCount middle = low + width < count ? low + width : count;
+			CMItemCount high = middle + width < count ? middle + width : count;
+			for (CMItemCount i = low, a = low, b = middle; i < high; i++)
+				to[i] = b >= high || (a < middle && CMTagCompare(from[a], from[b]) != kCFCompareGreaterThan)
+					? from[a++] : from[b++];
+		}
+		CMTag *swap = from;
+		from = to;
+		to = swap;
+	}
+	if (from != tags)
+		memcpy(tags, from, count * sizeof(CMTag));
+}
+
+// Sorts, and of tags that compare equal keeps the one added first. NaN compares equal to every float, so one pass
+// can leave the others out of order; after it a NaN that is left is alone in its category, and a second pass ends.
+// GUESS: what macOS does with a NaN that is not the first of its category.
+static OSStatus sortTags(Collection *collection)
+{
+	if (isSorted(collection->tags, collection->count))
+		return noErr;
+	CMTag *spare = CFAllocatorAllocate(CFGetAllocator(collection), collection->count * sizeof(CMTag), 0);
+	if (spare == NULL)
+		return kCMTagCollectionError_AllocationFailed;
+	do {
+		mergeSort(collection->tags, spare, collection->count);
+		CMItemCount kept = 1;
+		for (CMItemCount i = 1; i < collection->count; i++)
+			if (CMTagCompare(collection->tags[kept - 1], collection->tags[i]) != kCFCompareEqualTo)
+				collection->tags[kept++] = collection->tags[i];
+		collection->count = kept;
+	} while (!isSorted(collection->tags, collection->count));
+	CFAllocatorDeallocate(CFGetAllocator(collection), spare);
+	return noErr;
+}
+
+// Puts one tag in its place, unless it is a member already.
 static OSStatus insertTag(Collection *collection, CMTag tag)
 {
 	Boolean found;
 	CMItemCount index = findTag(collection, tag, &found);
 	if (found)
 		return noErr;
-	if (collection->count == collection->space) {
-		CMItemCount space = collection->space != 0 ? collection->space * 2 : 4;
-		if (space > LONG_MAX / (CMItemCount)sizeof(CMTag))
-			return kCMTagCollectionError_AllocationFailed;
-		CMTag *tags = CFAllocatorAllocate(CFGetAllocator(collection), space * sizeof(CMTag), 0);
-		if (tags == NULL)
-			return kCMTagCollectionError_AllocationFailed;
-		if (collection->tags != NULL) {
-			memcpy(tags, collection->tags, collection->count * sizeof(CMTag));
-			CFAllocatorDeallocate(CFGetAllocator(collection), collection->tags);
-		}
-		collection->tags = tags;
-		collection->space = space;
-	}
+	OSStatus status = reserveTag(collection);
+	if (status != noErr)
+		return status;
 	memmove(collection->tags + index + 1, collection->tags + index, (collection->count - index) * sizeof(CMTag));
 	collection->tags[index] = tag;
 	collection->count++;
 	return noErr;
+}
+
+// Sorts a collection that was filled with appendTag and hands it out; releases it on an error.
+static OSStatus finishCollection(Collection *collection, OSStatus status, Collection **collectionOut)
+{
+	if (status == noErr)
+		status = sortTags(collection);
+	if (status == noErr)
+		*collectionOut = collection;
+	else if (collection != NULL)
+		CFRelease(collection);
+	return status;
 }
 
 static OSStatus newCollection(CFAllocatorRef allocator, const CMTag *tags, CMItemCount tagCount,
@@ -140,15 +205,10 @@ static OSStatus newCollection(CFAllocatorRef allocator, const CMTag *tags, CMIte
 	if (collection == NULL)
 		return kCMTagCollectionError_AllocationFailed;
 	collection->isMutable = isMutable;
-	for (CMItemCount i = 0; i < tagCount; i++) {
-		OSStatus status = insertTag(collection, tags[i]);
-		if (status != noErr) {
-			CFRelease(collection);
-			return status;
-		}
-	}
-	*collectionOut = collection;
-	return noErr;
+	OSStatus status = noErr;
+	for (CMItemCount i = 0; status == noErr && i < tagCount; i++)
+		status = appendTag(collection, tags[i]);
+	return finishCollection(collection, status, collectionOut);
 }
 
 OSStatus CMTagCollectionCreate(CFAllocatorRef allocator, const CMTag *tags, CMItemCount tagCount,
@@ -210,10 +270,12 @@ Boolean CMTagCollectionIsEmpty(CMTagCollectionRef tagCollection)
 
 Boolean CMTagCollectionContainsTag(CMTagCollectionRef tagCollection, CMTag tag)
 {
-	Boolean found = false;
-	if (tagCollection != NULL)
-		findTag(tagCollection, tag, &found);
-	return found;
+	if (tagCollection == NULL)
+		return false;
+	Boolean found;
+	CMItemCount index = findTag(tagCollection, tag, &found);
+	// Stricter than membership: with 0.0 in it, a collection does not contain -0.0.
+	return found && CMTagEqualToTag(tagCollection->tags[index], tag);
 }
 
 Boolean CMTagCollectionContainsSpecifiedTags(CMTagCollectionRef tagCollection, const CMTag *containedTags,
@@ -276,6 +338,8 @@ static OSStatus copyTags(CMTagCollectionRef tagCollection, CMTag *tagBuffer, CMI
 		else
 			status = kCMTagCollectionError_ExhaustedBufferSize;
 	}
+	for (CMItemCount i = copied; i < tagBufferCount; i++)
+		tagBuffer[i] = kCMTagInvalid;
 	if (numberOfTagsCopied != NULL)
 		*numberOfTagsCopied = copied;
 	return status;
@@ -328,11 +392,15 @@ static OSStatus addTags(CMMutableTagCollectionRef tagCollection, const CMTag *ta
 {
 	if (tagCollection == NULL || !tagCollection->isMutable || tagCount < 0 || (tags == NULL && tagCount != 0))
 		return kCMTagCollectionError_ParamErr;
+	if (tagCount == 1)
+		return insertTag(tagCollection, tags[0]);
 	Collection *sum;
-	OSStatus status = newCollection(CFGetAllocator(tagCollection), tagCollection->tags, tagCollection->count,
-		true, &sum);
+	OSStatus status = newCollection(CFGetAllocator(tagCollection), NULL, 0, true, &sum);
+	for (CMItemCount i = 0; status == noErr && i < tagCollection->count; i++)
+		status = appendTag(sum, tagCollection->tags[i]);
 	for (CMItemCount i = 0; status == noErr && i < tagCount; i++)
-		status = insertTag(sum, tags[i]);
+		status = appendTag(sum, tags[i]);
+	status = finishCollection(sum, status, &sum);
 	if (status == noErr) {
 		// Both came from the same allocator, so the arrays can trade places.
 		CMTag *old = tagCollection->tags;
@@ -340,9 +408,8 @@ static OSStatus addTags(CMMutableTagCollectionRef tagCollection, const CMTag *ta
 		tagCollection->count = sum->count;
 		tagCollection->space = sum->space;
 		sum->tags = old;
-	}
-	if (sum != NULL)
 		CFRelease(sum);
+	}
 	return status;
 }
 
@@ -370,7 +437,8 @@ OSStatus CMTagCollectionRemoveTag(CMMutableTagCollectionRef tagCollection, CMTag
 		return kCMTagCollectionError_ParamErr;
 	Boolean found;
 	CMItemCount index = findTag(tagCollection, tagToRemove, &found);
-	if (!found)
+	// GUESS: like ContainsTag.
+	if (!found || !CMTagEqualToTag(tagCollection->tags[index], tagToRemove))
 		return kCMTagCollectionError_TagNotFound;
 	tagCollection->count--;
 	memmove(tagCollection->tags + index, tagCollection->tags + index + 1,
@@ -415,13 +483,7 @@ OSStatus CMTagCollectionCopyTagsOfCategories(CFAllocatorRef allocator, CMTagColl
 		for (CMItemCount c = 0; status == noErr && c < categoriesCount; c++)
 			if (CMTagHasCategory(tagCollection->tags[i], categories[c]))
 				status = insertTag(result, tagCollection->tags[i]);
-	if (status != noErr) {
-		if (result != NULL)
-			CFRelease(result);
-		return status;
-	}
-	*collectionWithTagsOfCategories = result;
-	return noErr;
+	return finishCollection(result, status, (Collection **)collectionWithTagsOfCategories);
 }
 
 // A new collection of the tags found only in a, only in b, or in both, as asked.
@@ -435,19 +497,19 @@ static OSStatus combine(CMTagCollectionRef a, CMTagCollectionRef b, Boolean only
 		return kCMTagCollectionError_ParamErr;
 	Collection *result;
 	OSStatus status = newCollection(CFGetAllocator(a), NULL, 0, false, &result);
-	for (CMItemCount i = 0; status == noErr && i < a->count; i++)
-		if (CMTagCollectionContainsTag(b, a->tags[i]) ? both : onlyA)
-			status = insertTag(result, a->tags[i]);
-	for (CMItemCount i = 0; onlyB && status == noErr && i < b->count; i++)
-		if (!CMTagCollectionContainsTag(a, b->tags[i]))
-			status = insertTag(result, b->tags[i]);
-	if (status != noErr) {
-		if (result != NULL)
-			CFRelease(result);
-		return status;
+	// GUESS: the set operations go by membership, as CMTagCompare has it.
+	Boolean found;
+	for (CMItemCount i = 0; status == noErr && i < a->count; i++) {
+		findTag(b, a->tags[i], &found);
+		if (found ? both : onlyA)
+			status = appendTag(result, a->tags[i]);
 	}
-	*collectionOut = result;
-	return noErr;
+	for (CMItemCount i = 0; onlyB && status == noErr && i < b->count; i++) {
+		findTag(a, b->tags[i], &found);
+		if (!found)
+			status = appendTag(result, b->tags[i]);
+	}
+	return finishCollection(result, status, (Collection **)collectionOut);
 }
 
 OSStatus CMTagCollectionCreateUnion(CMTagCollectionRef tagCollection1, CMTagCollectionRef tagCollection2,
@@ -537,16 +599,10 @@ OSStatus CMTagCollectionCreateFromDictionary(CFDictionaryRef dict, CFAllocatorRe
 	for (CFIndex i = 0; status == noErr && i < CFArrayGetCount(array); i++) {
 		// GUESS: an element that is not a tag dictionary is refused.
 		CMTag tag;
-		status = _CMTagReadDictionary(CFArrayGetValueAtIndex(array, i), &tag) ? insertTag(result, tag)
+		status = _CMTagReadDictionary(CFArrayGetValueAtIndex(array, i), &tag) ? appendTag(result, tag)
 			: kCMTagCollectionError_InvalidTagCollectionDictionary;
 	}
-	if (status != noErr) {
-		if (result != NULL)
-			CFRelease(result);
-		return status;
-	}
-	*newCollectionOut = result;
-	return noErr;
+	return finishCollection(result, status, (Collection **)newCollectionOut);
 }
 
 // The data format, all big-endian: the total size and 'tgco'; a 20 byte atom: its size, 'tgin', 0, 'tag ', 'coll';
@@ -635,13 +691,7 @@ OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator,
 			.dataType = get32(entry + 4),
 			.value = (uint64_t)get32(entry + 8) << 32 | get32(entry + 12),
 		};
-		status = insertTag(result, tag);
+		status = appendTag(result, tag);
 	}
-	if (status != noErr) {
-		if (result != NULL)
-			CFRelease(result);
-		return status;
-	}
-	*newCollectionOut = result;
-	return noErr;
+	return finishCollection(result, status, (Collection **)newCollectionOut);
 }

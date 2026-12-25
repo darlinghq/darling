@@ -275,27 +275,6 @@ static Boolean shrink(CMTag tag, void *context)
 
 static void testOrderAndCallbacks(void)
 {
-	// -NaN and NaN included: every input order gives the same set
-	const double values[5] = { -1, 1, __builtin_nan(""), -__builtin_nan(""), 0 };
-	CMTag reference[5];
-	for (int i = 0; i < 5; i++)
-		reference[i] = CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, values[i]);
-	CMTagCollectionRef expected = NULL;
-	CHECK(CMTagCollectionCreate(NULL, reference, 5, &expected) == noErr && CMTagCollectionGetCount(expected) == 5);
-	for (int step = 1; step <= 4; step++)
-		for (int start = 0; start < 5; start++) {
-			CMTag tags[10];
-			for (int i = 0; i < 10; i++)
-				tags[i] = reference[(start + i * step) % 5];
-			CMTagCollectionRef collection = NULL;
-			CHECK(CMTagCollectionCreate(NULL, tags, 10, &collection) == noErr);
-			CHECK(CMTagCollectionGetCount(collection) == 5 && CFEqual(collection, expected));
-			for (int i = 0; i < 5; i++)
-				CHECK(CMTagCollectionContainsTag(collection, reference[i]));
-			CFRelease(collection);
-		}
-	CFRelease(expected);
-
 	// a callback that empties the collection ends the walk, and the tag it saw is the one returned or copied
 	for (int copying = 0; copying < 2; copying++) {
 		CMMutableTagCollectionRef collection = NULL;
@@ -314,7 +293,10 @@ static void testOrderAndCallbacks(void)
 	}
 
 	// both copies; a NULL source clears the output
-	CMTagCollectionRef copy = NULL;
+	CMTag reference[3];
+	for (int i = 0; i < 3; i++)
+		reference[i] = CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, i);
+	CMTagCollectionRef expected = NULL, copy = NULL;
 	CMMutableTagCollectionRef mutableCopy = NULL;
 	CHECK(CMTagCollectionCreate(NULL, reference, 2, &expected) == noErr);
 	CHECK(CMTagCollectionCreateCopy(expected, NULL, &copy) == noErr && CFEqual(copy, expected));
@@ -485,6 +467,121 @@ static void testData(void)
 	}
 }
 
+// 1 if the collection holds exactly these tags, in this order.
+static Boolean holds(CMTagCollectionRef collection, const CMTag *wanted, CMItemCount count)
+{
+	CMTag found[8];
+	CMItemCount copied = -1;
+	if (CMTagCollectionGetTags(collection, found, 8, &copied) != noErr || copied != count)
+		return false;
+	for (CMItemCount i = 0; i < count; i++)
+		if (!CMTagEqualToTag(found[i], wanted[i]))
+			return false;
+	return true;
+}
+
+static void testMembership(void)
+{
+	const CMTag zero = CMTagMakeWithFloat64Value('abcd', 0.0), negative = CMTagMakeWithFloat64Value('abcd', -0.0);
+	const CMTag nan = CMTagMakeWithFloat64Value('abcd', __builtin_nan(""));
+	const CMTag one = CMTagMakeWithFloat64Value('abcd', 1), two = CMTagMakeWithFloat64Value('abcd', 2);
+	const CMTag zeros[2] = { zero, negative }, reversed[2] = { negative, zero };
+	const CMTag nans[4] = { nan, CMTagMakeWithFloat64Value('abcd', 1.5),
+		CMTagMakeWithFloat64Value('abcd', -__builtin_nan("")), nan };
+	const CMTag signedTags[2] = { CMTagMakeWithSInt64Value('abcd', -5), CMTagMakeWithSInt64Value('abcd', 3) };
+	const CMTag unsignedOrder[2] = { signedTags[1], signedTags[0] };
+	// GUESS in the code: a NaN between others is dropped, and the others still end up in order
+	const CMTag between[3] = { two, nan, one }, ordered[2] = { one, two };
+	const struct { const CMTag *given, *wanted; CMItemCount givenCount, wantedCount; } cases[] = {
+		{ zeros, &zero, 2, 1 }, { reversed, &negative, 2, 1 }, { nans, &nan, 4, 1 },
+		{ signedTags, unsignedOrder, 2, 2 }, { between, ordered, 3, 2 },
+	};
+	CMTagCollectionRef collection = NULL;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+		CHECK(CMTagCollectionCreate(NULL, cases[i].given, cases[i].givenCount, &collection) == noErr);
+		CHECK(holds(collection, cases[i].wanted, cases[i].wantedCount));
+		CFRelease(collection);
+		// one by one and all at once
+		CMMutableTagCollectionRef grown = NULL;
+		CHECK(CMTagCollectionCreateMutable(NULL, 0, &grown) == noErr);
+		CHECK(CMTagCollectionAddTagsFromArray(grown, (CMTag *)cases[i].given, cases[i].givenCount) == noErr);
+		CHECK(holds(grown, cases[i].wanted, cases[i].wantedCount));
+		CHECK(CMTagCollectionRemoveAllTags(grown) == noErr);
+		if (cases[i].given != between) {
+			for (CMItemCount j = 0; j < cases[i].givenCount; j++)
+				CHECK(CMTagCollectionAddTag(grown, cases[i].given[j]) == noErr);
+			CHECK(holds(grown, cases[i].wanted, cases[i].wantedCount));
+		}
+		CFRelease(grown);
+	}
+
+	CMMutableTagCollectionRef m = NULL;
+	CMTagCollectionRef other = NULL, result = NULL;
+	CHECK(CMTagCollectionCreateMutable(NULL, 0, &m) == noErr && CMTagCollectionAddTag(m, zero) == noErr);
+	CHECK(CMTagCollectionContainsTag(m, zero) && !CMTagCollectionContainsTag(m, negative));
+	CHECK(CMTagCollectionRemoveTag(m, negative) == -15746 && CMTagCollectionGetCount(m) == 1);
+	CHECK(CMTagCollectionCreate(NULL, &negative, 1, &other) == noErr);
+	CHECK(CMTagCollectionCreateUnion(m, other, &result) == noErr && holds(result, &zero, 1));
+	CFRelease(result);
+	CHECK(CMTagCollectionCreateIntersection(m, other, &result) == noErr && holds(result, &zero, 1));
+	CFRelease(result);
+	CHECK(CMTagCollectionCreateDifference(m, other, &result) == noErr && CMTagCollectionIsEmpty(result));
+	CFRelease(result);
+	CFRelease(other);
+	CFRelease(m);
+}
+
+// The slots of the buffer after the tags are cleared; a buffer that is too small gets what fits and no more.
+static void testRemainder(void)
+{
+	const CMTag given[2] = { kCMTagStereoLeftEye, kCMTagMediaTypeVideo };
+	CMTagCollectionRef collection = NULL, empty = NULL;
+	CHECK(CMTagCollectionCreate(NULL, given, 2, &collection) == noErr);
+	CHECK(CMTagCollectionCreate(NULL, NULL, 0, &empty) == noErr);
+	CHECK(textIs(CMTagCollectionCopyDescription(NULL, empty), CFSTR("CMTagCollection{\n}")));
+	const CMTag odd = { .category = 'abcd', .dataType = kCMTagDataType_Invalid, .value = 7 };
+	CHECK(textIs(CMTagCopyDescription(NULL, odd), CFSTR("{category:'abcd'{INVALID}")));
+	CHECK(textIs(CMTagCopyDescription(NULL, CMTagMakeWithFloat64Value('abcd', 1234.567)),
+		CFSTR("{category:'abcd' value:1234.57 <Flt64>}")));
+
+	const struct { int call; CMItemCount space, count; OSStatus status; } cases[] = {
+		{ 0, 5, 2, noErr }, { 1, 5, 1, noErr }, { 2, 5, 1, noErr }, { 3, 3, 0, noErr }, { 0, 1, 1, -15748 },
+		{ 1, 0, 0, -15748 },
+	};
+	for (size_t c = 0; c < sizeof(cases) / sizeof(*cases); c++) {
+		CMTag slots[6];
+		memset(slots, 0xAA, sizeof(slots));
+		CMItemCount count = -1;
+		OSStatus status = cases[c].call == 1
+			? CMTagCollectionGetTagsWithCategory(collection, kCMTagCategory_MediaType, slots, cases[c].space, &count)
+			: cases[c].call == 2
+			? CMTagCollectionGetTagsWithFilterFunction(collection, slots, cases[c].space, &count, isStereo, NULL)
+			: CMTagCollectionGetTags(cases[c].call == 3 ? empty : collection, slots, cases[c].space, &count);
+		CHECK(status == cases[c].status && count == cases[c].count);
+		for (CMItemCount i = count; i < 6; i++)
+			CHECK(i < cases[c].space ? CMTagEqualToTag(slots[i], kCMTagInvalid) : slots[i].value == 0xAAAAAAAAAAAAAAAA);
+	}
+	CFRelease(empty);
+	CFRelease(collection);
+}
+
+// A large collection given in reverse order, with every tag twice.
+static void testLargeData(void)
+{
+	enum { count = 20000 };
+	static CMTag tags[2 * count];
+	for (int i = 0; i < 2 * count; i++)
+		tags[i] = CMTagMakeWithSInt64Value('abcd', count - 1 - i % count);
+	CMTagCollectionRef collection = NULL;
+	CHECK(CMTagCollectionCreate(NULL, tags, 2 * count, &collection) == noErr);
+	CHECK(CMTagCollectionGetCount(collection) == count);
+	CMItemCount copied = 0;
+	CHECK(CMTagCollectionGetTags(collection, tags, 2 * count, &copied) == noErr && copied == count);
+	for (int i = 0; i < count; i++)
+		CHECK(CMTagGetSInt64Value(tags[i]) == i);
+	CFRelease(collection);
+}
+
 static void testConversions(void)
 {
 	const CMTag tags[2] = { CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, 1.5), kCMTagStereoLeftEye };
@@ -615,6 +712,9 @@ int main(void)
 	testHostileDictionaries();
 	testMeasuredCollection();
 	testData();
+	testMembership();
+	testRemainder();
+	testLargeData();
 	testConversions();
 	testGroups();
 	if (failures == 0)
