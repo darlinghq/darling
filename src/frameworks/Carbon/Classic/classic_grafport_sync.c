@@ -99,6 +99,13 @@ static int guest_mapped(const struct classic_grafport *gp, uint32_t address, uin
 		&& gp->env->read_guest((void *)gp->env, address + len - 1, 1, &v);
 }
 
+/* The bytes at a guest address that a record holds (a handle, a master pointer, a base address): an address below 64 KiB is in the low-memory
+   block, as for the 68k, not at the host's own page zero (classic_glue.h, cg_ptr) */
+static uint8_t *record_host(const struct classic_grafport *gp, uint32_t address)
+{
+	return cg_host(gp->env, address < CLASSIC_GLUE_LOWMEM_SIZE ? address + gp->env->lowmem : address);
+}
+
 static void take_pixmap(struct classic_grafport *gp, struct classic_grafport_entry *e)
 {
 	uint8_t map[CLASSIC_PIXMAP_SIZE];
@@ -110,10 +117,10 @@ static void take_pixmap(struct classic_grafport *gp, struct classic_grafport_ent
 
 	if (!gp->qd->set_port_pixmap || !handle || !guest_mapped(gp, handle, 4))
 		return;
-	address = classic_get32(cg_host(gp->env, handle)) & mask;
+	address = classic_get32(record_host(gp, handle)) & mask;
 	if (!address || !guest_mapped(gp, address, CLASSIC_PIXMAP_SIZE))
 		return;
-	memcpy(map, cg_host(gp->env, address), sizeof map);
+	memcpy(map, record_host(gp, address), sizeof map);
 	base = classic_get32(map) & mask;
 	classic_put32(map, base);
 	if (memcmp(map, e->aux + CLASSIC_AUX_CGRAF_TAKEN, sizeof map) == 0)
@@ -155,7 +162,7 @@ void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_graf
 		if (!q->use_screen(q->ctx, e->carbon_port))
 			return;
 	} else if (!q->set_port_pixels
-		|| !q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &b)) {
+		|| !q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, record_host(gp, base), row_bytes, &b)) {
 		return;
 	}
 	memcpy(e->bits_taken, bits, CLASSIC_BITMAP_SIZE);
