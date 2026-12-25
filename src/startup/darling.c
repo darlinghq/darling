@@ -60,6 +60,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-prefix.h"
 #include "launcher-pulse.h"
 #include "launcher-server.h"
+#include "launcher-splitcache.h"
 #include "launcher-status.h"
 #include "launcher-tmp.h"
 #include "launcher-workdir.h"
@@ -80,6 +81,8 @@ bool g_fixPermissions = false;
 static bool g_prefixWasUsed = false;
 char g_workingDirectory[4096];
 static struct launcher_ids g_invokingIds;
+// What a new session's launchd gets as DYLD_SHARED_CACHE_SPLIT_DIR, or NULL.
+static const char* g_splitCacheDir;
 static enum launcher_mode g_mode = LAUNCHER_MODE_ROOT;
 static void refuseContainerOfAnotherMode(pid_t pid);
 static int removeWorkdirCommand(void);
@@ -795,6 +798,15 @@ int main(int argc, char ** argv)
 		useInvokingIds();
 		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
 		restoreRootIds();
+
+		// A prefix that holds a split shared cache lets launchd's daemons map it too: the variable
+		// must be in the environment launchd is started with, not only in a shell's.
+		useInvokingIds();
+		g_splitCacheDir = launcherSplitCacheDir(prefix, getenv(LAUNCHER_SPLIT_CACHE_VAR));
+		int rebasedError = g_splitCacheDir != NULL ? launcherSplitRebasedEnsure(prefix) : 0;
+		restoreRootIds();
+		if (rebasedError != 0)
+			fprintf(stderr, "Cannot create the pre-rebased split cache directory in %s: %s\n", prefix, strerror(rebasedError));
 
 		setupWorkdir();
 		pidInit = spawnInitProcess();
@@ -1996,6 +2008,8 @@ pid_t spawnInitProcess(void)
 		// a fixed PATH, so that the helpers it runs as root, such as
 		// fuse-overlayfs, never come from the user's directories.
 		char* const serverArgv[] = { "darlingserver", prefix, uid_str, gid_str, pipefd_str, g_fixPermissions ? "1" : "0", NULL };
+		if (g_splitCacheDir != NULL)
+			setenv(LAUNCHER_SPLIT_CACHE_VAR, g_splitCacheDir, 1);
 		char** serverEnv = launcherServerEnvironment(environ, getauxval(AT_SECURE) != 0);
 		if (!serverEnv)
 		{
