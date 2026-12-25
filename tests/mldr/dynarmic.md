@@ -133,6 +133,14 @@ that the counter runs at 24 MHz with the 125/3 timebase, that
 and that `mach_wait_until()` does not return before its deadline. Prints
 `PASS` and exits 0, or exits with the number of the failed check.
 
+`dyld-lazy-bind-at-launch.c` is built like `dynarmic-hwcaps-guest.c`, for
+arm64 macOS 11, which links it with dyld info and lazy pointers rather than
+chained fixups. It checks that dyld bound every lazy pointer of the program
+before `main` (none still leads to the stub helper), then calls the functions
+behind them. Prints `PASS` and exits 0; exits 1 if a lazy pointer was not bound
+at launch, 2 if the program has no lazy pointers (it was linked with chained
+fixups), 3 if a call gave a wrong result.
+
 Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
