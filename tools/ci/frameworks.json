@@ -227,6 +227,7 @@
   "pfw-BulkSymbolication": {"dirs": ["src/private-frameworks/BulkSymbolication"], "deps": []},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-CPMS": {"dirs": ["src/private-frameworks/CPMS"], "deps": []},
+  "pfw-CSExattrCrypto": {"dirs": ["src/private-frameworks/CSExattrCrypto"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
   "pfw-CallstackAnalysis": {"dirs": ["src/private-frameworks/CallstackAnalysis"], "deps": []},
   "pfw-CardKit": {"dirs": ["src/private-frameworks/CardKit"], "deps": []},
