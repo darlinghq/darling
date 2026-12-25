@@ -319,6 +319,7 @@
   "pfw-RTTUtilities": {"dirs": ["src/private-frameworks/RTTUtilities"], "deps": []},
   "pfw-RecapPerformanceTesting": {"dirs": ["src/private-frameworks/RecapPerformanceTesting"], "deps": []},
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},
+  "pfw-RevealCore": {"dirs": ["src/private-frameworks/RevealCore"], "deps": []},
   "pfw-SafeEjectGPU": {"dirs": ["src/private-frameworks/SafeEjectGPU"], "deps": []},
   "pfw-ServerInformation": {"dirs": ["src/private-frameworks/ServerInformation"], "deps": []},
   "pfw-ShazamCore": {"dirs": ["src/private-frameworks/ShazamCore"], "deps": []},
