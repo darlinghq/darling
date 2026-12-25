@@ -997,10 +997,18 @@ enum { CACHE_BLOCKS = 96, CACHE_CODE_SIZE = 16384 };
 
 static uint32_t* cache_code;
 
+static uint64_t* cache_cells; // a page the callbacks also read (the memory test below), and how often they did
+static unsigned cache_cell_reads;
+
 static bool cache_read(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
 	(void)context;
-	(void)execute;
+	const uint64_t cells = (uintptr_t)cache_cells;
+	if (!execute && cache_cells && address >= cells && address - cells <= 4096 - size) {
+		memcpy(data, (const void*)(uintptr_t)address, size);
+		cache_cell_reads++;
+		return true;
+	}
 	const uint64_t code = (uintptr_t)cache_code;
 	if (address < code || address - code > CACHE_CODE_SIZE - size)
 		return false;
@@ -1067,6 +1075,19 @@ static uint64_t cache_run(struct cache_process* p)
 	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC);
 	return state.x[0];
+}
+
+// Runs the code at word CACHE_MEMORY + at of cache_code with x1 = address and x3 = 1; x2 afterwards in *value.
+enum { CACHE_MEMORY = 1024 };
+static struct darling_emu_arm64_exit cache_run_memory(struct cache_process* p, unsigned at, uint64_t address,
+	uint64_t* value)
+{
+	struct darling_emu_arm64_state state = {.pc = (uintptr_t)&cache_code[CACHE_MEMORY + at]};
+	state.x[1] = address;
+	state.x[3] = 1;
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(p->cpu, &state);
+	*value = state.x[2];
+	return stop;
 }
 
 static struct darling_emu_arm64_cache_stats cache_stats(struct cache_process* p)
@@ -1300,6 +1321,53 @@ static void test_persistent_cache(void)
 	cache_stop(&p);
 
 	CHECK(unlink(file) == 0);
+
+	// Host memory accesses in loaded translations: a load and an atomic read and write the memory directly, and when
+	// the host refuses the access, the fault still reaches the memory callbacks (which report it): the faulting
+	// instruction is found in the side tables of the loaded file.
+	cache_code[CACHE_MEMORY] = 0xf9400022;     // ldr x2, [x1]
+	cache_code[CACHE_MEMORY + 1] = 0xd4000001; // svc #0
+	cache_code[CACHE_MEMORY + 2] = 0xf8230022; // ldadd x3, x2, [x1]
+	cache_code[CACHE_MEMORY + 3] = 0xd4000001; // svc #0
+	struct darling_emu_arm64_image memory_image = image;
+	memory_image.uuid[0] = 0xfe;
+	uint64_t* const cells = mmap(NULL, 3 * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cells != MAP_FAILED);
+	uint64_t* const none = cells + 512;
+	uint64_t* const read_only = cells + 1024;
+	cells[0] = 0x1122334455667788;
+	cache_cells = cells;
+	*read_only = 5;
+	CHECK(mprotect(none, 4096, PROT_NONE) == 0 && mprotect(read_only, 4096, PROT_READ) == 0);
+	uint64_t value;
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded == 0);
+	CHECK(cache_run(&p) == CACHE_BLOCKS); // enough new code for a save
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_run_memory(&p, 2, (uintptr_t)&cells[1], &value).reason == DARLING_EMU_ARM64_SVC && value == 0);
+	darling_emu_arm64_cache_save(p.process);
+	CHECK(cache_stats(&p).saved > 0);
+	cache_stop(&p);
+	p = cache_start(directory, &memory_image, &memory_image);
+	CHECK(p.loaded > 0);
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_run_memory(&p, 2, (uintptr_t)&cells[1], &value).reason == DARLING_EMU_ARM64_SVC && value == 1);
+	CHECK(cells[1] == 2);
+	CHECK(cache_stats(&p).translated == 0 && cache_cell_reads == 0);
+	struct darling_emu_arm64_exit stop = cache_run_memory(&p, 0, (uintptr_t)none + 8, &value);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)none + 8);
+	// The load that faulted is translated again to read through the callbacks.
+	CHECK(cache_run_memory(&p, 0, (uintptr_t)cells, &value).reason == DARLING_EMU_ARM64_SVC && value == cells[0]);
+	CHECK(cache_cell_reads == 1);
+	stop = cache_run_memory(&p, 2, (uintptr_t)read_only, &value);
+	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
+	CHECK(*read_only == 5);
+	cache_stop(&p);
+	cache_cells = NULL;
+	CHECK(munmap(cells, 3 * 4096) == 0);
+	CHECK(cache_files(directory, file, sizeof(file), &temporary) == 1 && !temporary);
+	CHECK(unlink(file) == 0);
+
 	CHECK(rmdir(directory) == 0);
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
