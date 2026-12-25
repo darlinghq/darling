@@ -1,0 +1,608 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		202DC1A430D2DC6500EEC4CA /* Hypervisor.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 202DC19830D2DC6500EEC4CA /* Hypervisor.framework */; };
+		1D8258370F970D4090D8EDE7 /* Hypervisor.h in Headers */ = {isa = PBXBuildFile; fileRef = 06071F391529230EBCA3E261 /* Hypervisor.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		0D81A355D3F5052136BEE685 /* hv_base.h in Headers */ = {isa = PBXBuildFile; fileRef = CBE0DA623A317CDBDA228C87 /* hv_base.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		B338C1770A13DA5FD3C7D278 /* hv_gic.h in Headers */ = {isa = PBXBuildFile; fileRef = BBF54E6FD303ABB21BBD9196 /* hv_gic.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		BDC338BFA747F7E3B7CCFD07 /* hv_gic_config.h in Headers */ = {isa = PBXBuildFile; fileRef = 5E2675895A4FC7E733CD58DA /* hv_gic_config.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		7C26F8874F8CB912C20B0E2C /* hv_gic_parameters.h in Headers */ = {isa = PBXBuildFile; fileRef = 84D872B7DDA9004D3389BFBC /* hv_gic_parameters.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		A8DCB3F4C21A46580ED3B2E8 /* hv_gic_state.h in Headers */ = {isa = PBXBuildFile; fileRef = FF7BBC455C0072C04C0771F4 /* hv_gic_state.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		82AA7543EFC8587394EA3FD2 /* hv_gic_types.h in Headers */ = {isa = PBXBuildFile; fileRef = 2B69EC755E0004087663ED2D /* hv_gic_types.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		15CF95EDB06AAAAF34536BED /* hv_sme_config.h in Headers */ = {isa = PBXBuildFile; fileRef = 27B4CC2158772F16555D9942 /* hv_sme_config.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		89EB22C51571AA981330E295 /* hv_vcpu.h in Headers */ = {isa = PBXBuildFile; fileRef = A3A5232C49CDF065DFBD2D53 /* hv_vcpu.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		A4D55F62CC99553E03E92181 /* hv_vcpu_config.h in Headers */ = {isa = PBXBuildFile; fileRef = C7F9382235F657F6C6FB9591 /* hv_vcpu_config.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		88D12E84FC63D1970C1D9683 /* hv_vcpu_types.h in Headers */ = {isa = PBXBuildFile; fileRef = DA10699ABEBB858F9EDA5652 /* hv_vcpu_types.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		FEC93842926535DBCC2E151D /* hv_vm.h in Headers */ = {isa = PBXBuildFile; fileRef = 9E9247DFB62C324BBAD3CF8D /* hv_vm.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		C422C6C5D3184F4947812397 /* hv_vm_allocate.h in Headers */ = {isa = PBXBuildFile; fileRef = D619DCBD16BCD04292CA64A6 /* hv_vm_allocate.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		16C798613843A43680EEDB12 /* hv_vm_config.h in Headers */ = {isa = PBXBuildFile; fileRef = 966164A7BFDDC4AB6BD5D178 /* hv_vm_config.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		9F864E7C71AA42BA8DA6EF19 /* hv_vm_types.h in Headers */ = {isa = PBXBuildFile; fileRef = 77B41F27FBB2B795CBD44BBB /* hv_vm_types.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		A63720D5F0D4DCE55330EDAB /* hv_internal.h in Headers */ = {isa = PBXBuildFile; fileRef = E4D19F35A02C5D0681993A92 /* hv_internal.h */; settings = {ATTRIBUTES = (Private, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		202DC1A530D2DC6500EEC4CA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 202DC18F30D2DC6500EEC4CA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 202DC19730D2DC6500EEC4CA;
+			remoteInfo = Hypervisor;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		202DC19830D2DC6500EEC4CA /* Hypervisor.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Hypervisor.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		202DC1A330D2DC6500EEC4CA /* HypervisorTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HypervisorTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		06071F391529230EBCA3E261 /* Hypervisor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Hypervisor.h; sourceTree = "<group>"; };
+		CBE0DA623A317CDBDA228C87 /* hv_base.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_base.h; sourceTree = "<group>"; };
+		BBF54E6FD303ABB21BBD9196 /* hv_gic.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_gic.h; sourceTree = "<group>"; };
+		5E2675895A4FC7E733CD58DA /* hv_gic_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_gic_config.h; sourceTree = "<group>"; };
+		84D872B7DDA9004D3389BFBC /* hv_gic_parameters.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_gic_parameters.h; sourceTree = "<group>"; };
+		FF7BBC455C0072C04C0771F4 /* hv_gic_state.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_gic_state.h; sourceTree = "<group>"; };
+		2B69EC755E0004087663ED2D /* hv_gic_types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_gic_types.h; sourceTree = "<group>"; };
+		27B4CC2158772F16555D9942 /* hv_sme_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_sme_config.h; sourceTree = "<group>"; };
+		A3A5232C49CDF065DFBD2D53 /* hv_vcpu.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vcpu.h; sourceTree = "<group>"; };
+		C7F9382235F657F6C6FB9591 /* hv_vcpu_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vcpu_config.h; sourceTree = "<group>"; };
+		DA10699ABEBB858F9EDA5652 /* hv_vcpu_types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vcpu_types.h; sourceTree = "<group>"; };
+		9E9247DFB62C324BBAD3CF8D /* hv_vm.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vm.h; sourceTree = "<group>"; };
+		D619DCBD16BCD04292CA64A6 /* hv_vm_allocate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vm_allocate.h; sourceTree = "<group>"; };
+		966164A7BFDDC4AB6BD5D178 /* hv_vm_config.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vm_config.h; sourceTree = "<group>"; };
+		77B41F27FBB2B795CBD44BBB /* hv_vm_types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_vm_types.h; sourceTree = "<group>"; };
+		E4D19F35A02C5D0681993A92 /* hv_internal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hv_internal.h; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		HV0000000000000000000001 /* Exceptions for "Hypervisor" folder in "Hypervisor" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Hypervisor.h,
+				hv_base.h,
+				hv_gic.h,
+				hv_gic_config.h,
+				hv_gic_parameters.h,
+				hv_gic_state.h,
+				hv_gic_types.h,
+				hv_sme_config.h,
+				hv_vcpu.h,
+				hv_vcpu_config.h,
+				hv_vcpu_types.h,
+				hv_vm.h,
+				hv_vm_allocate.h,
+				hv_vm_config.h,
+				hv_vm_types.h,
+				hv_internal.h,
+			);
+			publicHeaders = (
+				Hypervisor.h,
+				hv_base.h,
+				hv_gic.h,
+				hv_gic_config.h,
+				hv_gic_parameters.h,
+				hv_gic_state.h,
+				hv_gic_types.h,
+				hv_sme_config.h,
+				hv_vcpu.h,
+				hv_vcpu_config.h,
+				hv_vcpu_types.h,
+				hv_vm.h,
+				hv_vm_allocate.h,
+				hv_vm_config.h,
+				hv_vm_types.h,
+			);
+			privateHeaders = (
+				hv_internal.h,
+			);
+			target = 202DC19730D2DC6500EEC4CA /* Hypervisor */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		202DC19A30D2DC6500EEC4CA /* Hypervisor */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				HV0000000000000000000001 /* Exceptions for "Hypervisor" folder in "Hypervisor" target */,
+			);
+			path = Hypervisor;
+			sourceTree = "<group>";
+		};
+		202DC1A730D2DC6500EEC4CA /* HypervisorTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HypervisorTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		202DC19530D2DC6500EEC4CA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		202DC1A030D2DC6500EEC4CA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				202DC1A430D2DC6500EEC4CA /* Hypervisor.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		202DC18E30D2DC6500EEC4CA = {
+			isa = PBXGroup;
+			children = (
+				202DC19A30D2DC6500EEC4CA /* Hypervisor */,
+				202DC1A730D2DC6500EEC4CA /* HypervisorTests */,
+				202DC19930D2DC6500EEC4CA /* Products */,
+				7E6C482A4577FF69DB67EF6A /* Public Headers */,
+			);
+			sourceTree = "<group>";
+		};
+		202DC19930D2DC6500EEC4CA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				202DC19830D2DC6500EEC4CA /* Hypervisor.framework */,
+				202DC1A330D2DC6500EEC4CA /* HypervisorTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7E6C482A4577FF69DB67EF6A /* Public Headers */ = {
+			isa = PBXGroup;
+			children = (
+				06071F391529230EBCA3E261 /* Hypervisor.h */,
+				CBE0DA623A317CDBDA228C87 /* hv_base.h */,
+				BBF54E6FD303ABB21BBD9196 /* hv_gic.h */,
+				5E2675895A4FC7E733CD58DA /* hv_gic_config.h */,
+				84D872B7DDA9004D3389BFBC /* hv_gic_parameters.h */,
+				FF7BBC455C0072C04C0771F4 /* hv_gic_state.h */,
+				2B69EC755E0004087663ED2D /* hv_gic_types.h */,
+				27B4CC2158772F16555D9942 /* hv_sme_config.h */,
+				A3A5232C49CDF065DFBD2D53 /* hv_vcpu.h */,
+				C7F9382235F657F6C6FB9591 /* hv_vcpu_config.h */,
+				DA10699ABEBB858F9EDA5652 /* hv_vcpu_types.h */,
+				9E9247DFB62C324BBAD3CF8D /* hv_vm.h */,
+				D619DCBD16BCD04292CA64A6 /* hv_vm_allocate.h */,
+				966164A7BFDDC4AB6BD5D178 /* hv_vm_config.h */,
+				77B41F27FBB2B795CBD44BBB /* hv_vm_types.h */,
+				E4D19F35A02C5D0681993A92 /* hv_internal.h */,
+			);
+			name = "Public Headers";
+			path = Hypervisor;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXHeadersBuildPhase section */
+		202DC19330D2DC6500EEC4CA /* Headers */ = {
+			isa = PBXHeadersBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D8258370F970D4090D8EDE7 /* Hypervisor.h in Headers */,
+				0D81A355D3F5052136BEE685 /* hv_base.h in Headers */,
+				B338C1770A13DA5FD3C7D278 /* hv_gic.h in Headers */,
+				BDC338BFA747F7E3B7CCFD07 /* hv_gic_config.h in Headers */,
+				7C26F8874F8CB912C20B0E2C /* hv_gic_parameters.h in Headers */,
+				A8DCB3F4C21A46580ED3B2E8 /* hv_gic_state.h in Headers */,
+				82AA7543EFC8587394EA3FD2 /* hv_gic_types.h in Headers */,
+				15CF95EDB06AAAAF34536BED /* hv_sme_config.h in Headers */,
+				89EB22C51571AA981330E295 /* hv_vcpu.h in Headers */,
+				A4D55F62CC99553E03E92181 /* hv_vcpu_config.h in Headers */,
+				88D12E84FC63D1970C1D9683 /* hv_vcpu_types.h in Headers */,
+				FEC93842926535DBCC2E151D /* hv_vm.h in Headers */,
+				C422C6C5D3184F4947812397 /* hv_vm_allocate.h in Headers */,
+				16C798613843A43680EEDB12 /* hv_vm_config.h in Headers */,
+				9F864E7C71AA42BA8DA6EF19 /* hv_vm_types.h in Headers */,
+				A63720D5F0D4DCE55330EDAB /* hv_internal.h in Headers */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXHeadersBuildPhase section */
+
+/* Begin PBXNativeTarget section */
+		202DC19730D2DC6500EEC4CA /* Hypervisor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 202DC1AC30D2DC6500EEC4CA /* Build configuration list for PBXNativeTarget "Hypervisor" */;
+			buildPhases = (
+				202DC19330D2DC6500EEC4CA /* Headers */,
+				202DC19430D2DC6500EEC4CA /* Sources */,
+				202DC19530D2DC6500EEC4CA /* Frameworks */,
+				202DC19630D2DC6500EEC4CA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				202DC19A30D2DC6500EEC4CA /* Hypervisor */,
+			);
+			name = Hypervisor;
+			packageProductDependencies = (
+			);
+			productName = Hypervisor;
+			productReference = 202DC19830D2DC6500EEC4CA /* Hypervisor.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		202DC1A230D2DC6500EEC4CA /* HypervisorTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 202DC1AF30D2DC6500EEC4CA /* Build configuration list for PBXNativeTarget "HypervisorTests" */;
+			buildPhases = (
+				202DC19F30D2DC6500EEC4CA /* Sources */,
+				202DC1A030D2DC6500EEC4CA /* Frameworks */,
+				202DC1A130D2DC6500EEC4CA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				202DC1A630D2DC6500EEC4CA /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				202DC1A730D2DC6500EEC4CA /* HypervisorTests */,
+			);
+			name = HypervisorTests;
+			packageProductDependencies = (
+			);
+			productName = HypervisorTests;
+			productReference = 202DC1A330D2DC6500EEC4CA /* HypervisorTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		202DC18F30D2DC6500EEC4CA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2630;
+				LastUpgradeCheck = 2630;
+				TargetAttributes = {
+					202DC19730D2DC6500EEC4CA = {
+						CreatedOnToolsVersion = 26.3;
+					};
+					202DC1A230D2DC6500EEC4CA = {
+						CreatedOnToolsVersion = 26.3;
+					};
+				};
+			};
+			buildConfigurationList = 202DC19230D2DC6500EEC4CA /* Build configuration list for PBXProject "Hypervisor" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 202DC18E30D2DC6500EEC4CA;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 202DC19930D2DC6500EEC4CA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				202DC19730D2DC6500EEC4CA /* Hypervisor */,
+				202DC1A230D2DC6500EEC4CA /* HypervisorTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		202DC19630D2DC6500EEC4CA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		202DC1A130D2DC6500EEC4CA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		202DC19430D2DC6500EEC4CA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		202DC19F30D2DC6500EEC4CA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		202DC1A630D2DC6500EEC4CA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 202DC19730D2DC6500EEC4CA /* Hypervisor */;
+			targetProxy = 202DC1A530D2DC6500EEC4CA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		202DC1AA30D2DC6500EEC4CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.8;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				VERSIONING_SYSTEM = "apple-generic";
+				VERSION_INFO_PREFIX = "";
+			};
+			name = Debug;
+		};
+		202DC1AB30D2DC6500EEC4CA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.8;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VERSIONING_SYSTEM = "apple-generic";
+				VERSION_INFO_PREFIX = "";
+			};
+			name = Release;
+		};
+		202DC1AD30D2DC6500EEC4CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUILD_LIBRARY_FOR_DISTRIBUTION = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)",
+					"$(SRCROOT)/Hypervisor",
+				);
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				MODULE_VERIFIER_SUPPORTED_LANGUAGES = "objective-c objective-c++";
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu17 gnu++20";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybycompany.Hypervisor;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INSTALL_MODULE = YES;
+				SWIFT_INSTALL_OBJC_HEADER = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		202DC1AE30D2DC6500EEC4CA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUILD_LIBRARY_FOR_DISTRIBUTION = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)",
+					"$(SRCROOT)/Hypervisor",
+				);
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				MODULE_VERIFIER_SUPPORTED_LANGUAGES = "objective-c objective-c++";
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu17 gnu++20";
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybycompany.Hypervisor;
+				PRODUCT_NAME = "$(TARGET_NAME:c99extidentifier)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INSTALL_MODULE = YES;
+				SWIFT_INSTALL_OBJC_HEADER = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		202DC1B030D2DC6500EEC4CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybycompany.HypervisorTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		202DC1B130D2DC6500EEC4CA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bybycompany.HypervisorTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		202DC19230D2DC6500EEC4CA /* Build configuration list for PBXProject "Hypervisor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				202DC1AA30D2DC6500EEC4CA /* Debug */,
+				202DC1AB30D2DC6500EEC4CA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		202DC1AC30D2DC6500EEC4CA /* Build configuration list for PBXNativeTarget "Hypervisor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				202DC1AD30D2DC6500EEC4CA /* Debug */,
+				202DC1AE30D2DC6500EEC4CA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		202DC1AF30D2DC6500EEC4CA /* Build configuration list for PBXNativeTarget "HypervisorTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				202DC1B030D2DC6500EEC4CA /* Debug */,
+				202DC1B130D2DC6500EEC4CA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 202DC18F30D2DC6500EEC4CA /* Project object */;
+}

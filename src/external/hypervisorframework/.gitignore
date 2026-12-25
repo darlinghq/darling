@@ -1,0 +1,13 @@
+# Build output
+build/
+*.o
+*.dSYM/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# Scratch
+.check/
+.linux-shim.h

@@ -796,6 +796,7 @@
 { "heim_uniq_alloc", 0x4u },
 { "hpet_register_callback", 0x1u },
 { "httpSetTimeout", 0x4u },
+{ "hv_x86_vcpu_for_each", 0x1u },
 { "hx509_certs_info", 0x4u },
 { "hx509_certs_iter_f", 0x4u },
 { "hx509_query_match_cmp_func", 0x2u },
