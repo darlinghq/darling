@@ -37,6 +37,8 @@ typedef OSStatus AUAudioUnitStatus;
 typedef uint32_t AUAudioFrameCount;
 typedef uint32_t AUAudioChannelCount;
 typedef int64_t AUEventSampleTime;
+// "Now"; add up to 2^32-1 for a frame offset into the next render cycle.
+static const AUEventSampleTime AUEventSampleTimeImmediate = (AUEventSampleTime) 0xffffffff00000000LL;
 
 typedef NS_ENUM(NSInteger, AUAudioUnitBusType) {
 	AUAudioUnitBusTypeInput = 1,
@@ -56,6 +58,13 @@ typedef AUAudioUnitStatus (^AUInternalRenderBlock)(AudioUnitRenderActionFlags *a
 	const AURenderEvent * _Nullable realtimeEventListHead, AURenderPullInputBlock _Nullable pullInputBlock);
 
 @class AVAudioFormat, AUAudioUnitBusArray, AUAudioUnitPreset;
+
+typedef void (^AURenderObserver)(AudioUnitRenderActionFlags actionFlags, const AudioTimeStamp *timestamp,
+	AUAudioFrameCount frameCount, NSInteger outputBusNumber);
+typedef void (^AUScheduleParameterBlock)(AUEventSampleTime eventSampleTime, AUAudioFrameCount rampDurationSampleFrames,
+	AUParameterAddress parameterAddress, AUValue value);
+// One or more complete MIDI messages, each with its status byte; system exclusive comes alone.
+typedef void (^AUScheduleMIDIEventBlock)(AUEventSampleTime eventSampleTime, uint8_t cable, NSInteger length, const uint8_t *midiBytes);
 
 typedef BOOL (^AUHostMusicalContextBlock)(double * _Nullable currentTempo, double * _Nullable timeSignatureNumerator,
 	NSInteger * _Nullable timeSignatureDenominator, double * _Nullable currentBeatPosition, NSInteger * _Nullable sampleOffsetToNextBeat,
@@ -98,7 +107,14 @@ typedef BOOL (^AUHostTransportStateBlock)(AUHostTransportStateFlags * _Nullable 
 @property (nonatomic, readonly) AURenderBlock renderBlock;
 @property (nonatomic, readonly) AUInternalRenderBlock internalRenderBlock;
 
+// Queues parameter changes for the next render; safe on the render thread.
+@property (nonatomic, readonly) AUScheduleParameterBlock scheduleParameterBlock;
+// Queues MIDI messages like the above; nil unless the unit is a music device, music effect or MIDI processor.
+@property (nonatomic, readonly, nullable) AUScheduleMIDIEventBlock scheduleMIDIEventBlock;
 @property (nonatomic) AUAudioFrameCount maximumFramesToRender;
+// Returns 0, which names no observer, when no more can be added.
+- (NSInteger)tokenByAddingRenderObserver:(AURenderObserver)observer;
+- (void)removeRenderObserver:(NSInteger)token;
 @property (nonatomic, retain, nullable) AUParameterTree *parameterTree;
 @property (nonatomic, readonly) BOOL canProcessInPlace;
 @property (nonatomic) BOOL shouldBypassEffect;

@@ -30,6 +30,47 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(uint8_t, AURenderEventType) {
+	AURenderEventParameter = 1,
+	AURenderEventParameterRamp = 2,
+	AURenderEventMIDI = 8,
+	AURenderEventMIDISysEx = 9,
+};
+
+// GUESS: natural alignment (the field offsets are the same with 4-byte packing).
+typedef struct AURenderEventHeader {
+	union AURenderEvent * _Nullable next;
+	AUEventSampleTime eventSampleTime;
+	AURenderEventType eventType;
+	uint8_t reserved;
+} AURenderEventHeader;
+
+typedef struct AUParameterEvent {
+	union AURenderEvent * _Nullable next;
+	AUEventSampleTime eventSampleTime;
+	AURenderEventType eventType;
+	uint8_t reserved[3];
+	AUAudioFrameCount rampDurationSampleFrames;
+	AUParameterAddress parameterAddress;
+	AUValue value;
+} AUParameterEvent;
+
+typedef struct AUMIDIEvent {
+	union AURenderEvent * _Nullable next;
+	AUEventSampleTime eventSampleTime;
+	AURenderEventType eventType;
+	uint8_t reserved;
+	uint16_t length;
+	uint8_t cable;
+	uint8_t data[3];
+} AUMIDIEvent;
+
+union AURenderEvent {
+	AURenderEventHeader head;
+	AUParameterEvent parameter;
+	AUMIDIEvent MIDI;
+};
+
 @interface AUAudioUnit (AUAudioUnitImplementation)
 // A subclass that rejects a format after calling super's -allocateRenderResourcesAndReturnError: resets this to NO.
 - (void)setRenderResourcesAllocated:(BOOL)flag;

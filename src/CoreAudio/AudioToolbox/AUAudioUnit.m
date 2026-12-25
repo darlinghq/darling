@@ -18,6 +18,9 @@
 */
 
 #import <AudioToolbox/AUAudioUnitImplementation.h>
+#import <stdatomic.h>
+#import <stddef.h>
+#import <string.h>
 
 // Like the header, 64-bit (modern runtime) only. Manual reference counting, as the rest of the framework.
 #ifdef __OBJC2__
@@ -89,12 +92,163 @@ static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *
 	return NULL;
 }
 
+// Scheduled events wait in a fixed queue without locks or allocation, as the render thread uses it.
+#define EVENT_SLOTS 256
+#define OBSERVER_SLOTS 32
+
+enum { EventFree, EventWriting, EventReady, EventTaken };
+
+typedef struct {
+	atomic_int state;
+	uint64_t order;
+	AURenderEvent event;
+} AUEventSlot;
+
+typedef struct {
+	AUEventSlot slots[EVENT_SLOTS];
+	atomic_uint_fast64_t order;
+} AUEventQueue;
+
+// A place for the caller to fill and then mark EventReady, or NULL.
+static AUEventSlot *claimSlot(AUEventQueue *queue)
+{
+	for (int i = 0; i < EVENT_SLOTS; i++) {
+		AUEventSlot *slot = &queue->slots[i];
+		int expected = EventFree;
+
+		if (!atomic_compare_exchange_strong(&slot->state, &expected, EventWriting))
+			continue;
+		slot->order = atomic_fetch_add(&queue->order, 1);
+		return slot;
+	}
+	// GUESS: an event that does not fit the queue is dropped; the render thread may be the caller.
+	return NULL;
+}
+
+static void scheduleParameter(AUEventQueue *queue, AUEventSampleTime time, AUAudioFrameCount ramp, AUParameterAddress address, AUValue value)
+{
+	AUEventSlot *slot = claimSlot(queue);
+	if (!slot)
+		return;
+	slot->event.parameter = (AUParameterEvent) {
+		.eventSampleTime = time,
+		.eventType = ramp ? AURenderEventParameterRamp : AURenderEventParameter,
+		.rampDurationSampleFrames = ramp,
+		.parameterAddress = address,
+		.value = value,
+	};
+	atomic_store(&slot->state, EventReady);
+}
+
+// 0 for a data byte and for system exclusive.
+static NSInteger midiMessageLength(uint8_t status)
+{
+	if (status < 0x80 || status == 0xf0 || status == 0xf7)
+		return 0;
+	if (status < 0xf0)
+		return (status & 0xe0) == 0xc0 ? 2 : 3;
+	if (status == 0xf2)
+		return 3;
+	return status == 0xf1 || status == 0xf3 ? 2 : 1;
+}
+
+// One event for each message; stops at what is no complete message.
+// GUESS: system exclusive does not fit the three data bytes of an event and is dropped.
+static void scheduleMIDI(AUEventQueue *queue, AUEventSampleTime time, uint8_t cable, NSInteger length, const uint8_t *bytes)
+{
+	NSInteger count;
+
+	for (NSInteger offset = 0; offset < length; offset += count) {
+		count = midiMessageLength(bytes[offset]);
+		if (!count || count > length - offset)
+			return;
+		for (NSInteger i = 1; i < count; i++) {
+			if (bytes[offset + i] & 0x80)
+				return;
+		}
+
+		AUEventSlot *slot = claimSlot(queue);
+		if (!slot)
+			return;
+		slot->event.MIDI = (AUMIDIEvent) {
+			.eventSampleTime = time,
+			.eventType = AURenderEventMIDI,
+			.length = count,
+			.cable = cable,
+		};
+		memcpy(slot->event.MIDI.data, bytes + offset, count);
+		atomic_store(&slot->state, EventReady);
+	}
+}
+
+static AUEventSlot *slotOfEvent(AURenderEvent *event)
+{
+	return (AUEventSlot *) ((char *) event - offsetof(AUEventSlot, event));
+}
+
+// Links the events due before the end of this render cycle, ordered by time, then by scheduling order.
+static const AURenderEvent *takeEvents(AUEventQueue *queue, AUEventSampleTime start, AUAudioFrameCount frames)
+{
+	AURenderEvent *head = NULL;
+
+	for (int i = 0; i < EVENT_SLOTS; i++) {
+		AUEventSlot *slot = &queue->slots[i];
+		int expected = EventReady;
+
+		if (!atomic_compare_exchange_strong(&slot->state, &expected, EventTaken))
+			continue;
+
+		AUEventSampleTime time = slot->event.head.eventSampleTime;
+
+		// The 2^32 values from AUEventSampleTimeImmediate on are offsets into this cycle.
+		if (time < 0 && time >= AUEventSampleTimeImmediate)
+			slot->event.head.eventSampleTime = time = start + (time - AUEventSampleTimeImmediate);
+		if (time >= start + (AUEventSampleTime) frames) {
+			atomic_store(&slot->state, EventReady);
+			continue;
+		}
+
+		AURenderEvent **link = &head;
+
+		while (*link && ((*link)->head.eventSampleTime < time
+				|| ((*link)->head.eventSampleTime == time && slotOfEvent(*link)->order < slot->order)))
+			link = &(*link)->head.next;
+		slot->event.head.next = *link;
+		*link = &slot->event;
+	}
+	return head;
+}
+
+static void releaseEvents(AUEventQueue *queue, int from)
+{
+	for (int i = 0; i < EVENT_SLOTS; i++) {
+		int expected = from;
+		atomic_compare_exchange_strong(&queue->slots[i].state, &expected, EventFree);
+	}
+}
+
+static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFlags flags, const AudioTimeStamp *timestamp,
+	AUAudioFrameCount frames, NSInteger bus)
+{
+	for (int i = 0; i < OBSERVER_SLOTS; i++) {
+		AURenderObserver observer = (AURenderObserver) atomic_load(&observers[i]);
+		if (observer)
+			observer(flags, timestamp, frames, bus);
+	}
+}
+
 @implementation AUAudioUnit {
 	AudioComponentDescription _description;
 	NSString *_name;
 	UInt32 _version;
 	BOOL _allocated;
 	AUAudioUnitBusArray *_emptyInputs, *_emptyOutputs;
+	AUEventQueue _events;
+	_Atomic(void *) _observers[OBSERVER_SLOTS];
+	NSInteger _observerTokens[OBSERVER_SLOTS];
+	NSInteger _lastToken;
+	// A render may still be calling a removed observer; released with the render resources.
+	NSMutableArray *_removedObservers;
 }
 
 @synthesize fullState = _fullState;
@@ -109,6 +263,7 @@ static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *
 	_version = entry.version;
 	_maximumFramesToRender = 512;
 	_renderQuality = 127; // GUESS: kRenderQuality_Max
+	_removedObservers = [NSMutableArray new];
 	_component = AudioComponentFindNext(NULL, &_description);
 	if (!entry && _component) {
 		CFStringRef componentName = NULL;
@@ -170,6 +325,9 @@ static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *
 	[_contextName release];
 	[_musicalContextBlock release];
 	[_transportStateBlock release];
+	for (int i = 0; i < OBSERVER_SLOTS; i++)
+		[(id) atomic_load(&_observers[i]) release];
+	[_removedObservers release];
 	[super dealloc];
 }
 
@@ -228,10 +386,15 @@ static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *
 - (void)deallocateRenderResources
 {
 	_allocated = NO;
+	releaseEvents(&_events, EventReady);
+	@synchronized (self) {
+		[_removedObservers removeAllObjects];
+	}
 }
 
 - (void)reset
 {
+	releaseEvents(&_events, EventReady);
 }
 
 - (BOOL)renderResourcesAllocated
@@ -376,8 +539,67 @@ static AudioComponentPlugInInterface *noPlugIn(const AudioComponentDescription *
 			return kAudioUnitErr_Uninitialized;
 		if (frameCount > weakSelf->_maximumFramesToRender)
 			return kAudioUnitErr_TooManyFramesToProcess;
-		return internal(actionFlags, timestamp, frameCount, outputBusNumber, outputData, NULL, pullInputBlock);
+		const AURenderEvent *events = takeEvents(&weakSelf->_events, (AUEventSampleTime) timestamp->mSampleTime, frameCount);
+		AudioUnitRenderActionFlags flags = actionFlags ? *actionFlags : 0;
+		notifyObservers(weakSelf->_observers, flags | kAudioUnitRenderAction_PreRender, timestamp, frameCount, outputBusNumber);
+		AUAudioUnitStatus status = internal(actionFlags, timestamp, frameCount, outputBusNumber, outputData, events, pullInputBlock);
+		releaseEvents(&weakSelf->_events, EventTaken);
+		flags = actionFlags ? *actionFlags : flags;
+		if (status != noErr)
+			flags |= kAudioUnitRenderAction_PostRenderError;
+		notifyObservers(weakSelf->_observers, flags | kAudioUnitRenderAction_PostRender, timestamp, frameCount, outputBusNumber);
+		if (actionFlags)
+			*actionFlags = flags;
+		return status;
 	} copy] autorelease];
+}
+
+- (AUScheduleParameterBlock)scheduleParameterBlock
+{
+	__block AUAudioUnit *weakSelf = self;
+	return [[^(AUEventSampleTime time, AUAudioFrameCount ramp, AUParameterAddress address, AUValue value) {
+		scheduleParameter(&weakSelf->_events, time, ramp, address, value);
+	} copy] autorelease];
+}
+
+- (AUScheduleMIDIEventBlock)scheduleMIDIEventBlock
+{
+	if (!self.musicDeviceOrEffect && _description.componentType != kAudioUnitType_MIDIProcessor)
+		return nil;
+	__block AUAudioUnit *weakSelf = self;
+	return [[^(AUEventSampleTime time, uint8_t cable, NSInteger length, const uint8_t *bytes) {
+		scheduleMIDI(&weakSelf->_events, time, cable, length, bytes);
+	} copy] autorelease];
+}
+
+- (NSInteger)tokenByAddingRenderObserver:(AURenderObserver)observer
+{
+	@synchronized (self) {
+		for (int i = 0; i < OBSERVER_SLOTS; i++) {
+			if (!_observerTokens[i]) {
+				_observerTokens[i] = ++_lastToken;
+				atomic_store(&_observers[i], (void *) [observer copy]);
+				return _observerTokens[i];
+			}
+		}
+	}
+	NSLog(@"AUAudioUnit: more than %d render observers", OBSERVER_SLOTS);
+	return 0;
+}
+
+- (void)removeRenderObserver:(NSInteger)token
+{
+	@synchronized (self) {
+		for (int i = 0; token && i < OBSERVER_SLOTS; i++) {
+			if (_observerTokens[i] == token) {
+				id observer = (id) atomic_exchange(&_observers[i], NULL);
+				if (_allocated)
+					[_removedObservers addObject: observer];
+				[observer release];
+				_observerTokens[i] = 0;
+			}
+		}
+	}
 }
 
 @end
