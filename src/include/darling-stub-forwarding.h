@@ -70,4 +70,16 @@ static inline void DarlingStubForwardInvocation(id receiver, NSInvocation *invoc
 	[invocation setReturnValue: &result];
 }
 
+// Like DarlingStubForwardInvocation, but reports the call to libdarlingstubs (rate limited, logged to a file) instead of NSLog.
+// The framework that uses it links the `darlingstubs` target.
+void darling_stub_objc_forward(id receiver, SEL selector);
+
+static inline void DarlingStubForwardInvocationLogged(id receiver, NSInvocation *invocation)
+{
+	darling_stub_objc_forward(receiver, [invocation selector]);
+
+	void *result = NULL;
+	[invocation setReturnValue: &result];
+}
+
 #endif
