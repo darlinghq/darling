@@ -222,7 +222,7 @@ static BOOL overridesNSObject(id object, SEL selector)
 // NO. Black-box observation on macOS 10.14.4 and 26.7.3 (x86_64, legacy WebView, an object set on the window script
 // object) agrees: a class without isSelectorExcludedFromWebScript: / isKeyExcludedFromWebScript: exposes neither
 // methods nor keys, one answering NO exposes its own methods and instance variables, and NSObject's methods are
-// never exposed. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
+// never exposed. The two methods are independent: a class with only one of them exposes that kind of name alone. Guest test: tests/webkit-runner/proxy (proxy-legacy script).
 static void addMethodName(NSString *name, Method method, NSMutableDictionary *methods, NSMutableArray *names,
                           NSMutableArray *counts)
 {
