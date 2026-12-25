@@ -36,7 +36,9 @@
 extern char** environ;
 
 // How long the client waits for a runner it started to say hello, and a peer for the answer to it.
-#define WKR_HANDSHAKE_TIMEOUT_MS 20000u
+// Long: a runner that exits is noticed at once, and one that is alive may only be slow to load its
+// libraries from a busy disk. Giving up on it leaves the client without WebKit.
+#define WKR_HANDSHAKE_TIMEOUT_MS 120000u
 #define WKR_HANDSHAKE_POLL_MS 250u
 // How often and how long a dead runner is waited for: its port dies shortly before the process
 // can be collected.

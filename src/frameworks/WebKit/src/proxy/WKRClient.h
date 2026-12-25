@@ -36,6 +36,12 @@ WKRChannel *WKRClientCurrentChannel(void);
 // Whether this installation has a runner at all, without starting it.
 BOOL WKRClientRunnerInstalled(void);
 
+// Sends the runner, if there is one, what changed in the cookies since it was last told. Changes are sent as they
+// happen; this is for the accept policy, whose changes are not notified of.
+void WKRClientSyncCookies(void);
+
 // Views receive the messages addressed to their view ID. The client does not retain them.
 uint32_t WKRClientRegisterView(WKRRemoteView *view);
 void WKRClientUnregisterView(uint32_t viewID);
+// nil if there is none.
+WKRRemoteView *WKRClientViewForID(uint32_t viewID);

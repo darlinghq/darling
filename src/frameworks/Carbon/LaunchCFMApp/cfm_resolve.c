@@ -241,7 +241,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	uint8_t *vector;
 	int found;
 
-	if (kind != CFM_STDCLIB_NONE) {
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->program_routine != NULL && group != NULL
+		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
+		routine = NULL;
+		found = 1;
+	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
 		if (!runtime_address(r, lib, sym, kind, &p))
 			return 0;
