@@ -400,6 +400,26 @@ static void color_pattern_pixel(struct QDPort *p, uint8_t *a, int shift, RGBColo
 	store(p, a, shift, (RGBColor) {r[0], r[1], r[2]});
 }
 
+static Boolean same_pixel(RGBColor a, RGBColor b)
+{
+	return a.red == b.red && a.green == b.green && a.blue == b.blue;
+}
+
+// The hilite mode (Imaging With QuickDraw, "Highlighting"): a pixel of the background color becomes one of the port's highlight color,
+// and one of the highlight color becomes the background color; the others stay. The colors are compared as the pixels hold them.
+static void hilite_pixel(struct QDPort *p, uint8_t *a, int shift, RGBColor bg)
+{
+	RGBColor now = load(p, a, shift), back, high;
+
+	store(p, a, shift, bg);
+	back = load(p, a, shift);
+	store(p, a, shift, p->hiliteColor);
+	high = load(p, a, shift);
+	if (same_pixel(now, back))
+		return;   // the highlight color is stored
+	store(p, a, shift, same_pixel(now, high) ? bg : now);
+}
+
 // Pattern transfer of one pixel (Imaging With QuickDraw, Table 3-1, color behaviour 4-34).
 static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, short mode,
 		RGBColor fg, RGBColor bg)
@@ -420,6 +440,11 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		}
 	} else {
 		bit = pattern_bit(pat, x, y);
+	}
+	if (mode == hilite) {
+		if (bit)
+			hilite_pixel(p, a, shift, bg);
+		return;
 	}
 	if (mode & 4)
 		bit = !bit;
