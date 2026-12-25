@@ -85,6 +85,8 @@ struct classic_glue_env {
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
 	void (*host_leave)(void *ctx);
 	void (*host_enter)(void *ctx);
+	/* Optional: whether the calling thread is the one that has the engine now (host_enter would do nothing, and host_leave would let go of it) */
+	int (*host_held)(void *ctx);
 	/* Optional: reads size bytes (1, 2 or 4, big-endian) of guest memory at address into *value and returns 1, or returns 0 when any of them is
 	   not mapped, instead of faulting. Passed the environment itself as ctx. A pointer the Toolbox finds in a record of the program, rather than
 	   one the program passes, may be stale: memory the program has given to something else. NULL where there is no engine. */

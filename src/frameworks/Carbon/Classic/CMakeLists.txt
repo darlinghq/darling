@@ -282,7 +282,7 @@ target_include_directories(test_classic_region PRIVATE ${CMAKE_SOURCE_DIR}/src/f
 add_test(NAME classic_region COMMAND test_classic_region)
 
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
+add_library(classic_mem STATIC classic_mem.c classic_ppcmem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
@@ -298,7 +298,7 @@ target_include_directories(test_classic_menu_colors PRIVATE ${CLASSIC_TESTS} ${C
 target_compile_options(test_classic_menu_colors PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 add_test(NAME classic_menu_colors COMMAND test_classic_menu_colors)
 
-foreach(check mem mem24 memfam resmem mirror grafport menus qdprocs)
+foreach(check mem mem24 ppcmem memfam resmem mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)

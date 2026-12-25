@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMHTMLImageElement.h>
-#import "WKStubForwarding.h"
+// The Document Object Model of a page. Each header declares the classes of one part of it.
 
-@implementation DOMHTMLImageElement
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
+#import <WebKit/DOMCore.h>
+#import <WebKit/DOMStylesheets.h>
+#import <WebKit/DOMCSS.h>
+#import <WebKit/DOMEvents.h>
+#import <WebKit/DOMHTML.h>
+#import <WebKit/DOMRanges.h>
+#import <WebKit/DOMTraversal.h>
+#import <WebKit/DOMViews.h>
+#import <WebKit/DOMXPath.h>

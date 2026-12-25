@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMRange.h>
-#import "WKStubForwarding.h"
+// The downloads of the runner's web views, as the client's download delegates see them. The transfer
+// is the runner's. A download outlives its web view, so its messages carry no view ID.
 
-@implementation DOMRange
+#import <Foundation/Foundation.h>
+#include "WKRChannel.h"
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
+// Handles a message without a view ID. NO: not one of a download.
+BOOL WKRDownloadHandleMessage(WKRChannel *channel, WKRMessage *message);
+// The runner died: the downloads in progress fail.
+void WKRDownloadRunnerDidDisconnect(void);

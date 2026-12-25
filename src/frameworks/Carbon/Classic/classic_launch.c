@@ -97,12 +97,34 @@ static void place_screen_block(const struct classic_host *ch, const struct cfm_h
 	place(display, screen.host, screen.length);
 }
 
+static int records_map(void *ctx, uint32_t length, uint8_t **memory, uint32_t *address)
+{
+	const struct cfm_host *host = ctx;
+
+	return host->map(host->ctx, length, memory, address);
+}
+
+/* The record heap's regions are full (classic_mem_record_source): one more, where the program can address it */
+static int more_records(void *ctx, uint32_t length, uint32_t *address, uint32_t *got)
+{
+	struct classic_launch *l = ctx;
+	struct classic_host ch = { (void *)l->records_host, records_map, NULL, NULL };
+	struct classic_region region;
+	struct classic_error e = { 0 };
+
+	if (classic_map(&ch, l->records_limit, length, &region, &e))
+		return 0;
+	*address = region.address;
+	*got = region.length;
+	return 1;
+}
+
 /* The room of the record heap's pointer blocks, below 16 MiB like the zone: the pixels of the window ports (a window's port is the
    display's memory, as large as the display or as the window), the windows and the ports. These are the system's memory and must not use
    up the application's partition (a window that fills a large display does that at once, and the program then finds no room to load its
-   next code segment). The room is a few displays of 1 bit, and at least 1 MiB; when that much address space is not left, the records
-   take their room from the zone as before. */
-static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host, uint64_t limit,
+   next code segment). The room is a few displays of 1 bit, and at least 1 MiB, and the heap gets more when it is full (more_records);
+   when that much address space is not left, the records take their room from the zone. */
+static void place_record_region(const struct classic_host *ch, struct classic_launch *l, const struct cfm_host *host, uint64_t limit,
 	int depth)
 {
 	struct classic_region region;
@@ -113,7 +135,11 @@ static void place_record_region(const struct classic_host *ch, struct classic_me
 		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, limit, CLASSIC_RECORD_REGION_MIN, &region, &e))
 			return;
 	}
-	classic_mem_record_region(mem, region.address, region.length);
+	if (classic_mem_record_region(&l->mem, region.address, region.length)) {
+		l->records_host = host;
+		l->records_limit = limit;
+		classic_mem_record_source(&l->mem, more_records, l);
+	}
 }
 
 static void res_guard_save(struct res_guard *g, const struct cfm_host *host)
@@ -674,7 +700,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	if (l->img.addr24)
 		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
-		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
+		place_record_region(&ch, l, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
 	if (host->find_routine) {
 		/* also for 24-bit addressing: the screen's memory is then the block below 16 MiB */
 		cfm_host_window_ports_on_screen(host);
@@ -849,9 +875,10 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
-	struct launch_io io = { host, err, path };
+	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
 	int status;
 
+	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
@@ -860,7 +887,12 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
-	return classic_run(&state, host, path, err);
+	{
+		static struct classic_host run_host;
+
+		run_host = (struct classic_host){ &io, io_map, io_warn, io_low };
+		return classic_run(&state, &run_host, path, err);
+	}
 #else
 	report(&state, &io);
 	fprintf(err, "LaunchCFMApp: %s: 68k run loop not built yet (task L5b)\n", path);
