@@ -115,8 +115,8 @@ const CFStringRef kCVImageBufferPreferredCleanApertureKey = CFSTR("CVPreferredCl
 const CFStringRef kCVImageBufferRegionOfInterestKey = CFSTR("RegionOfInterest");
 const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3 = CFSTR("DCI_P3");
 const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65 = CFSTR("P3_D65");
-// GUESS: the strings; the first is that of the CoreMedia format description extension.
 const CFStringRef kCVImageBufferHorizontalDisparityAdjustmentKey = CFSTR("HorizontalDisparityAdjustment");
+// GUESS: the two strings.
 const CFStringRef kCVImageBufferDisplayMaskRectangleStereoLeftKey = CFSTR("DisplayMaskRectangleStereoLeft");
 const CFStringRef kCVImageBufferDisplayMaskRectangleStereoRightKey = CFSTR("DisplayMaskRectangleStereoRight");
 

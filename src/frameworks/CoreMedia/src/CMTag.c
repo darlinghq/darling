@@ -32,12 +32,13 @@ const CMTag kCMTagMediaTypeVideo = TAG(MediaType, OSType, kCMMediaType_Video);
 const CMTag kCMTagMediaTypeAudio = TAG(MediaType, OSType, kCMMediaType_Audio);
 const CMTag kCMTagMediaTypeMetadata = TAG(MediaType, OSType, kCMMediaType_Metadata);
 const CMTag kCMTagMediaSubTypeMebx = TAG(MediaSubType, OSType, 'mebx');
-// GUESS: packing and projection tags hold OSType values, stereo tags hold flags.
 const CMTag kCMTagPackingTypeNone = TAG(PackingType, OSType, kCMPackingType_None);
 const CMTag kCMTagPackingTypeSideBySide = TAG(PackingType, OSType, kCMPackingType_SideBySide);
 const CMTag kCMTagPackingTypeOverUnder = TAG(PackingType, OSType, kCMPackingType_OverUnder);
 const CMTag kCMTagProjectionTypeRectangular = TAG(ProjectionType, OSType, kCMProjectionType_Rectangular);
 const CMTag kCMTagProjectionTypeEquirectangular = TAG(ProjectionType, OSType, kCMProjectionType_Equirectangular);
+const CMTag kCMTagProjectionTypeHalfEquirectangular = TAG(ProjectionType, OSType,
+	kCMProjectionType_HalfEquirectangular);
 const CMTag kCMTagProjectionTypeFisheye = TAG(ProjectionType, OSType, kCMProjectionType_Fisheye);
 const CMTag kCMTagStereoInterpretationOrderReversed = TAG(StereoViewInterpretation, Flags,
 	kCMStereoViewInterpretation_StereoOrderReversed);
@@ -79,16 +80,15 @@ Boolean CMTagHasFloat64Value(CMTag tag) { return tag.dataType == kCMTagDataType_
 Boolean CMTagHasOSTypeValue(CMTag tag) { return tag.dataType == kCMTagDataType_OSType; }
 Boolean CMTagHasFlagsValue(CMTag tag) { return tag.dataType == kCMTagDataType_Flags; }
 
-// A getter of the wrong type returns 0; the documentation only says to check the type first.
-int64_t CMTagGetSInt64Value(CMTag tag) { return CMTagHasSInt64Value(tag) ? (int64_t)tag.value : 0; }
-OSType CMTagGetOSTypeValue(CMTag tag) { return CMTagHasOSTypeValue(tag) ? (OSType)tag.value : 0; }
-uint64_t CMTagGetFlagsValue(CMTag tag) { return CMTagHasFlagsValue(tag) ? tag.value : 0; }
+// A getter of another type converts the raw value.
+int64_t CMTagGetSInt64Value(CMTag tag) { return (int64_t)tag.value; }
+OSType CMTagGetOSTypeValue(CMTag tag) { return (OSType)tag.value; }
+uint64_t CMTagGetFlagsValue(CMTag tag) { return tag.value; }
 
 Float64 CMTagGetFloat64Value(CMTag tag)
 {
-	Float64 value = 0;
-	if (CMTagHasFloat64Value(tag))
-		memcpy(&value, &tag.value, sizeof(value));
+	Float64 value;
+	memcpy(&value, &tag.value, sizeof(value));
 	return value;
 }
 
@@ -97,28 +97,17 @@ Boolean CMTagEqualToTag(CMTag tag1, CMTag tag2)
 	return tag1.category == tag2.category && tag1.dataType == tag2.dataType && tag1.value == tag2.value;
 }
 
-#define ORDER(a, b) ((a) < (b) ? kCFCompareLessThan : kCFCompareGreaterThan)
+#define ORDER(a, b) ((a) < (b) ? kCFCompareLessThan : (a) > (b) ? kCFCompareGreaterThan : kCFCompareEqualTo)
 
-// A signed key with the IEEE 754 total order: unlike <, it places -0, +0 and every NaN.
-static int64_t floatKey(uint64_t bits)
-{
-	int64_t key = (int64_t)bits;
-	return key ^ (int64_t)((uint64_t)(key >> 63) >> 1);
-}
-
-// GUESS: the order is category, data type, then the value as its type reads it.
+// SInt64 values compare unsigned. Floating point values compare as numbers: NaN equals any, and -0 equals 0.
 CFComparisonResult CMTagCompare(CMTag tag1, CMTag tag2)
 {
 	if (tag1.category != tag2.category)
 		return ORDER(tag1.category, tag2.category);
 	if (tag1.dataType != tag2.dataType)
 		return ORDER(tag1.dataType, tag2.dataType);
-	if (tag1.value == tag2.value)
-		return kCFCompareEqualTo;
-	if (tag1.dataType == kCMTagDataType_SInt64)
-		return ORDER((int64_t)tag1.value, (int64_t)tag2.value);
 	if (tag1.dataType == kCMTagDataType_Float64)
-		return ORDER(floatKey(tag1.value), floatKey(tag2.value));
+		return ORDER(CMTagGetFloat64Value(tag1), CMTagGetFloat64Value(tag2));
 	return ORDER(tag1.value, tag2.value);
 }
 
@@ -130,31 +119,43 @@ CFHashCode CMTagHash(CMTag tag)
 	return (CFHashCode)(h ^ (h >> 31));
 }
 
+// The characters of a four character code, which end at its first zero byte.
+static void fourChars(uint32_t code, char chars[5])
+{
+	for (int i = 0; i < 4; i++)
+		chars[i] = (char)(code >> (24 - 8 * i));
+	chars[4] = 0;
+}
+
 CFStringRef CMTagCopyDescription(CFAllocatorRef allocator, CMTag tag)
 {
+	char category[5], code[5];
+	fourChars(tag.category, category);
 	switch (tag.dataType) {
+		case kCMTagDataType_Invalid:
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s'{INVALID}"), category);
 		case kCMTagDataType_SInt64:
-			return CFStringCreateWithFormat(allocator, NULL, CFSTR("CMTag{category=0x%08x, SInt64=%lld}"),
-				(unsigned)tag.category, (long long)tag.value);
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:%lld <int64>}"), category,
+				(long long)tag.value);
 		case kCMTagDataType_Float64:
-			return CFStringCreateWithFormat(allocator, NULL, CFSTR("CMTag{category=0x%08x, Float64=%g}"),
-				(unsigned)tag.category, CMTagGetFloat64Value(tag));
+			// GUESS: two decimals for every number; only 1.50 was seen.
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:%.2f <Flt64>}"), category,
+				CMTagGetFloat64Value(tag));
 		case kCMTagDataType_OSType:
-			return CFStringCreateWithFormat(allocator, NULL, CFSTR("CMTag{category=0x%08x, OSType=0x%08x}"),
-				(unsigned)tag.category, (unsigned)tag.value);
+			fourChars((uint32_t)tag.value, code);
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:'%s' <OSType>}"), category, code);
 		case kCMTagDataType_Flags:
-			return CFStringCreateWithFormat(allocator, NULL, CFSTR("CMTag{category=0x%08x, Flags=0x%llx}"),
-				(unsigned)tag.category, (unsigned long long)tag.value);
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:0x%llx <flags>}"), category,
+				(unsigned long long)tag.value);
 		default:
-			return CFStringCreateWithFormat(allocator, NULL, CFSTR("CMTag{invalid}"));
+			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:<raw:0x%llx type:%u>}"),
+				category, (unsigned long long)tag.value, (unsigned)tag.dataType);
 	}
 }
 
-// GUESS: the number encoding. All three are SInt64 numbers, the value as its 64 bits whatever its type.
+// All three are SInt64 numbers, the value as its 64 bits whatever the data type, known or not.
 CFDictionaryRef CMTagCopyAsDictionary(CMTag tag, CFAllocatorRef allocator)
 {
-	if (!CMTagIsValid(tag))
-		return NULL;
 	const int64_t fields[3] = { tag.category, tag.dataType, (int64_t)tag.value };
 	const void *keys[3] = { kCMTagCategoryKey, kCMTagDataTypeKey, kCMTagValueKey };
 	const void *values[3];
@@ -183,6 +184,5 @@ CMTag CMTagMakeFromDictionary(CFDictionaryRef dict)
 		|| !readNumber(dict, kCMTagValueKey, &value) || category < 0 || category > UINT32_MAX
 		|| dataType < 0 || dataType > UINT32_MAX)
 		return kCMTagInvalid;
-	CMTag tag = makeTag((CMTagCategory)category, (CMTagDataType)dataType, (uint64_t)value);
-	return CMTagIsValid(tag) ? tag : kCMTagInvalid;
+	return makeTag((CMTagCategory)category, (CMTagDataType)dataType, (uint64_t)value);
 }

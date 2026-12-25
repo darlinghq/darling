@@ -23,35 +23,35 @@
 #include <CoreMedia/CMBase.h>
 #include <CoreMedia/CMFormatDescription.h>
 
-// Apple documents these names and types but no numbers: every value marked GUESS is Darling's own.
+// Apple documents these names and types but no numbers. Values marked GUESS are Darling's own; the others are
+// those of macOS 15.8.3.
 
 CF_IMPLICIT_BRIDGING_ENABLED
 
 typedef CF_ENUM(FourCharCode, CMTagCategory) {
 	kCMTagCategory_Undefined = 0, // GUESS
-	kCMTagCategory_MediaType = 'mdia', // GUESS
-	kCMTagCategory_MediaSubType = 'msub', // GUESS
+	kCMTagCategory_MediaType = 'mdia',
+	kCMTagCategory_MediaSubType = 'msub',
 	kCMTagCategory_TrackID = 'trak', // GUESS
 	kCMTagCategory_ChannelID = 'chnl', // GUESS
 	kCMTagCategory_VideoLayerID = 'vlay', // GUESS
 	kCMTagCategory_PixelFormat = 'pixf', // GUESS
-	kCMTagCategory_PackingType = 'pack', // GUESS
-	kCMTagCategory_ProjectionType = 'proj', // GUESS
-	kCMTagCategory_StereoView = 'eyes', // GUESS
-	kCMTagCategory_StereoViewInterpretation = 'eyei', // GUESS
+	kCMTagCategory_PackingType = 'pack',
+	kCMTagCategory_ProjectionType = 'proj',
+	kCMTagCategory_StereoView = 'eyes',
+	kCMTagCategory_StereoViewInterpretation = 'eyip',
 };
 
 typedef CF_ENUM(uint32_t, CMTagDataType) {
-	kCMTagDataType_Invalid = 0, // GUESS
-	kCMTagDataType_SInt64 = 2, // GUESS
-	kCMTagDataType_Float64 = 3, // GUESS
-	kCMTagDataType_OSType = 5, // GUESS
-	kCMTagDataType_Flags = 7, // GUESS
+	kCMTagDataType_Invalid = 0,
+	kCMTagDataType_SInt64 = 2,
+	kCMTagDataType_Float64 = 3,
+	kCMTagDataType_OSType = 5,
+	kCMTagDataType_Flags = 7,
 };
 
 typedef uint64_t CMTagValue;
 
-// GUESS: the member order; the documentation names the three members and their types.
 typedef struct CMTag {
 	CMTagCategory category;
 	CMTagDataType dataType;
@@ -64,28 +64,28 @@ typedef CF_ENUM(OSStatus, CMTagError) {
 };
 
 typedef CF_ENUM(uint64_t, CMPackingType) {
-	kCMPackingType_None = 'none', // GUESS
-	kCMPackingType_SideBySide = 'side', // GUESS
-	kCMPackingType_OverUnder = 'over', // GUESS
+	kCMPackingType_None = 'none',
+	kCMPackingType_SideBySide = 'side',
+	kCMPackingType_OverUnder = 'over',
 };
 
 typedef CF_ENUM(uint64_t, CMProjectionType) {
-	kCMProjectionType_Rectangular = 'rect', // GUESS
-	kCMProjectionType_Equirectangular = 'equi', // GUESS
-	kCMProjectionType_HalfEquirectangular = 'hequ', // GUESS
-	kCMProjectionType_Fisheye = 'fish', // GUESS
+	kCMProjectionType_Rectangular = 'rect',
+	kCMProjectionType_Equirectangular = 'equi',
+	kCMProjectionType_HalfEquirectangular = 'hequ',
+	kCMProjectionType_Fisheye = 'fish',
 	kCMProjectionType_ParametricImmersive = 'prim', // GUESS
 };
 
 typedef CF_OPTIONS(uint64_t, CMStereoViewComponents) {
-	kCMStereoView_None = 0, // GUESS
-	kCMStereoView_LeftEye = 1 << 0, // GUESS
-	kCMStereoView_RightEye = 1 << 1, // GUESS
+	kCMStereoView_None = 0,
+	kCMStereoView_LeftEye = 1 << 0,
+	kCMStereoView_RightEye = 1 << 1,
 };
 
 typedef CF_OPTIONS(uint64_t, CMStereoViewInterpretationOptions) {
 	kCMStereoViewInterpretation_Default = 0, // GUESS
-	kCMStereoViewInterpretation_StereoOrderReversed = 1 << 0, // GUESS
+	kCMStereoViewInterpretation_StereoOrderReversed = 1 << 0,
 	kCMStereoViewInterpretation_AdditionalViews = 1 << 1, // GUESS
 };
 
@@ -99,6 +99,7 @@ CM_EXPORT const CMTag kCMTagPackingTypeSideBySide API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagPackingTypeOverUnder API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeRectangular API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeEquirectangular API_AVAILABLE(macos(14.0));
+CM_EXPORT const CMTag kCMTagProjectionTypeHalfEquirectangular API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagProjectionTypeFisheye API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagStereoInterpretationOrderReversed API_AVAILABLE(macos(14.0));
 CM_EXPORT const CMTag kCMTagStereoLeftAndRightEye API_AVAILABLE(macos(14.0));

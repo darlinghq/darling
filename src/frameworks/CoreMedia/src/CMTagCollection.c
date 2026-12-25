@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// GUESS: a collection is a set. It is kept sorted by CMTagCompare, so equal collections have equal arrays.
+// GUESS: a collection is a set. It is kept sorted, so equal collections have equal arrays.
 
 #include <CoreMedia/CoreMedia.h>
 #include "CMClass.h"
@@ -65,6 +65,22 @@ CM_CLASS(CMTagCollection_, "CMTagCollection", .finalize = tagCollectionFinalize,
 
 CFTypeID CMTagCollectionGetTypeID(void) { return CMTagCollection_GetTypeID(); }
 
+// A signed key with the IEEE 754 total order: unlike <, it places -0, +0 and every NaN.
+static int64_t floatKey(uint64_t bits)
+{
+	int64_t key = (int64_t)bits;
+	return key ^ (int64_t)((uint64_t)(key >> 63) >> 1);
+}
+
+// The order of the array: that of CMTagCompare, made total for the floating point values it calls equal.
+static CFComparisonResult orderTags(CMTag a, CMTag b)
+{
+	CFComparisonResult order = CMTagCompare(a, b);
+	if (order != kCFCompareEqualTo || a.value == b.value)
+		return order;
+	return floatKey(a.value) < floatKey(b.value) ? kCFCompareLessThan : kCFCompareGreaterThan;
+}
+
 // The index of the tag, or of the place where it belongs.
 static CMItemCount findTag(const Collection *collection, CMTag tag, Boolean *found)
 {
@@ -72,7 +88,7 @@ static CMItemCount findTag(const Collection *collection, CMTag tag, Boolean *fou
 	*found = false;
 	while (low < high) {
 		CMItemCount middle = low + (high - low) / 2;
-		CFComparisonResult order = CMTagCompare(collection->tags[middle], tag);
+		CFComparisonResult order = orderTags(collection->tags[middle], tag);
 		if (order == kCFCompareEqualTo) {
 			*found = true;
 			return middle;
