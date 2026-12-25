@@ -1343,8 +1343,10 @@ static OSStatus styleOfWindow(WindowClass cls, WindowAttributes attributes, uint
 			return errUnrecognizedWindowClass;
 	}
 
-	if (cls != kOverlayWindowClass && cls != kPlainWindowClass && cls != kAltPlainWindowClass && cls != kSimpleWindowClass &&
-		!(attributes & kWindowResizableAttribute))
+	// A window without the resizable attribute has no size box, so the user cannot resize it (the program may, with SizeWindow): a plain
+	// box as well as a document window (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager": only a window with a size box is
+	// resized by the user). The window system is told so, and does not give it a size of its own choosing (a tiling compositor).
+	if (cls != kOverlayWindowClass && !(attributes & kWindowResizableAttribute))
 		flags |= kCGSWindowStyleFixedSize;
 	if (!(attributes & kWindowCloseBoxAttribute))
 		flags |= kCGSWindowStyleNoClose;
