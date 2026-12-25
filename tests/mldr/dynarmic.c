@@ -1303,6 +1303,57 @@ static void test_persistent_cache(void)
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
+static unsigned fast_svc_calls;
+static uint64_t fast_svc_last_address;
+static uint32_t fast_svc_last_immediate;
+
+// Completes `svc #0` with x8 == 1 at CODE + 4 (x0 += 100, x1 = 7) and refuses every other supervisor call.
+static bool fast_svc(void* context, uint64_t address, uint32_t immediate, uint64_t x[9])
+{
+	(void)context;
+	fast_svc_calls++;
+	fast_svc_last_address = address;
+	fast_svc_last_immediate = immediate;
+	if (immediate != 0 || x[8] != 1 || address != CODE + 4)
+		return false;
+	x[0] += 100;
+	x[1] = 7;
+	return true;
+}
+
+// A supervisor call the loader completes in fast_svc does not stop the CPU: the code after it runs with the registers
+// the callback changed. A refused one stops the CPU at the call with the registers as they were.
+static void test_fast_svc(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd2800028, // movz x8, #1
+			0xd4000001, // svc #0 (done by fast_svc)
+			0x91000402, // add x2, x0, #1
+			0xd2800048, // movz x8, #2
+			0xd4000001, // svc #0 (refused)
+			0xd4001001, // svc #0x80 (refused)
+		},
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0, fast_svc};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	fast_svc_calls = 0;
+	struct darling_emu_arm64_state state = {.x = {5, 1, 2, 3}, .pc = CODE};
+	struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0 && stop.address == CODE + 16);
+	CHECK(state.pc == CODE + 20 && fast_svc_calls == 2 && fast_svc_last_address == CODE + 16);
+	CHECK(state.x[0] == 105 && state.x[1] == 7 && state.x[2] == 106 && state.x[3] == 3 && state.x[8] == 2);
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0x80 && stop.address == CODE + 20);
+	CHECK(fast_svc_calls == 3 && fast_svc_last_immediate == 0x80);
+	CHECK(state.pc == CODE + 24 && state.x[0] == 105 && state.x[1] == 7 && state.x[8] == 2);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1463,6 +1514,7 @@ static void test_process(void)
 	test_cpu_churn();
 	test_concurrent_code_changes();
 	test_full_cache();
+	test_fast_svc();
 }
 
 int main(void)

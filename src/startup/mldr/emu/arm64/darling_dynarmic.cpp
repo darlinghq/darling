@@ -205,7 +205,9 @@ namespace {
 
 // The CPU running on this thread (inside darling_emu_arm64_run). The callbacks are one object per process, which the
 // translated code of every CPU calls, so they find the CPU's own state here.
-thread_local darling_emu_arm64* running_cpu = nullptr;
+// Initial-exec: every callback and every run reads it, and a dynamic TLS access calls __tls_get_addr each time. The
+// library is loaded when the loader starts, so the few bytes come from the static TLS reserve.
+thread_local darling_emu_arm64* running_cpu __attribute__((tls_model("initial-exec"))) = nullptr;
 
 // Translations shared by several CPUs reach the reservation monitor through the running CPU's state, which Dynarmic
 // supports only for exclusive accesses that go to memory directly.
@@ -385,11 +387,12 @@ struct darling_emu_arm64 {
 
 	uint64_t read_tpidrro()
 	{
-		uint64_t value = 0;
+		// The word is a host address that stays mapped while the CPU exists (the translated code's MRS reads it the
+		// same way), so the memory callback, with its lookup in the guest's mappings, is not needed on every return
+		// from darling_emu_arm64_run. Only this thread's guest code stores to it.
 		if (!external_tpidrro())
 			return tpidrro;
-		memory.read(memory.context, memory.tpidrro_address, &value, sizeof(value), false);
-		return value;
+		return __atomic_load_n(external_tpidrro(), __ATOMIC_RELAXED);
 	}
 
 	void stop(darling_emu_arm64_stop reason, uint64_t address, uint32_t immediate = 0,
@@ -475,7 +478,23 @@ A64::AtomicCompareExchangeResult Callbacks::MemoryAtomicCompareExchange(
 void Callbacks::CallSVC(uint32_t immediate)
 {
 	auto& self = cpu();
-	self.stop(DARLING_EMU_ARM64_SVC, self.jit.GetPC() - 4, immediate);
+	const uint64_t address = self.jit.GetPC() - 4;
+	// Translated code stores the guest registers before a supervisor call and loads them again after it, so the
+	// loader can do a simple call here and the CPU goes on without leaving darling_emu_arm64_run (and without copying
+	// its whole state out and back in).
+	if (self.memory.fast_svc) {
+		uint64_t x[9], before[9];
+		for (size_t i = 0; i < std::size(x); ++i)
+			before[i] = x[i] = self.jit.GetRegister(i);
+		if (self.memory.fast_svc(self.memory.context, address, immediate, x)) {
+			for (size_t i = 0; i < std::size(x); ++i) {
+				if (x[i] != before[i])
+					self.jit.SetRegister(i, x[i]);
+			}
+			return;
+		}
+	}
+	self.stop(DARLING_EMU_ARM64_SVC, address, immediate);
 }
 
 void Callbacks::ExceptionRaised(uint64_t pc, A64::Exception exception)

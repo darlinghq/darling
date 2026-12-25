@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 9
+#define DARLING_EMU_ARM64_ABI_VERSION 10
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -65,6 +65,12 @@ struct darling_emu_arm64_memory {
 	// Nonzero: TPIDRRO_EL0 is the 64-bit word at this address, which the guest updates itself, instead of the
 	// state's tpidrro. The address is a host address too, and the word stays mapped while the CPU exists.
 	uint64_t tpidrro_address;
+	// Optional: a supervisor call the loader can complete without darling_emu_arm64_run returning. Called on the
+	// thread running the CPU, at the SVC instruction at address with that immediate, with x0-x8 of the guest in x,
+	// which it may change. Returns true when it did the call: execution goes on after the instruction. False: the CPU
+	// stops for the call as usual (DARLING_EMU_ARM64_SVC), with no register changed. It must not block, run guest
+	// code, or change guest mappings or signal state.
+	bool (*fast_svc)(void* context, uint64_t address, uint32_t immediate, uint64_t x[9]);
 };
 
 // Process flags.
