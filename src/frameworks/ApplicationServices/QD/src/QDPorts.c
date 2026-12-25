@@ -70,9 +70,7 @@ static Boolean mapScreenLayout(struct QDPort *p, size_t rowBytes, size_t length)
 // temporary memory is on a Mac (Inside Macintosh: Memory, "Memory Management Utilities": temporary memory is the memory the Process
 // Manager does not give to any partition): a record, which the partition does not pay for either. The block does not move (Darling's handles never move, and the record heap's handles are pinned), so the
 // pixels' address stays valid with the pixels unlocked too; LockPixels keeps the lock state for GetPixelsState.
-// When the program's heap has no room for the image it is a record instead, as before this was done (QuickDraw's own records, the
-// regions, pictures and window records that a classic program reads, are in that heap too, which the partition the program asks for
-// did not count on, so a program that filled its partition with worlds on a Mac would not get them here otherwise).
+// When the heap has no room for the image NewGWorld fails (cNoMemErr), as it does on a Mac when the partition is full.
 // The pixels of the worlds that are blocks of handles, which QDPixelsDispose gives back as handles
 struct worldPixels {
 	Ptr pixels;
@@ -90,7 +88,7 @@ Ptr QDWorldPixelsNew(size_t length) {
 		if (h)
 			_RecordDisposeMMHandle(h);
 		free(entry);
-		return _RecordNewPtr(length);
+		return NULL;
 	}
 	entry->pixels = *h;
 	entry->handle = h;
