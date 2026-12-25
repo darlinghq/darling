@@ -81,6 +81,7 @@
 
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <Security/SecKeychainPriv.h>
 #include <Security/Security.h>
 #include <dirent.h>
 #include <errno.h>
@@ -816,6 +817,11 @@ static bool write_root_store(const char* path, const anchors_t* anchors)
 		hc_log(OS_LOG_TYPE_ERROR, "SecKeychainCreate(%s) failed: %d", temp, (int) status);
 		return false;
 	}
+	// Every addition on its own would rewrite the whole database and wait for the disk, about a
+	// hundred times over at the first start of a prefix. Commit once, after the last one.
+	status = SecKeychainSetBatchMode(keychain, true, false);
+	if (status != errSecSuccess)
+		hc_log(OS_LOG_TYPE_ERROR, "cannot batch the additions to %s: %d", temp, (int) status);
 	for (size_t i = 0; i < anchors->count; i++)
 	{
 		status = SecCertificateAddToKeychain(anchors->items[i].cert, keychain);
@@ -823,6 +829,12 @@ static bool write_root_store(const char* path, const anchors_t* anchors)
 			added++;
 		else
 			hc_log(OS_LOG_TYPE_ERROR, "cannot add a certificate to %s: %d", temp, (int) status);
+	}
+	status = SecKeychainSetBatchMode(keychain, false, false);
+	if (status != errSecSuccess)
+	{
+		hc_log(OS_LOG_TYPE_ERROR, "cannot commit %s: %d", temp, (int) status);
+		added = 0;
 	}
 	CFRelease(keychain);
 	// every process reads the roots
