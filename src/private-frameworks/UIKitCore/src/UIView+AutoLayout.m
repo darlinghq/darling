@@ -246,6 +246,7 @@ static UILayoutGuide *systemGuide(UIView *view, int kind, NSString *identifier)
 /* Brings the system guides of a subtree up to date and tells views whose safe area changed. */
 static void updateSystemGuides(UIView *view)
 {
+	_UIKitUpdateLayoutSupport(view);
 	_UIViewLayoutState *state = existingState(view);
 	if (state != nil) {
 		UIEdgeInsets safe = [view safeAreaInsets];

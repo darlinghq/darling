@@ -1150,11 +1150,18 @@ UILayoutGuide *UINibSystemLayoutGuideReplacement(NSCoder *coder)
 		return nil;
 	BOOL safeArea = [identifier isEqualToString:@"UIViewSafeAreaLayoutGuide"];
 	BOOL margins = [identifier isEqualToString:@"UIViewLayoutMarginsGuide"];
-	if (!safeArea && !margins)
+	BOOL content = [identifier isEqualToString:@"UIScrollView-contentLayoutGuide"];
+	BOOL frame = [identifier isEqualToString:@"UIScrollView-frameLayoutGuide"];
+	if (!safeArea && !margins && !content && !frame)
 		return nil;
 	UIView *owner = [coder decodeObjectForKey:@"UILayoutGuideOwningView"];
 	if (![owner isKindOfClass:[UIView class]])
 		return nil;
+	if (content || frame) {
+		if (![owner isKindOfClass:[UIScrollView class]])
+			return nil;
+		return content ? [(UIScrollView *)owner contentLayoutGuide] : [(UIScrollView *)owner frameLayoutGuide];
+	}
 	return safeArea ? [owner safeAreaLayoutGuide] : [owner layoutMarginsGuide];
 }
 

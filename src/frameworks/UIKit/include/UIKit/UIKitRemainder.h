@@ -51,13 +51,6 @@ static const NSLayoutFormatOptions NSLayoutFormatSpacingMask = (NSLayoutFormatOp
 
 NS_ASSUME_NONNULL_BEGIN
 
-@protocol UILayoutSupport <NSObject>
-@property (nonatomic, readonly) CGFloat length;
-@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *topAnchor;
-@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *bottomAnchor;
-@property (nonatomic, readonly, strong) NSLayoutDimension *heightAnchor;
-@end
-
 @protocol UIContentSizeCategoryAdjusting <NSObject>
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @end

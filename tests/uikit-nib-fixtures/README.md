@@ -49,3 +49,7 @@ with the Mac Catalyst command line above:
 - `Static.storyboard`: a table view controller with static cells in two
   sections, a navigation item with a prompt and large title, and toolbar
   items.
+- `Layout.xib` (`Layout.nib`): a scroll view with constraints to its content
+  and frame layout guides, a size class variation and a label.
+- `Legacy.storyboard` (`Legacy.storyboardc`): a view controller without safe
+  area layout guides, with constraints to its top and bottom layout guides.
