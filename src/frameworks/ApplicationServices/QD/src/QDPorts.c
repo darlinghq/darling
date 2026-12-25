@@ -66,8 +66,9 @@ static Boolean mapScreenLayout(struct QDPort *p, size_t rowBytes, size_t length)
 // With QuickDraw, "Offscreen Graphics Worlds": the pixel image is a relocatable block in the application heap, or in temporary memory
 // with useTempMem). Here it is a handle the Memory Manager knows (_RecordNewMMHandle: in the application zone of a classic program, made
 // by the installed record heap, and NewHandleClear otherwise), apart from QuickDraw's own records: a program that writes past the end of
-// its image reaches the next block of its heap, not a port or a device. Temporary memory is the same memory here (TempNewHandle), so
-// useTempMem changes nothing. The block does not move (Darling's handles never move, and the record heap's handles are pinned), so the
+// its image reaches the next block of its heap, not a port or a device. With useTempMem the image is outside the program's partition, as
+// temporary memory is on a Mac (Inside Macintosh: Memory, "Memory Management Utilities": temporary memory is the memory the Process
+// Manager does not give to any partition): a record, which the partition does not pay for either. The block does not move (Darling's handles never move, and the record heap's handles are pinned), so the
 // pixels' address stays valid with the pixels unlocked too; LockPixels keeps the lock state for GetPixelsState.
 // When the program's heap has no room for the image it is a record instead, as before this was done (QuickDraw's own records, the
 // regions, pictures and window records that a classic program reads, are in that heap too, which the partition the program asks for
@@ -264,7 +265,7 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 // of the display, so that the changes that SetEntries makes show in it.
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
-	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, flags, false);
+	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, flags, (flags & useTempMem) != 0);
 }
 
 // A world that the system makes for its own drawing, or for a port that has no pixel image on a Mac (OpenPort, OpenCPort, CreateNewPort:
