@@ -320,6 +320,7 @@
   "pfw-QueryParser": {"dirs": ["src/private-frameworks/QueryParser"], "deps": []},
   "pfw-RTTUtilities": {"dirs": ["src/private-frameworks/RTTUtilities"], "deps": []},
   "pfw-RecapPerformanceTesting": {"dirs": ["src/private-frameworks/RecapPerformanceTesting"], "deps": []},
+  "pfw-RegulatoryDomain": {"dirs": ["src/private-frameworks/RegulatoryDomain"], "deps": []},
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},
   "pfw-RevealCore": {"dirs": ["src/private-frameworks/RevealCore"], "deps": []},
   "pfw-SafeEjectGPU": {"dirs": ["src/private-frameworks/SafeEjectGPU"], "deps": []},
