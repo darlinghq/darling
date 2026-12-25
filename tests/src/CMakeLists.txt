@@ -46,7 +46,7 @@ darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 L
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
 # Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
-darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 libxar)
+darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
 
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)

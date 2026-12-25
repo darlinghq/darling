@@ -7,6 +7,6 @@ import Foundation
 
 @available(macOS 26.0, *)
 extension SFSpeechError.Code {
-    public static var assetLocaleNotAllocated: SFSpeechError.Code { SFSpeechErrorCode(rawValue: 10)! }
-    public static var tooManyAssetLocalesAllocated: SFSpeechError.Code { SFSpeechErrorCode(rawValue: 11)! }
+    public static var assetLocaleNotAllocated: SFSpeechError.Code { SFSpeechError.Code(rawValue: 10)! }
+    public static var tooManyAssetLocalesAllocated: SFSpeechError.Code { SFSpeechError.Code(rawValue: 11)! }
 }
