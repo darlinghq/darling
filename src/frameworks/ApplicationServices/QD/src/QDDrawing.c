@@ -1731,8 +1731,10 @@ static Boolean adoptTable(struct QDPort *p, CTabHandle ctab, Boolean mapPixels)
 // call returns. Observed: reallocPix always; newDepth and newRowBytes when the depth or the size changed (newRowBytes also when the row
 // bytes happen to stay); for a new size the pixel flag that applies, clipPix when it was passed and stretchPix otherwise, also for a
 // call that passed neither, whose pixels are not kept; mapPix when the old or the new pixel map is a 32-bit (direct) one, not between
-// two 8-bit ones. Pixel maps of 16 bits are taken to be like 32-bit ones (inference). Evidence: black-box observation on macOS
-// 10.14.4 i386 (tier 2). Test: tests/src/qd_update_gworld_flags.c
+// two 8-bit ones. Pixel maps of 16 bits are taken to be like 32-bit ones (inference). A 32-bit world given its own size and depth (or
+// depth 0) is replaced too: reallocPix and mapPix, a new world, its pixels kept only with clipPix or stretchPix; a world of 1, 8 or 16
+// bits is left as it is and the call returns 0 (see sameWorldIsReplaced). Evidence: black-box observation on macOS 10.14.4 i386
+// (tier 2). Test: tests/src/qd_update_gworld_flags.c
 static GWorldFlags updatedWorldFlags(const struct QDPort *old, const struct QDPort *fresh, GWorldFlags flags)
 {
 	GWorldFlags result = kReallocPix;
@@ -1751,6 +1753,12 @@ static GWorldFlags updatedWorldFlags(const struct QDPort *old, const struct QDPo
 	return result;
 }
 
+// QUIRK: UpdateGWorld replaces a 32-bit world even when it is given its own size and depth; see updatedWorldFlags.
+static Boolean sameWorldIsReplaced(const struct QDPort *old)
+{
+	return old->pixMap.pixelSize == 32;
+}
+
 GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTabHandle ctab, GDHandle gd, GWorldFlags flags)
 {
 	if (!world || !*world || !bounds) { gQDError = paramErr; return kGwFlagErr; }
@@ -1763,7 +1771,7 @@ GWorldFlags UpdateGWorld(GWorldPtr *world, short depth, const Rect *bounds, CTab
 	Boolean oldNative = old->pixMap.pixelFormat == k32BGRAPixelFormat || old->pixMap.pixelFormat == k16LE555PixelFormat;
 	Boolean native = oldNative || (flags & kNativeEndianPixMap) != 0;
 	if (depth == oldDepth && native == oldNative && bounds->right - bounds->left == ob.right - ob.left
-			&& bounds->bottom - bounds->top == ob.bottom - ob.top) {
+			&& bounds->bottom - bounds->top == ob.bottom - ob.top && !sameWorldIsReplaced(old)) {
 		GWorldFlags result = 0;
 		if (!gd && adoptTable(old, ctab, (flags & (kClipPix | kStretchPix)) != 0))
 			result = kMapPix;
