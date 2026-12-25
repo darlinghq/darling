@@ -174,6 +174,15 @@ CTabHandle GetCTable(short ctID)
 	return t ? t : standardTable(ctID);
 }
 
+// The standard table of a depth (1, 2, 4, 8) or of the grays (33, 34, 36, 40) as the system has it, whatever 'clut' resources the
+// application's own files hold: the table a screen device takes for its depth is the system's (a program's 'clut' 8, which GetCTable
+// finds first, is that program's table, not the screen's). A new handle, NULL for another ID; the caller disposes of it with
+// DisposeCTable.
+CTabHandle QDStandardColorTable(short ctID)
+{
+	return standardTable(ctID);
+}
+
 // ---------------------------------------------------------------- color and index on the current device
 //
 // Color2Index, Index2Color, SetEntries and SaveEntries work on the current graphics device (GetGDevice). The pixel value

@@ -281,6 +281,8 @@ QD_HIDDEN unsigned QDColorTablesGeneration(void);
 // The last entry instead of the position of an entry when both are black (QDColor.c, QUIRK)
 QD_HIDDEN long QDPreferLastBlack(CTabHandle table, long position);
 QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
+// The system's standard color table of a depth or of the grays, never an application's 'clut' resource (QDColor.c)
+QD_HIDDEN CTabHandle QDStandardColorTable(short ctID);
 
 // The rule of a hidden pen (HidePen, pnVis below zero), shared by every standard drawing procedure of the port: StdRect,
 // StdRgn, StdPoly, StdLine, StdBits and the text. Whatever the verb (frame, paint, erase, invert, fill) and the shape, they
