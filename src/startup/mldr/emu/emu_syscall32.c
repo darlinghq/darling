@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/futex.h>
+#include <linux/sem.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -51,7 +52,7 @@ static int guest_range_ok(uint32_t addr, uint32_t len)
 
 // One stderr line per distinct (kind, key) the guest triggers, so that a loop of failing calls cannot flood it: the first
 // DIAG_SLOTS distinct ones are kept, then one notice and silence. kind: 0 syscall, 1 ioctl, 2 fcntl, 3 sigaction,
-// 4 socketcall, 5 socket option.
+// 4 socketcall, 5 socket option, 6 ipc.
 #define DIAG_SLOTS 256
 static int diag_first(uint32_t kind, uint32_t key)
 {
@@ -2091,6 +2092,165 @@ static long sys_socketcall(struct emu_i386_state* st, const uint32_t a[6])
 	return -ENOSYS;
 }
 
+_Static_assert(sizeof(struct sembuf) == 6, "struct sembuf is 6 bytes on both ABIs");
+_Static_assert(sizeof(struct seminfo) == 40, "struct seminfo is 40 bytes on both ABIs");
+_Static_assert(sizeof(struct timespec) == 16 && offsetof(struct timespec, tv_nsec) == 8,
+	"struct timespec is 16 bytes with tv_nsec at offset 8");
+
+static long sys_semget(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return emu_host_syscall(SYS_semget, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+static long semop_common(int32_t semid, uint32_t sops_addr, uint32_t nsops, uint32_t ts_addr, int time64)
+{
+	if (nsops == 0 || semid < 0)
+		return -EINVAL;
+	const uint64_t bytes = (uint64_t)nsops * sizeof(struct sembuf);
+	if (bytes > EMU_GUEST32_TOP || (uint64_t)sops_addr + bytes > EMU_GUEST32_TOP) {
+		struct seminfo hinfo;
+		memset(&hinfo, 0, sizeof(hinfo));
+		long info_rc = emu_host_syscall(SYS_semctl, 0, 0, IPC_INFO, HPTR(&hinfo), 0, 0);
+		if (info_rc >= 0 && hinfo.semopm > 0 && nsops > (uint32_t)hinfo.semopm)
+			return -E2BIG;
+		return -EFAULT;
+	}
+	struct timespec hts;
+	if (ts_addr != 0) {
+		if (time64) {
+			if (copy_in(&hts, ts_addr, sizeof(hts)) != 0)
+				return -EFAULT;
+		} else {
+			struct i386_timespec gts;
+			if (copy_in(&gts, ts_addr, sizeof(gts)) != 0)
+				return -EFAULT;
+			emu_timespec_i386_to_host(&gts, &hts);
+		}
+	}
+	return emu_guest_host_syscall(SYS_semtimedop, semid, sops_addr, nsops, ts_addr ? HPTR(&hts) : 0, 0, 0);
+}
+
+static long sys_semtimedop_time64(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return semop_common((int32_t)a[0], a[1], a[2], a[3], 1);
+}
+
+static long semctl_common(int32_t semid, int32_t semnum, int32_t cmd, uint32_t arg_u32, int from_ipc)
+{
+	const int has_ipc64 = (cmd & IPC_64) != 0;
+	const int32_t base_cmd = cmd & ~IPC_64;
+
+	switch (base_cmd) {
+	case IPC_RMID:
+	case GETPID:
+	case GETVAL:
+	case GETNCNT:
+	case GETZCNT:
+		return emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, 0, 0, 0);
+	case SETVAL:
+		return emu_host_syscall(SYS_semctl, semid, semnum, SETVAL, (long)(int32_t)arg_u32, 0, 0);
+	case IPC_SET: {
+		if (from_ipc && !has_ipc64) {
+			if (diag_first(6, 0x10000u | (uint32_t)base_cmd))
+				dprintf(2, "[mldr/emu32] i386 legacy ipc semctl cmd %d without IPC_64 is not translated: returning ENOSYS\n", base_cmd);
+			return -ENOSYS;
+		}
+		struct i386_semid64_ds gds;
+		if (copy_in(&gds, arg_u32, sizeof(gds)) != 0)
+			return -EFAULT;
+		struct semid64_ds hds;
+		emu_semid64_i386_to_host(&gds, &hds);
+		return emu_host_syscall(SYS_semctl, semid, semnum, IPC_SET, HPTR(&hds), 0, 0);
+	}
+	case IPC_STAT:
+	case SEM_STAT:
+	case SEM_STAT_ANY: {
+		if (from_ipc && !has_ipc64) {
+			if (diag_first(6, 0x10000u | (uint32_t)base_cmd))
+				dprintf(2, "[mldr/emu32] i386 legacy ipc semctl cmd %d without IPC_64 is not translated: returning ENOSYS\n", base_cmd);
+			return -ENOSYS;
+		}
+		struct semid64_ds hds;
+		memset(&hds, 0, sizeof(hds));
+		long rc = emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, HPTR(&hds), 0, 0);
+		if (rc < 0)
+			return rc;
+		struct i386_semid64_ds gds;
+		emu_semid64_host_to_i386(&hds, &gds);
+		return copy_out(arg_u32, &gds, sizeof(gds)) != 0 ? -EFAULT : rc;
+	}
+	case IPC_INFO:
+	case SEM_INFO: {
+		struct seminfo hinfo;
+		memset(&hinfo, 0, sizeof(hinfo));
+		long rc = emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, HPTR(&hinfo), 0, 0);
+		if (rc < 0)
+			return rc;
+		return copy_out(arg_u32, &hinfo, sizeof(hinfo)) != 0 ? -EFAULT : rc;
+	}
+	case GETALL:
+	case SETALL: {
+		struct semid64_ds hds;
+		memset(&hds, 0, sizeof(hds));
+		long stat_rc = emu_host_syscall(SYS_semctl, semid, 0, IPC_STAT, HPTR(&hds), 0, 0);
+		uint64_t nsems = hds.sem_nsems;
+		if (stat_rc < 0) {
+			if (stat_rc != -EACCES || base_cmd != SETALL)
+				return stat_rc;
+			// Write-only set: sem_nsems is unreadable, so fail closed against the live semmsl ceiling.
+			struct seminfo hinfo;
+			memset(&hinfo, 0, sizeof(hinfo));
+			long info_rc = emu_host_syscall(SYS_semctl, 0, 0, IPC_INFO, HPTR(&hinfo), 0, 0);
+			if (info_rc < 0 || hinfo.semmsl <= 0)
+				return -EFAULT;
+			nsems = (uint64_t)hinfo.semmsl;
+		}
+		if (arg_u32 == 0 || nsems > EMU_GUEST32_TOP / sizeof(uint16_t))
+			return -EFAULT;
+		const uint64_t bytes = nsems * sizeof(uint16_t);
+		if ((uint64_t)arg_u32 + bytes > EMU_GUEST32_TOP)
+			return -EFAULT;
+		return emu_host_syscall(SYS_semctl, semid, semnum, base_cmd, arg_u32, 0, 0);
+	}
+	default:
+		return -EINVAL;
+	}
+}
+
+static long sys_semctl(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return semctl_common((int32_t)a[0], (int32_t)a[1], (int32_t)a[2], a[3], 0);
+}
+
+static long sys_ipc(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	const uint32_t op = a[0] & 0xffffu;
+	switch (op) {
+	case SEMOP:
+		return semop_common((int32_t)a[1], a[4], a[2], 0, 0);
+	case SEMGET:
+		return emu_host_syscall(SYS_semget, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], 0, 0, 0);
+	case SEMCTL: {
+		if (a[4] == 0)
+			return -EINVAL;
+		uint32_t arg_u32 = 0;
+		if (copy_in(&arg_u32, a[4], sizeof(arg_u32)) != 0)
+			return -EFAULT;
+		return semctl_common((int32_t)a[1], (int32_t)a[2], (int32_t)a[3], arg_u32, 1);
+	}
+	case SEMTIMEDOP:
+		return semop_common((int32_t)a[1], a[4], a[2], a[5], 0);
+	default:
+		if (diag_first(6, op))
+			dprintf(2, "[mldr/emu32] i386 ipc op %u is not translated: returning ENOSYS\n", op);
+		return -ENOSYS;
+	}
+}
+
 #define CUSTOM(nr, name, fn) [nr] = { name, fn, -1, -1, -1 }
 #define DIRECT(nr, name, host) [nr] = { name, NULL, host, -1, -1 }
 // A direct call that reads or writes a buffer: its address and length arguments.
@@ -2248,7 +2408,11 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(54, "ioctl", sys_ioctl),
 	CUSTOM(57, "setpgid", sys_pgrp_prio),
 	CUSTOM(102, "socketcall", sys_socketcall),
+	CUSTOM(117, "ipc", sys_ipc),
 	CUSTOM(122, "uname", sys_uname),
+	CUSTOM(393, "semget", sys_semget),
+	CUSTOM(394, "semctl", sys_semctl),
+	CUSTOM(420, "semtimedop_time64", sys_semtimedop_time64),
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),
 	CUSTOM(243, "set_thread_area", sys_set_thread_area),
@@ -2280,7 +2444,6 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	UNSUPPORTED(101, "ioperm"),
 	UNSUPPORTED(110, "iopl"),
 	UNSUPPORTED(115, "swapoff"),
-	UNSUPPORTED(117, "ipc"),
 	UNSUPPORTED(119, "sigreturn"),
 	UNSUPPORTED(120, "clone"),
 	UNSUPPORTED(123, "modify_ldt"),

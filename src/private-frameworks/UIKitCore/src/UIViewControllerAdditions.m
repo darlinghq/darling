@@ -393,8 +393,10 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 @implementation UIViewController (UIKitContentUnavailable)
 
 - (id)contentUnavailableConfiguration { return extras(self)->_unavailableConfiguration; }
-/* The state object belongs to the configuration classes; there is none. */
-- (id)contentUnavailableConfigurationState { return nil; }
+- (UIContentUnavailableConfigurationState *)contentUnavailableConfigurationState
+{
+	return [[UIContentUnavailableConfigurationState alloc] initWithTraitCollection:[self traitCollection]];
+}
 
 - (void)setContentUnavailableConfiguration:(id)configuration
 {
@@ -423,7 +425,7 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	});
 }
 
-- (void)updateContentUnavailableConfigurationUsingState:(id)state {}
+- (void)updateContentUnavailableConfigurationUsingState:(UIContentUnavailableConfigurationState *)state {}
 
 @end
 

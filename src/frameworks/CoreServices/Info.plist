@@ -6647,7 +6647,10 @@
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
-			<string>com.apple.ios-device</string>
+			<array>
+				<string>com.apple.ios-device</string>
+				<string>public.speaker</string>
+			</array>
 			<key>UTTypeDescription</key>
 			<string>HomePod</string>
 			<key>UTTypeIdentifier</key>
@@ -6660,6 +6663,14 @@
 			<string>Apple Vision Pro</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.visionpro</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>RealityDevice</string>
+					<string>RealityDevice14,1</string>
+				</array>
+			</dict>
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
@@ -6668,6 +6679,14 @@
 			<string>Apple Vision Pro</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.vision-pro</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>N301AP</string>
+					<string>RealityDevice14,1</string>
+				</array>
+			</dict>
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
