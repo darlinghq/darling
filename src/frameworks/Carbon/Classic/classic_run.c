@@ -36,6 +36,9 @@
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
+/* cfm_launch.h: whether an address is code of a PowerPC fragment. Weak: a host test that links no fragment loader has none. */
+extern int cfm_launch_in_code(uint32_t address) __attribute__((weak));
+
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
 enum { NEST_MAX = 8 };
 enum { SR_MASK_BITS = 0x0700, SR_MASK_ONE = 0x0100 };  /* the interrupt mask of the status register */
@@ -1080,6 +1083,21 @@ static void quit_exit(struct run *r, int status);
    result's size. Blocks a Toolbox function passes for the routine to fill are handed over at their own address (one address space). The call runs
    as a Toolbox call does (call_import): between the mirror's syncs and without the engine lock, so a routine another thread calls back meanwhile
    runs; the PowerPC routine itself cannot call 68k code yet (that is not routed to this engine). */
+/* The thunk a PowerPC routine of the transition vector at tvect is entered through: NULL with *thunk set, else why there is none */
+static const char *powerpc_thunk(struct run *r, uint32_t tvect, uint32_t *thunk)
+{
+	if (r->l->ppc_host == NULL || r->l->ppc_host->flush == NULL)
+		return "Mixed Mode: a PowerPC routine called from 68k code, and this process cannot run PowerPC code";
+	if (!r->ppc_upp_ready) {
+		if (!cfm_upp_init(&r->ppc_upp, r->l->ppc_host))
+			return "Mixed Mode: the thunks of PowerPC routines cannot be made";
+		r->ppc_upp_ready = 1;
+	}
+	if (!cfm_upp_thunk(&r->ppc_upp, tvect, thunk) || *thunk == 0)
+		return "Mixed Mode: no memory for the thunk of a PowerPC routine";
+	return NULL;
+}
+
 static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_procinfo *info, const uint32_t *args,
 	const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *result)
 {
@@ -1087,17 +1105,14 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 	uint32_t words[CFM_INVOKE_ARGS] = { 0 }, thunk, r3;
 	unsigned i;
 
-	if (r->l->ppc_host == NULL || r->l->ppc_host->flush == NULL)
-		return "Mixed Mode: a PowerPC routine called from 68k code, and this process cannot run PowerPC code";
 	if (info->count > CFM_INVOKE_ARGS)
 		return "Mixed Mode: a PowerPC routine called from 68k code takes more than 8 parameters";
-	if (!r->ppc_upp_ready) {
-		if (!cfm_upp_init(&r->ppc_upp, r->l->ppc_host))
-			return "Mixed Mode: the thunks of PowerPC routines cannot be made";
-		r->ppc_upp_ready = 1;
+	{
+		const char *why = powerpc_thunk(r, tvect, &thunk);
+
+		if (why != NULL)
+			return why;
 	}
-	if (!cfm_upp_thunk(&r->ppc_upp, tvect, &thunk) || thunk == 0)
-		return "Mixed Mode: no memory for the thunk of a PowerPC routine";
 	for (i = 0; i < info->count; i++)
 		words[i] = narrow(args[i], info->size[i]);
 	for (i = 0; i < nbufs; i++)
@@ -2190,6 +2205,48 @@ static int take_engine(struct run *r)
 	return 1;
 }
 
+/* What native code (the Toolbox: a Time Manager task, a filter or an action procedure) calls for proc, when proc is a PowerPC routine of a
+   fragment the 68k program loaded: proc is the routine's transition vector (its first word is code of a PowerPC fragment) or a routine
+   descriptor with a PowerPC record ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager). NULL for anything else. */
+static void *run_powerpc_callable(void *ctx, uint32_t proc)
+{
+	struct run *r = ctx;
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_mm_target target;
+	uint32_t vector = 0, code = 0, thunk = 0;
+	int took;
+
+	if (cfm_launch_in_code == NULL || proc == 0)
+		return NULL;
+	took = take_engine(r);
+	if (!r->ended) {
+		if (classic_mm_resolve(guest_read, (void *)env, env->addr_mask, proc, &target) == CLASSIC_MM_OK && target.powerpc)
+			vector = target.pc;
+		else if (!cfm_launch_in_code(proc) && guest_read((void *)env, proc, 4, &code) && cfm_launch_in_code(code))
+			vector = proc;
+		if (vector != 0 && powerpc_thunk(r, vector, &thunk) != NULL)
+			thunk = 0;
+	}
+	if (took)
+		engine_unlock(r);
+	return (void *)(uintptr_t)thunk;
+}
+
+/* NewRoutineDescriptor(proc, procInfo, kPowerPCISA) from PowerPC code in a 68k program: a descriptor in the program's pool, which 68k code can
+   call with a JSR (the thunk a PowerPC program gets is native code, which a 68k engine cannot run), PowerPC code through CallUniversalProc and
+   the Toolbox through run_powerpc_callable */
+static int mm68k_new_powerpc_descriptor(void *ctx, uint32_t vector, uint32_t proc_info, uint32_t *descriptor)
+{
+	struct run *r = ctx;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	int took = take_engine(r), ok;
+
+	ok = !r->ended && classic_mm_new_descriptor(&r->descriptors, &mem, vector, proc_info, CFM_ISA_POWERPC, descriptor) == CLASSIC_MM_OK;
+	if (took)
+		engine_unlock(r);
+	return ok;
+}
+
 /* NewRoutineDescriptor(proc, procInfo, kM68kISA) from PowerPC code: a descriptor in the program's pool, the same that 68k code gets for the same
    arguments, which 68k code can call with a JSR and the Toolbox and PowerPC code through CallUniversalProc */
 static int mm68k_new_descriptor(void *ctx, uint32_t proc, uint32_t proc_info, uint32_t *descriptor)
@@ -2275,6 +2332,7 @@ static void route_mixed_mode(struct run *r)
 	r->mm68k = (struct cfm_mm68k_ops){
 		.ctx = r, .new_descriptor = mm68k_new_descriptor, .is_68k = mm68k_is_68k, .note_powerpc = mm68k_note_powerpc, .call = mm68k_call,
 		.is_68k_task = mm68k_is_68k_task, .call_code = mm68k_call, .call_direct = mm68k_call_direct,
+		.new_powerpc_descriptor = mm68k_new_powerpc_descriptor,
 	};
 	ppc->route_mixed_mode_68k(&r->mm68k);
 	r->mm68k_routed = 1;
@@ -2349,6 +2407,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call68k_irq = run_call68k_irq;
 	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
+	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
@@ -2389,6 +2448,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call68k_irq = NULL;
 	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
+	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
