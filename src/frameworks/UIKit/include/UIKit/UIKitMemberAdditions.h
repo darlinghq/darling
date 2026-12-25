@@ -62,6 +62,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)styleWithShape:(nullable UIShape *)shape;
 + (instancetype)automaticStyle;
 @property (nonatomic, strong) id<UIHoverEffect> effect;
+/* The effect as Swift set it.  Setting the effect clears it. */
+@property (nullable, nonatomic, strong) id darlingEffect;
 @property (nullable, nonatomic, strong) UIShape *shape;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @end

@@ -81,15 +81,19 @@ extension UIPointerEffect: UIHoverEffect {
 extension UIHoverStyle {
     public var effect: any UIHoverEffect {
         get {
+            if let effect = darlingEffect as? any UIHoverEffect { return effect }
             switch __effect {
+            case let box as PointerEffectBox: return box.effect
             case is __UIHoverHighlightEffect: return UIHoverHighlightEffect()
             case is __UIHoverLiftEffect: return UIHoverLiftEffect()
             case is __UIHoverAutomaticEffect: return UIHoverAutomaticEffect()
-            case let box as PointerEffectBox: return box.effect
             case let other: return _UIResolvedHoverEffect(object: other)
             }
         }
-        set { __effect = newValue._makeBridgedEffect() }
+        set {
+            __effect = newValue._makeBridgedEffect()
+            darlingEffect = newValue
+        }
     }
 
     public var shape: UIShape? {

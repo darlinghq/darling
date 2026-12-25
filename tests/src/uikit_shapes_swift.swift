@@ -36,6 +36,8 @@ struct InsetHalf: UIShapeProvider {
 }
 
 struct CustomEffect: UIHoverEffect {
+    let id: Int
+
     func _resolve(in context: _UIHoverEffectResolutionContext) -> _UIResolvedHoverEffect {
         return UIHoverLiftEffect()._resolve(in: context)
     }
@@ -71,7 +73,12 @@ MainActor.assumeIsolated {
     check(UIHoverStyle(effect: .highlight).effect is UIHoverHighlightEffect, "highlight")
     let style = UIHoverStyle(effect: .lift, shape: .circle)
     check(style.effect is UIHoverLiftEffect && style.shape == .circle, "lift")
-    check(UIHoverStyle(effect: CustomEffect()).effect is UIHoverLiftEffect, "custom effect")
+    let custom = UIHoverStyle(effect: CustomEffect(id: 3), shape: .circle)
+    check((custom.effect as? CustomEffect)?.id == 3, "custom effect")
+    check(((custom.copy() as! UIHoverStyle).effect as? CustomEffect)?.id == 3, "copied custom effect")
+    check(custom == style && style == custom, "styles are compared by the effect they resolve to")
+    custom.setValue(UIHoverHighlightEffect()._makeBridgedEffect(), forKey: "effect")
+    check(custom.effect is UIHoverHighlightEffect, "effect set from Objective-C")
     let copied = UIHoverLiftEffect()._makeBridgedEffect().copy(with: nil) as! NSObject
     check(copied.isEqual(UIHoverLiftEffect()._makeBridgedEffect()), "copied effect")
     let shaped = UIHoverStyle(shape: .capsule)

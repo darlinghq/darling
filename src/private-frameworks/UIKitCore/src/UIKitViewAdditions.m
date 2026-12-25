@@ -95,6 +95,12 @@ STYLE(hardStyle)
 	return [self styleWithEffect:[UIHoverAutomaticEffect effect] shape:shape];
 }
 
+- (void)setEffect:(id<UIHoverEffect>)effect
+{
+	_effect = effect;
+	_darlingEffect = nil;
+}
+
 + (instancetype)automaticStyle
 {
 	return [self styleWithShape:nil];
@@ -112,6 +118,7 @@ STYLE(hardStyle)
 - (id)copyWithZone:(NSZone *)zone
 {
 	UIHoverStyle *copy = [[self class] styleWithEffect:_effect shape:_shape];
+	copy.darlingEffect = _darlingEffect;
 	copy.enabled = _enabled;
 	return copy;
 }
