@@ -265,6 +265,7 @@
   "pfw-DiskManagement": {"dirs": ["src/private-frameworks/DiskManagement"], "deps": []},
   "pfw-DisplayServices": {"dirs": ["src/private-frameworks/DisplayServices"], "deps": []},
   "pfw-DistributedEvaluation": {"dirs": ["src/private-frameworks/DistributedEvaluation"], "deps": []},
+  "pfw-EAP8021X": {"dirs": ["src/private-frameworks/EAP8021X"], "deps": []},
   "pfw-EmbeddedOSSupportHost": {"dirs": ["src/private-frameworks/EmbeddedOSSupportHost"], "deps": []},
   "pfw-Espresso": {"dirs": ["src/private-frameworks/Espresso"], "deps": []},
   "pfw-FaceTimeNameUtility": {"dirs": ["src/private-frameworks/FaceTimeNameUtility"], "deps": []},

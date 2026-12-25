@@ -58,6 +58,20 @@ darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
+# EAP8021X
+if (TARGET EAP8021X)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target eap8021x_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/eap8021x.c)
+		add_dependencies(${target} EAP8021X)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # APFS
 if (TARGET APFS)
 	foreach (arch IN ITEMS x86_64 i386)
