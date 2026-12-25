@@ -23,5 +23,6 @@
 #import <QuickLookUI/QLPreviewItem.h>
 #import <QuickLookUI/QLPreviewPanel.h>
 #import <QuickLookUI/QLPreviewView.h>
+#import <QuickLookUI/QLPreviewReply.h>
 
 #endif
