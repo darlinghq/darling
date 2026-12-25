@@ -18,6 +18,7 @@
 */
 
 #include "../include/Calculate/Calculate.h"
+#include "CalculateInternal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -231,15 +232,29 @@ static double parse_expr(CalcParser *cp) {
     return left;
 }
 
-bool CalculateExpression(const char *expr, int base, int flags, char *outBuffer, int bufferSize) {
-    if (!expr || !outBuffer || bufferSize <= 0) {
+bool CalculateEvaluate(const char *expr, double *outValue) {
+    if (!expr || !outValue) {
         return false;
     }
 
     CalcParser cp = { .p = expr, .has_error = false };
     double result = parse_expr(&cp);
     skip_spaces(&cp);
-    if (cp.has_error || *cp.p != '\0' || isnan(result) || isinf(result)) {
+    if (cp.has_error || *cp.p != '\0') {
+        return false;
+    }
+
+    *outValue = result;
+    return true;
+}
+
+bool CalculateExpression(const char *expr, int base, int flags, char *outBuffer, int bufferSize) {
+    if (!expr || !outBuffer || bufferSize <= 0) {
+        return false;
+    }
+
+    double result;
+    if (!CalculateEvaluate(expr, &result) || isnan(result) || isinf(result)) {
         return false;
     }
 
