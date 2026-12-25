@@ -33,3 +33,8 @@ add_framework(AuthKit
 		objc
 		Foundation
 )
+
+# The command line tool needs libcurl, which is part of the cli component only.
+if (TARGET curl AND NOT DARLING_NO_EXECUTABLES)
+	add_subdirectory(tool)
+endif ()
