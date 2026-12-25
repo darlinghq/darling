@@ -40,6 +40,7 @@ extern "C" {
 #define WKR_DELEGATE_WILL_SEND         0x0080u
 #define WKR_DELEGATE_RESOURCES         0x0100u
 #define WKR_DELEGATE_OPEN_PANEL        0x0200u
+#define WKR_DELEGATE_PRINT             0x0400u
 
 #define WKR_POLICY_NAVIGATION 1u
 #define WKR_POLICY_NEW_WINDOW 2u
@@ -91,6 +92,12 @@ extern "C" {
 #define WKR_DOWNLOAD_ACTION_DELETES_FILE    3u   // flag: delete the file upon failure
 #define WKR_DOWNLOAD_ACTION_RELEASE         4u   // the client's object is gone
 #define WKR_DOWNLOAD_ACTION_RESUME_DATA     5u   // (sync) reply field: blob resume data (null for none)
+
+// WKR_MSG_LEGACY_GET_PDF
+#define WKR_PDF_SIZE  0u   // no PDF, only the size of the frame's document
+#define WKR_PDF_RECT  1u   // one page with the rectangle of the document (top left origin)
+#define WKR_PDF_VIEW  2u   // one page with the rectangle of the web view
+#define WKR_PDF_PAGES 3u   // the whole document laid out for printing, on pages of the rectangle's size without margins
 
 // WKR_MSG_LEGACY_GET_ARCHIVE
 #define WKR_ARCHIVE_PAGE         1u

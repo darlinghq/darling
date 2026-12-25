@@ -156,6 +156,8 @@ NSURLRequest *WKRMergedRequest(NSURLRequest *original, NSURLRequest *changed)
         needed = WKR_DELEGATE_CREATE_VIEW;
     } else if (selector == @selector(webView:runOpenPanelForFileButtonWithResultListener:allowMultipleFiles:)) {
         needed = WKR_DELEGATE_OPEN_PANEL;
+    } else if (selector == @selector(webView:printFrameView:)) {
+        needed = WKR_DELEGATE_PRINT;
     }
     if (needed != 0 && !(_delegateMask & needed)) {
         return NO;
@@ -641,6 +643,79 @@ static void decide(id<WebPolicyDecisionListener> listener, uint32_t decision)
     WKRChannelSend(self._channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
 }
 
+// Of the client's frame view, which prints what the runner makes of the frame.
+- (void)webView:(WebView *)sender printFrameView:(WebFrameView *)frameView
+{
+    WKRWriter w;
+    if ([self _begin:&w]) {
+        [self _writeFrame:frameView.webFrame to:&w];
+        [self _send:WKR_MSG_LEGACY_PRINT_FRAME writer:&w];
+    }
+}
+
+// The document of the frame on pages of the size, without margins: a printing operation to a file, without panels.
+- (NSData *)_printedPagesOf:(WebFrameView *)frameView size:(NSSize)size
+{
+    char path[PATH_MAX];
+    NSString *name = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WebKitRunner.XXXXXX"];
+    if (![name getFileSystemRepresentation:path maxLength:sizeof(path)]) {
+        return nil;
+    }
+    int file = mkstemp(path);
+    if (file < 0) {
+        return nil;
+    }
+    close(file);
+    name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)];
+    NSPrintInfo *printInfo = [[NSPrintInfo alloc] initWithDictionary:@{
+        NSPrintJobDisposition : NSPrintSaveJob,
+        NSPrintJobSavingURL : [NSURL fileURLWithPath:name],
+    }];
+    printInfo.paperSize = size;
+    printInfo.orientation = size.width > size.height ? NSLandscapeOrientation : NSPortraitOrientation;
+    printInfo.paperSize = size;
+    printInfo.leftMargin = printInfo.rightMargin = printInfo.topMargin = printInfo.bottomMargin = 0;
+    printInfo.horizontallyCentered = NO;
+    printInfo.verticallyCentered = NO;
+    NSPrintOperation *operation = [frameView printOperationWithPrintInfo:printInfo];
+    operation.showsPrintPanel = NO;
+    operation.showsProgressPanel = NO;
+    NSData *data = [operation runOperation] ? [NSData dataWithContentsOfFile:name] : nil;
+    unlink(path);
+    return data;
+}
+
+- (void)_replyPDF:(WKRMessage *)message
+{
+    WKRReader *r = &message->body;
+    WebFrameView *frameView = [self _frameWithIdentifier:WKRReadU32(r)].frameView;
+    uint32_t kind = WKRReadU32(r);
+    double x, y, width, height;
+    WKRReadRect(r, &x, &y, &width, &height);
+    NSView *documentView = frameView.documentView;
+    NSSize size = documentView.bounds.size;
+    NSData *data = nil;
+    if (!r->failed && width > 0 && height > 0) {
+        if (kind == WKR_PDF_RECT) {
+            data = [documentView dataWithPDFInsideRect:NSMakeRect(x, y, width, height)];
+        } else if (kind == WKR_PDF_VIEW) {
+            data = [_webView dataWithPDFInsideRect:NSMakeRect(x, y, width, height)];
+        } else if (kind == WKR_PDF_PAGES && documentView != nil) {
+            data = [self _printedPagesOf:frameView size:NSMakeSize(width, height)];
+        }
+    }
+    WKRWriter w;
+    WKRChannelBeginReply(self._channel, &w, message, WKR_STATUS_OK);
+    WKRWriteF64(&w, size.width);
+    WKRWriteF64(&w, size.height);
+    if (data.length != 0 && data.length < WKR_BODY_MAX - 1024) {
+        WKRWriteBytes(&w, data.bytes, (uint32_t)data.length);
+    } else {
+        WKRWriteNullBytes(&w);
+    }
+    WKRChannelSend(self._channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
+}
+
 - (void)_takeArchive:(WKRReader *)r
 {
     WebFrame *frame = [self _frameWithIdentifier:WKRReadU32(r)];
@@ -964,6 +1039,9 @@ static void applyIdentity(NSString *identifier)
         [self _replyArchive:kind ofFrame:(r->failed ? nil : [self _frameWithIdentifier:frameID]) to:message];
         return YES;
     }
+    case WKR_MSG_LEGACY_GET_PDF:
+        [self _replyPDF:message];
+        return YES;
     case WKR_MSG_LEGACY_SEND_ARCHIVE:
         [self _takeArchive:r];
         return YES;

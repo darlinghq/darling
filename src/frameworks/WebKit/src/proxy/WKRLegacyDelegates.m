@@ -242,6 +242,9 @@ static BOOL beginReply(WKRMessage *message, WKRWriter *w) {
     if ([self _wantsOpenPanel]) {
         mask |= WKR_DELEGATE_OPEN_PANEL;
     }
+    if ([UIDelegate respondsToSelector:@selector(webView:printFrameView:)]) {
+        mask |= WKR_DELEGATE_PRINT;
+    }
     return mask;
 }
 

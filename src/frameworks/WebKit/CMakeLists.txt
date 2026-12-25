@@ -290,7 +290,7 @@ if (DARLING_PPC)
 	set(webkit_ppc_sources "")
 	foreach (source IN ITEMS src/WebKit.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
 			src/WebDataSource.m src/WebBackForwardList.m src/WebHistoryItem.m src/WebResource.m src/WebPolicyDelegate.m
-			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m
+			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m src/WebFrameView.m
 			src/WebScriptObject.m src/DOMObject.m src/DOMNode.m src/DOMNodeList.m src/DOMDocument.m src/DOMElement.m
 			src/DOMHTMLElement.m src/DOMHTMLInputElement.m
 			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m src/proxy/WKRLegacyCoding.m src/proxy/WKRLegacyDelegates.m

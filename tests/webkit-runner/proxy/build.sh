@@ -1,8 +1,8 @@
 #!/bin/bash
 # Copyright (C) 2026 Lubos Dolezel
 #
-# Builds the guest checks of WebKit's proxy slices and the WebKit runner: proxy-legacy.m and proxy-loading.m for i386
-# and ppc (32-bit PowerPC, Mac OS X 10.5, with the ppc slices; skipped without a ppc toolchain), and proxy-modern.m
+# Builds the guest checks of WebKit's proxy slices and the WebKit runner: proxy-legacy.m, proxy-loading.m and
+# proxy-printing.m for i386 and ppc (32-bit PowerPC, Mac OS X 10.5, with the ppc slices; skipped without a ppc toolchain), and proxy-modern.m
 # (WKWebView, which needs blocks) for i386. The programs are named <architecture>_<source>.
 #
 #   build.sh <build directory> <ppc toolchain or -> <output directory> [<installed Darling root>]
@@ -30,7 +30,7 @@ if [ "$TC" != "-" ]; then
 		"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 		HELPERS="$HELPERS $W/$f.o"
 	done
-	for t in proxy-legacy proxy-loading; do
+	for t in proxy-legacy proxy-loading proxy-printing; do
 		"$T-gcc" -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings -std=gnu99 -O1 -mcpu=G3 \
 			-mmacosx-version-min=10.5 -nostdinc -w \
 			-isystem "$TC/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
@@ -56,7 +56,7 @@ if [ "$TC" != "-" ]; then
 	done
 fi
 
-for t in proxy-legacy proxy-loading proxy-modern; do
+for t in proxy-legacy proxy-loading proxy-printing proxy-modern; do
 	clang -target i386-apple-macos10.13 -isysroot "$SDK" -B "$W" -w -Wl,-syslibroot,"$ROOT" \
 		-I"$S/src/frameworks/WebKit/include" -idirafter "$S/framework-include" -o "$OUT/i386_$t" "$HERE/$t.m" \
 		-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework ApplicationServices

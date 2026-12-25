@@ -11,7 +11,7 @@
 OUT=$(realpath "$1")
 shift
 failed=0
-for p in "$OUT"/{i386,ppc}_proxy-{legacy,loading} "$OUT"/i386_proxy-modern; do
+for p in "$OUT"/{i386,ppc}_proxy-{legacy,loading,printing} "$OUT"/i386_proxy-modern; do
 	[ -x "$p" ] || continue
 	env=(/usr/bin/env)
 	for v in DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR DARLING_APPKIT_BACKEND; do

@@ -21,6 +21,7 @@
 
 @class WebView;
 @class WebArchive;
+@class WebFrameView;
 @class WebDataSource;
 @class WebFramePrivate;
 
@@ -29,6 +30,7 @@
     WebFramePrivate *_private;
 }
 - (WebView *)webView;
+- (WebFrameView *)frameView;
 - (NSString *)name;
 - (WebFrame *)parentFrame;
 - (NSArray *)childFrames;

@@ -41,11 +41,13 @@
 - (void)_preferencesChanged:(NSNotification *)notification;
 @end
 
-// Page icons, file inputs and archives (WKRLegacyLoading.m).
+// Page icons, file inputs, archives and PDF (WKRLegacyLoading.m).
 @interface WKRRemoteView (WKRLegacyLoading)
 // kind and action: WKR_ARCHIVE_*.
 - (NSData *)legacyArchive:(uint32_t)kind ofFrame:(uint32_t)frameID;
 - (void)legacySendArchive:(NSData *)data action:(uint32_t)action toFrame:(uint32_t)frameID;
+// kind: WKR_PDF_*. size may be NULL.
+- (NSData *)legacyPDF:(uint32_t)kind rect:(NSRect)rect ofFrame:(uint32_t)frameID documentSize:(NSSize *)size;
 @end
 
 @interface WebViewPrivate (WKRLegacyLoading)
