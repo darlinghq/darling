@@ -99,6 +99,7 @@ Module.symvers
 !/tests/uninstall.sh
 !/tests/uifoundation-typesetter-uifont.sh
 !/tests/install-bindir.sh
+!/tests/install-sdk.py
 
 # The suggested build folder
 build
