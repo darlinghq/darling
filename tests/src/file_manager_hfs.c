@@ -2,6 +2,7 @@
 //
 // The HFS calls of the File Manager: parameter block calls and the calls with volume, directory ID and name
 // arguments, on the FSSpec and FSRef code. The behaviour of the calls is that of macOS 10.14.4 (i386).
+// Built with -fpascal-strings; build for i386 (the checks are 32-bit only).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <limits.h>
@@ -13,6 +14,11 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+
+// Without the option "\p" is just a "p": the names passed to the calls are garbage and checks fail for no visible reason
+#ifndef __PASCAL_STRINGS__
+#error "build file_manager_hfs.c with -fpascal-strings"
+#endif
 
 static int g_failures;
 static volatile int g_line;
@@ -91,6 +97,49 @@ int main(void)
 		if (slashRef)
 			FSClose(slashRef);
 		unlink(slashPath);
+	}
+
+	// Names in another case: HFS compares names without regard to case and keeps the case of the name an item was created with
+	// (Inside Macintosh: Files, chapter 2), so a name or a partial path in another case names the item, and a new item whose
+	// name differs from an existing one only in case is the existing one
+	{
+		char casePath[PATH_MAX];
+		Str255 caseName;
+		SInt16 caseRef = 0;
+		FInfo caseInfo;
+		struct stat caseSt;
+
+		snprintf(casePath, sizeof casePath, "%s/CaseDir", dir);
+		CHECK(mkdir(casePath, 0755) == 0);
+		snprintf(casePath, sizeof casePath, "%s/CaseDir/Mixed.txt", dir);
+		close(open(casePath, O_CREAT | O_WRONLY, 0644));
+		snprintf(casePath, sizeof casePath, "%s/Upper.txt", dir);
+		close(open(casePath, O_CREAT | O_WRONLY, 0644));
+		pstr(caseName, "upper.TXT");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == noErr);
+		CHECK(HCreate(vRef, dirID, caseName, 'ttxt', 'TEXT') == dupFNErr);
+		pstr(caseName, ":casedir:MIXED.txt");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == noErr);
+		CHECK(HOpenDF(vRef, dirID, caseName, fsRdPerm, &caseRef) == noErr);
+		if (caseRef)
+			FSClose(caseRef);
+		// a new item in a directory named in another case goes into that directory, with the case of its own name
+		pstr(caseName, ":CASEDIR:New.txt");
+		CHECK(HCreate(vRef, dirID, caseName, 'ttxt', 'TEXT') == noErr);
+		snprintf(casePath, sizeof casePath, "%s/CaseDir/New.txt", dir);
+		CHECK(stat(casePath, &caseSt) == 0);
+		// a name that no item has in any case is still not found
+		pstr(caseName, ":casedir:missing.txt");
+		CHECK(HGetFInfo(vRef, dirID, caseName, &caseInfo) == fnfErr);
+		// leave the directory as the checks below expect it
+		static const char *const made[] = { "Upper.txt", "CaseDir/Mixed.txt", "CaseDir/New.txt" };
+		for (size_t i = 0; i < sizeof made / sizeof made[0]; i++)
+		{
+			snprintf(casePath, sizeof casePath, "%s/%s", dir, made[i]);
+			unlink(casePath);
+		}
+		snprintf(casePath, sizeof casePath, "%s/CaseDir", dir);
+		CHECK(rmdir(casePath) == 0);
 	}
 
 	// Reading and writing through the access path calls

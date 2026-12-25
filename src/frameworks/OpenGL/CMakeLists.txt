@@ -45,8 +45,8 @@ add_framework(OpenGL
 add_dependencies(OpenGL EGL)
 
 set_property(TARGET OpenGL APPEND_STRING PROPERTY LINK_FLAGS
-    " -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGL.dylib \
-    -Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGLU.dylib ")
+    " \"-Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGL.dylib\" \
+    \"-Wl,-reexport_library,${CMAKE_BINARY_DIR}/src/native/libGLU.dylib\" ")
 InstallSymlink(Versions/Current/Libraries
 			"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/OpenGL.framework/Libraries")
 
@@ -60,6 +60,13 @@ InstallSymlink(Versions/Current/Libraries
 set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib")
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
+# On an arm64 host, the framework's arm64 code calls the host's libGL directly, with the Linux AAPCS64 stack layout
+# (GL_STACK_S in gl_exports.h). On an x86_64 host, arm64 code reaches libGL through mldr's bridge, which takes the
+# Apple layout.
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+	target_compile_definitions(OpenGL PRIVATE DARLING_HOST_GL_AAPCS64=1)
+endif ()
+
 add_darling_library(OpenGLLibGL SHARED libGL.c)
 set_target_properties(OpenGLLibGL PROPERTIES OUTPUT_NAME GL
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Libraries")

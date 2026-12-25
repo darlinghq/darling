@@ -106,10 +106,53 @@ static std::map<OSType, SInt32>& gestaltOverrides()
 	return *m;
 }
 
+static std::map<OSType, SelectorFunctionUPP>& gestaltFunctions()
+{
+	static auto* m = new std::map<OSType, SelectorFunctionUPP>;
+	return *m;
+}
+
+static bool hasFunction(OSType selector)
+{
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	return gestaltFunctions().count(selector) != 0;
+}
+
+OSErr NewGestalt(OSType selector, SelectorFunctionUPP gestaltFunction)
+{
+	SInt32 existing;
+	if (!gestaltFunction)
+		return paramErr;
+	if (hasFunction(selector) || Gestalt(selector, &existing) == noErr)
+		return gestaltDupSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions()[selector] = gestaltFunction;
+	return noErr;
+}
+
+// A selector that only has a value has no function to hand back: *oldGestaltFunction is NULL then
+OSErr ReplaceGestalt(OSType selector, SelectorFunctionUPP gestaltFunction, SelectorFunctionUPP* oldGestaltFunction)
+{
+	SInt32 existing;
+	if (oldGestaltFunction)
+		*oldGestaltFunction = nullptr;
+	if (!gestaltFunction)
+		return paramErr;
+	if (!hasFunction(selector) && Gestalt(selector, &existing) != noErr)
+		return gestaltUndefSelectorErr;
+	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	auto it = gestaltFunctions().find(selector);
+	if (it != gestaltFunctions().end() && oldGestaltFunction)
+		*oldGestaltFunction = it->second;
+	gestaltFunctions()[selector] = gestaltFunction;
+	gestaltOverrides().erase(selector);
+	return noErr;
+}
+
 OSErr NewGestaltValue(OSType selector, SInt32 newValue)
 {
 	SInt32 existing;
-	if (Gestalt(selector, &existing) == noErr)
+	if (hasFunction(selector) || Gestalt(selector, &existing) == noErr)
 		return gestaltDupSelectorErr;
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
 	gestaltOverrides()[selector] = newValue;
@@ -120,9 +163,10 @@ OSErr NewGestaltValue(OSType selector, SInt32 newValue)
 OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue)
 {
 	SInt32 existing;
-	if (Gestalt(selector, &existing) != noErr)
+	if (!hasFunction(selector) && Gestalt(selector, &existing) != noErr)
 		return gestaltUndefSelectorErr;
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides()[selector] = replacementValue;
 	return noErr;
 }
@@ -130,6 +174,7 @@ OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue)
 OSErr SetGestaltValue(OSType selector, SInt32 newValue)
 {
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides()[selector] = newValue;
 	return noErr;
 }
@@ -138,6 +183,7 @@ OSErr SetGestaltValue(OSType selector, SInt32 newValue)
 OSErr DeleteGestaltValue(OSType selector)
 {
 	std::lock_guard<std::mutex> lock(g_gestaltLock);
+	gestaltFunctions().erase(selector);
 	gestaltOverrides().erase(selector);
 	return noErr;
 }
@@ -159,6 +205,15 @@ OSErr Gestalt(OSType type, SInt32* value)
 			return noErr;
 		}
 	}
+	SelectorFunctionUPP function = nullptr;
+	{
+		std::lock_guard<std::mutex> lock(g_gestaltLock);
+		auto it = gestaltFunctions().find(type);
+		if (it != gestaltFunctions().end())
+			function = it->second;
+	}
+	if (function)  // called without the lock: it may call Gestalt itself
+		return function(type, value);
 	switch (type)
 	{
 	case gestaltSystemVersion:

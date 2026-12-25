@@ -1,0 +1,18 @@
+# A container left running would keep using the files being replaced or removed
+_shutdown_darling() {
+	echo '>>> Shutting down old instances of Darling'
+	bash /usr/lib/darling/shutdown-user.sh /usr || echo 'warning: Darling could not be shut down'
+}
+
+pre_upgrade() {
+	_shutdown_darling
+}
+
+# a container started while the files were being extracted runs the new darlingserver on old files
+post_upgrade() {
+	_shutdown_darling
+}
+
+pre_remove() {
+	_shutdown_darling
+}

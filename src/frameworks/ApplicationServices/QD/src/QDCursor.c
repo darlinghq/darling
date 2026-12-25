@@ -29,6 +29,7 @@ void ObscureCursor(void)
 
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <pthread.h>
 #include <string.h>
 
 // What the image of a cursor looks like at 16 by 16: premultiplied RGBA pixels
@@ -58,16 +59,42 @@ static CGImageRef imageOfCursor(const Cursor *c)
 	return image;
 }
 
+// Programs set the same cursor again and again, on every pass of their event loop. The last one that was made is kept, so that
+// setting it once more gives the window system the cursor object it already has, instead of a new image that it has to take in
+// and put on each of its windows.
+static pthread_mutex_t g_cursorLock = PTHREAD_MUTEX_INITIALIZER;
+static Cursor g_cursorData;
+static CGSCursorRef g_cursor;
+// The same for the colour cursors: the pixels and the hot spot of the last one made
+static uint32_t g_colorCursorPixels[16 * 16];
+static Point g_colorCursorHotSpot;
+static CGSCursorRef g_colorCursor;
+
 void SetCursor(const Cursor *crsr)
 {
 	if (!crsr) {
 		gQDError = paramErr;
 		return;
 	}
-	CGImageRef image = imageOfCursor(crsr);
-	CGSCursorRef cursor = image ? CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake(crsr->hotSpot.h, crsr->hotSpot.v)) : NULL;
-	if (image)
-		CGImageRelease(image);
+	CGSCursorRef cursor = NULL;
+
+	pthread_mutex_lock(&g_cursorLock);
+	if (g_cursor && memcmp(&g_cursorData, crsr, sizeof(Cursor)) == 0) {
+		cursor = CGSCursorRetain(g_cursor);
+	} else {
+		CGImageRef image = imageOfCursor(crsr);
+		if (image) {
+			cursor = CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake(crsr->hotSpot.h, crsr->hotSpot.v));
+			CGImageRelease(image);
+		}
+		if (cursor) {
+			if (g_cursor)
+				CGSCursorRelease(g_cursor);
+			g_cursor = CGSCursorRetain(cursor);
+			g_cursorData = *crsr;
+		}
+	}
+	pthread_mutex_unlock(&g_cursorLock);
 	if (cursor) {
 		CGSCursorSetCurrent(cursor);
 		CGSCursorRelease(cursor);
@@ -251,21 +278,38 @@ void SetCCursor(CCrsrHandle cCrsr)
 			pixels[y * 16 + x] = px;
 		}
 	}
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-	CGColorSpaceRelease(space);
-	if (!context)
-		return;
-	CGImageRef image = CGBitmapContextCreateImage(context);
-	CGContextRelease(context);
-	if (!image)
-		return;
-	CGSCursorRef cursor = CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake((*cCrsr)->crsrHotSpot.h, (*cCrsr)->crsrHotSpot.v));
-	CGImageRelease(image);
-	if (cursor) {
-		CGSCursorSetCurrent(cursor);
-		CGSCursorRelease(cursor);
+	Point hotSpot = (*cCrsr)->crsrHotSpot;
+	CGSCursorRef cursor = NULL;
+
+	pthread_mutex_lock(&g_cursorLock);
+	if (g_colorCursor && memcmp(g_colorCursorPixels, pixels, sizeof(pixels)) == 0 && g_colorCursorHotSpot.h == hotSpot.h
+		&& g_colorCursorHotSpot.v == hotSpot.v)
+		cursor = CGSCursorRetain(g_colorCursor);
+	pthread_mutex_unlock(&g_cursorLock);
+	if (!cursor) {
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+		CGColorSpaceRelease(space);
+		if (!context)
+			return;
+		CGImageRef image = CGBitmapContextCreateImage(context);
+		CGContextRelease(context);
+		if (!image)
+			return;
+		cursor = CGSCursorCreateWithImage(image, CGSizeMake(16, 16), CGPointMake(hotSpot.h, hotSpot.v));
+		CGImageRelease(image);
+		if (!cursor)
+			return;
+		pthread_mutex_lock(&g_cursorLock);
+		if (g_colorCursor)
+			CGSCursorRelease(g_colorCursor);
+		g_colorCursor = CGSCursorRetain(cursor);
+		memcpy(g_colorCursorPixels, pixels, sizeof(pixels));
+		g_colorCursorHotSpot = hotSpot;
+		pthread_mutex_unlock(&g_cursorLock);
 	}
+	CGSCursorSetCurrent(cursor);
+	CGSCursorRelease(cursor);
 }
 
 void DisposeCCursor(CCrsrHandle cCrsr)

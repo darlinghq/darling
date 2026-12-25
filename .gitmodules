@@ -547,3 +547,34 @@
 	path = src/external/swift-argument-parser
 	url = ../swift-argument-parser.git
 	branch = release/1.5.1
+[submodule "src/external/swift-atomics"]
+	path = src/external/swift-atomics
+	url = ../swift-atomics.git
+	branch = darling
+[submodule "src/external/swift-async-algorithms"]
+	path = src/external/swift-async-algorithms
+	url = ../swift-async-algorithms.git
+	branch = darling
+[submodule "src/external/darling-ascript"]
+	path = src/external/darling-ascript
+	url = ../darling-ascript.git
+	branch = main
+[submodule "src/external/fluidsynth"]
+	path = src/external/fluidsynth
+	url = ../fluidsynth.git
+[submodule "src/external/astc-encoder"]
+	path = src/external/astc-encoder
+	url = ../astc-encoder.git
+	branch = 5.x
+[submodule "src/external/highway"]
+	path = src/external/highway
+	url = ../darling-highway.git
+	branch = darling-v0.13.0
+[submodule "src/external/libjxl"]
+	path = src/external/libjxl
+	url = ../darling-libjxl.git
+	branch = darling-v0.13.0
+[submodule "src/external/skcms"]
+	path = src/external/skcms
+	url = ../darling-skcms.git
+	branch = darling-v0.13.0

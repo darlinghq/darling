@@ -43,6 +43,10 @@ extern OSStatus AudioServicesCreateSystemSoundID(CFURLRef inFileURL, SystemSound
 extern OSStatus AudioServicesDisposeSystemSoundID(SystemSoundID inSystemSoundID);
 extern void AudioServicesPlaySystemSound(SystemSoundID inSystemSoundID);
 extern void AudioServicesPlayAlertSound(SystemSoundID inSystemSoundID);
+#ifdef __BLOCKS__
+extern void AudioServicesPlayAlertSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
+extern void AudioServicesPlaySystemSoundWithCompletion(SystemSoundID inSystemSoundID, void (^inCompletionBlock)(void));
+#endif
 
 #ifdef __cplusplus
 }

@@ -65,6 +65,25 @@ main:
 	move.l G_LISTARG(a5),G_RECORD + R_LISTARG(a5)
 	move.l G_RECT0(a5),G_RECORD + R_RECT(a5)
 	move.l G_RECT0 + 4(a5),G_RECORD + R_RECT + 4(a5)
+	clr.w -(sp)				| LAddRow(2, 0, list)
+	move.w #2,-(sp)
+	clr.w -(sp)
+	move.l a4,-(sp)
+	move.w #LADDROW,-(sp)
+	.word _Pack0
+	addq.w #2,sp
+	clr.w -(sp)				| LClick(Point v 30, h 50; no modifiers): the cell of the second row
+	move.l #0x001E0032,-(sp)
+	clr.w -(sp)
+	move.l a4,-(sp)
+	move.w #LCLICK,-(sp)
+	.word _Pack0
+	addq.w #2,sp
+	clr.l -(sp)				| LLastClick(list): a Cell
+	move.l a4,-(sp)
+	move.w #LLASTCLICK,-(sp)
+	.word _Pack0
+	move.l (sp)+,G_RECORD + R_LASTCLICK(a5)
 	move.l a4,-(sp)
 	move.w #LDISPOSE,-(sp)
 	.word _Pack0

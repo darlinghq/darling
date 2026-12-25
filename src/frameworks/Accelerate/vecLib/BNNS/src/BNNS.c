@@ -21,6 +21,7 @@
 #include <BNNS/BNNS.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 static int verbose = 0;
 
@@ -99,4 +100,37 @@ void* BNNSFilterDestroy(void)
 {
     if (verbose) puts("STUB: BNNSFilterDestroy called");
     return NULL;
+}
+
+// Copies between two dense or strided arrays of one type and layout. Conversions are not implemented.
+int BNNSCopy(BNNSNDArrayDescriptor *dest, const BNNSNDArrayDescriptor *src, const BNNSFilterParameters *filter_params)
+{
+    if (dest == NULL || src == NULL || dest->data == NULL || src->data == NULL || dest->layout != src->layout ||
+        dest->data_type != src->data_type)
+        return -1;
+
+    // A layout holds its rank in the upper half, a data type its width in bits in the lower one.
+    size_t rank = src->layout >> 16, bits = src->data_type & 0x7fff;
+    if (rank == 0 || rank > BNNS_MAX_TENSOR_DIMENSION || bits % 8 != 0 || bits == 0)
+        return -1;
+
+    size_t count = 1, src_dense[BNNS_MAX_TENSOR_DIMENSION], dest_dense[BNNS_MAX_TENSOR_DIMENSION];
+    for (size_t i = 0; i < rank; i++) {
+        if (dest->size[i] != src->size[i])
+            return -1;
+        src_dense[i] = src->stride[i] ? src->stride[i] : count;
+        dest_dense[i] = dest->stride[i] ? dest->stride[i] : count;
+        count *= src->size[i];
+    }
+    for (size_t n = 0; n < count; n++) {
+        size_t rest = n, from = 0, to = 0;
+        for (size_t i = 0; i < rank; i++) {
+            size_t index = rest % src->size[i];
+            rest /= src->size[i];
+            from += index * src_dense[i];
+            to += index * dest_dense[i];
+        }
+        memcpy((char *)dest->data + to * (bits / 8), (const char *)src->data + from * (bits / 8), bits / 8);
+    }
+    return 0;
 }

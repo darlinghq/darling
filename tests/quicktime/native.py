@@ -73,6 +73,9 @@ with tempfile.TemporaryDirectory(prefix='quicktime-tests-') as directory:
                      *common, '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free', '-o', edits])
     for case in ['terminal', 'rounding', 'imports', 'interesting', 'allocation']:
         run([edits, case])
+    music = temp/'music'
+    run(cc + flags + [root/'tests/src/quicktime_music_events.c', src/'qt_music_events.c', '-o', music])
+    run([music])
     playback = temp/'playback'
     run(cc + flags + [root/'tests/src/quicktime_timeline_playback.c', src/'qt_timeline.c', '-o', playback])
     run([playback])

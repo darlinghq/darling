@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioHardwareStreamPA.h"
 #include "AudioHardwareStreamPAOutput.h"
 #include "AudioHardwareImplPADevice.h"
+#include <algorithm>
 #include "PADispatchMainLoop.h"
 #include "PASupport.h"
 #include <CoreFoundation/CFBundle.h>
@@ -72,6 +73,9 @@ void AudioHardwareImplPA::syncPA(const std::function<void()>& block)
 
 OSStatus AudioHardwareImplPA::start(AudioDeviceIOProcID inProcID, AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags)
 {
+	if (!isAlive())
+		return kAudioHardwareBadDeviceError;
+
 	refreshFormat();
 
 	// Connect first, so that the queue exists: every change to m_streams happens on it.
@@ -85,12 +89,75 @@ OSStatus AudioHardwareImplPA::start(AudioDeviceIOProcID inProcID, AudioTimeStamp
 		return kAudioHardwareNotRunningError;
 
 	OSStatus result = noErr;
+	std::shared_ptr<PAStreamStartState> state;
+	uint32_t serial = 0;
+	// The IO thread can't wait for the server's answer; it is told of a failure instead.
+	const bool mayWait = !onPAQueue();
 	syncPA([&]{
 		result = AudioHardwareImpl::start(inProcID, ioRequestedStartTime, inFlags);
+		if (result != noErr)
+			return;
+		AudioHardwareStreamPA* stream = static_cast<AudioHardwareStreamPA*>(m_streams.at(inProcID).get());
+		if (!stream->isValid())
+		{
+			m_streams.erase(inProcID);
+			result = kAudioHardwareUnspecifiedError;
+			return;
+		}
+		serial = stream->serial();
+		if (mayWait)
+			state = stream->startState();
 	});
+
+	// The server answers whether it could create the stream. Until then, and if it never
+	// links the stream up, the device is not running.
+	if (state && (!PASemaphoreWait(&state->answered, 5) || !state->ready.load()))
+	{
+		syncPA([&]{
+			auto it = m_streams.find(inProcID);
+			// The client may have stopped it in the meantime.
+			if (it == m_streams.end() || static_cast<AudioHardwareStreamPA*>(it->second.get())->serial() != serial)
+				return;
+			it->second->stop();
+			m_streams.erase(it);
+			result = kAudioHardwareUnspecifiedError;
+		});
+	}
 	if (result == noErr)
 		ioStateChanged();
 	return result;
+}
+
+void AudioHardwareImplPA::streamFailed(uint32_t serial)
+{
+	auto matches = [serial](const std::pair<const AudioDeviceIOProcID, std::unique_ptr<AudioHardwareStream>>& entry) {
+		return static_cast<AudioHardwareStreamPA*>(entry.second.get())->serial() == serial;
+	};
+	// Stopped by the client, or along with another stream that failed
+	if (std::none_of(m_streams.begin(), m_streams.end(), matches))
+		return;
+
+	// The IOProcs of a device share one IO cycle on macOS, so when it stops abnormally it stops for all of them.
+	for (auto& entry : m_streams)
+	{
+		AudioHardwareStream* stream = entry.second.release();
+		stream->stop();
+		if (auto l = loop())
+			l->async([stream]{ delete stream; });
+	}
+	m_streams.clear();
+
+	PARunDetached([=]{
+		notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);
+		ioStateChanged();
+	});
+}
+
+void AudioHardwareImplPA::streamOverloaded()
+{
+	PARunDetached([=]{
+		notifyPropertyChanged(kAudioDeviceProcessorOverload);
+	});
 }
 
 OSStatus AudioHardwareImplPA::stop(AudioDeviceIOProcID inProcID)
@@ -403,6 +470,10 @@ AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 	const AudioObjectPropertyAddress uidAddress = { kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	for (AudioHardwareImpl* device : devices)
 	{
+		const AudioHardwareImplPA* paDevice = dynamic_cast<const AudioHardwareImplPA*>(device);
+		if (paDevice && !paDevice->isAlive())
+			continue;
+
 		CFStringRef uid = nullptr;
 		UInt32 size = sizeof(uid);
 		if (device->getPropertyData(&uidAddress, 0, nullptr, &size, &uid) == kAudioHardwareNoError && uid)
@@ -419,9 +490,16 @@ AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 // *serverReachable (when given) tells whether there is a connection to the sound server at all
 AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input, bool* serverReachable)
 {
-	refreshDeviceList();
 	if (serverReachable)
 		*serverReachable = true;
+
+	// The answer arrives on the PulseAudio queue, which can't wait for it.
+	if (onPAQueue())
+	{
+		std::lock_guard<std::mutex> lock(m_defaultsMutex);
+		return m_lastDefault[input];
+	}
+	refreshDeviceList();
 
 	PAServerQuery query = { std::string(), input, PASemaphoreCreate() };
 	PAServerQuery* queryPtr = &query;
@@ -460,7 +538,11 @@ AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input, bool* serverReach
 		auto it = objects.find(candidate);
 		// a sink name is never also a source name, but a source can be the monitor of a sink, which is not listed
 		if (it != objects.end() && it->second->isInputDevice() == input)
+		{
+			std::lock_guard<std::mutex> defaultsLock(m_defaultsMutex);
+			m_lastDefault[input] = candidate;
 			return candidate;
+		}
 	}
 	return kAudioObjectUnknown;
 }
@@ -486,6 +568,9 @@ OSStatus AudioHardwareImplPA::setDefaultDevice(AudioObjectID device, bool input)
 		auto it = objects.find(device);
 		if (device <= kAudioObjectSystemObject + 3 || it == objects.end())
 			return kAudioHardwareBadObjectError;
+		const AudioHardwareImplPA* candidate = dynamic_cast<const AudioHardwareImplPA*>(it->second.get());
+		if (candidate && !candidate->isAlive())
+			return kAudioHardwareBadDeviceError;
 		if (it->second->isInputDevice() != input)
 			return kAudioHardwareIllegalOperationError;
 		const AudioHardwareImplPA* paDevice = dynamic_cast<const AudioHardwareImplPA*>(it->second.get());
@@ -553,7 +638,15 @@ OSStatus AudioHardwareImplPA::setPropertyData(const AudioObjectPropertyAddress* 
 		refreshDeviceList();
 		OSStatus status = setDefaultDevice(*static_cast<const AudioDeviceID*>(inData), input);
 		if (status == kAudioHardwareNoError)
+		{
+			const AudioObjectID now = defaultDeviceId(input);
+			{
+				std::lock_guard<std::mutex> lock(m_defaultsMutex);
+				m_announcedDefault[input] = now;
+				m_haveAnnounced[input] = true;
+			}
 			notifyPropertyChanged(inAddress->mSelector);
+		}
 		return status;
 	}
 	return AudioHardwareImpl::setPropertyData(inAddress, inQualifierDataSize, inQualifierData, inDataSize, inData);
@@ -606,14 +699,36 @@ static std::string appNameFromExecutable()
 
 void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& cb)
 {
-	// Connects once, waiting for readiness, so that the callback always runs on the
-	// PulseAudio queue with a context that is ready for use (or nullptr).
+	// Connects once, and again after the connection was lost, waiting for readiness, so
+	// that the callback always runs on the PulseAudio queue with a context that is ready
+	// for use (or nullptr).
+
+	// On the queue the context can't change and can't be waited for. Taking the lock here
+	// could deadlock with a thread that connects and waits for the queue.
+	if (onPAQueue())
+	{
+		cb(m_context && pa_context_get_state(m_context) == PA_CONTEXT_READY ? m_context : nullptr);
+		return;
+	}
+
 	std::unique_lock<std::mutex> creationLock(m_contextMutex);
 
 	// How long the context may take to become ready, and how long a failed attempt makes the calls after it fail at once. A server
 	// that accepts the connection and never answers would otherwise make every call that needs it wait for the whole time.
 	static const auto kConnectTimeout = std::chrono::seconds(5);
 	static const auto kRetryAfterFailure = std::chrono::seconds(10);
+
+	if (m_context && m_contextDead)
+	{
+		loop()->sync([&]{
+			pa_context_set_state_callback(m_context, nullptr, nullptr);
+			pa_context_disconnect(m_context);
+			pa_context_unref(m_context);
+			m_context = nullptr;
+		});
+		m_contextDead = false;
+		m_connectFailed = false;
+	}
 
 	if (m_context == nullptr && m_connectFailed && std::chrono::steady_clock::now() - m_connectFailedAt < kRetryAfterFailure)
 	{
@@ -658,11 +773,28 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 		if (m_paRole)
 			pa_proplist_sets(proplist, PA_PROP_MEDIA_ROLE, m_paRole);
 
-		// The loop and the context are the creating thread's alone until the context is ready: PulseAudio expects its loop to
-		// be suspended while the context is set up, and other threads that find the loop (syncPA) would run it. They are
-		// published together, when the connection has worked.
-		auto theLoop = std::make_shared<PADispatchMainLoop>();
-		pa_context* context = pa_context_new_with_proplist(theLoop->getAPI(), appname.c_str(), proplist);
+		// The first loop and context are the creating thread's alone until the context is ready: PulseAudio expects its loop
+		// to be suspended while the context is set up, and other threads that find the loop (syncPA) would run it. They are
+		// published together, when the connection has worked. A later connection is made on that loop.
+		auto theLoop = loop() ? loop() : std::make_shared<PADispatchMainLoop>();
+		const bool published = theLoop == loop();
+		pa_context* context = nullptr;
+		PAContextReady ready;
+		int connected = -1;
+
+		auto create = [&]{
+			context = pa_context_new_with_proplist(theLoop->getAPI(), appname.c_str(), proplist);
+			if (!context)
+				return;
+			pa_context_set_state_callback(context, paContextStateCB, &ready);
+			connected = pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
+			if (connected < 0)
+				std::cerr << "pa_context_connect() returned an error\n";
+		};
+		if (published)
+			theLoop->sync(create);
+		else
+			create();
 		pa_proplist_free(proplist);
 
 		if (!context)
@@ -670,13 +802,6 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 			cb(nullptr);
 			return;
 		}
-
-		PAContextReady ready;
-		pa_context_set_state_callback(context, paContextStateCB, &ready);
-
-		int connected = pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
-		if (connected < 0)
-			std::cerr << "pa_context_connect() returned an error\n";
 
 		theLoop->resume();
 
@@ -695,7 +820,10 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 			{
 				pa_context_disconnect(context);
 				pa_context_unref(context);
+				return;
 			}
+			m_context = context;
+			pa_context_set_state_callback(context, contextStateChanged, this);
 		});
 
 		if (!isReady)
@@ -707,7 +835,6 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 			cb(nullptr);
 			return;
 		}
-		m_context = context;
 		m_connectFailed = false;
 		std::atomic_store(&m_loop, theLoop);
 	}
@@ -829,83 +956,171 @@ static void paSourceInfoListCB(pa_context* c, const pa_source_info* i, int eol, 
 
 static void paSubscribeCB(pa_context* c, pa_subscription_event_type_t t, uint32_t idx, void* userdata)
 {
-	AudioHardwareImplPA* self = static_cast<AudioHardwareImplPA*>(userdata);
-	unsigned facility = t & PA_SUBSCRIPTION_EVENT_FACILITY_MASK;
-	unsigned type = t & PA_SUBSCRIPTION_EVENT_TYPE_MASK;
+	std::function<void(unsigned, unsigned)>* handler = static_cast<std::function<void(unsigned, unsigned)>*>(userdata);
+	(*handler)(t & PA_SUBSCRIPTION_EVENT_FACILITY_MASK, t & PA_SUBSCRIPTION_EVENT_TYPE_MASK);
+}
 
-	// The list of devices changes when a device appears or disappears. PulseAudio also reports
-	// "change" for a sink or source whose state, volume or mute changed, which happens whenever a
-	// stream starts or stops; that leaves the list as it was, and announcing it makes applications
-	// that rebuild their output on a device list change restart it again and again.
-	if ((facility == PA_SUBSCRIPTION_EVENT_SINK || facility == PA_SUBSCRIPTION_EVENT_SOURCE) &&
-		(type == PA_SUBSCRIPTION_EVENT_NEW || type == PA_SUBSCRIPTION_EVENT_REMOVE))
+// The devices of the map that are alive and have listeners
+static void checkDeviceChanges()
+{
+	std::vector<AudioHardwareImplPADevice*> devices;
 	{
-		// We're being called from within PADispatchMainLoop's GCD queue here
-		// (the same queue refreshDeviceList() needs to wait on), so calling
-		// refreshDeviceList() directly would deadlock. Hand it off to a
-		// different queue instead.
-		PARunDetached([=]{
-			self->refreshDeviceList();
-			self->notifyPropertyChanged(kAudioHardwarePropertyDevices);
-		});
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		for (auto& object : PAGetObjectMap())
+		{
+			AudioHardwareImplPADevice* device = dynamic_cast<AudioHardwareImplPADevice*>(object.second.get());
+			if (device && device->isAlive() && device->hasListeners())
+				devices.push_back(device);
+		}
 	}
-	else if ((facility == PA_SUBSCRIPTION_EVENT_SINK || facility == PA_SUBSCRIPTION_EVENT_SOURCE) && type == PA_SUBSCRIPTION_EVENT_CHANGE)
+	// The objects of the map live on for as long as the process, so the pointers stay valid.
+	for (AudioHardwareImplPADevice* device : devices)
+		device->checkChanges();
+}
+
+void AudioHardwareImplPA::contextStateChanged(pa_context* c, void* priv)
+{
+	const pa_context_state_t state = pa_context_get_state(c);
+	if (state != PA_CONTEXT_FAILED && state != PA_CONTEXT_TERMINATED)
+		return;
+
+	AudioHardwareImplPA* self = static_cast<AudioHardwareImplPA*>(priv);
+	self->m_contextDead = true;
+	// The system object reports the devices, so it connects again without waiting to be asked.
+	if (self->id() == kAudioObjectSystemObject)
+		PARunDetached([self]{ self->reconnect(); });
+}
+
+void AudioHardwareImplPA::reconnect()
+{
+	if (m_reconnecting.exchange(true))
+		return;
+	do
+		sleep(1);
+	while (!refreshDeviceList());
+	m_reconnecting = false;
+	announceDefaults();
+}
+
+void AudioHardwareImplPA::handleServerChange()
+{
+	if (refreshDeviceList())
+		announceDefaults();
+}
+
+void AudioHardwareImplPA::announceDefaults()
+{
+	for (int input = 0; input < 2; input++)
 	{
-		// The volume, mute, port, rate or state of a device changed, possibly by another application.
-		PARunDetached([=]{
-			std::vector<AudioHardwareImplPADevice*> devices;
-			{
-				std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
-				for (auto& object : PAGetObjectMap())
-				{
-					AudioHardwareImplPADevice* device = dynamic_cast<AudioHardwareImplPADevice*>(object.second.get());
-					if (device && device->hasListeners())
-						devices.push_back(device);
-				}
-			}
-			// The objects of the map live on for as long as the process, so the pointers stay valid.
-			for (AudioHardwareImplPADevice* device : devices)
-				device->checkChanges();
-		});
-	}
-	else if (facility == PA_SUBSCRIPTION_EVENT_SERVER)
-	{
-		PARunDetached([=]{
-			self->notifyPropertyChanged(kAudioHardwarePropertyDefaultOutputDevice);
-			self->notifyPropertyChanged(kAudioHardwarePropertyDefaultInputDevice);
-		});
+		bool reachable = true;
+		const AudioObjectID now = defaultDeviceId(input != 0, &reachable);
+		if (!reachable || now == kAudioObjectUnknown)
+			continue;
+		{
+			std::lock_guard<std::mutex> lock(m_defaultsMutex);
+			if (m_haveAnnounced[input] && m_announcedDefault[input] == now)
+				continue;
+			m_announcedDefault[input] = now;
+			m_haveAnnounced[input] = true;
+		}
+		notifyPropertyChanged(input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice);
 	}
 }
 
-void AudioHardwareImplPA::refreshDeviceList()
+OSStatus AudioHardwareImplPA::addPropertyListener(const AudioObjectPropertyAddress* inAddress,
+	AudioObjectPropertyListenerProc inListener, void* inClientData)
 {
+	// Listeners of the system object are told of differences to what there is now, which also
+	// starts the reports of the server.
+	if (id() == kAudioObjectSystemObject && !onPAQueue())
+	{
+		const AudioObjectPropertySelector selector = inAddress->mSelector;
+		if (selector == kAudioHardwarePropertyDevices || selector == kAudioHardwarePropertyDefaultOutputDevice
+			|| selector == kAudioHardwarePropertyDefaultInputDevice)
+		{
+			for (int input = 0; input < 2; input++)
+			{
+				const AudioObjectID now = defaultDeviceId(input != 0);
+				std::lock_guard<std::mutex> lock(m_defaultsMutex);
+				if (!m_haveAnnounced[input] && now != kAudioObjectUnknown)
+				{
+					m_announcedDefault[input] = now;
+					m_haveAnnounced[input] = true;
+				}
+			}
+		}
+	}
+	return AudioHardwareImpl::addPropertyListener(inAddress, inListener, inClientData);
+}
+
+struct PAListedDevice
+{
+	std::string name, description;
+	bool input;
+};
+
+// What the two list requests of a refresh have answered. Shared with their callbacks, which can
+// outlive the refresh.
+struct PAListQuery
+{
+	std::vector<PAListedDevice> devices;
+	int pending = 2;
+	bool failed = false;
+	PASemaphore done;
+
+	void finished(int eol)
+	{
+		if (eol < 0)
+			failed = true;
+		if (--pending == 0)
+			PASemaphoreSignal(&done);
+	}
+};
+
+bool AudioHardwareImplPA::refreshDeviceList()
+{
+	// The server's answers arrive on the PulseAudio queue, which can't wait for them.
+	if (onPAQueue())
+	{
+		PARunDetached([this]{ handleServerChange(); });
+		return false;
+	}
+
 	// Clients and PulseAudio events can both trigger a refresh, and the registry
 	// tracks a single refresh at a time.
 	static std::mutex* refreshMutex = new std::mutex();
-	std::lock_guard<std::mutex> refreshLock(*refreshMutex);
+	std::unique_lock<std::mutex> refreshLock(*refreshMutex);
 
-	PASemaphoreRef sem = PASemaphoreCreate();
-
-	registry().beginRefresh();
+	std::shared_ptr<PAListQuery> query = std::make_shared<PAListQuery>();
+	bool asked = false;
 
 	getPAContext([&](pa_context* context) {
 		if (!context)
-		{
-			PASemaphoreSignal(sem);
 			return;
-		}
+		asked = true;
 
-		// Subscribe to sink/source changes once so the device list stays
+		// Subscribe to sink/source changes once per connection so the device list stays
 		// current without requiring callers to re-query. Only ever meaningful
 		// (and only ever reached) on the long-lived system-object instance,
-		// since that's the only instance whose getPropertyData() calls
-		// refreshDeviceList().
-		static bool subscribed = false;
-		if (!subscribed)
+		// since that's the only instance that refreshes the list.
+		if (m_subscribed != context)
 		{
-			subscribed = true;
+			m_subscribed = context;
 
-			pa_context_set_subscribe_callback(context, paSubscribeCB, this);
+			static auto* handler = new std::function<void(unsigned, unsigned)>();
+			*handler = [this](unsigned facility, unsigned type) {
+				const bool device = facility == PA_SUBSCRIPTION_EVENT_SINK || facility == PA_SUBSCRIPTION_EVENT_SOURCE;
+				// The list of devices changes when a device appears or disappears. PulseAudio also reports
+				// "change" for a sink or source whose state, volume or mute changed, which happens whenever a
+				// stream starts or stops; that leaves the list as it was.
+				// This runs on the PulseAudio queue, which the refresh waits on, so it is handed off.
+				if ((device && (type == PA_SUBSCRIPTION_EVENT_NEW || type == PA_SUBSCRIPTION_EVENT_REMOVE))
+					|| facility == PA_SUBSCRIPTION_EVENT_SERVER)
+					PARunDetached([this]{ handleServerChange(); });
+				else if (device && type == PA_SUBSCRIPTION_EVENT_CHANGE)
+					PARunDetached(checkDeviceChanges);
+			};
+			pa_context_set_subscribe_callback(context, paSubscribeCB, handler);
 
 			pa_operation* opSubscribe = pa_context_subscribe(context,
 				(pa_subscription_mask_t)(PA_SUBSCRIPTION_MASK_SINK | PA_SUBSCRIPTION_MASK_SOURCE | PA_SUBSCRIPTION_MASK_SERVER), nullptr, nullptr);
@@ -913,21 +1128,11 @@ void AudioHardwareImplPA::refreshDeviceList()
 				pa_operation_unref(opSubscribe);
 		}
 
-		// shared by the two callbacks, which can outlive this function
-		std::shared_ptr<int> pendingLists = std::make_shared<int>(2);
-
-		PASinkInfoCallback* sinkCb = new PASinkInfoCallback([pendingLists, sem](const pa_sink_info* info, int eol) {
+		PASinkInfoCallback* sinkCb = new PASinkInfoCallback([query](const pa_sink_info* info, int eol) {
 			if (info)
-			{
-				AudioObjectID devId = registry().idForName(info->name);
-				std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
-				auto& objects = PAGetObjectMap();
-				if (objects.find(devId) == objects.end())
-					objects.insert(std::make_pair(devId, std::make_unique<AudioHardwareImplPADevice>(devId, info->name, info->description, false)));
-			}
-
-			if (eol && --*pendingLists == 0)
-				PASemaphoreSignal(sem);
+				query->devices.push_back({ info->name, info->description ? info->description : info->name, false });
+			if (eol)
+				query->finished(eol);
 		});
 
 		pa_operation* opSink = pa_context_get_sink_info_list(context, paSinkInfoListCB, sinkCb);
@@ -936,23 +1141,15 @@ void AudioHardwareImplPA::refreshDeviceList()
 		else
 		{
 			delete sinkCb;
-			if (--*pendingLists == 0)
-				PASemaphoreSignal(sem);
+			query->finished(-1);
 		}
 
-		PASourceInfoCallback* sourceCb = new PASourceInfoCallback([pendingLists, sem](const pa_source_info* info, int eol) {
+		PASourceInfoCallback* sourceCb = new PASourceInfoCallback([query](const pa_source_info* info, int eol) {
 			// Real CoreAudio never exposes a monitor-of-sink as an input device.
 			if (info && info->monitor_of_sink == PA_INVALID_INDEX)
-			{
-				AudioObjectID devId = registry().idForName(info->name);
-				std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
-				auto& objects = PAGetObjectMap();
-				if (objects.find(devId) == objects.end())
-					objects.insert(std::make_pair(devId, std::make_unique<AudioHardwareImplPADevice>(devId, info->name, info->description, true)));
-			}
-
-			if (eol && --*pendingLists == 0)
-				PASemaphoreSignal(sem);
+				query->devices.push_back({ info->name, info->description ? info->description : info->name, true });
+			if (eol)
+				query->finished(eol);
 		});
 
 		pa_operation* opSource = pa_context_get_source_info_list(context, paSourceInfoListCB, sourceCb);
@@ -961,36 +1158,63 @@ void AudioHardwareImplPA::refreshDeviceList()
 		else
 		{
 			delete sourceCb;
-			if (--*pendingLists == 0)
-				PASemaphoreSignal(sem);
+			query->finished(-1);
 		}
 	});
 
 	// PulseAudio drops pending operations without calling back when the connection is lost.
-	// The callbacks may still signal after a timeout, so the semaphore is only released on success.
-	if (PASemaphoreWait(sem, 5))
-		PASemaphoreRelease(sem);
+	if (!asked || !PASemaphoreWait(&query->done, 5) || query->failed)
+		return false;
 
+	// The new list is complete: make the objects match it.
+	const std::vector<uint32_t> before = registry().allIds();
+	registry().beginRefresh();
+	for (const PAListedDevice& listed : query->devices)
+	{
+		const AudioObjectID devId = registry().idForName(listed.name);
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		auto& objects = PAGetObjectMap();
+		if (objects.find(devId) == objects.end())
+			objects.insert(std::make_pair(devId, std::make_unique<AudioHardwareImplPADevice>(devId, listed.name, listed.description.c_str(), listed.input)));
+	}
 	registry().endRefresh();
 
-	// Drop any dynamically-assigned object (id >= kAudioObjectSystemObject + 100)
-	// whose PulseAudio name was released by the refresh above. Clients can be in the
-	// middle of a call on one, so removed objects stay allocated.
-	static auto& removedObjects = *new std::vector<std::unique_ptr<AudioHardwareImpl>>();
-
-	std::vector<uint32_t> live = registry().allIds();
-	std::unordered_set<AudioObjectID> liveSet(live.begin(), live.end());
-
-	std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
-	auto& objects = PAGetObjectMap();
-	for (auto it = objects.begin(); it != objects.end(); )
+	// The objects of devices that are gone stay, as clients hold their IDs and may still
+	// have to stop their IO; they report that they are not alive.
+	const std::vector<uint32_t> after = registry().allIds();
+	const std::unordered_set<uint32_t> old(before.begin(), before.end()), live(after.begin(), after.end());
+	std::vector<AudioHardwareImplPADevice*> gone;
 	{
-		if (it->first >= kAudioObjectSystemObject + 100 && !liveSet.count(it->first))
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		auto& objects = PAGetObjectMap();
+		for (uint32_t id : before)
 		{
-			removedObjects.push_back(std::move(it->second));
-			it = objects.erase(it);
+			if (live.count(id))
+				continue;
+			auto it = objects.find(id);
+			if (it == objects.end())
+				continue;
+			if (AudioHardwareImplPADevice* device = dynamic_cast<AudioHardwareImplPADevice*>(it->second.get()))
+			{
+				device->markDead();
+				gone.push_back(device);
+			}
 		}
-		else
-			++it;
 	}
+
+	const bool changed = m_listKnown && old != live;
+	m_listKnown = true;
+	refreshLock.unlock();
+
+	if (!gone.empty() || changed)
+	{
+		// Not on this thread, which may be in the middle of a client's query.
+		PARunDetached([this, gone, changed]{
+			for (AudioHardwareImplPADevice* device : gone)
+				device->notifyPropertyChanged(kAudioDevicePropertyDeviceIsAlive);
+			if (changed)
+				notifyPropertyChanged(kAudioHardwarePropertyDevices);
+		});
+	}
+	return true;
 }

@@ -60,6 +60,12 @@ struct classic_res {
 /* 512 KB: the partition of an application with no SIZE resource (Toolbox Essentials p. 2-30; GUESS C13). */
 #define CLASSIC_DEFAULT_PARTITION (512u * 1024)
 #define CLASSIC_DEFAULT_STACK (1024u * 1024)  /* GUESS C14 */
+/* The address space an application's zone has above its partition, for SetApplLimit (GUESS Z7) */
+#define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* The part of the stack that SetApplLimit cannot give to a zone under it: the stack of a Mac Plus (Toolbox Essentials p. 2-32) */
+#define CLASSIC_STACK_KEPT 0x2000u
+/* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
+#define CLASSIC_RAM_LIMIT (1ull << 31)
 
 struct classic_options {
 	enum classic_model model;
@@ -139,6 +145,9 @@ struct classic_image {
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
+	/* The room of the application heap, directly under the stack: the partition, page rounded, then CLASSIC_ZONE_HEADROOM. ApplLimit is
+	   the end of the partition part. Empty when the three regions did not fit below the zone's limit together (classic_world.c). */
+	struct classic_region heap;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
 	struct classic_region sound;  /* the sound buffers of the Sound Driver: the alternate one, then the main one at the end (classic_lowmem_sound_buffers) */
 	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */

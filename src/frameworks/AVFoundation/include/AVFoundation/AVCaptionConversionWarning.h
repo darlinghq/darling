@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVCaptionConversionWarningType;
+
+extern AVCaptionConversionWarningType const AVCaptionConversionWarningTypeExcessMediaData API_AVAILABLE(macos(12.0));
+
 @interface AVCaptionConversionWarning : NSObject
 
 @end

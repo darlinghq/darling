@@ -822,6 +822,11 @@ void* CGDisplayCreateImageForRect(void) {
 	return NULL;
 };
 
+void* CGDisplayIsOnline(void) {
+	if (verbose) LOG_FUNC("STUB: CGDisplayIsOnline called\n");
+	return NULL;
+};
+
 void* CGDisplayModeGetRefreshRate(void) {
 	if (verbose) LOG_FUNC("STUB: CGDisplayModeGetRefreshRate called\n");
 	return NULL;

@@ -1,0 +1,18 @@
+id	area	what was open	chosen behaviour	basis	status
+K5-1	FreeMemSys, MaxBlockSys, PurgeSpaceSys, PurgeMemSys, NewEmptyHandleSys	a PowerPC program has one heap, Carbon's	the Sys names are the routines without Sys, so the system zone reports what the application zone does (as MaxMemSys and CompactMemSys of CarbonCore)	Inside Macintosh: Memory, Memory Manager	policy
+K5-2	Debugger*, GetPageState, PageFaultFatal	there is no classic Virtual Memory	the debugger calls do nothing and answer 0; every page is resident (GetPageState 0) and a page fault is never fatal	Inside Macintosh: Memory, Virtual Memory Manager	policy
+K5-3	GetPhysical, LockMemoryContiguous	no physical addresses can be given	GetPhysical answers notLockedErr with a count of 0; LockMemoryContiguous answers cannotMakeContiguousErr	Inside Macintosh: Memory, Virtual Memory Manager result codes	inference
+K5-4	InitZone, InitApplZone, SetApplBase	there are no zones to make	they succeed and leave the heap as it is (MemError noErr); SetApplBase for another start than ApplicationZone gives memFullErr, as the classic layer (RM1)	Inside Macintosh: Memory	policy
+K5-5	SwapDataCache, SwapInstructionCache	whether the caches can be turned off	nothing is switched and the previous state reported is TRUE (enabled)	Inside Macintosh: Memory, Manipulating the Processor Caches	inference
+K5-6	SwapMMUMode	the mode of a PowerPC process	the previous mode is true32b and nothing is switched	Inside Macintosh: Memory, SwapMMUMode	policy
+K5-7	DeferUserFn	there are no page faults to defer for	the function runs at once and the result is noErr	Inside Macintosh: Memory, DeferUserFn	policy
+K5-8	SetDateTime, WriteParam, WriteLocation, InitUtil	the clock and parameter RAM belong to the host	noErr and nothing changes, as the classic layer (PM2, PM3)	Inside Macintosh: Operating System Utilities	policy
+K5-9	GetSysPPtr	what the parameter RAM holds	a block that lasts for the life of the process: SPValid $A8, every other byte 0	Inside Macintosh: Operating System Utilities, parameter RAM	inference
+K5-10	AttachVBL, DoVBLTask	there are no slots; the one VBL queue is run by the timer (C108)	noErr, nothing attached and no task run by the call	Inside Macintosh: Processes, Vertical Retrace Manager	policy
+K5-11	UnloadSeg, InitPack, InitAllPacks	code fragments have no segments and the packages are built in	they do nothing	Inside Macintosh: Processes, Segment Loader; Inside Macintosh volume I, Package Manager	policy
+K5-12	LaunchDeskAccessory	desk accessory files are not run	resNotFound (-192)	Inside Macintosh: Processes	inference
+K5-13	GetPortNameFromProcessSerialNumber, GetProcessSerialNumberFromPortName	there are no PPC Toolbox ports	noPortErr (-903)	Inside Macintosh: Interapplication Communication, PPC Toolbox result codes	inference
+K5-14	SaveMixedModeState, RestoreMixedModeState	native code keeps no Mixed Mode state	noErr, the state record is not touched	Mixed Mode Manager (PowerPC System Software)	inference
+K5-15	NewFatRoutineDescriptor	which of the two routines runs	the PowerPC one, or the 68K one if there is none	Inside Macintosh: PowerPC System Software, Mixed Mode Manager	policy
+K5-16	ReplaceGestalt of a selector that has a value, not a function	there is no old function to hand back	the new function is installed and *oldGestaltFunction is NIL	Inside Macintosh: Operating System Utilities, Gestalt Manager	inference
+K5-17	GZSaveHnd	no grow zone function is ever called	NIL	Inside Macintosh: Memory	policy

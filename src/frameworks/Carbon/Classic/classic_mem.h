@@ -5,7 +5,7 @@
    - The partition cap. The memory the 68k asks for in the application zone (NewHandle, NewPtr, SetHandleSize) is held to
      the SIZE partition, moved by SetApplLimit. A request beyond what is left fails with memFullErr (-108) in MemErr and
      returns NIL (a failed SetHandleSize leaves the handle alone); Dispose gives the room back. IM lists memFullErr for a
-     request that does not fit; Darling's MacMemory reports memSCErr (-117) for a negative size, and we answer -108 for it
+     request that does not fit; Darling's MacMemory reports memSCErr (-116) for a negative size, and we answer -108 for it
      too: a negative size is a huge unsigned one. A handle Carbon made for itself (a resource) is charged when the 68k
      grows it, for the growth over its size at that time, and ReleaseResource credits it back.
    - TheZone. While it is SysZone, allocations are not charged (the system heap is not capped, GUESS C24), and FreeMem,
@@ -33,6 +33,7 @@
 #include "classic_blocks.h"
 #include "classic_carbon.h"
 #include "classic_glue.h"
+#include "classic_image.h"
 #include "classic_lm.h"
 #include "classic_reshandle.h"
 #include "classic_zone.h"
@@ -44,10 +45,6 @@
 #define CLASSIC_ZONE_ZCBFREE 12
 /* What FreeMem, MaxMem and CompactMem report for the system zone, and the size its record's bkLim gives it (GUESS C24). */
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
-/* The address space a 24-bit application's zone has above its partition, for SetApplLimit (GUESS Z7) */
-#define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
-/* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
-#define CLASSIC_RAM_LIMIT (1ull << 31)
 /* The record heap's own room (classic_mem_record_region): at least this, plus this many displays of 1 bit (GUESS Z8: the windows and dialogs
    of a program that came from the screens of one display or two, as large as the display) */
 #define CLASSIC_RECORD_REGION_MIN (1024u * 1024u)
@@ -139,6 +136,9 @@ void *classic_NewPtrClear(int32_t size);
 void *classic_NewPtrSys(int32_t size);
 void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
+/* A function that classic_DisposeHandle tells of the handle before it goes, for a manager that keeps something for a handle of the
+   application (the Menu Manager's menus); NULL for none */
+void classic_mem_set_dispose_notify(void (*notify)(void *handle));
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
 void classic_ReallocateHandle(void *h, int32_t size);
@@ -157,6 +157,11 @@ void classic_SetZone(void *zone);
 void classic_MaxApplZone(void);
 void classic_SetApplLimit(void *limit);
 void classic_MoreMasters(void);
+/* InitApplZone and SetApplBase (Inside Macintosh volume II, "The Memory Manager") would discard every block of the application zone,
+   the running program's among them, so the zone is left as it is. InitApplZone reports noErr; SetApplBase reports noErr for the zone's
+   present start and memFullErr for any other (GUESS RM1). */
+void classic_InitApplZone(void);
+void classic_SetApplBase(void *start);
 int32_t classic_FreeMem(void);
 int32_t classic_FreeMemSys(void);
 int32_t classic_MaxMem(void *grow);  /* grow is the Size the trap returns in A0 */

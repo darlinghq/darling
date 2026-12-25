@@ -22,6 +22,7 @@
 	.set _GetNextEvent, 0xA970
 	.set _HideWindow, 0xA916
 	.set _ShowWindow, 0xA915
+	.set _GetWMgrPort, 0xA910
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -35,6 +36,7 @@
 	.set G_PB, -300			| an HFS parameter block, 128 bytes
 	.set BELOW_A5, 340
 	.set G_WIN, -320		| the window
+	.set G_WMGR, -324		| the Window Manager's port
 	.set G_EVENT, -316		| an EventRecord, 16 bytes
 	.set G_SB_BASE, -126		| qd.screenBits: baseAddr, rowBytes, bounds (the QuickDraw globals end with thePort at -4(A5))
 	.set G_SB_ROWBYTES, -122
@@ -51,7 +53,11 @@
 	.set R_BLOCK_AFTER, 24		| word: the bit at the global point (100, 100) in the screen's memory after the window was hidden and shown (0x0100)
 	.set R_DESK_AFTER, 26		| word: the bit at the global point (10, 300), on the desk, which the program set in the screen's memory, after the same (0x0100)
 	.set R_WIN_AFTER, 28		| word: GetPixel at the window's local point after the same (0x0100)
-	.set RECORD_SIZE, 32
+	.set R_WIN_AGAIN, 30		| word: GetPixel at the window's local point (70, 40) after the program set that pixel later, when all the above was done (0x0100)
+	.set R_DRAWN_BEFORE, 32		| word: GetPixel in the window where the program painted through the Window Manager's port (0x0100)
+	.set R_DRAWN_BLOCK, 34		| word: the bit there in the screen's memory after the window was hidden and shown again (0x0100)
+	.set R_DRAWN_AFTER, 36		| word: GetPixel there in the window after the same (0x0100)
+	.set RECORD_SIZE, 40
 	.set RECORD_MAGIC, 0x53425431
 
 	.set PB_SIZE, 128

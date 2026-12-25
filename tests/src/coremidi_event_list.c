@@ -15,6 +15,7 @@ int main(void)
     CHECK(sizeof(MIDIEventList) == 276);
     CHECK(offsetof(MIDIEventList, packet) == 8);
     CHECK(kMIDIProtocol_1_0 == 1 && kMIDIProtocol_2_0 == 2);
+    CHECK(sizeof(MIDIProtocolID) == 4 && (MIDIProtocolID)-1 < 0);
 
     _Alignas(8) char buffer[1024];
     MIDIEventList *list = (MIDIEventList *)buffer;

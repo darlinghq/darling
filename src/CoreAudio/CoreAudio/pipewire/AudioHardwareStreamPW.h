@@ -34,6 +34,9 @@ public:
 		void* clientData, bool capture, const char* role);
 	~AudioHardwareStreamPW() override;
 
+	// Starts the pump thread. Not done by the constructor: the thread calls
+	// processBuffer(), which only the finished object of the derived class has.
+	void start();
 	void stop() override;
 	bool valid() const { return m_stream != nullptr; }
 

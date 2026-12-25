@@ -17,6 +17,18 @@ uint32_t classic_menu_flags(bool menu_enabled, const bool *item_enabled, unsigne
 	return flags;
 }
 
+size_t classic_menu_item_write(uint8_t *at, const uint8_t *text, uint8_t icon, uint8_t cmd, uint8_t mark, uint8_t style)
+{
+	size_t n = (size_t)text[0] + 1u;
+
+	memcpy(at, text, n);
+	at[n] = icon;
+	at[n + 1] = cmd;
+	at[n + 2] = mark;
+	at[n + 3] = style;
+	return n + 4u;
+}
+
 void classic_menu_record_write(uint8_t *record, const struct classic_menu_state *s)
 {
 	classic_put16(record + CLASSIC_MENUINFO_ID, (uint16_t)s->id);
@@ -37,11 +49,29 @@ void classic_menu_record_read(const uint8_t *record, struct classic_menu_state *
 	memcpy(s->title, record + CLASSIC_MENUINFO_DATA, n + 1u);
 }
 
+void classic_menu_list_write(uint8_t *list, const uint32_t *bar, const uint8_t *titles, unsigned nbar, const uint32_t *hier, unsigned nhier)
+{
+	unsigned i, left = 10;
+	uint8_t *p = list + CLASSIC_MENULIST_HEADER;
+
+	memset(list, 0, CLASSIC_MENULIST_SIZE(nbar, nhier));
+	classic_put16(list, (uint16_t)(CLASSIC_MENULIST_RECORD * nbar));
+	for (i = 0; i < nbar; i++, p += CLASSIC_MENULIST_RECORD) {
+		classic_put32(p, bar[i]);
+		classic_put16(p + 4, (uint16_t)left);
+		left += 13u + 7u * titles[i];
+	}
+	classic_put16(list + 2, (uint16_t)(nbar ? left : 0));
+	classic_put16(p, (uint16_t)(CLASSIC_MENULIST_RECORD * nhier));
+	for (i = 0, p += 6; i < nhier; i++, p += CLASSIC_MENULIST_RECORD)
+		classic_put32(p, hier[i]);
+}
+
 bool classic_menus_trap(uint16_t trap_word)
 {
 	unsigned n = trap_word & 0x3FFu;
 
 	if (!(trap_word & 0x0800u))  /* an OS trap */
 		return false;
-	return (n >= 0x130 && n <= 0x15F) || n == 0x266 || n == 0x060 || n == 0x170 || n == 0x171;
+	return (n >= 0x130 && n <= 0x15F) || (n >= 0x260 && n <= 0x266) || n == 0x060 || n == 0x170 || n == 0x171;
 }

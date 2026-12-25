@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 Lubos Dolezel. Hand-written test input for ibtool (UIKit storyboards).
+     A view controller without safe area layout guides: constraints go to its top and
+     bottom layout guides, as older storyboards do. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="24765" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="vc">
+    <device id="ipad10_9rounded" orientation="portrait" layout="fullscreen" appearance="light"/>
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="24765"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="s1">
+            <objects>
+                <viewController id="vc" customClass="LegacyController" sceneMemberID="viewController">
+                    <layoutGuides>
+                        <viewControllerLayoutGuide type="top" id="top"/>
+                        <viewControllerLayoutGuide type="bottom" id="bottom"/>
+                    </layoutGuides>
+                    <view key="view" contentMode="scaleToFill" id="root">
+                        <rect key="frame" x="0.0" y="0.0" width="820" height="1180"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="bar">
+                                <rect key="frame" x="0.0" y="10" width="820" height="40"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="40" id="bh"/>
+                                </constraints>
+                            </view>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="foot">
+                                <rect key="frame" x="0.0" y="1130" width="820" height="30"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="30" id="fh"/>
+                                </constraints>
+                            </view>
+                        </subviews>
+                        <constraints>
+                            <constraint firstItem="bar" firstAttribute="top" secondItem="top" secondAttribute="bottom" constant="10" id="c1"/>
+                            <constraint firstItem="bar" firstAttribute="leading" secondItem="root" secondAttribute="leading" id="c2"/>
+                            <constraint firstAttribute="trailing" secondItem="bar" secondAttribute="trailing" id="c3"/>
+                            <constraint firstItem="bottom" firstAttribute="top" secondItem="foot" secondAttribute="bottom" constant="20" id="c4"/>
+                            <constraint firstItem="foot" firstAttribute="leading" secondItem="root" secondAttribute="leading" id="c5"/>
+                            <constraint firstAttribute="trailing" secondItem="foot" secondAttribute="trailing" id="c6"/>
+                        </constraints>
+                    </view>
+                    <connections>
+                        <outlet property="bar" destination="bar" id="o1"/>
+                        <outlet property="foot" destination="foot" id="o2"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="fr" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+    </scenes>
+</document>

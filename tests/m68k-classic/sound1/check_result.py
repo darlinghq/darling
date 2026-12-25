@@ -22,7 +22,7 @@ else:
         bad.append("bad magic %r" % magic)
     if step:
         bad.append("check %d of the application failed (1 version, 2 SndNewChannel, 3 no channel, 4 SndPlayDoubleBuffer, 5 too few "
-                   "double-back calls, 6 SndDoImmediate, 7 SndDisposeChannel); version %d, double-back calls %d, SndPlayDoubleBuffer result %d" % (step, version, calls, err))
+                   "double-back calls, 6 SndDoImmediate, 7 SndDisposeChannel, 8 SndNewChannel of no data type); version %d, double-back calls %d, SndPlayDoubleBuffer result %d" % (step, version, calls, err))
     if version < 3:
         bad.append("SndSoundManagerVersion gave major revision %d, not 3 or later" % version)
     if calls < 3:

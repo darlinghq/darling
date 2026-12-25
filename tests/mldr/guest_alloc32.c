@@ -112,6 +112,36 @@ static void test_window_exhaustion_and_foreign(void)
 	emu_guest32_munmap(&sp, d, U);
 }
 
+// Mappings the allocator does not own at the top of the window, as a guest that makes its own syscalls
+// (compatibility mode) puts there: a place found taken is remembered, so that later searches step over it at once,
+// and forgotten when the window has no other room left.
+static void test_taken_places(void)
+{
+	struct emu_guest_space32 sp;
+	window(&sp, 8);
+	void* foreign = mmap((void*)(uintptr_t)(sp.window_hi - 4 * unit), 4 * unit, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0);
+	check(foreign != MAP_FAILED, "foreign mappings fill the top half of the window");
+	long a = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(a == (long)(sp.window_hi - 5 * unit), "the first mapping is placed below them");
+	check(sp.taken_count == 1 && sp.taken[0].start == sp.window_hi - 4 * unit && sp.taken[0].end == sp.window_hi,
+		"the places found taken are remembered as one range");
+	long b = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(b == a - (long)unit && sp.taken_count == 1, "the next search steps over them without trying them again");
+	long c = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	long d = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(d == (long)sp.window_lo && c == d + (long)unit, "the rest of the window fills");
+
+	munmap(foreign, 4 * unit);
+	long e = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(e == (long)(sp.window_hi - unit) && sp.taken_count == 0,
+		"with no other room, places that were taken are searched again");
+	check(emu_guest32_munmap(&sp, (uint32_t)e, U) == 0 && emu_guest32_mmap(&sp, 0, 2 * U, PROT_RW, ANON, -1, 0) ==
+		(long)(sp.window_hi - 2 * unit), "and used once free");
+	emu_guest32_munmap(&sp, (uint32_t)(sp.window_hi - 2 * unit), 2 * U);
+	for (long m = d; m <= a; m += (long)unit)
+		emu_guest32_munmap(&sp, (uint32_t)m, U);
+}
+
 static void test_mremap(void)
 {
 	struct emu_guest_space32 sp;
@@ -321,6 +351,7 @@ int main(void)
 	test_top_of_space();
 	test_placement();
 	test_window_exhaustion_and_foreign();
+	test_taken_places();
 	test_mremap();
 	test_brk();
 	test_host_mappings();

@@ -1,6 +1,11 @@
 #!/bin/sh
 set +e
 
+# Removes what `make install` put under an installation prefix.
+# Usage: uninstall [INSTALL_PREFIX [BINDIR]]
+# Without an argument the installation of the `darling` found in PATH is used.
+# BINDIR is where the host programs are when the build's CMAKE_INSTALL_BINDIR is not "bin".
+
 # The launcher treats a setting starting with 1, t or T as enabled.
 setting_enabled() {
 	case "${1:-}" in
@@ -8,6 +13,53 @@ setting_enabled() {
 	esac
 	return 1
 }
+
+if [ -n "${DESTDIR:-}" ]
+then
+	echo "Uninstalling from DESTDIR is not supported. Nothing was removed." >&2
+	exit 1
+fi
+
+# The programs in BINDIR are removed wherever it is, so it has to say where without doubt.
+BINDIR=${2:-}
+if [ $# -ge 2 ]
+then
+	case "$BINDIR/" in
+	*/../*) BINDIR= ;;
+	/*) ;;
+	*) BINDIR= ;;
+	esac
+	case "$BINDIR" in
+	*[!/]*) ;;
+	*)
+		echo "Not an absolute program directory without \"..\": '$2'. Nothing was removed." >&2
+		exit 1
+		;;
+	esac
+fi
+
+# Found before sudo, which may run with another PATH. Never guessed: a prefix
+# relative to the current directory would delete files there.
+INSTALL_PREFIX=${1:-}
+if [ -z "$INSTALL_PREFIX" ]
+then
+	DARLING_BIN=$(command -v darling)
+	case "$DARLING_BIN" in
+	/*) INSTALL_PREFIX=$(dirname "$(dirname "$(readlink -f "$DARLING_BIN")")") ;;
+	esac
+fi
+case "$INSTALL_PREFIX" in
+/*) ;;
+*) INSTALL_PREFIX= ;;
+esac
+# A wrapper script or a link called darling is not an installation.
+if [ -z "$INSTALL_PREFIX" ] || { [ ! -d "$INSTALL_PREFIX/libexec/darling" ] &&
+	[ ! -f "$INSTALL_PREFIX/bin/darlingserver" ]; }
+then
+	echo "No Darling installation found${INSTALL_PREFIX:+ in $INSTALL_PREFIX}. Nothing was removed." >&2
+	echo "Pass the installation prefix, for example: $0 /usr/local" >&2
+	exit 1
+fi
 
 CURRENT_USER=$(whoami)
 nonroot=0
@@ -20,24 +72,41 @@ then
 		nonroot=1
 	else
 		echo "Uninstall must be run as root, invoking sudo"
-		exec sudo su -c "$0" "$@"
+		exec sudo sh "$0" "$INSTALL_PREFIX" ${2+"$2"}
 	fi
 fi
 
-if command -v darling
-then
-	$(dirname "$0")/shutdown-user.sh "$(dirname "$(dirname "$(command -v darling)")")" || exit 1
-fi
+"$(dirname "$0")/shutdown-user.sh" "$INSTALL_PREFIX" ${BINDIR:+"${BINDIR%/}/darling"} || exit 1
 
-INSTALL_PREFIX="$(dirname "$(dirname "$(which darling)")")"
-if [ -d "${INSTALL_PREFIX}/libexec" ]
-then
-	rm -rf "${INSTALL_PREFIX}/libexec/darling"
-	rmdir --ignore-fail-on-non-empty "${INSTALL_PREFIX}/libexec"
-fi
-rm -f "${INSTALL_PREFIX}/bin/darling"
-rm -f "${INSTALL_PREFIX}/bin/darlingserver"
-rm -f "${INSTALL_PREFIX}/bin/darling-coredump"
+INSTALL_PREFIX=${INSTALL_PREFIX%/}
+# Keep in step with the install() rules. Only libexec/darling and share/darling
+# are Darling's own; every other directory is shared.
+rm -rf "${INSTALL_PREFIX}/libexec/darling"
+for program in darling darlingserver darling-coredump darpath darling-appinfo darling-desktop
+do
+	rm -f "${INSTALL_PREFIX}/bin/${program}"
+	# darlingserver goes to bin whatever CMAKE_INSTALL_BINDIR says
+	if [ -n "$BINDIR" ] && [ "$program" != darlingserver ]
+	then
+		rm -f "${BINDIR%/}/${program}"
+	fi
+done
+rm -f "${INSTALL_PREFIX}/lib/binfmt.d/darling.conf"
+rm -f "${INSTALL_PREFIX}/share/darling/binfmt/darling.conf"
+rmdir "${INSTALL_PREFIX}/share/darling/binfmt" "${INSTALL_PREFIX}/share/darling" 2>/dev/null
+for entry in AppBundle MachOBinary DiskImageMounter Finder SystemPreferences
+do
+	rm -f "${INSTALL_PREFIX}/share/applications/org.darlinghq.Darling.${entry}.desktop"
+done
+rm -f "${INSTALL_PREFIX}/share/mime/packages/org.darlinghq.Darling.xml"
+rm -f "${INSTALL_PREFIX}/share/mime/packages/org.darlinghq.Darling.DiskImageMounter.xml"
+for size in 16 32 128 256 512
+do
+	for app in DiskImageMounter Finder
+	do
+		rm -f "${INSTALL_PREFIX}/share/icons/hicolor/${size}x${size}/apps/org.darlinghq.Darling.${app}.png"
+	done
+done
 # The kernel module is loaded by root; a rootless uninstall cannot remove it.
 if [ "$nonroot" != 1 ]
 then
