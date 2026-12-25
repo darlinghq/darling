@@ -37,6 +37,7 @@ foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_
 	darling_guest_test(quartzcore_${name} DISPLAY LIBRARIES QuartzCore CoreGraphics CoreFoundation IOSurface OpenGL AppKit)
 endforeach()
 darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
+darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
