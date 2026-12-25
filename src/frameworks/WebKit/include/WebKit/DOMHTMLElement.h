@@ -19,5 +19,8 @@
 
 #import <WebKit/DOMElement.h>
 
+
 @interface DOMHTMLElement : DOMElement
+- (NSString *)title;
+- (void)setTitle:(NSString *)value;
 @end
