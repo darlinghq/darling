@@ -77,7 +77,7 @@ static void test_matrices_and_generate_validation(void) {
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, (const vImage_YpCbCrPixelRange *)null_arg(), &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageNullPointerArgument);
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, (vImage_YpCbCrToARGB *)null_arg(), kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageNullPointerArgument);
 
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, kvImageDoNotTile) == kvImageUnknownFlagsBit);
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, kvImageGetTempBufferSize) == kvImageUnknownFlagsBit);
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, kvImagePrintDiagnosticsToConsole) == kvImageNoError);
 
     /* Conversion table coverage */
@@ -96,35 +96,36 @@ static void test_matrices_and_generate_validation(void) {
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage444CrYpCb10, kvImageARGB16Q12, 0) == kvImageNoError);
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage444CrYpCb10, kvImageARGB16U, 0) == kvImageUnsupportedConversion);
 
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422CbYpCrYp16, kvImageARGB8888, 0) == kvImageNoError);
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422CbYpCrYp16, kvImageARGB16U, 0) == kvImageNoError);
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422CbYpCrYp16, kvImageARGB16Q12, 0) == kvImageUnsupportedConversion);
+    vImage_YpCbCrPixelRange video16 = { 4096, 32768, 60160, 61440, 65535, 0, 65535, 0 };
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422CbYpCrYp16, kvImageARGB8888, 0) == kvImageInvalidParameter);
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video16, &info, kvImage422CbYpCrYp16, kvImageARGB8888, 0) == kvImageNoError);
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video16, &info, kvImage422CbYpCrYp16, kvImageARGB16U, 0) == kvImageNoError);
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video16, &info, kvImage422CbYpCrYp16, kvImageARGB16Q12, 0) == kvImageUnsupportedConversion);
 
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, (vImageYpCbCrType)999, kvImageARGB8888, 0) == kvImageUnsupportedConversion);
     CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info, kvImage422YpCbYpCr8, (vImageARGBType)999, 0) == kvImageUnsupportedConversion);
 
-    /* Invalid pixelRange checks */
+    /* Invalid pixelRange checks: negative spans and codes outside the source depth */
     vImage_YpCbCrPixelRange bad = video;
+    bad.YpRangeMax = bad.Yp_bias - 1;
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
+
+    bad = video;
+    bad.CbCrRangeMax = 256;
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
+
+    /* Zero spans, reversed clamping limits and NaN entries are accepted, as by Apple's library */
+    bad = video;
     bad.YpRangeMax = bad.Yp_bias;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
-
-    bad = video;
-    bad.CbCrRangeMax = bad.CbCr_bias;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
-
-    bad = video;
     bad.YpMin = 200;
     bad.YpMax = 100;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageNoError);
 
-    bad = video;
-    bad.CbCrMin = 200;
-    bad.CbCrMax = 100;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &bad, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
-
-    vImage_YpCbCrToARGBMatrix nan_matrix = *kvImage_YpCbCrToARGBMatrix_ITU_R_601_4;
-    nan_matrix.Cr_R = NAN;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&nan_matrix, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
+    vImage_YpCbCrToARGBMatrix odd_matrix = *kvImage_YpCbCrToARGBMatrix_ITU_R_601_4;
+    odd_matrix.Cr_R = NAN;
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&odd_matrix, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageNoError);
+    odd_matrix.Cr_R = -1.0f;
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&odd_matrix, &video, &info, kvImage422YpCbYpCr8, kvImageARGB8888, 0) == kvImageInvalidParameter);
 }
 
 static void test_convert_errors(void) {
@@ -157,7 +158,8 @@ static void test_convert_errors(void) {
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&src, &dest, &zero_info, NULL, 255, 0) == kvImageInvalidParameter);
 
     vImage_YpCbCrToARGB info16;
-    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video, &info16, kvImage422CbYpCrYp16, kvImageARGB16U, 0) == kvImageNoError);
+    vImage_YpCbCrPixelRange video16 = { 4096, 32768, 60160, 61440, 65535, 0, 65535, 0 };
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4, &video16, &info16, kvImage422CbYpCrYp16, kvImageARGB16U, 0) == kvImageNoError);
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&src, &dest, &info16, NULL, 255, 0) == kvImageInvalidParameter);
 
     const uint8_t bad_map[4] = { 0, 1, 2, 4 };

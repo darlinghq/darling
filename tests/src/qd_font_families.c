@@ -144,11 +144,98 @@ static void test_quirk_classic_family_numbers(void)
 	}
 }
 
+// The families of Fonts.h are drawn in their own family, or its stand-in, when a program names them by number.
+static void test_standard_family_numbers(void)
+{
+	struct { short number; const char *name; int monospaced; } families[] = {
+		{ 3, "Geneva", 0 }, { 4, "Monaco", 1 }, { 20, "Times", 0 }, { 21, "Helvetica", 0 }, { 22, "Courier", 1 } };
+	GWorldPtr world = NULL;
+	CGrafPtr port;
+	GDHandle device;
+	Rect bounds = { 0, 0, 40, 200 };
+
+	GetGWorld(&port, &device);
+	CHECK(NewGWorld(&world, 32, &bounds, NULL, NULL, 0) == noErr);
+	if (!world)
+		return;
+	SetGWorld(world, NULL);
+	TextSize(18);
+	for (int i = 0; i < 5; i++) {
+		CFStringRef name = CFStringCreateWithCString(NULL, families[i].name, kCFStringEncodingASCII);
+		CTFontRef font = CTFontCreateWithName(name, 18, NULL);
+		const void *key = kCTFontAttributeName, *value = font;
+		CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+		CFAttributedStringRef string = CFAttributedStringCreate(NULL, CFSTR("September"), attributes);
+		CTLineRef line = CTLineCreateWithAttributedString(string);
+		double expected = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+
+		TextFont(families[i].number);
+		double width = TextWidth("September", 0, 9);
+		if (width < expected - 2 || width > expected + 2) {
+			printf("FAIL family %d (%s): September is %g wide, in %s %g\n", families[i].number, families[i].name, width,
+				families[i].name, expected);
+			g_failures++;
+		}
+		if (families[i].monospaced)
+			CHECK(TextWidth("iiiiiiii", 0, 8) == TextWidth("MMMMMMMM", 0, 8));
+		CFRelease(line);
+		CFRelease(string);
+		CFRelease(attributes);
+		CFRelease(font);
+		CFRelease(name);
+	}
+	SetGWorld(port, device);
+	DisposeGWorld(world);
+}
+
+// A family with no 'FOND' resource is named by its font name resource, the 'FONT' resource of size 0 (ID 128 times the family number)
+// whose name is the family's: GetFNum, GetFontName and RealFont find it in the resource chain, and a named 'FONT' of a size is not a
+// family (Inside Macintosh volume I, "The Font Manager"; Inside Macintosh: Text, "Font Manager").
+static void test_font_name_resource(void)
+{
+	enum { kFamily = 240 };
+	FSRef dir;
+	FSCatalogInfo info;
+	short number = -1, file;
+	Str255 name;
+
+	CHECK(FSPathMakeRef((const UInt8 *) "/private/tmp", &dir, NULL) == noErr);
+	CHECK(FSGetCatalogInfo(&dir, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) == noErr);
+	HCreateResFile(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc");
+	CHECK(ResError() == noErr);
+	file = HOpenResFile(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc", fsRdWrPerm);
+	CHECK(file > 0);
+	if (file <= 0)
+		return;
+	AddResource(NewHandle(0), 'FONT', kFamily * 128, "\pDarlingOldFamily");
+	AddResource(NewHandleClear(26), 'FONT', kFamily * 128 + 9, "\pDarlingSizeName");
+	CHECK(ResError() == noErr);
+
+	GetFNum("\pDarlingOldFamily", &number);
+	CHECK(number == kFamily);
+	number = -1;
+	GetFNum("\pDarlingSizeName", &number);
+	CHECK(number == 0);
+	GetFontName(kFamily, name);
+	CHECK(same(name, "\pDarlingOldFamily"));
+	CHECK(RealFont(kFamily, 12));
+	GetFontName(kFamily + 1, name);
+	CHECK(name[0] == 0);
+
+	CloseResFile(file);
+	HDelete(info.volume, (SInt32) info.nodeID, "\pqdfontname.rsrc");
+	GetFNum("\pDarlingOldFamily", &number);
+	CHECK(number == 0);
+}
+
 int main(void)
 {
 	test_iterator();
+	test_standard_family_numbers();
 	test_names_and_numbers();
 	test_quirk_classic_family_numbers();
+	test_font_name_resource();
 	printf(g_failures ? "FAIL qd_font_families\n" : "PASS qd_font_families\n");
 	return g_failures != 0;
 }

@@ -13,6 +13,11 @@
 // file) is a family too, with the resource's ID as its number and the resource's name as its name, and it comes first: the Font
 // Manager of the classic Mac OS knew the families by their 'FOND' resources, and QuickDraw draws with the bitmap fonts they name
 // (QDBitmapFont.c). In particular a 'FOND' 0 makes its family the system font.
+// A family of the older kind, with bitmap fonts but no 'FOND' resource, is known the same way by its font name resource (a 'FONT'
+// resource of size 0).
+// SetOutlinePreferred and SetPreserveGlyph keep the Font Manager's two settings, both off at launch. With the first on, an
+// outline font is used where a family has both an outline and a bitmap font of the size. The second is only kept: the
+// outlines are never scaled to fit the ascent and descent, which is what preserving the glyphs' shape asks for.
 // Reference: Inside Macintosh: Text, "Font Manager"; Fonts.h.
 #ifndef __LP64__
 
@@ -25,6 +30,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
+
+bool _QDFamilyName(short familyID, Str255 name);
 
 enum {
 	kQDInvalidFontFamily = -1,
@@ -173,13 +180,21 @@ static const struct Family *findByName(ConstStr255Param name)
 	return found;
 }
 
-// The name of the 'FOND' resource of the family number in the resource chain, false if there is none (or it has no name)
+// A family that has no 'FOND' resource is named by its font name resource: the 'FONT' resource of size 0 of the family, whose ID is
+// 128 times the family number (so the families 0 to 255 can have one) and whose name is the family name; it holds no font (Inside
+// Macintosh volume I, "The Font Manager", font numbers and font resources; Inside Macintosh: Text, "Font Manager").
+enum { kFontIDsPerFamily = 128, kLastFontNameFamily = 255 };
+
+// The name of the 'FOND' resource of the family number in the resource chain, else of its font name resource; false if there is
+// none (or it has no name)
 static bool chainFamilyName(short familyID, Str255 name)
 {
 	Handle fond = GetResource('FOND', familyID);
 	short id;
 	ResType type;
 
+	if (!fond && familyID >= 0 && familyID <= kLastFontNameFamily)
+		fond = GetResource('FONT', (short) (familyID * kFontIDsPerFamily));
 	if (!fond)
 		return false;
 	name[0] = 0;
@@ -187,7 +202,8 @@ static bool chainFamilyName(short familyID, Str255 name)
 	return name[0] != 0;
 }
 
-// The number of the family whose 'FOND' resource in the resource chain has the name, false if none has
+// The number of the family whose 'FOND' resource in the resource chain has the name, else whose font name resource has it; false if
+// none has
 static bool chainFamilyNumber(ConstStr255Param name, short *familyID)
 {
 	Handle fond = name && name[0] ? GetNamedResource('FOND', name) : NULL;
@@ -195,10 +211,18 @@ static bool chainFamilyNumber(ConstStr255Param name, short *familyID)
 	ResType type;
 	Str255 found;
 
-	if (!fond)
+	if (fond) {
+		GetResInfo(fond, &id, &type, found);
+		*familyID = id;
+		return true;
+	}
+	Handle font = name && name[0] ? GetNamedResource('FONT', name) : NULL;
+	if (!font)
 		return false;
-	GetResInfo(fond, &id, &type, found);
-	*familyID = id;
+	GetResInfo(font, &id, &type, found);
+	if (id < 0 || id % kFontIDsPerFamily != 0)  // the font of a size, not the name of a family
+		return false;
+	*familyID = (short) (id / kFontIDsPerFamily);
 	return true;
 }
 
@@ -231,6 +255,33 @@ static SInt16 uiFontNumber(CTFontUIFontType type, SInt16 fallback)
 		result = f->id;
 	pthread_mutex_unlock(&g_lock);
 	return result;
+}
+
+static Boolean g_outlinePreferred, g_preserveGlyph;
+
+void SetOutlinePreferred(Boolean outlinePreferred) { g_outlinePreferred = outlinePreferred != false; }
+Boolean GetOutlinePreferred(void) { return g_outlinePreferred; }
+void SetPreserveGlyph(Boolean preserveGlyph) { g_preserveGlyph = preserveGlyph != false; }
+Boolean GetPreserveGlyph(void) { return g_preserveGlyph; }
+
+Boolean QDOutlineChosenFor(short familyID)
+{
+	Str255 name;
+
+	if (!g_outlinePreferred || !_QDFamilyName(familyID, name))
+		return false;
+	pthread_mutex_lock(&g_lock);
+	ensureBuilt();
+	Boolean outline = findByName(name) != NULL;
+	pthread_mutex_unlock(&g_lock);
+	return outline;
+}
+
+void QDFontFamiliesFlush(void)
+{
+	pthread_mutex_lock(&g_lock);
+	g_built = false;
+	pthread_mutex_unlock(&g_lock);
 }
 
 short GetSysFont(void)

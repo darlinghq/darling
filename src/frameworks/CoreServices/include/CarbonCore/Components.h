@@ -44,13 +44,14 @@ typedef struct ComponentParameters
 #if __LP64__
 	UInt32 padding;
 #endif
+	// paramSize: the bytes of the arguments, without the ComponentInstance
 	// 64-bit platforms:
 	// params[0] is ComponentInstance
 	// params[1+] are arguments
 	//
 	// 32-bit platforms
-	// params[last] is ComponentInstance
-	// params[-last] are arguments in reverse order
+	// params[0 .. paramSize/4 - 1] are arguments in reverse order
+	// params[paramSize/4] is ComponentInstance
 	long params[1];
 } ComponentParameters;
 
@@ -193,6 +194,29 @@ OSErr GetComponentResource(Component aComponent, OSType resType, SInt16 resID, H
 // A component function is called through the routine pointer itself, so that the UPP calls only convert the pointer
 ComponentFunctionUPP NewComponentFunctionUPP(ProcPtr userRoutine, ProcInfoType procInfo);
 void DisposeComponentFunctionUPP(ComponentFunctionUPP userUPP);
+
+// Hides a component from searches and gives the identifier through which the capturing component opens it; NULL if the component
+// is unknown or already captured. UncaptureComponent takes that identifier: invalidComponentID or componentNotCaptured otherwise.
+Component CaptureComponent(Component capturedComponent, Component capturingComponent);
+OSErr UncaptureComponent(Component aComponent);
+// Tells the component behind ci that target is its target (the kComponentTargetSelect request)
+long ComponentSetTarget(ComponentInstance ci, ComponentInstance target);
+// Passes a request to another component instance, whose result it returns
+ComponentResult DelegateComponentCall(ComponentParameters* originalParams, ComponentInstance delegateComponentInstance);
+// Whether the component supports the request of code ftnNumber
+long ComponentFunctionImplemented(ComponentInstance ci, SInt16 ftnNumber);
+long GetComponentVersion(ComponentInstance ci);
+// A value that changes when the set of registered components does
+long GetComponentListModSeed(void);
+// The last error SetComponentInstanceError stored for the connection; reading it clears it
+OSErr GetComponentInstanceError(ComponentInstance aComponentInstance);
+void SetComponentInstanceError(ComponentInstance aComponentInstance, OSErr theError);
+// NULL: the icons of the components here are not kept
+OSErr GetComponentIconSuite(Component aComponent, Handle* iconSuite);
+// NULL: a component resource's code cannot be loaded here
+Component RegisterComponentResource(Handle cr, SInt16 global);
+// The number of components registered: 0 for a file with no 'thng' resource, negative when they cannot be registered
+long RegisterComponentResourceFile(ResFileRefNum resRefNum, SInt16 global);
 
 // Apple private API
 Component GetComponentIDFromComponentInstance(ComponentInstance inst);

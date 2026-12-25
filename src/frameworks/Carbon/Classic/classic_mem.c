@@ -340,9 +340,19 @@ void classic_HSetState(void *h, int8_t state)
 	set_err(m, 0);
 }
 
+static void (*dispose_notify)(void *handle);
+
+void classic_mem_set_dispose_notify(void (*notify)(void *handle))
+{
+	dispose_notify = notify;
+}
+
 void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
+
+	if (dispose_notify != NULL && h != NULL)
+		dispose_notify(h);
 
 	if (m->zone) {
 		classic_reshandles_forget(&m->rh, guest(m, h));
@@ -566,6 +576,18 @@ void classic_MoreMasters(void)
 		return;
 	}
 	set_err(m, 0);
+}
+
+void classic_InitApplZone(void)
+{
+	set_err(heap(), 0);
+}
+
+void classic_SetApplBase(void *start)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, guest(m, start) == guest(m, m->app_zone) ? 0 : CLASSIC_MEM_FULL);
 }
 
 /* What the zone has: the system figure for the system zone, else the room under the cap. */
@@ -955,8 +977,8 @@ static void *rh_new_ptr(void *ctx, long size)
 
 	pthread_mutex_lock(&record_lock);
 	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
-	if (!raw)
-		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	if (!raw)  /* from the top of the zone, out of the way of the program's own nonrelocatable blocks */
+		raw = size >= 0 ? classic_zone_new_ptr_high(m->zone, (int32_t)size + 12) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -981,16 +1003,16 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	pthread_mutex_unlock(&record_lock);
 }
 
-/* A handle of the records is locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it. */
+/* A handle of the records is pinned, not locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it,
+   but the program may resize it (a TERec and its text are unlocked handles to it). Its block comes from the top of the free space, so that
+   it does not stand right above a nonrelocatable block of the program that the program may want to grow. */
 static void **rh_new_handle(void *ctx, long size)
 {
 	struct classic_mem *m = ctx;
 	uint32_t h;
 
 	pthread_mutex_lock(&record_lock);
-	h = classic_zone_new_handle(m->zone, (int32_t)size, 1);
-	if (h)
-		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	h = classic_zone_new_pinned_handle(m->zone, (int32_t)size);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
 	return h ? (void **)cg_host(m->env, h) : NULL;
@@ -1002,15 +1024,17 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 	uint32_t z = guest(m, h);
 	int32_t old;
 	long err;
+	int state;
 
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
-	/* The lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
+	state = classic_zone_get_state(m->zone, z);
+	/* A lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
 	   dereferences the handle again afterwards, so the block may move to where it fits (a locked block could not). */
 	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_handle_size(m->zone, z, (int32_t)size);
 	err = m->zone->err;
-	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, state < 0 ? 0 : (uint8_t)state);
 	if (!err && old >= 0 && size > old && classic_zone_deref(m->zone, z))
 		memset((uint8_t *)cg_host(m->env, classic_zone_deref(m->zone, z)) + old, 0, (size_t)(size - old));
 	sync_zone(m);
@@ -1128,13 +1152,15 @@ void *classic24_RecoverHandle(void *p)
 	return h ? cg_host(m->env, h) : NULL;
 }
 
-/* Blocks of the zone do not need to move up to be out of the way of nonrelocatable ones (GUESS Z6): the call does nothing. */
+/* MoveHHi moves the block toward the top of the zone, so that a block locked for a while does not split the free space under it
+   (classic_zone_move_hhi; Inside Macintosh: Memory). */
 void classic24_MoveHHi(void *h)
 {
 	struct classic_mem *m = heap();
 
-	classic_zone_get_state(m->zone, guest(m, h));
+	classic_zone_move_hhi(m->zone, guest(m, h));
 	set_err(m, m->zone->err);
+	sync_zone(m);
 }
 
 void classic24_ReserveMem(int32_t bytes)

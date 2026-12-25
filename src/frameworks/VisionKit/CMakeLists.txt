@@ -23,3 +23,6 @@ add_framework(VisionKit
     DEPENDENCIES
         system
 )
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)

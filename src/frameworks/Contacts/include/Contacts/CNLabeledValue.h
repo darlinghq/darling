@@ -24,6 +24,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+extern NSString * const CNLabelDateAnniversary API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelEmailiCloud API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelHome API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelOther API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelSchool API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelURLAddressHomePage API_AVAILABLE(macos(10.11));
+extern NSString * const CNLabelWork API_AVAILABLE(macos(10.11));
+
 // A contact property value (a phone number, an email address, ...) together with an optional label such as
 // "home" or "work". Instances are immutable: the labeledValueBySetting... methods return new objects.
 API_AVAILABLE(macos(10.11))

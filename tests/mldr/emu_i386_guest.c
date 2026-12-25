@@ -321,7 +321,7 @@ static u32 cb32_host_th(u32 x)
 {
 	u32 d[4] = { (u32)-1, (u32)g_tls, 0xfffff, 0x51 }, g = 0;
 	if (sys3(NR_SET_THREAD_AREA, d, 0, 0) != 0) return 0;
-	__asm__ volatile("mov %%gs:0, %0" : "=r"(g));
+	__asm__ volatile("mov %1, %%gs; mov %%gs:0, %0" : "=r"(g) : "r"(d[0] * 8 + 3));
 	return g ^ x;
 }
 
@@ -408,9 +408,9 @@ void _start_c(u32* sp)
 	out("TLS entry ");
 	dec(desc[0]);
 	out("\n");
-	u32 m0, m1;
-	__asm__ volatile("mov %%gs:0, %0; mov %%gs:4, %1" : "=r"(m0), "=r"(m1));
-	check(m0 == 0x12345678 && m1 == 0x9abcdef0, "set_thread_area mirrors initial TLS entry into %gs immediately");
+	u32 gs;
+	__asm__ volatile("mov %%gs, %0" : "=r"(gs));
+	check((gs & 0xffff) == 0, "set_thread_area leaves %gs for the guest to load");
 	u32 selector = desc[0] * 8 + 3;
 	u32 v0, v1;
 	__asm__ volatile("mov %2, %%gs; mov %%gs:0, %0; mov %%gs:4, %1" : "=r"(v0), "=r"(v1) : "r"(selector));
@@ -422,12 +422,13 @@ void _start_c(u32* sp)
 	check(v0 == 0x12345678 && v1 == 0x9abcdef0, "%gs addresses from the base set_thread_area was given");
 
 	/* The sequence of Darwin's i386 thread_set_tsd_base: the entry the first call returned again, with the new
-	 * base, then a load of %fs (not %gs) with its selector, then get_thread_area to read the descriptor back. */
+	 * base. %gs still holds its selector, as Darwin loads it; %fs is loaded here to test that register as well.
+	 * Then get_thread_area reads the descriptor back. */
 	u32 desc2[4] = { desc[0], (u32)g_tls2, 0xfffff, 0x51 };
 	check(sys3(NR_SET_THREAD_AREA, desc2, 0, 0) == 0 && desc2[0] == desc[0], "set_thread_area with the entry it returned before");
 	u32 f0, g2;
 	__asm__ volatile("mov %2, %%fs; mov %%fs:0, %0; mov %%gs:0, %1" : "=r"(f0), "=r"(g2) : "r"(selector));
-	check(f0 == 0x0badf00d && g2 == 0x0badf00d, "%fs and mirrored %gs address from the rebased entry");
+	check(f0 == 0x0badf00d && g2 == 0x0badf00d, "%fs and the loaded %gs address from the rebased entry");
 
 	u32 want_cb = (((1u + 20u + 300u + 4000u) << 4) | 12u) ^ 0x0badf00du;
 	u32 got_cb = (u32)sys6(NR_HARNESS_CALLBACK32, 0, (long)cb32_check_abi, 1, 2, 3, 4);

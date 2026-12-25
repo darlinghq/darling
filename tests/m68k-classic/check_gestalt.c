@@ -45,6 +45,7 @@ static void check_default(void)
 	CHECK("'mmu ' is gestalt68030MMU", is("mmu ", 3));
 	CHECK("'addr' is 32-bit addressing, system zone and capable", is("addr", 7));
 	CHECK("'qd  ' is 32-Bit QuickDraw 1.3", is("qd  ", 0x0230));
+	CHECK("'qtim' is QuickTime 7.7.3, as for a Mach-O program", is("qtim", 0x07738000));
 	CHECK("'qdrw' has color, deep GWorlds and direct pixmaps", is("qdrw", 7));
 	CHECK("'romv' is the ROM version of the Macintosh IIci", is("romv", 0x067C));
 	CHECK("'sysa' is gestalt68k", is("sysa", 1));
@@ -61,7 +62,7 @@ static void check_absent(void)
 {
 	static const char *const absent[] = {
 		"sys1", "sys2", "sys3",  /* macOS version selectors */
-		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
+		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "tmgr",  /* managers whose traps are not served */
 		"bclk", "ram ", "lram", "dply", "otan", "zzzz",  /* what Darling answers for macOS, and what nobody answers */
 	};
 	size_t i;
@@ -107,6 +108,7 @@ static void check_cfm68k(void)
 	CHECK("the CPU is the same", is("cput", 3) && is("fpu ", 2));
 	CHECK("'sysv' is Mac OS 8.1, which includes Appearance", is("sysv", 0x0810));
 	CHECK("'appr' is 1: present, with the compatibility-mode bit 1 clear", is("appr", 1));
+	CHECK("'snd ' says sound output and the Sound Input Manager, no input device", is("snd ", 0x1C8B));
 	CHECK("'apvr' is 0x0101 (Appearance 1.0.1)", is("apvr", 0x0101));
 }
 
@@ -144,7 +146,7 @@ static void check_sysenvirons(void)
 	w = world(2, &r, b);
 	CHECK("SysEnvirons 2 succeeds", r == 0);
 	CHECK("environsVersion is the version requested", classic_get16(w) == 2);
-	CHECK("machineType is envMachUnknown", classic_get16(w + 2) == 0);
+	CHECK("machineType is envMacIIci, the machine 'mach' names for the 68030", classic_get16(w + 2) == 9);
 	CHECK("systemVersion is $0761", classic_get16(w + 4) == 0x0761);
 	CHECK("processor is env68030", classic_get16(w + 6) == 4);
 	CHECK("hasFPU", w[8] == 1);
@@ -162,6 +164,19 @@ static void check_sysenvirons(void)
 	CHECK("version 0: envBadVers, the record untouched", r == -5501 && b[0] == 0xEE && b[15] == 0xEE);
 	w = world(-1, &r, b);
 	CHECK("a negative version: envBadVers", r == -5501);
+
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);
+	w = world(2, &r, b);
+	CHECK("a 68000 is a Macintosh Plus: envMacPlus", r == 0 && classic_get16(w + 2) == 2);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68020);
+	w = world(2, &r, b);
+	CHECK("a 68020 is a Macintosh II: envMacII", r == 0 && classic_get16(w + 2) == 4);
+	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68040);
+	w = world(2, &r, b);
+	CHECK("a 68040 is a Quadra 700, after the IIfx: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
+	configure(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030);
+	w = world(2, &r, b);
+	CHECK("a CFM-68K process is on a PowerPC machine: envMachUnknown", r == 0 && classic_get16(w + 2) == 0);
 	CHECK("a NULL record is paramErr", ClassicSysEnvirons(2, NULL) == -50);
 
 	configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68000);

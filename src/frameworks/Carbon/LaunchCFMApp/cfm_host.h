@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 struct cfm_bridge_routine;
+struct cfm_mm68k_ops;
 
 #define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
@@ -117,15 +118,31 @@ struct cfm_host {
 	   refuses is not found, whatever its images. May be NULL: a library is then found by its images alone. For a host that opens no
 	   image (the classic image, whose import stubs stand for the libraries). */
 	int (*has_library)(void *ctx, const char *name);
+	/* Gives the 68K side of the PowerPC code's Mixed Mode (cfm_mixedmode.h) to ops: a PowerPC routine's CallUniversalProc of a 68K routine, and
+	   its NewRoutineDescriptor with kM68kISA, then reach that table instead of the launcher's own engine; NULL gives it back. A classic 68k
+	   program that loads PowerPC code (Classic/classic_run.c) routes it to its own engine, where its low memory, A5 world and traps are. ops
+	   stays valid until it is routed back. May be NULL in a host that has no Mixed Mode for its PowerPC code. */
+	void (*route_mixed_mode_68k)(const struct cfm_mm68k_ops *ops);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
    pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
-   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
-   memory (above 16 MiB) is out of the reach of. */
+   the screen. Called by the launch of every classic application but a PowerPC one that is limited to 24-bit addressing, which the
+   display's memory (above 16 MiB) is out of the reach of (the 68k launcher puts a 24-bit application's screen below 16 MiB). */
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
+
+/* The portBits of a 68k application's window port is the screen's BitMap (Imaging With QuickDraw, "The GrafPort Record"), with
+   windows of the window system as on the classic screen: a program compares its base address with qd.screenBits.baseAddr and
+   draws through it, and what it writes into the screen's memory shows over its windows. */
+static inline void cfm_host_port_bits_on_screen(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetPortBitsAreScreen");
 
 	if (set != NULL)
 		set(1);

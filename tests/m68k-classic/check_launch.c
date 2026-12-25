@@ -313,7 +313,12 @@ static void check_m1_launch(const char *app_path)
 		&& classic_get16(classic_image_at(&l.img, l.img.a5 + 34, 6)) == 0x3F3C && classic_get16(classic_image_at(&l.img, l.img.a5 + 38, 2)) == 0xA9F0);
 	CHECK("stack is 1 MiB with CurStackBase at top and ApplLimit at bottom",
 		l.img.stack.length == CLASSIC_DEFAULT_STACK && l.img.stack_base == l.img.stack.address + l.img.stack.length
-		&& l.img.appl_limit == l.img.stack.address && l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+		&& l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+	CHECK("the heap is under the stack: ApplLimit ends M1's 128 KB partition, which begins at ApplZone, and the stack is above it",
+		l.img.heap.length != 0 && l.img.appl_limit == l.img.heap.address + 0x20000 && l.img.appl_limit < l.img.stack.address
+		&& classic_LMGetApplLimit(&l.lm) == l.img.appl_limit && classic_LMGetApplZone(&l.lm) >= l.img.heap.address
+		&& classic_LMGetApplZone(&l.lm) < l.img.appl_limit && l.img.appl_limit - classic_LMGetApplZone(&l.lm) > 0x20000 - 0x100
+		&& classic_LMGetHeapEnd(&l.lm) <= l.img.appl_limit && l.mem.zone != NULL && l.mem.zone->base == l.img.heap.address);
 	CHECK("SIZE -1 partition is 128 KB preferred, 96 KB minimum, flags 0x0080",
 		l.img.partition_size == 0x20000u && l.img.partition_min == 0x18000u && l.img.size_flags == 0x0080);
 	CHECK("low memory holds CurrentA5, CurJTOffset, AppParmHandle, CurApName, ResLoad=1, CurMap, TheZone=ApplZone and ResErr=MemErr=0",
@@ -325,6 +330,11 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
 		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("SetApplLimit can put ApplLimit a little under CurStackBase, giving the heap the stack's room above the headroom",
+		(classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x10000)), cc_MemError() == 0)
+		&& l.mem.zone->size == l.img.stack_base - 0x10000 - l.mem.zone->base);
+	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x1000)), cc_MemError() == -108));
+	classic_SetApplLimit((void *)(uintptr_t)l.img.appl_limit);
 	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
 		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",

@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -47,6 +48,19 @@ public:
 	void setLatencyFrames(uint32_t frames) { m_latencyFrames.store(frames); }
 	void advanceSampleClock(uint64_t frames) { m_sampleClock.fetch_add(frames); }
 	uint32_t nodeId() const { return m_nodeId; }
+
+	// False once the node of a device is gone; the object stays, as clients hold its ID.
+	bool isAlive() const { return m_alive.load(); }
+	void markDead() { m_alive = false; }
+	// The channel count and rate of the node, or of the default node for a role object.
+	void setNodeFormat(uint32_t channels, uint32_t rate) { m_channels = channels; m_rate = rate; }
+
+	OSStatus start(AudioDeviceIOProcID procID, AudioTimeStamp* requestedStartTime, UInt32 flags) override;
+
+	// The connection to the server is lost: running IO stops and the volume connection is closed.
+	void serverLost();
+	// Opens the volume connection again if a client listens for volume or mute changes.
+	void watchVolumeAgain();
 
 protected:
 	AudioHardwareImplPW(AudioObjectID myId, const char* name, const char* uid,
@@ -83,23 +97,32 @@ private:
 	bool hasActiveStreams();
 	// Connects to the server's default node for volume and mute, if not yet done.
 	// Returns the connection or nullptr when no server can be reached.
-	darling_pw_volume* volumeClient();
+	std::shared_ptr<darling_pw_volume> volumeClient();
+	// Makes a sink or source the default of the server, for the system object.
+	OSStatus setDefaultDevice(AudioObjectID device, bool input);
 	static void volumeChangedByServer(void* userData);
+	static void pollVolumes();
 	void volumeChanged();
 	bool ownsScope(UInt32 scope) const;
+	// True for the input or output scope that is the device's own.
+	bool sideOf(UInt32 scope) const;
 
 	bool m_system;
 	bool m_input;
 	std::string m_role;
 	uint32_t m_nodeId = 0;
-	uint32_t m_channels = 0;
-	uint32_t m_rate = 0;
+	std::atomic<uint32_t> m_channels{0};
+	std::atomic<uint32_t> m_rate{0};
+	std::atomic<bool> m_alive{true};
 	Float64 m_nominalRate = 0;
 	std::atomic<uint32_t> m_latencyFrames{0};
 	std::atomic<uint64_t> m_sampleClock{0};
 	std::atomic<Float32> m_volume{1.0f};
 	std::atomic<UInt32> m_mute{0};
 	std::mutex m_volumeMutex;
+	// A client may still use a connection that serverLost() has dropped.
+	std::shared_ptr<darling_pw_volume> m_volumeOwner;
+	std::atomic<bool> m_volumeWatched{false};
 	// Read by the PipeWire thread, which must never wait on m_volumeMutex: the
 	// opener holds it while that thread delivers the first events.
 	std::atomic<darling_pw_volume*> m_volumeClient{nullptr};
@@ -124,5 +147,9 @@ class AudioHardwareImplPWInput : public AudioHardwareImplPW
 public:
 	explicit AudioHardwareImplPWInput(AudioObjectID myId);
 };
+
+// Starts the thread that follows the server's devices and defaults: it updates the objects of
+// the HAL and notifies the listeners of the system object and of the devices that are gone.
+void PWStartDeviceMonitor();
 
 #endif /* AUDIOHARDWAREIMPLPW_H */

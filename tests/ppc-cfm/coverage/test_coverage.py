@@ -310,15 +310,24 @@ class Headers(unittest.TestCase):
 extern OSStatus API_AVAILABLE(macos(10.0)) WithAvailability(int a);
 extern void __attribute__((noreturn)) WithAttribute(int a);
 CF_EXPORT CFTypeRef CF_RETURNS_RETAINED Retained(int a) CF_AVAILABLE(10_0);
+DISPATCH_EXPORT DISPATCH_SWIFT_UNAVAILABLE("Use DispatchQueue.async(self:execute:)") void dispatch_async_f(void *context, void (*work)(void *));
 void (*signal(int sig, void (*handler)(int)))(int);
 int PointerToPointer(int (**out)(void));
+int Bounded(const void *DISPATCH_SIZED_BY(*size) *buffer, unsigned long *size, void (*done)(void));
+DISPATCH_EXPORT DISPATCH_SWIFT_NAME(DispatchQueue.sync(self:execute:)) void dispatch_sync(void *queue);
+DISPATCH_EXPORT DISPATCH_LINUX_UNAVAILABLE() int DarwinOnly(void (*work)(void));
+extern SPI_AVAILABLE(macos(12.0)) int Private(int *__counted_by(*count) list, int *count, void (*done)(void));
 """)
         for name in ("WithAvailability", "WithAttribute", "Retained", "signal", "PointerToPointer"):
             self.assertEqual(ix.decls[name].kind, "func", name)
-        for name in ("API_AVAILABLE", "__attribute__", "CF_AVAILABLE"):
+        for name in ("API_AVAILABLE", "__attribute__", "CF_AVAILABLE", "DISPATCH_SWIFT_UNAVAILABLE", "DISPATCH_SWIFT_NAME", "SPI_AVAILABLE"):
             self.assertNotIn(name, ix.decls)
         self.assertEqual(ix.callback_params("signal"), [(1, "raw")])
         self.assertEqual(ix.callback_params("PointerToPointer"), [])
+        self.assertEqual(ix.callback_params("dispatch_async_f"), [(1, "raw")])
+        self.assertEqual(ix.callback_params("Bounded"), [(2, "raw")])
+        self.assertEqual(ix.callback_params("Private"), [(2, "raw")])
+        self.assertEqual(ix.callback_params("DarwinOnly"), [(0, "raw")])
 
     def test_scan_tree_follows_links_and_stops_at_loops(self):
         with tempfile.TemporaryDirectory() as d:
@@ -569,6 +578,11 @@ class CallbackTable(unittest.TestCase):
                                 '{ "atexit", 0x1u },', '{ "qsort", 0x8u },'])
         self.assertTrue(text.startswith("/* SPDX-License-Identifier: GPL-3.0-only */"))
 
+    def test_an_objective_c_property_behind_a_macro_is_not_a_function(self):
+        ix = index("typedef void (*getter)(void);\nNS_ASSUME_NONNULL_BEGIN\n"
+                   "@property (nonatomic, readonly, getter=isOn) BOOL on;\nvoid Real(getter g);\n")
+        self.assertEqual(re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M), ["Real"])
+
     def test_the_rows_are_in_byte_order_for_the_search_in_c(self):
         ix = index("void Zeta(void (*f)(void));\nvoid alpha(void (*f)(void));\nvoid Alpha(void (*f)(void));\n")
         self.assertEqual(re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M), ["Alpha", "Zeta", "alpha"])
@@ -595,6 +609,12 @@ class CallbackTable(unittest.TestCase):
         ix.scan("void Both(void (*f)(void));\n", "Carbon")
         rows = re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M)
         self.assertEqual(rows, ["Both"])
+
+    def test_private_protocol_headers_are_not_an_import_library(self):
+        ix = index("void Spawn(void (*f)(void));\n", owner="RunnerProtocol")
+        ix.scan("void Public(void (*f)(void));\n", "WebKit")
+        rows = re.findall(r'^\{ "(\w+)"', cov.emit_callback_params(ix), flags=re.M)
+        self.assertEqual(rows, ["Public"])
 
     def test_no_callback_at_all_is_an_error(self):
         with self.assertRaises(ValueError):

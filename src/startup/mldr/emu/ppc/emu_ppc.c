@@ -49,9 +49,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define BACKEND_LIB "libdarling-ppc.so"
 #define BACKEND_ENV "DARLING_EMU_BACKEND_PPC"
 
-// The time base runs at 25 MHz: mach_timebase_info is then 40/1, exactly.
-#define TIME_BASE_NS_PER_TICK 40
-
 static emu_ppc_run_fn g_run;
 static emu_ppc_interrupt_fn g_interrupt;
 static emu_ppc_invalidate_fn g_invalidate;
@@ -78,8 +75,9 @@ static bool try_backend(const char* path)
 	emu_ppc_interrupt_fn interrupt = (emu_ppc_interrupt_fn)dlsym(handle, "darling_ppc_interrupt");
 	emu_ppc_thread_id_fn thread_id = (emu_ppc_thread_id_fn)dlsym(handle, "darling_ppc_thread_id");
 	emu_ppc_interrupt_thread_fn interrupt_thread = (emu_ppc_interrupt_thread_fn)dlsym(handle, "darling_ppc_interrupt_thread");
+	emu_ppc_copy_fn copy = (emu_ppc_copy_fn)dlsym(handle, "darling_ppc_copy");
 	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL || interrupt == NULL ||
-		thread_id == NULL || interrupt_thread == NULL ||
+		thread_id == NULL || interrupt_thread == NULL || copy == NULL ||
 		version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
@@ -93,6 +91,8 @@ static bool try_backend(const char* path)
 	emu_ppc_tick_set_backend(thread_id, interrupt_thread);
 	emu_signals_set_protect_hook(g_protect);
 	emu_signals_set_invalidate_hook(invalidate_code);
+	// the guest's memory is the low 4 GiB
+	emu_set_guest_copy(copy, UINT64_C(1) << 32);
 	return true;
 }
 

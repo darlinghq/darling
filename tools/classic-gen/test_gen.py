@@ -136,7 +136,8 @@ class GenTest(unittest.TestCase):
         self.assertEqual(slot(self.targs("PtInRect")[0]), (4, 4, 0, 0))  # Point: 4 bytes, by value
         self.assertEqual(slot(self.targs("PtInRect")[1]), (4, 4, 0, 0))  # Rect*: a pointer is the value
         self.assertEqual(slot(next(a for a in self.args if a["type"] == "Str255")), (256, 4, 0, 1))
-        self.assertIn(("SignedByte", 1, 2, 1, 0), {(a["type"], *slot(a)) for a in self.args})  # low-order byte
+        # a signed byte is pushed as a byte: the high-order byte of its word (layout.py)
+        self.assertIn(("SignedByte", 1, 2, 0, 0), {(a["type"], *slot(a)) for a in self.args})
         # ISAType is an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), so a word with the value in
         # the low-order byte, where classic_mm.c reads it (GUESS M6)
         self.assertEqual(slot(self.targs("NewRoutineDescriptor")[2]), (1, 2, 1, 0))
@@ -163,20 +164,20 @@ class GenTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         text = self.read("classic_traps.h", os.path.join(d, "out"))
         got = {a["type"]: (a["pushed"], a["value_offset"], a["by_pointer"]) for a in args_of(text)}
-        self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 1, 0),
-                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 1, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
+        self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 0, 0),
+                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 0, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
                                "double": (4, 0, 2), "float": (4, 0, 2), "Extended": (4, 0, 1), "comp": (4, 0, 2),
                                "GrafVerb": (2, 0, 0), "DateDelta": (2, 1, 0), "Rec6": (4, 0, 1), "Rec4": (4, 0, 0), "Rec2": (2, 0, 0),
-                               "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 1, 0), "Verb2": (2, 1, 0), "RegVerb": (2, 1, 0)})
+                               "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 0, 0), "Verb2": (2, 0, 0), "RegVerb": (2, 0, 0)})
         t = re.search(r'^  \{"Take", .*$', text, re.M).group(0)
         self.assertEqual({k: row(t, TRAP_FIELDS)[k] for k in ("ret_size", "ret_pushed", "ret_value_offset", "ret_by_pointer")},
                          {"ret_size": 8, "ret_pushed": 4, "ret_value_offset": 0, "ret_by_pointer": 2})  # a double result is a pointer too
         self.assertIn("#define CLASSIC_PASCAL_ENUM1_OFFSET 0", text)
         self.assertIn("#define CLASSIC_PASCAL_BYTE1_OFFSET 1", text)
-        # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
+        # IM enumerations (GrafVerb) and unsigned one-byte types IM does not describe (UInt8) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
         guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
-        self.assertEqual(sorted(guess), [["pascal-byte1", "SInt8"], ["pascal-byte1", "UInt8"], ["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"],
+        self.assertEqual(sorted(guess), [["pascal-byte1", "UInt8"],
                                          ["pascal-enum1", "GrafVerb"], ["pascal-enum1", "TrapType"]])
 
     def test_selector_dispatcher(self):
@@ -451,6 +452,22 @@ class GenTest(unittest.TestCase):
             rc, text, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\n")
             self.assertEqual(rc, 0, err)
             self.assertIn(sel, text)
+
+    def test_appearance_dispatch_selectors(self):
+        """_AppearanceDispatch ($AA74) takes its selector as a word in D0; the numbers are those of the 68K inlines of Universal Interfaces."""
+        extra = os.path.join(HERE, "appearance-dispatch.yaml")
+        m = os.path.join(self.tmp, "appearance-map.tsv")
+        write(m, "SetThemePen\tdarling\nDrawThemePrimaryGroup\tdarling\nRegisterAppearanceClient\tdarling\n"
+              "DrawThemeMenuTitle\tdarling\t\tprocs=inTitleProc\nPlayThemeSound\ttodo\n")
+        g = os.path.join(self.tmp, "appearance-glue.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "appearance-out"), "--extra-defs", extra, "--mapping", m, "--glue", g)
+        self.assertEqual(rc, 0, err)
+        with open(g) as f:
+            text = f.read()
+        for name, sel in (("SetThemePen", 0x01), ("DrawThemePrimaryGroup", 0x0C), ("RegisterAppearanceClient", 0x15),
+                          ("DrawThemeMenuTitle", 0x19)):
+            self.assertIn('{"%s", 0xAA74, 0x0BFF, cg_%s, 0, 1, 0, 0xFFFFU, 0x%XU, 0},' % (name, name, sel), text)
+        self.assertNotIn("cg_PlayThemeSound", text)
 
     def test_glue_screen_hint_marks_a_trap_that_leaves_the_screen_alone(self):
         """screen=none sets the last field of the trap's row, and any other value is refused."""
@@ -978,6 +995,25 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
         rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
         self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
+
+    def test_procref_hint_turns_a_stored_thunk_back_into_the_68k_routine(self):
+        """procref=<arg>: AEGetEventHandler stores the thunk AEInstallEventHandler bound; the 68k side gets the routine."""
+        rc, text, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=hdlr\nAEInstallEventHandler\tdarling\t\tprocs=hdlr\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_AEGetEventHandler("):].split("\n}\n")[0]
+        self.assertIn("if (arg2 && res == 0)", body)
+        self.assertIn("classic_put32(arg2, cb_unbind_AEEventHandlerUPP(e, ", body)
+        rc, _, err = self.glue("AEGetEventHandler\tdarling\t\tprocref=refcon\n")
+        self.assertIn("procref=refcon is not a pointer to a procedure pointer", str(rc) + err)
+
+    def test_a_bare_procptr_reaches_a_classic_function_as_an_integer(self):
+        rc, text, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn procs=proc\n")
+        self.assertEqual(rc, 0, err)
+        self.assertRegex(text, r"extern int32_t classic_DragGrayRgn\(.*, uint32_t\);")
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tfn=classic_DragGrayRgn\n")
+        self.assertIn("argument proc is a procedure pointer (ProcPtr): name it in procs=", str(rc) + err)
+        rc, _, err = self.glue("DragGrayRgn\tdarling\t\tprocs=proc\n")
+        self.assertIn("only a function of the classic layer can be given the 68k routine", str(rc) + err)
 
     def test_procs_hint_is_required_and_checked(self):
         rc, _, err = self.glue("ModalDialog\tdarling\n")

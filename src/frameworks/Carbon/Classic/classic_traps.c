@@ -187,15 +187,14 @@ static uint8_t trace_status_of(unsigned status)
 
 enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, struct classic_error *err)
 {
-	struct slot *slots = calloc(CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS, sizeof *slots);
+	/* Not from the heap: this runs in the traced program's process, and a block taken and freed here would change what the
+	   program's own allocations find in memory, so that a traced run would differ from an untraced one. */
+	static struct slot slots[CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS];
 	size_t i;
 
-	if (!slots)
-		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the trap trace table");
-	if (scan_traps(slots, err)) {
-		free(slots);
+	memset(slots, 0, sizeof slots);
+	if (scan_traps(slots, err))
 		return err->status;
-	}
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
 		if (slots[i].rank < 0)
 			continue;
@@ -211,7 +210,6 @@ enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, st
 			continue;
 		fn(ctx, t->word, trace_status_of(t->status), 1, t->name);
 	}
-	free(slots);
 	return CLASSIC_OK;
 }
 
@@ -220,7 +218,11 @@ enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, st
    that no name keeps present shares _Unimplemented's address (classic_tb_set_traps does that). */
 const struct classic_tb_trap *classic_trap_list(size_t *count)
 {
-	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0]];
+	/* One more than the generated list: the Cursor Device Manager's dispatcher, _CursorDeviceDispatch ($AADB, Toolbox slot $2DB).
+	   A PowerPC program calls the manager's routines through InterfaceLib (HIToolbox has them), after comparing the trap's address
+	   with _Unimplemented's, as the Cursor Device Manager's documentation asks. It is in this list only: the 68k tables above keep
+	   the slot absent, as no 68k dispatcher serves it. */
+	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0] + 1];
 	static int made;
 	size_t i;
 
@@ -231,6 +233,7 @@ const struct classic_tb_trap *classic_trap_list(size_t *count)
 			list[i] = (struct classic_tb_trap){ t->name, (uint16_t)t->index, (uint8_t)(t->toolbox != 0),
 				(uint8_t)(rank_of(t->status) > 0) };
 		}
+		list[i] = (struct classic_tb_trap){ "CursorDeviceDispatch", 0x2DB, 1, 1 };
 		made = 1;
 	}
 	*count = sizeof list / sizeof list[0];

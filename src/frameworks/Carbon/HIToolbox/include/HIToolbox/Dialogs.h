@@ -144,6 +144,10 @@ void InvokeUserItemUPP(DialogRef theDialog, DialogItemIndex itemNo, UserItemUPP 
 OSStatus GetStandardAlertDefaultParams(AlertStdCFStringAlertParamPtr param, UInt32 version);
 OSStatus CreateStandardAlert(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param, DialogRef* outAlert);
 OSStatus RunStandardAlert(DialogRef inAlert, ModalFilterUPP filterProc, DialogItemIndex* outItemHit);
+#ifndef __LP64__
+OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param,
+	EventTargetRef notifyTarget, DialogRef* outSheet);
+#endif
 
 #ifndef __LP64__
 // The Dialog Manager (Macintosh Toolbox Essentials, chapter 6): dialogs and alerts made from 'DLOG', 'ALRT' and
@@ -152,6 +156,7 @@ OSErr StandardAlert(AlertType inAlertType, ConstStr255Param inError, ConstStr255
 DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items);
 void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method);
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method);
 void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems);
 void SelectDialogItemText(DialogRef theDialog, DialogItemIndex strtItem, SInt16 selStart, SInt16 selEnd);
 TEHandle GetDialogTextEditHandle(DialogRef dialog);

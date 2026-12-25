@@ -2042,8 +2042,10 @@ static void check_mm_imports(enum classic_model model, const char *label)
 
 	if (import_setup(&s, model, label)) {
 		put_new_caller(&s, VEC(&s), C_LONGS_TO_LONG, 1);
-		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of a PowerPC routine ends the run, saying so", label);
-		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewRoutineDescriptor") && said(&s, "PowerPC"));
+		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of a PowerPC routine (kPowerPCISA) returns a descriptor whose record has ISA 1 (GUESS C157)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && (made = rd32(&s, OUT(&s))) != 0 && rd32(&s, made) == 0xAAFE0700
+			&& rd32(&s, made + 12) == C_LONGS_TO_LONG && (rd16(&s, made + 16) & 0xFF) == 1 && rd32(&s, made + 20) == VEC(&s)
+			&& rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
 	}
 	teardown(&s);
 

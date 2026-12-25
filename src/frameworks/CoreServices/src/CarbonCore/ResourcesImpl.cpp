@@ -123,6 +123,7 @@ Resources::ResourceData::ResourceData(ResourceData&& that)
 	name = std::move(that.name);
 	dataBacking = std::move(that.dataBacking);
 	attributes = that.attributes;
+	mapEntry = that.mapEntry;
 	data = that.data;
 	parent = that.parent;
 	that.data = nullptr;
@@ -243,6 +244,7 @@ void Resources::loadResources(const uint8_t* mem, size_t length)
 			const uint8_t* reference = map + typeOffset + refOffset + j * 12;
 			ResourceData res;
 			res.id = static_cast<ResID>(be16(reference));
+			res.mapEntry = static_cast<uint32_t>(reference - map);
 			const size_t nameRel = be16(reference + 2);
 			res.attributes = static_cast<ResAttributes>(reference[4]);
 			const size_t resourceOffset = be24(reference + 5);
@@ -312,29 +314,33 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 	m_handleMap.insert({ data, rdPtr });
 }
 
-void Resources::remove(Handle data)
+// The handle stays: RemoveResource takes the resource out of the map, and its handle becomes the caller's, who disposes of
+// it with DisposeHandle (Inside Macintosh: More Macintosh Toolbox, Resource Manager, "RemoveResource").
+bool Resources::remove(Handle data)
 {
 	auto it = m_handleMap.find(data);
 	if (it == m_handleMap.end())
-		return;
+		return false;
+	ResourceData* removed = it->second;
 
-	auto itType = m_resourceTypes.find(it->second->type);
+	auto itType = m_resourceTypes.find(removed->type);
 	if (itType == m_resourceTypes.end())
-		return;
+		return false;
 
-	itType->second.idMap.erase(it->second->id);
-	itType->second.nameMap.erase(it->second->name);
-	m_handleMap.erase(data);
+	itType->second.idMap.erase(removed->id);
+	itType->second.nameMap.erase(removed->name);
+	removed->releaseHandle(false);
 
 	auto& resources = itType->second.resources;
 	for (size_t i = 0; i < resources.size(); i++)
 	{
-		if (resources[i].get() == it->second)
+		if (resources[i].get() == removed)
 		{
 			resources.erase(resources.begin() + i);
 			break;
 		}
 	}
+	return true;
 }
 
 Resources::ResourceData* Resources::dataByHandle(Handle h)

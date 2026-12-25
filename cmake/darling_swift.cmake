@@ -153,6 +153,27 @@ function(_darling_swift_write_if_different file content)
 	endif()
 endfunction()
 
+set(_DARLING_SWIFT_DEPFILE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/darling_swift_depfile.cmake")
+
+# _darling_swift_depfile(<depfile> <target> <dependency file of swiftc>...)
+#
+# For add_custom_command(): sets _darling_swift_depfile_command to the command that writes <depfile> from swiftc's
+# dependency files, and _darling_swift_depfile_args to the DEPFILE argument. Without them the Swift module would not
+# be rebuilt when a header of the SDK that it imports changes. Both are empty with a generator that has no depfiles.
+function(_darling_swift_depfile depfile target)
+	set(_darling_swift_depfile_command PARENT_SCOPE)
+	set(_darling_swift_depfile_args PARENT_SCOPE)
+	if (NOT CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_VERSION VERSION_LESS 3.20)
+		return()
+	endif()
+	list(JOIN ARGN "|" inputs)
+	set(_darling_swift_depfile_command
+		COMMAND "${CMAKE_COMMAND}" "-DDEPFILE=${depfile}" "-DTARGET=${target}" "-DINPUTS=${inputs}"
+			"-DIGNORE_DIR=${DARLING_SWIFT_MODULE_CACHE}" -P "${_DARLING_SWIFT_DEPFILE_SCRIPT}"
+		PARENT_SCOPE)
+	set(_darling_swift_depfile_args DEPFILE "${depfile}" PARENT_SCOPE)
+endfunction()
+
 # _darling_swift_compile(<name> <out var for the objects>
 #     OBJECT <object path used by the whole-module job> SOURCES <abs paths> COMMON <swiftc flags> MODULE <swiftmodule>
 #     DEPENDS <files> COMMENT <text>)
@@ -162,27 +183,48 @@ endfunction()
 function(_darling_swift_compile name out_var)
 	cmake_parse_arguments(C "" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS" ${ARGN})
 	list(LENGTH C_SOURCES source_count)
+	# The depfile's paths are absolute; NEW is for the rewriting of them that CMake 3.20 does.
+	if (POLICY CMP0116)
+		cmake_policy(SET CMP0116 NEW)
+	endif()
 	if (NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES)
 		set(object_dir "${CMAKE_CURRENT_BINARY_DIR}/swift-objects/${name}")
 		set(map "${CMAKE_CURRENT_BINARY_DIR}/swift-${name}-output-file-map.json")
 		set(objects)
 		set(entries)
+		set(dependency_files)
 		set(index 0)
 		foreach(src IN LISTS C_SOURCES)
 			set(object "${object_dir}/${index}.o")
 			list(APPEND objects "${object}")
-			list(APPEND entries "\"${src}\": {\"object\": \"${object}\"}")
+			list(APPEND dependency_files "${object_dir}/${index}.d")
+			list(APPEND entries "\"${src}\": {\"object\": \"${object}\", \"dependencies\": \"${object_dir}/${index}.d\"}")
 			math(EXPR index "${index} + 1")
 		endforeach()
 		list(JOIN entries ",\n  " entries)
 		file(MAKE_DIRECTORY "${object_dir}")
 		_darling_swift_write_if_different("${map}" "{\n  ${entries}\n}\n")
+		# Large modules (SwiftUI has nearly a thousand sources) put the source list in a
+		# response file: a single recipe line over Linux's 128 KiB ~MAX_ARG_STRLEN makes
+		# the shell fail with "argument list too long" before swiftc even starts.
+		set(source_list "${CMAKE_CURRENT_BINARY_DIR}/swift-${name}-sources.rsp")
+		set(source_lines "")
+		foreach(src IN LISTS C_SOURCES)
+			# Quote every path: OpenSwiftUI has sources whose names contain spaces.
+			string(APPEND source_lines "\"${src}\"\n")
+		endforeach()
+		_darling_swift_write_if_different("${source_list}" "${source_lines}")
+		list(GET objects 0 first_object)
+		_darling_swift_depfile("${object_dir}.d" "${first_object}" ${dependency_files})
 		add_custom_command(
 			OUTPUT ${objects} "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -c -no-whole-module-optimization -enable-batch-mode
 				-j "${DARLING_SWIFT_JOBS}" -output-file-map "${map}"
-				${C_SOURCES} ${C_COMMON} -emit-module -emit-module-path "${C_MODULE}"
-			DEPENDS ${C_SOURCES} ${C_DEPENDS} "${map}"
+				@${source_list} ${C_COMMON} -emit-module -emit-module-path "${C_MODULE}"
+				-emit-dependencies -track-system-dependencies
+			${_darling_swift_depfile_command}
+			${_darling_swift_depfile_args}
+			DEPENDS ${C_SOURCES} ${C_DEPENDS} "${map}" "${source_list}"
 			COMMENT "${C_COMMENT} (${DARLING_SWIFT_JOBS} jobs)"
 			${_DARLING_SWIFT_JOB_POOL}
 			VERBATIM
@@ -195,11 +237,15 @@ function(_darling_swift_compile name out_var)
 		# frontend takes that option as it is and refuses -Xfrontend.
 		set(frontend_flags ${C_COMMON})
 		list(REMOVE_ITEM frontend_flags -Xfrontend)
+		_darling_swift_depfile("${C_OBJECT}.d" "${C_OBJECT}" "${C_OBJECT}.swiftdeps.d")
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}"
 			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
 				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
 				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
+				-emit-dependencies-path "${C_OBJECT}.swiftdeps.d" -track-system-dependencies
+			${_darling_swift_depfile_command}
+			${_darling_swift_depfile_args}
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}
 			COMMENT "${C_COMMENT}"
 			VERBATIM
@@ -208,13 +254,14 @@ function(_darling_swift_compile name out_var)
 	endif()
 endfunction()
 
-# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...])
+# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>])
 #
 # Compiles an implementation-detail Swift module that is not shipped as a dylib: no library evolution, no autolink
 # entries. Sets <Module>_OBJECT in the caller's scope to the object file, to pass to add_darling_swift_library(OBJECTS),
-# and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}.
+# and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}, or into its MODULE_SUBDIR for a module that the
+# other builds must not see (their canImport() would find it).
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "" "" "SOURCES;FLAGS;MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -230,13 +277,18 @@ function(add_darling_swift_object module)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
 		set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
 		file(MAKE_DIRECTORY "${module_dir}")
+		set(output_dir "${module_dir}")
+		if (SWIFTOBJ_MODULE_SUBDIR)
+			set(output_dir "${DARLING_SWIFT_MODULE_DIR}/${SWIFTOBJ_MODULE_SUBDIR}/${arch}")
+			file(MAKE_DIRECTORY "${output_dir}")
+		endif()
 		set(module_deps)
 		foreach(dep IN LISTS SWIFTOBJ_MODULES)
 			list(APPEND module_deps "${module_dir}/${dep}.swiftmodule")
 		endforeach()
 		_darling_swift_compile("${module}.${arch}" objects_${arch}
 			OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${module}.${arch}.swift.o"
-			MODULE "${module_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
+			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
@@ -255,7 +307,7 @@ function(add_darling_swift_object module)
 endfunction()
 
 function(add_darling_swift_library module)
-	cmake_parse_arguments(SWIFTLIB "FRAMEWORK;PRIVATE_FRAMEWORK" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
+	cmake_parse_arguments(SWIFTLIB "FRAMEWORK;PRIVATE_FRAMEWORK;NO_LIBRARY_EVOLUTION" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
 
 	if (NOT SWIFT_TOOLCHAIN_FOUND)
 		message(FATAL_ERROR "add_darling_swift_library(${module}) needs the Swift toolchain")
@@ -290,6 +342,19 @@ function(add_darling_swift_library module)
 	# Library evolution matches Apple's overlays, so binaries built against the macOS SDK use the same access
 	# patterns. The platform-neutral SwiftStdlib availability names are what the overlay sources use for the
 	# stdlib's release versions.
+	# NO_LIBRARY_EVOLUTION is for a library built from open-source code whose symbols must match a non-resilient build
+	# (no dispatch thunks, enum case or class metadata-base symbols).
+	set(evolution_flags -enable-library-evolution)
+	if (SWIFTLIB_NO_LIBRARY_EVOLUTION)
+		set(evolution_flags)
+	endif()
+	# A library in /usr/lib/swift is force-loaded by its clients, which the module's "swift<Module>" autolink entry
+	# resolves. A framework has no such library to autolink, so a force-load reference to it cannot be resolved: its
+	# clients link the framework itself, as on macOS.
+	set(force_load_flags -autolink-force-load)
+	if (SWIFTLIB_FRAMEWORK OR SWIFTLIB_PRIVATE_FRAMEWORK)
+		set(force_load_flags)
+	endif()
 	_darling_swift_archs(swift_archs)
 	foreach(arch IN LISTS swift_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
@@ -307,8 +372,8 @@ function(add_darling_swift_library module)
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
 				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
-				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" -autolink-force-load
-				-enable-library-evolution -parse-as-library -O
+				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" ${force_load_flags}
+				${evolution_flags} -parse-as-library -O
 				-define-availability "SwiftStdlib 5.7:macOS 13.0"
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
 				${cpu_flags}
@@ -368,7 +433,7 @@ function(add_darling_swift_library module)
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET}")
 	# The objects' autolink entries name the runtime and the overlays this one imports.
 	set_property(TARGET swift${module} APPEND_STRING PROPERTY LINK_FLAGS
-		" -Wl,-L,${DARLING_SWIFT_RUNTIME_DIR} -Wl,-L,${CMAKE_CURRENT_BINARY_DIR}")
+		" -Wl,-L,\"${DARLING_SWIFT_RUNTIME_DIR}\" -Wl,-L,\"${CMAKE_CURRENT_BINARY_DIR}\"")
 	target_link_libraries(swift${module} system objc "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
 		${module_libs} ${SWIFTLIB_LIBRARIES})
 	foreach(dep IN LISTS SWIFTLIB_MODULES SWIFTLIB_WEAK_MODULES)

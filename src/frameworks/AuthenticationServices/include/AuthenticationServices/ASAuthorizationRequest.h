@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@interface ASAuthorizationRequest : NSObject
+@interface ASAuthorizationRequest : NSObject <NSCopying, NSSecureCoding>
 
 @end

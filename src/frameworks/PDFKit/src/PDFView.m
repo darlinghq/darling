@@ -21,12 +21,27 @@
 #import <Foundation/NSRaise.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/pdfkit_documented_constants.m
+NSNotificationName const PDFViewAnnotationHitNotification = @"PDFViewAnnotationHit";
+NSNotificationName const PDFViewAnnotationWillHitNotification = @"PDFViewAnnotationWillHit";
+NSNotificationName const PDFViewChangedHistoryNotification = @"PDFViewChangedHistory";
+NSNotificationName const PDFViewCopyPermissionNotification = @"PDFViewCopyPermission";
+NSNotificationName const PDFViewDisplayBoxChangedNotification = @"PDFViewDisplayBoxChanged";
+NSNotificationName const PDFViewDisplayModeChangedNotification = @"PDFViewDisplayModeChanged";
+NSNotificationName const PDFViewPrintPermissionNotification = @"PDFViewPrintPermission";
+NSNotificationName const PDFViewScaleChangedNotification = @"PDFViewScaleChanged";
+
 // The documentation gives no string values for these notification names. They are the strings macOS
 // 26.7.3 and 10.14.4 report for these constants (black-box observation); they do not follow the
 // symbol names. Test: tests/src/pdfkit_constants.m
 NSNotificationName const PDFViewDocumentChangedNotification = @"PDFViewChangedDocument";
 NSNotificationName const PDFViewPageChangedNotification = @"PDFViewChangedPage";
 NSNotificationName const PDFViewSelectionChangedNotification = @"PDFViewSelectionChanged";
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts it yet.
+// Test: tests/src/pdfkit_constants.m
+NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisiblePagesChanged";
 
 @implementation PDFView
 

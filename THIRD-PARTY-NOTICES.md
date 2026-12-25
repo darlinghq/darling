@@ -17,14 +17,14 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
   with the licence texts and `src/fonts/HelveticaNeue-NOTICE.txt` under
   `usr/share/licenses/darling-helvetica-neue`.
 
-## Adwaita icon theme, `src/Finder/Finder.iconset` and `src/DiskImageMounter/DiskImageMounter.iconset`
+## Adwaita icon theme, `src/Finder/Finder.iconset`, `src/DiskImageMounter/DiskImageMounter.iconset` and `src/ArchiveUtility/ArchiveUtility.iconset`
 
 - Copyright the GNOME Project, <https://www.gnome.org>.
 - Source: adwaita-icon-theme 51.0, <https://gitlab.gnome.org/GNOME/adwaita-icon-theme>; the icons
-  `places/folder` (Finder) and `devices/drive-removable-media` (DiskImageMounter), rendered with
-  `rsvg-convert` at each size of the iconset.
+  `places/folder` (Finder), `devices/drive-removable-media` (DiskImageMounter) and
+  `mimetypes/package-x-generic` (Archive Utility), rendered with `rsvg-convert` at each size of the iconset.
 - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
-  (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`).
+  (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`, `src/ArchiveUtility/COPYING.Adwaita`).
 - Use: the build makes each application's `.icns` from its iconset, installed in the application
   bundle in the prefix. The same images are installed on the host in the hicolor icon theme as
   `org.darlinghq.Darling.Finder.png` and `org.darlinghq.Darling.DiskImageMounter.png`.
@@ -222,6 +222,13 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
 - Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
 - Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
+
+## SANE, optional host dependency of TWAIN.framework
+
+- Upstream: [SANE Project](https://sane-project.gitlab.io/website/).
+- Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
+- Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
+
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
@@ -261,3 +268,44 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
+
+## FluidSynth, `src/external/fluidsynth`
+
+- Copyright 2003-2026 Peter Hanappe and others.
+- Source: <https://github.com/FluidSynth/fluidsynth> release 2.6.4, mirrored unmodified at
+  <https://github.com/darlinghq/fluidsynth>.
+- Licence: GNU Lesser General Public License version 2.1 or later (`src/external/fluidsynth/LICENSE`).
+- Use: built by `src/CoreAudio/FluidSynth` into a separate dynamic library,
+  `/usr/lib/darling/libfluidsynth.dylib`, which the DLSSynth music device of the CoreAudio component
+  links; it can be replaced by another build of FluidSynth 2.
+- Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
+  is compiled into it.
+
+
+## astc-encoder, `src/external/astc-encoder` (submodule)
+
+- Copyright 2011-2026 Arm Limited.
+- Source: <https://github.com/ARM-software/astc-encoder>, release 5.7.1, unmodified.
+- Licence: Apache License 2.0 (`src/external/astc-encoder/LICENSE.txt`).
+- Use: the codec part of it (`Source/astcenc_*.cpp`, not the command line tool) is built into
+  `/usr/lib/libate.dylib` by `src/libate`, which compresses ASTC with it and decompresses HDR ASTC.
+
+
+## libjxl, highway and skcms, `src/external/libjxl`, `src/external/highway`, `src/external/skcms` (submodules)
+
+- libjxl: Copyright (c) the JPEG XL Project Authors. <https://github.com/libjxl/libjxl> v0.13.0, commit
+  5a7da83447212fe4900fc29ce97430b881caa67e, no source file modified; the submodule commit
+  0a5aa24e343dc8666483394295b05549dd53ce86 only drops its nested submodules. BSD 3-clause (`LICENSE`), with an
+  additional patent grant (`PATENTS`).
+- highway: Copyright (c) The Highway Project Authors. <https://github.com/google/highway> commit
+  457c891775a7397bdb0376bb1031e6e027af1c48 (the one libjxl v0.13.0 pins), unmodified. Dual-licensed Apache 2.0 and
+  BSD 3-clause by its README; used under the BSD 3-clause terms (`LICENSE-BSD3`). Its source file headers name
+  Apache 2.0 (`LICENSE`).
+- skcms: Copyright (c) 2018 Google Inc. <https://github.com/google/skcms> commit
+  96d9171c94b937a1b5f0293de7309ac16311b722 (the one libjxl v0.13.0 pins), unmodified. BSD 3-clause (`LICENSE`).
+- brotli, `src/external/brotli`: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence
+  (`src/external/brotli/LICENSE`).
+- The submodules come from <https://github.com/darlinghq/darling-libjxl>, <https://github.com/darlinghq/darling-highway>
+  and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
+- Use: `src/private-frameworks/AppleJPEGXL` builds them into
+  `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).

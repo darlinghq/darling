@@ -2,29 +2,99 @@
 #include "classic_glue.h"
 
 #include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-const struct classic_glue *classic_glue_find(uint16_t trap_word)
+/* What a table holds for one trap word: the entry a plain trap word selects, and the range of entries a selector may pick from. The
+   dispatcher looks a word up at every call the program makes, and a pass over the whole table is a large part of the cost of a short
+   call (an emulated processor runs it); the answer for a word never changes, so it is found once. */
+struct word_index {
+	int filled;
+	int16_t plain;          /* index of the entry, -1 when none */
+	uint16_t first, end;    /* the entries with a selector for the word are in [first, end) */
+};
+
+enum { LINE_A = 0xA000, LINE_A_WORDS = 0x1000 };
+
+struct table_index {
+	const struct classic_glue *table;
+	const size_t *count;
+	struct word_index words[LINE_A_WORDS];
+};
+
+static struct table_index index_main = { classic_glue_table, &classic_glue_count, {{0}} };
+static struct table_index index_24 = { classic_glue_table24, &classic_glue_count24, {{0}} };
+static pthread_mutex_t index_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int matches(const struct classic_glue *g, uint16_t trap_word)
 {
+	return ((trap_word ^ g->word) & g->mask) == 0;
+}
+
+/* The index of the trap word in the table, NULL for a word outside the A-line traps (the table is scanned for those) */
+static const struct word_index *word_index(struct table_index *t, uint16_t trap_word)
+{
+	struct word_index *w;
+	size_t i, n = *t->count;
+
+	if ((trap_word & 0xF000u) != LINE_A || n > UINT16_MAX)
+		return NULL;
+	w = &t->words[trap_word - LINE_A];
+	if (__atomic_load_n(&w->filled, __ATOMIC_ACQUIRE))
+		return w;
+	pthread_mutex_lock(&index_lock);
+	if (!w->filled) {
+		w->plain = -1;
+		w->first = w->end = 0;
+		for (i = 0; i < n; i++) {
+			if (!matches(&t->table[i], trap_word))
+				continue;
+			if (t->table[i].sel_loc == 0) {
+				if (w->plain < 0)
+					w->plain = (int16_t) i;
+			} else {
+				if (w->end == 0)
+					w->first = (uint16_t) i;
+				w->end = (uint16_t) (i + 1);
+			}
+		}
+		__atomic_store_n(&w->filled, 1, __ATOMIC_RELEASE);
+	}
+	pthread_mutex_unlock(&index_lock);
+	return w;
+}
+
+static const struct classic_glue *find_plain(struct table_index *t, uint16_t trap_word)
+{
+	const struct word_index *w = word_index(t, trap_word);
 	size_t i;
 
-	for (i = 0; i < classic_glue_count; i++)
-		if (classic_glue_table[i].sel_loc == 0 && ((trap_word ^ classic_glue_table[i].word) & classic_glue_table[i].mask) == 0)
-			return &classic_glue_table[i];
+	if (w)
+		return w->plain >= 0 ? &t->table[w->plain] : NULL;
+	for (i = 0; i < *t->count; i++)
+		if (t->table[i].sel_loc == 0 && matches(&t->table[i], trap_word))
+			return &t->table[i];
 	return NULL;
+}
+
+const struct classic_glue *classic_glue_find(uint16_t trap_word)
+{
+	return find_plain(&index_main, trap_word);
 }
 
 const struct classic_glue *classic_glue_find_selector(const struct classic_glue_env *env, uint16_t trap_word, uint32_t d0, uint32_t args_at,
 	int table24)
 {
-	const struct classic_glue *t = table24 ? classic_glue_table24 : classic_glue_table;
-	size_t i, n = table24 ? classic_glue_count24 : classic_glue_count;
+	struct table_index *x = table24 ? &index_24 : &index_main;
+	const struct classic_glue *t = x->table;
+	const struct word_index *w = word_index(x, trap_word);
+	size_t i = w ? w->first : 0, n = w ? w->end : *x->count;
 
-	for (i = 0; i < n; i++) {
+	for (; i < n; i++) {
 		uint32_t sel;
 
-		if (t[i].sel_loc == 0 || ((trap_word ^ t[i].word) & t[i].mask) != 0)
+		if (t[i].sel_loc == 0 || !matches(&t[i], trap_word))
 			continue;
 		if (t[i].sel_loc <= 3)
 			sel = d0;
@@ -40,12 +110,7 @@ const struct classic_glue *classic_glue_find_selector(const struct classic_glue_
 
 const struct classic_glue *classic_glue_find24(uint16_t trap_word)
 {
-	size_t i;
-
-	for (i = 0; i < classic_glue_count24; i++)
-		if (classic_glue_table24[i].sel_loc == 0 && ((trap_word ^ classic_glue_table24[i].word) & classic_glue_table24[i].mask) == 0)
-			return &classic_glue_table24[i];
-	return NULL;
+	return find_plain(&index_24, trap_word);
 }
 
 void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_env *env, uint32_t d[8], uint32_t a[8], uint32_t args_at,
@@ -73,10 +138,14 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_PORT_RECT = 16, RECORD_GRAF_PORT = 108, RECORD_WINDOW_KIND = 108,
+	RECORD_DEF_PROC = 126, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
-/* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
-static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; uint8_t bits[14]; bool held; } *aliases;
+/* kind, def_proc and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
+/* made_def_proc is windowDefProc as the window was made (the handle of the definition of its window definition ID) */
+/* port is the GrafPort part of the storage as it was last copied (portBits is kept in bits) */
+static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, made_def_proc, ref_con; uint8_t bits[14]; bool held;
+	uint8_t port[RECORD_GRAF_PORT]; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -116,9 +185,39 @@ static void copy_record(struct alias *a)
 		memcpy((uint8_t *)a->storage + RECORD_PORT_BITS, held, sizeof held);
 	map_next_window(a);
 	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+	a->def_proc = classic_get32((const uint8_t *)a->storage + RECORD_DEF_PROC);
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 	if (!a->held)
 		memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
+	memcpy(a->port, a->storage, sizeof a->port);
+}
+
+/* The GrafPort at the start of the storage is the window's port (Inside Macintosh: Imaging With QuickDraw, "GrafPort"; Macintosh Toolbox
+   Essentials, "The Window Record"): a field of it that the program wrote since the last copy (thePort^.grafProcs, a pen location, a
+   region handle, the port rectangle) is written into Darling's window record, where QuickDraw reads it. portBits is not among them: a
+   BitMap stored there is SetPortBits (below). Returns whether the port rectangle changed, with the rectangle it was in old_rect. */
+static bool take_port_fields(struct alias *a, uint8_t old_rect[8])
+{
+	const uint8_t *now = a->storage;
+	uint8_t *window = a->window;
+	bool rect = false;
+	unsigned i;
+
+	memcpy(old_rect, a->port + RECORD_PORT_RECT, 8);
+	/* this runs at every trap for every window in the program's storage, and almost always nothing changed */
+	if (memcmp(now, a->port, RECORD_GRAF_PORT) == 0)
+		return false;
+	for (i = 0; i < RECORD_GRAF_PORT; i++) {
+		if (i >= RECORD_PORT_BITS && i < RECORD_PORT_BITS + sizeof a->bits)
+			continue;
+		if (now[i] != a->port[i]) {
+			window[i] = now[i];
+			if (i >= RECORD_PORT_RECT && i < RECORD_PORT_RECT + 8)
+				rect = true;
+		}
+	}
+	memcpy(a->port, now, sizeof a->port);
+	return rect;
 }
 
 void classic_alias_set_ops(const struct classic_alias_ops *ops)
@@ -160,7 +259,9 @@ void *classic_alias_add(void *storage, void *window)
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
 	aliases[classic_alias_count].held = false;
-	copy_record(&aliases[classic_alias_count++]);
+	copy_record(&aliases[classic_alias_count]);
+	aliases[classic_alias_count].made_def_proc = aliases[classic_alias_count].def_proc;
+	classic_alias_count++;
 	pthread_mutex_unlock(&alias_lock);
 	return storage;
 }
@@ -194,6 +295,32 @@ void *classic_alias_window(const void *storage)
 	return window;
 }
 
+/* The storage of a window is the window for every call that takes a pointer, and so is the portBits field in it: a program names the BitMap of
+   its window's port as w^.portBits (Inside Macintosh: Imaging With QuickDraw, "CopyBits": the destination of a copy into the current port is
+   its portBits), and Darling's QuickDraw knows the port by the portBits of Darling's window record. Without that a copy into the window was
+   one into a plain BitMap: not clipped to the port's regions, not through the port's bits procedure, not recorded into an open picture.
+   A BitMap that the program stored into the field and the window has not taken (held) is the program's own and stays as it is. */
+void *classic_alias_pointer(const void *host)
+{
+	void *found = NULL;
+	unsigned i;
+
+	pthread_mutex_lock(&alias_lock);
+	for (i = 0; i < classic_alias_count; i++) {
+		if (aliases[i].storage == host) {
+			found = aliases[i].window;
+			break;
+		}
+		if ((const uint8_t *)aliases[i].storage + RECORD_PORT_BITS == (const uint8_t *)host) {
+			if (!aliases[i].held)
+				found = (uint8_t *)aliases[i].window + RECORD_PORT_BITS;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&alias_lock);
+	return found;
+}
+
 void *classic_alias_storage(const void *window)
 {
 	void *storage;
@@ -216,20 +343,45 @@ void classic_alias_sync(void)
 
 void classic_alias_before(void)
 {
-	unsigned i;
+	/* the windows whose port rectangle the application wrote: told after the lock is released, as resizing a window can call back into the
+	   table (the window list observer names windows by their storage) */
+	struct { void *window; int16_t was[4], now[4]; } moved[FIRST_ALIASES];
+	unsigned i, nmoved = 0;
 
 	pthread_mutex_lock(&alias_lock);
 	for (i = 0; alias_ops && i < classic_alias_count; i++) {
 		struct alias *a = &aliases[i];
+		uint8_t old_rect[8];
 		uint16_t kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+		uint32_t def_proc = classic_get32((const uint8_t *)a->storage + RECORD_DEF_PROC);
 		uint32_t ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 
 		if (kind != a->kind)
 			alias_ops->set_window_kind(a->window, (int16_t)kind);
 		if (ref_con != a->ref_con)
 			alias_ops->set_ref_con(a->window, (int32_t)ref_con);
+		/* windowDefProc: Darling's window has no definition function of its own behind the field, so the application's handle
+		   is only stored, for the application to read back */
+		if (def_proc != a->def_proc) {
+			classic_put32((uint8_t *)a->window + RECORD_DEF_PROC, def_proc);
+			/* a definition of the application's own is not a document window of the system (MacWindows.c, classicOwnDefinition) */
+			if (alias_ops->set_own_definition)
+				alias_ops->set_own_definition(a->window, def_proc != a->made_def_proc);
+		}
 		a->kind = kind;
+		a->def_proc = def_proc;
 		a->ref_con = ref_con;
+		if (take_port_fields(a, old_rect) && alias_ops->port_rect_changed && nmoved < FIRST_ALIASES) {
+			const uint8_t *r = (const uint8_t *)a->storage + RECORD_PORT_RECT;
+			unsigned k;
+
+			moved[nmoved].window = a->window;
+			for (k = 0; k < 4; k++) {
+				moved[nmoved].was[k] = (int16_t)classic_get16(old_rect + 2 * k);
+				moved[nmoved].now[k] = (int16_t)classic_get16(r + 2 * k);
+			}
+			nmoved++;
+		}
 		/* portBits is where the window's port draws: a BitMap that the program stores there (a program that draws a glyph or a shape off screen
 		   does, with no call) is what SetPortBits makes, and the window's own BitMap stored back is the window's again (Inside Macintosh:
 		   Imaging With QuickDraw, GrafPort, SetPortBits) */
@@ -245,4 +397,6 @@ void classic_alias_before(void)
 		}
 	}
 	pthread_mutex_unlock(&alias_lock);
+	for (i = 0; i < nmoved; i++)
+		alias_ops->port_rect_changed(moved[i].window, moved[i].was, moved[i].now);
 }

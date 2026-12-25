@@ -19,5 +19,10 @@
 
 #import <WebKit/DOMHTMLElement.h>
 
+
 @interface DOMHTMLInputElement : DOMHTMLElement
+- (NSString *)value;
+- (void)setValue:(NSString *)value;
+- (BOOL)checked;
+- (void)setChecked:(BOOL)checked;
 @end
