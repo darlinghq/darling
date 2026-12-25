@@ -232,7 +232,7 @@ static void AUV2ApplyEvents(AudioUnit unit, const AURenderEvent *event, AUEventS
 }
 
 // Not forwarded to the unit: musicalContextBlock, transportStateBlock, contextName and a bus's shouldAllocateBuffer
-// are only stored.
+// and contextPresentationLatency are only stored.
 @implementation AUAudioUnitV2Bridge {
 	DarlingAUV2Context *_context;
 	AUAudioUnitBusArray *_inputs;
