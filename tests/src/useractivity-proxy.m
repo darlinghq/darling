@@ -1,10 +1,14 @@
 // Copyright (C) 2026 Darling Developers
 //
-// Guest regression test for UAUserActivityProxy in UserActivity.framework.
-// Note: forwarding assertions verify Darling stub behavior (returning nil
-// without throwing), not macOS contract. Not run natively on macOS.
+// Guest regression test for UAUserActivityProxy and
+// NSUserActivity(UAUserActivityMatching) in UserActivity.framework.
+// Forwarding assertions verify Darling stub behavior (returning nil without
+// throwing), not macOS contract; category assertions check the observed macOS 26
+// (arm64e) signature, YES return, and (nil, NSCocoaErrorDomain) callback.
+// Not run natively on macOS.
 #import <Foundation/Foundation.h>
 #import <UserActivity/UserActivity.h>
+#include <dispatch/dispatch.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -82,6 +86,50 @@ int main(void)
             clsThrew = 1;
         }
         expect_true(!clsThrew && clsRes == nil, "unknown 1-arg class selector forwards cleanly returning nil");
+
+        SEL proxiesSel = @selector(_currentUserActivityProxiesWithOptions:matching:completionHandler:);
+        expect_true([NSUserActivity respondsToSelector:proxiesSel],
+                    "NSUserActivity responds to _currentUserActivityProxiesWithOptions:matching:completionHandler:");
+
+        NSMethodSignature *proxiesSig = [NSUserActivity methodSignatureForSelector:proxiesSel];
+        expect_true(proxiesSig != nil && [proxiesSig numberOfArguments] == 5 &&
+                    [proxiesSig methodReturnType] != NULL &&
+                    strcmp([proxiesSig methodReturnType], @encode(BOOL)) == 0 &&
+                    [proxiesSig getArgumentTypeAtIndex:2] != NULL &&
+                    strcmp([proxiesSig getArgumentTypeAtIndex:2], "@") == 0 &&
+                    [proxiesSig getArgumentTypeAtIndex:3] != NULL &&
+                    strcmp([proxiesSig getArgumentTypeAtIndex:3], "@") == 0 &&
+                    [proxiesSig getArgumentTypeAtIndex:4] != NULL &&
+                    strcmp([proxiesSig getArgumentTypeAtIndex:4], "@?") == 0,
+                    "proxies category method has (@, @, @?) args and returns BOOL");
+
+        BOOL nilCbOk = [NSUserActivity _currentUserActivityProxiesWithOptions:nil
+                                                                     matching:nil
+                                                            completionHandler:nil];
+        expect_true(nilCbOk == YES, "proxies category returns YES with nil completionHandler");
+
+        __block int cbCalled = 0;
+        __block BOOL cbProxiesNil = NO;
+        __block BOOL cbErrMatches = NO;
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        expect_true(sem != NULL, "semaphore created");
+        if (sem != NULL) {
+            BOOL cbOk = [NSUserActivity _currentUserActivityProxiesWithOptions:nil
+                                                                      matching:nil
+                                                             completionHandler:^(NSArray *proxies, NSError *error) {
+                cbProxiesNil = (proxies == nil);
+                cbErrMatches = (error != nil &&
+                                [[error domain] isEqualToString:NSCocoaErrorDomain]);
+                cbCalled = 1;
+                dispatch_semaphore_signal(sem);
+            }];
+            long waitRc = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            if (waitRc == 0) {
+                dispatch_release(sem);
+            }
+            expect_true(cbOk == YES && waitRc == 0 && cbCalled == 1 && cbProxiesNil && cbErrMatches,
+                        "proxies category returns YES and delivers (nil, NSCocoaErrorDomain error)");
+        }
 
         [proxy release];
     }

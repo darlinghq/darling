@@ -19,6 +19,7 @@
 
 #import <UserActivity/UAUserActivityProxy.h>
 #import <darling-stub-forwarding.h>
+#include <dispatch/dispatch.h>
 
 // Stub class: forwards unknown selectors as nil/0/NO via darling-stub-forwarding.h.
 @implementation UAUserActivityProxy
@@ -41,6 +42,35 @@
 + (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end
+
+// QUIRK: returns YES and calls completionHandler with (nil, NSCocoaErrorDomain error)
+// when unavailable (black-box tier 2, macOS 26 arm64e; async/code unprobed). Test: UserActivity_test.
+@implementation NSUserActivity (UAUserActivityMatching)
+
++ (BOOL)_currentUserActivityProxiesWithOptions:(NSDictionary *)options
+                                      matching:(id)matching
+                             completionHandler:(void (^)(NSArray *proxies, NSError *error))completionHandler
+{
+    (void)options;
+    (void)matching;
+    if (completionHandler != nil) {
+        void (^handlerCopy)(NSArray *proxies, NSError *error) = [completionHandler copy];
+        if (handlerCopy != nil) {
+            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                @autoreleasepool {
+                    NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain
+                                                         code:NSFeatureUnsupportedError
+                                                     userInfo:nil];
+                    handlerCopy(nil, error);
+                }
+            });
+            [handlerCopy release];
+        }
+    }
+    return YES;
 }
 
 @end

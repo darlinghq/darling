@@ -27,4 +27,12 @@
 
 @end
 
+@interface NSUserActivity (UAUserActivityMatching)
+
++ (BOOL)_currentUserActivityProxiesWithOptions:(NSDictionary *)options
+                                      matching:(id)matching
+                             completionHandler:(void (^)(NSArray *proxies, NSError *error))completionHandler;
+
+@end
+
 #endif // _UAUSERACTIVITYPROXY_H_
