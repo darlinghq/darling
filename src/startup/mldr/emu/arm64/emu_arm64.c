@@ -198,6 +198,8 @@ static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t ad
 	return emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
 }
 
+static bool fast_svc(void* context, uint64_t address, uint32_t immediate, uint64_t x[9]);
+
 uintptr_t emu_arm64_setup_commpage(void)
 {
 	const uint8_t page_shift = 14; // Darwin ARM64 ABI uses 16 KiB guest pages.
@@ -373,7 +375,7 @@ static struct emu_arm64_thread* make_thread(bool tls)
 
 	// libsystem_kernel publishes the Darwin TSD base in the thread's slot; TPIDRRO_EL0 reads it from there.
 	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest,
-		thread->memory.tsd_slot};
+		thread->memory.tsd_slot, fast_svc};
 	thread->memory.cpu = create_cpu(process, &memory);
 	if (thread->memory.cpu) {
 		atomic_init(&thread->signals.captured, 0);
@@ -2274,7 +2276,9 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	}
 	case 113: { // clock_gettime (64-bit time)
 		struct timespec time;
-		long result = io_result(syscall(SYS_clock_gettime, (int)x[0], &time));
+		// The C library's clock_gettime reads the common clocks in the vDSO, without entering the kernel; it makes the
+		// system call for the others, with the same result.
+		long result = io_result(clock_gettime((clockid_t)x[0], &time));
 		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[1], &time, sizeof(time)))
 			return -EFAULT;
 		return result;
@@ -2320,7 +2324,10 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			{x[0], &time, x[0] ? sizeof(time) : 0},
 			{x[1], &zone, x[1] ? sizeof(zone) : 0},
 		};
-		long result = io_result(syscall(SYS_gettimeofday, x[0] ? &time : NULL, x[1] ? &zone : NULL));
+		// Without a time zone, the C library's gettimeofday reads the clock in the vDSO; the system call also reports
+		// the kernel's time zone.
+		long result = x[1] ? io_result(syscall(SYS_gettimeofday, x[0] ? &time : NULL, &zone))
+			: x[0] ? io_result(gettimeofday(&time, NULL)) : 0;
 		if (result == 0 && !emu_arm64_vm_write_outputs(&guest_vm, outputs, 2))
 			return -EFAULT;
 		return result;
@@ -2493,6 +2500,37 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return -ENOSYS;
 	}
 	}
+}
+
+// Linux system calls that only read their arguments and write their result (and output buffers), that cannot block,
+// and that touch neither signal state nor mappings: the CPU does them without leaving translated code, which saves
+// the round trip through run_guest (the time calls are what mach_absolute_time() and gettimeofday() come down to).
+// Every other call, and the SVC that returns from a callback into guest code, stops the CPU as usual.
+static bool fast_svc(void* context, uint64_t address, uint32_t immediate, uint64_t x[9])
+{
+	(void)context;
+	if (immediate != 0 || (elfcalls && address == (uintptr_t)&elfcalls->callback_return))
+		return false;
+	switch (x[8]) {
+	case 113: // clock_gettime
+	case 168: // getcpu
+	case 169: // gettimeofday
+	case 172: // getpid
+	case 173: // getppid
+	case 174: // getuid
+	case 175: // geteuid
+	case 176: // getgid
+	case 177: // getegid
+	case 178: // gettid
+		break;
+	default:
+		return false;
+	}
+	// These cases of linux_syscall read only x0-x8 of the state.
+	struct darling_emu_arm64_state state;
+	memcpy(state.x, x, 9 * sizeof(uint64_t));
+	x[0] = (uint64_t)linux_syscall(&state);
+	return true;
 }
 
 static void invalidate_code(void* context, uint64_t address, size_t size)
