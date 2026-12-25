@@ -22,7 +22,7 @@ public struct SCContentSharingPickerConfiguration {
 
     init(_ object: __SCContentSharingPickerConfiguration) {
         allowedPickerModes = object.allowedPickerModes
-        excludedWindowIDs = (object.excludedWindowIDs ?? []).map { $0.intValue }
+        excludedWindowIDs = (object.excludedWindowIDs ?? []).map { Int($0.intValue) }
         excludedBundleIDs = object.excludedBundleIDs ?? []
         allowsChangingSelectedContent = object.allowsChangingSelectedContent
     }
