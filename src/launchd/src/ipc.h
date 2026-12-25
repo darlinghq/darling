@@ -33,8 +33,8 @@ struct conncb {
 	launch_t conn;
 	job_t j;
 #ifdef DARLING
-	/* A connection of a user other than root, which may only see and change
-	 * the jobs that run as that user (see ipc_readmsg_user). */
+	/* A connection of a user other than root, whose requests are served as
+	 * ipc_readmsg_user says. */
 	bool user_scoped;
 	uid_t user;
 #endif

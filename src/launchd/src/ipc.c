@@ -217,8 +217,8 @@ ipc_listen_callback(void *obj __attribute__((unused)), struct kevent *kev)
 		}
 
 #ifdef DARLING
-		/* The users' sessions are hosted here (see job_runs_as_user), so a
-		 * user's requests come here, but they only reach the user's own jobs. */
+		/* The users' sessions are hosted here, so a user's requests come
+		 * here; ipc_readmsg_user says how they differ from root's. */
 		if (euid != geteuid()) {
 			struct conncb *c = ipc_open(cfd, NULL);
 			c->user_scoped = true;
@@ -387,64 +387,40 @@ ipc_submit_for_user(launch_data_t data, uid_t user)
 	return resp;
 }
 
-/* The requests of a user other than root: as with the user's own launchd on
- * macOS, the user sees and changes the jobs that run as the user, and submits
- * jobs that run as the user. A job of another user or of root is not there
- * for the user (ESRCH); the other requests act on launchd itself and are
- * refused (EPERM).
+/* The requests of a user other than root that differ from root's: the user
+ * submits jobs as job_import_for_user describes, and the list of jobs holds
+ * the user's own jobs, as the user's own launchd lists them on macOS. The
+ * requests that change launchd itself (shutdown, the user environment,
+ * resource limits) are refused. Returns NULL for a request that is served as
+ * root's is: reading, starting, stopping and removing any job, which an
+ * authorized user may do on macOS and Darling enforces no authorization.
  */
 static launch_data_t
 ipc_readmsg_user(launch_data_t data, const char *cmd, uid_t user)
 {
-	job_t j;
-
 	if (data == NULL) {
 		if (!strcmp(cmd, LAUNCH_KEY_GETJOBS)) {
 			launch_data_t resp = job_export_user_all(user);
-			if (resp) {
-				ipc_revoke_fds(resp);
+			if (resp == NULL) {
+				return launch_data_new_errno(ENOMEM);
 			}
+			ipc_revoke_fds(resp);
 			return resp;
 		}
-		return launch_data_new_errno(EPERM);
+		if (!strcmp(cmd, LAUNCH_KEY_SHUTDOWN)) {
+			return launch_data_new_errno(EPERM);
+		}
+		return NULL;
 	}
 
 	if (!strcmp(cmd, LAUNCH_KEY_SUBMITJOB)) {
 		return ipc_submit_for_user(data, user);
 	}
-
-	bool by_label = !strcmp(cmd, LAUNCH_KEY_GETJOB) || !strcmp(cmd, LAUNCH_KEY_STARTJOB) ||
-		!strcmp(cmd, LAUNCH_KEY_STOPJOB) || !strcmp(cmd, LAUNCH_KEY_REMOVEJOB);
-	if (!by_label) {
+	if (!strcmp(cmd, LAUNCH_KEY_SETUSERENVIRONMENT) || !strcmp(cmd, LAUNCH_KEY_UNSETUSERENVIRONMENT) ||
+			!strcmp(cmd, LAUNCH_KEY_SETRESOURCELIMITS)) {
 		return launch_data_new_errno(EPERM);
 	}
-	if (launch_data_get_type(data) != LAUNCH_DATA_STRING) {
-		return launch_data_new_errno(EINVAL);
-	}
-	if ((j = job_find(NULL, launch_data_get_string(data))) == NULL) {
-		return launch_data_new_errno(errno);
-	}
-	if (!job_runs_as_user(j, user)) {
-		// on macOS the jobs of root and of other users are not in the
-		// user's launchd at all
-		return launch_data_new_errno(ESRCH);
-	}
-
-	if (!strcmp(cmd, LAUNCH_KEY_GETJOB)) {
-		launch_data_t resp = job_export(j);
-		if (resp) {
-			ipc_revoke_fds(resp);
-		}
-		return resp;
-	} else if (!strcmp(cmd, LAUNCH_KEY_STARTJOB)) {
-		errno = 0;
-		return launch_data_new_errno(job_dispatch(j, true) ? 0 : errno);
-	} else if (!strcmp(cmd, LAUNCH_KEY_STOPJOB)) {
-		job_stop(j);
-		return launch_data_new_errno(0);
-	}
-	job_remove(j);
-	return launch_data_new_errno(0);
+	return NULL;
 }
 #endif
 
@@ -473,8 +449,8 @@ ipc_readmsg2(launch_data_t data, const char *cmd, void *context)
 		resp = job_export(rmc->c->j);
 		job_checkin(rmc->c->j);
 #ifdef DARLING
-	} else if (rmc->c->user_scoped) {
-		resp = ipc_readmsg_user(data, cmd, rmc->c->user);
+	} else if (rmc->c->user_scoped && (resp = ipc_readmsg_user(data, cmd, rmc->c->user)) != NULL) {
+		// served for the user
 #endif
 	} else if (allow_privileged_ops) {
 #if TARGET_OS_EMBEDDED
