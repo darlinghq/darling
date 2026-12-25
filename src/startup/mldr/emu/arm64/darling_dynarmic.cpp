@@ -6,16 +6,28 @@
 #include "emu_arm64_backend.h"
 
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <ctime>
 #include <mutex>
 #include <memory>
 #include <new>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <dirent.h>
+#include <elf.h>
+#include <fcntl.h>
+#include <link.h>
 #include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 #include <dynarmic/interface/A64/a64.h>
@@ -43,6 +55,146 @@ constexpr size_t minimum_cache = 8 * 1024 * 1024;
 size_t low_water_for(size_t cache_size)
 {
 	return std::max<size_t>(cache_size / 8, 2 * 1024 * 1024);
+}
+
+// Persistent translation cache (darling_emu_arm64_cache_open).
+// The files of a cache directory may take this much; beyond it the least recently used ones are removed.
+constexpr uint64_t cache_directory_limit = uint64_t{1} << 30;
+// A file is written again only when at least this many blocks that could be saved were translated since it was read
+// or last written.
+constexpr uint64_t save_threshold = 64;
+// While the program runs, it saves its cache at these times too: many programs never exit by themselves.
+constexpr int64_t first_save_delay = int64_t{20} * 1000000000;
+constexpr int64_t save_interval = int64_t{60} * 1000000000;
+constexpr char cache_magic[8] = {'D', 'A', 'R', 'L', 'J', 'C', '0', '1'};
+constexpr char cache_suffix[] = ".jit";
+
+static_assert(sizeof(darling_emu_arm64_image) == 80, "darling_emu_arm64_image has no padding (it is compared bytewise)");
+
+struct cache_file_header {
+	char magic[8];
+	uint32_t abi_version;
+	uint32_t image_count;
+	uint64_t build_id;
+	uint64_t config_hash;
+	darling_emu_arm64_image main;
+	// image_count darling_emu_arm64_image records follow, then the translations (A64::Jit::SaveImageCache).
+};
+
+// FNV-1a: names and keys, over a few hundred bytes.
+uint64_t hash_bytes(const void* data, size_t size, uint64_t hash = 0xcbf29ce484222325ull)
+{
+	for (size_t i = 0; i < size; ++i)
+		hash = (hash ^ static_cast<const uint8_t*>(data)[i]) * 0x100000001b3ull;
+	return hash;
+}
+
+template<typename T>
+void hash_value(uint64_t& hash, const T& value)
+{
+	hash = hash_bytes(&value, sizeof(value), hash);
+}
+
+int64_t monotonic_now()
+{
+	timespec ts{};
+	clock_gettime(CLOCK_MONOTONIC_COARSE, &ts);
+	return int64_t{ts.tv_sec} * 1000000000 + ts.tv_nsec;
+}
+
+bool same_image(const darling_emu_arm64_image& a, const darling_emu_arm64_image& b)
+{
+	return std::memcmp(&a, &b, sizeof(a)) == 0;
+}
+
+// The GNU build ID of this library: translated code depends on the translator and the backend, so a cache file is
+// only read by the build that wrote it.
+int find_build_id(dl_phdr_info* info, size_t, void* data)
+{
+	auto* id = static_cast<uint64_t*>(data);
+	const auto self = reinterpret_cast<ElfW(Addr)>(&darling_emu_arm64_abi_version);
+	bool contains = false;
+	for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
+		const auto& ph = info->dlpi_phdr[i];
+		if (ph.p_type == PT_LOAD && self >= info->dlpi_addr + ph.p_vaddr && self < info->dlpi_addr + ph.p_vaddr + ph.p_memsz)
+			contains = true;
+	}
+	if (!contains)
+		return 0;
+	for (ElfW(Half) i = 0; i < info->dlpi_phnum; ++i) {
+		const auto& ph = info->dlpi_phdr[i];
+		if (ph.p_type != PT_NOTE)
+			continue;
+		auto* p = reinterpret_cast<const uint8_t*>(info->dlpi_addr + ph.p_vaddr);
+		const auto* end = p + ph.p_memsz;
+		while (p + sizeof(ElfW(Nhdr)) <= end) {
+			ElfW(Nhdr) note;
+			std::memcpy(&note, p, sizeof(note));
+			const uint8_t* name = p + sizeof(note);
+			const uint8_t* desc = name + ((note.n_namesz + 3) & ~3u);
+			if (desc + note.n_descsz > end)
+				break;
+			if (note.n_type == NT_GNU_BUILD_ID && note.n_namesz == 4 && std::memcmp(name, "GNU", 4) == 0 && note.n_descsz) {
+				*id = hash_bytes(desc, note.n_descsz) | 1;
+				return 1;
+			}
+			p = desc + ((note.n_descsz + 3) & ~3u);
+		}
+	}
+	return 1;
+}
+
+uint64_t backend_build_id()
+{
+	static const uint64_t id = [] {
+		uint64_t found = 0;
+		dl_iterate_phdr(find_build_id, &found);
+		return found;
+	}();
+	return id;
+}
+
+// Removes the least recently used cache files (and temporary files left by processes that died while saving) until
+// the directory's files fit in cache_directory_limit. keep is the file just written.
+void trim_cache_directory(const std::string& directory, const std::string& keep)
+{
+	DIR* dir = opendir(directory.c_str());
+	if (!dir)
+		return;
+	struct entry {
+		std::string name;
+		int64_t mtime;
+		uint64_t size;
+	};
+	std::vector<entry> files;
+	uint64_t total = 0;
+	const int64_t now = time(nullptr);
+	while (dirent* d = readdir(dir)) {
+		const std::string name = d->d_name;
+		struct stat st;
+		if (name == "." || name == ".." || fstatat(dirfd(dir), d->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 ||
+			!S_ISREG(st.st_mode) || st.st_uid != geteuid())
+			continue;
+		if (name[0] == '.') {
+			if (st.st_mtime < now - 3600)
+				unlinkat(dirfd(dir), d->d_name, 0);
+			continue;
+		}
+		if (name.size() <= sizeof(cache_suffix) - 1 || name.compare(name.size() - (sizeof(cache_suffix) - 1),
+				std::string::npos, cache_suffix) != 0)
+			continue;
+		total += static_cast<uint64_t>(st.st_size);
+		if (name != keep)
+			files.push_back({name, st.st_mtime, static_cast<uint64_t>(st.st_size)});
+	}
+	std::sort(files.begin(), files.end(), [](const entry& a, const entry& b) { return a.mtime < b.mtime; });
+	for (const auto& f : files) {
+		if (total <= cache_directory_limit)
+			break;
+		if (unlinkat(dirfd(dir), f.name.c_str(), 0) == 0)
+			total -= f.size;
+	}
+	closedir(dir);
 }
 
 } // namespace
@@ -135,6 +287,51 @@ private:
 
 void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t size, bool everything);
 
+// The images whose translations go to the cache file (one per program: its main image is the file's key).
+struct persistent_cache {
+	struct record {
+		darling_emu_arm64_image image;
+		// From the file, and not mapped in this process yet: its translations are loaded but not in use.
+		bool pending;
+	};
+
+	std::string directory;
+	std::string name;
+	darling_emu_arm64_image main{};
+	uint64_t build_id = 0;
+	uint64_t config_hash = 0;
+
+	// Sorted by address, without overlaps.
+	std::vector<record> images;
+	std::mutex mutex;
+
+	// One save at a time; the translations counted when the file was last read or written.
+	std::mutex save_mutex;
+	uint64_t saved_growth = 0;
+	std::atomic<int64_t> next_save{0};
+	// The translation cache was emptied (it filled up): a file written now would have fewer translations than the
+	// one it replaces.
+	std::atomic<bool> reset{false};
+
+	std::atomic<uint64_t> loaded{0};
+	std::atomic<uint64_t> activated{0};
+	std::atomic<uint64_t> saved{0};
+
+	// The records overlapping [address, address + size).
+	std::pair<std::vector<record>::iterator, std::vector<record>::iterator> overlapping(uint64_t address, uint64_t size)
+	{
+		auto first = std::lower_bound(images.begin(), images.end(), address, [](const record& r, uint64_t a) {
+			return r.image.address + r.image.size <= a;
+		});
+		auto last = first;
+		while (last != images.end() && last->image.address < address + size)
+			++last;
+		return {first, last};
+	}
+};
+
+void save_cache(darling_emu_arm64_process& process);
+
 } // namespace
 
 struct darling_emu_arm64_process {
@@ -153,6 +350,8 @@ struct darling_emu_arm64_process {
 	// No CPU may start running while either is set: a fork is being prepared, or the shared cache is being emptied.
 	bool paused = false;
 	bool resetting = false;
+	// The persistent translation cache, once opened (shared translations only).
+	std::unique_ptr<persistent_cache> cache;
 
 	darling_emu_arm64_process(size_t limit, uint32_t flags, size_t code_cache_size);
 
@@ -311,6 +510,16 @@ void Callbacks::InstructionCacheOperationRaised(A64::InstructionCacheOperation o
 
 void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t size, bool everything)
 {
+	if (process.cache) {
+		// Code in the range may change: its translations are not saved any more. An image whose translations come
+		// from the file and are not in use yet keeps them: only a mapping of the same file activates them, and
+		// that brings back the code they were made from (dyld reserves an image's range before it maps the file).
+		auto& cache = *process.cache;
+		std::lock_guard lock(cache.mutex);
+		const auto [first, last] = everything ? std::pair{cache.images.begin(), cache.images.end()}
+			: cache.overlapping(address, size);
+		cache.images.erase(std::remove_if(first, last, [](const auto& r) { return !r.pending; }), last);
+	}
 	if (process.code) {
 		// The blocks are unlinked at once. A CPU inside one finishes it; the code stays until the cache is reset,
 		// which waits until no CPU runs.
@@ -357,6 +566,8 @@ void reset_shared_code(darling_emu_arm64& self)
 		while (process.running)
 			pthread_cond_wait(&process.run_changed, &process.run_mutex);
 		A64::Jit::ResetCode(*process.code);
+		if (process.cache)
+			process.cache->reset = true;
 		process.resetting = false;
 		pthread_cond_broadcast(&process.run_changed);
 	}
@@ -395,6 +606,10 @@ A64::UserConfig darling_emu_arm64_process::config() const
 		config.code_cache_low_halt = code_low_halt;
 	}
 	config.cntfrq_el0 = counter_frequency;
+	// Blocks that end in a supervisor call reach CallSVC through the callbacks object's vtable instead of a direct call
+	// into this library, so they can be saved in the persistent cache too (the object's address is relocated on load).
+	config.persist_svc_lo = 0;
+	config.persist_svc_hi = UINT64_MAX;
 	config.check_halt_on_memory_access = true;
 	config.enable_cycle_counting = false;
 	// Returns and other indirect branches continue in translated code through the return stack buffer and the fast
@@ -536,6 +751,10 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 		survivor->jit.ClearHalt(interrupt_halt);
 		// Host threads waiting on these locks/condition no longer exist.
 		new (&process.mutex) std::mutex;
+		if (process.cache) {
+			new (&process.cache->mutex) std::mutex;
+			new (&process.cache->save_mutex) std::mutex;
+		}
 		process.run_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 		process.run_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 		return;
@@ -596,6 +815,14 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 	vectors = jit.GetVectors();
 	for (size_t i = 0; i < 32; ++i)
 		std::copy(vectors[i].begin(), vectors[i].end(), state->v[i]);
+	// Saved while this CPU still counts as running, so a fork or a reset of the cache waits for the save to finish.
+	if (process.cache) {
+		auto& next = process.cache->next_save;
+		int64_t due = next.load(std::memory_order_relaxed);
+		const int64_t now = monotonic_now();
+		if (now >= due && next.compare_exchange_strong(due, now + save_interval))
+			save_cache(process);
+	}
 	pthread_mutex_lock(&process.run_mutex);
 	cpu->running = false;
 	if (--process.running == 0 && (process.paused || process.resetting))
@@ -609,4 +836,243 @@ void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t a
 {
 	if (size)
 		invalidate_all(*process, address, size, false);
+}
+
+namespace {
+
+uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
+{
+	uint64_t hash = hash_bytes(&flags, sizeof(flags));
+	hash_value(hash, static_cast<uint32_t>(config.optimizations));
+	hash_value(hash, config.unsafe_optimizations);
+	hash_value(hash, config.hook_data_cache_operations);
+	hash_value(hash, config.hook_isb);
+	hash_value(hash, config.hook_hint_instructions);
+	hash_value(hash, config.cntfrq_el0);
+	hash_value(hash, config.ctr_el0);
+	hash_value(hash, config.dczid_el0);
+	hash_value(hash, config.fastmem_pointer.value_or(UINTPTR_MAX));
+	hash_value(hash, config.fastmem_address_space_bits);
+	hash_value(hash, config.silently_mirror_fastmem);
+	hash_value(hash, config.fastmem_unchecked);
+	hash_value(hash, config.recompile_on_fastmem_failure);
+	hash_value(hash, config.fastmem_exclusive_access);
+	hash_value(hash, config.recompile_on_exclusive_fastmem_failure);
+	hash_value(hash, config.fastmem_atomics);
+	hash_value(hash, config.recompile_on_atomic_fastmem_failure);
+	hash_value(hash, config.define_unpredictable_behaviour);
+	hash_value(hash, config.wall_clock_cntpct);
+	hash_value(hash, config.check_halt_on_memory_access);
+	hash_value(hash, config.check_halt_on_indirect_branch);
+	hash_value(hash, config.enable_cycle_counting);
+	hash_value(hash, config.shared_translations);
+	hash_value(hash, config.persist_svc_lo);
+	hash_value(hash, config.persist_svc_hi);
+	return hash;
+}
+
+std::string cache_path(const persistent_cache& cache)
+{
+	return cache.directory + "/" + cache.name;
+}
+
+// The key the translations are saved under: the header and the image list.
+void cache_key(const cache_file_header& header, const std::vector<darling_emu_arm64_image>& images, uint8_t key[16])
+{
+	uint64_t first = hash_bytes(&header, sizeof(header));
+	uint64_t second = hash_bytes(&header, sizeof(header), 0x84222325cbf29ce4ull);
+	first = hash_bytes(images.data(), images.size() * sizeof(images[0]), first);
+	second = hash_bytes(images.data(), images.size() * sizeof(images[0]), second);
+	std::memcpy(key, &first, 8);
+	std::memcpy(key + 8, &second, 8);
+}
+
+void save_cache(darling_emu_arm64_process& process)
+{
+	auto& cache = *process.cache;
+	std::unique_lock save_lock(cache.save_mutex, std::try_to_lock);
+	if (!save_lock)
+		return; // another thread is saving
+	const uint64_t growth = A64::Jit::ImageCacheGrowth(*process.code);
+	if (cache.reset || growth < cache.saved_growth + save_threshold)
+		return;
+
+	std::vector<darling_emu_arm64_image> images;
+	std::vector<std::pair<uint64_t, uint64_t>> ranges;
+	{
+		std::lock_guard lock(cache.mutex);
+		for (const auto& r : cache.images) {
+			images.push_back(r.image);
+			ranges.emplace_back(r.image.address, r.image.address + r.image.size);
+		}
+	}
+	if (images.empty())
+		return;
+	cache_file_header header{};
+	std::memcpy(header.magic, cache_magic, sizeof(header.magic));
+	header.abi_version = DARLING_EMU_ARM64_ABI_VERSION;
+	header.image_count = static_cast<uint32_t>(images.size());
+	header.build_id = cache.build_id;
+	header.config_hash = cache.config_hash;
+	header.main = cache.main;
+	uint8_t key[16];
+	cache_key(header, images, key);
+
+	// Written under a temporary name and renamed: a process reading the file sees a complete one, the old or the new.
+	static std::atomic<unsigned> serial{0};
+	const std::string path = cache_path(cache);
+	const std::string temporary = cache.directory + "/." + cache.name + "." + std::to_string(getpid()) + "." +
+		std::to_string(serial++);
+	const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return;
+	FILE* file = fdopen(fd, "wb");
+	if (!file) {
+		close(fd);
+		unlink(temporary.c_str());
+		return;
+	}
+	bool ok = std::fwrite(&header, sizeof(header), 1, file) == 1 &&
+		std::fwrite(images.data(), sizeof(images[0]), images.size(), file) == images.size();
+	const size_t written = ok ? A64::Jit::SaveImageCache(*process.code, file, key, header.build_id, ranges) : 0;
+	ok = written != 0 && std::fflush(file) == 0;
+	ok = std::fclose(file) == 0 && ok;
+	if (!ok || rename(temporary.c_str(), path.c_str()) != 0) {
+		unlink(temporary.c_str());
+		return;
+	}
+	cache.saved_growth = growth;
+	cache.saved = written + sizeof(header) + images.size() * sizeof(images[0]);
+	trim_cache_directory(cache.directory, cache.name);
+}
+
+} // namespace
+
+long darling_emu_arm64_cache_open(darling_emu_arm64_process* process, const char* directory,
+	const darling_emu_arm64_image* main_image)
+{
+	if (!process || !directory || !main_image || !process->code || process->cache || !backend_build_id())
+		return -1;
+	auto cache = std::make_unique<persistent_cache>();
+	cache->directory = directory;
+	cache->main = *main_image;
+	cache->build_id = backend_build_id();
+	cache->config_hash = config_hash(process->config(), process->flags);
+	char name[32];
+	std::snprintf(name, sizeof(name), "%016llx", static_cast<unsigned long long>(hash_bytes(main_image, sizeof(*main_image))));
+	cache->name = std::string(name) + cache_suffix;
+
+	long loaded = 0;
+	const int fd = open(cache_path(*cache).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	struct stat st;
+	// The file is code every process of the program runs: only one that only this user can have written.
+	if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() && !(st.st_mode & 022) &&
+		static_cast<uint64_t>(st.st_size) >= sizeof(cache_file_header) &&
+		static_cast<uint64_t>(st.st_size) <= process->code_cache_size + (uint64_t{64} << 20)) {
+		// Mapped, not read: a file is only ever replaced (renamed over) or removed, never changed in place.
+		const size_t size = static_cast<size_t>(st.st_size);
+		void* const mapping = mmap(nullptr, size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0);
+		const std::span<const uint8_t> data(static_cast<const uint8_t*>(mapping == MAP_FAILED ? nullptr : mapping),
+			mapping == MAP_FAILED ? 0 : size);
+		cache_file_header header;
+		if (!data.empty()) {
+			std::memcpy(&header, data.data(), sizeof(header));
+			const uint64_t images_end = sizeof(header) + uint64_t{header.image_count} * sizeof(darling_emu_arm64_image);
+			if (std::memcmp(header.magic, cache_magic, sizeof(header.magic)) == 0 &&
+				header.abi_version == DARLING_EMU_ARM64_ABI_VERSION && header.build_id == cache->build_id &&
+				header.config_hash == cache->config_hash && same_image(header.main, cache->main) &&
+				images_end <= data.size()) {
+				std::vector<darling_emu_arm64_image> images(header.image_count);
+				std::memcpy(images.data(), data.data() + sizeof(header), images.size() * sizeof(images[0]));
+				uint8_t key[16];
+				cache_key(header, images, key);
+				const size_t blocks = A64::Jit::LoadImageCache(*process->code, data.data() + images_end,
+					data.size() - images_end, key, header.build_id);
+				if (blocks) {
+					for (const auto& image : images)
+						cache->images.push_back({image, true});
+					std::sort(cache->images.begin(), cache->images.end(), [](const auto& a, const auto& b) {
+						return a.image.address < b.image.address;
+					});
+					// Images the file lists twice or overlapping are a damaged file: none of them is used.
+					for (size_t i = 1; i < cache->images.size(); ++i) {
+						const auto& a = cache->images[i - 1].image;
+						if (a.address + a.size > cache->images[i].image.address)
+							cache->images.clear();
+					}
+					loaded = static_cast<long>(blocks);
+					cache->loaded = blocks;
+					// Its age decides when it is removed (trim_cache_directory).
+					futimens(fd, nullptr);
+				}
+			}
+			munmap(mapping, size);
+		}
+	}
+	if (fd >= 0)
+		close(fd);
+	cache->next_save = monotonic_now() + first_save_delay;
+	process->cache = std::move(cache);
+	return loaded;
+}
+
+void darling_emu_arm64_map_image(darling_emu_arm64_process* process, const darling_emu_arm64_image* image)
+{
+	if (!process || !image || !image->size)
+		return;
+	if (!process->cache) {
+		invalidate_all(*process, image->address, image->size, false);
+		return;
+	}
+	auto& cache = *process->cache;
+	std::unique_lock lock(cache.mutex);
+	const auto [first, last] = cache.overlapping(image->address, image->size);
+	if (last - first == 1 && same_image(first->image, *image)) {
+		// The code the file's translations were made from, or the same mapping again.
+		if (first->pending) {
+			first->pending = false;
+			cache.activated += A64::Jit::ActivateCachedRange(*process->code, image->address, image->address + image->size);
+		}
+		return;
+	}
+	// Other code takes the place of these images: the file's translations of them are dropped.
+	for (auto it = first; it != last; ++it) {
+		if (it->pending)
+			A64::Jit::DiscardCachedRange(*process->code, it->image.address, it->image.address + it->image.size);
+	}
+	cache.images.erase(first, last);
+	static const uint8_t no_uuid[16] = {};
+	if (std::memcmp(image->uuid, no_uuid, sizeof(no_uuid)) != 0) {
+		// The same part of the same file elsewhere (it moved since the file was saved): what was translated
+		// there is not used any more.
+		cache.images.erase(std::remove_if(cache.images.begin(), cache.images.end(), [&](const auto& r) {
+			if (!r.pending || std::memcmp(r.image.uuid, image->uuid, sizeof(image->uuid)) != 0 ||
+				r.image.inode != image->inode || r.image.file_offset != image->file_offset)
+				return false;
+			A64::Jit::DiscardCachedRange(*process->code, r.image.address, r.image.address + r.image.size);
+			return true;
+		}), cache.images.end());
+		const auto position = std::lower_bound(cache.images.begin(), cache.images.end(), image->address,
+			[](const auto& r, uint64_t address) { return r.image.address < address; });
+		cache.images.insert(position, {*image, false});
+	}
+	A64::Jit::DiscardCachedRange(*process->code, image->address, image->address + image->size);
+	A64::Jit::InvalidateCacheRange(*process->code, image->address, image->size);
+}
+
+void darling_emu_arm64_cache_save(darling_emu_arm64_process* process)
+{
+	if (process && process->cache)
+		save_cache(*process);
+}
+
+void darling_emu_arm64_cache_get_stats(darling_emu_arm64_process* process, darling_emu_arm64_cache_stats* stats)
+{
+	*stats = {};
+	if (!process || !process->cache)
+		return;
+	stats->loaded = process->cache->loaded;
+	stats->activated = process->cache->activated;
+	stats->translated = A64::Jit::ImageCacheGrowth(*process->code);
+	stats->saved = process->cache->saved;
 }
