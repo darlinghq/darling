@@ -36,11 +36,12 @@ add_framework(UserNotificationsSettings
 )
 target_include_directories(UserNotificationsSettings PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-# Guest regression test, run by ctest in a prefix: ctest -R UserNotificationsSettings
-if(ENABLE_TESTS)
+# Guest regression test (64-bit only), run by ctest in a prefix: ctest -R UserNotificationsSettings
+if(ENABLE_TESTS AND DARLING_ARCHS_64BIT)
 	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 		"Command list used to execute Darwin regression programs")
-	add_darling_executable(UserNotificationsSettings_test "${CMAKE_SOURCE_DIR}/tests/src/usernotificationssettings.m")
+	add_darling_executable(UserNotificationsSettings_test ARCHS ${DARLING_ARCHS_64BIT}
+		SOURCES "${CMAKE_SOURCE_DIR}/tests/src/usernotificationssettings.m")
 	target_include_directories(UserNotificationsSettings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 	target_link_libraries(UserNotificationsSettings_test system objc Foundation UserNotificationsSettings)
 	add_test(NAME UserNotificationsSettings COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:UserNotificationsSettings_test>)

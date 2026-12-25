@@ -94,13 +94,11 @@ static int check_ivars(void *h, const void *fw_base, Class cls, const char *cn,
 			continue;
 		}
 		ptrdiff_t off = ivar_getOffset(iv);
-#if __OBJC2__
 		if (*(const int32_t *)p != (int32_t)off) {
 			printf("FAIL ivar %s offset mismatch (%d != %td)\n",
 			       sym, *(const int32_t *)p, off);
 			++f;
 		}
-#endif
 		if (off < 8 || (size_t)off >= inst_size || (off % 8) != 0) {
 			printf("FAIL ivar %s bounds/align (%td)\n", sym, off);
 			++f;
@@ -129,7 +127,7 @@ static int sig_eq(NSMethodSignature *a, NSMethodSignature *b)
 }
 
 static int check_cls(void *h, const void *fw_base, Class cls, NSString *name,
-		     Class exp_super, size_t exp_size, int exact_size,
+		     Class exp_super, size_t exp_size,
 		     const char *const *ivars, size_t ivar_count)
 {
 	int f = 0;
@@ -146,20 +144,14 @@ static int check_cls(void *h, const void *fw_base, Class cls, NSString *name,
 		printf("FAIL class %s lookup/dladdr/super\n", cn);
 		return 1;
 	}
+	/* exp_size == 0 means same instanceSize as superclass (unexported private ivars omitted). */
+	size_t wanted_size = exp_size ? exp_size : class_getInstanceSize(exp_super);
 	size_t actual_size = class_getInstanceSize(cls);
-	if (exact_size) {
-		if (actual_size != exp_size) {
-			printf("FAIL class %s instanceSize=%zu exp=%zu\n", cn, actual_size, exp_size);
-			++f;
-		}
-	} else {
-		size_t super_size = class_getInstanceSize(exp_super);
-		if (actual_size < super_size) {
-			printf("FAIL class %s instanceSize=%zu < super=%zu\n", cn, actual_size, super_size);
-			++f;
-		}
+	if (actual_size != wanted_size) {
+		printf("FAIL class %s instanceSize=%zu exp=%zu\n", cn, actual_size, wanted_size);
+		++f;
 	}
-	f += check_ivars(h, fw_base, cls, cn, ivars, ivar_count, exp_size);
+	f += check_ivars(h, fw_base, cls, cn, ivars, ivar_count, wanted_size);
 
 	id base = [[NSObject alloc] init];
 	id inst = [[cls alloc] init];
@@ -287,29 +279,29 @@ int main(void)
 		Class sysset = [UNNotificationSystemSettings class];
 
 		f += check_cls(h, fw.dli_fbase, [UNMutableNotificationSystemSettings class],
-			       @"UNMutableNotificationSystemSettings", sysset, 104, 1, NULL, 0);
+			       @"UNMutableNotificationSystemSettings", sysset, 104, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, mute,
-			       @"UNNotificationMuteAssertion", nsobj, 8, 1, NULL, 0);
+			       @"UNNotificationMuteAssertion", nsobj, 8, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationSettingsCenter class],
-			       @"UNNotificationSettingsCenter", nsobj, 32, 0, NULL, 0);
+			       @"UNNotificationSettingsCenter", nsobj, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationSource class],
-			       @"UNNotificationSource", nsobj, 56, 0, NULL, 0);
+			       @"UNNotificationSource", nsobj, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationSourceMuteAssertion class],
-			       @"UNNotificationSourceMuteAssertion", mute, 16, 0, NULL, 0);
+			       @"UNNotificationSourceMuteAssertion", mute, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationSourceSettings class],
-			       @"UNNotificationSourceSettings", nsobj, 40, 0, NULL, 0);
+			       @"UNNotificationSourceSettings", nsobj, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, sysset,
-			       @"UNNotificationSystemSettings", nsobj, 104, 1, sysset_ivars, 12);
+			       @"UNNotificationSystemSettings", nsobj, 104, sysset_ivars, 12);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationThreadsMuteAssertion class],
-			       @"UNNotificationThreadsMuteAssertion", mute, 16, 0, NULL, 0);
+			       @"UNNotificationThreadsMuteAssertion", mute, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNNotificationTopicSettings class],
-			       @"UNNotificationTopicSettings", nsobj, 32, 0, NULL, 0);
+			       @"UNNotificationTopicSettings", nsobj, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNSystemPreferencesServiceConnection class],
-			       @"UNSystemPreferencesServiceConnection", nsobj, 24, 0, NULL, 0);
+			       @"UNSystemPreferencesServiceConnection", nsobj, 0, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNUserNotificationSettingsService class],
-			       @"UNUserNotificationSettingsService", nsobj, 8, 1, NULL, 0);
+			       @"UNUserNotificationSettingsService", nsobj, 8, NULL, 0);
 		f += check_cls(h, fw.dli_fbase, [UNUserNotificationSettingsServiceConnection class],
-			       @"UNUserNotificationSettingsServiceConnection", nsobj, 40, 0, NULL, 0);
+			       @"UNUserNotificationSettingsServiceConnection", nsobj, 0, NULL, 0);
 
 		dlclose(h);
 		if (f != 0) {
