@@ -19,6 +19,7 @@
 /* Loading from bundles, resizable, animated and variant images, thumbnails
  * and the image reader.  Decoding and encoding are ImageIO's. */
 #import "UIImageExtrasPrivate.h"
+#import "UIKitAssetCatalog.h"
 #import <UIKit/UIViewExtras.h>
 #import <ImageIO/ImageIO.h>
 #import <objc/runtime.h>
@@ -45,9 +46,8 @@ static UIImage *withAssociation(UIImage *image, const char *key, id value)
 	return copy;
 }
 
-/* Looks in the bundle for the name with the scale suffix that fits best.
- * Asset catalogs are not read. */
-static UIImage *imageInBundle(NSString *name, NSBundle *bundle, CGFloat wanted)
+/* Looks in the bundle for the name with the scale suffix that fits best. */
+static UIImage *imageFileInBundle(NSString *name, NSBundle *bundle, CGFloat wanted)
 {
 	if ([name length] == 0)
 		return nil;
@@ -66,6 +66,13 @@ static UIImage *imageInBundle(NSString *name, NSBundle *bundle, CGFloat wanted)
 			return image;
 	}
 	return nil;
+}
+
+/* The image set of the name in the bundle's asset catalog, for the traits,
+ * else an image file of the name in the bundle. */
+static UIImage *imageInBundle(NSString *name, NSBundle *bundle, UITraitCollection *traits)
+{
+	return _UIKitCatalogImage(name, bundle, traits) ?: imageFileInBundle(name, bundle, [traits displayScale]);
 }
 
 /* The pixels of a Core Image image, through CoreImage when it is loaded. */
@@ -180,13 +187,14 @@ NSData *UIImageHEICRepresentation(UIImage *image)
 
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle withConfiguration:(UIImageConfiguration *)configuration
 {
-	UIImage *image = imageInBundle(name, bundle, [[configuration traitCollection] displayScale]);
-	return image != nil && configuration != nil ? [image imageWithConfiguration:configuration] : image;
+	UIImage *image = imageInBundle(name, bundle, [configuration traitCollection]);
+	return image != nil && configuration != nil
+		? _UIKitImageKeepingCatalogAsset([image imageWithConfiguration:configuration], image) : image;
 }
 
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits
 {
-	return imageInBundle(name, bundle, [traits displayScale]);
+	return imageInBundle(name, bundle, traits);
 }
 
 + (UIImage *)imageNamed:(NSString *)name inBundle:(NSBundle *)bundle variableValue:(double)value
@@ -256,7 +264,7 @@ NSData *UIImageHEICRepresentation(UIImage *image)
 {
 	NSMutableArray<UIImage *> *frames = [NSMutableArray array];
 	for (int i = 0; i < 1025; i++) {
-		UIImage *frame = imageInBundle([NSString stringWithFormat:@"%@%d", name, i], nil, 0);
+		UIImage *frame = imageInBundle([NSString stringWithFormat:@"%@%d", name, i], nil, nil);
 		if (frame != nil)
 			[frames addObject:frame];
 		else if (i > 0)
@@ -418,7 +426,7 @@ NSData *UIImageHEICRepresentation(UIImage *image)
 	          [UITraitCollection traitCollectionWithDisplayScale:[self scale]]]];
 }
 
-- (UIImageAsset *)imageAsset { return _UIKitImageAsset(self); }
+- (UIImageAsset *)imageAsset { return _UIKitImageAsset(self) ?: _UIKitCatalogImageAssetOf(self); }
 
 + (UIImage *)actionsImage { return [self systemImageNamed:@"ellipsis.circle"]; }
 + (UIImage *)addImage { return [self systemImageNamed:@"plus"]; }

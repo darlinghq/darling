@@ -1425,10 +1425,21 @@ GESTURE_CODING(UIScreenEdgePanGestureRecognizer)
 
 @implementation UIColor (UINibCoding)
 
-/* A named system colour decodes as that colour (dynamic where UIKit's is);
- * otherwise from its archived components. */
+/* A named system colour decodes as that colour (dynamic where UIKit's is); a
+ * colour of an asset catalog as the catalog's colour (from the nib's bundle,
+ * or the main bundle's); otherwise from its archived components, which
+ * Interface Builder stores with both as a fallback. */
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	NSString *catalogName = [coder decodeObjectForKey:@"UIDynamicCatalogName"];
+	if ([catalogName isKindOfClass:[NSString class]]) {
+		NSBundle *bundle = [coder decodeBoolForKey:@"UIDynamicCatalogUseNibBundle"]
+			? [UINibInstantiationContext current].bundle : nil;
+		UIColor *color = [UIColor colorNamed:catalogName inBundle:bundle ?: [NSBundle mainBundle]
+		       compatibleWithTraitCollection:nil];
+		if (color != nil)
+			return color;
+	}
 	NSString *systemName = [coder decodeObjectForKey:@"UISystemColorName"];
 	if ([systemName isKindOfClass:[NSString class]]) {
 		SEL selector = NSSelectorFromString(systemName);

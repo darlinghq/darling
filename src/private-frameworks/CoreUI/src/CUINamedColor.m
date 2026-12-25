@@ -17,29 +17,44 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedColor.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
 
 @implementation CUINamedColor
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id)_initWithName:(NSString *)name color:(_CUICarColor *)color store:(_CUICarStore *)store
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super _initWithName: name rendition: color->rendition store: store]) == nil)
+        return nil;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(color->colorSpaceName);
+    if (space == NULL) {
+        [self release];
+        return nil;
+    }
+    _cgColor = CGColorCreate(space, color->components);
+    CGColorSpaceRelease(space);
+    _systemColorName = [color->systemColorName copy];
+    if (_cgColor == NULL) {
+        [self release];
+        return nil;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    CGColorRelease(_cgColor);
+    [_systemColorName release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (CGColorRef)cgColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _cgColor;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSString *)systemColorName
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _systemColorName;
 }
 
 @end

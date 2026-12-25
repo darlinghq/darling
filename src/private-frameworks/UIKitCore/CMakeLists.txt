@@ -196,6 +196,7 @@ add_framework(UIKitCore
         src/UIShapes.m
         src/UIViewExtras.m
         src/UIImageExtras.m
+        src/UIKitAssetCatalog.m
         src/UIColorExtras.m
         src/UIControlExtras.m
         src/UIButtonExtras.m
@@ -226,6 +227,7 @@ add_framework(UIKitCore
         src/UIKitRemainder.m
     DEPENDENCIES
         UIKitMacHelper
+        CoreUI
         AppKit
         CoreAutoLayout
         QuartzCore
