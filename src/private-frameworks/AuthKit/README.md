@@ -97,10 +97,72 @@ cause, starting with `AuthKit:`.
 
 After a failure, the server is asked again after 10 seconds at the earliest. Machine data is used for up to 45 seconds.
 
+## Signing in
+
+```
+darling-appleid sign-in --output token.plist
+```
+
+signs in to **your own** Apple ID and gets the token for the services that Xcode uses (`com.apple.gs.xcode.auth`). It needs the
+two settings above. It asks for the Apple ID, the password and, if the account has two-factor authentication, the code on the
+terminal. The code comes from a device that is signed in with the same Apple ID, or as a text message.
+
+- The password cannot be given as an argument or in the environment. It is not stored, not logged, and not sent to anyone: Apple
+  gets a proof that you know it (SRP).
+- The anisette server does not get the Apple ID, the password, the code or the token.
+- **The password is tried once.** Any error ends the program, because repeated attempts can lock the account. Only a code that was
+  mistyped is asked for again, up to three times.
+
+**Darling cannot use the token yet.** Nothing in this framework hands it to `xcodebuild` or Xcode, and how those get a token from
+AuthKit has not been observed; that is left for a later change.
+
+### The token file
+
+`--output` creates a new file with mode 0600 and never overwrites one. Without it, the same goes to the standard output, unless that
+is a terminal. It is a property list:
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `user_name` | string | the Apple ID as you typed it |
+| `alternate_dsid` | string | the account's identifier (`adsid`) at Apple's account service |
+| `application` | string | `com.apple.gs.xcode.auth` |
+| `token` | string | the token |
+| `expiry`, `duration` | integer | when the token ends and how long it is valid, as Apple sent them; their units are not confirmed |
+
+Whoever has the token can use your account at the services that it is for, until it expires. Delete the file when it is not needed.
+
+### If Apple refuses the machine identity
+
+Error -29004 means that Apple does not accept the machine identity. The password was not checked then. As far as is known, a refused
+identity stays refused, and many new ones are: in one trial, four of five. `--new-identity-on-refusal` creates up to 5 new identities
+(`--new-identity-on-refusal=N`: up to N, at most 20) until one is accepted. It is off by default, because each one registers another
+device identity with Apple. The accepted one is stored, even if the sign-in then fails for another reason, and the old one is
+kept as a backup. Refused ones are not stored. Every other error ends the program as usual.
+
+### Other errors
+
+| Message | Meaning |
+|---------|---------|
+| error -22406 | the Apple ID or the password is wrong |
+| errors with another number, for example -20101 or -20970 | Apple's own text is shown. What these numbers mean is not known for certain; see whether you can sign in at <https://account.apple.com>, or, if the account is locked, at <https://iforgot.apple.com> |
+| HTTP status 503 or 429 | Apple does not answer this computer at the moment; wait before you try again |
+| `The certificate of gsa.apple.com is not trusted` | something intercepts the connection, or the date is wrong |
+| `The server could not prove that it is Apple's service` | the connection does not lead to a server that knows your account |
+| `Apple asks for the machine identity to be synchronised` | not implemented; create a new identity |
+
+### Remarks on security
+
+- The variant of SRP and the formats are those of Apple's service. The big numbers and AES-GCM come from LibreSSL, everything else
+  from CommonCrypto.
+- The session data that the service returns is encrypted but not authenticated by the protocol. Like the lookup of the addresses,
+  its integrity depends on TLS.
+- The password, its hash and the keys are overwritten in memory after use. Copies in Foundation's property lists and strings, such as
+  the token, are not.
+
 ## Not implemented
 
 - Repairing a machine identity that Apple's services want to be synchronised again.
-- Signing in with an Apple ID, two-factor authentication and accounts.
+- Accounts: `darling-appleid sign-in` provides a token, but no program can get it from the framework.
 - Reacting to a response in which a service refuses the header fields: the program gets the response as it is.
 
 ## Sources and tests
@@ -109,5 +171,8 @@ The behavior of `AKDevice` and `AKAppleIDSession` comes from black-box observati
 `tests/authkit-device.m`, `tests/authkit-appleidsession.m` and `tests/authkit-urlsessionconfiguration-context.m`. The anisette
 protocol was learned from the client in [isideload](https://github.com/nab138/isideload) (MIT licence); no code was taken from it.
 `tests/authkit-anisette.m` tests Darling's client against a server of its own on 127.0.0.1. `tests/authkit-appleid.py` does the
-same for `darling-appleid`, with a server for Apple's side too. Apple's root certificate is the one Apple publishes at
-<https://www.apple.com/certificateauthority/>.
+same for `darling-appleid`, with a server for Apple's side too, whose SRP is that of [pysrp](https://github.com/cocagne/pysrp) (MIT
+licence). `tests/authkit-srp.m` checks the cryptography with the vectors of RFC 5054 and with vectors made with pysrp. The sign-in
+protocol was also learned from isideload, and observed at Apple's service with a consenting account.
+
+Apple's root certificate is the one that Apple publishes at <https://www.apple.com/certificateauthority/>.

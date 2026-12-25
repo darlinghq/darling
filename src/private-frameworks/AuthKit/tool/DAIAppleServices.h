@@ -63,4 +63,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // The error that a reply contains in "Status" or directly ("ec", with a text in "em"), or nil if there is none.
 + (NSError *)errorInResponse:(NSDictionary *)response;
 
+// The error for a status code that means failure.
++ (NSError *)errorForStatusCode:(NSInteger)statusCode;
+
+// The property list in a reply, or nil if there is none or if it is not a dictionary.
++ (NSDictionary *)dictionaryInReply:(DAIReply *)reply;
+
 @end

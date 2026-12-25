@@ -6,15 +6,19 @@
 # home directory are not touched.
 #
 # On macOS, or inside Darling with a Python there:   tests/authkit-appleid.py
-#   It builds authkit-appleid-harness.m with $CC $CFLAGS (clang).
+#   It builds authkit-appleid-harness.m with $CC $CFLAGS (clang). CFLAGS has to name the headers and the libcrypto of LibreSSL
+#   or OpenSSL, for example: CFLAGS="-I<libressl>/include <libressl>/lib/libcrypto.a"
 # From a Linux host, with a harness that was built for Darling (see build() for the command):
 #   tests/authkit-appleid.py --harness /path/on/host --runner "darling shell" --root /Volumes/SystemRoot
 #   The guest sees the host's files below the root; servers on the host's 127.0.0.1 can be reached from the guest.
+# Needs the Python packages of authkit_fake_services.py:  pip install srp cryptography
 # --slow adds a case that waits for a timeout (90 seconds). Needs the openssl command for the certificates of the TLS cases.
 import argparse
 import glob
 import os
 import plistlib
+import pty
+import select
 import shlex
 import shutil
 import ssl
@@ -23,8 +27,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import http.server
 import unittest
+import warnings
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,17 +75,18 @@ class Case(unittest.TestCase):
         self.assertEqual(self.services.bad, [])
         shutil.rmtree(self.home)
 
-    def start(self, mode, *arguments, setting=None):
+    def start(self, mode, *arguments, setting=None, console="command"):
         base = "http://127.0.0.1:%d/%s" % (self.services.port, mode)
-        command = shlex.split(options.runner) + [guest(options.harness), "command", guest(self.home), base,
+        command = shlex.split(options.runner) + [guest(options.harness), console, guest(self.home), base,
                                                  base if setting is None else setting] + list(arguments)
         # A stray proxy setting must not send anything elsewhere.
         environment = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")}
         return command, environment
 
-    def run_tool(self, mode, *arguments, setting=None):
+    def run_tool(self, mode, *arguments, setting=None, answers=()):
         command, environment = self.start(mode, *arguments, setting=setting)
-        result = subprocess.run(command, env=environment, capture_output=True, timeout=120)
+        result = subprocess.run(command, env=environment, capture_output=True, timeout=120,
+                                input="".join(answer + "\n" for answer in answers).encode())
         self.output = result.stderr.decode()
         self.stdout = result.stdout
         self.assertNotIn("Sanitizer", self.output)
@@ -87,9 +94,11 @@ class Case(unittest.TestCase):
         return result.returncode
 
     def check_secrets(self):
-        text = self.output + self.stdout.decode(errors="replace")
-        for secret in ["server-text", fake.SPIM, fake.CPIM, "X-Injected"]:
+        text = self.output
+        for secret in ["server-text", fake.SPIM, fake.CPIM, "X-Injected", fake.PASSWORD, fake.ADSID, fake.IDMS_TOKEN,
+                       fake.APPLICATION_KEY.hex(), "otp", "midMachine", fake.CODE]:
             self.assertNotIn(secret, text)
+        self.assertNotIn(fake.TOKEN, self.output)
         for identifier in self.services.identifiers:
             self.assertNotIn(identifier.hex(), text.lower().replace("-", ""))
         self.assertFalse([c for c in text if ord(c) < 32 and c != "\n" or c in "\x7f\x85\u202e"], "control characters")
@@ -256,6 +265,257 @@ class CreateIdentity(Case):
             self.skipTest("needs --slow")
         self.assertEqual(self.run_tool("ws-silent", "create-identity"), 1)
         self.assertIn("connection to the anisette server", self.output)
+
+
+class SignIn(Case):
+    def setUp(self):
+        super().setUp()
+        self.target = os.path.join(self.home, "token.plist")
+        os.makedirs(os.path.dirname(self.path))
+        identifier = bytes(range(16))
+        self.identity = {"identifier": identifier, "adi_pb": b"adi:" + identifier, "client_info": fake.CLIENT_INFO,
+                         "user_agent": fake.USER_AGENT}
+        self.store(self.identity)
+
+    def store(self, identity):
+        with open(self.path, "wb") as file:
+            plistlib.dump(identity, file)
+
+    def stored(self):
+        with open(self.path, "rb") as file:
+            return plistlib.load(file)
+
+    def sign_in(self, mode, *arguments, answers=(), user=fake.USER, password=fake.PASSWORD, output=True):
+        self.services.reset()
+        if os.path.exists(self.target):
+            os.unlink(self.target)
+        options_ = ["--output", guest(self.target)] if output else []
+        return self.run_tool(mode, "sign-in", *options_, *arguments, answers=[user, password, *answers])
+
+    def check_token(self, data=None):
+        if data is None:
+            self.assertEqual(self.mode_of(self.target), 0o600)
+            with open(self.target, "rb") as file:
+                data = file.read()
+        self.assertEqual(plistlib.loads(data), {
+            "user_name": fake.USER, "alternate_dsid": fake.ADSID, "application": fake.APP, "token": fake.TOKEN,
+            "expiry": fake.EXPIRY, "duration": fake.DURATION})
+
+    def check_failure(self, mode, message, operations, *arguments, **more):
+        self.assertEqual(self.sign_in(mode, *arguments, **more), 1, self.output)
+        self.assertIn(message, self.output)
+        self.assertEqual(self.services.operations, operations)
+        self.assertFalse(os.path.exists(self.target))
+        self.assertEqual(self.services.bad, [])
+        self.assertEqual(self.stored(), self.identity)
+
+    def test_success(self):
+        for mode in ("ok", "fo", "repair"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.sign_in(mode), 0, self.output)
+                self.assertEqual(self.services.operations, ["init", "complete", "apptokens"])
+                self.assertEqual(self.stdout, b"")
+                self.check_token()
+        self.assertEqual(self.sign_in("ok", output=False), 0, self.output)
+        self.check_token(self.stdout)
+        # An identity from another program, without the two values that the anisette server has as well
+        self.store({name: self.identity[name] for name in ("identifier", "adi_pb")})
+        self.assertEqual(self.sign_in("ok"), 0, self.output)
+        self.check_token()
+
+    def test_many_times(self):
+        # The numbers of SRP are random; about every 80th exchange has one with a leading zero.
+        for _ in range(60):
+            self.assertEqual(self.sign_in("ok"), 0, self.output)
+
+    def test_second_factor(self):
+        twice = ["init", "complete", "init", "complete", "apptokens"]
+        for mode, answers, sent in [
+                ("trusted", [fake.CODE], ["device"]),
+                ("trusted", ["12345", "abcdef", "1234567", "\u0661\u0662\u0663\u0664\u0665\u0666", "000000", " 123456 "], ["device"]),
+                ("sent", [fake.CODE], []),
+                ("trusted", ["sms", "000000", fake.CODE], ["device", 7]),
+                ("sms", [fake.CODE], [7]),
+                ("sms+many", ["2", "000000", fake.CODE], [9]),
+                ("sms+again", [fake.CODE], []),
+                ("sms+active", [fake.CODE], [])]:
+            with self.subTest(mode=mode, answers=answers):
+                self.assertEqual(self.sign_in(mode, answers=answers), 0, self.output)
+                self.assertEqual(self.services.operations, twice)
+                self.assertEqual(self.services.codes_sent, sent)
+                self.check_token()
+
+    def test_second_factor_failures(self):
+        once = ["init", "complete"]
+        for mode, message, answers in [
+                ("trusted", "wrong 3 times", ["000000"] * 9),
+                ("trusted", "No code was entered", []),
+                ("trusted", "No code was entered", [""]),
+                ("trusted+send500", "HTTP status 500", []),
+                ("trusted+validate500", "HTTP status 500", [fake.CODE]),
+                ("trusted+garbage", "could not be understood", [fake.CODE]),
+                ("trusted+locked", "-20101: apple-text", [fake.CODE]),
+                ("sms", "wrong 3 times", ["000000"] * 9),
+                ("sms+none", "did not provide a telephone number", []),
+                ("sms+bad", "did not provide a telephone number", []),
+                ("sms+many", "No telephone number was chosen", ["3"]),
+                ("sms+many", "No telephone number was chosen", []),
+                ("sms+refused", "-28248: apple-text", []),
+                ("sms+locked", "HTTP status 412", []),
+                ("step", "a step that darling-appleid does not know (otherStep", []),
+                ("au-number", "could not be understood", [])]:
+            with self.subTest(mode=mode, answers=answers):
+                self.check_failure(mode, message, once, answers=answers)
+        self.check_failure("asks-again", "still wants another step", once * 2, answers=[fake.CODE] * 5)
+
+    def test_wrong_name_or_password(self):
+        # One attempt, also with the option that allows new identities.
+        for more in ({"password": "wrong"}, {"user": "other@example.com"}):
+            for arguments in ((), ("--new-identity-on-refusal=20",)):
+                self.check_failure("ok", "The Apple ID or the password is wrong.", ["init", "complete"], *arguments, **more)
+                self.assertIn("-22406", self.output)
+        self.check_failure("ok", "No password was entered", [], password="")
+        self.check_failure("ok", "not an Apple ID", [], user="")
+        self.check_failure("ok", "not an Apple ID", [], user="a\x01b")
+
+    def test_service_errors(self):
+        for operation, before in [("init", []), ("complete", ["init"]), ("apptokens", ["init", "complete"])]:
+            for behaviour, message in [("ec20101", "-20101: apple-text"), ("ec20970", "-20970: apple-text"), ("ec22406", "-22406"),
+                                       ("status503", "503"), ("status429", "too many requests"), ("status500", "HTTP status 500"),
+                                       ("sync", "synchronised"), ("garbage", "could not be understood"), ("empty", "")]:
+                with self.subTest(operation=operation, behaviour=behaviour):
+                    self.check_failure(operation + "-" + behaviour, message, before + [operation], "--new-identity-on-refusal")
+                    self.assertEqual(self.services.identifiers, [])
+                    if behaviour == "ec20101":
+                        self.assertIn("If the account is locked", self.output)
+        # After the proof was sent, a refusal does not lead to another attempt either.
+        self.check_failure("complete-ec29004", "-29004", ["init", "complete"], "--new-identity-on-refusal")
+        self.assertEqual(self.services.identifiers, [])
+
+    def test_hostile_replies(self):
+        for mode, message in [("zero-B", "not safe"), ("N-B", "not safe"), ("long-B", "not safe"), ("string-B", "understood"),
+                              ("few-iterations", "not safe"), ("many-iterations", "not safe"), ("negative-iterations", "not safe"),
+                              ("short-salt", "not safe"), ("unknown-protocol", "not safe"), ("number-cookie", "understood")]:
+            with self.subTest(mode=mode):
+                self.check_failure(mode, message, ["init"])
+        for mode, message in [("wrong-M2", "could not prove"), ("short-M2", "could not prove"), ("no-M2", "could not prove"),
+                              ("spd-changed", "understood"), ("no-spd", "understood"), ("adsid-newline", "understood"),
+                              ("idms-number", "understood"), ("short-key", "understood"), ("no-cookie", "understood")]:
+            with self.subTest(mode=mode):
+                self.check_failure(mode, message, ["init", "complete"])
+        for mode, message in [("token-changed", "understood"), ("token-header", "understood"), ("token-short", "understood"),
+                              ("token-newline", "understood"), ("token-number", "understood"), ("token-other", "understood"),
+                              ("expiry-string", "understood"), ("token-status", "status 403")]:
+            with self.subTest(mode=mode):
+                self.check_failure(mode, message, ["init", "complete", "apptokens"])
+        self.check_failure("otp-newline", "no machine data", [])
+        self.check_failure("ani-500", "no machine data", [])
+        self.check_failure("lookup-foreign", "does not belong to Apple", [])
+
+    def test_refused_identity(self):
+        self.check_failure("refuse9", "refuses this computer's machine identity", ["init"])
+        self.assertIn("--new-identity-on-refusal", self.output)
+        self.assertEqual(self.services.identifiers, [])
+
+        # Bounded, and nothing is stored if none is accepted.
+        for option, count in [("--new-identity-on-refusal", 5), ("--new-identity-on-refusal=1", 1), ("--new-identity-on-refusal=20", 20)]:
+            self.check_failure("refuse99", "None of the new identities was accepted", ["init"] * (count + 1), option)
+            self.assertEqual(len(self.services.identifiers), count)
+            self.assertEqual(self.files(), ["identity.plist"])
+
+        # The third new identity is accepted and stored, the old one is kept.
+        self.assertEqual(self.sign_in("refuse3", "--new-identity-on-refusal"), 0, self.output)
+        self.assertEqual(self.services.operations, ["init"] * 4 + ["complete", "apptokens"])
+        self.check_token()
+        self.assertEqual(self.stored()["identifier"], self.services.identifiers[2])
+        self.assertEqual(self.mode_of(self.path), 0o600)
+        backups = [name for name in self.files() if name != "identity.plist"]
+        self.assertEqual(len(backups), 1)
+        with open(os.path.join(os.path.dirname(self.path), backups[0]), "rb") as file:
+            self.assertEqual(plistlib.load(file), self.identity)
+
+    def test_accepted_identity_is_kept_with_a_wrong_password(self):
+        self.assertEqual(self.sign_in("refuse1", "--new-identity-on-refusal", password="wrong"), 1)
+        self.assertEqual(self.services.operations, ["init", "init", "complete"])
+        self.assertEqual(self.stored()["identifier"], self.services.identifiers[0])
+        self.assertEqual(len(self.files()), 2)
+
+    def test_output(self):
+        # An existing file, or a link, is not touched, and nobody is asked for anything.
+        victim = os.path.join(self.home, "victim")
+        with open(victim, "w") as file:
+            file.write("contents")
+        os.symlink(victim, os.path.join(self.home, "link"))
+        os.symlink("nowhere", os.path.join(self.home, "dangling"))
+        for name in ("victim", "link", "dangling"):
+            self.assertEqual(self.run_tool("ok", "sign-in", "--output", guest(os.path.join(self.home, name))), 1)
+            self.assertIn("not overwritten", self.output)
+        with open(victim) as file:
+            self.assertEqual(file.read(), "contents")
+        self.assertEqual(self.run_tool("ok", "sign-in", "--output", "/nonexistent/file"), 1)
+        self.assertIn("No file can be created", self.output)
+        self.assertNotIn("Password", self.output)
+        self.assertEqual(self.services.requests, [])
+
+    def test_arguments(self):
+        for arguments in [["--output"], ["--output", ""], ["--output", "a", "--output", "b"], ["x"], ["--password", "x"],
+                          ["--new-identity-on-refusal=0"], ["--new-identity-on-refusal=21"], ["--new-identity-on-refusal=-1"],
+                          ["--new-identity-on-refusal=5x"], ["--new-identity-on-refusal="], ["--new-identity-on-refusal=4294967297"],
+                          ["--new-identity-on-refusal", "--new-identity-on-refusal=20"]]:
+            self.assertEqual(self.run_tool("ok", "sign-in", *arguments), 64, arguments)
+        self.assertEqual(self.services.requests, [])
+
+    def test_no_identity(self):
+        for contents in (None, b"garbage", plistlib.dumps({"identifier": b"short"})):
+            os.unlink(self.path)
+            if contents is not None:
+                with open(self.path, "wb") as file:
+                    file.write(contents)
+            else:
+                self.assertEqual(self.run_tool("ok", "sign-in", "--output", guest(self.target)), 1)
+                self.assertIn("darling-appleid create-identity", self.output)
+                self.store(self.identity)
+                continue
+            self.assertEqual(self.run_tool("ok", "sign-in", "--output", guest(self.target)), 1)
+            self.assertIn("not valid", self.output)
+        self.assertNotIn("Password", self.output)
+
+    def run_on_terminal(self, mode, answers, *arguments):
+        command, environment = self.start(mode, "sign-in", *arguments, console="terminal")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # about the threads of the servers; the child only calls exec
+            pid, terminal = pty.fork()
+        if pid == 0:
+            os.execvpe(command[0], command, environment)
+        text, questions, end = b"", 0, time.time() + 60
+        while time.time() < end:
+            if not select.select([terminal], [], [], 1)[0]:
+                continue
+            try:
+                data = os.read(terminal, 4096)
+            except OSError:
+                break
+            if not data:
+                break
+            text += data
+            if text.endswith(b": ") and text.count(b": ") > questions and answers:
+                questions = text.count(b": ")
+                os.write(terminal, answers.pop(0).encode() + b"\n")
+        os.close(terminal)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), text.decode()
+
+    def test_terminal(self):
+        status, text = self.run_on_terminal("trusted", [fake.USER, fake.PASSWORD, fake.CODE], "--output", guest(self.target))
+        self.assertEqual(status, 0, text)
+        self.assertIn(fake.USER, text)
+        self.assertNotIn(fake.PASSWORD, text)
+        self.check_token()
+
+        self.services.reset()
+        status, text = self.run_on_terminal("ok", [])
+        self.assertEqual(status, 1)
+        self.assertIn("not shown on a terminal", text)
+        self.assertEqual(self.services.requests, [])
 
 
 class TLSHandler(http.server.BaseHTTPRequestHandler):

@@ -29,27 +29,6 @@ static NSError *BadReply(void)
     return DAIMakeError(DAIErrorBadReply, @"Apple's service sent a reply that could not be understood.");
 }
 
-static NSDictionary *DictionaryInReply(DAIReply *reply)
-{
-    id value = [[reply body] length] == 0 ? nil
-        : [NSPropertyListSerialization propertyListWithData:[reply body] options:NSPropertyListImmutable format:NULL error:NULL];
-
-    return [value isKindOfClass:[NSDictionary class]] ? value : nil;
-}
-
-static NSError *ErrorForStatusCode(NSInteger statusCode)
-{
-    if (statusCode == 503) {
-        return DAIMakeError(DAIErrorNetwork, @"Apple's service is not available for this computer at the moment (HTTP status "
-            @"503). It also answers like this after many requests in a short time. Wait a while before you try again.");
-    }
-    if (statusCode == 429) {
-        return DAIMakeError(DAIErrorNetwork, @"Apple's service says that there were too many requests (HTTP status 429). Wait a "
-            @"while before you try again.");
-    }
-    return DAIMakeError(DAIErrorNetwork, @"Apple's service answered with HTTP status %ld.", (long)statusCode);
-}
-
 @implementation DAIAppleServices
 
 - (id)initWithTransport:(id<DAITransport>)transport
@@ -123,10 +102,10 @@ static NSError *ErrorForStatusCode(NSInteger statusCode)
             return nil;
         }
         if ([reply statusCode] != 200) {
-            return DAIFail(error, ErrorForStatusCode([reply statusCode]));
+            return DAIFail(error, [[self class] errorForStatusCode:[reply statusCode]]);
         }
 
-        id addresses = [DictionaryInReply(reply) objectForKey:@"urls"];
+        id addresses = [[[self class] dictionaryInReply:reply] objectForKey:@"urls"];
 
         if (![addresses isKindOfClass:[NSDictionary class]]) {
             return DAIFail(error, BadReply());
@@ -143,12 +122,37 @@ static NSError *ErrorForStatusCode(NSInteger statusCode)
     return url;
 }
 
++ (NSError *)errorForStatusCode:(NSInteger)statusCode
+{
+    if (statusCode == 503) {
+        return DAIMakeError(DAIErrorNetwork, @"Apple's service is not available for this computer at the moment (HTTP status "
+            @"503). It also answers like this after many requests in a short time. Wait a while before you try again.");
+    }
+    if (statusCode == 429) {
+        return DAIMakeError(DAIErrorNetwork, @"Apple's service says that there were too many requests (HTTP status 429). Wait a "
+            @"while before you try again.");
+    }
+    return DAIMakeError(DAIErrorNetwork, @"Apple's service answered with HTTP status %ld.", (long)statusCode);
+}
+
++ (NSDictionary *)dictionaryInReply:(DAIReply *)reply
+{
+    id value = [[reply body] length] == 0 ? nil
+        : [NSPropertyListSerialization propertyListWithData:[reply body] options:NSPropertyListImmutable format:NULL error:NULL];
+
+    return [value isKindOfClass:[NSDictionary class]] ? value : nil;
+}
+
 + (NSError *)errorInResponse:(NSDictionary *)response
 {
     id status = [response objectForKey:@"Status"];
     NSDictionary *source = [status isKindOfClass:[NSDictionary class]] ? status : response;
     id code = [source objectForKey:@"ec"];
 
+    if ([[source objectForKey:@"hsc"] isEqual:[NSNumber numberWithInt:434]]) {
+        return DAIMakeError(DAIErrorService, @"Apple asks for the machine identity to be synchronised, which darling-appleid cannot do. "
+            @"A new identity may help: darling-appleid create-identity --replace");
+    }
     if (code == nil || ([code isKindOfClass:[NSNumber class]] && [code longLongValue] == 0)) {
         return nil;
     }
@@ -185,11 +189,11 @@ static NSError *ErrorForStatusCode(NSInteger statusCode)
     }
 
     // An error code says more than the HTTP status, which can come together with it.
-    id response = [DictionaryInReply(reply) objectForKey:@"Response"];
+    id response = [[[self class] dictionaryInReply:reply] objectForKey:@"Response"];
     NSError *serviceError = [response isKindOfClass:[NSDictionary class]] ? [[self class] errorInResponse:response] : nil;
 
     if ([reply statusCode] != 200 && serviceError == nil) {
-        return DAIFail(error, ErrorForStatusCode([reply statusCode]));
+        return DAIFail(error, [[self class] errorForStatusCode:[reply statusCode]]);
     }
     if (serviceError) {
         return DAIFail(error, serviceError);

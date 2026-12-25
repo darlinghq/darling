@@ -19,6 +19,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #import "DAICommand.h"
 
-// Messages go to standard error.
+// Messages go to standard error. Questions are asked on the terminal of the process, whatever its standard input is.
 @interface DAITerminal : NSObject <DAIConsole>
 @end
