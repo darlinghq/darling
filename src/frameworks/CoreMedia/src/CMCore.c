@@ -92,7 +92,19 @@ static CFHashCode formatDescriptionHash(CFTypeRef cf)
 	return (CFHashCode)desc->mediaType ^ ((CFHashCode)desc->subType << 1);
 }
 
-CM_CLASS(CMFormatDescription_, "CMFormatDescription", .finalize = formatDescriptionFinalize, .equal = formatDescriptionEqual, .hash = formatDescriptionHash)
+/* The text of macOS for a tagged buffer group's format; NULL leaves the others to CoreFoundation's own. */
+static CFStringRef formatDescriptionText(CFTypeRef cf)
+{
+	const struct opaqueCMFormatDescription *desc = cf;
+	if (desc->mediaType != kCMMediaType_TaggedBufferGroup)
+		return NULL;
+	return CFStringCreateWithFormat(CFGetAllocator(cf), NULL, CFSTR("<CMTaggedBufferGroupFormatDescription %p [%p]> {\n"
+		"\tmediaType:'tbgr' \n\tmediaSubType:'tbgr' \n\tmediaSpecific: {\n\t\tsubType: 'tbgr' \n\t} \n"
+		"\textensions: {(null)}\n}"), cf, CFGetAllocator(cf));
+}
+
+CM_CLASS(CMFormatDescription_, "CMFormatDescription", .finalize = formatDescriptionFinalize,
+	.equal = formatDescriptionEqual, .hash = formatDescriptionHash, .copyDebugDesc = formatDescriptionText)
 
 static struct opaqueCMFormatDescription *newFormatDescription(CFAllocatorRef allocator, CMMediaType mediaType,
 	FourCharCode subType, CFDictionaryRef extensions)

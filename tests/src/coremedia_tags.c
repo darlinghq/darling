@@ -659,6 +659,11 @@ static void testGroups(void)
 	CHECK(CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(NULL, group, &format) == noErr);
 	CHECK(CMFormatDescriptionGetMediaType(format) == 'tbgr' && CMFormatDescriptionGetMediaSubType(format) == 'tbgr');
 	CHECK(CMFormatDescriptionGetExtensions(format) == NULL);
+	CFStringRef formatText = CFCopyDescription(format);
+	CHECK(CFStringHasPrefix(formatText, CFSTR("<CMTaggedBufferGroupFormatDescription 0x")));
+	CHECK(CFStringHasSuffix(formatText, CFSTR("]> {\n\tmediaType:'tbgr' \n\tmediaSubType:'tbgr' \n\tmediaSpecific: {\n"
+		"\t\tsubType: 'tbgr' \n\t} \n\textensions: {(null)}\n}")));
+	CFRelease(formatText);
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, group));
 	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, twice));
 	// other buffers of another size under the same tags match; the same buffers under other tags do not

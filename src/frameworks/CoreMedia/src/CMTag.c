@@ -139,7 +139,6 @@ CFStringRef CMTagCopyDescription(CFAllocatorRef allocator, CMTag tag)
 			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:%lld <int64>}"), category,
 				(long long)tag.value);
 		case kCMTagDataType_Float64:
-			// GUESS: two decimals for every number; only 1.50 was seen.
 			return CFStringCreateWithFormat(allocator, NULL, CFSTR("{category:'%s' value:%.2f <Flt64>}"), category,
 				CMTagGetFloat64Value(tag));
 		case kCMTagDataType_OSType:
