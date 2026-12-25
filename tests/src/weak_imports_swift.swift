@@ -80,7 +80,7 @@ let exports: [(String, [String])] = [
         "$s16ScreenCaptureKit35SCContentSharingPickerConfigurationVMa",
         "$sSo22SCContentSharingPickerC16ScreenCaptureKitE20defaultConfigurationAC0abcH0Vvs",
     ]),
-    ("/System/iOSSupport/System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI", [
+    ("/System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI", [
         "$s7SwiftUI4ViewPAAE17onContinuousHover15coordinateSpace7performQrAA010CoordinateH0O_yAA0F5PhaseOctF",
         "$s7SwiftUI4ViewPAAE17onContinuousHover15coordinateSpace7performQrAA010CoordinateH0O_yAA0F5PhaseOctFQOMQ",
         "$s7SwiftUI7SectionV6create10isExpanded7content6header6footerACyxq_q0_GAA7BindingVySbGSg_q_xq0_tFZ",
@@ -88,7 +88,7 @@ let exports: [(String, [String])] = [
     ("/System/iOSSupport/System/Library/Frameworks/UIKit.framework/Versions/A/UIKit", [
         "$sSo26UIViewControllerTransitionC5UIKitE4zoom7options27sourceBarButtonItemProviderABXDSo06UIZoomC7OptionsCSg_So05UIBariJ0CSgSo0lc10SourceViewK7ContextCctFZ",
     ]),
-    ("/System/iOSSupport/System/Library/Frameworks/_Translation_SwiftUI.framework/Versions/A/_Translation_SwiftUI", [
+    ("/System/Library/Frameworks/_Translation_SwiftUI.framework/Versions/A/_Translation_SwiftUI", [
         "$s7SwiftUI4ViewP013_Translation_aB0E15translationTask_6actionQr0D00D7SessionC13ConfigurationVSg_yAIYactF",
         "$s7SwiftUI4ViewP013_Translation_aB0E15translationTask_6actionQr0D00D7SessionC13ConfigurationVSg_yAIYactFQOMQ",
     ]),
@@ -138,7 +138,7 @@ struct WeakImportsTest {
         // declare all of them). A library that this build of Darling leaves out is skipped.
         for (library, symbols) in exports {
             guard let handle = dlopen(library, RTLD_NOW) else {
-                check(access(library, F_OK) != 0, "\(library) loads")
+                check(access(library, F_OK) != 0, "\(library) loads: \(String(cString: dlerror()))")
                 print("skipped:", library)
                 continue
             }
