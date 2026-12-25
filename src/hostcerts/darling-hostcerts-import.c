@@ -797,6 +797,31 @@ static CFDataRef build_system_trust_settings(const anchors_t* anchors)
 	return data;
 }
 
+// The number of certificates the keychain holds.
+static CFIndex certificate_count(SecKeychainRef keychain)
+{
+	const void* keys[] = { kSecClass, kSecMatchSearchList, kSecMatchLimit, kSecReturnRef };
+	const void* values[4];
+	CFArrayRef list = CFArrayCreate(NULL, (const void**) &keychain, 1, &kCFTypeArrayCallBacks);
+	CFDictionaryRef query;
+	CFTypeRef result = NULL;
+	CFIndex count = 0;
+
+	values[0] = kSecClassCertificate;
+	values[1] = list;
+	values[2] = kSecMatchLimitAll;
+	values[3] = kCFBooleanTrue;
+	query = CFDictionaryCreate(NULL, keys, values, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (SecItemCopyMatching(query, &result) == errSecSuccess && result != NULL)
+	{
+		count = CFArrayGetCount((CFArrayRef) result);
+		CFRelease(result);
+	}
+	CFRelease(query);
+	CFRelease(list);
+	return count;
+}
+
 // Writes the certificates into a new keychain next to the target (empty password,
 // like the System keychain) and moves it into place. Returns false on failure; the
 // old keychain stays then.
@@ -806,6 +831,7 @@ static bool write_root_store(const char* path, const anchors_t* anchors)
 	SecKeychainRef keychain = NULL;
 	OSStatus status;
 	size_t added = 0;
+	CFIndex stored = 0;
 	bool ok = false;
 
 	make_parent_directories(path);
@@ -825,13 +851,16 @@ static bool write_root_store(const char* path, const anchors_t* anchors)
 	for (size_t i = 0; i < anchors->count; i++)
 	{
 		status = SecCertificateAddToKeychain(anchors->items[i].cert, keychain);
+		if (status == errSecSuccess)
+			stored++;
 		if (status == errSecSuccess || status == errSecDuplicateItem)
 			added++;
 		else
 			hc_log(OS_LOG_TYPE_ERROR, "cannot add a certificate to %s: %d", temp, (int) status);
 	}
+	// a failed commit is not reported by leaving batch mode, so look at what arrived
 	status = SecKeychainSetBatchMode(keychain, false, false);
-	if (status != errSecSuccess)
+	if (status != errSecSuccess || certificate_count(keychain) != stored)
 	{
 		hc_log(OS_LOG_TYPE_ERROR, "cannot commit %s: %d", temp, (int) status);
 		added = 0;
