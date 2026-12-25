@@ -100,6 +100,7 @@ typedef struct WKRMappedSurface {
 - (uint32_t)ensureViewID;
 // Draws the latest frame into the current graphics context of the host view.
 - (void)drawRect:(NSRect)rect;
+- (id)owner;
 
 // Called by the client.
 - (void)handleMessage:(WKRMessage *)message;

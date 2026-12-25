@@ -14,6 +14,7 @@
 #include "cfm_main.h"
 #include "cfm_native.h"
 #include "cfm_native_m68k.h"
+#include "classic_ppcmem.h"
 
 #define CARBONSOUND_IMAGE "/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound"
 #define HISERVICES_IMAGE "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices"
@@ -50,6 +51,14 @@ static void set_process_path(const char *app)
 		setenv("CFProcessPath", full, 1);
 }
 
+static int program_routine(void *ctx, const char *name, uint32_t *address)
+{
+	classic_ppcmem_fn fn = classic_ppcmem_routine(name);
+
+	(void)ctx;
+	return fn != NULL && cfm_posix_guest_address((const void *)(uintptr_t)fn, address);
+}
+
 int main(int argc, char **argv)
 {
 	/* static: a termination routine runs after main returns, and may call a bridge routine or GetSharedLibrary,
@@ -77,6 +86,8 @@ int main(int argc, char **argv)
 	}
 	/* a classic 68k program that loads PowerPC code gives that code's 68K side to its own engine (Classic/classic_run.c) */
 	host.route_mixed_mode_68k = cfm_native_route_m68k;
+	/* and that code's Memory Manager is the one of the program's heap */
+	host.program_routine = program_routine;
 	/* the folder of the application is the default directory, as when the system launches an application; a launch goes on without it */
 	if (argc > 1)
 		(void)cfm_native_set_default_directory(&native, argv[1]);
