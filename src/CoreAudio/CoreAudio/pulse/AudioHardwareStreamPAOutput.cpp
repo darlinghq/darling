@@ -146,13 +146,16 @@ void AudioHardwareStreamPAOutput::start()
 		block = m_bufferSize;
 	const uint32_t targetBlocks = PAOutputTargetBlocks(bpf ? block / bpf : 0, m_hw->asbd().mSampleRate);
 
+	const uint64_t tlength = uint64_t(block) * targetBlocks;
+	const uint64_t maxlength = tlength * 2;
+
 	battr.fragsize = uint32_t(-1);
-	battr.maxlength = block * 2 * targetBlocks;
+	battr.maxlength = uint32_t(std::min<uint64_t>(maxlength, UINT32_MAX));
 	battr.minreq = block;
 	// Starting before the buffer is full makes the server play past the data that has arrived
 	// and drop the blocks written for that time, so playback waits for the whole target (the default).
 	battr.prebuf = uint32_t(-1);
-	battr.tlength = block * targetBlocks;
+	battr.tlength = uint32_t(std::min<uint64_t>(tlength, UINT32_MAX - 1));
 
 	m_blockBytes = block;
 	m_blockFrames = bpf ? block / bpf : 0;

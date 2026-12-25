@@ -1,7 +1,7 @@
 /*
 This file is part of Darling.
 
-Copyright (C) 2020 Lubos Dolezel
+Copyright (C) 2026 Lubos Dolezel
 
 Darling is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef PAOUTPUTQUEUE_H
 #define PAOUTPUTQUEUE_H
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 // The total latency to request from PulseAudio for an output stream, in IOProc blocks. Stopping a
@@ -30,10 +31,11 @@ inline uint32_t PAOutputTargetBlocks(uint32_t blockFrames, double sampleRate)
 	const uint32_t kMinBlocks = 3;
 	const double kMinSeconds = 0.06;
 
-	if (!blockFrames || !(sampleRate > 0))
+	if (!blockFrames || !std::isfinite(sampleRate) || !(sampleRate > 0) || sampleRate > double(UINT32_MAX))
 		return kMinBlocks;
-	const uint32_t minFrames = uint32_t(sampleRate * kMinSeconds);
-	return std::max(kMinBlocks, (minFrames + blockFrames - 1) / blockFrames);
+	const uint64_t minFrames = uint64_t(std::ceil(sampleRate * kMinSeconds));
+	const uint64_t blocks = (minFrames + uint64_t(blockFrames) - 1) / uint64_t(blockFrames);
+	return uint32_t(std::max<uint64_t>(kMinBlocks, blocks));
 }
 
 #endif
