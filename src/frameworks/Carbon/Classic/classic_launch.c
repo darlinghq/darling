@@ -768,7 +768,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, NULL, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1, carbon, stderr, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
