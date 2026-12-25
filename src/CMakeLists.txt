@@ -830,6 +830,11 @@ darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 
+# The guest tests of tests/src, after the frameworks they link
+if (ENABLE_TESTS)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/tests/src" "${CMAKE_BINARY_DIR}/tests/src")
+endif()
+
 # Subprojects after this line need C++ headers
 
 include_directories(BEFORE

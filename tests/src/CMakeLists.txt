@@ -1,0 +1,67 @@
+# Guest programs under tests/src that CTest runs for their frameworks. Added from the top CMakeLists.txt after src/, so
+# that the framework targets exist.
+
+set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+	"Command list used to execute Darwin regression programs")
+
+# darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
+# builds tests/src/<name>.m for each enabled slice named and registers one test per slice. A DISPLAY test draws with
+# OpenGL and is skipped without an X11 or Wayland display.
+function(darling_guest_test name)
+	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
+	if (NOT T_ARCHS)
+		set(T_ARCHS x86_64 i386)
+	endif()
+	set(runner ${DARLING_TEST_RUNNER})
+	if (T_DISPLAY)
+		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	foreach (arch IN LISTS T_ARCHS)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
+		target_link_libraries(${target} objc Foundation ${T_LIBRARIES})
+		if (T_ARC)
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+		endif()
+		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endfunction()
+
+# QuartzCore
+foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
+		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
+	darling_guest_test(quartzcore_${name} DISPLAY LIBRARIES QuartzCore CoreGraphics CoreFoundation IOSurface OpenGL AppKit)
+endforeach()
+darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
+
+# AuthenticationServices
+foreach (name IN ITEMS constants controller web_session_error_domain)
+	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
+endforeach()
+darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
+darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
+
+# The Swift API: the Swift runtime has no i386 slice
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
+	set(as_dir "${CMAKE_SOURCE_DIR}/src/frameworks/AuthenticationServices")
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(authenticationservices_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/authenticationservices_swift.swift"
+		FLAGS -Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-Xcc "-fmodule-map-file=${as_dir}/swift/module.modulemap" -Xcc "-I${as_dir}/include")
+	add_darling_executable(authenticationservices_swift_x86_64 ARCHS x86_64 SOURCES ${authenticationservices_swift_test_OBJECT})
+	set_target_properties(authenticationservices_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET authenticationservices_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+	add_dependencies(authenticationservices_swift_x86_64 AuthenticationServices_x86_64 swiftFoundation swiftCryptoKit)
+	target_link_libraries(authenticationservices_swift_x86_64 AuthenticationServices Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCryptoKit)
+	add_test(NAME authenticationservices_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:authenticationservices_swift_x86_64>)
+	set_tests_properties(authenticationservices_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
