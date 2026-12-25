@@ -321,7 +321,7 @@ static void openRecord(void *record, Boolean color) {
 		bounds = (*main)->gdRect;
 	GWorldPtr world = NULL;
 	// a GrafPort is a 1-bit port (the BitMap of the screen is what it points at), a CGrafPort has the depth of the screen
-	if (NewGWorld(&world, color ? 0 : 1, &bounds, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&world, color ? 0 : 1, &bounds) != noErr)
 		return;
 	struct QDCallerPort *c = calloc(1, sizeof *c);
 	if (c == NULL) {

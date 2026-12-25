@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 // The heap of the records that Darling's frameworks make for a program that reads them through pointers: with a heap installed
 // (CarbonCore's _MemorySetRecordHeap, a private interface between Darling's frameworks, used by the classic layer for a 24-bit
-// application), the regions' handles, the pixels and ports of a graphics world, and the window's record, title and port come from
+// application), the regions' handles, the port and the pixel image (a handle) of a graphics world, and the window's record, title and port come from
 // it and go back to it (and so do a picture, a TextEdit record with its text, a control's record and the text handle of a dialog item),
 // and a record made before it was installed is released the way it was made. 32-bit only (QuickDraw and the
 // Window Manager of Carbon are not in 64-bit).
@@ -159,12 +159,25 @@ int main(void)
 	DisposeRgn(acc);
 	CHECK("DisposeRgn gives the handles back to the heap", h.dispose_handle == 3 && h.nhandle == 0);
 
-	int ptrs = h.new_ptr;
+	int ptrs = h.new_ptr, handles0 = h.new_handle;
 	CHECK("NewGWorld succeeds", NewGWorld(&world, 32, &bounds, NULL, NULL, 0) == noErr && world != NULL);
-	CHECK("its port and its pixels are records of the heap", h.new_ptr - ptrs == 2 && heap_owns_ptr(NULL, world)
-		&& heap_owns_ptr(NULL, GetPixBaseAddr(GetGWorldPixMap(world))));
+	CHECK("its port is a record of the heap", h.new_ptr - ptrs == 1 && heap_owns_ptr(NULL, world));
+	{
+		// The pixel image is a block of the Memory Manager in the program's heap (Inside Macintosh: Imaging With QuickDraw, "Offscreen
+		// Graphics Worlds"), the heap's handle, not a record next to the port: writing past its end does not reach QuickDraw's records.
+		PixMapHandle pm = GetGWorldPixMap(world);
+		Ptr base = LockPixels(pm) ? GetPixBaseAddr(pm) : NULL;
+		void **image = NULL;
+		for (int i = 0; i < h.nhandle; i++)
+			if (*h.handle[i] == base)
+				image = h.handle[i];
+		CHECK("its pixel image is the block of a handle of the heap", base != NULL && h.new_handle - handles0 == 1 && image != NULL
+			&& !heap_owns_ptr(NULL, base));
+		CHECK("which holds every row", image != NULL && heap_handle_size(NULL, image) >= GetPixRowBytes(pm) * 16);
+		UnlockPixels(pm);
+	}
 	DisposeGWorld(world);
-	CHECK("DisposeGWorld gives both back", h.dispose_ptr == 2 && h.nptr == 0);
+	CHECK("DisposeGWorld gives both back", h.dispose_ptr == 1 && h.nptr == 0 && h.dispose_handle == 4 && h.nhandle == 0);
 
 	{
 		Rect wr = { 50, 50, 150, 150 };

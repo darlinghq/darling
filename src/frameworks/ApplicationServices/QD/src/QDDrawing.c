@@ -1757,7 +1757,8 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 	int height = wasMapped ? p->pixMap.bounds.bottom - p->pixMap.bounds.top : p->portRect.bottom - p->portRect.top;
 	size_t rowBytes = wasMapped ? QDScreenRowBytes((size_t) width, format->pixelSize) : QDPortRowBytes((size_t) width, format->pixelSize);
 	Boolean byMmap = false;
-	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
+	// (an offscreen world's pixel image is a block of the Memory Manager, a window's a record: see QDWorldPixelsNew)
+	Ptr pixels = p->isWindowPort || p->embedded ? _RecordNewPtr(rowBytes * (size_t) height) : QDWorldPixelsNew(rowBytes * (size_t) height);
 	if (!pixels && wasMapped) {
 		void *region = mmap(NULL, rowBytes * (size_t) height, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 
