@@ -290,6 +290,9 @@ static void test_io(void)
 		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
 	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
+	// fallocate passes its offset and length as two registers each
+	check(SYS(324, hf, 0, 0, 1, 16, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x100000010ULL,
+		"fallocate extends the file to offset + length");
 	close(hf);
 	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");
 	check(SYS(193, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "truncate64 rejects bad path pointer");

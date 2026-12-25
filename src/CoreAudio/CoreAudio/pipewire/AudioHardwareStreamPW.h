@@ -15,7 +15,6 @@ the Free Software Foundation, either version 3 of the License, or
 #include "../AudioHardwareStream.h"
 #include <CoreAudio/AudioHardware.h>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <thread>
@@ -68,8 +67,6 @@ protected:
 
 protected:
 	void pump();
-	static void onStateChanged(void* userData, int state);
-	void wake();
 
 	AudioHardwareImplPW* m_hw;
 	AudioDeviceIOProc m_callback;
@@ -88,10 +85,6 @@ protected:
 	std::vector<uint8_t> m_scratch;
 
 	std::thread m_thread;
-	std::mutex m_wakeMutex;
-	std::condition_variable m_wake;
-	// Set by the process event, cleared by the pump.
-	unsigned m_pending = 0;
 };
 
 #endif /* AUDIOHARDWARESTREAMPW_H */

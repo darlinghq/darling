@@ -159,8 +159,10 @@ void AudioComponentManager::analyzeComponent(CFBundleRef bundle)
 
 AudioComponentManager* AudioComponentManager::instance()
 {
-	static AudioComponentManager inst;
-	return &inst;
+	// Never destroyed: an atexit() handler or a termination routine registered before the first audio call runs after
+	// the destructors of this library's statics, and must still be able to dispose of its audio units.
+	static AudioComponentManager* inst = new AudioComponentManager;
+	return inst;
 }
 
 bool AudioComponentManager::isOurInstance(AudioComponentInstance instance)
