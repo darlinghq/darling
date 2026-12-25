@@ -5619,6 +5619,20 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 	return c;
 }
 
+// Whether the classic program's resources have the definition function of the definition ID (a 'CDEF' resource), which is then
+// registered. The Resource Manager's error is left as it was: the program asked for a control, not for a resource.
+static Boolean programDefinition(SInt16 definition)
+{
+	if (!g_classicControlLoader)
+		return false;
+
+	SInt16 resErr = LMGetResErr();
+	Boolean found = g_classicControlLoader(definition) != 0;
+
+	LMSetResErr(resErr);
+	return found;
+}
+
 // The classic control definition IDs (Macintosh Toolbox Essentials, Control Manager: pushButProc 0, checkBoxProc 1, radioButProc 2 and
 // scrollBarProc 16, each with 8 added for "use the window's font") name the buttons and the scroll bar; with the Appearance Manager
 // present they are the Appearance ones, which every other ID here is. The window's font is what the Appearance controls use anyway.
@@ -5715,6 +5729,7 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	ControlRef c = NULL;
 	CFStringRef title = controlTitle ? CFStringCreateWithPascalString(NULL, controlTitle, kCFStringEncodingMacRoman) : NULL;
 	OSStatus status = paramErr;
+	SInt16 requestedProcID = procID;
 
 	procID = appearanceProcID(procID);
 	if (!boundsRect)
@@ -5726,6 +5741,17 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 		ControlRef root;
 
 		CreateRootControl(owningWindow, &root);
+	}
+	// A 'CDEF' resource of the classic program's own files with the definition ID of procID comes before the System's definition
+	// of that ID: the Control Manager loads the definition function with GetResource, which searches the program's resource files
+	// before the System file (Control Manager, "Control Definition IDs"; Resource Manager, "Search Path for Resources")
+	if (programDefinition((SInt16) (requestedProcID >> 4)))
+	{
+		c = newCustomControl(owningWindow, boundsRect, title, initiallyVisible, initialValue, minimumValue, maximumValue, requestedProcID,
+			controlReference);
+		if (title)
+			CFRelease(title);
+		return c;
 	}
 	if ((procID & ~15) == kControlPopupButtonProc || (procID & ~15) == kPopupMenuProc)
 		return newPopupControl(owningWindow, boundsRect, title, initiallyVisible, initialValue, minimumValue, maximumValue, procID, controlReference);
