@@ -53,6 +53,13 @@ LSNotificationID _LSScheduleNotificationOnQueueWithBlock(uint64_t options, dispa
 	return 0;
 }
 
+// Presence stub: signature unknown, nothing is ever delivered, and the caller cannot tell that from the 0,
+// which it may read as success (X75d saw 0 for the block variant's accepted order). The 0 is a GUESS here.
+long _LSScheduleNotificationFunctionOnQueue_f(void)
+{
+	return 0;
+}
+
 OSStatus _LSModifyNotification(LSNotificationID notification, uint64_t options)
 {
 	return paramErr;
