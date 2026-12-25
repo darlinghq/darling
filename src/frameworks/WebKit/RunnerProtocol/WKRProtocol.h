@@ -254,6 +254,8 @@ enum {
 	// either direction, with view ID 0: the cookies of the sender changed. Body: blob changes (a
 	// property list, see src/proxy/WKRCookies.m). The first message of a client has all its cookies.
 	WKR_MSG_COOKIES = WKR_MSG_BASE + 0x313,
+	// runner -> client: a page asked to be printed (window.print()). Body: frame ref.
+	WKR_MSG_LEGACY_PRINT_FRAME = WKR_MSG_BASE + 0x314,
 
 	// --- WP-C: delegate questions of WKWebView (0x57520380-0x575203FF) ----------------------
 
@@ -401,6 +403,9 @@ enum {
 	// client -> runner. Body: u32 frame ID, u32 WKR_ARCHIVE_LOAD or WKR_ARCHIVE_ADD_SUBRESOURCE,
 	// blob data of a web archive.
 	WKR_MSG_LEGACY_SEND_ARCHIVE = WKR_MSG_BASE + 0x60B,
+	// client -> runner (sync). Body: u32 frame ID, u32 WKR_PDF_*, rect. Reply fields: f64 width,
+	// f64 height of the frame's document, blob PDF (null for none).
+	WKR_MSG_LEGACY_GET_PDF = WKR_MSG_BASE + 0x60C,
 
 
 	// --- WP-C: preferences, data stores of WKWebView (0x57520680-0x575206FF) ----------------

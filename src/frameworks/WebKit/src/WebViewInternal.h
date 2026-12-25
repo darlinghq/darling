@@ -29,6 +29,7 @@
 #import <WebKit/WebHistoryItem.h>
 #import <WebKit/WebResource.h>
 #import <WebKit/WebIconDatabase.h>
+#import <WebKit/WebFrameView.h>
 #import "proxy/WKRRemoteView.h"
 
 // WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
@@ -108,6 +109,8 @@
 // WKR_ARCHIVE_*: the page of the frame, or an archive whose subresources are those of the page.
 - (WebArchive *)_archiveOfKind:(uint32_t)kind;
 - (void)_sendArchive:(WebArchive *)archive action:(uint32_t)action;
+// WKR_PDF_*. size may be NULL.
+- (NSData *)_PDFOfKind:(uint32_t)kind rect:(NSRect)rect documentSize:(NSSize *)size;
 @end
 
 @interface WebDataSource (WebDataSourceInternal)
@@ -122,6 +125,18 @@
 // The resource in the property list of a web archive. nil if it is not one.
 - (id)_initWithPropertyList:(id)list;
 - (NSDictionary *)_propertyListWithFrameName:(BOOL)flag;
+@end
+
+@interface WebFrameView (WebFrameViewInternal)
+- (id)_initWithWebFrame:(WebFrame *)frame;
+- (void)_detachFromWebFrame;
+@end
+
+@interface WebHTMLView (WebHTMLViewInternal)
+- (id)_initWithWebFrame:(WebFrame *)frame;
+- (void)_detachFromWebFrame;
+- (void)_updateSize;
+- (double)_scaleOf:(NSPrintInfo *)printInfo;
 @end
 
 @interface WebIconDatabase (WebIconDatabaseInternal)

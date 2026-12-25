@@ -25,6 +25,8 @@
 #import "WKRLegacyCoding.h"
 
 #define WKR_SYNC_TIMEOUT_MS 10000u
+// a long document is laid out and drawn whole
+#define WKR_PDF_TIMEOUT_MS 120000u
 
 @implementation WKRRemoteView (WKRLegacyLoading)
 
@@ -47,6 +49,40 @@
             bytes = WKRReadBytes(&reply.body, &length, &isNull);
             if (!reply.body.failed && !isNull) {
                 data = [NSData dataWithBytes:bytes length:length];
+            }
+        }
+        WKRMessageDispose(&reply);
+    }
+    return data;
+}
+
+- (NSData *)legacyPDF:(uint32_t)kind rect:(NSRect)rect ofFrame:(uint32_t)frameID documentSize:(NSSize *)size {
+    WKRChannel *channel = [self viewID] ? WKRClientCurrentChannel() : NULL;
+    WKRWriter w;
+    WKRMessage reply;
+    uint32_t serial, length = 0;
+    int isNull = 0;
+    const uint8_t *bytes;
+    NSData *data = nil;
+    if (channel == NULL) {
+        return nil;
+    }
+    serial = WKRChannelBeginMessage(channel, &w, [self viewID], WKR_FLAG_WANTS_REPLY);
+    WKRWriteU32(&w, frameID);
+    WKRWriteU32(&w, kind);
+    WKRWriteRect(&w, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
+    if (WKRChannelSendSync(channel, WKR_MSG_LEGACY_GET_PDF, &w, MACH_PORT_NULL, 0, serial, WKR_PDF_TIMEOUT_MS, &reply) == 0) {
+        if (WKRReadI32(&reply.body) == WKR_STATUS_OK) {
+            double width = WKRReadF64(&reply.body);
+            double height = WKRReadF64(&reply.body);
+            bytes = WKRReadBytes(&reply.body, &length, &isNull);
+            if (!reply.body.failed) {
+                if (size != NULL) {
+                    *size = NSMakeSize(width, height);
+                }
+                if (!isNull) {
+                    data = [NSData dataWithBytes:bytes length:length];
+                }
             }
         }
         WKRMessageDispose(&reply);
@@ -110,6 +146,11 @@
 - (void)cancel {
     [self chooseFilenames:nil];
 }
+@end
+
+// WKRLegacyDelegates.m
+@interface WebViewPrivate (WKRLegacyFrames)
+- (WebFrame *)_readFrame:(WKRReader *)r;
 @end
 
 @implementation WebViewPrivate (WKRLegacyLoading)
@@ -177,6 +218,14 @@
     case WKR_MSG_LEGACY_OPEN_PANEL:
         [self _handleOpenPanel:message];
         return YES;
+    case WKR_MSG_LEGACY_PRINT_FRAME: {
+        SEL print = @selector(webView:printFrameView:);
+        WebFrame *frame = [self _readFrame:&message->body];
+        if (frame != nil && [UIDelegate respondsToSelector:print]) {
+            ((void (*)(id, SEL, id, id))objc_msgSend)(UIDelegate, print, webView, [frame frameView]);
+        }
+        return YES;
+    }
     case WKR_MSG_LEGACY_ICON:
         [self _handleIcon:&message->body];
         return YES;

@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <WebKit/WebDocument.h>
 
 extern NSString *WebElementImageKey;
 extern NSString *WebElementImageURLKey;
@@ -68,7 +69,13 @@ extern NSString *WebActionOriginalURLKey;
 - (void)close;
 @end
 
-@interface WebHTMLView : NSObject
+@class WebHTMLViewPrivate;
+
+// The document view of an HTML page (WebFrameView -documentView).
+@interface WebHTMLView : NSView <WebDocumentView> {
+@package
+    WebHTMLViewPrivate *_private;
+}
 @end
 
 extern NSString *const WebViewDidBeginEditingNotification;

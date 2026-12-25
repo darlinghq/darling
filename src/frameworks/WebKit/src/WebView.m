@@ -30,10 +30,6 @@ NSString *WebActionElementKey = @"WebActionElementKey";
 NSString *WebActionModifierFlagsKey = @"WebActionModifierFlagsKey";
 NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 
-// Class stub: Darling's WebKit has no legacy HTML view, so -isKindOfClass: checks against it fail.
-@implementation WebHTMLView
-@end
-
 @interface WebPreferences : NSObject
 + (WebPreferences *)standardPreferences;
 - (instancetype)initWithIdentifier:(NSString *)anIdentifier;
@@ -367,6 +363,12 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (NSString *)mainFrameTitle {
     NSString *title = [self webViewState]->mainFrameTitle;
     return title ? [[title retain] autorelease] : @"";
+}
+
+// The part of the page the view shows, as the runner's WebView draws it.
+- (NSData *)dataWithPDFInsideRect:(NSRect)rect {
+    NSData *data = [[self mainFrame] _PDFOfKind:WKR_PDF_VIEW rect:rect documentSize:NULL];
+    return data != nil ? data : [super dataWithPDFInsideRect:rect];
 }
 
 - (NSImage *)mainFrameIcon {
