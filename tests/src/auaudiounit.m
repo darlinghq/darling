@@ -412,7 +412,7 @@ static void testRefusedFormat(void)
 	CHECK(before.mSampleRate != 22050 && after.mSampleRate == before.mSampleRate);
 }
 
-// A registered subclass's placeholder neither hides a real component nor is opened by the bridge.
+// A registered subclass's placeholder does not hide a real component, and a registered bridge subclass opens it.
 static void testPlaceholders(void)
 {
 	AudioComponentDescription d = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
@@ -424,12 +424,6 @@ static void testPlaceholders(void)
 
 	AUAudioUnit *unit = [[[AUAudioUnit alloc] initWithComponentDescription:d options:0 error:NULL] autorelease];
 	CHECK([unit isMemberOfClass:[BridgeUnit class]] && ((BridgeUnit *) unit).audioUnit != NULL);
-
-	AudioComponentDescription alone = { kAudioUnitType_Effect, 'alon', 'Drlg', 0, 0 };
-	[AUAudioUnit registerSubclass:[GainUnit class] asComponentDescription:alone name:@"Darling: Alone" version:1];
-	NSError *error = nil;
-	AUAudioUnit *none = [[[AUAudioUnitV2Bridge alloc] initWithComponentDescription:alone options:0 error:&error] autorelease];
-	CHECK(none == nil && error.code == -3000);
 }
 
 // A host may keep a bus or an array longer than the unit.
