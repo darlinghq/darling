@@ -91,6 +91,14 @@ typedef ControlFontStyleRec* ControlFontStylePtr;
 typedef void (*ControlActionProcPtr)(ControlRef theControl, ControlPartCode partCode);
 typedef ControlActionProcPtr ControlActionUPP;
 
+// What a control that erases itself is drawn on (SetUpControlBackground, a user pane's background function)
+typedef struct ControlBackgroundRec
+{
+	SInt16 depth;
+	Boolean colorDevice;
+} ControlBackgroundRec;
+typedef ControlBackgroundRec* ControlBackgroundPtr;
+
 // Custom controls: a control definition function (Control Manager Reference, "Defining Your Own Controls"). The messages are
 // the ones of the classic control definition procedure.
 typedef SInt16 ControlDefProcMessage;
@@ -324,6 +332,7 @@ OSStatus CountSubControls(ControlRef inControl, UInt16* outNumChildren);
 #endif
 OSStatus GetIndexedSubControl(ControlRef inControl, UInt16 inIndex, ControlRef* outSubControl);
 OSStatus GetSuperControl(ControlRef inControl, ControlRef* outParent);
+OSErr SetControlSupervisor(ControlRef inControl, ControlRef inBoss);
 
 
 // Content of bevel buttons and other controls that show an image
