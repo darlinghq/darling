@@ -28,8 +28,7 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/HIGeometry.h>
-#include <CarbonCore/MacMemory.h>
-#include <CarbonCore/Files.h>
+#include <CoreServices/CoreServices.h>
 #include <QD/QD.h>
 
 #ifdef __cplusplus

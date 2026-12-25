@@ -79,12 +79,17 @@ static void encodeElement(NSCoder *coder, UIMenuElement *element)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	NSSet *classes = [NSSet setWithObjects:[NSArray class], [UIMenuElement class], nil];
-	UIMenu *menu = [UIMenu menuWithTitle:[coder decodeObjectOfClass:[NSString class] forKey:@"UITitle"] ?: @""
-	                               image:nil
-	                          identifier:[coder decodeObjectOfClass:[NSString class] forKey:@"UIIdentifier"]
-	                             options:[coder decodeIntegerForKey:@"UIOptions"]
-	                            children:[coder decodeObjectOfClasses:classes forKey:@"UIChildren"] ?: @[]];
-	[menu setSubtitle:[coder decodeObjectOfClass:[NSString class] forKey:@"UISubtitle"]];
+	/* Interface Builder archives use the unprefixed keys. */
+	BOOL nib = [coder containsValueForKey:@"children"];
+	UIMenu *menu = [UIMenu menuWithTitle:[coder decodeObjectOfClass:[NSString class] forKey:nib ? @"title" : @"UITitle"] ?: @""
+	                               image:nib ? [coder decodeObjectOfClass:[UIImage class] forKey:@"image"] : nil
+	                          identifier:[coder decodeObjectOfClass:[NSString class] forKey:nib ? @"identifier" : @"UIIdentifier"]
+	                             options:[coder decodeIntegerForKey:nib ? @"options" : @"UIOptions"]
+	                            children:[coder decodeObjectOfClasses:classes forKey:nib ? @"children" : @"UIChildren"] ?: @[]];
+	[menu setSubtitle:[coder decodeObjectOfClass:[NSString class] forKey:nib ? @"subtitle" : @"UISubtitle"]];
+	if (nib && [coder containsValueForKey:@"preferredElementSize"]
+	    && [coder decodeIntegerForKey:@"preferredElementSize"] >= 0)
+		[menu setPreferredElementSize:[coder decodeIntegerForKey:@"preferredElementSize"]];
 	return menu;
 }
 
@@ -130,10 +135,12 @@ static void encodeCommand(NSCoder *coder, UICommand *command)
 
 static void decodeCommandState(NSCoder *coder, UICommand *command)
 {
-	[command setSubtitle:[coder decodeObjectOfClass:[NSString class] forKey:@"UISubtitle"]];
-	[command setDiscoverabilityTitle:[coder decodeObjectOfClass:[NSString class] forKey:@"UIDiscoverabilityTitle"]];
-	[command setAttributes:[coder decodeIntegerForKey:@"UIAttributes"]];
-	[command setState:[coder decodeIntegerForKey:@"UIState"]];
+	BOOL nib = [coder containsValueForKey:@"title"];
+	[command setSubtitle:[coder decodeObjectOfClass:[NSString class] forKey:nib ? @"subtitle" : @"UISubtitle"]];
+	[command setDiscoverabilityTitle:[coder decodeObjectOfClass:[NSString class]
+	                                                     forKey:nib ? @"discoverabilityTitle" : @"UIDiscoverabilityTitle"]];
+	[command setAttributes:[coder decodeIntegerForKey:nib ? @"attributes" : @"UIAttributes"]];
+	[command setState:[coder decodeIntegerForKey:nib ? @"state" : @"UIState"]];
 }
 
 @interface UICommand (UIKitRemainderCoding)
@@ -149,11 +156,13 @@ static void decodeCommandState(NSCoder *coder, UICommand *command)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	NSSet *alternates = [NSSet setWithObjects:[NSArray class], [UICommandAlternate class], nil];
+	BOOL nib = [coder containsValueForKey:@"title"];
+	NSString *action = [coder decodeObjectOfClass:[NSString class] forKey:nib ? @"action" : @"UIAction"];
 	UICommand *command = [UICommand
-		commandWithTitle:[coder decodeObjectOfClass:[NSString class] forKey:@"UITitle"] ?: @""
-		           image:nil
-		          action:NSSelectorFromString([coder decodeObjectOfClass:[NSString class] forKey:@"UIAction"])
-		    propertyList:[coder decodeObjectOfClasses:propertyListClasses() forKey:@"UIPropertyList"]
+		commandWithTitle:[coder decodeObjectOfClass:[NSString class] forKey:nib ? @"title" : @"UITitle"] ?: @""
+		           image:nib ? [coder decodeObjectOfClass:[UIImage class] forKey:@"image"] : nil
+		          action:NSSelectorFromString(action)
+		    propertyList:[coder decodeObjectOfClasses:propertyListClasses() forKey:nib ? @"propertyList" : @"UIPropertyList"]
 		      alternates:[coder decodeObjectOfClasses:alternates forKey:@"UIAlternates"] ?: @[]];
 	decodeCommandState(coder, command);
 	return command;
@@ -274,18 +283,35 @@ static void decodeCommandState(NSCoder *coder, UICommand *command)
 
 @end
 
-@implementation UILabel (UIKitRemainder)
 
-- (UIBaselineAdjustment)baselineAdjustment
+/* UIContentSizeCategoryAdjusting (iOS 10).  The setting is kept but changes
+ * nothing: a Mac Catalyst process does not scale fonts with the content size
+ * category (see UIFontMetrics), so a preferred font never needs replacing. */
+static const char kAdjustsFontKey;
+
+static BOOL adjustsFont(id object)
 {
-	return [objc_getAssociatedObject(self, kBaselineKey) integerValue];
+	return [objc_getAssociatedObject(object, &kAdjustsFontKey) boolValue];
 }
 
-- (void)setBaselineAdjustment:(UIBaselineAdjustment)adjustment
+static void setAdjustsFont(id object, BOOL adjusts)
 {
-	objc_setAssociatedObject(self, kBaselineKey, @(adjustment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	objc_setAssociatedObject(object, &kAdjustsFontKey, adjusts ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+@implementation UILabel (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
+@end
+
+@implementation UITextField (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
+@end
+
+@implementation UITextView (UIContentSizeCategoryAdjusting)
+- (BOOL)adjustsFontForContentSizeCategory { return adjustsFont(self); }
+- (void)setAdjustsFontForContentSizeCategory:(BOOL)adjusts { setAdjustsFont(self, adjusts); }
 @end
 
 @implementation UIScreen (UIKitRemainder)

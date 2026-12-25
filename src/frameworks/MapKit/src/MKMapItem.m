@@ -28,6 +28,10 @@ NSString *const MKLaunchOptionsDirectionsModeKey = @"MKLaunchOptionsDirectionsMo
 NSString *const MKLaunchOptionsMapCenterKey = @"MKLaunchOptionsMapCenter";
 NSString *const MKLaunchOptionsMapSpanKey = @"MKLaunchOptionsMapSpan";
 NSString *const MKMapItemTypeIdentifier = @"com.apple.mapkit.map-item";
+NSString *const MKLaunchOptionsDirectionsModeDefault = @"MKLaunchOptionsDirectionsModeDefault";
+NSString *const MKLaunchOptionsDirectionsModeDriving = @"MKLaunchOptionsDirectionsModeDriving";
+NSString *const MKLaunchOptionsDirectionsModeWalking = @"MKLaunchOptionsDirectionsModeWalking";
+NSString *const MKLaunchOptionsDirectionsModeTransit = @"MKLaunchOptionsDirectionsModeTransit";
 
 @implementation MKMapItem
 

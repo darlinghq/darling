@@ -219,15 +219,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UILabel (UIKitAdditions)
-@property (nullable, nonatomic, strong) UIColor *shadowColor;
 @property (nonatomic) UILabelVibrancy preferredVibrancy;
-@property (nonatomic) BOOL adjustsFontSizeToFitWidth;
 @property (nonatomic) BOOL allowsDefaultTighteningForTruncation;
 @property (nonatomic) NSInteger lineBreakStrategy;
 @property (nonatomic) BOOL showsExpansionTextWhenTruncated;
 @property (nonatomic) CGFloat minimumFontSize;
 @property (nonatomic) BOOL adjustsLetterSpacingToFitWidth;
-@property (nullable, nonatomic, copy) NSAttributedString *attributedText;
 @end
 
 @interface UIScrollView (UIKitAdditions)

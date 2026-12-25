@@ -86,6 +86,7 @@ static enum launcher_socket_wait launcherWaitForServerSocket(const char *path, p
 static int server_exit_reports;
 static void reportServerExit(const char *when, int status) { (void)when; (void)status; ++server_exit_reports; }
 static int startLock;
+static int prefixLock;
 static void unlockContainerStart(int fd) { (void)fd; }
 static int startup(pid_t pidInit) {
 """

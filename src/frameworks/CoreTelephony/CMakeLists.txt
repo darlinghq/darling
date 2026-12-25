@@ -19,6 +19,7 @@ add_framework(CoreTelephony
 
     SOURCES
         src/CoreTelephony.m
+        src/CTCellularPlanStatus.m
         src/CTIMSRegistrationStatus.m
         src/CTAsciiAddress.m
         src/CTRadioAccessTechnology.m

@@ -162,6 +162,17 @@ void _RecordDisposeMMHandle(Handle h)
 		DisposeHandle(h);
 }
 
+int _RecordHeapDisposeHandle(Handle h)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (!installed || !h || !heap.ownsHandle(heap.ctx, (void**) h))
+		return 0;
+	heap.disposeHandle(heap.ctx, (void**) h);
+	return 1;
+}
+
 extern int _MemoryHandleKnown(Handle h);
 
 long _RecordHandleBlockSize(void** h)

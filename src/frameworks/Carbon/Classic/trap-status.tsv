@@ -55,8 +55,8 @@ ClosePort	darling		fn=classic_ClosePort ptrs=none
 OpenCPort	darling	QuickDraw shadow CGrafPort in caller storage (task T1a)	fn=classic_OpenCPort ptrs=none
 InitCPort	darling		fn=classic_InitCPort ptrs=none
 CloseCPort	darling		fn=classic_CloseCPort ptrs=none
-SetPort	darling		fn=classic_SetPort ptrs=none
-GetPort	darling		fn=classic_GetPort
+SetPort	darling		fn=classic_SetPort ptrs=none screen=none
+GetPort	darling		fn=classic_GetPort screen=none
 PortSize	darling	QuickDraw port geometry over Darling's QD
 MovePortTo	darling
 SetOrigin	darling
@@ -72,11 +72,11 @@ GetIndSymbol	classic	selector 7
 # allocate, resize, report or move zones are served by the classic layer over the SIZE partition (classic_mem.h, task M3s).
 NewPtr	darling	Memory Manager over Darling's MacMemory	fn=classic_NewPtr
 NewPtrClear	darling	flag variant	fn=classic_NewPtrClear
-DisposeHandle	darling		fn=classic_DisposeHandle
-DisposePtr	darling		fn=classic_DisposePtr
-HLock	darling		fn24=classic24_HLock
-HUnlock	darling		fn24=classic24_HUnlock
-GetHandleSize	darling		fn24=classic24_GetHandleSize
+DisposeHandle	darling		fn=classic_DisposeHandle screen=none
+DisposePtr	darling		fn=classic_DisposePtr screen=none
+HLock	darling		fn24=classic24_HLock screen=none
+HUnlock	darling		fn24=classic24_HUnlock screen=none
+GetHandleSize	darling		fn24=classic24_GetHandleSize screen=none
 SetHandleSize	darling		fn=classic_SetHandleSize
 ReallocateHandle	darling	gives an empty handle a block, charged to the partition (classic_mem.c)	fn=classic_ReallocateHandle
 EmptyHandle	darling	frees a handle's block and leaves it empty (classic_mem.c)	fn=classic_EmptyHandle
@@ -90,7 +90,7 @@ PtrAndHand	classic	Memory Manager Utilities on the classic heap, registers in an
 GetResource	darling	Resource Manager over Darling's Resources.cpp	fn24=classic24_GetResource
 Get1Resource	darling		fn24=classic24_Get1Resource
 ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResource
-ResError	darling
+ResError	darling		screen=none
 PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	fn=classic_PBHCreateSync ptrs=ioNamePtr
 PBHOpenSync	darling		fn=classic_PBHOpenSync ptrs=ioNamePtr,ioBuffer
 PBWriteSync	darling	the Sound Driver (reference number -4) takes synthesizer records, any other reference number is a file (classic_sounddrv.h)	fn=classic_PBWriteSync ptrs=ioNamePtr,ioBuffer
@@ -303,20 +303,20 @@ StuffHex	darling
 # Darling's QD (ApplicationServices) already has the classic signatures; a 68k port is paired with a Carbon port by the shadow GrafPort
 # (classic_grafport.h) and the mirror syncs the two around every trap.
 Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)
-AddPt	darling
-SubPt	darling
+AddPt	darling		screen=none
+SubPt	darling		screen=none
 DeltaPoint	darling	QuickDraw point difference (QD, QDRects.c)
 SlopeFromAngle	darling	QuickDraw angle to slope (QD, QDRects.c)
 AngleFromSlope	darling	QuickDraw slope to angle (QD, QDRects.c, QUIRK on the rounding)
-SetPt	darling
-EqualPt	darling
-SetRect	darling
-OffsetRect	darling
-InsetRect	darling
-SectRect	darling
-UnionRect	darling
-EqualRect	darling
-EmptyRect	darling
+SetPt	darling		screen=none
+EqualPt	darling		screen=none
+SetRect	darling		screen=none
+OffsetRect	darling		screen=none
+InsetRect	darling		screen=none
+SectRect	darling		screen=none
+UnionRect	darling		screen=none
+EqualRect	darling		screen=none
+EmptyRect	darling		screen=none
 PtInRect	darling		screen=none
 NewRgn	darling
 OpenRgn	darling
@@ -345,7 +345,7 @@ MapPt	darling
 MapRect	darling
 MapRgn	darling
 ScalePt	darling
-Pt2Rect	darling
+Pt2Rect	darling		screen=none
 PtToAngle	darling	clockwise angle from the rectangle's top centre to a point (QD, QDRects.c)
 LocalToGlobal	darling
 GlobalToLocal	darling
@@ -428,6 +428,7 @@ SetStdProcs	darling	fills the 68k QDProcs record with the addresses of the Std* 
 SetStdCProcs	darling	the same for a CQDProcs record	fn=classic_SetStdCProcs ptrs=none
 InitCursor	darling
 SetCursor	darling		screen=none
+# HideCursor, ShowCursor, ObscureCursor and ShieldCursor also answer through the cursor jump vectors in low memory (classic_lowmem.c, GUESS CV1).
 HideCursor	darling
 ShowCursor	darling
 ObscureCursor	darling
@@ -457,16 +458,16 @@ FillCRgn	darling
 FillCPoly	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
 # resize or empty a block go through classic_mem.c, which keeps the partition charge right.
-GetPtrSize	darling		fn24=classic24_GetPtrSize
-HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none
-HSetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HSetState ptrs=none
-HPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HPurge ptrs=none
-HNoPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HNoPurge ptrs=none
+GetPtrSize	darling		fn24=classic24_GetPtrSize screen=none
+HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none screen=none
+HSetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HSetState ptrs=none screen=none
+HPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HPurge ptrs=none screen=none
+HNoPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HNoPurge ptrs=none screen=none
 MaxBlock	darling	the largest free block, nothing compacted or purged (classic_mem.c)	fn=classic_MaxBlock
 MaxBlockSys	darling		fn=classic_MaxBlockSys
-PurgeSpace	darling	total (D0) and contiguous (A0) free space after a general purge, nothing purged (classic_mem.c); the dispatcher restores A0 for a trap word with bit 8 clear (0xA062), so only a program that issues it as 0xA162 sees the contiguous size in A0 (GUESS MM2)	fn=classic_PurgeSpace
+PurgeSpace	darling	total (D0) and contiguous (A0) free space after a general purge, nothing purged (classic_mem.c); the dispatcher restores A0 for a trap word with bit 8 clear (0xA062), so only a program that issues it as 0xA162 sees the contiguous size in A0 (GUESS MM2)	fn=classic_PurgeSpace screen=none
 PurgeSpaceSys	darling		fn=classic_PurgeSpaceSys
-HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none
+HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none screen=none
 PtrZone	darling	classic_mem.c	fn=classic_PtrZone ptrs=none
 SetPtrSize	darling	classic_mem.c: the partition charge follows the block	fn=classic_SetPtrSize ptrs=none
 NewEmptyHandle	darling	classic_mem.c	fn=classic_NewEmptyHandle
@@ -479,9 +480,9 @@ TempFreeMem	darling		fn=classic_TempFreeMem
 TempMaxMem	darling		fn=classic_TempMaxMem
 TempTopMem	darling		fn=classic_TempTopMem
 StackSpace	classic	SP minus ApplLimit (classic_run.c)
-HSetRBit	darling		fn24=classic24_HSetRBit
-HClrRBit	darling		fn24=classic24_HClrRBit
-RecoverHandle	darling		fn24=classic24_RecoverHandle
+HSetRBit	darling		fn24=classic24_HSetRBit screen=none
+HClrRBit	darling		fn24=classic24_HClrRBit screen=none
+RecoverHandle	darling		fn24=classic24_RecoverHandle screen=none
 RecoverHandleSys	darling		fn=RecoverHandle fn24=classic24_RecoverHandle
 MoveHHi	darling		fn24=classic24_MoveHHi
 ReserveMem	darling		fn24=classic24_ReserveMem
@@ -502,7 +503,7 @@ Count1Resources	darling
 Count1Types	darling
 CountResources	darling
 CountTypes	darling
-CurResFile	darling
+CurResFile	darling		screen=none
 DetachResource	darling		fn24=classic24_DetachResource
 Get1IndResource	darling		fn24=classic24_Get1IndResource
 Get1IndType	darling
@@ -520,7 +521,7 @@ RGetResource	darling	no ROM resources: the chain, which ends in the System file,
 SetResPurge	darling	classic_reshandle.c	fn=classic_SetResPurge
 InitResources	darling	GUESS RM2	fn=classic_InitResources
 RsrcZoneInit	darling	GUESS RM2	fn=classic_RsrcZoneInit
-HomeResFile	darling		fn24=classic24_HomeResFile
+HomeResFile	darling		fn24=classic24_HomeResFile screen=none
 LoadResource	darling		fn24=classic24_LoadResource
 RemoveResource	darling		fn24=classic24_RemoveResource
 SetResAttrs	darling		fn24=classic24_SetResAttrs
@@ -554,11 +555,11 @@ FlashMenuBar	darling
 GetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemCmd ptrs=none
 GetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemMark ptrs=none
 GetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetItemStyle ptrs=none
-GetMenuBar	darling
+GetMenuBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_GetMenuBar ptrs=none
 GetMenuHandle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuHandle ptrs=none
 GetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenuItemText ptrs=none
 GetMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_GetMenu ptrs=none
-GetNewMBar	darling
+GetNewMBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_GetNewMBar ptrs=none
 HiliteMenu	darling
 InsertMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenuItem ptrs=none
 InsertMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenu ptrs=none
@@ -579,7 +580,7 @@ PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kep
 SetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemCmd ptrs=none
 SetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemMark ptrs=none
 SetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemStyle ptrs=none
-SetMenuBar	darling
+SetMenuBar	darling	classic_menus.c: the menu list handle is in the documented format, with the MenuInfo records' handles	fn=classic_menu_SetMenuBar ptrs=none
 SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuItemText ptrs=none
 # The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics
 # and FMSwapFont take a record whose fields are numbers (the handles in them Darling leaves NIL), so nothing in the record is translated;
@@ -916,8 +917,8 @@ ValidRgn	darling		ptrs=none
 MoveWindow	darling		ptrs=none
 SizeWindow	darling		ptrs=none
 DrawGrowIcon	darling		ptrs=none
-GetWRefCon	darling		ptrs=none
-SetWRefCon	darling		ptrs=none
+GetWRefCon	darling		ptrs=none screen=none
+SetWRefCon	darling		ptrs=none screen=none
 SetWindowPic	darling		ptrs=none
 GetWindowPic	darling		ptrs=none
 GetWVariant	darling		ptrs=none

@@ -19,5 +19,25 @@
 
 #import <WebKit/DOMNode.h>
 
+@class DOMNodeList;
+
 @interface DOMElement : DOMNode
+- (NSString *)tagName;
+- (NSString *)idName;
+- (void)setIdName:(NSString *)value;
+- (NSString *)className;
+- (void)setClassName:(NSString *)value;
+- (NSString *)innerHTML;
+- (void)setInnerHTML:(NSString *)value;
+- (NSString *)outerHTML;
+- (void)setOuterHTML:(NSString *)value;
+- (NSString *)innerText;
+- (void)setInnerText:(NSString *)value;
+- (NSString *)getAttribute:(NSString *)name;
+- (void)setAttribute:(NSString *)name value:(NSString *)value;
+- (void)removeAttribute:(NSString *)name;
+- (BOOL)hasAttribute:(NSString *)name;
+- (DOMNodeList *)getElementsByTagName:(NSString *)name;
+- (DOMElement *)querySelector:(NSString *)selectors;
+- (DOMNodeList *)querySelectorAll:(NSString *)selectors;
 @end

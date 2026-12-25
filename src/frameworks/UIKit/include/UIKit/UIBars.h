@@ -21,6 +21,7 @@
 
 #import <UIKit/UIView.h>
 #import <UIKit/UIImage.h>
+#import <UIKit/UIAppearance.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -67,6 +68,9 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
 @property (nonatomic) NSInteger tag;
 - (void)setTitleTextAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes forState:(NSUInteger)state;
 - (nullable NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(NSUInteger)state;
+@end
+
+@interface UIBarItem (UIAppearance) <UIAppearance>
 @end
 
 @interface UIBarButtonItem : UIBarItem

@@ -999,25 +999,55 @@ static uint32_t narrow(uint32_t v, unsigned size)
 	return size == 1 ? v & 0xFFu : size == 2 ? v & 0xFFFFu : v;
 }
 
+/* The bytes [addr, addr + size) lie in memory that the engine maps for the program for the whole run (its image: low memory, the A5
+   world, the stack, the segments; or its zone, which is mapped up to its reserve), so they can be read in place; NULL when they do not
+   or the run is not known */
+static const uint8_t *run_mapped(const struct classic_glue_env *env, uint32_t addr, unsigned size)
+{
+	const struct run *r = env->call_ctx;
+	const struct classic_zone *z;
+	const uint8_t *p;
+
+	if (r == NULL || size == 0 || addr > UINT32_MAX - (size - 1u))
+		return NULL;
+	if ((p = classic_image_at(&r->l->img, addr, size)) != NULL)
+		return p;
+	z = r->l->mem.zone;
+	if (z != NULL && classic_zone_owns(z, addr) && classic_zone_owns(z, addr + (size - 1u)))
+		return cg_host(env, addr);
+	return NULL;
+}
+
 /* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
-   call's own error: the bytes go through a pipe, whose write fails with EFAULT on an unmapped source (Linux behaviour: POSIX does not specify it; the host is Linux, and a write of at most 4 bytes never blocks). Under the engine lock. */
+   call's own error: the bytes go through a pipe, whose write fails with EFAULT on an unmapped source (Linux behaviour: POSIX does not specify it; the host is Linux, and a write of at most 4 bytes never blocks). Under the engine lock.
+   Bytes in the memory the run maps are read in place: QuickDraw's records of the current port are checked this way at every trap, and
+   the two system calls of the pipe cost more than the rest of a simple trap in an emulated launcher. */
 static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
 {
 	static int fds[2] = { -1, -1 };
 	const struct classic_glue_env *env = ctx;
+	const uint8_t *in_place;
 	uint8_t b[4];
 	unsigned i;
 	uint32_t v = 0;
 	ssize_t n;
 
+	if (size > sizeof b)
+		return 0;
+	if (env->addr_mask)
+		addr &= env->addr_mask;  /* as cg_ptr does: a 24-bit program's pointer may carry Memory Manager flag bits in its high byte */
+	if ((in_place = run_mapped(env, addr, size)) != NULL) {
+		for (i = 0; i < size; i++)
+			v = v << 8 | in_place[i];
+		*value = v;
+		return 1;
+	}
 	if (fds[0] < 0) {
 		if (pipe(fds) != 0)
 			return 0;
 		fcntl(fds[0], F_SETFD, FD_CLOEXEC);  /* a child process does not inherit it */
 		fcntl(fds[1], F_SETFD, FD_CLOEXEC);
 	}
-	if (env->addr_mask)
-		addr &= env->addr_mask;  /* as cg_ptr does: a 24-bit program's pointer may carry Memory Manager flag bits in its high byte */
 	n = write(fds[1], cg_host(env, addr), size);
 	if (n > 0 && read(fds[0], b, (size_t)n) != n)
 		return 0;

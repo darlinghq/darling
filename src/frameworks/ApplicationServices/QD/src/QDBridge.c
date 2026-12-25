@@ -368,6 +368,9 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	if (port->lockCount > 0)
 		port->lockCount--;
 	QDFlushPortBuffer(inPort, NULL);
+	// what the context drew is a drawing call of its own, which ends here (QDScreenDrawingEnd)
+	QDScreenDrawingBegin();
+	QDScreenDrawingEnd();
 	return noErr;
 }
 

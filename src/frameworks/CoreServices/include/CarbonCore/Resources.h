@@ -106,6 +106,7 @@ Handle Get1Resource(ResType type, ResID resId);
 
 Handle GetNamedResource(ResType type, ConstStr255Param name);
 Handle Get1NamedResource(ResType type, ConstStr255Param name);
+Handle GetNextFOND(Handle fondHandle);
 
 void LoadResource(Handle res);
 void ReleaseResource(Handle res);

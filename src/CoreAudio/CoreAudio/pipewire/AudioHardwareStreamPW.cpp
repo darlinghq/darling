@@ -74,6 +74,10 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 		m_stream = nullptr;
 		return;
 	}
+}
+
+void AudioHardwareStreamPW::start()
+{
 	m_running.store(true, std::memory_order_relaxed);
 	m_thread = std::thread([this] { pump(); });
 }

@@ -205,6 +205,14 @@ struct qt_sound *qt_sound_new(const struct qt_sound_segment *segments,
     return sound;
 }
 
+void qt_sound_prepare(struct qt_sound *sound)
+{
+    if (!sound || sound->started || sound->failed)
+        return;
+    sound->started = open_output(sound);
+    sound->failed = !sound->started;
+}
+
 void qt_sound_update(struct qt_sound *sound, double rate, double position,
                      double end, short volume)
 {
@@ -218,10 +226,8 @@ void qt_sound_update(struct qt_sound *sound, double rate, double position,
     sound->anchor = now_ns();
     sound->placed = 0;
     pthread_mutex_unlock(&sound->lock);
-    if (rate != 0 && !sound->started && !sound->failed) {
-        sound->started = open_output(sound);
-        sound->failed = !sound->started;
-    }
+    if (rate != 0)
+        qt_sound_prepare(sound);
 }
 
 void qt_sound_free(struct qt_sound *sound)

@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <cstring>
 #include <new>
 #include <stdint.h>
@@ -276,6 +277,12 @@ void DisposeHandle(Handle handle)
 	if (!handle)
 	{
 		setMemErr(nilHandleErr);
+		return;
+	}
+	// a handle of the record heap (MacRecordHeap.h) that a framework gave the program goes back to that heap
+	if (_RecordHeapDisposeHandle(handle))
+	{
+		setMemErr(noErr);
 		return;
 	}
 	{
@@ -836,6 +843,13 @@ GrowZoneUPP GetGrowZone(void)
 }
 
 // The UPP calls: a UPP is the routine itself on this platform. Old binaries import them as functions.
+// The handle a grow zone function must leave alone (Inside Macintosh: Memory, "GZSaveHnd"). No grow zone function is called, as memory
+// comes from the system on demand, so there is never one.
+Handle GZSaveHnd(void)
+{
+	return nullptr;
+}
+
 GrowZoneUPP NewGrowZoneUPP(GrowZoneProcPtr userRoutine) { return userRoutine; }
 PurgeUPP NewPurgeUPP(PurgeProcPtr userRoutine) { return userRoutine; }
 UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }

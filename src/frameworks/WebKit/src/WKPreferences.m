@@ -51,11 +51,38 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 #else
 
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
+// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
+// header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#import <objc/runtime.h>
+
+static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus;
+
+static void setFlag(id object, const void *key, BOOL value) {
+    objc_setAssociatedObject(object, key, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 @implementation WKPreferences
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        setFlag(self, &kJavaScript, YES);
+        setFlag(self, &kWindows, YES);
+    }
+    return self;
+}
+
+- (CGFloat)minimumFontSize { return (CGFloat)[objc_getAssociatedObject(self, &kMinimumFontSize) doubleValue]; }
+- (void)setMinimumFontSize:(CGFloat)size {
+    objc_setAssociatedObject(self, &kMinimumFontSize, [NSNumber numberWithDouble:size], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (BOOL)javaScriptCanOpenWindowsAutomatically { return [objc_getAssociatedObject(self, &kWindows) boolValue]; }
+- (void)setJavaScriptCanOpenWindowsAutomatically:(BOOL)flag { setFlag(self, &kWindows, flag); }
+- (BOOL)javaScriptEnabled { return [objc_getAssociatedObject(self, &kJavaScript) boolValue]; }
+- (void)setJavaScriptEnabled:(BOOL)flag { setFlag(self, &kJavaScript, flag); }
+- (BOOL)tabFocusesLinks { return [objc_getAssociatedObject(self, &kTabFocus) boolValue]; }
+- (void)setTabFocusesLinks:(BOOL)flag { setFlag(self, &kTabFocus, flag); }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

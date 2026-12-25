@@ -96,7 +96,8 @@ static bool has_data(const vImage_Buffer *const buf[], unsigned count) {
 
 enum { A, R, G, B, CHANNELS };
 
-// One buffer's pixel: a little-endian integer of `bytes` bytes. A channel of width 0 is not in it.
+// One buffer's pixel: an integer of `bytes` bytes, host-endian for the 16-bit formats (as the header says) and with the
+// first channel in the first byte for the others. A channel of width 0 is not in it.
 typedef struct {
     uint8_t bytes;
     uint8_t shift[CHANNELS], width[CHANNELS];
@@ -120,6 +121,11 @@ static const uint8_t bayer[8][8] = {
     {  3, 35, 11, 43,  1, 33,  9, 41 }, { 51, 19, 59, 27, 49, 17, 57, 25 },
     { 15, 47,  7, 39, 13, 45,  5, 37 }, { 63, 31, 55, 23, 61, 29, 53, 21 },
 };
+
+// The position in the pixel's integer of its byte i in memory.
+static inline unsigned byte_shift(const Format *f, unsigned i) {
+    return 8 * (f->bytes == 2 && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ ? 1 - i : i);
+}
 
 // ---- the general conversion
 
@@ -180,7 +186,7 @@ static void convert_pixels(const Conversion *c, const vImage_Buffer *region, uns
                 const uint8_t *p = (const uint8_t *)c->src[s]->data + y * c->src[s]->rowBytes + x * f->bytes;
                 uint32_t word = 0;
                 for (unsigned i = 0; i < f->bytes; i++)
-                    word |= (uint32_t)p[i] << (8 * i);
+                    word |= (uint32_t)p[i] << byte_shift(f, i);
                 for (unsigned ch = 0; ch < CHANNELS; ch++) {
                     if (f->width[ch])
                         v[ch] = (word >> f->shift[ch]) & ((1u << f->width[ch]) - 1);
@@ -209,7 +215,7 @@ static void convert_pixels(const Conversion *c, const vImage_Buffer *region, uns
                 }
                 uint8_t *p = (uint8_t *)dest->data + y * dest->rowBytes + x * f->bytes;
                 for (unsigned i = 0; i < f->bytes; i++)
-                    p[i] = (uint8_t)(word >> (8 * i));
+                    p[i] = (uint8_t)(word >> byte_shift(f, i));
             }
         }
     }

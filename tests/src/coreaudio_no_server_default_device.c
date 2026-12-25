@@ -1,11 +1,13 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // A system with no sound server has no audio device, as a Mac without any: the default output and input device
-// properties of the system object answer kAudioObjectUnknown with no error, and where macOS has the Sound Manager
+// properties of the system object answer kAudioObjectUnknown with no error, an audio output queue is created but
+// can be neither primed nor started (kAudioQueueErr_InvalidDevice, as on macOS 26.7.3), and where macOS has the Sound Manager
 // (32-bit) SndNewChannel fails with -2004 and leaves the channel pointer alone (see sound_manager_channels.c for
 // the observation on macOS 10.14.4). The test points PipeWire and PulseAudio at sockets that do not exist, so it needs
 // no special setup of the guest.
 #include <CoreAudio/CoreAudio.h>
+#include <AudioToolbox/AudioToolbox.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +28,33 @@ static OSStatus defaultDevice(AudioObjectPropertySelector selector, AudioDeviceI
 
 	*device = 0xDEADBEEF;
 	return AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, device);
+}
+
+static void queueCallback(void* userData, AudioQueueRef queue, AudioQueueBufferRef buffer)
+{
+}
+
+static void testQueue(void)
+{
+	AudioStreamBasicDescription format = { 44100, kAudioFormatLinearPCM,
+		kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked, 4, 1, 4, 2, 16, 0 };
+	AudioQueueRef queue = NULL;
+	AudioQueueBufferRef buffer = NULL;
+	UInt32 frames = 0;
+
+	CHECK(AudioQueueNewOutput(&format, queueCallback, NULL, NULL, NULL, 0, &queue) == noErr);
+	if (!queue)
+		return;
+	CHECK(AudioQueueAllocateBuffer(queue, 4096, &buffer) == noErr);
+	if (buffer)
+	{
+		memset(buffer->mAudioData, 0, 4096);
+		buffer->mAudioDataByteSize = 4096;
+		CHECK(AudioQueueEnqueueBuffer(queue, buffer, 0, NULL) == noErr);
+	}
+	CHECK(AudioQueuePrime(queue, 0, &frames) == kAudioQueueErr_InvalidDevice);
+	CHECK(AudioQueueStart(queue, NULL) == kAudioQueueErr_InvalidDevice);
+	AudioQueueDispose(queue, true);
 }
 
 int main(void)
@@ -56,6 +85,7 @@ int main(void)
 	}
 	CHECK(defaultDevice(kAudioHardwarePropertyDefaultOutputDevice, &device) == noErr && device == kAudioObjectUnknown);
 	CHECK(defaultDevice(kAudioHardwarePropertyDefaultInputDevice, &device) == noErr && device == kAudioObjectUnknown);
+	testQueue();
 #if !__LP64__
 	SndChannelPtr channel = NULL;
 

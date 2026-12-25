@@ -21,6 +21,24 @@
 #import <UIKit/UIKit.h>
 
 @implementation UIMenuDisplayPreferences
+
++ (BOOL)supportsSecureCoding
+{
+	return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init]) && [coder containsValueForKey:@"maximumNumberOfTitleLines"])
+		[self setMaximumNumberOfTitleLines:[coder decodeIntegerForKey:@"maximumNumberOfTitleLines"]];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger:[self maximumNumberOfTitleLines] forKey:@"maximumNumberOfTitleLines"];
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
 	UIMenuDisplayPreferences *copy = [[[self class] allocWithZone:zone] init];

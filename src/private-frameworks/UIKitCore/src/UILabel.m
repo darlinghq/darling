@@ -33,6 +33,13 @@
 	BOOL _disabled;
 	BOOL _highlighted;
 	CGFloat _preferredMaxLayoutWidth;
+	/* Set while the text has its own attributes; its string is _text. */
+	NSAttributedString *_attributedText;
+	UIColor *_shadowColor;
+	CGSize _shadowOffset;
+	BOOL _adjustsFontSizeToFitWidth;
+	CGFloat _minimumScaleFactor;
+	UIBaselineAdjustment _baselineAdjustment;
 }
 
 static UIFont *defaultFont(void)
@@ -43,6 +50,7 @@ static UIFont *defaultFont(void)
 - (void)_labelInit
 {
 	_numberOfLines = 1;
+	_shadowOffset = CGSizeMake(0, -1);
 	_textAlignment = NSTextAlignmentNatural;
 	_lineBreakMode = NSLineBreakByTruncatingTail;
 	[self setUserInteractionEnabled:NO];
@@ -73,11 +81,66 @@ static UIFont *defaultFont(void)
 }
 
 - (NSString *)text { return _text; }
-- (void)setText:(NSString *)text { _text = [text copy]; [self _textChanged]; }
+- (void)setText:(NSString *)text
+{
+	_text = [text copy];
+	_attributedText = nil;
+	[self _textChanged];
+}
+- (NSAttributedString *)attributedText
+{
+	if (_attributedText != nil)
+		return _attributedText;
+	if (_text == nil)
+		return nil;
+	return [[NSAttributedString alloc] initWithString:_text
+	                                       attributes:@{ NSFontAttributeName : [self font],
+	                                                     NSForegroundColorAttributeName : [self textColor] }];
+}
+- (void)setAttributedText:(NSAttributedString *)text
+{
+	_attributedText = [text copy];
+	_text = [[text string] copy];
+	[self _textChanged];
+}
+/* Setting the font or colour of a label with an attributed text applies it to
+ * the whole string. */
+- (void)_setAttribute:(NSAttributedStringKey)name value:(id)value
+{
+	if (_attributedText == nil)
+		return;
+	NSMutableAttributedString *text = [_attributedText mutableCopy];
+	NSRange all = NSMakeRange(0, [text length]);
+	if (value != nil)
+		[text addAttribute:name value:value range:all];
+	else
+		[text removeAttribute:name range:all];
+	_attributedText = [text copy];
+}
+- (UIColor *)shadowColor { return _shadowColor; }
+- (void)setShadowColor:(UIColor *)color { _shadowColor = color; [self setNeedsDisplay]; }
+- (CGSize)shadowOffset { return _shadowOffset; }
+- (void)setShadowOffset:(CGSize)offset { _shadowOffset = offset; [self setNeedsDisplay]; }
+- (BOOL)adjustsFontSizeToFitWidth { return _adjustsFontSizeToFitWidth; }
+- (void)setAdjustsFontSizeToFitWidth:(BOOL)adjusts { _adjustsFontSizeToFitWidth = adjusts; [self setNeedsDisplay]; }
+- (CGFloat)minimumScaleFactor { return _minimumScaleFactor; }
+- (void)setMinimumScaleFactor:(CGFloat)factor { _minimumScaleFactor = factor; [self setNeedsDisplay]; }
+- (UIBaselineAdjustment)baselineAdjustment { return _baselineAdjustment; }
+- (void)setBaselineAdjustment:(UIBaselineAdjustment)adjustment { _baselineAdjustment = adjustment; [self setNeedsDisplay]; }
 - (UIFont *)font { return _font ?: defaultFont(); }
-- (void)setFont:(UIFont *)font { _font = font; [self _textChanged]; }
+- (void)setFont:(UIFont *)font
+{
+	_font = font;
+	[self _setAttribute:NSFontAttributeName value:[self font]];
+	[self _textChanged];
+}
 - (UIColor *)textColor { return _textColor ?: [UIColor blackColor]; }
-- (void)setTextColor:(UIColor *)color { _textColor = color; [self setNeedsDisplay]; }
+- (void)setTextColor:(UIColor *)color
+{
+	_textColor = color;
+	[self _setAttribute:NSForegroundColorAttributeName value:[self textColor]];
+	[self setNeedsDisplay];
+}
 - (UIColor *)highlightedTextColor { return _highlightedTextColor; }
 - (void)setHighlightedTextColor:(UIColor *)color { _highlightedTextColor = color; [self setNeedsDisplay]; }
 - (NSTextAlignment)textAlignment { return _textAlignment; }
@@ -112,15 +175,24 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 	return _disabled ? [color colorWithAlphaComponent:0.5] : color;
 }
 
-/* Lines that wrap keep their wrapping mode; the truncating modes truncate
- * the last line, which CoreText applies to a single-line layout. */
-- (CTFramesetterRef)_createFramesetter
+static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CGFloat scale, NSRange range)
 {
-	NSString *text = _text;
-	if ([text length] == 0)
+	CTFontRef ctFont = CTFontCreateWithName((__bridge CFStringRef)[font fontName], [font pointSize] * scale, NULL);
+	if (ctFont == NULL)
+		return;
+	[string addAttribute:(__bridge NSString *)kCTFontAttributeName value:(__bridge id)ctFont range:range];
+	CFRelease(ctFont);
+}
+
+/* The label's text as CoreText draws it: every run has a CoreText font and
+ * colour.  scale shrinks the fonts; color, when given, replaces every colour
+ * (the shadow pass).  Lines that wrap keep their wrapping mode; the
+ * truncating modes truncate the last line, which CoreText applies to a
+ * single-line layout. */
+- (CTFramesetterRef)_createFramesetterWithScale:(CGFloat)scale color:(UIColor *)color
+{
+	if ([_text length] == 0)
 		return NULL;
-	UIFont *font = [self font];
-	CTFontRef ctFont = CTFontCreateWithName((__bridge CFStringRef)[font fontName], [font pointSize], NULL);
 	CTTextAlignment alignment = coreTextAlignment(_textAlignment);
 	CTLineBreakMode breakMode = (CTLineBreakMode)_lineBreakMode;
 	if (_numberOfLines != 1 && breakMode >= kCTLineBreakByTruncatingHead)
@@ -130,29 +202,63 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 		{ kCTParagraphStyleSpecifierLineBreakMode, sizeof(breakMode), &breakMode },
 	};
 	CTParagraphStyleRef paragraph = CTParagraphStyleCreate(settings, 2);
-	NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
-	if (ctFont != NULL)
-		attributes[(__bridge NSString *)kCTFontAttributeName] = (__bridge id)ctFont;
-	attributes[(__bridge NSString *)kCTForegroundColorAttributeName] = (__bridge id)[[self _drawingColor] CGColor];
+	NSMutableAttributedString *string = [[NSMutableAttributedString alloc] initWithString:_text];
+	NSRange all = NSMakeRange(0, [string length]);
+	UIColor *base = color ?: [self _drawingColor];
+	BOOL override = color != nil || _highlighted || _disabled;
+	setFontAttribute(string, [self font], scale, all);
+	[string addAttribute:(__bridge NSString *)kCTForegroundColorAttributeName value:(__bridge id)[base CGColor] range:all];
+	[_attributedText enumerateAttributesInRange:all
+	                                    options:0
+	                                 usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+		UIFont *font = attributes[NSFontAttributeName];
+		if (font != nil)
+			setFontAttribute(string, font, scale, range);
+		UIColor *foreground = attributes[NSForegroundColorAttributeName];
+		if (foreground != nil && !override)
+			[string addAttribute:(__bridge NSString *)kCTForegroundColorAttributeName
+			               value:(__bridge id)[foreground CGColor] range:range];
+		for (NSString *name in @[ NSUnderlineStyleAttributeName, NSKernAttributeName ])
+			if (attributes[name] != nil)
+				[string addAttribute:name value:attributes[name] range:range];
+	}];
 	if (paragraph != NULL)
-		attributes[(__bridge NSString *)kCTParagraphStyleAttributeName] = (__bridge id)paragraph;
-	NSAttributedString *string = [[NSAttributedString alloc] initWithString:text attributes:attributes];
+		[string addAttribute:(__bridge NSString *)kCTParagraphStyleAttributeName value:(__bridge id)paragraph range:all];
 	CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)string);
 	if (paragraph != NULL)
 		CFRelease(paragraph);
-	if (ctFont != NULL)
-		CFRelease(ctFont);
 	return framesetter;
+}
+
+/* The font scale that makes a single line fit width, no smaller than
+ * minimumScaleFactor; 1 when the label does not shrink its text.
+ * QUIRK: a minimumScaleFactor of 0 (the default) sets no lower limit, although
+ * the documentation says the current font size is then the smallest.
+ * Black-box observation of a Mac Catalyst program on macOS 26.7.3: a 40
+ * character 20 pt label 100 points wide draws shrunk to fit with factor 0.
+ * Test: tests/src/uikit_label_text.m. */
+- (CGFloat)_scaleForWidth:(CGFloat)width
+{
+	if (!_adjustsFontSizeToFitWidth || _numberOfLines != 1 || width <= 0)
+		return 1;
+	CTFramesetterRef framesetter = [self _createFramesetterWithScale:1 color:nil];
+	if (framesetter == NULL)
+		return 1;
+	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
+	                                                           CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NULL);
+	CFRelease(framesetter);
+	return size.width <= width ? 1 : MAX(width / ceil(size.width), MAX(MIN(_minimumScaleFactor, 1), 0));
 }
 
 /* The rectangle the text needs, at the top-left of bounds, at most
  * numberOfLines lines (0 means no limit) high. */
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines
 {
-	CTFramesetterRef framesetter = [self _createFramesetter];
+	CGFloat scale = [self _scaleForWidth:bounds.size.width];
+	CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:nil];
 	if (framesetter == NULL)
 		return CGRectMake(bounds.origin.x, bounds.origin.y, 0, 0);
-	CGFloat lineHeight = [[self font] lineHeight];
+	CGFloat lineHeight = [[self font] lineHeight] * scale;
 	CGFloat maxHeight = numberOfLines > 0 ? ceil(lineHeight * numberOfLines) : CGFLOAT_MAX;
 	CGFloat maxWidth = numberOfLines == 1 ? CGFLOAT_MAX : bounds.size.width;
 	/* A line CoreText lays out can be a little taller than the font's line
@@ -179,21 +285,12 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 	return [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
 }
 
-/* The text is drawn vertically centred in the rectangle. */
-- (void)drawTextInRect:(CGRect)rect
+- (void)_drawText:(CTFramesetterRef)framesetter inRect:(CGRect)rect textRect:(CGRect)textRect
+           context:(CGContextRef)context
 {
-	CGContextRef context = UIGraphicsGetCurrentContext();
-	CTFramesetterRef framesetter = [self _createFramesetter];
-	if (context == NULL || framesetter == NULL) {
-		if (framesetter != NULL)
-			CFRelease(framesetter);
-		return;
-	}
-	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGFloat top = rect.origin.y + floor((rect.size.height - textRect.size.height) / 2);
 	CGFloat width = _numberOfLines == 1 ? MAX(rect.size.width, textRect.size.width) : rect.size.width;
 	CGContextSaveGState(context);
-	CGContextClipToRect(context, rect);
 	/* CoreText lays out upwards from the bottom-left corner. */
 	CGContextTranslateCTM(context, 0, top + textRect.size.height);
 	CGContextScaleCTM(context, 1, -1);
@@ -209,7 +306,27 @@ static CTTextAlignment coreTextAlignment(NSTextAlignment alignment)
 	}
 	CGPathRelease(path);
 	CGContextRestoreGState(context);
-	CFRelease(framesetter);
+}
+
+/* The text is drawn vertically centred in the rectangle, over its shadow. */
+- (void)drawTextInRect:(CGRect)rect
+{
+	CGContextRef context = UIGraphicsGetCurrentContext();
+	CGFloat scale = [self _scaleForWidth:rect.size.width];
+	if (context == NULL || [_text length] == 0)
+		return;
+	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
+	CGContextSaveGState(context);
+	CGContextClipToRect(context, rect);
+	for (int pass = _shadowColor != nil ? 0 : 1; pass < 2; pass++) {
+		CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:pass == 0 ? _shadowColor : nil];
+		if (framesetter == NULL)
+			continue;
+		CGRect target = pass == 0 ? CGRectOffset(rect, _shadowOffset.width, _shadowOffset.height) : rect;
+		[self _drawText:framesetter inRect:target textRect:textRect context:context];
+		CFRelease(framesetter);
+	}
+	CGContextRestoreGState(context);
 }
 
 - (void)drawRect:(CGRect)rect

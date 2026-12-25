@@ -163,7 +163,8 @@ void AudioHardwareStreamPAInput::start()
 
 	pa_stream_set_read_callback(m_stream, paStreamReadCB, this);
 
-	int rv = pa_stream_connect_record(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr,
+	m_bufferAttr = battr;
+	m_connected = 0 <= pa_stream_connect_record(m_stream, static_cast<AudioHardwareImplPA*>(m_hw)->paDeviceName(), &battr,
 		pa_stream_flags_t(PA_STREAM_INTERPOLATE_TIMING | PA_STREAM_ADJUST_LATENCY | PA_STREAM_AUTO_TIMING_UPDATE)
 	);
 	// std::cout << "AudioHardwareStreamPAInput::start() rv = " << rv << std::endl;

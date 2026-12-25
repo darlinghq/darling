@@ -11,7 +11,7 @@ extern const AVMetadataKey AVMetadataQuickTimeMetadataKeyContentIdentifier;
 // Private: the maker-note key (as a string) under which an asset identifier is stored.
 extern NSString *const AVAppleMakerNote_AssetIdentifier;
 
-typedef NSString *AVMetadataFormat;
+typedef NSString *AVMetadataFormat NS_STRING_ENUM;
 extern const AVMetadataFormat AVMetadataFormatISOUserData;
 
 extern AVMetadataKey const AVMetadataID3MetadataKeyAlbumSortOrder API_AVAILABLE(macos(10.7));

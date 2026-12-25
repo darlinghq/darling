@@ -86,6 +86,12 @@ OSErr ReplaceGestaltValue(OSType selector, SInt32 replacementValue);
 OSErr SetGestaltValue(OSType selector, SInt32 newValue);
 OSErr DeleteGestaltValue(OSType selector);
 
+// A selector whose answer a function computes (Inside Macintosh: Operating System Utilities, Gestalt Manager). Deprecated since Mac OS X 10.3.
+typedef OSErr (*SelectorFunctionProcPtr)(OSType selector, SInt32* response);
+typedef SelectorFunctionProcPtr SelectorFunctionUPP;
+OSErr NewGestalt(OSType selector, SelectorFunctionUPP gestaltFunction);
+OSErr ReplaceGestalt(OSType selector, SelectorFunctionUPP gestaltFunction, SelectorFunctionUPP* oldGestaltFunction);
+
 #ifdef __cplusplus
 }
 #endif
