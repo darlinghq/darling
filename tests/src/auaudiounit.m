@@ -365,6 +365,8 @@ static void testVersion2(AURenderPullInputBlock pull)
 	unit.scheduleParameterBlock(AUEventSampleTimeImmediate, N / 2, kDynamicsProcessorParam_Threshold, -30);
 	CHECK(renderOnce(unit.renderBlock, pull, 0, N, left, right) == noErr);
 	CHECK(AudioUnitGetParameter(v2, kDynamicsProcessorParam_Threshold, kAudioUnitScope_Global, 0, &value) == noErr && value == -30);
+	// The scheduled change did not go through the parameter.
+	CHECK([unit.parameterTree parameterWithAddress:kDynamicsProcessorParam_Threshold].value == -30);
 
 	BridgeUnit *bridge = [[[BridgeUnit alloc] initWithComponentDescription:dynamics options:0 error:&error] autorelease];
 	CHECK([bridge isMemberOfClass:[BridgeUnit class]] && bridge.audioUnit != NULL);

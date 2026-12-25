@@ -115,6 +115,9 @@ static BOOL AUParameterOnNotificationQueue(void) {
 	NSArray *_dependentParameters;
 	AUValue _value;
 	BOOL _stale;
+@public
+	// The audio unit can change the value by itself, so every read asks the provider.
+	BOOL _live;
 }
 
 - (instancetype) initWithIdentifier: (NSString *) identifier name: (NSString *) name address: (AUParameterAddress) address min: (AUValue) min max: (AUValue) max unit: (AudioUnitParameterUnit) unit unitName: (NSString *) unitName flags: (AudioUnitParameterOptions) flags valueStrings: (NSArray *) valueStrings dependentParameters: (NSArray *) dependentParameters;
@@ -466,6 +469,8 @@ AU_HOOK_ACCESSORS(AUImplementorDisplayNameWithLengthCallback, implementorDisplay
 
 - (void) markAsVersion2Tree {
 	_version2 = YES;
+	for (AUParameter *parameter in [self allParameters])
+		parameter->_live = YES;
 }
 
 @end
@@ -579,7 +584,7 @@ AU_HOOK_ACCESSORS(AUImplementorDisplayNameWithLengthCallback, implementorDisplay
 		stale = _stale;
 		stored = _value;
 	}
-	if (stale) {
+	if (stale || _live) {
 		AUImplementorValueProvider provider = [self nearestHook: @selector(implementorValueProvider)];
 
 		if (provider) {
