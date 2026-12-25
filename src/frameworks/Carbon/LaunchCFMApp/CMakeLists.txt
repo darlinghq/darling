@@ -58,7 +58,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_kind.c ${classic_dir}/classic_cfm68k.c ${classic_dir}/classic_cfm68k_load.c ${classic_dir}/classic_cfm.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c ${classic_dir}/classic_rfork.c
-				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
+				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_ppcmem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
 				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_nav.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c ${classic_dir}/classic_diskinit.c ${classic_dir}/classic_components.c
 				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c ${classic_dir}/classic_time.c
