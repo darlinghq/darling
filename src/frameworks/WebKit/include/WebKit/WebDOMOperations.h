@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,5 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMRange.h>
-#import "WKStubForwarding.h"
-
-@implementation DOMRange
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
+// The archives, frames and markup of DOM objects are declared with their classes.
+#import <WebKit/DOM.h>

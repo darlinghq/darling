@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,21 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMHTMLElement.h>
-#import "WKStubForwarding.h"
-#import "proxy/WKRScript.h"
+// The Document Object Model of a page. Each header declares the classes of one part of it.
 
-// The methods go through the JavaScript object of the node in the WebKit runner (proxy/WKRScript).
-@implementation DOMHTMLElement
-
-- (NSString *)title {
-    return WKRDOMGet(self, @"title");
-}
-
-- (void)setTitle:(NSString *)value {
-    WKRDOMSet(self, @"title", value);
-}
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-@end
+#import <WebKit/DOMCore.h>
+#import <WebKit/DOMStylesheets.h>
+#import <WebKit/DOMCSS.h>
+#import <WebKit/DOMEvents.h>
+#import <WebKit/DOMHTML.h>
+#import <WebKit/DOMRanges.h>
+#import <WebKit/DOMTraversal.h>
+#import <WebKit/DOMViews.h>
+#import <WebKit/DOMXPath.h>

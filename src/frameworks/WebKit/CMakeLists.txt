@@ -64,25 +64,15 @@ add_framework(WebKit
         src/_WKWebsiteDataStore.m
         src/_WKWebsiteDataStoreConfiguration.m
         src/_WKWebsitePolicies.m
-        src/DOMCharacterData.m
-        src/DOMComment.m
-        src/DOMDocument.m
-        src/DOMElement.m
-        src/DOMHTMLAnchorElement.m
-        src/DOMHTMLAreaElement.m
-        src/DOMHTMLElement.m
-        src/DOMHTMLHeadingElement.m
-        src/DOMHTMLImageElement.m
-        src/DOMHTMLInputElement.m
-        src/DOMHTMLLinkElement.m
-        src/DOMHTMLMetaElement.m
-        src/DOMHTMLOptionElement.m
-        src/DOMHTMLScriptElement.m
-        src/DOMHTMLTextAreaElement.m
-        src/DOMNode.m
-        src/DOMNodeList.m
-        src/DOMObject.m
-        src/DOMRange.m
+        src/DOMCore.m
+        src/DOMStylesheets.m
+        src/DOMCSS.m
+        src/DOMEvents.m
+        src/DOMHTML.m
+        src/DOMRanges.m
+        src/DOMTraversal.m
+        src/DOMViews.m
+        src/DOMXPath.m
         src/WebView.m
         src/WebArchive.m
         src/WebBackForwardList.m
@@ -220,6 +210,7 @@ add_framework(WebKit
         src/proxy/WKRWebViewValue.m
         RunnerProtocol/WKRLegacyWire.c
         src/proxy/WKRScript.m
+        src/proxy/WKRDOM.m
         src/HIWebView.m
         src/CarbonUtils.m
         RunnerProtocol/WKRChannel.c
@@ -277,7 +268,7 @@ set_source_files_properties(
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the proxy only, from a copy of this directory
 # without the annotations GCC does not parse: the WebKit 1 API over the runner (which is 64-bit) --
 # WebPreferences, WebView, WebFrame, data sources, history, policy, input, WebScriptObject and the
-# basic DOM classes --, the HIWebView of Carbon applications, and the channel to the runner. The
+# DOM classes --, the HIWebView of Carbon applications, and the channel to the runner. The
 # other classes of the stub (WKWebView is 10.10 and later) are not part of it. With the webkit
 # component, the slice is merged into the stub's i386 file, which the real WebKit's build joins to
 # its own slices.
@@ -291,8 +282,8 @@ if (DARLING_PPC)
 	foreach (source IN ITEMS src/WebKit.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
 			src/WebDataSource.m src/WebBackForwardList.m src/WebHistoryItem.m src/WebResource.m src/WebPolicyDelegate.m
 			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m src/WebFrameView.m
-			src/WebScriptObject.m src/DOMObject.m src/DOMNode.m src/DOMNodeList.m src/DOMDocument.m src/DOMElement.m
-			src/DOMHTMLElement.m src/DOMHTMLInputElement.m
+			src/WebScriptObject.m src/DOMCore.m src/DOMStylesheets.m src/DOMCSS.m src/DOMEvents.m
+			src/DOMHTML.m src/DOMRanges.m src/DOMTraversal.m src/DOMViews.m src/DOMXPath.m src/proxy/WKRDOM.m
 			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m src/proxy/WKRLegacyCoding.m src/proxy/WKRLegacyDelegates.m
 			src/proxy/WKRInput.m src/proxy/WKRScript.m src/proxy/WKRLegacyLoading.m src/proxy/WKRDownload.m
 			src/proxy/WKRCookies.m

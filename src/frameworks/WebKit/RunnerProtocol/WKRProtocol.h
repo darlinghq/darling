@@ -364,7 +364,7 @@ enum {
 	// runner -> client. Body: u32 handle, u32 references given back.
 	WKR_MSG_SCRIPT_RELEASE_CLIENT = WKR_MSG_SCRIPT_FIRST + 0x03,
 	// runner -> client (sync): the window object of a frame was cleared for a new page, and the
-	// client may now add its objects. Body: u32 frame ID. Reply fields: none.
+	// client may now add its objects. Body: frame ref (WKRLegacyWire.h), one value (the window object). Reply fields: none.
 	WKR_MSG_SCRIPT_DID_CLEAR_WINDOW = WKR_MSG_SCRIPT_FIRST + 0x04,
 
 	// --- WP-B: preferences, cookies, data of WebView (0x57520600-0x5752067F) ----------------
