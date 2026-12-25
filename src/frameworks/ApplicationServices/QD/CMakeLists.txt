@@ -7,6 +7,9 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 
 set(FRAMEWORK_VERSION "A")
 
+# elfcalls.h: whether the pixels of a window port were written (QDDrawing.c)
+include_directories("${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls")
+
 generate_sdk_framework(QD
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/QD"
@@ -52,7 +55,6 @@ add_framework(QD
 	CoreFoundation
 	CoreGraphics
 	CoreText
-	ImageIO
         system
 )
 
@@ -70,14 +72,14 @@ if (DARLING_PPC)
 		SOURCES ${qd_ppc_sources}
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
-			"${CMAKE_CURRENT_SOURCE_DIR}/src"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls"
 			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		OUTPUT_NAME QD
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText ImageIO
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics CoreText
 		STATIC_LIBGCC)
 	add_dependencies(QD_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(QD QD)

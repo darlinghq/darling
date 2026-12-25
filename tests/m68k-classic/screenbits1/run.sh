@@ -4,7 +4,7 @@
 #
 # The screen memory test: a pure 68k application (screenbits1, a SIZE resource without the 32-bit flag, so a 24-bit application, unless ADDRESSING is
 # 32; no acceptSuspendResumeEvents, so it has the classic screen to itself) is launched by the classic launcher in the guest of an installed Darling that
-# has ppc in DARLING_EMU_GUESTS. It writes pixels straight into the screen's memory (qd.screenBits), goes through the event loop, hides and shows
+# has ppc in DARLING_EMU_GUESTS. It writes pixels straight into the screen's memory (qd.screenBits), draws through a port on the screen, goes through the event loop, hides and shows
 # its window, and writes a result record that check_result.py checks. Needs a window system (DISPLAY, or WAYLAND_DISPLAY with
 # DARLING_APPKIT_BACKEND=wayland, in the environment).
 #

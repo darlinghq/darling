@@ -1,0 +1,65 @@
+// CFLAGS: -framework Foundation -framework AVFAudio
+// Copyright (C) 2026 Darling developers
+//
+// AVAudioRoutingArbiter, as described on its AVFAudio page
+// (https://developer.apple.com/documentation/avfaudio/avaudioroutingarbiter): one shared arbiter, a completion
+// handler called asynchronously, and leaveArbitration. That the handler reports no device change and no error
+// when there is nothing to switch is what macOS 26.7.3 does on a machine without AirPods. Prints PASS, or the failures with a non-zero exit status.
+#import <AVFAudio/AVFAudio.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static int g_failures = 0;
+
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+static void testArbitration(void)
+{
+	AVAudioRoutingArbiter* arbiter = AVAudioRoutingArbiter.sharedRoutingArbiter;
+	CHECK(arbiter != nil);
+	CHECK(arbiter == AVAudioRoutingArbiter.sharedRoutingArbiter);
+
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	// Held by the caller while it calls, so a handler run on the caller's stack would see it set.
+	__block volatile BOOL inCall = YES;
+	__block BOOL ranInCall = NO;
+	__block int calls = 0;
+	__block BOOL changed = YES;
+	__block BOOL failed = YES;
+	__block BOOL onMain = YES;
+	NSThread* caller = [NSThread currentThread];
+	[arbiter beginArbitrationWithCategory:AVAudioRoutingArbitrationCategoryPlayback
+	                    completionHandler:^(BOOL defaultDeviceChanged, NSError* error) {
+		ranInCall = inCall && [NSThread currentThread] == caller;
+		changed = defaultDeviceChanged;
+		failed = error != nil;
+		onMain = [NSThread isMainThread];
+		calls++;
+		dispatch_semaphore_signal(done);
+	}];
+	inCall = NO;
+
+	CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+	// Time for a second, unwanted call.
+	usleep(200000);
+	CHECK(calls == 1);
+	CHECK(!ranInCall);
+	CHECK(!changed);
+	CHECK(!failed);
+	CHECK(!onMain);
+
+	[arbiter leaveArbitration];
+	dispatch_release(done);
+}
+
+int main(void)
+{
+	@autoreleasepool
+	{
+		testArbitration();
+	}
+
+	if (g_failures == 0)
+		printf("PASS\n");
+	return g_failures != 0;
+}

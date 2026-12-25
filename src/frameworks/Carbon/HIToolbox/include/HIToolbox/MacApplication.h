@@ -20,7 +20,7 @@
 #ifndef _HITOOLBOX_MACAPPLICATION_H_
 #define _HITOOLBOX_MACAPPLICATION_H_
 
-#include <CarbonCore/CarbonCore.h>
+#include <CoreServices/CoreServices.h>
 
 #ifdef __cplusplus
 extern "C" {

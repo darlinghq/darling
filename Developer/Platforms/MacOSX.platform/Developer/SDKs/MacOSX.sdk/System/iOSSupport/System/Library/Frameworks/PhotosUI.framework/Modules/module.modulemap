@@ -1,0 +1,5 @@
+framework module PhotosUI [system] {
+  umbrella header "PhotosUI.h"
+  export *
+  module * { export * }
+}

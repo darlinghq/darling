@@ -3,15 +3,19 @@
 /* The MenuInfo record a 68k application reads through a MenuHandle (Inside Macintosh: Macintosh Toolbox Essentials, Menu
    Manager, "Menu Records"): menuID, menuWidth and menuHeight (INTEGER), menuProc (the handle of the menu definition
    function), enableFlags (LONGINT: bit 0 enables the menu, bit n item n, up to item 31; items beyond 31 are always
-   enabled) and menuData, the title as a Pascal string.
+   enabled) and menuData: the title as a Pascal string, then for each item its text as a Pascal string and a byte each for the
+   icon number, the keyboard equivalent, the marking character and the style, then a zero byte (Inside Macintosh volume I, Menu
+   Manager, "Defining Your Own Menus").
 
    The record is kept in step with the menu of Darling's Menu Manager (classic_menus.c): this file is the layout, the
    flag arithmetic and the choice of traps around which the record is synchronised, which need no Darling. Offsets of the
-   fields and the sizes are Multiversal's MenuMgr.yaml (MIT) and the book's; menuData holds only the title here (GUESS M1). */
+   fields and the sizes are Multiversal's MenuMgr.yaml (MIT) and the book's. The items of menuData are for reading: what a
+   program writes into them does not reach the menu. */
 #ifndef CLASSIC_MENUS_RECORD_H
 #define CLASSIC_MENUS_RECORD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define CLASSIC_MENUINFO_ID 0u
@@ -44,6 +48,9 @@ void classic_menu_list_write(uint8_t *list, const uint32_t *bar, const uint8_t *
 /* The flags of a menu whose items (1 to count) are enabled where enabled[i] is true: item bits beyond the count are set (a
    new item is enabled), so is the bit of an item beyond the 31st by not having one */
 uint32_t classic_menu_flags(bool menu_enabled, const bool *item_enabled, unsigned count);
+
+/* Writes one item of menuData at `at` (text is a Pascal string) and returns the number of bytes, text[0] + 5 */
+size_t classic_menu_item_write(uint8_t *at, const uint8_t *text, uint8_t icon, uint8_t cmd, uint8_t mark, uint8_t style);
 
 /* The record in guest memory (big-endian) */
 void classic_menu_record_write(uint8_t *record, const struct classic_menu_state *s);

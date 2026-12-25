@@ -17,10 +17,51 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedLookup.h>
+#import "CUINamedPrivate.h"
 #import <darling-stub-forwarding.h>
 
 @implementation CUINamedLookup
+
+- (id)_initWithName:(NSString *)name rendition:(_CUICarRendition *)rendition store:(_CUICarStore *)store
+{
+    if ((self = [super init]) == nil)
+        return nil;
+    _name = [name copy];
+    _appearance = [(rendition ? [store appearanceNameOfRendition: rendition] : @"NSAppearanceNameSystem") copy];
+    _renditionName = [(rendition ? [store renditionNameOfRendition: rendition] : @"") copy];
+    // The rendition's bytes are in the store's file.
+    _storageRef = [store retain];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    [_appearance release];
+    [_renditionName release];
+    [_storageRef release];
+    [super dealloc];
+}
+
+- (NSString *)name
+{
+    return _name;
+}
+
+- (NSString *)appearance
+{
+    return _appearance;
+}
+
+- (NSString *)renditionName
+{
+    return _renditionName;
+}
+
+- (NSString *)description
+{
+    return [NSString stringWithFormat: @"<%@ %p: %@ (%@, %@)>", [self class], self, _name, _renditionName, _appearance];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
@@ -28,16 +69,6 @@
 }
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
 {
     DarlingStubForwardInvocation(self, anInvocation);
 }

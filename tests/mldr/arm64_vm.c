@@ -86,6 +86,50 @@ static void test_concurrent_access(size_t page)
 	emu_arm64_vm_destroy(&vm);
 }
 
+// Compare-exchanges of several threads on one word while another thread changes the protection of the next page:
+// each increment is an atomic of its own (the exchange holds the VM lock shared, as a write does), so none is lost.
+enum { EXCHANGE_THREADS = 4, EXCHANGE_INCREMENTS = 20000 };
+
+static void* add_by_exchange(void* context)
+{
+	const struct copy_test* test = context;
+	for (unsigned i = 0; i < EXCHANGE_INCREMENTS; ++i) {
+		uint64_t expected = 0;
+		CHECK(emu_arm64_vm_read(test->vm, test->address, &expected, sizeof(expected), false));
+		for (;;) {
+			const uint64_t replacement = expected + 1;
+			const enum darling_emu_arm64_exchange result =
+				emu_arm64_vm_exchange(test->vm, test->address, &expected, &replacement, sizeof(expected));
+			if (result == DARLING_EMU_ARM64_EXCHANGED)
+				break;
+			CHECK(result == DARLING_EMU_ARM64_MISMATCH);
+		}
+	}
+	return NULL;
+}
+
+static void test_concurrent_exchanges(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const long mapped = emu_arm64_vm_map(&vm, 0, 2 * page, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	struct copy_test counter = {&vm, (uintptr_t)mapped, sizeof(uint64_t)};
+	struct copy_test next = {&vm, (uintptr_t)mapped + page, page};
+	pthread_t threads[EXCHANGE_THREADS], writer;
+	CHECK(pthread_create(&writer, NULL, toggle_protection, &next) == 0);
+	for (unsigned i = 0; i < EXCHANGE_THREADS; ++i)
+		CHECK(pthread_create(&threads[i], NULL, add_by_exchange, &counter) == 0);
+	for (unsigned i = 0; i < EXCHANGE_THREADS; ++i)
+		CHECK(pthread_join(threads[i], NULL) == 0);
+	CHECK(pthread_join(writer, NULL) == 0);
+	uint64_t total = 0;
+	CHECK(emu_arm64_vm_read(&vm, counter.address, &total, sizeof(total), false));
+	CHECK(total == (uint64_t)EXCHANGE_THREADS * EXCHANGE_INCREMENTS);
+	CHECK(emu_arm64_vm_unmap(&vm, counter.address, 2 * page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 struct futex_test {
 	struct emu_arm64_vm* vm;
 	uintptr_t address;
@@ -96,7 +140,8 @@ struct futex_test {
 static void* wait_on_guest_word(void* context)
 {
 	struct futex_test* test = context;
-	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline);
+	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline,
+		CLOCK_MONOTONIC);
 	return NULL;
 }
 
@@ -109,7 +154,7 @@ static void test_futex_unmap(size_t page)
 	struct futex_test test = { .vm = &vm, .address = mapped };
 	CHECK(clock_gettime(CLOCK_MONOTONIC, &test.deadline) == 0);
 	test.deadline.tv_sec += 4;
-	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline);
+	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline, CLOCK_MONOTONIC);
 	if (mismatch != -ENOSYS) {
 		CHECK(mismatch == -EAGAIN);
 		pthread_t thread;
@@ -132,7 +177,7 @@ static void test_futex_unmap(size_t page)
 	} else {
 		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
 	}
-	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1) == -EFAULT);
+	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, FUTEX_BITSET_MATCH_ANY) == -EFAULT);
 	emu_arm64_vm_destroy(&vm);
 }
 
@@ -316,6 +361,7 @@ int main(void)
 	CHECK(munmap(host, page) == 0);
 	emu_arm64_vm_destroy(&vm);
 	test_concurrent_access(page);
+	test_concurrent_exchanges(page);
 	test_futex_unmap(page);
 	test_syscall_buffers(page);
 	test_fork_advice(page);

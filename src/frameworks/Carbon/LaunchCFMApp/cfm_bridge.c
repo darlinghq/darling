@@ -1,6 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
 #include "cfm_classic_files.h"
+#include "cfm_pkg1.h"
+#include "cfm_pkg2.h"
+#include "cfm_pkg3.h"
+#include "cfm_pkg4.h"
+#include "cfm_pkg5.h"
+#include "cfm_pkg6.h"
+#include "cfm_pkg7.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -97,6 +104,14 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 			return mm_refusal("NewRoutineDescriptor", st);
 		return env->m68k->new_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
 			: "NewRoutineDescriptor: no memory for the descriptor of a 68K routine";
+	}
+	/* a PowerPC routine of a 68K program that loaded PowerPC code: a descriptor the 68K engine can run */
+	if ((args[2] & 0xFFu) == CFM_ISA_POWERPC && args[0] != 0 && env->m68k != NULL && env->m68k->new_powerpc_descriptor != NULL) {
+		st = cfm_procinfo_decode(args[1], &info);
+		if (st != CFM_MM_OK)
+			return mm_refusal("NewRoutineDescriptor", st);
+		return env->m68k->new_powerpc_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
+			: "NewRoutineDescriptor: no memory for the descriptor of a PowerPC routine";
 	}
 	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
 	/* the procedure information of a PowerPC routine is what 68K code that calls it will need */
@@ -538,8 +553,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DiskEject", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "DriveStatus", cfm_tb_no_such_drive },
 	{ "InterfaceLib", "SetTagBuffer", cfm_tb_no_error },
-	{ "InterfaceLib", "DMRegisterNotifyProc", cfm_tb_no_error },
-	{ "DisplayLib", "DMRegisterNotifyProc", cfm_tb_no_error },
 	/* the machine is not shut down, restarted or reconfigured by a program */
 	{ "InterfaceLib", "ShutDwnPower", nothing_to_do },
 	{ "InterfaceLib", "ShutDwnStart", nothing_to_do },
@@ -643,8 +656,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PRelRspCB", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "SVersion", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "SGetBlock", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_out_of_bounds },
-	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_no_more_resources },
+	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_no_more_resources },
 	{ "InterfaceLib", "SFindStruct", cfm_tb_slot_out_of_bounds },
 	{ "InterfaceLib", "Control", cfm_tb_close_driver },
 	{ "InterfaceLib", "KillIO", cfm_tb_close_driver },
@@ -675,6 +688,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
 	{ "CarbonLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
 	{ "CarbonLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
+	/* GetFormatOrder is a CarbonLib call too (QuickdrawText.h: CarbonLib 1.0 and later); its direction procedure is the program's code */
+	{ "CarbonLib", "GetFormatOrder", cfm_tb_pkg1_get_format_order },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetApplZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
@@ -747,6 +762,19 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	/* package 1: Script Manager, Text Utilities (and their old names), Text Services Manager, Dictionary Manager */
+#include "cfm_pkg1_rows.inc"
+	/* package 2: AppleTalk and Ethernet, Slot Manager */
+#include "cfm_pkg2_rows.inc"
+	/* package 3: Power Manager, SCSI Manager, Data Access Manager, PPC Toolbox, Device Manager, Sound Driver */
+#include "cfm_pkg3_rows.inc"
+	/* package 4: File Manager, Desktop Manager, Resource Manager */
+#include "cfm_pkg4_rows.inc"
+	/* package 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager */
+#include "cfm_pkg5_rows.inc"
+	/* package 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events */
+#include "cfm_pkg6_rows.inc"
+#include "cfm_pkg7_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

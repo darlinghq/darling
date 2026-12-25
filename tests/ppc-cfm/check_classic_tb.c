@@ -319,6 +319,21 @@ static void test_vol(void)
 		&& rd16(out) == BOOT && g_guest(NULL, name, 5)[0] == 4);
 	CHECK("GetVol with no name pointer is fine", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL && err == 0);
 	CHECK("GetVol with no place for the number is paramErr", classic_tb_get_vol(&tb, &env, name, 0, &err) == NULL && err == -50);
+	{
+		int16_t vol;
+		int32_t dir, proc;
+		uint32_t first;
+
+		/* a default directory that is not the root and has no working directory yet: GetVol opens one for it */
+		default_dir = 100;
+		CHECK("GetVol of a default directory that is not the root answers a working directory number", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL
+			&& err == 0 && classic_tb_is_wd_ref((int16_t)rd16(out)));
+		first = rd16(out);
+		CHECK("that stands for the default directory", classic_tb_wd_lookup(&tb, (int16_t)first, &vol, &dir, &proc) && vol == (int16_t)BOOT && dir == 100);
+		CHECK("and GetVol answers the same number again", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL && rd16(out) == first);
+		classic_tb_close_wd(&tb, (int16_t)first, &err);
+		default_dir = 2;
+	}
 	wd_made(o2, 100, 9, &err);
 	wd = rd16(o2);
 	CHECK("SetVol of a working directory makes its directory the default (HSetVol with the volume and the directory)", classic_tb_set_vol(&tb, &env, 0, (int16_t)wd, &err) == NULL

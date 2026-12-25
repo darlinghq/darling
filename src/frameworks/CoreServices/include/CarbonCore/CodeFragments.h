@@ -70,6 +70,8 @@ OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFr
 OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
 	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage);
 OSErr CloseConnection(CFragConnectionID* connID);
+OSErr CountSymbols(CFragConnectionID connID, long* symCount);
+OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass);
 #endif
 
 #ifdef __cplusplus

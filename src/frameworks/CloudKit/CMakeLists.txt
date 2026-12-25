@@ -12,8 +12,8 @@ generate_sdk_framework(CloudKit
     HEADER "include/CloudKit"
 )
 
-add_framework(CloudKit
-    FAT
+# Separate slices: the Swift object exists for the 64-bit ones only.
+add_separated_framework(CloudKit
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
@@ -109,6 +109,8 @@ add_framework(CloudKit
         src/CKUserIdentityLookupInfo.m
         src/CKDeviceToDeviceShareInvitationToken.m
         src/CKShare.m
+        src/CKAllowedSharingOptions.m
+        src/CKSystemSharingUIObserver.m
         src/CKBehaviorOptions.m
         src/CKPlaceholderOperation.m
         src/CKOperation.m
@@ -286,4 +288,21 @@ add_framework(CloudKit
 )
 
 # The implementations are written for ARC (no retain/release/dealloc anywhere in the target).
-target_compile_options(CloudKit PRIVATE -fobjc-arc)
+target_compile_options(CloudKit_obj PRIVATE -fobjc-arc)
+
+# The Swift methods that are part of the framework itself, not of the libswiftCloudKit overlay, whose Swift module has
+# the same name: the object is built under another name so that the two module files do not clash.
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+    set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+    add_darling_swift_object(CloudKitFrameworkAPI
+        SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
+        MODULES Foundation
+        FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
+    foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+        target_sources(CloudKit_${arch} PRIVATE ${CloudKitFrameworkAPI_OBJECT})
+        set_property(TARGET CloudKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+        target_link_libraries(CloudKit_${arch} PRIVATE
+            "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
+    endforeach()
+endif()

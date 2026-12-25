@@ -3,7 +3,9 @@
 /* Windows in the application's own storage (classic_windows.h): NewWindow and GetNewWindow with a wStorage that is not NIL, and the calls that
    give a window pointer back, and the window definition functions of the application's 'WDEF' resources, for the launcher, which links no
    framework (classic_late.h). */
+#include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
@@ -32,6 +34,8 @@ CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con)
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
+CLASSIC_LATE_VOID(GetGWorld, (void *port, void *gdh), (port, gdh))
+CLASSIC_LATE_VOID(SizeWindow, (void *window, int16_t w, int16_t h, uint8_t update), (window, w, h, update))
 CLASSIC_LATE(int16_t, FindWindow, (uint32_t where, void *window), (where, window))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
@@ -42,6 +46,8 @@ CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 /* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
 CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
+/* HIToolbox (MacWindows.c): the program stored a window definition function of its own in windowDefProc */
+CLASSIC_LATE_VOID(_HIWindowSetProgramDefinition, (void *window, uint8_t own), (window, own))
 
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
@@ -49,6 +55,7 @@ CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
 CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
+CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -63,8 +70,13 @@ static int screen_depth;
 /* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
 static int screen_changed;
 
+static void check_definitions(void);
+static void unwatch_definition(void *window);
+
 void classic_screen_before(void)
 {
+	if (screen_depth == 0)
+		check_definitions();
 	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
 		screen_changed = 1;
 }
@@ -81,8 +93,14 @@ void classic_screen_after(void)
 		if (_QDFlushChangedPorts())
 			screen_changed = 1;
 		_HIClassicScreenAcceptBlock();
+	} else if (screen_depth == 0) {
+		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
+		   is composed into the screen's memory, which the program reads and writes through portBits and qd.screenBits */
+		_QDWindowPortsComposeOnScreen();
 	}
 }
+
+enum { RECORD_PORT_RECT = 16 };
 
 static void *as_storage(void *window)
 {
@@ -104,7 +122,29 @@ static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const
 		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
 }
 
-static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
+static void set_own_definition(void *window, bool own)
+{
+	_HIWindowSetProgramDefinition(window, own ? 1 : 0);
+}
+
+/* The storage is the window record (Inside Macintosh: Macintosh Toolbox Essentials, "NewWindow"), and the Window Manager makes a window's
+   content region from its port rectangle ("Window Definition Function", wCalcRgns): a program that sets the port rectangle of its window
+   in the storage makes the window that size. Darling's window keeps a size of its own, so it is resized to the new rectangle, and the
+   port rectangle stays what the program wrote. */
+static void port_rect_changed(void *window, const int16_t *was, const int16_t *now)
+{
+	int32_t w = (int32_t)now[3] - now[1], h = (int32_t)now[2] - now[0];
+	uint8_t *rect = (uint8_t *)window + RECORD_PORT_RECT;
+	unsigned k;
+
+	if (w <= 0 || h <= 0 || w > INT16_MAX || h > INT16_MAX || (w == (int32_t)was[3] - was[1] && h == (int32_t)was[2] - was[0]))
+		return;
+	SizeWindow(window, (int16_t)w, (int16_t)h, 0);
+	for (k = 0; k < 4; k++)
+		classic_put16(rect + 2 * k, (uint16_t)now[k]);
+}
+
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits, set_own_definition, port_rect_changed };
 
 /* ---- The window list ----
 
@@ -158,6 +198,7 @@ static void *register_window(void *storage, void *window)
 static void forget(void *window)
 {
 	classic_alias_remove(window);
+	unwatch_definition(window);
 	publish_window_list();
 }
 
@@ -207,6 +248,66 @@ static void give_definition(void *window, int16_t proc)
 	classic_put32((uint8_t *)window + RECORD_DEF_PROC, field);
 }
 
+/* windowDefProc of the windows that the application made without storage of its own: their record is Darling's window, where the
+   application stores a definition of its own directly (for a window in its storage classic_alias_before sees the store). `made` is the
+   field as the window was made, `seen` as it was last looked at; a different value is the application's store. */
+static struct definition { void *window; uint32_t made, seen; } *definitions;
+static unsigned definition_count, definition_capacity;
+static pthread_mutex_t definition_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void watch_definition(void *window)
+{
+	pthread_mutex_lock(&definition_lock);
+	if (definition_count == definition_capacity) {
+		unsigned capacity = definition_capacity ? definition_capacity * 2 : 8;
+		struct definition *grown = realloc(definitions, capacity * sizeof *grown);
+
+		if (!grown) {
+			pthread_mutex_unlock(&definition_lock);
+			return;
+		}
+		definitions = grown;
+		definition_capacity = capacity;
+	}
+	definitions[definition_count].window = window;
+	definitions[definition_count].made = definitions[definition_count].seen = classic_get32((uint8_t *)window + RECORD_DEF_PROC);
+	definition_count++;
+	pthread_mutex_unlock(&definition_lock);
+}
+
+static void unwatch_definition(void *window)
+{
+	unsigned i;
+
+	pthread_mutex_lock(&definition_lock);
+	for (i = 0; i < definition_count; i++)
+		if (definitions[i].window == window) {
+			definitions[i] = definitions[--definition_count];
+			break;
+		}
+	pthread_mutex_unlock(&definition_lock);
+}
+
+/* before a call: a definition of the application's own is not a document window of the system (MacWindows.c, classicOwnDefinition) */
+static void check_definitions(void)
+{
+	unsigned i;
+
+	if (!definition_count)
+		return;
+	pthread_mutex_lock(&definition_lock);
+	for (i = 0; i < definition_count; i++) {
+		struct definition *d = &definitions[i];
+		uint32_t now = classic_get32((uint8_t *)d->window + RECORD_DEF_PROC);
+
+		if (now != d->seen) {
+			d->seen = now;
+			_HIWindowSetProgramDefinition(d->window, now != d->made);
+		}
+	}
+	pthread_mutex_unlock(&definition_lock);
+}
+
 /* the window definition ID of a window made from a 'WIND' resource */
 static void give_template_definition(void *window, int16_t id)
 {
@@ -225,6 +326,8 @@ static void give_template_definition(void *window, int16_t id)
 static void *made(void *storage, void *window)
 {
 	storage_in_making = NULL;
+	if (!storage && window)
+		watch_definition(window);
 	return register_window(storage, window);
 }
 
@@ -350,6 +453,14 @@ uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mo
 void *classic_FrontWindow(void)
 {
 	return as_storage(FrontWindow());
+}
+
+/* The current port as GetPort gives it (classic_grafport.c): a window in the program's storage is that storage */
+void classic_GetGWorld(void *port, void *gdh)
+{
+	GetGWorld(port, gdh);
+	if (port)
+		classic_put32(port, (uint32_t)(uintptr_t)as_storage((void *)(uintptr_t)classic_get32(port)));
 }
 
 int16_t classic_FindWindow(uint32_t where, void *window)

@@ -244,6 +244,20 @@ static bool isHidden(const DialogItem* item)
 	return item->bounds.left >= kHiddenOffset / 2;
 }
 
+// An item that is not on view: hidden itself (HideDialogItem), or with a control embedded in a control that is hidden (Control Manager
+// Reference: a hidden control's embedded controls are hidden with it). The Dialog Manager neither draws nor finds such an item.
+static bool isConcealed(const DialogItem* item)
+{
+	if (isHidden(item))
+		return true;
+	for (ControlRef c = item->control ? item->control : item->data; c; c = HIViewGetSuperview(c))
+	{
+		if (!IsControlVisible(c))
+			return true;
+	}
+	return false;
+}
+
 static bool isTextItem(const DialogItem* item)
 {
 	return kindOf(item) == statText || kindOf(item) == editText;
@@ -714,7 +728,7 @@ static CGContextRef beginContext(CGrafPtr port)
 		return NULL;
 	GetPortBounds(port, &bounds);
 	CGContextSaveGState(ctx);
-	CGContextTranslateCTM(ctx, -bounds.left, bounds.bottom);
+	CGContextTranslateCTM(ctx, 0, bounds.bottom - bounds.top);
 	CGContextScaleCTM(ctx, 1, -1);
 	return ctx;
 }
@@ -783,7 +797,7 @@ static void drawItems(Dialog* d, int only)
 	{
 		DialogItem* item = &d->items[i];
 
-		if ((only >= 0 && i != only) || isHidden(item))
+		if ((only >= 0 && i != only) || isConcealed(item))
 			continue;
 		if (kindOf(item) == picItem)
 		{
@@ -821,7 +835,7 @@ static void drawItems(Dialog* d, int only)
 			DialogItem* item = &d->items[i];
 			unsigned char text[256], shown[256];
 
-			if ((only >= 0 && i != only) || isHidden(item))
+			if ((only >= 0 && i != only) || isConcealed(item))
 				continue;
 			if (kindOf(item) == editText && d->te && d->teItem == i)
 			{
@@ -893,7 +907,7 @@ static void redrawItem(Dialog* d, int index)
 	CGrafPtr port = GetWindowPort(d->window);
 	GrafPtr saved = NULL;
 
-	if (!port || !IsWindowVisible(d->window) || isHidden(item))
+	if (!port || !IsWindowVisible(d->window) || isConcealed(item))
 		return;
 	if (item->control)
 	{
@@ -962,7 +976,7 @@ DialogItemIndexZeroBased FindDialogItem(DialogRef theDialog, Point thePt)
 	{
 		const Rect* r = &d->items[i].bounds;
 
-		if (!isHidden(&d->items[i]) && thePt.h >= r->left && thePt.h < r->right && thePt.v >= r->top && thePt.v < r->bottom)
+		if (!isConcealed(&d->items[i]) && thePt.h >= r->left && thePt.h < r->right && thePt.v >= r->top && thePt.v < r->bottom)
 			return (DialogItemIndexZeroBased) i;
 	}
 	return -1;
@@ -972,7 +986,7 @@ static bool isEnabled(Dialog* d, DialogItemIndex itemNo)
 {
 	DialogItem* item = itemOf(d, itemNo);
 
-	return item && !(item->type & itemDisable) && !isHidden(item);
+	return item && !(item->type & itemDisable) && !isConcealed(item);
 }
 
 static void setFocus(Dialog* d, int index)
@@ -1058,7 +1072,7 @@ static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bo
 		{
 			int i = (d->focus + k) % d->count;
 
-			if (kindOf(&d->items[i]) == editText && !isHidden(&d->items[i]))
+			if (kindOf(&d->items[i]) == editText && !isConcealed(&d->items[i]))
 			{
 				setFocus(d, i);
 				break;
@@ -2157,22 +2171,11 @@ static void ditlExtent(const unsigned char* raw, Size size, bool big, int* right
 // documented to that precision. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: items that
 // reached 90 across were appended to a window 300 wide, which became 395 wide, and the items began at 300).
 // Test: test_ditl in tests/src/classic_dialog_manager.c
-void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
+// Appends the items of a list (a copy, which this frees) to the dialog by the method of AppendDITL
+static void appendItemList(Dialog* d, unsigned char* copy, Size size, DITLMethod method)
 {
-	Dialog* d = dialogOf(theDialog);
-
-	if (!d || !theHandle || !*theHandle)
-		return;
-
-	Size size = _RecordGetMMHandleSize(theHandle);
-	unsigned char* copy = malloc(size ? size : 1);
 	Rect content;
 	int right, bottom, dh = 0, dv = 0;
-
-	if (!copy)
-		return;
-	memcpy(copy, *theHandle, size);
-
 	bool big = ditlIsBigEndian(copy, size);
 
 	GetWindowBounds(d->window, kWindowContentRgn, &content);
@@ -2181,6 +2184,13 @@ void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
 		dh = content.right - content.left;
 	else if (method == appendDITLBottom)
 		dv = content.bottom - content.top;
+	else if (method < 0 && -method <= d->count)
+	{
+		// a negative method: the items are offset from the top left corner of the item whose number is its absolute value (Dialog
+		// Manager Reference, AppendDITL)
+		dh = d->items[-method - 1].bounds.left;
+		dv = d->items[-method - 1].bounds.top;
+	}
 	if (addItems(d, copy, size, big, dh, dv) == noErr)
 	{
 		if (method == appendDITLRight)
@@ -2191,6 +2201,39 @@ void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
 			InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	}
 	free(copy);
+}
+
+void AppendDITL(DialogRef theDialog, Handle theHandle, DITLMethod method)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (!d || !theHandle || !*theHandle)
+		return;
+
+	Size size = _RecordGetMMHandleSize(theHandle);
+	unsigned char* copy = malloc(size ? size : 1);
+
+	if (!copy)
+		return;
+	memcpy(copy, *theHandle, size);
+	appendItemList(d, copy, size, method);
+}
+
+// AppendDITL with the items of the 'DITL' resource of that ID (Dialog Manager Reference, AppendDialogItemList): resNotFound when there is
+// no such resource
+OSErr AppendDialogItemList(DialogRef dialog, SInt16 ditlID, DITLMethod method)
+{
+	Dialog* d = dialogOf(dialog);
+	Size size = 0;
+	unsigned char* copy;
+
+	if (!d)
+		return paramErr;
+	copy = copyResource('DITL', ditlID, &size);
+	if (!copy)
+		return resNotFound;
+	appendItemList(d, copy, size, method);
+	return noErr;
 }
 
 // Removes the last items; the window stays as it is

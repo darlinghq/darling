@@ -20,6 +20,9 @@ int32_t classic_DragTheRgn(void *rgn, uint32_t start_pt, void *limit, void *slop
 uint8_t classic_LSearch(void *data, int16_t data_len, void *search_proc, void *cell, void *list);
 int32_t classic_LLastClick(void *list);
 
+/* TextEdit */
+void classic_TEClick(uint32_t pt, uint8_t extend, void *te);
+
 /* QuickDraw */
 void classic_SeedCFill(void *src_bits, void *dst_bits, void *src_rect, void *dst_rect, int16_t seed_h, int16_t seed_v, uint32_t match_proc,
 	int32_t match_data);

@@ -177,7 +177,7 @@ out_bad:
 	}
 }
 
-void
+struct conncb *
 ipc_open(int fd, job_t j)
 {
 	struct conncb *c = calloc(1, sizeof(struct conncb));
@@ -194,6 +194,7 @@ ipc_open(int fd, job_t j)
 	c->j = j;
 	LIST_INSERT_HEAD(&connections, c, sle);
 	kevent_mod(fd, EVFILT_READ, EV_ADD, 0, 0, &c->kqconn_callback);
+	return c;
 }
 
 void
@@ -215,11 +216,22 @@ ipc_listen_callback(void *obj __attribute__((unused)), struct kevent *kev)
 			return;
 		}
 
+#ifdef DARLING
+		/* The users' sessions are hosted here, so a user's requests come
+		 * here; ipc_readmsg_user says how they differ from root's. */
+		if (euid != geteuid()) {
+			struct conncb *c = ipc_open(cfd, NULL);
+			c->user_scoped = true;
+			c->user = euid;
+			return;
+		}
+#else
 		if (euid != geteuid()) {
 			launchd_syslog(LOG_NOTICE | LOG_CONSOLE, "*** launchd[%d] failed to euid check on incoming caller (%d != %d)", getpid(), euid, geteuid());
 			(void)runtime_close(cfd);
 			return;
 		}
+#endif
 	}
 
 	ipc_open(cfd, NULL);
@@ -356,6 +368,62 @@ ipc_readmsg(launch_data_t msg, void *context)
 	launch_data_free(rmc.resp);
 }
 
+#ifdef DARLING
+static launch_data_t
+ipc_submit_for_user(launch_data_t data, uid_t user)
+{
+	if (launch_data_get_type(data) != LAUNCH_DATA_ARRAY) {
+		return launch_data_new_errno(job_import_for_user(data, user));
+	}
+
+	size_t count = launch_data_array_get_count(data);
+	launch_data_t resp = launch_data_alloc(LAUNCH_DATA_ARRAY);
+	if (resp == NULL) {
+		return launch_data_new_errno(ENOMEM);
+	}
+	for (size_t i = 0; i < count; i++) {
+		launch_data_array_set_index(resp, launch_data_new_errno(job_import_for_user(launch_data_array_get_index(data, i), user)), i);
+	}
+	return resp;
+}
+
+/* The requests of a user other than root that differ from root's: the user
+ * submits jobs as job_import_for_user describes, and the list of jobs holds
+ * the user's own jobs, as the user's own launchd lists them on macOS. The
+ * requests that change launchd itself (shutdown, the user environment,
+ * resource limits) are refused. Returns NULL for a request that is served as
+ * root's is: reading, starting, stopping and removing any job, which an
+ * authorized user may do on macOS and Darling enforces no authorization.
+ */
+static launch_data_t
+ipc_readmsg_user(launch_data_t data, const char *cmd, uid_t user)
+{
+	if (data == NULL) {
+		if (!strcmp(cmd, LAUNCH_KEY_GETJOBS)) {
+			launch_data_t resp = job_export_user_all(user);
+			if (resp == NULL) {
+				return launch_data_new_errno(ENOMEM);
+			}
+			ipc_revoke_fds(resp);
+			return resp;
+		}
+		if (!strcmp(cmd, LAUNCH_KEY_SHUTDOWN)) {
+			return launch_data_new_errno(EPERM);
+		}
+		return NULL;
+	}
+
+	if (!strcmp(cmd, LAUNCH_KEY_SUBMITJOB)) {
+		return ipc_submit_for_user(data, user);
+	}
+	if (!strcmp(cmd, LAUNCH_KEY_SETUSERENVIRONMENT) || !strcmp(cmd, LAUNCH_KEY_UNSETUSERENVIRONMENT) ||
+			!strcmp(cmd, LAUNCH_KEY_SETRESOURCELIMITS)) {
+		return launch_data_new_errno(EPERM);
+	}
+	return NULL;
+}
+#endif
+
 void
 ipc_readmsg2(launch_data_t data, const char *cmd, void *context)
 {
@@ -380,6 +448,10 @@ ipc_readmsg2(launch_data_t data, const char *cmd, void *context)
 	if (rmc->c->j && strcmp(cmd, LAUNCH_KEY_CHECKIN) == 0) {
 		resp = job_export(rmc->c->j);
 		job_checkin(rmc->c->j);
+#ifdef DARLING
+	} else if (rmc->c->user_scoped && (resp = ipc_readmsg_user(data, cmd, rmc->c->user)) != NULL) {
+		// served for the user
+#endif
 	} else if (allow_privileged_ops) {
 #if TARGET_OS_EMBEDDED
 		launchd_embedded_handofgod = rmc->c->j && job_is_god(rmc->c->j);

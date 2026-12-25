@@ -35,6 +35,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -239,11 +241,17 @@ struct Channel
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
 	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
+	uint32_t voice = 0;        // soundCmd: the sampled sound header the note commands play (0: none installed)
+	double notePitch = 1;      // freqCmd: the factor the sound that is playing was pitched by
 	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
 	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
+	Fixed rateMultiplier = 0x00010000; // rateMultiplierCmd: the factor every sampled sound of the channel plays at
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
+	// when the render callback last handed samples to the device, and how long they last
+	std::chrono::steady_clock::time_point renderedAt;
+	std::chrono::steady_clock::duration renderedFor{};
 	std::thread callbackThread;
 
 	std::mutex unitMutex; // protects the unit and its state; taken before `mutex`
@@ -385,6 +393,50 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 
 void markQueueQuieted(Channel* ch);
 
+// Notes that the render callback handed `frames` frames of sound to the device. Called with ch->mutex held.
+void noteRendered(Channel* ch, UInt32 frames)
+{
+	if (!frames)
+		return;
+	ch->renderedAt = std::chrono::steady_clock::now();
+	ch->renderedFor = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(frames / ch->outputRate));
+}
+
+// How long samples take from the render callback to the loudspeaker: what the default output device reports, and one more of
+// its IO cycles for the block that is being handed over.
+std::chrono::steady_clock::duration deviceOutputDelay()
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	AudioObjectID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
+		return {};
+
+	UInt32 latency = 0, cycle = 0;
+	Float64 rate = 0;
+	address = { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
+	size = sizeof(latency);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &latency) != noErr)
+		latency = 0;
+	address.mSelector = kAudioDevicePropertyBufferFrameSize;
+	size = sizeof(cycle);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &cycle) != noErr)
+		cycle = 0;
+	address.mSelector = kAudioDevicePropertyNominalSampleRate;
+	size = sizeof(rate);
+	if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &rate) != noErr || rate <= 0)
+		return {};
+	return std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>((latency + cycle) / rate));
+}
+
+// When the last samples handed to the device have been heard. The render callback hands a sound over before it is heard, and
+// stopping the output unit throws away what has not been played yet, so the unit of a channel that has nothing left to play
+// runs on until this time. Called with ch->mutex held.
+std::chrono::steady_clock::time_point heardBy(const Channel* ch, std::chrono::steady_clock::duration deviceDelay)
+{
+	return ch->renderedAt + ch->renderedFor + deviceDelay;
+}
+
 OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const AudioTimeStamp*, UInt32, UInt32 frames, AudioBufferList* data)
 {
 	Channel* ch = (Channel*) refCon;
@@ -398,6 +450,7 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 	if (ch->doubleBuffering && !ch->paused)
 	{
 		produced = renderDoubleBuffering(ch, out, frames);
+		noteRendered(ch, produced);
 		if (produced == 0 && flags)
 			*flags |= kAudioUnitRenderAction_OutputIsSilence;
 		return noErr;
@@ -419,6 +472,7 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				}
 				produced += n;
 				item.position += n;
+				noteRendered(ch, produced);
 				if (item.position >= total)
 				{
 					ch->items.pop_front();
@@ -621,6 +675,21 @@ void stopOutputIfIdle(Channel* ch)
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate);
 
+// Stops and releases the output unit of a channel.
+void releaseUnit(Channel* ch)
+{
+	std::lock_guard<std::mutex> unitLock(ch->unitMutex);
+	stopNullOutput(ch);
+	if (ch->unit)
+	{
+		AudioOutputUnitStop(ch->unit);
+		AudioUnitUninitialize(ch->unit);
+		AudioComponentInstanceDispose(ch->unit);
+		ch->unit = nullptr;
+		ch->started = false;
+	}
+}
+
 // QUIRK: the command queue of a channel is the record's own queue array. Inside Macintosh: Sound documents the record (qLength, qHead,
 // qTail, queue: "the sound commands pending for the sound channel", processed first in, first out) and calls the three indexes
 // "used internally", but a program that keeps its sound going from a callback writes into that array itself: it moves qHead back
@@ -720,6 +789,15 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 		}
 		if (ch->disposing)
 			break;
+
+		// nothing is left to play: the unit is stopped when what it was given has been heard, unless more comes before
+		lock.unlock();
+		const auto delay = deviceOutputDelay(); // not under the mutex that the render callback takes
+		lock.lock();
+		const auto until = heardBy(ch.get(), delay);
+		if (ch->changed.wait_until(lock, until, [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty()
+			|| !ch->items.empty() || ch->doubleBuffering; }))
+			continue;
 
 		lock.unlock();
 		stopOutputIfIdle(ch.get());
@@ -966,7 +1044,7 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 // The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
 // are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
-enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
+enum { freqCmd = 42, ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -1074,10 +1152,69 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		case soundCmd:
 		{
 			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
-			// not play it; the sound is played by the note commands (freqCmd, noteCmd), which are not implemented. The samples are
-			// not read: the program may build the header ahead of a note, and its sample memory is not yet (or no longer) its own.
+			// not play it; the sound is played by the note commands (freqCmd; noteCmd is not implemented). The samples are read when
+			// a note plays, not here: the program may build the header ahead of a note, and its sample memory is not yet its own.
 			SoundDescription sound;
-			return describeSound(cmd, &sound);
+			OSErr err = describeSound(cmd, &sound);
+			if (err == noErr)
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				ch->voice = (uint32_t) cmd.param2;
+			}
+			return err;
+		}
+
+		case freqCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers": freqCmd sets the pitch of a note, given in param2 as a MIDI note value (60
+			// is middle C). With a sampled sound installed as the voice of the channel (soundCmd) and nothing playing, the voice starts to
+			// play at that pitch; while a sound plays, the rest of it takes the new pitch. A sampled sound plays at its own rate at its
+			// base frequency, and each semitone is a factor of the twelfth root of 2. The voice is played once (its loop is not repeated).
+			// A channel without a sampled voice would play the square-wave synthesizer, which is not implemented, nor are the values of
+			// param2 past 127.
+			uint32_t voice;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				voice = ch->voice;
+			}
+			if (voice == 0 || cmd.param2 < 0 || cmd.param2 > 127)
+				return unimpErr;
+			// GUESS: a header whose base frequency is 0 is taken as middle C, the value the documentation gives as the usual one
+			const unsigned stored = ((const SoundHeader*) (uintptr_t) voice)->baseFrequency, base = stored != 0 ? stored : 60;
+			const double pitch = std::pow(2.0, ((double) cmd.param2 - (double) base) / 12.0);
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
+				{
+					if (pitch != ch->notePitch)
+					{
+						Item& front = ch->items.front();
+						std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+						front.frames = resample(rest, pitch, ch->notePitch);
+						front.position = 0;
+						ch->notePitch = pitch;
+						ch->changed.notify_all();
+					}
+					return noErr;
+				}
+			}
+			SndCommand play = cmd;
+			play.cmd = bufferCmd;
+			play.param2 = (SInt32) voice;
+			Float64 sourceRate = 0;
+			std::vector<float> samples;
+			OSErr err = parseSound(play, &sourceRate, &samples);
+			if (err != noErr)
+				return err;
+			Item item;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (ch->items.empty() && !ch->started)
+					ch->outputRate = sourceRate;
+				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				ch->notePitch = pitch;
+			}
+			return enqueue(ch, std::move(item), noWait, immediate);
 		}
 
 		case bufferCmd:
@@ -1094,7 +1231,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate, ch->outputRate);
+				item.frames = resample(samples, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
 				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
@@ -1148,6 +1285,46 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			ch->paused = false;
 			ch->changed.notify_all();
 			return noErr;
+		}
+
+		case rateMultiplierCmd:
+		{
+			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
+			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
+			// in half the time). The rest of the sound in progress takes the new factor at once.
+			// GUESS: a factor that is not positive has no effect, and the command succeeds: the documentation names no meaning for
+			// it, and programs that compute the factor (from a speed, say) pass 0 and stop when the command fails. Refusing it with
+			// paramErr, the earlier guess, ended such a program.
+			// Test: tests/src/sound_manager_rate_cmd.c
+			const Fixed wanted = (Fixed) cmd.param2;
+			if (wanted <= 0)
+				return noErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			const Fixed before = ch->rateMultiplier;
+			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
+			{
+				Item& front = ch->items.front();
+				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+				front.frames = resample(rest, (Float64) wanted, (Float64) before);
+				front.position = 0;
+				ch->changed.notify_all();
+			}
+			ch->rateMultiplier = wanted;
+			return noErr;
+		}
+
+		case getRateMultiplierCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			// the factor rateMultiplierCmd set (1.0 until set) goes to the Fixed that param2 points at
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(Fixed*) (uintptr_t) cmd.param2 = ch->rateMultiplier;
+			return noErr;
+#endif
 		}
 
 		case ampCmd:
@@ -1290,14 +1467,18 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 		return badChannel;
 
 	const bool fromCallback = std::this_thread::get_id() == ch->callbackThread.get_id();
+	bool cutShort = false; // a sound that was still to be played is thrown away
 	{
 		std::unique_lock<std::mutex> lock(ch->mutex);
 		// GUESS: a double-buffered sound is stopped by disposing of its channel, never waited for: it only ends with a buffer that the
 		// application marks as the last, and an application that does not would wait for ever.
+		cutShort = ch->doubleBuffering != nullptr;
 		ch->doubleBuffering.reset();
 		ch->doubleBackDue.clear();
 		if (quietNow || fromCallback)
 		{
+			for (const Item& item : ch->items)
+				cutShort = cutShort || (item.kind == Kind::Audio && item.position < item.frames.size() / 2);
 			ch->items.clear();
 			ch->due.clear();
 		}
@@ -1321,18 +1502,29 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 	else
 		ch->callbackThread.join();
 
+	// A program disposes of the channel when its callback says that the sound is done, or waits here for that, while the end
+	// of the sound is still on its way to the loudspeaker: the unit is then released, on a thread of its own, once that has
+	// been heard. A sound that was still to be played is stopped at once.
+	std::chrono::steady_clock::time_point until{};
+	if (!cutShort)
+	{
+		const auto delay = deviceOutputDelay();
+		std::lock_guard<std::mutex> lock(ch->mutex);
+		until = heardBy(ch.get(), delay);
+	}
+	bool running;
 	{
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
-		stopNullOutput(ch.get());
-		if (ch->unit)
-		{
-			AudioOutputUnitStop(ch->unit);
-			AudioUnitUninitialize(ch->unit);
-			AudioComponentInstanceDispose(ch->unit);
-			ch->unit = nullptr;
-			ch->started = false;
-		}
+		running = ch->started && ch->unit;
 	}
+	if (running && until > std::chrono::steady_clock::now())
+		std::thread([ch, until]
+		{
+			std::this_thread::sleep_until(until);
+			releaseUnit(ch.get());
+		}).detach();
+	else
+		releaseUnit(ch.get());
 
 	if (ch->ownsChan)
 		_RecordDisposePtr(ch->chan);

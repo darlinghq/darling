@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <cstdint>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 struct darling_pw_buffer;
 struct darling_pw_stream;
@@ -34,6 +35,9 @@ public:
 		void* clientData, bool capture, const char* role);
 	~AudioHardwareStreamPW() override;
 
+	// Starts the pump thread. Not done by the constructor: the thread calls
+	// processBuffer(), which only the finished object of the derived class has.
+	void start();
 	void stop() override;
 	bool valid() const { return m_stream != nullptr; }
 
@@ -49,6 +53,8 @@ protected:
 	};
 
 	Timestamps timestamps(uint64_t frameCount, bool capture);
+	// Gives the buffer of processBuffer() back to the server with `bytes` of its data.
+	void queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes);
 	uint32_t blockFrames() const;
 	uint32_t frameBytes() const { return m_frameBytes; }
 	uint32_t channels() const { return m_channels; }
@@ -77,6 +83,9 @@ protected:
 	std::atomic<bool> m_running{false};
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
+
+	// Where 32-bit code has the data of the buffer that is lent to it.
+	std::vector<uint8_t> m_scratch;
 
 	std::thread m_thread;
 	std::mutex m_wakeMutex;

@@ -71,6 +71,9 @@ struct MenuItemProperty
 struct MenuItem
 {
 	CFStringRef title;
+	UInt8 iconType;         // SetMenuItemIconHandle()
+	SInt16 iconID;          // SetItemIcon()
+	Handle icon;            // the program's; icons are not drawn
 	MenuCommand command;
 	MenuItemAttributes attributes;
 	UInt8 modifiers;
@@ -79,6 +82,7 @@ struct MenuItem
 	UInt16 mark;
 	MenuRef submenu;        // retained
 	MenuID submenuID;       // the submenu named by ID (SetMenuItemHierarchicalID), 0 for none
+	bool submenuByMark;     // the command key hMenuCmd: the mark is the ID of the submenu
 	UInt32 refCon;
 	UInt32 indent;
 	SInt16 fontID;
@@ -919,11 +923,18 @@ OSStatus GetMenuItemCommandID(MenuRef inMenu, MenuItemIndex inItem, MenuCommand*
 	return noErr;
 }
 
+// An item whose command key is hMenuCmd (MENU resources, AppendMenu and SetItemCmd) has a submenu, whose ID is the
+// mark of the item (Menu Manager reference).
+static MenuID submenuIDOf(const struct MenuItem* item)
+{
+	return item->submenuByMark ? (MenuID) item->mark : item->submenuID;
+}
+
 static MenuRef submenuOf(const struct MenuItem* item)
 {
 	if (item->submenu)
 		return item->submenu;
-	return item->submenuID ? findInserted(item->submenuID) : NULL;
+	return submenuIDOf(item) ? findInserted(submenuIDOf(item)) : NULL;
 }
 
 OSStatus SetMenuItemHierarchicalMenu(MenuRef inMenu, MenuItemIndex inItem, MenuRef inHierMenu)
@@ -937,6 +948,7 @@ OSStatus SetMenuItemHierarchicalMenu(MenuRef inMenu, MenuItemIndex inItem, MenuR
 
 	item->submenu = inHierMenu ? (MenuRef) CFRetain((CFTypeRef) inHierMenu) : NULL;
 	item->submenuID = 0;
+	item->submenuByMark = false;
 	unlockMenus();
 	if (previous)
 		CFRelease((CFTypeRef) previous);
@@ -986,7 +998,9 @@ OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inS
 		return itemFailure(inMenu);
 	struct MenuItem* item = itemAt(inMenu, inItem);
 
-	item->commandKey = inKey;
+	// hMenuCmd is no command key
+	item->submenuByMark = !inSetVirtualKey && inKey == hMenuCmd;
+	item->commandKey = item->submenuByMark ? 0 : inKey;
 	if (inSetVirtualKey)
 		item->attributes |= kMenuItemAttrUseVirtualKey;
 	else
@@ -1001,6 +1015,11 @@ OSStatus GetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inG
 		return itemFailure(inMenu);
 	*outKey = itemAt(inMenu, inItem)->commandKey;
 	return noErr;
+}
+
+bool _HIMenuItemHasSubmenuByMark(MenuRef inMenu, MenuItemIndex inItem)
+{
+	return isItem(inMenu, inItem) && itemAt(inMenu, inItem)->submenuByMark;
 }
 
 void SetItemMark(MenuRef theMenu, MenuItemIndex item, CharParameter markChar)
@@ -1020,6 +1039,73 @@ void GetItemMark(MenuRef theMenu, MenuItemIndex item, CharParameter* markChar)
 void CheckMenuItem(MenuRef theMenu, MenuItemIndex item, Boolean checked)
 {
 	SetItemMark(theMenu, item, checked ? checkMark : noMark);
+}
+
+// A mouse down with the Control key, and no other modifier, asks for a contextual menu (Menu Manager reference; the
+// button state is no modifier, and the right Control key does not count: observed on Mojave 10.14.4 i386).
+Boolean IsShowContextualMenuClick(const EventRecord* event)
+{
+	return event && event->what == mouseDown && (event->modifiers & ~btnState) == controlKey;
+}
+
+// The menu of the application's Dock tile: kept (and retained) for GetApplicationDockTileMenu(); there is no Dock to
+// show it in (retain counts observed on Mojave 10.14.4 i386).
+static MenuRef g_dockTileMenu;
+
+OSStatus SetApplicationDockTileMenu(MenuRef inMenu)
+{
+	lockMenus();
+	if (inMenu)
+		CFRetain(inMenu);
+	if (g_dockTileMenu)
+		CFRelease(g_dockTileMenu);
+	g_dockTileMenu = inMenu;
+	unlockMenus();
+	return noErr;
+}
+
+MenuRef GetApplicationDockTileMenu(void)
+{
+	return g_dockTileMenu;
+}
+
+// The icon of an item: kept and given back, not drawn (as the title icon). The handle stays the program's. An item that
+// is not there is paramErr (observed on Mojave 10.14.4 i386).
+OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle)
+{
+	if (!isItem(inMenu, inItem))
+		return paramErr;
+	struct MenuItem* item = itemAt(inMenu, inItem);
+
+	item->iconType = inIconType;
+	item->icon = inIconHandle;
+	_HIMenuChanged(inMenu);
+	return noErr;
+}
+
+OSStatus GetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8* outIconType, Handle* outIconHandle)
+{
+	if (!isItem(inMenu, inItem))
+		return paramErr;
+	if (outIconType)
+		*outIconType = itemAt(inMenu, inItem)->iconType;
+	if (outIconHandle)
+		*outIconHandle = itemAt(inMenu, inItem)->icon;
+	return noErr;
+}
+
+void SetItemIcon(MenuRef theMenu, MenuItemIndex item, short iconIndex)
+{
+	if (!isItem(theMenu, item))
+		return;
+	itemAt(theMenu, item)->iconID = iconIndex;
+	_HIMenuChanged(theMenu);
+}
+
+void GetItemIcon(MenuRef theMenu, MenuItemIndex item, short* iconIndex)
+{
+	if (isItem(theMenu, item) && iconIndex)
+		*iconIndex = itemAt(theMenu, item)->iconID;
 }
 
 OSStatus SetMenuItemRefCon(MenuRef inMenu, MenuItemIndex inItem, UInt32 inRefCon)
@@ -1383,6 +1469,7 @@ OSStatus SetMenuItemHierarchicalID(MenuRef inMenu, MenuItemIndex inItem, MenuID 
 
 	item->submenu = NULL;
 	item->submenuID = inHierID;
+	item->submenuByMark = false;
 	unlockMenus();
 	if (previous)
 		CFRelease((CFTypeRef) previous);
@@ -1397,7 +1484,7 @@ OSStatus GetMenuItemHierarchicalID(MenuRef inMenu, MenuItemIndex inItem, MenuID*
 	lockMenus();
 	MenuRef sub = submenuOf(itemAt(inMenu, inItem));
 
-	*outHierID = sub ? sub->menuID : 0;
+	*outHierID = sub ? sub->menuID : submenuIDOf(itemAt(inMenu, inItem));
 	unlockMenus();
 	return noErr;
 }
@@ -2387,7 +2474,7 @@ void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* in
 	info->modifiers = item->modifiers;
 	info->commandKey = item->commandKey;
 	info->glyph = item->glyph;
-	info->mark = item->mark;
+	info->mark = item->submenuByMark ? 0 : item->mark;   // the mark of such an item is not a mark
 	info->submenu = submenuOf(item);
 	info->indent = item->indent;
 	info->style = item->style;

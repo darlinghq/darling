@@ -23,9 +23,11 @@
 #import <AVFAudio/AVAudioEngine.h>
 #import <AVFAudio/AVAudioNode.h>
 #import <AVFAudio/AVAudioOutputNode.h>
+#import <AVFAudio/AVAudioPlayerNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioFormat.h>
 #import <AudioToolbox/AudioToolbox.h>
+#include <objc/objc-internal.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -33,11 +35,13 @@
 typedef struct AVAudioNodeImpl {
 	pthread_mutex_t lock;
 	AVAudioEngine *engine; // unretained
+	id weakEngine; // the same engine, zeroing: for a call that can race the engine's dealloc
 	_Atomic float volume;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *inputFormats;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *outputFormats;
 	AudioUnit audioUnit;
 	AVAudioSourceNodeRenderBlock renderBlock;
+	AVAudioFormat *blockFormat; // retained; nil if the block follows the connection's format
 	int64_t sampleTime;
 } AVAudioNodeImpl;
 
@@ -52,6 +56,11 @@ double AVAudioOutputNodeSampleRate(AVAudioOutputNode *node);
 
 @interface AVAudioEngine (AVAudioEngineInternal)
 - (AVAudioNodeBus)_freeInputBusOfNode:(AVAudioNode *)node;
+@end
+
+@interface AVAudioPlayerNode (AVAudioPlayerNodeInternal)
+// Calls the handlers on the player's queue, so it is safe under the engine's lock.
+- (void)_dropScheduledBuffers;
 @end
 
 #endif

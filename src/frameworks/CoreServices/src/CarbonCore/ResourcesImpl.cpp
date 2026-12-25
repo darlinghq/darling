@@ -314,29 +314,33 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 	m_handleMap.insert({ data, rdPtr });
 }
 
-void Resources::remove(Handle data)
+// The handle stays: RemoveResource takes the resource out of the map, and its handle becomes the caller's, who disposes of
+// it with DisposeHandle (Inside Macintosh: More Macintosh Toolbox, Resource Manager, "RemoveResource").
+bool Resources::remove(Handle data)
 {
 	auto it = m_handleMap.find(data);
 	if (it == m_handleMap.end())
-		return;
+		return false;
+	ResourceData* removed = it->second;
 
-	auto itType = m_resourceTypes.find(it->second->type);
+	auto itType = m_resourceTypes.find(removed->type);
 	if (itType == m_resourceTypes.end())
-		return;
+		return false;
 
-	itType->second.idMap.erase(it->second->id);
-	itType->second.nameMap.erase(it->second->name);
-	m_handleMap.erase(data);
+	itType->second.idMap.erase(removed->id);
+	itType->second.nameMap.erase(removed->name);
+	removed->releaseHandle(false);
 
 	auto& resources = itType->second.resources;
 	for (size_t i = 0; i < resources.size(); i++)
 	{
-		if (resources[i].get() == it->second)
+		if (resources[i].get() == removed)
 		{
 			resources.erase(resources.begin() + i);
 			break;
 		}
 	}
+	return true;
 }
 
 Resources::ResourceData* Resources::dataByHandle(Handle h)

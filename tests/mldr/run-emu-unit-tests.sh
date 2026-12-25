@@ -93,7 +93,7 @@ run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch
 
 # ARM64 TSD and CPU number instruction scanner/rewriter and Mach-O segment loader
 run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
-run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c"
+run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c" "$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c"
 
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
@@ -200,6 +200,7 @@ mkdir -p "$out/include"
 printf '#define SYSTEM_ROOT "/Volumes/SystemRoot"\n' > "$out/include/darling-config.h"
 run_test mldr_i386_loader_test "$cc" "${mldr_cflags[@]}" "-I$out/include" "-I$root/tests/mldr" \
 	"$root/tests/mldr/i386_loader.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/commpage.c" \
+	"$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c" \
 	"$emu_dir/emu_space32.c" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_elfcalls32.c" "$emu_dir/emu_hostobj32.c" \
 	"$root/src/startup/mldr/macho_swap.c" "$emu_dir/ppc/emu_ppc_commpage.c"
 covered_ctest+=(mldr_i386_loader)
@@ -361,6 +362,17 @@ if [ -n "${EMU_BACKEND_LIB:-}" ]; then
 else
 	echo "== mldr_emu_guest: skipped (set EMU_BACKEND_LIB to a built libdarling-fexcore.so to run it)"
 	if [ "${EMU_REQUIRE_GUEST:-}" = 1 ]; then failed+=(mldr_emu_guest); fi
+fi
+
+# the pty forwarding of the launcher (needs python3 and a pty)
+echo "== launcher_shell_loop_test"
+if timeout -k 10 300 python3 "$root/tests/launcher/shell-loop.py" "$root/src/startup/darling.c" --cc "$cc" \
+	> "$out/launcher_shell_loop.log" 2>&1; then
+	passed=$((passed + 1))
+else
+	cat "$out/launcher_shell_loop.log"
+	echo "FAIL launcher_shell_loop_test"
+	failed+=(launcher_shell_loop_test)
 fi
 
 # the validation of tests/mldr/build-fexcore-shim.py (needs python3, not FEX)

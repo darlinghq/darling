@@ -12,8 +12,8 @@ generate_sdk_framework(Accessibility
     HEADER "include/Accessibility"
 )
 
-add_framework(Accessibility
-    FAT
+# Separate slices: the Swift object exists for the 64-bit ones only.
+add_separated_framework(Accessibility
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
@@ -21,11 +21,27 @@ add_framework(Accessibility
         src/AXCustomContent.m
         src/AXChart.m
         src/AXRequest.m
+        src/AXSettings.m
 
     DEPENDENCIES
         system
         objc
         Foundation
 )
+target_include_directories(Accessibility_obj PRIVATE include)
 
-target_include_directories(Accessibility PRIVATE include)
+
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+    set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+    add_darling_swift_object(Accessibility
+        SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/AccessibilitySettings.swift"
+        MODULES Foundation
+        FLAGS -enable-library-evolution -module-link-name Accessibility -import-underlying-module)
+    foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+        target_sources(Accessibility_${arch} PRIVATE ${Accessibility_OBJECT})
+        set_property(TARGET Accessibility_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+        target_link_libraries(Accessibility_${arch} PRIVATE
+            "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
+    endforeach()
+endif()
