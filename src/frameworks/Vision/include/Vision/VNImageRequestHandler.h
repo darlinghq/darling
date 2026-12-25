@@ -29,8 +29,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Apple documents the names of the option keys but not their values, so none are declared.
 typedef NSString *VNImageOption NS_TYPED_ENUM;
+
+// The documentation gives the names only; the values are the names, as macOS 26.7.3 reports.
+FOUNDATION_EXPORT VNImageOption const VNImageOptionProperties;
+FOUNDATION_EXPORT VNImageOption const VNImageOptionCameraIntrinsics;
+FOUNDATION_EXPORT VNImageOption const VNImageOptionCIContext;
 
 @interface VNImageRequestHandler : NSObject
 

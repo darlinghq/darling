@@ -27,6 +27,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	InstallSymlink("Versions/Current/Resources"
 		"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/WidgetKit.framework/Resources"
 	)
+	# Mac Catalyst binaries load WidgetKit at its /System/iOSSupport path.
+	darling_iossupport_alias(WidgetKit)
 elseif (NOT SWIFT_TOOLCHAIN_FOUND)
 	message(STATUS "Skipping WidgetKit.framework: no Swift toolchain")
 endif()

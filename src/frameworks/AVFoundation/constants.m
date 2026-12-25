@@ -33,6 +33,9 @@ NSString *const AVAssetExportPresetAppleM4A = @"AVAssetExportPresetAppleM4A";
 NSString *const AVAssetExportPresetAppleM4V720pHD = @"AVAssetExportPresetAppleM4V720pHD";
 NSString *const AVCaptureDeviceWasConnectedNotification = @"AVCaptureDeviceWasConnectedNotification";
 NSString *const AVCaptureDeviceWasDisconnectedNotification = @"AVCaptureDeviceWasDisconnectedNotification";
+NSString *const AVCaptureDeviceSubjectAreaDidChangeNotification = @"AVCaptureDeviceSubjectAreaDidChangeNotification";
+// FLT_MAX, as macOS 26.7.3 reports (black-box observation). Test: tests/src/avfoundation-capture-metadata-output.m
+const float AVCaptureISOCurrent = 0x1.fffffep+127f;
 NSString *const AVCaptureSessionDidStartRunningNotification = @"AVCaptureSessionDidStartRunningNotification";
 NSString *const AVCaptureSessionDidStopRunningNotification = @"AVCaptureSessionDidStopRunningNotification";
 NSString *const AVCaptureSessionErrorKey = @"AVCaptureSessionErrorKey";
@@ -280,6 +283,7 @@ const AVCaptureSessionPreset AVCaptureSessionPreset320x240 = @"AVCaptureSessionP
 const AVCaptureSessionPreset AVCaptureSessionPresetiFrame1280x720 = @"AVCaptureSessionPresetiFrame1280x720";
 const AVCaptureSessionPreset AVCaptureSessionPresetiFrame960x540 = @"AVCaptureSessionPresetiFrame960x540";
 const AVCaptureSessionPreset AVCaptureSessionPresetHigh = @"AVCaptureSessionPresetHigh";
+const AVCaptureSessionPreset AVCaptureSessionPresetInputPriority = @"AVCaptureSessionPresetInputPriority";
 const AVCaptureSessionPreset AVCaptureSessionPresetLow = @"AVCaptureSessionPresetLow";
 const AVCaptureSessionPreset AVCaptureSessionPresetMedium = @"AVCaptureSessionPresetMedium";
 
