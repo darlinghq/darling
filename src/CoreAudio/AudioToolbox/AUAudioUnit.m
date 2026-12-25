@@ -621,13 +621,14 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 		for (int i = 0; token && i < OBSERVER_SLOTS; i++) {
 			if (_observerTokens[i] == token) {
 				id observer = (id) atomic_exchange(&_observers[i], NULL);
+				// Before any release, which can run code that removes the same token.
+				_observerTokens[i] = 0;
 				// A render that starts now finds the place empty.
 				if (atomic_load(&_rendering))
 					[_removedObservers addObject: observer];
 				else
 					[_removedObservers removeAllObjects];
 				[observer release];
-				_observerTokens[i] = 0;
 			}
 		}
 	}
