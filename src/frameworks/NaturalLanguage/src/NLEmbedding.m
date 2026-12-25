@@ -156,6 +156,7 @@
     return [NSIndexSet indexSet];
 }
 
+// GUESS: 0 for "none", as above.
 + (NSUInteger)currentSentenceEmbeddingRevisionForLanguage:(NLLanguage)language
 {
     return 0;
