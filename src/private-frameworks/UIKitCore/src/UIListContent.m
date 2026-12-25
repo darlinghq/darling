@@ -534,6 +534,12 @@ static UIBackgroundConfiguration *background(Class cls, UIColor *color)
 		_cornerRadius = [coder decodeDoubleForKey:@"cornerRadius"];
 		_strokeWidth = [coder decodeDoubleForKey:@"strokeWidth"];
 		_strokeOutset = [coder decodeDoubleForKey:@"strokeOutset"];
+		/* Interface Builder archives the colours and insets too. */
+		_backgroundColor = [coder decodeObjectForKey:@"backgroundColor"];
+		_strokeColor = [coder decodeObjectForKey:@"strokeColor"];
+		NSString *insets = [coder decodeObjectForKey:@"backgroundInsets"];
+		if ([insets isKindOfClass:[NSString class]])
+			_backgroundInsets = NSDirectionalEdgeInsetsFromString(insets);
 	}
 	return self;
 }

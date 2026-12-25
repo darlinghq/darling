@@ -1576,11 +1576,101 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 
 @end
 
+#pragma mark - Static table content
+
+/* The rows, headers and footers of a table with static cells, as Interface
+ * Builder archives them (connected to the table view controller's
+ * staticDataSource). */
+@interface UINibStaticRow : NSObject <NSCoding> {
+@public
+	UITableViewCell *_cell;
+	CGFloat _height;
+}
+@end
+
+@implementation UINibStaticRow
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		_cell = [coder decodeObjectForKey:@"UITableRowCell"];
+		_height = [coder containsValueForKey:@"UITableRowHeight"] ? [coder decodeDoubleForKey:@"UITableRowHeight"]
+		                                                          : UITableViewAutomaticDimension;
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
+@interface UINibStaticSection : NSObject <NSCoding> {
+@public
+	NSString *_header;
+	NSString *_footer;
+	NSArray<UINibStaticRow *> *_rows;
+}
+@end
+
+@implementation UINibStaticSection
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		_header = [coder decodeObjectForKey:@"UITableSectionHeaderTitle"];
+		_footer = [coder decodeObjectForKey:@"UITableSectionFooterTitle"];
+		_rows = [coder decodeObjectForKey:@"UITableSectionRows"];
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
+@interface UINibStaticDataSource : NSObject <NSCoding> {
+@public
+	NSArray<UINibStaticSection *> *_sections;
+}
+@end
+
+@implementation UINibStaticDataSource
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init]))
+		_sections = [coder decodeObjectForKey:@"UITableSections"];
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
 #pragma mark - UITableViewController
 
 @implementation UITableViewController {
 	UITableViewStyle _style;
 	BOOL _clearsSelection;
+	UINibStaticDataSource *_staticDataSource;
+}
+
+- (void)setStaticDataSource:(UINibStaticDataSource *)source
+{
+	_staticDataSource = source;
+}
+
+- (UINibStaticRow *)_staticRowAtIndexPath:(NSIndexPath *)path
+{
+	NSArray *sections = _staticDataSource != nil ? _staticDataSource->_sections : nil;
+	NSInteger section = [path section], row = [path row];
+	if (section < 0 || section >= (NSInteger)[sections count])
+		return nil;
+	NSArray *rows = ((UINibStaticSection *)sections[section])->_rows;
+	return row >= 0 && row < (NSInteger)[rows count] ? rows[row] : nil;
+}
+
+- (UINibStaticSection *)_staticSection:(NSInteger)section
+{
+	NSArray *sections = _staticDataSource != nil ? _staticDataSource->_sections : nil;
+	return section >= 0 && section < (NSInteger)[sections count] ? sections[section] : nil;
 }
 
 - (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
@@ -1643,14 +1733,55 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 			[[self tableView] deselectRowAtIndexPath:path animated:animated];
 }
 
+/* With static cells these return the archived content; a subclass may
+ * override them and call super. */
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView
+{
+	return _staticDataSource != nil ? (NSInteger)[_staticDataSource->_sections count] : 1;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section
 {
-	return 0;
+	UINibStaticSection *content = [self _staticSection:section];
+	return content != nil ? (NSInteger)[content->_rows count] : 0;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath
 {
+	UINibStaticRow *row = [self _staticRowAtIndexPath:indexPath];
+	if (row != nil)
+		return row->_cell;
 	return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section
+{
+	UINibStaticSection *content = [self _staticSection:section];
+	return content != nil ? content->_header : nil;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
+{
+	UINibStaticSection *content = [self _staticSection:section];
+	return content != nil ? content->_footer : nil;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath
+{
+	UINibStaticRow *row = [self _staticRowAtIndexPath:indexPath];
+	if (row != nil && row->_height != UITableViewAutomaticDimension)
+		return row->_height;
+	return [tableView rowHeight];
+}
+
+/* Only a static table (or a subclass that overrides it) takes part in row
+ * heights: the table would otherwise ask for every row. */
+- (BOOL)respondsToSelector:(SEL)selector
+{
+	if (selector == @selector(tableView:heightForRowAtIndexPath:) && _staticDataSource == nil
+	    && [self methodForSelector:selector] == [UITableViewController instanceMethodForSelector:selector])
+		return NO;
+	return [super respondsToSelector:selector];
 }
 
 @end
