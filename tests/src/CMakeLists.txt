@@ -52,6 +52,9 @@ darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 # libSystem: fork() and posix_spawn() while other threads are in kevent
 darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 
+# vm_remap() of darlingserver
+darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
+
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
