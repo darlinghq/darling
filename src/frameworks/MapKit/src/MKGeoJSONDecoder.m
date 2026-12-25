@@ -19,12 +19,16 @@
 
 #import <MapKit/MapKit.h>
 #import "MKMultiPointInternal.h"
+#include <CoreFoundation/CoreFoundation.h>
+#include <math.h>
 
 // Sections refer to RFC 7946.
 
+enum { kDarlingMKMaxGeoJSONDepth = 64 };
+
 static BOOL DarlingMKIsNumber(id value)
 {
-    return [value isKindOfClass:[NSNumber class]] && value != (id)@YES && value != (id)@NO;
+    return [value isKindOfClass:[NSNumber class]] && CFGetTypeID((CFTypeRef)value) != CFBooleanGetTypeID();
 }
 
 // Section 3.1.1: longitude, then latitude. GUESS: an altitude and anything after it are dropped, and the
@@ -38,7 +42,11 @@ static BOOL DarlingMKGetPosition(id value, CLLocationCoordinate2D *coordinate)
         if (!DarlingMKIsNumber(number))
             return NO;
     }
-    *coordinate = CLLocationCoordinate2DMake([[value objectAtIndex:1] doubleValue], [[value objectAtIndex:0] doubleValue]);
+    double longitude = [[value objectAtIndex:0] doubleValue];
+    double latitude = [[value objectAtIndex:1] doubleValue];
+    if (!isfinite(latitude) || !isfinite(longitude))
+        return NO;
+    *coordinate = CLLocationCoordinate2DMake(latitude, longitude);
     return YES;
 }
 
@@ -47,7 +55,12 @@ static NSData *DarlingMKPositions(id value)
 {
     if (![value isKindOfClass:[NSArray class]])
         return nil;
-    NSMutableData *data = [NSMutableData dataWithLength:[value count] * sizeof(CLLocationCoordinate2D)];
+    NSUInteger count = [value count];
+    if (count > NSUIntegerMax / sizeof(CLLocationCoordinate2D))
+        return nil;
+    NSMutableData *data = [NSMutableData dataWithLength:count * sizeof(CLLocationCoordinate2D)];
+    if (data == nil)
+        return nil;
     CLLocationCoordinate2D *coordinates = [data mutableBytes];
     NSUInteger i = 0;
     for (id position in value)
@@ -89,7 +102,12 @@ static id DarlingMKPolygonFromRings(id value)
         if (exterior == nil)
             exterior = data;
         else
-            [interiors addObject:[MKPolygon polygonWithCoordinates:coordinates count:count]];
+        {
+            MKPolygon *interior = [MKPolygon polygonWithCoordinates:coordinates count:count];
+            if (interior == nil)
+                return nil;
+            [interiors addObject:interior];
+        }
     }
     return [MKPolygon polygonWithCoordinates:[exterior bytes]
                                        count:[exterior length] / sizeof(CLLocationCoordinate2D)
@@ -112,9 +130,9 @@ static NSArray *DarlingMKParts(NSArray *values, id (*part)(id))
 
 // Appends the shapes of a geometry object. GUESS throughout: a Point is an MKPointAnnotation; a MultiPoint,
 // which has no class of its own, is one annotation per position; a GeometryCollection is flattened.
-static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
+static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes, NSUInteger depth)
 {
-    if (![geometry isKindOfClass:[NSDictionary class]])
+    if (depth > kDarlingMKMaxGeoJSONDepth || ![geometry isKindOfClass:[NSDictionary class]])
         return NO;
     id type = [geometry objectForKey:@"type"];
 
@@ -125,7 +143,7 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
             return NO;
         for (id member in geometries)
         {
-            if (!DarlingMKDecodeGeometry(member, shapes))
+            if (!DarlingMKDecodeGeometry(member, shapes, depth + 1))
                 return NO;
         }
         return YES;
@@ -193,7 +211,7 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
     {
         _identifier = [identifier copy];
         _properties = [properties copy];
-        _geometry = [geometry copy];
+        _geometry = geometry != nil ? [geometry copy] : [[NSArray alloc] init];
     }
     return self;
 }
@@ -232,7 +250,7 @@ static BOOL DarlingMKDecodeFeature(id object, NSMutableArray *features)
 
     NSMutableArray *shapes = [NSMutableArray array];
     id geometry = [object objectForKey:@"geometry"];
-    if (geometry != [NSNull null] && !DarlingMKDecodeGeometry(geometry, shapes))
+    if (geometry != [NSNull null] && !DarlingMKDecodeGeometry(geometry, shapes, 0))
         return NO;
 
     NSData *propertyData = nil;
@@ -266,7 +284,7 @@ static BOOL DarlingMKDecodeObject(id object, NSMutableArray *objects)
     if ([@"Feature" isEqual:type])
         return DarlingMKDecodeFeature(object, objects);
     if (![@"FeatureCollection" isEqual:type])
-        return DarlingMKDecodeGeometry(object, objects);
+        return DarlingMKDecodeGeometry(object, objects, 0);
 
     id features = [object objectForKey:@"features"];
     if (![features isKindOfClass:[NSArray class]])

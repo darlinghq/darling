@@ -173,10 +173,17 @@ static void test_features(void)
     NSArray *empty = decode(@"{'type': 'FeatureCollection', 'features': []}");
     CHECK(empty != nil && [empty count] == 0);
 
+    feature = only(@"{'type': 'Feature', 'id': 0, 'geometry': {'type': 'GeometryCollection',"
+                   " 'geometries': [{'type': 'Point', 'coordinates': [1, 2]}]}}", [MKGeoJSONFeature class]);
+    CHECK([[feature identifier] isEqualToString:@"0"]);
+    CHECK([feature properties] == nil);
+    CHECK([[feature geometry] count] == 1 && annotationIs([[feature geometry] firstObject], 1.0, 2.0));
+
     CHECK(fails(json(@"{'type': 'Feature', 'properties': {}}")));
     CHECK(fails(json(@"{'type': 'Feature', 'geometry': {'type': 'Feature', 'geometry': null}}")));
     CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'properties': [1]}")));
     CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'id': true}")));
+    CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'id': false}")));
     CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'id': {}}")));
     CHECK(fails(json(@"{'type': 'FeatureCollection'}")));
     CHECK(fails(json(@"{'type': 'FeatureCollection', 'features': [{'type': 'Point', 'coordinates': [1, 2]}]}")));
@@ -184,6 +191,7 @@ static void test_features(void)
 
 static void test_bad_input(void)
 {
+    CHECK(fails(nil));
     CHECK(fails([NSData data]));
     CHECK(fails(json(@"nonsense")));
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1, 2]")));
@@ -196,13 +204,22 @@ static void test_bad_input(void)
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1]}")));
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1, '2']}")));
     CHECK(fails(json(@"{'type': 'Point', 'coordinates': [true, 2]}")));
+    CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1, false]}")));
+    CHECK(fails(json(@"{'type': 'MultiPoint', 'coordinates': [[0, 0], 'bad']}")));
     CHECK(fails(json(@"{'type': 'LineString', 'coordinates': [[1, 2]]}")));
     CHECK(fails(json(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [0, 0]]]}")));
     CHECK(fails(json(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 1]]]}")));
+    CHECK(fails(json(@"{'type': 'Polygon', 'coordinates': [[[0, 0], [1, 0], [1, 1], [0, 0]], [[0, 0], [1, 0], [0, 0]]]}")));
     CHECK(fails(json(@"{'type': 'MultiPolygon', 'coordinates': [[]]}")));
     CHECK(fails(json(@"{'type': 'MultiLineString', 'coordinates': [[[0, 0], [1, 1]], 3]}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': {}}")));
     CHECK(fails(json(@"{'type': 'GeometryCollection', 'geometries': [null]}")));
+    CHECK(fails(json(@"{'type': 'Point', 'coordinates': [1e309, 0]}")));
+
+    NSMutableString *deep = [NSMutableString stringWithString:@"{'type': 'Point', 'coordinates': [0, 0]}"];
+    for (int i = 0; i < 66; i++)
+        deep = [NSMutableString stringWithFormat:@"{'type': 'GeometryCollection', 'geometries': [%@]}", deep];
+    CHECK(fails(json(deep)));
 }
 
 static void test_lifetime(void)

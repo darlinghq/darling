@@ -20,6 +20,7 @@
 #ifndef _MKPointAnnotation_H_
 #define _MKPointAnnotation_H_
 
+#import <MapKit/MKGeoJSONObject.h>
 #import <MapKit/MKShape.h>
 
 NS_ASSUME_NONNULL_BEGIN

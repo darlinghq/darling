@@ -27,6 +27,11 @@
 {
     if ((self = [super init]) && count > 0)
     {
+        if (coords == NULL)
+        {
+            [self release];
+            return nil;
+        }
         _coordinates = calloc(count, sizeof(*_coordinates));
         if (_coordinates == NULL)
         {
@@ -60,7 +65,11 @@
                            NSStringFromRange(range), (unsigned long)_pointCount];
     }
     if (range.length > 0)
+    {
+        if (coords == NULL)
+            [NSException raise:NSInvalidArgumentException format:@"%@: coords is NULL", NSStringFromSelector(_cmd)];
         memcpy(coords, _coordinates + range.location, range.length * sizeof(*coords));
+    }
 }
 
 - (void)_extendBounds:(DarlingMKBounds *)bounds

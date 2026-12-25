@@ -20,6 +20,7 @@
 #ifndef _MKMultiPolygon_H_
 #define _MKMultiPolygon_H_
 
+#import <MapKit/MKGeoJSONObject.h>
 #import <MapKit/MKPolygon.h>
 
 NS_ASSUME_NONNULL_BEGIN

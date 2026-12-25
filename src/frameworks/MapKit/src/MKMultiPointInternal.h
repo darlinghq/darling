@@ -17,6 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#ifndef _MKMultiPointInternal_H_
+#define _MKMultiPointInternal_H_
+
+#import <CoreLocation/CoreLocation.h>
 #import <MapKit/MKMultiPoint.h>
 #include <math.h>
 
@@ -37,14 +41,16 @@ static inline DarlingMKBounds DarlingMKEmptyBounds(void)
 // crossing the antimeridian gets a center on the far side of the globe.
 static inline CLLocationCoordinate2D DarlingMKBoundsCenter(DarlingMKBounds bounds)
 {
-    // The value of kCLLocationCoordinate2DInvalid, without linking CoreLocation. GUESS for a shape without points.
+    // GUESS for a shape without points.
     if (bounds.minLatitude > bounds.maxLatitude)
-        return CLLocationCoordinate2DMake(-180.0, -180.0);
-    return CLLocationCoordinate2DMake((bounds.minLatitude + bounds.maxLatitude) / 2.0,
-                                      (bounds.minLongitude + bounds.maxLongitude) / 2.0);
+        return kCLLocationCoordinate2DInvalid;
+    return CLLocationCoordinate2DMake(bounds.minLatitude / 2.0 + bounds.maxLatitude / 2.0,
+                                      bounds.minLongitude / 2.0 + bounds.maxLongitude / 2.0);
 }
 
 @interface MKMultiPoint (DarlingInternal)
 - (instancetype)_initWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count;
 - (void)_extendBounds:(DarlingMKBounds *)bounds;
 @end
+
+#endif

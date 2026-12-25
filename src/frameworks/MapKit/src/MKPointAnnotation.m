@@ -30,7 +30,7 @@
                              title:(NSString *)title
                           subtitle:(NSString *)subtitle
 {
-    if ((self = [self init]))
+    if ((self = [super init]))
     {
         _coordinate = coordinate;
         [self setTitle:title];

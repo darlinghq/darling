@@ -20,6 +20,7 @@
 #ifndef _MKMultiPolyline_H_
 #define _MKMultiPolyline_H_
 
+#import <MapKit/MKGeoJSONObject.h>
 #import <MapKit/MKPolyline.h>
 
 NS_ASSUME_NONNULL_BEGIN

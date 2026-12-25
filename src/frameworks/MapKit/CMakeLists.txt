@@ -409,5 +409,6 @@ add_framework(MapKit
         objc
         Foundation
         AppKit
+        CoreFoundation
         CoreLocation
 )

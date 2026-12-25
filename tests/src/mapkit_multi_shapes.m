@@ -48,9 +48,11 @@ static void test_point_annotation(void)
 {
     CLLocationCoordinate2D where = { 1.0, 100.0 };
     NSMutableString *title = [NSMutableString stringWithString:@"here"];
-    MKPointAnnotation *annotation = [[MKPointAnnotation alloc] initWithCoordinate:where title:title subtitle:@"below"];
+    NSMutableString *subtitle = [NSMutableString stringWithString:@"below"];
+    MKPointAnnotation *annotation = [[MKPointAnnotation alloc] initWithCoordinate:where title:title subtitle:subtitle];
 
     [title appendString:@" and there"];
+    [subtitle appendString:@" deck"];
     CHECK([[annotation title] isEqualToString:@"here"]);
     CHECK([[annotation subtitle] isEqualToString:@"below"]);
     CHECK([annotation coordinate].latitude == 1.0 && [annotation coordinate].longitude == 100.0);
@@ -102,6 +104,22 @@ static void test_polyline(void)
     MKPolyline *empty = [MKPolyline polylineWithCoordinates:square count:0];
     CHECK([empty pointCount] == 0);
     CHECK([empty coordinate].latitude == -180.0);
+
+    MKPolyline *emptyNull = [MKPolyline polylineWithCoordinates:NULL count:0];
+    CHECK(emptyNull != nil && [emptyNull pointCount] == 0);
+    CHECK([MKPolyline polylineWithCoordinates:NULL count:2] == nil);
+
+    BOOL nullRaised = NO;
+    @try {
+        [line getCoordinates:NULL range:NSMakeRange(0, 1)];
+    } @catch (NSException *exception) {
+        nullRaised = [[exception name] isEqualToString:NSInvalidArgumentException];
+    }
+    CHECK(nullRaised);
+
+    CLLocationCoordinate2D huge[] = { { 1e308, 1e308 }, { 1e308, 1e308 } };
+    MKPolyline *hugeLine = [MKPolyline polylineWithCoordinates:huge count:2];
+    CHECK([hugeLine coordinate].latitude == 1e308 && [hugeLine coordinate].longitude == 1e308);
 }
 
 static void test_polygon(void)
@@ -149,6 +167,16 @@ static void test_multi_shapes(void)
     [multiPolygon release];
     CHECK(polygonDeallocCount == before + 2);
     [multiPolyline release];
+
+    MKMultiPolygon *emptyMultiPolygon = [[MKMultiPolygon alloc] initWithPolygons:nil];
+    CHECK([emptyMultiPolygon polygons] != nil && [[emptyMultiPolygon polygons] count] == 0);
+    CHECK([emptyMultiPolygon coordinate].latitude == -180.0);
+    [emptyMultiPolygon release];
+
+    MKMultiPolyline *emptyMultiPolyline = [[MKMultiPolyline alloc] initWithPolylines:nil];
+    CHECK([emptyMultiPolyline polylines] != nil && [[emptyMultiPolyline polylines] count] == 0);
+    CHECK([emptyMultiPolyline coordinate].latitude == -180.0);
+    [emptyMultiPolyline release];
 }
 
 int main(void)

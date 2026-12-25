@@ -25,7 +25,7 @@
 - (instancetype)initWithPolygons:(NSArray<MKPolygon *> *)polygons
 {
     if ((self = [super init]))
-        _polygons = [polygons copy];
+        _polygons = polygons != nil ? [polygons copy] : [[NSArray alloc] init];
     return self;
 }
 

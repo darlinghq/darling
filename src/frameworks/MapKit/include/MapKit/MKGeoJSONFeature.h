@@ -20,6 +20,7 @@
 #ifndef _MKGeoJSONFeature_H_
 #define _MKGeoJSONFeature_H_
 
+#import <MapKit/MKGeoJSONObject.h>
 #import <MapKit/MKShape.h>
 
 NS_ASSUME_NONNULL_BEGIN

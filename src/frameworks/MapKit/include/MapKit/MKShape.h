@@ -22,7 +22,6 @@
 
 #import <Foundation/Foundation.h>
 #import <MapKit/MKAnnotation.h>
-#import <MapKit/MKGeoJSONObject.h>
 #import <MapKit/MKGeometry.h>
 
 NS_ASSUME_NONNULL_BEGIN

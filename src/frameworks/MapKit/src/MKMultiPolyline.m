@@ -25,7 +25,7 @@
 - (instancetype)initWithPolylines:(NSArray<MKPolyline *> *)polylines
 {
     if ((self = [super init]))
-        _polylines = [polylines copy];
+        _polylines = polylines != nil ? [polylines copy] : [[NSArray alloc] init];
     return self;
 }
 
