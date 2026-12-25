@@ -1292,11 +1292,13 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
 			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
 			// in half the time). The rest of the sound in progress takes the new factor at once.
-			// GUESS: a factor that is not positive is refused with paramErr (the documentation names no meaning for it).
+			// GUESS: a factor that is not positive has no effect, and the command succeeds: the documentation names no meaning for
+			// it, and programs that compute the factor (from a speed, say) pass 0 and stop when the command fails. Refusing it with
+			// paramErr, the earlier guess, ended such a program.
 			// Test: tests/src/sound_manager_rate_cmd.c
 			const Fixed wanted = (Fixed) cmd.param2;
 			if (wanted <= 0)
-				return paramErr;
+				return noErr;
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			const Fixed before = ch->rateMultiplier;
 			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
