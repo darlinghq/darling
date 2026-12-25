@@ -68,3 +68,6 @@
 
 // The registry of the runner's views (WKRRunnerMain.m), for a view created for a page's new window.
 void WKRRunnerAddView(uint32_t viewID, WKRHostedView *view);
+
+// Tells the client of changed cookies, if there are any, before what it is told next.
+void WKRRunnerSendCookies(void);

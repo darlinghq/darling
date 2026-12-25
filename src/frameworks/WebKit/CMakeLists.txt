@@ -92,6 +92,7 @@ add_framework(WebKit
         src/WebFrameView.m
         src/WebHistory.m
         src/WebHistoryItem.m
+        src/WebIconDatabase.m
         src/WebPolicyDelegate.m
         src/WebResource.m
         src/WebScriptObject.m
@@ -212,6 +213,9 @@ add_framework(WebKit
         RunnerProtocol/WKRInputWire.c
         src/proxy/WKRLegacyCoding.m
         src/proxy/WKRLegacyDelegates.m
+        src/proxy/WKRLegacyLoading.m
+        src/proxy/WKRDownload.m
+        src/proxy/WKRCookies.m
         src/proxy/WKRWebViewBackend.m
         src/proxy/WKRWebViewValue.m
         RunnerProtocol/WKRLegacyWire.c
@@ -286,10 +290,12 @@ if (DARLING_PPC)
 	set(webkit_ppc_sources "")
 	foreach (source IN ITEMS src/WebKit.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
 			src/WebDataSource.m src/WebBackForwardList.m src/WebHistoryItem.m src/WebResource.m src/WebPolicyDelegate.m
+			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m
 			src/WebScriptObject.m src/DOMObject.m src/DOMNode.m src/DOMNodeList.m src/DOMDocument.m src/DOMElement.m
 			src/DOMHTMLElement.m src/DOMHTMLInputElement.m
 			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m src/proxy/WKRLegacyCoding.m src/proxy/WKRLegacyDelegates.m
-			src/proxy/WKRInput.m src/proxy/WKRScript.m
+			src/proxy/WKRInput.m src/proxy/WKRScript.m src/proxy/WKRLegacyLoading.m src/proxy/WKRDownload.m
+			src/proxy/WKRCookies.m
 			RunnerProtocol/WKRChannel.c RunnerProtocol/WKRWire.c RunnerProtocol/WKRLegacyWire.c RunnerProtocol/WKRInputWire.c
 			RunnerProtocol/WKRValue.c)
 		list(APPEND webkit_ppc_sources "${wk_ppc_mirror}/${source}")

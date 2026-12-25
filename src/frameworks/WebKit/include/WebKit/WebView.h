@@ -37,6 +37,7 @@ extern NSString *WebActionOriginalURLKey;
 - (NSString *)mainFrameURL;
 - (void)setMainFrameURL:(NSString *)URLString;
 - (NSString *)mainFrameTitle;
+- (NSImage *)mainFrameIcon;
 - (BOOL)isLoading;
 - (BOOL)canGoBack;
 - (BOOL)canGoForward;

@@ -18,6 +18,7 @@
 */
 
 #import <WebKit/WebFrame.h>
+#import <WebKit/WebArchive.h>
 #import "WebViewInternal.h"
 #import "proxy/WKRLegacyDelegates.h"
 #import "WKStubForwarding.h"
@@ -142,6 +143,20 @@
     return _private->webView ? [remote legacyDataOfFrame:_private->frameID] : nil;
 }
 
+- (WebArchive *)_archiveOfKind:(uint32_t)kind {
+    WKRRemoteView *remote = [_private->webView webViewState]->remote;
+    NSData *data = _private->webView ? [remote legacyArchive:kind ofFrame:_private->frameID] : nil;
+    return data != nil ? [[[WebArchive alloc] initWithData:data] autorelease] : nil;
+}
+
+- (void)_sendArchive:(WebArchive *)archive action:(uint32_t)action {
+    NSData *data = [archive data];
+    WebView *webView = _private->webView;
+    if (data != nil && webView != nil && [webView _remoteView] != nil && [[webView webViewState] _prepareRemoteView] != 0) {
+        [[webView _remoteView] legacySendArchive:data action:action toFrame:_private->frameID];
+    }
+}
+
 - (WebView *)webView {
     return _private ? _private->webView : nil;
 }
@@ -220,6 +235,10 @@
 - (void)loadHTMLString:(NSString *)string baseURL:(NSURL *)URL {
     NSData *data = [(string ? string : @"") dataUsingEncoding:NSUTF8StringEncoding];
     [self loadData:data MIMEType:@"text/html" textEncodingName:@"UTF-8" baseURL:URL];
+}
+
+- (void)loadArchive:(WebArchive *)archive {
+    [self _sendArchive:archive action:WKR_ARCHIVE_LOAD];
 }
 
 - (void)stopLoading {
