@@ -18,12 +18,12 @@
  * UILabel documentation (clean-room rung 3).  The shape is hand-written
  * fixture code, not a template or a copied application bundle.
  *
- * AppKit appears only in the fixture's exit path: the timer that bounds the run
- * has to stop the AppKit run loop, and UIKit has no public "quit" on iOS.
+ * UIApplicationMain never returns (documented), so the timer that bounds the
+ * run reports the result and exits.
  */
 
 #import <UIKit/UIKit.h>
-#import <AppKit/NSApplication.h>
+#include <stdlib.h>
 
 #include <stdio.h>
 
@@ -66,8 +66,8 @@
 
 - (void)finishFixture:(NSTimer *)timer
 {
-	puts("OK: fixture timer fired; requesting termination");
-	[NSApp terminate:nil];
+	puts("PASS: fixture timer fired with the window shown");
+	exit(0);
 }
 
 @end
@@ -75,7 +75,7 @@
 int main(int argc, char *argv[])
 {
 	setbuf(stdout, NULL);
-	int status = UIApplicationMain(argc, argv, nil, @"HelloAppDelegate");
-	printf("PASS: UIApplicationMain returned %d\n", status);
-	return status;
+	UIApplicationMain(argc, argv, nil, @"HelloAppDelegate");
+	puts("FAIL: UIApplicationMain returned");
+	return 1;
 }

@@ -26,6 +26,7 @@ set(audiotoolbox_sources
 	AudioCodec.cpp
 	AudioFileComponent.cpp
 	AudioFileFormatManager.cpp
+	AudioFileStream.cpp
 	ExtendedAudioFile.cpp
 	AudioFormat.cpp
 	MusicDevice.cpp
@@ -41,6 +42,7 @@ set(audiotoolbox_sources
 	AudioHardwareService.cpp
 	AUParameters.m
 	ATAudioTap.m
+	AUAudioUnit.m
 	AudioUnitUtilities.cpp
 )
 
@@ -59,6 +61,7 @@ add_framework(AudioToolbox
 		CoreAudio
 		Foundation
 		CoreServices
+		CoreMIDI
 		objc
 		avformat
 		swresample
@@ -88,7 +91,7 @@ reexport(AudioUnit AudioToolbox ${AudioToolbox_BUILD})
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(audiotoolbox_ppc_sources ${audiotoolbox_sources})
-	list(FILTER audiotoolbox_ppc_sources EXCLUDE REGEX "AUParameters")
+	list(FILTER audiotoolbox_ppc_sources EXCLUDE REGEX "AUParameters|AUAudioUnit")
 	list(TRANSFORM audiotoolbox_ppc_sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 	# The GNU Objective-C++ compiler cannot parse the headers' os objects as Objective-C classes (@interface OS_xxx): its
 	# translation units see them as plain C types, as C++ ones do

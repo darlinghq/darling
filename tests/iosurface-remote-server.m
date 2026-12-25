@@ -278,7 +278,8 @@ int main(int argc, char **argv)
 		xpc_dictionary_set_uint64(request, "Category", 7);
 		reply = call(request);
 		xpc_release(reply);
-		CHECK(!IOSurfaceIsInUse(host));
+		// The Mach port of Method 14 is still live, and a live export port counts as a use of the surface.
+		CHECK(IOSurfaceIsInUse(host));
 
 		// A plane that does not exist, and a surface that does not exist.
 		request = method(6, surfaceID);
@@ -313,8 +314,9 @@ int main(int argc, char **argv)
 
 		// The host's reference outlives the client's.
 		CHECK(IOSurfaceGetWidth(host) == 64);
-		CFRelease(host);
 		mach_port_deallocate(mach_task_self(), port);
+		CHECK(!IOSurfaceIsInUse(host));
+		CFRelease(host);
 		xpc_release(memory);
 		[server stop];
 		[server release];

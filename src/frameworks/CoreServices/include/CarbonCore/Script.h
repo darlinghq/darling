@@ -169,7 +169,16 @@ short CharacterType(Ptr textBuf, short textOffset, ScriptCode script);
 Boolean FillParseTable(CharByteTable table, ScriptCode script);
 ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp);
 short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script);
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask);
+void SetSysDirection(short newDirection);
 short IntlScript(void);
+Handle GetIntlResource(short id);
+// Nothing is cached, so there is nothing to clear
+void ClearIntlResourceCache(void);
+// The word-break and token tables of 'itl2' and 'itl4': Darling has none for CarbonCore, so the handle is NULL, the offset and length 0
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length);
+// The metricSys byte of the 'itl0' resource in use
+Boolean IsMetric(void);
 void KeyScript(short code);
 #endif
 // In the 64-bit CarbonCore as well, although the header of Apple hides them there

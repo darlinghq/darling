@@ -391,9 +391,10 @@ int classic_tb_wd_for_dir(struct classic_tb *tb, int16_t vol, int32_t dir)
 	return 0;
 }
 
-/* GetVol(volName, *vRefNum): the default volume, with the name of the volume, and its working directory reference number if
-   the default directory has one (Inside Macintosh: Files, "Manipulating the Default Volume"). Carbon keeps the default
-   directory, and HGetVol answers it. */
+/* GetVol(volName, *vRefNum): the default volume, with the name of the volume, and a working directory reference number for the
+   default directory when that is not the root (Inside Macintosh: Files, "Manipulating the Default Volume" and GetVol): one that is
+   open for the directory already, else a new one, as PBGetVol answers. Carbon keeps the default directory, and HGetVol answers it.
+   Test: tests/ppc-cfm/check_classic_tb.c (test_vol) */
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err)
 {
 	int16_t vol = 0;
@@ -409,8 +410,10 @@ const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_en
 	if ((m = default_volume(env, "GetVol", name, &vol, &dir, err)) != NULL)
 		return m;
 	if (*err == CLASSIC_TB_NOERR) {
-		int wd = dir != ROOT_DIR_ID ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
+		int wd = dir != ROOT_DIR_ID && dir != 0 ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
 
+		if (wd == 0 && dir != ROOT_DIR_ID && dir != 0)
+			wd = classic_tb_wd_ref(tb, vol, dir, 0);
 		classic_put16(out, (uint16_t)(wd != 0 ? wd : vol));
 	}
 	return NULL;

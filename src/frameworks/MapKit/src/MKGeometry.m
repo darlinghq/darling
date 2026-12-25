@@ -19,6 +19,7 @@
 
 #import <MapKit/MKGeometry.h>
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,6 +43,12 @@ static void MKGetValueBytes(NSValue *value, void *buffer, NSUInteger size)
         free(temp);
     }
 }
+
+// The projection maps the world to a square of 2^28 points on a side, with the origin at the top left.
+const MKMapSize MKMapSizeWorld = { 268435456.0, 268435456.0 };
+const MKMapRect MKMapRectWorld = { { 0.0, 0.0 }, { 268435456.0, 268435456.0 } };
+// A null rectangle has an infinite origin, as CGRectNull does.
+const MKMapRect MKMapRectNull = { { INFINITY, INFINITY }, { 0.0, 0.0 } };
 
 @implementation NSValue (MKGeometryAdditions)
 

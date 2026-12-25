@@ -517,10 +517,28 @@ short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long s
 	return noErr;
 }
 
+// The older form of TransliterateText, for the system script
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask)
+{
+	return TransliterateText(srcHandle, dstHandle, target, srcMask, smSystemScript);
+}
+
+// The direction SetSysDirection gave; until then the one of the preferred language
+static bool g_sysDirectionSet;
+static short g_sysDirection;
+
+void SetSysDirection(short newDirection)
+{
+	g_sysDirection = newDirection;
+	g_sysDirectionSet = true;
+}
+
 // The direction of the system script: 0 for left to right, -1 for right to left.
 short GetSysDirection(void)
 {
 	short direction = 0;
+	if (g_sysDirectionSet)
+		return g_sysDirection;
 	CFArrayRef languages = CFLocaleCopyPreferredLanguages();
 	if (languages && CFArrayGetCount(languages) > 0)
 	{
@@ -532,6 +550,33 @@ short GetSysDirection(void)
 	if (languages)
 		CFRelease(languages);
 	return direction;
+}
+
+// The International Utilities calls about the resources (Inside Macintosh: Text, "International Resources"): GetIntlResource keeps no
+// cache of its own, so ClearIntlResourceCache has nothing to clear; a table that is not there is a NIL handle with offset and length 0.
+void ClearIntlResourceCache(void)
+{
+}
+
+void GetIntlResourceTable(ScriptCode script, short tableCode, Handle* itlHandle, long* offset, long* length)
+{
+	(void) script;
+	(void) tableCode;
+	if (itlHandle)
+		*itlHandle = NULL;
+	if (offset)
+		*offset = 0;
+	if (length)
+		*length = 0;
+}
+
+// metricSys is byte 29 of the 32 byte Intl0Rec, 0xFF for the metric system
+Boolean IsMetric(void)
+{
+	enum { kMetricSys = 29, kItl0Size = 32 };
+	Handle itl0 = GetIntlResource(0);
+
+	return itl0 && *itl0 && GetHandleSize(itl0) >= kItl0Size && (*itl0)[kMetricSys] != 0;
 }
 
 #endif

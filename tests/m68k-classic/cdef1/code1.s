@@ -42,7 +42,7 @@ main:
 	move.l G_WINDOW(a5),-(sp)
 	.word _SetPort			| the window's port is current: qd.thePort is what the application sees it as
 	move.l G_QD_THEPORT(a5),G_RECORD + R_WINDOW(a5)
-	| NewControl(window, bounds, "Cd", visible, 7, 3, 9, 128 * 16 + 3, @counters)
+	| NewControl(window, bounds, "Cd", visible, 7, 3, 9, CDEF_ID * 16 + 3, @counters)
 	clr.l -(sp)
 	move.l G_WINDOW(a5),-(sp)
 	pea ctl_bounds(pc)
@@ -51,7 +51,7 @@ main:
 	move.w #7,-(sp)
 	move.w #3,-(sp)
 	move.w #9,-(sp)
-	move.w #128 * 16 + 3,-(sp)
+	move.w #CDEF_ID * 16 + 3,-(sp)
 	lea G_COUNTERS(a5),a0
 	move.l a0,-(sp)
 	.word _NewControl

@@ -19,6 +19,8 @@
 
 #include <Foundation/Foundation.h>
 
-@interface SFSpeechAudioBufferRecognitionRequest : NSObject
+#import <Speech/SFSpeechRecognitionRequest.h>
+
+@interface SFSpeechAudioBufferRecognitionRequest : SFSpeechRecognitionRequest
 
 @end

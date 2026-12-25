@@ -19,6 +19,36 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVMetadataObjectType;
+
+extern AVMetadataObjectType const AVMetadataObjectTypeAztecCode API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeCatBody API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeCatHead API_AVAILABLE(macos(26.0));
+extern AVMetadataObjectType const AVMetadataObjectTypeCodabarCode API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypeCode128Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeCode39Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeCode39Mod43Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeCode93Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeDataMatrixCode API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeDogBody API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeDogHead API_AVAILABLE(macos(26.0));
+extern AVMetadataObjectType const AVMetadataObjectTypeEAN13Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeEAN8Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeFace API_AVAILABLE(macos(10.10));
+extern AVMetadataObjectType const AVMetadataObjectTypeGS1DataBarCode API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypeGS1DataBarExpandedCode API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypeGS1DataBarLimitedCode API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypeHumanBody API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeHumanFullBody API_AVAILABLE(macos(14.0));
+extern AVMetadataObjectType const AVMetadataObjectTypeITF14Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeInterleaved2of5Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeMicroPDF417Code API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypeMicroQRCode API_AVAILABLE(macos(12.3));
+extern AVMetadataObjectType const AVMetadataObjectTypePDF417Code API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeQRCode API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeSalientObject API_AVAILABLE(macos(10.15));
+extern AVMetadataObjectType const AVMetadataObjectTypeUPCECode API_AVAILABLE(macos(10.15));
+
 @interface AVMetadataObject : NSObject
 
 @end

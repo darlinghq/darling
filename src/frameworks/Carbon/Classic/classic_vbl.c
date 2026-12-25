@@ -8,7 +8,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
+
+#include "classic_be.h"
 
 #include "classic_callable.h"
 #include "classic_glue.h"
@@ -17,11 +20,19 @@
 /* uppVBLProcInfo: a register-based routine with one parameter, the task, in A0 (Mixed Mode: kRegisterBased, a four byte parameter in the
    register code of A0 = 4) */
 enum { VBL_PROC_INFO = 0x9802, TICK_NS = 16625000 };  /* 60.15 Hz */
+/* A slot interrupt routine: register based, the parameter (sqParm) in A1 (register code 5), a four byte result in D0 */
+enum { SINT_PROC_INFO = 0xB832 };
+/* The slot interrupt queue element (Inside Macintosh: Devices, "Slot Manager", SQElem): sqLink, sqType, sqPrio, sqAddr, sqParm */
+enum { SQ_PRIO = 6, SQ_ADDR = 8, SQ_PARM = 12, SQ_SIZE = 16, SINT_MAX = 32 };
 
 static const struct classic_glue_env *vbl_env;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int timer_on;
 static pthread_t thread;
+/* what keeps the tick going: the VBL queue has tasks (the Toolbox state's timer), the slot interrupt queue has elements */
+static int tb_timer;
+static uint32_t sint[SINT_MAX];  /* the elements, guest addresses, highest priority first */
+static unsigned nsint;
 
 void classic_vbl_bind(const struct classic_glue_env *env)
 {
@@ -75,37 +86,123 @@ static int run_task(void *ctx, uint32_t task, uint32_t proc)
 	return 1;
 }
 
+static int sint_queued(uint32_t element)
+{
+	for (unsigned i = 0; i < nsint; i++)
+		if (sint[i] == element)
+			return 1;
+	return 0;
+}
+
+/* Whether the element is still queued, asked once its routine may run (call68k_irq), without the VBL lock */
+static int sint_still_queued(void *ctx)
+{
+	int queued;
+
+	pthread_mutex_lock(&lock);
+	queued = sint_queued(*(const uint32_t *)ctx);
+	pthread_mutex_unlock(&lock);
+	return queued;
+}
+
+/* Runs the routine of every element of the slot interrupt queue, called with the lock held. The queue may change while a routine runs (the lock
+   is let go), so the elements are taken from a copy and each is checked again before its routine runs. */
+static void run_slot_interrupts(void)
+{
+	uint32_t copy[SINT_MAX];
+	unsigned n = nsint;
+
+	memcpy(copy, sint, n * sizeof copy[0]);
+	for (unsigned i = 0; i < n; i++) {
+		uint32_t element = copy[i], proc, args[1], result = 0;
+		const uint8_t *q;
+		const struct classic_glue_env *e;
+
+		if (!sint_queued(element) || (q = tb_guest((void *)vbl_env, element, SQ_SIZE)) == NULL)
+			continue;
+		proc = classic_get32(q + SQ_ADDR);
+		args[0] = classic_get32(q + SQ_PARM);
+		if (proc == 0 || (e = classic_callable_enter()) == NULL)
+			continue;
+		if (e->call68k_irq != NULL) {
+			pthread_mutex_unlock(&lock);
+			e->call68k_irq(e->call_ctx, proc, SINT_PROC_INFO, args, NULL, 0, &result, sint_still_queued, &element);
+			pthread_mutex_lock(&lock);
+		}
+		classic_callable_leave();
+	}
+}
+
+int64_t classic_vbl_next(int64_t due, int64_t now)
+{
+	due += TICK_NS;
+	if (due < now)
+		due += (now - due + TICK_NS - 1) / TICK_NS * TICK_NS;
+	return due;
+}
+
+static int64_t now_ns(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
 static void *tick_thread(void *arg)
 {
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
-	const struct timespec tick = { 0, TICK_NS };
+	int64_t due = now_ns();
 
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	while (timer_on) {
+		int64_t now = now_ns(), wait;
+
+		due = classic_vbl_next(due, now);
+		wait = due - now;
 		pthread_mutex_unlock(&lock);
-		nanosleep(&tick, NULL);
+		if (wait > 0) {
+			const struct timespec ts = { (time_t)(wait / 1000000000), (long)(wait % 1000000000) };
+
+			nanosleep(&ts, NULL);
+		}
 		pthread_mutex_lock(&lock);
-		if (timer_on)
+		if (timer_on && tb_timer)
 			classic_tb_vbl_tick(classic_tb_process(), &env, run_task, (void *)vbl_env);
+		if (timer_on && nsint)
+			run_slot_interrupts();
 	}
 	pthread_mutex_unlock(&lock);
 	return NULL;
 }
 
-/* The environment's timer: starts or stops the thread */
-static int vbl_timer(void *ctx, int on)
+/* Starts the thread while a queue needs the tick, stops it when none does; called with the lock held */
+static int update_timer(void)
 {
-	(void)ctx;
-	if (on && !timer_on) {
+	int want = tb_timer || nsint;
+
+	if (want && !timer_on) {
 		timer_on = 1;
 		if (pthread_create(&thread, NULL, tick_thread, NULL) != 0) {
 			timer_on = 0;
 			return 0;
 		}
 		pthread_detach(thread);
-	} else if (!on) {
+	} else if (!want) {
 		timer_on = 0;
+	}
+	return 1;
+}
+
+/* The environment's timer for the VBL queue */
+static int vbl_timer(void *ctx, int on)
+{
+	(void)ctx;
+	tb_timer = on;
+	if (!update_timer()) {
+		tb_timer = 0;
+		return 0;
 	}
 	return 1;
 }
@@ -148,4 +245,68 @@ int16_t classic_SlotVRemove(void *task, int16_t slot)
 {
 	(void)slot;
 	return queue_call(task, 0);
+}
+
+/* GUESS C108: a slot interrupt element of any slot runs at the tick; an element is queued once (installing it again moves it to its priority) */
+int16_t classic_SIntInstall(void *element, int16_t slot)
+{
+	uint32_t at;
+	const uint8_t *q;
+	unsigned i, j;
+	int16_t err = 0;
+
+	(void)slot;
+	if (vbl_env == NULL || element == NULL || (q = tb_guest((void *)vbl_env, at = cg_guest(vbl_env, element), SQ_SIZE)) == NULL)
+		return -50;  /* paramErr */
+	pthread_mutex_lock(&lock);
+	for (i = 0; i < nsint && sint[i] != at; i++)
+		;
+	if (i < nsint) {
+		memmove(sint + i, sint + i + 1, (nsint - i - 1) * sizeof sint[0]);
+		nsint--;
+	}
+	if (nsint == SINT_MAX) {
+		err = -108;  /* memFullErr: no room for another element */
+	} else {
+		/* sqPrio: the low byte is the priority, higher first (Inside Macintosh: Devices) */
+		for (i = 0; i < nsint; i++) {
+			const uint8_t *other = tb_guest((void *)vbl_env, sint[i], SQ_SIZE);
+
+			if (other == NULL || (other[SQ_PRIO + 1] < q[SQ_PRIO + 1]))
+				break;
+		}
+		for (j = nsint; j > i; j--)
+			sint[j] = sint[j - 1];
+		sint[i] = at;
+		nsint++;
+		if (!update_timer()) {
+			memmove(sint + i, sint + i + 1, (nsint - i - 1) * sizeof sint[0]);
+			nsint--;
+			err = -108;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return err;
+}
+
+int16_t classic_SIntRemove(void *element, int16_t slot)
+{
+	uint32_t at;
+	unsigned i;
+
+	(void)slot;
+	if (vbl_env == NULL || element == NULL)
+		return -50;
+	at = cg_guest(vbl_env, element);
+	pthread_mutex_lock(&lock);
+	for (i = 0; i < nsint && sint[i] != at; i++)
+		;
+	if (i < nsint) {
+		memmove(sint + i, sint + i + 1, (nsint - i - 1) * sizeof sint[0]);
+		nsint--;
+		update_timer();
+	}
+	pthread_mutex_unlock(&lock);
+	/* Inside Macintosh lists noErr as the only result */
+	return 0;
 }

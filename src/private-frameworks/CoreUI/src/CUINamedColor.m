@@ -17,65 +17,44 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedColor.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
 
 @implementation CUINamedColor
 
-@synthesize cgColor = _cgColor;
-@synthesize systemColorName = _systemColorName;
-@synthesize substituteWithSystemColor = _substituteWithSystemColor;
-@synthesize appearance = _appearance;
-
-- (instancetype)initWithName:(NSString *)name
-                     cgColor:(CGColorRef)cgColor
-             systemColorName:(NSString *)systemColorName
-   substituteWithSystemColor:(BOOL)substituteWithSystemColor
-                  appearance:(NSString *)appearance
+- (id)_initWithName:(NSString *)name color:(_CUICarColor *)color store:(_CUICarStore *)store
 {
-    self = [super initWithName:name];
-    if (self != nil) {
-        if (cgColor != NULL) {
-            _cgColor = CGColorRetain(cgColor);
-        }
-        _systemColorName = [systemColorName copy];
-        _substituteWithSystemColor = substituteWithSystemColor ? YES : NO;
-        _appearance = [(appearance ?: @"NSAppearanceNameSystem") copy];
+    if ((self = [super _initWithName: name rendition: color->rendition store: store]) == nil)
+        return nil;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(color->colorSpaceName);
+    if (space == NULL) {
+        [self release];
+        return nil;
+    }
+    _cgColor = CGColorCreate(space, color->components);
+    CGColorSpaceRelease(space);
+    _systemColorName = [color->systemColorName copy];
+    if (_cgColor == NULL) {
+        [self release];
+        return nil;
     }
     return self;
 }
 
 - (void)dealloc
 {
-    if (_cgColor != NULL) {
-        CGColorRelease(_cgColor);
-        _cgColor = NULL;
-    }
+    CGColorRelease(_cgColor);
     [_systemColorName release];
-    _systemColorName = nil;
-    [_appearance release];
-    _appearance = nil;
     [super dealloc];
 }
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (CGColorRef)cgColor
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _cgColor;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSString *)systemColorName
 {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _systemColorName;
 }
 
 @end

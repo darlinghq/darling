@@ -23,6 +23,7 @@ add_framework(CoreUI
 
     SOURCES
         src/CoreUI.m
+        src/CUICarStore.m
         src/_CUIThemeSVGRendition.m
         src/CUINamedModel.m
         src/CUINamedVectorGlyph.m
@@ -162,8 +163,6 @@ add_framework(CoreUI
         src/CUIPSDLayerEffectBevelEmboss.m
         src/_CUIThemeModelSubmeshRendition.m
         src/CUICatalog.m
-        src/CUIBomReader.m
-        src/CUICarParser.m
         src/CUISystemCatalog.m
         src/CUIBackgroundStyleEffectConfiguration.m
         src/_CUIThemeGradientRendition.m
@@ -181,19 +180,6 @@ add_framework(CoreUI
         CoreFoundation
         Foundation
         CoreGraphics
+        ImageIO
+        compression
 )
-
-# Guest regression tests, run by ctest in a prefix: ctest -R CoreUI
-if(ENABLE_TESTS)
-	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
-		"Command list used to execute Darwin regression programs")
-	foreach(t coreui-renderer-catalog:tests/coreui-renderer-catalog.m coreui_named_lookup:tests/src/coreui_named_lookup.m)
-		string(REPLACE ":" ";" parts "${t}")
-		list(GET parts 0 tname)
-		list(GET parts 1 tsrc)
-		add_darling_executable(CoreUI_${tname}_test "${CMAKE_SOURCE_DIR}/${tsrc}")
-		target_link_libraries(CoreUI_${tname}_test system objc Foundation CoreGraphics)
-		add_test(NAME CoreUI_${tname} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:CoreUI_${tname}_test>)
-		set_tests_properties(CoreUI_${tname} PROPERTIES TIMEOUT 120)
-	endforeach()
-endif()

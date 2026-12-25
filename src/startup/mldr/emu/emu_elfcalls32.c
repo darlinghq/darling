@@ -42,10 +42,11 @@ static const char* const g_names[DARLING_EMU_ELFCALL_COUNT] = {
 	EC_NAME(dserver_per_thread_socket_refresh), EC_NAME(dserver_close_socket), EC_NAME(dserver_get_process_lifetime_pipe),
 	EC_NAME(dserver_process_lifetime_pipe_refresh), EC_NAME(dserver_close_process_lifetime_pipe), EC_NAME(native_fork),
 	EC_NAME(inherited_nofile_limit), EC_NAME(postfork_child), EC_NAME(free_host_block), EC_NAME(linux_signal_syscall),
+	EC_NAME(memory_written),
 };
 
 #define STUB_SIZE EMU_STUB32_SIZE
-#define TABLE_OFFSET 1024 // after the stubs (36 * 16 bytes), in the same page
+#define TABLE_OFFSET 1024 // after the stubs (37 * 16 bytes), in the same page
 _Static_assert(DARLING_EMU_ELFCALL_COUNT * STUB_SIZE <= TABLE_OFFSET, "the stubs must end before the table");
 _Static_assert(TABLE_OFFSET + DARLING_EMU_ELFCALL_COUNT * 4 <= 4096, "the stubs and the table must fit one page");
 
@@ -131,7 +132,7 @@ static long failure_value(uint32_t index)
 		return 0;
 	case EC_INDEX(dlclose): case EC_INDEX(dlclose_fatal): case EC_INDEX(darling_thread_terminate):
 	case EC_INDEX(sem_wait): case EC_INDEX(sem_trywait): case EC_INDEX(sem_post): case EC_INDEX(sem_close):
-	case EC_INDEX(sem_unlink): case EC_INDEX(shm_open): case EC_INDEX(shm_unlink):
+	case EC_INDEX(sem_unlink): case EC_INDEX(shm_open): case EC_INDEX(shm_unlink): case EC_INDEX(memory_written):
 		return -1;
 	default:
 		return -ENOSYS;
@@ -948,6 +949,9 @@ long emu_elfcalls32_dispatch(uint32_t index, struct emu_i386_state* state)
 		break;
 	case EC_INDEX(free_host_block): // a guest address is the host's
 		ret = CALL(free_host_block, (void*)(uintptr_t)arg[0]);
+		break;
+	case EC_INDEX(memory_written):
+		ret = CALL(memory_written, (const void*)(uintptr_t)arg[0], (size_t)arg[1]);
 		break;
 #if DARLING_EMU_COMPAT32
 	case EC_INDEX(linux_signal_syscall): { // nr and the syscall's first four arguments

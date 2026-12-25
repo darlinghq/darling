@@ -75,9 +75,53 @@ NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
 #endif
 }
 
+// QUIRK: the SoC platform identifier. Intel Macs have none: on Intel macOS 26.7.3 this returns nil, and so does the
+// marketing SoC name below (black-box observation). Test: tests/mobilegestalt-hardware-identity.m.
+// INFERENCE (arm64 only): Apple silicon reports an identifier such as "t8103", which no Linux host has, so the
+// host's machine type stands in.
+NSString *MobileGestalt_copy_hardwarePlatform_obj(id device)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    return localString(device, "hw.machine");
+#else
+    return nil;
+#endif
+}
+
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device)
 {
     return localString(device, "kern.osproductversion");
+}
+
+// QUIRK: the marketing SoC name is nil on Intel, as above (evidence and test as above). INFERENCE (arm64 only): taken from machdep.cpu.brand_string,
+// which in the guest is darlingserver's configured CPUBrandString, else "ARM64".
+NSString *MobileGestalt_copy_marketingSOCNameString_obj(id device)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    return localString(device, "machdep.cpu.brand_string");
+#else
+    return nil;
+#endif
+}
+
+// QUIRK: the model family, hw.model without its trailing "<major>,<minor>" version. On Intel macOS 26.7.3 it is "iMac" where
+// hw.model is "iMac19,1" (black-box observation). nil when darlingserver's platform identity carries no model.
+// Test: tests/mobilegestalt-hardware-identity.m.
+NSString *MobileGestalt_copy_physicalHardwareNameString_obj(id device)
+{
+    NSString *model = localString(device, "hw.model");
+    if (!model)
+        return nil;
+    NSUInteger end = model.length;
+    while (end > 0) {
+        unichar c = [model characterAtIndex:end - 1];
+        if ((c < '0' || c > '9') && c != ',')
+            break;
+        end--;
+    }
+    if (end == 0)
+        return model;
+    return [model substringToIndex:end];
 }
 
 NSString *MobileGestalt_copy_productType_obj(id device)

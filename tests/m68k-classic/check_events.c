@@ -4,6 +4,7 @@
    Darling's own code (GetKeys' bit packing, StillDown's queue test, KeyTranslate's KCHR walk) is not under test here. */
 #include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "events_mock.h"
@@ -15,7 +16,7 @@
 #define MOUSELOC_AT 0x82Cu
 #define TICKS_OFFSET_AT 0xFF04u
 
-static void reset(void) { memset(&ev, 0, sizeof ev); }
+static void reset(void) { memset(&ev, 0, sizeof ev); classic_events_forget_pass(); }
 
 /* The mocks ran in exactly this order (the polling pass first, then Darling). */
 static int ran(unsigned n, ...)
@@ -163,6 +164,30 @@ int main(void)
 	thread_call(&t);
 	run_trap(&t, 0xA972);
 	CHECK("GetMouse into a low-memory global goes to the block", ev.mouse_dest == lowmem(MOUSELOC_AT));
+
+	/* The pass is made at most once a tick (GUESS C159), whichever polling call asks: a second call at once asks Darling
+	   alone, and one after a tick has passed makes the pass again */
+	reset();
+	(void)pascal0(0xA975, 4);
+	(void)pascal0(0xA974, 2);
+	(void)pascal0(0xA973, 2);
+	(void)pascal0(0xA975, 4);
+	CHECK("polling calls within a tick: one pass, then Darling for each",
+		ran(5, EV_POLL, EV_TICKCOUNT, EV_BUTTON, EV_STILLDOWN, EV_TICKCOUNT));
+	{
+		struct timespec tick = { 0, 20 * 1000 * 1000 };
+
+		nanosleep(&tick, NULL);
+	}
+	ev.n = 0;
+	(void)pascal0(0xA974, 2);
+	CHECK("a polling call after a tick makes the pass again", ran(2, EV_POLL, EV_BUTTON));
+	ev.n = 0;
+	(void)pascal0(0xA9B4, 0);
+	CHECK("SystemTask in the same tick asks for no second pass", ev.n == 0);
+	classic_events_forget_pass();
+	(void)pascal0(0xA9B4, 0);
+	CHECK("SystemTask after classic_events_forget_pass makes the pass", ran(1, EV_POLL));
 
 	/* Desk Manager */
 	reset();

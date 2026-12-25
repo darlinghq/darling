@@ -17,8 +17,28 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreUI/CUINamedLookup.h>
+#import <CoreGraphics/CoreGraphics.h>
 
-@interface CUINamedVectorGlyph : NSObject
+// A rendition of a custom symbol: an SVG glyph of one weight and size, normalized to a nominal point size of 13
+// (its viewBox is the size in points of the symbol's content at 13 points).
+@interface CUINamedVectorGlyph : CUINamedLookup {
+    NSData *_svgData;
+    double _scale;
+    double _pointSize;
+    NSInteger _glyphWeight;
+    NSInteger _glyphSize;
+}
+
+- (double)scale;
+- (double)pointSize;
+// 1 (ultralight) to 9 (black).
+- (NSInteger)glyphWeight;
+// 1 small, 2 medium, 3 large.
+- (NSInteger)glyphSize;
+// The font weight (as NSFontWeight values go) of the glyph's weight.
+- (double)glyphContinuousWeight;
+// Darling: the SVG document's text (decompressed), for the renderer of the UI framework.
+- (NSData *)_svgData;
 
 @end

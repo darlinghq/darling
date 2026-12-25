@@ -20,7 +20,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include "LSHostOpen.h"
 #include "LSClassic.h"
 #include <errno.h>
 #include <stdio.h>
@@ -467,14 +466,10 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 	return found;
 }
 
+static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole);
+
 OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
 {
-	/* Web and mail links are opened by the host desktop, not by an application
-	   in the prefix, so there is none to report. An extension lookup would map
-	   https://x/a.html to a Mac application. */
-	if (_LSIsHostOpenURL(inURL))
-		return kLSApplicationNotFoundErr;
-
 	// A URL with a scheme other than file is opened by the application registered for the scheme.
 	CFStringRef scheme = inURL != NULL ? CFURLCopyScheme(inURL) : NULL;
 
@@ -549,6 +544,24 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 		}
 		if (UTTypeConformsTo((CFStringRef) type, kUTTypeFolder))
 			return kLSApplicationNotFoundErr;
+	}
+
+	// The application the user chose for the file's type (LSSetDefaultRoleHandlerForContentType, which Finder's Get
+	// Info sets) comes before the ones the applications declare
+	NSString* fileType = nil;
+	if ([url isFileURL] && !typedDirectory && [url getResourceValue: &fileType forKey: NSURLTypeIdentifierKey error: NULL] && fileType != nil)
+	{
+		CFURLRef chosen = copyChosenApplicationForContentType((CFStringRef) fileType, inRoleMask);
+		if (chosen != NULL)
+		{
+			if (outAppRef)
+				CFURLGetFSRef(chosen, (struct FSRef*) outAppRef);
+			if (outAppURL)
+				*outAppURL = chosen;
+			else
+				CFRelease(chosen);
+			return noErr;
+		}
 	}
 
 	NSString* extension = [url pathExtension];
@@ -835,6 +848,35 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 		}
 		[rs close];
 	} LS_END_DATABASE;
+	return found;
+}
+
+// The application of the handler the user chose for the type (not the one an application declares), if it is still
+// there: nil if none was chosen
+static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole)
+{
+	CFStringRef roleKeys[5];
+	CFIndex count = roleKeysForMask(inRole, roleKeys);
+	roleKeys[count++] = kLSHandlerRoleAllKey;
+
+	CFStringRef handler = copyUserHandler(kLSHandlerContentTypeKey, inContentType, roleKeys, count);
+	if (handler == NULL)
+		return NULL;
+
+	CFArrayRef applications = LSCopyApplicationURLsForBundleIdentifier(handler, NULL);
+	CFURLRef found = NULL;
+	for (CFIndex i = 0; applications != NULL && i < CFArrayGetCount(applications) && found == NULL; i++)
+	{
+		CFURLRef candidate = CFArrayGetValueAtIndex(applications, i);
+		char path[PATH_MAX];
+
+		// Registrations of bundles that were removed stay in the database; skip them
+		if (CFURLGetFileSystemRepresentation(candidate, true, (UInt8 *) path, sizeof(path)) && access(path, F_OK) == 0)
+			found = (CFURLRef) CFRetain(candidate);
+	}
+	if (applications != NULL)
+		CFRelease(applications);
+	CFRelease(handler);
 	return found;
 }
 

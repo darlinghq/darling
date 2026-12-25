@@ -74,11 +74,64 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 #else
 
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
+// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
+// header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#import <objc/runtime.h>
+
+static char kScripts, kHandlers;
 
 @implementation WKUserContentController
+
+- (instancetype)init {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &kScripts, [NSMutableArray array], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &kHandlers, [NSMutableDictionary dictionary], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+
+- (void)_wkr_changed {
+    [[NSNotificationCenter defaultCenter] postNotificationName:WKRUserContentControllerDidChangeNotification object:self];
+}
+
+- (NSArray *)userScripts {
+    return [[objc_getAssociatedObject(self, &kScripts) copy] autorelease];
+}
+
+- (void)addUserScript:(WKUserScript *)userScript {
+    [objc_getAssociatedObject(self, &kScripts) addObject:userScript];
+    [self _wkr_changed];
+}
+
+- (void)removeAllUserScripts {
+    [objc_getAssociatedObject(self, &kScripts) removeAllObjects];
+    [self _wkr_changed];
+}
+
+- (void)addScriptMessageHandler:(id <WKScriptMessageHandler>)scriptMessageHandler name:(NSString *)name {
+    NSMutableDictionary *handlers = objc_getAssociatedObject(self, &kHandlers);
+    if ([handlers objectForKey:name]) {
+        [NSException raise:NSInvalidArgumentException format:@"Attempt to add script message handler with name '%@' when one already exists.", name];
+    }
+    [handlers setObject:scriptMessageHandler forKey:name];
+    [self _wkr_changed];
+}
+
+- (void)removeScriptMessageHandlerForName:(NSString *)name {
+    [objc_getAssociatedObject(self, &kHandlers) removeObjectForKey:name];
+    [self _wkr_changed];
+}
+
+- (void)removeAllScriptMessageHandlers {
+    [objc_getAssociatedObject(self, &kHandlers) removeAllObjects];
+    [self _wkr_changed];
+}
+
+- (NSDictionary *)scriptMessageHandlers {
+    return [[objc_getAssociatedObject(self, &kHandlers) copy] autorelease];
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

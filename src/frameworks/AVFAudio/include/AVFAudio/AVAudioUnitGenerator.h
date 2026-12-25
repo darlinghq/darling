@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnit.h>
 
-@interface AVAudioUnitGenerator : NSObject
+@interface AVAudioUnitGenerator : AVAudioUnit
 
 @end

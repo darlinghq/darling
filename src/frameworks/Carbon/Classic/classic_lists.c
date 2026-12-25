@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
-/* LNew with a list definition of the application's own: the 'LDEF' resource that theProc names (Inside Macintosh: Macintosh Toolbox Essentials,
-   List Manager, "Defining Your Own List"). Darling's List Manager (HIToolbox ListManager.c) takes a list definition as a function, and makes the
-   standard one for theProc 0; for any other ID the application's resource chain holds the 68k code, which a thunk here runs with the messages of the
-   book (lInitMsg, lDrawMsg, lHiliteMsg, lCloseMsg) and the parameters of its Pascal procedure. The list is made by CreateCustomList with the thunk
-   as its definition (kListDefUserProcType). The launcher, which links no framework, binds the environment of the 68k engine (classic_late.h). */
+/* The list definitions of the application's own 'LDEF' resources (Inside Macintosh: Macintosh Toolbox Essentials, List Manager, "Defining Your Own
+   List"). Darling's List Manager (HIToolbox ListManager.c) takes a list definition as a function, and makes the standard one for theProc 0; for any
+   other ID LNew asks the resolver below (_HISetClassicListDefinitions), whose thunk runs the 68k code of the resource in the application's resource
+   chain with the messages of the book (lInitMsg, lDrawMsg, lHiliteMsg, lCloseMsg) and the parameters of its Pascal procedure. A 68k program and the
+   68k code resources of a PowerPC program both get there. The launcher, which links no framework, binds the environment of the 68k engine
+   (classic_late.h). */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,18 +20,7 @@ CLASSIC_LATE_VOID(_HIListStandardDefinition, (int16_t message, uint8_t selected,
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
-CLASSIC_LATE(void *, LNew, (void *view, void *bounds, uint32_t cell_size, int16_t proc, void *window, uint8_t draw_it, uint8_t has_grow,
-	uint8_t scroll_h, uint8_t scroll_v), (view, bounds, cell_size, proc, window, draw_it, has_grow, scroll_h, scroll_v))
-
-/* The ListDefSpec of CarbonCore's Lists.h: the kind of definition (kListDefUserProcType, 0), then the procedure */
-struct list_def_spec {
-	uint32_t def_type;
-	void *user_proc;
-};
-
-CLASSIC_LATE(int32_t, CreateCustomList, (void *view, void *bounds, uint32_t cell_size, const struct list_def_spec *spec, void *window,
-	uint8_t draw_it, uint8_t has_grow, uint8_t scroll_h, uint8_t scroll_v, void **list),
-	(view, bounds, cell_size, spec, window, draw_it, has_grow, scroll_h, scroll_v, list))
+CLASSIC_LATE_VOID(_HISetClassicListDefinitions, (void *loader), (loader))
 
 enum { LDEF_TYPE = 0x4C444546, LDEF_POOL = 8, LDEF_PROC_INFO = 0xEBD80 };
 /* (the procInfo of a list definition function: Pascal stack, no result, then 2-, 1-, 4-, 4-, 2-, 2- and 4-byte parameters: the message, selected,
@@ -101,22 +91,10 @@ static void *ldef_resolve(int16_t id)
 	return ldef_thunks[i];
 }
 
-void *classic_LNew(void *view, void *bounds, uint32_t cell_size, int16_t proc, void *window, uint8_t draw_it, uint8_t has_grow,
-	uint8_t scroll_h, uint8_t scroll_v)
-{
-	struct list_def_spec spec = { 0, NULL };
-	void *list = NULL;
-
-	if (proc == 0 || (spec.user_proc = ldef_resolve(proc)) == NULL)
-		return LNew(view, bounds, cell_size, proc, window, draw_it, has_grow, scroll_h, scroll_v);
-	if (CreateCustomList(view, bounds, cell_size, &spec, window, draw_it, has_grow, scroll_h, scroll_v, &list) != 0)
-		return NULL;
-	return list;
-}
-
 void classic_lists_bind(const struct classic_glue_env *env)
 {
 	ldef_env = env;
+	_HISetClassicListDefinitions((void *)ldef_resolve);
 }
 
 void classic_standard_ldef(int16_t message, uint8_t selected, void *rect, uint32_t cell, int16_t offset, int16_t length, void *list)

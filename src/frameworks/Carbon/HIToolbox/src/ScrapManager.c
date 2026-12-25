@@ -42,14 +42,26 @@ struct OpaqueScrapRef
 	bool valid;
 	PasteboardRef pasteboard;
 	CFStringRef name;
+	ScrapPromiseKeeperUPP keeper;   // SetScrapPromiseKeeper's function and its data
+	void* keeperData;
 	struct OpaqueScrapRef* next;
 };
 
-// A promise made through PutScrapFlavor (size kScrapFlavorSizeUnknown) is one the program cannot keep: the flavor
-// is announced, and asking for its data fails.
+static ScrapFlavorType typeOfFlavor(CFStringRef flavor);
+
+// A promise made through PutScrapFlavor (size kScrapFlavorSizeUnknown) is kept by the scrap's promise keeper when the data
+// is asked for: it puts the data with PutScrapFlavor. With no keeper, or one that does not put it, asking fails (Scrap
+// Manager Reference, ScrapPromiseKeeperProcPtr).
 static OSStatus scrapPromiseKeeper(PasteboardRef pasteboard, PasteboardItemID item, CFStringRef flavor, void* context)
 {
-	return cantGetFlavorErr;
+	struct OpaqueScrapRef* scrap = context;
+	ScrapFlavorType type = typeOfFlavor(flavor);
+
+	(void) pasteboard;
+	(void) item;
+	if (!scrap || !scrap->keeper || !type)
+		return cantGetFlavorErr;
+	return scrap->keeper(scrap, type, scrap->keeperData);
 }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -73,7 +85,7 @@ static ScrapRef scrapNamed(CFStringRef name)
 
 	if (scrap && PasteboardCreate(pasteboardName, &scrap->pasteboard) == noErr)
 	{
-		PasteboardSetPromiseKeeper(scrap->pasteboard, scrapPromiseKeeper, NULL);
+		PasteboardSetPromiseKeeper(scrap->pasteboard, scrapPromiseKeeper, scrap);
 		scrap->magic = kScrapMagic;
 		scrap->valid = true;
 		scrap->name = CFRetain(name);
@@ -199,6 +211,8 @@ OSStatus ClearScrap(ScrapRef* scrap)
 	// The old reference stays allocated (and in the list), so that it can never be mistaken for a new one
 	(*scrap)->valid = false;
 	pthread_mutex_unlock(&g_lock);
+	// promises put on the scrap from now on belong to the new reference and are kept by its promise keeper (none yet)
+	PasteboardSetPromiseKeeper(fresh->pasteboard, scrapPromiseKeeper, fresh);
 	*scrap = fresh;
 	return noErr;
 }
@@ -324,12 +338,12 @@ OSStatus PutScrapFlavor(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFlavorF
 		flags |= kPasteboardFlavorSenderOnly;
 	if (flavor && (data || promise))
 	{
-		// A flavor the scrap already has cannot be put again (the scrap is cleared first)
-		CFStringRef existing = NULL;
-		PasteboardFlavorFlags unused;
+		// A flavor the scrap already has cannot be put again (the scrap is cleared first), except that the data of a
+		// promised flavor is put this way to keep the promise
+		PasteboardFlavorFlags existing;
 
-		(void) existing;
-		if (count > 0 && PasteboardGetItemFlavorFlags(scrap->pasteboard, item, flavor, &unused) == noErr)
+		if (count > 0 && PasteboardGetItemFlavorFlags(scrap->pasteboard, item, flavor, &existing) == noErr
+				&& (promise || !(existing & kPasteboardFlavorPromised)))
 			status = duplicateScrapFlavorErr;
 		else
 			status = PasteboardPutItemFlavor(scrap->pasteboard, item, flavor, data, flags) == noErr ? noErr : internalScrapErr;
@@ -399,6 +413,25 @@ OSStatus GetScrapFlavorInfoList(ScrapRef scrap, UInt32* infoCount, ScrapFlavorIn
 	}
 	CFRelease(flavors);
 	*infoCount = filled;
+	return noErr;
+}
+
+ScrapPromiseKeeperUPP NewScrapPromiseKeeperUPP(ScrapPromiseKeeperProcPtr userRoutine) { return userRoutine; }
+void DisposeScrapPromiseKeeperUPP(ScrapPromiseKeeperUPP userUPP) { (void) userUPP; }
+OSStatus InvokeScrapPromiseKeeperUPP(ScrapRef scrap, ScrapFlavorType flavorType, void* userData, ScrapPromiseKeeperUPP userUPP)
+{
+	return userUPP(scrap, flavorType, userData);
+}
+
+// The function that keeps the promises of a scrap; NULL removes it (Scrap Manager Reference, SetScrapPromiseKeeper)
+OSStatus SetScrapPromiseKeeper(ScrapRef scrap, ScrapPromiseKeeperUPP upp, const void* userData)
+{
+	if (!isScrap(scrap))
+		return badScrapRefErr;
+	pthread_mutex_lock(&g_lock);
+	scrap->keeper = upp;
+	scrap->keeperData = (void*) userData;
+	pthread_mutex_unlock(&g_lock);
 	return noErr;
 }
 

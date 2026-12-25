@@ -39,8 +39,15 @@ enum {
 	/* the data region: __C_phase, __target_for_exit, then the slots, in pages of their own */
 	TARGET_AT = CFM_STDCLIB_C_PHASE_SIZE,
 	TABLE_AT = CFM_PAGE_SIZE,
-	DATA_BYTES = TABLE_AT + ((CFM_STDCLIB_SLOTS * CFM_STDCLIB_SLOT + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE) * CFM_PAGE_SIZE,
+	/* after the slots, a page of the other data names: _IntEnv, _exit_status and __NubAt3 (GUESS S8) */
+	EXTRA_AT = TABLE_AT + ((CFM_STDCLIB_SLOTS * CFM_STDCLIB_SLOT + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE) * CFM_PAGE_SIZE,
+	EXIT_STATUS_AT = EXTRA_AT + 16, NUB_AT3_AT = EXTRA_AT + 64,
+	/* __p_CType, a word that points at the second byte of the classification table: the table has an entry for EOF (-1) before
+	   the 256 of the unsigned char values (GUESS S9) */
+	CTYPE_PTR_AT = NUB_AT3_AT + CFM_STDCLIB_NUB_AT3_SIZE, CTYPE_TABLE_AT = CTYPE_PTR_AT + 4,
+	DATA_BYTES = EXTRA_AT + CFM_PAGE_SIZE,
 };
+_Static_assert(CTYPE_TABLE_AT + 1 + 256 <= DATA_BYTES, "__NubAt3 and the classification table fit the page");
 _Static_assert(sizeof cfm_stdclib_code <= CODE_BYTES, "the code is one page");
 _Static_assert(TARGET_AT + CFM_STDCLIB_TARGET_SIZE <= TABLE_AT, "the two objects fit the first page");
 _Static_assert(sizeof cfm_stdclib_code / sizeof cfm_stdclib_code[0] == TABLE_WORD + 1, "the table address is the last word");
@@ -48,6 +55,8 @@ _Static_assert(sizeof cfm_stdclib_code / sizeof cfm_stdclib_code[0] == TABLE_WOR
 static const struct { const char *name; enum cfm_stdclib_kind kind; } names[] = {
 	{ "__setjmp", CFM_STDCLIB_CODE }, { "longjmp", CFM_STDCLIB_CODE },
 	{ "__C_phase", CFM_STDCLIB_DATA }, { "__target_for_exit", CFM_STDCLIB_DATA },
+	{ "_IntEnv", CFM_STDCLIB_DATA }, { "_exit_status", CFM_STDCLIB_DATA }, { "__NubAt3", CFM_STDCLIB_DATA },
+	{ "__p_CType", CFM_STDCLIB_DATA },
 };
 
 enum cfm_stdclib_kind cfm_stdclib_kind(const char *name)
@@ -63,6 +72,32 @@ enum cfm_stdclib_kind cfm_stdclib_kind(const char *name)
 static void put32(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+}
+
+/* The classification of c in the C locale (ISO C 7.4.1, ASCII), in the bits of cfm_stdclib.h. 0 for EOF and for 128 to 255. */
+uint8_t cfm_stdclib_ctype(int c)
+{
+	uint8_t bits = 0;
+
+	if (c < 0 || c > 127)
+		return 0;
+	if (c >= 'A' && c <= 'Z')
+		bits |= CFM_CTYPE_UPPER;
+	if (c >= 'a' && c <= 'z')
+		bits |= CFM_CTYPE_LOWER;
+	if (c >= '0' && c <= '9')
+		bits |= CFM_CTYPE_DIGIT | CFM_CTYPE_XDIGIT;
+	if ((c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))
+		bits |= CFM_CTYPE_XDIGIT;
+	if (c == ' ' || (c >= '\t' && c <= '\r'))
+		bits |= CFM_CTYPE_SPACE;
+	if (c > ' ' && c < 127 && !(bits & (CFM_CTYPE_UPPER | CFM_CTYPE_LOWER | CFM_CTYPE_DIGIT)))
+		bits |= CFM_CTYPE_PUNCT;
+	if (c < ' ' || c == 127)
+		bits |= CFM_CTYPE_CNTRL;
+	if (c == ' ')
+		bits |= CFM_CTYPE_BLANK;
+	return bits;
 }
 
 int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s)
@@ -84,6 +119,13 @@ int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s)
 	s->longjmp_code = code_at + 4 * LONGJMP_WORD;
 	s->c_phase = data_at;
 	s->target_for_exit = data_at + TARGET_AT;
+	s->int_env = data_at + EXTRA_AT;
+	s->exit_status = data_at + EXIT_STATUS_AT;
+	s->nub_at3 = data_at + NUB_AT3_AT;
+	for (i = 0; i < 257; i++)
+		data[CTYPE_TABLE_AT + i] = cfm_stdclib_ctype((int)i - 1);
+	put32(data + CTYPE_PTR_AT, data_at + CTYPE_TABLE_AT + 1);
+	s->ctype = data_at + CTYPE_PTR_AT;
 	s->installed = 1;
 	return 1;
 }
@@ -96,5 +138,13 @@ uint32_t cfm_stdclib_address(const struct cfm_stdclib *s, const char *name)
 		return s->longjmp_code;
 	if (strcmp(name, "__C_phase") == 0)
 		return s->c_phase;
-	return strcmp(name, "__target_for_exit") == 0 ? s->target_for_exit : 0;
+	if (strcmp(name, "__target_for_exit") == 0)
+		return s->target_for_exit;
+	if (strcmp(name, "_IntEnv") == 0)
+		return s->int_env;
+	if (strcmp(name, "_exit_status") == 0)
+		return s->exit_status;
+	if (strcmp(name, "__p_CType") == 0)
+		return s->ctype;
+	return strcmp(name, "__NubAt3") == 0 ? s->nub_at3 : 0;
 }

@@ -35,6 +35,10 @@
 // In the order they are shown.
 @property (readonly) NSArray<NSURL *> *selectedItems;
 
+// The menu for a right-click: with the item clicked, or nil for the background. A click on a row that isn't selected
+// selects it first; one outside the rows clears the selection. nil shows no menu.
+@property (copy) NSMenu *(^contextMenu)(NSURL *clickedItem);
+
 // Called with the item when a row is double-clicked.
 @property (copy) void (^openItem)(NSURL *item);
 

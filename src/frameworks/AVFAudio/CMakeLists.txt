@@ -57,6 +57,7 @@ add_framework(AVFAudio
         src/AVAudioSettings.m
         src/AVVCAudioDeviceManager.m
         src/AVAudioSession.m
+        src/AVAudioSessionRoute.m
         src/AVVCAudioBuffer.m
         src/AVAudioEnvironmentDistanceAttenuationParameters.m
         src/AVAudioEnvironmentReverbParameters.m
@@ -74,6 +75,8 @@ add_framework(AVFAudio
         src/AVAudioSourceNode.m
         src/AVAudioChannelLayout.m
         src/AVSpeechSynthesis.m
+        src/AVAudioRoutingArbiter.m
+        src/AVAudioApplication.m
 
 	DEPENDENCIES
 		system

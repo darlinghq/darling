@@ -2042,8 +2042,10 @@ static void check_mm_imports(enum classic_model model, const char *label)
 
 	if (import_setup(&s, model, label)) {
 		put_new_caller(&s, VEC(&s), C_LONGS_TO_LONG, 1);
-		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of a PowerPC routine ends the run, saying so", label);
-		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewRoutineDescriptor") && said(&s, "PowerPC"));
+		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of a PowerPC routine (kPowerPCISA) returns a descriptor whose record has ISA 1 (GUESS C157)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && (made = rd32(&s, OUT(&s))) != 0 && rd32(&s, made) == 0xAAFE0700
+			&& rd32(&s, made + 12) == C_LONGS_TO_LONG && (rd16(&s, made + 16) & 0xFF) == 1 && rd32(&s, made + 20) == VEC(&s)
+			&& rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
 	}
 	teardown(&s);
 
@@ -2835,6 +2837,25 @@ static void check_tmgr_refused(void)
 		strstr(msg, "64") != NULL, msg);
 }
 
+/* The ticks of the VBL tasks keep to the schedule of the vertical retrace (Inside Macintosh: Processes, "Vertical Retrace Manager"): 60.15 a second */
+static void check_vbl_schedule(void)
+{
+	const int64_t period = classic_vbl_next(0, 0), start = 5000000000;
+	int64_t due = start, now = start;
+	int i;
+
+	CHECK("the period is 1/60.15 s", period > 16620000 && period < 16630000);
+	/* tasks that take up to nearly a whole period put no tick off */
+	for (i = 0; i < 600; i++) {
+		due = classic_vbl_next(due, now);
+		now = due + (i % 10) * period / 10;
+	}
+	CHECK("600 ticks take 600 periods, whatever the tasks take", due == start + 600 * period);
+	CHECK("a tick that is due now comes now", classic_vbl_next(due, due + period) == due + period);
+	CHECK("ticks missed by a slow task are not made up for, and the next is on the schedule",
+		classic_vbl_next(due, due + 3 * period + 1) == due + 4 * period);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 4) {  /* a scenario of run_self_scenario: its flag, its model, its second argument */
@@ -2851,6 +2872,7 @@ int main(int argc, char **argv)
 		if (strcmp(argv[1], NM_REFUSED_ARG) == 0)
 			return nm_refused_scenario();
 	}
+	check_vbl_schedule();
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");

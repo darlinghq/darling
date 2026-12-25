@@ -19,6 +19,7 @@
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
 #define NAVIGATIONSERVICES \
 	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
+#define SPEECHSYNTHESIS FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis"
 #define COMMONPANELS FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels"
 #define TVECT_BASE 0x30000000u
 #define BRIDGE_ENTRY 0x40001000u
@@ -192,8 +193,7 @@ static void test_table(void)
 		"ControlsLib", "WindowsLib", "DragLib", "ContextualMenu", "UnicodeConverter", "TextCommon",
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
-	static const char *const unknown[] = { "NameRegistryLib",
-		"ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+	static const char *const unknown[] = { "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -221,12 +221,13 @@ static void test_find_library(void)
 
 	rig_init(&g);
 	CHECK("a library is found by opening every image of its group, in walk order", find_lib(&g, "CarbonLib", 0) == 1
-		&& g.f.open_calls == 11 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
+		&& g.f.open_calls == 12 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
 		&& streq(g.f.opened[6], OSSERVICES) && streq(g.f.opened[7], CARBONSOUND)
 		&& streq(g.f.opened[8], COREFOUNDATION) && streq(g.f.opened[9], NAVIGATIONSERVICES)
-		&& streq(g.f.opened[10], COMMONPANELS) && g.r.miss.reason == CFM_MISS_NONE);
+		&& streq(g.f.opened[10], COMMONPANELS)
+		&& streq(g.f.opened[11], SPEECHSYNTHESIS) && g.r.miss.reason == CFM_MISS_NONE);
 	CHECK("two records of CarbonLib (strong, weak) are both found", find_lib(&g, "CarbonLib", 1) == 1
-		&& g.f.open_calls == 22 && g.r.miss.reason == CFM_MISS_NONE);
+		&& g.f.open_calls == 24 && g.r.miss.reason == CFM_MISS_NONE);
 
 	rig_init(&g); g.f.fail_path = LIBSYSTEM;
 	CHECK("a library whose image cannot be opened is not found", find_lib(&g, "StdCLib", 0) == 0 && g.f.open_calls == 1);
@@ -261,9 +262,9 @@ static void test_find_library(void)
 		PEF_SYMBOL_TVECT, 0, &(uint32_t){ 0 }) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && g.r.miss.image == NULL);
 
 	rig_init(&g);
-	CHECK("a library with no group is not found without asking the host", find_lib(&g, "NameRegistryLib", 0) == 0
+	CHECK("a library with no group is not found without asking the host", find_lib(&g, "NoSuchRegistryLib", 0) == 0
 		&& g.f.open_calls == 0);
-	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NameRegistryLib"));
+	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NoSuchRegistryLib"));
 	rig_init(&g);
 	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "ICAp;InternetConfigLib", 0) == 0
 		&& streq(g.r.miss.library, "ICAp;InternetConfigLib"));
@@ -290,7 +291,7 @@ static void test_find_library(void)
 	CHECK("and an image of it that does not open is still the load failure", find_lib(&g, "StdCLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LOAD);
 	rig_init(&g); g.host.has_library = fake_has_library;
-	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NameRegistryLib", 0) == 0
+	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NoSuchRegistryLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LIBRARY && g.f.has_calls == 0);
 }
 
@@ -321,7 +322,7 @@ static void test_walk(void)
 	CHECK("a symbol in no image is a miss", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "CarbonLib")
 		&& streq(g.r.miss.symbol, "nosuch"));
-	CHECK("after every image was asked", g.f.lookup_calls == 11 && streq(g.f.lookup_path, COMMONPANELS)
+	CHECK("after every image was asked", g.f.lookup_calls == 12 && streq(g.f.lookup_path, SPEECHSYNTHESIS)
 		&& g.f.tvect_calls == 0);
 	rig_init(&g);
 	CHECK("a weak symbol in no image is 0, unrecorded", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 1, &a) == 0
@@ -397,6 +398,36 @@ static void test_symbol_failures(void)
 		find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_MEMORY);
 }
 
+static int fake_program_routine(void *ctx, const char *name, uint32_t *address)
+{
+	(void)ctx;
+	if (strcmp(name, "NewPtr") != 0 && strcmp(name, "InitGraf") != 0 && strcmp(name, "write") != 0)
+		return 0;
+	*address = 0x22220000u;
+	return 1;
+}
+
+/* A routine of the program's own (the Memory Manager of a classic 68k program's zone) comes before the bridge routines and the images, for
+   the routines of InterfaceLib only */
+static void test_program_routine(void)
+{
+	struct rig g;
+	uint32_t a = 0;
+
+	rig_init(&g);
+	g.host.program_routine = fake_program_routine;
+	CHECK("the program's own routine serves the import", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.lookup_calls == 0 && g.f.bridge_calls == 0 && a == TVECT_BASE && be32(g.f.tvect[0]) == 0x22220000u);
+	CHECK("also where there is a bridge routine", find_sym(&g, "InterfaceLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.bridge_calls == 0 && be32(g.f.tvect[1]) == 0x22220000u);
+	rig_init(&g);
+	g.host.program_routine = fake_program_routine;
+	CHECK("a name it does not have goes on to the images", find_sym(&g, "InterfaceLib", "Gestalt", PEF_SYMBOL_CODE, 0, &a) == 1
+		&& a == 0x11110001u);
+	CHECK("a name of another library too", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& be32(g.f.tvect[0]) != 0x22220000u);
+}
+
 /* InterfaceLib has bridge routines and images: a bridged name comes from the host's bridge, ahead of the images, which
    are asked for any other name */
 static void test_bridge(void)
@@ -422,7 +453,7 @@ static void test_bridge(void)
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("and one that no image has is a miss", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a)
 		== 0 && g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "InterfaceLib")
-		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 11);
+		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 12);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("SetPortWindowPort in CarbonLib is bridged, ahead of the images", find_sym(&g, "CarbonLib", "SetPortWindowPort",
@@ -430,7 +461,7 @@ static void test_bridge(void)
 		&& g.f.bridged == cfm_bridge_find("CarbonLib", "SetPortWindowPort") && g.f.bridged != NULL);
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("but not in InterfaceLib, which has no such call: the images answer", find_sym(&g, "InterfaceLib",
-		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 11);
+		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 12);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("the same name in another library is not bridged", find_sym(&g, "StdCLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a)
@@ -724,6 +755,7 @@ int main(void)
 	test_symbol_classes();
 	test_symbol_failures();
 	test_bridge();
+	test_program_routine();
 	test_adapters();
 	test_messages();
 	test_m68k();
