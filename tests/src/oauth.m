@@ -1,3 +1,4 @@
+// CFLAGS: -Isrc/private-frameworks/OAuth/include -framework Foundation -F/System/Library/PrivateFrameworks -framework OAuth -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -81,7 +82,7 @@ static int check_ivars(void *h, const void *fw_base, Class cls, const char *cn,
 		       const char *const *names, size_t count, size_t inst_size)
 {
 	int f = 0;
-	ptrdiff_t seen[4];
+	ptrdiff_t seen[4] = { -1, -1, -1, -1 };
 	for (size_t i = 0; i < count; ++i) {
 		char sym[128];
 		snprintf(sym, sizeof(sym), "OBJC_IVAR_$_%s.%s", cn, names[i]);
@@ -180,6 +181,7 @@ static int check_cls(void *h, const void *fw_base, Class cls, NSString *name,
 	int sfd = -1, pfd[2] = { -1, -1 };
 	char buf[1024];
 	if (capture_stderr_begin(&sfd, pfd) != 0) {
+		printf("FAIL class %s stderr capture setup\n", cn);
 		[base release]; [inst release];
 		return f + 1;
 	}
