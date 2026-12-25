@@ -116,6 +116,9 @@ protected:
 	// The device takes only the interleaved float32 format (the PipeWire HAL) and the client format is another one: the
 	// samples are converted from the client format in doPlayback(). Set in Start().
 	bool m_convertPlayback = false;
+	// The same for recording: the device delivers float32, doRecord() converts to the client's sample type. Set in Start().
+	bool m_convertRecord = false;
+	std::vector<unsigned char> m_recordConverted;
 
 	// Conversion storage for planar and converted client formats. Playback callbacks run serially.
 	std::vector<unsigned char> m_playbackSamples;

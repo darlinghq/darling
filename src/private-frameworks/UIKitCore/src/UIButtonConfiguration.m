@@ -191,8 +191,56 @@ static id make(Class cls, DarlingButtonStyle style)
 
 + (BOOL)supportsSecureCoding { return YES; }
 
+/* What Interface Builder archives. */
+- (void)_decodeNibConfiguration:(NSCoder *)coder
+{
+	UIBackgroundConfiguration *background = [coder decodeObjectForKey:@"UIButtonConfigurationBackground"];
+	if (background != nil)
+		_background = background;
+	_cornerStyle = [coder decodeIntegerForKey:@"UIButtonConfigurationCornerStyle"];
+	[self setButtonSize:[coder decodeIntegerForKey:@"UIButtonConfigurationButtonSize"]];
+	_macIdiomStyle = [coder decodeIntegerForKey:@"UIButtonConfigurationMacIdiomStyle"];
+	_baseBackgroundColor = [coder decodeObjectForKey:@"UIButtonConfigurationBaseBackgroundColor"];
+	_baseForegroundColor = [coder decodeObjectForKey:@"UIButtonConfigurationBaseForegroundColor"];
+	_image = [coder decodeObjectForKey:@"UIButtonConfigurationImage"];
+	_showsActivityIndicator = [coder decodeBoolForKey:@"UIButtonConfigurationShowsActivityIndicator"];
+	for (int subtitle = 0; subtitle < 2; subtitle++) {
+		id text = [coder decodeObjectForKey:subtitle ? @"UIButtonConfigurationSubtitle" : @"UIButtonConfigurationTitle"];
+		if (![text isKindOfClass:[NSAttributedString class]]) {
+			if (subtitle)
+				_subtitle = text;
+			else
+				_title = text;
+		} else if ([text length] > 0) {
+			if ([[text attributesAtIndex:0 effectiveRange:NULL] count] == 0) {
+				if (subtitle)
+					_subtitle = [text string];
+				else
+					_title = [text string];
+			} else if (subtitle) {
+				_attributedSubtitle = text;
+				_subtitle = [text string];
+			} else {
+				_attributedTitle = text;
+				_title = [text string];
+			}
+		}
+	}
+	if ([coder containsValueForKey:@"UIButtonConfigurationImagePlacement"])
+		_imagePlacement = [coder decodeIntegerForKey:@"UIButtonConfigurationImagePlacement"];
+	_imagePadding = [coder decodeDoubleForKey:@"UIButtonConfigurationImagePadding"];
+	if ([coder containsValueForKey:@"UIButtonConfigurationTitlePadding"])
+		_titlePadding = [coder decodeDoubleForKey:@"UIButtonConfigurationTitlePadding"];
+	_titleAlignment = [coder decodeIntegerForKey:@"UIButtonConfigurationTitleAlignment"];
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	if ([coder containsValueForKey:@"UIButtonConfigurationButtonStyle"]) {
+		if ((self = [self _initWithStyle:[coder decodeIntegerForKey:@"UIButtonConfigurationButtonStyle"]]))
+			[self _decodeNibConfiguration:coder];
+		return self;
+	}
 	if ((self = [self _initWithStyle:[coder decodeIntegerForKey:@"style"]])) {
 		_title = [coder decodeObjectOfClass:[NSString class] forKey:@"title"];
 		_subtitle = [coder decodeObjectOfClass:[NSString class] forKey:@"subtitle"];

@@ -374,6 +374,12 @@ static int audio_class_is_input(const char* media_class)
 	return strncmp(media_class, "Audio/Source", 12) == 0;
 }
 
+/* An Audio/Duplex node is both a sink and a source: it gets one entry for each side. */
+static int audio_class_is_duplex(const char* media_class)
+{
+	return strncmp(media_class, "Audio/Duplex", 12) == 0;
+}
+
 static int audio_metadata_property(void* data, uint32_t subject, const char* key,
 	const char* type, const char* value)
 {
@@ -409,7 +415,6 @@ static void audio_node_info(void* data, const struct pw_node_info* info)
 		node->channels = darling_pw_audio_channels(dict_value(info->props, PW_KEY_AUDIO_CHANNELS),
 			dict_value(info->props, PW_KEY_AUDIO_POSITION));
 		node->rate = darling_pw_audio_rate(dict_value(info->props, PW_KEY_AUDIO_RATE));
-		return;
 	}
 }
 
@@ -436,9 +441,10 @@ static void audio_global(void* data, uint32_t id, uint32_t permissions,
 	{
 		media_class = dict_value(props, PW_KEY_MEDIA_CLASS);
 		if (!media_class || (strncmp(media_class, "Audio/Sink", 10) != 0
-			&& strncmp(media_class, "Audio/Source", 12) != 0))
+			&& strncmp(media_class, "Audio/Source", 12) != 0 && !audio_class_is_duplex(media_class)))
 			return;
-		if (probe->count >= probe->max)
+		/* refs is as long as the output array and keeps an entry for each node seen. */
+		if (probe->count >= probe->max || probe->nrefs >= probe->max)
 			return;
 
 		node = &probe->out[probe->count++];
@@ -462,6 +468,11 @@ static void audio_global(void* data, uint32_t id, uint32_t permissions,
 			if (ref->proxy)
 				pw_node_add_listener(ref->proxy, &ref->listener, &audio_node_events, ref);
 		}
+		if (audio_class_is_duplex(media_class) && probe->count < probe->max)
+		{
+			probe->out[probe->count] = *node;
+			probe->out[probe->count++].input = 1;
+		}
 		return;
 	}
 
@@ -481,15 +492,14 @@ static void audio_global_remove(void* data, uint32_t id)
 {
 	struct audio_probe* probe = data;
 
-	for (uint32_t i = 0; i < probe->count; i++)
+	for (uint32_t i = 0; i < probe->count; )
 	{
+		/* The node's proxy stays bound until the probe ends; its info
+		 * callback finds no entry for the id any more. */
 		if (probe->out[i].id == id)
-		{
-			/* The node's proxy stays bound until the probe ends; its info
-			 * callback finds no entry for the id any more. */
 			probe->out[i] = probe->out[--probe->count];
-			return;
-		}
+		else
+			i++;
 	}
 }
 

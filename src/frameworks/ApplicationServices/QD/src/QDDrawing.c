@@ -236,7 +236,7 @@ static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
 static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 {
 	const ColorTable *ct = *t;
-	unsigned n = (unsigned) ct->ctSize + 1, best = 0;
+	unsigned n = (unsigned) ct->ctSize + 1, best = 0, position = 0;
 	long long bestDist = -1;   // 64 bits: a squared difference of 16-bit components does not fit a 32-bit long
 	if (n > 256)
 		n = 256;
@@ -246,9 +246,13 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 		long long dist = dr * dr + dg * dg + db * db;
 		if (bestDist < 0 || dist < bestDist) {
 			bestDist = dist;
-			best = (ct->ctFlags & 0x8000) ? i : (unsigned) (uint16_t) ct->ctTable[i].value;
+			position = i;
 		}
 	}
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1)
+		position = (unsigned) QDPreferLastBlack(t, position);
+	if (n)
+		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;
 	return best;
 }
 

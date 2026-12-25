@@ -263,6 +263,139 @@
 }
 @end
 
+#pragma mark - Size class variations
+
+/* One variation: the constraints installed and uninstalled for a set of
+ * traits. */
+@interface UINibTraitStorageRecord : NSObject <NSCoding> {
+@public
+	UITraitCollection *_traits;
+	NSSet *_added;
+	NSSet *_removed;
+}
+@end
+
+@implementation UINibTraitStorageRecord
+- (id)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		_traits = [coder decodeObjectForKey:@"UITraitCollection"];
+		_added = [coder decodeObjectForKey:@"UIAddedObjects"];
+		_removed = [coder decodeObjectForKey:@"UIRemovedObjects"];
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
+/* The variations of one key of one object.  Only the installation of
+ * constraints ("traitStorageConstraints") is applied. */
+@interface UINibTraitStorage : NSObject <NSCoding> {
+@public
+	NSString *_keyPath;
+	NSArray<UINibTraitStorageRecord *> *_records;
+}
+@end
+
+@implementation UINibTraitStorage
+- (id)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		_keyPath = [coder decodeObjectForKey:@"UIKeyPath"];
+		_records = [coder decodeObjectForKey:@"UIRecords"];
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
+@interface UINibTraitStorageList : NSObject <NSCoding> {
+	NSArray<UINibTraitStorage *> *_storages;
+}
+- (void)applyTraits:(UITraitCollection *)traits;
+@end
+
+@implementation UINibTraitStorageList
+- (id)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init]))
+		_storages = [coder decodeObjectForKey:@"UITraitStorages"];
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+- (void)applyTraits:(UITraitCollection *)traits
+{
+	for (UINibTraitStorage *storage in _storages) {
+		if (![storage isKindOfClass:[UINibTraitStorage class]]
+		    || ![storage->_keyPath isEqualToString:@"traitStorageConstraints"])
+			continue;
+		/* Later records, which have more traits, override earlier ones. */
+		NSMapTable *installed = [NSMapTable strongToStrongObjectsMapTable];
+		for (UINibTraitStorageRecord *record in storage->_records) {
+			if (![record isKindOfClass:[UINibTraitStorageRecord class]]
+			    || (record->_traits != nil && ![traits containsTraitsInCollection:record->_traits]))
+				continue;
+			for (id object in record->_removed)
+				[installed setObject:@NO forKey:object];
+			for (id object in record->_added)
+				[installed setObject:@YES forKey:object];
+		}
+		/* Deactivate before activating, so the two never conflict. */
+		for (int active = 0; active < 2; active++)
+			for (id object in installed)
+				if ([[installed objectForKey:object] boolValue] == (BOOL)active
+				    && [object isKindOfClass:[NSLayoutConstraint class]])
+					[(NSLayoutConstraint *)object setActive:active];
+	}
+}
+@end
+
+/* The accessibility values set in Interface Builder for one object. */
+@interface UINibAccessibilityConfiguration : NSObject <NSCoding> {
+	id _object;
+	NSString *_identifier;
+	NSString *_label;
+	NSString *_hint;
+	NSNumber *_traits;
+}
+- (void)connect;
+@end
+
+@implementation UINibAccessibilityConfiguration
+- (id)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		/* The key is spelled this way in archives. */
+		_object = [coder decodeObjectForKey:@"UIAccessibileObject"];
+		_identifier = [coder decodeObjectForKey:@"UIAccessibilityIdentifier"];
+		_label = [coder decodeObjectForKey:@"UIAccessibilityLabel"];
+		_hint = [coder decodeObjectForKey:@"UIAccessibilityHint"];
+		_traits = [coder decodeObjectForKey:@"UIAccessibilityTraits"];
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+- (void)connect
+{
+	if (_identifier != nil && [_object respondsToSelector:@selector(setAccessibilityIdentifier:)])
+		[_object setAccessibilityIdentifier:_identifier];
+	if (_label != nil)
+		[_object setAccessibilityLabel:_label];
+	if (_hint != nil)
+		[_object setAccessibilityHint:_hint];
+	if (_traits != nil)
+		[_object setAccessibilityTraits:[_traits unsignedLongLongValue]];
+}
+@end
+
 /* An object whose class was set in Interface Builder: decoded as that class,
  * or as the class it was dragged out as when that does not exist (logged, as
  * iOS does).  The object's own values are in the same archive object. */
@@ -343,6 +476,13 @@ void UINibRegisterArchiveClasses(NSCoder *coder)
 		{ "UIRuntimeEventConnection", "UINibEventConnection" },
 		{ "UINibKeyValuePair", "UINibRuntimeAttribute" },
 		{ "UIClassSwapper", "UINibClassSwapper" },
+		{ "UIRuntimeAccessibilityConfiguration", "UINibAccessibilityConfiguration" },
+		{ "_UITraitStorageList", "UINibTraitStorageList" },
+		{ "_UIRelationshipTraitStorage", "UINibTraitStorage" },
+		{ "_UIRelationshipTraitStorageRecord", "UINibTraitStorageRecord" },
+		{ "_UIScrollViewLayoutGuide", "UILayoutGuide" },
+		{ "_UILayoutGuide", "UINibLayoutSupport" },
+		{ "_UILayoutSupportConstraint", "NSLayoutConstraint" },
 	};
 	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
 		Class cls = objc_getClass(map[i].ours);

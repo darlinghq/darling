@@ -405,7 +405,7 @@ private final class TaskLaunchRequirement: NSObject {
     }
 }
 
-extension NSTask {
+extension Process {
     public var launchRequirement: LaunchCodeRequirement? {
         get {
             let key = UnsafeRawPointer(sel_getName(NSSelectorFromString("_darlingNSTaskLaunchRequirement")))

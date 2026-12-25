@@ -289,6 +289,15 @@ bool AUHAL::ValidFormat(AudioUnitScope inScope, AudioUnitElement inElement, cons
 	return inNewFormat.mBytesPerFrame == frameBytes && inNewFormat.mBytesPerPacket == frameBytes;
 }
 
+// The format with the client's rate and channels and native float32 samples.
+static CAStreamBasicDescription floatFormat(const CAStreamBasicDescription& client)
+{
+	CAStreamBasicDescription desc = client;
+	desc.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
+	desc.mBitsPerChannel = 32;
+	return desc;
+}
+
 // The device handles interleaved data only and PulseAudio converts rate, channels and sample
 // type, so it runs directly in the client's format. Keeps the device's IO cycle length,
 // as the device stores its buffer size in bytes.
@@ -340,10 +349,7 @@ OSStatus AUHAL::Start()
 		{
 			// A device that takes one sample format only (interleaved float32 on PipeWire) leaves the conversion
 			// of the client's format, rate and channels kept, to the unit, as the HAL output units of macOS do.
-			CAStreamBasicDescription device = client;
-			device.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
-			device.mBitsPerChannel = 32;
-			status = setDeviceFormat(m_outputDevice, false, device);
+			status = setDeviceFormat(m_outputDevice, false, floatFormat(client));
 			m_convertPlayback = status == noErr;
 		}
 		if (status == noErr)
@@ -370,7 +376,13 @@ OSStatus AUHAL::Start()
 		OSStatus status = AudioDeviceCreateIOProcID(m_inputDevice, recordCallback, this, &m_inputProcID);
 		if (status == noErr)
 		{
+			m_convertRecord = false;
 			status = setDeviceFormat(m_inputDevice, true, desc);
+			if (status == kAudioDeviceUnsupportedFormatError)
+			{
+				status = setDeviceFormat(m_inputDevice, true, floatFormat(desc));
+				m_convertRecord = status == noErr;
+			}
 			if (status == noErr)
 				status = AudioDeviceStart(m_inputDevice, m_inputProcID);
 			if (status != noErr)
@@ -798,7 +810,32 @@ OSStatus AUHAL::doRecord(const AudioTimeStamp* inNow, const AudioBufferList* inI
 		return noErr;
 
 	const uint8_t* source = static_cast<const uint8_t*>(inInputData->mBuffers[0].mData);
-	const UInt32 totalFrames = inInputData->mBuffers[0].mDataByteSize / frameBytes;
+	const bool convert = m_convertRecord && !(desc.mFormatFlags & kAudioFormatFlagIsFloat);
+	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
+	const UInt32 totalFrames = inInputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
+
+	if (convert)
+	{
+		const size_t samples = size_t(totalFrames) * desc.mChannelsPerFrame;
+		m_recordConverted.resize(size_t(totalFrames) * frameBytes);
+		for (size_t i = 0; i < samples; i++)
+		{
+			Float32 value;
+			memcpy(&value, source + i * sizeof(value), sizeof(value));
+			// The inverse of doPlayback()'s scaling; what is outside the integer range is clipped.
+			if (desc.mBitsPerChannel == 16)
+			{
+				const SInt16 integer = SInt16(std::min(std::max(value * 32768.0f, -32768.0f), 32767.0f));
+				memcpy(&m_recordConverted[i * sizeof(integer)], &integer, sizeof(integer));
+			}
+			else
+			{
+				const SInt32 integer = SInt32(std::min(std::max(double(value) * 2147483648.0, -2147483648.0), 2147483647.0));
+				memcpy(&m_recordConverted[i * sizeof(integer)], &integer, sizeof(integer));
+			}
+		}
+		source = m_recordConverted.data();
+	}
 
 	// AudioUnitRender refuses more than kAudioUnitProperty_MaximumFramesPerSlice frames.
 	const UInt32 maxFrames = std::max<UInt32>(1, GetMaxFramesPerSlice());
