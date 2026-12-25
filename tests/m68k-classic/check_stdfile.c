@@ -129,8 +129,19 @@ static int16_t mock_makespec2(int16_t vol, int32_t dir, const void *name, void *
 static int dialog_manager;      /* the mock Dialog Manager is there: the dialog tests set it, the Navigation Services tests do not */
 static void (*dialog_mock(const char *name))(void);
 
+static void *mock_port;
+static void mock_getport(void **port) { *port = mock_port; }
+static void mock_setport(void *port) { mock_port = port; }
+static void mock_setportdialogport(void *dialog) { mock_port = dialog; }
+/* a dialog hook that draws in the dialog: it makes the dialog the current port */
+static int16_t drawing_hook(int16_t item, void *dialog) { mock_port = dialog; return item; }
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (!strcmp(name, "GetPort"))
+		return (void (*)(void))mock_getport;
+	if (!strcmp(name, "SetPort"))
+		return (void (*)(void))mock_setport;
 	if (dialog_manager && dialog_mock(name) != NULL)
 		return dialog_mock(name);
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -169,11 +180,10 @@ static void load_ditl(struct mdialog *d, const uint8_t *raw)
 
 		d->item[i].type = raw[12];
 		memcpy(d->item[i].box, raw + 4, 8);
-		d->item[i].text[0] = (uint8_t)(len > 0 && raw[14 + len - 1] == 0 ? len - 1 : len);
+		/* the length byte counts the text only; an odd text is followed by a pad byte that is not part of it */
+		d->item[i].text[0] = (uint8_t)len;
 		memcpy(d->item[i].text + 1, raw + 14, (size_t)len);
-		/* the text of the item is up to the first NUL */
-		d->item[i].text[0] = (uint8_t)strlen((const char *)d->item[i].text + 1);
-		raw += 14 + len;
+		raw += 14 + ((len + 1) & ~1);
 	}
 }
 
@@ -386,7 +396,7 @@ static void (*dialog_mock(const char *name))(void)
 		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
-		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
+		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", (void (*)(void))mock_setportdialogport }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
 		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
 		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
 		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
@@ -533,6 +543,17 @@ static void dialog_tests(void)
 	CHECK("the dialog has the standard items: a save button 1, a cancel button 2, a name field 7", dlgs[0].count >= 9 && (dlgs[0].item[0].type & 0x7F) == 4
 		&& (dlgs[0].item[1].type & 0x7F) == 4 && (dlgs[0].item[6].type & 0x7F) == 16);
 
+	/* a proposed name of odd length, which the item list pads: the name item holds the name and nothing else */
+	{
+		struct step cancel[] = { { S_ITEM, 2 } };
+		uint8_t odd[4] = { 3, 'o', 'd', 'd' };
+
+		begin(cancel, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, odd, (void *)dhook, sf);
+		CHECK("a proposed name of odd length is not followed by the pad byte", hook_name_first[0] == 3 && !memcmp(hook_name_first + 1, "odd", 3));
+	}
+
 	/* Cancel (item 2) and a hook that turns Save into Cancel */
 	{
 		struct step cancel[] = { { S_ITEM, 2 } };
@@ -636,6 +657,19 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, NULL, 1, types, NULL, sf);
 		CHECK("SFGetFile without a hook has the Dialog Manager's dialog, not Navigation Services' panel", ndlg == 1 && mock_modal_calls > 0);
 		CHECK("the down arrow then Open (what Return gives) chooses the first file of the list", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
+		{
+			static int program_port;
+
+			begin((struct step[]){ { S_ITEM, 3 } }, 1);
+			mock_port = &program_port;
+			classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)drawing_hook, sf);
+			CHECK("the port the program had current before SFGetFile is current again after it, not the dialog a hook made current (GUESS SF3)",
+				mock_port == &program_port);
+			begin((struct step[]){ { S_ITEM, 2 } }, 1);
+			classic_sf_SFPutFile(0, prompt, orig, (void *)drawing_hook, sf);
+			CHECK("and after SFPutFile", mock_port == &program_port);
+			mock_port = NULL;
+		}
 		begin((struct step[]){ { S_KEY, 0x1F }, { S_ITEM, 1 } }, 2);
 		memset(std, 0xEE, sizeof std);
 		classic_sf_CustomGetFile(NULL, 1, types, std, 0, 0, NULL, NULL, NULL, NULL, NULL);

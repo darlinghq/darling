@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# The UTType constants of macOS 15 (VibeDarling/darling#861): UTTypeConstants.h and UTCoreTypes.h
+# UTTypeAHAP and the UTType constants of macOS 15 (VibeDarling/darling#861): UTTypeConstants.h and UTCoreTypes.h
 # name the same constants, and the bundles that declare the system's types give each new one the
 # documented identifier, supertypes and tags. Identifiers and supertypes are those of Apple's UTType
 # documentation; public.geojson's supertype is RFC 7946's; tags are IANA's and the DNG specification's.
+# UTTypeAHAP, UTTypeDNG and the tags of UTTypeTarArchive follow what macOS 26.7.3 reports.
 # Usage: python3 tests/uttype-newer-constants.py [source directory]
 import os
 import plistlib
@@ -12,13 +13,14 @@ import sys
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..')
 framework = os.path.join(root, 'src/frameworks/UniformTypeIdentifiers')
 
-# constant: (identifier, documented supertypes, filename extension, MIME type)
+# constant: (identifier, documented supertypes, filename extension, MIME types)
 EXPECTED = {
+    'UTTypeAHAP': ('com.apple.haptics.ahap', ['public.json', 'public.haptics-content'], 'ahap', None),
     'UTTypeCSS': ('public.css', ['public.text'], 'css', 'text/css'),
-    'UTTypeTarArchive': ('public.tar-archive', ['public.data', 'public.archive'], 'tar', 'application/x-tar'),
+    'UTTypeTarArchive': ('public.tar-archive', ['public.data', 'public.archive'], 'tar', ['application/x-tar', 'application/tar']),
     'UTTypeHEICS': ('public.heics', ['public.heif-standard'], 'heics', 'image/heic-sequence'),
     'UTTypeEXR': ('com.ilm.openexr-image', ['public.image'], 'exr', None),
-    'UTTypeDNG': ('com.adobe.raw-image', ['public.image'], 'dng', None),
+    'UTTypeDNG': ('com.adobe.raw-image', ['public.camera-raw-image', 'public.image'], 'dng', 'image/x-adobe-dng'),
     'UTTypeJPEGXL': ('public.jpeg-xl', ['public.image'], 'jxl', 'image/jxl'),
     'UTTypeGeoJSON': ('public.geojson', ['public.json'], 'geojson', 'application/geo+json'),
     'UTTypeLinkPresentationMetadata': ('com.apple.linkpresentation.metadata', ['public.data'], None, None),
@@ -83,13 +85,12 @@ for name, (identifier, parents, extension, mime) in EXPECTED.items():
         check(parent in declarations, 'the supertype %s is not declared' % parent)
     tags = declaration.get('UTTypeTagSpecification', {})
     for tag_class, tag in (('public.filename-extension', extension), ('public.mime-type', mime)):
-        first = (as_list(tags.get(tag_class)) or [None])[0]
-        check(first == tag, '%s: preferred %s is %s, not %s' % (identifier, tag_class, first, tag))
-        if tag is None:
-            continue
-        others = [i for i, d in declarations.items()
-                  if i != identifier and tag in as_list(d.get('UTTypeTagSpecification', {}).get(tag_class))]
-        check(not others, '%s %s is also claimed by %s' % (tag_class, tag, ', '.join(others)))
+        found = as_list(tags.get(tag_class))
+        check(found == as_list(tag), '%s: %s is %s, not %s' % (identifier, tag_class, found, as_list(tag)))
+        for one in as_list(tag):
+            others = [i for i, d in declarations.items()
+                      if i != identifier and one in as_list(d.get('UTTypeTagSpecification', {}).get(tag_class))]
+            check(not others, '%s %s is also claimed by %s' % (tag_class, one, ', '.join(others)))
 
 for failure in failures:
     print('FAIL: ' + failure)

@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -24,16 +24,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Accessibility preference getters corresponding to the change notifications below.
-AX_EXTERN BOOL AXAnimatedImagesEnabled(void);
+// Whether images that animate are played. Darling has no setting that turns it off.
+AX_EXTERN BOOL AXAnimatedImagesEnabled(void) NS_REFINED_FOR_SWIFT;
+AX_EXTERN NSNotificationName const AXAnimatedImagesEnabledDidChangeNotification NS_REFINED_FOR_SWIFT;
+
+// Remaining accessibility preference getters and their change notifications.
 AX_EXTERN BOOL AXPrefersHorizontalTextLayout(void);
 AX_EXTERN BOOL AXPrefersNonBlinkingTextInsertionIndicator(void);
 AX_EXTERN BOOL AXPrefersActionSliderAlternative(void);
 AX_EXTERN BOOL AXShowBordersEnabled(void);
 
-// Posted when the matching accessibility preference changes. The names are exported data of the
-// public Accessibility API.
-AX_EXTERN NSNotificationName const AXAnimatedImagesEnabledDidChangeNotification;
 AX_EXTERN NSNotificationName const AXPrefersHorizontalTextLayoutDidChangeNotification;
 AX_EXTERN NSNotificationName const AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification;
 AX_EXTERN NSNotificationName const AXPrefersActionSliderAlternativeDidChangeNotification;

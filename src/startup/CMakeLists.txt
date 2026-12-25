@@ -102,7 +102,10 @@ endif()
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/src/external/darlingserver/include ${CMAKE_SOURCE_DIR}/src/external/darlingserver/include)
 
-install(TARGETS darling DESTINATION bin
+# an unprivileged launcher finds its installation prefix from <prefix>/<bindir>/darling
+file(RELATIVE_PATH darling_launcher_bindir "${CMAKE_INSTALL_PREFIX}" "${CMAKE_INSTALL_FULL_BINDIR}")
+target_compile_definitions(darling PRIVATE LAUNCHER_BINDIR=\"${darling_launcher_bindir}\")
+install(TARGETS darling DESTINATION ${CMAKE_INSTALL_BINDIR}
     PERMISSIONS
     OWNER_READ OWNER_WRITE OWNER_EXECUTE
     GROUP_READ GROUP_EXECUTE
@@ -112,6 +115,7 @@ install(TARGETS darling DESTINATION bin
 # Optional binfmt_misc handler for Mach-O files on the host. It is installed outside lib/binfmt.d so
 # that distributions which scan that directory do not enable it without the administrator's consent.
 add_executable(darling-binfmt binfmt/darling-binfmt.c)
+target_compile_definitions(darling-binfmt PRIVATE HOST_LAUNCHER=\"${CMAKE_INSTALL_FULL_BINDIR}/darling\")
 install(TARGETS darling-binfmt DESTINATION libexec/darling/bin)
 configure_file(binfmt/darling-host.conf.in ${CMAKE_CURRENT_BINARY_DIR}/darling.conf @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/darling.conf DESTINATION share/darling/binfmt)
@@ -128,7 +132,7 @@ target_compile_definitions(darling-binfmt-test PRIVATE
 # host build of darpath; the Darling build is in src/tools
 add_executable(darpath_host ${CMAKE_SOURCE_DIR}/src/tools/darpath.c ${CMAKE_SOURCE_DIR}/src/tools/darpath-map.c)
 set_target_properties(darpath_host PROPERTIES OUTPUT_NAME darpath)
-install(TARGETS darpath_host DESTINATION bin)
+install(TARGETS darpath_host DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # The prefix mappings darpath makes (--map/--unmap/--maps) are ordinary symbolic links in the prefix
 add_executable(darpath_map_test ${CMAKE_SOURCE_DIR}/tests/darpath/map.c ${CMAKE_SOURCE_DIR}/src/tools/darpath-map.c)
@@ -142,14 +146,17 @@ if (DARLING_CROSS_BUILD)
 	# same kind on both machines; set LINUX_SIGRTMIN/LINUX_SIGRTMAX to the
 	# target's values when it is not.
 	if (DEFINED LINUX_SIGRTMIN AND DEFINED LINUX_SIGRTMAX)
-		file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
+		darling_write_if_different("${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
 			"#define LINUX_SIGRTMIN ${LINUX_SIGRTMIN}\n#define LINUX_SIGRTMAX ${LINUX_SIGRTMAX}\n")
 	else()
-		execute_process(COMMAND "${DARLING_HOST_RTSIG}" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h"
+		# written next to it first, so that an unchanged rtsig.h keeps its timestamp and its includers stay built
+		execute_process(COMMAND "${DARLING_HOST_RTSIG}" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h.new"
 			RESULT_VARIABLE rtsig_res)
 		if (NOT rtsig_res EQUAL 0)
 			message(FATAL_ERROR "Cannot determine the RT signal range; set LINUX_SIGRTMIN and LINUX_SIGRTMAX")
 		endif()
+		execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
+			"${CMAKE_CURRENT_BINARY_DIR}/rtsig.h.new" "${CMAKE_CURRENT_BINARY_DIR}/rtsig.h")
 	endif()
 	add_custom_target(rtsig_h)
 else()
@@ -228,6 +235,11 @@ add_test(NAME launcher_prefix_links COMMAND launcher_prefix_links_test)
 add_executable(launcher_mode_test ${CMAKE_SOURCE_DIR}/tests/launcher/mode.c launcher-mode.c launcher-server.c)
 target_include_directories(launcher_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_mode COMMAND launcher_mode_test)
+# the same for a launcher installed into another directory than bin
+add_executable(launcher_mode_bindir_test ${CMAKE_SOURCE_DIR}/tests/launcher/mode.c launcher-mode.c launcher-server.c)
+target_include_directories(launcher_mode_bindir_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(launcher_mode_bindir_test PRIVATE LAUNCHER_BINDIR=\"program\")
+add_test(NAME launcher_mode_bindir COMMAND launcher_mode_bindir_test)
 
 # chooseFsMode(), cut out of darling.c: a used prefix is not switched to copy mode by itself
 add_custom_command(
@@ -320,11 +332,19 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME launcher_stale_init_pid
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/stale-init-pid.py
 			${CMAKE_SOURCE_DIR}/src/startup)
+	# the pty forwarding of `darling shell` must not lose input or output
+	add_test(NAME launcher_shell_loop
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/shell-loop.py
+			${CMAKE_SOURCE_DIR}/src/startup/darling.c --cc ${CMAKE_C_COMPILER})
+	# several first starts of one new prefix at once, with the installed system
+	add_test(NAME launcher_concurrent_first_start
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launcher/concurrent-first-start.sh $<TARGET_FILE:darling>)
+	set_tests_properties(launcher_concurrent_first_start PROPERTIES TIMEOUT 600)
 endif()
 # shellspawn's accept loop, with shellspawn.c built for the host as it is and
 # accept, usleep, perror and fork replaced through the linker. shellspawn.c
 # includes <sys/event.h> without using kqueue, so an empty one stands in.
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include/sys/event.h
+darling_write_if_different(${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include/sys/event.h
 	"/* empty: shellspawn.c makes no kqueue calls */\n")
 add_executable(shellspawn_accept_test
 	${CMAKE_SOURCE_DIR}/tests/shellspawn/accept-loop.c

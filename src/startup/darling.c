@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <alloca.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -165,23 +166,40 @@ static int openProcessHandle(pid_t pid)
 #endif
 }
 
-// Waits up to ten seconds for the process to exit, then gives up quietly: it
-// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
-static void waitForProcessExit(int handle, pid_t pid)
+// Whether the process exits within the time. Without a handle a zombie counts as running.
+static bool processExitsWithin(int handle, pid_t pid, int milliseconds)
 {
 	if (handle >= 0)
 	{
 		struct pollfd pfd = { .fd = handle, .events = POLLIN };
+		int ready;
 
-		while (poll(&pfd, 1, 10000) < 0 && errno == EINTR)
+		while ((ready = poll(&pfd, 1, milliseconds)) < 0 && errno == EINTR)
 			;
-		close(handle);
-		return;
+		return ready > 0;
 	}
 
-	for (int i = 0; i < 1000 && (kill(pid, 0) == 0 || errno != ESRCH); i++)
+	for (int waited = 0; kill(pid, 0) == 0 || errno != ESRCH; waited += 10)
+	{
+		if (waited >= milliseconds)
+			return false;
 		usleep(10000);
+	}
+	return true;
 }
+
+// Waits up to ten seconds for the process to exit, then gives up quietly: it
+// has been sent SIGKILL, and only a process stuck in the kernel can outlast that.
+static void waitForProcessExit(int handle, pid_t pid)
+{
+	processExitsWithin(handle, pid, 10000);
+	if (handle >= 0)
+		close(handle);
+}
+
+// How long launchd gets to end its jobs before everything is killed. The installer
+// (tools/shutdown-user.sh) gives the whole shutdown 15 seconds.
+#define SHUTDOWN_GRACE_MS 5000
 
 // The most processes of a dead server stopped in one round; each holds a descriptor meanwhile.
 #define MAX_ORPHANS 256
@@ -432,6 +450,10 @@ int main(int argc, char ** argv)
 	if (strcmp(argv[1], "prefix") == 0)
 		return prefixCommand(argc, argv);
 
+	// Held until the container runs: the launcher that creates a prefix is also the one that has
+	// darlingserver set it up.
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -591,9 +613,6 @@ int main(int argc, char ** argv)
 		// check, the signal reaches nothing the user could not signal anyway.
 		dropPrivileges();
 
-		// TODO: when we have a working launchd,
-		// this is where we ask it to shut down nicely
-
 		char path_buf[128];
 		pid_t launchd_pid;
 		if (launcherFindFirstChild("/proc", pidInit, &launchd_pid) != 1) {
@@ -637,21 +656,36 @@ int main(int argc, char ** argv)
 						// PID reuse must not prolong the wait for this snapshot.
 						snprintf(path_buf, sizeof(path_buf), "/proc/%d", descendants[i]);
 						descendantFds[i] = open(path_buf, O_PATH | O_DIRECTORY | O_CLOEXEC);
-						if (descendantFds[i] < 0 && errno != ENOENT && errno != ESRCH)
+						if (descendantFds[i] >= 0)
+							continue;
+						if (errno == ENOENT || errno == ESRCH)
+							descendants[i] = 0; // gone already
+						else
 							snapshotComplete = false;
 					}
 				}
 			}
 		}
 
-		kill(launchd_pid, SIGKILL);
+		// Stopping halfway would leave a server without launchd, which nothing can use or replace.
+		signal(SIGINT, SIG_IGN);
+		signal(SIGTERM, SIG_IGN);
+		signal(SIGHUP, SIG_IGN);
+
+		// On SIGTERM launchd sends SIGTERM to its jobs, so that they can save their work, and exits
+		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
+		kill(launchd_pid, SIGTERM);
+		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+			kill(launchd_pid, SIGKILL);
 		for (int i = 0; i < descendantCount; i++)
 		{
-			if (descendants[i] != launchd_pid)
+			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
+
+			if (descendants[i] > 0 && descendants[i] != launchd_pid && (!hasHandle || faccessat(descendantFds[i], "stat", F_OK, 0) == 0))
 				kill(descendants[i], SIGKILL);
 		}
 		free(descendants);
-		bool stopped = kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
+		bool stopped = processExitsWithin(serverFd, pidInit, 0) || kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
 		if (!stopped)
 		{
 			fprintf(stderr, "Failed to shutdown Darling container: %s\n", strerror(errno));
@@ -690,6 +724,11 @@ int main(int argc, char ** argv)
 			stopped = false;
 		return stopped && snapshotComplete ? 0 : 1;
 	}
+
+	// Two launchers that find no container must not both start one, and none may talk to a container
+	// that another is still starting: each looks again while holding the prefix's start lock.
+	int startLock = lockContainerStart();
+	pidInit = getInitProcess();
 
 	// If prefix's init is not running, start it up
 	if (pidInit == 0)
@@ -786,6 +825,8 @@ int main(int argc, char ** argv)
 			return 1;
 		}
 	}
+	unlockContainerStart(startLock);
+	unlockContainerStart(prefixLock);
 
 	// A container belongs to the mode that started it. Talking to the shellspawn of one started in
 	// another mode would give a shell with the wrong ids and mounts, so refuse and ask to stop it.
@@ -1252,6 +1293,8 @@ static void signalHandler(int signo)
 {
 	int forwarded = signo;
 	bool terminate = false;
+	// The interrupted code may be about to look at it.
+	int savedErrno = errno;
 
 	// Forward window size changes
 	if (signo == SIGWINCH && pty_master != -1)
@@ -1260,6 +1303,7 @@ static void signalHandler(int signo)
 
 		ioctl(0, TIOCGWINSZ, &win);
 		ioctl(pty_master, TIOCSWINSZ, &win);
+		errno = savedErrno;
 		return;
 	}
 
@@ -1279,14 +1323,69 @@ static void signalHandler(int signo)
 	if (pty_master == -1 && signo == SIGINT)
 		forwarded = SIGTERM;
 
-	// The guest gets the signal even when the launcher goes away.
-	pushShellspawnCommandData(_shSockfd, SHELLSPAWN_SIGNAL, &forwarded, sizeof(forwarded));
+	// The guest gets the signal even when the launcher goes away. shellspawn closes the socket once the
+	// guest has ended; that is no error here, as shellLoop() may still be passing on the last output.
+	char command[sizeof(struct shellspawn_cmd) + sizeof(forwarded)];
+	struct shellspawn_cmd header = { .cmd = SHELLSPAWN_SIGNAL, .data_length = sizeof(forwarded) };
+
+	memcpy(command, &header, sizeof(header));
+	memcpy(command + sizeof(header), &forwarded, sizeof(forwarded));
+	send(_shSockfd, command, sizeof(command), MSG_NOSIGNAL);
 
 	if (terminate)
 	{
 		// Only async-signal-safe calls from here on.
 		restoreTermios();
 		_exit(128 + signo);
+	}
+	errno = savedErrno;
+}
+
+// A signal can cut a write short, and stdout may be non-blocking: it can share its file description
+// with any other program's. Output is given up only on a real error.
+static void writeAll(int fd, const char* buf, size_t length)
+{
+	while (length > 0)
+	{
+		ssize_t written = write(fd, buf, length);
+
+		if (written > 0)
+		{
+			buf += written;
+			length -= written;
+		}
+		else if (written < 0 && errno == EAGAIN)
+		{
+			struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+
+			poll(&pfd, 1, -1);
+		}
+		else if (written == 0 || errno != EINTR)
+			return;
+	}
+}
+
+// Far more than a pty holds, so a process left running that keeps writing cannot keep the launcher.
+#define PTY_DRAIN_LIMIT (1024 * 1024)
+
+// The exit status can arrive while output is still queued in the pty: copy it until the pty is empty
+// or closed. A process left running may hold the slave open, so do not wait for an end of file.
+static void drainOutput(int master)
+{
+	char buf[4096];
+	size_t total = 0;
+
+	while (total < PTY_DRAIN_LIMIT)
+	{
+		ssize_t rd = read(master, buf, sizeof(buf));
+
+		if (rd > 0)
+		{
+			writeAll(STDOUT_FILENO, buf, rd);
+			total += rd;
+		}
+		else if (rd == 0 || errno != EINTR)
+			break;
 	}
 }
 
@@ -1295,6 +1394,9 @@ static void shellLoop(int sockfd, int master)
 	struct sigaction sa;
 	struct pollfd pfds[3];
 	const int fdcount = (master != -1) ? 3 : 1; // do we do pty proxying?
+	// Input read from stdin that the pty has not taken yet.
+	char input[4096];
+	size_t inputStart = 0, inputEnd = 0;
 
 	// Vars for signal handler
 	_shSockfd = sockfd;
@@ -1326,6 +1428,11 @@ static void shellLoop(int sockfd, int master)
 	{
 		char buf[4096];
 
+		// Read no more input until the guest has taken what there is. Waiting for that in write()
+		// instead could deadlock with a guest that is itself waiting for its output to be read.
+		pfds[1].fd = inputStart < inputEnd ? -1 : STDIN_FILENO;
+		pfds[2].events = inputStart < inputEnd ? POLLIN | POLLOUT : POLLIN;
+
 		if (poll(pfds, fdcount, -1) < 0)
 		{
 			if (errno != EINTR)
@@ -1342,7 +1449,7 @@ static void shellLoop(int sockfd, int master)
 			{
 				rd = read(master, buf, sizeof(buf));
 				if (rd > 0)
-					write(STDOUT_FILENO, buf, rd);
+					writeAll(STDOUT_FILENO, buf, rd);
 			}
 			while (rd == sizeof(buf));
 		}
@@ -1350,34 +1457,44 @@ static void shellLoop(int sockfd, int master)
 		if (pfds[1].revents & POLLIN)
 		{
 			int rd = 0;
-			do
-			{
-				if (ioctl(STDIN_FILENO, FIONREAD, &rd) < 0) {
-					perror("ioctl");
-					exit(1);
-				}
-				if (rd > sizeof(buf)) {
-					rd = sizeof(buf);
-				}
-				rd = read(STDIN_FILENO, buf, rd);
-				if (rd > 0)
-					write(master, buf, rd);
-				else {
-					perror("read");
-					exit(1);
-				}
+
+			if (ioctl(STDIN_FILENO, FIONREAD, &rd) < 0) {
+				perror("ioctl");
+				exit(1);
 			}
-			while (rd == sizeof(buf));
+			if (rd > sizeof(input)) {
+				rd = sizeof(input);
+			}
+			rd = read(STDIN_FILENO, input, rd);
+			if (rd > 0) {
+				inputStart = 0;
+				inputEnd = rd;
+			}
+			else if (rd == 0 || (errno != EAGAIN && errno != EINTR)) {
+				perror("read");
+				exit(1);
+			}
+		}
+
+		if (inputStart < inputEnd)
+		{
+			ssize_t written = write(master, input + inputStart, inputEnd - inputStart);
+
+			if (written > 0)
+				inputStart += written;
+			else if (written < 0 && errno != EAGAIN && errno != EINTR)
+				inputStart = inputEnd;
 		}
 
 		if (pfds[0].revents & (POLLHUP | POLLIN))
 		{
 			int exitStatus;
 			
-			if (read(sockfd, &exitStatus, sizeof(int)) == sizeof(int))
-				exit(exitStatus);
-			else
-				exit(1);
+			if (read(sockfd, &exitStatus, sizeof(int)) != sizeof(int))
+				exitStatus = 1;
+			if (master != -1)
+				drainOutput(master);
+			exit(exitStatus);
 		}
 	}
 }
@@ -2474,6 +2591,60 @@ int chooseFsMode(void)
 	return 1;
 }
 
+static int flockDescriptor(int fd)
+{
+	if (fd < 0)
+		return -1;
+	while (flock(fd, LOCK_EX) != 0)
+	{
+		if (errno != EINTR)
+		{
+			close(fd);
+			return -1;
+		}
+	}
+	return fd;
+}
+
+// Takes the lock that serializes looking at, creating and updating the prefix, so that launchers
+// started together on a new prefix don't see each other's half-made one. The lock is on the prefix
+// directory itself, which is created here if need be: a lock file in it would make it non-empty,
+// and so not a place for a new prefix. Returns the descriptor, or -1 if the directory cannot be
+// locked (what is wrong with it is then reported by checkPrefixDir() or setupPrefix()).
+int lockPrefix(void)
+{
+	int fd;
+
+	useInvokingIds();
+	mkdir(prefix, 0700);
+	fd = open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	restoreRootIds();
+	return flockDescriptor(fd);
+}
+
+// Takes the lock that serializes starting the prefix's container, waiting for another launcher that
+// holds it. Returns the descriptor, or -1 if there is no lock file to be had (the start then goes on
+// without it, as before). The file stays in the prefix; the lock ends with the descriptor or the process.
+int lockContainerStart(void)
+{
+	char path[4096];
+	int fd;
+
+	snprintf(path, sizeof(path), "%s/.start.lock", prefix);
+	useInvokingIds();
+	fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+	restoreRootIds();
+	return flockDescriptor(fd);
+}
+
+void unlockContainerStart(int fd)
+{
+	if (fd < 0)
+		return;
+	flock(fd, LOCK_UN);
+	close(fd);
+}
+
 void putInitPid(pid_t pidInit)
 {
 	const char pidFile[] = "/.init.pid";
@@ -3487,6 +3658,8 @@ static int prefixCreate(const char* path, bool json)
 		return 1;
 	}
 
+	int prefixLock = lockPrefix();
+
 	if (!checkPrefixDir())
 	{
 		setupPrefix();
@@ -3499,6 +3672,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
+	unlockContainerStart(prefixLock);
 
 	prefixGather(path, &facts);
 	if (json)

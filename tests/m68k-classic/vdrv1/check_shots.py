@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 """Checks the screenshots of the video driver fixture vdrv1: usage check_shots.py DIR [X Y WIDTH HEIGHT] (p1.png to p4.png).
-With the place of the program's window on the host's screen given (a program that shares the screen), only that part of each screenshot is looked at.
+With the place of the program's window on the host's screen given, only that part of each screenshot is looked at.
 The four blocks of 60 x 40 pixels that the program wrote into the main device's memory (entries 10 to 13, 100 pixels apart) are shown in
 the colours of the hardware color table: phase 1 red, green, blue, orange; phase 2 (the table changed, the pixels not) yellow, cyan,
 magenta, gray; phase 3 (a gamma table of zeros) none of them, black instead; phase 4 (the gamma table taken away) as phase 2.
@@ -41,8 +41,8 @@ def components(px, w, h, color):
 
 
 def load(name):
-    """The screenshot, cut to the window's place when the host gave one (a program that shares the screen: only what its window shows counts,
-    not another surface of the host that shows the screen's memory)"""
+    """The screenshot, cut to the window's place (only what the window shows counts, not the
+    host's background or another surface of the host that shows the screen's memory)"""
     img = Image.open("%s/%s.png" % (sys.argv[1], name)).convert("RGB")
     if len(sys.argv) >= 6:
         x, y, w, h = (int(v) for v in sys.argv[2:6])

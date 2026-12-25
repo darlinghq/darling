@@ -127,6 +127,24 @@ int main(void)
 	expect("SetGDevice", GetGDevice() == main);
 
 	{
+		// a port of OpenCPort is no offscreen world: SetGWorld takes the device it is given, as for a window's port
+		static long storage[64];
+		CGrafPtr opened = (CGrafPtr) storage;
+
+		OpenCPort(opened);
+		SetGWorld(gw, NULL);
+		SetGWorld(opened, main);
+		GetGWorld(&port, &cur);
+		expect("SetGWorld of an opened port takes the device given", port == opened && cur == main);
+		SetGWorld(opened, wd);
+		expect("SetGWorld of an opened port takes another device too", GetGDevice() == wd);
+		SetGWorld(gw, NULL);
+		SetGWorld(opened, NULL);
+		expect("SetGWorld of an opened port without a device takes the main one", GetGDevice() == main);
+		CloseCPort(opened);
+	}
+
+	{
 		// DeviceLoop: one call for the screen that the region lies on, with that screen current and the clip cut to the region
 		struct loop_seen seen = { 0 };
 		Rect part = { 10, 20, 30, 50 }, outside = { -400, -400, -300, -300 };

@@ -1,0 +1,11 @@
+id	area	what was open	chosen behaviour	basis	status
+K1-1	Script Manager	which script a call that names none acts on	the Roman script (0), the only one	Darling has only the Roman script (GUESS SM1 of the classic layer)	guess
+K1-2	NFindWord	signature and meaning of the obsolete call	FindWordBreaks with the same first six parameters	IM: Text appendix D: obsolete, use FindWordBreaks	guess
+K1-3	GetFormatOrder	what the direction procedure says	every run is left to right and the procedure is not called; a right-to-left line reverses them	Roman script only	guess
+K1-4	SetFontLock, SetFScaleDisable, SetFractEnable	effect on PowerPC	none; no low-memory flag is kept	the classic layer (GUESS FM1) keeps only the flag bytes	guess
+K1-5	Script patch addresses	answer with no script system to patch	NIL; setting one does nothing	no documented error	guess
+K1-6	NewServiceWindow	result without a text service	paramErr and a NIL window	IM: Text gives paramErr for CloseServiceWindow only	guess
+K1-7	SendAEFromTSMComponent	result without a text service	tsmNoOpenTSErr	no component can be open	guess
+K1-8	InitializeDictionary	result without a Dictionary Manager	unimpErr	no documented code says the service is absent	guess
+K1-9	Dictionary calls	result without a Dictionary Manager	notBTree	the documented code for a file that is not a dictionary	guess
+K1-10	Text Services Manager (HIToolbox)	answers that depend on an input method or keyboard script	an empty service list, tsmScriptHasNoIMErr for Roman, GetTextServiceLanguage answers Roman English with noErr, component-instance calls give badComponentInstance	IM: Text, Text Services Manager Reference	guess

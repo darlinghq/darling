@@ -35,6 +35,34 @@ struct SpeechTranscriberStubTest {
         let none = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "xx_YY"))
         if none != nil { fail("unknown locale should have no equivalent, got \(String(describing: none))") }
 
+        if !(await DictationTranscriber.supportedLocales).isEmpty { fail("dictation supportedLocales should be empty") }
+
+        let transcriber = SpeechTranscriber(locale: Locale(identifier: "en_US"), transcriptionOptions: [],
+                                            reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
+        do {
+            for try await result in transcriber.results { fail("unexpected result \(result)") }
+        } catch {
+            fail("results should finish, got \(error)")
+        }
+
+        if await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) != nil {
+            fail("no audio format should be available")
+        }
+        do {
+            _ = try await AssetInventory.reserve(locale: Locale(identifier: "en_US"))
+            fail("reserve should throw")
+        } catch {}
+        if !(await AssetInventory.reservedLocales).isEmpty { fail("no locale should be reserved") }
+
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        do {
+            let (input, continuation) = AsyncStream<AnalyzerInput>.makeStream()
+            continuation.finish()
+            try await analyzer.start(inputSequence: input)
+            fail("start should throw")
+        } catch {}
+        await analyzer.cancelAndFinishNow()
+
         print("PASS")
     }
 }

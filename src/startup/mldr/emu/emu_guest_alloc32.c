@@ -70,69 +70,90 @@ void emu_guest32_fork_unlock(int is_child)
 		pthread_mutex_unlock(&space->lock);
 }
 
-static long range_reserve_slot(struct emu_guest_space32* space)
+// A sorted list of disjoint, non-adjacent ranges: the allocator's own, or the ones known to be taken.
+struct range_list {
+	struct emu_guest_range** ranges;
+	size_t* count;
+	size_t* cap;
+};
+
+static struct range_list own_ranges(struct emu_guest_space32* space)
 {
-	if (space->count < space->cap)
+	return (struct range_list){ &space->ranges, &space->count, &space->cap };
+}
+
+static struct range_list taken_ranges(struct emu_guest_space32* space)
+{
+	return (struct range_list){ &space->taken, &space->taken_count, &space->taken_cap };
+}
+
+static long range_reserve_slot(struct range_list list)
+{
+	if (*list.count < *list.cap)
 		return 0;
-	size_t cap = space->cap ? space->cap * 2 : 16;
+	size_t cap = *list.cap ? *list.cap * 2 : 16;
 	// The table comes from the C library: this runs under space->lock, which the low heap takes (while it holds its
 	// own lock) to map memory, so an allocation from the low heap here could deadlock against another thread's.
 	emu_lowheap32_host_alloc_begin();
-	struct emu_guest_range* ranges = realloc(space->ranges, cap * sizeof(*ranges));
+	struct emu_guest_range* ranges = realloc(*list.ranges, cap * sizeof(*ranges));
 	emu_lowheap32_host_alloc_end();
 	if (!ranges)
 		return -ENOMEM;
-	space->ranges = ranges;
-	space->cap = cap;
+	*list.ranges = ranges;
+	*list.cap = cap;
 	return 0;
 }
 
-// Records [start, end) as ours, merging with the ranges it touches.
-static long range_add(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+// Records [start, end), merging with the ranges it touches.
+static long list_add(struct range_list list, uint64_t start, uint64_t end)
 {
+	size_t count = *list.count;
 	size_t first = 0;
-	while (first < space->count && space->ranges[first].end < start)
+	while (first < count && (*list.ranges)[first].end < start)
 		first++;
 	size_t last = first;
-	while (last < space->count && space->ranges[last].start <= end) {
-		if (space->ranges[last].start < start)
-			start = space->ranges[last].start;
-		if (space->ranges[last].end > end)
-			end = space->ranges[last].end;
+	while (last < count && (*list.ranges)[last].start <= end) {
+		if ((*list.ranges)[last].start < start)
+			start = (*list.ranges)[last].start;
+		if ((*list.ranges)[last].end > end)
+			end = (*list.ranges)[last].end;
 		last++;
 	}
 	if (last == first) {
-		long rc = range_reserve_slot(space);
+		long rc = range_reserve_slot(list);
 		if (rc != 0)
 			return rc;
-		memmove(&space->ranges[first + 1], &space->ranges[first], (space->count - first) * sizeof(*space->ranges));
-		space->count++;
+		struct emu_guest_range* ranges = *list.ranges;
+		memmove(&ranges[first + 1], &ranges[first], (count - first) * sizeof(*ranges));
+		(*list.count)++;
 	} else {
-		memmove(&space->ranges[first + 1], &space->ranges[last], (space->count - last) * sizeof(*space->ranges));
-		space->count -= last - first - 1;
+		struct emu_guest_range* ranges = *list.ranges;
+		memmove(&ranges[first + 1], &ranges[last], (count - last) * sizeof(*ranges));
+		*list.count -= last - first - 1;
 	}
-	space->ranges[first].start = start;
-	space->ranges[first].end = end;
+	(*list.ranges)[first].start = start;
+	(*list.ranges)[first].end = end;
 	return 0;
 }
 
 // Forgets [start, end). A range split in two whose upper half cannot be recorded stays unrecorded: that only
 // makes the search try it and be refused by the kernel (placements never replace a mapping).
-static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+static void list_remove(struct range_list list, uint64_t start, uint64_t end)
 {
-	for (size_t i = 0; i < space->count;) {
-		struct emu_guest_range* r = &space->ranges[i];
+	for (size_t i = 0; i < *list.count;) {
+		struct emu_guest_range* r = &(*list.ranges)[i];
 		if (r->end <= start || r->start >= end) {
 			i++;
 		} else if (r->start < start && r->end > end) {
-			if (range_reserve_slot(space) == 0) {
-				r = &space->ranges[i];
-				memmove(&space->ranges[i + 2], &space->ranges[i + 1], (space->count - i - 1) * sizeof(*space->ranges));
-				space->count++;
-				space->ranges[i + 1].start = end;
-				space->ranges[i + 1].end = r->end;
+			if (range_reserve_slot(list) == 0) {
+				struct emu_guest_range* ranges = *list.ranges;
+				r = &ranges[i];
+				memmove(&ranges[i + 2], &ranges[i + 1], (*list.count - i - 1) * sizeof(*ranges));
+				(*list.count)++;
+				ranges[i + 1].start = end;
+				ranges[i + 1].end = r->end;
 			}
-			space->ranges[i].end = start;
+			(*list.ranges)[i].end = start;
 			i += 2;
 		} else if (r->start < start) {
 			r->end = start;
@@ -141,10 +162,33 @@ static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64
 			r->start = end;
 			i++;
 		} else {
-			memmove(r, r + 1, (space->count - i - 1) * sizeof(*r));
-			space->count--;
+			memmove(r, r + 1, (*list.count - i - 1) * sizeof(*r));
+			(*list.count)--;
 		}
 	}
+}
+
+// Records [start, end) as ours, merging with the ranges it touches; it is no longer taken by anyone else.
+static long range_add(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	list_remove(taken_ranges(space), start, end);
+	return list_add(own_ranges(space), start, end);
+}
+
+// Forgets [start, end), which is free now.
+static void range_remove(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	list_remove(own_ranges(space), start, end);
+	list_remove(taken_ranges(space), start, end);
+}
+
+// A placement at [start, end) was refused because something the allocator does not own is there. Without this,
+// a search would try every place again each time, one size further down, and a guest whose own mappings fill
+// the top of the window (compatibility mode, see emu_guest32_set_guest_maps_directly()) made each thread's
+// allocation walk past all of them. If it cannot be recorded, the caller's lowered ceiling still steps over it.
+static void note_taken(struct emu_guest_space32* space, uint64_t start, uint64_t end)
+{
+	list_add(taken_ranges(space), start, end);
 }
 
 // Whether [start, end) lies in one range of ours (the ranges are merged, so no gap hides between two).
@@ -228,23 +272,32 @@ long emu_guest32_check_range(struct emu_guest_space32* space, uint32_t addr, uin
 	return ret;
 }
 
-// The start of the highest gap of `size` bytes that lies in the window below `ceiling`, or 0.
+// The start of the highest gap of `size` bytes that lies in the window below `ceiling`, or 0. Neither the ranges
+// of the allocator nor the ones known to be taken are a gap.
 static uint64_t find_gap(const struct emu_guest_space32* space, uint64_t size, uint64_t ceiling)
 {
 	uint64_t limit = space->window_hi < ceiling ? space->window_hi : ceiling;
-	uint64_t floor = space->window_lo;
-	for (size_t i = space->count; i-- > 0 && floor < limit;) {
-		const struct emu_guest_range* r = &space->ranges[i];
-		if (r->start >= limit)
-			continue;
-		if (r->end < limit && limit - r->end >= size) {
-			floor = r->end; // the gap above this range is the one
-			break;
+	size_t own = space->count, taken = space->taken_count;
+	while (limit > space->window_lo) {
+		while (own > 0 && space->ranges[own - 1].start >= limit)
+			own--;
+		while (taken > 0 && space->taken[taken - 1].start >= limit)
+			taken--;
+		// of the ranges that start below the limit, the one that reaches highest
+		const struct emu_guest_range* below = own > 0 ? &space->ranges[own - 1] : NULL;
+		if (taken > 0 && (below == NULL || space->taken[taken - 1].end > below->end))
+			below = &space->taken[taken - 1];
+		uint64_t floor = below != NULL && below->end > space->window_lo ? below->end : space->window_lo;
+		if (floor < limit && limit - floor >= size) {
+			uint64_t at = (limit - size) & ~(unit() - 1);
+			if (at >= floor)
+				return at;
 		}
-		limit = r->start;
+		if (below == NULL)
+			break;
+		limit = below->start;
 	}
-	uint64_t at = limit >= size ? (limit - size) & ~(unit() - 1) : 0;
-	return at >= floor && at >= space->window_lo ? at : 0;
+	return 0;
 }
 
 // Maps at exactly `at`; `flags` carries MAP_FIXED or MAP_FIXED_NOREPLACE. Returns 0, or -errno (-EEXIST when
@@ -293,9 +346,17 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 	uint64_t ceiling = EMU_GUEST32_TOP;
 	uint64_t at = align_up(addr, unit());
 	int hinted = addr && at + size <= EMU_GUEST32_TOP;
+	int forgot_taken = 0;
 	for (;;) {
 		if (!hinted)
 			at = find_gap(space, size, ceiling);
+		if (!at && !forgot_taken && space->taken_count != 0) {
+			// what was taken may have been freed since: search the whole window once more
+			forgot_taken = 1;
+			space->taken_count = 0;
+			ceiling = EMU_GUEST32_TOP;
+			continue;
+		}
 		if (!at) {
 			ret = -ENOMEM;
 			break;
@@ -311,6 +372,7 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 		}
 		if (ret != -EEXIST)
 			break;
+		note_taken(space, at, at + size);
 		ceiling = at;
 	}
 	pthread_mutex_unlock(&space->lock);
@@ -378,6 +440,7 @@ long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint
 			while ((at = find_gap(space, new_size, ceiling)) != 0) {
 				ret = map_at(at, new_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 				if (ret == -EEXIST) {
+					note_taken(space, at, at + new_size);
 					ceiling = at;
 					continue;
 				}

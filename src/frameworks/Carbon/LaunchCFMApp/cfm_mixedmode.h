@@ -63,6 +63,9 @@ struct cfm_mm68k_ops {
 	/* Records the procedure information of the thunk of a PowerPC routine (NewRoutineDescriptor with kPowerPCISA), which 68K code that calls
 	   the thunk needs to find the parameters. Nonzero on success. */
 	int (*note_powerpc)(void *ctx, uint32_t thunk, uint32_t vector, uint32_t proc_info);
+	/* Optional: NewRoutineDescriptor with kPowerPCISA, for an engine that cannot run the thunk a PowerPC program gets: the descriptor, which
+	   68K code can call. Nonzero on success. */
+	int (*new_powerpc_descriptor)(void *ctx, uint32_t vector, uint32_t proc_info, uint32_t *descriptor);
 	/* Runs the 68K routine upp stands for with the parameters args (as CallUniversalProc passes them, r5 to r10) described by
 	   proc_info; stores the result in *result. Returns NULL, or the message that says why it could not. */
 	const char *(*call)(void *ctx, uint32_t upp, uint32_t proc_info, const uint32_t *args, uint32_t *result);

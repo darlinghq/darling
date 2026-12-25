@@ -71,6 +71,15 @@ static const char *async_finish(const struct cfm_bridge_env *env, const uint32_t
 #define PB_PLAIN(name) \
 	CFM_TOOLBOX_ROUTINE(cfm_tb_##name) { return pb_sync(env, args, result, classic_##name); }
 #define PB_BOTH(name) PB_SYNC(name) PB_ASYNC(name)
+/* a call with no Sync or Async name of its own: the Sync one is the call, the Async one adds the completion routine */
+#define PB_FORMS(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Sync) { return pb_sync(env, args, result, classic_##name); } \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async) \
+	{ \
+		uint32_t proc; \
+		uint8_t *pb = async_begin(env, args, result, &proc); \
+		return pb == NULL ? NULL : async_finish(env, args, result, #name "Async", pb, proc, classic_##name(pb)); \
+	}
 
 /* PBOpenAsync: a name that starts with a period is a driver's, and there is no driver to open (classic_tb_open_driver,
    Inside Macintosh: Devices); any other name is a file */
@@ -100,6 +109,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_PBOpenAsync)
 CFM_CLASSIC_PB_BOTH(PB_BOTH)
 CFM_CLASSIC_PB_ASYNC(PB_ASYNC)
 CFM_CLASSIC_PB_PLAIN(PB_PLAIN)
+CFM_CLASSIC_PB_FORMS(PB_FORMS)
 
 /* ---- the high-level calls: each makes the parameter block of the low-level call that it is ---- */
 
@@ -207,3 +217,15 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unmount_vol)
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_eject) { return cfm_tb_unmount_vol(env, args, result); }
+
+/* OpenRFPerm(fileName, vRefNum, permission): a reference number, -1 with ResError set on failure (Inside Macintosh: More Macintosh Toolbox,
+   Resource Manager) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_rf_perm)
+{
+	const uint8_t *name = var_parameter(env, args[0], 1);
+
+	if (name != NULL && var_parameter(env, args[0], 1u + name[0]) == NULL)
+		name = NULL;
+	*result = (uint32_t)(int32_t)classic_OpenRFPerm(name, (int16_t)args[1], (uint8_t)args[2]);
+	return NULL;
+}

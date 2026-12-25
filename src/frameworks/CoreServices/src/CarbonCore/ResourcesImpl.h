@@ -39,6 +39,7 @@ public:
 		ResType type;
 		std::string name;
 		ResAttributes attributes;
+		uint32_t mapEntry = 0;  // offset of the reference list entry in the map as read, 0 for a resource added since
 		std::vector<uint8_t> dataBacking;
 		Resources* parent;
 
@@ -86,7 +87,7 @@ private:
 	void addMissingResourcesFrom(Resources& fallback);
 	OSErr save();
 	void add(ResType type, ResID id, const char* name, Handle data);
-	void remove(Handle data);
+	bool remove(Handle data);
 
 	static void setCreateHandles(bool create);
 	static bool createHandles();

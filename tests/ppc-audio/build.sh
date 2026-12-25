@@ -42,6 +42,7 @@ FRAMEWORKS=(-framework AudioUnit -framework AudioToolbox -framework CoreAudio -f
 link ppc_audio_unit "$HERE/ppc_audio_unit.c" "${FRAMEWORKS[@]}"
 link ppc_audio_queue "$HERE/ppc_audio_queue.c" "${FRAMEWORKS[@]}"
 link ppc_sound_manager "$HERE/ppc_sound_manager.c" "${FRAMEWORKS[@]}" -framework Carbon
+link ppc_sound_manager_short_sound "$S/tests/src/sound_manager_short_sound.c" "${FRAMEWORKS[@]}" -framework Carbon
 link ppc_audiofile "$HERE/ppc_audiofile.c" "${FRAMEWORKS[@]}"
 link ppc_decode_hash "$S/tests/src/audioconverter_decode_hash.c" "${FRAMEWORKS[@]}"
 link ppc_sound_mace "$HERE/ppc_sound_mace.c" "${FRAMEWORKS[@]}" -framework Carbon

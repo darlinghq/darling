@@ -77,6 +77,10 @@ int main(void)
 	CHECK("BCLR of the lock bit", classic_zone_get_state(&z, h1) == 0x40);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	CHECK("HLock sets bit 7 and keeps the rest", classic_zone_get_state(&z, h1) == 0xC0);
+	/* a call into the Toolbox absorbs the master pointers (classic_mirror.c), and code it runs may absorb them again (classic_launch.c,
+	   the segment loader): the second reading finds plain addresses and must leave the flags as they are */
+	classic_zone_absorb(&z);
+	CHECK("absorbing master pointers that are not published keeps the flags", classic_zone_get_state(&z, h1) == 0xC0);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_PURGEABLE, 0);
 	CHECK("HNoPurge clears bit 6", classic_zone_get_state(&z, h1) == 0);
@@ -276,6 +280,25 @@ int main(void)
 	classic_zone_absorb(&z);
 	CHECK("32-bit: bits stored in the master pointer are not flags, the pointer is the address again",
 		classic_zone_get_state(&z, h1) == CLASSIC_FLAG_LOCKED && master_word(h1) == classic_zone_deref(&z, h1));
+	/* a block that moves while a call is served (between absorb and publish), and a handle made then, are where their master pointers
+	   say once published */
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, 0);
+	{
+		uint32_t was = classic_zone_deref(&z, h1), h2;
+
+		classic_zone_absorb(&z);
+		classic_zone_move_hhi(&z, h1);
+		h2 = classic_zone_new_handle(&z, 40, 0);
+		classic_zone_publish(&z);
+		CHECK("32-bit: a block moved during a call: the published master pointer is its new address",
+			classic_zone_deref(&z, h1) != was && master_word(h1) == classic_zone_deref(&z, h1));
+		CHECK("32-bit: a handle made during a call: its published master pointer is its address",
+			h2 != 0 && master_word(h2) == classic_zone_deref(&z, h2));
+		classic_put32(at(h2), 0x12345678u);
+		classic_zone_absorb(&z);
+		classic_zone_publish(&z);
+		CHECK("32-bit: a master pointer the program overwrote is the address again after a call", master_word(h2) == classic_zone_deref(&z, h2));
+	}
 	classic_zone_free(&z);
 
 	/* MaxBlock and PurgeSpace: neither changes the zone. Layout: ptr A (1000), handle B (2000, purgeable), ptr C (500), handle D (3000, purgeable
@@ -306,6 +329,81 @@ int main(void)
 		CHECK("unlocking D makes it purgeable space too: the run B, C, D is 5500", total == 400 + 2000 + 500 + 3000 && contig == 5500);
 		classic_zone_free(&z);
 	}
+
+	/* MoveHHi moves a relocatable block up until the top of the zone, a nonrelocatable block or a locked relocatable block (Inside
+	   Macintosh: Memory, "Introduction to Memory Management", heap fragmentation); the unlocked blocks it passes slide down (GUESS Z6) */
+	fresh();
+	{
+		uint32_t a = classic_zone_new_handle(&z, 100, 0), b = classic_zone_new_handle(&z, 200, 0), c = classic_zone_new_handle(&z, 300, 0);
+		uint32_t a_at = classic_zone_deref(&z, a), b_at = classic_zone_deref(&z, b), top = BASE + ZSIZE;
+
+		memset(at(a_at), 0xAA, 100);
+		memset(at(b_at), 0xBB, 200);
+		memset(at(classic_zone_deref(&z, c)), 0xCC, 300);
+		classic_zone_move_hhi(&z, a);
+		CHECK("MoveHHi puts the block at the top of the zone", z.err == 0 && classic_zone_deref(&z, a) == top - 100
+			&& at(top - 100)[0] == 0xAA && at(top - 1)[0] == 0xAA && master_word(a) == top - 100);
+		CHECK("the unlocked blocks it passed slid down in their order, with their bytes", classic_zone_deref(&z, b) == a_at
+			&& at(a_at)[199] == 0xBB && classic_zone_deref(&z, c) == a_at + 200 && at(a_at + 200)[299] == 0xCC);
+		CHECK("the free space is one block under it", classic_zone_max_block(&z) == (int32_t)(top - 100 - (a_at + 500)));
+		classic_zone_move_hhi(&z, a);
+		CHECK("a block already at the top stays", z.err == 0 && classic_zone_deref(&z, a) == top - 100);
+		classic_zone_set_state(&z, c, CLASSIC_FLAG_LOCKED);
+		classic_zone_move_hhi(&z, c);
+		CHECK("a locked block is memLockedErr and stays", z.err == CLASSIC_ERR_MEMLOCKED && classic_zone_deref(&z, c) == a_at + 200);
+		classic_zone_set_state(&z, c, 0);
+		classic_zone_set_state(&z, a, CLASSIC_FLAG_LOCKED);
+		classic_zone_move_hhi(&z, b);
+		CHECK("a locked block above stops it: the block goes just under it", z.err == 0 && classic_zone_deref(&z, b) == top - 100 - 200
+			&& at(top - 300)[0] == 0xBB && classic_zone_deref(&z, c) == a_at && at(a_at)[0] == 0xCC);
+		classic_zone_empty_handle(&z, c);
+		classic_zone_move_hhi(&z, c);
+		CHECK("an empty handle is nilHandleErr", z.err == CLASSIC_ERR_NILHANDLE);
+		classic_zone_set_state(&z, a, 0);
+	}
+	fresh();
+	{
+		uint32_t a = classic_zone_new_handle(&z, 100, 0), p = classic_zone_new_ptr(&z, 40, 0), b = classic_zone_new_handle(&z, 60, 0);
+		uint32_t a_at = classic_zone_deref(&z, a);
+
+		classic_zone_move_hhi(&z, a);
+		CHECK("a nonrelocatable block above stops it", z.err == 0 && classic_zone_deref(&z, a) == a_at && p == a_at + 100 && b != 0);
+	}
+	/* a pointer under a segment that the segment loader locked: grows when the segment was moved high before it was locked (Inside
+	   Macintosh: Processes, Segment Manager, "Loading Code Segments") and cannot grow when it was locked where it was loaded */
+	fresh();
+	classic_zone_new_empty_handle(&z);  /* the master pointers first, below the blocks */
+	{
+		uint32_t p = classic_zone_new_ptr(&z, 2000, 0), seg = classic_zone_new_handle(&z, 3000, 0);
+
+		classic_zone_set_state(&z, seg, CLASSIC_FLAG_LOCKED);
+		classic_zone_set_ptr_size(&z, p, 2500);
+		CHECK("a segment locked right above a pointer keeps it from growing", z.err == CLASSIC_ERR_MEMFULL && classic_zone_ptr_size(&z, p) == 2000);
+		classic_zone_set_state(&z, seg, 0);
+		classic_zone_move_hhi(&z, seg);
+		classic_zone_set_state(&z, seg, CLASSIC_FLAG_LOCKED);
+		classic_zone_set_ptr_size(&z, p, 2500);
+		CHECK("the segment moved high first: the pointer grows", z.err == 0 && classic_zone_ptr_size(&z, p) == 2500
+			&& classic_zone_deref(&z, seg) == BASE + ZSIZE - 3000);
+	}
+	/* Darling's own records (pinned handles, NewPtr for its frameworks) come from the top of the free space, so that they are not in the room
+	   above a pointer of the program (Inside Macintosh: Memory, heap fragmentation) */
+	fresh();
+	classic_zone_new_empty_handle(&z);
+	{
+		uint32_t p = classic_zone_new_ptr(&z, 2000, 0), r = classic_zone_new_pinned_handle(&z, 64), q = classic_zone_new_ptr_high(&z, 32);
+		uint32_t top = BASE + ZSIZE;
+
+		CHECK("a pinned handle is at the top of the zone", z.err == 0 && classic_zone_deref(&z, r) == top - 64 && at(top - 64)[0] == 0);
+		CHECK("a high pointer is just under it", q == top - 64 - 32 && at(q)[31] == 0);
+		classic_zone_set_ptr_size(&z, p, 10000);
+		CHECK("the program's pointer grows into the room above it", z.err == 0 && classic_zone_ptr_size(&z, p) == 10000);
+		classic_zone_new_handle(&z, 100, 0);  /* a block right above the pointer: the pinned handle cannot grow in place */
+		classic_zone_set_handle_size(&z, r, 400);
+		CHECK("a pinned handle that cannot grow in place goes to the top of the free space",
+			z.err == 0 && classic_zone_deref(&z, r) == top - 64 - 32 - 400 && classic_zone_handle_size(&z, r) == 400);
+	}
+	classic_zone_free(&z);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

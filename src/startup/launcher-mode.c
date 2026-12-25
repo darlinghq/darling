@@ -48,9 +48,15 @@ enum launcher_mode launcherSelectMode(bool privileged, const char* nonRoot, cons
 	return defaultNonRoot ? LAUNCHER_MODE_NONROOT : LAUNCHER_MODE_NONE;
 }
 
+// Where the launcher is installed relative to the prefix (CMAKE_INSTALL_BINDIR). A directory outside the prefix starts
+// with "..", which no resolved executable path contains, so such a build always uses compiledPrefix.
+#ifndef LAUNCHER_BINDIR
+#define LAUNCHER_BINDIR "bin"
+#endif
+
 bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, const char* exePath, char* out, size_t size)
 {
-	static const char suffix[] = "/bin/darling";
+	static const char suffix[] = "/" LAUNCHER_BINDIR "/darling";
 	const char* chosen = compiledPrefix;
 	size_t length;
 

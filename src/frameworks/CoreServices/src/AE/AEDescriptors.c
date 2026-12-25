@@ -809,6 +809,63 @@ OSErr AEGetDescData(const AEDesc* desc, void* dataPtr, Size maximumSize)
 	return noErr;
 }
 
+static Boolean sameDesc(const AEDesc* a, const AEDesc* b);
+
+// The item of b that a[index] is compared with where the order does not count: the one with the same key, and with as many
+// items of that key before it (an unflattened record can hold a key twice).
+static const AEItem* counterpart(const AEItem* a, long index, const AEItem* b, long countB)
+{
+	long earlier = 0;
+	for (long i = 0; i < index; i++)
+		earlier += a[i].key == a[index].key;
+	for (long i = 0; i < countB; i++)
+		if (b[i].key == a[index].key && earlier-- == 0)
+			return &b[i];
+	return NULL;
+}
+
+static Boolean sameItems(const AEItem* a, long countA, const AEItem* b, long countB, Boolean ordered)
+{
+	if (countA != countB)
+		return false;
+	for (long i = 0; i < countA; i++) {
+		const AEItem* other = ordered ? &b[i] : counterpart(a, i, b, countB);
+		if (other == NULL || !sameDesc(&a[i].desc, &other->desc))
+			return false;
+	}
+	return true;
+}
+
+static Boolean sameDesc(const AEDesc* a, const AEDesc* b)
+{
+	if (a->descriptorType != b->descriptorType)
+		return false;
+	const AEStorage *storageA = storageOf(a), *storageB = storageOf(b);
+	if (storageA != NULL && storageB != NULL) {
+		return storageA->kind == storageB->kind
+			&& sameItems(storageA->items, storageA->itemCount, storageB->items, storageB->itemCount, !isRecordLike(storageA))
+			&& sameItems(storageA->attributes, storageA->attributeCount, storageB->attributes, storageB->attributeCount, false);
+	}
+	if (storageA != NULL || storageB != NULL)
+		return false;
+	const uint8_t *bytesA = NULL, *bytesB = NULL;
+	Size sizeA = 0, sizeB = 0;
+	Boolean readableA = dataOf(a, &bytesA, &sizeA), readableB = dataOf(b, &bytesB, &sizeB);
+	if (!readableA && !readableB)
+		return a->dataHandle == b->dataHandle;
+	return sizeA == sizeB && (sizeA == 0 || memcmp(bytesA, bytesB, sizeA) == 0);
+}
+
+// Observed on macOS 26.7.3: the type counts as well as the data, the order of a list counts, that of a record's keys
+// does not. Test: ae_compare_desc.c
+OSErr AECompareDesc(const AEDesc* desc1, const AEDesc* desc2, Boolean* resultP)
+{
+	if (desc1 == NULL || desc2 == NULL || resultP == NULL)
+		return paramErr;
+	*resultP = sameDesc(desc1, desc2);
+	return noErr;
+}
+
 OSErr AEReplaceDescData(DescType typeCode, const void* dataPtr, Size dataSize, AEDesc* desc)
 {
 	if (desc == NULL)
@@ -1247,6 +1304,39 @@ OSErr AEDeleteParam(AERecord* record, AEKeyword keyword)
 	return noErr;
 }
 
+/* The record forms of the parameter calls (Inside Macintosh: Interapplication Communication, "Apple Event Manager"): an AE record
+   is what the parameters of an Apple event are kept in. */
+OSErr AEPutKeyDesc(AERecord* record, AEKeyword keyword, const AEDesc* desc)
+{
+	return AEPutParamDesc(record, keyword, desc);
+}
+
+OSErr AEPutKeyPtr(AERecord* record, AEKeyword keyword, DescType typeCode, const void* dataPtr, Size dataSize)
+{
+	return AEPutParamPtr(record, keyword, typeCode, dataPtr, dataSize);
+}
+
+OSErr AEGetKeyDesc(const AERecord* record, AEKeyword keyword, DescType desiredType, AEDesc* result)
+{
+	return AEGetParamDesc(record, keyword, desiredType, result);
+}
+
+OSErr AEGetKeyPtr(const AERecord* record, AEKeyword keyword, DescType desiredType, DescType* typeCode,
+	void* dataPtr, Size maximumSize, Size* actualSize)
+{
+	return AEGetParamPtr(record, keyword, desiredType, typeCode, dataPtr, maximumSize, actualSize);
+}
+
+OSErr AESizeOfKeyDesc(const AERecord* record, AEKeyword keyword, DescType* typeCode, Size* dataSize)
+{
+	return AESizeOfParam(record, keyword, typeCode, dataSize);
+}
+
+OSErr AEDeleteKeyDesc(AERecord* record, AEKeyword keyword)
+{
+	return AEDeleteParam(record, keyword);
+}
+
 // --- Apple Events ---
 
 OSErr AECreateAppleEvent(AEEventClass theAEEventClass, AEEventID theAEEventID, const AEAddressDesc* target,
@@ -1461,6 +1551,14 @@ OSStatus AEFlattenDesc(const AEDesc* theAEDesc, Ptr buffer, Size bufferSize, Siz
 	memcpy(buffer, flat.bytes, flat.length);
 	free(flat.bytes);
 	return noErr;
+}
+
+// The size AEFlattenDesc needs, 0 for a descriptor that cannot be flattened.
+Size AESizeOfFlattenedDesc(const AEDesc* theAEDesc)
+{
+	Size size = 0;
+	AEFlattenDesc(theAEDesc, NULL, 0, &size);
+	return size;
 }
 
 typedef struct AEFlatReader {

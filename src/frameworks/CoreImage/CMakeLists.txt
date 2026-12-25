@@ -447,4 +447,6 @@ add_framework(CoreImage
         Foundation
         CoreGraphics
         CoreVideo
+        ImageIO
+        IOSurface
 )

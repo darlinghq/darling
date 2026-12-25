@@ -134,6 +134,44 @@ static void test_quirk_make_fsref_special_names(void)
 	CHECK_ERR(FSCompareFSRefs(&ref, &g_dirRef), noErr);
 }
 
+static int has_name(const FSRef* ref, const char* expected)
+{
+	HFSUniStr255 name;
+	UniChar chars[32];
+	size_t i, length = strlen(expected);
+
+	if (FSGetCatalogInfo(ref, kFSCatInfoNone, NULL, &name, NULL, NULL) != noErr || name.length != length)
+		return 0;
+	for (i = 0; i < length; i++)
+		chars[i] = expected[i];
+	return memcmp(name.unicode, chars, length * sizeof(UniChar)) == 0;
+}
+
+// The FS*Unicode calls take and give HFS names: "a/b" is the BSD name "a:b", and a name cannot have a colon
+static void test_quirk_names_swap_slash_and_colon(void)
+{
+	FSRef ref, found, renamed;
+	UniChar slash[] = { 'd', '/', 'e' }, other[] = { 'f', '/', 'g' }, colon[] = { 'x', ':', 'y' };
+	char path[1024];
+
+	CHECK_ERR(FSCreateDirectoryUnicode(&g_dirRef, 3, slash, kFSCatInfoNone, NULL, &ref, NULL, NULL), noErr);
+	snprintf(path, sizeof(path), "%s/d:e", g_dir);
+	CHECK(access(path, F_OK) == 0);
+	CHECK(has_name(&ref, "d/e"));
+	CHECK_ERR(FSMakeFSRefUnicode(&g_dirRef, 3, slash, kTextEncodingUnknown, &found), noErr);
+	CHECK_ERR(FSCompareFSRefs(&ref, &found), noErr);
+
+	CHECK_ERR(FSRenameUnicode(&ref, 3, other, kTextEncodingUnknown, &renamed), noErr);
+	snprintf(path, sizeof(path), "%s/f:g", g_dir);
+	CHECK(access(path, F_OK) == 0);
+	CHECK(has_name(&renamed, "f/g"));
+
+	CHECK_ERR(FSRenameUnicode(&renamed, 3, colon, kTextEncodingUnknown, &found), bdNamErr);
+	CHECK_ERR(FSCreateDirectoryUnicode(&g_dirRef, 3, colon, kFSCatInfoNone, NULL, &found, NULL, NULL), bdNamErr);
+	CHECK_ERR(FSCreateFileUnicode(&g_dirRef, 3, colon, kFSCatInfoNone, NULL, &found, NULL), bdNamErr);
+	rmdir(path);
+}
+
 static void make_file(const char* name, FSRef* ref)
 {
 	char path[1024];
@@ -252,6 +290,7 @@ int main(void)
 	test_create_and_make_ref();
 	test_quirk_create_file_slash_becomes_colon();
 	test_quirk_make_fsref_special_names();
+	test_quirk_names_swap_slash_and_colon();
 	test_trash();
 	test_quirk_trash_name_collision();
 	test_shared_file_list();

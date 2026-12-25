@@ -162,8 +162,9 @@ static uint32_t native_trap_area(void *ctx)
 /* ---- the 60 Hz timer of the vertical retrace tasks: an event loop timer of the main loop (Carbon's InstallEventLoopTimer), so the tasks
    run on the thread that runs the application's event loop, between its events ---- */
 
-/* A task's procedure is a routine descriptor (the thunk NewRoutineDescriptor made) or, in an application built for CarbonLib, the
-   transition vector itself; the thunk of a vector is made here. The task is the one argument (A0 on the 68k). */
+/* A task's procedure is a routine descriptor (the thunk NewRoutineDescriptor made, or one the program built as static data) or, in an
+   application built for CarbonLib, the transition vector itself; the thunk of a vector is made here. The task is the one argument (A0 on
+   the 68k). */
 static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 {
 	struct cfm_native *n = ctx;
@@ -183,7 +184,7 @@ static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 			fprintf(stderr, "LaunchCFMApp: a vertical retrace task of 68K code stopped: %s\n", why);
 		return why == NULL;
 	}
-	if (!cfm_upp_is_thunk(&n->upp, proc) && !cfm_upp_thunk(&n->upp, proc, &thunk))
+	if (cfm_tb_upp_to_thunk(&n->env, "a vertical retrace task", &thunk) != NULL)
 		return 0;
 	native_invoke(n, thunk, args);
 	return 1;
@@ -477,6 +478,20 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
 {
 	const struct cfm_host *host = ctx;
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
+	return NULL;
+}
+
+/* The Movie Toolbox calls, which the classic layer's QuickTime traps ask for */
+cfm_native_fn cfm_native_find_in_quicktime(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("QuickTimeLib");
 	unsigned i;
 	uint32_t address;
 

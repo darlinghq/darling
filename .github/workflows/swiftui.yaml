@@ -8,6 +8,7 @@ name: SwiftUI
 
 on:
   push:
+    branches: [master]
     paths:
       - 'src/external/swift'
       - 'src/external/OpenSwiftUI'

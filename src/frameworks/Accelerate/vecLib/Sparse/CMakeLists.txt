@@ -18,3 +18,6 @@ InstallSymlink(
 	Versions/A/libSparse.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libSparse.dylib
 )
+
+accelerate_ppc_dylib(Sparse
+	SOURCES src/Sparse.c)

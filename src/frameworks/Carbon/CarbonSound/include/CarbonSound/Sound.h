@@ -21,9 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CARBONSOUND_SOUND_H
 
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Components.h>
-#include <CarbonCore/FixMath.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/Dialogs.h>
 
 #ifdef __cplusplus
@@ -524,6 +522,20 @@ struct SndDoubleBufferHeader {
 typedef struct SndDoubleBufferHeader SndDoubleBufferHeader;
 typedef SndDoubleBufferHeader* SndDoubleBufferHeaderPtr;
 
+// The header of Sound Manager 3.0 and later for a dbhCompressionID of fixedCompression (or variableCompression)
+struct SndDoubleBufferHeader2 {
+	short dbhNumChannels;
+	short dbhSampleSize;
+	short dbhCompressionID;
+	short dbhPacketSize;
+	UnsignedFixed dbhSampleRate;
+	SndDoubleBufferPtr dbhBufferPtr[2];
+	SndDoubleBackUPP dbhDoubleBack;
+	OSType dbhFormat;
+};
+typedef struct SndDoubleBufferHeader2 SndDoubleBufferHeader2;
+typedef SndDoubleBufferHeader2* SndDoubleBufferHeader2Ptr;
+
 struct SndCommand {
 	unsigned short cmd;
 	short param1;
@@ -926,6 +938,8 @@ OSErr SPBGetIndexedDevice(short count, Str255 deviceName, Handle* deviceIconHand
 OSErr SPBOpenDevice(ConstStr255Param deviceName, short permission, long* inRefNum);
 OSErr SPBCloseDevice(long inRefNum);
 OSErr SPBRecord(SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SPBRecordToFile(short fRefNum, SPBPtr inParamPtr, Boolean asynchFlag);
+OSErr SndRecordToFile(ModalFilterUPP filterProc, Point corner, OSType quality, short fRefNum);
 OSErr SPBPauseRecording(long inRefNum);
 OSErr SPBResumeRecording(long inRefNum);
 OSErr SPBStopRecording(long inRefNum);

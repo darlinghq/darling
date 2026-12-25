@@ -91,6 +91,49 @@ bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resou
 	return true;
 }
 
+bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* contents)
+{
+	std::string file;
+	bool resourceFork;
+	{
+		std::unique_lock<std::mutex> l(g_resourcesLock);
+		auto it = g_resources.find(refNum);
+
+		if (it == g_resources.end())
+			return false;
+		file = it->second->file();
+		resourceFork = it->second->isResourceFork();
+	}
+	if (resourceFork)
+	{
+		ssize_t size = ::getxattr(file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+		if (size < 0)
+			return false;
+		contents->resize((size_t) size);
+		return size == 0 || ::getxattr(file.c_str(), "com.apple.ResourceFork", contents->data(), (size_t) size, 0, 0) == size;
+	}
+	int fd = ::open(file.c_str(), O_RDONLY);
+	if (fd < 0)
+		return false;
+	struct stat st;
+	bool ok = ::fstat(fd, &st) == 0 && st.st_size >= 0;
+	if (ok)
+	{
+		contents->resize((size_t) st.st_size);
+		size_t done = 0;
+		while (ok && done < contents->size())
+		{
+			ssize_t n = ::read(fd, contents->data() + done, contents->size() - done);
+			if (n <= 0)
+				ok = false;
+			else
+				done += (size_t) n;
+		}
+	}
+	::close(fd);
+	return ok;
+}
+
 // Private, for the launcher of classic programs: the open resource file refNum was read from a file that is not the program's own (the
 // resource fork of an application can arrive as a sidecar file next to it or inside a MacBinary file, and the launcher opens a copy of
 // it). An application finds out what its resource file is with PBGetFCBInfo on CurApRefNum (Inside Macintosh: Files) and expects the
@@ -123,6 +166,37 @@ static std::vector<std::pair<ResFileRefNum, Resources*>> chainSnapshot()
 			rv.emplace_back(refNum, it->second);
 	}
 	return rv;
+}
+
+static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum);
+
+// The Localized.rsrc of the preferred localization of a bundle's Resources directory that has one, opened with `open`.
+template <typename Open>
+static std::unique_ptr<Resources> openLocalizedResourceFile(CFBundleRef bundle, CFURLRef directory, Open open)
+{
+	std::unique_ptr<Resources> localized;
+	CFArrayRef available = CFBundleCopyBundleLocalizations(bundle);
+	CFArrayRef preferred = available ? CFBundleCopyPreferredLocalizationsFromArray(available) : nullptr;
+	for (CFIndex index = 0; preferred && index < CFArrayGetCount(preferred) && !localized; ++index)
+	{
+		auto language = static_cast<CFStringRef>(CFArrayGetValueAtIndex(preferred, index));
+		CFStringRef lprojName = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("%@.lproj"), language);
+		if (!lprojName)
+			break;
+		CFURLRef lproj = CFURLCreateCopyAppendingPathComponent(nullptr, directory, lprojName, true);
+		CFRelease(lprojName);
+		if (lproj)
+		{
+			CFURLRef resource = CFURLCreateCopyAppendingPathComponent(nullptr, lproj, CFSTR("Localized.rsrc"), false);
+			CFRelease(lproj);
+			localized = open(resource);
+		}
+	}
+	if (preferred)
+		CFRelease(preferred);
+	if (available)
+		CFRelease(available);
+	return localized;
 }
 
 // The resource file of an application bundle: the Resource Manager has it open, and current, from the start (an
@@ -180,6 +254,45 @@ static void openAppResourceFile()
 		CFRelease(fileName);
 		if (opened)
 			break;
+	}
+
+	// The localized resources are part of the application's resources too, and come before the others (Bundle
+	// Programming Guide, "Bundles and the Resource Manager"; a bundle with no other resource file has these only).
+	// QUIRK: they take precedence for a type and ID that both files have. Not documented. Evidence: black-box
+	// observation on macOS 26.7.3 x86_64 (tier 2).
+	// Test: tests/src/carboncore_app_localized_resources.c
+	std::unique_ptr<Resources> localized = openLocalizedResourceFile(main, directory,
+		[](CFURLRef url) -> std::unique_ptr<Resources> {
+			char path[PATH_MAX];
+			bool hasPath = url && CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path));
+
+			if (url)
+				CFRelease(url);
+			try
+			{
+				return hasPath ? std::make_unique<Resources>(path, fsRdPerm, false) : nullptr;
+			}
+			catch (OSErr)
+			{
+				return nullptr;
+			}
+		});
+	if (localized)
+	{
+		ResFileRefNum refNum = kResFileNotOpened;
+		{
+			std::unique_lock<std::mutex> l(g_resourcesLock);
+			auto global = g_resources.find(g_appResFile);
+
+			if (global != g_resources.end())
+				localized->addMissingResourcesFrom(*global->second);
+			if (registerResourceFile(localized, refNum) == noErr)
+				g_appResFile = refNum;
+			else
+				refNum = kResFileNotOpened;
+		}
+		if (refNum != kResFileNotOpened)
+			UseResFile(refNum);
 	}
 	CFRelease(directory);
 }
@@ -328,27 +441,8 @@ struct BundleResourceFiles
 			}
 		}
 
-		CFArrayRef available = CFBundleCopyBundleLocalizations(bundle);
-		CFArrayRef preferred = available ? CFBundleCopyPreferredLocalizationsFromArray(available) : nullptr;
-		for (CFIndex index = 0; preferred && index < CFArrayGetCount(preferred) && !localized; ++index)
-		{
-			auto language = static_cast<CFStringRef>(CFArrayGetValueAtIndex(preferred, index));
-			CFStringRef lprojName = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("%@.lproj"), language);
-			if (!lprojName)
-				break;
-			CFURLRef lproj = CFURLCreateCopyAppendingPathComponent(nullptr, directory, lprojName, true);
-			CFRelease(lprojName);
-			if (lproj)
-			{
-				CFURLRef resource = CFURLCreateCopyAppendingPathComponent(nullptr, lproj, CFSTR("Localized.rsrc"), false);
-				CFRelease(lproj);
-				localized = open(resource);
-			}
-		}
-		if (preferred)
-			CFRelease(preferred);
-		if (available)
-			CFRelease(available);
+		localized = openLocalizedResourceFile(bundle, directory,
+			[this](CFURLRef url) { return open(url); });
 		CFRelease(directory);
 	}
 };
@@ -808,6 +902,11 @@ void CloseResFile(ResFileRefNum refNum)
 	}
 	else
 		g_lastError = resFNotFound;
+	if (g_lastError == noErr)
+	{
+		l.unlock();
+		_FSResourceFileClosed(refNum);
+	}
 }
 
 static std::set<ResType> allTypesCache;
@@ -879,6 +978,31 @@ long GetResourceSizeOnDisk(Handle res)
 	g_lastError = noErr;
 	return (long) data->dataBacking.size();
 }
+
+// The data is not stored compressed here, so the size on disk is the largest the resource can be in memory.
+long GetMaxResourceSize(Handle res)
+{
+	return GetResourceSizeOnDisk(res);
+}
+
+// The heap never purges a resource block, so there is no purge warning procedure to install.
+void SetResPurge(Boolean install)
+{
+	(void) install;
+	g_lastError = noErr;
+}
+
+#if !__LP64__
+long RsrcMapEntry(Handle res)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return 0;
+	g_lastError = noErr;
+	return (long) data->mapEntry;
+}
+#endif
 
 #if !__LP64__
 // The resource fork that a call of FSpOpenResFile, HOpenResFile, OpenRFPerm or OpenResFile finds open already (Inside Macintosh: More Macintosh
@@ -1336,6 +1460,26 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 	return allRes[index-1]->getHandle();
 }
 
+// The 'FOND' resource that follows the given one in the order GetIndResource counts them in (the resource chain, topmost file
+// first), NULL after the last one. resNotFound for a handle that is not a 'FOND' resource.
+Handle GetNextFOND(Handle fondHandle)
+{
+	ensureAppResourceFile();
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	Resources::ResourceData* given = findResourceDataByHandle(fondHandle);
+
+	if (!given || given->type != 'FOND')
+	{
+		g_lastError = resNotFound;
+		return nullptr;
+	}
+
+	auto& all = resourcesOfType('FOND');
+	auto it = std::find(all.begin(), all.end(), given);
+	g_lastError = noErr;
+	return it == all.end() || ++it == all.end() ? nullptr : (*it)->getHandle();
+}
+
 Handle Get1IndResource(ResType type, ResourceIndex index)
 {
 	ensureAppResourceFile();
@@ -1493,7 +1637,11 @@ void ChangedResource(Handle res)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->dataChanged();
+	g_lastError = noErr;
 }
 
 void SetResourceSize(Handle res, long size)
@@ -1565,7 +1713,11 @@ void DetachResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(false);
+	g_lastError = noErr;
 }
 
 void RemoveResource(Handle res)
@@ -1584,7 +1736,8 @@ void RemoveResource(Handle res)
 		return;
 	}
 
-	g_currentResources->remove(res);
+	// A handle that is not a resource of the current file is left alone (Resource Manager Reference: rmvResFailed)
+	g_lastError = g_currentResources->remove(res) ? noErr : rmvResFailed;
 }
 
 void ReleaseResource(Handle res)
@@ -1593,7 +1746,11 @@ void ReleaseResource(Handle res)
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
+	if (!data)
+		return; // g_lastError is resNotFound
+
 	data->releaseHandle(true);
+	g_lastError = noErr;
 }
 
 void SetResLoad(Boolean load)

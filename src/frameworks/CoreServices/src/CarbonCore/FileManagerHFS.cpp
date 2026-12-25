@@ -42,6 +42,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <mutex>
 #include <set>
 #include <string.h>
+#include <strings.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -133,9 +134,15 @@ static std::string pascalToString(ConstStr255Param name)
 // The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
 // "a:b" (the colon separates the names of an HFS path, so a name cannot have one, and the slash cannot be in a BSD name). A
 // name that a call is given has the slash made a colon; a name that is given back has the colon made a slash.
-static std::string bsdNameOfHFSName(std::string name)
+std::string bsdNameOfHFSName(std::string name)
 {
 	std::replace(name.begin(), name.end(), '/', ':');
+	return name;
+}
+
+std::string hfsNameOfBSDName(std::string name)
+{
+	std::replace(name.begin(), name.end(), ':', '/');
 	return name;
 }
 
@@ -261,6 +268,19 @@ OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 // forks (an FSRef names a file that is there).
 static const uint32_t kADMagic = 0x00051607;
 
+// Whether a file starts with the AppleDouble magic number (RFC 1740)
+bool fsIsAppleDouble(const std::string& path)
+{
+	const int in = ::open(path.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	unsigned char magic[4];
+	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
+		&& magic[2] == 0x16 && magic[3] == 0x07;
+	::close(in);
+	return appleDouble;
+}
+
 bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 {
 	struct stat st;
@@ -270,13 +290,7 @@ bool fsSidecarOnly(const std::string& path, std::string* sidecarOut)
 	if (slash == std::string::npos || slash + 1 >= path.size() || path.compare(slash + 1, 2, "._") == 0)
 		return false;
 	const std::string sidecar = path.substr(0, slash + 1) + "._" + path.substr(slash + 1);
-	const int in = ::open(sidecar.c_str(), O_RDONLY);
-	if (in < 0)
-		return false;
-	unsigned char magic[4];
-	const bool appleDouble = ::read(in, magic, sizeof(magic)) == (ssize_t) sizeof(magic) && magic[0] == 0x00 && magic[1] == 0x05
-		&& magic[2] == 0x16 && magic[3] == 0x07;
-	::close(in);
+	const bool appleDouble = fsIsAppleDouble(sidecar);
 	if (appleDouble && sidecarOut)
 		*sidecarOut = sidecar;
 	return appleDouble;
@@ -383,6 +397,55 @@ static bool startsAtVolumeRoot(SInt16 vRefNum, const std::string& base, const st
 	return !fsStatOrSidecar(normalizePath(base + "/" + name), &st) && fsStatOrSidecar(normalizePath(vol.mountPoint + "/" + name), &st);
 }
 
+static bool sameNameIgnoringCase(const char* a, const char* b)
+{
+	bool ascii = true;
+	for (const char* c = a; *c && ascii; c++)
+		ascii = (unsigned char) *c < 0x80;
+	for (const char* c = b; *c && ascii; c++)
+		ascii = (unsigned char) *c < 0x80;
+	if (ascii)
+		return strcasecmp(a, b) == 0;
+	CFStringRef x = CFStringCreateWithCString(kCFAllocatorDefault, a, kCFStringEncodingUTF8);
+	CFStringRef y = CFStringCreateWithCString(kCFAllocatorDefault, b, kCFStringEncodingUTF8);
+	bool same = x && y && CFStringCompare(x, y, kCFCompareCaseInsensitive | kCFCompareNonliteral) == kCFCompareEqualTo;
+	if (x)
+		CFRelease(x);
+	if (y)
+		CFRelease(y);
+	return same;
+}
+
+// The path of the item of a directory that an HFS name names. HFS compares names without regard to case, and keeps the case a
+// name was created with (Inside Macintosh: Files, "File and Directory Names" in chapter 2): a name that is not in the directory
+// as it is given names the entry of the directory that differs from it only in case, so "data" finds the directory "Data".
+// A name that no entry has, in any case, gives the path of the name as it is given (a new item gets the case of its name).
+// Test: tests/src/file_manager_hfs.c (names in another case)
+std::string fsChildPath(const std::string& dir, const std::string& hfsName)
+{
+	const std::string bsd = bsdNameOfHFSName(hfsName);
+	const std::string exact = normalizePath(dir + "/" + bsd);
+	struct stat st;
+	if (bsd.empty() || bsd == "." || bsd == ".." || fsStatOrSidecar(exact, &st))
+		return exact;
+	DIR* d = opendir(dir.empty() ? "/" : dir.c_str());
+	if (d == nullptr)
+		return exact;
+	std::string found;
+	while (struct dirent* e = readdir(d))
+	{
+		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+			continue;
+		if (sameNameIgnoringCase(e->d_name, bsd.c_str()))
+		{
+			found = e->d_name;
+			break;
+		}
+	}
+	closedir(d);
+	return found.empty() ? exact : normalizePath(dir + "/" + found);
+}
+
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
@@ -422,7 +485,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = normalizePath(base + "/" + bsdNameOfHFSName(n));
+		out = fsChildPath(base, n);
 		return noErr;
 	}
 
@@ -471,7 +534,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			}
 		}
 		else
-			current = normalizePath(current + "/" + bsdNameOfHFSName(component));
+			current = fsChildPath(current, component);
 		if (next == std::string::npos)
 			break;
 		pos = next;
@@ -734,6 +797,31 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 		names.push_back(e->d_name);
 	}
 	closedir(d);
+	// The AppleDouble sidecar "._name" of a file holds the resource fork and the Finder information of that file (RFC 1740),
+	// which the classic calls show as parts of the file itself, so the sidecar is no item of the directory: the sidecar of an
+	// existing item is left out, and one that is all there is of its file (fsSidecarOnly) is listed under the name of that
+	// file. A file whose name starts with "._" and that is no AppleDouble file is an ordinary item.
+	std::set<std::string> present(names.begin(), names.end());
+	std::vector<std::string> items;
+	for (const std::string& name : names)
+	{
+		if (name.size() > 2 && name.compare(0, 2, "._") == 0)
+		{
+			const std::string base = name.substr(2);
+			if (present.count(base))
+			{
+				if (fsIsAppleDouble(dir + "/" + name))
+					continue;
+			}
+			else if (fsSidecarOnly(dir + "/" + base, nullptr))
+			{
+				items.push_back(base);
+				continue;
+			}
+		}
+		items.push_back(name);
+	}
+	names.swap(items);
 	// QUIRK: the items of a directory are indexed in the order of their node IDs (inode numbers), not by
 	// name. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, one directory of
 	// two items on APFS), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
@@ -742,7 +830,7 @@ static std::vector<std::string> directoryEntries(const std::string& dir)
 	for (const std::string& name : names)
 	{
 		struct stat st;
-		byNode.push_back({::lstat((dir + "/" + name).c_str(), &st) == 0 ? st.st_ino : 0, name});
+		byNode.push_back({fsStatOrSidecar(dir + "/" + name, &st) ? st.st_ino : 0, name});
 	}
 	std::sort(byNode.begin(), byNode.end());
 	names.clear();
@@ -1272,7 +1360,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 			{
 				struct stat st;
 				std::string candidate = normalizePath(dir + "/" + name);
-				if (::lstat(candidate.c_str(), &st) != 0 || S_ISDIR(st.st_mode))
+				if (!fsStatOrSidecar(candidate, &st) || S_ISDIR(st.st_mode))
 					continue;
 				if (++seen == p->ioFDirIndex)
 				{
@@ -1289,7 +1377,7 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 		return p->ioResult = err;
 
 	struct stat st;
-	if (::stat(path.c_str(), &st) != 0)
+	if (::stat(path.c_str(), &st) != 0 && !fsStatOrSidecar(path, &st))
 		return p->ioResult = osErrFromErrno(errno);
 	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
 	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for
@@ -2245,6 +2333,17 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock-
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+// The calls that change a database (and PBDTCloseDown) find none open either; PBDTDelete names a volume, which has no
+// database to remove (extFSErr, as PBDTGetPath answers).
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTAddIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTCloseDown(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTDeleteSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
+OSErr PBDTFlushSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTResetSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 
 // ---- File ID references ------------------------------------------------------------------------------
 // A file's ID is its inode number; the references are kept for the files that were asked about.
@@ -2351,8 +2450,11 @@ OSErr FSCreateDirectoryUnicode(const FSRef* parentRef, UniCharCount nameLength, 
 	std::string parent, leaf;
 	if (!refPath(parentRef, parent))
 		return nsvErr;
-	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+	// QUIRK: an HFS name: a slash is a colon in the BSD name, a colon is bdNamErr. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 (tier 2). Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find(':') != std::string::npos)
 		return bdNamErr;
+	leaf = bsdNameOfHFSName(leaf);
 	std::string path = normalizePath(parent + "/" + leaf);
 	mode_t mode = 0777;
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
@@ -2405,8 +2507,11 @@ OSErr FSRenameUnicode(const FSRef* ref, UniCharCount nameLength, const UniChar* 
 	std::string path, leaf;
 	if (!refPath(ref, path))
 		return fnfErr;
-	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find('/') != std::string::npos)
+	// QUIRK: an HFS name: a slash is a colon in the BSD name, a colon is bdNamErr. Not documented. Evidence: black-box
+	// observation on macOS 10.14.4 (tier 2). Test: tests/src/file_manager_unicode.c (test_quirk_names_swap_slash_and_colon)
+	if (!nameToUTF8(nameLength, name, leaf) || leaf.empty() || leaf.find(':') != std::string::npos)
 		return bdNamErr;
+	leaf = bsdNameOfHFSName(leaf);
 	size_t slash = path.find_last_of('/');
 	std::string target = (slash == 0 ? std::string() : path.substr(0, slash)) + "/" + leaf;
 	struct stat st;
@@ -2809,15 +2914,24 @@ static uint8_t* g_vcbQueue;
 static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
 static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
 
+// The blocks are made in the heap of the records (MacRecordHeap.h), where a program that addresses 24 bits reaches them. Blocks made
+// before the program's heap was installed (the launcher asks for the tables while it sets itself up) are made again there; the old ones
+// are left as they are, since low memory that was given them earlier may still point to them.
 static void ensureFCBStructures()
 {
-	if (g_fcbTable)
+	if (g_fcbTable && _RecordPtrInCurrentHeap(g_fcbTable) && _RecordPtrInCurrentHeap(g_vcb) && _RecordPtrInCurrentHeap(g_vcbQueue))
 		return;
 	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
 	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
 	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
 	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+	{
+		_RecordDisposePtr(g_fcbTable);
+		_RecordDisposePtr(g_vcb);
+		_RecordDisposePtr(g_vcbQueue);
+		g_fcbTable = g_vcb = g_vcbQueue = nullptr;
 		return;
+	}
 	memset(g_fcbTable, 0, kFCBTableSize);
 	putBE16(g_fcbTable, kFCBTableSize);
 	// the volume: HFS, named, the startup volume
@@ -2916,6 +3030,9 @@ extern "C" void* _FSGetDrvQHdr(void)
 {
 	std::lock_guard<std::mutex> lock(g_fcbLock);
 
+	// (made again in the program's heap of records once one is installed, as the file control blocks are, the old block left as it is)
+	if (g_drvQueue && !_RecordPtrInCurrentHeap(g_drvQueue))
+		g_drvQueue = nullptr;
 	if (!g_drvQueue)
 		g_drvQueue = (uint8_t*) _RecordNewPtr(10 + kDrvQMaxDrives * kDrvQSlotSize);
 	if (!g_drvQueue)

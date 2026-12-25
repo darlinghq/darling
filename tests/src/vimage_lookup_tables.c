@@ -1,8 +1,9 @@
 // CFLAGS: -framework Accelerate
 // Copyright (C) 2026 Darling developers
 //
-// vImage's lookup tables, flood fills and 1, 2 and 4 bit planar conversions. The pinned hashes are those of guest probe
-// G-XM69: what Apple's library (arm64) gives for the inputs this file rebuilds.
+// vImage's lookup tables, flood fills and 1, 2 and 4 bit planar conversions. The QUIRK comments in the sources say
+// which case pins what. The pinned hashes are those of Apple's
+// library for the inputs this file rebuilds: guest probe G-XM69 (arm64), and macOS 26.7.3 x86_64 where the two differ.
 // Marker: vimage_lookup_tables_5b1d.
 #include <Accelerate/Accelerate.h>
 #include <math.h>
@@ -119,7 +120,12 @@ static const struct {
     { "PlanarFtoPlanar8", PlanarFtoPlanar8, PF, 128, 16, 128, false, 0x14339392b5d70b5c },
     { "8to64U", lut64, P8, 64, 16, 512, false, 0x0932c335c21d2b43 },
     { "Planar16", Planar16, P16, 512, 128, 1024, false, 0xf6f56ab15aef553a },
+    // NaN pixels read differently on the two architectures
+#ifdef __aarch64__
     { "InterpolatedF", InterpolatedF, PF, 128, 16, 512, true, 0xf5b29329a1fddea8 },
+#else
+    { "InterpolatedF", InterpolatedF, PF, 128, 16, 512, true, 0x04efd684f80eded1 },
+#endif
     { "Planar1toPlanar8", unpack1, P1, 512, 4, 512, false, 0xf36a398b6d2e0283 },
     { "Planar2toPlanar8", unpack2, P2, 256, 4, 256, false, 0x2015ce6f3de7e683 },
     { "Planar8toPlanar1", pack1, P8, 64, 16, 8, false, 0x65dff878493db383 },
@@ -180,8 +186,8 @@ static void testData(void) {
 
 // ---- flood fill: the probe's checkerboard and spiral, 67 x 45
 static vImage_Error flood(int kind, const vImage_Buffer *b, vImagePixelCount x, vImagePixelCount y, int conn, vImage_Flags f) {
-    static const Pixel_8888 argb = { 9, 8, 7, 6 };
-    static const Pixel_ARGB_16U argb16 = { 9, 8, 7, 6 };
+    static Pixel_8888 argb = { 9, 8, 7, 6 };
+    static Pixel_ARGB_16U argb16 = { 9, 8, 7, 6 };
     switch (kind) {
     case 0: return vImageFloodFill_Planar8(b, NULL, x, y, 200, conn, f);
     case 1: return vImageFloodFill_Planar16U(b, NULL, x, y, 200, conn, f);
@@ -297,8 +303,24 @@ static void testConstants(void) {
     }
 }
 
-// In place, a row is read in blocks before they are written: of 8, 4 and 1 pixels by the lookup, of 64 by the 2 bit
-// unpacking. `wanted` does the same on a copy.
+// 1 bit ordered dithers of a flat 100: a bit is set where the pixel's noise is at least 78 of 128, which by the 8x8
+// Bayer matrix is rank 39 up for uniform noise and rank 51 up for Gaussian noise (our pattern, not Apple's).
+static void testOrdered(void) {
+    static const uint8_t wanted[2][8] = { { 0x00, 0x22, 0x00, 0xaa, 0x00, 0xa2, 0x00, 0xaa },
+                                          { 0x11, 0xaa, 0x44, 0xaa, 0x11, 0xaa, 0x54, 0xaa } };
+    for (int shape = 0; shape < 2; shape++) {
+        uint8_t in[64], out[8];
+        memset(in, 100, sizeof(in));
+        const vImage_Buffer src = { in, 8, 8, 8 }, dest = { out, 8, 8, 1 };
+        const int dither = kvImageConvert_DitherOrderedReproducible | (shape ? kvImageConvert_OrderedUniformBlue : 0);
+        const vImage_Error err = vImageConvert_Planar8toPlanar1(&src, &dest, NULL, dither, 0);
+        CHECK(err == kvImageNoError && !memcmp(out, wanted[shape], 8), "ordered shape %d: %ld", shape, (long)err);
+    }
+}
+
+// In place, which the headers rule out for these, a row is read in blocks before they are written: of 8, 4 and 1
+// pixels by the lookups, of 64 by the 2 bit unpacking. `wanted` does the same on a copy. x86_64 macOS differs for the
+// 16 bit lookup, so that case is arm64 only.
 static void testInPlace(void) {
     enum { ROW = 640, W = 33, WIDE = 130 };
     static uint8_t got[2 * ROW], wanted[2 * ROW];
@@ -310,6 +332,10 @@ static void testInPlace(void) {
     static const struct { int which; size_t width; } CASES[] = { { 0, W }, { 0, 7 }, { 1, W }, { 1, 7 }, { 2, WIDE } };
     for (size_t c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++) {
         const int which = CASES[c].which;
+#ifndef __aarch64__
+        if (which == 0)
+            continue;
+#endif
         const size_t width = CASES[c].width, size = which == 0 ? 2 : which == 1 ? 4 : 1;
         for (size_t i = 0; i < sizeof(got); i++)
             got[i] = wanted[i] = 7 * i + i / 11;
@@ -347,26 +373,87 @@ static void testInterpolation(void) {
     memcpy(&bits, out, 4);
     CHECK(bits == 0x474a45c9, "fused position: %08x", bits);
 
-    // NaN passes in a group of four pixels and reads as the maximum after it
+    // NaN reads as the maximum on x86_64; arm64 passes it on in a group of four pixels
     static const Pixel_F table[3] = { 1, 2, 5 };
     for (int i = 0; i < 5; i++)
         in[i] = NAN;
     src.width = dest.width = 5;
     CHECK(vImageInterpolatedLookupTable_PlanarF(&src, &dest, table, 3, 1.0f, 0.0f, 0) == 0, "interpolate NaN");
+#ifdef __aarch64__
     CHECK(isnan(out[0]) && isnan(out[3]) && out[4] == 5.0f, "NaN: %g %g %g", out[0], out[3], out[4]);
+#else
+    CHECK(out[0] == 5.0f && out[3] == 5.0f && out[4] == 5.0f, "NaN: %g %g %g", out[0], out[3], out[4]);
+#endif
 
     uint64_t wide[10];
     const vImage_Buffer ten = { in, 1, 10, 16 }, nine = { wide, 1, 9, sizeof(wide) };
     CHECK(vImageLookupTable_8to64U(&ten, &nine, wide, 0) == kvImageRoiLargerThanInputBuffer, "8to64U sizes");
 }
 
+// Which dither values are accepted, and when an unknown one is an error
+static void testDitherArguments(void) {
+    uint8_t in[4] = { 190, 191, 193, 196 }, out[2] = { 0 }, negative[2] = { 0 };
+    const vImage_Buffer src = { in, 1, 4, 4 }, dest = { out, 1, 4, 2 }, other = { negative, 1, 4, 2 };
+    const vImage_Buffer empty = { in, 1, 0, 4 };
+    CHECK(vImageConvert_Planar8toPlanar2(&src, &dest, NULL, 5, kvImageGetTempBufferSize) == kvImageInvalidParameter,
+          "temp size of an unknown dither");
+    CHECK(vImageConvert_Planar8toPlanar2(&empty, &empty, NULL, 5, 0) == kvImageNoError, "empty image");
+    CHECK(vImageConvert_Planar8toPlanar2(&src, &dest, NULL, kvImageConvert_DitherFloydSteinberg, 0) == 0, "diffuse");
+    CHECK(vImageConvert_Planar8toPlanar2(&src, &other, NULL, (int)0x80000003, 0) == 0 && !memcmp(out, negative, 2),
+          "only the low bits name the method");
+}
+
+// Floyd-Steinberg at the end of a row, macOS's values: the last pixel but one passes nothing down and to the right
+static void testErrorEdges(void) {
+    static const struct {
+        int bits;
+        uint8_t value;  // every source pixel, or 0 for the four values below
+        vImagePixelCount width, height;
+        uint8_t wanted[12];
+    } CASES[] = {
+        { 2, 0, 2, 2, { 2, 2, 2, 2 } },
+        { 2, 220, 4, 3, { 3, 2, 3, 2, 3, 2, 3, 3, 3, 2, 3, 2 } },
+        { 4, 92, 4, 2, { 5, 6, 5, 6, 5, 6, 5, 5 } },
+    };
+    static const uint8_t mixed[4] = { 190, 191, 193, 196 };
+    for (size_t c = 0; c < sizeof(CASES) / sizeof(CASES[0]); c++) {
+        const int bits = CASES[c].bits;
+        const vImagePixelCount w = CASES[c].width, h = CASES[c].height;
+        uint8_t in[16], out[16] = { 0 };
+        for (vImagePixelCount i = 0; i < w * h; i++)
+            in[i] = CASES[c].value ? CASES[c].value : mixed[i];
+        const vImage_Buffer src = { in, h, w, w }, dest = { out, h, w, 4 };
+        const vImage_Error err = bits == 2
+            ? vImageConvert_Planar8toPlanar2(&src, &dest, NULL, kvImageConvert_DitherFloydSteinberg, 0)
+            : vImageConvert_Planar8toPlanar4(&src, &dest, NULL, kvImageConvert_DitherFloydSteinberg, 0);
+        CHECK(err == kvImageNoError, "row end %zu: %ld", c, (long)err);
+        for (vImagePixelCount i = 0; i < w * h; i++) {
+            const int got = out[i / w * 4 + i % w * bits / 8] >> (8 - bits - i % w * bits % 8) & ((1 << bits) - 1);
+            CHECK(got == CASES[c].wanted[i], "row end %zu pixel %zu: %d", c, (size_t)i, got);
+        }
+    }
+}
+
+// A whole component is filled, as the header says. macOS leaves the pixel below the seed's left neighbour unfilled, so
+// this check fails there.
+static void testComponent(void) {
+    uint8_t image[2][3] = { { 0, 0, 0 }, { 0, 1, 1 } };
+    const vImage_Buffer b = { image, 2, 3, 3 };
+    CHECK(vImageFloodFill_Planar8(&b, NULL, 1, 0, 7, 4, 0) == 0 && image[1][0] == 7 && image[1][1] == 1,
+          "component: %d %d", image[1][0], image[1][1]);
+}
+
 int main(void) {
     tables();
     testData();
     testFlood();
+    testComponent();
     testArguments();
+    testDitherArguments();
+    testErrorEdges();
     testRawRow();
     testConstants();
+    testOrdered();
     testInPlace();
     testInterpolation();
     printf("vimage_lookup_tables: %d failures\n", failures);

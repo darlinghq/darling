@@ -91,6 +91,11 @@ void _HIControlSetTextOwner(ControlRef control, const HIControlTextOwner* owner,
 ControlRef _HIWindowGetRootControl(WindowRef window);
 void _HIWindowSetRootControl(WindowRef window, ControlRef root);
 
+#ifndef __LP64__
+// Makes a control of the Data Browser's class in the window (DataBrowser.c installs its handlers on it)
+OSStatus _HIControlsCreateDataBrowser(WindowRef window, const Rect* boundsRect, ControlRef* outControl);
+#endif
+
 // Makes a menu from the description of a nib menu (IBCarbonRuntime.c)
 OSStatus _HICreateMenuFromNibDescription(CFDictionaryRef description, MenuRef* outMenu);
 // Makes the controls of the nib description of a root control in the window (Controls.c)

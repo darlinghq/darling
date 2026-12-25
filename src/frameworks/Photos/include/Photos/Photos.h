@@ -28,8 +28,6 @@
 #import <Photos/ICDeviceDelegate.h>
 #import <Photos/NSCacheDelegate.h>
 #import <Photos/NSFilePresenter.h>
-#import <Photos/NSItemProviderReading.h>
-#import <Photos/NSItemProviderWriting.h>
 #import <Photos/NSPredicateVisitor.h>
 #import <Photos/NSProgressReporting.h>
 #import <Photos/PHAdjustmentDataRequestDelegate.h>

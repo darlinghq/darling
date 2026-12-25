@@ -23,9 +23,53 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <type_traits>
 #include <limits>
 
+static std::atomic<uint32_t> g_streamSerial{0};
+
 AudioHardwareStreamPA::AudioHardwareStreamPA(AudioHardwareImplPA* hw, AudioDeviceIOProc callback, void* clientData)
-: AudioHardwareStream(hw, false), m_callback(callback), m_clientData(clientData)
+: AudioHardwareStream(hw, false), m_callback(callback), m_clientData(clientData), m_serial(++g_streamSerial)
 {
+}
+
+void AudioHardwareStreamPA::stateCB(pa_stream* stream, void* priv)
+{
+	AudioHardwareStreamPA* self = static_cast<AudioHardwareStreamPA*>(priv);
+	const pa_stream_state_t state = pa_stream_get_state(stream);
+
+	if (state == PA_STREAM_READY)
+	{
+		self->m_startState->ready = true;
+		PASemaphoreSignal(&self->m_startState->answered);
+	}
+	else if (state == PA_STREAM_FAILED || state == PA_STREAM_TERMINATED)
+	{
+		std::cerr << "PulseAudio stream ended: " << pa_strerror(pa_context_errno(pa_stream_get_context(stream))) << std::endl;
+		const bool wasReady = self->m_startState->ready;
+		PASemaphoreSignal(&self->m_startState->answered);
+		// A stream that was refused while AudioDeviceStart() waits is reported by its result.
+		if (self->m_running && (wasReady || !self->m_waited))
+		{
+			AudioHardwareImplPA* hw = static_cast<AudioHardwareImplPA*>(self->m_hw);
+			const uint32_t serial = self->m_serial;
+			// Not from the callback: the stream is torn down.
+			if (auto loop = hw->paLoop())
+				loop->async([hw, serial]{ hw->streamFailed(serial); });
+		}
+	}
+}
+
+// Another application or the server itself (a device that went away, a virtual sink that takes
+// all streams) may move a stream. It goes on playing there, with the buffering asked for again.
+void AudioHardwareStreamPA::movedCB(pa_stream* stream, void* priv)
+{
+	AudioHardwareStreamPA* self = static_cast<AudioHardwareStreamPA*>(priv);
+	if (pa_operation* op = pa_stream_set_buffer_attr(stream, &self->m_bufferAttr, nullptr, nullptr))
+		pa_operation_unref(op);
+}
+
+void AudioHardwareStreamPA::underflowCB(pa_stream*, void* priv)
+{
+	AudioHardwareStreamPA* self = static_cast<AudioHardwareStreamPA*>(priv);
+	static_cast<AudioHardwareImplPA*>(self->m_hw)->streamOverloaded();
 }
 
 void AudioHardwareStreamPA::initialize()
@@ -50,15 +94,10 @@ void AudioHardwareStreamPA::initialize()
 		if (!m_stream)
 			return;
 
-		//pa_stream_set_state_callback(m_stream, [](pa_stream *s, void *userdata) {
-			//std::cout << "Stream state: " << pa_stream_get_state(s) << std::endl;
-			/*if (pa_stream_get_state(s) == 2)
-				pa_stream_trigger(s, [](pa_stream *s, int success, void *userdata){}, nullptr);*/
-		//}, this);
-		
-		//pa_stream_set_underflow_callback(m_stream, [](pa_stream *s, void *userdata) {
-		//	std::cerr << "Underflow!\n";
-		//}, nullptr);
+		pa_stream_set_state_callback(m_stream, stateCB, this);
+		pa_stream_set_moved_callback(m_stream, movedCB, this);
+		pa_stream_set_underflow_callback(m_stream, underflowCB, this);
+		pa_stream_set_overflow_callback(m_stream, underflowCB, this);
 
 		start();
 	});
@@ -110,6 +149,11 @@ void AudioHardwareStreamPA::stop()
 			pa_stream_set_write_callback(m_stream, nullptr, nullptr);
 			pa_stream_set_read_callback(m_stream, nullptr, nullptr);
 			pa_stream_set_state_callback(m_stream, nullptr, nullptr);
+			pa_stream_set_moved_callback(m_stream, nullptr, nullptr);
+			pa_stream_set_underflow_callback(m_stream, nullptr, nullptr);
+			pa_stream_set_overflow_callback(m_stream, nullptr, nullptr);
+			// Whoever waits for the stream to start need not any more.
+			PASemaphoreSignal(&m_startState->answered);
 
 			if (pa_stream_get_state(m_stream) == PA_STREAM_CREATING)
 			{
@@ -118,7 +162,7 @@ void AudioHardwareStreamPA::stop()
 				pa_stream_ref(m_stream);
 				pa_stream_set_state_callback(m_stream, disconnectWhenReadyCB, nullptr);
 			}
-			else
+			else if (pa_stream_get_state(m_stream) == PA_STREAM_READY)
 				pa_stream_disconnect(m_stream);
 		}
 	});

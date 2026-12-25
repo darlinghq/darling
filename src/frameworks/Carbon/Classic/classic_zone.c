@@ -195,6 +195,8 @@ static size_t next_purgeable(const struct classic_zone *z)
 
 static void purge_block(struct classic_zone *z, size_t i)
 {
+	if (z->purge_warn)
+		z->purge_warn(z->purge_ctx, z->blocks[i].master, z->blocks[i].addr, z->blocks[i].req);
 	set_data(z, z->blocks[i].master, 0);
 	free_block(z, i);
 }
@@ -419,6 +421,88 @@ uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear
 	return master;
 }
 
+/* the highest free block that holds need bytes gives its top need bytes to a block of that kind; NO_BLOCK if none */
+static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uint8_t kind, uint32_t master)
+{
+	size_t i = z->count;
+
+	while (i-- > 0) {
+		struct classic_zone_block *b = &z->blocks[i];
+
+		if (b->kind != K_FREE || b->size < need)
+			continue;
+		if (b->size - need >= MIN_BLOCK) {
+			struct classic_zone_block top = { .addr = b->addr + b->size - need, .size = need, .kind = kind, .req = req, .master = master };
+
+			if (!insert_at(z, i + 1, top))
+				return NO_BLOCK;
+			z->blocks[i].size -= need;
+			return i + 1;
+		}
+		b->kind = kind;
+		b->req = req;
+		b->master = master;
+		return i;
+	}
+	return NO_BLOCK;
+}
+
+/* alloc, with the block at the top of the highest free block that holds it */
+static uint32_t alloc_high(struct classic_zone *z, uint32_t size, uint8_t kind, uint32_t master)
+{
+	uint32_t need = round_up(size);
+	size_t i;
+
+	if ((i = take_high(z, need, size, kind, master)) == NO_BLOCK
+		&& (!make_room(z, need) || (i = take_high(z, need, size, kind, master)) == NO_BLOCK)) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	return z->blocks[i].addr;
+}
+
+uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
+{
+	uint32_t master, at, saved_pin = z->pin;
+
+	z->err = 0;
+	if (size < 0) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	master = alloc_master(z);
+	if (!master) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	z->pin = master;
+	at = alloc_high(z, (uint32_t)size, K_HANDLE, master);
+	z->pin = saved_pin;
+	if (!at) {
+		slot_of(z, master)->used = 0;
+		return 0;
+	}
+	set_data(z, master, at);
+	memset(host(z, at), 0, round_up((uint32_t)size));
+	slot_of(z, master)->pinned = 1;
+	return master;
+}
+
+uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
+{
+	uint32_t at;
+
+	z->err = 0;
+	if (size < 0) {
+		z->err = CLASSIC_ERR_MEMFULL;
+		return 0;
+	}
+	at = alloc_high(z, (uint32_t)size, K_PTR, 0);
+	if (at)
+		memset(host(z, at), 0, round_up((uint32_t)size));
+	return at;
+}
+
 void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 {
 	size_t i = p ? find(z, p) : NO_BLOCK;
@@ -592,6 +676,82 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
 	return resize_in_place(z, find(z, start), req);
 }
 
+/* MoveHHi: the relocatable block of h goes up as far as it can, to the top of the zone or to just under the first nonrelocatable or
+   locked block above it, and the unlocked relocatable blocks it passes slide down into the room it leaves, in their order (Inside
+   Macintosh: Memory, "Introduction to Memory Management", heap fragmentation, and MoveHHi). Nothing is purged. */
+void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
+{
+	struct classic_zone_master *s;
+	struct classic_zone_block self, *list;
+	size_t i, k, j, n = 0;
+	uint32_t top, cursor;
+	uint8_t *saved;
+
+	z->err = 0;
+	s = used_slot(z, h);
+	if (!s)
+		return;
+	if (s->data == 0) {
+		z->err = CLASSIC_ERR_NILHANDLE;
+		return;
+	}
+	if (s->flags & CLASSIC_FLAG_LOCKED) {
+		z->err = CLASSIC_ERR_MEMLOCKED;
+		return;
+	}
+	if ((i = find(z, s->data)) == NO_BLOCK || z->blocks[i].kind != K_HANDLE || s->pinned || z->blocks[i].master == z->pin)
+		return;
+	for (k = i + 1; k < z->count && (z->blocks[k].kind == K_FREE || movable(z, &z->blocks[k])); k++)
+		;
+	top = z->blocks[k - 1].addr + z->blocks[k - 1].size;
+	self = z->blocks[i];
+	if (self.addr + self.size == top)
+		return;  /* already as high as it can go */
+	saved = malloc(self.size);
+	list = malloc((k - i + 1) * sizeof *list);
+	if (!saved || !list) {
+		free(saved);
+		free(list);
+		return;
+	}
+	memcpy(saved, host(z, self.addr), self.size);
+	cursor = self.addr;
+	for (j = i + 1; j < k; j++) {
+		struct classic_zone_block b = z->blocks[j];
+
+		if (b.kind == K_FREE)
+			continue;
+		memmove(host(z, cursor), host(z, b.addr), b.size);
+		b.addr = cursor;
+		set_data(z, b.master, cursor);
+		list[n++] = b;
+		cursor += b.size;
+	}
+	if (top - self.size > cursor)
+		list[n++] = (struct classic_zone_block){ .addr = cursor, .size = top - self.size - cursor, .kind = K_FREE };
+	self.addr = top - self.size;
+	memcpy(host(z, self.addr), saved, self.size);
+	set_data(z, self.master, self.addr);
+	list[n++] = self;
+	free(saved);
+	/* the entries i..k-1 of the table become the n blocks of the list: the moved blocks, at most one free block, the block itself */
+	while (k - i < n) {
+		if (!insert_at(z, i, list[0])) {
+			free(list);
+			return;
+		}
+		k++;
+	}
+	while (k - i > n) {
+		erase_at(z, i);
+		k--;
+	}
+	memcpy(z->blocks + i, list, n * sizeof *list);
+	free(list);
+	if (i > 0)
+		coalesce(z, i);
+}
+
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 {
 	size_t i = find(z, p);
@@ -663,7 +823,8 @@ void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t si
 		return;
 	}
 	z->pin = h;
-	at = alloc(z, (uint32_t)size, K_HANDLE, h);
+	/* a pinned block (one of Darling's records, classic_zone_new_pinned_handle) moves to the top of the free space, like a new one */
+	at = s->pinned ? alloc_high(z, (uint32_t)size, K_HANDLE, h) : alloc(z, (uint32_t)size, K_HANDLE, h);
 	z->pin = saved_pin;
 	if (!at)
 		return;  /* memFullErr, the handle as it was */
@@ -835,25 +996,33 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 
 /* ---- the master pointers in guest memory ---- */
 
+/* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
 void classic_zone_absorb(struct classic_zone *z)
 {
+	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
 	unsigned j;
 
+	/* master pointers that are not published carry no flag bytes to read: absorbing them again would clear every block's flags */
+	if (!z->published)
+		return;
 	z->published = 0;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			struct classic_zone_master *m = &z->chunks[i].m[j];
-			uint8_t *p = host(z, z->chunks[i].addr + 4u * j);
+	for (i = 0; i < z->nchunks; i++) {
+		struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
+
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
 			uint32_t v;
 
 			if (!m->used)
 				continue;
 			v = classic_get32(p);
-			if (z->env->addr_mask != 0 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
+			if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
 				m->flags = (uint8_t)(v >> 24);
-			classic_put32(p, m->data);
+			if (v != m->data)
+				classic_put32(p, m->data);
 		}
+	}
 }
 
 void classic_zone_publish(struct classic_zone *z)
@@ -862,11 +1031,16 @@ void classic_zone_publish(struct classic_zone *z)
 	unsigned j;
 
 	z->published = 1;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			const struct classic_zone_master *m = &z->chunks[i].m[j];
+	/* with 32-bit addressing a published master pointer is the plain address, which guest memory already holds: absorb wrote it, and
+	   every change since was written through at once (set_data, alloc_master) */
+	if (z->env->addr_mask == 0)
+		return;
+	for (i = 0; i < z->nchunks; i++) {
+		const struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
 
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4)
 			if (m->used)
-				classic_put32(host(z, z->chunks[i].addr + 4u * j), m->data ? (z->env->addr_mask != 0 ? (uint32_t)m->flags << 24 : 0) | m->data : 0);
-		}
+				classic_put32(p, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+	}
 }

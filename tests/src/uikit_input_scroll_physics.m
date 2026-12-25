@@ -1,0 +1,81 @@
+// Copyright (C) 2026 Lubos Dolezel
+//
+// Deceleration and bouncing after a touchpad scroll, animated offset changes and safe area content insets, run
+// by tests/uikit_input.sh. The expected behaviour was observed in a Mac Catalyst app on macOS 26.7.3. The finger
+// scrolls need Wayland: X11 input made with xdotool has no scroll gestures.
+#import "uikit_input_common.h"
+
+@interface Scrolls : NSObject <UIScrollViewDelegate> {
+@public
+	NSMutableString *trace;
+	int moves;
+	CGFloat lowest, target, velocity;
+	BOOL draggingWhileDecelerating;
+}
+@end
+@implementation Scrolls
+- (void)scrollViewDidScroll:(UIScrollView *)view
+{
+	moves++;
+	lowest = MIN(lowest, view.contentOffset.y);
+	if (view.decelerating && view.dragging)
+		draggingWhileDecelerating = YES;
+}
+- (void)scrollViewWillBeginDragging:(UIScrollView *)view { [trace appendString:@"begin "]; }
+- (void)scrollViewWillEndDragging:(UIScrollView *)view withVelocity:(CGPoint)v targetContentOffset:(inout CGPoint *)offset
+{
+	velocity = v.y;
+	target = offset->y;
+}
+- (void)scrollViewDidEndDragging:(UIScrollView *)view willDecelerate:(BOOL)decelerate { [trace appendFormat:@"end%d ", decelerate]; }
+- (void)scrollViewWillBeginDecelerating:(UIScrollView *)view { [trace appendString:@"decelerate "]; }
+- (void)scrollViewDidEndDecelerating:(UIScrollView *)view { [trace appendString:@"decelerated "]; }
+- (void)scrollViewDidEndScrollingAnimation:(UIScrollView *)view { [trace appendString:@"animated "]; }
+@end
+
+static void runTest(void)
+{
+	__block UIScrollView *scroll;
+	__block Scrolls *scrolls;
+	M(scrolls = [Scrolls new];
+	  scrolls->trace = [NSMutableString string];
+	  scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(20, 40, 300, 300)];
+	  scroll.contentSize = CGSizeMake(300, 4000);
+	  scroll.delegate = scrolls;
+	  [testWindow.rootViewController.view addSubview:scroll];);
+	pause_(0.5);
+
+	/* An animated change takes some frames and then tells the delegate. */
+	M([scroll setContentOffset:CGPointMake(0, 500) animated:YES]; CHECK(scroll.contentOffset.y == 0););
+	pause_(1);
+	M(CHECK(scroll.contentOffset.y == 500); CHECK(scrolls->moves > 2););
+	EXPECT(scrolls->trace, @"animated ");
+	M(scroll.contentOffset = CGPointZero; [scrolls->trace setString:@""];);
+
+	const char *mode = getenv("KEYS_MODE");
+	if (mode != NULL && strcmp(mode, "sway") == 0) {
+		CGPoint middle = windowPoint(scroll, 100, 150);
+		/* A flick decelerates to the target that the delegate was told. */
+		drive(3.0, [NSString stringWithFormat:@"@finger %d %d 30", (int)middle.x, (int)middle.y]);
+		EXPECT(scrolls->trace, @"begin end1 decelerate decelerated ");
+		M(CHECK(scrolls->velocity > 0); /* The finger moved 60 points: what follows goes further. */
+		  CHECK(scrolls->target > 90); CHECK(scroll.contentOffset.y == scrolls->target);
+		  CHECK(scrolls->draggingWhileDecelerating); CHECK(!scroll.dragging););
+
+		/* Scrolling past the top is resisted and springs back. */
+		M(scroll.contentOffset = CGPointZero; [scrolls->trace setString:@""]; scrolls->lowest = 0;);
+		drive(3.0, [NSString stringWithFormat:@"@finger %d %d -40", (int)middle.x, (int)middle.y]);
+		EXPECT(scrolls->trace, @"begin end1 decelerate decelerated ");
+		M(CHECK(scrolls->lowest < 0 && scrolls->lowest > -40); CHECK(scroll.contentOffset.y == 0););
+	}
+
+	/* The content is inset by the safe area, and content at the top stays there. */
+	M(scroll.contentOffset = CGPointZero;
+	  scroll.frame = testWindow.rootViewController.view.bounds;
+	  testWindow.rootViewController.additionalSafeAreaInsets = UIEdgeInsetsMake(30, 0, 20, 0););
+	pause_(0.5);
+	M(CHECK(scroll.adjustedContentInset.top == 30); CHECK(scroll.adjustedContentInset.bottom == 20);
+	  CHECK(scroll.contentOffset.y == -30););
+	M(scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;);
+	M(CHECK(scroll.adjustedContentInset.top == 0); CHECK(scroll.contentOffset.y == 0););
+}

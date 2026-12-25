@@ -68,7 +68,7 @@ static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
 static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
-static int bound_depth = 1; /* the depth InitGraf gives the main screen */
+static int bound_depth = 1; /* the depth the main screen has when the application starts */
 
 void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
@@ -109,10 +109,11 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 }
 
 /* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
-   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and InitGraf
-   sets the main graphics device to that depth (a PowerPC application keeps the display's depth unless a setting gives another). On
-   the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found the screen at it; on the
-   Macs without, the screen was 1 bit. SetDepth gives the device the pixel map of that depth over the display's memory, which is
+   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and the launch
+   sets the main graphics device to that depth before the application runs (a PowerPC application keeps the display's depth unless a
+   setting gives another). On the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found
+   the screen at it, also when it looked at the device before InitGraf; on the Macs without, the screen was 1 bit. InitGraf does not
+   change the depth. SetDepth gives the device the pixel map of that depth over the display's memory, which is
    shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for that, and
    then qd.screenBits keeps its bounds only. qd.screenBits describes the main screen as QuickDraw does (GetQDGlobalsScreenBits):
    at 1 bit it is the screen's BitMap (Imaging With QuickDraw, "The BitMap Record": the pixels of the main screen on a machine without
@@ -120,13 +121,12 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
    as classic_SetDepth keeps it. The low-memory globals that describe the screen follow it: ScrnBase (the base address), ScreenRow
    (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw, "Graphics Devices": hRes and vRes of a pixel
    map). */
-static void classic_screen_setup(void)
+static void describe_screen(void)
 {
 	uint8_t bits[CFM_QD_BITMAP_SIZE];
 	uint32_t at;
 	uint8_t *p;
 
-	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
 	GetQDGlobalsScreenBits(bits);
 	if (bound_lowmem == NULL)
 		return;
@@ -137,6 +137,12 @@ static void classic_screen_setup(void)
 	LM_PUT("ScrVRes", 2, classic_put16, 72);
 	LM_PUT("ScrHRes", 2, classic_put16, 72);
 #undef LM_PUT
+}
+
+void classic_init_screen(void)
+{
+	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
+	describe_screen();
 }
 
 /* SetDepth(gd, depth, whichFlags, flags): Darling's SetDepth and then, when the device is the main one, the low-memory globals that describe the
@@ -180,7 +186,7 @@ void classic_InitGraf(void *the_port_address)
 		fputs("classic: InitGraf ran with no launch bound, or its pointer is not above the QuickDraw globals\n", stderr);
 		return;
 	}
-	classic_screen_setup();
+	describe_screen();
 	/* a guest address is a host address, below 4 GiB */
 	bound_qd = (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT);
 	cfm_qd_init(bound_qd, &src);
@@ -289,58 +295,95 @@ static void set_low_memory_pointer(const char *name, uint32_t value)
 		classic_put32(bound_lowmem + at, value);
 }
 
+/* The fields of a request that its width table depends on: family, size and face (bytes 0-4) and device, numer and denom (bytes 6-15), the
+   ones the table records. needBits (byte 5) only asks for the font's bits to be loaded and does not change the widths. */
+static int same_width_request(const uint8_t *a, const uint8_t *b)
+{
+	return memcmp(a, b, 5) == 0 && memcmp(a + 6, b + 6, FM_INPUT_SIZE - 6) == 0;
+}
+
+/* Fills the table t (WT_SIZE bytes) for the request in, measured in the port */
+static void fill_width_table(uint8_t *t, const uint8_t *in, void *port)
+{
+	int16_t family = (int16_t)classic_get16(in), size = (int16_t)classic_get16(in + 2);
+	uint8_t face = in[4];
+	int16_t old_font = GetPortTextFont(port), old_size = GetPortTextSize(port);
+	uint8_t old_face = GetPortTextFace(port);
+	int c;
+
+	TextFont(family);
+	TextSize(size);
+	TextFace(face);
+	memset(t, 0, WT_SIZE);
+	for (c = 0; c < 256; c++)
+		classic_put32(t + WT_TABDATA + 4 * c, (uint32_t)(uint16_t)CharWidth((int16_t)c) << 16);
+	TextFont(old_font);
+	TextSize(old_size);
+	TextFace(old_face);
+	classic_put16(t + WT_FID, (uint16_t)family);
+	classic_put16(t + WT_FSIZE, (uint16_t)size);
+	classic_put16(t + WT_FACE, face);
+	memcpy(t + WT_DEVICE, in + 6, 2);
+	memcpy(t + WT_INNUMER, in + 8, 4);
+	memcpy(t + WT_INDENOM, in + 12, 4);
+	classic_put16(t + WT_AFID, (uint16_t)family);
+	t[WT_AFACE] = face;
+	classic_put16(t + WT_VOUTPUT, width_scale((int16_t)classic_get16(in + 8), (int16_t)classic_get16(in + 12)));
+	classic_put16(t + WT_HOUTPUT, width_scale((int16_t)classic_get16(in + 10), (int16_t)classic_get16(in + 14)));
+	classic_put16(t + WT_VFACTOR, 256);
+	classic_put16(t + WT_HFACTOR, 256);
+	classic_put16(t + WT_ASIZE, (uint16_t)(size ? size : 12));
+	classic_put16(t + WT_TABSIZE, WT_SIZE);
+}
+
+/* Measuring the 256 characters of a font is slow, and a program that lays out text in two or three fonts by turns asks for each of them
+   again and again, so the tables of the last WIDTH_TABLES different requests are kept, each in a handle of its own, and the low-memory
+   globals point to the one of the last request. What a program reads (Inside Macintosh: Text, "The Global Width Table") is the same whether
+   the table was made again or kept. */
+enum { WIDTH_TABLES = 12 };
+
 /* Makes the global width table of the request in_rec, which the current port measures */
 static void make_width_table(const uint8_t *in)
 {
-	static void *table;                   /* the handle of the table, in the system heap */
-	static uint8_t made_for[FM_INPUT_SIZE];  /* the request the table is of */
-	int16_t family = (int16_t)classic_get16(in), size = (int16_t)classic_get16(in + 2);
-	uint8_t face = in[4], *t;
+	static struct {
+		void *handle;                     /* the table, in the system heap; NULL while unused */
+		uint8_t made_for[FM_INPUT_SIZE];  /* the request it is of */
+		uint32_t used;                    /* when it was last asked for */
+	} tables[WIDTH_TABLES];
+	static uint32_t clock;
 	void *port = NULL;
-	int c;
+	int i, pick = 0;
 
 	if (bound_lowmem == NULL)
 		return;
-	if (table == NULL || memcmp(made_for, in, sizeof made_for) != 0) {
-		uint8_t widths[WT_SIZE];
-		int16_t old_font, old_size;
-		uint8_t old_face;
+	for (i = 0; i < WIDTH_TABLES; i++) {
+		if (tables[i].handle != NULL && same_width_request(tables[i].made_for, in))
+			break;
+	}
+	if (i == WIDTH_TABLES) {
+		uint8_t t[WT_SIZE];
 
 		GetPort(&port);
-		if (port == NULL || (table == NULL && (table = classic_NewHandleSysClear(WT_SIZE)) == NULL))
+		if (port == NULL)
 			return;
-		old_font = GetPortTextFont(port);
-		old_size = GetPortTextSize(port);
-		old_face = GetPortTextFace(port);
-		TextFont(family);
-		TextSize(size);
-		TextFace(face);
-		memset(widths, 0, sizeof widths);
-		for (c = 0; c < 256; c++)
-			classic_put32(widths + WT_TABDATA + 4 * c, (uint32_t)(uint16_t)CharWidth((int16_t)c) << 16);
-		TextFont(old_font);
-		TextSize(old_size);
-		TextFace(old_face);
-		classic_put16(widths + WT_FID, (uint16_t)family);
-		classic_put16(widths + WT_FSIZE, (uint16_t)size);
-		classic_put16(widths + WT_FACE, face);
-		memcpy(widths + WT_DEVICE, in + 6, 2);
-		memcpy(widths + WT_INNUMER, in + 8, 4);
-		memcpy(widths + WT_INDENOM, in + 12, 4);
-		classic_put16(widths + WT_AFID, (uint16_t)family);
-		widths[WT_AFACE] = face;
-		classic_put16(widths + WT_VOUTPUT, width_scale((int16_t)classic_get16(in + 8), (int16_t)classic_get16(in + 12)));
-		classic_put16(widths + WT_HOUTPUT, width_scale((int16_t)classic_get16(in + 10), (int16_t)classic_get16(in + 14)));
-		classic_put16(widths + WT_VFACTOR, 256);
-		classic_put16(widths + WT_HFACTOR, 256);
-		classic_put16(widths + WT_ASIZE, (uint16_t)(size ? size : 12));
-		classic_put16(widths + WT_TABSIZE, WT_SIZE);
-		memcpy(*(void **)table, widths, WT_SIZE);
-		memcpy(made_for, in, sizeof made_for);
+		for (i = 0; i < WIDTH_TABLES; i++) {  /* an unused entry, else the one asked for longest ago */
+			if (tables[i].handle == NULL) {
+				pick = i;
+				break;
+			}
+			if (tables[i].used < tables[pick].used)
+				pick = i;
+		}
+		i = pick;
+		if (tables[i].handle == NULL && (tables[i].handle = classic_NewHandleSysClear(WT_SIZE)) == NULL)
+			return;
+		fill_width_table(t, in, port);
+		memcpy(*(void **)tables[i].handle, t, WT_SIZE);
+		memcpy(tables[i].made_for, in, FM_INPUT_SIZE);
 	}
-	t = *(uint8_t **)table;
-	set_low_memory_pointer("WidthTabHandle", (uint32_t)(uintptr_t)table);
-	set_low_memory_pointer("WidthPtr", (uint32_t)(uintptr_t)t);
+	tables[i].used = ++clock;
+	set_low_memory_pointer("WidthTabHandle", (uint32_t)(uintptr_t)tables[i].handle);
+	set_low_memory_pointer("WidthPtr", (uint32_t)(uintptr_t)*(uint8_t **)tables[i].handle);
 }
 
 void *classic_FMSwapFont(const void *in_rec)
