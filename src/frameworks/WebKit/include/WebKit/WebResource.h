@@ -21,7 +21,7 @@
 
 @class WebResourcePrivate;
 
-@interface WebResource : NSObject <NSCopying> {
+@interface WebResource : NSObject <NSCoding, NSCopying> {
 @private
     WebResourcePrivate *_private;
 }

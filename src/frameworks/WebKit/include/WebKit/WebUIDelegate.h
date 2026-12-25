@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMCharacterData.h>
-#import "WKStubForwarding.h"
+#import <Foundation/Foundation.h>
 
-@implementation DOMCharacterData
+@class WebView;
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
+// Given to a UI delegate to answer with the files the user chose, at once or later.
+@protocol WebOpenPanelResultListener <NSObject>
+- (void)chooseFilename:(NSString *)fileName;
+- (void)chooseFilenames:(NSArray *)fileNames;
+- (void)cancel;
 @end

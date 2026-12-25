@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,11 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMHTMLOptionElement.h>
-#import "WKStubForwarding.h"
+#import <Foundation/Foundation.h>
 
-@implementation DOMHTMLOptionElement
+@class NSWindow;
+@class WebDataSource;
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
+// What the document view of a frame view implements.
+@protocol WebDocumentView <NSObject>
+- (void)setDataSource:(WebDataSource *)dataSource;
+- (void)dataSourceUpdated:(WebDataSource *)dataSource;
+- (void)setNeedsLayout:(BOOL)flag;
+- (void)layout;
+- (void)viewWillMoveToHostWindow:(NSWindow *)hostWindow;
+- (void)viewDidMoveToHostWindow;
 @end

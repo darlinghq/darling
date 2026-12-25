@@ -13,9 +13,12 @@ add_darling_executable(WebKitRunner
     WKRHostedView+Modern.m
     WKRHostedView+Script.m
     WKREventSynthesis.m
+    WKRRunnerDOM.m
+    WKRRunnerDownload.m
     WKRHandleTable.m
     ../src/proxy/WKRLegacyCoding.m
     ../src/proxy/WKRWebViewValue.m
+    ../RunnerProtocol/WKRCookies.m
     ../RunnerProtocol/WKRInputWire.c
     ../RunnerProtocol/WKRLegacyWire.c
     ../RunnerProtocol/WKRChannel.c
@@ -24,7 +27,7 @@ add_darling_executable(WebKitRunner
 )
 target_include_directories(WebKitRunner PRIVATE ../RunnerProtocol ../src/proxy)
 set_source_files_properties(WKRRunnerMain.m WKRHostedView.m WKRHostedView+Input.m WKRHostedView+Legacy.m
-    WKRHostedView+Modern.m WKRHostedView+Script.m WKREventSynthesis.m WKRHandleTable.m
+    WKRHostedView+Modern.m WKRHostedView+Script.m WKREventSynthesis.m WKRHandleTable.m WKRRunnerDOM.m WKRRunnerDownload.m
     ../src/proxy/WKRLegacyCoding.m ../src/proxy/WKRWebViewValue.m
     PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 target_link_libraries(WebKitRunner objc CoreFoundation CoreGraphics Foundation AppKit WebKit)

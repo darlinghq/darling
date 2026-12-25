@@ -17,21 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/DOMNodeList.h>
-#import "WKStubForwarding.h"
-#import "proxy/WKRScript.h"
+#import <Foundation/Foundation.h>
+#include "WKRChannel.h"
 
-// The methods go through the JavaScript object of the node in the WebKit runner (proxy/WKRScript).
-@implementation DOMNodeList
-
-- (unsigned)length {
-    return [WKRDOMGet(self, @"length") unsignedIntValue];
-}
-
-- (DOMNode *)item:(unsigned)index {
-    return WKRDOMCall(self, @"item", [NSArray arrayWithObjects:[NSNumber numberWithUnsignedInt:index], nil]);
-}
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
+// The download delegate of a hosted WebView: it reports its downloads to the client, whose delegate
+// decides. The downloads go on when the view is closed.
+@interface WKRRunnerDownloadDelegate : NSObject
+- (instancetype)initWithChannel:(WKRChannel *)channel viewID:(uint32_t)viewID;
 @end
+
+// What the client can have changed, applied to WebKit's own request (WKRHostedView+Legacy.m).
+NSURLRequest *WKRMergedRequest(NSURLRequest *original, NSURLRequest *changed);
+
+// Handles a message of the client about a download. NO: it is not one.
+BOOL WKRRunnerHandleDownloadMessage(WKRChannel *channel, WKRMessage *message);

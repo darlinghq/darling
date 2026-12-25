@@ -24,11 +24,39 @@
 #import <AppKit/AppKit.h>
 #import "WKRHostedView.h"
 #import "WKRModernHostedView.h"
+#import "WKRRunnerDownload.h"
+#import "WKRCookies.h"
+#include <stdatomic.h>
 #include "WKRChannel.h"
 #include <stdlib.h>
 #include <string.h>
 
 static NSMutableDictionary<NSNumber *, WKRHostedView *> *gViews;
+
+static WKRChannel *gClient;
+static atomic_bool gCookiesChanged;
+
+void WKRRunnerSendCookies(void)
+{
+    if (gClient == NULL || !atomic_exchange(&gCookiesChanged, false)) {
+        return;
+    }
+    NSData *changes = WKRCookiesTakeChanges(NO);
+    if (changes != nil) {
+        WKRWriter w;
+        WKRChannelBeginMessage(gClient, &w, 0, 0);
+        WKRWriteBytes(&w, changes.bytes, (uint32_t)changes.length);
+        WKRChannelSend(gClient, WKR_MSG_COOKIES, &w, MACH_PORT_NULL, 0);
+    }
+}
+
+// Many cookies can change together, so they are sent in the next turn, or before the next event.
+static void cookiesChanged(void)
+{
+    if (!atomic_exchange(&gCookiesChanged, true)) {
+        dispatch_async(dispatch_get_main_queue(), ^{ WKRRunnerSendCookies(); });
+    }
+}
 
 static NSString *stringFromReader(WKRReader *r)
 {
@@ -96,6 +124,16 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
             WKRChannelSend(channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
             return;
         }
+        case WKR_MSG_COOKIES: {
+            uint32_t length = 0;
+            int isNull = 0;
+            const uint8_t *bytes = WKRReadBytes(&message->body, &length, &isNull);
+            if (!message->body.failed && !isNull) {
+                WKRRunnerSendCookies();
+                WKRCookiesApplyChanges([NSData dataWithBytes:bytes length:length]);
+            }
+            return;
+        }
         case WKR_MSG_GOODBYE:
             quit();
             return;
@@ -114,6 +152,9 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
         }
 
         WKRHostedView *view = message->header.viewID ? gViews[@(message->header.viewID)] : nil;
+        if (message->header.viewID == 0 && WKRRunnerHandleDownloadMessage(channel, message)) {
+            return;
+        }
         if (view == nil) {
             WKRChannelReplyStatus(channel, message,
                 message->header.viewID ? WKR_STATUS_NO_VIEW : WKR_STATUS_UNSUPPORTED);
@@ -150,6 +191,8 @@ int main(int argc, const char *argv[])
         if (channel == NULL) {
             return 1;
         }
+        gClient = channel;
+        WKRCookiesObserve(cookiesChanged);
         [application run];
     }
     return 0;
