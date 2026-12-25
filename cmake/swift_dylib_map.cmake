@@ -140,7 +140,7 @@ function(_darling_swift_dylib_map_compute out)
 	# install name resolves to CoreData's placeholder inside the build. The overlay links CoreData and cannot be a
 	# dependency of it.
 	set(cd_placeholder "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreData/libswiftCoreData_placeholder.dylib")
-	string(APPEND map " -Wl,-dylib_file,/usr/lib/swift/libswiftCoreData.dylib:${cd_placeholder} -Wl,-dylib_file,@rpath/libswiftCoreData.dylib:${cd_placeholder}")
+	string(APPEND map " \"-Wl,-dylib_file,/usr/lib/swift/libswiftCoreData.dylib:${cd_placeholder}\" \"-Wl,-dylib_file,@rpath/libswiftCoreData.dylib:${cd_placeholder}\"")
 
 	foreach(fw_name ${DARLING_SWIFT_FRAMEWORKS})
 		set(fw_binary "${DARLING_SWIFT_SOURCE_DIR}/${fw_name}.framework/Versions/A/${fw_name}")
