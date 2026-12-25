@@ -147,11 +147,13 @@ if (DARLING_PPC_PYTHON3)
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}" "--allow=${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
-	# its two failure modes: with the known gaps unlisted they are found, and a listed gap that is not there is stale
+	# its two failure modes: what a library that is left out would define is found missing, and a listed gap that is not
+	# there is stale
 	add_test(NAME ppc_undefined_symbols_unlisted
 		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/ppc-undefined-symbols.py"
 			"--manifest=${CMAKE_BINARY_DIR}/ppc-slices.manifest" "--toolchain-bin=${DARLING_PPC_TOOLCHAIN}/bin"
 			"--triple=${DARLING_PPC_TRIPLE}"
+			"--without" "/usr/lib/system/libsystem_platform.dylib"
 			"--extra" "${CMAKE_BINARY_DIR}/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib")
 	file(READ "${CMAKE_SOURCE_DIR}/tests/ppc-undefined-symbols/allow.txt" _darling_ppc_allow)
 	file(WRITE "${CMAKE_BINARY_DIR}/ppc-undefined-symbols-stale.txt"
@@ -170,7 +172,7 @@ if (DARLING_PPC_PYTHON3)
 		COMMAND "${DARLING_PPC_PYTHON3}" "${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/ppc-nonascii-literals.py"
 			"${CMAKE_SOURCE_DIR}/tests/ppc-nonascii-literals/fixture.m")
 	set_tests_properties(ppc_nonascii_literals_fixture PROPERTIES PASS_REGULAR_EXPRESSION "\n8 non-ASCII literals in 1 files")
-	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* unresolved,")
+	set_tests_properties(ppc_undefined_symbols_unlisted PROPERTIES PASS_REGULAR_EXPRESSION "\n    _[^\n]*\n")
 	set_tests_properties(ppc_undefined_symbols_stale PROPERTIES PASS_REGULAR_EXPRESSION " [1-9][0-9]* stale allow entries")
 endif ()
 

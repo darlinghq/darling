@@ -44,6 +44,8 @@ struct classic_code0 {
 };
 
 /* Reads SIZE (warning through the host, filling the SIZE fields of img) and CODE 0, before anything is mapped. */
+/* the warning about the SIZE resource's addressing flag, once the mode is chosen (classic_world.c) */
+void classic_warn_addressing(const struct classic_host *host, const struct classic_options *opt, const struct classic_image *img);
 enum classic_status classic_read_size(const struct classic_host *host, const struct classic_res *res, struct classic_image *img,
 	struct classic_error *err);
 enum classic_status classic_read_code0(const struct classic_res *res, struct classic_code0 *c, struct classic_error *err);

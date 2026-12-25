@@ -97,6 +97,7 @@ struct QDPort {
 	RgnHandle dirtyRgn;     // changes not yet flushed, for ports that are shown on the screen
 	Boolean isWindowPort;   // set by the Window Manager through QDPortSetGlobalOrigin: shown on the screen
 	Boolean embedded;       // the port is in storage of the Window Manager (QDPortInitInStorage): DisposeGWorld leaves it alone
+	Boolean openedPort;     // made by OpenPort, OpenCPort or CreateNewPort: no offscreen world, so SetGWorld takes the device it is given
 	Boolean changed;        // a window port: QuickDraw drew into it since it was flushed
 	Boolean exposed;        // a window port: the program was given the address of its pixels, which it may write directly
 	uint64_t lastFlush;     // a window port: when it was flushed last (QDNow)

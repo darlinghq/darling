@@ -24,6 +24,8 @@ static const CGFloat tabBarHeight = 49;
 	NSArray<UIViewController *> *_controllers;
 	UIViewController *_selected;
 	UITabBar *_tabBar;
+	UILayoutGuide *_contentGuide;
+	NSLayoutConstraint *_contentBottom;
 	__weak id<UITabBarControllerDelegate> _delegate;
 }
 
@@ -139,6 +141,25 @@ static const CGFloat tabBarHeight = 49;
 	}
 }
 
+/* The part of the view the tab bar does not cover. */
+- (UILayoutGuide *)contentLayoutGuide
+{
+	if (_contentGuide == nil) {
+		UIView *view = [self view];
+		_contentGuide = [[UILayoutGuide alloc] init];
+		[view addLayoutGuide:_contentGuide];
+		_contentBottom = [[_contentGuide bottomAnchor] constraintEqualToAnchor:[view bottomAnchor]
+		    constant:[[self tabBar] isHidden] ? 0 : -tabBarHeight];
+		[NSLayoutConstraint activateConstraints:@[
+			[[_contentGuide leadingAnchor] constraintEqualToAnchor:[view leadingAnchor]],
+			[[_contentGuide trailingAnchor] constraintEqualToAnchor:[view trailingAnchor]],
+			[[_contentGuide topAnchor] constraintEqualToAnchor:[view topAnchor]],
+			_contentBottom,
+		]];
+	}
+	return _contentGuide;
+}
+
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
@@ -150,6 +171,7 @@ static const CGFloat tabBarHeight = 49;
 	[accessory setFrame:CGRectMake(0, bounds.size.height - height - ([[self tabBar] isHidden] ? 0 : tabBarHeight),
 	                               bounds.size.width, height)];
 	[[_selected viewIfLoaded] setFrame:[self _contentFrame]];
+	[_contentBottom setConstant:[[self tabBar] isHidden] ? 0 : -tabBarHeight];
 }
 
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item

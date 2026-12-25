@@ -4,8 +4,9 @@
    acceptSuspendResumeEvents: on; with the flag: off; ID -1 before 0), the user's defaults over it both ways (per application by
    creator code, and for every application), the size setting, the creator code, and what the launch does when the screen is
    wanted. The depth of the main screen: the setting per application, then for every application, then Automatic (GUESS S1: colour
-   resources or a version 2 PICT give 8 bits, none of them 1 bit; a SIZE resource is no evidence) and its one line on the log; the list of the
-   programs started (ClassicKnownPrograms). On a fake of the host's routines (CoreFoundation's preferences, the Resource Manager and
+   resources or a version 2 PICT give 8 bits, none of them 1 bit; a SIZE resource is no evidence) and its one line on the log; the depth that a
+   program switched to and that is remembered for its next launch (ClassicRememberedDepth.<creator>); the list of the programs started
+   (ClassicKnownPrograms). On a fake of the host's routines (CoreFoundation's preferences, the Resource Manager and
    HIToolbox). */
 #include <stdint.h>
 #include <stdio.h>
@@ -40,6 +41,10 @@ static char *handle_pict;
 static int released;                    /* ReleaseResource calls */
 static struct value known;              /* ClassicKnownPrograms as last written */
 static int known_set, known_writes, synced;
+static char kept_key[40], kept_value[40];   /* the remembered depth as last written, and its key */
+static int kept_writes;
+static void (*depth_notify)(int16_t depth); /* what the launcher gave _QDSetScreenDepthNotify */
+static int notify_during_set_depth;         /* the launcher changed the depth itself while it was asking for the changes */
 
 static void set_pref(const char *key, enum kind kind, int number, const char *text)
 {
@@ -170,7 +175,15 @@ static void f_set_app_value(const void *key, const void *value, const void *doma
 		known_set = 1;
 		known_writes++;
 	}
+	if (!strcmp(d->text, CLASSIC_SCREEN_DOMAIN) && !strncmp(k->text, CLASSIC_REMEMBERED_DEPTH_KEY, strlen(CLASSIC_REMEMBERED_DEPTH_KEY))
+		&& v && v->kind == K_STRING) {
+		snprintf(kept_key, sizeof kept_key, "%s", k->text);
+		snprintf(kept_value, sizeof kept_value, "%s", v->text);
+		kept_writes++;
+	}
 }
+
+static void f_set_depth_notify(void (*notify)(int16_t depth)) { depth_notify = notify; }
 
 static uint8_t f_app_synchronize(const void *domain) { (void)domain; synced++; return 1; }
 
@@ -266,6 +279,7 @@ static int16_t f_set_depth(void **device, int16_t depth, int16_t which_flags, in
 	if (device == fake_device) {
 		depth_calls++;
 		depth_set = depth;
+		notify_during_set_depth |= depth_notify != NULL;
 	}
 	return 0;
 }
@@ -289,6 +303,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "Get1Resource", (void *)f_get1_resource }, { "Get1IndResource", (void *)f_get1_ind_resource },
 		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
 		{ "GetMainDevice", (void *)f_main_device }, { "SetDepth", (void *)f_set_depth },
+		{ "_QDSetScreenDepthNotify", (void *)f_set_depth_notify },
 		{ "Count1Resources", (void *)f_count1_resources }, { "ReleaseResource", (void *)f_release_resource },
 		{ "CFPreferencesSetAppValue", (void *)f_set_app_value }, { "CFPreferencesAppSynchronize", (void *)f_app_synchronize },
 		{ "CFDictionaryCreateMutable", (void *)f_dictionary_create }, { "CFDictionaryCreateMutableCopy", (void *)f_dictionary_copy },
@@ -313,6 +328,7 @@ static void size_resource(uint8_t *r, int *have, uint16_t flags)
 }
 
 static int powerpc_app;   /* choose() as a PowerPC application */
+static int carbon_app;    /* choose() as a PowerPC program that imports CarbonLib */
 static int chosen_depth;  /* the depth choose() gave */
 static char logged[1024]; /* what it wrote on the log */
 
@@ -326,7 +342,7 @@ static int choose(void)
 	memset(&host, 0, sizeof host);
 	host.find_routine = find;
 	chosen_depth = -99;
-	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, log, &chosen_depth);
+	result = classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app, carbon_app, log, &chosen_depth);
 	logged[0] = 0;
 	if (log) {
 		rewind(log);
@@ -335,6 +351,19 @@ static int choose(void)
 		fclose(log);
 	}
 	return result;
+}
+
+/* The program changes the main screen's depth: QuickDraw tells whoever asked */
+static void program_sets(int16_t depth)
+{
+	if (depth_notify)
+		depth_notify(depth);
+}
+
+static void forget_writes(void)
+{
+	kept_key[0] = kept_value[0] = 0;
+	kept_writes = 0;
 }
 
 /* choose() for an application with the creator TEST */
@@ -410,6 +439,18 @@ int main(void)
 	powerpc_app = 1;
 	CHECK("a PowerPC application: started", choose() == 1 && begun == 1);
 	CHECK("a PowerPC application's screen is 640x480", begun_width == 640 && begun_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	CHECK("a PowerPC application's windows: a 640x480 screen", choose() == 0 && sized == 1 && sized_width == 640 && sized_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	carbon_app = 1;
+	CHECK("a carbon program's windows: the display's own size", choose() == 0 && sized == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	CHECK("a carbon program's windows: ClassicScreenSize wins", choose() == 0 && sized == 1 && sized_width == 800 && sized_height == 600);
+	carbon_app = 0;
 	powerpc_app = 0;
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
@@ -543,17 +584,20 @@ int main(void)
 	have_bndl = 0;
 
 	/* the decision helpers */
-	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, 0, &w, &h) == 1 && w == 640 && h == 480);
-	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, 0, &w, &h) == 1 && w == 0 && h == 0);
-	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
-	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: the classic screen default of a colour-era 68K application", classic_screen_pick_size(NULL, NULL, 1, 0, 1, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: a setting wins over colour-era", classic_screen_pick_size(NULL, "800x600", 1, 0, 1, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: auto for the application stops the lookup", classic_screen_pick_size("auto", "800x600", 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, 0, 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, 0, 0, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the classic screen default of a colour-era 68K application", classic_screen_pick_size(NULL, NULL, 1, 0, 1, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting wins over colour-era", classic_screen_pick_size(NULL, "800x600", 1, 0, 1, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: auto for the application stops the lookup", classic_screen_pick_size("auto", "800x600", 1, 0, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the windows of a carbon program get the display", classic_screen_pick_size(NULL, NULL, 0, 1, 0, 1, &w, &h) == 0 && w == 0 && h == 0);
+	CHECK("pick: a setting wins for a carbon program", classic_screen_pick_size(NULL, "800x600", 0, 1, 0, 1, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the classic screen of a carbon program keeps its default", classic_screen_pick_size(NULL, NULL, 1, 1, 0, 1, &w, &h) == 0 && w == 640 && h == 480);
 	CHECK("colour era: depths 4 and more", !classic_screen_colour_era_depth(1) && !classic_screen_colour_era_depth(2) && classic_screen_colour_era_depth(4)
 		&& classic_screen_colour_era_depth(8) && classic_screen_colour_era_depth(32));
 	/* the depth of a 68K application: the setting, else Automatic; InitGraf sets it, so the launch does not call SetDepth */
@@ -698,6 +742,107 @@ int main(void)
 	CHECK("PowerPC, ClassicScreenDepth.<creator> auto keeps the display's depth", choose_test() == 1 && depth_calls == 0);
 	powerpc_app = 0;
 	have_bndl = 0;
+
+	/* the remembered depth: after the settings, before Automatic's rule */
+	reset();
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	CHECK("a remembered depth beats Automatic's rule, and the size stays that rule's", choose_test() == 1 && chosen_depth == 8 && begun_width == 512
+		&& begun_height == 342);
+	CHECK("the line says that the depth is a remembered one", !strcmp(logged, "classic: \"App\" (creator 'TEST') gets a 512x342 256-colour screen because "
+		"it switched to that depth when it ran before; forget that depth or choose another for it in System Settings > Darling > Classic.\n"));
+	reset();
+	strcpy(colour_type, "clut");
+	set_pref("ClassicRememberedDepth.TEST", K_NUMBER, 1, NULL);
+	CHECK("a remembered depth of 1 of a colour program: 640x480 still", choose_test() == 1 && chosen_depth == 1 && begun_width == 640
+		&& strstr(logged, "640x480 black-and-white screen because it switched") != NULL);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 16, NULL);
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	CHECK("ClassicScreenDepth beats a remembered depth", choose_test() == 1 && chosen_depth == 16 && begun_width == 640 && logged[0] == 0);
+	reset();
+	set_pref("ClassicScreenDepth.TEST", K_STRING, 0, "2");
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	CHECK("ClassicScreenDepth.<creator> beats a remembered depth", choose_test() == 1 && chosen_depth == 2 && logged[0] == 0);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 16, NULL);
+	set_pref("ClassicScreenDepth.TEST", K_STRING, 0, "auto");
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "4");
+	CHECK("ClassicScreenDepth.<creator> auto: the remembered depth, not ClassicScreenDepth", choose_test() == 1 && chosen_depth == 4 && one_line()
+		&& strstr(logged, "16-colour screen because it switched") != NULL);
+	reset();
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "24");
+	CHECK("a remembered depth that is not one is passed over", choose_test() == 1 && chosen_depth == 1 && strstr(logged, "switched") == NULL);
+	reset();
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "auto");
+	CHECK("so is \"auto\"", choose_test() == 1 && chosen_depth == 1);
+	reset();
+	set_pref("ClassicRememberedDepth.OTHR", K_STRING, 0, "8");
+	CHECK("another application's remembered depth does not count", choose_test() == 1 && chosen_depth == 1);
+	reset();
+	set_pref("ClassicRememberedDepth.????", K_STRING, 0, "8");
+	memcpy(bndl, "????", 4);
+	have_bndl = 1;
+	CHECK("no remembered depth for the creator ????", choose() == 1 && chosen_depth == 1);
+	powerpc_app = 1;
+	reset();
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	notify_during_set_depth = 0;
+	CHECK("PowerPC: a remembered depth is set at launch, with the line", choose_test() == 1 && depth_calls == 1 && depth_set == 8 && chosen_depth == 8
+		&& strstr(logged, "it switched to that depth when it ran before") != NULL);
+	CHECK("the launcher's own SetDepth is not the program's", !notify_during_set_depth && depth_notify != NULL);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 16, NULL);
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	CHECK("PowerPC: ClassicScreenDepth beats it", choose_test() == 1 && depth_calls == 1 && depth_set == 16 && logged[0] == 0);
+	/* what is remembered: the program was launched at the display's 32 bits */
+	reset();
+	choose_test();
+	forget_writes();
+	program_sets(8);
+	CHECK("PowerPC: the depth it switches to is written at once", kept_writes == 1 && !strcmp(kept_key, "ClassicRememberedDepth.TEST") && !strcmp(kept_value, "8"));
+	program_sets(32);
+	CHECK("PowerPC: the way back to the display's depth does not replace it", kept_writes == 1);
+	powerpc_app = 0;
+	reset();
+	choose_test();
+	forget_writes();
+	program_sets(1);
+	CHECK("a 68K program launched at 1 bit: InitGraf's 1 bit is not remembered", kept_writes == 0);
+	program_sets(4);
+	program_sets(8);
+	program_sets(1);
+	CHECK("of several depths the last one that is not the launch's is remembered", kept_writes == 2 && !strcmp(kept_value, "8"));
+	program_sets(24);
+	CHECK("a depth that is not one is not remembered", kept_writes == 2);
+	reset();
+	set_pref("ClassicRememberedDepth.TEST", K_STRING, 0, "8");
+	choose_test();
+	forget_writes();
+	program_sets(8);
+	CHECK("a program at its remembered depth: nothing to write", kept_writes == 0);
+	program_sets(1);
+	CHECK("a program at its remembered depth that goes to the original one: that one is remembered", kept_writes == 1 && !strcmp(kept_value, "1"));
+	reset();
+	set_pref("ClassicScreenDepth.TEST", K_STRING, 0, "2");
+	choose_test();
+	forget_writes();
+	program_sets(8);
+	CHECK("a setting of the user is not written over", kept_writes == 1 && !strcmp(kept_key, "ClassicRememberedDepth.TEST"));
+	reset();
+	forget_writes();
+	choose();
+	program_sets(8);
+	memcpy(bndl, "????", 4);
+	have_bndl = 1;
+	choose();
+	program_sets(8);
+	memcpy(bndl, "    ", 4);
+	choose();
+	program_sets(8);
+	CHECK("no creator code, ???? and blanks: nothing is remembered", kept_writes == 0 && depth_notify == NULL);
+	CHECK("the save rule", classic_screen_keeps_depth(1, 8) && classic_screen_keeps_depth(8, 1) && !classic_screen_keeps_depth(8, 8)
+		&& !classic_screen_keeps_depth(1, 0) && !classic_screen_keeps_depth(1, 24));
+	have_bndl = 0;
 	/* the decision helpers of the depth */
 	CHECK("parse depth", classic_screen_parse_depth("8") == 8 && classic_screen_parse_depth("2") == 2
 		&& classic_screen_parse_depth("auto") == CLASSIC_DEPTH_AUTOMATIC && classic_screen_parse_depth("") == CLASSIC_DEPTH_AUTOMATIC
@@ -728,7 +873,7 @@ int main(void)
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();
 	memset(lowmem, 0, sizeof lowmem);
-	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, NULL, NULL) == 1);
+	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0, 0, NULL, NULL) == 1);
 	CHECK("MBarHeight is 20", classic_get16(lowmem + 0xBAA) == 20);
 	CHECK("DeskPattern is gray", lowmem[0xA3C] == 0xAA && lowmem[0xA3D] == 0x55);
 
@@ -737,7 +882,7 @@ int main(void)
 	{
 		int depth = 5;
 
-		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, NULL, &depth) == 0 && depth == 0);
+		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, NULL, &depth) == 0 && depth == 0);
 	}
 
 	printf("%d checks, %d failures\n", checks, failures);

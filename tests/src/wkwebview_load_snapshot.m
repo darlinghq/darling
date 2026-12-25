@@ -3,7 +3,7 @@
 //
 // WKWebView with Darling's real WebKit (x86_64): a web view in a window loads an HTML string,
 // the navigation delegate is told the navigation finished, script runs in the page, and a
-// snapshot of the view shows what the page drew.
+// snapshot of the view shows what the page drew. A data: URL (RFC 2397) loads too.
 //
 // The page is rendered by WebKit's web content process, which WebKit starts as an XPC service
 // embedded in WebKit.framework (XPCServices/com.apple.WebKit.WebContent.xpc); the test fails if
@@ -126,7 +126,8 @@ int main(void)
 		BOOL done = runUntil(60, ^{ return (BOOL)(delegate.finished || delegate.failed || delegate.terminated); });
 		expect(done && delegate.finished && !delegate.failed && !delegate.terminated,
 		      "loadHTMLString: finishes the navigation");
-		expect([webView.title isEqualToString:@"wk-test"], "the title comes from the page");
+		// the title can be set after the navigation finished, as on macOS
+		expect(runUntil(10, ^{ return [webView.title isEqualToString:@"wk-test"]; }), "the title comes from the page");
 
 		__block id jsResult = nil;
 		__block NSError *jsError = nil;
@@ -160,6 +161,16 @@ int main(void)
 		       left[0], left[1], left[2], right[0], right[1], right[2]);
 		expect(gotLeft && near(left, 255, 0, 0), "the snapshot's left half is red");
 		expect(gotRight && near(right, 0, 0, 255), "the snapshot's right half is blue");
+
+		delegate.finished = NO;
+		NSURL *data = [NSURL URLWithString:@"data:text/html;charset=utf-8;base64,"
+		                                    "PHRpdGxlPmRhdGEtdXJsPC90aXRsZT5vaw=="];
+		[webView loadRequest:[NSURLRequest requestWithURL:data]];
+		done = runUntil(60, ^{ return (BOOL)(delegate.finished || delegate.failed || delegate.terminated); });
+		expect(done && delegate.finished && !delegate.failed && !delegate.terminated,
+		       "a data: URL: finishes the navigation");
+		expect(runUntil(10, ^{ return [webView.title isEqualToString:@"data-url"]; }),
+		       "a data: URL: the title comes from the page");
 
 		[window orderOut:nil];
 	}

@@ -1160,6 +1160,10 @@ Boolean GetPreserveGlyph(void);
 OSErr FlushFonts(void);
 #endif
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
+#ifndef __LP64__
+typedef UInt32 FMGeneration;
+FMGeneration FMGetGeneration(void);
+#endif
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
 /* Quartz drawing into a port (32-bit only, as on macOS) */

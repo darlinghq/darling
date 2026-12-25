@@ -76,14 +76,15 @@ static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t add
 enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out)
 {
 	struct cfm_rd_record r;
-	struct classic_mm_target t = { 0 }, first = { 0 }, vec = { 0 };
-	unsigned n, known = 0, n68 = 0, nvec = 0;
+	struct classic_mm_target t = { 0 }, first = { 0 }, vec = { 0 }, ppc = { 0 };
+	unsigned n, known = 0, n68 = 0, nvec = 0, nppc = 0;
 	uint32_t word, proc;
 	int rc, is_vector;
 
 	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
 	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD) {
-		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0; out->is_descriptor = 0;
+		memset(out, 0, sizeof *out);
+		out->pc = upp;
 		return CLASSIC_MM_OK;
 	}
 	for (n = 0; (rc = cfm_rd_nth(read, ctx, upp, n, &r)) == 1; n++) {
@@ -92,13 +93,22 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		if (r.isa != CFM_ISA_M68K && r.isa != CFM_ISA_POWERPC)
 			continue;
 		known++;
-		if (r.isa != CFM_ISA_M68K)
-			continue;
 		proc = cfm_rd_proc_address(upp, &r);
+		if (r.isa != CFM_ISA_M68K) {
+			/* a PowerPC record: its procDescriptor is the routine's transition vector, a 32-bit address of the PowerPC side (no 24-bit mask) */
+			if (nppc++ == 0) {
+				ppc.pc = proc;
+				ppc.proc_info = r.proc_info;
+				ppc.is_descriptor = 1;
+				ppc.powerpc = 1;
+			}
+			continue;
+		}
 		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;
 		t.is_descriptor = 1;
+		t.powerpc = 0;
 		if (n68++ == 0)
 			first = t;
 		if (is_vector && nvec++ == 0)
@@ -106,8 +116,14 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 	}
 	if (rc < 0 || known == 0)
 		return CLASSIC_MM_ERR_RECORD;
-	if (n68 == 0)
-		return CLASSIC_MM_ERR_POWERPC;
+	/* no 68k record: the PowerPC routine, when there is one record of it; several are the selector-dispatched form (RoutineRecord.selector).
+	   A descriptor with both keeps the 68k record for a 68k caller (no mode switch). */
+	if (n68 == 0) {
+		if (nppc != 1)
+			return CLASSIC_MM_ERR_POWERPC;
+		*out = ppc;
+		return CLASSIC_MM_OK;
+	}
 	/* several 68k records: a CFM-68K plus a classic 68k resource, RT 7-6 (the vector); more than one vector, or none, is the
 	   selector-dispatched form (RoutineRecord.selector) */
 	if (n68 > 1 && nvec != 1)
@@ -283,6 +299,19 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 	return CLASSIC_MM_OK;
 }
 
+/* The trap form's procedure information: New is UniversalProcPtr (ProcPtr, ProcInfoType, ISAType) with the ISA a 1-byte parameter (in the high
+   byte of its slot, as Pascal passes a byte), Dispose is void (UniversalProcPtr) */
+enum { PROC_INFO_NEW_TRAP = 0x30 | 3 << 6 | 3 << 8 | 1 << 10 };
+
+enum classic_mm_status classic_mm_trap_args(cfm_rd_read read, void *ctx, unsigned selector, uint32_t sp, struct classic_mm_args *out)
+{
+	if (selector == CLASSIC_MM_TRAP_NEW)
+		return classic_mm_collect_args(read, ctx, sp, PROC_INFO_NEW_TRAP, out);
+	if (selector == CLASSIC_MM_TRAP_DISPOSE)
+		return classic_mm_collect_args(read, ctx, sp, PROC_INFO_DISPOSE, out);
+	return CLASSIC_MM_ERR_SELECTOR;
+}
+
 void classic_mm_pool_free(struct classic_mm_pool *pool)
 {
 	free(pool->made);
@@ -301,14 +330,12 @@ enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, c
 	*upp = 0;
 	if (proc == 0)
 		return CLASSIC_MM_OK;
-	if (isa == CFM_ISA_POWERPC)
-		return CLASSIC_MM_ERR_NEW_POWERPC;
-	if (isa != CFM_ISA_M68K)
+	if (isa != CFM_ISA_M68K && isa != CFM_ISA_POWERPC)
 		return CLASSIC_MM_ERR_ISA;
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return CLASSIC_MM_ERR_PROCINFO;
 	for (i = 0; i < pool->count; i++)
-		if (pool->made[i].proc == proc && pool->made[i].proc_info == proc_info) {
+		if (pool->made[i].proc == proc && pool->made[i].proc_info == proc_info && pool->made[i].isa == isa) {
 			*upp = pool->made[i].upp;
 			return CLASSIC_MM_OK;
 		}
@@ -330,9 +357,9 @@ enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, c
 		host[CFM_RD_HEADER + CFM_RD_RECORD_PROCINFO + i] = (uint8_t)(proc_info >> (24 - 8 * i));
 		host[CFM_RD_HEADER + CFM_RD_RECORD_PROC + i] = (uint8_t)(proc >> (24 - 8 * i));
 	}
-	host[CFM_RD_HEADER + CFM_RD_RECORD_ISA] = CFM_ISA_M68K;
+	host[CFM_RD_HEADER + CFM_RD_RECORD_ISA] = (uint8_t)isa;
 	host[CFM_RD_HEADER + CFM_RD_RECORD_FLAGS + 1] = 0x04;  /* kUseNativeISA */
-	pool->made[pool->count++] = (struct classic_mm_made){ proc, proc_info, guest };
+	pool->made[pool->count++] = (struct classic_mm_made){ proc, proc_info, isa, guest };
 	*upp = guest;
 	return CLASSIC_MM_OK;
 }
@@ -342,12 +369,12 @@ const char *classic_mm_message(enum classic_mm_status status)
 	switch (status) {
 	case CLASSIC_MM_OK: return "ok";
 	case CLASSIC_MM_ERR_RECORD: return "Mixed Mode: a routine descriptor that cannot be read";
-	case CLASSIC_MM_ERR_POWERPC: return "Mixed Mode: a routine descriptor of a PowerPC routine called from 68k code";
+	case CLASSIC_MM_ERR_POWERPC: return "Mixed Mode: a routine descriptor with several PowerPC records and no 68k one (the selector-dispatched form) is not supported";
 	case CLASSIC_MM_ERR_AMBIGUOUS: return "Mixed Mode: a routine descriptor with several 68k records that are not one CFM-68K vector and classic code (selector-dispatched) is not supported";
 	case CLASSIC_MM_ERR_PROCINFO: return "Mixed Mode: the procedure information of a call through a descriptor is not a stack-based convention";
 	case CLASSIC_MM_ERR_STACK: return "Mixed Mode: the arguments of a call through a descriptor cannot be read";
 	case CLASSIC_MM_ERR_ISA: return "the instruction set architecture is neither 68K (0) nor PowerPC (1)";
-	case CLASSIC_MM_ERR_NEW_POWERPC: return "a descriptor of a PowerPC routine is not made here: a 68k process cannot run PowerPC code";
+	case CLASSIC_MM_ERR_SELECTOR: return "Mixed Mode: a selector of _MixedModeDispatch that is not served (only NewRoutineDescriptor and DisposeRoutineDescriptor are)";
 	case CLASSIC_MM_ERR_MEMORY: return "no memory for a routine descriptor";
 	case CLASSIC_MM_ERR_HALF_PREPARED: return "Mixed Mode: a transition vector inside a CFM-68K data section that does not lie in it or hold that section's A5";
 	}

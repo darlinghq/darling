@@ -1,9 +1,9 @@
 #!/bin/bash
 # Copyright (C) 2026 Lubos Dolezel
 #
-# Builds the guest checks of WebKit's proxy slices and the WebKit runner: proxy-legacy.m as i386_proxy-legacy and
-# ppc_proxy-legacy (32-bit PowerPC, Mac OS X 10.5, with the ppc slices; skipped without a ppc toolchain), and
-# proxy-modern.m (WKWebView, which needs blocks) as i386_proxy-modern.
+# Builds the guest checks of WebKit's proxy slices and the WebKit runner: proxy-legacy.m, proxy-loading.m and
+# proxy-printing.m for i386 and ppc (32-bit PowerPC, Mac OS X 10.5, with the ppc slices; skipped without a ppc toolchain), and proxy-modern.m
+# (WKWebView, which needs blocks) for i386. The programs are named <architecture>_<source>.
 #
 #   build.sh <build directory> <ppc toolchain or -> <output directory> [<installed Darling root>]
 #
@@ -29,31 +29,33 @@ if [ "$TC" != "-" ]; then
 		"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 		HELPERS="$HELPERS $W/$f.o"
 	done
-	"$T-gcc" -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings -std=gnu99 -O1 -mcpu=G3 \
-		-mmacosx-version-min=10.5 -nostdinc -w \
-		-isystem "$TC/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
-		-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
-		-DOBJC_OLD_DISPATCH_PROTOTYPES=1 -DQD_NO_CURSOR_TYPEDEF \
-		-I"$B/src/frameworks/WebKit/ppc-mirror/webkit/include" \
-		-I"$CC/AppKit/ppc-mirror/cocotron/AppKit/include" -I"$CC/AppKit/ppc-mirror/cocotron/AppKit" \
-		-I"$B/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include" \
-		-I"$CC/QuartzCore/ppc-mirror/quartzcore/include" -I"$CC/AppKit/ppc-mirror/coreimage-include" \
-		-I"$CC/AppKit/ppc-mirror/corevideo-include" -I"$CC/CoreData/ppc-mirror/coredata/include" \
-		-I"$CC/CoreText/ppc-mirror/coretext/include" -I"$CC/CoreGraphics/ppc-mirror/coregraphics/include" \
-		-I"$CC/Onyx2D/ppc-mirror/onyx2d/include" \
-		-I"$B/src/external/corefoundation/ppc-mirror/corefoundation" \
-		-I"$B/src/external/corefoundation/ppc-mirror/corefoundation/include" \
-		-I"$B/src/external/foundation/ppc-mirror/foundation/include" \
-		-I"$B/src/external/foundation/ppc-mirror/foundation/include/Foundation" \
-		-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
-		-I"$S/framework-include" -c "$HERE/proxy-legacy.m" -o "$W/proxy-legacy.o"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_proxy-legacy" \
-		"$B/src/external/csu/ppc/crt1.10.5.o" "$W/proxy-legacy.o" $HELPERS -F"$ROOT/System/Library/Frameworks" \
-		-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework CoreFoundation \
-		-framework ApplicationServices -lobjc -lSystem "$("$T-gcc" -print-libgcc-file-name)"
+	for t in proxy-legacy proxy-loading proxy-printing proxy-dom; do
+		"$T-gcc" -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings -std=gnu99 -O1 -mcpu=G3 \
+			-mmacosx-version-min=10.5 -nostdinc -w \
+			-isystem "$TC/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
+			-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
+			-DOBJC_OLD_DISPATCH_PROTOTYPES=1 -DQD_NO_CURSOR_TYPEDEF \
+			-I"$B/src/frameworks/WebKit/ppc-mirror/webkit/include" \
+			-I"$CC/AppKit/ppc-mirror/cocotron/AppKit/include" -I"$CC/AppKit/ppc-mirror/cocotron/AppKit" \
+			-I"$B/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include" \
+			-I"$CC/QuartzCore/ppc-mirror/quartzcore/include" -I"$CC/AppKit/ppc-mirror/coreimage-include" \
+			-I"$CC/AppKit/ppc-mirror/corevideo-include" -I"$CC/CoreData/ppc-mirror/coredata/include" \
+			-I"$CC/CoreText/ppc-mirror/coretext/include" -I"$CC/CoreGraphics/ppc-mirror/coregraphics/include" \
+			-I"$CC/Onyx2D/ppc-mirror/onyx2d/include" \
+			-I"$B/src/external/corefoundation/ppc-mirror/corefoundation" \
+			-I"$B/src/external/corefoundation/ppc-mirror/corefoundation/include" \
+			-I"$B/src/external/foundation/ppc-mirror/foundation/include" \
+			-I"$B/src/external/foundation/ppc-mirror/foundation/include/Foundation" \
+			-I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
+			-I"$S/framework-include" -c "$HERE/$t.m" -o "$W/$t.o"
+		"$T-ld" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_$t" \
+			"$B/src/external/csu/ppc/crt1.10.5.o" "$W/$t.o" $HELPERS -F"$ROOT/System/Library/Frameworks" \
+			-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework CoreFoundation \
+			-framework ApplicationServices -lobjc -lSystem "$("$T-gcc" -print-libgcc-file-name)"
+	done
 fi
 
-for t in proxy-legacy proxy-modern; do
+for t in proxy-legacy proxy-loading proxy-printing proxy-dom proxy-modern; do
 	clang -target i386-apple-macos10.13 -isysroot "$SDK" -B "$W" -w -Wl,-syslibroot,"$ROOT" \
 		-I"$S/src/frameworks/WebKit/include" -idirafter "$S/framework-include" -o "$OUT/i386_$t" "$HERE/$t.m" \
 		-framework WebKit -framework Carbon -framework AppKit -framework Foundation -framework ApplicationServices

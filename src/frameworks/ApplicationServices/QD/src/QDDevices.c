@@ -510,6 +510,16 @@ void QDDeviceTableChanged(GDHandle gd)
 		QDWindowPortsFlush();
 }
 
+// The routine that is told when the depth of the main screen changed (not an Apple API, exported on purpose like _QDVideoSetMode), or NULL.
+// Every way to change it goes through switchScreenDepth: SetDepth, which the Palette Manager's dispatcher, the Display Manager
+// (DMSetDisplayMode) and the video driver's call (_QDVideoSetMode) use too. The classic launcher keeps the depth a program asked for with it.
+static void (*gScreenDepthNotify)(short depth);
+
+void _QDSetScreenDepthNotify(void (*notify)(short depth))
+{
+	gScreenDepthNotify = notify;
+}
+
 // Switches the screen to the depth: the device describes the new depth (and, at 8 bits, has the standard table again),
 // and the windows of the main screen, which are its ports, take the new format with their pixels kept as well as it
 // allows, and are shown again. The screen of this process only: nothing of the host display changes.
@@ -523,8 +533,12 @@ static void switchScreenDepth(struct QDDevice *d, short depth)
 	PixMap format = d->pixMap;
 	pthread_mutex_unlock(&gLock);
 	if (changed && main) {
+		void (*notify)(short) = gScreenDepthNotify;
+
 		QDWindowPortsConvert(&format);
 		QDWindowPortsFlush();
+		if (notify)
+			notify(depth);
 	}
 }
 
@@ -661,7 +675,9 @@ void SetGWorld(CGrafPtr port, GDHandle gdh)
 {
 	SetPort(port);
 	struct QDPort *p = PORT_FROM(port);
-	if (p && QDPortIsLive(p) && !p->isWindowPort)
+	// only an offscreen graphics world has a device of its own that SetGWorld takes over the one given (Imaging With QuickDraw,
+	// "Offscreen Graphics Worlds", SetGWorld); a port of OpenPort or OpenCPort draws into the screen and takes gdh, as a window does
+	if (p && QDPortIsLive(p) && !p->isWindowPort && !p->openedPort)
 		SetGDevice(GetGWorldDevice(port));
 	else if (gdh)
 		SetGDevice(gdh);

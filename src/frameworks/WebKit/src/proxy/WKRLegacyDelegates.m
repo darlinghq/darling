@@ -47,7 +47,9 @@
 
 - (void)legacyLoadRequest:(NSURLRequest *)request inFrame:(uint32_t)frameID {
     WKRWriter w;
-    WKRChannel *channel = [self _legacyBegin:&w flags:0 serial:NULL];
+    WKRChannel *channel;
+    WKRClientSyncCookies();
+    channel = [self _legacyBegin:&w flags:0 serial:NULL];
     if (channel != NULL) {
         WKRWriteU32(&w, frameID);
         WKRWriteRequest(&w, request, YES);
@@ -58,7 +60,9 @@
 - (void)legacyLoadData:(NSData *)data MIMEType:(NSString *)MIMEType encodingName:(NSString *)encodingName
                baseURL:(NSURL *)baseURL inFrame:(uint32_t)frameID {
     WKRWriter w;
-    WKRChannel *channel = [self _legacyBegin:&w flags:0 serial:NULL];
+    WKRChannel *channel;
+    WKRClientSyncCookies();
+    channel = [self _legacyBegin:&w flags:0 serial:NULL];
     if (channel != NULL) {
         WKRWriteU32(&w, frameID);
         WKRWriteBytes(&w, data ? [data bytes] : "", data ? (uint32_t)[data length] : 0);
@@ -234,6 +238,12 @@ static BOOL beginReply(WKRMessage *message, WKRWriter *w) {
     }
     if (resourceLoadDelegate != nil) {
         mask |= WKR_DELEGATE_RESOURCES;
+    }
+    if ([self _wantsOpenPanel]) {
+        mask |= WKR_DELEGATE_OPEN_PANEL;
+    }
+    if ([UIDelegate respondsToSelector:@selector(webView:printFrameView:)]) {
+        mask |= WKR_DELEGATE_PRINT;
     }
     return mask;
 }
@@ -749,7 +759,7 @@ static BOOL beginReply(WKRMessage *message, WKRWriter *w) {
         break;
     }
     default:
-        handled = NO;
+        handled = [self _handleLoadingMessage:message];
         break;
     }
     [keep release];

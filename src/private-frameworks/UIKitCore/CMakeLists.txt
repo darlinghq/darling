@@ -55,6 +55,10 @@ add_framework(UIKitCore
         src/UINavigationController+Gestures.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIUpdateLink.m
+        src/UISearchDisplayController.m
+        src/UIViewControllerTransition.m
+        src/UIView+LayoutDebugging.m
         src/UIViewControllerAdditions.m
         src/UIAlertView.m
         src/UIPresentationAdditions.m

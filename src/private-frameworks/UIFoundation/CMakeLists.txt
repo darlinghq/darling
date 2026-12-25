@@ -26,6 +26,7 @@ set(UIFoundation_sources
         src/NSTextTableBlock.m
         src/NSGlyphInfo.m
         src/NSTextAttributeKeys.m
+        src/NSDataAsset.m
         src/UIFoundationAdditionalConstants.m
         src/NSShadow.m
         src/NSTextAttachment.m
@@ -168,6 +169,8 @@ add_framework(UIFoundation
         CoreFoundation
         CoreGraphics
         CoreText
+        # NSDataAsset reads asset catalogs through CoreUI, which UIFoundation links on macOS
+        CoreUI
         # as on macOS, where UIFoundation links it (so every AppKit process has its NSLocale
         # extensions, which WebKit uses)
         InternationalSupport

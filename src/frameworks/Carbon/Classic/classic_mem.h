@@ -50,6 +50,12 @@
 #define CLASSIC_RECORD_REGION_MIN (1024u * 1024u)
 #define CLASSIC_RECORD_REGION_DISPLAYS 3u
 
+/* a region of the record heap, and the one given before it */
+struct classic_records {
+	struct classic_zone zone;
+	struct classic_records *next;
+};
+
 struct classic_mem {
 	const struct classic_carbon *carbon;
 	const struct classic_glue_env *env;
@@ -66,8 +72,10 @@ struct classic_mem {
 	struct classic_zone zone_store;
 	uint32_t zone_headroom;  /* the part of the zone's reserve above the partition: SetApplLimit may take it */
 	struct classic_reshandles rh;  /* the resource handles of the zone (classic_reshandle.c) */
-	struct classic_zone records_store;  /* the room of the record heap's pointer blocks, outside the partition (classic_mem_record_region) */
-	struct classic_zone *records;       /* NULL until a region is given: the pointer records then come out of the zone */
+	struct classic_records *records;  /* the room of the record heap's pointer blocks, outside the partition (classic_mem_record_region); NULL
+	                                     until a region is given: the pointer records then come out of the zone */
+	int (*more_records)(void *ctx, uint32_t length, uint32_t *address, uint32_t *got);  /* classic_mem_record_source; NULL: there is no more */
+	void *more_records_ctx;
 };
 
 /* The same, for an application with 24-bit addressing: the heap is the zone at guest address zone_at, of which reserve bytes are mapped
@@ -97,9 +105,13 @@ struct classic_record_heap {
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
 /* Gives the record heap room of its own for the blocks it makes with new_ptr (windows, ports, the pixels of window ports), the length bytes at
    guest address at (mapped, below 16 MiB for a 24-bit program). The records are the system's memory, not the application's: on a Mac a window
-   is drawn in the screen, which is no part of the application's partition, so they must not use it up. Without a region, or when it is
-   full, new_ptr takes from the zone. Returns 0 if the region is not usable or the heap is not a zone. */
+   is drawn in the screen, which is no part of the application's partition, so they must not use it up. It may be called again with another
+   region. Without a region new_ptr takes from the zone. Returns 0 if the region is not usable or the heap is not a zone. */
 int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length);
+/* Where the record heap gets another region when its regions are full: more maps at least length bytes that the program can address and returns
+   1 with their guest address and their size, or 0 when there are none; only then new_ptr takes from the zone. It is called with the record
+   heap's lock held and must not call back into the heap. */
+void classic_mem_record_source(struct classic_mem *m, int (*more)(void *ctx, uint32_t length, uint32_t *address, uint32_t *got), void *ctx);
 /* The heap the generated glue works on (aborts if none is installed) */
 struct classic_mem *classic_mem_installed(void);
 /* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */

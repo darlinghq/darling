@@ -85,6 +85,9 @@ int16_t classic_FSpRename(const void *spec, const void *new_name);
 /* Reads length bytes (0: to the end) of the data fork of the file the specification names, from offset, into a malloc'd buffer the caller
    frees. eofErr if the range is not inside the fork, paramErr if it is empty, fragNoMem if malloc fails; File Manager errors as they are. */
 int16_t classic_fork_read(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
+/* Publishes TopMapHndl for the application's resource file ref, a handle of the zone (classic_files.c) */
+struct classic_zone;
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref);
 
 int16_t classic_FSpSetFLock(const void *spec);
 int16_t classic_FSpRstFLock(const void *spec);
