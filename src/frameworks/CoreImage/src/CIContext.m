@@ -31,6 +31,10 @@ NSString *const kCIContextOutputPremultiplied = @"output_premultiplied";
 
 @implementation CIContext
 
++ (CIContext *) context {
+    return [self contextWithOptions: nil];
+}
+
 + (CIContext *) contextWithOptions: (NSDictionary *) options {
     return [[[self alloc] initWithOptions: options] autorelease];
 }
@@ -50,7 +54,8 @@ NSString *const kCIContextOutputPremultiplied = @"output_premultiplied";
         return NULL;
     }
     // A CGImage has its origin at the top left, a CIImage at the bottom left.
-    CGRect top = CGRectMake(area.origin.x, extent.size.height - CGRectGetMaxY(area), area.size.width, area.size.height);
+    CGRect top = CGRectMake(area.origin.x - extent.origin.x, CGRectGetMaxY(extent) - CGRectGetMaxY(area),
+                            area.size.width, area.size.height);
     return CGImageCreateWithImageInRect(source, top);
 }
 

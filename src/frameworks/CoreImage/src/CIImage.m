@@ -20,6 +20,7 @@
 #import <CoreImage/CIImage.h>
 #import <ImageIO/ImageIO.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
 
 // Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/coreimage_sdk_constants.m
@@ -163,6 +164,39 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     return result;
 }
 
+// The pixels are rendered at once. Transforms that keep pixels on the grid (whole
+// scales and moves, quarter turns) copy them without blending.
+- (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform {
+    if (_cgImage == NULL) {
+        return self;
+    }
+    CGRect source = [self extent];
+    CGRect area = CGRectIntegral(CGRectApplyAffineTransform(source, transform));
+    CIImage *result = nil;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, area.size.width, area.size.height, 8, 0, space,
+        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (context == NULL) {
+        return nil;
+    }
+    if (transform.a == round(transform.a) && transform.b == round(transform.b) &&
+        transform.c == round(transform.c) && transform.d == round(transform.d)) {
+        CGContextSetInterpolationQuality(context, kCGInterpolationNone);
+    }
+    CGContextTranslateCTM(context, -area.origin.x, -area.origin.y);
+    CGContextConcatCTM(context, transform);
+    CGContextDrawImage(context, source, _cgImage);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    result = [CIImage imageWithCGImage: image];
+    CGImageRelease(image);
+    if (result != nil) {
+        result->_origin = area.origin;
+    }
+    return result;
+}
+
 - (CIImage *) imageByApplyingOrientation: (int) orientation {
     return [self imageByApplyingCGOrientation: orientation];
 }
@@ -180,7 +214,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
         return CGRectNull;
     }
 
-    return CGRectMake(0, 0, CGImageGetWidth(_cgImage), CGImageGetHeight(_cgImage));
+    return CGRectMake(_origin.x, _origin.y, CGImageGetWidth(_cgImage), CGImageGetHeight(_cgImage));
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

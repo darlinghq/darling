@@ -12,6 +12,8 @@ generate_sdk_framework(CoreImage
     HEADER "include/CoreImage"
 )
 
+include_directories(third_party/qrcodegen)
+
 add_framework(CoreImage
     FAT
     CURRENT_VERSION
@@ -19,6 +21,7 @@ add_framework(CoreImage
 
     SOURCES
         src/CoreImage.m
+        third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
         src/CIPortraitEffect.m

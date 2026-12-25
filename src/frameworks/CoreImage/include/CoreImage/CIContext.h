@@ -28,6 +28,7 @@ extern NSString *const kCIContextOutputPremultiplied;
 
 @interface CIContext : NSObject
 
++ (CIContext *) context;
 + (CIContext *) contextWithOptions: (NSDictionary *) options;
 // Renders on the CPU; the options are ignored.
 - (instancetype) initWithOptions: (NSDictionary *) options;
