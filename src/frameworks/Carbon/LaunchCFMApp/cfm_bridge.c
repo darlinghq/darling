@@ -105,6 +105,14 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 		return env->m68k->new_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
 			: "NewRoutineDescriptor: no memory for the descriptor of a 68K routine";
 	}
+	/* a PowerPC routine of a 68K program that loaded PowerPC code: a descriptor the 68K engine can run */
+	if ((args[2] & 0xFFu) == CFM_ISA_POWERPC && args[0] != 0 && env->m68k != NULL && env->m68k->new_powerpc_descriptor != NULL) {
+		st = cfm_procinfo_decode(args[1], &info);
+		if (st != CFM_MM_OK)
+			return mm_refusal("NewRoutineDescriptor", st);
+		return env->m68k->new_powerpc_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
+			: "NewRoutineDescriptor: no memory for the descriptor of a PowerPC routine";
+	}
 	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
 	/* the procedure information of a PowerPC routine is what 68K code that calls it will need */
 	if (st == CFM_MM_OK && args[0] != 0 && env->m68k != NULL)
