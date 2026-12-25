@@ -478,7 +478,7 @@ static void setup(void)
 
 int main(void)
 {
-	uint32_t out, vis, pm, pm_data, gw_shadow;
+	uint32_t out, out2, vis, pm, pm_data, gw_shadow;
 	struct mock_port *raw;
 
 	setup();
@@ -607,9 +607,6 @@ int main(void)
 	call_ptr(0xA86D, MY_PORT);  /* InitPort */
 	CHECK("InitPort resets txFont and keeps same Carbon port count",
 		classic_get16(gm(MY_PORT + CLASSIC_GP_TXFONT)) == 0 && qd_state.live_count == 2);
-	call_ptr(0xA87D, MY_CPORT);  /* ClosePort on CGrafPort: rejected */
-	call_ptr(0xAA02, MY_PORT);   /* CloseCPort on GrafPort: rejected */
-	CHECK("mismatched ClosePort/CloseCPort leaves both ports live", qd_state.live_count == 2);
 	out = qd_state.handle_disposes;
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort(&myPort) */
 	CHECK("ClosePort takes the address away before the Carbon port goes", prog.cleared == 1 && prog.address == NULL);
@@ -626,8 +623,16 @@ int main(void)
 	call_ptr(0xA874, 0);            /* GetPort(NULL) */
 	CHECK("invalid/closed/null port calls leave current port 0 and myCPort intact",
 		call_get_port() == 0 && qd_state.live_count == 1);
-	call_ptr(0xAA02, MY_CPORT);  /* CloseCPort(&myCPort) */
-	CHECK("CloseCPort closes CGrafPort", qd_state.live_count == 0);
+	/* CloseCPort has the trap word of _ClosePort (Inside Macintosh volume V, Appendix C, V-603): ClosePort on a
+	   color port closes it as CloseCPort does (V-68: regions, pixel map and the rest of the record's blocks). */
+	out = qd_state.handle_disposes;
+	out2 = qd_state.ptr_disposes;
+	call_ptr(0xA87D, MY_CPORT);  /* ClosePort(&myCPort) */
+	CHECK("ClosePort closes a CGrafPort with its regions and color blocks",
+		qd_state.live_count == 0 && qd_state.handle_disposes == out + 2 && qd_state.ptr_disposes == out2 + 1);
+	call_ptr(0xA87D, MY_CPORT);  /* closed already: nothing left to release */
+	CHECK("ClosePort of a closed CGrafPort releases nothing more",
+		qd_state.handle_disposes == out + 2 && qd_state.ptr_disposes == out2 + 1);
 
 	/* 7. Framework-allocated shadow for Carbon-created port. */
 	raw = alloc_mock_port((struct classic_qd_rect){ 10, 20, 110, 220 });
@@ -758,10 +763,10 @@ int main(void)
 	call_ptr(0xA87D, MY_PORT);   /* ClosePort */
 	call_ptr(0xA86F, MY_PORT);   /* re-open closed MY_PORT */
 	CHECK("re-opening closed MY_PORT succeeds", call_get_port() == MY_PORT && qd_state.live_count == out);
-	call_ptr(0xA87D, MY_PORT);
+	call_ptr(0xAA02, MY_PORT);   /* the CloseCPort trap of the generated list closes a GrafPort too */
 	call_ptr(0xAA02, MY_CPORT);
 	call_ptr(0xAA02, MY_CPORT);  /* double CloseCPort */
-	CHECK("double CloseCPort leaves 0 live ports", qd_state.live_count == 0 && call_get_port() == 0);
+	CHECK("CloseCPort closes either kind; double CloseCPort leaves 0 live ports", qd_state.live_count == 0 && call_get_port() == 0);
 
 	{
 		uint32_t multi[20];
