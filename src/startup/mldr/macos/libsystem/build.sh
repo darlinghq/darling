@@ -9,8 +9,17 @@ case "$ARCH" in arm64) ASM=libsystem.s ;; x86_64) ASM=libsystem_x86_64.s ;;
 mkdir -p "$OUT/stub"
 if [ "$ARCH" = i386 ]; then
 	: "${LD64:?LD64 must name the cctools-port ld64 (tests/mldr/macos/probes/toolchain/run.sh builds it)}"
+	MUSL="${MUSL:-$(cd "$SRC/../../../../.." && pwd)/build-macos/musl}"
+	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
+	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" i386 > /dev/null
+	clang -target i386-apple-macos10.6 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/libsystem_malloc.c" -o "$OUT/libsystem_malloc.o"
 	clang -target i386-apple-macos10.6 -c "$SRC/$ASM" -o "$OUT/libsystem_i386.o"
-	"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib -o "$OUT/libSystem.B.dylib" "$OUT/libsystem_i386.o"
+	clang -target i386-apple-macos10.6 -c "$SRC/libc/glue/setjmp_i386.s" -o "$OUT/setjmp_i386.o"
+	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem_i386.tbd" > "$OUT/exports.txt"
+	printf 'dyld_stub_binder\n' >> "$OUT/exports.txt"
+	"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib \
+		-exported_symbols_list "$OUT/exports.txt" -o "$OUT/libSystem.B.dylib" \
+		"$OUT/libsystem_i386.o" "$OUT/libsystem_malloc.o" "$OUT/setjmp_i386.o" $(cat "$OUT/libc/gen/objs.txt")
 	exit 0
 fi
 cat > "$OUT/stub/libSystem.tbd" <<TBD

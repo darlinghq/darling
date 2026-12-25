@@ -58,8 +58,8 @@ static volatile unsigned ofl_lock_word;
 FILE **__ofl_lock(void) { libsystem_lock(&ofl_lock_word); return &ofl_head; }
 void __ofl_unlock(void) { libsystem_unlock(&ofl_lock_word); }
 
-#if defined(__ppc__) || defined(__powerpc__)
-/* ppc lseek returns 64-bit off_t across r3:r4; __syscall returns only r3. */
+#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__)
+/* 32-bit lseek returns 64-bit off_t across a register pair; __syscall returns only one register. */
 extern off_t lseek(int, off_t, int);
 off_t __lseek(int fd, off_t off, int whence) { return lseek(fd, off, whence); }
 #else
@@ -121,7 +121,7 @@ static void die(const char *msg)
 	_exit(70);
 }
 
-static long getentropy_(void *buf, unsigned long n) { return syscall(SYS_getentropy, buf, n) == -1 ? -1 : 0; }
+static long getentropy_(void *buf, size_t n) { return syscall(SYS_getentropy, buf, n) == -1 ? -1 : 0; }
 
 void libc_init(int argc, char **argv, char **envp, char **apple)
 {
@@ -131,7 +131,7 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char *p = name; *p; p++) if (*p == '/') __progname = p + 1;
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
-#if defined(__ppc__) || defined(__powerpc__)
+#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__)
 	__libc.page_size = 4096;
 #else
 	__libc.page_size = 16384;
@@ -250,8 +250,8 @@ int rand_r(unsigned int *ctx)
 	return (int)x;
 }
 #endif
-#if defined(__ppc__) || defined(__powerpc__)
-/* Mirrors libsystem_dyld.c:53-116 because PPC does not link libsystem_dyld.c. */
+#if defined(__ppc__) || defined(__powerpc__) || defined(__i386__)
+/* Mirrors libsystem_dyld.c:53-116 because the ppc and i386 libSystems do not link libsystem_dyld.c. */
 struct exit_handler { void (*fn)(void *); void *arg; void *dso; struct exit_handler *next; };
 static struct exit_handler *exit_handlers;
 extern void __stdio_exit(void);
@@ -285,6 +285,13 @@ void exit(int status)
 	__cxa_finalize(0);
 	__stdio_exit();
 	_exit(status);
+}
+#endif
+
+#ifdef __i386__
+__attribute__((used, constructor)) static void i386_libsystem_init(int argc, char **argv, char **envp, char **apple)
+{
+	libc_init(argc, argv, envp, apple);
 }
 #endif
 

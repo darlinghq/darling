@@ -1,11 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# build_libc.sh MUSL OUT: compiles the musl files in musl-files.txt plus our glue into OUT/libc/*.o (arm64 or ppc Darwin, freestanding).
-# Env: ARCH (arm64|ppc, default arm64), PPC_PREFIX (required for ARCH=ppc), JOBS (4). The musl tree comes from fetch.sh; nothing in it is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
+# build_libc.sh MUSL OUT [arm64|i386|ppc]: compiles the musl files in musl-files.txt plus our glue into OUT/libc/*.o (arm64, i386 or ppc Darwin, freestanding).
+# Env: ARCH (arm64|i386|ppc, default arm64; the third argument wins over it), PPC_PREFIX (required for ARCH=ppc), JOBS (4). The musl tree comes from fetch.sh; nothing in it is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 M="$(cd "${1:?usage: build_libc.sh MUSL OUT}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT}"
-ARCH="${ARCH:-arm64}"
+ARCH="${3:-${ARCH:-arm64}}"
 G="$OUT/libc/gen"; O="$OUT/libc/obj"
 mkdir -p "$G/bits" "$O"
 case "$ARCH" in
@@ -15,6 +15,13 @@ arm64)
 	CF=(-target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=c99 -nostdinc
 		-D_XOPEN_SOURCE=700 -D__environ=environ -Wno-everything
 		-I"$HERE/shim" -I"$G" -I"$M/src/include" -I"$M/src/internal" -I"$M/arch/aarch64" -I"$M/arch/generic" -I"$M/include")
+	;;
+i386)
+	CC=clang
+	M_ARCH=i386
+	CF=(-target i386-apple-macos10.6 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-common -std=c99 -nostdinc
+		-D_XOPEN_SOURCE=700 -D__environ=environ -Wno-everything
+		-I"$HERE/shim" -I"$G" -I"$M/src/include" -I"$M/src/internal" -I"$M/arch/i386" -I"$M/arch/generic" -I"$M/include")
 	;;
 ppc)
 	: "${PPC_PREFIX:?PPC_PREFIX must be set for ARCH=ppc}"
@@ -36,7 +43,14 @@ for pf in "$HERE"/patches/*.patch; do
 	grep '^+++ b/' "$pf" | sed 's#^+++ b/##' | while read -r rel; do mkdir -p "$P/$(dirname "$rel")"; cp "$M/$rel" "$P/$rel"; done
 	patch -s -p1 -d "$P" < "$pf"
 done
-{ grep -v '^#' "$HERE/musl-files.txt" | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done; ls "$HERE"/glue/*.c; } > "$G/files.txt"
+{
+	grep -v '^#' "$HERE/musl-files.txt" | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
+	if [ "$ARCH" = i386 ]; then
+		echo "$M/src/math/__fpclassifyl.c"
+		echo "$M/src/math/__signbitl.c"
+	fi
+	ls "$HERE"/glue/*.c
+} > "$G/files.txt"
 while read -r f; do [ -f "$f" ] || { echo "FAIL: missing source $f"; exit 1; }; done < "$G/files.txt"
 # object names are unique by directory plus file name, so two sources named alike never overwrite each other
 objname() { local n="${1#$M/}"; n="${n#$P/}"; n="${n#$HERE/}"; echo "$O/$(echo "${n%.c}" | tr '/' '_').o"; }
