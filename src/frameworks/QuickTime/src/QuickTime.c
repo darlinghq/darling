@@ -952,6 +952,23 @@ static void music_prepare(struct MovieStorage *storage)
 #endif
 }
 
+/* Open the audio output for the sampled sound before the movie's time starts
+ * to move: opening it takes a while (connecting to the sound server, longer
+ * on a busy or unreachable one), which would otherwise pass as movie time. */
+static void sound_prepare(struct MovieStorage *storage)
+{
+#if !__LP64__
+    if (!storage->active)
+        return;
+    if (!storage->sound)
+        storage->sound = movie_sound(storage);
+    if (storage->sound)
+        qt_sound_prepare(storage->sound);
+#else
+    (void)storage;
+#endif
+}
+
 /* Tell the music what the movie's time does; called after every change of
  * the rate, time, volume or active state. An inactive movie is not serviced,
  * so it makes no sound. */
@@ -988,6 +1005,8 @@ void StartMovie(Movie theMovie)
         return;
     if (storage->value.timeline.preferred_rate > 0)
         music_prepare(storage);
+    if (storage->value.timeline.preferred_rate != 0)
+        sound_prepare(storage);
     qt_timeline_set_rate(&storage->value.timeline,
                          storage->value.timeline.preferred_rate, playback_clock());
     music_sync(storage);
@@ -1093,6 +1112,8 @@ void SetMovieRate(Movie theMovie, Fixed rate)
         return;
     if (rate > 0)
         music_prepare(storage);
+    if (rate != 0)
+        sound_prepare(storage);
     qt_timeline_set_rate(&storage->value.timeline, rate, playback_clock());
     music_sync(storage);
     movies_error = noErr;
