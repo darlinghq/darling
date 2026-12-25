@@ -689,8 +689,17 @@ static void testGroups(void)
 	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(mixed, kCMTagStereoRightEye, &index) == sample && index == 1);
 	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(mixed, kCMTagStereoRightEye, NULL) == NULL);
 	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTagCollection(mixed, tags[1], &index) == sample && index == 1);
-	// one of each type carries the media type tag
-	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(mixed, kCMTagMediaTypeVideo, NULL) == sample);
+	// a pixel and a sample buffer under the same tags are two matches, so no lookup returns either
+	const void *sameTags[2] = { tags[0], tags[0] };
+	CFArrayRef sameCollections = CFArrayCreate(NULL, sameTags, 2, &kCFTypeArrayCallBacks);
+	CMTaggedBufferGroupRef alike = NULL;
+	CHECK(CMTaggedBufferGroupCreate(NULL, sameCollections, mixedArray, &alike) == noErr);
+	CHECK(CMTaggedBufferGroupGetNumberOfMatchesForTagCollection(alike, tags[0]) == 2);
+	index = 99;
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(alike, kCMTagMediaTypeVideo, &index) == NULL);
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(alike, kCMTagMediaTypeVideo, &index) == NULL);
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTagCollection(alike, tags[0], &index) == NULL);
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTagCollection(alike, tags[0], &index) == NULL && index == 99);
 	CMTaggedBufferGroupFormatDescriptionRef mixedFormat = NULL;
 	CHECK(CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(NULL, mixed, &mixedFormat) == noErr);
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, mixed));

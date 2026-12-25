@@ -176,19 +176,18 @@ CMItemCount CMTaggedBufferGroupGetNumberOfMatchesForTagCollection(CMTaggedBuffer
 	return matches;
 }
 
-// The only buffer of the given type whose collection matches; NULL when there is none or more than one.
+// The buffer of the only matching collection, if it is of the given type; NULL when none or several match.
 static CFTypeRef uniqueBuffer(CMTaggedBufferGroupRef group, CFTypeID type, CFIndex *indexOut,
 	Boolean (^matches)(CMTagCollectionRef))
 {
 	CFTypeRef found = NULL;
-	CFIndex foundIndex = 0;
+	CFIndex foundIndex = 0, matching = 0;
 	for (CFIndex i = 0; i < CMTaggedBufferGroupGetCount(group); i++) {
-		CFTypeRef buffer = bufferAtIndex(group, i, type);
-		if (buffer == NULL || !matches(CMTaggedBufferGroupGetTagCollectionAtIndex(group, i)))
+		if (!matches(CMTaggedBufferGroupGetTagCollectionAtIndex(group, i)))
 			continue;
-		if (found != NULL)
+		if (++matching > 1)
 			return NULL;
-		found = buffer;
+		found = bufferAtIndex(group, i, type);
 		foundIndex = i;
 	}
 	if (found != NULL && indexOut != NULL)
