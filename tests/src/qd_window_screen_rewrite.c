@@ -134,6 +134,29 @@ int main(void)
 	expect("4: the value written again after the event loop shows in the window", pixelIs(10, 10, 5));
 	expect("4: the pixel not written again keeps QuickDraw's color", pixelIs(20, 10, 255));
 
+	// 5. a window that is shown, with nothing drawn in it yet, has the screen: the value that the screen's memory had before the window came
+	// replaces the window's background when the program writes it there now; and so in the part that a larger window gains
+	static const unsigned char second[] = "\005fresh";
+	Rect place = { 220, 80, 260, 180 };
+	uint8_t* first = (uint8_t*) GetPixBaseAddr((*main)->gdPMap) + 230L * GetPixRowBytes((*main)->gdPMap) + 90;
+	uint8_t* gained = (uint8_t*) GetPixBaseAddr((*main)->gdPMap) + 290L * GetPixRowBytes((*main)->gdPMap) + 90;
+	*first = 255;
+	*gained = 255;
+	pump(0.3);
+	WindowPtr fresh = NewCWindow(NULL, &place, second, true, plainDBox, (WindowPtr) -1, false, 0);
+	expect("5: NewCWindow", fresh != NULL);
+	if (fresh != NULL) {
+		SetPortWindowPort(fresh);
+		expect("5: the memory has the background of the shown window", *first == 0);
+		*first = 255;
+		expect("5: the value written into the shown window shows", pixelIs(10, 10, 255));
+		SizeWindow(fresh, 100, 100, true);
+		expect("5: the memory has the background of the part it gained", *gained == 0);
+		*gained = 255;
+		expect("5: the value written into the part it gained shows", pixelIs(10, 70, 255));
+		DisposeWindow(fresh);
+	}
+
 	DisposeWindow(window);
 	SetDepth(main, 32, 0, 0);
 	request(0);
