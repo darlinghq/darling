@@ -496,9 +496,11 @@ static void testMalformedState(void)
 	NSDictionary *state = unit.fullState;
 	threshold.value = -30;
 
-	for (NSString *key in @[@"version", @"type", @"subtype", @"manufacturer", @"data"]) {
+	NSDictionary *wrong = @{ @"version": @"wrong", @"type": @"wrong", @"subtype": @"wrong", @"manufacturer": @"wrong",
+		@"data": @"wrong", @"name": @1, @"render-quality": @"wrong", @"cpu-load": @"wrong", @"element-name": @{ @"0": @{ @"0": @1 } } };
+	for (NSString *key in wrong) {
 		NSMutableDictionary *bad = [[state mutableCopy] autorelease];
-		bad[key] = @"wrong";
+		bad[key] = wrong[key];
 		CFPropertyListRef plist = (CFPropertyListRef) bad;
 		CHECK(AudioUnitSetProperty(v2, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &plist, sizeof(plist)) == kAudioUnitErr_InvalidPropertyValue);
 		unit.fullState = bad;
