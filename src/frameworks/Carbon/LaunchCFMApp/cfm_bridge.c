@@ -574,6 +574,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
 	{ "InterfaceLib", "GetFSQHdr", cfm_tb_get_fs_q_hdr },
 	{ "InterfaceLib", "MakeDataExecutable", cfm_tb_make_data_executable },
+	/* CarbonLib programs that generate code import it too; the frameworks do not export it (Mac OS X 10.14.4 has none) */
+	{ "CarbonLib", "MakeDataExecutable", cfm_tb_make_data_executable },
 	{ "InterfaceLib", "SetUpA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "RestoreA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "Environs", cfm_tb_environs },

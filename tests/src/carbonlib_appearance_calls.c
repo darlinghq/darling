@@ -4,7 +4,8 @@
 // the image well accessors SetImageWellContentInfo, GetImageWellContentInfo and SetImageWellTransform (the image well's
 // content and transform data), SetControlSupervisor, ApplyThemeBackground and AppendDialogItemList (Control Manager
 // Reference, Appearance Manager Reference, Dialog Manager Reference), with the items appended relative to an item, and an item
-// in a hidden embedding control, which FindDialogItem does not find.
+// in a hidden embedding control, which FindDialogItem does not find, a control item sized while hidden is shown on the item's rectangle, and
+// FindDialogItem returns the deepest control of an embedding hierarchy.
 //
 // Needs a window system (X11 or Wayland). Build for i386 and run with `darling shell`.
 #include <Carbon/Carbon.h>
@@ -154,6 +155,24 @@ static void testAppendDialogItemList(void)
 	CHECK(FindDialogItem(dialog, onlySecond) == -1);
 	ShowControl(pane);
 	CHECK(FindDialogItem(dialog, onlySecond) == 1);
+
+	// a control item sized while it is hidden is back on the item's rectangle once the item is shown
+	Rect controlBounds, itemBounds;
+
+	HideDialogItem(dialog, 2);
+	SizeDialogItem(dialog, 2, 120, 20);
+	ShowDialogItem(dialog, 2);
+	GetDialogItem(dialog, 2, &type, &handle, &itemBounds);
+	GetControlBounds(itemControl, &controlBounds);
+	CHECK(itemBounds.left == second.left && itemBounds.right == second.left + 120);
+	CHECK(EqualRect(&controlBounds, &itemBounds));
+
+	// with an embedding hierarchy FindDialogItem returns the deepest control at the point: where item 2 (embedded in the pane) lies over
+	// item 1, item 2 is found, not item 1, which a linear search of the item list finds first
+	Point overlap = { (short) (second.top + 2), (short) (second.left + 2) };
+
+	CHECK(overlap.v < first.bottom && overlap.h < first.right);
+	CHECK(FindDialogItem(dialog, overlap) == 1);
 	DisposeHandle(items);
 	DisposeDialog(dialog);
 }
