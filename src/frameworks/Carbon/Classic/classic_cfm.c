@@ -177,7 +177,13 @@ void classic_cfm_set_powerpc(struct classic_cfm *c, const struct cfm_host *host,
 	c->ppc_refused = addr24 != 0;
 }
 
-/* The PowerPC table, made at its first use; NULL when the program has no PowerPC host, runs with 24-bit addressing, or there is no memory */
+void classic_cfm_set_lowmem(struct classic_cfm *c, uint32_t lowmem_at)
+{
+	c->lowmem_at = lowmem_at;
+}
+
+/* The PowerPC table, made at its first use; NULL when the program has no PowerPC host, runs with 24-bit addressing, or there is no memory. Its
+   PowerPC code shares the program's low memory (classic_cfm_set_lowmem); a host that cannot serve the window leaves loads below 0x10000 unserved. */
 static struct cfm_fragments *ppc_table(struct classic_cfm *c)
 {
 	if (c->ppc_host == NULL || c->ppc_refused)
@@ -186,6 +192,8 @@ static struct cfm_fragments *ppc_table(struct classic_cfm *c)
 		if (!cfm_fragments_init(&c->ppc, c->ppc_host))
 			return NULL;
 		c->ppc_ready = 1;
+		if (c->lowmem_at != 0 && c->ppc_host->register_lowmem != NULL)
+			(void)c->ppc_host->register_lowmem(c->ppc_host->ctx, c->lowmem_at, CLASSIC_LOWMEM_SIZE);
 	}
 	return &c->ppc;
 }
