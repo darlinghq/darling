@@ -3,7 +3,8 @@
 // UITraitBridgedEnvironmentKey: an environment key of SwiftUI that reads and writes a UIKit trait. The expectations
 // hold on macOS 26.7.3 (Mac Catalyst). No display needed.
 //
-// Build (guest binary, against a configured build tree): swiftc with -F <SDK>/System/iOSSupport/System/Library/Frameworks
+// Build it as a Mac Catalyst program (-target <arch>-apple-ios26.0-macabi): otherwise dyld does not find the UIKit of
+// iOSSupport. Against a configured build tree: swiftc with -F <SDK>/System/iOSSupport/System/Library/Frameworks
 // -I <build>/swift-overlay-modules/<arch>, -I <build>/swift-overlay-modules/iOSSupport/<arch> (UIKit) and
 // @<build>/src/external/swift/openswiftui-test-flags.rsp (SwiftUI), linked with -framework UIKit -framework SwiftUI.
 
