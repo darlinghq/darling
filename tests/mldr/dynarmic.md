@@ -141,6 +141,15 @@ behind them. Prints `PASS` and exits 0; exits 1 if a lazy pointer was not bound
 at launch, 2 if the program has no lazy pointers (it was linked with chained
 fixups), 3 if a call gave a wrong result.
 
+`dyld-system-library-slots.c` is built like `dynarmic-hwcaps-guest.c`. It
+runs itself twice: one child loads CoreFoundation and then libobjc, the other
+Foundation, so that the libraries are loaded in a different order. Each child
+prints where libobjc, libsystem_kernel, libsystem_c, libsystem_pthread and
+CoreFoundation are; the parent checks that both saw them at the same
+addresses, as dyld gives each system library a slot from its install name
+(ahead-of-time translations are made for those addresses). Prints `PASS` and
+exits 0, 1 if an address differs, 2 if a child failed.
+
 Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
 commands. It checks wall-clock time, the optional timezone result pointer,
 and rejection of an unmapped output. Expect status 59.
@@ -353,3 +362,4 @@ functions, runs it again in a forked child, and rewrites a function in its own
 `__TEXT` (made writable, written, flushed) which must then run as rewritten.
 It prints `PASS` and exits 0 in its first run and in later runs, which use
 the saved translations.
+
