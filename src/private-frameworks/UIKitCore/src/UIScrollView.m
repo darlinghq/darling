@@ -567,12 +567,19 @@ static const CGFloat refreshHeight = 44;
 		return;
 	}
 	if (event.phase == UIMHScrollPhaseNone) {
-		/* A wheel notch moves the content at once: no drag, no deceleration. */
-		[self _showIndicators];
+		/* QUIRK: a wheel notch sends the delegate a drag.  Not documented.  Evidence:
+		 * black-box observation on macOS 26.7.3 (tier 2).
+		 * Test: tests/src/uikit_input_scroll.m */
+		/* A wheel notch moves the content at once, as a drag that begins and
+		 * ends around the move, without deceleration (observed on macOS 26.7.3). */
+		[self _beginDrag];
 		[self _applyDelta:delta rubberBand:NO];
 		if (_pagingEnabled)
 			[self setContentOffset:[self _pageOffsetForOffset:[self contentOffset]
 			                                         velocity:CGPointMake(-delta.x * 1000, -delta.y * 1000)]];
+		_dragging = NO;
+		if ([_delegate respondsToSelector:@selector(scrollViewDidEndDragging:willDecelerate:)])
+			[_delegate scrollViewDidEndDragging:self willDecelerate:NO];
 		[self _hideIndicatorsLater];
 		return;
 	}
@@ -589,6 +596,26 @@ static const CGFloat refreshHeight = 44;
 	}
 	if (event.phase & (UIMHScrollPhaseEnded | UIMHScrollPhaseCancelled))
 		[self _endDrag];
+}
+
+#pragma mark - Keys
+
+/* Page Up, Page Down, Home and End, by their HID usages.  A page is four
+ * fifths of the visible height. */
+- (void)_scrollByKey:(UIKeyboardHIDUsage)usage
+{
+	CGPoint offset = [self contentOffset], minimum = [self _minimumOffset], maximum = [self _maximumOffset];
+	UIEdgeInsets inset = [self adjustedContentInset];
+	CGFloat page = ([self bounds].size.height - inset.top - inset.bottom) * 0.8;
+	if (_scrollDisabled)
+		return;
+	if (usage == UIKeyboardHIDUsageKeyboardPageUp)
+		offset.y = MAX(offset.y - page, minimum.y);
+	else if (usage == UIKeyboardHIDUsageKeyboardPageDown)
+		offset.y = MIN(offset.y + page, maximum.y);
+	else
+		offset.y = usage == UIKeyboardHIDUsageKeyboardHome ? minimum.y : maximum.y;
+	[self setContentOffset:offset animated:YES];
 }
 
 #pragma mark - Zooming
@@ -636,6 +663,26 @@ static const CGFloat refreshHeight = 44;
 }
 
 @end
+
+/* QUIRK: the paging keys scroll, without any first responder, the window's
+ * content scroll view: the root view controller's view, or its first subview,
+ * when that is a scroll view.  Scroll views elsewhere in the hierarchy get
+ * nothing.  Not documented.  Evidence: black-box observation of Mac Catalyst
+ * on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_scroll.m. */
+void _UIKitScrollContentByKey(UIWindow *window, UIKeyboardHIDUsage usage)
+{
+	if (usage != UIKeyboardHIDUsageKeyboardPageUp && usage != UIKeyboardHIDUsageKeyboardPageDown
+	    && usage != UIKeyboardHIDUsageKeyboardHome && usage != UIKeyboardHIDUsageKeyboardEnd)
+		return;
+	UIViewController *controller = [window rootViewController];
+	while ([controller presentedViewController] != nil)
+		controller = [controller presentedViewController];
+	UIView *view = [controller viewIfLoaded];
+	if (![view isKindOfClass:[UIScrollView class]])
+		view = [[view subviews] firstObject];
+	if ([view isKindOfClass:[UIScrollView class]] && ![view isHidden])
+		[(UIScrollView *)view _scrollByKey:usage];
+}
 
 void _UIKitDispatchScroll(UIView *view, UIMHScrollEvent *event)
 {

@@ -76,6 +76,18 @@
 
 @end
 
+/* One undo step: the text at location, length long, takes the place of removed. */
+__attribute__((visibility("hidden")))
+@interface _UITextUndo : NSObject {
+@public
+	NSUInteger location, length;
+	NSMutableAttributedString *removed;
+	NSString *name;
+}
+@end
+@implementation _UITextUndo
+@end
+
 @implementation _UITextEditor {
 	__weak id<_UITextEditorHost> _host;
 	NSMutableAttributedString *_text;
@@ -84,6 +96,11 @@
 	/* The end of the selection that stays put while it is extended. */
 	NSUInteger _anchor;
 	BOOL _layoutValid;
+	/* The step that typing goes on growing, until the selection moves. */
+	_UITextUndo *_typing;
+	NSUndoManager *_undoManager;
+	/* The text that marked text replaced, for the undo of the whole composition. */
+	NSAttributedString *_beforeMarked;
 	/* Set while the editor itself writes the text storage. */
 	BOOL _writing;
 }
@@ -124,6 +141,7 @@
 - (void)dealloc
 {
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[_undoManager removeAllActionsWithTarget:self];
 }
 
 /* An app that edits textStorage directly changes the view's text. */
@@ -132,6 +150,7 @@
 	if (_writing)
 		return;
 	[_text setAttributedString:_textStorage];
+	[self _forgetUndo];
 	NSUInteger length = [_text length];
 	_selected.location = MIN(_selected.location, length);
 	_selected.length = MIN(_selected.length, length - _selected.location);
@@ -151,6 +170,7 @@
 - (void)setAttributedText:(NSAttributedString *)text
 {
 	[_text setAttributedString:text ?: [[NSAttributedString alloc] init]];
+	[self _forgetUndo];
 	_marked = NSMakeRange(NSNotFound, 0);
 	_selected = NSMakeRange([_text length], 0);
 	_anchor = [_text length];
@@ -173,6 +193,7 @@
 {
 	if (NSEqualRanges(range, _selected))
 		return;
+	_typing = nil;
 	_selected = range;
 	[_host _selectionDidChange];
 }
@@ -351,14 +372,110 @@
 	[self invalidateLayout];
 }
 
+#pragma mark - Undo
+
+- (void)endUndoCoalescing { _typing = nil; }
+
+/* A change the program made leaves the recorded ranges meaningless. */
+- (void)_forgetUndo
+{
+	_typing = nil;
+	_beforeMarked = nil;
+	[_undoManager removeAllActionsWithTarget:self];
+}
+
+- (_UITextUndo *)_registerUndoAt:(NSUInteger)location length:(NSUInteger)length
+			 removed:(NSAttributedString *)removed name:(NSString *)name
+{
+	id host = _host;
+	NSUndoManager *manager = [host isKindOfClass:[UIResponder class]] ? [(UIResponder *)host undoManager] : nil;
+	if (manager == nil || ![manager isUndoRegistrationEnabled])
+		return nil;
+	if (manager != _undoManager) {
+		[_undoManager removeAllActionsWithTarget:self];
+		_undoManager = manager;
+	}
+	_UITextUndo *step = [[_UITextUndo alloc] init];
+	step->location = location;
+	step->length = length;
+	step->removed = [removed mutableCopy];
+	step->name = name;
+	[manager registerUndoWithTarget:self selector:@selector(_applyUndo:) object:step];
+	[manager setActionName:name];
+	return step;
+}
+
+/* Records that range is about to become length characters long.  Typing and
+ * deleting backwards where typing left off are one step. */
+- (void)_recordReplace:(NSRange)range length:(NSUInteger)length name:(NSString *)name
+{
+	_UITextUndo *step = _typing;
+	if (step != nil && [name isEqualToString:@"Typing"] && _undoManager != nil && [_undoManager canUndo]) {
+		if (range.length == 0 && range.location == step->location + step->length) {
+			step->length += length;
+			return;
+		}
+		if (length == 0 && range.length > 0 && NSMaxRange(range) == step->location + step->length) {
+			if (range.length <= step->length) {
+				step->length -= range.length;
+			} else {
+				NSRange before = NSMakeRange(range.location, range.length - step->length);
+				[step->removed insertAttributedString:[_text attributedSubstringFromRange:before] atIndex:0];
+				step->location = range.location;
+				step->length = 0;
+			}
+			return;
+		}
+	}
+	step = [self _registerUndoAt:range.location length:length
+			     removed:[_text attributedSubstringFromRange:range] name:name];
+	_typing = [name isEqualToString:@"Typing"] ? step : nil;
+}
+
+/* Undoes, or redoes, one step; the delegate is asked as for typing. */
+- (void)_applyUndo:(_UITextUndo *)step
+{
+	_typing = nil;
+	NSRange range = NSMakeRange(step->location, step->length);
+	if (NSMaxRange(range) > [_text length]
+	    || ![_host _shouldChangeTextInRange:range replacement:[step->removed string]]
+	    || NSMaxRange(range) > [_text length])
+		return;
+	NSAttributedString *current = [_text attributedSubstringFromRange:range];
+	NSUInteger restored = [step->removed length];
+	BOOL undoing = [_undoManager isUndoing];
+	[self _registerUndoAt:range.location length:restored removed:current name:step->name];
+	[_text replaceCharactersInRange:range withAttributedString:step->removed];
+	[self invalidateLayout];
+	_marked = NSMakeRange(NSNotFound, 0);
+	/* Undo selects what it brought back; redo leaves the caret after it. */
+	_selected = undoing ? NSMakeRange(range.location, restored) : NSMakeRange(range.location + restored, 0);
+	_anchor = _selected.location;
+	[_host _textDidChangeByUser];
+	[_host _selectionDidChange];
+}
+
 /* A change the user made: the host may refuse it and hears about it. */
 - (void)_userReplace:(NSRange)range with:(NSString *)text
+{
+	[self _userReplace:range with:text name:@"Typing"];
+}
+
+- (void)_userReplace:(NSRange)range with:(NSString *)text name:(NSString *)name
 {
 	if (![_host _shouldChangeTextInRange:range replacement:text])
 		return;
 	/* The delegate may have changed the text. */
 	if (NSMaxRange(range) > [_text length])
 		return;
+	if (_marked.location != NSNotFound && _beforeMarked != nil) {
+		/* The composition is one step, from the text it started on. */
+		_typing = nil;
+		[self _registerUndoAt:range.location length:[text length] removed:_beforeMarked name:@"Typing"];
+		_beforeMarked = nil;
+	} else {
+		[self _recordReplace:range length:[text length] name:name];
+	}
 	[self _replace:range with:text];
 	_marked = NSMakeRange(NSNotFound, 0);
 	_anchor = range.location + [text length];
@@ -377,6 +494,7 @@
 {
 	if (NSMaxRange(range) > [_text length])
 		return;
+	[self _forgetUndo];
 	[self _replace:range with:text];
 	_marked = NSMakeRange(NSNotFound, 0);
 	_anchor = range.location + [text length];
@@ -398,6 +516,10 @@
 {
 	NSRange range = _marked.location != NSNotFound ? _marked : _selected;
 	text = text ?: @"";
+	if (_marked.location == NSNotFound && NSMaxRange(range) <= [_text length]) {
+		_typing = nil;
+		_beforeMarked = [_text attributedSubstringFromRange:range];
+	}
 	[self _replace:range with:text];
 	_marked = [text length] > 0 ? NSMakeRange(range.location, [text length]) : NSMakeRange(NSNotFound, 0);
 	NSUInteger caret = range.location + MIN(selected.location, [text length]);
@@ -408,11 +530,15 @@
 
 - (void)unmarkText
 {
+	if (_marked.location != NSNotFound && _beforeMarked != nil)
+		[self _registerUndoAt:_marked.location length:_marked.length removed:_beforeMarked name:@"Typing"];
+	_beforeMarked = nil;
 	_marked = NSMakeRange(NSNotFound, 0);
 }
 
 - (void)_moveTo:(NSUInteger)index extend:(BOOL)extend
 {
+	_typing = nil;
 	if (!extend) {
 		_anchor = index;
 		[self _select:NSMakeRange(index, 0)];
@@ -468,6 +594,66 @@
 	return [self indexForPoint:CGPointMake(forward ? 1.0e7 : 0, CGRectGetMidY(caret))];
 }
 
+- (NSUInteger)_paragraphEdge:(NSUInteger)index forward:(BOOL)forward
+{
+	NSString *string = [_text string];
+	if (forward) {
+		while (index < [string length] && [string characterAtIndex:index] != '\n')
+			index++;
+	} else {
+		while (index > 0 && [string characterAtIndex:index - 1] != '\n')
+			index--;
+	}
+	return index;
+}
+
+- (void)_deleteRange:(NSRange)range
+{
+	if (range.length > 0)
+		[self _userReplace:range with:@""];
+}
+
+/* The word around index, or the one character there. */
+- (NSRange)_wordRangeAt:(NSUInteger)index
+{
+	NSString *string = [_text string];
+	NSCharacterSet *word = [NSCharacterSet alphanumericCharacterSet];
+	NSUInteger length = [string length];
+	if (length == 0)
+		return NSMakeRange(0, 0);
+	if (index >= length || (index > 0 && ![word characterIsMember:[string characterAtIndex:index]]
+				&& [word characterIsMember:[string characterAtIndex:index - 1]]))
+		index = MIN(index, length) - 1;
+	if (![word characterIsMember:[string characterAtIndex:index]])
+		return [string rangeOfComposedCharacterSequenceAtIndex:index];
+	NSUInteger start = index, end = index;
+	while (start > 0 && [word characterIsMember:[string characterAtIndex:start - 1]])
+		start--;
+	while (end < length && [word characterIsMember:[string characterAtIndex:end]])
+		end++;
+	return NSMakeRange(start, end - start);
+}
+
+/* A click at index: two in a row take the word, three the paragraph. */
+/* QUIRK: a double click selects the word, a triple click the paragraph, and a
+ * Shift-click extends the selection.  Not in the UIKit documentation.  Evidence:
+ * black-box observation on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_text.m */
+- (void)selectAtIndex:(NSUInteger)index clicks:(NSUInteger)clicks extend:(BOOL)extend
+{
+	index = MIN(index, [_text length]);
+	_typing = nil;
+	if (extend) {
+		[self _moveTo:index extend:YES];
+	} else if (clicks == 2) {
+		[self setSelectedRange:[self _wordRangeAt:index]];
+	} else if (clicks >= 3) {
+		NSUInteger start = [self _paragraphEdge:index forward:NO];
+		[self setSelectedRange:NSMakeRange(start, [self _paragraphEdge:index forward:YES] - start)];
+	} else {
+		[self setSelectedRange:NSMakeRange(index, 0)];
+	}
+}
+
 /* Commands are named by the AppKit key binding selectors that UIKitMacHelper
  * forwards. */
 - (void)performCommand:(NSString *)command
@@ -499,6 +685,61 @@
 		[self _moveTo:collapse ? _selected.location : [self _index:head byCharacter:-1] extend:extend];
 	} else if ([command isEqualToString:@"moveRight:"]) {
 		[self _moveTo:collapse ? NSMaxRange(_selected) : [self _index:head byCharacter:1] extend:extend];
+	} else if ([command isEqualToString:@"moveForward:"]) {
+		[self _moveTo:collapse ? NSMaxRange(_selected) : [self _index:head byCharacter:1] extend:extend];
+	} else if ([command isEqualToString:@"moveBackward:"]) {
+		[self _moveTo:collapse ? _selected.location : [self _index:head byCharacter:-1] extend:extend];
+	} else if ([command isEqualToString:@"moveToBeginningOfParagraph:"]
+		   || [command isEqualToString:@"moveParagraphBackward:"]) {
+		/* The paragraph move goes on to the paragraph before. */
+		NSUInteger start = [self _paragraphEdge:head forward:NO];
+		if (start == head && head > 0 && [command isEqualToString:@"moveParagraphBackward:"])
+			start = [self _paragraphEdge:head - 1 forward:NO];
+		[self _moveTo:start extend:extend];
+	} else if ([command isEqualToString:@"moveToEndOfParagraph:"]
+		   || [command isEqualToString:@"moveParagraphForward:"]) {
+		NSUInteger end = [self _paragraphEdge:head forward:YES];
+		if (end == head && head < [_text length] && [command isEqualToString:@"moveParagraphForward:"])
+			end = [self _paragraphEdge:head + 1 forward:YES];
+		[self _moveTo:end extend:extend];
+	} else if ([command isEqualToString:@"deleteWordForward:"]) {
+		NSRange range = _selected;
+		if (range.length == 0)
+			range.length = [self _index:range.location byWord:1] - range.location;
+		[self _deleteRange:range];
+	} else if ([command isEqualToString:@"deleteToBeginningOfLine:"]
+		   || [command isEqualToString:@"deleteToBeginningOfParagraph:"]) {
+		NSRange range = _selected;
+		if (range.length == 0) {
+			NSUInteger start = [command hasSuffix:@"Line:"] ? [self _lineEdge:range.location forward:NO]
+								       : [self _paragraphEdge:range.location forward:NO];
+			range = NSMakeRange(start, range.location - start);
+		}
+		[self _deleteRange:range];
+	} else if ([command isEqualToString:@"deleteToEndOfLine:"]
+		   || [command isEqualToString:@"deleteToEndOfParagraph:"]) {
+		NSRange range = _selected;
+		if (range.length == 0)
+			range.length = ([command hasSuffix:@"Line:"] ? [self _lineEdge:range.location forward:YES]
+								   : [self _paragraphEdge:range.location forward:YES]) - range.location;
+		[self _deleteRange:range];
+	} else if ([command isEqualToString:@"transpose:"]) {
+		/* The characters on the two sides of the caret change places. */
+		NSUInteger at = _selected.location;
+		if (_selected.length == 0 && [_text length] > 1 && at > 0) {
+			at = MIN(at, [_text length] - 1);
+			NSString *pair = [[_text string] substringWithRange:NSMakeRange(at - 1, 2)];
+			[self _userReplace:NSMakeRange(at - 1, 2)
+				      with:[NSString stringWithFormat:@"%@%@", [pair substringFromIndex:1], [pair substringToIndex:1]]];
+		}
+	} else if ([command isEqualToString:@"undo:"] || [command isEqualToString:@"redo:"]) {
+		_typing = nil;
+		id host = _host;
+		NSUndoManager *manager = [host isKindOfClass:[UIResponder class]] ? [(UIResponder *)host undoManager] : nil;
+		if ([command isEqualToString:@"undo:"] && [manager canUndo])
+			[manager undo];
+		else if ([command isEqualToString:@"redo:"] && [manager canRedo])
+			[manager redo];
 	} else if ([command isEqualToString:@"moveWordLeft:"]) {
 		[self _moveTo:[self _index:head byWord:-1] extend:extend];
 	} else if ([command isEqualToString:@"moveWordRight:"]) {
@@ -528,12 +769,15 @@
 		if (_selected.length == 0 || [_host _isSecureText])
 			return;
 		[[UIPasteboard generalPasteboard] setString:[[_text string] substringWithRange:_selected]];
+		_typing = nil;
 		if ([command isEqualToString:@"cut:"])
-			[self _userReplace:_selected with:@""];
+			[self _userReplace:_selected with:@"" name:@"Cut"];
 	} else if ([command isEqualToString:@"paste:"]) {
 		NSString *string = [[UIPasteboard generalPasteboard] string];
-		if (string != nil)
-			[self insertText:string];
+		if (string != nil) {
+			_typing = nil;
+			[self _userReplace:_marked.location != NSNotFound ? _marked : _selected with:string name:@"Paste"];
+		}
 	}
 }
 

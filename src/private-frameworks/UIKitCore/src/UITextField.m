@@ -58,6 +58,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	NSString *_placeholder;
 	BOOL _editing;
 	CGFloat _scroll;
+	BOOL _dragSelects;
 }
 
 - (void)_fieldInit
@@ -377,8 +378,10 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_editing = YES;
 	if (_clearsOnBeginEditing || _secureTextEntry)
 		[self setText:@""];
-	if (_clearsOnInsertion)
-		[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
+	/* QUIRK: focus from the program selects all of a field's text.  Not
+	 * documented.  Evidence: black-box observation on macOS 26.7.3 (tier 2).
+	 * Test: tests/src/uikit_input_text.m */
+	[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
 	[self setNeedsDisplay];
 	[self setNeedsLayout];
 	if ([_delegate respondsToSelector:@selector(textFieldDidBeginEditing:)])
@@ -400,6 +403,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_editing = NO;
 	_scroll = 0;
 	[_editor unmarkText];
+	[_editor endUndoCoalescing];
 	[self setNeedsDisplay];
 	[self setNeedsLayout];
 	if ([_delegate respondsToSelector:@selector(textFieldDidEndEditing:reason:)])
@@ -432,13 +436,20 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 		}
 		return NO;
 	}
-	if (_editing || [self becomeFirstResponder])
-		[_editor setSelectedRange:NSMakeRange([self _indexForTouch:touch], 0)];
+	BOOL wasEditing = _editing;
+	if (_editing || [self becomeFirstResponder]) {
+		/* A field's paragraph is all of its text. */
+		[_editor selectAtIndex:[self _indexForTouch:touch] clicks:[touch tapCount]
+				extend:wasEditing && ([event modifierFlags] & UIKeyModifierShift) != 0];
+	}
+	_dragSelects = [touch tapCount] < 2 && ([event modifierFlags] & UIKeyModifierShift) == 0;
 	return _editing;
 }
 
 - (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event
 {
+	if (!_dragSelects)
+		return YES;
 	NSRange selected = [_editor selectedRange];
 	NSUInteger index = [self _indexForTouch:touch];
 	NSUInteger anchor = index < selected.location ? NSMaxRange(selected) : selected.location;
@@ -506,6 +517,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 		CGContextStrokePath(context);
 	}
 }
+
+- (BOOL)_scrollTextByCommand:(NSString *)command { return NO; }
 
 #include "UITextInputMethods.inc"
 

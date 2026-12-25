@@ -497,9 +497,11 @@ static UITableView *tableOf(UIView *view)
 	_tracking = NO;
 	BOOL tapped = _highlighted;
 	UITableView *table = tableOf(self);
-	[table _cell:self highlighted:NO];
-	if (tapped)
+	/* A press dragged out of the row lost its highlight on the way. */
+	if (tapped) {
+		[table _cell:self highlighted:NO];
 		[table _cellTapped:self];
+	}
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
