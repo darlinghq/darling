@@ -80,6 +80,11 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/../swift-runtime-headers/include/swift/Threading/ThreadLocalStorage.h")
 		list(APPEND generated_dylibs libswiftObservation.dylib)
 	endif()
+	# The prebuilt libswiftMetal needs libswiftIOKit, which nothing builds before the targets that only reach Metal
+	# through another library: SwiftUI failed with "file not found: @rpath/libswiftIOKit.dylib".
+	if (Metal IN_LIST DARLING_SWIFT_SDK_OVERLAYS)
+		list(APPEND generated_dylibs libswiftMetal.dylib)
+	endif()
 	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
 		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
 	endif()
