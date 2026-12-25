@@ -207,6 +207,21 @@ int main(void)
 		}
 		CFRelease(names);
 	}
+
+	// The global scope has one element, so that the name for element 7 is never read.
+	g_case = "wrong type of the name for an element the unit does not have";
+	{
+		const void *scope = CFSTR("0"), *element = CFSTR("7"), *wrong = number;
+		CFDictionaryRef names = CFDictionaryCreate(NULL, &element, &wrong, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+		const void *value = names;
+		CFDictionaryRef scopes = CFDictionaryCreate(NULL, &scope, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+		check_value(saved, CFSTR(kAUPresetElementNameKey), scopes, noErr);
+		check_gains(1);
+		CFRelease(scopes);
+		CFRelease(names);
+	}
 	CFRelease(number);
 	CFRelease(saved);
 	AudioComponentInstanceDispose(g_unit);

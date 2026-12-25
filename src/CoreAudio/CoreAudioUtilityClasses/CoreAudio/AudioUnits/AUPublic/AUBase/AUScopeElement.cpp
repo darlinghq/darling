@@ -511,7 +511,8 @@ bool	AUScope::RestoreElementNames (CFDictionaryRef& inNameDict)
 	for (int i = 0; i < dictSize; i++)
 	{
 		unsigned int intKey = 0;
-		CFStringGetCString (keys[i], string, 32, kCFStringEncodingASCII);
+		// A key that does not convert would leave the previous one in `string`.
+		if (!CFStringGetCString (keys[i], string, 32, kCFStringEncodingASCII)) continue;
 		int result = sscanf (string, "%u", &intKey);
         // check if sscanf succeeded and element index is less than max elements.
 		if (result && UInt32(intKey) < maxElNum)

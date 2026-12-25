@@ -2057,14 +2057,29 @@ static bool HasTypeIfPresent(CFDictionaryRef dict, CFStringRef key, CFTypeID typ
 	return value == NULL || CFGetTypeID(value) == type;
 }
 
-static void CheckElementName(const void *key, const void *value, void *valid)
+struct ElementNameCheck {
+	UInt32 elements;
+	bool valid;
+};
+
+// Refuses a key that is no string, and a name of another type for an element that AUScope::RestoreElementNames
+// would give it to. It skips the others.
+static void CheckElementName(const void *key, const void *value, void *context)
 {
-	if (CFGetTypeID(key) != CFStringGetTypeID() || CFGetTypeID(value) != CFStringGetTypeID())
-		*static_cast<bool *>(valid) = false;
+	ElementNameCheck *check = static_cast<ElementNameCheck *>(context);
+	if (CFGetTypeID(key) != CFStringGetTypeID()) {
+		check->valid = false;
+		return;
+	}
+	char string[32];
+	unsigned int index = 0;
+	if (CFStringGetCString(static_cast<CFStringRef>(key), string, sizeof(string), kCFStringEncodingASCII)
+			&& sscanf(string, "%u", &index) && index < check->elements && CFGetTypeID(value) != CFStringGetTypeID())
+		check->valid = false;
 }
 
 // False if a value that RestoreState reads is of another type than it takes it for.
-static bool HasValidTypes(CFDictionaryRef dict, int scopes)
+static bool HasValidTypes(CFDictionaryRef dict, const UInt32 *elements, int scopes)
 {
 	const CFStringRef numbers[] = { kVersionString, kSubtypeString, kManufacturerString, kRenderQualityString, kCPULoadString };
 	for (CFStringRef key : numbers) {
@@ -2075,16 +2090,17 @@ static bool HasValidTypes(CFDictionaryRef dict, int scopes)
 	if (!HasTypeIfPresent(dict, kElementNameString, CFDictionaryGetTypeID())) return false;
 
 	CFDictionaryRef nameDict = static_cast<CFDictionaryRef>(CFDictionaryGetValue(dict, kElementNameString));
-	bool valid = true;
 	for (int i = 0; nameDict != NULL && i < scopes; ++i) {
 		CFStringRef key = CFStringCreateWithFormat(NULL, NULL, CFSTR("%d"), i);
 		const void *names = CFDictionaryGetValue(nameDict, key);
 		CFRelease(key);
 		if (names == NULL) continue;
 		if (CFGetTypeID(names) != CFDictionaryGetTypeID()) return false;
-		CFDictionaryApplyFunction(static_cast<CFDictionaryRef>(names), CheckElementName, &valid);
+		ElementNameCheck check = { elements[i], true };
+		CFDictionaryApplyFunction(static_cast<CFDictionaryRef>(names), CheckElementName, &check);
+		if (!check.valid) return false;
 	}
-	return valid;
+	return true;
 }
 
 //_____________________________________________________________________________
@@ -2102,7 +2118,10 @@ OSStatus			AUBase::RestoreState(	CFPropertyListRef	plist)
 	if (CFDictionaryContainsKey (dict, kPartString))
 		return kAudioUnitErr_InvalidPropertyValue;
 
-	if (!HasValidTypes(dict, kNumScopes))
+	UInt32 elements[kNumScopes];
+	for (int i = 0; i < kNumScopes; ++i)
+		elements[i] = GetScope(i).GetNumberOfElements();
+	if (!HasValidTypes(dict, elements, kNumScopes))
 		return kAudioUnitErr_InvalidPropertyValue;
 		
 // first step -> check the saved version in the data ref
