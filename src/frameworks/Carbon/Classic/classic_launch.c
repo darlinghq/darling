@@ -666,7 +666,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		}
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
-	   depth that InitGraf sets (1 when nothing chose one) */
+	   depth that the screen gets below (1 when nothing chose one) */
 	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, 0, err, &depth);
 	if (!depth)
 		depth = 1;
@@ -712,6 +712,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_scrap_bind(l->img.lowmem.host);
 	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
+	classic_init_screen();
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);

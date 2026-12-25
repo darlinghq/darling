@@ -30,8 +30,8 @@
    ClassicScreenDepth.<creator>, then ClassicScreenDepth (1, 2, 4, 8, 16 or 32, a number or a string; "auto" for Automatic) is the
    depth of the main screen, in both modes. A value that is none of these is ignored and the next one down decides; "auto" for an
    application stops there, and no setting at all is Automatic too. A PowerPC application's screen is set to the depth (SetDepth) when
-   the application starts; with Automatic it keeps the depth of the display (32). A 68K application's screen is set to its depth by
-   InitGraf (classic_init.h), and Automatic gives it, by the evidence of its resource file (GUESS S1):
+   the application starts; with Automatic it keeps the depth of the display (32). A 68K application's screen is set to its depth when
+   it starts (classic_init_screen), and Automatic gives it, by the evidence of its resource file (GUESS S1):
    - 256 colours (8 bits) when the file has a resource of a type of Color QuickDraw's time (cicn, clut, pltt, ppat, crsr, icl4, icl8,
      ics4, ics8, wctb, cctb, dctb, actb, mctb, ictb, fctb) or a PICT of the version 2 format;
    - black and white (1 bit) otherwise (a SIZE resource is no colour evidence).
@@ -149,7 +149,7 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and
    before anything asks the display for its size. lowmem (the host address of the application's low memory, or NULL) gets
    MBarHeight and DeskPattern of the classic screen. Nonzero when the classic screen was started.
-   *depth_out (when not NULL) gets the depth of the main screen: for a 68K application the one InitGraf is to set (the setting, or
+   *depth_out (when not NULL) gets the depth of the main screen: for a 68K application the one it is to start with (the setting, or
    the remembered one or Automatic's, whose line goes to log when log is not NULL), for a PowerPC application the setting's or the
    remembered one, which is set here, or 0 when the screen keeps the display's depth. The depths that the program switches to from
    then on are remembered. Nothing happens in a host without the routines (the host tests), and *depth_out is 0.

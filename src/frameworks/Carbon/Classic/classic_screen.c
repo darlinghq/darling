@@ -647,7 +647,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);
 	has_size = size_flags(&r, &flags);
 	wanted = classic_screen_wanted(app, global, has_size, flags);
-	/* the depth: a 68K application's is set by InitGraf (classic_init.h), a PowerPC application's here */
+	/* the depth: a 68K application's is set by the launch (classic_init_screen), a PowerPC application's here */
 	evidence[0] = 0;
 	depth = powerpc ? choose_powerpc_depth(&r, creator, &source)
 		: choose_68k_depth(&r, creator, evidence, sizeof evidence, &source, &size_depth);
