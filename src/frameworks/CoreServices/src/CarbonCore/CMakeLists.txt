@@ -100,6 +100,12 @@ if (ENABLE_TESTS)
 		target_link_libraries(${component_test} CarbonCore)
 		add_test(NAME ${component_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${component_test}>)
 		set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
+		set(exit_test carboncore_component_exit_${arch})
+		add_darling_executable(${exit_test} ARCHS ${arch} SOURCES
+			${CMAKE_SOURCE_DIR}/tests/src/carboncore_component_exit.c)
+		target_link_libraries(${exit_test} CarbonCore)
+		add_test(NAME ${exit_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${exit_test}>)
+		set_tests_properties(${exit_test} PROPERTIES TIMEOUT 90)
 	endforeach ()
 endif ()
 
