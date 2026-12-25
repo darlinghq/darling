@@ -29,6 +29,15 @@ Classes:
   SwiftName: __UITraitPreferredContentSizeCategory
 - Name: UITraitLayoutDirection
   SwiftName: __UITraitLayoutDirection
+- Name: UISlider
+  Properties:
+  - Name: trackConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UISliderTick
+  SwiftName: __UISliderTick
+- Name: UISliderTrackConfiguration
+  SwiftName: __UISliderTrackConfiguration
 - Name: UIListContentConfiguration
   SwiftName: __UIListContentConfiguration
 - Name: UIListContentTextProperties
