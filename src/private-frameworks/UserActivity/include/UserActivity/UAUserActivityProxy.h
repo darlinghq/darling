@@ -17,9 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#ifndef _UAUSERACTIVITYPROXY_H_
+#define _UAUSERACTIVITYPROXY_H_
 
-/* Load-only stub: the binaries it was generated for bind no symbol from UserActivity, so it
-   exports nothing and only satisfies their load command. A strong bind to a symbol this
-   framework does not export still fails in dyld, which is the intended loud failure.
-   Re-run tools/darling-tier1-stub-gen after an OS update to check that this still holds. */
+#import <Foundation/Foundation.h>
+
+// Stub class: forwards unknown selectors as nil/0/NO via darling-stub-forwarding.h.
+@interface UAUserActivityProxy : NSObject
+
+@end
+
+#endif // _UAUSERACTIVITYPROXY_H_
