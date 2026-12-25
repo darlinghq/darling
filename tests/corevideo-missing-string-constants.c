@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation -framework CoreVideo
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Regression test: CoreVideo exports string constants that the public SDK headers declare and that
