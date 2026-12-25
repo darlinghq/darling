@@ -279,6 +279,29 @@ int main(void)
 			!heap_owns_handle(NULL, (void **)item));
 	}
 
+	{
+		// a device made with NewGDevice(0, -1): a program may replace its pixel map's color table, disposing of the one the device came
+		// with, with DisposeCTable (Inside Macintosh: Imaging With QuickDraw, "Graphics Devices") or with DisposeHandle, which
+		// DisposeCTable is built on (the Memory Manager disposes of any handle)
+		GDHandle gd = NewGDevice(0, -1);
+		CTabHandle table = gd && *gd && (**gd).gdPMap && *(**gd).gdPMap ? (**(**gd).gdPMap).pmTable : NULL;
+		int dh0 = h.dispose_handle;
+
+		CHECK("NewGDevice's color table is a handle of the heap", table != NULL && heap_owns_handle(NULL, (void **)table));
+		DisposeCTable(table);
+		CHECK("DisposeCTable gives it back to the heap", h.dispose_handle == dh0 + 1 && !heap_owns_handle(NULL, (void **)table));
+		if (gd && *gd && (**gd).gdPMap && *(**gd).gdPMap)
+			(**(**gd).gdPMap).pmTable = GetCTable(8);
+		DisposeGDevice(gd);
+
+		RgnHandle mine = NewRgn();
+		dh0 = h.dispose_handle;
+		CHECK("a region's handle is a handle of the heap", mine != NULL && heap_owns_handle(NULL, (void **)mine));
+		DisposeHandle((Handle)mine);
+		CHECK("DisposeHandle gives a handle of the heap back to the heap", h.dispose_handle == dh0 + 1 && MemError() == noErr
+			&& !heap_owns_handle(NULL, (void **)mine));
+	}
+
 	_MemorySetRecordHeap(NULL);
 	int handles = h.new_handle;
 	rgn = NewRgn();

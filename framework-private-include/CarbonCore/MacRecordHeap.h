@@ -46,6 +46,10 @@ void _RecordDisposeHandle(void** h);               /* NULL is allowed */
 Handle _RecordNewMMHandle(size_t size);
 int _RecordSetMMHandleSize(Handle h, size_t size);
 void _RecordDisposeMMHandle(Handle h);
+/* Disposes of h through the installed heap when the heap owns it, and says whether it did (0: no heap, or not one of its handles). The
+   Memory Manager's DisposeHandle calls it, so that a record handle a program was given (the color table of a device from NewGDevice)
+   goes back where it came from when the program disposes of it with DisposeHandle or a call built on it (DisposeCTable). */
+int _RecordHeapDisposeHandle(Handle h);
 long _RecordGetMMHandleSize(Handle h);   /* GetHandleSize; for a handle of the installed heap its size, whoever made it */
 
 /* The size of the block of a handle, -1 when it cannot be told: with no heap installed the handles of the records are plain
