@@ -2,8 +2,9 @@
 //
 // _dyld_get_dlopen_image_header() (declared in <mach-o/dyld_priv.h>) returns
 // the mach header of the image that a dlopen() handle refers to: the same
-// header that dladdr() reports as dli_fbase for a symbol of that image. The
-// special RTLD_* handles do not refer to one image and give NULL.
+// header that dladdr() reports as dli_fbase for a symbol of that image.
+// As in dyld4, RTLD_SELF gives the caller's image and RTLD_MAIN_ONLY the main
+// executable; RTLD_DEFAULT and RTLD_NEXT do not refer to one image and give NULL.
 //   clang -o /tmp/dyld-dlopen-image-header tests/dyld-dlopen-image-header.c   (run inside Darling; any arch)
 // Exits non-zero on failure.
 #include <dlfcn.h>
@@ -42,9 +43,12 @@ int main(void)
 	check(again != NULL && _dyld_get_dlopen_image_header(again) == mh, "RTLD_NOLOAD handle has the same header");
 
 	check(_dyld_get_dlopen_image_header(RTLD_DEFAULT) == NULL, "RTLD_DEFAULT gives NULL");
-	check(_dyld_get_dlopen_image_header(RTLD_SELF) == NULL, "RTLD_SELF gives NULL");
 	check(_dyld_get_dlopen_image_header(RTLD_NEXT) == NULL, "RTLD_NEXT gives NULL");
-	check(_dyld_get_dlopen_image_header(RTLD_MAIN_ONLY) == NULL, "RTLD_MAIN_ONLY gives NULL");
+
+	Dl_info self;
+	bool found = dladdr((void*)main, &self) != 0;
+	check(found && _dyld_get_dlopen_image_header(RTLD_SELF) == self.dli_fbase, "RTLD_SELF gives the caller's image");
+	check(found && _dyld_get_dlopen_image_header(RTLD_MAIN_ONLY) == self.dli_fbase, "RTLD_MAIN_ONLY gives the main executable");
 
 	if (again)
 		dlclose(again);
