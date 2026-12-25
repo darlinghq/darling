@@ -487,6 +487,7 @@
 { "_HIWindowsForEachStrip", 0x1u },
 { "_HeimCredRegisterMech", 0x1Cu },
 { "_IODataQueueEnqueueWithReadCallback", 0x10u },
+{ "_IODataQueueEnqueueWithReadCallbackOptions", 0x10u },
 { "_NS_pthread_key_init_np", 0x2u },
 { "_OSKextSetAuthenticationFunction", 0x1u },
 { "_OSKextSetLoadAuditFunction", 0x1u },
