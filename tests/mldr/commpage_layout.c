@@ -13,6 +13,8 @@
 #if defined(__aarch64__)
 #include <sys/auxv.h>
 #include <asm/hwcap.h>
+#else
+#include "cpu_caps_x86.h"
 #endif
 #include "commpage.h"
 #include "guest_layout.h"
@@ -170,11 +172,14 @@ int main(void)
 	const struct layout i386 = LAYOUT("i386 (emulated)", I386, USER_PAGE_SHIFT_32);
 	check(fill(&i386, false, true) == translated, i386.arch, "capabilities");
 #else
+	struct x86_cpu_features features;
+	x86_cpu_features_read(&features);
+	const uint64_t host = x86_cpu_caps_decode(&features); // tests/mldr/cpu_caps_x86.c checks these bits
 	const struct layout x86_64 = LAYOUT("x86_64", X86_64, USER_PAGE_SHIFT_64);
-	fill(&x86_64, true, false);
+	check(fill(&x86_64, true, false) == host, x86_64.arch, "capabilities");
 	// the same 64-bit mldr runs i386 guests
 	const struct layout i386 = LAYOUT("i386", I386, USER_PAGE_SHIFT_32);
-	fill(&i386, false, false);
+	check(fill(&i386, false, false) == host, i386.arch, "capabilities");
 #endif
 	return failures ? 1 : 0;
 }
