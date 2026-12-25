@@ -1,0 +1,11 @@
+{"stubgen": 1, "name": "libdscsym", "install_name": "/usr/lib/libdscsym.dylib", "out_dir": "src/libdscsym", "register": {"file": "src/CMakeLists.txt", "line": "darling_add_unit(libdscsym libdscsym)"}, "kind": "dylib", "parent": null, "framework_version": null, "current_version": "414", "compat_version": null, "ld_directives_dropped": 0, "probe": {}}
+["f", "_dscsym_buffer_iterate"]
+["f", "_dscsym_buffer_iterate_binaries"]
+["f", "_dscsym_copy_dscsym_files"]
+["f", "_dscsym_generate_dscsym_file"]
+["f", "_dscsym_iterate"]
+["f", "_dscsym_iterate_binaries"]
+["f", "_dscsym_iterate_buffer"]
+["f", "_dscsym_mmap_dscsym_for_uuid"]
+["f", "_dscsym_save_dscsyms_for_current_caches"]
+["f", "_dscsym_uuid_iterate"]
