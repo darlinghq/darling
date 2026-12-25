@@ -1499,6 +1499,38 @@ static void test_aot_translations(void)
 	aot_stop(&p);
 	cache_write_code(1);
 
+	// A cache file of a program that ran without the store holds the same translations. With the store, code that
+	// changes runs neither copy, whether or not it ran before.
+	char cache_directory[PATH_MAX];
+	snprintf(cache_directory, sizeof(cache_directory), "%s/mldr-dynarmic-cache-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(cache_directory));
+	struct cache_process c = cache_start(cache_directory, &image, &image);
+	CHECK(cache_run(&c) == CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(c.process);
+	CHECK(cache_stats(&c).saved > 0);
+	cache_stop(&c);
+	for (int run_first = 0; run_first < 2; ++run_first) {
+		c = cache_start(cache_directory, &image, NULL);
+		CHECK(c.loaded >= CACHE_BLOCKS);
+		CHECK(darling_emu_arm64_aot_open(c.process, directory) == 0);
+		darling_emu_arm64_map_image(c.process, &image);
+		if (run_first) {
+			CHECK(cache_run(&c) == CACHE_BLOCKS);
+			CHECK(cache_stats(&c).translated == 0);
+		}
+		cache_write_code(5);
+		darling_emu_arm64_invalidate(c.process, image.address, CACHE_CODE_SIZE);
+		CHECK(cache_run(&c) == CACHE_BLOCKS + 4);
+		CHECK(cache_stats(&c).translated >= CACHE_BLOCKS);
+		cache_stop(&c);
+		cache_write_code(1);
+	}
+	bool cache_temporary;
+	while (cache_files(cache_directory, file, sizeof(file), &cache_temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(rmdir(cache_directory) == 0);
+	aot_file(directory, &image, file, sizeof(file));
+
 	// Another file at the same address, or the same one elsewhere in the file, is translated as usual.
 	struct darling_emu_arm64_image other = image;
 	other.mtime_sec = 1001;
