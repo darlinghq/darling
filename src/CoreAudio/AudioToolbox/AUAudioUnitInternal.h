@@ -23,6 +23,13 @@
 
 #import <AudioToolbox/AUAudioUnitImplementation.h>
 
+@interface AUAudioUnitBus (Internal)
+// noErr when the bus may change to the format.
+- (OSStatus)statusOfFormat:(AVAudioFormat *)format;
+// Stores a format without those checks.
+- (void)storeFormat:(AVAudioFormat *)format;
+@end
+
 // An error in the OSStatus domain.
 __attribute__((visibility("hidden"))) NSError *statusError(OSStatus status);
 

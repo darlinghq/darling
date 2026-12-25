@@ -126,10 +126,14 @@ static OSStatus renderOnce(AURenderBlock render, AURenderPullInputBlock pull, do
 // A version 2 unit wrapped by a subclass.
 @interface BridgeUnit : AUAudioUnitV2Bridge {
 @public
-	BOOL _rejectFormat;
+	BOOL _rejectFormat, _refuseChanges;
 }
 @end
 @implementation BridgeUnit
+- (BOOL)shouldChangeToFormat:(AVAudioFormat *)format forBus:(AUAudioUnitBus *)bus
+{
+	return !_refuseChanges;
+}
 - (BOOL)allocateRenderResourcesAndReturnError:(NSError **)error
 {
 	if (![super allocateRenderResourcesAndReturnError:error])
@@ -380,6 +384,22 @@ static void testVersion2(AURenderPullInputBlock pull)
 	[bridge deallocateRenderResources];
 }
 
+// A format the bridge refuses does not reach the audio unit.
+static void testRefusedFormat(void)
+{
+	AudioComponentDescription d = { kAudioUnitType_Effect, kAudioUnitSubType_DynamicsProcessor, kAudioUnitManufacturer_Apple, 0, 0 };
+	BridgeUnit *bridge = [[[BridgeUnit alloc] initWithComponentDescription:d options:0 error:NULL] autorelease];
+	AudioStreamBasicDescription before = { 0 }, after = { 0 };
+	UInt32 size = sizeof(before);
+	AVAudioFormat *format = [[[AVAudioFormat alloc] initStandardFormatWithSampleRate:22050 channels:2] autorelease];
+
+	CHECK(AudioUnitGetProperty(bridge.audioUnit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &before, &size) == noErr);
+	bridge->_refuseChanges = YES;
+	CHECK(![bridge.inputBusses[0] setFormat:format error:NULL]);
+	CHECK(AudioUnitGetProperty(bridge.audioUnit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &after, &size) == noErr);
+	CHECK(before.mSampleRate != 22050 && after.mSampleRate == before.mSampleRate);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -398,6 +418,7 @@ int main(void)
 		testMIDI(pull);
 		testLongName();
 		testVersion2(pull);
+		testRefusedFormat();
 	}
 	printf("%s\n", failures ? "FAILED" : "ALL PASSED");
 	return failures != 0;

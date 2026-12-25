@@ -660,29 +660,39 @@ static void notifyObservers(_Atomic(void *) *observers, AudioUnitRenderActionFla
 	return _format;
 }
 
-- (BOOL)setFormat:(AVAudioFormat *)format error:(NSError **)outError
+- (OSStatus)statusOfFormat:(AVAudioFormat *)format
 {
 	// The documentation says a format cannot change while render resources are allocated.
-	if (_ownerAudioUnit.renderResourcesAllocated) {
-		if (outError)
-			*outError = statusError(kAudioUnitErr_Initialized);
-		return NO;
-	}
+	if (_ownerAudioUnit.renderResourcesAllocated)
+		return kAudioUnitErr_Initialized;
 	// GUESS: a maximumChannelCount of 0 sets no limit, and layout tags are not checked.
 	AUAudioChannelCount channels = [(id) format channelCount];
 	BOOL unsupported = format && ((_maximumChannelCount && channels > _maximumChannelCount)
 		|| (_supportedChannelCounts.count && ![_supportedChannelCounts containsObject: @(channels)]));
-	if (unsupported || (_ownerAudioUnit && ![_ownerAudioUnit shouldChangeToFormat: format forBus: self])) {
+	if (unsupported || (_ownerAudioUnit && ![_ownerAudioUnit shouldChangeToFormat: format forBus: self]))
+		return kAudioUnitErr_FormatNotSupported;
+	return noErr;
+}
+
+- (BOOL)setFormat:(AVAudioFormat *)format error:(NSError **)outError
+{
+	OSStatus status = [self statusOfFormat: format];
+	if (status != noErr) {
 		if (outError)
-			*outError = statusError(kAudioUnitErr_FormatNotSupported);
+			*outError = statusError(status);
 		return NO;
 	}
+	[self storeFormat: format];
+	return YES;
+}
+
+- (void)storeFormat:(AVAudioFormat *)format
+{
 	[self willChangeValueForKey: @"format"];
 	[format retain];
 	[_format release];
 	_format = format;
 	[self didChangeValueForKey: @"format"];
-	return YES;
 }
 
 - (void)attachToOwner:(AUAudioUnit *)owner type:(AUAudioUnitBusType)type index:(NSUInteger)index

@@ -107,14 +107,18 @@ static void AUV2SetUInt32(AudioUnit unit, AudioUnitPropertyID property, UInt32 v
 {
 	if (!format)
 		return AUV2Check(outError, kAudioUnitErr_FormatNotSupported);
-	if ([[self ownerAudioUnit] renderResourcesAllocated])
-		return AUV2Check(outError, kAudioUnitErr_Initialized);
 
-	OSStatus status = AudioUnitSetProperty(context->unit, kAudioUnitProperty_StreamFormat, scope, [self index], [(id) format streamDescription], sizeof(AudioStreamBasicDescription));
+	// The bus's checks come first, so that a refused format does not reach the unit.
+	OSStatus status = [self statusOfFormat: format];
 
 	if (status != noErr)
 		return AUV2Check(outError, status);
-	return [super setFormat: format error: outError];
+	status = AudioUnitSetProperty(context->unit, kAudioUnitProperty_StreamFormat, scope, [self index], [(id) format streamDescription], sizeof(AudioStreamBasicDescription));
+
+	if (status != noErr)
+		return AUV2Check(outError, status);
+	[self storeFormat: format];
+	return YES;
 }
 
 @end
