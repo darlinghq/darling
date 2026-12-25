@@ -68,20 +68,3 @@ extension UINavigationItem {
         set { _associate(&minimizationKey, newValue) }
     }
 }
-
-public typealias UISymbolEffectCompletion = (UISymbolEffectCompletionContext) -> Void
-
-public struct UISymbolEffectCompletionContext {
-    public let isFinished: Bool
-    public private(set) weak var sender: AnyObject?
-    public let effect: any SymbolEffect
-}
-
-extension UIImageView {
-    // Symbol effects are not animated: the image is replaced at once.
-    public func setSymbolImage(_ image: UIImage, contentTransition: some SymbolEffect & ContentTransitionSymbolEffect,
-                               options: SymbolEffectOptions = .default, completion: UISymbolEffectCompletion? = nil) {
-        self.image = image
-        completion?(UISymbolEffectCompletionContext(isFinished: true, sender: self, effect: contentTransition))
-    }
-}
