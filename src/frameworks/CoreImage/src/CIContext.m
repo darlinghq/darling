@@ -56,6 +56,7 @@ NSString *const kCIContextOutputPremultiplied = @"output_premultiplied";
 
 // The extent's origin goes to the buffer's origin; a 32BGRA buffer is the only format supported.
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
+#if !defined(__ppc__)
     CGImageRef source = [image CGImage];
     if (source == NULL || buffer == NULL || CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
         return;
@@ -72,6 +73,7 @@ NSString *const kCIContextOutputPremultiplied = @"output_premultiplied";
     }
     CVPixelBufferUnlockBaseAddress(buffer, 0);
     CGColorSpaceRelease(space);
+#endif
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
