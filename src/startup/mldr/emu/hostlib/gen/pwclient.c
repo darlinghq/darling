@@ -80,13 +80,12 @@ static const struct emu_hl_type types[] = {
 	/* 73 */ { EMU_HL_POINTER, 0, 74, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "float *" },
 	/* 74 */ { EMU_HL_FLOAT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "float" },
 	/* 75 */ { EMU_HL_POINTER, 0, 1, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int *" },
-	/* 76 */ { EMU_HL_FUNCTION, 0, 1, 49, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (int, const struct darling_pw_volume_events *, void *, struct darling_pw_volume **)" },
-	/* 77 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 78, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_volume_events *" },
-	/* 78 */ { EMU_HL_STRUCT, 0, 0, 55, 1, { 4, 8, 4 }, { 4, 8, 4 }, "const struct darling_pw_volume_events" },
-	/* 79 */ { EMU_HL_POINTER, 0, 70, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_volume **" },
-	/* 80 */ { EMU_HL_FUNCTION, 0, 1, 53, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int, int, const struct darling_pw_volume_events *, void *, struct darling_pw_volume **)" },
-	/* 81 */ { EMU_HL_FUNCTION, 0, 1, 58, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, float)" },
-	/* 82 */ { EMU_HL_FUNCTION, 0, 1, 60, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, int)" },
+	/* 76 */ { EMU_HL_FUNCTION, 0, 1, 49, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (int, struct darling_pw_volume **)" },
+	/* 77 */ { EMU_HL_POINTER, 0, 70, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct darling_pw_volume **" },
+	/* 78 */ { EMU_HL_FUNCTION, 0, 1, 51, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int, int, struct darling_pw_volume **)" },
+	/* 79 */ { EMU_HL_FUNCTION, 0, 1, 54, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, float)" },
+	/* 80 */ { EMU_HL_FUNCTION, 0, 1, 56, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct darling_pw_volume *, int)" },
+	/* 81 */ { EMU_HL_FUNCTION, 0, 12, 58, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (unsigned int)" },
 };
 
 static const struct emu_hl_field fields[] = {
@@ -145,14 +144,13 @@ static const struct emu_hl_field fields[] = {
 	{ 12, 0, 0, 0, { 0, 0, 0 }, "capacity" },
 	{ 12, 0, 0, 0, { 32, 32, 32 }, "filled" },
 	{ 12, 0, 0, 0, { 64, 64, 64 }, "requested_frames" },
-	{ 29, 0, 0, 0, { 0, 0, 0 }, "changed" },
 };
 
 static const uint16_t params[] = {
 	2, 3, 3, 10, 12, 16, 12, 19, 19, 19, 21, 1, 31, 31, 1, 31,
 	12, 36, 24, 1, 27, 31, 38, 39, 42, 49, 39, 39, 39, 53, 39, 59,
 	39, 63, 39, 36, 12, 39, 31, 12, 39, 31, 44, 39, 1, 70, 70, 73,
-	75, 1, 77, 31, 79, 12, 1, 77, 31, 79, 70, 74, 70, 1,
+	75, 1, 77, 12, 1, 77, 70, 74, 70, 1, 12,
 };
 
 static const struct emu_hl_ann anns[] = {
@@ -193,12 +191,14 @@ static const struct emu_hl_func funcs[] = {
 	{ "darling_pw_stream_state", 51, 6, 0 },
 	{ "darling_pw_stream_unlock", 50, 6, 0 },
 	{ "darling_pw_stream_wait", 68, 6, 0 },
+	{ "darling_pw_stream_wait_event", 68, 6, 0 },
 	{ "darling_pw_volume_close", 69, 6, 0 },
 	{ "darling_pw_volume_get", 72, 6, 0 },
 	{ "darling_pw_volume_open", 76, 6, 0 },
-	{ "darling_pw_volume_open_node", 80, 6, 0 },
-	{ "darling_pw_volume_set_linear", 81, 6, 0 },
-	{ "darling_pw_volume_set_mute", 82, 6, 0 },
+	{ "darling_pw_volume_open_node", 78, 6, 0 },
+	{ "darling_pw_volume_set_linear", 79, 6, 0 },
+	{ "darling_pw_volume_set_mute", 80, 6, 0 },
+	{ "darling_pw_volume_wait", 81, 6, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_pwclient = {
