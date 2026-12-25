@@ -41,27 +41,28 @@ struct PWDeviceInfo
 	uint32_t rate = 48000;
 };
 
-// Queries the server and replaces the known device list. IDs and UIDs are
-// assigned deterministically from the enumeration order. Returns false when no
-// server can be reached; the previous list is left alone in that case.
+// Queries the server and replaces the known device list. A node keeps its ID and UID for as
+// long as it exists; IDs are never reused, so a node that comes back is a new device. Returns
+// false when no server can be reached; the previous list is left alone in that case.
+// The functions of this header may be called from any thread.
 bool PWRefreshAudioDevices();
-const std::vector<PWDeviceInfo>& PWAudioDevices();
+std::vector<PWDeviceInfo> PWAudioDevices();
 // Looks up a server device. The role object IDs also resolve, to the current
-// default of that direction, so their streams and volume follow the server.
-const PWDeviceInfo* PWDeviceInfoForID(AudioObjectID deviceID);
+// default of that direction.
+bool PWDeviceInfoForID(AudioObjectID deviceID, PWDeviceInfo& out);
 
 // True for a stream object of this backend. When deviceID is not null, the
 // owning device's ID is stored there.
 bool PWIsStreamObject(AudioObjectID objectID, AudioObjectID* deviceID);
 
-// The UID strings of the role devices, or the UID of a discovered device. NULL
+// The UID strings of the role devices, or the UID of a discovered device. Empty
 // for an unknown object ID.
-const char* PWUIDForDevice(AudioObjectID deviceID);
+std::string PWUIDForDevice(AudioObjectID deviceID);
 // The object ID of a device with this UID, or kAudioObjectUnknown.
 AudioObjectID PWDeviceForUID(const char* uid);
 
-// The default devices returned by the HAL: the server's current defaults when
-// known, otherwise the role placeholders.
+// The default devices returned by the HAL: the server's current defaults, or the role
+// placeholders while the server's nodes have never been listed.
 AudioObjectID PWDefaultOutputDevice();
 AudioObjectID PWDefaultInputDevice();
 AudioObjectID PWSystemOutputDevice();
