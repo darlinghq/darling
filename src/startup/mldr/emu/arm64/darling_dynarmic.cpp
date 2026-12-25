@@ -1089,6 +1089,11 @@ void save_cache(darling_emu_arm64_process& process)
 	}
 	if (images.empty())
 		return;
+	// Every process translates its generated code (trampolines) again: nothing to save when there is little else.
+	if (A64::Jit::ImageCacheGrowth(*process.code, ranges) < save_threshold) {
+		cache.saved_growth = growth;
+		return;
+	}
 	cache_file_header header{};
 	std::memcpy(header.magic, cache_magic, sizeof(header.magic));
 	header.abi_version = DARLING_EMU_ARM64_ABI_VERSION;
