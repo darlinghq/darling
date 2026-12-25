@@ -98,9 +98,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) UIBehavioralStyle preferredBehavioralStyle;
 @end
 
-@interface UILabel (UIKitRemainder)
-@property (nonatomic) UIBaselineAdjustment baselineAdjustment;
-@end
+
 
 @interface UILabel (UIContentSizeCategoryAdjusting) <UIContentSizeCategoryAdjusting>
 @end

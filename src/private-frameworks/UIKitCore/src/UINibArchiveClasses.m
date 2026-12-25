@@ -263,6 +263,46 @@
 }
 @end
 
+/* The accessibility values set in Interface Builder for one object. */
+@interface UINibAccessibilityConfiguration : NSObject <NSCoding> {
+	id _object;
+	NSString *_identifier;
+	NSString *_label;
+	NSString *_hint;
+	NSNumber *_traits;
+}
+- (void)connect;
+@end
+
+@implementation UINibAccessibilityConfiguration
+- (id)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [super init])) {
+		/* The key is spelled this way in archives. */
+		_object = [coder decodeObjectForKey:@"UIAccessibileObject"];
+		_identifier = [coder decodeObjectForKey:@"UIAccessibilityIdentifier"];
+		_label = [coder decodeObjectForKey:@"UIAccessibilityLabel"];
+		_hint = [coder decodeObjectForKey:@"UIAccessibilityHint"];
+		_traits = [coder decodeObjectForKey:@"UIAccessibilityTraits"];
+	}
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+- (void)connect
+{
+	if (_identifier != nil && [_object respondsToSelector:@selector(setAccessibilityIdentifier:)])
+		[_object setAccessibilityIdentifier:_identifier];
+	if (_label != nil)
+		[_object setAccessibilityLabel:_label];
+	if (_hint != nil)
+		[_object setAccessibilityHint:_hint];
+	if (_traits != nil)
+		[_object setAccessibilityTraits:[_traits unsignedLongLongValue]];
+}
+@end
+
 /* An object whose class was set in Interface Builder: decoded as that class,
  * or as the class it was dragged out as when that does not exist (logged, as
  * iOS does).  The object's own values are in the same archive object. */
@@ -343,6 +383,7 @@ void UINibRegisterArchiveClasses(NSCoder *coder)
 		{ "UIRuntimeEventConnection", "UINibEventConnection" },
 		{ "UINibKeyValuePair", "UINibRuntimeAttribute" },
 		{ "UIClassSwapper", "UINibClassSwapper" },
+		{ "UIRuntimeAccessibilityConfiguration", "UINibAccessibilityConfiguration" },
 	};
 	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
 		Class cls = objc_getClass(map[i].ours);
