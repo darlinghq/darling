@@ -115,6 +115,7 @@ enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct cl
 		memset(m, 0, sizeof *m);
 		return classic_fail(err, CLASSIC_ERR_HOST, "could not allocate the zone records");
 	}
+	classic_zone_set_record(m->zone, app);
 	m->app_zone = cg_host(env, app);
 	m->sys_zone = cg_host(env, sys);
 	m->the_zone = app;

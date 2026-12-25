@@ -123,6 +123,10 @@ struct cfm_host {
 	   program that loads PowerPC code (Classic/classic_run.c) routes it to its own engine, where its low memory, A5 world and traps are. ops
 	   stays valid until it is routed back. May be NULL in a host that has no Mixed Mode for its PowerPC code. */
 	void (*route_mixed_mode_68k)(const struct cfm_mm68k_ops *ops);
+	/* The guest address of a routine of the program's own that takes the place of the routine of InterfaceLib called name for PowerPC code, before
+	   the bridge routines and the images are asked. Nonzero if there is one: the Memory Manager of a classic 68k program that loads PowerPC code
+	   works on the program's zone (Classic/classic_ppcmem.h). May be NULL. */
+	int (*program_routine)(void *ctx, const char *name, uint32_t *address);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
