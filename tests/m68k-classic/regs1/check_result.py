@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 """Checks the result of the register fixture regs1: usage check_result.py RESULT EXIT_STATUS.
-After a Toolbox trap the program finds the high halves of D1 and D2 clean (GUESS.tsv C66). Prints PASS or FAIL lines and exits 0 or 1."""
+After a Toolbox trap the program finds the high half of D1 clean and D2 as it had it (GUESS.tsv C66). Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
 
@@ -22,8 +22,9 @@ else:
         bad.append("bad magic %r" % magic)
     if d1 >> 16 != 0:
         bad.append("D1 is 0x%08x after the Toolbox trap: its high half is not clean" % d1)
-    if d2 >> 16 != 0:
-        bad.append("D2 is 0x%08x after the Toolbox trap: its high half is not clean" % d2)
+    # GUESS.tsv C66: D2 comes back as the program had it
+    if d2 != 0x12345678:
+        bad.append("D2 is 0x%08x after the Toolbox trap, not 0x12345678 as the program had it" % d2)
 if bad:
     print("FAIL: regs1")
     for line in bad:

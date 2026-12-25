@@ -21,5 +21,11 @@ int16_t classic_VRemove(void *task);
    and the same queue, whatever the slot */
 int16_t classic_SlotVInstall(void *task, int16_t slot);
 int16_t classic_SlotVRemove(void *task, int16_t slot);
+/* SIntInstall(sIntQElemPtr, theSlot) and SIntRemove(sIntQElemPtr, theSlot) (Inside Macintosh: Devices, "Slot Manager"): the slot interrupt queue. A
+   video card interrupts at every vertical retrace, and Darling's one display is no slot of its own, so the routines of the elements of every slot run
+   at the tick of the VBL tasks (GUESS C108), with A1 = sqParm, highest sqPrio first; their D0 result (whether they serviced the interrupt) is not
+   needed. The element is the address as the 68k gave it; the result is the OSErr. */
+int16_t classic_SIntInstall(void *element, int16_t slot);
+int16_t classic_SIntRemove(void *element, int16_t slot);
 
 #endif

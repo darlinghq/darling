@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 struct cfm_bridge_routine;
+struct cfm_mm68k_ops;
 
 #define CFM_PAGE_SHIFT 12  /* the guest page, src/startup/mldr/emu/emu_guest_alloc32.h */
 #define CFM_PAGE_SIZE (1u << CFM_PAGE_SHIFT)
@@ -117,6 +118,11 @@ struct cfm_host {
 	   refuses is not found, whatever its images. May be NULL: a library is then found by its images alone. For a host that opens no
 	   image (the classic image, whose import stubs stand for the libraries). */
 	int (*has_library)(void *ctx, const char *name);
+	/* Gives the 68K side of the PowerPC code's Mixed Mode (cfm_mixedmode.h) to ops: a PowerPC routine's CallUniversalProc of a 68K routine, and
+	   its NewRoutineDescriptor with kM68kISA, then reach that table instead of the launcher's own engine; NULL gives it back. A classic 68k
+	   program that loads PowerPC code (Classic/classic_run.c) routes it to its own engine, where its low memory, A5 world and traps are. ops
+	   stays valid until it is routed back. May be NULL in a host that has no Mixed Mode for its PowerPC code. */
+	void (*route_mixed_mode_68k)(const struct cfm_mm68k_ops *ops);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their

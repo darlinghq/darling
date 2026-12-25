@@ -51,5 +51,9 @@ with the Mac Catalyst command line above:
   items.
 - `Layout.xib` (`Layout.nib`): a scroll view with constraints to its content
   and frame layout guides, a size class variation and a label.
+- `Variations.xib` (`Variations.nib`, same ibtool and command line, Xcode
+  26.5 on macOS 26.7.3): size class variations of a font, colours, hidden, a
+  stack view's axis and spacing, a constraint constant and installed
+  subviews and constraints.
 - `Legacy.storyboard` (`Legacy.storyboardc`): a view controller without safe
   area layout guides, with constraints to its top and bottom layout guides.

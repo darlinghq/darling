@@ -654,6 +654,215 @@ fail_thread:
 	return result;
 }
 
+struct darling_pw_audio_monitor
+{
+	struct pw_thread_loop* loop;
+	struct pw_context* context;
+	struct pw_core* core;
+	struct pw_registry* registry;
+	struct spa_hook core_listener, registry_listener;
+	struct pw_metadata* metadata;
+	struct spa_hook metadata_listener;
+	uint32_t metadata_id;
+	/* The ids of the audio nodes seen, so that the removal of other objects is ignored. */
+	uint32_t* nodes;
+	uint32_t nnodes, capacity;
+	/* Guarded by the loop lock. */
+	int changed;
+	int lost;
+};
+
+static void monitor_changed(struct darling_pw_audio_monitor* monitor)
+{
+	monitor->changed = 1;
+	pw_thread_loop_signal(monitor->loop, false);
+}
+
+static int monitor_metadata_property(void* data, uint32_t subject, const char* key,
+	const char* type, const char* value)
+{
+	(void) subject; (void) type; (void) value;
+	/* A NULL key clears every property. */
+	if (!key || strcmp(key, "default.audio.sink") == 0 || strcmp(key, "default.audio.source") == 0)
+		monitor_changed(data);
+	return 0;
+}
+
+static const struct pw_metadata_events monitor_metadata_events = {
+	.version = PW_VERSION_METADATA_EVENTS,
+	.property = monitor_metadata_property,
+};
+
+static void monitor_global(void* data, uint32_t id, uint32_t permissions,
+	const char* type, uint32_t version, const struct spa_dict* props)
+{
+	struct darling_pw_audio_monitor* monitor = data;
+
+	(void) permissions; (void) version;
+	if (!type || !props)
+		return;
+	if (strcmp(type, PW_TYPE_INTERFACE_Node) == 0)
+	{
+		const char* media_class = dict_value(props, PW_KEY_MEDIA_CLASS);
+		if (!media_class || (strncmp(media_class, "Audio/Sink", 10) != 0
+			&& strncmp(media_class, "Audio/Source", 12) != 0 && !audio_class_is_duplex(media_class)))
+			return;
+		if (monitor->nnodes == monitor->capacity)
+		{
+			const uint32_t capacity = monitor->capacity ? monitor->capacity * 2 : 16;
+			uint32_t* nodes = realloc(monitor->nodes, capacity * sizeof(*nodes));
+			if (!nodes)
+				return;
+			monitor->nodes = nodes;
+			monitor->capacity = capacity;
+		}
+		monitor->nodes[monitor->nnodes++] = id;
+		monitor_changed(monitor);
+	}
+	else if (strcmp(type, PW_TYPE_INTERFACE_Metadata) == 0 && !monitor->metadata)
+	{
+		const char* name = dict_value(props, PW_KEY_METADATA_NAME);
+		if (!name || strcmp(name, "default") != 0)
+			return;
+		monitor->metadata = pw_registry_bind(monitor->registry, id, type, PW_VERSION_METADATA, 0);
+		if (monitor->metadata)
+		{
+			monitor->metadata_id = id;
+			pw_metadata_add_listener(monitor->metadata, &monitor->metadata_listener,
+				&monitor_metadata_events, monitor);
+		}
+	}
+}
+
+static void monitor_drop_metadata(struct darling_pw_audio_monitor* monitor)
+{
+	if (!monitor->metadata)
+		return;
+	spa_hook_remove(&monitor->metadata_listener);
+	pw_proxy_destroy((struct pw_proxy*) monitor->metadata);
+	monitor->metadata = NULL;
+}
+
+static void monitor_global_remove(void* data, uint32_t id)
+{
+	struct darling_pw_audio_monitor* monitor = data;
+
+	if (monitor->metadata && id == monitor->metadata_id)
+	{
+		/* A restarted session manager publishes a new one. */
+		monitor_drop_metadata(monitor);
+		monitor_changed(monitor);
+		return;
+	}
+	for (uint32_t i = 0; i < monitor->nnodes; i++)
+	{
+		if (monitor->nodes[i] != id)
+			continue;
+		monitor->nodes[i] = monitor->nodes[--monitor->nnodes];
+		monitor_changed(monitor);
+		return;
+	}
+}
+
+static const struct pw_registry_events monitor_registry_events = {
+	.version = PW_VERSION_REGISTRY_EVENTS,
+	.global = monitor_global,
+	.global_remove = monitor_global_remove,
+};
+
+static void monitor_error(void* data, uint32_t id, int seq, int res, const char* message)
+{
+	struct darling_pw_audio_monitor* monitor = data;
+
+	(void) seq; (void) message;
+	if (id == PW_ID_CORE && res == -EPIPE)
+	{
+		monitor->lost = 1;
+		pw_thread_loop_signal(monitor->loop, false);
+	}
+}
+
+static const struct pw_core_events monitor_core_events = {
+	.version = PW_VERSION_CORE_EVENTS,
+	.error = monitor_error,
+};
+
+void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor)
+{
+	if (!monitor)
+		return;
+	if (monitor->loop)
+		pw_thread_loop_stop(monitor->loop);
+	monitor_drop_metadata(monitor);
+	if (monitor->registry)
+	{
+		spa_hook_remove(&monitor->registry_listener);
+		pw_proxy_destroy((struct pw_proxy*) monitor->registry);
+	}
+	if (monitor->core)
+	{
+		spa_hook_remove(&monitor->core_listener);
+		pw_core_disconnect(monitor->core);
+	}
+	if (monitor->context)
+		pw_context_destroy(monitor->context);
+	if (monitor->loop)
+		pw_thread_loop_destroy(monitor->loop);
+	free(monitor->nodes);
+	free(monitor);
+}
+
+int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out)
+{
+	struct darling_pw_audio_monitor* monitor;
+
+	if (!out)
+		return -EINVAL;
+	*out = NULL;
+	ensure_pw_init();
+	monitor = calloc(1, sizeof(*monitor));
+	if (!monitor)
+		return -ENOMEM;
+	monitor->loop = pw_thread_loop_new("darling-pipewire-audio-monitor", NULL);
+	if (!monitor->loop)
+		goto fail;
+	monitor->context = pw_context_new(pw_thread_loop_get_loop(monitor->loop), NULL, 0);
+	if (!monitor->context)
+		goto fail;
+	monitor->core = pw_context_connect(monitor->context, NULL, 0);
+	if (!monitor->core)
+		goto fail;
+	pw_core_add_listener(monitor->core, &monitor->core_listener, &monitor_core_events, monitor);
+	monitor->registry = pw_core_get_registry(monitor->core, PW_VERSION_REGISTRY, 0);
+	if (!monitor->registry)
+		goto fail;
+	pw_registry_add_listener(monitor->registry, &monitor->registry_listener,
+		&monitor_registry_events, monitor);
+	if (pw_thread_loop_start(monitor->loop) < 0)
+		goto fail;
+	*out = monitor;
+	return 0;
+
+fail:
+	darling_pw_audio_monitor_stop(monitor);
+	return -ECONNREFUSED;
+}
+
+int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor)
+{
+	int result;
+
+	if (!monitor)
+		return -EINVAL;
+	pw_thread_loop_lock(monitor->loop);
+	while (!monitor->changed && !monitor->lost)
+		pw_thread_loop_wait(monitor->loop);
+	result = monitor->lost ? -EPIPE : 1;
+	monitor->changed = 0;
+	pw_thread_loop_unlock(monitor->loop);
+	return result;
+}
+
 static const struct spa_pod* build_audio_param(struct spa_pod_builder* builder,
 	const struct darling_pw_stream_config* config)
 {

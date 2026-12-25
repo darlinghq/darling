@@ -173,6 +173,17 @@ typedef void (^UITraitMutations)(id<UIMutableTraits> mutableTraits);
 - (void)updateTraitsIfNeeded;
 @end
 
+@class UIWindowScene, UIPresentationController;
+
+@interface UIWindowScene (UITraitOverrides)
+@property (nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+@end
+
+@interface UIPresentationController (UITraitOverrides)
+@property (nonatomic, readonly) UITraitCollection *traitCollection;
+@property (nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

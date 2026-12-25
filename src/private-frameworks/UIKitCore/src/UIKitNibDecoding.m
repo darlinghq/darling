@@ -1275,6 +1275,32 @@ static void decodeBarItem(id item, NSCoder *coder)
 	}
 }
 
+@implementation UIBarItem (UINibCoding)
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if ((self = [self init]))
+		decodeBarItem(self, coder);
+	return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	encodeMappings(self, coder, barItemKeys, COUNT(barItemKeys));
+}
+@end
+
+@implementation UIBarButtonItemGroup (UINibCoding)
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	return [self initWithBarButtonItems:[coder decodeObjectForKey:@"UIBarButtonItems"] ?: @[]
+	                 representativeItem:[coder decodeObjectForKey:@"UIRepresentativeItem"]];
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:[self barButtonItems] forKey:@"UIBarButtonItems"];
+	[coder encodeObject:[self representativeItem] forKey:@"UIRepresentativeItem"];
+}
+@end
+
 @implementation UIBarButtonItem (UINibCoding)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {

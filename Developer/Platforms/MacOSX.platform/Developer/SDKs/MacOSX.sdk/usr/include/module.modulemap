@@ -1031,6 +1031,7 @@ module Darwin [system] [extern_c] {
   exclude header "IOKit/hid/IOHIDSession.h"
   exclude header "IOKit/hid/IOHIDSessionPrivate.h"
   exclude header "IOKit/hid/IOHIDTestDriver.h"
+  exclude header "IOKit/hid/IOHIDTimeSyncKeys.h"
   exclude header "IOKit/hid/IOHIDTransactionClass.h"
   exclude header "IOKit/hid/IOHIDTransaction.h"
   exclude header "IOKit/hid/IOHIDTypes.h"

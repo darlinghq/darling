@@ -138,6 +138,15 @@ static const void *const restrictionsKey = &restrictionsKey;
 	[host setMinimumContentSize:_minimumSize];
 	if (_maximumSize.width < CGFLOAT_MAX || _maximumSize.height < CGFLOAT_MAX)
 		[host setMaximumContentSize:_maximumSize];
+	if (host == nil)
+		return;
+	/* A window outside the limits takes them at once (observed on macOS
+	 * 26.7.3); AppKit alone would wait for the next resize by the user. */
+	CGSize size = [host contentSize];
+	CGSize fitted = CGSizeMake(MAX(MIN(size.width, _maximumSize.width), _minimumSize.width),
+	                           MAX(MIN(size.height, _maximumSize.height), _minimumSize.height));
+	if (!CGSizeEqualToSize(size, fitted))
+		[host setContentSize:fitted];
 }
 
 - (void)setMinimumSize:(CGSize)size { _minimumSize = size; [self _apply]; }

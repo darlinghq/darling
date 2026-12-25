@@ -680,6 +680,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
 	{ "CarbonLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
 	{ "CarbonLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
+	/* GetFormatOrder is a CarbonLib call too (QuickdrawText.h: CarbonLib 1.0 and later); its direction procedure is the program's code */
+	{ "CarbonLib", "GetFormatOrder", cfm_tb_pkg1_get_format_order },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetApplZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },

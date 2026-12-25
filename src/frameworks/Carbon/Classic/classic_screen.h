@@ -88,9 +88,11 @@ int classic_screen_parse_size(const char *spec, int *width, int *height);
 
 /* The size of the main screen from the application's ClassicScreenSize.<creator> (app) and the global ClassicScreenSize (global), each
    a string or NULL: the first that classic_screen_parse_size accepts ("auto" for an application stops there), else the default of the mode (512x342
-   for the classic screen of a 68K application that is not colour_era, 640x480 otherwise: a PowerPC application's classic screen is that size too).
-   1 when a setting gave it. *width and *height are 0 and 0 for "display". */
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int *width, int *height);
+   for the classic screen of a 68K application that is not colour_era, 640x480 otherwise: a PowerPC application's classic screen is that size too;
+   the display's own for the windows of a carbon program, one that imports CarbonLib: GUESS S3). 1 when a setting gave it. *width and *height are
+   0 and 0 for "display". */
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int carbon, int *width,
+	int *height);
 
 /* Whether a 68K application whose screen has this depth is taken to be of the time of colour, for the default size: depth 4 and more, which
    Automatic gives by the same evidence as its depth and an explicit depth setting gives by itself (GUESS S2) */
@@ -125,8 +127,9 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
    MBarHeight and DeskPattern of the classic screen. Nonzero when the classic screen was started.
    *depth_out (when not NULL) gets the depth of the main screen: for a 68K application the one InitGraf is to set (the setting, or
    Automatic's, whose line goes to log when log is not NULL), for a PowerPC application the setting's, which is set here, or 0 when
-   the screen keeps the display's depth. Nothing happens in a host without the routines (the host tests), and *depth_out is 0. */
+   the screen keeps the display's depth. Nothing happens in a host without the routines (the host tests), and *depth_out is 0.
+   carbon is nonzero for a PowerPC program that imports CarbonLib (classic_screen_pick_size). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc, FILE *log, int *depth_out);
+	uint8_t *lowmem, int powerpc, int carbon, FILE *log, int *depth_out);
 
 #endif

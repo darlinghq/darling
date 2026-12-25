@@ -7,6 +7,7 @@ set(metal_tests
 	library_file
 	mtl4_argument_table_descriptor
 	mtl4_render_pass_descriptor
+	texture_creation_busy_queue
 )
 
 foreach (name IN LISTS metal_tests)
@@ -14,6 +15,9 @@ foreach (name IN LISTS metal_tests)
 	target_compile_options(metal_${name}_test PRIVATE
 		-fno-objc-arc -Wno-deprecated-declarations -Wno-nullability-completeness)
 	target_link_libraries(metal_${name}_test system objc Foundation Metal)
+	if (name STREQUAL "texture_creation_busy_queue")
+		target_link_libraries(metal_${name}_test IOSurface)
+	endif()
 
 	set(arguments "")
 	if (name STREQUAL "library_file")
