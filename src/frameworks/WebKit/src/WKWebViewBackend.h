@@ -75,6 +75,58 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+#if !__LP64__
+
+// Additions for the 32-bit slice, where the engine lives in another process (the WebKit runner).
+// The 32-bit client implements the questions; the backend for that slice implements the extras.
+// No blocks here: the client answers a question later by its number.
+
+@class WKFrameInfo, WKNavigationAction, WKNavigationResponse, WKWindowFeatures;
+
+@protocol WKWebViewRemoteBackendClient <WKWebViewBackendClient>
+
+- (void)backendDidReceiveServerRedirectForNavigation:(WKNavigation *)navigation;
+// The page's URL and whether it is loading, as the engine reports them.
+- (void)backendDidChangeURL:(nullable NSURL *)URL loading:(BOOL)loading;
+- (void)backendDidReceiveScriptMessageBody:(id)body name:(NSString *)name frameInfo:(WKFrameInfo *)frameInfo;
+- (void)backendDecidePolicyForNavigationAction:(WKNavigationAction *)action question:(uint32_t)question;
+- (void)backendDecidePolicyForNavigationResponse:(WKNavigationResponse *)response canShowMIMEType:(BOOL)canShow question:(uint32_t)question;
+// kind is a WKR_PANEL_* value of the runner protocol.
+- (void)backendRunPanel:(uint32_t)kind message:(NSString *)message defaultText:(nullable NSString *)defaultText
+                  frame:(WKFrameInfo *)frame question:(uint32_t)question;
+// The new view for a window the page opens, or nil. It must not have loaded anything.
+- (nullable WKWebView *)backendCreateWebViewForNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features;
+- (void)backendDidClose;
+- (void)backendWebContentProcessDidTerminate;
+
+@end
+
+@protocol WKWebViewRemoteBackend <WKWebViewBackend>
+
+- (void)drawRect:(NSRect)rect;
+- (void)hostViewGeometryDidChange;
+// The configuration, the content controller or the view's settings changed.
+- (void)configurationDidChange;
+- (void)answerPolicyQuestion:(uint32_t)question allow:(BOOL)allow;
+- (void)answerPanelQuestion:(uint32_t)question ok:(BOOL)ok text:(nullable NSString *)text;
+
+@end
+
+// What the 32-bit client records on a navigation that is not a plain request.
+@interface WKNavigation (WKRNavigationKind)
+// Nonzero: go that many steps in the history.
+@property (nonatomic) int wkr_steps;
+// 1: reload; 2: reload from origin.
+@property (nonatomic) int wkr_reload;
+// Non-nil for loadFileURL:allowingReadAccessToURL:.
+@property (nullable, nonatomic, copy) NSURL *wkr_readAccessURL;
+@end
+
+// Posted by the 32-bit WKUserContentController when its scripts or handlers change.
+#define WKRUserContentControllerDidChangeNotification @"WKRUserContentControllerDidChangeNotification"
+
+#endif
+
 @interface WKWebView (WKWebViewBackendSelection)
 + (void)_setBackendClass:(nullable Class <WKWebViewBackend>)backendClass;
 @end

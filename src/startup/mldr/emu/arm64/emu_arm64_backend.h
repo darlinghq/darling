@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define DARLING_EMU_ARM64_ABI_VERSION 7
+#define DARLING_EMU_ARM64_ABI_VERSION 8
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -70,18 +70,27 @@ struct darling_emu_arm64_memory {
 // Process flags.
 enum {
 	// Guest addresses are host addresses, and the host protections of guest memory allow no more than the guest
-	// protections (except that pages the guest may only execute are readable). Loads and stores go to host memory
-	// directly. An access the host refuses, including one that races with an unmap or a protection change, falls
-	// back to the memory callbacks, which decide whether it faults. Instruction fetches, exclusive and atomic
-	// accesses always use the callbacks. The caller installs its SIGSEGV and SIGBUS handlers before the first CPU
-	// exists and keeps them: the backend's handler runs first and passes on the signals that are not its own.
+	// protections (except that pages the guest may only execute are readable). Loads and stores, exclusive and
+	// atomic ones included, go to host memory directly. An access the host refuses, including one that races with
+	// an unmap or a protection change, falls back to the memory callbacks (compare_exchange for an atomic), which
+	// decide whether it faults. Instruction fetches always use the callbacks. The caller installs its SIGSEGV and
+	// SIGBUS handlers before the first CPU exists and keeps them: the backend's handler runs first and passes on the
+	// signals that are not its own.
 	DARLING_EMU_ARM64_DIRECT_MEMORY = 1,
+	// Each CPU translates guest code into a cache of its own. Without this flag, and with
+	// DARLING_EMU_ARM64_DIRECT_MEMORY, all CPUs of the process share one translation cache: code is translated once
+	// per process, and a new CPU costs little more than its registers. Without DARLING_EMU_ARM64_DIRECT_MEMORY the
+	// caches are always private.
+	DARLING_EMU_ARM64_PRIVATE_CODE = 2,
 };
 
 uint32_t darling_emu_arm64_abi_version(void);
-// A process owns the reservation monitor and the list of CPU translation
-// caches. Destroy its CPUs before destroying the process.
-struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, uint32_t flags);
+// A process owns the reservation monitor and the shared translation cache (or,
+// when caches are private, the list of CPU translation caches).
+// code_cache_size is the size of each translation cache in bytes, 0 for the
+// default. Destroy its CPUs before destroying the process.
+struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit, uint32_t flags,
+	size_t code_cache_size);
 void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process);
 struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
 	const struct darling_emu_arm64_memory* memory);
@@ -101,6 +110,7 @@ void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool chil
 // Runs this virtual CPU to a supervisor call, exception, or interruption. On a supervisor
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
+// The memory callbacks of a CPU are called on the thread running it.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
 void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);

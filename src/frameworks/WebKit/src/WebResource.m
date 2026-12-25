@@ -20,7 +20,65 @@
 #import <WebKit/WebResource.h>
 #import "WKStubForwarding.h"
 
+// WebResource keeps its state in one object, the private pointer of Apple's header (the i386 slice
+// has the fragile Objective-C ABI).
+@interface WebResourcePrivate : NSObject {
+@public
+    NSData *data;
+    NSURL *URL;
+    NSString *MIMEType;
+    NSString *textEncodingName;
+    NSString *frameName;
+}
+@end
+
+@implementation WebResourcePrivate
+- (void)dealloc {
+    [data release];
+    [URL release];
+    [MIMEType release];
+    [textEncodingName release];
+    [frameName release];
+    [super dealloc];
+}
+@end
+
 @implementation WebResource
+
+- (instancetype)initWithData:(NSData *)data URL:(NSURL *)URL MIMEType:(NSString *)MIMEType
+            textEncodingName:(NSString *)textEncodingName frameName:(NSString *)frameName {
+    self = [super init];
+    if (self != nil) {
+        if (data == nil || URL == nil || MIMEType == nil) {
+            [self release];
+            return nil;
+        }
+        _private = [[WebResourcePrivate alloc] init];
+        _private->data = [data copy];
+        _private->URL = [URL copy];
+        _private->MIMEType = [MIMEType copy];
+        _private->textEncodingName = [textEncodingName copy];
+        _private->frameName = [frameName copy];
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_private release];
+    [super dealloc];
+}
+
+// Immutable.
+- (id)copyWithZone:(NSZone *)zone {
+    (void)zone;
+    return [self retain];
+}
+
+- (NSData *)data { return _private ? _private->data : nil; }
+- (NSURL *)URL { return _private ? _private->URL : nil; }
+- (NSString *)MIMEType { return _private ? _private->MIMEType : nil; }
+- (NSString *)textEncodingName { return _private ? _private->textEncodingName : nil; }
+- (NSString *)frameName { return _private ? _private->frameName : nil; }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

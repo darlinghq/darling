@@ -19,8 +19,26 @@
 
 #import <WebKit/DOMHTMLInputElement.h>
 #import "WKStubForwarding.h"
+#import "proxy/WKRScript.h"
 
+// The methods go through the JavaScript object of the node in the WebKit runner (proxy/WKRScript).
 @implementation DOMHTMLInputElement
+
+- (NSString *)value {
+    return WKRDOMGet(self, @"value");
+}
+
+- (void)setValue:(NSString *)value {
+    WKRDOMSet(self, @"value", value);
+}
+
+- (BOOL)checked {
+    return [WKRDOMGet(self, @"checked") boolValue];
+}
+
+- (void)setChecked:(BOOL)checked {
+    WKRDOMSet(self, @"checked", [NSNumber numberWithBool:checked]);
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

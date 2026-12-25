@@ -45,6 +45,8 @@ Module.symvers
 !/tests/libm/**
 !/tests/m68k-classic/
 !/tests/m68k-classic/**
+!/tests/metal/
+!/tests/metal/**
 !/tests/mldr/
 !/tests/mldr/**
 !/tests/opencl/
