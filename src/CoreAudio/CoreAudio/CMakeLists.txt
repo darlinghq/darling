@@ -1,5 +1,7 @@
 project(CoreAudio)
-darling_use_pipewire()
+if (HAVE_PIPEWIRE_AUDIO)
+    darling_use_pipewire()
+endif ()
 
 include_directories(BEFORE ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -13,6 +15,7 @@ set(coreaudio_sources
     AudioHardwareTapping.m
     CATapDescription.m
     HostTime.mm
+    ProgramIdentity.cpp
     pulse/AudioHardwareImplPA.cpp
     pulse/AudioHardwareImplPADevice.cpp
     pulse/PADeviceRegistry.cpp
@@ -26,7 +29,7 @@ set(coreaudio_sources
     pulse/PADispatchMainLoop.cpp
 )
 
-if (HAVE_PIPEWIRE)
+if (HAVE_PIPEWIRE_AUDIO)
     list(APPEND coreaudio_sources
         pipewire/AudioHardwareImplPW.cpp
         pipewire/AudioHardwareStreamPW.cpp
@@ -52,7 +55,7 @@ add_framework(CoreAudio
         pulse
 )
 
-if (HAVE_PIPEWIRE)
+if (HAVE_PIPEWIRE_AUDIO)
     # The PipeWire backend is internal to CoreAudio, so its symbols are not exported.
     set_source_files_properties(
         pipewire/AudioHardwareImplPW.cpp
@@ -75,7 +78,7 @@ if (DARLING_PPC)
 	set(coreaudio_ppc_sources ${coreaudio_sources})
 	list(FILTER coreaudio_ppc_sources EXCLUDE REGEX "AudioObjectListenerBlocks|AudioHardwareTapping|CATapDescription")
 	set(coreaudio_ppc_pipewire "")
-	if (HAVE_PIPEWIRE)
+	if (HAVE_PIPEWIRE_AUDIO)
 		# darling_ppc_library() drops HAVE_PIPEWIRE, as other ppc libraries have no PipeWire
 		set(coreaudio_ppc_pipewire DARLING_COREAUDIO_PPC_PIPEWIRE=1)
 		set(coreaudio_ppc_libs darling-pwclient)

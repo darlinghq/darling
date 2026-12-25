@@ -1,7 +1,4 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#ifndef _GNU_SOURCE  /* pthread_mutexattr_settype and PTHREAD_MUTEX_RECURSIVE under -std=c11 on glibc, in a standalone emu/m68k project */
-#define _GNU_SOURCE
-#endif
 #include "cfm_mm68k.h"
 
 #include <pthread.h>
@@ -23,30 +20,61 @@ enum {
 	GET_TRAP_ADDRESS = 0xA146, SET_TRAP_ADDRESS = 0xA047, UNIMPLEMENTED_WORD = 0xA89F,
 };
 
-/* One engine: runs from several threads take turns. A run holds the lock while it serves a call back into PowerPC code, which may
-   call 68K code again on the same thread, so the lock is recursive (made at first use: the initializer macro of one is not portable). */
-static pthread_mutex_t big_lock;
-static pthread_once_t big_lock_once = PTHREAD_ONCE_INIT;
-
-static void make_big_lock(void)
-{
-	pthread_mutexattr_t attr;
-
-	pthread_mutexattr_init(&attr);
-	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-	pthread_mutex_init(&big_lock, &attr);
-	pthread_mutexattr_destroy(&attr);
-}
+/* One engine: runs from several threads take turns. The thread that has it may take it again (68K code calls PowerPC code that calls 68K
+   code), and lets go of it while native code that the 68K code called runs (let_go, take_back). */
+static pthread_mutex_t engine_mutex = PTHREAD_MUTEX_INITIALIZER;  /* guards the two below; not held while the engine runs */
+static pthread_cond_t engine_free = PTHREAD_COND_INITIALIZER;
+static pthread_t engine_owner;
+static unsigned engine_held;  /* how many times the owner has it; 0: nobody has it */
 
 static void lock(void)
 {
-	pthread_once(&big_lock_once, make_big_lock);
-	pthread_mutex_lock(&big_lock);
+	pthread_mutex_lock(&engine_mutex);
+	if (engine_held == 0 || !pthread_equal(engine_owner, pthread_self())) {
+		while (engine_held != 0)
+			pthread_cond_wait(&engine_free, &engine_mutex);
+		engine_owner = pthread_self();
+	}
+	engine_held++;
+	pthread_mutex_unlock(&engine_mutex);
 }
 
 static void unlock(void)
 {
-	pthread_mutex_unlock(&big_lock);
+	pthread_mutex_lock(&engine_mutex);
+	if (--engine_held == 0)
+		pthread_cond_broadcast(&engine_free);
+	pthread_mutex_unlock(&engine_mutex);
+}
+
+/* Around a native routine that 68K code called. The routine may wait for another thread that calls 68K code back: SndDisposeChannel waits
+   for the channel's thread, which may be about to call the channel's 68K callback. That run is nested in the one that called the routine,
+   on the same 68K stack, as an interrupt is on a 68K Macintosh; so the caller goes on only when the runs above its own have ended. */
+struct engine_left {
+	unsigned held, depth;
+};
+
+static struct engine_left let_go(const struct cfm_mm68k *mm)
+{
+	struct engine_left left;
+
+	pthread_mutex_lock(&engine_mutex);
+	left.held = engine_held;
+	left.depth = mm->m.depth;
+	engine_held = 0;
+	pthread_cond_broadcast(&engine_free);
+	pthread_mutex_unlock(&engine_mutex);
+	return left;
+}
+
+static void take_back(const struct cfm_mm68k *mm, const struct engine_left *left)
+{
+	pthread_mutex_lock(&engine_mutex);
+	while (engine_held != 0 || mm->m.depth != left->depth)
+		pthread_cond_wait(&engine_free, &engine_mutex);
+	engine_owner = pthread_self();
+	engine_held = left->held;
+	pthread_mutex_unlock(&engine_mutex);
 }
 
 /* ---- guest memory, as 68K code sees it ---- */
@@ -613,6 +641,7 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 	uint32_t *popped)
 {
 	struct cfm_procinfo info;
+	struct engine_left left;
 	uint32_t words[CFM_INVOKE_ARGS] = { 0 }, r3;
 	unsigned i;
 
@@ -638,7 +667,9 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 	if (cfm_trace_flags() & CFM_TRACE_CALLS)
 		cfm_trace_log("mixedmode 68k->ppc 0x%08x(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) procInfo 0x%x", thunk, words[0], words[1],
 			words[2], words[3], words[4], words[5], words[6], words[7], proc_info);
+	left = let_go(mm);
 	r3 = mm->config.call(mm->config.call_ctx, thunk, words);
+	take_back(mm, &left);
 	if (cfm_trace_flags() & CFM_TRACE_CALLS)
 		cfm_trace_log("mixedmode 68k->ppc 0x%08x = 0x%x", thunk, r3);
 	r3 = narrow(r3, info.result_size);
@@ -708,6 +739,8 @@ static const char *trap_name(uint16_t word, const uint32_t d[8])
 /* A trap that the host serves natively. word is the trap word, args_at where the Pascal parameters start */
 static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68k_cpu *cpu, uint32_t args_at, uint32_t *popped)
 {
+	struct engine_left left;
+	int served;
 	char why[200];
 	uint32_t task;
 	const char *name = trap_name(word, cpu->d);   /* named by the registers as they are on entry: D0 holds the result afterwards */
@@ -742,7 +775,10 @@ static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68
 	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
 		cfm_trace_log("trap 0x%04x %s(d0=0x%x d1=0x%x d2=0x%x a0=0x%x a1=0x%x sp=0x%x pc=0x%x)", word, name, cpu->d[0], cpu->d[1],
 			cpu->d[2], cpu->a[0], cpu->a[1], cpu->a[7], cpu->pc);
-	if (!mm->config.trap(mm->config.trap_ctx, word, cpu->d, cpu->a, args_at, popped, why, sizeof why)) {
+	left = let_go(mm);
+	served = mm->config.trap(mm->config.trap_ctx, word, cpu->d, cpu->a, args_at, popped, why, sizeof why);
+	take_back(mm, &left);
+	if (!served) {
 		snprintf(mm->message, sizeof mm->message, "%s", why[0] != 0 ? why : "a trap could not be served");
 		if (cfm_trace_flags() & CFM_TRACE_TRAPS)
 			cfm_trace_log("trap 0x%04x %s stopped: %s", word, name, mm->message);

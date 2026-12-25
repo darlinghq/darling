@@ -7,6 +7,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "classic_callable.h"
 #include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_windows.h"
@@ -194,6 +195,9 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	classic_windows_bind(&definitions_env, NULL);
 	classic_lists_bind(&definitions_env);
 	classic_files_publish_tables(&definitions_env);
+	/* 68K routines that Darling calls back pass this gate (classic_cb_invoke), on the program's threads and on Darling's (the Sound Manager's).
+	   It stays open: this engine lasts as long as the process. A classic application's engine opens it again for its own run. */
+	classic_callable_begin(&definitions_env);
 	return NULL;
 }
 
