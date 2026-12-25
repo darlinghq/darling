@@ -777,7 +777,7 @@ DisposePictInfo	darling		screen=none
 SetEntries	darling
 SaveEntries	darling
 OpenCPicture	darling
-SetPortPix	darling
+SetPortPix	darling	classic_grafport_traps.c: the handle goes into the portPixMap field of the CGrafPort record	fn=classic_SetPortPix ptrs=none
 BitMapToRegion	darling		ptrs=baseAddr
 CopyDeepMask	darling		ptrs=baseAddr
 SeedCFill	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_SeedCFill ptrs=baseAddr procs=matchprocp
