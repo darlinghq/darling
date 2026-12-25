@@ -17,29 +17,38 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <CoreUI/CUINamedData.h>
-#import <darling-stub-forwarding.h>
+#import "CUINamedPrivate.h"
 
 @implementation CUINamedData
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id)_initWithName:(NSString *)name rendition:(_CUICarRendition *)rendition store:(_CUICarStore *)store
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super _initWithName: name rendition: rendition store: store]) == nil)
+        return nil;
+    _data = [[store payloadOfRendition: rendition] retain];
+    _utiType = [[store typeIdentifierOfRendition: rendition] copy];
+    if (_data == nil) {
+        [self release];
+        return nil;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_data release];
+    [_utiType release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (NSData *)data
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _data;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSString *)utiType
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return _utiType;
 }
 
 @end

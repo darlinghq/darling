@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIImageExtrasPrivate.h"
+#import "UIKitAssetCatalog.h"
 #import <ImageIO/ImageIO.h>
 
 /* Loading and drawing images.  Decoding is ImageIO's; drawing is
@@ -62,12 +63,16 @@ static CGFloat scaleFromName(NSString *path)
 	return [self imageWithData:[NSData dataWithContentsOfFile:path] scale:scaleFromName(path)];
 }
 
-/* Looks in the main bundle for the name as given, then with the screen's
- * scale suffix and the png extension.  Asset catalogs are not read. */
+/* Looks in the main bundle's asset catalog for an image set of the name, for
+ * the current traits, then in the main bundle for the name as given, then
+ * with the screen's scale suffix and the png extension. */
 + (UIImage *)imageNamed:(NSString *)name
 {
 	if ([name length] == 0)
 		return nil;
+	UIImage *fromCatalog = _UIKitCatalogImage(name, nil, nil);
+	if (fromCatalog != nil)
+		return fromCatalog;
 	static NSCache *cache;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{ cache = [[NSCache alloc] init]; });
@@ -144,6 +149,10 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 - (void)_showImage
 {
 	UIImage *shown = _highlighted && _highlightedImage != nil ? _highlightedImage : _image;
+	/* An image with an asset shows the asset's image for the view's traits. */
+	UIImage *forTraits = [[shown imageAsset] imageWithTraitCollection:[self traitCollection]];
+	if (forTraits != nil)
+		shown = _UIKitImageKeepingCatalogAsset(forTraits, shown);
 	shown = _UIKitImageForDisplay(shown, self);
 	[[self layer] setContents:(__bridge id)[shown CGImage]];
 	[[self layer] setContentsScale:shown != nil ? [shown scale] : 1];
@@ -151,6 +160,7 @@ UIImage *_UIKitImageForDisplay(UIImage *image, UIImageView *view);
 }
 
 - (void)tintColorDidChange { [super tintColorDidChange]; [self _showImage]; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous { [super traitCollectionDidChange:previous]; [self _showImage]; }
 - (UIImage *)image { return _image; }
 - (void)setImage:(UIImage *)image { _image = image; [self _showImage]; [self invalidateIntrinsicContentSize]; }
 - (UIImage *)highlightedImage { return _highlightedImage; }

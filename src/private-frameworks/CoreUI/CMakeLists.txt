@@ -23,6 +23,7 @@ add_framework(CoreUI
 
     SOURCES
         src/CoreUI.m
+        src/CUICarStore.m
         src/_CUIThemeSVGRendition.m
         src/CUINamedModel.m
         src/CUINamedVectorGlyph.m
@@ -176,5 +177,9 @@ add_framework(CoreUI
     DEPENDENCIES
         system
         objc
+        CoreFoundation
         Foundation
+        CoreGraphics
+        ImageIO
+        compression
 )
