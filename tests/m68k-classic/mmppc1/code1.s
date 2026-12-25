@@ -9,6 +9,11 @@
 | export, whose address FindSymbol gives with the class kTOCCFragSymbol. It closes the connection and writes what it found to "MMPPC1.result". A step that fails
 | skips the rest; R_STAGE says how far the program got.
 	.include "mmppc1.inc"
+	.ifdef OTHER_FILE
+	.set FRAG_OFFSET, 0
+	.else
+	.set FRAG_OFFSET, DATA_OFFSET
+	.endif
 	.text
 seg1_start:
 	.word 0, 1
@@ -19,23 +24,24 @@ main:
 	dbra d0,1b
 	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
 
-	| FSMakeFSSpec(0, 0, the application's name, &spec): the application's own file in the default directory
+	| FSMakeFSSpec(0, 0, the application's name, &spec): the application's own file in the default directory; built with OTHER_FILE (the 24
+	| mode), mmppc1.lib beside it, whose data fork is the container from its first byte
 	move.w #1,G_RECORD + R_STAGE(a5)
 	clr.w -(sp)
 	clr.w -(sp)
 	clr.l -(sp)
-	pea app_name(pc)
+	pea frag_file(pc)
 	pea G_SPEC(a5)
 	moveq #1,d0
 	.word _HighLevelFSDispatch
 	move.w (sp)+,G_RECORD + R_SPEC_ERR(a5)
 	bne done
 
-	| GetDiskFragment(&spec, DATA_OFFSET, 0 (to the end of the fork), "MMPPC", kLoadCFrag, &connID, &mainAddr, errName)
+	| GetDiskFragment(&spec, FRAG_OFFSET (DATA_OFFSET, or 0 for mmppc1.lib), 0 (to the end of the fork), "MMPPC", kLoadCFrag, &connID, &mainAddr, errName)
 	move.w #2,G_RECORD + R_STAGE(a5)
 	clr.w -(sp)
 	pea G_SPEC(a5)
-	move.l #DATA_OFFSET,-(sp)
+	move.l #FRAG_OFFSET,-(sp)
 	clr.l -(sp)
 	pea frag_name(pc)
 	move.l #K_LOAD_CFRAG,-(sp)
@@ -228,6 +234,13 @@ set_name:
 result_name:	.byte 13
 	.ascii "MMPPC1.result"
 	.even
+	.ifdef OTHER_FILE
+frag_file:	.byte 10
+	.ascii "mmppc1.lib"
+	.even
+	.else
+frag_file:
+	.endif
 app_name:	.byte 6
 	.ascii "mmppc1"
 	.even

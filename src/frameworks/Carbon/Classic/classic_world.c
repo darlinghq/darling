@@ -5,6 +5,7 @@
    'CODE' 0 is four longs (size above A5, size of globals, length of the jump table, A5 offset of the jump
    table) followed by the jump table, which is copied to that offset from A5. */
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "classic_be.h"
@@ -30,7 +31,6 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 0, &d, &len) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &d, &len)) {
 		img->partition_size = img->partition_min = CLASSIC_DEFAULT_PARTITION;
-		host->warn(host->ctx, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible, so it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 		return CLASSIC_OK;
 	}
 	if (!res->get(res->ctx, CLASSIC_RES_SIZE, 1, &m, &mlen) && !res->get(res->ctx, CLASSIC_RES_SIZE, -1, &m, &mlen))
@@ -45,11 +45,30 @@ enum classic_status classic_read_size(const struct classic_host *host, const str
 	if (img->partition_size > (uint32_t)INT32_MAX || img->partition_min > (uint32_t)INT32_MAX)
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the SIZE resource asks for a partition over 2 GiB (preferred %u, minimum %u), "
 			"which does not fit a signed 32-bit Size", img->partition_size, img->partition_min);
-	if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
-		host->warn(host->ctx, "the SIZE resource does not set is32BitCompatible: it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)");
 	if (img->partition_size == 0 || img->partition_size < img->partition_min)
 		host->warn(host->ctx, "the SIZE resource's preferred size is 0 or below its minimum: using the sizes as given");
 	return CLASSIC_OK;
+}
+
+/* Says, after the addressing mode is chosen, what the SIZE resource (or its absence) did: one warning for no SIZE resource, and one for a SIZE
+   without is32BitCompatible when that made the application 24-bit; the mode is named as chosen, so an override or PowerPC code is not
+   contradicted */
+void classic_warn_addressing(const struct classic_host *host, const struct classic_options *opt, const struct classic_image *img)
+{
+	const char *mode = !img->addr24 ? (opt->addressing ? "it runs with 32-bit addressing (DARLING_M68K_ADDRESSING=32)"
+		: "its file carries PowerPC code, so it runs with 32-bit addressing")
+		: opt->model < CLASSIC_MODEL_68020 ? "it runs with 24-bit addressing (the CPU model has 24 address lines)"
+		: opt->addressing ? "it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=24)"
+		: "it runs with 24-bit addressing (DARLING_M68K_ADDRESSING=32 says otherwise)";
+	char text[256];
+
+	if (!img->size_found)
+		snprintf(text, sizeof text, "the application has no SIZE resource: partition 512 KB, not marked is32BitCompatible; %s", mode);
+	else if (!(img->size_flags & SIZE_32BIT_COMPATIBLE))
+		snprintf(text, sizeof text, "the SIZE resource does not set is32BitCompatible: %s", mode);
+	else
+		return;
+	host->warn(host->ctx, text);
 }
 
 enum classic_status classic_read_code0(const struct classic_res *res, struct classic_code0 *c, struct classic_error *err)

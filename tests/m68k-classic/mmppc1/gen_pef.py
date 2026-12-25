@@ -7,7 +7,9 @@ PowerPC toolchain is needed. Sources: Mac OS Runtime Architectures, chapter 8 (t
 instructions, the export hash table and its hash word) and chapter 2 (transition vectors); the PowerPC instruction encodings of the
 PowerPC Microprocessor Family programming environments manual.
 
-usage: gen_pef.py OUTFILE
+usage: gen_pef.py OUTFILE [--lead-only | --bare]
+  --lead-only  only the DATA_OFFSET bytes, no container (the application of the 24 mode, whose fragment is in another file)
+  --bare       only the container, from the first byte (that other file)
 
   section 0  code:      Combine(a, b) = (a << 4) + b; Bump: (*r2)++; GetCount: return *r2
   section 1  data:      the counter (PPC_COUNT_START), a pad long, the three transition vectors {code offset, 0}
@@ -99,12 +101,13 @@ def container():
 
 
 def main(argv):
-    if len(argv) != 2:
+    if len(argv) not in (2, 3) or argv[2:] not in ([], ["--lead-only"], ["--bare"]):
         sys.exit(__doc__)
+    offset = 0 if argv[2:] == ["--bare"] else INC["DATA_OFFSET"]
     lead = b"mmppc1: a classic application whose data fork holds a PowerPC fragment"
-    lead = lead[:INC["DATA_OFFSET"]].ljust(INC["DATA_OFFSET"], b"\0")
+    lead = lead[:offset].ljust(offset, b"\0")
     with open(argv[1], "wb") as f:
-        f.write(lead + container())
+        f.write(lead + (b"" if argv[2:] == ["--lead-only"] else container()))
 
 
 if __name__ == "__main__":

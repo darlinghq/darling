@@ -77,6 +77,8 @@ struct classic_options {
 	const struct classic_res *res;
 	/* DARLING_M68K_ADDRESSING as given (NULL if unset): "24" or "32", an override of the addressing mode rule (classic_addressing.h) */
 	const char *addressing;
+	/* the application file's data fork is a PowerPC container (classic_addressing_carries_powerpc): it runs with 32-bit addressing */
+	int carries_powerpc;
 };
 
 /* The runtime an application is for, from its cfrg 0 (Mac OS Runtime Architectures, chapter 1) and CODE resources. */

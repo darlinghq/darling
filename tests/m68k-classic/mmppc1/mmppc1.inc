@@ -13,7 +13,8 @@
 	.set _CodeFragmentDispatch, 0xAA5A	| selector word on the stack: 2 GetDiskFragment, 4 CloseConnection, 5 FindSymbol
 	.set _MixedModeDispatch, 0xAA59		| D0.W = 0: NewRoutineDescriptor, 1: DisposeRoutineDescriptor
 
-	.set DATA_OFFSET, 64		| where the PowerPC container starts in the data fork (the bytes before it are not a PEF header)
+	.set DATA_OFFSET, 64		| where the PowerPC container starts in the application's data fork (the bytes before it are not a
+					| PEF header); in the 24 mode (OTHER_FILE) the container is mmppc1.lib, from offset 0
 	.set K_LOAD_CFRAG, 1		| kReferenceCFrag (kLoadCFrag)
 	.set K_POWERPC_ISA, 1		| kPowerPCISA
 	.set K_TVECTOR_CLASS, 2		| kTVectorCFragSymbol

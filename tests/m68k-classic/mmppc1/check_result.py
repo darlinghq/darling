@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
-"""Checks the result record of the 68k-to-PowerPC Mixed Mode fixture (mmppc1): usage check_result.py RESULT EXIT_STATUS [24|32]. With 32-bit
+"""Checks the result record of the 68k-to-PowerPC Mixed Mode fixture (mmppc1): usage check_result.py RESULT EXIT_STATUS [24|32|ppcfile]. With 32-bit
 addressing the program loads its PowerPC fragment (GetDiskFragment), finds three transition vectors (FindSymbol, kTVectorCFragSymbol), makes
 descriptors over them with NewRoutineDescriptor(kPowerPCISA) (a record with ISA 1; the same arguments give the same descriptor), and calls them by
 a JSR to the descriptor: Combine(a, b) = a * 16 + b with a Pascal and a C frame, Bump three times, GetCount with a 4-byte and a 2-byte Pascal
@@ -73,8 +73,8 @@ else:
         if close_err != 0:
             bad.append("CloseConnection returned %d" % close_err)
 if bad:
-    print("FAIL: mmppc1" + (" (24-bit)" if mode == "24" else ""))
+    print("FAIL: mmppc1" + {"24": " (24-bit)", "ppcfile": " (PowerPC data fork)"}.get(mode, ""))
     for line in bad:
         print("  " + line)
     sys.exit(1)
-print("PASS: mmppc1" + (" (24-bit)" if mode == "24" else ""))
+print("PASS: mmppc1" + {"24": " (24-bit)", "ppcfile": " (PowerPC data fork)"}.get(mode, ""))
