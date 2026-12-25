@@ -1091,6 +1091,14 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The Disk Initialization Package (_Pack2, 0xA9E9, the selector is the word on top of the stack): classic_diskinit.c. No disk here needs
+# initializing and no drive can be formatted (GUESS DI1).
+DILoad	darling	classic_diskinit.c: the package is always there; nothing to load	fn=classic_DILoad screen=none
+DIUnload	darling		fn=classic_DIUnload screen=none
+DIBadMount	darling	no dialog: every volume mounts, noErr	fn=classic_DIBadMount screen=none
+DIFormat	darling	nsDrvErr: no drive can be formatted	fn=classic_DIFormat screen=none
+DIVerify	darling	nsDrvErr	fn=classic_DIVerify screen=none
+DIZero	darling	nsDrvErr	fn=classic_DIZero ptrs=none screen=none
 # The Printing Manager (the comment above): the classic layer's own functions (classic_print.h), which keep the TPrint record in step with PrintCore
 PrOpen	darling	classic_print.c: the Printing Manager over PrintCore's print session	fn=classic_pr_Open
 PrClose	darling		fn=classic_pr_Close
