@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # G2: input events from the host reach a guest over the dmfb ring. The bridge replays an --events script in lockstep,
 # the reactive guest redraws after each event, check_g2.py compares exact pixels. No window is ever shown.
-# Usage: g2.sh [arm64|x86_64|all] (default all). Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
+# Usage: g2.sh [arm64|x86_64|i386|ppc|all] (default all). Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
 # The build and FEX steps follow g1.sh; they are copied, not shared, because only about 25 lines repeat.
 set -euo pipefail
 MODE="${1:-all}"
-case "$MODE" in arm64 | x86_64 | all) ;; *) echo "usage: g2.sh [arm64|x86_64|all]"; exit 2 ;; esac
+case "$MODE" in arm64 | x86_64 | i386 | ppc | all) ;; *) echo "usage: g2.sh [arm64|x86_64|i386|ppc|all]"; exit 2 ;; esac
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -15,7 +15,15 @@ BUILD="$ROOT/build-macos/gui"
 SDK="$(xcrun --show-sdk-path)"
 LIBSYS_DIR="$ROOT/src/startup/mldr/macos/libsystem"
 FEX_RUN="$ROOT/src/startup/mldr/emu/fex/macos/run.sh"
-FEX_OUT="$ROOT/build-macos/fex"
+FEX_OUT="${FEX_OUT:-$ROOT/build-macos/fex}"
+PPC_RUN="$ROOT/src/startup/mldr/emu/ppc/macos/run.sh"
+PPC_OUT="${PPC_OUT:-$ROOT/build-macos/ppc}"
+PPC_BUILD="$ROOT/build-macos/ppc"
+PPC_PREFIX="${PPC_PREFIX:-$ROOT/build-macos/toolchain/prefix}"
+PPC_T=powerpc-apple-darwin8
+PPCC="$PPC_PREFIX/bin/$PPC_T"
+PPCSRC="$ROOT/tests/mldr/macos/ppcguest"
+LD64="${LD64:-$PPC_PREFIX/bin/$PPC_T-ld}"
 mkdir -p "$BUILD"
 RUN="$(mktemp -d "$BUILD/g2.XXXXXX")"
 NSHM=0
@@ -31,12 +39,51 @@ printf '%s\n' 'burst 100' 'close' > "$RUN/burst.ev"
 printf '%s\n' 'move 300 10' 'down 0 -7 500' 'move 128 96' 'close' > "$RUN/clamp.ev" # outside the frame: clamped, never a rejected frame
 
 build_guest() { # SRC OUT: the arm64 guest, freestanding, raw syscalls
-	clang -arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
+	clang -arch arm64 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
 		-L"$SDK/usr/lib" -lSystem "$1/g2_guest.c" -o "$2/g2_guest" && codesign -s - -f "$2/g2_guest" 2> /dev/null
 }
 build_x86() { # SRC OUT: the x86_64 guest on the private libSystem stubs in $LIBSYS
-	clang -arch x86_64 -O1 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main \
+	clang -arch x86_64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main \
 		-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$LIBSYS/tbd" -lSystem "$1/g2_guest.c" -o "$2/g2_x86" && codesign -s - -f "$2/g2_x86" 2> /dev/null
+}
+build_i386() { # SRC OUT: the i386 guest on the private i386 libSystem dylib via cctools-port ld64
+	clang -target i386-apple-macos10.6 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -fno-pic \
+		-c "$1/g2_guest.c" -o "$2/g2_i386.o" &&
+		"$LD64" -arch i386 -macosx_version_min 10.6 -e _main -bind_at_load -o "$2/g2_i386" "$2/g2_i386.o" "$LIBSYS32/libSystem.B.dylib"
+}
+build_ppc() { # SRC OUT: the ppc guest on the private ppc libSystem dylib via powerpc-apple-darwin8-ld
+	"$PPCC-gcc" -c -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-tree-loop-distribute-patterns \
+		"$1/g2_guest.c" -o "$2/g2_ppc.o" &&
+		"$PPCC-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size 0x4000 \
+		-o "$2/g2_ppc" "$PPCLIB/crt.o" "$2/g2_ppc.o" "$PPCLIB/libSystem.B.dylib"
+}
+setup_fex() {
+	if [ -x "$FEX_OUT/fex_host" ]; then
+		FEXHOST="$FEX_OUT/fex_host"
+	else
+		mkdir -p /tmp/agent-locks
+		lockf -t 1200 /tmp/agent-locks/darling-fex-build.lock env BUILD_ONLY=1 OUT="$FEX_OUT" bash "$FEX_RUN" > "$RUN/fex.log" 2>&1 || { tail -20 "$RUN/fex.log"; echo "FAIL: cannot build the FEX harness"; exit 1; }
+		FEXHOST="$FEX_OUT/fex_host"
+	fi
+}
+setup_ppc() {
+	[ -x "$PPCC-gcc" ] && [ -x "$PPCC-as" ] && [ -x "$PPCC-ld" ] && [ -x "$PPCC-nm" ] || { echo "FAIL: ppc toolchain missing at $PPC_PREFIX"; exit 2; }
+	mkdir -p "$PPC_BUILD" /tmp/agent-locks
+	lockf -t 1200 /tmp/agent-locks/darling-ppc-build.lock /bin/bash -c '
+		set -euo pipefail
+		ppc_out="$1"; ppc_build="$2"; ppc_run="$3"; ppc_src="$4"; mldr_dir="$5"; jobs="$6"
+		if [ ! -d "$ppc_build/dolphin-ppc" ] && [ -f "$ppc_out/dolphin-ppc/.darwin-patched" ]; then
+			[ ! -e "$ppc_build/dolphin-ppc.partial" ] || { echo "FAIL: stale $ppc_build/dolphin-ppc.partial exists"; exit 1; }
+			cp -R "$ppc_out/dolphin-ppc" "$ppc_build/dolphin-ppc.partial"
+			mv "$ppc_build/dolphin-ppc.partial" "$ppc_build/dolphin-ppc"
+		fi
+		exec env BUILD_ONLY=1 OUT="$ppc_build" PPC_EXTRA_TARGETS=ppcg_host PPCG_HOST_SRC="$ppc_src/ppcg_host.c" PPCG_MLDR_DIR="$mldr_dir" JOBS="$jobs" /bin/bash "$ppc_run"
+	' _ "$PPC_OUT" "$PPC_BUILD" "$PPC_RUN" "$PPCSRC" "$ROOT/src/startup/mldr/macos" "${JOBS:-4}" > "$RUN/ppc.log" 2>&1 || { tail -30 "$RUN/ppc.log"; echo "FAIL: cannot build ppcg_host"; exit 1; }
+	PPCHOST="$PPC_BUILD/build/ppcg_host"
+	PPCLIB="$RUN/ppclib"; mkdir -p "$PPCLIB"
+	"$PPCC-as" -arch ppc -o "$PPCLIB/libsystem.o" "$PPCSRC/libsystem_ppc.s"
+	"$PPCC-ld" -arch ppc -macosx_version_min 10.6 -dylib -install_name /usr/lib/libSystem.B.dylib -o "$PPCLIB/libSystem.B.dylib" "$PPCLIB/libsystem.o"
+	"$PPCC-as" -arch ppc -o "$PPCLIB/crt.o" "$PPCSRC/crt_ppc.s"
 }
 build_bridge() { clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$1/bridge.m" -o "$2" && codesign -s - -f "$2" 2> /dev/null; }
 
@@ -100,7 +147,7 @@ clang -O1 -Wall -Wextra -Werror "$HERE/ring_test.c" -o "$RUN/ring_test" -lpthrea
 clang -O1 -g -fsanitize=thread -Wall -Wextra -Werror "$HERE/ring_test.c" -o "$RUN/ring_test_tsan" -lpthread && "$RUN/ring_test_tsan" || { echo "FAIL: ring_test under TSan"; exit 4; }
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc -framework AppKit -framework CoreGraphics "$HERE/input_test.m" -o "$RUN/input_test" && "$RUN/input_test" || { echo "FAIL: input_test"; exit 4; }
 
-if [ "$MODE" != x86_64 ]; then
+if [ "$MODE" = arm64 ] || [ "$MODE" = all ]; then
 	build_guest "$HERE" "$RUN" || { echo "FAIL: guest build"; exit 2; }
 	echo "== arm64 guest is raw syscalls only, dmg_next_event releases the tail"
 	[ -z "$(nm -u "$RUN/g2_guest" | grep -v ':$' || true)" ] || { echo "FAIL: guest imports symbols"; exit 5; }
@@ -116,11 +163,9 @@ if [ "$MODE" != x86_64 ]; then
 	echo "  ok: badtail rejected with frames kept, 64 delivered and 36 dropped"
 fi
 
-if [ "$MODE" != arm64 ]; then
+if [ "$MODE" = x86_64 ] || [ "$MODE" = all ]; then
 	echo "== x86_64 guest under FEX on the private libSystem (no Rosetta)"
-	mkdir -p /tmp/agent-locks
-	lockf -t 1200 /tmp/agent-locks/darling-fex-build.lock env BUILD_ONLY=1 OUT="$FEX_OUT" bash "$FEX_RUN" > "$RUN/fex.log" 2>&1 || { tail -20 "$RUN/fex.log"; echo "FAIL: cannot build the FEX harness"; exit 1; }
-	FEXHOST="$FEX_OUT/fex_host"
+	setup_fex
 	LIBSYS="$RUN/libsys"; mkdir -p "$LIBSYS/tbd"
 	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$LIBSYS" x86_64 > "$LIBSYS/build.log" 2>&1 || { cat "$LIBSYS/build.log"; echo "FAIL: libSystem build"; exit 1; }
 	cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$LIBSYS/tbd/libSystem.tbd"
@@ -145,13 +190,58 @@ if [ "$MODE" != arm64 ]; then
 	fi
 fi
 
+if [ "$MODE" = i386 ] || [ "$MODE" = all ]; then
+	echo "== i386 guest under FEX on the private i386 libSystem (no Rosetta)"
+	[ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64"; exit 2; }
+	export LD64
+	setup_fex
+	LIBSYS32="$RUN/libsys32"; mkdir -p "$LIBSYS32"
+	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$LIBSYS32" i386 > "$LIBSYS32/build.log" 2>&1 || { cat "$LIBSYS32/build.log"; echo "FAIL: i386 libSystem build"; exit 1; }
+	build_i386 "$HERE" "$RUN" || { echo "FAIL: i386 guest build"; exit 2; }
+	file "$RUN/g2_i386" | grep -q 'Mach-O executable i386' || { echo "FAIL: guest is not i386"; exit 5; }
+	[ "$(nm -u "$RUN/g2_i386" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _munmap _nanosleep _open _write dyld_stub_binder " ] || { echo "FAIL: unexpected i386 imports"; nm -u "$RUN/g2_i386"; exit 5; }
+	IG=("$FEXHOST" --mode i386 --libsystem "$LIBSYS32/libSystem.B.dylib" "$RUN/g2_i386")
+	scene "$RUN" "${IG[@]}" || { echo "FAIL: i386 scene"; exit 4; }
+	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
+	grep -q '^fex_host: guest mode=i386 ' "$RUN/err" || { echo "FAIL: not i386 mode"; exit 4; }
+	cp "$RUN/g2.raw" "$RUN/i386.raw"
+	badtail "$RUN" "${IG[@]}" || { echo "FAIL: i386 badtail"; exit 4; }
+	clamp "$RUN" "${IG[@]}" || { echo "FAIL: i386 clamp"; exit 4; }
+	overflow "$RUN" "${IG[@]}" || { echo "FAIL: i386 overflow"; exit 4; }
+	echo "  ok: i386 scene, badtail, clamp and overflow"
+	if [ "$MODE" = all ]; then
+		cmp "$RUN/arm64.raw" "$RUN/i386.raw" || { echo "FAIL: arm64 and i386 frames differ"; exit 4; }
+		echo "  ok: the arm64 and i386 raw frames are byte-identical"
+	fi
+fi
+
+if [ "$MODE" = ppc ] || [ "$MODE" = all ]; then
+	echo "== ppc guest under Dolphin PPC on the private ppc libSystem (no Rosetta)"
+	setup_ppc
+	build_ppc "$HERE" "$RUN" || { echo "FAIL: ppc guest build"; exit 2; }
+	file "$RUN/g2_ppc" | grep -q 'Mach-O executable ppc' || { echo "FAIL: guest is not ppc"; exit 5; }
+	[ "$("$PPCC-nm" -u "$RUN/g2_ppc" | awk '{print $NF}' | sort | tr '\n' ' ')" = "__exit _mmap _munmap _nanosleep _open _write " ] || { echo "FAIL: unexpected ppc imports"; "$PPCC-nm" -u "$RUN/g2_ppc"; exit 5; }
+	PG=("$PPCHOST" --libsystem "$PPCLIB/libSystem.B.dylib" --alarm 60 "$RUN/g2_ppc")
+	scene "$RUN" "${PG[@]}" || { echo "FAIL: ppc scene"; exit 4; }
+	grep -q '^ppcg_host: host arch=arm64 rosetta_translated=0 ' "$RUN/err" || { echo "FAIL: not native arm64 Dolphin PPC"; exit 4; }
+	cp "$RUN/g2.raw" "$RUN/ppc.raw"
+	badtail "$RUN" "${PG[@]}" || { echo "FAIL: ppc badtail"; exit 4; }
+	clamp "$RUN" "${PG[@]}" || { echo "FAIL: ppc clamp"; exit 4; }
+	overflow "$RUN" "${PG[@]}" || { echo "FAIL: ppc overflow"; exit 4; }
+	echo "  ok: ppc scene, badtail, clamp and overflow"
+	if [ "$MODE" = all ]; then
+		cmp "$RUN/arm64.raw" "$RUN/ppc.raw" || { echo "FAIL: arm64 and ppc frames differ"; exit 4; }
+		echo "  ok: the arm64 and ppc raw frames are byte-identical"
+	fi
+fi
+
 echo "== mutation probes: each edited copy must fail its check"
 survived=0
 TMO=6
 verdict() { # NAME RC: a probe passes when the check failed
 	if [ "$2" = 0 ]; then echo "  SURVIVED: $1"; survived=$((survived + 1)); else echo "  killed: $1"; fi
 }
-if [ "$MODE" != x86_64 ]; then
+if [ "$MODE" = arm64 ] || [ "$MODE" = all ]; then
 	# mut NAME FILE OLD NEW: a guest-side edit in a scratch copy, the original bridge is reused
 	mut() {
 		local d="$RUN/mut/$1"
@@ -177,7 +267,7 @@ if [ "$MODE" != x86_64 ]; then
 		scene "$d" "$d/g2_guest" > "$d/out" 2>&1 && verdict "delete g2_guest.c:$n" 0 || verdict "delete g2_guest.c:$n" 1
 	done < <(grep -n -E '^	(dm_(clear|rect|line)\(|dm_text\(&F)' "$HERE/g2_guest.c" | grep -v 'old\.x' | cut -d: -f1)
 	mut erase-old-crosshair g2_guest.c 'dm_rect(&F, (int32_t)old.x, (int32_t)old.y, (int32_t)old.w, (int32_t)old.h, BG);' '(void)old;'
-	mut dirty-without-old-crosshair g2_guest.c 'H->dirty[0] = old;' 'H->dirty[0] = cross_box();'
+	mut dirty-without-old-crosshair g2_guest.c 'set_dirty(0, old);' 'set_dirty(0, cross_box());'
 	mut guest-ignores-text g2_guest.c 'if (e->type == DMFB_EV_TEXT && ntyped < 40) {' 'if (0) {'
 	mut guest-ignores-button-up g2_guest.c 'buttons &= ~(1u << e->code);' '(void)0;'
 	python3 -I "$HERE/mutate.py" "$HERE" "$RUN/mut/plain" dmfb.h '__atomic_store_n(&h->ring_tail, tail + 1, __ATOMIC_RELEASE);' 'h->ring_tail = tail + 1;' && build_guest "$RUN/mut/plain" "$RUN/mut/plain" || { echo "FAIL: plain-store mutation"; exit 2; }
@@ -190,7 +280,7 @@ if [ "$MODE" != x86_64 ]; then
 	bmut bridge-no-drop-count dmfb.h '++tx->dropped, __ATOMIC_RELAXED' 'tx->dropped, __ATOMIC_RELAXED' overflow
 fi
 
-if [ "$MODE" != arm64 ]; then
+if [ "$MODE" = x86_64 ] || [ "$MODE" = all ]; then
 	# xbmut NAME FILE OLD NEW: a bridge-side edit, the guest is the original x86_64 one under FEX
 	xbmut() {
 		local d="$RUN/mut/$1"
@@ -202,6 +292,39 @@ if [ "$MODE" != arm64 ]; then
 	}
 	xbmut x86-bridge-wrong-slot dmfb.h 'h->ring[tx->head % DMFB_RING_CAPACITY] = *e;' 'h->ring[(tx->head + 1) % DMFB_RING_CAPACITY] = *e;'
 	xbmut x86-bridge-no-head-release dmfb.h '__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);' '++tx->head;'
+fi
+
+if [ "$MODE" = i386 ] || [ "$MODE" = all ]; then
+	ibmut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_bridge "$d" "$d/bridge" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		BRIDGE="$d/bridge"
+		scene "$d" "${IG[@]}" > "$d/out" 2>&1 && verdict "$1" 0 || verdict "$1" 1
+		BRIDGE="$RUN/bridge"
+	}
+	ibmut i386-bridge-wrong-slot dmfb.h 'h->ring[tx->head % DMFB_RING_CAPACITY] = *e;' 'h->ring[(tx->head + 1) % DMFB_RING_CAPACITY] = *e;'
+	ibmut i386-bridge-no-head-release dmfb.h '__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);' '++tx->head;'
+fi
+
+if [ "$MODE" = ppc ] || [ "$MODE" = all ]; then
+	pbmut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_bridge "$d" "$d/bridge" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		BRIDGE="$d/bridge"
+		scene "$d" "${PG[@]}" > "$d/out" 2>&1 && verdict "$1" 0 || verdict "$1" 1
+		BRIDGE="$RUN/bridge"
+	}
+	pmut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_ppc "$d" "$d" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		scene "$d" "$PPCHOST" --libsystem "$PPCLIB/libSystem.B.dylib" --alarm 60 "$d/g2_ppc" > "$d/out" 2>&1 && verdict "$1" 0 || verdict "$1" 1
+	}
+	pmut ppc-no-be-ring-swap dmfb.h 'e->x = (int32_t)dmfb_le32((uint32_t)s->x);' 'e->x = s->x;'
+	pbmut ppc-bridge-wrong-slot dmfb.h 'h->ring[tx->head % DMFB_RING_CAPACITY] = *e;' 'h->ring[(tx->head + 1) % DMFB_RING_CAPACITY] = *e;'
+	pbmut ppc-bridge-no-head-release dmfb.h '__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);' '++tx->head;'
 fi
 [ "$survived" = 0 ] || { echo "FAIL: $survived mutation(s) survived"; exit 4; }
 echo "g2 OK"
