@@ -204,6 +204,19 @@ int darling_pw_enumerate_video_sources(struct darling_pw_video_source* out, uint
  * nodes found, or a negative errno on failure. */
 int darling_pw_enumerate_audio_nodes(struct darling_pw_audio_node* out, uint32_t max);
 
+/* Watches the server for audio sinks and sources that appear or disappear and for
+ * changes of the default nodes. No callback is made: a thread of the caller waits,
+ * so that nothing of the caller runs on a PipeWire thread. */
+struct darling_pw_audio_monitor;
+
+/* Returns 0, or a negative errno when no server can be reached. */
+int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out);
+/* Blocks until something has changed since the last call (the nodes present at the
+ * start count as a change) and returns 1. Returns a negative errno once the
+ * connection to the server is lost. */
+int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor);
+void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor);
+
 /* remote_fd >= 0 is a Camera portal fd; on success the stream owns it. */
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	int remote_fd, const struct darling_pw_stream_events* events, void* user_data,

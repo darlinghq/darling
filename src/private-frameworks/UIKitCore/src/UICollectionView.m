@@ -589,6 +589,27 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	}
 }
 
+/* A dimension uniform across siblings needs the size of every sibling, also of
+ * those that are not visible. */
+- (BOOL)_measureSiblings
+{
+	BOOL resized = NO;
+	for (NSIndexPath *path in [_layout _indexPathsToMeasure]) {
+		NSArray *key = viewKey(UICollectionElementCategoryCell, nil, path);
+		UICollectionViewLayoutAttributes *attributes = [_layout layoutAttributesForItemAtIndexPath:path];
+		if (_shown[key] != nil || attributes == nil)
+			continue;
+		UICollectionViewCell *cell = (UICollectionViewCell *)[self _newViewForAttributes:attributes];
+		[self _configureCell:cell atIndexPath:path];
+		CGSize size = [[cell preferredLayoutAttributesFittingAttributes:attributes] size];
+		if ([_layout _setPreferredSize:size forIndexPath:path])
+			resized = YES;
+		_shown[key] = cell;
+		[self _recycle:key];
+	}
+	return resized;
+}
+
 /* One pass over the visible elements; YES when a cell asked for another size. */
 - (BOOL)_tile
 {
@@ -657,7 +678,7 @@ static NSArray *viewKey(UICollectionElementCategory category, NSString *kind, NS
 	[_backgroundView setFrame:[self bounds]];
 	[self _ensureLayout];
 	/* Self-sizing settles in a few passes. */
-	for (int pass = 0; pass < 3 && [self _tile]; pass++) {
+	for (int pass = 0; pass < 3 && ([self _tile] | [self _measureSiblings]); pass++) {
 		_needsPrepare = YES;
 		[self _ensureLayout];
 	}

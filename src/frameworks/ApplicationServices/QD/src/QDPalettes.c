@@ -211,12 +211,15 @@ void GetEntryUsage(PaletteHandle srcPalette, short srcEntry, short *dstUsage, sh
 	}
 }
 
-// The entries of the table, in order, become the entries of the palette (as many as both have), with the usage and
-// tolerance given.
+// The colors of the table become the palette's, with the usage and tolerance given; a palette of another size than the table is resized to
+// the table's number of entries first (Inside Macintosh: Advanced Color Imaging Reference, "Palette Manager", CTab2Palette).
 void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, short srcTolerance)
 {
 	if (!srcCTab || !*srcCTab || !dstPalette || !*dstPalette)
 		return;
+	short entries = (short) ((*srcCTab)->ctSize + 1);
+	if (entries >= 1 && entries != (*dstPalette)->pmEntries)
+		ResizePalette(dstPalette, entries);
 	for (short i = 0; i < (*dstPalette)->pmEntries && i <= (*srcCTab)->ctSize; i++) {
 		(*dstPalette)->pmInfo[i].ciRGB = (*srcCTab)->ctTable[i].rgb;
 		(*dstPalette)->pmInfo[i].ciUsage = srcUsage;
@@ -224,12 +227,23 @@ void CTab2Palette(CTabHandle srcCTab, PaletteHandle dstPalette, short srcUsage, 
 	}
 }
 
-// The colors of the palette go into the table (as many entries as both have), keeping its size.
+// The colors of the palette go into the table, entry i at value i; a table of another size than the palette is resized to the palette's
+// number of entries first (Advanced Color Imaging Reference, Palette2CTab), so a program can hand it a handle of any size and get
+// the whole palette. The handle is resized through the Memory Manager, which also knows the handles of a classic
+// program's heap.
 void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 {
 	if (!srcPalette || !*srcPalette || !dstCTab || !*dstCTab)
 		return;
-	for (short i = 0; i < (*srcPalette)->pmEntries && i <= (*dstCTab)->ctSize; i++) {
+	short entries = (*srcPalette)->pmEntries;
+	long wanted = (long) offsetof(ColorTable, ctTable) + (long) entries * (long) sizeof(ColorSpec);
+	if (GetHandleSize((Handle) dstCTab) != wanted || (*dstCTab)->ctSize + 1 != entries) {
+		SetHandleSize((Handle) dstCTab, wanted);
+		if (MemError() != noErr || !*dstCTab)
+			return;
+		(*dstCTab)->ctSize = (short) (entries - 1);
+	}
+	for (short i = 0; i < entries; i++) {
 		(*dstCTab)->ctTable[i].value = i;
 		(*dstCTab)->ctTable[i].rgb = (*srcPalette)->pmInfo[i].ciRGB;
 	}

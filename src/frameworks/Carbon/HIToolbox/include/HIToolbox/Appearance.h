@@ -222,6 +222,7 @@ enum {
   kThemeStatePressedDown        = 3
 };
 typedef UInt32                          ThemeDrawState;
+typedef UInt32                          ThemeBackgroundKind;
 enum {
   kThemeArrowCursor             = 0,
   kThemeCopyArrowCursor         = 1,
@@ -260,6 +261,7 @@ OSStatus UnregisterAppearanceClient(void);
 // Sets the current port's background, pen or text color to a brush or text color, in the port's depth on a device
 // that is color or not; appearanceBadBrushIndexErr or appearanceBadTextColorIndexErr for an index not in the set
 OSStatus SetThemeBackground(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
+OSStatus ApplyThemeBackground(ThemeBackgroundKind inKind, const Rect *bounds, ThemeDrawState inState, SInt16 inDepth, Boolean inColorDev);
 
 typedef struct OpaqueThemeDrawingState *ThemeDrawingState;
 OSStatus GetThemeDrawingState(ThemeDrawingState *outState);
@@ -346,7 +348,6 @@ enum {
   kThemeBackgroundSecondaryGroupBox = 5,
   kThemeBackgroundMetal         = 6
 };
-typedef UInt32                          ThemeBackgroundKind;
 enum {
   kThemeNameTag                 = 'name',
   kThemeVariantNameTag          = 'varn',

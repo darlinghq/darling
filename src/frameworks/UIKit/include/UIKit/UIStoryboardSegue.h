@@ -58,6 +58,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, readonly) id sender;
 @end
 
+@class UIPopoverController;
+
+/* The segue of the popover controller era. */
+__attribute__((visibility("default")))
+@interface UIStoryboardPopoverSegue : UIStoryboardSegue
+@property (nonatomic, strong, readonly) UIPopoverController *popoverController;
+@end
+
 @interface UIViewController (UIStoryboardSegueSupport)
 
 /* The storyboard the controller was instantiated from, nil otherwise. */

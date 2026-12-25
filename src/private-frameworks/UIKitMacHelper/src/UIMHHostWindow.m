@@ -207,7 +207,12 @@ static NSString *plainString(id string)
 
 - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actual
 {
-	return [[self window] convertRectToScreen:[self convertRect:NSMakeRect(0, 0, 0, 0) toView:nil]];
+	UIMHHostWindow *owner = _owner;
+	id<UIMHHostWindowClient> client = [owner client];
+	NSRect caret = NSZeroRect;
+	if ([client respondsToSelector:@selector(hostWindowCaretRect:)])
+		caret = NSRectFromCGRect([client hostWindowCaretRect:owner]);
+	return [[self window] convertRectToScreen:[self convertRect:caret toView:nil]];
 }
 
 /* The Edit menu. */

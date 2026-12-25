@@ -28,6 +28,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <memory>
 #include <vector>
 
+// The text of a string in UTF-8. CFStringGetCStringPtr returns NULL for many strings.
+__attribute__((visibility("hidden"))) bool copyString(CFStringRef str, std::vector<char>& out);
+
 class __attribute__((visibility("hidden"))) AudioComponentManager
 {
 private:

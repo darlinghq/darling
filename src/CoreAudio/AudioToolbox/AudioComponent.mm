@@ -32,9 +32,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static AudioComponent registerNamed(const AudioComponentDescription *inDesc, CFStringRef inName,
 	UInt32 inVersion, AudioComponentFactoryFunction inFactory, bool placeholder)
 {
-	// CFStringGetCStringPtr returns NULL for many strings.
-	std::vector<char> name(CFStringGetMaximumSizeForEncoding(CFStringGetLength(inName), kCFStringEncodingUTF8) + 1);
-	if (!CFStringGetCString(inName, name.data(), name.size(), kCFStringEncodingUTF8))
+	std::vector<char> name;
+	if (!copyString(inName, name))
 		return nullptr;
 	return AudioComponentManager::instance()->registerComponent(inDesc, name.data(), inVersion, inFactory, placeholder);
 }

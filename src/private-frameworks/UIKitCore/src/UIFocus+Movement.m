@@ -54,6 +54,35 @@
 
 @end
 
+/* The context the delegate of a table or collection view hears, with the index
+ * paths of the cells. */
+static NSIndexPath *indexPathOfCell(UIView *container, UIView *view)
+{
+	for (UIView *each = view; each != nil && each != container; each = [each superview]) {
+		if ([container isKindOfClass:[UITableView class]] && [each isKindOfClass:[UITableViewCell class]])
+			return [(UITableView *)container indexPathForCell:(UITableViewCell *)each];
+		if ([container isKindOfClass:[UICollectionView class]] && [each isKindOfClass:[UICollectionViewCell class]])
+			return [(UICollectionView *)container indexPathForCell:(UICollectionViewCell *)each];
+	}
+	return nil;
+}
+
+@implementation UITableViewFocusUpdateContext {
+	@public
+	NSIndexPath *_previousPath, *_nextPath;
+}
+- (NSIndexPath *)previouslyFocusedIndexPath { return _previousPath; }
+- (NSIndexPath *)nextFocusedIndexPath { return _nextPath; }
+@end
+
+@implementation UICollectionViewFocusUpdateContext {
+	@public
+	NSIndexPath *_previousPath, *_nextPath;
+}
+- (NSIndexPath *)previouslyFocusedIndexPath { return _previousPath; }
+- (NSIndexPath *)nextFocusedIndexPath { return _nextPath; }
+@end
+
 @interface UITableView (UIKitCoreFocus)
 - (void)_cellTapped:(UITableViewCell *)cell;
 @end
@@ -298,13 +327,27 @@ static NSArray *chain(UIView *view)
 			return NO;
 	UIView *container = next != nil ? (enclosing(next, [UITableView class]) ?: enclosing(next, [UICollectionView class])) : nil;
 	id delegate = [(UIScrollView *)container delegate];
+	UIFocusUpdateContext *cellContext = context;
+	if ([container isKindOfClass:[UITableView class]]) {
+		UITableViewFocusUpdateContext *table = [[UITableViewFocusUpdateContext alloc]
+			_initWithPrevious:(id<UIFocusItem>)previous next:(id<UIFocusItem>)next heading:heading];
+		table->_previousPath = indexPathOfCell(container, previous);
+		table->_nextPath = indexPathOfCell(container, next);
+		cellContext = table;
+	} else if ([container isKindOfClass:[UICollectionView class]]) {
+		UICollectionViewFocusUpdateContext *collection = [[UICollectionViewFocusUpdateContext alloc]
+			_initWithPrevious:(id<UIFocusItem>)previous next:(id<UIFocusItem>)next heading:heading];
+		collection->_previousPath = indexPathOfCell(container, previous);
+		collection->_nextPath = indexPathOfCell(container, next);
+		cellContext = collection;
+	}
 	if ([container isKindOfClass:[UITableView class]]
 	    && [delegate respondsToSelector:@selector(tableView:shouldUpdateFocusInContext:)]
-	    && ![delegate tableView:(UITableView *)container shouldUpdateFocusInContext:(id)context])
+	    && ![delegate tableView:(UITableView *)container shouldUpdateFocusInContext:(id)cellContext])
 		return NO;
 	if ([container isKindOfClass:[UICollectionView class]]
 	    && [delegate respondsToSelector:@selector(collectionView:shouldUpdateFocusInContext:)]
-	    && ![delegate collectionView:(UICollectionView *)container shouldUpdateFocusInContext:(id)context])
+	    && ![delegate collectionView:(UICollectionView *)container shouldUpdateFocusInContext:(id)cellContext])
 		return NO;
 
 	_focused = next;
@@ -331,13 +374,13 @@ static NSArray *chain(UIView *view)
 	}
 	if ([container isKindOfClass:[UITableView class]]) {
 		if ([delegate respondsToSelector:@selector(tableView:didUpdateFocusInContext:withAnimationCoordinator:)])
-			[delegate tableView:(UITableView *)container didUpdateFocusInContext:(id)context
+			[delegate tableView:(UITableView *)container didUpdateFocusInContext:(id)cellContext
 				withAnimationCoordinator:coordinator];
 		if ([(UITableView *)container selectionFollowsFocus])
 			[(UITableView *)container _cellTapped:(UITableViewCell *)next];
 	} else if ([container isKindOfClass:[UICollectionView class]]) {
 		if ([delegate respondsToSelector:@selector(collectionView:didUpdateFocusInContext:withAnimationCoordinator:)])
-			[delegate collectionView:(UICollectionView *)container didUpdateFocusInContext:(id)context
+			[delegate collectionView:(UICollectionView *)container didUpdateFocusInContext:(id)cellContext
 				withAnimationCoordinator:coordinator];
 		if ([(UICollectionView *)container selectionFollowsFocus])
 			[(UICollectionView *)container _cellTapped:(UICollectionViewCell *)next];

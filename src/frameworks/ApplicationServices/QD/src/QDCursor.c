@@ -109,7 +109,7 @@ CursHandle GetCursor(short cursorID)
 	if (!res || GetHandleSize(res) < 68)
 		return NULL;
 	const unsigned char *b = (const unsigned char *) *res;
-	CursHandle h = (CursHandle) NewHandle(sizeof(Cursor));
+	CursHandle h = (CursHandle) _RecordNewMMHandle(sizeof(Cursor));
 	if (!h)
 		return NULL;
 	for (int i = 0; i < 16; i++) {
@@ -174,7 +174,7 @@ CCrsrHandle GetCCursor(short crsrID)
 				const unsigned char *t = b + tableOffset;
 				long count = (short) get16(t + 6) + 1;
 				if (count > 0 && tableOffset + 8 + 8 * (unsigned long) count <= (unsigned long) size) {
-					CTabHandle table = (CTabHandle) NewHandleClear(sizeof(ColorTable) + (count - 1) * sizeof(ColorSpec));
+					CTabHandle table = (CTabHandle) _RecordNewMMHandle(sizeof(ColorTable) + (count - 1) * sizeof(ColorSpec));
 					if (table) {
 						(*table)->ctSeed = (SInt32) get32(t);
 						(*table)->ctFlags = (short) get16(t + 4);
@@ -196,7 +196,7 @@ CCrsrHandle GetCCursor(short crsrID)
 
 			long rowBytes = (*pm)->rowBytes & 0x3FFF, rows = (*pm)->bounds.bottom - (*pm)->bounds.top;
 			if (dataOffset != 0 && rowBytes > 0 && rows > 0 && dataOffset + (unsigned long) (rowBytes * rows) <= (unsigned long) size) {
-				Handle data = NewHandle(rowBytes * rows);
+				Handle data = _RecordNewMMHandle((size_t) (rowBytes * rows));
 				if (data) {
 					memcpy(*data, b + dataOffset, (size_t) (rowBytes * rows));
 					(*h)->crsrData = data;

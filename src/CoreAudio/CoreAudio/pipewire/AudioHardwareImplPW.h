@@ -48,6 +48,14 @@ public:
 	void advanceSampleClock(uint64_t frames) { m_sampleClock.fetch_add(frames); }
 	uint32_t nodeId() const { return m_nodeId; }
 
+	// False once the node of a device is gone; the object stays, as clients hold its ID.
+	bool isAlive() const { return m_alive.load(); }
+	void markDead() { m_alive = false; }
+	// The channel count and rate of the node, or of the default node for a role object.
+	void setNodeFormat(uint32_t channels, uint32_t rate) { m_channels = channels; m_rate = rate; }
+
+	OSStatus start(AudioDeviceIOProcID procID, AudioTimeStamp* requestedStartTime, UInt32 flags) override;
+
 protected:
 	AudioHardwareImplPW(AudioObjectID myId, const char* name, const char* uid,
 		bool input, const char* role, uint32_t nodeId = 0,
@@ -94,8 +102,9 @@ private:
 	bool m_input;
 	std::string m_role;
 	uint32_t m_nodeId = 0;
-	uint32_t m_channels = 0;
-	uint32_t m_rate = 0;
+	std::atomic<uint32_t> m_channels{0};
+	std::atomic<uint32_t> m_rate{0};
+	std::atomic<bool> m_alive{true};
 	Float64 m_nominalRate = 0;
 	std::atomic<uint32_t> m_latencyFrames{0};
 	std::atomic<uint64_t> m_sampleClock{0};
@@ -126,5 +135,9 @@ class AudioHardwareImplPWInput : public AudioHardwareImplPW
 public:
 	explicit AudioHardwareImplPWInput(AudioObjectID myId);
 };
+
+// Starts the thread that follows the server's devices and defaults: it updates the objects of
+// the HAL and notifies the listeners of the system object and of the devices that are gone.
+void PWStartDeviceMonitor();
 
 #endif /* AUDIOHARDWAREIMPLPW_H */

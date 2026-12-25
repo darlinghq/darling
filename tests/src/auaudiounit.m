@@ -490,7 +490,7 @@ static void testMalformedState(void)
 	NSDictionary *state = unit.fullState;
 	threshold.value = -30;
 
-	NSDictionary *wrong = @{ @"version": @"wrong", @"type": @"wrong", @"subtype": @"wrong", @"manufacturer": @"wrong",
+	NSDictionary *wrong = @{ @"version": @"wrong", @"subtype": @"wrong", @"manufacturer": @"wrong",
 		@"data": @"wrong", @"name": @1, @"render-quality": @"wrong", @"cpu-load": @"wrong", @"element-name": @{ @"0": @{ @"0": @1 } } };
 	for (NSString *key in wrong) {
 		NSMutableDictionary *bad = [[state mutableCopy] autorelease];

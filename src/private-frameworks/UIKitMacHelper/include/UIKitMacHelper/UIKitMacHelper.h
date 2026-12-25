@@ -129,6 +129,9 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 - (void)hostWindow:(UIMHHostWindow *)window insertText:(NSString *)text;
 - (void)hostWindow:(UIMHHostWindow *)window setMarkedText:(NSString *)text selectedRange:(NSRange)selectedRange;
 - (void)hostWindowUnmarkText:(UIMHHostWindow *)window;
+/* Where the insertion point is, from the top left corner of the content, so
+ * that an input method can show its candidates there. */
+- (CGRect)hostWindowCaretRect:(UIMHHostWindow *)window;
 /* A key binding or Edit menu command, named by its AppKit selector. */
 - (void)hostWindow:(UIMHHostWindow *)window performTextCommand:(NSString *)command;
 /* The pointer left the window with no button held. */

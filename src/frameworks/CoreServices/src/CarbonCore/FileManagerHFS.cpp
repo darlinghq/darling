@@ -421,7 +421,7 @@ static bool sameNameIgnoringCase(const char* a, const char* b)
 // as it is given names the entry of the directory that differs from it only in case, so "data" finds the directory "Data".
 // A name that no entry has, in any case, gives the path of the name as it is given (a new item gets the case of its name).
 // Test: tests/src/file_manager_hfs.c (names in another case)
-static std::string childPath(const std::string& dir, const std::string& hfsName)
+std::string fsChildPath(const std::string& dir, const std::string& hfsName)
 {
 	const std::string bsd = bsdNameOfHFSName(hfsName);
 	const std::string exact = normalizePath(dir + "/" + bsd);
@@ -485,7 +485,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = childPath(base, n);
+		out = fsChildPath(base, n);
 		return noErr;
 	}
 
@@ -534,7 +534,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			}
 		}
 		else
-			current = childPath(current, component);
+			current = fsChildPath(current, component);
 		if (next == std::string::npos)
 			break;
 		pos = next;
