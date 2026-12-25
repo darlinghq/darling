@@ -3,7 +3,8 @@
 | 'CODE' 1 of the port pixel map fixture portpix1: an offscreen image made the way programs did before offscreen worlds. The program opens a CGrafPort with
 | OpenCPort, points the port's pixel map (baseAddr, rowBytes, bounds) at memory of its own and draws; the drawing belongs in that memory and not on the
 | screen (Inside Macintosh: Imaging With QuickDraw, "OpenCPort" and "The Color Graphics Port": the port draws into the pixel map that portPixMap leads to).
-| It then stores a handle to a pixel map of its own in portPixMap and draws again. What it finds goes to the file "PORTPIX1.result".
+| It then stores a handle to a pixel map of its own in portPixMap and draws again. Last it gives the port a third pixel map with SetPortPix, draws, and copies
+| from the port with CopyBits by its portBits, which leads to that map ("SetPortPix"). What it finds goes to the file "PORTPIX1.result".
 	.include "portpix1.inc"
 	.text
 seg1_start:
@@ -89,6 +90,45 @@ main:
 	AT d4, 15, 65, a0
 	move.b (a0),G_RECORD + R_A_STILL(a5)
 
+	| a third pixel map, given to the port by SetPortPix
+	move.l #OFF_BYTES,d0
+	.word _NewPtrClear
+	move.l a0,d4			| d4: the third image
+	moveq #PIXMAP_BYTES,d0
+	.word _NewHandle
+	move.l a0,d7
+	move.l d6,a1
+	move.l (a1),a1
+	move.l (a0),a0
+	moveq #PIXMAP_BYTES / 2 - 1,d0
+3:	move.w (a1)+,(a0)+
+	dbra d0,3b
+	move.l d7,a0
+	move.l (a0),a0
+	move.l d4,(a0)
+	move.l d7,-(sp)
+	.word _SetPortPix
+	cmp.l G_CPORT + 2(a5),d7
+	bne 4f
+	move.l #1,G_RECORD + R_FIELD(a5)
+4:	pea rect_c(pc)
+	.word _PaintRect
+	AT d4, 45, 5, a0
+	move.b (a0),G_RECORD + R_C_IN(a5)
+	AT d4, 15, 65, a0
+	move.b (a0),G_RECORD + R_C_OUT(a5)
+	pea G_CPORT + 2(a5)		| CopyBits(&port.portBits, the second map, rect_c, rect_c, srcCopy, NIL)
+	move.l d6,a0
+	move.l (a0),-(sp)
+	pea rect_c(pc)
+	pea rect_c(pc)
+	clr.w -(sp)
+	clr.l -(sp)
+	.word _CopyBits
+	AT d5, 45, 5, a0
+	move.b (a0),G_RECORD + R_COPY_IN(a5)
+	move.b (a3),G_RECORD + R_SCR_END(a5)
+
 	pea G_CPORT(a5)
 	.word _CloseCPort
 	move.w #4,G_RECORD + R_STAGE(a5)
@@ -136,5 +176,6 @@ set_name:
 	.even
 rect_a:		.word 30, 10, 40, 30		| top, left, bottom, right
 rect_b:		.word 10, 60, 20, 80
+rect_c:		.word 40, 0, 50, 10
 result_name:	.byte 15
 	.ascii "PORTPIX1.result"
