@@ -52,14 +52,20 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 	if (!PWStreamConfigForASBD(hw->asbd(), capture, hw->nodeId(), role, &config))
 		return;
 
+#if DARLING_PW_BRIDGED
+	// The pump polls, and darling_pw_stream_wait() follows the state.
+	const darling_pw_stream_events* eventsUsed = nullptr;
+#else
 	darling_pw_stream_events events{};
+	const darling_pw_stream_events* eventsUsed = &events;
 	events.version = 1;
 	events.state_changed = &AudioHardwareStreamPW::onStateChanged;
 	events.process = [](void* userData) {
 		static_cast<AudioHardwareStreamPW*>(userData)->wake();
 	};
+#endif
 
-	if (darling_pw_stream_create(&config, -1, &events, this, &m_stream) != 0)
+	if (darling_pw_stream_create(&config, -1, eventsUsed, this, &m_stream) != 0)
 	{
 		m_stream = nullptr;
 		return;
@@ -192,14 +198,38 @@ void AudioHardwareStreamPW::pump()
 			{
 				for (int i = 0; i < kMaxBuffersPerWake && running(); ++i)
 				{
+#if DARLING_PW_BRIDGED
+					darling_pw_lent_buffer lent{};
+					if (darling_pw_stream_lend(m_stream, &lent) <= 0)
+						break;
+					m_scratch.resize(lent.capacity);
+					darling_pw_buffer buffer{};
+					buffer.data = m_scratch.data();
+					buffer.capacity = lent.capacity;
+					buffer.filled = lent.filled;
+					buffer.requested_frames = lent.requested_frames;
+					if (m_capture && lent.filled)
+						darling_pw_stream_lent_read(m_stream, buffer.data, lent.filled);
+					processBuffer(buffer, nullptr);
+#else
 					darling_pw_buffer buffer{};
 					void* cookie = nullptr;
 					if (darling_pw_stream_dequeue(m_stream, &buffer, &cookie) <= 0)
 						break;
 					processBuffer(buffer, cookie);
+#endif
 				}
 			}
 			darling_pw_stream_unlock(m_stream);
 		}
 	}
+}
+
+void AudioHardwareStreamPW::queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes)
+{
+#if DARLING_PW_BRIDGED
+	darling_pw_stream_lent_queue(m_stream, buffer.data, m_capture ? 0 : static_cast<uint32_t>(bytes));
+#else
+	darling_pw_stream_queue(m_stream, cookie, bytes);
+#endif
 }

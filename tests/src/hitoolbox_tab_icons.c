@@ -4,7 +4,7 @@
 // (Control Manager, ControlTabInfoRecV1.iconSuiteID and ControlTabEntry.icon). The icon is a small icon suite ('ics#' and a solid green
 // 'ics8'); a tab without an icon has no green pixel.
 // A tab control made with NewControl takes the names and icons of its tabs from the 'tab#' resource whose ID is its initial
-// value.
+// value; a maximum of 0 in that call keeps the number of tabs of the resource.
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 #include <string.h>
@@ -196,6 +196,17 @@ int main(void)
 		Rect second = { 80, 20, 100, 320 };
 		Draw1Control(made);
 		CHECK(countGreen(window, &second) >= 40);
+	}
+	// a maximum of 0 in the control resource leaves the number of tabs of the tab# resource, and a click on the second tab can select it
+	Rect rZero = { 180, 20, 220, 320 };
+	ControlRef zero = NewControl(window, &rZero, "\p", true, 128, 0, 0, kControlTabSmallProc, 0);
+
+	CHECK(zero != NULL);
+	if (zero)
+	{
+		CHECK(GetControlValue(zero) == 1 && GetControlMaximum(zero) == 2);
+		SetControlValue(zero, 2);
+		CHECK(GetControlValue(zero) == 2);
 	}
 	CloseResFile(refNum);
 	unlink(path);

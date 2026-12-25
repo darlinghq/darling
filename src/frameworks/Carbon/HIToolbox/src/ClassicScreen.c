@@ -668,7 +668,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 	GetFontInfo(&info);
 	MoveTo(0, (short) ((height + info.ascent - info.descent) / 2));
 	DrawText(text, 1, text[0]);
-	SetGWorld(savedPort, savedDevice);
+	_HIRestorePortAndDevice(savedPort, savedDevice);
 
 	// the space, then the text's dark pixels
 	short left = (short) ((bar->left + bar->right - width) / 2), top = bar->top;

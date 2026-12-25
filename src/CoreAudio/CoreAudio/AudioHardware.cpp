@@ -22,18 +22,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
 #include "pulse/AudioHardwareImplPAInput.h"
-// i386 code runs in a 64-bit process, where it reaches PipeWire only through the i386 bridge, which does not cover
-// PipeWire yet: its clients call method tables in the librarys own objects and get callbacks on the librarys
-// threads. The i386 slice is built without the PipeWire backend: it uses the PulseAudio one, which PipeWire servers also offer (pipewire-pulse).
-#if defined(__i386__) && defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
-#undef HAVE_PIPEWIRE
-#define HAVE_PIPEWIRE 0
+#ifdef DARLING_COREAUDIO_PPC_PIPEWIRE
+#define HAVE_PIPEWIRE 1
 #endif
 
 #if HAVE_PIPEWIRE
 #include "pipewire/AudioHardwareImplPW.h"
 #include "pipewire/PWConfig.h"
 #include <pipe_client.h>
+extern "C" int darling_pwclient_available(void);
 #include <pulse/pulseaudio.h>
 #endif
 #include <CarbonCore/MacErrors.h>
@@ -101,7 +98,8 @@ static bool usePipeWire()
 	static std::once_flag once;
 	static bool available = false;
 	std::call_once(once, [&]{
-		available = darling_pw_can_connect() != 0;
+		// false too on a host without libpipewire
+		available = darling_pwclient_available() && darling_pw_can_connect() != 0;
 		if (available && PWRefreshAudioDevices() && PWAudioDevices().empty())
 			available = !pulseServerReachable();
 	});

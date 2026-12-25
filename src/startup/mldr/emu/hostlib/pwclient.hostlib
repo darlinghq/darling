@@ -1,0 +1,15 @@
+# Darling's PipeWire client, a host library (src/libpipewire) that CoreAudio reaches through libdarling-pwclient.dylib.
+# Run the generator from this directory, with the built library on HOSTLIB_GEN_LIBDIR:
+#   HOSTLIB_GEN_LIBDIR=<build>/src/startup/mldr ./hostlib-gen.py pwclient.hostlib gen/pwclient.c
+library pwclient
+soname libdarling-pwclient.so
+cflags -I../../../../libpipewire/include
+include <pipe_client.h>
+include <pipe_volume.h>
+
+# arrays the library fills
+fn darling_pw_enumerate_audio_nodes 1:out 1:count=2
+fn darling_pw_enumerate_video_sources 1:out 1:count=2
+# audio samples, which are in the byte order the stream was created with
+fn darling_pw_stream_lent_read 2:asis
+fn darling_pw_stream_lent_queue 2:asis

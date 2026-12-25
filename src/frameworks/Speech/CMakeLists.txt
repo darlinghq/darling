@@ -62,7 +62,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         _darling_swift_compile("Speech.${arch}" swift_objects_${arch}
             OBJECT "${CMAKE_CURRENT_BINARY_DIR}/SpeechAnalyzer.${arch}.swift.o"
             MODULE "${module_dir}/Speech.swiftmodule"
-            SOURCES "${swift_src}"
+            SOURCES "${swift_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechErrorCodes.swift"
             DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule" "${module_dir}/CoreMedia.swiftmodule"
                 "${module_dir}/AVFoundation.swiftmodule"
             COMMON
@@ -75,6 +75,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
                 -swift-version 5
                 -module-name Speech
                 -enable-library-evolution
+                -import-underlying-module
                 -parse-as-library
                 -O
                 -define-availability "SwiftStdlib 5.7:macOS 13.0"

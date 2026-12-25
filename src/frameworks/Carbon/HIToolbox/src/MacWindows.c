@@ -3525,7 +3525,7 @@ static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 		PenNormal();
 		window->defProc(window->defVariation, window, kHIClassicWindowMsgDraw, part);
 		SetPortClipRegion((CGrafPtr) wmgr, savedClip);
-		SetGWorld(savedPort, savedDevice);
+		_HIRestorePortAndDevice(savedPort, savedDevice);
 	}
 	if (savedClip)
 		DisposeRgn(savedClip);

@@ -641,6 +641,7 @@ CGrafPtr CreateNewPort(void) {
 	GWorldPtr world = NULL;
 	if (_QDNewSystemGWorld(&world, 0, &bounds) != noErr)
 		return NULL;
+	((struct QDPort *) world)->openedPort = true;
 	return (CGrafPtr) world;
 }
 
