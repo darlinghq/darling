@@ -88,6 +88,9 @@ void UINibRegisterStoryboardArchiveClasses(NSCoder *decoder);
 /* The archived values of a view controller (UIViewController+Storyboard.m). */
 NSString *_Nullable UIViewControllerNibNameFromCoder(NSCoder *coder);
 NSBundle *_Nullable UIViewControllerNibBundleFromCoder(NSCoder *coder);
+/* Applies the size class variations an interface file has for view's views. */
+void _UIKitApplyNibTraitVariations(UIView *view, UITraitCollection *traits) __attribute__((visibility("hidden")));
+
 void UIViewControllerDecodeNibValues(UIViewController *controller, NSCoder *coder);
 void UIViewControllerEncodeNibValues(UIViewController *controller, NSCoder *coder);
 

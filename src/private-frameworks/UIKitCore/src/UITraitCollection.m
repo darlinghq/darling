@@ -22,6 +22,7 @@
  * serves to tell when to send traitCollectionDidChange:. */
 #import "UITraitCollectionInternal.h"
 #import "UIViewExtrasPrivate.h"
+#import "UINibLoadingPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -370,6 +371,8 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 	UITraitCollection *current = [self traitCollection];
 	UITraitCollection *previous = objc_getAssociatedObject(self, &cacheKey) ?: _UIKitSystemTraits();
 	objc_setAssociatedObject(self, &cacheKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	/* An interface file's size class variations, before anyone hears of the change. */
+	_UIKitApplyNibTraitVariations(self, current);
 	if (![previous isEqual:current]) {
 		[current performAsCurrentTraitCollection:^{
 			/* Layer colours are stored resolved, so a dynamic one is set again. */
