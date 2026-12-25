@@ -338,6 +338,7 @@
   "pfw-TimeMachine": {"dirs": ["src/private-frameworks/TimeMachine"], "deps": []},
   "pfw-TimeSync": {"dirs": ["src/private-frameworks/TimeSync"], "deps": []},
   "pfw-Timeline": {"dirs": ["src/private-frameworks/Timeline"], "deps": []},
+  "pfw-TranslationUIServices": {"dirs": ["src/private-frameworks/TranslationUIServices"], "deps": ["gui-cluster", "pfw-ViewBridge"]},
   "pfw-TrustedPeers": {"dirs": ["src/private-frameworks/TrustedPeers"], "deps": []},
   "pfw-UIFoundation": {"dirs": ["src/private-frameworks/UIFoundation"], "deps": ["pfw-InternationalSupport"]},
   "pfw-UserActivity": {"dirs": ["src/private-frameworks/UserActivity"], "deps": []},
