@@ -328,9 +328,14 @@ static void openRecord(void *record, Boolean color) {
 		DisposeGWorld(world);
 		return;
 	}
-	// the pixels of a new port are those of the screen (Imaging With QuickDraw, "OpenPort" and "OpenCPort")
-	if (main != NULL && *main != NULL && (*main)->gdPMap != NULL && *(*main)->gdPMap != NULL && (*(*main)->gdPMap)->baseAddr != NULL)
-		_QDPortUsePixels((CGrafPtr) world, (*main)->gdPMap);
+	// the pixels of a new port are those of the screen (Imaging With QuickDraw, "OpenPort" and "OpenCPort"); a color port's pixel map is a
+	// copy of the current device's, its color table included ("InitCPort"), which is the screen's unless the program made a device of its own
+	// and set it before it opened the port
+	GDHandle device = color ? GetGDevice() : main;
+	if (device == NULL || *device == NULL || (*device)->gdPMap == NULL || *(*device)->gdPMap == NULL || (*(*device)->gdPMap)->baseAddr == NULL)
+		device = main;
+	if (device != NULL && *device != NULL && (*device)->gdPMap != NULL && *(*device)->gdPMap != NULL && (*(*device)->gdPMap)->baseAddr != NULL)
+		_QDPortUsePixels((CGrafPtr) world, (*device)->gdPMap);
 	c->record = record;
 	c->port = (struct QDPort *) world;
 	c->color = color;

@@ -262,6 +262,9 @@ static const NSTimeInterval presentationDuration = 0.3;
 		if (removes)
 			[presenting _endAppearance:NO animated:animated];
 		self->_transition = nil;
+		/* The container may have changed size during the transition, when its layout leaves the
+		 * presented view alone: lay it out again with the frame for its current size. */
+		[self->_containerView setNeedsLayout];
 		[presented _setPresenting:NO];
 		[self presentationTransitionDidEnd:completed];
 		[transition finishCoordinating];

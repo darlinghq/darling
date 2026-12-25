@@ -27,3 +27,6 @@ add_framework(MediaPlayer
         AppKit
 )
 target_include_directories(MediaPlayer PRIVATE include ${CMAKE_SOURCE_DIR}/src/mediaremoted)
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)
