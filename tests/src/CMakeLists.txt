@@ -49,6 +49,9 @@ endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
+# vm_remap() of darlingserver
+darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
+
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
