@@ -1,0 +1,5 @@
+framework module ScreenCaptureKit [system] {
+  umbrella header "ScreenCaptureKit.h"
+  export *
+  module * { export * }
+}
