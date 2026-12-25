@@ -5,8 +5,10 @@
 // Regression test for i386 under FEX on aarch64 (emu_lowheap32 disabled):
 // host libXi allocates XIDeviceInfo and its polymorphic XIAnyClassInfo entries
 // above 4 GiB. Verifies that XIQueryDevice returns non-NULL < 4 GiB guest
-// pointers for every device class and that XIFreeDeviceInfo receives the
-// exact original host XIDeviceInfo pointer back.
+// pointers for every device class, preserves non-string byte masks (including
+// mask_len 0 and 1), distinguishes .rodata from .data host globals, preserves
+// uncounted const unsigned char* strings, and resolves/syncs mutable TWIN_HOST
+// pointers first exposed as const.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -103,11 +105,59 @@ static void fake_xi_free_device_info(struct host_xi_device_info* info)
 	g_free_calls++;
 }
 
+// Custom descriptor for .rodata vs .data, uncounted const unsigned char*, and const->mut TWIN_HOST sync.
+enum { T_INT, T_PINT, T_PCINT, T_UCHAR, T_PUCHAR, T_PCUCHAR, T_BOX, T_PBOX, T_FN_BOX, T_FN_CSTR, T_FN_CPINT, T_FN_MUTI, T_FN_MUTU, T_COUNT };
+#define SZ(i386, host, ppc) { i386, host, ppc }
+
+static const struct emu_hl_type g_types[T_COUNT] = {
+	[T_INT] = { .kind = EMU_HL_SINT, .flags = EMU_HL_F_SAME, .size = SZ(4, 4, 4), .align = SZ(4, 4, 4), .name = "int" },
+	[T_PINT] = { .kind = EMU_HL_POINTER, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "int *" },
+	[T_PCINT] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "const int *" },
+	[T_UCHAR] = { .kind = EMU_HL_UINT, .flags = EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, .size = SZ(1, 1, 1), .align = SZ(1, 1, 1), .name = "unsigned char" },
+	[T_PUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "unsigned char *" },
+	[T_PCUCHAR] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "const unsigned char *" },
+	[T_BOX] = { .kind = EMU_HL_STRUCT, .first = 0, .count = 2, .size = SZ(8, 16, 8), .align = SZ(4, 8, 4), .name = "struct box" },
+	[T_PBOX] = { .kind = EMU_HL_POINTER, .ref = T_BOX, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "struct box *" },
+	[T_FN_BOX] = { .kind = EMU_HL_FUNCTION, .ref = T_PBOX, .first = 0, .count = 0, .name = "get_box" },
+	[T_FN_CSTR] = { .kind = EMU_HL_FUNCTION, .ref = T_PCUCHAR, .first = 0, .count = 0, .name = "get_cstr" },
+	[T_FN_CPINT] = { .kind = EMU_HL_FUNCTION, .ref = T_PCINT, .first = 0, .count = 0, .name = "get_cpint" },
+	[T_FN_MUTI] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 0, .count = 1, .name = "check_mut_int" },
+	[T_FN_MUTU] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 1, .count = 1, .name = "check_mut_uchar" },
+};
+
+static const struct emu_hl_field g_fields[] = {
+	{ .type = T_PINT, .offset_bits = SZ(0, 0, 0), .name = "ro" },
+	{ .type = T_PINT, .offset_bits = SZ(32, 64, 32), .name = "rw" },
+};
+static const uint16_t g_params[] = { T_PINT, T_PUCHAR };
+static const struct emu_hl_library g_lib = {
+	.name = "xi_extra_test", .soname = "libxiextra.so", .types = g_types, .ntypes = T_COUNT,
+	.fields = g_fields, .params = g_params,
+};
+
+struct host_box { int* ro; int* rw; };
+static const int g_ro_val = 0x11223344;
+static int g_rw_val = 0x55667788;
+static struct host_box* g_host_box;
+static int* g_expected_mut_int;
+static unsigned char* g_expected_mut_uchar;
+
+static struct host_box* fake_get_box(void) { return g_host_box; }
+static const unsigned char* fake_get_cstr(void) { return (const unsigned char*)"mock-gl-string"; }
+static const int* fake_get_cpint(void) { return g_expected_mut_int; }
+static int fake_check_mut_int(int* p) { return p == g_expected_mut_int && *p == 0x13579bdf; }
+static int fake_check_mut_uchar(unsigned char* p) { return p == g_expected_mut_uchar && p[0] == 0xa5; }
+
 static uint32_t rd32(uint32_t addr)
 {
 	uint32_t v;
 	memcpy(&v, (const void*)(uintptr_t)addr, sizeof(v));
 	return v;
+}
+
+static void wr32(uint32_t addr, uint32_t v)
+{
+	memcpy((void*)(uintptr_t)addr, &v, sizeof(v));
 }
 
 static double rd64f(uint32_t addr)
@@ -147,11 +197,17 @@ int main(void)
 	void** cls_arr = (void**)(high + off); off += 64;
 	struct host_xi_scroll_class* sc = (struct host_xi_scroll_class*)(high + off); off += 64;
 	struct host_xi_button_class* bc = (struct host_xi_button_class*)(high + off); off += 64;
+	struct host_xi_button_class* bc1 = (struct host_xi_button_class*)(high + off); off += 64;
+	struct host_xi_button_class* bc0 = (struct host_xi_button_class*)(high + off); off += 64;
 	unsigned long* labels = (unsigned long*)(high + off); off += 32;
 	unsigned char* mask = (unsigned char*)(high + off); off += 16;
+	unsigned char* mask1 = (unsigned char*)(high + off); off += 16;
+	unsigned char* mask0 = (unsigned char*)(high + off); off += 16;
 	struct host_xi_key_class* kc = (struct host_xi_key_class*)(high + off); off += 64;
 	int* keycodes = (int*)(high + off); off += 32;
 	struct host_xi_touch_class* tc = (struct host_xi_touch_class*)(high + off); off += 32;
+	int* mut_int = (int*)(high + off); off += 16;
+	struct host_box* box = (struct host_box*)(high + off); off += 32;
 	char* dev_name = (char*)(high + off);
 
 	strcpy(dev_name, "mock-pointer");
@@ -162,15 +218,21 @@ int main(void)
 	mask[0] = 0x00; mask[1] = 0x55;
 	bc->type = 1; bc->sourceid = 7; bc->num_buttons = 2; bc->labels = labels; bc->state.mask_len = 2; bc->state.mask = mask;
 
+	mask1[0] = 0x5a; mask1[1] = 0x41; mask1[2] = 0x42; mask1[3] = 0x00;
+	bc1->type = 1; bc1->sourceid = 7; bc1->num_buttons = 1; bc1->labels = labels; bc1->state.mask_len = 1; bc1->state.mask = mask1;
+
+	mask0[0] = 0x77;
+	bc0->type = 1; bc0->sourceid = 7; bc0->num_buttons = 0; bc0->labels = NULL; bc0->state.mask_len = 0; bc0->state.mask = mask0;
+
 	keycodes[0] = 38; keycodes[1] = 39;
 	kc->type = 0; kc->sourceid = 8; kc->num_keycodes = 2; kc->keycodes = keycodes;
 
 	tc->type = 8; tc->sourceid = 9; tc->mode = 1; tc->num_touches = 10;
 
-	cls_arr[0] = sc; cls_arr[1] = bc; cls_arr[2] = kc; cls_arr[3] = tc;
+	cls_arr[0] = sc; cls_arr[1] = bc; cls_arr[2] = kc; cls_arr[3] = tc; cls_arr[4] = bc1; cls_arr[5] = bc0;
 
 	dev->deviceid = 5; dev->name = dev_name; dev->use = 4; dev->attachment = 2; dev->enabled = 1;
-	dev->num_classes = 4; dev->classes = cls_arr;
+	dev->num_classes = 6; dev->classes = cls_arr;
 
 	g_host_devices = dev;
 	g_host_count = 1;
@@ -213,7 +275,7 @@ int main(void)
 	uint32_t gname = rd32(gdev + 4);
 	check(gname != 0 && strcmp((const char*)(uintptr_t)gname, "mock-pointer") == 0, "dev->name == mock-pointer");
 	check(rd32(gdev + 8) == 4 && rd32(gdev + 12) == 2 && rd32(gdev + 16) == 1, "use/attachment/enabled preserved");
-	check(rd32(gdev + 20) == 4, "num_classes == 4");
+	check(rd32(gdev + 20) == 6, "num_classes == 6");
 	uint32_t gcls_arr = rd32(gdev + 24);
 	check(gcls_arr != 0, "guest classes array is non-NULL");
 	if (gcls_arr == 0)
@@ -223,10 +285,14 @@ int main(void)
 	uint32_t gbc = rd32(gcls_arr + 4);
 	uint32_t gkc = rd32(gcls_arr + 8);
 	uint32_t gtc = rd32(gcls_arr + 12);
+	uint32_t gbc1 = rd32(gcls_arr + 16);
+	uint32_t gbc0 = rd32(gcls_arr + 20);
 	check(gsc != 0, "classes[0] (XIScrollClassInfo) is non-NULL");
 	check(gbc != 0, "classes[1] (XIButtonClassInfo) is non-NULL");
 	check(gkc != 0, "classes[2] (XIKeyClassInfo) is non-NULL");
 	check(gtc != 0, "classes[3] (XITouchClassInfo, EMU_HL_F_SAME) is non-NULL");
+	check(gbc1 != 0, "classes[4] (XIButtonClassInfo mask_len=1) is non-NULL");
+	check(gbc0 != 0, "classes[5] (XIButtonClassInfo mask_len=0) is non-NULL");
 
 	if (gsc != 0) {
 		check(rd32(gsc + 0) == 3 && rd32(gsc + 4) == 7 && rd32(gsc + 8) == 2 && rd32(gsc + 12) == 1,
@@ -252,6 +318,67 @@ int main(void)
 	if (gtc != 0) {
 		check(rd32(gtc + 0) == 8 && rd32(gtc + 4) == 9 && rd32(gtc + 8) == 1 && rd32(gtc + 12) == 10,
 			"XITouchClassInfo (EMU_HL_F_SAME) fields preserved");
+	}
+
+	uint32_t gmask1 = 0;
+	if (gbc1 != 0) {
+		gmask1 = rd32(gbc1 + 20);
+		check(rd32(gbc1 + 16) == 1 && gmask1 != 0 && ((uint8_t*)(uintptr_t)gmask1)[0] == 0x5a,
+			"XIButtonClassInfo mask_len=1 preserves byte 0 (0x5a)");
+	}
+	if (gbc0 != 0) {
+		uint32_t gmask0 = rd32(gbc0 + 20);
+		check(rd32(gbc0 + 16) == 0 && gmask0 != 0, "XIButtonClassInfo mask_len=0 yields non-NULL twin");
+	}
+
+	// Custom descriptor checks: .rodata vs .data, uncounted const unsigned char*, const->mut TWIN_HOST sync.
+	check((uintptr_t)&g_ro_val >= EMU_GUEST32_TOP && (uintptr_t)&g_rw_val >= EMU_GUEST32_TOP,
+		"static .rodata and .data globals sit above 4 GiB");
+	box->ro = (int*)&g_ro_val;
+	box->rw = &g_rw_val;
+	g_host_box = box;
+	*mut_int = 0x01020304;
+	g_expected_mut_int = mut_int;
+	g_expected_mut_uchar = mask1;
+
+	uint32_t args0[1] = { 0 };
+	memcpy((void*)(uintptr_t)gstack_mem, args0, sizeof(args0));
+	memset(&st, 0, sizeof(st)); st.esp = gstack_mem;
+	rc = emu_hostlib32_call(&g_lib, T_FN_BOX, NULL, 0, "get_box", (void*)fake_get_box, &st);
+	check(rc == 0 && st.eax != 0, "get_box succeeded");
+	if (st.eax != 0) {
+		check(rd32(st.eax + 0) == 0, ".rodata global field nulled by in_host_rodata");
+		uint32_t grw = rd32(st.eax + 4);
+		check(grw != 0 && rd32(grw) == 0x55667788U, ".data global field NOT nulled and value preserved");
+	}
+
+	memset(&st, 0, sizeof(st)); st.esp = gstack_mem;
+	rc = emu_hostlib32_call(&g_lib, T_FN_CSTR, NULL, 0, "get_cstr", (void*)fake_get_cstr, &st);
+	check(rc == 0 && st.eax != 0 && strcmp((const char*)(uintptr_t)st.eax, "mock-gl-string") == 0,
+		"uncounted const unsigned char* string preserved");
+
+	memset(&st, 0, sizeof(st)); st.esp = gstack_mem;
+	rc = emu_hostlib32_call(&g_lib, T_FN_CPINT, NULL, 0, "get_cpint", (void*)fake_get_cpint, &st);
+	uint32_t gcp = st.eax;
+	check(rc == 0 && gcp != 0 && rd32(gcp) == 0x01020304U, "const int* heap twin created");
+	if (gcp != 0) {
+		wr32(gcp, 0x13579bdfU);
+		uint32_t margs[2] = { 0, gcp };
+		memcpy((void*)(uintptr_t)gstack_mem, margs, sizeof(margs));
+		memset(&st, 0, sizeof(st)); st.esp = gstack_mem;
+		rc = emu_hostlib32_call(&g_lib, T_FN_MUTI, NULL, 0, "check_mut_int", (void*)fake_check_mut_int, &st);
+		check(rc == 0 && st.eax == 1 && *mut_int == 0x13579bdf,
+			"const->mutable TWIN_HOST returns original host ptr and syncs guest write");
+	}
+
+	if (gmask1 != 0) {
+		((uint8_t*)(uintptr_t)gmask1)[0] = 0xa5;
+		uint32_t uargs[2] = { 0, gmask1 };
+		memcpy((void*)(uintptr_t)gstack_mem, uargs, sizeof(uargs));
+		memset(&st, 0, sizeof(st)); st.esp = gstack_mem;
+		rc = emu_hostlib32_call(&g_lib, T_FN_MUTU, NULL, 0, "check_mut_uchar", (void*)fake_check_mut_uchar, &st);
+		check(rc == 0 && st.eax == 1 && mask1[0] == 0xa5,
+			"mask_len=1 unsigned char* is a mutable TWIN_HOST (not interned string)");
 	}
 
 	uint32_t fargs[2] = { 0, gdev };
