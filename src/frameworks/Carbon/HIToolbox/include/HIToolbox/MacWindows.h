@@ -20,10 +20,7 @@
 #ifndef MACWINDOWS_H
 #define MACWINDOWS_H
 
-#include <CarbonCore/MacErrors.h>
-#include <CarbonCore/Aliases.h>
-#include <CarbonCore/Files.h>
-#include <LaunchServices/IconsCore.h>
+#include <CoreServices/CoreServices.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include "CoreServices/MacTypes.h"

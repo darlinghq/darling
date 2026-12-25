@@ -24,9 +24,8 @@
 #include <MacTypes.h>
 #include <QuickTime/ImageCompression.h>
 #if !__LP64__
-#include <CarbonCore/Components.h>
-#include <CarbonCore/Files.h>
-#include <HIToolbox/Events.h>
+#include <CoreServices/CoreServices.h>
+#include <Carbon/Carbon.h>
 #include <QD/QD.h>
 #endif
 

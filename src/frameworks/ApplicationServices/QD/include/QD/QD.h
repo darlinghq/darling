@@ -23,7 +23,7 @@
 
 #include <MacTypes.h>
 #include <CoreGraphics/CGContext.h>
-#include <CarbonCore/MacErrors.h>
+#include <CoreServices/CoreServices.h>
 
 // The QuickDraw structures use 68K (2-byte) alignment.
 #pragma pack(push, 2)
