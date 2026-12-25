@@ -103,4 +103,4 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 endif()
 
 # The audio output unit has its device buffer frame size range
-darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioUnit CoreAudio CoreFoundation)
+darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
