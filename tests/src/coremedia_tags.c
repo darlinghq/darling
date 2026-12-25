@@ -675,6 +675,7 @@ static void testGroups(void)
 	CMTaggedBufferGroupRef other = NULL;
 	CHECK(CMTaggedBufferGroupCreate(NULL, collections, resizedBuffers, &other) == noErr);
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, other));
+	CFRelease(other);
 	CHECK(CMTaggedBufferGroupCreate(NULL, swappedCollections, buffers, &other) == noErr);
 	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, other));
 
@@ -715,6 +716,13 @@ static void testGroups(void)
 	CHECK(CMTaggedBufferGroupCreate(NULL, one, buffers, &rejected) == -15780);
 	CHECK(CMTaggedBufferGroupCreate(NULL, collections, collections, &rejected) == kCMTaggedBufferGroupError_ParamErr);
 	CHECK(rejected == NULL && CMTaggedBufferGroupGetCount(NULL) == 0);
+
+	const void *made[] = { pixels[0], pixels[1], wide, tags[0], tags[1], query, collections, buffers, groups,
+		resizedBuffers, swappedCollections, mixedArray, sameCollections, one, group, twice, other, mixed, alike,
+		format, mixedFormat, video, sample };
+	for (size_t i = 0; i < sizeof(made) / sizeof(*made); i++)
+		if (made[i] != NULL)
+			CFRelease(made[i]);
 }
 
 int main(void)
