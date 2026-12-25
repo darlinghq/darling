@@ -26,7 +26,17 @@
 - (DOMDocument *)mainFrameDocument;
 - (WebScriptObject *)windowScriptObject;
 - (DOMRange *)selectedDOMRange;
+- (NSSelectionAffinity)selectionAffinity;
 - (void)setSelectedDOMRange:(DOMRange *)range affinity:(NSSelectionAffinity)affinity;
+- (void)setEditable:(BOOL)flag;
+- (DOMCSSStyleDeclaration *)styleDeclarationWithText:(NSString *)text;
+- (void)applyStyle:(DOMCSSStyleDeclaration *)style;
+- (void)setTypingStyle:(DOMCSSStyleDeclaration *)style;
+- (DOMCSSStyleDeclaration *)typingStyle;
+- (void)replaceSelectionWithText:(NSString *)text;
+- (void)replaceSelectionWithMarkupString:(NSString *)markupString;
+- (void)replaceSelectionWithNode:(DOMNode *)node;
+- (void)deleteSelection;
 - (DOMCSSStyleDeclaration *)computedStyleForElement:(DOMElement *)element pseudoElement:(NSString *)pseudoElement;
 @end
 @interface WebFrame (ProxyTestAPI)
@@ -284,7 +294,7 @@ static void checkCSS(void)
 
 static void checkRange(void)
 {
-	DOMElement* box = byID(@"box");
+	DOMHTMLElement* box = byID(@"box");
 	DOMRange* range = [gDocument createRange];
 	DOMRange* other;
 
@@ -302,6 +312,27 @@ static void checkRange(void)
 
 	[gView setSelectedDOMRange:other affinity:NSSelectionAffinityDownstream];
 	CHECK([[[gView selectedDOMRange] toString] isEqualToString:@"n"]);
+	CHECK([gView selectionAffinity] == NSSelectionAffinityDownstream);
+	// editing it
+	[gView setEditable:YES];
+	[gView replaceSelectionWithText:@"-text-"];
+	CHECK([[[box firstChild] nodeValue] isEqualToString:@"o-text-e"]);
+	[range selectNodeContents:[box querySelector:@"b"]];
+	[gView setSelectedDOMRange:range affinity:NSSelectionAffinityDownstream];
+	[gView applyStyle:[gView styleDeclarationWithText:@"color: rgb(7, 8, 9)"]];
+	CHECK([[box innerHTML] rangeOfString:@"rgb(7, 8, 9)"].location != NSNotFound || [[box innerHTML] rangeOfString:@"#070809"].location != NSNotFound);
+	[gView replaceSelectionWithMarkupString:@"<i>mark</i>"];
+	CHECK([[box innerHTML] rangeOfString:@"mark</i>"].location != NSNotFound && [[box innerText] rangeOfString:@"two"].location == NSNotFound);
+	[range selectNodeContents:byID(@"para")];
+	[gView setSelectedDOMRange:range affinity:NSSelectionAffinityDownstream];
+	[gView deleteSelection];
+	CHECK([[(DOMHTMLElement*) byID(@"para") innerText] rangeOfString:@"para"].location == NSNotFound);
+	[gView setTypingStyle:[gView styleDeclarationWithText:@"font-weight: bold"]];
+	CHECK([[[gView typingStyle] cssText] rangeOfString:@"bold"].location != NSNotFound);
+	[gView replaceSelectionWithNode:[gDocument createTextNode:@"node"]];
+	CHECK([[[gDocument body] innerText] rangeOfString:@"node"].location != NSNotFound);
+	[gView setEditable:NO];
+
 	[gView setSelectedDOMRange:nil affinity:NSSelectionAffinityDownstream];
 	CHECK([gView selectedDOMRange] == nil);
 	[other collapse:YES];
