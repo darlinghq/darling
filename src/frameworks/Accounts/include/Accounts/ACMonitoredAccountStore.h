@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Darling developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,9 +17,13 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#import <Accounts/ACAccountStore.h>
 
-/* Load-only stub: the binaries it was generated for bind no symbol from UserActivity, so it
-   exports nothing and only satisfies their load command. A strong bind to a symbol this
-   framework does not export still fails in dyld, which is the intended loud failure.
-   Re-run tools/darling-tier1-stub-gen after an OS update to check that this still holds. */
+@interface ACMonitoredAccountStore : ACAccountStore
+
+- (instancetype)init;
+- (NSArray *)monitoredAccounts;
+- (void)addDelegate:(id)delegate;
+- (void)removeDelegate:(id)delegate;
+
+@end

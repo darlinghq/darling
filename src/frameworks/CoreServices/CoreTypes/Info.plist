@@ -290,7 +290,7 @@
 			<string>UTF-8 tab-separated values</string>
 			<key>UTTypeConformsTo</key>
 			<array>
-				<string>public.delimited-values-text</string>
+				<string>public.tab-separated-values-text</string>
 				<string>public.utf8-plain-text</string>
 			</array>
 		</dict>
@@ -443,12 +443,34 @@
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>net.daringfireball.markdown</string>
+			<key>UTTypeDescription</key>
+			<string>Markdown text file</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>md</string>
+					<string>markdown</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>text/markdown</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>public.source-code</string>
 			<key>UTTypeDescription</key>
 			<string>source code</string>
 			<key>UTTypeConformsTo</key>
 			<array>
-				<string>public.text</string>
+				<string>public.plain-text</string>
 			</array>
 		</dict>
 		<dict>
@@ -1046,6 +1068,13 @@
 				<string>public.xml</string>
 				<string>com.apple.property-list</string>
 			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>plist</string>
+				</array>
+			</dict>
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
@@ -1056,6 +1085,13 @@
 			<array>
 				<string>com.apple.property-list</string>
 			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>plist</string>
+				</array>
+			</dict>
 		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key>
