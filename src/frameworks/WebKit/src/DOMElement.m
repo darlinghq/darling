@@ -18,30 +18,84 @@
 */
 
 #import <WebKit/DOMElement.h>
-#import <Foundation/NSMethodSignature.h>
-#import <Foundation/NSInvocation.h>
-#import <darling-stub-forwarding.h>
+#import "WKStubForwarding.h"
+#import "proxy/WKRScript.h"
 
+// The methods go through the JavaScript object of the node in the WebKit runner (proxy/WKRScript).
 @implementation DOMElement
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (NSString *)tagName {
+    return WKRDOMGet(self, @"tagName");
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (NSString *)idName {
+    return WKRDOMGet(self, @"id");
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (void)setIdName:(NSString *)value {
+    WKRDOMSet(self, @"id", value);
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (NSString *)className {
+    return WKRDOMGet(self, @"className");
 }
+
+- (void)setClassName:(NSString *)value {
+    WKRDOMSet(self, @"className", value);
+}
+
+- (NSString *)innerHTML {
+    return WKRDOMGet(self, @"innerHTML");
+}
+
+- (void)setInnerHTML:(NSString *)value {
+    WKRDOMSet(self, @"innerHTML", value);
+}
+
+- (NSString *)outerHTML {
+    return WKRDOMGet(self, @"outerHTML");
+}
+
+- (void)setOuterHTML:(NSString *)value {
+    WKRDOMSet(self, @"outerHTML", value);
+}
+
+- (NSString *)innerText {
+    return WKRDOMGet(self, @"innerText");
+}
+
+- (void)setInnerText:(NSString *)value {
+    WKRDOMSet(self, @"innerText", value);
+}
+
+- (NSString *)getAttribute:(NSString *)name {
+    return WKRDOMCall(self, @"getAttribute", [NSArray arrayWithObjects:(name ? (id)name : (id)[NSNull null]), nil]);
+}
+
+- (void)setAttribute:(NSString *)name value:(NSString *)value {
+    WKRDOMCall(self, @"setAttribute", [NSArray arrayWithObjects:(name ? (id)name : (id)[NSNull null]), (value ? (id)value : (id)[NSNull null]), nil]);
+}
+
+- (void)removeAttribute:(NSString *)name {
+    WKRDOMCall(self, @"removeAttribute", [NSArray arrayWithObjects:(name ? (id)name : (id)[NSNull null]), nil]);
+}
+
+- (BOOL)hasAttribute:(NSString *)name {
+    return [WKRDOMCall(self, @"hasAttribute", [NSArray arrayWithObjects:(name ? (id)name : (id)[NSNull null]), nil]) boolValue];
+}
+
+- (DOMNodeList *)getElementsByTagName:(NSString *)name {
+    return WKRDOMCall(self, @"getElementsByTagName", [NSArray arrayWithObjects:(name ? (id)name : (id)[NSNull null]), nil]);
+}
+
+- (DOMElement *)querySelector:(NSString *)selectors {
+    return WKRDOMCall(self, @"querySelector", [NSArray arrayWithObjects:(selectors ? (id)selectors : (id)[NSNull null]), nil]);
+}
+
+- (DOMNodeList *)querySelectorAll:(NSString *)selectors {
+    return WKRDOMCall(self, @"querySelectorAll", [NSArray arrayWithObjects:(selectors ? (id)selectors : (id)[NSNull null]), nil]);
+}
+
+WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 @end

@@ -386,7 +386,9 @@ static long map_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int
 
 	const uintptr_t start = (uintptr_t)mapped;
 	replace(vm, start, start + size, prot, true);
-	if (fixed)
+	if (vm->map_code && !(flags & MAP_ANONYMOUS) && fd >= 0 && (prot & PROT_EXEC))
+		vm->map_code(vm->context, start, size, fd, offset);
+	else if (fixed)
 		invalidate(vm, start, size);
 	return (long)start;
 }

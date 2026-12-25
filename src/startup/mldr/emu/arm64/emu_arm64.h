@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 struct load_results;
 struct elf_calls;
@@ -20,6 +21,10 @@ struct elf_calls;
 uintptr_t emu_arm64_setup_commpage(void);
 uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls);
 void emu_arm64_register_memory(uintptr_t start, size_t size, int prot);
+// The loader mapped [start, start + size) executable from fd at offset (for the persistent translation cache).
+void emu_arm64_note_image(uintptr_t start, size_t size, int fd, off_t offset);
+// Where the loader maps an emulated dyld (it has no address of its own), or 0 for anywhere.
+uintptr_t emu_arm64_dylinker_address(void);
 void emu_arm64_copy_arguments(struct load_results* lr);
 void emu_arm64_start_main_thread(struct load_results* lr) __attribute__((noreturn));
 

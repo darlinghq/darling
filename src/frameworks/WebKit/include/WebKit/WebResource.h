@@ -17,7 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Foundation/NSObject.h>
+#import <Foundation/Foundation.h>
 
-@interface WebResource : NSObject
+@class WebResourcePrivate;
+
+@interface WebResource : NSObject <NSCopying> {
+@private
+    WebResourcePrivate *_private;
+}
+- (instancetype)initWithData:(NSData *)data URL:(NSURL *)URL MIMEType:(NSString *)MIMEType
+            textEncodingName:(NSString *)textEncodingName frameName:(NSString *)frameName;
+- (NSData *)data;
+- (NSURL *)URL;
+- (NSString *)MIMEType;
+- (NSString *)textEncodingName;
+- (NSString *)frameName;
 @end

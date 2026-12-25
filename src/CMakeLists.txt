@@ -59,6 +59,7 @@ endif()
 # MetalKit is in the gui-cluster unit and its overlay imports ModelIO, which is in fw-ModelIO.
 if (COMPONENT_dev_gui_common AND COMPONENT_gui_stubs AND NOT "gui-cluster" IN_LIST DARLING_SKIP_UNITS
 		AND NOT "fw-ModelIO" IN_LIST DARLING_SKIP_UNITS)
+	darling_swift_sdk_overlay(Metal)
 	darling_swift_sdk_overlay(MetalKit)
 endif()
 
@@ -414,8 +415,21 @@ add_definitions(-target ${APPLE_TARGET_TRIPLET_PRIMARY})
 # instructions (and may check for them at run time), the CPU only gates what the
 # assembler accepts. With other slices next to arm64 the option goes to the arm64
 # compile only (-Xarch_arm64), so the Intel slices keep their own CPU.
+#
+# On an Intel host, arm64 code only ever runs in the Dynarmic translator, which
+# implements the Apple M1's instructions because applications built for Apple
+# silicon use them. There the baseline is the M1: ARMv8.0 has no LSE atomics, so
+# every atomic in our libraries is a load-exclusive/store-exclusive loop, which
+# the translator has to run through its exclusive monitor (about ten times the
+# cost of the single locked instruction it makes of an LSE atomic).
 if (TARGET_ARM64)
-	set(DARLING_ARM64_CPU "generic" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
+	darling_arch_from_processor("${CMAKE_SYSTEM_PROCESSOR}" _darling_host_arch)
+	if (_darling_host_arch STREQUAL "arm64")
+		set(_darling_arm64_cpu_default "generic")
+	else()
+		set(_darling_arm64_cpu_default "apple-m1")
+	endif()
+	set(DARLING_ARM64_CPU "${_darling_arm64_cpu_default}" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
 	if (DARLING_ARCHS STREQUAL "arm64")
 		set(_darling_arm64_cpu_flag "-mcpu=${DARLING_ARM64_CPU}")
 	else()
@@ -859,6 +873,11 @@ if (COMPONENT_dev_gui_common)
 	darling_add_unit(gui-cluster external/metal)
 	# Mac Catalyst binaries load MetalKit at its /System/iOSSupport path.
 	darling_iossupport_alias(MetalKit)
+
+	# Guest tests of Metal, built from the tests in the darling-metal submodule
+	if (ENABLE_TESTS AND BUILD_METAL)
+		add_subdirectory("${CMAKE_SOURCE_DIR}/tests/metal" "${CMAKE_BINARY_DIR}/tests/metal")
+	endif()
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
@@ -868,6 +887,15 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	darling_add_unit(jsc external/WebKit/darling)
+endif()
+
+# The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show
+# pages of the real 64-bit WebKit: it links the real WebKit, so it comes after it
+# (see frameworks/WebKit/RunnerProtocol/WKRProtocol.h)
+if (COMPONENT_webkit AND DARLING_ARCHS_64BIT)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
+
+	darling_add_unit(webkit-runner frameworks/WebKit/Runner)
 endif()
 
 # The units' descriptions, once every directory has been added. What libsystem_kernel publishes (for CoreServices
