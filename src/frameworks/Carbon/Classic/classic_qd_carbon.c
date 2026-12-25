@@ -22,6 +22,7 @@ CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(void *, GetGDevice, (void), ())
 CLASSIC_LATE(const void *, GetPortBitMapForCopyBits, (void *port), (port))
 /* QuickDraw (QDPorts.c): for the Window Manager and this seam, a port draws into a pixel map's memory and has its format */
 CLASSIC_LATE_VOID(_QDPortUsePixels, (void *port, void **pixels), (port, pixels))
@@ -337,6 +338,17 @@ static int q_use_screen(void *ctx, void *port)
 	return 1;
 }
 
+static const uint8_t *q_device_pixmap(void *ctx)
+{
+	uint8_t **device = GetGDevice(), **pixels;
+
+	(void)ctx;
+	if (!device || !*device || device == GetMainDevice())
+		return NULL;
+	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
+	return pixels && *pixels ? *pixels : NULL;
+}
+
 static void q_set_port_pixmap(void *ctx, void *port, void *pm)
 {
 	void *cur = NULL;
@@ -368,7 +380,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
-	.set_port_pixmap = q_set_port_pixmap,
+	.set_port_pixmap = q_set_port_pixmap, .device_pixmap = q_device_pixmap,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

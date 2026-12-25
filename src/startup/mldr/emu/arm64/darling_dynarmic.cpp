@@ -37,7 +37,10 @@ namespace A64 = Dynarmic::A64;
 
 namespace {
 
-constexpr uint32_t counter_frequency = 1000000000;
+// CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC at 24 MHz, the rate of Apple silicon's counter and of the arm64 mach
+// timebase (125/3 ns per tick): mach_absolute_time() reads the counter (the commpage's USER_TIMEBASE).
+constexpr uint32_t counter_frequency = 24000000;
+static_assert(uint64_t{counter_frequency} * 125 == uint64_t{1000000000} * 3);
 constexpr size_t instruction_cache_line = 64;
 constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
 // A CPU whose translation left the shared cache nearly full stops with this, and every CPU of the process
@@ -205,7 +208,9 @@ namespace {
 
 // The CPU running on this thread (inside darling_emu_arm64_run). The callbacks are one object per process, which the
 // translated code of every CPU calls, so they find the CPU's own state here.
-thread_local darling_emu_arm64* running_cpu = nullptr;
+// Initial-exec: every callback and every run reads it, and a dynamic TLS access calls __tls_get_addr each time. The
+// library is loaded when the loader starts, so the few bytes come from the static TLS reserve.
+thread_local darling_emu_arm64* running_cpu __attribute__((tls_model("initial-exec"))) = nullptr;
 
 // Translations shared by several CPUs reach the reservation monitor through the running CPU's state, which Dynarmic
 // supports only for exclusive accesses that go to memory directly.
@@ -267,7 +272,8 @@ public:
 	{
 		timespec ts{};
 		clock_gettime(CLOCK_MONOTONIC, &ts);
-		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + ts.tv_nsec;
+		// Nanoseconds * 3 / 125, rounded down like the emulation's conversion of nanoseconds to mach time
+		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + static_cast<uint64_t>(ts.tv_nsec) * 3 / 125;
 	}
 
 private:
@@ -385,11 +391,12 @@ struct darling_emu_arm64 {
 
 	uint64_t read_tpidrro()
 	{
-		uint64_t value = 0;
+		// The word is a host address that stays mapped while the CPU exists (the translated code's MRS reads it the
+		// same way), so the memory callback, with its lookup in the guest's mappings, is not needed on every return
+		// from darling_emu_arm64_run. Only this thread's guest code stores to it.
 		if (!external_tpidrro())
 			return tpidrro;
-		memory.read(memory.context, memory.tpidrro_address, &value, sizeof(value), false);
-		return value;
+		return __atomic_load_n(external_tpidrro(), __ATOMIC_RELAXED);
 	}
 
 	void stop(darling_emu_arm64_stop reason, uint64_t address, uint32_t immediate = 0,
@@ -475,7 +482,23 @@ A64::AtomicCompareExchangeResult Callbacks::MemoryAtomicCompareExchange(
 void Callbacks::CallSVC(uint32_t immediate)
 {
 	auto& self = cpu();
-	self.stop(DARLING_EMU_ARM64_SVC, self.jit.GetPC() - 4, immediate);
+	const uint64_t address = self.jit.GetPC() - 4;
+	// Translated code stores the guest registers before a supervisor call and loads them again after it, so the
+	// loader can do a simple call here and the CPU goes on without leaving darling_emu_arm64_run (and without copying
+	// its whole state out and back in).
+	if (self.memory.fast_svc) {
+		uint64_t x[9], before[9];
+		for (size_t i = 0; i < std::size(x); ++i)
+			before[i] = x[i] = self.jit.GetRegister(i);
+		if (self.memory.fast_svc(self.memory.context, address, immediate, x)) {
+			for (size_t i = 0; i < std::size(x); ++i) {
+				if (x[i] != before[i])
+					self.jit.SetRegister(i, x[i]);
+			}
+			return;
+		}
+	}
+	self.stop(DARLING_EMU_ARM64_SVC, address, immediate);
 }
 
 void Callbacks::ExceptionRaised(uint64_t pc, A64::Exception exception)
@@ -606,6 +629,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 		config.code_cache_low_halt = code_low_halt;
 	}
 	config.cntfrq_el0 = counter_frequency;
+	// No cycle counting: a counter read need not start a block of its own.
+	config.wall_clock_cntpct = true;
 	// Blocks that end in a supervisor call reach CallSVC through the callbacks object's vtable instead of a direct call
 	// into this library, so they can be saved in the persistent cache too (the object's address is relocated on load).
 	config.persist_svc_lo = 0;
@@ -616,6 +641,11 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// dispatch table. They check the halt word first, so a loop made only of indirect branches still stops for
 	// darling_emu_arm64_interrupt (direct block links check it on backward branches).
 	config.check_halt_on_indirect_branch = true;
+	// A conditional branch forward leaves the block only when taken: the block goes on past it, so a function with early
+	// checks (a nil test, a cache probe that hits) is one block instead of one per branch. A branch back (a loop) still
+	// ends the block, so a loop stays one block linked to itself.
+	config.max_side_exits = 16;
+	config.side_exits_forward_only = true;
 	if (flags & DARLING_EMU_ARM64_DIRECT_MEMORY) {
 		// Guest address == host address. The host checks every access (x86-64 user addresses have 47 bits; any
 		// higher bit makes the address non-canonical), and a faulting access is retranslated to use the callbacks.
@@ -864,6 +894,8 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.wall_clock_cntpct);
 	hash_value(hash, config.check_halt_on_memory_access);
 	hash_value(hash, config.check_halt_on_indirect_branch);
+	hash_value(hash, config.max_side_exits);
+	hash_value(hash, config.side_exits_forward_only);
 	hash_value(hash, config.enable_cycle_counting);
 	hash_value(hash, config.shared_translations);
 	hash_value(hash, config.persist_svc_lo);
