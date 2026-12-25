@@ -90,6 +90,18 @@ static void use_screen(struct classic_grafport *gp, struct classic_grafport_entr
 	}
 }
 
+/* A color port's pixel map is a copy of the current graphics device's, its color table the handle of the device's (Inside Macintosh:
+   Imaging With QuickDraw, "InitCPort": a program that wants an offscreen port with a color table of its own makes a device, sets it as the
+   current device and then opens the port). For the main screen use_screen has done that; a device the program made is copied into the
+   shadow's map and not noted, so that the Carbon port takes it over at the next sync, once it can hold its rows. */
+static void use_device(struct classic_grafport *gp, struct classic_grafport_entry *e)
+{
+	const uint8_t *pm = gp->qd->device_pixmap ? gp->qd->device_pixmap(gp->qd->ctx) : NULL;
+
+	if (pm && e->aux)
+		memcpy(e->aux + CLASSIC_AUX_CGRAF_PIXMAP, pm, CLASSIC_PIXMAP_SIZE);
+}
+
 static void open_port(void *port, int is_color)
 {
 	struct classic_grafport *gp = classic_grafport_active();
@@ -122,6 +134,8 @@ static void open_port(void *port, int is_color)
 	gp->qd->set_port(gp->qd->ctx, cp);
 	if (on_screen && e)
 		use_screen(gp, e, &screen);
+	if (is_color && e)
+		use_device(gp, e);
 	if (gp->sync_entry && e)
 		gp->sync_entry(gp, e, 1);
 	classic_grafport_update_slot(gp);

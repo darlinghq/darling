@@ -402,6 +402,24 @@ static int32_t q_get_seed(void *ctx) { (void)ctx; return carbon_seed; }
 static void q_set_seed(void *ctx, int32_t v) { (void)ctx; carbon_seed = v; }
 static struct classic_qd_host seed_qd;
 
+/* The current graphics device when it is one the program made (InitCPort: the new color port's pixel map is a copy of the current device's,
+   its color table handle included), and the pixel map the Carbon port was given */
+#define DEVICE_PM_AT 0x35000u
+#define DEVICE_PIXELS_AT 0x36000u
+#define DEVICE_CTAB 0x35100u
+#define PM_PMTABLE 42u
+static int device_set;
+static uint32_t given_pm_guest;
+static unsigned given_pm_calls;
+static const uint8_t *q_device_pixmap(void *ctx) { (void)ctx; return device_set ? gm(DEVICE_PM_AT) : NULL; }
+static void q_set_port_pixmap(void *ctx, void *port, void *pm)
+{
+	(void)ctx; (void)port;
+	given_pm_calls++;
+	given_pm_guest = classic_get32(pm);
+}
+static struct classic_qd_host device_qd;
+
 static void callback_sets_txsize(void)
 {
 	classic_put16(gm(MY_PORT + CLASSIC_GP_TXSIZE), 18);
@@ -764,6 +782,49 @@ int main(void)
 		classic_grafport_before(&gp);
 		classic_grafport_after(&gp);
 		CHECK("without a slot nothing is synchronised", carbon_seed == 99 && classic_get32(gm(RAND_SEED_SLOT)) == 7);
+	}
+
+	/* 13. OpenCPort while the current device is one the program made: the port draws into a copy of that device's pixel map, with the
+	   device's color table (Inside Macintosh: Imaging With QuickDraw, "InitCPort"); with the main screen current nothing changes. */
+	{
+		struct classic_error err;
+		uint8_t *dpm = gm(DEVICE_PM_AT);
+		const uint8_t *given;
+
+		device_qd = mock_qd;
+		device_qd.device_pixmap = q_device_pixmap;
+		device_qd.set_port_pixmap = q_set_port_pixmap;
+		classic_grafport_free(&gp);
+		CHECK("gp init with a device", classic_grafport_init(&gp, &device_qd, &mock_carbon, &env, &err) == CLASSIC_OK);
+		classic_grafport_install(&gp);
+		classic_mirror_attach_qd(&mir, &gp);
+		memset(dpm, 0, CLASSIC_PIXMAP_SIZE);
+		classic_put32(dpm, DEVICE_PIXELS_AT);
+		classic_put16(dpm + CLASSIC_PM_ROWBYTES, 0x8000u | 152u);
+		classic_put16(dpm + CLASSIC_PM_BOUNDS + 4, 150u);
+		classic_put16(dpm + CLASSIC_PM_BOUNDS + 6, 150u);
+		classic_put16(dpm + CLASSIC_PM_PIXELSIZE, 8u);
+		classic_put16(dpm + CLASSIC_PM_CMPCOUNT, 1u);
+		classic_put16(dpm + CLASSIC_PM_CMPSIZE, 8u);
+		classic_put32(dpm + PM_PMTABLE, DEVICE_CTAB);
+		device_set = 0;
+		given_pm_calls = 0;
+		call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort), the main screen current */
+		CHECK("with the main screen current, OpenCPort gives the port no pixel map of a device", given_pm_calls == 0);
+		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+		device_set = 1;
+		call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort), the program's device current */
+		given = given_pm_calls ? gm(given_pm_guest) : NULL;
+		CHECK("OpenCPort gives the port a copy of the current device's pixel map", given != NULL && given != dpm
+			&& classic_get32(given) == DEVICE_PIXELS_AT && classic_get16(given + CLASSIC_PM_PIXELSIZE) == 8
+			&& (classic_get16(given + CLASSIC_PM_ROWBYTES) & 0x3FFFu) == 152);
+		CHECK("the copy has the handle of the device's color table", given != NULL && classic_get32(given + PM_PMTABLE) == DEVICE_CTAB);
+		pm = classic_get32(gm(MY_CPORT + CLASSIC_CGP_PORTPIXMAP));
+		pm_data = pm ? classic_get32(gm(pm)) : 0;
+		CHECK("the record's portPixMap shows the device's map", pm_data != 0 && classic_get16(gm(pm_data + CLASSIC_PM_PIXELSIZE)) == 8
+			&& classic_get32(gm(pm_data + PM_PMTABLE)) == DEVICE_CTAB);
+		call_ptr(0xAA01, MY_CPORT);  /* CloseCPort */
+		device_set = 0;
 	}
 
 	classic_grafport_free(&gp);
