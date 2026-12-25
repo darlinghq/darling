@@ -249,6 +249,7 @@
 { "FSEventStreamCreate", 0x2u },
 { "FSEventStreamCreateRelativeToDevice", 0x2u },
 { "FSMatchAliasBulk", 0x40u },
+{ "HIShapeEnumerate", 0x4u },
 { "ICACopyObjectPropertyDictionary", 0x2u },
 { "ICAGetDeviceList", 0x2u },
 { "ICARegisterForEventNotification", 0x2u },
