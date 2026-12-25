@@ -39,6 +39,9 @@ endforeach()
 darling_guest_test(quartzcore_shape_layer_render LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 darling_guest_test(quartzcore_render_in_context_flipped LIBRARIES QuartzCore CoreGraphics CoreFoundation)
 
+# OpenGL
+darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
+
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
 	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
@@ -46,8 +49,20 @@ endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
+# libSystem: fork() and posix_spawn() while other threads are in kevent
+darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
+# vm_remap() of darlingserver
+darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
+
+# libsqlite3
+darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+
 # Weakly imported calls of libnetwork, libsqlite3, libxar and Metal
 darling_guest_test(weak_imports LIBRARIES Metal libnetwork sqlite3 xar)
+
+# OpenGL and AppKit
+darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 
 # The Swift API: the Swift runtime has no i386 slice
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)

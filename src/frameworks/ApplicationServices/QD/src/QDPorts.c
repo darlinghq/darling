@@ -16,6 +16,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -562,11 +563,29 @@ struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
 }
 
 // The pixels never move or get purged (QDWorldPixelsNew), so locking always succeeds; the lock state is kept for GetPixelsState.
+// QUIRK: in the pixel map of a program (one that is neither a port's nor a device's), bit 1 of pmVersion says that baseAddr
+// holds a handle to the pixels and not their address. GetPixBaseAddr gives the address in the handle's block, and
+// LockPixels of a map of version 2 locks the handle, stores that address in baseAddr and makes the version 1. Not
+// documented. Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for the versions 0 to 10; games build such maps for
+// patterns. Test: tests/src/qd_pixmap_handle.c.
+static Handle handleOfPixels(PixMapHandle pm) {
+	if (pm == NULL || *pm == NULL || !((*pm)->pmVersion & 2) || (*pm)->baseAddr == NULL || QDPortFromPixMapHandle(pm)
+			|| QDDeviceOwnsPixMap(pm))
+		return NULL;
+	return (Handle) (*pm)->baseAddr;
+}
+
 Boolean LockPixels(PixMapHandle pm) {
 	struct QDPort *port = QDPortFromPixMapHandle(pm);
 	if (port) {
 		port->pixelsState = (SInt8) (port->pixelsState | 0x80);
 		port->exposed = true;
+	}
+	Handle pixels = handleOfPixels(pm);
+	if (pixels && (*pm)->pmVersion == 2) {
+		HLock(pixels);
+		(*pm)->baseAddr = *pixels;
+		(*pm)->pmVersion = 1;
 	}
 	return pm != NULL;
 }
@@ -580,7 +599,8 @@ void UnlockPixels(PixMapHandle pm) {
 Ptr GetPixBaseAddr(PixMapHandle pm) {
 	if (pm == NULL || *pm == NULL)
 		return NULL;
-	return (*pm)->baseAddr;
+	Handle pixels = handleOfPixels(pm);
+	return pixels ? *pixels : (*pm)->baseAddr;
 }
 
 // A port's pixel map carries the full row size; any other pixel map has the 14 bits of its rowBytes.

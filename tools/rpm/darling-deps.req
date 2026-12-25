@@ -9,6 +9,8 @@ esac
 
 while read filename; do
 	"$2" --classify "$filename" | while read -r kind soname; do
+		# host libraries of Darling itself
+		case "$soname" in libdarling-*.so) continue ;; esac
 		case "$1:$kind" in
 			requires:required) printf '%s()(64bit)\n' "$soname" ;;
 			recommends:required) printf '%s\n' "$soname" ;;

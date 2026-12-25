@@ -235,23 +235,41 @@ static cfm_rm_fn posix_find_routine(void *ctx, const char *name)
 	return (cfm_rm_fn)(uintptr_t)dlsym(RTLD_DEFAULT, name);
 }
 
-/* The Window Manager's observer of its list of windows (HIToolbox, MacWindows.c), a private routine of the Carbon framework that
-   the host reaches by the image of the toolbox group that holds it */
-static int posix_observe_windows(void *ctx, void (*observer)(uint32_t front))
+/* A private routine of the Carbon framework, which the host reaches by the image of the toolbox group that holds it, or NULL */
+static void *toolbox_private(const char *name)
 {
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
 	unsigned i;
 
-	(void)ctx;
 	for (i = 0; group != NULL && i < group->image_count; i++) {
-		void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, "_HISetWindowListObserver") : NULL;
+		void *h = dlopen(group->images[i], RTLD_NOW), *sym = h != NULL ? dlsym(h, name) : NULL;
 
-		if (sym != NULL) {
-			((void (*)(void (*)(uint32_t)))(uintptr_t)sym)(observer);
-			return 1;
-		}
+		if (sym != NULL)
+			return sym;
 	}
-	return 0;
+	return NULL;
+}
+
+/* The Window Manager's observer of its list of windows (HIToolbox, MacWindows.c) */
+static int posix_observe_windows(void *ctx, void (*observer)(uint32_t front))
+{
+	void *sym = toolbox_private("_HISetWindowListObserver");
+
+	(void)ctx;
+	if (sym != NULL)
+		((void (*)(void (*)(uint32_t)))(uintptr_t)sym)(observer);
+	return sym != NULL;
+}
+
+/* The Event Manager's observer of the mouse (HIToolbox, ClassicEvents.c) */
+static int posix_observe_mouse(void *ctx, int (*observer)(int16_t mouse[2]))
+{
+	void *sym = toolbox_private("_HISetMouseObserver");
+
+	(void)ctx;
+	if (sym != NULL)
+		((void (*)(int (*)(int16_t *)))(uintptr_t)sym)(observer);
+	return sym != NULL;
 }
 
 static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *path, int data_fork, char *err, size_t cap)
@@ -313,6 +331,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 		.open_system_resources = posix_open_system_resources,
 		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,
 		.observe_windows = posix_observe_windows,
+		.observe_mouse = posix_observe_mouse,
 #if defined(__ppc__)
 		.register_lowmem = posix_register_lowmem,
 #endif

@@ -47,8 +47,10 @@ const OSErr kBadRefNum = siBadRefNum;
 // Test: tests/src/sound_manager_input.c (quirk_snd_record_without_input)
 const OSErr kNoInputDeviceErr = -2004;
 
-std::mutex g_lock;
-std::set<long> g_open;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_lock = *new std::mutex;
+std::set<long>& g_open = *new std::set<long>;
 long g_nextRef = 1;
 
 bool isOpen(long ref)

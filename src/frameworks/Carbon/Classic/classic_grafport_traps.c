@@ -268,6 +268,30 @@ void classic_SetPortBits(void *bitmap)
 		q->set_record_bits(q->ctx, cur, cg_host(gp->env, base), row_bytes, &bounds);
 }
 
+/* SetPortPix stores the handle in the portPixMap field of the current CGrafPort (Inside Macintosh: Imaging With QuickDraw, "SetPortPix"): the
+   program passes the port's portBits to CopyBits, which finds the pixel map through that field, and reads the field back. The port
+   takes the map over by the field (classic_grafport_sync_entry), at once or, when the program has not filled it in yet, later. */
+void classic_SetPortPix(void *pm)
+{
+	struct classic_grafport *gp = classic_grafport_active();
+	const struct classic_qd_host *q = gp->qd;
+	void *cur = q->get_port(q->ctx);
+	struct classic_grafport_entry *e = classic_grafport_find_carbon(gp, cur);
+
+	if (!pm)
+		return;
+	if (e) {
+		if (!e->is_color || drop_if_stale(gp, e))
+			return;
+		classic_put32(e->shadow_host + CLASSIC_CGP_PORTPIXMAP, cg_guest(gp->env, pm));
+		classic_grafport_sync_entry(gp, e, 0);
+		return;
+	}
+	/* a window or an offscreen world is its own record */
+	if (q->set_port_pixmap && classic_grafport_is_record(gp, cur))
+		q->set_port_pixmap(q->ctx, cur, pm);
+}
+
 void classic_GetPort(void *port_out)
 {
 	struct classic_grafport *gp = classic_grafport_active();

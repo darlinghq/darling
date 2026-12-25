@@ -121,6 +121,8 @@ private:
 		// private data (context) of this instance
 		Handle storage;
 		OSErr lastError = 0;
+		// the close request has been sent
+		bool closing = false;
 	};
 	std::unordered_map<ComponentInstance, ComponentInstanceData> m_componentInstances;
 	uint32_t nextInstanceId = 0x2000;

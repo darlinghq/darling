@@ -19,6 +19,7 @@
 
 #import "WKRHostedView.h"
 #import "WKRLegacyCoding.h"
+#import "WKRRunnerDownload.h"
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
@@ -33,8 +34,34 @@
 static NSMapTable<NSNumber *, WKRHostedView *> *gViews;
 static const char kHostKey;
 
+// What the client can have changed, applied to WebKit's own request, which keeps the rest (the
+// main document URL, cookie handling, a body stream the client was not sent).
+NSURLRequest *WKRMergedRequest(NSURLRequest *original, NSURLRequest *changed)
+{
+    NSMutableURLRequest *merged = [original mutableCopy];
+    merged.URL = changed.URL;
+    merged.HTTPMethod = changed.HTTPMethod;
+    for (NSString *name in original.allHTTPHeaderFields) {
+        [merged setValue:nil forHTTPHeaderField:name];
+    }
+    for (NSString *name in changed.allHTTPHeaderFields) {
+        [merged setValue:changed.allHTTPHeaderFields[name] forHTTPHeaderField:name];
+    }
+    if (changed.HTTPBody != nil) {
+        merged.HTTPBody = changed.HTTPBody;
+    }
+    merged.cachePolicy = changed.cachePolicy;
+    merged.timeoutInterval = changed.timeoutInterval;
+    return merged;
+}
+
 // The delegate of one hosted WebView. The frame load events of the main frame go on to the
 // WKRHostedView, which reports them.
+
+// SPI of WebView.
+@interface WebView (WKRIconURL)
+- (NSURL *)mainFrameIconURL;
+@end
 
 @interface WKRLegacyHost : NSObject <WebFrameLoadDelegate, WebUIDelegate, WebPolicyDelegate, WebResourceLoadDelegate>
 - (instancetype)initWithHostedView:(WKRHostedView *)hostedView;
@@ -57,6 +84,9 @@ static const char kHostKey;
     NSMutableDictionary<NSNumber *, id<WebPolicyDecisionListener>> *_decisions;
     uint32_t _lastDecisionID;
     uint32_t _lastResourceID;
+    WKRRunnerDownloadDelegate *_downloadDelegate;
+    NSMutableDictionary<NSNumber *, id<WebOpenPanelResultListener>> *_openPanels;
+    uint32_t _lastPanelID;
 }
 
 - (instancetype)initWithHostedView:(WKRHostedView *)hostedView
@@ -76,6 +106,8 @@ static const char kHostKey;
     _webView.UIDelegate = self;
     _webView.policyDelegate = self;
     _webView.resourceLoadDelegate = self;
+    _downloadDelegate = [[WKRRunnerDownloadDelegate alloc] initWithChannel:hostedView.channel viewID:_viewID];
+    _webView.downloadDelegate = (id)_downloadDelegate;
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(_progressChanged:)
                                                  name:WebViewProgressEstimateChangedNotification object:_webView];
     return self;
@@ -88,6 +120,7 @@ static const char kHostKey;
     _webView.UIDelegate = nil;
     _webView.policyDelegate = nil;
     _webView.resourceLoadDelegate = nil;
+    _webView.downloadDelegate = nil;
 }
 
 // The WKRHostedView as what reports the main frame's events.
@@ -121,6 +154,10 @@ static const char kHostKey;
         needed = WKR_DELEGATE_PROMPT;
     } else if (selector == @selector(webView:createWebViewWithRequest:)) {
         needed = WKR_DELEGATE_CREATE_VIEW;
+    } else if (selector == @selector(webView:runOpenPanelForFileButtonWithResultListener:allowMultipleFiles:)) {
+        needed = WKR_DELEGATE_OPEN_PANEL;
+    } else if (selector == @selector(webView:printFrameView:)) {
+        needed = WKR_DELEGATE_PRINT;
     }
     if (needed != 0 && !(_delegateMask & needed)) {
         return NO;
@@ -135,6 +172,7 @@ static const char kHostKey;
     if (self._channel == NULL) {
         return NO;
     }
+    WKRRunnerSendCookies();
     WKRChannelBeginMessage(self._channel, w, _viewID, 0);
     return YES;
 }
@@ -153,6 +191,7 @@ static const char kHostKey;
     if (self._channel == NULL) {
         return NO;
     }
+    WKRRunnerSendCookies();
     *serial = WKRChannelBeginMessage(self._channel, w, _viewID, WKR_FLAG_WANTS_REPLY);
     return YES;
 }
@@ -376,6 +415,20 @@ static void collectFrames(WebFrame *frame, NSMutableArray<WebFrame *> *frames)
     }
 }
 
+// WebKit loads the icon of the main frame's page (http and https pages only).
+- (void)webView:(WebView *)sender didReceiveIcon:(NSImage *)image forFrame:(WebFrame *)frame
+{
+    NSData *data = image.TIFFRepresentation;
+    WKRWriter w;
+    if (data == nil || ![self _begin:&w]) {
+        return;
+    }
+    WKRWriteString(&w, frame.dataSource.request.URL.absoluteString);
+    WKRWriteString(&w, [sender respondsToSelector:@selector(mainFrameIconURL)] ? [sender mainFrameIconURL].absoluteString : nil);
+    WKRWriteBytes(&w, data.bytes, (uint32_t)data.length);
+    [self _send:WKR_MSG_LEGACY_ICON writer:&w];
+}
+
 // The script area of the hosted view (WKRHostedView+Script.m) lets the client add its objects.
 - (void)webView:(WebView *)sender didClearWindowObject:(WebScriptObject *)windowObject forFrame:(WebFrame *)frame
 {
@@ -531,6 +584,159 @@ static void decide(id<WebPolicyDecisionListener> listener, uint32_t decision)
     return viewID ? [gViews objectForKey:@(viewID)].webView : nil;
 }
 
+- (void)webView:(WebView *)sender runOpenPanelForFileButtonWithResultListener:(id<WebOpenPanelResultListener>)listener
+ allowMultipleFiles:(BOOL)allowMultipleFiles
+{
+    WKRWriter w;
+    if (![self _begin:&w]) {
+        [listener cancel];
+        return;
+    }
+    if (_openPanels == nil) {
+        _openPanels = [NSMutableDictionary new];
+    }
+    _openPanels[@(++_lastPanelID)] = listener;
+    WKRWriteU32(&w, _lastPanelID);
+    WKRWriteU32(&w, allowMultipleFiles ? 1 : 0);
+    [self _send:WKR_MSG_LEGACY_OPEN_PANEL writer:&w];
+}
+
+- (void)_answerOpenPanel:(WKRReader *)r
+{
+    NSNumber *key = @(WKRReadU32(r));
+    uint32_t i, count = WKRReadCount(r, 4);
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (i = 0; i < count && !r->failed; i++) {
+        NSString *name = WKRReadString(r);
+        if (name != nil) {
+            [names addObject:name];
+        }
+    }
+    id<WebOpenPanelResultListener> listener = _openPanels[key];
+    [_openPanels removeObjectForKey:key];
+    if (r->failed || names.count == 0) {
+        [listener cancel];
+    } else {
+        [listener chooseFilenames:names];
+    }
+}
+
+#pragma mark - Archives
+
+- (void)_replyArchive:(uint32_t)kind ofFrame:(WebFrame *)frame to:(WKRMessage *)message
+{
+    WebDataSource *source = frame.dataSource;
+    WebArchive *archive = nil;
+    WKRWriter w;
+    if (kind == WKR_ARCHIVE_PAGE) {
+        archive = source.webArchive;
+    } else if (source.mainResource != nil) {
+        archive = [[WebArchive alloc] initWithMainResource:source.mainResource subresources:source.subresources subframeArchives:nil];
+    }
+    NSData *data = archive.data;
+    WKRChannelBeginReply(self._channel, &w, message, WKR_STATUS_OK);
+    if (data != nil && data.length < WKR_BODY_MAX - 1024) {
+        WKRWriteBytes(&w, data.bytes, (uint32_t)data.length);
+    } else {
+        WKRWriteNullBytes(&w);
+    }
+    WKRChannelSend(self._channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
+}
+
+// Of the client's frame view, which prints what the runner makes of the frame.
+- (void)webView:(WebView *)sender printFrameView:(WebFrameView *)frameView
+{
+    WKRWriter w;
+    if ([self _begin:&w]) {
+        [self _writeFrame:frameView.webFrame to:&w];
+        [self _send:WKR_MSG_LEGACY_PRINT_FRAME writer:&w];
+    }
+}
+
+// The document of the frame on pages of the size, without margins: a printing operation to a file, without panels.
+- (NSData *)_printedPagesOf:(WebFrameView *)frameView size:(NSSize)size
+{
+    char path[PATH_MAX];
+    NSString *name = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WebKitRunner.XXXXXX"];
+    if (![name getFileSystemRepresentation:path maxLength:sizeof(path)]) {
+        return nil;
+    }
+    int file = mkstemp(path);
+    if (file < 0) {
+        return nil;
+    }
+    close(file);
+    name = [NSFileManager.defaultManager stringWithFileSystemRepresentation:path length:strlen(path)];
+    NSPrintInfo *printInfo = [[NSPrintInfo alloc] initWithDictionary:@{
+        NSPrintJobDisposition : NSPrintSaveJob,
+        NSPrintJobSavingURL : [NSURL fileURLWithPath:name],
+    }];
+    printInfo.paperSize = size;
+    printInfo.orientation = size.width > size.height ? NSLandscapeOrientation : NSPortraitOrientation;
+    printInfo.paperSize = size;
+    printInfo.leftMargin = printInfo.rightMargin = printInfo.topMargin = printInfo.bottomMargin = 0;
+    printInfo.horizontallyCentered = NO;
+    printInfo.verticallyCentered = NO;
+    NSPrintOperation *operation = [frameView printOperationWithPrintInfo:printInfo];
+    operation.showsPrintPanel = NO;
+    operation.showsProgressPanel = NO;
+    NSData *data = [operation runOperation] ? [NSData dataWithContentsOfFile:name] : nil;
+    unlink(path);
+    return data;
+}
+
+- (void)_replyPDF:(WKRMessage *)message
+{
+    WKRReader *r = &message->body;
+    WebFrameView *frameView = [self _frameWithIdentifier:WKRReadU32(r)].frameView;
+    uint32_t kind = WKRReadU32(r);
+    double x, y, width, height;
+    WKRReadRect(r, &x, &y, &width, &height);
+    NSView *documentView = frameView.documentView;
+    NSSize size = documentView.bounds.size;
+    NSData *data = nil;
+    if (!r->failed && width > 0 && height > 0) {
+        if (kind == WKR_PDF_RECT) {
+            data = [documentView dataWithPDFInsideRect:NSMakeRect(x, y, width, height)];
+        } else if (kind == WKR_PDF_VIEW) {
+            data = [_webView dataWithPDFInsideRect:NSMakeRect(x, y, width, height)];
+        } else if (kind == WKR_PDF_PAGES && documentView != nil) {
+            data = [self _printedPagesOf:frameView size:NSMakeSize(width, height)];
+        }
+    }
+    WKRWriter w;
+    WKRChannelBeginReply(self._channel, &w, message, WKR_STATUS_OK);
+    WKRWriteF64(&w, size.width);
+    WKRWriteF64(&w, size.height);
+    if (data.length != 0 && data.length < WKR_BODY_MAX - 1024) {
+        WKRWriteBytes(&w, data.bytes, (uint32_t)data.length);
+    } else {
+        WKRWriteNullBytes(&w);
+    }
+    WKRChannelSend(self._channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
+}
+
+- (void)_takeArchive:(WKRReader *)r
+{
+    WebFrame *frame = [self _frameWithIdentifier:WKRReadU32(r)];
+    uint32_t action = WKRReadU32(r);
+    uint32_t length = 0;
+    int isNull = 0;
+    const uint8_t *bytes = WKRReadBytes(r, &length, &isNull);
+    if (r->failed || isNull) {
+        return;
+    }
+    WebArchive *archive = [[WebArchive alloc] initWithData:[NSData dataWithBytes:bytes length:length]];
+    if (archive == nil) {
+        return;
+    }
+    if (action == WKR_ARCHIVE_LOAD) {
+        [frame loadArchive:archive];
+    } else if (action == WKR_ARCHIVE_ADD_SUBRESOURCE && archive.mainResource != nil) {
+        [(frame.provisionalDataSource ?: frame.dataSource) addSubresource:archive.mainResource];
+    }
+}
+
 - (void)_sendUIEvent:(uint32_t)event text:(NSString *)text
 {
     WKRWriter w;
@@ -563,27 +769,6 @@ static void decide(id<WebPolicyDecisionListener> listener, uint32_t decision)
     return @(++_lastResourceID);
 }
 
-// What the client can have changed, applied to WebKit's own request, which keeps the rest (the
-// main document URL, cookie handling, a body stream the client was not sent).
-static NSURLRequest *mergedRequest(NSURLRequest *original, NSURLRequest *changed)
-{
-    NSMutableURLRequest *merged = [original mutableCopy];
-    merged.URL = changed.URL;
-    merged.HTTPMethod = changed.HTTPMethod;
-    for (NSString *name in original.allHTTPHeaderFields) {
-        [merged setValue:nil forHTTPHeaderField:name];
-    }
-    for (NSString *name in changed.allHTTPHeaderFields) {
-        [merged setValue:changed.allHTTPHeaderFields[name] forHTTPHeaderField:name];
-    }
-    if (changed.HTTPBody != nil) {
-        merged.HTTPBody = changed.HTTPBody;
-    }
-    merged.cachePolicy = changed.cachePolicy;
-    merged.timeoutInterval = changed.timeoutInterval;
-    return merged;
-}
-
 - (NSURLRequest *)webView:(WebView *)sender resource:(id)identifier willSendRequest:(NSURLRequest *)request
          redirectResponse:(NSURLResponse *)redirectResponse fromDataSource:(WebDataSource *)dataSource
 {
@@ -610,7 +795,7 @@ static NSURLRequest *mergedRequest(NSURLRequest *original, NSURLRequest *changed
         if (WKRReadU32(&reply.body) != 0) {
             NSURLRequest *changed = WKRReadRequest(&reply.body);
             if (changed != nil) {
-                request = mergedRequest(request, changed);
+                request = WKRMergedRequest(request, changed);
             }
         } else {
             request = nil;
@@ -845,6 +1030,21 @@ static void applyIdentity(NSString *identifier)
         WKRChannelSend(self._channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
         return YES;
     }
+    case WKR_MSG_LEGACY_OPEN_PANEL_RESULT:
+        [self _answerOpenPanel:r];
+        return YES;
+    case WKR_MSG_LEGACY_GET_ARCHIVE: {
+        uint32_t frameID = WKRReadU32(r);
+        uint32_t kind = WKRReadU32(r);
+        [self _replyArchive:kind ofFrame:(r->failed ? nil : [self _frameWithIdentifier:frameID]) to:message];
+        return YES;
+    }
+    case WKR_MSG_LEGACY_GET_PDF:
+        [self _replyPDF:message];
+        return YES;
+    case WKR_MSG_LEGACY_SEND_ARCHIVE:
+        [self _takeArchive:r];
+        return YES;
     case WKR_MSG_LEGACY_USER_AGENT: {
         NSString *URLString = WKRReadString(r);
         NSURL *URL = URLString ? [NSURL URLWithString:URLString] : nil;
@@ -878,6 +1078,27 @@ static void applyIdentity(NSString *identifier)
         [gViews setObject:self forKey:@(self.viewID)];
     }
     return [host _handleMessage:message];
+}
+
+@end
+
+@implementation WKRHostedView (Frames)
+
+- (WebFrame *)frameWithIdentifier:(uint32_t)identifier
+{
+    return [objc_getAssociatedObject(self, &kHostKey) _frameWithIdentifier:identifier];
+}
+
+- (void)writeFrame:(WebFrame *)frame to:(WKRWriter *)w
+{
+    [objc_getAssociatedObject(self, &kHostKey) _writeFrame:frame to:w];
+}
+
+- (NSArray *)packedFrame:(WebFrame *)frame
+{
+    WKRLegacyHost *host = objc_getAssociatedObject(self, &kHostKey);
+    WebFrame *parent = frame.parentFrame;
+    return @[ @([host _identifierOfFrame:frame]), @(parent ? [host _identifierOfFrame:parent] : 0), frame.name ?: @"" ];
 }
 
 @end
