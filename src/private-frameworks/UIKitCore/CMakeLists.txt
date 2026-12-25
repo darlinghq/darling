@@ -29,6 +29,7 @@ add_framework(UIKitCore
         src/UIColor.m
         src/UIView.m
         src/UIView+AutoLayout.m
+        src/UILayoutSupport.m
         src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m

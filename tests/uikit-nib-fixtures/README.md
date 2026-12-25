@@ -38,3 +38,18 @@ What the sources contain:
   with a flow layout and a prototype cell, and a storyboard reference to
   `Main`) and a split view controller.
 - `Launch.storyboard`: a launch screen.
+
+`Modern.nib` and `Static.storyboardc` were compiled from `src/Modern.xib` and
+`src/Static.storyboard` with ibtool from Xcode 26.5 (17F42) on macOS 26.7.3,
+with the Mac Catalyst command line above:
+
+- `Modern.xib`: a dynamic text style font, a button configuration, a button
+  with a menu, accessibility values, a stack view, a date picker, a text view
+  and constraints with a multiplier, priority and identifier.
+- `Static.storyboard`: a table view controller with static cells in two
+  sections, a navigation item with a prompt and large title, and toolbar
+  items.
+- `Layout.xib` (`Layout.nib`): a scroll view with constraints to its content
+  and frame layout guides, a size class variation and a label.
+- `Legacy.storyboard` (`Legacy.storyboardc`): a view controller without safe
+  area layout guides, with constraints to its top and bottom layout guides.
