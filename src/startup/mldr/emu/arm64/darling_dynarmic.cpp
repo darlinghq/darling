@@ -646,6 +646,15 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// ends the block, so a loop stays one block linked to itself.
 	config.max_side_exits = 16;
 	config.side_exits_forward_only = true;
+	// The guest's NZCV, X0, X1 and X8 stay in host registers from one block to the next instead of being stored to and
+	// loaded from the CPU state at every block edge: compares, arguments and return values (objc_msgSend's receiver
+	// and selector), and the indirect result and syscall number register. Translated code writes them to the state
+	// before everything that reads it outside translated code (CallSVC, exceptions, the interpreter fallback, memory
+	// fallbacks) and when Run() returns, and loads them when it starts.
+	config.pinned_regs = {32, 0, 1, 8};
+	// The memory callbacks below never read or write guest registers (a fault only stops the CPU), so the fallbacks
+	// that call them need not store and reload those registers.
+	config.memory_callbacks_access_registers = false;
 	if (flags & DARLING_EMU_ARM64_DIRECT_MEMORY) {
 		// Guest address == host address. The host checks every access (x86-64 user addresses have 47 bits; any
 		// higher bit makes the address non-canonical), and a faulting access is retranslated to use the callbacks.
@@ -896,6 +905,8 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.check_halt_on_indirect_branch);
 	hash_value(hash, config.max_side_exits);
 	hash_value(hash, config.side_exits_forward_only);
+	hash_value(hash, config.pinned_regs);
+	hash_value(hash, config.memory_callbacks_access_registers);
 	hash_value(hash, config.enable_cycle_counting);
 	hash_value(hash, config.shared_translations);
 	hash_value(hash, config.persist_svc_lo);

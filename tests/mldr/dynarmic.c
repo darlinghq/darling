@@ -446,6 +446,7 @@ enum {
 	DIRECT_EXCLUSIVE = 88, // [x0] += x1 with LDXR/STXR, x2 = the sum
 	DIRECT_PRECISE = 108,  // x2 += 1, load from [x0], x2 += 1
 	DIRECT_BARRIERS = 124, // DMB ISHLD, DMB ISHST, DMB ISH
+	DIRECT_REGISTERS = 140, // x0 += 1, x1 += 1, sp -= 16, cmp, bl, load from [x2]
 };
 
 static const uint32_t direct_code[] = {
@@ -483,6 +484,14 @@ static const uint32_t direct_code[] = {
 	0xd50339bf, // dmb ishld
 	0xd5033abf, // dmb ishst
 	0xd5033bbf, // dmb ish
+	0xd4000001, // svc #0
+	0x91000400, // add x0, x0, #1
+	0x91000421, // add x1, x1, #1
+	0xd10043ff, // sub sp, sp, #0x10
+	0xeb00001f, // cmp x0, x0
+	0x94000002, // bl +8
+	0xd4200000, // brk #0
+	0xf9400046, // ldr x6, [x2]
 	0xd4000001, // svc #0
 };
 
@@ -647,6 +656,13 @@ static void test_direct_memory(void)
 	stop = direct_run(cpu, DIRECT_PRECISE, (uintptr_t)unmapped, 0, 10, 0, &state);
 	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)unmapped);
 	CHECK(state.pc == (uintptr_t)direct.code + DIRECT_PRECISE + 4 && state.x[2] == 11);
+	// The same with registers translated code keeps in host registers across blocks (NZCV, X0, X1; SP and LR too):
+	// the state at the fault is the one the instructions before it left.
+	stop = direct_run(cpu, DIRECT_REGISTERS, 40, 50, (uintptr_t)unmapped, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == (uintptr_t)unmapped);
+	CHECK(state.pc == (uintptr_t)direct.code + DIRECT_REGISTERS + 24 && state.x[0] == 41 && state.x[1] == 51);
+	CHECK(state.sp == (uint64_t)-16 && state.x[30] == (uintptr_t)direct.code + DIRECT_REGISTERS + 20);
+	CHECK(state.pstate >> 28 == 6);
 	stop = direct_run(cpu, DIRECT_STORE_LOOP, (uintptr_t)unmapped + 8, 1, 0, 1, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)unmapped + 8);
 	// The exclusive load faults on the page without read access; on the read-only page the load succeeds and the
@@ -1497,6 +1513,76 @@ static void test_forward_branches(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+static bool registers_fast_svc(void* context, uint64_t address, uint32_t immediate, uint64_t x[9])
+{
+	(void)context;
+	if (immediate != 0 || address != CODE + 24 || x[8] != 1)
+		return false;
+	x[0] += 100;
+	x[1] = 7;
+	x[8] = 9;
+	return true;
+}
+
+// Translated code keeps some guest registers in host registers from one block to the next (NZCV, X0, X1 and X8; SP and
+// LR are checked too). Whatever reads or writes the state from outside translated code sees and changes the current
+// values: a supervisor call the loader completes, a fault reported through the memory callbacks, the state a run stops
+// with, and the state the next run starts from.
+static void test_registers_across_blocks(void)
+{
+	struct memory memory = {
+		.code = {
+			0xd2800160, // movz x0, #11
+			0xd28002c1, // movz x1, #22
+			0xd2800028, // movz x8, #1
+			0xd10043ff, // sub sp, sp, #0x10
+			0xeb00001f, // cmp x0, x0
+			0x9400000b, // bl CODE + 64
+			0xd4000001, // svc #0 (done by registers_fast_svc)
+			0x8b010002, // add x2, x0, x1
+			0x54000040, // b.eq CODE + 40
+			0xd4200020, // brk #1
+			0x10000069, // adr x9, CODE + 52 (CODE + 40)
+			0xd61f0120, // br x9
+			0xd4200040, // brk #2
+			0xf94000a4, // ldr x4, [x5] (CODE + 52)
+			0xd4001001, // svc #0x80 (refused)
+			0xd4200060, // brk #3
+			0x91000400, // add x0, x0, #1 (CODE + 64)
+			0xd65f03c0, // ret
+		},
+		.data = 77,
+	};
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0,
+		registers_fast_svc};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	for (int round = 0; round < 2; ++round) {
+		struct darling_emu_arm64_state state = {.x = {[5] = DATA + 0x800}, .sp = 0x8000, .pc = CODE};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == DATA + 0x800 && state.pc == CODE + 52);
+		CHECK(state.x[0] == 112 && state.x[1] == 7 && state.x[2] == 119 && state.x[8] == 9 && state.x[9] == CODE + 52);
+		CHECK(state.x[30] == CODE + 24 && state.sp == 0x8000 - 16 && state.pstate >> 28 == 6);
+
+		state.x[5] = DATA;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0x80 && state.pc == CODE + 60);
+		CHECK(state.x[4] == 77 && state.x[0] == 112 && state.x[1] == 7 && state.x[30] == CODE + 24);
+		CHECK(state.sp == 0x8000 - 16 && state.pstate >> 28 == 6);
+
+		// A run starts from the state it is given, not from what the previous run left in host registers.
+		state = (struct darling_emu_arm64_state){.x = {1, 2, [8] = 4, [30] = CODE + 56}, .sp = 0x5000, .pc = CODE + 64};
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC && stop.immediate == 0x80 && state.pc == CODE + 60);
+		CHECK(state.x[0] == 2 && state.x[1] == 2 && state.x[8] == 4 && state.x[30] == CODE + 56 && state.sp == 0x5000);
+		CHECK(state.pstate >> 28 == 0);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 static void test_process(void)
 {
 	struct memory memory = {
@@ -1660,6 +1746,7 @@ static void test_process(void)
 	test_fast_svc();
 	test_counter();
 	test_forward_branches();
+	test_registers_across_blocks();
 }
 
 int main(void)
