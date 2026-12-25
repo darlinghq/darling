@@ -1,0 +1,113 @@
+# Guest dyld: known issues
+
+- **No real locking (needed before a threaded guest runs).** `rt/rt_libc.c` `pthread_mutex_lock/unlock` do not lock, so dyld's global
+  dlopen lock (`dyldLock.cpp:49,56`) protects nothing. They only stop the process (exit 70) if a second thread
+  enters while the lock is held. The check is best-effort, not atomic: two threads can race past it. Real locks must come from
+  libSystem's helper table before a threaded guest runs.
+- Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
+  one global exception state, safe only under the dyld lock above.
+- `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) run via trap -47 in `rt/rt_mach.c`; distinct `rm != m` still returns `KR_NOT_SUPPORTED` (46), and no observer notification is wired yet.
+- Sibling guest rendezvous and `posix_spawn` bootstrap-port inheritance are verified under one `machsrv --run ... --also ...` invocation (Mach M4, `tests/mldr/macos/mach_m4.sh`). Cross-invocation discovery of an already-running external helper by an unrelated `dmac run` remains deferred.
+- `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
+- A missing inserted library is reported twice by dyld (two load attempts); not investigated.
+- Exercised now (stage 2): the Darling dylib arena (dylibs land at 0x300000000). Not exercised: maxprot, mseal and arm64e dlsym.
+- `fetch.sh` re-runs compare only `HEAD` with the pin.
+
+## Stage 2 (dependencies from a private root)
+
+- **Root semantics are stricter than stock dyld's.** With `--root DIR` dyld opens only paths under DIR (checked on the path string
+  before the stat and again on the path the descriptor really has after open, so symlinks and `..` cannot leave). Relative and
+  leaf install names (`libx.dylib`, `./libx.dylib`) are refused, because stock dyld would resolve them against the host's
+  current directory and `/usr/lib`; a `DYLD_FALLBACK_LIBRARY_PATH` inside the root still finds a leaf name. An absolute `-rpath`
+  entry is not re-rooted (stock dyld does not either): `@rpath` works through entries that already lie under the root, such as
+  `@executable_path/lib`. The guest program must sit under the root for `@executable_path` and `@loader_path` to resolve.
+- The root must be canonical for dyld's string compare: the launcher canonicalises `--root` itself (`F_GETPATH`).
+  `DYLD_ROOT_PATH=/` would switch confinement off, so the launcher refuses a root of `/` and a colon list.
+- The host's `DYLD_INSERT_LIBRARIES` is applied to the launcher process itself by the host dyld before `main`; the launcher
+  only keeps it from the guest. Run the launcher without it.
+- Closure mode: never on without an internal install; `GUEST_DYLD_USE_CLOSURES=1` changes nothing (tested). The shared cache is
+  never mapped (`#ifndef DARLING` around `mapSharedCache`, `__shared_region_check_np` fails).
+- x86_64, i386 and ppc guests still use the in-launcher binder; this dyld is arm64 only.
+- A symlink or `..` that starts under the root and leaves it is opened before the post-open check refuses it (never mapped). Such a link to a FIFO or device would block that open; paths that do not start under the root are refused before any open.
+- `DYLD_PRINT_TO_FILE` writes where its value says, outside the root. The value comes from the invoker's `GUEST_DYLD_*` variables, not from guest code.
+- `deps_regions.py` accepts any executable region in the host shared-cache range (0x180000000 to 0x300000000) without comparing content: a host dylib mapped there would pass. dyld maps guest dylibs at 0x300000000 and above, so the realistic leak is checked.
+- dyld halts if `DYLD_ROOT_PATH` is `/` or holds a non-absolute entry; stock dyld ignores such a root, which here would mean loading from the host.
+
+## Stage 3 (lazy binding and the libdyld handshake)
+
+- **Stage 3 (lazy binding and the handshake) works for the cases in `lazy.sh`.** `dyld_stub_binder` binds through dyld's fast stub
+  entry, libSystem registers a version 13 helper table from an `__init_offsets` initializer, and initializers and exit handlers run
+  (libSystem's `exit`, `atexit`, `__cxa_atexit`, `__cxa_finalize`). Remaining gaps below.
+- **Single-threaded libSystem.** The helper table has no locks (the global dyld lock and the initializer lock are no-ops), one global
+  heap and handler list, and `pthread_key_*` is one table with no destructors and no thread exit to run them. The dyld-side check in
+  `rt/rt_libc.c` stays the only guard. Nothing starts a second thread yet; real locks are needed before a threaded guest.
+- **malloc**: see Stage 4 (it is now a size-class heap that guests import; this stage's bump-and-free-list heap is gone).
+- **Helper entries no dyld-driven test reaches**: `malloc`, `free`, `malloc_size` (dyld uses the pool until libSystem is up and the tests
+  never grow it), `cxa_finalize` and `cxa_finalize_ranges` (only `dlclose` calls them), `vm_alloc`, `mmap`, the dlerror helpers,
+  the pthread key helpers and `isLaunchdOwned`. `lazy_unit.c` calls each through the table on the host, so their code runs, but dyld
+  itself had not been seen calling them when this was written (stage 3); stage 5 adds `dlopen`/`dlclose` but did not trace which entries they use.
+- The libSystem initializer writes a message to fd 2 and exits 70 or 71 if dyld's lookup fails; it cannot be reached under dyld
+  (the `__dyld` slot is filled before any initializer runs), so that path is untested.
+- **Main's return goes through `exit` in libSystem** (`startGlueToCallExit`); a guest linked without libSystem still uses `rt_start_glue_exit`.
+- **libSystem links with SDK version 10.13 on purpose**: dyld refuses the `__dyld` section of any other dylib built against SDK 10.14
+  or later. The slot is what lets libSystem call `_dyld_func_lookup`; a split into a separate `/usr/lib/system/libdyld.dylib`
+  would avoid the old version, at the cost of a second dylib and a re-export.
+- **`dlopen`/`dlsym`/`dlerror` and the `_dyld_*` APIs**: see Stage 5 (libSystem forwards to the entry points dyld publishes). The dlerror helpers are now exercised by dyld itself (the golden texts in `dl.sh`); which of the other helper entries listed above dlopen and dlclose reach was not traced.
+- **Thread-local variables**: see Stage 5.
+- **Program variables**: see Stage 4 (`environ`, `getenv`, `__progname`, `_NSGet*` now come from the initialiser's arguments; the `__dyld` section
+  is still 16 bytes, so dyld takes no `ProgramVars` from it).
+
+## Stage 4 (a C library in the private libSystem)
+
+What exists: musl v1.2.5 (MIT, fetched at a pin, `libsystem/libc/`) with our platform layer: string, stdlib (strtol family, strtod, qsort,
+bsearch, atoi...), ctype, stdio (printf family including `%e %f %g`, FILE over read/write, fopen, getline, setvbuf) and getenv; our size-class
+`malloc`/`free`/`realloc`/`calloc`/`malloc_size`; `environ`, `_NSGetArgv/_NSGetArgc/_NSGetEnviron/_NSGetProgname/_NSGetExecutablePath`,
+`__progname`; `abort`, `isatty`, `setjmp/longjmp` (arm64 asm), `___stack_chk_guard/___stack_chk_fail`, `___chkstk_darwin`. 182 exports, no
+rebase or bind opcodes (the in-launcher mapper still loads it). `run.sh` runs `libc.sh` last: programs built against OUR headers
+(`libsystem/libc/include`, no platform SDK) and our libSystem run under the ported dyld, and the same sources built with the host compiler
+defaults and the host libSystem are the D0 reference (stdout, stderr and exit status equal).
+
+- **Headers are an open question.** Our headers declare what the library exports and are not the platform's. A third-party program is compiled
+  against the platform's headers, which define inline helpers and rename some functions at link time; the symbols those references need are not known
+  here (the SDK headers are deliberately not read by this build) and the guests run so far use none. Two routes, undecided: a header set written to be
+  ABI-compatible with the platform's (struct layouts, macros, renames), or exports for whatever internal symbols the platform's headers reach, found by
+  linking real programs and reading the linker's undefined-symbol list. Either way `FILE`, `errno`, the ctype macros and `stdout` must then agree between header and library.
+- **Single-threaded.** `libc.threaded` is 0, FILE locks and `__lock` are no-ops, `__lockfile` traps if a FILE ever asks for a lock, `pthread` does not exist, `errno` is one
+  global (`___error`), setjmp has no thread state. A threaded guest needs a thread pointer, a per-thread errno, real locks and a thread-safe heap first.
+- **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
+  printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
+- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
+  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer is static and not thread-safe, and `strerror_r` does not exist.
+- **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
+  buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
+- **malloc is not thread-safe, never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
+  classes up to 128 KiB), blocks over 128 KiB are mapped and unmapped directly. Fragmentation across classes is possible. `free` of a block that is already free or of a
+  pointer malloc did not return aborts with a message; there is no `posix_memalign`, `aligned_alloc`, `memalign`, `valloc`, `reallocf` or `malloc_zone_*`.
+  `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
+- **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
+  `__stack_chk_fail` writes a line and aborts.
+- **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `rand`/`srand`, `qsort_r` (the platform's argument order differs from musl's),
+  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, the `mem*`
+  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
+- **`getline` after EOF** leaves the buffer as it was, where the platform's NUL-terminates it (unspecified by POSIX; the D0 test does not print it).
+- **The stack guard** comes from `getentropy` at initialisation, so code that runs before the libSystem initialiser (none today) sees a zero guard.
+- **Build needs the network once** (`libc/fetch.sh` clones musl at the pin into `build-macos/musl`, or `MUSL=` names a tree) and `patch`.
+  `MUSL_UNPINNED=1` skips the pin check and exists for the mutation probes only.
+- **Paths with spaces**: `build.sh`, `build_libc.sh` and `libc.sh` expand object lists unquoted; run them from a path without spaces.
+- **Heap limits**: a double free of a block over 128 KiB (unmapped) is not detected, and the 256 KiB bump arena can waste up to 128 KiB of its tail
+  when a request does not fit.
+
+## Stage 5 (dlopen family, image list, thread-local variables)
+
+- **dlopen family**: `dlopen`, `dlsym`, `dlclose`, `dlerror`, `dladdr` forward to the entry points dyld publishes (`libsystem_dl.c`). dlerror texts are dyld-852's, for
+  example `dlopen(/app/lib/libNone.dylib, 2): image not found` (the platform's current dyld words some of them differently and lists the paths it tried).
+  The calls run under the no-op global lock: single-threaded only. `dlopen_preflight` and `dlopen_audited` are not exported. Paths are confined to the root
+  as for startup loads, and a path outside it is refused.
+- **Image list**: `_dyld_image_count`, `_dyld_get_image_header|name|vmaddr_slide` and the add and remove callbacks forward to dyld. Without a shared cache the
+  list is the program, libSystem and what was loaded since, so counts differ from the host's (the test compares facts that hold on both). `_dyld_get_image_slide`,
+  `_dyld_get_image_header_containing_address` and the `dyld_process_info` family are not exported. The remove callback runs while the image is still listed.
+- **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): one storage block per image with `__thread_vars`, allocated on first use, so exactly one thread
+  (the main one) is supported; a second thread would share it. At most 32 images may carry them (the process stops with a message past that). Sections aligned
+  beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
+  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at `exit` (the only thread's exit), newest first, before the atexit handlers as on the host; a C++ runtime
+  that registers them per variable has not been tried (no C++ guest yet). dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
