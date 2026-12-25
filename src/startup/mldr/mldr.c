@@ -379,6 +379,12 @@ int main(int argc, char** argv, char** envp)
 	// that tells dyld the outcome; it needs the darlingserver connection, and it must be
 	// called from main() (see the helper).
 	mldr_load_results.ptrauth_disabled = maybe_disable_ptrauth(mldr_load_results.arm64e);
+#if DARLING_EMU_GUEST_ARM64
+	// The emulated CPU always has the address keys off (darling_dynarmic.cpp), the state the helper
+	// above gives a native arm64e process.
+	if (mldr_load_results.emulated_arm64 && mldr_load_results.arm64e)
+		mldr_load_results.ptrauth_disabled = true;
+#endif
 
 #if DARLING_EMU_GUEST_ARM64
 	if (mldr_load_results.emulated_arm64)

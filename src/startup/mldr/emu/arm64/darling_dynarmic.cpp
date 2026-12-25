@@ -762,6 +762,11 @@ A64::UserConfig darling_emu_arm64_process::config() const
 			config.interpret_threshold = interpret_threshold;
 	}
 	config.cntfrq_el0 = counter_frequency;
+	// A CPU with pointer authentication whose address keys are off, which is how Darling runs arm64e programs on an
+	// ARM64 host (maybe_disable_ptrauth() in mldr.c): signing and authenticating leave a pointer as it is, and
+	// stripping one clears what is above the 47-bit user address space, except the top byte of a data pointer (TBI).
+	config.ptrauth_address_keys_disabled = true;
+	config.ptrauth_address_layout = Dynarmic::A64::PAuthAddressLayout{47, false, true};
 	// No cycle counting: a counter read need not start a block of its own.
 	config.wall_clock_cntpct = true;
 	// Blocks that end in a supervisor call reach CallSVC through the callbacks object's vtable instead of a direct call
@@ -1028,6 +1033,10 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.hook_data_cache_operations);
 	hash_value(hash, config.hook_isb);
 	hash_value(hash, config.hook_hint_instructions);
+	hash_value(hash, config.ptrauth_address_keys_disabled);
+	hash_value(hash, config.ptrauth_address_layout->virtual_address_bits);
+	hash_value(hash, config.ptrauth_address_layout->instruction_top_byte_ignored);
+	hash_value(hash, config.ptrauth_address_layout->data_top_byte_ignored);
 	hash_value(hash, config.cntfrq_el0);
 	hash_value(hash, config.ctr_el0);
 	hash_value(hash, config.dczid_el0);

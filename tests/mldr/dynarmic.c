@@ -903,6 +903,47 @@ static void test_interpreter(void)
 	CHECK(pthread_rwlock_destroy(&direct.lock) == 0);
 }
 
+// The CPU has pointer authentication with its address keys off, the state mldr gives an arm64e program: signing and
+// authenticating leave a pointer as it is, the combined loads and branches work like the plain ones, and stripping a
+// pointer clears the bits above the address (but not the tag in the top byte of a data pointer).
+static void test_pointer_authentication(void)
+{
+	static const uint32_t code[] = {
+		0xdac10020, // pacia x0, x1
+		0xdac11820, // autda x0, x1
+		0xdac143e2, // xpaci x2
+		0xdac147e3, // xpacd x3
+		0xf8200485, // ldraa x5, [x4]
+		0xd73f08c7, // blraa x6, x7
+		0xd4000001, // svc #0 (+24)
+		0xd503233f, // paciasp (+28)
+		0x91000508, // add x8, x8, #1
+		0xd65f0bff, // retaa
+	};
+	struct memory memory = {.data = UINT64_C(0x1122334455667788)};
+	memcpy(memory.code, code, sizeof(code));
+	const struct darling_emu_arm64_memory callbacks = {&memory, read_memory, write_memory, compare_exchange, 0};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_state state = {
+		.pc = CODE, .x = {
+			UINT64_C(0x00007123456789a0), 42, UINT64_C(0xab2d7123456789a0), UINT64_C(0xab2d7123456789a0),
+			DATA, 0, CODE + 28, 7, 1,
+		},
+	};
+	const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 28);
+	CHECK(state.x[0] == UINT64_C(0x00007123456789a0));
+	CHECK(state.x[2] == UINT64_C(0x00007123456789a0));
+	CHECK(state.x[3] == UINT64_C(0xab007123456789a0));
+	CHECK(state.x[5] == UINT64_C(0x1122334455667788));
+	CHECK(state.x[8] == 2 && state.x[30] == CODE + 24);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 /*
  * Code shared by several CPUs: a chain of blocks (each adds one to x0 and branches to the next), a function that
  * loads an immediate, and a function that rewrites that immediate and does the cache maintenance a guest JIT does.
@@ -2425,6 +2466,7 @@ static void test_process(void)
 	test_deferred_stores();
 	test_superblocks();
 	test_calls();
+	test_pointer_authentication();
 }
 
 int main(void)

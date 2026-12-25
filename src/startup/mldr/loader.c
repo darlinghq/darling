@@ -630,12 +630,6 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 		lr->cputype = header.cputype;
-#if DARLING_EMU_GUEST_ARM64
-		if (lr->emulated_arm64 && (header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E) {
-			fputs("mldr: the ARM64 backend does not yet support arm64e guests\n", stderr);
-			exit(1);
-		}
-#endif
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 #if DARLING_EMU_GUEST32
