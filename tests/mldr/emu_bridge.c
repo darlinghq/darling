@@ -5,6 +5,8 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -17,9 +19,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <sys/inotify.h>
+#include <sys/ipc.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/signalfd.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -3464,6 +3472,204 @@ static void test_x87_f64_to_f80(void)
 	}
 }
 
+#if DARLING_EMU_GUEST_X86_64
+#ifndef SYS_futex_waitv
+#define SYS_futex_waitv 449
+#endif
+#ifndef SYS_mseal
+#define SYS_mseal 462
+#endif
+
+static long guest_call(uint64_t nr, long a1, long a2, long a3, long a4)
+{
+	struct emu_x86_64_state st = { .rax = nr, .rdi = (uint64_t)a1, .rsi = (uint64_t)a2, .rdx = (uint64_t)a3,
+		.r10 = (uint64_t)a4 };
+	return emu_linux_syscall_dispatch(&st);
+}
+
+struct trapped_call {
+	int count;
+	long nr;
+	uint64_t a[4];
+};
+static struct trapped_call* g_trapped;
+
+static void record_trapped_call(int sig, siginfo_t* info, void* context)
+{
+	(void)sig;
+	ucontext_t* uc = context;
+#if defined(__aarch64__)
+	if (g_trapped->count++ == 0) {
+		g_trapped->nr = info->si_syscall;
+		for (int i = 0; i < 4; i++)
+			g_trapped->a[i] = uc->uc_mcontext.regs[i];
+	}
+	uc->uc_mcontext.regs[0] = 0;
+#endif
+}
+
+// The host call that a guest call turns into, seen by a seccomp filter in a child: nothing is carried out, so
+// this is safe for calls that would change the host, and it tells apart calls that fail alike.
+static struct trapped_call host_call_of(uint64_t nr, const long a[4])
+{
+	memset(g_trapped, 0, sizeof(*g_trapped));
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0) {
+		uint32_t self = (uint32_t)getpid();
+		struct sock_filter filter[] = {
+			BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_rt_sigreturn, 7, 0),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_rt_sigprocmask, 6, 0),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_getpid, 5, 0),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_exit_group, 4, 0),
+			// the guest memory copies are these calls on this very process
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_process_vm_readv, 1, 0),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_process_vm_writev, 0, 3),
+			BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
+			BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, self, 0, 1),
+			BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+			BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+		};
+		struct sock_fprog prog = { .len = sizeof(filter) / sizeof(filter[0]), .filter = filter };
+		struct sigaction sa = { .sa_sigaction = record_trapped_call, .sa_flags = SA_SIGINFO };
+		if (sigaction(SIGSYS, &sa, NULL) != 0 || prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
+		    prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0)
+			_exit(1);
+		guest_call(nr, a[0], a[1], a[2], a[3]);
+		_exit(0);
+	}
+	int status = 0;
+	if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		g_trapped->count = 0;
+	return *g_trapped;
+}
+
+static void check_host_call(uint64_t x86, const long a[4], long host, const long want[4])
+{
+	struct trapped_call got = host_call_of(x86, a);
+	int ok = got.count > 0 && got.nr == host;
+	for (int i = 0; ok && i < 4; i++)
+		ok = got.a[i] == (uint64_t)want[i];
+	char what[64];
+	snprintf(what, sizeof(what), "x86_64 syscall %d reaches host syscall %ld", (int)x86, host);
+	check(ok, what);
+}
+
+// The x86_64 numbers of Darling's guest code that the arm64 host numbers or takes differently.
+static void test_x86_64_host_calls(void)
+{
+	static const struct { uint64_t x86; long host; } same_arguments[] = {
+		{ 64, SYS_semget }, { 65, SYS_semop }, { 103, SYS_syslog }, { 135, SYS_personality },
+		{ 159, SYS_adjtimex }, { 160, SYS_setrlimit }, { 161, SYS_chroot }, { 166, SYS_umount2 },
+		{ 170, SYS_sethostname }, { 171, SYS_setdomainname }, { 221, SYS_fadvise64 },
+		{ 254, SYS_inotify_add_watch }, { 255, SYS_inotify_rm_watch }, { 283, SYS_timerfd_create },
+		{ 285, SYS_fallocate }, { 286, SYS_timerfd_settime }, { 287, SYS_timerfd_gettime },
+		{ 294, SYS_inotify_init1 }, { 301, SYS_fanotify_mark }, { 306, SYS_syncfs }, { 309, SYS_getcpu },
+		{ 310, SYS_process_vm_readv }, { 311, SYS_process_vm_writev }, { 325, SYS_mlock2 },
+		{ 439, SYS_faccessat2 }, { 449, SYS_futex_waitv }, { 462, SYS_mseal },
+	};
+	// x86_64 O_LARGEFILE | O_DIRECTORY is 0300000, arm64's 0440000; O_DIRECTORY | O_NOFOLLOW 0600000 and 0140000
+	static const struct { uint64_t x86; long a[4]; long host; long want[4]; } converted[] = {
+		{ 66, { 1, 2, 3, 4 }, SYS_semctl, { 1, 2, 3, 4 } },
+		{ 111, { 1, 2, 3, 4 }, SYS_getpgid, { 0 } },
+		{ 253, { 1, 2, 3, 4 }, SYS_inotify_init1, { 0 } },
+		{ 284, { 3, 2, 3, 4 }, SYS_eventfd2, { 3 } },
+		{ 300, { 8, 0300000 }, SYS_fanotify_init, { 8, 0440000 } },
+		{ 304, { 1, 2, 0600000 }, SYS_open_by_handle_at, { 1, 2, 0140000 } },
+	};
+	g_trapped = mmap(NULL, sizeof(*g_trapped), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (g_trapped == MAP_FAILED) {
+		check(0, "mmap for the trapped calls");
+		return;
+	}
+	static const long args[4] = { 1, 2, 3, 4 };
+	for (size_t i = 0; i < sizeof(same_arguments) / sizeof(same_arguments[0]); i++)
+		check_host_call(same_arguments[i].x86, args, same_arguments[i].host, args);
+	for (size_t i = 0; i < sizeof(converted) / sizeof(converted[0]); i++)
+		check_host_call(converted[i].x86, converted[i].a, converted[i].host, converted[i].want);
+	munmap(g_trapped, sizeof(*g_trapped));
+}
+
+static void test_x86_64_syscall_effects(void)
+{
+	check(guest_call(111, 0, 0, 0, 0) == getpgid(0), "getpgrp is getpgid(0)");
+
+	struct utsname host_name, guest_name;
+	check(uname(&host_name) == 0 && guest_call(63, (long)&guest_name, 0, 0, 0) == 0 &&
+		strcmp(guest_name.machine, "x86_64") == 0 && strcmp(guest_name.release, host_name.release) == 0,
+		"uname names the guest's machine");
+	check(guest_call(63, 1, 0, 0, 0) == -EFAULT, "uname rejects a bad pointer");
+
+	int fd = (int)guest_call(284, 3, 0, 0, 0);
+	uint64_t count = 0;
+	check(fd >= 0 && fcntl(fd, F_SETFL, O_NONBLOCK) == 0 && read(fd, &count, sizeof(count)) == sizeof(count) &&
+		count == 3, "eventfd keeps its count");
+	close(fd);
+	fd = (int)guest_call(253, 0, 0, 0, 0);
+	check(fd >= 0 && inotify_add_watch(fd, "/", IN_ATTRIB) >= 0, "inotify_init");
+	close(fd);
+
+	uint64_t mask = EMU_SIGBIT(SIGUSR1) | EMU_SIGBIT(SIGSEGV);
+	sigset_t usr1, old;
+	sigemptyset(&usr1);
+	sigaddset(&usr1, SIGUSR1);
+	sigprocmask(SIG_BLOCK, &usr1, &old);
+	fd = (int)guest_call(289, -1, (long)&mask, sizeof(mask), SFD_NONBLOCK);
+	struct signalfd_siginfo info = { 0 };
+	check(fd >= 0 && raise(SIGUSR1) == 0 && read(fd, &info, sizeof(info)) == sizeof(info) && info.ssi_signo == SIGUSR1,
+		"signalfd4 delivers a blocked signal");
+	char path[64], line[128];
+	snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", fd);
+	unsigned long long kept = 0;
+	FILE* f = fopen(path, "r");
+	while (f && fgets(line, sizeof(line), f))
+		sscanf(line, "sigmask: %llx", &kept);
+	if (f)
+		fclose(f);
+	check(kept == EMU_SIGBIT(SIGUSR1), "signalfd4 leaves the backend's signals out");
+	check((fcntl(fd, F_GETFL) & O_NONBLOCK) != 0, "signalfd4 passes its flags on");
+	uint64_t other = EMU_SIGBIT(SIGUSR2);
+	check(guest_call(289, fd, (long)&other, sizeof(other), 0) == fd, "signalfd4 changes the mask of its fd");
+	close(fd);
+	sigprocmask(SIG_SETMASK, &old, NULL);
+	check(guest_call(289, -1, (long)&mask, 4, 0) == -EINVAL, "signalfd4 rejects another sigset size");
+
+	unsigned int cpu = ~0u;
+	check(guest_call(309, (long)&cpu, 0, 0, 0) == 0 && cpu < (unsigned)sysconf(_SC_NPROCESSORS_CONF), "getcpu");
+
+	char src[8] = "guest", dst[8] = "";
+	struct iovec from = { src, sizeof(src) }, to = { dst, sizeof(dst) };
+	struct emu_x86_64_state st = { .rax = 310, .rdi = (uint64_t)getpid(), .rsi = (uint64_t)&to, .rdx = 1,
+		.r10 = (uint64_t)&from, .r8 = 1 };
+	check(emu_linux_syscall_dispatch(&st) == sizeof(src) && strcmp(dst, "guest") == 0, "process_vm_readv");
+	memset(dst, 0, sizeof(dst));
+	st = (struct emu_x86_64_state){ .rax = 311, .rdi = (uint64_t)getpid(), .rsi = (uint64_t)&from, .rdx = 1,
+		.r10 = (uint64_t)&to, .r8 = 1 };
+	check(emu_linux_syscall_dispatch(&st) == sizeof(src) && strcmp(dst, "guest") == 0, "process_vm_writev");
+
+	fd = (int)syscall(SYS_memfd_create, "fallocate", 0);
+	struct stat file;
+	check(fd >= 0 && guest_call(285, fd, 0, 0, 4096) == 0 && fstat(fd, &file) == 0 && file.st_size == 4096,
+		"fallocate grows the file");
+	close(fd);
+
+	long id = guest_call(64, IPC_PRIVATE, 3, 0600, 0);
+	check(id >= 0, "semget");
+	if (id < 0)
+		return;
+	// x86_64's struct semid64_ds, in 64-bit words: 6 of ipc_perm, otime, unused, ctime, unused, nsems
+	uint64_t ds[13];
+	memset(ds, 0xff, sizeof(ds));
+	uint32_t perm[6] = { 0 };
+	long stat_ret = guest_call(66, id, 0, IPC_STAT, (long)ds);
+	memcpy(perm, ds, sizeof(perm)); // key, uid, gid, cuid, cgid, mode
+	check(stat_ret == 0 && perm[1] == geteuid() && (perm[5] & 0777) == 0600, "semctl(IPC_STAT) copies sem_perm");
+	check(ds[6] == 0 && ds[8] != 0 && ds[10] == 3, "semctl(IPC_STAT) fills the x86_64 layout");
+	check(guest_call(66, id, 0, IPC_RMID, 0) == 0, "semctl(IPC_RMID)");
+}
+#endif
+
 int main(void)
 {
 	if (getenv(kReportEnv))
@@ -3491,6 +3697,10 @@ int main(void)
 	test_pa_callback_args();
 	test_pa_api_callbacks();
 	test_syscall_translations();
+#if DARLING_EMU_GUEST_X86_64
+	test_x86_64_host_calls();
+	test_x86_64_syscall_effects();
+#endif
 	test_callret_fault();
 	test_signal_frame_checks();
 	test_safe_memory_access();
