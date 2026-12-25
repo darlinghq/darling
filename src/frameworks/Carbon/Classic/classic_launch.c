@@ -688,6 +688,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_lists_bind(&l->env);
 	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
+	classic_files_publish_top_map(l->mem.zone, &l->env, cur_ref);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
 	classic_sound_bind(&l->env);

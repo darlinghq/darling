@@ -139,6 +139,10 @@ struct ForkSnapshot
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 // The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
 bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
+// The bytes of the fork that an open resource file was read from (Resources.cpp), as they are in the file now
+bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* contents);
+// The Resource Manager closed the file refNum (FileManager.cpp): the access path the File Manager made for it goes too
+void _FSResourceFileClosed(FSIORefNum refNum);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 // Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork
