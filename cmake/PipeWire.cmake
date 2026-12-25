@@ -6,18 +6,17 @@
 # files, in which case the PipeWire backend and the camera portal backend are
 # not built.
 #
-# The backends are off by default: they are untested and known to be broken.
-# The audio backend takes over from the PulseAudio one whenever a PipeWire
-# server is reachable, but offers only three fixed default devices with no
-# channels instead of the server's sinks and sources, so applications and the
-# Darling preference pane find no usable audio device. The camera and
-# screen-capture backends have not been tested against real devices either.
+# The backends are off by default: they are experimental. The audio backend
+# takes over from the PulseAudio one whenever a PipeWire server is reachable,
+# but reads the server's sinks, sources and defaults only once per process, so
+# devices that come and go are not seen. The camera and screen-capture backends
+# have not been tested against real devices.
 # PulseAudio (which PipeWire servers also offer through pipewire-pulse) stays
 # the audio backend. Pass -DENABLE_PIPEWIRE=ON to build them anyway.
 
 include(wrap_elf)
 
-option(ENABLE_PIPEWIRE "Build the PipeWire audio, camera and screen-capture backends when available (untested, known broken)" OFF)
+option(ENABLE_PIPEWIRE "Build the PipeWire audio, camera and screen-capture backends when available (experimental)" OFF)
 
 set(HAVE_PIPEWIRE 0)
 
@@ -42,12 +41,12 @@ if (ENABLE_PIPEWIRE)
 	if (PIPEWIRE_INCLUDE_DIR AND PIPEWIRE_ELF_LIBRARY)
 		set(HAVE_PIPEWIRE 1)
 		wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
-		message(WARNING "PipeWire backends: enabled (${PIPEWIRE_ELF_LIBRARY}). They are untested and known to be broken; the audio backend lists no usable devices.")
+		message(WARNING "PipeWire backends: enabled (${PIPEWIRE_ELF_LIBRARY}). They are experimental; the audio backend does not follow device changes.")
 	else ()
 		message(STATUS "PipeWire backend: disabled (development files not found)")
 	endif ()
 else ()
-	message(STATUS "PipeWire backends: disabled (untested and known to be broken; -DENABLE_PIPEWIRE=ON builds them)")
+	message(STATUS "PipeWire backends: disabled (experimental; -DENABLE_PIPEWIRE=ON builds them)")
 endif ()
 
 # Components that use the PipeWire backends call this from their own directory: the

@@ -19,6 +19,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <CoreFoundation/CFString.h>
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstring>
 #include <thread>
@@ -290,6 +291,50 @@ OSStatus AudioHardwareImplPW::devicePropertyData(const AudioObjectPropertyAddres
 			}
 			const AudioStreamID stream = kPWStreamObjectBase | id();
 			return reply(ioDataSize, outData, &stream, sizeof(stream));
+		}
+		case kAudioDevicePropertyStreamConfiguration:
+		{
+			// The device's one stream on its own side, none on the other.
+			const UInt32 buffers = sideOf(address->mScope) ? 1 : 0;
+			const UInt32 size = UInt32(offsetof(AudioBufferList, mBuffers) + buffers * sizeof(AudioBuffer));
+			if (auto* list = static_cast<AudioBufferList*>(outData))
+			{
+				if (*ioDataSize < size)
+					return kAudioHardwareBadPropertySizeError;
+				list->mNumberBuffers = buffers;
+				if (buffers)
+				{
+					list->mBuffers[0].mNumberChannels = m_asbd.mChannelsPerFrame;
+					list->mBuffers[0].mDataByteSize = 0;
+					list->mBuffers[0].mData = nullptr;
+				}
+			}
+			*ioDataSize = size;
+			return kAudioHardwareNoError;
+		}
+		case kAudioDevicePropertyTransportType:
+		{
+			const UInt32 transport = kAudioDeviceTransportTypeUnknown;
+			return reply(ioDataSize, outData, &transport, sizeof(transport));
+		}
+		case kAudioDevicePropertyClockDomain:
+		{
+			const UInt32 domain = 0;
+			return reply(ioDataSize, outData, &domain, sizeof(domain));
+		}
+		case kAudioDevicePropertyRelatedDevices:
+		{
+			const AudioObjectID self = id();
+			return reply(ioDataSize, outData, &self, sizeof(self));
+		}
+		case kAudioDevicePropertyDeviceCanBeDefaultDevice:
+		case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:
+		{
+			if (address->mScope != kAudioDevicePropertyScopeInput && address->mScope != kAudioDevicePropertyScopeOutput)
+				return kAudioHardwareUnknownPropertyError;
+			const bool system = address->mSelector == kAudioDevicePropertyDeviceCanBeDefaultSystemDevice;
+			const UInt32 can = sideOf(address->mScope) && !(system && m_input) ? 1 : 0;
+			return reply(ioDataSize, outData, &can, sizeof(can));
 		}
 		case kAudioDevicePropertyLatency:
 		{
@@ -590,6 +635,7 @@ AudioHardwareStream* AudioHardwareImplPW::createStream(AudioDeviceIOProc callbac
 		delete stream;
 		return nullptr;
 	}
+	stream->start();
 	return stream;
 }
 
@@ -606,6 +652,11 @@ bool AudioHardwareImplPW::hasActiveStreams()
 {
 	std::lock_guard<std::mutex> lock(m_procMutex);
 	return !m_streams.empty();
+}
+
+bool AudioHardwareImplPW::sideOf(UInt32 scope) const
+{
+	return scope == (m_input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput);
 }
 
 bool AudioHardwareImplPW::ownsScope(UInt32 scope) const
