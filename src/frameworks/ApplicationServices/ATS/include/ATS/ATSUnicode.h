@@ -9,7 +9,7 @@
 #define _ATSUNICODE_H_
 
 #include <MacTypes.h>
-#include <CarbonCore/MacErrors.h>  /* kATSU...Err */
+#include <CoreServices/CoreServices.h>  /* kATSU...Err */
 #include <CoreGraphics/CGAffineTransform.h>
 
 #ifdef __cplusplus

@@ -22,7 +22,7 @@
 #define _Carbon_H_
 
 #include <ApplicationServices/ApplicationServices.h>
-#include <CarbonCore/MacErrors.h>
+#include <CoreServices/CoreServices.h>
 #include "CoreServices/MacTypes.h"
 #include "CoreServices/FileManager.h"
 
