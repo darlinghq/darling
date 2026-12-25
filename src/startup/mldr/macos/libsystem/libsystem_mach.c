@@ -334,3 +334,99 @@ void mach_msg_selftest(void)
 	int st = -1;
 	if (run_selftest_forked(&st) != 0) report_selftest_diag(st, 1);
 }
+
+struct ls_timespec { long tv_sec; long tv_nsec; };
+extern int *__error(void);
+extern int clock_gettime(int clk_id, struct ls_timespec *tp);
+extern int sysctl(const int *name, unsigned int namelen, void *oldp, unsigned long *oldlenp, void *newp, unsigned long newlen);
+
+kern_return_t mach_get_times(mach_u64 *abs_time, mach_u64 *cont_time, struct ls_timespec *tp)
+{
+	if (tp) {
+		int saved = *__error();
+		int rc = clock_gettime(0, tp);
+		*__error() = saved;
+		if (rc != 0) return 5; // KERN_FAILURE
+	}
+	if (abs_time) *abs_time = mach_absolute_time();
+	if (cont_time) *cont_time = mach_continuous_time();
+	return 0;
+}
+
+int sysctlbyname(const char *name, void *oldp, unsigned long *oldlenp, void *newp, unsigned long newlen)
+{
+	if (!name) {
+		*__error() = 14; // EFAULT
+		return -1;
+	}
+	int mib[2] = { 0, 3 }; // CTL_UNSPEC, name2oid
+	int oid[32];
+	unsigned long oidlen = sizeof oid;
+	unsigned long nlen = 0;
+	while (name[nlen]) nlen++;
+	if (sysctl(mib, 2, oid, &oidlen, (void *)name, nlen) != 0) return -1;
+	return sysctl(oid, (unsigned int)(oidlen / sizeof oid[0]), oldp, oldlenp, newp, newlen);
+}
+
+// Switch returning literals directly so -init_offsets emits zero rebase opcodes.
+char *mach_error_string(int kr)
+{
+	switch (kr) {
+	case 0: return (char *)"success";
+	case 1: return (char *)"invalid address";
+	case 2: return (char *)"protection failure";
+	case 3: return (char *)"no space available";
+	case 4: return (char *)"invalid argument";
+	case 5: return (char *)"failure";
+	case 6: return (char *)"resource shortage";
+	case 7: return (char *)"not receiver";
+	case 8: return (char *)"no access";
+	case 9: return (char *)"memory failure";
+	case 10: return (char *)"memory error";
+	case 11: return (char *)"already in set";
+	case 12: return (char *)"not in set";
+	case 13: return (char *)"name exists";
+	case 14: return (char *)"aborted";
+	case 15: return (char *)"invalid name";
+	case 16: return (char *)"invalid task";
+	case 17: return (char *)"invalid right";
+	case 18: return (char *)"invalid value";
+	case 19: return (char *)"urefs overflow";
+	case 20: return (char *)"invalid capability";
+	case 21: return (char *)"right exists";
+	case 22: return (char *)"invalid host";
+	case 23: return (char *)"memory present";
+	case 29: return (char *)"invalid object";
+	case 37: return (char *)"object terminated";
+	case 46: return (char *)"operation not supported";
+	case 49: return (char *)"operation timed out";
+	case 0x10000001: return (char *)"ipc send in progress";
+	case 0x10000002: return (char *)"ipc send invalid data";
+	case 0x10000003: return (char *)"ipc send invalid dest";
+	case 0x10000004: return (char *)"ipc send timed out";
+	case 0x10000005: return (char *)"ipc send invalid voucher";
+	case 0x10000007: return (char *)"ipc send interrupted";
+	case 0x10000008: return (char *)"ipc send msg too small";
+	case 0x10000009: return (char *)"ipc send invalid reply";
+	case 0x1000000a: return (char *)"ipc send invalid right";
+	case 0x1000000b: return (char *)"ipc send invalid notify";
+	case 0x1000000c: return (char *)"ipc send invalid memory";
+	case 0x1000000d: return (char *)"ipc send no buffer";
+	case 0x1000000e: return (char *)"ipc send too large";
+	case 0x1000000f: return (char *)"ipc send invalid type";
+	case 0x10000010: return (char *)"ipc send invalid header";
+	case 0x10004001: return (char *)"ipc receive in progress";
+	case 0x10004002: return (char *)"ipc receive invalid name";
+	case 0x10004003: return (char *)"ipc receive timed out";
+	case 0x10004004: return (char *)"ipc receive too large";
+	case 0x10004005: return (char *)"ipc receive interrupted";
+	case 0x10004006: return (char *)"ipc receive port changed";
+	case 0x10004007: return (char *)"ipc receive invalid notify";
+	case 0x10004008: return (char *)"ipc receive invalid data";
+	case 0x10004009: return (char *)"ipc receive port died";
+	case 0x1000400a: return (char *)"ipc receive in set";
+	case 0x1000400b: return (char *)"ipc receive header error";
+	case 0x1000400c: return (char *)"ipc receive body error";
+	default: return (char *)"unknown mach error";
+	}
+}

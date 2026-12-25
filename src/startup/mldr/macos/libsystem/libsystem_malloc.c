@@ -15,9 +15,11 @@ extern void libsystem_lock(volatile unsigned *);
 extern void libsystem_unlock(volatile unsigned *);
 static volatile unsigned heap_lock;
 
-enum { ST_USED = 0x5553454455534544ul, ST_FREE = 0x4652454546524545ul, ST_BIG = 0x4249474249474249ul };
+enum { ST_USED = 0x5553454455534544ul, ST_FREE = 0x4652454546524545ul, ST_BIG = 0x4249474249474249ul, ST_ALIGNED = 0x414c49474e454431ul };
 enum { SMALL_MAX = 0x20000, ARENA = 0x40000, NBINS = 48 };
 struct blk { size_t size, state; };
+struct aligned_hdr { void *raw; size_t raw_len; struct blk blk; };
+_Static_assert(sizeof(struct blk) == 16 && sizeof(struct aligned_hdr) == 32, "aligned_hdr layout");
 static struct blk *bins[NBINS];
 static char *arena, *arena_end;
 static size_t bumped; // bytes taken from the arenas and mapped blocks so far: the tests' measure of a leak
@@ -103,6 +105,11 @@ static void free_locked(void *p)
 		munmap(b, b->size + sizeof *b);
 		return;
 	}
+	if (b->state == ST_ALIGNED) {
+		struct aligned_hdr *h = (struct aligned_hdr *)p - 1;
+		munmap(h->raw, h->raw_len);
+		return;
+	}
 	if (b->state == ST_FREE) heap_die("libSystem: free of a block that is already free\n");
 	if (b->state != ST_USED) heap_die("libSystem: free of a pointer malloc did not return\n");
 	size_t sz;
@@ -137,3 +144,43 @@ void *realloc(void *p, size_t n)
 	free(p);
 	return q;
 }
+
+int posix_memalign(void **memptr, size_t alignment, size_t size)
+{
+	if (!memptr || alignment < sizeof(void *) || (alignment & (alignment - 1)) != 0) return 22;
+	int saved_errno = *__error();
+	if (alignment <= 16) {
+		libsystem_lock(&heap_lock);
+		void *p = malloc_locked(size);
+		libsystem_unlock(&heap_lock);
+		*__error() = saved_errno;
+		if (!p) return 12;
+		*memptr = p;
+		return 0;
+	}
+	if (size > ((size_t)1 << 62) || alignment > ((size_t)1 << 62)) return 12;
+	size_t req = size ? size : 1;
+	size_t total = (alignment + req + 0x3fff) & ~(size_t)0x3fff;
+	libsystem_lock(&heap_lock);
+	void *raw = mmap(0, total, 3, 0x1002, -1, 0);
+	if (raw == (void *)-1) {
+		libsystem_unlock(&heap_lock);
+		*__error() = saved_errno;
+		return 12;
+	}
+	unsigned long base = (unsigned long)raw + sizeof(struct aligned_hdr);
+	unsigned long aligned = (base + alignment - 1) & ~(alignment - 1);
+	void *p = (void *)aligned;
+	struct aligned_hdr *h = (struct aligned_hdr *)p - 1;
+	h->raw = raw;
+	h->raw_len = total;
+	h->blk.size = (size_t)((char *)raw + total - (char *)p);
+	h->blk.state = ST_ALIGNED;
+	bumped += total;
+	libsystem_unlock(&heap_lock);
+	*__error() = saved_errno;
+	*memptr = p;
+	return 0;
+}
+
+int malloc_engaged_nano(void) { return 0; }

@@ -65,6 +65,7 @@ STUBC gettimeofday, 116, x2, 0
 STUB pread, 153
 STUB pwrite, 154
 STUB lseek, 199
+STUB sysctl, 202
 STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
 STUB fstat, 339
 STUB lstat, 340

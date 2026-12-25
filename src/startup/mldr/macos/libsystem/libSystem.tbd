@@ -38,5 +38,7 @@ exports:
                        _mach_timebase_info, _mach_absolute_time, _mach_continuous_time, _thread_switch,
                        _semaphore_create, _semaphore_destroy, _semaphore_signal, _semaphore_wait, _semaphore_timedwait,
                        _task_get_special_port, _task_set_special_port, _mach_msg_selftest, _bootstrap_port, _bootstrap_look_up,
-                       _bootstrap_register, _bootstrap_check_in ]
+                       _bootstrap_register, _bootstrap_check_in,
+                       _sigfillset, _sigdelset, _getprogname, _dprintf, _vsyslog, _syslog,
+                       _mach_error_string, _malloc_engaged_nano, _posix_memalign, _sysctl, _sysctlbyname, _mach_get_times ]
 ...
