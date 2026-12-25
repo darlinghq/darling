@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// GUESS: a collection is a set. It is kept sorted, so equal collections have equal arrays.
+// A collection is a set, which may hold invalid tags. It is kept sorted, so equal collections have equal arrays.
 
 #include <CoreMedia/CoreMedia.h>
 #include "CMClass.h"
@@ -28,7 +28,6 @@ struct OpaqueCMTagCollection {
 	CFRuntimeBase base;
 	CMTag *tags;
 	CMItemCount count, space;
-	CMItemCount limit; // 0 for none
 	Boolean isMutable;
 };
 
@@ -61,7 +60,13 @@ static CFHashCode tagCollectionHash(CFTypeRef cf)
 	return hash;
 }
 
-CM_CLASS(CMTagCollection_, "CMTagCollection", .finalize = tagCollectionFinalize, .equal = tagCollectionEqual, .hash = tagCollectionHash)
+static CFStringRef tagCollectionDescription(CFTypeRef cf)
+{
+	return CMTagCollectionCopyDescription(CFGetAllocator(cf), cf);
+}
+
+CM_CLASS(CMTagCollection_, "CMTagCollection", .finalize = tagCollectionFinalize, .equal = tagCollectionEqual,
+	.hash = tagCollectionHash, .copyDebugDesc = tagCollectionDescription)
 
 CFTypeID CMTagCollectionGetTypeID(void) { return CMTagCollection_GetTypeID(); }
 
@@ -103,14 +108,10 @@ static CMItemCount findTag(const Collection *collection, CMTag tag, Boolean *fou
 
 static OSStatus insertTag(Collection *collection, CMTag tag)
 {
-	if (!CMTagIsValid(tag))
-		return kCMTagCollectionError_InvalidTag;
 	Boolean found;
 	CMItemCount index = findTag(collection, tag, &found);
 	if (found)
 		return noErr;
-	if (collection->limit != 0 && collection->count >= collection->limit)
-		return kCMTagCollectionError_ExhaustedBufferSize; // GUESS
 	if (collection->count == collection->space) {
 		CMItemCount space = collection->space != 0 ? collection->space * 2 : 4;
 		if (space > LONG_MAX / (CMItemCount)sizeof(CMTag))
@@ -131,14 +132,13 @@ static OSStatus insertTag(Collection *collection, CMTag tag)
 	return noErr;
 }
 
-static OSStatus newCollection(CFAllocatorRef allocator, const CMTag *tags, CMItemCount tagCount, CMItemCount limit,
+static OSStatus newCollection(CFAllocatorRef allocator, const CMTag *tags, CMItemCount tagCount,
 	Boolean isMutable, Collection **collectionOut)
 {
 	*collectionOut = NULL;
 	Collection *collection = CM_NEW(Collection *, CMTagCollection_, allocator);
 	if (collection == NULL)
 		return kCMTagCollectionError_AllocationFailed;
-	collection->limit = limit;
 	collection->isMutable = isMutable;
 	for (CMItemCount i = 0; i < tagCount; i++) {
 		OSStatus status = insertTag(collection, tags[i]);
@@ -159,7 +159,7 @@ OSStatus CMTagCollectionCreate(CFAllocatorRef allocator, const CMTag *tags, CMIt
 	*newCollectionOut = NULL;
 	if (tagCount < 0 || (tags == NULL && tagCount != 0))
 		return kCMTagCollectionError_ParamErr;
-	return newCollection(allocator, tags, tagCount, 0, false, (Collection **)newCollectionOut);
+	return newCollection(allocator, tags, tagCount, false, (Collection **)newCollectionOut);
 }
 
 OSStatus CMTagCollectionCreateMutable(CFAllocatorRef allocator, CFIndex capacity,
@@ -170,7 +170,8 @@ OSStatus CMTagCollectionCreateMutable(CFAllocatorRef allocator, CFIndex capacity
 	*newMutableCollectionOut = NULL;
 	if (capacity < 0)
 		return kCMTagCollectionError_ParamErr;
-	return newCollection(allocator, NULL, 0, capacity, true, newMutableCollectionOut);
+	// The capacity does not limit the number of tags.
+	return newCollection(allocator, NULL, 0, true, newMutableCollectionOut);
 }
 
 OSStatus CMTagCollectionCreateCopy(CMTagCollectionRef tagCollection, CFAllocatorRef allocator,
@@ -192,7 +193,7 @@ OSStatus CMTagCollectionCreateMutableCopy(CMTagCollectionRef tagCollection, CFAl
 	*newMutableCollectionCopyOut = NULL;
 	if (tagCollection == NULL)
 		return kCMTagCollectionError_ParamErr;
-	return newCollection(allocator, tagCollection->tags, tagCollection->count, 0, true, newMutableCollectionCopyOut);
+	return newCollection(allocator, tagCollection->tags, tagCollection->count, true, newMutableCollectionCopyOut);
 }
 
 #pragma mark - Inspecting
@@ -329,7 +330,7 @@ static OSStatus addTags(CMMutableTagCollectionRef tagCollection, const CMTag *ta
 		return kCMTagCollectionError_ParamErr;
 	Collection *sum;
 	OSStatus status = newCollection(CFGetAllocator(tagCollection), tagCollection->tags, tagCollection->count,
-		tagCollection->limit, true, &sum);
+		true, &sum);
 	for (CMItemCount i = 0; status == noErr && i < tagCount; i++)
 		status = insertTag(sum, tags[i]);
 	if (status == noErr) {
@@ -409,7 +410,7 @@ OSStatus CMTagCollectionCopyTagsOfCategories(CFAllocatorRef allocator, CMTagColl
 	if (tagCollection == NULL || categoriesCount < 0 || (categories == NULL && categoriesCount != 0))
 		return kCMTagCollectionError_ParamErr;
 	Collection *result;
-	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	OSStatus status = newCollection(allocator, NULL, 0, false, &result);
 	for (CMItemCount i = 0; status == noErr && i < tagCollection->count; i++)
 		for (CMItemCount c = 0; status == noErr && c < categoriesCount; c++)
 			if (CMTagHasCategory(tagCollection->tags[i], categories[c]))
@@ -433,7 +434,7 @@ static OSStatus combine(CMTagCollectionRef a, CMTagCollectionRef b, Boolean only
 	if (a == NULL || b == NULL)
 		return kCMTagCollectionError_ParamErr;
 	Collection *result;
-	OSStatus status = newCollection(CFGetAllocator(a), NULL, 0, 0, false, &result);
+	OSStatus status = newCollection(CFGetAllocator(a), NULL, 0, false, &result);
 	for (CMItemCount i = 0; status == noErr && i < a->count; i++)
 		if (CMTagCollectionContainsTag(b, a->tags[i]) ? both : onlyA)
 			status = insertTag(result, a->tags[i]);
@@ -482,16 +483,15 @@ CFStringRef CMTagCollectionCopyDescription(CFAllocatorRef allocator, CMTagCollec
 	CFMutableStringRef description = CFStringCreateMutable(allocator, 0);
 	if (description == NULL)
 		return NULL;
-	CFStringAppend(description, CFSTR("CMTagCollection{"));
+	CFStringAppend(description, CFSTR("CMTagCollection{\n"));
 	for (CMItemCount i = 0; i < tagCollection->count; i++) {
 		CFStringRef tag = CMTagCopyDescription(allocator, tagCollection->tags[i]);
 		if (tag == NULL) {
 			CFRelease(description);
 			return NULL;
 		}
-		if (i != 0)
-			CFStringAppend(description, CFSTR(", "));
 		CFStringAppend(description, tag);
+		CFStringAppend(description, CFSTR("\n"));
 		CFRelease(tag);
 	}
 	CFStringAppend(description, CFSTR("}"));
@@ -533,11 +533,12 @@ OSStatus CMTagCollectionCreateFromDictionary(CFDictionaryRef dict, CFAllocatorRe
 	if (array == NULL || CFGetTypeID(array) != CFArrayGetTypeID())
 		return kCMTagCollectionError_InvalidTagCollectionDictionary;
 	Collection *result;
-	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	OSStatus status = newCollection(allocator, NULL, 0, false, &result);
 	for (CFIndex i = 0; status == noErr && i < CFArrayGetCount(array); i++) {
-		status = insertTag(result, CMTagMakeFromDictionary(CFArrayGetValueAtIndex(array, i)));
-		if (status == kCMTagCollectionError_InvalidTag)
-			status = kCMTagCollectionError_InvalidTagCollectionDictionary;
+		// GUESS: an element that is not a tag dictionary is refused.
+		CMTag tag;
+		status = _CMTagReadDictionary(CFArrayGetValueAtIndex(array, i), &tag) ? insertTag(result, tag)
+			: kCMTagCollectionError_InvalidTagCollectionDictionary;
 	}
 	if (status != noErr) {
 		if (result != NULL)
@@ -592,13 +593,11 @@ OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator,
 	if (length % sizeof(CMTag) != 0 || header.count != length / sizeof(CMTag))
 		return kCMTagCollectionError_InvalidTagCollectionData;
 	Collection *result;
-	OSStatus status = newCollection(allocator, NULL, 0, 0, false, &result);
+	OSStatus status = newCollection(allocator, NULL, 0, false, &result);
 	for (uint64_t i = 0; status == noErr && i < header.count; i++) {
 		CMTag tag;
 		memcpy(&tag, bytes + sizeof(header) + i * sizeof(CMTag), sizeof(CMTag));
 		status = insertTag(result, tag);
-		if (status == kCMTagCollectionError_InvalidTag)
-			status = kCMTagCollectionError_InvalidTagCollectionData;
 	}
 	if (status != noErr) {
 		if (result != NULL)

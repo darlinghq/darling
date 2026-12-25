@@ -20,6 +20,7 @@
 // CMTag: a category and a typed 64-bit value, passed around by value.
 
 #include <CoreMedia/CoreMedia.h>
+#include "CMClass.h"
 #include <string.h>
 
 _Static_assert(sizeof(CMTag) == 16, "CMTag has no padding");
@@ -176,13 +177,20 @@ static Boolean readNumber(CFDictionaryRef dict, CFStringRef key, int64_t *out)
 		&& CFNumberGetValue(number, kCFNumberSInt64Type, out);
 }
 
-CMTag CMTagMakeFromDictionary(CFDictionaryRef dict)
+Boolean _CMTagReadDictionary(CFDictionaryRef dict, CMTag *tagOut)
 {
 	int64_t category, dataType, value;
 	if (dict == NULL || CFGetTypeID(dict) != CFDictionaryGetTypeID()
 		|| !readNumber(dict, kCMTagCategoryKey, &category) || !readNumber(dict, kCMTagDataTypeKey, &dataType)
 		|| !readNumber(dict, kCMTagValueKey, &value) || category < 0 || category > UINT32_MAX
 		|| dataType < 0 || dataType > UINT32_MAX)
-		return kCMTagInvalid;
-	return makeTag((CMTagCategory)category, (CMTagDataType)dataType, (uint64_t)value);
+		return false;
+	*tagOut = makeTag((CMTagCategory)category, (CMTagDataType)dataType, (uint64_t)value);
+	return true;
+}
+
+CMTag CMTagMakeFromDictionary(CFDictionaryRef dict)
+{
+	CMTag tag;
+	return _CMTagReadDictionary(dict, &tag) ? tag : kCMTagInvalid;
 }

@@ -23,10 +23,14 @@
 #include <CoreFoundation/CFRuntime.h>
 #include <dispatch/dispatch.h>
 #include <CoreMedia/CMFormatDescription.h>
+#include <CoreMedia/CMTag.h>
 
 // In CMCore.c, beside the other format descriptions, for CMTaggedBufferGroup.c.
 __attribute__((visibility("hidden"))) CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(
 	CFAllocatorRef allocator, CFDictionaryRef extensions);
+
+// In CMTag.c: false if dict is not the dictionary of a tag, which may itself be the invalid tag.
+__attribute__((visibility("hidden"))) Boolean _CMTagReadDictionary(CFDictionaryRef dict, CMTag *tagOut);
 
 // Defines and registers (on first use) a CF class, as name##GetTypeID(). Not part of the public interface.
 #define CM_CLASS(name, cname, ...) \

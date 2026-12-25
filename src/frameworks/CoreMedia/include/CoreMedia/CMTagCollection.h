@@ -31,15 +31,15 @@ typedef void (*CMTagCollectionApplierFunction)(CMTag tag, void *context);
 typedef Boolean (*CMTagCollectionTagFilterFunction)(CMTag tag, void *context);
 
 typedef CF_ENUM(OSStatus, CMTagCollectionError) {
-	kCMTagCollectionError_ParamErr = -15740, // GUESS
+	kCMTagCollectionError_ParamErr = -15740,
 	kCMTagCollectionError_AllocationFailed = -15741, // GUESS
 	kCMTagCollectionError_InternalError = -15742, // GUESS
 	kCMTagCollectionError_InvalidTag = -15743, // GUESS
-	kCMTagCollectionError_InvalidTagCollectionData = -15744, // GUESS
-	kCMTagCollectionError_InvalidTagCollectionDictionary = -15745, // GUESS
-	kCMTagCollectionError_InvalidTagCollectionDataVersion = -15746, // GUESS
-	kCMTagCollectionError_TagNotFound = -15747, // GUESS
-	kCMTagCollectionError_ExhaustedBufferSize = -15748, // GUESS
+	kCMTagCollectionError_InvalidTagCollectionDictionary = -15744,
+	kCMTagCollectionError_InvalidTagCollectionData = -15745, // GUESS
+	kCMTagCollectionError_TagNotFound = -15746,
+	kCMTagCollectionError_InvalidTagCollectionDataVersion = -15747, // GUESS
+	kCMTagCollectionError_ExhaustedBufferSize = -15748,
 	kCMTagCollectionError_NotYetImplemented = -15749, // GUESS
 };
 
