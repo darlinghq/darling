@@ -254,17 +254,17 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIImageView (UIKitAdditions)
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition;
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options;
-- (void)addSymbolEffect:(id)effect;
-- (void)addSymbolEffect:(id)effect options:(id)options;
-- (void)addSymbolEffect:(id)effect options:(id)options animated:(BOOL)animated;
-- (void)removeSymbolEffectOfType:(id)effect;
-- (void)removeSymbolEffectOfType:(id)effect options:(id)options;
-- (void)removeSymbolEffectOfType:(id)effect options:(id)options animated:(BOOL)animated;
-- (void)removeAllSymbolEffects;
-- (void)removeAllSymbolEffectsWithOptions:(id)options;
-- (void)removeAllSymbolEffectsWithOptions:(id)options animated:(BOOL)animated;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition NS_REFINED_FOR_SWIFT;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect options:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect options:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffects NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffectsWithOptions:(id)options NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffectsWithOptions:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
 @property (nonatomic) UIImageDynamicRange preferredImageDynamicRange;
 @property (nonatomic, readonly) UIImageDynamicRange imageDynamicRange;
 @end
