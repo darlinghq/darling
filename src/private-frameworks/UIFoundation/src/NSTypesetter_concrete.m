@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // Original - Christopher Lloyd <cjwl@objc.net>
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
 #import <AppKit/NSAttributedString.h>
@@ -410,10 +411,19 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSTextAttachment *attachment =
                     [_attributes objectForKey: NSAttachmentAttributeName];
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
-            NSSize size = [cell cellSize];
+            NSSize size;
+            if ([(id) cell respondsToSelector: @selector(_attachmentBoundsForTextAttributes:characterIndex:)]) {
+                CGRect bounds = [(id) cell _attachmentBoundsForTextAttributes: _attributes characterIndex: glyphIndex];
+                size = NSMakeSize(bounds.size.width, bounds.size.height);
+                // Room above and below the baseline, for the attachment and the font.
+                fragmentHeight = MAX(_fontAscender, ceil(CGRectGetMaxY(bounds))) +
+                        MAX(ceil(-[_font descender]), ceil(-bounds.origin.y));
+            } else {
+                size = [cell cellSize];
+                fragmentHeight = size.height;
+            }
 
             [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
-            fragmentHeight = size.height;
             /* An attachment has no glyph, so it must reserve its own width. Taking the font's
              * null-glyph advance here left the run a few points wide while the attachment cell
              * painted its full width over whatever followed (measured: a 24pt attachment reserved

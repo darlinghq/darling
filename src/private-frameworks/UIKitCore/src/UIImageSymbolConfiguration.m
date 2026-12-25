@@ -215,7 +215,7 @@ static UIImageSymbolConfiguration *makeConfiguration(CGFloat pointSize, UIImageS
 
 @end
 
-static const char symbolNameKey, renderingModeKey, configurationKey, preferredKey;
+static const char symbolNameKey, renderingModeKey, configurationKey, preferredKey, tintKey;
 
 /* The image's pixels replaced by color, keeping their coverage. */
 static CGImageRef createTintedImage(CGImageRef source, CGColorRef color)
@@ -240,8 +240,8 @@ static CGImageRef createTintedImage(CGImageRef source, CGColorRef color)
 static UIImage *imageFrom(UIImage *original, CGImageRef pixels)
 {
 	UIImage *image = _UIKitImageWithPixels(pixels, [original scale], [original imageOrientation]);
-	const char *keys[] = { &symbolNameKey, &renderingModeKey, &configurationKey };
-	for (int i = 0; i < 3; i++)
+	const char *keys[] = { &symbolNameKey, &renderingModeKey, &configurationKey, &tintKey };
+	for (int i = 0; i < 4; i++)
 		objc_setAssociatedObject(image, keys[i], objc_getAssociatedObject(original, keys[i]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	return image;
 }
@@ -322,6 +322,7 @@ static UIImage *symbolImage(NSString *name, UIImageConfiguration *configuration,
 	CGImageRef tinted = [self CGImage] != NULL ? createTintedImage([self CGImage], [color CGColor]) : NULL;
 	UIImage *image = imageFrom(self, tinted != NULL ? tinted : [self CGImage]);
 	CGImageRelease(tinted);
+	objc_setAssociatedObject(image, &tintKey, color, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	objc_setAssociatedObject(image, &renderingModeKey, @(mode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	return image;
 }
@@ -338,8 +339,11 @@ static UIImage *symbolImage(NSString *name, UIImageConfiguration *configuration,
 		? [[self configuration] configurationByApplyingConfiguration:configuration] : configuration;
 	NSString *name = objc_getAssociatedObject(self, &symbolNameKey);
 	UIImage *image = name != nil ? symbolImage(name, merged, nil) : nil;
+	UIColor *tint = objc_getAssociatedObject(self, &tintKey);
 	if (image == nil)
 		image = imageFrom(self, [self CGImage]);
+	else if (tint != nil)
+		image = [image imageWithTintColor:tint renderingMode:[self renderingMode]];
 	objc_setAssociatedObject(image, &configurationKey, merged, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	objc_setAssociatedObject(image, &renderingModeKey, objc_getAssociatedObject(self, &renderingModeKey), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	return image;
