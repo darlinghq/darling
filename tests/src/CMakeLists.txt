@@ -49,6 +49,9 @@ endforeach()
 darling_guest_test(authenticationservices_web_session_request ARC ARCHS x86_64 LIBRARIES AuthenticationServices)
 darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
+# libSystem: fork() and posix_spawn() while other threads are in kevent
+darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
 
