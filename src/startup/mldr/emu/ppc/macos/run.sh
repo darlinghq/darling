@@ -6,7 +6,7 @@
 #      CORES (default "interpreter cached jit").
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../../../.." && pwd)"
+REPO="$(cd "$HERE/../../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/ppc}"
 CORES="${CORES:-interpreter cached jit}"
 PIN=2abecd8f1c760292f37faed921a5844cd79efb1f
