@@ -41,6 +41,7 @@ add_separated_framework(AuthenticationServices
 		src/ASAuthorizationProviderExtensionKerberosMapping.m
 		src/ASAuthorizationProviderExtensionLoginConfiguration.m
 		src/ASAuthorizationProviderExtensionLoginManager.m
+		src/ASAuthorizationPublicKeyCredentialExtensions.m
 		src/ASAuthorizationPublicKeyCredentialParameters.m
 		src/ASAuthorizationRequest.m
 		src/ASAuthorizationSecurityKeyPublicKeyCredentialAssertion.m

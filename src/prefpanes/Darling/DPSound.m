@@ -643,7 +643,8 @@ static void ToneFinished(void *context, AudioQueueRef queue, AudioQueueBufferRef
     AudioQueueStop(queue, true);
     AudioQueueDispose(queue, true);
     [_toneButton setEnabled:YES];
-    [_toneStatus setStringValue:NSLocalizedString(@"The tone plays on the left channel, then on the right one, on the selected output.", nil)];
+    // The volume the desktop keeps for each program is not visible through CoreAudio, so say where it is.
+    [_toneStatus setStringValue:NSLocalizedString(@"If you heard nothing, check in your desktop's volume control that System Preferences is not muted there.", nil)];
 }
 
 - (void)playTone:(id)sender

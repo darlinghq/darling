@@ -226,6 +226,14 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	return copy;
 }
 
+/* Actions with the same identifier are equal, as on macOS 26.7.3. */
+- (BOOL)isEqual:(id)object
+{
+	return object == self || ([object isKindOfClass:[UIAction class]] && [_identifier isEqualToString:[(UIAction *)object identifier]]);
+}
+
+- (NSUInteger)hash { return [_identifier hash]; }
+
 - (UIActionIdentifier)identifier { return _identifier; }
 - (NSString *)discoverabilityTitle { return _discoverabilityTitle; }
 - (void)setDiscoverabilityTitle:(NSString *)title { _discoverabilityTitle = [title copy]; }

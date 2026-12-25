@@ -260,6 +260,9 @@ static uint32_t code_zone_handle(struct classic_launch *l, int16_t id, uint32_t 
 	zh = classic24_Get1Resource((int32_t)CLASSIC_RES_CODE, id);
 	if (current != l->carbon.app_ref)
 		c->use_res_file(c->ctx, current);
+	/* a segment of a second file that the program opened (get_app_code, classic_carbon_host.c) */
+	if (zh == NULL)
+		zh = classic24_GetResource((int32_t)CLASSIC_RES_CODE, id);
 	classic_mirror_after(&l->mirror);
 	classic_LMSetResLoad(&l->lm, program_load);
 	if (zh == NULL)

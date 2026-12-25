@@ -35,6 +35,15 @@ Classes:
   SwiftName: __UITraitLegibilityWeight
 - Name: UITraitToolbarItemPresentationSize
   SwiftName: __UITraitToolbarItemPresentationSize
+- Name: UISlider
+  Properties:
+  - Name: trackConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
+- Name: UISliderTick
+  SwiftName: __UISliderTick
+- Name: UISliderTrackConfiguration
+  SwiftName: __UISliderTrackConfiguration
 - Name: UIListContentConfiguration
   SwiftName: __UIListContentConfiguration
 - Name: UIListContentTextProperties
@@ -108,6 +117,31 @@ Classes:
   SwiftName: __UICellAccessoryCheckmark
 - Name: UIButtonConfiguration
   SwiftName: __UIButtonConfiguration
+- Name: UIContentUnavailableConfiguration
+  SwiftName: __UIContentUnavailableConfiguration
+- Name: UIContentUnavailableConfigurationState
+  SwiftName: __UIContentUnavailableConfigurationState
+  SwiftBridge: UIKit.UIContentUnavailableConfigurationState
+- Name: UIContentUnavailableImageProperties
+  SwiftName: __UIContentUnavailableImageProperties
+- Name: UIContentUnavailableTextProperties
+  SwiftName: __UIContentUnavailableTextProperties
+- Name: UIContentUnavailableButtonProperties
+  SwiftName: __UIContentUnavailableButtonProperties
+- Name: UIContentUnavailableView
+  Properties:
+  - Name: configuration
+    PropertyKind: Instance
+    SwiftPrivate: true
+  Methods:
+  - Selector: "initWithConfiguration:"
+    MethodKind: Instance
+    SwiftPrivate: true
+- Name: UIViewController
+  Properties:
+  - Name: contentUnavailableConfiguration
+    PropertyKind: Instance
+    SwiftPrivate: true
 - Name: UICollectionView
   Methods:
   - Selector: "dequeueConfiguredReusableCellWithRegistration:forIndexPath:item:"
