@@ -19,16 +19,105 @@
 */
 
 // CMTag, CMTagCollection and CMTaggedBufferGroup, as https://developer.apple.com/documentation/coremedia documents
-// them. Enumeration values are not documented and only their use is checked. Prints PASS when everything holds;
-// the exit code is the number of failed checks.
+// them, with the values, texts and data of a probe on macOS 15.8.3 that calls exported functions. Prints PASS when
+// everything holds; the exit code is the number of failed checks.
 
 #include <CoreMedia/CoreMedia.h>
 #include <CoreVideo/CoreVideo.h>
 #include <stdio.h>
+#include <string.h>
 
 static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
+
+// Releases got.
+static Boolean textIs(CFStringRef got, CFStringRef wanted)
+{
+	Boolean same = got != NULL && CFEqual(got, wanted);
+	if (got != NULL)
+		CFRelease(got);
+	return same;
+}
+
+static void testMeasuredTags(void)
+{
+	const struct { CMTag tag; uint32_t category, dataType; uint64_t value; } constants[] = {
+		{ kCMTagInvalid, 0, 0, 0 },
+		{ kCMTagMediaTypeVideo, 'mdia', 5, 'vide' },
+		{ kCMTagMediaTypeAudio, 'mdia', 5, 'soun' },
+		{ kCMTagMediaTypeMetadata, 'mdia', 5, 'meta' },
+		{ kCMTagMediaSubTypeMebx, 'msub', 5, 'mebx' },
+		{ kCMTagPackingTypeNone, 'pack', 5, 'none' },
+		{ kCMTagPackingTypeSideBySide, 'pack', 5, 'side' },
+		{ kCMTagPackingTypeOverUnder, 'pack', 5, 'over' },
+		{ kCMTagProjectionTypeRectangular, 'proj', 5, 'rect' },
+		{ kCMTagProjectionTypeEquirectangular, 'proj', 5, 'equi' },
+		{ kCMTagProjectionTypeHalfEquirectangular, 'proj', 5, 'hequ' },
+		{ kCMTagProjectionTypeFisheye, 'proj', 5, 'fish' },
+		{ kCMTagStereoInterpretationOrderReversed, 'eyip', 7, 1 },
+		{ kCMTagStereoLeftAndRightEye, 'eyes', 7, 3 },
+		{ kCMTagStereoLeftEye, 'eyes', 7, 1 },
+		{ kCMTagStereoRightEye, 'eyes', 7, 2 },
+		{ kCMTagStereoNone, 'eyes', 7, 0 },
+	};
+	for (size_t i = 0; i < sizeof(constants) / sizeof(*constants); i++) {
+		CHECK(constants[i].tag.category == constants[i].category && constants[i].tag.dataType == constants[i].dataType);
+		CHECK(constants[i].tag.value == constants[i].value);
+	}
+	CHECK(CFEqual(kCMTagCategoryKey, CFSTR("category")) && CFEqual(kCMTagDataTypeKey, CFSTR("flags")));
+	CHECK(CFEqual(kCMTagValueKey, CFSTR("value")) && CFEqual(kCMTagCollectionTagsArrayKey, CFSTR("tags")));
+	CHECK(CFEqual(kCVImageBufferHorizontalDisparityAdjustmentKey, CFSTR("HorizontalDisparityAdjustment")));
+
+	const struct { uint32_t category, dataType; uint64_t value; CFStringRef text; } tags[] = {
+		{ 'abcd', 2, (uint64_t)-5, CFSTR("{category:'abcd' value:-5 <int64>}") },
+		{ 'abcd', 3, 0x3ff8000000000000, CFSTR("{category:'abcd' value:1.50 <Flt64>}") },
+		{ 'abcd', 5, 'wxyz', CFSTR("{category:'abcd' value:'wxyz' <OSType>}") },
+		{ 'abcd', 7, 6, CFSTR("{category:'abcd' value:0x6 <flags>}") },
+		{ 'abce', 2, 1, CFSTR("{category:'abce' value:1 <int64>}") },
+		{ 0, 0, 0, CFSTR("{category:''{INVALID}") },
+		{ 'abcd', 1, 7, CFSTR("{category:'abcd' value:<raw:0x7 type:1>}") },
+		{ 'abcd', 4, 7, CFSTR("{category:'abcd' value:<raw:0x7 type:4>}") },
+		{ 'abcd', 99, 7, CFSTR("{category:'abcd' value:<raw:0x7 type:99>}") },
+	};
+	for (size_t i = 0; i < sizeof(tags) / sizeof(*tags); i++) {
+		const CMTag tag = { .category = tags[i].category, .dataType = tags[i].dataType, .value = tags[i].value };
+		CHECK(textIs(CMTagCopyDescription(NULL, tag), tags[i].text));
+		CFDictionaryRef dict = CMTagCopyAsDictionary(tag, NULL);
+		CHECK(dict != NULL && CFDictionaryGetCount(dict) == 3);
+		CHECK(CMTagEqualToTag(CMTagMakeFromDictionary(dict), tag));
+		if (dict != NULL)
+			CFRelease(dict);
+	}
+
+	const CMTag seven = CMTagMakeWithSInt64Value('abcd', 7);
+	CHECK(CMTagGetSInt64Value(CMTagMakeWithOSTypeValue('abcd', 7)) == 7);
+	CHECK(CMTagGetSInt64Value(CMTagMakeWithFlagsValue('abcd', 7)) == 7);
+	CHECK(CMTagGetOSTypeValue(seven) == 7 && CMTagGetFlagsValue(seven) == 7);
+	const double bits = CMTagGetFloat64Value(seven);
+	uint64_t raw = 0;
+	memcpy(&raw, &bits, sizeof(raw));
+	CHECK(raw == 7);
+
+	const CMTag order[10] = {
+		CMTagMakeWithSInt64Value('abcd', -5), CMTagMakeWithSInt64Value('abcd', 3),
+		CMTagMakeWithFloat64Value('abcd', -2.5), CMTagMakeWithFloat64Value('abcd', 1.5),
+		CMTagMakeWithFloat64Value('abcd', __builtin_nan("")), CMTagMakeWithOSTypeValue('abcd', 3),
+		CMTagMakeWithFlagsValue('abcd', 3), CMTagMakeWithSInt64Value('abce', -9), CMTagMakeWithSInt64Value(1, 3),
+		kCMTagInvalid,
+	};
+	const char *const rows[10] = {
+		"=><<<<<<>>", "<=<<<<<<>>", ">>=<=<<<>>", ">>>==<<<>>", ">>===<<<>>",
+		">>>>>=<<>>", ">>>>>>=<>>", ">>>>>>>=>>", "<<<<<<<<=>", "<<<<<<<<<=",
+	};
+	for (int i = 0; i < 10; i++)
+		for (int j = 0; j < 10; j++) {
+			const CFComparisonResult wanted = rows[i][j] == '<' ? kCFCompareLessThan
+				: rows[i][j] == '>' ? kCFCompareGreaterThan : kCFCompareEqualTo;
+			CHECK(CMTagCompare(order[i], order[j]) == wanted);
+			CHECK(CMTagEqualToTag(order[i], order[j]) == (i == j));
+		}
+}
 
 static void testTags(void)
 {
@@ -46,8 +135,6 @@ static void testTags(void)
 	CHECK(CMTagGetSInt64Value(sint) == -5 && CMTagGetFloat64Value(real) == -2.5);
 	CHECK(CMTagGetOSTypeValue(code) == 'BGRA' && CMTagGetFlagsValue(flags) == UINT64_MAX);
 	CHECK(CMTagGetValue(flags) == UINT64_MAX);
-	// a getter of another type returns 0
-	CHECK(CMTagGetSInt64Value(code) == 0 && CMTagGetFlagsValue(sint) == 0);
 
 	CHECK(CMTagEqualToTag(sint, CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, -5)));
 	CHECK(!CMTagEqualToTag(sint, CMTagMakeWithSInt64Value(kCMTagCategory_ChannelID, -5)));
@@ -57,14 +144,9 @@ static void testTags(void)
 	CHECK(CMTagHash(sint) == CMTagHash(CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, -5)));
 	CHECK(CMTagHash(sint) != CMTagHash(asFlags));
 
-	// signed and floating point values order by value, not by their bits
-	CHECK(CMTagCompare(sint, sint) == kCFCompareEqualTo);
-	CHECK(CMTagCompare(sint, CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, 3)) == kCFCompareLessThan);
-	CHECK(CMTagCompare(CMTagMakeWithSInt64Value(kCMTagCategory_TrackID, 3), sint) == kCFCompareGreaterThan);
-	CHECK(CMTagCompare(real, CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, -3.0)) == kCFCompareGreaterThan);
 	CMTag zero = CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, 0.0);
 	CMTag negativeZero = CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, -0.0);
-	CHECK(!CMTagEqualToTag(zero, negativeZero) && CMTagCompare(zero, negativeZero) != kCFCompareEqualTo);
+	CHECK(!CMTagEqualToTag(zero, negativeZero) && CMTagCompare(zero, negativeZero) == kCFCompareEqualTo);
 
 	CHECK(CMTagGetOSTypeValue(kCMTagMediaTypeVideo) == kCMMediaType_Video);
 	CHECK(CMTagHasCategory(kCMTagMediaTypeAudio, kCMTagCategory_MediaType));
@@ -110,9 +192,12 @@ static void testCollections(void)
 	CHECK(CMTagCollectionGetTagsWithCategory(a, kCMTagCategory_StereoView, buffer, 1, &copied) == noErr);
 	CHECK(copied == 1 && CMTagEqualToTag(buffer[0], left));
 
-	CHECK(CMTagCollectionCreate(NULL, &kCMTagInvalid, 1, &result) == kCMTagCollectionError_InvalidTag);
-	CHECK(result == NULL);
-	CHECK(CMTagCollectionCreate(NULL, NULL, 1, &result) == kCMTagCollectionError_ParamErr);
+	CHECK(CMTagCollectionCreate(NULL, &kCMTagInvalid, 1, &result) == noErr && CMTagCollectionGetCount(result) == 1);
+	CHECK(CMTagCollectionContainsTag(result, kCMTagInvalid));
+	CFRelease(result);
+	CHECK(CMTagCollectionCreate(NULL, NULL, 2, &result) == -15740 && result == NULL);
+	CHECK(CMTagCollectionCreate(NULL, given, -1, &result) == -15740);
+	CHECK(CMTagCollectionCreate(NULL, given, 1, NULL) == -15740);
 
 	const CMTag other[2] = { right, video };
 	CHECK(CMTagCollectionCreate(NULL, other, 2, &b) == noErr);
@@ -134,19 +219,20 @@ static void testCollections(void)
 	CHECK(CMTagCollectionGetCount(result) == 1 && CMTagCollectionContainsTag(result, video));
 	CFRelease(result);
 
-	// a capacity of 2; an addition that does not fit, or has an invalid tag, adds nothing
+	// the capacity is not a limit, and invalid tags are added like others
 	CMMutableTagCollectionRef m = NULL;
-	CHECK(CMTagCollectionCreateMutable(NULL, 2, &m) == noErr && CMTagCollectionIsEmpty(m));
+	CHECK(CMTagCollectionCreateMutable(NULL, -1, &m) == -15740);
+	CHECK(CMTagCollectionCreateMutable(NULL, 1, &m) == noErr && CMTagCollectionIsEmpty(m));
 	CHECK(CMTagCollectionAddTag(m, video) == noErr && CMTagCollectionAddTag(m, video) == noErr);
 	CHECK(CMTagCollectionGetCount(m) == 1);
-	CMTag two[2] = { left, right }, bad[2] = { left, kCMTagInvalid };
-	CHECK(CMTagCollectionAddTagsFromArray(m, two, 2) != noErr && CMTagCollectionGetCount(m) == 1);
-	CHECK(CMTagCollectionAddTagsFromArray(m, bad, 2) == kCMTagCollectionError_InvalidTag);
-	CHECK(CMTagCollectionGetCount(m) == 1);
-	CHECK(CMTagCollectionAddTag(m, left) == noErr && CMTagCollectionGetCount(m) == 2);
+	CMTag two[2] = { left, right };
+	CHECK(CMTagCollectionAddTagsFromArray(m, two, 2) == noErr && CMTagCollectionGetCount(m) == 3);
+	CHECK(CMTagCollectionAddTag(m, kCMTagInvalid) == noErr && CMTagCollectionGetCount(m) == 4);
+	CHECK(CMTagCollectionRemoveTag(m, kCMTagInvalid) == noErr && CMTagCollectionRemoveTag(m, right) == noErr);
+	CHECK(CMTagCollectionRemoveAllTagsOfCategory(m, kCMTagCategory_PackingType) == noErr);
 	// equal content is equal, whatever the order it was added in and whether it is mutable
 	CHECK(CFEqual(a, m) && CFHash(a) == CFHash(m));
-	CHECK(CMTagCollectionRemoveTag(m, right) == kCMTagCollectionError_TagNotFound);
+	CHECK(CMTagCollectionRemoveTag(m, right) == -15746);
 	CHECK(CMTagCollectionRemoveTag(m, video) == noErr && CMTagCollectionGetCount(m) == 1);
 	CHECK(CMTagCollectionContainsTag(m, left));
 	CHECK(CMTagCollectionAddTagsFromCollection(m, a) == noErr && CMTagCollectionGetCount(m) == 2);
@@ -156,7 +242,7 @@ static void testCollections(void)
 	CHECK(CMTagCollectionRemoveAllTagsOfCategory(m, kCMTagCategory_StereoView) == noErr);
 	CHECK(CMTagCollectionGetCount(m) == 1 && CMTagCollectionContainsTag(m, video));
 	CHECK(CMTagCollectionRemoveAllTags(m) == noErr && CMTagCollectionIsEmpty(m));
-	CHECK(CMTagCollectionAddTag((CMMutableTagCollectionRef)a, right) == kCMTagCollectionError_ParamErr);
+	CHECK(CMTagCollectionAddTag((CMMutableTagCollectionRef)a, right) == -15740);
 	CHECK(CMTagCollectionGetCount(NULL) == 0 && !CMTagCollectionContainsTag(NULL, video));
 	CFRelease(m);
 	CFRelease(a);
@@ -258,7 +344,7 @@ static void testHostileDictionaries(void)
 			CHECK(!CMTagIsValid(CMTagMakeFromDictionary(bad)));
 			CFRelease(bad);
 		}
-	// category and data type must fit 32 bits, and the data type must be a known one
+	// category and data type must fit 32 bits
 	for (int k = 0; k < 2; k++) {
 		CFMutableDictionaryRef bad = copyChanged(good, keys[k], large);
 		CHECK(!CMTagIsValid(CMTagMakeFromDictionary(bad)));
@@ -267,6 +353,12 @@ static void testHostileDictionaries(void)
 		CFRelease(bad);
 	}
 	CHECK(!CMTagIsValid(CMTagMakeFromDictionary((CFDictionaryRef)CFSTR("tag"))));
+	CFDictionaryRef empty = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CHECK(CMTagEqualToTag(CMTagMakeFromDictionary(empty), kCMTagInvalid));
+	CMTagCollectionRef none = NULL;
+	CHECK(CMTagCollectionCreateFromDictionary(empty, NULL, &none) == -15744 && none == NULL);
+	CFRelease(empty);
 
 	CMTagCollectionRef collection = NULL;
 	CFMutableArrayRef array = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
@@ -299,6 +391,86 @@ static void testHostileDictionaries(void)
 	CFRelease(good);
 }
 
+static void testMeasuredCollection(void)
+{
+	const CMTag one = CMTagMakeWithSInt64Value('abcd', 1), three = CMTagMakeWithSInt64Value('abcd', 3);
+	const CMTag given[6] = { kCMTagMediaTypeVideo, kCMTagStereoRightEye, kCMTagStereoLeftEye, kCMTagMediaTypeVideo,
+		three, one };
+	const CFStringRef text = CFSTR("CMTagCollection{\n"
+		"{category:'abcd' value:1 <int64>}\n"
+		"{category:'abcd' value:3 <int64>}\n"
+		"{category:'eyes' value:0x1 <flags>}\n"
+		"{category:'eyes' value:0x2 <flags>}\n"
+		"{category:'mdia' value:'vide' <OSType>}\n"
+		"}");
+	CMTagCollectionRef collection = NULL;
+	CHECK(CMTagCollectionCreate(NULL, given, 6, &collection) == noErr);
+	CHECK(textIs(CMTagCollectionCopyDescription(NULL, collection), text));
+	CHECK(textIs(CFCopyDescription(collection), text));
+	CMTag found[6];
+	CMItemCount count = -1;
+	CHECK(CMTagCollectionGetTags(collection, found, 2, &count) == -15748 && count == 2);
+	CHECK(CMTagCollectionGetTagsWithCategory(collection, 'abcd', found, 1, &count) == -15748 && count == 1);
+	CHECK(CMTagCollectionGetTagsWithCategory(collection, 'zzzz', found, 6, &count) == noErr && count == 0);
+	CFRelease(collection);
+}
+
+// The bytes CMTagCollectionCopyAsData gives for 'abcd' SInt64 3, 'abce' Float64 1.5 and the video media type.
+static const UInt8 threeTags[92] = {
+	0x00,0x00,0x00,0x5c,'t','g','c','o', 0x00,0x00,0x00,0x14,'t','g','i','n', 0,0,0,0,'t','a','g',' ','c','o','l','l',
+	0x00,0x00,0x00,0x40,'t','g','l','i', 0,0,0,0, 0,0,0,3,
+	'a','b','c','d', 0,0,0,2, 0,0,0,0,0,0,0,3,
+	'a','b','c','e', 0,0,0,3, 0x3f,0xf8,0,0,0,0,0,0,
+	'm','d','i','a', 0,0,0,5, 0,0,0,0,'v','i','d','e',
+};
+
+static const UInt8 noTags[44] = {
+	0x00,0x00,0x00,0x2c,'t','g','c','o', 0x00,0x00,0x00,0x14,'t','g','i','n', 0,0,0,0,'t','a','g',' ','c','o','l','l',
+	0x00,0x00,0x00,0x10,'t','g','l','i', 0,0,0,0, 0,0,0,0,
+};
+
+static OSStatus readData(const UInt8 *bytes, CFIndex length, CMTagCollectionRef *collection)
+{
+	CFDataRef data = CFDataCreate(NULL, bytes, length);
+	OSStatus status = CMTagCollectionCreateFromData(data, NULL, collection);
+	CFRelease(data);
+	return status;
+}
+
+static void testData(void)
+{
+	const CMTag tags[3] = { kCMTagMediaTypeVideo, CMTagMakeWithSInt64Value('abcd', 3),
+		CMTagMakeWithFloat64Value('abce', 1.5) };
+	const struct { const UInt8 *bytes; CFIndex length, count; } vectors[2] = { { threeTags, 92, 3 }, { noTags, 44, 0 } };
+	CMTagCollectionRef collection = NULL, back = NULL;
+	for (int i = 0; i < 2; i++) {
+		CHECK(CMTagCollectionCreate(NULL, tags, vectors[i].count, &collection) == noErr);
+		CFDataRef data = CMTagCollectionCopyAsData(collection, NULL);
+		CHECK(data != NULL && CFDataGetLength(data) == vectors[i].length);
+		CHECK(data != NULL && memcmp(CFDataGetBytePtr(data), vectors[i].bytes, vectors[i].length) == 0);
+		CHECK(readData(vectors[i].bytes, vectors[i].length, &back) == noErr && CFEqual(back, collection));
+		CFRelease(back);
+		CFRelease(data);
+		CFRelease(collection);
+	}
+
+	CHECK(readData((const UInt8 *)"0123456789abcdefghijklmnopqrstuv", 32, &back) == -12894 && back == NULL);
+	CHECK(readData(threeTags, 0, &back) == -15740);
+	for (CFIndex length = 1; length < 92; length++)
+		CHECK(readData(threeTags, length, &back) == -12894);
+	UInt8 bad[108] = { 0 };
+	memcpy(bad, threeTags, 92);
+	CHECK(readData(bad, 108, &back) == -12894);
+	// every byte of the sizes, names and count matters; the two zero words are read as versions
+	for (int i = 0; i < 44; i++) {
+		bad[i] ^= 0x80;
+		const Boolean version = (i >= 16 && i < 20) || (i >= 36 && i < 40);
+		CHECK(readData(bad, 92, &back) == (version ? kCMTagCollectionError_InvalidTagCollectionDataVersion : -12894));
+		CHECK(back == NULL);
+		bad[i] ^= 0x80;
+	}
+}
+
 static void testConversions(void)
 {
 	const CMTag tags[2] = { CMTagMakeWithFloat64Value(kCMTagCategory_ChannelID, 1.5), kCMTagStereoLeftEye };
@@ -320,16 +492,6 @@ static void testConversions(void)
 	CFDataRef data = CMTagCollectionCopyAsData(collection, NULL);
 	CHECK(data != NULL && CMTagCollectionCreateFromData(data, NULL, &back) == noErr && CFEqual(back, collection));
 	CFRelease(back);
-	CFDataRef cut = CFDataCreate(NULL, CFDataGetBytePtr(data), CFDataGetLength(data) - 1);
-	CHECK(CMTagCollectionCreateFromData(cut, NULL, &back) == kCMTagCollectionError_InvalidTagCollectionData);
-	CHECK(back == NULL);
-	CFRelease(cut);
-	// the version is the second 32-bit word of Darling's format
-	CFMutableDataRef newer = CFDataCreateMutableCopy(NULL, 0, data);
-	CFDataGetMutableBytePtr(newer)[4]++;
-	CHECK(CMTagCollectionCreateFromData(newer, NULL, &back) == kCMTagCollectionError_InvalidTagCollectionDataVersion);
-	CHECK(back == NULL);
-	CFRelease(newer);
 	CFRelease(data);
 	description = CMTagCollectionCopyDescription(NULL, collection);
 	CHECK(description != NULL);
@@ -360,8 +522,17 @@ static void testGroups(void)
 	CHECK(CMTaggedBufferGroupGetCMSampleBufferAtIndex(group, 0) == NULL);
 	CFIndex index = 99;
 	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(group, kCMTagStereoRightEye, &index) == pixels[1] && index == 1);
-	// two matches are ambiguous
-	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(group, kCMTagMediaTypeVideo, NULL) == NULL);
+	// two matches are ambiguous; without a single match the index is left alone
+	index = 99;
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(group, kCMTagMediaTypeVideo, &index) == NULL && index == 99);
+	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTag(group, kCMTagPackingTypeNone, &index) == NULL && index == 99);
+	CHECK(CMTaggedBufferGroupGetCMSampleBufferForTag(group, kCMTagStereoRightEye, &index) == NULL && index == 99);
+	CFStringRef description = CFCopyDescription(group), first = CFCopyDescription(tags[0]);
+	CHECK(CFStringHasPrefix(description, CFSTR("<CMTaggedBufferGroup 0x")));
+	CHECK(CFStringFind(description, CFSTR(">: TaggedBuffers ["), 0).location != kCFNotFound);
+	CHECK(CFStringFind(description, first, 0).location != kCFNotFound && CFStringHasSuffix(description, CFSTR("}]")));
+	CFRelease(description);
+	CFRelease(first);
 	CHECK(CMTagCollectionCreate(NULL, &leftTags[1], 1, &query) == noErr);
 	CHECK(CMTaggedBufferGroupGetNumberOfMatchesForTagCollection(group, query) == 1);
 	CHECK(CMTaggedBufferGroupGetCVPixelBufferForTagCollection(group, query, &index) == pixels[0] && index == 0);
@@ -375,9 +546,21 @@ static void testGroups(void)
 
 	CMTaggedBufferGroupFormatDescriptionRef format = NULL;
 	CHECK(CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(NULL, group, &format) == noErr);
-	CHECK(CMFormatDescriptionGetMediaType(format) == kCMMediaType_TaggedBufferGroup);
+	CHECK(CMFormatDescriptionGetMediaType(format) == 'tbgr' && CMFormatDescriptionGetMediaSubType(format) == 'tbgr');
+	CHECK(CMFormatDescriptionGetExtensions(format) == NULL);
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, group));
 	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, twice));
+	// other buffers of another size under the same tags match; the same buffers under other tags do not
+	CVPixelBufferRef wide = NULL;
+	CHECK(CVPixelBufferCreate(NULL, 32, 16, kCVPixelFormatType_32BGRA, NULL, &wide) == kCVReturnSuccess);
+	const void *resized[2] = { pixels[0], wide }, *swapped[2] = { tags[1], tags[0] };
+	CFArrayRef resizedBuffers = CFArrayCreate(NULL, resized, 2, &kCFTypeArrayCallBacks);
+	CFArrayRef swappedCollections = CFArrayCreate(NULL, swapped, 2, &kCFTypeArrayCallBacks);
+	CMTaggedBufferGroupRef other = NULL;
+	CHECK(CMTaggedBufferGroupCreate(NULL, collections, resizedBuffers, &other) == noErr);
+	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, other));
+	CHECK(CMTaggedBufferGroupCreate(NULL, swappedCollections, buffers, &other) == noErr);
+	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(format, other));
 
 	// a pixel buffer and a sample buffer under their own tags
 	CMVideoFormatDescriptionRef video = NULL;
@@ -400,21 +583,24 @@ static void testGroups(void)
 	CMTaggedBufferGroupFormatDescriptionRef mixedFormat = NULL;
 	CHECK(CMTaggedBufferGroupFormatDescriptionCreateForTaggedBufferGroup(NULL, mixed, &mixedFormat) == noErr);
 	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, mixed));
-	CHECK(!CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, group));
+	CHECK(CMTaggedBufferGroupFormatDescriptionMatchesTaggedBufferGroup(mixedFormat, group));
 
 	CFArrayRef one = CFArrayCreate(NULL, (const void **)tags, 1, &kCFTypeArrayCallBacks);
 	CMTaggedBufferGroupRef rejected = NULL;
-	CHECK(CMTaggedBufferGroupCreate(NULL, one, buffers, &rejected) == kCMTaggedBufferGroupError_ParamErr);
+	CHECK(CMTaggedBufferGroupCreate(NULL, one, buffers, &rejected) == -15780);
 	CHECK(CMTaggedBufferGroupCreate(NULL, collections, collections, &rejected) == kCMTaggedBufferGroupError_ParamErr);
 	CHECK(rejected == NULL && CMTaggedBufferGroupGetCount(NULL) == 0);
 }
 
 int main(void)
 {
+	testMeasuredTags();
 	testTags();
 	testCollections();
 	testOrderAndCallbacks();
 	testHostileDictionaries();
+	testMeasuredCollection();
+	testData();
 	testConversions();
 	testGroups();
 	if (failures == 0)
