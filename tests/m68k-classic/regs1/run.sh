@@ -4,7 +4,7 @@
 #
 # The register test: a pure 68k application (regs1) is launched by the classic launcher in the guest of an installed Darling that
 # has ppc in DARLING_EMU_GUESTS. It sets D1 and D2 to a long with a high half that is not zero, calls a Toolbox trap (SetRect) and writes the
-# two registers as the trap leaves them to a result record that this script checks. A display is needed (InitGraf sets up the screen).
+# two registers as the trap leaves them to a result record that this script checks (D1's high half clean, D2 kept). A display is needed (InitGraf sets up the screen).
 #
 #   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68000, 68010, 68020, 68030 (default), 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)

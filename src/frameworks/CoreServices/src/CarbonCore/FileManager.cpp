@@ -774,6 +774,7 @@ struct OpenFork
 	std::vector<uint8_t> data;
 	SInt64 position = 0; // current mark of an in-memory (resource) fork; a data fork uses the fd offset
 	bool dirty = false; // an in-memory fork that has been written to and not stored yet
+	bool resourceFile = false; // the access path of a file the Resource Manager has open, under its reference number (adoptResourceFile)
 };
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
@@ -885,10 +886,42 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 	return noErr;
 }
 
+// An open resource file is an open access path to its fork as well: the reference number the Resource Manager gives a file is the file
+// reference number of that path (Inside Macintosh: More Macintosh Toolbox, "Resource Manager", "Resource File Reference Numbers"), so a
+// program may read the fork with the File Manager through it (Read, SetFPos, GetEOF and GetFPos on CurApRefNum; Inside Macintosh: Files).
+// The Resource Manager reads its files whole, so the first such call makes the path here: the fork's bytes as the file has them now,
+// read-only, with a mark of its own, kept until the Resource Manager closes the file.
+static void adoptResourceFile(FSIORefNum refNum)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_openForksLock);
+		if (g_openForks.count(refNum))
+			return;
+	}
+	OpenFork fork;
+	int64_t forkLength;
+	if (!_ResourceFileForRefNum(refNum, &fork.path, &fork.resourceFork, &fork.permissions, &forkLength) ||
+		!_ResourceFileForkContents(refNum, &fork.data))
+		return;
+	fork.permissions = fsRdPerm;
+	fork.resourceFile = true;
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	g_openForks.emplace(refNum, std::move(fork));
+}
+
+void _FSResourceFileClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(refNum);
+	if (it != g_openForks.end() && it->second.resourceFile)
+		g_openForks.erase(it);
+}
+
 OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 {
 	if (!forkSize)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -938,7 +971,8 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
-		if (it != g_openForks.end())
+		// the path of an open resource file is closed with the file, below
+		if (it != g_openForks.end() && !it->second.resourceFile)
 		{
 			if (it->second.fd != -1)
 				::close(it->second.fd);
@@ -1110,6 +1144,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 {
 	if (!position)
 		return paramErr;
+	adoptResourceFile(forkRefNum);
 
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
@@ -1128,6 +1163,7 @@ OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 // Test: tests/src/file_manager_iterators.c (fork position tests)
 OSErr FSSetForkPosition(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset)
 {
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
@@ -1307,6 +1343,7 @@ OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffs
 	if (actualCount)
 		*actualCount = 0;
 
+	adoptResourceFile(forkRefNum);
 	std::lock_guard<std::mutex> lock(g_openForksLock);
 	auto it = g_openForks.find(forkRefNum);
 	if (it == g_openForks.end())
