@@ -62,6 +62,8 @@ struct classic_res {
 #define CLASSIC_DEFAULT_STACK (1024u * 1024)  /* GUESS C14 */
 /* The address space an application's zone has above its partition, for SetApplLimit (GUESS Z7) */
 #define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* The part of the stack that SetApplLimit cannot give to a zone under it: the stack of a Mac Plus (Toolbox Essentials p. 2-32) */
+#define CLASSIC_STACK_KEPT 0x2000u
 /* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
 #define CLASSIC_RAM_LIMIT (1ull << 31)
 

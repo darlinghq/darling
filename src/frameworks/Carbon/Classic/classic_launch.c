@@ -596,8 +596,15 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		int zoned;
 
 		/* the room under the stack, mapped with it (classic_world.c), else a region of its own */
-		if (l->img.heap.length >= want)
+		if (l->img.heap.length >= want) {
 			zone = l->img.heap;
+			/* The heap and the stack share the room between ApplZone and the globals, and SetApplLimit decides where one ends and the
+			   other begins (Inside Macintosh: Memory, "Organization of Memory" and SetApplLimit): a program that keeps a small stack
+			   puts ApplLimit a little under CurStackBase. The zone may therefore grow into the stack above it, all but its last
+			   CLASSIC_STACK_KEPT bytes; how far it does is the program's choice, as on the Mac. */
+			if (zone.address + zone.length == l->img.stack.address && l->img.stack.length > CLASSIC_STACK_KEPT)
+				zone.length += l->img.stack.length - CLASSIC_STACK_KEPT;
+		}
 		zoned = want <= UINT32_MAX && (l->img.heap.length >= want || !classic_map(&ch, limit, (uint32_t)want, &zone, &e))
 			&& !classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e);
 

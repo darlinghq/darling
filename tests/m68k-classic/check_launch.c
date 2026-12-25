@@ -330,6 +330,11 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
 		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("SetApplLimit can put ApplLimit a little under CurStackBase, giving the heap the stack's room above the headroom",
+		(classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x10000)), cc_MemError() == 0)
+		&& l.mem.zone->size == l.img.stack_base - 0x10000 - l.mem.zone->base);
+	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x1000)), cc_MemError() == -108));
+	classic_SetApplLimit((void *)(uintptr_t)l.img.appl_limit);
 	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
 		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
