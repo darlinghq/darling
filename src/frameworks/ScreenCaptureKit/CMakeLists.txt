@@ -41,7 +41,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         FLAGS -enable-library-evolution -module-link-name ScreenCaptureKit -import-underlying-module)
     target_sources(ScreenCaptureKit PRIVATE ${ScreenCaptureKit_OBJECT})
     set_property(TARGET ScreenCaptureKit APPEND_STRING PROPERTY LINK_FLAGS
-        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
     target_link_libraries(ScreenCaptureKit PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
     add_dependencies(ScreenCaptureKit swiftFoundation)
 endif()

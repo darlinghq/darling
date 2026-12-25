@@ -294,15 +294,24 @@ target_compile_options(CloudKit_obj PRIVATE -fobjc-arc)
 # the same name: the object is built under another name so that the two module files do not clash.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+    # CloudKit's headers import CoreLocation, so when its overlay is built the object autolinks libswiftCoreLocation:
+    # compiled after it, so that it always does, and linked after it.
+    set(cloudkit_swift_modules Foundation)
+    if (TARGET swiftCoreLocation)
+        list(APPEND cloudkit_swift_modules CoreLocation)
+    endif()
     add_darling_swift_object(CloudKitFrameworkAPI
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
-        MODULES Foundation
+        MODULES ${cloudkit_swift_modules}
         FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
     foreach (arch IN LISTS DARLING_ARCHS_64BIT)
         target_sources(CloudKit_${arch} PRIVATE ${CloudKitFrameworkAPI_OBJECT})
         set_property(TARGET CloudKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
-            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(CloudKit_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
+        if (TARGET swiftCoreLocation)
+            target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreLocation)
+        endif()
     endforeach()
 endif()
