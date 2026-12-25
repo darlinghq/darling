@@ -13,6 +13,7 @@ add_framework(UIKitCore
     VERSION A
     SOURCES
         src/UIGeometry.m
+        src/UIFontFeatureKeys.m
         src/UIGraphicsContext.m
         src/UIImage.m
         src/UIImageLoading.m

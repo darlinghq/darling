@@ -23,6 +23,7 @@ add_framework(ImageIO
 
     SOURCES
 	    src/CGImageDestination.m
+	    src/CGImageMetadata.c
 	    src/CGImageProperties.m
 	    src/CGImageSource.m
 	    src/ImageIOASTC.m

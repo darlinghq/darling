@@ -30,14 +30,14 @@ typedef NS_ENUM(NSInteger, PHPickerConfigurationAssetRepresentationMode) {
 	PHPickerConfigurationAssetRepresentationModeAutomatic = 0,
 	PHPickerConfigurationAssetRepresentationModeCurrent = 1,
 	PHPickerConfigurationAssetRepresentationModeCompatible = 2,
-};
+} NS_REFINED_FOR_SWIFT;
 
 typedef NS_ENUM(NSInteger, PHPickerConfigurationSelection) {
 	PHPickerConfigurationSelectionDefault = 0,
 	PHPickerConfigurationSelectionOrdered = 1,
 	PHPickerConfigurationSelectionContinuous = 2,
 	PHPickerConfigurationSelectionContinuousAndOrdered = 3,
-};
+} NS_REFINED_FOR_SWIFT;
 
 typedef NS_ENUM(NSInteger, PHPickerMode) {
 	PHPickerModeDefault = 0,
@@ -53,6 +53,7 @@ typedef NS_OPTIONS(NSUInteger, PHPickerCapabilities) {
 	PHPickerCapabilitiesSensitivityAnalysisIntervention = 1 << 4,
 };
 
+NS_REFINED_FOR_SWIFT
 @interface PHPickerFilter : NSObject <NSCopying>
 @property (class, readonly) PHPickerFilter *imagesFilter;
 @property (class, readonly) PHPickerFilter *videosFilter;
@@ -63,6 +64,7 @@ typedef NS_OPTIONS(NSUInteger, PHPickerCapabilities) {
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+NS_REFINED_FOR_SWIFT
 @interface PHPickerConfiguration : NSObject <NSCopying>
 @property (nonatomic) PHPickerConfigurationAssetRepresentationMode preferredAssetRepresentationMode;
 @property (nonatomic) PHPickerConfigurationSelection selection;
@@ -76,20 +78,22 @@ typedef NS_OPTIONS(NSUInteger, PHPickerCapabilities) {
 - (instancetype)init;
 @end
 
+NS_REFINED_FOR_SWIFT
 @interface PHPickerResult : NSObject
 @property (nonatomic, readonly) NSItemProvider *itemProvider;
 @property (nonatomic, readonly, nullable) NSString *assetIdentifier;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+NS_REFINED_FOR_SWIFT
 @protocol PHPickerViewControllerDelegate <NSObject>
 - (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results;
 @end
 
 @interface PHPickerViewController : UIViewController
-@property (nonatomic, copy, readonly) PHPickerConfiguration *configuration;
-@property (nonatomic, weak, nullable) id<PHPickerViewControllerDelegate> delegate;
-- (instancetype)initWithConfiguration:(PHPickerConfiguration *)configuration NS_DESIGNATED_INITIALIZER;
+@property (nonatomic, copy, readonly) PHPickerConfiguration *configuration NS_REFINED_FOR_SWIFT;
+@property (nonatomic, weak, nullable) id<PHPickerViewControllerDelegate> delegate NS_REFINED_FOR_SWIFT;
+- (instancetype)initWithConfiguration:(PHPickerConfiguration *)configuration NS_DESIGNATED_INITIALIZER NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 @end

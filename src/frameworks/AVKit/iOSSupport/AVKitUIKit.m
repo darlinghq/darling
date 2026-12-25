@@ -71,6 +71,50 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) UIView *contentOverlayView;
 @end
 
+// An interaction that reports the presses of hardware capture buttons. Darling has none, so the handler is never
+// called.
+@interface AVCaptureEventInteraction : NSObject <UIInteraction>
+- (instancetype)initWithEventHandler:(void (^)(id event))handler;
+- (instancetype)initWithPrimaryEventHandler:(void (^)(id event))primaryHandler
+                      secondaryEventHandler:(void (^)(id event))secondaryHandler;
+@property (nonatomic, weak, readonly, nullable) UIView *view;
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+@end
+
+@implementation AVCaptureEventInteraction {
+    __weak UIView *_view;
+}
+
+- (instancetype)initWithEventHandler:(void (^)(id))handler
+{
+    if ((self = [super init])) {
+        _enabled = YES;
+    }
+    return self;
+}
+
+- (instancetype)initWithPrimaryEventHandler:(void (^)(id))primaryHandler
+                      secondaryEventHandler:(void (^)(id))secondaryHandler
+{
+    return [self initWithEventHandler:primaryHandler];
+}
+
+- (nullable UIView *)view
+{
+    return _view;
+}
+
+- (void)willMoveToView:(nullable UIView *)view
+{
+}
+
+- (void)didMoveToView:(nullable UIView *)view
+{
+    _view = view;
+}
+
+@end
+
 NS_ASSUME_NONNULL_END
 
 @implementation AVPictureInPictureVideoCallViewController
