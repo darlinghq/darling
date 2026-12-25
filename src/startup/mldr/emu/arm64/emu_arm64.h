@@ -17,6 +17,9 @@ struct elf_calls;
 // The AArch64 Linux thread control block has two reserved pointer words.
 // libsystem_kernel publishes Darwin TSD in the following slot.
 #define EMU_ARM64_TSD_SLOT_OFFSET 16UL
+// The thread's CPU number, as the cpu_id_start and cpu_id fields of a Linux struct rseq (two 32-bit words), which the
+// guest reads like a native thread's rseq area (darling_rseq_cpu_offset in the apple vector).
+#define EMU_ARM64_RSEQ_CPU_OFFSET 24UL
 
 uintptr_t emu_arm64_setup_commpage(void);
 uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls);

@@ -24,7 +24,10 @@
 // - the vector has exactly the expected entries (5 fixed ones plus each present
 //   optional one), no duplicate, and a NULL right after the last; the stack is
 //   pre-filled with 0xAA so that a missing string NUL or vector NULL shows.
-// The apple vector only has these entries on arm64; elsewhere the test skips.
+// For an emulated arm64 process (an x86-64 host with the arm64 guest), it checks
+// that the vector names the TSD slot and the CPU number word of the thread
+// pointer page. The apple vector only has these entries on arm64; elsewhere the
+// test skips.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -68,7 +71,11 @@ struct elf_calls* emu_elfcalls_get_trampoline_table(const struct elf_calls* host
 uintptr_t emu_arm64_elfcalls(const struct elf_calls* host_calls)
 {
 	(void)host_calls;
+#if defined(__aarch64__)
 	abort(); // This fixture builds a native ARM64 stack.
+#else
+	return 0x5000; // the emulated process's table
+#endif
 }
 #endif
 
@@ -103,7 +110,8 @@ static bool vector_has_prefix(char** vector, size_t count, const char* prefix)
 
 // Builds the initial stack and reads the apple vector back the way dyld does:
 // the entries up to the first NULL after envp.
-static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** apple, size_t apple_max, bool* terminated)
+static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** apple, size_t apple_max, bool* terminated,
+	bool emulated)
 {
 	static char* argv[] = { "prog", NULL };
 	static char* envp[] = { "A=B", NULL };
@@ -127,6 +135,12 @@ static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** a
 	lr.envp = envp;
 	lr.kernfd = 3;
 	lr.ptrauth_disabled = ptrauth_disabled;
+#if DARLING_EMU_GUEST_ARM64
+	lr.emulated_arm64 = emulated;
+	lr.has_dylinker = emulated;
+#else
+	(void)emulated;
+#endif
 
 	setup_stack64("/bin/prog", &lr);
 
@@ -144,7 +158,22 @@ static size_t build_apple_vector(bool have_rseq, bool ptrauth_disabled, char** a
 
 int main(void)
 {
-#if !defined(__aarch64__)
+#if !defined(__aarch64__) && DARLING_EMU_GUEST_ARM64
+	// An emulated arm64 process: the TSD slot and the CPU number are in the thread pointer page the loader gives each
+	// thread, so both offsets are always there.
+	char* apple[16];
+	bool terminated;
+	size_t count = build_apple_vector(false, false, apple, 16, &terminated, true);
+	char expected[64];
+	check(count == 6 && terminated, "emulated arm64: 6 entries, NULL after the last");
+	snprintf(expected, sizeof(expected), "darling_tsd_slot_offset=%lx", EMU_ARM64_TSD_SLOT_OFFSET);
+	check(vector_has(apple, count, expected), "emulated arm64: TSD slot offset present");
+	snprintf(expected, sizeof(expected), "darling_rseq_cpu_offset=%lx", EMU_ARM64_RSEQ_CPU_OFFSET);
+	check(vector_has(apple, count, expected), "emulated arm64: CPU number offset present");
+	check(vector_has_prefix(apple, count, "elf_calls_size="), "emulated arm64: elf_calls_size present");
+	check(vector_has(apple, count, "elf_calls=5000"), "emulated arm64: the emulated elf_calls table");
+	return failures ? 1 : 0;
+#elif !defined(__aarch64__)
 	printf("SKIP: the apple vector entries are arm64 only\n");
 	return 77;
 #else
@@ -152,24 +181,24 @@ int main(void)
 	size_t count;
 	bool terminated;
 
-	count = build_apple_vector(true, true, apple, 16, &terminated);
+	count = build_apple_vector(true, true, apple, 16, &terminated, false);
 	check(count == 7 && terminated, "keys off, rseq present: 7 entries, NULL after the last");
 	check(vector_has(apple, count, "ptrauth_disabled=1"), "keys off, rseq present: ptrauth_disabled=1 present");
 	check(vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys off, rseq present: rseq offset present");
 	check(vector_has_prefix(apple, count, "executable_path="), "keys off, rseq present: executable_path present");
 
-	count = build_apple_vector(false, true, apple, 16, &terminated);
+	count = build_apple_vector(false, true, apple, 16, &terminated, false);
 	check(count == 6 && terminated, "keys off, no rseq: 6 entries, NULL after the last");
 	check(vector_has(apple, count, "ptrauth_disabled=1"), "keys off, no rseq: ptrauth_disabled=1 still present");
 	check(!vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys off, no rseq: no rseq offset");
 	check(vector_has_prefix(apple, count, "elf_calls_size="), "keys off, no rseq: fixed entries intact");
 
-	count = build_apple_vector(true, false, apple, 16, &terminated);
+	count = build_apple_vector(true, false, apple, 16, &terminated, false);
 	check(count == 6 && terminated, "keys on, rseq present: 6 entries, NULL after the last");
 	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "keys on, rseq present: no ptrauth_disabled");
 	check(vector_has_prefix(apple, count, "darling_rseq_cpu_offset="), "keys on, rseq present: rseq offset present");
 
-	count = build_apple_vector(false, false, apple, 16, &terminated);
+	count = build_apple_vector(false, false, apple, 16, &terminated, false);
 	check(count == 5 && terminated, "keys on, no rseq: 5 entries, NULL after the last");
 	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "keys on, no rseq: no ptrauth_disabled");
 

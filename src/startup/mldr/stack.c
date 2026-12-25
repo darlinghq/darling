@@ -108,11 +108,15 @@ uintptr_t __darling_arm64_tsd_slot_offset(void);
 bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 #else
 #if defined(MLDR_EMULATED_ARM64_APPLEP)
-#define MLDR_APPLEP_COUNT 6
+// An emulated thread's CPU number is in its thread pointer page
+// (EMU_ARM64_RSEQ_CPU_OFFSET), so the guest reads it without a system call.
+#define MLDR_RSEQ_CPU_KEY "darling_rseq_cpu_offset="
+#define MLDR_RSEQ_CPU_SIZE (sizeof(MLDR_RSEQ_CPU_KEY) + 2 * sizeof(unsigned long))
+#define MLDR_APPLEP_COUNT 7
 #else
 #define MLDR_APPLEP_COUNT 4
-#endif
 #define MLDR_RSEQ_CPU_SIZE 0
+#endif
 #define MLDR_PTRAUTH_SIZE 0
 #endif
 
@@ -171,6 +175,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #ifdef MLDR_EMULATED_ARM64_APPLEP
 	char* emulated_elfcalls_size_user = NULL;
 	char* emulated_tsd_slot_user = NULL;
+	char* emulated_rseq_cpu_user = NULL;
 #endif
 #ifdef MLDR_ARM64_APPLEP
 	char __user* tsd_slot_user;
@@ -308,6 +313,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 			sizeof(struct arm64_elf_calls));
 		emulated_tsd_slot_user = emulated_elfcalls_size_user - MLDR_TSD_SLOT_SIZE;
 		snprintf(emulated_tsd_slot_user, MLDR_TSD_SLOT_SIZE, MLDR_TSD_SLOT_KEY "%lx", EMU_ARM64_TSD_SLOT_OFFSET);
+		emulated_rseq_cpu_user = emulated_tsd_slot_user - MLDR_RSEQ_CPU_SIZE;
+		snprintf(emulated_rseq_cpu_user, MLDR_RSEQ_CPU_SIZE, MLDR_RSEQ_CPU_KEY "%lx", EMU_ARM64_RSEQ_CPU_OFFSET);
 	}
 #endif
 
@@ -350,6 +357,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	if (emulated_elfcalls_size_user) {
 		applep_contents[applep_index++] = emulated_elfcalls_size_user;
 		applep_contents[applep_index++] = emulated_tsd_slot_user;
+		applep_contents[applep_index++] = emulated_rseq_cpu_user;
 	}
 #endif
 	if (executable_hashes) {
