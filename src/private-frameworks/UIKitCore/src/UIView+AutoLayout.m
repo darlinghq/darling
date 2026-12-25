@@ -53,6 +53,8 @@ static BOOL solving;
 	_UISystemLayoutGuide *system[SystemGuideCount];
 	BOOL noTranslation, updated, preservesSuperviewMargins, marginsIgnoreSafeArea;
 	uint64_t intrinsicInvalidatedAt;
+	/* The width the second intrinsic size calculation was made for; 0 for none. */
+	CGFloat secondPassWidth;
 	UILayoutPriority hugging[2], compression[2];
 	UIEdgeInsets reportedSafeArea;
 }
@@ -92,6 +94,10 @@ static _UIViewLayoutState *layoutState(UIView *view)
 	}
 	return state;
 }
+
+/* Set while a second pass is prepared, so that the invalidations it causes do not
+ * ask for another one. */
+static BOOL preparingSecondPass;
 
 static UIView *rootOf(UIView *view)
 {
@@ -140,6 +146,9 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	if (!usesConstraints)
 		return;
 	layoutState(view)->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+	if (preparingSecondPass)
+		return;
+	layoutState(view)->secondPassWidth = 0;
 	[view setNeedsLayout];
 	[rootOf(view) setNeedsLayout];
 }
@@ -264,6 +273,38 @@ static void updateSystemGuides(UIView *view)
 
 #pragma mark - The layout pass
 
+/* Views whose intrinsic size depends on the width they are given, as wrapping
+ * labels do, ask for two passes: the first finds the width, then the size is
+ * asked again. The order of the calls was observed on macOS 26.7.3. */
+static void prepareFirstPass(UIView *view)
+{
+	if ([view _needsDoubleUpdateConstraintsPass]) {
+		_UIViewLayoutState *state = existingState(view);
+		if (state == nil || state->secondPassWidth <= 0)
+			[view _prepareForFirstIntrinsicContentSizeCalculation];
+	}
+	for (UIView *subview in [view subviews])
+		prepareFirstPass(subview);
+}
+
+static BOOL prepareSecondPass(UIView *view)
+{
+	BOOL changed = NO;
+	if ([view _needsDoubleUpdateConstraintsPass]) {
+		_UIViewLayoutState *state = layoutState(view);
+		CGRect bounds = [view bounds];
+		if (bounds.size.width > 0 && bounds.size.width != state->secondPassWidth) {
+			state->secondPassWidth = bounds.size.width;
+			[view _prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:bounds];
+			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
+			changed = YES;
+		}
+	}
+	for (UIView *subview in [view subviews])
+		changed |= prepareSecondPass(subview);
+	return changed;
+}
+
 void _UIViewApplyConstraintLayout(UIView *view)
 {
 	if (!usesConstraints || solving)
@@ -276,10 +317,17 @@ void _UIViewApplyConstraintLayout(UIView *view)
 		/* -updateConstraints of one view may invalidate another's. */
 		[root updateConstraintsIfNeeded];
 		updateSystemGuides(root);
+		preparingSecondPass = YES;
+		prepareFirstPass(root);
 		uint64_t generation = DarlingLayoutGeneration();
 		DarlingLayoutSubtree(root);
+		if (prepareSecondPass(root)) {
+			generation = DarlingLayoutGeneration();
+			DarlingLayoutSubtree(root);
+		}
 		DarlingLayoutSetLastGeneration(root, DarlingLayoutKindLayout, generation);
 	} @finally {
+		preparingSecondPass = NO;
 		solving = NO;
 	}
 }
@@ -561,6 +609,10 @@ void _UIViewApplyConstraintLayout(UIView *view)
 }
 
 #pragma mark - The engine's view of a view (CoreAutoLayout/DarlingLayoutItem.h)
+
+- (BOOL)_needsDoubleUpdateConstraintsPass { return NO; }
+- (void)_prepareForFirstIntrinsicContentSizeCalculation {}
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds {}
 
 - (BOOL)_layoutIsFlipped { return YES; }
 
