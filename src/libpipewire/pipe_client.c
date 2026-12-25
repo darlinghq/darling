@@ -97,6 +97,8 @@ struct darling_pw_stream
 	/* PipeWire ignores set_active() until the node has been created. Remember
 	 * the caller's choice so it can be reapplied when that happens. */
 	int want_active;
+	/* There was a process event or a change of the state (guarded by the loop lock). */
+	int woken;
 	size_t bytes_per_frame;
 
 	pthread_mutex_t format_mutex;
@@ -1196,6 +1198,8 @@ static void on_process(void* data)
 {
 	struct darling_pw_stream* stream = data;
 
+	stream->woken = 1;
+	pw_thread_loop_signal(stream->loop, false);
 	if (stream->events.process)
 		stream->events.process(stream->user_data);
 }
@@ -1208,6 +1212,7 @@ static void on_state_changed(void* data, enum pw_stream_state old_state,
 	(void) error;
 
 	stream->state = (int) state;
+	stream->woken = 1;
 	pw_thread_loop_signal(stream->loop, false);
 	/* The node now exists, so an activation requested while it was still
 	 * connecting can take effect. */
@@ -1431,6 +1436,27 @@ int darling_pw_stream_wait(struct darling_pw_stream* stream, int timeout_ms)
 			break;
 	}
 	result = stream->state == (int) PW_STREAM_STATE_STREAMING ? 0 : -ETIMEDOUT;
+	pw_thread_loop_unlock(stream->loop);
+	return result;
+}
+
+int darling_pw_stream_wait_event(struct darling_pw_stream* stream, int timeout_ms)
+{
+	struct timespec deadline;
+	int result;
+
+	if (!stream)
+		return -EINVAL;
+	pw_thread_loop_lock(stream->loop);
+	pw_thread_loop_get_time(stream->loop, &deadline,
+		(int64_t) (timeout_ms > 0 ? timeout_ms : 0) * 1000000);
+	while (!stream->woken)
+	{
+		if (pw_thread_loop_timed_wait_full(stream->loop, &deadline) != 0)
+			break;
+	}
+	result = stream->woken;
+	stream->woken = 0;
 	pw_thread_loop_unlock(stream->loop);
 	return result;
 }
