@@ -39,18 +39,27 @@ set_target_properties(swiftPhotosUI PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME "sw
 reexport(swiftPhotosUI PhotosUI ${CMAKE_CURRENT_BINARY_DIR}/PhotosUI)
 install(TARGETS swiftPhotosUI DESTINATION libexec/darling/System/iOSSupport/usr/lib/swift)
 
-# The Swift API of PhotosUI is in libswiftPhotosUI.
+# The Swift API of PhotosUI is part of the framework, as on macOS; libswiftPhotosUI re-exports it.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+    # PhotosUI's headers import Photos, so when its overlay is built the object autolinks libswiftPhotos: compiled
+    # after it, so that it always does, and linked after it.
+    set(photosui_swift_modules Foundation)
+    if (TARGET swiftPhotos)
+        list(APPEND photosui_swift_modules Photos)
+    endif()
     add_darling_swift_object(PhotosUI
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/PhotosUI.swift"
-        MODULES Foundation
+        MODULES ${photosui_swift_modules}
         MODULE_SUBDIR iOSSupport
         FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
             -import-underlying-module -enable-library-evolution -module-link-name swiftPhotosUI)
-    target_sources(swiftPhotosUI PRIVATE ${PhotosUI_OBJECT})
-    set_property(TARGET swiftPhotosUI APPEND_STRING PROPERTY LINK_FLAGS
-        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
-    target_link_libraries(swiftPhotosUI "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation PhotosUI objc)
-    add_dependencies(swiftPhotosUI swiftFoundation)
+    target_sources(PhotosUI PRIVATE ${PhotosUI_OBJECT})
+    set_property(TARGET PhotosUI APPEND_STRING PROPERTY LINK_FLAGS
+        " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+    target_link_libraries(PhotosUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
+    add_dependencies(PhotosUI swiftFoundation)
+    if (TARGET swiftPhotos)
+        target_link_libraries(PhotosUI PRIVATE swiftPhotos)
+    endif()
 endif()

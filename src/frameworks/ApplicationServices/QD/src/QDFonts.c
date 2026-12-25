@@ -368,6 +368,16 @@ Boolean RealFont(short fontNum, short size)
 	return _QDFamilyName(fontNum, name);
 }
 
+#ifndef __LP64__
+// The Font Manager's generation count, which changes when fonts or font families are added, removed or changed (Font
+// Manager Reference). The fonts of this process do not change while it runs, so it stays at 0, which is what a process
+// that changes no fonts gets on Mojave 10.14.4 i386 (observed).
+FMGeneration FMGetGeneration(void)
+{
+	return 0;
+}
+#endif
+
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName)
 {
 	if (!oName)

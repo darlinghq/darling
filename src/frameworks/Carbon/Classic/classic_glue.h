@@ -77,6 +77,9 @@ struct classic_glue_env {
 	/* Optional: whether the guest address is in memory of the 68k program that no native code can be in (the image's regions, a loaded code
 	   segment, the zone of a 24-bit program). Takes the engine lock, so any thread may ask; NULL where there is no engine. */
 	int (*is_68k_address)(void *ctx, uint32_t address);
+	/* Optional: what native code can call for proc when proc is a routine of a PowerPC fragment the 68k program loaded (its transition vector,
+	   or a routine descriptor with a PowerPC record), else NULL. Takes the engine lock, so any thread may ask. */
+	void *(*powerpc_callable)(void *ctx, uint32_t proc);
 	void *call_ctx;
 	/* Optional: around the call of a Toolbox function that a trap makes (classic_mirror_call), so that the thread that runs the 68k engine lets
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */

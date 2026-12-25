@@ -52,15 +52,15 @@ extension UIViewController.Transition {
     public static func zoom(
         options: UIViewController.Transition.ZoomOptions? = nil,
         sourceViewProvider: @escaping (_ context: UIViewController.Transition.ZoomSourceViewProviderContext) -> UIView?
-    ) -> UIViewController.Transition {
-        return UIViewController.Transition.__zoom(with: options, sourceViewProvider: sourceViewProvider)
+    ) -> Self {
+        return Self.__zoom(with: options, sourceViewProvider: sourceViewProvider)
     }
 
     public static func zoom(
         options: UIViewController.Transition.ZoomOptions? = nil,
         sourceBarButtonItemProvider: @escaping (_ context: UIViewController.Transition.ZoomSourceViewProviderContext) -> UIBarButtonItem?
-    ) -> UIViewController.Transition {
-        return UIViewController.Transition.__zoom(with: options, sourceBarButtonItemProvider: sourceBarButtonItemProvider)
+    ) -> Self {
+        return Self.__zoom(with: options, sourceBarButtonItemProvider: sourceBarButtonItemProvider)
     }
 
     public static var coverVertical: UIViewController.Transition { return __coverVertical() }
