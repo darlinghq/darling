@@ -635,6 +635,9 @@ __attribute__((visibility("hidden")))
 }
 
 /* A click at index: two in a row take the word, three the paragraph. */
+/* QUIRK: a double click selects the word, a triple click the paragraph, and a
+ * Shift-click extends the selection.  Not in the UIKit documentation.  Evidence:
+ * black-box observation on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_text.m */
 - (void)selectAtIndex:(NSUInteger)index clicks:(NSUInteger)clicks extend:(BOOL)extend
 {
 	index = MIN(index, [_text length]);

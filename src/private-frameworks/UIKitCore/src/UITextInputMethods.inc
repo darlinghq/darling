@@ -26,6 +26,8 @@
 /* Escape ends editing; the paging keys move a view's text, not its caret. */
 - (void)_performTextCommand:(NSString *)command
 {
+	/* QUIRK: Escape ends editing of a field.  Not documented.  Evidence:
+	 * black-box observation on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_text.m */
 	if ([command isEqualToString:@"cancelOperation:"]) {
 		[self resignFirstResponder];
 		return;

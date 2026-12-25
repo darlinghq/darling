@@ -378,7 +378,9 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_editing = YES;
 	if (_clearsOnBeginEditing || _secureTextEntry)
 		[self setText:@""];
-	/* Focus selects all of a field's text on the Mac; a click then places the caret. */
+	/* QUIRK: focus from the program selects all of a field's text.  Not
+	 * documented.  Evidence: black-box observation on macOS 26.7.3 (tier 2).
+	 * Test: tests/src/uikit_input_text.m */
 	[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
 	[self setNeedsDisplay];
 	[self setNeedsLayout];

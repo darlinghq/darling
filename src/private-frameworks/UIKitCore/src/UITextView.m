@@ -688,6 +688,9 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	[_editor drawWithCaret:_editing];
 }
 
+/* QUIRK: the paging keys scroll the view by 0.8 of its visible height and leave
+ * the caret.  Not documented.  Evidence: black-box observation on macOS 26.7.3
+ * (tier 2).  Test: tests/src/uikit_input_text.m */
 - (BOOL)_scrollTextByCommand:(NSString *)command
 {
 	CGPoint offset = [self contentOffset];

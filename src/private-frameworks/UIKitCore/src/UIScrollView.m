@@ -567,6 +567,9 @@ static const CGFloat refreshHeight = 44;
 		return;
 	}
 	if (event.phase == UIMHScrollPhaseNone) {
+		/* QUIRK: a wheel notch sends the delegate a drag.  Not documented.  Evidence:
+		 * black-box observation on macOS 26.7.3 (tier 2).
+		 * Test: tests/src/uikit_input_scroll.m */
 		/* A wheel notch moves the content at once, as a drag that begins and
 		 * ends around the move, without deceleration (observed on macOS 26.7.3). */
 		[self _beginDrag];
