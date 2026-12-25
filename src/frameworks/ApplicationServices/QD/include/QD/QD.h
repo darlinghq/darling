@@ -326,6 +326,8 @@ PixMapHandle GetPortPixMap(CGrafPtr port);
 #ifndef __LP64__
 /* A colour graphics port of the size of the main screen, which DisposePort disposes of */
 CGrafPtr CreateNewPort(void);
+/* A colour graphics port covering the display identified by inCGDisplayID, which DisposePort disposes of */
+CGrafPtr CreateNewPortForCGDisplayID(UInt32 inCGDisplayID);
 void DisposePort(CGrafPtr port);
 /* A GrafPort or CGrafPort that the program has the storage of (the record of Imaging With QuickDraw): Open makes the port in it and
    makes it current, Init gives it the defaults again, Close takes the port down and leaves the storage the program's */
