@@ -423,7 +423,7 @@ target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_link_libraries(classic_cfm68k_load PUBLIC classic_image classic_glue ${CLASSIC_CFM_LIB})
 add_dependencies(classic_cfm68k_load classic_gen_tables)
 
-add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_mouse.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_launch PUBLIC classic_mem classic_cfm68k_load ${CLASSIC_CFM_LIB})
@@ -480,6 +480,14 @@ target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
 target_link_libraries(test_classic_screen PRIVATE classic_image)
 add_test(NAME classic_screen COMMAND test_classic_screen)
+
+# The low-memory globals of the mouse (classic_mouse.h)
+add_executable(test_classic_mouse ${CLASSIC_TESTS}/check_mouse.c classic_mouse.c)
+target_compile_options(test_classic_mouse PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_mouse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+add_dependencies(test_classic_mouse classic_gen_tables)
+target_link_libraries(test_classic_mouse PRIVATE classic_image)
+add_test(NAME classic_mouse COMMAND test_classic_mouse)
 
 # What the classic screen does when the window system asks to close it (HIToolbox ClassicClose.h)
 add_executable(test_classic_close ${CLASSIC_TESTS}/check_close.c)

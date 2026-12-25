@@ -14,6 +14,7 @@
 #include "classic_cfm68k_load.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
+#include "classic_mouse.h"
 #include "classic_screen.h"
 #ifdef CLASSIC_RUN_LOOP
 #include "classic_run.h"
@@ -720,6 +721,13 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_procs_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_files_publish_top_map(l->mem.zone, &l->env, cur_ref);
+	if (classic_mouse_bind(l->img.lowmem.host, &e) != CLASSIC_OK) {
+		classic_launch_free(l);
+		res_guard_restore(&guard, 1);
+		return fail(&io, e.message);
+	}
+	if (host->observe_mouse != NULL)
+		host->observe_mouse(host->ctx, classic_mouse_observe);
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
 	classic_sound_bind(&l->env);
@@ -827,6 +835,13 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 	/* WindowList in low memory follows the Window Manager's list of windows, which a program reads without a call */
 	if (host->observe_windows != NULL)
 		host->observe_windows(host->ctx, window_list_changed);
+	/* and the mouse's globals follow the mouse, which moves where a program puts it by them */
+	if (classic_mouse_bind(block, &e) != CLASSIC_OK) {
+		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
+		return 0;
+	}
+	if (host->observe_mouse != NULL)
+		host->observe_mouse(host->ctx, classic_mouse_observe);
 	return 1;
 }
 
