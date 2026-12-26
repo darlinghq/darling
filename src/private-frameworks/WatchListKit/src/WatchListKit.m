@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <WatchListKit/WatchListKit.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "WatchListKit.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+WATCHLISTKIT_EXPORT NSString * const TVASTVAppGroupSharedContainer = @"group.tvappservices.container";
+
+static inline void WatchListKitForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define WATCHLISTKIT_FWD_CLASS(Cls) \
+	WATCHLISTKIT_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { WatchListKitForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { WatchListKitForwardInvocation(self, inv); } \
+	@end
+
+WATCHLISTKIT_FWD_CLASS(WLKAMSMediaProxy)
+WATCHLISTKIT_FWD_CLASS(WLKAccountMonitor)
+WATCHLISTKIT_FWD_CLASS(WLKAdamIDToCanonicalIDResponse)
+WATCHLISTKIT_FWD_CLASS(WLKAppInstaller)
+WATCHLISTKIT_FWD_CLASS(WLKAppLibrary)
+WATCHLISTKIT_FWD_CLASS(WLKAppProxy)
+WATCHLISTKIT_FWD_CLASS(WLKAppSettings)
+WATCHLISTKIT_FWD_CLASS(WLKAppSettingsFacade)
+WATCHLISTKIT_FWD_CLASS(WLKArtworkVariant)
+WATCHLISTKIT_FWD_CLASS(WLKArtworkVariantListing)
+WATCHLISTKIT_FWD_CLASS(WLKBackgroundUpdateController)
+WATCHLISTKIT_FWD_CLASS(WLKBadgingUtilities)
+WATCHLISTKIT_FWD_CLASS(WLKBasicContentMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKBasicContentRequestResponse)
+WATCHLISTKIT_FWD_CLASS(WLKBrowseItem)
+WATCHLISTKIT_FWD_CLASS(WLKCache)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalContainerResponse)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalPlayablesResponse)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalPlayablesSiriResponse)
+WATCHLISTKIT_FWD_CLASS(WLKChannel)
+WATCHLISTKIT_FWD_CLASS(WLKChannelDetails)
+WATCHLISTKIT_FWD_CLASS(WLKChannelManager)
+WATCHLISTKIT_FWD_CLASS(WLKChannelResponse)
+WATCHLISTKIT_FWD_CLASS(WLKChannelUtilities)
+WATCHLISTKIT_FWD_CLASS(WLKChannelsResponse)
+WATCHLISTKIT_FWD_CLASS(WLKComingSoonInfo)
+WATCHLISTKIT_FWD_CLASS(WLKConfigurationManager)
+WATCHLISTKIT_FWD_CLASS(WLKConfigurationRequest)
+WATCHLISTKIT_FWD_CLASS(WLKConsentServiceReporter)
+WATCHLISTKIT_FWD_CLASS(WLKContentPlayResponse)
+WATCHLISTKIT_FWD_CLASS(WLKContentRating)
+WATCHLISTKIT_FWD_CLASS(WLKContinuationMetadataBase)
+WATCHLISTKIT_FWD_CLASS(WLKContinueWatchingCollection)
+WATCHLISTKIT_FWD_CLASS(WLKContinueWatchingResponse)
+WATCHLISTKIT_FWD_CLASS(WLKDebouncingQueue)
+WATCHLISTKIT_FWD_CLASS(WLKDecoratedPlaybackSummary)
+WATCHLISTKIT_FWD_CLASS(WLKDictionaryResponseProcessor)
+WATCHLISTKIT_FWD_CLASS(WLKEvent)
+WATCHLISTKIT_FWD_CLASS(WLKExternalMediaContentManager)
+WATCHLISTKIT_FWD_CLASS(WLKFavorite)
+WATCHLISTKIT_FWD_CLASS(WLKFeature)
+WATCHLISTKIT_FWD_CLASS(WLKFeatureEnablement)
+WATCHLISTKIT_FWD_CLASS(WLKFederatedAnalyticsReporter)
+WATCHLISTKIT_FWD_CLASS(WLKFederatedPunchout)
+WATCHLISTKIT_FWD_CLASS(WLKGenre)
+WATCHLISTKIT_FWD_CLASS(WLKLaunchConfiguration)
+WATCHLISTKIT_FWD_CLASS(WLKLocale)
+WATCHLISTKIT_FWD_CLASS(WLKLocationManager)
+WATCHLISTKIT_FWD_CLASS(WLKLookupBasedInstallable)
+WATCHLISTKIT_FWD_CLASS(WLKMescal)
+WATCHLISTKIT_FWD_CLASS(WLKMovieClip)
+WATCHLISTKIT_FWD_CLASS(WLKMovieClipAsset)
+WATCHLISTKIT_FWD_CLASS(WLKMovieClipPreviewArtwork)
+WATCHLISTKIT_FWD_CLASS(WLKNetworkRequestReauthCoordinator)
+WATCHLISTKIT_FWD_CLASS(WLKNetworkRequestUtilities)
+WATCHLISTKIT_FWD_CLASS(WLKNotificationCenter)
+WATCHLISTKIT_FWD_CLASS(WLKOfferListing)
+WATCHLISTKIT_FWD_CLASS(WLKOfferManager)
+WATCHLISTKIT_FWD_CLASS(WLKOnboarding)
+WATCHLISTKIT_FWD_CLASS(WLKPlayActivityMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKPlayEvent)
+WATCHLISTKIT_FWD_CLASS(WLKPlayable)
+WATCHLISTKIT_FWD_CLASS(WLKPlayableUtilities)
+WATCHLISTKIT_FWD_CLASS(WLKPlaybackReporter)
+WATCHLISTKIT_FWD_CLASS(WLKPlaybackSummary)
+WATCHLISTKIT_FWD_CLASS(WLKPostPlayAutoPlayCache)
+WATCHLISTKIT_FWD_CLASS(WLKPostPlayAutoPlayManager)
+WATCHLISTKIT_FWD_CLASS(WLKPostPlayAutoPlaySettings)
+WATCHLISTKIT_FWD_CLASS(WLKRequest)
+WATCHLISTKIT_FWD_CLASS(WLKAddToUpNextRequest)
+WATCHLISTKIT_FWD_CLASS(WLKAsyncOperation)
+WATCHLISTKIT_FWD_CLASS(WLKBasicEpisodeMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKBasicMovieMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKBasicSeasonMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKBasicShowMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKBasicSportingEventMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalContainerRequest)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalPlayablesRequest)
+WATCHLISTKIT_FWD_CLASS(WLKContentPlayRequest)
+WATCHLISTKIT_FWD_CLASS(WLKContinuationMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKContinueWatchingRequest)
+WATCHLISTKIT_FWD_CLASS(WLKDeltaContinuationMetadata)
+WATCHLISTKIT_FWD_CLASS(WLKFavoritesRequest)
+WATCHLISTKIT_FWD_CLASS(WLKPlayHistoryRemoveRequest)
+WATCHLISTKIT_FWD_CLASS(WLKNetworkRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKUTSNetworkRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKAdamIDToCanonicalIDRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKBasicContentRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalPlayablesRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalPlayablesSiriRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKChannelLookupOperation)
+WATCHLISTKIT_FWD_CLASS(WLKChannelsRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKContentPlayRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKContinueWatchingRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKFavoritesModificationRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKFavoritesRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKMarkAsWatchedRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKPlayActivityDecorateEBSOperation)
+WATCHLISTKIT_FWD_CLASS(WLKPlayActivityDecorateLiveOperation)
+WATCHLISTKIT_FWD_CLASS(WLKPlayActivityDecorateVODOperation)
+WATCHLISTKIT_FWD_CLASS(WLKPlayHistoryRemoveRequestOperation)
+WATCHLISTKIT_FWD_CLASS(WLKCanonicalContainerRequestOperation)
+
+#undef WATCHLISTKIT_FWD_CLASS
