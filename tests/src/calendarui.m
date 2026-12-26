@@ -34,13 +34,15 @@ static const char *const kTail = "/CalendarUI.framework/Versions/A/CalendarUI";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_CALGroupPboardType", "_CALLocationPboardType", "_CALResourcePboardType", "_CalAccountsNS_CertificatePanel", "_CalLaunchSuggestedEventURLString",
-	"_CalLinkColorAttributeName", "_CalUILocationErrorDomain", "_CalUIRecentlyUsedTimeZonesKey", "_EKUIAttendeePasteboardType",
-	"_EKUIGadgetContainerBetweenSpacing", "_EKUIGadgetContainerBetweenSpacingExpanded", "_EKUIGadgetContainerBottomSpacing",
-	"_EKUIGadgetContainerBottomSpacingExpanded", "_EKUIGadgetContainerBottomSpacingLast", "_EKUIGadgetContainerConditionKey",
-	"_EKUIGadgetContainerSpacingKey", "_EKUIGadgetContainerTopSpacing", "_EKUIGadgetContainerTopSpacingExpanded", "_OBJC_CLASS_$_AllDayContentView",
-	"_OBJC_CLASS_$_CALSoundFile", "_OBJC_CLASS_$_CALSoundFileManager", "_OBJC_CLASS_$_CachedMenuElement", "_OBJC_CLASS_$_CalMenuItem",
-	"_OBJC_CLASS_$_CalUIAXMiniMonthProxy", "_OBJC_CLASS_$_CalUIAXScrollView", "_OBJC_CLASS_$_CalUIAXTextField",
+	"_CALGroupPboardType", "_CALLocationPboardType", "_CALPixelAlignedPoint", "_CALPixelAlignedRect", "_CALPixelAlignedSize", "_CALResourcePboardType",
+	"_CalAccountsNS_CertificatePanel", "_CalLaunchSuggestedEventURLString", "_CalLinkColorAttributeName", "_CalOffsetToCenterNumberWithFont",
+	"_CalRoundToScreenScale", "_CalTextDirectionIsLeftToRight", "_CalUILocationErrorDomain", "_CalUIRecentlyUsedTimeZonesKey", "_CalendarUIBundle",
+	"_CustomMenuItemTag", "_DIFFERENCE_DIAMETER", "_DOT_DIAMETER", "_EKUIAttendeePasteboardType", "_EKUIGadgetContainerBetweenSpacing",
+	"_EKUIGadgetContainerBetweenSpacingExpanded", "_EKUIGadgetContainerBottomSpacing", "_EKUIGadgetContainerBottomSpacingExpanded",
+	"_EKUIGadgetContainerBottomSpacingLast", "_EKUIGadgetContainerConditionKey", "_EKUIGadgetContainerSpacingKey", "_EKUIGadgetContainerTopSpacing",
+	"_EKUIGadgetContainerTopSpacingExpanded", "_FloatingMenuItemTag", "_MaxRecentlyUsedTimeZones", "_MinNumOfNewTimeOptions", "_NoneMenuItemTag",
+	"_OBJC_CLASS_$_AllDayContentView", "_OBJC_CLASS_$_CALSoundFile", "_OBJC_CLASS_$_CALSoundFileManager", "_OBJC_CLASS_$_CachedMenuElement",
+	"_OBJC_CLASS_$_CalMenuItem", "_OBJC_CLASS_$_CalUIAXMiniMonthProxy", "_OBJC_CLASS_$_CalUIAXScrollView", "_OBJC_CLASS_$_CalUIAXTextField",
 	"_OBJC_CLASS_$_CalUIAccordionViewController", "_OBJC_CLASS_$_CalUIAlarmUtilities", "_OBJC_CLASS_$_CalUIAutoCompleteField",
 	"_OBJC_CLASS_$_CalUIAutoCompleteFieldController", "_OBJC_CLASS_$_CalUIAutoLayout", "_OBJC_CLASS_$_CalUIBackgroundColorView",
 	"_OBJC_CLASS_$_CalUIBackgroundImageView", "_OBJC_CLASS_$_CalUIBackgroundSegmentView", "_OBJC_CLASS_$_CalUIBoxOccurrenceContentView",
@@ -214,20 +216,29 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_MapDragRadiusView", "_OBJC_METACLASS_$_NSMinimumSizeButtonCell", "_OBJC_METACLASS_$_NowLabel",
 	"_OBJC_METACLASS_$_ReminderContentView", "_OBJC_METACLASS_$_ReminderStackContentView",
 	"_OBJC_METACLASS_$_SwappableViewControllerImplementationFactory", "_OBJC_METACLASS_$_TimedContentView", "_OBJC_METACLASS_$_TrailingIconsAndTextView",
-	"_RecurrenceOrdinalDayPickerValueStrings", "_RecurrenceOrdinalValueStrings", "_aifCALSoundFileExtension", "_aiffCALSoundFileExtension", "_dayStrings",
-	"_frequencyStrings", "_monthlyRuleTypeStrings", "_searchingContacts", "_searchingCurrentLocation", "_searchingMK", "_searchingMeCard",
-	"_searchingRecents", "_searchingVirtualConference", "_touchBarIdentifierCandidate", "_touchBarIdentifierCustomAlert", "_touchBarIdentifierDatePicker",
-	"_touchBarIdentifierDatePickerAccessoryAllDay", "_touchBarIdentifierDatePickerAccessoryDateScrubber", "_touchBarIdentifierDateScrubber",
-	"_touchBarIdentifierDateScrubberTodayButton", "_touchBarIdentifierDoneButton", "_touchBarIdentifierEventViewCalendarPicker",
-	"_touchBarIdentifierEventViewCalendarPickerPopover", "_touchBarIdentifierEventViewEscButton", "_touchBarIdentifierEventViewEscSecondaryButton",
-	"_touchBarIdentifierEventViewInspectorFields", "_touchBarIdentifierEventViewInspectorInviteesPopover",
-	"_touchBarIdentifierEventViewInspectorLocationPopover", "_touchBarIdentifierEventViewInspectorTimePopover",
-	"_touchBarIdentifierEventViewInspectorToggle", "_touchBarIdentifierEventViewInvitation", "_touchBarIdentifierEventViewInvitationDelete",
-	"_touchBarIdentifierEventViewInvitationReportJunk", "_touchBarIdentifierEventViewInvitationResponse", "_touchBarIdentifierPopoverCloseButton",
-	"_touchBarIdentifierReminderDatePicker", "_touchBarIdentifierReminderDatePickerDayScrubber", "_touchBarIdentifierReminderDatePickerTimeWheel",
-	"_touchBarIdentifierReminderShareExtension", "_touchBarIdentifierReminderViewAddButton", "_touchBarIdentifierReminderViewCompleteToggle",
-	"_touchBarIdentifierReminderViewInspectorFields", "_touchBarIdentifierReminderViewInspectorLocationPopover",
-	"_touchBarIdentifierReminderViewInspectorTimePopover", "_touchBarIdentifierReminderViewInspectorToggle", "_touchBarIdentifierRemoveButton",
+	"_PADDING_BOTTOM", "_PADDING_LEFT", "_PADDING_RIGHT", "_PADDING_TOP", "_RecurrenceOrdinalDayPickerValueStrings", "_RecurrenceOrdinalValueStrings",
+	"_SCROLLVIEW_INSET_BOTTOM", "_SCROLLVIEW_INSET_HORIZONTAL", "_SCROLLVIEW_INSET_TOP", "_SCROLLVIEW_SPACING", "_SELECTION_DIAMETER",
+	"_SELECTION_SPACING", "_UTCMenuItemTag", "__sharedCustomRecurrenceWindowController", "__sharedInstance", "_aifCALSoundFileExtension",
+	"_aiffCALSoundFileExtension", "_dayStrings", "_defaultAllowsMultipleMonthlyDayButtonsValue", "_defaultAllowsMultipleYearlyMonthButtonsValue",
+	"_defaultAllowsYearlyIntervalChange", "_defaultFrequencyValue", "_defaultIntervalValue", "_defaultMonthlyOrdinalDayValue",
+	"_defaultMonthlyOrdinalPickerValue", "_defaultMonthlyRuleType", "_defaultWeekDayEnabledState", "_defaultYearlyByDaySwitch",
+	"_defaultYearlyOrdinalDayValue", "_defaultYearlyOrdinalPickerValue", "_directoryPathForCALSoundType", "_frequencyStrings", "_monthlyRuleTypeStrings",
+	"_numberOfVisibleCandidates", "_searchingContacts", "_searchingCurrentLocation", "_searchingMK", "_searchingMeCard", "_searchingRecents",
+	"_searchingVirtualConference", "_touchBarButtonGroupSpacingSmall", "_touchBarButtonHeight", "_touchBarButtonWidthEscape", "_touchBarButtonWidthLarge",
+	"_touchBarButtonWidthMedium", "_touchBarButtonWidthSmall", "_touchBarIdentifierCandidate", "_touchBarIdentifierCustomAlert",
+	"_touchBarIdentifierDatePicker", "_touchBarIdentifierDatePickerAccessoryAllDay", "_touchBarIdentifierDatePickerAccessoryDateScrubber",
+	"_touchBarIdentifierDateScrubber", "_touchBarIdentifierDateScrubberTodayButton", "_touchBarIdentifierDoneButton",
+	"_touchBarIdentifierEventViewCalendarPicker", "_touchBarIdentifierEventViewCalendarPickerPopover", "_touchBarIdentifierEventViewEscButton",
+	"_touchBarIdentifierEventViewEscSecondaryButton", "_touchBarIdentifierEventViewInspectorFields",
+	"_touchBarIdentifierEventViewInspectorInviteesPopover", "_touchBarIdentifierEventViewInspectorLocationPopover",
+	"_touchBarIdentifierEventViewInspectorTimePopover", "_touchBarIdentifierEventViewInspectorToggle", "_touchBarIdentifierEventViewInvitation",
+	"_touchBarIdentifierEventViewInvitationDelete", "_touchBarIdentifierEventViewInvitationReportJunk", "_touchBarIdentifierEventViewInvitationResponse",
+	"_touchBarIdentifierPopoverCloseButton", "_touchBarIdentifierReminderDatePicker", "_touchBarIdentifierReminderDatePickerDayScrubber",
+	"_touchBarIdentifierReminderDatePickerTimeWheel", "_touchBarIdentifierReminderShareExtension", "_touchBarIdentifierReminderViewAddButton",
+	"_touchBarIdentifierReminderViewCompleteToggle", "_touchBarIdentifierReminderViewInspectorFields",
+	"_touchBarIdentifierReminderViewInspectorLocationPopover", "_touchBarIdentifierReminderViewInspectorTimePopover",
+	"_touchBarIdentifierReminderViewInspectorToggle", "_touchBarIdentifierRemoveButton", "_touchBarStackViewSpacingQuickType",
+	"_touchBarStackViewSpacingSmall", "_touchBarStackViewWidthIcon", "_touchBarStackViewWidthQuickType", "_touchBarStackViewWidthStandard",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -277,9 +288,15 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"touchBarIdentifierRemoveButton", "com.apple.calendar.removeButton"},
 };
 
+static const char *const kFunctions[] = {
+	"CALPixelAlignedPoint", "CALPixelAlignedRect", "CALPixelAlignedSize", "CalOffsetToCenterNumberWithFont", "CalRoundToScreenScale",
+	"CalTextDirectionIsLeftToRight", "CalendarUIBundle", "directoryPathForCALSoundType",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 269,
 };
 
@@ -818,6 +835,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		f += check_string_arrays();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {

@@ -75,6 +75,64 @@ CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorTimePo
 CALENDARUI_EXPORT NSString * const touchBarIdentifierReminderViewInspectorToggle = @"com.apple.reminders.reminderView.inspectorToggle";
 CALENDARUI_EXPORT NSString * const touchBarIdentifierRemoveButton = @"com.apple.calendar.removeButton";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define CALENDARUI_STUB_FN(fn) CALENDARUI_EXPORT void *fn(void) { return NULL; }
+CALENDARUI_STUB_FN(CALPixelAlignedPoint)
+CALENDARUI_STUB_FN(CALPixelAlignedRect)
+CALENDARUI_STUB_FN(CALPixelAlignedSize)
+CALENDARUI_STUB_FN(CalOffsetToCenterNumberWithFont)
+CALENDARUI_STUB_FN(CalRoundToScreenScale)
+CALENDARUI_STUB_FN(CalTextDirectionIsLeftToRight)
+CALENDARUI_STUB_FN(CalendarUIBundle)
+CALENDARUI_STUB_FN(directoryPathForCALSoundType)
+#undef CALENDARUI_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CALENDARUI_EXPORT const void *CustomMenuItemTag = NULL;
+CALENDARUI_EXPORT const void *DIFFERENCE_DIAMETER = NULL;
+CALENDARUI_EXPORT const void *DOT_DIAMETER = NULL;
+CALENDARUI_EXPORT const void *FloatingMenuItemTag = NULL;
+CALENDARUI_EXPORT const void *MaxRecentlyUsedTimeZones = NULL;
+CALENDARUI_EXPORT const void *MinNumOfNewTimeOptions = NULL;
+CALENDARUI_EXPORT const void *NoneMenuItemTag = NULL;
+CALENDARUI_EXPORT const void *PADDING_BOTTOM = NULL;
+CALENDARUI_EXPORT const void *PADDING_LEFT = NULL;
+CALENDARUI_EXPORT const void *PADDING_RIGHT = NULL;
+CALENDARUI_EXPORT const void *PADDING_TOP = NULL;
+CALENDARUI_EXPORT const void *SCROLLVIEW_INSET_BOTTOM = NULL;
+CALENDARUI_EXPORT const void *SCROLLVIEW_INSET_HORIZONTAL = NULL;
+CALENDARUI_EXPORT const void *SCROLLVIEW_INSET_TOP = NULL;
+CALENDARUI_EXPORT const void *SCROLLVIEW_SPACING = NULL;
+CALENDARUI_EXPORT const void *SELECTION_DIAMETER = NULL;
+CALENDARUI_EXPORT const void *SELECTION_SPACING = NULL;
+CALENDARUI_EXPORT const void *UTCMenuItemTag = NULL;
+CALENDARUI_EXPORT const void *_sharedCustomRecurrenceWindowController = NULL;
+CALENDARUI_EXPORT const void *_sharedInstance = NULL;
+CALENDARUI_EXPORT const void *defaultAllowsMultipleMonthlyDayButtonsValue = NULL;
+CALENDARUI_EXPORT const void *defaultAllowsMultipleYearlyMonthButtonsValue = NULL;
+CALENDARUI_EXPORT const void *defaultAllowsYearlyIntervalChange = NULL;
+CALENDARUI_EXPORT const void *defaultFrequencyValue = NULL;
+CALENDARUI_EXPORT const void *defaultIntervalValue = NULL;
+CALENDARUI_EXPORT const void *defaultMonthlyOrdinalDayValue = NULL;
+CALENDARUI_EXPORT const void *defaultMonthlyOrdinalPickerValue = NULL;
+CALENDARUI_EXPORT const void *defaultMonthlyRuleType = NULL;
+CALENDARUI_EXPORT const void *defaultWeekDayEnabledState = NULL;
+CALENDARUI_EXPORT const void *defaultYearlyByDaySwitch = NULL;
+CALENDARUI_EXPORT const void *defaultYearlyOrdinalDayValue = NULL;
+CALENDARUI_EXPORT const void *defaultYearlyOrdinalPickerValue = NULL;
+CALENDARUI_EXPORT const void *numberOfVisibleCandidates = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonGroupSpacingSmall = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonHeight = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonWidthEscape = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonWidthLarge = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonWidthMedium = NULL;
+CALENDARUI_EXPORT const void *touchBarButtonWidthSmall = NULL;
+CALENDARUI_EXPORT const void *touchBarStackViewSpacingQuickType = NULL;
+CALENDARUI_EXPORT const void *touchBarStackViewSpacingSmall = NULL;
+CALENDARUI_EXPORT const void *touchBarStackViewWidthIcon = NULL;
+CALENDARUI_EXPORT const void *touchBarStackViewWidthQuickType = NULL;
+CALENDARUI_EXPORT const void *touchBarStackViewWidthStandard = NULL;
+
 static inline void CalendarUIForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

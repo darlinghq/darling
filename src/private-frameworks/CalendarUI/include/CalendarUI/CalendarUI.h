@@ -79,6 +79,62 @@ CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspecto
 CALENDARUI_EXPORT extern NSString * const touchBarIdentifierReminderViewInspectorToggle;
 CALENDARUI_EXPORT extern NSString * const touchBarIdentifierRemoveButton;
 
+/* GUESS: signatures unknown. */
+CALENDARUI_EXPORT void *CALPixelAlignedPoint(void);
+CALENDARUI_EXPORT void *CALPixelAlignedRect(void);
+CALENDARUI_EXPORT void *CALPixelAlignedSize(void);
+CALENDARUI_EXPORT void *CalOffsetToCenterNumberWithFont(void);
+CALENDARUI_EXPORT void *CalRoundToScreenScale(void);
+CALENDARUI_EXPORT void *CalTextDirectionIsLeftToRight(void);
+CALENDARUI_EXPORT void *CalendarUIBundle(void);
+CALENDARUI_EXPORT void *directoryPathForCALSoundType(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+CALENDARUI_EXPORT extern const void *CustomMenuItemTag;
+CALENDARUI_EXPORT extern const void *DIFFERENCE_DIAMETER;
+CALENDARUI_EXPORT extern const void *DOT_DIAMETER;
+CALENDARUI_EXPORT extern const void *FloatingMenuItemTag;
+CALENDARUI_EXPORT extern const void *MaxRecentlyUsedTimeZones;
+CALENDARUI_EXPORT extern const void *MinNumOfNewTimeOptions;
+CALENDARUI_EXPORT extern const void *NoneMenuItemTag;
+CALENDARUI_EXPORT extern const void *PADDING_BOTTOM;
+CALENDARUI_EXPORT extern const void *PADDING_LEFT;
+CALENDARUI_EXPORT extern const void *PADDING_RIGHT;
+CALENDARUI_EXPORT extern const void *PADDING_TOP;
+CALENDARUI_EXPORT extern const void *SCROLLVIEW_INSET_BOTTOM;
+CALENDARUI_EXPORT extern const void *SCROLLVIEW_INSET_HORIZONTAL;
+CALENDARUI_EXPORT extern const void *SCROLLVIEW_INSET_TOP;
+CALENDARUI_EXPORT extern const void *SCROLLVIEW_SPACING;
+CALENDARUI_EXPORT extern const void *SELECTION_DIAMETER;
+CALENDARUI_EXPORT extern const void *SELECTION_SPACING;
+CALENDARUI_EXPORT extern const void *UTCMenuItemTag;
+CALENDARUI_EXPORT extern const void *_sharedCustomRecurrenceWindowController;
+CALENDARUI_EXPORT extern const void *_sharedInstance;
+CALENDARUI_EXPORT extern const void *defaultAllowsMultipleMonthlyDayButtonsValue;
+CALENDARUI_EXPORT extern const void *defaultAllowsMultipleYearlyMonthButtonsValue;
+CALENDARUI_EXPORT extern const void *defaultAllowsYearlyIntervalChange;
+CALENDARUI_EXPORT extern const void *defaultFrequencyValue;
+CALENDARUI_EXPORT extern const void *defaultIntervalValue;
+CALENDARUI_EXPORT extern const void *defaultMonthlyOrdinalDayValue;
+CALENDARUI_EXPORT extern const void *defaultMonthlyOrdinalPickerValue;
+CALENDARUI_EXPORT extern const void *defaultMonthlyRuleType;
+CALENDARUI_EXPORT extern const void *defaultWeekDayEnabledState;
+CALENDARUI_EXPORT extern const void *defaultYearlyByDaySwitch;
+CALENDARUI_EXPORT extern const void *defaultYearlyOrdinalDayValue;
+CALENDARUI_EXPORT extern const void *defaultYearlyOrdinalPickerValue;
+CALENDARUI_EXPORT extern const void *numberOfVisibleCandidates;
+CALENDARUI_EXPORT extern const void *touchBarButtonGroupSpacingSmall;
+CALENDARUI_EXPORT extern const void *touchBarButtonHeight;
+CALENDARUI_EXPORT extern const void *touchBarButtonWidthEscape;
+CALENDARUI_EXPORT extern const void *touchBarButtonWidthLarge;
+CALENDARUI_EXPORT extern const void *touchBarButtonWidthMedium;
+CALENDARUI_EXPORT extern const void *touchBarButtonWidthSmall;
+CALENDARUI_EXPORT extern const void *touchBarStackViewSpacingQuickType;
+CALENDARUI_EXPORT extern const void *touchBarStackViewSpacingSmall;
+CALENDARUI_EXPORT extern const void *touchBarStackViewWidthIcon;
+CALENDARUI_EXPORT extern const void *touchBarStackViewWidthQuickType;
+CALENDARUI_EXPORT extern const void *touchBarStackViewWidthStandard;
+
 /* Not in AppKit's public headers. */
 @interface NSTokenAttachmentCell : NSTextAttachmentCell @end
 CALENDARUI_EXPORT @interface CALSoundFile : NSObject @end
