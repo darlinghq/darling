@@ -28,12 +28,12 @@ static int g_count;
 static int g_failures;
 static dispatch_queue_t g_queue;
 
-static void check(bool ok, const char* what, int line)
+static void expect(bool ok, const char* what, int line)
 {
 	printf("%s %s (line %d)\n", ok ? "ok" : "FAIL", what, line);
 	g_failures += !ok;
 }
-#define CHECK(cond, what) check((cond), (what), __LINE__)
+#define CHECK(cond, what) expect((cond), (what), __LINE__)
 
 static void callback(ConstFSEventStreamRef stream, void* info, size_t count, void* paths,
 	const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[])
@@ -259,6 +259,8 @@ int main(void)
 	CHECK(seen("w/y/out") && !seen("w/e1/sub") && !seen("w/e1/sub/h"), "moved in: the old path only");
 	forget();
 	rename("w/e1", "w/renamed");
+	// A moved directory is watched under its new name once the move is read; let that happen first.
+	settle();
 	touch("w/renamed/sub/i");
 	settle();
 	CHECK(seen("w/e1") && seen("w/renamed") && seen("w/renamed/sub/i"), "the excluded directory renamed");
