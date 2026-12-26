@@ -244,11 +244,11 @@ COREDUET_EXPORT void *validatePastDetection(void);
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 COREDUET_EXPORT extern const void *DaysPerBatch;
 COREDUET_EXPORT extern const void *MaxBatches;
-COREDUET_EXPORT extern const void *_CDInteractionStoreInteractionDeletedXPCEventStreamName;
-COREDUET_EXPORT extern const void *_CDInteractionStoreInteractionRecordedXPCEventStreamName;
+COREDUET_EXPORT extern const char *const _CDInteractionStoreInteractionDeletedXPCEventStreamName;
+COREDUET_EXPORT extern const char *const _CDInteractionStoreInteractionRecordedXPCEventStreamName;
 COREDUET_EXPORT extern const void *_CDInteractionUserConnectionOptions;
-COREDUET_EXPORT extern const void *_CDPeriodicSchedulerDefaultQueueName;
-COREDUET_EXPORT extern const void *_CDReceiverXPCEventStreamName;
+COREDUET_EXPORT extern const char *const _CDPeriodicSchedulerDefaultQueueName;
+COREDUET_EXPORT extern const char *const _CDReceiverXPCEventStreamName;
 COREDUET_EXPORT extern const void *_DKAlarmStateCategoryValue;
 COREDUET_EXPORT extern const void *_DKAudioRouteCategoryValue;
 COREDUET_EXPORT extern const void *_DKEventQueryAllDevices;
@@ -295,7 +295,7 @@ COREDUET_EXPORT extern const void *kCDTemporaryError;
 COREDUET_EXPORT extern const void *kCDUnknownClientError;
 COREDUET_EXPORT extern const void *kCDUnknownProxyError;
 COREDUET_EXPORT extern const void *kCDXPCSendError;
-COREDUET_EXPORT extern const void *kComplicationPushLimitsResetNotification;
+COREDUET_EXPORT extern const char *const kComplicationPushLimitsResetNotification;
 COREDUET_EXPORT extern const void *kQueryTimeout;
 COREDUET_EXPORT extern const void *recordInteractionsAsync;
 

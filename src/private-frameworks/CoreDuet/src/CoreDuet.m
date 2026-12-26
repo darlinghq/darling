@@ -242,11 +242,11 @@ COREDUET_STUB_FN(validatePastDetection)
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 COREDUET_EXPORT const void *DaysPerBatch = NULL;
 COREDUET_EXPORT const void *MaxBatches = NULL;
-COREDUET_EXPORT const void *_CDInteractionStoreInteractionDeletedXPCEventStreamName = NULL;
-COREDUET_EXPORT const void *_CDInteractionStoreInteractionRecordedXPCEventStreamName = NULL;
+COREDUET_EXPORT const char *const _CDInteractionStoreInteractionDeletedXPCEventStreamName = "com.apple.coreduetinteraction.interaction-deleted";
+COREDUET_EXPORT const char *const _CDInteractionStoreInteractionRecordedXPCEventStreamName = "com.apple.coreduetinteraction.interaction-recorded";
 COREDUET_EXPORT const void *_CDInteractionUserConnectionOptions = NULL;
-COREDUET_EXPORT const void *_CDPeriodicSchedulerDefaultQueueName = NULL;
-COREDUET_EXPORT const void *_CDReceiverXPCEventStreamName = NULL;
+COREDUET_EXPORT const char *const _CDPeriodicSchedulerDefaultQueueName = "com.apple.coreduet.job.defaultQueue";
+COREDUET_EXPORT const char *const _CDReceiverXPCEventStreamName = "com.apple.coreduet.xpc.receiver";
 COREDUET_EXPORT const void *_DKAlarmStateCategoryValue = NULL;
 COREDUET_EXPORT const void *_DKAudioRouteCategoryValue = NULL;
 COREDUET_EXPORT const void *_DKEventQueryAllDevices = NULL;
@@ -293,7 +293,7 @@ COREDUET_EXPORT const void *kCDTemporaryError = NULL;
 COREDUET_EXPORT const void *kCDUnknownClientError = NULL;
 COREDUET_EXPORT const void *kCDUnknownProxyError = NULL;
 COREDUET_EXPORT const void *kCDXPCSendError = NULL;
-COREDUET_EXPORT const void *kComplicationPushLimitsResetNotification = NULL;
+COREDUET_EXPORT const char *const kComplicationPushLimitsResetNotification = "com.apple.coreduet.complications.pushLimits";
 COREDUET_EXPORT const void *kQueryTimeout = NULL;
 COREDUET_EXPORT const void *recordInteractionsAsync = NULL;
 

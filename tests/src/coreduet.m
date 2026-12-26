@@ -813,6 +813,21 @@ static id new_managed_object(Class cls)
 	return [[cls alloc] initWithEntity:entity insertIntoManagedObjectContext:nil];
 }
 
+static int check_c_strings(void)
+{
+	const struct { const char *name, *val, *want; } s[] = {
+		{"_CDInteractionStoreInteractionDeletedXPCEventStreamName", _CDInteractionStoreInteractionDeletedXPCEventStreamName, "com.apple.coreduetinteraction.interaction-deleted"},
+		{"_CDInteractionStoreInteractionRecordedXPCEventStreamName", _CDInteractionStoreInteractionRecordedXPCEventStreamName, "com.apple.coreduetinteraction.interaction-recorded"},
+		{"_CDPeriodicSchedulerDefaultQueueName", _CDPeriodicSchedulerDefaultQueueName, "com.apple.coreduet.job.defaultQueue"},
+		{"_CDReceiverXPCEventStreamName", _CDReceiverXPCEventStreamName, "com.apple.coreduet.xpc.receiver"},
+		{"kComplicationPushLimitsResetNotification", kComplicationPushLimitsResetNotification, "com.apple.coreduet.complications.pushLimits"},
+	};
+	int f = 0;
+	for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); ++i)
+		if (!s[i].val || strcmp(s[i].val, s[i].want) != 0) { fprintf(stderr, "FAIL C string %s\n", s[i].name); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -865,6 +880,7 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		f += check_c_strings();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
