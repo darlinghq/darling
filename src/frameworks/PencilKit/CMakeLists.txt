@@ -13,7 +13,7 @@ generate_sdk_framework(PencilKit
 	HEADER "include/PencilKit"
 )
 
-# macOS has no 32-bit PencilKit.
+# macOS has no 32-bit PencilKit, and the Swift object below has the 64-bit slices only.
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
 set(PencilKit_SOURCES
@@ -49,3 +49,17 @@ set(arc_sources ${PencilKit_SOURCES})
 list(FILTER arc_sources INCLUDE REGEX "\\.m$")
 set_source_files_properties(${arc_sources} PROPERTIES COMPILE_FLAGS "-fobjc-arc -Wno-unguarded-availability-new")
 target_include_directories(PencilKit PRIVATE include)
+
+# The Swift value types are part of the framework itself (as in CloudKit).
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppKit)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	add_darling_swift_object(PencilKit
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/PencilKit.swift" "${CMAKE_CURRENT_SOURCE_DIR}/src/PKStrokePath.swift"
+		MODULES Foundation CoreGraphics AppKit
+		FLAGS -enable-library-evolution -import-underlying-module
+			-Xcc -fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap)
+	target_sources(PencilKit PRIVATE ${PencilKit_OBJECT})
+	set_property(TARGET PencilKit APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	target_link_libraries(PencilKit PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftAppKit)
+endif()

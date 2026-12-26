@@ -15,6 +15,7 @@
 | A stroke path is a uniform cubic B-spline | Public documentation | The same |
 | Names of the ink type constants | 5 | Imports of the Freeform executable |
 | Name of `PKImageRenderer` | 5 | Imports of the Freeform executable |
+| Names of the Swift symbols | 5 | Imports of the Freeform executable |
 | Raw values and widths of the ink types, `com.apple.drawing` | 4 | A program that uses the public API on macOS 26.7.3 (Intel) |
 | Limits of stroke points, steps along a path | 4 | The same program |
 | Bounds of strokes, ranges of masked strokes | 4 | The same program |
