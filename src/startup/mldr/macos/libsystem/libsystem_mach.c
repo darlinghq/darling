@@ -500,6 +500,7 @@ kern_return_t thread_get_state(mach_port_t thread, int flavor, mach_u32 *state, 
 	if (kr) return kr;
 	if (m.body[2]) return (kern_return_t)m.body[2];
 	mach_u32 n = m.body[3];
+	if (n > *count) return KR_FAILURE; // the kernel never sends more than was asked; a longer reply is not copied
 	for (mach_u32 i = 0; i < n; i++) state[i] = m.body[4 + i];
 	*count = n;
 	return 0;

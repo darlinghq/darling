@@ -37,6 +37,9 @@ extern void _simple_asl_log(int, const char *, const char *);
 extern int os_feature_enabled_simple(const char *, const char *, int);
 extern int os_variant_has_internal_diagnostics(const char *);
 extern int pipe(int[2]);
+#ifdef NOTOP
+extern void libsystem_test_no_stack_top(int); /* in a LS_TEST_HOOKS build only: the sh builds this guest against its stub */
+#endif
 extern int vm_remap(u32, u64 *, u64, u64, int, u32, u64, int, int *, int *, int);
 extern long read(int, void *, unsigned long);
 extern void _exit(int);
@@ -57,20 +60,20 @@ static int in(void *pc, void *fn) { return (char *)pc > (char *)fn && (char *)pc
 typedef unsigned long long u64_;
 static int bt_with_fp(u64_ *fp, void **out, int size) { return ha_probe_backtrace_fp(fp, out, size); }
 
-static void fake_frame_cases(void)
+static void fake_frame_cases(const char *pfx)
 {
 	u64_ top = (u64_)pthread_get_stackaddr_np(pthread_self());
 	struct { u64_ lo[2]; u64_ hi[2]; u64_ pad[2]; } fr __attribute__((aligned(16)));
 	void *out[16];
 	fr.lo[1] = 0x22; fr.hi[0] = 0; fr.hi[1] = 0x33; fr.pad[0] = 0x77; fr.pad[1] = 0;
 	fr.lo[0] = (top + (1ull << 20)) & ~15ull;
-	printf("pub.bt_fake_1mb_above_top=%d\n", bt_with_fp(fr.lo, out, 16));
+	printf("%s.bt_fake_1mb_above_top=%d\n", pfx, bt_with_fp(fr.lo, out, 16));
 	fr.lo[0] = (top + (12ull << 20)) & ~15ull;
-	printf("pub.bt_fake_12mb_above_top=%d\n", bt_with_fp(fr.lo, out, 16));
+	printf("%s.bt_fake_12mb_above_top=%d\n", pfx, bt_with_fp(fr.lo, out, 16));
 	fr.lo[0] = (u64_)fr.hi + 1; /* ascending, in the stack, but odd: the host takes 4- and 8-aligned records, we take only 16 */
-	printf("pub.bt_fake_misaligned=%d\n", bt_with_fp(fr.lo, out, 16));
+	printf("%s.bt_fake_misaligned=%d\n", pfx, bt_with_fp(fr.lo, out, 16));
 	fr.hi[0] = (u64_)fr.lo; fr.lo[0] = (u64_)fr.hi; /* a cycle: the second record points back down */
-	printf("pub.bt_fake_descending=%d\n", bt_with_fp(fr.hi, out, 16));
+	printf("%s.bt_fake_descending=%d\n", pfx, bt_with_fp(fr.hi, out, 16));
 }
 
 static void pub_cases(void)
@@ -311,6 +314,16 @@ static void atexit_note(void) { printf("atexit ran\n"); fflush(stdout); }
 int main(int argc, char **argv)
 {
 #ifndef HOST
+#ifdef NOTOP
+	if (argc > 1 && !strcmp(argv[1], "notop")) { /* a thread with no known stack top: one frame, never a guessed window */
+		libsystem_test_no_stack_top(1);
+		fake_frame_cases("notop");
+		void *one[4];
+		printf("notop.bt_plain=%d,%d\n", backtrace(one, 4), backtrace(one, 0));
+		fflush(stdout);
+		_exit(0);
+	}
+#endif
 	if (argc > 1 && !strcmp(argv[1], "abort_long")) { char big[401]; memset(big, 'x', 400); big[400] = 0; abort_with_reason(5, 0x1234, big, 0); printf("survived\n"); fflush(stdout); _exit(0); }
 	if (argc > 1 && !strcmp(argv[1], "abort_reason")) { abort_with_reason(5, 0x1234, "boom", 0); printf("survived\n"); fflush(stdout); _exit(0); }
 	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
@@ -318,7 +331,7 @@ int main(int argc, char **argv)
 	if (argc > 1 && !strcmp(argv[1], "exit7")) { atexit(atexit_note); _Exit(7); }
 #endif
 	pub_cases();
-	fake_frame_cases();
+	fake_frame_cases("pub");
 	timer_cases();
 	pset_cases();
 	thread_cases();

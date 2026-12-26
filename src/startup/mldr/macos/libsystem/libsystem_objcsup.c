@@ -16,18 +16,20 @@ extern void *malloc(size_t);
 extern size_t strlen(const char *);
 extern char *strrchr(const char *, int);
 
-extern void *libsystem_thread_host_self(void);
-extern void *libsystem_thread_stackaddr(void *);
+extern void *libsystem_thread_self_stack_top(void) __attribute__((visibility("hidden")));
 
 // Frame-pointer walk: each frame is {previous fp, return address}. It stays between the current frame and the thread's stack top and
 // stops at a null, misaligned or non-ascending fp, so a frame chain that ends in garbage cannot read past the stack; the first
-// entry is the caller of backtrace. A thread without a registered stack gets a 16 MiB window instead.
+// entry is the caller of backtrace. A thread whose stack top is unknown gets that first entry only: no window is guessed.
 int backtrace(void **buf, int size)
 {
 	u64 *fp = __builtin_frame_address(0);
-	u64 top = (u64)libsystem_thread_stackaddr(libsystem_thread_host_self());
-	if (!top) top = (u64)fp + (1ul << 24);
+	u64 top = (u64)libsystem_thread_self_stack_top();
 	int n = 0;
+	if (!top) {
+		if (size > 0 && fp[1]) buf[n++] = (void *)fp[1];
+		return n;
+	}
 	while (n < size && fp && !((u64)fp & 15) && (u64)fp + 16 <= top) {
 		u64 *next = (u64 *)fp[0];
 		if (!fp[1]) break;

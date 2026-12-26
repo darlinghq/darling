@@ -5,3 +5,4 @@ _libsystem_thread_live
 _libsystem_heap_bumped
 _libsystem_dl_test_pause
 _libsystem_dl_test_wait_ms
+_libsystem_test_no_stack_top

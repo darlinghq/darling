@@ -159,6 +159,16 @@ __attribute__((visibility("hidden"))) int libsystem_thread_id(void)
 	return t ? (int)(t - table) + 1 : 0x3fffffff;
 }
 
+// The calling thread's own stack top, 0 for a thread the table does not know. test_no_top forces that case; only a LS_TEST_HOOKS build
+// exports the switch.
+static int test_no_top;
+void libsystem_test_no_stack_top(int on) { test_no_top = on; }
+__attribute__((visibility("hidden"))) void *libsystem_thread_self_stack_top(void)
+{
+	struct thr *t = test_no_top ? 0 : self_thr();
+	return t ? t->stack_top : 0;
+}
+
 // How many dlopen calls the calling thread is inside (an initialiser may dlopen or dlclose again).
 __attribute__((visibility("hidden"))) int libsystem_dl_depth_add(int d)
 {

@@ -103,6 +103,23 @@ guest_run "$MD/libSystem.B.dylib" 10 abort_reason
 { [ "$rc" != 0 ] && ! grep -q survived "$TM/guest.out" && grep -q 'boom' "$TM/guest.err"; } || { echo "FAIL: abort_with_reason rc=$rc"; head -c 300 "$TM/guest.err"; exit 4; }
 echo "  ok: aborted with its message (rc=$rc)"
 
+echo "== no stack top: backtrace returns its first frame and reads nothing else"
+# a LS_TEST_HOOKS build exports the switch that makes the calling thread's stack top unknown (the launcher-without-thread-service case)
+mkdir -p "$TM/hooks"
+LS_TEST_HOOKS=1 "$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$TM/hooks" > "$TM/hooks.build" 2>&1 || { echo "FAIL: hooks build"; tail -5 "$TM/hooks.build"; exit 2; }
+clang "${GUEST_ARCH[@]}" -O1 -fno-inline -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -DNOTOP \
+	-Wl,-no_fixup_chains -L"$TM/hooks" -lSystem -I"$LIBSYS_DIR/libc/include" -I"$MLDR" "$HERE/libsystem_objcsup.c" -o "$R/app/objcsup_notop"
+codesign -s - -f "$R/app/objcsup_notop" 2> /dev/null
+# notop_ok DYLIB: the four planted chains and a plain call all stop at one frame, and nothing faults
+notop_ok() {
+	rc=0
+	cp "$1" "$R/usr/lib/libSystem.B.dylib" || return 1
+	perl -e 'alarm shift; exec @ARGV' -- 10 "$TM/launch" --root "$R" "$TM/dyld" "$R/app/objcsup_notop" notop > "$TM/notop.out" 2> "$TM/notop.err" || rc=$?
+	[ "$rc" = 0 ] && [ "$(grep -c '^notop\.bt_fake_.*=1$' "$TM/notop.out")" = 4 ] && grep -qx 'notop.bt_plain=1,0' "$TM/notop.out"
+}
+notop_ok "$TM/hooks/libSystem.B.dylib" || { echo "FAIL: notop rc=$rc"; cat "$TM/notop.out"; head -c 300 "$TM/notop.err"; exit 4; }
+echo "  ok: n=1 for 1 MiB, 12 MiB, odd and descending chains and a plain call"
+
 echo "== a 400-character reason is cut, not overrun, and keeps its newline"
 guest_run "$MD/libSystem.B.dylib" 10 abort_long
 len="$(wc -c < "$TM/guest.err" | tr -d ' ')"
@@ -137,6 +154,14 @@ probe bt_ignores_size libsystem_objcsup.c 's/while (n < size \&\& fp/while (fp/'
 probe symbols_unknown_blank libsystem_objcsup.c 's/"%-4d%-35s 0x%016lx", i, "???"/"%-4d%-35s 0x%016lx", i, "?"/'
 probe asl_silent libsystem_objcsup.c 's/write(2, msg, strlen(msg));//'
 probe feature_true libsystem_objcsup.c 's/(void)default_value; return 0; }/(void)default_value; return 1; }/'
+# a guessed window instead of one frame must fault or differ: mutated copy built with the hooks
+src="$OUT/libsystem/msrc_osu_guess"; rm -rf "$src"; cp -R "$LIBSYS_DIR" "$src"
+sed -i '' 's/if (!top) {/if (!top \&\& (top = (u64)fp + (1ul << 24)) == 0) {/' "$src/libsystem_objcsup.c"
+cmp -s "$LIBSYS_DIR/libsystem_objcsup.c" "$src/libsystem_objcsup.c" && { echo "FAIL: probe bt_guess_window changed nothing"; exit 6; }
+mkdir -p "$OUT/libsystem/mm_osu_guess"
+LS_TEST_HOOKS=1 "$src/build.sh" "$src" "$OUT/libsystem/mm_osu_guess" > "$OUT/libsystem/mm_osu_guess.build" 2>&1 || { echo "FAIL: probe bt_guess_window did not build"; exit 6; }
+! notop_ok "$OUT/libsystem/mm_osu_guess/libSystem.B.dylib" || { echo "FAIL: mutation bt_guess_window not caught"; exit 6; }
+echo "  ok: bt_guess_window caught (rc=$rc)"
 mach_mutate osu_reason_no_newline libsystem_objcsup.c 's/b\[n++\] = .\\n.;//'
 guest_run "$MUT" 10 abort_long
 [ -n "$(tail -c 1 "$TM/guest.err" | tr -d '\n')" ] || { echo "FAIL: mutation reason_no_newline not caught"; exit 6; }
