@@ -850,6 +850,7 @@ int main(int argc, char ** argv)
 			if (waited != LAUNCHER_SOCKET_READY)
 			{
 				fprintf(stderr, "Timed out waiting for shellspawn in container\n");
+				fprintf(stderr, "%s/private/var/log/dserver.log may say why.\n", prefix);
 				return 1;
 			}
 		}
