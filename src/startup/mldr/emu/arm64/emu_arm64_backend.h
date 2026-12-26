@@ -16,7 +16,7 @@ extern "C" {
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
 // 12: translations return through the host's stack; saved ones have another format.
-#define DARLING_EMU_ARM64_ABI_VERSION 12
+#define DARLING_EMU_ARM64_ABI_VERSION 13
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
@@ -180,6 +180,20 @@ void darling_emu_arm64_cache_get_stats(struct darling_emu_arm64_process* process
 // of a library whose recorded mapping (address, file, offset) is the one reported, and its translations are used.
 long darling_emu_arm64_aot_open(struct darling_emu_arm64_process* process, const char* directory);
 
+// Shared caches (dyld's: many libraries in one file, mapped at the same address in every process). They are too big to
+// translate as a whole, so the processes of a user record which blocks they translated themselves, and darling-aot
+// --shared-cache translates the recorded ones for all of them.
+//
+// Opens directory (private to the user) for the records and the translations made from them. Needs the store
+// (darling_emu_arm64_aot_open); records are written when the persistent cache is saved. Returns 0 or -1.
+long darling_emu_arm64_shared_cache_open(struct darling_emu_arm64_process* process, const char* directory);
+// darling_emu_arm64_map_image for the code of a shared cache: image has the UUID of the cache file's header.
+void darling_emu_arm64_map_shared_cache(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_image* image);
+// The name of the record of a cache file: guest addresses (uint64_t) in the order they were first needed, with a few
+// duplicates where processes wrote at the same time.
+int darling_emu_arm64_shared_cache_record_name(const struct darling_emu_arm64_image* image, char* buffer, size_t size);
+
 struct darling_emu_arm64_aot_stats {
 	uint64_t regions;    // library files loaded
 	uint64_t blocks;     // blocks they hold
@@ -200,6 +214,8 @@ struct darling_emu_arm64_aot_region {
 	uint64_t region_offset, region_size, pool_offset, pool_size;
 	// Out: bytes of each used, blocks translated, bytes of the file written.
 	uint64_t region_used, pool_used, blocks, file_size;
+	// In: translate the seeds only, not what they lead to.
+	uint32_t seeds_only;
 };
 // Translates the guest code in [code_start, code_end) reachable from seeds (guest addresses: function starts and other
 // entry points) through direct branches and calls, without running it, and writes the library's file for image (the

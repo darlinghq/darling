@@ -16,9 +16,14 @@
 //   other common applications load (the frameworks in `roots` and everything they link), most used first, as far as
 //   the area for translations goes; with -a every arm64 library under usr/lib and System/Library with a system
 //   install name. A library is given by its path in the root (usr/lib/libobjc.A.dylib).
+//
+// Usage: darling-aot [-v] --shared-cache <directory> <cache file>...
+//   Translates the blocks that programs recorded as needed from the files of a dyld shared cache. directory: where
+//   the records are and the translations go (<prefix>/private/var/db/darling-jit/<uid>).
 
 #include "emu_arm64_backend.h"
 #include "DarlingDylibArena.h"
+#include "emu_arm64_shared_cache.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +41,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -484,6 +490,92 @@ outcome translate(darling_emu_arm64_process* process, const job& j, space& where
 	return {true, blocks, region.file_size};
 }
 
+// The last part of the area is for shared caches: a process has one next to the libraries it loads.
+uint64_t shared_cache_part(uint64_t whole)
+{
+	return whole / 4;
+}
+
+struct cache_guest {
+	const uint8_t* data;
+	uint64_t address, size;
+};
+
+bool read_cache(void* context, uint64_t address, void* data, size_t size, bool)
+{
+	const auto* g = static_cast<cache_guest*>(context);
+	if (address < g->address || address - g->address > g->size || size > g->size - (address - g->address))
+		return false;
+	std::memcpy(data, g->data + (address - g->address), size);
+	return true;
+}
+
+// Translates the recorded blocks of one cache file (its first mapping, the code) into the start of a space.
+bool translate_cache_file(darling_emu_arm64_process* process, const char* path, const std::string& directory, space& where,
+	bool verbose)
+{
+	const int fd = open(path, O_RDONLY | O_CLOEXEC);
+	darling_emu_arm64_image image;
+	if (fd < 0 || !emu_arm64_describe_shared_cache(fd, &image)) {
+		std::fprintf(stderr, "darling-aot: %s is not a file of an arm64 shared cache\n", path);
+		if (fd >= 0)
+			close(fd);
+		return false;
+	}
+	void* const code = mmap(nullptr, image.size, PROT_READ, MAP_PRIVATE, fd, 0);
+	close(fd);
+	if (code == MAP_FAILED) {
+		std::perror("darling-aot: mmap");
+		return false;
+	}
+
+	// In the order the blocks were first needed: what does not fit is what was needed last.
+	std::vector<uint64_t> seeds;
+	char name[64];
+	if (darling_emu_arm64_shared_cache_record_name(&image, name, sizeof(name)) > 0) {
+		if (FILE* f = std::fopen((directory + "/" + name).c_str(), "rb")) {
+			std::unordered_set<uint64_t> known;
+			uint64_t block;
+			while (std::fread(&block, sizeof(block), 1, f) == 1) {
+				if (known.insert(block).second)
+					seeds.push_back(block);
+			}
+			std::fclose(f);
+		}
+	}
+	bool ok = true;
+	if (!seeds.empty()) {
+		cache_guest guest{static_cast<const uint8_t*>(code), image.address, image.size};
+		darling_emu_arm64_memory memory{};
+		memory.context = &guest;
+		memory.read = read_cache;
+		memory.write = write_guest;
+		memory.compare_exchange = exchange_guest;
+		darling_emu_arm64* cpu = darling_emu_arm64_create(process, &memory);
+		darling_emu_arm64_aot_region region{};
+		region.region_offset = where.offset;
+		region.region_size = where.end - where.offset;
+		region.pool_offset = where.pool_offset;
+		region.pool_size = where.pool_end - where.pool_offset;
+		region.seeds_only = 1;
+		const long blocks = cpu ? darling_emu_arm64_aot_translate(cpu, &image, image.address, image.address + image.size,
+			seeds.data(), seeds.size(), &region, directory.c_str()) : -1;
+		if (cpu)
+			darling_emu_arm64_destroy(cpu);
+		ok = blocks > 0;
+		if (ok) {
+			where.offset = std::min((where.offset + region.region_used + 0xFFFF) & ~uint64_t{0xFFFF}, where.end);
+			where.pool_offset = std::min((where.pool_offset + region.pool_used + 15) & ~uint64_t{15}, where.pool_end);
+		}
+		if (verbose || !ok)
+			std::printf("%s: %zu blocks recorded, %ld translated, code %llu KiB, pool %llu B, file %llu KiB\n", path,
+				seeds.size(), blocks, static_cast<unsigned long long>(region.region_used >> 10),
+				static_cast<unsigned long long>(region.pool_used), static_cast<unsigned long long>(region.file_size >> 10));
+	}
+	munmap(code, image.size);
+	return ok;
+}
+
 darling_emu_arm64_process* create_translator()
 {
 	return darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | DARLING_EMU_ARM64_INTERPRET_COLD, 0);
@@ -498,7 +590,7 @@ int remove_entry(const char* path, const struct stat*, int, struct FTW*)
 
 int main(int argc, char** argv)
 {
-	bool verbose = false, all = false;
+	bool verbose = false, all = false, shared_cache = false;
 	long workers = std::clamp(sysconf(_SC_NPROCESSORS_ONLN), 1L, 8L);
 	int arg = 1;
 	for (; arg < argc && argv[arg][0] == '-'; arg++) {
@@ -506,14 +598,35 @@ int main(int argc, char** argv)
 			verbose = true;
 		else if (std::strcmp(argv[arg], "-a") == 0)
 			all = true;
+		else if (std::strcmp(argv[arg], "--shared-cache") == 0)
+			shared_cache = true;
 		else if (std::strncmp(argv[arg], "-j", 2) == 0 && std::atol(argv[arg] + 2) > 0)
 			workers = std::min(std::atol(argv[arg] + 2), 16L);  // a part still has room for the biggest library
 		else
 			arg = argc;
 	}
 	if (arg >= argc) {
-		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n", argv[0]);
+		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n       %s [-v] --shared-cache <directory> <cache file>...\n",
+			argv[0], argv[0]);
 		return 2;
+	}
+	if (shared_cache) {
+		const std::string directory = argv[arg++];
+		darling_emu_arm64_process* process = create_translator();
+		uint64_t area = 0, pool_begin = 0, pool_end = 0;
+		if (process)
+			darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+		if (!area || arg >= argc) {
+			std::fprintf(stderr, "darling-aot: no cache file given, or no ahead-of-time translations here\n");
+			return 1;
+		}
+		space where{(area - shared_cache_part(area)) & ~uint64_t{0xFFFF}, area,
+			(pool_end - shared_cache_part(pool_end - pool_begin) + 15) & ~uint64_t{15}, pool_end};
+		bool ok = true;
+		for (; arg < argc; arg++)
+			ok = translate_cache_file(process, argv[arg], directory, where, verbose) && ok;
+		darling_emu_arm64_destroy_process(process);
+		return ok ? 0 : 1;
 	}
 	const std::string root = argv[arg++];
 	std::vector<std::string> names(argv + arg, argv + argc);
@@ -558,6 +671,8 @@ int main(int argc, char** argv)
 	uint64_t area = 0, pool_begin = 0, pool_end = 0;
 	if (process)
 		darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	area -= shared_cache_part(area);
+	pool_end = pool_end - (shared_cache_part(pool_end - pool_begin) & ~uint64_t{15});
 	char build[32];
 	if (!area || darling_emu_arm64_aot_build_name(build, sizeof(build)) <= 0) {
 		std::fprintf(stderr, "darling-aot: the arm64 backend cannot make ahead-of-time translations here\n");
@@ -649,7 +764,9 @@ int main(int argc, char** argv)
 				uint64_t own_area = 0, own_begin = 0, own_end = 0;
 				if (own)
 					darling_emu_arm64_aot_layout(own, &own_area, &own_begin, &own_end);
-				if (own_area != area || own_begin != pool_begin || own_end != pool_end)
+				// The same layout as in the parent, before it took the part for shared caches off
+				if (own_area - shared_cache_part(own_area) != area || own_begin != pool_begin ||
+					own_end - (shared_cache_part(own_end - own_begin) & ~uint64_t{15}) != pool_end)
 					_exit(1);
 				for (size_t n : work[w])
 					outcomes[n] = translate(own, jobs[n], spaces[w], false, store, verbose);
