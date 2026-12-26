@@ -197,6 +197,46 @@ COREDUET_STUB_FN(_cdcontextstore_signpost_deregister_begin)
 COREDUET_STUB_FN(_cdcontextstore_signpost_deregister_end)
 COREDUET_STUB_FN(_cdcontextstore_signpost_evaluateCallback_begin)
 COREDUET_STUB_FN(_cdcontextstore_signpost_evaluateCallback_end)
+COREDUET_STUB_FN(_cdcontextstore_signpost_get_object_begin)
+COREDUET_STUB_FN(_cdcontextstore_signpost_get_object_end)
+COREDUET_STUB_FN(_cdcontextstore_signpost_register_begin)
+COREDUET_STUB_FN(_cdcontextstore_signpost_register_end)
+COREDUET_STUB_FN(_cdcontextstore_signpost_set_object_begin)
+COREDUET_STUB_FN(_cdcontextstore_signpost_set_object_end)
+COREDUET_STUB_FN(_cdknowledge_isInternal)
+COREDUET_STUB_FN(_cdknowledge_signpost_count_begin)
+COREDUET_STUB_FN(_cdknowledge_signpost_count_end)
+COREDUET_STUB_FN(_cdknowledge_signpost_delete_begin)
+COREDUET_STUB_FN(_cdknowledge_signpost_delete_end)
+COREDUET_STUB_FN(_cdknowledge_signpost_event_count)
+COREDUET_STUB_FN(_cdknowledge_signpost_query_begin)
+COREDUET_STUB_FN(_cdknowledge_signpost_query_end)
+COREDUET_STUB_FN(_cdknowledge_signpost_save_begin)
+COREDUET_STUB_FN(_cdknowledge_signpost_save_end)
+COREDUET_STUB_FN(_isTimeRestrictionOverwritten)
+COREDUET_STUB_FN(_streamNameFromStreams)
+COREDUET_STUB_FN(bucket_name_for_timing)
+COREDUET_STUB_FN(cd_dispatch_async_xpc)
+COREDUET_STUB_FN(ceilDateWithOffset)
+COREDUET_STUB_FN(contactIdTypeToString)
+COREDUET_STUB_FN(convert1dReversedBitPatternTo2dArray)
+COREDUET_STUB_FN(convert2dArrayTo1dReversedBitPattern)
+COREDUET_STUB_FN(cumulateSleepWakeProbability)
+COREDUET_STUB_FN(directionToString)
+COREDUET_STUB_FN(findAutoSuPlanByProbability)
+COREDUET_STUB_FN(floorDateWithOffset)
+COREDUET_STUB_FN(getMaxInterval)
+COREDUET_STUB_FN(get_memory_usage)
+COREDUET_STUB_FN(mechanismToString)
+COREDUET_STUB_FN(meetingStatusToString)
+COREDUET_STUB_FN(reasonToString)
+COREDUET_STUB_FN(resolve)
+COREDUET_STUB_FN(setClassesForCDInteractionXPCInterface)
+COREDUET_STUB_FN(sleepPrediction)
+COREDUET_STUB_FN(sleepPredictionWithParams)
+COREDUET_STUB_FN(sleepPredictionWithParams1)
+COREDUET_STUB_FN(sleepPredictionWithParams2)
+COREDUET_STUB_FN(validatePastDetection)
 #undef COREDUET_STUB_FN
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
@@ -220,6 +260,42 @@ COREDUET_EXPORT const void *_DKRoutineLocationCategoryValue = NULL;
 COREDUET_EXPORT const void *_DKSyncCoordinatorLoggingDistributedNotificationThrottleInSeconds = NULL;
 COREDUET_EXPORT const void *_DKTristateCategoryValue = NULL;
 COREDUET_EXPORT const void *_DKUIOrientationCategoryValue = NULL;
+COREDUET_EXPORT const void *active_memory_limit = NULL;
+COREDUET_EXPORT const void *batchSize = NULL;
+COREDUET_EXPORT const void *cacheSizeMultiplier = NULL;
+COREDUET_EXPORT const void *dispatchDebounceTime = NULL;
+COREDUET_EXPORT const void *earlyAggregate = NULL;
+COREDUET_EXPORT const void *kCDBitmapActiveValue = NULL;
+COREDUET_EXPORT const void *kCDBitmapInactiveValue = NULL;
+COREDUET_EXPORT const void *kCDBitmapMissingValue = NULL;
+COREDUET_EXPORT const void *kCDConstantHourSeconds = NULL;
+COREDUET_EXPORT const void *kCDConstantNumSlotPerDay = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepDayAlignment = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepDaysPerWeek = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepLongLambda = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepLongMaxCount = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepLongMinCount = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepLongOverShortRatio = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepRequestedDays = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepShortLambda = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepShortMaxCount = NULL;
+COREDUET_EXPORT const void *kCDConstantSleepShortMinCount = NULL;
+COREDUET_EXPORT const void *kCDFailedToArchiveObjectError = NULL;
+COREDUET_EXPORT const void *kCDInternalFailureError = NULL;
+COREDUET_EXPORT const void *kCDInvalidArgumentError = NULL;
+COREDUET_EXPORT const void *kCDInvalidEventError = NULL;
+COREDUET_EXPORT const void *kCDLockeventUnlockedValue = NULL;
+COREDUET_EXPORT const void *kCDMinumumPredictedSleepTime = NULL;
+COREDUET_EXPORT const void *kCDMissingDelegateError = NULL;
+COREDUET_EXPORT const void *kCDMissingPublisherError = NULL;
+COREDUET_EXPORT const void *kCDProbabilityThreshold = NULL;
+COREDUET_EXPORT const void *kCDTemporaryError = NULL;
+COREDUET_EXPORT const void *kCDUnknownClientError = NULL;
+COREDUET_EXPORT const void *kCDUnknownProxyError = NULL;
+COREDUET_EXPORT const void *kCDXPCSendError = NULL;
+COREDUET_EXPORT const void *kComplicationPushLimitsResetNotification = NULL;
+COREDUET_EXPORT const void *kQueryTimeout = NULL;
+COREDUET_EXPORT const void *recordInteractionsAsync = NULL;
 
 static inline void CoreDuetForwardInvocation(id receiver, NSInvocation *invocation)
 {
