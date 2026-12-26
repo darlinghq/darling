@@ -794,11 +794,10 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	// ends the block, so a loop stays one block linked to itself.
 	config.max_side_exits = 16;
 	config.side_exits_forward_only = true;
-	// A compare doesn't leave its flags behind where all code that can follow the block writes them before it reads them.
-	// Guest code need not keep to a calling convention, so nothing is concluded from how code usually uses them. Only the
-	// state at a fault or an interruption shows the difference: its flags may be older ones where nothing reads them.
+	// A compare doesn't store its flags where the next block writes them before it reads them. Nothing is assumed about how
+	// guest code uses them. The flags are right in every state that a signal handler or debugger can see, except after a
+	// fault of a load or store between a compare and the next write of flags: there they may be old until that write.
 	config.flags_look_ahead = true;
-	config.flags_undefined_across_calls = false;
 	// The guest's NZCV, X0, X1 and X8 stay in host registers from one block to the next instead of being stored to and
 	// loaded from the CPU state at every block edge: compares, arguments and return values (objc_msgSend's receiver
 	// and selector), and the indirect result and syscall number register. Translated code writes them to the state
@@ -1069,7 +1068,6 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.max_side_exits);
 	hash_value(hash, config.side_exits_forward_only);
 	hash_value(hash, config.flags_look_ahead);
-	hash_value(hash, config.flags_undefined_across_calls);
 	hash_value(hash, config.pinned_regs);
 	hash_value(hash, config.memory_callbacks_access_registers);
 	hash_value(hash, config.enable_cycle_counting);
