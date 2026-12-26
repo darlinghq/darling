@@ -660,8 +660,8 @@ if (TARGET Montreal)
 	endforeach()
 endif()
 
-# darlingserver: EVFILT_PROC exit status, real-time thread policy, special ports
-foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_port_guarded)
+# darlingserver: EVFILT_PROC exit status, real-time thread policy, special ports, work intervals
+foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_port_guarded work_interval_flags)
 	foreach (arch IN ITEMS x86_64 i386)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
