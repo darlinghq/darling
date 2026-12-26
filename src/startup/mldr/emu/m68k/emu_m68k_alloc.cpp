@@ -42,6 +42,12 @@ constexpr uint64_t kFourGiB = 1ull << 32;
 // the largest page size of the hosts (Asahi's kernel has 16 KiB, others 64 KiB): blocks are multiples of it
 constexpr size_t kPage = 65536;
 
+#ifdef MAP_FIXED_NOREPLACE
+constexpr int kMapFlags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE;
+#else
+constexpr int kMapFlags = MAP_PRIVATE | MAP_ANONYMOUS;
+#endif
+
 std::atomic<uint64_t> g_lowest{0};
 std::atomic<uint64_t> g_count{0};
 // where the next block is asked for; the kernel takes the hint when the range is free. The page at 4 GiB stays unmapped:
@@ -77,12 +83,12 @@ void* AllocHigh(size_t size, size_t align)
 	const size_t mapped = (offset + size + kPage - 1) & ~(kPage - 1);
 	// Exactly at the hint, where nothing else is: without MAP_FIXED_NOREPLACE the kernel may put a block below it, at 4 GiB.
 	// Where the range is taken (EEXIST) the next few hints are tried, and then any address will do, if it is above the
-	// guard page.
+	// guard page. Without the flag (Darwin) the hint is only a hint: a range that is taken, a guest window included, is
+	// never used, and the kernel does not map below 4 GiB on arm64, so the check after the call is all that is left.
 	void* block = MAP_FAILED;
 	for (int tries = 0; block == MAP_FAILED && tries < 16; tries++)
 	{
-		block = mmap(reinterpret_cast<void*>(g_hint.fetch_add(mapped)), mapped, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+		block = mmap(reinterpret_cast<void*>(g_hint.fetch_add(mapped)), mapped, PROT_READ | PROT_WRITE, kMapFlags, -1, 0);
 		if (block == MAP_FAILED && errno != EEXIST)
 			break;
 	}
