@@ -684,6 +684,47 @@ CGrafPtr CreateNewPort(void) {
 	return (CGrafPtr) world;
 }
 
+extern CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle gdh);
+extern GDHandle DMGetFirstScreenDevice(Boolean activeOnly);
+extern GDHandle DMGetNextScreenDevice(GDHandle theDevice, Boolean activeOnly);
+
+// A port covering the display identified by inCGDisplayID (falls back to CGDisplayBounds when the display is not yet in
+// QuickDraw's device list). GUESS: like CreateNewPort's, the port is offscreen: what is drawn into it does not reach the
+// display. Its bounds are the display's in global coordinates. Returns NULL for an invalid display ID, empty/out-of-range bounds, or allocation failure.
+CGrafPtr CreateNewPortForCGDisplayID(UInt32 inCGDisplayID) {
+	if (inCGDisplayID == 0)
+		return NULL;
+	Rect bounds = { 0, 0, 0, 0 };
+	GDHandle d = DMGetFirstScreenDevice(false);
+	while (d != NULL) {
+		if (QDGetCGDirectDisplayID(d) == (CGDirectDisplayID) inCGDisplayID) {
+			if (*d != NULL)
+				bounds = (*d)->gdRect;
+			break;
+		}
+		d = DMGetNextScreenDevice(d, false);
+	}
+	if (EmptyRect(&bounds)) {
+		CGRect cg = CGDisplayBounds((CGDirectDisplayID) inCGDisplayID);
+		double right = cg.origin.x + cg.size.width;
+		double bottom = cg.origin.y + cg.size.height;
+		if (!(cg.size.width > 0 && cg.size.height > 0)
+			|| !(cg.origin.x >= -32768.0 && right <= 32767.0 && cg.origin.y >= -32768.0 && bottom <= 32767.0))
+			return NULL;
+		bounds.left = (short) cg.origin.x;
+		bounds.top = (short) cg.origin.y;
+		bounds.right = (short) right;
+		bounds.bottom = (short) bottom;
+	}
+	if (EmptyRect(&bounds))
+		return NULL;
+	GWorldPtr world = NULL;
+	if (_QDNewSystemGWorld(&world, 0, &bounds) != noErr)
+		return NULL;
+	((struct QDPort *) world)->openedPort = true;
+	return (CGrafPtr) world;
+}
+
 // Disposes of a port of CreateNewPort; NULL does nothing
 void DisposePort(CGrafPtr port) {
 	if (port != NULL)
