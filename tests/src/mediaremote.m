@@ -34,6 +34,38 @@ static const char *const kTail = "/MediaRemote.framework/Versions/A/MediaRemote"
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_MRAVEndpointCarPlayVideoIsActiveDidChangeNotification", "_MRAVEndpointCarPlayVideoIsAllowedDidChangeNotification",
+	"_MRAVEndpointDeviceInfoDidChangeNotification", "_MRAVEndpointDeviceInfoUserInfoKey", "_MRAVEndpointDidAddOutputDeviceNotification",
+	"_MRAVEndpointDidChangeOutputDeviceNotification", "_MRAVEndpointDidConnectNotification", "_MRAVEndpointDidDisconnectNotification",
+	"_MRAVEndpointDidRemoveOutputDeviceNotification", "_MRAVEndpointGroupSessionHostingEligibilityDidChangeNotification",
+	"_MRAVEndpointGroupSessionInfoDidChangeNotification", "_MRAVEndpointGroupSessionInfoUserInfoKey", "_MRAVEndpointOutputDeviceDataUserInfoKey",
+	"_MRAVEndpointOutputDeviceUserInfoKey", "_MRAVEndpointOutputDevicesDidChangeNotification", "_MRAVEndpointPreviousDeviceInfoUserInfoKey",
+	"_MRAVEndpointVolumeControlCapabilitiesDidChangeNotification", "_MRAVEndpointVolumeControlCapabilitiesUserInfoKey",
+	"_MRAVEndpointVolumeDidChangeNotification", "_MRAVEndpointVolumeMutedDidChangeNotification", "_MRAVEndpointVolumeMutedUserInfoKey",
+	"_MRAVEndpointVolumeUserInfoKey", "_MRAVOutputContextDidAddLocalDeviceNotification", "_MRAVOutputContextDidAddOutputDeviceNotification",
+	"_MRAVOutputContextDidAddPersonalDeviceNotification", "_MRAVOutputContextDidBeginModificationNotification", "_MRAVOutputContextDidChangeNotification",
+	"_MRAVOutputContextDidFinishModificationNotification", "_MRAVOutputContextDidRemoveLocalDeviceNotification",
+	"_MRAVOutputContextDidRemoveOutputDeviceNotification", "_MRAVOutputContextDidRemovePersonalDeviceNotification",
+	"_MRAVOutputContextExistingOutputDeviceIdentifiersUserInfoKey", "_MRAVOutputContextLocalDeviceDidChangeNotification",
+	"_MRAVOutputContextManagerLocalDeviceDidChangeOutputContextNotification", "_MRAVOutputContextModificationErrorUserInfoKey",
+	"_MRAVOutputContextModificationIdentifierUserInfoKey", "_MRAVOutputContextModificationInitiatorUserInfoKey",
+	"_MRAVOutputContextModificationOutputDeviceIdentifiersUserInfoKey", "_MRAVOutputContextModificationRequestToAddLocalDeviceNotification",
+	"_MRAVOutputContextModificationRequestToAddOutputDeviceNotification", "_MRAVOutputContextModificationRequestToClearPredictedRoutesNotifications",
+	"_MRAVOutputContextModificationRequestToRemoveLocalDeviceNotification", "_MRAVOutputContextModificationRequestToRemoveOutputDeviceNotification",
+	"_MRAVOutputContextModificationTypeUserInfoKey", "_MRAVOutputContextModificationWillAddLocalDeviceNotification",
+	"_MRAVOutputContextModificationWillAddOutputDeviceNotification", "_MRAVOutputContextModificationWillRemoveLocalDeviceNotification",
+	"_MRAVOutputContextModificationWillRemoveOutputDeviceNotification", "_MRAVOutputContextOutputDeviceDidChangeNotification",
+	"_MRAVOutputContextOutputDeviceUserInfoKey", "_MRAVOutputContextOutputDevicesDidChangeNotification",
+	"_MRAVOutputContextVolumeControlCapabilitiesDidChangeNotification", "_MRAVOutputContextVolumeControlCapabilitiesUserInfoKey",
+	"_MRAVOutputContextVolumeDidChangeNotification", "_MRAVOutputContextVolumeMutedDidChangeNotification", "_MRAVOutputContextVolumeMutedUserInfoKey",
+	"_MRAVOutputContextVolumeUserInfoKey", "_MRAVOutputDeviceB238ModelIDPrefix", "_MRAVOutputDeviceB515CWiredModelID", "_MRAVOutputDeviceB520ModelID",
+	"_MRAVOutputDeviceB520ModelIDPrefix", "_MRAVOutputDeviceB620ModelIDPrefix", "_MRAVOutputDeviceB825ModelID", "_MRAVOutputDeviceBeatsHeadphonesModelID",
+	"_MRAVOutputDeviceBeatsPillModelID", "_MRAVOutputDeviceStudioDisplayModelID", "_MRActiveGroupSessionInfoDidChangeNotification",
+	"_MRActiveGroupSessionInfoUserInfoKey", "_MRActivityAttributesKeyDiscoveredGroupSessionData", "_MRActivityAttributesKeyGroupSessionIdentifier",
+	"_MRActivityAttributesKeyRelevanceScore", "_MRActivityAttributesKeyRouteIdentifier", "_MRActivityAttributesKeyUIContext",
+	"_MRActivityDynamicAttributesKeyNowPlayingActivitySuppressedBundleIdentifiers", "_MRActivityDynamicAttributesKeyNowPlayingActivityUIState",
+	"_MRActivityDynamicAttributesKeyNowPlayingActivityUIStateLastUpdate", "_MRCSurfaceAmbient", "_MRCSurfaceMirrorModule", "_MRCSurfaceVolumeCC",
+	"_MRCSurfaceVolumeLockScreen", "_MRCompanionLinkClientActiveSystemEndpointUIDUserInfoKey", "_MRCompanionLinkClientEventAirplayActiveChanged",
 	"_OBJC_CLASS_$_MRAVClusterController", "_OBJC_CLASS_$_MRAVConcreteOutputContext", "_OBJC_CLASS_$_MRAVConcreteOutputDevice",
 	"_OBJC_CLASS_$_MRAVConcreteOutputDeviceDescriptionImpl", "_OBJC_CLASS_$_MRAVConcreteRoutingDiscoverySession",
 	"_OBJC_CLASS_$_MRAVDiscoverySessionHelper", "_OBJC_CLASS_$_MRAVDistantEndpoint", "_OBJC_CLASS_$_MRAVDistantExternalDeviceFactory",
@@ -434,7 +466,79 @@ static const char *const kExpectedSyms[] = {
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"MRAVEndpointCarPlayVideoIsActiveDidChangeNotification", "MRAVEndpointCarPlayVideoIsActiveDidChangeNotification"},
+	{"MRAVEndpointCarPlayVideoIsAllowedDidChangeNotification", "MRAVEndpointCarPlayVideoIsAllowedDidChangeNotification"},
+	{"MRAVEndpointDeviceInfoDidChangeNotification", "MRAVEndpointDeviceInfoDidChangeNotification"},
+	{"MRAVEndpointDeviceInfoUserInfoKey", "MRAVEndpointDeviceInfoUserInfoKey"},
+	{"MRAVEndpointDidAddOutputDeviceNotification", "MRAVEndpointDidAddOutputDeviceNotification"},
+	{"MRAVEndpointDidChangeOutputDeviceNotification", "MRAVEndpointDidChangeOutputDeviceNotification"},
+	{"MRAVEndpointDidConnectNotification", "MRAVEndpointDidConnectNotification"},
+	{"MRAVEndpointDidDisconnectNotification", "MRAVEndpointDidDisconnectNotification"},
+	{"MRAVEndpointDidRemoveOutputDeviceNotification", "MRAVEndpointDidRemoveOutputDeviceNotification"},
+	{"MRAVEndpointGroupSessionHostingEligibilityDidChangeNotification", "MRAVEndpointGroupSessionHostingEligibilityDidChangeNotification"},
+	{"MRAVEndpointGroupSessionInfoDidChangeNotification", "MRAVEndpointGroupSessionInfoDidChangeNotification"},
+	{"MRAVEndpointGroupSessionInfoUserInfoKey", "MRAVEndpointGroupSessionInfoUserInfoKey"},
+	{"MRAVEndpointOutputDeviceDataUserInfoKey", "MRAVEndpointOutputDeviceDataUserInfoKey"},
+	{"MRAVEndpointOutputDeviceUserInfoKey", "MRAVEndpointOutputDeviceUserInfoKey"},
+	{"MRAVEndpointOutputDevicesDidChangeNotification", "kMRAVEndpointOutputDevicesDidChangeNotification"},
+	{"MRAVEndpointPreviousDeviceInfoUserInfoKey", "MRAVEndpointPreviousDeviceInfoUserInfoKey"},
+	{"MRAVEndpointVolumeControlCapabilitiesDidChangeNotification", "kMRAVEndpointVolumeControlCapabilitiesDidChangeNotification"},
+	{"MRAVEndpointVolumeControlCapabilitiesUserInfoKey", "kMRAVEndpointVolumeControlCapabilitiesUserInfoKey"},
+	{"MRAVEndpointVolumeDidChangeNotification", "kMRAVEndpointVolumeDidChangeNotification"},
+	{"MRAVEndpointVolumeMutedDidChangeNotification", "MRAVEndpointVolumeMutedDidChangeNotification"},
+	{"MRAVEndpointVolumeMutedUserInfoKey", "MRAVEndpointVolumeMutedUserInfoKey"}, {"MRAVEndpointVolumeUserInfoKey", "kMRAVEndpointVolumeUserInfoKey"},
+	{"MRAVOutputContextDidAddLocalDeviceNotification", "MRAVOutputContextDidAddLocalDeviceNotification"},
+	{"MRAVOutputContextDidAddOutputDeviceNotification", "MRAVOutputContextDidAddOutputDeviceNotification"},
+	{"MRAVOutputContextDidAddPersonalDeviceNotification", "MRAVOutputContextDidAddPersonalDeviceNotification"},
+	{"MRAVOutputContextDidBeginModificationNotification", "MRAVOutputContextDidBeginModificationNotification"},
+	{"MRAVOutputContextDidChangeNotification", "MRAVOutputContextDidChangeNotification"},
+	{"MRAVOutputContextDidFinishModificationNotification", "MRAVOutputContextDidFinishModificationNotification"},
+	{"MRAVOutputContextDidRemoveLocalDeviceNotification", "MRAVOutputContextDidRemoveLocalDeviceNotification"},
+	{"MRAVOutputContextDidRemoveOutputDeviceNotification", "MRAVOutputContextDidRemoveOutputDeviceNotification"},
+	{"MRAVOutputContextDidRemovePersonalDeviceNotification", "MRAVOutputContextDidRemovePersonalDeviceNotification"},
+	{"MRAVOutputContextExistingOutputDeviceIdentifiersUserInfoKey", "MRAVOutputContextExistingOutputDeviceIdentifiersUserInfoKey"},
+	{"MRAVOutputContextLocalDeviceDidChangeNotification", "MRAVOutputContextLocalDeviceDidChangeNotification"},
+	{"MRAVOutputContextManagerLocalDeviceDidChangeOutputContextNotification", "MRAVOutputContextManagerLocalDeviceDidChangeOutputContextNotification"},
+	{"MRAVOutputContextModificationErrorUserInfoKey", "kMRAVOutputContextModificationErrorUserInfoKey"},
+	{"MRAVOutputContextModificationIdentifierUserInfoKey", "MRAVOutputContextModificationIdentifierUserInfoKey"},
+	{"MRAVOutputContextModificationInitiatorUserInfoKey", "MRAVOutputContextModificationInitiatorUserInfoKey"},
+	{"MRAVOutputContextModificationOutputDeviceIdentifiersUserInfoKey", "MRAVOutputContextModificationOutputDeviceIdentifiersUserInfoKey"},
+	{"MRAVOutputContextModificationRequestToAddLocalDeviceNotification", "MRAVOutputContextModificationRequestToAddLocalDeviceNotification"},
+	{"MRAVOutputContextModificationRequestToAddOutputDeviceNotification", "MRAVOutputContextModificationRequestToAddOutputDeviceNotification"},
+	{"MRAVOutputContextModificationRequestToClearPredictedRoutesNotifications", "MRAVOutputContextModificationRequestToClearPredictedRoutesNotifications"},
+	{"MRAVOutputContextModificationRequestToRemoveLocalDeviceNotification", "MRAVOutputContextModificationRequestToRemoveLocalDeviceNotification"},
+	{"MRAVOutputContextModificationRequestToRemoveOutputDeviceNotification", "MRAVOutputContextModificationRequestToRemoveOutputDeviceNotification"},
+	{"MRAVOutputContextModificationTypeUserInfoKey", "kMRAVOutputContextModificationTypeUserInfoKey"},
+	{"MRAVOutputContextModificationWillAddLocalDeviceNotification", "MRAVOutputContextModificationWillAddLocalDeviceNotification"},
+	{"MRAVOutputContextModificationWillAddOutputDeviceNotification", "MRAVOutputContextModificationWillAddOutputDeviceNotification"},
+	{"MRAVOutputContextModificationWillRemoveLocalDeviceNotification", "MRAVOutputContextModificationWillRemoveLocalDeviceNotification"},
+	{"MRAVOutputContextModificationWillRemoveOutputDeviceNotification", "MRAVOutputContextModificationWillRemoveOutputDeviceNotification"},
+	{"MRAVOutputContextOutputDeviceDidChangeNotification", "MRAVOutputContextOutputDeviceDidChangeNotification"},
+	{"MRAVOutputContextOutputDeviceUserInfoKey", "MRAVOutputContextOutputDeviceUserInfoKey"},
+	{"MRAVOutputContextOutputDevicesDidChangeNotification", "MRAVOutputContextOutputDevicesDidChangeNotification"},
+	{"MRAVOutputContextVolumeControlCapabilitiesDidChangeNotification", "MRAVOutputContextVolumeControlCapabilitiesDidChangeNotification"},
+	{"MRAVOutputContextVolumeControlCapabilitiesUserInfoKey", "MRAVOutputContextVolumeControlCapabilitiesUserInfoKey"},
+	{"MRAVOutputContextVolumeDidChangeNotification", "MRAVOutputContextVolumeDidChangeNotification"},
+	{"MRAVOutputContextVolumeMutedDidChangeNotification", "MRAVOutputContextVolumeMutedDidChangeNotification"},
+	{"MRAVOutputContextVolumeMutedUserInfoKey", "MRAVOutputContextVolumeMutedUserInfoKey"},
+	{"MRAVOutputContextVolumeUserInfoKey", "MRAVOutputContextVolumeUserInfoKey"}, {"MRAVOutputDeviceB238ModelIDPrefix", "AudioAccessory1,"},
+	{"MRAVOutputDeviceB515CWiredModelID", "05AC:110C"}, {"MRAVOutputDeviceB520ModelID", "AudioAccessory5,1"},
+	{"MRAVOutputDeviceB520ModelIDPrefix", "AudioAccessory5,"}, {"MRAVOutputDeviceB620ModelIDPrefix", "AudioAccessory6,"},
+	{"MRAVOutputDeviceB825ModelID", "76,4363"}, {"MRAVOutputDeviceBeatsHeadphonesModelID", "10507"}, {"MRAVOutputDeviceBeatsPillModelID", "204"},
+	{"MRAVOutputDeviceStudioDisplayModelID", "Studio Display Audio Control"},
+	{"MRActiveGroupSessionInfoDidChangeNotification", "MRActiveGroupSessionInfoDidChangeNotification"},
+	{"MRActiveGroupSessionInfoUserInfoKey", "MRActiveGroupSessionInfoUserInfoKey"},
+	{"MRActivityAttributesKeyDiscoveredGroupSessionData", "MRActivityAttributesKeyDiscoveredGroupSessionData"},
+	{"MRActivityAttributesKeyGroupSessionIdentifier", "MRActivityAttributesKeyGroupSessionIdentifier"},
+	{"MRActivityAttributesKeyRelevanceScore", "MRActivityAttributesKeyRelevanceScore"},
+	{"MRActivityAttributesKeyRouteIdentifier", "MRActivityAttributesKeyRouteIdentifier"},
+	{"MRActivityAttributesKeyUIContext", "MRActivityAttributesKeyUIContext"},
+	{"MRActivityDynamicAttributesKeyNowPlayingActivitySuppressedBundleIdentifiers", "MRActivityDynamicAttributesKeyNowPlayingActivitySuppressedBundleIdentifiers"},
+	{"MRActivityDynamicAttributesKeyNowPlayingActivityUIState", "MRActivityDynamicAttributesKeyNowPlayingActivityUIState"},
+	{"MRActivityDynamicAttributesKeyNowPlayingActivityUIStateLastUpdate", "MRActivityDynamicAttributesKeyNowPlayingActivityUIStateLastUpdate"},
+	{"MRCSurfaceAmbient", "Ambient"}, {"MRCSurfaceMirrorModule", "MirrorModule"}, {"MRCSurfaceVolumeCC", "VolumeCC"},
+	{"MRCSurfaceVolumeLockScreen", "VolumeLockScreen"}, {"MRCompanionLinkClientActiveSystemEndpointUIDUserInfoKey", "activeSystemEndpointUID"},
+	{"MRCompanionLinkClientEventAirplayActiveChanged", "isAirplayActiveChangedEvent"},
 };
 
 enum {
@@ -1066,10 +1170,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mediaremote_test: %d\n", f); return 1; }
 		printf("PASS: mediaremote_test\n");
