@@ -6,6 +6,7 @@
 #define V_ENOENT 2
 #define V_EBADF 9
 #define V_EACCES 13
+#define V_EBUSY 16
 #define V_ENOTDIR 20
 #define V_EINVAL 22
 #define V_ELOOP 62
@@ -42,6 +43,9 @@ extern int vraw_open(const char *p, int f, ...);
 extern int vraw_openat(int dfd, const char *p, int f, ...);
 extern int vraw_unlink(const char *p);
 extern int vraw_chdir(const char *p);
+extern int vraw_mkdir(const char *p, unsigned int mode);
+extern int vraw_rmdir(const char *p);
+extern int vraw_rename(const char *oldpath, const char *newpath);
 extern int vraw_access(const char *p, int mode);
 extern int vraw_fcntl(int fd, int cmd, ...);
 extern int vraw_stat(const char *p, void *st);
@@ -338,6 +342,37 @@ V_UNARY(chdir(const char *path), 1, 0, vraw_chdir(p))
 V_UNARY(access(const char *path, int mode), 1, 1, vraw_access(p, mode))
 V_UNARY(stat(const char *path, void *st), 1, 1, vraw_stat(p, st))
 V_UNARY(lstat(const char *path, void *st), 0, 1, vraw_lstat(p, st))
+
+int rmdir(const char *path)
+{
+	char buf[VCHROOT_MAX]; const char *p;
+	if (remap_or_self(path, 0, 0, V_AT_FDCWD, buf, &p) < 0) return -1;
+	if (g_active && p && v_eq(p, g_root)) return v_err_ret(V_EBUSY);
+	return vraw_rmdir(p);
+}
+
+int mkdir(const char *path, unsigned int mode)
+{
+	char buf[VCHROOT_MAX]; const char *p;
+	if (remap_or_self(path, 0, 0, V_AT_FDCWD, buf, &p) < 0) return -1;
+	return vraw_mkdir(p, mode);
+}
+
+int rename(const char *oldpath, const char *newpath)
+{
+	char obuf[VCHROOT_MAX], nbuf[VCHROOT_MAX]; const char *op, *np;
+	if (remap_or_self(oldpath, 0, 0, V_AT_FDCWD, obuf, &op) < 0) return -1;
+	if (remap_or_self(newpath, 0, 0, V_AT_FDCWD, nbuf, &np) < 0) return -1;
+	if (g_active && ((op && v_eq(op, g_root)) || (np && v_eq(np, g_root)))) return v_err_ret(V_EBUSY);
+	return vraw_rename(op, np);
+}
+
+long readlink(const char *path, char *buf, unsigned long bufsiz)
+{
+	char pbuf[VCHROOT_MAX]; const char *p;
+	if (remap_or_self(path, 0, 0, V_AT_FDCWD, pbuf, &p) < 0) return -1;
+	return vraw_readlink(p, buf, bufsiz);
+}
 
 int fcntl(int fd, int cmd, ...)
 {

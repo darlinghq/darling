@@ -63,6 +63,10 @@ STUB close, 6
 .set VRAW, 1
 STUB unlink, 10
 STUB chdir, 12
+STUB readlink, 58
+STUB rename, 128
+STUB mkdir, 136
+STUB rmdir, 137
 .set VRAW, 0
 STUB getuid, 24
 STUB geteuid, 25
@@ -256,14 +260,6 @@ _nanosleep:
 Lnsec_bad:
 	mov x0, #22
 	b Lseterr
-
-.private_extern _vraw_readlink
-.p2align 2
-_vraw_readlink:
-	mov x16, #58
-	svc #0x80
-	b.cs Lseterr
-	ret
 
 // Entered from a stub helper with the (offset, cache) pair on the stack. Spills every argument register, asks the
 // resolver for the target, reloads them and jumps. A null resolver pointer faults at the call.
