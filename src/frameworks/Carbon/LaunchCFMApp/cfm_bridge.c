@@ -494,7 +494,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
-	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
+	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* PowerPC bridge limitation (GUESS T5) */
 	{ "InterfaceLib", "SystemClick", nothing_to_do },
 	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
 	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
@@ -516,7 +516,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "SetCurrentA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "FlushFonts", cfm_tb_return_zero },
-	/* SystemEvent (Desk Manager): there are no desk accessories, so no event is one's; FALSE is 0 */
+	/* SystemEvent is not yet connected to the 68K Device Manager from a PowerPC process (GUESS T5). */
 	{ "InterfaceLib", "SystemEvent", cfm_tb_return_zero },
 	{ "InterfaceLib", "LMSetMBarHeight", cfm_tb_lm_set_mbar_height },
 	{ "InterfaceLib", "LMGetSysEvtMask", cfm_tb_lm_get_sys_evt_mask },

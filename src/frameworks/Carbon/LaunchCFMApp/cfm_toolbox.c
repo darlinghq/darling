@@ -482,9 +482,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down)
 	return no_desktop_database(env, args, "PBDTCloseDown", result);
 }
 
-/* OpenDeskAcc(deskAccName): opens nothing, because Darling has no desk accessories and no Apple menu items that are
-   desk accessories. Inside Macintosh: Devices says the result is a driver reference number only if the item opens
-   as a desk accessory and is undefined in every other case, so it is 0, which no driver has (GUESS T5). */
+/* The PowerPC bridge cannot yet attach a 68K driver to its Mixed Mode engine. The native 68K classic path implements
+   OpenDeskAcc and the other Desk Manager calls; this bridge therefore keeps its earlier zero result (GUESS T5). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc)
 {
 	(void)env; (void)args;
@@ -701,10 +700,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
 
 /* ---- Desk Manager, Operating System Utilities ---- */
 
-/* SystemTask(), SystemClick(theEvent, theWindow) and CloseDeskAcc(refNum) are do-nothing rows (cfm_bridge.c): Darling has
-   no desk accessories (OpenDeskAcc opens none, GUESS T5), so there is no system window to give time to, to click in or to
-   close. SystemEdit(editCmd) says the command was not handled (FALSE), so that the application does the editing itself
-   (GUESS T16). */
+/* The PowerPC bridge has not yet attached these calls to the 68K Device Manager. The native 68K classic path implements
+   them; here SystemEdit remains FALSE and the void calls remain no-ops (GUESS T16). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
 {
 	(void)env; (void)args;

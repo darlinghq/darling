@@ -92,7 +92,7 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
   Scrap.h and ScrapManager.c (including the new reference that a clear gives). Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, the Desk Manager and Delay (SystemTask, SystemClick, SystemEdit, CloseDeskAcc, Delay): Inside Macintosh: Devices, Desk
-  Manager (the four routines act on desk accessories, which Darling does not have), and Operating System Utilities (Delay and
+  Manager (the PowerPC bridge does not yet attach those calls to the 68K Device Manager), and Operating System Utilities (Delay and
   TickCount, a tick being 1/60 second). Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, GetWTitle, UpdateDialog and SetControlFontStyle: Inside Macintosh: Macintosh Toolbox Essentials (the Window
   Manager's GetWTitle, the Dialog Manager's UpdateDialog and DrawDialog) and More Macintosh Toolbox (the Appearance Manager's
