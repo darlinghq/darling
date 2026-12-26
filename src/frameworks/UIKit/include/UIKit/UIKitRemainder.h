@@ -51,13 +51,6 @@ static const NSLayoutFormatOptions NSLayoutFormatSpacingMask = (NSLayoutFormatOp
 
 NS_ASSUME_NONNULL_BEGIN
 
-@protocol UILayoutSupport <NSObject>
-@property (nonatomic, readonly) CGFloat length;
-@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *topAnchor;
-@property (nonatomic, readonly, strong) NSLayoutYAxisAnchor *bottomAnchor;
-@property (nonatomic, readonly, strong) NSLayoutDimension *heightAnchor;
-@end
-
 @protocol UIContentSizeCategoryAdjusting <NSObject>
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 @end
@@ -98,8 +91,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) UIBehavioralStyle preferredBehavioralStyle;
 @end
 
-@interface UILabel (UIKitRemainder)
-@property (nonatomic) UIBaselineAdjustment baselineAdjustment;
+
+
+@interface UILabel (UIContentSizeCategoryAdjusting) <UIContentSizeCategoryAdjusting>
+@end
+
+@interface UITextField (UIContentSizeCategoryAdjusting) <UIContentSizeCategoryAdjusting>
+@end
+
+@interface UITextView (UIContentSizeCategoryAdjusting) <UIContentSizeCategoryAdjusting>
 @end
 
 @interface UIScreen (UIKitRemainder)
@@ -111,9 +111,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIImageView (UIKitRemainder)
-- (void)addSymbolEffect:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler;
-- (void)removeSymbolEffectOfType:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler;
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options completion:(nullable UISymbolEffectCompletion)completionHandler;
+- (void)addSymbolEffect:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
 @end
 
 @interface UIAction (UIKitRemainder)

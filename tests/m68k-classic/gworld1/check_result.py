@@ -15,8 +15,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 48:
-    bad.append("the result record is %d bytes, not 48 (the application did not reach its end)" % len(data))
+if len(data) != 64:
+    bad.append("the result record is %d bytes, not 64 (the application did not reach its end)" % len(data))
 else:
     magic, restored, curgw, upd = struct.unpack(">4sHHI", data[:12])
     if magic != b"GWD1":
@@ -28,8 +28,14 @@ else:
             "did" if curgw & 1 else "did not", "did" if curgw & 2 else "did not"))
     if upd & 0x80000000:
         bad.append("UpdateGWorld for the same size and depth returned gwFlagErr (0x%08x)" % upd)
-    for name, off, depth, black, white in (("8-bit", 16, 8, 0xFF, 0x00), ("32-bit", 32, 32, 0x000000, 0xFFFFFF)):
+    for name, off, image, depth, black, white in (("8-bit", 16, 48, 8, 0xFF, 0x00), ("32-bit", 32, 56, 32, 0x000000, 0xFFFFFF)):
         err, lock, pdepth, rowbytes, inside, outside = struct.unpack(">hHHHII", data[off:off + 16])
+        handle, _, size = struct.unpack(">HHi", data[image:image + 8])
+        # the pixel image is a relocatable block of the heap (Inside Macintosh: Imaging With QuickDraw, "Offscreen Graphics Worlds")
+        if handle != 1:
+            bad.append("%s world: RecoverHandle of the base address gave no handle of the pixel image" % name)
+        elif size < rowbytes * 16:
+            bad.append("%s world: the pixel image's block is %d bytes, less than 16 rows of %d" % (name, size, rowbytes))
         mask = 0xFF if depth == 8 else 0xFFFFFF
         if err != 0:
             bad.append("%s world: NewGWorld returned %d" % (name, err))

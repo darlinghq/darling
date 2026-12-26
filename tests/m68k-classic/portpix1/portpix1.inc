@@ -17,6 +17,8 @@
 	.set _OpenCPort, 0xAA00
 	.set _CloseCPort, 0xA87D
 	.set _PaintRect, 0xA8A2
+	.set _CopyBits, 0xA8EC
+	.set _SetPortPix, 0xAA06
 	.set _NewPtrClear, 0xA31E
 	.set _NewHandle, 0xA122
 
@@ -51,7 +53,12 @@
 	.set R_B_IN, 12			| byte: the second image (the program's own pixel map) inside the second rectangle
 	.set R_B_OUT, 13		| byte: and outside it
 	.set R_A_STILL, 14		| byte: the first image at the place of R_B_IN, which the second rectangle must not reach
-	.set RECORD_SIZE, 16
+	.set R_FIELD, 16		| long: 1 when portPixMap is the handle that SetPortPix was given
+	.set R_C_IN, 20			| byte: the third image (the map given to SetPortPix) inside the third rectangle
+	.set R_C_OUT, 21		| byte: and outside it
+	.set R_COPY_IN, 22		| byte: the second image where CopyBits copied the third rectangle from the port
+	.set R_SCR_END, 23		| byte: the screen at the place of R_A_IN after all of it
+	.set RECORD_SIZE, 24
 	.set RECORD_MAGIC, 0x43505431
 
 	.set PB_SIZE, 128

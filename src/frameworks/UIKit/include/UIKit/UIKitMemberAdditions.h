@@ -44,7 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) UIRectEdge edge;
 @end
 
-@protocol UIHoverEffect <NSObject>
+@protocol UIHoverEffect <NSObject, NSCopying>
 @end
 @interface UIHoverHighlightEffect : NSObject <UIHoverEffect>
 + (instancetype)effect;
@@ -56,13 +56,15 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)effect;
 @end
 
-/* The shape is a UIShape. */
+@class UIShape;
 @interface UIHoverStyle : NSObject <NSCopying>
-+ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(nullable id)shape;
-+ (instancetype)styleWithShape:(nullable id)shape;
++ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(nullable UIShape *)shape;
++ (instancetype)styleWithShape:(nullable UIShape *)shape;
 + (instancetype)automaticStyle;
 @property (nonatomic, strong) id<UIHoverEffect> effect;
-@property (nullable, nonatomic, strong) id shape;
+/* The effect as Swift set it.  Setting the effect clears it. */
+@property (nullable, nonatomic, strong) id darlingEffect;
+@property (nullable, nonatomic, strong) UIShape *shape;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @end
 
@@ -219,15 +221,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UILabel (UIKitAdditions)
-@property (nullable, nonatomic, strong) UIColor *shadowColor;
 @property (nonatomic) UILabelVibrancy preferredVibrancy;
-@property (nonatomic) BOOL adjustsFontSizeToFitWidth;
 @property (nonatomic) BOOL allowsDefaultTighteningForTruncation;
 @property (nonatomic) NSInteger lineBreakStrategy;
 @property (nonatomic) BOOL showsExpansionTextWhenTruncated;
 @property (nonatomic) CGFloat minimumFontSize;
 @property (nonatomic) BOOL adjustsLetterSpacingToFitWidth;
-@property (nullable, nonatomic, copy) NSAttributedString *attributedText;
 @end
 
 @interface UIScrollView (UIKitAdditions)
@@ -257,17 +256,17 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIImageView (UIKitAdditions)
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition;
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options;
-- (void)addSymbolEffect:(id)effect;
-- (void)addSymbolEffect:(id)effect options:(id)options;
-- (void)addSymbolEffect:(id)effect options:(id)options animated:(BOOL)animated;
-- (void)removeSymbolEffectOfType:(id)effect;
-- (void)removeSymbolEffectOfType:(id)effect options:(id)options;
-- (void)removeSymbolEffectOfType:(id)effect options:(id)options animated:(BOOL)animated;
-- (void)removeAllSymbolEffects;
-- (void)removeAllSymbolEffectsWithOptions:(id)options;
-- (void)removeAllSymbolEffectsWithOptions:(id)options animated:(BOOL)animated;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition NS_REFINED_FOR_SWIFT;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)addSymbolEffect:(id)effect options:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect options:(id)options NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)effect options:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffects NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffectsWithOptions:(id)options NS_REFINED_FOR_SWIFT;
+- (void)removeAllSymbolEffectsWithOptions:(id)options animated:(BOOL)animated NS_REFINED_FOR_SWIFT;
 @property (nonatomic) UIImageDynamicRange preferredImageDynamicRange;
 @property (nonatomic, readonly) UIImageDynamicRange imageDynamicRange;
 @end

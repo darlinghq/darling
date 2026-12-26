@@ -28,10 +28,13 @@ enum classic_status classic_events_init(uint8_t *lowmem, struct classic_error *e
 void classic_events_refresh_keymap(void);
 
 /* The polling calls: each runs one zero-timeout pass of the main run loop first (so Carbon timers, which run T5's deferred
-   tasks, and the mouse events that end a click, are handled), then asks Darling; TickCount adds the engine's Ticks offset. */
+   tasks, and the mouse events that end a click, are handled), then asks Darling; TickCount adds the engine's Ticks offset.
+   The pass is made at most once a tick, whichever of these calls asks for it (GUESS C159). */
 uint32_t ClassicTickCount(void);
 /* The engine's Ticks offset that TickCount and Delay add to Darling's clock; aborts before classic_events_init */
 uint32_t classic_events_ticks_offset(void);
+/* The next polling call makes its pass, however soon it comes */
+void classic_events_forget_pass(void);
 uint8_t ClassicButton(void);
 uint8_t ClassicStillDown(void);
 uint8_t ClassicWaitMouseUp(void);

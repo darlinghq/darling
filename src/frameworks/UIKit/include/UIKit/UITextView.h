@@ -110,6 +110,11 @@ UIKIT_EXTERN NSNotificationName const UITextViewTextDidBeginEditingNotification;
 UIKIT_EXTERN NSNotificationName const UITextViewTextDidEndEditingNotification;
 UIKIT_EXTERN NSNotificationName const UITextViewTextDidChangeNotification;
 
+@interface UITextView (UIWritingToolsSubclassing)
+/* The class of coordinator a subclass wants; nil for the usual one. */
+@property (nonatomic, readonly, nullable) Class subclassForWritingToolsCoordinator;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

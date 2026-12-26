@@ -20,6 +20,7 @@
  * Display P3 and exposed colors are converted when they are created; nothing
  * renders beyond standard dynamic range. */
 #import "UIKitPrivate.h"
+#import "UIKitAssetCatalog.h"
 #import <UIKit/UIColorExtras.h>
 #import <UIKit/UIImageExtras.h>
 #import <UIKit/UIGraphicsContext.h>
@@ -243,16 +244,17 @@ static void hsbFromRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat *h, CGFloat *s, 
 	return YES;
 }
 
-/* Named colors come from asset catalogs, which are not read: no name is
- * found, which these methods report with nil. */
+/* Named colors come from the bundle's asset catalog; nil when it has no color
+ * of the name.  A color with a dark value follows the traits it is resolved
+ * with, so the traits it is looked up for do not choose its value. */
 + (UIColor *)colorNamed:(NSString *)name
 {
-	return nil;
+	return _UIKitCatalogColor(name, nil);
 }
 
 + (UIColor *)colorNamed:(NSString *)name inBundle:(NSBundle *)bundle compatibleWithTraitCollection:(UITraitCollection *)traits
 {
-	return nil;
+	return _UIKitCatalogColor(name, bundle);
 }
 
 - (UIColorProminence)prominence

@@ -46,7 +46,19 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 78 };
+/* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
+enum {
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 100,
+	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
+#include "cfm_pkg1_carbon.inc"
+#include "cfm_pkg2_carbon.inc"
+#include "cfm_pkg3_carbon.inc"
+#include "cfm_pkg4_carbon.inc"
+#include "cfm_pkg5_carbon.inc"
+#include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
+		0 } / sizeof (const char *) - 1
+};
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -139,6 +151,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
 CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);

@@ -10,7 +10,10 @@
      0 the counter    1 the record the task was given    2 the ticks TickCount counted while the loop ran    3 the address of the record
      4 what VInstall returned (the low halfword is the OSErr)    5 1 if the task was entered while it was running
    It returns 0 if write wrote all of it. tests/ppc-cfm/check_vbl_pef.sh checks the values. Built like fixture_drvq.h. The task's procedure is the
-   transition vector itself, which an application built for CarbonLib passes as the vblAddr. */
+   transition vector itself, which an application built for CarbonLib passes as the vblAddr. The vbl-rd variant passes a routine descriptor that
+   main fills in in the data section, as a program does that builds its descriptors as static data (Inside Macintosh: PowerPC System Software,
+   "Mixed Mode Manager": goMixedModeTrap, version, flags, the selector fields and routineCount, then one routine record of procInfo, ISA
+   kPowerPCISA and the transition vector of the routine). */
 #ifndef FIXTURE_VBL_H
 #define FIXTURE_VBL_H
 
@@ -24,7 +27,9 @@ enum {
 	FXVB_TASK_AT = 32,      /* the VBLTask: qLink 0, qType 4, vblAddr 6, vblCount 10, vblPhase 12 */
 	FXVB_COUNT_AT = 48, FXVB_ARG_AT = 52, FXVB_START_AT = 56, FXVB_INSIDE_AT = 60,
 	FXVB_OUT_AT = 64, FXVB_OUT_LEN = 24,
-	FXVB_DATA_LEN = FXVB_OUT_AT + FXVB_OUT_LEN,
+	FXVB_RD_AT = FXVB_OUT_AT + FXVB_OUT_LEN, FXVB_RD_LEN = 32,  /* the routine descriptor of the vbl-rd variant */
+	FXVB_DATA_LEN = FXVB_RD_AT + FXVB_RD_LEN,
+	FXVB_VBL_PROC_INFO = 0x9802,  /* register based, the task in A0 */
 	FXVB_TICKS = 30,
 	FXVB_OP_STH = 44,
 	FXVB_I_TICKCOUNT = 0, FXVB_I_VINSTALL, FXVB_I_VREMOVE, FXVB_I_WRITE,
@@ -48,8 +53,17 @@ static void fxvb_out(struct fx_asm *a, int offset, unsigned index)
 	fx_emit(a, fx_d(FX_OP_STW, 5, 2, FXVB_OUT_AT + 4 * (int)index));
 }
 
-/* Returns the length of the fixture, 0 if it does not fit */
-static size_t fx_vbl(uint8_t *b)
+/* the word at offset(r2) = value */
+static void fxvb_word(struct fx_asm *a, int offset, uint32_t value)
+{
+	fx_emit(a, fx_d(FX_OP_ADDIS, 5, 0, (int)(value >> 16)));
+	fx_emit(a, fx_d(FX_OP_ORI, 5, 5, (int)(value & 0xFFFFu)));
+	fx_emit(a, fx_d(FX_OP_STW, 5, 2, offset));
+}
+
+/* Returns the length of the fixture, 0 if it does not fit. With static_descriptor the task's vblAddr is a routine descriptor in the data
+   section that holds the transition vector. */
+static size_t fx_vbl(uint8_t *b, int static_descriptor)
 {
 	static const char *const names[FXVB_IMPORTS] = { "TickCount", "VInstall", "VRemove", "write" };
 	struct fx_asm a;
@@ -69,11 +83,20 @@ static size_t fx_vbl(uint8_t *b)
 	delta_at = fx_emit(&a, fx_d(FX_OP_ADDI, 5, 5, 0));          /* addi r5, r5, task - this point */
 	fx_emit(&a, fx_d(FX_OP_STW, 5, 2, FXVB_VECTOR_AT));
 	fx_emit(&a, fx_d(FX_OP_STW, 2, 2, FXVB_VECTOR_AT + 4));
+	if (static_descriptor) {
+		/* goMixedModeTrap 0xAAFE, version 7, flags 0; reserved 0; selector fields and routineCount 0 (one record); the record: procInfo,
+		   reserved 0, ISA 1 (kPowerPCISA), routineFlags 0, the transition vector, reserved 0, selector 0 */
+		fxvb_word(&a, FXVB_RD_AT, 0xAAFE0700u);
+		fxvb_word(&a, FXVB_RD_AT + 12, FXVB_VBL_PROC_INFO);
+		fxvb_word(&a, FXVB_RD_AT + 16, 0x00010000u);
+		fx_emit(&a, fx_d(FX_OP_ADDI, 5, 2, FXVB_VECTOR_AT));
+		fx_emit(&a, fx_d(FX_OP_STW, 5, 2, FXVB_RD_AT + 20));
+	}
 	/* the record: qType 1 (vType), vblAddr the vector, vblCount 1 (the task runs at the next retrace), vblPhase 0 */
 	fxvb_li(&a, 5, 1);
 	fx_emit(&a, fx_d(FXVB_OP_STH, 5, 2, FXVB_TASK_AT + 4));
 	fx_emit(&a, fx_d(FXVB_OP_STH, 5, 2, FXVB_TASK_AT + 10));
-	fx_emit(&a, fx_d(FX_OP_ADDI, 5, 2, FXVB_VECTOR_AT));
+	fx_emit(&a, fx_d(FX_OP_ADDI, 5, 2, static_descriptor ? FXVB_RD_AT : FXVB_VECTOR_AT));
 	fx_emit(&a, fx_d(FX_OP_STW, 5, 2, FXVB_TASK_AT + 6));
 	fxvb_li(&a, 5, 0);
 	fx_emit(&a, fx_d(FXVB_OP_STH, 5, 2, FXVB_TASK_AT + 12));

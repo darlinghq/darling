@@ -7,6 +7,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "classic_callable.h"
 #include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_windows.h"
@@ -22,6 +23,8 @@ _Static_assert(CFM_NATIVE_TRAP_STUBS_AT + CLASSIC_TB_STUB_AREA_BYTES + 2 <= CFM_
 
 static struct cfm_mm68k mm;
 static struct cfm_mm68k_ops ops;
+static struct cfm_native *attached;  /* the environment cfm_native_attach_m68k was given */
+static int own_engine;               /* it made ops: there is a 68K engine of the launcher's own */
 static struct classic_glue_env definitions_env;
 static char model_message[200];
 
@@ -155,6 +158,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	uint32_t model = M68K_MODEL_68030;
 
 	import_host = n->env.host;
+	attached = n;
 	/* A 68000 or 68010 is a model for a classic 68k application, which the launcher runs on its own engine (Classic/classic_run.c); the
 	   68K routines of a PowerPC application need a 68020 or later (cfm_m68k.h), so such a model leaves Mixed Mode without a 68K side:
 	   a PowerPC program that calls 68K code is then told so by the bridge, and a classic application is not refused here. */
@@ -183,6 +187,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);
 	n->env.m68k = &ops;
+	own_engine = 1;
 	/* the 68K code resources of the program that the Toolbox calls (control, window and list definition functions) run on this engine, nested in
 	   the Toolbox call that reaches them (a guest address is a host address in this process) */
 	definitions_env = (struct classic_glue_env){ .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
@@ -190,5 +195,14 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	classic_windows_bind(&definitions_env, NULL);
 	classic_lists_bind(&definitions_env);
 	classic_files_publish_tables(&definitions_env);
+	/* 68K routines that Darling calls back pass this gate (classic_cb_invoke), on the program's threads and on Darling's (the Sound Manager's).
+	   It stays open: this engine lasts as long as the process. A classic application's engine opens it again for its own run. */
+	classic_callable_begin(&definitions_env);
 	return NULL;
+}
+
+void cfm_native_route_m68k(const struct cfm_mm68k_ops *to)
+{
+	if (attached != NULL)
+		attached->env.m68k = to != NULL ? to : own_engine ? &ops : NULL;
 }

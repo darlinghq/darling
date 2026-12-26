@@ -38,13 +38,13 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_swift_sdk_overlay(CloudKit)
 	darling_swift_sdk_overlay(CryptoTokenKit)
 endif()
-if (COMPONENT_dev_gui_common)
-	darling_swift_sdk_overlay(MetalKit)
-endif()
 if (COMPONENT_dev_gui_stubs_common)
 	darling_swift_sdk_overlay(Contacts)
 	darling_swift_sdk_overlay(GLKit)
-	darling_swift_sdk_overlay(AVFoundation)
+	# AVFoundation links AVFAudio, which is in fw-AVFAudio.
+	if (NOT "fw-AVFAudio" IN_LIST DARLING_SKIP_UNITS)
+		darling_swift_sdk_overlay(AVFoundation)
+	endif()
 	darling_swift_sdk_overlay(SafariServices)
 	darling_swift_sdk_overlay(SpriteKit)
 endif()
@@ -55,6 +55,12 @@ if (COMPONENT_gui_stubs)
 	darling_swift_sdk_overlay(Photos)
 	darling_swift_sdk_overlay(Vision)
 	darling_swift_sdk_overlay(MapKit)
+endif()
+# MetalKit is in the gui-cluster unit and its overlay imports ModelIO, which is in fw-ModelIO.
+if (COMPONENT_dev_gui_common AND COMPONENT_gui_stubs AND NOT "gui-cluster" IN_LIST DARLING_SKIP_UNITS
+		AND NOT "fw-ModelIO" IN_LIST DARLING_SKIP_UNITS)
+	darling_swift_sdk_overlay(Metal)
+	darling_swift_sdk_overlay(MetalKit)
 endif()
 
 # Force linker settings to match 3.30.5 behavior
@@ -160,6 +166,7 @@ else()
 				buildtools/elfdep
 				buildtools/getuuid
 				buildtools/iconset2icns
+				buildtools/macho-interface
 				wrapgen/wrapgen
 				rtsig)
 			if (NOT EXISTS "${HOST_TOOLS_BUILD_DIR}/${tool}")
@@ -172,7 +179,7 @@ else()
 		set(HOST_TOOLS_SRC_DIR "${CMAKE_BINARY_DIR}/host-tools-src")
 		file(MAKE_DIRECTORY "${HOST_TOOLS_SRC_DIR}")
 
-		file(WRITE "${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
+		darling_write_if_different("${HOST_TOOLS_SRC_DIR}/CMakeLists.txt" "
 	cmake_minimum_required(VERSION 3.13)
 	project(host_tools C CXX)
 	add_subdirectory(\"${CMAKE_CURRENT_SOURCE_DIR}/external/cctools-port/cctools/ld64/src\" ld64)
@@ -245,39 +252,39 @@ else()
 	file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/src/buildtools")
 	file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/src/libelfloader/wrapgen")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ld64/${APPLE_TARGET_TRIPLET_PRIMARY}-ld"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ld"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/ld")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ar")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ar"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/ar")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib")
 	execute_process(COMMAND ${CMAKE_COMMAND} -E create_symlink
 		"${APPLE_TARGET_TRIPLET_PRIMARY}-ranlib"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ar/ranlib")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/misc/lipo"
 		"${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc/lipo")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/buildtools/elfdep"
 		"${CMAKE_BINARY_DIR}/src/buildtools/elfdep")
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/buildtools/getuuid"
 		"${CMAKE_BINARY_DIR}/src/buildtools/getuuid")
 
-	execute_process(COMMAND ${CMAKE_COMMAND} -E copy
+	execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
 		"${HOST_TOOLS_BUILD_DIR}/wrapgen/wrapgen"
 		"${CMAKE_BINARY_DIR}/src/libelfloader/wrapgen/wrapgen")
 
@@ -291,6 +298,11 @@ else()
 	add_executable(iconset2icns IMPORTED GLOBAL)
 	set_target_properties(iconset2icns PROPERTIES
 		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/iconset2icns")
+
+	# use_ld64 writes the interface files of dylibs with $<TARGET_FILE:macho-interface>
+	add_executable(macho-interface IMPORTED GLOBAL)
+	set_target_properties(macho-interface PROPERTIES
+		IMPORTED_LOCATION "${HOST_TOOLS_BUILD_DIR}/buildtools/macho-interface")
 
 	# swift/prebuilt_install.cmake runs the build-machine copy of
 	# install_name_tool on the prebuilt dylibs. In a non-cross build the
@@ -345,6 +357,8 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/m
 # host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
 
+# before startup, which builds a host library against libpipewire
+include(PipeWire)
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
 add_subdirectory(appinfo)
@@ -361,7 +375,15 @@ endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
-include(PipeWire)
+if (HAVE_PIPEWIRE_LIBRARY)
+	include(wrap_elf)
+	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
+endif ()
+if (HAVE_PIPEWIRE_AUDIO)
+	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+	# 32-bit code cannot call into libpipewire itself.
+	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
+endif ()
 
 add_definitions(
 	-D__APPLE__
@@ -403,8 +425,21 @@ add_definitions(-target ${APPLE_TARGET_TRIPLET_PRIMARY})
 # instructions (and may check for them at run time), the CPU only gates what the
 # assembler accepts. With other slices next to arm64 the option goes to the arm64
 # compile only (-Xarch_arm64), so the Intel slices keep their own CPU.
+#
+# On an Intel host, arm64 code only ever runs in the Dynarmic translator, which
+# implements the Apple M1's instructions because applications built for Apple
+# silicon use them. There the baseline is the M1: ARMv8.0 has no LSE atomics, so
+# every atomic in our libraries is a load-exclusive/store-exclusive loop, which
+# the translator has to run through its exclusive monitor (about ten times the
+# cost of the single locked instruction it makes of an LSE atomic).
 if (TARGET_ARM64)
-	set(DARLING_ARM64_CPU "generic" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
+	darling_arch_from_processor("${CMAKE_SYSTEM_PROCESSOR}" _darling_host_arch)
+	if (_darling_host_arch STREQUAL "arm64")
+		set(_darling_arm64_cpu_default "generic")
+	else()
+		set(_darling_arm64_cpu_default "apple-m1")
+	endif()
+	set(DARLING_ARM64_CPU "${_darling_arm64_cpu_default}" CACHE STRING "Baseline -mcpu for compiled arm64 Mach-O code")
 	if (DARLING_ARCHS STREQUAL "arm64")
 		set(_darling_arm64_cpu_flag "-mcpu=${DARLING_ARM64_CPU}")
 	else()
@@ -447,8 +482,8 @@ include_directories(AFTER
 # after the Darwin compile flags above are set, so their objects use the SDK target.
 # the shared loader of the dbus wrapper (see native); it has no components
 darling_add_unit(core libdarlingdbus)
-# static PipeWire client code used by CoreAudio, CoreGraphics, AVFoundation and ScreenCaptureKit
-if (HAVE_PIPEWIRE)
+# static PipeWire client code used by CoreGraphics, AVFoundation and ScreenCaptureKit, and its host tests
+if (HAVE_PIPEWIRE_LIBRARY)
 	darling_add_unit(core libpipewire)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
@@ -559,6 +594,11 @@ if (COMPONENT_system)
 	# Swift code is 64-bit only
 	if (DARLING_ARCHS_64BIT OR NOT DARLING_SKIP_EMPTY_SLICES)
 		add_subdirectory(external/swift)
+		# Mac Catalyst binaries load these at their /System/iOSSupport paths.
+		darling_iossupport_swift_alias(libswiftWebKit.dylib)
+		if (TARGET swiftSwiftUI AND NOT TARGET swiftSwiftUI_iOSSupport)
+			darling_iossupport_alias(SwiftUI)
+		endif()
 	endif()
 endif()
 
@@ -668,6 +708,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(DirectoryService external/DirectoryService)
 	add_subdirectory(libacm)
 	add_subdirectory(libaks)
+	add_subdirectory(libchannel)
 	darling_add_unit(libcompression libcompression)
 	darling_add_unit(libAppleArchive libAppleArchive)
 	darling_add_unit(libate libate)
@@ -677,11 +718,15 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(liboah liboah)
 	darling_add_unit(libhvf libhvf)
 	add_subdirectory(libsandbox)
+	add_subdirectory(libCRFSuite)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libmis)
 	add_subdirectory(libCoreEntitlements)
+	add_subdirectory(libChineseTokenizer)
+	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
+	add_subdirectory(libSMC)
 	add_subdirectory(libsystemstats)
 	add_subdirectory(cfprefsd)
 	add_subdirectory(runningboardd)
@@ -694,7 +739,13 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libimage4)
 	add_subdirectory(libcryptex)
 	add_subdirectory(libsysdiagnose)
+	add_subdirectory(libboringssl)
+	add_subdirectory(libBASupport)
 	add_subdirectory(libSpatial)
+	add_subdirectory(librealtime_safety)
+	add_subdirectory(libAppleSSE)
+	add_subdirectory(libmecab)
+	add_subdirectory(libDisplayWarpSupport)
 	# launchd's event monitor; needs CoreServices (FSEvents)
 	add_subdirectory(eventmonitor)
 	add_subdirectory(usernoted)
@@ -800,6 +851,17 @@ darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
 
+if (COMPONENT_gui_stubs)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui_stubs")
+
+	darling_add_unit(libnfshared libnfshared)
+endif()
+
+# The guest tests of tests/src, after the frameworks they link
+if (ENABLE_TESTS)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/tests/src" "${CMAKE_BINARY_DIR}/tests/src")
+endif()
+
 # Subprojects after this line need C++ headers
 
 include_directories(BEFORE
@@ -841,6 +903,13 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
+	# Mac Catalyst binaries load MetalKit at its /System/iOSSupport path.
+	darling_iossupport_alias(MetalKit)
+
+	# Guest tests of Metal, built from the tests in the darling-metal submodule
+	if (ENABLE_TESTS AND BUILD_METAL)
+		add_subdirectory("${CMAKE_SOURCE_DIR}/tests/metal" "${CMAKE_BINARY_DIR}/tests/metal")
+	endif()
 endif()
 
 # JavaScriptCore, and with the webkit component WebCore, WebKitLegacy and WebKit,
@@ -850,6 +919,15 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	darling_add_unit(jsc external/WebKit/darling)
+endif()
+
+# The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show
+# pages of the real 64-bit WebKit: it links the real WebKit, so it comes after it
+# (see frameworks/WebKit/RunnerProtocol/WKRProtocol.h)
+if (COMPONENT_webkit AND DARLING_ARCHS_64BIT)
+	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
+
+	darling_add_unit(webkit-runner frameworks/WebKit/Runner)
 endif()
 
 # The units' descriptions, once every directory has been added. What libsystem_kernel publishes (for CoreServices
@@ -862,3 +940,8 @@ foreach (_darling_unit IN LISTS DARLING_EXPORT_UNITS)
 		darling_export_unit(${_darling_unit})
 	endif ()
 endforeach()
+
+# Last of all: the arm64 libraries installed above are translated ahead of time (darling-aot).
+if (TARGET darling-aot)
+	add_subdirectory(startup/mldr/emu/arm64/aot-install)
+endif()

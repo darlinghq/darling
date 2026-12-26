@@ -50,6 +50,7 @@ static NSString *const UINibTopLevelObjectsKey = @"UINibTopLevelObjectsKey";
 static NSString *const UINibConnectionsKey = @"UINibConnectionsKey";
 static NSString *const UINibVisibleWindowsKey = @"UINibVisibleWindowsKey";
 static NSString *const UINibKeyValuePairsKey = @"UINibKeyValuePairsKey";
+static NSString *const UINibTraitStorageListsKey = @"UINibTraitStorageListsKey";
 static NSString *const UINibAccessibilityConfigurationsKey = @"UINibAccessibilityConfigurationsKey";
 
 #pragma mark - Instantiation context
@@ -248,7 +249,7 @@ static void makeConnections(NSArray *connections)
 		context.bundle = _bundle;
 	NSMutableArray *stack = contextStack();
 	[stack addObject:context];
-	NSArray *objects, *topLevel, *connections, *keyValuePairs, *visibleWindows, *accessibility;
+	NSArray *objects, *topLevel, *connections, *keyValuePairs, *visibleWindows, *accessibility, *traitStorages;
 	@try {
 		objects = [decoder decodeObjectForKey:UINibObjectsKey];
 		topLevel = [decoder decodeObjectForKey:UINibTopLevelObjectsKey];
@@ -256,6 +257,7 @@ static void makeConnections(NSArray *connections)
 		visibleWindows = [decoder decodeObjectForKey:UINibVisibleWindowsKey];
 		accessibility = [decoder decodeObjectForKey:UINibAccessibilityConfigurationsKey];
 		keyValuePairs = [decoder decodeObjectForKey:UINibKeyValuePairsKey];
+		traitStorages = [decoder decodeObjectForKey:UINibTraitStorageListsKey];
 	} @finally {
 		[stack removeLastObject];
 	}
@@ -276,6 +278,11 @@ static void makeConnections(NSArray *connections)
 	for (id pair in keyValuePairs)
 		if ([pair respondsToSelector:@selector(apply)])
 			[pair performSelector:@selector(apply)];
+
+	/* Size class variations: for the traits at the time of loading, and again as they change. */
+	for (id list in traitStorages)
+		if ([list respondsToSelector:@selector(attachAndApplyTraits:)])
+			[list performSelector:@selector(attachAndApplyTraits:) withObject:[UITraitCollection currentTraitCollection]];
 
 	NSArray *all = [objects isKindOfClass:[NSArray class]] ? objects : topLevel;
 	for (id object in all) {

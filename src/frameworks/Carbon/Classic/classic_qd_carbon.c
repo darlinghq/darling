@@ -15,13 +15,14 @@
 #include "classic_late.h"
 #include "classic_qdprocs.h"
 
-CLASSIC_LATE(int16_t, NewGWorld, (void **world, int16_t depth, const void *bounds, void *ctab, void *device, uint32_t flags),
-	(world, depth, bounds, ctab, device, flags))
+/* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
+CLASSIC_LATE(int16_t, _QDNewSystemGWorld, (void **world, int16_t depth, const void *bounds), (world, depth, bounds))
 CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(void *, GetGDevice, (void), ())
 CLASSIC_LATE(const void *, GetPortBitMapForCopyBits, (void *port), (port))
 /* QuickDraw (QDPorts.c): for the Window Manager and this seam, a port draws into a pixel map's memory and has its format */
 CLASSIC_LATE_VOID(_QDPortUsePixels, (void *port, void **pixels), (port, pixels))
@@ -78,10 +79,11 @@ static void *q_new_port(void *ctx, struct classic_qd_rect *bounds, int is_color)
 	void *world = NULL;
 
 	(void)ctx;
-	/* A classic GrafPort is a 1-bit port (Imaging With QuickDraw, "The GrafPort Record"), and the 1-bit world is small enough for the partition of
-	   an application with 24-bit addressing, which a world of the screen's depth was not (OpenPort then made no port). The port of OpenCPort keeps
-	   the screen's depth. */
-	return NewGWorld(&world, is_color ? 0 : 1, bounds, NULL, NULL, 0) == 0 ? world : NULL;
+	/* A classic GrafPort is a 1-bit port (Imaging With QuickDraw, "The GrafPort Record"); the port of OpenCPort keeps the screen's depth. The port
+	   of OpenPort and OpenCPort draws into the screen on a Mac, with no pixel image of its own in the program's heap (Imaging With QuickDraw,
+	   "Basic QuickDraw": its portBits is screenBits), so the pixels Darling gives it are the system's, not a block of the application zone, which
+	   a port the size of the screen would take a large part of. */
+	return _QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) == 0 ? world : NULL;
 }
 
 static void q_dispose_port(void *ctx, void *port)
@@ -337,6 +339,17 @@ static int q_use_screen(void *ctx, void *port)
 	return 1;
 }
 
+static const uint8_t *q_device_pixmap(void *ctx)
+{
+	uint8_t **device = GetGDevice(), **pixels;
+
+	(void)ctx;
+	if (!device || !*device || device == GetMainDevice())
+		return NULL;
+	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
+	return pixels && *pixels ? *pixels : NULL;
+}
+
 static void q_set_port_pixmap(void *ctx, void *port, void *pm)
 {
 	void *cur = NULL;
@@ -368,7 +381,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
-	.set_port_pixmap = q_set_port_pixmap,
+	.set_port_pixmap = q_set_port_pixmap, .device_pixmap = q_device_pixmap,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

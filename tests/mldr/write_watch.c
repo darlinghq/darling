@@ -87,6 +87,24 @@ int main(void)
 	CHECK(__mldr_memory_written(memory, length) == 1);
 	CHECK(__mldr_memory_written(memory, length) == 0);
 
+	// two ranges that share a page (buffers next to each other): a look at one does not take the other's write away
+	char* left = memory + 8 * page;
+	const size_t half = 2 * page + page / 2;
+	char* right = left + half;
+	__mldr_memory_written(left, half);
+	__mldr_memory_written(right, half);
+	CHECK(__mldr_memory_written(left, half) == 0);
+	CHECK(__mldr_memory_written(right, half) == 0);
+	right[0] = 7; // in the page the two share
+	CHECK(__mldr_memory_written(left, half) == 1);
+	CHECK(__mldr_memory_written(right, half) == 1);
+	CHECK(__mldr_memory_written(left, half) == 0);
+	CHECK(__mldr_memory_written(right, half) == 0);
+	right[half - 1] = 8; // only in the right one's pages
+	CHECK(__mldr_memory_written(left, half) == 0);
+	CHECK(__mldr_memory_written(right, half) == 1);
+	CHECK(__mldr_memory_written(right, half) == 0);
+
 	printf("PASS\n");
 	return 0;
 }

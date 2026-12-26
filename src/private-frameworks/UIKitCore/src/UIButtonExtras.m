@@ -136,6 +136,13 @@ static void updateBackground(UIButton *button, UIButtonConfiguration *configurat
 		[button insertSubview:custom atIndex:0];
 }
 
+/* A configuration's titles take as many lines as they need when their line break mode wraps,
+ * and one otherwise (observed on macOS 26.7.3). */
+static NSInteger linesFor(NSLineBreakMode mode)
+{
+	return mode == NSLineBreakByWordWrapping || mode == NSLineBreakByCharWrapping ? 0 : 1;
+}
+
 static void updateConfigured(UIButton *button, UIButtonConfiguration *configuration)
 {
 	DarlingUIButtonState *state = stateOf(button);
@@ -146,10 +153,14 @@ static void updateConfigured(UIButton *button, UIButtonConfiguration *configurat
 
 	NSString *title = [configuration title];
 	NSAttributedString *attributed = [configuration attributedTitle];
+	/* A title set on the button shows when the configuration has none. */
+	if (title == nil && attributed == nil)
+		title = [button currentTitle];
 	if (title != nil || attributed != nil || [button _existingTitleLabel] != nil) {
 		UILabel *label = [button titleLabel];
 		applyText(label, title, attributed, [configuration titleTextAttributesTransformer], titleFont, foreground);
 		[label setLineBreakMode:[configuration titleLineBreakMode]];
+		[label setNumberOfLines:linesFor([configuration titleLineBreakMode])];
 	}
 	NSString *subtitle = [configuration subtitle];
 	if (subtitle != nil || [configuration attributedSubtitle] != nil || state->subtitleLabel != nil) {
@@ -157,6 +168,7 @@ static void updateConfigured(UIButton *button, UIButtonConfiguration *configurat
 		applyText(label, subtitle, [configuration attributedSubtitle], [configuration subtitleTextAttributesTransformer],
 		          [UIFont systemFontOfSize:MAX(11, points - 4)], [foreground colorWithAlphaComponent:0.75]);
 		[label setLineBreakMode:[configuration subtitleLineBreakMode]];
+		[label setNumberOfLines:linesFor([configuration subtitleLineBreakMode])];
 	}
 
 	UIImage *image = [configuration showsActivityIndicator] ? nil : [configuration image];
@@ -198,8 +210,7 @@ static void updateClassic(UIButton *button)
 	NSAttributedString *attributed = current(state->attributedTitles, button);
 	if (title != nil || attributed != nil || [button _existingTitleLabel] != nil) {
 		UILabel *label = [button titleLabel];
-		applyText(label, title, attributed, nil, state->font ?: [UIFont systemFontOfSize:18], [button currentTitleColor]);
-		[label setLineBreakMode:state->lineBreakMode];
+		applyText(label, title, attributed, nil, state->font ?: [label font], [button currentTitleColor]);
 	}
 	UIImage *image = [button currentImage];
 	UIImageSymbolConfiguration *symbols = current(state->symbolConfigurations, button);
@@ -240,9 +251,17 @@ static CGSize imageSizeOf(UIButton *button)
 	return image != nil ? [image size] : CGSizeZero;
 }
 
-static CGSize labelSize(UILabel *label)
+/* The size of a label's text, wrapped into width if it wraps and width is given. */
+static CGSize labelSize(UILabel *label, CGFloat width)
 {
-	return [[label text] length] > 0 ? [label intrinsicContentSize] : CGSizeZero;
+	if ([[label text] length] == 0)
+		return CGSizeZero;
+	CGSize size = [label intrinsicContentSize];
+	if ([label numberOfLines] != 1 && width > 0 && size.width > width) {
+		size = [label textRectForBounds:CGRectMake(0, 0, width, CGFLOAT_MAX) limitedToNumberOfLines:[label numberOfLines]].size;
+		size = CGSizeMake(ceil(size.width), ceil(size.height));
+	}
+	return size;
 }
 
 /* The title and subtitle stacked, and the image (or spinner) placed at one of
@@ -251,18 +270,28 @@ typedef struct {
 	CGSize text, image, total;
 } DarlingButtonMetrics;
 
-static DarlingButtonMetrics measure(UIButton *button, UIButtonConfiguration *configuration)
+/* width is the button's, or zero for no limit. */
+static DarlingButtonMetrics measure(UIButton *button, UIButtonConfiguration *configuration, CGFloat width)
 {
 	DarlingUIButtonState *state = stateOf(button);
-	CGSize title = labelSize([button _existingTitleLabel]);
-	CGSize subtitle = labelSize(state->subtitleLabel);
 	DarlingButtonMetrics metrics;
+	metrics.image = [configuration showsActivityIndicator] ? CGSizeMake(20, 20) : imageSizeOf(button);
+	NSDirectionalRectEdge placement = [configuration imagePlacement];
+	BOOL stacked = placement == NSDirectionalRectEdgeTop || placement == NSDirectionalRectEdgeBottom;
+	CGFloat room = 0;
+	if (width > 0) {
+		NSDirectionalEdgeInsets insets = [configuration contentInsets];
+		room = width - insets.leading - insets.trailing;
+		if (!stacked && metrics.image.width > 0)
+			room -= metrics.image.width + [configuration imagePadding];
+		room = MAX(room, 1);
+	}
+	CGSize title = labelSize([button _existingTitleLabel], room);
+	CGSize subtitle = labelSize(state->subtitleLabel, room);
 	CGFloat gap = title.height > 0 && subtitle.height > 0 ? [configuration titlePadding] : 0;
 	metrics.text = CGSizeMake(MAX(title.width, subtitle.width), title.height + gap + subtitle.height);
-	metrics.image = [configuration showsActivityIndicator] ? CGSizeMake(20, 20) : imageSizeOf(button);
 	CGFloat padding = metrics.text.width > 0 && metrics.image.width > 0 ? [configuration imagePadding] : 0;
-	NSDirectionalRectEdge placement = [configuration imagePlacement];
-	if (placement == NSDirectionalRectEdgeTop || placement == NSDirectionalRectEdgeBottom)
+	if (stacked)
 		metrics.total = CGSizeMake(MAX(metrics.text.width, metrics.image.width),
 		                           metrics.text.height + padding + metrics.image.height);
 	else
@@ -271,20 +300,27 @@ static DarlingButtonMetrics measure(UIButton *button, UIButtonConfiguration *con
 	return metrics;
 }
 
-CGSize _UIKitButtonSize(UIButton *button)
+CGSize _UIKitButtonSize(UIButton *button, CGFloat width)
 {
 	UIButtonConfiguration *configuration = rendered(button);
 	DarlingUIButtonState *state = stateOf(button);
 	if (configuration != nil) {
-		DarlingButtonMetrics metrics = measure(button, configuration);
+		DarlingButtonMetrics metrics = measure(button, configuration, width);
 		NSDirectionalEdgeInsets insets = [configuration contentInsets];
 		return CGSizeMake(ceil(metrics.total.width + insets.leading + insets.trailing),
 		                  ceil(metrics.total.height + insets.top + insets.bottom));
 	}
-	CGSize image = imageSizeOf(button), title = labelSize([button _existingTitleLabel]);
+	CGSize image = imageSizeOf(button), title = labelSize([button _existingTitleLabel], 0);
 	UIEdgeInsets insets = state->contentInsets;
 	return CGSizeMake(image.width + title.width + insets.left + insets.right,
 	                  MAX(image.height, title.height) + insets.top + insets.bottom);
+}
+
+BOOL _UIKitButtonWraps(UIButton *button)
+{
+	UIButtonConfiguration *configuration = rendered(button);
+	return configuration != nil && (linesFor([configuration titleLineBreakMode]) == 0
+	        || linesFor([configuration subtitleLineBreakMode]) == 0);
 }
 
 static void layoutConfigured(UIButton *button, UIButtonConfiguration *configuration)
@@ -296,7 +332,7 @@ static void layoutConfigured(UIButton *button, UIButtonConfiguration *configurat
 	CGRect bounds = [button bounds];
 	CGRect content = UIEdgeInsetsInsetRect(bounds, UIEdgeInsetsMake(insets.top, mirrored ? insets.trailing : insets.leading,
 	                                                                insets.bottom, mirrored ? insets.leading : insets.trailing));
-	DarlingButtonMetrics metrics = measure(button, configuration);
+	DarlingButtonMetrics metrics = measure(button, configuration, bounds.size.width);
 	CGFloat x = floor(CGRectGetMidX(content) - metrics.total.width / 2);
 	CGFloat y = floor(CGRectGetMidY(content) - metrics.total.height / 2);
 	CGFloat padding = metrics.text.width > 0 && metrics.image.width > 0 ? [configuration imagePadding] : 0;
@@ -325,14 +361,14 @@ static void layoutConfigured(UIButton *button, UIButtonConfiguration *configurat
 	[[button _existingImageView] setFrame:image];
 	[state->spinner setFrame:image];
 	UILabel *title = [button _existingTitleLabel];
-	CGSize titleSize = labelSize(title);
+	CGSize titleSize = labelSize(title, metrics.text.width);
 	UIButtonConfigurationTitleAlignment alignment = [configuration titleAlignment];
 	NSTextAlignment textAlignment = alignment == UIButtonConfigurationTitleAlignmentLeading ? NSTextAlignmentLeft
 		: alignment == UIButtonConfigurationTitleAlignmentTrailing ? NSTextAlignmentRight : NSTextAlignmentCenter;
 	[title setTextAlignment:textAlignment];
 	[title setFrame:CGRectMake(text.origin.x, text.origin.y, text.size.width, titleSize.height)];
 	[state->subtitleLabel setTextAlignment:textAlignment];
-	CGSize subtitleSize = labelSize(state->subtitleLabel);
+	CGSize subtitleSize = labelSize(state->subtitleLabel, metrics.text.width);
 	[state->subtitleLabel setFrame:CGRectMake(text.origin.x, CGRectGetMaxY(text) - subtitleSize.height,
 	                                          text.size.width, subtitleSize.height)];
 	UIBackgroundConfiguration *background = [configuration background];
@@ -376,7 +412,7 @@ void _UIKitButtonPrimaryAction(UIButton *button)
  * asks, each moved by its edge insets. */
 static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CGRect *titleRect)
 {
-	CGSize image = imageSizeOf(button), title = labelSize([button _existingTitleLabel]);
+	CGSize image = imageSizeOf(button), title = labelSize([button _existingTitleLabel], 0);
 	title.width = MIN(title.width, MAX(0, content.size.width - image.width));
 	CGFloat width = image.width + title.width;
 	UIControlContentHorizontalAlignment horizontal = [button effectiveContentHorizontalAlignment];
@@ -585,7 +621,11 @@ static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CG
 - (UIFont *)font { return stateOf(self)->font ?: [UIFont systemFontOfSize:18]; }
 - (void)setFont:(UIFont *)font { stateOf(self)->font = font; _UIKitButtonUpdate(self); }
 - (NSLineBreakMode)lineBreakMode { return stateOf(self)->lineBreakMode; }
-- (void)setLineBreakMode:(NSLineBreakMode)mode { stateOf(self)->lineBreakMode = mode; _UIKitButtonUpdate(self); }
+- (void)setLineBreakMode:(NSLineBreakMode)mode
+{
+	stateOf(self)->lineBreakMode = mode;
+	[[self titleLabel] setLineBreakMode:mode];
+}
 - (CGSize)titleShadowOffset { return stateOf(self)->shadowOffset; }
 - (void)setTitleShadowOffset:(CGSize)offset { stateOf(self)->shadowOffset = offset; }
 - (UIEdgeInsets)contentEdgeInsets { return stateOf(self)->contentInsets; }

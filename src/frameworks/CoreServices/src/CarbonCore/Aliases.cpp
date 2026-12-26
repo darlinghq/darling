@@ -459,8 +459,9 @@ OSErr aliasFileKind(const FSRef* ref, bool* isAlias, bool* isLink)
 	OSErr err = FSGetCatalogInfo(ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL);
 	if (err != noErr)
 		return err;
-	// the Finder flags of a file are the 2 bytes after the file type and the creator, big-endian
-	UInt16 flags = (UInt16) ((info.finderInfo[8] << 8) | info.finderInfo[9]);
+	// the Finder flags of a file are the 2 bytes after the file type and the creator
+	UInt16 flags;
+	memcpy(&flags, &info.finderInfo[8], sizeof(flags));
 	*isAlias = (flags & kFinderAliasFlag) != 0;
 	return noErr;
 }
@@ -506,7 +507,6 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 	OSErr err = FSOpenResourceFile(ref, forkName.length, forkName.unicode, fsRdPerm, &refNum);
 	if (err != noErr)
 		return eofErr;
-	UseResFile(refNum);
 	Handle record = Get1Resource('alis', 0);
 	if (record == NULL)
 	{
@@ -749,6 +749,20 @@ OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon
 {
 	(void) logon;
 	return ResolveAlias(fromFile, alias, target, wasChanged);
+}
+
+// The FSSpec form of FSUpdateAlias (Inside Macintosh: Files, "Alias Manager"): the record is made again from the target.
+OSErr UpdateAlias(const FSSpec* fromFile, const FSSpec* target, AliasHandle alias, Boolean* wasChanged)
+{
+	FSRef targetRef, fromRef;
+	if (wasChanged)
+		*wasChanged = false;
+	if (!target)
+		return paramErr;
+	OSErr err = FSpMakeFSRef(target, &targetRef);
+	if (err == noErr && fromFile)
+		err = FSpMakeFSRef(fromFile, &fromRef);
+	return err != noErr ? err : FSUpdateAlias(fromFile ? &fromRef : nullptr, &targetRef, alias, wasChanged);
 }
 
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged)

@@ -7,6 +7,9 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 
 set(FRAMEWORK_VERSION "A")
 
+# elfcalls.h: whether the pixels of a window port were written (QDDrawing.c)
+include_directories("${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls")
+
 generate_sdk_framework(QD
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/QD"
@@ -55,6 +58,16 @@ add_framework(QD
         system
 )
 
+if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
+	# Worlds of 1 to 8 bits over the program's memory; no window is made
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	add_darling_executable(qd_gworld_from_ptr_indexed ARCHS i386 SOURCES ${CMAKE_SOURCE_DIR}/tests/src/qd_gworld_from_ptr_indexed.c)
+	target_link_libraries(qd_gworld_from_ptr_indexed Carbon CoreGraphics CoreFoundation)
+	add_test(NAME qd_gworld_from_ptr_indexed COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:qd_gworld_from_ptr_indexed>)
+	set_tests_properties(qd_gworld_from_ptr_indexed PROPERTIES TIMEOUT 90)
+endif ()
+
 if (DARLING_PPC)
 	set(qd_ppc_sources "")
 	foreach (source IN ITEMS QD.c QDRects.c QDRegions.c QDLines.c QDPorts.c QDCallerPorts.c QDPortState.c QDRgnDef.c QDPolygons.c QDDevices.c QDDisplayManager.c
@@ -69,7 +82,7 @@ if (DARLING_PPC)
 		SOURCES ${qd_ppc_sources}
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
-			"${CMAKE_CURRENT_SOURCE_DIR}/src"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls"
 			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		OUTPUT_NAME QD

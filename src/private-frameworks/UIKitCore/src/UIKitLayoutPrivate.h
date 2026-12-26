@@ -48,6 +48,10 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
  * -layoutGuides. */
 - (NSArray *)_layoutEngineGuides;
 - (NSArray *)_layoutEngineConstraints;
+/* UIKit's private two-pass hooks; applications' own views override them. */
+- (BOOL)_needsDoubleUpdateConstraintsPass;
+- (void)_prepareForFirstIntrinsicContentSizeCalculation;
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
 @end
 
 @interface UILayoutGuide (UIKitCorePrivate)
@@ -55,5 +59,9 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 @end
 
 NS_ASSUME_NONNULL_END
+
+/* Sets the height of a view controller's top or bottom layout guide view to
+ * the inset at its edge (UILayoutSupport.m); does nothing for other views. */
+void _UIKitUpdateLayoutSupport(UIView *view);
 
 #endif /* UIKITCORE_UIKITLAYOUTPRIVATE_H */

@@ -10,6 +10,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 # The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
 get_filename_component(CLASSIC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../.. ABSOLUTE)
+include(${CLASSIC_ROOT}/cmake/write_if_different.cmake)
 
 set(CLASSIC_DEFS ${CLASSIC_ROOT}/src/external/multiversal/defs)
 if(NOT EXISTS ${CLASSIC_DEFS})
@@ -65,7 +66,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h QuickTime/QuickTime.h classic_windows.h classic_lists.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h classic_components.h classic_procs.h CarbonCore/Script.h CarbonCore/DateTimeUtils.h CarbonCore/NumberFormatting.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_diskinit.h classic_nav.h CarbonCore/StringCompare.h QuickTime/QuickTime.h classic_windows.h classic_lists.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h classic_components.h classic_procs.h CarbonCore/Script.h CarbonCore/DateTimeUtils.h CarbonCore/NumberFormatting.h CarbonCore/OSUtils.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -194,7 +195,7 @@ endforeach()
 if(CLASSIC_EVENT_TRAPS)
 	message(FATAL_ERROR "trap-status.tsv has no line for: ${CLASSIC_EVENT_TRAPS}")
 endif()
-file(WRITE ${CLASSIC_EVENTS_DIR}/trap-status.tsv "${CLASSIC_EVENTS_MAPPING}")
+darling_write_if_different(${CLASSIC_EVENTS_DIR}/trap-status.tsv "${CLASSIC_EVENTS_MAPPING}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv)
 add_custom_command(OUTPUT ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
@@ -278,11 +279,11 @@ add_test(NAME classic_zone COMMAND test_classic_zone)
 # The decoder of classic QuickDraw region data (QD's QDClassicRegion.h).
 add_executable(test_classic_region ${CLASSIC_TESTS}/check_classic_region.c)
 target_compile_options(test_classic_region PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_region PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/ApplicationServices/QD/src)
+target_include_directories(test_classic_region PRIVATE ${CLASSIC_ROOT}/src/frameworks/ApplicationServices/QD/src)
 add_test(NAME classic_region COMMAND test_classic_region)
 
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
+add_library(classic_mem STATIC classic_mem.c classic_ppcmem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
@@ -298,7 +299,7 @@ target_include_directories(test_classic_menu_colors PRIVATE ${CLASSIC_TESTS} ${C
 target_compile_options(test_classic_menu_colors PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 add_test(NAME classic_menu_colors COMMAND test_classic_menu_colors)
 
-foreach(check mem mem24 memfam resmem mirror grafport menus qdprocs)
+foreach(check mem mem24 ppcmem memfam resmem mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
@@ -339,6 +340,12 @@ target_link_libraries(test_classic_components PRIVATE classic_glue)
 set_target_properties(test_classic_components PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 target_link_options(test_classic_components PRIVATE -no-pie)
 add_test(NAME classic_components COMMAND test_classic_components)
+# The Disk Initialization Package (classic_diskinit.c), which needs nothing else:
+add_executable(test_classic_diskinit ${CLASSIC_TESTS}/check_diskinit.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_diskinit.c)
+target_compile_options(test_classic_diskinit PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_diskinit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_diskinit COMMAND test_classic_diskinit)
+
 # The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
 # dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
 add_executable(test_classic_pack6 ${CLASSIC_TESTS}/check_pack6.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_pack6.c)
@@ -383,30 +390,13 @@ target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport
 add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
-# (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
+# (src/libpef/tests, without cfm_classic_stub).
 set(CLASSIC_CFM_DIR ${CLASSIC_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-if(TARGET cfm_front)
-	set(CLASSIC_CFM_LIB cfm_front)
-else()
-	set(CLASSIC_PEF_DIR ${CLASSIC_ROOT}/src/libpef)
-	add_library(classic_cfm_core STATIC
-		${CLASSIC_PEF_DIR}/pef.c ${CLASSIC_PEF_DIR}/pef_pidata.c ${CLASSIC_PEF_DIR}/pef_loader.c
-		${CLASSIC_PEF_DIR}/pef_reloc.c ${CLASSIC_PEF_DIR}/pef_prepare.c ${CLASSIC_PEF_DIR}/pef_exports.c
-		${CLASSIC_CFM_DIR}/cfm_status.c ${CLASSIC_CFM_DIR}/cfm_layout.c ${CLASSIC_CFM_DIR}/cfm_resolve.c
-		${CLASSIC_CFM_DIR}/cfm_fragments.c ${CLASSIC_CFM_DIR}/cfm_fragments_carbon.c ${CLASSIC_CFM_DIR}/cfm_libmap.c
-		${CLASSIC_CFM_DIR}/cfm_qd.c ${CLASSIC_CFM_DIR}/cfm_bridge.c ${CLASSIC_CFM_DIR}/cfm_stdclib.c
-		${CLASSIC_CFM_DIR}/cfm_launch.c ${CLASSIC_CFM_DIR}/cfm_run.c ${CLASSIC_CFM_DIR}/cfm_upp.c
-		${CLASSIC_CFM_DIR}/cfm_codepool.c ${CLASSIC_CFM_DIR}/cfm_gate.c ${CLASSIC_CFM_DIR}/cfm_native.c
-		${CLASSIC_CFM_DIR}/cfm_adapt.c ${CLASSIC_CFM_DIR}/cfm_mixedmode.c ${CLASSIC_CFM_DIR}/cfm_host_posix.c
-		${CLASSIC_CFM_DIR}/cfm_initblock.c ${CLASSIC_CFM_DIR}/cfm_file.c ${CLASSIC_CFM_DIR}/cfm_main.c
-		${CLASSIC_CFM_DIR}/cfm_resfork.c ${CLASSIC_CFM_DIR}/cfm_resource.c)
-	target_include_directories(classic_cfm_core PUBLIC ${CLASSIC_PEF_DIR}/include ${CLASSIC_CFM_DIR}
-		${CLASSIC_ROOT}/src/frameworks/CoreServices/src/CarbonCore ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(classic_cfm_core PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion -pthread)
-	target_link_options(classic_cfm_core PUBLIC -pthread)
-	target_link_libraries(classic_cfm_core PUBLIC ${CMAKE_DL_LIBS})
-	set(CLASSIC_CFM_LIB classic_cfm_core)
+if(NOT TARGET cfm_front)
+	# This directory configured on its own: the launcher's core comes from src/libpef/tests, as in the main build
+	add_subdirectory(${CLASSIC_ROOT}/src/libpef/tests ${CMAKE_CURRENT_BINARY_DIR}/pef-tests)
 endif()
+set(CLASSIC_CFM_LIB cfm_front)
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
 # classic_mm.c includes the generated AppearanceLib and NavigationLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
@@ -417,7 +407,7 @@ target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_link_libraries(classic_cfm68k_load PUBLIC classic_image classic_glue ${CLASSIC_CFM_LIB})
 add_dependencies(classic_cfm68k_load classic_gen_tables)
 
-add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_mouse.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_launch PUBLIC classic_mem classic_cfm68k_load ${CLASSIC_CFM_LIB})
@@ -474,6 +464,14 @@ target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
 target_link_libraries(test_classic_screen PRIVATE classic_image)
 add_test(NAME classic_screen COMMAND test_classic_screen)
+
+# The low-memory globals of the mouse (classic_mouse.h)
+add_executable(test_classic_mouse ${CLASSIC_TESTS}/check_mouse.c classic_mouse.c)
+target_compile_options(test_classic_mouse PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_mouse PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+add_dependencies(test_classic_mouse classic_gen_tables)
+target_link_libraries(test_classic_mouse PRIVATE classic_image)
+add_test(NAME classic_mouse COMMAND test_classic_mouse)
 
 # What the classic screen does when the window system asks to close it (HIToolbox ClassicClose.h)
 add_executable(test_classic_close ${CLASSIC_TESTS}/check_close.c)

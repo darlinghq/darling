@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _MLDR_EMU_PPC_BACKEND_H_
 #define _MLDR_EMU_PPC_BACKEND_H_
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -43,7 +44,10 @@ extern "C" {
 // Version 4 adds darling_ppc_thread_id and darling_ppc_interrupt_thread, so that a host thread can ask the guest code
 // that runs on another thread for the interrupt callback (mldr's tick for the vertical retrace tasks of a classic
 // program, emu_ppc_tick.c).
-#define EMU_PPC_BACKEND_ABI_VERSION 4U
+//
+// Version 5 adds darling_ppc_copy, so that mldr can read and write the guest's memory for a system call without a
+// system call of its own.
+#define EMU_PPC_BACKEND_ABI_VERSION 5U
 
 // The registers of a guest thread, as the backend hands them to mldr and takes them back.
 struct emu_ppc_cpu {
@@ -125,6 +129,12 @@ typedef void (*emu_ppc_invalidate_fn)(uint64_t start, uint64_t length);
 // mprotect, munmap (PROT_NONE) or mremap. Pages known to be read-only run without a check for their code changing,
 // because that takes an mprotect, so report every change. Any thread may call it.
 typedef void (*emu_ppc_protect_fn)(uint64_t start, uint64_t length, int prot);
+
+// Copies `length` bytes from `src` to `dst`, one of which is guest memory (the part below 4 GiB): 0, or -EFAULT if
+// the guest memory is not mapped there, or not with the access the copy needs (the bytes before the fault may have
+// been copied). The backend's fault handler takes the fault, so any thread may call it, one that never ran guest
+// code included; not a signal handler.
+typedef int (*emu_ppc_copy_fn)(void* dst, const void* src, size_t length);
 
 #ifdef __cplusplus
 }

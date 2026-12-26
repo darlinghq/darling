@@ -211,7 +211,15 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 static const char *system_heap_name(const char *name)
 {
 	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
-		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" },
+#include "cfm_pkg1_aliases.inc"
+#include "cfm_pkg2_aliases.inc"
+#include "cfm_pkg3_aliases.inc"
+#include "cfm_pkg4_aliases.inc"
+#include "cfm_pkg5_aliases.inc"
+#include "cfm_pkg6_aliases.inc"
+#include "cfm_pkg7_aliases.inc"
+	};
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -233,7 +241,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	uint8_t *vector;
 	int found;
 
-	if (kind != CFM_STDCLIB_NONE) {
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->program_routine != NULL && group != NULL
+		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
+		routine = NULL;
+		found = 1;
+	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
 		if (!runtime_address(r, lib, sym, kind, &p))
 			return 0;

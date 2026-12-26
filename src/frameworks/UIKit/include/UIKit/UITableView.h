@@ -23,11 +23,18 @@
 #import <UIKit/UILabel.h>
 #import <UIKit/UIImageView.h>
 #import <UIKit/UIViewController.h>
+#import <UIKit/UIFocus.h>
 #import <UIKit/NSIndexPath+UIKitAdditions.h>
 #import <UIKit/UITableViewDragAndDrop.h>
 #import <UIKit/UIVisualEffectView.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+__attribute__((visibility("default")))
+@interface UITableViewFocusUpdateContext : UIFocusUpdateContext
+@property (nonatomic, strong, readonly, nullable) NSIndexPath *previouslyFocusedIndexPath;
+@property (nonatomic, strong, readonly, nullable) NSIndexPath *nextFocusedIndexPath;
+@end
 
 @class UINib;
 @class UITableView, UITableViewCell, UITableViewHeaderFooterView, UIContextualAction, UISwipeActionsConfiguration, UITableViewRowAction, UIContextMenuInteraction;

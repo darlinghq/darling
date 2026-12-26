@@ -19,7 +19,9 @@
 
 #import <CoreImage/CIImage.h>
 #import <ImageIO/ImageIO.h>
+#import <IOSurface/IOSurfaceRef.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
 
 // Value observed on macOS 26.1 (Build 25B78) via black-box inspection.
 // Test: tests/src/coreimage_sdk_constants.m
@@ -49,6 +51,10 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
 /* The pixels are copied, so the buffer can be reused at once. The image is in the generic RGB space: the
    pixel buffer's own colour attachments are not read. */
 - (instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
+#if defined(__ppc__)
+    [self release];
+    return nil;
+#else
     if (pixelBuffer == NULL || CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
         [self release];
         return nil;
@@ -72,7 +78,78 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     self = [self initWithCGImage: image];
     CGImageRelease(image);
     return self;
+#endif
 }
+
+// There is no IOSurface framework for ppc (it came with 10.6).
+#ifndef __ppc__
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface {
+    return [[[self alloc] initWithIOSurface: surface options: nil] autorelease];
+}
+
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options {
+    return [[[self alloc] initWithIOSurface: surface options: options] autorelease];
+}
+
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface {
+    return [self initWithIOSurface: surface options: nil];
+}
+
+/* The surface's pixels are copied when the image is made, so later changes to the surface do not show in it.
+   Single-plane surfaces with 8-bit BGRA, RGBA, ARGB or ABGR pixels (premultiplied alpha) are supported; any
+   other surface gives nil. Of the options only kCIImageColorSpace is read: a colour space to tag the pixels
+   with, or NSNull for none (device RGB here); the default is sRGB. */
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options {
+    if (surface == NULL || IOSurfaceGetPlaneCount(surface) > 1 || IOSurfaceGetBytesPerElement(surface) != 4) {
+        [self release];
+        return nil;
+    }
+    CGBitmapInfo info;
+    switch (IOSurfaceGetPixelFormat(surface)) {
+        case 'BGRA': info = kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little; break;
+        case 'RGBA': info = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big; break;
+        case 'ARGB': info = kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Big; break;
+        case 'ABGR': info = kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Little; break;
+        default:
+            [self release];
+            return nil;
+    }
+    size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
+    size_t bytesPerRow = IOSurfaceGetBytesPerRow(surface);
+    if (width == 0 || height == 0 || IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) != KERN_SUCCESS) {
+        [self release];
+        return nil;
+    }
+    CFDataRef pixels = CFDataCreate(NULL, IOSurfaceGetBaseAddress(surface), bytesPerRow * height);
+    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+
+    id requested = [options objectForKey: kCIImageColorSpace];
+    CGColorSpaceRef space;
+    if (requested == [NSNull null]) {
+        space = CGColorSpaceCreateDeviceRGB();
+    } else if (requested != nil && CFGetTypeID((CFTypeRef) requested) == CGColorSpaceGetTypeID()
+            && CGColorSpaceGetModel((CGColorSpaceRef) requested) == kCGColorSpaceModelRGB) {
+        space = CGColorSpaceRetain((CGColorSpaceRef) requested);
+    } else {
+        space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    }
+    CGDataProviderRef provider = pixels ? CGDataProviderCreateWithCFData(pixels) : NULL;
+    CGImageRef image = provider ? CGImageCreate(width, height, 8, 32, bytesPerRow, space, info, provider, NULL, false,
+        kCGRenderingIntentDefault) : NULL;
+    CGDataProviderRelease(provider);
+    if (pixels) {
+        CFRelease(pixels);
+    }
+    CGColorSpaceRelease(space);
+    if (image == NULL) {
+        [self release];
+        return nil;
+    }
+    self = [self initWithCGImage: image];
+    CGImageRelease(image);
+    return self;
+}
+#endif
 
 + (CIImage *) imageWithContentsOfURL: (NSURL *) url {
     return [[[self alloc] initWithContentsOfURL: url] autorelease];
@@ -160,7 +237,61 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGContextRelease(context);
     CIImage *result = [CIImage imageWithCGImage: image];
     CGImageRelease(image);
+    result->_samplesNearest = _samplesNearest;
     return result;
+}
+
+// The pixels are rendered at once. Transforms that keep pixels on the grid (whole
+// scales and moves, quarter turns) copy them without blending.
+- (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform {
+    if (_cgImage == NULL) {
+        return self;
+    }
+    CGRect source = [self extent];
+    CGRect area = CGRectIntegral(CGRectApplyAffineTransform(source, transform));
+    CIImage *result = nil;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, area.size.width, area.size.height, 8, 0, space,
+        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (context == NULL) {
+        return nil;
+    }
+    if (_samplesNearest || (transform.a == round(transform.a) && transform.b == round(transform.b) &&
+        transform.c == round(transform.c) && transform.d == round(transform.d))) {
+        CGContextSetInterpolationQuality(context, kCGInterpolationNone);
+    }
+    if (_samplesNearest) {
+        // No blended pixels along the edges of an extent that is not whole.
+        CGContextSetShouldAntialias(context, NO);
+    }
+    CGContextTranslateCTM(context, -area.origin.x, -area.origin.y);
+    CGContextConcatCTM(context, transform);
+    CGContextDrawImage(context, source, _cgImage);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    result = [CIImage imageWithCGImage: image];
+    CGImageRelease(image);
+    if (result != nil) {
+        result->_origin = area.origin;
+        result->_samplesNearest = _samplesNearest;
+    }
+    return result;
+}
+
+- (CIImage *) _imageSamplingNearest: (BOOL) nearest {
+    CIImage *result = [CIImage imageWithCGImage: _cgImage];
+    result->_origin = _origin;
+    result->_samplesNearest = nearest;
+    return result;
+}
+
+- (CIImage *) imageBySamplingNearest {
+    return [self _imageSamplingNearest: YES];
+}
+
+- (CIImage *) imageBySamplingLinear {
+    return [self _imageSamplingNearest: NO];
 }
 
 - (CIImage *) imageByApplyingOrientation: (int) orientation {
@@ -180,7 +311,7 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
         return CGRectNull;
     }
 
-    return CGRectMake(0, 0, CGImageGetWidth(_cgImage), CGImageGetHeight(_cgImage));
+    return CGRectMake(_origin.x, _origin.y, CGImageGetWidth(_cgImage), CGImageGetHeight(_cgImage));
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

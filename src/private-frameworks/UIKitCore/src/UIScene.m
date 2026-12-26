@@ -134,6 +134,14 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 {
 	NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
 	id<UISceneDelegate> delegate = _delegate;
+	/* A scene leaves the foreground before it is detached; there are no
+	 * calls for the detaching itself. */
+	if (target == UISceneActivationStateUnattached) {
+		if (_activationState != UISceneActivationStateUnattached)
+			[self _setActivationState:UISceneActivationStateBackground];
+		_activationState = UISceneActivationStateUnattached;
+		return;
+	}
 	while (_activationState != target) {
 		switch (_activationState) {
 		case UISceneActivationStateUnattached:
@@ -163,8 +171,6 @@ NSNotificationName const UISceneDidEnterBackgroundNotification = @"UISceneDidEnt
 			_activationState = UISceneActivationStateForegroundInactive;
 			break;
 		}
-		if (target == UISceneActivationStateUnattached)
-			break;
 	}
 }
 

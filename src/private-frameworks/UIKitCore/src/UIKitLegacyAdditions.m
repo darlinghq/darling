@@ -77,6 +77,7 @@
 {
 	UISliderTrackConfiguration *configuration = [[self alloc] init];
 	configuration->_ticks = [ticks copy];
+	configuration.allowsTickValuesOnly = YES;
 	configuration.maximumEnabledValue = 1;
 	return configuration;
 }
@@ -85,7 +86,7 @@
 {
 	NSMutableArray *ticks = [NSMutableArray array];
 	for (NSInteger i = 0; i < count; i++)
-		[ticks addObject:[UISliderTick tickWithPosition:count > 1 ? (float)i / (count - 1) : 0 title:nil image:nil]];
+		[ticks addObject:[UISliderTick tickWithPosition:count > 1 ? (float)i / (count - 1) : 0.5f title:nil image:nil]];
 	return [self configurationWithTicks:ticks];
 }
 
@@ -103,19 +104,7 @@
 
 @end
 
-static char trackKey, spacingKey;
-
-/* Stored only: the track is drawn without ticks. */
-@implementation UISlider (UIKitTicks)
-
-- (UISliderTrackConfiguration *)trackConfiguration { return objc_getAssociatedObject(self, &trackKey); }
-
-- (void)setTrackConfiguration:(UISliderTrackConfiguration *)configuration
-{
-	objc_setAssociatedObject(self, &trackKey, configuration, OBJC_ASSOCIATION_COPY_NONATOMIC);
-}
-
-@end
+static char spacingKey;
 
 /* Stored only: the arrangement still uses the stack view's spacing. */
 @implementation UIStackView (UIKitCustomSpacing)
@@ -247,9 +236,10 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 
 @end
 
-/* The sizes documented for iOS; not compared with Mac Catalyst. */
+/* The sizes a Mac Catalyst process on macOS 26.7 reports. */
 @implementation UIFont (UIKitSystemSizes)
 
++ (CGFloat)systemFontSize { return 14; }
 + (CGFloat)labelFontSize { return 17; }
 + (CGFloat)buttonFontSize { return 18; }
 + (CGFloat)smallSystemFontSize { return 12; }

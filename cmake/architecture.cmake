@@ -179,6 +179,8 @@ function(darling_xarch_flags out)
     set(${out} "${result}" PARENT_SCOPE)
 endfunction()
 
+include("${CMAKE_CURRENT_LIST_DIR}/darling_interface.cmake")
+
 # darling_lipo(<name> OUTPUT <file> SLICES <target>... [IMPORTED <SHARED|STATIC>] [EXCLUDE_FROM_ALL])
 #
 # Joins the files of the SLICES targets, one or more thin (or fat) Mach-O files of distinct
@@ -207,13 +209,30 @@ function(darling_lipo name)
     # a rule that has the file as its OUTPUT.
     get_filename_component(output_name "${LIPO_OUTPUT}" NAME)
     set(stamp "${LIPO_OUTPUT}.lipo-stamp")
+
+    # A shared library to link against gets an interface file (darling_interface.cmake), which takes
+    # in what its slices re-export.
+    set(interface_byproducts "")
+    set(interface_command "")
+    if (LIPO_IMPORTED STREQUAL "SHARED" AND TARGET macho-interface)
+        set(iface "${CMAKE_BINARY_DIR}/interfaces/${name}.interface")
+        set(fold_inputs "")
+        foreach (slice IN LISTS LIPO_SLICES)
+            list(APPEND fold_inputs "$<TARGET_PROPERTY:${slice},DARLING_INTERFACE_INPUTS>")
+        endforeach ()
+        darling_interface_command(interface_command "${iface}" "${LIPO_OUTPUT}" ${fold_inputs})
+        list(PREPEND interface_command COMMAND)
+        set(interface_byproducts "${iface}")
+    endif ()
+
     add_custom_command(OUTPUT "${stamp}"
-        BYPRODUCTS "${LIPO_OUTPUT}"
+        BYPRODUCTS "${LIPO_OUTPUT}" ${interface_byproducts}
         COMMAND "${lipo}" -create ${inputs} -output "${LIPO_OUTPUT}"
+        ${interface_command}
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS ${LIPO_SLICES} lipo
         COMMENT "Running lipo to create ${output_name}"
-        VERBATIM)
+        VERBATIM COMMAND_EXPAND_LISTS)
 
     if (LIPO_EXCLUDE_FROM_ALL)
         set(all_arg "")
@@ -225,6 +244,11 @@ function(darling_lipo name)
         add_library(${name} ${LIPO_IMPORTED} IMPORTED GLOBAL)
         set_target_properties(${name} PROPERTIES IMPORTED_LOCATION "${LIPO_OUTPUT}")
         add_dependencies(${name} ${name}_lipo)
+        if (interface_byproducts)
+            add_dependencies(${name}_lipo macho-interface)
+            set_target_properties(${name} PROPERTIES DARLING_INTERFACE_FILE "${iface}")
+            set_property(GLOBAL APPEND PROPERTY DARLING_INTERFACE_TARGETS ${name})
+        endif ()
     else ()
         add_custom_target(${name} ${all_arg} DEPENDS "${stamp}")
     endif ()

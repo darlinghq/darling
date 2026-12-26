@@ -158,8 +158,8 @@ typedef void (^UITraitMutations)(id<UIMutableTraits> mutableTraits);
 + (UITraitCollection *)traitCollectionWithObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait;
 - (UITraitCollection *)traitCollectionByReplacingObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait;
 - (nullable __kindof id<NSObject>)objectForTrait:(UIObjectTrait)trait;
-- (NSSet<UITrait> *)changedTraitsFromTraitCollection:(nullable UITraitCollection *)traitCollection;
-@property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingColorAppearance;
+- (NSSet<UITrait> *)changedTraitsFromTraitCollection:(nullable UITraitCollection *)traitCollection NS_REFINED_FOR_SWIFT;
+@property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingColorAppearance NS_REFINED_FOR_SWIFT;
 @property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingImageLookup;
 @end
 
@@ -171,6 +171,17 @@ typedef void (^UITraitMutations)(id<UIMutableTraits> mutableTraits);
 @interface UIViewController (UITraitOverrides)
 @property (nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
 - (void)updateTraitsIfNeeded;
+@end
+
+@class UIWindowScene, UIPresentationController;
+
+@interface UIWindowScene (UITraitOverrides)
+@property (nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
+@end
+
+@interface UIPresentationController (UITraitOverrides)
+@property (nonatomic, readonly) UITraitCollection *traitCollection;
+@property (nonatomic, readonly) id<UITraitOverrides> traitOverrides NS_REFINED_FOR_SWIFT;
 @end
 
 NS_ASSUME_NONNULL_END

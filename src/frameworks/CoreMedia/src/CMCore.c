@@ -45,6 +45,7 @@ struct opaqueCMFormatDescription {
 	size_t layoutSize;
 	void *cookie;
 	size_t cookieSize;
+	CFArrayRef tagCollections; // of a tagged buffer group
 };
 
 static void formatDescriptionFinalize(CFTypeRef cf)
@@ -52,6 +53,8 @@ static void formatDescriptionFinalize(CFTypeRef cf)
 	struct opaqueCMFormatDescription *desc = (struct opaqueCMFormatDescription *)cf;
 	if (desc->extensions != NULL)
 		CFRelease(desc->extensions);
+	if (desc->tagCollections != NULL)
+		CFRelease(desc->tagCollections);
 	free(desc->layout);
 	free(desc->cookie);
 }
@@ -71,6 +74,9 @@ static Boolean formatDescriptionEqual(CFTypeRef cf1, CFTypeRef cf2)
 	if (a->extensions != b->extensions && (a->extensions == NULL || b->extensions == NULL
 		|| !CFEqual(a->extensions, b->extensions)))
 		return false;
+	if (a->tagCollections != b->tagCollections && (a->tagCollections == NULL || b->tagCollections == NULL
+		|| !CFEqual(a->tagCollections, b->tagCollections)))
+		return false;
 	if (a->mediaType == kCMMediaType_Video)
 		return a->dimensions.width == b->dimensions.width && a->dimensions.height == b->dimensions.height;
 	if (a->mediaType == kCMMediaType_Audio)
@@ -86,7 +92,19 @@ static CFHashCode formatDescriptionHash(CFTypeRef cf)
 	return (CFHashCode)desc->mediaType ^ ((CFHashCode)desc->subType << 1);
 }
 
-CM_CLASS(CMFormatDescription_, "CMFormatDescription", .finalize = formatDescriptionFinalize, .equal = formatDescriptionEqual, .hash = formatDescriptionHash)
+/* The text of macOS for a tagged buffer group's format; NULL leaves the others to CoreFoundation's own. */
+static CFStringRef formatDescriptionText(CFTypeRef cf)
+{
+	const struct opaqueCMFormatDescription *desc = cf;
+	if (desc->mediaType != kCMMediaType_TaggedBufferGroup)
+		return NULL;
+	return CFStringCreateWithFormat(CFGetAllocator(cf), NULL, CFSTR("<CMTaggedBufferGroupFormatDescription %p [%p]> {\n"
+		"\tmediaType:'tbgr' \n\tmediaSubType:'tbgr' \n\tmediaSpecific: {\n\t\tsubType: 'tbgr' \n\t} \n"
+		"\textensions: {(null)}\n}"), cf, CFGetAllocator(cf));
+}
+
+CM_CLASS(CMFormatDescription_, "CMFormatDescription", .finalize = formatDescriptionFinalize,
+	.equal = formatDescriptionEqual, .hash = formatDescriptionHash, .copyDebugDesc = formatDescriptionText)
 
 static struct opaqueCMFormatDescription *newFormatDescription(CFAllocatorRef allocator, CMMediaType mediaType,
 	FourCharCode subType, CFDictionaryRef extensions)
@@ -101,6 +119,14 @@ static struct opaqueCMFormatDescription *newFormatDescription(CFAllocatorRef all
 }
 
 CFTypeID CMFormatDescriptionGetTypeID(void) { return CMFormatDescription_GetTypeID(); }
+
+CMFormatDescriptionRef _CMTaggedBufferGroupFormatDescriptionNew(CFAllocatorRef allocator, CFArrayRef tagCollections)
+{
+	struct opaqueCMFormatDescription *desc = newFormatDescription(allocator, kCMMediaType_TaggedBufferGroup, 'tbgr', NULL);
+	if (desc != NULL)
+		desc->tagCollections = CFRetain(tagCollections);
+	return desc;
+}
 
 Boolean CMFormatDescriptionEqual(CMFormatDescriptionRef desc1, CMFormatDescriptionRef desc2)
 {
@@ -985,6 +1011,27 @@ CMTime CMSampleBufferGetDecodeTimeStamp(CMSampleBufferRef sbuf)
 	return sbuf && sbuf->numTiming > 0 ? sbuf->timing[0].decodeTimeStamp : kCMTimeInvalid;
 }
 
+/* No trim or speed attachments are applied to the output timing. */
+CMTime CMSampleBufferGetOutputPresentationTimeStamp(CMSampleBufferRef sbuf)
+{
+	return CMSampleBufferGetPresentationTimeStamp(sbuf);
+}
+
+/* One size entry for many samples gives each sample's size. */
+size_t CMSampleBufferGetTotalSampleSize(CMSampleBufferRef sbuf)
+{
+	if (sbuf == NULL || sbuf->numSizes == 0)
+		return 0;
+	if (sbuf->numSizes == 1)
+		return sbuf->sizes[0] * sbuf->numSamples;
+	size_t total = 0;
+	for (CMItemCount i = 0; i < sbuf->numSizes; i++)
+		total += sbuf->sizes[i];
+	return total;
+}
+
+Boolean CMSampleBufferIsValid(CMSampleBufferRef sbuf) { return sbuf != NULL; }
+
 /* One timing entry for many samples gives each sample's duration. */
 CMTime CMSampleBufferGetDuration(CMSampleBufferRef sbuf)
 {
@@ -1086,6 +1133,15 @@ CMClockRef CMClockGetHostTimeClock(void)
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{ hostClock = CM_NEW(CMClockRef, CMClock_, kCFAllocatorSystemDefault); });
 	return hostClock;
+}
+
+/* Darling's only clock is the host time clock, which the audio clock of an iOS program is a view of. */
+OSStatus CMAudioClockCreate(CFAllocatorRef allocator, CMClockRef *clockOut)
+{
+	if (clockOut == NULL)
+		return kCMClockError_MissingRequiredParameter;
+	*clockOut = (CMClockRef) CFRetain(CMClockGetHostTimeClock());
+	return noErr;
 }
 
 static Boolean hostTimebase(mach_timebase_info_data_t *info)

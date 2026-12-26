@@ -10,7 +10,7 @@
 
 enum { K_FREE, K_PTR, K_HANDLE };
 
-#define MIN_BLOCK 4u
+#define MIN_BLOCK 4u  /* the contents of the smallest block: with the header of a 24-bit zone the 12 bytes of Inside Macintosh */
 #define NO_BLOCK ((size_t)-1)
 #define MASTER_BYTES (4u * CLASSIC_ZONE_MASTERS)
 
@@ -22,6 +22,41 @@ static uint32_t round_up(uint32_t n)
 static uint8_t *host(const struct classic_zone *z, uint32_t a)
 {
 	return cg_host(z->env, a);
+}
+
+/* ---- block headers ---- */
+
+/* The bytes of the header in front of each block's contents (Inside Macintosh: Memory, "Block Headers"). The addresses and sizes of the
+   table are those of the contents, so the next block's address is addr + size + header_bytes. */
+static uint32_t header_bytes(const struct classic_zone *z)
+{
+	return z->env->addr_mask != 0 ? 8u : 12u;
+}
+
+static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_t h);
+
+/* Writes the header of the block at index i. The table is what the zone works on: a header that the program overwrote is not read. */
+static void put_header(const struct classic_zone *z, size_t i)
+{
+	static const uint8_t tags[] = { [K_FREE] = 0x00, [K_PTR] = 0x40, [K_HANDLE] = 0x80 };
+	const struct classic_zone_block *b = &z->blocks[i];
+	const uint32_t head = header_bytes(z), zone = z->record != 0 ? z->record : z->base;
+	uint8_t *p = host(z, b->addr - head);
+	uint32_t correction = b->kind == K_FREE ? 0 : b->size - b->req, physical = b->size + head;
+
+	if (z->env->addr_mask != 0) {
+		classic_put32(p, (uint32_t)(tags[b->kind] | (correction & 0x0Fu)) << 24 | (physical & 0x00FFFFFFu));
+	} else {
+		const struct classic_zone_master *s = b->kind == K_HANDLE ? slot_of(z, b->master) : NULL;
+
+		p[0] = tags[b->kind];
+		p[1] = s != NULL ? s->flags : 0;
+		p[2] = 0;
+		p[3] = (uint8_t)correction;
+		classic_put32(p + 4, physical);
+	}
+	if (b->kind != K_FREE)  /* the last long word of a free block's header is undefined */
+		classic_put32(p + head - 4, b->kind == K_HANDLE ? b->master - zone : zone);
 }
 
 /* ---- the table of blocks ---- */
@@ -68,14 +103,17 @@ static size_t find(const struct classic_zone *z, uint32_t addr)
 /* merges the free block i with the free blocks around it */
 static void coalesce(struct classic_zone *z, size_t i)
 {
+	const uint32_t head = header_bytes(z);
+
 	if (i + 1 < z->count && z->blocks[i].kind == K_FREE && z->blocks[i + 1].kind == K_FREE) {
-		z->blocks[i].size += z->blocks[i + 1].size;
+		z->blocks[i].size += head + z->blocks[i + 1].size;
 		erase_at(z, i + 1);
 	}
 	if (i > 0 && z->blocks[i - 1].kind == K_FREE && z->blocks[i].kind == K_FREE) {
-		z->blocks[i - 1].size += z->blocks[i].size;
-		erase_at(z, i);
+		z->blocks[i - 1].size += head + z->blocks[i].size;
+		erase_at(z, i--);
 	}
+	put_header(z, i);
 }
 
 static void free_block(struct classic_zone *z, size_t i)
@@ -156,6 +194,7 @@ static int movable(const struct classic_zone *z, const struct classic_zone_block
 /* slides every unlocked relocatable block down over the free space before it */
 static void compact_all(struct classic_zone *z)
 {
+	const uint32_t head = header_bytes(z);
 	size_t i = 0;
 
 	while (i + 1 < z->count) {
@@ -169,8 +208,9 @@ static void compact_all(struct classic_zone *z)
 			moved.addr = to;
 			set_data(z, moved.master, to);
 			z->blocks[i] = moved;
-			z->blocks[i + 1] = (struct classic_zone_block){ .addr = to + moved.size, .size = gap, .kind = K_FREE };
+			z->blocks[i + 1] = (struct classic_zone_block){ .addr = to + moved.size + head, .size = gap, .kind = K_FREE };
 			coalesce(z, i + 1);
+			put_header(z, i);
 		}
 		i++;
 	}
@@ -223,6 +263,7 @@ static int make_room(struct classic_zone *z, uint32_t need)
 /* the first free block that holds need bytes becomes a block of that kind; NO_BLOCK if none (make_room first) */
 static size_t take(struct classic_zone *z, uint32_t need, uint32_t req, uint8_t kind, uint32_t master)
 {
+	const uint32_t head = header_bytes(z);
 	size_t i;
 
 	for (i = 0; i < z->count; i++) {
@@ -230,17 +271,19 @@ static size_t take(struct classic_zone *z, uint32_t need, uint32_t req, uint8_t 
 
 		if (b->kind != K_FREE || b->size < need)
 			continue;
-		if (b->size - need >= MIN_BLOCK) {
-			struct classic_zone_block rest = { .addr = b->addr + need, .size = b->size - need, .kind = K_FREE };
+		if (b->size - need >= head + MIN_BLOCK) {
+			struct classic_zone_block rest = { .addr = b->addr + need + head, .size = b->size - need - head, .kind = K_FREE };
 
 			if (!insert_at(z, i + 1, rest))
 				return NO_BLOCK;
 			b = &z->blocks[i];
 			b->size = need;
+			put_header(z, i + 1);
 		}
 		b->kind = kind;
 		b->req = req;
 		b->master = master;
+		put_header(z, i);
 		return i;
 	}
 	return NO_BLOCK;
@@ -263,13 +306,25 @@ static uint32_t alloc(struct classic_zone *z, uint32_t size, uint8_t kind, uint3
 int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env, uint32_t base, uint32_t reserve, uint32_t size)
 {
 	memset(z, 0, sizeof *z);
-	if (size > reserve || size < MIN_BLOCK || (base & 3u) || base < CLASSIC_GLUE_LOWMEM_SIZE || (uint64_t)base + reserve > UINT32_MAX)
+	if (size > reserve || size < CLASSIC_ZONE_MIN || (base & 3u) || base < CLASSIC_GLUE_LOWMEM_SIZE || (uint64_t)base + reserve > UINT32_MAX)
 		return 0;
 	z->env = env;
 	z->base = base;
 	z->reserve = reserve;
 	z->size = size & ~3u;
-	return insert_at(z, 0, (struct classic_zone_block){ .addr = base, .size = z->size, .kind = K_FREE });
+	if (!insert_at(z, 0, (struct classic_zone_block){ .addr = base + header_bytes(z), .size = z->size - header_bytes(z), .kind = K_FREE }))
+		return 0;
+	put_header(z, 0);
+	return 1;
+}
+
+void classic_zone_set_record(struct classic_zone *z, uint32_t record)
+{
+	size_t i;
+
+	z->record = record;
+	for (i = 0; i < z->count; i++)
+		put_header(z, i);
 }
 
 void classic_zone_free(struct classic_zone *z)
@@ -286,27 +341,36 @@ int classic_zone_owns(const struct classic_zone *z, uint32_t address)
 
 int classic_zone_resize(struct classic_zone *z, uint32_t size)
 {
-	struct classic_zone_block *last = &z->blocks[z->count - 1];
+	const uint32_t head = header_bytes(z);
+	size_t last = z->count - 1;
 
 	size &= ~3u;
 	z->err = 0;
-	if (size > z->reserve || size < MIN_BLOCK)
+	if (size > z->reserve || size < CLASSIC_ZONE_MIN)
 		goto full;
 	if (size >= z->size) {
-		if (last->kind == K_FREE)
-			last->size += size - z->size;
-		else if (size > z->size && !insert_at(z, z->count, (struct classic_zone_block){ .addr = z->base + z->size, .size = size - z->size,
-			.kind = K_FREE }))
+		uint32_t more = size - z->size;
+
+		/* a piece too small to be a block of its own belongs to the last block */
+		if (z->blocks[last].kind == K_FREE || more < head + MIN_BLOCK)
+			z->blocks[last].size += more;
+		else if (!insert_at(z, ++last, (struct classic_zone_block){ .addr = z->base + z->size + head, .size = more - head, .kind = K_FREE }))
 			goto full;
 	} else {
-		uint32_t cut = z->size - size;
+		uint32_t cut = z->size - size, whole = z->blocks[last].size + head;
 
-		if (last->kind != K_FREE || last->size < cut || (last->size == cut && z->count == 1))
+		if (z->blocks[last].kind != K_FREE || whole < cut || (whole == cut && last == 0))
 			goto full;
-		last->size -= cut;
-		if (last->size == 0)
-			erase_at(z, z->count - 1);
+		if (whole - cut >= head + MIN_BLOCK) {
+			z->blocks[last].size -= cut;
+		} else {
+			if (last == 0)
+				goto full;
+			erase_at(z, last--);
+			z->blocks[last].size += whole - cut;
+		}
 	}
+	put_header(z, last);
 	z->size = size;
 	return 1;
 full:
@@ -424,6 +488,7 @@ uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear
 /* the highest free block that holds need bytes gives its top need bytes to a block of that kind; NO_BLOCK if none */
 static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uint8_t kind, uint32_t master)
 {
+	const uint32_t head = header_bytes(z);
 	size_t i = z->count;
 
 	while (i-- > 0) {
@@ -431,17 +496,20 @@ static size_t take_high(struct classic_zone *z, uint32_t need, uint32_t req, uin
 
 		if (b->kind != K_FREE || b->size < need)
 			continue;
-		if (b->size - need >= MIN_BLOCK) {
+		if (b->size - need >= head + MIN_BLOCK) {
 			struct classic_zone_block top = { .addr = b->addr + b->size - need, .size = need, .kind = kind, .req = req, .master = master };
 
 			if (!insert_at(z, i + 1, top))
 				return NO_BLOCK;
-			z->blocks[i].size -= need;
+			z->blocks[i].size -= need + head;
+			put_header(z, i);
+			put_header(z, i + 1);
 			return i + 1;
 		}
 		b->kind = kind;
 		b->req = req;
 		b->master = master;
+		put_header(z, i);
 		return i;
 	}
 	return NO_BLOCK;
@@ -567,61 +635,73 @@ int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h)
 /* gives the block at index i the size req, in place if it can (the rest of the block, or the free block after it) */
 static int resize_in_place(struct classic_zone *z, size_t i, uint32_t req)
 {
+	const uint32_t head = header_bytes(z);
 	uint32_t need = round_up(req);
 	struct classic_zone_block *b = &z->blocks[i];
 
 	if (need <= b->size) {
-		if (b->size - need >= MIN_BLOCK) {
-			struct classic_zone_block rest = { .addr = b->addr + need, .size = b->size - need, .kind = K_FREE };
+		if (b->size - need >= head + MIN_BLOCK) {
+			struct classic_zone_block rest = { .addr = b->addr + need + head, .size = b->size - need - head, .kind = K_FREE };
 
 			if (!insert_at(z, i + 1, rest))
 				return 0;
 			z->blocks[i].size = need;
 			coalesce(z, i + 1);
 		}
-		z->blocks[i].req = req;
-		return 1;
-	}
-	if (i + 1 < z->count && z->blocks[i + 1].kind == K_FREE && b->size + z->blocks[i + 1].size >= need) {
-		uint32_t extra = need - b->size;
+	} else if (i + 1 < z->count && z->blocks[i + 1].kind == K_FREE && b->size + head + z->blocks[i + 1].size >= need) {
+		struct classic_zone_block *next = &z->blocks[i + 1];
+		uint32_t extra = need - b->size, whole = head + next->size;
 
-		z->blocks[i + 1].addr += extra;
-		z->blocks[i + 1].size -= extra;
-		if (z->blocks[i + 1].size == 0)
+		if (whole - extra >= head + MIN_BLOCK) {
+			next->addr += extra;
+			next->size -= extra;
+			b->size = need;
+			put_header(z, i + 1);
+		} else {
+			b->size += whole;
 			erase_at(z, i + 1);
-		z->blocks[i].size = need;
-		z->blocks[i].req = req;
-		return 1;
+		}
+	} else {
+		return 0;
 	}
-	return 0;
+	z->blocks[i].req = req;
+	put_header(z, i);
+	return 1;
 }
 
 /* moves the relocatable blocks in the bytes above the block at start, up to start + need, to free blocks outside that range; 0 when
    a block there cannot move, the zone ends before start + need, or there is no free block for one of them */
 static int clear_above(struct classic_zone *z, uint32_t start, uint32_t need)
 {
+	const uint32_t head = header_bytes(z);
 	uint32_t end = start + need;
 	size_t j = find(z, start) + 1, k;
 
 	if (end > z->blocks[z->count - 1].addr + z->blocks[z->count - 1].size)
 		return 0;
-	for (k = j; k < z->count && z->blocks[k].addr < end; k++)
+	for (k = j; k < z->count && z->blocks[k].addr - head < end; k++)
 		if (z->blocks[k].kind != K_FREE && !movable(z, &z->blocks[k]))
 			return 0;
 	for (;;) {
 		struct classic_zone_block moved, dest;
 		uint32_t to = 0;
 
-		for (k = find(z, start) + 1; k < z->count && z->blocks[k].addr < end && z->blocks[k].kind == K_FREE; k++)
+		for (k = find(z, start) + 1; k < z->count && z->blocks[k].addr - head < end && z->blocks[k].kind == K_FREE; k++)
 			;
-		if (k >= z->count || z->blocks[k].addr >= end)
+		if (k >= z->count || z->blocks[k].addr - head >= end)
 			return 1;
 		moved = z->blocks[k];
 		for (j = 0; j < z->count; j++) {
 			uint32_t from;
 
 			dest = z->blocks[j];
-			from = dest.addr >= start && dest.addr < end ? end : dest.addr;
+			from = dest.addr;
+			if (from - head >= start && from - head < end) {
+				/* the part of the free block that is in the range stays free, a block of its own if there is one */
+				from = end + head;
+				if (from != dest.addr && from < dest.addr + head + MIN_BLOCK)
+					from = dest.addr + head + MIN_BLOCK;
+			}
 			if (dest.kind == K_FREE && from < dest.addr + dest.size && dest.addr + dest.size - from >= moved.size) {
 				to = from;
 				break;
@@ -629,19 +709,25 @@ static int clear_above(struct classic_zone *z, uint32_t start, uint32_t need)
 		}
 		if (j == z->count)
 			return 0;
-		if (to != dest.addr) {  /* the part of the free block that is in the range stays free */
+		if (to != dest.addr) {
 			if (!insert_at(z, j + 1, (struct classic_zone_block){ .addr = to, .size = dest.addr + dest.size - to, .kind = K_FREE }))
 				return 0;
-			z->blocks[j].size = to - dest.addr;
+			z->blocks[j].size = to - head - dest.addr;
+			put_header(z, j);
 			j++;
 		}
-		if (z->blocks[j].size > moved.size) {
-			if (!insert_at(z, j + 1, (struct classic_zone_block){ .addr = to + moved.size, .size = z->blocks[j].size - moved.size, .kind = K_FREE }))
-				return 0;
-		}
 		memmove(host(z, to), host(z, moved.addr), moved.size);
+		if (z->blocks[j].size - moved.size >= head + MIN_BLOCK) {
+			if (!insert_at(z, j + 1, (struct classic_zone_block){ .addr = to + moved.size + head,
+				.size = z->blocks[j].size - moved.size - head, .kind = K_FREE }))
+				return 0;
+			put_header(z, j + 1);
+		} else {
+			moved.size = z->blocks[j].size;
+		}
 		moved.addr = to;
 		z->blocks[j] = moved;
+		put_header(z, j);
 		set_data(z, moved.master, to);
 		/* the block's old place */
 		for (k = find(z, start) + 1; k < z->count; k++)
@@ -681,6 +767,7 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
    Macintosh: Memory, "Introduction to Memory Management", heap fragmentation, and MoveHHi). Nothing is purged. */
 void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 {
+	const uint32_t head = header_bytes(z);
 	struct classic_zone_master *s;
 	struct classic_zone_block self, *list;
 	size_t i, k, j, n = 0;
@@ -725,10 +812,10 @@ void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 		b.addr = cursor;
 		set_data(z, b.master, cursor);
 		list[n++] = b;
-		cursor += b.size;
+		cursor += b.size + head;
 	}
 	if (top - self.size > cursor)
-		list[n++] = (struct classic_zone_block){ .addr = cursor, .size = top - self.size - cursor, .kind = K_FREE };
+		list[n++] = (struct classic_zone_block){ .addr = cursor, .size = top - self.size - cursor - head, .kind = K_FREE };
 	self.addr = top - self.size;
 	memcpy(host(z, self.addr), saved, self.size);
 	set_data(z, self.master, self.addr);
@@ -748,7 +835,9 @@ void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 	}
 	memcpy(z->blocks + i, list, n * sizeof *list);
 	free(list);
-	if (i > 0)
+	for (j = i; j < i + n; j++)
+		put_header(z, j);
+	if (i > 0 && z->blocks[i].kind == K_FREE)
 		coalesce(z, i);
 }
 
@@ -880,6 +969,15 @@ void classic_zone_pin(struct classic_zone *z, uint32_t h)
 
 /* ---- flags ---- */
 
+/* the flags of a master pointer changed: the header of its block has them in a 32-bit zone */
+static void flags_changed(struct classic_zone *z, const struct classic_zone_master *s)
+{
+	size_t i;
+
+	if (z->env->addr_mask == 0 && s->data != 0 && (i = find(z, s->data)) != NO_BLOCK)
+		put_header(z, i);
+}
+
 int classic_zone_get_state(struct classic_zone *z, uint32_t h)
 {
 	struct classic_zone_master *s;
@@ -895,8 +993,10 @@ void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 
 	z->err = 0;
 	s = used_slot(z, h);
-	if (s)
+	if (s) {
 		s->flags = flags;
+		flags_changed(z, s);
+	}
 }
 
 void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, uint8_t value)
@@ -905,8 +1005,10 @@ void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, ui
 
 	z->err = 0;
 	s = used_slot(z, h);
-	if (s)
+	if (s) {
 		s->flags = (uint8_t)((s->flags & ~mask) | (value & mask));
+		flags_changed(z, s);
+	}
 }
 
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
@@ -920,14 +1022,15 @@ uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
 
 int32_t classic_zone_free_mem(struct classic_zone *z)
 {
+	const uint32_t head = header_bytes(z);
 	uint32_t sum = 0;
 	size_t i;
 
 	z->err = 0;
 	for (i = 0; i < z->count; i++)
 		if (z->blocks[i].kind == K_FREE)
-			sum += z->blocks[i].size;
-	return (int32_t)sum;
+			sum += head + z->blocks[i].size;
+	return (int32_t)(sum != 0 ? sum - head : 0);
 }
 
 int32_t classic_zone_max_block(struct classic_zone *z)
@@ -938,6 +1041,7 @@ int32_t classic_zone_max_block(struct classic_zone *z)
 
 void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *contig)
 {
+	const uint32_t head = header_bytes(z);
 	uint32_t sum = 0, run = 0, best = 0;
 	size_t i;
 
@@ -947,8 +1051,8 @@ void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *c
 		const struct classic_zone_master *s = b->kind == K_HANDLE && b->master != z->pin ? slot_of(z, b->master) : NULL;
 
 		if (b->kind == K_FREE || (s && (s->flags & CLASSIC_FLAG_PURGEABLE) && !(s->flags & CLASSIC_FLAG_LOCKED))) {
-			sum += b->size;
-			run += b->size;
+			sum += head + b->size;
+			run += head + b->size;
 		} else {
 			if (run > best)
 				best = run;
@@ -957,8 +1061,8 @@ void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *c
 	}
 	if (run > best)
 		best = run;
-	*total = (int32_t)sum;
-	*contig = (int32_t)best;
+	*total = (int32_t)(sum != 0 ? sum - head : 0);
+	*contig = (int32_t)(best != 0 ? best - head : 0);
 }
 
 int32_t classic_zone_max_mem(struct classic_zone *z)
@@ -996,25 +1100,33 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 
 /* ---- the master pointers in guest memory ---- */
 
+/* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
 void classic_zone_absorb(struct classic_zone *z)
 {
+	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
 	unsigned j;
 
+	/* master pointers that are not published carry no flag bytes to read: absorbing them again would clear every block's flags */
+	if (!z->published)
+		return;
 	z->published = 0;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			struct classic_zone_master *m = &z->chunks[i].m[j];
-			uint8_t *p = host(z, z->chunks[i].addr + 4u * j);
+	for (i = 0; i < z->nchunks; i++) {
+		struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
+
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
 			uint32_t v;
 
 			if (!m->used)
 				continue;
 			v = classic_get32(p);
-			if (z->env->addr_mask != 0 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
+			if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
 				m->flags = (uint8_t)(v >> 24);
-			classic_put32(p, m->data);
+			if (v != m->data)
+				classic_put32(p, m->data);
 		}
+	}
 }
 
 void classic_zone_publish(struct classic_zone *z)
@@ -1023,11 +1135,16 @@ void classic_zone_publish(struct classic_zone *z)
 	unsigned j;
 
 	z->published = 1;
-	for (i = 0; i < z->nchunks; i++)
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-			const struct classic_zone_master *m = &z->chunks[i].m[j];
+	/* with 32-bit addressing a published master pointer is the plain address, which guest memory already holds: absorb wrote it, and
+	   every change since was written through at once (set_data, alloc_master) */
+	if (z->env->addr_mask == 0)
+		return;
+	for (i = 0; i < z->nchunks; i++) {
+		const struct classic_zone_master *m = z->chunks[i].m;
+		uint8_t *p = host(z, z->chunks[i].addr);
 
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4)
 			if (m->used)
-				classic_put32(host(z, z->chunks[i].addr + 4u * j), m->data ? (z->env->addr_mask != 0 ? (uint32_t)m->flags << 24 : 0) | m->data : 0);
-		}
+				classic_put32(p, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+	}
 }

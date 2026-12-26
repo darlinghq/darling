@@ -39,6 +39,8 @@ struct classic_mirror {
 	/* the classic screen's block and the windows' buffers (classic_windows.c): run before and after every trap; NULL where there is no screen */
 	void (*screen_before)(void);
 	void (*screen_after)(void);
+	/* the font of the dialogs, which a program sets in low memory (classic_init.c): run before every trap; NULL where there are no dialogs */
+	void (*dialog_font_before)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */
@@ -57,7 +59,7 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 	uint16_t trap_word, struct classic_regs *regs)
 {
 	const struct classic_glue *g = m->mem->zone ? classic_glue_find24(trap_word) : NULL;
-	const uint32_t d0 = cg_d(regs, 0), args_at = cg_a(regs, 7) + 4;
+	const uint32_t d0 = cg_d(regs, 0), d2 = cg_d(regs, 2), args_at = cg_a(regs, 7) + 4;
 
 	if (!g && m->mem->zone)
 		g = classic_glue_find_selector(env, trap_word, d0, args_at, 1);
@@ -80,12 +82,14 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 	if (menus)
 		m->menus_after();
 	classic_mirror_after_screen(m, !g->screen_free);
-	/* GUESS C66: D1 and D2 do not survive a Toolbox trap (Inside Macintosh volume I, Using Assembly Language: the registers D0-D2, A0-A1 are not
+	/* QUIRK (GUESS C66): D1 does not survive a Toolbox trap (Inside Macintosh volume I, Using Assembly Language: the registers D0-D2, A0-A1 are not
 	   preserved), and a program that builds an index in a data register from a word, as one of Apple's glue routines for bit tests does, finds
-	   the register's high half clean after a trap; Darling leaves them clean, not as the program last had them */
+	   the register's high half clean after a trap; Darling leaves it clean, not as the program last had it. D2 keeps the value the program had:
+	   a widely linked C runtime start-up keeps a resource type in D2 across _GetResource and then looks that type up in the resource map
+	   itself (third-party start-up code inspected for diagnosis; inference tier). Test: tests/m68k-classic/regs1, tests/m68k-classic/topmap1. */
 	if (trap_word & 0x0800u) {
 		cg_set_d(regs, 1, 0);
-		cg_set_d(regs, 2, 0);
+		cg_set_d(regs, 2, d2);
 	}
 	return g;
 }

@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* UIAppearance: a proxy records the setter messages sent to it, per class,
- * containment and traits; a view entering a window replays the matching ones,
- * the superclasses' first. */
+ * containment and traits; a view entering a window, or a bar item joining a
+ * bar, replays the matching ones, the superclasses' first. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
 #import <objc/runtime.h>
@@ -115,11 +115,23 @@ static id proxyFor(Class cls, NSArray *containers, UITraitCollection *traits)
 }
 @end
 
-/* The containers are listed from the innermost outwards. */
-static BOOL containedIn(UIView *view, NSArray *containers)
+/* As documented, bar items adopt the protocol as well. */
+@implementation UIBarItem (UIAppearance)
++ (instancetype)appearance { return proxyFor(self, @[], nil); }
++ (instancetype)appearanceWhenContainedInInstancesOfClasses:(NSArray *)containers { return proxyFor(self, containers, nil); }
++ (instancetype)appearanceForTraitCollection:(UITraitCollection *)trait { return proxyFor(self, @[], trait); }
++ (instancetype)appearanceForTraitCollection:(UITraitCollection *)trait whenContainedInInstancesOfClasses:(NSArray *)containers
+{
+	return proxyFor(self, containers, trait);
+}
+@end
+
+/* The containers are listed from the innermost outwards; the search starts at
+ * the given responder. */
+static BOOL containedIn(UIResponder *first, NSArray *containers)
 {
 	NSUInteger next = 0;
-	for (UIResponder *responder = [view nextResponder]; responder != nil && next < [containers count];
+	for (UIResponder *responder = first; responder != nil && next < [containers count];
 	     responder = [responder nextResponder])
 		if ([responder isKindOfClass:containers[next]])
 			next++;
@@ -128,16 +140,18 @@ static BOOL containedIn(UIView *view, NSArray *containers)
 
 static const char appliedKey;
 
-void _UIKitApplyAppearance(UIView *view)
+/* object is a view or a bar item; container is where the containment starts
+ * (the view's next responder, the item's bar) and gives the traits. */
+static void applyAppearance(id object, UIResponder *container, UITraitCollection *traits)
 {
-	if ([proxies() count] == 0 || objc_getAssociatedObject(view, &appliedKey) != nil)
+	if ([proxies() count] == 0 || objc_getAssociatedObject(object, &appliedKey) != nil)
 		return;
-	objc_setAssociatedObject(view, &appliedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	objc_setAssociatedObject(object, &appliedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	NSMutableArray *matching = [NSMutableArray array];
 	for (DarlingUIAppearance *proxy in [proxies() allValues]) {
-		if (![view isKindOfClass:proxy->_class] || !containedIn(view, proxy->_containers))
+		if (![object isKindOfClass:proxy->_class] || !containedIn(container, proxy->_containers))
 			continue;
-		if (proxy->_traits != nil && ![[view traitCollection] containsTraitsInCollection:proxy->_traits])
+		if (proxy->_traits != nil && ![traits containsTraitsInCollection:proxy->_traits])
 			continue;
 		[matching addObject:[NSValue valueWithNonretainedObject:proxy]];
 	}
@@ -153,6 +167,16 @@ void _UIKitApplyAppearance(UIView *view)
 	for (NSValue *value in matching) {
 		DarlingUIAppearance *proxy = [value nonretainedObjectValue];
 		for (NSString *key in proxy->_order)
-			[proxy->_invocations[key] invokeWithTarget:view];
+			[proxy->_invocations[key] invokeWithTarget:object];
 	}
+}
+
+void _UIKitApplyAppearance(UIView *view)
+{
+	applyAppearance(view, [view nextResponder], [view traitCollection]);
+}
+
+void _UIKitApplyBarItemAppearance(UIBarItem *item, UIView *bar)
+{
+	applyAppearance(item, bar, [bar traitCollection]);
 }

@@ -71,6 +71,15 @@ static const char *async_finish(const struct cfm_bridge_env *env, const uint32_t
 #define PB_PLAIN(name) \
 	CFM_TOOLBOX_ROUTINE(cfm_tb_##name) { return pb_sync(env, args, result, classic_##name); }
 #define PB_BOTH(name) PB_SYNC(name) PB_ASYNC(name)
+/* a call with no Sync or Async name of its own: the Sync one is the call, the Async one adds the completion routine */
+#define PB_FORMS(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Sync) { return pb_sync(env, args, result, classic_##name); } \
+	CFM_TOOLBOX_ROUTINE(cfm_tb_##name##Async) \
+	{ \
+		uint32_t proc; \
+		uint8_t *pb = async_begin(env, args, result, &proc); \
+		return pb == NULL ? NULL : async_finish(env, args, result, #name "Async", pb, proc, classic_##name(pb)); \
+	}
 
 /* PBOpenAsync: a name that starts with a period is a driver's, and there is no driver to open (classic_tb_open_driver,
    Inside Macintosh: Devices); any other name is a file */
@@ -100,6 +109,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_PBOpenAsync)
 CFM_CLASSIC_PB_BOTH(PB_BOTH)
 CFM_CLASSIC_PB_ASYNC(PB_ASYNC)
 CFM_CLASSIC_PB_PLAIN(PB_PLAIN)
+CFM_CLASSIC_PB_FORMS(PB_FORMS)
 
 /* ---- the high-level calls: each makes the parameter block of the low-level call that it is ---- */
 
@@ -207,3 +217,83 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unmount_vol)
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_eject) { return cfm_tb_unmount_vol(env, args, result); }
+
+/* OpenRFPerm(fileName, vRefNum, permission): a reference number, -1 with ResError set on failure (Inside Macintosh: More Macintosh Toolbox,
+   Resource Manager) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_rf_perm)
+{
+	const uint8_t *name = var_parameter(env, args[0], 1);
+
+	if (name != NULL && var_parameter(env, args[0], 1u + name[0]) == NULL)
+		name = NULL;
+	*result = (uint32_t)(int32_t)classic_OpenRFPerm(name, (int16_t)args[1], (uint8_t)args[2]);
+	return NULL;
+}
+
+/* Darling's Carbon function of that name. A guest address is a host address in this process. */
+static const char *carbon_call(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	struct classic_tb_env ce;
+
+	cfm_tb_classic_env(env, &ce);
+	return ce.carbon(ce.ctx, name, args, result) ? NULL : "Darling's Carbon has no such File Manager or Resource Manager call";
+}
+
+/* The volume and the directory in place of a working directory reference number: the directory of the working directory is taken when the call
+   gives none (Inside Macintosh: Files, "Working Directories" and "Specifying a Volume"). A number that is not an open working directory
+   is left as it is, and Carbon answers nsvErr to it. */
+static int working_directory(uint32_t *vref, uint32_t *dir)
+{
+	int16_t volume;
+	int32_t directory, proc;
+
+	if (!classic_tb_is_wd_ref((int16_t)*vref) || !classic_tb_wd_lookup(classic_tb_process(), (int16_t)*vref, &volume, &directory, &proc))
+		return 0;
+	*vref = (uint32_t)(int32_t)volume;
+	if (*dir == 0)
+		*dir = (uint32_t)directory;
+	return 1;
+}
+
+/* name(vRefNum, dirID, ...), or with other parameters before these two */
+static const char *directory_call(const struct cfm_bridge_env *env, const char *name, const uint32_t *args, unsigned first, uint32_t *result)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+
+	memcpy(a, args, sizeof a);
+	working_directory(&a[first], &a[first + 1]);
+	return carbon_call(env, name, a, result);
+}
+
+/* name(spec, ...): a program makes such a specification from the vRefNum and the name of a Standard File reply */
+static const char *spec_call(const struct cfm_bridge_env *env, const char *name, const uint32_t *args, uint32_t *result)
+{
+	enum { SPEC_VREFNUM = 0, SPEC_PARID = 2, SPEC_SIZE = 70 };
+	uint32_t a[CFM_BRIDGE_ARGS], vref, dir;
+	const uint8_t *spec = var_parameter(env, args[0], SPEC_SIZE);
+	struct classic_tb_env ce;
+	uint8_t *copy;
+
+	memcpy(a, args, sizeof a);
+	if (spec != NULL) {
+		vref = classic_get16(spec + SPEC_VREFNUM);
+		dir = classic_get32(spec + SPEC_PARID);
+		if (working_directory(&vref, &dir)) {
+			cfm_tb_classic_env(env, &ce);
+			a[0] = ce.scratch(ce.ctx, SPEC_SIZE);
+			if ((copy = var_parameter(env, a[0], SPEC_SIZE)) == NULL)
+				return "there is no guest memory for a file specification";
+			memcpy(copy, spec, SPEC_SIZE);
+			classic_put16(copy + SPEC_VREFNUM, (uint16_t)vref);
+			classic_put32(copy + SPEC_PARID, dir);
+		}
+	}
+	return carbon_call(env, name, a, result);
+}
+
+#define DIR_CALL(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name) { return directory_call(env, #name, args, 0, result); }
+#define SPEC_CALL(name) CFM_TOOLBOX_ROUTINE(cfm_tb_##name) { return spec_call(env, #name, args, result); }
+CFM_CLASSIC_DIR_CALLS(DIR_CALL)
+CFM_CLASSIC_SPEC_CALLS(SPEC_CALL)
+/* HSetVol(volName, vRefNum, dirID) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_HSetVol) { return directory_call(env, "HSetVol", args, 1, result); }

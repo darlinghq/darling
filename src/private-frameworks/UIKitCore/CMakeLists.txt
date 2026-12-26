@@ -13,6 +13,7 @@ add_framework(UIKitCore
     VERSION A
     SOURCES
         src/UIGeometry.m
+        src/UIFontFeatureKeys.m
         src/UIGraphicsContext.m
         src/UIImage.m
         src/UIImageLoading.m
@@ -29,6 +30,7 @@ add_framework(UIKitCore
         src/UIColor.m
         src/UIView.m
         src/UIView+AutoLayout.m
+        src/UILayoutSupport.m
         src/UILayoutGuide.m
         src/UIAlertController.m
         src/UIControl.m
@@ -41,7 +43,9 @@ add_framework(UIKitCore
         src/UIStackView.m
         src/UIContentSizeCategory.m
         src/UIPasteboard.m
+        src/UIKitPrivateGeometry.m
         src/UIKitPrivateNames.m
+        src/UIKitPrivateClasses.m
         src/UIViewAnimation.m
         src/UIViewPropertyAnimator.m
         src/UITransitionCoordinator.m
@@ -53,6 +57,10 @@ add_framework(UIKitCore
         src/UINavigationController+Gestures.m
         src/UIBars.m
         src/UIViewControllerItems.m
+        src/UIUpdateLink.m
+        src/UISearchDisplayController.m
+        src/UIViewControllerTransition.m
+        src/UIView+LayoutDebugging.m
         src/UIViewControllerAdditions.m
         src/UIAlertView.m
         src/UIPresentationAdditions.m
@@ -174,6 +182,7 @@ add_framework(UIKitCore
         src/UIKitAdditionalConstants.m
         src/UIGeometryAdditions.m
         src/UIGraphicsAdditions.m
+        src/UIKitPrivateFunctions.m
         src/UIConfigurationColorTransformer.m
         src/UIEventButtonMask.m
         src/UIPointerEffects.m
@@ -194,6 +203,7 @@ add_framework(UIKitCore
         src/UIShapes.m
         src/UIViewExtras.m
         src/UIImageExtras.m
+        src/UIKitAssetCatalog.m
         src/UIColorExtras.m
         src/UIControlExtras.m
         src/UIButtonExtras.m
@@ -206,7 +216,9 @@ add_framework(UIKitCore
         src/UITextInputSupport.m
         src/UITextInteraction.m
         src/UIFindInteraction.m
+        src/UITextAttachmentCell.m
         src/UITextExtras.m
+        src/UITextFormattingConfiguration.m
         src/UIDocumentAdditions.m
         src/UIDocumentMenuViewController.m
         src/UIDocumentLaunch.m
@@ -224,7 +236,9 @@ add_framework(UIKitCore
         src/UIKitRemainder.m
     DEPENDENCIES
         UIKitMacHelper
+        CoreUI
         AppKit
+        BaseBoard
         CoreAutoLayout
         QuartzCore
         CoreText
@@ -240,6 +254,7 @@ add_framework(UIKitCore
 target_include_directories(UIKitCore PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include
     ${CMAKE_SOURCE_DIR}/src/private-frameworks/UIKitMacHelper/include
+    ${CMAKE_SOURCE_DIR}/src/private-frameworks/BaseBoard/include
     ${CMAKE_SOURCE_DIR}/src/external/cocotron/CoreAutoLayout
     src)
 target_compile_options(UIKitCore PRIVATE -fobjc-arc)

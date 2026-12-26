@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, DarlingButtonStyle) {
 @interface UIButtonConfiguration () {
 	@public
 	DarlingButtonStyle _style;
+	UIColor *_styleFill; /* the background color that an update chose */
 }
 @end
 
@@ -81,6 +82,8 @@ static id make(Class cls, DarlingButtonStyle style)
 + (instancetype)clearGlassButtonConfiguration { return make(self, DarlingButtonClearGlass); }
 + (instancetype)prominentClearGlassButtonConfiguration { return make(self, DarlingButtonProminentGlass); }
 
+- (NSInteger)darlingStyle { return _style; }
+
 - (void)setDefaultContentInsets
 {
 	CGFloat vertical = 7, horizontal = 12;
@@ -101,6 +104,7 @@ static id make(Class cls, DarlingButtonStyle style)
 {
 	UIButtonConfiguration *copy = make([self class], _style);
 	copy->_darlingValue = _darlingValue;
+	copy->_styleFill = _styleFill;
 	copy->_background = [_background copy];
 	copy->_cornerStyle = _cornerStyle;
 	copy->_buttonSize = _buttonSize;
@@ -184,15 +188,67 @@ static id make(Class cls, DarlingButtonStyle style)
 			fill = [fill colorWithAlphaComponent:0.7];
 	}
 	copy->_baseForegroundColor = foreground;
-	if (fill != nil)
+	/* A background color that the application set stays. */
+	UIColor *own = [_background backgroundColor];
+	if (fill != nil && (own == nil || own == _styleFill || [own isEqual:[UIColor clearColor]])) {
+		copy->_styleFill = fill;
 		[copy->_background setBackgroundColor:fill];
+	}
 	return copy;
 }
 
 + (BOOL)supportsSecureCoding { return YES; }
 
+/* What Interface Builder archives. */
+- (void)_decodeNibConfiguration:(NSCoder *)coder
+{
+	UIBackgroundConfiguration *background = [coder decodeObjectForKey:@"UIButtonConfigurationBackground"];
+	if (background != nil)
+		_background = background;
+	_cornerStyle = [coder decodeIntegerForKey:@"UIButtonConfigurationCornerStyle"];
+	[self setButtonSize:[coder decodeIntegerForKey:@"UIButtonConfigurationButtonSize"]];
+	_macIdiomStyle = [coder decodeIntegerForKey:@"UIButtonConfigurationMacIdiomStyle"];
+	_baseBackgroundColor = [coder decodeObjectForKey:@"UIButtonConfigurationBaseBackgroundColor"];
+	_baseForegroundColor = [coder decodeObjectForKey:@"UIButtonConfigurationBaseForegroundColor"];
+	_image = [coder decodeObjectForKey:@"UIButtonConfigurationImage"];
+	_showsActivityIndicator = [coder decodeBoolForKey:@"UIButtonConfigurationShowsActivityIndicator"];
+	for (int subtitle = 0; subtitle < 2; subtitle++) {
+		id text = [coder decodeObjectForKey:subtitle ? @"UIButtonConfigurationSubtitle" : @"UIButtonConfigurationTitle"];
+		if (![text isKindOfClass:[NSAttributedString class]]) {
+			if (subtitle)
+				_subtitle = text;
+			else
+				_title = text;
+		} else if ([text length] > 0) {
+			if ([[text attributesAtIndex:0 effectiveRange:NULL] count] == 0) {
+				if (subtitle)
+					_subtitle = [text string];
+				else
+					_title = [text string];
+			} else if (subtitle) {
+				_attributedSubtitle = text;
+				_subtitle = [text string];
+			} else {
+				_attributedTitle = text;
+				_title = [text string];
+			}
+		}
+	}
+	if ([coder containsValueForKey:@"UIButtonConfigurationImagePlacement"])
+		_imagePlacement = [coder decodeIntegerForKey:@"UIButtonConfigurationImagePlacement"];
+	_imagePadding = [coder decodeDoubleForKey:@"UIButtonConfigurationImagePadding"];
+	if ([coder containsValueForKey:@"UIButtonConfigurationTitlePadding"])
+		_titlePadding = [coder decodeDoubleForKey:@"UIButtonConfigurationTitlePadding"];
+	_titleAlignment = [coder decodeIntegerForKey:@"UIButtonConfigurationTitleAlignment"];
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+	if ([coder containsValueForKey:@"UIButtonConfigurationButtonStyle"]) {
+		if ((self = [self _initWithStyle:[coder decodeIntegerForKey:@"UIButtonConfigurationButtonStyle"]]))
+			[self _decodeNibConfiguration:coder];
+		return self;
+	}
 	if ((self = [self _initWithStyle:[coder decodeIntegerForKey:@"style"]])) {
 		_title = [coder decodeObjectOfClass:[NSString class] forKey:@"title"];
 		_subtitle = [coder decodeObjectOfClass:[NSString class] forKey:@"subtitle"];

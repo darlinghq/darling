@@ -98,12 +98,16 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_title;
 	UIImage *_image;
 	NSString *_subtitle;
+	UIImage *_selectedImage; /* of actions and commands */
 }
 
 - (NSString *)title { return _title ?: @""; }
 - (UIImage *)image { return _image; }
 - (NSString *)subtitle { return _subtitle; }
 - (void)setSubtitle:(NSString *)subtitle { _subtitle = [subtitle copy]; }
+
+- (UIImage *)selectedImage { return _selectedImage; }
+- (void)setSelectedImage:(UIImage *)image { _selectedImage = image; }
 
 - (void)_setTitle:(NSString *)title image:(UIImage *)image
 {
@@ -117,6 +121,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_title = _title;
 	copy->_image = _image;
 	copy->_subtitle = _subtitle;
+	copy->_selectedImage = _selectedImage;
 	return copy;
 }
 
@@ -166,8 +171,12 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 
 - (UIMenu *)menuByReplacingChildren:(NSArray<UIMenuElement *> *)newChildren
 {
-	return [UIMenu menuWithTitle:[self title] image:[self image] identifier:_identifier options:_options
-	                    children:newChildren];
+	UIMenu *menu = [UIMenu menuWithTitle:[self title] image:[self image] identifier:_identifier options:_options
+	                            children:newChildren];
+	[menu setSubtitle:[self subtitle]];
+	[menu setPreferredElementSize:[self preferredElementSize]];
+	[menu setDisplayPreferences:[self displayPreferences]];
+	return menu;
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -186,7 +195,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	__weak id _sender;
 }
 
-@dynamic title, image;
+@dynamic title, image, selectedImage;
 - (void)setTitle:(NSString *)title { _title = [title copy]; }
 - (void)setImage:(UIImage *)image { _image = image; }
 
@@ -216,6 +225,14 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_state = _state;
 	return copy;
 }
+
+/* Actions with the same identifier are equal, as on macOS 26.7.3. */
+- (BOOL)isEqual:(id)object
+{
+	return object == self || ([object isKindOfClass:[UIAction class]] && [_identifier isEqualToString:[(UIAction *)object identifier]]);
+}
+
+- (NSUInteger)hash { return [_identifier hash]; }
 
 - (UIActionIdentifier)identifier { return _identifier; }
 - (NSString *)discoverabilityTitle { return _discoverabilityTitle; }
@@ -270,7 +287,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	UIMenuElementState _state;
 }
 
-@dynamic title, image;
+@dynamic title, image, selectedImage;
 - (void)setTitle:(NSString *)title { _title = [title copy]; }
 - (void)setImage:(UIImage *)image { _image = image; }
 
@@ -319,6 +336,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_input;
 	UIKeyModifierFlags _modifierFlags;
 	BOOL _priority, _noLocalization, _noMirroring;
+	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 + (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)flags action:(SEL)action
@@ -360,6 +378,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_priority = _priority;
 	copy->_noLocalization = _noLocalization;
 	copy->_noMirroring = _noMirroring;
+	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -371,6 +390,8 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (void)setAllowsAutomaticLocalization:(BOOL)value { _noLocalization = !value; }
 - (BOOL)allowsAutomaticMirroring { return !_noMirroring; }
 - (void)setAllowsAutomaticMirroring:(BOOL)value { _noMirroring = !value; }
+- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
+- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 @end
 
@@ -478,7 +499,8 @@ static UIMHMenuItem *itemFor(UIMenuElement *element)
 {
 	UIMHMenuItem *item = [[UIMHMenuItem alloc] init];
 	item.title = [element title];
-	item.image = [[element image] CGImage];
+	BOOL on = [element respondsToSelector:@selector(state)] && [(UIAction *)element state] == UIMenuElementStateOn;
+	item.image = [(on && element->_selectedImage != nil ? element->_selectedImage : [element image]) CGImage];
 	return item;
 }
 
@@ -615,6 +637,10 @@ BOOL _UIKitPerformKeyCommand(UIWindow *window, UIResponder *responder, UIMHKeyEv
 	              && !([event modifierFlags] & (UIMHModifierCommand | UIMHModifierControl));
 	for (UIResponder *each = responder; each != nil; each = [each nextResponder]) {
 		for (UIKeyCommand *command in [each keyCommands]) {
+			/* GUESS: the system's choice for UIMenuElementRepeatBehaviorAutomatic is not documented;
+			 * here only a command marked repeatable runs again while its key repeats. */
+			if ([event isRepeat] && [command repeatBehavior] != UIMenuElementRepeatBehaviorRepeatable)
+				continue;
 			if (!matches(command, event) || (typing && ![command wantsPriorityOverSystemBehavior])
 			    || (command.attributes & (UIMenuElementAttributesDisabled | UIMenuElementAttributesHidden)))
 				continue;

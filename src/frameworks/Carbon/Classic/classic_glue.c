@@ -204,6 +204,9 @@ static bool take_port_fields(struct alias *a, uint8_t old_rect[8])
 	unsigned i;
 
 	memcpy(old_rect, a->port + RECORD_PORT_RECT, 8);
+	/* this runs at every trap for every window in the program's storage, and almost always nothing changed */
+	if (memcmp(now, a->port, RECORD_GRAF_PORT) == 0)
+		return false;
 	for (i = 0; i < RECORD_GRAF_PORT; i++) {
 		if (i >= RECORD_PORT_BITS && i < RECORD_PORT_BITS + sizeof a->bits)
 			continue;

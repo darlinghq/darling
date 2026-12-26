@@ -14,6 +14,7 @@ add_framework(vImage
         src/vImage10Bit.c
         src/vImageConvertCore.c
         src/vImageConvolve.c
+        src/vImageSepConvolve.c
         src/vImageConverter.c
         src/vImageUtilities.c
         src/vImageLegacy.c
@@ -24,6 +25,7 @@ add_framework(vImage
         src/vImageOps.c
         src/vImagePerspective.c
         src/vImageRotate90.c
+        src/vImageDeconvolve.c
         src/vImageMorphology.c
         src/vImageYpCbCr.c
         src/vImageRGBToYpCbCr.c

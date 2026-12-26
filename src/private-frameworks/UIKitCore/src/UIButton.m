@@ -1,13 +1,19 @@
 #import "UIKitPrivate.h"
 #import "UIButtonPrivate.h"
+#import "UIKitLayoutPrivate.h"
 #import <Foundation/NSValue.h>
 #import "UIKitNibCoding.h"
 
 @implementation UIButton {
 	NSMutableDictionary<NSNumber *, UIImage *> *_uiImages;
 	UILabel *_titleLabel;
+	CGFloat _layoutWidth; /* the width layout found, between its two passes */
 	UIImageView *_imageView;
 }
+
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
@@ -113,6 +119,10 @@
 	if (_titleLabel == nil) {
 		_titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
 		[_titleLabel setTextAlignment:NSTextAlignmentCenter];
+		/* The defaults of a button without a configuration; what an
+		 * application then sets on the label stays. */
+		[_titleLabel setFont:[UIFont systemFontOfSize:18]];
+		[_titleLabel setLineBreakMode:NSLineBreakByTruncatingMiddle];
 		[self addSubview:_titleLabel];
 		[self _updateContent];
 	}
@@ -156,12 +166,25 @@
 
 - (CGSize)intrinsicContentSize
 {
-	return _UIKitButtonSize(self);
+	return _UIKitButtonSize(self, _layoutWidth);
 }
 
 - (CGSize)sizeThatFits:(CGSize)size
 {
-	return [self intrinsicContentSize];
+	return _UIKitButtonSize(self, size.width);
+}
+
+/* Titles that wrap make the height depend on the width layout finds. */
+- (BOOL)_needsDoubleUpdateConstraintsPass
+{
+	return ![self translatesAutoresizingMaskIntoConstraints] && _UIKitButtonWraps(self);
+}
+
+- (void)_prepareForFirstIntrinsicContentSizeCalculation { _layoutWidth = 0; }
+
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds
+{
+	_layoutWidth = bounds.size.width;
 }
 
 - (void)layoutSubviews

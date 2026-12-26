@@ -42,6 +42,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <mutex>
 #include <set>
 #include <string.h>
+#include <strings.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -396,6 +397,55 @@ static bool startsAtVolumeRoot(SInt16 vRefNum, const std::string& base, const st
 	return !fsStatOrSidecar(normalizePath(base + "/" + name), &st) && fsStatOrSidecar(normalizePath(vol.mountPoint + "/" + name), &st);
 }
 
+static bool sameNameIgnoringCase(const char* a, const char* b)
+{
+	bool ascii = true;
+	for (const char* c = a; *c && ascii; c++)
+		ascii = (unsigned char) *c < 0x80;
+	for (const char* c = b; *c && ascii; c++)
+		ascii = (unsigned char) *c < 0x80;
+	if (ascii)
+		return strcasecmp(a, b) == 0;
+	CFStringRef x = CFStringCreateWithCString(kCFAllocatorDefault, a, kCFStringEncodingUTF8);
+	CFStringRef y = CFStringCreateWithCString(kCFAllocatorDefault, b, kCFStringEncodingUTF8);
+	bool same = x && y && CFStringCompare(x, y, kCFCompareCaseInsensitive | kCFCompareNonliteral) == kCFCompareEqualTo;
+	if (x)
+		CFRelease(x);
+	if (y)
+		CFRelease(y);
+	return same;
+}
+
+// The path of the item of a directory that an HFS name names. HFS compares names without regard to case, and keeps the case a
+// name was created with (Inside Macintosh: Files, "File and Directory Names" in chapter 2): a name that is not in the directory
+// as it is given names the entry of the directory that differs from it only in case, so "data" finds the directory "Data".
+// A name that no entry has, in any case, gives the path of the name as it is given (a new item gets the case of its name).
+// Test: tests/src/file_manager_hfs.c (names in another case)
+std::string fsChildPath(const std::string& dir, const std::string& hfsName)
+{
+	const std::string bsd = bsdNameOfHFSName(hfsName);
+	const std::string exact = normalizePath(dir + "/" + bsd);
+	struct stat st;
+	if (bsd.empty() || bsd == "." || bsd == ".." || fsStatOrSidecar(exact, &st))
+		return exact;
+	DIR* d = opendir(dir.empty() ? "/" : dir.c_str());
+	if (d == nullptr)
+		return exact;
+	std::string found;
+	while (struct dirent* e = readdir(d))
+	{
+		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+			continue;
+		if (sameNameIgnoringCase(e->d_name, bsd.c_str()))
+		{
+			found = e->d_name;
+			break;
+		}
+	}
+	closedir(d);
+	return found.empty() ? exact : normalizePath(dir + "/" + found);
+}
+
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
@@ -435,7 +485,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = normalizePath(base + "/" + bsdNameOfHFSName(n));
+		out = fsChildPath(base, n);
 		return noErr;
 	}
 
@@ -484,7 +534,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			}
 		}
 		else
-			current = normalizePath(current + "/" + bsdNameOfHFSName(component));
+			current = fsChildPath(current, component);
 		if (next == std::string::npos)
 			break;
 		pos = next;
@@ -2283,6 +2333,17 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock-
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+// The calls that change a database (and PBDTCloseDown) find none open either; PBDTDelete names a volume, which has no
+// database to remove (extFSErr, as PBDTGetPath answers).
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTAddIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTCloseDown(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTDeleteSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
+OSErr PBDTFlushSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTResetSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 
 // ---- File ID references ------------------------------------------------------------------------------
 // A file's ID is its inode number; the references are kept for the files that were asked about.
@@ -2853,15 +2914,24 @@ static uint8_t* g_vcbQueue;
 static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
 static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
 
+// The blocks are made in the heap of the records (MacRecordHeap.h), where a program that addresses 24 bits reaches them. Blocks made
+// before the program's heap was installed (the launcher asks for the tables while it sets itself up) are made again there; the old ones
+// are left as they are, since low memory that was given them earlier may still point to them.
 static void ensureFCBStructures()
 {
-	if (g_fcbTable)
+	if (g_fcbTable && _RecordPtrInCurrentHeap(g_fcbTable) && _RecordPtrInCurrentHeap(g_vcb) && _RecordPtrInCurrentHeap(g_vcbQueue))
 		return;
 	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
 	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
 	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
 	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+	{
+		_RecordDisposePtr(g_fcbTable);
+		_RecordDisposePtr(g_vcb);
+		_RecordDisposePtr(g_vcbQueue);
+		g_fcbTable = g_vcb = g_vcbQueue = nullptr;
 		return;
+	}
 	memset(g_fcbTable, 0, kFCBTableSize);
 	putBE16(g_fcbTable, kFCBTableSize);
 	// the volume: HFS, named, the startup volume
@@ -2960,6 +3030,9 @@ extern "C" void* _FSGetDrvQHdr(void)
 {
 	std::lock_guard<std::mutex> lock(g_fcbLock);
 
+	// (made again in the program's heap of records once one is installed, as the file control blocks are, the old block left as it is)
+	if (g_drvQueue && !_RecordPtrInCurrentHeap(g_drvQueue))
+		g_drvQueue = nullptr;
 	if (!g_drvQueue)
 		g_drvQueue = (uint8_t*) _RecordNewPtr(10 + kDrvQMaxDrives * kDrvQSlotSize);
 	if (!g_drvQueue)

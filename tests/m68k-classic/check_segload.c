@@ -780,7 +780,7 @@ static void far_unload_reload_and_edges(struct sc *s, enum classic_model model)
 static void far_reused_buffer_delta(struct sc *s, enum classic_model model)
 {
 	uint8_t *c4;
-	uint32_t old_base = 0x00400000u, old_a5 = 0x00410000u, addr1, addr2;
+	uint32_t old_base = 0x00400000u, old_a5 = 0x00410000u, addr1, addr2, free_at;
 
 	far_setup(s, model);
 	c4 = sc_alloc(s, 0x54);
@@ -798,7 +798,8 @@ static void far_reused_buffer_delta(struct sc *s, enum classic_model model)
 	classic_put32(c4 + 0x4C, 0x67);
 	res_add(&s->f.x.res, CLASSIC_RES_CODE, 4, c4, 0x54);
 
-	s->e.host.next = 0x00880000u;
+	free_at = s->e.host.next;  /* past the image: its heap's room, stack and world are mapped from 0x00800000 up */
+	s->e.host.next = free_at + 0x80000u;
 	call_entry(s, FE_SEG4);
 	addr1 = s->seg_at[4];
 	CHECK("nonzero hdr a5_value and load_addr apply (new - old) delta cleanly",
@@ -808,7 +809,7 @@ static void far_reused_buffer_delta(struct sc *s, enum classic_model model)
 	memcpy(c4, at(s, addr1, 0x54), 0x54);
 	unload_from_app(s, entry(s, FE_SEG4) + 2);
 	wr32(s, s->e.img.a5 - 8, 0);
-	s->e.host.next = 0x00840000u;
+	s->e.host.next = free_at + 0x40000u;
 	call_entry(s, FE_SEG4);
 	addr2 = s->seg_at[4];
 	CHECK("reloading retained buffer at a lower address shifts relocations down with a5_delta == 0",

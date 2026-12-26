@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol ASAuthorizationCredential
+@protocol ASAuthorizationCredential <NSObject, NSCopying, NSSecureCoding>
 
 @end

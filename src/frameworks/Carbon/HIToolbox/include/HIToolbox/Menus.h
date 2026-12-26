@@ -22,7 +22,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreServices/MacTypes.h>
-#include <CarbonCore/TextCommon.h>
+#include <CoreServices/CoreServices.h>
 #if !__LP64__
 #include <QD/QD.h>
 #endif
@@ -211,6 +211,10 @@ OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon);
 OSStatus SetApplicationDockTileMenu(MenuRef inMenu);
 MenuRef GetApplicationDockTileMenu(void);
 Boolean IsShowContextualMenuClick(const struct EventRecord* event);
+#ifndef __LP64__
+OSStatus InitContextualMenus(void);
+Boolean ProcessIsContextualMenuClient(ProcessSerialNumber* inPSN);
+#endif
 enum
 {
 	kMenuNoIcon = 0,

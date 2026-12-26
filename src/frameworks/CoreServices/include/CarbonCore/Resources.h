@@ -106,6 +106,7 @@ Handle Get1Resource(ResType type, ResID resId);
 
 Handle GetNamedResource(ResType type, ConstStr255Param name);
 Handle Get1NamedResource(ResType type, ConstStr255Param name);
+Handle GetNextFOND(Handle fondHandle);
 
 void LoadResource(Handle res);
 void ReleaseResource(Handle res);
@@ -128,6 +129,7 @@ void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, Scrip
 void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName);
 void CreateResFile(ConstStr255Param fileName);
 ResFileRefNum OpenResFile(ConstStr255Param fileName);
+ResFileRefNum OpenRFPerm(ConstStr255Param fileName, FSVolumeRefNum vRefNum, SInt8 permission);
 #endif
 long GetMaxResourceSize(Handle res);
 #if !__LP64__

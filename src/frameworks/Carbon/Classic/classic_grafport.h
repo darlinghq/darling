@@ -137,6 +137,9 @@ struct classic_qd_host {
 	void (*set_program_address)(void *ctx, void *port, void *address);
 	/* optional: the port draws into the pixel map behind the handle pm from now on, taking the map's fields as they are now (SetPortPix) */
 	void (*set_port_pixmap)(void *ctx, void *port, void *pm);
+	/* optional: the pixel map of the current graphics device when that is not the main screen (a device the program made), else NULL: a new
+	   color port's pixel map is a copy of the current device's (Inside Macintosh: Imaging With QuickDraw, "InitCPort") */
+	const uint8_t *(*device_pixmap)(void *ctx);
 };
 
 struct classic_qd_state {
@@ -210,6 +213,9 @@ void classic_SetPort(void *port);
 /* SetPortBits(bm): the current GrafPort draws into the BitMap bm (guest address): its portBits becomes bm. The port rectangle does not change
    (Imaging With QuickDraw, "SetPortBits"). A window or an offscreen world, which is a CGrafPort, keeps its own pixels (Darling's QuickDraw). */
 void classic_SetPortBits(void *bitmap);
+/* SetPortPix(pm): the portPixMap field of the current CGrafPort becomes the handle pm, whose pixel map the port draws into and CopyBits
+   finds through the record. Nothing changes when the current port is a GrafPort (Imaging With QuickDraw, "SetPortPix"). */
+void classic_SetPortPix(void *pm);
 void classic_GetPort(void *port);
 
 #endif
