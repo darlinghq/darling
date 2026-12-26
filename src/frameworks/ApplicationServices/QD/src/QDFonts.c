@@ -21,8 +21,11 @@
 // Reference: Inside Macintosh: Text, "Font Manager"; Fonts.h.
 #ifndef __LP64__
 
+#include <CarbonCore/Files.h>
+#include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreFoundation/CFURLAccess.h>
 #include <CoreText/CoreText.h>
 #include <QD/QD.h>
 #include <pthread.h>
@@ -368,15 +371,55 @@ Boolean RealFont(short fontNum, short size)
 	return _QDFamilyName(fontNum, name);
 }
 
-#ifndef __LP64__
 // The Font Manager's generation count, which changes when fonts or font families are added, removed or changed (Font
-// Manager Reference). The fonts of this process do not change while it runs, so it stays at 0, which is what a process
-// that changes no fonts gets on Mojave 10.14.4 i386 (observed).
+// Manager Reference). It starts at 0, which is what a process that changes no fonts gets on Mojave 10.14.4 i386 (observed).
+static FMGeneration g_generation;
+
 FMGeneration FMGetGeneration(void)
 {
-	return 0;
+	return __atomic_load_n(&g_generation, __ATOMIC_RELAXED);
 }
-#endif
+
+// FMActivateFonts and FMDeactivateFonts add the fonts of a file to the fonts there are, and take them away again (Font Manager
+// Reference). They are registered with Core Text for this process. The Font Manager's global context would show them to the
+// other processes too, which Core Text here cannot do: the calling process has them all the same. A filter is not applied.
+// The error of a file that is missing, holds no font or was not activated is an inference from the name of the constant:
+// the documentation gives none.
+static OSStatus changeFonts(const FSSpec *container, bool activate)
+{
+	FSRef ref;
+
+	if (!container)
+		return paramErr;
+	if (FSpMakeFSRef(container, &ref) != noErr)
+		return kFMFontContainerAccessErr;
+
+	CFURLRef url = CFURLCreateFromFSRef(NULL, &ref);
+	if (!url)
+		return kFMFontContainerAccessErr;
+
+	bool done = activate ? CTFontManagerRegisterFontsForURL(url, kCTFontManagerScopeProcess, NULL)
+		: CTFontManagerUnregisterFontsForURL(url, kCTFontManagerScopeProcess, NULL);
+
+	CFRelease(url);
+	if (!done)
+		return kFMFontContainerAccessErr;
+	__atomic_add_fetch(&g_generation, 1, __ATOMIC_RELAXED);
+	QDFontFamiliesFlush();
+	return noErr;
+}
+
+OSStatus FMActivateFonts(const FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions)
+{
+	(void) iFilter; (void) iRefCon; (void) iOptions;
+	return changeFonts(iFontContainer, true);
+}
+
+OSStatus FMDeactivateFonts(const FSSpec *iFontContainer, const FMFilter *iFilter, void *iRefCon, OptionBits iOptions)
+{
+	(void) iFilter; (void) iRefCon; (void) iOptions;
+	return changeFonts(iFontContainer, false);
+}
 
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName)
 {

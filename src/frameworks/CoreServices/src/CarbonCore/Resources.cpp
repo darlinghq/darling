@@ -1154,6 +1154,13 @@ void CreateResFile(ConstStr255Param fileName)
 	HCreateResFile(0, 0, fileName);
 }
 
+// The file is in the default directory, or in the root or working directory that vRefNum stands for (Inside Macintosh: More Macintosh
+// Toolbox, Resource Manager)
+ResFileRefNum OpenRFPerm(ConstStr255Param fileName, FSVolumeRefNum vRefNum, SInt8 permission)
+{
+	return HOpenResFile(vRefNum, 0, fileName, permission);
+}
+
 ResFileRefNum OpenResFile(ConstStr255Param fileName)
 {
 	return HOpenResFile(0, 0, fileName, 0);

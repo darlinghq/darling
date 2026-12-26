@@ -2202,6 +2202,14 @@ DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Para
 	return newDialog(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, items);
 }
 
+// The flags ask for the Appearance Manager's look and controls and for the control hierarchy, which every dialog has here, and for
+// ModalDialog() to move a movable modal dialog, which it always does (Dialog Manager Reference, Dialog Feature Flag Constants).
+DialogRef NewFeaturesDialog(void* inStorage, const Rect* inBoundsRect, ConstStr255Param inTitle, Boolean inIsVisible, SInt16 inProcID, WindowRef inBehind, Boolean inGoAwayFlag, SInt32 inRefCon, Handle inItemListHandle, UInt32 inFlags)
+{
+	(void) inFlags;
+	return newDialog(inBoundsRect, inTitle, inIsVisible, inProcID, inBehind, inGoAwayFlag, inRefCon, inItemListHandle);
+}
+
 // The extent of a list of items: the largest right and bottom of the rectangles
 static void ditlExtent(const unsigned char* raw, Size size, bool big, int* right, int* bottom)
 {
