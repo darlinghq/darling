@@ -18,7 +18,8 @@ open class UICollectionViewDiffableDataSource<SectionIdentifierType: Hashable & 
         (_ collectionView: UICollectionView, _ elementKind: String, _ indexPath: IndexPath) -> UICollectionReusableView?
     public var supplementaryViewProvider: SupplementaryViewProvider?
     public var sectionSnapshotHandlers = SectionSnapshotHandlers<ItemIdentifierType>()
-    public var reorderingHandlers = ReorderingHandlers()
+    // Final, because applications call its accessors directly.
+    public final var reorderingHandlers = ReorderingHandlers()
 
     public init(collectionView: UICollectionView, cellProvider: @escaping CellProvider) {
         view = collectionView

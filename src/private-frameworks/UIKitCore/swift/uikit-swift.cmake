@@ -11,7 +11,7 @@ set(uikit_sdk_ios_frameworks "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Libr
 file(GLOB UIKIT_SWIFT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/*.swift")
 add_darling_swift_object(UIKit
 	SOURCES ${UIKIT_SWIFT_SOURCES}
-	MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols
+	MODULES Foundation CoreGraphics Dispatch CoreFoundation ObjectiveC Darwin Symbols DeveloperToolsSupport
 	# iOSSupport's own directory: a macOS build that finds a UIKit module takes its UIKit code paths.
 	MODULE_SUBDIR iOSSupport
 	FLAGS -Xcc -fmodule-map-file=${uikit_overlays}/shims/overlay-shims.modulemap
@@ -43,8 +43,8 @@ set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS
 # The protocol descriptor of SwiftUI's EnvironmentKey, a weak reference looked up in the libraries loaded when UIKitCore is.
 set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS " '-Wl,-U,_$s7SwiftUI14EnvironmentKeyMp'")
 target_link_libraries(UIKitCore PRIVATE "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
-	swiftFoundation swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols)
-foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols)
+	swiftFoundation swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols swiftDeveloperToolsSupport)
+foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols DeveloperToolsSupport)
 	add_dependencies(UIKitCore swift${module})
 endforeach()
 # UIKit imports QuartzCore, whose CAMetalLayer.h imports Metal, so the objects autolink the Metal overlay when it is built.
