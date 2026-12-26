@@ -74,6 +74,11 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     PDFSelection *_currentSelection;
     NSEdgeInsets _documentMargins;
     PDFDocumentView *_documentView;
+    NSScrollView *_scrollView;
+    // the page the scroll view was last moved to; not retained, only compared
+    PDFPage *_shownPage;
+    BOOL _layingOutPages;
+    BOOL _passingScroll;
     BOOL _invalidatingDocumentView;
     PDFViewLayout *_viewLayout;
     BOOL _enableTileUpdates;
