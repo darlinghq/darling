@@ -289,6 +289,8 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
+	if (!CGRectEqualToRect(old, bounds))
+		UICollectionViewContainerBoundsChanged(self);
 	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
 		[self _updateBarEdges];

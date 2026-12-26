@@ -56,5 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface UICollectionView (UIKitScrolling)
 - (void)_layoutInvalidated;
 @end
+/* The scroll view shows another part of its content, or another size of it. */
+void UICollectionViewContainerBoundsChanged(UIScrollView *container);
 
 NS_ASSUME_NONNULL_END
