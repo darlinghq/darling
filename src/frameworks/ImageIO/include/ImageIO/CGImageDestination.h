@@ -57,6 +57,7 @@ IMAGEIO_EXTERN void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGMutableImageMetadataRef CGImageMetadataCreateMutable(void);
 IMAGEIO_EXTERN CF_RETURNS_RETAINED CGImageMetadataTagRef CGImageMetadataTagCreate(CFStringRef xmlns, CFStringRef prefix, CFStringRef name, int type, CFTypeRef value);
 IMAGEIO_EXTERN bool CGImageMetadataSetTagWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CGImageMetadataTagRef tag);
+IMAGEIO_EXTERN bool CGImageMetadataSetValueWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CFTypeRef value);
 
 IMAGEIO_EXTERN bool CGImageDestinationFinalize(CGImageDestinationRef self);
 

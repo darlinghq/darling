@@ -68,6 +68,10 @@ typedef NS_ENUM(NSInteger, UIContentUnavailableAlignment) {
 @end
 
 @interface UIContentUnavailableConfiguration : NSObject <UIContentConfiguration, NSSecureCoding>
+/* The Swift value an instance was bridged from. */
+@property (nullable, nonatomic, strong) id darlingValue;
+/* 0 empty, 1 loading, 2 search. */
+@property (nonatomic, readonly) NSInteger darlingKind;
 + (instancetype)emptyConfiguration;
 + (instancetype)loadingConfiguration;
 + (instancetype)searchConfiguration;

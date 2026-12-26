@@ -38,6 +38,34 @@ int main(void)
 		[slider accessibilityIncrement];
 		CHECK(slider.value > 0.59f && slider.value < 0.61f);
 
+		/* With ticks, a step goes to the next one, and stays in the enabled range. */
+		UISliderTrackConfiguration *track = [NSClassFromString(@"UISliderTrackConfiguration") configurationWithNumberOfTicks:3];
+		slider.trackConfiguration = track;
+		slider.value = 0;
+		[slider accessibilityIncrement];
+		CHECK(slider.value == 0.5f);
+		[slider accessibilityIncrement];
+		CHECK(slider.value == 1);
+		[slider accessibilityIncrement];
+		CHECK(slider.value == 1);
+		[slider accessibilityDecrement];
+		CHECK(slider.value == 0.5f);
+		track.minimumEnabledValue = 0.25f;
+		track.maximumEnabledValue = 0.75f;
+		slider.trackConfiguration = track;
+		[slider accessibilityDecrement];
+		CHECK(slider.value == 0.25f);
+		[slider accessibilityIncrement];
+		[slider accessibilityIncrement];
+		CHECK(slider.value == 0.75f);
+		/* The limit follows a maximum that changes. */
+		slider.maximumValue = 0.8f;
+		CHECK(slider.value > 0.59f && slider.value < 0.61f);
+		/* A value below the enabled range can be set, but a decrement does not raise it. */
+		slider.value = 0;
+		[slider accessibilityDecrement];
+		CHECK(slider.value == 0);
+
 		UITextField *field = NEW(UITextField);
 		field.placeholder = @"Name";
 		field.text = @"Bob";
