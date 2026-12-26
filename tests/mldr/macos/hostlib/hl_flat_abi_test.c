@@ -3,6 +3,7 @@
  * window (guest pointers above 4 GiB), big-endian guest memory for ppc, and the bind limits of both. Builds like
  * hl_flat_test.c, with hl_abi.c added to the sources. */
 #include "../../../../src/startup/mldr/macos/hostlib/hl_flat.h"
+#include "../../../../src/startup/mldr/macos/host/ha_cpu.h"
 #include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
@@ -203,9 +204,9 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 100; i++) m[HI + 0x2000 + (unsigned)i] = (uint8_t)(i + 1);
 	*(uint32_t *)(m + 0x1000) = 0xabababab;
 	CHECK(x64("th_sum", HI + 0x2000, 100, HI + 0x1000, 0) == 0 && rd32(HI + 0x1000) == 5050 && rd32(0x1000) == 0xabababab);
-	memset(m + 0x4000, 0x77, 16);
-	CHECK(x64("th_fill", HI + 0x4000, 0, 0, 0) == 0 && *(int32_t *)(m + HI + 0x4000) == -2 && m[0x4000] == 0x77);
-	CHECK(m[HI + 0x400c] == 0xa0 && *(int16_t *)(m + HI + 0x4008) == -3);
+	memset(m + 0x5000, 0x77, 16);
+	CHECK(x64("th_fill", HI + 0x5000, 0, 0, 0) == 0 && *(int32_t *)(m + HI + 0x5000) == -2 && m[0x5000] == 0x77);
+	CHECK(m[HI + 0x500c] == 0xa0 && *(int16_t *)(m + HI + 0x5008) == -3);
 	CHECK(x64("th_add", 2, (uint32_t)-5, HI + 0x1000, 0) == 0 && (int32_t)rd32(HI + 0x1000) == -3);
 	CHECK(x64("th_add", 1, 1, 6ull << 30, 0) == HL_E_FAULT && x64("th_add", 1, 1, size - 2, 0) == HL_E_FAULT);
 	CHECK(x64("th_open", 3, HI + 0x1100, 0, 0) == 0);
@@ -217,10 +218,10 @@ int main(int argc, char **argv)
 	/* ppc: big-endian guest memory, values swapped by field width, byte buffers left alone */
 	CHECK(ppc("th_add", 2, (uint32_t)-5, 0x1000, 0) == 0 && rbe32(0x1000) == 0xfffffffdu);
 	CHECK(ppc("th_add", 0x7fffffff, 1, 0x1000, 0) == 0 && rbe32(0x1000) == 0x80000000u);
-	CHECK(ppc("th_fill", 0x4000, 0, 0, 0) == 0);
+	CHECK(ppc("th_fill", 0x5000, 0, 0, 0) == 0);
 	{ static const uint8_t want[16] = { 0xff, 0xff, 0xff, 0xfe, 0x80, 0, 0, 1, 0xff, 0xfd, 0x12, 0x34, 0xa0, 0xa1,
 		0xa2, 0xa3 };
-	  CHECK(memcmp(m + 0x4000, want, 16) == 0); }
+	  CHECK(memcmp(m + 0x5000, want, 16) == 0); }
 	{ static const uint8_t in[16] = { 0, 0, 0, 5, 0, 0, 0, 7, 0xff, 0xfe, 0, 3, 1, 2, 3, 4 };
 	  static const uint8_t want[16] = { 0, 0, 0, 15, 0, 0, 0, 21, 0xff, 0xfa, 0, 9, 3, 6, 9, 12 };
 	  memcpy(m + 0x4100, in, 16);
@@ -246,18 +247,14 @@ int main(int argc, char **argv)
 	malloc_logger = count_alloc;
 	for (int i = 0; i < 1000; i++) {
 		x64("th_add", 1, 2, HI + 0x1000, 0); x64("th_sum", HI + 0x2000, 100, HI + 0x1000, 0);
-		x64("th_fill", HI + 0x4000, 0, 0, 0); x64("th_strlen", HI + 0x2300, HI + 0x1000, 0, 0);
+		x64("th_fill", HI + 0x5000, 0, 0, 0); x64("th_strlen", HI + 0x2300, HI + 0x1000, 0, 0);
 		ppc("th_add", 1, 2, 0x1000, 0); ppc("th_sum", 0x2200, 9, 0x1000, 0);
-		ppc("th_fill", 0x4000, 0, 0, 0); ppc("th_scale", 0x4100, 1, 0, 0); ppc("th_strlen", 0x2300, 0x1000, 0, 0);
+		ppc("th_fill", 0x5000, 0, 0, 0); ppc("th_scale", 0x4100, 1, 0, 0); ppc("th_strlen", 0x2300, 0x1000, 0, 0);
 	}
 	malloc_logger = 0;
 	CHECK(allocs == 0);
 	printf("hl_flat_abi_test %s: %d checks, %d failed\n",
-#ifdef __arm64__
-		"arm64",
-#else
-		"x86_64",
-#endif
+		HA_CPU_NAME,
 		checks, bad);
 	return bad != 0;
 }

@@ -9,6 +9,8 @@
  * The gen table leaves darwin_arm64 implicit, as upstream's tables do, so -Wextra needs the -Wno flag for it.
  * hl_flat_bind_test.c builds the same way (no provider) and has its own main. */
 #include "../../../../src/startup/mldr/macos/hostlib/hl_flat.h"
+#include "../../../../src/startup/mldr/macos/host/ha_cpu.h"
+#include "../../../../src/startup/mldr/macos/host/ha_page.h"
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,8 +101,8 @@ static void count_alloc(uint32_t t, uintptr_t a, uintptr_t b, uintptr_t c, uintp
 int main(int argc, char **argv)
 {
 	if (argc < 2 || !(prov = dlopen(argv[1], RTLD_NOW))) { printf("usage: hl_flat_test libtrivial.dylib\n"); return 2; }
-	uint8_t *m = mmap(0, WIN + 0x4000, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-	if (m == MAP_FAILED || mprotect(m + WIN, 0x4000, PROT_NONE)) return 2; /* a guard past the end: a bad pointer faults */
+	uint8_t *m = mmap(0, WIN + HA_PAGE_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (m == MAP_FAILED || mprotect(m + WIN, HA_PAGE_SIZE, PROT_NONE)) return 2; /* a guard past the end: a bad pointer faults */
 	win_base = m;
 	win = (struct hl_win){ m, WIN, fake_check };
 
@@ -170,11 +172,11 @@ int main(int argc, char **argv)
 	CHECK(th("th_strlen", 2, 0x9001u, 0x1000u) == 0 && *U(0x1000) == 4095);
 
 	/* th_fill and th_scale: a struct out, in-out, at the edge and over it */
-	CHECK(th("th_fill", 1, 0x4000u) == 0);
-	{ const int32_t *a = (int32_t *)(m + 0x4000); const int16_t *c = (int16_t *)(m + 0x4008);
-	  CHECK(a[0] == -2 && *U(0x4004) == 0x80000001u && c[0] == -3 && c[1] == 0x1234);
-	  CHECK(m[0x400c] == 0xa0 && m[0x400f] == 0xa3); }
-	CHECK(th("th_scale", 2, 0x4000u, 3u) == 0 && *(int32_t *)U(0x4000) == -6 && *U(0x4004) == 0x80000003u);
+	CHECK(th("th_fill", 1, 0x5000u) == 0);
+	{ const int32_t *a = (int32_t *)(m + 0x5000); const int16_t *c = (int16_t *)(m + 0x5008);
+	  CHECK(a[0] == -2 && *U(0x5004) == 0x80000001u && c[0] == -3 && c[1] == 0x1234);
+	  CHECK(m[0x500c] == 0xa0 && m[0x500f] == 0xa3); }
+	CHECK(th("th_scale", 2, 0x5000u, 3u) == 0 && *(int32_t *)U(0x5000) == -6 && *U(0x5004) == 0x80000003u);
 	CHECK(th("th_scale", 2, RO_LO, 3u) == HL_E_FAULT && th("th_fill", 1, WIN - 15) == HL_E_FAULT);
 	CHECK(th("th_fill", 1, WIN - 16) == 0 && th("th_fill", 1, 0u) == -1);
 
@@ -196,7 +198,7 @@ int main(int argc, char **argv)
 	for (int i = 0; i < 1000; i++) {
 		th("th_add", 3, 1u, 2u, 0x1000u); th("th_sum", 3, 0x2000u, 100u, 0x1000u);
 		th("th_strlen", 2, 0x3000u, 0x1000u); th("th_strlen", 2, 0x9000u, 0x1000u);
-		th("th_fill", 1, 0x4000u); th("th_scale", 2, 0x4000u, 1u); th("th_allocs", 1, 0x1000u);
+		th("th_fill", 1, 0x5000u); th("th_scale", 2, 0x5000u, 1u); th("th_allocs", 1, 0x1000u);
 		th("th_add", 3, 1u, 2u, 0u); th("th_sum", 3, 0x2000u, 0xffffffffu, 0x1000u);
 	}
 	for (int i = 0; i < 20; i++) { /* the provider's thread makes each of these slow */
@@ -207,11 +209,7 @@ int main(int argc, char **argv)
 	malloc_logger = 0;
 	CHECK(allocs == 0);
 	printf("hl_flat_test %s: %d checks, %d failed\n",
-#ifdef __arm64__
-		"arm64",
-#else
-		"x86_64",
-#endif
+		HA_CPU_NAME,
 		checks, bad);
 	return bad != 0;
 }

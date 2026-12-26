@@ -2,7 +2,7 @@
 /* Model test for winalloc: a randomised differential against a per-page owner array, plus directed cases. The model
  * is deliberately dumb (one owner byte per GMEM_PAGE page, first fit by scanning pages) so it can be checked by eye.
  * Build: cc -O2 -Wall -Wextra -Werror -I src/startup/mldr/macos tests/mldr/macos/winalloc_test.c
- *        src/startup/mldr/macos/winalloc.c   (-arch arm64 or -arch x86_64). */
+ *        src/startup/mldr/macos/winalloc.c   (once for each host arch). */
 #include "winalloc.h"
 #include "gmem.h"
 #include <pthread.h>
@@ -173,10 +173,11 @@ static void test_directed(void) {
     CHECK(win_owner_at(a + GMEM_PAGE) == WIN_OWNER_GUEST && win_owner_at(a + 2 * GMEM_PAGE) == 0 && win_owner_at(b + GMEM_PAGE) == 0);
     CHECK(win_free(a, 64 * GMEM_PAGE, WIN_OWNER_ANY) == 0 && win_nranges() == 0);
 
-    /* alignment: 16 KiB shared maps skip a hole that is page-aligned but not host-page aligned */
+    /* alignment: a 16 KiB-aligned request skips a hole that is page-aligned but not 16 KiB aligned, whatever the host page */
+    const uint64_t a16 = 4 * GMEM_PAGE;
     CHECK(win_alloc(GMEM_PAGE, 0, WIN_OWNER_GUEST, &a) == 0 && a == BASE);
-    CHECK(win_alloc(GMEM_HOST_PAGE, GMEM_HOST_PAGE, BRIDGE, &b) == 0);
-    CHECK(b % GMEM_HOST_PAGE == 0 && b == BASE + GMEM_HOST_PAGE && win_nranges() == 2);
+    CHECK(win_alloc(a16, a16, BRIDGE, &b) == 0);
+    CHECK(b % a16 == 0 && b == BASE + a16 && win_nranges() == 2);
     CHECK(win_alloc(GMEM_PAGE, 0, WIN_OWNER_GUEST, &c) == 0 && c == BASE + GMEM_PAGE);
     CHECK(win_alloc(GMEM_PAGE, 3 * GMEM_PAGE, WIN_OWNER_GUEST, &c) == WIN_EINVAL); /* not a power of two */
     CHECK(win_alloc(GMEM_PAGE, 512, WIN_OWNER_GUEST, &c) == WIN_EINVAL);           /* below the unit */
