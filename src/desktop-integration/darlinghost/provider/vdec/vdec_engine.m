@@ -1,0 +1,379 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Locking: q_lock (vdec_vt.lock) is a leaf (VT callback, feed's markers, deliver), never held across VT, memcpy or io calls. The
+ * slot table is deliver's alone; stop and the counters are atomics. Credit: every node that reaches the deliver queue (frame,
+ * barrier, both kinds of dropped) holds one credit from the moment feed takes it until the guest consumes its descriptor, so the
+ * preallocated queue of qcap nodes cannot overflow and a stalled guest bounds the VT work in flight. */
+
+#include "vdec_engine_priv.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+atomic_int vdec_g_threads;
+#ifdef DH_TEST_HOOKS
+static atomic_int g_background;
+#endif
+
+int vdec_engine_live_threads(void)
+{
+	return atomic_load(&vdec_g_threads);
+}
+
+#ifdef DH_TEST_HOOKS
+int vdec_engine_wait_background(int secs)
+{
+	for (int i = 0; i < secs * 20 && atomic_load(&g_background); i++)
+		usleep(50000);
+	return atomic_load(&g_background) == 0;
+}
+#define BG(op) atomic_##op(&g_background, 1)
+#else
+#define BG(op) ((void)0)
+#endif
+
+static void fatal(const char *why)
+{
+	fprintf(stderr, "vdec_engine: %s\n", why);
+	abort();
+}
+
+static void vt_release(vdec_vt *h)
+{
+	if (atomic_fetch_sub(&h->refs, 1) == 1) {
+		pthread_mutex_destroy(&h->lock);
+		free(h);
+	}
+}
+
+static void push_locked(vdec_engine *e, const node *n)
+{
+	if (e->qcount == e->qcap)
+		fatal("deliver queue overflow: a node was pushed without a credit");
+	e->q[(e->qhead + e->qcount++) % e->qcap] = *n;
+	dispatch_semaphore_signal(e->deliver_sem);
+}
+
+void vdec_push(vdec_engine *e, const node *n)
+{
+	pthread_mutex_lock(&e->vt->lock);
+	push_locked(e, n);
+	pthread_mutex_unlock(&e->vt->lock);
+}
+
+int vdec_pop_node(vdec_engine *e, node *n)
+{
+	pthread_mutex_lock(&e->vt->lock);
+	int ok = e->qcount > 0;
+	if (ok) {
+		*n = e->q[e->qhead];
+		e->qhead = (e->qhead + 1) % e->qcap;
+		e->qcount--;
+	}
+	pthread_mutex_unlock(&e->vt->lock);
+	return ok;
+}
+
+static void take_credit(vdec_engine *e)
+{
+	atomic_fetch_add(&e->inflight, 1);
+}
+
+static void vt_cb(void *ctx, void *refcon, OSStatus st, VTDecodeInfoFlags info, CVImageBufferRef pb, CMTime pts, CMTime dur)
+{
+	(void)dur;
+	vdec_vt *h = ctx;
+#ifdef DH_TEST_HOOKS
+	if (h->cb_delay_us)
+		usleep(h->cb_delay_us);
+#endif
+	pthread_mutex_lock(&h->lock);
+	if (h->closed) { /* the engine is gone: an abandoned drain finished late */
+		pthread_mutex_unlock(&h->lock);
+		return;
+	}
+	vdec_engine *e = h->e;
+	uint32_t idx = (uint32_t)(uintptr_t)refcon - 1;
+	if (idx >= e->qcap || !e->infl[idx].used)
+		fatal("a second callback for one frame");
+	infl_entry in = e->infl[idx];
+	e->infl[idx].used = 0;
+	e->freel[e->nfree++] = idx;
+	atomic_fetch_add(&e->cb_calls, 1);
+	node n = { VDEC_FRAME_FRAME, in.flags, in.token, pts, NULL, 0, st };
+	if (st || !pb || (info & kVTDecodeInfo_FrameDropped)) {
+		n.kind = VDEC_FRAME_DROPPED;
+		n.status = VDEC_E_PROVIDER;
+	} else {
+		n.pb = (CVPixelBufferRef)CFRetain(pb);
+	}
+	push_locked(e, &n);
+	pthread_mutex_unlock(&h->lock);
+}
+
+typedef struct {
+	atomic_int state; /* 0 running, 1 done, 2 abandoned by the waiter */
+	atomic_int refs;  /* the waiter and the block: the last one frees */
+	dispatch_semaphore_t done;
+} drain_st;
+
+static void drain_unref(drain_st *d)
+{
+	if (atomic_fetch_sub(&d->refs, 1) == 1) {
+		d->done = nil;
+		free(d);
+	}
+}
+
+/* Finish, then Wait. On this host VT holds no frames back, so every frame gets its callback without Finish, with or without
+ * temporal processing: Finish's effect cannot be tested here, and it stays for hosts that do hold frames. Bounded, because a hung
+ * VT must not hang close(). Past the bound the session goes to the drain block, which invalidates and releases it (and the
+ * callback's session reference) whenever the slow callbacks let it; the engine only stops decoding. The block holds its own
+ * reference to the semaphore and touches d only before it drops its share, so neither side can free what the other still uses. */
+static void drain(vdec_engine *e)
+{
+	drain_st *d = calloc(1, sizeof(*d));
+	atomic_init(&d->refs, 2);
+	d->done = dispatch_semaphore_create(0);
+	dispatch_semaphore_t done = d->done;
+	vdec_vt *vt = e->vt;
+	VTDecompressionSessionRef s = (VTDecompressionSessionRef)CFRetain(e->sess);
+	BG(fetch_add);
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+		VTDecompressionSessionFinishDelayedFrames(s);
+		VTDecompressionSessionWaitForAsynchronousFrames(s);
+		int prev = atomic_exchange(&d->state, 1);
+		if (prev == 2) {
+			VTDecompressionSessionInvalidate(s);
+			CFRelease(s); /* the engine's reference, handed over */
+			vt_release(vt);
+		} else {
+			dispatch_semaphore_signal(done);
+		}
+		drain_unref(d);
+		CFRelease(s);
+		BG(fetch_sub);
+	});
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)) &&
+	    atomic_exchange(&d->state, 2) != 1) {
+		atomic_fetch_add(&e->drain_timeouts, 1);
+		fprintf(stderr, "vdec_engine: VT drain timed out, leaving the session to the drain block\n");
+		e->sess = NULL;
+		e->dead = 1;
+	}
+	drain_unref(d);
+}
+
+static void marker(vdec_engine *e, uint32_t kind, uint64_t token, int32_t status)
+{
+	take_credit(e);
+	node n = { kind, 0, token, kCMTimeInvalid, NULL, status, 0 };
+	vdec_push(e, &n);
+}
+
+static void feed_record(vdec_engine *e, const vdec_rec *r)
+{
+	uint32_t f = r->flags;
+	if (f & (VDEC_REC_FORMAT | VDEC_REC_END)) /* T3b */
+		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_UNSUPPORTED);
+	/* DISCONTINUITY is decoded like any frame until T3b gives it its meaning. */
+	if ((f & ~(VDEC_REC_KEYFRAME | VDEC_REC_BARRIER | VDEC_REC_DISCONTINUITY)) ||
+	    ((f & VDEC_REC_BARRIER) && (r->len || (f & ~VDEC_REC_BARRIER))))
+		return marker(e, VDEC_FRAME_DROPPED, r->token, VDEC_E_INVAL);
+	if (f & VDEC_REC_BARRIER) {
+		take_credit(e);
+		if (!e->dead)
+			drain(e);
+		node n = { VDEC_FRAME_BARRIER, 0, r->token, kCMTimeInvalid, NULL, 0, 0 };
+		return vdec_push(e, &n);
+	}
+	if (e->dead || !r->len)
+		return marker(e, VDEC_FRAME_DROPPED, r->token, e->dead ? VDEC_E_PROVIDER : VDEC_E_INVAL);
+	take_credit(e);
+	pthread_mutex_lock(&e->vt->lock);
+	uint32_t idx = e->freel[--e->nfree];
+	e->infl[idx] = (infl_entry){ r->token, f, 1 };
+	pthread_mutex_unlock(&e->vt->lock);
+	vdec_sample s = { r->pts, r->dts, (f & VDEC_REC_KEYFRAME) != 0, r->data, r->len };
+	CMSampleBufferRef sb = NULL;
+	OSStatus st = vdec_fmt_make_sample(&s, e->fd, &sb);
+	if (!st) {
+		VTDecodeInfoFlags inf;
+		atomic_fetch_add(&e->decode_calls, 1);
+		st = VTDecompressionSessionDecodeFrame(e->sess, sb, kVTDecodeFrame_EnableAsynchronousDecompression,
+		    (void *)(uintptr_t)(idx + 1), &inf);
+		CFRelease(sb);
+		if (st)
+			atomic_fetch_sub(&e->decode_calls, 1);
+	}
+	if (st) { /* no callback will come for this one */
+		pthread_mutex_lock(&e->vt->lock);
+		e->infl[idx].used = 0;
+		e->freel[e->nfree++] = idx;
+		pthread_mutex_unlock(&e->vt->lock);
+		node n = { VDEC_FRAME_DROPPED, f, r->token, r->pts, NULL, VDEC_E_PROVIDER, st };
+		vdec_push(e, &n);
+	}
+}
+
+static void report_start(vdec_engine *e, int32_t st, int32_t host)
+{
+	atomic_store(&e->start_status, st);
+	atomic_store(&e->start_host, host);
+	atomic_store(&e->started, 1);
+	if (e->started_fn)
+		e->started_fn(e->started_ctx, st, host);
+}
+
+static void *feed_main(void *arg)
+{
+	vdec_engine *e = arg;
+	vdec_rec r;
+	int32_t st = VDEC_E_INVAL, host = 0;
+	/* Record 0 is already in the ring when START arrives, so this never waits. */
+	if (e->io.pop(e->io.ctx, &r, 0) && (r.flags & VDEC_REC_FORMAT)) {
+		host = vdec_fmt_create_desc(r.data, r.len, &e->fd);
+		if (host == noErr) {
+			st = 0;
+			host = vdec_fmt_session_create(e->fd, e->cfg.fmt, e->cfg.low_latency, vt_cb, e->vt, &e->sess);
+			if (host)
+				st = VDEC_E_PROVIDER;
+		} else if (host != paramErr) {
+			st = VDEC_E_PROVIDER;
+		}
+	}
+	if (st) /* no session will ever hold the callback context */
+		vt_release(e->vt);
+	report_start(e, st, host);
+	while (!st && !atomic_load(&e->stop)) {
+		if (atomic_load(&e->inflight) >= e->qcap) {
+			dispatch_semaphore_wait(e->credit_sem, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC));
+			continue;
+		}
+		if (e->io.pop(e->io.ctx, &r, 100))
+			feed_record(e, &r);
+	}
+	if (e->sess) {
+		if (!e->dead)
+			drain(e);
+		if (e->sess) { /* not handed to a drain block */
+			VTDecompressionSessionInvalidate(e->sess);
+			CFRelease(e->sess);
+			vt_release(e->vt);
+		}
+	}
+	if (e->fd)
+		CFRelease(e->fd);
+	atomic_fetch_sub(&vdec_g_threads, 1);
+	return NULL;
+}
+
+void vdec_engine_poke(vdec_engine *e)
+{
+	dispatch_semaphore_signal(e->deliver_sem);
+}
+
+int vdec_engine_started(vdec_engine *e, int32_t *status, int32_t *host_status)
+{
+	if (!atomic_load(&e->started))
+		return 0;
+	*status = atomic_load(&e->start_status);
+	*host_status = atomic_load(&e->start_host);
+	return 1;
+}
+
+void vdec_engine_stats_get(vdec_engine *e, vdec_engine_stats *s)
+{
+	*s = (vdec_engine_stats){ atomic_load(&e->inflight), atomic_load(&e->decode_calls), atomic_load(&e->cb_calls),
+		atomic_load(&e->drain_timeouts), atomic_load(&e->bad_release), atomic_load(&e->published) };
+}
+
+static void destroy(vdec_engine *e)
+{
+	node n;
+	while (vdec_pop_node(e, &n))
+		if (n.pb)
+			CFRelease(n.pb);
+	free(e->q);
+	free(e->infl);
+	free(e->freel);
+	free(e->held);
+	free(e->gen);
+	/* calloc'd memory is not torn down by ARC, so the semaphores are let go by hand. */
+	e->deliver_sem = nil;
+	e->credit_sem = nil;
+	free(e);
+}
+
+void vdec_engine_close(vdec_engine *e)
+{
+	atomic_store(&e->stop, 1);
+	e->io.wake(e->io.ctx);
+	dispatch_semaphore_signal(e->credit_sem);
+	dispatch_semaphore_signal(e->deliver_sem);
+	pthread_join(e->feed, NULL);
+	pthread_join(e->deliver, NULL);
+	/* After a completed drain every decode call has had its callback; a mismatch means the drain was skipped. */
+	if (!atomic_load(&e->drain_timeouts) && atomic_load(&e->cb_calls) != atomic_load(&e->decode_calls))
+		fatal("close with callbacks outstanding");
+	vdec_vt *h = e->vt;
+	pthread_mutex_lock(&h->lock);
+	h->closed = 1;
+	h->e = NULL;
+	pthread_mutex_unlock(&h->lock);
+	destroy(e);
+	vt_release(h);
+}
+
+OSStatus vdec_engine_create(const vdec_engine_cfg *cfg, const vdec_io *io, vdec_started_fn started, void *ctx,
+    vdec_engine **out)
+{
+	if (cfg->slots < 2 || cfg->slots > 16 || !cfg->slot_bytes)
+		return paramErr;
+	vdec_engine *e = calloc(1, sizeof(*e));
+	e->cfg = *cfg;
+	e->io = *io;
+	e->started_fn = started;
+	e->started_ctx = ctx;
+	e->qcap = cfg->slots + 4;
+	e->vt = calloc(1, sizeof(*e->vt));
+	atomic_init(&e->vt->refs, 2); /* the engine's, and the session's until it is invalidated */
+	pthread_mutex_init(&e->vt->lock, NULL);
+	e->vt->e = e;
+	e->q = calloc(e->qcap, sizeof(node));
+	e->infl = calloc(e->qcap, sizeof(infl_entry));
+	e->freel = calloc(e->qcap, sizeof(uint32_t));
+	for (uint32_t i = 0; i < e->qcap; i++)
+		e->freel[e->nfree++] = i;
+	e->held = calloc(cfg->slots, 1);
+	e->gen = calloc(cfg->slots, sizeof(uint32_t));
+	e->deliver_sem = dispatch_semaphore_create(0);
+	e->credit_sem = dispatch_semaphore_create(0);
+#ifdef DH_TEST_HOOKS
+	/* Lets a test hold every VT callback back, so a barrier that skips Wait is caught almost surely and a slow drain is reproducible. */
+	if (getenv("DH_VDEC_TEST_CB_DELAY_US"))
+		e->vt->cb_delay_us = (uint32_t)atoi(getenv("DH_VDEC_TEST_CB_DELAY_US"));
+#endif
+	atomic_fetch_add(&vdec_g_threads, 1);
+	if (pthread_create(&e->feed, NULL, feed_main, e)) {
+		atomic_fetch_sub(&vdec_g_threads, 1);
+		vdec_vt *h = e->vt;
+		destroy(e);
+		vt_release(h);
+		vt_release(h); /* no session will hold its reference */
+		return VDEC_E_PROVIDER;
+	}
+	atomic_fetch_add(&vdec_g_threads, 1);
+	if (pthread_create(&e->deliver, NULL, vdec_deliver_main, e)) {
+		atomic_fetch_sub(&vdec_g_threads, 1);
+		atomic_store(&e->stop, 1);
+		pthread_join(e->feed, NULL);
+		vdec_vt *h = e->vt;
+		destroy(e);
+		vt_release(h);
+		return VDEC_E_PROVIDER;
+	}
+	*out = e;
+	return noErr;
+}
