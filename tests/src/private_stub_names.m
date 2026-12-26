@@ -32,6 +32,23 @@ static const char *const classes[][3] = {
 	{ "SocialAppsCore", "SOBlockListController", "NSObject" },
 	{ "SocialAppsCore", "SOBlockListItem", "NSObject" },
 	{ "SocialAppsCore", "SOIDSListener", "NSObject" },
+	{ "PhotosFormats", "PFAssetBundle", "NSObject" },
+	{ "PhotosFormats", "PFImageMetadata", "NSObject" },
+	{ "PhotosFormats", "PFImageMetadataBuilder", "PFMetadataBuilder" },
+	{ "PhotosFormats", "PFImageMetadataChangePolicyDefault", "PFImageMetadataChangePolicy" },
+	{ "PhotosFormats", "PFMediaUtilities", "NSObject" },
+	{ "PhotosFormats", "PFMetadata", "NSObject" },
+	{ "PhotosFormats", "PFMetadataIdentifier", "NSObject" },
+	{ "PhotosFormats", "PFMetadataUtilities", "NSObject" },
+	{ "PhotosFormats", "PFSharingUtilities", "NSObject" },
+	{ "PhotosFormats", "PFSlowMotionUtilities", "NSObject" },
+	{ "PhotosFormats", "PFUniformTypeUtilities", "NSObject" },
+	{ "PhotosFormats", "PFVideoAdjustments", "PFAssetAdjustments" },
+	{ "PhotosFormats", "PFVideoAVObjectBuilder", "NSObject" },
+	{ "PhotosFormats", "PFVideoComplement", "NSObject" },
+	{ "PhotosFormats", "PFVideoMetadata", "NSObject" },
+	{ "PhotosFormats", "PFVideoMetadataBuilder", "PFMetadataBuilder" },
+	{ "PhotosFormats", "PFXMPMetadataBuilder", "PFMetadataBuilder" },
 };
 
 static const char *const strings[][3] = {
@@ -39,6 +56,10 @@ static const char *const strings[][3] = {
 	{ "ApplePushService", "APSEnvironmentProduction", "production" },
 	{ "AskPermission", "kPRRequestQueueiTunesStoreIdentifier", "com.apple.askpermission.itunesstoreclient" },
 	{ "SocialAppsCore", "SOBlockListControllerListDidChangeNotification", "SOBlockListControllerListDidChangeNotification" },
+	{ "PhotosFormats", "PFApertureLibraryExtension", "aplibrary" },
+	{ "PhotosFormats", "PFApertureVaultExtension", "apvault" },
+	{ "PhotosFormats", "PFiPhotoLibraryExtension", "photolibrary" },
+	{ "PhotosFormats", "PFPhotoLibraryExtension", "photoslibrary" },
 };
 
 static void *address(const char *framework, const char *prefix, const char *name)
