@@ -355,6 +355,8 @@ OSStatus CreatePlacardControl(WindowRef window, const Rect* boundsRect, ControlR
 OSStatus CreateWindowHeaderControl(WindowRef window, const Rect* boundsRect, Boolean isListHeader, ControlRef* outControl);
 OSStatus CreateClockControl(WindowRef window, const Rect* boundsRect, ControlClockType clockType, ControlClockFlags clockFlags, ControlRef* outControl);
 OSStatus CreateImageWellControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* info, ControlRef* outControl);
+OSErr GetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
+OSErr SetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
 OSErr GetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
 OSErr SetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
 OSErr SetImageWellTransform(ControlRef inButton, IconTransformType inTransform);

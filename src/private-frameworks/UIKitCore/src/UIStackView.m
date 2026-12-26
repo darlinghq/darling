@@ -26,6 +26,7 @@
 static const UILayoutPriority keepSizePriority = 49;
 static const UILayoutPriority shrinkPriority = 25;
 static const UILayoutPriority tieBreak = 0.01;
+static const NSUInteger maximumRank = 90; // ranks times tieBreak stay below one priority
 
 static BOOL hasTextBaseline(UIView *view)
 {
@@ -178,7 +179,16 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 		if (![view isHidden])
 			[views addObject:view];
 	UIEdgeInsets insets = _marginsRelative ? [self layoutMargins] : UIEdgeInsetsZero;
-	NSString *signature = [self _signatureOfViews:views insets:insets];
+	/* QUIRK: which of equally compression resistant views gives way first depends on
+	 * whether the stack view is itself arranged in a stack view: if not, the first one
+	 * does, then the next; if so, the last one does, then the one before it. The extra
+	 * room goes to the first one either way. Documented is only that the order of the
+	 * arranged subviews decides. Evidence: black-box observation of a Mac Catalyst
+	 * process on macOS 26.7.3, both axes. Test: uikit_autolayout_constraints,
+	 * testStackGiveWay. */
+	BOOL nested = [[self superview] isKindOfClass:[UIStackView class]]
+	        && [[(UIStackView *)[self superview] arrangedSubviews] indexOfObjectIdenticalTo:self] != NSNotFound;
+	NSString *signature = [[self _signatureOfViews:views insets:insets] stringByAppendingFormat:@" %d", nested];
 	if ([signature isEqualToString:_signature])
 		return;
 	_signature = signature;
@@ -243,7 +253,8 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	/* The views' lengths. */
 	UIView *reference = nil;
 	CGFloat referenceLength = 0;
-	for (UIView *view in views) {
+	for (NSUInteger i = 0; i < count; i++) {
+		UIView *view = views[i];
 		CGSize natural = [view intrinsicContentSize];
 		CGFloat size = horizontal ? natural.width : natural.height;
 		if (_distribution == UIStackViewDistributionFillEqually) {
@@ -260,23 +271,28 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 				        size / referenceLength, 0, UILayoutPriorityRequired)];
 			}
 		}
-		/* Observed on a Mac Catalyst process on macOS 27.3: between views of the same
-		 * priorities the first one takes up the difference.  The engine settles one priority
-		 * at a time, so a view with an intrinsic size is held just above its own hugging and
-		 * compression resistance; a lower priority would come too late to break the tie. */
-		if (view == views[0])
-			continue;
+		/* Between views of the same priorities the order decides who gives way (above) and
+		 * who takes up spare length: the first one, observed on a Mac Catalyst process on
+		 * macOS 27.3. The engine settles one priority at a time, so a view with an intrinsic
+		 * size is held just above its own hugging and compression resistance by its rank; a
+		 * lower priority would come too late to break the tie. */
 		if (size < 0) {
+			if (i == 0)
+				continue;
 			[constraints addObject:relate(view, length, NSLayoutRelationEqual, nil,
 			        NSLayoutAttributeNotAnAttribute, 1, 0, keepSizePriority)];
 			continue;
 		}
-		[constraints addObject:relate(view, length, NSLayoutRelationLessThanOrEqual, nil,
-		        NSLayoutAttributeNotAnAttribute, 1, size,
-		        MIN([view contentHuggingPriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
-		[constraints addObject:relate(view, length, NSLayoutRelationGreaterThanOrEqual, nil,
-		        NSLayoutAttributeNotAnAttribute, 1, size,
-		        MIN([view contentCompressionResistancePriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
+		if (i > 0)
+			[constraints addObject:relate(view, length, NSLayoutRelationLessThanOrEqual, nil,
+			        NSLayoutAttributeNotAnAttribute, 1, size,
+			        MIN([view contentHuggingPriorityForAxis:_axis] + tieBreak, UILayoutPriorityRequired - tieBreak))];
+		NSUInteger rank = MIN(nested ? count - 1 - i : i, maximumRank);
+		if (rank > 0)
+			[constraints addObject:relate(view, length, NSLayoutRelationGreaterThanOrEqual, nil,
+			        NSLayoutAttributeNotAnAttribute, 1, size,
+			        MIN([view contentCompressionResistancePriorityForAxis:_axis] + tieBreak * rank,
+			            UILayoutPriorityRequired - tieBreak))];
 	}
 
 	/* Across the axis. */
