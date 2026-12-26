@@ -128,37 +128,6 @@ OSStatus FSCompareFSRefs(const FSRef* ref1, const FSRef* ref2)
 	return (st1.st_ino == st2.st_ino) ? noErr : errFSRefsDifferent;
 }
 
-bool FSRefParamMakePath(const FSRefParam* param, std::string& out)
-{
-	std::string dir;
-	CFStringRef str;
-	std::unique_ptr<char[]> buf;
-	size_t bufsize;
-	Boolean success;
-	
-	if (!FSRefMakePath(param->ref, dir))
-		return false;
-	
-	out = dir;
-	if (out.back() != '/')
-		out += '/';
-	
-	str = CFStringCreateWithCharacters(NULL, param->name, param->nameLength);
-	bufsize = CFStringGetLength(str)*4+1;
-	buf.reset(new char[bufsize]);
-	
-	success = CFStringGetCString(str, buf.get(), bufsize, kCFStringEncodingUTF8);
-	CFRelease(str);
-	
-	if (success)
-	{
-		out += buf.get();
-		return true;
-	}
-	else
-		return false;
-}
-
 OSStatus FSDeleteObject(const FSRef* fsref)
 {
 	std::string path;
@@ -758,47 +727,30 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	if (mkdir(path.c_str(), 0777) == -1)
-		return fsSpecError(errno);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	UInt32 dirID = 0;
+	OSErr err = FSCreateDirectoryUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec, &dirID);
+	if (err == noErr)
+		paramBlock->ioDirID = (SInt32) dirID;
+	return paramBlock->ioResult = err;
 }
 
 OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 {
-	std::string path;
-	
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	int fd = open(path.c_str(), O_CREAT|O_EXCL, 0666);
-	if (fd == -1)
-		return fsSpecError(errno);
-	close(fd);
-	
-	if (paramBlock->newRef)
-		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	if (!paramBlock)
+		return paramErr;
+	return paramBlock->ioResult = FSCreateFileUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->whichInfo, paramBlock->catInfo, paramBlock->newRef, paramBlock->spec);
 }
 
 OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 {
-	std::string path;
-	
-	if (!paramBlock->newRef)
+	if (!paramBlock)
 		return paramErr;
-	if (!FSRefParamMakePath(paramBlock, path))
-		return fnfErr;
-	fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
-	
-	return noErr;
+	return paramBlock->ioResult = (OSErr) FSMakeFSRefUnicode(paramBlock->ref, paramBlock->nameLength, paramBlock->name,
+		paramBlock->textEncodingHint, paramBlock->newRef);
 }
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the
