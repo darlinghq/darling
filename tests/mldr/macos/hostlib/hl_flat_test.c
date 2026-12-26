@@ -15,7 +15,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 extern const struct emu_hl_library emu_hl_lib_trivial;
 
@@ -23,6 +26,8 @@ extern const struct emu_hl_library emu_hl_lib_trivial;
 #define RO_LO 0x20000u /* read-only range */
 #define HOLE_LO 0x30000u /* range gmem_check refuses altogether */
 #define ESP 0x8000u
+static void on_fault(int sig) { (void)sig; _exit(77); }
+
 static int checks, bad;
 #define CHECK(c) do { checks++; if (!(c)) { bad++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 
@@ -103,6 +108,22 @@ int main(int argc, char **argv)
 	if (argc < 2 || !(prov = dlopen(argv[1], RTLD_NOW))) { printf("usage: hl_flat_test libtrivial.dylib\n"); return 2; }
 	uint8_t *m = mmap(0, WIN + HA_PAGE_SIZE, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	if (m == MAP_FAILED || mprotect(m + WIN, HA_PAGE_SIZE, PROT_NONE)) return 2; /* a guard past the end: a bad pointer faults */
+	/* The guard is real: a child that touches the first byte past the window faults (its handler exits 77). Without it the
+	 * "a bad pointer faults" comments above would be wishes (a mutant that drops the mprotect fails here). */
+	fflush(stdout);
+	pid_t kid = fork();
+	if (kid == 0) {
+		/* a handler, so the crash is not reported to the system (no .ips file per run) */
+		struct sigaction sa;
+		memset(&sa, 0, sizeof sa);
+		sa.sa_handler = on_fault;
+		sigaction(SIGSEGV, &sa, NULL);
+		sigaction(SIGBUS, &sa, NULL);
+		*(volatile uint8_t *)(m + WIN) = 1;
+		_exit(0);
+	}
+	int st = 0;
+	CHECK(kid > 0 && waitpid(kid, &st, 0) == kid && WIFEXITED(st) && WEXITSTATUS(st) == 77);
 	win_base = m;
 	win = (struct hl_win){ m, WIN, fake_check };
 	hl_win_set(&win);

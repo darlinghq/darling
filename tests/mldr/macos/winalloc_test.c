@@ -77,12 +77,15 @@ static uint64_t rnd(uint64_t n) {
 static void test_random(void) {
     CHECK(win_init(BASE, BASE + MPAGES * GMEM_PAGE) == 0);
     model_reset();
-    static const uint64_t aligns[] = {0, GMEM_PAGE, 2 * GMEM_PAGE, GMEM_HOST_PAGE, 4 * GMEM_HOST_PAGE};
+    static const uint64_t aligns[] = {0, GMEM_PAGE, 2 * GMEM_PAGE, GMEM_HOST_PAGE, 16 * GMEM_PAGE, 4 * GMEM_HOST_PAGE};
+    /* 16 * GMEM_PAGE is 64 KiB spelled on its own: it equals 4 * GMEM_HOST_PAGE only while GMEM_HOST_PAGE is
+     * 16 KiB, and a 4 KiB host keeps this entry. */
+    const unsigned naligns = sizeof aligns / sizeof aligns[0];
     for (long step = 0; step < 200000; step++) {
         const char *what;
         switch (rnd(4)) {
         case 0: { /* alloc */
-            uint64_t len = 1 + rnd(40 * GMEM_PAGE), al = aligns[rnd(5)], a = 0, ma = 0;
+            uint64_t len = 1 + rnd(40 * GMEM_PAGE), al = aligns[rnd(naligns)], a = 0, ma = 0;
             uint32_t o = 1 + rnd(2);
             int r = win_alloc(len, al, o, &a), mr = model_alloc(len, al ? al : GMEM_PAGE, o, &ma);
             CHECK(r == mr);
