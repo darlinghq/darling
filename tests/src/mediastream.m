@@ -506,6 +506,186 @@ static int check_macho_slice(const uint8_t *base, size_t slice_size)
 	return f;
 }
 
+static int check_sym_owner(const void *addr, const void *base, const char *sym)
+{
+	Dl_info di;
+	memset(&di, 0, sizeof(di));
+	if (!addr || dladdr(addr, &di) == 0 || di.dli_fbase != base ||
+	    !di.dli_sname || strcmp(di.dli_sname, sym) != 0) {
+		fprintf(stderr, "FAIL dladdr %s (got fbase=%p expected=%p sname=%s)\n",
+			sym, di.dli_fbase, base, di.dli_sname ? di.dli_sname : "NULL");
+		return 1;
+	}
+	return 0;
+}
+
+static int run_forward_case(id target, const char *class_label, const char *case_label,
+			    SEL sel, int is_direct, int sentinel)
+{
+	int f = 0;
+	int saved_fd = dup(STDERR_FILENO);
+	if (saved_fd < 0) {
+		fprintf(stderr, "FAIL forward %s %s: dup(stderr) failed: %s\n",
+			class_label, case_label, strerror(errno));
+		return 1;
+	}
+	if (fflush(stderr) != 0) {
+		fprintf(stderr, "FAIL forward %s %s: fflush(stderr) failed: %s\n",
+			class_label, case_label, strerror(errno));
+		close(saved_fd);
+		return 1;
+	}
+	if (close(STDERR_FILENO) != 0) {
+		fprintf(stderr, "FAIL forward %s %s: close(stderr) failed: %s\n",
+			class_label, case_label, strerror(errno));
+		close(saved_fd);
+		return 1;
+	}
+
+	int observed_errno = -1;
+	int had_sig = 1;
+	int had_exc = 0;
+	int bad_ret = 0;
+	char exc_buf[256];
+	exc_buf[0] = '\0';
+
+	@try {
+		if (is_direct) {
+			NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+			if (!sig) {
+				had_sig = 0;
+			} else {
+				NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+				[inv setSelector:sel];
+				void *ret = (void *)(uintptr_t)0x1;
+				errno = sentinel;
+				[target forwardInvocation:inv];
+				observed_errno = errno;
+				[inv getReturnValue:&ret];
+				if (ret != NULL) bad_ret = 1;
+			}
+		} else {
+			errno = sentinel;
+			id ret = [target performSelector:sel];
+			observed_errno = errno;
+			if (ret != nil) bad_ret = 1;
+		}
+	} @catch (NSException *e) {
+		observed_errno = errno;
+		had_exc = 1;
+		snprintf(exc_buf, sizeof(exc_buf), "%s: %s",
+			 [[e name] UTF8String], [e reason] ? [[e reason] UTF8String] : "");
+	}
+
+	int restore_rc;
+	do { restore_rc = dup2(saved_fd, STDERR_FILENO); } while (restore_rc < 0 && errno == EINTR);
+	int restore_err = errno;
+	close(saved_fd);
+
+	if (restore_rc < 0) {
+		/* stderr may be unavailable; return failure status directly. */
+		return 1;
+	}
+	if (had_exc) {
+		fprintf(stderr, "FAIL forward %s %s (is_direct=%d): exception %s\n",
+			class_label, case_label, is_direct, exc_buf);
+		++f;
+	} else if (!had_sig) {
+		fprintf(stderr, "FAIL forward %s %s (is_direct=%d): methodSignatureForSelector returned nil\n",
+			class_label, case_label, is_direct);
+		++f;
+	} else {
+		if (observed_errno != sentinel) {
+			fprintf(stderr, "FAIL forward %s %s (is_direct=%d): errno=%d expected=%d\n",
+				class_label, case_label, is_direct, observed_errno, sentinel);
+			++f;
+		}
+		if (bad_ret) {
+			fprintf(stderr, "FAIL forward %s %s (is_direct=%d): non-zero return value\n",
+				class_label, case_label, is_direct);
+			++f;
+		}
+	}
+	(void)restore_err;
+	return f;
+}
+
+static int check_class_entry(void *h, const void *fbase, const char *cn)
+{
+	int f = 0;
+	NSString *name = [NSString stringWithUTF8String:cn];
+	Class cls = objc_getClass(cn);
+	if (!cls) {
+		fprintf(stderr, "FAIL class %s: objc_getClass returned Nil\n", cn);
+		return 1;
+	}
+	if (NSClassFromString(name) != cls) {
+		fprintf(stderr, "FAIL class %s: NSClassFromString mismatch\n", cn);
+		++f;
+	}
+	if (class_getSuperclass(cls) != [NSObject class]) {
+		fprintf(stderr, "FAIL class %s: superclass is not NSObject\n", cn);
+		++f;
+	}
+
+	char cs[128], ms[128];
+	snprintf(cs, sizeof(cs), "OBJC_CLASS_$_%s", cn);
+	snprintf(ms, sizeof(ms), "OBJC_METACLASS_$_%s", cn);
+	void *cp = dlsym(h, cs);
+	if (!cp) {
+		fprintf(stderr, "FAIL class %s: dlsym NULL for %s\n", cn, cs);
+		++f;
+	} else if ((Class)cp != cls) {
+		fprintf(stderr, "FAIL class %s: dlsym %s mismatch\n", cn, cs);
+		++f;
+	} else {
+		f += check_sym_owner(cp, fbase, cs);
+	}
+
+	void *mp = dlsym(h, ms);
+	Class meta = object_getClass(cls);
+	if (!mp) {
+		fprintf(stderr, "FAIL class %s: dlsym NULL for %s\n", cn, ms);
+		++f;
+	} else if (!meta || !class_isMetaClass(meta) || (Class)mp != meta) {
+		fprintf(stderr, "FAIL class %s: metaclass mismatch for %s\n", cn, ms);
+		++f;
+	} else {
+		f += check_sym_owner(mp, fbase, ms);
+	}
+
+	unsigned int ivc = 0;
+	Ivar *ivars = class_copyIvarList(cls, &ivc);
+	if (ivars) free(ivars);
+	if (ivc != 0) {
+		fprintf(stderr, "FAIL class %s: ivar_count=%u (expected 0)\n", cn, ivc);
+		++f;
+	}
+
+	id inst = nil;
+	@try {
+		inst = [[cls alloc] init];
+	} @catch (NSException *e) {
+		fprintf(stderr, "FAIL class %s: alloc/init threw %s\n", cn, [[e name] UTF8String]);
+		return f + 1;
+	}
+	if (!inst) {
+		fprintf(stderr, "FAIL class %s: alloc/init returned nil\n", cn);
+		return f + 1;
+	}
+
+	f += run_forward_case(cls, cn, "direct-class",
+			      NSSelectorFromString(@"msDirectClass"), 1, EACCES);
+	f += run_forward_case(cls, cn, "dispatch-class",
+			      NSSelectorFromString(@"msDispatchClass"), 0, EINVAL);
+	f += run_forward_case(inst, cn, "direct-instance",
+			      NSSelectorFromString(@"msDirectInst"), 1, EPERM);
+	f += run_forward_case(inst, cn, "dispatch-instance",
+			      NSSelectorFromString(@"msDispatchInst"), 0, EXDEV);
+
+	[inst release];
+	return f;
+}
 
 int main(void)
 {
@@ -516,6 +696,7 @@ int main(void)
 		if (find_loaded_image(&img_path, &img_hdr) != 0) {
 			return 1;
 		}
+
 		size_t file_size = 0;
 		uint8_t *file_buf = read_file_all(img_path, &file_size);
 		if (!file_buf) {
@@ -529,6 +710,125 @@ int main(void)
 		}
 		f += check_macho_slice(slice_base, slice_size);
 		free(file_buf);
+
+		(void)dlerror();
+		void *h = dlopen(img_path, RTLD_LAZY | RTLD_NOLOAD);
+		const char *dlerr = dlerror();
+		if (!h || dlerr) {
+			fprintf(stderr, "FAIL dlopen(%s): %s\n", img_path, dlerr ? dlerr : "NULL");
+			return 1;
+		}
+
+		static const char *const kClasses[21] = {
+			"MSAMNotificationInfo",
+			"MSASConnection",
+			"MSASPlatformImplementation",
+			"MSAlertManager",
+			"MSAuthenticationManager",
+			"MSBatteryPowerMonitor",
+			"MSClientSidePauseContext",
+			"MSConnection",
+			"MSMSPlatform",
+			"MSPBTimerContext",
+			"MSPauseManager",
+			"MSPowerAssertionManager",
+			"MSPowerBudget",
+			"XPCClientConnection",
+			"XPCNSClientConnection",
+			"XPCNSRequest",
+			"XPCNSServiceConnection",
+			"XPCNSServiceListener",
+			"XPCRequest",
+			"XPCServiceConnection",
+			"XPCServiceListener",
+		};
+		for (size_t i = 0; i < sizeof(kClasses) / sizeof(kClasses[0]); ++i) {
+			f += check_class_entry(h, img_hdr, kClasses[i]);
+		}
+
+		const struct { const char *sym; NSString *expected; } kStrings[17] = {
+			{ "kMSASConnectionErrorDomain", @"MSASConnectionErrorDomain" },
+			{ "kMSASServiceName", @"com.apple.mediastream.sharing" },
+			{ "kMSAuthenticationManagerDidReceiveAuthenticationChangeNotification", @"MSAuthenticationManagerDidReceiveAuthenticationChangeNotification" },
+			{ "kMSBatteryPowerMonitorExternalPowerSourceChangedNotification", @"MSBatteryPowerMonitorExternalPowerSourceChangedNotification" },
+			{ "kMSCServerSideConfigurationDidChangeNotification", @"MSCServerSideConfigurationDidChangeNotification" },
+			{ "kMSCXPCReplyError", @"error" },
+			{ "kMSCXPCReplyRetval", @"retval" },
+			{ "kMSIDSFacility", @"IDS" },
+			{ "kMSMMCSFacility", @"mmcs" },
+			{ "kMSMachServiceName", @"com.apple.mediastream.mstreamd" },
+			{ "kMSPerfFacility", @"perf" },
+			{ "kMSPhotoStreamFacility", @"PS" },
+			{ "kMSPowerBudgetDidBeginAllowingFileTransferNotification", @"MSPowerBudgetDidBeginAllowingFileTransferNotification" },
+			{ "kMSPowerBudgetDidEndAllowingFileTransferNotification", @"MSPowerBudgetDidEndAllowingFileTransferNotification" },
+			{ "kMSSharedStreamFacility", @"AS" },
+			{ "kMSmstreamdErrorDomain", @"mstreamdErrorDomain" },
+			{ "kMSmstreamdFacility", @"mstreamd" },
+		};
+		for (size_t i = 0; i < sizeof(kStrings) / sizeof(kStrings[0]); ++i) {
+			NSString * const *ptr = (NSString * const *)dlsym(h, kStrings[i].sym);
+			if (!ptr) {
+				fprintf(stderr, "FAIL string: dlsym NULL for %s\n", kStrings[i].sym);
+				++f;
+				continue;
+			}
+			f += check_sym_owner(ptr, img_hdr, kStrings[i].sym);
+			NSString *val = *ptr;
+			if (!val || ![val isKindOfClass:[NSString class]] ||
+			    ![val isEqualToString:kStrings[i].expected]) {
+				fprintf(stderr, "FAIL string %s: unexpected value\n", kStrings[i].sym);
+				++f;
+			}
+		}
+
+		/* Force a hard link reference to kMSCServerSideConfigurationDidChangeNotification. */
+		if (!kMSCServerSideConfigurationDidChangeNotification ||
+		    ![kMSCServerSideConfigurationDidChangeNotification
+			isEqualToString:@"MSCServerSideConfigurationDidChangeNotification"]) {
+			fprintf(stderr, "FAIL string: direct link check failed for kMSCServerSideConfigurationDidChangeNotification\n");
+			++f;
+		}
+
+		static const char *const kGuessConstants[2] = {
+			"kMSServerSideConfigurationDidChangeNotification",
+			"kXPCSequenceKey",
+		};
+		for (size_t i = 0; i < sizeof(kGuessConstants) / sizeof(kGuessConstants[0]); ++i) {
+			const void *const *ptr = (const void *const *)dlsym(h, kGuessConstants[i]);
+			if (!ptr) {
+				fprintf(stderr, "FAIL guess-const: dlsym NULL for %s\n", kGuessConstants[i]);
+				++f;
+				continue;
+			}
+			f += check_sym_owner(ptr, img_hdr, kGuessConstants[i]);
+			if (*ptr != NULL) {
+				fprintf(stderr, "FAIL guess-const %s: expected NULL slot, got %p\n",
+					kGuessConstants[i], *ptr);
+				++f;
+			}
+		}
+
+		static const char *const kGuessFuncs[8] = {
+			"MSAlbumSharingInitialize",
+			"MSMSLocalizedString",
+			"MSMediaStreamInitialize",
+			"XPCSetLogBlocks",
+			"_MSASSetDaemon",
+			"_MSSetDaemon",
+			"_XPCLog",
+			"_XPCShouldLog",
+		};
+		for (size_t i = 0; i < sizeof(kGuessFuncs) / sizeof(kGuessFuncs[0]); ++i) {
+			void *fp = dlsym(h, kGuessFuncs[i]);
+			if (!fp) {
+				fprintf(stderr, "FAIL guess-func: dlsym NULL for %s\n", kGuessFuncs[i]);
+				++f;
+				continue;
+			}
+			f += check_sym_owner(fp, img_hdr, kGuessFuncs[i]);
+		}
+
+		dlclose(h);
 		if (f != 0) {
 			fprintf(stderr, "FAIL mediastream_test: %d failure(s)\n", f);
 			return 1;
