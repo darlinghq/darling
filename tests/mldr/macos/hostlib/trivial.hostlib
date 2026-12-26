@@ -1,0 +1,19 @@
+# The test provider of the macOS hostlib bridge (trivial.c), through libtrivial.dylib. Nothing ships it; it gives the
+# bridge a library whose every function is flat: int32 result, int32/uint32 values, byte buffers with a length, and one
+# struct of 1-, 2- and 4-byte integers. The generator needs clang.cindex and Linux's nm -D, so gen/trivial.c is written
+# by hand in its format and checked by trivial_gen_check.py. Run the generator from this directory.
+library trivial
+soname libtrivial.dylib
+cflags -I.
+include <trivial.h>
+
+# Out values are written, so they are out: a non-const pointer would otherwise be taken as in and out.
+fn th_add 3:out
+fn th_allocs 1:out
+fn th_fill 1:out
+fn th_open 2:out
+fn th_ring_read 2:out 2:count=3 4:out
+fn th_ring_write 2:count=3 4:out
+fn th_scale 1:inout
+fn th_strlen 1:string 2:out
+fn th_sum 1:count=2 3:out
