@@ -12,8 +12,11 @@ generate_sdk_framework(CoreImage
     HEADER "include/CoreImage"
 )
 
+include_directories(third_party/qrcodegen)
+
 set(CoreImage_sources
         src/CoreImage.m
+        third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
         src/CIPortraitEffect.m
@@ -482,11 +485,12 @@ if (DARLING_PPC AND COMPONENT_gui)
             -DOBJC_OLD_DISPATCH_PROTOTYPES=1
         INCLUDE_DIRECTORIES
             "${ci_ppc_mirror}/src" "${ci_ppc_mirror}/include" "${ci_cv_ppc_mirror}" "${ci_iio_ppc_mirror}"
+            "${ci_ppc_mirror}/third_party/qrcodegen"
             "${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
             "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
             "${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
         COMPILE_OPTIONS
-            -x objective-c -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
+            -x objective-c -std=gnu99 -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
             -include math.h -include stdlib.h -include CoreFoundation/CoreFoundation.h -include Foundation/Foundation.h
         OUTPUT_NAME CoreImage
         INSTALL_NAME /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage

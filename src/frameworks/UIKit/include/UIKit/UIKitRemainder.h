@@ -111,9 +111,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface UIImageView (UIKitRemainder)
-- (void)addSymbolEffect:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler;
-- (void)removeSymbolEffectOfType:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler;
-- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options completion:(nullable UISymbolEffectCompletion)completionHandler;
+- (void)addSymbolEffect:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
+- (void)removeSymbolEffectOfType:(id)symbolEffect options:(id)options animated:(BOOL)animated completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
+- (void)setSymbolImage:(UIImage *)symbolImage withContentTransition:(id)transition options:(id)options completion:(nullable UISymbolEffectCompletion)completionHandler NS_REFINED_FOR_SWIFT;
 @end
 
 @interface UIAction (UIKitRemainder)

@@ -146,6 +146,9 @@ static void updateConfigured(UIButton *button, UIButtonConfiguration *configurat
 
 	NSString *title = [configuration title];
 	NSAttributedString *attributed = [configuration attributedTitle];
+	/* A title set on the button shows when the configuration has none. */
+	if (title == nil && attributed == nil)
+		title = [button currentTitle];
 	if (title != nil || attributed != nil || [button _existingTitleLabel] != nil) {
 		UILabel *label = [button titleLabel];
 		applyText(label, title, attributed, [configuration titleTextAttributesTransformer], titleFont, foreground);
@@ -198,8 +201,7 @@ static void updateClassic(UIButton *button)
 	NSAttributedString *attributed = current(state->attributedTitles, button);
 	if (title != nil || attributed != nil || [button _existingTitleLabel] != nil) {
 		UILabel *label = [button titleLabel];
-		applyText(label, title, attributed, nil, state->font ?: [UIFont systemFontOfSize:18], [button currentTitleColor]);
-		[label setLineBreakMode:state->lineBreakMode];
+		applyText(label, title, attributed, nil, state->font ?: [label font], [button currentTitleColor]);
 	}
 	UIImage *image = [button currentImage];
 	UIImageSymbolConfiguration *symbols = current(state->symbolConfigurations, button);
@@ -585,7 +587,11 @@ static void classicRects(UIButton *button, CGRect content, CGRect *imageRect, CG
 - (UIFont *)font { return stateOf(self)->font ?: [UIFont systemFontOfSize:18]; }
 - (void)setFont:(UIFont *)font { stateOf(self)->font = font; _UIKitButtonUpdate(self); }
 - (NSLineBreakMode)lineBreakMode { return stateOf(self)->lineBreakMode; }
-- (void)setLineBreakMode:(NSLineBreakMode)mode { stateOf(self)->lineBreakMode = mode; _UIKitButtonUpdate(self); }
+- (void)setLineBreakMode:(NSLineBreakMode)mode
+{
+	stateOf(self)->lineBreakMode = mode;
+	[[self titleLabel] setLineBreakMode:mode];
+}
 - (CGSize)titleShadowOffset { return stateOf(self)->shadowOffset; }
 - (void)setTitleShadowOffset:(CGSize)offset { stateOf(self)->shadowOffset = offset; }
 - (UIEdgeInsets)contentEdgeInsets { return stateOf(self)->contentInsets; }
