@@ -925,10 +925,15 @@ static void SCDisplayStreamStopped(SCStream *stream)
             *error = SCMakeError(SCStreamErrorFailedToStart, @"A stream output is required.");
         return NO;
     }
-    if (type != SCStreamOutputTypeScreen) {
+    /* An audio output is accepted, so that a client which records sound next to
+     * the screen keeps its picture, but no audio samples are delivered to it:
+     * no system audio is captured. */
+    if (type != SCStreamOutputTypeScreen && type != SCStreamOutputTypeAudio) {
         if (error != NULL)
-            *error = SCMakeError(SCStreamErrorFailedToStart,
-                @"Audio and microphone stream outputs are not supported by this backend.");
+            *error = type == SCStreamOutputTypeMicrophone
+                ? SCMakeError(SCStreamErrorFailedToStartMicrophoneCapture,
+                    @"Microphone stream outputs are not supported by this backend.")
+                : SCMakeError(SCStreamErrorInvalidParameter, @"Unknown stream output type.");
         return NO;
     }
 

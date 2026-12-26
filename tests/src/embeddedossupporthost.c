@@ -11,7 +11,7 @@ static const char *const k_default_path =
 	"/Versions/A/EmbeddedOSSupportHost";
 
 static const char *const k_all_symbols[65] = {
-	/* Group A: statically bound by BridgeXPC (8) */
+	/* Group A: endpoint and device functions (8) */
 	"_eos_endpoint_get_ifname",
 	"_eos_endpoint_get_port",
 	"_eos_endpoint_init_sockaddr_in6",

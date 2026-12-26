@@ -18,6 +18,12 @@ typedef NS_ENUM(NSUInteger, AMSBagValueType) {
 	AMSBagValueTypeDictionary = 6,
 };
 
+// nil for a value that is not one of the types above.
+extern NSString *NSStringFromBagValueType(AMSBagValueType type);
+
+// Imported by Books. macOS 26 has the same value.
+extern const NSInteger AMSLookupMaximumBatchSize;
+
 @interface AMSBagValue : NSObject
 
 @property (nonatomic, readonly, copy) NSString *key;

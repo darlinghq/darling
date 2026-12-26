@@ -18,13 +18,18 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKShareTitleKey = @"cloudkit.title";
 NSString * const CKShareThumbnailImageDataKey = @"cloudkit.thumbnailImageData";
 NSString * const CKShareTypeKey = @"cloudkit.type";
 
-// Record name of a share that covers a whole zone.
-static NSString * const CKZoneShareRecordName = @"cloudkit.zoneshare";
+NSString * const CKRecordNameZoneWideShare = @"cloudkit.zoneshare";
+
+// Private names that Mac apps import. Nothing here posts the notification.
+NSString * const CKFreeformShareType = @"freeform";
+NSString * const CKIdentityUpdateNotification = @"CKIdentityUpdateNotification";
+NSString * const CKSharePreviewImageAssetKey = @"cloudkit.previewImageAsset";
 
 @implementation CKShare
 
@@ -73,14 +78,15 @@ static NSString * const CKZoneShareRecordName = @"cloudkit.zoneshare";
 {
     if (recordZoneID == nil)
         CKRaiseInvalid(@"CKException", @"recordZoneID can not be nil");
-    return [self _initWithRecordID:[[CKRecordID alloc] initWithRecordName:CKZoneShareRecordName zoneID:recordZoneID]];
+    return [self _initWithRecordID:[[CKRecordID alloc] initWithRecordName:CKRecordNameZoneWideShare zoneID:recordZoneID]];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if ((self = [super initWithCoder:coder])) {
         _publicPermission = (CKShareParticipantPermission)[coder decodeIntegerForKey:@"PublicPermission"];
-        _URL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"URL"] copy];
+        BOOL failed = NO;
+        _URL = [CKDecodeObject(coder, [NSURL class], @"URL", &failed) copy];
         NSSet *classes = [NSSet setWithObjects:[NSArray class], [CKShareParticipant class], nil];
         NSArray *participants = [coder decodeObjectOfClasses:classes forKey:@"Participants"];
         _participants = [NSMutableArray array];
@@ -92,7 +98,7 @@ static NSString * const CKZoneShareRecordName = @"cloudkit.zoneshare";
             if (participant.role == CKShareParticipantRoleOwner)
                 _owner = participant;
         }
-        if (_owner == nil) {
+        if (failed || _owner == nil) {
             return nil;
         }
     }
