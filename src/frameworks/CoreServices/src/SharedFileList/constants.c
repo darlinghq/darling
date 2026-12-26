@@ -25,3 +25,10 @@ static struct OpaqueLSSharedFileListItemRef _insertItemBeforeFirst = { };
 
 LSSharedFileListItemRef kLSSharedFileListItemLast = &_insertItemLast;
 LSSharedFileListItemRef kLSSharedFileListItemBeforeFirst = &_insertItemBeforeFirst;
+
+// Values observed as CFStrings via dlsym in a clean-room probe (in6-probe5-20261226) on macOS 26.
+const CFStringRef _kLSSharedFileListFavoriteItems = CFSTR("com.apple.LSSharedFileList.FavoriteItems");
+const CFStringRef _kLSSharedFileListRecentApplicationItems = CFSTR("com.apple.LSSharedFileList.RecentApplications");
+const CFStringRef _kLSSharedFileListRecentDocumentItems = CFSTR("com.apple.LSSharedFileList.RecentDocuments");
+const CFStringRef _kLSSharedFileListRecentServerItems = CFSTR("com.apple.LSSharedFileList.RecentServers");
+const CFStringRef _kLSSharedFileListRecentItemsMaxAmount = CFSTR("com.apple.LSSharedFileList.MaxAmount");
