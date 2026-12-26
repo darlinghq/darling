@@ -16,9 +16,10 @@ typedef void (^PurgeCompletion)(CFDictionaryRef);
 @interface CacheDeletePurgeRequest : NSObject {
     NSXPCConnection *_connection;
     PurgeCompletion _completion;
+    BOOL _finished;
 }
 - (instancetype)initWithCompletion:(PurgeCompletion)completion;
-- (void)start:(NSDictionary *)options;
+- (void)start:(NSDictionary *)options token:(NSString *)token;
 @end
 
 static NSString *const VolumeKey = @"CACHE_DELETE_VOLUME";
@@ -65,8 +66,15 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
 - (instancetype)initWithCompletion:(PurgeCompletion)completion
 {
     self = [super init];
-    if (self)
-        _completion = Block_copy(completion);
+    if (self) {
+        if (completion) {
+            _completion = Block_copy(completion);
+            if (!_completion) {
+                [self release];
+                return nil;
+            }
+        }
+    }
     return self;
 }
 
@@ -80,18 +88,31 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
 
 - (void)finish:(NSDictionary *)result
 {
-    PurgeCompletion completion;
+    PurgeCompletion completion = NULL;
+    NSXPCConnection *conn = nil;
+    BOOL shouldFinish = NO;
     @synchronized (self) {
-        completion = _completion;
-        _completion = NULL;
+        if (!_finished) {
+            _finished = YES;
+            completion = _completion;
+            _completion = NULL;
+            conn = [_connection retain];
+            [self retain];
+            shouldFinish = YES;
+        }
     }
-    if (!completion)
+    if (!shouldFinish)
         return;
 
-    _connection.invalidationHandler = nil;
-    [_connection invalidate];
-    completion((CFDictionaryRef)result);
-    Block_release(completion);
+    // Clear the handler before invalidating to break the connection -> block -> self cycle.
+    conn.invalidationHandler = nil;
+    [conn invalidate];
+    [conn release];
+    if (completion) {
+        completion([result isKindOfClass:[NSDictionary class]] ? (CFDictionaryRef)result : NULL);
+        Block_release(completion);
+    }
+    [self release];
 }
 
 - (void)connectionFailed:(NSError *)underlyingError
@@ -101,7 +122,7 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
     [self finish:purgeError([NSString stringWithFormat:@"Failed to purge space: %@", error])];
 }
 
-- (void)start:(NSDictionary *)options
+- (void)start:(NSDictionary *)options token:(NSString *)token
 {
     id volume = options[VolumeKey];
     struct statfs status;
@@ -117,24 +138,38 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
     request[VolumeKey] = mountPoint;
     request[@"CACHE_DELETE_FREESPACE_GOAL"] = @(freeSpaceGoal(&status, requested));
     request[@"CACHE_DELETE_CALLING_PROCESS"] = [NSProcessInfo processInfo].processName;
-    request[@"CACHE_DELETE_TOKEN"] = [[NSUUID UUID] UUIDString];
+    request[@"CACHE_DELETE_TOKEN"] = token ? token : [[NSUUID UUID] UUIDString];
 
-    _connection = [[NSXPCConnection alloc] initWithMachServiceName:@"com.apple.cache_delete" options:0];
-    if (!_connection) {
+    NSXPCConnection *conn = [[NSXPCConnection alloc] initWithMachServiceName:@"com.apple.cache_delete" options:0];
+    if (!conn) {
         [self connectionFailed:nil];
         return;
     }
-    _connection.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(CacheDeleteClientProtocol)];
-    _connection.invalidationHandler = ^{ [self connectionFailed:nil]; };
-    [_connection resume];
+    @synchronized (self) {
+        _connection = conn;
+    }
+    conn.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(CacheDeleteClientProtocol)];
+    conn.invalidationHandler = ^{ [self connectionFailed:nil]; };
+    [conn resume];
 
-    id<CacheDeleteClientProtocol> proxy = [_connection remoteObjectProxyWithErrorHandler:^(NSError *error) {
+    BOOL alreadyFinished = NO;
+    @synchronized (self) {
+        alreadyFinished = _finished;
+    }
+    if (alreadyFinished)
+        return;
+    id<CacheDeleteClientProtocol> proxy = [conn remoteObjectProxyWithErrorHandler:^(NSError *error) {
         [self connectionFailed:error];
     }];
     if (!proxy) {
         [self connectionFailed:nil];
         return;
     }
+    @synchronized (self) {
+        alreadyFinished = _finished;
+    }
+    if (alreadyFinished)
+        return;
     [proxy clientPurge:request replyBlock:^(NSDictionary *result) {
         [self finish:result];
     }];
@@ -142,21 +177,45 @@ static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
 
 @end
 
+static void dispatchPurgeRequest(CFDictionaryRef options, NSString *token, PurgeCompletion completion)
+{
+    NSDictionary *request = options && CFGetTypeID(options) == CFDictionaryGetTypeID()
+        ? [(NSDictionary *)options copy] : nil;
+    NSString *tokenCopy = [token copy];
+    CacheDeletePurgeRequest *purgeRequest = [[CacheDeletePurgeRequest alloc] initWithCompletion:completion];
+    if (purgeRequest) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            @autoreleasepool {
+                [purgeRequest start:request token:tokenCopy];
+            }
+        });
+        [purgeRequest release];
+    } else if (completion) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            @autoreleasepool {
+                completion((CFDictionaryRef)purgeError(@"Failed to allocate purge request"));
+            }
+        });
+    }
+    [tokenCopy release];
+    [request release];
+}
+
 void CacheDeletePurgeAsync(CFDictionaryRef options, PurgeCompletion completion)
 {
     if (!completion)
         return;
+    dispatchPurgeRequest(options, nil, completion);
+}
 
-    NSDictionary *request = options && CFGetTypeID(options) == CFDictionaryGetTypeID()
-        ? [(NSDictionary *)options copy] : nil;
-    CacheDeletePurgeRequest *purgeRequest = [[CacheDeletePurgeRequest alloc] initWithCompletion:completion];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        @autoreleasepool {
-            [purgeRequest start:request];
-        }
-    });
-    [purgeRequest release];
-    [request release];
+CFStringRef CacheDeletePurgeSpaceWithInfo(CFDictionaryRef options, PurgeCompletion completion)
+{
+    NSString *token = nil;
+    @autoreleasepool {
+        token = [[[NSUUID UUID] UUIDString] copy];
+        dispatchPurgeRequest(options, token, completion);
+    }
+    return (CFStringRef)token;
 }
 
 static NSDictionary *purgeableError(NSError *underlyingError)
