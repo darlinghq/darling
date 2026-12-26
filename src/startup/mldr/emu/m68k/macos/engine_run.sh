@@ -4,12 +4,13 @@
 # tests/mldr/m68k_engine.c in window mode against it (the guest's 4 GiB are a window of the host's address space, as nothing
 # can be mapped below 4 GiB on arm64 macOS), runs it, then mutation probes that must each fail it. Exit 0 only if the test
 # passes and every probe fails. Env: M68K_BUILD (default ./build next to this script; git ignores it only where
-# the .gitignore of the former mldr-macos folder has moved here too, so set it to a folder outside the tree until then), ARCH (arm64 or x86_64, default `uname -m`; x86_64 runs
+# the .gitignore of the former mldr-macos folder has moved here too, so set it to a folder outside the tree until then), ARCH (arm64 or x86_64, default this machine's; x86_64 runs
 # under Rosetta 2 on an arm64 Mac), M68K_REQUIRE_SLEEP=1 (fail instead of skipping the ticks clock probe on a machine that never slept).
 set -euo pipefail
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../../../.." && pwd)"
+. "$ROOT/src/startup/mldr/macos/host/host_arch.sh"
 MOIRA="$ROOT/src/external/moira/Moira"
 ENGINE="$ROOT/src/startup/mldr/emu/m68k"
 TEST="$ROOT/tests/mldr/m68k_engine.c"
@@ -17,7 +18,7 @@ SIGNALS="$ROOT/tests/mldr/m68k_engine_signals.c"
 CARBON="$ROOT/src/frameworks/CoreServices/src/CarbonCore"
 BUILD="${M68K_BUILD:-$HERE/build}"
 # the architecture of the engine and the tests: arm64 or x86_64 (the latter runs under Rosetta 2 on an arm64 Mac)
-ARCH="${ARCH:-$(uname -m)}"
+ARCH="${ARCH:-$HOST_ARCH}"
 case "$ARCH" in arm64|x86_64) ;; *) echo "engine_run: ARCH is arm64 or x86_64, not '$ARCH'" >&2; exit 2 ;; esac
 RUN_TIMEOUT=120
 [ -f "$MOIRA/Moira.h" ] || { echo "engine_run: git submodule update --init src/external/moira" >&2; exit 2; }
@@ -53,8 +54,8 @@ awk '/global:/ { on = 1; next } /local:/ { on = 0 } on && /;/ { gsub(/[ \t;]/, "
 
 # newer SRC OBJ: SRC or anything it can include, as far as it is in these directories, changed after OBJ
 stale() {
-	[ ! -f "$1" ] || [ -n "$(find "$MOIRA" "$ENGINE" -newer "$1" -type f \( -name '*.h' -o -name '*.cpp' \) -print -quit)" ] \
-		|| [ -n "$(find "$CARBON" -maxdepth 1 -newer "$1" -name '*.h' -print -quit)" ]
+	[ ! -f "$1" ] || [ -n "$(find "$MOIRA" -newer "$1" -type f \( -name '*.h' -o -name '*.cpp' \) -print -quit)" ] \
+		|| [ -n "$(find "$ENGINE" "$CARBON" -maxdepth 1 -newer "$1" -type f \( -name '*.h' -o -name '*.cpp' \) -print -quit)" ]
 }
 
 # build_objs OBJ_DIR SRC_DIR FILES...: compile what is missing or older than a source or than the flags
@@ -143,7 +144,7 @@ fi
 # Rosetta 2 cannot take the test's storm of SIGSEGVs sent across threads: it stops with "rosetta error: unexpectedly got a
 # signal in sigtramp" or hands the handler a fault it never raised, so the test is for native arm64 only. An Intel Mac's
 # own behaviour is not known from here.
-if [ "$ARCH" = "$(uname -m)" ]; then
+if [ "$ARCH" = "$HOST_ARCH" ]; then
 	SIGNALS_OK=1
 	echo "== signals test: a SIGSEGV sent to a thread that runs the engine, with a stale fault address"
 	run_test "$BUILD/bin" m68k_engine_signals
