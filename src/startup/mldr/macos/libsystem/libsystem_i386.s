@@ -346,7 +346,7 @@ _semaphore_destroy:
 	movl $1, 24(%ebx)
 	movl 12(%ebp), %eax
 	movl %eax, 28(%ebx)
-	movb $19, 38(%ebx)   // MACH_MSG_TYPE_COPY_SEND
+	movb $17, 38(%ebx)   // MACH_MSG_TYPE_MOVE_SEND (semaphore_destroy consumes one send right)
 	movl $40, %ecx
 	movl $36, %edx
 	call Lmig_rpc

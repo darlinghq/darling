@@ -985,9 +985,13 @@ kern_return_t handle_task_mig32(uint32_t msg_addr, uint32_t option, uint32_t sen
     memcpy(&d, hbuf + 28, sizeof d);
     if (d.disposition != MACH_MSG_TYPE_COPY_SEND && d.disposition != MACH_MSG_TYPE_MOVE_SEND)
       return KERN_INVALID_ARGUMENT;
+    if (d.disposition == MACH_MSG_TYPE_COPY_SEND && d.name != MACH_PORT_NULL) {
+      // Host semaphore_destroy() consumes one send right even on failure; retain +1 so COPY_SEND keeps the caller's right.
+      kern_return_t mr = mach_port_mod_refs(mach_task_self(), d.name, MACH_PORT_RIGHT_SEND, 1);
+      if (mr != KERN_SUCCESS)
+        return reply_mig_scalar(msg_addr, h, mr == KERN_INVALID_RIGHT ? MACH_SEND_INVALID_RIGHT : mr, nullptr, 0);
+    }
     kern_return_t kr = semaphore_destroy(mach_task_self(), d.name);
-    if (d.disposition == MACH_MSG_TYPE_MOVE_SEND && d.name != MACH_PORT_NULL)
-      (void)mach_port_deallocate(mach_task_self(), d.name);
     sweep_kobject_ports();
     return reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
   }
