@@ -126,9 +126,9 @@ static void test_local(void)
 		SQ_CHECK(buffer.header.msgh_id == i, "id %d", buffer.header.msgh_id);
 	}
 	long switches = voluntary_switches() - before;
-	// every call that goes to the server waits for its reply: 4000 calls, a switch for most of them
+	// says nothing about calls that go to the server: their replies mostly come before the thread blocks
 	if (sq_server_only())
-		SQ_CHECK(switches > 1000, "the kill switch: only %ld voluntary switches", switches);
+		SQ_CHECK(sq_region_mapped() != 1, "the kill switch: there is a shared region");
 	else
 		SQ_CHECK(switches < 200, "a send and a receive through a set blocked %ld times: they went to the server", switches);
 
