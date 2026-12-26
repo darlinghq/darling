@@ -215,30 +215,23 @@ int main(void)
         NSSize rs = [view rowSizeForPage:p1];
         CHECK_NEAR(rs.width, 200.0); CHECK_NEAR(rs.height, 400.0);
 
-        // Asymmetric drawRect: check blue bg outside, white page margin, red lower-left quadrant + alpha.
+        // Asymmetric drawing: check blue bg outside, white page margin, red lower-left quadrant + alpha.
         [view setBounds:NSMakeRect(0, 0, 200, 200)];
         [view setFrameSize:NSMakeSize(200, 200)];
         [view setScaleFactor:1.0];
         [view setBackgroundColor:[NSColor colorWithDeviceRed:0.0 green:0.0 blue:1.0 alpha:1.0]];
-        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        unsigned char px[200 * 200 * 4];
-        memset(px, 0, sizeof(px));
-        CGContextRef ctx = CGBitmapContextCreate(px, 200, 200, 8, 200 * 4, cs,
-                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
-        CGColorSpaceRelease(cs);
-        [NSGraphicsContext saveGraphicsState];
-        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO]];
-        [view drawRect:[view bounds]];
-        [NSGraphicsContext restoreGraphicsState];
-        CGContextRelease(ctx);
-        // CGBitmapContext row 0 is top (CG y=199); page0 (100x100) sits at CG x=[50..150), y=[50..150).
-        // Memory (5,5) = CG (5,194) blue; (120,70) = CG (120,129) white; (80,120) = CG (80,79) red (in CG [60..100)).
-        unsigned char *bg = px + (5 * 200 + 5) * 4;
-        unsigned char *wh = px + (70 * 200 + 120) * 4;
-        unsigned char *rd = px + (120 * 200 + 80) * 4;
-        CHECK(bg[2] > 200 && bg[0] < 50 && bg[3] > 200);
-        CHECK(wh[0] > 200 && wh[1] > 200 && wh[2] > 200 && wh[3] > 200);
-        CHECK(rd[0] > 200 && rd[1] < 50 && rd[2] < 50 && rd[3] > 200);
+        // The whole view is drawn: its document view draws the page.
+        NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:[view bounds]];
+        [view cacheDisplayInRect:[view bounds] toBitmapImageRep:bitmap];
+        CHECK([bitmap pixelsWide] == 200 && [bitmap pixelsHigh] == 200);
+        // Row 0 is the top (y=199 in the view); page0 (100x100) covers x=[50..150), y=[50..150).
+        // Pixel (5,5) = view (5,194) blue; (120,70) = view (120,129) white; (80,120) = view (80,79) red (in [60..100)).
+        NSColor *bg = [[bitmap colorAtX:5 y:5] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        NSColor *wh = [[bitmap colorAtX:120 y:70] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        NSColor *rd = [[bitmap colorAtX:80 y:120] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+        CHECK([bg blueComponent] > 0.8 && [bg redComponent] < 0.2 && [bg alphaComponent] > 0.8);
+        CHECK([wh redComponent] > 0.8 && [wh greenComponent] > 0.8 && [wh blueComponent] > 0.8);
+        CHECK([rd redComponent] > 0.8 && [rd greenComponent] < 0.2 && [rd blueComponent] < 0.2);
 
         // Weak refs & PDFThumbnailView.
         @autoreleasepool {

@@ -7,7 +7,7 @@
 
 #define MBF_EXPORT __attribute__((visibility("default")))
 
-/* 9 global data symbols (Rung 5 export trie; Rung 4 Darling guest probe 06b).
+/* 9 global data symbols (Rung 5 names; Rung 4 Darling guest probe 06b).
  * GUESS: exact C types, sizes, alignments, and initial values unknown. */
 MBF_EXPORT void *MBFLogComponent = NULL;
 MBF_EXPORT void *gBTAccessoryManagerCallbackList = NULL;
@@ -32,7 +32,7 @@ static void *mbf_stub_log(const char *name)
 	MBF_EXPORT void *Name(void); \
 	MBF_EXPORT void *Name(void) { return mbf_stub_log(#Name); }
 
-/* 286 remaining exports (names from Rung 5 export trie; function classification, signatures, and return values are GUESS). */
+/* 286 remaining exports (Rung 5 exported symbol names; function classification, signatures, and return values are GUESS). */
 MBF_STUB(BTAccessoryManagerAddCallbacks)
 MBF_STUB(BTAccessoryManagerCancelRequestPeriodically)
 MBF_STUB(BTAccessoryManagerDeregisterCustomMessageClient)

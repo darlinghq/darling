@@ -66,7 +66,7 @@
 	EOS_EXPORT extern uint16_t name[16]; \
 	EOS_EXPORT uint16_t name[16] = { 0 };
 
-/* Group A: statically bound by BridgeXPC (8 symbols, GUESS contracts) */
+/* Group A: endpoint and device functions (8 symbols, GUESS contracts) */
 EOS_FN_NULL(_eos_endpoint_get_ifname)
 EOS_FN_ZERO(_eos_endpoint_get_port)
 EOS_FN_FAIL(_eos_endpoint_init_sockaddr_in6)
@@ -76,7 +76,7 @@ EOS_FN_FAIL(eos_device_register_event_handler)
 EOS_FN_FAIL(eos_device_unregister_event_handler)
 EOS_FN_STR(eos_strerror)
 
-/* Group B: functions without listed static client bindings (33 symbols, GUESS contracts) */
+/* Group B: other functions (33 symbols, GUESS contracts) */
 EOS_FN_FAIL(_eos_endpoint_connect)
 EOS_FN_FAIL(_eos_endpoint_connect_with_deadline)
 EOS_FN_NULL(_eos_endpoint_get_addr_in6)

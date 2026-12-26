@@ -19,10 +19,12 @@
 
 #import "FinderInfoPanelController.h"
 #import "FinderContextMenu.h"
+#import "FinderInfoResourceDecoder.h"
 #import "FinderItemActions.h"
 #import "FinderOperationQueue.h"
 #import <CoreServices/CoreServices.h>
 #include <grp.h>
+#include <math.h>
 #include <pwd.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
@@ -31,6 +33,7 @@
 
 static NSString *const FinderCommentAttribute = @"com.apple.metadata:kMDItemFinderComment";
 static NSString *const FinderInfoAttribute = @"com.apple.FinderInfo";
+static const uint16_t FinderInfoIsStationery = 0x0800;
 
 static NSTextField *FinderInfoText(NSString *text, NSRect frame, NSTextAlignment alignment)
 {
@@ -122,6 +125,142 @@ static NSString *FinderInfoReadComment(NSURL *item)
         return nil;
     id value = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
     return [value isKindOfClass:[NSString class]] ? value : nil;
+}
+
+static NSData *FinderInfoCopyResource(ResType type, ResID resourceID)
+{
+    Handle resource = Get1Resource(type, resourceID);
+    if (resource == NULL)
+        return nil;
+    long length = GetHandleSize(resource);
+    NSData *data = nil;
+    if (length >= 0) {
+        HLock(resource);
+        if (*resource != NULL || length == 0)
+            data = [NSData dataWithBytes:*resource length:(NSUInteger) length];
+        HUnlock(resource);
+    }
+    ReleaseResource(resource);
+    return data;
+}
+
+// Copies only the resources used by Get Info, then closes the resource fork and puts the previous resource file back.
+static NSDictionary<NSString *, NSData *> *FinderInfoReadResources(NSURL *item)
+{
+    FSRef ref;
+    Boolean isDirectory = false;
+    if (FSPathMakeRef((const UInt8 *) [item fileSystemRepresentation], &ref, &isDirectory) != noErr || isDirectory)
+        return @{};
+    HFSUniStr255 forkName;
+    if (FSGetResourceForkName(&forkName) != noErr)
+        return @{};
+
+    ResFileRefNum previous = CurResFile(), file = kResFileNotOpened;
+    if (FSOpenResourceFile(&ref, forkName.length, forkName.unicode, fsRdPerm, &file) != noErr)
+        return @{};
+    NSMutableDictionary<NSString *, NSData *> *resources = [NSMutableDictionary dictionary];
+    @try {
+        UseResFile(file);
+        NSArray<NSString *> *keys = @[ @"version", @"product", @"sizeDeveloper", @"sizePreferred", @"sizeMinimum" ];
+        const ResType types[] = { 'vers', 'vers', 'SIZE', 'SIZE', 'SIZE' };
+        const ResID resourceIDs[] = { 1, 2, -1, 0, 1 };
+        for (NSUInteger i = 0; i < [keys count]; i++) {
+            NSData *data = FinderInfoCopyResource(types[i], resourceIDs[i]);
+            if (data != nil)
+                resources[keys[i]] = data;
+        }
+    } @finally {
+        CloseResFile(file);
+        if (previous != kResFileNotOpened)
+            UseResFile(previous);
+    }
+    return resources;
+}
+
+static NSString *FinderInfoResourceString(const uint8_t *bytes, size_t length)
+{
+    if (length == 0)
+        return nil;
+    // The vers region identifies its intended script system. Get Info uses MacRoman for all classic strings here;
+    // unsupported region codes are retained by the decoder but do not change that decoding.
+    NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSMacOSRomanStringEncoding];
+    text = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    return [text stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+}
+
+static NSString *FinderInfoVersionString(NSData *data, BOOL product)
+{
+    FinderInfoVersionResource version;
+    if (data == nil || !FinderInfoDecodeVersionResource([data bytes], [data length], &version))
+        return nil;
+    if (version.longVersionLength != 0)
+        return FinderInfoResourceString(version.longVersion, version.longVersionLength);
+    if (product)
+        return nil;
+    if (version.shortVersionLength != 0)
+        return FinderInfoResourceString(version.shortVersion, version.shortVersionLength);
+    char number[32];
+    return FinderInfoFormatVersionNumber(&version, number, sizeof(number)) ? [NSString stringWithUTF8String:number] : nil;
+}
+
+static NSString *FinderInfoBundleString(NSBundle *bundle, NSString *key)
+{
+    id value = [bundle objectForInfoDictionaryKey:key];
+    return [value isKindOfClass:[NSString class]] && [value length] != 0 ? value : nil;
+}
+
+static NSString *FinderInfoMemorySize(uint32_t bytes)
+{
+    return [NSString stringWithFormat:@"%u K", bytes / 1024];
+}
+
+static NSDictionary<NSString *, NSString *> *FinderInfoAdditionalValues(NSURL *item, BOOL isDirectory, BOOL isRegular,
+                                                                         NSData *finderInfo, NSString *type)
+{
+    NSMutableDictionary<NSString *, NSString *> *values = [NSMutableDictionary dictionary];
+    if (isDirectory) {
+        NSBundle *bundle = [NSBundle bundleWithURL:item];
+        NSString *version = FinderInfoBundleString(bundle, @"CFBundleShortVersionString");
+        if (version == nil)
+            version = FinderInfoBundleString(bundle, @"CFBundleVersion");
+        if (version != nil)
+            values[@"version"] = version;
+        NSString *copyright = FinderInfoBundleString(bundle, @"NSHumanReadableCopyright");
+        if (copyright != nil)
+            values[@"copyright"] = copyright;
+    } else if (isRegular) {
+        NSDictionary<NSString *, NSData *> *resources = FinderInfoReadResources(item);
+        NSString *version = FinderInfoVersionString(resources[@"version"], NO);
+        NSString *product = FinderInfoVersionString(resources[@"product"], YES);
+        if (version != nil)
+            values[@"version"] = version;
+        if (product != nil)
+            values[@"product"] = product;
+
+        if ([type isEqual:@"APPL"]) {
+            FinderInfoSizeResource developer = { 0 }, preferred = { 0 }, minimum = { 0 };
+            BOOL hasDeveloper = FinderInfoDecodeSizeResource([resources[@"sizeDeveloper"] bytes],
+                                                               [resources[@"sizeDeveloper"] length], &developer);
+            BOOL hasPreferred = FinderInfoDecodeSizeResource([resources[@"sizePreferred"] bytes],
+                                                               [resources[@"sizePreferred"] length], &preferred);
+            BOOL hasMinimum = FinderInfoDecodeSizeResource([resources[@"sizeMinimum"] bytes],
+                                                             [resources[@"sizeMinimum"] length], &minimum);
+            if (hasDeveloper)
+                values[@"memorySuggested"] = FinderInfoMemorySize(developer.preferredSize);
+            if (hasMinimum || hasDeveloper)
+                values[@"memoryMinimum"] = FinderInfoMemorySize(hasMinimum ? minimum.minimumSize : developer.minimumSize);
+            if (hasPreferred || hasDeveloper)
+                values[@"memoryPreferred"] = FinderInfoMemorySize(hasPreferred ? preferred.preferredSize : developer.preferredSize);
+        }
+    }
+
+    if (isRegular && [finderInfo length] >= 10) {
+        const uint8_t *bytes = [finderInfo bytes];
+        uint16_t flags = ((uint16_t) bytes[8] << 8) | bytes[9];
+        if ((flags & FinderInfoIsStationery) != 0)
+            values[@"stationery"] = @"Yes";
+    }
+    return values;
 }
 
 static BOOL FinderInfoWriteComment(NSURL *item, NSString *comment)
@@ -243,6 +382,38 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
     return value;
 }
 
+// A resource or bundle string may contain line breaks or need wrapping; show up to six lines and give them room.
+- (NSTextField *)addTextRow:(NSString *)row label:(NSString *)label value:(NSString *)text at:(CGFloat *)y in:(NSView *)content
+{
+    const CGFloat margin = 16, labelWidth = 84;
+    CGFloat valueWidth = NSWidth(content.bounds) - labelWidth - margin * 2 - 6;
+    NSFont *font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
+    CGFloat lineHeight = ceil([font ascender] - [font descender] + [font leading]);
+    if (lineHeight < 1)
+        lineHeight = 16;
+    NSRect measured = [text boundingRectWithSize:NSMakeSize(valueWidth, CGFLOAT_MAX)
+                                         options:NSStringDrawingUsesLineFragmentOrigin
+                                      attributes:@{ NSFontAttributeName: font }];
+    NSUInteger lines = (NSUInteger) ceil(NSHeight(measured) / lineHeight);
+    NSUInteger explicitLines = [[text componentsSeparatedByString:@"\n"] count];
+    if (lines < explicitLines)
+        lines = explicitLines;
+    if (lines < 1)
+        lines = 1;
+    if (lines > 6)
+        lines = 6;
+    CGFloat rowHeight = MAX(20, lines * lineHeight + 4);
+    *y -= rowHeight;
+    [content addSubview:FinderInfoText(label, NSMakeRect(margin, *y + rowHeight - 20, labelWidth, 16), NSTextAlignmentRight)];
+    NSTextField *value = FinderInfoText(text, NSMakeRect(margin + labelWidth + 6, *y, valueWidth, rowHeight - 4), NSTextAlignmentLeft);
+    value.lineBreakMode = NSLineBreakByWordWrapping;
+    [[value cell] setWraps:YES];
+    [[value cell] setScrollable:NO];
+    [content addSubview:value];
+    _values[row] = value;
+    return value;
+}
+
 - (NSTextField *)addEditableRow:(NSString *)row label:(NSString *)label at:(CGFloat *)y in:(NSView *)content action:(SEL)action
 {
     NSTextField *field = [self addRow:row label:label at:y in:content];
@@ -277,6 +448,9 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
         BOOL exists = lstat([item fileSystemRepresentation], &st) == 0;
         _isFolder = exists && S_ISDIR(st.st_mode) && ![[NSWorkspace sharedWorkspace] isFilePackageAtPath:[item path]];
         BOOL isRegular = exists && S_ISREG(st.st_mode);
+        NSData *finderInfo = isRegular ? FinderInfoReadAttribute(item, FinderInfoAttribute) : nil;
+        NSString *type = FinderInfoCode(finderInfo, 0), *creator = FinderInfoCode(finderInfo, 4);
+        NSDictionary<NSString *, NSString *> *additional = FinderInfoAdditionalValues(item, exists && S_ISDIR(st.st_mode), isRegular, finderInfo, type);
 
         NSView *content = panel.contentView;
         // Laid out from the top of a tall content view, which is then cut to what it holds
@@ -301,8 +475,23 @@ static BOOL FinderSameApplication(NSURL *a, NSURL *b)
         [self addRow:@"modified" label:@"Modified:" at:&y in:content];
         [self addRow:@"opened" label:@"Last opened:" at:&y in:content];
 
-        NSData *finderInfo = isRegular ? FinderInfoReadAttribute(item, FinderInfoAttribute) : nil;
-        NSString *type = FinderInfoCode(finderInfo, 0), *creator = FinderInfoCode(finderInfo, 4);
+        for (NSArray<NSString *> *entry in @[
+            @[ @"version", @"Version:" ], @[ @"product", @"Product:" ], @[ @"copyright", @"Copyright:" ],
+        ]) {
+            NSString *value = additional[entry[0]];
+            if (value != nil)
+                [self addTextRow:entry[0] label:entry[1] value:value at:&y in:content];
+        }
+        for (NSArray<NSString *> *entry in @[
+            @[ @"memorySuggested", @"Suggested size:" ], @[ @"memoryMinimum", @"Minimum size:" ],
+            @[ @"memoryPreferred", @"Preferred size:" ], @[ @"stationery", @"Stationery pad:" ],
+        ]) {
+            NSString *value = additional[entry[0]];
+            if (value != nil) {
+                [self addRow:entry[0] label:entry[1] at:&y in:content];
+                [self setValue:value forRow:entry[0]];
+            }
+        }
         if (type != nil) {
             [self addRow:@"type" label:@"File type:" at:&y in:content];
             [self setValue:type forRow:@"type"];

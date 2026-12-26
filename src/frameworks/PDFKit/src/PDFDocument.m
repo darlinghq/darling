@@ -319,6 +319,15 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
 }
 
+// Observed on macOS 26.7.3: an NSIndexSet, the same on each call. Stub: Darling reads no bookmarks, so it is empty.
+- (NSIndexSet *)bookmarkedPages
+{
+    static NSIndexSet *none;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ none = [[NSIndexSet alloc] init]; });
+    return none;
+}
+
 - (NSUInteger)pageCount
 {
     return (_pages != nil) ? [_pages count] : 0;
