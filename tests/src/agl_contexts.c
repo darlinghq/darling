@@ -334,13 +334,11 @@ int main(void)
 	if (shared)
 		CHECK(aglDestroyContext(shared));
 
-	// On Wayland a format with no alpha size gets a drawable with no alpha channel (shown opaque by every compositor)
-	if (getenv("WAYLAND_DISPLAY") != NULL && getenv("DISPLAY") == NULL) {
-		GLint alphaBits = -1;
-		CHECK(aglSetCurrentContext(ctx));
-		glGetIntegerv(GL_ALPHA_BITS, &alphaBits);
-		CHECK(alphaBits == 0);
-	}
+	// The drawable of a window has a destination alpha also when the pixel format asks for none, on every window system
+	GLint alphaBits = -1;
+	CHECK(aglSetCurrentContext(ctx));
+	glGetIntegerv(GL_ALPHA_BITS, &alphaBits);
+	CHECK(alphaBits == 8);
 	draw(ctx, window, width, height);
 	options(ctx);
 #ifndef __LP64__
