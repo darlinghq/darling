@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # dmac run on .app bundles. Part 1 (no engine): Info.plist reading and every refusal, through --print-engine.
 # Part 2: a bundle around each arch's libSystem-linked guest (the inputs libsys.sh uses) runs like its executable.
-# Env: ENGINES, OUT, DMAC, REQUIRE, X86 I386 PPC ARM64_LIBC (as in libsys.sh).
+# Env: ENGINES, OUT, DMAC, REQUIRE, X86 I386 PPC ARM64_LIBC (as in libsys.sh), PART (plist: part 1, run: part 2, all: both).
 set -uo pipefail
+PART="${PART:-all}"; case "$PART" in plist|run|all) ;; *) echo "FAIL: PART must be plist, run or all"; exit 2;; esac
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENG="${ENGINES:-$REPO/build-macos}"
@@ -40,6 +41,7 @@ no() {
 	if [ "$rc" = 71 ] && grep -q "^dmac: .*$2" "$OUT/err"; then echo "ok: refuses $1 (71)"; else echo "FAIL: $1 rc=$rc want 71 '$2': $(cat "$OUT/err")"; bad=1; fi
 }
 
+if [ "$PART" != run ]; then
 mk plain "$(exe tool)" tool; ok plain "$OUT/plain.app" tool
 ok trailing-slash "$OUT/plain.app/" tool
 ln -s plain.app "$OUT/link.app"; ok "symlinked bundle keeps its own path" "$OUT/link.app" tool
@@ -91,6 +93,7 @@ mkdir -p "$OUT/out-contents.app"; ln -s "$OUT/plain.app/Contents" "$OUT/out-cont
 # a directory that is not named .app is not a bundle: dmac reads it as a file and fails with 68, as before
 mkdir -p "$OUT/notabundle"; "$DMAC" run "$OUT/notabundle" > /dev/null 2>&1; rc=$?
 [ "$rc" = 68 ] && echo "ok: a plain directory is still PROG unreadable (68)" || { echo "FAIL: plain directory rc=$rc want 68"; bad=1; }
+fi
 
 # Part 2: bundle B around guest G; `dmac run B ARGS` and `dmac run <B's executable> ARGS` agree on status,
 # stdout and the engine banner (arm64: all of stderr; ppcg_host prints a per-run window address), and the status is the row's
@@ -107,6 +110,7 @@ erow() { # ARCH NAME STATUS GUEST OPT VAL [ARG...]
 		echo "ok: $arch $name.app (status $want, same stdout and $([ "$arch" = arm64 ] && echo stderr || echo banner) as its executable)"
 	else echo "FAIL: $arch $name.app rc=$r1/$r2 want $want: $(tail -2 "$b.1.err" | tr '\n' ' ')"; bad=1; fi
 }
+if [ "$PART" != plist ]; then
 for p in "x86_64:$X86" "i386:$I386" "ppc:$PPCG"; do
 	a="${p%%:*}"; d="${p#*:}"; e="$ENG/fex/fex_host"; [ "$a" = ppc ] && e="$ENG/ppc/build/ppcg_host"
 	if [ ! -x "$e" ] || [ ! -f "$d/g/hello" ] || [ ! -f "$d/lib/libSystem.B.dylib" ]; then skip "$a" "the engine and the $a guest harness (see libsys.sh)"; continue; fi
@@ -115,6 +119,7 @@ for p in "x86_64:$X86" "i386:$I386" "ppc:$PPCG"; do
 done
 if [ ! -x "$ENG/dyld/out/test/launch" ] || [ ! -f "$ALIBC/root/app/libc_misc" ]; then skip arm64 "dyld-port/run.sh and libc.sh"
 else R="$(cd "$ALIBC/root" && pwd -P)"; erow arm64 libc_misc 9 "$R/app/libc_misc" --root "$R" "$ALIBC/work" first second; fi
+fi
 
 if [ "${#skipped[@]}" -gt 0 ]; then echo "SKIPPED: ${skipped[*]}"; else echo "SKIPPED: none"; fi
 for a in ${skipped[@]+"${skipped[@]}"}; do case ",${REQUIRE:-}," in *",$a,"*) echo "FAIL: $a is required but its inputs are not built"; bad=1;; esac; done
