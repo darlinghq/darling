@@ -90,9 +90,9 @@ extension String {
         public var smartDashes: Bool
 
         /// Options for entering text.
-        public init(keyboardType: KeyboardType = .asciiCapable, capitalizationType: CapitalizationType = .sentences,
-                    multiline: Bool = false, autocorrect: Bool = true, smartQuotes: Bool = true,
-                    smartDashes: Bool = true) {
+        public init(keyboardType: _const KeyboardType = .asciiCapable, capitalizationType: _const CapitalizationType = .sentences,
+                    multiline: _const Bool = false, autocorrect: _const Bool = true, smartQuotes: _const Bool = true,
+                    smartDashes: _const Bool = true) {
             self.keyboardType = keyboardType
             self.capitalizationType = capitalizationType
             self.multiline = multiline
