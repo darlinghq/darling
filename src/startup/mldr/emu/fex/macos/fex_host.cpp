@@ -768,7 +768,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     break;
   }
   case kSysGetdirentries64: {
-    if ((fd = host_fd(fdarg(a0), 1)) < 0) {
+    if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {
       err = EBADF;
       break;
     }
@@ -776,14 +776,15 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EINVAL;
       break;
     }
-    if ((a2 && !guest_ok(a1, a2, GMEM_PROT_WRITE)) || !a3 || !guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)) {
+    if (!a1 || !in_window(a1, a2) || !guest_ok(a1, a2, GMEM_PROT_WRITE) ||
+        !a3 || !in_window(a3, sizeof(int64_t)) || !guest_ok(a3, sizeof(int64_t), GMEM_PROT_WRITE)) {
       err = EFAULT;
       break;
     }
     int64_t pos = 0;
     {
       GuestMemAccess ma(a1, a2);
-      n = __getdirentries64(fd, a2 ? guest_ptr(a1, a2) : nullptr, static_cast<size_t>(a2), &pos);
+      n = __getdirentries64(fd, guest_ptr(a1, a2), static_cast<size_t>(a2), &pos);
     }
     if (n < 0) {
       err = errno;
