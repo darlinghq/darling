@@ -107,6 +107,11 @@ foreach (entry IN ITEMS
 		"appkit_layout_remove_duplicate_constraint|cocotron/tests/appkit-layout-remove-duplicate-constraint.m|AppKit|DISPLAY"
 		"appkit_remove_view_layout_guide_constraint|cocotron/tests/appkit-remove-view-layout-guide-constraint.m|AppKit|DISPLAY"
 		"appkit_view_safe_area_layout_guide|cocotron/tests/appkit-view-safe-area-layout-guide.m|AppKit|DISPLAY"
+		"appkit_layout_repeat_passes|cocotron/tests/appkit-layout-repeat-passes.m|AppKit|DISPLAY"
+		"appkit_layout_skip_equivalence|cocotron/tests/appkit-layout-skip-equivalence.m|AppKit|DISPLAY,ARC"
+		"appkit_layout_wrapping_label_stale_width|cocotron/tests/appkit-layout-wrapping-label-stale-width.m|AppKit|DISPLAY,ARC"
+		"appkit_nib_safe_area_guide|cocotron/tests/appkit-nib-safe-area-guide.m|AppKit|DISPLAY"
+		"appkit_popup_selects_added_item|cocotron/tests/appkit-popup-selects-added-item.m|AppKit|DISPLAY"
 		"appkit_pasteboard_api|cocotron/tests/appkit-pasteboard-api.m|AppKit,CoreFoundation|"
 		"appkit_popup_item_targets|cocotron/tests/appkit-popup-item-targets.m|AppKit|"
 		"appkit_system_info_popover_badge|cocotron/tests/appkit-system-info-popover-badge.m|AppKit|DISPLAY"
@@ -119,11 +124,20 @@ foreach (entry IN ITEMS
 		"appkit_popup_button_bound_nil|cocotron/tests/appkit-popup-button-bound-nil.m|AppKit,Foundation|"
 		"coregraphics_image_mask_wide_pixels|cocotron/tests/coregraphics-image-mask-wide-pixels.c|ApplicationServices|"
 		"foundation_xml_namespaces|foundation/tests/xml-namespaces.m|Foundation|"
+		"appkit_popup_archiving|cocotron/tests/appkit-popup-archiving.m|AppKit,Foundation|"
+		"appkit_window_order_deferred_display|cocotron/tests/appkit-window-order-deferred-display.m|AppKit,Foundation|DISPLAY"
+		"coregraphics_parser_font|cocotron/tests/coregraphics-parser-font.c|CoreGraphics|"
+		"corefoundation_object_kind_functions|corefoundation/tests/object-kind-functions.m|Foundation,CoreFoundation|"
+		"foundation_declared_properties|foundation/tests/declared-properties.m|Foundation,CFNetwork|"
+		"coregraphics_private_fail_loud|cocotron/tests/coregraphics-private-fail-loud.c|CoreGraphics|"
 		"appkit_textfield_cell_interior|cocotron/tests/appkit-textfield-cell-interior.m|AppKit|DISPLAY"
 		"appkit_window_saved_frame_menu|cocotron/tests/appkit-window-saved-frame-menu.m|AppKit|DISPLAY"
 		"foundation_nsxpc_reply_leak|foundation/tests/nsxpc-reply-leak.m||"
 		"foundation_nsxpc_endpoint_leak|foundation/tests/nsxpc-endpoint-leak.m||"
 		"coredata_scalar_accessors|cocotron/tests/coredata-scalar-accessors.m|CoreData|"
+		"coredata_relationship_fault|cocotron/tests/coredata-relationship-fault.m|CoreData|"
+		"quartzcore_layer_setneedsdisplay_dispatch|cocotron/tests/quartzcore-layer-setneedsdisplay-dispatch.m|QuartzCore,CoreGraphics|"
+		"nsdatecomponents_equality|corefoundation/tests/nsdatecomponents-equality.m|CoreFoundation|"
 		"coregraphics_one_bit_text|cocotron/tests/coregraphics-one-bit-text.c|CoreGraphics,CoreFoundation|"
 		"coregraphics_pdf_page_rotation|cocotron/tests/coregraphics-pdf-page-rotation.m|CoreGraphics,AppKit|"
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
@@ -160,6 +174,26 @@ foreach (entry IN ITEMS
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# AppKit: the menu bar window of an application without windows. Each test is written for one backend and skips
+# itself on the other.
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_menu_bar_without_windows_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-menu-bar-without-windows.m)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	foreach (backend IN ITEMS x11 wayland)
+		set(test appkit_menu_bar_without_windows_${backend}_${arch})
+		add_test(NAME ${test} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:${target}> ${backend})
+		set_tests_properties(${test} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 SKIP_REGULAR_EXPRESSION "^SKIP:")
+		# It checks application activation, which another test on the same display takes away.
+		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
 	endforeach()
 endforeach()
 
@@ -1297,6 +1331,14 @@ foreach (arch IN ITEMS x86_64 i386)
 		add_dependencies(avfoundation_quicktime_constants_${arch} AVFAudio)
 	endif()
 endforeach()
+darling_guest_test(avrouting_classes LIBRARIES AVFoundation Foundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET avrouting_classes_${arch})
+		set_property(TARGET avrouting_classes_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(avrouting_classes_${arch} AVFAudio)
+	endif()
+endforeach()
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
@@ -1323,7 +1365,11 @@ endif()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
 # Both architectures move files of the same names to the one Trash of the prefix.
-set_tests_properties(file_manager_unicode_x86_64 file_manager_unicode_i386 PROPERTIES RESOURCE_LOCK trash)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST file_manager_unicode_${arch})
+		set_tests_properties(file_manager_unicode_${arch} PROPERTIES RESOURCE_LOCK trash)
+	endif()
+endforeach()
 darling_guest_test(avkit_quicktime_classes LIBRARIES AVKit AppKit)
 if (TARGET PreferencePanes)
 	darling_guest_test(preferencepanes_private_classes ARC)
@@ -1411,8 +1457,39 @@ foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants Sky
 	endforeach()
 endforeach()
 
+# libclosure: the block classes without any framework, and the runtime's own copy and release of captured objects,
+# which only the slices with the modern Objective-C runtime have (libsystem_blocks has no block classes of its own
+# in the 32-bit slice)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(target libclosure_block_classes_x86_64)
+	add_darling_executable(${target} ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/libclosure/tests/block-classes-without-corefoundation.c")
+	target_link_libraries(${target} system objc)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endif()
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(libclosure_generic_helpers_x86_64 ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/libclosure/tests/generic-helpers.m")
+	target_link_libraries(libclosure_generic_helpers_x86_64 system objc Foundation)
+	add_test(NAME libclosure_generic_helpers_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:libclosure_generic_helpers_x86_64>)
+	set_tests_properties(libclosure_generic_helpers_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# CoreData: the framework re-exports the Swift overlay
+if (TARGET swiftCoreData AND TARGET CoreData AND "x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(coredata_reexports_swift_overlay_x86_64 ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coredata-reexports-swift-overlay.c")
+	target_link_libraries(coredata_reexports_swift_overlay_x86_64 system CoreData)
+	add_test(NAME coredata_reexports_swift_overlay_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coredata_reexports_swift_overlay_x86_64>)
+	set_tests_properties(coredata_reexports_swift_overlay_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# xnu: a host test of the emulation's reading of the mount table
+# the host's shell: "bash" alone names the guest target
+add_test(NAME xnu_mount_table_host COMMAND /usr/bin/env bash ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/run-mount-table-host.sh)
+set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
+
 # Foundation: tests of the foundation submodule
-foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache)
+foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
+		nsfilecoordinator-error)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
