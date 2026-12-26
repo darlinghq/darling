@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Minimal clean-room Mach MIG std_types.defs for darling-libdispatch src/protocol.defs. */
+#ifndef _LS_MIG_STD_TYPES_DEFS_
+#define _LS_MIG_STD_TYPES_DEFS_
+
+type natural_t = MACH_MSG_TYPE_INTEGER_32;
+type mach_port_t = MACH_MSG_TYPE_COPY_SEND;
+type mach_port_name_t = MACH_MSG_TYPE_PORT_NAME;
+type mach_port_mscount_t = natural_t;
+type mach_port_move_receive_t = MACH_MSG_TYPE_MOVE_RECEIVE
+	ctype: mach_port_t;
+type mach_port_move_send_once_t = MACH_MSG_TYPE_MOVE_SEND_ONCE
+	ctype: mach_port_t;
+
+#endif
