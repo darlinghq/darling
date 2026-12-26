@@ -5,6 +5,7 @@
 #define SHAREDWITHYOU_H
 
 #import <SharedWithYou/SWAttributionView.h>
+#import <SharedWithYou/SWCollaborationView.h>
 #import <SharedWithYou/SWHighlight.h>
 #import <SharedWithYou/SWHighlightCenter.h>
 #import <SharedWithYou/SWHighlightEvent.h>

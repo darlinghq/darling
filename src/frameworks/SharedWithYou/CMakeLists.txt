@@ -23,9 +23,12 @@ add_framework(SharedWithYou
 
 	SOURCES
 		src/SWAttributionView.m
+		src/SWCollaborationView.m
 		src/SWHighlight.m
 		src/SWHighlightCenter.m
 		src/SWHighlightChangeEvent.m
+		src/_SWCollaborationButtonView.m
+		src/_SWCollaborationToolbarItem.m
 
 	DEPENDENCIES
 		system
