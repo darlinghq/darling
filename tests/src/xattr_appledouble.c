@@ -336,6 +336,29 @@ static void test_large_resource_fork(void)
 	free(back);
 }
 
+// A fork that is already in the "._" file is written where it is: appending to it
+// leaves the file the same file (same inode) instead of writing a new one.
+static void test_resource_fork_written_in_pieces(void)
+{
+	const char* f = P("d");
+	unsigned char* fork = pattern(200000, 3);
+	unsigned char* back = malloc(200000);
+	struct stat before, after;
+
+	make_file("d", "data");
+	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
+	CHECK(stat(P("._d"), &before) == 0);
+	for (size_t pos = 100000; pos < 200000; pos += 10000)
+		CHECK(setxattr(f, RF, fork + pos, 10000, pos, 0) == 0);
+	CHECK(stat(P("._d"), &after) == 0);
+	CHECK(before.st_ino == after.st_ino);
+	CHECK(getxattr(f, RF, back, 200000, 0, 0) == 200000 && !memcmp(back, fork, 200000));
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(unlink(f) == 0);
+	free(fork);
+	free(back);
+}
+
 static void test_large_named_attribute(void)
 {
 	const char* f = P("b");
@@ -774,6 +797,7 @@ int main(void)
 	}
 
 	test_large_resource_fork();
+	test_resource_fork_written_in_pieces();
 	test_large_named_attribute();
 	test_native_attributes_stay_native();
 	test_sidecar_follows_its_file();
