@@ -2767,6 +2767,18 @@ float SLSDisplayGetCurrentHeadroom(uint32_t display)
     return display == kCGNullDirectDisplay || CGDisplayIsOnline(display) ? 1 : 0;
 }
 
+// Observed via clean-room black-box probes (in6-probe6-20261226 p-skylight2,
+// in6-probe7-20261226 p-skylight3) on macOS 26 (arm64e shared cache): calling with
+// display 0 and 0xdeadbeef returned 0 and left a second-argument buffer untouched.
+// Inferred/unproven: argument count, return width/signedness, and behavior for an
+// online display with presets (no Apple WindowServer in probe environment).
+uint32_t SLSDisplayGetPresetCount(uint32_t display)
+{
+    (void)display;
+    if (verbose) puts("STUB: SLSDisplayGetPresetCount called");
+    return 0;
+}
+
 void* SLSDisplayGetRefreshTiming(void)
 {
     if (verbose) puts("STUB: SLSDisplayGetRefreshTiming called");
