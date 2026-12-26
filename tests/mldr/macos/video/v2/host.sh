@@ -4,6 +4,7 @@
 # reference vref_nv12 and checks it (reader == hand-driven VT sorted by pts, VT callback order stable, sample sizes and keyframes
 # == ffprobe's packets).
 # It also runs the avcC unit test (ASan, UBSan).
+# It also checks that the in-process decode driver equals the reference.
 # Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
 # VDEC_SRC and VREF_SRC point the build at scratch copies for the mutation probes.
 set -euo pipefail
@@ -20,6 +21,7 @@ FFPROBE=${FFPROBE:-$(command -v ffprobe || true)}
 fail() { echo "v2 host: $*" >&2; exit 1; }
 [ -n "$FFPROBE" ] || fail "ffprobe not found (set FFPROBE)"
 [ -f "$VDEC_SRC/vdec_avcc.c" ] || fail "no vdec_avcc.c in $VDEC_SRC"
+[ -f "$VDEC_SRC/vdec_fmt.m" ] || fail "no vdec_fmt.m in $VDEC_SRC"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/v2host.XXXXXX")
 trap 'rm -rf "$T"' EXIT
@@ -38,6 +40,8 @@ for ARCH in "${ARCHES[@]}"; do
 	    -I"$VDEC_SRC" "$HERE/avcc_test.c" "$VDEC_SRC/vdec_avcc.c" -o "$B/avcc_test"
 	run "$B/avcc_test" || fail "$ARCH: avcc_test failed"
 	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" "$VREF_SRC" -o "$B/vref" "${FW[@]}"
+	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" -I"$VDEC_SRC" "$HERE/vdec_driver.m" "$VDEC_SRC/vdec_avcc.c" \
+	    "$VDEC_SRC/vdec_fmt.m" -o "$B/driver" "${FW[@]}"
 
 	bad=0
 	for c in $CLIPS; do
@@ -55,6 +59,10 @@ for ARCH in "${ARCHES[@]}"; do
 			[ "$(wc -l <"$B/ref" | tr -d ' ')" = 60 ] || why="reader frame count"
 			cmp -s "$B/vt1" "$B/vt2" || why="$why vt order unstable"
 			cmp -s "$B/ref" "$B/vts" || why="$why vt != reader (sorted)"
+			run "$B/driver" "$fmt" "$clip" >"$B/drv"
+			run "$B/driver" "$fmt" "$clip" sorted | cut -d' ' -f2- >"$B/drv_sorted"
+			cmp -s "$B/vt1" "$B/drv" || why="$why driver != vt (callback order)"
+			cmp -s "$B/ref" "$B/drv_sorted" || why="$why driver != reader (sorted)"
 			if [ -n "$why" ]; then
 				echo "FAIL $ARCH $fmt $c:$why"
 				bad=1
