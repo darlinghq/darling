@@ -17,10 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVFigRouteDescriptorFigRoutingContextOutputDeviceTranslator.h>
+#import <AVRouting/AVOutputContext.h>
 #import <darling-stub-forwarding.h>
 
-@implementation AVFigRouteDescriptorFigRoutingContextOutputDeviceTranslator
+@implementation AVOutputContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

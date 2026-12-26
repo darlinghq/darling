@@ -76,8 +76,9 @@ if (COMPONENT_dev_gui_stubs_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_stubs_common")
 
 	darling_add_unit(fw-Accelerate Accelerate)
-	# AVFAudio has to come first: AVFoundation re-exports it only if the target already exists.
+	# AVFAudio and AVRouting have to come first: AVFoundation re-exports them only if the targets already exist.
 	darling_add_unit(fw-AVFAudio AVFAudio)
+	darling_add_unit(fw-AVRouting AVRouting)
 	darling_add_unit(fw-AVFoundation AVFoundation)
 	darling_add_unit(fw-BackgroundAssets BackgroundAssets)
 	darling_add_unit(fw-Contacts Contacts)

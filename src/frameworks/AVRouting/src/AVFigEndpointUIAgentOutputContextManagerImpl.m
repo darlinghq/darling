@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVFigEndpointUIAgentOutputContextManagerImpl.h>
+#import <AVRouting/AVFigEndpointUIAgentOutputContextManagerImpl.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVFigEndpointUIAgentOutputContextManagerImpl

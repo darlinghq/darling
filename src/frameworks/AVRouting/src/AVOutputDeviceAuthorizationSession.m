@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVOutputDeviceAuthorizationSession.h>
+#import <AVRouting/AVOutputDeviceAuthorizationSession.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVOutputDeviceAuthorizationSession

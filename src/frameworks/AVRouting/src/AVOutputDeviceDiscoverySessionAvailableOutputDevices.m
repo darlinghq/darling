@@ -17,10 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <AVFoundation/AVExecutionEnvironment.h>
+#import <AVRouting/AVOutputDeviceDiscoverySessionAvailableOutputDevices.h>
 #import <darling-stub-forwarding.h>
 
-@implementation AVExecutionEnvironment
+@implementation AVOutputDeviceDiscoverySessionAvailableOutputDevices
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
