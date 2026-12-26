@@ -8,6 +8,7 @@
 
 @protocol CacheDeleteClientProtocol
 - (void)clientPurge:(NSDictionary *)request replyBlock:(void (^)(NSDictionary *result))reply;
+- (void)clientPurgeableSpace:(NSDictionary *)request replyBlock:(void (^)(NSDictionary *result))reply;
 @end
 
 typedef void (^PurgeCompletion)(CFDictionaryRef);
@@ -29,16 +30,21 @@ static NSDictionary *purgeError(NSString *message)
     return @{ErrorKey: message};
 }
 
-static NSString *writableMountPoint(id volume, struct statfs *status)
+static NSString *volumeMountPoint(id volume, struct statfs *status, BOOL requireWritable)
 {
     if (![volume isKindOfClass:[NSString class]])
         return nil;
 
     const char *path = [volume fileSystemRepresentation];
-    if (!path || statfs(path, status) != 0 || (status->f_flags & MNT_RDONLY))
+    if (!path || statfs(path, status) != 0 || (requireWritable && (status->f_flags & MNT_RDONLY)))
         return nil;
 
     return [NSString stringWithUTF8String:status->f_mntonname];
+}
+
+static NSString *writableMountPoint(id volume, struct statfs *status)
+{
+    return volumeMountPoint(volume, status, YES);
 }
 
 static uint64_t freeSpaceGoal(const struct statfs *status, int64_t amount)
@@ -151,4 +157,138 @@ void CacheDeletePurgeAsync(CFDictionaryRef options, PurgeCompletion completion)
     });
     [purgeRequest release];
     [request release];
+}
+
+static NSDictionary *purgeableError(NSError *underlyingError)
+{
+    NSDictionary *userInfo = underlyingError ? @{NSUnderlyingErrorKey: underlyingError} : nil;
+    NSError *error = [NSError errorWithDomain:@"CacheDeleteErrorDomain" code:2 userInfo:userInfo];
+    return purgeError([NSString stringWithFormat:@"CacheDeleteCopyPurgeableSpaceWithInfo error: %@", error]);
+}
+
+@interface CacheDeletePurgeableRequest : NSObject {
+    NSXPCConnection *_connection;
+    dispatch_semaphore_t _semaphore;
+    NSDictionary *_result;
+    BOOL _finished;
+}
+- (NSDictionary *)runSync:(NSDictionary *)options mountPoint:(NSString *)mountPoint;
+@end
+
+@implementation CacheDeletePurgeableRequest
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        _semaphore = dispatch_semaphore_create(0);
+        if (!_semaphore) {
+            [self release];
+            return nil;
+        }
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_semaphore)
+        dispatch_release(_semaphore);
+    [_connection release];
+    [_result release];
+    [super dealloc];
+}
+
+- (void)finish:(NSDictionary *)result
+{
+    NSXPCConnection *conn = nil;
+    BOOL shouldSignal = NO;
+    @synchronized (self) {
+        if (!_finished) {
+            _finished = YES;
+            if ([result isKindOfClass:[NSDictionary class]])
+                _result = [result copy];
+            conn = [_connection retain];
+            [self retain];
+            shouldSignal = YES;
+        }
+    }
+    if (!shouldSignal)
+        return;
+
+    // Clear the handler before invalidating to break the connection -> block -> self cycle.
+    conn.invalidationHandler = nil;
+    [conn invalidate];
+    [conn release];
+    dispatch_semaphore_signal(_semaphore);
+    [self release];
+}
+
+- (void)connectionFailed:(NSError *)underlyingError
+{
+    [self finish:purgeableError(underlyingError)];
+}
+
+- (NSDictionary *)runSync:(NSDictionary *)options mountPoint:(NSString *)mountPoint
+{
+    NSMutableDictionary *request = [[options mutableCopy] autorelease];
+    request[VolumeKey] = mountPoint;
+    request[@"CACHE_DELETE_CALLING_PROCESS"] = [NSProcessInfo processInfo].processName;
+    request[@"CACHE_DELETE_TOKEN"] = [[NSUUID UUID] UUIDString];
+
+    NSXPCConnection *conn = [[NSXPCConnection alloc] initWithMachServiceName:@"com.apple.cache_delete" options:0];
+    if (!conn)
+        return purgeableError(nil);
+
+    @synchronized (self) {
+        _connection = conn;
+    }
+    conn.remoteObjectInterface = [NSXPCInterface interfaceWithProtocol:@protocol(CacheDeleteClientProtocol)];
+    conn.invalidationHandler = ^{ [self connectionFailed:nil]; };
+    [conn resume];
+
+    id<CacheDeleteClientProtocol> proxy = [conn remoteObjectProxyWithErrorHandler:^(NSError *error) {
+        [self connectionFailed:error];
+    }];
+    if (!proxy) {
+        [self connectionFailed:nil];
+    } else {
+        [proxy clientPurgeableSpace:request replyBlock:^(NSDictionary *result) {
+            [self finish:result];
+        }];
+        if (dispatch_semaphore_wait(_semaphore, dispatch_time(DISPATCH_TIME_NOW, 5LL * NSEC_PER_SEC)) != 0)
+            [self connectionFailed:nil];
+    }
+
+    NSDictionary *out = nil;
+    @synchronized (self) {
+        out = [[_result retain] autorelease];
+    }
+    return out ? out : purgeableError(nil);
+}
+
+@end
+
+CFDictionaryRef CacheDeleteCopyPurgeableSpaceWithInfo(CFDictionaryRef options)
+{
+    NSDictionary *result = nil;
+    @autoreleasepool {
+        NSDictionary *dict = (options && CFGetTypeID(options) == CFDictionaryGetTypeID())
+            ? (NSDictionary *)options : nil;
+        id volume = dict[VolumeKey];
+        struct statfs status;
+        NSString *mountPoint = volumeMountPoint(volume, &status, NO);
+        if (!mountPoint) {
+            result = [purgeError([NSString stringWithFormat:@"Bad volume: %@", volume]) retain];
+        } else {
+            CacheDeletePurgeableRequest *req = [[CacheDeletePurgeableRequest alloc] init];
+            if (req) {
+                result = [[req runSync:dict mountPoint:mountPoint] retain];
+                [req release];
+            } else {
+                result = [purgeableError(nil) retain];
+            }
+        }
+    }
+    return (CFDictionaryRef)result;
 }

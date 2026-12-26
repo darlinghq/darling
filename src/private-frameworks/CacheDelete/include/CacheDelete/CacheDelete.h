@@ -12,6 +12,11 @@ CF_EXTERN_C_BEGIN
 // the volume is invalid or the connection fails.
 CF_EXPORT void CacheDeletePurgeAsync(CFDictionaryRef options, void (^completion)(CFDictionaryRef result));
 
+// Queries purgeable space for the volume in options synchronously. Returns a
+// retained dictionary from the service, or one containing CACHE_DELETE_ERROR
+// when the volume is invalid or the service cannot be reached.
+CF_EXPORT CFDictionaryRef CacheDeleteCopyPurgeableSpaceWithInfo(CFDictionaryRef options);
+
 CF_EXTERN_C_END
 
 #endif
