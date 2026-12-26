@@ -22,8 +22,11 @@ add_framework(Suggestions
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
-        src/Suggestions.c
+        src/Suggestions.m
 
     DEPENDENCIES
         system
+        objc
+        Foundation
+        AppKit
 )
