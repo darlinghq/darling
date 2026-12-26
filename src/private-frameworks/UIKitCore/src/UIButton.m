@@ -9,6 +9,10 @@
 	UIImageView *_imageView;
 }
 
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
+
 - (instancetype)initWithFrame:(CGRect)frame
 {
 	self = [super initWithFrame:frame];

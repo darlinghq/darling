@@ -39,6 +39,76 @@ SInt16 LMGetBootDrive(void);
 // A pointer to the international resources in use (always a block of zero bytes here)
 Ptr LMGetIntlSpec(void);
 
+#ifndef __LP64__
+// The rest of the accessors of LowMem.h; see LowMem.c
+Ptr LMGetMemTop(void);
+void LMSetMemTop(Ptr value);
+Ptr LMGetBufPtr(void);
+void LMSetBufPtr(Ptr value);
+Ptr LMGetHeapEnd(void);
+void LMSetHeapEnd(Ptr value);
+Ptr LMGetHighHeapMark(void);
+void LMSetHighHeapMark(Ptr value);
+Ptr LMGetStackLowPoint(void);
+void LMSetStackLowPoint(Ptr value);
+UInt8 LMGetCPUFlag(void);
+void LMSetCPUFlag(UInt8 value);
+SInt32 LMGetRndSeed(void);
+void LMSetRndSeed(SInt32 value);
+UInt8 LMGetSEvtEnb(void);
+void LMSetSEvtEnb(UInt8 value);
+UInt8 LMGetSdVolume(void);
+void LMSetSdVolume(UInt8 value);
+Ptr LMGetSoundPtr(void);
+void LMSetSoundPtr(Ptr value);
+Ptr LMGetSoundBase(void);
+void LMSetSoundBase(Ptr value);
+UInt8 LMGetSoundLevel(void);
+void LMSetSoundLevel(UInt8 value);
+SInt16 LMGetCurPitch(void);
+void LMSetCurPitch(SInt16 value);
+UInt8 LMGetScrDmpEnb(void);
+void LMSetScrDmpEnb(UInt8 value);
+SInt32 LMGetBufTgFNum(void);
+void LMSetBufTgFNum(SInt32 value);
+SInt16 LMGetBufTgFFlg(void);
+void LMSetBufTgFFlg(SInt16 value);
+SInt16 LMGetBufTgFBkNum(void);
+void LMSetBufTgFBkNum(SInt16 value);
+SInt32 LMGetBufTgDate(void);
+void LMSetBufTgDate(SInt32 value);
+SInt32 LMGetMinStack(void);
+void LMSetMinStack(SInt32 value);
+SInt32 LMGetDefltStack(void);
+void LMSetDefltStack(SInt32 value);
+Handle LMGetGZRootHnd(void);
+void LMSetGZRootHnd(Handle value);
+Handle LMGetGZMoveHnd(void);
+void LMSetGZMoveHnd(Handle value);
+UniversalProcPtr LMGetToExtFS(void);
+void LMSetToExtFS(UniversalProcPtr value);
+UniversalProcPtr LMGetJStash(void);
+void LMSetJStash(UniversalProcPtr value);
+SInt16 LMGetCurApRefNum(void);
+void LMSetCurApRefNum(SInt16 value);
+Ptr LMGetCurStackBase(void);
+void LMSetCurStackBase(Ptr value);
+SInt16 LMGetCurPageOption(void);
+void LMSetCurPageOption(SInt16 value);
+SInt16 LMGetPrintErr(void);
+void LMSetPrintErr(SInt16 value);
+SInt32 LMGetOneOne(void);
+void LMSetOneOne(SInt32 value);
+SInt32 LMGetMinusOne(void);
+void LMSetMinusOne(SInt32 value);
+UInt8 LMGetTmpResLoad(void);
+void LMSetTmpResLoad(UInt8 value);
+Ptr LMGetDiskFormatingHFSDefaults(void);
+void LMSetDiskFormatingHFSDefaults(Ptr value);
+SInt16 LMGetSysFontFam(void);
+SInt16 LMGetSysFontSize(void);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
