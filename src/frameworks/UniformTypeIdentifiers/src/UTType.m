@@ -124,8 +124,8 @@ static UTType *UTTypeLookup(NSString *identifier, BOOL allowUndeclared)
 	return UTTypeLookup(identifier, NO);
 }
 
-// Private selector observed in a runtime exception (System Information); kept out of the public header.
-// QUIRK: returns the generic com.apple.mac declared type rather than probing a specific hardware model UTI.
+// Private selector that System Information calls; kept out of the public header.
+// GUESS: the generic com.apple.mac type, not the type of a particular model. Test: tests/src/uttype_current_device.m
 + (UTType *)_typeOfCurrentDevice
 {
 	static UTType *currentDevice = nil;

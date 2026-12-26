@@ -57,10 +57,10 @@
 	return NO;
 }
 
-// Clean-room implementation matching the selector signature measured by ProbeConsoleKitSel
-// (b52-safari-trace): instance method with encoding v40@0:8@16@24@?32. The probe crashed
-// before callback delivery, so target handling, completion element type (NSURL), symlink
-// behavior, and callback queue remain to be confirmed by a Console guest run (keep PR in draft).
+// Private selector that Console calls; its signature (v40@0:8@16@24@?32) is the one the runtime reports.
+// GUESS: the completion handler gets the NSURLs of the regular files under url (url itself for a readable file), on a
+// background queue; target is not used. None of this has been observed on macOS.
+// Test: tests/src/consolekit-sources.m
 - (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler
 {
 	(void)target;

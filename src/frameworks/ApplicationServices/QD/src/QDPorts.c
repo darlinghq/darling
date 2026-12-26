@@ -689,7 +689,8 @@ extern GDHandle DMGetFirstScreenDevice(Boolean activeOnly);
 extern GDHandle DMGetNextScreenDevice(GDHandle theDevice, Boolean activeOnly);
 
 // A port covering the display identified by inCGDisplayID (falls back to CGDisplayBounds when the display is not yet in
-// QuickDraw's device list). Returns NULL for an invalid display ID, empty/out-of-range bounds, or allocation failure.
+// QuickDraw's device list). GUESS: like CreateNewPort's, the port is offscreen: what is drawn into it does not reach the
+// display. Its bounds are the display's in global coordinates. Returns NULL for an invalid display ID, empty/out-of-range bounds, or allocation failure.
 CGrafPtr CreateNewPortForCGDisplayID(UInt32 inCGDisplayID) {
 	if (inCGDisplayID == 0)
 		return NULL;
@@ -720,6 +721,7 @@ CGrafPtr CreateNewPortForCGDisplayID(UInt32 inCGDisplayID) {
 	GWorldPtr world = NULL;
 	if (_QDNewSystemGWorld(&world, 0, &bounds) != noErr)
 		return NULL;
+	((struct QDPort *) world)->openedPort = true;
 	return (CGrafPtr) world;
 }
 
