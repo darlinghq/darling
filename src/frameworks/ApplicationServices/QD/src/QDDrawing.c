@@ -1395,6 +1395,8 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 		return;
 	}
 	struct QDPort *s = ss.p, *d = ds.p, *m = maskBits ? ms.p : NULL;
+	struct QDPort covered;
+	PixMap screen;
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
@@ -1413,15 +1415,24 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	// nor written, whatever storage lies beyond the rows the bounds describe (pixel_at refuses them).
 	if (QDPortFromPixMap(srcBits))
 		QDPortTakeScreenWrites(s, srcRect);
-	if (QDPortFromPixMap(dstBits))
+	if (QDPortFromPixMap(dstBits)) {
 		QDPortTakeScreenWrites(d, dstRect);
+		if ((GrafPtr) d != gCurrentPort && QDPortCoveredScreenPixMap(d, dstRect, &screen)) {
+			covered = *d;
+			covered.pixMap = screen;
+			covered.pixels = screen.baseAddr;
+			covered.rowBytes = (size_t) (screen.rowBytes & 0x3FFF);
+			covered.length = covered.rowBytes * (size_t) (screen.bounds.bottom - screen.bounds.top);
+			d = &covered;
+		}
+	}
 	int mw = maskBits ? maskRect->right - maskRect->left : 0, mh = maskBits ? maskRect->bottom - maskRect->top : 0;
 	if (maskBits && (mw <= 0 || mh <= 0)) return;
 	// The destination clip applies when copying into the current port.
 	Boolean useClip = !ds.plain && QDPortFromPixMap(dstBits) && (GrafPtr) d == gCurrentPort;
 	// The foreground and background colors of the current port (of the destination's when it is a port) turn the bits
 	// of a BitMap into colors
-	struct QDPort *colors = QDPortFromPixMap(dstBits) ? d : PORT_FROM(gCurrentPort);
+	struct QDPort *colors = QDPortFromPixMap(dstBits) ? ds.p : PORT_FROM(gCurrentPort);
 	RGBColor fg = kRGBBlack, bg = kRGBWhite;
 	if (colors && QDPortIsLive(colors)) { fg = colors->fgColor; bg = colors->bkColor; }
 	short m_ = mode & ~kDitherCopy;

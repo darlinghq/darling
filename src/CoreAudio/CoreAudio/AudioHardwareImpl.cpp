@@ -36,7 +36,7 @@ AudioHardwareImpl::AudioHardwareImpl(AudioObjectID myId)
 	m_asbd.mSampleRate = 44100;
 	m_asbd.mBitsPerChannel = 32;
 	m_asbd.mFormatID = kAudioFormatLinearPCM;
-	m_asbd.mFormatFlags = kLinearPCMFormatFlagIsFloat | kAudioFormatFlagsNativeEndian;
+	m_asbd.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
 	m_asbd.mFramesPerPacket = 1;
 	m_asbd.mBytesPerFrame = UInt32(m_asbd.mBytesPerPacket = m_asbd.mChannelsPerFrame * m_asbd.mBitsPerChannel / 8);
 }

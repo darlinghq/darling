@@ -1,5 +1,7 @@
 project(AVFoundation)
-darling_use_pipewire()
+if (HAVE_PIPEWIRE)
+    darling_use_pipewire()
+endif ()
 
 remove_sdk_framework(AVFoundation)
 

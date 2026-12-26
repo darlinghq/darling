@@ -100,8 +100,7 @@ private:
 	std::shared_ptr<darling_pw_volume> volumeClient();
 	// Makes a sink or source the default of the server, for the system object.
 	OSStatus setDefaultDevice(AudioObjectID device, bool input);
-	static void volumeChangedByServer(void* userData);
-	static void pollVolumes();
+	static void watchVolumes();
 	void volumeChanged();
 	bool ownsScope(UInt32 scope) const;
 	// True for the input or output scope that is the device's own.
@@ -123,9 +122,6 @@ private:
 	// A client may still use a connection that serverLost() has dropped.
 	std::shared_ptr<darling_pw_volume> m_volumeOwner;
 	std::atomic<bool> m_volumeWatched{false};
-	// Read by the PipeWire thread, which must never wait on m_volumeMutex: the
-	// opener holds it while that thread delivers the first events.
-	std::atomic<darling_pw_volume*> m_volumeClient{nullptr};
 	std::chrono::steady_clock::time_point m_volumeAttempt{};
 };
 

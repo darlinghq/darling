@@ -20,6 +20,7 @@
  * reconfiguration and drag and drop. */
 #import "UITableViewListsPrivate.h"
 #import "UIKitListDragDrop.h"
+#import "UIKitScrolling.h"
 #import <objc/runtime.h>
 
 @interface _UISectionIndexView : UIView {
@@ -465,7 +466,14 @@ UIKIT_TABLE_PROPERTY(UITableViewContentHuggingElements, contentHuggingElements, 
 	if (source == nil || extras->prefetchingDisabled)
 		return;
 	CGRect bounds = [self bounds];
-	CGRect around = CGRectInset(bounds, 0, -bounds.size.height);
+	/* QUIRK: only a scroll the user makes prefetches.  Not documented.  Evidence:
+	 * black-box observation on macOS 26.7.3 (tier 2), where neither the first layout
+	 * nor an offset set by the application made a call.
+	 * Test: tests/src/uikit_input_prefetch.m */
+	CGPoint direction = [self _userScrollDirection];
+	if (direction.y == 0)
+		return;
+	CGRect around = CGRectUnion(bounds, CGRectOffset(bounds, 0, direction.y * bounds.size.height));
 	NSMutableSet *wanted = [NSMutableSet setWithArray:[self indexPathsForRowsInRect:around]];
 	for (NSIndexPath *path in [self indexPathsForRowsInRect:bounds])
 		[wanted removeObject:path];

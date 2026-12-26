@@ -3,6 +3,7 @@
 // running IO stops, the restarted server's devices appear as new ones, output plays again and
 // volume listeners work. Run by hal_restart.sh, which acts on the READY lines.
 #include <CoreAudio/CoreAudio.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -23,6 +24,21 @@ static OSStatus listener(AudioObjectID object, UInt32 count, const AudioObjectPr
 {
 	__sync_fetch_and_add((volatile int*) data, 1);
 	return noErr;
+}
+
+// Reads the volume of the default output all through the restart. session.sh has something in the server's place for a while
+// that closes connections unanswered: that must not leave the HAL with a dead connection.
+static void* readVolume(void* unused)
+{
+	while (!restarted)
+	{
+		AudioObjectPropertyAddress a = { kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMaster };
+		Float32 result;
+		UInt32 size = sizeof(result);
+		AudioObjectGetPropertyData(kAudioObjectSystemObject + 1, &a, 0, NULL, &size, &result);
+		usleep(50000);
+	}
+	return NULL;
 }
 
 static OSStatus listen(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, volatile int* counter)
@@ -86,6 +102,9 @@ int main(void)
 	check(calls > 10, "the IOProc is called");
 
 	devicesChanged = defaultChanged = 0;
+	pthread_t reader;
+	pthread_create(&reader, NULL, readVolume, NULL);
+	pthread_detach(reader);
 	printf("READY restart\n");
 	fflush(stdout);
 	check(waitFor(&restarted), "kAudioHardwarePropertyServiceRestarted reported");
