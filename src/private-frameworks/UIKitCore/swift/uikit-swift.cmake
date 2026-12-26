@@ -18,11 +18,30 @@ add_darling_swift_object(UIKit
 		-F "${uikit_sdk_ios_frameworks}"
 		-import-underlying-module -enable-library-evolution -module-link-name swiftUIKit
 		-define-availability "SwiftStdlib 5.7:macOS 13.0")
-target_sources(UIKitCore PRIVATE ${UIKit_OBJECT})
+
+# UITraitBridgedEnvironmentKey, which belongs to the module SwiftUI but is part of UIKit. The first module only declares
+# SwiftUI's EnvironmentKey; its object is not linked.
+add_darling_swift_object(SwiftUI
+	SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/SwiftUIBridge/EnvironmentKey.swift"
+	MODULE_SUBDIR UIKitCore
+	FLAGS -enable-library-evolution)
+add_darling_swift_object(UIKitSwiftUI
+	SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/SwiftUIBridge/UITraitBridgedEnvironmentKey.swift"
+	MODULE_SUBDIR iOSSupport
+	SUBDIR_MODULES UIKitCore/SwiftUI iOSSupport/UIKit
+	# No autolinking: it would add AppKit, which UIKit's headers mention. The UIKit object links what this one needs.
+	FLAGS -module-abi-name SwiftUI -enable-library-evolution
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+		-Xcc -fmodule-map-file=${uikit_overlays}/shims/overlay-shims.modulemap
+		-F "${uikit_sdk_ios_frameworks}"
+		-define-availability "SwiftStdlib 5.7:macOS 13.0")
+target_sources(UIKitCore PRIVATE ${UIKit_OBJECT} ${UIKitSwiftUI_OBJECT})
 
 # The build directory first, as in add_darling_swift_library: the source directory's prebuilt overlays are x86_64 only.
 set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift -Wl,-L,${DARLING_SWIFT_RUNTIME_DIR}")
+# The protocol descriptor of SwiftUI's EnvironmentKey, a weak reference looked up in the libraries loaded when UIKitCore is.
+set_property(TARGET UIKitCore APPEND_STRING PROPERTY LINK_FLAGS " '-Wl,-U,_$s7SwiftUI14EnvironmentKeyMp'")
 target_link_libraries(UIKitCore PRIVATE "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
 	swiftFoundation swiftCoreGraphics swiftCoreFoundation swiftDispatch swiftObjectiveC swiftDarwin swiftSymbols)
 foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols)

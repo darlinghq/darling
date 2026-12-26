@@ -262,14 +262,16 @@ function(_darling_swift_compile name out_var)
 	endif()
 endfunction()
 
-# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>])
+# add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>]
+#     [SUBDIR_MODULES <dir>/<Module> ...])
 #
 # Compiles an implementation-detail Swift module that is not shipped as a dylib: no library evolution, no autolink
 # entries. Sets <Module>_OBJECT in the caller's scope to the object file, to pass to add_darling_swift_library(OBJECTS),
 # and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}, or into its MODULE_SUBDIR for a module that the
-# other builds must not see (their canImport() would find it).
+# other builds must not see (their canImport() would find it). SUBDIR_MODULES names the modules it imports from such
+# directories, which are searched first.
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -294,13 +296,20 @@ function(add_darling_swift_object module)
 		foreach(dep IN LISTS SWIFTOBJ_MODULES)
 			list(APPEND module_deps "${module_dir}/${dep}.swiftmodule")
 		endforeach()
+		set(subdir_flags)
+		foreach(dep IN LISTS SWIFTOBJ_SUBDIR_MODULES)
+			get_filename_component(subdir "${dep}" DIRECTORY)
+			get_filename_component(dep "${dep}" NAME)
+			list(APPEND subdir_flags -I "${DARLING_SWIFT_MODULE_DIR}/${subdir}/${arch}")
+			list(APPEND module_deps "${DARLING_SWIFT_MODULE_DIR}/${subdir}/${arch}/${dep}.swiftmodule")
+		endforeach()
 		_darling_swift_compile("${module}.${arch}" objects_${arch}
 			OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${module}.${arch}.swift.o"
 			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
-				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
+				${subdir_flags} -I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
 				-swift-version 5 -module-name "${module}" -parse-as-library -O
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
