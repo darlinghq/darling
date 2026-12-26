@@ -1,0 +1,135 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <iTunesCloud/iTunesCloud.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "iTunesCloud.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+ITUNESCLOUD_EXPORT NSString * const ICActiveUserIdentityDidChangeNotification = @"ICActiveUserIdentityDidChangeNotification";
+
+static inline void iTunesCloudForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define ITUNESCLOUD_FWD_CLASS(Cls) \
+	ITUNESCLOUD_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { iTunesCloudForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { iTunesCloudForwardInvocation(self, inv); } \
+	@end
+
+ITUNESCLOUD_FWD_CLASS(ICADIProvisionSession)
+ITUNESCLOUD_FWD_CLASS(ICADIUtilities)
+ITUNESCLOUD_FWD_CLASS(ICAMSBagAdapter)
+ITUNESCLOUD_FWD_CLASS(ICAddToWishListResponse)
+ITUNESCLOUD_FWD_CLASS(ICAgeVerificationManager)
+ITUNESCLOUD_FWD_CLASS(ICAgeVerificationState)
+ITUNESCLOUD_FWD_CLASS(ICAgeVerifier)
+ITUNESCLOUD_FWD_CLASS(ICAuthServiceClientTokenProviderDebugConfiguration)
+ITUNESCLOUD_FWD_CLASS(ICAuthorizeMachineRequest)
+ITUNESCLOUD_FWD_CLASS(ICAuthorizeMachineResponse)
+ITUNESCLOUD_FWD_CLASS(ICBGTaskScheduler)
+ITUNESCLOUD_FWD_CLASS(ICBook)
+ITUNESCLOUD_FWD_CLASS(ICClientInfo)
+ITUNESCLOUD_FWD_CLASS(ICCloudAddReferral)
+ITUNESCLOUD_FWD_CLASS(ICCloudAvailabilityController)
+ITUNESCLOUD_FWD_CLASS(ICCloudClient)
+ITUNESCLOUD_FWD_CLASS(ICCloudClientAvailabilityService)
+ITUNESCLOUD_FWD_CLASS(ICCloudClientCollaborationEditParams)
+ITUNESCLOUD_FWD_CLASS(ICCloudContentTasteRequestListener)
+ITUNESCLOUD_FWD_CLASS(ICCloudItemIDList)
+ITUNESCLOUD_FWD_CLASS(ICCloudServiceStatusMonitor)
+ITUNESCLOUD_FWD_CLASS(ICCloudServiceStatusRemoteMonitoring)
+ITUNESCLOUD_FWD_CLASS(ICConnectionConfiguration)
+ITUNESCLOUD_FWD_CLASS(ICContentKeyNonceResponse)
+ITUNESCLOUD_FWD_CLASS(ICContentKeySession)
+ITUNESCLOUD_FWD_CLASS(ICContentKeyStoreEntry)
+ITUNESCLOUD_FWD_CLASS(ICDefaults)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStore)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStoreOptions)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStoreReader)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStoreSQLWriter)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStoreSchema)
+ITUNESCLOUD_FWD_CLASS(ICDelegateAccountStoreServiceListener)
+ITUNESCLOUD_FWD_CLASS(ICDelegateToken)
+ITUNESCLOUD_FWD_CLASS(ICDelegationConsumerService)
+ITUNESCLOUD_FWD_CLASS(ICDelegationConsumerServiceRequest)
+ITUNESCLOUD_FWD_CLASS(ICDelegationProviderService)
+ITUNESCLOUD_FWD_CLASS(ICDelegationProviderServiceAssertion)
+ITUNESCLOUD_FWD_CLASS(ICDeveloperTokenDefaultProvider)
+ITUNESCLOUD_FWD_CLASS(ICDeviceInfo)
+ITUNESCLOUD_FWD_CLASS(ICDeviceSetupStatusMonitor)
+ITUNESCLOUD_FWD_CLASS(ICDispatchOnce)
+ITUNESCLOUD_FWD_CLASS(ICEnvironmentMonitor)
+ITUNESCLOUD_FWD_CLASS(ICFileContentKeyStore)
+ITUNESCLOUD_FWD_CLASS(ICHTTPArchive)
+ITUNESCLOUD_FWD_CLASS(ICHTTPCookieStore)
+ITUNESCLOUD_FWD_CLASS(ICHomeManager)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageEntry)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageEventEntry)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageManager)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageMetadataEntry)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageStore)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageUserNotificationCoordinator)
+ITUNESCLOUD_FWD_CLASS(ICJSSign)
+ITUNESCLOUD_FWD_CLASS(ICJSSignConfiguration)
+ITUNESCLOUD_FWD_CLASS(ICKeyedSharedInstanceManager)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceBulkClientTokenResponse)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenIdentifier)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenProvider)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenResponse)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenResult)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenStatus)
+ITUNESCLOUD_FWD_CLASS(ICLightweightMusicSubscriptionStatus)
+ITUNESCLOUD_FWD_CLASS(ICURLSession)
+ITUNESCLOUD_FWD_CLASS(ICAVAssetDownloadURLSession)
+ITUNESCLOUD_FWD_CLASS(ICAsyncOperation)
+ITUNESCLOUD_FWD_CLASS(ICIAMApplicationBadge)
+ITUNESCLOUD_FWD_CLASS(ICIAMApplicationMessage)
+ITUNESCLOUD_FWD_CLASS(ICIAMApplicationMessageSyncCommand)
+ITUNESCLOUD_FWD_CLASS(ICIAMApplicationMessageSyncResponse)
+ITUNESCLOUD_FWD_CLASS(ICIAMImage)
+ITUNESCLOUD_FWD_CLASS(ICIAMImpressionNode)
+ITUNESCLOUD_FWD_CLASS(ICIAMLocalNotification)
+ITUNESCLOUD_FWD_CLASS(ICIAMLogEventRequest)
+ITUNESCLOUD_FWD_CLASS(ICIAMLogEventResponse)
+ITUNESCLOUD_FWD_CLASS(ICIAMMessageAction)
+ITUNESCLOUD_FWD_CLASS(ICIAMMessageContent)
+ITUNESCLOUD_FWD_CLASS(ICIAMMessagePresentationTrigger)
+ITUNESCLOUD_FWD_CLASS(ICIAMMessageRule)
+ITUNESCLOUD_FWD_CLASS(ICIAMMetricEvent)
+ITUNESCLOUD_FWD_CLASS(ICIAMParameter)
+ITUNESCLOUD_FWD_CLASS(ICIAMSerialCheckRequest)
+ITUNESCLOUD_FWD_CLASS(ICIAMSerialCheckResponse)
+ITUNESCLOUD_FWD_CLASS(ICIAMSynchronizeMessagesRequest)
+ITUNESCLOUD_FWD_CLASS(ICIAMSynchronizeMessagesResponse)
+ITUNESCLOUD_FWD_CLASS(ICIAMTriggerCondition)
+ITUNESCLOUD_FWD_CLASS(ICAsyncBlockOperation)
+ITUNESCLOUD_FWD_CLASS(ICRequestOperation)
+ITUNESCLOUD_FWD_CLASS(ICUserVerificationOperation)
+ITUNESCLOUD_FWD_CLASS(ICACAccountVerificationOperation)
+ITUNESCLOUD_FWD_CLASS(ICAddToWishListRequest)
+ITUNESCLOUD_FWD_CLASS(ICBuyProductRequest)
+ITUNESCLOUD_FWD_CLASS(ICContentKeyNonceRequest)
+ITUNESCLOUD_FWD_CLASS(ICInAppMessageSyncRequest)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceBulkClientTokenRequest)
+ITUNESCLOUD_FWD_CLASS(ICLibraryAuthServiceClientTokenRequest)
+ITUNESCLOUD_FWD_CLASS(ICLightweightMusicSubscriptionStatusRequest)
+ITUNESCLOUD_FWD_CLASS(ICRemoteRequestOperation)
+ITUNESCLOUD_FWD_CLASS(ICDeveloperTokenFetchRequest)
+
+#undef ITUNESCLOUD_FWD_CLASS
