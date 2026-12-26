@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 #import <MediaServices/MediaServices.h>
+#import <ProtocolBuffer/PBCodable.h>
 
 #ifndef MEDIAREMOTE_EXPORT
 #define MEDIAREMOTE_EXPORT __attribute__((visibility("default")))
@@ -158,10 +159,32 @@ MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerDialog : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerDialogAction : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRSendCommandHandlerEvent : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRSendCommandResultStatus : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSharedSettings : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRStaticRouteBannerRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSupportedProtocolMessages : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSuspendDisconnectionPauseConfiguration : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRSystemMediaBundles : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRTextEditingAttributes : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRTextEditingSession : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTimer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionDestination : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionPacket : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionPacketizer : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTransactionSource : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRTranscriptAlignment : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUIControllerProvider : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointResponse : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUserIdentity : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRUserSettings : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV1NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV2NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRV3NowPlayingController : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRVirtualVoiceInputDevice : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRVirtualVoiceInputDeviceDescriptor : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRVolumeHUDPresentationRequest : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRWeakProxy : NSObject @end
+MEDIAREMOTE_EXPORT @interface MRXPCConnection : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputContext : MRAVOutputContext @end
 MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputDevice : MRAVOutputDevice @end
 MEDIAREMOTE_EXPORT @interface MRAVConcreteRoutingDiscoverySession : MRAVRoutingDiscoverySession @end
@@ -268,6 +291,65 @@ MEDIAREMOTE_EXPORT @interface MRSendLyricsEventMessage : MRProtocolMessage @end
 MEDIAREMOTE_EXPORT @interface MRSendPackedVirtualTouchEventMessage : MRProtocolMessage @end
 MEDIAREMOTE_EXPORT @interface MRSendVirtualTouchEventMessage : MRProtocolMessage @end
 MEDIAREMOTE_EXPORT @interface MRSendVoiceInputMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetArtworkMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetConnectionStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetConversationDetectionEnabledMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetDefaultSupportedCommandsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetDiscoveryModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetHiliteModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetListeningModeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetNowPlayingClientMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetNowPlayingPlayerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetReadyStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetRecordingStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetStateMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRSetVolumeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRStreamTransportConnection : MRExternalDeviceTransportConnection @end
+MEDIAREMOTE_EXPORT @interface MRSyncOutputDevicesMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRTextInputMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRTransactionMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUnregisterGameControllerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateActiveSystemEndpointMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateClientMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateContentItemArtworkMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateContentItemMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdatePlayerMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRUpdateSyncedEndpointsMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVirtualOutputContext : MRAVOutputContext @end
+MEDIAREMOTE_EXPORT @interface MRVolumeControlCapabilitiesDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVolumeDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRVolumeMutedDidChangeMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface MRWakeDeviceMessage : MRProtocolMessage @end
+MEDIAREMOTE_EXPORT @interface _MRAVAirPlaySecuritySettingsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVEndpointDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVModifyOutputContextRequestProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVOutputDeviceDescriptorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVOutputDeviceSourceInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAVRouteQueryProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAdjustVolumeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAirPlayLeaderInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAnimatedArtworkProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionContextProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionMessageHeaderProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionProtocolMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRApplicationConnectionRequestInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioBufferProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioDataBlockProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFadeMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFadeResponseMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFormatProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioFormatSettingsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioRouteProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioStreamPacketDescriptionProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRAudioTimeProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRClientUpdatesConfigurationProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRColorProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCommandInfoProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRCommandOptionsProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRConfigureConnectionMessageProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRContentItemMetadataProtobuf : PBCodable @end
+MEDIAREMOTE_EXPORT @interface _MRContentItemProtobuf : PBCodable @end
 MEDIAREMOTE_EXPORT @interface MRAVLocalEndpoint : MRAVOutputContextEndpoint @end
 MEDIAREMOTE_EXPORT @interface MRConfigureConnectionServiceMessage : MRConfigureConnectionMessage @end
 MEDIAREMOTE_EXPORT @interface MRCoreUtilsSystemPairingSession : MRCoreUtilsPairingSession @end

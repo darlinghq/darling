@@ -31,6 +31,7 @@ add_framework(MediaRemote
 		objc
 		Foundation
 		MediaServices
+		ProtocolBuffer
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
