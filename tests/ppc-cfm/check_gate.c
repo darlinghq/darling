@@ -348,7 +348,7 @@ static void test_run(void)
 	args[0] = thunk;
 	message = cfm_gate_run(5000, args, &result);
 	CHECK("a number of no routine is a message that has the number", message != NULL && strstr(message, "no bridge routine has the number") != NULL
-		&& strstr(message, "1009") != NULL);
+		&& strstr(message, "5000") != NULL);
 	CHECK("and leaves r3 as it was", result == thunk);
 	cfm_upp_destroy(&upp);
 }
