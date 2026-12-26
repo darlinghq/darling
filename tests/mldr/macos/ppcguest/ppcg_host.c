@@ -97,11 +97,24 @@ _Static_assert(sizeof(((struct termios *)0)->c_cc) == 20, "termios c_cc must be 
 extern size_t darwin_ppc_block_count(void);
 extern void darwin_ppc_run(uintptr_t base, struct emu_ppc_cpu *, const struct emu_ppc_host_ops *);
 
+#define MAX_DYLIBS 8
+
+struct dylib_map {
+	char guest[MACHO_NAME_MAX];
+	const char *host;
+};
+
 static uint8_t *g_win;
 static bool g_fds[256]; /* host fds the guest opened: it may use these and the stdio fds only */
 static bool g_stdio_dup[256]; /* guest fds that share a stdio fd's file description: no flag changes through them */
 static uint32_t g_mmap_next = MMAP_LO;
 static const char *g_libsystem;
+static struct dylib_map g_dylibs[MAX_DYLIBS];
+static int g_ndylibs;
+static struct macho_image g_loaded[MAX_DYLIBS];
+static const char *g_loaded_guest[MAX_DYLIBS];
+static int g_loading[MAX_DYLIBS]; /* 1 = loading, 2 = linked */
+static int g_nloaded;
 static unsigned g_alarm = 10;
 static uint64_t g_syscalls;
 static int g_gargc;
@@ -665,6 +678,94 @@ static uint32_t build_start(const char *exe)
 	return sp;
 }
 
+static void add_dylib_map(const char *guest, const char *host, bool from_libsystem)
+{
+	const char *opt = from_libsystem ? "--libsystem" : "--dylib";
+	if (!guest[0] || guest[0] != '/') die("%s guest path must be absolute: '%s'", opt, guest);
+	size_t glen = strlen(guest);
+	if (glen >= MACHO_NAME_MAX) die("%s guest path too long: '%s'", opt, guest);
+	if (!host[0]) die("%s host path must not be empty for %s", opt, guest);
+	for (int j = 0; j < g_ndylibs; j++)
+		if (strcmp(g_dylibs[j].guest, guest) == 0) die("duplicate --dylib mapping for %s", guest);
+	if (g_ndylibs >= MAX_DYLIBS) die("too many --dylib mappings (max %d)", MAX_DYLIBS);
+	if (access(host, R_OK) != 0) die("cannot open %s %s: %s", opt, host, strerror(errno));
+	memcpy(g_dylibs[g_ndylibs].guest, guest, glen + 1);
+	g_dylibs[g_ndylibs].host = host;
+	g_ndylibs++;
+}
+
+static void parse_dylib_arg(const char *spec)
+{
+	const char *eq = strchr(spec, '=');
+	if (!eq) die("--dylib expects GUEST_PATH=HOST_PATH, got '%s'", spec);
+	size_t glen = (size_t)(eq - spec);
+	if (glen == 0 || glen >= MACHO_NAME_MAX) die("--dylib guest path must be 1 to %d bytes in '%s'", MACHO_NAME_MAX - 1, spec);
+	char guest[MACHO_NAME_MAX];
+	memcpy(guest, spec, glen);
+	guest[glen] = '\0';
+	const char *host = eq + 1;
+	add_dylib_map(guest, host, false);
+}
+
+static const struct dylib_map *lookup_dylib_map(const char *guest)
+{
+	for (int i = 0; i < g_ndylibs; i++)
+		if (strcmp(g_dylibs[i].guest, guest) == 0) return &g_dylibs[i];
+	return NULL;
+}
+
+static void check_dylib_clear(const char *guest, const struct macho_image *img)
+{
+	for (int i = 0; i < img->nsegs; i++) {
+		if (!img->segs[i].mapped) continue;
+		uint64_t lo = img->segs[i].vmaddr, hi = lo + img->segs[i].vmsize;
+		if (lo < STACK_HI && hi > STACK_LO) die("dylib %s overlaps guest stack", guest);
+		if (lo < MMAP_HI && hi > MMAP_LO) die("dylib %s overlaps guest mmap arena", guest);
+	}
+}
+
+static void load_image_deps(uint64_t base, const struct macho_image *img, const struct macho_image **dep_ptrs, int *ndep_ptrs);
+
+static int load_dylib(uint64_t base, const char *guest, const char *host)
+{
+	for (int k = 0; k < g_nloaded; k++) {
+		if (strcmp(g_loaded_guest[k], guest) == 0) {
+			if (g_loading[k] == 1) die("cyclic dependency %s", guest);
+			return k;
+		}
+	}
+	if (g_nloaded >= MAX_DYLIBS) die("too many loaded dylibs (max %d)", MAX_DYLIBS);
+	int idx = g_nloaded++;
+	g_loaded_guest[idx] = guest;
+	g_loading[idx] = 1;
+	macho_map_image_as(&macho_arch_ppc, base, host, &g_loaded[idx]);
+	check_dylib_clear(guest, &g_loaded[idx]);
+	const struct macho_image *my_deps[MACHO_MAX_DEPS];
+	int nmy_deps = 0;
+	load_image_deps(base, &g_loaded[idx], my_deps, &nmy_deps);
+	binder_link(&g_loaded[idx], my_deps, nmy_deps);
+	g_loading[idx] = 2;
+	report_span(strcmp(guest, "/usr/lib/libSystem.B.dylib") == 0 ? "libsystem" : guest, &g_loaded[idx]);
+	return idx;
+}
+
+static void load_image_deps(uint64_t base, const struct macho_image *img, const struct macho_image **dep_ptrs, int *ndep_ptrs)
+{
+	int n = 0;
+	for (int i = 0; i < img->ndeps; i++) {
+		const char *dep = img->deps[i];
+		for (int j = 0; j < i; j++)
+			if (strcmp(dep, img->deps[j]) == 0) die("duplicate dependency %s", dep);
+		const struct dylib_map *m = lookup_dylib_map(dep);
+		if (!m) {
+			if (strcmp(dep, "/usr/lib/libSystem.B.dylib") != 0 || !g_libsystem) die("no mapping for dependency %s", dep);
+		}
+		int idx = load_dylib(base, m ? m->guest : "/usr/lib/libSystem.B.dylib", m ? m->host : g_libsystem);
+		dep_ptrs[n++] = &g_loaded[idx];
+	}
+	*ndep_ptrs = n;
+}
+
 /* Maps the images into the gmem window and the stack; returns the entry address. */
 static uint32_t load_macho(const char *path, uint32_t *sp)
 {
@@ -674,22 +775,15 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 	if (munmap(g_win, WINDOW_SIZE) != 0) die("release guest window: %s", strerror(errno));
 	long r = gmem_init((uint64_t)g_win, WINDOW_SIZE);
 	if (r < 0) die("gmem_init failed (%ld)", r);
-	static struct macho_image img, libs[MACHO_MAX_DEPS];
+	static struct macho_image img;
 	const struct macho_image *lib_ptrs[MACHO_MAX_DEPS];
+	int nlibs = 0;
 	macho_die_status = 70; /* a refused image is a harness failure, not a guest exit status */
 	const uint64_t base = (uint64_t)g_win;
+	g_nloaded = 0;
 	macho_map_image_as(&macho_arch_ppc, base, path, &img);
-	for (int i = 0; i < img.ndeps; i++) {
-		for (int j = 0; j < i; j++)
-			if (strcmp(img.deps[i], img.deps[j]) == 0) die("duplicate dependency %s", img.deps[i]);
-		if (strcmp(img.deps[i], "/usr/lib/libSystem.B.dylib") != 0 || !g_libsystem) die("no mapping for dependency %s", img.deps[i]);
-		if (access(g_libsystem, R_OK) != 0) die("cannot open --libsystem %s: %s", g_libsystem, strerror(errno));
-		macho_map_image_as(&macho_arch_ppc, base, g_libsystem, &libs[i]);
-		binder_link(&libs[i], NULL, 0);
-		lib_ptrs[i] = &libs[i];
-		report_span("libsystem", &libs[i]);
-	}
-	binder_link(&img, lib_ptrs, img.ndeps);
+	load_image_deps(base, &img, lib_ptrs, &nlibs);
+	binder_link(&img, lib_ptrs, nlibs);
 	report_span("exe", &img);
 	r = gmem_map(base + STACK_LO, STACK_HI - STACK_LO, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (r < 0) die("map stack failed (%ld)", r);
@@ -702,9 +796,12 @@ int main(int argc, char **argv)
 {
 	int i = 1;
 	for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
-		if (i + 1 >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+		if (i + 1 >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 		if (strcmp(argv[i], "--libsystem") == 0) {
+			add_dylib_map("/usr/lib/libSystem.B.dylib", argv[i + 1], true);
 			g_libsystem = argv[i + 1];
+		} else if (strcmp(argv[i], "--dylib") == 0) {
+			parse_dylib_arg(argv[i + 1]);
 		} else if (strcmp(argv[i], "--alarm") == 0) {
 			char *end = NULL;
 			unsigned long v = strtoul(argv[i + 1], &end, 10);
@@ -714,7 +811,7 @@ int main(int argc, char **argv)
 			die("unknown option %s", argv[i]);
 		}
 	}
-	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 	g_gargc = argc - i;
 	g_gargv = argv + i;
 	int translated = 0;
