@@ -48,9 +48,11 @@ void emu_space32_setup(struct load_results* lr, unsigned long min_stack_size)
 	emu_guest32_set_guest_maps_directly(emu_guest32_default(), true);
 #endif
 #if DARLING_EMU_GUEST_PPC
-	// a PowerPC process has its own commpage, below which its stack starts
-	if (lr->emulated_ppc)
-		lr->stack_top = emu_ppc_commpage_setup();
+	// a PowerPC process has its own commpage at 0xffff8000; its stack starts lower to keep 0xfffeff00 free for libobjc
+	if (lr->emulated_ppc) {
+		emu_ppc_commpage_setup();
+		lr->stack_top = PPC_MAIN_STACK_TOP;
+	}
 	else
 #endif
 	{
