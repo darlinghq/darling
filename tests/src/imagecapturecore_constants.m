@@ -1,6 +1,9 @@
 // CFLAGS: -framework Foundation -framework ImageCaptureCore
 // Copyright (C) 2026 fr4nck
 //
+// The camera capabilities (ICCameraDeviceCan...) and download options (ICDownloadsDirectoryURL...) are checked the
+// same way (values macOS 26.7.3 reports).
+//
 // The ImageCaptureCore transport types ICTransportTypeUSB, ICTransportTypeBluetooth and ICTransportTypeTCPIP, the
 // scanner statuses ICScannerStatusWarmingUp and ICScannerStatusWarmUpDone, and the status keys
 // ICStatusNotificationKey and ICLocalizedStatusNotificationKey are exported NSString constants. The documentation gives no
@@ -18,6 +21,17 @@ int main(void)
 {
 	@autoreleasepool {
 		struct { const char *name; NSString *value; } constants[] = {
+			{ "ICCameraDeviceCanDeleteOneFile", ICCameraDeviceCanDeleteOneFile },
+			{ "ICCameraDeviceCanDeleteAllFiles", ICCameraDeviceCanDeleteAllFiles },
+			{ "ICCameraDeviceCanTakePicture", ICCameraDeviceCanTakePicture },
+			{ "ICCameraDeviceCanSyncClock", ICCameraDeviceCanSyncClock },
+			{ "ICDownloadsDirectoryURL", ICDownloadsDirectoryURL },
+			{ "ICSaveAsFilename", ICSaveAsFilename },
+			{ "ICSavedFilename", ICSavedFilename },
+			{ "ICSavedAncillaryFiles", ICSavedAncillaryFiles },
+			{ "ICOverwrite", ICOverwrite },
+			{ "ICDeleteAfterSuccessfulDownload", ICDeleteAfterSuccessfulDownload },
+			{ "ICDownloadSidecarFiles", ICDownloadSidecarFiles },
 			{ "ICTransportTypeMassStorage", ICTransportTypeMassStorage },
 			{ "ICTransportTypeUSB", ICTransportTypeUSB },
 			{ "ICTransportTypeBluetooth", ICTransportTypeBluetooth },

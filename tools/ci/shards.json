@@ -33,6 +33,7 @@
   "fw-AVFAudio": 3,
   "fw-AVFoundation": 2,
   "fw-AVKit": 1,
+  "fw-AVRouting": 3,
   "fw-Accelerate": 0,
   "fw-Accounts": 1,
   "fw-AddressBook": 1,

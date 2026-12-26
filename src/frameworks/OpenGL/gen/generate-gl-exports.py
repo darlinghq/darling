@@ -41,7 +41,7 @@ def split_param(text):
     return text
 
 sys.path.insert(0, here)
-from gl_host_args import host_signature
+from gl_host_args import host_call
 
 funcs = {}
 order = []
@@ -103,8 +103,7 @@ for i, n in enumerate(order):
         out.append('extern %s override_%s(%s);\n' % (ret, n, pdecl))
         call = 'override_%s(%s)' % (n, pnames)
     else:
-        htypes, hargs = host_signature([n], plist)
-        call = '((%s (*)(%s)) GL_REAL(%d))(%s)' % (ret, ', '.join(htypes) or 'void', i, ', '.join(hargs))
+        call = host_call(ret, 'GL_REAL(%d)' % i, [n], plist)
     ppc_absent = n not in exported_10_5
     if ppc_absent:
         out.append('#ifndef __ppc__\n')

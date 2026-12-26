@@ -37,16 +37,16 @@ static const CGFloat barHeight = 44;
 
 @synthesize delegate = _delegate;
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle]))
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle]))
 		_stack = [[NSMutableArray alloc] init];
 	return self;
 }
 
 - (instancetype)initWithRootViewController:(UIViewController *)root
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		[self setViewControllers:@[root] animated:NO];
 	return self;
 }
@@ -381,6 +381,14 @@ static const CGFloat barHeight = 44;
 }
 
 - (BOOL)isNavigationBarHidden { return _navigationBarHidden; }
+
+/* An empty controller has none until something asks for its bar, as on macOS 26.7.3. */
+- (UINavigationBar *)_hostingNavigationBar
+{
+	if (_navigationBarHidden)
+		return nil;
+	return [_stack count] != 0 ? [self navigationBar] : _navigationBar;
+}
 - (void)setNavigationBarHidden:(BOOL)hidden
 {
 	_navigationBarHidden = hidden;

@@ -40,10 +40,3 @@ if (DARLING_PPC)
 		STATIC_LIBGCC)
 	darling_ppc_merge(DrawSprocket DrawSprocket)
 endif ()
-
-if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
-	add_darling_executable(drawsprocket_context_test ARCHS i386 SOURCES
-		${CMAKE_SOURCE_DIR}/tests/src/drawsprocket_context.c)
-	target_link_libraries(drawsprocket_context_test DrawSprocket Carbon)
-	target_include_directories(drawsprocket_context_test PRIVATE include)
-endif ()

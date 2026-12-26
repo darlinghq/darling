@@ -123,7 +123,11 @@ static BOOL bundleIsPresent(NSString* path)
 // handler of public.plain-text and of the txt extension stays TextEdit when another application claims them with
 // rank Owner, Default or Alternate. Among the user's applications the rank orders.
 // Tested by tests/launchservices-platform-handlers.py and tests/launchservices-text-handler.m.
-static NSString* const kHandlerOrderSQL = @" order by case when substr(bundle.path, 1, 8) = '/System/'"
+// Darling's own exception comes before all of this: the rank "DarlingFallback" marks a claim one of Darling's
+// applications makes on an extension that macOS declares for no application (DiskImageMounter: dsk, image), so
+// that every other application claiming it stays ahead. Tested by tests/disk-image-types.py.
+static NSString* const kHandlerOrderSQL = @" order by case when AD.rank='DarlingFallback' then 1 else 0 end asc,"
+	@" case when substr(bundle.path, 1, 8) = '/System/'"
 	@" or bundle.bundle_id LIKE 'com.apple.%' or bundle.bundle_id LIKE 'org.darlinghq.%' then 0 else 1 end asc,"
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
 	@" else 5 end asc, bundle.id asc";

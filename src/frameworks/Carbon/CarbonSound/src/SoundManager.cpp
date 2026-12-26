@@ -2110,6 +2110,18 @@ OSErr SndGetInfo(SndChannelPtr chan, OSType selector, void* infoPtr)
 			v[1] = (short) (ch->volumeRight * 256.0f + 0.5f);
 			return noErr;
 		}
+		// The format the channel's sound comes out in: that of the output device (Inside Macintosh: Sound, "Sound Input and
+		// Output Information Selectors"). A channel with the null output has no device to ask.
+		case siSampleRate:
+		case siSampleSize:
+		case siNumberChannels:
+			if (!ch->nullOutput)
+				return GetSoundOutputInfo(nullptr, selector, infoPtr);
+			if (selector == siSampleRate)
+				*(UnsignedFixed*) infoPtr = (UnsignedFixed) (ch->unitRate * 65536.0);
+			else
+				*(short*) infoPtr = selector == siSampleSize ? 16 : 2;
+			return noErr;
 	}
 	return siUnknownInfoType;
 }

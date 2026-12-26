@@ -156,9 +156,11 @@ FW_EXPORT OSStatus DSpShutdown(void)
 
 FW_EXPORT NumVersion DSpGetVersion(void)
 {
+	// 2.0.3, what the framework of Mac OS X 10.14.4 returns (black-box observation). The last classic library was 1.7.x
+	// (Apple's DrawSprocket 1.7.3 release notes); programs that require one of those are satisfied by 2.0.3 too.
 	NumVersion version;
-	version.majorRev = 1;
-	version.minorAndBugRev = 0x70;
+	version.majorRev = 2;
+	version.minorAndBugRev = 0x03;
 	version.stage = 0x80;
 	version.nonRelRev = 0;
 	return version;

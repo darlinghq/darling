@@ -3437,17 +3437,22 @@ typedef EGLBoolean (*cgl_query_modifiers_proc)(EGLDisplay display, EGLint format
 static cgl_query_modifiers_proc p_eglQueryDmaBufModifiersEXT;
 
 // GPU copies between textures. Looked up rather than linked, as the host GL
-// library need not export them. Their arguments after the eighth are laid
-// out for the host (GL_STACK_S and GL_STACK_U, see gl_exports.h).
+// library need not export them. The _direct types are for an arm64 host
+// (GL_HOST_CALL in gl_exports.h).
 typedef void (*cgl_copy_image_proc)(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX,
                                     GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget,
-                                    GL_STACK_S(GLint) dstLevel, GL_STACK_S(GLint) dstX,
-                                    GL_STACK_S(GLint) dstY, GL_STACK_S(GLint) dstZ,
-                                    GL_STACK_S(GLsizei) width, GL_STACK_S(GLsizei) height,
-                                    GL_STACK_S(GLsizei) depth);
-typedef void (*cgl_blit_framebuffer_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
-                                          GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
-                                          GL_STACK_U(GLbitfield) mask, GL_STACK_U(GLenum) filter);
+                                    GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei width,
+                                    GLsizei height, GLsizei depth);
+typedef void (*cgl_blit_framebuffer_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0,
+                                          GLint dstY0, GLint dstX1, GLint dstY1, GLbitfield mask,
+                                          GLenum filter);
+typedef void (*cgl_copy_image_direct_proc)(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX,
+                                           GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget,
+                                           long dstLevel, long dstX, long dstY, long dstZ, long width,
+                                           long height, long depth);
+typedef void (*cgl_blit_framebuffer_direct_proc)(GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1,
+                                                 GLint dstX0, GLint dstY0, GLint dstX1, GLint dstY1,
+                                                 unsigned long mask, unsigned long filter);
 typedef const GLubyte *(*cgl_get_stringi_proc)(GLenum name, GLuint index);
 static cgl_copy_image_proc p_glCopyImageSubData;
 static cgl_blit_framebuffer_proc p_glBlitFramebuffer;
@@ -4451,8 +4456,10 @@ static int gpuCopy(CGLContextObj context, GLuint source, GLenum sourceTarget, GL
         method = p_glBlitFramebuffer ? GPU_COPY_BLIT : GPU_COPY_NONE;
     switch (method) {
     case GPU_COPY_IMAGE:
-        p_glCopyImageSubData(source, sourceTarget, 0, 0, 0, 0, destination, destinationTarget, 0, 0, 0, 0,
-                             width, height, 1);
+        GL_HOST_CALL(((cgl_copy_image_direct_proc) p_glCopyImageSubData)(source, sourceTarget, 0, 0, 0, 0, destination,
+                                                                         destinationTarget, 0, 0, 0, 0, width, height, 1),
+                     p_glCopyImageSubData(source, sourceTarget, 0, 0, 0, 0, destination, destinationTarget, 0, 0, 0, 0,
+                                          width, height, 1));
         return 1;
     case GPU_COPY_BLIT:
         break;
@@ -4477,7 +4484,9 @@ static int gpuCopy(CGLContextObj context, GLuint source, GLenum sourceTarget, GL
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, sourceTarget, source, 0);
     host_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, context->copy_framebuffers[1]);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, destinationTarget, destination, 0);
-    p_glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    GL_HOST_CALL(((cgl_blit_framebuffer_direct_proc) p_glBlitFramebuffer)(0, 0, width, height, 0, 0, width, height,
+                                                                          GL_COLOR_BUFFER_BIT, GL_NEAREST),
+                 p_glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
     // Detached again, so that the framebuffers keep no texture alive.
     glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, sourceTarget, 0, 0);
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, destinationTarget, 0, 0);

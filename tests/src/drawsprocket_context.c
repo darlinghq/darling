@@ -55,6 +55,11 @@ int main(void)
 	CGrafPtr front = NULL;
 	Boolean busy = true;
 
+	// The final release 2.0.3, as on Mac OS X 10.14.4
+	NumVersion version = DSpGetVersion();
+	CHECK(version.majorRev == 2 && version.minorAndBugRev == 0x03 && version.stage == finalStage && version.nonRelRev == 0,
+		"DrawSprocket is version 2.0.3");
+
 	CHECK(DSpContext_FadeGamma(kDSpEveryContext, 100, NULL) == noErr,
 		"fade can apply to every context");
 
@@ -103,6 +108,9 @@ int main(void)
 		Rect all = { 0, 0, 10, 10 };
 
 		CHECK(!CheckUpdate(&update) || (WindowRef)update.message == own, "the context asks for no update");
+		// CheckUpdate() reports the frontmost window that has an update: the program's own, which has not been drawn yet, must be done with
+		BeginUpdate(own);
+		EndUpdate(own);
 		InvalWindowRect(GetWindowFromPort(front), &all);
 		busy = false;
 		CHECK(CheckUpdate(&update) && (WindowRef)update.message == GetWindowFromPort(front), "an invalid part of the context");

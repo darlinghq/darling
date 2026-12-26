@@ -313,4 +313,6 @@ void* ustr_hashCharsN(void);
 void* ustr_hashICharsN(void);
 void* ustr_hashUCharsN(void);
 
+extern NSString * const DDBinderEmailKey;
+
 #endif

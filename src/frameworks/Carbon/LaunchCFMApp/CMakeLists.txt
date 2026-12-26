@@ -89,8 +89,9 @@ darling_ppc_executable(LaunchCFMApp
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# an argument of the wrong structure type is an error here; the options of the other ppc slices let it pass without a word
 	COMPILE_OPTIONS -Werror=incompatible-pointer-types
-	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
-	LINK_OPTIONS -pie
+	# The image lies at 16 MiB, above the low memory that it gives the program as RAM (cfm_posix_reserve_low); -pie lets
+	# mldr load it elsewhere if that address is taken
+	LINK_OPTIONS -pie -image_base 0x01000000
 	START_FILE crt1.10.5
 	LIBRARIES system)
 

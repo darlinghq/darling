@@ -173,8 +173,82 @@ ATSFontRef ATSFontFindFromPostScriptName(CFStringRef iName, ATSOptionFlags iOpti
 	return kATSFontRefUnspecified;
 }
 
-// The reference documents kATSOptionFlagsComposeFontPostScriptName as adding the CMAP name to the name of a composed
-// PostScript font; the fonts of Core Text are not such fonts, so the option changes nothing.
+// ---------------------------------------------------------------- ATSFontFamily
+
+// A family reference of a 32-bit process is the Font Manager's family number (QD), so that both APIs name the same families
+// with the same numbers. The 64-bit Font Manager calls do not exist: there the reference is the position of the family in
+// the sorted list of the families Core Text has, plus one. A reference that names no family is -1 (kInvalidFontFamily).
+// The results for a missing name pointer (noErr) and for the references 0 and an unknown number (paramErr) are those of
+// macOS 26.7.3 (black-box observation; not documented).
+#define kNoFamily ((ATSFontFamilyRef) -1)
+
+#ifdef __LP64__
+static CFComparisonResult compareFamilies(const void *a, const void *b, void *context) {
+	return CFStringCompare((CFStringRef) a, (CFStringRef) b, 0);
+}
+
+static CFArrayRef copyFamilyNames(void) {
+	CFArrayRef names = CTFontManagerCopyAvailableFontFamilyNames();
+	if (!names)
+		return NULL;
+	CFMutableArrayRef sorted = CFArrayCreateMutableCopy(kCFAllocatorDefault, 0, names);
+	CFRelease(names);
+	CFArraySortValues(sorted, CFRangeMake(0, CFArrayGetCount(sorted)), compareFamilies, NULL);
+	return sorted;
+}
+
+static ATSFontFamilyRef familyFromName(CFStringRef name) {
+	ATSFontFamilyRef result = kNoFamily;
+	CFArrayRef families = copyFamilyNames();
+	for (CFIndex i = 0; families && i < CFArrayGetCount(families) && result == kNoFamily; i++)
+		if (CFStringCompare(CFArrayGetValueAtIndex(families, i), name, kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+			result = (ATSFontFamilyRef) (i + 1);
+	if (families)
+		CFRelease(families);
+	return result;
+}
+
+static CFStringRef copyFamilyName(ATSFontFamilyRef family) {
+	CFStringRef result = NULL;
+	CFArrayRef families = copyFamilyNames();
+	if (families && family > 0 && family <= (ATSFontFamilyRef) CFArrayGetCount(families))
+		result = CFRetain(CFArrayGetValueAtIndex(families, family - 1));
+	if (families)
+		CFRelease(families);
+	return result;
+}
+#else
+static ATSFontFamilyRef familyFromName(CFStringRef name) {
+	Str255 pname;
+	if (!CFStringGetPascalString(name, pname, sizeof(pname), kCFStringEncodingMacRoman))
+		return kNoFamily;
+	return (ATSFontFamilyRef) (SInt32) FMGetFontFamilyFromName(pname);
+}
+
+static CFStringRef copyFamilyName(ATSFontFamilyRef family) {
+	Str255 name;
+	if (family == 0 || (ATSFontFamilyRef) (SInt32) (SInt16) family != family
+			|| FMGetFontFamilyName((FMFontFamily) family, name) != noErr)
+		return NULL;
+	return CFStringCreateWithPascalString(kCFAllocatorDefault, name, kCFStringEncodingMacRoman);
+}
+#endif
+
+ATSFontFamilyRef ATSFontFamilyFindFromName(CFStringRef iName, ATSOptionFlags iOptions) {
+	return iName ? familyFromName(iName) : kNoFamily;
+}
+
+OSStatus ATSFontFamilyGetName(ATSFontFamilyRef iFamily, ATSOptionFlags iOptions, CFStringRef *oName) {
+	CFStringRef name = copyFamilyName(iFamily);
+	if (!name)
+		return paramErr;
+	if (oName)
+		*oName = name;
+	else
+		CFRelease(name);
+	return noErr;
+}
+
 OSStatus ATSFontGetPostScriptName(ATSFontRef iFont, ATSOptionFlags iOptions, CFStringRef *oName) {
 	if (!oName)
 		return paramErr;

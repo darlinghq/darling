@@ -241,6 +241,10 @@
 #import <AVKit/AVVolumeButton.h>
 #import <AVKit/AVVolumeButtonContentView.h>
 #import <AVKit/AVVolumeImageValueTransformer.h>
+#import <AVKit/AVAssetIdentifier.h>
+#import <AVKit/AVTimecode.h>
+#import <AVKit/AVVolumeControlView.h>
+#import <AVKit/AVVolumeControlSlider.h>
 
 void* AVAddAudibleMediaSelectionOptionsToMenu(void);
 void* AVAddLegibleMediaSelectionOptionsToMenu(void);

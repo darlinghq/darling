@@ -222,6 +222,8 @@
 #import <CloudKit/CKFetchRecordZoneChangesConfiguration.h>
 #import <CloudKit/CKFetchRecordZoneChangesOperationInfo.h>
 #import <CloudKit/CKModifyRecordsOperation.h>
+#import <CloudKit/CKSerializeRecordModificationsOperation.h>
+#import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKModifyRecordsOperationInfo.h>
 #import <CloudKit/CKAssetDownloadPreauthorization.h>
 #import <CloudKit/CKSignatureGenerator.h>
@@ -304,8 +306,8 @@
 #import <CloudKit/CKDiscoverUserIdentitiesOperationInfo.h>
 
 void* CKAbsoluteHostTime(void);
-void* CKAcceptablePredicateValueClasses(void);
-void* CKAcceptableValueClasses(void);
+NSSet<Class> *CKAcceptablePredicateValueClasses(void);
+NSSet<Class> *CKAcceptableValueClasses(void);
 void* CKAllClientEntitlementKeys(void);
 void* CKAppIdentifierFromTeamAppTuple(void);
 void* CKAutoBugCaptureReasonToString(void);
@@ -313,15 +315,15 @@ void* CKBoolFromCKTernary(void);
 void* CKBuildVersion(void);
 void* CKCFArrayForEach(void);
 void* CKCFDictionaryForEach(void);
-void* CKCanRetryForError(void);
+BOOL CKCanRetryForError(NSError *error);
 void* CKContainerEnvironmentFromString(void);
 void* CKContainerEnvironmentString(void);
 void* CKContainerIdentifierIsAppleInternal(void);
 void* CKCreateDirectoryAtPath(void);
 void* CKCreateDirectoryAtPathWithAttributes(void);
-void* CKCreateGUID(void);
+NSString *CKCreateGUID(void);
 void* CKCurrentProcessIsDaemon(void);
-void* CKCurrentQueueIsMainQueue(void);
+BOOL CKCurrentQueueIsMainQueue(void);
 void* CKCurrentQueueQualityOfService(void);
 void* CKCurrentThreadQualityOfService(void);
 void* CKDPDateReadFrom(void);
@@ -340,7 +342,7 @@ void* CKErrorChainFromError(void);
 void* CKErrorChainStringFromError(void);
 void* CKErrorCodeForInternalErrorCode(void);
 void* CKErrorCodeForNSURLErrorCode(void);
-void* CKErrorIsCode(void);
+BOOL CKErrorIsCode(NSError *error, CKErrorCode code);
 void* CKFetchAPSEnvironmentFromServerOrEntitlements(void);
 void* CKGetCurrentActivities(void);
 void* CKGetGlobalQueue(void);
@@ -361,6 +363,7 @@ void* CKMainBundleIsAppleExecutable(void);
 void* CKNSIndexSet_enumerateInverseRangesInRange_options_usingBlock(void);
 void* CKNSIndexSet_indexSetWithInverseIndexSet(void);
 void* CKNSQualityOfServiceFromQoSClass(void);
+BOOL CKObjectsAreBothNilOrEqual(id first, id second);
 void* CKOperationGroupTransferSizeForBytes(void);
 void* CKOperationLoggableProgressArguments(void);
 void* CKOperationProgressCallbackClasses(void);
@@ -370,9 +373,9 @@ void* CKProductName(void);
 void* CKProductType(void);
 void* CKProductVersion(void);
 void* CKQoSClassFromNSQualityOfService(void);
-void* CKQoSIsBackground(void);
+BOOL CKQoSIsBackground(qos_class_t qosClass);
 void* CKQualityOfServiceOrdering(void);
-void* CKRetryAfterSecondsForError(void);
+NSTimeInterval CKRetryAfterSecondsForError(NSError *error);
 void* CKSDKVersion(void);
 void* CKSQLiteJournalSuffixes(void);
 void* CKServerEnvironmentFromString(void);
@@ -420,7 +423,7 @@ void* CKValidateIndexedArrayKeys(void);
 void* CKValidateKeyName(void);
 void* CKValidateRecordArrayValue(void);
 void* CKValueIsAcceptableClass(void);
-void* CKValueIsAcceptablePredicateClass(void);
+BOOL CKValueIsAcceptablePredicateClass(id value);
 void* CKWarnForIncorrectServiceIdentity(void);
 void* CKWarnForInvalidApplicationIdentifier(void);
 void* CKWeakLinkClass(void);

@@ -2286,7 +2286,8 @@ static bool isUnderDisplayCover(WindowRef window)
 //  - A classic program keeps its windows together: all of them belong to the first one that was shown, which is the anchor
 //    (the classic Window Manager gives a program one window layer, whose windows come to the front together), or to a later one
 //    that the first one can be attached to and that cannot be attached to it (see attachToOwner).
-//  - A floating or utility window belongs to the frontmost document window.
+//  - A floating or utility window belongs to the frontmost document window, in a classic program too: it is in front of the
+//    document windows, so none of them can belong to it.
 static WindowRef ownerOfWindow(WindowRef window)
 {
 	if (window->screen || window == g_displayCover)
@@ -2298,7 +2299,7 @@ static WindowRef ownerOfWindow(WindowRef window)
 	// what is in front of the window that covers the displays stays in front of it
 	if (displayIsCovered())
 		return g_displayCover;
-	if (window->classic)
+	if (window->classic && !isFloating(window))
 		return g_classicAnchor != NULL && g_classicAnchor != window && g_classicAnchor->visible ? g_classicAnchor : NULL;
 	if (!isFloating(window))
 		return NULL;
@@ -2320,7 +2321,7 @@ static WindowRef ownerOfWindow(WindowRef window)
 // attached to it.
 static bool takesPlaceOfAnchor(WindowRef window)
 {
-	return window->classic && g_classicAnchor && g_classicAnchor->visible && window != g_classicAnchor && window != g_displayCover &&
+	return window->classic && !isFloating(window) && g_classicAnchor && g_classicAnchor->visible && window != g_classicAnchor && window != g_displayCover &&
 		!displayIsCovered() && !g_classicAnchor->covered && !_CGSWindowCanAttach(connection(), window->cgsWindow, g_classicAnchor->cgsWindow) &&
 		_CGSWindowCanAttach(connection(), g_classicAnchor->cgsWindow, window->cgsWindow);
 }
@@ -2331,7 +2332,7 @@ static WindowRef attachToOwner(WindowRef window)
 {
 	WindowRef before = NULL;
 
-	if (window->classic && (g_classicAnchor == NULL || !g_classicAnchor->visible))
+	if (window->classic && !isFloating(window) && (g_classicAnchor == NULL || !g_classicAnchor->visible))
 		g_classicAnchor = window;
 	else if (takesPlaceOfAnchor(window))
 	{

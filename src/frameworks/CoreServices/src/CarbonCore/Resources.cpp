@@ -594,13 +594,11 @@ void LMSetResErr(SInt16 value)
 	g_lastError = value;
 }
 
-// Gives a file that has no resource fork the fork of a resource file without resources: a header of 256 bytes and a map of no types
-static OSErr writeEmptyResourceFork(const char* path)
-{
-	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
-		return noErr;
+// The content of a resource file without resources: a header of 256 bytes and a map of no types
+static const size_t kEmptyResourceForkSize = 286;
 
-	uint8_t fork[286];
+static void makeEmptyResourceFork(uint8_t (&fork)[kEmptyResourceForkSize])
+{
 	memset(fork, 0, sizeof(fork));
 	// header: offset of the data (256), offset of the map (256), length of the data (0), length of the map (30)
 	fork[2] = 1;
@@ -613,28 +611,76 @@ static OSErr writeEmptyResourceFork(const char* path)
 	fork[281] = 28;
 	fork[283] = 30;
 	fork[284] = fork[285] = 0xFF;
+}
+
+// Gives a file that has no resource fork the fork of a resource file without resources
+static OSErr writeEmptyResourceFork(const char* path)
+{
+	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
+		return noErr;
+
+	uint8_t fork[kEmptyResourceForkSize];
+	makeEmptyResourceFork(fork);
 	if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
 		return ioErr;
 	return noErr;
 }
 
-// Creates an empty file named `name` in `parentDir` (its resource fork holds an empty resource map);
-// the result is reported through ResError().
-void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
-	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
+// Which fork a fork name stands for: no name is the data fork
+static OSErr forkFromName(UniCharCount forkNameLength, const UniChar* forkName, bool& resourceFork)
+{
+	resourceFork = false;
+	if (forkNameLength == 0)
+		return noErr;
+	if (!forkName)
+		return paramErr;
+
+	HFSUniStr255 rsrcForkName;
+	FSGetResourceForkName(&rsrcForkName);
+	if (rsrcForkName.length != forkNameLength || memcmp(forkName, rsrcForkName.unicode, 2 * forkNameLength) != 0)
+		return errFSBadForkName;
+	resourceFork = true;
+	return noErr;
+}
+
+// Writes the empty resource map into the named fork of an existing file, which must not have data in it
+static OSErr createResourceMapInFork(const char* path, bool resourceFork)
+{
+	struct stat st;
+	if (::stat(path, &st) != 0)
+		return errno == ENOENT ? fnfErr : ioErr;
+	// macOS reports a directory, which has no forks to write, as a bad fork name
+	if (S_ISDIR(st.st_mode))
+		return errFSBadForkName;
+
+	uint8_t fork[kEmptyResourceForkSize];
+	makeEmptyResourceFork(fork);
+	if (resourceFork)
+	{
+		if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) > 0)
+			return errFSForkExists;
+		if (setxattr(path, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0) != 0)
+			return errno == EACCES || errno == EPERM ? afpAccessDenied : ioErr;
+		return noErr;
+	}
+
+	if (st.st_size > 0)
+		return errFSForkExists;
+	int fd = ::open(path, O_WRONLY);
+	if (fd < 0)
+		return errno == EACCES || errno == EPERM ? afpAccessDenied : ioErr;
+	bool written = ::write(fd, fork, sizeof(fork)) == (ssize_t) sizeof(fork);
+	::close(fd);
+	return written ? noErr : ioErr;
+}
+
+// Creates the empty file `name` in `parentDir` and gives its path
+static OSErr createNamedFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, std::string& path)
 {
 	uint8_t parentPath[PATH_MAX];
-
-	if (!parentDir || !name || nameLength == 0 || nameLength > 255)
-	{
-		g_lastError = paramErr;
-		return;
-	}
 	if (FSRefMakePath(parentDir, parentPath, sizeof(parentPath)) != noErr)
-	{
-		g_lastError = dirNFErr;
-		return;
-	}
+		return dirNFErr;
 
 	CFStringRef nameString = CFStringCreateWithCharacters(nullptr, name, nameLength);
 	char nameUTF8[PATH_MAX];
@@ -643,8 +689,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 		CFRelease(nameString);
 	if (!converted)
 	{
-		g_lastError = bdNamErr;
-		return;
+		return bdNamErr;
 	}
 
 	// The name is a single path component: a '/' in a File Manager name is stored as ':'.
@@ -659,16 +704,14 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 	// Test: tests/src/file_manager_create_res_file.c
 	if (strcmp(nameUTF8, ".") == 0)
 	{
-		g_lastError = errFSBadForkName;
-		return;
+		return errFSBadForkName;
 	}
 	if (strcmp(nameUTF8, "..") == 0)
 	{
-		g_lastError = bdNamErr;
-		return;
+		return bdNamErr;
 	}
 
-	std::string path = std::string((const char*) parentPath) + "/" + nameUTF8;
+	path = std::string((const char*) parentPath) + "/" + nameUTF8;
 	mode_t mode = 0644;
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 		mode = catalogInfo->permissions.mode & 07777;
@@ -678,22 +721,25 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 	{
 		switch (errno)
 		{
-			case EEXIST: g_lastError = dupFNErr; break;
+			case EEXIST: return dupFNErr;
 			case ENOENT:
-			case ENOTDIR: g_lastError = dirNFErr; break;
+			case ENOTDIR: return dirNFErr;
 			case EACCES:
-			case EPERM: g_lastError = afpAccessDenied; break; // as fsSpecError() (FileManager.cpp)
-			case ENAMETOOLONG: g_lastError = bdNamErr; break;
-			default: g_lastError = ioErr; break;
+			case EPERM: return afpAccessDenied; // as fsSpecError() (FileManager.cpp)
+			case ENAMETOOLONG: return bdNamErr;
+			default: return ioErr;
 		}
-		return;
 	}
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 		::fchmod(fd, mode); // not reduced by the umask, like FSSetCatalogInfo
 	::close(fd);
+	return noErr;
+}
 
+// The FSRef and the FSSpec of the new file, where the caller asked for them
+static OSErr describeNewFile(const std::string& path, OSErr err, FSRef* newRef, FSSpecPtr newSpec)
+{
 	FSRef made;
-	OSErr err = writeEmptyResourceFork(path.c_str());
 	if (err == noErr && (newRef || newSpec))
 		err = (OSErr) FSPathMakeRef((const uint8_t*) path.c_str(), &made, nullptr);
 	if (err == noErr && newRef)
@@ -704,7 +750,75 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 		if (err == noErr)
 			err = FSGetCatalogInfo(&made, kFSCatInfoNone, nullptr, nullptr, newSpec, nullptr);
 	}
+	return err;
+}
+
+// Creates an empty file named `name` in `parentDir` (its resource fork holds an empty resource map);
+// the result is reported through ResError().
+void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec)
+{
+	if (!parentDir || !name || nameLength == 0 || nameLength > 255)
+	{
+		g_lastError = paramErr;
+		return;
+	}
+
+	std::string path;
+	OSErr err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
+	if (err != noErr)
+	{
+		g_lastError = err;
+		return;
+	}
+	err = writeEmptyResourceFork(path.c_str());
+	g_lastError = describeNewFile(path, err, newRef, newSpec);
+}
+
+// Like FSCreateResFile, with the resource map in the named fork (no name: the data fork) and the result as the
+// return value. ResError() gives it too.
+OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, const UniChar* name,
+	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo,
+	UniCharCount forkNameLength, const UniChar* forkName, FSRef* newRef, FSSpecPtr newSpec)
+{
+	bool resourceFork;
+	std::string path;
+	OSErr err;
+
+	if (nameLength == 0)
+		err = errFSMissingName;
+	else if (!parentDir || !name || nameLength > 255)
+		err = paramErr;
+	else
+		err = forkFromName(forkNameLength, forkName, resourceFork);
+	if (err == noErr)
+		err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
+	if (err == noErr)
+	{
+		err = createResourceMapInFork(path.c_str(), resourceFork);
+		err = describeNewFile(path, err, newRef, newSpec);
+	}
 	g_lastError = err;
+	return err;
+}
+
+// Gives an existing file an empty resource map in the named fork
+OSErr FSCreateResourceFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, UInt32 flags)
+{
+	uint8_t path[PATH_MAX];
+	bool resourceFork;
+	OSErr err;
+
+	if (!ref || flags != 0)
+		err = paramErr;
+	else
+		err = forkFromName(forkNameLength, forkName, resourceFork);
+	if (err == noErr && FSRefMakePath(ref, path, sizeof(path)) != noErr)
+		err = fnfErr;
+	if (err == noErr)
+		err = createResourceMapInFork((const char*) path, resourceFork);
+	g_lastError = err;
+	return err;
 }
 
 ResFileRefNum HomeResFile(Handle resource)

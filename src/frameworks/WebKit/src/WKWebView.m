@@ -23,7 +23,6 @@
 #import "WKWebViewBackend.h"
 #import "WKStubForwarding.h"
 
-// The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
 // QUIRK: the schemes WebKit handles itself. The documentation names no list; this is what
 // +[WKWebView handlesURLScheme:] answers YES for on macOS 10.14.4 and 26.7.3 (black box,
 // tier 2). Scheme names compare without case, although macOS says NO to "FTP" and "WS".
@@ -35,6 +34,7 @@ static BOOL handlesURLScheme(NSString *urlScheme) {
         @"safari-extension", nil] containsObject:lower];
 }
 
+// The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
 #if __LP64__
 
 static Class <WKWebViewBackend> gBackendClass;

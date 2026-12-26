@@ -21,6 +21,8 @@
 #import <CoreImage/CIImage.h>
 #import <ImageIO/ImageIO.h>
 #import <darling-stub-forwarding.h>
+#import "CIImageNode.h"
+#include <math.h>
 
 NSString * const kCIContextOutputColorSpace = @"output_color_space";
 NSString * const kCIContextUseSoftwareRenderer = @"software_renderer";
@@ -102,7 +104,93 @@ static NSDictionary *encoderProperties(NSDictionary *options)
     return quality ? [NSDictionary dictionaryWithObject: quality forKey: (id) kCGImageDestinationLossyCompressionQuality] : nil;
 }
 
+/* The pixels of an area of the image in a new CGImage, transparent outside its extent. The area is the given
+   rectangle with its origin and size rounded down, as macOS rounds it; NULL if it does not meet the extent. */
+static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
+{
+    if (CGRectIsNull(rect) || CGRectIsInfinite(rect)) {
+        return NULL;
+    }
+    CGRect area = CGRectMake(floor(rect.origin.x), floor(rect.origin.y), floor(rect.size.width), floor(rect.size.height));
+    CGRect extent = [image extent];
+    CGRect shown = CGRectIntersection(area, extent);
+    if (CGRectIsEmpty(area) || CGRectIsNull(shown) || CGRectIsEmpty(shown)) {
+        return NULL;
+    }
+    // Part of a CGImage is cut from it, which keeps its format and colour space.
+    if (![image _isComputed] && CGRectContainsRect(extent, area)) {
+        // A CGImage has its origin at the top left, a CIImage at the bottom left.
+        CGRect top = CGRectMake(area.origin.x - extent.origin.x, CGRectGetMaxY(extent) - CGRectGetMaxY(area),
+                                area.size.width, area.size.height);
+        return CGImageCreateWithImageInRect([image CGImage], top);
+    }
+    return CIImageNodeCreateCGImage([image _node], area);
+}
+
 @implementation CIContext
+
++ (CIContext *) contextWithCGContext: (CGContextRef) cgContext options: (NSDictionary *) options {
+    CIContext *context = [[[self alloc] initWithOptions: options] autorelease];
+    context->_cgContext = CGContextRetain(cgContext);
+    return context;
+}
+
+- (void) dealloc {
+    CGContextRelease(_cgContext);
+    [super dealloc];
+}
+
+- (void) drawImage: (CIImage *) image atPoint: (CGPoint) point fromRect: (CGRect) fromRect {
+    [self drawImage: image inRect: CGRectMake(point.x, point.y, fromRect.size.width, fromRect.size.height)
+           fromRect: fromRect];
+}
+
+// fromRect of the image goes to inRect of the context; what lies outside the extent stays transparent. An
+// infinite fromRect draws nothing, as on macOS 10.14.4 and 27.
+- (void) drawImage: (CIImage *) image inRect: (CGRect) inRect fromRect: (CGRect) fromRect {
+    if (_cgContext == NULL || CGRectIsInfinite(fromRect) || CGRectIsEmpty(fromRect)) {
+        return;
+    }
+    CGRect part = CGRectIntersection(fromRect, [image extent]);
+    if (CGRectIsNull(part) || CGRectIsEmpty(part)) {
+        return;
+    }
+    part = CGRectIntegral(part);
+    CGImageRef drawn = createImageOfRect(image, part);
+    if (drawn == NULL) {
+        return;
+    }
+    CGFloat sx = inRect.size.width / fromRect.size.width, sy = inRect.size.height / fromRect.size.height;
+    CGContextSaveGState(_cgContext);
+    CGContextClipToRect(_cgContext, inRect);
+    CGContextDrawImage(_cgContext, CGRectMake(inRect.origin.x + (part.origin.x - fromRect.origin.x) * sx,
+        inRect.origin.y + (part.origin.y - fromRect.origin.y) * sy, part.size.width * sx, part.size.height * sy), drawn);
+    CGContextRestoreGState(_cgContext);
+    CGImageRelease(drawn);
+}
+
+// Writes nothing if the bounds do not meet the extent, else all of the bounds, transparent outside it. A nil
+// colour space leaves the values linear.
+- (void) render: (CIImage *) image
+       toBitmap: (void *) data
+       rowBytes: (ptrdiff_t) rowBytes
+         bounds: (CGRect) bounds
+         format: (CIFormat) format
+     colorSpace: (CGColorSpaceRef) colorSpace {
+    if (data == NULL || CGRectIsInfinite(bounds) || CGRectIsEmpty(bounds) ||
+        !CGRectIntersectsRect(bounds, [image extent]) || CGRectIsEmpty(CGRectIntersection(bounds, [image extent]))) {
+        return;
+    }
+    BOOL linear = colorSpace == NULL;
+    if (colorSpace != NULL) {
+        CFStringRef name = CGColorSpaceCopyName(colorSpace);
+        if (name != NULL) {
+            linear = CFStringFind(name, CFSTR("Linear"), 0).location != kCFNotFound;
+            CFRelease(name);
+        }
+    }
+    CIImageNodeRender([image _node], CGRectIntegral(bounds), data, rowBytes, format, linear);
+}
 
 + (CIContext *) context {
     return [self contextWithOptions: nil];
@@ -117,24 +205,21 @@ static NSDictionary *encoderProperties(NSDictionary *options)
 }
 
 - (CGImageRef) createCGImage: (CIImage *) image fromRect: (CGRect) rect {
-    CGImageRef source = [image CGImage];
-    if (source == NULL) {
-        return NULL;
-    }
-    CGRect extent = [image extent];
-    CGRect area = CGRectIntersection(CGRectIntegral(rect), extent);
-    if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
-        return NULL;
-    }
-    // A CGImage has its origin at the top left, a CIImage at the bottom left.
-    CGRect top = CGRectMake(area.origin.x - extent.origin.x, CGRectGetMaxY(extent) - CGRectGetMaxY(area),
-                            area.size.width, area.size.height);
-    return CGImageCreateWithImageInRect(source, top);
+    return createImageOfRect(image, rect);
 }
 
 // The extent's origin goes to the buffer's origin; a 32BGRA buffer is the only format supported.
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
 #if !defined(__ppc__)
+    // An infinite image fills the buffer.
+    if (buffer != NULL && CGRectIsInfinite([image extent]) &&
+        CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA) {
+        CVPixelBufferLockBaseAddress(buffer, 0);
+        CIImageNodeRender([image _node], CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)),
+            CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetBytesPerRow(buffer), kCIFormatBGRA8, NO);
+        CVPixelBufferUnlockBaseAddress(buffer, 0);
+        return;
+    }
     CGImageRef source = [image CGImage];
     if (source == NULL || buffer == NULL || CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
         return;
