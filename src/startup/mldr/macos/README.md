@@ -81,6 +81,25 @@ the glue differs, because the Linux glue assumes Linux memory and signal behavio
 | fex: `fex_host.cpp` vs `darling_fexcore_adapter.cpp` | **Different**. The few matching lines (guest segment set-up, the guarded call-return stack) are about ten lines each and differ in page size, error handling and 32-bit mode; the rest does not match: guest base is a 64 GiB window aligned to 4 GiB instead of the low 4 GiB, host features come from `hw.optional.arm.FEAT_*` sysctls (`FEX::FetchHostFeatures` reads ID registers that raise SIGILL on macOS), guest system calls are the Darwin x86_64 ones from a flat image, and the signal delegator is FEXCore's empty one (Darling's `darling_fexcore_signals.cpp` and `_sigframe.cpp` are written against Linux `ucontext_t`). Sharing those would mean changing the Linux adapter for no gain, so it is not done. |
 | mapper, binder, gmem | **Different** from `src/startup/mldr/loader.c`: freestanding, raw syscalls, no host libc, 4 KiB guest pages over 16 KiB host pages. The Linux loader runs on glibc and relies on 4 KiB host pages. |
 
+## Host seams and ARCH_LINT (owner rule 4: no new arm64-host assumptions)
+
+The host's own facts live in `host/`, one header per seam, each selecting on `__aarch64__` or `__x86_64__` (anything else is an `#error`):
+
+| Header | Owns | Caller today |
+|---|---|---|
+| `ha_trap.h` | which raw-syscall shim the host uses (`sys_host.h` forwards here); the trap instruction lives in the shim | every includer of `sys_host.h` |
+| `ha_page.h` | host page size | `gmem.h`, `dyld-port/launch.c`, `ppc_host.c` |
+| `ha_jit.h` | instruction-cache maintenance for written code | `gmem.c` |
+| `ha_abi.h` | the jump into a guest entry point | `dyld-port/launch.c` |
+| `ha_cpu.h` | CPU name (`HA_CPU_NAME`) | `ppc_host.c` |
+| `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine matrix stays prose (plan 9.2) | `macho_map.c` (host row) |
+
+`ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
+
+Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails loudly on anything else). Host tools (launcher, mapper objects, machsrv, host probes) build with `-arch "$HOST_ARCH"`; guest builds keep `-arch arm64`. A script that needs an arm64 host says why: `require_host_arch arm64 "FEX is arm64-host only"`.
+
+`tests/mldr/macos/arch_lint.sh` fails on arm64-host idioms (`tpidrro_el0`, `cntvct_el0`, `cntfrq_el0`, `svc #0x80`, `dc cvau`, `ic ivau`, 16 KiB page constants, `__darwin_arm_`, `hw.optional.arm`, `__aarch64__`, `uname -m`, `-arch arm64`, `-target arm64`, `/opt/homebrew`) outside `host/`, the guest trees (`libsystem/`, `libcxx*/`, `libdispatch/`, `dyld-port/{rt,shim,shim-sdk,patches}/`) and lines marked `arch-lint: guest`. Hits already in `arch_lint.baseline` (file plus whitespace-normalised line, counted per occurrence) pass; a new one fails. The baseline only shrinks: fix a hit by taking the value from a seam, then run `arch_lint.sh --update`. `arch_lint.sh --self-test` proves a planted hit fails and a fixed one passes.
+
 ## Known limitations
 
 - Experimental and a proof of concept: no dyld, no libSystem beyond seven functions, no Darling userland,
