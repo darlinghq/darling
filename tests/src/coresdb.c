@@ -1,3 +1,4 @@
+// CFLAGS: -framework CoreFoundation
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -188,22 +189,32 @@ static int check_macho_header(const void *base)
 	return failures;
 }
 
+static int dup2_eintr(int oldfd, int newfd)
+{
+	int rc;
+	do { rc = dup2(oldfd, newfd); } while (rc < 0 && errno == EINTR);
+	return rc;
+}
+
 static int check_stderr_and_errno(void *(*fn)(void), const char *name)
 {
 	int failures = 0, fds[2];
 	int saved_fd = dup(STDERR_FILENO);
 	if (saved_fd < 0) { fprintf(stderr, "FAIL: dup(stderr): %s\n", strerror(errno)); return 1; }
 	if (pipe(fds) != 0) { fprintf(stderr, "FAIL: pipe: %s\n", strerror(errno)); close(saved_fd); return 1; }
-	if (dup2(fds[1], STDERR_FILENO) < 0) {
+	if (dup2_eintr(fds[1], STDERR_FILENO) < 0) {
 		int err = errno; close(fds[0]); close(fds[1]); close(saved_fd);
 		fprintf(stderr, "FAIL: dup2(pipe, stderr): %s\n", strerror(err));
 		return 1;
 	}
 	close(fds[1]);
 	void *ret = fn();
-	int restore_rc = dup2(saved_fd, STDERR_FILENO);
+	int restore_rc = dup2_eintr(saved_fd, STDERR_FILENO);
 	clearerr(stderr);
-	if (restore_rc < 0) { fprintf(stderr, "FAIL: restore stderr failed\n"); failures++; }
+	if (restore_rc < 0) {
+		close(STDERR_FILENO);
+		failures++;
+	}
 	char buf[512];
 	size_t total = 0;
 	while (total < sizeof(buf) - 1) {
@@ -215,20 +226,21 @@ static int check_stderr_and_errno(void *(*fn)(void), const char *name)
 	}
 	close(fds[0]);
 	buf[total] = '\0';
+	if (restore_rc < 0) fprintf(stderr, "FAIL: restore stderr failed\n");
 	if (ret != NULL) { fprintf(stderr, "FAIL: %s() != NULL\n", name); failures++; }
 	if (strstr(buf, name) == NULL) { fprintf(stderr, "FAIL: stderr capture missing %s (got %zu bytes)\n", name, total); failures++; }
 
 	int sentinels[2] = { EILSEQ, 0 };
 	for (size_t i = 0; i < 2; i++) {
 		if (close(STDERR_FILENO) != 0) {
-			int err = errno; (void)dup2(saved_fd, STDERR_FILENO); clearerr(stderr);
+			int err = errno; (void)dup2_eintr(saved_fd, STDERR_FILENO); clearerr(stderr);
 			fprintf(stderr, "FAIL: close(stderr): %s\n", strerror(err));
 			failures++; continue;
 		}
 		errno = sentinels[i];
 		ret = fn();
 		int got_errno = errno;
-		if (dup2(saved_fd, STDERR_FILENO) < 0) failures++;
+		if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) failures++;
 		clearerr(stderr);
 		if (ret != NULL) { fprintf(stderr, "FAIL: closed-stderr %s() != NULL\n", name); failures++; }
 		if (got_errno != sentinels[i]) { fprintf(stderr, "FAIL: errno clobbered (%d -> %d)\n", sentinels[i], got_errno); failures++; }
@@ -316,7 +328,7 @@ int main(int argc, char **argv)
 		memcpy(&fn, &stub_syms[i], sizeof(fn));
 		if (fn() != NULL) bad_stub[i] = 1;
 	}
-	if (saved_err >= 0) { (void)dup2(saved_err, STDERR_FILENO); close(saved_err); clearerr(stderr); }
+	if (saved_err >= 0) { if (dup2_eintr(saved_err, STDERR_FILENO) < 0) failures++; close(saved_err); clearerr(stderr); }
 	for (size_t i = 0; i < sizeof(kStubFuncs) / sizeof(kStubFuncs[0]); i++)
 		if (bad_stub[i]) { fprintf(stderr, "FAIL: %s() != NULL\n", kStubFuncs[i]); failures++; }
 
