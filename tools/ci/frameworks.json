@@ -334,7 +334,6 @@
   "pfw-PubSub": {"dirs": ["src/private-frameworks/PubSub"], "deps": []},
   "pfw-QueryParser": {"dirs": ["src/private-frameworks/QueryParser"], "deps": []},
   "pfw-RTTUtilities": {"dirs": ["src/private-frameworks/RTTUtilities"], "deps": []},
-  "pfw-Recap": {"dirs": ["src/private-frameworks/Recap"], "deps": []},
   "pfw-RecapPerformanceTesting": {"dirs": ["src/private-frameworks/RecapPerformanceTesting"], "deps": []},
   "pfw-RegulatoryDomain": {"dirs": ["src/private-frameworks/RegulatoryDomain"], "deps": []},
   "pfw-RemoteServiceDiscovery": {"dirs": ["src/private-frameworks/RemoteServiceDiscovery"], "deps": []},

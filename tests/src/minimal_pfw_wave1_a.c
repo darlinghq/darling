@@ -8,7 +8,6 @@ static const char *const kImages[] = {
 	"/System/Library/PrivateFrameworks/PosterFuturesKit.framework/Versions/A/PosterFuturesKit",
 	"/System/Library/PrivateFrameworks/SessionFoundation.framework/Versions/A/SessionFoundation",
 	"/System/Library/PrivateFrameworks/IMTransferServices.framework/Versions/A/IMTransferServices",
-	"/System/Library/PrivateFrameworks/Recap.framework/Versions/A/Recap",
 	"/System/Library/PrivateFrameworks/AvatarKit.framework/Versions/A/AvatarKit",
 	"/System/Library/PrivateFrameworks/AvatarPersistence.framework/Versions/A/AvatarPersistence",
 	"/System/Library/PrivateFrameworks/CallsUtilities.framework/Versions/A/CallsUtilities",
