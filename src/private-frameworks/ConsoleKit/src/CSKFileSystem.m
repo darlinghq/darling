@@ -7,6 +7,7 @@
 + (BOOL)isFileAtPathValidASLFile:(NSString *)path;
 + (BOOL)isFileAtPathValidLogArchive:(NSString *)path;
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path;
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler;
 @end
 
 @implementation CSKFileSystem
@@ -54,6 +55,43 @@
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path
 {
 	return NO;
+}
+
+// Clean-room implementation matching the selector signature measured by ProbeConsoleKitSel
+// (b52-safari-trace): instance method with encoding v40@0:8@16@24@?32. The probe crashed
+// before callback delivery, so target handling, completion element type (NSURL), symlink
+// behavior, and callback queue remain to be confirmed by a Console guest run (keep PR in draft).
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler
+{
+	(void)target;
+	if (completionHandler == nil)
+		return;
+	NSURL *root = [url copy];
+	void (^handler)(NSArray<NSURL *> *) = [completionHandler copy];
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+		NSMutableArray<NSURL *> *files = [NSMutableArray array];
+		if (root != nil && root.isFileURL) {
+			if ([CSKFileSystem doesURLPointToValidFile:root]) {
+				[files addObject:root];
+			} else {
+				NSFileManager *fm = [NSFileManager defaultManager];
+				NSDirectoryEnumerator *enumerator = [fm enumeratorAtURL:root
+					includingPropertiesForKeys:@[NSURLIsRegularFileKey]
+					options:0
+					errorHandler:^BOOL(NSURL *itemURL, NSError *error) {
+						(void)itemURL;
+						(void)error;
+						return YES;
+					}];
+				for (NSURL *item in enumerator) {
+					NSNumber *isRegular = nil;
+					if ([item getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:NULL] && isRegular.boolValue)
+						[files addObject:item];
+				}
+			}
+		}
+		handler([files copy]);
+	});
 }
 
 @end
