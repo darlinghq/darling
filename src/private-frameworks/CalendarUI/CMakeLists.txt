@@ -31,6 +31,7 @@ add_framework(CalendarUI
 		objc
 		Foundation
 		AppKit
+		MapKit
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
