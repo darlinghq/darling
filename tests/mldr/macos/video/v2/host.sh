@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# V2 host leg: generates clips a-f (and e_pc, pal) twice and checks they are byte-identical; per architecture builds the host
+# reference vref_nv12 and checks it (reader == hand-driven VT sorted by pts, VT callback order stable, sample sizes and keyframes
+# == ffprobe's packets).
+# Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
+# VDEC_SRC and VREF_SRC point the build at scratch copies for the mutation probes.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+VDEC_SRC=${VDEC_SRC:-$HERE/../../../../../src/desktop-integration/darlinghost/provider/vdec}
+VREF_SRC=${VREF_SRC:-$HERE/vref_nv12.m}
+HOST_ARCH=$(uname -m)
+ARCHES=("$@")
+[ ${#ARCHES[@]} -gt 0 ] || ARCHES=("$HOST_ARCH")
+CLIPS="a b c d e e_pc pal f"
+FFPROBE=${FFPROBE:-$(command -v ffprobe || true)}
+
+fail() { echo "v2 host: $*" >&2; exit 1; }
+[ -n "$FFPROBE" ] || fail "ffprobe not found (set FFPROBE)"
+
+T=$(mktemp -d "${TMPDIR:-/tmp}/v2host.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+"$HERE/clips.sh" "$T/clips"
+"$HERE/clips.sh" "$T/clips2"
+for c in $CLIPS; do cmp -s "$T/clips/$c.mov" "$T/clips2/$c.mov" || fail "clip $c differs between two runs"; done
+
+FW=(-framework AVFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework Foundation)
+OBJC=(-fobjc-arc -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations)
+run() { if [ "$ARCH" = "$HOST_ARCH" ]; then "$@"; else arch -"$ARCH" "$@"; fi; }
+
+for ARCH in "${ARCHES[@]}"; do
+	B=$T/$ARCH
+	mkdir -p "$B"
+	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" "$VREF_SRC" -o "$B/vref" "${FW[@]}"
+
+	bad=0
+	for c in $CLIPS; do
+		clip=$T/clips/$c.mov
+		"$FFPROBE" -v error -select_streams v:0 -show_entries packet=size,flags -of csv=p=0 "$clip" |
+		    awk -F, '{ print $1, ($2 ~ /^K/) ? "K" : "_" }' >"$B/ff"
+		run "$B/vref" samples "$clip" >"$B/smp"
+		cmp -s "$B/ff" "$B/smp" || { echo "FAIL $ARCH $c: samples != ffprobe packets"; bad=1; }
+		for fmt in 420v 420f BGRA; do
+			run "$B/vref" reader "$fmt" "$clip" | cut -d' ' -f2- >"$B/ref"
+			run "$B/vref" vt "$fmt" "$clip" >"$B/vt1"
+			run "$B/vref" vt "$fmt" "$clip" >"$B/vt2"
+			run "$B/vref" vt "$fmt" "$clip" sorted | cut -d' ' -f2- >"$B/vts"
+			why=
+			[ "$(wc -l <"$B/ref" | tr -d ' ')" = 60 ] || why="reader frame count"
+			cmp -s "$B/vt1" "$B/vt2" || why="$why vt order unstable"
+			cmp -s "$B/ref" "$B/vts" || why="$why vt != reader (sorted)"
+			if [ -n "$why" ]; then
+				echo "FAIL $ARCH $fmt $c:$why"
+				bad=1
+			fi
+		done
+	done
+	[ $bad = 0 ] || fail "$ARCH: mismatches"
+	echo "v2 host $ARCH OK (3 formats x 8 clips)"
+done
