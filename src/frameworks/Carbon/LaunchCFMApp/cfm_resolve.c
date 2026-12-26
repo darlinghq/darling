@@ -260,7 +260,7 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
 		routine = NULL;
 		found = 1;
-	if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
+	} else if (strcmp(lib->name, "CodeFragmentMgr") == 0 && !cfm_manager_symbol(sym->name)) {
 		found = 0;
 	} else if (kind != CFM_STDCLIB_NONE) {
 		/* runtime_address has recorded its own miss */
