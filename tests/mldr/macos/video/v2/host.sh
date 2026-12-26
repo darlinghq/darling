@@ -3,6 +3,7 @@
 # V2 host leg: generates clips a-f (and e_pc, pal) twice and checks they are byte-identical; per architecture builds the host
 # reference vref_nv12 and checks it (reader == hand-driven VT sorted by pts, VT callback order stable, sample sizes and keyframes
 # == ffprobe's packets).
+# It also runs the avcC unit test (ASan, UBSan).
 # Usage: host.sh [ARCH...] (default: this host's); a foreign arch runs under `arch` (Rosetta 2 for x86_64).
 # VDEC_SRC and VREF_SRC point the build at scratch copies for the mutation probes.
 set -euo pipefail
@@ -18,6 +19,7 @@ FFPROBE=${FFPROBE:-$(command -v ffprobe || true)}
 
 fail() { echo "v2 host: $*" >&2; exit 1; }
 [ -n "$FFPROBE" ] || fail "ffprobe not found (set FFPROBE)"
+[ -f "$VDEC_SRC/vdec_avcc.c" ] || fail "no vdec_avcc.c in $VDEC_SRC"
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/v2host.XXXXXX")
 trap 'rm -rf "$T"' EXIT
@@ -32,6 +34,9 @@ run() { if [ "$ARCH" = "$HOST_ARCH" ]; then "$@"; else arch -"$ARCH" "$@"; fi; }
 for ARCH in "${ARCHES[@]}"; do
 	B=$T/$ARCH
 	mkdir -p "$B"
+	clang -arch "$ARCH" -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+	    -I"$VDEC_SRC" "$HERE/avcc_test.c" "$VDEC_SRC/vdec_avcc.c" -o "$B/avcc_test"
+	run "$B/avcc_test" || fail "$ARCH: avcc_test failed"
 	clang -arch "$ARCH" "${OBJC[@]}" -I"$HERE" "$VREF_SRC" -o "$B/vref" "${FW[@]}"
 
 	bad=0
