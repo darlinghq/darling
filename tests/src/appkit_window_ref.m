@@ -72,6 +72,23 @@ int main(void)
 		return 1;
 	CHECK((WindowRef) [window windowRef] == ref);
 	CHECK(IsValidWindowPtr(ref));
+	// the WindowRef follows what is on screen, whoever ordered the window in or out
+	CHECK(IsWindowVisible(ref));
+	HideWindow(ref);
+	spin(0.5);
+	CHECK(!IsWindowVisible(ref));
+	ShowWindow(ref);
+	spin(0.5);
+	CHECK(IsWindowVisible(ref));
+	[window orderOut: nil];
+	spin(0.5);
+	CHECK(!IsWindowVisible(ref));
+	[window makeKeyAndOrderFront: nil];
+	spin(1.0);
+	CHECK(IsWindowVisible(ref));
+	SelectWindow(ref);
+	spin(0.5);
+	CHECK(IsWindowVisible(ref));
 
 	NSRect content = [window contentRectForFrameRect: [window frame]];
 	Rect bounds = { 0, 0, 0, 0 };
@@ -117,6 +134,7 @@ int main(void)
 	[hidden setReleasedWhenClosed: NO];
 	WindowRef hiddenRef = (WindowRef) [hidden windowRef];
 	CHECK(hiddenRef != NULL);
+	CHECK(!IsWindowVisible(hiddenRef));
 	CHECK(aglSetWindowRef(context, hiddenRef));
 	GLint interval = 1;
 	CHECK(aglSetInteger(context, AGL_SWAP_INTERVAL, &interval));
@@ -125,6 +143,7 @@ int main(void)
 	drawRed(context, 200, 160);
 	[hidden orderFront: nil];
 	spin(1.0);
+	CHECK(IsWindowVisible(hiddenRef));
 	drawRed(context, 200, 160);
 	spin(1.0);
 	aglSetCurrentContext(NULL);

@@ -2521,16 +2521,38 @@ static void takePortSize(WindowRef window)
 }
 #endif
 
+// Whether a foreign window is on screen. Its maker orders it in and out as it likes, so the window system is asked.
+static Boolean isForeignWindowOnScreen(WindowRef window)
+{
+	const void* number = (const void*) (uintptr_t) window->cgsWindow;
+	CFArrayRef numbers = CFArrayCreate(NULL, &number, 1, NULL);
+	CFArrayRef descriptions = CGWindowListCreateDescriptionFromArray(numbers);
+	Boolean onScreen = false;
+
+	if (descriptions && CFArrayGetCount(descriptions) == 1)
+	{
+		CFBooleanRef value = CFDictionaryGetValue(CFArrayGetValueAtIndex(descriptions, 0), kCGWindowIsOnscreen);
+
+		onScreen = value && CFBooleanGetValue(value);
+	}
+	if (descriptions)
+		CFRelease(descriptions);
+	CFRelease(numbers);
+	return onScreen;
+}
+
 void ShowWindow(WindowRef window)
 {
-	if (!IsValidWindowPtr(window) || window->visible)
+	if (!IsValidWindowPtr(window))
 		return;
 	if (window->foreign)
 	{
-		window->visible = true;
-		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+		if (!isForeignWindowOnScreen(window))
+			CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
 		return;
 	}
+	if (window->visible)
+		return;
 
 	sendWindowEvent(window, kEventWindowShowing);
 #ifndef __LP64__
@@ -2588,14 +2610,15 @@ void ShowWindow(WindowRef window)
 
 void HideWindow(WindowRef window)
 {
-	if (!IsValidWindowPtr(window) || !window->visible)
+	if (!IsValidWindowPtr(window))
 		return;
 	if (window->foreign)
 	{
-		window->visible = false;
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
 		return;
 	}
+	if (!window->visible)
+		return;
 
 	sendWindowEvent(window, kEventWindowHiding);
 
@@ -2634,7 +2657,9 @@ void ShowHide(WindowRef window, Boolean showFlag)
 
 Boolean IsWindowVisible(WindowRef window)
 {
-	return IsValidWindowPtr(window) && window->visible;
+	if (!IsValidWindowPtr(window))
+		return false;
+	return window->foreign ? isForeignWindowOnScreen(window) : window->visible;
 }
 
 void SelectWindow(WindowRef window)
@@ -2643,7 +2668,7 @@ void SelectWindow(WindowRef window)
 		return;
 	if (window->foreign)
 	{
-		if (window->visible)
+		if (isForeignWindowOnScreen(window))
 			CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
 		return;
 	}
