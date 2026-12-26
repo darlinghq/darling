@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
+#import "NSLayoutManager-Private.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSImage.h>
@@ -1187,7 +1188,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _previousGlyph = NSNullGlyph;
         _font = nextFont;
         _fontAscender = NSLineBaselineOffsetForFont(_font);
-        _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
+        _fontDefaultLineHeight = ceilf([UIF_EXTRA_NSTypesetter(self)->_layoutManager _lineHeightForFont: _font]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
                                              precededByGlyph:isNominal:)];
@@ -1350,7 +1351,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
 
         _fontAscender = NSLineBaselineOffsetForFont(_font);
-        _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
+        _fontDefaultLineHeight = ceilf([UIF_EXTRA_NSTypesetter(self)->_layoutManager _lineHeightForFont: _font]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
                                              precededByGlyph:isNominal:)];
