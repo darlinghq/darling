@@ -1876,10 +1876,17 @@ int main(int argc, char** argv) {
   // the JIT's call/return predictor pops below this pointer; FEX's ThreadManager starts it a quarter into the stack
   g_thread->CurrentFrame->State.callret_sp = reinterpret_cast<uint64_t>(g_thread->CallRetStackBase) + kCallRet / 4;
 
-  static FEXCore::Core::CPUState::gdt_segment gdt[32];
+  static_assert(sizeof(FEXCore::Core::CPUState::gdt_segment) == 8, "gdt_segment must be 8 bytes");
+  // LoadSegmentDescriptor indexes segment_arrays by (selector & 0xfff8), up to 8192 8-byte entries (64 KiB).
+  constexpr size_t kGdtEntries = 8192;
+  constexpr size_t kGdtBytes = ((kGdtEntries * sizeof(FEXCore::Core::CPUState::gdt_segment) + kHostPage - 1) / kHostPage) * kHostPage;
+  void* gdt_map = mmap(nullptr, kGdtBytes + 2 * kHostPage, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+  if (gdt_map == MAP_FAILED || mprotect(static_cast<uint8_t*>(gdt_map) + kHostPage, kGdtBytes, PROT_READ | PROT_WRITE) != 0)
+    die("gdt: %s", strerror(errno));
+  auto* gdt = reinterpret_cast<FEXCore::Core::CPUState::gdt_segment*>(static_cast<uint8_t*>(gdt_map) + kHostPage);
   auto* frame = g_thread->CurrentFrame;
-  frame->State.segment_arrays[FEXCore::Core::CPUState::SEGMENT_ARRAY_INDEX_GDT] = &gdt[0];
-  frame->State.segment_arrays[FEXCore::Core::CPUState::SEGMENT_ARRAY_INDEX_LDT] = &gdt[0];
+  frame->State.segment_arrays[FEXCore::Core::CPUState::SEGMENT_ARRAY_INDEX_GDT] = gdt;
+  frame->State.segment_arrays[FEXCore::Core::CPUState::SEGMENT_ARRAY_INDEX_LDT] = gdt;
   frame->State.cs_idx = FEXCore::Core::CPUState::DEFAULT_USER_CS << 3;
   auto* cs = FEXCore::Core::CPUState::GetSegmentFromIndex(frame->State, frame->State.cs_idx);
   FEXCore::Core::CPUState::SetGDTBase(cs, 0);
@@ -1887,6 +1894,8 @@ int main(int argc, char** argv) {
   frame->State.cs_cached = FEXCore::Core::CPUState::CalculateGDTBase(*cs);
   cs->L = g_is32 ? 0 : 1; // L=1 D=0 is a 64-bit code segment, L=0 D=1 a 32-bit one
   cs->D = g_is32 ? 1 : 0;
+  if (mprotect(gdt, kGdtBytes, PROT_READ) != 0)
+    die("gdt protect: %s", strerror(errno));
   frame->Pointers.SynchronousExceptionHandler = reinterpret_cast<uint64_t>(&sync_fault);
 
   frame->State.rip = entry;
