@@ -135,16 +135,20 @@ int main(void)
             CHECK(used.origin.x == 0 && used.size.width > 50);
             CHECK([manager lineFragmentRectForGlyphAtIndex:0 effectiveRange:NULL].size.width == 1e7);
         }
-        // A height of zero alone leaves the width as the limit.
-        NSTextStorage *narrowText = [[[NSTextStorage alloc] initWithString:@"several words that wrap at this width"] autorelease];
-        NSLayoutManager *narrowManager = [[[NSLayoutManager alloc] init] autorelease];
-        NSTextContainer *endless = makeContainer(NSMakeSize(80, 0));
-        [narrowManager addTextContainer:endless];
-        [narrowText addLayoutManager:narrowManager];
-        [narrowManager ensureLayoutForTextContainer:endless];
-        CHECK([narrowManager glyphRangeForTextContainer:endless].length == [narrowManager numberOfGlyphs]);
-        CHECK([narrowManager usedRectForTextContainer:endless].size.width <= 80);
-        CHECK([narrowManager usedRectForTextContainer:endless].size.height > 30);
+        // A height of zero alone leaves the width as the limit: the text wraps as it does in a very tall container.
+        NSRect wrapped[2];
+        for (int i = 0; i < 2; i++) {
+            NSTextStorage *text = [[[NSTextStorage alloc] initWithString:@"several words that wrap at this width"] autorelease];
+            NSLayoutManager *manager = [[[NSLayoutManager alloc] init] autorelease];
+            NSTextContainer *column = makeContainer(NSMakeSize(80, i ? 1e7 : 0));
+            [manager addTextContainer:column];
+            [text addLayoutManager:manager];
+            [manager ensureLayoutForTextContainer:column];
+            CHECK([manager glyphRangeForTextContainer:column].length == [manager numberOfGlyphs]);
+            wrapped[i] = [manager usedRectForTextContainer:column];
+        }
+        CHECK(NSEqualRects(wrapped[0], wrapped[1]));
+        CHECK(wrapped[0].size.height > 30);
 
         // A container made with -init (width and height not tracking) takes the size through either name too.
         NSTextContainer *plain = [[[NSTextContainer alloc] init] autorelease];
