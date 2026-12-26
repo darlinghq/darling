@@ -171,12 +171,14 @@ typedef NS_ENUM(NSInteger, UIPreviewActionStyle) {
 - (nullable UIViewController *)targetViewControllerForAction:(SEL)action sender:(nullable id)sender;
 @end
 
+@class UIContentUnavailableConfigurationState;
+
 @interface UIViewController (UIKitContentUnavailable)
 /* A content configuration shown over the view while there is nothing else to show. */
 @property (nullable, nonatomic, copy) id contentUnavailableConfiguration;
-@property (nonatomic, readonly, nullable) id contentUnavailableConfigurationState;
+@property (nonatomic, readonly) UIContentUnavailableConfigurationState *contentUnavailableConfigurationState;
 - (void)setNeedsUpdateContentUnavailableConfiguration;
-- (void)updateContentUnavailableConfigurationUsingState:(id)state;
+- (void)updateContentUnavailableConfigurationUsingState:(UIContentUnavailableConfigurationState *)state;
 @end
 
 @interface UIViewController (UIKitTraitAndLegacy)

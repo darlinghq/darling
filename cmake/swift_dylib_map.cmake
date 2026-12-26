@@ -18,8 +18,8 @@
 #    since ld64 only opens the file when a link refers to it.
 # 3. Framework bundles (Combine.framework, CryptoKit.framework).
 #
-# The Foundation, CoreGraphics, CoreText and AppKit overlays are mapped to the placeholders that
-# Foundation, CoreGraphics, CoreText and AppKit re-export, because the overlays link those
+# The Foundation, CoreGraphics, CoreText, AppKit and CoreData overlays are mapped to the placeholders that
+# Foundation, CoreGraphics, CoreText, AppKit and CoreData re-export, because the overlays link those
 # frameworks and cannot be their dependencies (see below).
 
 set(DARLING_SWIFT_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -80,6 +80,14 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/../swift-runtime-headers/include/swift/Threading/ThreadLocalStorage.h")
 		list(APPEND generated_dylibs libswiftObservation.dylib)
 	endif()
+	# The same holds for these overlays of src/external/swift/overlays/sdk-frameworks.cmake. Linked through the
+	# prebuilt libswiftMetal, for one, a clean build stops in SwiftUI with @rpath/libswiftIOKit.dylib not found,
+	# because the built overlays do not load that library and nothing orders it before them.
+	foreach(module AVFoundation CoreLocation Metal Photos)
+		if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND module IN_LIST DARLING_SWIFT_SDK_OVERLAYS)
+			list(APPEND generated_dylibs libswift${module}.dylib)
+		endif()
+	endforeach()
 	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
 		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
 	endif()
@@ -135,6 +143,12 @@ function(_darling_swift_dylib_map_compute out)
 	# matched in order, and the first one for an install name wins.
 	set(ak_placeholder "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/libswiftAppKit_placeholder.dylib")
 	string(APPEND map " \"-Wl,-dylib_file,/usr/lib/swift/libswiftAppKit.dylib:${ak_placeholder}\" \"-Wl,-dylib_file,@rpath/libswiftAppKit.dylib:${ak_placeholder}\"")
+
+	# CoreData re-exports the CoreData overlay in the same way (see the CoreData CMakeLists.txt), so the overlay's
+	# install name resolves to CoreData's placeholder inside the build. The overlay links CoreData and cannot be a
+	# dependency of it.
+	set(cd_placeholder "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreData/libswiftCoreData_placeholder.dylib")
+	string(APPEND map " \"-Wl,-dylib_file,/usr/lib/swift/libswiftCoreData.dylib:${cd_placeholder}\" \"-Wl,-dylib_file,@rpath/libswiftCoreData.dylib:${cd_placeholder}\"")
 
 	foreach(fw_name ${DARLING_SWIFT_FRAMEWORKS})
 		set(fw_binary "${DARLING_SWIFT_SOURCE_DIR}/${fw_name}.framework/Versions/A/${fw_name}")

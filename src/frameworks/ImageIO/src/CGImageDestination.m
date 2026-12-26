@@ -22,6 +22,7 @@ const CFStringRef kCGImageDestinationOrientation = CFSTR("kCGImageDestinationOri
 
 // Set on a destination (associated object) when an image could not be added; Finalize then fails.
 static char ImageIOFailureKey;
+static char ImageIOMetadataMutableKey;
 
 const CFStringRef kCGImageDestinationLossyCompressionQuality=(CFStringRef)@"kCGImageDestinationLossyCompressionQuality";
 const CFStringRef kCGImageDestinationBackgroundColor=(CFStringRef)@"kCGImageDestinationBackgroundColor";
@@ -190,18 +191,57 @@ void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFString
    }
 }
 
+__attribute__((visibility("hidden"))) bool _CGImageMetadataIsOwnedDict(CFTypeRef obj);
+__attribute__((visibility("hidden")))
+bool _CGImageMetadataIsOwnedDict(CFTypeRef obj) {
+   return obj != NULL &&
+          CFGetTypeID(obj) == CFDictionaryGetTypeID() &&
+          objc_getAssociatedObject((id)obj, &ImageIOMetadataMutableKey) != nil;
+}
+
+static bool _CGImageMetadataSetEntry(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CFTypeRef value) {
+   if (!_CGImageMetadataIsOwnedDict(metadata) || !path || CFGetTypeID(path) != CFStringGetTypeID() || !value || parent != NULL) {
+      return false;
+   }
+   if (CFGetTypeID(value) == CFStringGetTypeID()) {
+      CFStringRef copy = CFStringCreateCopy(kCFAllocatorDefault, (CFStringRef)value);
+      if (!copy) {
+         return false;
+      }
+      CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, copy);
+      CFRelease(copy);
+      return true;
+   }
+   CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, value);
+   return true;
+}
+
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {
-   return (CGMutableImageMetadataRef)CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+   CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
+      kCFAllocatorDefault, 0, &kCFCopyStringDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+   if (dict != NULL) {
+      objc_setAssociatedObject((id)dict, &ImageIOMetadataMutableKey, (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+   }
+   return (CGMutableImageMetadataRef)dict;
 }
 
 CGImageMetadataTagRef CGImageMetadataTagCreate(CFStringRef xmlns, CFStringRef prefix, CFStringRef name, int type, CFTypeRef value) {
-   return (CGImageMetadataTagRef)CFRetain(value ? value : (CFTypeRef)kCFNull);
+   if (!value) {
+      return (CGImageMetadataTagRef)CFRetain(kCFNull);
+   }
+   if (CFGetTypeID(value) == CFStringGetTypeID()) {
+      return (CGImageMetadataTagRef)CFStringCreateCopy(kCFAllocatorDefault, (CFStringRef)value);
+   }
+   return (CGImageMetadataTagRef)CFRetain(value);
 }
 
 bool CGImageMetadataSetTagWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CGImageMetadataTagRef tag) {
-   if (metadata && path && tag) {
-      CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, (const void*)tag);
-      return true;
+   return _CGImageMetadataSetEntry(metadata, parent, path, (CFTypeRef)tag);
+}
+
+bool CGImageMetadataSetValueWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CFTypeRef value) {
+   if (value == (CFTypeRef)kCFNull) {
+      return false;
    }
-   return false;
+   return _CGImageMetadataSetEntry(metadata, parent, path, value);
 }
