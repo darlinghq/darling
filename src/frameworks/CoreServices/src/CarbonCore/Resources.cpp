@@ -1173,26 +1173,25 @@ ResAttributes GetResAttrs(Handle res)
 	return data->attributes;
 }
 
+// QUIRK: each of the results may be NULL, and what is not a resource has the ID -1 (the documentation only says that ResError tells it).
+// Observed on macOS 10.14.4 (i386), tier 2. Test: tests/src/carboncore_get_res_info.c
 void GetResInfo(Handle res, ResID* resId, ResType* type, Str255 name)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 
-	if (!data)
+	g_lastError = data ? noErr : resNotFound;
+	if (resId)
+		*resId = data ? data->id : -1;
+	if (type)
+		*type = data ? data->type : 0;
+	if (name)
 	{
-		*resId = 0;
-		*type = 0;
-		name[0] = 0;
-		return;
+		// Pascal string
+		name[0] = data ? std::min<size_t>(255, data->name.length()) : 0;
+		if (data)
+			memcpy(name + 1, data->name.data(), name[0]);
 	}
-
-	g_lastError = noErr;
-	*resId = data->id;
-	*type = data->type;
-
-	// Pascal string
-	name[0] = std::min<uint8_t>(254, data->name.length());
-	memcpy(name+1, data->name.c_str(), name[0]);
 }
 
 void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
