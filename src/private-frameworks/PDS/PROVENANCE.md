@@ -11,7 +11,7 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 | `_OBJC_CLASS_$_PDSRegistrar`, `_OBJC_CLASS_$_PDSRegistration`, `_OBJC_CLASS_$_PDSUser` statically bound by `NotesShared` | Rung 5 | dyld bind table; omits dynamic lookups |
 | Direct superclass `NSObject` for all 8 classes, exact UTF-8 values of 8 `NSString * const` exports | Rung 4 | Darling guest probe (executed in a Darling guest, not on a bare macOS host) |
 | LP64 `instanceSize` values observed: `PDSEntry=40`, `PDSRegistrar=24`, `PDSRegistration=32`, `PDSRemoteRegistry=8`, `PDSUser=24`, `PDSXPCAdapter=8`, `PDSXPCConnector=96`, `PDSXPCInterface=8` | Rung 4 | Darling guest probe; recorded for traceability only and NOT mimicked in stub |
-| `_PDSHeartbeatMaintenanceXPCActivityIdentifier` placeholder `const char * const = NULL` | GUESS | Darling guest probe (Rung 4) saw `NON_OBJC_OR_FAULT`; value unknown, needs a C-string probe |
+| `_PDSHeartbeatMaintenanceXPCActivityIdentifier` exported as `const char * const = "com.apple.ids.pds.maintenanceCheck"` | Rung 4 | Darling guest C-string probe (executed in a Darling guest, not on a bare macOS host) |
 | 4 C stubs (`PDSStringForEntryState`, `pds_defaultLog`, `pds_oversizedLog`, `pds_serverBagLog`) returning `NULL`, logging to `stderr` without `os_log`, saving/restoring `errno` | GUESS | Export trie names only; real signatures, parameter counts, and return types unknown |
 | Forwarding-stub behavior (`DarlingStubMethodSignature` / `DarlingStubForwardInvocation`, MRC, superclass-first `methodSignatureForSelector:` on both `+` and `-`, `errno`-preserving invocation wrapper) | Rung 6 | Darling contract (`src/include/darling-stub-forwarding.h`) |
 

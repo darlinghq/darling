@@ -295,12 +295,28 @@ static int check_cls(void *h, const void *fw_base, Class cls, NSString *name)
 	    strstr(buf, "Stub called:") == NULL || strstr(buf, "pdsProbeUnknownClass") == NULL || strstr(buf, "pdsProbeUnknownInst") == NULL) {
 		fprintf(stderr, "FAIL class %s fwd cr=%p ir=%p stderr='%s'\n", cn, cr, ir, buf); ++f;
 	}
+	/* Pre-build SEL/NSInvocation before closing stderr: ___forwarding___/NSSelectorFromString
+	   can set errno = EINVAL before forwardInvocation: runs. */
+	SEL csel = NSSelectorFromString(@"pdsProbeUnknownClass");
+	SEL isel = NSSelectorFromString(@"pdsProbeUnknownInst");
+	NSMethodSignature *csig_p = [cls methodSignatureForSelector:csel];
+	NSMethodSignature *isig_p = [inst methodSignatureForSelector:isel];
+	NSInvocation *cinv = csig_p ? [NSInvocation invocationWithMethodSignature:csig_p] : nil;
+	NSInvocation *iinv = isig_p ? [NSInvocation invocationWithMethodSignature:isig_p] : nil;
+	if (cinv) { [cinv setSelector:csel]; [cinv setTarget:cls]; }
+	if (iinv) { [iinv setSelector:isel]; [iinv setTarget:inst]; }
 	if (close_stderr_begin(&sfd) != 0) {
 		[base release]; [inst release]; fprintf(stderr, "FAIL class %s close stderr\n", cn); return f + 1;
 	}
 	@try {
-		errno = EDOM; cr2 = [cls performSelector:NSSelectorFromString(@"pdsProbeUnknownClass")]; c_errno = errno;
-		errno = ERANGE; ir2 = [inst performSelector:NSSelectorFromString(@"pdsProbeUnknownInst")]; i_errno = errno;
+		if (cinv && iinv) {
+			errno = EDOM; [cls forwardInvocation:cinv]; c_errno = errno;
+			errno = ERANGE; [inst forwardInvocation:iinv]; i_errno = errno;
+		} else {
+			c_errno = -1; i_errno = -1;
+		}
+		cr2 = [cls performSelector:csel];
+		ir2 = [inst performSelector:isel];
 	} @catch (NSException *e) { caught = [[e name] UTF8String]; }
 	if (close_stderr_end(sfd) != 0) {
 		[base release]; [inst release]; fprintf(stderr, "FAIL class %s restore stderr\n", cn); return f + 1;
@@ -342,8 +358,9 @@ int main(void)
 			f += check_str(h, fw.dli_fbase, strs[i].sym, strs[i].addr, strs[i].exp);
 
 		const char * const *hb = (const char * const *)dlsym(h, "PDSHeartbeatMaintenanceXPCActivityIdentifier");
-		if (hb == NULL || hb != &PDSHeartbeatMaintenanceXPCActivityIdentifier || *hb != NULL) {
-			fprintf(stderr, "FAIL PDSHeartbeatMaintenanceXPCActivityIdentifier lookup/placeholder\n");
+		if (hb == NULL || hb != &PDSHeartbeatMaintenanceXPCActivityIdentifier || *hb == NULL ||
+		    strcmp(*hb, "com.apple.ids.pds.maintenanceCheck") != 0) {
+			fprintf(stderr, "FAIL PDSHeartbeatMaintenanceXPCActivityIdentifier lookup/value\n");
 			++f;
 		} else {
 			f += check_dladdr_sym(hb, fw.dli_fbase, "PDSHeartbeatMaintenanceXPCActivityIdentifier");
