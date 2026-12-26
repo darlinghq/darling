@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Event Manager's low-level calls (see classic_events.h). Sources: Inside Macintosh: Macintosh Toolbox Essentials,
-   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40, C41 and C150 to C152. */
+   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40, C41 and C150 to C152 and C159. */
+#define _POSIX_C_SOURCE 200809L  /* clock_gettime */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "classic_be.h"
 #include "classic_events.h"
@@ -93,10 +95,33 @@ static void need_init(void)
 }
 
 /* One pass of the main run loop that does not wait: Carbon timers due now fire (T5 runs its deferred tasks from one), and the
-   events that arrived since the last call are queued, so that StillDown and its siblings can see them. */
+   events that arrived since the last call are queued, so that StillDown and its siblings can see them.
+   A pass is made at most once a tick (GUESS C159): on a Mac the state these calls read (the mouse location and button, the
+   tick count) changes at interrupt time, about sixty times a second, so a program that asks more often learns nothing new
+   from another pass, and in an emulated program a pass costs far more than the call that asked for it, while programs poll
+   TickCount or Button in loops of their own. */
+enum { PASS_INTERVAL_NS = 1000000000 / 60 };
+static struct timespec last_pass;
+static int passed;
+
 static void poll(void)
 {
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+		int64_t since = (int64_t)(now.tv_sec - last_pass.tv_sec) * 1000000000 + (now.tv_nsec - last_pass.tv_nsec);
+
+		if (passed && since >= 0 && since < PASS_INTERVAL_NS)
+			return;
+		last_pass = now;
+		passed = 1;
+	}
 	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, 1);
+}
+
+void classic_events_forget_pass(void)
+{
+	passed = 0;
 }
 
 /* Darling's TickCount equals the engine's unoffset 60 Hz clock; adding M68K_LM_TICKS_OFFSET agrees with 68k writes to Ticks. */

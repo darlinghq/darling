@@ -18,7 +18,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		FLAGS
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
 		LINK_FLAGS
-			-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
+			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 	)
 
 	install(FILES Info.plist
@@ -27,6 +27,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	InstallSymlink("Versions/Current/Resources"
 		"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/WidgetKit.framework/Resources"
 	)
+	# Mac Catalyst binaries load WidgetKit at its /System/iOSSupport path.
+	darling_iossupport_alias(WidgetKit)
 elseif (NOT SWIFT_TOOLCHAIN_FOUND)
 	message(STATUS "Skipping WidgetKit.framework: no Swift toolchain")
 endif()

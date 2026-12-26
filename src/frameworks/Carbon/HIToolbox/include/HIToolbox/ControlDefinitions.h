@@ -24,6 +24,67 @@
 // static and edit text, check boxes and radio buttons, ...).
 
 #include <HIToolbox/Controls.h>
+#include <HIToolbox/Appearance.h>
+#include <HIToolbox/Lists.h>
+#include <HIServices/Icons.h>
+#include <CoreServices/CoreServices.h>
+
+#ifndef __LP64__
+// The functions of a user pane, set with SetControlData (Control Manager Reference, "User Pane Functions")
+enum
+{
+	kControlUserPaneDrawProcTag = 'draw',
+	kControlUserPaneHitTestProcTag = 'hitt',
+	kControlUserPaneTrackingProcTag = 'trak',
+	kControlUserPaneIdleProcTag = 'idle',
+	kControlUserPaneKeyDownProcTag = 'keyd',
+	kControlUserPaneActivateProcTag = 'acti',
+	kControlUserPaneFocusProcTag = 'foci',
+	kControlUserPaneBackgroundProcTag = 'back'
+};
+
+typedef void (*ControlUserPaneDrawProcPtr)(ControlRef control, SInt16 part);
+typedef ControlPartCode (*ControlUserPaneHitTestProcPtr)(ControlRef control, Point where);
+typedef ControlPartCode (*ControlUserPaneTrackingProcPtr)(ControlRef control, Point startPt, ControlActionUPP actionProc);
+typedef void (*ControlUserPaneIdleProcPtr)(ControlRef control);
+typedef ControlPartCode (*ControlUserPaneKeyDownProcPtr)(ControlRef control, SInt16 keyCode, SInt16 charCode, SInt16 modifiers);
+typedef void (*ControlUserPaneActivateProcPtr)(ControlRef control, Boolean activating);
+typedef ControlPartCode (*ControlUserPaneFocusProcPtr)(ControlRef control, ControlFocusPart action);
+typedef void (*ControlUserPaneBackgroundProcPtr)(ControlRef control, ControlBackgroundPtr info);
+typedef ControlUserPaneDrawProcPtr ControlUserPaneDrawUPP;
+typedef ControlUserPaneHitTestProcPtr ControlUserPaneHitTestUPP;
+typedef ControlUserPaneTrackingProcPtr ControlUserPaneTrackingUPP;
+typedef ControlUserPaneIdleProcPtr ControlUserPaneIdleUPP;
+typedef ControlUserPaneKeyDownProcPtr ControlUserPaneKeyDownUPP;
+typedef ControlUserPaneActivateProcPtr ControlUserPaneActivateUPP;
+typedef ControlUserPaneFocusProcPtr ControlUserPaneFocusUPP;
+typedef ControlUserPaneBackgroundProcPtr ControlUserPaneBackgroundUPP;
+
+ControlUserPaneDrawUPP NewControlUserPaneDrawUPP(ControlUserPaneDrawProcPtr userRoutine);
+ControlUserPaneHitTestUPP NewControlUserPaneHitTestUPP(ControlUserPaneHitTestProcPtr userRoutine);
+ControlUserPaneTrackingUPP NewControlUserPaneTrackingUPP(ControlUserPaneTrackingProcPtr userRoutine);
+ControlUserPaneIdleUPP NewControlUserPaneIdleUPP(ControlUserPaneIdleProcPtr userRoutine);
+ControlUserPaneKeyDownUPP NewControlUserPaneKeyDownUPP(ControlUserPaneKeyDownProcPtr userRoutine);
+ControlUserPaneActivateUPP NewControlUserPaneActivateUPP(ControlUserPaneActivateProcPtr userRoutine);
+ControlUserPaneFocusUPP NewControlUserPaneFocusUPP(ControlUserPaneFocusProcPtr userRoutine);
+ControlUserPaneBackgroundUPP NewControlUserPaneBackgroundUPP(ControlUserPaneBackgroundProcPtr userRoutine);
+void DisposeControlUserPaneDrawUPP(ControlUserPaneDrawUPP userUPP);
+void DisposeControlUserPaneHitTestUPP(ControlUserPaneHitTestUPP userUPP);
+void DisposeControlUserPaneTrackingUPP(ControlUserPaneTrackingUPP userUPP);
+void DisposeControlUserPaneIdleUPP(ControlUserPaneIdleUPP userUPP);
+void DisposeControlUserPaneKeyDownUPP(ControlUserPaneKeyDownUPP userUPP);
+void DisposeControlUserPaneActivateUPP(ControlUserPaneActivateUPP userUPP);
+void DisposeControlUserPaneFocusUPP(ControlUserPaneFocusUPP userUPP);
+void DisposeControlUserPaneBackgroundUPP(ControlUserPaneBackgroundUPP userUPP);
+void InvokeControlUserPaneDrawUPP(ControlRef control, SInt16 part, ControlUserPaneDrawUPP userUPP);
+ControlPartCode InvokeControlUserPaneHitTestUPP(ControlRef control, Point where, ControlUserPaneHitTestUPP userUPP);
+ControlPartCode InvokeControlUserPaneTrackingUPP(ControlRef control, Point startPt, ControlActionUPP actionProc, ControlUserPaneTrackingUPP userUPP);
+void InvokeControlUserPaneIdleUPP(ControlRef control, ControlUserPaneIdleUPP userUPP);
+ControlPartCode InvokeControlUserPaneKeyDownUPP(ControlRef control, SInt16 keyCode, SInt16 charCode, SInt16 modifiers, ControlUserPaneKeyDownUPP userUPP);
+void InvokeControlUserPaneActivateUPP(ControlRef control, Boolean activating, ControlUserPaneActivateUPP userUPP);
+ControlPartCode InvokeControlUserPaneFocusUPP(ControlRef control, ControlFocusPart action, ControlUserPaneFocusUPP userUPP);
+void InvokeControlUserPaneBackgroundUPP(ControlRef control, ControlBackgroundPtr info, ControlUserPaneBackgroundUPP userUPP);
+#endif
 
 #pragma pack(push, 2)
 
@@ -68,6 +129,25 @@ enum {
 	kControlTriangleLeftFacingProc = 65,
 	kControlTriangleAutoToggleProc = 66,
 	kControlTriangleLeftFacingAutoToggleProc = 67,
+	kControlTabLargeNorthProc = 128,
+	kControlTabSmallNorthProc = 129,
+	kControlTabLargeSouthProc = 130,
+	kControlTabSmallSouthProc = 131,
+	kControlTabLargeEastProc = 132,
+	kControlTabSmallEastProc = 133,
+	kControlTabLargeWestProc = 134,
+	kControlTabSmallWestProc = 135,
+	kControlPlacardProc = 224,
+	kControlClockTimeProc = 240,
+	kControlClockTimeSecondsProc = 241,
+	kControlClockDateProc = 242,
+	kControlClockMonthYearProc = 243,
+	kControlWindowHeaderProc = 336,
+	kControlWindowListViewHeaderProc = 337,
+	kControlListBoxProc = 352,
+	kControlListBoxAutoSizeProc = 353,
+	kControlEditUnicodeTextProc = 912,
+	kControlEditUnicodeTextPasswordProc = 914,
 };
 
 enum {
@@ -166,6 +246,10 @@ typedef struct ControlEditTextSelectionRec {
 enum {
 	kControlKindSignatureApple = 'appl',
 	kControlKindUserPane = 'upan',
+	kControlKindPushButton = 'push',
+	kControlKindCheckBox = 'cbox',
+	kControlKindRadioButton = 'rdio',
+	kControlKindPopupButton = 'popb',
 	kControlKindStaticText = 'stxt',
 	kControlKindEditText = 'etxt',
 	kControlKindPicture = 'pict',
@@ -180,6 +264,111 @@ enum {
 	kControlRadioButtonCheckedValue = 1,
 	kControlRadioButtonMixedValue = 2,
 };
+
+// Parts
+enum {
+	kControlListBoxDoubleClickPart = 25,
+};
+
+// Data tags
+enum {
+	kControlTabContentRectTag = 'rect',
+	kControlTabEnabledFlagTag = 'enab',
+	kControlTabInfoTag = 'tabi',
+	kControlLittleArrowsIncrementValueTag = 'incr',
+	kControlChasingArrowsAnimatingTag = 'anim',
+	kControlClockLongDateTag = 'date',
+	kControlImageWellContentTag = 'cont',
+	kControlImageWellTransformTag = 'tran',
+	kControlImageWellIsDragDestinationTag = 'drag',
+	kControlRoundButtonContentTag = 'cont',
+	kControlRoundButtonSizeTag = 'size',
+	kControlListBoxListHandleTag = 'lhan',
+	kControlListBoxDoubleClickTag = 'dblc',
+};
+
+enum {
+	kControlKindTabs = 'tabs',
+	kControlKindLittleArrows = 'larr',
+	kControlKindChasingArrows = 'carr',
+	kControlKindPlacard = 'plac',
+	kControlKindWindowHeader = 'whed',
+	kControlKindClock = 'clck',
+	kControlKindImageWell = 'well',
+	kControlKindEditUnicodeText = 'eutx',
+	kControlKindRoundButton = 'rndb',
+	kControlKindListBox = 'lbox',
+};
+
+// Tabs: the direction is a ThemeTabDirection (the side of the pane the tabs are on)
+typedef UInt16 ControlTabDirection;
+typedef UInt16 ControlTabSize;
+enum {
+	kControlTabSizeLarge = kControlSizeNormal,
+	kControlTabSizeSmall = kControlSizeSmall,
+};
+
+typedef struct ControlTabEntry {
+	ControlButtonContentInfo* icon;
+	CFStringRef name;
+	Boolean enabled;
+} ControlTabEntry;
+
+// The record of kControlTabInfoTag (part: the tab, from 1): a Pascal string in version 0, a CFString in version 1
+enum { kControlTabInfoVersionZero = 0, kControlTabInfoVersionOne = 1 };
+typedef struct ControlTabInfoRec {
+	SInt16 version;
+	SInt16 iconSuiteID;
+	Str255 name;
+} ControlTabInfoRec;
+typedef struct ControlTabInfoRecV1 {
+	SInt16 version;
+	SInt16 iconSuiteID;
+	CFStringRef name;
+} ControlTabInfoRecV1;
+
+typedef UInt16 ControlClockType;
+enum {
+	kControlClockTypeHourMinute = 0,
+	kControlClockTypeHourMinuteSecond = 1,
+	kControlClockTypeMonthDayYear = 2,
+	kControlClockTypeMonthYear = 3,
+};
+typedef UInt32 ControlClockFlags;
+enum {
+	kControlClockNoFlags = 0,
+	kControlClockIsDisplayOnly = 1,
+	kControlClockIsLive = 2,
+};
+
+typedef SInt16 ControlRoundButtonSize;
+enum {
+	kControlRoundButtonNormalSize = kControlSizeNormal,
+	kControlRoundButtonLargeSize = kControlSizeLarge,
+};
+
+#ifndef __LP64__
+OSStatus CreateTabsControl(WindowRef window, const Rect* boundsRect, ControlTabSize size, ControlTabDirection direction, UInt16 numTabs, const ControlTabEntry* tabArray, ControlRef* outControl);
+OSStatus CreateLittleArrowsControl(WindowRef window, const Rect* boundsRect, SInt32 value, SInt32 minimum, SInt32 maximum, SInt32 increment, ControlRef* outControl);
+OSStatus CreateChasingArrowsControl(WindowRef window, const Rect* boundsRect, ControlRef* outControl);
+OSStatus CreatePlacardControl(WindowRef window, const Rect* boundsRect, ControlRef* outControl);
+OSStatus CreateWindowHeaderControl(WindowRef window, const Rect* boundsRect, Boolean isListHeader, ControlRef* outControl);
+OSStatus CreateClockControl(WindowRef window, const Rect* boundsRect, ControlClockType clockType, ControlClockFlags clockFlags, ControlRef* outControl);
+OSStatus CreateImageWellControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* info, ControlRef* outControl);
+OSErr GetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
+OSErr SetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
+OSErr GetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
+OSErr SetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
+OSErr SetImageWellTransform(ControlRef inButton, IconTransformType inTransform);
+OSStatus CreateEditUnicodeTextControl(WindowRef window, const Rect* boundsRect, CFStringRef text, Boolean isPassword, const ControlFontStyleRec* style, ControlRef* outControl);
+OSStatus CreateRoundButtonControl(WindowRef window, const Rect* boundsRect, ControlRoundButtonSize size, ControlButtonContentInfo* content, ControlRef* outControl);
+OSStatus CreateListBoxControl(WindowRef window, const Rect* boundsRect, Boolean autoSize, SInt16 numRows, SInt16 numColumns, Boolean horizScroll, Boolean vertScroll, SInt16 cellHeight, SInt16 cellWidth, Boolean hasGrowSpace, const ListDefSpec* listDef, ControlRef* outControl);
+
+OSErr GetBestControlRect(ControlRef inControl, Rect* outRect, SInt16* outBaseLineOffset);
+void IdleControls(WindowRef inWindow);
+OSErr SetUpControlBackground(ControlRef inControl, SInt16 inDepth, Boolean inIsColorDevice);
+OSErr SetControlFontStyle(ControlRef inControl, const ControlFontStyleRec* inStyle);
+#endif
 
 #ifdef __cplusplus
 }

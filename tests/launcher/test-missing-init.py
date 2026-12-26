@@ -67,6 +67,13 @@ static pid_t count_server;
 static int countOrphans(pid_t *server) { *server = count_server; return count_result; }
 static void useInvokingIds(void) {}
 static void restoreRootIds(void) {}
+static bool g_prefixWasUsed;
+static bool launcherPrefixWasUsed(const char *p) { (void)p; return false; }
+static int answers_result;
+static bool launcherPrefixSocketAnswers(const char *p, const char *suffix, unsigned int ms) {
+    (void)p; (void)suffix; (void)ms;
+    return answers_result != 0;
+}
 int unlink(const char *path) { (void)path; ++unlinks; return 0; }
 static void setupWorkdir(void) { ++setups; }
 static pid_t spawnInitProcess(void) { ++spawns; return 8002; }
@@ -83,6 +90,9 @@ static enum launcher_socket_wait launcherWaitForServerSocket(const char *path, p
 }
 static int server_exit_reports;
 static void reportServerExit(const char *when, int status) { (void)when; (void)status; ++server_exit_reports; }
+static int startLock;
+static int prefixLock;
+static void unlockContainerStart(int fd) { (void)fd; }
 static int startup(pid_t pidInit) {
 """
 tail = r"""
@@ -117,6 +127,28 @@ static int check_wait(const char *label, enum launcher_socket_wait result, int e
     wait_result = LAUNCHER_SOCKET_READY;
     return !passed;
 }
+// A container that answers on the prefix's socket is not in this process's PID namespace (a Flatpak
+// application sandbox gives every run one of its own): nothing of the prefix is touched, and the
+// launcher says it is using it.
+static int check_elsewhere(void) {
+    char *text = NULL;
+    size_t length = 0;
+    FILE *saved = stderr;
+    unlinks = setups = spawns = pid_writes = 0;
+    orphan_result = 0; scan_result = 0; detected_server = 0; count_result = 0; count_server = 0;
+    answers_result = 1;
+    stderr = open_memstream(&text, &length);
+    int rc = startup(0);
+    fclose(stderr);
+    stderr = saved;
+    answers_result = 0;
+    int mutations = unlinks + setups + spawns + pid_writes;
+    int passed = rc == 0 && mutations == 0 && strstr(text, "outside this process's PID namespace") != NULL;
+    printf("%s container-elsewhere rc=%d mutations=%d stderr=%s",
+        passed ? "PASS" : "FAIL", rc, mutations, length ? text : "(none)\n");
+    free(text);
+    return !passed;
+}
 int main(void) {
     int failed = 0;
     failed += check("missing-or-invalid-pidfile/live-server", 1, 8001, 1, 0);
@@ -141,6 +173,7 @@ int main(void) {
     failed += check("nonroot-inspection-error", 0, 0, 1, 0);
     count_result = 0;
     failed += check("nonroot-nothing-left", 0, 0, 0, 4);
+    failed += check_elsewhere();
     g_mode = 0;
     failed += check_wait("server-exited-before-socket", LAUNCHER_SOCKET_SERVER_EXITED, 1, "darling shutdown");
     failed += check_wait("socket-timed-out", LAUNCHER_SOCKET_TIMED_OUT, 0, "Timed out waiting for shellspawn");

@@ -18,7 +18,14 @@
 */
 
 #import <Accounts/ACAccountStore.h>
+#import <Accounts/Accounts_Private.h>
 #import <darling-stub-forwarding.h>
+
+// Imported by Mac apps. Value read via dlsym on macOS; nothing posts it yet.
+// Test: tests/src/accounts_constants.m
+NSString * const ACAccountStoreDidChangeNotification = @"ACAccountStoreDidChangeNotification";
+// Value read via dlsym on macOS 26 (arm64e); test: tests/src/accounts_constants.m
+NSString * const ACAccountDataclassNotes = @"com.apple.Dataclass.Notes";
 
 @implementation ACAccountStore
 

@@ -69,6 +69,10 @@ def guess_reason(kind, body):
     return "; ".join(why) or None
 
 
+# libyaml's parser, where PyYAML was built with it: the same safe subset, several times faster than the Python one
+YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load(defs, strict=False):
     """Return (entries, guessed): entries are dicts {kind, body, file, filt}. strict (an in-tree declaration file): an entry that
     names no kind, or that the guess rules would drop, is an error, not skipped."""
@@ -76,7 +80,9 @@ def load(defs, strict=False):
     if strict and not os.path.isfile(defs):
         sys.exit("classic-gen: %s: import declaration file not found" % defs)
     for path in [defs] if os.path.isfile(defs) else sorted(glob.glob(os.path.join(defs, "*.yaml"))):
-        for e in yaml.safe_load(open(path)) or []:
+        with open(path) as f:
+            doc = yaml.load(f, Loader=YAML_LOADER)
+        for e in doc or []:
             kind = next((k for k in KINDS if k in e), None)
             if kind is None or not isinstance(e[kind], dict):
                 if strict:
@@ -174,7 +180,7 @@ def emit_traps(out, traps, inl, dispatchers, ty):
              "#define CLASSIC_PASCAL_ENUM1_OFFSET %d" % PASCAL_ENUM1_OFFSET,
              "/* Pascal value offset of a one-byte type IM does not name and that is not known to be an enumeration (ISAType, UInt8, ...):",
              "   a word with the value in the low-order byte, as for Byte (IM I-91; IM: Operating System Utilities, Trap Manager,",
-             "   Table 8-1 and the text after it). Listed in GUESS.tsv as pascal-byte1 */",
+             "   Table 8-1 and the text after it). Listed in GUESS.tsv as pascal-byte1. Signed bytes are not of this kind (layout.py) */",
              "#define CLASSIC_PASCAL_BYTE1_OFFSET %d" % PASCAL_BYTE1_OFFSET,
              "/* flags_set: TrapBit flags this entry puts in the trap word; flags_mask: all flags the trap takes */",
              "/* reg_conv: 0 Pascal stack, 1 register, 2 unknown (opaque Executor stub: types only, no registers) */",
@@ -381,6 +387,9 @@ def main(argv=None):
     entries, guessed = load(a.defs[0])
     for d in a.extra_defs:
         more, gone = load(d, strict=True)
+        # `replaces: true` corrects a Multiversal declaration instead of adding one
+        replaced = {e["body"]["name"] for e in more if e["kind"] == "function" and e["body"].get("replaces")}
+        entries = [e for e in entries if e["kind"] != "function" or e["body"]["name"] not in replaced]
         entries += more
         guessed += gone
     declared = []  # the import declaration files: types for the imports only, nothing of them reaches the other tables

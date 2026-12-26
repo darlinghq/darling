@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+// The private state of a CLGeocoder.
 @interface CLGeocoderInternal : NSObject
-
+{
+@public
+    NSUInteger _cancelCount;
+}
 @end

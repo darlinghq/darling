@@ -22,6 +22,7 @@ const CFStringRef kCGImageDestinationOrientation = CFSTR("kCGImageDestinationOri
 
 // Set on a destination (associated object) when an image could not be added; Finalize then fails.
 static char ImageIOFailureKey;
+static char ImageIOMetadataMutableKey;
 
 const CFStringRef kCGImageDestinationLossyCompressionQuality=(CFStringRef)@"kCGImageDestinationLossyCompressionQuality";
 const CFStringRef kCGImageDestinationBackgroundColor=(CFStringRef)@"kCGImageDestinationBackgroundColor";
@@ -52,6 +53,23 @@ const CFStringRef kCGImageDestinationPreserveGainMap = CFSTR("kCGImageDestinatio
 // Like the options above, the value is the constant's own name (inferred, not observed on macOS).
 // Test: tests/src/imageio_tga_tiff_keys.c
 const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
+
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageDestinationEncodeAlternateColorSpace = CFSTR("kCGImageDestinationEncodeAlternateColorSpace");
+const CFStringRef kCGImageDestinationEncodeBaseColorSpace = CFSTR("kCGImageDestinationEncodeBaseColorSpace");
+const CFStringRef kCGImageDestinationEncodeBasePixelFormatRequest = CFSTR("kCGImageDestinationEncodeBasePixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapPixelFormatRequest = CFSTR("kCGImageDestinationEncodeGainMapPixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapSubsampleFactor = CFSTR("kCGImageDestinationEncodeGainMapSubsampleFactor");
+const CFStringRef kCGImageDestinationEncodeGenerateGainMapWithBaseImage = CFSTR("kCGImageDestinationEncodeGenerateGainMapWithBaseImage");
+const CFStringRef kCGImageDestinationEncodeIsBaseImage = CFSTR("kCGImageDestinationEncodeIsBaseImage");
+const CFStringRef kCGImageDestinationEncodeRequest = CFSTR("kCGImageDestinationEncodeRequest");
+const CFStringRef kCGImageDestinationEncodeRequestOptions = CFSTR("kCGImageDestinationEncodeRequestOptions");
+const CFStringRef kCGImageDestinationEncodeToISOGainmap = CFSTR("kCGImageDestinationEncodeToISOGainmap");
+const CFStringRef kCGImageDestinationMergeMetadata = CFSTR("kCGImageDestinationMergeMetadata");
+const CFStringRef kCGImageDestinationMetadata = CFSTR("kCGImageDestinationMetadata");
+const CFStringRef kCGImageMetadataShouldExcludeGPS = CFSTR("kCGImageMetadataShouldExcludeGPS");
 
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
@@ -161,18 +179,69 @@ void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef self, CGImageRe
    CGImageDestinationAddImage(self, image, properties);
 }
 
+// No encoder here can write depth, mattes or gain maps (that takes HEIC auxiliary images or JPEG MPF), so the data is
+// dropped and the image added before it is written without it. The function has no result to report that with.
+// Test: tests/src/imageio_auxiliary_data.c
+void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef self, CFStringRef auxiliaryImageDataType, CFDictionaryRef auxiliaryDataInfoDictionary) {
+   // not dispatch_once: the ppc slice is built without Blocks and libdispatch
+   static int logged;
+   if (!__sync_lock_test_and_set(&logged, 1)) {
+      // %@ prints a NULL type as (null)
+      NSLog(@"ImageIO: auxiliary data (depth, mattes, gain maps) is not written; first type: %@", auxiliaryImageDataType);
+   }
+}
+
+__attribute__((visibility("hidden"))) bool _CGImageMetadataIsOwnedDict(CFTypeRef obj);
+__attribute__((visibility("hidden")))
+bool _CGImageMetadataIsOwnedDict(CFTypeRef obj) {
+   return obj != NULL &&
+          CFGetTypeID(obj) == CFDictionaryGetTypeID() &&
+          objc_getAssociatedObject((id)obj, &ImageIOMetadataMutableKey) != nil;
+}
+
+static bool _CGImageMetadataSetEntry(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CFTypeRef value) {
+   if (!_CGImageMetadataIsOwnedDict(metadata) || !path || CFGetTypeID(path) != CFStringGetTypeID() || !value || parent != NULL) {
+      return false;
+   }
+   if (CFGetTypeID(value) == CFStringGetTypeID()) {
+      CFStringRef copy = CFStringCreateCopy(kCFAllocatorDefault, (CFStringRef)value);
+      if (!copy) {
+         return false;
+      }
+      CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, copy);
+      CFRelease(copy);
+      return true;
+   }
+   CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, value);
+   return true;
+}
+
 CGMutableImageMetadataRef CGImageMetadataCreateMutable(void) {
-   return (CGMutableImageMetadataRef)CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+   CFMutableDictionaryRef dict = CFDictionaryCreateMutable(
+      kCFAllocatorDefault, 0, &kCFCopyStringDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+   if (dict != NULL) {
+      objc_setAssociatedObject((id)dict, &ImageIOMetadataMutableKey, (id)kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+   }
+   return (CGMutableImageMetadataRef)dict;
 }
 
 CGImageMetadataTagRef CGImageMetadataTagCreate(CFStringRef xmlns, CFStringRef prefix, CFStringRef name, int type, CFTypeRef value) {
-   return (CGImageMetadataTagRef)CFRetain(value ? value : (CFTypeRef)kCFNull);
+   if (!value) {
+      return (CGImageMetadataTagRef)CFRetain(kCFNull);
+   }
+   if (CFGetTypeID(value) == CFStringGetTypeID()) {
+      return (CGImageMetadataTagRef)CFStringCreateCopy(kCFAllocatorDefault, (CFStringRef)value);
+   }
+   return (CGImageMetadataTagRef)CFRetain(value);
 }
 
 bool CGImageMetadataSetTagWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CGImageMetadataTagRef tag) {
-   if (metadata && path && tag) {
-      CFDictionarySetValue((CFMutableDictionaryRef)metadata, path, (const void*)tag);
-      return true;
+   return _CGImageMetadataSetEntry(metadata, parent, path, (CFTypeRef)tag);
+}
+
+bool CGImageMetadataSetValueWithPath(CGMutableImageMetadataRef metadata, CGImageMetadataTagRef parent, CFStringRef path, CFTypeRef value) {
+   if (value == (CFTypeRef)kCFNull) {
+      return false;
    }
-   return false;
+   return _CGImageMetadataSetEntry(metadata, parent, path, value);
 }

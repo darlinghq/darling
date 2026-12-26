@@ -25,6 +25,10 @@
 extern "C" {
 #endif
 
+/* How long to wait for the session manager's default nodes after the server has
+ * listed the nodes. Without an answer the first node stands for the default. */
+#define DARLING_PW_DEFAULTS_WAIT_NS 500000000LL
+
 /* PipeWire publishes channel positions either as "FL,FR" or as "[ FL FR ]".
  * Both forms describe the channels of the node when audio.channels is absent.
  * Returns 0 for an empty or unusable value. */

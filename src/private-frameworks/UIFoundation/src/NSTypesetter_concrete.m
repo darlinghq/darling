@@ -18,6 +18,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // Original - Christopher Lloyd <cjwl@objc.net>
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
 #import <AppKit/NSAttributedString.h>
@@ -34,6 +35,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #include <pthread.h>
 
 #import "NSBidiHelper.h"
+#import "NSTextAttachment-Private.h"
 
 @interface NSLayoutManager (private)
 - (void) _rollbackLatestFragment;
@@ -410,25 +412,34 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSTextAttachment *attachment =
                     [_attributes objectForKey: NSAttachmentAttributeName];
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
-            NSSize size = [cell cellSize];
+            NSSize size;
+            CGRect bounds;
+            if (NSTextAttachmentLayoutBounds(attachment, cell, _attributes, glyphIndex, &bounds)) {
+                size = NSMakeSize(bounds.size.width, bounds.size.height);
+                // Room above and below the baseline, for the attachment and the font.
+                fragmentHeight = MAX(_fontAscender, ceil(CGRectGetMaxY(bounds))) +
+                        MAX(ceil(-[_font descender]), ceil(-bounds.origin.y));
+            } else {
+                size = [cell cellSize];
+                fragmentHeight = size.height;
+            }
 
             [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
-            fragmentHeight = size.height;
-            /* An attachment has no glyph, so it must reserve its own width. Taking the font's
-             * null-glyph advance here left the run a few points wide while the attachment cell
-             * painted its full width over whatever followed (measured: a 24pt attachment reserved
-             * ~8pt and overprinted the next glyph). glyphMaxWidth already carried size.width for
-             * the wrapping tests, but only glyphAdvance moves the pen. */
-            glyphAdvance = size.width;
-            glyphMaxWidth = size.width;
+            /* An attachment has no glyph, so it must reserve its own width, after
+             * the advance of the glyph before it. The wrapping tests add both
+             * widths, so the maximum width must not count it again. */
+            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                            NSNullGlyph, _previousGlyph, &isNominal)
+                                   .x + size.width;
+            glyphMaxWidth = 0;
             _previousGlyph = NSNullGlyph;
         } else {
             if (glyph == NSControlGlyph) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"found a control glyph");
 #endif
-                fragmentWidth += _positionOfGlyph(_font, NULL, NSNullGlyph,
-                                                  _previousGlyph, &isNominal)
+                fragmentWidth += _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                                  NSNullGlyph, _previousGlyph, &isNominal)
                                          .x;
                 _previousGlyph = NSNullGlyph;
 
@@ -501,8 +512,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
 
-            glyphAdvance = _positionOfGlyph(_font, NULL, glyph, _previousGlyph,
-                                            &isNominal)
+            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                            glyph, _previousGlyph, &isNominal)
                                    .x;
             if (!isNominal && fragmentRange.length > 1) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -516,8 +527,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
             // Get the width of the glyph
-            glyphMaxWidth = _positionOfGlyph(_font, NULL, NSNullGlyph, glyph,
-                                             &isNominal)
+            glyphMaxWidth = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                             NSNullGlyph, glyph, &isNominal)
                                     .x;
         }
 
@@ -700,8 +711,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         }
 
         if (!advanceScanRect) {
-            CGFloat glyphAdvance = _positionOfGlyph(_font, NULL, NSNullGlyph,
-                                                    _previousGlyph, &isNominal)
+            CGFloat glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                                    NSNullGlyph, _previousGlyph, &isNominal)
                                            .x;
 
             fragmentWidth += glyphAdvance;
@@ -868,7 +879,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             }
         }
 
-        if (_alignment != NSLeftTextAlignment) {
+        // Nothing to align within when the container sets no width: the text
+        // starts at its left edge (macOS 26.7.3).
+        if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif

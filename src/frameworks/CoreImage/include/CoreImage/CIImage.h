@@ -21,6 +21,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreVideo/CVPixelBuffer.h>
 #include <ImageIO/CGImageProperties.h>
+#include <IOSurface/IOSurfaceRef.h>
 
 extern NSString *const kCIImageColorSpace;
 
@@ -38,6 +39,10 @@ extern const CIFormat kCIFormatRGBAf;
     /* Named as <QuartzCore/CIImage.h> names it, so a subclass built against either
        header finds the ivar. See the commit body. */
     CGImageRef _cgImage;
+    /* Where the extent starts; a transform can move it. */
+    CGPoint _origin;
+    /* Transforms take the nearest pixel instead of blending. */
+    BOOL _samplesNearest;
 }
 
 + (CIImage *) emptyImage;
@@ -45,10 +50,24 @@ extern const CIFormat kCIFormatRGBAf;
 // Only 32BGRA buffers are supported (premultiplied alpha); any other format gives nil.
 + (CIImage *) imageWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
+// A copy of a single-plane surface with 8-bit BGRA, RGBA, ARGB or ABGR pixels, or nil. Of the options only
+// kCIImageColorSpace is honoured (sRGB by default).
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface;
++ (CIImage *) imageWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface;
+- (instancetype) initWithIOSurface: (IOSurfaceRef) surface options: (NSDictionary *) options;
+// The first image of a file URL, or nil. Of the options only kCIImageApplyOrientationProperty is honoured.
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url;
++ (CIImage *) imageWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
+- (instancetype) initWithContentsOfURL: (NSURL *) url;
+- (instancetype) initWithContentsOfURL: (NSURL *) url options: (NSDictionary *) options;
 // The pixels this image is made of; NULL for the empty image.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.
 - (CIImage *) imageByApplyingCGOrientation: (int) orientation;
+- (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform;
+- (CIImage *) imageBySamplingNearest;
+- (CIImage *) imageBySamplingLinear;
 
 - initWithCGImage: (CGImageRef) cgImage;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;

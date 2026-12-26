@@ -27,8 +27,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "emu/emu_guest_alloc32.h"
 #include "emu/ppc/emu_ppc.h"
 
 static int failures = 0;
@@ -62,7 +64,10 @@ int main(void)
 	const uint8_t* page = (const uint8_t*)(uintptr_t)address;
 
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
-	check(be16(page + 0x1e) == 2, "version 2");
+	check(be16(page + 0x1e) == 4, "version 4");
+	long host_page_size = sysconf(_SC_PAGESIZE);
+	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
+	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
 
 	uint32_t caps = be32(page + 0x20);
 	check((caps & 0x00000001U) == 0, "no AltiVec in the capabilities");
@@ -73,8 +78,15 @@ int main(void)
 		ncpus = 255;
 	check(page[0x21] == (uint8_t)ncpus && ((caps >> 16) & 0xff) == (uint32_t)ncpus, "the number of processors");
 	check(((caps & 0x00008000U) != 0) == (ncpus == 1), "uniprocessor flag");
+	check(caps == (0x00000004U | 0x00000800U | 0x08000000U | 0x10000000U | 0x20000000U | ((uint32_t)ncpus << 16) | (ncpus == 1 ? 0x00008000U : 0)),
+		"the capabilities word is exactly as built");
 	check(page[0x24] == 0 && page[0x25] == 0, "no AltiVec, not 64-bit");
 	check(be16(page + 0x26) == 32, "cache line size");
+	check(be32(page + 0x2c) == 40, "a time base tick is 40 ns");
+	int unused_zero = 1;
+	for (int i = 0x29; i < 0x40; i++)
+		unused_zero &= (i >= 0x2c && i < 0x30) || page[i] == 0;
+	check(unused_zero, "0x029-0x02b and 0x030-0x03f are unused");
 
 	double d;
 	uint64_t bits = be64(page + 0x40);
@@ -94,6 +106,34 @@ int main(void)
 	int status = 0;
 	waitpid(child, &status, 0);
 	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "read-only");
+
+	// the host page sizes a guest can run on: a power of two from 4096 to 16384
+	const long accepted[] = {4096, 8192, 16384}, refused[] = {32768, 65536, 12288, 0, -1};
+	for (size_t i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++)
+		check(emu_ppc_host_page_size_ok(accepted[i]), "an accepted host page size");
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
+		check(!emu_ppc_host_page_size_ok(refused[i]), "a refused host page size");
+
+	// the main stack leaves [0xfffe0000, 0xffff8000) clear below the commpage so libobjc can map 0xfffec000..0xffff0000
+	check(PPC_MAIN_STACK_TOP == 0xfffe0000U, "PPC_MAIN_STACK_TOP is 0xfffe0000");
+	check((PPC_MAIN_STACK_TOP & 16383U) == 0, "PPC_MAIN_STACK_TOP is 16 KiB aligned");
+	check(0xfffec000U >= PPC_MAIN_STACK_TOP && 0xfffec000U + 16384U <= address,
+		"direct-dispatch page lies between PPC_MAIN_STACK_TOP and the commpage");
+	check(0xfffeff00U >= 0xfffec000U && 0xfffeff00U + 16U <= 0xffff0000U,
+		"0xfffeff00 trampoline fits inside the 16 KiB direct-dispatch page");
+
+	const size_t stack_probe_size = 65536U;
+	void* stack_probe = emu_guest32_host_mmap((void*)(uintptr_t)(PPC_MAIN_STACK_TOP - stack_probe_size),
+		stack_probe_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	check(stack_probe == (void*)(uintptr_t)(PPC_MAIN_STACK_TOP - stack_probe_size),
+		"stack probe maps just below PPC_MAIN_STACK_TOP");
+	long rtp_page = emu_guest32_mmap(emu_guest32_default(), 0xfffec000U, 16384U,
+		PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	check(rtp_page == 0xfffec000L, "hinted mmap succeeds at exact address 0xfffec000");
+	if (rtp_page >= 0)
+		check(emu_guest32_munmap(emu_guest32_default(), (uint32_t)rtp_page, 16384U) == 0, "unmap direct-dispatch page");
+	if (stack_probe != MAP_FAILED)
+		check(emu_guest32_host_munmap(stack_probe, stack_probe_size) == 0, "unmap stack probe");
 
 	printf("%d failures\n", failures);
 	return failures ? 1 : 0;

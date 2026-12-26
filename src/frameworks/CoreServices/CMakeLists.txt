@@ -109,9 +109,9 @@ endif ()
 darling_archs(coreservices_intel_archs FAMILY x86)
 darling_archs(coreservices_arm_archs FAMILY arm)
 darling_xarch_flags(coreservices_intel_reexports ARCHS ${coreservices_intel_archs}
-  OPTIONS "-Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport.exp")
+  OPTIONS "-Wl,-reexported_symbols_list,\"${CMAKE_CURRENT_SOURCE_DIR}/reexport.exp\"")
 darling_xarch_flags(coreservices_arm_reexports ARCHS ${coreservices_arm_archs}
-  OPTIONS "-Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp")
+  OPTIONS "-Wl,-reexported_symbols_list,\"${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp\"")
 set_property(TARGET CoreServices APPEND_STRING PROPERTY
   LINK_FLAGS " ${coreservices_intel_reexports} ${coreservices_arm_reexports}")
 

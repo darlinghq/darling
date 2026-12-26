@@ -6,7 +6,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/sem.h>
 #include <math.h>
+#include <net/if.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -15,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -116,6 +119,7 @@ static const uint32_t g_translated[] = {
 	243, 244,
 	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
 	187, 239, 383,
+	117, 393, 394, 420,
 };
 
 static void test_table(void)
@@ -290,6 +294,9 @@ static void test_io(void)
 		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
 	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
+	// fallocate passes its offset and length as two registers each
+	check(SYS(324, hf, 0, 0, 1, 16, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x100000010ULL,
+		"fallocate extends the file to offset + length");
 	close(hf);
 	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");
 	check(SYS(193, 0xfffffff8u, 0, 0, 0, 0, 0) == -EFAULT, "truncate64 rejects bad path pointer");
@@ -2662,6 +2669,331 @@ static void test_dlsym32_marshaller(void)
 	emu_guest32_munmap(emu_guest32_default(), (uint32_t)base, 3u * page);
 }
 
+static void test_sysv_sem(void)
+{
+	check(SYS(393, IPC_PRIVATE, (uint32_t)-1, IPC_CREAT | 0600, 0, 0, 0) == -EINVAL,
+		"semget rejects negative nsems with EINVAL");
+
+	long id = SYS(393, IPC_PRIVATE, 3, IPC_CREAT | IPC_EXCL | 0600, 0, 0, 0);
+	check(id >= 0, "semget(IPC_PRIVATE, 3) creates semaphore set");
+	if (id >= 0) {
+		const uint32_t semid = (uint32_t)id;
+		check(SYS(394, semid, 0, SETVAL, 7, 0, 0) == 0, "semctl SETVAL sets sem 0 to 7");
+		check(SYS(394, semid, 0, GETVAL, 0, 0, 0) == 7, "semctl GETVAL reads 7");
+		check(SYS(394, semid, 0, GETPID, 0, 0, 0) == getpid(), "semctl GETPID returns caller pid");
+		check(SYS(394, semid, 0, GETNCNT, 0, 0, 0) == 0, "semctl GETNCNT returns 0");
+		check(SYS(394, semid, 0, GETZCNT, 0, 0, 0) == 0, "semctl GETZCNT returns 0");
+		check(SYS(394, semid, 0, SETVAL, (uint32_t)-1, 0, 0) == -ERANGE,
+			"semctl SETVAL rejects negative value with ERANGE");
+		check(SYS(394, semid, 0, SETVAL, (uint32_t)(SEMVMX + 1), 0, 0) == -ERANGE,
+			"semctl SETVAL rejects value > SEMVMX with ERANGE");
+
+		uint16_t* vals = (uint16_t*)gbuf(3 * sizeof(uint16_t));
+		vals[0] = 2; vals[1] = 5; vals[2] = 9;
+		check(SYS(394, semid, 0, SETALL, guest(vals), 0, 0) == 0, "semctl SETALL writes array");
+		memset(vals, 0, 3 * sizeof(uint16_t));
+		check(SYS(394, semid, 0, GETALL, guest(vals), 0, 0) == 0 &&
+			vals[0] == 2 && vals[1] == 5 && vals[2] == 9, "semctl GETALL reads array back");
+		check(SYS(394, semid, 0, GETALL, 0, 0, 0) == -EFAULT,
+			"semctl GETALL rejects NULL buffer with EFAULT");
+		check(SYS(394, semid, 0, GETALL, 0xfffffffeU, 0, 0) == -EFAULT,
+			"semctl GETALL rejects buffer crossing 4 GiB with EFAULT");
+
+		struct i386_semid64_ds {
+			struct {
+				int32_t key;
+				uint32_t uid, gid, cuid, cgid;
+				uint16_t mode, pad1, seq, pad2;
+				uint32_t unused1, unused2;
+			} perm;
+			uint32_t otime, otime_high, ctime, ctime_high, nsems, unused3, unused4;
+		}* gds = (void*)gbuf(64);
+		check(SYS(394, semid, 0, IPC_STAT, guest(gds), 0, 0) == 0 && gds->nsems == 3 &&
+			(gds->perm.mode & 0777) == 0600, "semctl IPC_STAT returns 3 sems and mode 0600");
+		gds->perm.mode = 0640;
+		check(SYS(394, semid, 0, IPC_SET, guest(gds), 0, 0) == 0, "semctl IPC_SET updates mode");
+		memset(gds, 0, 64);
+		check(SYS(394, semid, 0, IPC_STAT, guest(gds), 0, 0) == 0 &&
+			(gds->perm.mode & 0777) == 0640, "semctl IPC_STAT observes updated mode 0640");
+
+		check(SYS(394, semid, 0, IPC_STAT, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_STAT rejects buffer crossing 4 GiB with EFAULT");
+		check(SYS(394, semid, 0, IPC_SET, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_SET rejects buffer crossing 4 GiB with EFAULT");
+		struct seminfo* info = (void*)gbuf(sizeof(struct seminfo));
+		long maxid = SYS(394, 0, 0, IPC_INFO, guest(info), 0, 0);
+		check(maxid >= 0 && info->semmsl > 0, "semctl IPC_INFO returns valid seminfo");
+		check(SYS(394, 0, 0, IPC_INFO, 0xfffffff0U, 0, 0) == -EFAULT,
+			"semctl IPC_INFO rejects buffer crossing 4 GiB with EFAULT");
+		memset(info, 0, sizeof(*info));
+		check(SYS(394, 0, 0, SEM_INFO, guest(info), 0, 0) >= 0 && info->semopm > 0,
+			"semctl SEM_INFO returns valid seminfo");
+		memset(gds, 0, 64);
+		long stat_any = SYS(394, 0, 0, SEM_STAT_ANY, guest(gds), 0, 0);
+		check(stat_any >= 0 || stat_any == -EINVAL || stat_any == -EACCES,
+			"semctl SEM_STAT_ANY converts result or returns kernel errno");
+
+		struct sembuf* sops = (void*)gbuf(sizeof(struct sembuf));
+		sops[0] = (struct sembuf){ .sem_num = 1, .sem_op = -2, .sem_flg = 0 };
+		struct timespec* ts64 = (void*)gbuf(sizeof(struct timespec));
+		ts64->tv_sec = 0; ts64->tv_nsec = 10000000L;
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == 0 &&
+			SYS(394, semid, 1, GETVAL, 0, 0, 0) == 3, "semtimedop_time64 decrements sem 1 from 5 to 3");
+		sops[0] = (struct sembuf){ .sem_num = 1, .sem_op = -10, .sem_flg = 0 };
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == -EAGAIN,
+			"semtimedop_time64 times out with EAGAIN");
+		check(SYS(420, semid, guest(sops), 0, 0, 0, 0) == -EINVAL,
+			"semtimedop_time64 rejects nsops=0 with EINVAL");
+		check(SYS(420, (uint32_t)-1, 0xfffffffeU, 1, 0xfffffff8U, 0, 0) == -EINVAL,
+			"semtimedop_time64 checks semid < 0 before reading sops or timeout");
+		check(SYS(420, semid, 0x10000000U, 0x2aaaaaabU, 0, 0, 0) == -E2BIG,
+			"semtimedop_time64 returns E2BIG on nsops overflow above semopm");
+		check(SYS(420, semid, 0xfffffffeU, 1, 0, 0, 0) == -EFAULT,
+			"semtimedop_time64 rejects sops crossing 4 GiB with EFAULT");
+		check(SYS(420, semid, guest(sops), 1, 0xfffffff8U, 0, 0) == -EFAULT,
+			"semtimedop_time64 rejects time64 timeout crossing 4 GiB with EFAULT");
+		ts64->tv_sec = -1; ts64->tv_nsec = 0;
+		check(SYS(420, semid, guest(sops), 1, guest(ts64), 0, 0) == -EINVAL,
+			"semtimedop_time64 rejects negative tv_sec with EINVAL");
+
+		uint32_t* argp = (uint32_t*)gbuf(sizeof(uint32_t));
+		*argp = guest(gds);
+		memset(gds, 0, 64);
+		check(SYS(117, SEMCTL, semid, 0, IPC_STAT | IPC_64, guest(argp), 0) == 0 && gds->nsems == 3,
+			"ipc(SEMCTL, IPC_STAT|IPC_64) succeeds");
+		check(SYS(117, SEMCTL, semid, 0, IPC_STAT, guest(argp), 0) == -ENOSYS,
+			"ipc(SEMCTL, IPC_STAT) without IPC_64 returns ENOSYS");
+		check(SYS(117, SEMCTL, semid, 0, IPC_SET, guest(argp), 0) == -ENOSYS,
+			"ipc(SEMCTL, IPC_SET) without IPC_64 returns ENOSYS");
+		gds->perm.mode = 0640;
+		check(SYS(117, SEMCTL, semid, 0, IPC_SET | IPC_64, guest(argp), 0) == 0,
+			"ipc(SEMCTL, IPC_SET|IPC_64) succeeds");
+		check(SYS(117, SEMCTL, semid, 0, GETVAL, 0, 0) == -EINVAL,
+			"ipc(SEMCTL) with NULL arg ptr returns EINVAL");
+		check(SYS(117, SEMCTL, semid, 0, GETVAL, 0xfffffffeU, 0) == -EFAULT,
+			"ipc(SEMCTL) rejects arg ptr crossing 4 GiB with EFAULT");
+		sops[0] = (struct sembuf){ .sem_num = 0, .sem_op = 4, .sem_flg = 0 };
+		check(SYS(117, SEMOP, semid, 1, 0, guest(sops), 0) == 0 &&
+			SYS(394, semid, 0, GETVAL, 0, 0, 0) == 6, "ipc(SEMOP) increments sem 0 from 2 to 6");
+		struct { int32_t sec, nsec; }* ts32 = (void*)gbuf(8);
+		ts32->sec = 0; ts32->nsec = 10000000;
+		sops[0] = (struct sembuf){ .sem_num = 0, .sem_op = -20, .sem_flg = 0 };
+		check(SYS(117, SEMTIMEDOP, semid, 1, 0, guest(sops), guest(ts32)) == -EAGAIN,
+			"ipc(SEMTIMEDOP) times out with EAGAIN");
+		check(SYS(117, SEMTIMEDOP, semid, 1, 0, guest(sops), 0xfffffffcU) == -EFAULT,
+			"ipc(SEMTIMEDOP) rejects time32 timeout crossing 4 GiB with EFAULT");
+		check(SYS(117, SHMGET, IPC_PRIVATE, 4096, IPC_CREAT | 0600, 0, 0) == -ENOSYS,
+			"ipc(SHMGET) returns ENOSYS");
+
+		check(SYS(394, semid, 0, IPC_RMID, 0, 0, 0) == 0, "semctl IPC_RMID cleans up set");
+	}
+
+	// Write-only (0200) set: IPC_STAT returns EACCES unless CAP_IPC_OWNER is held, exercising SETALL fallback.
+	long wo = SYS(393, IPC_PRIVATE, 1, IPC_CREAT | IPC_EXCL | 0200, 0, 0, 0);
+	check(wo >= 0, "semget(IPC_PRIVATE, 1, 0200) creates write-only set");
+	if (wo >= 0) {
+		const uint32_t woid = (uint32_t)wo;
+		uint16_t* wval = (uint16_t*)gbuf(sizeof(uint16_t));
+		*wval = 1;
+		check(SYS(394, woid, 0, SETALL, guest(wval), 0, 0) == 0,
+			"semctl SETALL succeeds on write-only set");
+		check(SYS(394, woid, 0, SETALL, 0, 0, 0) == -EFAULT,
+			"semctl SETALL rejects NULL buffer on write-only set with EFAULT");
+		check(SYS(394, woid, 0, SETALL, 0xfffff000U, 0, 0) == -EFAULT,
+			"semctl SETALL rejects buffer near 4 GiB on write-only set with EFAULT");
+		check(SYS(394, woid, 0, IPC_RMID, 0, 0, 0) == 0, "write-only set cleaned up");
+	}
+
+	long id2 = SYS(117, SEMGET, IPC_PRIVATE, 1, IPC_CREAT | IPC_EXCL | 0600, 0, 0);
+	check(id2 >= 0, "ipc(SEMGET) creates semaphore set");
+	if (id2 >= 0)
+		check(SYS(394, (uint32_t)id2, 0, IPC_RMID, 0, 0, 0) == 0, "ipc(SEMGET) set cleaned up");
+}
+
+static void test_net_ioctls(void)
+{
+	int s = socket(AF_INET, SOCK_DGRAM, 0);
+	check(s >= 0, "net ioctl test socket created");
+	if (s < 0)
+		return;
+
+	int p[2] = { -1, -1 };
+	check(pipe(p) == 0, "net ioctl test pipe created");
+
+	// Size query with ifc_buf == NULL matches host entry count scaled to 32 bytes.
+	struct ifconf hifc = { .ifc_len = 0, .ifc_buf = NULL };
+	int hr = ioctl(s, SIOCGIFCONF, &hifc);
+	check(hr == 0 && hifc.ifc_len >= 0, "host SIOCGIFCONF size query succeeds");
+	size_t hcount = (hr == 0 && hifc.ifc_len >= 0) ? (size_t)hifc.ifc_len / sizeof(struct ifreq) : 0;
+
+	uint8_t* gifc = gbuf(8);
+	memset(gifc, 0, 8);
+	check(SYS(54, s, 0x8912 /* SIOCGIFCONF */, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32)
+		&& field(gifc, 4, 4) == 0,
+		"SIOCGIFCONF size query returns host count * 32");
+
+	// Buffer query packs 32-byte entries matching host and leaves trailing sentinel intact.
+	size_t buf_entries = hcount > 0 ? hcount : 1;
+	uint8_t* gentries = gbuf(buf_entries * 32 + 16);
+	memset(gentries, 0xaa, buf_entries * 32 + 16);
+	uint32_t len32 = (uint32_t)(buf_entries * 32);
+	uint32_t ptr32 = guest(gentries);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF buffer query returns packed byte length");
+	int sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < buf_entries * 32 + 16; i++)
+		if (gentries[i] != 0xaa)
+			sentinel_ok = 0;
+	check(sentinel_ok, "SIOCGIFCONF does not overwrite past written 32-byte entries");
+
+	char ifname[IFNAMSIZ];
+	memset(ifname, 0, sizeof(ifname));
+	if (hcount > 0) {
+		struct ifreq* hbuf = calloc(hcount, sizeof(struct ifreq));
+		hifc.ifc_len = (int)(hcount * sizeof(struct ifreq));
+		hifc.ifc_buf = (char*)hbuf;
+		check(ioctl(s, SIOCGIFCONF, &hifc) == 0, "host SIOCGIFCONF buffer query");
+		int match = 1;
+		for (size_t i = 0; i < hcount; i++) {
+			if (memcmp(gentries + i * 32, &hbuf[i], 32) != 0)
+				match = 0;
+		}
+		check(match, "SIOCGIFCONF entries match first 32 bytes of host ifreq");
+		memcpy(ifname, hbuf[0].ifr_name, IFNAMSIZ);
+		free(hbuf);
+	}
+
+	// Exact 1-entry buffer, partial buffer (< 32 B), negative length, bad fd, non-socket fd, EFAULT, huge length.
+	uint8_t* one = gbuf(48);
+	memset(one, 0xbb, 48);
+	len32 = 32;
+	ptr32 = guest(one);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	int32_t expected_one = hcount > 0 ? 32 : 0;
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == expected_one
+		&& one[32] == 0xbb && one[39] == 0xbb,
+		"SIOCGIFCONF exact 32-byte buffer preserves trailing guard bytes");
+
+	memset(one, 0xcc, 48);
+	len32 = 16;
+	memcpy(gifc, &len32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0 && one[0] == 0xcc,
+		"SIOCGIFCONF partial buffer (<32 B) returns 0 bytes");
+
+	int32_t neg = -1;
+	memcpy(gifc, &neg, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == 0,
+		"SIOCGIFCONF negative length with non-NULL buf matches host (0)");
+
+	len32 = 0;
+	ptr32 = 0;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, -1, 0x8912, guest(gifc), 0, 0, 0) == -EBADF, "SIOCGIFCONF bad fd returns EBADF");
+	if (p[0] >= 0) {
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF pipe returns ENOTTY");
+		len32 = 0;
+		ptr32 = guest(one);
+		memcpy(gifc, &len32, 4);
+		memcpy(gifc + 4, &ptr32, 4);
+		check(SYS(54, p[0], 0x8912, guest(gifc), 0, 0, 0) == -ENOTTY, "SIOCGIFCONF 0-len pipe returns ENOTTY");
+	}
+
+	len32 = 16;
+	ptr32 = 0xfffffffcu;
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == -EFAULT, "SIOCGIFCONF buf crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8912, 0xfffffffcu, 0, 0, 0) == -EFAULT, "SIOCGIFCONF struct crossing 4 GiB returns EFAULT");
+
+	// Large ifc_len (> 256 entries) with non-NULL buf exercises the size-probe path.
+	size_t probe_entries = hcount > 300 ? hcount : 300;
+	uint8_t* probe_buf = gbuf(probe_entries * 32 + 16);
+	memset(probe_buf, 0xee, probe_entries * 32 + 16);
+	len32 = (uint32_t)(probe_entries * 32);
+	ptr32 = guest(probe_buf);
+	memcpy(gifc, &len32, 4);
+	memcpy(gifc + 4, &ptr32, 4);
+	check(SYS(54, s, 0x8912, guest(gifc), 0, 0, 0) == 0
+		&& (int32_t)field(gifc, 0, 4) == (int32_t)(hcount * 32),
+		"SIOCGIFCONF large len (>256 entries) with non-NULL buf probes and succeeds");
+	int probe_sentinel_ok = 1;
+	for (size_t i = hcount * 32; i < probe_entries * 32 + 16; i++)
+		if (probe_buf[i] != 0xee)
+			probe_sentinel_ok = 0;
+	check(probe_sentinel_ok, "SIOCGIFCONF large len preserves trailing guard bytes");
+	if (hcount > 0) {
+		check(memcmp(probe_buf, gentries, hcount * 32) == 0,
+			"SIOCGIFCONF large len entries match normal query");
+	} else {
+		printf("NOTE: host reported 0 IPv4 interfaces; skipping entry and SIOCGIF* comparisons\n");
+	}
+
+	// Single-interface SIOCGIF* ioctls with guard bytes at offsets 32..47.
+	uint8_t* ifr = gbuf(48);
+	const uint32_t ifreq_cmds[] = {
+		0x8913, 0x8915, 0x8917, 0x8919, 0x891b, 0x8921, 0x8927, 0x8933,
+	};
+	if (ifname[0] != '\0') {
+		int all_match = 1, all_guard = 1;
+		for (size_t i = 0; i < sizeof(ifreq_cmds) / sizeof(ifreq_cmds[0]); i++) {
+			struct ifreq hreq;
+			memset(&hreq, 0, sizeof(hreq));
+			memcpy(hreq.ifr_name, ifname, IFNAMSIZ);
+			int ok = ioctl(s, ifreq_cmds[i], &hreq);
+			int herr = errno;
+			memset(ifr, 0xdd, 48);
+			memset(ifr, 0, 32);
+			memcpy(ifr, ifname, IFNAMSIZ);
+			long gr = SYS(54, s, ifreq_cmds[i], guest(ifr), 0, 0, 0);
+			if (ok == 0) {
+				if (gr != 0 || memcmp(ifr, &hreq, 32) != 0)
+					all_match = 0;
+			} else if (gr != -herr) {
+				all_match = 0;
+			}
+			for (size_t j = 32; j < 48; j++)
+				if (ifr[j] != 0xdd)
+					all_guard = 0;
+		}
+		check(all_match, "SIOCGIF* ioctls match host first 32 bytes");
+		check(all_guard, "SIOCGIF* ioctls never write past byte 32");
+	}
+
+	memset(ifr, 0, 32);
+	strcpy((char*)ifr, "nonexist99");
+	check(SYS(54, s, 0x8913 /* SIOCGIFFLAGS */, guest(ifr), 0, 0, 0) == -ENODEV,
+		"SIOCGIFFLAGS unknown interface returns ENODEV");
+	check(SYS(54, s, 0x8913, 0xfffffff0u, 0, 0, 0) == -EFAULT,
+		"SIOCGIFFLAGS crossing 4 GiB returns EFAULT");
+
+	// FIOSETOWN / FIOGETOWN round-trip on socket plus EFAULT boundary check.
+	uint8_t* owner = gbuf(4);
+	int32_t self = (int32_t)getpid();
+	memcpy(owner, &self, 4);
+	check(SYS(54, s, 0x8901 /* FIOSETOWN */, guest(owner), 0, 0, 0) == 0, "ioctl FIOSETOWN");
+	memset(owner, 0, 4);
+	check(SYS(54, s, 0x8903 /* FIOGETOWN */, guest(owner), 0, 0, 0) == 0
+		&& (int32_t)field(owner, 0, 4) == self,
+		"ioctl FIOGETOWN round-trips pid");
+	check(SYS(54, s, 0x8901, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOSETOWN crossing 4 GiB returns EFAULT");
+	check(SYS(54, s, 0x8903, 0xfffffffdu, 0, 0, 0) == -EFAULT, "FIOGETOWN crossing 4 GiB returns EFAULT");
+
+	if (p[0] >= 0) {
+		close(p[0]);
+		close(p[1]);
+	}
+	close(s);
+}
+
 int main(void)
 {
 	struct emu_guest_space32* space = emu_guest32_default();
@@ -2703,6 +3035,8 @@ int main(void)
 	test_proc_timers_and_waitid();
 	test_dlsym32_sig_tables();
 	test_dlsym32_marshaller();
+	test_sysv_sem();
+	test_net_ioctls();
 	if (failures) {
 		printf("%d check(s) failed\n", failures);
 		return 1;

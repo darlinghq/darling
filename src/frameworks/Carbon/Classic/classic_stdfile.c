@@ -209,6 +209,8 @@ CLASSIC_LATE_VOID(GetDialogItemText, (void *handle, uint8_t *text), (handle, tex
 CLASSIC_LATE_VOID(SetDialogItemText, (void *handle, const uint8_t *text), (handle, text))
 CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t item, int16_t start, int16_t end), (dialog, item, start, end))
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(HiliteControl, (void *control, int16_t state), (control, state))
+CLASSIC_LATE(int16_t, GetControlHilite, (void *control), (control))
 CLASSIC_LATE(int32_t, SetDialogDefaultItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(int32_t, SetDialogCancelItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(void *, GetDialogWindow, (void *dialog), (dialog))
@@ -241,8 +243,9 @@ CLASSIC_LATE(int16_t, FSGetVolumeInfo, (int16_t volume, uint32_t index, int16_t 
    sfItemCancelButton 2, sfItemEjectButton 5, sfItemDesktopButton 6, sfItemFileListUser 7, sfItemPopUpMenuUser 8, sfItemFileNameTextEdit 10
    and sfItemPromptStaticText 11) */
 enum {
+	DIMMED = 255,  /* the hilite state of an inactive control */
 	DT_USER = 0, DT_BUTTON = 4, DT_STATIC = 8, DT_EDIT = 16, DT_DISABLED = 128,
-	EV_NULL = 0, EV_MOUSE_DOWN = 1, EV_KEY_DOWN = 3, EV_AUTO_KEY = 5, EV_MESSAGE = 2, EV_WHEN = 6, EV_WHERE = 10,
+	EV_NULL = 0, EV_MOUSE_DOWN = 1, EV_KEY_DOWN = 3, EV_AUTO_KEY = 5, EV_MESSAGE = 2, EV_WHEN = 6, EV_WHERE = 10, EV_MODIFIERS = 14, CMD_KEY = 0x100,
 	HOOK_NULL_EVENT = 100,
 	KEY_UP = 0x1E, KEY_DOWN = 0x1F,
 	ROW_H = 14, DLG_W = 348, DLG_H_GET = 162, DLG_H_PUT = 176, BTN_LEFT = 248, BTN_RIGHT = 340,
@@ -384,7 +387,7 @@ static void *make_items(struct sfdlg *s, int *height)
 		memset(raw, 0, 4);
 		memcpy(raw + 4, items[i].box, 8);
 		raw[12] = items[i].type;
-		raw[13] = (uint8_t)padded;
+		raw[13] = (uint8_t)len;  /* the text's own length; the pad byte is not part of it */
 		memset(raw + 14, 0, (size_t)padded);
 		memcpy(raw + 14, items[i].text, (size_t)len);
 		raw += 14 + padded;
@@ -526,11 +529,38 @@ static void read_directory(struct sfdlg *s)
 		s->count++;
 	}
 	qsort(s->entries, (size_t)s->count, sizeof *s->entries, compare_entries);
+	/* The open dialog comes up with the first item of its list selected, so Return and Open take it (Inside Macintosh: Files, Standard
+	   File Package, figures 3-1, 3-7 and 3-8); the list of a save dialog is not a selection of what to save. */
+	if (!rq->put && s->count > 0)
+		s->sel = 0;
+}
+
+/* The control of the Open button of a dialog that gets a file, NULL when the dialog has none */
+static void *open_button(const struct sfdlg *s)
+{
+	uint8_t box[8];
+	int16_t type = 0;
+	void *handle = NULL;
+
+	if (s->rq->put || s->dialog == NULL)
+		return NULL;
+	GetDialogItem(s->dialog, (int16_t)s->it_open, &type, &handle, box);
+	return (type & 0x7C) == DT_BUTTON ? handle : NULL;
+}
+
+/* The Open button is dimmed while nothing is selected (Inside Macintosh: Files, Standard File Package, "Selecting Volumes and Directories") */
+static void update_open_button(const struct sfdlg *s)
+{
+	void *button = open_button(s);
+
+	if (button != NULL)
+		HiliteControl(button, s->sel < 0 ? DIMMED : 0);
 }
 
 static void show_directory(struct sfdlg *s)
 {
 	read_directory(s);
+	update_open_button(s);
 	set_sf_directory(s->vol, s->dir);
 	DrawDialog(s->dialog);
 }
@@ -631,6 +661,7 @@ static void select_entry(struct sfdlg *s, int index)
 	clamp_scroll(s);
 	if (s->rq->put && !s->entries[index].is_dir)
 		set_text(s, s->it_name, s->entries[index].name);
+	update_open_button(s);
 	DrawDialog(s->dialog);
 }
 
@@ -684,6 +715,15 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 			*item = (int16_t)s->it_list;
 			return 1;
 		}
+		if (s->it_dir != 0) {
+			/* a program's own dialog may have the item disabled, and ModalDialog does not answer a click in it then */
+			memset(box, 0, sizeof box);
+			GetDialogItem(dialog, (int16_t)s->it_dir, &type, &handle, box);
+			if (rect_has(box, v, h)) {
+				*item = (int16_t)s->it_dir;
+				return 1;
+			}
+		}
 		if (s->it_scroll != 0) {
 			GetDialogItem(dialog, (int16_t)s->it_scroll, &type, &handle, box);
 			if (rect_has(box, v, h)) {
@@ -698,6 +738,12 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 	}
 	if ((what == EV_KEY_DOWN || what == EV_AUTO_KEY) && !s->rq->put) {
 		int key = (int)(classic_get32(ev + EV_MESSAGE) & 0xFF);
+
+		/* Command-Up Arrow shows the folder that has the folder shown (Inside Macintosh: Files, Standard File Package, the keyboard equivalents) */
+		if (key == KEY_UP && s->it_dir != 0 && (classic_get16(ev + EV_MODIFIERS) & CMD_KEY) != 0) {
+			*item = (int16_t)s->it_dir;
+			return 1;
+		}
 
 		if (key == KEY_UP || key == KEY_DOWN) {
 			select_entry(s, s->sel < 0 ? 0 : s->sel + (key == KEY_DOWN ? 1 : -1));
@@ -971,6 +1017,7 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	SetDialogDefaultItem(s.dialog, (int16_t)s.it_open);
 	SetDialogCancelItem(s.dialog, (int16_t)s.it_cancel);
 	read_directory(&s);
+	update_open_button(&s);
 	set_sf_directory(s.vol, s.dir);
 	if (s.it_name != 0) {
 		uint8_t text[256];
@@ -984,6 +1031,8 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	for (;;) {
 		item = 0;
 		ModalDialog((void *)(uintptr_t)sf_modal_filter, &item);
+		if (item == s.it_open && open_button(&s) != NULL && GetControlHilite(open_button(&s)) == DIMMED)
+			continue;  /* the Return key does nothing either while the button is dimmed */
 		item = call_hook_synced(&s, item);
 		if (process_item(&s, item))
 			break;
@@ -1144,17 +1193,43 @@ static void fill_standard_reply(uint8_t *reply, int put, const uint8_t spec[FSSP
 	note_directory(spec);
 }
 
+/* The dialog of the package is the current port while it runs (a hook draws in it), and the window or port the program had
+   current before the call is current again when it returns: the dialog is the package's, and the program goes on drawing
+   where it was. Inside Macintosh: Files does not say what the current port is afterwards; programs that draw or call
+   ValidRect right after the call, with no SetPort of their own, rely on it being theirs (GUESS SF3). */
+static void *current_port(void)
+{
+	void (*get_port)(void **) = (void (*)(void **))classic_glue_import("GetPort");
+	void *port = NULL;
+
+	if (get_port != NULL)
+		get_port(&port);
+	return port;
+}
+
+static void restore_port(void *port)
+{
+	void (*set_port)(void *) = (void (*)(void *))classic_glue_import("SetPort");
+
+	if (set_port != NULL && port != NULL)
+		set_port(port);
+}
+
 static void ask(struct request *rq, uint8_t *reply, int standard)
 {
 	uint8_t spec[FSSPEC_SIZE];
 	uint32_t type = 0;
 	uint16_t flags = 0;
-	int replacing = 0;
+	int replacing = 0, chosen;
+	void *port;
 
 	if (reply == NULL)
 		return;
 	rq->live_reply = standard ? reply : NULL;
-	if (!run_dialog(rq, spec, &type, &flags, &replacing)) {
+	port = current_port();
+	chosen = run_dialog(rq, spec, &type, &flags, &replacing);
+	restore_port(port);
+	if (!chosen) {
 		memset(reply, 0, standard ? STD_SIZE : SFREPLY_SIZE);
 		return;
 	}

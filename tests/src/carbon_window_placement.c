@@ -11,7 +11,8 @@
 //   carbon_window_placement
 //
 // Lines the harness reads:
-//   WINDOWS_READY doc=L,T,R,B palette=L,T,R,B inside=L,T,R,B bar=H   the windows are shown (content rectangles)
+//   WINDOWS_READY doc=L,T,R,B palette=L,T,R,B inside=L,T,R,B bar=H content=L,T   the windows are shown (the content
+//                                                     rectangles asked for, and where the program now sees the document's)
 //   MENU_READY menu=X,Y                               a menu at that place (below the bar) is going to be open
 //   PASS carbon_window_placement / FAIL ...
 //
@@ -158,9 +159,13 @@ int main(int argc, char** argv)
 	SelectWindow(doc);
 	ShowWindow(inside);
 	spin(2500);
-	printf("WINDOWS_READY doc=%d,%d,%d,%d palette=%d,%d,%d,%d inside=%d,%d,%d,%d bar=22\n", docRect.left, docRect.top, docRect.right,
-		docRect.bottom, paletteRect.left, paletteRect.top, paletteRect.right, paletteRect.bottom, insideRect.left, insideRect.top,
-		insideRect.right, insideRect.bottom);
+	// Where the program sees the document window: a window system that does not let a client move its windows keeps the
+	// place it gave, and the program reads that place
+	Rect docNow = { 0, 0, 0, 0 };
+	CHECK(GetWindowBounds(doc, kWindowContentRgn, &docNow) == noErr);
+	printf("WINDOWS_READY doc=%d,%d,%d,%d palette=%d,%d,%d,%d inside=%d,%d,%d,%d bar=22 content=%d,%d\n", docRect.left, docRect.top,
+		docRect.right, docRect.bottom, paletteRect.left, paletteRect.top, paletteRect.right, paletteRect.bottom, insideRect.left,
+		insideRect.top, insideRect.right, insideRect.bottom, docNow.left, docNow.top);
 	spin(6000);
 
 	pthread_t thread;

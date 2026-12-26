@@ -21,6 +21,8 @@
 #include <ColorSync/ColorSync.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <dlfcn.h>
+#include <stdint.h>
 
 static int verbose = 0;
 
@@ -29,16 +31,33 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* CGDisplayCreateUUIDFromDisplayID(void)
+// CoreGraphics knows the displays and makes their UUIDs, as on macOS, where ColorSync asks CoreGraphics. Here
+// CoreGraphics links ColorSync, so it is loaded when a display is first asked about.
+static void *coreGraphicsSymbol(const char *name)
 {
-    if (verbose) puts("STUB: CGDisplayCreateUUIDFromDisplayID called");
-    return NULL;
+    static void *coreGraphics;
+    if (coreGraphics == NULL)
+        coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics", RTLD_LAZY);
+    return coreGraphics != NULL ? dlsym(coreGraphics, name) : NULL;
 }
 
-void* CGDisplayGetDisplayIDFromUUID(void)
+// QUIRK: the display ID 0 (kCGNullDirectDisplay) gives the UUID of the main display. Not documented. Evidence:
+// black-box observation on macOS 26.7.3 and 27.3 (tier 2). NULL for any other ID that is not a display.
+// Test: tests/src/colorsync_display_uuid.m.
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID)
 {
-    if (verbose) puts("STUB: CGDisplayGetDisplayIDFromUUID called");
-    return NULL;
+    CFUUIDRef (*copyUUID)(uint32_t) = coreGraphicsSymbol("_CGSDisplayCopyUUID");
+    uint32_t (*mainDisplay)(void) = coreGraphicsSymbol("CGMainDisplayID");
+    if (copyUUID == NULL || mainDisplay == NULL)
+        return NULL;
+    return copyUUID(displayID != 0 ? displayID : mainDisplay());
+}
+
+// 0 for a UUID of no display. macOS crashes on NULL; here it is one of those.
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid)
+{
+    uint32_t (*displayForUUID)(CFUUIDRef) = coreGraphicsSymbol("_CGSDisplayForUUID");
+    return displayForUUID != NULL ? displayForUUID(uuid) : 0;
 }
 
 void* CMProfileFromColorSyncProfile(void)
@@ -206,18 +225,6 @@ void* ColorSyncIterateDeviceProfiles(void)
 void* ColorSyncIterateInstalledCMMs(void)
 {
     if (verbose) puts("STUB: ColorSyncIterateInstalledCMMs called");
-    return NULL;
-}
-
-void* ColorSyncIterateInstalledProfiles(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfiles called");
-    return NULL;
-}
-
-void* ColorSyncIterateInstalledProfilesWithOptions(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfilesWithOptions called");
     return NULL;
 }
 
@@ -635,6 +642,12 @@ CFStringRef kColorSyncProfileHeader      = CFSTR("com.apple.ColorSync.ProfileHea
 CFStringRef kColorSyncProfileDescription = CFSTR("com.apple.ColorSync.ProfileDescription");
 CFStringRef kColorSyncProfileURL         = CFSTR("com.apple.ColorSync.ProfileURL");
 CFStringRef kColorSyncProfileMD5Digest   = CFSTR("com.apple.ColorSync.ProfileMD5Digest");
+
+// Printed by a program run in a Darling guest that loaded Apple's ColorSync from the macOS 26.6.2 (25G83) shared
+// cache; not checked on 27.0.1.
+CFStringRef kColorSyncBadDescription         = CFSTR("This profile has a bad description tag");
+CFStringRef kColorSyncMissingDescription     = CFSTR("This profile has no description tag");
+CFStringRef kColorSyncDoNotValidateProfiles  = CFSTR("com.apple.ColorSync.DoNotValidateProfiles");
 
 CFStringRef kColorSyncProfile                           = CFSTR("ColorSyncProfile");
 CFStringRef kColorSyncRenderingIntent                   = CFSTR("ColorSyncRenderingIntent");

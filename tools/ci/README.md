@@ -72,7 +72,9 @@ What is reused: per unit, never per layer. The plan asks the store (one release 
 packs exist; a unit that hits is not built, a shard whose units all hit is no job, and a layer without jobs is
 skipped, so a run with everything stored pays no setup. A change in one framework changes its key and those of the
 units that list it as a dependency, and nothing else; `rest` is keyed by the directories it builds and the units it
-links against, not by `src` as a whole.
+links against, not by `src` as a whole. The script adds to its key the directories that `src/CMakeLists.txt` and
+the lists of the frameworks add without a unit, or with one that is not in `frameworks.json` yet. What such a directory
+links against is not in the key until `frameworks.json` is made again.
 
 ## Layers, shards, slices
 
@@ -237,3 +239,10 @@ before. The `plan` job and the main `collect` job stay on the runner.
 * The Linux part and the Swift overlays of arm64 lack dependencies between their targets and sometimes need a
   second run of ninja in a job.
 * `rest` imports every unit: the packs of all units are downloaded by its job.
+
+## Linux part per distribution
+
+`.github/workflows/nightly-native.yaml` builds `core_native` (`DARLING_BUILD_MACHO=OFF`) with `nightly-native.sh` in
+containers of Ubuntu 26.04, Debian 13, Fedora 44 and 45 and Arch, on x86_64 and arm64. It builds the commit of the
+run, when started by hand or called by another workflow. Each job uploads `core_native.tar` (a tar keeps the file
+modes) as the artifact `native-<distro>-<X64|ARM64>`.

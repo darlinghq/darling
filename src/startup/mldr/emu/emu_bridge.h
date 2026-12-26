@@ -12,7 +12,7 @@ struct load_results;
 extern "C" {
 #endif
 
-#define DARLING_EMU_ELFCALL_COUNT            36U
+#define DARLING_EMU_ELFCALL_COUNT            37U
 #define DARLING_EMU_ELFCALL_SYSCALL_BASE     0x44415200U
 #define DARLING_EMU_DLSYM_SYSCALL_BASE       0x44420000U
 #define DARLING_EMU_DLSYM_MAX_SLOTS          2048U
@@ -254,6 +254,10 @@ darling_thread_create_callbacks_t emu_wrap_guest_thread_callbacks(darling_thread
 long emu_linux_syscall_dispatch(struct emu_x86_64_state* state);
 
 int emu_copy_to_guest(void* guest, const void* src, size_t len);
+// An emulator that can copy guest memory without a system call installs its copy here, before its first guest code
+// runs: emu_copy_to_guest and emu_copy_from_guest then use it for guest memory below `limit`, which is where all of the
+// guest's memory is (a range that reaches past it is -EFAULT). The copy returns 0 or -EFAULT.
+void emu_set_guest_copy(int (*copy)(void* dst, const void* src, size_t len), uint64_t limit);
 int emu_copy_from_guest(void* dst, const void* guest, size_t len);
 
 void emu_set_current_thread_gs_base(uint64_t gs_base);

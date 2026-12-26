@@ -7,6 +7,7 @@
 #include "classic_be.h"
 #include "classic_callback.h"
 #include "classic_gestalt.h"
+#include "classic_internal.h"
 
 enum {
 	noErr = 0, paramErr = -50,
@@ -21,6 +22,9 @@ enum { NO_MMU = 0, MMU_68030 = 3, MMU_68040 = 4 };
 enum { ADDR_32_BIT_ADDRESSING = 1u << 0, ADDR_32_BIT_SYS_ZONE = 1u << 1, ADDR_32_BIT_CAPABLE = 1u << 2 };
 /* gestaltMachineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "Machine Type") */
 enum { MACH_PLUS = 4, MACH_II = 6, MACH_II_CI = 11, MACH_QUADRA_700 = 22 };
+/* SysEnvRec machineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "The System Environment Record"): a model
+   after the Macintosh IIfx, the Quadra 700 among them, is envMachUnknown */
+enum { ENV_MACH_UNKNOWN = 0, ENV_MAC_PLUS = 2, ENV_MAC_II = 4, ENV_MAC_II_CI = 9 };
 enum { SYSA_68K = 1 };  /* Multiversal Gestalt.yaml: gestalt68k */
 /* gestaltVersion ('vers'): the version of the Gestalt Manager, in the low-order word; "the current version is 1" (Inside Macintosh: Operating
    System Utilities, Gestalt Manager, Environmental Selectors) */
@@ -30,6 +34,8 @@ enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revis
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
 enum { SYSV_761 = 0x0761, SYSV_81 = 0x0810, APPEARANCE_EXISTS = 1u << 0, APPEARANCE_101 = 0x0101, CFM_PRESENT = 1u << 0 };
 enum { STD_FILE_58 = 1u << 0 };  /* gestaltStandardFileAttr: bit 0 is gestaltStandardFile58, the enhanced Standard File calls (StandardGetFile, CustomGetFile) */
+/* 'qtim', a NumVersion: QuickTime 7.7.3, what CarbonCore's Gestalt.cpp answers a Mach-O program */
+enum { QUICKTIME_VERSION = 0x07738000 };
 /* gestaltSoundAttr: stereo (bit 0), stereo mixing (1), the Sound Input Manager (3), 16-bit sound I/O (7), SndPlayDoubleBuffer (10), more than one
    channel (11) and 16-bit audio (12); no bit for an input device */
 enum { SOUND_ATTRIBUTES = 1u << 0 | 1u << 1 | 1u << 3 | 1u << 7 | 1u << 10 | 1u << 11 | 1u << 12 };
@@ -48,12 +54,14 @@ static const struct {
 	uint8_t cput, proc, fpu, mmu;
 	uint8_t addr;
 	uint8_t machine;  /* 'mach': the machine type that the model stands for, GUESS C79 */
+	uint8_t env_machine;  /* SysEnvRec machineType of the same machine, in SysEnvirons' own numbering (GUESS C29) */
 } MODELS[] = {
-	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS },
-	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS },
-	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II },
-	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI },
-	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700 },
+	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS, ENV_MAC_PLUS },
+	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS, ENV_MAC_PLUS },
+	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II, ENV_MAC_II },
+	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI, ENV_MAC_II_CI },
+	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700,
+		ENV_MACH_UNKNOWN },
 };
 
 static struct {
@@ -120,6 +128,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('c', 'p', 'n', 't'): *v = COMPONENT_MGR_VERSION; return 1;  /* classic_components.c (GUESS CD13) */
 	case SEL('q', 'd', ' ', ' '): *v = QD_32_BIT_13; return 1;
 	case SEL('q', 'd', 'r', 'w'): *v = QDRW_COLOR_DEEP_DIRECT; return 1;
+	case SEL('q', 't', 'i', 'm'): *v = QUICKTIME_VERSION; return 1;  /* the Movie Toolbox traps are served */
 	case SEL('r', 'o', 'm', 'v'): *v = classic_rom_version(MODELS[env.model].model); return 1;
 	case SEL('s', 'y', 's', 'a'): *v = SYSA_68K; return 1;
 	case SEL('r', 's', 'r', 'c'): *v = RSRC_NO_PARTIAL_RESOURCES; return 1;
@@ -271,7 +280,7 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
    padded to a word each. */
 enum { ENV_VERSION_AT = 0, ENV_MACHINE_AT = 2, ENV_SYSTEM_VERSION_AT = 4, ENV_PROCESSOR_AT = 6, ENV_HAS_FPU_AT = 8,
 	ENV_HAS_COLOR_QD_AT = 9, ENV_KEYBOARD_AT = 10, ENV_APPLETALK_AT = 12, ENV_SYS_VREFNUM_AT = 14 };
-enum { CUR_SYS_ENV_VERS = 2, ENV_MACH_UNKNOWN = 0, DEFAULT_VOLUME_VREFNUM = 0 };
+enum { CUR_SYS_ENV_VERS = 2, DEFAULT_VOLUME_VREFNUM = 0 };
 
 /* Gestalt as a classic System answers it, 0 where the selector has no answer. */
 static int32_t gestalt_or_0(uint32_t selector)
@@ -294,7 +303,8 @@ int16_t ClassicSysEnvirons(int16_t versionRequested, void *theWorld)
 	/* A version above 2 is answered with the version 2 record and its own version, as the book says a later revision
 	   would (GUESS C37). */
 	classic_put16(w + ENV_VERSION_AT, (uint16_t)(versionRequested > CUR_SYS_ENV_VERS ? CUR_SYS_ENV_VERS : versionRequested));
-	classic_put16(w + ENV_MACHINE_AT, ENV_MACH_UNKNOWN);
+	/* the machine the CPU model stands for, as 'mach' names it; a CFM-68K process is on a PowerPC machine (GUESS TB4) */
+	classic_put16(w + ENV_MACHINE_AT, env.cfm68k ? ENV_MACH_UNKNOWN : MODELS[env.model].env_machine);
 	classic_put16(w + ENV_SYSTEM_VERSION_AT, (uint16_t)gestalt_or_0(SEL('s', 'y', 's', 'v')));
 	classic_put16(w + ENV_PROCESSOR_AT, (uint16_t)gestalt_or_0(SEL('p', 'r', 'o', 'c')));
 	w[ENV_HAS_FPU_AT] = gestalt_or_0(SEL('f', 'p', 'u', ' ')) != NO_FPU;

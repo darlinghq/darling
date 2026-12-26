@@ -400,6 +400,12 @@ launchd_closelog(void)
 
 	if (_launchd_shutdown_log) {
 		(void)fflush(_launchd_shutdown_log);
+#if !DARLING
 		(void)runtime_fsync(fileno(_launchd_shutdown_log));
+#else
+		// Darling: a launchd that exits is not the machine going down, the host keeps what was written. Waiting
+		// for the disk here keeps everyone who asks this launchd for a service waiting too, for seconds while
+		// the host is busy writing.
+#endif
 	}
 }

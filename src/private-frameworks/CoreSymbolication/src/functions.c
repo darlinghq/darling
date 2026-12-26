@@ -26,6 +26,25 @@ static int verbose = 0;
 __attribute__((constructor)) static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
+// QUIRK: version is 1 (CFSet.h defines only 0), retain, release, equal and hash are set and
+// copyDescription is NULL. Evidence: black-box observation, Apple's library from the macOS 26.6.2
+// cache read by a program in a Darling guest. Test: tests/src/coresymbolication_setcallbacks.c
+// What the functions do is Darling's own choice; the CFSetCallBacks type is inferred from the name.
+// Risk: the void* CS types are not a confirmed macOS ABI. If macOS members are larger values passed
+// by address, retaining and comparing the pointer would dangle or miss.
+static const void* retainCSType(CFAllocatorRef allocator, const void* value) { CSRetain((void*) value); return value; }
+static void releaseCSType(CFAllocatorRef allocator, const void* value) { CSRelease((void*) value); }
+static Boolean equalCSTypes(const void* a, const void* b) { return a == b; }
+static CFHashCode hashCSType(const void* value) { return (CFHashCode) value; }
+
+const CFSetCallBacks kCSTypeSetCallBacks = {
+    .version = 1,
+    .retain = retainCSType,
+    .release = releaseCSType,
+    .equal = equalCSTypes,
+    .hash = hashCSType,
+};
+
 void* CSAddressSetAdd(void) { if (verbose) puts("STUB: CSAddressSetAdd called"); return NULL; }
 void* CSAddressSetCreate(void) { if (verbose) puts("STUB: CSAddressSetCreate called"); return NULL; }
 void* CSArchitectureGetArchitectureForName(void) { if (verbose) puts("STUB: CSArchitectureGetArchitectureForName called"); return NULL; }

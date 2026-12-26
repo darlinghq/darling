@@ -38,6 +38,16 @@ CF_EXTERN_C_BEGIN
 
 extern const CFStringRef QLSeamlessOpeningDisplayStateScreenFrameKey;
 extern const CFStringRef QLSeamlessOpeningDisplayStateScrollKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStateContentsEDRStrengthKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStatePageKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStatePasswordKey;
+
+extern const CFStringRef kQLPreviewPropertyAttachmentDataKey;
+extern const CFStringRef kQLPreviewPropertyAttachmentsKey;
+extern const CFStringRef kQLPreviewPropertyHeightKey;
+extern const CFStringRef kQLPreviewPropertyMIMETypeKey;
+extern const CFStringRef kQLPreviewPropertyTextEncodingNameKey;
+extern const CFStringRef kQLPreviewPropertyWidthKey;
 
 CF_EXTERN_C_END
 

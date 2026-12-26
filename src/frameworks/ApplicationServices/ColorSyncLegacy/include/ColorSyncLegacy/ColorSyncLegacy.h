@@ -83,6 +83,64 @@ OSErr CMOpenProfile(CMProfileRef* prof, const CMProfileLocation* theProfile);
 OSErr CMCloseProfile(CMProfileRef prof);
 void CMCloneProfileRef(CMProfileRef prof);
 
+// The search for installed profiles. A record names the header fields that a profile must have: those that searchMask
+// selects. The filter, if there is one, is asked about each of the profiles that match and returns true to leave it out.
+typedef Boolean (*CMProfileFilterProcPtr)(CMProfileRef prof, void* refCon);
+typedef CMProfileFilterProcPtr CMProfileFilterUPP;
+
+enum {
+	cmMatchAnyProfile = 0x00000000,
+	cmMatchProfileCMMType = 0x00000001,
+	cmMatchProfileClass = 0x00000002,
+	cmMatchDataColorSpace = 0x00000004,
+	cmMatchProfileConnectionSpace = 0x00000008,
+	cmMatchManufacturer = 0x00000010,
+	cmMatchModel = 0x00000020,
+	cmMatchAttributes = 0x00000040,
+	cmMatchProfileFlags = 0x00000080
+};
+
+#pragma pack(push, 2)
+struct CMSearchRecord {
+	OSType CMMType;
+	OSType profileClass;
+	OSType dataColorSpace;
+	OSType profileConnectionSpace;
+	UInt32 deviceManufacturer;
+	UInt32 deviceModel;
+	UInt32 deviceAttributes[2];
+	UInt32 profileFlags;
+	UInt32 searchMask;
+	CMProfileFilterUPP filter;
+};
+#pragma pack(pop)
+typedef struct CMSearchRecord CMSearchRecord;
+typedef CMSearchRecord* CMSearchRecordPtr;
+typedef struct OpaqueCMProfileSearchRef* CMProfileSearchRef;
+
+OSErr CMNewProfileSearch(CMSearchRecordPtr searchSpec, void* refCon, UInt32* count, CMProfileSearchRef* searchResult);
+// The profiles are numbered from 1; the reference has to be closed with CMCloseProfile()
+OSErr CMSearchGetIndProfile(CMProfileSearchRef search, UInt32 index, CMProfileRef* prof);
+void CMDisposeProfileSearch(CMProfileSearchRef search);
+
+// The description of the profile, and the script it is written in
+OSErr CMGetScriptProfileDescription(CMProfileRef prof, Str255 name, ScriptCode* code);
+
+// Hands the profile's data to the procedure: it is asked to open a spool (cmOpenWriteSpool), to take the data
+// (cmWriteSpool) and to close it (cmCloseSpool). cmmNotFound is set to false.
+typedef OSErr (*CMFlattenProcPtr)(SInt32 command, SInt32* size, void* data, void* refCon);
+typedef CMFlattenProcPtr CMFlattenUPP;
+
+enum {
+	cmOpenReadSpool = 1,
+	cmOpenWriteSpool = 2,
+	cmReadSpool = 3,
+	cmWriteSpool = 4,
+	cmCloseSpool = 5
+};
+
+OSErr CMFlattenProfile(CMProfileRef prof, UInt32 flags, CMFlattenUPP proc, void* refCon, Boolean* cmmNotFound);
+
 void* CMConvertDoubleXYZToD50(void);
 void* CMConvertRGBFloatBitmap(void);
 void* CMConvertXYZFloatBitmap(void);

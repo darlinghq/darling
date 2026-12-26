@@ -385,12 +385,11 @@ static void menu_rows(struct sc *s)
 		{ "ClearMenuBar", 0xA934, 'n', "" }, { "DeleteMenu", 0xA936, 'n', "W" },
 		{ "DrawMenuBar", 0xA937, 'n', "" }, { "FlashMenuBar", 0xA94C, 'n', "W" },
 		
-		{ "GetMenuBar", 0xA93B, 'P', "" }, 
-		{ "GetNewMBar", 0xA9C0, 'P', "W" }, { "HiliteMenu", 0xA938, 'n', "W" },
+		
+		{ "HiliteMenu", 0xA938, 'n', "W" },
 		
 		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "MenuKey", 0xA93E, 'L', "W" }, { "MenuSelect", 0xA93D, 'L', "Q" },
 		
-		{ "SetMenuBar", 0xA93C, 'n', "P" },
 		
 	};
 
@@ -527,7 +526,7 @@ static void colorqd_rows(struct sc *s)
 		{ "GetCTable", 0xAA18, 'P', "W" }, { "DisposeCTable", 0xAA24, 'n', "P" }, { "NewPixMap", 0xAA03, 'P', "" },
 		{ "DisposePixMap", 0xAA04, 'n', "P" }, { "CopyPixMap", 0xAA05, 'n', "PP" }, { "GetCTSeed", 0xAA28, 'L', "" },
 		{ "PmForeColor", 0xAA97, 'n', "W" }, { "PmBackColor", 0xAA98, 'n', "W" }, { "SetEntries", 0xAA3F, 'n', "WWP" },
-		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "SetPortPix", 0xAA06, 'n', "P" },
+		{ "SaveEntries", 0xAA49, 'n', "PPP" }, { "OpenCPicture", 0xAA20, 'P', "P" }, { "classic_SetPortPix", 0xAA06, 'n', "P" },
 		{ "BitMapToRegion", 0xA8D7, 'W', "PP" }, { "CopyDeepMask", 0xAA51, 'n', "PPPPPPWP" }, { "GetMaskTable", 0xA836, 'P', "" },
 	};
 

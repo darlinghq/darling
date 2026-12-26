@@ -22,7 +22,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "UIFoundation-ExtraIvars.h"
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSCoder.h>
 #import <dispatch/dispatch.h>
+#include "darling-ustring.h"
 
 NSString *const NSTextListMarkerDecimal = @"{decimal}";
 NSString *const NSTextListMarkerDisc = @"{disc}";
@@ -83,13 +86,13 @@ static NSDictionary *bullets;
 
 static void makeBullets(void) {
     bullets = [[NSDictionary alloc] initWithObjectsAndKeys:
-            @"\u25AB", @"box",
-            @"\u2713", @"check",
-            @"\u25E6", @"circle",
-            @"\u25C6", @"diamond",
-            @"\u2022", @"disc",
-            @"\u2043", @"hyphen",
-            @"\u25AA", @"square",
+            DARLING_USTR("\u25AB"), @"box",
+            DARLING_USTR("\u2713"), @"check",
+            DARLING_USTR("\u25E6"), @"circle",
+            DARLING_USTR("\u25C6"), @"diamond",
+            DARLING_USTR("\u2022"), @"disc",
+            DARLING_USTR("\u2043"), @"hyphen",
+            DARLING_USTR("\u25AA"), @"square",
             nil];
 }
 
@@ -171,6 +174,46 @@ static NSString *markerForKeyword(NSString *keyword, int number) {
     }
     [result appendString:[format substringFromIndex:position]];
     return result;
+}
+
++ (BOOL) includesTextListMarkers {
+    return NO;
+}
+
+- initWithMarkerFormat: (NSString *) format options: (unsigned) options startingItemNumber: (NSInteger) number {
+    self = [self initWithMarkerFormat: format options: options];
+    if (self != nil)
+        [self setStartingItemNumber: number];
+    return self;
+}
+
+// A list is ordered when its marker format numbers the items.
+- (BOOL) isOrdered {
+    for (NSString *keyword in [NSArray arrayWithObjects: @"{decimal}", @"{octal}", @"-hexadecimal}", @"-alpha}",
+                                       @"-latin}", @"-roman}", nil]) {
+        if ([_markerFormat rangeOfString: keyword].location != NSNotFound)
+            return YES;
+    }
+    return NO;
+}
+
+// Darling's archive keys; reading a list that macOS archived is not supported yet.
+- initWithCoder: (NSCoder *) coder {
+    return [self initWithMarkerFormat: [coder decodeObjectForKey: @"NSMarkerFormat"]
+                              options: (unsigned) [coder decodeIntegerForKey: @"NSOptions"]
+                   startingItemNumber: [coder containsValueForKey: @"NSStartingItemNumber"]
+                                               ? [coder decodeIntegerForKey: @"NSStartingItemNumber"] : 1];
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [coder encodeObject: _markerFormat forKey: @"NSMarkerFormat"];
+    [coder encodeInteger: _options forKey: @"NSOptions"];
+    [coder encodeInteger: [self startingItemNumber] forKey: @"NSStartingItemNumber"];
+}
+
+- (id) copyWithZone: (NSZone *) zone {
+    return [[[self class] allocWithZone: zone] initWithMarkerFormat: _markerFormat options: _options
+                                                 startingItemNumber: [self startingItemNumber]];
 }
 
 @end

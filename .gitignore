@@ -39,10 +39,14 @@ Module.symvers
 !/tests/coreaudio/**
 !/tests/launcher/
 !/tests/launcher/**
+!/tests/launchd/
+!/tests/launchd/**
 !/tests/libm/
 !/tests/libm/**
 !/tests/m68k-classic/
 !/tests/m68k-classic/**
+!/tests/metal/
+!/tests/metal/**
 !/tests/mldr/
 !/tests/mldr/**
 !/tests/opencl/
@@ -57,6 +61,8 @@ Module.symvers
 !/tests/ppc-objc/**
 !/tests/ppc-appkit/
 !/tests/ppc-appkit/**
+!/tests/ppc-accelerate/
+!/tests/ppc-accelerate/**
 !/tests/ppc-cfm/
 !/tests/ppc-cfm/**
 !/tests/ppc-fat-slice/
@@ -73,6 +79,8 @@ Module.symvers
 !/tests/ppc-commoncrypto/**
 !/tests/ppc-undefined-symbols/
 !/tests/ppc-undefined-symbols/**
+!/tests/ppc-nonascii-literals/
+!/tests/ppc-nonascii-literals/**
 !/tests/prefsd/
 !/tests/prefsd/**
 !/tests/shellspawn/
@@ -84,9 +92,14 @@ Module.symvers
 !/tests/binfmt-launcher.py
 !/tests/binfmt-stub.c
 !/tests/darling-desktop.py
+!/tests/darling-stub-gen.py
 !/tests/subrepo-ci.py
 !/tests/fat-header-dependencies.py
 !/tests/darling-unit.cmake
+!/tests/uninstall.sh
+!/tests/uifoundation-typesetter-uifont.sh
+!/tests/install-bindir.sh
+!/tests/install-sdk.py
 
 # The suggested build folder
 build

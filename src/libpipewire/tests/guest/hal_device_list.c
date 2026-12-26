@@ -2,10 +2,12 @@
 // The CoreAudio HAL must expose the PipeWire server's sinks and sources as
 // devices, with their real channel counts, instead of only role placeholders.
 //
-//   hal_device_list <sink name> <channels>   checks the named sink is listed,
+//   hal_device_list <sink name> <channels> [duplex name]
+//                                            checks the named sink is listed,
 //                                            has the expected channel count,
 //                                            is the default output and can be
-//                                            found by its UID
+//                                            found by its UID; an Audio/Duplex node,
+//                                            if named, is one output and one input device
 //
 // The UID of a server device is opaque to clients; the test obtains it by
 // reading the device properties and then feeds it back through the documented
@@ -134,6 +136,28 @@ int main(int argc, char** argv)
 		CFRelease(uidString);
 	}
 
+	if (argc > 3)
+	{
+		int outputs = 0, inputs = 0;
+		for (UInt32 i = 0; i < count; i++)
+		{
+			char* name = copyStringProperty(devices[i], kAudioDevicePropertyDeviceNameCFString);
+			if (name && strstr(name, argv[3]))
+			{
+				struct { AudioBufferList list; AudioBuffer more[7]; } config = {};
+				if (get(devices[i], kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeOutput,
+					sizeof(config), &config) == noErr && config.list.mNumberBuffers)
+					outputs++;
+				if (get(devices[i], kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput,
+					sizeof(config), &config) == noErr && config.list.mNumberBuffers)
+					inputs++;
+			}
+			free(name);
+		}
+		if (outputs != 1 || inputs != 1)
+			fail("the duplex node is not one output and one input device");
+	}
+
 	AudioDeviceID output = kAudioObjectUnknown;
 	if (get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice,
 		kAudioObjectPropertyScopeGlobal, sizeof(output), &output) != noErr)
@@ -151,6 +175,25 @@ int main(int argc, char** argv)
 		printf("sink channels %u (expected %u)\n", (unsigned) format.mChannelsPerFrame, expectedChannels);
 		if (format.mChannelsPerFrame != expectedChannels)
 			fail("the sink has the wrong channel count");
+
+		// Applications (and System Settings' Sound pane) take the channel count from the stream
+		// configuration and leave out a device that has none.
+		struct { AudioBufferList list; AudioBuffer more[7]; } config = {};
+		if (get(found, kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeOutput,
+			sizeof(config), &config) != noErr || config.list.mNumberBuffers != 1
+			|| config.list.mBuffers[0].mNumberChannels != expectedChannels)
+			fail("the sink has the wrong output stream configuration");
+		if (get(found, kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyScopeInput,
+			sizeof(config), &config) != noErr || config.list.mNumberBuffers != 0)
+			fail("the sink has input streams");
+		UInt32 canBeDefault = 0;
+		if (get(found, kAudioDevicePropertyDeviceCanBeDefaultDevice, kAudioDevicePropertyScopeOutput,
+			sizeof(canBeDefault), &canBeDefault) != noErr || canBeDefault != 1)
+			fail("the sink cannot be the default device");
+		UInt32 transport = 1;
+		if (get(found, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal,
+			sizeof(transport), &transport) != noErr)
+			fail("cannot read the transport type");
 	}
 
 	free(foundUID);

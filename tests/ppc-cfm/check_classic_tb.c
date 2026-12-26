@@ -319,6 +319,21 @@ static void test_vol(void)
 		&& rd16(out) == BOOT && g_guest(NULL, name, 5)[0] == 4);
 	CHECK("GetVol with no name pointer is fine", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL && err == 0);
 	CHECK("GetVol with no place for the number is paramErr", classic_tb_get_vol(&tb, &env, name, 0, &err) == NULL && err == -50);
+	{
+		int16_t vol;
+		int32_t dir, proc;
+		uint32_t first;
+
+		/* a default directory that is not the root and has no working directory yet: GetVol opens one for it */
+		default_dir = 100;
+		CHECK("GetVol of a default directory that is not the root answers a working directory number", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL
+			&& err == 0 && classic_tb_is_wd_ref((int16_t)rd16(out)));
+		first = rd16(out);
+		CHECK("that stands for the default directory", classic_tb_wd_lookup(&tb, (int16_t)first, &vol, &dir, &proc) && vol == (int16_t)BOOT && dir == 100);
+		CHECK("and GetVol answers the same number again", classic_tb_get_vol(&tb, &env, 0, out, &err) == NULL && rd16(out) == first);
+		classic_tb_close_wd(&tb, (int16_t)first, &err);
+		default_dir = 2;
+	}
 	wd_made(o2, 100, 9, &err);
 	wd = rd16(o2);
 	CHECK("SetVol of a working directory makes its directory the default (HSetVol with the volume and the directory)", classic_tb_set_vol(&tb, &env, 0, (int16_t)wd, &err) == NULL
@@ -528,10 +543,20 @@ static void test_traps(void)
 
 static uint32_t ran[8];
 static unsigned nran;
+static struct classic_tb *current_tb = &tb;  /* the state whose tick runs */
+
+static uint32_t remove_before;  /* a task that the program removes while its routine waits to run */
 
 static int run_task(void *ctx, uint32_t task, uint32_t proc)
 {
+	int claimed;
+	int32_t err;
+
 	(void)ctx;
+	if (task == remove_before)
+		classic_tb_vremove(&tb, &env, task, &err);
+	if (classic_tb_vbl_claim(current_tb, &env, task, &claimed) != NULL || !claimed)
+		return 1;
 	if (nran < 8)
 		ran[nran] = task;
 	nran++;
@@ -591,6 +616,31 @@ static void test_vbl(void)
 	CHECK("VRemove of a middle task relinks and keeps the tail", classic_tb_vremove(&tb, &env, t2, &err) == NULL && err == 0 && rd32(t1) == t3
 		&& classic_get32(lowmem + 0x166) == t3);
 	CHECK("VRemove of the tail moves the tail back", classic_tb_vremove(&tb, &env, t3, &err) == NULL && err == 0 && rd32(t1) == 0 && classic_get32(lowmem + 0x166) == t1);
+	nran = 0;
+	remove_before = t1;
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	remove_before = 0;
+	CHECK("a task that is removed while it waits to run does not run and keeps its count", nran == 0 && rd16(t1 + 10) == 1 && classic_get32(lowmem + 0x162) == 0);
+	classic_tb_vinstall(&tb, &env, t1, &err);
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	CHECK("and runs at the next tick when it is installed again", err == 0 && nran == 1 && ran[0] == t1 && rd16(t1 + 10) == 0);
+	task_record(t2, 1, 0);
+	wr16(t1 + 10, 1);
+	classic_tb_vremove(&tb, &env, t1, &err);
+	classic_tb_vinstall(&tb, &env, t2, &err);
+	classic_tb_vinstall(&tb, &env, t1, &err);
+	nran = 0;
+	classic_tb_vbl_tick(&tb, &env, run_task, NULL);
+	CHECK("a task with no routine counts down, and the ones after it run", rd16(t2 + 10) == 0 && nran == 1 && ran[0] == t1);
+	classic_tb_vremove(&tb, &env, t2, &err);
+	{
+		int claimed;
+
+		wr16(t1 + 10, 5);
+		CHECK("a count that the program set while the task waited counts on", classic_tb_vbl_claim(&tb, &env, t1, &claimed) == NULL && !claimed && rd16(t1 + 10) == 4);
+		wr16(t1 + 10, 0);
+		CHECK("a count that the program set to 0 stays 0", classic_tb_vbl_claim(&tb, &env, t1, &claimed) == NULL && !claimed && rd16(t1 + 10) == 0);
+	}
 	{
 		struct classic_tb t4;
 
@@ -598,7 +648,9 @@ static void test_vbl(void)
 		task_record(t1, 1, 0xBEEF);
 		CHECK("with no low-memory block the queue is kept in the state itself", classic_tb_vinstall(&t4, &env, t1, &err) == NULL && err == 0);
 		nran = 0;
+		current_tb = &t4;
 		classic_tb_vbl_tick(&t4, &env, run_task, NULL);
+		current_tb = &tb;
 		CHECK("and a tick runs from it", nran == 1 && ran[0] == t1);
 	}
 }

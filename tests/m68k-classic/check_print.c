@@ -234,9 +234,24 @@ static int16_t dlg_value[16];
 static int dialogs_made, dialogs_disposed, dialog_visible;
 void *NewHandle(int32_t size) { return size <= (int32_t)sizeof ditl ? &ditl_master : NULL; }
 void DisposeHandle(void *h) { (void)h; }
+/* The list of items has the layout of a 'DITL' resource: an item's length byte counts its text only, and an odd text is followed by a pad
+   byte that is not part of it (Inside Macintosh: Macintosh Toolbox Essentials, "The Item List Resource"). */
+static void check_item_texts(void)
+{
+	int i, p = 2, count = classic_get16(ditl) + 1;
+
+	for (i = 0; i < count; i++) {
+		int n = ditl[p + 13];
+
+		CHECK("an item's text does not include the pad byte", n == 0 || ditl[p + 14 + n - 1] != 0);
+		p += 14 + ((n + 1) & ~1);
+	}
+}
+
 void *NewDialog(void *s, const void *b, const uint8_t *t, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con, void *items)
 {
 	(void)s; (void)b; (void)t; (void)proc; (void)behind; (void)go_away; (void)ref_con; (void)items;
+	check_item_texts();
 	dialogs_made++;
 	dialog_visible = visible;
 	memset(dlg_text, 0, sizeof dlg_text);

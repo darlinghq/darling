@@ -3,7 +3,7 @@
 """The desktop entries, MIME definition and icons installed by Darling's GUI applications.
 Host-only; needs a configured build tree.
 
-Usage: desktop-integration.py <build dir> <install prefix>
+Usage: desktop-integration.py <build dir> <install prefix> [<install bindir>]
 
 Installs the three app directories into a scratch DESTDIR under the build tree, then checks the files
 against the Desktop Entry and Shared MIME-info specifications (freedesktop.org) with the host's own tools:
@@ -20,6 +20,7 @@ import unittest
 
 BUILD = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 PREFIX = sys.argv[2] if len(sys.argv) > 2 else None
+BINDIR = sys.argv[3] if len(sys.argv) > 3 else f"{PREFIX}/bin"
 ID = "org.darlinghq.Darling.DiskImageMounter"
 FINDER_ID = "org.darlinghq.Darling.Finder"
 PREFERENCES_ID = "org.darlinghq.Darling.SystemPreferences"
@@ -107,7 +108,7 @@ class DesktopIntegration(unittest.TestCase):
             FINDER_ID: (FINDER_ID, ["-a", "/System/Library/CoreServices/Finder.app"]),
             PREFERENCES_ID: ("preferences-system", ["-a", "/Applications/System Preferences.app"]),
         }
-        launcher = ["env", "-u", "DPREFIX", "-u", "DARLING_PROFILE", PREFIX + "/bin/darling", "open"]
+        launcher = ["env", "-u", "DPREFIX", "-u", "DARLING_PROFILE", BINDIR + "/darling", "open"]
         for desktop_id, (icon, operands) in cases.items():
             with self.subTest(desktop_id=desktop_id):
                 if shutil.which("desktop-file-validate"):

@@ -7,11 +7,45 @@
 # It never touches the user's session: everything lives in the directory given as <dir> and the pids are
 # kept in <dir>/pids.
 #
+#   session.sh restart-audio <dir>   stops PipeWire, WirePlumber and the pulse server and starts them again
+#   session.sh start <dir> [audio|native]   `native` is `audio` without the pulse server.
 #   session.sh start <dir> [audio]   prints the environment to export for the clients; with `audio` only the
 #                                    bus, PipeWire, WirePlumber, the pulse server and the null sink are started
 #   session.sh stop <dir>
 set -eu
 cmd=${1:?usage: session.sh start|stop <dir>}; dir=$(realpath -m "${2:?usage: session.sh start|stop <dir>}")
+# A PIPEWIRE_CONFIG_DIR in the environment keeps the server from reading the configuration below,
+# so the null sink is made by hand where it is missing. It does not survive a server restart.
+add_null_sink() {
+	if ! pw-cli ls Node | grep -q '"pwt-null-sink"'; then
+		pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=pwt-null-sink node.description="PWT null sink" media.class=Audio/Sink audio.position=[ FL FR ] object.linger=true }' > /dev/null
+		sleep 1
+	fi
+}
+if [ "$cmd" = restart-audio ]; then
+	export XDG_RUNTIME_DIR=$dir XDG_CONFIG_HOME=$dir/cfg XDG_DATA_HOME=$dir/data XDG_CACHE_HOME=$dir/cache XDG_STATE_HOME=$dir/state
+	export DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/bus
+	again=() pipewire=
+	for p in $(tac "$dir/pids"); do
+		n=$(cat /proc/$p/comm 2>/dev/null || true)
+		[ "$n" = pipewire ] && pipewire=$p
+		case $n in pipewire|wireplumber|pipewire-pulse) kill "$p"; again=("$n" "${again[@]}") ;; esac
+	done
+	# A server that goes away still accepts connections for a moment, and closes them unanswered. A program
+	# that connects again at once must not keep such a connection.
+	python3 "$(dirname "$(realpath "$0")")/dying_server.py" "$dir/pipewire-0" "$pipewire" 1.5
+	sleep "${3:-2}"
+	rm -f "$dir/pipewire-0"
+	for n in "${again[@]}"; do
+		"$n" >> "$dir/$n.log" 2>&1 < /dev/null & echo $! >> "$dir/pids"
+		if [ "$n" = pipewire ]; then
+			for i in $(seq 20); do [ -S "$dir/pipewire-0" ] && break; sleep 0.5; done
+		fi
+	done
+	sleep 1
+	add_null_sink
+	exit 0
+fi
 if [ "$cmd" = stop ]; then
 	for p in $(tac "$dir/pids"); do kill "$p" 2>/dev/null || true; done
 	exit 0
@@ -57,9 +91,12 @@ spawn() { n=$1; shift; "$@" > "$dir/$n.log" 2>&1 < /dev/null & echo $! >> "$dir/
 spawn pipewire pipewire
 for i in $(seq 20); do [ -S "$dir/pipewire-0" ] && break; sleep 0.5; done
 spawn wireplumber wireplumber
-spawn pipewire-pulse pipewire-pulse
-if [ "${3:-}" = audio ]; then
+if [ "${3:-}" != native ]; then
+	spawn pipewire-pulse pipewire-pulse
+fi
+if [ "${3:-}" = audio ] || [ "${3:-}" = native ]; then
 	sleep 1
+	add_null_sink
 	echo "export XDG_RUNTIME_DIR=$dir DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"
 	exit 0
 fi

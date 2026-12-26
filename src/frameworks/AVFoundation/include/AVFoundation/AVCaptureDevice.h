@@ -28,6 +28,17 @@ typedef NS_ENUM(NSInteger, AVAuthorizationStatus) {
 	AVAuthorizationStatusAuthorized = 3,
 };
 
+typedef NS_ENUM(NSInteger, AVCaptureMicrophoneMode) {
+	AVCaptureMicrophoneModeStandard = 0,
+	AVCaptureMicrophoneModeWideSpectrum = 1,
+	AVCaptureMicrophoneModeVoiceIsolation = 2,
+};
+
+typedef NS_ENUM(NSInteger, AVCaptureSystemUserInterface) {
+	AVCaptureSystemUserInterfaceVideoEffects = 1,
+	AVCaptureSystemUserInterfaceMicrophoneModes = 2,
+};
+
 extern NSString *const AVCaptureDeviceTypeBuiltInWideAngleCamera;
 extern NSString *const AVCaptureDeviceTypeBuiltInTelephotoCamera;
 extern NSString *const AVCaptureDeviceTypeBuiltInUltraWideCamera;
@@ -61,6 +72,10 @@ extern AVCaptureSceneMonitoringStatus const AVCaptureSceneMonitoringStatusNotEno
 extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonNotEnoughLight API_AVAILABLE(macos(15.0));
 extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonSubjectTooClose API_AVAILABLE(macos(15.0));
 
+extern NSString *const AVCaptureDeviceSubjectAreaDidChangeNotification;
+// Passed for the ISO of a custom exposure to keep the current ISO.
+extern const float AVCaptureISOCurrent;
+
 @interface AVCaptureDevice : NSObject
 
 + (NSArray*)devices;
@@ -69,6 +84,13 @@ extern AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonSu
 
 + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType;
 + (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler;
+
+@property(class, readonly) AVCaptureMicrophoneMode preferredMicrophoneMode;
+@property(class, readonly) AVCaptureMicrophoneMode activeMicrophoneMode;
++ (void)showSystemUserInterface:(AVCaptureSystemUserInterface)systemUserInterface;
+
+@property(class, readonly) AVCaptureDevice *systemPreferredCamera;
+@property(class, retain, readwrite) AVCaptureDevice *userPreferredCamera;
 
 @property(nonatomic, readonly) NSString *uniqueID;
 @property(nonatomic, readonly) AVCaptureDeviceType deviceType;

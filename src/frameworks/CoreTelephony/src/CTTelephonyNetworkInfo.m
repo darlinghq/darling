@@ -18,28 +18,75 @@
 */
 
 #import <CoreTelephony/CTTelephonyNetworkInfo.h>
-#import <darling-stub-forwarding.h>
 
+// The values are the names of the constants, as macOS 26.7.3 reports for all of them (black-box observation).
+NSString *const CTServiceRadioAccessTechnologyDidChangeNotification = @"CTServiceRadioAccessTechnologyDidChangeNotification";
+NSString *const CTRadioAccessTechnologyDidChangeNotification = @"CTRadioAccessTechnologyDidChangeNotification";
+
+NSString *const CTRadioAccessTechnologyGPRS = @"CTRadioAccessTechnologyGPRS";
+NSString *const CTRadioAccessTechnologyEdge = @"CTRadioAccessTechnologyEdge";
+NSString *const CTRadioAccessTechnologyWCDMA = @"CTRadioAccessTechnologyWCDMA";
+NSString *const CTRadioAccessTechnologyHSDPA = @"CTRadioAccessTechnologyHSDPA";
+NSString *const CTRadioAccessTechnologyHSUPA = @"CTRadioAccessTechnologyHSUPA";
+NSString *const CTRadioAccessTechnologyCDMA1x = @"CTRadioAccessTechnologyCDMA1x";
+NSString *const CTRadioAccessTechnologyCDMAEVDORev0 = @"CTRadioAccessTechnologyCDMAEVDORev0";
+NSString *const CTRadioAccessTechnologyCDMAEVDORevA = @"CTRadioAccessTechnologyCDMAEVDORevA";
+NSString *const CTRadioAccessTechnologyCDMAEVDORevB = @"CTRadioAccessTechnologyCDMAEVDORevB";
+NSString *const CTRadioAccessTechnologyeHRPD = @"CTRadioAccessTechnologyeHRPD";
+NSString *const CTRadioAccessTechnologyLTE = @"CTRadioAccessTechnologyLTE";
+NSString *const CTRadioAccessTechnologyNRNSA = @"CTRadioAccessTechnologyNRNSA";
+NSString *const CTRadioAccessTechnologyNR = @"CTRadioAccessTechnologyNR";
+
+// A Mac has no cellular service: there are no providers and no radio access technology, which the documentation
+// gives as nil. The update notifiers are kept but never called.
 @implementation CTTelephonyNetworkInfo
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+// Not retained. The delegate is never called, as the data service never changes.
+- (id<CTTelephonyNetworkInfoDelegate>)delegate
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+	return _delegate;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)setDelegate:(id<CTTelephonyNetworkInfoDelegate>)delegate
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+	_delegate = delegate;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)dealloc
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+	[_serviceNotifier release];
+	[_providerNotifier release];
+	[super dealloc];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (NSString *)dataServiceIdentifier { return nil; }
+- (NSDictionary *)serviceSubscriberCellularProviders { return nil; }
+- (NSDictionary *)serviceCurrentRadioAccessTechnology { return nil; }
+- (CTCarrier *)subscriberCellularProvider { return nil; }
+- (NSString *)currentRadioAccessTechnology { return nil; }
+
+- (void (^)(NSString *))serviceSubscriberCellularProvidersDidUpdateNotifier
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+	return _serviceNotifier;
+}
+
+- (void)setServiceSubscriberCellularProvidersDidUpdateNotifier:(void (^)(NSString *))notifier
+{
+	notifier = [notifier copy];
+	[_serviceNotifier release];
+	_serviceNotifier = notifier;
+}
+
+- (void (^)(CTCarrier *))subscriberCellularProviderDidUpdateNotifier
+{
+	return _providerNotifier;
+}
+
+- (void)setSubscriberCellularProviderDidUpdateNotifier:(void (^)(CTCarrier *))notifier
+{
+	notifier = [notifier copy];
+	[_providerNotifier release];
+	_providerNotifier = notifier;
 }
 
 @end

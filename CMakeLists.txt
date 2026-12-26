@@ -128,6 +128,8 @@ set(CMAKE_ASM_CREATE_STATIC_LIBRARY
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
+# CMAKE_INSTALL_BINDIR and CMAKE_INSTALL_FULL_BINDIR, where the host programs go
+include(GNUInstallDirs)
 include(clang_version_check)
 include(InstallSymlink)
 include(darling_android)
@@ -136,6 +138,7 @@ include(dsym)
 include(xcproj)
 include(architecture)
 include(create_symlink)
+include(write_if_different)
 include(darling_open_source_sdk)
 
 set(CLANG_RECOMMENDED_MINIMUM_VERSION 11)
@@ -294,9 +297,39 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# What launchctl deletes at boot, run on a scratch directory
+add_test(NAME launchctl_empty_dir
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" fake "${HOST_CC}")
+add_test(NAME launchctl_empty_dir_mounts
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" mounts "${HOST_CC}")
+# empty_dir.c exits with 77 without user namespaces or unprivileged overlayfs
+set_tests_properties(launchctl_empty_dir_mounts PROPERTIES SKIP_RETURN_CODE 77)
+
 # launchctl leaves the host's loopback interface alone
 add_test(NAME launchctl_loopback
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+# the wire format between WebKit.framework's proxy slices and the WebKit runner
+add_test(NAME webkit_runner_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/wire-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+add_test(NAME webkit_runner_modern
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/modern-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+add_test(NAME webkit_runner_legacy_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/legacy-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+add_test(NAME webkit_runner_input_wire
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/input-wire-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
+# the script value encoding of the same protocol
+add_test(NAME webkit_runner_value
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/webkit-runner/value-host.sh"
 		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
 
 # Tests of the install and packaging scripts; they need no Darling build
@@ -308,14 +341,32 @@ if (Python3_Interpreter_FOUND)
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/swift-toolchain.py)
 	add_test(NAME ppc_sanitize_objc_symlinks
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-symlinks.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
+	add_test(NAME check_imports
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/check-imports.py ${CMAKE_SOURCE_DIR}/tools/check-imports.py)
+	add_test(NAME darling_stub_gen
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
+	add_test(NAME xip_extract_cpio
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
+	add_test(NAME install_sdk
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-sdk.py)
 	add_test(NAME android_layout
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/architecture.cmake)
+	add_test(NAME darling_vulkan
+		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-vulkan.cmake)
 	add_test(NAME darling_unit
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-unit.cmake)
+	add_test(NAME cmake_mig_paths
+		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
+			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-mig-paths.py)
+	add_test(NAME cmake_link_paths
+		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
+			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-link-paths.py)
+	add_test(NAME opengl_generated
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/opengl-generated.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME uttype_newer_constants
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
@@ -326,6 +377,10 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rpm-packaging.py)
 	# rpm-packaging.py exits with 77 when rpmspec is not installed
 	set_tests_properties(rpm_packaging PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME arch_packaging
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/arch-packaging.py)
+	# arch-packaging.py exits with 77 when makepkg is not installed
+	set_tests_properties(arch_packaging PROPERTIES SKIP_RETURN_CODE 77)
 	# classic-gen self-test; exits with 77 when PyYAML or the Multiversal submodule is missing
 	add_test(NAME classic_gen
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_gen.py
@@ -340,7 +395,23 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME carboncore_folders_header
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/carboncore-folders-header.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+	add_test(NAME iosurface_module
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/iosurface-module.sh
+			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+	add_test(NAME coreaudio_wave_layout_tags
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/coreaudio-wave-layout-tags.sh
+			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 endif()
+
+# tools/ctest-summary.sh on a ctest project of its own
+add_test(NAME ctest_summary
+	COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/ctest-summary-test.sh ${CMAKE_CTEST_COMMAND})
+# tools/uninstall on fake installations
+add_test(NAME uninstall_script
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
+# the generated darling-desktop of a build with another CMAKE_INSTALL_BINDIR
+add_test(NAME install_bindir
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/install-bindir.sh ${CMAKE_SOURCE_DIR})
 
 if (DEBIAN_PACKAGING)
 	set(COMPONENTS_DEFAULT "all")
@@ -378,19 +449,8 @@ set_property(CACHE ENABLE_METAL PROPERTY STRINGS AUTO ON OFF)
 
 string(TOLOWER "${ENABLE_METAL}" BUILD_METAL)
 
-if(BUILD_METAL STREQUAL "auto")
-	# check if Vulkan and LLVM are available
-	find_program(LLVM_CONFIG_PROGRAM llvm-config)
-	find_package(Vulkan)
-
-	if(LLVM_CONFIG_PROGRAM AND Vulkan_FOUND)
-		set(BUILD_METAL ON)
-		message("Found required libraries; building with Metal support")
-	else()
-		set(BUILD_METAL OFF)
-		message("Did not find required libraries (Vulkan and LLVM); building without Metal support")
-	endif()
-endif()
+include(darling_vulkan)
+darling_select_metal("${BUILD_METAL}" BUILD_METAL)
 
 FindDsymutil()
 find_package(Setcap REQUIRED)
@@ -495,11 +555,36 @@ InstallSymlink(/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/priva
 
 install(DIRECTORY DESTINATION libexec/darling/Library/Preferences)
 
+if (DARLING_BUILD_MACHO)
+	# Install the in-prefix SDK so clang inside a guest finds one under
+	# CommandLineTools/SDKs. Preserve intra-SDK relative symlinks while
+	# dereferencing external symlinks, exclude usr/lib (which contains build-tree
+	# symlinks), and lay build-generated headers over the installed copy.
+	set(DARLING_CLT_SDK_SRC "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
+	set(DARLING_CLT_SDKS "${CMAKE_INSTALL_PREFIX}/libexec/darling/Library/Developer/CommandLineTools/SDKs")
+	set(_darling_sdk_install_code [=[
+		set(_sdk_dst "$ENV{DESTDIR}@DARLING_CLT_SDKS@/MacOSX.sdk")
+		execute_process(
+			COMMAND python3 "@DARLING_TOP_DIRECTORY@/tools/install-sdk.py"
+				"${_sdk_dst}"
+				"@CMAKE_SOURCE_DIR@/@DARLING_CLT_SDK_SRC@"
+				--exclude-prefix usr/lib
+				--overlay "@CMAKE_BINARY_DIR@/@DARLING_CLT_SDK_SRC@"
+			RESULT_VARIABLE _sdk_rc)
+		if(NOT _sdk_rc STREQUAL "0")
+			message(FATAL_ERROR "Failed to install Darling SDK to ${_sdk_dst}: ${_sdk_rc}")
+		endif()
+	]=])
+	string(CONFIGURE "${_darling_sdk_install_code}" _darling_sdk_install_code @ONLY)
+	install(CODE "${_darling_sdk_install_code}")
+	InstallSymlink("MacOSX.sdk" "${DARLING_CLT_SDKS}/MacOSX10.13.sdk")
+endif()
+
 if(NOT DEBIAN_PACKAGING)
 	# only for direct installs; staged (DESTDIR) installs are packaging and must not touch running instances
 	# a container left running would keep using the files being replaced
 	install(CODE "if (\"\$ENV{DESTDIR}\" STREQUAL \"\")
-		execute_process(COMMAND bash \"${DARLING_TOP_DIRECTORY}/tools/shutdown-user.sh\" \"${CMAKE_INSTALL_PREFIX}\"
+		execute_process(COMMAND bash \"${DARLING_TOP_DIRECTORY}/tools/shutdown-user.sh\" \"${CMAKE_INSTALL_PREFIX}\" \"${CMAKE_INSTALL_FULL_BINDIR}/darling\"
 			RESULT_VARIABLE DARLING_SHUTDOWN_RESULT)
 		if (NOT DARLING_SHUTDOWN_RESULT STREQUAL \"0\")
 			message(FATAL_ERROR \"Running Darling containers could not be shut down; installation stopped\")
@@ -507,6 +592,11 @@ if(NOT DEBIAN_PACKAGING)
 	endif()")
 endif(NOT DEBIAN_PACKAGING)
 
+# tools/uninstall looks in <prefix>/bin; another program directory has to be named, without ".."
+if (NOT CMAKE_INSTALL_BINDIR STREQUAL "bin")
+	get_filename_component(DARLING_UNINSTALL_BINDIR "${CMAKE_INSTALL_FULL_BINDIR}" ABSOLUTE)
+endif()
 add_custom_target(uninstall
-	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall
-	COMMENT "Uninstall Darling and kernel module")
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall "${CMAKE_INSTALL_PREFIX}" ${DARLING_UNINSTALL_BINDIR}
+	COMMENT "Uninstall Darling and kernel module"
+	VERBATIM)
