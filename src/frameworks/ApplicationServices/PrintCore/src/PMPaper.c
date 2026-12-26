@@ -393,6 +393,16 @@ OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList)
 	return noErr;
 }
 
+#ifndef __LP64__
+// The printers offered here report no resolutions: for every tag the driver has no value to give, and *res stays as it was
+OSStatus PMPrinterGetPrinterResolution(PMPrinter printer, PMTag tag, PMResolution* res)
+{
+	if (!printer || CFGetTypeID(printer) != PMPrinterTypeID() || !res)
+		return kPMInvalidParameter;
+	return kPMNotImplemented;
+}
+#endif
+
 // There is no print queue: the list is empty and no printer is the current one
 OSStatus PMSessionCreatePrinterList(PMPrintSession printSession, CFArrayRef* printerList, CFIndex* currentIndex, PMPrinter* currentPrinter)
 {
