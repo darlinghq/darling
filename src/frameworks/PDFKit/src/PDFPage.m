@@ -41,7 +41,8 @@ static const CGRect defaultPageBounds = { { 0, 0 }, { 612, 792 } };
 
 // QUIRK: an angle that is not a multiple of 90 is not rejected, it goes to the nearest
 // multiple, halfway cases upwards (45 -> 90, -45 -> 0, -46 -> 270), both for -setRotation:
-// and for a page's /Rotate. The documentation only allows multiples of 90.
+// and for a page's /Rotate (which CoreGraphics here still rejects). The documentation
+// only allows multiples of 90.
 // Evidence: black-box observation on macOS 10.14.4. Test: tests/src/pdfkit_document.m.
 static NSInteger normalizeRotation(NSInteger angle)
 {
