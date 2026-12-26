@@ -132,6 +132,10 @@ darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurfac
 darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
 darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
+# AppKit: view to backing store conversions
+darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundation)
+darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
+
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
 	darling_guest_test(authenticationservices_${name} LIBRARIES AuthenticationServices)
