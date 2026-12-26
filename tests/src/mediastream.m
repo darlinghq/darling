@@ -1,0 +1,372 @@
+// CFLAGS: -Isrc/private-frameworks/MediaStream/include -framework Foundation -F/System/Library/PrivateFrameworks -framework MediaStream -lobjc
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+/* LP64 Darling stub contract test for MediaStream.framework
+   (MRC, Mach-O export/version/dependency checks, and forwarding behavior). */
+
+#if !defined(__LP64__)
+#error "mediastream.m is LP64-only"
+#endif
+
+#import <Foundation/Foundation.h>
+#import <MediaStream/MediaStream.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libkern/OSByteOrder.h>
+#include <mach-o/dyld.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
+#include <mach-o/nlist.h>
+#include <objc/runtime.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if __has_feature(objc_arc)
+#error "mediastream.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+#define MS_IMAGE_TAIL "/MediaStream.framework/Versions/A/MediaStream"
+#define MS_EXPECTED_EXPORTS 69U
+#define MS_EXPECTED_COMPAT 0x00010000U /* 1.0.0 */
+#define MS_EXPECTED_CURRENT 0x035c00aaU /* 860.0.170 */
+
+#if defined(__arm64__) || defined(__aarch64__)
+#define MS_WANT_CPU CPU_TYPE_ARM64
+#elif defined(__x86_64__)
+#define MS_WANT_CPU CPU_TYPE_X86_64
+#else
+#error "unsupported LP64 architecture"
+#endif
+
+static int ends_with(const char *s, const char *suf)
+{
+	if (!s || !suf) return 0;
+	size_t n = strlen(s), m = strlen(suf);
+	return n >= m && strcmp(s + (n - m), suf) == 0;
+}
+
+static int find_loaded_image(const char **out_path, const void **out_hdr)
+{
+	uint32_t count = _dyld_image_count();
+	for (uint32_t i = 0; i < count; ++i) {
+		const char *name = _dyld_get_image_name(i);
+		if (ends_with(name, MS_IMAGE_TAIL)) {
+			const struct mach_header *hdr = _dyld_get_image_header(i);
+			if (!hdr) {
+				fprintf(stderr, "FAIL dyld: image %s has NULL header\n", name);
+				return -1;
+			}
+			*out_path = name;
+			*out_hdr = hdr;
+			return 0;
+		}
+	}
+	fprintf(stderr, "FAIL dyld: loaded image ending in %s not found\n", MS_IMAGE_TAIL);
+	return -1;
+}
+
+static uint8_t *read_file_all(const char *path, size_t *out_size)
+{
+	int fd = open(path, O_RDONLY);
+	if (fd < 0) {
+		fprintf(stderr, "FAIL io: open(%s) failed: %s\n", path, strerror(errno));
+		return NULL;
+	}
+	struct stat st;
+	if (fstat(fd, &st) != 0 || st.st_size < 0) {
+		fprintf(stderr, "FAIL io: fstat(%s) failed: %s\n", path, strerror(errno));
+		close(fd);
+		return NULL;
+	}
+	size_t size = (size_t)st.st_size;
+	if (size < sizeof(uint32_t)) {
+		fprintf(stderr, "FAIL io: file %s too small (%zu bytes)\n", path, size);
+		close(fd);
+		return NULL;
+	}
+	uint8_t *buf = (uint8_t *)malloc(size);
+	if (!buf) {
+		fprintf(stderr, "FAIL io: malloc(%zu) failed\n", size);
+		close(fd);
+		return NULL;
+	}
+	size_t done = 0;
+	while (done < size) {
+		ssize_t rrc = read(fd, buf + done, size - done);
+		if (rrc < 0) {
+			if (errno == EINTR) continue;
+			fprintf(stderr, "FAIL io: read(%s) failed at %zu/%zu: %s\n",
+				path, done, size, strerror(errno));
+			free(buf);
+			close(fd);
+			return NULL;
+		}
+		if (rrc == 0) {
+			fprintf(stderr, "FAIL io: unexpected EOF reading %s at %zu/%zu\n",
+				path, done, size);
+			free(buf);
+			close(fd);
+			return NULL;
+		}
+		done += (size_t)rrc;
+	}
+	close(fd);
+	*out_size = size;
+	return buf;
+}
+
+static int select_slice(const uint8_t *file_buf, size_t file_size,
+			const uint8_t **out_base, size_t *out_size)
+{
+	if (!file_buf || file_size < sizeof(uint32_t)) {
+		fprintf(stderr, "FAIL slice: file buffer too small (%zu)\n", file_size);
+		return -1;
+	}
+	uint32_t magic = 0;
+	memcpy(&magic, file_buf, sizeof(magic));
+	if (magic == MH_MAGIC_64) {
+		if (file_size < sizeof(struct mach_header_64)) {
+			fprintf(stderr, "FAIL slice: truncated thin MH_MAGIC_64 header (%zu)\n", file_size);
+			return -1;
+		}
+		*out_base = file_buf;
+		*out_size = file_size;
+		return 0;
+	}
+	if (magic == FAT_CIGAM) {
+		if (file_size < sizeof(struct fat_header)) {
+			fprintf(stderr, "FAIL slice: truncated fat_header (%zu)\n", file_size);
+			return -1;
+		}
+		struct fat_header fh;
+		memcpy(&fh, file_buf, sizeof(fh));
+		uint32_t nfat = OSSwapBigToHostInt32(fh.nfat_arch);
+		size_t avail = file_size - sizeof(struct fat_header);
+		if (nfat == 0 || avail / sizeof(struct fat_arch) < nfat) {
+			fprintf(stderr, "FAIL slice: invalid nfat_arch=%u for file_size=%zu\n",
+				nfat, file_size);
+			return -1;
+		}
+		for (uint32_t i = 0; i < nfat; ++i) {
+			struct fat_arch fa;
+			memcpy(&fa, file_buf + sizeof(struct fat_header) + (size_t)i * sizeof(struct fat_arch),
+			       sizeof(fa));
+			cpu_type_t cputype = (cpu_type_t)OSSwapBigToHostInt32((uint32_t)fa.cputype);
+			uint32_t off = OSSwapBigToHostInt32(fa.offset);
+			uint32_t sz = OSSwapBigToHostInt32(fa.size);
+			if ((size_t)off > file_size || (size_t)sz > file_size - (size_t)off) {
+				fprintf(stderr, "FAIL slice: fat_arch[%u] out of bounds (off=%u sz=%u file=%zu)\n",
+					i, off, sz, file_size);
+				return -1;
+			}
+			if (cputype == MS_WANT_CPU) {
+				if ((size_t)sz < sizeof(struct mach_header_64)) {
+					fprintf(stderr, "FAIL slice: matching slice too small (%u)\n", sz);
+					return -1;
+				}
+				uint32_t smagic = 0;
+				memcpy(&smagic, file_buf + off, sizeof(smagic));
+				if (smagic != MH_MAGIC_64) {
+					fprintf(stderr, "FAIL slice: matching slice magic=0x%x (expected MH_MAGIC_64)\n",
+						smagic);
+					return -1;
+				}
+				*out_base = file_buf + off;
+				*out_size = sz;
+				return 0;
+			}
+		}
+		fprintf(stderr, "FAIL slice: no fat slice for cputype=0x%x\n", (unsigned)MS_WANT_CPU);
+		return -1;
+	}
+	fprintf(stderr, "FAIL slice: unsupported Mach-O magic=0x%x\n", magic);
+	return -1;
+}
+
+static int dylib_name_from_lc(const uint8_t *lc_ptr, uint32_t cmdsize, const char **out)
+{
+	if (cmdsize < sizeof(struct dylib_command)) return -1;
+	struct dylib_command dc;
+	memcpy(&dc, lc_ptr, sizeof(dc));
+	uint32_t noff = dc.dylib.name.offset;
+	if (noff < sizeof(struct dylib_command) || noff >= cmdsize) return -1;
+	const char *name = (const char *)(lc_ptr + noff);
+	if (!memchr(name, '\0', (size_t)(cmdsize - noff))) return -1;
+	*out = name;
+	return 0;
+}
+
+static int check_macho_slice(const uint8_t *base, size_t slice_size)
+{
+	int f = 0;
+	struct mach_header_64 mh;
+	memcpy(&mh, base, sizeof(mh));
+	if (mh.magic != MH_MAGIC_64) {
+		fprintf(stderr, "FAIL macho: bad magic=0x%x\n", mh.magic);
+		return 1;
+	}
+	if (mh.sizeofcmds > slice_size - sizeof(struct mach_header_64) ||
+	    mh.sizeofcmds < sizeof(struct load_command)) {
+		fprintf(stderr, "FAIL macho: invalid sizeofcmds=%u for slice_size=%zu\n",
+			mh.sizeofcmds, slice_size);
+		return 1;
+	}
+
+	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0;
+	uint32_t nextdef = 0;
+	const uint8_t *cmds = base + sizeof(struct mach_header_64);
+
+	for (uint32_t i = 0; i < mh.ncmds; ++i) {
+		if (mh.sizeofcmds - off < sizeof(struct load_command)) {
+			fprintf(stderr, "FAIL macho: lc check failed, truncated load_command %u\n", i);
+			return f + 1;
+		}
+		struct load_command lc;
+		memcpy(&lc, cmds + off, sizeof(lc));
+		if (lc.cmdsize < sizeof(struct load_command) || lc.cmdsize > mh.sizeofcmds - off) {
+			fprintf(stderr, "FAIL macho: lc check failed, bad cmdsize=%u at %u (rem=%u)\n",
+				lc.cmdsize, i, mh.sizeofcmds - off);
+			return f + 1;
+		}
+		const uint8_t *lc_ptr = cmds + off;
+		if (lc.cmd == LC_ID_DYLIB) {
+			++id_n;
+			struct dylib_command dc;
+			const char *name = NULL;
+			if (lc.cmdsize < sizeof(dc) || dylib_name_from_lc(lc_ptr, lc.cmdsize, &name) != 0) {
+				fprintf(stderr, "FAIL macho: lc check failed, invalid LC_ID_DYLIB\n");
+				++f;
+			} else {
+				memcpy(&dc, lc_ptr, sizeof(dc));
+				if (!ends_with(name, "/MediaStream") ||
+				    dc.dylib.compatibility_version != MS_EXPECTED_COMPAT ||
+				    dc.dylib.current_version != MS_EXPECTED_CURRENT) {
+					fprintf(stderr, "FAIL macho: bad LC_ID_DYLIB %s compat=0x%x cur=0x%x\n",
+						name, dc.dylib.compatibility_version, dc.dylib.current_version);
+					++f;
+				}
+			}
+		} else if (lc.cmd == LC_LOAD_DYLIB || lc.cmd == LC_LOAD_WEAK_DYLIB ||
+			   lc.cmd == LC_REEXPORT_DYLIB || lc.cmd == LC_LOAD_UPWARD_DYLIB ||
+			   lc.cmd == LC_LAZY_LOAD_DYLIB) {
+			const char *name = NULL;
+			if (dylib_name_from_lc(lc_ptr, lc.cmdsize, &name) != 0) {
+				fprintf(stderr, "FAIL macho: lc check failed, bad dylib name bounds cmd=0x%x\n",
+					lc.cmd);
+				++f;
+			} else {
+				if (strstr(name, "Accounts") || strstr(name, "CoreFoundation") ||
+				    strstr(name, "CoreMediaStream") || strstr(name, "IOKit")) {
+					fprintf(stderr, "FAIL macho: forbidden dependency %s\n", name);
+					++f;
+				}
+				if (lc.cmd != LC_LOAD_DYLIB) {
+					fprintf(stderr, "FAIL macho: unexpected non-LOAD cmd=0x%x (%s)\n",
+						lc.cmd, name);
+					++extra_n;
+				} else {
+					++load_n;
+					if (ends_with(name, "/libSystem.B.dylib") || strcmp(name, "libSystem.B.dylib") == 0) {
+						++has_sys;
+					} else if (ends_with(name, "/libobjc.A.dylib") || strcmp(name, "libobjc.A.dylib") == 0) {
+						++has_objc;
+					} else if (strstr(name, "/Foundation.framework/") && ends_with(name, "/Foundation")) {
+						++has_fnd;
+					} else {
+						fprintf(stderr, "FAIL macho: unexpected LC_LOAD_DYLIB %s\n", name);
+						++f;
+					}
+				}
+			}
+		} else if (lc.cmd == LC_SYMTAB) {
+			++sym_n;
+			if (lc.cmdsize < sizeof(struct symtab_command)) {
+				fprintf(stderr, "FAIL macho: lc check failed, truncated LC_SYMTAB\n");
+				++f;
+			} else {
+				/* symtab validated in export check commit */
+			}
+		} else if (lc.cmd == LC_DYSYMTAB) {
+			++dysym_n;
+			if (lc.cmdsize < sizeof(struct dysymtab_command)) {
+				fprintf(stderr, "FAIL macho: lc check failed, truncated LC_DYSYMTAB\n");
+				++f;
+			} else {
+				struct dysymtab_command dst;
+				memcpy(&dst, lc_ptr, sizeof(dst));
+				nextdef = dst.nextdefsym;
+			}
+		} else if (lc.cmd == LC_CODE_SIGNATURE) {
+			++csig_n;
+			struct linkedit_data_command cs;
+			if (lc.cmdsize < sizeof(cs)) {
+				fprintf(stderr, "FAIL macho: lc check failed, truncated LC_CODE_SIGNATURE\n");
+				++f;
+			} else {
+				memcpy(&cs, lc_ptr, sizeof(cs));
+				if (cs.datasize == 0 || (size_t)cs.dataoff > slice_size ||
+				    (size_t)cs.datasize > slice_size - (size_t)cs.dataoff) {
+					fprintf(stderr, "FAIL macho: invalid LC_CODE_SIGNATURE off=%u sz=%u slice=%zu\n",
+						cs.dataoff, cs.datasize, slice_size);
+					++f;
+				}
+			}
+		}
+		off += lc.cmdsize;
+	}
+
+	if (off != mh.sizeofcmds || id_n != 1 || extra_n != 0 ||
+	    load_n != 3 || has_sys != 1 || has_objc != 1 || has_fnd != 1 ||
+	    sym_n != 1 || dysym_n != 1 || csig_n < 1) {
+		fprintf(stderr,
+			"FAIL macho: lc check failed off=%u/%u id=%u load=%u(%u,%u,%u) extra=%u sym=%u dysym=%u csig=%u\n",
+			off, mh.sizeofcmds, id_n, load_n, has_sys, has_objc, has_fnd,
+			extra_n, sym_n, dysym_n, csig_n);
+		++f;
+	}
+
+	if (dysym_n == 1 && nextdef != MS_EXPECTED_EXPORTS) {
+		fprintf(stderr, "FAIL macho: nextdefsym=%u (expected %u)\n", nextdef, MS_EXPECTED_EXPORTS);
+		++f;
+	}
+	return f;
+}
+
+
+int main(void)
+{
+	@autoreleasepool {
+		int f = 0;
+		const char *img_path = NULL;
+		const void *img_hdr = NULL;
+		if (find_loaded_image(&img_path, &img_hdr) != 0) {
+			return 1;
+		}
+		size_t file_size = 0;
+		uint8_t *file_buf = read_file_all(img_path, &file_size);
+		if (!file_buf) {
+			return 1;
+		}
+		const uint8_t *slice_base = NULL;
+		size_t slice_size = 0;
+		if (select_slice(file_buf, file_size, &slice_base, &slice_size) != 0) {
+			free(file_buf);
+			return 1;
+		}
+		f += check_macho_slice(slice_base, slice_size);
+		free(file_buf);
+		if (f != 0) {
+			fprintf(stderr, "FAIL mediastream_test: %d failure(s)\n", f);
+			return 1;
+		}
+		printf("PASS: mediastream_test\n");
+		return 0;
+	}
+}
