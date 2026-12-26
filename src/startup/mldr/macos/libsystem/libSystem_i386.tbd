@@ -22,5 +22,9 @@ exports:
                        _getline, _getdelim, _fopen, _fdopen, _fclose, _fflush, _fseek, _fseeko, _ftell, _ftello, _rewind, _feof, _ferror, _clearerr,
                        _fileno, _setbuf, _setvbuf, _ungetc, _perror, ___stdoutp, ___stderrp, ___stdinp, __NSGetArgv, __NSGetArgc, __NSGetEnviron,
                        __NSGetProgname, __NSGetExecutablePath, _environ, ___progname, ___stack_chk_guard, ___stack_chk_fail, _setjmp, __setjmp,
-                       _longjmp, __longjmp, _sigsetjmp, _siglongjmp ]
+                       _longjmp, __longjmp, _sigsetjmp, _siglongjmp, _mach_absolute_time, _vm_allocate, _vm_deallocate,
+                       _mach_port_allocate, _mach_port_deallocate, _mach_port_mod_refs, _mach_port_insert_right,
+                       _mach_reply_port, _mach_thread_self, _mach_task_self, _mach_host_self, _mach_msg_trap, _mach_msg,
+                       _semaphore_create, _semaphore_destroy, _semaphore_signal, _semaphore_signal_all, _semaphore_wait,
+                       _semaphore_timedwait, _swtch_pri, _mach_timebase_info, _host_get_clock_service, _clock_get_time ]
 ...

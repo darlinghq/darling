@@ -200,6 +200,285 @@ Lnsec_bad:
 	movl $22, %eax
 	jmp Lseterr
 
+// Mach traps: `int $0x81`, negative eax, arguments on the stack above the caller's return address;
+// result in eax (edx:eax for mach_absolute_time), no carry-flag error convention.
+.macro MTRAP name, num
+.globl _\name
+.p2align 4
+_\name:
+	movl $\num, %eax
+	int $0x81
+	ret
+.endm
+
+MTRAP mach_absolute_time, -3
+MTRAP vm_allocate, -10
+MTRAP vm_deallocate, -12
+MTRAP mach_port_allocate, -16
+MTRAP mach_port_deallocate, -18
+MTRAP mach_port_mod_refs, -19
+MTRAP mach_port_insert_right, -21
+MTRAP mach_reply_port, -26
+MTRAP mach_thread_self, -27
+MTRAP mach_task_self, -28
+MTRAP mach_host_self, -29
+MTRAP mach_msg_trap, -31
+MTRAP mach_msg, -31
+MTRAP semaphore_signal, -33
+MTRAP semaphore_signal_all, -34
+MTRAP semaphore_wait, -36
+MTRAP semaphore_timedwait, -38
+MTRAP swtch_pri, -59
+MTRAP mach_timebase_info, -89
+
+// Helper: send a 40-byte max MIG request on msg (%ebx) with reply port %esi, destroy %esi, return mach_msg kr in %eax.
+// Caller zeroes msg buffer, populates header/body, and passes send_size in %ecx, rcv_size in %edx.
+.p2align 4
+Lmig_rpc:
+	pushl $0             // notify
+	pushl $0             // timeout
+	pushl %esi           // rcv_name
+	pushl %edx           // rcv_size
+	pushl %ecx           // send_size
+	pushl $3             // MACH_SEND_MSG | MACH_RCV_MSG
+	pushl %ebx           // msg
+	pushl $0             // dummy return slot
+	movl $-31, %eax
+	int $0x81
+	addl $32, %esp
+	pushl %eax           // save mach_msg kr
+	movl $-28, %eax      // mach_task_self()
+	int $0x81
+	pushl $-1            // delta
+	pushl $1             // MACH_PORT_RIGHT_RECEIVE
+	pushl %esi           // rp
+	pushl %eax           // task_self
+	pushl $0             // dummy return slot
+	movl $-19, %eax      // mach_port_mod_refs
+	int $0x81
+	addl $20, %esp
+	popl %eax
+	ret
+
+// kern_return_t semaphore_create(task_t task, semaphore_t *sem, int policy, int value) -> MIG 3418.
+.globl _semaphore_create
+.p2align 4
+_semaphore_create:
+	pushl %ebp
+	movl %esp, %ebp
+	pushl %ebx
+	pushl %esi
+	pushl %edi
+	subl $48, %esp
+	movl %esp, %ebx
+	movl %ebx, %edi
+	xorl %eax, %eax
+	movl $12, %ecx
+	rep stosl
+	movl $-26, %eax
+	int $0x81
+	movl %eax, %esi
+	movl $0x00001513, 0(%ebx)
+	movl $40, 4(%ebx)
+	movl 8(%ebp), %eax
+	movl %eax, 8(%ebx)
+	movl %esi, 12(%ebx)
+	movl $3418, 20(%ebx)
+	movl $1, 28(%ebx)    // NDR.int_rep = LE
+	movl 16(%ebp), %eax
+	movl %eax, 32(%ebx)
+	movl 20(%ebp), %eax
+	movl %eax, 36(%ebx)
+	movl $40, %ecx
+	movl $40, %edx
+	call Lmig_rpc
+	testl %eax, %eax
+	jnz 1f
+	cmpl $3518, 20(%ebx)
+	jne 3f
+	testl $0x80000000, 0(%ebx)
+	jz 2f
+	cmpl $40, 4(%ebx)
+	jb 3f
+	cmpl $1, 24(%ebx)
+	jne 3f
+	movl 12(%ebp), %ecx
+	movl 28(%ebx), %edx
+	movl %edx, (%ecx)
+	xorl %eax, %eax
+	jmp 1f
+2:	cmpl $36, 4(%ebx)
+	jb 3f
+	movl 32(%ebx), %eax
+	jmp 1f
+3:	movl $-300, %eax
+1:	addl $48, %esp
+	popl %edi
+	popl %esi
+	popl %ebx
+	popl %ebp
+	ret
+
+// kern_return_t semaphore_destroy(task_t task, semaphore_t sem) -> MIG 3419.
+.globl _semaphore_destroy
+.p2align 4
+_semaphore_destroy:
+	pushl %ebp
+	movl %esp, %ebp
+	pushl %ebx
+	pushl %esi
+	pushl %edi
+	subl $48, %esp
+	movl %esp, %ebx
+	movl %ebx, %edi
+	xorl %eax, %eax
+	movl $12, %ecx
+	rep stosl
+	movl $-26, %eax
+	int $0x81
+	movl %eax, %esi
+	movl $0x80001513, 0(%ebx)
+	movl $40, 4(%ebx)
+	movl 8(%ebp), %eax
+	movl %eax, 8(%ebx)
+	movl %esi, 12(%ebx)
+	movl $3419, 20(%ebx)
+	movl $1, 24(%ebx)
+	movl 12(%ebp), %eax
+	movl %eax, 28(%ebx)
+	movb $19, 38(%ebx)   // MACH_MSG_TYPE_COPY_SEND
+	movl $40, %ecx
+	movl $36, %edx
+	call Lmig_rpc
+	testl %eax, %eax
+	jnz 1f
+	cmpl $3519, 20(%ebx)
+	jne 2f
+	testl $0x80000000, 0(%ebx)
+	jnz 2f
+	cmpl $36, 4(%ebx)
+	jb 2f
+	movl 32(%ebx), %eax
+	jmp 1f
+2:	movl $-300, %eax
+1:	addl $48, %esp
+	popl %edi
+	popl %esi
+	popl %ebx
+	popl %ebp
+	ret
+
+// kern_return_t host_get_clock_service(host_t host, clock_id_t cid, clock_serv_t *cs) -> MIG 206.
+.globl _host_get_clock_service
+.p2align 4
+_host_get_clock_service:
+	pushl %ebp
+	movl %esp, %ebp
+	pushl %ebx
+	pushl %esi
+	pushl %edi
+	subl $48, %esp
+	movl %esp, %ebx
+	movl %ebx, %edi
+	xorl %eax, %eax
+	movl $12, %ecx
+	rep stosl
+	movl $-26, %eax
+	int $0x81
+	movl %eax, %esi
+	movl $0x00001513, 0(%ebx)
+	movl $36, 4(%ebx)
+	movl 8(%ebp), %eax
+	movl %eax, 8(%ebx)
+	movl %esi, 12(%ebx)
+	movl $206, 20(%ebx)
+	movl $1, 28(%ebx)    // NDR.int_rep = LE
+	movl 12(%ebp), %eax
+	movl %eax, 32(%ebx)
+	movl $36, %ecx
+	movl $40, %edx
+	call Lmig_rpc
+	testl %eax, %eax
+	jnz 1f
+	cmpl $306, 20(%ebx)
+	jne 3f
+	testl $0x80000000, 0(%ebx)
+	jz 2f
+	cmpl $40, 4(%ebx)
+	jb 3f
+	cmpl $1, 24(%ebx)
+	jne 3f
+	movl 16(%ebp), %ecx
+	movl 28(%ebx), %edx
+	movl %edx, (%ecx)
+	xorl %eax, %eax
+	jmp 1f
+2:	cmpl $36, 4(%ebx)
+	jb 3f
+	movl 32(%ebx), %eax
+	jmp 1f
+3:	movl $-300, %eax
+1:	addl $48, %esp
+	popl %edi
+	popl %esi
+	popl %ebx
+	popl %ebp
+	ret
+
+// kern_return_t clock_get_time(clock_serv_t cs, mach_timespec_t *cur_time) -> MIG 1000.
+.globl _clock_get_time
+.p2align 4
+_clock_get_time:
+	pushl %ebp
+	movl %esp, %ebp
+	pushl %ebx
+	pushl %esi
+	pushl %edi
+	subl $48, %esp
+	movl %esp, %ebx
+	movl %ebx, %edi
+	xorl %eax, %eax
+	movl $12, %ecx
+	rep stosl
+	movl $-26, %eax
+	int $0x81
+	movl %eax, %esi
+	movl $0x00001513, 0(%ebx)
+	movl $24, 4(%ebx)
+	movl 8(%ebp), %eax
+	movl %eax, 8(%ebx)
+	movl %esi, 12(%ebx)
+	movl $1000, 20(%ebx)
+	movl $24, %ecx
+	movl $44, %edx
+	call Lmig_rpc
+	testl %eax, %eax
+	jnz 1f
+	cmpl $1100, 20(%ebx)
+	jne 2f
+	testl $0x80000000, 0(%ebx)
+	jnz 2f
+	cmpl $36, 4(%ebx)
+	jb 2f
+	movl 32(%ebx), %eax
+	testl %eax, %eax
+	jnz 1f
+	cmpl $44, 4(%ebx)
+	jb 2f
+	movl 12(%ebp), %ecx
+	movl 36(%ebx), %edx
+	movl %edx, 0(%ecx)
+	movl 40(%ebx), %edx
+	movl %edx, 4(%ecx)
+	jmp 1f
+2:	movl $-300, %eax
+1:	addl $48, %esp
+	popl %edi
+	popl %esi
+	popl %ebx
+	popl %ebp
+	ret
+
 // ld64 wants dyld_stub_binder defined here; nothing calls it under -bind_at_load, so it fails loud.
 .globl dyld_stub_binder
 .p2align 4
