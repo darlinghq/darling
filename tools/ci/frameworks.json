@@ -302,7 +302,7 @@
   "pfw-FindMyBase": {"dirs": ["src/private-frameworks/FindMyBase"], "deps": []},
   "pfw-FindMyCommon": {"dirs": ["src/private-frameworks/FindMyCommon"], "deps": []},
   "pfw-FindMyLocate": {"dirs": ["src/private-frameworks/FindMyLocate"], "deps": []},
-  "pfw-FontServices": {"dirs": ["src/private-frameworks/FontServices"], "deps": []},
+  "pfw-FontServices": {"dirs": ["src/private-frameworks/FontServices"], "deps": ["gui-cluster"]},
   "pfw-GRDBInternal": {"dirs": ["src/private-frameworks/GRDBInternal"], "deps": []},
   "pfw-GenerativeAssistantSettings": {"dirs": ["src/private-frameworks/GenerativeAssistantSettings"], "deps": []},
   "pfw-GeoKit": {"dirs": ["src/private-frameworks/GeoKit"], "deps": []},

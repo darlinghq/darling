@@ -385,11 +385,16 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		// The file becomes the current resource file, as with FSOpenResFile (macOS 10.14.4, i386; test: carbonlib_legacy_calls)
 		if (rv == noErr)
 			UseResFile(*refNum);
+		g_lastError = rv;
 		return rv;
 	}
 	catch (OSErr e)
 	{
 		*refNum = kResFileNotOpened;
+		// QUIRK: the result is in ResError() too (eofErr for an empty fork), which is documented for the calls built on
+		// this one only. Evidence: black-box observation on macOS 10.14.4 (tier 2).
+		// Test: tests/src/resource_manager_written_on_close.c
+		g_lastError = e;
 		return e;
 	}
 }
@@ -793,10 +798,14 @@ OSErr FSCreateResourceFile(const FSRef* parentDir, UniCharCount nameLength, cons
 		err = forkFromName(forkNameLength, forkName, resourceFork);
 	if (err == noErr)
 		err = createNamedFile(parentDir, nameLength, name, whichInfo, catalogInfo, path);
-	if (err == noErr)
+	// QUIRK: an existing file gets the map in the named fork if that fork is empty, with noErr; dupFNErr only for a fork
+	// with something in it (createResourceMapInFork says which). Not documented. Evidence: black-box observation on macOS
+	// 10.14.4 and 27.3 (tier 2). Test: tests/src/resource_manager_written_on_close.c
+	struct stat st;
+	if (err == noErr || (err == dupFNErr && ::stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode)))
 	{
-		err = createResourceMapInFork(path.c_str(), resourceFork);
-		err = describeNewFile(path, err, newRef, newSpec);
+		OSErr made = createResourceMapInFork(path.c_str(), resourceFork);
+		err = describeNewFile(path, made == errFSForkExists ? dupFNErr : made, newRef, newSpec);
 	}
 	g_lastError = err;
 	return err;
@@ -1038,17 +1047,21 @@ void CloseResFile(ResFileRefNum refNum)
 
 	if (it != g_resources.end())
 	{
+		// Pending changes are written first (More Macintosh Toolbox, "CloseResFile")
+		OSErr written = noErr;
+		if (it->second->changed() && it->second->openMode() != fsRdPerm)
+			written = it->second->save();
 		delete it->second;
 		g_resources.erase(it);
 		g_chain.erase(std::remove(g_chain.begin(), g_chain.end(), refNum), g_chain.end());
 		if (g_appResFile == refNum)
 			g_appResFile = kResFileNotOpened;
-		g_lastError = noErr;
+		g_lastError = written;
 		clearCaches();
 	}
 	else
 		g_lastError = resFNotFound;
-	if (g_lastError == noErr)
+	if (g_lastError != resFNotFound)
 	{
 		l.unlock();
 		_FSResourceFileClosed(refNum);
@@ -1344,6 +1357,7 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 	// Pascal string
 	std::string cname((char*) &name[1], name[0]);
 	data->name = cname;
+	resources->markChanged();
 }
 
 void SetResAttrs(Handle res, ResAttributes attrs)
@@ -1359,6 +1373,7 @@ void SetResAttrs(Handle res, ResAttributes attrs)
 
 	g_lastError = noErr;
 	data->attributes = attrs;
+	data->parent->markChanged();
 }
 
 void GetIndType(ResType* type, ResourceIndex index)
@@ -1544,10 +1559,11 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > allRes.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
+	g_lastError = noErr;
 	return allRes[index-1]->getHandle();
 }
 
@@ -1591,13 +1607,34 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > it->second.resources.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
 	g_lastError = noErr;
 
 	return it->second.resources[index-1]->getHandle();
+}
+
+// Set by the classic launcher for its process (_ResourceManagerSetClassicLookupErrors): classic programs get the Resource Manager
+// of the classic Mac OS.
+static bool g_classicLookupErrors = false;
+
+extern "C" void _ResourceManagerSetClassicLookupErrors(Boolean classic)
+{
+	g_classicLookupErrors = classic;
+}
+
+// What ResError() reports when GetResource or Get1Resource finds nothing.
+// Classic programs: resNotFound when the type is there without the ID, noErr when no file searched has the type (Inside Macintosh
+// volume I, p. I-119, and More Macintosh Toolbox, pp. 1-73 and 1-74).
+// QUIRK: for every other program it is noErr in both cases, so only the handle tells. Not documented: the Carbon Resource
+// Manager reference describes the classic rule. Evidence: black-box observation on macOS 10.14.4 (x86_64, i386 for a missing
+// type) and 27.3 (tier 2), with SetResLoad(true) and SetResLoad(false). The lookups by name and by index report resNotFound.
+// Test: tests/src/resource_manager_lookup_errors.c
+static OSErr typedLookupMiss(bool typePresent)
+{
+	return g_classicLookupErrors && typePresent ? resNotFound : noErr;
 }
 
 Handle GetResource(ResType type, ResID resId)
@@ -1609,7 +1646,7 @@ Handle GetResource(ResType type, ResID resId)
 	auto it = allRes.find(resId);
 	if (it == allRes.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!allRes.empty());
 		return nullptr;
 	}
 
@@ -1631,14 +1668,14 @@ Handle Get1Resource(ResType type, ResID resId)
 	auto itType = g_currentResources->data().find(type);
 	if (itType == g_currentResources->data().end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(false);
 		return nullptr;
 	}
 
 	auto it = itType->second.idMap.find(resId);
 	if (it == itType->second.idMap.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!itType->second.idMap.empty());
 		return nullptr;
 	}
 
@@ -1716,6 +1753,8 @@ void ChangedResource(Handle res)
 		return; // g_lastError is resNotFound
 
 	data->dataChanged();
+	data->attributes |= resChanged;
+	data->parent->markChanged();
 	g_lastError = noErr;
 }
 
@@ -1789,6 +1828,8 @@ void DetachResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(false);
 	g_lastError = noErr;
 }
@@ -1822,6 +1863,8 @@ void ReleaseResource(Handle res)
 	if (!data)
 		return; // g_lastError is resNotFound
 
+	if (data->attributes & resChanged)
+		data->dataChanged();
 	data->releaseHandle(true);
 	g_lastError = noErr;
 }

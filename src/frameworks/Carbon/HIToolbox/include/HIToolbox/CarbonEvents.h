@@ -312,6 +312,9 @@ enum {
 };
 OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HISize* outDistance);
 
+#ifndef __LP64__
+CFStringRef CreateTypeStringWithOSType(OSType inType);
+#endif
 // Whether the event asks to cancel: the Escape key, or Command-period
 Boolean IsUserCancelEventRef(EventRef event);
 

@@ -314,6 +314,15 @@ OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HIS
 	return noErr;
 }
 
+#ifndef __LP64__
+// The four characters of the code, in Mac OS Roman so that every byte has one; the string is the caller's
+CFStringRef CreateTypeStringWithOSType(OSType inType)
+{
+	const UInt8 bytes[4] = { inType >> 24, inType >> 16, inType >> 8, inType };
+	return CFStringCreateWithBytes(NULL, bytes, sizeof(bytes), kCFStringEncodingMacRoman, false);
+}
+#endif
+
 // A user cancel event is the Escape key or Command-period being pressed (Carbon Event Manager Reference)
 Boolean IsUserCancelEventRef(EventRef event)
 {
