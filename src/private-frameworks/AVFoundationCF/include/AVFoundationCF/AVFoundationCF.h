@@ -1335,9 +1335,43 @@ AVFOUNDATIONCF_EXPORT void *AVCFURLAssetCopyCreationOptions(void);
 AVFOUNDATIONCF_EXPORT void *AVCFURLAssetCopyPreferredMediaSelection(void);
 AVFOUNDATIONCF_EXPORT void *AVCFURLAssetCopyURL(void);
 AVFOUNDATIONCF_EXPORT void *AVCFURLAssetCreateWithURLAndOptions(void);
+AVFOUNDATIONCF_EXPORT void *AVCFURLAssetGetResourceLoader(void);
+AVFOUNDATIONCF_EXPORT void *AVCFURLAssetIsPlayableExtendedMIMEType(void);
+AVFOUNDATIONCF_EXPORT void *AVCInstallLocalizationEngine(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFInitializeRetainedProtectedContentPlaybackSupportSessionAsynchronouslyForProviderWithOptions(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyApplicationAuthorizationChallenge(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyApplicationAuthorizationChallengeProvider(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyRentalExpirationDate(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyRentalPlaybackExpirationDate(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyRentalPlaybackStartedDate(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemCopyRentalStartDate(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemIsExternalProtectionRequiredForPlayback(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemIsRental(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemIsRentalPlaybackStarted(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFPlayerItemSetApplicationAuthorizationChallengeResponse(void);
+AVFOUNDATIONCF_EXPORT void *_AVCFUninitializeProtectedContentPlaybackSupportSession(void);
+AVFOUNDATIONCF_EXPORT void *coordinatedPlaybackSuspension_GetFigSuspension(void);
+AVFOUNDATIONCF_EXPORT void *event_Copy_InternalTemplateItems(void);
+AVFOUNDATIONCF_EXPORT void *loggingIdentifier_Create(void);
+AVFOUNDATIONCF_EXPORT void *urlAsset_copyURL(void);
+AVFOUNDATIONCF_EXPORT void *urlAsset_getSelectionGroupForMediaCharacteristic(void);
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 AVFOUNDATIONCF_EXPORT extern const void *AVCFMediaComputeOperationIdx_Invalid;
+AVFOUNDATIONCF_EXPORT extern const void *gWaitTimeForFrameColorConvertSecs;
+AVFOUNDATIONCF_EXPORT extern const void *gnMaxSlicesForColorConvert;
+AVFOUNDATIONCF_EXPORT extern const void *gnMinSliceHeightForColorConvert;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFAssetExportSessionDesc;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFAssetProxyVersionNumber;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerInterstitialEventMonitorVTable;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerInterstitialEventVTable;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerItemIntegratedTimelineSnapshotVTable;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerItemIntegratedTimelineVTable;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerItemLegibleOutputDesc;
+AVFOUNDATIONCF_EXPORT extern const void *kAVCFPlayerItemSegmentVTable;
+AVFOUNDATIONCF_EXPORT extern const void *kPlayerItemITLSeekID_Invalid;
+AVFOUNDATIONCF_EXPORT extern const void *sMonitorNotificationsCount;
+AVFOUNDATIONCF_EXPORT extern const void *sTimelineNotificationsCount;
 
 AVFOUNDATIONCF_EXPORT @interface AVCFInternalPlayerLayer : FigBaseCALayer @end
 AVFOUNDATIONCF_EXPORT @interface AVCFInternalSubtitleLayer : CALayer @end

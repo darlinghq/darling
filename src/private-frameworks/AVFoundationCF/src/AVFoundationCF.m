@@ -1332,10 +1332,44 @@ AVFOUNDATIONCF_STUB_FN(AVCFURLAssetCopyCreationOptions)
 AVFOUNDATIONCF_STUB_FN(AVCFURLAssetCopyPreferredMediaSelection)
 AVFOUNDATIONCF_STUB_FN(AVCFURLAssetCopyURL)
 AVFOUNDATIONCF_STUB_FN(AVCFURLAssetCreateWithURLAndOptions)
+AVFOUNDATIONCF_STUB_FN(AVCFURLAssetGetResourceLoader)
+AVFOUNDATIONCF_STUB_FN(AVCFURLAssetIsPlayableExtendedMIMEType)
+AVFOUNDATIONCF_STUB_FN(AVCInstallLocalizationEngine)
+AVFOUNDATIONCF_STUB_FN(_AVCFInitializeRetainedProtectedContentPlaybackSupportSessionAsynchronouslyForProviderWithOptions)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyApplicationAuthorizationChallenge)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyApplicationAuthorizationChallengeProvider)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyRentalExpirationDate)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyRentalPlaybackExpirationDate)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyRentalPlaybackStartedDate)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemCopyRentalStartDate)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemIsExternalProtectionRequiredForPlayback)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemIsRental)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemIsRentalPlaybackStarted)
+AVFOUNDATIONCF_STUB_FN(_AVCFPlayerItemSetApplicationAuthorizationChallengeResponse)
+AVFOUNDATIONCF_STUB_FN(_AVCFUninitializeProtectedContentPlaybackSupportSession)
+AVFOUNDATIONCF_STUB_FN(coordinatedPlaybackSuspension_GetFigSuspension)
+AVFOUNDATIONCF_STUB_FN(event_Copy_InternalTemplateItems)
+AVFOUNDATIONCF_STUB_FN(loggingIdentifier_Create)
+AVFOUNDATIONCF_STUB_FN(urlAsset_copyURL)
+AVFOUNDATIONCF_STUB_FN(urlAsset_getSelectionGroupForMediaCharacteristic)
 #undef AVFOUNDATIONCF_STUB_FN
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 AVFOUNDATIONCF_EXPORT const void *AVCFMediaComputeOperationIdx_Invalid = NULL;
+AVFOUNDATIONCF_EXPORT const void *gWaitTimeForFrameColorConvertSecs = NULL;
+AVFOUNDATIONCF_EXPORT const void *gnMaxSlicesForColorConvert = NULL;
+AVFOUNDATIONCF_EXPORT const void *gnMinSliceHeightForColorConvert = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFAssetExportSessionDesc = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFAssetProxyVersionNumber = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerInterstitialEventMonitorVTable = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerInterstitialEventVTable = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerItemIntegratedTimelineSnapshotVTable = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerItemIntegratedTimelineVTable = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerItemLegibleOutputDesc = NULL;
+AVFOUNDATIONCF_EXPORT const void *kAVCFPlayerItemSegmentVTable = NULL;
+AVFOUNDATIONCF_EXPORT const void *kPlayerItemITLSeekID_Invalid = NULL;
+AVFOUNDATIONCF_EXPORT const void *sMonitorNotificationsCount = NULL;
+AVFOUNDATIONCF_EXPORT const void *sTimelineNotificationsCount = NULL;
 
 static inline void AVFoundationCFForwardInvocation(id receiver, NSInvocation *invocation)
 {
