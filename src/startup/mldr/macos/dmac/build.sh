@@ -6,8 +6,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/dmac}"
 SRC="${DMAC_SRC:-$HERE}"
+. "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 if grep -n '#[[:space:]]*include[[:space:]]*<mach-o/' "$SRC"/*.[ch]; then echo "FAIL: <mach-o/*.h> is not allowed in dmac"; exit 1; fi
 mkdir -p "$OUT"
-clang -std=gnu11 -Wall -Wextra -Werror -O2 -I"$SRC" -I"$REPO/src/startup/mldr" -DDMAC_DEFAULT_ENGINES="\"${DMAC_ENGINES_DEFAULT:-$REPO/build-macos}\"" \
+clang -arch "$HOST_ARCH" -std=gnu11 -Wall -Wextra -Werror -O2 -I"$SRC" -I"$REPO/src/startup/mldr" -DDMAC_DEFAULT_ENGINES="\"${DMAC_ENGINES_DEFAULT:-$REPO/build-macos}\"" \
 	"$SRC/dmac.c" "$SRC/dmac_pick.c" "$SRC/dmac_bundle.c" "$REPO/src/startup/mldr/fat_slice.c" -o "$OUT/dmac"
 echo "$OUT/dmac"
