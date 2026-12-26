@@ -76,7 +76,13 @@ binary search path with the program in the first and the last directory, a binfm
 with and without a registered Mach-O handler (and with the `status`/`register` control files only),
 a boolean control that exists and one the kernel does not publish, a fat Mach-O header in both byte
 orders plus a thin file, a short file, a directory and a missing file, and the emulator backends
-beside the image (a `libdarling-<name>.so.bak` is not one). `status-json.py` then reads the document
+beside the image (a `libdarling-<name>.so.bak` is not one). The Flatpak probe is fed the two shapes
+flatpak writes to `/.flatpak-info` — an application with its `[Context]` and a runtime ref whose
+grants are in `[Instance] extra-args` — plus the files that are not one: only the sections flatpak
+writes for a sandbox count, a comment, a line without a separator and an unknown section are not
+facts, `features=devel;multiarch` grants the i386 architecture and `features=devel;multiarch-extra`
+does not, an empty file, a missing file and a directory are not sandboxes, a value longer than its
+field is cut off, and the blanks around a key and a value are not part of them. `status-json.py` then reads the document
 the test dumps with a real JSON parser and checks the fields a caller switches on, since the C test
 can only check the shape of the text.
 

@@ -1889,6 +1889,15 @@ void missingSetuidRoot(void)
 	fprintf(stderr, "Sorry, the `%s' binary is not setuid root, which is mandatory.\n", path);
 	fprintf(stderr, "Darling needs this in order to create mount and PID namespaces and to perform mounts.\n");
 	fprintf(stderr, "Without it, set DARLING_ROOTLESS=1 to run in a user namespace of your own, or DARLING_NONROOT=1 to run without namespaces.\n");
+	{
+		struct launcher_flatpak_info flatpak;
+
+		// In a sandbox one of the two is not an option, and which one is worth saying here rather
+		// than leaving to the reader: flatpak's seccomp filter refuses unshare() and mount().
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+			fprintf(stderr, "This is a Flatpak application sandbox, where only DARLING_NONROOT=1 can work: the sandbox\n"
+				"refuses the namespaces and the mounts the root and rootless modes need.\n");
+	}
 }
 
 // Rootless mode, in the child that becomes darlingserver: a user namespace in which the user is the
@@ -2156,6 +2165,17 @@ static const char* statusContainerMode(long pid, uid_t invokingUser)
 	return st.st_uid == 0 ? "root" : NULL;
 }
 
+// Whether the image carries this guest architecture (the names come from launcherStatusFatSlices()).
+static bool statusHasSlice(const struct launcher_status_facts* facts, const char* slice)
+{
+	for (size_t i = 0; i < facts->sliceCount; ++i)
+	{
+		if (facts->slices[i] != NULL && strcmp(facts->slices[i], slice) == 0)
+			return true;
+	}
+	return false;
+}
+
 static void statusWriteHuman(FILE* out, const struct launcher_status_facts* facts)
 {
 	fprintf(out, "darling %s%s%s installed in %s\n",
@@ -2201,6 +2221,16 @@ static void statusWriteHuman(FILE* out, const struct launcher_status_facts* fact
 		facts->muvmAvailable ? "present" : "absent",
 		facts->fuseOverlayfsAvailable ? "usable" : "unusable");
 
+	if (facts->sandboxType != NULL)
+	{
+		fprintf(out, "sandbox: %s %s%s", facts->sandboxType,
+			facts->sandboxRuntimeRef ? "runtime " : "",
+			facts->sandboxAppId != NULL ? facts->sandboxAppId : "unidentified");
+		if (facts->sandboxVersion != NULL)
+			fprintf(out, " (flatpak %s)", facts->sandboxVersion);
+		fprintf(out, "%s\n", facts->sandboxMultiarch ? ", which allows the i386 architecture" : "");
+	}
+
 	for (size_t i = 0; i < facts->warningCount; ++i)
 		fprintf(out, "warning: %s\n", facts->warnings[i]);
 }
@@ -2221,9 +2251,12 @@ static int statusCommand(int argc, char** argv)
 	char pulseCookieBuffer[4200] = {0};
 	char pipewireSocketBuffer[4200] = {0};
 	char dbusSocketBuffer[4200] = {0};
+	char sandboxAppIdBuffer[160] = {0};
+	char sandboxInstanceIdBuffer[64] = {0};
+	char sandboxVersionBuffer[64] = {0};
 	const char* sliceList[LAUNCHER_STATUS_MAX_ITEMS];
 	const char* emulatorList[LAUNCHER_STATUS_MAX_ITEMS];
-	const char* warnings[4];
+	const char* warnings[6];
 	const char* imagePath = NULL;
 	size_t warningCount = 0;
 	struct stat st;
@@ -2294,6 +2327,38 @@ static int statusCommand(int argc, char** argv)
 	facts.binfmtMachoRegistered = launcherStatusBinftmMachoRegistered("/proc/sys/fs/binfmt_misc");
 	facts.muvmAvailable = launcherStatusInPath("muvm", getenv("PATH"));
 	facts.fuseOverlayfsAvailable = launcherStatusInPath("fuse-overlayfs", getenv("PATH")) && access("/dev/fuse", R_OK | W_OK) == 0;
+
+	// The sandbox the launcher runs in. flatpak writes /.flatpak-info for every process it starts,
+	// and it is the only thing that says so from inside one: what a sandbox really takes away (its
+	// seccomp filter and bubblewrap's --disable-userns, which refuse unshare() and mount() whatever
+	// the host allows) is not in a control file. What can be read is which sandbox this is and what
+	// it was granted, and the warnings below say what that means for this mode and for the guest.
+	{
+		struct launcher_flatpak_info flatpak;
+
+		if (launcherStatusFlatpakInfo("/.flatpak-info", &flatpak))
+		{
+			facts.sandboxType = "flatpak";
+			facts.sandboxRuntimeRef = flatpak.runtimeRef;
+			facts.sandboxMultiarch = flatpak.multiarch;
+
+			if (flatpak.appId[0] != '\0')
+			{
+				snprintf(sandboxAppIdBuffer, sizeof(sandboxAppIdBuffer), "%s", flatpak.appId);
+				facts.sandboxAppId = sandboxAppIdBuffer;
+			}
+			if (flatpak.instanceId[0] != '\0')
+			{
+				snprintf(sandboxInstanceIdBuffer, sizeof(sandboxInstanceIdBuffer), "%s", flatpak.instanceId);
+				facts.sandboxInstanceId = sandboxInstanceIdBuffer;
+			}
+			if (flatpak.version[0] != '\0')
+			{
+				snprintf(sandboxVersionBuffer, sizeof(sandboxVersionBuffer), "%s", flatpak.version);
+				facts.sandboxVersion = sandboxVersionBuffer;
+			}
+		}
+	}
 
 	// The bubblewrap the optional sandbox would look for, on the same fixed list darlingserver passes
 	// to BwrapSandbox::findBubblewrap(): what is reported here has to be what the container would get.
@@ -2456,6 +2521,10 @@ static int statusCommand(int argc, char** argv)
 		warnings[warningCount++] = "this host lets you create a user namespace but not use it (AppArmor); allow it for the darling launcher in a profile, or run with DARLING_NONROOT=1";
 	if (facts.prefix != NULL && !facts.prefixWritable)
 		warnings[warningCount++] = "the prefix is not writable by you";
+	if (facts.sandboxType != NULL && mode != LAUNCHER_MODE_NONROOT)
+		warnings[warningCount++] = "this is a Flatpak application sandbox, which refuses the namespaces and the mounts the root and rootless modes need; run with DARLING_NONROOT=1";
+	if (facts.sandboxType != NULL && !facts.sandboxMultiarch && statusHasSlice(&facts, "i386"))
+		warnings[warningCount++] = "the image carries an i386 slice, and this sandbox does not allow the i386 architecture, which flatpak calls multiarch (--allow=multiarch): 32-bit programs are answered with SIGSYS there";
 
 	facts.warnings = warningCount != 0 ? warnings : NULL;
 	facts.warningCount = warningCount;
