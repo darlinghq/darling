@@ -1,4 +1,4 @@
-// CFLAGS: -framework Foundation -framework CoreGraphics
+// CFLAGS: -Isrc/frameworks/UIKit/include -framework Foundation -framework CoreGraphics
 /*
 This file is part of Darling.
 
@@ -100,6 +100,10 @@ static void checkChain(NSArray<NSString *> *names)
 	}
 }
 
+@interface NSObject (PrivateTab)
+- (id)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;
+@end
+
 static BOOL raises(NSString *expected, void (^block)(void))
 {
 	@try {
@@ -141,6 +145,13 @@ int main(void)
 		CHECK([[NSClassFromString(@"UITableViewCellLayoutManager") alloc] init] != nil);
 		CHECK([[NSClassFromString(@"_UISheetAnimationController") alloc] init] != nil);
 		CHECK([[NSClassFromString(@"_UITabElement") alloc] init] != nil);
+		for (NSString *name in @[@"_UITabElement", @"_UITabElementGroup"]) {
+			UIImage *image = [[NSClassFromString(@"UIImage") alloc] init];
+			UITab *tab = [[NSClassFromString(name) alloc] initWithIdentifier:@"id" title:@"Title" image:image];
+			CHECK([tab.identifier isEqual:@"id"] && [tab.title isEqual:@"Title"] && tab.image == image);
+			CHECK(tab.viewController == nil && tab.parent == nil && !tab.isHidden);
+			CHECK([[NSClassFromString(name) alloc] initWithIdentifier:nil title:nil image:nil] != nil);
+		}
 		Class preference = NSClassFromString(@"UIContentSizeCategoryPreference");
 		CHECK(preference != Nil && [[preference alloc] init] == nil);
 		CHECK(raises(NSInternalInconsistencyException, ^{ (void)[[NSClassFromString(@"UIOpenURLAction") alloc] init]; }));
