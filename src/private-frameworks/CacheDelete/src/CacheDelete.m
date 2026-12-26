@@ -8,6 +8,8 @@
 
 @protocol CacheDeleteClientProtocol
 - (void)clientPurge:(NSDictionary *)request replyBlock:(void (^)(NSDictionary *result))reply;
+// GUESS: the selector of the purgeable-space request is our assumption, after
+// clientPurge:replyBlock:; no service in Darling answers either.
 - (void)clientPurgeableSpace:(NSDictionary *)request replyBlock:(void (^)(NSDictionary *result))reply;
 @end
 
@@ -208,6 +210,7 @@ void CacheDeletePurgeAsync(CFDictionaryRef options, PurgeCompletion completion)
     dispatchPurgeRequest(options, nil, completion);
 }
 
+// GUESS: that the caller owns the returned token was not measured on macOS.
 CFStringRef CacheDeletePurgeSpaceWithInfo(CFDictionaryRef options, PurgeCompletion completion)
 {
     NSString *token = nil;

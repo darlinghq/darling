@@ -21,8 +21,8 @@
 #include <stdint.h>
 
 // Returns a hardware display info dictionary for display, or NULL when none is
-// available (display 0 and unknown displays return NULL on macOS; measured by
-// clean-room probe).
+// available. Darling has no such information, so the result is always NULL.
+// Display 0 and unknown displays give NULL on macOS too (clean-room probe).
 CF_EXPORT CFDictionaryRef CoreDisplay_DisplayCreateInfoDictionary(uint32_t display)
 {
     (void)display;
