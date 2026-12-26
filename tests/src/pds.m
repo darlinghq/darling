@@ -295,13 +295,12 @@ static int check_cls(void *h, const void *fw_base, Class cls, NSString *name)
 	    strstr(buf, "Stub called:") == NULL || strstr(buf, "pdsProbeUnknownClass") == NULL || strstr(buf, "pdsProbeUnknownInst") == NULL) {
 		fprintf(stderr, "FAIL class %s fwd cr=%p ir=%p stderr='%s'\n", cn, cr, ir, buf); ++f;
 	}
-	/* Pre-build SEL/NSInvocation before closing stderr: ___forwarding___/NSSelectorFromString
-	   can set errno = EINVAL before forwardInvocation: runs. */
+	/* Pre-build SEL/NSInvocation before closing stderr: the runtime's forwarding path
+	   may change errno outside forwardInvocation:, so test the wrapper directly. */
 	SEL csel = NSSelectorFromString(@"pdsProbeUnknownClass");
 	SEL isel = NSSelectorFromString(@"pdsProbeUnknownInst");
-	NSMethodSignature *csig_p = [cls methodSignatureForSelector:csel];
 	NSMethodSignature *isig_p = [inst methodSignatureForSelector:isel];
-	NSInvocation *cinv = csig_p ? [NSInvocation invocationWithMethodSignature:csig_p] : nil;
+	NSInvocation *cinv = csig ? [NSInvocation invocationWithMethodSignature:csig] : nil;
 	NSInvocation *iinv = isig_p ? [NSInvocation invocationWithMethodSignature:isig_p] : nil;
 	if (cinv) { [cinv setSelector:csel]; [cinv setTarget:cls]; }
 	if (iinv) { [iinv setSelector:isel]; [iinv setTarget:inst]; }
