@@ -27,12 +27,12 @@ struct qt_mov_write_track {
     uint32_t rate;     /* media time scale and integer sample rate, 1..65535 */
     uint32_t format;   /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' */
     uint16_t channels; /* 1 or 2 */
-    uint16_t bits;     /* of a sample, 8 or 16; 0: 8 for 'raw ', else 16 */
     uint16_t volume;   /* track volume, 8.8 fixed point */
     /* Without edits the track maps its whole media from time zero at normal
      * rate and no edit list is written. */
     const struct qt_mov_write_edit *edits;
     uint32_t edit_count;
+    uint16_t bits;     /* of a sample, 8 or 16; 0: 8 for 'raw ', else 16 */
 };
 
 enum qt_mov_write_status {
