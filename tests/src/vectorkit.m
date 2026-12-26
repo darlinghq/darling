@@ -9,6 +9,7 @@
 #endif
 
 #import <Foundation/Foundation.h>
+#include <math.h>
 #import <VectorKit/VectorKit.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -34,31 +35,32 @@ static const char *const kTail = "/VectorKit.framework/Versions/A/VectorKit";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_OBJC_CLASS_$_MIController", "_OBJC_CLASS_$_VKARWalkingArrivalFeature", "_OBJC_CLASS_$_VKARWalkingContinueFeature",
-	"_OBJC_CLASS_$_VKARWalkingElevationRequestFailureInfo", "_OBJC_CLASS_$_VKARWalkingFeature", "_OBJC_CLASS_$_VKARWalkingFeatureDidUpdateInfo",
-	"_OBJC_CLASS_$_VKARWalkingFeatureSet", "_OBJC_CLASS_$_VKARWalkingManeuverFeature", "_OBJC_CLASS_$_VKAlternateRouteInfo",
-	"_OBJC_CLASS_$_VKAnchorWrapper", "_OBJC_CLASS_$_VKAnimation", "_OBJC_CLASS_$_VKBalloonIcon", "_OBJC_CLASS_$_VKCameraRegionRestriction",
-	"_OBJC_CLASS_$_VKClientLocalizedStrings", "_OBJC_CLASS_$_VKCompoundAnimation", "_OBJC_CLASS_$_VKCustomFeature",
-	"_OBJC_CLASS_$_VKCustomTileOverlayProviderData", "_OBJC_CLASS_$_VKDebugSettings", "_OBJC_CLASS_$_VKDebugSettingsExt", "_OBJC_CLASS_$_VKDebugTree",
-	"_OBJC_CLASS_$_VKDebugTreeDataNode", "_OBJC_CLASS_$_VKDebugTreeNode", "_OBJC_CLASS_$_VKDebugTreePropertyNode", "_OBJC_CLASS_$_VKDynamicAnimation",
-	"_OBJC_CLASS_$_VKEVChargeStationRouteWaypoint", "_OBJC_CLASS_$_VKIconImage", "_OBJC_CLASS_$_VKIconManager", "_OBJC_CLASS_$_VKIconModifiers",
-	"_OBJC_CLASS_$_VKImage", "_OBJC_CLASS_$_VKImageSourceKey", "_OBJC_CLASS_$_VKLabelExclusionRegion", "_OBJC_CLASS_$_VKLabelMarker",
-	"_OBJC_CLASS_$_VKLabelMarkerShield", "_OBJC_CLASS_$_VKLabelSelectionQuery", "_OBJC_CLASS_$_VKLogicDebugInfo", "_OBJC_CLASS_$_VKMapSnapshot",
-	"_OBJC_CLASS_$_VKMapSnapshotCreator", "_OBJC_CLASS_$_VKMapView", "_OBJC_CLASS_$_VKMapViewDescriptor", "_OBJC_CLASS_$_VKMarker",
-	"_OBJC_CLASS_$_VKMarkerFeatureHandle", "_OBJC_CLASS_$_VKMetrics", "_OBJC_CLASS_$_VKMetricsDescriptor", "_OBJC_CLASS_$_VKMuninJunction",
-	"_OBJC_CLASS_$_VKMuninMarker", "_OBJC_CLASS_$_VKMuninRoad", "_OBJC_CLASS_$_VKNavContext", "_OBJC_CLASS_$_VKNavigationPuck",
-	"_OBJC_CLASS_$_VKNavigationPuckLocationTracingEvent", "_OBJC_CLASS_$_VKObjectBoundsContext", "_OBJC_CLASS_$_VKOverlay", "_OBJC_CLASS_$_VKPlatform",
-	"_OBJC_CLASS_$_VKPolylineGroupOverlay", "_OBJC_CLASS_$_VKPolylineOverlay", "_OBJC_CLASS_$_VKPuckAnimator",
-	"_OBJC_CLASS_$_VKRasterTileOverlayProviderData", "_OBJC_CLASS_$_VKResourceManager", "_OBJC_CLASS_$_VKRouteAnnotation", "_OBJC_CLASS_$_VKRouteContext",
-	"_OBJC_CLASS_$_VKRouteEtaDescription", "_OBJC_CLASS_$_VKRouteInfo", "_OBJC_CLASS_$_VKRouteRangeAnnotationInfo", "_OBJC_CLASS_$_VKRouteWaypointInfo",
-	"_OBJC_CLASS_$_VKSceneConfiguration", "_OBJC_CLASS_$_VKScreenLabelFeature", "_OBJC_CLASS_$_VKSharedLocationRouteWaypoint",
-	"_OBJC_CLASS_$_VKSpringAnimation", "_OBJC_CLASS_$_VKTimedAnimation", "_OBJC_CLASS_$_VKTimer", "_OBJC_CLASS_$_VKTrafficCameraFeature",
-	"_OBJC_CLASS_$_VKTrafficFeature", "_OBJC_CLASS_$_VKTrafficIncidentFeature", "_OBJC_CLASS_$_VKTransitLineMarker",
-	"_OBJC_CLASS_$_VKUserReportedTrafficIncident", "_OBJC_CLASS_$_VKVectorOverlayCircle", "_OBJC_CLASS_$_VKVectorOverlayData",
-	"_OBJC_CLASS_$_VKVectorOverlayMaskingPolygonGroup", "_OBJC_CLASS_$_VKVectorOverlayPolygon", "_OBJC_CLASS_$_VKVectorOverlayPolygonGroup",
-	"_OBJC_CLASS_$_VKVectorOverlayPolyline", "_OBJC_CLASS_$_VKVectorOverlayPolylineGroup", "_OBJC_CLASS_$_VKVenueBuildingFeatureMarker",
-	"_OBJC_CLASS_$_VKVenueFeatureMarker", "_OBJC_METACLASS_$_MIController", "_OBJC_METACLASS_$_VKARWalkingArrivalFeature",
-	"_OBJC_METACLASS_$_VKARWalkingContinueFeature", "_OBJC_METACLASS_$_VKARWalkingElevationRequestFailureInfo", "_OBJC_METACLASS_$_VKARWalkingFeature",
+	"_GEOMapRectEnclosingCameraProperties", "_GEOPDCameraPathFrameFromVKCameraFrame", "_OBJC_CLASS_$_MIController",
+	"_OBJC_CLASS_$_VKARWalkingArrivalFeature", "_OBJC_CLASS_$_VKARWalkingContinueFeature", "_OBJC_CLASS_$_VKARWalkingElevationRequestFailureInfo",
+	"_OBJC_CLASS_$_VKARWalkingFeature", "_OBJC_CLASS_$_VKARWalkingFeatureDidUpdateInfo", "_OBJC_CLASS_$_VKARWalkingFeatureSet",
+	"_OBJC_CLASS_$_VKARWalkingManeuverFeature", "_OBJC_CLASS_$_VKAlternateRouteInfo", "_OBJC_CLASS_$_VKAnchorWrapper", "_OBJC_CLASS_$_VKAnimation",
+	"_OBJC_CLASS_$_VKBalloonIcon", "_OBJC_CLASS_$_VKCameraRegionRestriction", "_OBJC_CLASS_$_VKClientLocalizedStrings",
+	"_OBJC_CLASS_$_VKCompoundAnimation", "_OBJC_CLASS_$_VKCustomFeature", "_OBJC_CLASS_$_VKCustomTileOverlayProviderData", "_OBJC_CLASS_$_VKDebugSettings",
+	"_OBJC_CLASS_$_VKDebugSettingsExt", "_OBJC_CLASS_$_VKDebugTree", "_OBJC_CLASS_$_VKDebugTreeDataNode", "_OBJC_CLASS_$_VKDebugTreeNode",
+	"_OBJC_CLASS_$_VKDebugTreePropertyNode", "_OBJC_CLASS_$_VKDynamicAnimation", "_OBJC_CLASS_$_VKEVChargeStationRouteWaypoint",
+	"_OBJC_CLASS_$_VKIconImage", "_OBJC_CLASS_$_VKIconManager", "_OBJC_CLASS_$_VKIconModifiers", "_OBJC_CLASS_$_VKImage", "_OBJC_CLASS_$_VKImageSourceKey",
+	"_OBJC_CLASS_$_VKLabelExclusionRegion", "_OBJC_CLASS_$_VKLabelMarker", "_OBJC_CLASS_$_VKLabelMarkerShield", "_OBJC_CLASS_$_VKLabelSelectionQuery",
+	"_OBJC_CLASS_$_VKLogicDebugInfo", "_OBJC_CLASS_$_VKMapSnapshot", "_OBJC_CLASS_$_VKMapSnapshotCreator", "_OBJC_CLASS_$_VKMapView",
+	"_OBJC_CLASS_$_VKMapViewDescriptor", "_OBJC_CLASS_$_VKMarker", "_OBJC_CLASS_$_VKMarkerFeatureHandle", "_OBJC_CLASS_$_VKMetrics",
+	"_OBJC_CLASS_$_VKMetricsDescriptor", "_OBJC_CLASS_$_VKMuninJunction", "_OBJC_CLASS_$_VKMuninMarker", "_OBJC_CLASS_$_VKMuninRoad",
+	"_OBJC_CLASS_$_VKNavContext", "_OBJC_CLASS_$_VKNavigationPuck", "_OBJC_CLASS_$_VKNavigationPuckLocationTracingEvent",
+	"_OBJC_CLASS_$_VKObjectBoundsContext", "_OBJC_CLASS_$_VKOverlay", "_OBJC_CLASS_$_VKPlatform", "_OBJC_CLASS_$_VKPolylineGroupOverlay",
+	"_OBJC_CLASS_$_VKPolylineOverlay", "_OBJC_CLASS_$_VKPuckAnimator", "_OBJC_CLASS_$_VKRasterTileOverlayProviderData", "_OBJC_CLASS_$_VKResourceManager",
+	"_OBJC_CLASS_$_VKRouteAnnotation", "_OBJC_CLASS_$_VKRouteContext", "_OBJC_CLASS_$_VKRouteEtaDescription", "_OBJC_CLASS_$_VKRouteInfo",
+	"_OBJC_CLASS_$_VKRouteRangeAnnotationInfo", "_OBJC_CLASS_$_VKRouteWaypointInfo", "_OBJC_CLASS_$_VKSceneConfiguration",
+	"_OBJC_CLASS_$_VKScreenLabelFeature", "_OBJC_CLASS_$_VKSharedLocationRouteWaypoint", "_OBJC_CLASS_$_VKSpringAnimation",
+	"_OBJC_CLASS_$_VKTimedAnimation", "_OBJC_CLASS_$_VKTimer", "_OBJC_CLASS_$_VKTrafficCameraFeature", "_OBJC_CLASS_$_VKTrafficFeature",
+	"_OBJC_CLASS_$_VKTrafficIncidentFeature", "_OBJC_CLASS_$_VKTransitLineMarker", "_OBJC_CLASS_$_VKUserReportedTrafficIncident",
+	"_OBJC_CLASS_$_VKVectorOverlayCircle", "_OBJC_CLASS_$_VKVectorOverlayData", "_OBJC_CLASS_$_VKVectorOverlayMaskingPolygonGroup",
+	"_OBJC_CLASS_$_VKVectorOverlayPolygon", "_OBJC_CLASS_$_VKVectorOverlayPolygonGroup", "_OBJC_CLASS_$_VKVectorOverlayPolyline",
+	"_OBJC_CLASS_$_VKVectorOverlayPolylineGroup", "_OBJC_CLASS_$_VKVenueBuildingFeatureMarker", "_OBJC_CLASS_$_VKVenueFeatureMarker",
+	"_OBJC_METACLASS_$_MIController", "_OBJC_METACLASS_$_VKARWalkingArrivalFeature", "_OBJC_METACLASS_$_VKARWalkingContinueFeature",
+	"_OBJC_METACLASS_$_VKARWalkingElevationRequestFailureInfo", "_OBJC_METACLASS_$_VKARWalkingFeature",
 	"_OBJC_METACLASS_$_VKARWalkingFeatureDidUpdateInfo", "_OBJC_METACLASS_$_VKARWalkingFeatureSet", "_OBJC_METACLASS_$_VKARWalkingManeuverFeature",
 	"_OBJC_METACLASS_$_VKAlternateRouteInfo", "_OBJC_METACLASS_$_VKAnchorWrapper", "_OBJC_METACLASS_$_VKAnimation", "_OBJC_METACLASS_$_VKBalloonIcon",
 	"_OBJC_METACLASS_$_VKCameraRegionRestriction", "_OBJC_METACLASS_$_VKClientLocalizedStrings", "_OBJC_METACLASS_$_VKCompoundAnimation",
@@ -82,9 +84,44 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_VKVectorOverlayCircle", "_OBJC_METACLASS_$_VKVectorOverlayData", "_OBJC_METACLASS_$_VKVectorOverlayMaskingPolygonGroup",
 	"_OBJC_METACLASS_$_VKVectorOverlayPolygon", "_OBJC_METACLASS_$_VKVectorOverlayPolygonGroup", "_OBJC_METACLASS_$_VKVectorOverlayPolyline",
 	"_OBJC_METACLASS_$_VKVectorOverlayPolylineGroup", "_OBJC_METACLASS_$_VKVenueBuildingFeatureMarker", "_OBJC_METACLASS_$_VKVenueFeatureMarker",
-	"_VKDisablePerformanceHUD", "_VKEnablePerformanceHUD", "_VKExpandedPerformanceHUD", "_VKFaultNotification",
-	"_VKMapViewDidBecomeFullyDrawnNotification", "_VKMinimalPerformanceHUD", "_VKPounceDidEndNotification", "_VKPounceWillStartNotification",
-	"_VKShouldFlushTileCachesNotification", "_kVKOuterStrokeWidthAttributeName",
+	"_VKAnimationCurveCubicEaseOut", "_VKAnimationCurveDefaultCameraSpring", "_VKAnimationCurveDefaultSpring", "_VKAnimationCurveEaseIn",
+	"_VKAnimationCurveEaseInOut", "_VKAnimationCurveEaseOut", "_VKAnimationCurveElasticEaseOut", "_VKAnimationCurveExponentialEaseIn",
+	"_VKAnimationCurveExponentialEaseInOut", "_VKAnimationCurveExponentialEaseOut", "_VKAnimationCurveForCAMediaTimingFunction", "_VKAnimationCurveLinear",
+	"_VKAnimationCurveSpring", "_VKAnnotationTrackingBehaviorDefault", "_VKCameraFrameFromGEOPDCameraPathFrame", "_VKCameraPropertiesForRect",
+	"_VKCameraPropertiesForStoreFrontView", "_VKDisablePerformanceHUD", "_VKEnablePerformanceHUD", "_VKExpandedPerformanceHUD", "_VKFaultNotification",
+	"_VKLineDrawWithOuterStroke", "_VKLocationCoordinate2DForVKPoint", "_VKLocationCoordinate2DIsValid", "_VKLocationCoordinate2DMake",
+	"_VKLocationCoordinate3DMake", "_VKMapDisplayStyleDay", "_VKMapDisplayStyleNight", "_VKMapDisplayStyleRoute", "_VKMapDisplayStyleTransit",
+	"_VKMapDisplayStyleTransitRoute", "_VKMapViewDidBecomeFullyDrawnNotification", "_VKMinimalPerformanceHUD", "_VKPointForVKLocationCoordinate2D",
+	"_VKPounceDidEndNotification", "_VKPounceWillStartNotification", "_VKRasterTileOverlayTileLoader", "_VKRectContainsPoint",
+	"_VKShieldColorsFromHexString", "_VKShouldFlushTileCachesNotification", "_VKSizeGroupToString", "_VKStringForAnnotationTrackingBehavior",
+	"_VKTrafficIncidentSetSubtitleBlock", "_VKTrafficIncidentSetTitleBlock", "_VKWorldBoundsFromGEOTileKey", "_VectorKitConfig_AREnableBuildingOcclusion",
+	"_VectorKitConfig_AREnableGroundOcclusion", "_VectorKitConfig_ARHighPrecisionSpatialKeyArea", "_VectorKitConfig_ARLabelEnable3DArrival",
+	"_VectorKitConfig_ARLabelEnableLayoutCrossfades", "_VectorKitConfig_ARLabelEnablePerpendicularLabelLayout",
+	"_VectorKitConfig_ARLabelHighPrecisionAltitudeDistanceThreshold", "_VectorKitConfig_ARLabelHighPrecisionAltitudeEnabled",
+	"_VectorKitConfig_ARLabelHighPrecisionAltitudeMaximumDelayWithFeatures", "_VectorKitConfig_ARLabelHighPrecisionAltitudeMaximumDelayWithoutFeatures",
+	"_VectorKitConfig_ARLabelIsDirectlyBehindAngleThreshold", "_VectorKitConfig_ARLabelMaxClipDistance", "_VectorKitConfig_ARLabelMinClipDistance",
+	"_VectorKitConfig_ARLabelPlacementReevaluteDistance", "_VectorKitConfig_ARLabelViewAngleChangeCallbackThreshold",
+	"_VectorKitConfig_ARTileSelectionHighPrecisionRadius", "_VectorKitConfig_ARTileSelectionHighPrecisionZLevel", "_VectorKitConfig_ARTileSelectionRadius",
+	"_VectorKitConfig_ARTileSelectionZLevel", "_VectorKitConfig_AllowNormalMnMetadata", "_VectorKitConfig_AllowOldMnMetadata",
+	"_VectorKitConfig_AllowPedestrianMnMetadata", "_VectorKitConfig_BaseSSLPMEnabled", "_VectorKitConfig_CameraFlyoverConsolidation",
+	"_VectorKitConfig_CameraLandmarkBuildings", "_VectorKitConfig_CommandQueueResetMaxAttempts", "_VectorKitConfig_DisplayOptions",
+	"_VectorKitConfig_DistanceToCurrentManeuverSimilarityThresholdInMeters", "_VectorKitConfig_EnableClientDrapedVectorPolygons",
+	"_VectorKitConfig_EnableCommandQueueResetOnErrors", "_VectorKitConfig_EnableDrapingContinuity", "_VectorKitConfig_EnableExploreModeRoadClosures",
+	"_VectorKitConfig_EnableSelectiveOverviewFraming", "_VectorKitConfig_EnableServerDrapedElevatedPolygons", "_VectorKitConfig_FlyoverPolarClipLatitude",
+	"_VectorKitConfig_FlyoverRoadDTMDraping", "_VectorKitConfig_MRLMaxEntityUpdatesPerFrame", "_VectorKitConfig_ManeuverComplexityJunctionCountMin",
+	"_VectorKitConfig_MaxEntitiesToFlexPerFrame", "_VectorKitConfig_MaxNavCameraHeight", "_VectorKitConfig_MaxZoomScaleDefault",
+	"_VectorKitConfig_MetalBufferCacheCountMaximum", "_VectorKitConfig_MetalBufferCacheCountThreshold",
+	"_VectorKitConfig_MetalBufferCacheForceConstantLog", "_VectorKitConfig_MetalBufferForceCacheRatioValue", "_VectorKitConfig_MetalBufferPruneThreshold",
+	"_VectorKitConfig_MnAnimationAcceleration", "_VectorKitConfig_MnBumpBackwardDuration", "_VectorKitConfig_MnBumpBackwardFriction",
+	"_VectorKitConfig_MnBumpForwardDuration", "_VectorKitConfig_MnBumpForwardFriction", "_VectorKitConfig_MnIntermediateLod",
+	"_VectorKitConfig_MnMaxSnapshotMetadataTileSearchRadius", "_VectorKitConfig_MnMaxTargetPointDistance", "_VectorKitConfig_MnNearbyLodOffset",
+	"_VectorKitConfig_MnNearbyLodOffsetCount", "_VectorKitConfig_MnResourceAgePenalty", "_VectorKitConfig_MnResourcePenalty",
+	"_VectorKitConfig_MnStepSizeMaxDistance", "_VectorKitConfig_MnStepSizeMaxValue", "_VectorKitConfig_MnStepSizeMinDistance",
+	"_VectorKitConfig_MnStepSizeMinValue", "_VectorKitConfig_MnStepSizePenalty", "_VectorKitConfig_MnStepSizePenaltyDeadZone",
+	"_VectorKitConfig_MnTargetLodMaxSizes", "_VectorKitConfig_MnTargetPointHiddenLod", "_VectorKitConfig_MnTargetPointOmniLod",
+	"_VectorKitConfig_NavCameraAnalyticFramingEnabled", "_VectorKitConfig_NavCameraBaseDisplayRate", "_VectorKitConfig_NavCameraDefaultFarClipPlaneFactor",
+	"_VectorKitConfig_NavCameraDefaultMaxDisplayRate", "_VectorKitConfig_NavCameraDynamicFramerateDistanceFromTargetWeight",
+	"_kVKOuterStrokeWidthAttributeName",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
@@ -96,9 +133,18 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kVKOuterStrokeWidthAttributeName", "kVKOuterStrokeWidthAttributeName"},
 };
 
+static const char *const kFunctions[] = {
+	"GEOMapRectEnclosingCameraProperties", "GEOPDCameraPathFrameFromVKCameraFrame", "VKAnimationCurveForCAMediaTimingFunction",
+	"VKAnimationCurveSpring", "VKCameraFrameFromGEOPDCameraPathFrame", "VKCameraPropertiesForRect", "VKCameraPropertiesForStoreFrontView",
+	"VKLineDrawWithOuterStroke", "VKLocationCoordinate2DForVKPoint", "VKPointForVKLocationCoordinate2D", "VKRasterTileOverlayTileLoader",
+	"VKRectContainsPoint", "VKShieldColorsFromHexString", "VKSizeGroupToString", "VKStringForAnnotationTrackingBehavior",
+	"VKTrafficIncidentSetSubtitleBlock", "VKTrafficIncidentSetTitleBlock", "VKWorldBoundsFromGEOTileKey",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 83,
 };
 
@@ -363,6 +409,37 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"VKVenueFeatureMarker", "VKMarker"},
 };
 
+static int check_implemented(void)
+{
+	int f = 0;
+	const struct { const char *name; float (^curve)(float); float want[9]; } curves[] = {
+		{"Linear", VKAnimationCurveLinear, {0.000000, 0.125000, 0.250000, 0.375000, 0.500000, 0.625000, 0.750000, 0.875000, 1.000000}},
+		{"EaseIn", VKAnimationCurveEaseIn, {0.000000, 0.025985, 0.093465, 0.192022, 0.315357, 0.459465, 0.621862, 0.801420, 1.000000}},
+		{"EaseOut", VKAnimationCurveEaseOut, {0.000000, 0.198580, 0.378138, 0.540535, 0.684643, 0.807978, 0.906535, 0.974015, 1.000000}},
+		{"EaseInOut", VKAnimationCurveEaseInOut, {0.000000, 0.031114, 0.129162, 0.292771, 0.500000, 0.707229, 0.870838, 0.968886, 1.000000}},
+		{"CubicEaseOut", VKAnimationCurveCubicEaseOut, {0.000000, 0.330078, 0.578125, 0.755859, 0.875000, 0.947266, 0.984375, 0.998047, 1.000000}},
+	};
+	for (size_t c = 0; c < sizeof(curves) / sizeof(curves[0]); ++c)
+		for (int i = 0; i < 9; ++i)
+			if (fabsf(curves[c].curve(i / 8.0f) - curves[c].want[i]) > 2e-6f) { fprintf(stderr, "FAIL curve %s at %d/8\n", curves[c].name, i); ++f; }
+	VKLocationCoordinate2D c2 = VKLocationCoordinate2DMake(1.5, 2.5);
+	VKLocationCoordinate3D c3 = VKLocationCoordinate3DMake(1.5, 2.5, 3.5);
+	if (c2.latitude != 1.5 || c2.longitude != 2.5 || c3.latitude != 1.5 || c3.longitude != 2.5 || c3.altitude != 3.5) { fprintf(stderr, "FAIL coordinates\n"); ++f; }
+	const struct { double lat, lon; BOOL valid; } pts[] = {
+		{0, 0, YES}, {90, 180, YES}, {-90, -180, YES}, {90.1, 0, NO}, {0, 180.1, NO}, {-90.1, 0, NO}, {0, -180.1, NO},
+		{NAN, 0, YES}, {0, NAN, NO}, {INFINITY, 0, NO},
+	};
+	for (size_t i = 0; i < sizeof(pts) / sizeof(pts[0]); ++i)
+		if (VKLocationCoordinate2DIsValid(VKLocationCoordinate2DMake(pts[i].lat, pts[i].lon)) != pts[i].valid) { fprintf(stderr, "FAIL valid coordinate %zu\n", i); ++f; }
+	float (^const *defaults[])(float) = { // blocks without known behaviour
+		&VKAnimationCurveDefaultCameraSpring, &VKAnimationCurveDefaultSpring, &VKAnimationCurveElasticEaseOut, &VKAnimationCurveExponentialEaseIn,
+		&VKAnimationCurveExponentialEaseInOut, &VKAnimationCurveExponentialEaseOut,
+	};
+	for (size_t i = 0; i < sizeof(defaults) / sizeof(defaults[0]); ++i)
+		if (!*defaults[i] || (*defaults[i])(0.25f) != 0.25f) { fprintf(stderr, "FAIL default block %zu\n", i); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -410,10 +487,18 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		f += check_implemented();
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
+		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL vectorkit_test: %d\n", f); return 1; }
 		printf("PASS: vectorkit_test\n");
