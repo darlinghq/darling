@@ -885,6 +885,62 @@ typedef NS_ENUM(NSInteger, INGetRestaurantGuestIntentResponseCode) {
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
+// Rides. Darling has no INPaymentMethod, INDateComponentsRange or INRideStatus yet, so the properties of these types
+// can only be nil.
+
+@class CLPlacemark, INPaymentMethod, INRideStatus;
+
+typedef NS_ENUM(NSInteger, INGetRideStatusIntentResponseCode) {
+	INGetRideStatusIntentResponseCodeUnspecified = 0,
+	INGetRideStatusIntentResponseCodeReady,
+	INGetRideStatusIntentResponseCodeInProgress,
+	INGetRideStatusIntentResponseCodeSuccess,
+	INGetRideStatusIntentResponseCodeFailure,
+	INGetRideStatusIntentResponseCodeFailureRequiringAppLaunch,
+	INGetRideStatusIntentResponseCodeFailureRequiringAppLaunchMustVerifyCredentials,
+	INGetRideStatusIntentResponseCodeFailureRequiringAppLaunchServiceTemporarilyUnavailable,
+};
+
+@interface INRequestRideIntent : INIntent
+@property (readonly, copy, nullable) CLPlacemark *pickupLocation;
+@property (readonly, copy, nullable) CLPlacemark *dropOffLocation;
+@property (readonly, copy, nullable) INSpeakableString *rideOptionName;
+@property (readonly, copy, nullable) NSNumber *partySize;
+@property (readonly, copy, nullable) INPaymentMethod *paymentMethod;
+@property (readonly, copy, nullable) INDateComponentsRange *scheduledPickupTime;
+- (instancetype)initWithPickupLocation:(nullable CLPlacemark *)pickupLocation dropOffLocation:(nullable CLPlacemark *)dropOffLocation rideOptionName:(nullable INSpeakableString *)rideOptionName partySize:(nullable NSNumber *)partySize paymentMethod:(nullable INPaymentMethod *)paymentMethod scheduledPickupTime:(nullable INDateComponentsRange *)scheduledPickupTime;
+@end
+
+@interface INListRideOptionsIntent : INIntent
+@property (readonly, copy, nullable) CLPlacemark *pickupLocation;
+@property (readonly, copy, nullable) CLPlacemark *dropOffLocation;
+- (instancetype)initWithPickupLocation:(nullable CLPlacemark *)pickupLocation dropOffLocation:(nullable CLPlacemark *)dropOffLocation;
+@end
+
+@interface INGetRideStatusIntent : INIntent
+@end
+
+@interface INCancelRideIntent : INIntent
+@property (readonly, copy) NSString *rideIdentifier;
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INSendRideFeedbackIntent : INIntent
+@property (readonly, copy) NSString *rideIdentifier;
+@property (copy, nullable) NSNumber *rating;
+@property (copy, nullable) INCurrencyAmount *tip;
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
+@interface INGetRideStatusIntentResponse : INIntentResponse
+@property (readonly) INGetRideStatusIntentResponseCode code;
+@property (copy, nullable) INRideStatus *rideStatus;
+- (instancetype)initWithCode:(INGetRideStatusIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

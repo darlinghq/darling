@@ -56,7 +56,10 @@ static NSSet *codedClasses(void)
 			[INPlayMediaIntent class], [INPlayMediaIntentResponse class],
 			[CLLocation class], [NSDateComponents class], [INRestaurant class], [INRestaurantGuest class],
 			[INRestaurantGuestDisplayPreferences class], [INRestaurantOffer class], [INRestaurantReservationBooking class],
-			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class], nil];
+			[INRestaurantReservationUserBooking class], [INDefaultCardTemplate class],
+			[CLPlacemark class], [INRequestRideIntent class], [INListRideOptionsIntent class],
+			[INGetRideStatusIntent class], [INCancelRideIntent class], [INSendRideFeedbackIntent class],
+			[INGetRideStatusIntentResponse class], nil];
 	});
 	return classes;
 }
@@ -1681,6 +1684,98 @@ IN_VALUE_EQUALITY
 	if (!(self = [super init]))
 		return nil;
 	_title = [title copy];
+	return self;
+}
+
+@end
+
+// Rides, as measured with the public API on macOS 26.7.3, except that there a copied or decoded INCancelRideIntent or
+// INSendRideFeedbackIntent gets a new identifier. Test: tests/src/intents_rides.m
+
+// Two requests for the same ride are not equal: an intent equals only its own copies and archives.
+#define IN_IDENTIFIER_EQUALITY \
+	- (BOOL)isEqual:(id)object { return [object class] == [self class] && sameOrEqual(self.identifier, [object identifier]); } \
+	- (NSUInteger)hash { return self.identifier.hash; }
+
+// An intent keeps a plain placemark, also when it is given an MKPlacemark.
+static CLPlacemark *plainPlacemark(CLPlacemark *placemark)
+{
+	return placemark != nil ? [[CLPlacemark alloc] initWithPlacemark: placemark] : nil;
+}
+
+@implementation INRequestRideIntent
+IN_MORE_KEYS(@"pickupLocation", @"dropOffLocation", @"rideOptionName", @"partySize")
+IN_IDENTIFIER_EQUALITY
+
+- (instancetype)initWithPickupLocation:(CLPlacemark *)pickupLocation dropOffLocation:(CLPlacemark *)dropOffLocation rideOptionName:(INSpeakableString *)rideOptionName partySize:(NSNumber *)partySize paymentMethod:(INPaymentMethod *)paymentMethod scheduledPickupTime:(INDateComponentsRange *)scheduledPickupTime
+{
+	if (!(self = [super init]))
+		return nil;
+	_pickupLocation = plainPlacemark(pickupLocation);
+	_dropOffLocation = plainPlacemark(dropOffLocation);
+	_rideOptionName = [rideOptionName copy];
+	_partySize = [partySize copy];
+	_paymentMethod = paymentMethod;
+	_scheduledPickupTime = scheduledPickupTime;
+	return self;
+}
+
+@end
+
+@implementation INListRideOptionsIntent
+IN_MORE_KEYS(@"pickupLocation", @"dropOffLocation")
+IN_IDENTIFIER_EQUALITY
+
+- (instancetype)initWithPickupLocation:(CLPlacemark *)pickupLocation dropOffLocation:(CLPlacemark *)dropOffLocation
+{
+	if (!(self = [super init]))
+		return nil;
+	_pickupLocation = plainPlacemark(pickupLocation);
+	_dropOffLocation = plainPlacemark(dropOffLocation);
+	return self;
+}
+
+@end
+
+@implementation INGetRideStatusIntent
+IN_IDENTIFIER_EQUALITY
+@end
+
+@implementation INCancelRideIntent
+IN_MORE_KEYS(@"rideIdentifier")
+
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_rideIdentifier = [rideIdentifier copy];
+	return self;
+}
+
+@end
+
+@implementation INSendRideFeedbackIntent
+IN_MORE_KEYS(@"rideIdentifier", @"rating", @"tip")
+
+- (instancetype)initWithRideIdentifier:(NSString *)rideIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_rideIdentifier = [rideIdentifier copy];
+	return self;
+}
+
+@end
+
+@implementation INGetRideStatusIntentResponse
+IN_MORE_KEYS(@"code")
+
+- (instancetype)initWithCode:(INGetRideStatusIntentResponseCode)code userActivity:(NSUserActivity *)userActivity
+{
+	if (!(self = [super init]))
+		return nil;
+	_code = code;
+	self.userActivity = userActivity;
 	return self;
 }
 
