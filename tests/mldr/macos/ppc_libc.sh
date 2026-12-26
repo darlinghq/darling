@@ -108,6 +108,8 @@ try:
     g = subprocess.run([hbin, "--libsystem", lbin, gst, "tty", sp], capture_output=True, text=True, timeout=15)
     open(gout, "w").write(g.stdout)
     open(gerr, "w").write(g.stderr)
+    if g.returncode in (70, 124, 142) or g.returncode < 0:
+        sys.exit(5)
     if g.returncode != 0:
         sys.exit(3)
     if r.stdout != g.stdout:
