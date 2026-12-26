@@ -75,6 +75,12 @@ static bool isString(CFStringRef str)
 	return true;
 }
 
+bool copyString(CFStringRef str, std::vector<char>& out)
+{
+	out.resize(CFStringGetMaximumSizeForEncoding(CFStringGetLength(str), kCFStringEncodingUTF8) + 1);
+	return CFStringGetCString(str, out.data(), out.size(), kCFStringEncodingUTF8);
+}
+
 static UInt32 stringToFourCC(CFStringRef str)
 {
 	union {
@@ -149,9 +155,9 @@ void AudioComponentManager::analyzeComponent(CFBundleRef bundle)
 		if (version)
 			CFNumberGetValue(version, kCFNumberSInt32Type, &versionValue);
 
-		registerComponent(&desc, CFStringGetCStringPtr(name, kCFStringEncodingUTF8), versionValue,
-			CFStringGetCStringPtr(bundlePath, kCFStringEncodingUTF8), CFStringGetCStringPtr(factoryFunction, kCFStringEncodingUTF8),
-			flags);
+		std::vector<char> nameChars, pathChars, factoryChars;
+		if (copyString(name, nameChars) && copyString(bundlePath, pathChars) && copyString(factoryFunction, factoryChars))
+			registerComponent(&desc, nameChars.data(), versionValue, pathChars.data(), factoryChars.data(), flags);
 
 		CFRelease(bundlePath);
 	}

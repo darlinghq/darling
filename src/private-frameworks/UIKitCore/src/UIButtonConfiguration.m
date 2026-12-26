@@ -36,6 +36,7 @@ typedef NS_ENUM(NSInteger, DarlingButtonStyle) {
 @interface UIButtonConfiguration () {
 	@public
 	DarlingButtonStyle _style;
+	UIColor *_styleFill; /* the background color that an update chose */
 }
 @end
 
@@ -81,6 +82,8 @@ static id make(Class cls, DarlingButtonStyle style)
 + (instancetype)clearGlassButtonConfiguration { return make(self, DarlingButtonClearGlass); }
 + (instancetype)prominentClearGlassButtonConfiguration { return make(self, DarlingButtonProminentGlass); }
 
+- (NSInteger)darlingStyle { return _style; }
+
 - (void)setDefaultContentInsets
 {
 	CGFloat vertical = 7, horizontal = 12;
@@ -101,6 +104,7 @@ static id make(Class cls, DarlingButtonStyle style)
 {
 	UIButtonConfiguration *copy = make([self class], _style);
 	copy->_darlingValue = _darlingValue;
+	copy->_styleFill = _styleFill;
 	copy->_background = [_background copy];
 	copy->_cornerStyle = _cornerStyle;
 	copy->_buttonSize = _buttonSize;
@@ -184,8 +188,12 @@ static id make(Class cls, DarlingButtonStyle style)
 			fill = [fill colorWithAlphaComponent:0.7];
 	}
 	copy->_baseForegroundColor = foreground;
-	if (fill != nil)
+	/* A background color that the application set stays. */
+	UIColor *own = [_background backgroundColor];
+	if (fill != nil && (own == nil || own == _styleFill || [own isEqual:[UIColor clearColor]])) {
+		copy->_styleFill = fill;
 		[copy->_background setBackgroundColor:fill];
+	}
 	return copy;
 }
 

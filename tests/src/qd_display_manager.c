@@ -41,6 +41,9 @@ typedef struct {
 
 typedef void (*IteratorProc)(void* userData, unsigned long itemIndex, DMDisplayModeListEntryRec* entry);
 
+IteratorProc NewDMDisplayModeListIteratorUPP(IteratorProc userRoutine);
+void DisposeDMDisplayModeListIteratorUPP(IteratorProc userUPP);
+
 OSErr DMGetDisplayIDByGDevice(GDHandle displayDevice, unsigned long* displayID, Boolean failToMain);
 OSErr DMNewDisplayModeList(unsigned long displayID, unsigned long modeListFlags, unsigned long reserved, unsigned long* count, void** list);
 OSErr DMGetIndexedDisplayModeFromList(void* list, unsigned long itemIndex, unsigned long reserved, IteratorProc iterator, void* userData);
@@ -140,7 +143,10 @@ int main(void)
 		CHECK(none && DMGetDisplayIDByGDevice(none, &other, true) == noErr && other == id);
 	}
 	CHECK(DMNewDisplayModeList(id, 0, 0, &count, &list) == noErr && count >= 1 && list != NULL);
-	CHECK(DMGetIndexedDisplayModeFromList(list, 0, 0, iterator, &seen) == noErr);
+	IteratorProc upp = NewDMDisplayModeListIteratorUPP(iterator);
+	CHECK(upp != NULL);
+	CHECK(DMGetIndexedDisplayModeFromList(list, 0, 0, upp, &seen) == noErr);
+	DisposeDMDisplayModeListIteratorUPP(upp);
 	CHECK(seen.count == 1 && seen.index == 0);
 	CHECK(seen.width == (unsigned) ((*main)->gdRect.right - (*main)->gdRect.left) && seen.height == (unsigned) ((*main)->gdRect.bottom - (*main)->gdRect.top));
 	CHECK(seen.id != 0 && seen.depthModes >= 1 && seen.name[0] > 0);
