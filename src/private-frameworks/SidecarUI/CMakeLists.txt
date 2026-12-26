@@ -30,7 +30,6 @@ add_framework(SidecarUI
 		system
 		objc
 		Foundation
-		CoreFoundation
 		AppKit
 )
 

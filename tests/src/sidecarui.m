@@ -119,21 +119,21 @@ static int check_slice_macho(const uint8_t *base, size_t size)
 		fprintf(stderr, "FAIL macho: invalid slice header\n");
 		return 1;
 	}
-	static const char *const kForbidden[] = {
-		"ApplicationServices", "Carbon", "CoreGraphics", "CoreServices",
-		"CoreUtils", "IconServices", "SidecarCore", "UniformTypeIdentifiers",
-		"MobileGestalt", "BaseBoard", "libswift",
-	};
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0;
 	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_cf = 0, has_app = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 
 	for (uint32_t i = 0; i < mh->ncmds; ++i) {
-		if (mh->sizeofcmds - off < sizeof(struct load_command)) return f + 1;
-		const struct load_command *lc = (const struct load_command *)(cmds + off);
-		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off)
+		if (mh->sizeofcmds - off < sizeof(struct load_command)) {
+			fprintf(stderr, "FAIL macho: cmd[%u] truncated header at off=%u\n", i, off);
 			return f + 1;
+		}
+		const struct load_command *lc = (const struct load_command *)(cmds + off);
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) {
+			fprintf(stderr, "FAIL macho: cmd[%u] invalid cmdsize=%u at off=%u\n", i, lc->cmdsize, off);
+			return f + 1;
+		}
 		if (lc->cmd == LC_ID_DYLIB) {
 			++id_n;
 			const char *name = NULL;
@@ -147,22 +147,19 @@ static int check_slice_macho(const uint8_t *base, size_t size)
 		           lc->cmd == LC_REEXPORT_DYLIB || lc->cmd == LC_LOAD_UPWARD_DYLIB ||
 		           lc->cmd == LC_LAZY_LOAD_DYLIB) {
 			const char *name = NULL;
-			if (dylib_name(lc, &name) != 0) { ++f; }
-			else {
-				for (size_t k = 0; k < sizeof(kForbidden) / sizeof(kForbidden[0]); ++k)
-					if (strstr(name, kForbidden[k])) {
-						fprintf(stderr, "FAIL macho: forbidden dep %s\n", name); ++f;
-					}
-				if (lc->cmd != LC_LOAD_DYLIB) { ++extra_n; }
-				else {
-					++load_n;
-					if (ends_with(name, "/libSystem.B.dylib") || strcmp(name, "libSystem.B.dylib") == 0) ++has_sys;
-					else if (ends_with(name, "/libobjc.A.dylib") || strcmp(name, "libobjc.A.dylib") == 0) ++has_objc;
-					else if (strstr(name, "/Foundation.framework/") && ends_with(name, "/Foundation")) ++has_fnd;
-					else if (strstr(name, "/CoreFoundation.framework/") && ends_with(name, "/CoreFoundation")) ++has_cf;
-					else if (strstr(name, "/AppKit.framework/") && ends_with(name, "/AppKit")) ++has_app;
-					else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", name); ++f; }
-				}
+			if (dylib_name(lc, &name) != 0) {
+				fprintf(stderr, "FAIL macho: cmd[%u] bad dylib_name\n", i); ++f;
+			} else if (lc->cmd != LC_LOAD_DYLIB) {
+				fprintf(stderr, "FAIL macho: unexpected non-LOAD dylib cmd=0x%x name=%s\n", lc->cmd, name);
+				++extra_n;
+			} else {
+				++load_n;
+				if (ends_with(name, "/libSystem.B.dylib") || strcmp(name, "libSystem.B.dylib") == 0) ++has_sys;
+				else if (ends_with(name, "/libobjc.A.dylib") || strcmp(name, "libobjc.A.dylib") == 0) ++has_objc;
+				else if (strstr(name, "/Foundation.framework/") && ends_with(name, "/Foundation")) ++has_fnd;
+				else if (strstr(name, "/CoreFoundation.framework/") && ends_with(name, "/CoreFoundation")) ++has_cf;
+				else if (strstr(name, "/AppKit.framework/") && ends_with(name, "/AppKit")) ++has_app;
+				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", name); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) {
 			++sym_n; memcpy(&st, lc, sizeof(st));
@@ -171,14 +168,21 @@ static int check_slice_macho(const uint8_t *base, size_t size)
 		} else if (lc->cmd == LC_CODE_SIGNATURE) {
 			++csig_n;
 			if (lc->cmdsize < sizeof(struct linkedit_data_command) ||
-			    ((const struct linkedit_data_command *)lc)->datasize == 0) ++f;
+			    ((const struct linkedit_data_command *)lc)->datasize == 0) {
+				fprintf(stderr, "FAIL macho: invalid or empty LC_CODE_SIGNATURE\n"); ++f;
+			}
 		}
 		off += lc->cmdsize;
 	}
 	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 ||
 	    has_sys != 1 || has_objc != 1 || has_fnd != 1 || has_cf != 1 || has_app != 1 ||
 	    sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n < 1) {
-		fprintf(stderr, "FAIL macho: lc check failed load=%u nextdef=%u\n", load_n, nextdef);
+		fprintf(stderr,
+		        "FAIL macho: lc check failed off=%u/%u id=%u extra=%u load=%u "
+		        "sys=%u objc=%u fnd=%u cf=%u app=%u sym=%u dysym=%u nextdef=%u csig=%u\n",
+		        off, mh->sizeofcmds, id_n, extra_n, load_n,
+		        has_sys, has_objc, has_fnd, has_cf, has_app,
+		        sym_n, dysym_n, nextdef, csig_n);
 		return f + 1;
 	}
 	if (st.symoff > size || st.nsyms > (size - st.symoff) / sizeof(struct nlist_64) ||
@@ -229,13 +233,15 @@ static int check_sym(const void *addr, const void *fbase, const char *sym)
 static int check_stub_fn(void *h, const void *fbase, const char *sym)
 {
 	scui_stub_fn_t fn = (scui_stub_fn_t)dlsym(h, sym);
-	if (!fn || check_sym((const void *)fn, fbase, sym) != 0) return 1;
-	if (fflush(stderr) != 0) return 1;
+	if (!fn) { fprintf(stderr, "FAIL stub %s: dlsym NULL\n", sym); return 1; }
+	if (check_sym((const void *)fn, fbase, sym) != 0) return 1;
+	if (fflush(stderr) != 0) { fprintf(stderr, "FAIL stub %s: fflush stderr\n", sym); return 1; }
 	int sfd = dup(STDERR_FILENO), pfd[2] = {-1, -1};
 	if (sfd < 0 || pipe(pfd) != 0 || dup2_eintr(pfd[1], STDERR_FILENO) < 0) {
 		if (sfd >= 0) close(sfd);
 		if (pfd[0] >= 0) close(pfd[0]);
 		if (pfd[1] >= 0) close(pfd[1]);
+		fprintf(stderr, "FAIL stub %s: stderr pipe setup\n", sym);
 		return 1;
 	}
 	close(pfd[1]);
@@ -245,11 +251,14 @@ static int check_stub_fn(void *h, const void *fbase, const char *sym)
 	fflush(stderr);
 	int rrc = dup2_eintr(sfd, STDERR_FILENO);
 	close(sfd);
-	char buf[64] = {0};
-	ssize_t n = read(pfd[0], buf, sizeof(buf) - 1);
+	ssize_t n = 0;
+	if (rrc >= 0) {
+		char buf[64] = {0};
+		n = read(pfd[0], buf, sizeof(buf) - 1);
+	}
 	close(pfd[0]);
 	if (rrc < 0 || ret != NULL || after != EACCES || n != 0) {
-		fprintf(stderr, "FAIL stub %s ret=%p errno=%d n=%zd\n", sym, ret, after, n);
+		fprintf(stderr, "FAIL stub %s rrc=%d ret=%p errno=%d n=%zd\n", sym, rrc, ret, after, n);
 		return 1;
 	}
 	return 0;
@@ -258,7 +267,10 @@ static int check_stub_fn(void *h, const void *fbase, const char *sym)
 static int check_forward_closed(id target, SEL sel, int is_direct, const char *label)
 {
 	int saved = -1;
-	if (fflush(stderr) != 0 || (saved = dup(STDERR_FILENO)) < 0) return 1;
+	if (fflush(stderr) != 0 || (saved = dup(STDERR_FILENO)) < 0) {
+		fprintf(stderr, "FAIL fwd %s: stderr dup\n", label);
+		return 1;
+	}
 	NSMethodSignature *sig = [target methodSignatureForSelector:sel];
 	NSInvocation *inv = sig ? [NSInvocation invocationWithMethodSignature:sig] : nil;
 	if (!inv) { close(saved); fprintf(stderr, "FAIL sig %s\n", label); return 1; }
@@ -297,14 +309,20 @@ static int check_class(Class cls, Class exp_super, const char *name)
 	if (ivc != 0) { fprintf(stderr, "FAIL class %s ivars=%u\n", name, ivc); ++f; }
 
 	SEL csel = NSSelectorFromString(@"sidecarUIProbeUnknownClass");
-	f += check_forward_closed((id)cls, csel, 1, name);
-	f += check_forward_closed((id)cls, csel, 0, name);
+	char lbl[96];
+	snprintf(lbl, sizeof(lbl), "%s class-direct", name);
+	f += check_forward_closed((id)cls, csel, 1, lbl);
+	snprintf(lbl, sizeof(lbl), "%s class-dispatch", name);
+	f += check_forward_closed((id)cls, csel, 0, lbl);
 
 	id inst = nil;
 	@try { inst = [[cls alloc] init]; } @catch (NSException *e) { (void)e; inst = nil; }
 	if (!inst) { fprintf(stderr, "FAIL class %s alloc/init nil\n", name); return f + 1; }
 	SEL isel = NSSelectorFromString(@"sidecarUIProbeUnknownInst");
-	f += check_forward_closed(inst, isel, 1, name);
+	snprintf(lbl, sizeof(lbl), "%s inst-direct", name);
+	f += check_forward_closed(inst, isel, 1, lbl);
+	snprintf(lbl, sizeof(lbl), "%s inst-dispatch", name);
+	f += check_forward_closed(inst, isel, 0, lbl);
 	[inst release];
 	return f;
 }
