@@ -87,7 +87,7 @@ echo "== a launcher table that fails to parse stops the guest (exit 70, never a 
 sed 's/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;/g_mach_ops.version = DARLING_MACH_HOST_OPS_VER + 1;/' "$DYLD_DIR/launch.c" > "$TM/launch_badver.c"
 cmp -s "$TM/launch_badver.c" "$DYLD_DIR/launch.c" && { echo "FAIL: launch_badver changed nothing" >&2; exit 6; }
 clang "${CF[@]}" -I"$DYLD_DIR" -c "$TM/launch_badver.c" -o "$TM/launch_badver.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_badver.o" -o "$TM/launch_badver"
+clang -arch "$HOST_ARCH" -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$TM/macho_map.o" "$TM/gmem.o" "$TM/launch_badver.o" -o "$TM/launch_badver"
 codesign -s - -f "$TM/launch_badver" 2> /dev/null
 rc=0
 bound env "GUEST_DARLING_MACH_MSG_MODE=auto" "$TM/machsrv" --allowlist "$MS/allowlist.txt" \
