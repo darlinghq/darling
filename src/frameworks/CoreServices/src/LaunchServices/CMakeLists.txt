@@ -42,6 +42,7 @@ add_framework(LaunchServices
 		LSHostOpenBus.c
 		LSInfo.m
 		LSOpen.m
+		LSOpenWithMenuConstructor.m
 		NSURL+LaunchServices.m
 		UTType.m
 

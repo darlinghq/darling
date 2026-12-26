@@ -23,7 +23,7 @@
 
 extern bool _CGImageMetadataIsOwnedDict(CFTypeRef obj);
 
-// XMP metadata is not read yet: no image source has any, so no metadata or tag object is ever created.
+// XMP metadata is not read from images yet: no image source has any.
 
 static CFTypeID metadataType;
 
@@ -60,11 +60,41 @@ CFStringRef CGImageMetadataCopyStringValueWithPath(CGImageMetadataRef metadata, 
 	CFStringRef path)
 {
 	CGImageMetadataTagRef tag = CGImageMetadataCopyTagWithPath(metadata, parent, path);
+	CFIndex element = 0;
+	// "prefix:name[n]" is the element n of an array
+	if (!tag && path && CFGetTypeID(path) == CFStringGetTypeID() && CFStringHasSuffix(path, CFSTR("]")))
+	{
+		CFRange open = CFStringFind(path, CFSTR("["), kCFCompareBackwards);
+		if (open.location != kCFNotFound)
+		{
+			CFStringRef number = CFStringCreateWithSubstring(kCFAllocatorDefault, path,
+				CFRangeMake(open.location + 1, CFStringGetLength(path) - open.location - 2));
+			CFStringRef name = CFStringCreateWithSubstring(kCFAllocatorDefault, path, CFRangeMake(0, open.location));
+			element = CFStringGetIntValue(number);
+			tag = CGImageMetadataCopyTagWithPath(metadata, parent, name);
+			CFRelease(number);
+			CFRelease(name);
+			if (tag && CFGetTypeID(tag) != CFArrayGetTypeID())
+			{
+				CFRelease(tag);
+				return NULL;
+			}
+		}
+	}
 	if (!tag)
 		return NULL;
 	if (tag == (CGImageMetadataTagRef)kCFNull) {
 		CFRelease(tag);
 		return NULL;
+	}
+	// The string value of an array is that of its first element
+	if (CFGetTypeID(tag) == CFArrayGetTypeID())
+	{
+		CFArrayRef array = (CFArrayRef)tag;
+		CFTypeRef item = element >= 0 && element < CFArrayGetCount(array) ? CFArrayGetValueAtIndex(array, element) : NULL;
+		CFStringRef string = item && CFGetTypeID(item) == CFStringGetTypeID() ? CFStringCreateCopy(kCFAllocatorDefault, item) : NULL;
+		CFRelease(tag);
+		return string;
 	}
 	CFTypeID typeID = CFGetTypeID(tag);
 	CFStringRef result = NULL;
