@@ -92,6 +92,31 @@ static void test_classic_window_event_target(void)
 	DisposeWindow(window);
 }
 
+// Only visible windows get update events (Inside Macintosh volume I, Window Manager, CheckUpdate): the update event of a window that is
+// hidden before the program asks for events does not come, and the window is drawn when it is shown again
+static void test_hidden_window_gets_no_update(void)
+{
+	Rect bounds = { 100, 100, 300, 400 };
+	EventRecord record;
+	WindowRef window = NewWindow(NULL, &bounds, (ConstStr255Param) "\1h", false, documentProc, (WindowRef) -1, true, 0);
+
+	CHECK(window != NULL);
+	drain();
+	ShowWindow(window);
+	HideWindow(window);
+	CHECK(!next(updateMask, &record));
+
+	ShowWindow(window);
+	CHECK(next(updateMask, &record) && record.what == updateEvt && (WindowRef) record.message == window);
+	BeginUpdate(window);
+	EndUpdate(window);
+	InvalWindowRect(window, &(Rect) { 0, 0, 10, 10 });
+	HideWindow(window);
+	CHECK(!next(updateMask, &record));
+	DisposeWindow(window);
+	drain();
+}
+
 int main(void)
 {
 	ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -99,6 +124,7 @@ int main(void)
 	setvbuf(stdout, NULL, _IONBF, 0);
 	TransformProcessType(&psn, kProcessTransformToForegroundApplication);
 	test_update_and_activate();
+	test_hidden_window_gets_no_update();
 	test_classic_window_event_target();
 	if (g_failures == 0)
 		printf("PASS\n");

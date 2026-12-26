@@ -879,7 +879,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             }
         }
 
-        if (_alignment != NSLeftTextAlignment) {
+        // Nothing to align within when the container sets no width: the text
+        // starts at its left edge (macOS 26.7.3).
+        if (_alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif

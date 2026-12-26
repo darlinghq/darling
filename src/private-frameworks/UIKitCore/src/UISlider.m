@@ -36,6 +36,10 @@ static const CGFloat trackHeight = 6, sliderHeight = 34;
 	BOOL _choosing;
 }
 
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
+
 - (void)_sliderInit
 {
 	_maximum = 1;
