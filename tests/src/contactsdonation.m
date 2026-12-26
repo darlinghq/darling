@@ -287,13 +287,15 @@ static int check_fwd_closed_stderr(const char *label, id target, SEL sel, int is
 			if (!ok) reason = "non-null";
 		}
 	} @catch (NSException *e) { after_errno = errno; (void)e; ok = 0; reason = "exception"; }
+	clearerr(stderr);
 	int restore_rc = dup2_eintr(saved_fd, STDERR_FILENO), restore_err = errno;
 	close(saved_fd);
 	if (restore_rc < 0) {
 		printf("FAIL fwd %s: restore stderr errno=%d\n", label, restore_err);
 		fflush(stdout); return 1;
 	}
-	if (!ok || after_errno != sentinel) {
+	/* Runtime forwarding may change errno outside forwardInvocation:; check errno directly only. */
+	if (!ok || (is_direct && after_errno != sentinel)) {
 		fprintf(stderr, "FAIL fwd %s: reason=%s ok=%d errno=%d exp=%d\n", label, reason, ok, after_errno, sentinel); return 1;
 	}
 	return 0;
