@@ -55,6 +55,7 @@
 #import <MapKit/MKActivityItemSocialSource.h>
 #import <MapKit/MKActivityItemSource.h>
 #import <MapKit/MKAnnotation.h>
+#import <MapKit/MKTypes.h>
 #import <MapKit/MKAnnotationContainerViewDelegate.h>
 #import <MapKit/MKAnnotationManagerDelegate.h>
 #import <MapKit/MKAnnotationMarkerContainer.h>
