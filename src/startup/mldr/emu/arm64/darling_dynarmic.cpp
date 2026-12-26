@@ -782,6 +782,8 @@ A64::UserConfig darling_emu_arm64_process::config() const
 	config.persist_svc_lo = 0;
 	config.persist_svc_hi = UINT64_MAX;
 	config.check_halt_on_memory_access = true;
+	// A load or store has its offset or index in the host's address; the state at a fault is the same.
+	config.fold_addresses_with_halt_check = true;
 	config.enable_cycle_counting = false;
 	// Returns and other indirect branches continue in translated code through the return stack buffer and the fast
 	// dispatch table. They check the halt word first, so a loop made only of indirect branches still stops for
@@ -1060,6 +1062,7 @@ uint64_t config_hash(const A64::UserConfig& config, uint32_t flags)
 	hash_value(hash, config.define_unpredictable_behaviour);
 	hash_value(hash, config.wall_clock_cntpct);
 	hash_value(hash, config.check_halt_on_memory_access);
+	hash_value(hash, config.fold_addresses_with_halt_check);
 	hash_value(hash, config.check_halt_on_indirect_branch);
 	hash_value(hash, config.max_side_exits);
 	hash_value(hash, config.side_exits_forward_only);
