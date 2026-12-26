@@ -998,7 +998,35 @@ endif()
 # PencilKit (64-bit only)
 if (TARGET PencilKit)
 	darling_guest_test(pencilkit_metal ARC ARCHS x86_64 arm64 LIBRARIES Metal PencilKit)
+	darling_guest_test(pencilkit_steps ARC ARCHS x86_64 arm64 LIBRARIES PencilKit AppKit CoreGraphics Foundation)
 	darling_guest_test(pencilkit_textview ARC ARCHS x86_64 arm64 LIBRARIES AppKit)
+endif()
+
+# The drawing model of PencilKit, from Swift
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PencilKit AND TARGET swiftAppKit)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(pencilkit_drawing_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/pencilkit_drawing.swift"
+		MODULES PencilKit Foundation CoreGraphics AppKit
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pencilkit_drawing_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${pencilkit_drawing_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		target_link_libraries(${target} PencilKit AppKit CoreGraphics Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftAppKit)
+		add_test(NAME ${target}
+			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endif()
 
 # The Mac Catalyst ContactsUI is 64-bit only
