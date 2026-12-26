@@ -43,6 +43,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSATSTypesetter.h>
 
 #import "NSBidiHelper.h"
+#import "NSTextAttachment-Private.h"
 #import "NSLayoutManager-Private.h"
 #import "NSTypesetter_concrete.h"
 
@@ -3023,8 +3024,16 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     /* `point` is the baseline origin of the run, not the top-left of the cell: using it directly
      * painted every attachment one cell-height below its own glyphs (measured: text row y=103..111,
      * attachment y=112..135, i.e. offset by exactly cellSize.height). Convert from the baseline. */
-    NSPoint baselineOffset = [cell cellBaselineOffset];
-    frame.size = [cell cellSize];
+    NSPoint baselineOffset;
+    CGRect bounds;
+    NSDictionary *attributes = [[self textStorage] attributesAtIndex: index effectiveRange: NULL];
+    if (NSTextAttachmentLayoutBounds(attachment, cell, attributes, index, &bounds)) {
+        baselineOffset = NSPointFromCGPoint(bounds.origin);
+        frame.size = NSSizeFromCGSize(bounds.size);
+    } else {
+        baselineOffset = [cell cellBaselineOffset];
+        frame.size = [cell cellSize];
+    }
     frame.origin.x = point.x + baselineOffset.x;
 
     // _drawGlyphsForSubGlyphRange: computes `point` using _UIFoundationCurrentContextIsFlipped()
@@ -3148,6 +3157,10 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSTextStorage *storage = [self textStorage];
         BOOL hasAttachment = (attachment != nil);
         CGFloat attachmentMaxHeight = fontHeight;
+        // For attachments that give their bounds: what the line needs above
+        // and below its baseline.
+        BOOL hasBoundedAttachment = NO;
+        CGFloat ascent = ceil([runFont ascender]), descent = ceil(-[runFont descender]);
         NSUInteger charIndex = fragmentChars.location;
         while (storage != nil && charIndex < NSMaxRange(fragmentChars) &&
                charIndex < [storage length]) {
@@ -3156,12 +3169,24 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                            longestEffectiveRange: &attrRange
                                                          inRange: fragmentChars];
             NSFont *lineFont = [charAttrs objectForKey: NSFontAttributeName];
-            if (lineFont != nil)
+            if (lineFont != nil) {
                 fontHeight = MAX(fontHeight, ceilf([lineFont defaultLineHeightForFont]));
+                ascent = MAX(ascent, ceil([lineFont ascender]));
+                descent = MAX(descent, ceil(-[lineFont descender]));
+            }
             NSTextAttachment *lineAtt = [charAttrs objectForKey: NSAttachmentAttributeName];
             if (lineAtt != nil) {
                 hasAttachment = YES;
-                CGFloat cellH = [[lineAtt attachmentCell] cellSize].height;
+                id<NSTextAttachmentCell> lineCell = [lineAtt attachmentCell];
+                CGRect bounds;
+                CGFloat cellH;
+                if (NSTextAttachmentLayoutBounds(lineAtt, lineCell, charAttrs, charIndex, &bounds)) {
+                    hasBoundedAttachment = YES;
+                    descent = MAX(descent, ceil(-bounds.origin.y));
+                    cellH = bounds.size.height;
+                } else {
+                    cellH = [lineCell cellSize].height;
+                }
                 if (cellH > attachmentMaxHeight)
                     attachmentMaxHeight = cellH;
             }
@@ -3173,7 +3198,9 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                 if (attSize.height > attachmentMaxHeight)
                     attachmentMaxHeight = attSize.height;
             }
-            CGFloat extra = MIN(attachmentMaxHeight, lineUsed.size.height) - fontHeight;
+            CGFloat extra = hasBoundedAttachment
+                    ? lineUsed.size.height - descent - ascent
+                    : MIN(attachmentMaxHeight, lineUsed.size.height) - fontHeight;
             if (extra > 0)
                 point.y += isFlipped ? extra : -extra;
         }

@@ -216,6 +216,7 @@ add_framework(UIKitCore
         src/UITextInputSupport.m
         src/UITextInteraction.m
         src/UIFindInteraction.m
+        src/UITextAttachmentCell.m
         src/UITextExtras.m
         src/UITextFormattingConfiguration.m
         src/UIDocumentAdditions.m

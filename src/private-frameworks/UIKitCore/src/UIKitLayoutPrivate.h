@@ -48,6 +48,10 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
  * -layoutGuides. */
 - (NSArray *)_layoutEngineGuides;
 - (NSArray *)_layoutEngineConstraints;
+/* UIKit's private two-pass hooks; applications' own views override them. */
+- (BOOL)_needsDoubleUpdateConstraintsPass;
+- (void)_prepareForFirstIntrinsicContentSizeCalculation;
+- (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
 @end
 
 @interface UILayoutGuide (UIKitCorePrivate)

@@ -108,18 +108,32 @@ static const CGFloat barHeight = 44;
 	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
-/* The top controller's view fills what the bars leave. */
-- (CGRect)_contentFrame
+/* Where a controller's view goes: under the bars it extends below, else in
+ * what they leave.  The safe area of an extended view counts the bars. */
+- (CGRect)_contentFrameFor:(UIViewController *)controller
 {
 	CGRect frame = [[self view] bounds];
+	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	UIEdgeInsets covered = UIEdgeInsetsZero;
 	if (!_navigationBarHidden) {
 		CGFloat height = [self _navigationBarHeight];
-		frame.origin.y += height;
-		frame.size.height -= height;
+		if (_UIKitExtendsUnderBar(controller, UIRectEdgeTop, [[self navigationBar] isTranslucent])) {
+			covered.top = height;
+		} else {
+			frame.origin.y += safe.top + height;
+			frame.size.height -= safe.top + height;
+		}
 	}
-	if (_toolbarShown)
-		frame.size.height -= barHeight;
+	if (_toolbarShown) {
+		if (_UIKitExtendsUnderBar(controller, UIRectEdgeBottom, [[self toolbar] isTranslucent]))
+			covered.bottom = barHeight;
+		else
+			frame.size.height -= safe.bottom + barHeight;
+	} else if (([controller edgesForExtendedLayout] & UIRectEdgeBottom) == 0) {
+		frame.size.height -= safe.bottom;
+	}
 	frame.size.height = MAX(frame.size.height, 0);
+	[controller _setContainerSafeAreaInsets:covered];
 	return frame;
 }
 
@@ -128,16 +142,27 @@ static const CGFloat barHeight = 44;
 	if (![self isViewLoaded])
 		return;
 	CGRect bounds = [[self view] bounds];
-	[[self navigationBar] setFrame:CGRectMake(0, 0, bounds.size.width, [self _navigationBarHeight])];
-	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - barHeight, bounds.size.width, barHeight)];
-	if (_transition == nil)
-		[[[self topViewController] viewIfLoaded] setFrame:[self _contentFrame]];
+	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	[[self navigationBar] setFrame:CGRectMake(0, safe.top, bounds.size.width, [self _navigationBarHeight])];
+	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - safe.bottom - barHeight, bounds.size.width, barHeight)];
+	if (_transition == nil && [self topViewController] != nil)
+		[[[self topViewController] viewIfLoaded] setFrame:[self _contentFrameFor:[self topViewController]]];
+	[self _updateScrollEdges];
 }
 
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
 	[self _layoutBarsAndContent];
+}
+
+- (void)_updateScrollEdges
+{
+	UIViewController *top = [self topViewController];
+	UIScrollView *upper = [top _barScrollViewForEdge:NSDirectionalRectEdgeTop];
+	UIScrollView *lower = [top _barScrollViewForEdge:NSDirectionalRectEdgeBottom];
+	[_navigationBar _setAtScrollEdge:upper != nil && _UIKitScrolledToEdge(upper, NO)];
+	[_toolbar _setAtScrollEdge:lower != nil && _UIKitScrolledToEdge(lower, YES)];
 }
 
 - (void)_updateBars
@@ -178,7 +203,7 @@ static const CGFloat barHeight = 44;
 	}
 	if ([[old view] superview] == nil)
 		[[self view] insertSubview:[old view] atIndex:0];
-	[[old view] setFrame:[self _contentFrame]];
+	[[old view] setFrame:[self _contentFrameFor:old]];
 	[self _updateBars];
 }
 
@@ -201,7 +226,8 @@ static const CGFloat barHeight = 44;
 	}
 	UIView *oldView = [oldTop viewIfLoaded];
 	UIView *newView = [newTop view];
-	CGRect content = [self _contentFrame];
+	CGRect content = [self _contentFrameFor:newTop];
+	CGRect oldContent = oldView != nil ? [oldView frame] : content;
 	[newView setFrame:content];
 	[newView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
 
@@ -209,11 +235,13 @@ static const CGFloat barHeight = 44;
 		if ([newView superview] == nil && newView != nil)
 			[[self view] insertSubview:newView atIndex:0];
 		[oldView removeFromSuperview];
-		[oldView setFrame:content];
+		[oldView setFrame:oldContent];
 		if (visible) {
 			[oldTop _endAppearance:NO animated:animated];
 			[newTop _endAppearance:YES animated:animated];
 		}
+		[self _updateScrollEdges];
+		[[[self tabBarController] viewIfLoaded] setNeedsLayout];
 		if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:didShowViewController:animated:)])
 			[delegate navigationController:self didShowViewController:newTop animated:animated];
 	};
@@ -228,7 +256,7 @@ static const CGFloat barHeight = 44;
 
 	_transition = [[_UITransition alloc] initWithContainer:[self view] from:oldTop to:newTop
 	                                                 style:UIModalPresentationNone animated:YES];
-	[_transition setView:oldView forKey:UITransitionContextFromViewKey initialFrame:content finalFrame:content];
+	[_transition setView:oldView forKey:UITransitionContextFromViewKey initialFrame:oldContent finalFrame:oldContent];
 	[_transition setView:newView forKey:UITransitionContextToViewKey initialFrame:content finalFrame:content];
 	id<UIViewControllerAnimatedTransitioning> animator = nil;
 	if ([delegate respondsToSelector:@selector(navigationController:animationControllerForOperation:fromViewController:toViewController:)])
@@ -256,7 +284,7 @@ static const CGFloat barHeight = 44;
 		if (push)
 			[newView setFrame:content];
 		else
-			[oldView setFrame:CGRectOffset(content, width, 0)];
+			[oldView setFrame:CGRectOffset(oldContent, width, 0)];
 	} completion:^(BOOL completed) {
 		if (self->_transition == transition)
 			self->_transition = nil;
@@ -274,6 +302,7 @@ static const CGFloat barHeight = 44;
 	for (UIViewController *controller in [_stack copy]) {
 		if (![controllers containsObject:controller]) {
 			[controller willMoveToParentViewController:nil];
+			[controller _setContainerSafeAreaInsets:UIEdgeInsetsZero];
 			if (controller != oldTop)
 				[controller removeFromParentViewController];
 		}
@@ -334,6 +363,8 @@ static const CGFloat barHeight = 44;
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
+	if ([[self view] backgroundColor] == nil)
+		[[self view] setBackgroundColor:[UIColor systemBackgroundColor]];
 	[[self view] addSubview:[self navigationBar]];
 	[[self view] addSubview:[self toolbar]];
 	[self _updateBars];

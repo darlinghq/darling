@@ -157,6 +157,18 @@ int main(void)
         // Values of the later UIControl constants (public UIKit header, observed under Mac Catalyst).
         CHECK(UIControlStateFocused == 8);
         CHECK(UIControlEventPrimaryActionTriggered == (1 << 13) && UIControlEventMenuActionTriggered == (1 << 14));
+        // A button's primary action is a touch that ends inside it: one touch delivers
+        // Touch Up Inside and Primary Action Triggered, so a UIAction given as the
+        // primary action runs.
+        UIButton *button = [[NSClassFromString(@"UIButton") alloc] initWithFrame:CGRectMake(0, 0, 100, 40)];
+        [button addTarget:one action:@selector(tapped) forControlEvents:UIControlEventPrimaryActionTriggered];
+        [button addTarget:two action:@selector(tapped) forControlEvents:UIControlEventTouchUpInside];
+        [one.log removeAllObjects]; [two.log removeAllObjects];
+        NSSet *touches = [NSSet setWithObject:[[NSClassFromString(@"UITouch") alloc] init]];
+        [button touchesBegan:touches withEvent:nil];
+        CHECK(one.log.count == 0);
+        [button touchesEnded:touches withEvent:nil];
+        CHECK(one.log.count == 1 && two.log.count == 1);
         printf("PASS control\n");
     }
     return 0;
