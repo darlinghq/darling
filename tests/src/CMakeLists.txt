@@ -105,6 +105,8 @@ endforeach()
 
 # OpenGL
 darling_guest_test(opengl_iosurface_cpu_writes DISPLAY LIBRARIES OpenGL IOSurface CoreFoundation)
+darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
 # AuthenticationServices
 foreach (name IN ITEMS constants controller web_session_error_domain)
