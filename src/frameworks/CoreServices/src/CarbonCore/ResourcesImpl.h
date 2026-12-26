@@ -64,7 +64,6 @@ private:
 		ResType type;
 		std::vector<std::unique_ptr<ResourceData>> resources;
 		std::unordered_map<ResID, ResourceData*> idMap;
-		std::unordered_map<std::string, ResourceData*> nameMap;
 	};
 
 	ResFileAttributes attributes() const { return m_attributes; }

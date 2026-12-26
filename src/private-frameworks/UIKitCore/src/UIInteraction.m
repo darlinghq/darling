@@ -87,7 +87,23 @@ static const void *const kInteractionsKey = &kInteractionsKey;
 
 - (CGRect)rect { return _rect; }
 - (id<NSObject>)identifier { return _identifier; }
-- (id)copyWithZone:(NSZone *)zone { return self; }
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	UIPointerRegion *copy = [[self class] regionWithRect:_rect identifier:_identifier];
+	[copy setLatchingAxes:[self latchingAxes]];
+	return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass:[UIPointerRegion class]])
+		return NO;
+	UIPointerRegion *other = object;
+	return CGRectEqualToRect(_rect, other->_rect) && (_identifier == other->_identifier || [_identifier isEqual:other->_identifier]);
+}
+
+- (NSUInteger)hash { return [_identifier hash]; }
 
 @end
 

@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 78,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 98,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"

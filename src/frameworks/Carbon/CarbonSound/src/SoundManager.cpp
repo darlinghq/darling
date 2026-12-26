@@ -810,8 +810,8 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 // ---- Sound headers ---------------------------------------------------------------------------
 
 // The sample formats of a compressed sound header that holds plain samples: unsigned 8-bit ('raw '), signed big-endian ('twos'), signed
-// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) is what an extended header holds (unsigned 8-bit, signed
-// big-endian 16-bit)
+// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) means unsigned 8-bit or signed
+// big-endian 16-bit samples
 enum
 {
 	kRawSampleFormat = 'raw ',
@@ -825,13 +825,13 @@ struct SoundDescription
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
-	OSType coding;	// the sample format of a compressed header: 'raw ', 'twos', 'sowt' or a compressed one
+	OSType coding;	// the sample format: 'raw ', 'twos', 'sowt' or a compressed one, 0 for that of a standard header
 	uint64_t packets;	// of each channel, when the format is compressed (else 0)
 	Float64 sourceRate;
 };
 
 // Reads the header fields of the sound header at `param2` and checks them. Standard headers hold unsigned 8-bit mono; extended
-// headers 8-bit unsigned or 16-bit signed big-endian samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
+// headers 8-bit unsigned or 16-bit signed samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
 // 6:1, IMA 4:1, uLaw and aLaw. Other sample sizes and formats and sounds found through an offset into a resource are not supported.
 OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 {
@@ -863,6 +863,13 @@ OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 		frames = ext->numFrames;
 		channels = ext->numChannels;
 		bits = ext->sampleSize;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+		// The 16-bit samples are in the byte order of the processor. Inference from two observations on macOS 10.14.4 (i386): the Resource Manager
+		// puts the samples of this header, and of no other, into that order, and GetCompressionInfo calls uncompressed 16-bit samples 'sowt'.
+		// Test: sound_manager_resource_order
+		if (bits == 16)
+			coding = kLittleEndianSampleFormat;
+#endif
 		data = ext->samplePtr ? (const uint8_t*) ext->samplePtr : ext->sampleArea;
 	}
 	else if (header->encode == cmpSH)

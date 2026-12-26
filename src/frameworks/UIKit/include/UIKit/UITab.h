@@ -133,15 +133,15 @@ typedef UIViewController * _Nonnull (^UITabViewControllerProvider)(__kindof UITa
 @end
 
 @interface UITabSidebarItem : NSObject
-+ (nullable instancetype)itemFromRequest:(UITabSidebarItemRequest *)request;
-@property (nonatomic, readonly, nullable) id defaultContentConfiguration;
-@property (nonatomic, readonly, nullable) id defaultBackgroundConfiguration;
-@property (nonatomic, readonly, nullable) UITab *tab;
-@property (nonatomic, readonly, nullable) UIAction *action;
-@property (nonatomic, readonly, nullable) id configurationState;
-@property (nonatomic, copy, nullable) id contentConfiguration;
-@property (nonatomic, copy, nullable) id backgroundConfiguration;
-@property (nonatomic, copy) NSArray *accessories;
++ (nullable instancetype)itemFromRequest:(UITabSidebarItemRequest *)request NS_SWIFT_NAME(init(request:));
+@property (nonatomic, readonly, nullable) id defaultContentConfiguration NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) id defaultBackgroundConfiguration NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) UITab *tab NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) UIAction *action NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, nullable) id configurationState NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy, nullable) id contentConfiguration NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy, nullable) id backgroundConfiguration NS_REFINED_FOR_SWIFT;
+@property (nonatomic, copy) NSArray *accessories NS_REFINED_FOR_SWIFT;
 @end
 
 @protocol UITabBarControllerSidebarAnimating <NSObject>

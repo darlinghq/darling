@@ -22,11 +22,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <objc/message.h>
+#import <objc/runtime.h>
 #include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 #define CHECK(condition) do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
@@ -62,6 +64,7 @@ static CGFloat tableRadius(NSInteger idiom)
 
 enum { PIXELS = 4 };
 typedef struct { uint32_t pixels[PIXELS]; } Row;
+typedef struct { CGFloat top, left, bottom, right; } UIEdges;
 
 /* Fills translucent and opaque colours with a translucent one, by operation or by blend mode. */
 static Row fill(int operation, int mode)
@@ -101,6 +104,96 @@ static void checkFillOperations(void)
 				printf("operation %d also matches blend mode %d\n", operation, other);
 		}
 	}
+}
+
+static CGFloat topInset(UIEdges insets)
+{
+	static Class view;
+	if (view == Nil) {
+		view = objc_allocateClassPair(NSClassFromString(@"UIView"), "InsetView", 0);
+		class_addMethod(view, NSSelectorFromString(@"safeAreaInsets"),
+			imp_implementationWithBlock(^UIEdges(id self) {
+				return *(UIEdges *)[objc_getAssociatedObject(self, "insets") bytes];
+			}), "{UIEdgeInsets=dddd}@:");
+		objc_registerClassPair(view);
+	}
+	id object = [[view alloc] init];
+	objc_setAssociatedObject(object, "insets", [NSData dataWithBytes:&insets length:sizeof(insets)],
+		OBJC_ASSOCIATION_RETAIN);
+	return CALL(CGFloat, "_UISheetMinimumTopInset", (id), object);
+}
+
+@interface Target : NSObject {
+	@public
+	id saved;
+	NSError *error;
+	void *context;
+	BOOL onMainThread;
+}
+@end
+
+@implementation Target
+- (void)data:(id)data didFinishSavingWithError:(NSError *)anError contextInfo:(void *)info
+{
+	saved = data;
+	error = anError;
+	context = info;
+	onMainThread = [NSThread isMainThread];
+}
+@end
+
+static NSArray *pictures(void)
+{
+	NSString *folder = [NSHomeDirectory() stringByAppendingPathComponent:@"Pictures"];
+	NSMutableArray *found = [NSMutableArray array];
+	for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:folder error:NULL])
+		if ([name hasPrefix:@"Saved "])
+			[found addObject:[folder stringByAppendingPathComponent:name]];
+	return found;
+}
+
+/* Saves data and checks the completion.  An extension means that it is an image. */
+static void checkSave(NSString *base64, NSString *extension)
+{
+	NSData *data = base64 != nil ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil;
+	NSArray *before = pictures();
+	Target *target = [[Target alloc] init];
+	int info;
+	CALL(void, "UIImageDataWriteToSavedPhotosAlbum", (id, id, SEL, void *), data, target,
+		@selector(data:didFinishSavingWithError:contextInfo:), &info);
+	CHECK(target->context == NULL);
+	NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:10];
+	while (target->context == NULL && [limit timeIntervalSinceNow] > 0)
+		[[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	CHECK(target->context == &info && target->saved == data && target->onMainThread);
+	CHECK((target->error == nil) == (extension != nil));
+	NSMutableArray *added = [pictures() mutableCopy];
+	[added removeObjectsInArray:before];
+	int found = 0;
+	for (NSString *path in added) {
+		if (data == nil || ![[NSData dataWithContentsOfFile:path] isEqual:data])
+			continue;
+		found++;
+		CHECK([[path pathExtension] isEqualToString:extension]);
+		[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+	}
+	CHECK(found == (extension != nil));
+}
+
+/* On Darling only: macOS would add the images to the user's photos. */
+static void checkSavingImageData(void)
+{
+	if (access("/Volumes/SystemRoot", F_OK) != 0) {
+		printf("not Darling: saving image data is not tested\n");
+		return;
+	}
+	checkSave(@"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", @"gif");
+	checkSave(@"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4z8AAAAMBAQD3A0FDAAAAAElFTkSuQmCC",
+		@"png");
+	checkSave(@"bm8gaW1hZ2U=", nil);
+	checkSave(@"", nil);
+	checkSave(nil, nil);
+	CALL(void, "UIImageDataWriteToSavedPhotosAlbum", (id, id, SEL, void *), nil, nil, NULL, NULL);
 }
 
 int main(void)
@@ -147,6 +240,12 @@ int main(void)
 		CHECK(NEAR(tableRadius(5), 15.5844));
 
 		checkFillOperations();
+
+		CHECK(CALL(CGFloat, "_UISheetMinimumTopInset", (id), nil) == 20);
+		CHECK(topInset((UIEdges){0, 7, 34, 5}) == 20 && topInset((UIEdges){47, 0, 0, 0}) == 67);
+		CHECK(CALL(id, "_UICreateScreenUIImage", (void)) == nil);
+		CALL(void, "UIKeyboardForceOrderOutAutomaticAnimated", (BOOL), NO);
+		checkSavingImageData();
 	}
 	printf(failures == 0 ? "PASS\n" : "%d checks failed\n", failures);
 	return failures != 0;
