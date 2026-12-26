@@ -17,6 +17,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -56,6 +57,11 @@ public:
 
 	OSStatus start(AudioDeviceIOProcID procID, AudioTimeStamp* requestedStartTime, UInt32 flags) override;
 
+	// The connection to the server is lost: running IO stops and the volume connection is closed.
+	void serverLost();
+	// Opens the volume connection again if a client listens for volume or mute changes.
+	void watchVolumeAgain();
+
 protected:
 	AudioHardwareImplPW(AudioObjectID myId, const char* name, const char* uid,
 		bool input, const char* role, uint32_t nodeId = 0,
@@ -91,8 +97,10 @@ private:
 	bool hasActiveStreams();
 	// Connects to the server's default node for volume and mute, if not yet done.
 	// Returns the connection or nullptr when no server can be reached.
-	darling_pw_volume* volumeClient();
-	static void volumeChangedByServer(void* userData);
+	std::shared_ptr<darling_pw_volume> volumeClient();
+	// Makes a sink or source the default of the server, for the system object.
+	OSStatus setDefaultDevice(AudioObjectID device, bool input);
+	static void watchVolumes();
 	void volumeChanged();
 	bool ownsScope(UInt32 scope) const;
 	// True for the input or output scope that is the device's own.
@@ -111,9 +119,9 @@ private:
 	std::atomic<Float32> m_volume{1.0f};
 	std::atomic<UInt32> m_mute{0};
 	std::mutex m_volumeMutex;
-	// Read by the PipeWire thread, which must never wait on m_volumeMutex: the
-	// opener holds it while that thread delivers the first events.
-	std::atomic<darling_pw_volume*> m_volumeClient{nullptr};
+	// A client may still use a connection that serverLost() has dropped.
+	std::shared_ptr<darling_pw_volume> m_volumeOwner;
+	std::atomic<bool> m_volumeWatched{false};
 	std::chrono::steady_clock::time_point m_volumeAttempt{};
 };
 

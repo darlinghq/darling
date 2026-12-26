@@ -47,6 +47,14 @@ cd "$tmp"
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args required-x86_64.o
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args optional-i386.o
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args provider.c
+# a host library of Darling itself is in darling-core-native, not in a package of the distribution
+"$cc" -shared -fPIC -Wl,-soname,libdarling-fixture.so provider.c -o own.so
+./wrapgen "$tmp/own.so" own.c own.h darling_fixture_available
+"$cc" -target x86_64-apple-macos10.13 -ffreestanding -fno-stack-protector \
+    -I"$root/src/startup/mldr/elfcalls" -c own.c -o own.o
+[[ $(debbuild/src/buildtools/elfdep --classify own.o) = 'optional libdarling-fixture.so' ]]
+"$root/tools/debian/make-shlibdeps-file" required.args optional.args own.o
+[[ $(echo own.o | sh "$root/tools/rpm/darling-deps.req" recommends debbuild/src/buildtools/elfdep) = '' ]]
 [[ $(cat required.args) = ' -l:libdarling-required-fixture.so.1' ]]
 [[ $(cat optional.args) = ' -l:libdarling-optional-fixture.so.1' ]]
 printf '%s\n' 'PASS Mach-O wrappers preserve required and optional ELF dependencies through package classification'

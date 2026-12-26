@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS `app_doc_uti` (
 );
 CREATE INDEX IF NOT EXISTS `app_doc_uti_doc_index` ON `app_doc_uti`(`doc`);
 CREATE INDEX IF NOT EXISTS `app_doc_uti_index` ON `app_doc_uti`(`uti`);
+CREATE INDEX IF NOT EXISTS `app_doc_uti_nocase_index` ON `app_doc_uti`(`uti` COLLATE NOCASE);
 
 -- obsolete CFBundleTypeMIMETypes
 CREATE TABLE IF NOT EXISTS `app_doc_mime` (
@@ -105,6 +106,7 @@ CREATE TABLE IF NOT EXISTS `app_doc_ostype` (
 );
 CREATE INDEX IF NOT EXISTS `app_doc_ostype_doc_index` ON `app_doc_ostype`(`doc`);
 CREATE INDEX IF NOT EXISTS `app_doc_ostype_index` ON `app_doc_ostype`(`ostype`);
+CREATE INDEX IF NOT EXISTS `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);
 
 -- obsolete CFBundleTypeExtensions
 CREATE TABLE IF NOT EXISTS `app_doc_extension` (
@@ -115,6 +117,7 @@ CREATE TABLE IF NOT EXISTS `app_doc_extension` (
 );
 CREATE INDEX IF NOT EXISTS `app_doc_extension_doc_index` ON `app_doc_extension`(`doc`);
 CREATE INDEX IF NOT EXISTS `app_doc_extension_index` ON `app_doc_extension`(`extension`);
+CREATE INDEX IF NOT EXISTS `app_doc_extension_nocase_index` ON `app_doc_extension`(`extension` COLLATE NOCASE);
 
 -- CFBundleURLTypes
 CREATE TABLE IF NOT EXISTS `bundle_url_type` (

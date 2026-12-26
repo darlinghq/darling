@@ -18,9 +18,11 @@
 */
 
 #import <WebKit/WebDataSource.h>
+#import <WebKit/WebArchive.h>
 #import <WebKit/WebFrame.h>
 #import <WebKit/WebResource.h>
 #import "WebViewInternal.h"
+#include "WKRLegacyWire.h"
 #import "WKStubForwarding.h"
 
 @interface WebDataSourcePrivate : NSObject {
@@ -177,9 +179,43 @@
                                     frameName:[_private->frame name]] autorelease];
 }
 
-// Subresources are not mirrored from the runner.
-- (NSArray *)subresources { return [NSArray array]; }
-- (WebResource *)subresourceForURL:(NSURL *)URL { (void)URL; return nil; }
+// The page as it is now, with its subframes; nil before the commit.
+- (WebArchive *)webArchive {
+    if ([_private->frame dataSource] != self) {
+        return nil;
+    }
+    return [_private->frame _archiveOfKind:WKR_ARCHIVE_PAGE];
+}
+
+// What the page has loaded so far.
+- (NSArray *)subresources {
+    NSArray *resources = [_private->frame dataSource] == self
+        ? [[_private->frame _archiveOfKind:WKR_ARCHIVE_SUBRESOURCES] subresources] : nil;
+    return resources != nil ? resources : [NSArray array];
+}
+
+- (WebResource *)subresourceForURL:(NSURL *)URL {
+    NSArray *resources = [self subresources];
+    NSUInteger i;
+    for (i = 0; URL != nil && i < [resources count]; i++) {
+        WebResource *resource = [resources objectAtIndex:i];
+        if ([[[resource URL] absoluteString] isEqualToString:[URL absoluteString]]) {
+            return resource;
+        }
+    }
+    return nil;
+}
+
+- (void)addSubresource:(WebResource *)subresource {
+    if (subresource == nil) {
+        return;
+    }
+    if ([_private->frame dataSource] == self || [_private->frame provisionalDataSource] == self) {
+        WebArchive *carrier = [[WebArchive alloc] initWithMainResource:subresource subresources:nil subframeArchives:nil];
+        [_private->frame _sendArchive:carrier action:WKR_ARCHIVE_ADD_SUBRESOURCE];
+        [carrier release];
+    }
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

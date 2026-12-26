@@ -37,6 +37,10 @@ void _MemorySetRecordHeap(const struct MemoryRecordHeap* heap);
 
 void* _RecordNewPtr(size_t size);                  /* zeroed */
 void _RecordDisposePtr(void* p);                   /* NULL is allowed */
+/* Whether a block that _RecordNewPtr made is where a record made now would be: in the installed heap, or anywhere when none is installed. A
+   framework that keeps a record for the life of the process (a table that low memory points to) and made it before the program's heap was
+   installed makes it again when this says no, so that the program can reach it. */
+int _RecordPtrInCurrentHeap(const void* p);
 void** _RecordNewHandle(size_t size);              /* a handle to a zeroed block of size bytes */
 int _RecordSetHandleSize(void** h, size_t size);   /* 0 on success, the block's address may change; the new bytes are zeroed */
 void _RecordDisposeHandle(void** h);               /* NULL is allowed */

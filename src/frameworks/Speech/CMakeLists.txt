@@ -62,7 +62,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         _darling_swift_compile("Speech.${arch}" swift_objects_${arch}
             OBJECT "${CMAKE_CURRENT_BINARY_DIR}/SpeechAnalyzer.${arch}.swift.o"
             MODULE "${module_dir}/Speech.swiftmodule"
-            SOURCES "${swift_src}"
+            SOURCES "${swift_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechErrorCodes.swift"
             DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule" "${module_dir}/CoreMedia.swiftmodule"
                 "${module_dir}/AVFoundation.swiftmodule"
             COMMON
@@ -75,6 +75,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
                 -swift-version 5
                 -module-name Speech
                 -enable-library-evolution
+                -import-underlying-module
                 -parse-as-library
                 -O
                 -define-availability "SwiftStdlib 5.7:macOS 13.0"
@@ -84,7 +85,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         set_source_files_properties(${swift_objects_${arch}} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
         target_sources(Speech_${arch} PRIVATE ${swift_objects_${arch}})
         set_property(TARGET Speech_${arch} APPEND_STRING PROPERTY LINK_FLAGS
-            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(Speech_${arch} PRIVATE
             "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
             swiftFoundation swiftCoreMedia swiftAVFoundation)

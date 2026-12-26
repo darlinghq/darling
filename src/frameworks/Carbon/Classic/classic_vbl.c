@@ -49,22 +49,22 @@ static uint8_t *tb_guest(void *ctx, uint32_t address, uint32_t length)
 	return cg_host(e, address);
 }
 
-/* Whether the task is still queued: asked by call68k_irq once the routine may run, without the VBL lock (run_task let go of it) */
-static int still_queued(void *ctx)
+/* Whether the task is still queued and its count is over: asked by call68k_irq once the routine may run, without the VBL lock (run_task let go of it) */
+static int claim_task(void *ctx)
 {
 	uint32_t task = *(const uint32_t *)ctx;
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
-	int queued;
+	int claimed;
 	const char *m;
 
 	pthread_mutex_lock(&lock);
-	m = classic_tb_vbl_queued(classic_tb_process(), &env, task, &queued);
+	m = classic_tb_vbl_claim(classic_tb_process(), &env, task, &claimed);
 	pthread_mutex_unlock(&lock);
 	if (m != NULL) {
 		fprintf(stderr, "classic_vbl: %s\n", m);
 		abort();
 	}
-	return queued;
+	return claimed;
 }
 
 static int run_task(void *ctx, uint32_t task, uint32_t proc)
@@ -80,7 +80,7 @@ static int run_task(void *ctx, uint32_t task, uint32_t proc)
 		return 0;
 	}
 	pthread_mutex_unlock(&lock);   /* the task may install or remove tasks itself */
-	e->call68k_irq(e->call_ctx, proc, VBL_PROC_INFO, args, NULL, 0, &result, still_queued, &task);
+	e->call68k_irq(e->call_ctx, proc, VBL_PROC_INFO, args, NULL, 0, &result, claim_task, &task);
 	classic_callable_leave();
 	pthread_mutex_lock(&lock);
 	return 1;
@@ -133,16 +133,40 @@ static void run_slot_interrupts(void)
 	}
 }
 
+int64_t classic_vbl_next(int64_t due, int64_t now)
+{
+	due += TICK_NS;
+	if (due < now)
+		due += (now - due + TICK_NS - 1) / TICK_NS * TICK_NS;
+	return due;
+}
+
+static int64_t now_ns(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
 static void *tick_thread(void *arg)
 {
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
-	const struct timespec tick = { 0, TICK_NS };
+	int64_t due = now_ns();
 
 	(void)arg;
 	pthread_mutex_lock(&lock);
 	while (timer_on) {
+		int64_t now = now_ns(), wait;
+
+		due = classic_vbl_next(due, now);
+		wait = due - now;
 		pthread_mutex_unlock(&lock);
-		nanosleep(&tick, NULL);
+		if (wait > 0) {
+			const struct timespec ts = { (time_t)(wait / 1000000000), (long)(wait % 1000000000) };
+
+			nanosleep(&ts, NULL);
+		}
 		pthread_mutex_lock(&lock);
 		if (timer_on && tb_timer)
 			classic_tb_vbl_tick(classic_tb_process(), &env, run_task, (void *)vbl_env);

@@ -25,33 +25,38 @@ func expectUnhandled(_ label: String, _ operation: () async throws -> Void) asyn
     }
 }
 
-let scope = ASAutoFillURLScope(url: URL(string: "https://example.org:8443/login")!)
-check(scope?.scheme == .https && scope?.host == "example.org" && scope?.port == 8443 && scope?.path == "/login", "URL scope from a URL")
-check(scope?.url?.absoluteString == "https://example.org:8443/login", "URL scope back to a URL")
-check(ASAutoFillURLScope(url: URL(string: "file:///tmp")!) == nil, "no URL scope for a file URL")
+@main
+struct AuthenticationServicesTest {
+    static func main() async throws {
+        let scope = ASAutoFillURLScope(url: URL(string: "https://example.org:8443/login")!)
+        check(scope?.scheme == .https && scope?.host == "example.org" && scope?.port == 8443 && scope?.path == "/login", "URL scope from a URL")
+        check(scope?.url?.absoluteString == "https://example.org:8443/login", "URL scope back to a URL")
+        check(ASAutoFillURLScope(url: URL(string: "file:///tmp")!) == nil, "no URL scope for a file URL")
 
-let provider = ASAuthorizationAccountCreationProvider()
-let request = provider.createPlatformPublicKeyCredentialRegistrationRequest(
-    acceptedContactIdentifiers: [.email, .phoneNumber], shouldRequestName: true, relyingPartyIdentifier: "example.org",
-    challenge: Data([1, 2, 3]), userID: Data([4]))
-check(request.relyingPartyIdentifier == "example.org" && request.challenge == Data([1, 2, 3]) && request.userID == Data([4])
-    && request.shouldRequestName && request.acceptedContactIdentifiers == [.email, .phoneNumber], "account creation request values")
-let coded = try JSONDecoder().decode(ASAuthorizationAccountCreationPlatformPublicKeyCredentialRequest.self,
-    from: JSONEncoder().encode(request))
-check(coded.challenge == request.challenge && coded.acceptedContactIdentifiers == request.acceptedContactIdentifiers, "request Codable round trip")
+        let provider = ASAuthorizationAccountCreationProvider()
+        let request = provider.createPlatformPublicKeyCredentialRegistrationRequest(
+            acceptedContactIdentifiers: [.email, .phoneNumber], shouldRequestName: true, relyingPartyIdentifier: "example.org",
+            challenge: Data([1, 2, 3]), userID: Data([4]))
+        check(request.relyingPartyIdentifier == "example.org" && request.challenge == Data([1, 2, 3]) && request.userID == Data([4])
+            && request.shouldRequestName && request.acceptedContactIdentifiers == [.email, .phoneNumber], "account creation request values")
+        let coded = try JSONDecoder().decode(ASAuthorizationAccountCreationPlatformPublicKeyCredentialRequest.self,
+            from: JSONEncoder().encode(request))
+        check(coded.challenge == request.challenge && coded.acceptedContactIdentifiers == request.acceptedContactIdentifiers, "request Codable round trip")
 
-let values = ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues(saltInput1: Data([9]))
-check(values.saltInput2 == nil, "PRF input values")
-check(ASAuthorizationPublicKeyCredentialPRFRegistrationInput.inputValues(values).inputValues?.saltInput1 == Data([9]), "PRF registration input")
-check(!ASAuthorizationPublicKeyCredentialPRFRegistrationOutput.unsupported.isSupported, "PRF unsupported output")
+        let values = ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues(saltInput1: Data([9]))
+        check(values.saltInput2 == nil, "PRF input values")
+        check(ASAuthorizationPublicKeyCredentialPRFRegistrationInput.inputValues(values).inputValues?.saltInput1 == Data([9]), "PRF registration input")
+        check(!ASAuthorizationPublicKeyCredentialPRFRegistrationOutput.unsupported.isSupported, "PRF unsupported output")
 
-let updater = ASCredentialUpdater()
-await expectUnhandled("reportPublicKeyCredentialUpdate") {
-    try await updater.reportPublicKeyCredentialUpdate(relyingPartyIdentifier: "example.org", userHandle: Data(), newName: "a")
+        let updater = ASCredentialUpdater()
+        await expectUnhandled("reportPublicKeyCredentialUpdate") {
+            try await updater.reportPublicKeyCredentialUpdate(relyingPartyIdentifier: "example.org", userHandle: Data(), newName: "a")
+        }
+        await expectUnhandled("reportUnusedPasswordCredential") {
+            try await ASCredentialDataManager().reportUnusedPasswordCredential(domain: "example.org", userName: "a")
+        }
+
+        print(failures == 0 ? "PASS: authenticationservices_swift" : "FAIL: authenticationservices_swift (\(failures))")
+        exit(failures == 0 ? 0 : 1)
+    }
 }
-await expectUnhandled("reportUnusedPasswordCredential") {
-    try await ASCredentialDataManager().reportUnusedPasswordCredential(domain: "example.org", userName: "a")
-}
-
-print(failures == 0 ? "PASS: authenticationservices_swift" : "FAIL: authenticationservices_swift (\(failures))")
-exit(failures == 0 ? 0 : 1)

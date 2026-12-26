@@ -357,6 +357,8 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/m
 # host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
 
+# before startup, which builds a host library against libpipewire
+include(PipeWire)
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
 add_subdirectory(appinfo)
@@ -373,7 +375,15 @@ endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
 include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
-include(PipeWire)
+if (HAVE_PIPEWIRE_LIBRARY)
+	include(wrap_elf)
+	wrap_elf(pipewire "${PIPEWIRE_ELF_LIBRARY}" OPTIONAL darling_pipewire_available)
+endif ()
+if (HAVE_PIPEWIRE_AUDIO)
+	# The PipeWire client of the CoreAudio backend, a host library of ours (src/startup/mldr/CMakeLists.txt):
+	# 32-bit code cannot call into libpipewire itself.
+	wrap_elf(darling-pwclient $<TARGET_FILE:darling-pwclient-elf> OPTIONAL darling_pwclient_available)
+endif ()
 
 add_definitions(
 	-D__APPLE__
@@ -472,8 +482,8 @@ include_directories(AFTER
 # after the Darwin compile flags above are set, so their objects use the SDK target.
 # the shared loader of the dbus wrapper (see native); it has no components
 darling_add_unit(core libdarlingdbus)
-# static PipeWire client code used by CoreAudio, CoreGraphics, AVFoundation and ScreenCaptureKit
-if (HAVE_PIPEWIRE)
+# static PipeWire client code used by CoreGraphics, AVFoundation and ScreenCaptureKit, and its host tests
+if (HAVE_PIPEWIRE_LIBRARY)
 	darling_add_unit(core libpipewire)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
@@ -707,11 +717,14 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(liboah liboah)
 	darling_add_unit(libhvf libhvf)
 	add_subdirectory(libsandbox)
+	add_subdirectory(libCRFSuite)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libmis)
 	add_subdirectory(libCoreEntitlements)
+	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
+	add_subdirectory(libSMC)
 	add_subdirectory(libsystemstats)
 	add_subdirectory(cfprefsd)
 	add_subdirectory(runningboardd)
@@ -724,7 +737,12 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libimage4)
 	add_subdirectory(libcryptex)
 	add_subdirectory(libsysdiagnose)
+	add_subdirectory(libboringssl)
+	add_subdirectory(libBASupport)
 	add_subdirectory(libSpatial)
+	add_subdirectory(librealtime_safety)
+	add_subdirectory(libAppleSSE)
+	add_subdirectory(libmecab)
 	# launchd's event monitor; needs CoreServices (FSEvents)
 	add_subdirectory(eventmonitor)
 	add_subdirectory(usernoted)
@@ -829,6 +847,11 @@ add_subdirectory(tools)
 darling_add_stub_pch()
 add_subdirectory(frameworks)
 add_subdirectory(private-frameworks)
+
+# The guest tests of tests/src, after the frameworks they link
+if (ENABLE_TESTS)
+	add_subdirectory("${CMAKE_SOURCE_DIR}/tests/src" "${CMAKE_BINARY_DIR}/tests/src")
+endif()
 
 # Subprojects after this line need C++ headers
 

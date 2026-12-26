@@ -15,10 +15,10 @@ the Free Software Foundation, either version 3 of the License, or
 #include "../AudioHardwareStream.h"
 #include <CoreAudio/AudioHardware.h>
 #include <atomic>
-#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 struct darling_pw_buffer;
 struct darling_pw_stream;
@@ -52,6 +52,8 @@ protected:
 	};
 
 	Timestamps timestamps(uint64_t frameCount, bool capture);
+	// Gives the buffer of processBuffer() back to the server with `bytes` of its data.
+	void queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes);
 	uint32_t blockFrames() const;
 	uint32_t frameBytes() const { return m_frameBytes; }
 	uint32_t channels() const { return m_channels; }
@@ -65,8 +67,6 @@ protected:
 
 protected:
 	void pump();
-	static void onStateChanged(void* userData, int state);
-	void wake();
 
 	AudioHardwareImplPW* m_hw;
 	AudioDeviceIOProc m_callback;
@@ -81,11 +81,10 @@ protected:
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
 
+	// Where 32-bit code has the data of the buffer that is lent to it.
+	std::vector<uint8_t> m_scratch;
+
 	std::thread m_thread;
-	std::mutex m_wakeMutex;
-	std::condition_variable m_wake;
-	// Set by the process event, cleared by the pump.
-	unsigned m_pending = 0;
 };
 
 #endif /* AUDIOHARDWARESTREAMPW_H */

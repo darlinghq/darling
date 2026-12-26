@@ -745,8 +745,22 @@ static CGRect cgRect(const Rect* r)
 }
 
 // An 'ICON' resource: 32 by 32 pixels, one bit each, scaled to the rectangle
+// Whether there is a 'cicn' resource of that ID
+static bool hasColorIcon(SInt16 id)
+{
+	Size size = 0;
+	unsigned char* icon = copyResource('cicn', id, &size);
+
+	free(icon);
+	return icon != NULL;
+}
+
 static void drawIcon(CGContextRef ctx, const DialogItem* item)
 {
+	// a color icon is plotted with QuickDraw instead
+	if (hasColorIcon(item->resourceID))
+		return;
+
 	Size size;
 	unsigned char* checked = _HICopyClassicResource('ICON', item->resourceID, &size);
 	Handle icon = checked ? NULL : GetResource('ICON', item->resourceID);
@@ -789,7 +803,7 @@ static void drawItems(Dialog* d, int only)
 	GetPort(&saved);
 	SetPort((GrafPtr) port);
 
-	// What QuickDraw draws: pictures and user items, each clipped to its rectangle
+	// What QuickDraw draws: pictures, color icons and user items, each clipped to its rectangle
 	RgnHandle clip = NewRgn();
 
 	GetClip(clip);
@@ -810,6 +824,16 @@ static void drawItems(Dialog* d, int only)
 			SetClip(clip);
 			if (checked)
 				DisposeHandle(checked);
+		}
+		else if (kindOf(item) == iconItem && hasColorIcon(item->resourceID))
+		{
+			CIconHandle icon = GetCIcon(item->resourceID);
+
+			if (icon)
+			{
+				PlotCIcon(&item->bounds, icon);
+				DisposeCIcon(icon);
+			}
 		}
 		else if (kindOf(item) == userItem && item->proc)
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
@@ -967,19 +991,40 @@ void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
 
 #pragma mark Events
 
-// The first item that contains the point (local coordinates), from 0, or -1
+// How deep the control of an item is in the embedding hierarchy of the window
+static int embeddingDepth(const DialogItem* item)
+{
+	int depth = 0;
+
+	for (ControlRef c = item->control ? item->control : item->data; c; c = HIViewGetSuperview(c))
+		depth++;
+	return depth;
+}
+
+// The item that contains the point (local coordinates), from 0, or -1: of the items on view there, the one whose control is embedded
+// deepest, and of those the first. Where no control is embedded in another, that is the first item that contains the point, as the
+// linear search of the item list finds it (Dialog Manager Reference, FindDialogItem).
 DialogItemIndexZeroBased FindDialogItem(DialogRef theDialog, Point thePt)
 {
 	Dialog* d = dialogOf(theDialog);
+	int found = -1, foundDepth = 0;
 
 	for (int i = 0; d && i < d->count; i++)
 	{
 		const Rect* r = &d->items[i].bounds;
 
 		if (!isConcealed(&d->items[i]) && thePt.h >= r->left && thePt.h < r->right && thePt.v >= r->top && thePt.v < r->bottom)
-			return (DialogItemIndexZeroBased) i;
+		{
+			int depth = embeddingDepth(&d->items[i]);
+
+			if (found < 0 || depth > foundDepth)
+			{
+				found = i;
+				foundDepth = depth;
+			}
+		}
 	}
-	return -1;
+	return (DialogItemIndexZeroBased) found;
 }
 
 static bool isEnabled(Dialog* d, DialogItemIndex itemNo)
@@ -1596,8 +1641,14 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 				status = CreatePictureControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentPictRes, { item->resourceID } }, true, &item->data);
 				break;
 			case iconItem:
-				status = CreateIconControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentICONRes, { item->resourceID } }, true, &item->data);
+			{
+				// a 'cicn' resource of the item's ID is drawn instead of the 'ICON' of that ID (Macintosh Toolbox Essentials, Dialog Manager,
+				// icon items)
+				ControlContentType kind = hasColorIcon(item->resourceID) ? kControlContentCIconRes : kControlContentICONRes;
+
+				status = CreateIconControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kind, { item->resourceID } }, true, &item->data);
 				break;
+			}
 			case userItem:
 				status = CreateUserPaneControl(d->window, &item->bounds, 0, &item->data);
 				break;
@@ -1920,6 +1971,10 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 		redrawItem(d, (int) (it - d->items));
 }
 
+static void setItemControlBounds(DialogItem* item);
+
+// The rectangle of a control item is that of the item (Dialog Manager Reference, MoveDialogItem), also when the item was moved or sized while it
+// was hidden: an item that is shown again puts its control back on its rectangle
 static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 {
 	Dialog* d = dialogOf(theDialog);
@@ -1935,6 +1990,8 @@ static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 		InvalWindowRect(d->window, &area);
 	it->bounds.left += hidden ? kHiddenOffset : -kHiddenOffset;
 	it->bounds.right += hidden ? kHiddenOffset : -kHiddenOffset;
+	if (!hidden)
+		setItemControlBounds(it);
 	if (it->control)
 	{
 		if (hidden)

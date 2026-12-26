@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "AudioHardwareImplPA.h"
 #include "../stub.h"
+#include "../ProgramIdentity.h"
 #include "AudioHardwareStreamPA.h"
 #include "AudioHardwareStreamPAOutput.h"
 #include "AudioHardwareImplPADevice.h"
@@ -294,7 +295,7 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 				// The frames are those of the stream's rate; the property counts frames of the device's rate.
 				const UInt32 measured = m_measuredOutputLatency.load(std::memory_order_relaxed);
 				const UInt32 frames = measured ? measured
-					: AudioHardwareStreamPAOutput::queuedFrames(bufferSize() / asbd().mBytesPerFrame);
+					: AudioHardwareStreamPAOutput::queuedFrames(bufferSize() / asbd().mBytesPerFrame, asbd().mSampleRate);
 				const Float64 streamRate = asbd().mSampleRate, deviceRate = nominalSampleRate();
 				*static_cast<UInt32*>(outData) = (streamRate > 0 && deviceRate > 0 && streamRate != deviceRate)
 					? UInt32(frames * deviceRate / streamRate + 0.5) : frames;
@@ -658,8 +659,6 @@ AudioHardwareStream* AudioHardwareImplPA::createStream(AudioDeviceIOProc callbac
 	return nullptr;
 }
 
-extern "C" char ***_NSGetArgv(void);
-
 struct PAContextReady
 {
 	std::mutex mutex;
@@ -677,24 +676,6 @@ static void paContextStateCB(pa_context* c, void* priv)
 	std::lock_guard<std::mutex> lock(ready->mutex);
 	ready->finished = true;
 	ready->condition.notify_one();
-}
-
-static std::string cfStringToUTF8(CFStringRef str)
-{
-	char buffer[256];
-	if (str && CFStringGetCString(str, buffer, sizeof(buffer), kCFStringEncodingUTF8))
-		return buffer;
-	return std::string();
-}
-
-static std::string appNameFromExecutable()
-{
-	const char* name = (*_NSGetArgv())[0];
-	const char* p = std::strrchr(name, '/');
-
-	if (p && *(p+1))
-		return p+1;
-	return name;
 }
 
 void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& cb)
@@ -739,37 +720,11 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 
 	if (m_context == nullptr)
 	{
-		std::string appname = appNameFromExecutable();
-		std::string appid = "org.darlinghq.some-app";
-
+		const ProgramIdentity& identity = programIdentity();
 		pa_proplist* proplist = pa_proplist_new();
-
-		// Try to find a better application name & id from the bundle
-		CFBundleRef mainBundle = CFBundleGetMainBundle();
-		if (mainBundle)
-		{
-			std::string ident = cfStringToUTF8(CFBundleGetIdentifier(mainBundle));
-			if (!ident.empty())
-				appid = ident;
-
-			CFDictionaryRef infoDict = CFBundleGetLocalInfoDictionary(mainBundle);
-			if (!infoDict)
-				infoDict = CFBundleGetInfoDictionary(mainBundle);
-
-			if (infoDict)
-			{
-				CFStringRef name = (CFStringRef) CFDictionaryGetValue(infoDict, CFSTR("CFBundleDisplayName"));
-				if (!name)
-					name = (CFStringRef) CFDictionaryGetValue(infoDict, CFSTR("CFBundleName"));
-
-				std::string bundleName = cfStringToUTF8(name);
-				if (!bundleName.empty())
-					appname = bundleName;
-			}
-		}
-
-		pa_proplist_sets(proplist, PA_PROP_APPLICATION_NAME, appname.c_str());
-		pa_proplist_sets(proplist, PA_PROP_APPLICATION_ID, appid.c_str());
+		pa_proplist_sets(proplist, PA_PROP_APPLICATION_NAME, identity.name.c_str());
+		if (!identity.identifier.empty())
+			pa_proplist_sets(proplist, PA_PROP_APPLICATION_ID, identity.identifier.c_str());
 		if (m_paRole)
 			pa_proplist_sets(proplist, PA_PROP_MEDIA_ROLE, m_paRole);
 
@@ -783,7 +738,7 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 		int connected = -1;
 
 		auto create = [&]{
-			context = pa_context_new_with_proplist(theLoop->getAPI(), appname.c_str(), proplist);
+			context = pa_context_new_with_proplist(theLoop->getAPI(), identity.name.c_str(), proplist);
 			if (!context)
 				return;
 			pa_context_set_state_callback(context, paContextStateCB, &ready);

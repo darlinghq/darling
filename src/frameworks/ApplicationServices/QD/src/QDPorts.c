@@ -16,6 +16,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -490,11 +491,14 @@ void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the pixels of the port that exist (the part of its
 // rectangle that its pixel map covers: all of it for a port with pixels of its own, the part on the display for one that has the display's
 // memory laid out for it) are made white: all ones at 16 and 32 bits, index 0 below (white in the standard table of the depth).
-void _QDPortClearToWhite(CGrafPtr port) {
+// _QDPortClearRectToWhite does it for the part `part` of the port's rectangle (in the port's coordinates; NULL for all of it).
+void _QDPortClearRectToWhite(CGrafPtr port, const Rect *part) {
 	struct QDPort *p = PORT_FROM(port);
 	Rect area;
 
 	if (p == NULL || !QDPortIsLive(p) || p->pixels == NULL || !SectRect(&p->portRect, &p->pixMap.bounds, &area))
+		return;
+	if (part != NULL && !SectRect(&area, part, &area))
 		return;
 	size_t depth = (size_t) p->pixMap.pixelSize, bytes = depth / 8;
 	unsigned char *origin = (unsigned char *) QDPortOriginPixels(p);
@@ -514,6 +518,10 @@ void _QDPortClearToWhite(CGrafPtr port) {
 		}
 	}
 	p->changed = true;
+}
+
+void _QDPortClearToWhite(CGrafPtr port) {
+	_QDPortClearRectToWhite(port, NULL);
 }
 
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the port draws into the pixel map's memory and
@@ -555,11 +563,29 @@ struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
 }
 
 // The pixels never move or get purged (QDWorldPixelsNew), so locking always succeeds; the lock state is kept for GetPixelsState.
+// QUIRK: in the pixel map of a program (one that is neither a port's nor a device's), bit 1 of pmVersion says that baseAddr
+// holds a handle to the pixels and not their address. GetPixBaseAddr gives the address in the handle's block, and
+// LockPixels of a map of version 2 locks the handle, stores that address in baseAddr and makes the version 1. Not
+// documented. Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for the versions 0 to 10; games build such maps for
+// patterns. Test: tests/src/qd_pixmap_handle.c.
+static Handle handleOfPixels(PixMapHandle pm) {
+	if (pm == NULL || *pm == NULL || !((*pm)->pmVersion & 2) || (*pm)->baseAddr == NULL || QDPortFromPixMapHandle(pm)
+			|| QDDeviceOwnsPixMap(pm))
+		return NULL;
+	return (Handle) (*pm)->baseAddr;
+}
+
 Boolean LockPixels(PixMapHandle pm) {
 	struct QDPort *port = QDPortFromPixMapHandle(pm);
 	if (port) {
 		port->pixelsState = (SInt8) (port->pixelsState | 0x80);
 		port->exposed = true;
+	}
+	Handle pixels = handleOfPixels(pm);
+	if (pixels && (*pm)->pmVersion == 2) {
+		HLock(pixels);
+		(*pm)->baseAddr = *pixels;
+		(*pm)->pmVersion = 1;
 	}
 	return pm != NULL;
 }
@@ -573,7 +599,8 @@ void UnlockPixels(PixMapHandle pm) {
 Ptr GetPixBaseAddr(PixMapHandle pm) {
 	if (pm == NULL || *pm == NULL)
 		return NULL;
-	return (*pm)->baseAddr;
+	Handle pixels = handleOfPixels(pm);
+	return pixels ? *pixels : (*pm)->baseAddr;
 }
 
 // A port's pixel map carries the full row size; any other pixel map has the 14 bits of its rowBytes.
@@ -634,6 +661,7 @@ CGrafPtr CreateNewPort(void) {
 	GWorldPtr world = NULL;
 	if (_QDNewSystemGWorld(&world, 0, &bounds) != noErr)
 		return NULL;
+	((struct QDPort *) world)->openedPort = true;
 	return (CGrafPtr) world;
 }
 
@@ -797,6 +825,43 @@ void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local) {
 // memory after each call of the program (QDWindowPortsComposeOnScreen), so that the memory holds what the windows show.
 void _QDSetPortBitsAreScreen(Boolean on) {
 	gPortBitsAreScreen = on;
+}
+
+// Called by the Window Manager when the classic screen starts (_HIClassicScreenBegin): the display's memory is composed by it from all the
+// windows and is all there is to see.
+static Boolean gClassicScreen;
+static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes);
+
+void _QDSetClassicScreen(Boolean on) {
+	gClassicScreen = on;
+}
+
+// The bit map of a window's port is the screen's, so a transfer into it that is not one into the current port (which is clipped to the port's
+// visible region) reaches the screen also where other windows cover the window (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If
+// that is so for a part of `local` (a rectangle of the port's coordinates), gives the pixel map of the screen's memory in the port's
+// coordinates to draw into: the Window Manager takes the pixels written there into the windows that show there (ClassicScreen.c, syncDirect).
+// Where the window is visible, or on a host whose window system stacks the windows, the port's own pixels are the place.
+Boolean QDPortCoveredScreenPixMap(struct QDPort *p, const Rect *local, PixMap *screen) {
+	Ptr base;
+	short rowBytes;
+	Rect inside;
+
+	if (!gClassicScreen || !p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL
+			|| !SectRect(local, &p->portRect, &inside) || !displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+		return false;
+	RgnHandle covered = NewRgn();
+	if (covered == NULL)
+		return false;
+	RectRgn(covered, &inside);
+	DiffRgn(covered, p->visRgn, covered);
+	Boolean any = !EmptyRgn(covered);
+	DisposeRgn(covered);
+	if (!any)
+		return false;
+	*screen = p->pixMap;
+	screen->baseAddr = base;
+	screen->rowBytes = (short) (rowBytes | 0x8000);
+	return true;
 }
 
 Boolean QDPortBitsAreScreenMemory(void) {

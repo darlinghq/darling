@@ -256,6 +256,17 @@ static UIPressType pressTypeForUsage(UIKeyboardHIDUsage usage)
 	}
 }
 
+- (BOOL)hostWindow:(UIMHHostWindow *)host performKeyCommand:(UIMHKeyEvent *)keyEvent
+{
+	UIWindow *window = _keyWindow ?: [self _frontWindow];
+	if (window == nil)
+		return NO;
+	UIResponder *responder = _UIKitCurrentFirstResponder();
+	if (responder == nil || ([responder isKindOfClass:[UIView class]] && [(UIView *)responder window] != window))
+		responder = window;
+	return _UIKitPerformKeyCommand(window, responder, keyEvent);
+}
+
 - (void)hostWindow:(UIMHHostWindow *)host keyEvent:(UIMHKeyEvent *)keyEvent
 {
 	UIWindow *window = _keyWindow ?: [self _frontWindow];
