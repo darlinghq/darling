@@ -1,11 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Builds dh-provider and dh-run for one host arch, compiling the machsrv library sources itself (machsrv's own build.sh hardcodes arm64
-# and is untouched). Usage: build_host.sh ARCH OUTDIR [EXTRA_CFLAGS...]   e.g. build_host.sh x86_64 /tmp/o -fsanitize=address
+# and is untouched). Usage: build_host.sh ARCH OUTDIR [EXTRA_CFLAGS...]   ARCH: arm64, x86_64, or "host" for $HOST_ARCH from the
+# host_arch.sh seam (an explicit arch is for cross builds, e.g. x86_64 run under Rosetta)   e.g. build_host.sh host /tmp/o -fsanitize=address
 set -euo pipefail
 [ $# -ge 2 ] || { echo "usage: build_host.sh ARCH OUTDIR [EXTRA_CFLAGS...]" >&2; exit 2; }
 ARCH=$1 OUT=$2; shift 2
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
+. "$HERE/../../startup/mldr/macos/host/host_arch.sh"
+[ "$ARCH" = host ] && ARCH=$HOST_ARCH
+case "$ARCH" in arm64 | x86_64) ;; *) echo "build_host.sh: bad arch $ARCH" >&2; exit 2 ;; esac
 MS="$HERE/../../startup/mldr/macos/machsrv"
 mkdir -p "$OUT"
 CF=(-arch "$ARCH" -O2 -Wall -Wextra -Werror -I"$HERE/include" -I"$HERE/provider" -I"$MS" "$@")

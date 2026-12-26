@@ -4,21 +4,23 @@
 #   build_client.sh guest OUTDIR            native arm64 guest library OUTDIR/libdarlinghost.dylib (install name /usr/lib/libdarlinghost.dylib),
 #                                           built like libdispatch against the private libSystem tbd and headers, codesigned; every
 #                                           `nm -u` symbol must be in libSystem.tbd, and the thread/reply-port helpers must not be imported
-#   build_client.sh host ARCH OUTDIR [CFLAGS...]   host-side static archive OUTDIR/libdarlinghost_host.a (-DDH_HOST_SIDE, host libSystem);
+#   build_client.sh host ARCH OUTDIR [CFLAGS...]   ARCH: arm64, x86_64 or "host" ($HOST_ARCH, host_arch.sh seam); host-side static archive OUTDIR/libdarlinghost_host.a (-DDH_HOST_SIDE, host libSystem);
 #                                           add -DDH_TEST_COUNTERS for the test lookup counter
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 LS="$HERE/../../startup/mldr/macos/libsystem"
+. "$HERE/../../startup/mldr/macos/host/host_arch.sh"
 mode=${1:-}
 case "$mode" in
 guest)
 	[ $# -eq 2 ] || { echo "usage: build_client.sh guest OUTDIR" >&2; exit 2; }
 	OUT=$2; mkdir -p "$OUT"
 	RES="$(clang -print-resource-dir)/include"
-	clang -arch arm64 -mmacosx-version-min=11.0 -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Wno-unused-parameter -Werror \
+	GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest (the native arm64 guest library, not a host tool)
+	clang "${GA[@]}" -O2 -fPIC -fno-stack-protector -ffreestanding -fno-builtin -Wall -Wextra -Wno-unused-parameter -Werror \
 		-nostdinc -isystem "$LS/libc/include" -isystem "$RES" -I"$HERE/include" -I"$HERE/provider" \
 		-c "$HERE/client/dh_client.c" -o "$OUT/dh_client.o"
-	clang -arch arm64 -mmacosx-version-min=11.0 -dynamiclib -nostdlib -install_name /usr/lib/libdarlinghost.dylib \
+	clang "${GA[@]}" -dynamiclib -nostdlib -install_name /usr/lib/libdarlinghost.dylib \
 		-Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -L"$LS" -lSystem "$OUT/dh_client.o" -o "$OUT/libdarlinghost.dylib"
 	codesign -s - -f "$OUT/libdarlinghost.dylib"
 	python3 -I "$LS/tbd_symbols.py" "$LS/libSystem.tbd" | sort -u > "$OUT/tbd.txt"
@@ -31,6 +33,8 @@ guest)
 host)
 	[ $# -ge 3 ] || { echo "usage: build_client.sh host ARCH OUTDIR [CFLAGS...]" >&2; exit 2; }
 	ARCH=$2 OUT=$3; shift 3; mkdir -p "$OUT"
+	[ "$ARCH" = host ] && ARCH=$HOST_ARCH
+	case "$ARCH" in arm64 | x86_64) ;; *) echo "build_client.sh: bad arch $ARCH" >&2; exit 2 ;; esac
 	CF=(-arch "$ARCH" -O2 -Wall -Wextra -Wno-unused-parameter -Werror -DDH_HOST_SIDE -I"$HERE/include" -I"$HERE/provider" "$@")
 	clang "${CF[@]}" -c "$HERE/client/dh_client.c" -o "$OUT/dh_client_host.o"
 	clang "${CF[@]}" -c "$HERE/provider/dh_bootstrap_raw.c" -o "$OUT/dh_bootstrap_raw.o"
