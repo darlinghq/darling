@@ -5,7 +5,7 @@
  * sizes, fitting sizes, the update-constraints cycle and UIStackView.  Expectations follow
  * Apple's public documentation; the system spacing, the stack view defaults, the view that
  * takes up a stack's spare length and the readable width were observed on a Mac Catalyst
- * process on macOS 27.3.  No display is needed.
+ * process on macOS 27.3, the order in which its views give way on macOS 26.7.3.  No display is needed.
  */
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
@@ -225,6 +225,49 @@ static void testStack(void)
     FRAME(second, 3, 16, 292, 20);
 }
 
+/* Three views of 100 points each in 170: who gives way first. Covers a QUIRK of UIStackView:
+ * the order is reversed in a stack view that is arranged in another one. */
+static void testStackGiveWay(void)
+{
+    for (int axis = 0; axis < 2; axis++) {
+        NSMutableArray<Sized *> *views = [NSMutableArray array];
+        for (int i = 0; i < 3; i++) {
+            Sized *view = [[Sized alloc] init];
+            view.size = CGSizeMake(100, 100);
+            [views addObject:view];
+        }
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+        stack.axis = axis;
+        UIView *host = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 500, 500)];
+        UIStackView *outer = [[UIStackView alloc] init];
+        outer.axis = UILayoutConstraintAxisVertical;
+        outer.alignment = UIStackViewAlignmentLeading;
+        outer.translatesAutoresizingMaskIntoConstraints = NO;
+        stack.translatesAutoresizingMaskIntoConstraints = NO;
+        [host addSubview:outer];
+        for (int pass = 0; pass < 2; pass++) { // by itself, then arranged in another
+            BOOL nested = pass == 1;
+            if (nested)
+                [outer addArrangedSubview:stack];
+            else
+                [host addSubview:stack];
+            NSLayoutDimension *length = axis ? stack.heightAnchor : stack.widthAnchor;
+            NSLayoutDimension *thickness = axis ? stack.widthAnchor : stack.heightAnchor;
+            NSArray *constraints = @[[length constraintEqualToConstant:170], [thickness constraintEqualToConstant:100],
+                [stack.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+                [stack.topAnchor constraintEqualToAnchor:host.topAnchor]];
+            [NSLayoutConstraint activateConstraints:constraints];
+            [host layoutIfNeeded];
+            for (int i = 0; i < 3; i++) {
+                CGSize size = views[i].frame.size;
+                CGFloat expected = i == 1 ? 70 : (i == 0) == nested ? 100 : 0;
+                CHECK(fabs((axis ? size.height : size.width) - expected) < 0.01);
+            }
+            [NSLayoutConstraint deactivateConstraints:constraints];
+        }
+    }
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -238,6 +281,7 @@ int main(void)
         testSizes();
         testUpdateConstraints();
         testStack();
+        testStackGiveWay();
         if (failures == 0)
             puts("PASS UIKit Auto Layout");
     }
