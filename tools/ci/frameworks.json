@@ -332,6 +332,7 @@
   "pfw-Marco": {"dirs": ["src/private-frameworks/Marco"], "deps": []},
   "pfw-MathTypesetting": {"dirs": ["src/private-frameworks/MathTypesetting"], "deps": []},
   "pfw-MediaExperience": {"dirs": ["src/private-frameworks/MediaExperience"], "deps": []},
+  "pfw-MediaStream": {"dirs": ["src/private-frameworks/MediaStream"], "deps": []},
   "pfw-MessagesKit": {"dirs": ["src/private-frameworks/MessagesKit"], "deps": []},
   "pfw-MetalTools": {"dirs": ["src/private-frameworks/MetalTools"], "deps": []},
   "pfw-MetricKitSource": {"dirs": ["src/private-frameworks/MetricKitSource"], "deps": []},
