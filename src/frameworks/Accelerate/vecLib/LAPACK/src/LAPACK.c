@@ -22409,30 +22409,6 @@ void* dgetf2_(void)
     return NULL;
 }
 
-void* dgetrf(void)
-{
-    if (verbose) puts("STUB: dgetrf called");
-    return NULL;
-}
-
-void* dgetrf_(void)
-{
-    if (verbose) puts("STUB: dgetrf_ called");
-    return NULL;
-}
-
-void* dgetri(void)
-{
-    if (verbose) puts("STUB: dgetri called");
-    return NULL;
-}
-
-void* dgetri_(void)
-{
-    if (verbose) puts("STUB: dgetri_ called");
-    return NULL;
-}
-
 void* dgetrs(void)
 {
     if (verbose) puts("STUB: dgetrs called");
@@ -22646,18 +22622,6 @@ void* dgtrfs(void)
 void* dgtrfs_(void)
 {
     if (verbose) puts("STUB: dgtrfs_ called");
-    return NULL;
-}
-
-void* dgtsv(void)
-{
-    if (verbose) puts("STUB: dgtsv called");
-    return NULL;
-}
-
-void* dgtsv_(void)
-{
-    if (verbose) puts("STUB: dgtsv_ called");
     return NULL;
 }
 
