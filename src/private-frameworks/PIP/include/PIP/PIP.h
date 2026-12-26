@@ -13,6 +13,12 @@
 
 PIP_EXPORT extern NSString * const PIPMachServiceName;
 
+/* GUESS: signatures unknown. */
+PIP_EXPORT void *PIPContentTypeCopyDescription(void);
+PIP_EXPORT void *PIPControlStyleCopyDescription(void);
+PIP_EXPORT void *PIPPrerollContentTypeCopyDescription(void);
+PIP_EXPORT void *_PIPLogError(void);
+
 PIP_EXPORT @interface PIPAgentProxy : NSObject @end
 PIP_EXPORT @interface PIPPlaybackState : NSObject @end
 PIP_EXPORT @interface PIPPrerollAttributes : NSObject @end

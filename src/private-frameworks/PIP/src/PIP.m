@@ -11,6 +11,14 @@
 
 PIP_EXPORT NSString * const PIPMachServiceName = @"com.apple.PIPAgent";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define PIP_STUB_FN(fn) PIP_EXPORT void *fn(void) { return NULL; }
+PIP_STUB_FN(PIPContentTypeCopyDescription)
+PIP_STUB_FN(PIPControlStyleCopyDescription)
+PIP_STUB_FN(PIPPrerollContentTypeCopyDescription)
+PIP_STUB_FN(_PIPLogError)
+#undef PIP_STUB_FN
+
 static inline void PIPForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

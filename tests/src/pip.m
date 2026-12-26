@@ -36,16 +36,22 @@ static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 
 static const char *const kExpectedSyms[] = {
 	"_OBJC_CLASS_$_PIPAgentProxy", "_OBJC_CLASS_$_PIPMutablePlaybackState", "_OBJC_CLASS_$_PIPPlaybackState", "_OBJC_CLASS_$_PIPPrerollAttributes",
 	"_OBJC_CLASS_$_PIPViewController", "_OBJC_METACLASS_$_PIPAgentProxy", "_OBJC_METACLASS_$_PIPMutablePlaybackState",
-	"_OBJC_METACLASS_$_PIPPlaybackState", "_OBJC_METACLASS_$_PIPPrerollAttributes", "_OBJC_METACLASS_$_PIPViewController", "_PIPMachServiceName",
+	"_OBJC_METACLASS_$_PIPPlaybackState", "_OBJC_METACLASS_$_PIPPrerollAttributes", "_OBJC_METACLASS_$_PIPViewController",
+	"_PIPContentTypeCopyDescription", "_PIPControlStyleCopyDescription", "_PIPMachServiceName", "_PIPPrerollContentTypeCopyDescription", "__PIPLogError",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"PIPMachServiceName", "com.apple.PIPAgent"},
 };
 
+static const char *const kFunctions[] = {
+	"PIPContentTypeCopyDescription", "PIPControlStyleCopyDescription", "PIPPrerollContentTypeCopyDescription", "_PIPLogError",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 5,
 };
 
@@ -338,6 +344,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		for (int i = 0; i < kClassCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
 			f += check_class(h, hdr, kExpectedSyms[i] + 14);
