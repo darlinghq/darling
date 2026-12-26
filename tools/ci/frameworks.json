@@ -246,6 +246,7 @@
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
   "pfw-ConfigurationProfiles": {"dirs": ["src/private-frameworks/ConfigurationProfiles"], "deps": []},
   "pfw-ConsoleKit": {"dirs": ["src/private-frameworks/ConsoleKit"], "deps": ["fw-CoreServices"]},
+  "pfw-ContactsDonation": {"dirs": ["src/private-frameworks/ContactsDonation"], "deps": []},
   "pfw-ContactsMetrics": {"dirs": ["src/private-frameworks/ContactsMetrics"], "deps": []},
   "pfw-CoreAnalytics": {"dirs": ["src/private-frameworks/CoreAnalytics"], "deps": ["libcxx", "pfw-AppleSauce"]},
   "pfw-CoreCDP": {"dirs": ["src/private-frameworks/CoreCDP"], "deps": []},
