@@ -82,6 +82,65 @@ static const char *const kExpectedSyms[] = {
 	"_sortOverlappingCALayers", "_stringByTransliteratingNameToPinyin", "_stringCandidatesByTransliteratingNameToRomaji",
 };
 
+static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
+	{"CRCameraReaderErrorDomain", "Core Recognition Error Domain"},
+	{"CRCameraReaderIDCardCapturePathAutomatic", "CRCameraReaderIDCardCapturePathAutomatic"},
+	{"CRCameraReaderIDCardCapturePathFallback", "CRCameraReaderIDCardCapturePathFallback"}, {"CRCodeRedeemerErrorDomain", "Core Recognition Error Domain"},
+	{"CRCodeRedeemerInfoCodeKey", "Code"}, {"CRCodeRedeemerInfoErrorKey", "Error"}, {"CRCodeRedeemerInfoStatsKey", "Stats"},
+	{"CRInsightsCardImageCutBufferKey", "CRInsightsCardImageCutBufferKey"},
+	{"CRInsightsCardImageCutEmbossedBufferKey", "CRInsightsCardImageCutEmbossedBufferKey"},
+	{"CRInsightsCardImageFixedCutLandscape", "CRInsightsCardImageFixedCutLandscape"},
+	{"CRInsightsCardImageFreeformLandscape", "CRInsightsCardImageFreeformLandscape"},
+	{"CRInsightsCardImageFreeformLandscapeInverted", "CRInsightsCardImageFreeformLandscapeInverted"},
+	{"CRInsightsCardImageFreeformPortrait", "CRInsightsCardImageFreeformPortrait"}, {"CRInsightsCardPointsKey", "boxPoints"},
+	{"CRInsightsCardholderNameKey", "cardholderName"}, {"CRInsightsCodeKey", "code"},
+	{"CRInsightsContextImageOrientation", "CRInsightsContextImageOrientation"},
+	{"CRInsightsContextImageOrientationLandscape", "CRInsightsContextImageOrientationLandscape"},
+	{"CRInsightsContextImageOrientationLandscapeInverted", "CRInsightsContextImageOrientationLandscapeInverted"},
+	{"CRInsightsContextImageOrientationPortrait", "CRInsightsContextImageOrientationPortrait"},
+	{"CRInsightsContextImageOrientationPortraitInverted", "CRInsightsContextImageOrientationPortraitInverted"},
+	{"CRInsightsContextImagePath", "CRInsightsContextImagePath"}, {"CRInsightsContextImagePathFixedCut", "CRInsightsContextImagePathFixedCut"},
+	{"CRInsightsContextImagePathFreeform", "CRInsightsContextImagePathFreeform"},
+	{"CRInsightsContextRecognitionTextFeature", "CRInsightsContextRecognitionTextFeature"},
+	{"CRInsightsContextRecognitionTextFeatureGroup", "CRInsightsContextRecognitionTextFeatureGroup"}, {"CRInsightsDateResultsKey", "expDateResults"},
+	{"CRInsightsEmbossedRegionsExpirationDate", "CRInsightsEmbossedRegionsExpirationDate"},
+	{"CRInsightsEmbossedRegionsName", "CRInsightsEmbossedRegionsName"}, {"CRInsightsEmbossedRegionsNumber", "CRInsightsEmbossedRegionsNumber"},
+	{"CRInsightsEmbossedResultsFixedCutLandscape", "CRInsightsEmbossedResultsFixedCutLandscape"},
+	{"CRInsightsEmbossedResultsFreeformLandscape", "CRInsightsEmbossedResultsFreeformLandscape"},
+	{"CRInsightsEmbossedResultsFreeformLandscapeInverted", "CRInsightsEmbossedResultsFreeformLandscapeInverted"},
+	{"CRInsightsEndToEndTimeKey", "endToEndTime"}, {"CRInsightsExpirationKey", "expirationDate"}, {"CRInsightsNameResultsKey", "nameResults"},
+	{"CRInsightsNumberResultsKey", "numberResults"}, {"CRInsightsPerFrameTimeKey", "perFrameTime"},
+	{"CRInsightsRecognitionResultForExpDateEmbossed", "CRInsightsRecognitionResultForExpDateEmbossed"},
+	{"CRInsightsRecognitionResultForNameEmbossed", "CRInsightsRecognitionResultForNameEmbossed"},
+	{"CRInsightsRecognitionResultForNumberEmbossed", "CRInsightsRecognitionResultForNumberEmbossed"},
+	{"CRInsightsRecognitionResultsForRegion", "CRInsightsRecognitionResultsForRegion"}, {"CRInsightsReferenceExpirationKey", "referenceExpirationDate"},
+	{"CRInsightsTextDetectorRegionsFixedCutLandscape", "CRInsightsTextDetectorRegionsFixedCutLandscape"},
+	{"CRInsightsTextDetectorRegionsFreeformLandscape", "CRInsightsTextDetectorRegionsFreeformLandscape"},
+	{"CRInsightsTextDetectorRegionsFreeformLandscapeInverted", "CRInsightsTextDetectorRegionsFreeformLandscapeInverted"},
+	{"CRInsightsTextDetectorRegionsFreeformPortrait", "CRInsightsTextDetectorRegionsFreeformPortrait"},
+	{"CRInsightsTextDetectorResultsFixedCutLandscape", "CRInsightsTextDetectorResultsFixedCutLandscape"},
+	{"CRInsightsTextDetectorResultsFreeformLandscape", "CRInsightsTextDetectorResultsFreeformLandscape"},
+	{"CRInsightsTextDetectorResultsFreeformLandscapeInverted", "CRInsightsTextDetectorResultsFreeformLandscapeInverted"},
+	{"CRInsightsTextDetectorResultsFreeformPortrait", "CRInsightsTextDetectorResultsFreeformPortrait"},
+	{"CRInsightsTextFeatureRecognitionTime", "CRInsightsTextFeatureRecognitionTime"}, {"CRInsightsTotalRecognitionTimeCountKey", "recognitionTimeCount"},
+	{"CRInsightsTotalRecognitionTimeKey", "recognitionTime"}, {"CROutputTypeCameraText", "CROutputTypeCameraText"},
+	{"CROutputTypeCreditCardCardholderName", "CROutputTypeCreditCardName"},
+	{"CROutputTypeCreditCardExpirationDate", "CRCameraReaderCreditCardExpirationDate"}, {"CROutputTypeCreditCardNumber", "CROutputTypeCreditCardNumber"},
+	{"CROutputTypeHomeKitCode", "CROutputTypeHomeKitCode"}, {"CROutputTypeIDCardBack", "CROutputTypeIDCardBack"},
+	{"CROutputTypeIDCardFront", "CROutputTypeIDCardFront"}, {"CROutputTypeQRCode", "CROutputTypeQRCode"}, {"kCRMLModelArrayResultKey", "arrayResult"},
+	{"kCROverrideCaptureSessionManager", "kCROverrideCaptureSessionManager"},
+	{"kCROverrideRegionsFixedCutLandscape", "kCROverrideRegionsFixedCutLandscape"},
+	{"kCROverrideRegionsFreeformLandscape", "kCROverrideRegionsFreeformLandscape"},
+	{"kCROverrideRegionsFreeformLandscapeInverted", "kCROverrideRegionsFreeformLandscapeInverted"},
+	{"kCROverrideRegionsFreeformPortrait", "kCROverrideRegionsFreeformPortrait"}, {"kCROverrideShouldRunEmbossedPath", "kCROverrideShouldRunEmbossedPath"},
+	{"kCROverrideShouldRunFixedCutPath", "kOverrideShouldRunFixedCutPath"},
+	{"kCROverrideShouldRunFreeformInvertedPath", "kCROverrideShouldRunFreeformInvertedPath"},
+	{"kCROverrideShouldRunFreeformPath", "kOverrideShouldRunFreeformPath"},
+	{"kCROverrideShouldRunLandscapeFlatPrintedPath", "kCROverrideShouldRunLandscapeFlatPrintedPath"},
+	{"kCROverrideShouldRunOffline", "kCROverrideShouldRunOffline"},
+	{"kCROverrideShouldRunPortraitFlatPrintedPath", "kCROverrideShouldRunPortraitFlatPrintedPath"},
+};
+
 static const char *const kFunctions[] = {
 	"_createCGImageFromFile", "_findCodeRectInImage", "_findCodeRectInImageWithModel", "_perspectiveCorrectImageWithTargetRect", "_recognizeCodeImages",
 	"_segmentCodeImages", "_segmentHomeKitCodeImages", "allocatePixel8Buffer", "bestMatchInStringCandidates", "calculateImageBlur",
@@ -99,6 +158,7 @@ static const char *const kFunctions[] = {
 
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
+	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
 	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 17,
 };
@@ -107,6 +167,7 @@ static int ends_with(const char *s, const char *suf) {
 	size_t n = s ? strlen(s) : 0, m = suf ? strlen(suf) : 0;
 	return s && suf && n >= m && strcmp(s + (n - m), suf) == 0;
 }
+static int dup2_eintr(int a, int b) { int rc; do { rc = dup2(a, b); } while (rc < 0 && errno == EINTR); return rc; }
 static int cmp_strp(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
 
 static int dylib_name(const struct load_command *lc, const char **out)
@@ -246,6 +307,96 @@ static int check_sym_owner(const void *addr, const void *fbase, const char *sym)
 	return 0;
 }
 
+static int check_nsstring(void *h, const void *fbase, const char *sym, const char *expected_utf8)
+{
+	void *p = dlsym(h, sym);
+	if (check_sym_owner(p, fbase, sym) != 0) return 1;
+	NSString *val = *(NSString * const *)p, *exp = [NSString stringWithUTF8String:expected_utf8];
+	Dl_info di; memset(&di, 0, sizeof(di));
+	if (!val || ![val isKindOfClass:[NSString class]] || ![val isEqualToString:exp] ||
+	    dladdr((const void *)val, &di) == 0 || di.dli_fbase != fbase) { fprintf(stderr, "FAIL nsstring %s\n", sym); return 1; }
+	return 0;
+}
+
+static int count_substr(const char *hay, const char *needle) {
+	int n = 0; size_t nl = strlen(needle);
+	for (const char *p = hay; nl > 0 && (p = strstr(p, needle)) != NULL; p += nl) ++n;
+	return n;
+}
+
+static int check_fwd_pipe(id target, SEL sel, int is_direct, const char *cname)
+{
+	int sfd = -1, pfd[2] = {-1, -1}, threw = 0, after1 = 0, after2 = 0, rfail = 0;
+	void *ret1 = (void *)(uintptr_t)0x1, *ret2 = (void *)(uintptr_t)0x1;
+	NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+	if (!sig || [sig methodReturnLength] != sizeof(void *)) { fprintf(stderr, "FAIL sig %s\n", cname); return 1; }
+	NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+	if (!inv) { fprintf(stderr, "FAIL inv %s\n", cname); return 1; }
+	[inv setSelector:sel]; [inv setTarget:target];
+	if (fflush(stderr) != 0 || (sfd = dup(STDERR_FILENO)) < 0 || pipe(pfd) != 0 || dup2_eintr(pfd[1], STDERR_FILENO) < 0) {
+		if (sfd >= 0) close(sfd); if (pfd[0] >= 0) close(pfd[0]); if (pfd[1] >= 0) close(pfd[1]);
+		fprintf(stderr, "FAIL pipe setup %s\n", cname); return 1;
+	}
+	close(pfd[1]);
+	@try {
+		[inv setReturnValue:&ret1]; errno = EACCES;
+		if (is_direct) { [target forwardInvocation:inv]; after1 = errno; [inv getReturnValue:&ret1]; }
+		else { ret1 = (void *)[target performSelector:sel]; after1 = errno; }
+		[inv setReturnValue:&ret2]; errno = EACCES;
+		if (is_direct) { [target forwardInvocation:inv]; after2 = errno; [inv getReturnValue:&ret2]; }
+		else { ret2 = (void *)[target performSelector:sel]; after2 = errno; }
+	} @catch (NSException *e) { (void)e; threw = 1; }
+	fflush(stderr); clearerr(stderr);
+	int rrc = dup2_eintr(sfd, STDERR_FILENO); close(sfd);
+	char cap[4096] = {0}, chunk[4096]; size_t total = 0;
+	if (rrc >= 0) {
+		for (;;) {
+			ssize_t n = read(pfd[0], chunk, sizeof(chunk));
+			if (n < 0) { if (errno == EINTR) continue; rfail = 1; break; }
+			if (n == 0) break;
+			if (total < sizeof(cap) - 1) {
+				size_t take = (size_t)n < (sizeof(cap) - 1) - total ? (size_t)n : (sizeof(cap) - 1) - total;
+				memcpy(cap + total, chunk, take); total += take; cap[total] = '\0';
+			}
+		}
+	}
+	close(pfd[0]);
+	char tag[256]; snprintf(tag, sizeof(tag), "Stub called: %s in %s\n", sel_getName(sel), cname);
+	int hits = count_substr(cap, tag);
+	if (rrc < 0 || rfail || threw || ret1 != NULL || ret2 != NULL ||
+	    (is_direct && (after1 != EACCES || after2 != EACCES)) || hits != 2) {
+		fprintf(stderr, "FAIL pipe %s dir=%d hits=%d threw=%d ret=%p/%p errno=%d/%d\n", tag, is_direct, hits, threw, ret1, ret2, after1, after2);
+		return 1;
+	}
+	return 0;
+}
+
+static int check_fwd_closed(id target, SEL sel, int is_direct, const char *label)
+{
+	int sfd = -1, threw = 0, after = 0;
+	if (fflush(stderr) != 0 || (sfd = dup(STDERR_FILENO)) < 0) { fprintf(stderr, "FAIL dup %s\n", label); return 1; }
+	NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+	if (!sig || [sig methodReturnLength] != sizeof(void *)) { close(sfd); fprintf(stderr, "FAIL sig %s\n", label); return 1; }
+	NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+	if (!inv) { close(sfd); fprintf(stderr, "FAIL inv %s\n", label); return 1; }
+	[inv setSelector:sel]; [inv setTarget:target];
+	void *ret = (void *)(uintptr_t)0x1; [inv setReturnValue:&ret];
+	close(STDERR_FILENO);
+	@try {
+		errno = EACCES;
+		if (is_direct) { [target forwardInvocation:inv]; after = errno; [inv getReturnValue:&ret]; }
+		else { ret = (void *)[target performSelector:sel]; after = errno; }
+	} @catch (NSException *e) { (void)e; threw = 1; }
+	clearerr(stderr);
+	int rrc = dup2_eintr(sfd, STDERR_FILENO), rerr = errno;
+	close(sfd);
+	if (rrc < 0) { printf("FAIL closed %s restore errno=%d\n", label, rerr); fflush(stdout); return 1; }
+	if (threw || ret != NULL || (is_direct && after != EACCES)) {
+		fprintf(stderr, "FAIL closed %s threw=%d ret=%p errno=%d\n", label, threw, ret, after); return 1;
+	}
+	return 0;
+}
+
 // The classes that do not derive from NSObject directly.
 static const struct { const char *name; const char *super; } kSupers[] = {
 	{"CRCameraReader", "NSViewController"},
@@ -278,11 +429,15 @@ static int check_class(void *h, const void *fbase, const char *name)
 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
 	if (strcmp(super, "CRMLModel") == 0 && class_getSuperclass(class_getSuperclass(cls)) != [NSObject class]) { fprintf(stderr, "FAIL superclass of CRMLModel\n"); ++f; }
 	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"crPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"crPipeClsIndSel"), 0, name);
+	f += check_fwd_closed((id)cls, NSSelectorFromString(@"crClosedClsDirSel"), 1, name) + check_fwd_closed((id)cls, NSSelectorFromString(@"crClosedClsIndSel"), 0, name);
 	BOOL gui = [cls isSubclassOfClass:[NSResponder class]];
 	id inst = nil;
 	@try { inst = [[cls alloc] init]; } @catch (NSException *e) { fprintf(stderr, "%s init: %s\n", name, [[e name] UTF8String]); }
 	if (!inst && gui) { printf("SKIP instance of %s: init failed (no window server?)\n", name); return f; }
 	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }
+	f += check_fwd_pipe(inst, NSSelectorFromString(@"crPipeInstDirSel"), 1, name) + check_fwd_pipe(inst, NSSelectorFromString(@"crPipeInstIndSel"), 0, name);
+	f += check_fwd_closed(inst, NSSelectorFromString(@"crClosedInstDirSel"), 1, name) + check_fwd_closed(inst, NSSelectorFromString(@"crClosedInstIndSel"), 0, name);
 	[inst release];
 	return f;
 }
@@ -308,6 +463,7 @@ int main(void)
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
+		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (int i = 0; i < kFunctionCount; ++i) {
 			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
