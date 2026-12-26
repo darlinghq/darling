@@ -39,6 +39,10 @@ SInt16 LMGetBootDrive(void);
 // A pointer to the international resources in use (always a block of zero bytes here)
 Ptr LMGetIntlSpec(void);
 
+UInt8 LMGetTmpResLoad(void);
+void LMSetTmpResLoad(UInt8 value);
+SInt16 LMGetSysFontSize(void);
+
 #ifndef __LP64__
 // The rest of the accessors of LowMem.h; see LowMem.c
 Ptr LMGetMemTop(void);
@@ -101,12 +105,9 @@ SInt32 LMGetOneOne(void);
 void LMSetOneOne(SInt32 value);
 SInt32 LMGetMinusOne(void);
 void LMSetMinusOne(SInt32 value);
-UInt8 LMGetTmpResLoad(void);
-void LMSetTmpResLoad(UInt8 value);
 Ptr LMGetDiskFormatingHFSDefaults(void);
 void LMSetDiskFormatingHFSDefaults(Ptr value);
 SInt16 LMGetSysFontFam(void);
-SInt16 LMGetSysFontSize(void);
 #endif
 
 #ifdef __cplusplus
