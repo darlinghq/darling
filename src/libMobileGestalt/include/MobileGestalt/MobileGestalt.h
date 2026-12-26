@@ -73,6 +73,7 @@ NSString *MobileGestalt_copy_uniqueDeviceID_obj(id device);
 NSString *MobileGestalt_copy_userAssignedDeviceName_obj(id device);
 int MobileGestalt_get_cpuType(id device);
 int MobileGestalt_get_cpuSubType(id device);
+Boolean MobileGestalt_get_wapiCapability(id device);
 
 // Disk usage keys that Books imports.
 extern NSString *const kMGQDiskUsageTotalDataAvailable;

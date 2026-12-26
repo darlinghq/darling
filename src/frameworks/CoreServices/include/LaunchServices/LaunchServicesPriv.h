@@ -154,6 +154,14 @@ LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
+// The last field is 0 in every version seen; its meaning is not known.
+typedef struct {
+    uint64_t major, minor, patch, reserved;
+} LSVersionNumber;
+LSVersionNumber _LSMakeVersionNumber(uint64_t major, uint64_t minor, uint64_t patch);
+LSVersionNumber _LSVersionNumberMakeWithString(CFStringRef string);
+uint64_t _LSVersionNumberGetMajorComponent(LSVersionNumber version);
+
 #ifdef __BLOCKS__
 typedef void (^LSOpenCompletionHandler)(LSASNRef, Boolean, CFErrorRef);
 void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
