@@ -78,8 +78,18 @@ kern_return_t semaphore_timedwait(mach_port_t sem, struct mach_ts wait_time)
 
 // ---- MIG calls to kernel objects (task, host ports)
 enum {
-	MIG_KOBJECT = 3230, MIG_TASK_GET_SPECIAL = 3409, MIG_TASK_SET_SPECIAL = 3410,
-	MIG_SEM_CREATE = 3418, MIG_SEM_DESTROY = 3419, KOBJECT_NONE = 0xffffffffu, KR_INVALID_ARGUMENT = 4
+	MIG_HOST_REQ_NOTIFY = 217, MIG_HOST_GET_SPECIAL = 412,
+	MIG_PORT_REQ_NOTIFY = 3213, MIG_KOBJECT = 3230,
+	MIG_TASK_GET_SPECIAL = 3409, MIG_TASK_SET_SPECIAL = 3410,
+	MIG_SEM_CREATE = 3418, MIG_SEM_DESTROY = 3419,
+	MIG_MAKE_MEM_ENTRY_64 = 4817,
+	KOBJECT_NONE = 0xffffffffu, KR_INVALID_ARGUMENT = 4,
+	MACH_PORT_DEAD_VAL = 0xffffffffu,
+	MACH_BITS_REMOTE_MASK = 0x1fu, MACH_BITS_LOCAL_MASK = 0x1f00u, MACH_BITS_VOUCHER_MASK = 0x1f0000u,
+	MACH_TYPE_PORT_RECEIVE = 16u, MACH_TYPE_PORT_SEND = 17u, MACH_TYPE_PORT_SEND_ONCE = 18u,
+	MACH_DESC_PORT = 0u, MACH_DESC_OOL = 1u, MACH_DESC_OOL_PORTS = 2u,
+	MACH_DESC_OOL_VOLATILE = 3u, MACH_DESC_GUARDED_PORT = 4u,
+	MACH_GUARD_UNGUARDED_ON_SEND = 0x2u
 };
 typedef struct { mach_hdr_t h; mach_u32 body[24]; } mig_msg_t;
 
@@ -120,6 +130,194 @@ kern_return_t mach_msg(void *msg, int option, mach_u32 send_size, mach_u32 rcv_s
 	return mach_msg2_trap(msg, (mach_u64)(mach_u32)option | cls, send_size, rcv_size, rcv_name, timeout);
 }
 
+kern_return_t mach_vm_allocate(mach_port_t target, mach_u64 *address, mach_u64 size, int flags)
+{
+	if (!address) return KR_INVALID_ARGUMENT;
+	return mach_vm_allocate_trap(target, address, size, flags);
+}
+
+kern_return_t mach_vm_deallocate(mach_port_t target, mach_u64 address, mach_u64 size)
+{
+	return (kern_return_t)MACH_T3(MACH_N_VM_DEALLOCATE, target, address, size);
+}
+
+static mach_u32 rd_u32(const unsigned char *p)
+{
+	mach_u32 v = 0;
+	__builtin_memcpy(&v, p, sizeof v);
+	return v;
+}
+
+static mach_u64 rd_u64(const unsigned char *p)
+{
+	mach_u64 v = 0;
+	__builtin_memcpy(&v, p, sizeof v);
+	return v;
+}
+
+static void destroy_port_right(mach_port_t self, mach_port_t name, mach_u32 disp)
+{
+	if (!name || name == MACH_PORT_DEAD_VAL) return;
+	if (disp == MACH_TYPE_PORT_RECEIVE)
+		mach_port_mod_refs(self, name, MACH_RIGHT_RECEIVE, -1);
+	else if (disp == MACH_TYPE_PORT_SEND || disp == MACH_TYPE_PORT_SEND_ONCE)
+		mach_port_deallocate(self, name);
+}
+
+// Reclaims port rights and OOL memory attached to a received message (descriptor widths on arm64:
+// 12B port, 16B ool / ool_ports / guarded_port, with type at byte offset 11).
+void mach_msg_destroy(mach_hdr_t *msg)
+{
+	if (!msg || msg->size < sizeof(mach_hdr_t)) return;
+	mach_port_t self = mach_task_self();
+	mach_u32 bits = msg->bits;
+	destroy_port_right(self, msg->remote, bits & MACH_BITS_REMOTE_MASK);
+	/* msg->local is the receiver's own receive port, not a transferred right. */
+	destroy_port_right(self, msg->voucher, (bits & MACH_BITS_VOUCHER_MASK) >> 16);
+	if (!(bits & MACH_BITS_COMPLEX) || msg->size < sizeof(mach_hdr_t) + 4) return;
+	const unsigned char *base = (const unsigned char *)msg;
+	mach_u32 count = rd_u32(base + sizeof(mach_hdr_t));
+	mach_u32 off = sizeof(mach_hdr_t) + 4;
+	for (mach_u32 i = 0; i < count; i++) {
+		if (off > msg->size || msg->size - off < 12u) break;
+		unsigned char type = base[off + 11];
+		if (type == MACH_DESC_PORT) {
+			destroy_port_right(self, rd_u32(base + off), base[off + 10]);
+			off += 12u;
+		} else if (type == MACH_DESC_OOL || type == MACH_DESC_OOL_VOLATILE) {
+			if (msg->size - off < 16u) break;
+			mach_u64 addr = rd_u64(base + off);
+			mach_u32 sz = rd_u32(base + off + 12);
+			if (addr && sz) vm_deallocate(self, addr, sz);
+			off += 16u;
+		} else if (type == MACH_DESC_OOL_PORTS) {
+			if (msg->size - off < 16u) break;
+			mach_u64 addr = rd_u64(base + off);
+			mach_u32 disp = base[off + 10];
+			mach_u32 pcnt = rd_u32(base + off + 12);
+			if (addr && pcnt) {
+				const unsigned char *pbytes = (const unsigned char *)(unsigned long)addr;
+				for (mach_u32 j = 0; j < pcnt; j++)
+					destroy_port_right(self, rd_u32(pbytes + (mach_u64)j * 4u), disp);
+				vm_deallocate(self, addr, (mach_u64)pcnt * sizeof(mach_port_t));
+			}
+			off += 16u;
+		} else if (type == MACH_DESC_GUARDED_PORT) {
+			if (msg->size - off < 16u) break;
+			mach_u64 guard = rd_u64(base + off);
+			mach_u32 flags = (mach_u32)base[off + 8] | ((mach_u32)base[off + 9] << 8);
+			mach_u32 disp = base[off + 10];
+			mach_port_t name = rd_u32(base + off + 12);
+			if (name && name != MACH_PORT_DEAD_VAL) {
+				if (disp == MACH_TYPE_PORT_RECEIVE && !(flags & MACH_GUARD_UNGUARDED_ON_SEND))
+					mach_port_destruct(self, name, 0, guard);
+				else
+					destroy_port_right(self, name, disp);
+			}
+			off += 16u;
+		} else {
+			break;
+		}
+	}
+}
+
+kern_return_t host_get_special_port(mach_port_t host, int node, int which, mach_port_t *port)
+{
+	if (!port) return KR_INVALID_ARGUMENT;
+	*port = 0;
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->host_get_special_port_fn(host, node, which, port);
+	mig_msg_t m = { { 0 } };
+	ndr(&m); m.body[2] = (mach_u32)node; m.body[3] = (mach_u32)which;
+	int kr = mig_call(host, MIG_HOST_GET_SPECIAL, &m, sizeof(mach_hdr_t) + 16, 0);
+	if (kr) return kr;
+	if (m.h.bits & MACH_BITS_COMPLEX) {
+		if (m.h.size < sizeof(mach_hdr_t) + 16) return KR_INVALID_ARGUMENT;
+		*port = m.body[1];
+		return 0;
+	}
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	return (kern_return_t)m.body[2];
+}
+
+kern_return_t host_request_notification(mach_port_t host, int notify_type, mach_port_t notify_port)
+{
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->host_request_notification_fn(host, notify_type, notify_port);
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1;
+	m.body[1] = notify_port;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_MAKE_ONCE << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)notify_type;
+	int kr = mig_call(host, MIG_HOST_REQ_NOTIFY, &m, sizeof(mach_hdr_t) + 28, 1);
+	if (kr) return kr;
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	return (kern_return_t)m.body[2];
+}
+
+kern_return_t mach_port_request_notification(mach_port_t task, mach_port_t name, int msgid,
+	mach_u32 sync, mach_port_t notify, mach_u32 notify_poly, mach_port_t *previous)
+{
+	if (!previous) return KR_INVALID_ARGUMENT;
+	*previous = 0;
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->mach_port_request_notification_fn(task, name, msgid, sync, notify, notify_poly, previous);
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1;
+	m.body[1] = notify;
+	m.body[2] = 0;
+	m.body[3] = (notify_poly & 0xffu) << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = name;
+	m.body[7] = (mach_u32)msgid;
+	m.body[8] = sync;
+	int kr = mig_call(task, MIG_PORT_REQ_NOTIFY, &m, sizeof(mach_hdr_t) + 36, 1);
+	if (kr) return kr;
+	if (m.h.bits & MACH_BITS_COMPLEX) {
+		if (m.h.size < sizeof(mach_hdr_t) + 16) return KR_INVALID_ARGUMENT;
+		*previous = m.body[1];
+		return 0;
+	}
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	return (kern_return_t)m.body[2];
+}
+
+kern_return_t mach_make_memory_entry_64(mach_port_t target_task, mach_u64 *size, mach_u64 offset,
+	int permission, mach_port_t *object_handle, mach_port_t parent_entry)
+{
+	if (!size || !object_handle) return KR_INVALID_ARGUMENT;
+	*object_handle = 0;
+	if (g_use_fallback && g_host_ops) {
+		uint64_t sz = *size;
+		int kr = g_host_ops->mach_make_memory_entry_64_fn(target_task, &sz, offset, permission, object_handle, parent_entry);
+		*size = (mach_u64)sz;
+		return kr;
+	}
+	mig_msg_t m = { { 0 } };
+	m.body[0] = 1;
+	m.body[1] = parent_entry;
+	m.body[2] = 0;
+	m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16;
+	m.body[4] = 0; m.body[5] = 1;
+	m.body[6] = (mach_u32)(*size & 0xffffffffu);
+	m.body[7] = (mach_u32)(*size >> 32);
+	m.body[8] = (mach_u32)(offset & 0xffffffffu);
+	m.body[9] = (mach_u32)(offset >> 32);
+	m.body[10] = (mach_u32)permission;
+	int kr = mig_call(target_task, MIG_MAKE_MEM_ENTRY_64, &m, sizeof(mach_hdr_t) + 44, 1);
+	if (kr) return kr;
+	if (m.h.bits & MACH_BITS_COMPLEX) {
+		if (m.h.size < sizeof(mach_hdr_t) + 32) return KR_INVALID_ARGUMENT;
+		*object_handle = m.body[1];
+		*size = (mach_u64)m.body[6] | ((mach_u64)m.body[7] << 32);
+		return 0;
+	}
+	if (m.h.size < sizeof(mach_hdr_t) + 12) return KR_INVALID_ARGUMENT;
+	return (kern_return_t)m.body[2];
+}
+
 kern_return_t task_get_special_port(mach_port_t task, int which, mach_port_t *port)
 {
 	if (g_use_fallback && g_host_ops)
@@ -146,6 +344,9 @@ kern_return_t task_set_special_port(mach_port_t task, int which, mach_port_t por
 kern_return_t semaphore_create(mach_port_t task, mach_port_t *semaphore, int policy, int value)
 {
 	if (!semaphore) return KR_INVALID_ARGUMENT;
+	*semaphore = 0;
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->semaphore_create_fn(task, semaphore, policy, value);
 	mig_msg_t m = { { 0 } };
 	ndr(&m); m.body[2] = (mach_u32)policy; m.body[3] = (mach_u32)value;
 	int kr = mig_call(task, MIG_SEM_CREATE, &m, sizeof(mach_hdr_t) + 16, 0);
@@ -156,6 +357,8 @@ kern_return_t semaphore_create(mach_port_t task, mach_port_t *semaphore, int pol
 
 kern_return_t semaphore_destroy(mach_port_t task, mach_port_t semaphore)
 {
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->semaphore_destroy_fn(task, semaphore);
 	mig_msg_t m = { { 0 } };
 	m.body[0] = 1; m.body[1] = semaphore; m.body[2] = 0; m.body[3] = (mach_u32)MACH_DISP_MOVE_SEND << 16;
 	int kr = mig_call(task, MIG_SEM_DESTROY, &m, sizeof(mach_hdr_t) + 16, 1);
@@ -248,7 +451,10 @@ static const struct darling_mach_host_ops *parse_host_ops(const char *s)
 	if (!v) return 0;
 	const struct darling_mach_host_ops *ops = (const struct darling_mach_host_ops *)(unsigned long)v;
 	if (ops->magic != DARLING_MACH_HOST_OPS_MAGIC || ops->version != DARLING_MACH_HOST_OPS_VER ||
-	    !ops->mach_msg_fn || !ops->task_get_special_port_fn || !ops->task_set_special_port_fn)
+	    !ops->mach_msg_fn || !ops->task_get_special_port_fn || !ops->task_set_special_port_fn ||
+	    !ops->semaphore_create_fn || !ops->semaphore_destroy_fn ||
+	    !ops->host_get_special_port_fn || !ops->host_request_notification_fn ||
+	    !ops->mach_port_request_notification_fn || !ops->mach_make_memory_entry_64_fn)
 		return 0;
 	return ops;
 }

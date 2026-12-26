@@ -10,6 +10,12 @@ extern int mach_msg(void *msg, int option, uint32_t send_size, uint32_t rcv_size
 extern int mach_msg_overwrite(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify, void *rcv_msg, uint32_t rcv_limit);
 extern int task_get_special_port(uint32_t task, int which, uint32_t *port);
 extern int task_set_special_port(uint32_t task, int which, uint32_t port);
+extern int semaphore_create(uint32_t task, uint32_t *semaphore, int policy, int value);
+extern int semaphore_destroy(uint32_t task, uint32_t semaphore);
+extern int host_get_special_port(uint32_t host, int node, int which, uint32_t *port);
+extern int host_request_notification(uint32_t host, int notify_type, uint32_t notify_port);
+extern int mach_port_request_notification(uint32_t task, uint32_t name, int msgid, uint32_t sync, uint32_t notify, uint32_t notify_poly, uint32_t *previous);
+extern int mach_make_memory_entry_64(uint32_t target_task, uint64_t *size, uint64_t offset, int permission, uint32_t *object_handle, uint32_t parent_entry);
 
 #define STACK_SIZE (1ul << 20)
 
@@ -144,6 +150,12 @@ long start(long argc, char **argv)
 	g_mach_ops.mach_msg_overwrite_fn = mach_msg_overwrite;
 	g_mach_ops.task_get_special_port_fn = task_get_special_port;
 	g_mach_ops.task_set_special_port_fn = task_set_special_port;
+	g_mach_ops.semaphore_create_fn = semaphore_create;
+	g_mach_ops.semaphore_destroy_fn = semaphore_destroy;
+	g_mach_ops.host_get_special_port_fn = host_get_special_port;
+	g_mach_ops.host_request_notification_fn = host_request_notification;
+	g_mach_ops.mach_port_request_notification_fn = mach_port_request_notification;
+	g_mach_ops.mach_make_memory_entry_64_fn = mach_make_memory_entry_64;
 	static char opsvar[40] = "darling_mach_ops=0x";
 	fmt_hex64((uint64_t)(uintptr_t)&g_mach_ops, opsvar + 19);
 	static char modevar[64];

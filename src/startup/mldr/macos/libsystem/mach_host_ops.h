@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Host mach_msg fallback ops table passed by launch.c via apple[] ("darling_mach_ops=0x...") for per-OS trap -47 changes. */
+/* Host mach_msg fallback ops table passed by launch.c via apple[] ("darling_mach_ops=0x...") for per-OS trap -47 changes.
+ * rt_mach.c only reads the first 24 bytes (magic, version, mach_msg_fn, mach_msg_overwrite_fn); launch.c and libSystem.B.dylib must be rebuilt together. */
 #ifndef MACMLDR_MACH_HOST_OPS_H
 #define MACMLDR_MACH_HOST_OPS_H
 
@@ -15,6 +16,12 @@ struct darling_mach_host_ops {
 	int (*mach_msg_overwrite_fn)(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify, void *rcv_msg, uint32_t rcv_limit);
 	int (*task_get_special_port_fn)(uint32_t task, int which, uint32_t *port);
 	int (*task_set_special_port_fn)(uint32_t task, int which, uint32_t port);
+	int (*semaphore_create_fn)(uint32_t task, uint32_t *semaphore, int policy, int value);
+	int (*semaphore_destroy_fn)(uint32_t task, uint32_t semaphore);
+	int (*host_get_special_port_fn)(uint32_t host, int node, int which, uint32_t *port);
+	int (*host_request_notification_fn)(uint32_t host, int notify_type, uint32_t notify_port);
+	int (*mach_port_request_notification_fn)(uint32_t task, uint32_t name, int msgid, uint32_t sync, uint32_t notify, uint32_t notify_poly, uint32_t *previous);
+	int (*mach_make_memory_entry_64_fn)(uint32_t target_task, uint64_t *size, uint64_t offset, int permission, uint32_t *object_handle, uint32_t parent_entry);
 };
 
 #endif
