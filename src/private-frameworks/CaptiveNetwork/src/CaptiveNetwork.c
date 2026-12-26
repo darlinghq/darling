@@ -24,7 +24,7 @@
 #define CN_STUB_CONST(name) \
 	CN_EXPORT const void *const name = NULL
 
-/* Group A: symbols statically bound by NetworkExtension (3 functions). */
+/* Group A: network creation, SSID and BSSID (3 functions). */
 CN_STUB_PTR(CNNetworkCreateWithSSIDAndBSSID)
 CN_STUB_PTR(CNNetworkGetBSSID)
 CN_STUB_PTR(CNNetworkGetSSIDString)

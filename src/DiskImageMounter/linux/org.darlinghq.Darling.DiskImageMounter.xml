@@ -6,4 +6,30 @@
     <comment>Apple disk image</comment>
     <glob pattern="*.dmg"/>
   </mime-type>
+  <!-- Images of classic Macintosh volumes, known by their signatures. They have no *.img, *.dsk or *.image
+       pattern: other systems' images use these names too, and a file without a Macintosh signature must not
+       become one of these types. So a desktop that types a *.img by its name alone keeps its own type for it. -->
+  <mime-type type="application/x-macintosh-disk-image">
+    <comment>Macintosh disk image</comment>
+    <sub-class-of type="application/vnd.efi.img"/>
+    <magic priority="60">
+      <!-- the signature of an HFS or an MFS volume, in the third sector -->
+      <match type="big16" value="0x4244" offset="1024"/>
+      <match type="big16" value="0xd2d7" offset="1024"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-diskcopy42-image">
+    <comment>Disk Copy 4.2 image</comment>
+    <sub-class-of type="application/vnd.efi.img"/>
+    <glob pattern="*.dc42"/>
+    <glob pattern="*.diskcopy42"/>
+    <magic priority="55">
+      <!-- the word 0x0100 at byte 82 of the header, a disk format of 0 to 3, a data size below 16 MiB -->
+      <match type="big16" value="0x0100" offset="82">
+        <match type="byte" value="0" mask="0xfc" offset="80">
+          <match type="byte" value="0" offset="64"/>
+        </match>
+      </match>
+    </magic>
+  </mime-type>
 </mime-info>

@@ -9,7 +9,7 @@
 
 #define MECAB_EXPORT __attribute__((visibility("default")))
 
-/* CoreNLP statically bound exports (7) */
+/* Basic tagger entry points (7) */
 
 MECAB_EXPORT void mecab_destroy(void *mecab)
 { (void)mecab; }

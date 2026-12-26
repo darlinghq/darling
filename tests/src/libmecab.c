@@ -25,7 +25,7 @@ typedef double (*dbl_cptr_fn)(const void *);
 typedef void (*void_ptr_fn)(void *);
 
 static const char *const kSymbols[] = {
-	/* CoreNLP statically bound (7) */
+	/* Basic tagger entry points (7) */
 	"mecab_destroy",
 	"mecab_get_feature",
 	"mecab_get_lastname_length",

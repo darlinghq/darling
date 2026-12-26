@@ -429,7 +429,7 @@
   "pfw-UIFoundation": {"dirs": ["src/private-frameworks/UIFoundation"], "deps": ["pfw-InternationalSupport"]},
   "pfw-URLFormatting": {"dirs": ["src/private-frameworks/URLFormatting"], "deps": []},
   "pfw-UserActivity": {"dirs": ["src/private-frameworks/UserActivity"], "deps": []},
-  "pfw-UserNotificationsSettings": {"dirs": ["src/private-frameworks/UserNotificationsSettings"], "deps": ["fw-CoreServices", "fw-UserNotifications"]},
+  "pfw-UserNotificationsSettings": {"dirs": ["src/private-frameworks/UserNotificationsSettings"], "deps": []},
   "pfw-ViewBridge": {"dirs": ["src/private-frameworks/ViewBridge"], "deps": []},
   "pfw-VisionKitCore": {"dirs": ["src/private-frameworks/VisionKitCore"], "deps": ["gui-cluster"]},
   "pfw-WritingTools": {"dirs": ["src/private-frameworks/WritingTools"], "deps": []},

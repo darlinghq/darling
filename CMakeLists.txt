@@ -289,6 +289,10 @@ option(DARLING_REEXPORT_SWIFT_OVERLAYS "Re-export the CoreGraphics, AppKit and N
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()
 
+add_test(NAME finder_info_resource_decoder
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/finder-info-resource-decoder-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Compile sudo regression tests for the host, including during cross builds.
 add_test(NAME sudo_parser
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"

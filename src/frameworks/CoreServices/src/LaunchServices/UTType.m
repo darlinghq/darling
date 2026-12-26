@@ -417,8 +417,12 @@ static NSArray<NSString*>* tagValuesLocked(FMDatabase* db, NSString* uti, NSStri
 static NSArray<NSString*>* identifiersForTagLocked(FMDatabase* db, NSString* tagClass, NSString* tag, NSString* conformingTo)
 {
 	NSMutableArray* result = [NSMutableArray array];
-	FMResultSet* rs = [db executeQuery: @"select uti.type_identifier from uti inner join uti_tag UT on UT.uti=uti.id "
-		@"where UT.tag = ? and UT.value = ? order by uti.id", tagClass, tag];
+	// Extensions and MIME types match in any case (the column's collation); HFS type codes do not: on macOS 10.14.4
+	// 'dImg' is Disk Copy 4.2's and 'dimg' the NDIF image's (tests/src/uti_conformance.c).
+	NSString* match = [tagClass isEqualToString: (NSString*) kUTTagClassOSType]
+		? @"UT.value = ? COLLATE BINARY" : @"UT.value = ?";
+	FMResultSet* rs = [db executeQuery: [NSString stringWithFormat: @"select uti.type_identifier from uti "
+		@"inner join uti_tag UT on UT.uti=uti.id where UT.tag = ? and %@ order by uti.id", match], tagClass, tag];
 
 	while ([rs next])
 	{

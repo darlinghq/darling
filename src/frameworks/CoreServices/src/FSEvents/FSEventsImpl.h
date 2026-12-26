@@ -26,6 +26,7 @@
 #include <FSEvents/FSEvents.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
+#include <time.h>
 
 // Returns the next event ID of the counter shared by all streams.
 extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden")));
@@ -62,6 +63,12 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 	CFAbsoluteTime _lastDelivery;
 	bool _invalidated;
 	int _runLoopSignalled;
+	// The directories that are watched but whose subdirectories are not yet. While the stream runs, only
+	// used on the FSEvents queue.
+	NSMutableArray* _walkPending;
+	NSUInteger _walkBudget;
+	bool _walking;
+	struct timespec _createdAt;
 
 	NSMutableArray* _pathArray;
 	FSEventStreamEventFlags* _flagArray;
@@ -93,6 +100,7 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 -(FSEventStreamEventId)flushPendingEvents;
 -(NSString*)copyStreamDescription;
 -(void)_readEvents;
+-(void)_walkSlice;
 -(void)_performFromRunLoop;
 
 @end
