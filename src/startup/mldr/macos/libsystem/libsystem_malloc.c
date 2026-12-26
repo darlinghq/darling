@@ -222,3 +222,119 @@ void *reallocf(void *p, size_t n)
 	}
 	return q;
 }
+
+// Zones: one heap, so every zone is a table of slots that forward to the functions above. Callers (CFAllocator) fill or read the struct,
+// so the layout is the platform's; slots after pressure_relief stay NULL.
+typedef struct zone zone_t;
+struct zone {
+	void *reserved1, *reserved2;
+	size_t (*size)(zone_t *, const void *);
+	void *(*malloc)(zone_t *, size_t);
+	void *(*calloc)(zone_t *, size_t, size_t);
+	void *(*valloc)(zone_t *, size_t);
+	void (*free)(zone_t *, void *);
+	void *(*realloc)(zone_t *, void *, size_t);
+	void (*destroy)(zone_t *);
+	const char *zone_name;
+	unsigned (*batch_malloc)(zone_t *, size_t, void **, unsigned);
+	void (*batch_free)(zone_t *, void **, unsigned);
+	void *introspect;
+	unsigned version;
+	void *(*memalign)(zone_t *, size_t, size_t);
+	void (*free_definite_size)(zone_t *, void *, size_t);
+	void *(*tail[9])(void); // pressure_relief .. malloc_type_malloc_with_options
+};
+_Static_assert(__builtin_offsetof(zone_t, version) == 0x68 && __builtin_offsetof(zone_t, memalign) == 0x70 && sizeof(zone_t) == 0xc8, "zone layout");
+
+extern int access(const char *, int);
+
+// 0 unless p is a block start we returned. The 16 header bytes before p may be unmapped or PROT_NONE (page zero), where mincore says
+// "mapped": access() reads the header as a path, stops at the size word's zero high byte, and says EFAULT instead of faulting.
+static int owned(const void *p)
+{
+	unsigned long a = (unsigned long)p;
+	if (a < sizeof(struct blk) || (a & 15)) return 0;
+	int saved_errno = *__error();
+	int bad = access((const char *)p - sizeof(struct blk), 0) != 0 && *__error() == 14;
+	*__error() = saved_errno;
+	if (bad) return 0;
+	size_t st = ((const struct blk *)p - 1)->state;
+	return st == ST_USED || st == ST_BIG || st == ST_ALIGNED;
+}
+
+static size_t zone_size(zone_t *z, const void *p) { (void)z; return owned(p) ? malloc_size(p) : 0; }
+static void *zone_malloc(zone_t *z, size_t n) { (void)z; return malloc(n); }
+static void *zone_calloc(zone_t *z, size_t n, size_t m) { (void)z; return calloc(n, m); }
+static void *zone_valloc(zone_t *z, size_t n) { (void)z; return valloc(n); }
+static void zone_free(zone_t *z, void *p) { (void)z; free(p); }
+static void *zone_realloc(zone_t *z, void *p, size_t n) { (void)z; return realloc(p, n); }
+static void zone_destroy(zone_t *z) { (void)z; } // zones live for the process
+static void zone_free_sized(zone_t *z, void *p, size_t n) { (void)z; (void)n; free(p); }
+
+// an invalid alignment returns NULL and leaves errno alone, as the platform's
+static void *zone_memalign(zone_t *z, size_t a, size_t n)
+{
+	(void)z;
+	void *p = 0;
+	return posix_memalign(&p, a, n) ? 0 : p;
+}
+
+static unsigned zone_batch_malloc(zone_t *z, size_t n, void **out, unsigned want)
+{
+	(void)z;
+	unsigned got = 0;
+	while (got < want && (out[got] = malloc(n))) got++;
+	return got;
+}
+
+// filled on first use: static function pointers would need rebase opcodes
+static zone_t default_zone;
+static zone_t *dzone(void)
+{
+	if (__atomic_load_n(&default_zone.version, __ATOMIC_ACQUIRE)) return &default_zone;
+	libsystem_lock(&heap_lock);
+	if (!default_zone.version) {
+		default_zone.size = zone_size;
+		default_zone.malloc = zone_malloc;
+		default_zone.calloc = zone_calloc;
+		default_zone.valloc = zone_valloc;
+		default_zone.free = zone_free;
+		default_zone.realloc = zone_realloc;
+		default_zone.destroy = zone_destroy;
+		default_zone.zone_name = "DefaultMallocZone";
+		default_zone.batch_malloc = zone_batch_malloc;
+		default_zone.memalign = zone_memalign;
+		default_zone.free_definite_size = zone_free_sized;
+		__atomic_store_n(&default_zone.version, 10, __ATOMIC_RELEASE);
+	}
+	libsystem_unlock(&heap_lock);
+	return &default_zone;
+}
+
+void *malloc_default_zone(void) { return dzone(); }
+
+void *malloc_zone_malloc(zone_t *z, size_t n) { return z->malloc(z, n); }
+void *malloc_zone_calloc(zone_t *z, size_t n, size_t m) { return z->calloc(z, n, m); }
+void *malloc_zone_realloc(zone_t *z, void *p, size_t n) { return z->realloc(z, p, n); }
+void malloc_zone_free(zone_t *z, void *p) { z->free(z, p); }
+// the slot exists from version 5 on and may be NULL
+void *malloc_zone_memalign(zone_t *z, size_t a, size_t n) { return z->version >= 5 && z->memalign ? z->memalign(z, a, n) : 0; }
+
+unsigned malloc_zone_batch_malloc(zone_t *z, size_t n, void **out, unsigned want)
+{
+	return z->batch_malloc ? z->batch_malloc(z, n, out, want) : 0;
+}
+
+void *malloc_zone_from_ptr(const void *p) { return owned(p) ? dzone() : 0; }
+
+// the size class to 128 KiB (what malloc gives); above, n rounded to 16 KiB pages, as the platform does (our block holds 16 bytes less: its header)
+size_t malloc_good_size(size_t n)
+{
+	if (n <= SMALL_MAX) {
+		size_t sz;
+		if (n == 0) n = 1;
+		class_of(n, &sz);
+		return sz;
+	}
+	return n > (size_t)-1 - 0x3fff ? n : (n + 0x3fff) & ~(size_t)0x3fff;
+}

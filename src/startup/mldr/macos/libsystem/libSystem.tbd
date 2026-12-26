@@ -47,5 +47,8 @@ exports:
                        _pthread_attr_getschedpolicy, _pthread_attr_getschedparam, _pthread_attr_setschedparam,
                        _pthread_setschedparam, _pthread_get_stackaddr_np, _pthread_qos_max_parallelism,
                        __pthread_workloop_destroy, _guarded_open_np, _guarded_kqueue_np, _guarded_close_np, _kevent_qos,
-                       _aligned_alloc, _rand_r, _reallocf, _valloc ]
+                       _aligned_alloc, _rand_r, _reallocf, _valloc,
+                       _malloc_default_zone, _malloc_zone_malloc, _malloc_zone_calloc,
+                       _malloc_zone_realloc, _malloc_zone_free, _malloc_zone_memalign, _malloc_zone_from_ptr, _malloc_zone_batch_malloc,
+                       _malloc_good_size ]
 ...

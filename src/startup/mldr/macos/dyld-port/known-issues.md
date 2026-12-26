@@ -75,13 +75,20 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
 - **malloc (one lock for the whole heap since stage 6) never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
   classes up to 128 KiB), blocks over 128 KiB are mapped and unmapped directly. Fragmentation across classes is possible. `free` of a block that is already free or of a
-  pointer malloc did not return aborts with a message; there is no `memalign` or `malloc_zone_*`.
+  pointer malloc did not return aborts with a message; there is no libc `memalign`.
+  `malloc_zone_*` is a thin layer over this one heap: `malloc_default_zone`, `malloc_zone_{malloc,calloc,realloc,free,memalign,from_ptr,batch_malloc}` and `malloc_good_size`.
+  The entry points call through the zone's own slots, so a caller-built zone (CFAllocator) works; `malloc_zone_memalign` is NULL for a zone older than version 5 or with
+  no `memalign` slot, and `batch_malloc` is 0 for a NULL slot. `malloc_zone_from_ptr` is NULL for anything that is not the start of a live block (stack, static, text, interior,
+  freed), as the platform's; `malloc_size` of such a pointer is not checked (the platform returns 0). `malloc_good_size` is the exact block size up to 128 KiB and, above it, the
+  platform's 16 KiB rounding, while our block holds 16 bytes less than that (its header), so `malloc_size(malloc(n))` can be below `malloc_good_size(n)` there.
+  Deliberately not exported (no caller in the tree: libdispatch's zone allocator is compiled out): `malloc_create_zone`, `malloc_set_zone_name`, `malloc_zone_valloc`,
+  `malloc_destroy_zone`, `malloc_zone_batch_free`, `malloc_get_zone_name`, zone register/statistics/introspection, and `random`/`srandom`/`initstate`/`setstate`.
   `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
-- **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `rand`/`srand`, `qsort_r` (the platform's argument order differs from musl's),
+- **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `srand`, `qsort_r` (the platform's argument order differs from musl's),
   `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, the `mem*`
-  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
+  functions of `<malloc/malloc.h>` other than `malloc_size`, `malloc_good_size` and the zone calls above, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
 - **`getline` after EOF** leaves the buffer as it was, where the platform's NUL-terminates it (unspecified by POSIX; the D0 test does not print it).
 - **The stack guard** comes from `getentropy` at initialisation, so code that runs before the libSystem initialiser (none today) sees a zero guard.
 - **Build needs the network once** (`libc/fetch.sh` clones musl at the pin into `build-macos/musl`, or `MUSL=` names a tree) and `patch`.
