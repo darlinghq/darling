@@ -39,6 +39,9 @@ add_framework(OpenGL
         CoreGraphics
         IOSurface
         IOKit
+
+    RESOURCES
+        Info.plist Info.plist
 )
 
 # OpenGL.c loads the native EGL at run time instead of linking it.
