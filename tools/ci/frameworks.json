@@ -256,6 +256,7 @@
   "pfw-ChronoKit": {"dirs": ["src/private-frameworks/ChronoKit"], "deps": []},
   "pfw-ChunkingLibrary": {"dirs": ["src/private-frameworks/ChunkingLibrary"], "deps": []},
   "pfw-ClassroomKit": {"dirs": ["src/private-frameworks/ClassroomKit"], "deps": []},
+  "pfw-CloudKitCode": {"dirs": ["src/private-frameworks/CloudKitCode"], "deps": ["fw-CloudKit"]},
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
   "pfw-CommunicationTrust": {"dirs": ["src/private-frameworks/CommunicationTrust"], "deps": []},
   "pfw-ConfigurationProfiles": {"dirs": ["src/private-frameworks/ConfigurationProfiles"], "deps": []},

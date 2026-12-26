@@ -925,8 +925,13 @@ static void closeFdHandler(void* context)
 				if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
 					continue;
 
-				NSString* path = [self _pathInDirectory: dir name: ent->d_name];
 				int type = ent->d_type;
+
+				// Most entries are files, which need no path unless they are reported.
+				if (!reportContents && type != DT_DIR && type != DT_UNKNOWN)
+					continue;
+
+				NSString* path = [self _pathInDirectory: dir name: ent->d_name];
 
 				if (type == DT_UNKNOWN && lstat([path UTF8String], &st) == 0)
 					type = S_ISDIR(st.st_mode) ? DT_DIR : (S_ISLNK(st.st_mode) ? DT_LNK : DT_REG);

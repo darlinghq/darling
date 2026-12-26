@@ -20,6 +20,8 @@
 
 @implementation UIView (UICoordinateSpace)
 
+- (id<UICoordinateSpace>)coordinateSpace { return self; }
+
 /* Spaces that are not views (a screen's) convert through the window that shows
  * the view: a window's scene fills its screen from the origin. */
 static UIView *viewOfSpace(id<UICoordinateSpace> space)
