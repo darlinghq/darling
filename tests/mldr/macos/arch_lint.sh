@@ -6,6 +6,8 @@
 # fix a hit by taking its value from a host/ha_*.h seam (or host_arch.sh in scripts), then run --update, which keeps only the
 # entries that still hit (it can never add one). --accept is the deliberate, reviewed way to add: it prints every entry it adds.
 # A guest build line (-arch arm64, -target arm64*) may carry "arch-lint: guest" in a comment; the marker on any other line fails.
+# A line whose only hit is a 16 KiB-looking constant that is not a size (a protocol tag) may carry "arch-lint: not-page"; it fails
+# on a line with size or page words, so put the reason on the line above, not after the marker.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ARCH_LINT_ROOT:-$(cd "$HERE/../../.." && pwd)}"
