@@ -34,7 +34,13 @@ static const char *const kTail = "/CoreDuet.framework/Versions/A/CoreDuet";
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_ErrorDomain", "_OBJC_CLASS_$_CDMonitorManager", "_OBJC_CLASS_$_CloudFamilyAnalysisPETCloudFamilyAnalysisEvent",
+	"_CDPerfMetricEndTiming", "_CDPerfMetricEndTimingAndIncrementErrorCount", "_CDPerfMetricEndTimingAndSetResultCount",
+	"_CDPerfMetricEndTimingAndSetResultCountMaybeIncrementErrorCount", "_CDPerfMetricStartTiming", "_CDSizeMetricAddSize",
+	"_CloudFamilyAnalysisPETCloudFamilyAnalysisEventReadFrom", "_CloudFamilyAnalysisPETContactEventReadFrom",
+	"_CloudFamilyAnalysisPETContactEventsReadFrom", "_DaysPerBatch", "_ErrorDomain", "_FTCPPETInteractionLogEventReadFrom", "_FTCPPETInteractionReadFrom",
+	"_FTCPPETParticipantReadFrom", "_InteractionAnalysisPETInteractionEventReadFrom", "_InteractionAnalysisPETInteractionEventsReadFrom",
+	"_MailIntelligencePETContactEventReadFrom", "_MailIntelligencePETContactEventsReadFrom", "_MailIntelligencePETMailIntelligenceAnalysisEventReadFrom",
+	"_MaxBatches", "_OBJC_CLASS_$_CDMonitorManager", "_OBJC_CLASS_$_CloudFamilyAnalysisPETCloudFamilyAnalysisEvent",
 	"_OBJC_CLASS_$_CloudFamilyAnalysisPETContactEvent", "_OBJC_CLASS_$_CloudFamilyAnalysisPETContactEvents", "_OBJC_CLASS_$_FTCPPETInteraction",
 	"_OBJC_CLASS_$_FTCPPETInteractionLogEvent", "_OBJC_CLASS_$_FTCPPETParticipant", "_OBJC_CLASS_$_InteractionAnalysisPETInteractionEvent",
 	"_OBJC_CLASS_$_InteractionAnalysisPETInteractionEvents", "_OBJC_CLASS_$_MailIntelligencePETContactEvent",
@@ -285,30 +291,44 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__DKTombstoneMetadataKey", "_OBJC_METACLASS_$__DKTombstoneNotifier", "_OBJC_METACLASS_$__DKTombstonePolicy",
 	"_OBJC_METACLASS_$__DKTombstoneRequirement", "_OBJC_METACLASS_$__DKTopicIdentifier", "_OBJC_METACLASS_$__DKTristateCategory",
 	"_OBJC_METACLASS_$__DKUIOrientationCategory", "_OBJC_METACLASS_$__DKUUIDIdentifier", "_OBJC_METACLASS_$__DKXPCKnowledgeStore",
-	"_PSStoreChangedNotification", "__CDAppActivitiesKey", "__CDAppIntentNotification", "__CDAppIntentsBundleIDKey",
-	"__CDAppIntentsDeletedGroupIdentifiersKey", "__CDAppIntentsDeletedIdentifiersKey", "__CDAppIntentsKey", "__CDAppRelevantShortcutsBundleIDKey",
-	"__CDAppRelevantShortcutsKey", "__CDInteractionMachServiceName", "__CDInteractionStoreDeleteAllInteractionsNotification",
-	"__CDInteractionStoreDeletedInteractionsNotification", "__CDInteractionStoreRecordedInteractionsNotification",
-	"__CDInteractionStoreRecordedShareSheetInteractionDistributedNotification", "__CDInteractionUserMachServiceName", "__CDInteractionsKey",
-	"__CDSocialInteractionAdvisorMacMailBundleId", "__CDSocialInteractionAdvisorMobileMailBundleId", "__CDSpotlightDeletionTypeDomainIdentifiers",
-	"__CDSpotlightDeletionTypeIdentifiers", "__CKEventRecordCreationDateKey", "__CKEventRecordEncryptedEventKey", "__CKEventRecordStreamNameKey",
-	"__CKEventRecordType", "__DKBiomeEventQueryKey", "__DKChangeSetTypeAddition", "__DKChangeSetTypeDeletion", "__DKCloudDeviceCountChangedNotification",
-	"__DKCloudSyncAvailablityChangedNotification", "__DKCloudTransportAvailablityChangedNotification", "__DKDataProtectionClassA",
-	"__DKDataProtectionClassC", "__DKDataProtectionClassD", "__DKErrorDomain", "__DKEventPropertyNameObjectStringValue",
-	"__DKFetchDatabaseChangesServerChangeTokenKey", "__DKHomeKitSourceEventTrigger", "__DKHomeKitSourceFirstParty", "__DKHomeKitSourceIntentSuggestion",
-	"__DKHomeKitSourceInternalRequested", "__DKHomeKitSourceRemoteRequested", "__DKHomeKitSourceSiri", "__DKHomeKitSourceThirdParty",
-	"__DKHomeKitSourceTimerTrigger", "__DKHomeKitSourceUnknown", "__DKHomeKitSourceUser", "__DKKnowledgeStorageDidAgeOutEventsNotification",
-	"__DKKnowledgeStorageDidDeleteEventsNotification", "__DKKnowledgeStorageDidInsertEventsNotification",
-	"__DKKnowledgeStorageDidInsertLocalEventsNotification", "__DKKnowledgeStorageDidTombstoneEventsNotification", "__DKMachServiceName",
-	"__DKRapportTransportAvailablityChangedNotification", "__DKSync2CoordinatorDidIdleNotification", "__DKSync2PolicyDidChangeNotification",
-	"__DKSync3PolicyDidChangeNotification", "__DKSyncCoordinatorDidAddRemoteEventsNotification",
+	"_PSStoreChangedNotification", "_PersonLinkingLinkedPairEventReadFrom", "_PersonLinkingPersonPairReadFrom", "_PersonLinkingPersonReadFrom",
+	"_VisionSignalGradingEntryReadFrom", "_VisionSignalGradingVisionGradeEventReadFrom", "_VisionSignalGradingVisionGradeReadFrom", "__CDAppActivitiesKey",
+	"__CDAppIntentNotification", "__CDAppIntentsBundleIDKey", "__CDAppIntentsDeletedGroupIdentifiersKey", "__CDAppIntentsDeletedIdentifiersKey",
+	"__CDAppIntentsKey", "__CDAppRelevantShortcutsBundleIDKey", "__CDAppRelevantShortcutsKey", "__CDCurrentOrXPCProcessName", "__CDCurrentProcessName",
+	"__CDDomainAvailabilityDescription", "__CDFormattedDate", "__CDInteractionMachServiceName", "__CDInteractionNSXPCInterface",
+	"__CDInteractionStoreDeleteAllInteractionsNotification", "__CDInteractionStoreDeletedInteractionsNotification",
+	"__CDInteractionStoreInteractionDeletedXPCEventStreamName", "__CDInteractionStoreInteractionRecordedXPCEventStreamName",
+	"__CDInteractionStoreRecordedInteractionsNotification", "__CDInteractionStoreRecordedShareSheetInteractionDistributedNotification",
+	"__CDInteractionUserConnectionOptions", "__CDInteractionUserMachServiceName", "__CDInteractionsKey", "__CDLoggingUUIDAsInteger",
+	"__CDNormalizedStringFromQueryString", "__CDPerfMetricInitialize", "__CDPeriodicSchedulerDefaultQueueName", "__CDPrettyPrintCollection",
+	"__CDProcessNameForXPCConnection", "__CDReceiverXPCEventStreamName", "__CDSizeMetricInitialize", "__CDSocialInteractionAdvisorMacMailBundleId",
+	"__CDSocialInteractionAdvisorMobileMailBundleId", "__CDSpotlightDeletionTypeDomainIdentifiers", "__CDSpotlightDeletionTypeIdentifiers",
+	"__CDStartDateCompare", "__CDTargetBundleIdForBundleId", "__CKEventRecordCreationDateKey", "__CKEventRecordEncryptedEventKey",
+	"__CKEventRecordStreamNameKey", "__CKEventRecordType", "__DKAlarmStateCategoryValue", "__DKAudioRouteCategoryValue", "__DKBiomeEventQueryKey",
+	"__DKChangeSetTypeAddition", "__DKChangeSetTypeDeletion", "__DKCloudDeviceCountChangedNotification", "__DKCloudSyncAvailablityChangedNotification",
+	"__DKCloudTransportAvailablityChangedNotification", "__DKDaemonInterface", "__DKDataProtectionClassA", "__DKDataProtectionClassC",
+	"__DKDataProtectionClassD", "__DKErrorDomain", "__DKEventPropertyNameObjectStringValue", "__DKEventQueryAllDevices", "__DKEventQueryOnlyLocalDevice",
+	"__DKEventQueryOnlyRemoteDevices", "__DKEventQueryPerformanceTesting", "__DKFetchDatabaseChangesServerChangeTokenKey", "__DKHomeKitSourceEventTrigger",
+	"__DKHomeKitSourceFirstParty", "__DKHomeKitSourceIntentSuggestion", "__DKHomeKitSourceInternalRequested", "__DKHomeKitSourceRemoteRequested",
+	"__DKHomeKitSourceSiri", "__DKHomeKitSourceThirdParty", "__DKHomeKitSourceTimerTrigger", "__DKHomeKitSourceUnknown", "__DKHomeKitSourceUser",
+	"__DKKnowledgeStorageDidAgeOutEventsNotification", "__DKKnowledgeStorageDidDeleteEventsNotification",
+	"__DKKnowledgeStorageDidInsertEventsNotification", "__DKKnowledgeStorageDidInsertLocalEventsNotification",
+	"__DKKnowledgeStorageDidTombstoneEventsNotification", "__DKKnowledgeStorageLoggingDistributedNotificationThrottleInSeconds", "__DKMachServiceName",
+	"__DKMotionCategoryValue", "__DKPRChangeSetReadFrom", "__DKPRCompressedChangeSetReadFrom", "__DKPREventDataReadFrom", "__DKPREventReadFrom",
+	"__DKPRMetadataEntryReadFrom", "__DKPRMetadataReadFrom", "__DKPRSourceReadFrom", "__DKPRStreamReadFrom", "__DKPRValueReadFrom",
+	"__DKPRValueTypeReadFrom", "__DKPrivacySensitiveMetadataKeys", "__DKQueryLoggingEnabled", "__DKRapportTransportAvailablityChangedNotification",
+	"__DKRoutineLocationCategoryValue", "__DKStringContainsPrivacySensitiveMetadataKey", "__DKSync2CoordinatorDidIdleNotification",
+	"__DKSync2PolicyDidChangeNotification", "__DKSync3PolicyDidChangeNotification", "__DKSyncCoordinatorDidAddRemoteEventsNotification",
 	"__DKSyncCoordinatorDidApplyRemoteAdditionChangeSetNotification", "__DKSyncCoordinatorDidApplyRemoteDeletionChangeSetNotification",
 	"__DKSyncCoordinatorDidCreateAdditionChangeSetNotification", "__DKSyncCoordinatorDidCreateDeletionChangeSetNotification",
 	"__DKSyncCoordinatorDidDeleteRemoteEventsNotification", "__DKSyncCoordinatorDidInsertLocalAdditionEventsNotification",
-	"__DKSyncCoordinatorDidInsertLocalDeletionEventsNotification", "__DKSyncEventStatsCollection", "__DKSyncOperationEventStatsCollectionName",
+	"__DKSyncCoordinatorDidInsertLocalDeletionEventsNotification", "__DKSyncCoordinatorLoggingDistributedNotificationThrottleInSeconds",
+	"__DKSyncEventStatsCollection", "__DKSyncLoggingWindowsDescription", "__DKSyncOperationEventStatsCollectionName",
 	"__DKSyncOperationStateDidChangeNotification", "__DKSyncPolicyDidChangeNotification", "__DKSyncUrgencyDidChangeNotification",
-	"__DKTombstoneEligibleForPredictionIdentifier", "__DKUserLocalMachServiceName", "__DKZoneIDsWithAdditionChangesKey",
-	"__DKZoneIDsWithDeletionChangesKey", "_kCDConsumerIdentifierShareSheet", "_kCDContextErrorDomain", "_kCDESPDataCollectionKey",
+	"__DKTombstoneEligibleForPredictionIdentifier", "__DKTristateCategoryValue", "__DKUIOrientationCategoryValue", "__DKUserLocalMachServiceName",
+	"__DKZoneIDsWithAdditionChangesKey", "__DKZoneIDsWithDeletionChangesKey", "__cdcontextstore_signpost_deprecated_api",
+	"__cdcontextstore_signpost_deregister_begin", "__cdcontextstore_signpost_deregister_end", "__cdcontextstore_signpost_evaluateCallback_begin",
+	"__cdcontextstore_signpost_evaluateCallback_end", "_kCDConsumerIdentifierShareSheet", "_kCDContextErrorDomain", "_kCDESPDataCollectionKey",
 	"_kCDESPEphemeralityInSecondsKey", "_kCDESPEventDescriptionKey", "_kCDESPEventFormattedNameKey", "_kCDESPEventNameKey", "_kCDESPEventTypeKey",
 	"_kCDESPIsHistorical", "_kCDESPIsInstant", "_kCDESPKnowledgeBaseEventNameKey", "_kCDESPKnowledgeBaseMetadataClassKey", "_kCDESPMonitorClassKey",
 	"_kCDESPPlatformsKey", "_kCDESPPollingPeriod", "_kCDESPRateLimitCountKey", "_kCDESPRateLimitPeriodInSecondsKey", "_kCDESPSetupOnDemandKey",
@@ -406,9 +426,28 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"kSocialInteractionAdvisorLambda", "SocialInteractionAdvisorLambda"}, {"kSocialInteractionAdvisorW0", "SocialInteractionAdvisorW0"},
 };
 
+static const char *const kFunctions[] = {
+	"CDPerfMetricEndTiming", "CDPerfMetricEndTimingAndIncrementErrorCount", "CDPerfMetricEndTimingAndSetResultCount",
+	"CDPerfMetricEndTimingAndSetResultCountMaybeIncrementErrorCount", "CDPerfMetricStartTiming", "CDSizeMetricAddSize",
+	"CloudFamilyAnalysisPETCloudFamilyAnalysisEventReadFrom", "CloudFamilyAnalysisPETContactEventReadFrom", "CloudFamilyAnalysisPETContactEventsReadFrom",
+	"FTCPPETInteractionLogEventReadFrom", "FTCPPETInteractionReadFrom", "FTCPPETParticipantReadFrom", "InteractionAnalysisPETInteractionEventReadFrom",
+	"InteractionAnalysisPETInteractionEventsReadFrom", "MailIntelligencePETContactEventReadFrom", "MailIntelligencePETContactEventsReadFrom",
+	"MailIntelligencePETMailIntelligenceAnalysisEventReadFrom", "PersonLinkingLinkedPairEventReadFrom", "PersonLinkingPersonPairReadFrom",
+	"PersonLinkingPersonReadFrom", "VisionSignalGradingEntryReadFrom", "VisionSignalGradingVisionGradeEventReadFrom",
+	"VisionSignalGradingVisionGradeReadFrom", "_CDCurrentOrXPCProcessName", "_CDCurrentProcessName", "_CDDomainAvailabilityDescription",
+	"_CDFormattedDate", "_CDInteractionNSXPCInterface", "_CDLoggingUUIDAsInteger", "_CDNormalizedStringFromQueryString", "_CDPerfMetricInitialize",
+	"_CDPrettyPrintCollection", "_CDProcessNameForXPCConnection", "_CDSizeMetricInitialize", "_CDStartDateCompare", "_CDTargetBundleIdForBundleId",
+	"_DKDaemonInterface", "_DKPRChangeSetReadFrom", "_DKPRCompressedChangeSetReadFrom", "_DKPREventDataReadFrom", "_DKPREventReadFrom",
+	"_DKPRMetadataEntryReadFrom", "_DKPRMetadataReadFrom", "_DKPRSourceReadFrom", "_DKPRStreamReadFrom", "_DKPRValueReadFrom", "_DKPRValueTypeReadFrom",
+	"_DKPrivacySensitiveMetadataKeys", "_DKStringContainsPrivacySensitiveMetadataKey", "_DKSyncLoggingWindowsDescription",
+	"_cdcontextstore_signpost_deprecated_api", "_cdcontextstore_signpost_deregister_begin", "_cdcontextstore_signpost_deregister_end",
+	"_cdcontextstore_signpost_evaluateCallback_begin", "_cdcontextstore_signpost_evaluateCallback_end",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 380,
 };
 
@@ -796,6 +835,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

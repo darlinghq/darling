@@ -140,6 +140,87 @@ COREDUET_EXPORT NSString * const kPSStoreChangedMechanismsKey = @"kPSStoreChange
 COREDUET_EXPORT NSString * const kSocialInteractionAdvisorLambda = @"SocialInteractionAdvisorLambda";
 COREDUET_EXPORT NSString * const kSocialInteractionAdvisorW0 = @"SocialInteractionAdvisorW0";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define COREDUET_STUB_FN(fn) COREDUET_EXPORT void *fn(void) { return NULL; }
+COREDUET_STUB_FN(CDPerfMetricEndTiming)
+COREDUET_STUB_FN(CDPerfMetricEndTimingAndIncrementErrorCount)
+COREDUET_STUB_FN(CDPerfMetricEndTimingAndSetResultCount)
+COREDUET_STUB_FN(CDPerfMetricEndTimingAndSetResultCountMaybeIncrementErrorCount)
+COREDUET_STUB_FN(CDPerfMetricStartTiming)
+COREDUET_STUB_FN(CDSizeMetricAddSize)
+COREDUET_STUB_FN(CloudFamilyAnalysisPETCloudFamilyAnalysisEventReadFrom)
+COREDUET_STUB_FN(CloudFamilyAnalysisPETContactEventReadFrom)
+COREDUET_STUB_FN(CloudFamilyAnalysisPETContactEventsReadFrom)
+COREDUET_STUB_FN(FTCPPETInteractionLogEventReadFrom)
+COREDUET_STUB_FN(FTCPPETInteractionReadFrom)
+COREDUET_STUB_FN(FTCPPETParticipantReadFrom)
+COREDUET_STUB_FN(InteractionAnalysisPETInteractionEventReadFrom)
+COREDUET_STUB_FN(InteractionAnalysisPETInteractionEventsReadFrom)
+COREDUET_STUB_FN(MailIntelligencePETContactEventReadFrom)
+COREDUET_STUB_FN(MailIntelligencePETContactEventsReadFrom)
+COREDUET_STUB_FN(MailIntelligencePETMailIntelligenceAnalysisEventReadFrom)
+COREDUET_STUB_FN(PersonLinkingLinkedPairEventReadFrom)
+COREDUET_STUB_FN(PersonLinkingPersonPairReadFrom)
+COREDUET_STUB_FN(PersonLinkingPersonReadFrom)
+COREDUET_STUB_FN(VisionSignalGradingEntryReadFrom)
+COREDUET_STUB_FN(VisionSignalGradingVisionGradeEventReadFrom)
+COREDUET_STUB_FN(VisionSignalGradingVisionGradeReadFrom)
+COREDUET_STUB_FN(_CDCurrentOrXPCProcessName)
+COREDUET_STUB_FN(_CDCurrentProcessName)
+COREDUET_STUB_FN(_CDDomainAvailabilityDescription)
+COREDUET_STUB_FN(_CDFormattedDate)
+COREDUET_STUB_FN(_CDInteractionNSXPCInterface)
+COREDUET_STUB_FN(_CDLoggingUUIDAsInteger)
+COREDUET_STUB_FN(_CDNormalizedStringFromQueryString)
+COREDUET_STUB_FN(_CDPerfMetricInitialize)
+COREDUET_STUB_FN(_CDPrettyPrintCollection)
+COREDUET_STUB_FN(_CDProcessNameForXPCConnection)
+COREDUET_STUB_FN(_CDSizeMetricInitialize)
+COREDUET_STUB_FN(_CDStartDateCompare)
+COREDUET_STUB_FN(_CDTargetBundleIdForBundleId)
+COREDUET_STUB_FN(_DKDaemonInterface)
+COREDUET_STUB_FN(_DKPRChangeSetReadFrom)
+COREDUET_STUB_FN(_DKPRCompressedChangeSetReadFrom)
+COREDUET_STUB_FN(_DKPREventDataReadFrom)
+COREDUET_STUB_FN(_DKPREventReadFrom)
+COREDUET_STUB_FN(_DKPRMetadataEntryReadFrom)
+COREDUET_STUB_FN(_DKPRMetadataReadFrom)
+COREDUET_STUB_FN(_DKPRSourceReadFrom)
+COREDUET_STUB_FN(_DKPRStreamReadFrom)
+COREDUET_STUB_FN(_DKPRValueReadFrom)
+COREDUET_STUB_FN(_DKPRValueTypeReadFrom)
+COREDUET_STUB_FN(_DKPrivacySensitiveMetadataKeys)
+COREDUET_STUB_FN(_DKStringContainsPrivacySensitiveMetadataKey)
+COREDUET_STUB_FN(_DKSyncLoggingWindowsDescription)
+COREDUET_STUB_FN(_cdcontextstore_signpost_deprecated_api)
+COREDUET_STUB_FN(_cdcontextstore_signpost_deregister_begin)
+COREDUET_STUB_FN(_cdcontextstore_signpost_deregister_end)
+COREDUET_STUB_FN(_cdcontextstore_signpost_evaluateCallback_begin)
+COREDUET_STUB_FN(_cdcontextstore_signpost_evaluateCallback_end)
+#undef COREDUET_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+COREDUET_EXPORT const void *DaysPerBatch = NULL;
+COREDUET_EXPORT const void *MaxBatches = NULL;
+COREDUET_EXPORT const void *_CDInteractionStoreInteractionDeletedXPCEventStreamName = NULL;
+COREDUET_EXPORT const void *_CDInteractionStoreInteractionRecordedXPCEventStreamName = NULL;
+COREDUET_EXPORT const void *_CDInteractionUserConnectionOptions = NULL;
+COREDUET_EXPORT const void *_CDPeriodicSchedulerDefaultQueueName = NULL;
+COREDUET_EXPORT const void *_CDReceiverXPCEventStreamName = NULL;
+COREDUET_EXPORT const void *_DKAlarmStateCategoryValue = NULL;
+COREDUET_EXPORT const void *_DKAudioRouteCategoryValue = NULL;
+COREDUET_EXPORT const void *_DKEventQueryAllDevices = NULL;
+COREDUET_EXPORT const void *_DKEventQueryOnlyLocalDevice = NULL;
+COREDUET_EXPORT const void *_DKEventQueryOnlyRemoteDevices = NULL;
+COREDUET_EXPORT const void *_DKEventQueryPerformanceTesting = NULL;
+COREDUET_EXPORT const void *_DKKnowledgeStorageLoggingDistributedNotificationThrottleInSeconds = NULL;
+COREDUET_EXPORT const void *_DKMotionCategoryValue = NULL;
+COREDUET_EXPORT const void *_DKQueryLoggingEnabled = NULL;
+COREDUET_EXPORT const void *_DKRoutineLocationCategoryValue = NULL;
+COREDUET_EXPORT const void *_DKSyncCoordinatorLoggingDistributedNotificationThrottleInSeconds = NULL;
+COREDUET_EXPORT const void *_DKTristateCategoryValue = NULL;
+COREDUET_EXPORT const void *_DKUIOrientationCategoryValue = NULL;
+
 static inline void CoreDuetForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

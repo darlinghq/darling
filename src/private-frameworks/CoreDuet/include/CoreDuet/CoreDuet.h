@@ -144,6 +144,85 @@ COREDUET_EXPORT extern NSString * const kPSStoreChangedMechanismsKey;
 COREDUET_EXPORT extern NSString * const kSocialInteractionAdvisorLambda;
 COREDUET_EXPORT extern NSString * const kSocialInteractionAdvisorW0;
 
+/* GUESS: signatures unknown. */
+COREDUET_EXPORT void *CDPerfMetricEndTiming(void);
+COREDUET_EXPORT void *CDPerfMetricEndTimingAndIncrementErrorCount(void);
+COREDUET_EXPORT void *CDPerfMetricEndTimingAndSetResultCount(void);
+COREDUET_EXPORT void *CDPerfMetricEndTimingAndSetResultCountMaybeIncrementErrorCount(void);
+COREDUET_EXPORT void *CDPerfMetricStartTiming(void);
+COREDUET_EXPORT void *CDSizeMetricAddSize(void);
+COREDUET_EXPORT void *CloudFamilyAnalysisPETCloudFamilyAnalysisEventReadFrom(void);
+COREDUET_EXPORT void *CloudFamilyAnalysisPETContactEventReadFrom(void);
+COREDUET_EXPORT void *CloudFamilyAnalysisPETContactEventsReadFrom(void);
+COREDUET_EXPORT void *FTCPPETInteractionLogEventReadFrom(void);
+COREDUET_EXPORT void *FTCPPETInteractionReadFrom(void);
+COREDUET_EXPORT void *FTCPPETParticipantReadFrom(void);
+COREDUET_EXPORT void *InteractionAnalysisPETInteractionEventReadFrom(void);
+COREDUET_EXPORT void *InteractionAnalysisPETInteractionEventsReadFrom(void);
+COREDUET_EXPORT void *MailIntelligencePETContactEventReadFrom(void);
+COREDUET_EXPORT void *MailIntelligencePETContactEventsReadFrom(void);
+COREDUET_EXPORT void *MailIntelligencePETMailIntelligenceAnalysisEventReadFrom(void);
+COREDUET_EXPORT void *PersonLinkingLinkedPairEventReadFrom(void);
+COREDUET_EXPORT void *PersonLinkingPersonPairReadFrom(void);
+COREDUET_EXPORT void *PersonLinkingPersonReadFrom(void);
+COREDUET_EXPORT void *VisionSignalGradingEntryReadFrom(void);
+COREDUET_EXPORT void *VisionSignalGradingVisionGradeEventReadFrom(void);
+COREDUET_EXPORT void *VisionSignalGradingVisionGradeReadFrom(void);
+COREDUET_EXPORT void *_CDCurrentOrXPCProcessName(void);
+COREDUET_EXPORT void *_CDCurrentProcessName(void);
+COREDUET_EXPORT void *_CDDomainAvailabilityDescription(void);
+COREDUET_EXPORT void *_CDFormattedDate(void);
+COREDUET_EXPORT void *_CDInteractionNSXPCInterface(void);
+COREDUET_EXPORT void *_CDLoggingUUIDAsInteger(void);
+COREDUET_EXPORT void *_CDNormalizedStringFromQueryString(void);
+COREDUET_EXPORT void *_CDPerfMetricInitialize(void);
+COREDUET_EXPORT void *_CDPrettyPrintCollection(void);
+COREDUET_EXPORT void *_CDProcessNameForXPCConnection(void);
+COREDUET_EXPORT void *_CDSizeMetricInitialize(void);
+COREDUET_EXPORT void *_CDStartDateCompare(void);
+COREDUET_EXPORT void *_CDTargetBundleIdForBundleId(void);
+COREDUET_EXPORT void *_DKDaemonInterface(void);
+COREDUET_EXPORT void *_DKPRChangeSetReadFrom(void);
+COREDUET_EXPORT void *_DKPRCompressedChangeSetReadFrom(void);
+COREDUET_EXPORT void *_DKPREventDataReadFrom(void);
+COREDUET_EXPORT void *_DKPREventReadFrom(void);
+COREDUET_EXPORT void *_DKPRMetadataEntryReadFrom(void);
+COREDUET_EXPORT void *_DKPRMetadataReadFrom(void);
+COREDUET_EXPORT void *_DKPRSourceReadFrom(void);
+COREDUET_EXPORT void *_DKPRStreamReadFrom(void);
+COREDUET_EXPORT void *_DKPRValueReadFrom(void);
+COREDUET_EXPORT void *_DKPRValueTypeReadFrom(void);
+COREDUET_EXPORT void *_DKPrivacySensitiveMetadataKeys(void);
+COREDUET_EXPORT void *_DKStringContainsPrivacySensitiveMetadataKey(void);
+COREDUET_EXPORT void *_DKSyncLoggingWindowsDescription(void);
+COREDUET_EXPORT void *_cdcontextstore_signpost_deprecated_api(void);
+COREDUET_EXPORT void *_cdcontextstore_signpost_deregister_begin(void);
+COREDUET_EXPORT void *_cdcontextstore_signpost_deregister_end(void);
+COREDUET_EXPORT void *_cdcontextstore_signpost_evaluateCallback_begin(void);
+COREDUET_EXPORT void *_cdcontextstore_signpost_evaluateCallback_end(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+COREDUET_EXPORT extern const void *DaysPerBatch;
+COREDUET_EXPORT extern const void *MaxBatches;
+COREDUET_EXPORT extern const void *_CDInteractionStoreInteractionDeletedXPCEventStreamName;
+COREDUET_EXPORT extern const void *_CDInteractionStoreInteractionRecordedXPCEventStreamName;
+COREDUET_EXPORT extern const void *_CDInteractionUserConnectionOptions;
+COREDUET_EXPORT extern const void *_CDPeriodicSchedulerDefaultQueueName;
+COREDUET_EXPORT extern const void *_CDReceiverXPCEventStreamName;
+COREDUET_EXPORT extern const void *_DKAlarmStateCategoryValue;
+COREDUET_EXPORT extern const void *_DKAudioRouteCategoryValue;
+COREDUET_EXPORT extern const void *_DKEventQueryAllDevices;
+COREDUET_EXPORT extern const void *_DKEventQueryOnlyLocalDevice;
+COREDUET_EXPORT extern const void *_DKEventQueryOnlyRemoteDevices;
+COREDUET_EXPORT extern const void *_DKEventQueryPerformanceTesting;
+COREDUET_EXPORT extern const void *_DKKnowledgeStorageLoggingDistributedNotificationThrottleInSeconds;
+COREDUET_EXPORT extern const void *_DKMotionCategoryValue;
+COREDUET_EXPORT extern const void *_DKQueryLoggingEnabled;
+COREDUET_EXPORT extern const void *_DKRoutineLocationCategoryValue;
+COREDUET_EXPORT extern const void *_DKSyncCoordinatorLoggingDistributedNotificationThrottleInSeconds;
+COREDUET_EXPORT extern const void *_DKTristateCategoryValue;
+COREDUET_EXPORT extern const void *_DKUIOrientationCategoryValue;
+
 COREDUET_EXPORT @interface CDMonitorManager : NSObject @end
 COREDUET_EXPORT @interface _CDAdvisedInteraction : NSObject @end
 COREDUET_EXPORT @interface _CDAttachment : NSObject @end
