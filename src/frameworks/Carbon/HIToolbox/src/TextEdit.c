@@ -458,28 +458,35 @@ static void updateSelRect(TEHandle h)
 
 #pragma mark Drawing
 
-static void invertRange(TEHandle h, int from, int to)
+// What highlights the part of [from, to] that is on a line; false when there is nothing. The record's port is current.
+static bool hiliteRect(TEHandle h, int line, int from, int to, short lineHeight, Rect* r)
 {
 	TEPtr t = *h;
-	short lineHeight = effectiveLineHeight(h);
-	int firstLine = lineOfOffset(h, from), lastLine = lineOfOffset(h, to);
+	int ls = t->lineStarts[line], le = lineTextEnd(h, line);
+	int a = from > ls ? from : ls, b = to < le ? to : le;
+	int left = lineLeft(h, line);
 
-	for (int line = firstLine; line <= lastLine; line++)
+	if (b < a)
+		return false;
+	r->top = (short) (t->destRect.top + line * lineHeight);
+	r->bottom = r->top + lineHeight;
+	r->left = (short) (left + widthBetween(h, ls, a));
+	r->right = (short) (left + widthBetween(h, ls, b));
+	if (line != lineOfOffset(h, to) && to > le)
+		r->right += 4;
+	return r->right > r->left;
+}
+
+static void invertRange(TEHandle h, int from, int to)
+{
+	short lineHeight = effectiveLineHeight(h);
+	int lastLine = lineOfOffset(h, to);
+
+	for (int line = lineOfOffset(h, from); line <= lastLine; line++)
 	{
-		int ls = t->lineStarts[line], le = lineTextEnd(h, line);
-		int a = from > ls ? from : ls, b = to < le ? to : le;
-		int left = lineLeft(h, line);
 		Rect r;
 
-		if (b < a)
-			continue;
-		r.top = (short) (t->destRect.top + line * lineHeight);
-		r.bottom = r.top + lineHeight;
-		r.left = (short) (left + widthBetween(h, ls, a));
-		r.right = (short) (left + widthBetween(h, ls, b));
-		if (line != lastLine && to > le)
-			r.right += 4;
-		if (r.right > r.left)
+		if (hiliteRect(h, line, from, to, lineHeight, &r))
 			InvertRect(&r);
 	}
 }
@@ -1068,6 +1075,41 @@ Point TEGetPoint(SInt16 offset, TEHandle hTE)
 SInt32 TEGetHeight(SInt32 endLine, SInt32 startLine, TEHandle hTE)
 {
 	return hTE ? (endLine - startLine) * effectiveLineHeight(hTE) : 0;
+}
+
+// The area of the selection within the view rectangle, in the port's coordinates; empty for a caret. An inactive record
+// gives the same area (an inference), although only its outline is drawn.
+OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE)
+{
+	if (!region || !hTE)
+		return paramErr;
+	SetEmptyRgn(region);
+
+	int from = (*hTE)->selStart, to = (*hTE)->selEnd;
+	if (from == to)
+		return noErr;
+
+	RgnHandle piece = NewRgn();
+	if (!piece)
+		return memFullErr;
+
+	short lineHeight = effectiveLineHeight(hTE);
+	PortState state;
+
+	enter(hTE, &state);
+	for (int line = lineOfOffset(hTE, from); line <= lineOfOffset(hTE, to); line++)
+	{
+		Rect r;
+
+		if (hiliteRect(hTE, line, from, to, lineHeight, &r) && SectRect(&r, &(*hTE)->viewRect, &r))
+		{
+			RectRgn(piece, &r);
+			UnionRgn(region, piece, region);
+		}
+	}
+	leave(&state);
+	DisposeRgn(piece);
+	return noErr;
 }
 
 static bool isWordChar(char c)

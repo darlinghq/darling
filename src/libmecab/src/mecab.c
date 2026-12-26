@@ -9,33 +9,13 @@
 
 #define MECAB_EXPORT __attribute__((visibility("default")))
 
-/* Basic tagger entry points (7) */
-
-MECAB_EXPORT void mecab_destroy(void *mecab)
-{ (void)mecab; }
-
-MECAB_EXPORT void *mecab_get_feature(const void *node)
-{ (void)node; return NULL; }
-
-MECAB_EXPORT int mecab_get_lastname_length(const void *mecab)
-{ (void)mecab; return 0; }
-
-MECAB_EXPORT int mecab_nbest_init2(void *mecab, const char *str)
-{ (void)mecab; (void)str; return 0; }
-
-MECAB_EXPORT void *mecab_nbest_next_tonode(void *mecab)
-{ (void)mecab; return NULL; }
-
-MECAB_EXPORT void *mecab_new2(const char *arg)
-{ (void)arg; return NULL; }
-
-MECAB_EXPORT void *mecab_sparse_tonode2(void *mecab, const char *str, size_t len)
-{ (void)mecab; (void)str; (void)len; return NULL; }
-
-/* Remaining exports (75) */
+/* All exports (82) */
 
 MECAB_EXPORT int mecab_cost_train(int argc, char **argv)
 { (void)argc; (void)argv; return 1; }
+
+MECAB_EXPORT void mecab_destroy(void *mecab)
+{ (void)mecab; }
 
 MECAB_EXPORT int mecab_dict_gen(int argc, char **argv)
 { (void)argc; (void)argv; return 1; }
@@ -53,6 +33,12 @@ MECAB_EXPORT void *mecab_format_node(void *mecab, const void *node)
 { (void)mecab; (void)node; return NULL; }
 
 MECAB_EXPORT int mecab_get_all_morphs(const void *mecab)
+{ (void)mecab; return 0; }
+
+MECAB_EXPORT void *mecab_get_feature(const void *node)
+{ (void)node; return NULL; }
+
+MECAB_EXPORT int mecab_get_lastname_length(const void *mecab)
 { (void)mecab; return 0; }
 
 MECAB_EXPORT int mecab_get_lattice_level(const void *mecab)
@@ -202,6 +188,12 @@ MECAB_EXPORT int mecab_model_transition_cost(const void *model, unsigned short r
 MECAB_EXPORT int mecab_nbest_init(void *mecab, const char *str)
 { (void)mecab; (void)str; return 0; }
 
+MECAB_EXPORT int mecab_nbest_init2(void *mecab, const char *str)
+{ (void)mecab; (void)str; return 0; }
+
+MECAB_EXPORT void *mecab_nbest_next_tonode(void *mecab)
+{ (void)mecab; return NULL; }
+
 MECAB_EXPORT void *mecab_nbest_next_tostr(void *mecab)
 { (void)mecab; return NULL; }
 
@@ -220,6 +212,9 @@ MECAB_EXPORT void *mecab_nbest_sparse_tostr3(void *mecab, size_t n, const char *
 MECAB_EXPORT void *mecab_new(int argc, char **argv)
 { (void)argc; (void)argv; return NULL; }
 
+MECAB_EXPORT void *mecab_new2(const char *arg)
+{ (void)arg; return NULL; }
+
 MECAB_EXPORT int mecab_parse_lattice(void *mecab, void *lattice)
 { (void)mecab; (void)lattice; return 0; }
 
@@ -237,6 +232,9 @@ MECAB_EXPORT void mecab_set_theta(void *mecab, double theta)
 
 MECAB_EXPORT void *mecab_sparse_tonode(void *mecab, const char *str)
 { (void)mecab; (void)str; return NULL; }
+
+MECAB_EXPORT void *mecab_sparse_tonode2(void *mecab, const char *str, size_t len)
+{ (void)mecab; (void)str; (void)len; return NULL; }
 
 MECAB_EXPORT void *mecab_sparse_tostr(void *mecab, const char *str)
 { (void)mecab; (void)str; return NULL; }
