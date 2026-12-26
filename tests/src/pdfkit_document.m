@@ -76,14 +76,17 @@ static NSData *buildSamplePDF(BOOL encrypted)
     return data;
 }
 
-// MediaBox [10 20 210 120] with a red 50x30 rectangle in its lower left corner.
-static NSData *buildFilledPDF(void)
+// MediaBox [10 20 210 120] with a red 50x30 rectangle in its lower left corner. The
+// rotations are what follows /Rotate in the page tree node and in the page, or nil.
+static NSData *buildFilledPDF(NSString *treeRotate, NSString *pageRotate)
 {
     NSString *content = @"1 0 0 rg 10 20 50 30 re f\n";
     NSArray *objects = [NSArray arrayWithObjects:
         @"<< /Type /Catalog /Pages 2 0 R >>",
-        @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        @"<< /Type /Page /Parent 2 0 R /MediaBox [10 20 210 120] /Contents 4 0 R >>",
+        [NSString stringWithFormat:@"<< /Type /Pages /Kids [3 0 R] /Count 1 %@ >>",
+            treeRotate ? [@"/Rotate " stringByAppendingString:treeRotate] : @""],
+        [NSString stringWithFormat:@"<< /Type /Page /Parent 2 0 R /MediaBox [10 20 210 120] /Contents 4 0 R %@ >>",
+            pageRotate ? [@"/Rotate " stringByAppendingString:pageRotate] : @""],
         [NSString stringWithFormat:@"<< /Length %lu >>\nstream\n%@endstream", (unsigned long)[content length], content],
         nil];
     NSMutableData *data = [NSMutableData dataWithData:[@"%PDF-1.4\n" dataUsingEncoding:NSASCIIStringEncoding]];
@@ -308,13 +311,41 @@ int main(void)
 
         // Drawing puts the box at the origin and applies the rotation (positions as on macOS 10.14.4).
         {
-            NSData *filled = buildFilledPDF();
+            NSData *filled = buildFilledPDF(nil, nil);
             PDFDocument *filledDoc = [[PDFDocument alloc] initWithData:filled];
             PDFPage *filledPage = [filledDoc pageAtIndex:0];
             checkRedRect(filledPage, 0, 49, 0, 29);
             filledPage.rotation = 90;
             checkRedRect(filledPage, 0, 29, 150, 199);
             [filledDoc release];
+        }
+
+        // QUIRK test: a page's /Rotate goes to the nearest multiple of 90 as -setRotation: does,
+        // the page is drawn that way, and an entry that is not an integer is passed over
+        // (values as on macOS 26.7.3).
+        {
+            const struct {
+                NSString *tree;
+                NSString *page;
+                int rotation;
+            } cases[] = {
+                { nil, nil, 0 }, { nil, @"45", 90 }, { nil, @"-45", 0 }, { nil, @"-46", 270 },
+                { nil, @"91", 90 }, { nil, @"450", 90 }, { nil, @"89.9", 0 }, { nil, @"2147483648", 0 },
+                { @"45", nil, 90 }, { @"90", @"45.5", 90 }, { @"180", @"null", 180 }, { @"90", @"0", 0 },
+            };
+            for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+                PDFDocument *turned = [[PDFDocument alloc] initWithData:buildFilledPDF(cases[i].tree, cases[i].page)];
+                PDFPage *turnedPage = [turned pageAtIndex:0];
+                if (turnedPage == nil || turnedPage.rotation != cases[i].rotation) {
+                    printf("FAIL /Rotate case %d: rotation %d\n", (int)i, (int)turnedPage.rotation);
+                    g_failures++;
+                } else if (cases[i].rotation == 90) {
+                    checkRedRect(turnedPage, 0, 29, 150, 199);
+                } else if (cases[i].rotation == 0) {
+                    checkRedRect(turnedPage, 0, 49, 0, 29);
+                }
+                [turned release];
+            }
         }
 
         // 3. Encrypted ISO 32000-1 R2 PDF (Onyx2D does not decrypt).
