@@ -606,8 +606,7 @@ endif()
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
 darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
-# x86_64: the test subclass relies on a synthesized property, which the i386 runtime does not have.
-darling_guest_test(cloudkit_record_kvc ARC ARCHS x86_64 LIBRARIES CloudKit)
+darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(protocolbuffer_reader ARC)
 darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
