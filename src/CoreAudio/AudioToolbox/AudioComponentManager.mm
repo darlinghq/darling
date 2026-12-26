@@ -235,8 +235,10 @@ void AudioComponentManager::orderMatches(std::vector<const RegisteredComponent*>
 			placed[slot] = true;
 		}
 
-		// Equal versions keep their registration order.
+		// Placeholders come last; equal versions keep their registration order.
 		std::stable_sort(versions.begin(), versions.end(), [](const RegisteredComponent* a, const RegisteredComponent* b) {
+			if (a->placeholder != b->placeholder)
+				return b->placeholder;
 			return a->version > b->version;
 		});
 
@@ -279,7 +281,7 @@ std::vector<AudioComponent> AudioComponentManager::findMatching(const AudioCompo
 }
 
 AudioComponent AudioComponentManager::registerComponent(const AudioComponentDescription* desc, const char* name,
-		uint32_t version, AudioComponentFactoryFunction factory)
+		uint32_t version, AudioComponentFactoryFunction factory, bool placeholder)
 {
 	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 
@@ -288,6 +290,7 @@ AudioComponent AudioComponentManager::registerComponent(const AudioComponentDesc
 	rc.name = name;
 	rc.version = version;
 	rc.factory = factory;
+	rc.placeholder = placeholder;
 	rc.id = (AudioComponent) uintptr_t(m_nextComponentId++);
 
 	m_components.insert({ rc.id, rc });
@@ -339,6 +342,9 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
 		return invalidComponentID;
 
 	RegisteredComponent& regd = it->second;
+	if (regd.placeholder)
+		return invalidComponentID;
+
 	if (!regd.factory)
 	{
 		// Load the bundle
@@ -369,7 +375,10 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
 	cid.object = regd.factory(&regd.desc);
 
 	if (!cid.object)
+	{
+		*out = nullptr;
 		return invalidComponentID;
+	}
 
 	m_componentInstances.insert({ *out, cid });
 
@@ -383,6 +392,14 @@ OSStatus AudioComponentManager::instantiate(AudioComponent c, AudioComponentInst
 	regd.instances++;
 
 	return status;
+}
+
+bool AudioComponentManager::canOpen(AudioComponent component)
+{
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+	RegisteredComponent* regd = getById(component);
+
+	return !regd || !regd->placeholder;
 }
 
 OSStatus AudioComponentManager::dispose(AudioComponentInstance instance)

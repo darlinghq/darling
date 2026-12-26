@@ -44,7 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) UIRectEdge edge;
 @end
 
-@protocol UIHoverEffect <NSObject>
+@protocol UIHoverEffect <NSObject, NSCopying>
 @end
 @interface UIHoverHighlightEffect : NSObject <UIHoverEffect>
 + (instancetype)effect;
@@ -56,13 +56,15 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)effect;
 @end
 
-/* The shape is a UIShape. */
+@class UIShape;
 @interface UIHoverStyle : NSObject <NSCopying>
-+ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(nullable id)shape;
-+ (instancetype)styleWithShape:(nullable id)shape;
++ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(nullable UIShape *)shape;
++ (instancetype)styleWithShape:(nullable UIShape *)shape;
 + (instancetype)automaticStyle;
 @property (nonatomic, strong) id<UIHoverEffect> effect;
-@property (nullable, nonatomic, strong) id shape;
+/* The effect as Swift set it.  Setting the effect clears it. */
+@property (nullable, nonatomic, strong) id darlingEffect;
+@property (nullable, nonatomic, strong) UIShape *shape;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @end
 

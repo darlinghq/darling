@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
+#import "UIKitBarsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "UIKitNibCoding.h"
 
@@ -28,6 +29,15 @@ const UIScrollViewDecelerationRate UIScrollViewDecelerationRateFast = 0.99;
 static const CGFloat indicatorThickness = 3;
 static const CGFloat indicatorMargin = 2;
 static const CGFloat indicatorMinimumLength = 20;
+/* The fade times are not documented and macOS does not let them be observed; these
+ * are chosen by eye. */
+static const NSTimeInterval indicatorFadeIn = 0.1, indicatorFadeOut = 0.3;
+
+/* The "Show scroll bars: Always" setting of macOS keeps the indicators up. */
+static BOOL indicatorsAlwaysShown(void)
+{
+	return [[[NSUserDefaults standardUserDefaults] stringForKey:@"AppleShowScrollBars"] isEqualToString:@"Always"];
+}
 /* A gesture counts as flicked above this speed (points per second), when the
  * scroll events kept coming until it ended. */
 static const CGFloat flickSpeed = 250;
@@ -65,6 +75,7 @@ static const CGFloat refreshHeight = 44;
 	NSTimeInterval _animationStart, _animationTime;
 	BOOL _stepping;               /* the animation itself moves the offset */
 	NSUInteger _generation;       /* of the gesture or indicator timers */
+	CGPoint _userDirection;
 	CGPoint _velocity;
 	NSTimeInterval _lastScrollTime;
 	CGFloat _minimumZoomScale, _maximumZoomScale, _zoomScale;
@@ -257,6 +268,11 @@ static const CGFloat refreshHeight = 44;
 	/* Setting the offset ends a deceleration or an animated change. */
 	if (!_stepping && !_dragging)
 		[self _stopAnimation];
+	if (_dragging || _decelerating)
+		_userDirection = CGPointMake((offset.x > bounds.origin.x) - (offset.x < bounds.origin.x),
+		                             (offset.y > bounds.origin.y) - (offset.y < bounds.origin.y));
+	else
+		_userDirection = CGPointZero;
 	bounds.origin = offset;
 	/* Through -setBounds:, which subclasses override. */
 	[self setBounds:bounds];
@@ -266,8 +282,10 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
-	if (!CGPointEqualToPoint(old.origin, bounds.origin))
+	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
+		[self _updateBarEdges];
+	}
 }
 
 - (void)_didScroll
@@ -419,8 +437,7 @@ static const CGFloat refreshHeight = 44;
 - (CALayer *)_newIndicator
 {
 	CALayer *layer = [CALayer layer];
-	CGFloat white = _indicatorStyle == UIScrollViewIndicatorStyleWhite ? 1 : 0;
-	[layer setBackgroundColor:[[UIColor colorWithWhite:white alpha:0.35] CGColor]];
+	[layer setOpacity:0];
 	[layer setCornerRadius:indicatorThickness / 2];
 	[layer setZPosition:1000];
 	[layer setHidden:YES];
@@ -435,7 +452,7 @@ static const CGFloat refreshHeight = 44;
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
 	if (_verticalIndicator != nil) {
-		UIEdgeInsets inset = _verticalScrollIndicatorInsets;
+		UIEdgeInsets inset = [self _indicatorInsets:_verticalScrollIndicatorInsets];
 		CGFloat track = bounds.size.height - inset.top - inset.bottom - 2 * indicatorMargin;
 		CGFloat total = MAX(maximum.y - minimum.y + bounds.size.height, 1);
 		CGFloat length = MAX(indicatorMinimumLength, track * bounds.size.height / total);
@@ -446,7 +463,7 @@ static const CGFloat refreshHeight = 44;
 		                                        indicatorThickness, MIN(length, MAX(track, 0)))];
 	}
 	if (_horizontalIndicator != nil) {
-		UIEdgeInsets inset = _horizontalScrollIndicatorInsets;
+		UIEdgeInsets inset = [self _indicatorInsets:_horizontalScrollIndicatorInsets];
 		CGFloat track = bounds.size.width - inset.left - inset.right - 2 * indicatorMargin;
 		CGFloat total = MAX(maximum.x - minimum.x + bounds.size.width, 1);
 		CGFloat length = MAX(indicatorMinimumLength, track * bounds.size.width / total);
@@ -466,19 +483,28 @@ static const CGFloat refreshHeight = 44;
 		if (_verticalIndicator == nil)
 			_verticalIndicator = [self _newIndicator];
 		[_verticalIndicator setHidden:NO];
+	} else {
+		[_verticalIndicator setHidden:YES];
 	}
 	if (_showsHorizontalScrollIndicator && maximum.x > minimum.x) {
 		if (_horizontalIndicator == nil)
 			_horizontalIndicator = [self _newIndicator];
 		[_horizontalIndicator setHidden:NO];
+	} else {
+		[_horizontalIndicator setHidden:YES];
 	}
+	[self _colorIndicators];
 	[self _layoutIndicators];
+	setIndicatorOpacity(_verticalIndicator, 1, indicatorFadeIn);
+	setIndicatorOpacity(_horizontalIndicator, 1, indicatorFadeIn);
 }
 
 - (void)_hideIndicators
 {
-	[_verticalIndicator setHidden:YES];
-	[_horizontalIndicator setHidden:YES];
+	if (indicatorsAlwaysShown())
+		return;
+	setIndicatorOpacity(_verticalIndicator, 0, indicatorFadeOut);
+	setIndicatorOpacity(_horizontalIndicator, 0, indicatorFadeOut);
 }
 
 - (void)_hideIndicatorsLater
@@ -498,6 +524,64 @@ static const CGFloat refreshHeight = 44;
 	[self _hideIndicatorsLater];
 }
 
+/* The default style is dark on a light appearance and light on a dark one. */
+- (void)_colorIndicators
+{
+	BOOL white = _indicatorStyle == UIScrollViewIndicatorStyleWhite
+	    || (_indicatorStyle == UIScrollViewIndicatorStyleDefault
+	        && [[self traitCollection] userInterfaceStyle] == UIUserInterfaceStyleDark);
+	CGColorRef color = [[UIColor colorWithWhite:white ? 1 : 0 alpha:0.35] CGColor];
+	[_verticalIndicator setBackgroundColor:color];
+	[_horizontalIndicator setBackgroundColor:color];
+}
+
+- (void)setIndicatorStyle:(UIScrollViewIndicatorStyle)style
+{
+	_indicatorStyle = style;
+	[self _colorIndicators];
+}
+
+/* The indicators keep out of the safe area unless the application takes that over. */
+- (UIEdgeInsets)_indicatorInsets:(UIEdgeInsets)insets
+{
+	if ([self automaticallyAdjustsScrollIndicatorInsets]) {
+		UIEdgeInsets safe = [self _adjustingSafeAreaInsets];
+		insets.top += safe.top;
+		insets.left += safe.left;
+		insets.bottom += safe.bottom;
+		insets.right += safe.right;
+	}
+	return insets;
+}
+
+static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval duration)
+{
+	if (layer == nil || [layer opacity] == opacity)
+		return;
+	CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+	[fade setFromValue:@([(CALayer *)([layer presentationLayer] ?: layer) opacity])];
+	[fade setToValue:@(opacity)];
+	[fade setDuration:duration];
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	[layer setOpacity:opacity];
+	[CATransaction commit];
+	[layer addAnimation:fade forKey:@"opacity"];
+}
+
+/* The bars of the containing controllers look at where the content is. */
+- (void)_updateBarEdges
+{
+	if ([self window] == nil)
+		return;
+	UIViewController *controller = nil;
+	for (UIView *view = self; view != nil && controller == nil; view = [view superview])
+		controller = [view _viewController];
+	for (; controller != nil; controller = [controller parentViewController])
+		if ([controller respondsToSelector:@selector(_updateScrollEdges)])
+			[(id<_UIBarContainer>)controller _updateScrollEdges];
+}
+
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
@@ -510,7 +594,11 @@ static const CGFloat refreshHeight = 44;
 		CGRect bounds = [self bounds];
 		[_refreshControl setFrame:CGRectMake(bounds.origin.x, -refreshHeight, bounds.size.width, refreshHeight)];
 	}
-	[self _layoutIndicators];
+	if (indicatorsAlwaysShown())
+		[self _showIndicators];
+	else
+		[self _layoutIndicators];
+	[self _updateBarEdges];
 }
 
 #pragma mark - Layout guides
@@ -648,6 +736,10 @@ static const CGFloat refreshHeight = 44;
 	}
 	return CGPointMake(values[0], values[1]);
 }
+
+/* The signs of the last scroll the user made; zero once the application has set
+ * the offset itself. */
+- (CGPoint)_userScrollDirection { return _userDirection; }
 
 - (void)_beginDrag
 {

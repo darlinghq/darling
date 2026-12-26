@@ -465,6 +465,21 @@ static void addTransition(UIView *view, _UIViewAnimationGroup *group, UIViewAnim
 	                     animations:animations completion:completion];
 }
 
++ (void)darlingAnimateWithSpringDuration:(NSTimeInterval)duration bounce:(CGFloat)bounce
+                   initialSpringVelocity:(CGFloat)velocity delay:(NSTimeInterval)delay
+                                 options:(UIViewAnimationOptions)options
+                              animations:(void (NS_NOESCAPE ^)(void))animations
+                              completion:(void (^)(BOOL))completion
+{
+	/* An interactive transition keeps the blocks to scrub them later. This one runs now, without animation. */
+	if (captureBlock(nil, completion)) {
+		animations();
+		return;
+	}
+	[self animateWithSpringDuration:duration bounce:bounce initialSpringVelocity:velocity delay:delay options:options
+	                     animations:animations completion:completion];
+}
+
 + (void)modifyAnimationsWithRepeatCount:(CGFloat)count autoreverses:(BOOL)autoreverses
                              animations:(void (NS_NOESCAPE ^)(void))animations
 {

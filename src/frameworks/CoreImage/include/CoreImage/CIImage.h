@@ -39,6 +39,10 @@ extern const CIFormat kCIFormatRGBAf;
     /* Named as <QuartzCore/CIImage.h> names it, so a subclass built against either
        header finds the ivar. See the commit body. */
     CGImageRef _cgImage;
+    /* Where the extent starts; a transform can move it. */
+    CGPoint _origin;
+    /* Transforms take the nearest pixel instead of blending. */
+    BOOL _samplesNearest;
 }
 
 + (CIImage *) emptyImage;
@@ -61,6 +65,9 @@ extern const CIFormat kCIFormatRGBAf;
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.
 - (CIImage *) imageByApplyingCGOrientation: (int) orientation;
+- (CIImage *) imageByApplyingTransform: (CGAffineTransform) transform;
+- (CIImage *) imageBySamplingNearest;
+- (CIImage *) imageBySamplingLinear;
 
 - initWithCGImage: (CGImageRef) cgImage;
 - initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer;
