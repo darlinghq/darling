@@ -691,7 +691,7 @@ int16_t classic_PBWriteSync(void *block)
 	int16_t ref = pb != NULL ? (int16_t)classic_get16(pb + PB_IOREFNUM) : 0;
 
 	return classic_sd_is_driver(ref) ? classic_sd_write(block, 0)
-		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_PRIME) : PBWriteSync(block);
+		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_WRITE) : PBWriteSync(block);
 }
 
 int16_t classic_PBReadSync(void *block)
@@ -700,7 +700,7 @@ int16_t classic_PBReadSync(void *block)
 	int16_t ref = pb != NULL ? (int16_t)classic_get16(pb + PB_IOREFNUM) : 0;
 
 	return classic_sd_is_driver(ref) ? finish(block, READ_ERR)
-		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_PRIME) : PBReadSync(block);
+		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_READ) : PBReadSync(block);
 }
 
 int16_t classic_PBCloseSync(void *block)

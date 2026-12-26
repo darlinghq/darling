@@ -139,7 +139,9 @@ Boolean _LSIsClassicApplicationURL(CFURLRef url)
 	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
 			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
 		return FALSE;
-	/* Stand-alone desk accessories use DFIL/DMOV or the generic lower-case dfil type. */
+	/* A desk accessory's own file has type 'dfil' (Inside Macintosh: Devices, "Writing a Desk Accessory"). The
+	   suitcases of Font/DA Mover have type 'DFIL' and creator 'DMOV', the codes its documented build commands set
+	   (MPW: "Rez -c DMOV -t DFIL"). */
 	OSType type, creator;
 	memcpy(&type, info.finderInfo, sizeof(type));
 	memcpy(&creator, (const uint8_t *)info.finderInfo + 4, sizeof(creator));

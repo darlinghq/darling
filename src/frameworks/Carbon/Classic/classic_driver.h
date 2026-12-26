@@ -9,7 +9,8 @@
 struct classic_glue_env;
 
 enum classic_driver_call {
-	CLASSIC_DRIVER_PRIME,
+	CLASSIC_DRIVER_READ,          /* both run the prime routine */
+	CLASSIC_DRIVER_WRITE,
 	CLASSIC_DRIVER_CONTROL,
 	CLASSIC_DRIVER_STATUS,
 	CLASSIC_DRIVER_KILL_IO,

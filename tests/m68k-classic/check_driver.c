@@ -73,7 +73,8 @@ static void *allocate(int32_t size, int handle)
 struct classic_mem *classic_mem_peek(void) { return NULL; }
 void *classic_NewHandleSysClear(int32_t size) { return allocate(size, 1); }
 void *classic_NewPtrSysClear(int32_t size) { return allocate(size, 0); }
-void classic_DisposeHandle(void *handle) { (void)handle; }
+/* A disposed block is poisoned, as memory given to someone else. */
+void classic_DisposeHandle(void *handle) { memset(memory + classic_get32(handle), 0xA5, 40); classic_put32(handle, 0); }
 void classic_DisposePtr(void *ptr) { (void)ptr; }
 int8_t classic_HGetState(void *handle) { (void)handle; return 0; }
 void classic_HSetState(void *handle, int8_t state) { (void)handle; if (!(state & 0x80)) unlocks++; }
@@ -85,6 +86,8 @@ void *classic24_Get1Resource(int32_t type, int16_t id) { (void)type; (void)id; r
 void *classic24_Get1IndResource(int32_t type, int16_t index) { (void)type; (void)index; return NULL; }
 void classic24_GetResInfo(void *h, void *id, void *type, void *name) { (void)h; (void)id; (void)type; (void)name; }
 void classic24_ReleaseResource(void *handle) { (void)handle; }
+static int self_close_in, move_dce_in_open, running, released_while_running;
+static uint32_t moved_dce;
 uint32_t classic_events_ticks_offset(void) { return 1000; }
 
 static int pascal_is(const uint8_t *s, const uint8_t *bytes, size_t length)
@@ -122,7 +125,14 @@ void GetResInfo(void *handle, int16_t *id, uint32_t *type, uint8_t *name)
 int32_t GetHandleSize(void *handle) { return size_of(handle); }
 void HLock(void *handle) { (void)handle; locks++; }
 void HUnlock(void *handle) { (void)handle; unlocks++; }
-void ReleaseResource(void *handle) { (void)handle; released++; }
+void ReleaseResource(void *handle)
+{
+	(void)handle;
+	released++;
+	released_while_running += running != 0;
+	memset(memory + RESOURCE_DATA, 0xA5, 96);
+	classic_put32(memory + RESOURCE_HANDLE, 0);
+}
 uint32_t TickCount(void) { return ticks; }
 void *FrontWindow(void) { return front_window; }
 void ShowWindow(void *window) { if (window == native_window_record) shows++; }
@@ -171,6 +181,24 @@ static const char *call68k(void *ctx, uint32_t proc, uint32_t info, const uint32
 		classic_put32(dce + 30, GUEST_WINDOW);
 		classic_put16(dce + 38, 200);
 		classic_put16(memory + GUEST_WINDOW + 108, classic_get16(dce + 24));
+		if (move_dce_in_open) {
+			uint32_t table = classic_get32(memory + 0x11C), handle = classic_get32(memory + table + 4 * 20);
+
+			moved_dce = next_block;
+			next_block += 40;
+			memcpy(memory + moved_dce, dce, 40);
+			memset(dce, 0xA5, 40);
+			classic_put32(memory + handle, moved_dce);
+		}
+	}
+	/* CloseDeskAcc on itself: self_close_in is -1 for the open routine, else the csCode */
+	if ((self_close_in == -1 && proc == RESOURCE_DATA + 32)
+		|| (self_close_in > 0 && proc == RESOURCE_DATA + 36 && log_[n].code == self_close_in)) {
+		running++;
+		classic_desk_close((int16_t)classic_get16(dce + 24));
+		running--;
+		CHECK("the code of a driver that closed itself is still there", classic_get32(memory + RESOURCE_HANDLE) == RESOURCE_DATA
+			&& memory[RESOURCE_DATA + 18] == 5);
 	}
 	*result = proc == RESOURCE_DATA + 40 ? (uint32_t)(int32_t)close_result : 0;
 	return NULL;
@@ -208,6 +236,7 @@ static void reset(void)
 	find_part = 3;
 	track_result = 0;
 	close_result = 0;
+	self_close_in = move_dce_in_open = running = released_while_running = 0;
 	front_window = native_window_record;
 	current_port = &port_a;
 	broken = 0;
@@ -325,6 +354,7 @@ static void test_driver_and_desk(void)
 	{
 		uint8_t indexed_name[256] = { 0 };
 
+		make_resource();  /* the released resource is loaded again */
 		CHECK("the first resource-map accessory opens and returns its display name",
 			classic_desk_open_index(1, indexed_name) == -21 && indexed_name[0] == 4
 			&& !memcmp(indexed_name + 1, "Test", 4));
@@ -343,7 +373,7 @@ static void test_calls_and_broken_header(void)
 {
 	struct classic_glue_env env = { .base = memory, .call68k = call68k };
 	uint8_t name[] = { 5, 0, 'T', 'e', 's', 't' };
-	uint8_t *pb;
+	uint8_t *pb, *dce;
 	int16_t ref = 0, err = 0;
 
 	reset();
@@ -352,11 +382,28 @@ static void test_calls_and_broken_header(void)
 	CHECK("a driver opens by resource ID", classic_driver_open_id(20, name, &ref, &err) && ref == -21 && err == 0);
 	pb = classic_NewPtrSysClear(50);
 	classic_put16(pb + 24, (uint16_t)ref);
-	CHECK("prime uses drvrPrime", classic_driver_dispatch(pb, CLASSIC_DRIVER_PRIME) == 0 && log_[1].proc == RESOURCE_DATA + 34);
-	CHECK("control uses drvrCtl", classic_driver_dispatch(pb, CLASSIC_DRIVER_CONTROL) == 0 && log_[2].proc == RESOURCE_DATA + 36);
-	CHECK("status uses drvrStatus", classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == 0 && log_[3].proc == RESOURCE_DATA + 38);
+	dce = memory + log_[0].dce;
+	CHECK("read is refused without dReadEnable", classic_driver_dispatch(pb, CLASSIC_DRIVER_READ) == -19
+		&& (int16_t)classic_get16(pb + 16) == -19);
+	CHECK("write is refused without dWritEnable", classic_driver_dispatch(pb, CLASSIC_DRIVER_WRITE) == -20);
+	CHECK("control is refused without dCtlEnable", classic_driver_dispatch(pb, CLASSIC_DRIVER_CONTROL) == -17);
+	CHECK("status is refused without dStatEnable", classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == -18);
+	CHECK("refused calls do not reach the driver", log_count == 1);
+	classic_put16(pb + 26, 1);
+	CHECK("status code 1 returns the DCE handle without calling the driver",
+		classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == 0 && log_count == 1
+		&& classic_get32(pb + 28) == classic_get32(memory + classic_get32(memory + 0x11C) + 4 * 20));
+	classic_put16(pb + 26, 0);
+	classic_put16(dce + 4, classic_get16(dce + 4) | 0x0F00);
+	CHECK("read uses drvrPrime with aRdCmd", classic_driver_dispatch(pb, CLASSIC_DRIVER_READ) == 0
+		&& log_[1].proc == RESOURCE_DATA + 34 && pb[7] == 2);
+	CHECK("write uses drvrPrime with aWrCmd", classic_driver_dispatch(pb, CLASSIC_DRIVER_WRITE) == 0
+		&& log_[2].proc == RESOURCE_DATA + 34 && pb[7] == 3);
+	log_count = 1;
+	CHECK("control uses drvrCtl", classic_driver_dispatch(pb, CLASSIC_DRIVER_CONTROL) == 0 && log_[1].proc == RESOURCE_DATA + 36);
+	CHECK("status uses drvrStatus", classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == 0 && log_[2].proc == RESOURCE_DATA + 38);
 	CHECK("KillIO uses drvrCtl with code 1", classic_driver_dispatch(pb, CLASSIC_DRIVER_KILL_IO) == 0
-		&& log_[4].proc == RESOURCE_DATA + 36 && log_[4].code == 1);
+		&& log_[3].proc == RESOURCE_DATA + 36 && log_[3].code == 1);
 	(void)classic_driver_close(ref);
 	classic_driver_shutdown();
 
@@ -388,8 +435,57 @@ static void test_go_away_closes(void)
 	classic_driver_shutdown();
 }
 
+static void test_self_close(void)
+{
+	struct classic_glue_env env = { .base = memory, .call68k = call68k };
+	uint8_t name[] = { 4, 'T', 'e', 's', 't' }, event[16] = { 0 };
+	uint8_t *table;
+	uint8_t *dce;
+	int16_t ref;
+
+	reset();
+	env.call_ctx = &env;
+	classic_driver_bind(&env, memory);
+	ref = classic_desk_open(name);
+	table = memory + classic_get32(memory + 0x11C);
+	dce = memory + log_[0].dce;
+	classic_put16(dce + 36, 1u << 3);
+	classic_put16(event, 3);
+	self_close_in = 64;
+	CHECK("an accessory that closes itself in accEvent consumes the event", classic_desk_event(event) == 1);
+	CHECK("it is released once, after it has returned", released == 1 && released_while_running == 0
+		&& classic_get32(table + 4 * 20) == 0 && !classic_desk_any_open() && !classic_driver_has_ref(ref));
+
+	reset();
+	classic_driver_bind(&env, memory);
+	ref = classic_desk_open(name);
+	table = memory + classic_get32(memory + 0x11C);
+	ticks = 103;
+	self_close_in = 65;
+	classic_desk_task();
+	CHECK("an accessory that closes itself in accRun gets no accCursor", log_count == 3 && log_[1].code == 65);
+	CHECK("it is released once, after accRun has returned", released == 1 && released_while_running == 0
+		&& classic_get32(table + 4 * 20) == 0 && !classic_driver_has_ref(ref));
+
+	reset();
+	classic_driver_bind(&env, memory);
+	self_close_in = -1;
+	ref = classic_desk_open(name);
+	CHECK("an accessory may close itself in its open routine", ref == -21 && released == 1 && released_while_running == 0
+		&& !classic_desk_any_open() && shows == 0);
+
+	reset();
+	classic_driver_bind(&env, memory);
+	move_dce_in_open = 1;
+	ref = classic_desk_open(name);
+	CHECK("a DCE moved by the open routine is found again", ref == -21 && shows == 1
+		&& (classic_get16(memory + moved_dce + 4) & 0x20));
+	classic_driver_shutdown();
+}
+
 int main(void)
 {
+	test_self_close();
 	test_driver_and_desk();
 	test_calls_and_broken_header();
 	test_go_away_closes();

@@ -125,6 +125,19 @@ enum {
 	UNIT_EMPTY_ERR = -22,
 	CONTROL_ERR = -17,
 	STATUS_ERR = -18,
+	READ_ERR = -19,
+	WRIT_ERR = -20,
+	/* drvrFlags and dCtlFlags: the calls the driver answers */
+	D_READ_ENABLE = 0x0100,
+	D_WRIT_ENABLE = 0x0200,
+	D_CTL_ENABLE = 0x0400,
+	D_STAT_ENABLE = 0x0800,
+	/* ioTrap of a prime call: the trap word, whose low byte is aRdCmd (2) or aWrCmd (3) */
+	PB_IOTRAP = 6,
+	TRAP_READ = 0xA002,
+	TRAP_WRITE = 0xA003,
+	STATUS_GET_DCE = 1,
+	LOCK_BIT = 0x80,
 	PARAM_ERR = -50,
 };
 
@@ -141,6 +154,8 @@ struct driver_entry {
 	uint8_t held_lock;
 	uint8_t desk;
 	uint8_t said_goodbye;
+	uint8_t depth;          /* calls into the driver's code that have not returned */
+	uint8_t closed;         /* closed during such a call: freed when the outermost one returns */
 };
 
 static struct {
@@ -233,11 +248,17 @@ static uint8_t *handle_bytes(void *handle)
 	return handle != NULL ? guest_ptr(classic_get32(handle)) : NULL;
 }
 
+/* A driver that programs can still call: installed and not closed. */
+static int is_open(const struct driver_entry *entry)
+{
+	return entry->resource != NULL && !entry->closed;
+}
+
 static struct driver_entry *entry_of(int16_t ref_num)
 {
 	int unit = ~(int)ref_num;
 
-	return ref_num < 0 && unit >= 0 && unit < UNIT_COUNT && drivers.unit[unit].resource != NULL ? &drivers.unit[unit] : NULL;
+	return ref_num < 0 && unit >= 0 && unit < UNIT_COUNT && is_open(&drivers.unit[unit]) ? &drivers.unit[unit] : NULL;
 }
 
 static uint8_t *dce_bytes(struct driver_entry *entry)
@@ -262,6 +283,16 @@ static int valid_routines(const uint8_t *resource, uint32_t size, uint16_t routi
 	return 1;
 }
 
+static void free_entry(struct driver_entry *entry)
+{
+	if (entry->held_lock)
+		classic_HSetState(entry->resource, (int8_t)entry->resource_state);
+	release_resource(entry->resource);
+	if (entry->dce_handle != NULL)
+		classic_DisposeHandle(entry->dce_handle);
+	memset(entry, 0, sizeof *entry);
+}
+
 static int16_t call_entry(struct driver_entry *entry, unsigned which, uint8_t *pb)
 {
 	uint32_t args[2], result = (uint32_t)(int32_t)OPEN_ERR;
@@ -269,29 +300,35 @@ static int16_t call_entry(struct driver_entry *entry, unsigned which, uint8_t *p
 	const char *why;
 	int8_t saved_state = 0;
 	int temporary_lock;
+	void *resource;
 
 	if (entry == NULL || which >= 5 || drivers.env == NULL || drivers.env->call68k == NULL || pb == NULL)
 		return PARAM_ERR;
+	resource = entry->resource;
 	temporary_lock = !entry->held_lock;
 	if (temporary_lock) {
-		saved_state = classic_HGetState(entry->resource);
-		lock_handle(entry->resource);
+		saved_state = classic_HGetState(resource);
+		lock_handle(resource);
 	}
-	bytes = handle_bytes(entry->resource);
+	bytes = handle_bytes(resource);
 	dce = dce_bytes(entry);
 	if (bytes == NULL || dce == NULL) {
 		if (temporary_lock)
-			classic_HSetState(entry->resource, saved_state);
+			classic_HSetState(resource, saved_state);
 		return OPEN_ERR;
 	}
 	entry->resource_at = guest_of(bytes);
 	classic_put32(dce + DCE_DRIVER, entry->resource_at);
 	args[0] = guest_of(pb);
 	args[1] = entry->dce_at;
+	entry->depth++;
 	why = drivers.env->call68k(drivers.env->call_ctx, entry->resource_at + entry->routine[which], DRIVER_PROC_INFO,
 		args, NULL, 0, &result);
 	if (temporary_lock)
-		classic_HSetState(entry->resource, saved_state);
+		classic_HSetState(resource, saved_state);
+	/* the entry is no longer this driver's if the drivers were shut down during the call */
+	if (entry->resource == resource && --entry->depth == 0 && entry->closed)
+		free_entry(entry);
 	if (why != NULL)
 		result = (uint32_t)(int32_t)OPEN_ERR;
 	classic_put16(pb + PB_IORESULT, (uint16_t)result);
@@ -302,11 +339,12 @@ static int16_t call_desk_entry(struct driver_entry *entry, unsigned which, uint8
 {
 	void *port = NULL;
 	int16_t result;
+	int desk = entry != NULL && entry->desk;
 
-	if (entry != NULL && entry->desk)
+	if (desk)
 		GetPort(&port);
 	result = call_entry(entry, which, pb);
-	if (entry != NULL && entry->desk)
+	if (desk)
 		SetPort(port);
 	return result;
 }
@@ -322,12 +360,11 @@ static void clear_entry(struct driver_entry *entry)
 	unit = ~(int)entry->ref_num;
 	if (drivers.unit_table != NULL && unit >= 0 && unit < UNIT_COUNT)
 		classic_put32((uint8_t *)drivers.unit_table + 4 * unit, 0);
-	if (entry->held_lock)
-		classic_HSetState(entry->resource, (int8_t)entry->resource_state);
-	release_resource(entry->resource);
-	if (entry->dce_handle != NULL)
-		classic_DisposeHandle(entry->dce_handle);
-	memset(entry, 0, sizeof *entry);
+	/* A driver may close itself (a desk accessory calling CloseDeskAcc): its code stays until it has returned. */
+	if (entry->depth != 0)
+		entry->closed = 1;
+	else
+		free_entry(entry);
 }
 
 void classic_driver_bind(const struct classic_glue_env *env, uint8_t *lowmem)
@@ -359,7 +396,7 @@ void classic_driver_goodbye(void)
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce = dce_bytes(entry);
 
-		if (entry->resource != NULL && dce != NULL && !entry->said_goodbye
+		if (is_open(entry) && dce != NULL && !entry->said_goodbye
 			&& (classic_get16(dce + DCE_FLAGS) & D_NEED_GOODBYE)) {
 			entry->said_goodbye = 1;  /* a driver that quits the program from here is not told again */
 			(void)desk_control(entry, GOOD_BYE, NULL, 0);
@@ -373,7 +410,8 @@ void classic_driver_shutdown(void)
 	unsigned i;
 
 	for (i = 0; i < UNIT_COUNT; i++)
-		clear_entry(&drivers.unit[i]);
+		if (drivers.unit[i].resource != NULL)
+			free_entry(&drivers.unit[i]);
 	if (drivers.unit_table != NULL)
 		classic_DisposePtr(drivers.unit_table);
 	if (drivers.io_done != NULL)
@@ -404,6 +442,12 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		return 1;
 	}
 	entry = &drivers.unit[unit];
+	if (entry->closed) {  /* its code is still running */
+		if (entry->resource != resource)
+			release_resource(resource);
+		*result = OPEN_ERR;
+		return 1;
+	}
 	if (entry->resource == resource) {
 		*ref_num = entry->ref_num;
 		*result = 0;
@@ -447,6 +491,8 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		resource_info(resource, &entry->id, entry->name);
 	if (!(entry->flags & D_NEED_LOCK))
 		classic_HSetState(resource, (int8_t)entry->resource_state);
+	/* Locked while the driver is open: programs keep the DCE's address (A1). */
+	classic_HSetState(entry->dce_handle, (int8_t)(classic_HGetState(entry->dce_handle) | LOCK_BIT));
 	dce = dce_bytes(entry);
 	if (dce == NULL) {
 		clear_entry(entry);
@@ -469,12 +515,23 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		return 1;
 	}
 	classic_put16((uint8_t *)pb + PB_IOREFNUM, (uint16_t)entry->ref_num);
+	*ref_num = entry->ref_num;
 	err = call_desk_entry(entry, 0, pb);
 	if (own_pb)
 		classic_DisposePtr(pb);
+	if (entry->resource != resource) {  /* the open routine closed it */
+		*result = err;
+		return 1;
+	}
 	if (err != 0) {
 		clear_entry(entry);
 		*result = err;
+		return 1;
+	}
+	dce = dce_bytes(entry);  /* the open routine may have moved it */
+	if (dce == NULL) {
+		clear_entry(entry);
+		*result = D_INST_ERR;
 		return 1;
 	}
 	entry->flags = classic_get16(dce + DCE_FLAGS) | D_OPENED | D_ACTIVE;
@@ -487,20 +544,16 @@ static int install_resource(void *resource, int16_t id, const uint8_t *display_n
 		ShowWindow(window);
 		SelectWindow(window);
 	}
-	*ref_num = entry->ref_num;
 	*result = 0;
 	return 1;
 }
 
-int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
+/* The DRVR of a name: the name as given, else with or without the NUL with which a desk accessory's name starts. */
+static void *driver_named(const uint8_t *name)
 {
 	uint8_t alternate[256];
-	void *resource;
-	int16_t id = 0;
+	void *resource = named_resource(name);
 
-	if (name == NULL || ref_num == NULL || result == NULL)
-		return 0;
-	resource = named_resource(name);
 	if (resource == NULL && name[0] < 255) {
 		alternate[0] = (uint8_t)(name[0] + 1);
 		alternate[1] = 0;
@@ -512,6 +565,17 @@ int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, i
 		memcpy(alternate + 1, name + 2, alternate[0]);
 		resource = named_resource(alternate);
 	}
+	return resource;
+}
+
+int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
+{
+	void *resource;
+	int16_t id = 0;
+
+	if (name == NULL || ref_num == NULL || result == NULL)
+		return 0;
+	resource = driver_named(name);
 	if (resource == NULL)
 		return 0;
 	resource_info(resource, &id, NULL);
@@ -559,6 +623,9 @@ int16_t classic_driver_dispatch(void *block, enum classic_driver_call call)
 {
 	uint8_t *pb = block;
 	struct driver_entry *entry;
+	uint8_t *dce;
+	uint16_t flags;
+	int16_t refusal = 0;
 	unsigned routine;
 
 	if (pb == NULL)
@@ -566,16 +633,44 @@ int16_t classic_driver_dispatch(void *block, enum classic_driver_call call)
 	entry = entry_of((int16_t)classic_get16(pb + PB_IOREFNUM));
 	if (entry == NULL)
 		return BAD_UNIT_ERR;
+	dce = dce_bytes(entry);
+	if (dce == NULL)
+		return BAD_UNIT_ERR;
+	flags = classic_get16(dce + DCE_FLAGS);
+	/* The Device Manager itself refuses a call the driver does not say it answers (Inside Macintosh: Devices). */
 	switch (call) {
-	case CLASSIC_DRIVER_PRIME: routine = 1; break;
+	case CLASSIC_DRIVER_READ:
+	case CLASSIC_DRIVER_WRITE:
+		routine = 1;
+		classic_put16(pb + PB_IOTRAP, call == CLASSIC_DRIVER_READ ? TRAP_READ : TRAP_WRITE);
+		if (!(flags & (call == CLASSIC_DRIVER_READ ? D_READ_ENABLE : D_WRIT_ENABLE)))
+			refusal = call == CLASSIC_DRIVER_READ ? READ_ERR : WRIT_ERR;
+		break;
 	case CLASSIC_DRIVER_CONTROL:
+		routine = 2;
+		if (!(flags & D_CTL_ENABLE))
+			refusal = CONTROL_ERR;
+		break;
 	case CLASSIC_DRIVER_KILL_IO:
 		routine = 2;
-		if (call == CLASSIC_DRIVER_KILL_IO)
-			classic_put16(pb + PB_CSCODE, 1);
+		classic_put16(pb + PB_CSCODE, 1);
 		break;
-	case CLASSIC_DRIVER_STATUS: routine = 3; break;
+	case CLASSIC_DRIVER_STATUS:
+		routine = 3;
+		/* status code 1 is answered with the handle of the DCE and does not reach the driver */
+		if (classic_get16(pb + PB_CSCODE) == STATUS_GET_DCE) {
+			classic_put32(pb + PB_CSPARAM, guest_of(entry->dce_handle));
+			classic_put16(pb + PB_IORESULT, 0);
+			return 0;
+		}
+		if (!(flags & D_STAT_ENABLE))
+			refusal = STATUS_ERR;
+		break;
 	default: return PARAM_ERR;
+	}
+	if (refusal != 0) {
+		classic_put16(pb + PB_IORESULT, (uint16_t)refusal);
+		return refusal;
 	}
 	return call_entry(entry, routine, pb);
 }
@@ -603,22 +698,10 @@ int16_t classic_desk_open(const uint8_t *name)
 {
 	int16_t ref_num = 0, result = D_INST_ERR, id = 0;
 	void *resource;
-	uint8_t alternate[256];
 
 	if (name == NULL)
 		return 0;
-	resource = named_resource(name);
-	if (resource == NULL && name[0] < 255) {
-		alternate[0] = (uint8_t)(name[0] + 1);
-		alternate[1] = 0;
-		memcpy(alternate + 2, name + 1, name[0]);
-		resource = named_resource(alternate);
-	}
-	if (resource == NULL && name[0] > 0 && name[1] == 0) {
-		alternate[0] = (uint8_t)(name[0] - 1);
-		memcpy(alternate + 1, name + 2, alternate[0]);
-		resource = named_resource(alternate);
-	}
+	resource = driver_named(name);
 	if (resource == NULL)
 		return 0;
 	resource_info(resource, &id, NULL);
@@ -672,7 +755,7 @@ int classic_desk_window(void *window, int16_t *ref_num)
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;
 
-		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
+		if (is_open(entry) && entry->desk && (dce = dce_bytes(entry)) != NULL
 			&& classic_get32(dce + DCE_WINDOW) == guest_of(guest)) {
 			if (ref_num != NULL)
 				*ref_num = entry->ref_num;
@@ -782,7 +865,7 @@ void classic_desk_task(void)
 		uint32_t due;
 		int16_t delay;
 
-		if (entry->resource == NULL || !entry->desk)
+		if (!is_open(entry) || !entry->desk)
 			continue;
 		dce = dce_bytes(entry);
 		if (dce == NULL)
@@ -792,7 +875,7 @@ void classic_desk_task(void)
 			if ((int32_t)(now - due) >= 0) {
 				(void)desk_control(entry, ACC_RUN, NULL, 0);
 				dce = dce_bytes(entry);
-				if (dce == NULL)
+				if (dce == NULL || !is_open(entry))
 					continue;
 				delay = (int16_t)classic_get16(dce + DCE_DELAY);
 				classic_put32(dce + DCE_CURTICKS, now + (uint16_t)(delay > 0 ? delay : 1));
@@ -814,7 +897,7 @@ static struct driver_entry *menu_owner(uint16_t selected_menu)
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;
 
-		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
+		if (is_open(entry) && entry->desk && (dce = dce_bytes(entry)) != NULL
 			&& classic_get16(dce + DCE_MENU) == owner_menu)
 			return entry;
 	}
@@ -862,7 +945,7 @@ int classic_desk_any_open(void)
 	unsigned i;
 
 	for (i = 0; i < UNIT_COUNT; i++)
-		if (drivers.unit[i].resource != NULL && drivers.unit[i].desk)
+		if (is_open(&drivers.unit[i]) && drivers.unit[i].desk)
 			return 1;
 	return 0;
 }
@@ -875,7 +958,7 @@ int classic_desk_any_window(void)
 		struct driver_entry *entry = &drivers.unit[i];
 		uint8_t *dce;
 
-		if (entry->resource != NULL && entry->desk && (dce = dce_bytes(entry)) != NULL
+		if (is_open(entry) && entry->desk && (dce = dce_bytes(entry)) != NULL
 			&& classic_get32(dce + DCE_WINDOW) != 0)
 			return 1;
 	}
@@ -887,6 +970,6 @@ void classic_desk_close_all(void)
 	unsigned i;
 
 	for (i = 0; i < UNIT_COUNT; i++)
-		if (drivers.unit[i].resource != NULL && drivers.unit[i].desk)
+		if (is_open(&drivers.unit[i]) && drivers.unit[i].desk)
 			classic_desk_close(drivers.unit[i].ref_num);
 }
