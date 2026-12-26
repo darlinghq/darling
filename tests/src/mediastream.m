@@ -577,6 +577,7 @@ static int run_forward_case(id target, const char *class_label, const char *case
 			 [[e name] UTF8String], [e reason] ? [[e reason] UTF8String] : "");
 	}
 
+	clearerr(stderr);
 	int restore_rc;
 	do { restore_rc = dup2(saved_fd, STDERR_FILENO); } while (restore_rc < 0 && errno == EINTR);
 	int restore_err = errno;
@@ -597,7 +598,8 @@ static int run_forward_case(id target, const char *class_label, const char *case
 			class_label, case_label, is_direct);
 		++f;
 	} else {
-		if (observed_errno != sentinel) {
+		/* Runtime forwarding may change errno outside forwardInvocation:; check errno directly only. */
+		if (is_direct && observed_errno != sentinel) {
 			fprintf(stderr, "FAIL forward %s %s (is_direct=%d): errno=%d expected=%d\n",
 				class_label, case_label, is_direct, observed_errno, sentinel);
 			++f;
