@@ -92,7 +92,10 @@ static int check_macho_metadata(const void *fbase)
 	int dysym = 0, sig = 0, has_id = 0, deps = 0, sys = 0, objc = 0, fnd = 0, cf = 0, bad = 0;
 	uint32_t nextdef = 0;
 	for (uint32_t i = 0; i < mh->ncmds; ++i) {
-		if (off > mh->sizeofcmds || mh->sizeofcmds - off < sizeof(struct load_command)) return 1;
+		if (off > mh->sizeofcmds || mh->sizeofcmds - off < sizeof(struct load_command)) {
+			printf("FAIL macho load command table truncated\n");
+			return 1;
+		}
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
 		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) {
 			printf("FAIL macho cmdsize overflow\n");
@@ -103,13 +106,23 @@ static int check_macho_metadata(const void *fbase)
 			++dysym;
 		} else if (lc->cmd == LC_CODE_SIGNATURE) {
 			sig = 1;
-		} else if (lc->cmd == LC_ID_DYLIB && lc->cmdsize >= sizeof(struct dylib_command)) {
+		} else if (lc->cmd == LC_ID_DYLIB) {
+			if (has_id) { printf("FAIL macho duplicate LC_ID_DYLIB\n"); ++bad; }
+			if (lc->cmdsize < sizeof(struct dylib_command)) { printf("FAIL macho id cmd\n"); return 1; }
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
+			if (dc->dylib.name.offset >= lc->cmdsize) { printf("FAIL macho id offset\n"); return 1; }
+			const char *id_nm = (const char *)dc + dc->dylib.name.offset;
+			size_t maxl = lc->cmdsize - dc->dylib.name.offset;
+			if (strnlen(id_nm, maxl) == maxl) { printf("FAIL macho id unterminated\n"); return 1; }
+			if (!ends_with(id_nm, "/ToneLibrary.framework/Versions/A/ToneLibrary")) {
+				printf("FAIL macho id name %s\n", id_nm);
+				++bad;
+			}
 			if (dc->dylib.compatibility_version != 0x00010000U || dc->dylib.current_version != 0x00010000U) {
 				printf("FAIL macho version %#x/%#x\n", dc->dylib.compatibility_version, dc->dylib.current_version);
 				++bad;
 			}
-			has_id = 1;
+			++has_id;
 		} else if (lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB ||
 			   lc->cmd == LC_REEXPORT_DYLIB || lc->cmd == LC_LAZY_LOAD_DYLIB ||
 			   lc->cmd == LC_LOAD_UPWARD_DYLIB) {
@@ -128,7 +141,7 @@ static int check_macho_metadata(const void *fbase)
 		}
 		off += lc->cmdsize;
 	}
-	if (dysym != 1 || nextdef != 165 || !sig || !has_id || deps != 4 ||
+	if (dysym != 1 || nextdef != 165 || !sig || has_id != 1 || deps != 4 ||
 	    sys != 1 || objc != 1 || fnd != 1 || cf != 1 || bad) {
 		printf("FAIL macho dysym=%d nextdef=%u sig=%d id=%d deps=%d (%d,%d,%d,%d)\n",
 		       dysym, nextdef, sig, has_id, deps, sys, objc, fnd, cf);
