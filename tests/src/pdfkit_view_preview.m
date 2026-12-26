@@ -76,6 +76,14 @@ static void checkPixels(CountingPDFView *view, NSInteger redX, NSInteger redY, N
     CHECK([red redComponent] > 0.9 && [red greenComponent] < 0.1);
     CHECK([white redComponent] > 0.9 && [white greenComponent] > 0.9);
     CHECK([corner redComponent] < 0.1);
+    if (!([red redComponent] > 0.9 && [red greenComponent] < 0.1 && [white redComponent] > 0.9 &&
+          [white greenComponent] > 0.9 && [corner redComponent] < 0.1))
+        // Which call it was, and the red and green components it read.
+        fprintf(stderr, "checkPixels scale %g bounds origin %g,%g: red %ld,%ld is %g/%g, white %ld,%ld is %g/%g, corner %g/%g\n",
+                (double)[view scaleFactor], (double)[view bounds].origin.x, (double)[view bounds].origin.y,
+                (long)redX, (long)redY, (double)[red redComponent], (double)[red greenComponent],
+                (long)whiteX, (long)whiteY, (double)[white redComponent], (double)[white greenComponent],
+                (double)[corner redComponent], (double)[corner greenComponent]);
 }
 
 static void checkFactors(PDFView *view)
