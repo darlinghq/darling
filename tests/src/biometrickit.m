@@ -12,7 +12,9 @@
 #import <BiometricKit/BiometricKit.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <mach-o/loader.h>
 #include <objc/runtime.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,6 +156,136 @@ static int check_fn(void *h, const void *fw_base, const struct FnCase *tc)
 	if (after_errno != EIO) { printf("FAIL fn %s errno %d != %d\n", tc->sym, after_errno, EIO); ++f; }
 	if (strstr(buf, "Stub called:") == NULL || strstr(buf, tc->sym) == NULL) {
 		printf("FAIL fn %s missing diagnostic\n", tc->sym);
+		++f;
+	}
+	return f;
+}
+
+static int check_fn_closed_stderr(const struct FnCase *tc)
+{
+	if (fflush(stderr) != 0) {
+		printf("FAIL fn %s fflush before closed stderr\n", tc->sym);
+		return 1;
+	}
+	int saved_fd = dup(STDERR_FILENO);
+	if (saved_fd < 0) {
+		printf("FAIL fn %s dup stderr\n", tc->sym);
+		return 1;
+	}
+	close(STDERR_FILENO);
+	void *ret = (void *)0x1;
+	int after_errno = 0, threw = 0, restore_rc = 0;
+	@try {
+		errno = EIO;
+		ret = ((bk_stub_fn_t)tc->addr)();
+		after_errno = errno;
+	} @catch (NSException *e) {
+		printf("FAIL fn %s closed stderr threw %s\n", tc->sym, [[e name] UTF8String]);
+		threw = 1;
+	} @finally {
+		clearerr(stderr);
+		if (dup2_eintr(saved_fd, STDERR_FILENO) < 0) restore_rc = -1;
+		close(saved_fd);
+	}
+	if (restore_rc != 0) {
+		printf("FAIL fn %s restore stderr\n", tc->sym);
+		return 1;
+	}
+	if (threw) return 1;
+	if (ret != NULL || after_errno != EIO) {
+		printf("FAIL fn %s closed stderr ret=%p errno=%d (expected NULL, %d)\n",
+		       tc->sym, ret, after_errno, EIO);
+		return 1;
+	}
+	return 0;
+}
+
+static int check_macho_metadata(const void *fw_base)
+{
+	const struct mach_header_64 *mh = (const struct mach_header_64 *)fw_base;
+	if (mh == NULL || mh->magic != MH_MAGIC_64) {
+		printf("FAIL macho invalid magic\n");
+		return 1;
+	}
+	const uint8_t *cmds = (const uint8_t *)(mh + 1);
+	uint32_t off = 0, id_count = 0, dysymtab_count = 0, nextdefsym = 0;
+	uint32_t has_codesig = 0, load_count = 0, extra_load = 0;
+	uint32_t hit_sys = 0, hit_objc = 0, hit_found = 0, hit_cf = 0;
+	int f = 0;
+	const uint32_t ver_1_0_0 = (1u << 16);
+
+	for (uint32_t i = 0; i < mh->ncmds; ++i) {
+		if (mh->sizeofcmds - off < sizeof(struct load_command)) {
+			printf("FAIL macho load command overflow at idx %u\n", i);
+			return 1;
+		}
+		const struct load_command *lc = (const struct load_command *)(cmds + off);
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) {
+			printf("FAIL macho bad cmdsize %u at idx %u\n", lc->cmdsize, i);
+			return 1;
+		}
+		if (lc->cmd == LC_DYSYMTAB) {
+			if (lc->cmdsize < sizeof(struct dysymtab_command)) {
+				printf("FAIL macho short LC_DYSYMTAB\n");
+				return 1;
+			}
+			const struct dysymtab_command *ds = (const struct dysymtab_command *)lc;
+			++dysymtab_count;
+			nextdefsym = ds->nextdefsym;
+		} else if (lc->cmd == LC_ID_DYLIB) {
+			if (lc->cmdsize < sizeof(struct dylib_command)) {
+				printf("FAIL macho short LC_ID_DYLIB\n");
+				return 1;
+			}
+			const struct dylib_command *dl = (const struct dylib_command *)lc;
+			++id_count;
+			if (dl->dylib.compatibility_version != ver_1_0_0 ||
+			    dl->dylib.current_version != ver_1_0_0) {
+				printf("FAIL macho LC_ID_DYLIB version 0x%x/0x%x\n",
+				       dl->dylib.compatibility_version, dl->dylib.current_version);
+				++f;
+			}
+		} else if (lc->cmd == LC_CODE_SIGNATURE) {
+			has_codesig = 1;
+		} else if (lc->cmd == LC_LOAD_DYLIB) {
+			if (lc->cmdsize < sizeof(struct dylib_command)) {
+				printf("FAIL macho short LC_LOAD_DYLIB\n");
+				return 1;
+			}
+			const struct dylib_command *dl = (const struct dylib_command *)lc;
+			uint32_t noff = dl->dylib.name.offset;
+			if (noff < sizeof(struct dylib_command) || noff >= lc->cmdsize) {
+				printf("FAIL macho bad LC_LOAD_DYLIB name offset %u\n", noff);
+				return 1;
+			}
+			const char *name = (const char *)lc + noff;
+			size_t max_len = lc->cmdsize - noff;
+			if (strnlen(name, max_len) >= max_len) {
+				printf("FAIL macho unterminated LC_LOAD_DYLIB name\n");
+				return 1;
+			}
+			++load_count;
+			if (ends_with(name, "/libSystem.B.dylib")) ++hit_sys;
+			else if (ends_with(name, "/libobjc.A.dylib")) ++hit_objc;
+			else if (strstr(name, "/Foundation.framework/") != NULL) ++hit_found;
+			else if (strstr(name, "/CoreFoundation.framework/") != NULL) ++hit_cf;
+			else { printf("FAIL macho unexpected LC_LOAD_DYLIB %s\n", name); ++f; }
+		} else if (lc->cmd == LC_LOAD_WEAK_DYLIB || lc->cmd == LC_REEXPORT_DYLIB ||
+			   lc->cmd == LC_LOAD_UPWARD_DYLIB) {
+			++extra_load;
+		}
+		off += lc->cmdsize;
+	}
+	if (dysymtab_count != 1 || nextdefsym != 150) {
+		printf("FAIL macho LC_DYSYMTAB count=%u nextdefsym=%u\n", dysymtab_count, nextdefsym);
+		++f;
+	}
+	if (id_count != 1) { printf("FAIL macho LC_ID_DYLIB count=%u\n", id_count); ++f; }
+	if (!has_codesig) { printf("FAIL macho missing LC_CODE_SIGNATURE\n"); ++f; }
+	if (load_count != 4 || hit_sys != 1 || hit_objc != 1 || hit_found != 1 ||
+	    hit_cf != 1 || extra_load != 0) {
+		printf("FAIL macho deps load=%u sys=%u objc=%u found=%u cf=%u extra=%u\n",
+		       load_count, hit_sys, hit_objc, hit_found, hit_cf, extra_load);
 		++f;
 	}
 	return f;
@@ -368,8 +500,10 @@ int main(void)
 			printf("FAIL dlopen BiometricKit.framework\n");
 			return 1;
 		}
+		f += check_macho_metadata(fw.dli_fbase);
 		for (size_t i = 0; i < sizeof(kStrings) / sizeof(kStrings[0]); ++i) f += check_str(h, fw.dli_fbase, &kStrings[i]);
 		for (size_t i = 0; i < sizeof(kFns) / sizeof(kFns[0]); ++i) f += check_fn(h, fw.dli_fbase, &kFns[i]);
+		f += check_fn_closed_stderr(&kFns[0]);
 		for (size_t i = 0; i < sizeof(kClasses) / sizeof(kClasses[0]); ++i) f += check_cls(h, fw.dli_fbase, &kClasses[i]);
 		dlclose(h);
 		if (f != 0) {

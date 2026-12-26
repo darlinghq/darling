@@ -44,14 +44,8 @@ BIOMETRICKIT_EXPORT NSString * const kBiometricKitTemplateUpdated = @"BKTemplate
 static void *bk_stub_log(const char *sym)
 {
 	int saved_errno = errno;
-	char buf[160];
-	const char *label = (sym != NULL) ? sym : "(null)";
-	int n = snprintf(buf, sizeof(buf), "Stub called: BiometricKit %s\n", label);
-	if (n > 0) {
-		size_t len = ((size_t)n < sizeof(buf)) ? (size_t)n : (sizeof(buf) - 1);
-		(void)fwrite(buf, 1, len, stderr);
-		(void)fflush(stderr);
-	}
+	fprintf(stderr, "Stub called: BiometricKit %s\n", sym);
+	fflush(stderr);
 	errno = saved_errno;
 	return NULL;
 }
