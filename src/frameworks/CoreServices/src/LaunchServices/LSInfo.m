@@ -352,6 +352,8 @@ LSGetApplicationForInfo(
 	return retval;
 }
 
+static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole);
+
 CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LSRolesMask inRoleMask, CFErrorRef  _Nullable *outError)
 {
 	__block CFURLRef retval;
@@ -363,6 +365,11 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 			*outError = CFErrorCreate(NULL, kCFErrorDomainOSStatus, fnfErr, NULL);
 		return NULL;
 	}
+
+	// The application the user chose for the type comes before the ones the applications declare
+	CFURLRef chosen = inContentType != NULL ? copyChosenApplicationForContentType(inContentType, inRoleMask) : NULL;
+	if (chosen != NULL)
+		return chosen;
 
 	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id LEFT JOIN app_doc_uti AU on AU.doc=AD.id WHERE bundle.package_type='APPL' AND uti=?";
@@ -471,8 +478,6 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 	} LS_END_DATABASE;
 	return found;
 }
-
-static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole);
 
 OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
 {

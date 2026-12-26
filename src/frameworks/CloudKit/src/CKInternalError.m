@@ -20,7 +20,18 @@
 #import <CloudKit/CKInternalError.h>
 #import <darling-stub-forwarding.h>
 
+// Test: tests/src/cloudkit_internal_error.m
 @implementation CKInternalError
+
++ (instancetype)errorWithCode:(NSInteger)code format:(NSString *)format, ...
+{
+    va_list arguments;
+    va_start(arguments, format);
+    NSString *text = [[NSString alloc] initWithFormat:format arguments:arguments];
+    va_end(arguments);
+    return [[self alloc] initWithDomain:@"CKInternalErrorDomain" code:code
+                               userInfo:@{ NSLocalizedDescriptionKey : text, @"CKErrorDescription" : text }];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
