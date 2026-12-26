@@ -142,7 +142,7 @@ SIRIKITINVOCATION_STUB_FN(SKIDefaultLog)
 #undef SIRIKITINVOCATION_STUB_FN
 
 /* Data by the Rung 4 probe. GUESS: type and value. */
-SIRIKITINVOCATION_EXPORT const void * const SKILogSubsystem = NULL;
+SIRIKITINVOCATION_EXPORT const void *SKILogSubsystem = NULL;
 
 /* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
 SIRIKITINVOCATION_EXPORT const double SiriKitInvocationVersionNumber = 1.0;

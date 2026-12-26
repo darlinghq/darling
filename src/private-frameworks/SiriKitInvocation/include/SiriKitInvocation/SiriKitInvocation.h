@@ -141,7 +141,7 @@ SIRIKITINVOCATION_EXPORT extern NSString * const kMessageSendViaSnippetDirectInv
 SIRIKITINVOCATION_EXPORT void *SKIDefaultLog(void);
 
 /* Data by the Rung 4 probe. GUESS: type and value. */
-SIRIKITINVOCATION_EXPORT extern const void * const SKILogSubsystem;
+SIRIKITINVOCATION_EXPORT extern const void *SKILogSubsystem;
 
 /* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
 SIRIKITINVOCATION_EXPORT extern const double SiriKitInvocationVersionNumber;
