@@ -22,6 +22,7 @@
 #include <limits.h>
 #include <linux/futex.h>
 #include <linux/limits.h>
+#include <malloc.h>
 #include <poll.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -2681,6 +2682,16 @@ early:
 		map_code_image(process, &early_images[i]);
 }
 
+// Translating takes large scratch allocations on whichever thread meets new code. By default the C library keeps such
+// memory for the thread's own heap after it is freed (and raises its thresholds the more is freed), several megabytes
+// per thread in every process. Fixed thresholds give it back, and few heaps leave less behind.
+static void limit_translator_heap(void)
+{
+	mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+	mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+	mallopt(M_ARENA_MAX, 2);
+}
+
 static void load_backend(void)
 {
 	void* backend = open_backend();
@@ -2730,6 +2741,7 @@ static void load_backend(void)
 
 	// Dynarmic fixes the size of its shared reservation table when it
 	// constructs the process. A full table makes pthread creation fail.
+	limit_translator_heap();
 	process = create_process(128, flags, 0);
 	if (!process) {
 		fputs("mldr: cannot create ARM64 process state\n", stderr);
