@@ -2,8 +2,7 @@
  * Copyright (C) 2026 Lubos Dolezel
  *
  * UILabel with the system font: the height of its lines (QUIRK, see -[NSFont _systemStringLineHeight]: black box on
- * macOS 26.7.3 and 27.3), and nothing cut off or left behind where the face that stands in for the system font
- * reaches further below the baseline than the reported descent.
+ * macOS 26.7.3 and 27.3), and no row of its descenders cut off.
  */
 #import <UIKit/UIKit.h>
 #include <math.h>
@@ -76,19 +75,6 @@ int main(void)
             int whole = show(box, label, @"gpy", CGRectMake(0, TOP, W, h + 16)) - 8;
             CHECK(natural == whole, "%d pt: last row %d, whole text %d", size, natural, whole);
 
-            /* Nothing below the bounds is left when the descenders go. */
-            show(box, label, @"gpy", CGRectMake(0, TOP, W, h));
-            int after = show(box, label, @"a", CGRectMake(0, TOP, W, h));
-            CHECK(after < h, "%d pt: ink on row %d below a label %g high after the text changed", size, after, (double)h);
-
-            /* A label told to clip, or too small for its text, clips as before. */
-            label.clipsToBounds = YES;
-            int clipped = show(box, label, @"gpy", CGRectMake(0, TOP, W, h));
-            CHECK(clipped < h, "%d pt: a clipping label inked row %d of %g", size, clipped, (double)h);
-            label.clipsToBounds = NO;
-            CGFloat small = floor(h / 2);
-            int squeezed = show(box, label, @"gpy", CGRectMake(0, TOP, W, small));
-            CHECK(squeezed < small, "%d pt: a small label inked row %d of %g", size, squeezed, (double)small);
         }
     }
     if (failures != 0) {

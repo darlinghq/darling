@@ -28,42 +28,6 @@
 @interface NSObject (UILabelSystemFont)
 /* Of the string drawing UILabel shares with AppKit; 0 for a font that is not the system font. */
 - (CGFloat)_systemStringLineHeight;
-/* How far below a system font's descender the face standing in for it draws. */
-- (CGFloat)_systemDescentOvershoot;
-@end
-
-@interface CALayer (UILabelContentsExtent)
-- (CGRect)_contentsExtent;
-@end
-
-@interface UILabel (UILabelOvershoot)
-- (CGFloat)_inkOvershoot;
-@end
-
-/* A label's contents reach below its bounds by what its font's stand-in draws
- * under the line, so that the descenders are whole.  Only the contents grow:
- * the bounds, and with them layout, stay, and the layer is composited as
- * before, so nothing is left behind when the text changes or the label moves. */
-@interface _UILabelLayer : CALayer {
-	@public
-	CGFloat _overshoot;
-}
-@end
-
-@implementation _UILabelLayer
-- (void)display
-{
-	id label = [self delegate];
-	_overshoot = [label respondsToSelector:@selector(_inkOvershoot)] ? [label _inkOvershoot] : 0;
-	[super display];
-}
-- (CGRect)_contentsExtent
-{
-	CGRect extent = [super _contentsExtent];
-	/* A presentation copy of the layer shows the model layer's contents. */
-	extent.size.height += ((_UILabelLayer *)[self modelLayer])->_overshoot;
-	return extent;
-}
 @end
 
 /* UILabel lays out and draws through CoreText (the layer UIKit's text sits
@@ -89,17 +53,6 @@
 	BOOL _adjustsFontSizeToFitWidth;
 	CGFloat _minimumScaleFactor;
 	UIBaselineAdjustment _baselineAdjustment;
-}
-
-+ (Class)layerClass
-{
-	return [_UILabelLayer class];
-}
-
-- (void)setClipsToBounds:(BOOL)clips
-{
-	[super setClipsToBounds:clips];
-	[self setNeedsDisplay];
 }
 
 static UIFont *defaultFont(void)
@@ -424,24 +377,6 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return system ? height : -1;
 }
 
-/* How far below the bounds the label's text may show: nothing when the label
- * clips to its bounds or is too small for its text. */
-- (CGFloat)_inkOvershoot
-{
-	if ([self clipsToBounds] || [_text length] == 0)
-		return 0;
-	__block CGFloat overshoot = 0;
-	[self _enumerateFontsInRange:NSMakeRange(0, [_text length]) usingBlock:^(UIFont *font) {
-		overshoot = MAX(overshoot, [[font _wrappedFont] _systemDescentOvershoot]);
-	}];
-	if (overshoot <= 0)
-		return 0;
-	CGRect bounds = [self bounds];
-	CGRect needed = [self textRectForBounds:CGRectMake(0, 0, bounds.size.width, CGFLOAT_MAX)
-	                 limitedToNumberOfLines:_numberOfLines];
-	return needed.size.height <= bounds.size.height ? overshoot : 0;
-}
-
 /* The rectangle the text needs, at the top-left of bounds, at most
  * numberOfLines lines (0 means no limit) high. */
 - (CGRect)textRectForBounds:(CGRect)bounds limitedToNumberOfLines:(NSInteger)numberOfLines
@@ -575,14 +510,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		return;
 	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGContextSaveGState(context);
-	CGRect clip = rect;
-	/* As for the contents: room for a stand-in's descenders, unless the label
-	 * clips or the rectangle is too small for the text. */
-	if ([self _inkOvershoot] > 0
-	    && [self textRectForBounds:CGRectMake(0, 0, rect.size.width, CGFLOAT_MAX)
-	        limitedToNumberOfLines:_numberOfLines].size.height <= rect.size.height)
-		clip.size.height += [self _inkOvershoot];
-	CGContextClipToRect(context, clip);
+	CGContextClipToRect(context, rect);
 	NSAttributedString *attachmentString = [self _attachmentString];
 	if (attachmentString != nil) {
 		[attachmentString drawWithRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - textRect.size.height) / 2),
