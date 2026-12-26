@@ -351,6 +351,7 @@
   "pfw-ShazamInsights": {"dirs": ["src/private-frameworks/ShazamInsights"], "deps": ["fw-CoreLocation"]},
   "pfw-ShazamKitUI": {"dirs": ["src/private-frameworks/ShazamKitUI"], "deps": ["fw-ShazamKit"]},
   "pfw-SidecarCore": {"dirs": ["src/private-frameworks/SidecarCore"], "deps": []},
+  "pfw-SidecarUI": {"dirs": ["src/private-frameworks/SidecarUI"], "deps": ["gui-cluster"]},
   "pfw-SkyLight": {"dirs": ["src/private-frameworks/SkyLight"], "deps": ["gui-cluster"]},
   "pfw-SoftLinking": {"dirs": ["src/private-frameworks/SoftLinking"], "deps": []},
   "pfw-SoftwareUpdate": {"dirs": ["src/private-frameworks/SoftwareUpdate"], "deps": []},
