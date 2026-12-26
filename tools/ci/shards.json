@@ -197,6 +197,7 @@
   "pfw-AOSAccounts": 1,
   "pfw-AOSKit": 1,
   "pfw-AVConference": 2,
+  "pfw-AVFoundationCF": 0,
   "pfw-AccessibilitySharedUISupport": 1,
   "pfw-AccessibilitySupport": 1,
   "pfw-ActionKit": 1,

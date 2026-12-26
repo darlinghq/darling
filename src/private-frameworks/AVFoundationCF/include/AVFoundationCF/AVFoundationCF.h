@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef AVFOUNDATIONCF_H
+#define AVFOUNDATIONCF_H
+
+#import <Foundation/Foundation.h>
+#import <MediaToolbox/FigBaseCALayer.h>
+#import <QuartzCore/CALayer.h>
+#import <QuartzCore/CATextLayer.h>
+
+#ifndef AVFOUNDATIONCF_EXPORT
+#define AVFOUNDATIONCF_EXPORT __attribute__((visibility("default")))
+#endif
+
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFApplicationAuthorizationChallengeProviderFairPlay;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFApplicationAuthorizationChallengeProviderNone;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetAssociatedSubtitlesTrackReferencesKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetConsolidateTrackFallbacksWithinMediaSelectionOptionsKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadCompleteFailedNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadCompleteNotificationErrorKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadCompleteSuccessNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionAllowHighDynamicRangeKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionCurrentLoadedTimeRangesKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionDidResolveMediaSelectionNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionDownloadFailedNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionDownloadInterstitials;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionDownloadSucceededNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionInterstitialMediaSelectionCriteria;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionLoadedTimeRangesChangedNotification;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMaximumAudioSampleRateKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMediaSelectionKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMediaSelectionPrefersMultichannelOnlyKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMinimumRequiredMediaBitrateKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionMinimumRequiredPresentationSizeKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionNewlyLoadedTimeRangeKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionPrefersLosslessAudioKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadSessionPrefersMostCompatibleRendition;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadTaskMediaSelectionPrefersMultichannelForMostPreferredLanguageOnlyKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadTaskMediaSelectionsForMultichannelKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetDownloadTaskMinimumRequiredMediaBitrateForHEVCKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetAppleM4V1080pHD;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetAppleM4V720pHD;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetAppleM4VAppleTV;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetAppleM4VAppleTVHiRes;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetAppleM4ViPod;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetFastStart;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetICPL;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetICPLAux;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetICPLAuxHD;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetICPLHD;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetPassthrough;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetPhotoStream;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetExportPresetPhotoStreamHD;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetForcedOnlySubtitlesTrackReferencesKey;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetImageGeneratorApertureModeCleanAperture;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetImageGeneratorApertureModeEncodedPixels;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetImageGeneratorApertureModeProductionAperture;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyAvailableChapterLocales;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyAvailableMediaCharacteristicsWithMediaSelectionOptions;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyAvailableMetadataFormats;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyAvailableVideoDynamicRanges;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyCommonMetadata;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyDuration;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyHasCompressedMovieAtom;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyHasProtectedContent;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyLyrics;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyMaximumVideoResolution;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyNaturalSize;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyPlayable;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyPreferredRate;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyPreferredTransform;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyResolvedURL;
+AVFOUNDATIONCF_EXPORT extern NSString * const AVCFAssetPropertyTracks;
+
+AVFOUNDATIONCF_EXPORT @interface AVCFInternalPlayerLayer : FigBaseCALayer @end
+AVFOUNDATIONCF_EXPORT @interface AVCFInternalSubtitleLayer : CALayer @end
+AVFOUNDATIONCF_EXPORT @interface AVCInternalHUDLayer : CATextLayer @end
+
+#endif

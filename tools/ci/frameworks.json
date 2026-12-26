@@ -206,6 +206,7 @@
   "pfw-APFS": {"dirs": ["src/private-frameworks/APFS"], "deps": []},
   "pfw-ARKitFoundation": {"dirs": ["src/private-frameworks/ARKitFoundation"], "deps": []},
   "pfw-AVConference": {"dirs": ["src/private-frameworks/AVConference"], "deps": []},
+  "pfw-AVFoundationCF": {"dirs": ["src/private-frameworks/AVFoundationCF"], "deps": ["fw-MediaToolbox", "gui-cluster"]},
   "pfw-AccessibilitySharedUISupport": {"dirs": ["src/private-frameworks/AccessibilitySharedUISupport"], "deps": []},
   "pfw-AccessibilitySupport": {"dirs": ["src/private-frameworks/AccessibilitySupport"], "deps": []},
   "pfw-AccountsUI": {"dirs": ["src/private-frameworks/AccountsUI"], "deps": ["gui-cluster"]},
