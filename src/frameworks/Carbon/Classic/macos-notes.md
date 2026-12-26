@@ -50,3 +50,27 @@ All four remaining `tests/ppc-cfm/` files that used Linux-only `MAP_FIXED_NOREPL
 - `check_pkg3` `Status` check: `src/frameworks/Carbon/LaunchCFMApp/cfm_classic_calls.c:video_driver_pb` needs `env->guest` translation instead of raw `(uint8_t *)(uintptr_t)pb`.
 - `check_m68k_call` / `check_m68k_imports`: `src/external/moira` is an empty directory (0 entries) in this worktree, and `emu_m68k.cpp` (`libdarling-m68k`) plus `cfm_m68k.c` still assume `host == guest` below 4 GiB (no `guest_base` hook yet).
 - `pefrun.c`: `darling-dolphin-ppc` (`PEF_RUN_DOLPHIN_DIR`) is not checked out on this machine.
+
+## Known issues: `cfm_resfork` and `cfm_memfrag` fail on macOS
+
+Both fail on arm64 and on x86_64 (Rosetta 2), and pass on Linux. Both are faults of the tests, not of LaunchCFMApp.
+
+- `cfm_resfork`, 2 of 45 checks:
+
+  ```
+  FAIL: and the open resource file stands for the application file, not for the sidecar (a program finds its own file's name and folder with PBGetFCBInfo on its resource file and opens it)
+  FAIL: the open resource file stands for the application file, not for the temporary file
+  FAIL: 45 checks, 2 failures
+  ```
+
+  `cfm_resfork.c` passes the application's path through `realpath`. The test makes its files in `$TMPDIR`, which macOS puts under
+  `/var`, a symbolic link to `/private/var`, and compares the answer with the unresolved path. With `$TMPDIR` set to the resolved
+  path all 45 checks pass.
+- `cfm_memfrag` does not link:
+
+  ```
+  ld: unknown options: --wrap=pthread_mutex_unlock
+  ```
+
+  `test_release_all_owns` needs a second thread to run where the table's lock is let go, and gets there with `--wrap`, which Mach-O's
+  linker does not have.
