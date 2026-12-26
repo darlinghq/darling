@@ -11,4 +11,7 @@
 | Selector `setEnableDrawingAttachmentViews:` of `NSTextView` | 4 | The "unrecognized selector" exception in a Darling guest |
 | `enableDrawingAttachmentViews`, the types of the setter, the first value and the shared storage | 4 | A program that calls the methods by name on macOS 26.7.3 (Intel) |
 | Effect of that value on drawing | - | Not measured; the value is stored only |
+| Classes, methods and Swift types of the drawing model | Public documentation | Apple's PencilKit reference |
+| Names of the ink type constants | 5 | Imports of the Freeform executable |
+| Raw values and widths of the ink types, `com.apple.drawing` | 4 | A program that uses the public API on macOS 26.7.3 (Intel) |
 | Versions `A` and `1.0.0` | GUESS | Darling's defaults |

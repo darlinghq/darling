@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef PENCILKIT_PENCILKIT_H
+#define PENCILKIT_PENCILKIT_H
+
+#import <PencilKit/PKInk.h>
+#import <PencilKit/PKInkingTool.h>
+
+#endif
