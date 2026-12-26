@@ -75,6 +75,8 @@ NSString *const UIPresentationControllerPresentationTransitionWillBeginNotificat
 NSString *const _UISBHSMainHostWindowDidEndLiveResizeNotification = @"_UISBHSMainHostWindowDidEndLiveResizeNotification";
 NSString *const _UISBHSMainHostWindowDidStartLiveResizeNotification = @"_UISBHSMainHostWindowDidStartLiveResizeNotification";
 NSString *const _UISceneConnectionOptionsSourceApplicationKey = @"_UISceneConnectionOptionsSourceApplicationKey";
+NSString *const _UISceneDidCompleteSystemSnapshotSequence = @"UISceneDidCompleteSystemSnapshotSequence";
+NSString *const _UISceneWillBeginSystemSnapshotSequence = @"UISceneWillBeginSystemSnapshotSequence";
 NSString *const _UIScrollViewDidEndDeceleratingNotification = @"_UIScrollViewDidEndDeceleratingNotification";
 NSString *const UITextFormattingViewControllerBlockquoteComponentKey = @"UITextFormattingViewControllerBlockquoteComponent";
 NSString *const _UITextViewportLayoutControllerDidLayoutNotification = @"_UITextViewportLayoutControllerDidLayout";

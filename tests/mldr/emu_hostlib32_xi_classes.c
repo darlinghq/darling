@@ -109,29 +109,50 @@ static void fake_xi_free_device_info(struct host_xi_device_info* info)
 enum { T_INT, T_PINT, T_PCINT, T_UCHAR, T_PUCHAR, T_PCUCHAR, T_BOX, T_PBOX, T_FN_BOX, T_FN_CSTR, T_FN_CPINT, T_FN_MUTI, T_FN_MUTU, T_COUNT };
 #define SZ(i386, host, ppc) { i386, host, ppc }
 
+// The names of the description, each in a slot of its own; a name is the offset of its slot
+#define NAME_SIZE 32
+#define NAME(slot) ((slot) * NAME_SIZE)
+static const char g_names[][NAME_SIZE] = {
+	[T_INT] = "int",
+	[T_PINT] = "int *",
+	[T_PCINT] = "const int *",
+	[T_UCHAR] = "unsigned char",
+	[T_PUCHAR] = "unsigned char *",
+	[T_PCUCHAR] = "const unsigned char *",
+	[T_BOX] = "struct box",
+	[T_PBOX] = "struct box *",
+	[T_FN_BOX] = "get_box",
+	[T_FN_CSTR] = "get_cstr",
+	[T_FN_CPINT] = "get_cpint",
+	[T_FN_MUTI] = "check_mut_int",
+	[T_FN_MUTU] = "check_mut_uchar",
+	[T_COUNT + 0] = "ro",
+	[T_COUNT + 1] = "rw",
+};
+
 static const struct emu_hl_type g_types[T_COUNT] = {
-	[T_INT] = { .kind = EMU_HL_SINT, .flags = EMU_HL_F_SAME, .size = SZ(4, 4, 4), .align = SZ(4, 4, 4), .name = "int" },
-	[T_PINT] = { .kind = EMU_HL_POINTER, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "int *" },
-	[T_PCINT] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "const int *" },
-	[T_UCHAR] = { .kind = EMU_HL_UINT, .flags = EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, .size = SZ(1, 1, 1), .align = SZ(1, 1, 1), .name = "unsigned char" },
-	[T_PUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "unsigned char *" },
-	[T_PCUCHAR] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "const unsigned char *" },
-	[T_BOX] = { .kind = EMU_HL_STRUCT, .first = 0, .count = 2, .size = SZ(8, 16, 8), .align = SZ(4, 8, 4), .name = "struct box" },
-	[T_PBOX] = { .kind = EMU_HL_POINTER, .ref = T_BOX, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "struct box *" },
-	[T_FN_BOX] = { .kind = EMU_HL_FUNCTION, .ref = T_PBOX, .first = 0, .count = 0, .name = "get_box" },
-	[T_FN_CSTR] = { .kind = EMU_HL_FUNCTION, .ref = T_PCUCHAR, .first = 0, .count = 0, .name = "get_cstr" },
-	[T_FN_CPINT] = { .kind = EMU_HL_FUNCTION, .ref = T_PCINT, .first = 0, .count = 0, .name = "get_cpint" },
-	[T_FN_MUTI] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 0, .count = 1, .name = "check_mut_int" },
-	[T_FN_MUTU] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 1, .count = 1, .name = "check_mut_uchar" },
+	[T_INT] = { .kind = EMU_HL_SINT, .flags = EMU_HL_F_SAME, .size = SZ(4, 4, 4), .align = SZ(4, 4, 4), .name = NAME(T_INT) },
+	[T_PINT] = { .kind = EMU_HL_POINTER, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PINT) },
+	[T_PCINT] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PCINT) },
+	[T_UCHAR] = { .kind = EMU_HL_UINT, .flags = EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, .size = SZ(1, 1, 1), .align = SZ(1, 1, 1), .name = NAME(T_UCHAR) },
+	[T_PUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PUCHAR) },
+	[T_PCUCHAR] = { .kind = EMU_HL_POINTER, .flags = EMU_HL_F_CONST, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PCUCHAR) },
+	[T_BOX] = { .kind = EMU_HL_STRUCT, .first = 0, .count = 2, .size = SZ(8, 16, 8), .align = SZ(4, 8, 4), .name = NAME(T_BOX) },
+	[T_PBOX] = { .kind = EMU_HL_POINTER, .ref = T_BOX, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PBOX) },
+	[T_FN_BOX] = { .kind = EMU_HL_FUNCTION, .ref = T_PBOX, .first = 0, .count = 0, .name = NAME(T_FN_BOX) },
+	[T_FN_CSTR] = { .kind = EMU_HL_FUNCTION, .ref = T_PCUCHAR, .first = 0, .count = 0, .name = NAME(T_FN_CSTR) },
+	[T_FN_CPINT] = { .kind = EMU_HL_FUNCTION, .ref = T_PCINT, .first = 0, .count = 0, .name = NAME(T_FN_CPINT) },
+	[T_FN_MUTI] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 0, .count = 1, .name = NAME(T_FN_MUTI) },
+	[T_FN_MUTU] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 1, .count = 1, .name = NAME(T_FN_MUTU) },
 };
 
 static const struct emu_hl_field g_fields[] = {
-	{ .type = T_PINT, .offset_bits = SZ(0, 0, 0), .name = "ro" },
-	{ .type = T_PINT, .offset_bits = SZ(32, 64, 32), .name = "rw" },
+	{ .type = T_PINT, .offset_bits = SZ(0, 0, 0), .name = NAME(T_COUNT + 0) },
+	{ .type = T_PINT, .offset_bits = SZ(32, 64, 32), .name = NAME(T_COUNT + 1) },
 };
 static const uint16_t g_params[] = { T_PINT, T_PUCHAR };
 static const struct emu_hl_library g_lib = {
-	.name = "xi_extra_test", .soname = "libxiextra.so", .types = g_types, .ntypes = T_COUNT,
+	.name = "xi_extra_test", .soname = "libxiextra.so", .strings = g_names[0], .types = g_types, .ntypes = T_COUNT,
 	.fields = g_fields, .params = g_params,
 };
 

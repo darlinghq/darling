@@ -68,6 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)drawInRect:(CGRect)rect;
 @end
 
-FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image);
-FOUNDATION_EXPORT NSData * _Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality);
+FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image) NS_SWIFT_NAME(UIImage.pngData(self:));
+FOUNDATION_EXPORT NSData * _Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality)
+    NS_SWIFT_NAME(UIImage.jpegData(self:compressionQuality:));
 NS_ASSUME_NONNULL_END

@@ -160,6 +160,12 @@ static void report(void (^handler)(NSError *), UISceneErrorCode code)
 - (void)requestSceneSessionActivation:(UISceneSession *)session userActivity:(NSUserActivity *)activity
     options:(UISceneActivationRequestOptions *)options errorHandler:(void (^)(NSError *))errorHandler
 {
+	[self _activateSession:session role:[session role] userActivity:activity errorHandler:errorHandler];
+}
+
+- (void)_activateSession:(UISceneSession *)session role:(UISceneSessionRole)requestedRole
+            userActivity:(NSUserActivity *)activity errorHandler:(void (^)(NSError *))errorHandler
+{
 	UIScene *existing = [session scene];
 	if (existing != nil) {
 		if ([existing isKindOfClass:[UIWindowScene class]]) {
@@ -172,7 +178,7 @@ static void report(void (^handler)(NSError *), UISceneErrorCode code)
 		report(errorHandler, UISceneErrorCodeMultipleScenesNotSupported);
 		return;
 	}
-	UISceneSessionRole role = [session role] ?: UIWindowSceneSessionRoleApplication;
+	UISceneSessionRole role = requestedRole ?: UIWindowSceneSessionRoleApplication;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[self _connectSceneWithRole:role userActivities:activity != nil ? [NSSet setWithObject:activity] : nil
 		                URLContexts:nil activate:YES];
@@ -187,8 +193,8 @@ static void report(void (^handler)(NSError *), UISceneErrorCode code)
 
 - (void)activateSceneSessionForRequest:(UISceneSessionActivationRequest *)request errorHandler:(void (^)(NSError *))errorHandler
 {
-	[self requestSceneSessionActivation:[request session] userActivity:[request userActivity]
-	                            options:[request options] errorHandler:errorHandler];
+	[self _activateSession:[request session] role:[request role] userActivity:[request userActivity]
+	          errorHandler:errorHandler];
 }
 
 - (void)requestSceneSessionDestruction:(UISceneSession *)session options:(UISceneDestructionRequestOptions *)options

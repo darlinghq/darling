@@ -193,6 +193,15 @@ static NSString *archiveKey(NSString *parameter) {
     return filter;
 }
 
+// The defaults first, then the given values.
++ (CIFilter *) filterWithName: (NSString *) name withInputParameters: (NSDictionary *) parameters {
+    CIFilter *filter = [self filterWithName: name];
+    for (NSString *key in parameters) {
+        [filter setValue: [parameters objectForKey: key] forKey: key];
+    }
+    return filter;
+}
+
 - (CIImage *) outputImage {
     return nil;
 }

@@ -63,3 +63,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         target_link_libraries(PhotosUI PRIVATE swiftPhotos)
     endif()
 endif()
+
+# The macOS framework of the same name, which Mac applications link. It is not the UIKit one above.
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+add_framework(PhotosUI
+    TARGET_NAME PhotosUI_macOS
+    CURRENT_VERSION
+    VERSION A
+
+    SOURCES
+        src/PhotosUI_macOS.m
+
+    DEPENDENCIES
+        system
+        objc
+        Foundation
+        AppKit
+)
+# Its own output directory: both binaries are called PhotosUI.
+set_target_properties(PhotosUI_macOS PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/macos")
+set(photosui_macos_dir "${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/PhotosUI.framework")
+InstallSymlink("A" "${photosui_macos_dir}/Versions/Current")
+InstallSymlink("Versions/Current/PhotosUI" "${photosui_macos_dir}/PhotosUI")
