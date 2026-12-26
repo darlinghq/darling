@@ -2284,7 +2284,8 @@ static bool isUnderDisplayCover(WindowRef window)
 // The window that owns the window, for a window system that cannot place a window itself but can attach it to another one
 // (see _CGSWindowSetOwner), NULL for none.
 //  - A classic program keeps its windows together: all of them belong to the first one that was shown, which is the anchor
-//    (the classic Window Manager gives a program one window layer, whose windows come to the front together).
+//    (the classic Window Manager gives a program one window layer, whose windows come to the front together), or to a later one
+//    that the first one can be attached to and that cannot be attached to it (see attachToOwner).
 //  - A floating or utility window belongs to the frontmost document window.
 static WindowRef ownerOfWindow(WindowRef window)
 {
@@ -2315,18 +2316,57 @@ static WindowRef ownerOfWindow(WindowRef window)
 	return owner;
 }
 
-// Tells the window system which window owns the window, before the window is shown.
-static void attachToOwner(WindowRef window)
+// Whether the window has to take the place of the anchor of a classic program: it cannot be attached to the anchor, but the anchor can be
+// attached to it.
+static bool takesPlaceOfAnchor(WindowRef window)
 {
+	return window->classic && g_classicAnchor && g_classicAnchor->visible && window != g_classicAnchor && window != g_displayCover &&
+		!displayIsCovered() && !g_classicAnchor->covered && !_CGSWindowCanAttach(connection(), window->cgsWindow, g_classicAnchor->cgsWindow) &&
+		_CGSWindowCanAttach(connection(), g_classicAnchor->cgsWindow, window->cgsWindow);
+}
+
+// Tells the window system which window owns the window, before the window is shown. Returns the anchor of a classic program that this
+// window takes the place of, or NULL: the caller passes it to followNewAnchor() when this window is shown.
+static WindowRef attachToOwner(WindowRef window)
+{
+	WindowRef before = NULL;
+
 	if (window->classic && (g_classicAnchor == NULL || !g_classicAnchor->visible))
 		g_classicAnchor = window;
+	else if (takesPlaceOfAnchor(window))
+	{
+		before = g_classicAnchor;
+		g_classicAnchor = window;
+	}
 	if (window->shownSeq == 0)
 		window->shownSeq = ++g_shownCounter;
 	window->ownerWindow = ownerOfWindow(window);
 	_CGSWindowSetOwner(connection(), window->cgsWindow, window->ownerWindow ? window->ownerWindow->cgsWindow : 0);
+	return before;
 }
 
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode);
+
+// The window that was the anchor, and the windows that belonged to it, are shown again, attached to the new anchor. They keep their places
+// in the order of the windows: the list starts at the front, and each one goes behind the one in front of it.
+static void followNewAnchor(WindowRef before)
+{
+	WindowRef again[64];
+	int count = 0;
+
+	if (before == NULL)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 64; w = w->next)
+	{
+		if ((w == before || w->ownerWindow == before) && w != g_classicAnchor && w->visible && !w->collapsed && !w->appHidden && !w->covered &&
+			!w->screen && w->cgsWindow)
+			again[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+		orderOnScreen(again[i]);
+}
 
 // A floating window that was shown before any document window had no owner to be attached to: it is shown again, attached to
 // the document window that now is on the screen.
@@ -2439,6 +2479,8 @@ void _HIWindowSetCoversDisplays(WindowRef window)
 
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 {
+	WindowRef before = NULL;
+
 	windowsShownChanged();
 	if (window->screen)
 	{
@@ -2449,10 +2491,11 @@ static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 	{
 		if (keepCovered(window))
 			return;
-		attachToOwner(window);
+		before = attachToOwner(window);
 	}
 	window->covered = false;
 	CGSOrderWindow(connection(), window->cgsWindow, mode, 0);
+	followNewAnchor(before);
 	if (mode == kCGSOrderOut)
 		windowLeftScreen(window);
 	if (window == g_displayCover)
@@ -2491,10 +2534,11 @@ static void orderOnScreen(WindowRef window)
 	}
 	if (keepCovered(window))
 		return;
-	attachToOwner(window);
+	WindowRef before = attachToOwner(window);
 	front = onScreenWindowInFront(window);
 	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	followNewAnchor(before);
 	if (window == g_displayCover)
 		displayCoverChanged();
 	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
@@ -2726,9 +2770,10 @@ static void orderWindowWithoutActivating(WindowRef window)
 	}
 	if (keepCovered(window))
 		return;
-	attachToOwner(window);
+	WindowRef before = attachToOwner(window);
 	if (CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, behind->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	followNewAnchor(before);
 	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
 		ownWaitingFloatingWindows(window);
 }
@@ -4038,6 +4083,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	// report of the same change is then not a change any more
 	window->appContent = now;
 	windowBoundsChanged(window, &now, flags);
+	// a window that is shown and then moved or sized past the anchor
+	if (window->visible && !window->collapsed && !window->appHidden && !window->covered && takesPlaceOfAnchor(window))
+		orderOnScreen(window);
 	return noErr;
 }
 
