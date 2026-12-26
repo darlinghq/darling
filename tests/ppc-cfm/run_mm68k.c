@@ -676,6 +676,10 @@ int main(void)
 
 		CHECK("CallUniversalProc of NULL stops", call_cup(0, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
 			&& strstr(pefrun_fault(), "not a routine descriptor") != NULL);
+		CHECK("CallUniversalProc of an odd address stops and names it", call_cup(add2 + 1, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
+			&& strstr(pefrun_fault(), "an odd address") != NULL);
+		CHECK("CallUniversalProc of an address that is not mapped stops and names it", call_cup(0x7F000000u, 0x31, bad, 0) == 0xFFFFFFFFu
+			&& run_stopped() && strstr(pefrun_fault(), "0x7f000000, which is not mapped") != NULL);
 		v = WORDS16(code + 0x2C0, 0x7000 /* moveq #0,d0 */, 0x7200 /* moveq #0,d1 */, 0x80C1 /* divu.w d1,d0 */, 0x4E75);
 		v = new_descriptor(v, 0x31, CFM_ISA_M68K);
 		CHECK("a 68K routine that divides by zero stops with the exception named",
