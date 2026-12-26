@@ -309,3 +309,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
 - Use: `src/private-frameworks/AppleJPEGXL` builds them into
   `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).
+
+## QR Code generator library, `src/frameworks/CoreImage/third_party/qrcodegen`
+
+- Copyright (c) Project Nayuki.
+- Source: <https://github.com/nayuki/QR-Code-generator>, tag v1.8.0, commit
+  720f62bddb7226106071d4728c292cb1df519ceb; `c/qrcodegen.c` and `c/qrcodegen.h`, unmodified.
+- Licence: MIT, in the header of both files.
+- Use: compiled into CoreImage for `CIQRCodeGenerator`.
