@@ -25,5 +25,7 @@
 /* Referenced by musl's thread helpers only; no thread ever runs here, and a huge number fails with ENOSYS if one does. */
 #define SYS_futex 0x7fff0000
 #define SYS_futex_time64 0x7fff0000
+#define __NR_getdirentries64 344
 #define __NR_getentropy 500
+#define SYS_getdirentries64 __NR_getdirentries64
 #define SYS_getentropy __NR_getentropy

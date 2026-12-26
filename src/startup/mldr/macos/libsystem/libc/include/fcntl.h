@@ -12,6 +12,7 @@
 #define O_TRUNC 0x400
 #define O_EXCL 0x800
 #define O_SYMLINK 0x200000
+#define O_DIRECTORY 0x100000
 #define O_CLOEXEC 0x1000000
 #define F_GETFL 3
 #define F_SETFL 4

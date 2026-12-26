@@ -163,6 +163,7 @@ int isatty(int fd)
 }
 
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
+const char *__lctrans_cur(const char *msg) { return msg; }
 
 #ifdef __aarch64__ /* the clock, sleep and rand glue below reads arm64 system registers and needs 64-bit division */
 unsigned int arc4random(void)

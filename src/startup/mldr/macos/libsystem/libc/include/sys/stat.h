@@ -39,6 +39,32 @@
 #define S_ISGID 0002000
 #define S_ISVTX 0001000
 
+#if defined(__ppc__) || defined(__powerpc__)
+struct ls_timespec {
+	int tv_sec;
+	int tv_nsec;
+};
+struct stat {
+	int st_dev;
+	unsigned int st_ino;
+	unsigned short st_mode;
+	unsigned short st_nlink;
+	unsigned int st_uid;
+	unsigned int st_gid;
+	int st_rdev;
+	struct ls_timespec st_atimespec;
+	struct ls_timespec st_mtimespec;
+	struct ls_timespec st_ctimespec;
+	long long st_size;
+	long long st_blocks;
+	int st_blksize;
+	unsigned int st_flags;
+	unsigned int st_gen;
+	int st_lspare;
+	long long st_qspare[2];
+};
+_Static_assert(sizeof(struct stat) == 96, "ppc32 struct stat must be 96 bytes");
+#else
 struct stat {
 	dev_t st_dev;
 	mode_t st_mode;
@@ -59,6 +85,7 @@ struct stat {
 	int32_t st_lspare;
 	int64_t st_qspare[2];
 };
+#endif
 
 #define st_atime st_atimespec.tv_sec
 #define st_mtime st_mtimespec.tv_sec
