@@ -318,6 +318,7 @@
   "pfw-OAuth": {"dirs": ["src/private-frameworks/OAuth"], "deps": []},
   "pfw-OSD": {"dirs": ["src/private-frameworks/OSD"], "deps": []},
   "pfw-OnBoardingKit": {"dirs": ["src/private-frameworks/OnBoardingKit"], "deps": []},
+  "pfw-PDS": {"dirs": ["src/private-frameworks/PDS"], "deps": []},
   "pfw-PackageKit": {"dirs": ["src/private-frameworks/PackageKit"], "deps": ["libarchive", "liblzma", "xar"]},
   "pfw-PerformanceAnalysis": {"dirs": ["src/private-frameworks/PerformanceAnalysis"], "deps": []},
   "pfw-PhoneNumbers": {"dirs": ["src/private-frameworks/PhoneNumbers"], "deps": []},
