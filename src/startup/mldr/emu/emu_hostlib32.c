@@ -590,7 +590,7 @@ static const struct sel_cache* sel_cache_of(const struct emu_hl_library* lib)
 		if (t->kind != EMU_HL_STRUCT && t->kind != EMU_HL_UNION)
 			continue;
 		for (uint32_t f = 0; f < t->count; f++)
-			if (strcmp(lib->fields[t->first + f].name, g_sel_rows[r]->field) == 0)
+			if (strcmp(emu_hl_name(lib, lib->fields[t->first + f].name), g_sel_rows[r]->field) == 0)
 				sc->field[t->first + f] = (int16_t)r;
 	}
 	g_nsel++;
@@ -747,7 +747,7 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	case EMU_HL_FLOAT:
 		if (abi_be(GABI) && gs != hs)
-			conv_fail(c, "cannot convert", t->name); // ppc's long double is a pair of doubles
+			conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name)); // ppc's long double is a pair of doubles
 		else
 			copy_float_abi(GABI, h, g, gs < hs ? gs : hs);
 		break;
@@ -817,7 +817,7 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	}
 	default:
-		conv_fail(c, "cannot convert", t->name);
+		conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 	}
 }
 
@@ -838,7 +838,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		break;
 	case EMU_HL_FLOAT:
 		if (abi_be(GABI) && gs != hs)
-			conv_fail(c, "cannot convert", t->name);
+			conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 		else
 			copy_float_abi(GABI, g, h, gs < hs ? gs : hs);
 		break;
@@ -915,7 +915,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		break;
 	}
 	default:
-		conv_fail(c, "cannot convert", t->name);
+		conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 	}
 }
 
@@ -926,7 +926,7 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 {
 	const struct emu_hl_type* e = ty(c->lib, elem);
 	if (e->kind == EMU_HL_FOREIGN || e->kind == EMU_HL_FUNCTION || (e->size[GABI] == 0 && count != 0)) {
-		conv_fail(c, "no layout for", e->name);
+		conv_fail(c, "no layout for", emu_hl_name(c->lib, e->name));
 		return NULL;
 	}
 	struct twin* t = calloc(1, sizeof(*t));
@@ -958,7 +958,7 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 			(void)emu_arena32_free(t->guest, true);
 		free(t->snap);
 		free(t);
-		conv_fail(c, "out of memory for a twin of", e->name);
+		conv_fail(c, "out of memory for a twin of", emu_hl_name(c->lib, e->name));
 		return NULL;
 	}
 	table_insert(t);
@@ -1222,7 +1222,7 @@ static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t co
 // The shadow kind a described pointee type stands for, EMU_SHADOW_NONE for any other type
 static enum emu_shadow_kind shadow_kind_of(const struct emu_hl_library* lib, uint16_t pointee)
 {
-	const char* n = ty(lib, pointee)->name;
+	const char* n = emu_hl_name(lib, ty(lib, pointee)->name);
 	if (n == NULL)
 		return EMU_SHADOW_NONE;
 	if (strcmp(n, "struct _XDisplay") == 0)
@@ -1296,7 +1296,7 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 			t->readonly = false;
 		const int64_t off = twin_map(t, gv - t->guest, GABI, HOST);
 		if (off < 0) {
-			conv_fail(c, "a pointer into the middle of a converted value", pt->name);
+			conv_fail(c, "a pointer into the middle of a converted value", emu_hl_name(c->lib, pt->name));
 			return NULL;
 		}
 		walk_twin_g2h(c, t);
@@ -1516,7 +1516,7 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return addr;
 		if (!emu_lowheap32_enabled() && pt->kind != EMU_HL_VOID && pt->kind != EMU_HL_OPAQUE && pt->size[GABI] != 0)
 			goto make_twin;
-		conv_fail(c, "a host pointer above 4 GiB", pt->name);
+		conv_fail(c, "a host pointer above 4 GiB", emu_hl_name(c->lib, pt->name));
 		return 0;
 	}
 make_twin:
@@ -1533,7 +1533,7 @@ make_twin:
 			t->readonly = false;
 		const int64_t off = twin_map(t, (uintptr_t)hv - (uintptr_t)t->host, HOST, GABI);
 		if (off < 0) {
-			conv_fail(c, "a host pointer into the middle of a converted value", pt->name);
+			conv_fail(c, "a host pointer into the middle of a converted value", emu_hl_name(c->lib, pt->name));
 			return 0;
 		}
 		if (count > t->count && t->owner == TWIN_HOST && off == 0) {
@@ -2019,7 +2019,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 		case EMU_HL_UNION:
 			if (!aggregate_as_integer(lib, ti, false)) {
 				v = 0;
-				conv_fail(&c, "cannot pass", t->name);
+				conv_fail(&c, "cannot pass", emu_hl_name(lib, t->name));
 				break;
 			}
 			v = 0;
@@ -2068,7 +2068,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 		}
 		default:
 			v = 0;
-			conv_fail(&c, "cannot pass", t->name);
+			conv_fail(&c, "cannot pass", emu_hl_name(lib, t->name));
 		}
 		emu_host_call_add(&call, is_fp, v);
 	}
@@ -2201,7 +2201,7 @@ struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const u
 		if (is_fp)
 			call.fp_args |= 1ull << i;
 		if (is_fp && GABI != EMU_HL_ABI_I386 && t->size[GABI] > 8) {
-			conv_fail(&c, "cannot convert", t->name); // ppc's long double: two doubles
+			conv_fail(&c, "cannot convert", emu_hl_name(lib, t->name)); // ppc's long double: two doubles
 		} else if (t->kind == EMU_HL_POINTER) {
 			words[nwords++] = h2g_ptr(&c, lib->params[f->first + i], (void*)(uintptr_t)v, 1, false, false);
 		} else if (t->size[GABI] > 4) {

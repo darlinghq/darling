@@ -43,6 +43,7 @@ static UIColor *defaultBarColor(void)
 	NSMutableArray<UIBarButtonItem *> *_madeItems;
 	BOOL _opaqueBar;
 	BOOL _largeTitles;
+	BOOL _atScrollEdge;
 	UIColor *_barTint;
 	NSDictionary *_titleAttributes;
 	UINavigationBarAppearance *_standard;
@@ -362,7 +363,24 @@ static id searchControllerOf(UINavigationItem *item)
 - (void)_applyColor
 {
 	UINavigationBarAppearance *appearance = [[self topItem] standardAppearance] ?: _standard;
+	if (_atScrollEdge) {
+		appearance = [[self topItem] scrollEdgeAppearance] ?: _scrollEdge;
+		if (appearance == nil) {
+			[self setBackgroundColor:[UIColor clearColor]];
+			return;
+		}
+	}
 	[self setBackgroundColor:[appearance backgroundColor] ?: _barTint ?: defaultBarColor()];
+}
+
+/* Without a scroll edge appearance the standard one is used with a
+ * transparent background, as the header documents. */
+- (void)_setAtScrollEdge:(BOOL)atEdge
+{
+	if (atEdge == _atScrollEdge)
+		return;
+	_atScrollEdge = atEdge;
+	[self _applyColor];
 }
 
 /* From the top: the prompt, the row of buttons with the title, the large
@@ -419,7 +437,7 @@ static id searchControllerOf(UINavigationItem *item)
 }
 
 - (BOOL)isTranslucent { return !_opaqueBar; }
-- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; }
+- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; [[self superview] setNeedsLayout]; }
 - (BOOL)prefersLargeTitles { return _largeTitles; }
 - (void)setPrefersLargeTitles:(BOOL)large { _largeTitles = large; [self _itemsChanged]; }
 - (UIColor *)barTintColor { return _barTint; }
@@ -431,7 +449,7 @@ static id searchControllerOf(UINavigationItem *item)
 - (UINavigationBarAppearance *)compactAppearance { return _compact; }
 - (void)setCompactAppearance:(UINavigationBarAppearance *)appearance { _compact = [appearance copy]; }
 - (UINavigationBarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
-- (void)setScrollEdgeAppearance:(UINavigationBarAppearance *)appearance { _scrollEdge = [appearance copy]; }
+- (void)setScrollEdgeAppearance:(UINavigationBarAppearance *)appearance { _scrollEdge = [appearance copy]; [self _applyColor]; }
 
 @end
 
@@ -442,6 +460,7 @@ static id searchControllerOf(UINavigationItem *item)
 	UIColor *_barTint;
 	UIToolbarAppearance *_standard;
 	UIToolbarAppearance *_scrollEdge;
+	BOOL _atScrollEdge;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -519,13 +538,13 @@ static id searchControllerOf(UINavigationItem *item)
 }
 
 - (BOOL)isTranslucent { return !_opaqueBar; }
-- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; }
+- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; [[self superview] setNeedsLayout]; }
 - (UIColor *)barTintColor { return _barTint; }
 
 - (void)setBarTintColor:(UIColor *)color
 {
 	_barTint = color;
-	[self setBackgroundColor:[_standard backgroundColor] ?: _barTint ?: defaultBarColor()];
+	[self _applyColor];
 }
 
 - (UIToolbarAppearance *)standardAppearance { return _standard; }
@@ -537,7 +556,28 @@ static id searchControllerOf(UINavigationItem *item)
 }
 
 - (UIToolbarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
-- (void)setScrollEdgeAppearance:(UIToolbarAppearance *)appearance { _scrollEdge = [appearance copy]; }
+- (void)setScrollEdgeAppearance:(UIToolbarAppearance *)appearance { _scrollEdge = [appearance copy]; [self _applyColor]; }
+
+- (void)_applyColor
+{
+	UIToolbarAppearance *appearance = _standard;
+	if (_atScrollEdge) {
+		appearance = _scrollEdge;
+		if (appearance == nil) {
+			[self setBackgroundColor:[UIColor clearColor]];
+			return;
+		}
+	}
+	[self setBackgroundColor:[appearance backgroundColor] ?: _barTint ?: defaultBarColor()];
+}
+
+- (void)_setAtScrollEdge:(BOOL)atEdge
+{
+	if (atEdge == _atScrollEdge)
+		return;
+	_atScrollEdge = atEdge;
+	[self _applyColor];
+}
 
 @end
 
@@ -551,6 +591,7 @@ static id searchControllerOf(UINavigationItem *item)
 	UIColor *_unselectedTint;
 	UITabBarAppearance *_standard;
 	UITabBarAppearance *_scrollEdge;
+	BOOL _atScrollEdge;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -666,13 +707,13 @@ static id searchControllerOf(UINavigationItem *item)
 }
 
 - (BOOL)isTranslucent { return !_opaqueBar; }
-- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; }
+- (void)setTranslucent:(BOOL)translucent { _opaqueBar = !translucent; [[self superview] setNeedsLayout]; }
 - (UIColor *)barTintColor { return _barTint; }
 
 - (void)setBarTintColor:(UIColor *)color
 {
 	_barTint = color;
-	[self setBackgroundColor:[_standard backgroundColor] ?: _barTint ?: defaultBarColor()];
+	[self _applyColor];
 }
 
 - (UIColor *)unselectedItemTintColor { return _unselectedTint; }
@@ -686,6 +727,27 @@ static id searchControllerOf(UINavigationItem *item)
 }
 
 - (UITabBarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
-- (void)setScrollEdgeAppearance:(UITabBarAppearance *)appearance { _scrollEdge = [appearance copy]; }
+- (void)setScrollEdgeAppearance:(UITabBarAppearance *)appearance { _scrollEdge = [appearance copy]; [self _applyColor]; }
+
+- (void)_applyColor
+{
+	UITabBarAppearance *appearance = _standard;
+	if (_atScrollEdge) {
+		appearance = _scrollEdge;
+		if (appearance == nil) {
+			[self setBackgroundColor:[UIColor clearColor]];
+			return;
+		}
+	}
+	[self setBackgroundColor:[appearance backgroundColor] ?: _barTint ?: defaultBarColor()];
+}
+
+- (void)_setAtScrollEdge:(BOOL)atEdge
+{
+	if (atEdge == _atScrollEdge)
+		return;
+	_atScrollEdge = atEdge;
+	[self _applyColor];
+}
 
 @end

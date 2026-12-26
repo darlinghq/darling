@@ -16,7 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#import "UIKitPrivate.h"
+#import "UIKitBarsPrivate.h"
 
 static const CGFloat tabBarHeight = 49;
 
@@ -48,13 +48,45 @@ static const CGFloat tabBarHeight = 49;
 	return _selected != nil ? [_controllers indexOfObjectIdenticalTo:_selected] : NSNotFound;
 }
 
-- (CGRect)_contentFrame
+/* A pushed controller may ask for the tab bar to go while it is shown. */
+- (BOOL)_tabBarHidden
+{
+	if ([[self tabBar] isHidden])
+		return YES;
+	if ([_selected isKindOfClass:[UINavigationController class]]) {
+		NSArray *stack = [(UINavigationController *)_selected viewControllers];
+		for (NSUInteger i = 1; i < [stack count]; i++)
+			if ([stack[i] hidesBottomBarWhenPushed])
+				return YES;
+	}
+	return NO;
+}
+
+/* The selected view extends under the tab bar unless the bar is opaque or the
+ * controller does not ask for the bottom edge. */
+- (CGRect)_contentFrameFor:(UIViewController *)controller
 {
 	CGRect frame = [[self view] bounds];
-	CGFloat used = [[self tabBar] isHidden] ? 0 : tabBarHeight;
-	used += [[[self bottomAccessory] contentView] frame].size.height;
-	frame.size.height = MAX(frame.size.height - used, 0);
+	CGFloat bar = [self _tabBarHidden] ? 0 : tabBarHeight;
+	CGFloat used = bar + [[[self bottomAccessory] contentView] frame].size.height;
+	UIEdgeInsets covered = UIEdgeInsetsZero;
+	if (used > 0) {
+		if (_UIKitExtendsUnderBar(controller, UIRectEdgeBottom, [[self tabBar] isTranslucent]))
+			covered.bottom = used;
+		else
+			frame.size.height = MAX(frame.size.height - used, 0);
+	}
+	[controller _setContainerSafeAreaInsets:covered];
 	return frame;
+}
+
+- (void)_updateScrollEdges
+{
+	UIViewController *shown = _selected;
+	if ([shown isKindOfClass:[UINavigationController class]])
+		shown = [(UINavigationController *)shown topViewController];
+	UIScrollView *content = [shown _barScrollViewForEdge:NSDirectionalRectEdgeBottom];
+	[_tabBar _setAtScrollEdge:content != nil && _UIKitScrolledToEdge(content, YES)];
 }
 
 - (void)_show:(UIViewController *)controller
@@ -74,7 +106,7 @@ static const CGFloat tabBarHeight = 49;
 	[[old viewIfLoaded] removeFromSuperview];
 	if (controller != nil) {
 		UIView *view = [controller view];
-		[view setFrame:[self _contentFrame]];
+		[view setFrame:[self _contentFrameFor:controller]];
 		[view setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
 		[[self view] insertSubview:view atIndex:0];
 	}
@@ -105,6 +137,7 @@ static const CGFloat tabBarHeight = 49;
 		if (![_controllers containsObject:controller]) {
 			[controller willMoveToParentViewController:nil];
 			[controller removeFromParentViewController];
+			[controller _setContainerSafeAreaInsets:UIEdgeInsetsZero];
 		}
 	NSMutableArray *tabs = [NSMutableArray array];
 	for (UIViewController *controller in _controllers) {
@@ -131,12 +164,14 @@ static const CGFloat tabBarHeight = 49;
 - (void)viewDidLoad
 {
 	[super viewDidLoad];
+	if ([[self view] backgroundColor] == nil)
+		[[self view] setBackgroundColor:[UIColor systemBackgroundColor]];
 	[[self view] addSubview:[self tabBar]];
 	if ([self bottomAccessory] != nil)
 		[[self view] addSubview:[[self bottomAccessory] contentView]];
 	if (_selected != nil) {
 		UIView *view = [_selected view];
-		[view setFrame:[self _contentFrame]];
+		[view setFrame:[self _contentFrameFor:_selected]];
 		[[self view] insertSubview:view atIndex:0];
 	}
 }
@@ -164,14 +199,18 @@ static const CGFloat tabBarHeight = 49;
 {
 	[super viewDidLayoutSubviews];
 	CGRect bounds = [[self view] bounds];
-	[[self tabBar] setFrame:CGRectMake(0, bounds.size.height - tabBarHeight, bounds.size.width, tabBarHeight)];
+	BOOL hidden = [self _tabBarHidden];
+	[[self tabBar] setFrame:CGRectMake(0, bounds.size.height - (hidden && ![[self tabBar] isHidden] ? 0 : tabBarHeight),
+	                                   bounds.size.width, tabBarHeight)];
 	/* The accessory sits on the tab bar, or at the bottom when it is hidden. */
 	UIView *accessory = [[self bottomAccessory] contentView];
 	CGFloat height = [accessory frame].size.height;
-	[accessory setFrame:CGRectMake(0, bounds.size.height - height - ([[self tabBar] isHidden] ? 0 : tabBarHeight),
+	[accessory setFrame:CGRectMake(0, bounds.size.height - height - (hidden ? 0 : tabBarHeight),
 	                               bounds.size.width, height)];
-	[[_selected viewIfLoaded] setFrame:[self _contentFrame]];
-	[_contentBottom setConstant:[[self tabBar] isHidden] ? 0 : -tabBarHeight];
+	if ([_selected viewIfLoaded] != nil)
+		[[_selected view] setFrame:[self _contentFrameFor:_selected]];
+	[_contentBottom setConstant:hidden ? 0 : -tabBarHeight];
+	[self _updateScrollEdges];
 }
 
 - (void)tabBar:(UITabBar *)tabBar didSelectItem:(UITabBarItem *)item
