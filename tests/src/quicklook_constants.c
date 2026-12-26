@@ -4,7 +4,8 @@
 // QuickLook exports seamless opening display-state dictionary key constants as
 // CFStringRefs. Their string values are not documented in headers, so this test
 // pins the values observed on macOS 26.1 arm64 (X54 and a subsequent
-// exported-API probe) and verifies they are non-NULL CFStrings pairwise
+// exported-API probe) and macOS 26 (in6-probe7-20261226, p-contactsui-cs)
+// and verifies they are non-NULL CFStrings pairwise
 // distinct from each other and from existing thumbnail option keys.
 // Prints OK, or the failures with a non-zero exit status.
 #include <CoreFoundation/CoreFoundation.h>
@@ -51,6 +52,7 @@ int main(void)
 		{ "QLSeamlessOpeningDisplayStateContentsEDRStrengthKey", QLSeamlessOpeningDisplayStateContentsEDRStrengthKey },
 		{ "QLSeamlessOpeningDisplayStatePageKey", QLSeamlessOpeningDisplayStatePageKey },
 		{ "QLSeamlessOpeningDisplayStatePasswordKey", QLSeamlessOpeningDisplayStatePasswordKey },
+		{ "QLSeamlessOpeningDisplayStateTimeKey", QLSeamlessOpeningDisplayStateTimeKey },
 		{ "kQLThumbnailOptionIconModeKey", kQLThumbnailOptionIconModeKey },
 		{ "kQLThumbnailOptionScaleFactorKey", kQLThumbnailOptionScaleFactorKey },
 	};
@@ -72,6 +74,10 @@ int main(void)
 	check_cfstring("QLSeamlessOpeningDisplayStatePasswordKey",
 		QLSeamlessOpeningDisplayStatePasswordKey,
 		CFSTR("DisplayStatePassword"));
+	/* Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26. */
+	check_cfstring("QLSeamlessOpeningDisplayStateTimeKey",
+		QLSeamlessOpeningDisplayStateTimeKey,
+		CFSTR("DisplayStateTime"));
 	check_cfstring("kQLThumbnailOptionIconModeKey",
 		kQLThumbnailOptionIconModeKey,
 		NULL);

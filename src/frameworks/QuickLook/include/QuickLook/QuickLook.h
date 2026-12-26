@@ -41,6 +41,7 @@ extern const CFStringRef QLSeamlessOpeningDisplayStateScrollKey;
 extern const CFStringRef QLSeamlessOpeningDisplayStateContentsEDRStrengthKey;
 extern const CFStringRef QLSeamlessOpeningDisplayStatePageKey;
 extern const CFStringRef QLSeamlessOpeningDisplayStatePasswordKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStateTimeKey;
 
 extern const CFStringRef kQLPreviewPropertyAttachmentDataKey;
 extern const CFStringRef kQLPreviewPropertyAttachmentsKey;
