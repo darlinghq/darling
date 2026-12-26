@@ -176,6 +176,10 @@ int main(void)
 				CHECK(button(controller, type, 0) == nil, "type %lu: nil", type);
 		}
 
+		// Darling's own: the headroom is accepted, with no effect, and not forwarded to the stub.
+		CHECK([controller respondsToSelector:sel_registerName("setAvailableHeadroom:")], "setAvailableHeadroom:");
+		((void (*)(id, SEL, CGFloat))objc_msgSend)(controller, sel_registerName("setAvailableHeadroom:"), 2.0);
+
 		[view setDocument:nil];
 		// recorded: there is still one; not compared with the first
 		CHECK([get(document, "akController") isKindOfClass:NSClassFromString(@"AKController")],
