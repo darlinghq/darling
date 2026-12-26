@@ -44,7 +44,7 @@ endif()
 
 # The PipeWire client as a host library, libdarling-pwclient.so: CoreAudio of every architecture uses it through
 # libdarling-pwclient.dylib, the i386 and ppc slices through the host library bridge (emu/hostlib/pwclient.hostlib).
-if (HAVE_PIPEWIRE)
+if (HAVE_PIPEWIRE_AUDIO)
 	add_library(darling-pwclient-elf SHARED
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_client.c
 		${CMAKE_SOURCE_DIR}/src/libpipewire/pipe_volume.c
@@ -55,7 +55,7 @@ if (HAVE_PIPEWIRE)
 	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
 	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
 	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
-	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib COMPONENT core)
+	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib)
 endif()
 
 add_subdirectory(host-heif)
@@ -431,6 +431,45 @@ if (DARLING_EMU_GUESTS)
 		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
+
+	# Wayland and xkbcommon opaque handles above 4 GiB with lowheap32 disabled
+	add_library(mldr_mock_wl SHARED ${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_wayland_handles.c)
+	target_compile_definitions(mldr_mock_wl PRIVATE MOCK_WL_LIB=1)
+	add_executable(mldr_emu_hostlib32_wayland_handles_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_wayland_handles.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_wayland_handles_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_wayland_handles_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_wayland_handles_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_wayland_handles_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_wayland_handles_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_wayland_handles_test PRIVATE mldr_mock_wl ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_wayland_handles COMMAND mldr_emu_hostlib32_wayland_handles_test)
+	set_tests_properties(mldr_emu_hostlib32_wayland_handles PROPERTIES
+		ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:mldr_mock_wl>")
+	# XIQueryDevice polymorphic XIAnyClassInfo* and EMU_HL_F_SAME host-heap pointers above 4 GiB with lowheap32 disabled
+	add_executable(mldr_emu_hostlib32_xi_classes_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_xi_classes.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_xi_classes_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_xi_classes_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_xi_classes_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_xi_classes_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_xi_classes_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_xi_classes_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_xi_classes COMMAND mldr_emu_hostlib32_xi_classes_test)
 
 	# the host functions of the signature table a big-endian guest may call (string arguments) and may not (other pointers)
 	add_executable(mldr_emu_dlsym32_string_args_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_dlsym32_string_args.c

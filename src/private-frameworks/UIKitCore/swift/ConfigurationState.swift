@@ -7,12 +7,6 @@
 import Foundation
 import ObjectiveC
 
-public struct UIConfigurationStateCustomKey: RawRepresentable, Hashable {
-    public let rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
-    public init(_ rawValue: String) { self.rawValue = rawValue }
-}
-
 public protocol UIConfigurationState {
     init(traitCollection: UITraitCollection)
     var traitCollection: UITraitCollection { get set }

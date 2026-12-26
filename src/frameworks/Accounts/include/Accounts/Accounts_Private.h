@@ -20,6 +20,16 @@
 #ifndef _ACCOUNTS_PRIVATE_H_
 #define _ACCOUNTS_PRIVATE_H_
 
+#import <Foundation/Foundation.h>
 
+extern NSString * const ACAccountDataclassNotes;
+extern NSString * const ACAccountTypeIdentifierAol;
+extern NSString * const ACAccountTypeIdentifierAppleAccount;
+extern NSString * const ACAccountTypeIdentifierExchange;
+extern NSString * const ACAccountTypeIdentifierGmail;
+extern NSString * const ACAccountTypeIdentifierHotmail;
+extern NSString * const ACAccountTypeIdentifierIMAP;
+extern NSString * const ACAccountTypeIdentifierIMAPNotes;
+extern NSString * const ACAccountTypeIdentifierYahoo;
 
 #endif // _ACCOUNTS_PRIVATE_H_

@@ -113,6 +113,10 @@
 	if (_titleLabel == nil) {
 		_titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
 		[_titleLabel setTextAlignment:NSTextAlignmentCenter];
+		/* The defaults of a button without a configuration; what an
+		 * application then sets on the label stays. */
+		[_titleLabel setFont:[UIFont systemFontOfSize:18]];
+		[_titleLabel setLineBreakMode:NSLineBreakByTruncatingMiddle];
 		[self addSubview:_titleLabel];
 		[self _updateContent];
 	}

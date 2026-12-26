@@ -85,3 +85,51 @@ extension UIImageView {
         completion?(UISymbolEffectCompletionContext(isFinished: true, sender: self, effect: contentTransition))
     }
 }
+
+extension UIBarButtonItem {
+    public func setSymbolImage(_ image: UIImage, contentTransition: some SymbolEffect & ContentTransitionSymbolEffect,
+                               options: SymbolEffectOptions = .default) {
+        self.image = image
+    }
+}
+
+extension UIView {
+    public class func animate(springDuration duration: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity: CGFloat = 0,
+                              delay: TimeInterval = 0, options: UIView.AnimationOptions = [], animations: () -> Void,
+                              completion: ((Bool) -> Void)? = nil) {
+        darlingAnimate(withSpringDuration: duration, bounce: bounce, initialSpringVelocity: initialSpringVelocity, delay: delay,
+                       options: options, animations: animations, completion: completion)
+    }
+}
+
+public struct UISceneSessionActivationRequest: Hashable {
+    public let role: UISceneSession.Role
+    public let session: UISceneSession?
+    public var userActivity: NSUserActivity?
+    public var options: UIScene.ActivationRequestOptions?
+
+    public init(role: UISceneSession.Role = .windowApplication, userActivity: NSUserActivity? = nil,
+                options: UIScene.ActivationRequestOptions? = nil) {
+        self.role = role
+        session = nil
+        self.userActivity = userActivity
+        self.options = options
+    }
+
+    public init(session: UISceneSession, userActivity: NSUserActivity? = nil, options: UIScene.ActivationRequestOptions? = nil) {
+        role = session.role
+        self.session = session
+        self.userActivity = userActivity
+        self.options = options
+    }
+}
+
+extension UIApplication {
+    public func activateSceneSession(for request: UISceneSessionActivationRequest, errorHandler: ((any Error) -> Void)? = nil) {
+        let object = request.session.map { __UISceneSessionActivationRequest(session: $0) }
+            ?? __UISceneSessionActivationRequest(role: request.role)
+        object.userActivity = request.userActivity
+        object.options = request.options
+        __activateSceneSession(for: object, errorHandler: errorHandler)
+    }
+}
