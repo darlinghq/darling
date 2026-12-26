@@ -34,7 +34,7 @@ target_include_directories(Accessibility_obj PRIVATE include)
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
     add_darling_swift_object(Accessibility
-        SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/AccessibilitySettings.swift"
+        SOURCES src/AccessibilityAttributes.swift src/AccessibilityNotification.swift src/AccessibilitySettings.swift
         MODULES Foundation
         FLAGS -enable-library-evolution -module-link-name Accessibility -import-underlying-module)
     list(GET DARLING_ARCHS_64BIT 0 first_arch)
