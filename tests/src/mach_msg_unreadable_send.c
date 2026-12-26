@@ -4,7 +4,10 @@
 // <mach/message.h>); it neither ends the program nor arrives. Tried with a bad
 // address, and with messages that begin at the end of a readable page and go
 // on in one that isn't: only the header readable, or some of the descriptors.
-// Builds for x86_64 and i386 and runs on macOS.
+// Builds for x86_64 and i386 and passes on macOS 10.14.4, whose behaviour it
+// pins. On macOS 26.7.3 mach_msg() itself faults on the bad address, and the
+// trap gives the error for the first three cases, then the kernel kills the
+// program.
 #include <mach/mach.h>
 #include <stdio.h>
 #include <string.h>
