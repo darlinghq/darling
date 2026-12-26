@@ -345,11 +345,92 @@ WATCHLISTKIT_STUB_FN(WLKConnectionServerInterface)
 WATCHLISTKIT_STUB_FN(WLKCurrentAPIVersion)
 WATCHLISTKIT_STUB_FN(WLKCurrentProtocolVersion)
 WATCHLISTKIT_STUB_FN(WLKDefaultSupportPath)
+WATCHLISTKIT_STUB_FN(WLKError)
+WATCHLISTKIT_STUB_FN(WLKFetchBaseURLWithCompletion)
+WATCHLISTKIT_STUB_FN(WLKFetchIsBubbleTipEnabled)
+WATCHLISTKIT_STUB_FN(WLKFetchIsSportsEnabled)
+WATCHLISTKIT_STUB_FN(WLKFetchIsSportsFavoritesEnabled)
+WATCHLISTKIT_STUB_FN(WLKFetchNotificationCategories)
+WATCHLISTKIT_STUB_FN(WLKFetchNowPlayingEnabled)
+WATCHLISTKIT_STUB_FN(WLKFetchNowPlayingEnabledReturningError)
+WATCHLISTKIT_STUB_FN(WLKFetchPrivacyAcknowledgementURLWithCompletionHandler)
+WATCHLISTKIT_STUB_FN(WLKHTTPStatusCodeForAMSError)
+WATCHLISTKIT_STUB_FN(WLKIgnoreHTTPCacheOverride)
+WATCHLISTKIT_STUB_FN(WLKIsDaemon)
+WATCHLISTKIT_STUB_FN(WLKIsLocationEnabled)
+WATCHLISTKIT_STUB_FN(WLKIsNLSBubbleTipEnabled)
+WATCHLISTKIT_STUB_FN(WLKIsNLSBubbleTipEnabledInCache)
+WATCHLISTKIT_STUB_FN(WLKIsNewsApp)
+WATCHLISTKIT_STUB_FN(WLKIsRegulatedSKU)
+WATCHLISTKIT_STUB_FN(WLKIsRunningTest)
+WATCHLISTKIT_STUB_FN(WLKIsSandboxed)
+WATCHLISTKIT_STUB_FN(WLKIsSportsEnabled)
+WATCHLISTKIT_STUB_FN(WLKIsSportsFavoritesEnabled)
+WATCHLISTKIT_STUB_FN(WLKIsTVApp)
+WATCHLISTKIT_STUB_FN(WLKIsTVAppEnabled)
+WATCHLISTKIT_STUB_FN(WLKIsTool)
+WATCHLISTKIT_STUB_FN(WLKIsWatchlisttool)
+WATCHLISTKIT_STUB_FN(WLKLaunchOptionsForPlayback)
+WATCHLISTKIT_STUB_FN(WLKLocationEnabledOverride)
+WATCHLISTKIT_STUB_FN(WLKNetworkSignpostLogObject)
+WATCHLISTKIT_STUB_FN(WLKNetworkingLogObject)
+WATCHLISTKIT_STUB_FN(WLKNewsAppBundleID)
+WATCHLISTKIT_STUB_FN(WLKPlaybackTrackingLogObject)
+WATCHLISTKIT_STUB_FN(WLKPlistClasses)
+WATCHLISTKIT_STUB_FN(WLKPostPlayAutoPlayCheckHasActiveAccount)
+WATCHLISTKIT_STUB_FN(WLKProtocolVersion)
+WATCHLISTKIT_STUB_FN(WLKProtocolVersionOverride)
+WATCHLISTKIT_STUB_FN(WLKPushNotificationsLogObject)
+WATCHLISTKIT_STUB_FN(WLKRequireNonNilParameter)
+WATCHLISTKIT_STUB_FN(WLKRequireParameterIsKindOfClass)
+WATCHLISTKIT_STUB_FN(WLKRestrictionsCountryCode)
+WATCHLISTKIT_STUB_FN(WLKRestrictionsMaximumEffectiveAppRanking)
+WATCHLISTKIT_STUB_FN(WLKRestrictionsMaximumEffectiveMovieRanking)
+WATCHLISTKIT_STUB_FN(WLKRestrictionsMaximumEffectiveTVShowRanking)
+WATCHLISTKIT_STUB_FN(WLKRetryOnBackgroundTimeOutJSOverride)
+WATCHLISTKIT_STUB_FN(WLKShouldRunInProcess)
+WATCHLISTKIT_STUB_FN(WLKSiriActionsLogObject)
+WATCHLISTKIT_STUB_FN(WLKSportsEnabledOverride)
+WATCHLISTKIT_STUB_FN(WLKSportsFavoritesEnabledOverride)
+WATCHLISTKIT_STUB_FN(WLKStartupSignpostLogObject)
+WATCHLISTKIT_STUB_FN(WLKSubscriptionIdentifierForBundleID)
+WATCHLISTKIT_STUB_FN(WLKSubscriptionSyncLogObject)
+WATCHLISTKIT_STUB_FN(WLKSystemLogObject)
+WATCHLISTKIT_STUB_FN(WLKSystemSettingsDebugOverride)
+WATCHLISTKIT_STUB_FN(WLKTVAppBundleID)
+WATCHLISTKIT_STUB_FN(WLKTVAppEnabledOverride)
+WATCHLISTKIT_STUB_FN(WLKXPCSafeErrorFromError)
+WATCHLISTKIT_STUB_FN(_iTunesPreferenceForKey)
+WATCHLISTKIT_STUB_FN(_isStagingProfileInstalled)
 #undef WATCHLISTKIT_STUB_FN
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 WATCHLISTKIT_EXPORT const void *WLKAggressiveNetworkRequestTimeout = NULL;
 WATCHLISTKIT_EXPORT const void *WLKDefaultNetworkRequestTimeout = NULL;
+WATCHLISTKIT_EXPORT const void *WLKDurationIndefinite = NULL;
+WATCHLISTKIT_EXPORT const void *WLKDurationUnknown = NULL;
+WATCHLISTKIT_EXPORT const void *WLKNetworkRequestOptionsUseSharedCache = NULL;
+WATCHLISTKIT_EXPORT const void *WLKStoredConfigurationDidChangeDispatchNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_PrewarmSemaphoreTimeout = NULL;
+WATCHLISTKIT_EXPORT const void *_TemporalTolerance = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKAppLibraryDidChangeNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKChannelUtilitesDataShouldRefreshInternal = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKPostPlayAutoPlayNextEpisodeStatusChangedCrossProcessNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKPostPlayAutoPlayRecommendedItemsStatusChangedCrossProcessNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKSportsFavoriteCacheSyncNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKSportsFavoriteOptInStatusChangedNotification = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKSubscriptionStoreSubscriptionDataDidChangeInternal = NULL;
+WATCHLISTKIT_EXPORT const void *_WLKSystemSubscriptionPID = NULL;
+WATCHLISTKIT_EXPORT const void *__WLKLocationManagerLocationDidChangeNotification = NULL;
+WATCHLISTKIT_EXPORT const void *__WLKPreferencesDidChangeNotification = NULL;
+WATCHLISTKIT_EXPORT const void *__WLKSettingsDidChangeNotification = NULL;
+WATCHLISTKIT_EXPORT const void *__initLock = NULL;
+WATCHLISTKIT_EXPORT const void *kWLKInternalSubsystem = NULL;
+WATCHLISTKIT_EXPORT const void *subscriptionSyncInProgress = NULL;
+
+/* GUESS: unprobed version symbols; placeholders matching this stub's version 1.0.0. */
+WATCHLISTKIT_EXPORT const double WatchListKitVersionNumber = 1.0;
+WATCHLISTKIT_EXPORT const unsigned char WatchListKitVersionString[] = "1.0.0";
 
 static inline void WatchListKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
