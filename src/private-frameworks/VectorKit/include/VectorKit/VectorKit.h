@@ -11,6 +11,17 @@
 #define VECTORKIT_EXPORT __attribute__((visibility("default")))
 #endif
 
+VECTORKIT_EXPORT extern NSString * const VKDisablePerformanceHUD;
+VECTORKIT_EXPORT extern NSString * const VKEnablePerformanceHUD;
+VECTORKIT_EXPORT extern NSString * const VKExpandedPerformanceHUD;
+VECTORKIT_EXPORT extern NSString * const VKFaultNotification;
+VECTORKIT_EXPORT extern NSString * const VKMapViewDidBecomeFullyDrawnNotification;
+VECTORKIT_EXPORT extern NSString * const VKMinimalPerformanceHUD;
+VECTORKIT_EXPORT extern NSString * const VKPounceDidEndNotification;
+VECTORKIT_EXPORT extern NSString * const VKPounceWillStartNotification;
+VECTORKIT_EXPORT extern NSString * const VKShouldFlushTileCachesNotification;
+VECTORKIT_EXPORT extern NSString * const kVKOuterStrokeWidthAttributeName;
+
 VECTORKIT_EXPORT @interface MIController : NSObject @end
 VECTORKIT_EXPORT @interface VKARWalkingElevationRequestFailureInfo : NSObject @end
 VECTORKIT_EXPORT @interface VKARWalkingFeature : NSObject @end

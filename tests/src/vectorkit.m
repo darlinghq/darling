@@ -82,10 +82,18 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$_VKVectorOverlayCircle", "_OBJC_METACLASS_$_VKVectorOverlayData", "_OBJC_METACLASS_$_VKVectorOverlayMaskingPolygonGroup",
 	"_OBJC_METACLASS_$_VKVectorOverlayPolygon", "_OBJC_METACLASS_$_VKVectorOverlayPolygonGroup", "_OBJC_METACLASS_$_VKVectorOverlayPolyline",
 	"_OBJC_METACLASS_$_VKVectorOverlayPolylineGroup", "_OBJC_METACLASS_$_VKVenueBuildingFeatureMarker", "_OBJC_METACLASS_$_VKVenueFeatureMarker",
+	"_VKDisablePerformanceHUD", "_VKEnablePerformanceHUD", "_VKExpandedPerformanceHUD", "_VKFaultNotification",
+	"_VKMapViewDidBecomeFullyDrawnNotification", "_VKMinimalPerformanceHUD", "_VKPounceDidEndNotification", "_VKPounceWillStartNotification",
+	"_VKShouldFlushTileCachesNotification", "_kVKOuterStrokeWidthAttributeName",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"VKDisablePerformanceHUD", "VKDisablePeformanceHUD"}, {"VKEnablePerformanceHUD", "VKEnablePeformanceHUD"},
+	{"VKExpandedPerformanceHUD", "VKExtendedPeformanceHUD"}, {"VKFaultNotification", "VKFaultNotification"},
+	{"VKMapViewDidBecomeFullyDrawnNotification", "VKMapViewDidBecomeFullyDrawnNotification"}, {"VKMinimalPerformanceHUD", "VKDMinimalPeformanceHUD"},
+	{"VKPounceDidEndNotification", "VKPounceDidEndNotification"}, {"VKPounceWillStartNotification", "VKPounceWillStartNotification"},
+	{"VKShouldFlushTileCachesNotification", "VKShouldFlushTileCachesNotification"},
+	{"kVKOuterStrokeWidthAttributeName", "kVKOuterStrokeWidthAttributeName"},
 };
 
 enum {

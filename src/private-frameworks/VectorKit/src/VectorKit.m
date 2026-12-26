@@ -9,6 +9,17 @@
 #error "VectorKit.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+VECTORKIT_EXPORT NSString * const VKDisablePerformanceHUD = @"VKDisablePeformanceHUD";
+VECTORKIT_EXPORT NSString * const VKEnablePerformanceHUD = @"VKEnablePeformanceHUD";
+VECTORKIT_EXPORT NSString * const VKExpandedPerformanceHUD = @"VKExtendedPeformanceHUD";
+VECTORKIT_EXPORT NSString * const VKFaultNotification = @"VKFaultNotification";
+VECTORKIT_EXPORT NSString * const VKMapViewDidBecomeFullyDrawnNotification = @"VKMapViewDidBecomeFullyDrawnNotification";
+VECTORKIT_EXPORT NSString * const VKMinimalPerformanceHUD = @"VKDMinimalPeformanceHUD";
+VECTORKIT_EXPORT NSString * const VKPounceDidEndNotification = @"VKPounceDidEndNotification";
+VECTORKIT_EXPORT NSString * const VKPounceWillStartNotification = @"VKPounceWillStartNotification";
+VECTORKIT_EXPORT NSString * const VKShouldFlushTileCachesNotification = @"VKShouldFlushTileCachesNotification";
+VECTORKIT_EXPORT NSString * const kVKOuterStrokeWidthAttributeName = @"kVKOuterStrokeWidthAttributeName";
+
 static inline void VectorKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
