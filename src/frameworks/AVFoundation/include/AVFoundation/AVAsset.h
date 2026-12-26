@@ -32,6 +32,7 @@
 
 extern NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 extern NSString *const AVURLAssetShouldParseExternalSphericalTagsKey;
+extern NSString *const AVAssetChapterListTrackReferencesKey;
 extern NSString * const AVAssetChapterMetadataGroupsDidChangeNotification API_AVAILABLE(macos(10.11));
 extern NSString * const AVAssetContainsFragmentsDidChangeNotification API_AVAILABLE(macos(10.11));
 extern NSString * const AVAssetDurationDidChangeNotification API_AVAILABLE(macos(10.11));
