@@ -115,7 +115,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 			++id_n;
 			const char *nm = NULL;
 			const struct dylib_command *dc = (const struct dylib_command *)lc;
-			if (dylib_name(lc, &nm) != 0 || !ends_with(nm, "/IDSKVStore") ||
+			if (dylib_name(lc, &nm) != 0 || !ends_with(nm, kTail) ||
 			    dc->dylib.compatibility_version != kCompatVer || dc->dylib.current_version != kCurVer) {
 				fprintf(stderr, "FAIL macho: bad LC_ID_DYLIB\n"); ++f;
 			}

@@ -17,8 +17,8 @@ generate_sdk_framework(IDSKVStore
 	PRIVATE
 )
 
+set(DARLING_LIB_64BIT_ONLY TRUE)
 add_framework(IDSKVStore
-	FAT
 	CURRENT_VERSION
 	PRIVATE
 	VERSION ${FRAMEWORK_VERSION}
