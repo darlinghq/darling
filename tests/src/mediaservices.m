@@ -34,15 +34,32 @@ static const char *const kTail = "/MediaServices.framework/Versions/A/MediaServi
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_MSVArtworkServiceErrorDomain", "_MSVAutoBugCaptureDomainAirTraffic", "_MSVAutoBugCaptureDomainMediaFoundation",
-	"_MSVAutoBugCaptureDomainMediaLibrary", "_MSVAutoBugCaptureDomainMediaPlayer", "_MSVAutoBugCaptureDomainMediaRemote",
-	"_MSVAutoBugCaptureDomainMusicLibrary", "_MSVAutoBugCaptureDomainRadio", "_MSVAutoBugCaptureDomainStoreBookKeeper",
-	"_MSVAutoBugCaptureDomainiTunesCloud", "_MSVErrorDomain", "_MSVHasherErrorDomain", "_MSVLyricsTTMLParserErrorDomain", "_MSVNanoIDDefaultCharacters",
-	"_MSVNanoIDNoSimilarCharacters", "_MSVNanoIDTaggedPointerCharacters", "_MSVOPACKDecoderErrorDomain", "_MSVQRConnectionError",
-	"_MSVQRConnectionRPCError", "_MSVQRSessionServerError", "_MSVSQLDatabaseErrorDomain", "_MSVSegmentCodingPackageInfoKeyPackageTypeIdentifier",
-	"_MSVStreamReaderErrorDomain", "_MSVStreamWriterErrorDomain", "_MSVTrialExperimentDidReceiveUpdateNotification", "_OBJC_CLASS_$_MSVABTestGenerator",
-	"_OBJC_CLASS_$_MSVARC4RandomSource", "_OBJC_CLASS_$_MSVArtworkColorAnalysis", "_OBJC_CLASS_$_MSVArtworkColorAnalyzer",
-	"_OBJC_CLASS_$_MSVArtworkService", "_OBJC_CLASS_$_MSVArtworkServiceColorAnalysisOperation", "_OBJC_CLASS_$_MSVArtworkServiceColorAnalysisRequest",
+	"_MSVArchivedDataWithRootObject", "_MSVArtworkAssetFileExtensions", "_MSVArtworkServiceErrorDomain", "_MSVAuditTokenForCurrentProcess",
+	"_MSVAutoBugCaptureDomainAirTraffic", "_MSVAutoBugCaptureDomainMediaFoundation", "_MSVAutoBugCaptureDomainMediaLibrary",
+	"_MSVAutoBugCaptureDomainMediaPlayer", "_MSVAutoBugCaptureDomainMediaRemote", "_MSVAutoBugCaptureDomainMusicLibrary", "_MSVAutoBugCaptureDomainRadio",
+	"_MSVAutoBugCaptureDomainStoreBookKeeper", "_MSVAutoBugCaptureDomainiTunesCloud", "_MSVBackgroundTaskInvalid", "_MSVBundleIDForAuditToken",
+	"_MSVBundleIDForTCCIdentity", "_MSVCopyDeviceUniqueIdentifier", "_MSVCopyLocalizedModelName", "_MSVCopySystemBuildVersion",
+	"_MSVCreateTemporaryFileHandle", "_MSVCryptoDigestForString", "_MSVCurrentProcessIsNonUIPlaybackService", "_MSVDeviceHasCellularBaseband",
+	"_MSVDeviceIsAppleTV", "_MSVDeviceIsAudioAccessory", "_MSVDeviceIsHomePod", "_MSVDeviceIsHomePodMini", "_MSVDeviceIsInternalCarry", "_MSVDeviceIsMac",
+	"_MSVDeviceIsROSDevice", "_MSVDeviceIsWatch", "_MSVDeviceIsiPad", "_MSVDeviceIsiPhone", "_MSVDeviceIsiPod", "_MSVDeviceOSHasInternalDiagnostics",
+	"_MSVDeviceOSIsInternalInstall", "_MSVDeviceSupportsDelegatedIdentities", "_MSVDeviceSupportsEnhancedMusic", "_MSVDeviceSupportsExtendedColorDisplay",
+	"_MSVDeviceSupportsLosslessMusic", "_MSVDeviceSupportsMediaDownloads", "_MSVDeviceSupportsMultiChannelMusic", "_MSVDeviceSupportsMultipleLibraries",
+	"_MSVDeviceSupportsSideLoadedMediaContent", "_MSVDeviceSupportsVocalAttenuation", "_MSVEnableDirStatsForDirectory", "_MSVErrorDomain",
+	"_MSVGetCurrentThreadPriority", "_MSVGetDeviceHardwarePlatform", "_MSVGetDeviceProductType", "_MSVGetDiskUsageForPath", "_MSVGetKernelBootTime",
+	"_MSVGetMaximumScreenScale", "_MSVGetMaximumScreenSize", "_MSVGetProcessLaunchTime", "_MSVGzipCompressData", "_MSVGzipCompressFile",
+	"_MSVGzipDecompressData", "_MSVGzipDecompressFile", "_MSVHashZero", "_MSVHasherCreate", "_MSVHasherDigestDataBlocksFromURL", "_MSVHasherErrorDomain",
+	"_MSVHasherSeedZero", "_MSVHasherSharedSeed", "_MSVHomeSharingCacheDirectory", "_MSVImageUtilitiesAddImageToDestination",
+	"_MSVImageUtilitiesAddJPEGToDestination", "_MSVImageUtilitiesAddSourceImageToDestination", "_MSVImageUtilitiesAddSourceImageToJPEGDestination",
+	"_MSVImageUtilitiesCopyUTTypeForImage", "_MSVImageUtilitiesCopyUTTypeForImageFormat", "_MSVImageUtilitiesCreateDataImageDestination",
+	"_MSVImageUtilitiesCreateFileImageDestination", "_MSVImageUtilitiesCreateImageFromSource", "_MSVImageUtilitiesCreateImageSource",
+	"_MSVImageUtilitiesDefaultImageCompressionQuality", "_MSVImageUtilitiesImageFormatSupportsTransparency", "_MSVImageUtilitiesMakeBoundingBoxSize",
+	"_MSVImageUtilitiesResizeSourceImageToDestination", "_MSVImageUtilitiesResizeSourceImageToJPEGDestination", "_MSVKeychainCopyKeychainValue",
+	"_MSVLyricsTTMLParserErrorDomain", "_MSVNanoIDDefaultCharacters", "_MSVNanoIDNoSimilarCharacters", "_MSVNanoIDTaggedPointerCharacters",
+	"_MSVOPACKDecoderErrorDomain", "_MSVQRConnectionError", "_MSVQRConnectionRPCError", "_MSVQRSessionServerError", "_MSVSQLDatabaseErrorDomain",
+	"_MSVSegmentCodingPackageInfoKeyPackageTypeIdentifier", "_MSVStreamReaderErrorDomain", "_MSVStreamWriterErrorDomain",
+	"_MSVTrialExperimentDidReceiveUpdateNotification", "_OBJC_CLASS_$_MSVABTestGenerator", "_OBJC_CLASS_$_MSVARC4RandomSource",
+	"_OBJC_CLASS_$_MSVArtworkColorAnalysis", "_OBJC_CLASS_$_MSVArtworkColorAnalyzer", "_OBJC_CLASS_$_MSVArtworkService",
+	"_OBJC_CLASS_$_MSVArtworkServiceColorAnalysisOperation", "_OBJC_CLASS_$_MSVArtworkServiceColorAnalysisRequest",
 	"_OBJC_CLASS_$_MSVArtworkServiceConversionRequest", "_OBJC_CLASS_$_MSVArtworkServiceOperation", "_OBJC_CLASS_$_MSVArtworkServiceRequest",
 	"_OBJC_CLASS_$_MSVArtworkServiceResizeRequest", "_OBJC_CLASS_$_MSVArtworkServiceResizeRequestDestination", "_OBJC_CLASS_$_MSVAsyncBlockOperation",
 	"_OBJC_CLASS_$_MSVAsyncOperation", "_OBJC_CLASS_$_MSVAutoBugCapture", "_OBJC_CLASS_$_MSVBackgroundTaskProvider",
@@ -111,9 +128,29 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"MSVTrialExperimentDidReceiveUpdateNotification", "MSVTrialExperimentDidReceiveUpdateNotification"},
 };
 
+static const char *const kFunctions[] = {
+	"MSVArchivedDataWithRootObject", "MSVArtworkAssetFileExtensions", "MSVAuditTokenForCurrentProcess", "MSVBundleIDForAuditToken",
+	"MSVBundleIDForTCCIdentity", "MSVCopyDeviceUniqueIdentifier", "MSVCopyLocalizedModelName", "MSVCopySystemBuildVersion", "MSVCreateTemporaryFileHandle",
+	"MSVCryptoDigestForString", "MSVCurrentProcessIsNonUIPlaybackService", "MSVDeviceHasCellularBaseband", "MSVDeviceIsAppleTV",
+	"MSVDeviceIsAudioAccessory", "MSVDeviceIsHomePod", "MSVDeviceIsHomePodMini", "MSVDeviceIsInternalCarry", "MSVDeviceIsMac", "MSVDeviceIsROSDevice",
+	"MSVDeviceIsWatch", "MSVDeviceIsiPad", "MSVDeviceIsiPhone", "MSVDeviceIsiPod", "MSVDeviceOSHasInternalDiagnostics", "MSVDeviceOSIsInternalInstall",
+	"MSVDeviceSupportsDelegatedIdentities", "MSVDeviceSupportsEnhancedMusic", "MSVDeviceSupportsExtendedColorDisplay", "MSVDeviceSupportsLosslessMusic",
+	"MSVDeviceSupportsMediaDownloads", "MSVDeviceSupportsMultiChannelMusic", "MSVDeviceSupportsMultipleLibraries",
+	"MSVDeviceSupportsSideLoadedMediaContent", "MSVDeviceSupportsVocalAttenuation", "MSVEnableDirStatsForDirectory", "MSVGetCurrentThreadPriority",
+	"MSVGetDeviceHardwarePlatform", "MSVGetDeviceProductType", "MSVGetDiskUsageForPath", "MSVGetKernelBootTime", "MSVGetMaximumScreenScale",
+	"MSVGetMaximumScreenSize", "MSVGetProcessLaunchTime", "MSVGzipCompressData", "MSVGzipCompressFile", "MSVGzipDecompressData", "MSVGzipDecompressFile",
+	"MSVHasherCreate", "MSVHasherDigestDataBlocksFromURL", "MSVHasherSharedSeed", "MSVHomeSharingCacheDirectory", "MSVImageUtilitiesAddImageToDestination",
+	"MSVImageUtilitiesAddJPEGToDestination", "MSVImageUtilitiesAddSourceImageToDestination", "MSVImageUtilitiesAddSourceImageToJPEGDestination",
+	"MSVImageUtilitiesCopyUTTypeForImage", "MSVImageUtilitiesCopyUTTypeForImageFormat", "MSVImageUtilitiesCreateDataImageDestination",
+	"MSVImageUtilitiesCreateFileImageDestination", "MSVImageUtilitiesCreateImageFromSource", "MSVImageUtilitiesCreateImageSource",
+	"MSVImageUtilitiesImageFormatSupportsTransparency", "MSVImageUtilitiesMakeBoundingBoxSize", "MSVImageUtilitiesResizeSourceImageToDestination",
+	"MSVImageUtilitiesResizeSourceImageToJPEGDestination", "MSVKeychainCopyKeychainValue",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 82,
 };
 
@@ -431,6 +468,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

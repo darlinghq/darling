@@ -35,6 +35,82 @@ MEDIASERVICES_EXPORT NSString * const MSVStreamReaderErrorDomain = @"MSVStreamRe
 MEDIASERVICES_EXPORT NSString * const MSVStreamWriterErrorDomain = @"MSVStreamWriter";
 MEDIASERVICES_EXPORT NSString * const MSVTrialExperimentDidReceiveUpdateNotification = @"MSVTrialExperimentDidReceiveUpdateNotification";
 
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
+#define MEDIASERVICES_STUB_FN(fn) MEDIASERVICES_EXPORT void *fn(void) { return NULL; }
+MEDIASERVICES_STUB_FN(MSVArchivedDataWithRootObject)
+MEDIASERVICES_STUB_FN(MSVArtworkAssetFileExtensions)
+MEDIASERVICES_STUB_FN(MSVAuditTokenForCurrentProcess)
+MEDIASERVICES_STUB_FN(MSVBundleIDForAuditToken)
+MEDIASERVICES_STUB_FN(MSVBundleIDForTCCIdentity)
+MEDIASERVICES_STUB_FN(MSVCopyDeviceUniqueIdentifier)
+MEDIASERVICES_STUB_FN(MSVCopyLocalizedModelName)
+MEDIASERVICES_STUB_FN(MSVCopySystemBuildVersion)
+MEDIASERVICES_STUB_FN(MSVCreateTemporaryFileHandle)
+MEDIASERVICES_STUB_FN(MSVCryptoDigestForString)
+MEDIASERVICES_STUB_FN(MSVCurrentProcessIsNonUIPlaybackService)
+MEDIASERVICES_STUB_FN(MSVDeviceHasCellularBaseband)
+MEDIASERVICES_STUB_FN(MSVDeviceIsAppleTV)
+MEDIASERVICES_STUB_FN(MSVDeviceIsAudioAccessory)
+MEDIASERVICES_STUB_FN(MSVDeviceIsHomePod)
+MEDIASERVICES_STUB_FN(MSVDeviceIsHomePodMini)
+MEDIASERVICES_STUB_FN(MSVDeviceIsInternalCarry)
+MEDIASERVICES_STUB_FN(MSVDeviceIsMac)
+MEDIASERVICES_STUB_FN(MSVDeviceIsROSDevice)
+MEDIASERVICES_STUB_FN(MSVDeviceIsWatch)
+MEDIASERVICES_STUB_FN(MSVDeviceIsiPad)
+MEDIASERVICES_STUB_FN(MSVDeviceIsiPhone)
+MEDIASERVICES_STUB_FN(MSVDeviceIsiPod)
+MEDIASERVICES_STUB_FN(MSVDeviceOSHasInternalDiagnostics)
+MEDIASERVICES_STUB_FN(MSVDeviceOSIsInternalInstall)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsDelegatedIdentities)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsEnhancedMusic)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsExtendedColorDisplay)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsLosslessMusic)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsMediaDownloads)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsMultiChannelMusic)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsMultipleLibraries)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsSideLoadedMediaContent)
+MEDIASERVICES_STUB_FN(MSVDeviceSupportsVocalAttenuation)
+MEDIASERVICES_STUB_FN(MSVEnableDirStatsForDirectory)
+MEDIASERVICES_STUB_FN(MSVGetCurrentThreadPriority)
+MEDIASERVICES_STUB_FN(MSVGetDeviceHardwarePlatform)
+MEDIASERVICES_STUB_FN(MSVGetDeviceProductType)
+MEDIASERVICES_STUB_FN(MSVGetDiskUsageForPath)
+MEDIASERVICES_STUB_FN(MSVGetKernelBootTime)
+MEDIASERVICES_STUB_FN(MSVGetMaximumScreenScale)
+MEDIASERVICES_STUB_FN(MSVGetMaximumScreenSize)
+MEDIASERVICES_STUB_FN(MSVGetProcessLaunchTime)
+MEDIASERVICES_STUB_FN(MSVGzipCompressData)
+MEDIASERVICES_STUB_FN(MSVGzipCompressFile)
+MEDIASERVICES_STUB_FN(MSVGzipDecompressData)
+MEDIASERVICES_STUB_FN(MSVGzipDecompressFile)
+MEDIASERVICES_STUB_FN(MSVHasherCreate)
+MEDIASERVICES_STUB_FN(MSVHasherDigestDataBlocksFromURL)
+MEDIASERVICES_STUB_FN(MSVHasherSharedSeed)
+MEDIASERVICES_STUB_FN(MSVHomeSharingCacheDirectory)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesAddImageToDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesAddJPEGToDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesAddSourceImageToDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesAddSourceImageToJPEGDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCopyUTTypeForImage)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCopyUTTypeForImageFormat)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCreateDataImageDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCreateFileImageDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCreateImageFromSource)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesCreateImageSource)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesImageFormatSupportsTransparency)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesMakeBoundingBoxSize)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesResizeSourceImageToDestination)
+MEDIASERVICES_STUB_FN(MSVImageUtilitiesResizeSourceImageToJPEGDestination)
+MEDIASERVICES_STUB_FN(MSVKeychainCopyKeychainValue)
+#undef MEDIASERVICES_STUB_FN
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+MEDIASERVICES_EXPORT const void *MSVBackgroundTaskInvalid = NULL;
+MEDIASERVICES_EXPORT const unsigned char MSVHashZero[32] = {0}; // may be a struct
+MEDIASERVICES_EXPORT const void *MSVHasherSeedZero = NULL;
+MEDIASERVICES_EXPORT const void *MSVImageUtilitiesDefaultImageCompressionQuality = NULL;
+
 static inline void MediaServicesForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;

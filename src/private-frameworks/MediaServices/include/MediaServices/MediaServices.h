@@ -36,6 +36,80 @@ MEDIASERVICES_EXPORT extern NSString * const MSVStreamReaderErrorDomain;
 MEDIASERVICES_EXPORT extern NSString * const MSVStreamWriterErrorDomain;
 MEDIASERVICES_EXPORT extern NSString * const MSVTrialExperimentDidReceiveUpdateNotification;
 
+/* GUESS: signatures unknown. */
+MEDIASERVICES_EXPORT void *MSVArchivedDataWithRootObject(void);
+MEDIASERVICES_EXPORT void *MSVArtworkAssetFileExtensions(void);
+MEDIASERVICES_EXPORT void *MSVAuditTokenForCurrentProcess(void);
+MEDIASERVICES_EXPORT void *MSVBundleIDForAuditToken(void);
+MEDIASERVICES_EXPORT void *MSVBundleIDForTCCIdentity(void);
+MEDIASERVICES_EXPORT void *MSVCopyDeviceUniqueIdentifier(void);
+MEDIASERVICES_EXPORT void *MSVCopyLocalizedModelName(void);
+MEDIASERVICES_EXPORT void *MSVCopySystemBuildVersion(void);
+MEDIASERVICES_EXPORT void *MSVCreateTemporaryFileHandle(void);
+MEDIASERVICES_EXPORT void *MSVCryptoDigestForString(void);
+MEDIASERVICES_EXPORT void *MSVCurrentProcessIsNonUIPlaybackService(void);
+MEDIASERVICES_EXPORT void *MSVDeviceHasCellularBaseband(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsAppleTV(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsAudioAccessory(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsHomePod(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsHomePodMini(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsInternalCarry(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsMac(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsROSDevice(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsWatch(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsiPad(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsiPhone(void);
+MEDIASERVICES_EXPORT void *MSVDeviceIsiPod(void);
+MEDIASERVICES_EXPORT void *MSVDeviceOSHasInternalDiagnostics(void);
+MEDIASERVICES_EXPORT void *MSVDeviceOSIsInternalInstall(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsDelegatedIdentities(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsEnhancedMusic(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsExtendedColorDisplay(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsLosslessMusic(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsMediaDownloads(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsMultiChannelMusic(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsMultipleLibraries(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsSideLoadedMediaContent(void);
+MEDIASERVICES_EXPORT void *MSVDeviceSupportsVocalAttenuation(void);
+MEDIASERVICES_EXPORT void *MSVEnableDirStatsForDirectory(void);
+MEDIASERVICES_EXPORT void *MSVGetCurrentThreadPriority(void);
+MEDIASERVICES_EXPORT void *MSVGetDeviceHardwarePlatform(void);
+MEDIASERVICES_EXPORT void *MSVGetDeviceProductType(void);
+MEDIASERVICES_EXPORT void *MSVGetDiskUsageForPath(void);
+MEDIASERVICES_EXPORT void *MSVGetKernelBootTime(void);
+MEDIASERVICES_EXPORT void *MSVGetMaximumScreenScale(void);
+MEDIASERVICES_EXPORT void *MSVGetMaximumScreenSize(void);
+MEDIASERVICES_EXPORT void *MSVGetProcessLaunchTime(void);
+MEDIASERVICES_EXPORT void *MSVGzipCompressData(void);
+MEDIASERVICES_EXPORT void *MSVGzipCompressFile(void);
+MEDIASERVICES_EXPORT void *MSVGzipDecompressData(void);
+MEDIASERVICES_EXPORT void *MSVGzipDecompressFile(void);
+MEDIASERVICES_EXPORT void *MSVHasherCreate(void);
+MEDIASERVICES_EXPORT void *MSVHasherDigestDataBlocksFromURL(void);
+MEDIASERVICES_EXPORT void *MSVHasherSharedSeed(void);
+MEDIASERVICES_EXPORT void *MSVHomeSharingCacheDirectory(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesAddImageToDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesAddJPEGToDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesAddSourceImageToDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesAddSourceImageToJPEGDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCopyUTTypeForImage(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCopyUTTypeForImageFormat(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCreateDataImageDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCreateFileImageDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCreateImageFromSource(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesCreateImageSource(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesImageFormatSupportsTransparency(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesMakeBoundingBoxSize(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesResizeSourceImageToDestination(void);
+MEDIASERVICES_EXPORT void *MSVImageUtilitiesResizeSourceImageToJPEGDestination(void);
+MEDIASERVICES_EXPORT void *MSVKeychainCopyKeychainValue(void);
+
+/* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
+MEDIASERVICES_EXPORT extern const void *MSVBackgroundTaskInvalid;
+MEDIASERVICES_EXPORT extern const unsigned char MSVHashZero[32];
+MEDIASERVICES_EXPORT extern const void *MSVHasherSeedZero;
+MEDIASERVICES_EXPORT extern const void *MSVImageUtilitiesDefaultImageCompressionQuality;
+
 MEDIASERVICES_EXPORT @interface MSVABTestGenerator : NSObject @end
 MEDIASERVICES_EXPORT @interface MSVARC4RandomSource : NSObject @end
 MEDIASERVICES_EXPORT @interface MSVArtworkColorAnalysis : NSObject @end
