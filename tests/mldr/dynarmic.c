@@ -688,6 +688,20 @@ static void test_direct_memory(void)
 	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 25 && *data == 25);
 	CHECK(atomic_load(&direct.data_calls) == before_exclusive);
 
+	// Loads, stores and atomics ignore the top byte of the address: Darwin has top-byte-ignore on for data.
+	const uint64_t with_tag = (uintptr_t)data | UINT64_C(0xc0) << 56;
+	*data = 5;
+	stop = direct_run(cpu, DIRECT_LOAD_LOOP, with_tag, 0, 0, 1000, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 5000);
+	stop = direct_run(cpu, DIRECT_STORE, with_tag, 9, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && *data == 9 && state.x[0] == with_tag);
+	stop = direct_run(cpu, DIRECT_LDADD, with_tag, 3, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 9 && *data == 12);
+	stop = direct_run(cpu, DIRECT_CAS, with_tag, 12, 20, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[1] == 12 && *data == 20);
+	stop = direct_run(cpu, DIRECT_EXCLUSIVE, with_tag, 5, 0, 0, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[2] == 25 && *data == 25);
+
 	// A page without read access, a read-only page and an unmapped page: the host refuses the direct access and
 	// the callbacks report the guest fault.
 	uint8_t* none = direct_page(1);
@@ -740,13 +754,18 @@ static void test_direct_memory(void)
 	stop = direct_run(exclusive, DIRECT_EXCLUSIVE, (uintptr_t)read_only, 1, 0, 0, NULL);
 	CHECK(stop.reason == DARLING_EMU_ARM64_WRITE_FAULT && stop.address == (uintptr_t)read_only);
 	CHECK(*(uint64_t*)read_only == 77);
-	// A non-canonical (tagged) address faults in the host as well (a fresh CPU: the loop's load above now calls back).
-	struct darling_emu_arm64* tagged = darling_emu_arm64_create(process, &callbacks);
-	CHECK(tagged);
-	const uint64_t tagged_address = (uintptr_t)data | (UINT64_C(0x5a) << 56);
-	stop = direct_run(tagged, DIRECT_LOAD_LOOP, tagged_address, 0, 0, 1, NULL);
-	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == tagged_address);
-	darling_emu_arm64_destroy(tagged);
+	// An address with a bit set between the 47 of a user address and the top byte faults in the host as well, and so
+	// does a tagged address of an unmapped page; the fault's address has the tag (a fresh CPU: the loop's load above
+	// now calls back).
+	struct darling_emu_arm64* fresh = darling_emu_arm64_create(process, &callbacks);
+	CHECK(fresh);
+	const uint64_t high_address = (uintptr_t)data | (UINT64_C(1) << 50);
+	stop = direct_run(fresh, DIRECT_LOAD_LOOP, high_address, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == high_address);
+	const uint64_t tagged_unmapped = (uintptr_t)unmapped | (UINT64_C(0x5a) << 56);
+	stop = direct_run(fresh, DIRECT_LOAD_LOOP, tagged_unmapped, 0, 0, 1, NULL);
+	CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && stop.address == tagged_unmapped);
+	darling_emu_arm64_destroy(fresh);
 	// The page is usable again once mapped, through the retranslated access.
 	direct_restore(1);
 	*(uint64_t*)none = 4;

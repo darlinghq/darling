@@ -562,12 +562,20 @@ std::optional<uint32_t> Callbacks::MemoryReadCode(uint64_t address)
 	return std::nullopt;
 }
 
+// Darwin runs with top-byte-ignore on for data: a load or a store uses the address without its top byte (bit 55 says
+// what the bits above it are), and programs keep tags there (Swift strings do). The host refuses such an address, so
+// the access ends up in the callbacks, which leave the tag out.
+uint64_t data_address(uint64_t address)
+{
+	return static_cast<uint64_t>(static_cast<int64_t>(address << 8) >> 8);
+}
+
 template<typename T>
 T Callbacks::read(uint64_t address)
 {
 	auto& self = cpu();
 	T data{};
-	if (!self.event && !self.memory.read(self.memory.context, address, &data, sizeof(T), false))
+	if (!self.event && !self.memory.read(self.memory.context, data_address(address), &data, sizeof(T), false))
 		self.stop(DARLING_EMU_ARM64_READ_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
 	return data;
 }
@@ -576,7 +584,7 @@ template<typename T>
 void Callbacks::write(uint64_t address, const T& data)
 {
 	auto& self = cpu();
-	if (!self.event && !self.memory.write(self.memory.context, address, &data, sizeof(T)))
+	if (!self.event && !self.memory.write(self.memory.context, data_address(address), &data, sizeof(T)))
 		self.stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
 }
 
@@ -587,7 +595,7 @@ A64::AtomicCompareExchangeResult Callbacks::MemoryAtomicCompareExchange(
 	auto& self = cpu();
 	if (self.event)
 		return Result::Abort;
-	switch (self.memory.compare_exchange(self.memory.context, address, expected, desired, size)) {
+	switch (self.memory.compare_exchange(self.memory.context, data_address(address), expected, desired, size)) {
 	case DARLING_EMU_ARM64_EXCHANGED:
 		return Result::Exchanged;
 	case DARLING_EMU_ARM64_MISMATCH:
