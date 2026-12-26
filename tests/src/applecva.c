@@ -9,7 +9,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <libkern/OSByteOrder.h>
 #include <mach-o/dyld.h>
+#include <mach-o/fat.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <stdint.h>
@@ -149,6 +151,47 @@ static int match_expected_export(const char *macho_name, uint8_t *seen)
 	return -1;
 }
 
+static int select_slice(int fd, uint64_t total_sz, const struct mach_header_64 *mh,
+			uint64_t *base_out, uint64_t *size_out)
+{
+	uint32_t magic = 0;
+	if (total_sz < sizeof(magic) || read_exact_at(fd, &magic, sizeof(magic), 0) != 0)
+		return -1;
+	if (magic == MH_MAGIC_64) {
+		*base_out = 0;
+		*size_out = total_sz;
+		return 0;
+	}
+	if (magic != FAT_CIGAM && magic != FAT_MAGIC)
+		return -1;
+	int swap = (magic == FAT_CIGAM);
+	struct fat_header fh;
+	if (total_sz < sizeof(fh) || read_exact_at(fd, &fh, sizeof(fh), 0) != 0)
+		return -1;
+	uint32_t nfat = swap ? OSSwapBigToHostInt32(fh.nfat_arch) : fh.nfat_arch;
+	if (nfat == 0 || (uint64_t)nfat > (total_sz - sizeof(fh)) / sizeof(struct fat_arch))
+		return -1;
+	for (uint32_t i = 0; i < nfat; ++i) {
+		struct fat_arch fa;
+		uint64_t aoff = sizeof(fh) + (uint64_t)i * sizeof(fa);
+		if (read_exact_at(fd, &fa, sizeof(fa), aoff) != 0)
+			return -1;
+		uint32_t ct = swap ? OSSwapBigToHostInt32((uint32_t)fa.cputype) : (uint32_t)fa.cputype;
+		uint32_t cs = swap ? OSSwapBigToHostInt32((uint32_t)fa.cpusubtype) : (uint32_t)fa.cpusubtype;
+		uint32_t mask = ~(uint32_t)CPU_SUBTYPE_MASK;
+		if ((cpu_type_t)ct == mh->cputype && (cs & mask) == ((uint32_t)mh->cpusubtype & mask)) {
+			uint64_t off = swap ? OSSwapBigToHostInt32(fa.offset) : fa.offset;
+			uint64_t sz = swap ? OSSwapBigToHostInt32(fa.size) : fa.size;
+			if (off > total_sz || sz > total_sz - off || sz < sizeof(struct mach_header_64))
+				return -1;
+			*base_out = off;
+			*size_out = sz;
+			return 0;
+		}
+	}
+	return -1;
+}
+
 static int check_macho(const struct mach_header_64 *mh, const char *path)
 {
 	int f = 0, fd = open(path, O_RDONLY);
@@ -165,12 +208,16 @@ static int check_macho(const struct mach_header_64 *mh, const char *path)
 		printf("FAIL short Mach-O file %s\n", path);
 		return 1;
 	}
-	uint64_t fsz = (uint64_t)st.st_size;
+	uint64_t base = 0, fsz = 0;
+	if (select_slice(fd, (uint64_t)st.st_size, mh, &base, &fsz) != 0) {
+		close(fd); printf("FAIL select Mach-O slice %s\n", path); return 1;
+	}
 	struct mach_header_64 fmh;
-	if (read_exact_at(fd, &fmh, sizeof(fmh), 0) != 0) {
+	if (read_exact_at(fd, &fmh, sizeof(fmh), base) != 0) {
 		close(fd); printf("FAIL read Mach-O header %s\n", path); return 1;
 	}
 	if (mh->magic != MH_MAGIC_64 || fmh.magic != MH_MAGIC_64 ||
+	    fmh.cputype != mh->cputype ||
 	    fmh.ncmds != mh->ncmds || fmh.sizeofcmds != mh->sizeofcmds) {
 		close(fd); printf("FAIL Mach-O header mismatch %s\n", path); return 1;
 	}
@@ -270,9 +317,9 @@ static int check_macho(const struct mach_header_64 *mh, const char *path)
 	if (ntab == NULL || strtab == NULL) {
 		printf("FAIL malloc symtab/strtab\n"); free(ntab); free(strtab); close(fd); return f + 1;
 	}
-	uint64_t ext_off = (uint64_t)symtab.symoff + (uint64_t)dysym.iextdefsym * sizeof(struct nlist_64);
+	uint64_t ext_off = base + (uint64_t)symtab.symoff + (uint64_t)dysym.iextdefsym * sizeof(struct nlist_64);
 	if (read_exact_at(fd, ntab, ntab_bytes, ext_off) != 0 ||
-	    read_exact_at(fd, strtab, symtab.strsize, symtab.stroff) != 0) {
+	    read_exact_at(fd, strtab, symtab.strsize, base + (uint64_t)symtab.stroff) != 0) {
 		printf("FAIL read symtab/strtab\n"); free(ntab); free(strtab); close(fd); return f + 1;
 	}
 	uint8_t seen[EXPECTED_TOTAL];
