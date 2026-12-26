@@ -1505,10 +1505,13 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return indeterminate_pointer(hv);
 		if (c->host_temp)
 			return lend_raw(c, hv, readonly);
-		// most likely a string in a library's read-only data
+		// most likely a string in a library's read-only data, or in a file the library has mapped (fontconfig's cache, whose
+		// strings are unsigned char *). Without the low heap it can as well be a buffer the library has allocated: then only
+		// what cannot be a buffer of bytes is taken for a string.
 		uint32_t addr = 0;
-		if ((is_string || ((pt->flags & EMU_HL_F_CHAR) && (!counted || emu_lowheap32_enabled()) && (readonly || pt->kind == EMU_HL_SINT))) &&
-		    emu_dlsym32_intern_string(hv, &addr) == 0)
+		const bool char_string = (pt->flags & EMU_HL_F_CHAR) != 0 &&
+			(emu_lowheap32_enabled() || (!counted && (readonly || pt->kind == EMU_HL_SINT)));
+		if ((is_string || char_string) && emu_dlsym32_intern_string(hv, &addr) == 0)
 			return addr;
 		// or a constant table in it
 		if (readonly && pt->kind != EMU_HL_VOID && pt->kind != EMU_HL_OPAQUE &&

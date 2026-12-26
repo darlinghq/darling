@@ -756,6 +756,13 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 		failed(AGL_BAD_WINDOW);
 		return GL_FALSE;
 	}
+	// The drawable that the context has already: the surface stays, with what it shows. A program may set the drawable before every
+	// frame, and a new surface shows nothing until the next swap.
+	if (ctx->surface && ctx->surfaceWindow == wid && window == previousWindow && view == previousView) {
+		ctx->drawable = NULL;
+		sizeSurface(ctx);
+		return cglSucceeded(CGLUpdateContext(ctx->cgl));
+	}
 	if (CGSAddSurface(CGSMainConnectionID(), wid, &surface) != kCGErrorSuccess || !surface) {
 		failed(AGL_BAD_WINDOW);
 		return GL_FALSE;
