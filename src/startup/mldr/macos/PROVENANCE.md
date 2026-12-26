@@ -329,14 +329,14 @@ Findings (checked by `tests/mldr/macos/i386guest/run.sh`):
   entry is called as cdecl `main`. Glue is `push eax; push eax; mov eax,1; int $0x80`. The i386 mmap area is 1 GiB to 2 GiB,
   the stack 2.75 GiB, a slid executable 2 GiB, a slid dylib 3 GiB (one image per 1 GiB step). `select` reads a 32-bit `timeval`;
   `stat`, `fstat` and `lstat` copy the host's `struct stat` field by field into the 108-byte i386 layout (see the parity paragraph below).
-- `sysenter` (`0F 34`) is translated in 32-bit mode (above); our `libsystem_i386.s` stubs still use `int $0x80`. A Mach trap (negative eax) is refused with exit 70; `int $0x81` and `$0x82` end in a guest exception, also exit 70 (tests `int81`, `int82`).
+- `sysenter` (`0F 34`) is translated in 32-bit mode (above); our BSD `libsystem_i386.s` stubs still use `int $0x80`. `int $0x81` is routed to the i386 Mach trap handler via `patches/0003-i386-int81.patch` (unsupported trap numbers fail closed with exit 70, test `int81`); `int $0x80` with negative eax stays refused with exit 70 (`machtrap`); `int $0x82` stays a guest exception, also exit 70 (`int82`).
 - Both x86_64 (via `patches/0001-x86_64-guestbase-sandbox.patch`) and i386 are confined by their guest windows and `PROT_NONE` guards (at least 1 MiB below and
   4 GiB - 1 MiB above); `region check` shows no host module in the window.
 - the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
   only. The reference is the arm64 build of the same `libsystem_bsd.c` (`-DNARROW`, no 4 GiB check, no `sched_yield`): the i386 guest's output
   must equal it line for line.
 
-Parity with the arm64 libSystem's syscall subset: 35 of its 36 calls (no `sched_yield`: it is a Mach trap, `int $0x81` here, which FEX does not offer the harness).
+Parity with the arm64 libSystem's syscall subset: 35 of its 36 calls (no `_sched_yield` on i386; `swtch_pri` and the minimal Mach trap subset use `int $0x81`, tested by `tests/mldr/macos/fex_i386_mach.sh`).
 Arguments are the stack words after the dummy return slot (variadic ones too: cdecl), 64-bit `off_t` in `lseek`, `pread`, `pwrite` and `mmap`
 is two words (low first); `kill` and `gettimeofday` push the kernel's third word, `pipe` returns edx:eax, `getcwd` is open, `fcntl(F_GETPATH)`
 and close behind a local buffer as on arm64. `stat` is BSD 338 to 340 with the 108-byte layout below.

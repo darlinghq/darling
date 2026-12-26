@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <mach/clock.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <sys/ioctl.h>
@@ -106,12 +107,25 @@ constexpr int32_t kTrapSemTimedWait = -38;
 constexpr int32_t kTrapSwtchPri32 = -59;
 constexpr int32_t kTrapTimebaseInfo = -89;
 
+constexpr uint32_t kMachMsgMax = 8192;
+constexpr uint32_t kMachMaxDesc = 16;
+constexpr uint32_t kMachOptAllowed = MACH_SEND_MSG | MACH_RCV_MSG | MACH_SEND_TIMEOUT | MACH_RCV_TIMEOUT;
 constexpr uint32_t kGuestMinFixedAddr = 0x4000u;
+constexpr int32_t kMigTaskGetSpecialPort = 3409;
+constexpr int32_t kMigSemCreate = 3418;
+constexpr int32_t kMigSemDestroy = 3419;
+constexpr int32_t kMigHostGetClockService = 206;
+constexpr int32_t kMigClockGetTime = 1000;
+constexpr int32_t kMigErrBadId = -303;
 
+static_assert(sizeof(mach_msg_header_t) == 24, "mach_msg_header_t must be 24 bytes");
+static_assert(sizeof(mach_msg_port_descriptor_t) == 12, "mach_msg_port_descriptor_t must be 12 bytes");
+static_assert(sizeof(NDR_record_t) == 8 && offsetof(NDR_record_t, int_rep) == 4, "NDR_record_t layout mismatch");
 static_assert(sizeof(mach_timebase_info_data_t) == 8, "mach_timebase_info_data_t must be 8 bytes");
 static_assert(sizeof(mach_timespec_t) == 8, "mach_timespec_t must be 8 bytes");
 
 mach_port_t g_host_port;
+std::vector<mach_port_t> g_clock_ports;
 std::vector<mach_port_t> g_thread_ports;
 
 FEXCore::Context::Context* g_ctx;
@@ -842,13 +856,41 @@ bool port_has_send(mach_port_t p) {
 
 void sweep_kobject_ports() {
   if (g_host_port != MACH_PORT_NULL && !port_has_send(g_host_port)) g_host_port = MACH_PORT_NULL;
+  g_clock_ports.erase(std::remove_if(g_clock_ports.begin(), g_clock_ports.end(),
+                                     [](mach_port_t p) { return !port_has_send(p); }),
+                      g_clock_ports.end());
   g_thread_ports.erase(std::remove_if(g_thread_ports.begin(), g_thread_ports.end(),
                                       [](mach_port_t p) { return !port_has_send(p); }),
                        g_thread_ports.end());
 }
 
+bool is_clock_port(mach_port_t p) {
+  return p != MACH_PORT_NULL && std::find(g_clock_ports.begin(), g_clock_ports.end(), p) != g_clock_ports.end();
+}
+
 bool is_thread_port(mach_port_t p) {
   return p != MACH_PORT_NULL && std::find(g_thread_ports.begin(), g_thread_ports.end(), p) != g_thread_ports.end();
+}
+
+kern_return_t validate_mach_msg_buf(const uint8_t* buf, uint32_t size, bool is_rcv) {
+  if (size < 24) return is_rcv ? MACH_RCV_TOO_LARGE : MACH_SEND_MSG_TOO_SMALL;
+  mach_msg_header_t h;
+  memcpy(&h, buf, sizeof h);
+  if (is_rcv && (h.msgh_size < 24 || h.msgh_size > size)) return MACH_RCV_TOO_LARGE;
+  const uint32_t eff_size = is_rcv ? h.msgh_size : size;
+  if (h.msgh_bits & MACH_MSGH_BITS_COMPLEX) {
+    if (eff_size < 28) return is_rcv ? MACH_RCV_INVALID_DATA : MACH_SEND_MSG_TOO_SMALL;
+    uint32_t ndesc = 0;
+    memcpy(&ndesc, buf + 24, 4);
+    if (ndesc > kMachMaxDesc || ndesc > (eff_size - 28u) / 12u)
+      return is_rcv ? MACH_RCV_INVALID_DATA : MACH_SEND_INVALID_DATA;
+    for (uint32_t i = 0; i < ndesc; ++i) {
+      const uint32_t off = 28u + i * 12u;
+      if (buf[off + 11] != MACH_MSG_PORT_DESCRIPTOR)
+        return is_rcv ? MACH_RCV_INVALID_TYPE : MACH_SEND_INVALID_TYPE;
+    }
+  }
+  return KERN_SUCCESS;
 }
 
 void write_guest_mem(uint64_t g, const void* src, size_t n) {
@@ -859,6 +901,145 @@ void write_guest_mem(uint64_t g, const void* src, size_t n) {
 void read_guest_mem(uint64_t g, void* dst, size_t n) {
   GuestMemAccess ma(g, n);
   memcpy(dst, guest_ptr(g, n), n);
+}
+
+// Post-receive copyout header layout; omitting the 8-byte mach_msg_trailer_t is intentional (minimal copy).
+kern_return_t reply_mig_scalar(uint32_t msg_addr, const mach_msg_header_t& req, int32_t rcode,
+                               const void* extra, size_t extra_len) {
+  uint8_t rep[48] = {};
+  mach_msg_header_t rh = {};
+  rh.msgh_bits = MACH_MSGH_BITS(0, MACH_MSG_TYPE_PORT_SEND_ONCE);
+  rh.msgh_size = static_cast<mach_msg_size_t>(36 + extra_len);
+  rh.msgh_remote_port = MACH_PORT_NULL;
+  rh.msgh_local_port = req.msgh_local_port;
+  const uint32_t reply_id_u = static_cast<uint32_t>(req.msgh_id) + 100u;
+  memcpy(&rh.msgh_id, &reply_id_u, 4);
+  memcpy(rep, &rh, sizeof rh);
+  rep[24 + offsetof(NDR_record_t, int_rep)] = 1; // LE int_rep
+  memcpy(rep + 32, &rcode, 4);
+  if (extra && extra_len) memcpy(rep + 36, extra, extra_len);
+  write_guest_mem(msg_addr, rep, rh.msgh_size);
+  return KERN_SUCCESS;
+}
+
+kern_return_t reply_mig_port(uint32_t msg_addr, const mach_msg_header_t& req, mach_port_t port) {
+  uint8_t rep[40] = {};
+  mach_msg_header_t rh = {};
+  rh.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(0, MACH_MSG_TYPE_PORT_SEND_ONCE);
+  rh.msgh_size = 40;
+  rh.msgh_remote_port = MACH_PORT_NULL;
+  rh.msgh_local_port = req.msgh_local_port;
+  const uint32_t reply_id_u = static_cast<uint32_t>(req.msgh_id) + 100u;
+  memcpy(&rh.msgh_id, &reply_id_u, 4);
+  memcpy(rep, &rh, sizeof rh);
+  const uint32_t ndesc = 1;
+  memcpy(rep + 24, &ndesc, 4);
+  mach_msg_port_descriptor_t d = {};
+  d.name = port;
+  d.disposition = MACH_MSG_TYPE_PORT_SEND;
+  d.type = MACH_MSG_PORT_DESCRIPTOR;
+  memcpy(rep + 28, &d, sizeof d);
+  write_guest_mem(msg_addr, rep, sizeof rep);
+  return KERN_SUCCESS;
+}
+
+// Intercepts kobject MIG calls to task_self, host_self, thread_self, and clock_serv_t so host 7-arg mach_msg() never hits EXC_GUARD on macOS 26.1.
+kern_return_t handle_task_mig32(uint32_t msg_addr, uint32_t option, uint32_t send_size, uint32_t rcv_size,
+                                uint32_t rcv_name, const uint8_t* hbuf) {
+  mach_msg_header_t h;
+  memcpy(&h, hbuf, sizeof h);
+  const bool can_reply = (option & MACH_RCV_MSG) && h.msgh_local_port != MACH_PORT_NULL && rcv_name == h.msgh_local_port;
+  if (h.msgh_id == kMigTaskGetSpecialPort) {
+    if ((h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 36 || !can_reply || rcv_size < 40 ||
+        hbuf[24 + offsetof(NDR_record_t, int_rep)] != 1)
+      return KERN_INVALID_ARGUMENT;
+    int32_t which = 0;
+    memcpy(&which, hbuf + 32, 4);
+    // Whitelist only TASK_HOST_PORT; never expose live host bootstrap/read/access ports.
+    if (which != TASK_HOST_PORT)
+      return reply_mig_scalar(msg_addr, h, KERN_INVALID_ARGUMENT, nullptr, 0);
+    sweep_kobject_ports();
+    const mach_port_t hp = mach_host_self();
+    g_host_port = hp;
+    return reply_mig_port(msg_addr, h, hp);
+  }
+  if (h.msgh_id == kMigSemCreate) {
+    if ((h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 40 || !can_reply || rcv_size < 40 ||
+        hbuf[24 + offsetof(NDR_record_t, int_rep)] != 1)
+      return KERN_INVALID_ARGUMENT;
+    sweep_kobject_ports();
+    int32_t policy = 0, value = 0;
+    memcpy(&policy, hbuf + 32, 4);
+    memcpy(&value, hbuf + 36, 4);
+    semaphore_t sem = MACH_PORT_NULL;
+    kern_return_t kr = semaphore_create(mach_task_self(), &sem, policy, value);
+    return kr == KERN_SUCCESS ? reply_mig_port(msg_addr, h, sem) : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+  }
+  if (h.msgh_id == kMigSemDestroy) {
+    if (!(h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 40 || !can_reply || rcv_size < 36)
+      return KERN_INVALID_ARGUMENT;
+    uint32_t ndesc = 0;
+    memcpy(&ndesc, hbuf + 24, 4);
+    if (ndesc != 1) return KERN_INVALID_ARGUMENT;
+    mach_msg_port_descriptor_t d;
+    memcpy(&d, hbuf + 28, sizeof d);
+    if (d.disposition != MACH_MSG_TYPE_COPY_SEND && d.disposition != MACH_MSG_TYPE_MOVE_SEND)
+      return KERN_INVALID_ARGUMENT;
+    kern_return_t kr = semaphore_destroy(mach_task_self(), d.name);
+    if (d.disposition == MACH_MSG_TYPE_MOVE_SEND && d.name != MACH_PORT_NULL)
+      (void)mach_port_deallocate(mach_task_self(), d.name);
+    sweep_kobject_ports();
+    return reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+  }
+  if (can_reply && rcv_size >= 36) return reply_mig_scalar(msg_addr, h, kMigErrBadId, nullptr, 0);
+  return KERN_NOT_SUPPORTED;
+}
+
+kern_return_t handle_host_mig32(uint32_t msg_addr, uint32_t option, uint32_t send_size, uint32_t rcv_size,
+                                uint32_t rcv_name, const uint8_t* hbuf) {
+  mach_msg_header_t h;
+  memcpy(&h, hbuf, sizeof h);
+  const bool can_reply = (option & MACH_RCV_MSG) && h.msgh_local_port != MACH_PORT_NULL && rcv_name == h.msgh_local_port;
+  if (h.msgh_id == kMigHostGetClockService) {
+    if ((h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 36 || !can_reply || rcv_size < 40 ||
+        hbuf[24 + offsetof(NDR_record_t, int_rep)] != 1)
+      return KERN_INVALID_ARGUMENT;
+    sweep_kobject_ports();
+    clock_id_t cid = 0;
+    memcpy(&cid, hbuf + 32, 4);
+    clock_serv_t cs = MACH_PORT_NULL;
+    kern_return_t kr = host_get_clock_service(g_host_port, cid, &cs);
+    if (kr == KERN_SUCCESS && !is_clock_port(cs)) g_clock_ports.push_back(cs);
+    return kr == KERN_SUCCESS ? reply_mig_port(msg_addr, h, cs) : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+  }
+  if (can_reply && rcv_size >= 36) return reply_mig_scalar(msg_addr, h, kMigErrBadId, nullptr, 0);
+  return KERN_NOT_SUPPORTED;
+}
+
+kern_return_t handle_thread_mig32(uint32_t msg_addr, uint32_t option, uint32_t rcv_size,
+                                  uint32_t rcv_name, const uint8_t* hbuf) {
+  mach_msg_header_t h;
+  memcpy(&h, hbuf, sizeof h);
+  const bool can_reply = (option & MACH_RCV_MSG) && h.msgh_local_port != MACH_PORT_NULL && rcv_name == h.msgh_local_port;
+  if (can_reply && rcv_size >= 36) return reply_mig_scalar(msg_addr, h, kMigErrBadId, nullptr, 0);
+  return KERN_NOT_SUPPORTED;
+}
+
+kern_return_t handle_clock_mig32(uint32_t msg_addr, uint32_t option, uint32_t send_size, uint32_t rcv_size,
+                                 uint32_t rcv_name, const uint8_t* hbuf) {
+  mach_msg_header_t h;
+  memcpy(&h, hbuf, sizeof h);
+  const bool can_reply = (option & MACH_RCV_MSG) && h.msgh_local_port != MACH_PORT_NULL && rcv_name == h.msgh_local_port;
+  if (h.msgh_id == kMigClockGetTime) {
+    if ((h.msgh_bits & MACH_MSGH_BITS_COMPLEX) || send_size != 24 || !can_reply || rcv_size < 44)
+      return KERN_INVALID_ARGUMENT;
+    mach_timespec_t mts = {};
+    kern_return_t kr = clock_get_time(h.msgh_remote_port, &mts);
+    return kr == KERN_SUCCESS ? reply_mig_scalar(msg_addr, h, kr, &mts, sizeof mts)
+                              : reply_mig_scalar(msg_addr, h, kr, nullptr, 0);
+  }
+  if (can_reply && rcv_size >= 36) return reply_mig_scalar(msg_addr, h, kMigErrBadId, nullptr, 0);
+  return KERN_NOT_SUPPORTED;
 }
 
 kern_return_t handle_vm_allocate32(const uint32_t* args) {
@@ -897,6 +1078,58 @@ kern_return_t handle_vm_deallocate32(const uint32_t* args) {
   const uint64_t rlen = (static_cast<uint64_t>(args[2]) + GMEM_PAGE - 1) & ~static_cast<uint64_t>(GMEM_PAGE - 1);
   if ((args[1] & (GMEM_PAGE - 1)) || !in_window(args[1], rlen)) return KERN_INVALID_ADDRESS;
   return gmem_unmap(reinterpret_cast<uint64_t>(g_win) + args[1], rlen) < 0 ? KERN_INVALID_ADDRESS : KERN_SUCCESS;
+}
+
+kern_return_t handle_mach_msg32(const uint32_t* args) {
+  const uint32_t msg_addr = args[0], option = args[1], send_size = args[2];
+  const uint32_t rcv_size = args[3], rcv_name = args[4], timeout = args[5], notify = args[6];
+  if ((option & ~kMachOptAllowed) != 0) return KERN_INVALID_ARGUMENT;
+  if (notify != MACH_PORT_NULL) return MACH_SEND_INVALID_NOTIFY;
+  const uint32_t eff_send = (option & MACH_SEND_MSG) ? send_size : 0;
+  const uint32_t eff_rcv = (option & MACH_RCV_MSG) ? rcv_size : 0;
+  if (option & MACH_SEND_MSG) {
+    if (eff_send < 24) return MACH_SEND_MSG_TOO_SMALL;
+    if (eff_send > kMachMsgMax) return MACH_SEND_TOO_LARGE;
+    if (!guest_ok_safe(msg_addr, eff_send, GMEM_PROT_READ)) return MACH_SEND_INVALID_DATA;
+  }
+  if (option & MACH_RCV_MSG) {
+    if (eff_rcv < 24 || eff_rcv > kMachMsgMax) return MACH_RCV_INVALID_DATA;
+    if (!guest_ok_safe(msg_addr, eff_rcv, GMEM_PROT_WRITE)) return MACH_RCV_INVALID_DATA;
+  }
+  alignas(8) uint8_t hbuf[kMachMsgMax] = {};
+  if (option & MACH_SEND_MSG) {
+    read_guest_mem(msg_addr, hbuf, eff_send);
+    const kern_return_t vkr = validate_mach_msg_buf(hbuf, eff_send, false);
+    if (vkr != KERN_SUCCESS) return vkr;
+    mach_msg_header_t h;
+    memcpy(&h, hbuf, sizeof h);
+    h.msgh_size = eff_send;
+    memcpy(hbuf, &h, sizeof h);
+    if (h.msgh_remote_port == mach_task_self())
+      return handle_task_mig32(msg_addr, option, eff_send, eff_rcv, rcv_name, hbuf);
+    if (g_host_port != MACH_PORT_NULL && h.msgh_remote_port == g_host_port)
+      return handle_host_mig32(msg_addr, option, eff_send, eff_rcv, rcv_name, hbuf);
+    if (is_thread_port(h.msgh_remote_port))
+      return handle_thread_mig32(msg_addr, option, eff_rcv, rcv_name, hbuf);
+    if (is_clock_port(h.msgh_remote_port))
+      return handle_clock_mig32(msg_addr, option, eff_send, eff_rcv, rcv_name, hbuf);
+  }
+  const kern_return_t kr = mach_msg(reinterpret_cast<mach_msg_header_t*>(hbuf), static_cast<mach_msg_option_t>(option),
+                                    eff_send, eff_rcv, rcv_name, timeout, MACH_PORT_NULL);
+  if ((option & MACH_RCV_MSG) && kr == KERN_SUCCESS) {
+    const kern_return_t vkr = validate_mach_msg_buf(hbuf, eff_rcv, true);
+    if (vkr != KERN_SUCCESS) {
+      mach_msg_destroy(reinterpret_cast<mach_msg_header_t*>(hbuf));
+      sweep_kobject_ports();
+      return vkr;
+    }
+    mach_msg_header_t h;
+    memcpy(&h, hbuf, sizeof h);
+    // Omitting the 8-byte mach_msg_trailer_t on receive is intentional (minimal copy).
+    write_guest_mem(msg_addr, hbuf, h.msgh_size);
+  }
+  if (option & MACH_SEND_MSG) sweep_kobject_ports();
+  return kr;
 }
 
 uint64_t handle_mach_trap32(int32_t trap_no, const uint32_t* args, uint64_t pc) {
@@ -949,8 +1182,7 @@ uint64_t handle_mach_trap32(int32_t trap_no, const uint32_t* args, uint64_t pc) 
     return static_cast<uint32_t>(hp);
   }
   case kTrapMachMsg:
-    (void)args;
-    return static_cast<uint32_t>(KERN_NOT_SUPPORTED);
+    return static_cast<uint32_t>(handle_mach_msg32(args));
   case kTrapSemSignal:
     return static_cast<uint32_t>(semaphore_signal(args[0]));
   case kTrapSemSignalAll:
