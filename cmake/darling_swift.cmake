@@ -264,7 +264,9 @@ function(_darling_swift_compile name out_var)
 endfunction()
 
 # add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>]
-#     [SUBDIR_MODULES <dir>/<Module> ...] [OBJECT_PER_SOURCE])
+#     [SUBDIR_MODULES <dir>/<Module> ...] [PROGRAM] [OBJECT_PER_SOURCE])
+#
+# PROGRAM compiles the source of a program, which has statements at its top level.
 #
 # Compiles an implementation-detail Swift module that is not shipped as a dylib: no library evolution, no autolink
 # entries. Sets <Module>_OBJECT in the caller's scope to the object file, to pass to add_darling_swift_library(OBJECTS),
@@ -273,7 +275,7 @@ endfunction()
 # directories, which are searched first. With OBJECT_PER_SOURCE, <Module>_OBJECT has one object for each source, in
 # their order, to link one module into several libraries.
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "OBJECT_PER_SOURCE" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "PROGRAM;OBJECT_PER_SOURCE" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -289,6 +291,11 @@ function(add_darling_swift_object module)
 		set(per_source PER_SOURCE)
 	endif()
 	_darling_swift_archs(swift_archs)
+	# A program has its statements at the top level of its file.
+	set(library_flag -parse-as-library)
+	if (SWIFTOBJ_PROGRAM)
+		set(library_flag)
+	endif()
 	foreach(arch IN LISTS swift_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
 		set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
@@ -317,7 +324,7 @@ function(add_darling_swift_object module)
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
 				${subdir_flags} -I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
-				-swift-version 5 -module-name "${module}" -parse-as-library -O
+				-swift-version 5 -module-name "${module}" ${library_flag} -O
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
 				${cpu_flags}
 				${SWIFTOBJ_FLAGS}
