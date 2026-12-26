@@ -1,0 +1,242 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Shared guest address window, fd table, and Darwin syscall policy for macOS harnesses (fex_host, ppcg_host). */
+#include "guest_sys.h"
+#include "gmem.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len)
+{
+	return g < gs->win_size && len <= gs->win_size - g;
+}
+
+void *guest_sys_ptr(const struct guest_sys *gs, uint64_t g, uint64_t len)
+{
+	if (!guest_sys_in_window(gs, g, len)) {
+		gs->die_fn("guest address range 0x%llx+0x%llx is outside the guest window", (unsigned long long)g, (unsigned long long)len);
+		abort();
+	}
+	return gs->win + g;
+}
+
+bool guest_sys_ok(const struct guest_sys *gs, uint64_t g, uint64_t len, unsigned access)
+{
+	void *p = guest_sys_ptr(gs, g, len);
+	return !gs->use_gmem || len == 0 || gmem_check((uint64_t)p, len, access) == 0;
+}
+
+int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio)
+{
+	if (fd < 3) return ((stdio >> fd) & 1u) ? (int)fd : -1;
+	return fd < sizeof gs->fds && gs->fds[fd] ? (int)fd : -1;
+}
+
+bool guest_sys_shares_stdio(const struct guest_sys *gs, uint64_t fd)
+{
+	return fd < 3 || (fd < sizeof gs->stdio_dup && gs->stdio_dup[fd]);
+}
+
+int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
+{
+	if (hfd < 0 || (size_t)hfd >= sizeof gs->fds) {
+		if (hfd >= 0) close(hfd);
+		return EMFILE;
+	}
+	gs->fds[hfd] = true;
+	gs->stdio_dup[hfd] = false;
+	*ret = (uint64_t)hfd;
+	return 0;
+}
+
+bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
+{
+	char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
+	if (path[0] != '/' && dirfd != AT_FDCWD) {
+		if (fcntl(dirfd, F_GETPATH, dir) != 0) return false;
+		snprintf(full, sizeof full, "%s/%s", dir, path);
+	} else {
+		snprintf(full, sizeof full, "%s", path);
+	}
+	const char *slash = strrchr(full, '/');
+	const int dlen = slash ? (int)(slash - full) + 1 : 0;
+	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
+	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
+	if (depth >= 8) return true;
+	const ssize_t n = readlink(full, link, sizeof link - 1);
+	if (n <= 0) return false;
+	link[n] = 0;
+	if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link);
+	else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);
+	return guest_sys_opens_dev_fd(tgt, AT_FDCWD, depth + 1);
+}
+
+int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap)
+{
+	for (size_t i = 0; i < cap; i++) {
+		if (!guest_sys_ok(gs, g + i, 1, GMEM_PROT_READ)) return EFAULT;
+		const void *p = guest_sys_ptr(gs, g + i, 1);
+		if (gs->use_gmem) (void)gmem_host_sync((uint64_t)p, 1, 1);
+		out[i] = *(const char *)p;
+		if (gs->use_gmem) (void)gmem_host_sync((uint64_t)p, 1, 0);
+		if (!out[i]) return 0;
+	}
+	return ENAMETOOLONG;
+}
+
+int guest_sys_open(struct guest_sys *gs, const char *path, int flags, int mode, uint64_t *ret)
+{
+	if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) return EACCES;
+	int fd = open(path, flags, (mode_t)mode);
+	if (fd < 0) return errno;
+	return guest_sys_own_fd(gs, fd, ret);
+}
+
+int guest_sys_openat(struct guest_sys *gs, uint64_t dirfd_arg, const char *path, int flags, int mode, uint64_t *ret)
+{
+	int dirfd = AT_FDCWD;
+	if (path[0] != '/' && (int32_t)dirfd_arg != AT_FDCWD && (dirfd = guest_sys_host_fd(gs, (uint32_t)dirfd_arg, 0)) < 0)
+		return EBADF;
+	if (guest_sys_opens_dev_fd(path, dirfd, 0)) return EACCES;
+	int fd = openat(dirfd, path, flags, (mode_t)mode);
+	if (fd < 0) return errno;
+	return guest_sys_own_fd(gs, fd, ret);
+}
+
+int guest_sys_close(struct guest_sys *gs, uint64_t fd_arg)
+{
+	int fd = guest_sys_host_fd(gs, fd_arg, 0);
+	if (fd < 0) return EBADF;
+	gs->fds[fd] = false;
+	gs->stdio_dup[fd] = false;
+	return close(fd) != 0 ? errno : 0;
+}
+
+int guest_sys_dup(struct guest_sys *gs, uint64_t fd_arg, uint64_t *ret)
+{
+	uint64_t a = (uint32_t)fd_arg;
+	int fd = guest_sys_host_fd(gs, a, 7);
+	if (fd < 0) return EBADF;
+	bool alias = guest_sys_shares_stdio(gs, a);
+	fd = dup(fd);
+	if (fd < 0) return errno;
+	int err = guest_sys_own_fd(gs, fd, ret);
+	if (!err) gs->stdio_dup[fd] = alias;
+	return err;
+}
+
+int guest_sys_dup2(struct guest_sys *gs, uint64_t old_arg, uint64_t new_arg, uint64_t *ret)
+{
+	uint64_t from = (uint32_t)old_arg, to = (uint32_t)new_arg;
+	int fd = guest_sys_host_fd(gs, from, 7);
+	if (fd < 0 || to < 3 || to >= sizeof gs->fds || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)) return EBADF;
+	bool alias = guest_sys_shares_stdio(gs, from);
+	if (dup2(fd, (int)to) < 0) return errno;
+	gs->fds[to] = true;
+	gs->stdio_dup[to] = alias;
+	*ret = to;
+	return 0;
+}
+
+int guest_sys_pipe(struct guest_sys *gs, uint64_t *r0, uint64_t *r1)
+{
+	int p[2], err;
+	if (pipe(p) != 0) return errno;
+	if ((err = guest_sys_own_fd(gs, p[0], r0))) { close(p[1]); return err; }
+	if ((err = guest_sys_own_fd(gs, p[1], r1))) { gs->fds[p[0]] = false; close(p[0]); return err; }
+	return 0;
+}
+
+int guest_sys_kill(const struct guest_sys *gs, int32_t pid, int32_t sig, uint64_t posix, const char *pc_name, uint64_t pc)
+{
+	if (posix != 1) {
+		gs->die_fn("unsupported guest kill without POSIX semantics at %s 0x%llx", pc_name, (unsigned long long)pc);
+		abort();
+	}
+	if (sig < 0 || sig >= 32) return EINVAL;
+	if (sig != 0 && pid != getpid()) return EPERM;
+	return kill(pid, sig) != 0 ? errno : 0;
+}
+
+int guest_sys_fcntl_check(struct guest_sys *gs, uint64_t fd_arg, int cmd, uint64_t arg, const char *pc_name, uint64_t pc, int *out_fd, uint64_t *out_ret)
+{
+	if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH) {
+		gs->die_fn("unsupported guest fcntl command %d at %s 0x%llx", cmd, pc_name, (unsigned long long)pc);
+		abort();
+	}
+	uint64_t a = (uint32_t)fd_arg;
+	int fd = guest_sys_host_fd(gs, a, cmd == F_SETFD || cmd == F_SETFL ? 0 : 7);
+	if (fd < 0 || (cmd == F_SETFL && guest_sys_shares_stdio(gs, a))) return EBADF;
+	*out_fd = fd;
+	if (cmd == F_GETPATH) return 0;
+	int r = fcntl(fd, cmd, (int)arg);
+	if (r < 0) return errno;
+	if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+		bool alias = guest_sys_shares_stdio(gs, a);
+		int err = guest_sys_own_fd(gs, r, out_ret);
+		if (!err) gs->stdio_dup[r] = alias;
+		return err;
+	}
+	*out_ret = (uint64_t)r;
+	return 0;
+}
+
+int guest_sys_ioctl_check(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd, const char *pc_name, uint64_t pc, int *out_fd)
+{
+	uint64_t a = (uint32_t)fd_arg;
+	int fd = guest_sys_host_fd(gs, a, cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7);
+	if (fd < 0 || (cmd == GS_FIONBIO && guest_sys_shares_stdio(gs, a))) return EBADF;
+	if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX && cmd != GS_TIOCGWINSZ) {
+		gs->die_fn("unsupported guest ioctl 0x%x at %s 0x%llx", cmd, pc_name, (unsigned long long)pc);
+		abort();
+	}
+	*out_fd = fd;
+	return 0;
+}
+
+int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int32_t fd, int64_t off, uint64_t *ret)
+{
+	const uint64_t kinds = GS_MAP_SHARED | GS_MAP_PRIVATE;
+	if (!gs->use_gmem || len == 0 || (prot & ~7ull) || (flags & ~(kinds | GS_MAP_FIXED | GS_MAP_ANON)) || __builtin_popcountll(flags & kinds) != 1)
+		return EINVAL;
+	if (!gs->allow_shared_fixed && ((flags & GS_MAP_SHARED) || (flags & GS_MAP_FIXED))) return EINVAL;
+	if (len > gs->win_size) return ENOMEM;
+	bool shared = (flags & GS_MAP_SHARED) != 0;
+	uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;
+	uint64_t rlen = (len + unit - 1) & ~(unit - 1);
+	if (rlen < len) return ENOMEM;
+	if ((prot & 2) && (prot & 4)) return EACCES;
+	int hfd = -1;
+	if (!(flags & GS_MAP_ANON) && (hfd = guest_sys_host_fd(gs, (uint64_t)(uint32_t)fd, 0)) < 0) return EBADF;
+	if (!(flags & GS_MAP_ANON) && (off < 0 || (off & (int64_t)(unit - 1)))) return EINVAL;
+	if (hfd >= 0) {
+		struct stat st;
+		int fl = fcntl(hfd, F_GETFL);
+		if (fl < 0 || fstat(hfd, &st) != 0) return EBADF;
+		if (!S_ISREG(st.st_mode)) return ENODEV;
+		if ((fl & O_ACCMODE) == O_WRONLY || (shared && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
+	}
+	uint64_t at = (gs->mmap_next + unit - 1) & ~(unit - 1);
+	if (flags & GS_MAP_FIXED) {
+		if (addr & (unit - 1)) return EINVAL;
+		if (!guest_sys_in_window(gs, addr, rlen)) return ENOMEM;
+		at = addr;
+		gmem_unmap((uint64_t)gs->win + at, rlen);
+	} else {
+		if (at > gs->mmap_hi || rlen > gs->mmap_hi - at) return ENOMEM;
+		gs->mmap_next = at + rlen;
+	}
+	unsigned gprot = (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0);
+	unsigned gflags = (shared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & GS_MAP_ANON ? GMEM_MAP_ANON : 0);
+	long r = gmem_map((uint64_t)gs->win + at, rlen, gprot, gflags, hfd, (long)off);
+	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)(-r);
+	*ret = at;
+	return 0;
+}
