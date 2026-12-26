@@ -12,6 +12,9 @@
 
 /* Not exported by macOS; superclasses the guest probe saw. */
 @interface CRRegister : NSObject @end
+@interface TTMergeableString : NSObject @end
+@interface TTMergeableUndoString : TTMergeableString @end
+@interface TTVersionedDocument : NSObject @end
 REMINDERKIT_EXPORT @interface CRArray : NSObject @end
 REMINDERKIT_EXPORT @interface CRCoder : NSObject @end
 REMINDERKIT_EXPORT @interface CRConstant : NSObject @end
@@ -204,8 +207,44 @@ REMINDERKIT_EXPORT @interface REMTemplatePublicLink : NSObject @end
 REMINDERKIT_EXPORT @interface REMTemplatePublicLinkConfiguration : NSObject @end
 REMINDERKIT_EXPORT @interface REMTemplateSectionContext : NSObject @end
 REMINDERKIT_EXPORT @interface REMTemplateSectionContextChangeItem : NSObject @end
+REMINDERKIT_EXPORT @interface REMTemplateSectionsDataView : NSObject @end
+REMINDERKIT_EXPORT @interface REMTemplateStorage : NSObject @end
+REMINDERKIT_EXPORT @interface REMTemplatesDataView : NSObject @end
+REMINDERKIT_EXPORT @interface REMTextMemberships : NSObject @end
+REMINDERKIT_EXPORT @interface REMTimestampedUUID : NSObject @end
+REMINDERKIT_EXPORT @interface REMTipKitDataView : NSObject @end
+REMINDERKIT_EXPORT @interface REMUrgentPresentationAlarm : NSObject @end
+REMINDERKIT_EXPORT @interface REMUrgentPresentationAlarmStatePerUser : NSObject @end
+REMINDERKIT_EXPORT @interface REMUserActivity : NSObject @end
 REMINDERKIT_EXPORT @interface REMUserDefaults : NSObject @end
+REMINDERKIT_EXPORT @interface REMUserDefaultsObserver : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCChangeTrackingPerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCClientInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonController : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerExportedObject : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCDebugPerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCIndexingPerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCStorageClasses : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCStorePerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCSuggestedAttributesPerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface REMXPCSyncInterfacePerformerInterface : NSObject @end
+REMINDERKIT_EXPORT @interface TTArray : NSObject @end
+REMINDERKIT_EXPORT @interface TTParagraphStyle : NSObject @end
+REMINDERKIT_EXPORT @interface TTREMHashtag : NSObject @end
+REMINDERKIT_EXPORT @interface TTVectorTimestamp : NSObject @end
+REMINDERKIT_EXPORT @interface TTVectorTimestampElement : NSObject @end
+REMINDERKIT_EXPORT @interface _REMAppStoreReviewCloudConfigurationStorage : NSObject @end
+REMINDERKIT_EXPORT @interface _REMChangeTrackingClientID : NSObject @end
+REMINDERKIT_EXPORT @interface _REMChangedObjectIDStorage : NSObject @end
+REMINDERKIT_EXPORT @interface _REMDACalDAVSyncReplicaManagerProvider : NSObject @end
+REMINDERKIT_EXPORT @interface _REMDefaultReplicaManagerProvider : NSObject @end
 REMINDERKIT_EXPORT @interface _REMFetchExecutor : NSObject @end
+REMINDERKIT_EXPORT @interface _REMICloudIsOffCloudConfigurationStorage : NSObject @end
+REMINDERKIT_EXPORT @interface _REMInProgressSaveRequestsContainer : NSObject @end
+REMINDERKIT_EXPORT @interface _REMNSPersistentHistoryChangeStorage : NSObject @end
+REMINDERKIT_EXPORT @interface _REMNSPersistentHistoryTransactionStorage : NSObject @end
 REMINDERKIT_EXPORT @interface CRCoderArchiver : CRCoder @end
 REMINDERKIT_EXPORT @interface CRCoderUnarchiver : CRCoder @end
 REMINDERKIT_EXPORT @interface CRRegisterLatest : CRRegister @end
@@ -242,6 +281,15 @@ REMINDERKIT_EXPORT @interface REMStoreInvocationResult : REMStoreInvocationValue
 REMINDERKIT_EXPORT @interface REMTemplateSection : REMBaseSection @end
 REMINDERKIT_EXPORT @interface REMTemplateSectionChangeItem : REMBaseSectionChangeItem @end
 REMINDERKIT_EXPORT @interface REMTemplateSectionStorage : REMBaseSectionStorage @end
+REMINDERKIT_EXPORT @interface REMURLAttachment : REMAttachment @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver_changeTracking : REMXPCDaemonControllerPerformerResolver @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver_debug : REMXPCDaemonControllerPerformerResolver @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver_indexing : REMXPCDaemonControllerPerformerResolver @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver_store : REMXPCDaemonControllerPerformerResolver @end
+REMINDERKIT_EXPORT @interface REMXPCDaemonControllerPerformerResolver_sync : REMXPCDaemonControllerPerformerResolver @end
+REMINDERKIT_EXPORT @interface TTMergeableAttributedString : TTMergeableUndoString @end
+REMINDERKIT_EXPORT @interface TTMergeableStringVersionedDocument : TTVersionedDocument @end
+REMINDERKIT_EXPORT @interface _REMChangeUniversalToken : REMChangeToken @end
 REMINDERKIT_EXPORT @interface CRRegisterMultiValueLeast : CRRegisterMultiValue @end
 REMINDERKIT_EXPORT @interface REMAccountsDataViewInvocationREMObjectIDOnlyResult : REMStoreInvocationResult @end
 REMINDERKIT_EXPORT @interface REMAccountsDataViewInvocationResult : REMStoreInvocationResult @end
@@ -314,5 +362,18 @@ REMINDERKIT_EXPORT @interface REMSmartListsDataViewInvocation_fetchAllCustomSmar
 REMINDERKIT_EXPORT @interface REMSmartListsDataViewInvocation_fetchCustomSmartListsInAccount : REMStoreInvocation @end
 REMINDERKIT_EXPORT @interface REMSmartListsDataViewInvocation_fetchCustomSmartListsInGroup : REMStoreInvocation @end
 REMINDERKIT_EXPORT @interface REMSmartListsDataViewInvocation_fetchSmartList : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTemplateSectionsDataViewInvocationResult : REMStoreInvocationResult @end
+REMINDERKIT_EXPORT @interface REMTemplateSectionsDataViewInvocation_fetchByObjectIDs : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTemplateSectionsDataViewInvocation_fetchTemplateSectionsInTemplate : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTemplatesDataViewInvocationResult : REMStoreInvocationResult @end
+REMINDERKIT_EXPORT @interface REMTemplatesDataViewInvocation_fetchByObjectIDs : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTemplatesDataViewInvocation_fetchTemplatesInAccount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchCompletedRemindersCount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchCompletedRemindersCountInList : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchCustomSmartListsCount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchHashtagsCount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchListsCount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchListsWithCustomBadgeCount : REMStoreInvocation @end
+REMINDERKIT_EXPORT @interface REMTipKitDataViewInvocation_fetchUncompletedRemindersCount : REMStoreInvocation @end
 
 #endif
