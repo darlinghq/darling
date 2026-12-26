@@ -34,6 +34,8 @@ static const char *const kTail = "/ReminderKit.framework/Versions/A/ReminderKit"
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
+	"_CompletedRemindersCount", "_CompletedRemindersCountInList", "_CustomSmartListsCount", "_DADREMAccountSetPersonIDAuthorKey",
+	"_DADREMDAChangeTrackingHelperClientName", "_DADREMSaveRequestAuthorKey", "_HashtagsCount", "_ListsCount", "_ListsWithCustomBadgeCount",
 	"_OBJC_CLASS_$_CRArray", "_OBJC_CLASS_$_CRCoder", "_OBJC_CLASS_$_CRCoderArchiver", "_OBJC_CLASS_$_CRCoderUnarchiver", "_OBJC_CLASS_$_CRConstant",
 	"_OBJC_CLASS_$_CRDocument", "_OBJC_CLASS_$_CRObject", "_OBJC_CLASS_$_CRRegisterLatest", "_OBJC_CLASS_$_CRRegisterMultiValue",
 	"_OBJC_CLASS_$_CRRegisterMultiValueLeast", "_OBJC_CLASS_$_CRSet", "_OBJC_CLASS_$_CRTTCompatibleDocument", "_OBJC_CLASS_$_CRTimestamp",
@@ -328,11 +330,108 @@ static const char *const kExpectedSyms[] = {
 	"_OBJC_METACLASS_$__REMDACalDAVSyncReplicaManagerProvider", "_OBJC_METACLASS_$__REMDefaultReplicaManagerProvider",
 	"_OBJC_METACLASS_$__REMFetchExecutor", "_OBJC_METACLASS_$__REMICloudIsOffCloudConfigurationStorage",
 	"_OBJC_METACLASS_$__REMInProgressSaveRequestsContainer", "_OBJC_METACLASS_$__REMNSPersistentHistoryChangeStorage",
-	"_OBJC_METACLASS_$__REMNSPersistentHistoryTransactionStorage",
+	"_OBJC_METACLASS_$__REMNSPersistentHistoryTransactionStorage", "_RDAutoCategorizationOperationAuthor", "_RDGroceryOperationAuthor",
+	"_RDHashtagLabelUpdaterAuthor", "_RDNotificationConsumerLastBannerPresentationDateAuthor", "_RDSharedInlineTagAutoConvertAuthor",
+	"_RDStagedLightweightMigrationAuthor", "_RDStalePinnedListsEventHandlerAuthor",
+	"_RDStaleSharedToMeListMostRecentTargetTemplateIdentifierByCurrentUserEventHandlerAuthor",
+	"_RDStoreControllerAccountIdentifierHashtagLabelsMigrationAuthor", "_RDStoreControllerAutoConvertSharedInlineTagsMigrationAuthor",
+	"_RDStoreControllerBatchDeleteExpiredRemindersActivityAuthor", "_RDStoreControllerCKParentReminderIdentifierMigrationAuthor",
+	"_RDStoreControllerCreateAccountStoreAuthor", "_RDStoreControllerDeduplicationActivityAuthor", "_RDStoreControllerDefaultValuesMigrationAuthor",
+	"_RDStoreControllerDeleteAccountStoreAuthor", "_RDStoreControllerDiacriticsInsensitiveHashtagLabelsMigrationAuthor",
+	"_RDStoreControllerDisplayDateUpdaterAuthor", "_RDStoreControllerICCloudContextAuthor", "_RDStoreControllerICCloudContextInternalAuthor",
+	"_RDStoreControllerICCloudContextServerChangeTokenAuthor", "_RDStoreControllerIsPinnedByCurrentUserMigrationAuthor",
+	"_RDStoreControllerJSONPropertiesMigrationAuthor", "_RDStoreControllerMostRecentTargetTemplateIdentifierByCurrentUserMigrationAuthor",
+	"_RDStoreControllerOrphanedListMigrationAuthor", "_RDStoreControllerRemoveObsoleteDueDateDeltasMigrationAuthor",
+	"_RDStoreControllerSuggestConversionToGroceryListActivityAuthor", "_RDStoreControllerUnsetCKDirtyFlagsInNonCKAccountsMigrationAuthor",
+	"_RDStoreControllerUpdateAlternativeDueDatesOfCalDavRemindersMigrationAuthor", "_RDSyncActivityNotificationEngineAuthor", "_RDTemplateOperationAuthor",
+	"_RDTodayNotificationLastBannerPresentationDateAuthor", "_RDUrgentAlarmConsumerLastBannerPresentationDateAuthor",
+	"_REMACAccountPropertyDidChooseToMigrate", "_REMACAccountPropertyDidFinishMigration", "_REMAppBundleIdentifier", "_REMAppGroupBundleIdentifier",
+	"_REMAppIntentsGroupEntityName", "_REMAppIntentsGroupTypeDisplayName", "_REMAppIntentsListEntityName", "_REMAppIntentsListTypeDisplayName",
+	"_REMAppIntentsReminderEntityName", "_REMAppIntentsReminderTypeDisplayName", "_REMAppIntentsSectionEntityName", "_REMAppIntentsSectionTypeDisplayName",
+	"_REMAppStoreCreatedOrCompletedRemindersLastMonthCountFetchResultKey", "_REMChangeErrorDomain", "_REMDA_kCalDAVMobileAccountDelegatePrincipalPath",
+	"_REMDaemonAPSNamedDelegatePort", "_REMDaemonBundleIdentifier", "_REMDaemonCoreSpotlightIndexName", "_REMDaemonExecutableName",
+	"_REMDaemonMachServiceName", "_REMDaemonMachServiceName_userInteractive",
+	"_REMDistributedEvaluationCollectionOptionsReminderTitleCategoryEmbeddingFilenameKey", "_REMErrorDomain", "_REMErrorObjectIDEntityNameKey",
+	"_REMErrorObjectIDUUIDKey", "_REMErrorRetryAfterKey", "_REMListBadgeEmblemBookmarks1", "_REMListBadgeEmblemBookmarks2",
+	"_REMListBadgeEmblemCelebration1", "_REMListBadgeEmblemCelebration2", "_REMListBadgeEmblemConcept1", "_REMListBadgeEmblemConcept2",
+	"_REMListBadgeEmblemConcept3", "_REMListBadgeEmblemDefault", "_REMListBadgeEmblemEducation1", "_REMListBadgeEmblemEducation2",
+	"_REMListBadgeEmblemEducation3", "_REMListBadgeEmblemEducation4", "_REMListBadgeEmblemEducation5", "_REMListBadgeEmblemFinance1",
+	"_REMListBadgeEmblemFinance2", "_REMListBadgeEmblemFinance3", "_REMListBadgeEmblemFitness", "_REMListBadgeEmblemFood", "_REMListBadgeEmblemHealth1",
+	"_REMListBadgeEmblemHealth2", "_REMListBadgeEmblemLifestyle1", "_REMListBadgeEmblemLifestyle2", "_REMListBadgeEmblemLocation1",
+	"_REMListBadgeEmblemLocation2", "_REMListBadgeEmblemLocation3", "_REMListBadgeEmblemMedia1", "_REMListBadgeEmblemMedia2", "_REMListBadgeEmblemMedia3",
+	"_REMListBadgeEmblemMedia4", "_REMListBadgeEmblemMedia5", "_REMListBadgeEmblemNature1", "_REMListBadgeEmblemNature2", "_REMListBadgeEmblemPeople1",
+	"_REMListBadgeEmblemPeople2", "_REMListBadgeEmblemPeople3", "_REMListBadgeEmblemPet1", "_REMListBadgeEmblemPet2", "_REMListBadgeEmblemPet3",
+	"_REMListBadgeEmblemShopping1", "_REMListBadgeEmblemShopping2", "_REMListBadgeEmblemShopping3", "_REMListBadgeEmblemShopping4",
 };
 
 static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
-	
+	{"CompletedRemindersCount", "CompletedRemindersCountInList"}, {"CompletedRemindersCountInList", "CompletedRemindersCount"},
+	{"CustomSmartListsCount", "CustomSmartListsCount"}, {"DADREMAccountSetPersonIDAuthorKey", "com.apple.remindd.dataaccess.accountSetPersonID.author"},
+	{"DADREMDAChangeTrackingHelperClientName", "com.apple.remindd.dataaccess"},
+	{"DADREMSaveRequestAuthorKey", "com.apple.remindd.dataaccess.REMSaveRequest.author"}, {"HashtagsCount", "HashtagsCount"}, {"ListsCount", "ListsCount"},
+	{"ListsWithCustomBadgeCount", "ListsWithCustomBadgeCount"},
+	{"RDAutoCategorizationOperationAuthor", "com.apple.remindd.RDAutoCategorizationOperation.author"},
+	{"RDGroceryOperationAuthor", "com.apple.remindd.RDGroceryOperation.author"},
+	{"RDHashtagLabelUpdaterAuthor", "com.apple.remindd.RDHashtagLabelUpdater.author"},
+	{"RDNotificationConsumerLastBannerPresentationDateAuthor", "com.apple.remindd.notificationConsumer.lastBannerPresentationDate"},
+	{"RDSharedInlineTagAutoConvertAuthor", "com.apple.remindd.RDSharedInlineTagAutoConvertEngine.author"},
+	{"RDStagedLightweightMigrationAuthor", "com.apple.remindd.RDStagedLightweightMigrationAuthor.author"},
+	{"RDStalePinnedListsEventHandlerAuthor", "com.apple.remindd.RDStalePinnedListsEventHandler.author"},
+	{"RDStaleSharedToMeListMostRecentTargetTemplateIdentifierByCurrentUserEventHandlerAuthor", "com.apple.remindd.RDStaleSharedToMeListMostRecentTargetTemplateIdentifierByCurrentUserEventHandler.author"},
+	{"RDStoreControllerAccountIdentifierHashtagLabelsMigrationAuthor", "RDStoreControllerAccountIdentifierHashtagLabelsMigrationAuthor"},
+	{"RDStoreControllerAutoConvertSharedInlineTagsMigrationAuthor", "com.apple.remindd.RDStoreController.AutoConvertSharedInlineTagsMigration"},
+	{"RDStoreControllerBatchDeleteExpiredRemindersActivityAuthor", "RDStoreController.BatchDeleteExpiredRemindersActivityAuthor"},
+	{"RDStoreControllerCKParentReminderIdentifierMigrationAuthor", "com.apple.remindd.RDStoreController.CKParentReminderIdentifierMigration"},
+	{"RDStoreControllerCreateAccountStoreAuthor", "com.apple.RDStoreController.createAccountStore"},
+	{"RDStoreControllerDeduplicationActivityAuthor", "RDStoreController.DeduplicationActivityAuthor"},
+	{"RDStoreControllerDefaultValuesMigrationAuthor", "com.apple.remindd.RDStoreController.defaultValuesMigration"},
+	{"RDStoreControllerDeleteAccountStoreAuthor", "com.apple.RDStoreController.deleteAccountStore"},
+	{"RDStoreControllerDiacriticsInsensitiveHashtagLabelsMigrationAuthor", "com.apple.remindd.RDStoreController.DiacriticsInsensitiveHashtagLabelsMigration"},
+	{"RDStoreControllerDisplayDateUpdaterAuthor", "com.apple.remindd.RDDisplayDateUpdater"},
+	{"RDStoreControllerICCloudContextAuthor", "com.apple.remindd.ICCloudContext"},
+	{"RDStoreControllerICCloudContextInternalAuthor", "com.apple.remindd.ICCloudContext.internal"},
+	{"RDStoreControllerICCloudContextServerChangeTokenAuthor", "com.apple.remindd.ICCloudContext.serverChangeToken"},
+	{"RDStoreControllerIsPinnedByCurrentUserMigrationAuthor", "com.apple.remindd.RDStoreController.IsPinnedByCurrentUserMigrationAuthor"},
+	{"RDStoreControllerJSONPropertiesMigrationAuthor", "com.apple.remindd.RDStoreController.JSONPropertiesMigration"},
+	{"RDStoreControllerMostRecentTargetTemplateIdentifierByCurrentUserMigrationAuthor", "com.apple.remindd.RDStoreController.MostRecentTargetTemplateIdentifierByCurrentUserMigrationAuthor"},
+	{"RDStoreControllerOrphanedListMigrationAuthor", "com.apple.remindd.RDStoreController.OrphanedListMigration"},
+	{"RDStoreControllerRemoveObsoleteDueDateDeltasMigrationAuthor", "com.apple.remindd.RDStoreController.RemoveObsoleteDueDateDeltasMigrationAuthor"},
+	{"RDStoreControllerSuggestConversionToGroceryListActivityAuthor", "RDStoreController.SuggestConversionToGroceryListActivityAuthor"},
+	{"RDStoreControllerUnsetCKDirtyFlagsInNonCKAccountsMigrationAuthor", "RDStoreControllerUnsetCKDirtyFlagsInNonCKAccountsMigrationAuthor"},
+	{"RDStoreControllerUpdateAlternativeDueDatesOfCalDavRemindersMigrationAuthor", "com.apple.remindd.RDStoreController.UpdateAlternativeDueDatesOfCalDavRemindersMigrationAuthor"},
+	{"RDSyncActivityNotificationEngineAuthor", "com.apple.remindd.RDSyncActivityNotificationEngine.author"},
+	{"RDTemplateOperationAuthor", "com.apple.remindd.RDTemplateOperation.author"},
+	{"RDTodayNotificationLastBannerPresentationDateAuthor", "com.apple.remindd.todayEngine.notification.lastBannerPresentationDate"},
+	{"RDUrgentAlarmConsumerLastBannerPresentationDateAuthor", "com.apple.remindd.urgentAlarmConsumer.lastBannerPresentationDate"},
+	{"REMACAccountPropertyDidChooseToMigrate", "remindersIsUsingCloudKit"},
+	{"REMACAccountPropertyDidFinishMigration", "remindersDidFinishMigrationToCloudKit"}, {"REMAppBundleIdentifier", "com.apple.reminders"},
+	{"REMAppGroupBundleIdentifier", "group.com.apple.reminders"}, {"REMAppIntentsGroupEntityName", "GroupEntity"},
+	{"REMAppIntentsGroupTypeDisplayName", "Group"}, {"REMAppIntentsListEntityName", "ListEntity"}, {"REMAppIntentsListTypeDisplayName", "List"},
+	{"REMAppIntentsReminderEntityName", "ReminderEntity"}, {"REMAppIntentsReminderTypeDisplayName", "Reminder"},
+	{"REMAppIntentsSectionEntityName", "SectionEntity"}, {"REMAppIntentsSectionTypeDisplayName", "Section"},
+	{"REMAppStoreCreatedOrCompletedRemindersLastMonthCountFetchResultKey", "CreatedOrCompletedRemindersLastMonthCount"},
+	{"REMChangeErrorDomain", "com.apple.ReminderKit.REMChangeErrorDomain"},
+	{"REMDA_kCalDAVMobileAccountDelegatePrincipalPath", "CalDAVMobileAccountDelegatePrincipalPath"},
+	{"REMDaemonAPSNamedDelegatePort", "com.apple.aps.remindd"}, {"REMDaemonBundleIdentifier", "com.apple.remindd"},
+	{"REMDaemonCoreSpotlightIndexName", "com.apple.reminders.ReminderIndex"}, {"REMDaemonExecutableName", "remindd"},
+	{"REMDaemonMachServiceName", "com.apple.remindd"}, {"REMDaemonMachServiceName_userInteractive", "com.apple.remindd.userInteractive"},
+	{"REMDistributedEvaluationCollectionOptionsReminderTitleCategoryEmbeddingFilenameKey", "reminderTitleCategoryEmbeddingFilename"},
+	{"REMErrorDomain", "com.apple.reminderkit"}, {"REMErrorObjectIDEntityNameKey", "REMErrorObjectIDEntityNameKey"},
+	{"REMErrorObjectIDUUIDKey", "REMErrorObjectIDUUIDKey"}, {"REMErrorRetryAfterKey", "REMErrorRetryAfterKey"},
+	{"REMListBadgeEmblemBookmarks1", "bookmarks1"}, {"REMListBadgeEmblemBookmarks2", "bookmarks2"}, {"REMListBadgeEmblemCelebration1", "celebration1"},
+	{"REMListBadgeEmblemCelebration2", "celebration2"}, {"REMListBadgeEmblemConcept1", "concept1"}, {"REMListBadgeEmblemConcept2", "concept2"},
+	{"REMListBadgeEmblemConcept3", "concept3"}, {"REMListBadgeEmblemDefault", "default"}, {"REMListBadgeEmblemEducation1", "education1"},
+	{"REMListBadgeEmblemEducation2", "education2"}, {"REMListBadgeEmblemEducation3", "education3"}, {"REMListBadgeEmblemEducation4", "education4"},
+	{"REMListBadgeEmblemEducation5", "education5"}, {"REMListBadgeEmblemFinance1", "finance1"}, {"REMListBadgeEmblemFinance2", "finance2"},
+	{"REMListBadgeEmblemFinance3", "finance3"}, {"REMListBadgeEmblemFitness", "fitness"}, {"REMListBadgeEmblemFood", "food"},
+	{"REMListBadgeEmblemHealth1", "health1"}, {"REMListBadgeEmblemHealth2", "health2"}, {"REMListBadgeEmblemLifestyle1", "lifestyle1"},
+	{"REMListBadgeEmblemLifestyle2", "lifestyle2"}, {"REMListBadgeEmblemLocation1", "location1"}, {"REMListBadgeEmblemLocation2", "location2"},
+	{"REMListBadgeEmblemLocation3", "location3"}, {"REMListBadgeEmblemMedia1", "media1"}, {"REMListBadgeEmblemMedia2", "media2"},
+	{"REMListBadgeEmblemMedia3", "media3"}, {"REMListBadgeEmblemMedia4", "media4"}, {"REMListBadgeEmblemMedia5", "media5"},
+	{"REMListBadgeEmblemNature1", "nature1"}, {"REMListBadgeEmblemNature2", "nature2"}, {"REMListBadgeEmblemPeople1", "people1"},
+	{"REMListBadgeEmblemPeople2", "people2"}, {"REMListBadgeEmblemPeople3", "people3"}, {"REMListBadgeEmblemPet1", "pet1"},
+	{"REMListBadgeEmblemPet2", "pet2"}, {"REMListBadgeEmblemPet3", "pet3"}, {"REMListBadgeEmblemShopping1", "shopping1"},
+	{"REMListBadgeEmblemShopping2", "shopping2"}, {"REMListBadgeEmblemShopping3", "shopping3"}, {"REMListBadgeEmblemShopping4", "shopping4"},
 };
 
 enum {
@@ -754,10 +853,12 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
-		for (int i = 0; i < kClassCount; ++i) {
-			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
-			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		int classes = 0;
+		for (int i = 0; i < kExpectedCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
+			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
+		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL reminderkit_test: %d\n", f); return 1; }
 		printf("PASS: reminderkit_test\n");
