@@ -30,8 +30,9 @@ L="$OUT/lib"; G="$OUT/g"; mkdir -p "$L" "$G" # outputs are overwritten, never de
 as() { "$T-as" -arch ppc "$@"; }
 ld() { "$T-ld" -arch ppc -macosx_version_min 10.6 "$@"; }
 as -o "$L/libsystem.o" "$SRC/libsystem_ppc.s"
-ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem.B.dylib" "$L/libsystem.o"
-ld -dylib -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsystem.o"
+as -o "$L/libsystem_exit.o" "$SRC/libsystem_exit_ppc.s"
+ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem.B.dylib" "$L/libsystem.o" "$L/libsystem_exit.o"
+ld -dylib -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsystem.o" "$L/libsystem_exit.o"
 LIB="$L/libSystem.B.dylib"
 as -o "$G/crt.o" "$SRC/crt_ppc.s"
 cc() { "$T-gcc" -c -O1 -Wall -Werror -ffreestanding -fno-builtin -fno-stack-protector -I"$SRC" "$1" -o "$2"; }
@@ -61,7 +62,7 @@ for f in "$LIB" "$G/hello" "$G/io" "$G/neg"; do
 done
 [ "$(fact "$LIB" filetype)" = 6 ] && [ "$(fact "$LIB" id)" = /usr/lib/libSystem.B.dylib ] && [ -z "$(fact "$LIB" deps)" ] || fail "libSystem: install name or dependencies"
 for g in hello io neg; do [ "$(fact "$G/$g" deps)" = /usr/lib/libSystem.B.dylib ] && [ "$(fact "$G/$g" filetype)" = 2 ] || fail "$g must depend only on /usr/lib/libSystem.B.dylib"; done
-want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mach_msg _mach_port_allocate _mach_port_deallocate _mach_port_insert_right _mach_port_mod_refs _mach_reply_port _mach_task_self _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _vm_allocate _vm_deallocate _write "
+want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _ftruncate _getcwd _getegid _getentropy _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _issetugid _kill _lseek _lstat _mach_msg _mach_port_allocate _mach_port_deallocate _mach_port_insert_right _mach_port_mod_refs _mach_reply_port _mach_task_self _mkdir _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _readlink _readv _rename _rmdir _sched_yield _stat _umask _unlink _vm_allocate _vm_deallocate _write _writev "
 [ "$("$T-nm" -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { "$T-nm" -gU "$LIB"; fail "export set differs"; }
 [ -z "$("$T-nm" -u "$LIB")" ] || fail "private libSystem has undefined symbols"
 [ "$("$T-dyldinfo" -bind "$G/hello" | grep -c ' libSystem  ')" = 13 ] || fail "hello must bind all 13 exports"
@@ -69,7 +70,7 @@ ops="$("$T-dyldinfo" -opcodes "$G/neg")$("$T-dyldinfo" -opcodes "$LIB")" # the r
 for op in DO_BIND_ULEB_TIMES_SKIPPING_ULEB DO_BIND_ADD_ADDR_IMM_SCALED REBASE_OPCODE_DO_REBASE_IMM_TIMES\(3\) REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB; do
 	printf '%s' "$ops" | grep -q "$op" || fail "ld64 did not emit $op: the stream tests would not cover it"
 done
-echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 45 exports, no imports; runs, skips and scaled gaps in both streams"
+echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 55 exports, no imports; runs, skips and scaled gaps in both streams"
 
 # run NAME ARGS...: guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
@@ -260,7 +261,7 @@ python3 -I "$HERE/regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out
 if python3 -I "$HERE/regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
 # an independent second build of the dylib: comparing against the harness's own --libsystem file alone would be circular
 as -o "$L/libsystem2.o" "$SRC/libsystem_ppc.s"
-ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem2.dylib" "$L/libsystem2.o"
+ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem2.dylib" "$L/libsystem2.o" "$L/libsystem_exit.o"
 cmp -s -n 4096 "$OUT/guest_lib.bin" "$L/libSystem2.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
 echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
 echo "  the differential run against the host libSystem is not possible: there is no ppc host here"

@@ -40,7 +40,6 @@ _$0:
 	STUB getegid, 43
 	STUB getgid, 47
 	STUB ioctl, 54
-	STUB exit, 1
 	STUB _exit, 1
 	STUB mmap, 197
 	STUB munmap, 73
@@ -54,6 +53,16 @@ _$0:
 	STUB stat, 188   ; the 96-byte struct stat of the ppc SDK (32-bit inode, no birth time)
 	STUB fstat, 189
 	STUB lstat, 190
+	STUB readlink, 58
+	STUB umask, 60
+	STUB readv, 120
+	STUB writev, 121
+	STUB rename, 128
+	STUB mkdir, 136
+	STUB rmdir, 137
+	STUB ftruncate, 201
+	STUB issetugid, 327
+	STUB getentropy, 500
 
 ; int pipe(int fds[2]): the kernel returns the descriptors in r3 and r4.
 	.globl _pipe
