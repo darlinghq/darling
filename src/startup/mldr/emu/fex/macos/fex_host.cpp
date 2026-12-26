@@ -752,7 +752,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysUtimes: case kSysFutimes: {
     char path[1024];
     if (nr == kSysFutimes) {
-      if ((fd = host_fd(fdarg(a0), 0)) < 0) {
+      if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {
         err = EBADF;
         break;
       }
@@ -1651,7 +1651,7 @@ void collect_mod_init_funcs32(const macho_image& img, std::vector<uint32_t>& out
   }
   uint32_t off = 0;
   for (uint32_t i = 0; i < ncmds; ++i) {
-    if (off + 8 > sizeofcmds) die("truncated Mach-O load command");
+    if (sizeofcmds - off < 8) die("truncated Mach-O load command");
     uint32_t cmd = 0, cmdsize = 0;
     memcpy(&cmd, cmds.data() + off, 4);
     memcpy(&cmdsize, cmds.data() + off + 4, 4);
@@ -1721,7 +1721,7 @@ void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out
   }
   uint32_t off = 0;
   for (uint32_t i = 0; i < ncmds; ++i) {
-    if (off + 8 > sizeofcmds) die("truncated Mach-O load command");
+    if (sizeofcmds - off < 8) die("truncated Mach-O load command");
     uint32_t cmd = 0, cmdsize = 0;
     memcpy(&cmd, cmds.data() + off, 4);
     memcpy(&cmdsize, cmds.data() + off + 4, 4);

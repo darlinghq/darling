@@ -254,8 +254,10 @@ mut_host getentropy_drop_in_window guards \
 	'if (!a0 || !guest_ok(a0, a1, GMEM_PROT_WRITE)) {' \
 	5 'outside the guest window'
 mut_host gdir_allow_stdio_dup guards \
-	'if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {' \
-	'if ((fd = host_fd(fdarg(a0), 0)) < 0) {'
+	'case kSysGetdirentries64: {
+    if ((fd = host_fd(fdarg(a0), 0)) < 0 || guest_sys_shares_stdio(&g_sys, fdarg(a0))) {' \
+	'case kSysGetdirentries64: {
+    if ((fd = host_fd(fdarg(a0), 0)) < 0) {'
 mut_host mod_init64_skip main \
 	'else collect_mod_init_funcs64(img, g_init_fns64);' \
 	'else (void)img;'
