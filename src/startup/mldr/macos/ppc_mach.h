@@ -13,7 +13,7 @@ enum { PPC_MACH_MSG_MAX = 8192, PPC_MACH_MAX_DESC = 16 };
 struct ppc_mach_ctx {
 	uint8_t *win;
 	uint64_t win_size;
-	uint32_t *mmap_next;
+	uint64_t *mmap_next; /* the guest_sys cursor: one owner, shared with the BSD mmap path */
 	uint32_t mmap_lo;
 	uint32_t mmap_hi;
 };

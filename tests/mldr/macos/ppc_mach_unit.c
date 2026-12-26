@@ -29,7 +29,7 @@ int main(void)
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_init %ld\n", gr); return 2; }
 	gr = gmem_map((uint64_t)(win + DATA_AT), 0x4000, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (gr < 0) { fprintf(stderr, "FAIL: gmem_map %ld\n", gr); return 2; }
-	uint32_t mmap_next = MMAP_LO;
+	uint64_t mmap_next = MMAP_LO;
 	struct ppc_mach_ctx ctx = { win, WIN_SZ, &mmap_next, MMAP_LO, MMAP_HI };
 	int fail = 0;
 

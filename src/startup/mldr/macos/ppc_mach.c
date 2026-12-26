@@ -150,7 +150,7 @@ static kern_return_t handle_vm_allocate(struct ppc_mach_ctx *ctx, const uint32_t
 	uint64_t at;
 	if (args[3] & 1u) {
 		if (!ctx->mmap_next) return KERN_INVALID_ARGUMENT;
-		at = ((uint64_t)*ctx->mmap_next + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
+		at = (*ctx->mmap_next + GMEM_PAGE - 1) & ~(uint64_t)(GMEM_PAGE - 1);
 		if (at < ctx->mmap_lo) at = ctx->mmap_lo;
 		if (at > ctx->mmap_hi || rlen > ctx->mmap_hi - at) return KERN_NO_SPACE;
 	} else {
@@ -161,7 +161,7 @@ static kern_return_t handle_vm_allocate(struct ppc_mach_ctx *ctx, const uint32_t
 	}
 	long r = gmem_map((uint64_t)(ctx->win + at), rlen, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
 	if (r < 0) return (r == GMEM_EEXIST) ? KERN_NO_SPACE : KERN_FAILURE;
-	if (args[3] & 1u) *ctx->mmap_next = (uint32_t)(at + rlen);
+	if (args[3] & 1u) *ctx->mmap_next = at + rlen;
 	put32_be(ctx->win + args[1], (uint32_t)at);
 	return KERN_SUCCESS;
 }

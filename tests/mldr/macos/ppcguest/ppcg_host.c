@@ -503,13 +503,10 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	default:
 		if ((int32_t)no < 0) {
-			uint32_t mach_next = (uint32_t)g_gs.mmap_next; /* guest_sys owns the mmap cursor; ppc_mach takes a 32-bit one */
-			struct ppc_mach_ctx mctx = { g_gs.win, WINDOW_SIZE, &mach_next, MMAP_LO, MMAP_HI };
+			struct ppc_mach_ctx mctx = { g_gs.win, WINDOW_SIZE, &g_gs.mmap_next, MMAP_LO, MMAP_HI };
 			uint32_t margs[7] = { cpu->gpr[3], cpu->gpr[4], cpu->gpr[5], cpu->gpr[6], cpu->gpr[7], cpu->gpr[8], cpu->gpr[9] };
 			uint32_t mret = 0;
-			int handled = ppc_mach_trap(&mctx, (int32_t)no, margs, &mret);
-			g_gs.mmap_next = mach_next;
-			if (handled) {
+			if (ppc_mach_trap(&mctx, (int32_t)no, margs, &mret)) {
 				cpu->gpr[3] = mret;
 				return EMU_PPC_CONTINUE;
 			}
