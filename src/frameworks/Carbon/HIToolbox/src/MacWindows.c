@@ -42,6 +42,7 @@
 #include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
+#include <HIToolbox/Drag.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
@@ -5749,6 +5750,61 @@ OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile)
 			*outFile = proxy->spec;
 			return noErr;
 	}
+}
+#endif
+
+#ifndef __LP64__
+// The drag of the proxy icon carries the file as an HFS flavor, its outline a square of the icon's size. A modified window's
+// proxy cannot be dragged, so the window is what the user drags; no other gesture is taken to mean that (an inference).
+OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt)
+{
+	HFSFlavor flavor = { 0 };
+	OSStatus status = GetWindowProxyFSSpec(window, &flavor.fileSpec);
+	FInfo info;
+	DragRef drag;
+
+	if (status != noErr)
+		return status;
+	if (window->modified)
+		return errUserWantsToDragWindow;
+	if (!WaitMouseMoved(startPt))
+		return userCanceledErr;
+
+	FSRef file;
+	FSCatalogInfo catalog; // (also: a file that is gone is not dragged as a folder)
+	status = FSpMakeFSRef(&flavor.fileSpec, &file);
+	if (status == noErr)
+		status = FSGetCatalogInfo(&file, kFSCatInfoParentDirID, &catalog, NULL, NULL, NULL);
+	if (status != noErr)
+		return status;
+	if (FSpGetFInfo(&flavor.fileSpec, &info) == noErr)
+	{
+		flavor.fileType = info.fdType;
+		flavor.fileCreator = info.fdCreator;
+		flavor.fdFlags = info.fdFlags;
+	}
+	else
+	{
+		flavor.fileType = catalog.parentDirID == fsRtParID ? kDragPseudoFileTypeVolume : kDragPseudoFileTypeDirectory;
+		flavor.fileCreator = kDragPseudoCreatorVolumeOrDirectory;
+	}
+	status = NewDrag(&drag);
+	if (status != noErr)
+		return status;
+
+	RgnHandle outline = NewRgn();
+	status = outline ? AddDragItemFlavor(drag, 1, kDragFlavorTypeHFS, &flavor, sizeof(flavor), 0) : memFullErr;
+	if (status == noErr)
+	{
+		EventRecord event = { .what = mouseDown, .when = TickCount(), .where = startPt,
+			.modifiers = (EventModifiers) GetCurrentKeyModifiers() };
+		SetRectRgn(outline, startPt.h - 8, startPt.v - 8, startPt.h + 8, startPt.v + 8);
+		status = TrackDrag(drag, &event, outline);
+	}
+	if (outline)
+		DisposeRgn(outline);
+	DisposeDrag(drag);
+	return status;
 }
 #endif
 
