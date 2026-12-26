@@ -1600,6 +1600,27 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 	return it->second.resources[index-1]->getHandle();
 }
 
+// Set by the classic launcher for its process (_ResourceManagerSetClassicLookupErrors): classic programs get the Resource Manager
+// of the classic Mac OS.
+static bool g_classicLookupErrors = false;
+
+extern "C" void _ResourceManagerSetClassicLookupErrors(Boolean classic)
+{
+	g_classicLookupErrors = classic;
+}
+
+// What ResError() reports when GetResource or Get1Resource finds nothing.
+// Classic programs: resNotFound when the type is there without the ID, noErr when no file searched has the type (Inside Macintosh
+// volume I, p. I-119, and More Macintosh Toolbox, pp. 1-73 and 1-74).
+// QUIRK: for every other program it is noErr in both cases, so only the handle tells. Not documented: the Carbon Resource
+// Manager reference describes the classic rule. Evidence: black-box observation on macOS 10.14.4 (x86_64, i386 for a missing
+// type) and 27.3 (tier 2), with SetResLoad(true) and SetResLoad(false). The lookups by name and by index report resNotFound.
+// Test: tests/src/resource_manager_lookup_errors.c
+static OSErr typedLookupMiss(bool typePresent)
+{
+	return g_classicLookupErrors && typePresent ? resNotFound : noErr;
+}
+
 Handle GetResource(ResType type, ResID resId)
 {
 	ensureAppResourceFile();
@@ -1609,7 +1630,7 @@ Handle GetResource(ResType type, ResID resId)
 	auto it = allRes.find(resId);
 	if (it == allRes.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!allRes.empty());
 		return nullptr;
 	}
 
@@ -1631,14 +1652,14 @@ Handle Get1Resource(ResType type, ResID resId)
 	auto itType = g_currentResources->data().find(type);
 	if (itType == g_currentResources->data().end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(false);
 		return nullptr;
 	}
 
 	auto it = itType->second.idMap.find(resId);
 	if (it == itType->second.idMap.end())
 	{
-		g_lastError = resNotFound;
+		g_lastError = typedLookupMiss(!itType->second.idMap.empty());
 		return nullptr;
 	}
 
