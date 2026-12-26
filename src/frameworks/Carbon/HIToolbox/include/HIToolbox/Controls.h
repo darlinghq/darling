@@ -108,17 +108,21 @@ enum {
 };
 typedef SInt32 (*ControlDefProcPtr)(SInt16 varCode, ControlRef theControl, ControlDefProcMessage message, SInt32 param);
 typedef ControlDefProcPtr ControlDefUPP;
-enum { kControlDefProcPtr = 0 };
+enum { kControlDefProcPtr = 0, kControlDefObjectClass = 1 };
 typedef UInt32 ControlDefType;
 typedef struct ControlDefSpec {
 	ControlDefType defType;
-	union { ControlDefUPP defProc; } u;
+	union { ControlDefUPP defProc; void* classRef; } u;
 } ControlDefSpec;
 typedef void* ControlCNTLToCollectionUPP;
 #ifndef __LP64__
 // A control whose definition ID (NewControl's procID, 16 times a resource ID plus a variation code) names inCDEFResID is drawn, hit
 // tested and disposed of by the registered function (kControlDefProcPtr), as one of a 'CDEF' resource would be
 OSStatus RegisterControlDefinition(SInt16 inCDEFResID, const ControlDefSpec* inControlDef, ControlCNTLToCollectionUPP inConversionProc);
+// A control of a definition function, or of a class of RegisterToolboxObjectClass(). initData is what an object gets in
+// kEventControlInitialize; it may be NULL.
+struct OpaqueCollection;
+OSStatus CreateCustomControl(WindowRef owningWindow, const Rect* contRect, const ControlDefSpec* def, struct OpaqueCollection* initData, ControlRef* outControl);
 #endif
 
 // Control parts

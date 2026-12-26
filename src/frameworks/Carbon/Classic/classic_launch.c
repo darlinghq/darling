@@ -735,6 +735,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_grafport_install(&l->qd);
 	classic_mirror_attach_qd(&l->mirror, &l->qd);
 	l->mirror.menus_before = classic_menus_before;
+	l->mirror.dialog_font_before = classic_dialog_font_before;
 	l->mirror.menus_after = classic_menus_after;
 	l->mirror.screen_before = classic_screen_before;
 	l->mirror.screen_after = classic_screen_after;

@@ -292,6 +292,24 @@ bool dirNodeIDToPath(uint32_t nodeID, std::string& path, const FSVolume* volume)
 	return false;
 }
 
+// The Finder information of the extended attribute is big-endian, and in an FSCatalogInfo it is in the byte order of the program: a FileInfo and
+// an ExtendedFileInfo, or for a folder a FolderInfo and an ExtendedFolderInfo. This turns the 32 bytes from one into the other.
+// Mojave 10.14.4, i386 and x86_64; test: tests/src/file_manager_finder_info.c.
+static void swapFinderInfo(uint8_t info[32], bool isFolder)
+{
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+	// The widths of the fields: type, creator, flags, location, reserved; four reserved, flags, reserved, put away folder
+	static const uint8_t file[] = { 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4 };
+	// Window bounds, flags, location, reserved; scroll position, reserved, flags, reserved, put away folder
+	static const uint8_t folder[] = { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 2, 2, 4 };
+	const uint8_t* widths = isFolder ? folder : file;
+	const size_t count = isFolder ? sizeof(folder) : sizeof(file);
+
+	for (size_t i = 0; i < count; info += widths[i++])
+		std::reverse(info, info + widths[i]);
+#endif
+}
+
 OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
 {
 	std::string path;
@@ -416,8 +434,9 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			// the attribute has zeros.
 			uint8_t raw[32];
 			memset(raw, 0, sizeof(raw));
-			if (getxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) < 0)
+			if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0)
 				memset(raw, 0, sizeof(raw));
+			swapFinderInfo(raw, S_ISDIR(st.st_mode));
 			if (infoBits & kFSCatInfoFinderInfo)
 				memcpy(infoOut->finderInfo, raw, 16);
 			if (infoBits & kFSCatInfoFinderXInfo)
@@ -451,10 +470,31 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
-	// Only the POSIX permissions are applied; other catalog fields have no Linux equivalent here.
+	// The POSIX permissions and the Finder information are applied; other catalog fields have no Linux equivalent here.
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
+			return fsSpecError(errno);
+	}
+	if (catalogInfo && (whichInfo & (kFSCatInfoFinderInfo | kFSCatInfoFinderXInfo)))
+	{
+		uint8_t raw[32], given[32];
+		struct stat st;
+
+		if (::stat(path.c_str(), &st) != 0)
+			return fsSpecError(errno);
+		memset(raw, 0, sizeof(raw));
+		if (fsGetxattrOrSidecar(path, "com.apple.FinderInfo", raw, sizeof(raw)) < 0 && errno != ENOATTR)
+			return fsSpecError(errno);
+		memcpy(given, catalogInfo->finderInfo, 16);
+		memcpy(given + 16, catalogInfo->extFinderInfo, 16);
+		swapFinderInfo(given, S_ISDIR(st.st_mode));
+		// the half that is not asked for stays as it is
+		if (whichInfo & kFSCatInfoFinderInfo)
+			memcpy(raw, given, 16);
+		if (whichInfo & kFSCatInfoFinderXInfo)
+			memcpy(raw + 16, given + 16, 16);
+		if (::setxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) != 0)
 			return fsSpecError(errno);
 	}
 
