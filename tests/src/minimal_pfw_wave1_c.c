@@ -10,7 +10,6 @@ static const char *const kImages[] = {
 	"/System/Library/PrivateFrameworks/PassKitUIFoundation.framework/Versions/A/PassKitUIFoundation",
 	"/System/Library/PrivateFrameworks/AskToCore.framework/Versions/A/AskToCore",
 	"/System/Library/PrivateFrameworks/SonicFoundation.framework/Versions/A/SonicFoundation",
-	"/System/Library/PrivateFrameworks/AccountsUI.framework/Versions/A/AccountsUI",
 	"/System/Library/PrivateFrameworks/ChronoUIServices.framework/Versions/A/ChronoUIServices",
 	"/System/Library/PrivateFrameworks/FindMyLocate.framework/Versions/A/FindMyLocate",
 };
