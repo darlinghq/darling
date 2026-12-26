@@ -602,3 +602,23 @@ if (TARGET nfshared AND DARLING_ARCHS_64BIT)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
+darling_guest_test(contacts_constants LIBRARIES Contacts)
+darling_guest_test(intents-object ARC ARCHS x86_64 LIBRARIES Intents)
+# x86_64: the test subclass relies on a synthesized property, which the i386 runtime does not have.
+darling_guest_test(cloudkit_record_kvc ARC ARCHS x86_64 LIBRARIES CloudKit)
+darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
+darling_guest_test(protocolbuffer_reader ARC)
+darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
+darling_guest_test(quicklookui_warping_window_effect LIBRARIES QuickLookUI)
+foreach (arch IN ITEMS x86_64 i386)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		set(target corevideo_opengl_buffer_and_format_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_LIST_DIR}/corevideo_opengl_buffer_and_format.c)
+		target_link_libraries(${target} system CoreFoundation CoreVideo)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endif()
+endforeach()
