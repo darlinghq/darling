@@ -6,6 +6,8 @@
 
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
+#import <MapKit/MKCircle.h>
+#import <MapKit/MKCircleRenderer.h>
 #import <MapKit/MKMapView.h>
 
 #ifndef CALENDARUI_EXPORT
@@ -48,7 +50,11 @@ CALENDARUI_EXPORT @interface EKUIGadgetContainer : NSObject @end
 CALENDARUI_EXPORT @interface EKUIGadgetContainerAnimation : NSObject @end
 CALENDARUI_EXPORT @interface EKUIGadgetContainerAnimator : NSObject @end
 CALENDARUI_EXPORT @interface EKUIMapGadgetMapAnnotation : NSObject @end
+CALENDARUI_EXPORT @interface EKUIParticipantDisplayState : NSObject @end
+CALENDARUI_EXPORT @interface EKUIVirtualConference : NSObject @end
 CALENDARUI_EXPORT @interface EKViewControllerSettings : NSObject @end
+CALENDARUI_EXPORT @interface GroupedTableViewController : NSObject @end
+CALENDARUI_EXPORT @interface SwappableViewControllerImplementationFactory : NSObject @end
 CALENDARUI_EXPORT @interface AllDayContentView : NSView @end
 CALENDARUI_EXPORT @interface CalMenuItem : NSMenuItem @end
 CALENDARUI_EXPORT @interface CalUIAXMiniMonthProxy : NSAccessibilityElement @end
@@ -132,12 +138,47 @@ CALENDARUI_EXPORT @interface EKUILabeledGadget : EKUIGadget @end
 CALENDARUI_EXPORT @interface EKUILocationTableCellView : NSTableCellView @end
 CALENDARUI_EXPORT @interface EKUIMapContainerView : NSView @end
 CALENDARUI_EXPORT @interface EKUIMapView : MKMapView @end
+CALENDARUI_EXPORT @interface EKUIPlusButton : NSButton @end
 CALENDARUI_EXPORT @interface EKUIPopUpButton : NSPopUpButton @end
 CALENDARUI_EXPORT @interface EKUIPopUpButtonCell : NSPopUpButtonCell @end
+CALENDARUI_EXPORT @interface EKUIProposedTimeResponseView : NSView @end
+CALENDARUI_EXPORT @interface EKUIProximityCircle : MKCircle @end
+CALENDARUI_EXPORT @interface EKUIRadialMapController : NSViewController @end
+CALENDARUI_EXPORT @interface EKUIReverseCircleRenderer : MKCircleRenderer @end
+CALENDARUI_EXPORT @interface EKUIShareeControlContainer : NSView @end
 CALENDARUI_EXPORT @interface EKUISingleViewGadget : EKUIGadget @end
+CALENDARUI_EXPORT @interface EKUITextButton : NSButton @end
+CALENDARUI_EXPORT @interface EKUITextButtonCell : NSButtonCell @end
 CALENDARUI_EXPORT @interface EKUITokenAttachmentCell : NSTokenAttachmentCell @end
 CALENDARUI_EXPORT @interface EKUITokenButton : NSView @end
+CALENDARUI_EXPORT @interface EKUITokenField : NSTokenField @end
+CALENDARUI_EXPORT @interface EKUITokenFieldCell : NSTokenFieldCell @end
+CALENDARUI_EXPORT @interface EKUITravelTimeCustomViewController : NSViewController @end
+CALENDARUI_EXPORT @interface EKUITravelTimeSpinnerView : NSView @end
+CALENDARUI_EXPORT @interface EKUIVibrantView : NSView @end
+CALENDARUI_EXPORT @interface EKUIWeatherBox : NSView @end
+CALENDARUI_EXPORT @interface EKView : NSView @end
 CALENDARUI_EXPORT @interface EKViewController : NSViewController @end
+CALENDARUI_EXPORT @interface EKViewScrollView : NSScrollView @end
+CALENDARUI_EXPORT @interface HourLabel : NSTextField @end
+CALENDARUI_EXPORT @interface IGPopupContentView : NSView @end
+CALENDARUI_EXPORT @interface IGPopupWindow : NSWindow @end
+CALENDARUI_EXPORT @interface IGPopupWindowController : NSWindowController @end
+CALENDARUI_EXPORT @interface IIClosableDatePicker : NSDatePicker @end
+CALENDARUI_EXPORT @interface IIDatePicker : NSDatePicker @end
+CALENDARUI_EXPORT @interface IIDatePickerPanel : NSPanel @end
+CALENDARUI_EXPORT @interface IIDatePickerPanelContentView : NSView @end
+CALENDARUI_EXPORT @interface IIDatePickerWithMiniCal : NSView @end
+CALENDARUI_EXPORT @interface IIInsetImageCell : NSImageCell @end
+CALENDARUI_EXPORT @interface IITimeSuggestionPanelContentView : NSView @end
+CALENDARUI_EXPORT @interface LeadingIconAndTextView : NSView @end
+CALENDARUI_EXPORT @interface MapDragHandleView : NSView @end
+CALENDARUI_EXPORT @interface MapDragRadiusView : NSView @end
+CALENDARUI_EXPORT @interface NSMinimumSizeButtonCell : NSButtonCell @end
+CALENDARUI_EXPORT @interface NowLabel : NSTextField @end
+CALENDARUI_EXPORT @interface ReminderContentView : NSView @end
+CALENDARUI_EXPORT @interface ReminderStackContentView : NSView @end
+CALENDARUI_EXPORT @interface TrailingIconsAndTextView : NSView @end
 CALENDARUI_EXPORT @interface CalUIBackgroundSegmentView : CalUIFastStackView @end
 CALENDARUI_EXPORT @interface CalUIBoxOccurrenceContentView : CalUILayerBackedView @end
 CALENDARUI_EXPORT @interface CalUIBoxOccurrenceTravelTimeView : CalUILayerBackedView @end
@@ -182,9 +223,28 @@ CALENDARUI_EXPORT @interface EKUILocationGadget : EKUISingleViewGadget @end
 CALENDARUI_EXPORT @interface EKUIMapGadget : EKUISingleViewGadget @end
 CALENDARUI_EXPORT @interface EKUINewTimeOptionView : CalUIControlView @end
 CALENDARUI_EXPORT @interface EKUINewTimeOptionsGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUIPriorityGadget : EKUILabeledGadget @end
+CALENDARUI_EXPORT @interface EKUIProposedTimeCompositeGadget : EKUICompositeGadget @end
+CALENDARUI_EXPORT @interface EKUIProposedTimeGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUIPublicCalendarGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUIRecurrenceSummaryGadget : EKUISingleViewGadget @end
 CALENDARUI_EXPORT @interface EKUIRepeatGadget : EKUILabeledGadget @end
 CALENDARUI_EXPORT @interface EKUIResizingTextField : CalUIResizingTextField @end
+CALENDARUI_EXPORT @interface EKUIShareeTokenAttachmentCell : EKUITokenAttachmentCell @end
+CALENDARUI_EXPORT @interface EKUIShareesGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUIShowMoreOptionView : CalUIControlView @end
+CALENDARUI_EXPORT @interface EKUIStatusGadget : EKUILabeledGadget @end
+CALENDARUI_EXPORT @interface EKUISubscriptionURLGadget : EKUISingleViewGadget @end
 CALENDARUI_EXPORT @interface EKUIThreeButtonGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUITitleCalendarCompositeGadget : EKUICompositeGadget @end
+CALENDARUI_EXPORT @interface EKUITitleGadget : EKUISingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUITokenFieldWithCustomFieldEditor : EKUITokenField @end
+CALENDARUI_EXPORT @interface EKUITravelTimeGadget : EKUILabeledGadget @end
+CALENDARUI_EXPORT @interface EKUIVirtualConferenceNewPopupButtonCell : EKUIPopUpButtonCell @end
+CALENDARUI_EXPORT @interface EKUIVirtualConferencePopupButton : EKUIPopUpButton @end
+CALENDARUI_EXPORT @interface EKUIVirtualConferencePopupButtonCell : EKUIPopUpButtonCell @end
+CALENDARUI_EXPORT @interface IIDatePickerForPanel : IIDatePicker @end
+CALENDARUI_EXPORT @interface TimedContentView : CalUILayerBackedView @end
 CALENDARUI_EXPORT @interface CalUIAutoCompleteField : CalUISuggestionsField @end
 CALENDARUI_EXPORT @interface CalUIDayViewGadgetOccurrence : CalUIBoxOccurrenceContentView @end
 CALENDARUI_EXPORT @interface EKUIAcceptMaybeDeclineGadget : EKUIThreeButtonGadget @end
@@ -200,13 +260,31 @@ CALENDARUI_EXPORT @interface EKUIDueGadget : EKUIDateTimeGadget @end
 CALENDARUI_EXPORT @interface EKUIEndRepeatGadget : EKUIDateTimeGadget @end
 CALENDARUI_EXPORT @interface EKUIEndTimeGadget : EKUIDateTimeGadget @end
 CALENDARUI_EXPORT @interface EKUIEndTimeZoneGadget : EKUIAbstractTimeZoneGadget @end
+CALENDARUI_EXPORT @interface EKUIPrivateGadget : EKUILabeledCheckboxGadget @end
+CALENDARUI_EXPORT @interface EKUIPrivateToggleGadget : EKUILabeledToggleGadget @end
+CALENDARUI_EXPORT @interface EKUIProposedTimeDateTimeGadget : EKUIDateTimeGadget @end
+CALENDARUI_EXPORT @interface EKUIRepeatPickerGadget : EKUIRepeatGadget @end
+CALENDARUI_EXPORT @interface EKUISendRevertGadget : EKUIThreeButtonGadget @end
 CALENDARUI_EXPORT @interface EKUISingleTextFieldGadget : EKUIIsolateableSingleViewGadget @end
+CALENDARUI_EXPORT @interface EKUIStartTimeGadget : EKUIDateTimeGadget @end
+CALENDARUI_EXPORT @interface EKUIStartTimeZoneGadget : EKUIAbstractTimeZoneGadget @end
+CALENDARUI_EXPORT @interface EKUISummaryTextButton : EKUIResizingTextField @end
+CALENDARUI_EXPORT @interface EKUITimeZoneGadget : EKUIAbstractTimeZoneGadget @end
+CALENDARUI_EXPORT @interface EKUIUnsubscribeGadget : EKUIThreeButtonGadget @end
 CALENDARUI_EXPORT @interface EKUIEditingField : CalUIAutoCompleteField @end
 CALENDARUI_EXPORT @interface EKUIImportedEventNoticeGadget : EKUISingleTextFieldGadget @end
 CALENDARUI_EXPORT @interface EKUINoteGadget : EKUISingleTextFieldGadget @end
+CALENDARUI_EXPORT @interface EKUIReminderEndRepeatGadget : EKUIEndRepeatGadget @end
+CALENDARUI_EXPORT @interface EKUIReminderRepeatPickerGadget : EKUIRepeatPickerGadget @end
 CALENDARUI_EXPORT @interface EKUISummaryGadget : EKUISingleTextFieldGadget @end
+CALENDARUI_EXPORT @interface EKUIURLGadget : EKUISingleTextFieldGadget @end
+CALENDARUI_EXPORT @interface EKUIUnlabelledCommentGadget : EKUISingleTextFieldGadget @end
 CALENDARUI_EXPORT @interface EKUIAlarmSummaryGadget : EKUISummaryGadget @end
 CALENDARUI_EXPORT @interface EKUIConferenceNoteGadget : EKUINoteGadget @end
 CALENDARUI_EXPORT @interface EKUIFamilySummaryGadget : EKUISummaryGadget @end
+CALENDARUI_EXPORT @interface EKUINoteURLAttachmentSummaryGadget : EKUISummaryGadget @end
+CALENDARUI_EXPORT @interface EKUIOptionsSummaryGadget : EKUISummaryGadget @end
+CALENDARUI_EXPORT @interface EKUIProposeNewTimeSummaryGadget : EKUISummaryGadget @end
+CALENDARUI_EXPORT @interface EKUITravelTimeSummaryGadget : EKUISummaryGadget @end
 
 #endif
