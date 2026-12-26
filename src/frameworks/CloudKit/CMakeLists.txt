@@ -305,8 +305,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
         MODULES ${cloudkit_swift_modules}
         FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
+    list(GET DARLING_ARCHS_64BIT 0 first_arch)
     foreach (arch IN LISTS DARLING_ARCHS_64BIT)
         target_sources(CloudKit_${arch} PRIVATE ${CloudKitFrameworkAPI_OBJECT})
+        # The slices share the object, and with Makefiles both would compile it at the same time.
+        if (NOT arch STREQUAL first_arch)
+            add_dependencies(CloudKit_${arch} CloudKit_${first_arch})
+        endif()
         set_property(TARGET CloudKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
             " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
         target_link_libraries(CloudKit_${arch} PRIVATE
