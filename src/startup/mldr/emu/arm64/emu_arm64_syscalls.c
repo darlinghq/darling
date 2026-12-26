@@ -6,6 +6,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "emu_arm64_blocking.h"
 #include "emu_arm64_syscalls.h"
 #include <errno.h>
 #include <limits.h>
@@ -254,9 +255,7 @@ bool emu_arm64_syscall_forward(struct emu_arm64_vm* vm, const uint64_t* x, uint6
 	}
 
 	if (!error) {
-		error = syscall(entry->host, args[0], args[1], args[2], args[3], args[4], args[5]);
-		if (error == -1)
-			error = -errno;
+		error = emu_arm64_blocking_call(entry->host, args[0], args[1], args[2], args[3], args[4], args[5]);
 		struct emu_arm64_vm_output outputs[6];
 		size_t count = 0;
 		for (int i = 0; i < entry->count; i++) {

@@ -87,9 +87,15 @@ void elfcalls_make(struct elf_calls* calls);
 #define MLDR_TSD_SLOT_SIZE (sizeof(MLDR_TSD_SLOT_KEY) + 2 * sizeof(unsigned long))
 #define MLDR_ELFCALLS_SIZE_KEY "elf_calls_size="
 #define MLDR_ELFCALLS_SIZE_SIZE (sizeof(MLDR_ELFCALLS_SIZE_KEY) + 2 * sizeof(size_t))
+// Present, set to 1, when the PAC keys are off for this process (mldr turned
+// them off, or the emulated CPU has them off), the same key name XNU's kernel
+// uses for dyld.
+#define MLDR_PTRAUTH_KEY "ptrauth_disabled=1"
+#define MLDR_PTRAUTH_SIZE sizeof(MLDR_PTRAUTH_KEY)
 #else
 #define MLDR_TSD_SLOT_SIZE 0
 #define MLDR_ELFCALLS_SIZE_SIZE 0
+#define MLDR_PTRAUTH_SIZE 0
 #endif
 
 #ifdef MLDR_ARM64_APPLEP
@@ -98,12 +104,8 @@ void elfcalls_make(struct elf_calls* calls);
 // C library has no registered rseq area. dyld uses it for the CPU number reads
 // of a macOS shared cache.
 #define MLDR_RSEQ_CPU_KEY "darling_rseq_cpu_offset="
-// Present, set to 1, when mldr turned the PAC keys off for this process, the
-// same key name XNU's kernel uses for dyld.
-#define MLDR_PTRAUTH_KEY "ptrauth_disabled=1"
 #define MLDR_APPLEP_COUNT 8
 #define MLDR_RSEQ_CPU_SIZE (sizeof(MLDR_RSEQ_CPU_KEY) + 2 * sizeof(unsigned long))
-#define MLDR_PTRAUTH_SIZE sizeof(MLDR_PTRAUTH_KEY)
 uintptr_t __darling_arm64_tsd_slot_offset(void);
 bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 #else
@@ -112,12 +114,11 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 // (EMU_ARM64_RSEQ_CPU_OFFSET), so the guest reads it without a system call.
 #define MLDR_RSEQ_CPU_KEY "darling_rseq_cpu_offset="
 #define MLDR_RSEQ_CPU_SIZE (sizeof(MLDR_RSEQ_CPU_KEY) + 2 * sizeof(unsigned long))
-#define MLDR_APPLEP_COUNT 7
+#define MLDR_APPLEP_COUNT 8
 #else
 #define MLDR_APPLEP_COUNT 4
 #define MLDR_RSEQ_CPU_SIZE 0
 #endif
-#define MLDR_PTRAUTH_SIZE 0
 #endif
 
 #if defined(GEN_64BIT)
@@ -189,6 +190,7 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 	char* emulated_elfcalls_size_user = NULL;
 	char* emulated_tsd_slot_user = NULL;
 	char* emulated_rseq_cpu_user = NULL;
+	char* emulated_ptrauth_user = NULL;
 #endif
 #ifdef MLDR_ARM64_APPLEP
 	char __user* tsd_slot_user;
@@ -329,6 +331,10 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		snprintf(emulated_tsd_slot_user, MLDR_TSD_SLOT_SIZE, MLDR_TSD_SLOT_KEY "%lx", EMU_ARM64_TSD_SLOT_OFFSET);
 		emulated_rseq_cpu_user = emulated_tsd_slot_user - MLDR_RSEQ_CPU_SIZE;
 		snprintf(emulated_rseq_cpu_user, MLDR_RSEQ_CPU_SIZE, MLDR_RSEQ_CPU_KEY "%lx", EMU_ARM64_RSEQ_CPU_OFFSET);
+		if (lr->ptrauth_disabled) {
+			emulated_ptrauth_user = emulated_rseq_cpu_user - MLDR_PTRAUTH_SIZE;
+			memcpy(emulated_ptrauth_user, MLDR_PTRAUTH_KEY, MLDR_PTRAUTH_SIZE);
+		}
 	}
 #endif
 
@@ -372,6 +378,8 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		applep_contents[applep_index++] = emulated_elfcalls_size_user;
 		applep_contents[applep_index++] = emulated_tsd_slot_user;
 		applep_contents[applep_index++] = emulated_rseq_cpu_user;
+		if (emulated_ptrauth_user)
+			applep_contents[applep_index++] = emulated_ptrauth_user;
 	}
 #endif
 #if defined(GEN_64BIT)

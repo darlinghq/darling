@@ -67,6 +67,8 @@ Boolean GetApplicationIsDaemon(void)
     return g_isDaemon;
 }
 
+// The accessibility client functions are stubs: there is no accessibility server, so no element or
+// observer can be created. The public ones that return an AXError return a documented error.
 void* AXAPIEnabled(void)
 {
     if (verbose) puts("STUB: AXAPIEnabled called");
@@ -85,16 +87,16 @@ void* AXIsProcessTrustedWithOptions(void)
     return NULL;
 }
 
-void* AXMakeProcessTrusted(void)
+AXError AXMakeProcessTrusted(void)
 {
     if (verbose) puts("STUB: AXMakeProcessTrusted called");
-    return NULL;
+    return kAXErrorFailure;
 }
 
-void* AXObserverAddNotification(void)
+AXError AXObserverAddNotification(void)
 {
     if (verbose) puts("STUB: AXObserverAddNotification called");
-    return NULL;
+    return kAXErrorFailure;
 }
 
 void* AXObserverAddNotificationAsync(void)
@@ -103,16 +105,16 @@ void* AXObserverAddNotificationAsync(void)
     return NULL;
 }
 
-void* AXObserverCreate(void)
+AXError AXObserverCreate(void)
 {
     if (verbose) puts("STUB: AXObserverCreate called");
-    return NULL;
+    return kAXErrorFailure;
 }
 
-void* AXObserverCreateWithInfoCallback(void)
+AXError AXObserverCreateWithInfoCallback(void)
 {
     if (verbose) puts("STUB: AXObserverCreateWithInfoCallback called");
-    return NULL;
+    return kAXErrorFailure;
 }
 
 void* AXObserverGetRunLoopSource(void)
@@ -127,10 +129,10 @@ void* AXObserverGetTypeID(void)
     return NULL;
 }
 
-void* AXObserverRemoveNotification(void)
+AXError AXObserverRemoveNotification(void)
 {
     if (verbose) puts("STUB: AXObserverRemoveNotification called");
-    return NULL;
+    return kAXErrorFailure;
 }
 
 void* AXObserverRemoveNotificationAsync(void)
@@ -151,40 +153,40 @@ void* AXTextMarkerRangeCreateWithBytes(void)
     return NULL;
 }
 
-void* AXUIElementCopyActionDescription(void)
+AXError AXUIElementCopyActionDescription(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyActionDescription called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyActionNames(void)
+AXError AXUIElementCopyActionNames(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyActionNames called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyAttributeNames(void)
+AXError AXUIElementCopyAttributeNames(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyAttributeNames called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyAttributeValue(void)
+AXError AXUIElementCopyAttributeValue(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyAttributeValue called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyAttributeValues(void)
+AXError AXUIElementCopyAttributeValues(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyAttributeValues called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyElementAtPosition(void)
+AXError AXUIElementCopyElementAtPosition(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyElementAtPosition called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
 void* AXUIElementCopyHierarchy(void)
@@ -193,22 +195,22 @@ void* AXUIElementCopyHierarchy(void)
     return NULL;
 }
 
-void* AXUIElementCopyMultipleAttributeValues(void)
+AXError AXUIElementCopyMultipleAttributeValues(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyMultipleAttributeValues called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyParameterizedAttributeNames(void)
+AXError AXUIElementCopyParameterizedAttributeNames(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeNames called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementCopyParameterizedAttributeValue(void)
+AXError AXUIElementCopyParameterizedAttributeValue(void)
 {
     if (verbose) puts("STUB: AXUIElementCopyParameterizedAttributeValue called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
 void* AXUIElementCreateApplication(void)
@@ -223,16 +225,16 @@ void* AXUIElementCreateSystemWide(void)
     return NULL;
 }
 
-void* AXUIElementGetAttributeValueCount(void)
+AXError AXUIElementGetAttributeValueCount(void)
 {
     if (verbose) puts("STUB: AXUIElementGetAttributeValueCount called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementGetPid(void)
+AXError AXUIElementGetPid(void)
 {
     if (verbose) puts("STUB: AXUIElementGetPid called");
-    return NULL;
+    return kAXErrorInvalidUIElement;
 }
 
 void* AXUIElementGetTypeID(void)
@@ -241,34 +243,34 @@ void* AXUIElementGetTypeID(void)
     return NULL;
 }
 
-void* AXUIElementIsAttributeSettable(void)
+AXError AXUIElementIsAttributeSettable(void)
 {
     if (verbose) puts("STUB: AXUIElementIsAttributeSettable called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementPerformAction(void)
+AXError AXUIElementPerformAction(void)
 {
     if (verbose) puts("STUB: AXUIElementPerformAction called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementPostKeyboardEvent(void)
+AXError AXUIElementPostKeyboardEvent(void)
 {
     if (verbose) puts("STUB: AXUIElementPostKeyboardEvent called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementSetAttributeValue(void)
+AXError AXUIElementSetAttributeValue(void)
 {
     if (verbose) puts("STUB: AXUIElementSetAttributeValue called");
-    return NULL;
+    return kAXErrorNotImplemented;
 }
 
-void* AXUIElementSetMessagingTimeout(void)
+AXError AXUIElementSetMessagingTimeout(void)
 {
     if (verbose) puts("STUB: AXUIElementSetMessagingTimeout called");
-    return NULL;
+    return kAXErrorInvalidUIElement;
 }
 
 void* AXUnserializeCFType(void)

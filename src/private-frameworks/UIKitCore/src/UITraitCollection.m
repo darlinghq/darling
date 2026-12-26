@@ -86,7 +86,15 @@ static NSString *const currentTraitsKey = @"org.darling.UIKit.currentTraits";
 	if (other->_active != UIUserInterfaceActiveAppearanceUnspecified) _active = other->_active;
 	if ([other->_extra count] > 0) {
 		NSMutableDictionary *extra = [NSMutableDictionary dictionaryWithDictionary:_extra ?: @{}];
-		[extra addEntriesFromDictionary:other->_extra];
+		/* A default counts as unspecified in the result. Only trait overrides
+		 * hold one, and it replaces the inherited value. */
+		for (NSString *name in other->_extra) {
+			id value = [other->_extra objectForKey:name];
+			if (_UIKitTraitValueIsDefault(NSClassFromString(name), value))
+				[extra removeObjectForKey:name];
+			else
+				[extra setObject:value forKey:name];
+		}
 		_extra = [extra copy];
 	}
 }

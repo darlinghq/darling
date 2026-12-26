@@ -84,10 +84,18 @@ install(TARGETS OpenGLLibGL
 # name of the host. The entry points of gl_trampolines.c (other vendors' extensions and OpenGL ES) are x86 code only.
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	# the host's EGL headers, after the SDK's (their directory can be /usr/include, whose C library headers must not
+	# come first)
+	find_path(egl_ppc_header_dir EGL/egl.h)
+	set(egl_ppc_include_options "")
+	if (egl_ppc_header_dir)
+		set(egl_ppc_include_options -idirafter "${egl_ppc_header_dir}")
+	endif ()
 	darling_ppc_library(OpenGL
 		SOURCES OpenGL.c CGLCopyContext.c gl_exports.c gl_trampolines.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		COMPILE_OPTIONS ${egl_ppc_include_options}
 		OUTPUT_NAME OpenGL
 		INSTALL_NAME /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
