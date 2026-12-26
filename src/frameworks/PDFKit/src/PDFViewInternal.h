@@ -29,6 +29,7 @@ struct DarlingPDFViewState {
     // the page the scroll view was last moved to; not retained, only compared
     PDFPage *shownPage;
     BOOL layingOut;
+    PDFDisplayDirection direction;
     // the layout of all pages, kept until the view is asked to redisplay or a page changes
     BOOL cached;
     unsigned generation;
@@ -44,6 +45,8 @@ extern unsigned DarlingPDFGeometryGeneration;
 // PDFViewGeometry.m; all at scale 1.
 @interface PDFView (DarlingGeometry)
 - (BOOL)_darlingIsContinuous;
+// Single pages side by side.
+- (BOOL)_darlingIsHorizontal;
 // The pages in the row of the page at the index.
 - (NSRange)_darlingRowOfPageAtIndex:(NSUInteger)index;
 - (NSSize)_darlingRowSizeForPageAtIndex:(NSUInteger)index;

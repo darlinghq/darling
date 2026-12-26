@@ -18,6 +18,12 @@ unsigned DarlingPDFGeometryGeneration;
     return [self displayMode] == kPDFDisplaySinglePageContinuous || [self displayMode] == kPDFDisplayTwoUpContinuous;
 }
 
+// GUESS: two up, the direction is not looked at; only single pages side by side were measured.
+- (BOOL)_darlingIsHorizontal
+{
+    return [self displayMode] == kPDFDisplaySinglePageContinuous && [self displayDirection] == kPDFDisplayDirectionHorizontal;
+}
+
 - (BOOL)_darlingIsTwoUp
 {
     return [self displayMode] == kPDFDisplayTwoUp || [self displayMode] == kPDFDisplayTwoUpContinuous;
@@ -85,7 +91,23 @@ unsigned DarlingPDFGeometryGeneration;
             state->places[i] = (DarlingPDFPagePlace){NSMakeRect(0, 0, size.width, size.height), size};
         total += size.height;
     }
-    if (continuous && state->count > 0) {
+    if ([self _darlingIsHorizontal] && state->count > 0) {
+        // the document is all pages side by side and as high as the tallest; a page's size is as wide as all of them
+        CGFloat left = 0, width = 0, tallest = 0;
+        for (NSUInteger i = 0; i < state->count; i++) {
+            NSSize page = [self _darlingSizeOfPage:[document pageAtIndex:i]];
+            width += page.width + across;
+            tallest = fmax(tallest, page.height);
+        }
+        // GUESS for both: macOS was only seen to round a height up
+        state->content = NSMakeSize(ceil(width), ceil(tallest + down));
+        for (NSUInteger i = 0; i < state->count; i++) {
+            NSSize page = [self _darlingSizeOfPage:[document pageAtIndex:i]];
+            state->places[i].row = NSMakeRect(left, 0, page.width + across, state->content.height);
+            state->places[i].size = NSMakeSize(width, page.height + down);
+            left += page.width + across;
+        }
+    } else if (continuous && state->count > 0) {
         // GUESS for the width: macOS was only seen to round a height up
         state->content = NSMakeSize(ceil(columns), ceil(total));
         // the document view is not flipped: the first row is at the top, the highest y
@@ -140,7 +162,10 @@ unsigned DarlingPDFGeometryGeneration;
     // a row shown alone has the margins twice
     CGFloat times = [self _darlingIsContinuous] ? 1 : 2;
     CGFloat x = margins.left, inner = row.size.height - times * (margins.top + margins.bottom);
-    if ([self _darlingIsContinuous]) {
+    if ([self _darlingIsHorizontal]) {
+        // GUESS: centred in the height of the tallest page
+        x += row.origin.x;
+    } else if ([self _darlingIsContinuous]) {
         CGFloat widest = state->widest, column = widest + margins.left + margins.right;
         // as a book, the cover is in the right column
         BOOL right = [self _darlingIsTwoUp] &&

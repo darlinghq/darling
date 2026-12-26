@@ -1,6 +1,7 @@
 // CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
 // Guest test for the sizes of PDFView's layout: rowSizeForPage: and the private contentSizeWithCurrentPage: of
-// -PDFLayout. All numbers were observed on macOS 26.7.3 (x86_64) for these three pages. Needs a display server.
+// -PDFLayout. The numbers were observed on macOS 26.7.3 (x86_64) for these three pages. Not covered: the width of a
+// book, and where on the document view the pages are. Needs a display server.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
@@ -89,6 +90,10 @@ int main(void)
 
         [view setPageBreakMargins:NSEdgeInsetsMake(4, 4, 4, 4)];
         ROW(0, 418, 308); CONTENT(0, 418, 1274);
+        // side by side: a page's row is as wide as all pages and as high as the page
+        [view setDisplayDirection:kPDFDisplayDirectionHorizontal];
+        ROW(0, 754, 308); ROW(1, 754, 258); ROW(2, 754, 708); CONTENT(1, 754, 708);
+        [view setDisplayDirection:kPDFDisplayDirectionVertical];
         [view setDisplayMode:kPDFDisplayTwoUpContinuous];
         [view setDisplaysAsBook:YES];
         // only the heights of a book: its width on macOS is another one
@@ -97,6 +102,13 @@ int main(void)
         [view setDisplayMode:kPDFDisplaySinglePageContinuous];
         [[document pageAtIndex:0] setRotation:90];
         ROW(0, 418, 208); CONTENT(0, 418, 1174);
+        // auto scaling in a continuous mode: the view's width, 500, over the row's, 418
+        [view setAutoScales:YES];
+        if (fabs([view scaleFactor] - 500.0 / 418.0) > 0.001) {
+            printf("FAIL line %d: scale %g\n", __LINE__, [view scaleFactor]);
+            g_failures++;
+        }
+        ROW(0, 500, 208 * 500.0 / 418.0); ROW(2, 500, 708 * 500.0 / 418.0); CONTENT(0, 418, 1174);
     }
 
     if (g_failures > 0) {

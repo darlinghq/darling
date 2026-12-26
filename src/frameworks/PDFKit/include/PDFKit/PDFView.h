@@ -47,6 +47,12 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
     kPDFDisplayTwoUpContinuous = 3,
 };
 
+// Which way the pages of the continuous display follow each other.
+typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
+    kPDFDisplayDirectionVertical = 0,
+    kPDFDisplayDirectionHorizontal = 1,
+};
+
 @protocol PDFViewDelegate <NSObject>
 @optional
 - (void)PDFViewWillClickOnLink:(PDFView *)sender withURL:(NSURL *)url;
@@ -93,6 +99,7 @@ typedef NS_ENUM(NSInteger, PDFDisplayMode) {
 
 @property (nonatomic) PDFDisplayMode displayMode;
 @property (nonatomic) PDFDisplayBox displayBox;
+@property (nonatomic) PDFDisplayDirection displayDirection;
 @property (nonatomic) BOOL displaysPageBreaks;
 @property (nonatomic) NSEdgeInsets pageBreakMargins;
 @property (nonatomic) BOOL displaysAsBook;

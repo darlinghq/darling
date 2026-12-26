@@ -170,6 +170,8 @@ int main(void)
         [view setMinScaleFactor:4.0]; CHECK_NEAR([view minScaleFactor], 4.0);
         CHECK_NEAR([view maxScaleFactor], 4.0); CHECK_NEAR([view scaleFactor], 4.0);
         [view setMinScaleFactor:0.5]; [view setMaxScaleFactor:1.5];
+        // one page alone, where auto scaling fits the whole page
+        [view setDisplayMode:kPDFDisplaySinglePage];
         [view setAutoScales:YES]; CHECK_NEAR([view scaleFactor], 1.5);
         [view setMaxScaleFactor:4.0]; CHECK_NEAR([view scaleFactor], 2.0);
         [view setFrameSize:NSZeroSize]; CHECK_NEAR([view scaleFactorForSizeToFit], 1.0);

@@ -125,6 +125,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
                 _displaysPageBreaks = [coder decodeBoolForKey:@"PDFView.displaysPageBreaks"];
             if ([coder containsValueForKey:@"PDFView.displaysAsBook"])
                 _displaysAsBook = [coder decodeBoolForKey:@"PDFView.displaysAsBook"];
+            if ([coder decodeIntegerForKey:@"PDFView.displayDirection"] == kPDFDisplayDirectionHorizontal && _darlingState != NULL)
+                _darlingState->direction = kPDFDisplayDirectionHorizontal;
             if ([coder containsValueForKey:@"PDFView.autoScales"])
                 _autoScales = [coder decodeBoolForKey:@"PDFView.autoScales"];
             if ([coder containsValueForKey:@"PDFView.minScaleFactor"]) {
@@ -159,6 +161,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [coder encodeInteger:_displayBox forKey:@"PDFView.displayBox"];
         [coder encodeBool:_displaysPageBreaks forKey:@"PDFView.displaysPageBreaks"];
         [coder encodeBool:_displaysAsBook forKey:@"PDFView.displaysAsBook"];
+        [coder encodeInteger:[self displayDirection] forKey:@"PDFView.displayDirection"];
         [coder encodeBool:_autoScales forKey:@"PDFView.autoScales"];
         [coder encodeDouble:(double)_minScaleFactor forKey:@"PDFView.minScaleFactor"];
         [coder encodeDouble:(double)_maxScaleFactor forKey:@"PDFView.maxScaleFactor"];
@@ -231,6 +234,14 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     if (!_autoScales || _currentPage == nil)
         return;
     CGFloat fit = [self scaleFactorForSizeToFit];
+    // Observed on macOS 26.7.3: one page below the other, the width of the view over that of the current page's row.
+    // GUESS: side by side, a page still fits as a whole.
+    if ([self _darlingIsContinuous] && ![self _darlingIsHorizontal]) {
+        NSUInteger index = [_document indexForPage:_currentPage];
+        CGFloat width = index != NSNotFound ? [self _darlingRowSizeForPageAtIndex:index].width : 0;
+        if (width > 0)
+            fit = [self bounds].size.width / width;
+    }
     if (isfinite(fit) && fit > 0.0)
         [self _applyScale:fit];
 }
@@ -508,6 +519,20 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _displayBox = displayBox;
     [self _darlingShowAgain];
     [self _postNotification:PDFViewDisplayBoxChangedNotification];
+}
+
+- (PDFDisplayDirection)displayDirection
+{
+    return _darlingState != NULL ? _darlingState->direction : kPDFDisplayDirectionVertical;
+}
+
+- (void)setDisplayDirection:(PDFDisplayDirection)direction
+{
+    if (_darlingState == NULL || direction == _darlingState->direction ||
+        (direction != kPDFDisplayDirectionVertical && direction != kPDFDisplayDirectionHorizontal))
+        return;
+    _darlingState->direction = direction;
+    [self _darlingShowAgain];
 }
 
 - (BOOL)displaysPageBreaks { return _displaysPageBreaks; }
