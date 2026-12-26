@@ -98,6 +98,9 @@ struct emu_arm64_thread {
 	uint64_t tpidrro;
 	struct darling_thread_create_callbacks callbacks;
 	struct emu_arm64_signals signals;
+	// What get_errno returns: errno after the last elfcall. The guest asks for it with a second call, and a signal
+	// handler of the guest can run in between; host calls made to deliver the signal change the host's errno.
+	int call_errno;
 	bool worker;
 };
 
@@ -603,7 +606,7 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		}
 		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
 	case ELFCALL_INDEX(get_errno):
-		return host_elfcalls->get_errno();
+		return current_thread->call_errno;
 	case ELFCALL_INDEX(shm_open):
 	case ELFCALL_INDEX(shm_unlink): {
 		// libsystem_kernel already converted the flags and scoped the name.
@@ -2107,7 +2110,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	// are x0..x5 and x0 respectively, with x8 naming the call.
 	const uint64_t* x = state->x;
 	if (elfcalls && x[8] >= ELFCALL_BASE && x[8] - ELFCALL_BASE < ELFCALL_COUNT)
-		return dispatch_elfcall(x[8] - ELFCALL_BASE, state);
+	{
+		const long result = dispatch_elfcall(x[8] - ELFCALL_BASE, state);
+		if (current_thread && x[8] - ELFCALL_BASE != ELFCALL_INDEX(get_errno))
+			current_thread->call_errno = errno;
+		return result;
+	}
 	switch (x[8]) {
 	case 8: // getxattr
 	case 9: // lgetxattr
@@ -2760,7 +2768,7 @@ static bool deliver_signal(struct emu_arm64_thread* thread, struct darling_emu_a
 	if (old_mask & bit)
 		return false;
 	if (!emu_arm64_signal_frame(&guest_vm, &thread->signals.stack, state, action, info,
-		return_mask, (uintptr_t)elfcalls->signal_return))
+		return_mask, (uintptr_t)elfcalls->signal_return, thread->call_errno))
 		return false;
 	uint64_t new_mask = old_mask | action->mask;
 	if (!(action->flags & SA_NODEFER))
@@ -2863,7 +2871,8 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
 		} else if (state->x[8] == 139) { // rt_sigreturn
 			uint64_t mask;
-			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask) ||
+			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask,
+					&thread->call_errno) ||
 				!emu_arm64_signal_set_mask(&thread->signals, mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
 		} else {

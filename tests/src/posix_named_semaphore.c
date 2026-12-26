@@ -30,7 +30,12 @@ static atomic_int handled, result, error;
 
 static void handler(int signum)
 {
+	int saved = errno;
+
 	(void) signum;
+	// A failing call here must not change what the interrupted sem_wait() reports.
+	CHECK(sem_trywait(semaphore) == -1 && errno == EAGAIN);
+	errno = saved;
 	atomic_store(&handled, 1);
 }
 
