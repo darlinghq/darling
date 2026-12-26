@@ -118,6 +118,16 @@ if (TARGET TailspinSymbolication)
 	endforeach()
 endif()
 
+# SymptomShared
+if (TARGET SymptomShared)
+	darling_guest_test(symptomshared ARCHS x86_64 i386 arm64)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if (TARGET symptomshared_${arch})
+			add_dependencies(symptomshared_${arch} SymptomShared)
+		endif()
+	endforeach()
+endif()
+
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 

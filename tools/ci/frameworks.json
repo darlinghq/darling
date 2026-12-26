@@ -357,6 +357,7 @@
   "pfw-StreamingZip": {"dirs": ["src/private-frameworks/StreamingZip"], "deps": []},
   "pfw-Suggestions": {"dirs": ["src/private-frameworks/Suggestions"], "deps": []},
   "pfw-Symbolication": {"dirs": ["src/private-frameworks/Symbolication"], "deps": []},
+  "pfw-SymptomShared": {"dirs": ["src/private-frameworks/SymptomShared"], "deps": []},
   "pfw-SyncedDefaults": {"dirs": ["src/private-frameworks/SyncedDefaults"], "deps": []},
   "pfw-SystemAdministration": {"dirs": ["src/private-frameworks/SystemAdministration"], "deps": []},
   "pfw-SystemPolicy": {"dirs": ["src/private-frameworks/SystemPolicy"], "deps": []},
