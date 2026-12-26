@@ -11,4 +11,13 @@
 
 @interface PDFView (DarlingDocumentView)
 - (void)_darlingDrawCurrentPageInView:(NSView *)view context:(CGContextRef)context;
+// The page's displayed size, turned as the page is.
+- (NSSize)_darlingSizeOfPage:(PDFPage *)page;
+@end
+
+// PDFViewGeometry.m; all at scale 1.
+@interface PDFView (DarlingGeometry)
+- (BOOL)_darlingIsContinuous;
+- (NSSize)_darlingRowSizeForPageAtIndex:(NSUInteger)index;
+- (NSSize)_darlingDocumentSize;
 @end

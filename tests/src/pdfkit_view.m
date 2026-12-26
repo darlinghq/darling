@@ -213,7 +213,8 @@ int main(void)
         CHECK([view pageForPoint:NSMakePoint(15, 25) nearest:NO] == nil);
         CHECK([view pageForPoint:NSMakePoint(15, 25) nearest:YES] == p0);
         NSSize rs = [view rowSizeForPage:p1];
-        CHECK_NEAR(rs.width, 200.0); CHECK_NEAR(rs.height, 400.0);
+        // one page shown alone: the default page break margins, twice each side, at scale 2
+        CHECK_NEAR(rs.width, 232.0); CHECK_NEAR(rs.height, 438.0);
 
         // Asymmetric drawing: check blue bg outside, white page margin, red lower-left quadrant + alpha.
         [view setBounds:NSMakeRect(0, 0, 200, 200)];

@@ -79,7 +79,8 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     _displayMode = kPDFDisplaySinglePageContinuous;
     _displayBox = kPDFDisplayBoxCropBox;
     _displaysPageBreaks = YES;
-    _pageBreakMargins = NSEdgeInsetsMake(4.0, 4.0, 4.0, 4.0);
+    // Observed on macOS 26.7.3: 8 across and 9.5 down. GUESS: the two sides of each are equal.
+    _pageBreakMargins = NSEdgeInsetsMake(4.75, 4.0, 4.75, 4.0);
     _autoScales = NO;
     _scaleFactor = 1.0;
     _minScaleFactor = 0.1;
@@ -353,12 +354,13 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     return [self bounds].size.width / size.width;
 }
 
-// Observed on macOS 26.7.3: the same PDFViewLayout on each call, also without a document. Stub: it says nothing about
-// the layout yet.
+// Observed on macOS 26.7.3: the same PDFViewLayout on each call, also without a document.
 - (PDFViewLayout *)PDFLayout
 {
-    if (_viewLayout == nil)
+    if (_viewLayout == nil) {
         _viewLayout = [[PDFViewLayout alloc] init];
+        [_viewLayout _darlingSetPDFView:self];
+    }
     return _viewLayout;
 }
 
@@ -608,8 +610,15 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 {
     if (page == nil)
         return NSZeroSize;
-    NSSize s = rotatedBoxSize([page boundsForBox:_displayBox], pageRotation90(page));
+    NSUInteger index = _document != nil ? [_document indexForPage:page] : NSNotFound;
+    // GUESS: a page that is not in the document has no margins
+    NSSize s = index == NSNotFound ? [self _darlingSizeOfPage:page] : [self _darlingRowSizeForPageAtIndex:index];
     return NSMakeSize(s.width * _scaleFactor, s.height * _scaleFactor);
+}
+
+- (NSSize)_darlingSizeOfPage:(PDFPage *)page
+{
+    return rotatedBoxSize([page boundsForBox:_displayBox], pageRotation90(page));
 }
 
 - (void)drawPage:(PDFPage *)page toContext:(CGContextRef)context
