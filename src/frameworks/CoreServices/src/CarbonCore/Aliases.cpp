@@ -459,8 +459,9 @@ OSErr aliasFileKind(const FSRef* ref, bool* isAlias, bool* isLink)
 	OSErr err = FSGetCatalogInfo(ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL);
 	if (err != noErr)
 		return err;
-	// the Finder flags of a file are the 2 bytes after the file type and the creator, big-endian
-	UInt16 flags = (UInt16) ((info.finderInfo[8] << 8) | info.finderInfo[9]);
+	// the Finder flags of a file are the 2 bytes after the file type and the creator
+	UInt16 flags;
+	memcpy(&flags, &info.finderInfo[8], sizeof(flags));
 	*isAlias = (flags & kFinderAliasFlag) != 0;
 	return noErr;
 }
