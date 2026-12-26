@@ -9,6 +9,67 @@
 #error "CalendarUIKit.m must be compiled with MRC (-fno-objc-arc)"
 #endif
 
+CALENDARUIKIT_EXPORT NSString * const CUIKAlarmsViewModelTTLLocationStatusChangedNotification = @"CUIKAlarmsViewModelTTLLocationStatusChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKAllDaySymbolName = @"calendar.circle.fill";
+CALENDARUIKIT_EXPORT NSString * const CUIKBirthdaySymbolName = @"gift.circle.fill";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarDataSourceSearchResultsAvailableNotification = @"CalendarDataSourceSearchResultsAvailable";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelAccountErrorCountChangedNotification = @"CalendarModelAccountErrorCountChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelAccountsInInitialSyncCountChangedNotification = @"CalendarModelAccountsInInitialSyncCountChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelBlacklistedNotification = @"CalendarModelBlacklistedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelCachedOccurrencesChangedNotification = @"CalendarModelCachedOccurrencesChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelCalendarsChangedNotification = @"CalendarModelCalendarsChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelCollapsedSectionIdentifiersPreferenceRequiresSavingNotification = @"CalendarModelCollapsedSectionIdentifiersPreferenceRequiresSavingNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDayListDisplaySettingChangedNotification = @"CalendarModelDayListDisplaySettingChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDelegatesChangedNotification = @"CalendarModelDelegatesChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDidUnlockNotification = @"CalendarModelDidUnlockNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedFilteredAllKey = @"CalendarModelDisplayedOccurrencesChangedFilteredAllKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedForTheFirstTimeNotification = @"CalendarModelDisplayedOccurrencesChangedForTheFirstTimeNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedGenerationKey = @"CalendarModelDisplayedOccurrencesChangedGenerationKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedNotification = @"CalendarModelDisplayedOccurrencesChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedRangeEndKey = @"CalendarModelDisplayedOccurrencesChangedRangeEndKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelDisplayedOccurrencesChangedRangeStartKey = @"CalendarModelDisplayedOccurrencesChangedRangeStartKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelFilterChangedNotification = @"CalendarModelFilterChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelFocusModeConfigurationChangedNotification = @"CalendarModelFocusModeConfigurationChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelIdentityChangedNotification = @"CalendarModelIdentityChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelIgnoredErrorsChangedNotification = @"CalendarModelIgnoredErrorsChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelMonthDividedDisplaySettingChangedNotification = @"CalendarModelMonthDividedDisplaySettingChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelNotificationCountsChangedNotification = @"CalendarModelNotificationCountsChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelNotificationsChangedNotification = @"CalendarModelNotificationsChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSearchResultsAvailableNotification = @"CalendarModelSearchResultsAvailable";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSelectedAttendeeChangedNotification = @"CalendarModelSelectedAttendeeChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSelectedDateChangedNotification = @"CalendarModelSelectedDateChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSelectedOccurrencesChangedNotification = @"CalendarModelSelectedOccurrencesChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSignificantTimeChangeNotification = @"CalendarModelSignificantTimeChangeNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelSignificantTimeChangeNotificationDayChangedKey = @"CalendarModelSignificantTimeChangeNotificationDayChangedKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelTimeZoneChangedNotification = @"CalendarModelTimeZoneChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelTwoDayDisplaySettingChangedNotification = @"CalendarModelTwoDayDisplaySettingChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelVisibleCalendarPreferenceRequiresSavingNotification = @"CalendarModelVisibleCalendarPreferenceRequiresSavingNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKCalendarModelVisibleCalendarPreferenceRequiresSavingNotificationReasonKey = @"CalendarModelVisibleCalendarPreferenceRequiresSavingNotificationReasonKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKCompletedReminderSymbolName = @"circle.inset.filled";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityExtraExtraExtraLarge = @"CUIKContentSizeCategoryAccessibilityExtraExtraExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityExtraExtraLarge = @"CUIKContentSizeCategoryAccessibilityExtraExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityExtraLarge = @"CUIKContentSizeCategoryAccessibilityExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityLarge = @"CUIKContentSizeCategoryAccessibilityLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityMedium = @"CUIKContentSizeCategoryAccessibilityMedium";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryAccessibilityPrefix = @"CUIKContentSizeCategoryAccessibility";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryExtraExtraExtraLarge = @"CUIKContentSizeCategoryExtraExtraExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryExtraExtraLarge = @"CUIKContentSizeCategoryExtraExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryExtraLarge = @"CUIKContentSizeCategoryExtraLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryExtraSmall = @"CUIKContentSizeCategoryExtraSmall";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryLarge = @"CUIKContentSizeCategoryLarge";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryMedium = @"CUIKContentSizeCategoryMedium";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategorySmall = @"CUIKContentSizeCategorySmall";
+CALENDARUIKIT_EXPORT NSString * const CUIKContentSizeCategoryUnspecified = @"CUIKContentSizeCategoryUnspecified";
+CALENDARUIKIT_EXPORT NSString * const CUIKEditorAlertDisplayerOptionKey = @"alertDisplayer";
+CALENDARUIKIT_EXPORT NSString * const CUIKEtaAttributes = @"CUIKEtaAttributes";
+CALENDARUIKIT_EXPORT NSString * const CUIKHolidaySymbolName = @"star.circle.fill";
+CALENDARUIKIT_EXPORT NSString * const CUIKIncompleteReminderSymbolName = @"circle";
+CALENDARUIKIT_EXPORT NSString * const CUIKLiveEditNotification = @"CUIKLiveEditNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKLiveEditNotificationModifiedObjectUniqueIdentifiersUserInfoKey = @"CUIKLiveEditNotificationModifiedObjectUniqueIdentifiersUserInfoKey";
+CALENDARUIKIT_EXPORT NSString * const CUIKLocaleChangedNotification = @"CalLocaleChangedNotification";
+CALENDARUIKIT_EXPORT NSString * const CUIKNotificationDescriptionKeyAction = @"Action";
+CALENDARUIKIT_EXPORT NSString * const CUIKNotificationDescriptionKeyApp = @"AppName";
+
 static inline void CalendarUIKitForwardInvocation(id receiver, NSInvocation *invocation)
 {
 	int saved_errno = errno;
