@@ -388,7 +388,8 @@ static void menu_rows(struct sc *s)
 		
 		{ "HiliteMenu", 0xA938, 'n', "W" },
 		
-		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "MenuKey", 0xA93E, 'L', "W" }, { "MenuSelect", 0xA93D, 'L', "Q" },
+		{ "InvalMenuBar", 0xA81D, 'n', "" }, { "classic_menu_MenuKey", 0xA93E, 'L', "W" },
+		{ "classic_menu_MenuSelect", 0xA93D, 'L', "Q" },
 		
 		
 	};
