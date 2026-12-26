@@ -142,6 +142,7 @@ endif()
 # OpenGL and AppKit
 darling_guest_test(opengl_window_surface_visual DISPLAY LIBRARIES AppKit CoreGraphics OpenGL)
 darling_guest_test(opengl_viewless_flush DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_viewless_flush_cgl DISPLAY LIBRARIES OpenGL)
 
 # libchannel minimal stub
 if (TARGET channel)

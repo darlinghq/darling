@@ -1062,6 +1062,8 @@ static EGLConfig *copyWindowConfigs(EGLDisplay display, EGLConfig like, EGLint *
 // alpha, so the config of our contexts, which has alpha, can't be the config of an ordinary window's surface.
 // A Wayland window has no visual, so our contexts keep their config there. Mesa (seen with 26.3) also crashes when a
 // context without a config flushes drawing done in a pbuffer on Wayland, as before a drawable is attached.
+// The test is for Wayland and not for anything but X11: a program that registered no window system keeps its context
+// on EGL's default display when it attaches an X11 window to it later, and that window can need another config.
 static int contextsNeedNoConfig(EGLDisplay display) {
     if (registered_platform == EGL_PLATFORM_WAYLAND_KHR)
         return 0;
