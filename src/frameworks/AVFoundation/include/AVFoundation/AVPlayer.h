@@ -135,5 +135,3 @@ extern AVPlayerRateDidChangeReason const AVPlayerRateDidChangeReasonSetRateCalle
 extern AVPlayerRateDidChangeReason const AVPlayerRateDidChangeReasonSetRateFailed API_AVAILABLE(macos(12.0));
 extern AVPlayerWaitingReason const AVPlayerWaitingDuringInterstitialEventReason API_AVAILABLE(macos(12.0));
 extern AVPlayerWaitingReason const AVPlayerWaitingForCoordinatedPlaybackReason API_AVAILABLE(macos(12.0));
-extern NSString *const AVPlayerMultichannelAudioStrategyMatchMultichannelTrackPreferenceToAudioDevice;
-extern NSString *const AVPlayerMultichannelAudioStrategyPreferExclusivePassthrough;

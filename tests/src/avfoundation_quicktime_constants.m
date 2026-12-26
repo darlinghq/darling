@@ -1,6 +1,7 @@
 // CFLAGS: -framework Foundation -framework AVFoundation
 // Values observed via clean-room black-box probe (in6-probe7-20261226) on macOS 26.
 #import <AVFoundation/AVFoundation.h>
+#import <AVFoundation/AVFoundationPriv.h>
 #import <Foundation/Foundation.h>
 #include <stdio.h>
 

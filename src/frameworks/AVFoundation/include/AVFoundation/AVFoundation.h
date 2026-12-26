@@ -583,8 +583,6 @@
 #import <AVFoundation/AVAnimation.h>
 #import <AVFoundation/AVVideoSettings.h>
 
-extern NSString *const AVApplicationAuthorizationChallengeProviderFairPlay;
-
 void* AVMakeRectWithAspectRatioInsideRect(void);
 void* AVMediaSubtypesForAC3(void);
 void* AVMediaSubtypesForEnhancedAC3(void);
