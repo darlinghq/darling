@@ -18,31 +18,20 @@
 #include <string.h>
 #include <unistd.h>
 
-static void nf_log_stub(const char *name)
+static void nf_log_stub(const char *msg)
 {
 	int saved_errno = errno;
-	static const char prefix[] = "libnfshared stub: ";
-	static const char suffix[] = "\n";
-	char buf[160];
-	size_t plen = sizeof(prefix) - 1;
-	size_t nlen = strlen(name);
-	size_t slen = sizeof(suffix) - 1;
-	if (plen + nlen + slen <= sizeof(buf)) {
-		memcpy(buf, prefix, plen);
-		memcpy(buf + plen, name, nlen);
-		memcpy(buf + plen + nlen, suffix, slen);
-		size_t total = plen + nlen + slen;
-		size_t off = 0;
-		while (off < total) {
-			ssize_t rc = write(STDERR_FILENO, buf + off, total - off);
-			if (rc <= 0) {
-				if (rc < 0 && errno == EINTR) {
-					continue;
-				}
-				break;
+	size_t total = strlen(msg);
+	size_t off = 0;
+	while (off < total) {
+		ssize_t rc = write(STDERR_FILENO, msg + off, total - off);
+		if (rc <= 0) {
+			if (rc < 0 && errno == EINTR) {
+				continue;
 			}
-			off += (size_t)rc;
+			break;
 		}
+		off += (size_t)rc;
 	}
 	errno = saved_errno;
 }
@@ -51,9 +40,7 @@ static void nf_log_stub(const char *name)
 	__attribute__((visibility("default"))) \
 	void *name(void) \
 	{ \
-		int saved_errno = errno; \
-		nf_log_stub(#name); \
-		errno = saved_errno; \
+		nf_log_stub("libnfshared stub: " #name "\n"); \
 		return NULL; \
 	}
 

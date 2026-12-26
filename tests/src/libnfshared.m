@@ -121,18 +121,26 @@ static void check_macho(const Dl_info *info, int *failures)
 		return;
 	}
 	int fd = open(info->dli_fname, O_RDONLY);
-	struct stat st;
-	if (fd < 0 || fstat(fd, &st) != 0 || st.st_size < (off_t)sizeof(*mh)) {
-		if (fd >= 0) close(fd);
-		fprintf(stderr, "FAIL: open/fstat(%s) failed errno=%d\n", info->dli_fname, errno);
+	if (fd < 0) {
+		fprintf(stderr, "FAIL: open(%s) failed errno=%d\n", info->dli_fname, errno);
 		(*failures)++;
 		return;
 	}
-	uint32_t fmagic = 0;
-	ssize_t mr = pread(fd, &fmagic, sizeof(fmagic), 0);
+	struct stat st;
+	if (fstat(fd, &st) != 0) {
+		int saved_errno = errno;
+		close(fd);
+		fprintf(stderr, "FAIL: fstat(%s) failed errno=%d\n", info->dli_fname, saved_errno);
+		(*failures)++;
+		return;
+	}
 	close(fd);
-	if (mr == (ssize_t)sizeof(fmagic) && fmagic == MH_MAGIC_64 &&
-	    mh->sizeofcmds > (size_t)st.st_size - sizeof(*mh)) {
+	if (st.st_size < (off_t)sizeof(*mh)) {
+		fprintf(stderr, "FAIL: short file(%s) size=%lld\n", info->dli_fname, (long long)st.st_size);
+		(*failures)++;
+		return;
+	}
+	if (mh->sizeofcmds > (size_t)st.st_size - sizeof(*mh)) {
 		fprintf(stderr, "FAIL: sizeofcmds=%u exceeds file bound %zu\n",
 			mh->sizeofcmds, (size_t)st.st_size - sizeof(*mh));
 		(*failures)++;
@@ -151,7 +159,7 @@ static void check_macho(const Dl_info *info, int *failures)
 			return;
 		}
 		const struct load_command *lc = (const struct load_command *)(cmds + off);
-		if (lc->cmdsize < sizeof(struct load_command) || (lc->cmdsize & 3u) != 0 ||
+		if (lc->cmdsize < sizeof(struct load_command) || (lc->cmdsize & 7u) != 0 ||
 		    lc->cmdsize > mh->sizeofcmds - off) {
 			fprintf(stderr, "FAIL: bad cmdsize=%u idx=%u off=%u sizeofcmds=%u\n",
 				lc->cmdsize, i, off, mh->sizeofcmds);
@@ -161,14 +169,19 @@ static void check_macho(const Dl_info *info, int *failures)
 		if (lc->cmd == LC_ID_DYLIB) {
 			int ok = 0;
 			const char *name = dylib_cmd_name(lc, &ok);
-			const struct dylib_command *dc = (const struct dylib_command *)lc;
 			id_n++;
-			if (!ok || !has_suffix(name, "/libnfshared.dylib") ||
-			    dc->dylib.compatibility_version != kExpectedVersion ||
-			    dc->dylib.current_version != kExpectedVersion) {
-				fprintf(stderr, "FAIL: LC_ID_DYLIB name=%s compat=0x%x cur=0x%x\n",
-					ok ? name : "<bad>", dc->dylib.compatibility_version, dc->dylib.current_version);
+			if (!ok) {
+				fprintf(stderr, "FAIL: malformed LC_ID_DYLIB\n");
 				(*failures)++;
+			} else {
+				const struct dylib_command *dc = (const struct dylib_command *)lc;
+				if (!has_suffix(name, "/libnfshared.dylib") ||
+				    dc->dylib.compatibility_version != kExpectedVersion ||
+				    dc->dylib.current_version != kExpectedVersion) {
+					fprintf(stderr, "FAIL: LC_ID_DYLIB name=%s compat=0x%x cur=0x%x\n",
+						name, dc->dylib.compatibility_version, dc->dylib.current_version);
+					(*failures)++;
+				}
 			}
 		} else if (lc->cmd == LC_DYSYMTAB) {
 			dysym_n++;
@@ -213,11 +226,13 @@ static void check_macho(const Dl_info *info, int *failures)
 	}
 }
 
-static void check_forwarding(int *failures)
+static void check_forwarding(void *handle, int *failures)
 {
 	const char *names[] = { "NFAssertionCALogger", "NFCTKPollConfig", "NFCoreNFCPollConfig" };
 	SEL csel = sel_registerName("nfStubProbeClassSelector");
 	SEL isel = sel_registerName("nfStubProbeInstanceSelector");
+	typedef void *(*stub_fn)(void);
+	stub_fn sim_fn = (stub_fn)lookup_sym(handle, "NFIsSimulator", failures);
 	int fds[2];
 	if (pipe(fds) != 0) {
 		fprintf(stderr, "FAIL: pipe() errno=%d\n", errno);
@@ -250,6 +265,7 @@ static void check_forwarding(int *failures)
 			exc_n++;
 		}
 	}
+	if (sim_fn && sim_fn() != NULL) nonzero_n++;
 
 	fflush(stderr);
 	int restored = dup2_eintr(saved, STDERR_FILENO);
@@ -277,8 +293,17 @@ static void check_forwarding(int *failures)
 		fprintf(stderr, "FAIL: forwarding exc=%d nonzero=%d\n", exc_n, nonzero_n);
 		(*failures)++;
 	}
-	if (used == 0 || !strstr(cap, "nfStubProbeClassSelector") || !strstr(cap, "nfStubProbeInstanceSelector")) {
-		fprintf(stderr, "FAIL: forwarding stderr missing selector output (bytes=%zu)\n", used);
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		char want_c[128], want_i[128];
+		snprintf(want_c, sizeof(want_c), "nfStubProbeClassSelector in %s", names[i]);
+		snprintf(want_i, sizeof(want_i), "nfStubProbeInstanceSelector in %s", names[i]);
+		if (!strstr(cap, want_c) || !strstr(cap, want_i)) {
+			fprintf(stderr, "FAIL: forwarding stderr missing output for %s (bytes=%zu)\n", names[i], used);
+			(*failures)++;
+		}
+	}
+	if (sim_fn && !strstr(cap, "libnfshared stub: NFIsSimulator\n")) {
+		fprintf(stderr, "FAIL: C stub stderr missing NFIsSimulator log (bytes=%zu)\n", used);
 		(*failures)++;
 	}
 }
@@ -373,7 +398,7 @@ int main(int argc, char **argv)
 		}
 		for (size_t i = 0; i < sizeof(kCFunctions) / sizeof(kCFunctions[0]); i++)
 			(void)lookup_sym(handle, kCFunctions[i], &failures);
-		check_forwarding(&failures);
+		check_forwarding(handle, &failures);
 		check_errno_preservation(handle, &failures);
 	}
 	if (dlclose(handle) != 0) { fprintf(stderr, "FAIL: dlclose failed\n"); failures++; }
