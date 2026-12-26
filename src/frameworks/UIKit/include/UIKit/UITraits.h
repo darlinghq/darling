@@ -158,8 +158,8 @@ typedef void (^UITraitMutations)(id<UIMutableTraits> mutableTraits);
 + (UITraitCollection *)traitCollectionWithObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait;
 - (UITraitCollection *)traitCollectionByReplacingObject:(nullable id<NSObject>)object forTrait:(UIObjectTrait)trait;
 - (nullable __kindof id<NSObject>)objectForTrait:(UIObjectTrait)trait;
-- (NSSet<UITrait> *)changedTraitsFromTraitCollection:(nullable UITraitCollection *)traitCollection;
-@property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingColorAppearance;
+- (NSSet<UITrait> *)changedTraitsFromTraitCollection:(nullable UITraitCollection *)traitCollection NS_REFINED_FOR_SWIFT;
+@property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingColorAppearance NS_REFINED_FOR_SWIFT;
 @property (class, nonatomic, readonly) NSArray<UITrait> *systemTraitsAffectingImageLookup;
 @end
 

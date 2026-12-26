@@ -48,6 +48,15 @@ Classes:
   SwiftName: __UIBackgroundConfiguration
 - Name: UICellConfigurationState
   SwiftName: __UICellConfigurationState
+- Name: UISceneActivationRequestOptions
+  SwiftName: UIScene.ActivationRequestOptions
+- Name: UISceneSessionActivationRequest
+  SwiftName: __UISceneSessionActivationRequest
+- Name: UIApplication
+  Methods:
+  - Selector: "activateSceneSessionForRequest:errorHandler:"
+    MethodKind: Instance
+    SwiftPrivate: true
 - Name: UIViewConfigurationState
   SwiftName: __UIViewConfigurationState
 - Name: UICollectionViewCell
@@ -233,7 +242,11 @@ Tags:
   SwiftName: UIMenuElement.State
 - Name: UIMenuOptions
   SwiftName: UIMenu.Options
+- Name: UIMenuElementSize
+  SwiftName: UIMenu.ElementSize
 Globals:
+- Name: UIWindowSceneSessionRoleApplication
+  SwiftName: UISceneSessionRole.windowApplication
 - Name: UICollectionElementKindSectionHeader
   SwiftName: UICollectionView.elementKindSectionHeader
 - Name: UICollectionElementKindSectionFooter
@@ -245,3 +258,5 @@ Typedefs:
   SwiftName: UIAction.Identifier
 - Name: UIMenuIdentifier
   SwiftName: UIMenu.Identifier
+- Name: UISceneSessionRole
+  SwiftName: UISceneSession.Role
