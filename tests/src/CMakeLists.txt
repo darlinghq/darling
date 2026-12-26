@@ -55,6 +55,9 @@ darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 # vm_remap() of darlingserver
 darling_guest_test(vm_remap_protection LIBRARIES CoreFoundation)
 
+# CoreFoundation
+darling_guest_test(cfnumber_small_types ARC LIBRARIES CoreFoundation)
+
 # The audio output unit has its device buffer frame size range
 darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUnit CoreAudio CoreFoundation)
 
@@ -188,7 +191,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	add_darling_executable(authenticationservices_swift_x86_64 ARCHS x86_64 SOURCES ${authenticationservices_swift_test_OBJECT})
 	set_target_properties(authenticationservices_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
 	set_property(TARGET authenticationservices_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
-		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 	add_dependencies(authenticationservices_swift_x86_64 AuthenticationServices_x86_64 swiftFoundation swiftCryptoKit)
 	target_link_libraries(authenticationservices_swift_x86_64 AuthenticationServices Foundation objc
 		"${swift_dir}/libswiftCore.dylib" swiftFoundation swiftCryptoKit)
@@ -207,7 +210,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	add_darling_executable(weak_imports_swift_x86_64 ARCHS x86_64 SOURCES ${weak_imports_swift_test_OBJECT})
 	set_target_properties(weak_imports_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
 	set_property(TARGET weak_imports_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
-		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 	set(frameworks Accessibility ScreenCaptureKit Speech)
 	add_dependencies(weak_imports_swift_x86_64 ${frameworks} swiftFoundation swiftExtensionFoundation)
 	target_link_libraries(weak_imports_swift_x86_64 ${frameworks} Foundation objc
