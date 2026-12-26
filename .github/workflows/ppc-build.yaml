@@ -59,6 +59,9 @@ jobs:
     - name: Set the log directory
       run: echo "LOGS=$RUNNER_TEMP/ppc-logs" >> "$GITHUB_ENV"
 
+    - name: Point missing fork submodules at upstream
+      uses: ./.github/actions/fork-submodule-urls
+
     # The same checkout as the DEB job: the SDK headers the toolchain's sysroot is made of are links into about 90
     # submodules, and the configure reads most of the others. icu and swift are served from the metered LFS server, so
     # their objects are cached (keyed on the two gitlinks) and the smudge is skipped.
