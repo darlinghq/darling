@@ -1739,6 +1739,13 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		return NULL;
 	}
 #ifndef __LP64__
+	// The font of SetDialogFont is the font of the dialog's graphics port, so it is also that of what the program draws in the dialog
+	// (Inside Macintosh volume I, Dialog Manager, SetDAFont)
+	GrafPtr saved;
+	GetPort(&saved);
+	SetPortWindowPort(d->window);
+	TextFont(d->font);
+	SetPort(saved);
 	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
 	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
 	_HIWindowSetClassic(d->window);
@@ -2200,6 +2207,14 @@ DialogRef NewDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param tit
 DialogRef NewColorDialog(void* dStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, SInt16 procID, WindowRef behind, Boolean goAwayFlag, SInt32 refCon, Handle items)
 {
 	return newDialog(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, items);
+}
+
+// The flags ask for the Appearance Manager's look and controls and for the control hierarchy, which every dialog has here, and for
+// ModalDialog() to move a movable modal dialog, which it always does (Dialog Manager Reference, Dialog Feature Flag Constants).
+DialogRef NewFeaturesDialog(void* inStorage, const Rect* inBoundsRect, ConstStr255Param inTitle, Boolean inIsVisible, SInt16 inProcID, WindowRef inBehind, Boolean inGoAwayFlag, SInt32 inRefCon, Handle inItemListHandle, UInt32 inFlags)
+{
+	(void) inFlags;
+	return newDialog(inBoundsRect, inTitle, inIsVisible, inProcID, inBehind, inGoAwayFlag, inRefCon, inItemListHandle);
 }
 
 // The extent of a list of items: the largest right and bottom of the rectangles

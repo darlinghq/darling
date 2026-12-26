@@ -179,15 +179,16 @@ endfunction()
 #     DEPENDS <files> COMMENT <text>)
 #
 # Adds the command that compiles the sources and emits the module. Whole-module: one object (OBJECT); parallel: one
-# object per source in <binary dir>/swift-objects/<name>/, listed in the out variable. <name> is <Module>.<arch>.
+# object per source in <binary dir>/swift-objects/<name>/, listed in the out variable in the order of the sources.
+# <name> is <Module>.<arch>. PER_SOURCE asks for the second however the build is configured.
 function(_darling_swift_compile name out_var)
-	cmake_parse_arguments(C "" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS" ${ARGN})
+	cmake_parse_arguments(C "PER_SOURCE" "OBJECT;MODULE;COMMENT" "SOURCES;COMMON;DEPENDS" ${ARGN})
 	list(LENGTH C_SOURCES source_count)
 	# The depfile's paths are absolute; NEW is for the rewriting of them that CMake 3.20 does.
 	if (POLICY CMP0116)
 		cmake_policy(SET CMP0116 NEW)
 	endif()
-	if (NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES)
+	if (C_PER_SOURCE OR (NOT DARLING_SWIFT_WMO AND DARLING_SWIFT_JOBS GREATER 1 AND NOT source_count LESS DARLING_SWIFT_PARALLEL_MIN_SOURCES))
 		set(object_dir "${CMAKE_CURRENT_BINARY_DIR}/swift-objects/${name}")
 		set(map "${CMAKE_CURRENT_BINARY_DIR}/swift-${name}-output-file-map.json")
 		set(objects)
@@ -263,15 +264,18 @@ function(_darling_swift_compile name out_var)
 endfunction()
 
 # add_darling_swift_object(<Module> SOURCES <swift sources> [FLAGS ...] [MODULES ...] [MODULE_SUBDIR <dir>]
-#     [SUBDIR_MODULES <dir>/<Module> ...])
+#     [SUBDIR_MODULES <dir>/<Module> ...] [PROGRAM] [OBJECT_PER_SOURCE])
+#
+# PROGRAM compiles the source of a program, which has statements at its top level.
 #
 # Compiles an implementation-detail Swift module that is not shipped as a dylib: no library evolution, no autolink
 # entries. Sets <Module>_OBJECT in the caller's scope to the object file, to pass to add_darling_swift_library(OBJECTS),
 # and emits <Module>.swiftmodule into ${DARLING_SWIFT_MODULE_DIR}, or into its MODULE_SUBDIR for a module that the
 # other builds must not see (their canImport() would find it). SUBDIR_MODULES names the modules it imports from such
-# directories, which are searched first.
+# directories, which are searched first. With OBJECT_PER_SOURCE, <Module>_OBJECT has one object for each source, in
+# their order, to link one module into several libraries.
 function(add_darling_swift_object module)
-	cmake_parse_arguments(SWIFTOBJ "" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
+	cmake_parse_arguments(SWIFTOBJ "PROGRAM;OBJECT_PER_SOURCE" "MODULE_SUBDIR" "SOURCES;FLAGS;MODULES;SUBDIR_MODULES" ${ARGN})
 	if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
@@ -282,7 +286,16 @@ function(add_darling_swift_object module)
 		get_filename_component(src "${src}" ABSOLUTE)
 		list(APPEND sources "${src}")
 	endforeach()
+	set(per_source)
+	if (SWIFTOBJ_OBJECT_PER_SOURCE)
+		set(per_source PER_SOURCE)
+	endif()
 	_darling_swift_archs(swift_archs)
+	# A program has its statements at the top level of its file.
+	set(library_flag -parse-as-library)
+	if (SWIFTOBJ_PROGRAM)
+		set(library_flag)
+	endif()
 	foreach(arch IN LISTS swift_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
 		set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
@@ -303,7 +316,7 @@ function(add_darling_swift_object module)
 			list(APPEND subdir_flags -I "${DARLING_SWIFT_MODULE_DIR}/${subdir}/${arch}")
 			list(APPEND module_deps "${DARLING_SWIFT_MODULE_DIR}/${subdir}/${arch}/${dep}.swiftmodule")
 		endforeach()
-		_darling_swift_compile("${module}.${arch}" objects_${arch}
+		_darling_swift_compile("${module}.${arch}" objects_${arch} ${per_source}
 			OBJECT "${CMAKE_CURRENT_BINARY_DIR}/${module}.${arch}.swift.o"
 			MODULE "${output_dir}/${module}.swiftmodule" SOURCES ${sources} DEPENDS ${module_deps}
 			COMMON
@@ -311,7 +324,7 @@ function(add_darling_swift_object module)
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
 				${subdir_flags} -I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
-				-swift-version 5 -module-name "${module}" -parse-as-library -O
+				-swift-version 5 -module-name "${module}" ${library_flag} -O
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
 				${cpu_flags}
 				${SWIFTOBJ_FLAGS}
@@ -332,8 +345,9 @@ function(add_darling_swift_library module)
 	if (NOT BUILD_TARGET_64BIT)
 		return()
 	endif()
-	if (NOT SWIFTLIB_SOURCES)
-		message(FATAL_ERROR "add_darling_swift_library(${module}): no SOURCES")
+	# Without SOURCES the library is linked from OBJECTS alone, those of add_darling_swift_object().
+	if (NOT SWIFTLIB_SOURCES AND NOT SWIFTLIB_OBJECTS)
+		message(FATAL_ERROR "add_darling_swift_library(${module}): no SOURCES and no OBJECTS")
 	endif()
 	if (NOT DARLING_SWIFT_STDLIB_MODULES OR NOT DARLING_SWIFT_RUNTIME_DIR)
 		message(FATAL_ERROR "DARLING_SWIFT_STDLIB_MODULES and DARLING_SWIFT_RUNTIME_DIR must be set")
@@ -373,7 +387,11 @@ function(add_darling_swift_library module)
 		set(force_load_flags)
 	endif()
 	_darling_swift_archs(swift_archs)
-	foreach(arch IN LISTS swift_archs)
+	set(compile_archs)
+	if (SWIFTLIB_SOURCES)
+		set(compile_archs ${swift_archs})
+	endif()
+	foreach(arch IN LISTS compile_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
 		set(module_dir "${DARLING_SWIFT_MODULE_DIR}/${arch}")
 		file(MAKE_DIRECTORY "${module_dir}")
@@ -398,8 +416,13 @@ function(add_darling_swift_library module)
 			COMMENT "Compiling the Swift overlay ${module} for ${arch}")
 		set_source_files_properties(${objects_${arch}} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 	endforeach()
-	_darling_swift_fat_objects("swift${module}" objects objects ${swift_archs})
-	set_source_files_properties(${objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+	set(objects)
+	if (SWIFTLIB_SOURCES)
+		_darling_swift_fat_objects("swift${module}" objects objects ${swift_archs})
+		set_source_files_properties(${objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+	else()
+		set_source_files_properties(${SWIFTLIB_OBJECTS} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+	endif()
 
 	if (SWIFTLIB_PRIVATE_FRAMEWORK)
 		set(SWIFTLIB_FRAMEWORK TRUE)

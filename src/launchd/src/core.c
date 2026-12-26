@@ -11091,6 +11091,11 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	// Declared by the bundle, like a MachServices entry of a job plist; a
 	// new instance of the job gets its own port for it.
 	ms->upfront = true;
+	/* When the service dies before it takes its messages (it can't be loaded,
+	 * for instance), they are dropped, so that the senders learn of it with
+	 * XPC_ERROR_CONNECTION_INTERRUPTED instead of waiting for a reply.
+	 */
+	ms->drain_all_on_crash = true;
 
 	/* Additional subservices are independently checked in by the same job.
 	 * Their names and ports stay in the application domain, including when a
@@ -11110,6 +11115,7 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 			struct machservice *subservice = machservice_new(sj, name, &subport, false);
 			if (subservice) {
 				subservice->upfront = true;
+				subservice->drain_all_on_crash = true;
 			}
 			return true;
 		});
