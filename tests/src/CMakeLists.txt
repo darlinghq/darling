@@ -832,6 +832,23 @@ if (TARGET PassKitMacHelperTemp AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# MarkupUI minimal stub (LP64-only)
+if (TARGET MarkupUI AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target markupui_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/markupui.m)
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/MarkupUI/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/PDFKit/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/Quartz/ImageKit/include"
+		)
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit PDFKit ImageKit MarkupUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # CoreSDB minimal stub (dlopen-based test; add_dependencies ensures build ordering)
 if (TARGET CoreSDB)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
