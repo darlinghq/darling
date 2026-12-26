@@ -280,6 +280,7 @@
   "pfw-GenerativeAssistantSettings": {"dirs": ["src/private-frameworks/GenerativeAssistantSettings"], "deps": []},
   "pfw-GeoKit": {"dirs": ["src/private-frameworks/GeoKit"], "deps": []},
   "pfw-GraphVisualizer": {"dirs": ["src/private-frameworks/GraphVisualizer"], "deps": []},
+  "pfw-HeroDataClient": {"dirs": ["src/private-frameworks/HeroDataClient"], "deps": ["pfw-ProtocolBuffer"]},
   "pfw-HomeKitFeatures": {"dirs": ["src/private-frameworks/HomeKitFeatures"], "deps": []},
   "pfw-IASUtilities": {"dirs": ["src/private-frameworks/IASUtilities"], "deps": []},
   "pfw-IOPlatformPluginFamily": {"dirs": ["src/private-frameworks/IOPlatformPluginFamily"], "deps": []},
