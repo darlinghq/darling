@@ -219,15 +219,20 @@ int darling_pw_set_default_audio_node(const char* name, int input);
 
 /* Watches the server for audio sinks and sources that appear or disappear and for
  * changes of the default nodes. No callback is made: a thread of the caller waits,
- * so that nothing of the caller runs on a PipeWire thread. */
+ * so that nothing of the caller runs on a PipeWire thread. It waits by reading a
+ * descriptor, not in a function of this library: a thread of an i386 or ppc program
+ * that is inside a host library cannot be suspended until it returns, and
+ * thread_suspend() would wait for as long as nothing changes. */
 struct darling_pw_audio_monitor;
 
 /* Returns 0, or a negative errno when no server can be reached. */
 int darling_pw_audio_monitor_start(struct darling_pw_audio_monitor** out);
-/* Blocks until something has changed since the last call (the nodes present at the
- * start count as a change) and returns 1. Returns a negative errno once the
- * connection to the server is lost. */
-int darling_pw_audio_monitor_wait(struct darling_pw_audio_monitor* monitor);
+/* A descriptor that has something to read when something has changed or the connection
+ * is lost (the nodes present at the start count as a change). It belongs to the monitor. */
+int darling_pw_audio_monitor_fd(struct darling_pw_audio_monitor* monitor);
+/* Returns 1 if something has changed since the last call, 0 if nothing has, and a
+ * negative errno once the connection to the server is lost. Does not block for a change. */
+int darling_pw_audio_monitor_check(struct darling_pw_audio_monitor* monitor);
 void darling_pw_audio_monitor_stop(struct darling_pw_audio_monitor* monitor);
 
 /* remote_fd >= 0 is a Camera portal fd; on success the stream owns it. */

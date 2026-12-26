@@ -34,6 +34,10 @@ static const CGSize switchIntrinsicSize = { 61, 28 };
 	UISwitchStyle _preferredStyle;
 }
 
+static BOOL allowsUnsupportedMacIdiomBehavior;
++ (void)_setAllowsUnsupportedMacIdiomBehavior:(BOOL)allows { allowsUnsupportedMacIdiomBehavior = allows; }
++ (BOOL)_allowsUnsupportedMacIdiomBehavior { return allowsUnsupportedMacIdiomBehavior; }
+
 /* The frame's size is ignored: a switch has one size. */
 - (instancetype)initWithFrame:(CGRect)frame
 {

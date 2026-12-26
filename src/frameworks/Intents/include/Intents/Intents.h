@@ -123,7 +123,17 @@ typedef NS_ENUM(NSInteger, INRelevantShortcutRole) {
 	INRelevantShortcutRoleInformation,
 };
 
-@interface INSpeakableString : NSObject <NSCopying, NSSecureCoding>
+// Something that can be spoken: a custom object of an intent, for example.
+@protocol INSpeakable <NSObject>
+@property (readonly, copy) NSString *spokenPhrase;
+@property (readonly, copy, nullable) NSString *pronunciationHint;
+@property (readonly, copy, nullable) NSString *vocabularyIdentifier;
+@property (readonly, copy, nullable) NSArray<id<INSpeakable>> *alternativeSpeakableMatches;
+@optional
+@property (readonly, copy, nullable) NSString *identifier;
+@end
+
+@interface INSpeakableString : NSObject <INSpeakable, NSCopying, NSSecureCoding>
 @property (readonly, copy, nullable) NSString *vocabularyIdentifier;
 @property (readonly, copy) NSString *spokenPhrase;
 @property (readonly, copy, nullable) NSString *pronunciationHint;
@@ -147,6 +157,20 @@ typedef NS_ENUM(NSInteger, INRelevantShortcutRole) {
 + (instancetype)imageWithImageData:(NSData *)imageData;
 + (nullable instancetype)imageWithURL:(NSURL *)URL;
 + (nullable instancetype)imageWithURL:(NSURL *)URL width:(double)width height:(double)height;
+@end
+
+@interface INObject : NSObject <INSpeakable, NSCopying, NSSecureCoding>
+@property (readonly, copy, nullable) NSString *identifier;
+@property (readonly, copy) NSString *displayString;
+@property (readonly, copy, nullable) NSString *pronunciationHint;
+@property (copy, nullable) NSString *subtitleString;
+@property (strong, nullable) INImage *displayImage;
+@property (copy, nullable) NSArray<INSpeakableString *> *alternativeSpeakableMatches;
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier displayString:(NSString *)displayString;
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier displayString:(NSString *)displayString pronunciationHint:(nullable NSString *)pronunciationHint NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier displayString:(NSString *)displayString subtitleString:(nullable NSString *)subtitleString displayImage:(nullable INImage *)displayImage NS_SWIFT_NAME(init(identifier:display:subtitle:image:));
+- (instancetype)initWithIdentifier:(nullable NSString *)identifier displayString:(NSString *)displayString pronunciationHint:(nullable NSString *)pronunciationHint subtitleString:(nullable NSString *)subtitleString displayImage:(nullable INImage *)displayImage NS_SWIFT_NAME(init(identifier:display:pronunciationHint:subtitle:image:));
+- (instancetype)init NS_UNAVAILABLE;
 @end
 
 @interface INFile : NSObject <NSSecureCoding>
@@ -488,6 +512,12 @@ typedef NS_ENUM(NSInteger, INSetMessageAttributeIntentResponseCode) {
 + (instancetype)successWithResolvedString:(NSString *)resolvedString;
 + (instancetype)disambiguationWithStringsToDisambiguate:(NSArray<NSString *> *)strings;
 + (instancetype)confirmationRequiredWithStringToConfirm:(nullable NSString *)string;
+@end
+
+@interface INObjectResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedObject:(INObject *)resolvedObject NS_SWIFT_NAME(success(with:));
++ (instancetype)disambiguationWithObjectsToDisambiguate:(NSArray<INObject *> *)objects NS_SWIFT_NAME(disambiguation(with:));
++ (instancetype)confirmationRequiredWithObjectToConfirm:(nullable INObject *)object NS_SWIFT_NAME(confirmationRequired(with:));
 @end
 
 @interface INDateComponentsRangeResolutionResult : INIntentResolutionResult
