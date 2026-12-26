@@ -6,19 +6,6 @@ set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 
 # darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
 # builds tests/src/<name>.m for each enabled slice named and registers one test per slice. A DISPLAY test draws with
-# darlingserver: EVFILT_PROC exit status, real-time thread policy, special ports, work intervals
-foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_port_guarded work_interval_flags)
-	foreach (arch IN ITEMS x86_64 i386)
-		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
-			continue()
-		endif()
-		set(target ${name}_${arch})
-		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
-		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
-	endforeach()
-endforeach()
-
 # OpenGL and is skipped without an X11 or Wayland display.
 function(darling_guest_test name)
 	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
@@ -74,6 +61,19 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/xpc_bundled_services.c)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
+# darlingserver: EVFILT_PROC exit status, real-time thread policy, special ports, work intervals
+foreach (name IN ITEMS kqueue_exit_status thread_policy_realtime thread_special_port_guarded work_interval_flags)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
 endforeach()
 
 # OpenGL
