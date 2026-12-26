@@ -94,6 +94,9 @@ static void onMain(dispatch_block_t block)
 	return nil;
 }
 
+/* Private; NO in a normally launched process on macOS 26.7.3. */
+- (BOOL)launchedToTest { return NO; }
+
 #pragma mark - URLs
 
 /* The settings URLs name panes of the iOS Settings application, which does not
