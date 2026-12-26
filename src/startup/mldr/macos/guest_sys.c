@@ -56,6 +56,11 @@ int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
 	return 0;
 }
 
+static bool is_dev_fd_path(const char *p)
+{
+	return strcmp(p, "/dev/fd") == 0 || strncmp(p, "/dev/fd/", 8) == 0;
+}
+
 bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
 {
 	char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
@@ -65,10 +70,17 @@ bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
 	} else {
 		snprintf(full, sizeof full, "%s", path);
 	}
+	if (full[0] != '/' && realpath(".", res) && is_dev_fd_path(res)) return true;
+	/* Walk full and each parent prefix so /dev/fd, /dev/fd/N/, and /dev/./fd/N/sub all match. */
+	size_t plen = strlen(full);
+	while (plen > 0) {
+		snprintf(dir, sizeof dir, "%.*s", (int)plen, full);
+		if (realpath(dir, res) && is_dev_fd_path(res)) return true;
+		while (plen > 0 && full[plen - 1] == '/') plen--;
+		while (plen > 0 && full[plen - 1] != '/') plen--;
+	}
 	const char *slash = strrchr(full, '/');
 	const int dlen = slash ? (int)(slash - full) + 1 : 0;
-	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
-	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
 	if (depth >= 8) return true;
 	const ssize_t n = readlink(full, link, sizeof link - 1);
 	if (n <= 0) return false;
@@ -80,7 +92,9 @@ bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
 
 int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap)
 {
+	if (!g) return EFAULT;
 	for (size_t i = 0; i < cap; i++) {
+		if (i > UINT64_MAX - g || !guest_sys_in_window(gs, g + i, 1)) return EFAULT;
 		if (!guest_sys_ok(gs, g + i, 1, GMEM_PROT_READ)) return EFAULT;
 		const void *p = guest_sys_ptr(gs, g + i, 1);
 		if (gs->use_gmem) (void)gmem_host_sync((uint64_t)p, 1, 1);

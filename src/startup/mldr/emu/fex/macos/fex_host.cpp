@@ -421,6 +421,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysUnlink: case kSysChdir: case kSysAccess: case kSysRmdir: {
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     const int r = nr == kSysUnlink ? unlink(path) : nr == kSysChdir ? chdir(path) :
                   nr == kSysRmdir ? rmdir(path) : access(path, static_cast<int>(a1));
     if (r != 0) err = errno;
@@ -429,6 +430,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysMkdir: {
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if (mkdir(path, static_cast<mode_t>(a1)) != 0) err = errno;
     break;
   }
@@ -436,12 +438,14 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     char from[1024], to[1024];
     if ((err = guest_sys_path(&g_sys, a0, from, sizeof from)) ||
         (err = guest_sys_path(&g_sys, a1, to, sizeof to))) break;
+    if (guest_sys_opens_dev_fd(from, AT_FDCWD, 0) || guest_sys_opens_dev_fd(to, AT_FDCWD, 0)) { err = EACCES; break; }
     if (rename(from, to) != 0) err = errno;
     break;
   }
   case kSysReadlink: {
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if (!a2) {
       n = readlink(path, nullptr, 0);
     } else if (!a1 || !in_window(a1, a2) || !guest_ok(a1, a2, GMEM_PROT_WRITE)) {
@@ -525,6 +529,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     }
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     if ((nr == kSysStat ? stat(path, &st) : lstat(path, &st)) != 0) err = errno; else err = put_stat(a1, st);
     break;
   }
@@ -756,8 +761,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EBADF;
         break;
       }
-    } else if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) {
-      break;
+    } else {
+      if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+      if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
     }
     struct timeval tv[2];
     const struct timeval* tvp = nullptr;
