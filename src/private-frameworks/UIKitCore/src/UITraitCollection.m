@@ -445,11 +445,29 @@ TRAIT_OBSERVABLE
 @implementation UIWindowScene (UITraitEnvironment)
 - (UITraitCollection *)traitCollection { return traitsWithOverrides(_UIKitSystemTraits(), self); }
 - (void)traitCollectionDidChange:(UITraitCollection *)previous {}
+
+- (void)_traitsMayHaveChanged
+{
+	UITraitCollection *current = [self traitCollection];
+	UITraitCollection *previous = objc_getAssociatedObject(self, &cacheKey);
+	objc_setAssociatedObject(self, &cacheKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	/* Without a previous collection nobody registered yet. */
+	if (previous != nil && ![previous isEqual:current])
+		[current performAsCurrentTraitCollection:^{ notifyRegistrations(self, previous, current); }];
+	for (UIWindow *window in [self windows])
+		[window _traitsMayHaveChanged];
+}
+
+TRAIT_OBSERVABLE
+
 @end
 
 /* The system switched between light and dark: every window's views hear of it. */
 void _UIKitSystemTraitsDidChange(void)
 {
+	for (UIScene *scene in [[UIApplication sharedApplication] connectedScenes])
+		if ([scene isKindOfClass:[UIWindowScene class]])
+			[(UIWindowScene *)scene _traitsMayHaveChanged];
 	for (UIWindow *window in [[UIApplication sharedApplication] windows])
 		[window _traitsMayHaveChanged];
 }

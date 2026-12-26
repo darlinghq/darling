@@ -47,3 +47,11 @@ extension UIPointerStyle {
         self.init(darlingEffect: nil, shape: nil)
     }
 }
+
+extension UIPointerRegion {
+    public convenience init(rect: CGRect, identifier: AnyHashable? = nil) {
+        self.init(__rect: rect, identifier: identifier.map { $0 as AnyObject } as? any NSObjectProtocol)
+    }
+
+    public var identifier: AnyHashable? { return __identifier as? AnyHashable }
+}

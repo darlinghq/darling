@@ -104,6 +104,10 @@ static NSDictionary *encoderProperties(NSDictionary *options)
 
 @implementation CIContext
 
++ (CIContext *) context {
+    return [self contextWithOptions: nil];
+}
+
 + (CIContext *) contextWithOptions: (NSDictionary *) options {
     return [[[self alloc] initWithOptions: options] autorelease];
 }
@@ -123,12 +127,14 @@ static NSDictionary *encoderProperties(NSDictionary *options)
         return NULL;
     }
     // A CGImage has its origin at the top left, a CIImage at the bottom left.
-    CGRect top = CGRectMake(area.origin.x, extent.size.height - CGRectGetMaxY(area), area.size.width, area.size.height);
+    CGRect top = CGRectMake(area.origin.x - extent.origin.x, CGRectGetMaxY(extent) - CGRectGetMaxY(area),
+                            area.size.width, area.size.height);
     return CGImageCreateWithImageInRect(source, top);
 }
 
 // The extent's origin goes to the buffer's origin; a 32BGRA buffer is the only format supported.
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
+#if !defined(__ppc__)
     CGImageRef source = [image CGImage];
     if (source == NULL || buffer == NULL || CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
         return;
@@ -145,6 +151,7 @@ static NSDictionary *encoderProperties(NSDictionary *options)
     }
     CVPixelBufferUnlockBaseAddress(buffer, 0);
     CGColorSpaceRelease(space);
+#endif
 }
 
 - (NSData *) PNGRepresentationOfImage: (CIImage *) image format: (CIFormat) format colorSpace: (CGColorSpaceRef) colorSpace options: (NSDictionary *) options {

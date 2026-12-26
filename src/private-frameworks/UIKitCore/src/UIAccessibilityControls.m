@@ -88,13 +88,13 @@ static NSString *percent(double fraction)
 {
 	return UIAccessibilityTraitAdjustable | [super _uiAXDefaultTraits];
 }
-/* A tenth of the range per step, as a user's change. */
+/* One step, as a user's change. */
 - (void)_uiAXStep:(float)direction
 {
 	if (![self isEnabled])
 		return;
 	float old = [self value];
-	[self setValue:old + direction * ([self maximumValue] - [self minimumValue]) / 10];
+	[self _stepValue:direction];
 	if ([self value] != old)
 		[self sendActionsForControlEvents:UIControlEventValueChanged];
 }

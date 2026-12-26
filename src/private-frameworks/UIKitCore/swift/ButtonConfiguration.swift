@@ -77,6 +77,7 @@ extension UIButton {
         init(kind: Kind) {
             self.kind = kind
             background = UIBackgroundConfiguration.clear()
+            background.backgroundColor = nil // the style's
             background.cornerRadius = 6
         }
 
@@ -99,6 +100,13 @@ extension UIButton {
                 && a.titlePadding == b.titlePadding
                 && a.titleAlignment == b.titleAlignment
                 && a.showsActivityIndicator == b.showsActivityIndicator
+                && a.attributedTitle == b.attributedTitle
+                && a.attributedSubtitle == b.attributedSubtitle
+                && a.titleLineBreakMode == b.titleLineBreakMode
+                && a.subtitleLineBreakMode == b.subtitleLineBreakMode
+                && a.preferredSymbolConfigurationForImage == b.preferredSymbolConfigurationForImage
+                && a.indicator == b.indicator
+                && a.automaticallyUpdateForSelection == b.automaticallyUpdateForSelection
         }
 
         public func hash(into hasher: inout Hasher) {
@@ -210,7 +218,62 @@ extension UIButton {
 
 extension UIButton.Configuration: _ObjectiveCBridgeable {
     public func _bridgeToObjectiveC() -> __UIButtonConfiguration {
-        let object = __UIButtonConfiguration()
+        let object: __UIButtonConfiguration
+        switch kind {
+        case .plain: object = .plain()
+        case .tinted: object = .tinted()
+        case .gray: object = .gray()
+        case .filled: object = .filled()
+        case .glass: object = .glass()
+        case .prominentGlass: object = .prominentGlass()
+        case .clearGlass: object = .clearGlass()
+        case .prominentClearGlass: object = .prominentClearGlass()
+        }
+        object.background = background._objc
+        switch cornerStyle {
+        case .fixed: object.cornerStyle = .fixed
+        case .dynamic: object.cornerStyle = .dynamic
+        case .small: object.cornerStyle = .small
+        case .medium: object.cornerStyle = .medium
+        case .large: object.cornerStyle = .large
+        case .capsule: object.cornerStyle = .capsule
+        }
+        switch buttonSize { // before the insets, which it sets
+        case .mini: object.buttonSize = .mini
+        case .small: object.buttonSize = .small
+        case .medium: object.buttonSize = .medium
+        case .large: object.buttonSize = .large
+        }
+        switch titleAlignment {
+        case .automatic: object.titleAlignment = .automatic
+        case .leading: object.titleAlignment = .leading
+        case .center: object.titleAlignment = .center
+        case .trailing: object.titleAlignment = .trailing
+        }
+        switch indicator {
+        case .automatic: object.indicator = .automatic
+        case .none: object.indicator = .none
+        case .popup: object.indicator = .popup
+        }
+        object.contentInsets = contentInsets
+        object.title = title
+        object.attributedTitle = attributedTitle.map { NSAttributedString($0) }
+        object.titleLineBreakMode = titleLineBreakMode
+        object.subtitle = subtitle
+        object.attributedSubtitle = attributedSubtitle.map { NSAttributedString($0) }
+        object.subtitleLineBreakMode = subtitleLineBreakMode
+        object.image = image
+        object.imageColorTransformer = Self.block(imageColorTransformer)
+        object.activityIndicatorColorTransformer = Self.block(activityIndicatorColorTransformer)
+        object.indicatorColorTransformer = Self.block(indicatorColorTransformer)
+        object.preferredSymbolConfigurationForImage = preferredSymbolConfigurationForImage
+        object.imagePlacement = imagePlacement
+        object.imagePadding = imagePadding
+        object.titlePadding = titlePadding
+        object.baseForegroundColor = baseForegroundColor
+        object.baseBackgroundColor = baseBackgroundColor
+        object.showsActivityIndicator = showsActivityIndicator
+        object.automaticallyUpdateForSelection = automaticallyUpdateForSelection
         object.darlingValue = _UIBox(self)
         return object
     }
@@ -220,11 +283,82 @@ extension UIButton.Configuration: _ObjectiveCBridgeable {
     }
 
     public static func _conditionallyBridgeFromObjectiveC(_ input: __UIButtonConfiguration, result: inout UIButton.Configuration?) -> Bool {
-        result = (input.darlingValue as? _UIBox<UIButton.Configuration>)?.value
-        return result != nil
+        result = _unconditionallyBridgeFromObjectiveC(input)
+        return true
     }
 
     public static func _unconditionallyBridgeFromObjectiveC(_ config: __UIButtonConfiguration?) -> UIButton.Configuration {
-        return (config?.darlingValue as? _UIBox<UIButton.Configuration>)?.value ?? .plain()
+        guard let config = config else {
+            return .plain()
+        }
+        let current = UIButton.Configuration(config)
+        // The original value has more, but Objective-C code may have changed the object since.
+        if let value = (config.darlingValue as? _UIBox<UIButton.Configuration>)?.value,
+           UIButton.Configuration(value._bridgeToObjectiveC()) == current {
+            return value
+        }
+        return current
+    }
+
+    private static func block(_ transformer: UIConfigurationColorTransformer?) -> ((UIColor?) -> UIColor)? {
+        return transformer.map { transformer in { transformer($0!) } }
+    }
+
+    // From the object's own properties. Text attribute transformers are not translated.
+    private init(_ object: __UIButtonConfiguration) {
+        let kinds: [Kind] = [.plain, .gray, .tinted, .filled, .glass, .prominentGlass, .clearGlass]
+        self.init(kind: kinds.indices.contains(object.darlingStyle) ? kinds[object.darlingStyle] : .plain)
+        background = UIBackgroundConfiguration(object.background)
+        if background.backgroundColor == .clear {
+            background.backgroundColor = nil // the style's
+        }
+        switch object.cornerStyle {
+        case .fixed: cornerStyle = .fixed
+        case .small: cornerStyle = .small
+        case .medium: cornerStyle = .medium
+        case .large: cornerStyle = .large
+        case .capsule: cornerStyle = .capsule
+        default: cornerStyle = .dynamic
+        }
+        switch object.buttonSize {
+        case .mini: buttonSize = .mini
+        case .small: buttonSize = .small
+        case .large: buttonSize = .large
+        default: buttonSize = .medium
+        }
+        switch object.titleAlignment {
+        case .leading: titleAlignment = .leading
+        case .center: titleAlignment = .center
+        case .trailing: titleAlignment = .trailing
+        default: titleAlignment = .automatic
+        }
+        switch object.indicator {
+        case .none: indicator = .none
+        case .popup: indicator = .popup
+        default: indicator = .automatic
+        }
+        contentInsets = object.contentInsets
+        title = object.title
+        if let text = object.attributedTitle {
+            attributedTitle = AttributedString(text)
+        }
+        titleLineBreakMode = object.titleLineBreakMode
+        subtitle = object.subtitle
+        if let text = object.attributedSubtitle {
+            attributedSubtitle = AttributedString(text)
+        }
+        subtitleLineBreakMode = object.subtitleLineBreakMode
+        image = object.image
+        imageColorTransformer = object.imageColorTransformer.map { UIConfigurationColorTransformer($0) }
+        activityIndicatorColorTransformer = object.activityIndicatorColorTransformer.map { UIConfigurationColorTransformer($0) }
+        indicatorColorTransformer = object.indicatorColorTransformer.map { UIConfigurationColorTransformer($0) }
+        preferredSymbolConfigurationForImage = object.preferredSymbolConfigurationForImage
+        imagePlacement = object.imagePlacement
+        imagePadding = object.imagePadding
+        titlePadding = object.titlePadding
+        baseForegroundColor = object.baseForegroundColor
+        baseBackgroundColor = object.baseBackgroundColor
+        showsActivityIndicator = object.showsActivityIndicator
+        automaticallyUpdateForSelection = object.automaticallyUpdateForSelection
     }
 }
