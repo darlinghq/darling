@@ -1,9 +1,15 @@
+// CFLAGS: -Isrc/private-frameworks/AppleMediaServices/include -framework Foundation -F/System/Library/PrivateFrameworks -framework AppleMediaServices -lobjc
 // Copyright (C) 2026 Darling Developers
 //
 // Guest test: AppleMediaServices.framework exports AMSBag and
 // forwards unimplemented selectors safely via DarlingStubForwardInvocation.
 #import <AppleMediaServices/AppleMediaServices.h>
 #include <stdio.h>
+
+@interface AMSBagValue (DarlingStubTest)
++ (id)darlingStubClassProbeWithArg:(id)arg second:(id)second;
+- (id)darlingStubInstanceProbe;
+@end
 
 @interface AMSBag (DarlingStubTest)
 + (id)darlingStubClassProbe;
@@ -48,6 +54,12 @@ int main(void)
 					failures++;
 				} else {
 					printf("PASS AMSBag alloc/init and 0/2-arg stub forwarding\n");
+				}
+				if ([AMSBagValue darlingStubClassProbeWithArg:@"a" second:@"b"] != nil || [[AMSBagValue new] darlingStubInstanceProbe] != nil) {
+					printf("FAIL AMSBagValue stub forwarding returned non-nil\n");
+					failures++;
+				} else {
+					printf("PASS AMSBagValue stub forwarding\n");
 				}
 				[inst release];
 			}
