@@ -1186,7 +1186,12 @@ static const char *const kExpectedSyms[] = {
 	"__MRUpdateClientMessageProtobufReadFrom", "__MRUpdateContentItemArtworkMessageProtobufReadFrom", "__MRUpdateContentItemMessageProtobufReadFrom",
 	"__MRUpdateEndpointsMessageProtobufReadFrom", "__MRUpdateOutputDevicesMessageProtobufReadFrom", "__MRUpdatePlayerMessageProtobufReadFrom",
 	"__MRUserIdentityDataUserInfoKey", "__MRUserIdentityDidChangeNotification", "__MRUserIdentityProtobufReadFrom", "__MRValueProtobufReadFrom",
-	"__kMRMediaRemotePlaybackErrorDataUserInfoKey", "__kMRPlaybackQueueRequestIDUserInfoKey", "_kMRAVEndpointExternalDeviceInvalidatedNotification",
+	"__MRVideoThumbnailProtobufReadFrom", "__MRVideoThumbnailRequestProtobufReadFrom", "__MRVirtualTouchDeviceDescriptorProtobufReadFrom",
+	"__MRVirtualTouchEventProtobufReadFrom", "__MRVoiceInputDeviceDescriptorProtobufReadFrom", "__MRVoiceInputDeviceReadFrom",
+	"__MRVolumeControlAvailabilityProtobufReadFrom", "__MRVolumeControlCapabilitiesDidChangeMessageProtobufReadFrom",
+	"__MRVolumeDidChangeMessageProtobufReadFrom", "__MRVolumeMutedDidChangeMessageProtobufReadFrom", "__MRWakeDeviceMessageProtobufReadFrom",
+	"__kMRMediaRemotePlaybackErrorDataUserInfoKey", "__kMRPlaybackQueueRequestIDUserInfoKey",
+	"__onQueue_MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer", "_kMRAVEndpointExternalDeviceInvalidatedNotification",
 	"_kMRAVEndpointIdentifierUserInfoKey", "_kMRAVEndpointOutputDeviceIdentifierUserInfoKey", "_kMRAVEndpointOutputDevicesDidChangeNotification",
 	"_kMRAVEndpointPredictedOutputDeviceDidChangeNotification", "_kMRAVEndpointTopologyModificationFailureReasonUserInfoKey",
 	"_kMRAVEndpointVolumeControlCapabilitiesDidChangeNotification", "_kMRAVEndpointVolumeControlCapabilitiesUserInfoKey",
@@ -1205,6 +1210,8 @@ static const char *const kExpectedSyms[] = {
 	"_kMRDeviceInfoDidChangeNotification", "_kMRDisconnectionRetryCount", "_kMRDisconnectionWillAttemptReconnection", "_kMREventAppBundleIntKey",
 	"_kMREventAppBundleKey", "_kMREventChangeActiveSystemEndpoint", "_kMREventConnection", "_kMREventDestinationCountKey", "_kMREventDestinationKey",
 	"_kMREventDisconnection", "_kMREventDurationKey", "_kMREventErrorCodeKey", "_kMREventErrorDescriptionKey", "_kMREventErrorDomainKey",
+	"_kMREventGroupSessionAutoApproveReasonAppleTV", "_kMREventGroupSessionAutoApproveReasonBiome", "_kMREventGroupSessionAutoApproveReasonDisabled",
+	"_kMREventGroupSessionAutoApproveReasonHomeUser", "_kMREventGroupSessionAutoApproveReasonNone", "_kMREventGroupSessionAutoApproveReasonSharedSecret",
 	"_kMREventGroupSessionCreate", "_kMREventGroupSessionEnd", "_kMREventGroupSessionIsHostKey", "_kMREventGroupSessionJoin",
 	"_kMREventGroupSessionJoinAttempt", "_kMREventGroupSessionJoinAttemptWHAConnectionDurationKey", "_kMREventGroupSessionJoinAttemptWHAReconDurationKey",
 	"_kMREventGroupSessionJoinPresenceAssertionDurationKey", "_kMREventGroupSessionJoinProviderJoinDurationKey",
@@ -1214,13 +1221,15 @@ static const char *const kExpectedSyms[] = {
 	"_kMREventGroupSessionJoinSessionYieldDurationKey", "_kMREventGroupSessionJoinStateConnectedDurationKey",
 	"_kMREventGroupSessionJoinStateJoinedDurationKey", "_kMREventGroupSessionLeaderLost", "_kMREventGroupSessionNearbyNotificationDisplayed",
 	"_kMREventGroupSessionPreLMIRequestReceived", "_kMREventGroupSessionPreLMIResponseSent", "_kMREventInformationalErrorCodeKey",
-	"_kMREventJoinSessionModeKey", "_kMREventNearbyNotificationTypeKey", "_kMREventOriginatorKey", "_kMREventQueueMigrate", "_kMREventSendMRCommand",
-	"_kMREventSessionCreatedNearbyGroupDurationKey", "_kMREventSessionCreatedNearbyInvitationDurationKey", "_kMREventSessionCreatedRouteKey",
-	"_kMREventTopologyModification", "_kMREventVolumeModuleANCValueChanged", "_kMREventVolumeModuleExpand", "_kMREventVolumeModuleNewValueKey",
-	"_kMREventVolumeModuleOutputContextDescriptionKey", "_kMREventVolumeModulePreviousValueKey", "_kMREventVolumeModuleSpatialValueChanged",
-	"_kMRExternalDeviceAllowPairingTXTRecordKey", "_kMRExternalDeviceBluetoothAddressTXTRecordKey", "_kMRExternalDeviceBonjourTypeGeneric",
-	"_kMRExternalDeviceBonjourTypeTelevision", "_kMRExternalDeviceConnectionStateDidChangeNotification", "_kMRExternalDeviceConnectionStateUserInfoKey",
-	"_kMRExternalDeviceEndpointDidChangeNotification", "_kMRExternalDeviceEndpointUserInfoKeyEndpoint",
+	"_kMREventJoinSessionModeBoop", "_kMREventJoinSessionModeKey", "_kMREventJoinSessionModeProximity", "_kMREventJoinSessionModeQRCode",
+	"_kMREventJoinSessionModeWHAAutoJoin", "_kMREventNearbyNotificationTypeInAppBanner", "_kMREventNearbyNotificationTypeKey",
+	"_kMREventNearbyNotificationTypeLockScreen", "_kMREventNearbyNotificationTypeProximityCard", "_kMREventOriginatorKey", "_kMREventQueueMigrate",
+	"_kMREventSendMRCommand", "_kMREventSessionCreatedNearbyGroupDurationKey", "_kMREventSessionCreatedNearbyInvitationDurationKey",
+	"_kMREventSessionCreatedRouteKey", "_kMREventTopologyModification", "_kMREventVolumeModuleANCValueChanged", "_kMREventVolumeModuleExpand",
+	"_kMREventVolumeModuleNewValueKey", "_kMREventVolumeModuleOutputContextDescriptionKey", "_kMREventVolumeModulePreviousValueKey",
+	"_kMREventVolumeModuleSpatialValueChanged", "_kMRExternalDeviceAllowPairingTXTRecordKey", "_kMRExternalDeviceBluetoothAddressTXTRecordKey",
+	"_kMRExternalDeviceBonjourTypeGeneric", "_kMRExternalDeviceBonjourTypeTelevision", "_kMRExternalDeviceConnectionStateDidChangeNotification",
+	"_kMRExternalDeviceConnectionStateUserInfoKey", "_kMRExternalDeviceEndpointDidChangeNotification", "_kMRExternalDeviceEndpointUserInfoKeyEndpoint",
 	"_kMRExternalDeviceLocalAirPlayReceiverPairingIdentityKey", "_kMRExternalDeviceModelNameTXTRecordKey", "_kMRExternalDeviceNameTXTRecordKey",
 	"_kMRExternalDeviceRemoteNowPlayingArtworkChanged", "_kMRExternalDeviceSystemBuildVersionTXTRecordKey",
 	"_kMRExternalDeviceUniqueIdentifierTXTRecordKey", "_kMRExternalManagedConfigDeviceIDKey",
@@ -1364,26 +1373,28 @@ static const char *const kExpectedSyms[] = {
 	"_kMRMediaRemotePlaybackErrorUserInfoKey", "_kMRMediaRemotePlaybackStateUserInfoKey", "_kMRMediaRemotePlayerIsPlayingDidChangeNotification",
 	"_kMRMediaRemotePlayerNowPlayingInfoDidChangeNotification", "_kMRMediaRemotePlayerPictureInPictureDidChange",
 	"_kMRMediaRemotePlayerPictureInPictureEnabledUserInfoKey", "_kMRMediaRemotePlayerPlaybackStateDidChangeNotification",
-	"_kMRMediaRemotePlayerStateDidChange", "_kMRMediaRemotePlayerSupportedCommandsDidChangeNotification", "_kMRMediaRemoteRouteDescriptionUserInfoKey",
+	"_kMRMediaRemotePlayerStateDidChange", "_kMRMediaRemotePlayerSupportedCommandsDidChangeNotification",
+	"_kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName", "_kMRMediaRemoteRouteDescriptionUserInfoKey",
 	"_kMRMediaRemoteRouteIsLocalDeviceRouteKey", "_kMRMediaRemoteRouteStatusDidChangeNotification", "_kMRMediaRemoteRouteStatusUserInfoKey",
-	"_kMRMediaRemoteServiceClientDidRestoreConnectionNotification", "_kMRMediaRemoteSupportedCommandsDidChangeNotification",
-	"_kMRMediaRemoteSystemAppDidSkipTrackNotification", "_kMRMediaRemoteSystemBooksApplicationDisplayIdentifier",
-	"_kMRMediaRemoteSystemClassicalRoomApplicationDisplayIdentifier", "_kMRMediaRemoteSystemMediaApplicationDisplayIdentifier",
-	"_kMRMediaRemoteSystemPodcastApplicationDisplayIdentifier", "_kMRMediaRemoteTelevisionPairingExtendedInfoIdentifierKey",
-	"_kMRMediaRemoteTelevisionPairingExtendedInfoKey", "_kMRMediaRemoteTelevisionPairingExtendedInfoNameKey",
-	"_kMRMediaRemoteUpdatedContentItemsDataUserInfoKey", "_kMRMediaRemoteUpdatedContentItemsUserInfoKey",
-	"_kMRMediaRemoteUpdatedNowPlayingIdentifiersInfoKey", "_kMRMediaRemoteVirtualDevicesDidChangeNotification",
-	"_kMRMediaRemoteWillPresentRouteAuthenticationPromptNotification", "_kMRMigrateInitiatorModernPicker", "_kMRMigrateInitiatorProximity",
-	"_kMRMigrateInitiatorRoutePicker", "_kMRMigrateInitiatorShortcuts", "_kMRNowPlayingActivePlayerPathDidChangeDistributedNotificationName",
-	"_kMRNowPlayingActivePlayersIsPlayingDidChangeDistributedNotificationName", "_kMRNowPlayingAppIsPlayingDidChangeDistributedNotificationName",
-	"_kMRNowPlayingClientDataUserInfoKey", "_kMRNowPlayingClientUserInfoKey", "_kMRNowPlayingPlaybackQueueChangedNotification",
-	"_kMRNowPlayingPlayerDataUserInfoKey", "_kMRNowPlayingPlayerPathDataUserInfoKey", "_kMRNowPlayingPlayerPathUserInfoKey",
-	"_kMRNowPlayingPlayerUserInfoKey", "_kMROriginActiveNowPlayingPlayerPathDataUserInfoKey", "_kMROriginActiveNowPlayingPlayerPathUserInfoKey",
-	"_kMROriginNowPlayingPlaybackQueueChangedNotification", "_kMROriginPlaybackQueueContentItemArtworkChangedNotification",
-	"_kMROriginPlaybackQueueContentItemsChangedNotification", "_kMRPairedDeviceUserInfoDataKey", "_kMRPairedDeviceUserInfoKey",
-	"_kMRPlaybackQueueCapabilitiesChangedNotification", "_kMRPlaybackQueueCapabilitiesUserInfoKey",
-	"_kMRPlaybackQueueContentItemArtworkChangedNotification", "_kMRPlaybackQueueContentItemsChangedNotification", "_kMRPlaybackQueueDataUserInfoKey",
-	"_kMRPlaybackQueueRequestDataUserInfoKey", "_kMRPlaybackQueueRequestUserInfoKey", "_kMRPlaybackQueueUserInfoKey", "_kMRPlaybackSessionDataUserInfoKey",
+	"_kMRMediaRemoteServiceClientDidRestoreConnectionNotification", "_kMRMediaRemoteServiceDidResetDistributedNotification",
+	"_kMRMediaRemoteSupportedCommandsDidChangeNotification", "_kMRMediaRemoteSystemAppDidSkipTrackNotification",
+	"_kMRMediaRemoteSystemBooksApplicationDisplayIdentifier", "_kMRMediaRemoteSystemClassicalRoomApplicationDisplayIdentifier",
+	"_kMRMediaRemoteSystemMediaApplicationDisplayIdentifier", "_kMRMediaRemoteSystemPodcastApplicationDisplayIdentifier",
+	"_kMRMediaRemoteTelevisionPairingExtendedInfoIdentifierKey", "_kMRMediaRemoteTelevisionPairingExtendedInfoKey",
+	"_kMRMediaRemoteTelevisionPairingExtendedInfoNameKey", "_kMRMediaRemoteUpdatedContentItemsDataUserInfoKey",
+	"_kMRMediaRemoteUpdatedContentItemsUserInfoKey", "_kMRMediaRemoteUpdatedNowPlayingIdentifiersInfoKey",
+	"_kMRMediaRemoteVirtualDevicesDidChangeNotification", "_kMRMediaRemoteWillPresentRouteAuthenticationPromptNotification",
+	"_kMRMigrateInitiatorModernPicker", "_kMRMigrateInitiatorProximity", "_kMRMigrateInitiatorRoutePicker", "_kMRMigrateInitiatorShortcuts",
+	"_kMRNowPlayingActivePlayerPathDidChangeDistributedNotificationName", "_kMRNowPlayingActivePlayersIsPlayingDidChangeDistributedNotificationName",
+	"_kMRNowPlayingAppIsPlayingDidChangeDistributedNotificationName", "_kMRNowPlayingClientDataUserInfoKey", "_kMRNowPlayingClientUserInfoKey",
+	"_kMRNowPlayingPlaybackQueueChangedNotification", "_kMRNowPlayingPlayerDataUserInfoKey", "_kMRNowPlayingPlayerPathDataUserInfoKey",
+	"_kMRNowPlayingPlayerPathUserInfoKey", "_kMRNowPlayingPlayerUserInfoKey", "_kMROriginActiveNowPlayingPlayerPathDataUserInfoKey",
+	"_kMROriginActiveNowPlayingPlayerPathUserInfoKey", "_kMROriginNowPlayingPlaybackQueueChangedNotification",
+	"_kMROriginPlaybackQueueContentItemArtworkChangedNotification", "_kMROriginPlaybackQueueContentItemsChangedNotification",
+	"_kMRPairedDeviceUserInfoDataKey", "_kMRPairedDeviceUserInfoKey", "_kMRPlaybackQueueCapabilitiesChangedNotification",
+	"_kMRPlaybackQueueCapabilitiesUserInfoKey", "_kMRPlaybackQueueContentItemArtworkChangedNotification",
+	"_kMRPlaybackQueueContentItemsChangedNotification", "_kMRPlaybackQueueDataUserInfoKey", "_kMRPlaybackQueueRequestDataUserInfoKey",
+	"_kMRPlaybackQueueRequestUserInfoKey", "_kMRPlaybackQueueUserInfoKey", "_kMRPlaybackSessionDataUserInfoKey",
 	"_kMRPlaybackSessionRequestDataUserInfoKey", "_kMRPlaybackSessionRequestUserInfoKey", "_kMRPlaybackSessionUserInfoKey",
 	"_kMRPlayerPlaybackQueueChangedNotification", "_kMRPlayerPlaybackQueueContentItemArtworkChangedNotification",
 	"_kMRPlayerPlaybackQueueContentItemsChangedNotification", "_kMRPreviousPairedDeviceUserInfoDataKey", "_kMRPreviousPairedDeviceUserInfoKey",
@@ -2745,7 +2756,12 @@ static const char *const kFunctions[] = {
 	"_MRTranscriptAlignmentProtobufReadFrom", "_MRUnregisterGameControllerMessageProtobufReadFrom", "_MRUpdateActiveSystemEndpointMessageProtobufReadFrom",
 	"_MRUpdateActiveSystemEndpointRequestProtobufReadFrom", "_MRUpdateClientMessageProtobufReadFrom", "_MRUpdateContentItemArtworkMessageProtobufReadFrom",
 	"_MRUpdateContentItemMessageProtobufReadFrom", "_MRUpdateEndpointsMessageProtobufReadFrom", "_MRUpdateOutputDevicesMessageProtobufReadFrom",
-	"_MRUpdatePlayerMessageProtobufReadFrom", "_MRUserIdentityProtobufReadFrom", "_MRValueProtobufReadFrom",
+	"_MRUpdatePlayerMessageProtobufReadFrom", "_MRUserIdentityProtobufReadFrom", "_MRValueProtobufReadFrom", "_MRVideoThumbnailProtobufReadFrom",
+	"_MRVideoThumbnailRequestProtobufReadFrom", "_MRVirtualTouchDeviceDescriptorProtobufReadFrom", "_MRVirtualTouchEventProtobufReadFrom",
+	"_MRVoiceInputDeviceDescriptorProtobufReadFrom", "_MRVoiceInputDeviceReadFrom", "_MRVolumeControlAvailabilityProtobufReadFrom",
+	"_MRVolumeControlCapabilitiesDidChangeMessageProtobufReadFrom", "_MRVolumeDidChangeMessageProtobufReadFrom",
+	"_MRVolumeMutedDidChangeMessageProtobufReadFrom", "_MRWakeDeviceMessageProtobufReadFrom",
+	"_onQueue_MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer",
 };
 
 enum {
@@ -3330,6 +3346,44 @@ static const struct { const char *name; const char *super; } kSupers[] = {
 	{"_MRWakeDeviceMessageProtobuf", "PBCodable"},
 };
 
+static int check_values(void)
+{
+	int f = 0;
+	const struct { const char *name; NSNumber *val; int want; } n[] = {
+		{"kMREventGroupSessionAutoApproveReasonAppleTV", kMREventGroupSessionAutoApproveReasonAppleTV, 6},
+		{"kMREventGroupSessionAutoApproveReasonBiome", kMREventGroupSessionAutoApproveReasonBiome, 3},
+		{"kMREventGroupSessionAutoApproveReasonDisabled", kMREventGroupSessionAutoApproveReasonDisabled, 1},
+		{"kMREventGroupSessionAutoApproveReasonHomeUser", kMREventGroupSessionAutoApproveReasonHomeUser, 4},
+		{"kMREventGroupSessionAutoApproveReasonNone", kMREventGroupSessionAutoApproveReasonNone, 2},
+		{"kMREventGroupSessionAutoApproveReasonSharedSecret", kMREventGroupSessionAutoApproveReasonSharedSecret, 5},
+		{"kMREventJoinSessionModeBoop", kMREventJoinSessionModeBoop, 4},
+		{"kMREventJoinSessionModeProximity", kMREventJoinSessionModeProximity, 2},
+		{"kMREventJoinSessionModeQRCode", kMREventJoinSessionModeQRCode, 1},
+		{"kMREventJoinSessionModeWHAAutoJoin", kMREventJoinSessionModeWHAAutoJoin, 3},
+		{"kMREventNearbyNotificationTypeInAppBanner", kMREventNearbyNotificationTypeInAppBanner, 2},
+		{"kMREventNearbyNotificationTypeLockScreen", kMREventNearbyNotificationTypeLockScreen, 1},
+		{"kMREventNearbyNotificationTypeProximityCard", kMREventNearbyNotificationTypeProximityCard, 3},
+	};
+	for (size_t i = 0; i < sizeof(n) / sizeof(n[0]); ++i)
+		if (![n[i].val isKindOfClass:[NSNumber class]] || [n[i].val intValue] != n[i].want) { fprintf(stderr, "FAIL number %s\n", n[i].name); ++f; }
+	const struct { const char *name, *val, *want; } s[] = {
+		{"kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName", kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName, "com.apple.mediaremote.proactiveSystemEndpointDidStartPlaying"},
+		{"kMRMediaRemoteServiceDidResetDistributedNotification", kMRMediaRemoteServiceDidResetDistributedNotification, "com.apple.MRMediaRemote.didLaunch"},
+	};
+	for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); ++i)
+		if (!s[i].val || strcmp(s[i].val, s[i].want) != 0) { fprintf(stderr, "FAIL C string %s\n", s[i].name); ++f; }
+	SEL sel = @selector(respondsToSelector:);
+	Class proxies[] = {[MRAVRoutingDiscoverySessionWrapper class], [MRLazyProxy class]};
+	for (int i = 0; i < 2; ++i) {
+		id proxy = [proxies[i] alloc]; // NSProxy has no init
+		if ([[proxy methodSignatureForSelector:sel] methodReturnLength] != sizeof(BOOL)) { fprintf(stderr, "FAIL proxy signature %d\n", i); ++f; }
+		if ([proxy respondsToSelector:@selector(length)] || [proxy conformsToProtocol:@protocol(NSCopying)] ||
+		    [proxy isKindOfClass:[NSString class]] || [proxy isMemberOfClass:[NSString class]]) { fprintf(stderr, "FAIL proxy result %d\n", i); ++f; }
+		[proxy release];
+	}
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -3383,6 +3437,7 @@ int main(void)
 			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
+		f += check_values();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

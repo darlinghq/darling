@@ -2800,11 +2800,38 @@ MEDIAREMOTE_STUB_FN(_MRUpdateOutputDevicesMessageProtobufReadFrom)
 MEDIAREMOTE_STUB_FN(_MRUpdatePlayerMessageProtobufReadFrom)
 MEDIAREMOTE_STUB_FN(_MRUserIdentityProtobufReadFrom)
 MEDIAREMOTE_STUB_FN(_MRValueProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVideoThumbnailProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVideoThumbnailRequestProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVirtualTouchDeviceDescriptorProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVirtualTouchEventProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVoiceInputDeviceDescriptorProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVoiceInputDeviceReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVolumeControlAvailabilityProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVolumeControlCapabilitiesDidChangeMessageProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVolumeDidChangeMessageProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRVolumeMutedDidChangeMessageProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_MRWakeDeviceMessageProtobufReadFrom)
+MEDIAREMOTE_STUB_FN(_onQueue_MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer)
 #undef MEDIAREMOTE_STUB_FN
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 MEDIAREMOTE_EXPORT const void *MRExternalDeviceAuthenticatedConnectionTimeout = NULL;
 MEDIAREMOTE_EXPORT const void *MRSupportsSystemUIActivitiesBlock = NULL;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonAppleTV = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonBiome = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonDisabled = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonHomeUser = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonNone = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventGroupSessionAutoApproveReasonSharedSecret = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventJoinSessionModeBoop = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventJoinSessionModeProximity = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventJoinSessionModeQRCode = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventJoinSessionModeWHAAutoJoin = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventNearbyNotificationTypeInAppBanner = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventNearbyNotificationTypeLockScreen = nil;
+MEDIAREMOTE_EXPORT NSNumber *kMREventNearbyNotificationTypeProximityCard = nil;
+MEDIAREMOTE_EXPORT const char *const kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName = "com.apple.mediaremote.proactiveSystemEndpointDidStartPlaying";
+MEDIAREMOTE_EXPORT const char *const kMRMediaRemoteServiceDidResetDistributedNotification = "com.apple.MRMediaRemote.didLaunch";
 
 static inline void MediaRemoteForwardInvocation(id receiver, NSInvocation *invocation)
 {
@@ -3355,3 +3382,20 @@ MEDIAREMOTE_FWD_CLASS(MRRemoveFromParentGroupMessage)
 
 #undef MEDIAREMOTE_FWD_CLASS
 #undef MEDIAREMOTE_PROXY_CLASS
+
+__attribute__((constructor)) static void SetNumbers(void)
+{
+	kMREventGroupSessionAutoApproveReasonAppleTV = [[NSNumber alloc] initWithInt:6];
+	kMREventGroupSessionAutoApproveReasonBiome = [[NSNumber alloc] initWithInt:3];
+	kMREventGroupSessionAutoApproveReasonDisabled = [[NSNumber alloc] initWithInt:1];
+	kMREventGroupSessionAutoApproveReasonHomeUser = [[NSNumber alloc] initWithInt:4];
+	kMREventGroupSessionAutoApproveReasonNone = [[NSNumber alloc] initWithInt:2];
+	kMREventGroupSessionAutoApproveReasonSharedSecret = [[NSNumber alloc] initWithInt:5];
+	kMREventJoinSessionModeBoop = [[NSNumber alloc] initWithInt:4];
+	kMREventJoinSessionModeProximity = [[NSNumber alloc] initWithInt:2];
+	kMREventJoinSessionModeQRCode = [[NSNumber alloc] initWithInt:1];
+	kMREventJoinSessionModeWHAAutoJoin = [[NSNumber alloc] initWithInt:3];
+	kMREventNearbyNotificationTypeInAppBanner = [[NSNumber alloc] initWithInt:2];
+	kMREventNearbyNotificationTypeLockScreen = [[NSNumber alloc] initWithInt:1];
+	kMREventNearbyNotificationTypeProximityCard = [[NSNumber alloc] initWithInt:3];
+}

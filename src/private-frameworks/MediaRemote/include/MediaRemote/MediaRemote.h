@@ -2802,10 +2802,37 @@ MEDIAREMOTE_EXPORT void *_MRUpdateOutputDevicesMessageProtobufReadFrom(void);
 MEDIAREMOTE_EXPORT void *_MRUpdatePlayerMessageProtobufReadFrom(void);
 MEDIAREMOTE_EXPORT void *_MRUserIdentityProtobufReadFrom(void);
 MEDIAREMOTE_EXPORT void *_MRValueProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVideoThumbnailProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVideoThumbnailRequestProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVirtualTouchDeviceDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVirtualTouchEventProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVoiceInputDeviceDescriptorProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVoiceInputDeviceReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeControlAvailabilityProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeControlCapabilitiesDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRVolumeMutedDidChangeMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_MRWakeDeviceMessageProtobufReadFrom(void);
+MEDIAREMOTE_EXPORT void *_onQueue_MRMediaRemotePlaybackQueueDataSourceContentItemsChangedForPlayer(void);
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 MEDIAREMOTE_EXPORT extern const void *MRExternalDeviceAuthenticatedConnectionTimeout;
 MEDIAREMOTE_EXPORT extern const void *MRSupportsSystemUIActivitiesBlock;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonAppleTV;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonBiome;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonDisabled;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonHomeUser;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonNone;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventGroupSessionAutoApproveReasonSharedSecret;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeBoop;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeProximity;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeQRCode;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventJoinSessionModeWHAAutoJoin;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeInAppBanner;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeLockScreen;
+MEDIAREMOTE_EXPORT extern NSNumber *kMREventNearbyNotificationTypeProximityCard;
+MEDIAREMOTE_EXPORT extern const char *const kMRMediaRemoteProactiveSystemEndpointDidStartPlayingNotifyName;
+MEDIAREMOTE_EXPORT extern const char *const kMRMediaRemoteServiceDidResetDistributedNotification;
 
 MEDIAREMOTE_EXPORT @interface MRAVClusterController : NSObject @end
 MEDIAREMOTE_EXPORT @interface MRAVConcreteOutputDeviceDescriptionImpl : NSObject @end
