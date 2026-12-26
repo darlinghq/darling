@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // -[NSWindow windowRef], from the NSWindow reference: the Carbon WindowRef of a Cocoa window, the same one each time.
-// Its content bounds are those of the window, its port (32-bit) leads back to it, and AGL draws into the content of
+// A 64-bit program gets NULL: the Window Manager is not available to it (Carbon 64-Bit Guide), and macOS 26.7.3 answers
+// NULL there. The rest is for 32-bit programs. Its content bounds are those of the window, its port (32-bit) leads back to it, and AGL draws into the content of
 // the window through it. Disposing of it leaves the Cocoa window alone.
 // Needs a window system (X11 or Wayland) and a GL driver. Exits non-zero on failure.
 #import <Cocoa/Cocoa.h>
@@ -58,6 +59,14 @@ int main(void)
 	spin(1.5);
 
 	WindowRef ref = (WindowRef) [window windowRef];
+#ifdef __LP64__
+	CHECK(ref == NULL);
+	[window close];
+	[window release];
+	[pool drain];
+	printf("%s\n", g_failures ? "FAILED" : "PASSED");
+	return g_failures != 0;
+#else
 	CHECK(ref != NULL);
 	if (ref == NULL)
 		return 1;
@@ -77,9 +86,6 @@ int main(void)
 	AGLPixelFormat format = aglChoosePixelFormat(NULL, 0, attributes);
 	AGLContext context = aglCreateContext(format, NULL);
 	CHECK(context != NULL);
-#ifdef __LP64__
-	CHECK(aglSetWindowRef(context, ref));
-#else
 	CGrafPtr port = GetWindowPort(ref);
 	CHECK(port != NULL);
 	CHECK(GetWindowFromPort(port) == ref);
@@ -87,7 +93,6 @@ int main(void)
 	GetPortBounds(port, &portBounds);
 	CHECK(portBounds.right - portBounds.left == width && portBounds.bottom - portBounds.top == height);
 	CHECK(aglSetDrawable(context, port));
-#endif
 	CHECK(aglSetCurrentContext(context));
 	// attaching a context sets its viewport to the area of the drawable
 	GLint viewport[4] = { -1, -1, -1, -1 };
@@ -106,6 +111,27 @@ int main(void)
 	drawRed(context, width, height);
 	spin(1.0);
 
+	// A window that was not shown yet takes the drawable as well, and shows what is drawn once it is on screen
+	NSWindow *hidden = [[NSWindow alloc] initWithContentRect: NSMakeRect(480, 200, 200, 160)
+		styleMask: NSTitledWindowMask backing: NSBackingStoreBuffered defer: NO];
+	[hidden setReleasedWhenClosed: NO];
+	WindowRef hiddenRef = (WindowRef) [hidden windowRef];
+	CHECK(hiddenRef != NULL);
+	CHECK(aglSetWindowRef(context, hiddenRef));
+	GLint interval = 1;
+	CHECK(aglSetInteger(context, AGL_SWAP_INTERVAL, &interval));
+	// (a swap of a window that is not on screen returns)
+	drawRed(context, 200, 160);
+	drawRed(context, 200, 160);
+	[hidden orderFront: nil];
+	spin(1.0);
+	drawRed(context, 200, 160);
+	spin(1.0);
+	aglSetCurrentContext(NULL);
+	aglSetWindowRef(context, NULL);
+	[hidden close];
+	[hidden release];
+
 	aglSetCurrentContext(NULL);
 	aglDestroyContext(context);
 	aglDestroyPixelFormat(format);
@@ -121,4 +147,5 @@ int main(void)
 
 	printf("%s\n", g_failures ? "FAILED" : "PASSED");
 	return g_failures != 0;
+#endif
 }
