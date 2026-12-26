@@ -224,6 +224,7 @@
   "pfw-AssistantServices": {"dirs": ["src/private-frameworks/AssistantServices"], "deps": []},
   "pfw-AuthKit": {"dirs": ["src/private-frameworks/AuthKit"], "deps": []},
   "pfw-AuthKitUI": {"dirs": ["src/private-frameworks/AuthKitUI"], "deps": []},
+  "pfw-AutoLoop": {"dirs": ["src/private-frameworks/AutoLoop"], "deps": []},
   "pfw-AvatarKitContent": {"dirs": ["src/private-frameworks/AvatarKitContent"], "deps": []},
   "pfw-BackBoardServices": {"dirs": ["src/private-frameworks/BackBoardServices"], "deps": []},
   "pfw-BaseBoard": {"dirs": ["src/private-frameworks/BaseBoard"], "deps": []},
