@@ -310,6 +310,7 @@
   "pfw-IOPlatformPluginFamily": {"dirs": ["src/private-frameworks/IOPlatformPluginFamily"], "deps": []},
   "pfw-IconServices": {"dirs": ["src/private-frameworks/IconServices"], "deps": ["fw-CoreServices", "gui-cluster"]},
   "pfw-IdleTimerServices": {"dirs": ["src/private-frameworks/IdleTimerServices"], "deps": []},
+  "pfw-IncomingCallFilter": {"dirs": ["src/private-frameworks/IncomingCallFilter"], "deps": []},
   "pfw-InertiaCam": {"dirs": ["src/private-frameworks/InertiaCam"], "deps": []},
   "pfw-InstallCoordination": {"dirs": ["src/private-frameworks/InstallCoordination"], "deps": []},
   "pfw-IntelligenceFlow": {"dirs": ["src/private-frameworks/IntelligenceFlow"], "deps": []},
