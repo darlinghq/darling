@@ -827,6 +827,43 @@ void _QDSetPortBitsAreScreen(Boolean on) {
 	gPortBitsAreScreen = on;
 }
 
+// Called by the Window Manager when the classic screen starts (_HIClassicScreenBegin): the display's memory is composed by it from all the
+// windows and is all there is to see.
+static Boolean gClassicScreen;
+static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes);
+
+void _QDSetClassicScreen(Boolean on) {
+	gClassicScreen = on;
+}
+
+// The bit map of a window's port is the screen's, so a transfer into it that is not one into the current port (which is clipped to the port's
+// visible region) reaches the screen also where other windows cover the window (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If
+// that is so for a part of `local` (a rectangle of the port's coordinates), gives the pixel map of the screen's memory in the port's
+// coordinates to draw into: the Window Manager takes the pixels written there into the windows that show there (ClassicScreen.c, syncDirect).
+// Where the window is visible, or on a host whose window system stacks the windows, the port's own pixels are the place.
+Boolean QDPortCoveredScreenPixMap(struct QDPort *p, const Rect *local, PixMap *screen) {
+	Ptr base;
+	short rowBytes;
+	Rect inside;
+
+	if (!gClassicScreen || !p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL
+			|| !SectRect(local, &p->portRect, &inside) || !displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+		return false;
+	RgnHandle covered = NewRgn();
+	if (covered == NULL)
+		return false;
+	RectRgn(covered, &inside);
+	DiffRgn(covered, p->visRgn, covered);
+	Boolean any = !EmptyRgn(covered);
+	DisposeRgn(covered);
+	if (!any)
+		return false;
+	*screen = p->pixMap;
+	screen->baseAddr = base;
+	screen->rowBytes = (short) (rowBytes | 0x8000);
+	return true;
+}
+
 Boolean QDPortBitsAreScreenMemory(void) {
 	return gPortBitsAreScreen && QDWindowPortsAreScreenMemory();
 }
