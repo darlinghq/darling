@@ -18,6 +18,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/Resources.h>

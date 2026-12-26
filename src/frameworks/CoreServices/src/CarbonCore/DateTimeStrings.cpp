@@ -25,6 +25,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Reference: Inside Macintosh: Text, chapter 5 (DateString, TimeString, LongDateString, LongTimeString, StringToDate,
 // StringToTime, ToggleDate) and appendix B (the numeric-format and long-date-format resources).
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>

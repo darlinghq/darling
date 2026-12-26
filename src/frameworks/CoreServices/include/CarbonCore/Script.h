@@ -156,7 +156,7 @@ enum {
 
 Boolean IsMetric(void);
 
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 typedef char CharByteTable[256];
 struct ScriptRunStatus
 {

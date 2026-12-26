@@ -25,6 +25,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // StringToFormatRec makes is private to these four calls and independent of the parts table.
 // Reference: Inside Macintosh: Text, chapter 5 (Text Utilities, "Number Formatting").
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/fp.h>
 
