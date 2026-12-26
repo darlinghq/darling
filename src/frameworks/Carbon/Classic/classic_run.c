@@ -2429,6 +2429,7 @@ static int run_desk_host(struct run *r)
 	uint8_t accessory_name[256] = { 0 }, event[16] = { 0 };
 	void *apple, *file, *edit;
 	draw_fn draw = (draw_fn)classic_glue_import("DrawMenuBar");
+	void (*hilite)(int16_t) = (void (*)(int16_t))classic_glue_import("HiliteMenu");
 	uint32_t name_at;
 	int quit = 0;
 
@@ -2479,8 +2480,10 @@ static int run_desk_host(struct run *r)
 		what = classic_get16(event);
 		if (ClassicSystemEvent(event))
 			continue;
-		if ((what == 3 || what == 5) && (classic_get16(event + 12) & 0x0100u)) {
+		if ((what == 3 || what == 5) && (classic_get16(event + 14) & 0x0100u)) {
 			desk_host_selection(classic_menu_MenuKey((int16_t)(classic_get32(event + 2) & 0xFFu)), apple, &quit);
+			if (hilite != NULL)
+				hilite(0);
 			continue;
 		}
 		if (what != 1)
@@ -2488,8 +2491,13 @@ static int run_desk_host(struct run *r)
 		part = classic_FindWindow(classic_get32(event + 10), window);
 		if (part == 2)
 			ClassicSystemClick(event, (void *)(uintptr_t)classic_get32(window));
-		else if (part == 1)
+		else if (part == 1) {
 			desk_host_selection(classic_menu_MenuSelect(classic_get32(event + 10)), apple, &quit);
+			/* the application unhighlights the title once it has handled the choice (Inside Macintosh volume I, Menu
+			   Manager) */
+			if (hilite != NULL)
+				hilite(0);
+		}
 	}
 	return 0;
 }
