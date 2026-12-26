@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, weak) id <WKUIDelegate> UIDelegate;
 @property (nonatomic, readonly, strong) WKBackForwardList *backForwardList;
 
++ (BOOL)handlesURLScheme:(NSString *)urlScheme;
+
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 

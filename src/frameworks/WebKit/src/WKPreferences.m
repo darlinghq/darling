@@ -23,6 +23,11 @@
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
 #if __LP64__
 
+@interface WKPreferences ()
+@property (nonatomic) BOOL allowFileAccessFromFileURLs;
+@property (nonatomic) BOOL allowUniversalAccessFromFileURLs;
+@end
+
 @implementation WKPreferences
 
 @synthesize minimumFontSize = _minimumFontSize;
@@ -33,6 +38,8 @@
 @synthesize siteSpecificQuirksModeEnabled = _siteSpecificQuirksModeEnabled;
 @synthesize textInteractionEnabled = _textInteractionEnabled;
 @synthesize elementFullscreenEnabled = _elementFullscreenEnabled;
+@synthesize allowFileAccessFromFileURLs = _allowFileAccessFromFileURLs;
+@synthesize allowUniversalAccessFromFileURLs = _allowUniversalAccessFromFileURLs;
 
 - (instancetype)init {
     if ((self = [super init])) {
@@ -57,7 +64,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
 #import <objc/runtime.h>
 
-static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus;
+static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess, kAllowUniversalAccess;
 
 static void setFlag(id object, const void *key, BOOL value) {
     objc_setAssociatedObject(object, key, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -83,6 +90,10 @@ static void setFlag(id object, const void *key, BOOL value) {
 - (void)setJavaScriptEnabled:(BOOL)flag { setFlag(self, &kJavaScript, flag); }
 - (BOOL)tabFocusesLinks { return [objc_getAssociatedObject(self, &kTabFocus) boolValue]; }
 - (void)setTabFocusesLinks:(BOOL)flag { setFlag(self, &kTabFocus, flag); }
+- (BOOL)allowFileAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowFileAccess) boolValue]; }
+- (void)setAllowFileAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowFileAccess, flag); }
+- (BOOL)allowUniversalAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowUniversalAccess) boolValue]; }
+- (void)setAllowUniversalAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowUniversalAccess, flag); }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
