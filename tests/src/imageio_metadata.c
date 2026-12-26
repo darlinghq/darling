@@ -29,6 +29,17 @@ static void check_cfstring(CFStringRef actual, const char *expected, const char 
         CFRelease(exp);
 }
 
+static void set_value(CGMutableImageMetadataRef meta, CFStringRef path, CFStringRef value) {
+    expect_cond(CGImageMetadataSetValueWithPath(meta, NULL, path, value), "set before remove failed");
+}
+
+static void check_value(CGImageMetadataRef meta, CFStringRef path, const char *expected) {
+    CFStringRef value = CGImageMetadataCopyStringValueWithPath(meta, NULL, path);
+    check_cfstring(value, expected, expected);
+    if (value)
+        CFRelease(value);
+}
+
 static void set_string(CGMutableImageMetadataRef meta, CFStringRef path) {
     expect_cond(CGImageMetadataSetValueWithPath(meta, NULL, path, CFSTR("v")), "set before remove failed");
 }
@@ -81,18 +92,25 @@ static void check_remove(void) {
 
     // Elements that are keys of their own move up, with what follows their index
     set_string(meta, CFSTR("dc:creator"));
-    set_string(meta, CFSTR("dc:subject[0]"));
-    set_string(meta, CFSTR("dc:subject[1]"));
-    set_string(meta, CFSTR("dc:subject[2].field"));
-    set_string(meta, CFSTR("dc:subject[10]?xml:lang"));
+    set_value(meta, CFSTR("dc:subject[0]"), CFSTR("zero"));
+    set_value(meta, CFSTR("dc:subject[1]"), CFSTR("one"));
+    set_value(meta, CFSTR("dc:subject[2]"), CFSTR("two"));
+    set_value(meta, CFSTR("dc:subject[2].field"), CFSTR("field of two"));
+    set_value(meta, CFSTR("dc:subject[10]?xml:lang"), CFSTR("language of ten"));
+    set_value(meta, CFSTR("dc:subject[01]"), CFSTR("not an index"));
     expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[7]")), "removed a missing element");
     expect_cond(has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "renumbered without a removal");
     expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[0]")), "element key not removed");
-    expect_cond(has_tag(meta, CFSTR("dc:subject[0]")) && !has_tag(meta, CFSTR("dc:subject[2].field")),
-          "later elements not moved");
-    expect_cond(has_tag(meta, CFSTR("dc:subject[1].field")) && has_tag(meta, CFSTR("dc:subject[9]?xml:lang")),
-          "field or qualifier not moved");
-    expect_cond(!has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "old key left");
+    check_value(meta, CFSTR("dc:subject[0]"), "one");
+    check_value(meta, CFSTR("dc:subject[1]"), "two");
+    check_value(meta, CFSTR("dc:subject[1].field"), "field of two");
+    check_value(meta, CFSTR("dc:subject[9]?xml:lang"), "language of ten");
+    check_value(meta, CFSTR("dc:subject[01]"), "not an index");
+    expect_cond(!has_tag(meta, CFSTR("dc:subject[2]")) && !has_tag(meta, CFSTR("dc:subject[2].field")) &&
+          !has_tag(meta, CFSTR("dc:subject[10]?xml:lang")), "old key left");
+    // "[01]" is a key like any other: removing it moves nothing
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[01]")), "\"[01]\" not removed");
+    check_value(meta, CFSTR("dc:subject[1]"), "two");
 
     // Removing from a copy leaves the original
     const void *two[2] = { CFSTR("a"), CFSTR("b") };

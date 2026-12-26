@@ -232,6 +232,10 @@ static NSUInteger _CGImageMetadataIndexAt(NSString *path, NSUInteger open, NSUIn
       if (digit < '0' || digit > '9' || index > 100000000) {
          break;
       }
+      // "[01]" is no index: it would collide with "[1]"
+      if (index == 0 && position > open + 2) {
+         break;
+      }
       index = index * 10 + (digit - '0');
    }
    return NSNotFound;
@@ -253,34 +257,29 @@ static bool _CGImageMetadataRemoveElement(NSMutableDictionary *values, NSString 
 // array, with whatever follows their "[n]". GUESS: macOS renumbers them so.
 static void _CGImageMetadataRenumber(NSMutableDictionary *values, NSString *name, NSUInteger removedIndex) {
    NSString *prefix = [name stringByAppendingString:@"["];
-   NSMutableArray *later = [NSMutableArray array];
+   NSMutableArray *keys = [NSMutableArray array];
+   NSMutableArray *moved = [NSMutableArray array];
+   NSMutableArray *kept = [NSMutableArray array];
    NSUInteger end = 0;
-   // No for...in, as in the rest of this library
-   NSArray *keys = [values allKeys];
-   for (NSUInteger i = 0; i < [keys count]; i++) {
-      NSString *key = [keys objectAtIndex:i];
+   // No for...in, literals or Blocks: the ppc slice is built without them
+   NSArray *all = [values allKeys];
+   for (NSUInteger i = 0; i < [all count]; i++) {
+      NSString *key = [all objectAtIndex:i];
       if (![key hasPrefix:prefix]) {
          continue;
       }
       NSUInteger index = _CGImageMetadataIndexAt(key, [name length], &end);
       if (index != NSNotFound && index > removedIndex) {
-         [later addObject:@[ @(index), key ]];
+         [keys addObject:key];
+         [moved addObject:[NSString stringWithFormat:@"%@[%lu]%@", name, (unsigned long)(index - 1),
+                                                     [key substringFromIndex:end]]];
+         [kept addObject:[values objectForKey:key]];
       }
    }
-   // Ascending, so that each key moves to a place that is already free
-   [later sortUsingComparator:^NSComparisonResult(NSArray *first, NSArray *second) {
-      return [[first objectAtIndex:0] compare:[second objectAtIndex:0]];
-   }];
-   for (NSUInteger i = 0; i < [later count]; i++) {
-      NSArray *entry = [later objectAtIndex:i];
-      NSString *key = [entry objectAtIndex:1];
-      NSUInteger index = _CGImageMetadataIndexAt(key, [name length], &end);
-      NSString *moved = [NSString stringWithFormat:@"%@[%lu]%@", name, (unsigned long)(index - 1),
-                                                   [key substringFromIndex:end]];
-      id value = [[values objectForKey:key] retain];
-      [values removeObjectForKey:key];
-      [values setObject:value forKey:moved];
-      [value release];
+   // All out before any goes back in, so that no key is overwritten
+   [values removeObjectsForKeys:keys];
+   for (NSUInteger i = 0; i < [moved count]; i++) {
+      [values setObject:[kept objectAtIndex:i] forKey:[moved objectAtIndex:i]];
    }
 }
 
