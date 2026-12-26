@@ -51,6 +51,7 @@ extern const CFStringRef kLSSharedFileListFavoriteVolumes;
 extern const CFStringRef kLSSharedFileListFavoriteItems;
 extern const CFStringRef kLSSharedFileListRecentApplicationItems;
 extern const CFStringRef kLSSharedFileListRecentDocumentItems;
+extern const CFStringRef kLSSharedFileListApplicationRecentDocuments;
 extern const CFStringRef kLSSharedFileListRecentServerItems;
 extern const CFStringRef kLSSharedFileListSessionLoginItems;
 extern const CFStringRef kLSSharedFileListGlobalLoginItems;
