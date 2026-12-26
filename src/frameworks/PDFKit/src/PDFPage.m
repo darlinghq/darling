@@ -122,12 +122,14 @@ static BOOL displayBoxToCGBox(PDFDisplayBox box, CGPDFBox *outBox)
 
 - (NSString *)label
 {
-    PDFDocument *doc = objc_loadWeak(&_document);
-    if (doc != nil && [doc respondsToSelector:@selector(indexForPage:)]) {
-        NSUInteger idx = [doc indexForPage:self];
-        if (idx != NSNotFound)
-            return [NSString stringWithFormat:@"%lu", (unsigned long)(idx + 1)];
+    NSUInteger idx = NSNotFound;
+    @autoreleasepool {
+        PDFDocument *doc = objc_loadWeak(&_document);
+        if (doc != nil && [doc respondsToSelector:@selector(indexForPage:)])
+            idx = [doc indexForPage:self];
     }
+    if (idx != NSNotFound)
+        return [NSString stringWithFormat:@"%lu", (unsigned long)(idx + 1)];
     if (_pageRef != NULL) {
         size_t pageNumber = CGPDFPageGetPageNumber(_pageRef);
         if (pageNumber > 0)
