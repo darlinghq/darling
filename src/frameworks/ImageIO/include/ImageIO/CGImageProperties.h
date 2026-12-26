@@ -725,6 +725,9 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyImages;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIPTCFixtureIdentifier;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsFloat;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyIsIndexed;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCPreTwiddle;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyASTCUseLZFSE;
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGBandCount;
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPNGCompressionFilter;
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */

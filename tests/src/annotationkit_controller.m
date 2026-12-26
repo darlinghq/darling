@@ -176,7 +176,7 @@ int main(void)
 				CHECK(button(controller, type, 0) == nil, "type %lu: nil", type);
 		}
 
-		// Darling's own: the headroom is taken, not forwarded to the stub. No getter is known.
+		// Darling's own: the headroom is accepted, with no effect, and not forwarded to the stub.
 		CHECK([controller respondsToSelector:sel_registerName("setAvailableHeadroom:")], "setAvailableHeadroom:");
 		((void (*)(id, SEL, CGFloat))objc_msgSend)(controller, sel_registerName("setAvailableHeadroom:"), 2.0);
 

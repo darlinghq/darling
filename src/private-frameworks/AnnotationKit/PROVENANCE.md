@@ -18,6 +18,6 @@ edits no annotations.
 | Key-value observing of `currentPageIndex` | GUESS | Not recorded |
 | `beginLogging:documentType:` and `setAuthor:` do nothing | GUESS | Darling has nothing for them to act on |
 | `setAvailableHeadroom:` | 5 | The message an application sends the controller (stub log of a Darling run) |
-| Its argument is a `CGFloat`, only kept | GUESS | As NSScreen's headroom values |
+| Its argument is a `CGFloat`; accepted, no effect | GUESS | As NSScreen's headroom values |
 
 Only Preview's import table was read (names); nothing was disassembled, and no class dump or SDK header was read.

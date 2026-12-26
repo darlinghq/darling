@@ -83,11 +83,11 @@ AK_FORWARDS_UNKNOWN_SELECTORS
 	(void)author;
 }
 
-// Kept only: Darling draws no annotations. The name is from an application's message; that it takes a CGFloat, as
-// NSScreen's extended dynamic range headroom is one, is a GUESS. No getter name is known.
+// Accepted, no effect: Darling draws no annotations. The name is from an application's message; that it takes a CGFloat,
+// as NSScreen's extended dynamic range headroom is one, is a GUESS.
 - (void)setAvailableHeadroom:(CGFloat)headroom
 {
-	_availableHeadroom = headroom;
+	(void)headroom;
 }
 
 // Stub: Darling gathers no usage statistics.
