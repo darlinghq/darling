@@ -23,12 +23,11 @@
 #   libSystem has set _elfcalls;
 # - the shared trampoline path saves the full q0-q7 vector argument registers
 #   while it resolves the symbol;
-# - for an AArch64 library, glTexSubImage3D and its three siblings get an
-#   adapter that moves their trailing stack arguments from the Darwin arm64
-#   layout (packed: 0, 4, 8) to the AAPCS64 layout of the Linux library (8-byte
-#   slots: 0, 8, 16), and no other symbol gets one; for an x86_64 library, which
-#   arm64 code reaches through mldr's bridge (it takes the Darwin layout), none
-#   gets one;
+# - glTexSubImage3D and its three siblings get an adapter that moves their
+#   trailing stack arguments from the Darwin arm64 layout (packed: 0, 4, 8) to
+#   the AAPCS64 layout of an arm64 Linux library (8-byte slots: 0, 8, 16), or
+#   leaves them when the library is reached through mldr's bridge on an x86_64
+#   host, which takes the Darwin layout; no other symbol gets one;
 # - the generated source compiles for arm64 and x86_64 Darwin.
 #
 # On an arm64 host (Linux or macOS) the generated trampoline and adapters are
@@ -74,13 +73,7 @@ def asm_literals(source):
     return [json.loads(m) for m in re.findall(r'__asm__\(("(?:[^"\\]|\\.)*")\);', source)]
 
 
-def elf_is_aarch64(path):
-    with open(path, "rb") as f:
-        header = f.read(20)
-    return header[:4] == b"\x7fELF" and int.from_bytes(header[18:20], "little") == 183  # EM_AARCH64
-
-
-def structural_checks(source, aarch64):
+def structural_checks(source):
     check("sub sp, sp, #208" in source, "trampoline frame holds x0-x8 and q0-q7")
     for op in ("stp", "ldp"):
         for i in range(4):
@@ -89,12 +82,8 @@ def structural_checks(source, aarch64):
     for sym in GL_UPLOADS + ["fixture_wide"]:
         check("___elf_lazy_%s:" % sym in source, "lazy trampoline for " + sym)
     for sym in GL_UPLOADS:
-        if aarch64:
-            check("___elf_abi_%s:" % sym in source, "stack-argument adapter for " + sym)
-            check("\treturn __elf_abi_%s;" % sym in source, sym + " resolver returns its adapter")
-        else:
-            check("___elf_abi_%s:" % sym not in source, "no stack-argument adapter for %s of an x86_64 library" % sym)
-            check("\treturn __elf_lazy_%s;" % sym in source, sym + " resolver returns its trampoline")
+        check("___elf_abi_%s:" % sym in source, "stack-argument adapter for " + sym)
+        check("\treturn __elf_abi_%s;" % sym in source, sym + " resolver returns its adapter")
     check("___elf_abi_fixture_wide" not in source, "no adapter for an unrelated function")
     check("\treturn __elf_lazy_fixture_wide;\n#endif" in source
           and "\tif (!_elfcalls)" not in source,
@@ -151,14 +140,19 @@ extern V test_entry(V, V, V, V, V, V, V, V, V) __asm__("test_entry");
 static const void *expected_pointer;
 static unsigned expected_format, expected_second;
 static int callee_ok, callee_calls;
+unsigned char bridged __asm__("___elf_bridged");
 
 static void callee(uint32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f,
 	int32_t g, int32_t h, uint64_t format, uint64_t second, const void *pointer)
 {
 	++callee_calls;
 	callee_ok = a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && f == 6 && g == 7 && h == 8
-		&& (uint32_t) format == expected_format && (uint32_t) second == expected_second
-		&& pointer == expected_pointer;
+		&& (uint32_t) format == expected_format;
+	/* mldr's bridge reads the Darwin layout: the pointer is in the second slot. */
+	if (bridged)
+		callee_ok &= (uint32_t) (format >> 32) == expected_second && (const void *) second == expected_pointer;
+	else
+		callee_ok &= (uint32_t) second == expected_second && pointer == expected_pointer;
 }
 
 #define NATIVE(sym) \
@@ -217,10 +211,12 @@ int main(int argc, char **argv)
 	void *adapters[] = { adapter_glTexSubImage3D, adapter_glTexSubImage3DEXT,
 		adapter_glCompressedTexSubImage3D, adapter_glCompressedTexSubImage3DARB };
 	uint32_t seconds[] = { 0x1401, 0x1401, (uint32_t) -101, 32 };
-	for (int round = 0; round < 3; ++round)
+	for (int round = 0; round < 3; ++round) {
+		bridged = round == 1;
 		for (int i = 0; i < 4; ++i)
 			if (!call_packed(adapters[i], 0x1908, seconds[i], bytes + round + i))
-				return 4;
+				return bridged ? 6 : 4;
+	}
 	if (callee_calls != 12)
 		return 5;
 	return 0;
@@ -231,7 +227,8 @@ int main(int argc, char **argv)
 def exec_checks(cc, source, tmp):
     darwin = sys.platform == "darwin"
     literals = asm_literals(source)
-    common = [l for l in literals if "___elf_lazy_common:" in l]
+    # The PowerPC code has a routine of the same name
+    common = [l for l in literals if "___elf_lazy_common:" in l and "cbz x17" in l]
     adapters = [l for l in literals if "___elf_abi_" in l]
     check(len(common) == 1 and len(adapters) == len(GL_UPLOADS),
           "found the generated trampoline and adapters")
@@ -242,6 +239,7 @@ def exec_checks(cc, source, tmp):
         text = "\n".join(common + adapters)
         if not darwin:
             text = text.replace(".private_extern", ".global")
+            text = re.sub(r"(\S+)@PAGEOFF", r":lo12:\1", text).replace("@PAGE", "")
         if narrow:
             text = re.sub(r"\b(stp|ldp) q([0-7]), q([0-7])", r"\1 d\2, d\3", text)
         if darwin:
@@ -400,8 +398,6 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="wrapgen-test-") as tmp:
         wrapper = opts.wrapper
-        # A wrapper generated elsewhere is taken to be one of an AArch64 library.
-        aarch64 = True
         if not wrapper:
             fixture = os.path.join(tmp, "fixture.so")
             r = run(cc + ["-shared", "-fPIC", os.path.join(here, "native-fixture.c"),
@@ -415,11 +411,10 @@ def main():
                 print(r.stdout)
                 return 1
             optional_initializer_checks(cc, opts.wrapgen, fixture, elfcalls, tmp)
-            aarch64 = elf_is_aarch64(fixture)
         with open(wrapper) as f:
             source = f.read()
 
-        structural_checks(source, aarch64)
+        structural_checks(source)
         compile_checks(cc, wrapper, elfcalls, tmp)
         if platform.machine() in ("aarch64", "arm64"):
             exec_checks(cc, source, tmp)

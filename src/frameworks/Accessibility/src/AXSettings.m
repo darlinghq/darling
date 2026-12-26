@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Accessibility/AXRequest.h>
 #import <Accessibility/AXSettings.h>
 
 // Observed on macOS 26.7.3: animated images are enabled by default; this is the notification's value there.
@@ -33,6 +34,17 @@ NSNotificationName const AXPrefersActionSliderAlternativeDidChangeNotification =
     @"com.apple.accessibility.prefer.action.slider.alternative.status";
 NSNotificationName const AXShowBordersEnabledStatusDidChangeNotification =
     @"NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
+
+// Values read via dlsym on macOS 26 (arm64e).
+// Test: tests/src/accessibility-technology-constants.m
+NSString * const AXTechnologyAutomation = @"Automation";
+NSString * const AXTechnologyFullKeyboardAccess = @"FullKeyboardAccess";
+NSString * const AXTechnologyHoverText = @"HoverText";
+NSString * const AXTechnologySpeakScreen = @"SpeakScreen";
+NSString * const AXTechnologySwitchControl = @"SwitchControl";
+NSString * const AXTechnologyVoiceControl = @"VoiceControl";
+NSString * const AXTechnologyVoiceOver = @"VoiceOver";
+NSString * const AXTechnologyZoom = @"Zoom";
 
 BOOL AXAnimatedImagesEnabled(void)
 {

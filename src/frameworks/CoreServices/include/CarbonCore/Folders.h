@@ -95,6 +95,9 @@ enum
 
 OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, struct FSRef* location);
 
+OSErr DetermineIfPathIsEnclosedByFolder(FSVolumeRefNum domain, OSType folderType, const UInt8* path,
+	Boolean leafMightNotExist, Boolean* outResult);
+
 // (in the 64-bit CarbonCore as well, although the header of Apple hides it there)
 OSErr FindFolder(FSVolumeRefNum volume, OSType folderType, Boolean createFolder, FSVolumeRefNum* foundVolume, SInt32* foundDirectory);
 

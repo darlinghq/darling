@@ -41,9 +41,9 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 	BOOL _secondaryOnlyButton;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle])) {
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle])) {
 		_fraction = UISplitViewControllerAutomaticDimension;
 		_primaryWidth = UISplitViewControllerAutomaticDimension;
 		_minimumWidth = UISplitViewControllerAutomaticDimension;
@@ -57,7 +57,7 @@ const CGFloat UISplitViewControllerAutomaticDimension = -FLT_MAX;
 
 - (instancetype)initWithStyle:(UISplitViewControllerStyle)style
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		_style = style;
 	return self;
 }

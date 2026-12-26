@@ -27,7 +27,14 @@ typedef int CIFormat;
 
 extern NSString *const kCIContextOutputPremultiplied;
 
-@interface CIContext : NSObject
+@interface CIContext : NSObject {
+    CGContextRef _cgContext;
+}
+
++ (CIContext *) contextWithCGContext: (CGContextRef) cgContext options: (NSDictionary *) options;
+- (void) drawImage: (CIImage *) image atPoint: (CGPoint) point fromRect: (CGRect) fromRect;
+- (void) drawImage: (CIImage *) image inRect: (CGRect) inRect fromRect: (CGRect) fromRect;
+- (void) render: (CIImage *) image toBitmap: (void *) data rowBytes: (ptrdiff_t) rowBytes bounds: (CGRect) bounds format: (CIFormat) format colorSpace: (CGColorSpaceRef) colorSpace;
 
 + (CIContext *) context;
 + (CIContext *) contextWithOptions: (NSDictionary *) options;

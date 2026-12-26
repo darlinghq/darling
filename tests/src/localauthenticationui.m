@@ -35,7 +35,7 @@
 
 static const char *const kTail = "/LocalAuthenticationUI.framework/Versions/A/LocalAuthenticationUI";
 static const uint32_t kCompatVer = 0x00010000U; /* 1.0.0 */
-static const uint32_t kCurVer = 0x07d5a007U;    /* 2005.160.7 */
+static const uint32_t kCurVer = 0x00010000U;    /* 1.0.0 */
 static const char *const kNullSlots[] = {
 	"LAAuthenticatorAnyAdmin", "LAAuthenticatorAnyAdminOrCurrentUser",
 	"LAAuthenticatorAnyOwner", "LAAuthenticatorAnyUser",

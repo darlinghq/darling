@@ -19,7 +19,7 @@ _Static_assert(sizeof(ptr_fn) == sizeof(void *), "function pointer size");
 _Static_assert(sizeof(double_fn) == sizeof(void *), "function pointer size");
 
 static const char *const k_all_symbols[] = {
-	/* Group A: CoreNLP statically bound crfsuite_* exports (21) */
+	/* First group of crfsuite_* exports (21) */
 	"crfsuite_create_instance",
 	"crfsuite_data_append",
 	"crfsuite_data_finish",

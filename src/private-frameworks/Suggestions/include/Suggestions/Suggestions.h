@@ -20,6 +20,38 @@
 #ifndef _Suggestions_H_
 #define _Suggestions_H_
 
-/* Intentionally empty: see src/Suggestions.c. */
+#import <AppKit/AppKit.h>
+#import <Foundation/Foundation.h>
+
+extern NSString *const SGTMailQueryGeniusAccountKey;
+extern NSString *const SGTMailQueryGeniusDisplayNameKey;
+extern NSString *const SGTMailQueryGeniusRepresentedObjectKey;
+
+@interface SGTSuggester : NSObject
+@end
+
+@interface SGTSearchQuerySuggester : SGTSuggester
+@end
+
+@interface SGTCoreSpotlightBasedSuggester : SGTSearchQuerySuggester
+@end
+
+@interface SGTMailboxSuggester : SGTSuggester
+@end
+
+@interface SGTCategory : NSObject
+@end
+
+@interface SGTInput : NSObject
+@end
+
+@interface SGTQueryGenius : NSObject
+@end
+
+@interface SGTMailQueryGenius : SGTQueryGenius
+@end
+
+@interface SGTSearchField : NSSearchField
+@end
 
 #endif

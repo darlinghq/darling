@@ -39,6 +39,13 @@ PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationO
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionUpscaleIfSmaller;
 PDFKIT_EXPORT PDFPageImageInitializationOption const PDFPageImageInitializationOptionCompressionQuality;
 
+PDFKIT_EXPORT NSNotificationName const PDFPageAnnotationAddedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFPageAnnotationRemovedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFPageDrawingCompleteNotification;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_DarkModeRendering;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_DrawAnnotations;
+PDFKIT_EXPORT NSString * const PDFPageImageProperty_WithRotation;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface PDFPage : NSObject

@@ -55,6 +55,7 @@ PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentOwnerPasswordOption API_AV
 PDFKIT_EXPORT NSString * const PDFDocumentPageIndexKey API_AVAILABLE(macos(11.1));
 PDFKIT_EXPORT PDFDocumentAttribute const PDFDocumentProducerAttribute API_AVAILABLE(macos(10.4));
 PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentUserPasswordOption API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -93,3 +94,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NS_ASSUME_NONNULL_END
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFDocument (PreviewPrivate)
+- (NSIndexSet *)bookmarkedPages;
+@end

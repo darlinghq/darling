@@ -403,3 +403,10 @@ void* _MGWriteCache(void)
     if (verbose) puts("STUB: _MGWriteCache called");
     return NULL;
 }
+
+// Read with dlsym on macOS 26.7.3. Test: tests/src/avf_mobilegestalt_ls_strings.m
+NSString *const kMGQDiskUsageTotalDataAvailable = @"TotalDataAvailable";
+NSString *const kMGQDiskUsageTotalDataCapacity = @"TotalDataCapacity";
+NSString *const kMGQDiskUsageTotalDiskCapacity = @"TotalDiskCapacity";
+NSString *const kMGQDiskUsageTotalSystemAvailable = @"TotalSystemAvailable";
+NSString *const kMGQDiskUsageTotalSystemCapacity = @"TotalSystemCapacity";

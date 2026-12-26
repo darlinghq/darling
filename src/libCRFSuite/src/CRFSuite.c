@@ -17,7 +17,7 @@
 /* Read-only zero placeholder (data vs function kind is not settled). */
 CRFS_EXPORT const int libsvm_version = 0;
 
-/* CoreNLP statically bound crfsuite_* exports (21) */
+/* First group of crfsuite_* exports (21) */
 CRFS_STUB_FAIL(crfsuite_create_instance)
 CRFS_STUB_ZERO(crfsuite_data_append)
 CRFS_STUB_VOID(crfsuite_data_finish)

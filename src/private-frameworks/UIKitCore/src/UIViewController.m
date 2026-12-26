@@ -38,6 +38,11 @@
 
 - (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
+	return [self _initControllerWithNibName:nibName bundle:bundle];
+}
+
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+{
 	if ((self = [super init])) {
 		_nibName = [nibName copy];
 		_nibBundle = bundle;

@@ -20,6 +20,15 @@
 #import <ImageCaptureCore/ICCameraDevice.h>
 #import <darling-stub-forwarding.h>
 
+// The documentation gives no string values; macOS 26.7.3 reports the symbol name for each of these (black-box
+// observation). Test: tests/src/imagecapturecore_constants.m
+ICDeviceCapability const ICCameraDeviceCanDeleteOneFile = @"ICCameraDeviceCanDeleteOneFile";
+ICDeviceCapability const ICCameraDeviceCanDeleteAllFiles = @"ICCameraDeviceCanDeleteAllFiles";
+ICDeviceCapability const ICCameraDeviceCanTakePicture = @"ICCameraDeviceCanTakePicture";
+ICDeviceCapability const ICCameraDeviceCanSyncClock = @"ICCameraDeviceCanSyncClock";
+ICDownloadOption const ICSavedAncillaryFiles = @"ICSavedAncillaryFiles";
+ICDownloadOption const ICDeleteAfterSuccessfulDownload = @"ICDeleteAfterSuccessfulDownload";
+
 @implementation ICCameraDevice
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
