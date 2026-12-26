@@ -163,3 +163,50 @@ enum mldr_fat_result mldr_fat_select(const uint8_t* data, size_t len, uint64_t f
 	return mldr_fat_select_chain(data, len, file_size, prefs, forced, native,
 			fallback ? &fallback : NULL, fallback ? 1 : 0, out);
 }
+
+enum mldr_fat_strict mldr_fat_find_strict(const uint8_t* data, size_t len, uint64_t file_size,
+		uint32_t cputype, uint64_t page, struct mldr_fat_slice* out)
+{
+	int big, wide;
+
+	if (data == NULL || len < 4 || !classify(data, &big, &wide))
+		return MLDR_FAT_STRICT_THIN;
+	if (len < 8)
+		return MLDR_FAT_STRICT_BAD_HEADER;
+
+	const uint32_t count = rd32(data + 4, big);
+	const uint64_t width = wide ? 32 : 20;
+	const uint64_t table_end = 8 + (uint64_t) count * width;
+
+	if (count == 0 || count > MLDR_FAT_MAX_ARCHES || table_end > file_size || table_end > len)
+		return MLDR_FAT_STRICT_BAD_HEADER;
+
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const uint8_t* row = data + 8 + (size_t) i * width;
+		if (rd32(row, big) != cputype)
+			continue;
+
+		const uint64_t off = wide ? rd64(row + 8, big) : rd32(row + 8, big);
+		const uint64_t size = wide ? rd64(row + 16, big) : rd32(row + 12, big);
+		if (size == 0)
+			return MLDR_FAT_STRICT_EMPTY;
+		if (off < table_end)
+			return MLDR_FAT_STRICT_IN_TABLE;
+		if (off > file_size)
+			return MLDR_FAT_STRICT_PAST_EOF;
+		if (size > file_size - off)
+			return MLDR_FAT_STRICT_SIZE_PAST_EOF;
+		if (off & (page - 1))
+			return MLDR_FAT_STRICT_UNALIGNED;
+		if (out != NULL)
+		{
+			out->offset = off;
+			out->size = size;
+			out->cputype = cputype;
+			out->cpusubtype = rd32(row + 4, big);
+		}
+		return MLDR_FAT_STRICT_OK;
+	}
+	return MLDR_FAT_STRICT_NO_MATCH;
+}
