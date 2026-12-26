@@ -250,3 +250,14 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# HeroDataClient
+if (TARGET HeroDataClient AND DARLING_ARCHS_64BIT)
+	darling_guest_test(herodataclient ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES ProtocolBuffer HeroDataClient)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET herodataclient_${arch})
+			target_include_directories(herodataclient_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/private-frameworks/HeroDataClient/include")
+		endif()
+	endforeach()
+endif()
