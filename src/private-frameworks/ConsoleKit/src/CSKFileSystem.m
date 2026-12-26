@@ -51,13 +51,13 @@
 		&& [[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory] && isDirectory;
 }
 
-// Darling cannot decode kernel trace files, so none is reported as one Console could open.
+// Darling cannot decode kernel trace files, so none is reported as one that could be opened.
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path
 {
 	return NO;
 }
 
-// Private selector that Console calls; its signature (v40@0:8@16@24@?32) is the one the runtime reports.
+// Private selector that applications call; its signature (v40@0:8@16@24@?32) is the one the runtime reports.
 // GUESS: the completion handler gets the NSURLs of the regular files under url (url itself for a readable file), on a
 // background queue; target is not used. None of this has been observed on macOS.
 // Test: tests/src/consolekit-sources.m
