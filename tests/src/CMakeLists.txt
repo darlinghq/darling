@@ -250,3 +250,8 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# JetPack (LP64 only)
+if (ENABLE_TESTS AND TARGET JetPack AND DARLING_ARCHS_64BIT)
+	darling_guest_test(jetpack ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES JetPack)
+endif()
