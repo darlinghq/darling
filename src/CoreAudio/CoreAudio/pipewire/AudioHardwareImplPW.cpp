@@ -13,16 +13,22 @@ the Free Software Foundation, either version 3 of the License, or
 #include "AudioHardwareStreamPWInput.h"
 #include "AudioHardwareStreamPWOutput.h"
 #include "PWConfig.h"
+#include "../pulse/AudioHardwareImplPA.h"
 #include <CoreAudio/AudioHardwareBase.h>
+#include <pipe_client.h>
 #include <pipe_volume.h>
 #include <CoreAudio/HostTime.h>
 #include <CoreFoundation/CFString.h>
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <thread>
+#include <unistd.h>
 
 namespace {
 // Process-wide settings have no server-side representation in PipeWire; the
@@ -108,7 +114,7 @@ AudioHardwareImplPW::AudioHardwareImplPW(AudioObjectID myId, const char* name,
 	const char* uid, bool input, const char* role, uint32_t nodeId,
 	uint32_t channels, uint32_t rate)
 : AudioHardwareImpl(myId), m_system(false), m_input(input), m_role(role ? role : "")
-, m_nodeId(nodeId), m_channels(channels), m_rate(rate)
+, m_nodeId(nodeId), m_channels{channels}, m_rate{rate}
 {
 	m_name = CFStringCreateWithCString(nullptr, name ? name : "PipeWire", kCFStringEncodingUTF8);
 	m_uid = CFStringCreateWithCString(nullptr, uid ? uid : "PipeWire", kCFStringEncodingUTF8);
@@ -135,9 +141,10 @@ void AudioHardwareImplPW::refreshFormat()
 {
 	// A device's channel count is a property of the server node, not of the
 	// client's stream. Keep it current so applications see the real layout.
-	if (m_channels && m_asbd.mChannelsPerFrame != m_channels)
+	const uint32_t channels = m_channels.load();
+	if (channels && m_asbd.mChannelsPerFrame != channels)
 	{
-		m_asbd.mChannelsPerFrame = m_channels;
+		m_asbd.mChannelsPerFrame = channels;
 		m_asbd.mBytesPerFrame = m_asbd.mBytesPerPacket =
 			m_asbd.mChannelsPerFrame * m_asbd.mBitsPerChannel / 8;
 	}
@@ -145,8 +152,6 @@ void AudioHardwareImplPW::refreshFormat()
 
 AudioHardwareImplPW::~AudioHardwareImplPW()
 {
-	if (auto* client = m_volumeClient.load())
-		darling_pw_volume_close(client);
 	if (!m_system)
 	{
 		CFRelease(m_name);
@@ -207,8 +212,8 @@ OSStatus AudioHardwareImplPW::systemPropertyData(const AudioObjectPropertyAddres
 		}
 		case kAudioHardwarePropertyDevices:
 		{
-			const auto& nodes = PWAudioDevices();
-			if (nodes.empty())
+			const auto nodes = PWAudioDevices();
+			if (nodes.empty() && PWDefaultOutputDevice() == kPWDefaultOutputObject)
 			{
 				const AudioObjectID devices[] = {
 					kPWDefaultOutputObject, kPWDefaultInputObject, kPWSystemOutputObject };
@@ -250,6 +255,11 @@ OSStatus AudioHardwareImplPW::systemPropertyData(const AudioObjectPropertyAddres
 		case kAudioHardwarePropertyDeviceForUID:
 		case kAudioHardwarePropertyTranslateUIDToDevice:
 			return translateUID(address, qualifierDataSize, qualifierData, ioDataSize, outData);
+		case kAudioHardwarePropertyServiceRestarted:
+		{
+			const UInt32 value = 0;
+			return reply(ioDataSize, outData, &value, sizeof(value));
+		}
 		case kAudioHardwarePropertyUserSessionIsActiveOrHeadless:
 		{
 			const UInt32 active = 1;
@@ -353,7 +363,7 @@ OSStatus AudioHardwareImplPW::devicePropertyData(const AudioObjectPropertyAddres
 			float linear;
 			int muted;
 			Float32 volume = m_volume.load(std::memory_order_relaxed);
-			if (auto* client = volumeClient(); client && darling_pw_volume_get(client, &linear, &muted) == 0)
+			if (auto client = volumeClient(); client && darling_pw_volume_get(client.get(), &linear, &muted) == 0)
 				volume = std::cbrt(std::min(std::max(linear, 0.f), 1.f));
 			return reply(ioDataSize, outData, &volume, sizeof(volume));
 		}
@@ -362,7 +372,7 @@ OSStatus AudioHardwareImplPW::devicePropertyData(const AudioObjectPropertyAddres
 			float linear;
 			int muted;
 			UInt32 muted32 = m_mute.load(std::memory_order_relaxed);
-			if (auto* client = volumeClient(); client && darling_pw_volume_get(client, &linear, &muted) == 0)
+			if (auto client = volumeClient(); client && darling_pw_volume_get(client.get(), &linear, &muted) == 0)
 				muted32 = muted ? 1 : 0;
 			return reply(ioDataSize, outData, &muted32, sizeof(muted32));
 		}
@@ -378,7 +388,7 @@ OSStatus AudioHardwareImplPW::devicePropertyData(const AudioObjectPropertyAddres
 		}
 		case kAudioDevicePropertyDeviceIsAlive:
 		{
-			const UInt32 alive = 1;
+			const UInt32 alive = isAlive() ? 1 : 0;
 			return reply(ioDataSize, outData, &alive, sizeof(alive));
 		}
 		case kAudioDevicePropertyVolumeDecibelsToScalar:
@@ -470,9 +480,16 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 			setting->store(*static_cast<const UInt32*>(inData), std::memory_order_relaxed);
 			return kAudioHardwareNoError;
 		}
+		// The server has one default sink, which also is the system output.
 		if (address->mSelector == kAudioHardwarePropertyDefaultOutputDevice
+			|| address->mSelector == kAudioHardwarePropertyDefaultSystemOutputDevice
 			|| address->mSelector == kAudioHardwarePropertyDefaultInputDevice)
-			return kAudioHardwareNoError;
+		{
+			if (!inData || dataSize != sizeof(AudioDeviceID))
+				return kAudioHardwareBadPropertySizeError;
+			return setDefaultDevice(*static_cast<const AudioDeviceID*>(inData),
+				address->mSelector == kAudioHardwarePropertyDefaultInputDevice);
+		}
 		return AudioHardwareImpl::setPropertyData(address, qualifierDataSize,
 			qualifierData, dataSize, inData);
 	}
@@ -487,8 +504,8 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 			m_volume.store(scalar, std::memory_order_relaxed);
 			// The server stores linear gain; the scalar follows the cubic curve
 			// that desktop mixers use, so both show the same percentage.
-			if (auto* client = volumeClient())
-				darling_pw_volume_set_linear(client, scalar * scalar * scalar);
+			if (auto client = volumeClient())
+				darling_pw_volume_set_linear(client.get(), scalar * scalar * scalar);
 			notifyPropertyChanged(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
 			return kAudioHardwareNoError;
 		}
@@ -496,8 +513,8 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 			if (!inData || dataSize != sizeof(UInt32))
 				return kAudioHardwareBadPropertySizeError;
 			m_mute.store(*static_cast<const UInt32*>(inData) ? 1 : 0, std::memory_order_relaxed);
-			if (auto* client = volumeClient())
-				darling_pw_volume_set_mute(client, m_mute.load(std::memory_order_relaxed));
+			if (auto client = volumeClient())
+				darling_pw_volume_set_mute(client.get(), m_mute.load(std::memory_order_relaxed));
 			notifyPropertyChanged(kAudioDevicePropertyMute, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard);
 			return kAudioHardwareNoError;
 		case kAudioDevicePropertyNominalSampleRate:
@@ -518,13 +535,24 @@ OSStatus AudioHardwareImplPW::setPropertyData(const AudioObjectPropertyAddress* 
 	}
 }
 
-darling_pw_volume* AudioHardwareImplPW::volumeClient()
+std::shared_ptr<darling_pw_volume> AudioHardwareImplPW::volumeClient()
 {
 	if (m_system)
 		return nullptr;
+	// Declared before the lock, so closed without it: closing waits for a listener that may be calling into the device.
+	std::shared_ptr<darling_pw_volume> dead;
 	std::lock_guard<std::mutex> lock(m_volumeMutex);
-	if (auto* existing = m_volumeClient.load())
-		return existing;
+	if (m_volumeOwner)
+	{
+		float linear;
+		int muted;
+		if (darling_pw_volume_get(m_volumeOwner.get(), &linear, &muted) != -EPIPE)
+			return m_volumeOwner;
+		// The server has gone; perhaps there is a new one.
+		dead.swap(m_volumeOwner);
+	}
+	if (!m_alive.load())
+		return nullptr;
 	// Without a server the connection attempt fails at once; it is repeated
 	// at most once a second so that a server started later is picked up.
 	const auto now = std::chrono::steady_clock::now();
@@ -532,11 +560,10 @@ darling_pw_volume* AudioHardwareImplPW::volumeClient()
 		&& now - m_volumeAttempt < std::chrono::seconds(1))
 		return nullptr;
 	m_volumeAttempt = now;
-	const darling_pw_volume_events events = { &AudioHardwareImplPW::volumeChangedByServer };
 	darling_pw_volume* client = nullptr;
 	const int status = m_nodeId
-		? darling_pw_volume_open_node(m_nodeId, m_input ? 1 : 0, &events, this, &client)
-		: darling_pw_volume_open(m_input ? 0 : 1, &events, this, &client);
+		? darling_pw_volume_open_node(m_nodeId, m_input ? 1 : 0, &client)
+		: darling_pw_volume_open(m_input ? 0 : 1, &client);
 	if (status != 0)
 		return nullptr;
 	// What the listeners are measured against: the values the server has now.
@@ -547,22 +574,77 @@ darling_pw_volume* AudioHardwareImplPW::volumeClient()
 		m_volume.store(std::cbrt(std::min(std::max(linear, 0.f), 1.f)), std::memory_order_relaxed);
 		m_mute.store(muted ? 1 : 0, std::memory_order_relaxed);
 	}
-	m_volumeClient.store(client);
-	return client;
+	m_volumeOwner = std::shared_ptr<darling_pw_volume>(client, darling_pw_volume_close);
+	return m_volumeOwner;
 }
 
-void AudioHardwareImplPW::volumeChangedByServer(void* userData)
+void AudioHardwareImplPW::serverLost()
 {
-	static_cast<AudioHardwareImplPW*>(userData)->volumeChanged();
+	{
+		std::shared_ptr<darling_pw_volume> dead; // closed without the lock, as in volumeClient()
+		std::lock_guard<std::mutex> lock(m_volumeMutex);
+		dead.swap(m_volumeOwner);
+		m_volumeAttempt = {};
+	}
+
+	decltype(m_streams) streams;
+	{
+		std::lock_guard<std::mutex> lock(m_procMutex);
+		streams.swap(m_streams);
+	}
+	if (streams.empty())
+		return;
+	// Stopping joins the thread of the IOProc, which may be calling into the device.
+	streams.clear();
+	notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);
+	notifyPropertyChanged(kAudioDevicePropertyDeviceIsRunningSomewhere);
 }
 
-// Runs on the PipeWire thread when the server's values differ from the last ones seen.
+void AudioHardwareImplPW::watchVolumeAgain()
+{
+	if (!m_volumeWatched.load())
+		return;
+	{
+		// The server is there: an attempt that failed a moment ago says nothing about this one.
+		std::lock_guard<std::mutex> lock(m_volumeMutex);
+		m_volumeAttempt = {};
+	}
+	volumeChanged();
+}
+
+// The thread that tells the listeners about the server's changes. PipeWire's own threads cannot: they are not threads of macOS
+// code, which finds its thread data in a register that such a thread has from whichever thread started it, dead or alive.
+void AudioHardwareImplPW::watchVolumes()
+{
+	uint32_t seen = 0;
+	for (;;)
+	{
+		seen = darling_pw_volume_wait(seen);
+		std::vector<AudioHardwareImplPW*> objects;
+		{
+			std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+			for (auto& object : PAGetObjectMap())
+			{
+				if (object.first != kAudioObjectSystemObject)
+					objects.push_back(static_cast<AudioHardwareImplPW*>(object.second.get()));
+			}
+		}
+		// The objects live for as long as the process.
+		for (AudioHardwareImplPW* object : objects)
+		{
+			if (object->m_volumeWatched.load())
+				object->volumeChanged();
+		}
+	}
+}
+
+// Tells the listeners if the server's values differ from the last ones seen.
 void AudioHardwareImplPW::volumeChanged()
 {
 	float linear;
 	int muted;
-	darling_pw_volume* client = m_volumeClient.load();
-	if (!client || darling_pw_volume_get(client, &linear, &muted) != 0)
+	const std::shared_ptr<darling_pw_volume> client = volumeClient();
+	if (!client || darling_pw_volume_get(client.get(), &linear, &muted) != 0)
 		return;
 	const Float32 scalar = std::cbrt(std::min(std::max(linear, 0.f), 1.f));
 	if (std::fabs(m_volume.exchange(scalar, std::memory_order_relaxed) - scalar) > 1e-4f)
@@ -577,7 +659,12 @@ OSStatus AudioHardwareImplPW::addPropertyListener(const AudioObjectPropertyAddre
 	// Server-side changes can only be reported while the connection is open.
 	if (address->mSelector == kAudioDevicePropertyVolumeScalar
 		|| address->mSelector == kAudioDevicePropertyMute)
+	{
+		m_volumeWatched = true;
 		volumeClient();
+		static std::once_flag once;
+		std::call_once(once, []{ std::thread(watchVolumes).detach(); });
+	}
 	return AudioHardwareImpl::addPropertyListener(address, listener, clientData);
 }
 
@@ -588,6 +675,7 @@ OSStatus AudioHardwareImplPW::isPropertySettable(const AudioObjectPropertyAddres
 	{
 		if (systemSetting(address->mSelector)
 			|| address->mSelector == kAudioHardwarePropertyDefaultOutputDevice
+			|| address->mSelector == kAudioHardwarePropertyDefaultSystemOutputDevice
 			|| address->mSelector == kAudioHardwarePropertyDefaultInputDevice)
 		{
 			*outIsSettable = true;
@@ -709,22 +797,225 @@ AudioHardwareImplPWDevice::AudioHardwareImplPWDevice(AudioObjectID myId,
 {
 }
 
+// The role objects name no node: their streams and volume go to whatever the server's
+// default is.
 AudioHardwareImplPWOutput::AudioHardwareImplPWOutput(AudioObjectID myId, const char* role)
-: AudioHardwareImplPW(myId,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->name.c_str() : "PipeWire Output",
-	PWUIDForDevice(myId) ? PWUIDForDevice(myId) : "PipeWire:Output", false, role,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->nodeId : 0,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->channels : 2,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->rate : 48000)
+: AudioHardwareImplPW(myId, "PipeWire Output", PWUIDForDevice(myId).c_str(), false, role, 0, 2, 48000)
 {
 }
 
 AudioHardwareImplPWInput::AudioHardwareImplPWInput(AudioObjectID myId)
-: AudioHardwareImplPW(myId,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->name.c_str() : "PipeWire Input",
-	PWUIDForDevice(myId) ? PWUIDForDevice(myId) : "PipeWire:Input", true, "capture",
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->nodeId : 0,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->channels : 2,
-	PWDeviceInfoForID(myId) ? PWDeviceInfoForID(myId)->rate : 48000)
+: AudioHardwareImplPW(myId, "PipeWire Input", PWUIDForDevice(myId).c_str(), true, "capture", 0, 2, 48000)
 {
+}
+
+OSStatus AudioHardwareImplPW::start(AudioDeviceIOProcID procID, AudioTimeStamp* requestedStartTime, UInt32 flags)
+{
+	if (!isAlive())
+		return kAudioHardwareBadDeviceError;
+	return AudioHardwareImpl::start(procID, requestedStartTime, flags);
+}
+
+namespace {
+struct DefaultDevices
+{
+	AudioObjectID output, input;
+};
+
+DefaultDevices defaultDevices()
+{
+	return { PWDefaultOutputDevice(), PWDefaultInputDevice() };
+}
+
+// Gives the role objects the format of the current default node.
+void updateRoleFormats()
+{
+	for (const AudioObjectID role : { kPWDefaultOutputObject, kPWDefaultInputObject, kPWSystemOutputObject })
+	{
+		PWDeviceInfo info;
+		if (!PWDeviceInfoForID(role, info))
+			continue;
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		auto it = PAGetObjectMap().find(role);
+		if (it != PAGetObjectMap().end())
+			static_cast<AudioHardwareImplPW*>(it->second.get())->setNodeFormat(info.channels, info.rate);
+	}
+}
+
+// Held while the list of devices and the objects of the HAL change, not while listeners run.
+std::mutex& applyMutex()
+{
+	static std::mutex* mutex = new std::mutex();
+	return *mutex;
+}
+
+// Brings the objects of the HAL in line with the server and tells the listeners what changed.
+// With `lost` the server is gone, and all its devices with it.
+bool applyDeviceChanges(bool lost = false)
+{
+	AudioHardwareImpl* system = nullptr;
+	std::vector<AudioHardwareImplPW*> gone, all;
+	bool added = false;
+	DefaultDevices oldDefaults, newDefaults;
+	{
+		std::lock_guard<std::mutex> applyLock(applyMutex());
+		const std::vector<PWDeviceInfo> before = PWAudioDevices();
+		oldDefaults = defaultDevices();
+		if (lost)
+			PWForgetAudioDevices();
+		else if (!PWRefreshAudioDevices())
+			return false;
+		const std::vector<PWDeviceInfo> after = PWAudioDevices();
+		newDefaults = defaultDevices();
+
+		auto listed = [](const std::vector<PWDeviceInfo>& devices, AudioObjectID id) {
+			return std::any_of(devices.begin(), devices.end(), [id](const PWDeviceInfo& d) { return d.id == id; });
+		};
+
+		{
+			std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+			auto& objects = PAGetObjectMap();
+			system = objects.at(kAudioObjectSystemObject).get();
+			for (const auto& device : after)
+			{
+				auto it = objects.find(device.id);
+				if (it == objects.end())
+				{
+					objects.emplace(device.id, std::make_unique<AudioHardwareImplPWDevice>(device.id, device,
+						device.input ? "capture" : "playback"));
+					added = true;
+				}
+				else
+					static_cast<AudioHardwareImplPW*>(it->second.get())->setNodeFormat(device.channels, device.rate);
+			}
+			for (const auto& device : before)
+			{
+				auto it = objects.find(device.id);
+				if (listed(after, device.id) || it == objects.end())
+					continue;
+				auto* object = static_cast<AudioHardwareImplPW*>(it->second.get());
+				object->markDead();
+				gone.push_back(object);
+			}
+			for (auto& object : objects)
+			{
+				if (object.first != kAudioObjectSystemObject)
+					all.push_back(static_cast<AudioHardwareImplPW*>(object.second.get()));
+			}
+		}
+		updateRoleFormats();
+	}
+
+	// The objects live for as long as the process, and no lock is held: listeners call back.
+	if (lost)
+	{
+		for (AudioHardwareImplPW* device : all)
+			device->serverLost();
+	}
+	for (AudioHardwareImplPW* device : gone)
+		device->notifyPropertyChanged(kAudioDevicePropertyDeviceIsAlive);
+	if (added || !gone.empty())
+		system->notifyPropertyChanged(kAudioHardwarePropertyDevices);
+	if (newDefaults.output != oldDefaults.output)
+	{
+		system->notifyPropertyChanged(kAudioHardwarePropertyDefaultOutputDevice);
+		system->notifyPropertyChanged(kAudioHardwarePropertyDefaultSystemOutputDevice);
+	}
+	if (newDefaults.input != oldDefaults.input)
+		system->notifyPropertyChanged(kAudioHardwarePropertyDefaultInputDevice);
+	if (!lost)
+	{
+		for (AudioHardwareImplPW* device : all)
+			device->watchVolumeAgain();
+	}
+	return true;
+}
+
+void notifyServiceRestarted()
+{
+	AudioHardwareImpl* system;
+	{
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		system = PAGetObjectMap().at(kAudioObjectSystemObject).get();
+	}
+	system->notifyPropertyChanged(kAudioHardwarePropertyServiceRestarted);
+}
+
+void monitorDevices()
+{
+	bool restarted = false;
+	for (;;)
+	{
+		darling_pw_audio_monitor* monitor = nullptr;
+		if (darling_pw_audio_monitor_start(&monitor) == 0)
+		{
+			const int fd = darling_pw_audio_monitor_fd(monitor);
+			char bytes[64];
+			int changed;
+			// read() is interrupted and resumed by thread_suspend(); a call that blocked in the host library would not be.
+			for (;;)
+			{
+				const ssize_t n = read(fd, bytes, sizeof(bytes));
+				if (n < 0 && errno == EINTR)
+					continue;
+				if (n <= 0)
+					break;
+				changed = darling_pw_audio_monitor_check(monitor);
+				if (changed < 0)
+					break;
+				if (changed == 0)
+					continue;
+				// A change comes as several events (the node, then the new default).
+				usleep(100000);
+				if (applyDeviceChanges() && restarted)
+				{
+					restarted = false;
+					notifyServiceRestarted();
+				}
+			}
+			darling_pw_audio_monitor_stop(monitor);
+			// The server is gone. What it has when it is back are new devices.
+			applyDeviceChanges(true);
+			restarted = true;
+		}
+		sleep(1);
+	}
+}
+}
+
+OSStatus AudioHardwareImplPW::setDefaultDevice(AudioObjectID device, bool input)
+{
+	// The objects that stand for the default follow it already.
+	if (device == kPWDefaultOutputObject || device == kPWDefaultInputObject || device == kPWSystemOutputObject)
+		return kAudioHardwareNoError;
+
+	PWDeviceInfo info;
+	if (!PWDeviceInfoForID(device, info))
+	{
+		std::lock_guard<std::mutex> lock(PAGetObjectMapMutex());
+		// The system object and unknown IDs are no devices; a removed device is one.
+		const bool removed = device != kAudioObjectSystemObject && PAGetObjectMap().count(device);
+		return removed ? kAudioHardwareBadDeviceError : kAudioHardwareBadObjectError;
+	}
+	if (info.input != input)
+		return kAudioHardwareIllegalOperationError;
+	if (darling_pw_set_default_audio_node(info.nodeName.c_str(), input ? 1 : 0) != 0)
+		return kAudioHardwareUnspecifiedError;
+
+	// The session manager applies the choice a moment later; the new default is in
+	// effect when this returns, as the callers of the HAL expect.
+	for (int i = 0; i < 40; i++)
+	{
+		applyDeviceChanges();
+		if ((input ? PWDefaultInputDevice() : PWDefaultOutputDevice()) == device)
+			break;
+		usleep(25000);
+	}
+	return kAudioHardwareNoError;
+}
+
+void PWStartDeviceMonitor()
+{
+	updateRoleFormats();
+	std::thread(monitorDevices).detach();
 }

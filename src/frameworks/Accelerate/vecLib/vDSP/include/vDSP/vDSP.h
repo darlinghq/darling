@@ -164,6 +164,7 @@ void vDSP_biquadD(vDSP_biquad_SetupD __Setup, double* __Delay, const double* __X
 vDSP_biquad_Setup vDSP_biquad_CreateSetup(const double* __Coefficients, vDSP_Length __M);
 vDSP_biquad_SetupD vDSP_biquad_CreateSetupD(const double* __Coefficients, vDSP_Length __M);
 void vDSP_biquad_DestroySetup(vDSP_biquad_Setup __Setup);
+void vDSP_biquad_SetCoefficientsDouble(vDSP_biquad_Setup __Setup, const double* __Coefficients, vDSP_Length __Start_sec, vDSP_Length __Nsec);
 void vDSP_biquad_DestroySetupD(vDSP_biquad_SetupD __Setup);
 void vDSP_biquadm(vDSP_biquadm_Setup __Setup, const float* const* __X, vDSP_Stride __IX, float* const* __Y, vDSP_Stride __IY, vDSP_Length __N);
 void* vDSP_biquadmD(void);

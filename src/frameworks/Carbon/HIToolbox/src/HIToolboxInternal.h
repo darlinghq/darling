@@ -63,6 +63,12 @@ struct OpaqueEventRef
 // previous value, to be restored.
 EventRef _HISetCurrentEvent(EventRef event);
 
+#ifndef __LP64__
+// Installs the handlers of a class and of its base classes on the target of a new object (ToolboxObjectClass.c). paramErr if there is no such class
+struct OpaqueToolboxObjectClassRef;
+OSStatus _HIToolboxObjectClassAttach(struct OpaqueToolboxObjectClassRef* cls, EventTargetRef target);
+#endif
+
 // Time now, in the unit of EventTime
 EventTime _HICurrentTime(void);
 
@@ -271,6 +277,14 @@ void _HIClassicScreenRestoreBits(void* saved);
 // into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
 // color. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
 bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
+
+// Restores what GetGWorld gave before the Toolbox drew somewhere else. Not SetGWorld, which sets the device of the port over the
+// one given for an offscreen world: the program may have had another device current with that port (SetPort leaves the device).
+static inline void _HIRestorePortAndDevice(CGrafPtr port, GDHandle device)
+{
+	SetPort((GrafPtr) port);
+	SetGDevice(device);
+}
 bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)

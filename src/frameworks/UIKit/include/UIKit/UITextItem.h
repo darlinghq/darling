@@ -58,6 +58,12 @@ UIKIT_EXTERN NSAttributedStringKey const UITextItemTagAttributeName;
 + (instancetype)configurationWithPreview:(nullable UITextItemMenuPreview *)preview menu:(UIMenu *)menu;
 @end
 
+@class UIImage;
+
+@interface NSTextAttachment (UIKitImageAdditions)
++ (NSTextAttachment *)textAttachmentWithImage:(UIImage *)image;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

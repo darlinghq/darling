@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIApplicationStoryboard.h"
 #import "UIKitPrivate.h"
 #import <objc/message.h>
@@ -52,7 +53,8 @@ UIApplicationOpenExternalURLOptionsKey const UIApplicationOpenURLOptionUniversal
 NSString *const UIApplicationOpenSettingsURLString = @"app-settings:";
 NSString *const UIApplicationOpenNotificationSettingsURLString = @"app-settings:notifications";
 
-static UIApplication *sSharedApplication;
+// Applications bind this name to read the shared application without creating it.
+UIApplication *UIApp;
 
 @interface UIApplication ()
 - (void)_willFinishLaunching;
@@ -83,9 +85,9 @@ static UIApplication *sSharedApplication;
 
 + (UIApplication *)sharedApplication
 {
-	if (sSharedApplication == nil)
-		sSharedApplication = [[UIApplication alloc] init];
-	return sSharedApplication;
+	if (UIApp == nil)
+		UIApp = [[UIApplication alloc] init];
+	return UIApp;
 }
 
 - (instancetype)init
@@ -94,8 +96,8 @@ static UIApplication *sSharedApplication;
 		_applicationState = UIApplicationStateInactive;
 		_connectedScenes = [[NSMutableSet alloc] init];
 		_openSessions = [[NSMutableSet alloc] init];
-		if (sSharedApplication == nil)
-			sSharedApplication = self;
+		if (UIApp == nil)
+			UIApp = self;
 	}
 	return self;
 }
@@ -294,6 +296,7 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 - (void)_destroySceneSession:(UISceneSession *)session
 {
 	UIScene *scene = [session scene];
+	id<UIApplicationDelegate> delegate = _delegate;
 	if (scene != nil) {
 		[scene _setActivationState:UISceneActivationStateBackground];
 		if ([scene isKindOfClass:[UIWindowScene class]]) {
@@ -303,16 +306,23 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 			[[windowScene _hostWindow] setClient:nil];
 			[[windowScene _hostWindow] close];
 		}
+		/* QUIRK: the application delegate hears of the discarded session
+		 * before the scene disconnects.  Not documented.  Evidence: black-box
+		 * observation on macOS 26.7.3 (tier 2).
+		 * Test: tests/src/uikit_scene_sessions.m */
+		[_openSessions removeObject:session];
+		if ([delegate respondsToSelector:@selector(application:didDiscardSceneSessions:)])
+			[delegate application:self didDiscardSceneSessions:[NSSet setWithObject:session]];
 		[scene _setActivationState:UISceneActivationStateUnattached];
 		if ([[scene delegate] respondsToSelector:@selector(sceneDidDisconnect:)])
 			[[scene delegate] sceneDidDisconnect:scene];
 		[[NSNotificationCenter defaultCenter] postNotificationName:UISceneDidDisconnectNotification object:scene];
 		[_connectedScenes removeObject:scene];
+	} else {
+		[_openSessions removeObject:session];
+		if ([delegate respondsToSelector:@selector(application:didDiscardSceneSessions:)])
+			[delegate application:self didDiscardSceneSessions:[NSSet setWithObject:session]];
 	}
-	[_openSessions removeObject:session];
-	id<UIApplicationDelegate> delegate = _delegate;
-	if ([delegate respondsToSelector:@selector(application:didDiscardSceneSessions:)])
-		[delegate application:self didDiscardSceneSessions:[NSSet setWithObject:session]];
 }
 
 #pragma mark - Opened URLs
@@ -510,15 +520,20 @@ static UISceneConfiguration *completeConfiguration(UISceneConfiguration *configu
 /* The application object is an instance of principalClassName (UIApplication
  * when nil) and the delegate an instance of delegateClassName.  Never
  * returns. */
+// UITextAttachmentCell.m
+@interface _UITextAttachmentCell : NSObject
+@end
+
 int UIApplicationMain(int argc, char *argv[], NSString *principalClassName, NSString *delegateClassName)
 {
 	@autoreleasepool {
+		_UIFoundationSetTextAttachmentCellClass([_UITextAttachmentCell class]);
 		Class applicationClass = principalClassName != nil ? NSClassFromString(principalClassName) : Nil;
 		if (applicationClass == Nil || ![applicationClass isSubclassOfClass:[UIApplication class]])
 			applicationClass = [UIApplication class];
-		if (sSharedApplication == nil)
-			sSharedApplication = [[applicationClass alloc] init];
-		UIApplication *application = sSharedApplication;
+		if (UIApp == nil)
+			UIApp = [[applicationClass alloc] init];
+		UIApplication *application = UIApp;
 
 		if (delegateClassName != nil) {
 			Class delegateClass = NSClassFromString(delegateClassName);

@@ -231,6 +231,7 @@ NAMED_INTEGER(UITabAccessoryEnvironment, tabAccessoryEnvironment, traitCollectio
 
 - (NSSet<UITrait> *)changedTraitsFromTraitCollection:(UITraitCollection *)other
 {
+	other = other ?: [[UITraitCollection alloc] init];
 	NSMutableArray<Class> *traits = [NSMutableArray arrayWithArray:coreTraits()];
 	NSMutableSet<NSString *> *names = [NSMutableSet setWithArray:[_extra allKeys] ?: @[]];
 	[names addObjectsFromArray:[other->_extra allKeys] ?: @[]];
@@ -393,6 +394,41 @@ static DarlingUIMutableTraits *overridesFor(id object, void (^changed)(void))
 {
 	__weak UIViewController *controller = self;
 	return overridesFor(self, ^{ [[controller viewIfLoaded] _traitsMayHaveChanged]; });
+}
+
+@end
+
+@implementation UIWindowScene (UITraitOverrides)
+
+- (id<UITraitOverrides>)traitOverrides
+{
+	__weak UIWindowScene *scene = self;
+	return overridesFor(self, ^{ [scene _traitsMayHaveChanged]; });
+}
+
+@end
+
+@implementation UIPresentationController (UITraitOverrides)
+
+/* The presentation's, else what it presents from, with its own overrides. */
+- (UITraitCollection *)traitCollection
+{
+	UIView *container = [self containerView];
+	if (container != nil)
+		return [container traitCollection];
+	UITraitCollection *traits = [[[self presentingViewController] traitCollection] _mutableTraits]
+	    ?: [_UIKitSystemTraits() _mutableTraits];
+	UITraitCollection *overrides = _UIKitTraitOverrides(self);
+	if (overrides != nil)
+		[traits _overlay:overrides];
+	return traits;
+}
+
+/* They apply to the container of the presentation and so to what it holds. */
+- (id<UITraitOverrides>)traitOverrides
+{
+	__weak UIPresentationController *controller = self;
+	return overridesFor(self, ^{ [[controller containerView] _traitsMayHaveChanged]; });
 }
 
 @end

@@ -37,6 +37,10 @@ void _MemorySetRecordHeap(const struct MemoryRecordHeap* heap);
 
 void* _RecordNewPtr(size_t size);                  /* zeroed */
 void _RecordDisposePtr(void* p);                   /* NULL is allowed */
+/* Whether a block that _RecordNewPtr made is where a record made now would be: in the installed heap, or anywhere when none is installed. A
+   framework that keeps a record for the life of the process (a table that low memory points to) and made it before the program's heap was
+   installed makes it again when this says no, so that the program can reach it. */
+int _RecordPtrInCurrentHeap(const void* p);
 void** _RecordNewHandle(size_t size);              /* a handle to a zeroed block of size bytes */
 int _RecordSetHandleSize(void** h, size_t size);   /* 0 on success, the block's address may change; the new bytes are zeroed */
 void _RecordDisposeHandle(void** h);               /* NULL is allowed */
@@ -50,6 +54,11 @@ void _RecordDisposeMMHandle(Handle h);
    Memory Manager's DisposeHandle calls it, so that a record handle a program was given (the color table of a device from NewGDevice)
    goes back where it came from when the program disposes of it with DisposeHandle or a call built on it (DisposeCTable). */
 int _RecordHeapDisposeHandle(Handle h);
+/* The same for the size of h (*size) and for a new size (*err: the heap's result, 0 on success), which the Memory Manager's GetHandleSize and
+   SetHandleSize ask first: 1 when the installed heap owns h and answered, 0 otherwise. A color table that QuickDraw made for a program (GetCTable)
+   and the program's own handles that QuickDraw resizes (Palette2CTab) are blocks of that heap in a classic program. */
+int _RecordHeapHandleSize(Handle h, long* size);
+int _RecordHeapSetHandleSize(Handle h, long size, long* err);
 long _RecordGetMMHandleSize(Handle h);   /* GetHandleSize; for a handle of the installed heap its size, whoever made it */
 
 /* The size of the block of a handle, -1 when it cannot be told: with no heap installed the handles of the records are plain

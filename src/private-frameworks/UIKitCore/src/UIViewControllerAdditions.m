@@ -22,6 +22,7 @@
  * the "needs update" calls have nothing to redraw. */
 #import "UIKitPrivate.h"
 #import "UIKitCoreAppearancePrivate.h"
+#import "UIKitBarsPrivate.h"
 #import <objc/runtime.h>
 
 NSExceptionName const UIViewControllerHierarchyInconsistencyException = @"UIViewControllerHierarchyInconsistency";
@@ -308,6 +309,17 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	return [extras(self)->_contentScrollViews[@(edge)] nonretainedObjectValue];
 }
 
+- (UIScrollView *)_barScrollViewForEdge:(NSDirectionalRectEdge)edge
+{
+	UIScrollView *chosen = [self contentScrollViewForEdge:edge];
+	if (chosen != nil)
+		return chosen;
+	for (UIView *view = [self viewIfLoaded]; view != nil; view = [[view subviews] firstObject])
+		if ([view isKindOfClass:[UIScrollView class]])
+			return (UIScrollView *)view;
+	return nil;
+}
+
 @end
 
 #pragma mark - Editing
@@ -341,8 +353,6 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	}
 	return info->_editButton;
 }
-
-- (UISearchDisplayController *)searchDisplayController { return nil; }
 
 @end
 
@@ -395,8 +405,10 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 @implementation UIViewController (UIKitContentUnavailable)
 
 - (id)contentUnavailableConfiguration { return extras(self)->_unavailableConfiguration; }
-/* The state object belongs to the configuration classes; there is none. */
-- (id)contentUnavailableConfigurationState { return nil; }
+- (UIContentUnavailableConfigurationState *)contentUnavailableConfigurationState
+{
+	return [[UIContentUnavailableConfigurationState alloc] initWithTraitCollection:[self traitCollection]];
+}
 
 - (void)setContentUnavailableConfiguration:(id)configuration
 {
@@ -425,7 +437,7 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	});
 }
 
-- (void)updateContentUnavailableConfigurationUsingState:(id)state {}
+- (void)updateContentUnavailableConfigurationUsingState:(UIContentUnavailableConfigurationState *)state {}
 
 @end
 

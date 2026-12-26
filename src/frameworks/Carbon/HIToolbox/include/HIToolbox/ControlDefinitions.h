@@ -26,7 +26,65 @@
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/Appearance.h>
 #include <HIToolbox/Lists.h>
+#include <HIServices/Icons.h>
 #include <CoreServices/CoreServices.h>
+
+#ifndef __LP64__
+// The functions of a user pane, set with SetControlData (Control Manager Reference, "User Pane Functions")
+enum
+{
+	kControlUserPaneDrawProcTag = 'draw',
+	kControlUserPaneHitTestProcTag = 'hitt',
+	kControlUserPaneTrackingProcTag = 'trak',
+	kControlUserPaneIdleProcTag = 'idle',
+	kControlUserPaneKeyDownProcTag = 'keyd',
+	kControlUserPaneActivateProcTag = 'acti',
+	kControlUserPaneFocusProcTag = 'foci',
+	kControlUserPaneBackgroundProcTag = 'back'
+};
+
+typedef void (*ControlUserPaneDrawProcPtr)(ControlRef control, SInt16 part);
+typedef ControlPartCode (*ControlUserPaneHitTestProcPtr)(ControlRef control, Point where);
+typedef ControlPartCode (*ControlUserPaneTrackingProcPtr)(ControlRef control, Point startPt, ControlActionUPP actionProc);
+typedef void (*ControlUserPaneIdleProcPtr)(ControlRef control);
+typedef ControlPartCode (*ControlUserPaneKeyDownProcPtr)(ControlRef control, SInt16 keyCode, SInt16 charCode, SInt16 modifiers);
+typedef void (*ControlUserPaneActivateProcPtr)(ControlRef control, Boolean activating);
+typedef ControlPartCode (*ControlUserPaneFocusProcPtr)(ControlRef control, ControlFocusPart action);
+typedef void (*ControlUserPaneBackgroundProcPtr)(ControlRef control, ControlBackgroundPtr info);
+typedef ControlUserPaneDrawProcPtr ControlUserPaneDrawUPP;
+typedef ControlUserPaneHitTestProcPtr ControlUserPaneHitTestUPP;
+typedef ControlUserPaneTrackingProcPtr ControlUserPaneTrackingUPP;
+typedef ControlUserPaneIdleProcPtr ControlUserPaneIdleUPP;
+typedef ControlUserPaneKeyDownProcPtr ControlUserPaneKeyDownUPP;
+typedef ControlUserPaneActivateProcPtr ControlUserPaneActivateUPP;
+typedef ControlUserPaneFocusProcPtr ControlUserPaneFocusUPP;
+typedef ControlUserPaneBackgroundProcPtr ControlUserPaneBackgroundUPP;
+
+ControlUserPaneDrawUPP NewControlUserPaneDrawUPP(ControlUserPaneDrawProcPtr userRoutine);
+ControlUserPaneHitTestUPP NewControlUserPaneHitTestUPP(ControlUserPaneHitTestProcPtr userRoutine);
+ControlUserPaneTrackingUPP NewControlUserPaneTrackingUPP(ControlUserPaneTrackingProcPtr userRoutine);
+ControlUserPaneIdleUPP NewControlUserPaneIdleUPP(ControlUserPaneIdleProcPtr userRoutine);
+ControlUserPaneKeyDownUPP NewControlUserPaneKeyDownUPP(ControlUserPaneKeyDownProcPtr userRoutine);
+ControlUserPaneActivateUPP NewControlUserPaneActivateUPP(ControlUserPaneActivateProcPtr userRoutine);
+ControlUserPaneFocusUPP NewControlUserPaneFocusUPP(ControlUserPaneFocusProcPtr userRoutine);
+ControlUserPaneBackgroundUPP NewControlUserPaneBackgroundUPP(ControlUserPaneBackgroundProcPtr userRoutine);
+void DisposeControlUserPaneDrawUPP(ControlUserPaneDrawUPP userUPP);
+void DisposeControlUserPaneHitTestUPP(ControlUserPaneHitTestUPP userUPP);
+void DisposeControlUserPaneTrackingUPP(ControlUserPaneTrackingUPP userUPP);
+void DisposeControlUserPaneIdleUPP(ControlUserPaneIdleUPP userUPP);
+void DisposeControlUserPaneKeyDownUPP(ControlUserPaneKeyDownUPP userUPP);
+void DisposeControlUserPaneActivateUPP(ControlUserPaneActivateUPP userUPP);
+void DisposeControlUserPaneFocusUPP(ControlUserPaneFocusUPP userUPP);
+void DisposeControlUserPaneBackgroundUPP(ControlUserPaneBackgroundUPP userUPP);
+void InvokeControlUserPaneDrawUPP(ControlRef control, SInt16 part, ControlUserPaneDrawUPP userUPP);
+ControlPartCode InvokeControlUserPaneHitTestUPP(ControlRef control, Point where, ControlUserPaneHitTestUPP userUPP);
+ControlPartCode InvokeControlUserPaneTrackingUPP(ControlRef control, Point startPt, ControlActionUPP actionProc, ControlUserPaneTrackingUPP userUPP);
+void InvokeControlUserPaneIdleUPP(ControlRef control, ControlUserPaneIdleUPP userUPP);
+ControlPartCode InvokeControlUserPaneKeyDownUPP(ControlRef control, SInt16 keyCode, SInt16 charCode, SInt16 modifiers, ControlUserPaneKeyDownUPP userUPP);
+void InvokeControlUserPaneActivateUPP(ControlRef control, Boolean activating, ControlUserPaneActivateUPP userUPP);
+ControlPartCode InvokeControlUserPaneFocusUPP(ControlRef control, ControlFocusPart action, ControlUserPaneFocusUPP userUPP);
+void InvokeControlUserPaneBackgroundUPP(ControlRef control, ControlBackgroundPtr info, ControlUserPaneBackgroundUPP userUPP);
+#endif
 
 #pragma pack(push, 2)
 
@@ -297,6 +355,11 @@ OSStatus CreatePlacardControl(WindowRef window, const Rect* boundsRect, ControlR
 OSStatus CreateWindowHeaderControl(WindowRef window, const Rect* boundsRect, Boolean isListHeader, ControlRef* outControl);
 OSStatus CreateClockControl(WindowRef window, const Rect* boundsRect, ControlClockType clockType, ControlClockFlags clockFlags, ControlRef* outControl);
 OSStatus CreateImageWellControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* info, ControlRef* outControl);
+OSErr GetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
+OSErr SetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
+OSErr GetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent);
+OSErr SetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent);
+OSErr SetImageWellTransform(ControlRef inButton, IconTransformType inTransform);
 OSStatus CreateEditUnicodeTextControl(WindowRef window, const Rect* boundsRect, CFStringRef text, Boolean isPassword, const ControlFontStyleRec* style, ControlRef* outControl);
 OSStatus CreateRoundButtonControl(WindowRef window, const Rect* boundsRect, ControlRoundButtonSize size, ControlButtonContentInfo* content, ControlRef* outControl);
 OSStatus CreateListBoxControl(WindowRef window, const Rect* boundsRect, Boolean autoSize, SInt16 numRows, SInt16 numColumns, Boolean horizScroll, Boolean vertScroll, SInt16 cellHeight, SInt16 cellWidth, Boolean hasGrowSpace, const ListDefSpec* listDef, ControlRef* outControl);

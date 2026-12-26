@@ -42,7 +42,7 @@ typedef NS_ENUM(NSInteger, PHPickerConfigurationSelection) {
 typedef NS_ENUM(NSInteger, PHPickerMode) {
 	PHPickerModeDefault = 0,
 	PHPickerModeCompact = 1,
-};
+} NS_REFINED_FOR_SWIFT;
 
 typedef NS_OPTIONS(NSUInteger, PHPickerCapabilities) {
 	PHPickerCapabilitiesNone = 0,

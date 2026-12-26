@@ -8,7 +8,10 @@
    Which of the two is decided by the registry of the data sections ("worlds") that a loader prepared (GUESS C84): a
    procDescriptor is a transition vector when it is even, lies inside a registered world and its second long equals that
    world's A5, the vector lying wholly in that world. With several 68k records (a fat CFM-68K plus classic 68k resource, RT 7-6)
-   the one that is a vector is taken. Pure: memory is read through a callback, so no engine is needed to test it. */
+   the one that is a vector is taken. A descriptor with no 68k record and one PowerPC record is a PowerPC routine: its procDescriptor is
+   the routine's transition vector, which the engine calls natively when the process can run PowerPC code (PowerPC System Software,
+   Mixed Mode Manager: a 68k caller of a PowerPC routine goes through such a descriptor; GUESS C160). Pure: memory is read through a
+   callback, so no engine is needed to test it. */
 #ifndef CLASSIC_MM_H
 #define CLASSIC_MM_H
 
@@ -20,24 +23,26 @@
 enum classic_mm_status {
 	CLASSIC_MM_OK,
 	CLASSIC_MM_ERR_RECORD,         /* starts with 0xAAFE but is not a readable RoutineDescriptor */
-	CLASSIC_MM_ERR_POWERPC,        /* no 68k record: a 68k caller cannot run a PowerPC routine here */
+	CLASSIC_MM_ERR_POWERPC,        /* no 68k record and several PowerPC records (the selector-dispatched form): not served */
 	CLASSIC_MM_ERR_AMBIGUOUS,      /* several 68k records, not exactly one a CFM-68K vector (the selector-dispatched form): not served */
 	CLASSIC_MM_ERR_PROCINFO,       /* a procInfo that does not decode, or is register-based (not served for a JSR to a descriptor) */
 	CLASSIC_MM_ERR_STACK,          /* the caller's arguments cannot be read */
 	CLASSIC_MM_ERR_HALF_PREPARED,  /* procDescriptor inside a registered world, but the vector does not lie wholly in it, is unreadable or its second long is not that world's A5 */
 	CLASSIC_MM_ERR_ISA,            /* NewRoutineDescriptor with an ISA that is neither 68k nor PowerPC */
-	CLASSIC_MM_ERR_NEW_POWERPC,    /* NewRoutineDescriptor of a PowerPC routine: a 68k process has no way to run it */
 	CLASSIC_MM_ERR_MEMORY,         /* no memory for a routine descriptor */
+	CLASSIC_MM_ERR_SELECTOR,       /* a selector of _MixedModeDispatch that is not served */
 };
 
 /* What to run: pc, and for a transition vector A1 = vector + 4 and cframe = 1 (the callee takes the C convention whatever the caller's).
-   proc_info is the procInfo of the record chosen, 0 for a pointer that is not a descriptor (a trap served for a JSR to a descriptor needs it) */
+   proc_info is the procInfo of the record chosen, 0 for a pointer that is not a descriptor (a trap served for a JSR to a descriptor needs it).
+   powerpc: the record is a PowerPC one, pc is the routine's transition vector (as the record holds it, not masked) and a1 and cframe are 0 */
 struct classic_mm_target {
 	uint32_t pc;
 	uint32_t a1;
 	int cframe;
 	uint32_t proc_info;
 	int is_descriptor;  /* the pointer was a routine descriptor (its procInfo may be 0 too), not a classic 68k pointer */
+	int powerpc;
 };
 
 /* Registers the data section of a prepared CFM-68K fragment: [data_start, data_start + length) with its A5. Zero (and nothing
@@ -114,7 +119,7 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 /* NewRoutineDescriptor for a 68k process (GUESS C90): the descriptors that were made, so that one (proc, procInfo) is one descriptor and
    DisposeRoutineDescriptor, which frees nothing, does not make the next call of New leak. */
 struct classic_mm_pool {
-	struct classic_mm_made { uint32_t proc, proc_info, upp; } *made;
+	struct classic_mm_made { uint32_t proc, proc_info, isa, upp; } *made;
 	size_t count, capacity;
 };
 void classic_mm_pool_free(struct classic_mm_pool *pool);
@@ -126,10 +131,19 @@ struct classic_mm_mem {
 };
 
 /* NewRoutineDescriptor(proc, procInfo, isa): *upp is 0 for a proc of 0 (before anything else is checked, as the book orders it); otherwise a
-   32-byte descriptor (version 7, one record with the ISA 68k, kUseNativeISA and procDescriptor = proc) that classic_mm_resolve reads as
-   it does any other, whatever proc is. A procInfo that does not decode, an ISA that is not 68k and a PowerPC routine are refused. */
+   32-byte descriptor (version 7, one record with the ISA, kUseNativeISA and procDescriptor = proc) that classic_mm_resolve reads as
+   it does any other, whatever proc is: for kPowerPCISA proc is a PowerPC routine's transition vector (what FindSymbol gives a 68k caller).
+   A procInfo that does not decode and an ISA that is neither 68k nor PowerPC are refused. One (proc, procInfo, isa) is one descriptor. */
 enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, const struct classic_mm_mem *mem, uint32_t proc,
 	uint32_t proc_info, uint32_t isa, uint32_t *upp);
+
+/* _MixedModeDispatch (0xAA59), the trap a classic 68k program reaches NewRoutineDescriptor and DisposeRoutineDescriptor through (the selector
+   in D0.W: 0 and 1, the generated trap list from Multiversal's MixedMode.yaml). The frame is Pascal: from sp up the return address, then the
+   parameters last to first, then New's 4-byte result space; the trap pops the parameters. New's ISAType is a byte, which a Pascal frame keeps
+   in the first (high-order) byte of its 2-byte slot (GUESS C161). a gets the parameters (proc, procInfo, isa; the descriptor), pop and
+   result_at. CLASSIC_MM_ERR_SELECTOR for any other selector (NewFatRoutineDescriptor, SaveMixedModeState, RestoreMixedModeState). */
+enum { CLASSIC_MM_TRAP_NEW = 0, CLASSIC_MM_TRAP_DISPOSE = 1 };
+enum classic_mm_status classic_mm_trap_args(cfm_rd_read read, void *ctx, unsigned selector, uint32_t sp, struct classic_mm_args *out);
 
 /* Calls the Darling function of the AppearanceLib import `which` (CLASSIC_MM_APPEARANCE_FIRST or later) with the narrowed parameters of its frame
    (struct classic_mm_args.args) and returns its result as the 32-bit value that goes in the result space. The wrapper is generated

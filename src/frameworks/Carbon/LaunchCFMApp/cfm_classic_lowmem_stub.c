@@ -10,9 +10,9 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *
 	return 1;
 }
 
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host)
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon)
 {
-	(void)path; (void)file; (void)host;
+	(void)path; (void)file; (void)host; (void)carbon;
 	return 0;
 }
 

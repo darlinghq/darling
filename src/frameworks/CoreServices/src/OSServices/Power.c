@@ -36,3 +36,12 @@ void AutoSleepControl(Boolean enableSleep)
 	// Darling does not expose the guest's idle-sleep policy to the Linux host.
 	(void) enableSleep;
 }
+
+#ifndef __LP64__
+// The number of the last selector of the Power Manager's dispatch: 0, for a Power Manager without the calls that a program looks up
+// this way before it makes them (Power.h). Mojave 10.14.4 i386 gives 0 too.
+short PMSelectorCount(void)
+{
+	return 0;
+}
+#endif

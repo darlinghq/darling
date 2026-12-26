@@ -18,6 +18,7 @@
 */
 #import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
+#import "UIKitBarsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
 #import "UIKitNibCoding.h"
 
@@ -28,10 +29,30 @@ const UIScrollViewDecelerationRate UIScrollViewDecelerationRateFast = 0.99;
 static const CGFloat indicatorThickness = 3;
 static const CGFloat indicatorMargin = 2;
 static const CGFloat indicatorMinimumLength = 20;
-/* Without a momentum phase, a gesture counts as flicked above this speed
- * (points per second), and momentum must arrive within this time. */
+/* The fade times are not documented and macOS does not let them be observed; these
+ * are chosen by eye. */
+static const NSTimeInterval indicatorFadeIn = 0.1, indicatorFadeOut = 0.3;
+
+/* The "Show scroll bars: Always" setting of macOS keeps the indicators up. */
+static BOOL indicatorsAlwaysShown(void)
+{
+	return [[[NSUserDefaults standardUserDefaults] stringForKey:@"AppleShowScrollBars"] isEqualToString:@"Always"];
+}
+/* A gesture counts as flicked above this speed (points per second), when the
+ * scroll events kept coming until it ended. */
 static const CGFloat flickSpeed = 250;
-static const NSTimeInterval momentumWait = 0.1;
+static const NSTimeInterval staleVelocity = 0.15;
+/* QUIRK: a flick approaches its target exponentially with this time constant at
+ * the normal deceleration rate, a scroll past an edge springs back faster, an
+ * animated offset change eases in and out, and the offset past an edge follows
+ * d * (1 - 1 / (x * c / d + 1)) of the scrolled distance x, d being the size of
+ * the view.  Not documented.  Evidence: black-box measurement in a Mac Catalyst
+ * app on macOS 26.7.3 (tier 2); the numbers are approximations.
+ * Test: tests/src/uikit_input_scroll_physics.m */
+static const NSTimeInterval decelerationTime = 0.2;
+static const NSTimeInterval bounceTime = 0.08;
+static const NSTimeInterval animationDuration = 0.3;
+static const CGFloat rubberBandStiffness = 0.075;
 static const CGFloat refreshHeight = 44;
 
 @implementation UIScrollView {
@@ -43,12 +64,18 @@ static const CGFloat refreshHeight = 44;
 	CALayer *_verticalIndicator;
 	CALayer *_horizontalIndicator;
 	UIRefreshControl *_refreshControl;
+	UIEdgeInsets _safeArea;       /* what the safe area added last */
 	BOOL _scrollDisabled;
 	BOOL _dragging;
 	BOOL _decelerating;
-	BOOL _awaitingMomentum;
+	BOOL _flicked;                /* decelerating out of a drag */
 	BOOL _zooming;
+	NSTimer *_animation;          /* a deceleration or an animated offset */
+	CGPoint _animationFrom, _animationTo;
+	NSTimeInterval _animationStart, _animationTime;
+	BOOL _stepping;               /* the animation itself moves the offset */
 	NSUInteger _generation;       /* of the gesture or indicator timers */
+	CGPoint _userDirection;
 	CGPoint _velocity;
 	NSTimeInterval _lastScrollTime;
 	CGFloat _minimumZoomScale, _maximumZoomScale, _zoomScale;
@@ -111,7 +138,10 @@ static const CGFloat refreshHeight = 44;
 - (BOOL)isScrollEnabled { return !_scrollDisabled; }
 - (void)setScrollEnabled:(BOOL)enabled { _scrollDisabled = !enabled; }
 - (BOOL)isTracking { return _dragging; }
-- (BOOL)isDragging { return _dragging; }
+/* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
+ * black-box observation on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_input_scroll_physics.m */
+- (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }
 - (BOOL)isZooming { return _zooming; }
 
@@ -127,9 +157,79 @@ static const CGFloat refreshHeight = 44;
 - (UIEdgeInsets)adjustedContentInset
 {
 	UIEdgeInsets inset = _contentInset;
+	UIEdgeInsets safe = [self _adjustingSafeAreaInsets];
+	inset.top += safe.top;
+	inset.left += safe.left;
+	inset.bottom += safe.bottom;
+	inset.right += safe.right;
 	if (_refreshControl != nil && [_refreshControl isRefreshing])
 		inset.top += refreshHeight;
 	return inset;
+}
+
+/* The part of the safe area that the content is inset by. */
+- (UIEdgeInsets)_adjustingSafeAreaInsets
+{
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentNever)
+		return UIEdgeInsetsZero;
+	UIEdgeInsets safe = [self safeAreaInsets];
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways)
+		return safe;
+	CGSize size = [self bounds].size;
+	if (!(_contentSize.width > size.width || _alwaysBounceHorizontal))
+		safe.left = safe.right = 0;
+	if (_contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentScrollableAxes
+	    && !(_contentSize.height > size.height || _alwaysBounceVertical))
+		safe.top = safe.bottom = 0;
+	return safe;
+}
+
+- (void)setContentInsetAdjustmentBehavior:(UIScrollViewContentInsetAdjustmentBehavior)behavior
+{
+	if (behavior == _contentInsetAdjustmentBehavior)
+		return;
+	CGPoint minimum = [self _minimumOffset];
+	_contentInsetAdjustmentBehavior = behavior;
+	[self _adjustedInsetChangedFrom:minimum];
+}
+
+/* Content that was at its start edge stays there. */
+- (void)_adjustedInsetChangedFrom:(CGPoint)oldMinimum
+{
+	CGPoint offset = [self contentOffset], minimum = [self _minimumOffset];
+	if (CGPointEqualToPoint(oldMinimum, minimum))
+		return;
+	if (offset.x == oldMinimum.x)
+		offset.x = minimum.x;
+	if (offset.y == oldMinimum.y)
+		offset.y = minimum.y;
+	[self setContentOffset:[self _clampOffset:offset]];
+	[self _layoutIndicators];
+	if ([_delegate respondsToSelector:@selector(scrollViewDidChangeAdjustedContentInset:)])
+		[_delegate scrollViewDidChangeAdjustedContentInset:self];
+}
+
+- (void)safeAreaInsetsDidChange
+{
+	[super safeAreaInsetsDidChange];
+	[self _followSafeArea];
+}
+
+- (void)didMoveToWindow
+{
+	[super didMoveToWindow];
+	if ([self window] != nil)
+		[self _followSafeArea];
+}
+
+- (void)_followSafeArea
+{
+	UIEdgeInsets safe = [self _adjustingSafeAreaInsets];
+	if (UIEdgeInsetsEqualToEdgeInsets(safe, _safeArea))
+		return;
+	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
+	_safeArea = safe;
+	[self _adjustedInsetChangedFrom:old];
 }
 
 - (CGPoint)_minimumOffset
@@ -165,6 +265,14 @@ static const CGFloat refreshHeight = 44;
 	CGRect bounds = [self bounds];
 	if (CGPointEqualToPoint(bounds.origin, offset))
 		return;
+	/* Setting the offset ends a deceleration or an animated change. */
+	if (!_stepping && !_dragging)
+		[self _stopAnimation];
+	if (_dragging || _decelerating)
+		_userDirection = CGPointMake((offset.x > bounds.origin.x) - (offset.x < bounds.origin.x),
+		                             (offset.y > bounds.origin.y) - (offset.y < bounds.origin.y));
+	else
+		_userDirection = CGPointZero;
 	bounds.origin = offset;
 	/* Through -setBounds:, which subclasses override. */
 	[self setBounds:bounds];
@@ -174,8 +282,10 @@ static const CGFloat refreshHeight = 44;
 {
 	CGRect old = [self bounds];
 	[super setBounds:bounds];
-	if (!CGPointEqualToPoint(old.origin, bounds.origin))
+	if (!CGPointEqualToPoint(old.origin, bounds.origin)) {
 		[self _didScroll];
+		[self _updateBarEdges];
+	}
 }
 
 - (void)_didScroll
@@ -192,14 +302,77 @@ static const CGFloat refreshHeight = 44;
 - (void)setContentOffset:(CGPoint)offset animated:(BOOL)animated
 {
 	BOOL moved = !CGPointEqualToPoint([self contentOffset], offset);
+	[self _stopAnimation];
+	if (animated && moved && [self window] != nil) {
+		[self _animateTo:offset time:0];
+		return;
+	}
 	[self setContentOffset:offset];
-	/* Animations apply immediately here; the delegate still hears the end. */
 	if (animated && moved)
-		dispatch_async(dispatch_get_main_queue(), ^{
-			id<UIScrollViewDelegate> delegate = [self delegate];
-			if ([delegate respondsToSelector:@selector(scrollViewDidEndScrollingAnimation:)])
-				[delegate scrollViewDidEndScrollingAnimation:self];
-		});
+		dispatch_async(dispatch_get_main_queue(), ^{ [self _didEndScrollingAnimation]; });
+}
+
+#pragma mark - Animation
+
+- (void)_didEndScrollingAnimation
+{
+	if ([_delegate respondsToSelector:@selector(scrollViewDidEndScrollingAnimation:)])
+		[_delegate scrollViewDidEndScrollingAnimation:self];
+}
+
+/* Moves to target: with a time constant, decelerating; with zero, easing in and
+ * out over the animation duration. */
+- (void)_animateTo:(CGPoint)target time:(NSTimeInterval)time
+{
+	[_animation invalidate];
+	_animationFrom = [self contentOffset];
+	_animationTo = target;
+	_animationTime = time;
+	_animationStart = [NSDate timeIntervalSinceReferenceDate];
+	_animation = [NSTimer timerWithTimeInterval:1.0 / 60 target:self selector:@selector(_animationStep:)
+	                                   userInfo:nil repeats:YES];
+	[[NSRunLoop mainRunLoop] addTimer:_animation forMode:NSRunLoopCommonModes];
+}
+
+- (void)_stopAnimation
+{
+	if (_animation == nil)
+		return;
+	[_animation invalidate];
+	_animation = nil;
+	_decelerating = _flicked = NO;
+}
+
+- (void)_animationStep:(NSTimer *)timer
+{
+	NSTimeInterval elapsed = [NSDate timeIntervalSinceReferenceDate] - _animationStart;
+	CGPoint offset = _animationTo;
+	BOOL done;
+	if (_animationTime > 0) {
+		double left = exp(-elapsed / _animationTime);
+		offset.x -= (_animationTo.x - _animationFrom.x) * left;
+		offset.y -= (_animationTo.y - _animationFrom.y) * left;
+		done = fabs(offset.x - _animationTo.x) < 0.5 && fabs(offset.y - _animationTo.y) < 0.5;
+	} else {
+		double t = MIN(elapsed / animationDuration, 1);
+		double eased = (1 - cos(M_PI * t)) / 2;
+		offset.x = _animationFrom.x + (_animationTo.x - _animationFrom.x) * eased;
+		offset.y = _animationFrom.y + (_animationTo.y - _animationFrom.y) * eased;
+		done = t >= 1;
+	}
+	done = done || [self window] == nil;
+	_stepping = YES;
+	[self setContentOffset:done ? _animationTo : offset];
+	_stepping = NO;
+	/* The delegate may have stopped or replaced the animation. */
+	if (!done || timer != _animation)
+		return;
+	[_animation invalidate];
+	_animation = nil;
+	if (_decelerating)
+		[self _endDecelerating];
+	else
+		[self _didEndScrollingAnimation];
 }
 
 - (CGSize)contentSize { return _contentSize; }
@@ -264,8 +437,7 @@ static const CGFloat refreshHeight = 44;
 - (CALayer *)_newIndicator
 {
 	CALayer *layer = [CALayer layer];
-	CGFloat white = _indicatorStyle == UIScrollViewIndicatorStyleWhite ? 1 : 0;
-	[layer setBackgroundColor:[[UIColor colorWithWhite:white alpha:0.35] CGColor]];
+	[layer setOpacity:0];
 	[layer setCornerRadius:indicatorThickness / 2];
 	[layer setZPosition:1000];
 	[layer setHidden:YES];
@@ -280,7 +452,7 @@ static const CGFloat refreshHeight = 44;
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
 	if (_verticalIndicator != nil) {
-		UIEdgeInsets inset = _verticalScrollIndicatorInsets;
+		UIEdgeInsets inset = [self _indicatorInsets:_verticalScrollIndicatorInsets];
 		CGFloat track = bounds.size.height - inset.top - inset.bottom - 2 * indicatorMargin;
 		CGFloat total = MAX(maximum.y - minimum.y + bounds.size.height, 1);
 		CGFloat length = MAX(indicatorMinimumLength, track * bounds.size.height / total);
@@ -291,7 +463,7 @@ static const CGFloat refreshHeight = 44;
 		                                        indicatorThickness, MIN(length, MAX(track, 0)))];
 	}
 	if (_horizontalIndicator != nil) {
-		UIEdgeInsets inset = _horizontalScrollIndicatorInsets;
+		UIEdgeInsets inset = [self _indicatorInsets:_horizontalScrollIndicatorInsets];
 		CGFloat track = bounds.size.width - inset.left - inset.right - 2 * indicatorMargin;
 		CGFloat total = MAX(maximum.x - minimum.x + bounds.size.width, 1);
 		CGFloat length = MAX(indicatorMinimumLength, track * bounds.size.width / total);
@@ -311,19 +483,28 @@ static const CGFloat refreshHeight = 44;
 		if (_verticalIndicator == nil)
 			_verticalIndicator = [self _newIndicator];
 		[_verticalIndicator setHidden:NO];
+	} else {
+		[_verticalIndicator setHidden:YES];
 	}
 	if (_showsHorizontalScrollIndicator && maximum.x > minimum.x) {
 		if (_horizontalIndicator == nil)
 			_horizontalIndicator = [self _newIndicator];
 		[_horizontalIndicator setHidden:NO];
+	} else {
+		[_horizontalIndicator setHidden:YES];
 	}
+	[self _colorIndicators];
 	[self _layoutIndicators];
+	setIndicatorOpacity(_verticalIndicator, 1, indicatorFadeIn);
+	setIndicatorOpacity(_horizontalIndicator, 1, indicatorFadeIn);
 }
 
 - (void)_hideIndicators
 {
-	[_verticalIndicator setHidden:YES];
-	[_horizontalIndicator setHidden:YES];
+	if (indicatorsAlwaysShown())
+		return;
+	setIndicatorOpacity(_verticalIndicator, 0, indicatorFadeOut);
+	setIndicatorOpacity(_horizontalIndicator, 0, indicatorFadeOut);
 }
 
 - (void)_hideIndicatorsLater
@@ -343,9 +524,68 @@ static const CGFloat refreshHeight = 44;
 	[self _hideIndicatorsLater];
 }
 
+/* The default style is dark on a light appearance and light on a dark one. */
+- (void)_colorIndicators
+{
+	BOOL white = _indicatorStyle == UIScrollViewIndicatorStyleWhite
+	    || (_indicatorStyle == UIScrollViewIndicatorStyleDefault
+	        && [[self traitCollection] userInterfaceStyle] == UIUserInterfaceStyleDark);
+	CGColorRef color = [[UIColor colorWithWhite:white ? 1 : 0 alpha:0.35] CGColor];
+	[_verticalIndicator setBackgroundColor:color];
+	[_horizontalIndicator setBackgroundColor:color];
+}
+
+- (void)setIndicatorStyle:(UIScrollViewIndicatorStyle)style
+{
+	_indicatorStyle = style;
+	[self _colorIndicators];
+}
+
+/* The indicators keep out of the safe area unless the application takes that over. */
+- (UIEdgeInsets)_indicatorInsets:(UIEdgeInsets)insets
+{
+	if ([self automaticallyAdjustsScrollIndicatorInsets]) {
+		UIEdgeInsets safe = [self _adjustingSafeAreaInsets];
+		insets.top += safe.top;
+		insets.left += safe.left;
+		insets.bottom += safe.bottom;
+		insets.right += safe.right;
+	}
+	return insets;
+}
+
+static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval duration)
+{
+	if (layer == nil || [layer opacity] == opacity)
+		return;
+	CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+	[fade setFromValue:@([(CALayer *)([layer presentationLayer] ?: layer) opacity])];
+	[fade setToValue:@(opacity)];
+	[fade setDuration:duration];
+	[CATransaction begin];
+	[CATransaction setDisableActions:YES];
+	[layer setOpacity:opacity];
+	[CATransaction commit];
+	[layer addAnimation:fade forKey:@"opacity"];
+}
+
+/* The bars of the containing controllers look at where the content is. */
+- (void)_updateBarEdges
+{
+	if ([self window] == nil)
+		return;
+	UIViewController *controller = nil;
+	for (UIView *view = self; view != nil && controller == nil; view = [view superview])
+		controller = [view _viewController];
+	for (; controller != nil; controller = [controller parentViewController])
+		if ([controller respondsToSelector:@selector(_updateScrollEdges)])
+			[(id<_UIBarContainer>)controller _updateScrollEdges];
+}
+
 - (void)layoutSubviews
 {
 	[super layoutSubviews];
+	[self _followSafeArea];
 	/* Constraints on the content guide give the size of the content. */
 	CGSize content = [_contentGuide layoutFrame].size;
 	if (content.width > 0 || content.height > 0)
@@ -354,7 +594,11 @@ static const CGFloat refreshHeight = 44;
 		CGRect bounds = [self bounds];
 		[_refreshControl setFrame:CGRectMake(bounds.origin.x, -refreshHeight, bounds.size.width, refreshHeight)];
 	}
-	[self _layoutIndicators];
+	if (indicatorsAlwaysShown())
+		[self _showIndicators];
+	else
+		[self _layoutIndicators];
+	[self _updateBarEdges];
 }
 
 #pragma mark - Layout guides
@@ -455,9 +699,17 @@ static const CGFloat refreshHeight = 44;
 			continue;
 		CGFloat next = *value[axis] + move[axis];
 		BOOL outside = next < low[axis] || next > high[axis];
-		if (outside && rubberBand && _bounces)
-			next = *value[axis] + move[axis] / 2;   /* resistance past an edge */
-		else
+		if (outside && rubberBand && _bounces) {
+			/* The resistance past an edge works on the whole distance scrolled. */
+			CGFloat d = MAX(axis == 0 ? [self bounds].size.width : [self bounds].size.height, 1);
+			CGFloat edge = next < low[axis] ? low[axis] : high[axis];
+			CGFloat sign = next < low[axis] ? -1 : 1;
+			CGFloat past = MIN(MAX(sign * (*value[axis] - edge), 0), d * 0.99);
+			CGFloat distance = past * d / (rubberBandStiffness * (d - past));
+			distance += past > 0 ? sign * move[axis] : sign * (next - edge);
+			distance = MAX(distance, 0);
+			next = edge + sign * d * (1 - 1 / (distance * rubberBandStiffness / d + 1));
+		} else
 			next = MIN(MAX(next, low[axis]), high[axis]);
 		*value[axis] = next;
 	}
@@ -485,11 +737,15 @@ static const CGFloat refreshHeight = 44;
 	return CGPointMake(values[0], values[1]);
 }
 
+/* The signs of the last scroll the user made; zero once the application has set
+ * the offset itself. */
+- (CGPoint)_userScrollDirection { return _userDirection; }
+
 - (void)_beginDrag
 {
+	[self _stopAnimation];
 	_dragging = YES;
-	_decelerating = NO;
-	_awaitingMomentum = NO;
+	_decelerating = _flicked = NO;
 	_velocity = CGPointZero;
 	_lastScrollTime = 0;
 	_generation++;
@@ -498,49 +754,50 @@ static const CGFloat refreshHeight = 44;
 		[_delegate scrollViewWillBeginDragging:self];
 }
 
-- (void)_endDrag
+- (void)_endDrag:(NSTimeInterval)timestamp
 {
 	if (!_dragging)
 		return;
-	_dragging = NO;
 	CGPoint velocity = _velocity;      /* points per second, offset direction */
-	CGPoint target = [self _clampOffset:[self contentOffset]];
+	if (timestamp - _lastScrollTime > staleVelocity
+	    || (fabs(velocity.x) <= flickSpeed && fabs(velocity.y) <= flickSpeed))
+		velocity = CGPointZero;
+	NSTimeInterval time = decelerationTime * (_decelerationRate / MAX(1 - _decelerationRate, 0.0001))
+		/ (UIScrollViewDecelerationRateNormal / (1 - UIScrollViewDecelerationRateNormal));
+	CGPoint offset = [self contentOffset];
+	CGPoint inside = [self _clampOffset:offset];
+	CGPoint target = [self _clampOffset:CGPointMake(offset.x + ([self _canScrollAlongX:YES] ? velocity.x * time : 0),
+	                                                offset.y + ([self _canScrollAlongX:NO] ? velocity.y * time : 0))];
 	if (_pagingEnabled)
-		target = [self _pageOffsetForOffset:[self contentOffset] velocity:velocity];
-	BOOL paged = _pagingEnabled;
+		target = [self _pageOffsetForOffset:offset velocity:velocity];
 	CGPoint proposed = target;
 	/* UIKit's velocity here is in points per millisecond. */
 	if ([_delegate respondsToSelector:@selector(scrollViewWillEndDragging:withVelocity:targetContentOffset:)])
 		[_delegate scrollViewWillEndDragging:self withVelocity:CGPointMake(velocity.x / 1000, velocity.y / 1000)
 		                 targetContentOffset:&proposed];
-	BOOL retargeted = paged || !CGPointEqualToPoint(proposed, target);
-	BOOL decelerate = !retargeted && (fabs(velocity.x) > flickSpeed || fabs(velocity.y) > flickSpeed);
-	if (_refreshControl != nil && ![_refreshControl isRefreshing]
-	    && [self contentOffset].y < -_contentInset.top - refreshHeight) {
+	_dragging = NO;
+	BOOL refresh = _refreshControl != nil && ![_refreshControl isRefreshing]
+		&& offset.y < -_contentInset.top - refreshHeight;
+	if (refresh) {
 		[_refreshControl beginRefreshing];
 		[_refreshControl sendActionsForControlEvents:UIControlEventValueChanged];
 		proposed = [self _clampOffset:[self contentOffset]];
-		retargeted = YES;
-		decelerate = NO;
 	}
+	BOOL decelerate = !refresh && !CGPointEqualToPoint(proposed, offset)
+		&& (!CGPointEqualToPoint(velocity, CGPointZero) || !CGPointEqualToPoint(inside, offset) || _pagingEnabled);
 	if ([_delegate respondsToSelector:@selector(scrollViewDidEndDragging:willDecelerate:)])
 		[_delegate scrollViewDidEndDragging:self willDecelerate:decelerate];
-	/* Snap back from past an edge, or move to the page or chosen target. */
-	[self setContentOffset:retargeted ? proposed : [self _clampOffset:[self contentOffset]]];
-	if (decelerate) {
-		_decelerating = YES;
-		_awaitingMomentum = YES;
-		if ([_delegate respondsToSelector:@selector(scrollViewWillBeginDecelerating:)])
-			[_delegate scrollViewWillBeginDecelerating:self];
-		NSUInteger generation = _generation;
-		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(momentumWait * NSEC_PER_SEC)),
-		               dispatch_get_main_queue(), ^{
-			if (self->_generation == generation && self->_awaitingMomentum)
-				[self _endDecelerating];
-		});
-	} else {
+	if (!decelerate) {
+		[self setContentOffset:proposed];
 		[self _hideIndicatorsLater];
+		return;
 	}
+	_decelerating = YES;
+	/* Springing back from past an edge is not a flick. */
+	_flicked = CGPointEqualToPoint(inside, offset);
+	if ([_delegate respondsToSelector:@selector(scrollViewWillBeginDecelerating:)])
+		[_delegate scrollViewWillBeginDecelerating:self];
+	[self _animateTo:proposed time:_flicked ? time : bounceTime];
 }
 
 - (void)_endDecelerating
@@ -548,31 +805,35 @@ static const CGFloat refreshHeight = 44;
 	if (!_decelerating)
 		return;
 	_decelerating = NO;
-	_awaitingMomentum = NO;
 	if ([_delegate respondsToSelector:@selector(scrollViewDidEndDecelerating:)])
 		[_delegate scrollViewDidEndDecelerating:self];
+	_flicked = NO;
 	[self _hideIndicatorsLater];
 }
 
 - (void)_handleScroll:(UIMHScrollEvent *)event delta:(CGPoint)delta
 {
-	if (event.momentumPhase != UIMHScrollPhaseNone) {
-		/* The system's momentum drives the deceleration. */
-		if (!_decelerating)
-			return;
-		_awaitingMomentum = NO;
-		[self _applyDelta:delta rubberBand:NO];
-		if (event.momentumPhase & (UIMHScrollPhaseEnded | UIMHScrollPhaseCancelled))
-			[self _endDecelerating];
+	/* QUIRK: the view decelerates by itself and pays no attention to the
+	 * momentum events of the system.  Not documented.  Evidence: black-box
+	 * observation on macOS 26.7.3 (tier 2), where momentum events changed
+	 * nothing and a flick without any still decelerated.
+	 * Test: tests/src/uikit_input_scroll_physics.m */
+	if (event.momentumPhase != UIMHScrollPhaseNone)
 		return;
-	}
 	if (event.phase == UIMHScrollPhaseNone) {
-		/* A wheel notch moves the content at once: no drag, no deceleration. */
-		[self _showIndicators];
+		/* QUIRK: a wheel notch sends the delegate a drag.  Not documented.  Evidence:
+		 * black-box observation on macOS 26.7.3 (tier 2).
+		 * Test: tests/src/uikit_input_scroll.m */
+		/* A wheel notch moves the content at once, as a drag that begins and
+		 * ends around the move, without deceleration (observed on macOS 26.7.3). */
+		[self _beginDrag];
 		[self _applyDelta:delta rubberBand:NO];
 		if (_pagingEnabled)
 			[self setContentOffset:[self _pageOffsetForOffset:[self contentOffset]
 			                                         velocity:CGPointMake(-delta.x * 1000, -delta.y * 1000)]];
+		_dragging = NO;
+		if ([_delegate respondsToSelector:@selector(scrollViewDidEndDragging:willDecelerate:)])
+			[_delegate scrollViewDidEndDragging:self willDecelerate:NO];
 		[self _hideIndicatorsLater];
 		return;
 	}
@@ -588,7 +849,27 @@ static const CGFloat refreshHeight = 44;
 		[self _applyDelta:delta rubberBand:YES];
 	}
 	if (event.phase & (UIMHScrollPhaseEnded | UIMHScrollPhaseCancelled))
-		[self _endDrag];
+		[self _endDrag:event.timestamp];
+}
+
+#pragma mark - Keys
+
+/* Page Up, Page Down, Home and End, by their HID usages.  A page is four
+ * fifths of the visible height. */
+- (void)_scrollByKey:(UIKeyboardHIDUsage)usage
+{
+	CGPoint offset = [self contentOffset], minimum = [self _minimumOffset], maximum = [self _maximumOffset];
+	UIEdgeInsets inset = [self adjustedContentInset];
+	CGFloat page = ([self bounds].size.height - inset.top - inset.bottom) * 0.8;
+	if (_scrollDisabled)
+		return;
+	if (usage == UIKeyboardHIDUsageKeyboardPageUp)
+		offset.y = MAX(offset.y - page, minimum.y);
+	else if (usage == UIKeyboardHIDUsageKeyboardPageDown)
+		offset.y = MIN(offset.y + page, maximum.y);
+	else
+		offset.y = usage == UIKeyboardHIDUsageKeyboardHome ? minimum.y : maximum.y;
+	[self setContentOffset:offset animated:YES];
 }
 
 #pragma mark - Zooming
@@ -636,6 +917,26 @@ static const CGFloat refreshHeight = 44;
 }
 
 @end
+
+/* QUIRK: the paging keys scroll, without any first responder, the window's
+ * content scroll view: the root view controller's view, or its first subview,
+ * when that is a scroll view.  Scroll views elsewhere in the hierarchy get
+ * nothing.  Not documented.  Evidence: black-box observation of Mac Catalyst
+ * on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_scroll.m. */
+void _UIKitScrollContentByKey(UIWindow *window, UIKeyboardHIDUsage usage)
+{
+	if (usage != UIKeyboardHIDUsageKeyboardPageUp && usage != UIKeyboardHIDUsageKeyboardPageDown
+	    && usage != UIKeyboardHIDUsageKeyboardHome && usage != UIKeyboardHIDUsageKeyboardEnd)
+		return;
+	UIViewController *controller = [window rootViewController];
+	while ([controller presentedViewController] != nil)
+		controller = [controller presentedViewController];
+	UIView *view = [controller viewIfLoaded];
+	if (![view isKindOfClass:[UIScrollView class]])
+		view = [[view subviews] firstObject];
+	if ([view isKindOfClass:[UIScrollView class]] && ![view isHidden])
+		[(UIScrollView *)view _scrollByKey:usage];
+}
 
 void _UIKitDispatchScroll(UIView *view, UIMHScrollEvent *event)
 {

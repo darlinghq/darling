@@ -264,8 +264,10 @@ struct Channel
 	std::atomic<bool> clockRunning{false};
 };
 
-std::mutex g_channelsLock;
-std::map<SndChannelPtr, std::shared_ptr<Channel>> g_channels;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_channelsLock = *new std::mutex;
+std::map<SndChannelPtr, std::shared_ptr<Channel>>& g_channels = *new std::map<SndChannelPtr, std::shared_ptr<Channel>>;
 
 std::shared_ptr<Channel> findChannel(SndChannelPtr chan)
 {
@@ -808,8 +810,8 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 // ---- Sound headers ---------------------------------------------------------------------------
 
 // The sample formats of a compressed sound header that holds plain samples: unsigned 8-bit ('raw '), signed big-endian ('twos'), signed
-// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) is what an extended header holds (unsigned 8-bit, signed
-// big-endian 16-bit)
+// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) means unsigned 8-bit or signed
+// big-endian 16-bit samples
 enum
 {
 	kRawSampleFormat = 'raw ',
@@ -823,13 +825,13 @@ struct SoundDescription
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
-	OSType coding;	// the sample format of a compressed header: 'raw ', 'twos', 'sowt' or a compressed one
+	OSType coding;	// the sample format: 'raw ', 'twos', 'sowt' or a compressed one, 0 for that of a standard header
 	uint64_t packets;	// of each channel, when the format is compressed (else 0)
 	Float64 sourceRate;
 };
 
 // Reads the header fields of the sound header at `param2` and checks them. Standard headers hold unsigned 8-bit mono; extended
-// headers 8-bit unsigned or 16-bit signed big-endian samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
+// headers 8-bit unsigned or 16-bit signed samples in one or two channels; compressed headers plain samples, or MACE 3:1 and
 // 6:1, IMA 4:1, uLaw and aLaw. Other sample sizes and formats and sounds found through an offset into a resource are not supported.
 OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 {
@@ -861,6 +863,13 @@ OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 		frames = ext->numFrames;
 		channels = ext->numChannels;
 		bits = ext->sampleSize;
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+		// The 16-bit samples are in the byte order of the processor. Inference from two observations on macOS 10.14.4 (i386): the Resource Manager
+		// puts the samples of this header, and of no other, into that order, and GetCompressionInfo calls uncompressed 16-bit samples 'sowt'.
+		// Test: sound_manager_resource_order
+		if (bits == 16)
+			coding = kLittleEndianSampleFormat;
+#endif
 		data = ext->samplePtr ? (const uint8_t*) ext->samplePtr : ext->sampleArea;
 	}
 	else if (header->encode == cmpSH)
@@ -1292,11 +1301,13 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			// Sound Manager 3.1 and later: param2 is a Fixed factor for the rate of every sampled sound the channel plays, the one in
 			// progress and the next ones, on top of each sound's own rate (1.0 plays the sounds as they are, 2.0 an octave higher and
 			// in half the time). The rest of the sound in progress takes the new factor at once.
-			// GUESS: a factor that is not positive is refused with paramErr (the documentation names no meaning for it).
+			// GUESS: a factor that is not positive has no effect, and the command succeeds: the documentation names no meaning for
+			// it, and programs that compute the factor (from a speed, say) pass 0 and stop when the command fails. Refusing it with
+			// paramErr, the earlier guess, ended such a program.
 			// Test: tests/src/sound_manager_rate_cmd.c
 			const Fixed wanted = (Fixed) cmd.param2;
 			if (wanted <= 0)
-				return paramErr;
+				return noErr;
 			std::lock_guard<std::mutex> lock(ch->mutex);
 			const Fixed before = ch->rateMultiplier;
 			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
@@ -1702,7 +1713,9 @@ namespace
 // i386 (tier 2), vd-upstream/mac-probes/rl1203-host5/sn1.c.
 // Test: tests/src/sound_manager_info.c
 
-std::mutex g_settingsLock;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_settingsLock = *new std::mutex;
 short g_sysBeepState = 1;
 long g_sysBeepVolume = 0x01000100;
 long g_defaultOutputVolume = 0x01000100;
@@ -2123,8 +2136,10 @@ OSErr SndSetInfo(SndChannelPtr chan, OSType selector, const void* infoPtr)
 
 namespace
 {
-std::mutex g_prefsLock;
-std::map<std::pair<OSType, std::string>, std::vector<uint8_t>> g_prefs;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_prefsLock = *new std::mutex;
+std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>& g_prefs = *new std::map<std::pair<OSType, std::string>, std::vector<uint8_t>>;
 }
 
 // The preferences live as long as the process.

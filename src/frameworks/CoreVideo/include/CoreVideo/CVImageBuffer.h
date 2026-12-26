@@ -104,6 +104,11 @@ extern const CFStringRef kCVImageBufferRegionOfInterestKey;
 extern const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3;
 extern const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65;
 
+// Stereo video.
+extern const CFStringRef kCVImageBufferHorizontalDisparityAdjustmentKey;
+extern const CFStringRef kCVImageBufferDisplayMaskRectangleStereoLeftKey;
+extern const CFStringRef kCVImageBufferDisplayMaskRectangleStereoRightKey;
+
 __END_DECLS
 
 #endif // _COREVIDEO_CVIMAGEBUFFER_H_

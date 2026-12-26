@@ -36,6 +36,8 @@ static const CGFloat cellMargin = 16;
 - (BOOL)_cellShouldHighlight:(UITableViewCell *)cell;
 - (void)_cell:(UITableViewCell *)cell highlighted:(BOOL)highlighted;
 - (void)_cellTapped:(UITableViewCell *)cell;
+- (BOOL)_extendsSelectionWithModifiers:(UIKeyModifierFlags)flags;
+- (void)_cellClicked:(UITableViewCell *)cell modifiers:(UIKeyModifierFlags)flags;
 - (void)_accessoryTapped:(UITableViewCell *)cell;
 @end
 
@@ -64,6 +66,7 @@ static UITableView *tableOf(UIView *view)
 	UIEdgeInsets _separatorInset;
 	BOOL _hasSeparatorInset;
 	BOOL _tracking;
+	BOOL _inside;                 /* a Command or Shift click, not highlighted */
 	UITableViewCellEditingStyle _editingStyle;
 	UIControl *_editControl;
 	UIView *_reorderControl;
@@ -476,35 +479,38 @@ static UITableView *tableOf(UIView *view)
 		[table _accessoryTapped:self];
 		return;
 	}
-	_tracking = [table _cellShouldHighlight:self];
+	_inside = [table _extendsSelectionWithModifiers:[event modifierFlags]];
+	_tracking = !_inside && [table _cellShouldHighlight:self];
 	if (_tracking)
 		[table _cell:self highlighted:YES];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	if (!_tracking)
-		return;
 	BOOL inside = CGRectContainsPoint([self bounds], [[touches anyObject] locationInView:self]);
-	if (inside != _highlighted)
+	if (_tracking && inside != _highlighted)
 		[tableOf(self) _cell:self highlighted:inside];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	if (!_tracking)
-		return;
-	_tracking = NO;
-	BOOL tapped = _highlighted;
 	UITableView *table = tableOf(self);
-	[table _cell:self highlighted:NO];
+	BOOL tapped = _inside && CGRectContainsPoint([self bounds], [[touches anyObject] locationInView:self]);
+	_inside = NO;
+	if (_tracking) {
+		_tracking = NO;
+		/* A press dragged out of the row lost its highlight on the way. */
+		tapped = _highlighted;
+		if (tapped)
+			[table _cell:self highlighted:NO];
+	}
 	if (tapped)
-		[table _cellTapped:self];
+		[table _cellClicked:self modifiers:[event modifierFlags]];
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
-	_tracking = NO;
+	_tracking = _inside = NO;
 	[tableOf(self) _cell:self highlighted:NO];
 }
 
@@ -659,6 +665,8 @@ static UITableView *tableOf(UIView *view)
 	NSMutableDictionary<NSString *, Class> *_headerClasses;
 	NSMutableDictionary<NSIndexPath *, NSNumber *> *_measured;
 	NSMutableArray<NSIndexPath *> *_selected;
+	/* The ends of the range that Shift extends. */
+	NSIndexPath *_anchor, *_rangeEnd;
 	UIView *_tableHeaderView;
 	UIView *_tableFooterView;
 	UIView *_backgroundView;
@@ -961,6 +969,7 @@ static UITableView *tableOf(UIView *view)
 
 - (void)reloadData
 {
+	_anchor = _rangeEnd = nil;
 	[self _invalidate];
 }
 
@@ -1360,6 +1369,7 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 		[selected addObject:[NSIndexPath indexPathForRow:shiftedIndex([path row], removed, added) inSection:section]];
 	}
 	_selected = selected;
+	_anchor = _rangeEnd = nil;
 	[self _recycleAll];
 	[_measured removeAllObjects];
 	[self _readModel];
@@ -1535,7 +1545,76 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 		[delegate tableView:self didDeselectRowAtIndexPath:path];
 }
 
+/* QUIRK: in a table that selects several rows, a click with Command or Shift adds to
+ * the selection (Command toggles an item, Shift takes a range) and is not
+ * highlighted.  Not documented.  Evidence: black-box observation of Mac Catalyst
+ * on macOS 26.7.3 (tier 2).  Test: tests/src/uikit_input_collection.m */
+- (BOOL)_extendsSelectionWithModifiers:(UIKeyModifierFlags)flags
+{
+	return _allowsMultipleSelection && !_editing && (flags & (UIKeyModifierCommand | UIKeyModifierShift)) != 0;
+}
+
+- (NSIndexPath *)_willSelect:(NSIndexPath *)path
+{
+	if ([[self delegate] respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)])
+		path = [[self delegate] tableView:self willSelectRowAtIndexPath:path];
+	return path;
+}
+
+- (void)_select:(NSIndexPath *)path
+{
+	[self _setRow:path selected:YES animated:NO];
+}
+
+- (void)_didSelect:(NSIndexPath *)path
+{
+	if ([[self delegate] respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
+		[[self delegate] tableView:self didSelectRowAtIndexPath:path];
+}
+
+- (NSArray<NSIndexPath *> *)_rowsFrom:(NSIndexPath *)from to:(NSIndexPath *)to
+{
+	NSIndexPath *first = [from compare:to] == NSOrderedDescending ? to : from;
+	NSIndexPath *last = first == from ? to : from;
+	NSMutableArray *paths = [NSMutableArray array];
+	for (NSInteger section = [first section]; section <= [last section]; section++) {
+		NSInteger row = section == [first section] ? [first row] : 0;
+		NSInteger end = section == [last section] ? [last row] : [self numberOfRowsInSection:section] - 1;
+		for (; row <= end; row++)
+			[paths addObject:[NSIndexPath indexPathForRow:row inSection:section]];
+	}
+	return paths;
+}
+
+/* Shift selects from the anchor to path, in place of the range before. */
+- (void)_extendSelectionTo:(NSIndexPath *)path
+{
+	if (_anchor == nil)
+		_anchor = _rangeEnd = [_selected firstObject] ?: path;
+	NSArray *range = [self _rowsFrom:_anchor to:path];
+	NSArray *before = [self _rowsFrom:_anchor to:_rangeEnd ?: _anchor];
+	_rangeEnd = path;
+	for (NSIndexPath *each in range) {
+		if ([_selected containsObject:each])
+			continue;
+		NSIndexPath *chosen = [self _willSelect:each];
+		if (chosen == nil)
+			continue;
+		[self _select:chosen];
+		[self _didSelect:chosen];
+	}
+	for (NSIndexPath *each in before)
+		if (![range containsObject:each] && [_selected containsObject:each])
+			[self _userDeselect:each];
+}
+
+/* Space on a focused row selects it as a click does. */
 - (void)_cellTapped:(UITableViewCell *)cell
+{
+	[self _cellClicked:cell modifiers:0];
+}
+
+- (void)_cellClicked:(UITableViewCell *)cell modifiers:(UIKeyModifierFlags)flags
 {
 	NSIndexPath *path = [self indexPathForCell:cell];
 	if (path == nil)
@@ -1544,26 +1623,51 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	BOOL multiple = _editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
 	if (_editing && !multiple && !_allowsSelectionDuringEditing)
 		return;
-	if (multiple && [_selected containsObject:path]) {
+	BOOL extends = [self _extendsSelectionWithModifiers:flags];
+	if (extends && (flags & UIKeyModifierShift)) {
+		[self _extendSelectionTo:path];
+	} else if ((extends || (_editing && multiple)) && [_selected containsObject:path]) {
 		[self _userDeselect:path];
+		_anchor = _rangeEnd = path;
 	} else {
-		if ([delegate respondsToSelector:@selector(tableView:willSelectRowAtIndexPath:)])
-			path = [delegate tableView:self willSelectRowAtIndexPath:path];
+		path = [self _willSelect:path];
 		if (path == nil)
 			return;
-		if (!multiple)
+		/* A plain click replaces the selection, the clicked row included,
+		 * also where several rows can be selected (observed on macOS 26.7.3).
+		 * While editing, and for one-row selection of an unselected row,
+		 * only the other rows are deselected. */
+		if (!extends && !(_editing && multiple))
 			for (NSIndexPath *each in [_selected copy])
-				if (![each isEqual:path])
-					[self _userDeselect:each];
-		[self _setRow:path selected:YES animated:NO];
-		if ([delegate respondsToSelector:@selector(tableView:canPerformPrimaryActionForRowAtIndexPath:)]
-		    && [delegate respondsToSelector:@selector(tableView:performPrimaryActionForRowAtIndexPath:)]
-		    && !_editing && [delegate tableView:self canPerformPrimaryActionForRowAtIndexPath:path])
-			[delegate tableView:self performPrimaryActionForRowAtIndexPath:path];
-		if ([delegate respondsToSelector:@selector(tableView:didSelectRowAtIndexPath:)])
-			[delegate tableView:self didSelectRowAtIndexPath:path];
-		UINibPerformSelectionSegue(cell);
+				[self _userDeselect:each];
+		[self _select:path];
+		_anchor = _rangeEnd = path;
+		[self _didSelect:path];
+		if (!extends) {
+			if ([delegate respondsToSelector:@selector(tableView:performPrimaryActionForRowAtIndexPath:)] && !_editing
+			    && (![delegate respondsToSelector:@selector(tableView:canPerformPrimaryActionForRowAtIndexPath:)]
+			        || [delegate tableView:self canPerformPrimaryActionForRowAtIndexPath:path]))
+				[delegate tableView:self performPrimaryActionForRowAtIndexPath:path];
+			UINibPerformSelectionSegue(cell);
+		}
 	}
+	[[NSNotificationCenter defaultCenter] postNotificationName:UITableViewSelectionDidChangeNotification object:self];
+}
+
+/* The focus moved to the row of a table whose selection follows it. */
+- (void)_cellFocused:(UITableViewCell *)cell
+{
+	NSIndexPath *path = [self indexPathForCell:cell];
+	if (path == nil || !_allowsSelection || [_selected isEqualToArray:@[ path ]])
+		return;
+	path = [self _willSelect:path];
+	if (path == nil)
+		return;
+	for (NSIndexPath *each in [_selected copy])
+		[self _userDeselect:each];
+	[self _select:path];
+	_anchor = _rangeEnd = path;
+	[self _didSelect:path];
 	[[NSNotificationCenter defaultCenter] postNotificationName:UITableViewSelectionDidChangeNotification object:self];
 }
 

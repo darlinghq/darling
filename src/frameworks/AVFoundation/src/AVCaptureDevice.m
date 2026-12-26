@@ -24,11 +24,14 @@
 #include <dlfcn.h>
 #import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
+#include <pthread.h>
 #include <stdatomic.h>
 
 typedef OSStatus (*GetPropertyDataFunc)(AudioObjectID, const AudioObjectPropertyAddress*, UInt32, const void*, UInt32*, void*);
 
 static atomic_int g_videoAuthorizationStatus = AVAuthorizationStatusNotDetermined;
+static pthread_mutex_t g_preferredCameraLock = PTHREAD_MUTEX_INITIALIZER;
+static AVCaptureDevice *g_userPreferredCamera = nil;
 static dispatch_queue_t videoAuthorizationQueue(void)
 {
 	static dispatch_queue_t queue;
@@ -168,6 +171,65 @@ static BOOL hasDefaultInputDevice(void)
 			[copiedHandler release];
 		});
 	});
+}
+
++ (AVCaptureMicrophoneMode)preferredMicrophoneMode
+{
+	return AVCaptureMicrophoneModeStandard;
+}
+
++ (AVCaptureMicrophoneMode)activeMicrophoneMode
+{
+	return AVCaptureMicrophoneModeStandard;
+}
+
++ (void)showSystemUserInterface:(AVCaptureSystemUserInterface)systemUserInterface
+{
+	(void) systemUserInterface;
+}
+
++ (AVCaptureDevice *)userPreferredCamera
+{
+	pthread_mutex_lock(&g_preferredCameraLock);
+	AVCaptureDevice *camera = [g_userPreferredCamera retain];
+	pthread_mutex_unlock(&g_preferredCameraLock);
+	return [camera autorelease];
+}
+
++ (void)setUserPreferredCamera:(AVCaptureDevice *)userPreferredCamera
+{
+	// Per Apple docs, setting userPreferredCamera to nil has no effect.
+	if (userPreferredCamera == nil)
+		return;
+
+	AVCaptureDevice *incoming = [userPreferredCamera retain];
+	pthread_mutex_lock(&g_preferredCameraLock);
+	AVCaptureDevice *expected = g_userPreferredCamera;
+	pthread_mutex_unlock(&g_preferredCameraLock);
+	if (expected == incoming) {
+		[incoming release];
+		return;
+	}
+
+	[self willChangeValueForKey: @"userPreferredCamera"];
+	[self willChangeValueForKey: @"systemPreferredCamera"];
+	pthread_mutex_lock(&g_preferredCameraLock);
+	AVCaptureDevice *toRelease = nil;
+	if (g_userPreferredCamera == expected) {
+		toRelease = g_userPreferredCamera;
+		g_userPreferredCamera = incoming;
+	} else {
+		toRelease = incoming;
+	}
+	pthread_mutex_unlock(&g_preferredCameraLock);
+	[self didChangeValueForKey: @"systemPreferredCamera"];
+	[self didChangeValueForKey: @"userPreferredCamera"];
+	[toRelease release];
+}
+
++ (AVCaptureDevice *)systemPreferredCamera
+{
+	return [self userPreferredCamera] ?: [self darling_cameraDevice];
 }
 
 - (NSString *)uniqueID

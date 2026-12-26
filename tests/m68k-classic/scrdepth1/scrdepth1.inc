@@ -28,9 +28,9 @@
 	.set G_SB_BASE, -126		| qd.screenBits: baseAddr, rowBytes, bounds
 	.set G_SB_ROWBYTES, -122
 	.set G_SB_BOUNDS, -120
-	.set G_RECORD, -170		| the result record, RECORD_SIZE bytes
-	.set G_PB, -300			| an HFS parameter block, 128 bytes
-	.set G_EVENT, -316		| an EventRecord, 16 bytes
+	.set G_RECORD, -174		| the result record, RECORD_SIZE bytes
+	.set G_PB, -304			| an HFS parameter block, 128 bytes
+	.set G_EVENT, -320		| an EventRecord, 16 bytes
 	.set BELOW_A5, 340
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
@@ -57,7 +57,8 @@
 	.set R_DEPTH_LATER, 26		| word: pixelSize after the program went through its event loop
 	.set R_SB_RIGHT, 28		| word: qd.screenBits.bounds.right
 	.set R_SB_BOTTOM, 30		| word: qd.screenBits.bounds.bottom
-	.set RECORD_SIZE, 32
+	.set R_DEPTH_EARLY, 32		| word: pixelSize before InitGraf
+	.set RECORD_SIZE, 36
 	.set RECORD_MAGIC, 0x53445031
 
 	.set PB_SIZE, 128

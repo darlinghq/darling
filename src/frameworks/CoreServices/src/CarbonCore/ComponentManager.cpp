@@ -47,8 +47,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 ComponentManager* ComponentManager::instance()
 {
-	static ComponentManager inst;
-	return &inst;
+	// Never destroyed: an atexit() handler or a termination routine registered before the first call, and other threads,
+	// a sound thread for one, still use the Component Manager while exit() runs static destructors.
+	static ComponentManager* inst = new ComponentManager;
+	return inst;
 }
 
 ComponentManager::ComponentManager()
@@ -131,6 +133,13 @@ OSStatus ComponentManager::resFileForComponent(Component c, ResFileRefNum* resFi
 
 ResFileRefNum ComponentManager::resFileForBundle(CFBundleRef bundle)
 {
+	// The program's current resource file stays the current one
+	struct CurrentResFile
+	{
+		ResFileRefNum refNum = CurResFile();
+		~CurrentResFile() { UseResFile(refNum); }
+	} current;
+
 	OSStatus status;
 	FSRef fsref;
 
@@ -599,45 +608,68 @@ OSStatus ComponentManager::instantiate(Component c, ComponentInstance* out)
 
 OSStatus ComponentManager::dispose(ComponentInstance c)
 {
-	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+	Component component;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
 
-	auto it = m_componentInstances.find(c);
-	if (it == m_componentInstances.end())
-		return badComponentInstance;
+		auto it = m_componentInstances.find(c);
+		if (it == m_componentInstances.end() || it->second.closing)
+			return badComponentInstance;
+		it->second.closing = true;
+		component = it->second.component;
+	}
 
 	InstanceRequest request;
 	OSStatus status = dispatch(instanceRequest(&request, kComponentCloseSelect, c));
 
-	Component component = it->second.component;
-	auto itMap = m_componentsMap.find(component);
-	if (itMap != m_componentsMap.end())
 	{
-		ComponentData* cd = itMap->second;
-		cd->instances--;
-
-		// If this was a dynamically loaded component
-		// and there are not instances left, release the bundle.
-		if (cd->instances == 0 && cd->loadedBundle)
-		{
-			cd->entryPoint = nullptr;
-			CFRelease(cd->loadedBundle);
-			cd->loadedBundle = nullptr;
-		}
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+		m_componentInstances.erase(c);
 	}
 
-	m_componentInstances.erase(it);
+	CFBundleRef unused = nullptr;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
+
+		auto itMap = m_componentsMap.find(component);
+		if (itMap != m_componentsMap.end())
+		{
+			ComponentData* cd = itMap->second;
+			cd->instances--;
+
+			// If this was a dynamically loaded component
+			// and there are not instances left, release the bundle.
+			if (cd->instances == 0 && cd->loadedBundle)
+			{
+				cd->entryPoint = nullptr;
+				unused = cd->loadedBundle;
+				cd->loadedBundle = nullptr;
+			}
+		}
+	}
+	if (unused)
+		CFRelease(unused);
+
 	return status;
 }
 
+// The component's code runs without any lock of the Component Manager. A call can last as long as it likes and wait for
+// another thread that calls a component too: AudioOutputUnitStop() waits for the render callback, which calls AudioUnitRender().
 OSStatus ComponentManager::dispatch(ComponentParameters* cp)
 {
-	std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
+	ComponentRoutineUPP entryPoint;
+	Handle storage;
+	{
+		std::unique_lock<std::recursive_mutex> l(m_componentInstancesMutex);
 
-	auto it = m_componentInstances.find(getComponentInstance(cp));
-	if (it == m_componentInstances.end())
-		return badComponentInstance;
+		auto it = m_componentInstances.find(getComponentInstance(cp));
+		if (it == m_componentInstances.end())
+			return badComponentInstance;
+		entryPoint = it->second.componentData->entryPoint;
+		storage = it->second.storage;
+	}
 
-	return it->second.componentData->entryPoint(cp, it->second.storage);
+	return entryPoint(cp, storage);
 }
 
 Handle ComponentManager::getStorage(ComponentInstance ci)
