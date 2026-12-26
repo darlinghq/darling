@@ -1,0 +1,73 @@
+SPDX-License-Identifier: APSL-2.0
+Modification of darling-dyld src/dyld2.cpp (APSL-2.0), modified 2026-12-12: with DYLD_ROOT_PATH set, dyld opens only files under the root (no host fall-through), and a root that cannot confine halts.
+
+--- a/src/dyld2.cpp
++++ b/src/dyld2.cpp
+@@ -2311,15 +2311,13 @@
+ 	}
+ #if SUPPORT_ROOT_PATH
+ 	else if ( (strcmp(key, "DYLD_ROOT_PATH") == 0) || (strcmp(key, "DYLD_PATHS_ROOT") == 0) ) {
+-		if ( strcmp(value, "/") != 0 ) {
+-			gLinkContext.rootPaths = parseColonList(value, mainExecutableDir);
+-			for (int i=0; gLinkContext.rootPaths[i] != NULL; ++i) {
+-				if ( gLinkContext.rootPaths[i][0] != '/' ) {
+-					dyld::warn("DYLD_ROOT_PATH not used because it contains a non-absolute path\n");
+-					gLinkContext.rootPaths = NULL;
+-					break;
+-				}
+-			}
++		// a root that cannot confine must stop the launch, never mean "no root"
++		if ( strcmp(value, "/") == 0 )
++			halt("DYLD_ROOT_PATH is / and confines nothing\n");
++		gLinkContext.rootPaths = parseColonList(value, mainExecutableDir);
++		for (int i=0; gLinkContext.rootPaths[i] != NULL; ++i) {
++			if ( gLinkContext.rootPaths[i][0] != '/' )
++				halt("DYLD_ROOT_PATH contains a non-absolute path\n");
+ 		}
+ 		sEnv.hasOverride = true;
+ 	}
+@@ -3795,6 +3793,17 @@
+ }
+ 
+ 
++// DYLD_ROOT_PATH confinement: true if PATH names a place under one of the roots
++static bool pathUnderRoot(const char* path)
++{
++	for (const char* const* root = gLinkContext.rootPaths; (root != NULL) && (*root != NULL); ++root) {
++		size_t len = strlen(*root);
++		if ( (strncmp(path, *root, len) == 0) && (path[len] == '/') )
++			return true;
++	}
++	return false;
++}
++
+ static ImageLoader* loadPhase5open(const char* path, const LoadContext& context, const struct stat& stat_buf, std::vector<const char*>* exceptions)
+ {
+ 	//dyld::log("%s(%s, %p)\n", __func__ , path, exceptions);
+@@ -3816,6 +3825,15 @@
+ 		return NULL;
+ 	}
+ 
++	// a symlink or ".." can lead out of the root: check where the descriptor really is
++	if ( gLinkContext.rootPaths != NULL ) {
++		char opened[PATH_MAX];
++		if ( (fcntl(file.getFileDescriptor(), F_GETPATH, opened) == -1) || !pathUnderRoot(opened) ) {
++			exceptions->push_back(dyld::mkstringf("%s: resolves outside DYLD_ROOT_PATH", path));
++			return NULL;
++		}
++	}
++
+ 	try {
+ 		return loadPhase6(file.getFileDescriptor(), stat_buf, path, context);
+ 	}
+@@ -3854,6 +3872,10 @@
+ 		return NULL;
+ 	}
+ 
++	// with a root, only places under it are tried: no raw host path, relative path or @ expansion can fall through to the host
++	if ( (exceptions != NULL) && (gLinkContext.rootPaths != NULL) && !pathUnderRoot(path) )
++		return NULL;
++
+ #if SUPPORT_ACCELERATE_TABLES
+ 	if ( sAllCacheImagesProxy != NULL ) {
+ 		if ( sAllCacheImagesProxy->hasDylib(path, &cacheIndex) )

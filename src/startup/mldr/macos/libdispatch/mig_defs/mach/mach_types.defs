@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Minimal clean-room Mach MIG mach_types.defs forwarder for darling-libdispatch src/protocol.defs. */
+#ifndef _LS_MIG_MACH_TYPES_DEFS_
+#define _LS_MIG_MACH_TYPES_DEFS_
+
+#include <mach/std_types.defs>
+
+#endif

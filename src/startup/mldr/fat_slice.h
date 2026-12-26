@@ -72,4 +72,26 @@ enum mldr_fat_result mldr_fat_select_chain(const uint8_t* data, size_t len, uint
 		const uint32_t prefs[4], uint32_t forced, uint32_t native,
 		const uint32_t* fallbacks, size_t nfallbacks, struct mldr_fat_slice* out);
 
+
+// Why mldr_fat_find_strict() refused a file; every value but the first two is a defect.
+enum mldr_fat_strict
+{
+	MLDR_FAT_STRICT_OK = 0,
+	MLDR_FAT_STRICT_THIN,           // not a universal file: the whole file is the image
+	MLDR_FAT_STRICT_BAD_HEADER,     // truncated header, no or too many architectures, table past the file or `len`
+	MLDR_FAT_STRICT_NO_MATCH,       // no row for the cputype
+	MLDR_FAT_STRICT_EMPTY,          // the first matching row has size 0
+	MLDR_FAT_STRICT_IN_TABLE,       // its offset lies inside the architecture table
+	MLDR_FAT_STRICT_PAST_EOF,       // its offset is beyond the end of the file
+	MLDR_FAT_STRICT_SIZE_PAST_EOF,  // its slice runs past the end of the file
+	MLDR_FAT_STRICT_UNALIGNED,      // its offset is not a multiple of `page` (a power of two)
+};
+
+/**
+ * The macOS launcher's policy: the first row of `cputype` is the only candidate and any defect in it is
+ * an error, never skipped in favour of a later row. `out` is only written for MLDR_FAT_STRICT_OK.
+ */
+enum mldr_fat_strict mldr_fat_find_strict(const uint8_t* data, size_t len, uint64_t file_size,
+		uint32_t cputype, uint64_t page, struct mldr_fat_slice* out);
+
 #endif
