@@ -117,6 +117,13 @@ uint8_t EventAvail(uint16_t mask, void *event)
 	return ev.event_avail;
 }
 
+static unsigned shown_before_delay;  /* the drawing was shown, and no Delay had run yet */
+
+void _HIClassicShowDrawing(void)
+{
+	shown_before_delay += ev.delay_ftp == NULL;
+}
+
 void Delay(unsigned long numTicks, unsigned long *finalTicks)
 {
 	ev_log(EV_DELAY);
