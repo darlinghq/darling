@@ -22157,18 +22157,6 @@ void* dgelqf_(void)
     return NULL;
 }
 
-void* dgels(void)
-{
-    if (verbose) puts("STUB: dgels called");
-    return NULL;
-}
-
-void* dgels_(void)
-{
-    if (verbose) puts("STUB: dgels_ called");
-    return NULL;
-}
-
 void* dgelsd(void)
 {
     if (verbose) puts("STUB: dgelsd called");

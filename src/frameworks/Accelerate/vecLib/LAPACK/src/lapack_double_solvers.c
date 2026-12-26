@@ -18,13 +18,15 @@
  */
 
 /*
- * dgetrf, dgetri and dgtsv, after the public documentation of LAPACK
+ * dgetrf, dgetri, dgtsv and dgels, after the public documentation of LAPACK
  * (https://netlib.org/lapack/explore-html/). The factors are left in the
  * arguments as described there. Nothing is blocked, so the optimal size of
  * a work array is its minimum.
  */
 
 #include <LAPACK/LAPACK.h>
+#include <ctype.h>
+#include <float.h>
 #include <math.h>
 #include <stddef.h>
 
@@ -179,6 +181,128 @@ void dgtsv_(const int *n, const int *nrhs, double *dl, double *d, double *du, do
     }
 }
 
+/* Scales the matrix so that its products neither overflow nor vanish, and returns the factor. */
+static double scale_matrix(int rows, int cols, double *a, ptrdiff_t ld)
+{
+    const double small = DBL_MIN / DBL_EPSILON, big = 1.0 / small;
+    double largest = 0.0, factor;
+
+    for (int j = 0; j < cols; ++j)
+        for (int i = 0; i < rows; ++i)
+            if (!isnan(largest) && !(fabs(a[i + j * ld]) <= largest)) /* the first NaN stays */
+                largest = fabs(a[i + j * ld]);
+    if (!isfinite(largest))
+        return 1.0;
+    if (largest == 0.0 || (largest >= small && largest <= big))
+        return largest == 0.0 ? 0.0 : 1.0;
+    factor = largest < small ? small / largest : big / largest;
+    for (int j = 0; j < cols; ++j)
+        for (int i = 0; i < rows; ++i)
+            a[i + j * ld] *= factor;
+    return factor;
+}
+
+static double norm(int n, const double *x, ptrdiff_t stride)
+{
+    double result = 0.0;
+    for (int i = 0; i < n; ++i)
+        result = hypot(result, x[i * stride]);
+    return result;
+}
+
+/* Applies I - tau v v' to x, where v[0] is 1 and not stored. */
+static void reflect(int n, const double *v, ptrdiff_t stride, double tau, double *x, ptrdiff_t xstride)
+{
+    double sum = x[0];
+    for (int i = 1; i < n; ++i)
+        sum += v[i * stride] * x[i * xstride];
+    sum *= tau;
+    x[0] -= sum;
+    for (int i = 1; i < n; ++i)
+        x[i * xstride] -= sum * v[i * stride];
+}
+
+/*
+ * dgels works on the tall one of A and A', called T here: element (i, j) of T is a[i * down + j * right]. T = Q R
+ * gives both the QR factors of a tall A and the LQ factors of a wide A in the places that LAPACK documents.
+ */
+void dgels_(const char *trans, const int *m, const int *n, const int *nrhs, double *a, const int *lda, double *b,
+            const int *ldb, double *work, const int *lwork, int *info)
+{
+    int transposed = toupper((unsigned char)*trans) == 'T', tall = *m >= *n;
+    int large = max2(*m, *n), small = min2(*m, *n), columns = *nrhs, needed = max2(1, small + max2(small, columns));
+    ptrdiff_t ld = *ldb, down = tall ? 1 : *lda, right = tall ? *lda : 1;
+
+    *info = !transposed && toupper((unsigned char)*trans) != 'N' ? -1 : *m < 0 ? -2 : *n < 0 ? -3 : columns < 0 ? -4 :
+            *lda < max2(1, *m) ? -6 : *ldb < max2(1, large) ? -8 : *lwork < needed && *lwork != -1 ? -10 : 0;
+    if (*info != 0 && *info != -10)
+        return;
+    work[0] = needed;
+    if (*info != 0 || *lwork == -1)
+        return;
+
+    double ascale = scale_matrix(*m, *n, a, *lda);
+    if (small == 0 || columns == 0 || ascale == 0.0) {
+        for (int j = 0; j < columns; ++j)
+            for (int i = 0; i < large; ++i)
+                b[i + j * ld] = 0.0;
+        return;
+    }
+    double bscale = scale_matrix(transposed ? *n : *m, columns, b, ld);
+    if (bscale == 0.0)
+        bscale = 1.0;
+
+    double *tau = work;
+    for (int j = 0; j < small; ++j) {
+        double *v = a + j * down + j * right, rest = norm(large - j - 1, v + down, down);
+        tau[j] = 0.0;
+        if (rest == 0.0)
+            continue;
+        double diagonal = -copysign(hypot(v[0], rest), v[0]);
+        tau[j] = (diagonal - v[0]) / diagonal;
+        for (int i = 1; i < large - j; ++i)
+            v[i * down] /= v[0] - diagonal;
+        for (int k = j + 1; k < small; ++k)
+            reflect(large - j, v, down, tau[j], a + j * down + k * right, down);
+        v[0] = diagonal;
+    }
+
+    int least_squares = transposed != tall;
+    for (int c = 0; c < columns && least_squares; ++c)
+        for (int j = 0; j < small; ++j)
+            reflect(large - j, a + j * down + j * right, down, tau[j], b + j + c * ld, 1);
+    for (int j = 0; j < small; ++j)
+        if (a[j * down + j * right] == 0.0) {
+            *info = j + 1;
+            work[0] = needed;
+            return;
+        }
+    for (int c = 0; c < columns; ++c) {
+        double *x = b + c * ld;
+        if (least_squares) { /* R x = Q' b */
+            for (int i = small - 1; i >= 0; --i) {
+                for (int k = i + 1; k < small; ++k)
+                    x[i] -= a[i * down + k * right] * x[k];
+                x[i] /= a[i * down + i * right];
+            }
+        } else { /* the shortest solution, x = Q y with R' y = b */
+            for (int i = 0; i < small; ++i) {
+                for (int k = 0; k < i; ++k)
+                    x[i] -= a[k * down + i * right] * x[k];
+                x[i] /= a[i * down + i * right];
+            }
+            for (int i = small; i < large; ++i)
+                x[i] = 0.0;
+            for (int j = small - 1; j >= 0; --j)
+                reflect(large - j, a + j * down + j * right, down, tau[j], x + j, 1);
+        }
+        int length = least_squares ? small : large;
+        for (int i = 0; i < length; ++i)
+            x[i] = x[i] * ascale / bscale;
+    }
+    work[0] = needed;
+}
+
 void dgetrf(const int *m, const int *n, double *a, const int *lda, int *ipiv, int *info)
 {
     dgetrf_(m, n, a, lda, ipiv, info);
@@ -213,4 +337,19 @@ void dgtsv_newlapack(const int *n, const int *nrhs, double *dl, double *d, doubl
 void dgtsv_newlapack(const int *n, const int *nrhs, double *dl, double *d, double *du, double *b, const int *ldb, int *info)
 {
     dgtsv_(n, nrhs, dl, d, du, b, ldb, info);
+}
+
+void dgels(const char *trans, const int *m, const int *n, const int *nrhs, double *a, const int *lda, double *b,
+           const int *ldb, double *work, const int *lwork, int *info)
+{
+    dgels_(trans, m, n, nrhs, a, lda, b, ldb, work, lwork, info);
+}
+
+void dgels_newlapack(const char *trans, const int *m, const int *n, const int *nrhs, double *a, const int *lda, double *b,
+           const int *ldb, double *work, const int *lwork, int *info)
+    __asm__("_dgels$NEWLAPACK");
+void dgels_newlapack(const char *trans, const int *m, const int *n, const int *nrhs, double *a, const int *lda, double *b,
+           const int *ldb, double *work, const int *lwork, int *info)
+{
+    dgels_(trans, m, n, nrhs, a, lda, b, ldb, work, lwork, info);
 }
