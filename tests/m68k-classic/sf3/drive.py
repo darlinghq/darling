@@ -85,7 +85,9 @@ def main():
         else:
             time.sleep(6)  # the window is up and has the keyboard focus
             shot(mode, os.path.join(appdir, "shot.png"))
-            press(mode, "Down")
+            press(mode, "Down")  # from the first item, the folder, and back to it
+            time.sleep(2)
+            press(mode, "Up")
             time.sleep(4)
             press(mode, "Escape")
         wait_step(result, 2, guest, 60)

@@ -178,6 +178,7 @@ struct OpaqueControlRef
 	struct OpaqueControlRef* cancelButton;
 	// controls of a definition function of the classic environment
 	ControlDefProcPtr defProc;
+	bool objectClass;       // a user pane made as an object of a toolbox object class (CreateCustomControl)
 	SInt16 varCode;
 	// tabs: max is the number of tabs, value the selected one (from 1)
 	struct TabEntry* tabs;
@@ -1930,6 +1931,12 @@ OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
 		{
 			outControlKind->signature = 'appl';
 			outControlKind->kind = inControl->unicodeText ? 'eutx' : kKinds[i].kind;
+#ifndef __LP64__
+			// QUIRK: a control of a toolbox object class has the kind 'base'. Not documented. Evidence: black-box observation on
+			// macOS 10.14.4 i386 (tier 2). Test: test_quirk_object_class_kind in tests/src/carbon_object_class.c
+			if (inControl->objectClass)
+				outControlKind->kind = 'base';
+#endif
 			return noErr;
 		}
 	}
@@ -3454,6 +3461,38 @@ static OSStatus defaultDraw(ControlRef c, CGContextRef ctx)
 	return noErr;
 }
 
+#ifndef __LP64__
+// An object that draws with QuickDraw finds the window's port in the event, and as the current port, clipped to the control
+static void sendDrawWithPort(ControlRef c, EventRef event)
+{
+	GrafPtr saved = NULL, port = (GrafPtr) GetWindowPort(c->window);
+	Rect r;
+
+	if (!port)
+	{
+		SendEventToEventTarget(event, c->target);
+		return;
+	}
+	GetPort(&saved);
+	SetPort(port);
+
+	RgnHandle clip = NewRgn(), box = NewRgn();
+
+	GetClip(clip);
+	rectToQD(windowFrame(c), &r);
+	RectRgn(box, &r);
+	SectRgn(clip, box, box);
+	SetClip(box);
+	SetEventParameter(event, kEventParamGrafPort, typeGrafPtr, sizeof(port), &port);
+	SendEventToEventTarget(event, c->target);
+	SetPort(port);
+	SetClip(clip);
+	DisposeRgn(clip);
+	DisposeRgn(box);
+	SetPort(saved);
+}
+#endif
+
 // Draws the view and its subviews, the parts that intersect the rectangle (window coordinates)
 static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, bool skipOwnDrawing)
 {
@@ -3485,6 +3524,11 @@ static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, 
 			SetEventParameter(event, kEventParamDirectObject, typeControlRef, sizeof(c), &c);
 			SetEventParameter(event, kEventParamCGContextRef, typeCGContextRef, sizeof(ctx), &ctx);
 			SetEventParameter(event, kEventParamControlPart, typeControlPartCode, sizeof(entire), &entire);
+#ifndef __LP64__
+			if (c->objectClass && !_HIWindowIsCompositing(c->window))
+				sendDrawWithPort(c, event);
+			else
+#endif
 			SendEventToEventTarget(event, c->target);
 			ReleaseEvent(event);
 		}
@@ -5961,39 +6005,119 @@ static void loadTabResource(ControlRef c, SInt16 resourceID)
 	free(checked);
 }
 
+static OSStatus makeDefinitionControl(WindowRef owningWindow, const Rect* boundsRect, ControlDefProcPtr proc, SInt16 variation, CFStringRef title,
+	Boolean visible, SInt16 value, SInt16 minimum, SInt16 maximum, SInt32 refCon, ControlRef* out);
+
 // gets initCntl, and a visible control in a shown window is drawn (Macintosh Toolbox Essentials, Control Manager, NewControl)
 static ControlRef newCustomControl(WindowRef owningWindow, const Rect* boundsRect, CFStringRef title, Boolean visible, SInt16 value,
 	SInt16 minimum, SInt16 maximum, SInt16 procID, SInt32 refCon)
 {
 	SInt16 definition = (SInt16) (procID >> 4);
 	ControlDefProcPtr proc = findDefinition(definition);
-	ControlRef c = NULL, placed = NULL;
 
 	// a 'CDEF' resource of the classic environment registers itself
 	if (!proc && g_classicControlLoader && g_classicControlLoader(definition))
 		proc = findDefinition(definition);
 	if (!proc)
 		return NULL;
-	if (makeControl(owningWindow, boundsRect, kClassCustom, &placed, &c) != noErr)
-		return NULL;
+
+	ControlRef c;
+
+	return makeDefinitionControl(owningWindow, boundsRect, proc, (SInt16) (procID & 15), title, visible, value, minimum, maximum, refCon, &c) == noErr
+		? c : NULL;
+}
+
+// A control of a definition function
+static OSStatus makeDefinitionControl(WindowRef owningWindow, const Rect* boundsRect, ControlDefProcPtr proc, SInt16 variation, CFStringRef title,
+	Boolean visible, SInt16 value, SInt16 minimum, SInt16 maximum, SInt32 refCon, ControlRef* out)
+{
+	ControlRef c = NULL, placed = NULL;
+	OSStatus status = makeControl(owningWindow, boundsRect, kClassCustom, &placed, &c);
+
+	if (status != noErr)
+		return status;
 	if (!attachRecord(c))
 	{
 		disposeTree(c);
-		return NULL;
+		return memFullErr;
 	}
-	c->varCode = (SInt16) (procID & 15);
+	c->varCode = variation;
 	c->refCon = refCon;
 	c->value = value;
 	c->min = minimum;
 	c->max = maximum;
 	c->visible = visible != 0;
 	setTitle(c, title);
-	if (finishControl(owningWindow, c, boundsRect, &placed) != noErr)
-		return NULL;
+	if ((status = finishControl(owningWindow, c, boundsRect, &placed)) != noErr)
+		return status;
 	c->defProc = proc;
 	callDefinition(c, initCntl, 0);
 	drawCustom(c);
-	return c;
+	*out = c;
+	return noErr;
+}
+
+// A control of an object class: the handlers of the class get the control's events, kEventControlInitialize first. An error
+// other than eventNotHandledErr from that is the error of the call, and there is no control.
+static OSStatus makeObjectControl(WindowRef owningWindow, const Rect* boundsRect, struct OpaqueToolboxObjectClassRef* cls, struct OpaqueCollection* initData,
+	ControlRef* out)
+{
+	ControlRef c = NULL, placed = NULL;
+	OSStatus status = makeControl(owningWindow, boundsRect, kClassUserPane, &placed, &c);
+
+	if (status != noErr)
+		return status;
+	c->objectClass = true;
+	if ((status = _HIToolboxObjectClassAttach(cls, c->target)) == noErr)
+	{
+		EventRef event = createNotification(c, kEventControlInitialize);
+
+		if (event)
+		{
+			UInt32 features = 0;
+
+			if (initData)
+				SetEventParameter(event, kEventParamInitCollection, typeCollection, sizeof(initData), &initData);
+			status = SendEventToEventTarget(event, c->target);
+			if (status == eventNotHandledErr)
+				status = noErr;
+			if (status == noErr && GetEventParameter(event, kEventParamControlFeatures, typeUInt32, NULL, sizeof(features), NULL, &features) == noErr)
+				c->features = features;
+			ReleaseEvent(event);
+		}
+		else
+			status = memFullErr;
+	}
+	if (status != noErr)
+	{
+		disposeTree(c);
+		return status;
+	}
+	if ((status = finishControl(owningWindow, c, boundsRect, &placed)) != noErr)
+		return status;
+	*out = c;
+	return noErr;
+}
+
+// Control Manager Reference, CreateCustomControl. A definition that is neither a function nor a class, or that has no function
+// or class, is paramErr (Mojave 10.14.4 i386).
+OSStatus CreateCustomControl(WindowRef owningWindow, const Rect* contRect, const ControlDefSpec* def, struct OpaqueCollection* initData, ControlRef* outControl)
+{
+	if (!outControl)
+		return paramErr;
+	*outControl = NULL;
+	if (!contRect || !def)
+		return paramErr;
+	switch (def->defType)
+	{
+		case kControlDefProcPtr:
+			if (!def->u.defProc)
+				return paramErr;
+			return makeDefinitionControl(owningWindow, contRect, def->u.defProc, 0, NULL, true, 0, 0, 0, 0, outControl);
+		case kControlDefObjectClass:
+			return makeObjectControl(owningWindow, contRect, def->u.classRef, initData, outControl);
+	}
+	return paramErr;
 }
 
 ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr255Param controlTitle, Boolean initiallyVisible, SInt16 initialValue, SInt16 minimumValue, SInt16 maximumValue, SInt16 procID, SInt32 controlReference)
@@ -6200,6 +6324,20 @@ OSStatus SetBevelButtonMenuValue(ControlRef inButton, MenuItemIndex inValue)
 // SetImageWellContentInfo, GetImageWellContentInfo, SetImageWellTransform). The calls are SetControlData and GetControlData with the
 // image well tags, which also give the errors for a control that is not an image well.
 #ifndef __LP64__
+OSErr GetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent)
+{
+	if (isControl(inButton) && !outContent)
+		return paramErr;
+	return (OSErr) GetControlData(inButton, kControlEntireControl, kControlBevelButtonContentTag, sizeof(*outContent), outContent, NULL);
+}
+
+OSErr SetBevelButtonContentInfo(ControlRef inButton, ControlButtonContentInfoPtr inContent)
+{
+	if (isControl(inButton) && !inContent)
+		return paramErr;
+	return (OSErr) SetControlData(inButton, kControlEntireControl, kControlBevelButtonContentTag, sizeof(*inContent), inContent);
+}
+
 OSErr GetImageWellContentInfo(ControlRef inButton, ControlButtonContentInfoPtr outContent)
 {
 	if (!outContent)
