@@ -1,0 +1,185 @@
+# mldr/macos: Darling's launcher for an arm64 macOS host (experimental)
+
+This directory, with `../emu/{ppc,m68k,fex}/macos/` and `tests/mldr/macos/`, holds an experimental proof of concept of the *launcher half* of Darling for a macOS host:
+it maps Mach-O images with raw system calls (no host libc, no host dyld), applies rebases and non-lazy
+binds, supplies a tiny private libSystem, gives guests 4 KiB pages on top of the host's 16 KiB pages,
+and has small harnesses that run hand-assembled PowerPC, 68k and x86_64 guests on the CPU engines Darling
+already uses on Linux. It is not a port of Darling: there is no dyld, no Darling userland and no
+darlingserver here, and a guest sees one flat address space and two or three system calls.
+
+**It is not built by Darling's main CMake build and nothing in the Linux build references it.** Every part
+is built and tested by its own shell script on an arm64 macOS machine. Several scripts download third-party
+sources at run time (pinned by commit, see `PROVENANCE.md`); the Darling build itself never does.
+
+## Layout and relation to `src/startup/mldr`
+
+| Here (relative to this directory; `tests/` from the repo root) | Counterpart for the Linux host |
+|---|---|
+| `macho_map.c/.h` (Mach-O mapper), `binder.c/.h` (rebase and bind), `gmem.c/.h` (guest memory, see `GMEM.md`), `sys*.h` (raw syscalls) | `src/startup/mldr/{loader,commpage,stack}.c`; the universal-file walk is shared (`macho_map.c` includes `fat_slice.c`), as are the constants in `loader.h` |
+| `libsystem/` (stand-in private `libSystem.B.dylib`) | none: on Linux the guest runs the real guest libSystem with `mldr/elfcalls` |
+| `../emu/ppc/macos/` (PowerPC harness) | `src/startup/mldr/emu/ppc/` |
+| `../emu/m68k/macos/` (68k harness) | `src/startup/mldr/emu/m68k/` |
+| `../emu/fex/macos/` (x86_64 harness) | `src/startup/mldr/emu/fex/` |
+| `tests/mldr/macos/` | `tests/mldr/` |
+| `tests/mldr/macos/probes/toolchain/` | `tools/ppc-toolchain/` |
+
+`PROVENANCE.md` lists the sources, licences and fetch pins of every part.
+
+## Requirements
+
+- An Apple-silicon (arm64) Mac, native, not under Rosetta. Every script exits with status 2 on anything
+  else. Only the mapper test has an optional x86_64 leg (needs Rosetta, `RUN_X86_ROSETTA=1`).
+- Xcode or the Command Line Tools (clang, `codesign`, `otool`, `xcrun`), python3, git.
+- `cmake` and `ninja` for the PowerPC part and the FEX part (`brew install cmake ninja`); the PowerPC part
+  also needs the `fmt` library that Dolphin's cores link (`brew install fmt`, or any install that
+  `find_package(fmt)` finds through `fmt_ROOT`); the FEX part also needs `perl`.
+- Network access on the first run of the ppc, fex and toolchain parts (git clones; the toolchain part
+  also downloads a GCC tarball when `BUILD_GCC=1`). The 68k part needs the `src/external/moira`
+  submodule (`git submodule update --init src/external/moira`).
+- The toolchain probe with `BUILD_GCC=1` also needs Homebrew `gmp`, `mpfr` and `libmpc`.
+
+All scripts write to `build-macos/` in the repository (ignored by git) unless `OUT` says otherwise, and do
+not install anything. Run them from any directory.
+
+## Building and testing each part
+
+Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
+
+| Part | Command | What it does |
+|---|---|---|
+| mapper, binder, libsystem | `tests/mldr/macos/run.sh` | Builds `macho_map.c` for arm64 (and x86_64 with `RUN_X86_ROSETTA=1`), checks the object has no undefined symbols, maps crafted valid and invalid images (overlaps, W+X, bad load commands, fat tables), then runs the binder and libsystem legs below. |
+| mapper `QUIRK` | included in the above (`quirk_exec_mmap.c`) | Pins the host behaviour behind the one `QUIRK:` in `macho_map.c`. |
+| binder only | `tests/mldr/macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr/macos/binder_probes.py`, the mutation probes. |
+| libsystem only | `tests/mldr/macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
+| gmem | `tests/mldr/macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr/macos/gmem_probes.py`. |
+| m68k | `src/startup/mldr/emu/m68k/macos/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |
+| ppc | `src/startup/mldr/emu/ppc/macos/run.sh` | Clones darling-dolphin-ppc at the pinned commit, applies `dolphin-ppc-darwin.patch`, builds `ppc_host` with CMake and Ninja, runs the guests on the interpreter, cached and JIT cores (`CORES="interpreter"` to limit). Set `DOLPHIN_PPC_SRC` to reuse a local clone (it is copied). A few minutes. |
+| fex | `src/startup/mldr/emu/fex/macos/run.sh` | Fetches FEX (Darwin port) and four externals at pinned commits (`fetch.sh`), builds FEXCore and `fex_host`, runs hand-assembled x86_64 guests. Many minutes. |
+| toolchain probe | `tests/mldr/macos/probes/toolchain/run.sh` | Builds cctools-port's `ld64` and `as` for i386 and ppc and links test executables. `BUILD_GCC=1` also builds the pinned GCC for ppc. Long with GCC. |
+
+The mutation probes (`*_probes.*`, `mutate.py`) break one thing in a scratch copy and require the test to
+notice; a probe that fails to build counts as a probe error, never as a catch.
+
+### Patch for the PowerPC engine
+
+`../emu/ppc/macos/dolphin-ppc-darwin.patch` applies to the commit of darling-dolphin-ppc that Darling pins at
+`src/external/dolphin-ppc` (the same commit as `PIN` in `../emu/ppc/macos/run.sh`). When the pin moves, check
+`git -C <dolphin clone> checkout <pin> && git apply --check <patch>`; if it no longer applies, regenerate
+the patch against the new commit and update `PIN` in `run.sh` and in `PROVENANCE.md`.
+
+## What is shared with the Linux host and what is not
+
+The CPU engines are the same ones the Linux launcher uses (Dolphin's PowerPC cores, Moira, FEXCore), but
+the glue differs, because the Linux glue assumes Linux memory and signal behaviour.
+
+| Piece | Status |
+|---|---|
+| ppc: register conversion (`emu_ppc_cpu` and the core's state), the `PowerPC::Host` that forwards system calls, exceptions and interrupts to `emu_ppc_host_ops`, and the host fault handler | **Shared**: `src/startup/mldr/emu/ppc/backend/darling_ppc_common.h`, included by Linux's `darling_ppc.cpp` and by `../emu/ppc/macos/darwin_ppc.cpp`. The only per-OS difference in it is the Linux-only `SI_KERNEL` signal code, guarded by `#ifdef`. |
+| ppc: the guest memory base | **Different**. Linux's backend puts the guest at the process's low 4 GiB (base 0). arm64 macOS gives a process no memory there (`__PAGEZERO` is 4 GiB), so `darwin_ppc_run` takes the base of a 4 GiB window. The Linux-only entry points `darling_ppc_interrupt`, `_invalidate`, `_protect` are not provided here yet. |
+| ppc: `ppc_host.c` (Mach-O loader, syscalls, stdout) vs `emu_ppc.c` and friends | **Different**: the harness loads a flat PowerPC Mach-O and serves two or three system calls, where `emu_ppc.c` is a full process layer (commpage, signals, hostlib, tracing, Darling's syscall tables). |
+| m68k: `m68k_host.cpp` vs `emu_m68k.cpp` | **Different**, nothing to share. The harness is a bounded 1 MiB RAM with a TRAP #0 ABI that subclasses Moira directly (address errors and the disassembler on, big-endian RAM array). `emu_m68k.cpp` maps the guest into the process's low 4 GiB with a signal-based fault guard, the SANE/FPU layer and tracing, behind the `emu_m68k.h` C interface. They share only the engine. |
+| fex: `fex_host.cpp` vs `darling_fexcore_adapter.cpp` | **Different**. The few matching lines (guest segment set-up, the guarded call-return stack) are about ten lines each and differ in page size, error handling and 32-bit mode; the rest does not match: guest base is a 64 GiB window aligned to 4 GiB instead of the low 4 GiB, host features come from `hw.optional.arm.FEAT_*` sysctls (`FEX::FetchHostFeatures` reads ID registers that raise SIGILL on macOS), guest system calls are the Darwin x86_64 ones from a flat image, and the signal delegator is FEXCore's empty one (Darling's `darling_fexcore_signals.cpp` and `_sigframe.cpp` are written against Linux `ucontext_t`). Sharing those would mean changing the Linux adapter for no gain, so it is not done. |
+| mapper, binder, gmem | **Different** from `src/startup/mldr/loader.c`: freestanding, raw syscalls, no host libc, 4 KiB guest pages over 16 KiB host pages. The Linux loader runs on glibc and relies on 4 KiB host pages. |
+
+## Host seams and ARCH_LINT (owner rule 4: no new arm64-host assumptions)
+
+The host's own facts live in `host/`, one header per seam, each selecting on `__aarch64__` or `__x86_64__` (anything else is an `#error`):
+
+| Header | Owns | Caller today |
+|---|---|---|
+| `ha_trap.h` | which raw-syscall shim the host uses (`sys_host.h` forwards here); the trap instruction lives in the shim | every includer of `sys_host.h` |
+| `ha_page.h` | host page size | `gmem.h`, `dyld-port/launch.c`, `ppc_host.c` |
+| `ha_jit.h` | instruction-cache maintenance for written code | `gmem.c` |
+| `ha_abi.h` | the jump into a guest entry point | `dyld-port/launch.c` |
+| `ha_cpu.h` | CPU name (`HA_CPU_NAME`) | `ppc_host.c`, `dmac/dmac.c` |
+| `ha_emu.h` | the guest arch that runs natively (`HA_EMU_NATIVE_GUEST`); the engine per guest is `dmac_engine_for` in `dmac/dmac_pick.c` | `macho_map.c` (host row), `dmac/dmac.c` |
+
+`ha_time.h` and `ha_tsd.h` do not exist yet: every timebase and TSD reader on this base is arm64 guest code (`libsystem`, `rt`), which is a guest fact and stays out of the seams. The first host-side reader adds the header.
+
+Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails loudly on anything else). Host tools (launcher, mapper objects, machsrv, host probes) build with `-arch "$HOST_ARCH"`; guest builds keep `-arch arm64`. A script that needs an arm64 host says why: `require_host_arch arm64 "FEX is arm64-host only"`.
+
+`tests/mldr/macos/arch_lint.sh` fails on arm64-host idioms (`tpidrro_el0`, `cntvct_el0`, `cntfrq_el0`, `svc #0x80`, `dc cvau`, `ic ivau`, 16 KiB page constants, `__darwin_arm_`, `hw.optional.arm`, `__aarch64__`, `uname -m`, `-arch arm64`, `-target arm64`, `/opt/homebrew`) outside `host/`, the guest trees (`libsystem/`, `libcxx*/`, `libdispatch/`, `dyld-port/{rt,shim,shim-sdk,patches}/`) and lines marked `arch-lint: guest`. Hits already in `arch_lint.baseline` (file plus whitespace-normalised line, counted per occurrence) pass; a new one fails. The baseline only shrinks: fix a hit by taking the value from a seam, then run `arch_lint.sh --update`. `arch_lint.sh --self-test` proves a planted hit fails and a fixed one passes.
+
+## dmac: one front end for the engines
+
+`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
+reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh,libsys.sh,bundle.sh,corpora.sh,diff_test.sh}`,
+all run by `ci.sh`.
+
+- Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`. A guest of the host's own arch runs in-process,
+  every other one under an emulator host (`dmac_engine_for`, keyed on `HA_EMU_NATIVE_GUEST`):
+
+  | Guest | arm64 host | x86_64 host |
+  |---|---|---|
+  | arm64 | `dyld/out/test/launch` with `dyld` (`--root` goes to `launch`) | none yet (67) |
+  | x86_64 | `fex/fex_host --mode x86_64` | `dyld/out/test/launch` with `dyld` (no x86_64 guest dyld is built yet) |
+  | i386 | `fex/fex_host --mode i386` | none yet (67) |
+  | ppc | `ppc/build/ppcg_host` | `ppc/build/ppcg_host` (its build needs an arm64 host until Jit64 is wired) |
+
+  A missing engine exits 67 and names the build command, if a script builds it on this host. dmac never builds, searches PATH or uses Rosetta.
+- A fat file is tried native arch first, then in the order arm64, x86_64, i386, ppc, whether or not this host has an
+  engine for the slice; only the first row of a cputype counts and a defective
+  row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
+- `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
+  `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
+  (engine, its options, the guest path, the guest's arguments), then a `note:` line for the default alarm.
+- Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
+  64 usage (also `--libsystem` or `--alarm` on a native guest, `--root` on an emulated one, a PROG starting with `--`),
+  65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
+  defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
+  67 engine not found or none for this guest on this host, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
+- A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML), takes the top-level
+  dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the same arguments;
+  that path is the guest's argv[0]. It exits 71 when the plist is missing, binary (convert it with `plutil -convert
+  xml1`), malformed or over 1 MiB, when the key is missing, repeated or not a `<string>`, when the name is empty,
+  `.`, `..` or holds a `/`, when the plist or the executable is not a regular file, and when either resolves
+  outside the bundle's real path. Sources: Apple's Bundle
+  Programming Guide and Information Property List Key Reference (layout and key), and XML 1.0 (syntax).
+- Verified with all four engines built on an arm64 Mac: `run.sh` runs an arm64 hello, an x86_64 and an i386 hello,
+  a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
+  banner. `libsys.sh` runs guests linked to our private libSystem through the engine directly, through dmac with
+  `--libsystem` (x86_64, i386, ppc) or `--root` (arm64), and, where one exists, as the host build of the same
+  source: x86_64, i386 and ppc `hello` (status 0 and 7, stdout checked against the harness text, no host build)
+  and `libsystem_bsd.c` (host build), and three of `dyld-port/libc.sh`'s arm64 programs in four rows (status 0 and
+  9, host builds). Every run must exit with the row's status and print no `FAIL` line, and status, stdout and the
+  files left in its work dir must agree across the runs. Its inputs are the outputs of
+  `tests/mldr/macos/{x86guest,i386guest,ppcguest}/run.sh` and `dyld-port/run.sh` + `libc.sh`. `bundle.sh` checks the
+  plist reading and each refusal without an engine, then runs a bundle around one of those guests per arch through
+  dmac with the same status, stdout and banner (arm64: stderr) as its executable.
+- Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `corpora.sh`): a case
+  runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or
+  a fixed text), each with `env -i`, `umask 022` and a fresh copy of a fixture dir as its cwd at the same path, and
+  compares exit status, stdout and the file tree left behind (paths, types, permission bits, file sizes and
+  sha256, symlink targets). Status >= 128, or 70 with an engine message, is reported as an engine fault. The
+  reference must be built for the host CPU; the harness never picks one. `diff_test.sh` checks the harness itself
+  with shell-script guests and mutated copies. `corpora.sh` runs the x86_64, i386 and ppc CLI corpora
+  (`*_cli_corpus.sh`) from `CORPUS_X86_64`, `CORPUS_I386` and `CORPUS_PPC` build dirs, with each corpus run's own
+  engine (ppc under the interpreter and JIT cores).
+- `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
+  `MIN_FREE_GIB` (20) free where `DIR` is, runs every test above under a time bound in its own process group (killed
+  whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
+  `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
+  ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
+  dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
+  replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
+  `docs_check.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
+  repeats `pick.sh` and `argv_test.sh` with it, which tests the host tool only, never a guest.
+
+## Known limitations
+
+- Experimental and a proof of concept: no dyld, no libSystem beyond seven functions, no Darling userland,
+  one flat guest, two or three system calls per engine.
+- Nothing runs in CI. All parts need an arm64 Mac and take from one to several minutes (ppc and fex build
+  for many minutes).
+- `fex_host` is not a sandbox: FEXCore's JIT adds the guest base to the full 64-bit guest address, so
+  guest loads and stores can reach host memory outside the window. Only system call buffers are checked.
+- A 4 KiB guest subrange cannot be protected on a 16 KiB host page. `gmem` models this with a per-4K table;
+  guests that mix RW data and RX code in one 16 KiB page fail at the second request (see `GMEM.md`).
+- The PowerPC engine's own tests fail on macOS in two Linux-specific cases and one `HostFault` case that
+  was not investigated (see the header comment of `../emu/ppc/macos/darwin_ppc.cpp`).
+- The ppc, fex and toolchain scripts download pinned third-party sources at run time. Some of what they
+  fetch (FEX and its externals, Moira, cephes) needs `THIRD-PARTY-NOTICES.md` entries before any binary
+  that contains it ships; see `PROVENANCE.md`.
+- The cross toolchain probe's `ld64` is built with `-O0` for one file because `-O2` breaks option parsing
+  with Apple clang 17 (cause unknown).
