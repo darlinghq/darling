@@ -375,3 +375,6 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# No data section of a system image lies inside one word (conservative garbage collectors)
+darling_guest_test(image_data_sections_words ARCHS i386)
