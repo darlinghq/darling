@@ -36,21 +36,33 @@ enum { T_VOID, T_INT, T_UCHAR, T_PUCHAR, T_PPUCHAR, T_FN, T_COUNT };
 
 #define SZ(i386, host, ppc) { i386, host, ppc }
 
+// The names of the description, each in a slot of its own; a name is the offset of its slot
+#define NAME_SIZE 32
+#define NAME(slot) ((slot) * NAME_SIZE)
+static const char g_names[][NAME_SIZE] = {
+	[T_VOID] = "void",
+	[T_INT] = "int",
+	[T_UCHAR] = "unsigned char",
+	[T_PUCHAR] = "unsigned char *",
+	[T_PPUCHAR] = "unsigned char **",
+	[T_FN] = "get_string",
+};
+
 static const struct emu_hl_type g_types[T_COUNT] = {
-	[T_VOID] = { .kind = EMU_HL_VOID, .name = "void" },
-	[T_INT] = { .kind = EMU_HL_SINT, .flags = EMU_HL_F_SAME, .size = SZ(4, 4, 4), .align = SZ(4, 4, 4), .name = "int" },
+	[T_VOID] = { .kind = EMU_HL_VOID, .name = NAME(T_VOID) },
+	[T_INT] = { .kind = EMU_HL_SINT, .flags = EMU_HL_F_SAME, .size = SZ(4, 4, 4), .align = SZ(4, 4, 4), .name = NAME(T_INT) },
 	[T_UCHAR] = { .kind = EMU_HL_UINT, .flags = EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32 | EMU_HL_F_CHAR, .size = SZ(1, 1, 1),
-		.align = SZ(1, 1, 1), .name = "unsigned char" },
-	[T_PUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "unsigned char *" },
+		.align = SZ(1, 1, 1), .name = NAME(T_UCHAR) },
+	[T_PUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_UCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_PUCHAR) },
 	[T_PPUCHAR] = { .kind = EMU_HL_POINTER, .ref = T_PUCHAR, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4),
-		.name = "unsigned char **" },
-	[T_FN] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 0, .count = 1, .name = "get_string" },
+		.name = NAME(T_PPUCHAR) },
+	[T_FN] = { .kind = EMU_HL_FUNCTION, .ref = T_INT, .first = 0, .count = 1, .name = NAME(T_FN) },
 };
 
 static const uint16_t g_params[] = { T_PPUCHAR };
 
 static const struct emu_hl_library g_lib = {
-	.name = "string_out_test", .soname = "libtest.so", .types = g_types, .ntypes = T_COUNT, .params = g_params,
+	.name = "string_out_test", .soname = "libtest.so", .strings = g_names[0], .types = g_types, .ntypes = T_COUNT, .params = g_params,
 };
 
 static unsigned char* g_text;
