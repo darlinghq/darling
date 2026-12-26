@@ -61,19 +61,28 @@ STYLE(hardStyle)
 
 @implementation UIHoverHighlightEffect
 + (instancetype)effect { return [[self alloc] init]; }
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEqual:(id)object { return [object isMemberOfClass:[self class]]; }
+- (NSUInteger)hash { return [[self class] hash]; }
 @end
 
 @implementation UIHoverLiftEffect
 + (instancetype)effect { return [[self alloc] init]; }
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEqual:(id)object { return [object isMemberOfClass:[self class]]; }
+- (NSUInteger)hash { return [[self class] hash]; }
 @end
 
 @implementation UIHoverAutomaticEffect
 + (instancetype)effect { return [[self alloc] init]; }
+- (id)copyWithZone:(NSZone *)zone { return self; }
+- (BOOL)isEqual:(id)object { return [object isMemberOfClass:[self class]]; }
+- (NSUInteger)hash { return [[self class] hash]; }
 @end
 
 @implementation UIHoverStyle
 
-+ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(id)shape
++ (instancetype)styleWithEffect:(id<UIHoverEffect>)effect shape:(UIShape *)shape
 {
 	UIHoverStyle *style = [[self alloc] init];
 	style.effect = effect;
@@ -81,9 +90,15 @@ STYLE(hardStyle)
 	return style;
 }
 
-+ (instancetype)styleWithShape:(id)shape
++ (instancetype)styleWithShape:(UIShape *)shape
 {
 	return [self styleWithEffect:[UIHoverAutomaticEffect effect] shape:shape];
+}
+
+- (void)setEffect:(id<UIHoverEffect>)effect
+{
+	_effect = effect;
+	_darlingEffect = nil;
 }
 
 + (instancetype)automaticStyle
@@ -103,9 +118,19 @@ STYLE(hardStyle)
 - (id)copyWithZone:(NSZone *)zone
 {
 	UIHoverStyle *copy = [[self class] styleWithEffect:_effect shape:_shape];
+	copy.darlingEffect = _darlingEffect;
 	copy.enabled = _enabled;
 	return copy;
 }
+
+- (BOOL)isEqual:(id)object
+{
+	if (![object isKindOfClass:[UIHoverStyle class]])
+		return NO;
+	UIHoverStyle *other = object;
+	return _enabled == other->_enabled && [_effect isEqual:other->_effect] && (_shape == other->_shape || [_shape isEqual:other->_shape]);
+}
+- (NSUInteger)hash { return [_effect hash] ^ [_shape hash]; }
 
 @end
 

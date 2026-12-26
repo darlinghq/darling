@@ -21,6 +21,7 @@
  * interactive layout transitions. */
 #import "UICollectionViewListsPrivate.h"
 #import "UIKitListDragDrop.h"
+#import "UIKitScrolling.h"
 #import <objc/runtime.h>
 
 @interface _UICollectionExtras : NSObject {
@@ -233,8 +234,16 @@ UIKIT_COLLECTION_PROPERTY(UICollectionViewSelfSizingInvalidation, selfSizingInva
 	if (source == nil || extras->prefetchingDisabled)
 		return;
 	CGRect bounds = [self bounds];
-	/* One screen ahead on each side along either axis. */
-	CGRect around = CGRectInset(bounds, -bounds.size.width, -bounds.size.height);
+	/* QUIRK: only a scroll the user makes prefetches: neither the first layout nor an
+	 * offset the application sets.  The documentation only says that the cells likely
+	 * needed soon are asked for.  Evidence: black-box observation on macOS 26.7.3
+	 * (tier 2), where neither made a call.  Test: tests/src/uikit_input_prefetch.m */
+	CGPoint direction = [self _userScrollDirection];
+	if (CGPointEqualToPoint(direction, CGPointZero))
+		return;
+	/* One screen ahead, the way the content is moving. */
+	CGRect around = CGRectUnion(bounds, CGRectOffset(bounds, direction.x * bounds.size.width,
+	                                                 direction.y * bounds.size.height));
 	NSMutableSet *wanted = [NSMutableSet set];
 	for (UICollectionViewLayoutAttributes *attributes in [[self collectionViewLayout] layoutAttributesForElementsInRect:around])
 		if ([attributes representedElementCategory] == UICollectionElementCategoryCell

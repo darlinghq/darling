@@ -671,3 +671,17 @@ OSStatus AudioDeviceGetNearestStartTime(AudioObjectID inDevice,
 	
 	return obj->getNearestStartTime(ioRequestedStartTime, inFlags);
 }
+
+OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
+		const AudioTimeStamp* inStartTime, Float32 inRampDuration)
+{
+	(void)inDuckedLevel;
+	(void)inStartTime;
+	(void)inRampDuration;
+
+	if (inDevice == kAudioObjectUnknown || inDevice == kAudioObjectSystemObject || !GetObject(inDevice))
+		return kAudioHardwareBadDeviceError;
+
+	// System-wide output ducking across processes is not implemented.
+	return kAudioHardwareUnsupportedOperationError;
+}
