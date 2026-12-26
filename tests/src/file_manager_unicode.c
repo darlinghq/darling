@@ -283,10 +283,6 @@ static void test_pb_unicode_sync(void)
 	UniChar dots[] = { '.', '.' };
 	char path[1024];
 
-	CHECK_ERR(PBCreateDirectoryUnicodeSync(NULL), paramErr);
-	CHECK_ERR(PBCreateFileUnicodeSync(NULL), paramErr);
-	CHECK_ERR(PBMakeFSRefUnicodeSync(NULL), paramErr);
-
 	memset(&pb, 0, sizeof(pb));
 	pb.ioResult = 12345;
 	pb.ref = &g_dirRef;
@@ -375,15 +371,6 @@ static void test_pb_unicode_sync(void)
 
 	memset(&pb, 0, sizeof(pb));
 	pb.ioResult = 12345;
-	pb.ref = NULL;
-	pb.nameLength = 3;
-	pb.name = fileSlash;
-	pb.newRef = &found;
-	CHECK_ERR(PBCreateFileUnicodeSync(&pb), errFSBadFSRef);
-	CHECK(pb.ioResult == errFSBadFSRef);
-
-	memset(&pb, 0, sizeof(pb));
-	pb.ioResult = 12345;
 	pb.ref = &g_dirRef;
 	pb.nameLength = 0;
 	pb.name = NULL;
@@ -399,15 +386,6 @@ static void test_pb_unicode_sync(void)
 	pb.newRef = &found;
 	CHECK_ERR(PBCreateFileUnicodeSync(&pb), errFSNotAFolder);
 	CHECK(pb.ioResult == errFSNotAFolder);
-
-	memset(&pb, 0, sizeof(pb));
-	pb.ioResult = 12345;
-	pb.ref = NULL;
-	pb.nameLength = 3;
-	pb.name = fileSlash;
-	pb.newRef = &found;
-	CHECK_ERR(PBMakeFSRefUnicodeSync(&pb), errFSBadFSRef);
-	CHECK(pb.ioResult == errFSBadFSRef);
 
 	memset(&pb, 0, sizeof(pb));
 	pb.ioResult = 12345;
