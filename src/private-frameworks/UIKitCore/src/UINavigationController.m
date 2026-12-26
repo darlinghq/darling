@@ -37,16 +37,16 @@ static const CGFloat barHeight = 44;
 
 @synthesize delegate = _delegate;
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle]))
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle]))
 		_stack = [[NSMutableArray alloc] init];
 	return self;
 }
 
 - (instancetype)initWithRootViewController:(UIViewController *)root
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		[self setViewControllers:@[root] animated:NO];
 	return self;
 }

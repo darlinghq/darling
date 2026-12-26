@@ -98,6 +98,10 @@ endforeach()
 foreach (entry IN ITEMS
 		"appkit_control_click_context_menu|cocotron/tests/appkit-control-click-context-menu.m|AppKit|DISPLAY,ARC"
 		"appkit_focus_stack|cocotron/tests/appkit-focus-stack.m|AppKit|"
+		"appkit_layout_conflict_keeps_size_floor|cocotron/tests/appkit-layout-conflict-keeps-size-floor.m|AppKit|DISPLAY"
+		"appkit_layout_remove_duplicate_constraint|cocotron/tests/appkit-layout-remove-duplicate-constraint.m|AppKit|DISPLAY"
+		"appkit_remove_view_layout_guide_constraint|cocotron/tests/appkit-remove-view-layout-guide-constraint.m|AppKit|DISPLAY"
+		"appkit_view_safe_area_layout_guide|cocotron/tests/appkit-view-safe-area-layout-guide.m|AppKit|DISPLAY"
 		"appkit_pasteboard_api|cocotron/tests/appkit-pasteboard-api.m|AppKit,CoreFoundation|"
 		"appkit_popup_item_targets|cocotron/tests/appkit-popup-item-targets.m|AppKit|"
 		"appkit_textfield_cell_interior|cocotron/tests/appkit-textfield-cell-interior.m|AppKit|DISPLAY"
@@ -605,7 +609,7 @@ foreach (name IN ITEMS
 	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
 	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
 	uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting uikit_control_target_action
-	uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
+	uikit_controller_initializers uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
 	uikit_controllers_bars_presentation uikit_controllers_bars_tabs uikit_controllers_bars_viewcontroller
 	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
 	uikit_coverage_constants uikit_coverage_legacy uikit_coverage_members uikit_device
@@ -1068,6 +1072,19 @@ if (TARGET MarkupUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# CoreRecents minimal stub (LP64-only)
+if (TARGET CoreRecents AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target corerecents_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/corerecents.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/CoreRecents/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation CoreRecents)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # CoreSDB minimal stub (dlopen-based test; add_dependencies ensures build ordering)
 if (TARGET CoreSDB)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
@@ -1202,6 +1219,7 @@ darling_guest_test(sharedfilelist_app_recent_documents LIBRARIES CoreServices Co
 darling_guest_test(sharedfilelist_item_before_first LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(launchservices_referrer_url_key LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(launchservices_running_apps LIBRARIES CoreServices CoreFoundation)
+darling_guest_test(launchservices_calendar_mail_symbols ARC LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(mobileasset_constants LIBRARIES MobileAsset)
 darling_guest_test(quicklook_constants LIBRARIES QuickLook CoreFoundation)
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
@@ -1220,9 +1238,33 @@ foreach (arch IN ITEMS x86_64 i386)
 		add_dependencies(printcore_printer_uuid_${arch} PrintCore)
 	endif()
 endforeach()
+if (TARGET PrintingPrivate)
+	darling_guest_test(printingprivate_symbols LIBRARIES AppKit)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET printingprivate_symbols_${arch})
+			add_dependencies(printingprivate_symbols_${arch} PrintingPrivate)
+		endif()
+	endforeach()
+endif()
+if (TARGET IconFoundation)
+	darling_guest_test(iconfoundation_symbol_classes ARC)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET iconfoundation_symbol_classes_${arch})
+			add_dependencies(iconfoundation_symbol_classes_${arch} IconFoundation)
+		endif()
+	endforeach()
+endif()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(avkit_quicktime_classes LIBRARIES AVKit AppKit)
+if (TARGET PreferencePanes)
+	darling_guest_test(preferencepanes_private_classes ARC)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET preferencepanes_private_classes_${arch})
+			add_dependencies(preferencepanes_private_classes_${arch} PreferencePanes)
+		endif()
+	endforeach()
+endif()
 darling_guest_test(cachedelete_copy_purgeable_space LIBRARIES CacheDelete CoreFoundation)
 darling_guest_test(cachedelete_purge_space LIBRARIES CacheDelete CoreFoundation)
 darling_guest_test(coreui_draw_options LIBRARIES CoreFoundation)
@@ -1232,6 +1274,34 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 darling_guest_test(pdfkit_document LIBRARIES PDFKit CoreGraphics)
+darling_guest_test(pdfkit_encryption LIBRARIES PDFKit)
+darling_guest_test(pdfkit_view DISPLAY LIBRARIES PDFKit CoreGraphics AppKit)
+darling_guest_test(pdfkit_constants LIBRARIES PDFKit)
+darling_guest_test(pdfkit_destination LIBRARIES PDFKit)
+darling_guest_test(pdfkit_documented_constants LIBRARIES PDFKit)
+darling_guest_test(pdfkit_page_image_options LIBRARIES PDFKit)
+# Classes and constants that the tests look up with dlopen
+foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbols
+		DataDetectors:datadetectors-constants DataDetectorsCore:datadetectorscore-constants
+		LinkPresentation:linkpresentation-classes)
+	string(REPLACE ":" ";" entry ${entry})
+	list(GET entry 0 framework)
+	list(GET entry 1 test)
+	if (NOT TARGET ${framework})
+		continue()
+	endif()
+	set(archs x86_64 i386)
+	# the classes are built for 64-bit only
+	if (framework STREQUAL "LinkPresentation")
+		set(archs x86_64)
+	endif()
+	darling_guest_test(${test} ARCHS ${archs})
+	foreach (arch IN LISTS archs)
+		if (TARGET ${test}_${arch})
+			add_dependencies(${test}_${arch} ${framework})
+		endif()
+	endforeach()
+endforeach()
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
@@ -1264,4 +1334,7 @@ foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache)
 	endforeach()
 endforeach()
 darling_guest_test(iohid_service_ancestry DISPLAY LIBRARIES Carbon IOKit CoreFoundation)
+if ("i386" IN_LIST DARLING_ARCHS)
+	darling_guest_test(drawsprocket_context DISPLAY ARCHS i386 LIBRARIES DrawSprocket Carbon)
+endif()
 darling_guest_test(mach_msg_ool_rpc_signal)

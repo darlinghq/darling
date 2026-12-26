@@ -18,6 +18,18 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <ImageCaptureCore/ICCameraItem.h>
+
+typedef NSString* ICDeviceCapability;
+
+extern const ICDeviceCapability ICCameraDeviceCanDeleteOneFile;
+extern const ICDeviceCapability ICCameraDeviceCanDeleteAllFiles;
+extern const ICDeviceCapability ICCameraDeviceCanTakePicture;
+extern const ICDeviceCapability ICCameraDeviceCanSyncClock;
+
+
+extern const ICDownloadOption ICSavedAncillaryFiles;
+extern const ICDownloadOption ICDeleteAfterSuccessfulDownload;
 
 @interface ICCameraDevice : NSObject
 

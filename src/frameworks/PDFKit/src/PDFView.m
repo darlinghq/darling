@@ -41,6 +41,8 @@ NSNotificationName const PDFViewDocumentChangedNotification = @"PDFViewChangedDo
 NSNotificationName const PDFViewPageChangedNotification = @"PDFViewChangedPage";
 NSNotificationName const PDFViewSelectionChangedNotification = @"PDFViewSelectionChanged";
 NSNotificationName const PDFViewVisiblePagesChangedNotification = @"PDFViewVisiblePagesChanged";
+// Exported string observed via dlsym on Apple PDFKit. Test: tests/src/pdfkit_preview_constants.m
+NSNotificationName const PDFViewAnnotationsDidChangeNotification = @"PDFViewAnnotationsDidChange";
 
 static NSInteger pageRotation90(PDFPage *page)
 {
@@ -149,6 +151,7 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
 
 - (void)dealloc
 {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
     objc_storeWeak(&_delegate, nil);
     [_document release];
     [_currentPage release];
@@ -217,6 +220,12 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
     PDFSelection *oldSel = _currentSelection;
     PDFPage *newPage = ([document pageCount] > 0) ? [[document pageAtIndex:0] retain] : nil;
     _document = [document retain];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    if (oldDoc != nil)
+        [center removeObserver:self name:PDFDocumentDidUnlockNotification object:oldDoc];
+    if (_document != nil)
+        [center addObserver:self selector:@selector(_documentDidUnlock:)
+                       name:PDFDocumentDidUnlockNotification object:_document];
     _currentPage = newPage;
     _currentSelection = nil;
     BOOL pageChanged = (oldPage != newPage);
@@ -233,6 +242,19 @@ static NSRect standardizeCorners(NSPoint a, NSPoint b)
         [self _postNotification:PDFViewPageChangedNotification];
         [self _postNotification:PDFViewVisiblePagesChangedNotification];
     }
+}
+
+// Unlocking gives the document its real pages; those of the locked one are stand-ins.
+- (void)_documentDidUnlock:(NSNotification *)notification
+{
+    [_currentPage release];
+    _currentPage = ([_document pageCount] > 0) ? [[_document pageAtIndex:0] retain] : nil;
+    [_currentSelection release];
+    _currentSelection = nil;
+    [self _updateAutoScale];
+    [self setNeedsDisplay:YES];
+    [self _postNotification:PDFViewPageChangedNotification];
+    [self _postNotification:PDFViewVisiblePagesChangedNotification];
 }
 
 - (PDFPage *)currentPage { return _currentPage; }

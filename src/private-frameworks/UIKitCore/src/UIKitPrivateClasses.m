@@ -21,8 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The superclasses and the behaviour below were read with public API (class_getSuperclass, conformsToProtocol: and the
 // properties of a new instance) on macOS 26.7.3. The classes' other methods are not known: a call to one raises, naming
-// the method. Exceptions are the methods of _UITab and _UITabElement, which News calls; they were measured by calling
-// them. Test: tests/src/uikit_private_classes.m
+// the method. Exceptions are the methods of the _UITab classes and of UITabBarController here, which News calls; they were
+// measured by calling them. Test: tests/src/uikit_private_classes.m
 //
 // Only the name and superclass are known of _UICoreUIEffect, _UISheetPresentationController, _UIVisualEffectSubview,
 // UISOpenURLAction, UITextInteractionAssistant, UITextEffectsWindow and the two window classes above it; what
@@ -30,7 +30,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // Known differences from macOS:
 // - _UISheetAnimationController and _UIViewControllerTransitionContext adopt UIKit's transition protocols there.
-// - _UITabElementGroup has children, an empty array in a new one.
+// - _UITabElementGroup has a selectedChild, nil in a new one.
+// - The sidebar of a new tab bar controller is not hidden there. Darling shows no sidebar.
 // - Two new objects of the _UITab classes or of _UISheetDetent are equal there, and two new
 //   _UICollectionViewListLayoutSection objects are not.
 // - The effect, symbol configuration, detent and gesture recognizers support secure coding there.
@@ -234,14 +235,55 @@ static const UITabPlacement tab_bar_placements[] = {
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;
 @end
 
+@interface _UITabSearchElement : _UITabElement
+- (instancetype)init;
+@end
+
 @implementation _UITabElement
 - (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image
 {
 	return [super initWithTitle:title image:image identifier:identifier viewControllerProvider:nil];
 }
++ (_UITabElement *)_searchElement { return [[_UITabSearchElement alloc] init]; }
 @end
 
-DEFINE_CLASS(_UITabElementGroup, _UITabElement)
+@implementation _UITabSearchElement
+- (instancetype)init
+{
+	if ((self = [super initWithIdentifier:@"com.apple.UIKit.Search" title:@"Search"
+	                                image:[UIImage systemImageNamed:@"magnifyingglass"]]))
+		self.preferredPlacement = UITabPlacementPinned;
+	return self;
+}
+@end
+
+@interface _UITabElementGroup : _UITabElement
+@end
+
+// Unlike those of a UITabGroup, the children do not know their group.
+@implementation _UITabElementGroup {
+	NSArray<UITab *> *_children;
+}
+- (instancetype)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image
+                          children:(NSArray<UITab *> *)children
+{
+	NSParameterAssert(children);
+	if ((self = [super initWithIdentifier:identifier title:title image:image]))
+		_children = [children copy];
+	return self;
+}
+- (NSArray<UITab *> *)children { return _children ?: @[]; }
+@end
+
+@implementation UITabBarController (PrivateSidebar)
+- (UITabBarControllerSidebar *)_uip_sidebar { return self.sidebar; }
+// The modes are those of UITabBarControllerMode; an unknown one is automatic.
+- (void)_uip_setPreferredSidebarMode:(NSInteger)mode
+{
+	BOOL known = mode == UITabBarControllerModeTabBar || mode == UITabBarControllerModeTabSidebar;
+	self.mode = known ? (UITabBarControllerMode)mode : UITabBarControllerModeAutomatic;
+}
+@end
 
 #pragma mark - Configurations, effects and traits
 

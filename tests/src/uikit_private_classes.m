@@ -70,6 +70,7 @@ static const char *const chains[] = {
 	"_UISheetPresentationControllerAppearance NSObject",
 	"_UISliderFluidConfiguration NSObject",
 	"_UITabElementGroup _UITabElement",
+	"_UITabSearchElement _UITabElement",
 	"UITextEffectsWindow UIAutoRotatingWindow UIApplicationRotationFollowingWindow UIWindow UIView",
 	"UITextTapRecognizer UITapGestureRecognizer UIGestureRecognizer NSObject",
 	"_UITraitGlassElevationLevel NSObject",
@@ -104,6 +105,10 @@ static void checkChain(NSArray<NSString *> *names)
 - (id)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image;
 - (NSInteger)_tabBarPlacement;
 - (void)_setTabBarPlacement:(NSInteger)placement;
+- (id)initWithIdentifier:(NSString *)identifier title:(NSString *)title image:(UIImage *)image children:(NSArray *)children;
++ (UITab *)_searchElement;
+- (UITabBarControllerSidebar *)_uip_sidebar;
+- (void)_uip_setPreferredSidebarMode:(NSInteger)mode;
 @end
 
 static BOOL raises(NSString *expected, void (^block)(void))
@@ -169,6 +174,33 @@ int main(void)
 				[tab _setTabBarPlacement:other.integerValue];
 				CHECK([tab _tabBarPlacement] == -1 && tab.preferredPlacement == UITabPlacementAutomatic);
 			}
+		}
+		Class element = NSClassFromString(@"_UITabElement"), elementGroup = NSClassFromString(@"_UITabElementGroup");
+		UITab *child = [[element alloc] initWithIdentifier:@"child" title:@"Child" image:nil];
+		NSMutableArray *children = [NSMutableArray arrayWithObject:child];
+		UITabGroup *group = [[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil children:children];
+		[children removeAllObjects];
+		CHECK([group.identifier isEqual:@"id"] && [group.title isEqual:@"Title"] && group.preferredPlacement == UITabPlacementAutomatic);
+		CHECK([group.children isEqual:@[child]] && child.parent == nil);
+		CHECK([[(UITabGroup *)[[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil] children] isEqual:@[]]);
+		CHECK(raises(NSInternalInconsistencyException, ^{
+			(void)[[elementGroup alloc] initWithIdentifier:@"id" title:@"Title" image:nil children:nil];
+		}));
+		UITab *search = [element _searchElement];
+		CHECK([search isMemberOfClass:NSClassFromString(@"_UITabSearchElement")] && [element _searchElement] != search);
+		CHECK([[elementGroup _searchElement] isMemberOfClass:[search class]]);
+		CHECK([search.identifier isEqual:@"com.apple.UIKit.Search"] && [search.title isEqual:@"Search"]);
+		CHECK(search.image != nil && search.image.isSymbolImage && search.viewController == nil);
+		CHECK(search.preferredPlacement == UITabPlacementPinned);
+		UITabBarController *tabs = [[NSClassFromString(@"UITabBarController") alloc] init];
+		CHECK([tabs _uip_sidebar] != nil && [tabs _uip_sidebar] == tabs.sidebar);
+		for (NSNumber *other in @[@0, @(-1), @3]) {
+			[tabs _uip_setPreferredSidebarMode:1];
+			CHECK(tabs.mode == UITabBarControllerModeTabBar);
+			[tabs _uip_setPreferredSidebarMode:other.integerValue];
+			CHECK(tabs.mode == UITabBarControllerModeAutomatic);
+			[tabs _uip_setPreferredSidebarMode:2];
+			CHECK(tabs.mode == UITabBarControllerModeTabSidebar);
 		}
 		Class preference = NSClassFromString(@"UIContentSizeCategoryPreference");
 		CHECK(preference != Nil && [[preference alloc] init] == nil);

@@ -725,6 +725,49 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 		return standardFolder(vRefNum, folderType, createFolder, location);
 }
 
+// Whether the object at `path` is inside the folder of the given type and domain, at any depth. The folder itself
+// is not inside itself (as on macOS). With leafMightNotExist only the last component may be missing.
+extern "C" OSErr DetermineIfPathIsEnclosedByFolder(FSVolumeRefNum domain, OSType folderType, const UInt8* path,
+	Boolean leafMightNotExist, Boolean* outResult)
+{
+	if (outResult)
+		*outResult = false;
+	if (!path)
+		return paramErr;
+
+	FSRef folderRef;
+	OSStatus err = FSFindFolder(domain, folderType, false, &folderRef);
+	if (err != noErr)
+		return (OSErr) err;
+	char folderPath[PATH_MAX], folder[PATH_MAX], object[PATH_MAX];
+	if (FSRefMakePath(&folderRef, (UInt8*) folderPath, sizeof(folderPath)) != noErr || !realpath(folderPath, folder))
+		return fnfErr;
+
+	const char* given = (const char*) path;
+	if (given[0] != '/')
+		return fnfErr;
+	std::string full;
+	if (realpath(given, object))
+		full = object;
+	else
+	{
+		if (errno != ENOENT || !leafMightNotExist)
+			return fnfErr;
+		std::string whole(given);
+		size_t slash = whole.find_last_of('/');
+		if (!realpath(slash == 0 ? "/" : whole.substr(0, slash).c_str(), object))
+			return fnfErr;
+		full = std::string(object) + whole.substr(slash);
+	}
+
+	std::string prefix(folder);
+	if (prefix.back() != '/')
+		prefix += '/';
+	if (outResult)
+		*outResult = full.size() > prefix.size() && full.compare(0, prefix.size(), prefix) == 0;
+	return noErr;
+}
+
 OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 {
 	if (!paramBlock)

@@ -143,6 +143,8 @@ PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeChoice API_AV
 PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeSignature API_AVAILABLE(macos(10.13));
 PDFKIT_EXPORT PDFAnnotationWidgetSubtype PDFAnnotationWidgetSubtypeText API_AVAILABLE(macos(10.13));
 
+PDFKIT_EXPORT NSNotificationName const PDFAnnotationPropertiesChangedNotification;
+
 @interface PDFAnnotation : NSObject
 
 @end

@@ -38,6 +38,8 @@ add_framework(PDFKit
         src/PDFViewLayoutPrivate.m
         src/PDFViewLayout.m
         src/PDFPasswordViewController.m
+        src/PDFEncryptionOptionsEditor.m
+        src/PDFEncryptionOptionsViewer.m
         src/PDFActionNamedPrivateVars.m
         src/PDFActionNamed.m
         src/PDFIconView.m

@@ -8,8 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Largest movie image: the bound of the PCM reader. */
-#define QT_MOV_WRITE_MAX_BYTES (64u * 1024u * 1024u)
+/* Largest movie image: the bound of the PCM reader. A compressed sound file is
+ * decoded into one, and a song of ten minutes takes about 110 MB. */
+#define QT_MOV_WRITE_MAX_BYTES (256u * 1024u * 1024u)
 
 /* Largest edit list of a track. */
 #define QT_MOV_WRITE_MAX_EDITS 65536u

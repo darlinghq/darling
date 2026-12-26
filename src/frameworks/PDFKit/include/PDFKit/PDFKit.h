@@ -52,6 +52,8 @@
 #import <PDFKit/PDFViewLayoutPrivate.h>
 #import <PDFKit/PDFViewLayout.h>
 #import <PDFKit/PDFPasswordViewController.h>
+#import <PDFKit/PDFEncryptionOptionsEditor.h>
+#import <PDFKit/PDFEncryptionOptionsViewer.h>
 #import <PDFKit/PDFActionNamedPrivateVars.h>
 #import <PDFKit/PDFActionNamed.h>
 #import <PDFKit/PDFIconView.h>
