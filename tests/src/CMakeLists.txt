@@ -1424,6 +1424,11 @@ if (TARGET PhotosUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(photosui_framework ARCHS x86_64 LIBRARIES AppKit)
 	add_dependencies(photosui_framework_x86_64 PhotosUI)
 endif()
+# PromotedContentUI (64-bit only, and only with a Swift toolchain)
+if (TARGET PromotedContentUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(promoted_content_ui ARCHS x86_64)
+	add_dependencies(promoted_content_ui_x86_64 PromotedContentUI)
+endif()
 
 # ImageIO destination types
 foreach (arch IN ITEMS x86_64 i386)
