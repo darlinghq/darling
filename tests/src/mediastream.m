@@ -583,7 +583,9 @@ static int run_forward_case(id target, const char *class_label, const char *case
 	close(saved_fd);
 
 	if (restore_rc < 0) {
-		/* stderr may be unavailable; return failure status directly. */
+		printf("FAIL forward %s %s: dup2 restore failed: %s\n",
+			class_label, case_label, strerror(restore_err));
+		fflush(stdout);
 		return 1;
 	}
 	if (had_exc) {
@@ -606,7 +608,6 @@ static int run_forward_case(id target, const char *class_label, const char *case
 			++f;
 		}
 	}
-	(void)restore_err;
 	return f;
 }
 
@@ -826,6 +827,14 @@ int main(void)
 				continue;
 			}
 			f += check_sym_owner(fp, img_hdr, kGuessFuncs[i]);
+			errno = EXDEV;
+			void *gr = ((void *(*)(void))fp)();
+			int ge = errno;
+			if (gr != NULL || ge != EXDEV) {
+				fprintf(stderr, "FAIL guess-func %s: ret=%p errno=%d expected=%d\n",
+					kGuessFuncs[i], gr, ge, EXDEV);
+				++f;
+			}
 		}
 
 		dlclose(h);
