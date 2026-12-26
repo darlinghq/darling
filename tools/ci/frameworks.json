@@ -245,6 +245,7 @@
   "pfw-BlastDoor": {"dirs": ["src/private-frameworks/BlastDoor"], "deps": []},
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
   "pfw-BulkSymbolication": {"dirs": ["src/private-frameworks/BulkSymbolication"], "deps": []},
+  "pfw-CalendarUIKit": {"dirs": ["src/private-frameworks/CalendarUIKit"], "deps": ["gui-cluster", "pfw-IconServices"]},
   "pfw-CoreRecognition": {"dirs": ["src/private-frameworks/CoreRecognition"], "deps": ["gui-cluster"]},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-CPMS": {"dirs": ["src/private-frameworks/CPMS"], "deps": []},

@@ -348,6 +348,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-SpeechDictionary SpeechDictionary)
 	darling_add_unit(pfw-SpeechObjects SpeechObjects)
 	darling_add_unit(pfw-Calculate Calculate)
+	darling_add_unit(pfw-CalendarUIKit CalendarUIKit)
 endif()
 
 if (COMPONENT_gui)
