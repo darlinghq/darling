@@ -375,3 +375,8 @@ if (TARGET DisplayWarpSupport)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
+
+# AppKit: a Cocoa window's WindowRef works with AGL
+darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
+# CoreGraphics: windows that own each other do not end the connection to the window system
+darling_guest_test(cgs_window_owner_cycle DISPLAY LIBRARIES CoreGraphics CoreFoundation)
