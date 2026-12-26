@@ -1,0 +1,328 @@
+// CFLAGS: -Isrc/private-frameworks/ContactsFoundation/include -fno-objc-arc -Wall -Wextra -Werror -framework Foundation -F/System/Library/PrivateFrameworks -framework ContactsFoundation -lobjc
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+/* LP64 Darling stub contract test for ContactsFoundation.framework (MRC). */
+
+#if !defined(__LP64__)
+#error "contactsfoundation.m is LP64-only"
+#endif
+
+#import <Foundation/Foundation.h>
+#import <ContactsFoundation/ContactsFoundation.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <libkern/OSByteOrder.h>
+#include <mach-o/dyld.h>
+#include <mach-o/fat.h>
+#include <mach-o/loader.h>
+#include <mach-o/nlist.h>
+#include <objc/runtime.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if __has_feature(objc_arc)
+#error "contactsfoundation.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+static const char *const kTail = "/ContactsFoundation.framework/Versions/A/ContactsFoundation";
+static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
+
+static const char *const kExpectedSyms[] = {
+	"_OBJC_CLASS_$_CNACAccountProvider", "_OBJC_CLASS_$_CNAbsoluteTimestamped", "_OBJC_CLASS_$_CNApplicationProxy", "_OBJC_CLASS_$_CNArchiver",
+	"_OBJC_CLASS_$_CNAsynchronousCacheEntry", "_OBJC_CLASS_$_CNAsynchronousCacheEntryDelegateObservable", "_OBJC_CLASS_$_CNAtomicToggle",
+	"_OBJC_CLASS_$_CNAtomicUnsignedIntegerGenerator", "_OBJC_CLASS_$_CNAuditToken", "_OBJC_CLASS_$_CNAuditTokenUtilities",
+	"_OBJC_CLASS_$_CNAuthorizationContext", "_OBJC_CLASS_$_CNAuthorizationContextTestDouble", "_OBJC_CLASS_$_CNBehaviorSubject",
+	"_OBJC_CLASS_$_CNBinarySemaphoreLock", "_OBJC_CLASS_$_CNBlockCountingSchedulerDecorator", "_OBJC_CLASS_$_CNBootSession", "_OBJC_CLASS_$_CNBugCapture",
+	"_OBJC_CLASS_$_CNCFPreferencesPrimitiveUserDefaults", "_OBJC_CLASS_$_CNCache", "_OBJC_CLASS_$_CNCallStackRecordingSchedulerDecorator",
+	"_OBJC_CLASS_$_CNCancelationToken", "_OBJC_CLASS_$_CNChildDelegateAccountsStore", "_OBJC_CLASS_$_CNClientLoggingIdentifier",
+	"_OBJC_CLASS_$_CNCoalescingSchedulerDecorator", "_OBJC_CLASS_$_CNCoalescingTimer", "_OBJC_CLASS_$_CNCollation",
+	"_OBJC_CLASS_$_CNCollationHeaderSection", "_OBJC_CLASS_$_CNCollationLanguage", "_OBJC_CLASS_$_CNCollationSection",
+	"_OBJC_CLASS_$_CNConcatenateCancelationToken", "_OBJC_CLASS_$_CNCoreDelegateInfo", "_OBJC_CLASS_$_CNCoreMutableDelegateInfo",
+	"_OBJC_CLASS_$_CNCountdownLatch", "_OBJC_CLASS_$_CNData", "_OBJC_CLASS_$_CNDate", "_OBJC_CLASS_$_CNDateComponentsFormatter",
+	"_OBJC_CLASS_$_CNDateHelper", "_OBJC_CLASS_$_CNDebugHelper", "_OBJC_CLASS_$_CNDelayCancelationToken",
+	"_OBJC_CLASS_$_CNDelaySubscriptionCancelationToken", "_OBJC_CLASS_$_CNDelegateInfo", "_OBJC_CLASS_$_CNDematerializeCancelationToken",
+	"_OBJC_CLASS_$_CNDescriptionBuilder", "_OBJC_CLASS_$_CNDeviceFirstUnlock", "_OBJC_CLASS_$_CNDeviceFirstUnlockFuture",
+	"_OBJC_CLASS_$_CNDictionaryPrimitiveUserDefaults", "_OBJC_CLASS_$_CNDispatchSource", "_OBJC_CLASS_$_CNDoNothingLock", "_OBJC_CLASS_$_CNEither",
+	"_OBJC_CLASS_$_CNEmailAddressSanitizationTask", "_OBJC_CLASS_$_CNEmailAddressScanner", "_OBJC_CLASS_$_CNEmailAddressUtilities",
+	"_OBJC_CLASS_$_CNEncodedFetchResponse", "_OBJC_CLASS_$_CNEncryptionHelper", "_OBJC_CLASS_$_CNEntitlementVerifier",
+	"_OBJC_CLASS_$_CNEntitlementVerifierTestDouble", "_OBJC_CLASS_$_CNEnumerateObjectsUsingBlockCancelationToken", "_OBJC_CLASS_$_CNEnumerator",
+	"_OBJC_CLASS_$_CNEnvironment", "_OBJC_CLASS_$_CNEnvironmentBase", "_OBJC_CLASS_$_CNEnvironmentTestDouble", "_OBJC_CLASS_$_CNEqualsBuilder",
+	"_OBJC_CLASS_$_CNFamilyCircle", "_OBJC_CLASS_$_CNFamilyCircleAccountSource", "_OBJC_CLASS_$_CNFamilyCircleConfigurationUpdateTask",
+	"_OBJC_CLASS_$_CNFamilyMember", "_OBJC_CLASS_$_CNFeatureFlags", "_OBJC_CLASS_$_CNFeatureFlagsTestDouble", "_OBJC_CLASS_$_CNFileManager",
+	"_OBJC_CLASS_$_CNFileServices", "_OBJC_CLASS_$_CNFileUtilities", "_OBJC_CLASS_$_CNFlatMapSubscribeCancelationToken",
+	"_OBJC_CLASS_$_CNFlatMapSubscribeInnerObservableCancelationToken", "_OBJC_CLASS_$_CNFoundationError", "_OBJC_CLASS_$_CNFoundationSocialProfile",
+	"_OBJC_CLASS_$_CNFoundationUserDefaults", "_OBJC_CLASS_$_CNFuture", "_OBJC_CLASS_$_CNFutureCompletionBlocks", "_OBJC_CLASS_$_CNFutureResult",
+	"_OBJC_CLASS_$_CNFutureTask", "_OBJC_CLASS_$_CNHandleStringClassification", "_OBJC_CLASS_$_CNHandleStringClassifier",
+	"_OBJC_CLASS_$_CNHandleStringsClassificationBuilder", "_OBJC_CLASS_$_CNHashBuilder", "_OBJC_CLASS_$_CNHeap", "_OBJC_CLASS_$_CNHeapObject",
+	"_OBJC_CLASS_$_CNImageCropUtilities", "_OBJC_CLASS_$_CNImmediateSchedulerCancelationToken", "_OBJC_CLASS_$_CNInhibitingSchedulerDecorator",
+	"_OBJC_CLASS_$_CNInhibitor", "_OBJC_CLASS_$_CNInlineSchedulerCancelationToken", "_OBJC_CLASS_$_CNLaunchServices",
+	"_OBJC_CLASS_$_CNLaunchServicesLocalAdapter", "_OBJC_CLASS_$_CNLazyArray", "_OBJC_CLASS_$_CNLocalization", "_OBJC_CLASS_$_CNLocalizationServices",
+	"_OBJC_CLASS_$_CNLocalizationServicesTestDouble", "_OBJC_CLASS_$_CNLogging", "_OBJC_CLASS_$_CNMainQueueSchedulerCancelationToken",
+	"_OBJC_CLASS_$_CNMainRunLoopSchedulerCancelationToken", "_OBJC_CLASS_$_CNObservable", "_OBJC_CLASS_$_CNTask", "_OBJC_CLASS_$_CNTimestamped",
+	"_OBJC_METACLASS_$_CNACAccountProvider", "_OBJC_METACLASS_$_CNAbsoluteTimestamped", "_OBJC_METACLASS_$_CNApplicationProxy",
+	"_OBJC_METACLASS_$_CNArchiver", "_OBJC_METACLASS_$_CNAsynchronousCacheEntry", "_OBJC_METACLASS_$_CNAsynchronousCacheEntryDelegateObservable",
+	"_OBJC_METACLASS_$_CNAtomicToggle", "_OBJC_METACLASS_$_CNAtomicUnsignedIntegerGenerator", "_OBJC_METACLASS_$_CNAuditToken",
+	"_OBJC_METACLASS_$_CNAuditTokenUtilities", "_OBJC_METACLASS_$_CNAuthorizationContext", "_OBJC_METACLASS_$_CNAuthorizationContextTestDouble",
+	"_OBJC_METACLASS_$_CNBehaviorSubject", "_OBJC_METACLASS_$_CNBinarySemaphoreLock", "_OBJC_METACLASS_$_CNBlockCountingSchedulerDecorator",
+	"_OBJC_METACLASS_$_CNBootSession", "_OBJC_METACLASS_$_CNBugCapture", "_OBJC_METACLASS_$_CNCFPreferencesPrimitiveUserDefaults",
+	"_OBJC_METACLASS_$_CNCache", "_OBJC_METACLASS_$_CNCallStackRecordingSchedulerDecorator", "_OBJC_METACLASS_$_CNCancelationToken",
+	"_OBJC_METACLASS_$_CNChildDelegateAccountsStore", "_OBJC_METACLASS_$_CNClientLoggingIdentifier", "_OBJC_METACLASS_$_CNCoalescingSchedulerDecorator",
+	"_OBJC_METACLASS_$_CNCoalescingTimer", "_OBJC_METACLASS_$_CNCollation", "_OBJC_METACLASS_$_CNCollationHeaderSection",
+	"_OBJC_METACLASS_$_CNCollationLanguage", "_OBJC_METACLASS_$_CNCollationSection", "_OBJC_METACLASS_$_CNConcatenateCancelationToken",
+	"_OBJC_METACLASS_$_CNCoreDelegateInfo", "_OBJC_METACLASS_$_CNCoreMutableDelegateInfo", "_OBJC_METACLASS_$_CNCountdownLatch",
+	"_OBJC_METACLASS_$_CNData", "_OBJC_METACLASS_$_CNDate", "_OBJC_METACLASS_$_CNDateComponentsFormatter", "_OBJC_METACLASS_$_CNDateHelper",
+	"_OBJC_METACLASS_$_CNDebugHelper", "_OBJC_METACLASS_$_CNDelayCancelationToken", "_OBJC_METACLASS_$_CNDelaySubscriptionCancelationToken",
+	"_OBJC_METACLASS_$_CNDelegateInfo", "_OBJC_METACLASS_$_CNDematerializeCancelationToken", "_OBJC_METACLASS_$_CNDescriptionBuilder",
+	"_OBJC_METACLASS_$_CNDeviceFirstUnlock", "_OBJC_METACLASS_$_CNDeviceFirstUnlockFuture", "_OBJC_METACLASS_$_CNDictionaryPrimitiveUserDefaults",
+	"_OBJC_METACLASS_$_CNDispatchSource", "_OBJC_METACLASS_$_CNDoNothingLock", "_OBJC_METACLASS_$_CNEither",
+	"_OBJC_METACLASS_$_CNEmailAddressSanitizationTask", "_OBJC_METACLASS_$_CNEmailAddressScanner", "_OBJC_METACLASS_$_CNEmailAddressUtilities",
+	"_OBJC_METACLASS_$_CNEncodedFetchResponse", "_OBJC_METACLASS_$_CNEncryptionHelper", "_OBJC_METACLASS_$_CNEntitlementVerifier",
+	"_OBJC_METACLASS_$_CNEntitlementVerifierTestDouble", "_OBJC_METACLASS_$_CNEnumerateObjectsUsingBlockCancelationToken",
+	"_OBJC_METACLASS_$_CNEnumerator", "_OBJC_METACLASS_$_CNEnvironment", "_OBJC_METACLASS_$_CNEnvironmentBase",
+	"_OBJC_METACLASS_$_CNEnvironmentTestDouble", "_OBJC_METACLASS_$_CNEqualsBuilder", "_OBJC_METACLASS_$_CNFamilyCircle",
+	"_OBJC_METACLASS_$_CNFamilyCircleAccountSource", "_OBJC_METACLASS_$_CNFamilyCircleConfigurationUpdateTask", "_OBJC_METACLASS_$_CNFamilyMember",
+	"_OBJC_METACLASS_$_CNFeatureFlags", "_OBJC_METACLASS_$_CNFeatureFlagsTestDouble", "_OBJC_METACLASS_$_CNFileManager",
+	"_OBJC_METACLASS_$_CNFileServices", "_OBJC_METACLASS_$_CNFileUtilities", "_OBJC_METACLASS_$_CNFlatMapSubscribeCancelationToken",
+	"_OBJC_METACLASS_$_CNFlatMapSubscribeInnerObservableCancelationToken", "_OBJC_METACLASS_$_CNFoundationError",
+	"_OBJC_METACLASS_$_CNFoundationSocialProfile", "_OBJC_METACLASS_$_CNFoundationUserDefaults", "_OBJC_METACLASS_$_CNFuture",
+	"_OBJC_METACLASS_$_CNFutureCompletionBlocks", "_OBJC_METACLASS_$_CNFutureResult", "_OBJC_METACLASS_$_CNFutureTask",
+	"_OBJC_METACLASS_$_CNHandleStringClassification", "_OBJC_METACLASS_$_CNHandleStringClassifier",
+	"_OBJC_METACLASS_$_CNHandleStringsClassificationBuilder", "_OBJC_METACLASS_$_CNHashBuilder", "_OBJC_METACLASS_$_CNHeap",
+	"_OBJC_METACLASS_$_CNHeapObject", "_OBJC_METACLASS_$_CNImageCropUtilities", "_OBJC_METACLASS_$_CNImmediateSchedulerCancelationToken",
+	"_OBJC_METACLASS_$_CNInhibitingSchedulerDecorator", "_OBJC_METACLASS_$_CNInhibitor", "_OBJC_METACLASS_$_CNInlineSchedulerCancelationToken",
+	"_OBJC_METACLASS_$_CNLaunchServices", "_OBJC_METACLASS_$_CNLaunchServicesLocalAdapter", "_OBJC_METACLASS_$_CNLazyArray",
+	"_OBJC_METACLASS_$_CNLocalization", "_OBJC_METACLASS_$_CNLocalizationServices", "_OBJC_METACLASS_$_CNLocalizationServicesTestDouble",
+	"_OBJC_METACLASS_$_CNLogging", "_OBJC_METACLASS_$_CNMainQueueSchedulerCancelationToken", "_OBJC_METACLASS_$_CNMainRunLoopSchedulerCancelationToken",
+	"_OBJC_METACLASS_$_CNObservable", "_OBJC_METACLASS_$_CNTask", "_OBJC_METACLASS_$_CNTimestamped",
+};
+
+enum {
+	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
+	kClassCount = 103,
+};
+
+static int ends_with(const char *s, const char *suf) {
+	size_t n = s ? strlen(s) : 0, m = suf ? strlen(suf) : 0;
+	return s && suf && n >= m && strcmp(s + (n - m), suf) == 0;
+}
+static int cmp_strp(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+
+static int dylib_name(const struct load_command *lc, const char **out)
+{
+	if (lc->cmdsize < sizeof(struct dylib_command)) return -1;
+	uint32_t noff = ((const struct dylib_command *)lc)->dylib.name.offset;
+	if (noff < sizeof(struct dylib_command) || noff >= lc->cmdsize) return -1;
+	const char *name = (const char *)lc + noff;
+	if (!memchr(name, '\0', (size_t)(lc->cmdsize - noff))) return -1;
+	*out = name;
+	return 0;
+}
+
+static int select_slice(const uint8_t *buf, size_t sz, const struct mach_header_64 *loaded,
+                        const uint8_t **out_base, size_t *out_sz)
+{
+	if (sz < sizeof(struct mach_header_64)) return -1;
+	uint32_t magic; memcpy(&magic, buf, sizeof(magic));
+	if (magic == MH_MAGIC_64) {
+		if ((((const struct mach_header_64 *)buf)->cputype & CPU_ARCH_ABI64) == 0) return -1;
+		*out_base = buf; *out_sz = sz; return 0;
+	}
+	if (magic != FAT_CIGAM || sz < sizeof(struct fat_header)) return -1;
+	uint32_t nfat = OSSwapBigToHostInt32(((const struct fat_header *)buf)->nfat_arch);
+	if (nfat > (sz - sizeof(struct fat_header)) / sizeof(struct fat_arch)) return -1;
+	const struct fat_arch *fa = (const struct fat_arch *)(buf + sizeof(struct fat_header));
+	int found = 0;
+	for (uint32_t i = 0; i < nfat; ++i) {
+		cpu_type_t ct = (cpu_type_t)OSSwapBigToHostInt32(fa[i].cputype);
+		cpu_subtype_t cs = (cpu_subtype_t)OSSwapBigToHostInt32(fa[i].cpusubtype);
+		if ((ct & CPU_ARCH_ABI64) == 0) { fprintf(stderr, "FAIL fat: non-64-bit slice\n"); return -1; }
+		if (ct == loaded->cputype && (cs & ~CPU_SUBTYPE_MASK) == (loaded->cpusubtype & ~CPU_SUBTYPE_MASK)) {
+			uint32_t off = OSSwapBigToHostInt32(fa[i].offset), ssz = OSSwapBigToHostInt32(fa[i].size);
+			if (off > sz || ssz > sz - off || ssz < sizeof(struct mach_header_64)) return -1;
+			*out_base = buf + off; *out_sz = ssz; found = 1;
+		}
+	}
+	return found ? 0 : -1;
+}
+
+static int is_adhoc_sig(const uint8_t *base, size_t sz, uint32_t off, uint32_t dsz)
+{
+	if (off > sz || dsz > sz - off || dsz < 12) return 0;
+	const uint8_t *sb = base + off;
+	uint32_t magic, len, cnt;
+	memcpy(&magic, sb, 4); memcpy(&len, sb + 4, 4); memcpy(&cnt, sb + 8, 4);
+	magic = OSSwapBigToHostInt32(magic); len = OSSwapBigToHostInt32(len); cnt = OSSwapBigToHostInt32(cnt);
+	if (magic != 0xfade0cc0U || len < 12 || len > dsz || cnt > (len - 12) / 8) return 0;
+	for (uint32_t i = 0; i < cnt; ++i) {
+		uint32_t btype, boff;
+		memcpy(&btype, sb + 12 + i * 8, 4); memcpy(&boff, sb + 16 + i * 8, 4);
+		btype = OSSwapBigToHostInt32(btype); boff = OSSwapBigToHostInt32(boff);
+		if (btype != 0 || boff > len || len - boff < 16) continue;
+		uint32_t cm, cl, cf;
+		memcpy(&cm, sb + boff, 4); memcpy(&cl, sb + boff + 4, 4); memcpy(&cf, sb + boff + 12, 4);
+		cm = OSSwapBigToHostInt32(cm); cl = OSSwapBigToHostInt32(cl); cf = OSSwapBigToHostInt32(cf);
+		return cm == 0xfade0c02U && cl >= 16 && cl <= len - boff && (cf & 0x2U) != 0;
+	}
+	return 0;
+}
+
+static int check_macho(const uint8_t *base, size_t sz)
+{
+	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
+	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
+	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, nextdef = 0;
+	struct symtab_command st = {0};
+	const uint8_t *cmds = base + sizeof(*mh);
+	int f = 0;
+	for (uint32_t i = 0; i < mh->ncmds; ++i) {
+		if (mh->sizeofcmds - off < sizeof(struct load_command)) { fprintf(stderr, "FAIL macho: trunc lc\n"); return f + 1; }
+		const struct load_command *lc = (const struct load_command *)(cmds + off);
+		if (lc->cmdsize < sizeof(struct load_command) || lc->cmdsize > mh->sizeofcmds - off) { fprintf(stderr, "FAIL macho: bad cmdsize\n"); return f + 1; }
+		if (lc->cmd == LC_ID_DYLIB) {
+			++id_n; const char *nm = NULL;
+			const struct dylib_command *dc = (const struct dylib_command *)lc;
+			if (dylib_name(lc, &nm) != 0 || !ends_with(nm, kTail) ||
+			    dc->dylib.compatibility_version != kCompatVer || dc->dylib.current_version != kCurVer) { fprintf(stderr, "FAIL macho: bad LC_ID_DYLIB\n"); ++f; }
+		} else if (lc->cmd == LC_LOAD_DYLIB || lc->cmd == LC_LOAD_WEAK_DYLIB || lc->cmd == LC_REEXPORT_DYLIB ||
+		           lc->cmd == LC_LOAD_UPWARD_DYLIB || lc->cmd == LC_LAZY_LOAD_DYLIB) {
+			const char *nm = NULL;
+			if (dylib_name(lc, &nm) != 0) { fprintf(stderr, "FAIL macho: bad dylib name\n"); ++f; }
+			else if (lc->cmd != LC_LOAD_DYLIB) { fprintf(stderr, "FAIL macho: non-LOAD dep %s\n", nm); ++extra_n; }
+			else {
+				++load_n;
+				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
+				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
+				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
+				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
+			}
+		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
+		else if (lc->cmd == LC_DYSYMTAB && lc->cmdsize >= sizeof(struct dysymtab_command)) { ++dysym_n; nextdef = ((const struct dysymtab_command *)lc)->nextdefsym; }
+		else if (lc->cmd == LC_CODE_SIGNATURE) {
+			++csig_n;
+			if (lc->cmdsize >= sizeof(struct linkedit_data_command)) {
+				const struct linkedit_data_command *cs = (const struct linkedit_data_command *)lc;
+				if (is_adhoc_sig(base, sz, cs->dataoff, cs->datasize)) ++csig_ok;
+			}
+		}
+		off += lc->cmdsize;
+	}
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 3 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
+		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
+		        id_n, load_n, has_sys, has_objc, has_fnd, extra_n, nextdef, csig_ok, csig_n);
+		return f + 1;
+	}
+	if (st.symoff > sz || st.nsyms > (sz - st.symoff) / sizeof(struct nlist_64) ||
+	    st.stroff > sz || st.strsize > sz - st.stroff) { fprintf(stderr, "FAIL symtab bounds\n"); return f + 1; }
+	const struct nlist_64 *syms = (const struct nlist_64 *)(base + st.symoff);
+	const char *strtab = (const char *)(base + st.stroff);
+	const char *found[kExpectedCount + 1]; int count = 0;
+	for (uint32_t i = 0; i < st.nsyms; ++i) {
+		if ((syms[i].n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
+		uint32_t sx = syms[i].n_un.n_strx;
+		if (sx >= st.strsize || !memchr(strtab + sx, '\0', st.strsize - sx)) { fprintf(stderr, "FAIL strx\n"); return f + 1; }
+		const char *nm = strtab + sx;
+		if (strstr(nm, "_OBJC_IVAR_")) { fprintf(stderr, "FAIL ivar leak %s\n", nm); ++f; }
+		if (count < kExpectedCount + 1) found[count] = nm;
+		++count;
+	}
+	if (count != kExpectedCount) { fprintf(stderr, "FAIL export count=%d\n", count); return f + 1; }
+	qsort(found, (size_t)count, sizeof(found[0]), cmp_strp);
+	for (int i = 0; i < kExpectedCount; ++i)
+		if (strcmp(found[i], kExpectedSyms[i]) != 0) { fprintf(stderr, "FAIL exp[%d]=%s\n", i, found[i]); ++f; }
+	return f;
+}
+
+static int check_sym_owner(const void *addr, const void *fbase, const char *sym)
+{
+	Dl_info di; memset(&di, 0, sizeof(di));
+	if (!addr || dladdr(addr, &di) == 0 || di.dli_fbase != fbase || di.dli_saddr != addr ||
+	    !di.dli_sname || strcmp(di.dli_sname, sym) != 0) { fprintf(stderr, "FAIL dladdr %s\n", sym); return 1; }
+	return 0;
+}
+
+// The classes that do not derive from NSObject directly.
+static const struct { const char *name; const char *super; } kSupers[] = {
+	{"CNAbsoluteTimestamped", "CNTimestamped"},
+	{"CNAsynchronousCacheEntryDelegateObservable", "CNObservable"},
+	{"CNBehaviorSubject", "CNObservable"},
+	{"CNCollationHeaderSection", "CNCollationSection"},
+	{"CNConcatenateCancelationToken", "CNCancelationToken"},
+	{"CNCoreMutableDelegateInfo", "CNCoreDelegateInfo"},
+	{"CNDateComponentsFormatter", "NSFormatter"},
+	{"CNDelayCancelationToken", "CNCancelationToken"},
+	{"CNDelaySubscriptionCancelationToken", "CNCancelationToken"},
+	{"CNDelegateInfo", "CNCoreDelegateInfo"},
+	{"CNDematerializeCancelationToken", "CNCancelationToken"},
+	{"CNEmailAddressSanitizationTask", "CNTask"},
+	{"CNEnumerateObjectsUsingBlockCancelationToken", "CNCancelationToken"},
+	{"CNEnvironment", "CNEnvironmentBase"},
+	{"CNEnvironmentTestDouble", "CNEnvironment"},
+	{"CNFamilyCircleConfigurationUpdateTask", "CNTask"},
+	{"CNFlatMapSubscribeCancelationToken", "CNCancelationToken"},
+	{"CNFlatMapSubscribeInnerObservableCancelationToken", "CNCancelationToken"},
+	{"CNImmediateSchedulerCancelationToken", "CNCancelationToken"},
+	{"CNInlineSchedulerCancelationToken", "CNCancelationToken"},
+	{"CNMainQueueSchedulerCancelationToken", "CNCancelationToken"},
+	{"CNMainRunLoopSchedulerCancelationToken", "CNCancelationToken"},
+};
+
+static int check_class(void *h, const void *fbase, const char *name)
+{
+	Class cls = objc_getClass(name);
+	const char *super = "NSObject";
+	for (size_t i = 0; i < sizeof(kSupers) / sizeof(kSupers[0]); ++i)
+		if (strcmp(kSupers[i].name, name) == 0) super = kSupers[i].super;
+	if (!cls || NSClassFromString([NSString stringWithUTF8String:name]) != cls ||
+	    !class_getSuperclass(cls) || strcmp(class_getName(class_getSuperclass(cls)), super) != 0) { fprintf(stderr, "FAIL class %s\n", name); return 1; }
+	char csym[128], msym[128];
+	snprintf(csym, sizeof(csym), "OBJC_CLASS_$_%s", name); snprintf(msym, sizeof(msym), "OBJC_METACLASS_$_%s", name);
+	void *cp = dlsym(h, csym), *mp = dlsym(h, msym);
+	int f = check_sym_owner(cp, fbase, csym) + check_sym_owner(mp, fbase, msym);
+	if ((Class)cp != cls || (Class)mp != object_getClass(cls)) { fprintf(stderr, "FAIL class sym mismatch %s\n", name); ++f; }
+	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
+	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+	id inst = [[cls alloc] init];
+	if (!inst || object_getClass(inst) != cls) { if (inst) [inst release]; fprintf(stderr, "FAIL alloc %s\n", name); return f + 1; }
+	[inst release];
+	return f;
+}
+
+int main(void)
+{
+	@autoreleasepool {
+		const char *path = NULL; const struct mach_header_64 *hdr = NULL;
+		for (uint32_t i = 0; i < _dyld_image_count(); ++i) {
+			const char *nm = _dyld_get_image_name(i);
+			if (ends_with(nm, kTail)) { path = nm; hdr = (const struct mach_header_64 *)_dyld_get_image_header(i); break; }
+		}
+		if (!path || !hdr) { fprintf(stderr, "FAIL image not loaded\n"); return 1; }
+		int fd = open(path, O_RDONLY); struct stat st;
+		if (fd < 0 || fstat(fd, &st) != 0 || st.st_size <= 0) { if (fd >= 0) close(fd); fprintf(stderr, "FAIL open\n"); return 1; }
+		size_t fsz = (size_t)st.st_size; uint8_t *buf = malloc(fsz);
+		if (!buf || pread(fd, buf, fsz, 0) != (ssize_t)fsz) { free(buf); close(fd); fprintf(stderr, "FAIL read\n"); return 1; }
+		close(fd);
+		const uint8_t *sb = NULL; size_t ss = 0;
+		int f = select_slice(buf, fsz, hdr, &sb, &ss) == 0 ? check_macho(sb, ss) : 1;
+		free(buf);
+		(void)dlerror();
+		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
+		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
+		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
+		for (int i = 0; i < kClassCount; ++i) {
+			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) { fprintf(stderr, "FAIL class table\n"); ++f; continue; }
+			f += check_class(h, hdr, kExpectedSyms[i] + 14);
+		}
+		dlclose(h);
+		if (f != 0) { fprintf(stderr, "FAIL contactsfoundation_test: %d\n", f); return 1; }
+		printf("PASS: contactsfoundation_test\n");
+		return 0;
+	}
+}
