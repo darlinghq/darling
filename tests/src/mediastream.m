@@ -44,11 +44,90 @@
 #error "unsupported LP64 architecture"
 #endif
 
+static const char *const kExpectedExports[MS_EXPECTED_EXPORTS] = {
+	"_MSAlbumSharingInitialize",
+	"_MSMSLocalizedString",
+	"_MSMediaStreamInitialize",
+	"_OBJC_CLASS_$_MSAMNotificationInfo",
+	"_OBJC_CLASS_$_MSASConnection",
+	"_OBJC_CLASS_$_MSASPlatformImplementation",
+	"_OBJC_CLASS_$_MSAlertManager",
+	"_OBJC_CLASS_$_MSAuthenticationManager",
+	"_OBJC_CLASS_$_MSBatteryPowerMonitor",
+	"_OBJC_CLASS_$_MSClientSidePauseContext",
+	"_OBJC_CLASS_$_MSConnection",
+	"_OBJC_CLASS_$_MSMSPlatform",
+	"_OBJC_CLASS_$_MSPBTimerContext",
+	"_OBJC_CLASS_$_MSPauseManager",
+	"_OBJC_CLASS_$_MSPowerAssertionManager",
+	"_OBJC_CLASS_$_MSPowerBudget",
+	"_OBJC_CLASS_$_XPCClientConnection",
+	"_OBJC_CLASS_$_XPCNSClientConnection",
+	"_OBJC_CLASS_$_XPCNSRequest",
+	"_OBJC_CLASS_$_XPCNSServiceConnection",
+	"_OBJC_CLASS_$_XPCNSServiceListener",
+	"_OBJC_CLASS_$_XPCRequest",
+	"_OBJC_CLASS_$_XPCServiceConnection",
+	"_OBJC_CLASS_$_XPCServiceListener",
+	"_OBJC_METACLASS_$_MSAMNotificationInfo",
+	"_OBJC_METACLASS_$_MSASConnection",
+	"_OBJC_METACLASS_$_MSASPlatformImplementation",
+	"_OBJC_METACLASS_$_MSAlertManager",
+	"_OBJC_METACLASS_$_MSAuthenticationManager",
+	"_OBJC_METACLASS_$_MSBatteryPowerMonitor",
+	"_OBJC_METACLASS_$_MSClientSidePauseContext",
+	"_OBJC_METACLASS_$_MSConnection",
+	"_OBJC_METACLASS_$_MSMSPlatform",
+	"_OBJC_METACLASS_$_MSPBTimerContext",
+	"_OBJC_METACLASS_$_MSPauseManager",
+	"_OBJC_METACLASS_$_MSPowerAssertionManager",
+	"_OBJC_METACLASS_$_MSPowerBudget",
+	"_OBJC_METACLASS_$_XPCClientConnection",
+	"_OBJC_METACLASS_$_XPCNSClientConnection",
+	"_OBJC_METACLASS_$_XPCNSRequest",
+	"_OBJC_METACLASS_$_XPCNSServiceConnection",
+	"_OBJC_METACLASS_$_XPCNSServiceListener",
+	"_OBJC_METACLASS_$_XPCRequest",
+	"_OBJC_METACLASS_$_XPCServiceConnection",
+	"_OBJC_METACLASS_$_XPCServiceListener",
+	"_XPCSetLogBlocks",
+	"__MSASSetDaemon",
+	"__MSSetDaemon",
+	"__XPCLog",
+	"__XPCShouldLog",
+	"_kMSASConnectionErrorDomain",
+	"_kMSASServiceName",
+	"_kMSAuthenticationManagerDidReceiveAuthenticationChangeNotification",
+	"_kMSBatteryPowerMonitorExternalPowerSourceChangedNotification",
+	"_kMSCServerSideConfigurationDidChangeNotification",
+	"_kMSCXPCReplyError",
+	"_kMSCXPCReplyRetval",
+	"_kMSIDSFacility",
+	"_kMSMMCSFacility",
+	"_kMSMachServiceName",
+	"_kMSPerfFacility",
+	"_kMSPhotoStreamFacility",
+	"_kMSPowerBudgetDidBeginAllowingFileTransferNotification",
+	"_kMSPowerBudgetDidEndAllowingFileTransferNotification",
+	"_kMSServerSideConfigurationDidChangeNotification",
+	"_kMSSharedStreamFacility",
+	"_kMSmstreamdErrorDomain",
+	"_kMSmstreamdFacility",
+	"_kXPCSequenceKey",
+};
+
 static int ends_with(const char *s, const char *suf)
 {
 	if (!s || !suf) return 0;
 	size_t n = strlen(s), m = strlen(suf);
 	return n >= m && strcmp(s + (n - m), suf) == 0;
+}
+
+static int cmp_cstr(const void *a, const void *b)
+{
+	const char *sa = *(const char *const *)a;
+	const char *sb = *(const char *const *)b;
+	return strcmp(sa, sb);
 }
 
 static int find_loaded_image(const char **out_path, const void **out_hdr)
@@ -202,6 +281,94 @@ static int dylib_name_from_lc(const uint8_t *lc_ptr, uint32_t cmdsize, const cha
 	return 0;
 }
 
+static int check_exports(const uint8_t *base, size_t slice_size,
+			 const struct symtab_command *st,
+			 const struct dysymtab_command *dst)
+{
+	int f = 0;
+	if (dst->nextdefsym != MS_EXPECTED_EXPORTS) {
+		fprintf(stderr, "FAIL exports: nextdefsym=%u (expected %u)\n",
+			dst->nextdefsym, MS_EXPECTED_EXPORTS);
+		return 1;
+	}
+	if ((size_t)st->symoff > slice_size ||
+	    (size_t)st->nsyms > (slice_size - (size_t)st->symoff) / sizeof(struct nlist_64)) {
+		fprintf(stderr, "FAIL exports: symtab out of bounds (off=%u n=%u slice=%zu)\n",
+			st->symoff, st->nsyms, slice_size);
+		return 1;
+	}
+	if ((size_t)st->stroff > slice_size || (size_t)st->strsize > slice_size - (size_t)st->stroff) {
+		fprintf(stderr, "FAIL exports: strtab out of bounds (off=%u sz=%u slice=%zu)\n",
+			st->stroff, st->strsize, slice_size);
+		return 1;
+	}
+	if (dst->iextdefsym > st->nsyms || dst->nextdefsym > st->nsyms - dst->iextdefsym) {
+		fprintf(stderr, "FAIL exports: extdef range [%u, +%u) exceeds nsyms=%u\n",
+			dst->iextdefsym, dst->nextdefsym, st->nsyms);
+		return 1;
+	}
+
+	const char *strtab = (const char *)(base + st->stroff);
+	const uint8_t *symbytes = base + st->symoff;
+	const char *actual[MS_EXPECTED_EXPORTS];
+	uint32_t actual_n = 0;
+
+	for (uint32_t k = 0; k < dst->nextdefsym; ++k) {
+		uint32_t i = dst->iextdefsym + k;
+		struct nlist_64 sym;
+		memcpy(&sym, symbytes + (size_t)i * sizeof(struct nlist_64), sizeof(sym));
+		if ((sym.n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) != (N_SECT | N_EXT)) {
+			fprintf(stderr, "FAIL exports: sym[%u] unexpected n_type=0x%x\n",
+				i, (unsigned)sym.n_type);
+			++f;
+			continue;
+		}
+		uint32_t sidx = sym.n_un.n_strx;
+		if (sidx >= st->strsize || !memchr(strtab + sidx, '\0', (size_t)(st->strsize - sidx))) {
+			fprintf(stderr, "FAIL exports: sym[%u] invalid strx=%u\n", i, sidx);
+			++f;
+			continue;
+		}
+		const char *sname = strtab + sidx;
+		if (strncmp(sname, "_OBJC_IVAR_", 11) == 0) {
+			fprintf(stderr, "FAIL exports: leaked ivar symbol %s\n", sname);
+			++f;
+			continue;
+		}
+		actual[actual_n++] = sname;
+	}
+
+	uint32_t total_ext_sect = 0;
+	for (uint32_t i = 0; i < st->nsyms; ++i) {
+		struct nlist_64 sym;
+		memcpy(&sym, symbytes + (size_t)i * sizeof(struct nlist_64), sizeof(sym));
+		if ((sym.n_type & (N_STAB | N_PEXT | N_TYPE | N_EXT)) == (N_SECT | N_EXT)) {
+			++total_ext_sect;
+		}
+	}
+	if (total_ext_sect != MS_EXPECTED_EXPORTS) {
+		fprintf(stderr, "FAIL exports: total N_SECT|N_EXT symbols=%u (expected %u)\n",
+			total_ext_sect, MS_EXPECTED_EXPORTS);
+		++f;
+	}
+
+	if (actual_n != MS_EXPECTED_EXPORTS) {
+		fprintf(stderr, "FAIL exports: collected %u valid symbols (expected %u)\n",
+			actual_n, MS_EXPECTED_EXPORTS);
+		return f + 1;
+	}
+
+	qsort(actual, MS_EXPECTED_EXPORTS, sizeof(actual[0]), cmp_cstr);
+	for (size_t i = 0; i < MS_EXPECTED_EXPORTS; ++i) {
+		if (strcmp(actual[i], kExpectedExports[i]) != 0) {
+			fprintf(stderr, "FAIL exports: mismatch at sorted[%zu]: got=%s expected=%s\n",
+				i, actual[i], kExpectedExports[i]);
+			++f;
+		}
+	}
+	return f;
+}
+
 static int check_macho_slice(const uint8_t *base, size_t slice_size)
 {
 	int f = 0;
@@ -220,7 +387,10 @@ static int check_macho_slice(const uint8_t *base, size_t slice_size)
 
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0;
 	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0;
-	uint32_t nextdef = 0;
+	struct symtab_command symtab;
+	struct dysymtab_command dysymtab;
+	memset(&symtab, 0, sizeof(symtab));
+	memset(&dysymtab, 0, sizeof(dysymtab));
 	const uint8_t *cmds = base + sizeof(struct mach_header_64);
 
 	for (uint32_t i = 0; i < mh.ncmds; ++i) {
@@ -287,21 +457,19 @@ static int check_macho_slice(const uint8_t *base, size_t slice_size)
 			}
 		} else if (lc.cmd == LC_SYMTAB) {
 			++sym_n;
-			if (lc.cmdsize < sizeof(struct symtab_command)) {
+			if (lc.cmdsize < sizeof(symtab)) {
 				fprintf(stderr, "FAIL macho: lc check failed, truncated LC_SYMTAB\n");
 				++f;
 			} else {
-				/* symtab validated in export check commit */
+				memcpy(&symtab, lc_ptr, sizeof(symtab));
 			}
 		} else if (lc.cmd == LC_DYSYMTAB) {
 			++dysym_n;
-			if (lc.cmdsize < sizeof(struct dysymtab_command)) {
+			if (lc.cmdsize < sizeof(dysymtab)) {
 				fprintf(stderr, "FAIL macho: lc check failed, truncated LC_DYSYMTAB\n");
 				++f;
 			} else {
-				struct dysymtab_command dst;
-				memcpy(&dst, lc_ptr, sizeof(dst));
-				nextdef = dst.nextdefsym;
+				memcpy(&dysymtab, lc_ptr, sizeof(dysymtab));
 			}
 		} else if (lc.cmd == LC_CODE_SIGNATURE) {
 			++csig_n;
@@ -332,9 +500,8 @@ static int check_macho_slice(const uint8_t *base, size_t slice_size)
 		++f;
 	}
 
-	if (dysym_n == 1 && nextdef != MS_EXPECTED_EXPORTS) {
-		fprintf(stderr, "FAIL macho: nextdefsym=%u (expected %u)\n", nextdef, MS_EXPECTED_EXPORTS);
-		++f;
+	if (sym_n == 1 && dysym_n == 1) {
+		f += check_exports(base, slice_size, &symtab, &dysymtab);
 	}
 	return f;
 }
