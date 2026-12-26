@@ -34,14 +34,15 @@ static const char *const kTail = "/iTunesCloud.framework/Versions/A/iTunesCloud"
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
 
 static const char *const kExpectedSyms[] = {
-	"_ICActiveUserIdentityDidChangeNotification", "_ICAgeVerificationStateDidChangeNotification", "_ICArtworkInfoKeyArtworkDictionary",
-	"_ICArtworkInfoKeyArtworkDictionaryCoverArtworkJSON", "_ICArtworkInfoKeyArtworkDictionaryCoverURL", "_ICArtworkInfoKeyArtworkDictionaryFullToken",
-	"_ICArtworkInfoKeyArtworkDictionaryFullURL", "_ICArtworkInfoKeyArtworkDictionaryFullURL3x4", "_ICArtworkInfoKeyArtworkDictionaryOvalToken",
-	"_ICArtworkInfoKeyArtworkDictionaryOvalURL", "_ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkTemplateURL",
-	"_ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkToken", "_ICArtworkInfoKeyArtworkDictionaryTemplateJSON",
-	"_ICArtworkInfoKeyArtworkDictionaryTemplateSupportsLayeredImage", "_ICArtworkInfoKeyArtworkDictionaryTemplateURL",
-	"_ICArtworkInfoKeyPurchaseHistoryID", "_ICArtworkInfoKeySagaID", "_ICArtworkInfoKeyStatus", "_ICAuthorizeMachineRequestReasonFamily",
-	"_ICAuthorizeMachineRequestReasonRefetch", "_ICAutomaticDownloadMediaKindMusicVideo", "_ICAutomaticDownloadMediaKindSong",
+	"_DAAPPinTypeFromICLibraryPinEntityType", "_ICActiveUserIdentityDidChangeNotification", "_ICAgeVerificationStateDidChangeNotification",
+	"_ICArtworkInfoKeyArtworkDictionary", "_ICArtworkInfoKeyArtworkDictionaryCoverArtworkJSON", "_ICArtworkInfoKeyArtworkDictionaryCoverURL",
+	"_ICArtworkInfoKeyArtworkDictionaryFullToken", "_ICArtworkInfoKeyArtworkDictionaryFullURL", "_ICArtworkInfoKeyArtworkDictionaryFullURL3x4",
+	"_ICArtworkInfoKeyArtworkDictionaryOvalToken", "_ICArtworkInfoKeyArtworkDictionaryOvalURL",
+	"_ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkTemplateURL", "_ICArtworkInfoKeyArtworkDictionaryTVCoverArtworkToken",
+	"_ICArtworkInfoKeyArtworkDictionaryTemplateJSON", "_ICArtworkInfoKeyArtworkDictionaryTemplateSupportsLayeredImage",
+	"_ICArtworkInfoKeyArtworkDictionaryTemplateURL", "_ICArtworkInfoKeyPurchaseHistoryID", "_ICArtworkInfoKeySagaID", "_ICArtworkInfoKeyStatus",
+	"_ICAuthorizeMachineRequestReasonFamily", "_ICAuthorizeMachineRequestReasonRefetch", "_ICAutomaticDownloadMediaKindMusicVideo",
+	"_ICAutomaticDownloadMediaKindSong", "_ICBundleIdentifierForSystemApplicationType", "_ICCDelegationProviderServiceXPCGetInterface",
 	"_ICClientInfoDefaultProfileName", "_ICClientInfoDefaultProfileVersion",
 	"_ICCloudAvailabilityControllerCanShowCloudDownloadButtonsDidChangeNotification",
 	"_ICCloudAvailabilityControllerCanShowCloudTracksDidChangeNotification",
@@ -49,25 +50,42 @@ static const char *const kExpectedSyms[] = {
 	"_ICCloudAvailabilityControllerIsCellularDataRestrictedDidChangeNotification",
 	"_ICCloudAvailabilityControllerNetworkReachabilityDidChangeNotification", "_ICCloudClientActiveUserIdentityDidChangeNotification",
 	"_ICCloudClientArtworkDownloadsDidCompleteNotification", "_ICCloudClientCloudAddToPlaylistBehaviorDidChangeNotification",
-	"_ICCloudClientCloudFavoriteSongAddToLibraryBehaviorDidChangeNotification", "_ICCloudClientEnableCloudLibraryFailureTypeChangedNotification",
-	"_ICCloudClientErrorDomain", "_ICCloudClientInitialCloudLibraryImportCompletedNotification", "_ICCloudClientIsAuthenticatedDidChangeNotification",
-	"_ICCloudClientLibraryUploadErrorDomain", "_ICCloudClientStartingInitialCloudLibraryImportNotification",
-	"_ICCloudServiceEntitlementStatusAccessExemptedFromUserConsentRequirement", "_ICCloudServiceStatusActiveAccountDidChangeNotification",
-	"_ICCloudServiceStatusAuthorizationWasGrantedNotification", "_ICCloudServiceStatusCapabilitiesDidChangeNotification",
-	"_ICCloudServiceStatusStorefrontCountryCodeDidChangeNotification", "_ICCloudServiceStatusStorefrontIdentifierDidChangeNotification",
-	"_ICDelegateAccountStoreDidChangeNotification", "_ICDelegateAccountStoreMetadataLastExpirationPruneDate", "_ICDelegateAccountStoreServiceEntitlement",
-	"_ICDelegateAccountStoreServiceName", "_ICDelegationProviderServiceXPCEntitlement", "_ICDelegationProviderServiceXPCServiceName",
-	"_ICDeviceInfoStoreDemoModeDidChangeNotification", "_ICDeviceSystemReleaseTypeCarrier", "_ICDeviceSystemReleaseTypeDesense",
-	"_ICDeviceSystemReleaseTypeDeveloper", "_ICDeviceSystemReleaseTypeInternal", "_ICDeviceSystemReleaseTypeLiteInternal",
-	"_ICDeviceSystemReleaseTypeNonUI", "_ICDeviceSystemReleaseTypeRestore", "_ICDeviceSystemReleaseTypeVendor", "_ICEnvironmentSignalStrengthBarsKey",
-	"_ICEnvironmentSignalStrengthMaxBarsKey", "_ICErrorDomain", "_ICFairPlayErrorDomain", "_ICFileExtensionAppleProtectedAudio",
-	"_ICFileExtensionMPEG4Audio", "_ICFileExtensionMoviePackage", "_ICHTTPHeaderContentEncodingGZIP", "_ICHTTPHeaderContentTypeJSON",
-	"_ICHTTPHeaderContentTypeXApplePlist", "_ICHTTPHeaderContentTypeXMLWithCharsetUTF8", "_ICHTTPHeaderContentTypeXProtobuf",
-	"_ICHTTPHeaderKeyAcceptLanguage", "_ICHTTPHeaderKeyCacheControl", "_ICHTTPHeaderKeyContentEncoding", "_ICHTTPHeaderKeyContentRange",
-	"_ICHTTPHeaderKeyContentType", "_ICHTTPHeaderKeyCookie", "_ICHTTPHeaderKeyETag", "_ICHTTPHeaderKeyExpires", "_ICHTTPHeaderKeySetCookie",
-	"_ICHTTPHeaderKeyUserAgent", "_ICHTTPHeaderParameterMaxAge", "_ICHomeManagerPropertiesDidChangeNotification",
-	"_ICInAppMessageEntryResourceIdentifierTemplate", "_ICInAppMessageEntryResourceIdentifierWebArchive", "_ICInAppMessageManagerServiceXPCEntitlement",
-	"_ICInAppMessageStorePropertyKeyAccountDSID", "_ICInAppMessageStorePropertyKeyLastSyncAttempt", "_ICInAppMessageStorePropertyKeyLastSyncedOSVersion",
+	"_ICCloudClientCloudFavoriteSongAddToLibraryBehaviorDidChangeNotification", "_ICCloudClientCreateArtworkInfoDictionary",
+	"_ICCloudClientEnableCloudLibraryFailureTypeChangedNotification", "_ICCloudClientErrorDomain", "_ICCloudClientGetStringForAddToLibraryBehavior",
+	"_ICCloudClientGetStringForAddToPlaylistBehavior", "_ICCloudClientGetStringForRequestReason",
+	"_ICCloudClientInitialCloudLibraryImportCompletedNotification", "_ICCloudClientIsAuthenticatedDidChangeNotification",
+	"_ICCloudClientIsSagaEnabledInURLBag", "_ICCloudClientLibraryUploadErrorDomain",
+	"_ICCloudClientMigrateAllowMatchOnCellularToAllowAutoDownloadOnCellular",
+	"_ICCloudClientMigrateStoreAllowAutomaticDownloadsOnCellularToMusicAllowDownloadOnCellular",
+	"_ICCloudClientStartingInitialCloudLibraryImportNotification", "_ICCloudServerSupportedServiceForName", "_ICCloudServerSupportedServiceGetName",
+	"_ICCloudServiceCapabilitiesGetDescription", "_ICCloudServiceEntitlementStatusAccessExemptedFromUserConsentRequirement",
+	"_ICCloudServiceStatusActiveAccountDidChangeNotification", "_ICCloudServiceStatusAuthorizationWasGrantedNotification",
+	"_ICCloudServiceStatusCapabilitiesDidChangeNotification", "_ICCloudServiceStatusStorefrontCountryCodeDidChangeNotification",
+	"_ICCloudServiceStatusStorefrontIdentifierDidChangeNotification", "_ICCreateLoggableValueForDSID", "_ICCreateLoggableValueForDSIDString",
+	"_ICCurrentApplicationIsSystemApp", "_ICDAAPUtilitiesCreateData", "_ICDAAPUtilitiesCreateDataForContainer",
+	"_ICDAAPUtilitiesCreateDataForItemKindContainer", "_ICDAAPUtilitiesWriteContainer", "_ICDAAPUtilitiesWriteProperty", "_ICDefaultCacheDirectory",
+	"_ICDelegateAccountStoreDidChangeNotification", "_ICDelegateAccountStoreExpiredTokenPruningInterval",
+	"_ICDelegateAccountStoreMetadataLastExpirationPruneDate", "_ICDelegateAccountStorePrimaryKeyForUserIdentity",
+	"_ICDelegateAccountStoreRaiseInvalidUserIdentityException", "_ICDelegateAccountStoreRaiseOutOfScopeException",
+	"_ICDelegateAccountStoreServiceClientGetInterface", "_ICDelegateAccountStoreServiceEntitlement", "_ICDelegateAccountStoreServiceGetInterface",
+	"_ICDelegateAccountStoreServiceName", "_ICDelegateTokenPersistentValueForTokenType", "_ICDelegateTokenTypeForPersistentValue",
+	"_ICDelegationProviderServiceXPCEntitlement", "_ICDelegationProviderServiceXPCServiceName", "_ICDeviceInfoStoreDemoModeDidChangeNotification",
+	"_ICDeviceSystemReleaseTypeCarrier", "_ICDeviceSystemReleaseTypeDesense", "_ICDeviceSystemReleaseTypeDeveloper", "_ICDeviceSystemReleaseTypeInternal",
+	"_ICDeviceSystemReleaseTypeLiteInternal", "_ICDeviceSystemReleaseTypeNonUI", "_ICDeviceSystemReleaseTypeRestore", "_ICDeviceSystemReleaseTypeVendor",
+	"_ICEnvironmentNetworkLinkQualityDescription", "_ICEnvironmentNetworkLinkQualityIsHigh", "_ICEnvironmentNetworkLinkQualityIsLow",
+	"_ICEnvironmentNetworkTypeIsBluetooth", "_ICEnvironmentNetworkTypeIsCellular", "_ICEnvironmentNetworkTypeIsWiFi", "_ICEnvironmentNetworkTypeIsWifi",
+	"_ICEnvironmentNetworkTypeIsWired", "_ICEnvironmentSignalStrengthBarsKey", "_ICEnvironmentSignalStrengthMaxBarsKey", "_ICErrorDomain",
+	"_ICFairPlayCopyKeyBagSyncData", "_ICFairPlayCopyKeyBagSyncDataWithContextID", "_ICFairPlayErrorDomain", "_ICFairPlayGetContextIdentifier",
+	"_ICFairPlayGetContextIdentifierForFolderPath", "_ICFairPlayGetHardwareInfo", "_ICFairPlayGetHardwareInfoFromDeviceUDID",
+	"_ICFairPlayImportKeybagData", "_ICFairPlayImportKeybagDataWithContextID", "_ICFileExtensionAppleProtectedAudio", "_ICFileExtensionMPEG4Audio",
+	"_ICFileExtensionMoviePackage", "_ICFileURLIsLocalReadable", "_ICFileURLIsLocalWritable", "_ICGetCloudDAAPClientPrefix",
+	"_ICHTTPHeaderContentEncodingGZIP", "_ICHTTPHeaderContentTypeJSON", "_ICHTTPHeaderContentTypeXApplePlist",
+	"_ICHTTPHeaderContentTypeXMLWithCharsetUTF8", "_ICHTTPHeaderContentTypeXProtobuf", "_ICHTTPHeaderKeyAcceptLanguage", "_ICHTTPHeaderKeyCacheControl",
+	"_ICHTTPHeaderKeyContentEncoding", "_ICHTTPHeaderKeyContentRange", "_ICHTTPHeaderKeyContentType", "_ICHTTPHeaderKeyCookie", "_ICHTTPHeaderKeyETag",
+	"_ICHTTPHeaderKeyExpires", "_ICHTTPHeaderKeySetCookie", "_ICHTTPHeaderKeyUserAgent", "_ICHTTPHeaderParameterMaxAge",
+	"_ICHomeManagerPropertiesDidChangeNotification", "_ICIAMApplicationBadgeReadFrom", "_ICInAppMessageEntryResourceIdentifierTemplate",
+	"_ICInAppMessageEntryResourceIdentifierWebArchive", "_ICInAppMessageManagerServiceXPCEntitlement", "_ICInAppMessageStorePropertyKeyAccountDSID",
+	"_ICInAppMessageStorePropertyKeyLastSyncAttempt", "_ICInAppMessageStorePropertyKeyLastSyncedOSVersion",
 	"_ICInAppMessageStorePropertyKeyServerRevision", "_ICInAppMessageStorePropertyKeySyncPending", "_ICInAppMessagesDidChangeNotification",
 	"_ICKeyServerErrorDomain", "_ICLibraryAuthServiceClientTokenDidChangeNotification", "_ICLiveLinkErrorDomain",
 	"_ICLiveLinkParticipantsDidChangeNotification", "_ICLiveLinkServerErrorDomain", "_ICMediaUserStateCenterEntitlementSiri",
@@ -651,9 +669,30 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 	{"ICWiFiManagerWiFiDidChangeNotification", "ICWiFiManagerWiFiDidChangeNotification"},
 };
 
+static const char *const kFunctions[] = {
+	"DAAPPinTypeFromICLibraryPinEntityType", "ICBundleIdentifierForSystemApplicationType", "ICCDelegationProviderServiceXPCGetInterface",
+	"ICCloudClientCreateArtworkInfoDictionary", "ICCloudClientGetStringForAddToLibraryBehavior", "ICCloudClientGetStringForAddToPlaylistBehavior",
+	"ICCloudClientGetStringForRequestReason", "ICCloudClientIsSagaEnabledInURLBag",
+	"ICCloudClientMigrateAllowMatchOnCellularToAllowAutoDownloadOnCellular",
+	"ICCloudClientMigrateStoreAllowAutomaticDownloadsOnCellularToMusicAllowDownloadOnCellular", "ICCloudServerSupportedServiceForName",
+	"ICCloudServerSupportedServiceGetName", "ICCloudServiceCapabilitiesGetDescription", "ICCreateLoggableValueForDSID",
+	"ICCreateLoggableValueForDSIDString", "ICCurrentApplicationIsSystemApp", "ICDAAPUtilitiesCreateData", "ICDAAPUtilitiesCreateDataForContainer",
+	"ICDAAPUtilitiesCreateDataForItemKindContainer", "ICDAAPUtilitiesWriteContainer", "ICDAAPUtilitiesWriteProperty", "ICDefaultCacheDirectory",
+	"ICDelegateAccountStorePrimaryKeyForUserIdentity", "ICDelegateAccountStoreRaiseInvalidUserIdentityException",
+	"ICDelegateAccountStoreRaiseOutOfScopeException", "ICDelegateAccountStoreServiceClientGetInterface", "ICDelegateAccountStoreServiceGetInterface",
+	"ICDelegateTokenPersistentValueForTokenType", "ICDelegateTokenTypeForPersistentValue", "ICEnvironmentNetworkLinkQualityDescription",
+	"ICEnvironmentNetworkLinkQualityIsHigh", "ICEnvironmentNetworkLinkQualityIsLow", "ICEnvironmentNetworkTypeIsBluetooth",
+	"ICEnvironmentNetworkTypeIsCellular", "ICEnvironmentNetworkTypeIsWiFi", "ICEnvironmentNetworkTypeIsWifi", "ICEnvironmentNetworkTypeIsWired",
+	"ICFairPlayCopyKeyBagSyncData", "ICFairPlayCopyKeyBagSyncDataWithContextID", "ICFairPlayGetContextIdentifier",
+	"ICFairPlayGetContextIdentifierForFolderPath", "ICFairPlayGetHardwareInfo", "ICFairPlayGetHardwareInfoFromDeviceUDID", "ICFairPlayImportKeybagData",
+	"ICFairPlayImportKeybagDataWithContextID", "ICFileURLIsLocalReadable", "ICFileURLIsLocalWritable", "ICGetCloudDAAPClientPrefix",
+	"ICIAMApplicationBadgeReadFrom",
+};
+
 enum {
 	kExpectedCount = (int)(sizeof(kExpectedSyms) / sizeof(kExpectedSyms[0])),
 	kStringCount = (int)(sizeof(kExpectedStrings) / sizeof(kExpectedStrings[0])),
+	kFunctionCount = (int)(sizeof(kFunctions) / sizeof(kFunctions[0])),
 	kClassCount = 286,
 };
 
@@ -1020,6 +1059,11 @@ int main(void)
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
+		for (int i = 0; i < kFunctionCount; ++i) {
+			void *(*fn)(void) = (void *(*)(void))dlsym(h, kFunctions[i]);
+			f += check_sym_owner((void *)fn, hdr, kFunctions[i]);
+			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

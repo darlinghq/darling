@@ -468,6 +468,60 @@ ITUNESCLOUD_EXPORT extern NSString * const ICUserNotificationSettingsAreAuthoriz
 ITUNESCLOUD_EXPORT extern NSString * const ICUserNotificationSettingsDidChangeNotification;
 ITUNESCLOUD_EXPORT extern NSString * const ICWiFiManagerWiFiDidChangeNotification;
 
+/* GUESS: signatures unknown. */
+ITUNESCLOUD_EXPORT void *DAAPPinTypeFromICLibraryPinEntityType(void);
+ITUNESCLOUD_EXPORT void *ICBundleIdentifierForSystemApplicationType(void);
+ITUNESCLOUD_EXPORT void *ICCDelegationProviderServiceXPCGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientCreateArtworkInfoDictionary(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForAddToLibraryBehavior(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForAddToPlaylistBehavior(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientGetStringForRequestReason(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientIsSagaEnabledInURLBag(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientMigrateAllowMatchOnCellularToAllowAutoDownloadOnCellular(void);
+ITUNESCLOUD_EXPORT void *ICCloudClientMigrateStoreAllowAutomaticDownloadsOnCellularToMusicAllowDownloadOnCellular(void);
+ITUNESCLOUD_EXPORT void *ICCloudServerSupportedServiceForName(void);
+ITUNESCLOUD_EXPORT void *ICCloudServerSupportedServiceGetName(void);
+ITUNESCLOUD_EXPORT void *ICCloudServiceCapabilitiesGetDescription(void);
+ITUNESCLOUD_EXPORT void *ICCreateLoggableValueForDSID(void);
+ITUNESCLOUD_EXPORT void *ICCreateLoggableValueForDSIDString(void);
+ITUNESCLOUD_EXPORT void *ICCurrentApplicationIsSystemApp(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateData(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateDataForContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesCreateDataForItemKindContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesWriteContainer(void);
+ITUNESCLOUD_EXPORT void *ICDAAPUtilitiesWriteProperty(void);
+ITUNESCLOUD_EXPORT void *ICDefaultCacheDirectory(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStorePrimaryKeyForUserIdentity(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreRaiseInvalidUserIdentityException(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreRaiseOutOfScopeException(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreServiceClientGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICDelegateAccountStoreServiceGetInterface(void);
+ITUNESCLOUD_EXPORT void *ICDelegateTokenPersistentValueForTokenType(void);
+ITUNESCLOUD_EXPORT void *ICDelegateTokenTypeForPersistentValue(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityDescription(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityIsHigh(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkLinkQualityIsLow(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsBluetooth(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsCellular(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWiFi(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWifi(void);
+ITUNESCLOUD_EXPORT void *ICEnvironmentNetworkTypeIsWired(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayCopyKeyBagSyncData(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayCopyKeyBagSyncDataWithContextID(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetContextIdentifier(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetContextIdentifierForFolderPath(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetHardwareInfo(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayGetHardwareInfoFromDeviceUDID(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayImportKeybagData(void);
+ITUNESCLOUD_EXPORT void *ICFairPlayImportKeybagDataWithContextID(void);
+ITUNESCLOUD_EXPORT void *ICFileURLIsLocalReadable(void);
+ITUNESCLOUD_EXPORT void *ICFileURLIsLocalWritable(void);
+ITUNESCLOUD_EXPORT void *ICGetCloudDAAPClientPrefix(void);
+ITUNESCLOUD_EXPORT void *ICIAMApplicationBadgeReadFrom(void);
+
+/* GUESS: data by their names, on an executable page like constants; type and value. */
+ITUNESCLOUD_EXPORT extern const void *ICDelegateAccountStoreExpiredTokenPruningInterval;
+
 ITUNESCLOUD_EXPORT @interface ICADIProvisionSession : NSObject @end
 ITUNESCLOUD_EXPORT @interface ICADIUtilities : NSObject @end
 ITUNESCLOUD_EXPORT @interface ICAMSBagAdapter : NSObject @end
