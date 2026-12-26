@@ -106,7 +106,7 @@ extern TONELIBRARY_EXPORT NSString * const kToneTitleKey;
 extern "C" {
 #endif
 
-/* GUESS: exact C types, integer widths, signedness, and macOS values unknown. */
+/* 32-bit values observed via Darling guest probe (Rung 4). GUESS: exact C type, width, and signedness. */
 extern TONELIBRARY_EXPORT const uint32_t kSystemSoundID_InvalidTone;
 extern TONELIBRARY_EXPORT const uint32_t kSystemSoundID_NoneTone;
 

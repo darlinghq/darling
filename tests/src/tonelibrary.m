@@ -4,9 +4,9 @@
 
 /* Verifies the Darling forwarding-stub contract for ToneLibrary.framework (MRC, Rung 6).
    NOT VERIFIED: real macOS ToneLibrary.framework behavior, runtime semantics, method
-   signatures, ivar layouts, enum values, the 15 unprobed
-   C/data export signatures/kinds, audio playback, haptics, notifications, preferences,
-   and XPC daemon IPC are NOT VERIFIED. */
+   signatures, ivar layouts, enum values, kSystemSoundID_* exact C type/width/signedness,
+   the 15 unprobed C/data export signatures/kinds, audio playback, haptics, notifications,
+   preferences, and XPC daemon IPC are NOT VERIFIED. */
 
 #if !defined(__LP64__)
 #error "tonelibrary.m requires an LP64 (64-bit) target"
