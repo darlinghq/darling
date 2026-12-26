@@ -24,12 +24,21 @@ static const char *const classes[][3] = {
 	{ "FamilyCircle", "FAFamilySettings", "FAFamilyCircleRequest" },
 	{ "FamilyCircle", "FAFetchFamilyCircleRequest", "FAFamilyCircleRequest" },
 	{ "FamilyCircle", "FAFetchFamilyPhotoRequest", "FAFamilyCircleRequest" },
+	{ "ChronoServices", "CHSTimelineController", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteFetchContext", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteFetchRequest", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteResult", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteStore", "NSObject" },
+	{ "SocialAppsCore", "SOBlockListController", "NSObject" },
+	{ "SocialAppsCore", "SOBlockListItem", "NSObject" },
+	{ "SocialAppsCore", "SOIDSListener", "NSObject" },
 };
 
 static const char *const strings[][3] = {
 	{ "ApplePushService", "APSEnvironmentDevelopment", "development" },
 	{ "ApplePushService", "APSEnvironmentProduction", "production" },
 	{ "AskPermission", "kPRRequestQueueiTunesStoreIdentifier", "com.apple.askpermission.itunesstoreclient" },
+	{ "SocialAppsCore", "SOBlockListControllerListDidChangeNotification", "SOBlockListControllerListDidChangeNotification" },
 };
 
 static void *address(const char *framework, const char *prefix, const char *name)

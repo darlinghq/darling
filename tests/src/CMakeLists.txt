@@ -1027,11 +1027,12 @@ if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 endif()
 
 # The classes and constants of small private frameworks that are 64-bit only
-if (TARGET ApplePushService AND TARGET AskPermission AND TARGET CoreSuggestions AND TARGET FamilyCircle
-		AND DARLING_ARCHS_64BIT)
+if (TARGET ApplePushService AND TARGET AskPermission AND TARGET ChronoServices AND TARGET ContactsAutocomplete
+		AND TARGET CoreSuggestions AND TARGET FamilyCircle AND TARGET SocialAppsCore AND DARLING_ARCHS_64BIT)
 	darling_guest_test(private_stub_names ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		add_dependencies(private_stub_names_${arch} ApplePushService AskPermission CoreSuggestions FamilyCircle)
+		add_dependencies(private_stub_names_${arch} ApplePushService AskPermission ChronoServices
+			ContactsAutocomplete CoreSuggestions FamilyCircle SocialAppsCore)
 	endforeach()
 endif()
 
