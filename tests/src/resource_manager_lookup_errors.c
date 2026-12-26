@@ -52,6 +52,9 @@ static void lookups(OSErr missingID)
 	earlierFailure();
 	CHECK(GetResource('Zq9!', 129) != NULL);
 	CHECK(ResError() == noErr);
+	earlierFailure();
+	CHECK(GetIndResource('Zq9!', 1) != NULL);
+	CHECK(ResError() == noErr);
 }
 
 int main(void)

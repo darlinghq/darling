@@ -1544,10 +1544,11 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > allRes.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
+	g_lastError = noErr;
 	return allRes[index-1]->getHandle();
 }
 
@@ -1591,7 +1592,7 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 
 	if (index < 1 || index > it->second.resources.size())
 	{
-		g_lastError = inputOutOfBounds;
+		g_lastError = resNotFound;
 		return nullptr;
 	}
 
