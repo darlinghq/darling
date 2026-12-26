@@ -125,10 +125,9 @@ void* CKCreateDirectoryAtPathWithAttributes(void)
     return NULL;
 }
 
-void* CKCreateGUID(void)
+NSString *CKCreateGUID(void)
 {
-    if (verbose) puts("STUB: CKCreateGUID called");
-    return NULL;
+    return [[NSUUID UUID] UUIDString];
 }
 
 void* CKCurrentProcessIsDaemon(void)

@@ -222,6 +222,8 @@
 #import <CloudKit/CKFetchRecordZoneChangesConfiguration.h>
 #import <CloudKit/CKFetchRecordZoneChangesOperationInfo.h>
 #import <CloudKit/CKModifyRecordsOperation.h>
+#import <CloudKit/CKSerializeRecordModificationsOperation.h>
+#import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKModifyRecordsOperationInfo.h>
 #import <CloudKit/CKAssetDownloadPreauthorization.h>
 #import <CloudKit/CKSignatureGenerator.h>
@@ -319,7 +321,7 @@ void* CKContainerEnvironmentString(void);
 void* CKContainerIdentifierIsAppleInternal(void);
 void* CKCreateDirectoryAtPath(void);
 void* CKCreateDirectoryAtPathWithAttributes(void);
-void* CKCreateGUID(void);
+NSString *CKCreateGUID(void);
 void* CKCurrentProcessIsDaemon(void);
 void* CKCurrentQueueIsMainQueue(void);
 void* CKCurrentQueueQualityOfService(void);
