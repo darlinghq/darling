@@ -19,7 +19,7 @@
 #define SMC_STUB_ERR(name) SMC_EXPORT int name(void) { return 1; }
 #define SMC_DATA_ZERO(name) SMC_EXPORT _Alignas(8) const uintptr_t name[4] = { 0 };
 
-/* Group A: statically bound by clients (6 symbols; 5 ERR, 1 ZERO). */
+/* Group A: connection and key functions (6 symbols; 5 ERR, 1 ZERO). */
 SMC_STUB_ERR(SMCCloseConnection)
 SMC_STUB_ZERO(SMCMakeUInt32Key)
 SMC_STUB_ERR(SMCOpenConnection)

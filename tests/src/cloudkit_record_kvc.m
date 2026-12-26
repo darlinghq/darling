@@ -60,13 +60,15 @@ static NSString *raised(void (^block)(void))
 
 // Archives an object under another class name, with whatever values a damaged or crafted archive might hold.
 @interface Forged : NSObject <NSSecureCoding>
-@property (nonatomic, copy) NSDictionary *fields;
-@end
-@implementation Forged
 #if !__OBJC2__
 {
     NSDictionary *_fields;
 }
+#endif
+@property (nonatomic, copy) NSDictionary *fields;
+@end
+@implementation Forged
+#if !__OBJC2__
 - (NSDictionary *)fields { return _fields; }
 - (void)setFields:(NSDictionary *)fields { _fields = [fields copy]; }
 #endif

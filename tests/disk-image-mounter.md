@@ -34,6 +34,11 @@ windows, so use a display of your own.
 | license twice | two opens of a licence image one second apart give one window and, after Return, one mount |
 | kill during license | killing DiskImageMounter while the agreement shows leaves nothing mounted |
 | attached license image | an attached image with a licence agreement is opened without asking again |
+| classic | MFS and classic HFS images named `.dsk`, `.image`, `.img` and (MFS in Disk Copy 4.2) `.dc42` are attached and their volume opened |
+| classic: both forks, opened twice | the data and resource forks are copied off the volume; a second open shows the mounted volume |
+| NDIF image | `hdiutil attach` reads a Disk Copy 6 image in MacBinary |
+| classic: a resource fork over 64 KiB | `cp`, `ditto` and `cp -R` keep it (on the destination it is in an AppleDouble file) |
+| PC floppy image | a `.img` with no Macintosh volume: an error alert, nothing mounted |
 
 ## Observed on macOS 26.7.3 (25G342), x86_64
 
@@ -64,3 +69,30 @@ windows, so use a display of your own.
 - `open bad-blkx.dmg`: nothing is attached, and DiskImageMounter is gone within 5 s. Where the error is shown could not be observed: there are no screenshots over ssh.
 - `open sla-test.dmg`: DiskImageMounter keeps running with nothing attached until it is killed. Killing it leaves nothing attached.
 - `open -a DiskImageMounter` with no document: it is still running 15 s later.
+
+## Disk image types
+
+`tests/disk-image-types.py` checks the declarations (ctest `disk_image_types`) and `src/disk_image_type_tags.c` the
+lookups in the guest (ctest `disk_image_type_tags_*`).
+
+Observed on macOS 10.14.4 (18E2034) with `UTTypeCreateAllIdentifiersForTag`, `UTTypeCopyDeclaration` and
+`LSCopyDefaultApplicationURLForURL`; DiskImageMounter declares each and is its handler:
+
+| Type | Name extensions | HFS type codes | `UTTypeCopyDescription` |
+|------|-----------------|----------------|-------------------------|
+| `com.apple.disk-image-udif` | dmg, udif | devi | Disk Image |
+| `com.apple.disk-image-ndif` | ndif, img | dimg, hdro, rohd, hdcm | Classic Disk Image |
+| `com.apple.disk-image-dc42` | dc42, diskcopy42 | dImg | Disk Copy 4.2 Image |
+| `com.apple.disk-image-smi` | smi | | Self-Mounting Disk Image |
+| `com.apple.disk-image-raw` | | hdrv, DDim, devr | Generic Disk Image |
+
+`.dsk` and `.image` have no type there and no handler. Darling declares `org.darlinghq.disk-image-classic` for
+them, claimed with the rank `DarlingFallback`: every other application claiming these extensions comes first.
+An application of the platform comes before a user's application whatever the ranks, on macOS too (a user's
+application claiming `img` with rank Owner does not take it from DiskImageMounter).
+
+`.smi` differs: CoreServices also declares `com.real.smil` for it, registered earlier, so that type is the preferred
+one and the Kind shown; DiskImageMounter is still the application that opens the file.
+
+A file's type comes from its name only: the HFS type codes are declared, but a file without an extension is not
+recognised by the type code in its Finder information.

@@ -60,6 +60,14 @@ static dispatch_queue_t g_fsEventsQueue = NULL;
 }
 @end
 
+// Creating a stream looks into this many directories at most. The rest of a larger tree, such as a whole
+// volume, is walked while the stream runs, so that a stream that is soon stopped costs little. Until a
+// directory is watched, a change to a file that is in it already (its contents or attributes) is missed;
+// entries that are added, removed or renamed are not.
+#define FSEVENTS_INITIAL_DIRECTORIES 10000
+// Other streams get their events between two slices of a walk.
+#define FSEVENTS_SLICE_DIRECTORIES 128
+
 // Neither the run loop source nor the dispatch source holds a reference
 // to the stream; otherwise the stream would own a source that owns the
 // stream, and it could never be freed.
@@ -75,6 +83,14 @@ static void readHandler(void* context)
 	{
 		FSEventsImpl* fse = (FSEventsImpl*) context;
 		[fse _readEvents];
+	}
+}
+
+static void walkSlice(void* context)
+{
+	@autoreleasepool
+	{
+		[(FSEventsImpl*) context _walkSlice];
 	}
 }
 
@@ -147,6 +163,9 @@ static void closeFdHandler(void* context)
 	_chainWds = [[NSMutableSet alloc] init];
 	_pathArray = [[NSMutableArray alloc] init];
 	_roots = [[NSMutableArray alloc] initWithCapacity: [_pathsToWatch count]];
+	_walkPending = [[NSMutableArray alloc] init];
+	_walkBudget = FSEVENTS_INITIAL_DIRECTORIES;
+	clock_gettime(CLOCK_REALTIME, &_createdAt);
 
 	// A stream on a device that is not mounted (or not listed as mounted) watches nothing.
 	for (NSString* path in (device != 0 && mountPath == nil) ? [NSArray array] : _pathsToWatch)
@@ -219,6 +238,7 @@ static void closeFdHandler(void* context)
 	[_rootWds release];
 	[_chainWds release];
 	[_roots release];
+	[_walkPending release];
 	[_mountPath release];
 	free(_flagArray);
 	free(_idArray);
@@ -381,6 +401,11 @@ static void closeFdHandler(void* context)
 				}
 			});
 		}
+		if ([_walkPending count] > 0)
+		{
+			_walking = true;
+			dispatch_async_f(g_fsEventsQueue, self, walkSlice);
+		}
 		dispatch_resume(_source);
 	}
 }
@@ -391,7 +416,14 @@ static void closeFdHandler(void* context)
 	{
 		dispatch_suspend(_source);
 		// Wait for a read handler that is already running.
-		dispatch_sync(g_fsEventsQueue, ^{});
+		__block bool walking;
+		dispatch_sync(g_fsEventsQueue, ^{
+			walking = _walking;
+			_walking = false;
+		});
+		// The next slice of the walk may be in the queue already; it only sees that it has to end.
+		if (walking)
+			dispatch_sync(g_fsEventsQueue, ^{});
 		_running = FALSE;
 		[self release];
 	}
@@ -411,6 +443,14 @@ static void closeFdHandler(void* context)
 
 	// Pick up events the kernel has queued but the read handler has not run for yet.
 	dispatch_sync(g_fsEventsQueue, ^{
+		// So are changes in the part of the tree that is not watched yet.
+		while (_walking && [_walkPending count] > 0 && !__atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
+		{
+			@autoreleasepool
+			{
+				[self _walk: _walkPending directories: FSEVENTS_SLICE_DIRECTORIES reportContents: NO reportChanged: YES];
+			}
+		}
 		[self _readEvents];
 		const NSUInteger count = [_pathArray count];
 		if (count > 0)
@@ -751,7 +791,10 @@ static void closeFdHandler(void* context)
 							? (kFSEventStreamEventFlagItemCreated
 								| (S_ISDIR(st.st_mode) ? kFSEventStreamEventFlagItemIsDir : kFSEventStreamEventFlagItemIsFile)) : 0];
 	}
-	[self _watchSubdirectoriesOf: root->path reportContents: report];
+	if (initial)
+		[self _startWalkOf: root->path];
+	else
+		[self _watchSubdirectoriesOf: root->path reportContents: YES];
 	return YES;
 }
 
@@ -905,20 +948,74 @@ static void closeFdHandler(void* context)
 	if (lstat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
 		return;
 
-	const dev_t dev = st.st_dev;
-	const BOOL fileEvents = (_flags & kFSEventStreamCreateFlagFileEvents) != 0;
 	NSMutableArray* pending = [[NSMutableArray alloc] initWithObjects: top, nil];
+	// In a tree that is walked while the stream runs, a directory may have been moved before it was watched.
+	[self _walk: pending directories: NSUIntegerMax reportContents: reportContents
+		reportChanged: !reportContents && _walkBudget == 0];
+	[pending release];
+}
 
-	while ([pending count] > 0)
+// Watches the directories below `top` at the start of a stream. What is over the budget is left for
+// _walkSlice.
+-(void)_startWalkOf:(NSString*)top
+{
+	struct stat st;
+	if (lstat([top UTF8String], &st) != 0 || !S_ISDIR(st.st_mode))
+		return;
+
+	[_walkPending addObject: top];
+	_walkBudget = [self _walk: _walkPending directories: _walkBudget reportContents: NO reportChanged: NO];
+}
+
+-(void)_walkSlice
+{
+	if (!_walking || __atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
+		return;
+
+	[self _walk: _walkPending directories: FSEVENTS_SLICE_DIRECTORIES reportContents: NO reportChanged: YES];
+
+	if ([_pathArray count] > 0 && !_deliveryArmed)
+		[self _scheduleDelivery];
+
+	if ([_walkPending count] > 0)
+		dispatch_async_f(g_fsEventsQueue, self, walkSlice);
+	else
+		_walking = false;
+}
+
+// Takes up to `budget` directories from `pending`, adds watches for the directories in them that are on
+// the same file system, and puts those in `pending`. Returns what is left of the budget. With
+// reportChanged, a directory that changed after the stream was created is reported.
+-(NSUInteger)_walk:(NSMutableArray*)pending
+		directories:(NSUInteger)budget
+	reportContents:(BOOL)reportContents
+	reportChanged:(BOOL)reportChanged
+{
+	struct stat st;
+	const BOOL fileEvents = (_flags & kFSEventStreamCreateFlagFileEvents) != 0;
+
+	for (; budget > 0 && [pending count] > 0; budget--)
 	{
 		NSString* dir = [[pending lastObject] retain];
 		[pending removeLastObject];
 
 		DIR* d = opendir([dir UTF8String]);
-		if (d != NULL)
+		if (d != NULL && fstat(dirfd(d), &st) == 0)
 		{
+			const dev_t dev = st.st_dev;
 			BOOL reportedDir = NO;
 			struct dirent* ent;
+
+			// st_ctime, because programs that unpack or copy files set st_mtime back. It is the time of the
+			// last clock tick, which is up to 10 ms old.
+			const int64_t age = (int64_t) (st.st_ctimespec.tv_sec - _createdAt.tv_sec) * (int64_t) NSEC_PER_SEC
+				+ st.st_ctimespec.tv_nsec - _createdAt.tv_nsec;
+			if (reportChanged && age >= -10 * (int64_t) NSEC_PER_MSEC)
+			{
+				// Which entry changed is not known.
+				[self _queueEventForPath: dir
+								flags: fileEvents ? kFSEventStreamEventFlagMustScanSubDirs : 0];
+			}
 
 			while ((ent = readdir(d)) != NULL)
 			{
@@ -964,12 +1061,13 @@ static void closeFdHandler(void* context)
 						[pending addObject: path];
 				}
 			}
-			closedir(d);
 		}
+		if (d != NULL)
+			closedir(d);
 		[dir release];
 	}
 
-	[pending release];
+	return budget;
 }
 
 -(void)_removeWatchesUnder:(NSString*)path
@@ -987,6 +1085,13 @@ static void closeFdHandler(void* context)
 			inotify_rm_watch(_fd, [wd intValue]);
 			[_wdMap removeObjectForKey: wd];
 		}
+	}
+
+	for (NSUInteger i = [_walkPending count]; i-- > 0;)
+	{
+		NSString* dir = [_walkPending objectAtIndex: i];
+		if ([dir isEqualToString: path] || [dir hasPrefix: prefix])
+			[_walkPending removeObjectAtIndex: i];
 	}
 }
 

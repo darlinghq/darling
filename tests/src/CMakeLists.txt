@@ -35,6 +35,11 @@ function(darling_guest_test name)
 	endforeach()
 endfunction()
 
+# LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
+if (COMPONENT_gui)
+	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
+endif()
+
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
 		remote_context_zero_bounds remote_layer_frame_memory sublayers_nil sublayer_transform_clip transformed_frame)
@@ -102,6 +107,11 @@ foreach (entry IN ITEMS
 		"appkit_layout_remove_duplicate_constraint|cocotron/tests/appkit-layout-remove-duplicate-constraint.m|AppKit|DISPLAY"
 		"appkit_remove_view_layout_guide_constraint|cocotron/tests/appkit-remove-view-layout-guide-constraint.m|AppKit|DISPLAY"
 		"appkit_view_safe_area_layout_guide|cocotron/tests/appkit-view-safe-area-layout-guide.m|AppKit|DISPLAY"
+		"appkit_layout_repeat_passes|cocotron/tests/appkit-layout-repeat-passes.m|AppKit|DISPLAY"
+		"appkit_layout_skip_equivalence|cocotron/tests/appkit-layout-skip-equivalence.m|AppKit|DISPLAY,ARC"
+		"appkit_layout_wrapping_label_stale_width|cocotron/tests/appkit-layout-wrapping-label-stale-width.m|AppKit|DISPLAY,ARC"
+		"appkit_nib_safe_area_guide|cocotron/tests/appkit-nib-safe-area-guide.m|AppKit|DISPLAY"
+		"appkit_popup_selects_added_item|cocotron/tests/appkit-popup-selects-added-item.m|AppKit|DISPLAY"
 		"appkit_pasteboard_api|cocotron/tests/appkit-pasteboard-api.m|AppKit,CoreFoundation|"
 		"appkit_popup_item_targets|cocotron/tests/appkit-popup-item-targets.m|AppKit|"
 		"appkit_system_info_popover_badge|cocotron/tests/appkit-system-info-popover-badge.m|AppKit|DISPLAY"
@@ -119,6 +129,9 @@ foreach (entry IN ITEMS
 		"foundation_nsxpc_reply_leak|foundation/tests/nsxpc-reply-leak.m||"
 		"foundation_nsxpc_endpoint_leak|foundation/tests/nsxpc-endpoint-leak.m||"
 		"coredata_scalar_accessors|cocotron/tests/coredata-scalar-accessors.m|CoreData|"
+		"coredata_relationship_fault|cocotron/tests/coredata-relationship-fault.m|CoreData|"
+		"quartzcore_layer_setneedsdisplay_dispatch|cocotron/tests/quartzcore-layer-setneedsdisplay-dispatch.m|QuartzCore,CoreGraphics|"
+		"nsdatecomponents_equality|corefoundation/tests/nsdatecomponents-equality.m|CoreFoundation|"
 		"coregraphics_one_bit_text|cocotron/tests/coregraphics-one-bit-text.c|CoreGraphics,CoreFoundation|"
 		"coregraphics_pdf_page_rotation|cocotron/tests/coregraphics-pdf-page-rotation.m|CoreGraphics,AppKit|"
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
@@ -1202,8 +1215,11 @@ if (TARGET swiftCloudKit)
 endif()
 darling_guest_test(cloudkit_private_symbols LIBRARIES CloudKit)
 darling_guest_test(cloudkit_record_kvc ARC LIBRARIES CloudKit)
+darling_guest_test(mapkit_string_constants LIBRARIES MapKit)
 darling_guest_test(cloudkit_expression_value ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_create_guid ARC LIBRARIES CloudKit)
+darling_guest_test(cloudkit_acceptable_values ARC LIBRARIES CloudKit CoreLocation)
+darling_guest_test(cloudkit_yes_no_functions ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_container_init_options ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_serialize_modifications ARC LIBRARIES CloudKit CoreLocation)
 darling_guest_test(protocolbuffer_reader ARC)
@@ -1268,10 +1284,19 @@ darling_guest_test(sharedfilelist_app_recent_documents LIBRARIES CoreServices Co
 darling_guest_test(sharedfilelist_item_before_first LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(launchservices_referrer_url_key LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(launchservices_running_apps LIBRARIES CoreServices CoreFoundation)
+darling_guest_test(mediaplayer_string_constants LIBRARIES MediaPlayer)
 darling_guest_test(launchservices_calendar_mail_symbols ARC LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(mobileasset_constants LIBRARIES MobileAsset)
 darling_guest_test(quicklook_constants LIBRARIES QuickLook CoreFoundation)
 darling_guest_test(avfoundation_asset_downloads LIBRARIES AVFoundation)
+if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
+	darling_guest_test(avf_mobilegestalt_ls_strings)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET avf_mobilegestalt_ls_strings_${arch})
+			add_dependencies(avf_mobilegestalt_ls_strings_${arch} AVFoundation MobileGestalt CoreServices)
+		endif()
+	endforeach()
+endif()
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
 # AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
 foreach (arch IN ITEMS x86_64 i386)
@@ -1279,6 +1304,14 @@ foreach (arch IN ITEMS x86_64 i386)
 		set_property(TARGET avfoundation_quicktime_constants_${arch} APPEND_STRING PROPERTY LINK_FLAGS
 			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
 		add_dependencies(avfoundation_quicktime_constants_${arch} AVFAudio)
+	endif()
+endforeach()
+darling_guest_test(avrouting_classes LIBRARIES AVFoundation Foundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET avrouting_classes_${arch})
+		set_property(TARGET avrouting_classes_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(avrouting_classes_${arch} AVFAudio)
 	endif()
 endforeach()
 darling_guest_test(coremedia_fig_video_alpha LIBRARIES CoreMedia CoreFoundation)
@@ -1395,8 +1428,39 @@ foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants Sky
 	endforeach()
 endforeach()
 
+# libclosure: the block classes without any framework, and the runtime's own copy and release of captured objects,
+# which only the slices with the modern Objective-C runtime have (libsystem_blocks has no block classes of its own
+# in the 32-bit slice)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(target libclosure_block_classes_x86_64)
+	add_darling_executable(${target} ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/libclosure/tests/block-classes-without-corefoundation.c")
+	target_link_libraries(${target} system objc)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endif()
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(libclosure_generic_helpers_x86_64 ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/libclosure/tests/generic-helpers.m")
+	target_link_libraries(libclosure_generic_helpers_x86_64 system objc Foundation)
+	add_test(NAME libclosure_generic_helpers_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:libclosure_generic_helpers_x86_64>)
+	set_tests_properties(libclosure_generic_helpers_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# CoreData: the framework re-exports the Swift overlay
+if (TARGET swiftCoreData AND TARGET CoreData AND "x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(coredata_reexports_swift_overlay_x86_64 ARCHS x86_64 SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coredata-reexports-swift-overlay.c")
+	target_link_libraries(coredata_reexports_swift_overlay_x86_64 system CoreData)
+	add_test(NAME coredata_reexports_swift_overlay_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coredata_reexports_swift_overlay_x86_64>)
+	set_tests_properties(coredata_reexports_swift_overlay_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
+# xnu: a host test of the emulation's reading of the mount table
+# the host's shell: "bash" alone names the guest target
+add_test(NAME xnu_mount_table_host COMMAND /usr/bin/env bash ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/run-mount-table-host.sh)
+set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
+
 # Foundation: tests of the foundation submodule
-foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache)
+foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
+		nsfilecoordinator-error)
 	foreach (arch IN ITEMS x86_64 i386)
 		# the transport test declares its instance variables in a class extension: no 32-bit layout
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS OR (arch STREQUAL i386 AND name STREQUAL nsxpc-custom-transport))
