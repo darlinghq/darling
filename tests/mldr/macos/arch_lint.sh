@@ -34,22 +34,26 @@ IDIOMS+="|MAP_JIT|pthread_jit_write_protect_np|sys_icache_invalidate|ARM_THREAD_
 IDIOMS+="|arch[[:space:]]+-(arm64|aarch64)|ARCHS[[:space:]]*[:+?]?=[[:space:]]*[\"']?(arm64|aarch64)|__x\\[|(^|$W)__lr($W|\$)|(^|$W)16[[:space:]]*\\*[[:space:]]*1024([[:space:]]*[^*[:space:]0-9A-Za-z_]|[[:space:]]*\$)"
 # soft patterns are skipped on echo and printf lines (message text). An assigned arm64 counts anywhere else; a quoted "arm64" is a
 # guest arch name (a table row, a --arch value) unless the same line queries the host arch
-SOFT="=[[:space:]]*[\"']?(arm64|aarch64)($W|\$)"
-QUOTED="[\"'](arm64|aarch64)[\"']"
+SOFT="=[[:space:]]*b?[\"']?(arm64|aarch64)($W|\$)"
+QUOTED="b?[\"'](arm64|aarch64)[\"']"
 HOSTQ="uname|machine|sysctl|host_arch|NXGetLocalArchInfo|hw\\.|\\\$\\(arch\\)"
 # a line whose only hit is a 16 KiB-looking constant may say "arch-lint: not-page" (a protocol tag, not a page size)
 NONPAGE="$IDIOMS"
 IDIOMS+="|(^|$W)(16384|16383|0x4000|0x3fff)[uUlL]*($W|\$)|(^|$W)1[uUlL]*[[:space:]]*<<[[:space:]]*14($W|\$)"
 ECHOLINE='^[[:space:]]*(echo|printf)[[:space:]]'
+SIZECTX='mmap|mprotect|munmap|madvise|vm_|page|align|size|len|round|trunc|%|&[[:space:]]*~'
 GUEST_BUILD='(-arch[[:space:]=]+|-{1,2}target[= ]+)(arm64|aarch64)'
 
 # files(): what is scanned: known source extensions, plus .inc, plus extensionless text files (grep -I below skips binaries)
+SCANNED='\.(c|h|cpp|hpp|cc|cxx|hh|inc|m|mm|s|S|sh|py|cmake|patch|pl)$|(^|/)(CMakeLists\.txt|Makefile)$|(^|/)[^./]+$'
 files() {
 	local d
-	for d in "${SCOPE[@]}"; do [ -d "$ROOT/$d" ] && (cd "$ROOT" && find "$d" -type f \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' -o -name '*.cc' \
-		-o -name '*.cxx' -o -name '*.hh' -o -name '*.inc' -o -name '*.m' -o -name '*.mm' -o -name '*.s' -o -name '*.S' -o -name '*.sh' -o -name '*.py' \
-		-o -name '*.cmake' -o -name '*.patch' -o -name '*.pl' -o -name 'CMakeLists.txt' -o -name 'Makefile' -o ! -name '*.*' \)) || true
-	done | { grep -Ev "$EXCLUDE" || true; } | sort
+	# tracked and untracked-not-ignored files only, so build output inside the scope is never scanned; find outside a git tree
+	if git -C "$ROOT" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+		git -C "$ROOT" ls-files -co --exclude-standard -- "${SCOPE[@]}" | { grep -E "$SCANNED" || true; }
+	else
+		for d in "${SCOPE[@]}"; do [ -d "$ROOT/$d" ] && (cd "$ROOT" && find "$d" -type f) || true; done | { grep -E "$SCANNED" || true; }
+	fi | { grep -Ev "$EXCLUDE" || true; } | sort -u
 }
 norm() { sed -e 's/[[:space:]]\{1,\}/ /g' -e 's/^ //' -e 's/ $//'; }
 
@@ -71,10 +75,11 @@ hits() { # prints sorted "file<TAB>normalised line"
 				{ grep -v -i -E -- "$IDIOMS|$SOFT" || true; }; } | { grep -v 'arch-lint: guest' || true; } | notpage | norm | sed "s|^|$f	|" || true
 	done | sort
 }
-misuse() { # the guest marker on a line that is not a guest build
+misuse() { # a marker where it does not belong: guest on a non-build line, not-page in a size or page context
 	local f
 	files | while IFS= read -r f; do
 		grep -I -F 'arch-lint: guest' "$ROOT/$f" 2> /dev/null | { grep -v -E -- "$GUEST_BUILD" || true; } | norm | sed "s|^|$f	|" || true
+		grep -I -F 'arch-lint: not-page' "$ROOT/$f" 2> /dev/null | { sed 's/arch-lint: not-page//' | grep -i -E -- "$SIZECTX" || true; } | norm | sed "s|^|$f	|" || true
 	done | sort
 }
 
@@ -125,6 +130,7 @@ case "${1:-}" in
 	plant p.c 'ctx->__ss.__pc = 1;'
 	plant p.c 'x = ARM_THREAD_STATE64;'
 	plant p.c 'if (strcmp(machine, "arm64") == 0) {}'
+	plant p.py 'if subprocess.check_output(["arch"]).strip() == b"arm64": pass'
 	plant p.c '__asm__("svc #0x80"); int t = 0x4000; // arch-lint: not-page'
 	plant p.c 'if (!strcmp(sysctl_str("hw.machine"), "arm64")) host_is_arm = 1;'
 	plant p.py 'subprocess.run(["clang", "-arch", "arm64", "host.c"])'
@@ -176,6 +182,9 @@ case "${1:-}" in
 	run || die "guest arch names (a table row, a --arch value, usage text) failed"
 	printf 'enum { T_U64 = 0x4000 }; // arch-lint: not-page\n' > "$M/f.c"
 	run || die "a not-page marker on a protocol constant failed"
+	printf 'void *m = mmap(0, 0x4000 /* arch-lint: not-page */, 3, 0x1002, -1, 0);\n' > "$M/g.c"
+	if run; then die "a not-page marker in a size context passed"; fi
+	rm -f "$M/g.c"
 	mkdir -p "$T/src/startup/mldr/emu/newengine/macos" "$T/src/desktop-integration/newlane" "$T/src/desktop-integration/darling-desktop"
 	printf 'int x = 16384;\n' > "$T/src/desktop-integration/darling-desktop/linux.c"
 	run || die "the Linux desktop integration was scanned"
@@ -189,7 +198,7 @@ case "${1:-}" in
 	# the guest marker is only for guest build lines
 	printf '__asm__("svc #0x80"); // arch-lint: guest\n' > "$M/host_code.c"
 	if run; then die "the guest marker on a non-build line passed"; fi
-	grep -q 'guest marker' "$T/out" || die "the failure does not explain the marker misuse"
+	grep -q 'marker where it does not belong' "$T/out" || die "the failure does not explain the marker misuse"
 	printf 'int x = 16384; // arch-lint: guest\n' > "$M/host_code.c"
 	if run; then die "the guest marker hid a page constant on a non-build line"; fi
 	rm -f "$M/host_code.c"
@@ -223,7 +232,7 @@ misuse > "$MIS"
 STALE="$(hits | comm -23 "$BASE" - | wc -l | tr -d ' ')"
 RC=0
 if [ -s "$MIS" ]; then
-	echo "FAIL arch_lint: 'arch-lint: guest' on a line that is not a guest build (-arch arm64 / -target arm64*), so the guest marker cannot hide it:"
+	echo "FAIL arch_lint: a marker where it does not belong ('arch-lint: guest' only on -arch arm64 / -target arm64* guest build lines; 'arch-lint: not-page' never in a size or page context):"
 	sed 's/\t/: /' "$MIS"
 	RC=1
 fi
