@@ -1,0 +1,218 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* See hl_flat.h. No allocation anywhere: the call path uses the stack only. */
+#include "hl_flat.h"
+#include <stdio.h>
+#include <string.h>
+
+static const struct emu_hl_type *ty(const struct emu_hl_library *l, unsigned i) { return &l->types[i]; }
+
+static int refuse(char *err, size_t n, const struct emu_hl_library *l, size_t fi, const char *why)
+{
+	snprintf(err, n, "%s: %s", emu_hl_name(l, l->funcs[fi].name), why);
+	return -1;
+}
+
+/* A 32-bit integer in the guest column and in the host's, so that widening it to uintptr_t is the whole conversion. */
+static int int4(const struct emu_hl_type *t, int abi)
+{
+	return (t->kind == EMU_HL_SINT || t->kind == EMU_HL_UINT) && t->size[abi] == 4 && t->size[EMU_HL_ABI_X86_64] == 4;
+}
+
+static int is_char(const struct emu_hl_type *t)
+{
+	return (t->flags & EMU_HL_F_CHAR) && t->size[EMU_HL_ABI_I386] == 1;
+}
+
+/* What a byte buffer points to: char-sized data, or void (the length argument says how many bytes). */
+static int is_bytes(const struct emu_hl_type *t) { return is_char(t) || t->kind == EMU_HL_VOID; }
+
+static unsigned ann_count(const struct emu_hl_library *l, const struct emu_hl_func *f, unsigned arg, unsigned kind)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < f->ann_count; i++)
+		n += l->anns[f->ann_first + i].arg == arg && l->anns[f->ann_first + i].kind == kind;
+	return n;
+}
+
+static const struct emu_hl_ann *ann_of(const struct emu_hl_library *l, const struct emu_hl_func *f, unsigned arg,
+	unsigned kind)
+{
+	for (unsigned i = 0; i < f->ann_count; i++)
+		if (l->anns[f->ann_first + i].arg == arg && l->anns[f->ann_first + i].kind == kind) return &l->anns[f->ann_first + i];
+	return NULL;
+}
+
+/* Why a struct is not flat, or NULL: only 1-, 2- and 4-byte integers (and byte arrays), the same size and the same
+ * offsets for the guest and for the host, so the host can use the guest's bytes in place. */
+static const char *rec_why(const struct emu_hl_library *l, const struct emu_hl_type *t, int abi)
+{
+	if (t->size[abi] != t->size[EMU_HL_ABI_X86_64]) return "struct size differs between guest and host";
+	if (t->size[abi] > 0xffff) return "struct too large";
+	for (uint32_t i = 0; i < t->count; i++) {
+		const struct emu_hl_field *f = &l->fields[t->first + i];
+		const struct emu_hl_type *ft = ty(l, f->type);
+		if (f->bits || f->ann) return "bitfield or annotated field";
+		if (f->offset_bits[abi] != f->offset_bits[EMU_HL_ABI_X86_64]) return "field offset differs between guest and host";
+		if (ft->kind == EMU_HL_ARRAY && is_char(ty(l, ft->ref))) continue;
+		if (ft->kind != EMU_HL_SINT && ft->kind != EMU_HL_UINT) return "field is not an integer";
+		if (ft->size[abi] == 8 || ft->size[EMU_HL_ABI_X86_64] == 8) return "8-byte field";
+		if (ft->size[abi] != ft->size[EMU_HL_ABI_X86_64] || (ft->size[abi] != 1 && ft->size[abi] != 2 && ft->size[abi] != 4))
+			return "field size is not 1, 2 or 4";
+	}
+	return NULL;
+}
+
+int hl_find(const struct emu_hl_library *lib, const char *name)
+{
+	size_t lo = 0, hi = lib->nfuncs;
+	while (lo < hi) {
+		size_t m = (lo + hi) / 2;
+		int c = strcmp(name, emu_hl_name(lib, lib->funcs[m].name));
+		if (c == 0) return (int)m;
+		if (c < 0) hi = m; else lo = m + 1;
+	}
+	return -1;
+}
+
+int hl_bind(const struct emu_hl_library *l, size_t fi, int abi, struct hl_bound *out, char *err, size_t en)
+{
+	const struct emu_hl_func *f = &l->funcs[fi];
+	const struct emu_hl_type *ft = ty(l, f->type);
+	memset(out, 0, sizeof *out);
+	if (abi != EMU_HL_ABI_I386 && abi != EMU_HL_ABI_X86_64) return refuse(err, en, l, fi, "guest ABI not supported yet");
+	unsigned nstr = 0;
+	if (ft->kind != EMU_HL_FUNCTION) return refuse(err, en, l, fi, "not a function");
+	if (ft->flags & EMU_HL_F_VARIADIC) return refuse(err, en, l, fi, "variadic");
+	if (!int4(ty(l, ft->ref), abi)) return refuse(err, en, l, fi, "result is not a 32-bit integer");
+	if (ft->count > HL_MAX_ARGS) return refuse(err, en, l, fi, "more than 8 arguments");
+	for (unsigned i = 0; i < f->ann_count; i++) {
+		unsigned k = l->anns[f->ann_first + i].kind;
+		if (k != EMU_HL_A_IN && k != EMU_HL_A_OUT && k != EMU_HL_A_INOUT && k != EMU_HL_A_STRING && k != EMU_HL_A_COUNT_ARG)
+			return refuse(err, en, l, fi, "annotation the bridge cannot carry");
+	}
+	out->nargs = ft->count;
+	for (unsigned i = 0; i < ft->count; i++) {
+		const struct emu_hl_type *t = ty(l, l->params[ft->first + i]);
+		struct hl_param *p = &out->p[i];
+		if (t->kind != EMU_HL_POINTER) {
+			if (!int4(t, abi))
+				return refuse(err, en, l, fi, t->kind == EMU_HL_FLOAT ? "float argument" : "argument is not a 32-bit integer");
+			p->kind = t->kind == EMU_HL_SINT ? HL_P_INT_S : HL_P_INT_U;
+			continue;
+		}
+		const struct emu_hl_type *pt = ty(l, t->ref);
+		if (pt->kind == EMU_HL_FUNCTION) return refuse(err, en, l, fi, "function pointer argument");
+		if (ann_of(l, f, i + 1, EMU_HL_A_IN)) p->acc = HL_ACC_R;
+		else if (ann_of(l, f, i + 1, EMU_HL_A_OUT)) p->acc = HL_ACC_W;
+		else p->acc = (t->flags & EMU_HL_F_CONST) ? HL_ACC_R : HL_ACC_R | HL_ACC_W;
+		const struct emu_hl_ann *cnt = ann_of(l, f, i + 1, EMU_HL_A_COUNT_ARG);
+		if (ann_count(l, f, i + 1, EMU_HL_A_COUNT_ARG) > 1) return refuse(err, en, l, fi, "product of counts");
+		if (ann_of(l, f, i + 1, EMU_HL_A_STRING)) {
+			if (!is_char(pt) || !(t->flags & EMU_HL_F_CONST) || p->acc != HL_ACC_R)
+				return refuse(err, en, l, fi, "string must be a const char pointer that is only read");
+			if (++nstr > 1) return refuse(err, en, l, fi, "more than one string argument");
+			p->kind = HL_P_STR;
+		} else if (is_bytes(pt)) {
+			if (!cnt || cnt->value < 1 || cnt->value > ft->count
+				|| ty(l, l->params[ft->first + cnt->value - 1])->kind != EMU_HL_UINT
+				|| !int4(ty(l, l->params[ft->first + cnt->value - 1]), abi))
+				return refuse(err, en, l, fi, "byte buffer without a uint32 length argument");
+			p->kind = HL_P_BUF;
+			p->len_arg = (uint8_t)(cnt->value - 1);
+		} else if (int4(pt, abi)) {
+			if (cnt) return refuse(err, en, l, fi, "pointer to an integer array");
+			p->kind = HL_P_ONE;
+			p->size = 4;
+		} else if (pt->kind == EMU_HL_STRUCT) {
+			const char *why = cnt ? "array of structs" : rec_why(l, pt, abi);
+			if (why) return refuse(err, en, l, fi, why);
+			p->kind = HL_P_REC;
+			p->size = (uint16_t)pt->size[abi];
+		} else
+			return refuse(err, en, l, fi, "pointer to something that is not flat");
+	}
+	return 0;
+}
+
+void *hl_g2h(const struct hl_win *w, uint64_t g, uint64_t len, int acc)
+{
+	uint64_t end = g + len;
+	if (end < g) return NULL;
+	if (end > w->size) return NULL;
+	void *h = w->base + g;
+	if (w->check && !w->check(h, len, acc)) return NULL;
+	return h;
+}
+
+int hl_read_i386(const struct hl_win *w, uint32_t esp, unsigned n, uint64_t *args)
+{
+	const uint8_t *s = hl_g2h(w, (uint64_t)esp + 4, 4u * n, HL_ACC_R);
+	if (!s) return -1;
+	for (unsigned i = 0; i < n; i++)
+		args[i] = (uint32_t)s[4 * i] | (uint32_t)s[4 * i + 1] << 8 | (uint32_t)s[4 * i + 2] << 16
+			| (uint32_t)s[4 * i + 3] << 24;
+	return 0;
+}
+
+/* Copies a NUL-terminated string into buf (cap bytes with the NUL) a 4 KiB chunk at a time, so the provider cannot
+ * see it change after the check and no page is read that the check has not passed. */
+static int g2h_str(const struct hl_win *w, uint64_t g, char *buf, size_t cap)
+{
+	for (size_t got = 0; got < cap;) {
+		uint64_t p = g + got;
+		if (p < g || p >= w->size) return HL_E_FAULT;
+		uint64_t n = 4096 - (p & 4095);
+		/* Windows are page-aligned today, but hl_win does not promise it. */
+		if (n > w->size - p) n = w->size - p;
+		const char *h = hl_g2h(w, p, n, HL_ACC_R);
+		if (!h) return HL_E_FAULT;
+		if (n > cap - got) n = cap - got;
+		const char *z = memchr(h, 0, n);
+		if (z) n = (size_t)(z - h) + 1;
+		memcpy(buf + got, h, n);
+		got += n;
+		if (z) return 0;
+	}
+	return HL_E_TOO_BIG;
+}
+
+typedef int32_t (*hl_fn8)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+
+/* The one call through a cast prototype (ISO C leaves it undefined; both host ABIs ignore the extra registers and
+ * the caller pops stack slots), kept out of line so the compiler cannot reason about it. */
+__attribute__((noinline)) static int32_t call8(void *fn, const uintptr_t *v)
+{
+	return ((hl_fn8)fn)(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+}
+
+int32_t hl_call(const struct hl_bound *b, void *fn, const struct hl_win *w, const uint64_t *a)
+{
+	uintptr_t v[HL_MAX_ARGS] = { 0 };
+	char str[HL_STR_MAX]; /* the one string argument, copied */
+	for (unsigned i = 0; i < b->nargs; i++) {
+		const struct hl_param *p = &b->p[i];
+		const void *h;
+		switch (p->kind) {
+		case HL_P_INT_S: v[i] = (uintptr_t)(intptr_t)(int32_t)(uint32_t)a[i]; continue;
+		case HL_P_INT_U: v[i] = (uint32_t)a[i]; continue;
+		case HL_P_BUF: h = a[i] ? hl_g2h(w, a[i], (uint32_t)a[p->len_arg], p->acc) : NULL; break;
+		case HL_P_STR: {
+			int rc = a[i] ? g2h_str(w, a[i], str, sizeof str) : 0;
+			if (rc) return rc;
+			h = a[i] ? str : NULL;
+			break;
+		}
+		default: h = a[i] ? hl_g2h(w, a[i], p->size, p->acc) : NULL; break;
+		}
+		if (!h && a[i]) return HL_E_FAULT;
+		v[i] = (uintptr_t)h;
+	}
+	return call8(fn, v);
+}
+
+int32_t hl_i386_call(const struct hl_bound *b, void *fn, const struct hl_win *w, uint32_t esp)
+{
+	uint64_t a[HL_MAX_ARGS];
+	if (hl_read_i386(w, esp, b->nargs, a)) return HL_E_FAULT;
+	return hl_call(b, fn, w, a);
+}
