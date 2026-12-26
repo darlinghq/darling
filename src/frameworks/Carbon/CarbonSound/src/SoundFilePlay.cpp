@@ -88,9 +88,11 @@ struct Play
 	uint8_t maceState[2][128] = {};
 };
 
-std::mutex g_lock;
-std::condition_variable g_finished;
-std::map<SndChannelPtr, std::shared_ptr<Play>> g_plays;
+// Never destroyed: sound channels are still disposed of by atexit() handlers and termination routines, which may run after
+// the destructors of this library's statics.
+std::mutex& g_lock = *new std::mutex;
+std::condition_variable& g_finished = *new std::condition_variable;
+std::map<SndChannelPtr, std::shared_ptr<Play>>& g_plays = *new std::map<SndChannelPtr, std::shared_ptr<Play>>;
 
 std::shared_ptr<Play> findPlay(SndChannelPtr chan)
 {

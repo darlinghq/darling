@@ -28,6 +28,17 @@ NS_ASSUME_NONNULL_BEGIN
 AX_EXTERN BOOL AXAnimatedImagesEnabled(void) NS_REFINED_FOR_SWIFT;
 AX_EXTERN NSNotificationName const AXAnimatedImagesEnabledDidChangeNotification NS_REFINED_FOR_SWIFT;
 
+// Remaining accessibility preference getters and their change notifications.
+AX_EXTERN BOOL AXPrefersHorizontalTextLayout(void);
+AX_EXTERN BOOL AXPrefersNonBlinkingTextInsertionIndicator(void);
+AX_EXTERN BOOL AXPrefersActionSliderAlternative(void);
+AX_EXTERN BOOL AXShowBordersEnabled(void);
+
+AX_EXTERN NSNotificationName const AXPrefersHorizontalTextLayoutDidChangeNotification;
+AX_EXTERN NSNotificationName const AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification;
+AX_EXTERN NSNotificationName const AXPrefersActionSliderAlternativeDidChangeNotification;
+AX_EXTERN NSNotificationName const AXShowBordersEnabledStatusDidChangeNotification;
+
 NS_ASSUME_NONNULL_END
 
 #endif /* _ACCESSIBILITY_AXSETTINGS_H_ */

@@ -43,6 +43,7 @@ set(audiotoolbox_sources
 	AUParameters.m
 	ATAudioTap.m
 	AUAudioUnit.m
+	AUAudioUnitV2.m
 	AudioUnitUtilities.cpp
 )
 
@@ -122,4 +123,15 @@ if (DARLING_PPC)
 		LIBRARIES system
 		STATIC_LIBGCC)
 	darling_ppc_merge(AudioUnit AudioUnit)
+endif ()
+
+if (ENABLE_TESTS)
+	foreach (arch IN ITEMS x86_64 i386)
+		set(exit_test audiotoolbox_component_exit_${arch})
+		add_darling_executable(${exit_test} ARCHS ${arch} SOURCES
+			${CMAKE_SOURCE_DIR}/tests/src/audiotoolbox_component_exit.c)
+		target_link_libraries(${exit_test} AudioToolbox system)
+		add_test(NAME ${exit_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${exit_test}>)
+		set_tests_properties(${exit_test} PROPERTIES TIMEOUT 90)
+	endforeach ()
 endif ()

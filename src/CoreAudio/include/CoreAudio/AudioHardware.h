@@ -255,6 +255,10 @@ OSStatus AudioDeviceTranslateTime(AudioObjectID inDevice, const AudioTimeStamp* 
 OSStatus AudioDeviceGetNearestStartTime(AudioObjectID inDevice,
 		AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags);
 
+// Cross-process output ducking is not supported; invalid device IDs fail with kAudioHardwareBadDeviceError.
+OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
+		const AudioTimeStamp* inStartTime, Float32 inRampDuration);
+
 OSStatus AudioHardwareGetProperty(AudioHardwarePropertyID inPropId, UInt32* ioPropertyDataSize, void* outPropertyData);
 OSStatus AudioHardwareGetPropertyInfo(AudioHardwarePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
 
