@@ -45,4 +45,43 @@
 /* Shows a menu below a view. */
 FOUNDATION_EXPORT void _UIKitShowBarMenu(UIMenu * _Nonnull menu, UIView * _Nullable view) __attribute__((visibility("hidden")));
 
+@interface UIViewController (UIKitCoreBarContainers)
+- (void)_setContainerSafeAreaInsets:(UIEdgeInsets)insets;
+/* The scroll view that lies under the bar at an edge: the one set for the
+ * edge, else the first subview chain of the controller's view. */
+- (nullable UIScrollView *)_barScrollViewForEdge:(NSDirectionalRectEdge)edge;
+@end
+
+/* Containers whose bars change with the position of the content. */
+@protocol _UIBarContainer
+- (void)_updateScrollEdges;
+@end
+
+@interface UINavigationBar (UIKitCoreScrollEdge)
+- (void)_setAtScrollEdge:(BOOL)atEdge;
+@end
+@interface UIToolbar (UIKitCoreScrollEdge)
+- (void)_setAtScrollEdge:(BOOL)atEdge;
+@end
+@interface UITabBar (UIKitCoreScrollEdge)
+- (void)_setAtScrollEdge:(BOOL)atEdge;
+@end
+
+/* Whether content reaches under a bar at an edge: the controller asks for the
+ * edge and the bar lets it show through, or the controller includes opaque bars. */
+static inline BOOL _UIKitExtendsUnderBar(UIViewController * _Nonnull controller, UIRectEdge edge, BOOL translucent)
+{
+	return ([controller edgesForExtendedLayout] & edge) != 0
+	    && (translucent || [controller extendedLayoutIncludesOpaqueBars]);
+}
+
+/* Whether a scroll view's content is at, or does not reach, an edge. */
+static inline BOOL _UIKitScrolledToEdge(UIScrollView * _Nonnull view, BOOL bottom)
+{
+	UIEdgeInsets inset = [view adjustedContentInset];
+	if (!bottom)
+		return [view contentOffset].y <= -inset.top + 0.5;
+	return [view contentOffset].y + [view bounds].size.height - inset.bottom >= [view contentSize].height - 0.5;
+}
+
 #endif

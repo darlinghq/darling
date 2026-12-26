@@ -1,6 +1,7 @@
 /* A freestanding static x86_64 Linux program (no libc, raw `syscall`): the 64-bit counterpart of emu_i386_guest.c,
  * for tests/mldr/emu_x86_64_run. It checks that the shim still runs 64-bit guests: output, anonymous memory,
- * arch_prctl(ARCH_SET_FS) with a %fs segment, and the exit status. */
+ * arch_prctl(ARCH_SET_FS) with a %fs segment,
+ * getpgrp, and the exit status. */
 typedef unsigned long u64;
 
 static long sys3(long n, long a, long b, long c)
@@ -58,6 +59,9 @@ void _start_c(u64* sp)
 	hex(v0);
 	out("\n");
 	failed |= v0 != g_tls[0] || v1 != g_tls[1];
+	// getpgrp (111) has no arm64 number: it must answer as getpgid(0) (121) does
+	long pgrp = sys3(111, 0, 0, 0);
+	failed |= pgrp < 0 || pgrp != sys3(121, 0, 0, 0);
 	out(failed ? "FAILED\n" : "all steps ok\n");
 	sys3(231, failed ? 1 : 5, 0, 0);
 }

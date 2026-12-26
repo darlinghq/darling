@@ -3,489 +3,1190 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"struct _FcAtomic *(const unsigned char *)\0"
+	"struct _FcAtomic *\0"
+	"struct _FcAtomic\0"
+	"const unsigned char *\0"
+	"const unsigned char\0"
+	"void (struct _FcAtomic *)\0"
+	"void\0"
+	"int (struct _FcAtomic *)\0"
+	"int\0"
+	"unsigned char *(struct _FcAtomic *)\0"
+	"unsigned char *\0"
+	"unsigned char\0"
+	"int (struct _FcBlanks *, unsigned int)\0"
+	"struct _FcBlanks *\0"
+	"struct _FcBlanks\0"
+	"unsigned int\0"
+	"struct _FcBlanks *(void)\0"
+	"void (struct _FcBlanks *)\0"
+	"struct _FcFontSet *(const struct _FcCache *)\0"
+	"struct _FcFontSet *\0"
+	"struct _FcFontSet\0"
+	"struct _FcPattern **\0"
+	"struct _FcPattern *\0"
+	"struct _FcPattern\0"
+	"const struct _FcCache *\0"
+	"const struct _FcCache\0"
+	"void (struct _FcConfig *)\0"
+	"struct _FcConfig *\0"
+	"struct _FcConfig\0"
+	"const unsigned char *(const struct _FcCache *)\0"
+	"int (const struct _FcCache *)\0"
+	"const unsigned char *(const struct _FcCache *, int)\0"
+	"int (struct _FcCharSet *, unsigned int)\0"
+	"struct _FcCharSet *\0"
+	"struct _FcCharSet\0"
+	"struct _FcCharSet *(struct _FcCharSet *)\0"
+	"unsigned int (const struct _FcCharSet *)\0"
+	"const struct _FcCharSet *\0"
+	"unsigned int (const struct _FcCharSet *, unsigned int, unsigned int *)\0"
+	"unsigned int *\0"
+	"struct _FcCharSet *(void)\0"
+	"void (struct _FcCharSet *)\0"
+	"int (const struct _FcCharSet *, const struct _FcCharSet *)\0"
+	"unsigned int (const struct _FcCharSet *, unsigned int *, unsigned int *)\0"
+	"int (const struct _FcCharSet *, unsigned int)\0"
+	"struct _FcCharSet *(const struct _FcCharSet *, const struct _FcCharSet *)\0"
+	"unsigned int (const struct _FcCharSet *, const struct _FcCharSet *)\0"
+	"int (struct _FcCharSet *, const struct _FcCharSet *, int *)\0"
+	"int *\0"
+	"int (struct _FcConfig *, const unsigned char *)\0"
+	"int (struct _FcConfig *, const struct _FcPattern *)\0"
+	"const struct _FcPattern *\0"
+	"int (struct _FcConfig *)\0"
+	"struct _FcConfig *(void)\0"
+	"int (int)\0"
+	"unsigned char *(struct _FcConfig *, struct _FcPattern *, const unsigned char *)\0"
+	"int (struct _FcConfig *, struct _FcConfigFileInfoIter *, unsigned char **, unsigned char **, int *)\0"
+	"struct _FcConfigFileInfoIter *\0"
+	"struct _FcConfigFileInfoIter\0"
+	"void *\0"
+	"unsigned char **\0"
+	"void (struct _FcConfig *, struct _FcConfigFileInfoIter *)\0"
+	"int (struct _FcConfig *, struct _FcConfigFileInfoIter *)\0"
+	"unsigned char *(const unsigned char *)\0"
+	"struct _FcBlanks *(struct _FcConfig *)\0"
+	"unsigned char *(struct _FcConfig *)\0"
+	"struct _FcStrList *(struct _FcConfig *)\0"
+	"struct _FcStrList *\0"
+	"struct _FcStrList\0"
+	"struct _FcStrSet *(struct _FcConfig *)\0"
+	"struct _FcStrSet *\0"
+	"struct _FcStrSet\0"
+	"unsigned char *(struct _FcConfig *, const unsigned char *)\0"
+	"struct _FcFontSet *(struct _FcConfig *, enum _FcSetName)\0"
+	"enum _FcSetName\0"
+	"const unsigned char *(const struct _FcConfig *)\0"
+	"const struct _FcConfig *\0"
+	"unsigned char *(void)\0"
+	"int (struct _FcConfig *, const unsigned char *, int)\0"
+	"void (struct _FcConfig *, int)\0"
+	"struct _FcConfig *(struct _FcConfig *)\0"
+	"void (struct _FcConfig *, struct _FcPattern *)\0"
+	"struct _FcConfig *(struct _FcConfig *, int (*)(const struct _FcPattern *, void *), void (*)(void *), void *)\0"
+	"int (*)(const struct _FcPattern *, void *)\0"
+	"int (const struct _FcPattern *, void *)\0"
+	"void (*)(void *)\0"
+	"void (void *)\0"
+	"int (struct _FcConfig *, int)\0"
+	"void (struct _FcConfig *, const unsigned char *)\0"
+	"void (struct _FcConfig *, int, int)\0"
+	"int (struct _FcConfig *, struct _FcPattern *, enum _FcMatchKind)\0"
+	"enum _FcMatchKind\0"
+	"int (struct _FcConfig *, struct _FcPattern *, struct _FcPattern *, enum _FcMatchKind)\0"
+	"void (struct _FcPattern *)\0"
+	"int (const unsigned char *, int)\0"
+	"int (unsigned char *, int, struct _FcConfig *)\0"
+	"int (const unsigned char *, struct _FcConfig *)\0"
+	"struct _FcCache *(const unsigned char *, struct _FcConfig *, unsigned char **)\0"
+	"struct _FcCache *\0"
+	"struct _FcCache *(const unsigned char *, struct stat *)\0"
+	"struct stat *\0"
+	"struct stat\0"
+	"struct _FcCache *(const unsigned char *, int, struct _FcConfig *)\0"
+	"struct _FcCache *(const unsigned char *, struct _FcConfig *)\0"
+	"void (struct _FcCache *)\0"
+	"int (const unsigned char *)\0"
+	"int (struct _FcFontSet *, struct _FcStrSet *, const unsigned char *)\0"
+	"int (struct _FcFontSet *, struct _FcStrSet *, struct _FcGlobalCache *, struct _FcBlanks *, const unsigned char *, int)\0"
+	"struct _FcGlobalCache *\0"
+	"struct _FcGlobalCache\0"
+	"void (void)\0"
+	"struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, struct _FcObjectSet *)\0"
+	"struct _FcObjectSet *\0"
+	"struct _FcObjectSet\0"
+	"const char **\0"
+	"const char *\0"
+	"const char\0"
+	"struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, enum _FcResult *)\0"
+	"enum _FcResult *\0"
+	"enum _FcResult\0"
+	"struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, struct _FcPattern *)\0"
+	"int (struct _FcFontSet *, struct _FcPattern *)\0"
+	"struct _FcFontSet *(void)\0"
+	"void (struct _FcFontSet *)\0"
+	"struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, struct _FcObjectSet *)\0"
+	"struct _FcFontSet **\0"
+	"struct _FcPattern *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, enum _FcResult *)\0"
+	"void (const struct _FcFontSet *)\0"
+	"const struct _FcFontSet *\0"
+	"struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *)\0"
+	"struct _FcCharSet **\0"
+	"struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *)\0"
+	"unsigned int (struct FT_FaceRec_ *, unsigned int)\0"
+	"struct FT_FaceRec_ *\0"
+	"struct FT_FaceRec_\0"
+	"long\0"
+	"char *\0"
+	"char\0"
+	"struct FT_Bitmap_Size_ *\0"
+	"struct FT_Bitmap_Size_\0"
+	"short\0"
+	"struct FT_CharMapRec_ **\0"
+	"struct FT_CharMapRec_ *\0"
+	"struct FT_CharMapRec_\0"
+	"enum FT_Encoding_\0"
+	"unsigned short\0"
+	"struct FT_Generic_\0"
+	"struct FT_BBox_\0"
+	"struct FT_GlyphSlotRec_ *\0"
+	"struct FT_GlyphSlotRec_\0"
+	"struct FT_LibraryRec_ *\0"
+	"struct FT_LibraryRec_\0"
+	"struct FT_Glyph_Metrics_\0"
+	"struct FT_Vector_\0"
+	"enum FT_Glyph_Format_\0"
+	"struct FT_Bitmap_\0"
+	"struct FT_Outline_\0"
+	"struct FT_Vector_ *\0"
+	"unsigned short *\0"
+	"struct FT_SubGlyphRec_ *\0"
+	"struct FT_SubGlyphRec_\0"
+	"struct FT_Slot_InternalRec_ *\0"
+	"struct FT_Slot_InternalRec_\0"
+	"struct FT_SizeRec_ *\0"
+	"struct FT_SizeRec_\0"
+	"struct FT_Size_Metrics_\0"
+	"struct FT_Size_InternalRec_ *\0"
+	"struct FT_Size_InternalRec_\0"
+	"struct FT_DriverRec_ *\0"
+	"struct FT_DriverRec_\0"
+	"struct FT_MemoryRec_ *\0"
+	"struct FT_MemoryRec_\0"
+	"void *(*)(struct FT_MemoryRec_ *, long)\0"
+	"void *(struct FT_MemoryRec_ *, long)\0"
+	"void (*)(struct FT_MemoryRec_ *, void *)\0"
+	"void (struct FT_MemoryRec_ *, void *)\0"
+	"void *(*)(struct FT_MemoryRec_ *, long, long, void *)\0"
+	"void *(struct FT_MemoryRec_ *, long, long, void *)\0"
+	"struct FT_StreamRec_ *\0"
+	"struct FT_StreamRec_\0"
+	"unsigned long\0"
+	"union FT_StreamDesc_\0"
+	"unsigned long (*)(struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long)\0"
+	"unsigned long (struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long)\0"
+	"void (*)(struct FT_StreamRec_ *)\0"
+	"void (struct FT_StreamRec_ *)\0"
+	"struct FT_ListRec_\0"
+	"struct FT_ListNodeRec_ *\0"
+	"struct FT_ListNodeRec_\0"
+	"struct FT_Face_InternalRec_ *\0"
+	"struct FT_Face_InternalRec_\0"
+	"struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *)\0"
+	"struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *, int *)\0"
+	"struct _FcPattern *(const unsigned char *, unsigned int, struct _FcBlanks *, int *)\0"
+	"unsigned int (const unsigned char *, unsigned int, struct _FcBlanks *, int *, struct _FcFontSet *)\0"
+	"struct _FcPattern *(struct FT_FaceRec_ *, const unsigned char *, unsigned int, struct _FcBlanks *)\0"
+	"struct _FcStrSet *(void)\0"
+	"int (void)\0"
+	"const struct _FcCharSet *(const unsigned char *)\0"
+	"int (struct _FcLangSet *, const unsigned char *)\0"
+	"struct _FcLangSet *\0"
+	"struct _FcLangSet\0"
+	"enum _FcLangResult (const struct _FcLangSet *, const struct _FcLangSet *)\0"
+	"enum _FcLangResult\0"
+	"const struct _FcLangSet *\0"
+	"int (const struct _FcLangSet *, const struct _FcLangSet *)\0"
+	"struct _FcLangSet *(const struct _FcLangSet *)\0"
+	"struct _FcLangSet *(void)\0"
+	"void (struct _FcLangSet *)\0"
+	"struct _FcStrSet *(const struct _FcLangSet *)\0"
+	"enum _FcLangResult (const struct _FcLangSet *, const unsigned char *)\0"
+	"unsigned int (const struct _FcLangSet *)\0"
+	"struct _FcLangSet *(const struct _FcLangSet *, const struct _FcLangSet *)\0"
+	"struct _FcMatrix *(const struct _FcMatrix *)\0"
+	"struct _FcMatrix *\0"
+	"struct _FcMatrix\0"
+	"double\0"
+	"const struct _FcMatrix *\0"
+	"int (const struct _FcMatrix *, const struct _FcMatrix *)\0"
+	"void (struct _FcMatrix *, const struct _FcMatrix *, const struct _FcMatrix *)\0"
+	"void (struct _FcMatrix *, double, double)\0"
+	"int (const unsigned char *, int *)\0"
+	"const struct _FcConstant *(const unsigned char *)\0"
+	"const struct _FcConstant *\0"
+	"const struct _FcConstant\0"
+	"const struct _FcConstant *(const unsigned char *, const char *)\0"
+	"const unsigned char *(const char *, int)\0"
+	"const struct _FcObjectType *(const char *)\0"
+	"const struct _FcObjectType *\0"
+	"const struct _FcObjectType\0"
+	"enum _FcType\0"
+	"struct _FcPattern *(const unsigned char *)\0"
+	"int (const struct _FcConstant *, int)\0"
+	"int (const struct _FcObjectType *, int)\0"
+	"unsigned char *(struct _FcPattern *)\0"
+	"int (struct _FcObjectSet *, const char *)\0"
+	"struct _FcObjectSet *(const char *, ...)\0"
+	"struct _FcObjectSet *(void)\0"
+	"void (struct _FcObjectSet *)\0"
+	"struct _FcObjectSet *(const char *, struct __va_list_tag *)\0"
+	"struct __va_list_tag *\0"
+	"struct __va_list_tag\0"
+	"int (struct _FcPattern *, const char *, struct _FcValue, int)\0"
+	"struct _FcValue\0"
+	"union _FcValue::(unnamed at /usr/include/fontconfig/fontconfig.h:308:5)\0"
+	"const struct _FcRange *\0"
+	"const struct _FcRange\0"
+	"int (struct _FcPattern *, const char *, int)\0"
+	"int (struct _FcPattern *, const char *, const struct _FcCharSet *)\0"
+	"int (struct _FcPattern *, const char *, double)\0"
+	"int (struct _FcPattern *, const char *, struct FT_FaceRec_ *)\0"
+	"int (struct _FcPattern *, const char *, const struct _FcLangSet *)\0"
+	"int (struct _FcPattern *, const char *, const struct _FcMatrix *)\0"
+	"int (struct _FcPattern *, const char *, const struct _FcRange *)\0"
+	"int (struct _FcPattern *, const char *, const unsigned char *)\0"
+	"struct _FcPattern *(struct _FcPattern *, ...)\0"
+	"struct _FcPattern *(void)\0"
+	"int (struct _FcPattern *, const char *)\0"
+	"struct _FcPattern *(const struct _FcPattern *)\0"
+	"int (const struct _FcPattern *, const struct _FcPattern *)\0"
+	"int (const struct _FcPattern *, const struct _FcPattern *, const struct _FcObjectSet *)\0"
+	"const struct _FcObjectSet *\0"
+	"struct _FcPattern *(struct _FcPattern *, const struct _FcObjectSet *)\0"
+	"int (const struct _FcPattern *, struct _FcPatternIter *, const char *)\0"
+	"struct _FcPatternIter *\0"
+	"struct _FcPatternIter\0"
+	"unsigned char *(struct _FcPattern *, const unsigned char *)\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *)\0"
+	"struct _FcValue *\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, int *)\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcCharSet **)\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, double *)\0"
+	"double *\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct FT_FaceRec_ **)\0"
+	"struct FT_FaceRec_ **\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcLangSet **)\0"
+	"struct _FcLangSet **\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcMatrix **)\0"
+	"struct _FcMatrix **\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcRange **)\0"
+	"struct _FcRange **\0"
+	"struct _FcRange *\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, unsigned char **)\0"
+	"enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *, enum _FcValueBinding *)\0"
+	"enum _FcValueBinding *\0"
+	"enum _FcValueBinding\0"
+	"unsigned int (const struct _FcPattern *)\0"
+	"int (const struct _FcPattern *, struct _FcPatternIter *, const struct _FcPattern *, struct _FcPatternIter *)\0"
+	"const char *(const struct _FcPattern *, struct _FcPatternIter *)\0"
+	"enum _FcResult (const struct _FcPattern *, struct _FcPatternIter *, int, struct _FcValue *, enum _FcValueBinding *)\0"
+	"int (const struct _FcPattern *, struct _FcPatternIter *)\0"
+	"void (const struct _FcPattern *, struct _FcPatternIter *)\0"
+	"int (const struct _FcPattern *)\0"
+	"void (const struct _FcPattern *)\0"
+	"struct _FcPattern *(struct _FcPattern *, struct __va_list_tag *)\0"
+	"struct _FcRange *(const struct _FcRange *)\0"
+	"struct _FcRange *(double, double)\0"
+	"struct _FcRange *(unsigned int, unsigned int)\0"
+	"void (struct _FcRange *)\0"
+	"int (const struct _FcRange *, double *, double *)\0"
+	"unsigned char *(const unsigned char *, ...)\0"
+	"int (const unsigned char *, const unsigned char *)\0"
+	"void (unsigned char *)\0"
+	"struct _FcStrList *(struct _FcStrSet *)\0"
+	"void (struct _FcStrList *)\0"
+	"unsigned char *(struct _FcStrList *)\0"
+	"unsigned char *(const unsigned char *, const unsigned char *)\0"
+	"int (struct _FcStrSet *, const unsigned char *)\0"
+	"void (struct _FcStrSet *)\0"
+	"int (struct _FcStrSet *, struct _FcStrSet *)\0"
+	"const unsigned char *(const unsigned char *, const unsigned char *)\0"
+	"int (unsigned int, unsigned char *)\0"
+	"int (const unsigned char *, FcEndian, int, int *, int *)\0"
+	"FcEndian\0"
+	"int (const unsigned char *, FcEndian, unsigned int *, int)\0"
+	"int (const unsigned char *, int, int *, int *)\0"
+	"int (const unsigned char *, unsigned int *, int)\0"
+	"void (struct _FcValue)\0"
+	"int (struct _FcValue, struct _FcValue)\0"
+	"struct _FcValue (struct _FcValue)\0"
+	"double (double)\0"
+	"nfont\0"
+	"sfont\0"
+	"fonts\0"
+	"dummy1\0"
+	"dummy2\0"
+	"dummy3\0"
+	"nobject\0"
+	"sobject\0"
+	"objects\0"
+	"nobjIds\0"
+	"objIds\0"
+	"height\0"
+	"width\0"
+	"size\0"
+	"x_ppem\0"
+	"y_ppem\0"
+	"face\0"
+	"encoding\0"
+	"platform_id\0"
+	"encoding_id\0"
+	"data\0"
+	"finalizer\0"
+	"xMin\0"
+	"yMin\0"
+	"xMax\0"
+	"yMax\0"
+	"horiBearingX\0"
+	"horiBearingY\0"
+	"horiAdvance\0"
+	"vertBearingX\0"
+	"vertBearingY\0"
+	"vertAdvance\0"
+	"x\0"
+	"y\0"
+	"rows\0"
+	"pitch\0"
+	"buffer\0"
+	"num_grays\0"
+	"pixel_mode\0"
+	"palette_mode\0"
+	"palette\0"
+	"n_contours\0"
+	"n_points\0"
+	"points\0"
+	"tags\0"
+	"contours\0"
+	"flags\0"
+	"library\0"
+	"next\0"
+	"glyph_index\0"
+	"generic\0"
+	"metrics\0"
+	"linearHoriAdvance\0"
+	"linearVertAdvance\0"
+	"advance\0"
+	"format\0"
+	"bitmap\0"
+	"bitmap_left\0"
+	"bitmap_top\0"
+	"outline\0"
+	"num_subglyphs\0"
+	"subglyphs\0"
+	"control_data\0"
+	"control_len\0"
+	"lsb_delta\0"
+	"rsb_delta\0"
+	"other\0"
+	"internal\0"
+	"x_scale\0"
+	"y_scale\0"
+	"ascender\0"
+	"descender\0"
+	"max_advance\0"
+	"user\0"
+	"alloc\0"
+	"free\0"
+	"realloc\0"
+	"value\0"
+	"pointer\0"
+	"base\0"
+	"pos\0"
+	"descriptor\0"
+	"pathname\0"
+	"read\0"
+	"close\0"
+	"memory\0"
+	"cursor\0"
+	"limit\0"
+	"prev\0"
+	"head\0"
+	"tail\0"
+	"num_faces\0"
+	"face_index\0"
+	"face_flags\0"
+	"style_flags\0"
+	"num_glyphs\0"
+	"family_name\0"
+	"style_name\0"
+	"num_fixed_sizes\0"
+	"available_sizes\0"
+	"num_charmaps\0"
+	"charmaps\0"
+	"bbox\0"
+	"units_per_EM\0"
+	"max_advance_width\0"
+	"max_advance_height\0"
+	"underline_position\0"
+	"underline_thickness\0"
+	"glyph\0"
+	"charmap\0"
+	"driver\0"
+	"stream\0"
+	"sizes_list\0"
+	"autohint\0"
+	"extensions\0"
+	"xx\0"
+	"xy\0"
+	"yx\0"
+	"yy\0"
+	"name\0"
+	"object\0"
+	"type\0"
+	"s\0"
+	"i\0"
+	"b\0"
+	"d\0"
+	"m\0"
+	"c\0"
+	"f\0"
+	"l\0"
+	"r\0"
+	"u\0"
+	"FcAtomicCreate\0"
+	"FcAtomicDeleteNew\0"
+	"FcAtomicDestroy\0"
+	"FcAtomicLock\0"
+	"FcAtomicNewFile\0"
+	"FcAtomicOrigFile\0"
+	"FcAtomicReplaceOrig\0"
+	"FcAtomicUnlock\0"
+	"FcBlanksAdd\0"
+	"FcBlanksCreate\0"
+	"FcBlanksDestroy\0"
+	"FcBlanksIsMember\0"
+	"FcCacheCopySet\0"
+	"FcCacheCreateTagFile\0"
+	"FcCacheDir\0"
+	"FcCacheNumFont\0"
+	"FcCacheNumSubdir\0"
+	"FcCacheSubdir\0"
+	"FcCharSetAddChar\0"
+	"FcCharSetCopy\0"
+	"FcCharSetCount\0"
+	"FcCharSetCoverage\0"
+	"FcCharSetCreate\0"
+	"FcCharSetDelChar\0"
+	"FcCharSetDestroy\0"
+	"FcCharSetEqual\0"
+	"FcCharSetFirstPage\0"
+	"FcCharSetHasChar\0"
+	"FcCharSetIntersect\0"
+	"FcCharSetIntersectCount\0"
+	"FcCharSetIsSubset\0"
+	"FcCharSetMerge\0"
+	"FcCharSetNew\0"
+	"FcCharSetNextPage\0"
+	"FcCharSetSubtract\0"
+	"FcCharSetSubtractCount\0"
+	"FcCharSetUnion\0"
+	"FcConfigAcceptFilename\0"
+	"FcConfigAcceptFilter\0"
+	"FcConfigAcceptFont\0"
+	"FcConfigAppFontAddDir\0"
+	"FcConfigAppFontAddFile\0"
+	"FcConfigAppFontClear\0"
+	"FcConfigBuildFonts\0"
+	"FcConfigCreate\0"
+	"FcConfigDestroy\0"
+	"FcConfigEnableHome\0"
+	"FcConfigFileGenerate\0"
+	"FcConfigFileInfoIterGet\0"
+	"FcConfigFileInfoIterInit\0"
+	"FcConfigFileInfoIterNext\0"
+	"FcConfigFilename\0"
+	"FcConfigGetBlanks\0"
+	"FcConfigGetCache\0"
+	"FcConfigGetCacheDirs\0"
+	"FcConfigGetConfigDirs\0"
+	"FcConfigGetConfigFiles\0"
+	"FcConfigGetCurrent\0"
+	"FcConfigGetDefaultLangs\0"
+	"FcConfigGetFilename\0"
+	"FcConfigGetFontDirs\0"
+	"FcConfigGetFonts\0"
+	"FcConfigGetRescanInterval\0"
+	"FcConfigGetSysRoot\0"
+	"FcConfigGetWarningFlags\0"
+	"FcConfigHome\0"
+	"FcConfigParseAndLoad\0"
+	"FcConfigParseAndLoadFromMemory\0"
+	"FcConfigPreferAppFont\0"
+	"FcConfigReference\0"
+	"FcConfigSetCurrent\0"
+	"FcConfigSetDefaultSubstitute\0"
+	"FcConfigSetFontSetFilter\0"
+	"FcConfigSetRescanInterval\0"
+	"FcConfigSetSysRoot\0"
+	"FcConfigSetWarningFlags\0"
+	"FcConfigSubstitute\0"
+	"FcConfigSubstituteWithPat\0"
+	"FcConfigUptoDate\0"
+	"FcDefaultSubstitute\0"
+	"FcDirCacheClean\0"
+	"FcDirCacheCreateUUID\0"
+	"FcDirCacheDeleteUUID\0"
+	"FcDirCacheLoad\0"
+	"FcDirCacheLoadFile\0"
+	"FcDirCacheRead\0"
+	"FcDirCacheRescan\0"
+	"FcDirCacheUnlink\0"
+	"FcDirCacheUnload\0"
+	"FcDirCacheValid\0"
+	"FcDirSave\0"
+	"FcDirScan\0"
+	"FcFileIsDir\0"
+	"FcFileScan\0"
+	"FcFini\0"
+	"FcFontList\0"
+	"FcFontMatch\0"
+	"FcFontRenderPrepare\0"
+	"FcFontSetAdd\0"
+	"FcFontSetCreate\0"
+	"FcFontSetDestroy\0"
+	"FcFontSetList\0"
+	"FcFontSetMatch\0"
+	"FcFontSetPrint\0"
+	"FcFontSetSort\0"
+	"FcFontSetSortDestroy\0"
+	"FcFontSort\0"
+	"FcFreeTypeCharIndex\0"
+	"FcFreeTypeCharSet\0"
+	"FcFreeTypeCharSetAndSpacing\0"
+	"FcFreeTypeQuery\0"
+	"FcFreeTypeQueryAll\0"
+	"FcFreeTypeQueryFace\0"
+	"FcGetDefaultLangs\0"
+	"FcGetLangs\0"
+	"FcGetVersion\0"
+	"FcInit\0"
+	"FcInitBringUptoDate\0"
+	"FcInitLoadConfig\0"
+	"FcInitLoadConfigAndFonts\0"
+	"FcInitReinitialize\0"
+	"FcLangGetCharSet\0"
+	"FcLangNormalize\0"
+	"FcLangSetAdd\0"
+	"FcLangSetCompare\0"
+	"FcLangSetContains\0"
+	"FcLangSetCopy\0"
+	"FcLangSetCreate\0"
+	"FcLangSetDel\0"
+	"FcLangSetDestroy\0"
+	"FcLangSetEqual\0"
+	"FcLangSetGetLangs\0"
+	"FcLangSetHasLang\0"
+	"FcLangSetHash\0"
+	"FcLangSetSubtract\0"
+	"FcLangSetUnion\0"
+	"FcMatrixCopy\0"
+	"FcMatrixEqual\0"
+	"FcMatrixMultiply\0"
+	"FcMatrixRotate\0"
+	"FcMatrixScale\0"
+	"FcMatrixShear\0"
+	"FcNameConstant\0"
+	"FcNameGetConstant\0"
+	"FcNameGetConstantFor\0"
+	"FcNameGetConstantNameFrom\0"
+	"FcNameGetObjectType\0"
+	"FcNameParse\0"
+	"FcNameRegisterConstants\0"
+	"FcNameRegisterObjectTypes\0"
+	"FcNameUnparse\0"
+	"FcNameUnregisterConstants\0"
+	"FcNameUnregisterObjectTypes\0"
+	"FcObjectSetAdd\0"
+	"FcObjectSetBuild\0"
+	"FcObjectSetCreate\0"
+	"FcObjectSetDestroy\0"
+	"FcObjectSetVaBuild\0"
+	"FcPatternAdd\0"
+	"FcPatternAddBool\0"
+	"FcPatternAddCharSet\0"
+	"FcPatternAddDouble\0"
+	"FcPatternAddFTFace\0"
+	"FcPatternAddInteger\0"
+	"FcPatternAddLangSet\0"
+	"FcPatternAddMatrix\0"
+	"FcPatternAddRange\0"
+	"FcPatternAddString\0"
+	"FcPatternAddWeak\0"
+	"FcPatternBuild\0"
+	"FcPatternCreate\0"
+	"FcPatternDel\0"
+	"FcPatternDestroy\0"
+	"FcPatternDuplicate\0"
+	"FcPatternEqual\0"
+	"FcPatternEqualSubset\0"
+	"FcPatternFilter\0"
+	"FcPatternFindIter\0"
+	"FcPatternFormat\0"
+	"FcPatternGet\0"
+	"FcPatternGetBool\0"
+	"FcPatternGetCharSet\0"
+	"FcPatternGetDouble\0"
+	"FcPatternGetFTFace\0"
+	"FcPatternGetInteger\0"
+	"FcPatternGetLangSet\0"
+	"FcPatternGetMatrix\0"
+	"FcPatternGetRange\0"
+	"FcPatternGetString\0"
+	"FcPatternGetWithBinding\0"
+	"FcPatternHash\0"
+	"FcPatternIterEqual\0"
+	"FcPatternIterGetObject\0"
+	"FcPatternIterGetValue\0"
+	"FcPatternIterIsValid\0"
+	"FcPatternIterNext\0"
+	"FcPatternIterStart\0"
+	"FcPatternIterValueCount\0"
+	"FcPatternObjectCount\0"
+	"FcPatternPrint\0"
+	"FcPatternReference\0"
+	"FcPatternRemove\0"
+	"FcPatternVaBuild\0"
+	"FcRangeCopy\0"
+	"FcRangeCreateDouble\0"
+	"FcRangeCreateInteger\0"
+	"FcRangeDestroy\0"
+	"FcRangeGetDouble\0"
+	"FcStrBasename\0"
+	"FcStrBuildFilename\0"
+	"FcStrCmp\0"
+	"FcStrCmpIgnoreCase\0"
+	"FcStrCopy\0"
+	"FcStrCopyFilename\0"
+	"FcStrDirname\0"
+	"FcStrDowncase\0"
+	"FcStrFree\0"
+	"FcStrListCreate\0"
+	"FcStrListDone\0"
+	"FcStrListFirst\0"
+	"FcStrListNext\0"
+	"FcStrPlus\0"
+	"FcStrSetAdd\0"
+	"FcStrSetAddFilename\0"
+	"FcStrSetCreate\0"
+	"FcStrSetDel\0"
+	"FcStrSetDestroy\0"
+	"FcStrSetEqual\0"
+	"FcStrSetMember\0"
+	"FcStrStr\0"
+	"FcStrStrIgnoreCase\0"
+	"FcUcs4ToUtf8\0"
+	"FcUtf16Len\0"
+	"FcUtf16ToUcs4\0"
+	"FcUtf8Len\0"
+	"FcUtf8ToUcs4\0"
+	"FcValueDestroy\0"
+	"FcValueEqual\0"
+	"FcValuePrint\0"
+	"FcValueSave\0"
+	"FcWeightFromOpenType\0"
+	"FcWeightFromOpenTypeDouble\0"
+	"FcWeightToOpenType\0"
+	"FcWeightToOpenTypeDouble\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcAtomic *(const unsigned char *)" },
-	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcAtomic *" },
-	/* 2 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcAtomic" },
-	/* 3 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const unsigned char *" },
-	/* 4 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const unsigned char" },
-	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcAtomic *)" },
-	/* 6 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 7 */ { EMU_HL_FUNCTION, 0, 8, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcAtomic *)" },
-	/* 8 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 9 */ { EMU_HL_FUNCTION, 0, 10, 3, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcAtomic *)" },
-	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
-	/* 11 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
-	/* 12 */ { EMU_HL_FUNCTION, 0, 8, 4, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcBlanks *, unsigned int)" },
-	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcBlanks *" },
-	/* 14 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcBlanks" },
-	/* 15 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 16 */ { EMU_HL_FUNCTION, 0, 13, 6, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcBlanks *(void)" },
-	/* 17 */ { EMU_HL_FUNCTION, 0, 6, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcBlanks *)" },
-	/* 18 */ { EMU_HL_FUNCTION, 0, 19, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(const struct _FcCache *)" },
-	/* 19 */ { EMU_HL_POINTER, 0, 20, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcFontSet *" },
-	/* 20 */ { EMU_HL_STRUCT, 0, 0, 0, 3, { 12, 16, 12 }, { 4, 8, 4 }, "struct _FcFontSet" },
-	/* 21 */ { EMU_HL_POINTER, 0, 22, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcPattern **" },
-	/* 22 */ { EMU_HL_POINTER, 0, 23, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcPattern *" },
-	/* 23 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern" },
-	/* 24 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcCache *" },
-	/* 25 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcCache" },
-	/* 26 */ { EMU_HL_FUNCTION, 0, 6, 8, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *)" },
-	/* 27 */ { EMU_HL_POINTER, 0, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcConfig *" },
-	/* 28 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcConfig" },
-	/* 29 */ { EMU_HL_FUNCTION, 0, 3, 9, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const unsigned char *(const struct _FcCache *)" },
-	/* 30 */ { EMU_HL_FUNCTION, 0, 8, 10, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcCache *)" },
-	/* 31 */ { EMU_HL_FUNCTION, 0, 3, 11, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const unsigned char *(const struct _FcCache *, int)" },
-	/* 32 */ { EMU_HL_FUNCTION, 0, 8, 13, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcCharSet *, unsigned int)" },
-	/* 33 */ { EMU_HL_POINTER, 0, 34, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcCharSet *" },
-	/* 34 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet" },
-	/* 35 */ { EMU_HL_FUNCTION, 0, 33, 15, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet *(struct _FcCharSet *)" },
-	/* 36 */ { EMU_HL_FUNCTION, 0, 15, 16, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcCharSet *)" },
-	/* 37 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 34, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcCharSet *" },
-	/* 38 */ { EMU_HL_FUNCTION, 0, 15, 17, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcCharSet *, unsigned int, unsigned int *)" },
-	/* 39 */ { EMU_HL_POINTER, 0, 15, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned int *" },
-	/* 40 */ { EMU_HL_FUNCTION, 0, 33, 20, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet *(void)" },
-	/* 41 */ { EMU_HL_FUNCTION, 0, 6, 20, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcCharSet *)" },
-	/* 42 */ { EMU_HL_FUNCTION, 0, 8, 21, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcCharSet *, const struct _FcCharSet *)" },
-	/* 43 */ { EMU_HL_FUNCTION, 0, 15, 23, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcCharSet *, unsigned int *, unsigned int *)" },
-	/* 44 */ { EMU_HL_FUNCTION, 0, 8, 26, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcCharSet *, unsigned int)" },
-	/* 45 */ { EMU_HL_FUNCTION, 0, 33, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet *(const struct _FcCharSet *, const struct _FcCharSet *)" },
-	/* 46 */ { EMU_HL_FUNCTION, 0, 15, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcCharSet *, const struct _FcCharSet *)" },
-	/* 47 */ { EMU_HL_FUNCTION, 0, 8, 32, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcCharSet *, const struct _FcCharSet *, int *)" },
-	/* 48 */ { EMU_HL_POINTER, 0, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int *" },
-	/* 49 */ { EMU_HL_FUNCTION, 0, 8, 35, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, const unsigned char *)" },
-	/* 50 */ { EMU_HL_FUNCTION, 0, 8, 37, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, const struct _FcPattern *)" },
-	/* 51 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 23, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcPattern *" },
-	/* 52 */ { EMU_HL_FUNCTION, 0, 8, 39, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *)" },
-	/* 53 */ { EMU_HL_FUNCTION, 0, 27, 40, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcConfig *(void)" },
-	/* 54 */ { EMU_HL_FUNCTION, 0, 8, 40, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (int)" },
-	/* 55 */ { EMU_HL_FUNCTION, 0, 10, 41, 3, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcConfig *, struct _FcPattern *, const unsigned char *)" },
-	/* 56 */ { EMU_HL_FUNCTION, 0, 8, 44, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, struct _FcConfigFileInfoIter *, unsigned char **, unsigned char **, int *)" },
-	/* 57 */ { EMU_HL_POINTER, 0, 58, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcConfigFileInfoIter *" },
-	/* 58 */ { EMU_HL_STRUCT, 0, 0, 3, 3, { 12, 24, 12 }, { 4, 8, 4 }, "struct _FcConfigFileInfoIter" },
-	/* 59 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *" },
-	/* 60 */ { EMU_HL_POINTER, 0, 10, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char **" },
-	/* 61 */ { EMU_HL_FUNCTION, 0, 6, 49, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *, struct _FcConfigFileInfoIter *)" },
-	/* 62 */ { EMU_HL_FUNCTION, 0, 8, 51, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, struct _FcConfigFileInfoIter *)" },
-	/* 63 */ { EMU_HL_FUNCTION, 0, 10, 53, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(const unsigned char *)" },
-	/* 64 */ { EMU_HL_FUNCTION, 0, 13, 54, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcBlanks *(struct _FcConfig *)" },
-	/* 65 */ { EMU_HL_FUNCTION, 0, 10, 55, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcConfig *)" },
-	/* 66 */ { EMU_HL_FUNCTION, 0, 67, 56, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrList *(struct _FcConfig *)" },
-	/* 67 */ { EMU_HL_POINTER, 0, 68, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcStrList *" },
-	/* 68 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrList" },
-	/* 69 */ { EMU_HL_FUNCTION, 0, 70, 57, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrSet *(struct _FcConfig *)" },
-	/* 70 */ { EMU_HL_POINTER, 0, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcStrSet *" },
-	/* 71 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrSet" },
-	/* 72 */ { EMU_HL_FUNCTION, 0, 10, 58, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcConfig *, const unsigned char *)" },
-	/* 73 */ { EMU_HL_FUNCTION, 0, 19, 60, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(struct _FcConfig *, enum _FcSetName)" },
-	/* 74 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcSetName" },
-	/* 75 */ { EMU_HL_FUNCTION, 0, 3, 62, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const unsigned char *(const struct _FcConfig *)" },
-	/* 76 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcConfig *" },
-	/* 77 */ { EMU_HL_FUNCTION, 0, 10, 63, 0, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(void)" },
-	/* 78 */ { EMU_HL_FUNCTION, 0, 8, 63, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, const unsigned char *, int)" },
-	/* 79 */ { EMU_HL_FUNCTION, 0, 6, 66, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *, int)" },
-	/* 80 */ { EMU_HL_FUNCTION, 0, 27, 68, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcConfig *(struct _FcConfig *)" },
-	/* 81 */ { EMU_HL_FUNCTION, 0, 6, 69, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *, struct _FcPattern *)" },
-	/* 82 */ { EMU_HL_FUNCTION, 0, 27, 74, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcConfig *(struct _FcConfig *, int (*)(const struct _FcPattern *, void *), void (*)(void *), void *)" },
-	/* 83 */ { EMU_HL_POINTER, 0, 84, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "int (*)(const struct _FcPattern *, void *)" },
-	/* 84 */ { EMU_HL_FUNCTION, 0, 8, 71, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, void *)" },
-	/* 85 */ { EMU_HL_POINTER, 0, 86, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(void *)" },
-	/* 86 */ { EMU_HL_FUNCTION, 0, 6, 73, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (void *)" },
-	/* 87 */ { EMU_HL_FUNCTION, 0, 8, 78, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, int)" },
-	/* 88 */ { EMU_HL_FUNCTION, 0, 6, 80, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *, const unsigned char *)" },
-	/* 89 */ { EMU_HL_FUNCTION, 0, 6, 82, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcConfig *, int, int)" },
-	/* 90 */ { EMU_HL_FUNCTION, 0, 8, 85, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, struct _FcPattern *, enum _FcMatchKind)" },
-	/* 91 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcMatchKind" },
-	/* 92 */ { EMU_HL_FUNCTION, 0, 8, 88, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcConfig *, struct _FcPattern *, struct _FcPattern *, enum _FcMatchKind)" },
-	/* 93 */ { EMU_HL_FUNCTION, 0, 6, 92, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcPattern *)" },
-	/* 94 */ { EMU_HL_FUNCTION, 0, 8, 93, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, int)" },
-	/* 95 */ { EMU_HL_FUNCTION, 0, 8, 95, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned char *, int, struct _FcConfig *)" },
-	/* 96 */ { EMU_HL_FUNCTION, 0, 8, 98, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, struct _FcConfig *)" },
-	/* 97 */ { EMU_HL_FUNCTION, 0, 98, 100, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCache *(const unsigned char *, struct _FcConfig *, unsigned char **)" },
-	/* 98 */ { EMU_HL_POINTER, 0, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcCache *" },
-	/* 99 */ { EMU_HL_FUNCTION, 0, 98, 103, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCache *(const unsigned char *, struct stat *)" },
-	/* 100 */ { EMU_HL_POINTER, 0, 101, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct stat *" },
-	/* 101 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct stat" },
-	/* 102 */ { EMU_HL_FUNCTION, 0, 98, 105, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCache *(const unsigned char *, int, struct _FcConfig *)" },
-	/* 103 */ { EMU_HL_FUNCTION, 0, 98, 108, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCache *(const unsigned char *, struct _FcConfig *)" },
-	/* 104 */ { EMU_HL_FUNCTION, 0, 6, 110, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcCache *)" },
-	/* 105 */ { EMU_HL_FUNCTION, 0, 8, 111, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *)" },
-	/* 106 */ { EMU_HL_FUNCTION, 0, 8, 112, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcFontSet *, struct _FcStrSet *, const unsigned char *)" },
-	/* 107 */ { EMU_HL_FUNCTION, 0, 8, 115, 6, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcFontSet *, struct _FcStrSet *, struct _FcGlobalCache *, struct _FcBlanks *, const unsigned char *, int)" },
-	/* 108 */ { EMU_HL_POINTER, 0, 109, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcGlobalCache *" },
-	/* 109 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcGlobalCache" },
-	/* 110 */ { EMU_HL_FUNCTION, 0, 6, 121, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void (void)" },
-	/* 111 */ { EMU_HL_FUNCTION, 0, 19, 121, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, struct _FcObjectSet *)" },
-	/* 112 */ { EMU_HL_POINTER, 0, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcObjectSet *" },
-	/* 113 */ { EMU_HL_STRUCT, 0, 0, 6, 5, { 20, 32, 20 }, { 4, 8, 4 }, "struct _FcObjectSet" },
-	/* 114 */ { EMU_HL_POINTER, 0, 115, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char **" },
-	/* 115 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 116, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 116 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
-	/* 117 */ { EMU_HL_FUNCTION, 0, 22, 124, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, enum _FcResult *)" },
-	/* 118 */ { EMU_HL_POINTER, 0, 119, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "enum _FcResult *" },
-	/* 119 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcResult" },
-	/* 120 */ { EMU_HL_FUNCTION, 0, 22, 127, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, struct _FcPattern *)" },
-	/* 121 */ { EMU_HL_FUNCTION, 0, 8, 130, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcFontSet *, struct _FcPattern *)" },
-	/* 122 */ { EMU_HL_FUNCTION, 0, 19, 132, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(void)" },
-	/* 123 */ { EMU_HL_FUNCTION, 0, 6, 132, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcFontSet *)" },
-	/* 124 */ { EMU_HL_FUNCTION, 0, 19, 133, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, struct _FcObjectSet *)" },
-	/* 125 */ { EMU_HL_POINTER, 0, 19, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcFontSet **" },
-	/* 126 */ { EMU_HL_FUNCTION, 0, 22, 138, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, enum _FcResult *)" },
-	/* 127 */ { EMU_HL_FUNCTION, 0, 6, 143, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (const struct _FcFontSet *)" },
-	/* 128 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 20, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcFontSet *" },
-	/* 129 */ { EMU_HL_FUNCTION, 0, 19, 144, 7, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *)" },
-	/* 130 */ { EMU_HL_POINTER, 0, 33, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcCharSet **" },
-	/* 131 */ { EMU_HL_FUNCTION, 0, 19, 151, 5, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *)" },
-	/* 132 */ { EMU_HL_FUNCTION, 0, 15, 169, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (struct FT_FaceRec_ *, unsigned int)" },
-	/* 133 */ { EMU_HL_POINTER, 0, 134, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_FaceRec_ *" },
-	/* 134 */ { EMU_HL_STRUCT, 0, 0, 105, 31, { 132, 248, 132 }, { 4, 8, 4 }, "struct FT_FaceRec_" },
-	/* 135 */ { EMU_HL_SINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "long" },
-	/* 136 */ { EMU_HL_POINTER, 0, 137, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "char *" },
-	/* 137 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "char" },
-	/* 138 */ { EMU_HL_POINTER, 0, 139, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_Bitmap_Size_ *" },
-	/* 139 */ { EMU_HL_STRUCT, 0, 0, 11, 5, { 16, 32, 16 }, { 4, 8, 4 }, "struct FT_Bitmap_Size_" },
-	/* 140 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 2, 2, 2 }, { 2, 2, 2 }, "short" },
-	/* 141 */ { EMU_HL_POINTER, 0, 142, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_CharMapRec_ **" },
-	/* 142 */ { EMU_HL_POINTER, 0, 143, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_CharMapRec_ *" },
-	/* 143 */ { EMU_HL_STRUCT, 0, 0, 16, 4, { 12, 16, 12 }, { 4, 8, 4 }, "struct FT_CharMapRec_" },
-	/* 144 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum FT_Encoding_" },
-	/* 145 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 2, 2, 2 }, { 2, 2, 2 }, "unsigned short" },
-	/* 146 */ { EMU_HL_STRUCT, 0, 0, 20, 2, { 8, 16, 8 }, { 4, 8, 4 }, "struct FT_Generic_" },
-	/* 147 */ { EMU_HL_STRUCT, 0, 0, 22, 4, { 16, 32, 16 }, { 4, 8, 4 }, "struct FT_BBox_" },
-	/* 148 */ { EMU_HL_POINTER, 0, 149, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_GlyphSlotRec_ *" },
-	/* 149 */ { EMU_HL_STRUCT, 0, 0, 50, 22, { 160, 304, 160 }, { 4, 8, 4 }, "struct FT_GlyphSlotRec_" },
-	/* 150 */ { EMU_HL_POINTER, 0, 151, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_LibraryRec_ *" },
-	/* 151 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_LibraryRec_" },
-	/* 152 */ { EMU_HL_STRUCT, 0, 0, 26, 8, { 32, 64, 32 }, { 4, 8, 4 }, "struct FT_Glyph_Metrics_" },
-	/* 153 */ { EMU_HL_STRUCT, 0, 0, 34, 2, { 8, 16, 8 }, { 4, 8, 4 }, "struct FT_Vector_" },
-	/* 154 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum FT_Glyph_Format_" },
-	/* 155 */ { EMU_HL_STRUCT, 0, 0, 36, 8, { 24, 40, 24 }, { 4, 8, 4 }, "struct FT_Bitmap_" },
-	/* 156 */ { EMU_HL_STRUCT, 0, 0, 44, 6, { 20, 40, 20 }, { 4, 8, 4 }, "struct FT_Outline_" },
-	/* 157 */ { EMU_HL_POINTER, 0, 153, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_Vector_ *" },
-	/* 158 */ { EMU_HL_POINTER, 0, 145, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned short *" },
-	/* 159 */ { EMU_HL_POINTER, 0, 160, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_SubGlyphRec_ *" },
-	/* 160 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_SubGlyphRec_" },
-	/* 161 */ { EMU_HL_POINTER, 0, 162, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_Slot_InternalRec_ *" },
-	/* 162 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_Slot_InternalRec_" },
-	/* 163 */ { EMU_HL_POINTER, 0, 164, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_SizeRec_ *" },
-	/* 164 */ { EMU_HL_STRUCT, 0, 0, 80, 4, { 44, 88, 44 }, { 4, 8, 4 }, "struct FT_SizeRec_" },
-	/* 165 */ { EMU_HL_STRUCT, 0, 0, 72, 8, { 28, 56, 28 }, { 4, 8, 4 }, "struct FT_Size_Metrics_" },
-	/* 166 */ { EMU_HL_POINTER, 0, 167, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_Size_InternalRec_ *" },
-	/* 167 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_Size_InternalRec_" },
-	/* 168 */ { EMU_HL_POINTER, 0, 169, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_DriverRec_ *" },
-	/* 169 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_DriverRec_" },
-	/* 170 */ { EMU_HL_POINTER, 0, 171, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_MemoryRec_ *" },
-	/* 171 */ { EMU_HL_STRUCT, 0, 0, 84, 4, { 16, 32, 16 }, { 4, 8, 4 }, "struct FT_MemoryRec_" },
-	/* 172 */ { EMU_HL_POINTER, 0, 173, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *(*)(struct FT_MemoryRec_ *, long)" },
-	/* 173 */ { EMU_HL_FUNCTION, 0, 59, 156, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void *(struct FT_MemoryRec_ *, long)" },
-	/* 174 */ { EMU_HL_POINTER, 0, 175, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct FT_MemoryRec_ *, void *)" },
-	/* 175 */ { EMU_HL_FUNCTION, 0, 6, 158, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct FT_MemoryRec_ *, void *)" },
-	/* 176 */ { EMU_HL_POINTER, 0, 177, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void *(*)(struct FT_MemoryRec_ *, long, long, void *)" },
-	/* 177 */ { EMU_HL_FUNCTION, 0, 59, 160, 4, { 0, 0, 0 }, { 0, 0, 0 }, "void *(struct FT_MemoryRec_ *, long, long, void *)" },
-	/* 178 */ { EMU_HL_POINTER, 0, 179, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_StreamRec_ *" },
-	/* 179 */ { EMU_HL_STRUCT, 0, 0, 90, 10, { 40, 80, 40 }, { 4, 8, 4 }, "struct FT_StreamRec_" },
-	/* 180 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long" },
-	/* 181 */ { EMU_HL_UNION, 0, 0, 88, 2, { 4, 8, 4 }, { 4, 8, 4 }, "union FT_StreamDesc_" },
-	/* 182 */ { EMU_HL_POINTER, 0, 183, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned long (*)(struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long)" },
-	/* 183 */ { EMU_HL_FUNCTION, 0, 180, 164, 4, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned long (struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long)" },
-	/* 184 */ { EMU_HL_POINTER, 0, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "void (*)(struct FT_StreamRec_ *)" },
-	/* 185 */ { EMU_HL_FUNCTION, 0, 6, 168, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct FT_StreamRec_ *)" },
-	/* 186 */ { EMU_HL_STRUCT, 0, 0, 103, 2, { 8, 16, 8 }, { 4, 8, 4 }, "struct FT_ListRec_" },
-	/* 187 */ { EMU_HL_POINTER, 0, 188, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_ListNodeRec_ *" },
-	/* 188 */ { EMU_HL_STRUCT, 0, 0, 100, 3, { 12, 24, 12 }, { 4, 8, 4 }, "struct FT_ListNodeRec_" },
-	/* 189 */ { EMU_HL_POINTER, 0, 190, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_Face_InternalRec_ *" },
-	/* 190 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct FT_Face_InternalRec_" },
-	/* 191 */ { EMU_HL_FUNCTION, 0, 33, 171, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *)" },
-	/* 192 */ { EMU_HL_FUNCTION, 0, 33, 173, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *, int *)" },
-	/* 193 */ { EMU_HL_FUNCTION, 0, 22, 176, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(const unsigned char *, unsigned int, struct _FcBlanks *, int *)" },
-	/* 194 */ { EMU_HL_FUNCTION, 0, 15, 180, 5, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const unsigned char *, unsigned int, struct _FcBlanks *, int *, struct _FcFontSet *)" },
-	/* 195 */ { EMU_HL_FUNCTION, 0, 22, 185, 4, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct FT_FaceRec_ *, const unsigned char *, unsigned int, struct _FcBlanks *)" },
-	/* 196 */ { EMU_HL_FUNCTION, 0, 70, 189, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrSet *(void)" },
-	/* 197 */ { EMU_HL_FUNCTION, 0, 8, 189, 0, { 0, 0, 0 }, { 0, 0, 0 }, "int (void)" },
-	/* 198 */ { EMU_HL_FUNCTION, 0, 37, 189, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcCharSet *(const unsigned char *)" },
-	/* 199 */ { EMU_HL_FUNCTION, 0, 8, 190, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcLangSet *, const unsigned char *)" },
-	/* 200 */ { EMU_HL_POINTER, 0, 201, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcLangSet *" },
-	/* 201 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcLangSet" },
-	/* 202 */ { EMU_HL_FUNCTION, 0, 203, 192, 2, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcLangResult (const struct _FcLangSet *, const struct _FcLangSet *)" },
-	/* 203 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcLangResult" },
-	/* 204 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 201, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcLangSet *" },
-	/* 205 */ { EMU_HL_FUNCTION, 0, 8, 194, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcLangSet *, const struct _FcLangSet *)" },
-	/* 206 */ { EMU_HL_FUNCTION, 0, 200, 196, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcLangSet *(const struct _FcLangSet *)" },
-	/* 207 */ { EMU_HL_FUNCTION, 0, 200, 197, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcLangSet *(void)" },
-	/* 208 */ { EMU_HL_FUNCTION, 0, 6, 197, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcLangSet *)" },
-	/* 209 */ { EMU_HL_FUNCTION, 0, 70, 198, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrSet *(const struct _FcLangSet *)" },
-	/* 210 */ { EMU_HL_FUNCTION, 0, 203, 199, 2, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcLangResult (const struct _FcLangSet *, const unsigned char *)" },
-	/* 211 */ { EMU_HL_FUNCTION, 0, 15, 201, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcLangSet *)" },
-	/* 212 */ { EMU_HL_FUNCTION, 0, 200, 202, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcLangSet *(const struct _FcLangSet *, const struct _FcLangSet *)" },
-	/* 213 */ { EMU_HL_FUNCTION, 0, 214, 204, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcMatrix *(const struct _FcMatrix *)" },
-	/* 214 */ { EMU_HL_POINTER, 0, 215, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcMatrix *" },
-	/* 215 */ { EMU_HL_STRUCT, 0, 0, 136, 4, { 32, 32, 32 }, { 4, 8, 8 }, "struct _FcMatrix" },
-	/* 216 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "double" },
-	/* 217 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 215, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcMatrix *" },
-	/* 218 */ { EMU_HL_FUNCTION, 0, 8, 205, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcMatrix *, const struct _FcMatrix *)" },
-	/* 219 */ { EMU_HL_FUNCTION, 0, 6, 207, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcMatrix *, const struct _FcMatrix *, const struct _FcMatrix *)" },
-	/* 220 */ { EMU_HL_FUNCTION, 0, 6, 210, 3, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcMatrix *, double, double)" },
-	/* 221 */ { EMU_HL_FUNCTION, 0, 8, 213, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, int *)" },
-	/* 222 */ { EMU_HL_FUNCTION, 0, 223, 215, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcConstant *(const unsigned char *)" },
-	/* 223 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 224, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcConstant *" },
-	/* 224 */ { EMU_HL_STRUCT, 0, 0, 140, 3, { 12, 24, 12 }, { 4, 8, 4 }, "const struct _FcConstant" },
-	/* 225 */ { EMU_HL_FUNCTION, 0, 223, 216, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcConstant *(const unsigned char *, const char *)" },
-	/* 226 */ { EMU_HL_FUNCTION, 0, 3, 218, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const unsigned char *(const char *, int)" },
-	/* 227 */ { EMU_HL_FUNCTION, 0, 228, 220, 1, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcObjectType *(const char *)" },
-	/* 228 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 229, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcObjectType *" },
-	/* 229 */ { EMU_HL_STRUCT, 0, 0, 143, 2, { 8, 16, 8 }, { 4, 8, 4 }, "const struct _FcObjectType" },
-	/* 230 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcType" },
-	/* 231 */ { EMU_HL_FUNCTION, 0, 22, 221, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(const unsigned char *)" },
-	/* 232 */ { EMU_HL_FUNCTION, 0, 8, 222, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcConstant *, int)" },
-	/* 233 */ { EMU_HL_FUNCTION, 0, 8, 224, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcObjectType *, int)" },
-	/* 234 */ { EMU_HL_FUNCTION, 0, 10, 226, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcPattern *)" },
-	/* 235 */ { EMU_HL_FUNCTION, 0, 8, 227, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcObjectSet *, const char *)" },
-	/* 236 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 112, 229, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcObjectSet *(const char *, ...)" },
-	/* 237 */ { EMU_HL_FUNCTION, 0, 112, 230, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcObjectSet *(void)" },
-	/* 238 */ { EMU_HL_FUNCTION, 0, 6, 230, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcObjectSet *)" },
-	/* 239 */ { EMU_HL_FUNCTION, 0, 112, 231, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcObjectSet *(const char *, struct __va_list_tag *)" },
-	/* 240 */ { EMU_HL_POINTER, 0, 241, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct __va_list_tag *" },
-	/* 241 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct __va_list_tag" },
-	/* 242 */ { EMU_HL_FUNCTION, 0, 8, 233, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, struct _FcValue, int)" },
-	/* 243 */ { EMU_HL_STRUCT, 0, 0, 154, 2, { 12, 16, 12 }, { 4, 8, 4 }, "struct _FcValue" },
-	/* 244 */ { EMU_HL_UNION, 0, 0, 145, 9, { 8, 8, 8 }, { 4, 8, 4 }, "union _FcValue::(unnamed at /usr/include/fontconfig/fontconfig.h:308:5)" },
-	/* 245 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 246, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcRange *" },
-	/* 246 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "const struct _FcRange" },
-	/* 247 */ { EMU_HL_FUNCTION, 0, 8, 237, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, int)" },
-	/* 248 */ { EMU_HL_FUNCTION, 0, 8, 240, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, const struct _FcCharSet *)" },
-	/* 249 */ { EMU_HL_FUNCTION, 0, 8, 243, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, double)" },
-	/* 250 */ { EMU_HL_FUNCTION, 0, 8, 246, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, struct FT_FaceRec_ *)" },
-	/* 251 */ { EMU_HL_FUNCTION, 0, 8, 249, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, const struct _FcLangSet *)" },
-	/* 252 */ { EMU_HL_FUNCTION, 0, 8, 252, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, const struct _FcMatrix *)" },
-	/* 253 */ { EMU_HL_FUNCTION, 0, 8, 255, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, const struct _FcRange *)" },
-	/* 254 */ { EMU_HL_FUNCTION, 0, 8, 258, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *, const unsigned char *)" },
-	/* 255 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 22, 261, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcPattern *, ...)" },
-	/* 256 */ { EMU_HL_FUNCTION, 0, 22, 262, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(void)" },
-	/* 257 */ { EMU_HL_FUNCTION, 0, 8, 262, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcPattern *, const char *)" },
-	/* 258 */ { EMU_HL_FUNCTION, 0, 22, 264, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(const struct _FcPattern *)" },
-	/* 259 */ { EMU_HL_FUNCTION, 0, 8, 265, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, const struct _FcPattern *)" },
-	/* 260 */ { EMU_HL_FUNCTION, 0, 8, 267, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, const struct _FcPattern *, const struct _FcObjectSet *)" },
-	/* 261 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const struct _FcObjectSet *" },
-	/* 262 */ { EMU_HL_FUNCTION, 0, 22, 270, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcPattern *, const struct _FcObjectSet *)" },
-	/* 263 */ { EMU_HL_FUNCTION, 0, 8, 272, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, struct _FcPatternIter *, const char *)" },
-	/* 264 */ { EMU_HL_POINTER, 0, 265, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcPatternIter *" },
-	/* 265 */ { EMU_HL_STRUCT, 0, 0, 156, 2, { 8, 16, 8 }, { 4, 8, 4 }, "struct _FcPatternIter" },
-	/* 266 */ { EMU_HL_FUNCTION, 0, 10, 275, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcPattern *, const unsigned char *)" },
-	/* 267 */ { EMU_HL_FUNCTION, 0, 119, 277, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *)" },
-	/* 268 */ { EMU_HL_POINTER, 0, 243, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcValue *" },
-	/* 269 */ { EMU_HL_FUNCTION, 0, 119, 281, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, int *)" },
-	/* 270 */ { EMU_HL_FUNCTION, 0, 119, 285, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcCharSet **)" },
-	/* 271 */ { EMU_HL_FUNCTION, 0, 119, 289, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, double *)" },
-	/* 272 */ { EMU_HL_POINTER, 0, 216, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "double *" },
-	/* 273 */ { EMU_HL_FUNCTION, 0, 119, 293, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct FT_FaceRec_ **)" },
-	/* 274 */ { EMU_HL_POINTER, 0, 133, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct FT_FaceRec_ **" },
-	/* 275 */ { EMU_HL_FUNCTION, 0, 119, 297, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcLangSet **)" },
-	/* 276 */ { EMU_HL_POINTER, 0, 200, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcLangSet **" },
-	/* 277 */ { EMU_HL_FUNCTION, 0, 119, 301, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcMatrix **)" },
-	/* 278 */ { EMU_HL_POINTER, 0, 214, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcMatrix **" },
-	/* 279 */ { EMU_HL_FUNCTION, 0, 119, 305, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcRange **)" },
-	/* 280 */ { EMU_HL_POINTER, 0, 281, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcRange **" },
-	/* 281 */ { EMU_HL_POINTER, 0, 246, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct _FcRange *" },
-	/* 282 */ { EMU_HL_FUNCTION, 0, 119, 309, 4, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, unsigned char **)" },
-	/* 283 */ { EMU_HL_FUNCTION, 0, 119, 313, 5, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *, enum _FcValueBinding *)" },
-	/* 284 */ { EMU_HL_POINTER, 0, 285, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "enum _FcValueBinding *" },
-	/* 285 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "enum _FcValueBinding" },
-	/* 286 */ { EMU_HL_FUNCTION, 0, 15, 318, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned int (const struct _FcPattern *)" },
-	/* 287 */ { EMU_HL_FUNCTION, 0, 8, 319, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, struct _FcPatternIter *, const struct _FcPattern *, struct _FcPatternIter *)" },
-	/* 288 */ { EMU_HL_FUNCTION, 0, 115, 323, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const char *(const struct _FcPattern *, struct _FcPatternIter *)" },
-	/* 289 */ { EMU_HL_FUNCTION, 0, 119, 325, 5, { 0, 0, 0 }, { 0, 0, 0 }, "enum _FcResult (const struct _FcPattern *, struct _FcPatternIter *, int, struct _FcValue *, enum _FcValueBinding *)" },
-	/* 290 */ { EMU_HL_FUNCTION, 0, 8, 330, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *, struct _FcPatternIter *)" },
-	/* 291 */ { EMU_HL_FUNCTION, 0, 6, 332, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (const struct _FcPattern *, struct _FcPatternIter *)" },
-	/* 292 */ { EMU_HL_FUNCTION, 0, 8, 334, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcPattern *)" },
-	/* 293 */ { EMU_HL_FUNCTION, 0, 6, 335, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (const struct _FcPattern *)" },
-	/* 294 */ { EMU_HL_FUNCTION, 0, 22, 336, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcPattern *(struct _FcPattern *, struct __va_list_tag *)" },
-	/* 295 */ { EMU_HL_FUNCTION, 0, 281, 338, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcRange *(const struct _FcRange *)" },
-	/* 296 */ { EMU_HL_FUNCTION, 0, 281, 339, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcRange *(double, double)" },
-	/* 297 */ { EMU_HL_FUNCTION, 0, 281, 341, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcRange *(unsigned int, unsigned int)" },
-	/* 298 */ { EMU_HL_FUNCTION, 0, 6, 343, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcRange *)" },
-	/* 299 */ { EMU_HL_FUNCTION, 0, 8, 344, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const struct _FcRange *, double *, double *)" },
-	/* 300 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 10, 347, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(const unsigned char *, ...)" },
-	/* 301 */ { EMU_HL_FUNCTION, 0, 8, 348, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, const unsigned char *)" },
-	/* 302 */ { EMU_HL_FUNCTION, 0, 6, 350, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (unsigned char *)" },
-	/* 303 */ { EMU_HL_FUNCTION, 0, 67, 351, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcStrList *(struct _FcStrSet *)" },
-	/* 304 */ { EMU_HL_FUNCTION, 0, 6, 352, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcStrList *)" },
-	/* 305 */ { EMU_HL_FUNCTION, 0, 10, 353, 1, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(struct _FcStrList *)" },
-	/* 306 */ { EMU_HL_FUNCTION, 0, 10, 354, 2, { 0, 0, 0 }, { 0, 0, 0 }, "unsigned char *(const unsigned char *, const unsigned char *)" },
-	/* 307 */ { EMU_HL_FUNCTION, 0, 8, 356, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcStrSet *, const unsigned char *)" },
-	/* 308 */ { EMU_HL_FUNCTION, 0, 6, 358, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcStrSet *)" },
-	/* 309 */ { EMU_HL_FUNCTION, 0, 8, 359, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcStrSet *, struct _FcStrSet *)" },
-	/* 310 */ { EMU_HL_FUNCTION, 0, 3, 361, 2, { 0, 0, 0 }, { 0, 0, 0 }, "const unsigned char *(const unsigned char *, const unsigned char *)" },
-	/* 311 */ { EMU_HL_FUNCTION, 0, 8, 363, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (unsigned int, unsigned char *)" },
-	/* 312 */ { EMU_HL_FUNCTION, 0, 8, 365, 5, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, FcEndian, int, int *, int *)" },
-	/* 313 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "FcEndian" },
-	/* 314 */ { EMU_HL_FUNCTION, 0, 8, 370, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, FcEndian, unsigned int *, int)" },
-	/* 315 */ { EMU_HL_FUNCTION, 0, 8, 374, 4, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, int, int *, int *)" },
-	/* 316 */ { EMU_HL_FUNCTION, 0, 8, 378, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (const unsigned char *, unsigned int *, int)" },
-	/* 317 */ { EMU_HL_FUNCTION, 0, 6, 381, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct _FcValue)" },
-	/* 318 */ { EMU_HL_FUNCTION, 0, 8, 382, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct _FcValue, struct _FcValue)" },
-	/* 319 */ { EMU_HL_FUNCTION, 0, 243, 384, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct _FcValue (struct _FcValue)" },
-	/* 320 */ { EMU_HL_FUNCTION, 0, 216, 385, 1, { 0, 0, 0 }, { 0, 0, 0 }, "double (double)" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* struct _FcAtomic *(const unsigned char *) */ },
+	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 43 /* struct _FcAtomic * */ },
+	/* 2 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 62 /* struct _FcAtomic */ },
+	/* 3 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 79 /* const unsigned char * */ },
+	/* 4 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 101 /* const unsigned char */ },
+	/* 5 */ { EMU_HL_FUNCTION, 0, 6, 1, 1, { 0, 0, 0 }, { 0, 0, 0 }, 121 /* void (struct _FcAtomic *) */ },
+	/* 6 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 147 /* void */ },
+	/* 7 */ { EMU_HL_FUNCTION, 0, 8, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, 152 /* int (struct _FcAtomic *) */ },
+	/* 8 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 177 /* int */ },
+	/* 9 */ { EMU_HL_FUNCTION, 0, 10, 3, 1, { 0, 0, 0 }, { 0, 0, 0 }, 181 /* unsigned char *(struct _FcAtomic *) */ },
+	/* 10 */ { EMU_HL_POINTER, 0, 11, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 217 /* unsigned char * */ },
+	/* 11 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 233 /* unsigned char */ },
+	/* 12 */ { EMU_HL_FUNCTION, 0, 8, 4, 2, { 0, 0, 0 }, { 0, 0, 0 }, 247 /* int (struct _FcBlanks *, unsigned int) */ },
+	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 286 /* struct _FcBlanks * */ },
+	/* 14 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 305 /* struct _FcBlanks */ },
+	/* 15 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 322 /* unsigned int */ },
+	/* 16 */ { EMU_HL_FUNCTION, 0, 13, 6, 0, { 0, 0, 0 }, { 0, 0, 0 }, 335 /* struct _FcBlanks *(void) */ },
+	/* 17 */ { EMU_HL_FUNCTION, 0, 6, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, 360 /* void (struct _FcBlanks *) */ },
+	/* 18 */ { EMU_HL_FUNCTION, 0, 19, 7, 1, { 0, 0, 0 }, { 0, 0, 0 }, 386 /* struct _FcFontSet *(const struct _FcCache *) */ },
+	/* 19 */ { EMU_HL_POINTER, 0, 20, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 431 /* struct _FcFontSet * */ },
+	/* 20 */ { EMU_HL_STRUCT, 0, 0, 0, 3, { 12, 16, 12 }, { 4, 8, 4 }, 451 /* struct _FcFontSet */ },
+	/* 21 */ { EMU_HL_POINTER, 0, 22, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 469 /* struct _FcPattern ** */ },
+	/* 22 */ { EMU_HL_POINTER, 0, 23, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 490 /* struct _FcPattern * */ },
+	/* 23 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 510 /* struct _FcPattern */ },
+	/* 24 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 528 /* const struct _FcCache * */ },
+	/* 25 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 552 /* const struct _FcCache */ },
+	/* 26 */ { EMU_HL_FUNCTION, 0, 6, 8, 1, { 0, 0, 0 }, { 0, 0, 0 }, 574 /* void (struct _FcConfig *) */ },
+	/* 27 */ { EMU_HL_POINTER, 0, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 600 /* struct _FcConfig * */ },
+	/* 28 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 619 /* struct _FcConfig */ },
+	/* 29 */ { EMU_HL_FUNCTION, 0, 3, 9, 1, { 0, 0, 0 }, { 0, 0, 0 }, 636 /* const unsigned char *(const struct _FcCache *) */ },
+	/* 30 */ { EMU_HL_FUNCTION, 0, 8, 10, 1, { 0, 0, 0 }, { 0, 0, 0 }, 683 /* int (const struct _FcCache *) */ },
+	/* 31 */ { EMU_HL_FUNCTION, 0, 3, 11, 2, { 0, 0, 0 }, { 0, 0, 0 }, 713 /* const unsigned char *(const struct _FcCache *, int) */ },
+	/* 32 */ { EMU_HL_FUNCTION, 0, 8, 13, 2, { 0, 0, 0 }, { 0, 0, 0 }, 765 /* int (struct _FcCharSet *, unsigned int) */ },
+	/* 33 */ { EMU_HL_POINTER, 0, 34, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 805 /* struct _FcCharSet * */ },
+	/* 34 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 825 /* struct _FcCharSet */ },
+	/* 35 */ { EMU_HL_FUNCTION, 0, 33, 15, 1, { 0, 0, 0 }, { 0, 0, 0 }, 843 /* struct _FcCharSet *(struct _FcCharSet *) */ },
+	/* 36 */ { EMU_HL_FUNCTION, 0, 15, 16, 1, { 0, 0, 0 }, { 0, 0, 0 }, 884 /* unsigned int (const struct _FcCharSet *) */ },
+	/* 37 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 34, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 925 /* const struct _FcCharSet * */ },
+	/* 38 */ { EMU_HL_FUNCTION, 0, 15, 17, 3, { 0, 0, 0 }, { 0, 0, 0 }, 951 /* unsigned int (const struct _FcCharSet *, unsigned int, unsigned int *) */ },
+	/* 39 */ { EMU_HL_POINTER, 0, 15, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1022 /* unsigned int * */ },
+	/* 40 */ { EMU_HL_FUNCTION, 0, 33, 20, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1037 /* struct _FcCharSet *(void) */ },
+	/* 41 */ { EMU_HL_FUNCTION, 0, 6, 20, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1063 /* void (struct _FcCharSet *) */ },
+	/* 42 */ { EMU_HL_FUNCTION, 0, 8, 21, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1090 /* int (const struct _FcCharSet *, const struct _FcCharSet *) */ },
+	/* 43 */ { EMU_HL_FUNCTION, 0, 15, 23, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1149 /* unsigned int (const struct _FcCharSet *, unsigned int *, unsigned int *) */ },
+	/* 44 */ { EMU_HL_FUNCTION, 0, 8, 26, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1222 /* int (const struct _FcCharSet *, unsigned int) */ },
+	/* 45 */ { EMU_HL_FUNCTION, 0, 33, 28, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1268 /* struct _FcCharSet *(const struct _FcCharSet *, const struct _FcCharSet *) */ },
+	/* 46 */ { EMU_HL_FUNCTION, 0, 15, 30, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1342 /* unsigned int (const struct _FcCharSet *, const struct _FcCharSet *) */ },
+	/* 47 */ { EMU_HL_FUNCTION, 0, 8, 32, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1410 /* int (struct _FcCharSet *, const struct _FcCharSet *, int *) */ },
+	/* 48 */ { EMU_HL_POINTER, 0, 8, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1470 /* int * */ },
+	/* 49 */ { EMU_HL_FUNCTION, 0, 8, 35, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1476 /* int (struct _FcConfig *, const unsigned char *) */ },
+	/* 50 */ { EMU_HL_FUNCTION, 0, 8, 37, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1524 /* int (struct _FcConfig *, const struct _FcPattern *) */ },
+	/* 51 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 23, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1576 /* const struct _FcPattern * */ },
+	/* 52 */ { EMU_HL_FUNCTION, 0, 8, 39, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1602 /* int (struct _FcConfig *) */ },
+	/* 53 */ { EMU_HL_FUNCTION, 0, 27, 40, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1627 /* struct _FcConfig *(void) */ },
+	/* 54 */ { EMU_HL_FUNCTION, 0, 8, 40, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1652 /* int (int) */ },
+	/* 55 */ { EMU_HL_FUNCTION, 0, 10, 41, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1662 /* unsigned char *(struct _FcConfig *, struct _FcPattern *, const unsigned char *) */ },
+	/* 56 */ { EMU_HL_FUNCTION, 0, 8, 44, 5, { 0, 0, 0 }, { 0, 0, 0 }, 1742 /* int (struct _FcConfig *, struct _FcConfigFileInfoIter *, unsigned char **, unsigned char **, int *) */ },
+	/* 57 */ { EMU_HL_POINTER, 0, 58, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1842 /* struct _FcConfigFileInfoIter * */ },
+	/* 58 */ { EMU_HL_STRUCT, 0, 0, 3, 3, { 12, 24, 12 }, { 4, 8, 4 }, 1873 /* struct _FcConfigFileInfoIter */ },
+	/* 59 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1902 /* void * */ },
+	/* 60 */ { EMU_HL_POINTER, 0, 10, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1909 /* unsigned char ** */ },
+	/* 61 */ { EMU_HL_FUNCTION, 0, 6, 49, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1926 /* void (struct _FcConfig *, struct _FcConfigFileInfoIter *) */ },
+	/* 62 */ { EMU_HL_FUNCTION, 0, 8, 51, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1984 /* int (struct _FcConfig *, struct _FcConfigFileInfoIter *) */ },
+	/* 63 */ { EMU_HL_FUNCTION, 0, 10, 53, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2041 /* unsigned char *(const unsigned char *) */ },
+	/* 64 */ { EMU_HL_FUNCTION, 0, 13, 54, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2080 /* struct _FcBlanks *(struct _FcConfig *) */ },
+	/* 65 */ { EMU_HL_FUNCTION, 0, 10, 55, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2119 /* unsigned char *(struct _FcConfig *) */ },
+	/* 66 */ { EMU_HL_FUNCTION, 0, 67, 56, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2155 /* struct _FcStrList *(struct _FcConfig *) */ },
+	/* 67 */ { EMU_HL_POINTER, 0, 68, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2195 /* struct _FcStrList * */ },
+	/* 68 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 2215 /* struct _FcStrList */ },
+	/* 69 */ { EMU_HL_FUNCTION, 0, 70, 57, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2233 /* struct _FcStrSet *(struct _FcConfig *) */ },
+	/* 70 */ { EMU_HL_POINTER, 0, 71, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2272 /* struct _FcStrSet * */ },
+	/* 71 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 2291 /* struct _FcStrSet */ },
+	/* 72 */ { EMU_HL_FUNCTION, 0, 10, 58, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2308 /* unsigned char *(struct _FcConfig *, const unsigned char *) */ },
+	/* 73 */ { EMU_HL_FUNCTION, 0, 19, 60, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2367 /* struct _FcFontSet *(struct _FcConfig *, enum _FcSetName) */ },
+	/* 74 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 2424 /* enum _FcSetName */ },
+	/* 75 */ { EMU_HL_FUNCTION, 0, 3, 62, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2440 /* const unsigned char *(const struct _FcConfig *) */ },
+	/* 76 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 28, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2488 /* const struct _FcConfig * */ },
+	/* 77 */ { EMU_HL_FUNCTION, 0, 10, 63, 0, { 0, 0, 0 }, { 0, 0, 0 }, 2513 /* unsigned char *(void) */ },
+	/* 78 */ { EMU_HL_FUNCTION, 0, 8, 63, 3, { 0, 0, 0 }, { 0, 0, 0 }, 2535 /* int (struct _FcConfig *, const unsigned char *, int) */ },
+	/* 79 */ { EMU_HL_FUNCTION, 0, 6, 66, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2588 /* void (struct _FcConfig *, int) */ },
+	/* 80 */ { EMU_HL_FUNCTION, 0, 27, 68, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2619 /* struct _FcConfig *(struct _FcConfig *) */ },
+	/* 81 */ { EMU_HL_FUNCTION, 0, 6, 69, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2658 /* void (struct _FcConfig *, struct _FcPattern *) */ },
+	/* 82 */ { EMU_HL_FUNCTION, 0, 27, 74, 4, { 0, 0, 0 }, { 0, 0, 0 }, 2705 /* struct _FcConfig *(struct _FcConfig *, int (*)(const struct _FcPattern *, void *), void (*)(void *), void *) */ },
+	/* 83 */ { EMU_HL_POINTER, 0, 84, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2814 /* int (*)(const struct _FcPattern *, void *) */ },
+	/* 84 */ { EMU_HL_FUNCTION, 0, 8, 71, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2857 /* int (const struct _FcPattern *, void *) */ },
+	/* 85 */ { EMU_HL_POINTER, 0, 86, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 2897 /* void (*)(void *) */ },
+	/* 86 */ { EMU_HL_FUNCTION, 0, 6, 73, 1, { 0, 0, 0 }, { 0, 0, 0 }, 2914 /* void (void *) */ },
+	/* 87 */ { EMU_HL_FUNCTION, 0, 8, 78, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2928 /* int (struct _FcConfig *, int) */ },
+	/* 88 */ { EMU_HL_FUNCTION, 0, 6, 80, 2, { 0, 0, 0 }, { 0, 0, 0 }, 2958 /* void (struct _FcConfig *, const unsigned char *) */ },
+	/* 89 */ { EMU_HL_FUNCTION, 0, 6, 82, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3007 /* void (struct _FcConfig *, int, int) */ },
+	/* 90 */ { EMU_HL_FUNCTION, 0, 8, 85, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3043 /* int (struct _FcConfig *, struct _FcPattern *, enum _FcMatchKind) */ },
+	/* 91 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 3108 /* enum _FcMatchKind */ },
+	/* 92 */ { EMU_HL_FUNCTION, 0, 8, 88, 4, { 0, 0, 0 }, { 0, 0, 0 }, 3126 /* int (struct _FcConfig *, struct _FcPattern *, struct _FcPattern *, enum _FcMatchKind) */ },
+	/* 93 */ { EMU_HL_FUNCTION, 0, 6, 92, 1, { 0, 0, 0 }, { 0, 0, 0 }, 3212 /* void (struct _FcPattern *) */ },
+	/* 94 */ { EMU_HL_FUNCTION, 0, 8, 93, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3239 /* int (const unsigned char *, int) */ },
+	/* 95 */ { EMU_HL_FUNCTION, 0, 8, 95, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3272 /* int (unsigned char *, int, struct _FcConfig *) */ },
+	/* 96 */ { EMU_HL_FUNCTION, 0, 8, 98, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3319 /* int (const unsigned char *, struct _FcConfig *) */ },
+	/* 97 */ { EMU_HL_FUNCTION, 0, 98, 100, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3367 /* struct _FcCache *(const unsigned char *, struct _FcConfig *, unsigned char **) */ },
+	/* 98 */ { EMU_HL_POINTER, 0, 25, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3446 /* struct _FcCache * */ },
+	/* 99 */ { EMU_HL_FUNCTION, 0, 98, 103, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3464 /* struct _FcCache *(const unsigned char *, struct stat *) */ },
+	/* 100 */ { EMU_HL_POINTER, 0, 101, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3520 /* struct stat * */ },
+	/* 101 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 3534 /* struct stat */ },
+	/* 102 */ { EMU_HL_FUNCTION, 0, 98, 105, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3546 /* struct _FcCache *(const unsigned char *, int, struct _FcConfig *) */ },
+	/* 103 */ { EMU_HL_FUNCTION, 0, 98, 108, 2, { 0, 0, 0 }, { 0, 0, 0 }, 3612 /* struct _FcCache *(const unsigned char *, struct _FcConfig *) */ },
+	/* 104 */ { EMU_HL_FUNCTION, 0, 6, 110, 1, { 0, 0, 0 }, { 0, 0, 0 }, 3673 /* void (struct _FcCache *) */ },
+	/* 105 */ { EMU_HL_FUNCTION, 0, 8, 111, 1, { 0, 0, 0 }, { 0, 0, 0 }, 3698 /* int (const unsigned char *) */ },
+	/* 106 */ { EMU_HL_FUNCTION, 0, 8, 112, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3726 /* int (struct _FcFontSet *, struct _FcStrSet *, const unsigned char *) */ },
+	/* 107 */ { EMU_HL_FUNCTION, 0, 8, 115, 6, { 0, 0, 0 }, { 0, 0, 0 }, 3795 /* int (struct _FcFontSet *, struct _FcStrSet *, struct _FcGlobalCache *, struct _FcBlanks *, const unsigned char *, int) */ },
+	/* 108 */ { EMU_HL_POINTER, 0, 109, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 3914 /* struct _FcGlobalCache * */ },
+	/* 109 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 3938 /* struct _FcGlobalCache */ },
+	/* 110 */ { EMU_HL_FUNCTION, 0, 6, 121, 0, { 0, 0, 0 }, { 0, 0, 0 }, 3960 /* void (void) */ },
+	/* 111 */ { EMU_HL_FUNCTION, 0, 19, 121, 3, { 0, 0, 0 }, { 0, 0, 0 }, 3972 /* struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, struct _FcObjectSet *) */ },
+	/* 112 */ { EMU_HL_POINTER, 0, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4056 /* struct _FcObjectSet * */ },
+	/* 113 */ { EMU_HL_STRUCT, 0, 0, 6, 5, { 20, 32, 20 }, { 4, 8, 4 }, 4078 /* struct _FcObjectSet */ },
+	/* 114 */ { EMU_HL_POINTER, 0, 115, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4098 /* const char ** */ },
+	/* 115 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 116, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4112 /* const char * */ },
+	/* 116 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 4125 /* const char */ },
+	/* 117 */ { EMU_HL_FUNCTION, 0, 22, 124, 3, { 0, 0, 0 }, { 0, 0, 0 }, 4136 /* struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, enum _FcResult *) */ },
+	/* 118 */ { EMU_HL_POINTER, 0, 119, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4215 /* enum _FcResult * */ },
+	/* 119 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 4232 /* enum _FcResult */ },
+	/* 120 */ { EMU_HL_FUNCTION, 0, 22, 127, 3, { 0, 0, 0 }, { 0, 0, 0 }, 4247 /* struct _FcPattern *(struct _FcConfig *, struct _FcPattern *, struct _FcPattern *) */ },
+	/* 121 */ { EMU_HL_FUNCTION, 0, 8, 130, 2, { 0, 0, 0 }, { 0, 0, 0 }, 4329 /* int (struct _FcFontSet *, struct _FcPattern *) */ },
+	/* 122 */ { EMU_HL_FUNCTION, 0, 19, 132, 0, { 0, 0, 0 }, { 0, 0, 0 }, 4376 /* struct _FcFontSet *(void) */ },
+	/* 123 */ { EMU_HL_FUNCTION, 0, 6, 132, 1, { 0, 0, 0 }, { 0, 0, 0 }, 4402 /* void (struct _FcFontSet *) */ },
+	/* 124 */ { EMU_HL_FUNCTION, 0, 19, 133, 5, { 0, 0, 0 }, { 0, 0, 0 }, 4429 /* struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, struct _FcObjectSet *) */ },
+	/* 125 */ { EMU_HL_POINTER, 0, 19, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4540 /* struct _FcFontSet ** */ },
+	/* 126 */ { EMU_HL_FUNCTION, 0, 22, 138, 5, { 0, 0, 0 }, { 0, 0, 0 }, 4561 /* struct _FcPattern *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, enum _FcResult *) */ },
+	/* 127 */ { EMU_HL_FUNCTION, 0, 6, 143, 1, { 0, 0, 0 }, { 0, 0, 0 }, 4667 /* void (const struct _FcFontSet *) */ },
+	/* 128 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 20, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4700 /* const struct _FcFontSet * */ },
+	/* 129 */ { EMU_HL_FUNCTION, 0, 19, 144, 7, { 0, 0, 0 }, { 0, 0, 0 }, 4726 /* struct _FcFontSet *(struct _FcConfig *, struct _FcFontSet **, int, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *) */ },
+	/* 130 */ { EMU_HL_POINTER, 0, 33, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 4859 /* struct _FcCharSet ** */ },
+	/* 131 */ { EMU_HL_FUNCTION, 0, 19, 151, 5, { 0, 0, 0 }, { 0, 0, 0 }, 4880 /* struct _FcFontSet *(struct _FcConfig *, struct _FcPattern *, int, struct _FcCharSet **, enum _FcResult *) */ },
+	/* 132 */ { EMU_HL_FUNCTION, 0, 15, 169, 2, { 0, 0, 0 }, { 0, 0, 0 }, 4986 /* unsigned int (struct FT_FaceRec_ *, unsigned int) */ },
+	/* 133 */ { EMU_HL_POINTER, 0, 134, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5036 /* struct FT_FaceRec_ * */ },
+	/* 134 */ { EMU_HL_STRUCT, 0, 0, 105, 31, { 132, 248, 132 }, { 4, 8, 4 }, 5057 /* struct FT_FaceRec_ */ },
+	/* 135 */ { EMU_HL_SINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5076 /* long */ },
+	/* 136 */ { EMU_HL_POINTER, 0, 137, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5081 /* char * */ },
+	/* 137 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 5088 /* char */ },
+	/* 138 */ { EMU_HL_POINTER, 0, 139, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5093 /* struct FT_Bitmap_Size_ * */ },
+	/* 139 */ { EMU_HL_STRUCT, 0, 0, 11, 5, { 16, 32, 16 }, { 4, 8, 4 }, 5118 /* struct FT_Bitmap_Size_ */ },
+	/* 140 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 2, 2, 2 }, { 2, 2, 2 }, 5141 /* short */ },
+	/* 141 */ { EMU_HL_POINTER, 0, 142, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5147 /* struct FT_CharMapRec_ ** */ },
+	/* 142 */ { EMU_HL_POINTER, 0, 143, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5172 /* struct FT_CharMapRec_ * */ },
+	/* 143 */ { EMU_HL_STRUCT, 0, 0, 16, 4, { 12, 16, 12 }, { 4, 8, 4 }, 5196 /* struct FT_CharMapRec_ */ },
+	/* 144 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 5218 /* enum FT_Encoding_ */ },
+	/* 145 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 2, 2, 2 }, { 2, 2, 2 }, 5236 /* unsigned short */ },
+	/* 146 */ { EMU_HL_STRUCT, 0, 0, 20, 2, { 8, 16, 8 }, { 4, 8, 4 }, 5251 /* struct FT_Generic_ */ },
+	/* 147 */ { EMU_HL_STRUCT, 0, 0, 22, 4, { 16, 32, 16 }, { 4, 8, 4 }, 5270 /* struct FT_BBox_ */ },
+	/* 148 */ { EMU_HL_POINTER, 0, 149, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5286 /* struct FT_GlyphSlotRec_ * */ },
+	/* 149 */ { EMU_HL_STRUCT, 0, 0, 50, 22, { 160, 304, 160 }, { 4, 8, 4 }, 5312 /* struct FT_GlyphSlotRec_ */ },
+	/* 150 */ { EMU_HL_POINTER, 0, 151, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5336 /* struct FT_LibraryRec_ * */ },
+	/* 151 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5360 /* struct FT_LibraryRec_ */ },
+	/* 152 */ { EMU_HL_STRUCT, 0, 0, 26, 8, { 32, 64, 32 }, { 4, 8, 4 }, 5382 /* struct FT_Glyph_Metrics_ */ },
+	/* 153 */ { EMU_HL_STRUCT, 0, 0, 34, 2, { 8, 16, 8 }, { 4, 8, 4 }, 5407 /* struct FT_Vector_ */ },
+	/* 154 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 5425 /* enum FT_Glyph_Format_ */ },
+	/* 155 */ { EMU_HL_STRUCT, 0, 0, 36, 8, { 24, 40, 24 }, { 4, 8, 4 }, 5447 /* struct FT_Bitmap_ */ },
+	/* 156 */ { EMU_HL_STRUCT, 0, 0, 44, 6, { 20, 40, 20 }, { 4, 8, 4 }, 5465 /* struct FT_Outline_ */ },
+	/* 157 */ { EMU_HL_POINTER, 0, 153, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5484 /* struct FT_Vector_ * */ },
+	/* 158 */ { EMU_HL_POINTER, 0, 145, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5504 /* unsigned short * */ },
+	/* 159 */ { EMU_HL_POINTER, 0, 160, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5521 /* struct FT_SubGlyphRec_ * */ },
+	/* 160 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5546 /* struct FT_SubGlyphRec_ */ },
+	/* 161 */ { EMU_HL_POINTER, 0, 162, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5569 /* struct FT_Slot_InternalRec_ * */ },
+	/* 162 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5599 /* struct FT_Slot_InternalRec_ */ },
+	/* 163 */ { EMU_HL_POINTER, 0, 164, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5627 /* struct FT_SizeRec_ * */ },
+	/* 164 */ { EMU_HL_STRUCT, 0, 0, 80, 4, { 44, 88, 44 }, { 4, 8, 4 }, 5648 /* struct FT_SizeRec_ */ },
+	/* 165 */ { EMU_HL_STRUCT, 0, 0, 72, 8, { 28, 56, 28 }, { 4, 8, 4 }, 5667 /* struct FT_Size_Metrics_ */ },
+	/* 166 */ { EMU_HL_POINTER, 0, 167, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5691 /* struct FT_Size_InternalRec_ * */ },
+	/* 167 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5721 /* struct FT_Size_InternalRec_ */ },
+	/* 168 */ { EMU_HL_POINTER, 0, 169, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5749 /* struct FT_DriverRec_ * */ },
+	/* 169 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 5772 /* struct FT_DriverRec_ */ },
+	/* 170 */ { EMU_HL_POINTER, 0, 171, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5793 /* struct FT_MemoryRec_ * */ },
+	/* 171 */ { EMU_HL_STRUCT, 0, 0, 84, 4, { 16, 32, 16 }, { 4, 8, 4 }, 5816 /* struct FT_MemoryRec_ */ },
+	/* 172 */ { EMU_HL_POINTER, 0, 173, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5837 /* void *(*)(struct FT_MemoryRec_ *, long) */ },
+	/* 173 */ { EMU_HL_FUNCTION, 0, 59, 156, 2, { 0, 0, 0 }, { 0, 0, 0 }, 5877 /* void *(struct FT_MemoryRec_ *, long) */ },
+	/* 174 */ { EMU_HL_POINTER, 0, 175, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5914 /* void (*)(struct FT_MemoryRec_ *, void *) */ },
+	/* 175 */ { EMU_HL_FUNCTION, 0, 6, 158, 2, { 0, 0, 0 }, { 0, 0, 0 }, 5955 /* void (struct FT_MemoryRec_ *, void *) */ },
+	/* 176 */ { EMU_HL_POINTER, 0, 177, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 5993 /* void *(*)(struct FT_MemoryRec_ *, long, long, void *) */ },
+	/* 177 */ { EMU_HL_FUNCTION, 0, 59, 160, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6047 /* void *(struct FT_MemoryRec_ *, long, long, void *) */ },
+	/* 178 */ { EMU_HL_POINTER, 0, 179, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6098 /* struct FT_StreamRec_ * */ },
+	/* 179 */ { EMU_HL_STRUCT, 0, 0, 90, 10, { 40, 80, 40 }, { 4, 8, 4 }, 6121 /* struct FT_StreamRec_ */ },
+	/* 180 */ { EMU_HL_UINT, 0, 0, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6142 /* unsigned long */ },
+	/* 181 */ { EMU_HL_UNION, 0, 0, 88, 2, { 4, 8, 4 }, { 4, 8, 4 }, 6156 /* union FT_StreamDesc_ */ },
+	/* 182 */ { EMU_HL_POINTER, 0, 183, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6177 /* unsigned long (*)(struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long) */ },
+	/* 183 */ { EMU_HL_FUNCTION, 0, 180, 164, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6266 /* unsigned long (struct FT_StreamRec_ *, unsigned long, unsigned char *, unsigned long) */ },
+	/* 184 */ { EMU_HL_POINTER, 0, 185, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6352 /* void (*)(struct FT_StreamRec_ *) */ },
+	/* 185 */ { EMU_HL_FUNCTION, 0, 6, 168, 1, { 0, 0, 0 }, { 0, 0, 0 }, 6385 /* void (struct FT_StreamRec_ *) */ },
+	/* 186 */ { EMU_HL_STRUCT, 0, 0, 103, 2, { 8, 16, 8 }, { 4, 8, 4 }, 6415 /* struct FT_ListRec_ */ },
+	/* 187 */ { EMU_HL_POINTER, 0, 188, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6434 /* struct FT_ListNodeRec_ * */ },
+	/* 188 */ { EMU_HL_STRUCT, 0, 0, 100, 3, { 12, 24, 12 }, { 4, 8, 4 }, 6459 /* struct FT_ListNodeRec_ */ },
+	/* 189 */ { EMU_HL_POINTER, 0, 190, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 6482 /* struct FT_Face_InternalRec_ * */ },
+	/* 190 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 6512 /* struct FT_Face_InternalRec_ */ },
+	/* 191 */ { EMU_HL_FUNCTION, 0, 33, 171, 2, { 0, 0, 0 }, { 0, 0, 0 }, 6540 /* struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *) */ },
+	/* 192 */ { EMU_HL_FUNCTION, 0, 33, 173, 3, { 0, 0, 0 }, { 0, 0, 0 }, 6602 /* struct _FcCharSet *(struct FT_FaceRec_ *, struct _FcBlanks *, int *) */ },
+	/* 193 */ { EMU_HL_FUNCTION, 0, 22, 176, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6671 /* struct _FcPattern *(const unsigned char *, unsigned int, struct _FcBlanks *, int *) */ },
+	/* 194 */ { EMU_HL_FUNCTION, 0, 15, 180, 5, { 0, 0, 0 }, { 0, 0, 0 }, 6755 /* unsigned int (const unsigned char *, unsigned int, struct _FcBlanks *, int *, struct _FcFontSet *) */ },
+	/* 195 */ { EMU_HL_FUNCTION, 0, 22, 185, 4, { 0, 0, 0 }, { 0, 0, 0 }, 6854 /* struct _FcPattern *(struct FT_FaceRec_ *, const unsigned char *, unsigned int, struct _FcBlanks *) */ },
+	/* 196 */ { EMU_HL_FUNCTION, 0, 70, 189, 0, { 0, 0, 0 }, { 0, 0, 0 }, 6953 /* struct _FcStrSet *(void) */ },
+	/* 197 */ { EMU_HL_FUNCTION, 0, 8, 189, 0, { 0, 0, 0 }, { 0, 0, 0 }, 6978 /* int (void) */ },
+	/* 198 */ { EMU_HL_FUNCTION, 0, 37, 189, 1, { 0, 0, 0 }, { 0, 0, 0 }, 6989 /* const struct _FcCharSet *(const unsigned char *) */ },
+	/* 199 */ { EMU_HL_FUNCTION, 0, 8, 190, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7038 /* int (struct _FcLangSet *, const unsigned char *) */ },
+	/* 200 */ { EMU_HL_POINTER, 0, 201, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7087 /* struct _FcLangSet * */ },
+	/* 201 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 7107 /* struct _FcLangSet */ },
+	/* 202 */ { EMU_HL_FUNCTION, 0, 203, 192, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7125 /* enum _FcLangResult (const struct _FcLangSet *, const struct _FcLangSet *) */ },
+	/* 203 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 7199 /* enum _FcLangResult */ },
+	/* 204 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 201, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7218 /* const struct _FcLangSet * */ },
+	/* 205 */ { EMU_HL_FUNCTION, 0, 8, 194, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7244 /* int (const struct _FcLangSet *, const struct _FcLangSet *) */ },
+	/* 206 */ { EMU_HL_FUNCTION, 0, 200, 196, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7303 /* struct _FcLangSet *(const struct _FcLangSet *) */ },
+	/* 207 */ { EMU_HL_FUNCTION, 0, 200, 197, 0, { 0, 0, 0 }, { 0, 0, 0 }, 7350 /* struct _FcLangSet *(void) */ },
+	/* 208 */ { EMU_HL_FUNCTION, 0, 6, 197, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7376 /* void (struct _FcLangSet *) */ },
+	/* 209 */ { EMU_HL_FUNCTION, 0, 70, 198, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7403 /* struct _FcStrSet *(const struct _FcLangSet *) */ },
+	/* 210 */ { EMU_HL_FUNCTION, 0, 203, 199, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7449 /* enum _FcLangResult (const struct _FcLangSet *, const unsigned char *) */ },
+	/* 211 */ { EMU_HL_FUNCTION, 0, 15, 201, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7519 /* unsigned int (const struct _FcLangSet *) */ },
+	/* 212 */ { EMU_HL_FUNCTION, 0, 200, 202, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7560 /* struct _FcLangSet *(const struct _FcLangSet *, const struct _FcLangSet *) */ },
+	/* 213 */ { EMU_HL_FUNCTION, 0, 214, 204, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7634 /* struct _FcMatrix *(const struct _FcMatrix *) */ },
+	/* 214 */ { EMU_HL_POINTER, 0, 215, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7679 /* struct _FcMatrix * */ },
+	/* 215 */ { EMU_HL_STRUCT, 0, 0, 136, 4, { 32, 32, 32 }, { 4, 8, 8 }, 7698 /* struct _FcMatrix */ },
+	/* 216 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, 7715 /* double */ },
+	/* 217 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 215, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 7722 /* const struct _FcMatrix * */ },
+	/* 218 */ { EMU_HL_FUNCTION, 0, 8, 205, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7747 /* int (const struct _FcMatrix *, const struct _FcMatrix *) */ },
+	/* 219 */ { EMU_HL_FUNCTION, 0, 6, 207, 3, { 0, 0, 0 }, { 0, 0, 0 }, 7804 /* void (struct _FcMatrix *, const struct _FcMatrix *, const struct _FcMatrix *) */ },
+	/* 220 */ { EMU_HL_FUNCTION, 0, 6, 210, 3, { 0, 0, 0 }, { 0, 0, 0 }, 7882 /* void (struct _FcMatrix *, double, double) */ },
+	/* 221 */ { EMU_HL_FUNCTION, 0, 8, 213, 2, { 0, 0, 0 }, { 0, 0, 0 }, 7924 /* int (const unsigned char *, int *) */ },
+	/* 222 */ { EMU_HL_FUNCTION, 0, 223, 215, 1, { 0, 0, 0 }, { 0, 0, 0 }, 7959 /* const struct _FcConstant *(const unsigned char *) */ },
+	/* 223 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 224, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8009 /* const struct _FcConstant * */ },
+	/* 224 */ { EMU_HL_STRUCT, 0, 0, 140, 3, { 12, 24, 12 }, { 4, 8, 4 }, 8036 /* const struct _FcConstant */ },
+	/* 225 */ { EMU_HL_FUNCTION, 0, 223, 216, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8061 /* const struct _FcConstant *(const unsigned char *, const char *) */ },
+	/* 226 */ { EMU_HL_FUNCTION, 0, 3, 218, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8125 /* const unsigned char *(const char *, int) */ },
+	/* 227 */ { EMU_HL_FUNCTION, 0, 228, 220, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8166 /* const struct _FcObjectType *(const char *) */ },
+	/* 228 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 229, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8209 /* const struct _FcObjectType * */ },
+	/* 229 */ { EMU_HL_STRUCT, 0, 0, 143, 2, { 8, 16, 8 }, { 4, 8, 4 }, 8238 /* const struct _FcObjectType */ },
+	/* 230 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 8265 /* enum _FcType */ },
+	/* 231 */ { EMU_HL_FUNCTION, 0, 22, 221, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8278 /* struct _FcPattern *(const unsigned char *) */ },
+	/* 232 */ { EMU_HL_FUNCTION, 0, 8, 222, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8321 /* int (const struct _FcConstant *, int) */ },
+	/* 233 */ { EMU_HL_FUNCTION, 0, 8, 224, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8359 /* int (const struct _FcObjectType *, int) */ },
+	/* 234 */ { EMU_HL_FUNCTION, 0, 10, 226, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8399 /* unsigned char *(struct _FcPattern *) */ },
+	/* 235 */ { EMU_HL_FUNCTION, 0, 8, 227, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8436 /* int (struct _FcObjectSet *, const char *) */ },
+	/* 236 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 112, 229, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8478 /* struct _FcObjectSet *(const char *, ...) */ },
+	/* 237 */ { EMU_HL_FUNCTION, 0, 112, 230, 0, { 0, 0, 0 }, { 0, 0, 0 }, 8519 /* struct _FcObjectSet *(void) */ },
+	/* 238 */ { EMU_HL_FUNCTION, 0, 6, 230, 1, { 0, 0, 0 }, { 0, 0, 0 }, 8547 /* void (struct _FcObjectSet *) */ },
+	/* 239 */ { EMU_HL_FUNCTION, 0, 112, 231, 2, { 0, 0, 0 }, { 0, 0, 0 }, 8576 /* struct _FcObjectSet *(const char *, struct __va_list_tag *) */ },
+	/* 240 */ { EMU_HL_POINTER, 0, 241, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8636 /* struct __va_list_tag * */ },
+	/* 241 */ { EMU_HL_FOREIGN, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 8659 /* struct __va_list_tag */ },
+	/* 242 */ { EMU_HL_FUNCTION, 0, 8, 233, 4, { 0, 0, 0 }, { 0, 0, 0 }, 8680 /* int (struct _FcPattern *, const char *, struct _FcValue, int) */ },
+	/* 243 */ { EMU_HL_STRUCT, 0, 0, 154, 2, { 12, 16, 12 }, { 4, 8, 4 }, 8742 /* struct _FcValue */ },
+	/* 244 */ { EMU_HL_UNION, 0, 0, 145, 9, { 8, 8, 8 }, { 4, 8, 4 }, 8758 /* union _FcValue::(unnamed at /usr/include/fontconfig/fontconfig.h:308:5) */ },
+	/* 245 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 246, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 8830 /* const struct _FcRange * */ },
+	/* 246 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 8854 /* const struct _FcRange */ },
+	/* 247 */ { EMU_HL_FUNCTION, 0, 8, 237, 3, { 0, 0, 0 }, { 0, 0, 0 }, 8876 /* int (struct _FcPattern *, const char *, int) */ },
+	/* 248 */ { EMU_HL_FUNCTION, 0, 8, 240, 3, { 0, 0, 0 }, { 0, 0, 0 }, 8921 /* int (struct _FcPattern *, const char *, const struct _FcCharSet *) */ },
+	/* 249 */ { EMU_HL_FUNCTION, 0, 8, 243, 3, { 0, 0, 0 }, { 0, 0, 0 }, 8988 /* int (struct _FcPattern *, const char *, double) */ },
+	/* 250 */ { EMU_HL_FUNCTION, 0, 8, 246, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9036 /* int (struct _FcPattern *, const char *, struct FT_FaceRec_ *) */ },
+	/* 251 */ { EMU_HL_FUNCTION, 0, 8, 249, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9098 /* int (struct _FcPattern *, const char *, const struct _FcLangSet *) */ },
+	/* 252 */ { EMU_HL_FUNCTION, 0, 8, 252, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9165 /* int (struct _FcPattern *, const char *, const struct _FcMatrix *) */ },
+	/* 253 */ { EMU_HL_FUNCTION, 0, 8, 255, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9231 /* int (struct _FcPattern *, const char *, const struct _FcRange *) */ },
+	/* 254 */ { EMU_HL_FUNCTION, 0, 8, 258, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9296 /* int (struct _FcPattern *, const char *, const unsigned char *) */ },
+	/* 255 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 22, 261, 1, { 0, 0, 0 }, { 0, 0, 0 }, 9359 /* struct _FcPattern *(struct _FcPattern *, ...) */ },
+	/* 256 */ { EMU_HL_FUNCTION, 0, 22, 262, 0, { 0, 0, 0 }, { 0, 0, 0 }, 9405 /* struct _FcPattern *(void) */ },
+	/* 257 */ { EMU_HL_FUNCTION, 0, 8, 262, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9431 /* int (struct _FcPattern *, const char *) */ },
+	/* 258 */ { EMU_HL_FUNCTION, 0, 22, 264, 1, { 0, 0, 0 }, { 0, 0, 0 }, 9471 /* struct _FcPattern *(const struct _FcPattern *) */ },
+	/* 259 */ { EMU_HL_FUNCTION, 0, 8, 265, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9518 /* int (const struct _FcPattern *, const struct _FcPattern *) */ },
+	/* 260 */ { EMU_HL_FUNCTION, 0, 8, 267, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9577 /* int (const struct _FcPattern *, const struct _FcPattern *, const struct _FcObjectSet *) */ },
+	/* 261 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 113, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9665 /* const struct _FcObjectSet * */ },
+	/* 262 */ { EMU_HL_FUNCTION, 0, 22, 270, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9693 /* struct _FcPattern *(struct _FcPattern *, const struct _FcObjectSet *) */ },
+	/* 263 */ { EMU_HL_FUNCTION, 0, 8, 272, 3, { 0, 0, 0 }, { 0, 0, 0 }, 9763 /* int (const struct _FcPattern *, struct _FcPatternIter *, const char *) */ },
+	/* 264 */ { EMU_HL_POINTER, 0, 265, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9834 /* struct _FcPatternIter * */ },
+	/* 265 */ { EMU_HL_STRUCT, 0, 0, 156, 2, { 8, 16, 8 }, { 4, 8, 4 }, 9858 /* struct _FcPatternIter */ },
+	/* 266 */ { EMU_HL_FUNCTION, 0, 10, 275, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9880 /* unsigned char *(struct _FcPattern *, const unsigned char *) */ },
+	/* 267 */ { EMU_HL_FUNCTION, 0, 119, 277, 4, { 0, 0, 0 }, { 0, 0, 0 }, 9940 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *) */ },
+	/* 268 */ { EMU_HL_POINTER, 0, 243, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10021 /* struct _FcValue * */ },
+	/* 269 */ { EMU_HL_FUNCTION, 0, 119, 281, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10039 /* enum _FcResult (const struct _FcPattern *, const char *, int, int *) */ },
+	/* 270 */ { EMU_HL_FUNCTION, 0, 119, 285, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10108 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcCharSet **) */ },
+	/* 271 */ { EMU_HL_FUNCTION, 0, 119, 289, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10192 /* enum _FcResult (const struct _FcPattern *, const char *, int, double *) */ },
+	/* 272 */ { EMU_HL_POINTER, 0, 216, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10264 /* double * */ },
+	/* 273 */ { EMU_HL_FUNCTION, 0, 119, 293, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10273 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct FT_FaceRec_ **) */ },
+	/* 274 */ { EMU_HL_POINTER, 0, 133, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10358 /* struct FT_FaceRec_ ** */ },
+	/* 275 */ { EMU_HL_FUNCTION, 0, 119, 297, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10380 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcLangSet **) */ },
+	/* 276 */ { EMU_HL_POINTER, 0, 200, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10464 /* struct _FcLangSet ** */ },
+	/* 277 */ { EMU_HL_FUNCTION, 0, 119, 301, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10485 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcMatrix **) */ },
+	/* 278 */ { EMU_HL_POINTER, 0, 214, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10568 /* struct _FcMatrix ** */ },
+	/* 279 */ { EMU_HL_FUNCTION, 0, 119, 305, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10588 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcRange **) */ },
+	/* 280 */ { EMU_HL_POINTER, 0, 281, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10670 /* struct _FcRange ** */ },
+	/* 281 */ { EMU_HL_POINTER, 0, 246, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10689 /* struct _FcRange * */ },
+	/* 282 */ { EMU_HL_FUNCTION, 0, 119, 309, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10707 /* enum _FcResult (const struct _FcPattern *, const char *, int, unsigned char **) */ },
+	/* 283 */ { EMU_HL_FUNCTION, 0, 119, 313, 5, { 0, 0, 0 }, { 0, 0, 0 }, 10787 /* enum _FcResult (const struct _FcPattern *, const char *, int, struct _FcValue *, enum _FcValueBinding *) */ },
+	/* 284 */ { EMU_HL_POINTER, 0, 285, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 10892 /* enum _FcValueBinding * */ },
+	/* 285 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 10915 /* enum _FcValueBinding */ },
+	/* 286 */ { EMU_HL_FUNCTION, 0, 15, 318, 1, { 0, 0, 0 }, { 0, 0, 0 }, 10936 /* unsigned int (const struct _FcPattern *) */ },
+	/* 287 */ { EMU_HL_FUNCTION, 0, 8, 319, 4, { 0, 0, 0 }, { 0, 0, 0 }, 10977 /* int (const struct _FcPattern *, struct _FcPatternIter *, const struct _FcPattern *, struct _FcPatternIter *) */ },
+	/* 288 */ { EMU_HL_FUNCTION, 0, 115, 323, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11086 /* const char *(const struct _FcPattern *, struct _FcPatternIter *) */ },
+	/* 289 */ { EMU_HL_FUNCTION, 0, 119, 325, 5, { 0, 0, 0 }, { 0, 0, 0 }, 11151 /* enum _FcResult (const struct _FcPattern *, struct _FcPatternIter *, int, struct _FcValue *, enum _FcValueBinding *) */ },
+	/* 290 */ { EMU_HL_FUNCTION, 0, 8, 330, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11267 /* int (const struct _FcPattern *, struct _FcPatternIter *) */ },
+	/* 291 */ { EMU_HL_FUNCTION, 0, 6, 332, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11324 /* void (const struct _FcPattern *, struct _FcPatternIter *) */ },
+	/* 292 */ { EMU_HL_FUNCTION, 0, 8, 334, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11382 /* int (const struct _FcPattern *) */ },
+	/* 293 */ { EMU_HL_FUNCTION, 0, 6, 335, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11414 /* void (const struct _FcPattern *) */ },
+	/* 294 */ { EMU_HL_FUNCTION, 0, 22, 336, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11447 /* struct _FcPattern *(struct _FcPattern *, struct __va_list_tag *) */ },
+	/* 295 */ { EMU_HL_FUNCTION, 0, 281, 338, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11512 /* struct _FcRange *(const struct _FcRange *) */ },
+	/* 296 */ { EMU_HL_FUNCTION, 0, 281, 339, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11555 /* struct _FcRange *(double, double) */ },
+	/* 297 */ { EMU_HL_FUNCTION, 0, 281, 341, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11589 /* struct _FcRange *(unsigned int, unsigned int) */ },
+	/* 298 */ { EMU_HL_FUNCTION, 0, 6, 343, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11635 /* void (struct _FcRange *) */ },
+	/* 299 */ { EMU_HL_FUNCTION, 0, 8, 344, 3, { 0, 0, 0 }, { 0, 0, 0 }, 11660 /* int (const struct _FcRange *, double *, double *) */ },
+	/* 300 */ { EMU_HL_FUNCTION, EMU_HL_F_VARIADIC, 10, 347, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11710 /* unsigned char *(const unsigned char *, ...) */ },
+	/* 301 */ { EMU_HL_FUNCTION, 0, 8, 348, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11754 /* int (const unsigned char *, const unsigned char *) */ },
+	/* 302 */ { EMU_HL_FUNCTION, 0, 6, 350, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11805 /* void (unsigned char *) */ },
+	/* 303 */ { EMU_HL_FUNCTION, 0, 67, 351, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11828 /* struct _FcStrList *(struct _FcStrSet *) */ },
+	/* 304 */ { EMU_HL_FUNCTION, 0, 6, 352, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11868 /* void (struct _FcStrList *) */ },
+	/* 305 */ { EMU_HL_FUNCTION, 0, 10, 353, 1, { 0, 0, 0 }, { 0, 0, 0 }, 11895 /* unsigned char *(struct _FcStrList *) */ },
+	/* 306 */ { EMU_HL_FUNCTION, 0, 10, 354, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11932 /* unsigned char *(const unsigned char *, const unsigned char *) */ },
+	/* 307 */ { EMU_HL_FUNCTION, 0, 8, 356, 2, { 0, 0, 0 }, { 0, 0, 0 }, 11994 /* int (struct _FcStrSet *, const unsigned char *) */ },
+	/* 308 */ { EMU_HL_FUNCTION, 0, 6, 358, 1, { 0, 0, 0 }, { 0, 0, 0 }, 12042 /* void (struct _FcStrSet *) */ },
+	/* 309 */ { EMU_HL_FUNCTION, 0, 8, 359, 2, { 0, 0, 0 }, { 0, 0, 0 }, 12068 /* int (struct _FcStrSet *, struct _FcStrSet *) */ },
+	/* 310 */ { EMU_HL_FUNCTION, 0, 3, 361, 2, { 0, 0, 0 }, { 0, 0, 0 }, 12113 /* const unsigned char *(const unsigned char *, const unsigned char *) */ },
+	/* 311 */ { EMU_HL_FUNCTION, 0, 8, 363, 2, { 0, 0, 0 }, { 0, 0, 0 }, 12181 /* int (unsigned int, unsigned char *) */ },
+	/* 312 */ { EMU_HL_FUNCTION, 0, 8, 365, 5, { 0, 0, 0 }, { 0, 0, 0 }, 12217 /* int (const unsigned char *, FcEndian, int, int *, int *) */ },
+	/* 313 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 12274 /* FcEndian */ },
+	/* 314 */ { EMU_HL_FUNCTION, 0, 8, 370, 4, { 0, 0, 0 }, { 0, 0, 0 }, 12283 /* int (const unsigned char *, FcEndian, unsigned int *, int) */ },
+	/* 315 */ { EMU_HL_FUNCTION, 0, 8, 374, 4, { 0, 0, 0 }, { 0, 0, 0 }, 12342 /* int (const unsigned char *, int, int *, int *) */ },
+	/* 316 */ { EMU_HL_FUNCTION, 0, 8, 378, 3, { 0, 0, 0 }, { 0, 0, 0 }, 12389 /* int (const unsigned char *, unsigned int *, int) */ },
+	/* 317 */ { EMU_HL_FUNCTION, 0, 6, 381, 1, { 0, 0, 0 }, { 0, 0, 0 }, 12438 /* void (struct _FcValue) */ },
+	/* 318 */ { EMU_HL_FUNCTION, 0, 8, 382, 2, { 0, 0, 0 }, { 0, 0, 0 }, 12461 /* int (struct _FcValue, struct _FcValue) */ },
+	/* 319 */ { EMU_HL_FUNCTION, 0, 243, 384, 1, { 0, 0, 0 }, { 0, 0, 0 }, 12500 /* struct _FcValue (struct _FcValue) */ },
+	/* 320 */ { EMU_HL_FUNCTION, 0, 216, 385, 1, { 0, 0, 0 }, { 0, 0, 0 }, 12534 /* double (double) */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 8, 0, 0, 0, { 0, 0, 0 }, "nfont" },
-	{ 8, 0, 0, 0, { 32, 32, 32 }, "sfont" },
-	{ 21, 0, EMU_HL_FA_COUNT_FIELD, 0, { 64, 64, 64 }, "fonts" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "dummy1" },
-	{ 59, 0, 0, 0, { 32, 64, 32 }, "dummy2" },
-	{ 59, 0, 0, 0, { 64, 128, 64 }, "dummy3" },
-	{ 8, 0, 0, 0, { 0, 0, 0 }, "nobject" },
-	{ 8, 0, 0, 0, { 32, 32, 32 }, "sobject" },
-	{ 114, 0, EMU_HL_FA_COUNT_FIELD, 0, { 64, 64, 64 }, "objects" },
-	{ 8, 0, 0, 0, { 96, 128, 96 }, "nobjIds" },
-	{ 48, 0, 0, 0, { 128, 192, 128 }, "objIds" },
-	{ 140, 0, 0, 0, { 0, 0, 0 }, "height" },
-	{ 140, 0, 0, 0, { 16, 16, 16 }, "width" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "size" },
-	{ 135, 0, 0, 0, { 64, 128, 64 }, "x_ppem" },
-	{ 135, 0, 0, 0, { 96, 192, 96 }, "y_ppem" },
-	{ 133, 0, 0, 0, { 0, 0, 0 }, "face" },
-	{ 144, 0, 0, 0, { 32, 64, 32 }, "encoding" },
-	{ 145, 0, 0, 0, { 64, 96, 64 }, "platform_id" },
-	{ 145, 0, 0, 0, { 80, 112, 80 }, "encoding_id" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "data" },
-	{ 85, 0, 0, 0, { 32, 64, 32 }, "finalizer" },
-	{ 135, 0, 0, 0, { 0, 0, 0 }, "xMin" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "yMin" },
-	{ 135, 0, 0, 0, { 64, 128, 64 }, "xMax" },
-	{ 135, 0, 0, 0, { 96, 192, 96 }, "yMax" },
-	{ 135, 0, 0, 0, { 0, 0, 0 }, "width" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "height" },
-	{ 135, 0, 0, 0, { 64, 128, 64 }, "horiBearingX" },
-	{ 135, 0, 0, 0, { 96, 192, 96 }, "horiBearingY" },
-	{ 135, 0, 0, 0, { 128, 256, 128 }, "horiAdvance" },
-	{ 135, 0, 0, 0, { 160, 320, 160 }, "vertBearingX" },
-	{ 135, 0, 0, 0, { 192, 384, 192 }, "vertBearingY" },
-	{ 135, 0, 0, 0, { 224, 448, 224 }, "vertAdvance" },
-	{ 135, 0, 0, 0, { 0, 0, 0 }, "x" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "y" },
-	{ 15, 0, 0, 0, { 0, 0, 0 }, "rows" },
-	{ 15, 0, 0, 0, { 32, 32, 32 }, "width" },
-	{ 8, 0, 0, 0, { 64, 64, 64 }, "pitch" },
-	{ 10, 0, 0, 0, { 96, 128, 96 }, "buffer" },
-	{ 145, 0, 0, 0, { 128, 192, 128 }, "num_grays" },
-	{ 11, 0, 0, 0, { 144, 208, 144 }, "pixel_mode" },
-	{ 11, 0, 0, 0, { 152, 216, 152 }, "palette_mode" },
-	{ 59, 0, 0, 0, { 160, 256, 160 }, "palette" },
-	{ 145, 0, 0, 0, { 0, 0, 0 }, "n_contours" },
-	{ 145, 0, 0, 0, { 16, 16, 16 }, "n_points" },
-	{ 157, 0, 0, 0, { 32, 64, 32 }, "points" },
-	{ 10, 0, 0, 0, { 64, 128, 64 }, "tags" },
-	{ 158, 0, 0, 0, { 96, 192, 96 }, "contours" },
-	{ 8, 0, 0, 0, { 128, 256, 128 }, "flags" },
-	{ 150, 0, 0, 0, { 0, 0, 0 }, "library" },
-	{ 133, 0, 0, 0, { 32, 64, 32 }, "face" },
-	{ 148, 0, 0, 0, { 64, 128, 64 }, "next" },
-	{ 15, 0, 0, 0, { 96, 192, 96 }, "glyph_index" },
-	{ 146, 0, 0, 0, { 128, 256, 128 }, "generic" },
-	{ 152, 0, 0, 0, { 192, 384, 192 }, "metrics" },
-	{ 135, 0, 0, 0, { 448, 896, 448 }, "linearHoriAdvance" },
-	{ 135, 0, 0, 0, { 480, 960, 480 }, "linearVertAdvance" },
-	{ 153, 0, 0, 0, { 512, 1024, 512 }, "advance" },
-	{ 154, 0, 0, 0, { 576, 1152, 576 }, "format" },
-	{ 155, 0, 0, 0, { 608, 1216, 608 }, "bitmap" },
-	{ 8, 0, 0, 0, { 800, 1536, 800 }, "bitmap_left" },
-	{ 8, 0, 0, 0, { 832, 1568, 832 }, "bitmap_top" },
-	{ 156, 0, 0, 0, { 864, 1600, 864 }, "outline" },
-	{ 15, 0, 0, 0, { 1024, 1920, 1024 }, "num_subglyphs" },
-	{ 159, 0, 0, 0, { 1056, 1984, 1056 }, "subglyphs" },
-	{ 59, 0, 0, 0, { 1088, 2048, 1088 }, "control_data" },
-	{ 135, 0, 0, 0, { 1120, 2112, 1120 }, "control_len" },
-	{ 135, 0, 0, 0, { 1152, 2176, 1152 }, "lsb_delta" },
-	{ 135, 0, 0, 0, { 1184, 2240, 1184 }, "rsb_delta" },
-	{ 59, 0, 0, 0, { 1216, 2304, 1216 }, "other" },
-	{ 161, 0, 0, 0, { 1248, 2368, 1248 }, "internal" },
-	{ 145, 0, 0, 0, { 0, 0, 0 }, "x_ppem" },
-	{ 145, 0, 0, 0, { 16, 16, 16 }, "y_ppem" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "x_scale" },
-	{ 135, 0, 0, 0, { 64, 128, 64 }, "y_scale" },
-	{ 135, 0, 0, 0, { 96, 192, 96 }, "ascender" },
-	{ 135, 0, 0, 0, { 128, 256, 128 }, "descender" },
-	{ 135, 0, 0, 0, { 160, 320, 160 }, "height" },
-	{ 135, 0, 0, 0, { 192, 384, 192 }, "max_advance" },
-	{ 133, 0, 0, 0, { 0, 0, 0 }, "face" },
-	{ 146, 0, 0, 0, { 32, 64, 32 }, "generic" },
-	{ 165, 0, 0, 0, { 96, 192, 96 }, "metrics" },
-	{ 166, 0, 0, 0, { 320, 640, 320 }, "internal" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "user" },
-	{ 172, 0, 0, 0, { 32, 64, 32 }, "alloc" },
-	{ 174, 0, 0, 0, { 64, 128, 64 }, "free" },
-	{ 176, 0, 0, 0, { 96, 192, 96 }, "realloc" },
-	{ 135, 0, 0, 0, { 0, 0, 0 }, "value" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "pointer" },
-	{ 10, 0, 0, 0, { 0, 0, 0 }, "base" },
-	{ 180, 0, 0, 0, { 32, 64, 32 }, "size" },
-	{ 180, 0, 0, 0, { 64, 128, 64 }, "pos" },
-	{ 181, 0, 0, 0, { 96, 192, 96 }, "descriptor" },
-	{ 181, 0, 0, 0, { 128, 256, 128 }, "pathname" },
-	{ 182, 0, 0, 0, { 160, 320, 160 }, "read" },
-	{ 184, 0, 0, 0, { 192, 384, 192 }, "close" },
-	{ 170, 0, 0, 0, { 224, 448, 224 }, "memory" },
-	{ 10, 0, 0, 0, { 256, 512, 256 }, "cursor" },
-	{ 10, 0, 0, 0, { 288, 576, 288 }, "limit" },
-	{ 187, 0, 0, 0, { 0, 0, 0 }, "prev" },
-	{ 187, 0, 0, 0, { 32, 64, 32 }, "next" },
-	{ 59, 0, 0, 0, { 64, 128, 64 }, "data" },
-	{ 187, 0, 0, 0, { 0, 0, 0 }, "head" },
-	{ 187, 0, 0, 0, { 32, 64, 32 }, "tail" },
-	{ 135, 0, 0, 0, { 0, 0, 0 }, "num_faces" },
-	{ 135, 0, 0, 0, { 32, 64, 32 }, "face_index" },
-	{ 135, 0, 0, 0, { 64, 128, 64 }, "face_flags" },
-	{ 135, 0, 0, 0, { 96, 192, 96 }, "style_flags" },
-	{ 135, 0, 0, 0, { 128, 256, 128 }, "num_glyphs" },
-	{ 136, 0, 0, 0, { 160, 320, 160 }, "family_name" },
-	{ 136, 0, 0, 0, { 192, 384, 192 }, "style_name" },
-	{ 8, 0, 0, 0, { 224, 448, 224 }, "num_fixed_sizes" },
-	{ 138, 0, 0, 0, { 256, 512, 256 }, "available_sizes" },
-	{ 8, 0, 0, 0, { 288, 576, 288 }, "num_charmaps" },
-	{ 141, 0, 0, 0, { 320, 640, 320 }, "charmaps" },
-	{ 146, 0, 0, 0, { 352, 704, 352 }, "generic" },
-	{ 147, 0, 0, 0, { 416, 832, 416 }, "bbox" },
-	{ 145, 0, 0, 0, { 544, 1088, 544 }, "units_per_EM" },
-	{ 140, 0, 0, 0, { 560, 1104, 560 }, "ascender" },
-	{ 140, 0, 0, 0, { 576, 1120, 576 }, "descender" },
-	{ 140, 0, 0, 0, { 592, 1136, 592 }, "height" },
-	{ 140, 0, 0, 0, { 608, 1152, 608 }, "max_advance_width" },
-	{ 140, 0, 0, 0, { 624, 1168, 624 }, "max_advance_height" },
-	{ 140, 0, 0, 0, { 640, 1184, 640 }, "underline_position" },
-	{ 140, 0, 0, 0, { 656, 1200, 656 }, "underline_thickness" },
-	{ 148, 0, 0, 0, { 672, 1216, 672 }, "glyph" },
-	{ 163, 0, 0, 0, { 704, 1280, 704 }, "size" },
-	{ 142, 0, 0, 0, { 736, 1344, 736 }, "charmap" },
-	{ 168, 0, 0, 0, { 768, 1408, 768 }, "driver" },
-	{ 170, 0, 0, 0, { 800, 1472, 800 }, "memory" },
-	{ 178, 0, 0, 0, { 832, 1536, 832 }, "stream" },
-	{ 186, 0, 0, 0, { 864, 1600, 864 }, "sizes_list" },
-	{ 146, 0, 0, 0, { 928, 1728, 928 }, "autohint" },
-	{ 59, 0, 0, 0, { 992, 1856, 992 }, "extensions" },
-	{ 189, 0, 0, 0, { 1024, 1920, 1024 }, "internal" },
-	{ 216, 0, 0, 0, { 0, 0, 0 }, "xx" },
-	{ 216, 0, 0, 0, { 64, 64, 64 }, "xy" },
-	{ 216, 0, 0, 0, { 128, 128, 128 }, "yx" },
-	{ 216, 0, 0, 0, { 192, 192, 192 }, "yy" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "name" },
-	{ 115, 0, 0, 0, { 32, 64, 32 }, "object" },
-	{ 8, 0, 0, 0, { 64, 128, 64 }, "value" },
-	{ 136, 0, 0, 0, { 0, 0, 0 }, "object" },
-	{ 230, 0, 0, 0, { 32, 64, 32 }, "type" },
-	{ 3, 0, 0, 0, { 0, 0, 0 }, "s" },
-	{ 8, 0, 0, 0, { 0, 0, 0 }, "i" },
-	{ 8, 0, 0, 0, { 0, 0, 0 }, "b" },
-	{ 216, 0, 0, 0, { 0, 0, 0 }, "d" },
-	{ 217, 0, 0, 0, { 0, 0, 0 }, "m" },
-	{ 37, 0, 0, 0, { 0, 0, 0 }, "c" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "f" },
-	{ 204, 0, 0, 0, { 0, 0, 0 }, "l" },
-	{ 245, 0, 0, 0, { 0, 0, 0 }, "r" },
-	{ 230, 0, 0, 0, { 0, 0, 0 }, "type" },
-	{ 244, 0, 0, 0, { 32, 64, 32 }, "u" },
-	{ 59, 0, 0, 0, { 0, 0, 0 }, "dummy1" },
-	{ 59, 0, 0, 0, { 32, 64, 32 }, "dummy2" },
+	{ 8, 0, 0, 0, { 0, 0, 0 }, 12550 /* nfont */ },
+	{ 8, 0, 0, 0, { 32, 32, 32 }, 12556 /* sfont */ },
+	{ 21, 0, EMU_HL_FA_COUNT_FIELD, 0, { 64, 64, 64 }, 12562 /* fonts */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 12568 /* dummy1 */ },
+	{ 59, 0, 0, 0, { 32, 64, 32 }, 12575 /* dummy2 */ },
+	{ 59, 0, 0, 0, { 64, 128, 64 }, 12582 /* dummy3 */ },
+	{ 8, 0, 0, 0, { 0, 0, 0 }, 12589 /* nobject */ },
+	{ 8, 0, 0, 0, { 32, 32, 32 }, 12597 /* sobject */ },
+	{ 114, 0, EMU_HL_FA_COUNT_FIELD, 0, { 64, 64, 64 }, 12605 /* objects */ },
+	{ 8, 0, 0, 0, { 96, 128, 96 }, 12613 /* nobjIds */ },
+	{ 48, 0, 0, 0, { 128, 192, 128 }, 12621 /* objIds */ },
+	{ 140, 0, 0, 0, { 0, 0, 0 }, 12628 /* height */ },
+	{ 140, 0, 0, 0, { 16, 16, 16 }, 12635 /* width */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 12641 /* size */ },
+	{ 135, 0, 0, 0, { 64, 128, 64 }, 12646 /* x_ppem */ },
+	{ 135, 0, 0, 0, { 96, 192, 96 }, 12653 /* y_ppem */ },
+	{ 133, 0, 0, 0, { 0, 0, 0 }, 12660 /* face */ },
+	{ 144, 0, 0, 0, { 32, 64, 32 }, 12665 /* encoding */ },
+	{ 145, 0, 0, 0, { 64, 96, 64 }, 12674 /* platform_id */ },
+	{ 145, 0, 0, 0, { 80, 112, 80 }, 12686 /* encoding_id */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 12698 /* data */ },
+	{ 85, 0, 0, 0, { 32, 64, 32 }, 12703 /* finalizer */ },
+	{ 135, 0, 0, 0, { 0, 0, 0 }, 12713 /* xMin */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 12718 /* yMin */ },
+	{ 135, 0, 0, 0, { 64, 128, 64 }, 12723 /* xMax */ },
+	{ 135, 0, 0, 0, { 96, 192, 96 }, 12728 /* yMax */ },
+	{ 135, 0, 0, 0, { 0, 0, 0 }, 12635 /* width */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 12628 /* height */ },
+	{ 135, 0, 0, 0, { 64, 128, 64 }, 12733 /* horiBearingX */ },
+	{ 135, 0, 0, 0, { 96, 192, 96 }, 12746 /* horiBearingY */ },
+	{ 135, 0, 0, 0, { 128, 256, 128 }, 12759 /* horiAdvance */ },
+	{ 135, 0, 0, 0, { 160, 320, 160 }, 12771 /* vertBearingX */ },
+	{ 135, 0, 0, 0, { 192, 384, 192 }, 12784 /* vertBearingY */ },
+	{ 135, 0, 0, 0, { 224, 448, 224 }, 12797 /* vertAdvance */ },
+	{ 135, 0, 0, 0, { 0, 0, 0 }, 12809 /* x */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 12811 /* y */ },
+	{ 15, 0, 0, 0, { 0, 0, 0 }, 12813 /* rows */ },
+	{ 15, 0, 0, 0, { 32, 32, 32 }, 12635 /* width */ },
+	{ 8, 0, 0, 0, { 64, 64, 64 }, 12818 /* pitch */ },
+	{ 10, 0, 0, 0, { 96, 128, 96 }, 12824 /* buffer */ },
+	{ 145, 0, 0, 0, { 128, 192, 128 }, 12831 /* num_grays */ },
+	{ 11, 0, 0, 0, { 144, 208, 144 }, 12841 /* pixel_mode */ },
+	{ 11, 0, 0, 0, { 152, 216, 152 }, 12852 /* palette_mode */ },
+	{ 59, 0, 0, 0, { 160, 256, 160 }, 12865 /* palette */ },
+	{ 145, 0, 0, 0, { 0, 0, 0 }, 12873 /* n_contours */ },
+	{ 145, 0, 0, 0, { 16, 16, 16 }, 12884 /* n_points */ },
+	{ 157, 0, 0, 0, { 32, 64, 32 }, 12893 /* points */ },
+	{ 10, 0, 0, 0, { 64, 128, 64 }, 12900 /* tags */ },
+	{ 158, 0, 0, 0, { 96, 192, 96 }, 12905 /* contours */ },
+	{ 8, 0, 0, 0, { 128, 256, 128 }, 12914 /* flags */ },
+	{ 150, 0, 0, 0, { 0, 0, 0 }, 12920 /* library */ },
+	{ 133, 0, 0, 0, { 32, 64, 32 }, 12660 /* face */ },
+	{ 148, 0, 0, 0, { 64, 128, 64 }, 12928 /* next */ },
+	{ 15, 0, 0, 0, { 96, 192, 96 }, 12933 /* glyph_index */ },
+	{ 146, 0, 0, 0, { 128, 256, 128 }, 12945 /* generic */ },
+	{ 152, 0, 0, 0, { 192, 384, 192 }, 12953 /* metrics */ },
+	{ 135, 0, 0, 0, { 448, 896, 448 }, 12961 /* linearHoriAdvance */ },
+	{ 135, 0, 0, 0, { 480, 960, 480 }, 12979 /* linearVertAdvance */ },
+	{ 153, 0, 0, 0, { 512, 1024, 512 }, 12997 /* advance */ },
+	{ 154, 0, 0, 0, { 576, 1152, 576 }, 13005 /* format */ },
+	{ 155, 0, 0, 0, { 608, 1216, 608 }, 13012 /* bitmap */ },
+	{ 8, 0, 0, 0, { 800, 1536, 800 }, 13019 /* bitmap_left */ },
+	{ 8, 0, 0, 0, { 832, 1568, 832 }, 13031 /* bitmap_top */ },
+	{ 156, 0, 0, 0, { 864, 1600, 864 }, 13042 /* outline */ },
+	{ 15, 0, 0, 0, { 1024, 1920, 1024 }, 13050 /* num_subglyphs */ },
+	{ 159, 0, 0, 0, { 1056, 1984, 1056 }, 13064 /* subglyphs */ },
+	{ 59, 0, 0, 0, { 1088, 2048, 1088 }, 13074 /* control_data */ },
+	{ 135, 0, 0, 0, { 1120, 2112, 1120 }, 13087 /* control_len */ },
+	{ 135, 0, 0, 0, { 1152, 2176, 1152 }, 13099 /* lsb_delta */ },
+	{ 135, 0, 0, 0, { 1184, 2240, 1184 }, 13109 /* rsb_delta */ },
+	{ 59, 0, 0, 0, { 1216, 2304, 1216 }, 13119 /* other */ },
+	{ 161, 0, 0, 0, { 1248, 2368, 1248 }, 13125 /* internal */ },
+	{ 145, 0, 0, 0, { 0, 0, 0 }, 12646 /* x_ppem */ },
+	{ 145, 0, 0, 0, { 16, 16, 16 }, 12653 /* y_ppem */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 13134 /* x_scale */ },
+	{ 135, 0, 0, 0, { 64, 128, 64 }, 13142 /* y_scale */ },
+	{ 135, 0, 0, 0, { 96, 192, 96 }, 13150 /* ascender */ },
+	{ 135, 0, 0, 0, { 128, 256, 128 }, 13159 /* descender */ },
+	{ 135, 0, 0, 0, { 160, 320, 160 }, 12628 /* height */ },
+	{ 135, 0, 0, 0, { 192, 384, 192 }, 13169 /* max_advance */ },
+	{ 133, 0, 0, 0, { 0, 0, 0 }, 12660 /* face */ },
+	{ 146, 0, 0, 0, { 32, 64, 32 }, 12945 /* generic */ },
+	{ 165, 0, 0, 0, { 96, 192, 96 }, 12953 /* metrics */ },
+	{ 166, 0, 0, 0, { 320, 640, 320 }, 13125 /* internal */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 13181 /* user */ },
+	{ 172, 0, 0, 0, { 32, 64, 32 }, 13186 /* alloc */ },
+	{ 174, 0, 0, 0, { 64, 128, 64 }, 13192 /* free */ },
+	{ 176, 0, 0, 0, { 96, 192, 96 }, 13197 /* realloc */ },
+	{ 135, 0, 0, 0, { 0, 0, 0 }, 13205 /* value */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 13211 /* pointer */ },
+	{ 10, 0, 0, 0, { 0, 0, 0 }, 13219 /* base */ },
+	{ 180, 0, 0, 0, { 32, 64, 32 }, 12641 /* size */ },
+	{ 180, 0, 0, 0, { 64, 128, 64 }, 13224 /* pos */ },
+	{ 181, 0, 0, 0, { 96, 192, 96 }, 13228 /* descriptor */ },
+	{ 181, 0, 0, 0, { 128, 256, 128 }, 13239 /* pathname */ },
+	{ 182, 0, 0, 0, { 160, 320, 160 }, 13248 /* read */ },
+	{ 184, 0, 0, 0, { 192, 384, 192 }, 13253 /* close */ },
+	{ 170, 0, 0, 0, { 224, 448, 224 }, 13259 /* memory */ },
+	{ 10, 0, 0, 0, { 256, 512, 256 }, 13266 /* cursor */ },
+	{ 10, 0, 0, 0, { 288, 576, 288 }, 13273 /* limit */ },
+	{ 187, 0, 0, 0, { 0, 0, 0 }, 13279 /* prev */ },
+	{ 187, 0, 0, 0, { 32, 64, 32 }, 12928 /* next */ },
+	{ 59, 0, 0, 0, { 64, 128, 64 }, 12698 /* data */ },
+	{ 187, 0, 0, 0, { 0, 0, 0 }, 13284 /* head */ },
+	{ 187, 0, 0, 0, { 32, 64, 32 }, 13289 /* tail */ },
+	{ 135, 0, 0, 0, { 0, 0, 0 }, 13294 /* num_faces */ },
+	{ 135, 0, 0, 0, { 32, 64, 32 }, 13304 /* face_index */ },
+	{ 135, 0, 0, 0, { 64, 128, 64 }, 13315 /* face_flags */ },
+	{ 135, 0, 0, 0, { 96, 192, 96 }, 13326 /* style_flags */ },
+	{ 135, 0, 0, 0, { 128, 256, 128 }, 13338 /* num_glyphs */ },
+	{ 136, 0, 0, 0, { 160, 320, 160 }, 13349 /* family_name */ },
+	{ 136, 0, 0, 0, { 192, 384, 192 }, 13361 /* style_name */ },
+	{ 8, 0, 0, 0, { 224, 448, 224 }, 13372 /* num_fixed_sizes */ },
+	{ 138, 0, 0, 0, { 256, 512, 256 }, 13388 /* available_sizes */ },
+	{ 8, 0, 0, 0, { 288, 576, 288 }, 13404 /* num_charmaps */ },
+	{ 141, 0, 0, 0, { 320, 640, 320 }, 13417 /* charmaps */ },
+	{ 146, 0, 0, 0, { 352, 704, 352 }, 12945 /* generic */ },
+	{ 147, 0, 0, 0, { 416, 832, 416 }, 13426 /* bbox */ },
+	{ 145, 0, 0, 0, { 544, 1088, 544 }, 13431 /* units_per_EM */ },
+	{ 140, 0, 0, 0, { 560, 1104, 560 }, 13150 /* ascender */ },
+	{ 140, 0, 0, 0, { 576, 1120, 576 }, 13159 /* descender */ },
+	{ 140, 0, 0, 0, { 592, 1136, 592 }, 12628 /* height */ },
+	{ 140, 0, 0, 0, { 608, 1152, 608 }, 13444 /* max_advance_width */ },
+	{ 140, 0, 0, 0, { 624, 1168, 624 }, 13462 /* max_advance_height */ },
+	{ 140, 0, 0, 0, { 640, 1184, 640 }, 13481 /* underline_position */ },
+	{ 140, 0, 0, 0, { 656, 1200, 656 }, 13500 /* underline_thickness */ },
+	{ 148, 0, 0, 0, { 672, 1216, 672 }, 13520 /* glyph */ },
+	{ 163, 0, 0, 0, { 704, 1280, 704 }, 12641 /* size */ },
+	{ 142, 0, 0, 0, { 736, 1344, 736 }, 13526 /* charmap */ },
+	{ 168, 0, 0, 0, { 768, 1408, 768 }, 13534 /* driver */ },
+	{ 170, 0, 0, 0, { 800, 1472, 800 }, 13259 /* memory */ },
+	{ 178, 0, 0, 0, { 832, 1536, 832 }, 13541 /* stream */ },
+	{ 186, 0, 0, 0, { 864, 1600, 864 }, 13548 /* sizes_list */ },
+	{ 146, 0, 0, 0, { 928, 1728, 928 }, 13559 /* autohint */ },
+	{ 59, 0, 0, 0, { 992, 1856, 992 }, 13568 /* extensions */ },
+	{ 189, 0, 0, 0, { 1024, 1920, 1024 }, 13125 /* internal */ },
+	{ 216, 0, 0, 0, { 0, 0, 0 }, 13579 /* xx */ },
+	{ 216, 0, 0, 0, { 64, 64, 64 }, 13582 /* xy */ },
+	{ 216, 0, 0, 0, { 128, 128, 128 }, 13585 /* yx */ },
+	{ 216, 0, 0, 0, { 192, 192, 192 }, 13588 /* yy */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 13591 /* name */ },
+	{ 115, 0, 0, 0, { 32, 64, 32 }, 13596 /* object */ },
+	{ 8, 0, 0, 0, { 64, 128, 64 }, 13205 /* value */ },
+	{ 136, 0, 0, 0, { 0, 0, 0 }, 13596 /* object */ },
+	{ 230, 0, 0, 0, { 32, 64, 32 }, 13603 /* type */ },
+	{ 3, 0, 0, 0, { 0, 0, 0 }, 13608 /* s */ },
+	{ 8, 0, 0, 0, { 0, 0, 0 }, 13610 /* i */ },
+	{ 8, 0, 0, 0, { 0, 0, 0 }, 13612 /* b */ },
+	{ 216, 0, 0, 0, { 0, 0, 0 }, 13614 /* d */ },
+	{ 217, 0, 0, 0, { 0, 0, 0 }, 13616 /* m */ },
+	{ 37, 0, 0, 0, { 0, 0, 0 }, 13618 /* c */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 13620 /* f */ },
+	{ 204, 0, 0, 0, { 0, 0, 0 }, 13622 /* l */ },
+	{ 245, 0, 0, 0, { 0, 0, 0 }, 13624 /* r */ },
+	{ 230, 0, 0, 0, { 0, 0, 0 }, 13603 /* type */ },
+	{ 244, 0, 0, 0, { 32, 64, 32 }, 13626 /* u */ },
+	{ 59, 0, 0, 0, { 0, 0, 0 }, 12568 /* dummy1 */ },
+	{ 59, 0, 0, 0, { 32, 64, 32 }, 12575 /* dummy2 */ },
 };
 
 static const uint16_t params[] = {
@@ -547,250 +1248,250 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "FcAtomicCreate", 0, 0, 0 },
-	{ "FcAtomicDeleteNew", 5, 0, 0 },
-	{ "FcAtomicDestroy", 5, 0, 0 },
-	{ "FcAtomicLock", 7, 0, 0 },
-	{ "FcAtomicNewFile", 9, 0, 0 },
-	{ "FcAtomicOrigFile", 9, 0, 0 },
-	{ "FcAtomicReplaceOrig", 7, 0, 0 },
-	{ "FcAtomicUnlock", 5, 0, 0 },
-	{ "FcBlanksAdd", 12, 0, 0 },
-	{ "FcBlanksCreate", 16, 0, 0 },
-	{ "FcBlanksDestroy", 17, 0, 0 },
-	{ "FcBlanksIsMember", 12, 0, 0 },
-	{ "FcCacheCopySet", 18, 0, 0 },
-	{ "FcCacheCreateTagFile", 26, 0, 0 },
-	{ "FcCacheDir", 29, 0, 0 },
-	{ "FcCacheNumFont", 30, 0, 0 },
-	{ "FcCacheNumSubdir", 30, 0, 0 },
-	{ "FcCacheSubdir", 31, 0, 0 },
-	{ "FcCharSetAddChar", 32, 0, 0 },
-	{ "FcCharSetCopy", 35, 0, 0 },
-	{ "FcCharSetCount", 36, 0, 0 },
-	{ "FcCharSetCoverage", 38, 0, 0 },
-	{ "FcCharSetCreate", 40, 0, 0 },
-	{ "FcCharSetDelChar", 32, 0, 0 },
-	{ "FcCharSetDestroy", 41, 0, 0 },
-	{ "FcCharSetEqual", 42, 0, 0 },
-	{ "FcCharSetFirstPage", 43, 0, 0 },
-	{ "FcCharSetHasChar", 44, 0, 0 },
-	{ "FcCharSetIntersect", 45, 0, 0 },
-	{ "FcCharSetIntersectCount", 46, 0, 0 },
-	{ "FcCharSetIsSubset", 42, 0, 0 },
-	{ "FcCharSetMerge", 47, 0, 0 },
-	{ "FcCharSetNew", 40, 0, 0 },
-	{ "FcCharSetNextPage", 43, 0, 0 },
-	{ "FcCharSetSubtract", 45, 0, 0 },
-	{ "FcCharSetSubtractCount", 46, 0, 0 },
-	{ "FcCharSetUnion", 45, 0, 0 },
-	{ "FcConfigAcceptFilename", 49, 0, 0 },
-	{ "FcConfigAcceptFilter", 50, 0, 0 },
-	{ "FcConfigAcceptFont", 50, 0, 0 },
-	{ "FcConfigAppFontAddDir", 49, 0, 0 },
-	{ "FcConfigAppFontAddFile", 49, 0, 0 },
-	{ "FcConfigAppFontClear", 26, 0, 0 },
-	{ "FcConfigBuildFonts", 52, 0, 0 },
-	{ "FcConfigCreate", 53, 0, 0 },
-	{ "FcConfigDestroy", 26, 0, 0 },
-	{ "FcConfigEnableHome", 54, 0, 0 },
-	{ "FcConfigFileGenerate", 55, 0, 0 },
-	{ "FcConfigFileInfoIterGet", 56, 0, 0 },
-	{ "FcConfigFileInfoIterInit", 61, 0, 0 },
-	{ "FcConfigFileInfoIterNext", 62, 0, 0 },
-	{ "FcConfigFilename", 63, 0, 0 },
-	{ "FcConfigGetBlanks", 64, 0, 0 },
-	{ "FcConfigGetCache", 65, 0, 0 },
-	{ "FcConfigGetCacheDirs", 66, 0, 0 },
-	{ "FcConfigGetConfigDirs", 66, 0, 0 },
-	{ "FcConfigGetConfigFiles", 66, 0, 0 },
-	{ "FcConfigGetCurrent", 53, 0, 0 },
-	{ "FcConfigGetDefaultLangs", 69, 0, 0 },
-	{ "FcConfigGetFilename", 72, 0, 0 },
-	{ "FcConfigGetFontDirs", 66, 0, 0 },
-	{ "FcConfigGetFonts", 73, 0, 0 },
-	{ "FcConfigGetRescanInterval", 52, 0, 0 },
-	{ "FcConfigGetSysRoot", 75, 0, 0 },
-	{ "FcConfigGetWarningFlags", 52, 0, 0 },
-	{ "FcConfigHome", 77, 0, 0 },
-	{ "FcConfigParseAndLoad", 78, 0, 0 },
-	{ "FcConfigParseAndLoadFromMemory", 78, 0, 0 },
-	{ "FcConfigPreferAppFont", 79, 0, 0 },
-	{ "FcConfigReference", 80, 0, 0 },
-	{ "FcConfigSetCurrent", 52, 0, 0 },
-	{ "FcConfigSetDefaultSubstitute", 81, 0, 0 },
-	{ "FcConfigSetFontSetFilter", 82, 0, 0 },
-	{ "FcConfigSetRescanInterval", 87, 0, 0 },
-	{ "FcConfigSetSysRoot", 88, 0, 0 },
-	{ "FcConfigSetWarningFlags", 89, 0, 0 },
-	{ "FcConfigSubstitute", 90, 0, 0 },
-	{ "FcConfigSubstituteWithPat", 92, 0, 0 },
-	{ "FcConfigUptoDate", 52, 0, 0 },
-	{ "FcDefaultSubstitute", 93, 0, 0 },
-	{ "FcDirCacheClean", 94, 0, 0 },
-	{ "FcDirCacheCreateUUID", 95, 0, 0 },
-	{ "FcDirCacheDeleteUUID", 96, 0, 0 },
-	{ "FcDirCacheLoad", 97, 0, 0 },
-	{ "FcDirCacheLoadFile", 99, 0, 0 },
-	{ "FcDirCacheRead", 102, 0, 0 },
-	{ "FcDirCacheRescan", 103, 0, 0 },
-	{ "FcDirCacheUnlink", 96, 0, 0 },
-	{ "FcDirCacheUnload", 104, 0, 0 },
-	{ "FcDirCacheValid", 105, 0, 0 },
-	{ "FcDirSave", 106, 0, 0 },
-	{ "FcDirScan", 107, 0, 0 },
-	{ "FcFileIsDir", 105, 0, 0 },
-	{ "FcFileScan", 107, 0, 0 },
-	{ "FcFini", 110, 0, 0 },
-	{ "FcFontList", 111, 0, 1 },
-	{ "FcFontMatch", 117, 1, 1 },
-	{ "FcFontRenderPrepare", 120, 2, 0 },
-	{ "FcFontSetAdd", 121, 2, 0 },
-	{ "FcFontSetCreate", 122, 2, 0 },
-	{ "FcFontSetDestroy", 123, 2, 1 },
-	{ "FcFontSetList", 124, 3, 0 },
-	{ "FcFontSetMatch", 126, 3, 0 },
-	{ "FcFontSetPrint", 127, 3, 0 },
-	{ "FcFontSetSort", 129, 3, 0 },
-	{ "FcFontSetSortDestroy", 123, 3, 0 },
-	{ "FcFontSort", 131, 3, 2 },
-	{ "FcFreeTypeCharIndex", 132, 5, 0 },
-	{ "FcFreeTypeCharSet", 191, 5, 0 },
-	{ "FcFreeTypeCharSetAndSpacing", 192, 5, 0 },
-	{ "FcFreeTypeQuery", 193, 5, 0 },
-	{ "FcFreeTypeQueryAll", 194, 5, 0 },
-	{ "FcFreeTypeQueryFace", 195, 5, 0 },
-	{ "FcGetDefaultLangs", 196, 5, 0 },
-	{ "FcGetLangs", 196, 5, 0 },
-	{ "FcGetVersion", 197, 5, 0 },
-	{ "FcInit", 197, 5, 0 },
-	{ "FcInitBringUptoDate", 197, 5, 0 },
-	{ "FcInitLoadConfig", 53, 5, 0 },
-	{ "FcInitLoadConfigAndFonts", 53, 5, 0 },
-	{ "FcInitReinitialize", 197, 5, 0 },
-	{ "FcLangGetCharSet", 198, 5, 0 },
-	{ "FcLangNormalize", 63, 5, 0 },
-	{ "FcLangSetAdd", 199, 5, 0 },
-	{ "FcLangSetCompare", 202, 5, 0 },
-	{ "FcLangSetContains", 205, 5, 0 },
-	{ "FcLangSetCopy", 206, 5, 0 },
-	{ "FcLangSetCreate", 207, 5, 0 },
-	{ "FcLangSetDel", 199, 5, 0 },
-	{ "FcLangSetDestroy", 208, 5, 0 },
-	{ "FcLangSetEqual", 205, 5, 0 },
-	{ "FcLangSetGetLangs", 209, 5, 0 },
-	{ "FcLangSetHasLang", 210, 5, 0 },
-	{ "FcLangSetHash", 211, 5, 0 },
-	{ "FcLangSetSubtract", 212, 5, 0 },
-	{ "FcLangSetUnion", 212, 5, 0 },
-	{ "FcMatrixCopy", 213, 5, 0 },
-	{ "FcMatrixEqual", 218, 5, 0 },
-	{ "FcMatrixMultiply", 219, 5, 0 },
-	{ "FcMatrixRotate", 220, 5, 0 },
-	{ "FcMatrixScale", 220, 5, 0 },
-	{ "FcMatrixShear", 220, 5, 0 },
-	{ "FcNameConstant", 221, 5, 0 },
-	{ "FcNameGetConstant", 222, 5, 0 },
-	{ "FcNameGetConstantFor", 225, 5, 0 },
-	{ "FcNameGetConstantNameFrom", 226, 5, 0 },
-	{ "FcNameGetObjectType", 227, 5, 0 },
-	{ "FcNameParse", 231, 5, 0 },
-	{ "FcNameRegisterConstants", 232, 5, 2 },
-	{ "FcNameRegisterObjectTypes", 233, 7, 2 },
-	{ "FcNameUnparse", 234, 9, 0 },
-	{ "FcNameUnregisterConstants", 232, 9, 2 },
-	{ "FcNameUnregisterObjectTypes", 233, 11, 2 },
-	{ "FcObjectSetAdd", 235, 13, 0 },
-	{ "FcObjectSetBuild", 236, 13, 1 },
-	{ "FcObjectSetCreate", 237, 14, 0 },
-	{ "FcObjectSetDestroy", 238, 14, 1 },
-	{ "FcObjectSetVaBuild", 239, 15, 0 },
-	{ "FcPatternAdd", 242, 15, 0 },
-	{ "FcPatternAddBool", 247, 15, 0 },
-	{ "FcPatternAddCharSet", 248, 15, 0 },
-	{ "FcPatternAddDouble", 249, 15, 0 },
-	{ "FcPatternAddFTFace", 250, 15, 0 },
-	{ "FcPatternAddInteger", 247, 15, 0 },
-	{ "FcPatternAddLangSet", 251, 15, 0 },
-	{ "FcPatternAddMatrix", 252, 15, 0 },
-	{ "FcPatternAddRange", 253, 15, 0 },
-	{ "FcPatternAddString", 254, 15, 0 },
-	{ "FcPatternAddWeak", 242, 15, 0 },
-	{ "FcPatternBuild", 255, 15, 0 },
-	{ "FcPatternCreate", 256, 15, 0 },
-	{ "FcPatternDel", 257, 15, 0 },
-	{ "FcPatternDestroy", 93, 15, 0 },
-	{ "FcPatternDuplicate", 258, 15, 0 },
-	{ "FcPatternEqual", 259, 15, 0 },
-	{ "FcPatternEqualSubset", 260, 15, 0 },
-	{ "FcPatternFilter", 262, 15, 0 },
-	{ "FcPatternFindIter", 263, 15, 0 },
-	{ "FcPatternFormat", 266, 15, 0 },
-	{ "FcPatternGet", 267, 15, 0 },
-	{ "FcPatternGetBool", 269, 15, 1 },
-	{ "FcPatternGetCharSet", 270, 16, 1 },
-	{ "FcPatternGetDouble", 271, 17, 1 },
-	{ "FcPatternGetFTFace", 273, 18, 1 },
-	{ "FcPatternGetInteger", 269, 19, 1 },
-	{ "FcPatternGetLangSet", 275, 20, 1 },
-	{ "FcPatternGetMatrix", 277, 21, 1 },
-	{ "FcPatternGetRange", 279, 22, 0 },
-	{ "FcPatternGetString", 282, 22, 1 },
-	{ "FcPatternGetWithBinding", 283, 23, 0 },
-	{ "FcPatternHash", 286, 23, 0 },
-	{ "FcPatternIterEqual", 287, 23, 0 },
-	{ "FcPatternIterGetObject", 288, 23, 0 },
-	{ "FcPatternIterGetValue", 289, 23, 0 },
-	{ "FcPatternIterIsValid", 290, 23, 0 },
-	{ "FcPatternIterNext", 290, 23, 0 },
-	{ "FcPatternIterStart", 291, 23, 0 },
-	{ "FcPatternIterValueCount", 290, 23, 0 },
-	{ "FcPatternObjectCount", 292, 23, 0 },
-	{ "FcPatternPrint", 293, 23, 0 },
-	{ "FcPatternReference", 93, 23, 0 },
-	{ "FcPatternRemove", 247, 23, 0 },
-	{ "FcPatternVaBuild", 294, 23, 0 },
-	{ "FcRangeCopy", 295, 23, 0 },
-	{ "FcRangeCreateDouble", 296, 23, 0 },
-	{ "FcRangeCreateInteger", 297, 23, 0 },
-	{ "FcRangeDestroy", 298, 23, 0 },
-	{ "FcRangeGetDouble", 299, 23, 0 },
-	{ "FcStrBasename", 63, 23, 0 },
-	{ "FcStrBuildFilename", 300, 23, 0 },
-	{ "FcStrCmp", 301, 23, 0 },
-	{ "FcStrCmpIgnoreCase", 301, 23, 0 },
-	{ "FcStrCopy", 63, 23, 0 },
-	{ "FcStrCopyFilename", 63, 23, 0 },
-	{ "FcStrDirname", 63, 23, 0 },
-	{ "FcStrDowncase", 63, 23, 0 },
-	{ "FcStrFree", 302, 23, 0 },
-	{ "FcStrListCreate", 303, 23, 0 },
-	{ "FcStrListDone", 304, 23, 0 },
-	{ "FcStrListFirst", 304, 23, 0 },
-	{ "FcStrListNext", 305, 23, 0 },
-	{ "FcStrPlus", 306, 23, 0 },
-	{ "FcStrSetAdd", 307, 23, 0 },
-	{ "FcStrSetAddFilename", 307, 23, 0 },
-	{ "FcStrSetCreate", 196, 23, 0 },
-	{ "FcStrSetDel", 307, 23, 0 },
-	{ "FcStrSetDestroy", 308, 23, 0 },
-	{ "FcStrSetEqual", 309, 23, 0 },
-	{ "FcStrSetMember", 307, 23, 0 },
-	{ "FcStrStr", 310, 23, 0 },
-	{ "FcStrStrIgnoreCase", 310, 23, 0 },
-	{ "FcUcs4ToUtf8", 311, 23, 0 },
-	{ "FcUtf16Len", 312, 23, 0 },
-	{ "FcUtf16ToUcs4", 314, 23, 0 },
-	{ "FcUtf8Len", 315, 23, 0 },
-	{ "FcUtf8ToUcs4", 316, 23, 0 },
-	{ "FcValueDestroy", 317, 23, 0 },
-	{ "FcValueEqual", 318, 23, 0 },
-	{ "FcValuePrint", 317, 23, 0 },
-	{ "FcValueSave", 319, 23, 0 },
-	{ "FcWeightFromOpenType", 54, 23, 0 },
-	{ "FcWeightFromOpenTypeDouble", 320, 23, 0 },
-	{ "FcWeightToOpenType", 54, 23, 0 },
-	{ "FcWeightToOpenTypeDouble", 320, 23, 0 },
+	{ 13628 /* FcAtomicCreate */, 0, 0, 0 },
+	{ 13643 /* FcAtomicDeleteNew */, 5, 0, 0 },
+	{ 13661 /* FcAtomicDestroy */, 5, 0, 0 },
+	{ 13677 /* FcAtomicLock */, 7, 0, 0 },
+	{ 13690 /* FcAtomicNewFile */, 9, 0, 0 },
+	{ 13706 /* FcAtomicOrigFile */, 9, 0, 0 },
+	{ 13723 /* FcAtomicReplaceOrig */, 7, 0, 0 },
+	{ 13743 /* FcAtomicUnlock */, 5, 0, 0 },
+	{ 13758 /* FcBlanksAdd */, 12, 0, 0 },
+	{ 13770 /* FcBlanksCreate */, 16, 0, 0 },
+	{ 13785 /* FcBlanksDestroy */, 17, 0, 0 },
+	{ 13801 /* FcBlanksIsMember */, 12, 0, 0 },
+	{ 13818 /* FcCacheCopySet */, 18, 0, 0 },
+	{ 13833 /* FcCacheCreateTagFile */, 26, 0, 0 },
+	{ 13854 /* FcCacheDir */, 29, 0, 0 },
+	{ 13865 /* FcCacheNumFont */, 30, 0, 0 },
+	{ 13880 /* FcCacheNumSubdir */, 30, 0, 0 },
+	{ 13897 /* FcCacheSubdir */, 31, 0, 0 },
+	{ 13911 /* FcCharSetAddChar */, 32, 0, 0 },
+	{ 13928 /* FcCharSetCopy */, 35, 0, 0 },
+	{ 13942 /* FcCharSetCount */, 36, 0, 0 },
+	{ 13957 /* FcCharSetCoverage */, 38, 0, 0 },
+	{ 13975 /* FcCharSetCreate */, 40, 0, 0 },
+	{ 13991 /* FcCharSetDelChar */, 32, 0, 0 },
+	{ 14008 /* FcCharSetDestroy */, 41, 0, 0 },
+	{ 14025 /* FcCharSetEqual */, 42, 0, 0 },
+	{ 14040 /* FcCharSetFirstPage */, 43, 0, 0 },
+	{ 14059 /* FcCharSetHasChar */, 44, 0, 0 },
+	{ 14076 /* FcCharSetIntersect */, 45, 0, 0 },
+	{ 14095 /* FcCharSetIntersectCount */, 46, 0, 0 },
+	{ 14119 /* FcCharSetIsSubset */, 42, 0, 0 },
+	{ 14137 /* FcCharSetMerge */, 47, 0, 0 },
+	{ 14152 /* FcCharSetNew */, 40, 0, 0 },
+	{ 14165 /* FcCharSetNextPage */, 43, 0, 0 },
+	{ 14183 /* FcCharSetSubtract */, 45, 0, 0 },
+	{ 14201 /* FcCharSetSubtractCount */, 46, 0, 0 },
+	{ 14224 /* FcCharSetUnion */, 45, 0, 0 },
+	{ 14239 /* FcConfigAcceptFilename */, 49, 0, 0 },
+	{ 14262 /* FcConfigAcceptFilter */, 50, 0, 0 },
+	{ 14283 /* FcConfigAcceptFont */, 50, 0, 0 },
+	{ 14302 /* FcConfigAppFontAddDir */, 49, 0, 0 },
+	{ 14324 /* FcConfigAppFontAddFile */, 49, 0, 0 },
+	{ 14347 /* FcConfigAppFontClear */, 26, 0, 0 },
+	{ 14368 /* FcConfigBuildFonts */, 52, 0, 0 },
+	{ 14387 /* FcConfigCreate */, 53, 0, 0 },
+	{ 14402 /* FcConfigDestroy */, 26, 0, 0 },
+	{ 14418 /* FcConfigEnableHome */, 54, 0, 0 },
+	{ 14437 /* FcConfigFileGenerate */, 55, 0, 0 },
+	{ 14458 /* FcConfigFileInfoIterGet */, 56, 0, 0 },
+	{ 14482 /* FcConfigFileInfoIterInit */, 61, 0, 0 },
+	{ 14507 /* FcConfigFileInfoIterNext */, 62, 0, 0 },
+	{ 14532 /* FcConfigFilename */, 63, 0, 0 },
+	{ 14549 /* FcConfigGetBlanks */, 64, 0, 0 },
+	{ 14567 /* FcConfigGetCache */, 65, 0, 0 },
+	{ 14584 /* FcConfigGetCacheDirs */, 66, 0, 0 },
+	{ 14605 /* FcConfigGetConfigDirs */, 66, 0, 0 },
+	{ 14627 /* FcConfigGetConfigFiles */, 66, 0, 0 },
+	{ 14650 /* FcConfigGetCurrent */, 53, 0, 0 },
+	{ 14669 /* FcConfigGetDefaultLangs */, 69, 0, 0 },
+	{ 14693 /* FcConfigGetFilename */, 72, 0, 0 },
+	{ 14713 /* FcConfigGetFontDirs */, 66, 0, 0 },
+	{ 14733 /* FcConfigGetFonts */, 73, 0, 0 },
+	{ 14750 /* FcConfigGetRescanInterval */, 52, 0, 0 },
+	{ 14776 /* FcConfigGetSysRoot */, 75, 0, 0 },
+	{ 14795 /* FcConfigGetWarningFlags */, 52, 0, 0 },
+	{ 14819 /* FcConfigHome */, 77, 0, 0 },
+	{ 14832 /* FcConfigParseAndLoad */, 78, 0, 0 },
+	{ 14853 /* FcConfigParseAndLoadFromMemory */, 78, 0, 0 },
+	{ 14884 /* FcConfigPreferAppFont */, 79, 0, 0 },
+	{ 14906 /* FcConfigReference */, 80, 0, 0 },
+	{ 14924 /* FcConfigSetCurrent */, 52, 0, 0 },
+	{ 14943 /* FcConfigSetDefaultSubstitute */, 81, 0, 0 },
+	{ 14972 /* FcConfigSetFontSetFilter */, 82, 0, 0 },
+	{ 14997 /* FcConfigSetRescanInterval */, 87, 0, 0 },
+	{ 15023 /* FcConfigSetSysRoot */, 88, 0, 0 },
+	{ 15042 /* FcConfigSetWarningFlags */, 89, 0, 0 },
+	{ 15066 /* FcConfigSubstitute */, 90, 0, 0 },
+	{ 15085 /* FcConfigSubstituteWithPat */, 92, 0, 0 },
+	{ 15111 /* FcConfigUptoDate */, 52, 0, 0 },
+	{ 15128 /* FcDefaultSubstitute */, 93, 0, 0 },
+	{ 15148 /* FcDirCacheClean */, 94, 0, 0 },
+	{ 15164 /* FcDirCacheCreateUUID */, 95, 0, 0 },
+	{ 15185 /* FcDirCacheDeleteUUID */, 96, 0, 0 },
+	{ 15206 /* FcDirCacheLoad */, 97, 0, 0 },
+	{ 15221 /* FcDirCacheLoadFile */, 99, 0, 0 },
+	{ 15240 /* FcDirCacheRead */, 102, 0, 0 },
+	{ 15255 /* FcDirCacheRescan */, 103, 0, 0 },
+	{ 15272 /* FcDirCacheUnlink */, 96, 0, 0 },
+	{ 15289 /* FcDirCacheUnload */, 104, 0, 0 },
+	{ 15306 /* FcDirCacheValid */, 105, 0, 0 },
+	{ 15322 /* FcDirSave */, 106, 0, 0 },
+	{ 15332 /* FcDirScan */, 107, 0, 0 },
+	{ 15342 /* FcFileIsDir */, 105, 0, 0 },
+	{ 15354 /* FcFileScan */, 107, 0, 0 },
+	{ 15365 /* FcFini */, 110, 0, 0 },
+	{ 15372 /* FcFontList */, 111, 0, 1 },
+	{ 15383 /* FcFontMatch */, 117, 1, 1 },
+	{ 15395 /* FcFontRenderPrepare */, 120, 2, 0 },
+	{ 15415 /* FcFontSetAdd */, 121, 2, 0 },
+	{ 15428 /* FcFontSetCreate */, 122, 2, 0 },
+	{ 15444 /* FcFontSetDestroy */, 123, 2, 1 },
+	{ 15461 /* FcFontSetList */, 124, 3, 0 },
+	{ 15475 /* FcFontSetMatch */, 126, 3, 0 },
+	{ 15490 /* FcFontSetPrint */, 127, 3, 0 },
+	{ 15505 /* FcFontSetSort */, 129, 3, 0 },
+	{ 15519 /* FcFontSetSortDestroy */, 123, 3, 0 },
+	{ 15540 /* FcFontSort */, 131, 3, 2 },
+	{ 15551 /* FcFreeTypeCharIndex */, 132, 5, 0 },
+	{ 15571 /* FcFreeTypeCharSet */, 191, 5, 0 },
+	{ 15589 /* FcFreeTypeCharSetAndSpacing */, 192, 5, 0 },
+	{ 15617 /* FcFreeTypeQuery */, 193, 5, 0 },
+	{ 15633 /* FcFreeTypeQueryAll */, 194, 5, 0 },
+	{ 15652 /* FcFreeTypeQueryFace */, 195, 5, 0 },
+	{ 15672 /* FcGetDefaultLangs */, 196, 5, 0 },
+	{ 15690 /* FcGetLangs */, 196, 5, 0 },
+	{ 15701 /* FcGetVersion */, 197, 5, 0 },
+	{ 15714 /* FcInit */, 197, 5, 0 },
+	{ 15721 /* FcInitBringUptoDate */, 197, 5, 0 },
+	{ 15741 /* FcInitLoadConfig */, 53, 5, 0 },
+	{ 15758 /* FcInitLoadConfigAndFonts */, 53, 5, 0 },
+	{ 15783 /* FcInitReinitialize */, 197, 5, 0 },
+	{ 15802 /* FcLangGetCharSet */, 198, 5, 0 },
+	{ 15819 /* FcLangNormalize */, 63, 5, 0 },
+	{ 15835 /* FcLangSetAdd */, 199, 5, 0 },
+	{ 15848 /* FcLangSetCompare */, 202, 5, 0 },
+	{ 15865 /* FcLangSetContains */, 205, 5, 0 },
+	{ 15883 /* FcLangSetCopy */, 206, 5, 0 },
+	{ 15897 /* FcLangSetCreate */, 207, 5, 0 },
+	{ 15913 /* FcLangSetDel */, 199, 5, 0 },
+	{ 15926 /* FcLangSetDestroy */, 208, 5, 0 },
+	{ 15943 /* FcLangSetEqual */, 205, 5, 0 },
+	{ 15958 /* FcLangSetGetLangs */, 209, 5, 0 },
+	{ 15976 /* FcLangSetHasLang */, 210, 5, 0 },
+	{ 15993 /* FcLangSetHash */, 211, 5, 0 },
+	{ 16007 /* FcLangSetSubtract */, 212, 5, 0 },
+	{ 16025 /* FcLangSetUnion */, 212, 5, 0 },
+	{ 16040 /* FcMatrixCopy */, 213, 5, 0 },
+	{ 16053 /* FcMatrixEqual */, 218, 5, 0 },
+	{ 16067 /* FcMatrixMultiply */, 219, 5, 0 },
+	{ 16084 /* FcMatrixRotate */, 220, 5, 0 },
+	{ 16099 /* FcMatrixScale */, 220, 5, 0 },
+	{ 16113 /* FcMatrixShear */, 220, 5, 0 },
+	{ 16127 /* FcNameConstant */, 221, 5, 0 },
+	{ 16142 /* FcNameGetConstant */, 222, 5, 0 },
+	{ 16160 /* FcNameGetConstantFor */, 225, 5, 0 },
+	{ 16181 /* FcNameGetConstantNameFrom */, 226, 5, 0 },
+	{ 16207 /* FcNameGetObjectType */, 227, 5, 0 },
+	{ 16227 /* FcNameParse */, 231, 5, 0 },
+	{ 16239 /* FcNameRegisterConstants */, 232, 5, 2 },
+	{ 16263 /* FcNameRegisterObjectTypes */, 233, 7, 2 },
+	{ 16289 /* FcNameUnparse */, 234, 9, 0 },
+	{ 16303 /* FcNameUnregisterConstants */, 232, 9, 2 },
+	{ 16329 /* FcNameUnregisterObjectTypes */, 233, 11, 2 },
+	{ 16357 /* FcObjectSetAdd */, 235, 13, 0 },
+	{ 16372 /* FcObjectSetBuild */, 236, 13, 1 },
+	{ 16389 /* FcObjectSetCreate */, 237, 14, 0 },
+	{ 16407 /* FcObjectSetDestroy */, 238, 14, 1 },
+	{ 16426 /* FcObjectSetVaBuild */, 239, 15, 0 },
+	{ 16445 /* FcPatternAdd */, 242, 15, 0 },
+	{ 16458 /* FcPatternAddBool */, 247, 15, 0 },
+	{ 16475 /* FcPatternAddCharSet */, 248, 15, 0 },
+	{ 16495 /* FcPatternAddDouble */, 249, 15, 0 },
+	{ 16514 /* FcPatternAddFTFace */, 250, 15, 0 },
+	{ 16533 /* FcPatternAddInteger */, 247, 15, 0 },
+	{ 16553 /* FcPatternAddLangSet */, 251, 15, 0 },
+	{ 16573 /* FcPatternAddMatrix */, 252, 15, 0 },
+	{ 16592 /* FcPatternAddRange */, 253, 15, 0 },
+	{ 16610 /* FcPatternAddString */, 254, 15, 0 },
+	{ 16629 /* FcPatternAddWeak */, 242, 15, 0 },
+	{ 16646 /* FcPatternBuild */, 255, 15, 0 },
+	{ 16661 /* FcPatternCreate */, 256, 15, 0 },
+	{ 16677 /* FcPatternDel */, 257, 15, 0 },
+	{ 16690 /* FcPatternDestroy */, 93, 15, 0 },
+	{ 16707 /* FcPatternDuplicate */, 258, 15, 0 },
+	{ 16726 /* FcPatternEqual */, 259, 15, 0 },
+	{ 16741 /* FcPatternEqualSubset */, 260, 15, 0 },
+	{ 16762 /* FcPatternFilter */, 262, 15, 0 },
+	{ 16778 /* FcPatternFindIter */, 263, 15, 0 },
+	{ 16796 /* FcPatternFormat */, 266, 15, 0 },
+	{ 16812 /* FcPatternGet */, 267, 15, 0 },
+	{ 16825 /* FcPatternGetBool */, 269, 15, 1 },
+	{ 16842 /* FcPatternGetCharSet */, 270, 16, 1 },
+	{ 16862 /* FcPatternGetDouble */, 271, 17, 1 },
+	{ 16881 /* FcPatternGetFTFace */, 273, 18, 1 },
+	{ 16900 /* FcPatternGetInteger */, 269, 19, 1 },
+	{ 16920 /* FcPatternGetLangSet */, 275, 20, 1 },
+	{ 16940 /* FcPatternGetMatrix */, 277, 21, 1 },
+	{ 16959 /* FcPatternGetRange */, 279, 22, 0 },
+	{ 16977 /* FcPatternGetString */, 282, 22, 1 },
+	{ 16996 /* FcPatternGetWithBinding */, 283, 23, 0 },
+	{ 17020 /* FcPatternHash */, 286, 23, 0 },
+	{ 17034 /* FcPatternIterEqual */, 287, 23, 0 },
+	{ 17053 /* FcPatternIterGetObject */, 288, 23, 0 },
+	{ 17076 /* FcPatternIterGetValue */, 289, 23, 0 },
+	{ 17098 /* FcPatternIterIsValid */, 290, 23, 0 },
+	{ 17119 /* FcPatternIterNext */, 290, 23, 0 },
+	{ 17137 /* FcPatternIterStart */, 291, 23, 0 },
+	{ 17156 /* FcPatternIterValueCount */, 290, 23, 0 },
+	{ 17180 /* FcPatternObjectCount */, 292, 23, 0 },
+	{ 17201 /* FcPatternPrint */, 293, 23, 0 },
+	{ 17216 /* FcPatternReference */, 93, 23, 0 },
+	{ 17235 /* FcPatternRemove */, 247, 23, 0 },
+	{ 17251 /* FcPatternVaBuild */, 294, 23, 0 },
+	{ 17268 /* FcRangeCopy */, 295, 23, 0 },
+	{ 17280 /* FcRangeCreateDouble */, 296, 23, 0 },
+	{ 17300 /* FcRangeCreateInteger */, 297, 23, 0 },
+	{ 17321 /* FcRangeDestroy */, 298, 23, 0 },
+	{ 17336 /* FcRangeGetDouble */, 299, 23, 0 },
+	{ 17353 /* FcStrBasename */, 63, 23, 0 },
+	{ 17367 /* FcStrBuildFilename */, 300, 23, 0 },
+	{ 17386 /* FcStrCmp */, 301, 23, 0 },
+	{ 17395 /* FcStrCmpIgnoreCase */, 301, 23, 0 },
+	{ 17414 /* FcStrCopy */, 63, 23, 0 },
+	{ 17424 /* FcStrCopyFilename */, 63, 23, 0 },
+	{ 17442 /* FcStrDirname */, 63, 23, 0 },
+	{ 17455 /* FcStrDowncase */, 63, 23, 0 },
+	{ 17469 /* FcStrFree */, 302, 23, 0 },
+	{ 17479 /* FcStrListCreate */, 303, 23, 0 },
+	{ 17495 /* FcStrListDone */, 304, 23, 0 },
+	{ 17509 /* FcStrListFirst */, 304, 23, 0 },
+	{ 17524 /* FcStrListNext */, 305, 23, 0 },
+	{ 17538 /* FcStrPlus */, 306, 23, 0 },
+	{ 17548 /* FcStrSetAdd */, 307, 23, 0 },
+	{ 17560 /* FcStrSetAddFilename */, 307, 23, 0 },
+	{ 17580 /* FcStrSetCreate */, 196, 23, 0 },
+	{ 17595 /* FcStrSetDel */, 307, 23, 0 },
+	{ 17607 /* FcStrSetDestroy */, 308, 23, 0 },
+	{ 17623 /* FcStrSetEqual */, 309, 23, 0 },
+	{ 17637 /* FcStrSetMember */, 307, 23, 0 },
+	{ 17652 /* FcStrStr */, 310, 23, 0 },
+	{ 17661 /* FcStrStrIgnoreCase */, 310, 23, 0 },
+	{ 17680 /* FcUcs4ToUtf8 */, 311, 23, 0 },
+	{ 17693 /* FcUtf16Len */, 312, 23, 0 },
+	{ 17704 /* FcUtf16ToUcs4 */, 314, 23, 0 },
+	{ 17718 /* FcUtf8Len */, 315, 23, 0 },
+	{ 17728 /* FcUtf8ToUcs4 */, 316, 23, 0 },
+	{ 17741 /* FcValueDestroy */, 317, 23, 0 },
+	{ 17756 /* FcValueEqual */, 318, 23, 0 },
+	{ 17769 /* FcValuePrint */, 317, 23, 0 },
+	{ 17782 /* FcValueSave */, 319, 23, 0 },
+	{ 17794 /* FcWeightFromOpenType */, 54, 23, 0 },
+	{ 17815 /* FcWeightFromOpenTypeDouble */, 320, 23, 0 },
+	{ 17842 /* FcWeightToOpenType */, 54, 23, 0 },
+	{ 17861 /* FcWeightToOpenTypeDouble */, 320, 23, 0 },
 };
 
 static const struct emu_hl_type_layout arm64_types[] = {
@@ -875,7 +1576,7 @@ static const struct emu_hl_layout darwin_arm64 = {
 };
 
 const struct emu_hl_library emu_hl_lib_fontconfig = {
-	"fontconfig", "libfontconfig.so.1",
+	"fontconfig", "libfontconfig.so.1", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),

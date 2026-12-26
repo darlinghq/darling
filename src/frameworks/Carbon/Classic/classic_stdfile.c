@@ -526,6 +526,10 @@ static void read_directory(struct sfdlg *s)
 		s->count++;
 	}
 	qsort(s->entries, (size_t)s->count, sizeof *s->entries, compare_entries);
+	/* The open dialog comes up with the first item of its list selected, so Return and Open take it (Inside Macintosh: Files, Standard
+	   File Package, figures 3-1, 3-7 and 3-8); the list of a save dialog is not a selection of what to save. */
+	if (!rq->put && s->count > 0)
+		s->sel = 0;
 }
 
 static void show_directory(struct sfdlg *s)

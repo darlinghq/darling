@@ -349,6 +349,8 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME install_symlink
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
+	add_test(NAME install_sdk
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-sdk.py)
 	add_test(NAME android_layout
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
@@ -552,6 +554,31 @@ InstallSymlink(/Volumes/SystemRoot/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/li
 InstallSymlink(/usr/share/zoneinfo ${CMAKE_INSTALL_PREFIX}/libexec/darling/private/var/db/timezone/zoneinfo)
 
 install(DIRECTORY DESTINATION libexec/darling/Library/Preferences)
+
+if (DARLING_BUILD_MACHO)
+	# Install the in-prefix SDK so clang inside a guest finds one under
+	# CommandLineTools/SDKs. Preserve intra-SDK relative symlinks while
+	# dereferencing external symlinks, exclude usr/lib (which contains build-tree
+	# symlinks), and lay build-generated headers over the installed copy.
+	set(DARLING_CLT_SDK_SRC "Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
+	set(DARLING_CLT_SDKS "${CMAKE_INSTALL_PREFIX}/libexec/darling/Library/Developer/CommandLineTools/SDKs")
+	set(_darling_sdk_install_code [=[
+		set(_sdk_dst "$ENV{DESTDIR}@DARLING_CLT_SDKS@/MacOSX.sdk")
+		execute_process(
+			COMMAND python3 "@DARLING_TOP_DIRECTORY@/tools/install-sdk.py"
+				"${_sdk_dst}"
+				"@CMAKE_SOURCE_DIR@/@DARLING_CLT_SDK_SRC@"
+				--exclude-prefix usr/lib
+				--overlay "@CMAKE_BINARY_DIR@/@DARLING_CLT_SDK_SRC@"
+			RESULT_VARIABLE _sdk_rc)
+		if(NOT _sdk_rc STREQUAL "0")
+			message(FATAL_ERROR "Failed to install Darling SDK to ${_sdk_dst}: ${_sdk_rc}")
+		endif()
+	]=])
+	string(CONFIGURE "${_darling_sdk_install_code}" _darling_sdk_install_code @ONLY)
+	install(CODE "${_darling_sdk_install_code}")
+	InstallSymlink("MacOSX.sdk" "${DARLING_CLT_SDKS}/MacOSX10.13.sdk")
+endif()
 
 if(NOT DEBIAN_PACKAGING)
 	# only for direct installs; staged (DESTDIR) installs are packaging and must not touch running instances

@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
+@class UTType;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// Refined for Swift: the overlay declares these names with its own UTType.
 @interface NSString (UTAdditions)
 
+- (NSString *)stringByAppendingPathComponent:(NSString *)partialName conformingToType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+- (NSString *)stringByAppendingPathExtensionForType:(UTType *)contentType NS_REFINED_FOR_SWIFT;
+
 @end
+
+NS_ASSUME_NONNULL_END
