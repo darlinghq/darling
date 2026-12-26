@@ -297,11 +297,11 @@ REMINDERKIT_EXPORT NSString *NSStringFromPriorityLevel(NSInteger level)
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 REMINDERKIT_EXPORT const void *REMReplicaManagerMaxSerializedSize = NULL;
-REMINDERKIT_EXPORT const void *_REMStoreChangedNotificationName = NULL;
-REMINDERKIT_EXPORT const void *_REMStoreDaemonDidLaunchNotificationName = NULL;
-REMINDERKIT_EXPORT const void *_REMStoreDidCompleteInitializeAllAccounts = NULL;
-REMINDERKIT_EXPORT const void *_REMStoreMustRefreshNotificationName = NULL;
-REMINDERKIT_EXPORT const void *_REMStoreShouldNotifyOfInteractionWithPeopleNotificationName = NULL;
+REMINDERKIT_EXPORT const char *const _REMStoreChangedNotificationName = "com.apple.reminderkit.storeChanged";
+REMINDERKIT_EXPORT const char *const _REMStoreDaemonDidLaunchNotificationName = "com.apple.reminderkit.daemonDidLaunch";
+REMINDERKIT_EXPORT const char *const _REMStoreDidCompleteInitializeAllAccounts = "com.apple.reminderkit.didCompleteInitializeAllAccounts";
+REMINDERKIT_EXPORT const char *const _REMStoreMustRefreshNotificationName = "com.apple.reminderkit.storeMustRefresh";
+REMINDERKIT_EXPORT const char *const _REMStoreShouldNotifyOfInteractionWithPeopleNotificationName = "com.apple.reminderkit.shouldNotifyOfInteractionWithPeople";
 REMINDERKIT_EXPORT const void *kPreviousRecurrentNewDueDatesPerBatch = NULL;
 REMINDERKIT_EXPORT const void *kREMCurrentRuntimeVersion = NULL;
 REMINDERKIT_EXPORT const void *kREMNonceUnset = NULL;

@@ -935,6 +935,21 @@ static int check_implemented_functions(void)
 	return f;
 }
 
+static int check_c_strings(void)
+{
+	const struct { const char *name, *val, *want; } s[] = {
+		{"_REMStoreChangedNotificationName", _REMStoreChangedNotificationName, "com.apple.reminderkit.storeChanged"},
+		{"_REMStoreDaemonDidLaunchNotificationName", _REMStoreDaemonDidLaunchNotificationName, "com.apple.reminderkit.daemonDidLaunch"},
+		{"_REMStoreDidCompleteInitializeAllAccounts", _REMStoreDidCompleteInitializeAllAccounts, "com.apple.reminderkit.didCompleteInitializeAllAccounts"},
+		{"_REMStoreMustRefreshNotificationName", _REMStoreMustRefreshNotificationName, "com.apple.reminderkit.storeMustRefresh"},
+		{"_REMStoreShouldNotifyOfInteractionWithPeopleNotificationName", _REMStoreShouldNotifyOfInteractionWithPeopleNotificationName, "com.apple.reminderkit.shouldNotifyOfInteractionWithPeople"},
+	};
+	int f = 0;
+	for (size_t i = 0; i < sizeof(s) / sizeof(s[0]); ++i)
+		if (!s[i].val || strcmp(s[i].val, s[i].want) != 0) { fprintf(stderr, "FAIL C string %s\n", s[i].name); ++f; }
+	return f;
+}
+
 static int check_class(void *h, const void *fbase, const char *name)
 {
 	Class cls = objc_getClass(name);
@@ -988,6 +1003,7 @@ int main(void)
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
 		f += check_implemented_functions();
+		f += check_c_strings();
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

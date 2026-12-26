@@ -286,11 +286,11 @@ REMINDERKIT_EXPORT void *rem_loggableSupportedVersionFrom(void);
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 REMINDERKIT_EXPORT extern const void *REMReplicaManagerMaxSerializedSize;
-REMINDERKIT_EXPORT extern const void *_REMStoreChangedNotificationName;
-REMINDERKIT_EXPORT extern const void *_REMStoreDaemonDidLaunchNotificationName;
-REMINDERKIT_EXPORT extern const void *_REMStoreDidCompleteInitializeAllAccounts;
-REMINDERKIT_EXPORT extern const void *_REMStoreMustRefreshNotificationName;
-REMINDERKIT_EXPORT extern const void *_REMStoreShouldNotifyOfInteractionWithPeopleNotificationName;
+REMINDERKIT_EXPORT extern const char *const _REMStoreChangedNotificationName;
+REMINDERKIT_EXPORT extern const char *const _REMStoreDaemonDidLaunchNotificationName;
+REMINDERKIT_EXPORT extern const char *const _REMStoreDidCompleteInitializeAllAccounts;
+REMINDERKIT_EXPORT extern const char *const _REMStoreMustRefreshNotificationName;
+REMINDERKIT_EXPORT extern const char *const _REMStoreShouldNotifyOfInteractionWithPeopleNotificationName;
 REMINDERKIT_EXPORT extern const void *kPreviousRecurrentNewDueDatesPerBatch;
 REMINDERKIT_EXPORT extern const void *kREMCurrentRuntimeVersion;
 REMINDERKIT_EXPORT extern const void *kREMNonceUnset;
