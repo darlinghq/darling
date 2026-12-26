@@ -29,7 +29,60 @@ static void check_cfstring(CFStringRef actual, const char *expected, const char 
         CFRelease(exp);
 }
 
+static void set_string(CGMutableImageMetadataRef meta, CFStringRef path) {
+    expect_cond(CGImageMetadataSetValueWithPath(meta, NULL, path, CFSTR("v")), "set before remove failed");
+}
+
+static int has_tag(CGImageMetadataRef meta, CFStringRef path) {
+    CGImageMetadataTagRef tag = CGImageMetadataCopyTagWithPath(meta, NULL, path);
+    if (!tag)
+        return 0;
+    CFRelease(tag);
+    return 1;
+}
+
+static void check_remove(void) {
+    CGMutableImageMetadataRef meta = CGImageMetadataCreateMutable();
+    CFStringRef nullPath = NULL;
+    set_string(meta, CFSTR("exif:Flash.RedEyeMode"));
+    set_string(meta, CFSTR("exif:Flash.Fired"));
+    set_string(meta, CFSTR("exif:FlashEnergy"));
+    set_string(meta, CFSTR("dc:title?xml:lang"));
+
+    expect_cond(!CGImageMetadataRemoveTagWithPath(NULL, NULL, CFSTR("exif:FlashEnergy")), "removed from NULL");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, nullPath), "removed a NULL path");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, (CGImageMetadataTagRef)CFSTR("p"), CFSTR("exif:FlashEnergy")),
+          "removed with a parent");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Missing")), "removed a missing tag");
+
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Flash.Fired")), "nested tag not removed");
+    expect_cond(!has_tag(meta, CFSTR("exif:Flash.Fired")), "nested tag still there");
+    expect_cond(has_tag(meta, CFSTR("exif:Flash.RedEyeMode")), "sibling field removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:Flash")), "structure not removed");
+    expect_cond(!has_tag(meta, CFSTR("exif:Flash.RedEyeMode")), "field of the structure still there");
+    expect_cond(has_tag(meta, CFSTR("exif:FlashEnergy")), "tag with a longer name removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:title?xml:lang")), "qualifier not removed");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:FlashEnergy")), "tag not removed");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("exif:FlashEnergy")), "removed twice");
+
+    const void *items[2] = { CFSTR("a"), CFSTR("b") };
+    CFArrayRef array = CFArrayCreate(NULL, items, 2, &kCFTypeArrayCallBacks);
+    CGImageMetadataSetValueWithPath(meta, NULL, CFSTR("dc:subject"), array);
+    CFRelease(array);
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[2]")), "removed past the end");
+    expect_cond(!CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[x]")), "removed a non-number");
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject[0]")), "element not removed");
+    CFStringRef left = CGImageMetadataCopyStringValueWithPath(meta, NULL, CFSTR("dc:subject[0]"));
+    check_cfstring(left, "b", "wrong element removed");
+    if (left)
+        CFRelease(left);
+    expect_cond(CGImageMetadataRemoveTagWithPath(meta, NULL, CFSTR("dc:subject")), "array not removed");
+    expect_cond(!has_tag(meta, CFSTR("dc:subject")), "array still there");
+    CFRelease(meta);
+}
+
 int main(void) {
+    check_remove();
     CGMutableImageMetadataRef meta = CGImageMetadataCreateMutable();
     expect_cond(meta != NULL, "CGImageMetadataCreateMutable returned NULL");
     if (!meta)
