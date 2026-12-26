@@ -50,4 +50,27 @@ typedef NS_ENUM(NSUInteger, AMSBagValueType) {
 
 @end
 
+@interface AMSPushConfiguration : NSObject
+
+@property (weak) id delegate;
+@property (strong) NSSet *enabledActionTypes;
+@property (strong) NSString *engagementPushTopic;
+@property (strong) NSString *userNotificationExtensionId;
+
+- (instancetype)initWithEnabledActionTypes:(NSSet *)actionTypes;
+
+@end
+
+// Handles the notifications that Apple's servers send to an app. Darling doesn't receive any.
+@interface AMSPushHandler : NSObject
+
+@property (readonly) AMSPushConfiguration *configuration;
+@property (readonly) AMSBag *bag;
+@property (weak) id delegate;
+
+- (instancetype)initWithConfiguration:(AMSPushConfiguration *)configuration bag:(AMSBag *)bag;
+- (BOOL)shouldHandleNotification:(NSDictionary *)notification;
+
+@end
+
 #endif

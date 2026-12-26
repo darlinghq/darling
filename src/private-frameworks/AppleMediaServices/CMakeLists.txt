@@ -25,6 +25,7 @@ add_framework(AppleMediaServices
 
 	SOURCES
 		src/AMSBag.m
+		src/AMSPushHandler.m
 
 	DEPENDENCIES
 		system
