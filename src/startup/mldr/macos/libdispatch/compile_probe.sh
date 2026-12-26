@@ -103,7 +103,6 @@ compile_set() {
 		-DDISPATCH_USE_KEVENT_WORKQUEUE=0 -DDISPATCH_USE_KEVENT_WORKLOOP=0
 		-DHAVE_PTHREAD_WORKQUEUE_QOS=0 -DVOUCHER_USE_MACH_VOUCHER=0
 		-DDISPATCH_USE_WORKQUEUE_NARROWING=0 -DOS_ATOMIC_CONFIG_MEMORY_ORDER_DEPENDENCY=1
-		'-DDISPATCH_OBJC_CLASS_DECL(name)=extern void *__dispatch_objc_stub_##name'
 		-I "$cfg_dir" ${mig_inc[@]+"${mig_inc[@]}"} -I "$LD" -I "$LD/private" -I "$LD/src"
 	)
 	local sysinc=(-isystem "$LS/libc/include" -isystem "$RES")
@@ -141,7 +140,7 @@ compile_set() {
 	fi
 	[ "$ok" -gt 0 ] || return 1
 	check_deps "$dest" "$cfg_dir" "$LD" "$LS/libc/include" "$RES" "$LIBCXX_HERE" "$CXX_EXT/libcxx/include" "$CXX_EXT/libcxxabi/include" "$dest" || return 1
-	[ "$ok" -ge 16 ] || { echo "FAIL: expected >= 16 compiled objects, got $ok"; return 1; }
+	[ "$ok" -eq 20 ] || { echo "FAIL: expected 20 compiled objects, got $ok"; return 1; }
 }
 
 compile_set "$HERE" "$OUT/obj"

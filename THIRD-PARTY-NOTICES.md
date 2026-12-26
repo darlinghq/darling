@@ -278,3 +278,13 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+## `darling-libdispatch` and `BlocksRuntime` (fetched at build time, never vendored)
+
+- Source: <https://github.com/darlinghq/darling-libdispatch>, commit
+  `820e37e0e7937d8649e384bf5804f34365ae3646`, fetched externally by `src/startup/mldr/macos/libdispatch/build.sh`
+  and never checked into this repository.
+- Licence: Apache License 2.0 (`LICENSE`).
+- `src/BlocksRuntime/{runtime.c,data.c,Block.h,Block_private.h}` inside that checkout is part of the
+  Swift.org open source project (Copyright (c) 2014 - 2015 Apple Inc. and the Swift project authors),
+  licensed under Apache License 2.0 with Runtime Library Exception, compiled directly into the private
+  `libdispatch.dylib`.

@@ -27,9 +27,11 @@
 #define HAVE_NORETURN_BUILTIN_TRAP 1
 #define STDC_HEADERS 1
 
+#ifndef HAVE_MACH
 #define HAVE_MACH 1
+#endif
 #define HAVE_MACH_ABSOLUTE_TIME 1
-#define HAVE_MACH_APPROXIMATE_TIME 1
+#define HAVE_MACH_APPROXIMATE_TIME 0
 #define HAVE_MALLOC_CREATE_ZONE 0
 #define HAVE_GETPROGNAME 1 /* shims/getprogname.h:45 errors out without this */
 #define HAVE_LIBPROC_INTERNAL_H 0
