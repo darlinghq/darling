@@ -125,7 +125,12 @@ static void testRequests(void)
     [request getMapItemWithCompletionHandler:^(MKMapItem *found, NSError *error) { cancelledCalls++; }];
     [request cancel];
     [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
-    CHECK(request.cancelled && cancelledCalls == 0);
+    CHECK(request.cancelled && request.loading && cancelledCalls == 0);
+
+    __block NSInteger again = 0;
+    [request getMapItemWithCompletionHandler:^(MKMapItem *found, NSError *error) { again = error.code; }];
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    CHECK(again == 1 && request.cancelled && !request.loading && cancelledCalls == 0);
 }
 
 // Darling opens the public map links.

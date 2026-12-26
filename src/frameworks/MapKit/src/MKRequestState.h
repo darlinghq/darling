@@ -20,18 +20,18 @@
 #import <Foundation/Foundation.h>
 #import <MapKit/MapKit.h>
 
-// Observed on macOS 26.7.3 without a network: a request answers with an error on the main thread, a second one before
-// that has the error 1, and one that was cancelled while it runs never answers. Darling has no map service, so every
-// request ends that way.
+// Observed on macOS 26.7.3 without a network: a request answers with an error on the main thread. A second one before
+// that has the error 1, also after a cancel, and one that was cancelled while it runs never answers. Darling has no map
+// service, so every request ends that way.
 static inline void MKRequestFail(id request, BOOL *loading, BOOL *cancelled, NSInteger code, void (^answer)(NSError *))
 {
     BOOL busy = *loading;
     *loading = YES;
     [request retain];
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!*cancelled)
+        if (busy || !*cancelled)
         {
-            if (!busy)
+            if (!busy || *cancelled)
                 *loading = NO;
             answer([NSError errorWithDomain:MKErrorDomain code:busy ? 1 /* MKErrorUnknown */ : code userInfo:nil]);
         }
