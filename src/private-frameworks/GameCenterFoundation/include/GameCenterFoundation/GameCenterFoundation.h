@@ -941,6 +941,27 @@ GAMECENTERFOUNDATION_EXPORT void *GKImageURLKeyForSizeAndScale(void);
 GAMECENTERFOUNDATION_EXPORT void *GKInsecureCacheRoot(void);
 GAMECENTERFOUNDATION_EXPORT void *GKOSLoggers(void);
 GAMECENTERFOUNDATION_EXPORT void *GKRefreshDataTypeAsString(void);
+GAMECENTERFOUNDATION_EXPORT void *GKSetPreferredLanguage(void);
+GAMECENTERFOUNDATION_EXPORT void *GKStackTraceWithFrameLimit(void);
+GAMECENTERFOUNDATION_EXPORT void *GKStashStackTrace(void);
+GAMECENTERFOUNDATION_EXPORT void *GKStashedStackTrace(void);
+GAMECENTERFOUNDATION_EXPORT void *GKSupportDataRoot(void);
+GAMECENTERFOUNDATION_EXPORT void *GKSupportLogRoot(void);
+GAMECENTERFOUNDATION_EXPORT void *GKSupportsFriendingViaPushForIDS(void);
+GAMECENTERFOUNDATION_EXPORT void *GKTurnBasedGameDataCacheRoot(void);
+GAMECENTERFOUNDATION_EXPORT void *GKUISetRemote(void);
+GAMECENTERFOUNDATION_EXPORT void *GKUniqueTestCachePath(void);
+GAMECENTERFOUNDATION_EXPORT void *_gkBeautifyVariableName(void);
+GAMECENTERFOUNDATION_EXPORT void *_gkMarkFileAsPurgeable(void);
+GAMECENTERFOUNDATION_EXPORT void *_gkTabStringForTabLevel(void);
+GAMECENTERFOUNDATION_EXPORT void *_gkUnicodifyDescription(void);
+GAMECENTERFOUNDATION_EXPORT void *_hash(void);
+GAMECENTERFOUNDATION_EXPORT void *gkEnsureDirectory(void);
+GAMECENTERFOUNDATION_EXPORT void *gk_dispatch_as_group(void);
+GAMECENTERFOUNDATION_EXPORT void *gk_dispatch_debounce(void);
+GAMECENTERFOUNDATION_EXPORT void *gk_dispatch_group_do(void);
+GAMECENTERFOUNDATION_EXPORT void *headerChecksum(void);
+GAMECENTERFOUNDATION_EXPORT void *packetTypeFromMode(void);
 
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
 GAMECENTERFOUNDATION_EXPORT extern const double GKExchangeTimeoutDefault;
@@ -950,6 +971,32 @@ GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusA
 GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusDenied;
 GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusNotDetermined;
 GAMECENTERFOUNDATION_EXPORT extern const void *GKPushFriendsAuthorizationStatusRemoved;
+GAMECENTERFOUNDATION_EXPORT extern const double GKTurnTimeoutDefault;
+GAMECENTERFOUNDATION_EXPORT extern const double GKTurnTimeoutNone;
+GAMECENTERFOUNDATION_EXPORT extern const void *_GKIsRemoteUI;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKAccount;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKAccountError;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKActivityFeed;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKCache;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKCollectionView;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKContacts;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKDaemon;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKDeveloper;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKDispatch;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKError;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKFastSync;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKFriending;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKGeneral;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKHTTP;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKHosted;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKLRUCache;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKLibrary;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKMatch;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKOnboarding;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKPerf;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKReactions;
+GAMECENTERFOUNDATION_EXPORT extern const void *os_log_GKTrace;
+GAMECENTERFOUNDATION_EXPORT extern const void *sOSLogCategories;
 
 GAMECENTERFOUNDATION_EXPORT @interface DefaultGKViceroyNATObserver : NSObject @end
 GAMECENTERFOUNDATION_EXPORT @interface DefaultGKVoiceChatService : NSObject @end
