@@ -889,7 +889,7 @@ extension UIMutableTraits {
     }
 }
 
-// Not in the public API. BookCore sets it, and nothing in Darling reads it.
+// Not in the public API. An app framework sets it, and nothing in Darling reads it.
 private struct PresentationSemanticContextTrait: UITraitDefinition {
     static let defaultValue = _UIUserInterfacePresentationSemanticContext.unspecified
 }
